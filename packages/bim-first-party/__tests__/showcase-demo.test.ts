@@ -1501,6 +1501,7 @@ describe("createShowcaseDemoModel", () => {
       "G-927",
       "G-928",
       "G-931",
+      "G-935",
       "G-937",
       "G-940",
       "G-945",
@@ -2304,6 +2305,13 @@ describe("createShowcaseDemoModel", () => {
         for (const id of ["note-s537-straight", "note-s537-around", "note-s537-manual", "note-s537-duct", "note-s537-pipe", "note-s537-unresolved"]) {
           expect(scene.textBlocks?.some((block) => block.itemId === id)).toBe(true);
         }
+      } else if (sh.number === "G-935") {
+        // A note and one table: the quantity change between two issues, quantities only.
+        const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        expect(printed).toContain("QUANTITY CHANGE SUMMARY");
+        expect(printed).toContain("reinforced concrete pipe");
+        expect(printed).not.toContain("pipe pipe");
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "E-207") {
         // A conduit drawn round a column, and the table of routes it was picked from.
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
