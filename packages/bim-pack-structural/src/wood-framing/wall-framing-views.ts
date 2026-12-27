@@ -29,6 +29,7 @@ export const WALL_FRAMING_BODY: ClassSolidsRow = {
       shape: { form: "prism", category: "structure", role: "architecture", outline: m.outline, z0: ctx.floorMm + m.zBottom, z1: ctx.floorMm + m.zTop },
       resolvedSection: true,
       materialId: STRUCTURAL_MATERIAL.framingLumber,
+      resolvedSection: true,
     }));
   },
 };
