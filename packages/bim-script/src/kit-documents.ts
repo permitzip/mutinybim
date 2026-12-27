@@ -125,6 +125,7 @@ import {
   planAutoTopDescription,
   planReachRange,
   prepareQuestionExchangePacket,
+  type BcfTopicPlan,
   prepareQuestionExchangeResponse,
   polygonBounds,
   preparePublicationReview,
@@ -338,6 +339,7 @@ import { onCompleteWorking, onUneditedInput, onWorking, onWorkingWithTouched, sl
 import { DESIGN_OPTION_SHEET_ID, placeOptionComparisonSpec, type PlaceOptionComparisonSpec } from "./kit-design-options";
 import { SITE_SUMMARY_CONTROLS, siteSummary, siteSummaryNoteCommands, type ProFormaInput, type SiteSummary, type SiteSummaryControl, type SiteSummarySource, type SiteSummaryZoningRead } from "@permitzip/bim-pack-development";
 import { cost } from "./kit-cost";
+import { bcfQuestionsForExport, readBcfTopics } from "./kit-bcf";
 import { layoutPoints, layoutPointsForExport, type LayoutPointRow, type LayoutPointSet, type LayoutPointsSpec } from "./kit-layout-points";
 
 export type { KeynoteConsistencyOptions, KeynoteConsistencyReport, SheetKeynoteLocation } from "./keynote-consistency";
@@ -1671,6 +1673,10 @@ export interface CeilingViewSpec extends PlanViewSpec {
 }
 
 export interface ViewChanges {
+  /** Sections and elevations only. Clear an existing storey filter to show every level in the crop. */
+  readonly level?: null;
+  /** Restrict the marker to plans on this level. Pass null to follow the view's own level again. */
+  readonly markerLevelId?: string | null;
   /** Replace grid bubble offsets in this plan by grid ID. Signed paper lengths up to 50 mm. Positive is right looking from start to end. Pass {} to reset. */
   readonly gridHeadOffsets?: Readonly<Record<string, Measure>>;
   /** Bind a `view_template` (id or name) or pass `null` to detach. */
@@ -1750,6 +1756,7 @@ export interface ViewChanges {
 }
 
 const VIEW_CHANGE_OPTIONS = knownOptionKeys<ViewChanges>({
+  level: true, markerLevelId: true,
   gridHeadOffsets: true,
   viewTemplate: true, discipline: true, scale: true, cutHeight: true, viewTop: true, viewTopRef: true, browserGroup: true, sortOrder: true,
   viewBottom: true, viewDepth: true, showFloorUnderlay: true, cutFill: true, siteImagery: true, detailLevel: true, visualStyle: true, surfaceColors: true, showLineCodes: true,
@@ -1893,7 +1900,9 @@ export interface VerticalViewSpec {
   readonly levelRightExtMm?: number;
   /** Drawing scale as a ratio (default 48 = 1/4" = 1'-0"). */
   readonly scale?: number;
-  /** Optional level whose plan shows this marker; absent: shown on every level's plan it overlaps. */
+  /** Show the marker only on plans of this level, independently of the geometry in the cut. */
+  readonly markerLevelId?: string;
+  /** Restrict the cut itself to this level. Also scopes the marker unless markerLevelId is given. */
   readonly level?: string;
   readonly discipline?: string;
   /** Optional Project Browser folder/group label for organizing this section/elevation. */
@@ -2208,6 +2217,7 @@ function verticalView(ctx: ScriptContext, viewType: "section" | "elevation", spe
     : undefined;
   const props: ViewProps = {
     ...(spec.level ? { level: levelName(ctx, spec.level) } : {}),
+    ...(spec.markerLevelId !== undefined ? { markerLevelId: spec.markerLevelId } : {}),
     ...(spec.discipline ? { discipline: spec.discipline } : {}),
     ...(spec.browserGroup !== undefined ? { browserGroup: spec.browserGroup } : {}),
     ...(spec.sortOrder !== undefined ? { sortOrder: spec.sortOrder } : {}),
@@ -2347,6 +2357,11 @@ interface TemplateScheduleSpec {
   readonly id?: string;
 }
 
+const EXPORT_MODEL_OPTIONS = knownOptionKeys<ExportModelSpec>({
+  format: true, scope: true, label: true, fileName: true, detail: true, centerAtOrigin: true, unit: true,
+  upAxis: true, version: true, mode: true, points: true, columns: true, zip: true, questions: true, recordEvidenceIds: true,
+});
+const BCF_TOPIC_OPTIONS = knownOptionKeys<Pick<ExportModelSpec, "questions">>({ questions: true });
 const SITE_SUMMARY_SHEET_OPTIONS = knownOptionKeys<SiteSummarySheetSpec>({ number: true, name: true, id: true, parcelId: true, sources: true, proForma: true, showAmounts: true });
 const SPOT_ELEVATION_OPTIONS = knownOptionKeys<SpotElevationSpec>({ elementId: true, anchor: true, label: true });
 const SPOT_LABEL_OPTIONS = knownOptionKeys<NonNullable<SpotElevationSpec["label"]>>({ view: true, head: true, id: true });
@@ -2685,6 +2700,8 @@ export interface PlaceLegendOptions {
   readonly discipline?: string;
   /** Include active routed system line styles & inline codes (`true`, `false`, or explicit list of system kinds/ids; default `true`). */
   readonly includeSystems?: boolean | readonly string[];
+  /** Exclude the exact system IDs even if their service is included. */
+  readonly excludeSystemIds?: readonly string[];
   /** Include run rise/drop/tee transition symbols (`true` auto-detects from active runs/fittings across pipes, ducts, and conduits; `false` hides; or pass an explicit subset of `["elbow_up", "elbow_down", "tee_up", "tee_down", "up_and_down"]`). */
   readonly includeRiseDrop?: boolean | readonly ("elbow_up" | "elbow_down" | "tee_up" | "tee_down" | "up_and_down")[];
   /** Line representation for rise/drop symbols (`"auto"` detects single-line vs double-line and round vs rectangular from model runs). */
@@ -2861,6 +2878,8 @@ export interface ExportModelSpec {
   readonly points?: LayoutPointSet | readonly LayoutPointRow[];
   /** `layout-points-csv` only: coordinate column order, `"northing_easting"` (default) or `"easting_northing"`. */
   readonly columns?: "northing_easting" | "easting_northing";
+  /** `bcf` only: the questions to write as BCF 3.0 topics, by id or number. Omitted: every question in the model; an empty list is refused. */
+  readonly questions?: readonly string[];
 }
 
 /** Where a linked CAD (`.dwg` / `.dxf`) or scaled vector PDF underlay sits in 3D model space. */
@@ -3878,6 +3897,7 @@ export const documents = {
   setView(ctx: ScriptContext, viewId: string, changes: ViewChanges): void {
     if (typeof changes !== "object" || changes === null || Array.isArray(changes)) throw new ScriptRunError("documents.setView: give the changes as an object, e.g. { scale: 48 }.");
     assertKnownOptions(changes, VIEW_CHANGE_OPTIONS, "documents.setView");
+    if (changes.level !== undefined && changes.level !== null) throw new ScriptRunError("documents.setView: use level: null to clear a section or elevation filter. Use markerLevelId to place its marker on one floor.");
     const linked = changes.references === undefined ? undefined : viewReferencesPatch(ctx, viewId, changes.references);
     const cropPolygon =
       changes.cropPolygon === undefined ? undefined : changes.cropPolygon === null ? null : planPolyMm(changes.cropPolygon, "Crop polygon");
@@ -3908,6 +3928,8 @@ export const documents = {
         ...(changes.offsetStackedRuns !== undefined ? { offsetStackedRuns: changes.offsetStackedRuns } : {}),
         ...(changes.stackedRunSpacingMm !== undefined ? { stackedRunSpacingMm: changes.stackedRunSpacingMm } : {}),
         ...(changes.stackedRunCallout !== undefined ? { stackedRunCallout: changes.stackedRunCallout } : {}),
+        ...(changes.level === null ? { level: null } : {}),
+        ...(changes.markerLevelId !== undefined ? { markerLevelId: changes.markerLevelId } : {}),
         ...(changes.gridHeadOffsets !== undefined ? {
           gridHeadOffsetsMm: Object.fromEntries(Object.entries(changes.gridHeadOffsets).map(([id, value]) => [id, mm(value, "Grid head paper offset")])),
         } : {}),
@@ -4739,6 +4761,17 @@ export const documents = {
     const slice = sliceOf(ctx);
     if (!slice) throw new ScriptRunError("Read the saved question and its selected subject before preparing an exchange.");
     return prepareQuestionExchangePacket(sliceAsModel(slice), choice);
+  },
+  /**
+   * What a BCF 3.0 file of these questions would hold, topic by topic, without writing it: title, type, status,
+   * who asked and is asked, answers and replies as comments oldest first, subject elements (and any the model no
+   * longer has), the camera of the first saved 3D view the question names, and how many private notes are left
+   * out. Write the file with documents.exportModel(ctx, { format: "bcf", questions }). Omit questions for every
+   * question; an empty list is refused. Read all: a partial read can't tell a deleted subject from an unread one, and is refused when a question names one it didn't read.
+   */
+  bcfTopics(ctx: ScriptContext, opts: { readonly questions?: readonly string[] } = {}): readonly BcfTopicPlan[] {
+    assertKnownOptions(opts, BCF_TOPIC_OPTIONS, "documents.bcfTopics");
+    return readBcfTopics(ctx, opts.questions, "documents.bcfTopics");
   },
   /** Draft a portable answer from a verified packet, without reading or editing a model. */
   prepareQuestionExchangeResponse(packet: unknown, claimedResponder: string, message: string): QuestionExchangeResponse {
@@ -6391,6 +6424,7 @@ export const documents = {
           ...(opts.riseDropDetail !== undefined ? { riseDropDetail: opts.riseDropDetail } : {}),
           ...(opts.includeParts !== undefined ? { includeParts: opts.includeParts } : {}),
           ...(opts.includeCategories !== undefined ? { includeCategories: [...opts.includeCategories] } : {}),
+          ...(opts.excludeSystemIds !== undefined ? { excludeSystemIds: [...opts.excludeSystemIds] } : {}),
           ...(opts.excludeCategories !== undefined ? { excludeCategories: [...opts.excludeCategories] } : {}),
           ...(opts.showQuantities !== undefined ? { showQuantities: opts.showQuantities } : {}),
           ...(opts.groupBy !== undefined ? { groupBy: opts.groupBy } : {}),
@@ -6439,6 +6473,7 @@ export const documents = {
         ...(merged.riseDropDetail !== undefined ? { riseDropDetail: merged.riseDropDetail } : {}),
         ...(merged.includeParts !== undefined ? { includeParts: merged.includeParts } : {}),
         ...(merged.includeCategories !== undefined ? { includeCategories: [...merged.includeCategories] } : {}),
+        ...(merged.excludeSystemIds !== undefined ? { excludeSystemIds: [...merged.excludeSystemIds] } : {}),
         ...(merged.excludeCategories !== undefined ? { excludeCategories: [...merged.excludeCategories] } : {}),
         ...(merged.showQuantities !== undefined ? { showQuantities: merged.showQuantities } : {}),
         ...(merged.groupBy !== undefined ? { groupBy: merged.groupBy } : {}),
@@ -6763,6 +6798,7 @@ export const documents = {
    * IFC writes the whole model, or only chosen slabs and run segments with `scope: { elements }`.
    */
   exportModel(ctx: ScriptContext, spec: ExportModelSpec = {}): ScriptExportRequest {
+    assertKnownOptions(spec, EXPORT_MODEL_OPTIONS, "documents.exportModel");
     const target = (spec.format ?? "glb").trim().toLowerCase();
     if (!target) throw new ScriptRunError('documents.exportModel requires a non-empty format such as "glb", "obj", "stl", "ifc", "dwg", or "dxf".');
     if (target === "pdf" && (!spec.scope || spec.scope === "model" || (!("sheet" in spec.scope) && !("sheets" in spec.scope)))) {
@@ -6772,6 +6808,10 @@ export const documents = {
     if (isPointFile && spec.points === undefined) throw new ScriptRunError('A layout point file needs its points: documents.exportModel(ctx, { format: "layout-points-csv", points: documents.layoutPoints(ctx, { level, include }) }).');
     if (!isPointFile && (spec.points !== undefined || spec.columns !== undefined)) throw new ScriptRunError('points and columns are for format "layout-points-csv" only.');
     const points = spec.points === undefined ? undefined : layoutPointsForExport(spec.points);
+    const isBcf = target === "bcf";
+    if (!isBcf && spec.questions !== undefined) throw new ScriptRunError('questions is for format "bcf" only.');
+    if (isBcf && spec.scope !== undefined && spec.scope !== "model") throw new ScriptRunError('A BCF file writes questions, not a part of the model: leave scope out and name the questions in questions.');
+    const questions = isBcf ? bcfQuestionsForExport(ctx, spec.questions) : undefined;
     const req = onWorking(ctx, "documents.exportModel", (model): ScriptExportRequest => {
       let scope: ScriptExportRequest["scope"];
       let defaultLabel: string;
@@ -6873,6 +6913,7 @@ export const documents = {
         ...(spec.zip !== undefined ? { zip: spec.zip } : {}),
         ...(points ? { points } : {}),
         ...(spec.columns !== undefined ? { columns: spec.columns } : {}),
+        ...(questions ? { questions } : {}),
       };
     });
     ctx.export(req);

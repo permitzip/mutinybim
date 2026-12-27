@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * Cross-trade regression for the structural drafting primitives: the real Showcase S-541 content (reinforcement, ground,
+ * Cross-trade regression for the structural drafting primitives: the real Showcase S-542 content (reinforcement, ground,
  * datum markers, callouts, graphic styles) sits in the same model, and on the same sheet, as an MEP and an architectural
  * detail. Neither trade's scene primitives, SVG or PDF may change by a byte.
  */
@@ -64,7 +64,7 @@ function build(withStructural: boolean): ModelState {
   m = run(m, { type: "place_viewport", viewportId: "vp-arch", sheetId: "sh", viewId: "v-arch", center: { x: 400, y: 150 }, scale: 16 });
   if (withStructural) {
     for (const c of showcaseStructuralReinforcement()) m = run(m, c);
-    m = run(m, { type: "duplicate_view", viewId: "view-s541-pad", newViewId: "view-mixed-pad", name: "PAD ON MIXED SHEET" });
+    m = run(m, { type: "duplicate_view", viewId: "view-s542-pad", newViewId: "view-mixed-pad", name: "PAD ON MIXED SHEET" });
     m = run(m, { type: "place_viewport", viewportId: "vp-mixed-str", sheetId: "sh", viewId: "view-mixed-pad", center: { x: 275, y: 320 }, scale: 24 });
   }
   return m;
@@ -108,7 +108,7 @@ describe("reinforcement, ground and datum drafting beside MEP and architectural 
   });
 
   it("prints the structural sheet and the mixed sheet, with every style resolved and no unsupported field", async () => {
-    for (const id of ["sheet-s541", "sh"]) {
+    for (const id of ["sheet-s542", "sh"]) {
       const sc = sheet(withS, id);
       expect(sc.graphicStyleUse?.problems).toEqual([]);
       expect(sc.graphicStyleUse?.refs).toBeGreaterThan(5);
@@ -117,11 +117,11 @@ describe("reinforcement, ground and datum drafting beside MEP and architectural 
   });
 
   it("draws the reinforcement at the style's pens, and the earth as a hatch, not a fill", () => {
-    const s = buildViewScene(withS, "view-s541-pad").scene;
+    const s = buildViewScene(withS, "view-s542-pad").scene;
     expect(s.primitives.filter((p) => p.kind === "line" && p.pen === "wide").length).toBeGreaterThan(8);
     // concrete is opaque white; the earth is hatch linework, so most of the pad detail's lines are earth hatching
     expect(s.primitives.some((p) => p.kind === "fill" && p.grey === 1)).toBe(true);
     expect(s.primitives.filter((p) => p.kind === "line").length).toBeGreaterThan(150);
-    expect(buildViewScene(withS, "view-s541-pad").scene.graphicStyleUse?.problems ?? []).toEqual([]);
+    expect(buildViewScene(withS, "view-s542-pad").scene.graphicStyleUse?.problems ?? []).toEqual([]);
   });
 });

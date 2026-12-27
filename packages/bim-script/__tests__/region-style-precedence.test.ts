@@ -3,7 +3,7 @@
  *
  * PR #2243 review: a styled region's own boundary, tone or spacing must not replace its graphic style's hatch.
  * `drafting.region` used to write the default "diagonal" pattern whenever any of them was set, and the item's own
- * pattern wins over the style's, so `regionBelow({ style: earth, boundary: false })` drew diagonal lines (S-541).
+ * pattern wins over the style's, so `regionBelow({ style: earth, boundary: false })` drew diagonal lines (S-542).
  * Each case is checked on what is drawn (scene, SVG, PDF), against the same region with the hatch stated on the item.
  */
 import { DEFAULT_SETTINGS, buildSheetSceneFor, buildViewScene, commandSchema, executeCommand, planCommit, sceneToSvg, withUpgradePolicy, type Command, type DrawingItem, type ModelState, type Revision } from "@permitzip/bim-kernel";
@@ -103,7 +103,7 @@ describe("a styled region takes its style's hatch unless the item states one", (
     expect(region(solid).fill).toEqual({ pattern: "solid", boundary: false });
   });
 
-  it("regionBelow with the earth style and no boundary draws the earth hatch (S-541)", async () => {
+  it("regionBelow with the earth style and no boundary draws the earth hatch (S-542)", async () => {
     const below = await build("structure", (ctx, view) => drafting.regionBelow(ctx, { view, path: [p(0, 0), p(36, 0)], depth: units.in(18), style: earth(ctx), boundary: false, id: "r" }));
     const stated = await build("structure", (ctx, view) => drafting.regionBelow(ctx, { view, path: [p(0, 0), p(36, 0)], depth: units.in(18), style: earth(ctx), boundary: false, hatch: "earth", id: "r" }));
     expect(region(below).fill).toMatchObject({ fromStyle: true, boundary: false });

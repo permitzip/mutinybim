@@ -339,7 +339,7 @@ export function partShapeBasis(pieces: readonly Convex[]): PartApproximation | u
 export function usesMeshHulls(pieces: readonly Convex[]): boolean {
   return partShapeBasis(pieces) === "mesh";
 }
-function partApproximation(pieces: readonly Convex[]): string | undefined {
+export function partApproximation(pieces: readonly Convex[]): string | undefined {
   const source = partShapeBasis(pieces);
   return source === "mesh" ? "mesh hulls" : source === "features" ? "feature boxes" : source;
 }

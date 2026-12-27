@@ -8,6 +8,7 @@ import type { SiteContextMassing, SiteScatterGroup, SiteScatterInstance } from "
 import type { view3dPropsShape } from "../view3d";
 import { partWithoutPictures } from "../materials/part-materials";
 import { forkLoadOf } from "../part-model/load";
+import { isStudSpaceLayer } from "../elements/material-layers";
 import { layerSetOfEntry, materialDefOfEntry, PROJECT_LAYER_SET_ENTRY_TYPE, PROJECT_MATERIAL_ENTRY_TYPE } from "../materials/project";
 import { usablesOf } from "../use/usable";
 import type { KindPlayFace, PlayContext } from "./face";
@@ -34,6 +35,12 @@ function play<K extends Kernel>(
     ...(shape ? { shape: (el, ctx) => (el.kind === kind ? (shape(el as KindOf<K>, ctx) as Readonly<Record<string, unknown>> | null) : null) } : {}),
     ...(picturesLeft ? { picturesLeft: (el, ctx) => (el.kind === kind ? picturesLeft(el as KindOf<K>, ctx) : 0) } : {}),
   }];
+}
+
+/** A curved wall's path with only the points and bends that draw it, piece by piece. */
+function curveOnly(placement: KindOf<"wall">["placement"]): Partial<KindOf<"wall">> {
+  if (placement?.kind !== "path") return {};
+  return { placement: { ...placement, segments: placement.segments.map((s) => (s.kind === "arc" ? { kind: s.kind, to: s.to, bulge: s.bulge } : { kind: s.kind, to: s.to })) } };
 }
 
 /** How the view looks. What it hides one by one is gone through (`playView`). */
@@ -113,11 +120,12 @@ const markShown = (el: BimElement & { readonly mark?: string }, ctx: PlayContext
 const LAYER: Decided<MaterialLayer> = { materialId: true, thicknessMm: true, function: true, studSpace: true };
 
 /** The project's own finishes, as they look. Every other catalog record stays behind. */
-function playCatalog(stored: object): Readonly<Record<string, unknown>> | null {
+function playCatalog(stored: object, elements: PlayContext["elements"]): Readonly<Record<string, unknown>> | null {
   const entry = stored as Readonly<Record<string, unknown>>;
   if (entry.type === PROJECT_LAYER_SET_ENTRY_TYPE) {
     const set = layerSetOfEntry(entry);
-    return set && { type: entry.type, id: set.id, name: "Layers", layers: set.layers.map((layer) => sentOf(layer, LAYER)) };
+    // Its materials' categories stay behind, and those can be what says a layer is stud space.
+    return set && { type: entry.type, id: set.id, name: "Layers", layers: set.layers.map((layer) => ({ ...sentOf(layer, LAYER), ...(isStudSpaceLayer(elements, layer) ? { studSpace: true } : {}) })) };
   }
   const def = entry.type === PROJECT_MATERIAL_ENTRY_TYPE ? materialDefOfEntry(entry) : null;
   return def && { type: entry.type, ...playMaterial(def) };
@@ -141,7 +149,7 @@ const RUN = ["domain", "systemId", "levelId", "insulation"] as const;
 export const KERNEL_PLAY: Readonly<Partial<Record<Kernel, KindPlayFace | false>>> = {
   ...Object.fromEntries([
     play("level", ["elevationMm", "buildingStory"], { shape: (level) => ({ name: level.id }) }),
-    play("wall", ["start", "end", "thickness", "height", "endAttachments", "bodyProfile", "placement"], { shape: (wall) => ({ wallType: wordsOnly(wall.wallType, WALL_WORDS) || "Wall" }) }),
+    play("wall", ["start", "end", "thickness", "height", "endAttachments", "bodyProfile", "placement"], { shape: (wall) => ({ wallType: wordsOnly(wall.wallType, WALL_WORDS) || "Wall", ...curveOnly(wall.placement) }) }),
     play("slab", ["outline", "thickness", "edgeThickenings", "placement"]),
     play("column", ["material", "position", "size", "height", "sectionOutline", "sectionHole", "placement"]),
     play("beam", ["start", "end", "widthMm", "depthMm", "sectionOutline", "sectionHole", "placement"], { shape: (beam) => ({ sectionName: beam.sectionName ? SECTION_NAME.exec(beam.sectionName)?.[0] ?? "" : "" }) }),
@@ -193,8 +201,8 @@ export const KERNEL_PLAY: Readonly<Partial<Record<Kernel, KindPlayFace | false>>
     play("service_catalog", [], {
       blank: { trade: "" },
       picturesLeft: ({ entry }) => picturesLeft(entry),
-      shape: ({ entry }) => {
-        const kept = playCatalog(entry);
+      shape: ({ entry }, { elements }) => {
+        const kept = playCatalog(entry, elements);
         return kept && { entry: kept as KindOf<"service_catalog">["entry"] };
       },
     }),

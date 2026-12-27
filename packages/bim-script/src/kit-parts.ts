@@ -142,6 +142,7 @@ import { partConnectorAt, partConnectorFit, partHostingRead, partPlacement } fro
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { onWorking, onWorkingIfAny, sliceOf } from "./working";
 import { figureOf } from "./skin-rig";
+import { readSkinFiles, skinFileRead } from "./skin-file-read";
 import { ScriptReadError, sliceHoldsAll } from "./slice";
 
 export type { PartParameterReview, PartParameterReviewRow, PartParameterReviewSpec, PartParameterSide } from "./kit-part-parameter-review";
@@ -458,7 +459,10 @@ export interface PartStart {
   /** One of the kernel's part categories. */
   readonly category: (typeof PART_CATEGORIES)[number];
   readonly description?: string;
-  /** Optional placement hosting rule: `"wall_face"` snaps flush onto wall finish faces (+Y into room) and auto-rotates on hover/drag. */
+  /**
+   * What it mounts on: `"wall_face"` snaps flush onto wall finish faces (+Y into room) and auto-rotates on hover/drag.
+   * `"suspended"` hangs on rods or cables at any height; `"ceiling_space"` goes above the ceiling.
+   */
   readonly hosting?: PartHostingMode;
   /** What a tag shows, in order: parameter names, or "mark" / "type_name". */
   readonly tagFields?: readonly string[];
@@ -1519,9 +1523,6 @@ function ownMaterial(spec: PartMaterialSpec, helper: string): PartMaterial {
   if (!read.success) throw new ScriptRunError(`${helper} ${word}: ${firstIssue(read.error)}.`);
   return read.data;
 }
-
-/** What each file read by `parts.skinFiles` is, for `PartBuilder.skinFile`. */
-const readSkinFiles = new WeakMap<SkinFileRead, SkinFileInfo>();
 
 /** A part type by id, by family and type name, or by a placed part's id or mark. */
 function partTypeAt(model: ModelState, ref: string) {
@@ -3148,7 +3149,7 @@ export const parts = {
       const terms = wordsIn(key).map((word) => [word, word.length > 3 ? word.replace(/(ch|sh|ss|x|z)es$|s$/, "$1") : word] as const);
       if (!terms.length) return [];
       return entries.filter((entry) => {
-        const { hosting, typeValues } = entry.definition;
+        const { hosting = entry.hosting, typeValues } = entry.definition;
         const text = Object.values(typeValues).filter((v) => typeof v === "string").join(" ");
         const tokens = new Set(wordsIn(`${label(entry)} ${hosting ?? ""} ${text}`));
         return terms.every(([word, singular]) => tokens.has(word) || tokens.has(singular));
@@ -3371,15 +3372,7 @@ export const parts = {
     if (slice && !sliceHoldsAll(slice, "mesh_file")) throw new ScriptReadError('To list the files with parts.skinFiles, include "mesh_file" in reads.kinds or set reads.all to true.');
     return onWorking(ctx, "parts.skinFiles", (model) => Object.values(model.elements).flatMap((el): SkinFileRead[] => {
       const info = skinFileInfoOf(el);
-      if (!info) return [];
-      const file: SkinFileRead = {
-        fileId: el.id, digest: info.digest, source: info.source, bounds: info.bounds, vertices: info.vertices, triangles: info.triangles,
-        bones: info.bones.map(({ name, parent, at }) => ({ name, parent: info.bones[parent]?.name ?? null, at })),
-        moves: (info.moves ?? []).map(({ name, seconds, travelMm }) => ({ name, seconds, travel: travelMm })),
-        materials: info.materials.map(({ name, color, roughness, metalness, picture, normal, shine }) => ({ name, color, roughness, metalness, picture: picture !== undefined, normal: normal !== undefined, shine: shine !== undefined })),
-      };
-      readSkinFiles.set(file, info);
-      return [file];
+      return info ? [skinFileRead(el.id, info)] : [];
     }));
   },
 

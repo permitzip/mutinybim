@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import * as THREE from "three";
+import { StandIn } from "./waiting-draws";
 
 /** A picture never waits longer than this for its shaders. It is drawn then, and the page waits for the rest as it did before. */
 const MOST_MS = 8_000;
@@ -40,11 +41,12 @@ function compile(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget 
  * Have the graphics side start on the shaders for what `scene` shows, without
  * drawing it or waiting for them. One object stands for all that look alike,
  * so this costs a walk through the scene and not a look at each material's
- * settings for every object.
+ * settings for every object. What isn't made yet is asked for its shaders too.
  */
 export function buildShaders(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, target: THREE.WebGLRenderTarget | null): void {
   const seen = new Set<string>(), few: THREE.Object3D[] = [];
-  scene.traverseVisible((object) => {
+  scene.traverseVisible((held) => {
+    const object = held instanceof StandIn ? held.sample : held;
     if (!isDrawn(object)) return;
     const make = makeOf(object);
     const fresh = (Array.isArray(object.material) ? object.material : [object.material]).filter(({ uuid }) => !seen.has(`${uuid}:${make}`));
@@ -96,6 +98,17 @@ export class ShadersAhead {
   expect(): void {
     this.due = true;
     this.next = null;
+  }
+
+  /** Make something that isn't drawn until `has` says its shaders are built. No picture waits for it. */
+  aside<T>(make: () => T): T {
+    const { due, next } = this;
+    try {
+      return make();
+    } finally {
+      this.due = due;
+      this.next = next;
+    }
   }
 
   get waiting(): boolean {

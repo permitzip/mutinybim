@@ -236,6 +236,8 @@ function calendarIntervals(lines: readonly string[], hourlyMeters: readonly numb
   const complete = new Set(hourly ? [...hourlyMeters, ...dailyMeters] : dailyMeters);
   if (complete.size === 0) return null;
   const monthEnds = new Set<number>();
+  const dayEnds = new Set<number>();
+  const stampOf = (label: string) => /^(\d{1,2})\/(\d{1,2})(?:\s+(\d{1,2}):00:00)?$/.exec(label);
   let row = lines.length - 1;
   for (let month = 12; month >= 1; month--) {
     monthEnds.add(row);
@@ -244,12 +246,33 @@ function calendarIntervals(lines: readonly string[], hourlyMeters: readonly numb
     if (last === undefined) return null;
     for (let day = last; day >= 1; day--) {
       for (let hour = hourly ? 24 : 1; hour >= 1; hour--) {
-        if (row === 0) return null;
-        const cells = splitCsvLine(lines[row--] ?? "");
-        const label = cells[0] ?? "";
-        const stamp = /^(\d{1,2})\/(\d{1,2})(?:\s+(\d{1,2}):00:00)?$/.exec(label);
-        if (!stamp || Number(stamp[1]) !== month || Number(stamp[2]) !== day) return null;
-        if (hourly ? Number(stamp[3]) !== hour : stamp[3] !== undefined) return null;
+        const cells = splitCsvLine(lines[row] ?? "");
+        const stamp = stampOf(cells[0] ?? "");
+        // Catch a repeated first hour before stepping back to the previous
+        // day's 24:00. Otherwise the extra row looks like a missing daily total.
+        const prior = hourly && hour === 1 && dailyMeters.length
+          ? stampOf(splitCsvLine(lines[row - 1] ?? "")[0] ?? "")
+          : null;
+        const repeatedFirst = prior && Number(prior[1]) === month && Number(prior[2]) === day && Number(prior[3]) === 1;
+        if (repeatedFirst || !stamp || Number(stamp[1]) !== month || Number(stamp[2]) !== day ||
+          (hourly ? Number(stamp[3]) !== hour : stamp[3] !== undefined)) {
+          // A missing hour invalidates every hourly series, but a verified
+          // day-end still accounts for that day. Resume at the previous 24:00
+          // and check its date normally. A missing or repeated day fails.
+          if (!hourly || hour === 24 || !dailyMeters.length) return null;
+          for (const i of hourlyMeters) complete.delete(i);
+          while (row > 0) {
+            const previous = stampOf(splitCsvLine(lines[row] ?? "")[0] ?? "");
+            if (previous?.[3] === "24") {
+              if (Number(previous[1]) === month && Number(previous[2]) === day) return null;
+              break;
+            }
+            row--;
+          }
+          break;
+        }
+        if (!hourly || hour === 24) dayEnds.add(row);
+        row--;
         for (const i of complete) {
           if (hourly && hour !== 24 && dailyMeters.includes(i)) continue;
           if (!Number.isFinite(finiteNum(cells[i], Number.NaN))) complete.delete(i);
@@ -257,7 +280,7 @@ function calendarIntervals(lines: readonly string[], hourlyMeters: readonly numb
       }
     }
   }
-  return { start: row + 1, hourly, complete, monthEnds };
+  return { start: row + 1, complete, monthEnds, dayEnds };
 }
 
 // ReadVarsESO writes sizing periods before the weather run. With only monthly
@@ -669,6 +692,7 @@ export function parseAnnualEnergyResults(
 
   // 3. Parse EnergyPlus meter CSV (`eplusmtr.csv`)
   const meterMonthly = new Map<number, number>();
+  const partialMeterMonths = new Set<number>();
   if (meterCsv) {
     const lines = meterCsv.split(/\r?\n/).filter((l) => l.trim().length > 0);
     if (lines.length >= 2) {
@@ -710,12 +734,24 @@ export function parseAnnualEnergyResults(
       // on one of those rows is empty. Earlier sizing rows must stay excluded.
       const year = intervals?.monthEnds ?? calendarMeterRows(lines, monthlyMeters);
       const fallback = new Map<number, { column: number; months: Set<number> }>();
-      if (intervals) {
-        for (const i of candidates) {
-          if (meters.includes(i) && !intervals.complete.has(i)) {
-            warnings.push(`Skipped ${headers[i]} because readings are missing. Check the full weather year.`);
-          }
+      // A missing calendar row can leave readings in all twelve months. Keep
+      // available daily subtotals, but never promote them to an annual result.
+      for (const i of candidates) {
+        if (!meters.includes(i) || intervals?.complete.has(i)) continue;
+        // Without a monthly column, one complete series for this meter is
+        // enough. Use it for the whole year so intervals are never counted twice.
+        const column = candidates.find((j) => names[j] === names[i] && intervals?.complete.has(j));
+        if (column !== undefined) {
+          fallback.set(i, { column, months: new Set(MONTH_ENDS.keys()) });
+          warnings.push(`Used ${headers[column]} because ${headers[i]} has missing readings.`);
+          continue;
         }
+        for (let month = 0; month < 12; month++) partialMeterMonths.add(month);
+        warnings.push(intervals
+          ? `Skipped ${headers[i]} because readings are missing. Check the full weather year.`
+          : `Could not verify a full weather year for ${headers[i]}. Check for missing or repeated dates.`);
+      }
+      if (intervals) {
         for (const i of monthlyMeters) {
           const months = new Set<number>();
           for (const row of intervals.monthEnds) {
@@ -727,6 +763,7 @@ export function parseAnnualEnergyResults(
           if (!months.size) continue;
           const column = candidates.find((j) => names[j] === names[i] && intervals.complete.has(j));
           if (column === undefined) {
+            for (const month of months) partialMeterMonths.add(month);
             warnings.push(`Missing readings in ${headers[i]}. Supply a complete monthly, daily or hourly series for this meter.`);
           } else {
             fallback.set(i, { column, months });
@@ -760,7 +797,7 @@ export function parseAnnualEnergyResults(
           if (monthlyMeters.includes(i)) use = monthlyRow;
           else if (hourlyMeters.includes(i)) use = intervalRow && intervals.complete.has(i);
           else if (dailyMeters.includes(i) && intervals) {
-            use = intervalRow && intervals.complete.has(i) && (!intervals.hourly || /24:00:00$/.test(dateCell));
+            use = intervalRow && intervals.complete.has(i) && intervals.dayEnds.has(r);
           }
           if (!use) continue;
           const value = kwh(cells, i);
@@ -778,8 +815,20 @@ export function parseAnnualEnergyResults(
         mtrGas += gVal;
       }
 
+      // A tabular electricity bill can fill an electricity gap, but it cannot
+      // account for missing steam, gas or district cooling. This also covers
+      // a whole missing CSV row, where there is no cell to inspect.
+      if (meters.some((i) => i !== elecIdx)) {
+        for (const month of tabularMonths) {
+          if (!meterMonthly.has(month)) partialMeterMonths.add(month);
+        }
+      }
       // Overlay only the reported months. A partial CSV must not erase the rest of the profile.
-      for (const [month, kwh] of meterMonthly) monthly[month] = kwh;
+      for (const [month, kwh] of meterMonthly) {
+        // Keep the site reading when only some of its fuels are metered.
+        if (partialMeterMonths.has(month) && summaryMonths.has(month)) continue;
+        monthly[month] = kwh;
+      }
       if (meterMonthly.size < 12) {
         warnings.push(`Incomplete facility meter data (${meterMonthly.size} of 12 months). Check the missing months before using this profile.`);
       }
@@ -808,13 +857,15 @@ export function parseAnnualEnergyResults(
   let totalSiteKwh = reportedSiteKwh ?? 0;
   // A peak in kW or a comfort reading alone tells us nothing about annual kWh.
   const measuredZero = reportedSiteKwh === 0 && monthlySum === 0;
-  const incompleteYear = !measuredZero && totalSiteKwh <= 0 && endUseSum <= 0 && reportedMonths.size < 12;
+  // Twelve months of one fuel cannot fill a gap in another.
+  const missingFuel = [...partialMeterMonths].some((month) => !summaryMonths.has(month));
+  const incompleteYear = !measuredZero && totalSiteKwh <= 0 && endUseSum <= 0 && (reportedMonths.size < 12 || missingFuel);
   if (incompleteYear && reportedMonths.size === 0) {
     warnings.push("No annual energy use was reported. Supply a site total or a complete year of meter readings.");
   }
   if (totalSiteKwh <= 0) {
     // A few metered months cannot stand in for an annual end-use total.
-    const fullMeterYear = meterMonthly.size === 12 && monthlySum > 0;
+    const fullMeterYear = partialMeterMonths.size === 0 && meterMonthly.size === 12 && monthlySum > 0;
     totalSiteKwh = fullMeterYear || endUseSum <= 0 ? monthlySum : endUseSum;
   }
   if (electricityTotalKwh === undefined) {
