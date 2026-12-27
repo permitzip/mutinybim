@@ -747,7 +747,7 @@ export function appendShowcasePlumbingDetails(model: ModelState): ModelState {
             template: "Legend",
             title: "PLUMBING LEGEND",
             // The S-627 test bays are outside the building, as on its plumbing riser.
-            table: { kind: "legend", discipline: "plumbing", excludeSystemIds: SERVICE_COORDINATION_WATER },
+            table: { kind: "legend", discipline: "plumbing", excludeSystemIds: [...SERVICE_COORDINATION_WATER] },
           },
         },
       ]
