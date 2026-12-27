@@ -231,6 +231,7 @@ import { showcaseIndoorAirQualitySheet } from "./showcase-indoor-air-quality";
 import { roomTrimNote } from "./showcase-room-trim";
 import { showcaseInverseTrigAngleSheet } from "./showcase-inverse-trig";
 import { showcaseSheetScripting } from "./showcase-sheet-scripting";
+import { showcaseSharedOnlySheet } from "./showcase-shared-only";
 import { showcaseOpeningSills } from "./showcase-opening-sills";
 import { showcaseCeilingPlanHeaders } from "./showcase-ceiling-plan-headers";
 import { showcaseDoorHoles } from "./showcase-door-holes";
@@ -398,6 +399,7 @@ import { RISK_REPORT_SYSTEMS, showcaseRiskReport, showcaseRiskReportSheet } from
 import { showcaseDesignOptionsSheet } from "./showcase-design-options";
 import { showcaseWindowTrim, showcaseWindowTrimSheet } from "./showcase-window-trim";
 import { showcaseClearVisionNote } from "./showcase-clear-vision";
+import { showcasePlantSpreadNote } from "./showcase-plant-spread";
 import { showcasePlantingLayout } from "./showcase-planting-layout";
 import { showcaseAnnotated3dView, showcaseAnnotated3dViewSheet, showcaseAnnotated3dViewTags } from "./showcase-annotated-3d-view";
 import { CURB_DROP_SCHEMATIC_HIDDEN, FAN_OVER_SHAFT_GROUP, showcaseFanOverShaft, showcaseFanOverShaftSheet } from "./showcase-fan-over-shaft";
@@ -9265,6 +9267,7 @@ function buildShowcase(modelId: string): ModelState {
   }
   m = runCmds(m, [showcaseClearVisionNote(m)]);
   m = runCmds(m, showcasePlantingLayout(m));
+  m = runCmds(m, [showcasePlantSpreadNote(m)]);
   // G-940: open clashes and open questions counted by room and shaded on a plan by density.
   {
     const before = m.elements;
@@ -10013,7 +10016,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseEnergyCodeEdits());
   m = runCmds(m, showcaseEnergyCodeSheet(m));
   // G-950: the services a planned cut in the Level 1 wet wall would hit (checks.servicesIn), read from the finished campus.
-  m = runCmds(m, showcaseHiddenServicesSheet());
+  m = runCmds(m, showcaseHiddenServicesSheet(m));
   // Read the finished campus so all placed fixtures participate, including later studies.
   const inventory = partInventoryOf(m, { by: "mark", rows: [
     { key: "L-1", quantity: 1, services: ["domestic_cold_water", "domestic_hot_water", "sanitary"] },
@@ -10103,6 +10106,9 @@ function buildShowcase(modelId: string): ModelState {
   for (const stage of SEQUENCE_STAGES) m = runCmds(m, stage(m));
   // M-305: the zone each HVAC unit goes to in the energy export, and every unit it can't map, from the finished model.
   m = runCmds(m, showcaseHvacZonesSheet(m));
+  // G-925: what a shared-only script reads of the RPZ-1 decision, and how many private notes the shared view leaves out,
+  // counted on the finished model.
+  m = runCmds(m, showcaseSharedOnlySheet(m));
   // G-931: waste and full boards on the acoustic partitions' net face area. Late, so every partition is in it.
   m = runCmds(m, showcaseQuantityAllowanceSheet(m));
   // M-315: RTU-1 and RTU-81 on their own CO2 controls, charted from a recorded EnergyPlus run.
