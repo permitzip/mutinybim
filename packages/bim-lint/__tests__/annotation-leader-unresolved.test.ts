@@ -44,7 +44,7 @@ describe("annotation-leader-unresolved", () => {
     expect(found(m)).toEqual([]);
   });
 
-  it("a deleted 2D dimension target is still only a detail-check report, not this rule", () => {
+  it("keeps a deleted dimension anchor separate from an unresolved note leader", () => {
     let m = followed();
     m = commit(m, { type: "add_drawing_item", itemId: "B", ownerId: "det", shape: "line", points: [P(1500), P(4000)] });
     m = commit(m, { type: "add_drawing_item", itemId: "D", ownerId: "det", shape: "dimension", points: [P(1000), P(1500)], dim: { kind: "aligned", refs: [{ elementId: "A", anchor: "end" }, { elementId: "B", anchor: "start" }], offsetMm: 10 } });

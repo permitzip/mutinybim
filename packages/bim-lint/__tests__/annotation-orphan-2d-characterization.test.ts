@@ -1,9 +1,8 @@
 /**
  * @jest-environment node
  *
- * Phase 5B-2 Slice 0 characterization: what the existing checks say about a 2D dimension whose target was deleted.
- * `annotation-lost-anchor` covers locked 3D views only; the 2D report is `checkDetailView().orphanedDimensions`, which
- * the lint engine does not turn into a finding, and nothing in the print path reads it.
+ * A deleted reference makes a 2D dimension orphaned in the detail check.
+ * The document lint rule identifies the same dimension and its view.
  */
 import { checkDetailView, type ModelState } from "@permitzip/bim-kernel";
 import { createDemoModel } from "@permitzip/bim-pack-mechanical/seed";
@@ -26,11 +25,16 @@ function detail(): ModelState {
 const findings = (m: ModelState) => engineFor(m).check({ config: config({ ruleset: "documents" }) });
 
 describe("2D orphaned dimension and the existing checks", () => {
-  it("detail check reports the orphan; the document lint rules do not", () => {
+  it("reports a deleted anchor in both the detail and document checks", () => {
     const m = commit(detail(), { type: "delete_drawing_item", itemId: "B" });
     expect(checkDetailView(m, "det").orphanedDimensions).toEqual(["D"]);
-    expect(findings(m).filter((f) => f.rule === "annotation-lost-anchor")).toEqual([]);
-    expect(findings(m).filter((f) => JSON.stringify(f).includes('"D"'))).toEqual([]);
+    const issues = findings(m);
+    const lost = issues.filter((f) => f.rule === "annotation-lost-anchor");
+    expect(lost).toMatchObject([{
+      severity: "warning", elementIds: ["D", "det"],
+      message: expect.stringContaining("B, which it follows, was deleted"),
+    }]);
+    expect(issues.filter((f) => f.elementIds.includes("D"))).toEqual(lost);
   });
 
   it("a healthy dimension reports nothing in either place", () => {
