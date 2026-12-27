@@ -1,5 +1,5 @@
-import { Face3D, Insert, InvisibleEdgeFlags, Line, XYZ, type BlockRecord } from "@node-projects/acad-ts";
-import { elementsOfKind, type ModelState } from "@permitzip/bim-kernel";
+import { Arc, Circle, Face3D, Insert, InvisibleEdgeFlags, Line, XYZ, type BlockRecord } from "@node-projects/acad-ts";
+import { gridArcOf, elementsOfKind, type ModelState } from "@permitzip/bim-kernel";
 import { extractExportScene, type ExportDetail, type ExportMeshNode, type ExportScope, type ExportUnit } from "@permitzip/bim-kernel/formats";
 import { UNIT_SCALE_FROM_MM, type CadDrawing } from "./cad-drawing";
 import { layerSpecForKind } from "./cad-layers";
@@ -167,6 +167,18 @@ export function writeModel(
     const [ox, oy, oz] = scene.centered ? (scene.facts.originMm ?? [0, 0, 0]) : [0, 0, 0];
     const z = opts.mode === "2d" ? 0 : -oz * scale;
     for (const grid of elementsOfKind(model.elements, "grid")) {
+      const arc = gridArcOf(grid);
+      if (arc) {
+        const center = new XYZ((arc.center.x - ox) * scale, (arc.center.y - oy) * scale, z);
+        // A CAD arc always runs counter-clockwise from its start angle to its end angle.
+        const from = arc.sweep > 0 ? arc.startAngle : arc.startAngle + arc.sweep;
+        const curve = arc.full ? new Circle() : new Arc(center, arc.radiusMm * scale, turnFrom0(from), turnFrom0(from + Math.abs(arc.sweep)));
+        curve.center = center;
+        curve.radius = arc.radiusMm * scale;
+        drawing.add(space, curve, layer);
+        edges += 1;
+        continue;
+      }
       const line = new Line();
       line.startPoint = new XYZ((grid.start.x - ox) * scale, (grid.start.y - oy) * scale, z);
       line.endPoint = new XYZ((grid.end.x - ox) * scale, (grid.end.y - oy) * scale, z);
@@ -176,4 +188,10 @@ export function writeModel(
   }
 
   return { faces, edges, objects: scene.nodes.length, warnings: scene.warnings };
+}
+
+/** An angle as CAD files keep it: 0 up to a full turn, radians. */
+function turnFrom0(angle: number): number {
+  const turn = 2 * Math.PI;
+  return ((angle % turn) + turn) % turn;
 }
