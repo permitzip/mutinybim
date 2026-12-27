@@ -45,6 +45,21 @@ describe("seismic by weight and height", () => {
     expect(lb(r, "floor", "x") + lb(r, "roof", "x")).toBeCloseTo(0.1 * (720 * 20 + 720 * 15), 3);
   });
 
+  it("assigns wall weight at a real diaphragm edge but not in a courtyard or a notch", () => {
+    const wall: StoryWall = { id: "w", at: { x: 15 * FT, y: 12 * FT }, baseZ: 0, topZ: floor.z, areaMm2: 300 * FT ** 2 };
+    const s = { seismic: { ...seismic.seismic!, wallPsf: 10 } };
+    // Both plans remove 100 square feet around the wall centre.
+    const courtyard = { ...floor.shape, holes: [rect(10, 7, 20, 17)] };
+    const outline = [[0, 0], [30, 0], [30, 9], [10, 9], [10, 14], [30, 14], [30, 24], [0, 24]] as const;
+    const notch = { outline: outline.map(([x, y]) => ({ x: x * FT, y: y * FT })), holes: [] };
+    for (const shape of [courtyard, notch]) {
+      const d = { ...floor, shape };
+      expect(lb(run(s, [d], [wall]), "floor", "x")).toBeCloseTo(1240, 3);
+      const near = { ...wall, at: { x: 10 * FT + 600, y: 12 * FT } };
+      expect(lb(run(s, [d], [near]), "floor", "x")).toBeCloseTo(1390, 3);
+    }
+  });
+
   it("puts half a wall's weight at each end, and none of it anywhere else", () => {
     const wall: StoryWall = { id: "w", at: { x: 15 * FT, y: 0 }, baseZ: 0, topZ: 10 * FT, areaMm2: 300 * FT ** 2 };
     const s = { seismic: { ...seismic.seismic!, wallPsf: 10 } };

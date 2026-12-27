@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { distanceToOutline, pointInPolygon, type Vec2 } from "@permitzip/bim-kernel";
 import type { LateralDiaphragmSpec, LateralLoads, LateralSettings } from "./lateral-settings";
 import { LB_N, PSF_N_PER_MM2 } from "./lateral-demand";
 import { perpRange, shapeArea, type DiaphragmShape, type LateralDirection } from "./lateral-geometry";
@@ -57,11 +58,11 @@ const PSF_FT2 = 304.8 * 304.8;
 const ft2 = (mm2: number): string => `${Math.round(mm2 / PSF_FT2)} sq ft`;
 
 const covers = (d: StoryDiaphragm, dir: LateralDirection, c: number): boolean => { const [a, b] = perpRange(d.shape, dir); return c > a && c < b; };
-const within = (d: StoryDiaphragm, p: { readonly x: number; readonly y: number }): boolean => {
-  const [y0, y1] = perpRange(d.shape, "x");
-  const [x0, x1] = perpRange(d.shape, "y");
-  return p.x > x0 - ZONE_MM && p.x < x1 + ZONE_MM && p.y > y0 - ZONE_MM && p.y < y1 + ZONE_MM;
-};
+// Keep the same allowance at courtyard and exterior edges. A diaphragm's
+// bounding rectangle can include another building inside a notch or opening.
+const within = ({ shape }: StoryDiaphragm, p: Vec2): boolean =>
+  pointInPolygon(p, shape.outline, ZONE_MM) &&
+  !shape.holes.some((ring) => pointInPolygon(p, ring) && distanceToOutline(p, ring) > ZONE_MM);
 
 /** The projected face a diaphragm takes from wind along `dir`: wall and roof, mm². */
 export function windFace(d: StoryDiaphragm, all: readonly StoryDiaphragm[], baseZ: number, dir: LateralDirection): { readonly wall: number; readonly roof: number } {
