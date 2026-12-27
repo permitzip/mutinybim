@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import { isCodeRecordOf } from "../code-record";
-import { elementsOfKind, unitSystemOf, fineLengthText, type BimElement, type UnitSystem, lengthText, quantityText, type ClassPlanGraphicsRow, type ClassSolidPart, type ClassSolidsRow, type ModelState, type PlanGraphic, type Vec2 } from "@permitzip/bim-kernel";
+import { areaText, elementsOfKind, unitSystemOf, fineLengthText, type BimElement, type UnitSystem, lengthText, quantityText, type ClassPlanGraphicsRow, type ClassSolidPart, type ClassSolidsRow, type ModelState, type PlanGraphic, type Vec2 } from "@permitzip/bim-kernel";
 import type { CalcSheetBuildRequest, CalcSheetSpec, CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
 import type { BlockDependencyDef, PlayValuesRow } from "@permitzip/bim-pack/runtime";
-import { printableCalcText as print } from "../calc-words";
-import { areaBoth, fireBlockCuts, fireBlockingOf, type FireBlock } from "./fire-blocking-from-model";
+import { printableCalcText as print, stockThickness } from "../calc-words";
+import { areaBoth, DRAFTSTOP_FT2, fireBlockCuts, fireBlockingOf, type FireBlock } from "./fire-blocking-from-model";
 import { gapText } from "./enclosure";
 import { assemblyName, assemblyStale, type ListedAssembly } from "./listed-assemblies";
 import { boardText } from "./under-stair";
@@ -124,7 +124,7 @@ export function fireBlockingSheetSpec(model: ModelState, request: CalcSheetBuild
     template: FIRE_BLOCKING_SHEET_ID, title: `Fire blocking ${el.id}: ${!read.record.ok ? "NOT WORKED OUT" : open || !read.complete ? `${open} PLACES TO DECIDE` : "every place found is met, blocked or noted"}`,
     inputs: [{ key: "blocks", label: "Fire blocks", unit: "1", bind: { from: "typed", value: read.blocks.length }, basis: "one per open stud or stringer space" }], lookups: [], steps: [], checks: [],
     citations: [
-      { section: "IRC 2021 R302.11, R302.11.1, R302.12", note: "Fireblocking locations 1, 2, 3, 5 and 6, its materials, and draftstopping over 1,000 sq ft. Item 4 (openings around services) is the model check struct.fire_blocking_services." },
+      { section: "IRC 2021 R302.11, R302.11.1, R302.12", note: `Fireblocking locations 1, 2, 3, 5 and 6, its materials, and draftstopping over ${areaText(DRAFTSTOP_FT2 * 304.8 ** 2, units)}. Item 4 (openings around services) is the model check struct.fire_blocking_services.` },
       ...(read.underStairs.length ? [{ section: "IRC 2021 R302.7", note: "An enclosed space under a stair with a door or access panel into it: its walls, the stair's underside and any soffits are lined on the enclosed side. Fireblocking between the stringers (R302.11 item 3) is a separate rule and does not stand in for it. It asks nothing of the door, the fasteners or the joints; R702.3.5 has the rule for fastening gypsum board, and what is stated is compared only with the specification stated." }] : []),
       { section: "IRC 2021 R1003.18, R1003.19, R1005.1", note: "A chimney's clearance to the listed framing, and noncombustible fireblocking round it. A factory-built chimney goes by its listing, as stated. Soffits, stringers, linings, chimneys and chases are stated by the engineer, not modeled." },
       { section: "Not a rating", note: "Fireblocking slows fire in concealed spaces. It is not a tested fire-resistance rating or a listed penetration firestop, and none is worked out here. A listed assembly below is what someone supplied." },
@@ -150,7 +150,7 @@ export function fireBlockingSheetSpec(model: ModelState, request: CalcSheetBuild
         print(a.covers.join(", ")), print(assemblyName(a)), print(permitsText(a, units)), print(a.limits), a.matched ? print(`${a.matched.text} ${a.matched.on ? ` on ${a.matched.on}` : ""} (${a.matched.source})`) : "NOT COMPARED", print(assemblyStale(a, scope?.asOf).join("; ") || (a.expires ? `to ${a.expires}` : "no last day stated")),
       ]) }] : []),
       ...(read.chimneyRings.length ? [{ title: "Noncombustible fireblocking round chimneys (never lumber)", headers: ["Place", "Material", "Area"], rows: read.chimneyRings.map((r) => [print(r.place), print(r.material), r.areaMm2 ? area(r.areaMm2) : "NO OPENING FRAMED"]) }] : []),
-      ...(read.draftstops.length ? [{ title: "Draftstops (1/2 in gypsum board, 3/8 in wood structural panel or another R302.12.1 material, fastened to the framing)", headers: ["Draftstop", "Floor framing", "Length", "Height"], rows: read.draftstops.map((d, i) => [`D${i + 1}`, print(d.place.split("/")[0] ?? ""), lengthText(d.lengthMm, units), lengthText(d.top - d.under, units)]) }] : []),
+      ...(read.draftstops.length ? [{ title: `Draftstops (${stockThickness(25.4 / 2, units)} gypsum board, ${stockThickness(25.4 * 3 / 8, units)} wood structural panel or another R302.12.1 material, fastened to the framing)`, headers: ["Draftstop", "Floor framing", "Length", "Height"], rows: read.draftstops.map((d, i) => [`D${i + 1}`, print(d.place.split("/")[0] ?? ""), lengthText(d.lengthMm, units), lengthText(d.top - d.under, units)]) }] : []),
       { title: "Findings", headers: ["Severity", "Finding"], rows: read.findings.length ? read.findings.slice(0, 40).map((f) => [f.severity, print(f.message)]) : [["-", "none"]] },
     ],
     result: { key: "blocks", label: "Fire blocks (locations and quantities, not a fire-resistance rating)" },

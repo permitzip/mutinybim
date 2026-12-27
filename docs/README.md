@@ -22,6 +22,7 @@ your browser. The hosted app is at [app.mutinybim.com](https://app.mutinybim.com
 - [Scripting](SCRIPTING.md) and the [script reference](reference/README.md)
 - [Residential wood structures](RESIDENTIAL-WOOD.md): a wood house from framing to
   lumber list, and what is refused
+- [Decisions: portal frames and narrow braced panels](structural-decisions/portal-frames.md)
 - [Writing an add-on](ADD-ON-CONTRACT.md) and [your first add-on](YOUR-FIRST-ADD-ON.md)
 - [Charts](CHARTS.md): how a chart follows the model, and adding a source or an axis system
 - [Performance](PERFORMANCE.md): the budgets and how they are measured
