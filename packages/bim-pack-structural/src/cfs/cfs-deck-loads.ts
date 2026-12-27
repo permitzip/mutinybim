@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { Vec2 } from "@permitzip/bim-kernel";
+import { areaRingsProblem, type Vec2 } from "@permitzip/bim-kernel";
 import { z } from "zod";
 
 /**
@@ -32,6 +32,8 @@ export const cfsPlacedLoadSchema = z.strictObject({
   cases: z.array(name).min(1).max(6).optional(),
   source: words,
 }).refine((l) => [l.area, l.line, l.point].filter((x) => x !== undefined).length === 1, "is one of an area, a line or a point").refine((l) => !l.taper || l.area !== undefined, "tapers only over an area")
+  .refine((l) => !l.line || l.line[0].x !== l.line[1].x || l.line[0].y !== l.line[1].y, "needs a line of nonzero length")
+  .refine((l) => !l.area || areaRingsProblem(l.area) === null, "needs a simple outline enclosing nonzero area")
   .refine((l) => !l.taper || Math.hypot(l.taper.to.x - l.taper.from.x, l.taper.to.y - l.taper.from.y) > 1, "tapers between two different places").refine((l) => l.steady + l.pattern > 0, "has no load");
 export type CfsPlacedLoad = z.output<typeof cfsPlacedLoadSchema>;
 
@@ -157,7 +159,7 @@ export function placeOnMembers(load: CfsPlacedLoad, regions: readonly LoadedRegi
       const near = r.lines.map((l) => ({ l, off: l.at - x, past: Math.max(0, l.t0 - t, t - l.t1) })).filter((n) => n.past < REACH);
       const left = near.filter((n) => n.off <= 0.5).sort((a, b) => b.off - a.off || a.past - b.past)[0];
       const right = near.filter((n) => n.off > 0.5).sort((a, b) => a.off - b.off || a.past - b.past)[0];
-      const give = (n: NonNullable<typeof left>, f: number) => { if (f > 1e-9) put(n.l, Math.max(n.l.t0, Math.min(n.l.t1, t)) - n.l.t0, times(amountOf, f), spread); };
+      const give = (n: NonNullable<typeof left>, f: number) => { if (Math.abs(f) > 1e-9) put(n.l, Math.max(n.l.t0, Math.min(n.l.t1, t)) - n.l.t0, times(amountOf, f), spread); };
       if (left && right) {
         if (left.off > -0.5) give(left, 1);
         else { const gap = right.off - left.off; give(left, right.off / gap); give(right, -left.off / gap); }
@@ -167,7 +169,10 @@ export function placeOnMembers(load: CfsPlacedLoad, regions: readonly LoadedRegi
       if (!last) continue;
       // Past the last member the deck levers on it from the one before.
       const before = near.filter((n) => Math.abs(n.l.at - last.l.at) > 1).sort((a, b) => Math.abs(a.l.at - last.l.at) - Math.abs(b.l.at - last.l.at))[0];
-      give(last, 1 + (before ? Math.abs(last.off) / Math.abs(before.l.at - last.l.at) : 0));
+      // The extra reaction on the outside member needs the opposite reaction one span in.
+      const lever = before ? Math.abs(last.off) / Math.abs(before.l.at - last.l.at) : 0;
+      give(last, 1 + lever);
+      if (before) give(before, -lever);
       return true;
     }
     return false;
@@ -177,7 +182,8 @@ export function placeOnMembers(load: CfsPlacedLoad, regions: readonly LoadedRegi
     if (!spread) { share(l.key).points.push({ atMm, lb }); return; }
     const own = pieces.get(l.key) ?? new Map<number, { at: number; lb: Four; lo: number; hi: number }>();
     pieces.set(l.key, own);
-    const bin = Math.floor(atMm / PIECE);
+    // Keep opposite signs separate so their resultant retains the moment even when their sum is zero.
+    const bin = 2 * Math.floor(atMm / PIECE) + (lb[0] + lb[1] < 0 ? 1 : 0);
     const had = own.get(bin);
     const sum = (a: Four, b: Four): Four => [a[0] + b[0], a[1] + b[1], a[2] + b[2], a[3] + b[3]];
     const weight = (v: Four) => v[0] + v[1] + v[2] + v[3];

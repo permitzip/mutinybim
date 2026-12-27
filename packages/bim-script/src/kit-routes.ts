@@ -18,6 +18,7 @@ import {
   sub3,
   unitSystemOf,
   reviewRouteSelection,
+  reviewPipeBody,
   routeFittingSlotsFor,
   segmentWidthAxis,
   collectHeightChange,
@@ -63,6 +64,13 @@ export interface RoutePoint {
   readonly y: Measure;
   /** Change the run's centreline height here (a rise or drop), above the route's level. */
   readonly height?: Measure;
+  /**
+   * The elbow at this point's turn (both, at a rise or drop here), over the route's `fittings` and the
+   * system's choice: `{ family: "duct.elbow.mitred" }` for the short turn into a drop, while the
+   * route's other turns keep the drawn elbow. A family's id alone is shorthand for `{ family }`.
+   * `routes.fittingTypes({ domain })` lists the ids.
+   */
+  readonly fitting?: NonNullable<RouteRun["points"][number]["fitting"]> | string;
 }
 
 export interface RouteSpec {
@@ -94,6 +102,8 @@ export interface RouteSpec {
   readonly zone?: string;
   /**
    * A family per slot over the system's defaults: `{ elbow_round: { family: "duct.elbow.round_smooth", params: { r_over_w: 1 } } }`.
+   * For a continuous PEX water bend, use `{ pipe_elbow_90: { family: "pipe.water.pex_bend_90", params: { r_over_d: 8 } } }`
+   * or the corresponding 45° slot and family. The ratio uses the tubing's outside diameter. Verify it for the product.
    * A family's id alone is shorthand for `{ family }` (its parameters at their defaults): `{ elbow_round: "duct.elbow.round_smooth" }`.
    * `{ transition: { family: "duct.transition.eccentric", params: { flat: "top" } } }` where a duct continues at a new size keeps
    * that side flat (read looking from the duct already there into the new one) and puts the new run on the shifted centreline.
@@ -190,7 +200,7 @@ function command(ctx: ScriptContext, spec: RouteSpec, overrides: Partial<RouteRu
     size: spec.size,
     system: spec.system,
     ...(spec.insulation !== undefined ? { insulation: spec.insulation } : {}),
-    points: spec.points.map((p, i) => ({ x: mm(p.x, `Point ${i + 1} x`), y: mm(p.y, `Point ${i + 1} y`), ...(p.height ? { elevationMm: mm(p.height, `Point ${i + 1} height`) } : {}) })),
+    points: spec.points.map((p, i) => ({ x: mm(p.x, `Point ${i + 1} x`), y: mm(p.y, `Point ${i + 1} y`), ...(p.height ? { elevationMm: mm(p.height, `Point ${i + 1} height`) } : {}), ...(p.fitting ? { fitting: typeof p.fitting === "string" ? { family: p.fitting } : p.fitting } : {}) })),
     ...(spec.height ? { elevationMm: mm(spec.height, "Height") } : {}),
     ...(spec.from ? { from: spec.from } : {}),
     ...(spec.to ? { to: spec.to } : {}),
@@ -637,6 +647,7 @@ export const routes = {
   }),
   round: (diameter: Measure): RunSize => ({ shape: "round", diameter: mm(diameter, "Diameter") }),
   oval: (width: Measure, height: Measure): RunSize => ({ shape: "oval", width: mm(width, "Width"), height: mm(height, "Height") }),
+  reviewPipeBody: (size: RunSize, drawnDiameter: Measure) => reviewPipeBody(size, mm(drawnDiameter, "Drawn diameter")),
   pipe: (nominal: Measure, material: PipeMaterial): RunSize => ({ shape: "pipe", nominalMm: mm(nominal, "Nominal size"), material }),
   /** Conduit by trade size and type: `routes.conduit(units.in(0.75), "emt")`. The Electrical add-on refuses a size the type isn't listed in. */
   conduit: (tradeSize: Measure, type: ConduitType): RunSize => ({ shape: "conduit", tradeSizeMm: mm(tradeSize, "Trade size"), conduitType: type }),
@@ -982,6 +993,8 @@ export const routes = {
       readonly includeSubBranches?: boolean;
       /** Deletion policy for any remaining external links (default `"disconnect"`). */
       readonly policy?: "disconnect" | "cascade";
+      /** An end the removal leaves open (a run end, or a part port the run fed): `"refuse"` stops the script and names each one (a part port marked with `parts.setConnectorDisposition` doesn't count), `"cap"` caps run ends, `"leave"` leaves them open on purpose. Absent: cascade caps, disconnect leaves open. List what stays open with `checks.openEnds`. */
+      readonly openEnds?: "refuse" | "cap" | "leave";
     },
   ): BranchCollection & { readonly removedIds: readonly ElementId[] } {
     const seed =
@@ -998,7 +1011,7 @@ export const routes = {
         `routes.removeBranch found no run segments or fittings at ${typeof spec.from === "string" ? spec.from : "segment" in spec.from ? spec.from.prefix : `${typeof spec.from.part === "string" ? spec.from.part : spec.from.part.id}.${spec.from.connector}`}. Make sure \`run_segment\` and \`run_fitting\` are in \`reads.kinds\`.`,
       );
     }
-    ctx.edit({ type: "delete_elements", ids: [...collected.elementIds], policy: spec.policy ?? "disconnect" });
+    ctx.edit({ type: "delete_elements", ids: [...collected.elementIds], policy: spec.policy ?? "disconnect", ...(spec.openEnds ? { openEnds: spec.openEnds } : {}) });
     return { ...collected, removedIds: collected.elementIds };
   },
 
@@ -1022,6 +1035,8 @@ export const routes = {
       readonly includeSubBranches?: boolean;
       /** Deletion policy for any remaining external links (default `"disconnect"`). */
       readonly policy?: "disconnect" | "cascade";
+      /** An end the removal leaves open (a run end, or a part port the run fed): `"refuse"` stops the script and names each one (a part port marked with `parts.setConnectorDisposition` doesn't count), `"cap"` caps run ends, `"leave"` leaves them open on purpose. Absent: cascade caps, disconnect leaves open. List what stays open with `checks.openEnds`. */
+      readonly openEnds?: "refuse" | "cap" | "leave";
     },
   ): RunCollection & { readonly removedIds: readonly ElementId[] } {
     const prefix = spec.prefix ?? spec.handle?.prefix;
@@ -1042,7 +1057,7 @@ export const routes = {
         `routes.deleteRun found no run segments or fittings matching ${prefix ?? spec.segment ?? spec.ids?.join(", ")}.${hint} Make sure \`run_segment\` and \`run_fitting\` are in \`reads.kinds\`.`,
       );
     }
-    ctx.edit({ type: "delete_elements", ids: [...collected.elementIds], policy: spec.policy ?? "disconnect" });
+    ctx.edit({ type: "delete_elements", ids: [...collected.elementIds], policy: spec.policy ?? "disconnect", ...(spec.openEnds ? { openEnds: spec.openEnds } : {}) });
     return { ...collected, removedIds: collected.elementIds };
   },
 
@@ -1050,7 +1065,10 @@ export const routes = {
    * Connects open ends (fixture connectors, run ends) into a run: `into` a
    * segment's id (including a riser spanning the end on another level),
    * or "nearest" on the same level. The kernel picks the fittings from the
-   * system's preferences and slopes drains by its rule.
+   * system's preferences and slopes drains by its rule. With `points`, one
+   * end follows the path a drawing shows into the named run: through the
+   * points in order, then square onto the run from the last one (or ending
+   * on it); size, system and slope still come from the end and the run.
    */
   connectInto(
     ctx: ScriptContext,
@@ -1060,12 +1078,19 @@ export const routes = {
       readonly id?: string;
       /** Pressurized / lifted connection on a gravity system (`flow.pumped: true`). Absent: auto-detected from pumped endpoints. */
       readonly pumped?: boolean;
+      /** The drawn path from the end towards the run, in plan (one end, a named run). A `height` sets the run's height there. */
+      readonly points?: readonly RoutePoint[];
     },
   ): string {
     const idPrefix = spec.id ?? ctx.id("into");
     ctx.edit({
       type: "connect_into",
       from: spec.from.map((f) => ({ elementId: f.elementId, port: f.port })),
+      ...(spec.points ? { points: spec.points.map((p, i) => ({
+        x: mm(p.x, `Point ${i + 1} x`),
+        y: mm(p.y, `Point ${i + 1} y`),
+        ...(p.height !== undefined ? { elevationMm: mm(p.height, `Point ${i + 1} height`) } : {}),
+      })) } : {}),
       into: spec.into,
       idPrefix,
       ...(spec.pumped !== undefined ? { pumped: spec.pumped } : {}),

@@ -4,6 +4,7 @@
  * Loads placed on part of a steel floor or roof, and load cases. Every expected number is statics done apart from the
  * code: the load's own area or length, and simple spans.
  */
+import { placeOnMembers, type LoadedRegion } from "../src/cfs/cfs-deck-loads";
 import { structural } from "@permitzip/bim-script";
 import { cfsDeckOf, type CfsDeckRead } from "../src";
 import { DESIGN, edit, failure, floor, FT, read, roof, ROOF_DESIGN, row, type FloorOptions } from "./fixtures/steel-deck";
@@ -21,6 +22,31 @@ const landed = (r: CfsDeckRead, id: string) => r.supportLoads.find((x) => x.id =
 const share = (xFt: number) => (189.25 - xFt * 12) / 186.5;
 
 describe("a load on part of a floor", () => {
+  it("balances force and moment on an overhang, including the inner member’s uplift", () => {
+    const strip: LoadedRegion = {
+      outline: box(0, 0, 2, 3), d: { x: 1, y: 0 }, c: { x: 0, y: 1 },
+      lines: [{ key: "edge", at: FT, t0: 0, t1: 2 * FT }, { key: "back", at: 2 * FT, t0: 0, t1: 2 * FT }],
+      inside: () => true, side: () => FT / 2,
+    };
+    const segment: [ReturnType<typeof at>, ReturnType<typeof at>] = [at(0, 0.5), at(1, 0.5)];
+    for (const shape of [{ point: at(0.5, 0.5) }, { line: segment }]) {
+      const { on, placedLb } = placeOnMembers({ ...shape, id: "F1", steady: 100, pattern: 0, source: S }, [strip]);
+      const sum = (key: string) => on.get(key)?.points.reduce((lb, p) => lb + p.lb[0], 0) ?? 0;
+      expect(placedLb).toBeCloseTo(100);
+      expect(sum("back")).toBeCloseTo(-50);
+      expect(sum("edge") + sum("back")).toBeCloseTo(100);
+      expect(sum("edge") + 2 * sum("back")).toBeCloseTo(50);
+    }
+  });
+
+  it("takes a load beyond the first joist to both walls without adding weight", async () => {
+    // 8 inches from the edge, halfway out from the first of the joists at 16 and 32 inches.
+    const r = read(await only([{ id: "F1", point: at(8, 8 / 12), steady: 100, source: S }]), "SF");
+    expect(total(r)).toBeCloseTo(100, 1);
+    expect(landed(r, "wW-1")).toBeCloseTo(50, 1);
+    expect(r.supportLoads.find((x) => x.id === "wW-1")?.upliftLb).toBeCloseTo(25, 1);
+  });
+
   it("brings the whole of an area load to the walls, by simple statics", async () => {
     // 100 psf on x 4 to 8, y 2 to 7: 2,000 lb centred at x = 6.
     const r = read(await only([{ id: "A1", area: box(4, 2, 8, 7), steady: 100, source: S }]), "SF");
@@ -91,6 +117,8 @@ describe("a load on part of a floor", () => {
   it("refuses a load that is two things or none, unnamed cases, and a taper on a point", async () => {
     const m = await floor({ holes: [], skipFrame: true });
     const why = (placed: object[], more: object = {}) => failure(m, (ctx) => { structural.steelFloor(ctx, { floor: "FL2", id: "SF", design: { ...BARE, placed, ...more } as never, layout: { joist: "1000S162-54", rim: "1000T200-54", spacingMm: 406.4, directionDeg: 0, supports: ["wW-1", "wE-1"] } }); });
+    expect(await why([{ id: "A", line: [at(2, 2), at(2, 2)], steady: 5, source: S }])).toMatch(/nonzero length/);
+    expect(await why([{ id: "A", area: [at(1, 1), at(2, 2), at(3, 3)], steady: 5, source: S }])).toMatch(/nonzero area/);
     expect(await why([{ id: "A", area: box(0, 0, 1, 1), point: at(1, 1), steady: 5, source: S }])).toMatch(/one of an area, a line or a point/);
     expect(await why([{ id: "A", point: at(1, 1), source: S }])).toMatch(/has no load/);
     expect(await why([{ id: "A", point: at(1, 1), steady: 5, taper: { from: at(0, 0), to: at(1, 0) }, source: S }])).toMatch(/only over an area/);

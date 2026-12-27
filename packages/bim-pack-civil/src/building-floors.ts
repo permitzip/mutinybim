@@ -17,6 +17,7 @@ import {
   type Slab,
   type Vec2,
 } from "@permitzip/bim-kernel";
+import { activePackSet } from "@permitzip/bim-pack/runtime";
 
 type Elements = ModelState["elements"];
 
@@ -35,12 +36,21 @@ const PAD_SHARE = 0.25;
 /** A wall's centreline this close to a slab's edge is on the edge, mm. */
 const EDGE_MM = 25;
 
+/** Paving, walks, lawns and beds: slabs the site is made of, never a building's floor. */
+export function isSiteSlab(elements: Elements, slab: Slab): boolean {
+  return !isFloorAreaSlab(elements, slab) || slab.partition?.discipline === "civil" || slab.id.startsWith("site-slab-")
+    || (typeof slab.typeId === "string" && slab.typeId.startsWith("type-slab-civil"));
+}
+
 /** A slab that could be a building's floor: not a roof, and not the site's own paving, walks, lawns or beds. */
 function isBuildingSlab(elements: Elements, slab: Slab): boolean {
-  if (!isFloorAreaSlab(elements, slab) || !Array.isArray(slab.outline) || slab.outline.length < 3) return false;
-  if ("role" in slab && slab.role === "roof") return false;
-  if (slab.partition?.discipline === "civil") return false;
-  return !slab.id.startsWith("site-slab-") && !(typeof slab.typeId === "string" && slab.typeId.startsWith("type-slab-civil"));
+  if (isSiteSlab(elements, slab) || !Array.isArray(slab.outline) || slab.outline.length < 3) return false;
+  return !("role" in slab && slab.role === "roof");
+}
+
+/** True when a stored corner has coordinates. A damaged file can hold null in place of a whole corner. */
+export function hasCoordinates(corner: Vec2 | null | undefined): corner is Vec2 {
+  return !!corner && Number.isFinite(corner.x) && Number.isFinite(corner.y);
 }
 
 interface Shape {
@@ -53,6 +63,8 @@ interface Floor extends Shape {
   readonly topMm: number;
   /** Its top above its own level, mm. */
   readonly raisedMm: number;
+  /** A corner has no coordinates, so the shape is only what its other corners give. */
+  readonly damaged: boolean;
 }
 interface RoomFloor extends Shape {
   readonly floorMm: number;
@@ -65,7 +77,11 @@ interface StoreyWall {
   readonly baseMm: number;
 }
 
-const shapeOf = (outline: readonly Vec2[]): Shape => ({ outline, areaMm2: outlineAreaMm2(outline), pieces: areaConvexPieces(outline) });
+/** The shape of an outline's sound corners. Fewer than three give a shape with no area, which nothing overlaps. */
+function shapeOf(stored: readonly Vec2[]): Shape {
+  const outline = stored.filter(hasCoordinates);
+  return { outline, areaMm2: outlineAreaMm2(outline), pieces: outline.length >= 3 ? areaConvexPieces(outline) : [] };
+}
 
 function overlaps(a: Shape, b: Shape): boolean {
   let shared = 0;
@@ -131,15 +147,22 @@ export interface BuildingSlabs {
  *  - a pad, when it is small and beside a slab at its height that is in use.
  * Any other stays a floor: a wing or a whole building drawn only as slabs so
  * far keeps its area.
+ * A slab with a damaged corner is sorted by its sound corners, but never left
+ * out as a roof deck: its real shape isn't known, so the caller names it.
  */
 export function buildingSlabs(model: Pick<ModelState, "elements">): BuildingSlabs {
   const { elements } = model;
+  // Once per element record: a site plan and every vehicle path ask for the same sort, and each slab in it traces the walls around it.
+  const sorted = activePackSet().memo("civil.buildingSlabs", () => new WeakMap<Elements, BuildingSlabs>());
+  const held = sorted.get(elements);
+  if (held) return held;
   const slabs: Floor[] = [];
   for (const slab of elementsOfKind(elements, "slab")) {
     if (!isBuildingSlab(elements, slab)) continue;
-    const top = slabTopRange(slab);
+    const shape = shapeOf(slab.outline);
+    const top = slabTopRange({ ...slab, outline: shape.outline });
     const raisedMm = (top.lowMm + top.highMm) / 2;
-    slabs.push({ ...shapeOf(slab.outline), slab, raisedMm, topMm: (elementLevel(elements, slab)?.elevationMm ?? 0) + raisedMm });
+    slabs.push({ ...shape, slab, raisedMm, damaged: shape.outline.length < slab.outline.length, topMm: (elementLevel(elements, slab)?.elevationMm ?? 0) + raisedMm });
   }
   if (slabs.length < 2) return { floors: slabs.map((s) => s.slab), pads: [] };
 
@@ -163,20 +186,24 @@ export function buildingSlabs(model: Pick<ModelState, "elements">): BuildingSlab
   const used = new Set<Floor>();
   for (const s of slabs) {
     const standing = walls.filter((w) => near(w.baseMm, s.topMm));
+    // With fewer than three sound corners there is no middle to look from.
+    if (s.outline.length < 3) continue;
     if (rooms.some((r) => near(r.floorMm, s.topMm) && overlaps(s, r)) || standing.some((w) => runsOver(w, s.outline)) || walledIn(elements, middleOf(s), standing)) used.add(s);
   }
 
   const floors: Slab[] = [];
   const pads: Slab[] = [];
   for (const s of slabs) {
-    if (used.has(s)) {
+    if (used.has(s) || s.outline.length < 3) {
       floors.push(s.slab);
       continue;
     }
     const under = slabs.filter((o) => o.topMm < s.topMm - FLOOR_STEP_MM && overlaps(s, o));
-    if (under.length > 0 && (s.raisedMm > FLOOR_STEP_MM || (under.some((o) => used.has(o)) && structureAboveAt(model, middleOf(s), s.topMm) === null))) continue;
+    if (!s.damaged && under.length > 0 && (s.raisedMm > FLOOR_STEP_MM || (under.some((o) => used.has(o)) && structureAboveAt(model, middleOf(s), s.topMm) === null))) continue;
     if ([...used].some((o) => near(o.topMm, s.topMm) && s.areaMm2 <= o.areaMm2 * PAD_SHARE && beside(s.outline, o.outline))) pads.push(s.slab);
     else floors.push(s.slab);
   }
-  return { floors, pads };
+  const result: BuildingSlabs = { floors, pads };
+  sorted.set(elements, result);
+  return result;
 }
