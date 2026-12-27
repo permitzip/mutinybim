@@ -85,6 +85,13 @@ describe("G-978 design options against their base (#2353)", () => {
   });
 
   it("names what it can't read instead of dropping it", () => {
+    const selected = "room,west";
+    const elements = { ...model.elements };
+    for (const id of [selected, "room", "west"]) Object.assign(elements, { [id]: { ...model.elements["sp-103"], id } });
+    const optionsWithComma = optionVsBaseSheetOptions([{ id: "one", title: "Test", commands: [] }], [selected]);
+    const roundTrip = optionVsBaseSheetSpec({ ...model, elements }, { options: JSON.parse(JSON.stringify(optionsWithComma)) });
+    if ("refused" in roundTrip) throw new Error(roundTrip.refused);
+    expect(roundTrip.sections!.find(s => s.title === "Reviewed elements")?.rows.map(r => r[0])).toEqual([selected]);
     const ids = Array.from({ length: 60 }, (_, i) => "room-id-" + i);
     const long = optionVsBaseSheetOptions([{ id: "study", title: "Study", commands: Array.from({ length: 8 }, (_, i) => ({ type: "edit_space", spaceId: "sp-103", name: "Reception " + i })) }], ids, [{ id: "area", label: "Area", elementIds: ids }]);
     expect(Object.values(long).every(v => v.length <= 400)).toBe(true);

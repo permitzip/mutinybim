@@ -18,13 +18,13 @@ import { CALC_OPTION_LENGTH, optionPieces, readOptionPieces, type CalcSheetBuild
  *
  * Block options (flat strings): `option1` … `option4`, each a JSON
  * `{ id, title, commands }`; `ids`, the element ids to review, comma
- * separated; `interfaces`, a JSON list of `{ id, label, elementIds }`.
+ * separated, or `idsJson` for exact stored ids; `interfaces`, a JSON list of `{ id, label, elementIds }`.
  * Anything it can't read is named under "Not read", never dropped.
  */
 
 export const OPTION_VS_BASE_SHEET_ID = "architecture.option_vs_base";
 export const OPTION_VS_BASE_KEYS = ["option1", "option2", "option3", "option4"] as const;
-const KNOWN_KEYS = new Set<string>([...OPTION_VS_BASE_KEYS, "ids", "interfaces"]);
+const KNOWN_KEYS = new Set<string>([...OPTION_VS_BASE_KEYS, "ids", "idsJson", "interfaces"]);
 const MAX_COMMANDS = 20;
 
 /** One option as a block stores it. */
@@ -43,7 +43,7 @@ export function optionVsBaseSheetOptions(options: readonly OptionVsBaseOption[],
     else Object.assign(out, optionPieces(key + "_", value));
   };
   options.forEach((option, i) => put(`option${i + 1}`, JSON.stringify(option)));
-  put("ids", ids.join(","));
+  put("idsJson", JSON.stringify(ids));
   if (interfaces.length) put("interfaces", JSON.stringify(interfaces));
   return out;
 }
@@ -92,7 +92,15 @@ function readOptions(options: Readonly<Record<string, unknown>> | undefined) {
   }
   const unread: [string, string][] = [];
   for (const key of Object.keys(o).sort()) if (!KNOWN_KEYS.has(key)) unread.push([key, `not an option: use ${[...KNOWN_KEYS].join(", ")}`]);
-  const ids = typeof o.ids === "string" ? [...new Set(o.ids.split(",").map((s) => s.trim()).filter(Boolean))] : [];
+  let ids = typeof o.ids === "string" ? [...new Set(o.ids.split(",").map((s) => s.trim()).filter(Boolean))] : [];
+  if (o.idsJson !== undefined) {
+    if (o.ids !== undefined) return { refused: "Give either ids or idsJson, not both." };
+    try {
+      ids = z.array(z.string()).parse(typeof o.idsJson === "string" ? JSON.parse(o.idsJson) : null);
+    } catch {
+      return { refused: "Give idsJson as a JSON list of element ids." };
+    }
+  }
   let interfaces: CompareToBaseInterface[] = [];
   if (o.interfaces !== undefined) {
     try {
