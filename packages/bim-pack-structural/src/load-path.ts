@@ -197,6 +197,12 @@ const NEAR_MISS_MM = 300;
  * and it says nothing of the connection.
  */
 const COLUMN_BASE_BELOW_MM = 100;
+/**
+ * Members stacked under a beam end, plate on plate and plate on stud, touch when they are no further apart than this,
+ * mm. Stored sizes and heights are rounded (a 1 1/2 in. plate is 38.1 mm or 38), so contact is rarely exact. It is far
+ * less than the thinnest plate and measured afresh between each two members, so small gaps can't add up to a missing one.
+ */
+const CONTACT_MM = 3;
 /** Adding a level's height and an offset leaves an error far below this, mm. */
 const HEIGHT_ROUNDOFF_MM = 1e-6;
 
@@ -384,7 +390,7 @@ function columnsThrough<C extends FrameSupportColumn>(model: StructureModel, bea
     const chain = extendChain(model, under.id, above);
     if (!chain) return false;
     let states = reached.get(under.id);
-    if (!states) reached.set(under.id, (states = new Map()));
+    if (!states) reached.set(under.id, (states = new Map<string, boolean>()));
     const known = states.get(chain.key);
     if (known !== undefined) return known;
     states.set(chain.key, false);
@@ -395,7 +401,7 @@ function columnsThrough<C extends FrameSupportColumn>(model: StructureModel, bea
   const columnUnder = (under: BeamBody, landing: Landing, chain: SupportChain): boolean => {
     // The 50 mm end tolerance exceeds a 38 mm plate. Applying it again at each step
     // would let the path jump over a missing, demolished or separate lower plate.
-    const here = columns.near(landing.at).filter((c) => columnBearingDistanceMm(c, under.dropMm, landing.at, landing.z, HEIGHT_ROUNDOFF_MM) !== null && extendChain(model, c.id, chain) !== null);
+    const here = columns.near(landing.at).filter((c) => columnBearingDistanceMm(c, under.dropMm, landing.at, landing.z, CONTACT_MM) !== null && extendChain(model, c.id, chain) !== null);
     for (const c of here) found.set(c.id, c);
     if (here.length > 0) return true;
     if (under.dropMm === null) return false;
@@ -403,21 +409,21 @@ function columnsThrough<C extends FrameSupportColumn>(model: StructureModel, bea
     let carried = false;
     for (const next of beamsNear(landing.at)) {
       const on = landsOn(next, landing.at, { x: 0, y: 0 }, 0, () => underside);
-      if (on && on.gapMm <= HEIGHT_ROUNDOFF_MM && down(next, on, chain)) carried = true;
+      if (on && on.gapMm <= CONTACT_MM && down(next, on, chain)) carried = true;
     }
     return carried;
   };
-  // Keep the end-gap diagnostic for near misses, but do not jump across an
-  // actual seat to reach the next plate just because the first is excluded.
+  // Keep the end-gap diagnostic for near misses, but do not reach past the
+  // nearest member to the next plate just because the first is excluded.
   const landings: { under: BeamBody; landing: Landing }[] = [];
   for (const under of beamsNear(at)) {
     if (under.id === beam.id) continue;
     const landing = landsOn(under, at, run, lengthMm, (distance) => z + (otherZ - z) * (distance / lengthMm) - dropMm);
     if (landing) landings.push({ under, landing });
   }
-  const seated = landings.some(({ landing }) => landing.gapMm <= HEIGHT_ROUNDOFF_MM);
+  const nearestMm = Math.min(...landings.map(({ landing }) => landing.gapMm));
   for (const { under, landing } of landings) {
-    if (seated && landing.gapMm > HEIGHT_ROUNDOFF_MM) continue;
+    if (landing.gapMm > nearestMm + CONTACT_MM) continue;
     if (down(under, landing, root)) through.push(under.id);
   }
   return { columns: [...found.values()], through };

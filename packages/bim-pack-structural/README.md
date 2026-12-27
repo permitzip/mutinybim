@@ -416,6 +416,12 @@ and criteria records.
   sloped rafter need only meet the plate somewhere across its width. The stud
   must still be under the end in plan: an end on a plate between two studs is
   not shared between them, and is reported in `unsupportedBeamEnds`.
+- Every member on the way down must stand on the next: up to 3 mm apart counts
+  as touching, because stored sizes are rounded. A wider gap, such as a missing
+  plate, ends the path. Each must also be one structure with the beam and the
+  members between: no two different `struct.separation_group` names, and phases
+  that stand at the same time. The load path and the bearing checks share this
+  test. It stops at the first column: what that column stands on isn't tested.
 - The column's base also has to be at least 100 mm
   below the beam end's height (exactly 100 mm counts), so a post standing on the
   beam doesn't carry it. The 100 mm is a modelling guard, not a code requirement,

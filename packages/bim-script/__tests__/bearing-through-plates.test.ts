@@ -11,7 +11,7 @@ import { building, checks, defineScript, equipment, parts, runScript, sliceModel
 import { serverProtocol } from "@permitzip/bim-sync";
 
 installFirstPartyAddOns();
-const { ft, in: inch } = units;
+const { ft, in: inch, mm } = units;
 /** Top of the upper plate, inches. */
 const PLATE_TOP = 96;
 /** A 2x12 on a 4:12 slope, measured straight down. */
@@ -74,6 +74,24 @@ function over(ctx: ScriptContext, l: Levels, mark: string, y: number, gap: numbe
   building.beam(ctx, { level: l.l2, from: { x: inch(36), y: inch(y) }, to: { x: inch(36), y: inch(y + 120) }, width: inch(width), depth: inch(depth), startOffset: inch(depth + gap), endOffset: inch(depth + gap + slope * 120), mark, values: opts.group ? { ...wood, "struct.separation_group": opts.group } : wood });
 }
 
+/**
+ * LVL-1 over ST-3 through 38 mm plates, with the space (mm) under the LVL, under each plate in turn and so above the
+ * stud. Below zero, they overlap. The plate `without` isn't built; the one `separate` belongs to another structure.
+ */
+const stacked = (spaces: readonly number[], opts: { without?: number; separate?: number } = {}) =>
+  frame((ctx, l) => {
+    let z = 0;
+    spaces.slice(0, -1).forEach((space, k) => {
+      z -= space;
+      const values = { ...wood, "struct.separation_group": k === opts.separate ? "B" : "A" };
+      if (k !== opts.without) building.beam(ctx, { level: l.l2, from: { x: inch(-1), y: inch(1.75) }, to: { x: inch(73), y: inch(1.75) }, width: inch(3.5), depth: mm(38), baseOffset: mm(z), mark: `PL-${k}`, values });
+      z -= 38;
+    });
+    const height = mm(PLATE_TOP * 25.4 + z - (spaces.at(-1) ?? 0));
+    building.column(ctx, { level: l.l1, at: { x: inch(36), y: inch(1.75) }, width: inch(1.5), depth: inch(3.5), height, columnMaterial: "wood", mark: "ST-3", values: { ...wood, "struct.separation_group": "A" } });
+    over(ctx, l, "LVL-1", -1.25, 0, { width: 3.5, depth: 11.875, group: "A" });
+  });
+
 /** Two trusses as parts classed as structure: a 1.5 in. thick web at each end of a 22.5 in. brace. */
 function trussWebs(ctx: ScriptContext, l: Levels): void {
   const web = parts.part("Truss web", { type: "2 x 4", category: "generic", hosting: "free" });
@@ -113,6 +131,59 @@ describe("a rafter or beam on a stud wall's plates", () => {
     expect(carriedBy("LVL-1")).toBe(expected);
     if (expected) expect(says("LVL-1")).toEqual([]);
     else expect(says("LVL-1").join(" ")).not.toContain("the load path counts it");
+  });
+
+  it.each([
+    ["sizes rounded to whole millimetres", [0.4, 0, 0.3]],
+    ["a stud 0.06 mm short", [0, 0, 0.06]],
+    ["a stud 1 mm short", [0, 0, 1]],
+    ["plates 0.06 mm apart", [0, 0.06, 0]],
+    ["plates 1 mm apart", [0, 1, 0]],
+    ["1 mm at every step", [1, 1, 1]],
+    ["small overlaps", [-0.4, -0.06, -3]],
+    ["a gap over an overlap", [0.3, 1, -1]],
+    ["twenty plates, each 2.5 mm above the next", Array.from({ length: 21 }, () => 2.5)],
+  ])("still lands on the stud with %s", async (_, spaces) => {
+    const { says, carriedBy } = await stacked(spaces);
+    expect(carriedBy("LVL-1")).toBe("ST-3");
+    expect(says("LVL-1")).toEqual([]);
+  });
+
+  it.each([["above the stud", [0, 0, 6.35]], ["between the plates", [0, 6.35, 0]]])("reports a real 1/4 in. gap %s, and gives the stud no load", async (_, spaces) => {
+    const { says, carriedBy } = await stacked(spaces);
+    expect(carriedBy("LVL-1")).toBeNull();
+    expect(says("LVL-1")).toEqual([expect.stringMatching(/^error struct\.bearing_length: ST-3 is .+ from LVL-1 at its start but stops too low to carry it: the load path gives it no load$/)]);
+  });
+
+  it("still counts a beam end 1/4 in. above its plate: the checks read up to seat_gap_in (1 in.) there as a bearing pad", async () => {
+    const { says, carriedBy } = await stacked([6.35, 0, 0]);
+    expect(carriedBy("LVL-1")).toBe("ST-3");
+    expect(says("LVL-1")).toEqual([]);
+  });
+
+  it.each(["without", "separate"] as const)("can't make up a whole plate from small gaps: twenty plates %s one", async (how) => {
+    const { says, carriedBy } = await stacked(Array.from({ length: 21 }, () => 2.5), { [how]: 10 });
+    expect(carriedBy("LVL-1")).toBeNull();
+    expect(says("LVL-1")).toHaveLength(1);
+  });
+
+  it.each([0, 1, 6.35])("doesn't reach past a separate plate %s mm below it to the plate under that", async (space) => {
+    const { says, carriedBy } = await stacked([space, 0, 0], { separate: 0 });
+    expect(carriedBy("LVL-1")).toBeNull();
+    expect(says("LVL-1")).toEqual([expect.stringContaining("stops too low to carry it: the load path gives it no load")]);
+  });
+
+  it("isn't carried when the plates go before the stud is built, though the beam stands with each", async () => {
+    const { says, carriedBy } = await frame((ctx, l) => {
+      studWall(ctx, l);
+      over(ctx, l, "LVL-1", -1.25, 0, { width: 3.5, depth: 11.875 });
+      const ids = (mark: RegExp) => [...ctx.model.ofKind("beam"), ...ctx.model.ofKind("column")].filter((el) => mark.test(String(el.values?.mark))).map((el) => el.id);
+      building.setPhases(ctx, ids(/^LVL/), { created: "phase-existing" });
+      building.setPhases(ctx, ids(/^PL/), { created: "phase-existing", demolished: "phase-new" });
+      building.setPhases(ctx, ids(/^ST/), { created: "phase-new" });
+    });
+    expect(carriedBy("LVL-1")).toBeNull();
+    expect(says("LVL-1")).toEqual([expect.stringContaining("stops too low to carry it: the load path gives it no load")]);
   });
 
   it("keeps the stud as the support of an end that sits squarely on the plate", async () => {
