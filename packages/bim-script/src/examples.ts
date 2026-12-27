@@ -475,6 +475,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "rigged-character", title: "Make a rigged character from a file walk", fixture: "showcase", builds: "The Showcase's newt, a character kept as a rigged file with 20 bones and a picture of its markings, becomes a part that sways, looks about and walks, to wear or to place. Lists the characters the model has files of, with who made them. Says so if the newt isn't there.", topics: ["glb", "gltf", "rigged", "bones", "skeleton", "import", "character", "animal", "npc", "avatar", "skin", "joints", "game"] },
   { name: "person", title: "A person in work clothes", builds: "A made-up site worker to wear while walking or to stand in a model: a simple, friendly face whose eyes blink, gloved hands that grip what they hold, cloth with folds, a hi-vis vest and a hard hat. Change a table to make someone else.", topics: ["skin", "person", "character", "npc", "avatar", "face", "eyes", "hand", "clothes", "cloth", "folds", "hard hat", "hi-vis", "gloves", "game", "drive", "walk", "wear"] },
   { name: "meeting-lobby", title: "A personal meeting lobby", builds: "A walkable room with three windows and a plan sheet in a blank model. Its owner chooses who can join. For a live project review, use Meet directly in the project.", topics: ["meeting lobby", "personal lobby", "conference room", "meet", "walk", "OAC", "project review"] },
+  { name: "people-by-name", title: "Place people by name", builds: "Somebody stands at an 8 ft counter and somebody walks past it, both named from the list of people the host offers (people.office-man, people.casual-woman) and placed like any part. Each one's file is read only then and stays with the model. Where no files are offered, a plain post stands in each person's place and the result says so.", topics: ["person", "people", "by name", "character", "npc", "figure", "human", "partTypes", "offered people", "walk", "game"] },
   { name: "play-in-a-room", title: "Make a room something people can play with", builds: "A bare room gets a door, a caretaker with a look of its own who walks a round through it, and a toy chest that opens when anyone comes close. The plan and its sheet show the same door and chest. All in one script, tried out without a viewer.", topics: ["game", "play", "character", "npc", "avatar", "toy", "react", "door", "walk", "meeting", "sheet", "make a game", "bring to life"] },
   { name: "walk-game", title: "A game to play in the building", builds: "A small kitchen and dining room with a dinner service to play in it: a chef roasts and plates a turkey, a server takes it to the table, and both race a clock. Also plays it through with NPCs and reports how far each one walked.", topics: ["game", "play", "npc", "role", "score", "timer", "kitchen", "restaurant", "chef", "server", "training", "simulation", "walk", "soft opening"] },
   { name: "haunted-gym", title: "Haunted gym: chasers, hiding places and a floor that gives way", builds: "An old trampoline hall and a spooky game in it: find a key, get the power back on and get out before the mascots tag you. The chasers see you, chase you and lose you; two trampolines creak and let go; wardrobes hide you; a music box makes them stop. Never gory, with a gentle setting. Name another gym's parts and places to play it there, and other avatars to change who chases you. Plays itself through to prove it can be won.", topics: ["game", "haunted", "spooky", "scary", "horror", "jump scare", "chase", "hide", "npc", "monster", "mascot", "ghost", "trampoline", "gym", "falling", "key", "locked door", "lights", "dark", "flashlight", "escape", "walk", "avatar"] },
@@ -1375,8 +1376,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "structural-3d-discipline",
     title: "Structural 3D discipline context",
-    builds: "Creates synthetic W-beam, wall and packaged-unit examples, then saves a Structural 3D view. The beam is shown in ink; architecture and mechanical context stay visible as halftone. Category visibility overrides remain available, and the script performs no design check.",
-    topics: ["structural", "3D view", "discipline", "halftone", "visibility", "category override"],
+    builds: "Creates synthetic W-beam, wall and packaged-unit examples, then saves a Structural 3D view. The beam is shown in ink; architecture and mechanical context stay visible as halftone. Someone walking in the view sees the wall solid and the unit still see-through, as a category override asks. Category visibility overrides remain available, and the script performs no design check.",
+    topics: ["structural", "3D view", "discipline", "halftone", "visibility", "category override", "see-through in a walk"],
   },
   {
     name: "swap-terminal-neck-size",
@@ -1397,6 +1398,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Inspect the feeder saddle on E-104. Remove its support declaration to see the separation warning, then restore the named span.",
     fixture: "showcase",
     topics: ["run support", "saddle", "hanger", "trapeze", "support contact", "clash-soft", "raceway clamp"],
+  },
+  {
+    name: "anchor-drill-points",
+    title: "Ceiling anchor drill points",
+    builds: "List where to drill for the run supports on Level 1: RS-1's two rods on E-104 projected up to the Level 2 slab underside, in model and site coordinates, with slab edge, beam and opening distances and flags. Changes nothing unless onSheet is on: then each support's holes go on a new sheet as a live list (routes.placeAnchorPoints).",
+    fixture: "showcase",
+    topics: ["anchor points", "drill points", "hanger anchors", "drilling robot", "layout points", "trapeze rods", "ceiling inserts", "slab underside", "anchor points on a sheet"],
   },
   {
     name: "service-runs",
@@ -1737,6 +1745,24 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "A cold-formed steel wall and its systems",
     builds: "A 28 ft steel stud bearing wall taken all the way from stated SAMPLE loads: a selected maker's stud, joists between studs bending the top track, the box header as assembled, head and sill track, uplift to its anchors, a tall strap-braced bay and a sheathed panel, with what changes when the joists or the uplift do. Then continuous spans, built-up columns, a Type II shear wall, weak-axis bending and torsion, and the prescriptive standard for a house.",
     topics: ["structural", "cold-formed steel", "light gauge", "steel stud", "track", "CFS", "AISI S100", "AISI S240", "AISI S400", "AISI S230", "header", "uplift", "hold-down", "strap", "shear wall", "Type II", "built-up", "continuous", "torsion", "prescriptive"],
+  },
+  {
+    name: "residential-foundation-layout",
+    title: "House footings laid out from named bearing walls and posts",
+    builds: "The foundation of a small house from the walls and posts named as bearing: strip footings that butt at corners and tees so concrete is counted once, 8 in stem walls, pads with pedestals under two posts, and a footing that steps down under a garden wall. Reads the concrete, checks soil pressure and footing strength from stated SAMPLE soil, bars and loads, shows a layout it refuses, and leaves an unnamed partition alone.",
+    topics: ["structural", "foundation", "footing", "strip footing", "continuous footing", "pad footing", "stem wall", "pedestal", "bearing wall", "stepped footing", "soil bearing", "concrete", "takeoff", "residential", "layout"],
+  },
+  {
+    name: "foundation-frost-depth",
+    title: "Footing depth against frost and grade, and sill bolts",
+    builds: "The foundation of a small house on sloping ground: each footing's depth below the lowest ground beside it, measured from the ground surfaces, against a confirmed frost depth and the IRC 2021 least depth, a heated-space exception stated with its source, and anchor bolts laid out through the sill plates by IRC 2021 R403.1.6, clear of the studs, in plates cut to 16 ft, each bolt checked where it stands to ACI 318-19 and the NDS under stated loads. Shows that an informational frost depth checks nothing, that a footing in low ground comes up short, and what a bank near a footing (IRC R403.1.7) and twice the shear do. SAMPLE values.",
+    topics: ["structural", "foundation", "frost", "frost depth", "frost line", "embedment", "footing depth", "grade", "terrain", "anchor bolt", "sill plate", "slope setback", "plate washer", "concrete breakout", "ACI 318", "NDS", "IRC", "residential"],
+  },
+  {
+    name: "foundation-under-framing",
+    title: "Footings that take their loads from the framing above",
+    builds: "A small framed floor on two walls, a wing wall leaving a corner at an angle, and two porch posts on one pad. The footings take a line load under the joists and a point load under each door jamb from the gravity transfer, each with the members it came from; the walls' own weight and the wind are stated. Checks soil pressure, uplift, plain concrete, bending along the strip on soil springs and the shared pad to ACI 318-19 on SAMPLE values, shows what a load left out does, and lays the plan again wider on the same footings.",
+    topics: ["structural", "foundation", "footing", "strip footing", "combined footing", "plain concrete", "gravity load", "load path", "uplift", "soil bearing", "subgrade reaction", "ASCE 7", "ACI 318", "replace", "residential"],
   },
   {
     name: "residential-wood-design",

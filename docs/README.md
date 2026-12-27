@@ -18,6 +18,8 @@ your browser. The hosted app is at [app.mutinybim.com](https://app.mutinybim.com
 
 - [Architecture](ARCHITECTURE.md): the layers and how an edit travels
 - [Repository map](REPOSITORY-MAP.md): what works today, package by package
+- [Offer figures by name](OFFERED-FIGURES.md): people a script places by name,
+  how a server gets their files, and lists of your own.
 - [The gaming room](GAMING-ROOM.md): what Walk, meetings, avatars, characters and
   games are for, and the rules they share
 - [Scripting](SCRIPTING.md) and the [script reference](reference/README.md)
@@ -26,6 +28,8 @@ your browser. The hosted app is at [app.mutinybim.com](https://app.mutinybim.com
   has a row for each capability
 - [Decisions: portal frames and narrow braced panels](structural-decisions/portal-frames.md)
 - [Decisions: concealed spaces and the space under a stair](structural-decisions/concealed-spaces.md)
+- [Decisions: residential foundation layout](structural-decisions/foundation-layout.md)
+- [Decisions: frost depth, slopes and sill anchorage](structural-decisions/frost-and-anchorage.md)
 - [Writing an add-on](ADD-ON-CONTRACT.md) and [your first add-on](YOUR-FIRST-ADD-ON.md)
 - [Release a data pack](PACK-SDK.md): scaffold, test, build, sign and publish with `mutiny pack`
 - [Conformance suite](CONFORMANCE.md): show a pack, a build or an IFC export behaves
