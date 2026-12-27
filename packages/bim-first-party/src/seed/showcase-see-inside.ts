@@ -23,6 +23,7 @@ const LAYERS = "project.g461_partition";
 
 /** The pipe in W-1. No fixture is on it, so the plumbing sheets leave it out. */
 export const SEE_INSIDE_WATER_SYSTEM = "sys-g461-cw";
+export const SEE_INSIDE_AIR_SYSTEM = "sys-g461-sa";
 
 export const SHOWCASE_INSIDE = {
   group: groupId, view: "view-g461-inside", layers: LAYERS, origin, wallY: WALL_Y, thickMm: THICK,
@@ -68,7 +69,7 @@ export function showcaseSeeInsideSheet(): Command[] {
     upright("g461-pipe", pipeX, 7 * FT, { domain: "pipe", size: { shape: "pipe", nominalMm: IN, material: "copper" }, system: { id: SEE_INSIDE_WATER_SYSTEM, kind: "domestic_cold_water", name: "G-461 cold water" } }),
     upright("g461-conduit", conduitX, 7 * FT, { domain: "conduit", size: { shape: "conduit", tradeSizeMm: 0.75 * IN, conduitType: "emt" }, system: { id: "sys-g461-power", kind: "power", name: "G-461 power" } }),
     { type: "create_ceiling", ceilings: [{ ceilingId: ceiling, levelId: "L1", outline: outline(0, 600, LONG, front - 20), heightMm: CEILING }] },
-    { type: "route_run", idPrefix: "g461-duct", levelId: "L1", domain: "duct", size: { shape: "rect", width: 20 * IN, height: 10 * IN }, elevationMm: duct.z, insulation: null, system: { id: "sys-g461-sa", kind: "supply_air", name: "G-461 supply air" }, points: [at(200, duct.y), at(LONG - 200, duct.y)] },
+    { type: "route_run", idPrefix: "g461-duct", levelId: "L1", domain: "duct", size: { shape: "rect", width: 20 * IN, height: 10 * IN }, elevationMm: duct.z, insulation: null, system: { id: SEE_INSIDE_AIR_SYSTEM, kind: "supply_air", name: "G-461 supply air" }, points: [at(200, duct.y), at(LONG - 200, duct.y)] },
     { type: "assign_elements_to_group", groupId, ids: [floor, ...walls, framing, ceiling, "g461-pipe-s1", "g461-conduit-s1", "g461-duct-s1"] },
     {
       type: "create_3d_view", viewId: view, name: "See inside", projection: "perspective", showCropBox: false,
