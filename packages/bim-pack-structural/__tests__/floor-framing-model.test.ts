@@ -630,6 +630,8 @@ describe("floor framing in a guest's copy", () => {
     const own = model({ [chart]: JSON.stringify([row]) });
     const guest = playCopy(own).model;
     expect(solids(own).length).toBeGreaterThan(solids(model({})).length);
+    expect(solids(own).every((part) => part.materialId === STRUCTURAL_MATERIAL.framingLumber && part.resolvedSection)).toBe(true);
+    expect(solids(model({})).some((part) => !part.resolvedSection)).toBe(true);
     expect(solids(guest)).toEqual(solids(own));
     const sent = JSON.stringify(guest.elements.FF1);
     expect(sent).not.toContain(SECRET);
