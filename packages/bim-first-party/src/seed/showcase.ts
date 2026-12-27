@@ -225,7 +225,7 @@ import { showcaseDoorHoles } from "./showcase-door-holes";
 import { EXCLUDE_STOREFRONT, showcaseMullionSettings, showcaseStorefront, showcaseWindowGlass } from "./showcase-storefront";
 import { showcaseStorefrontInWall } from "./showcase-storefront-in-wall";
 import { showcaseWallTypeThickness, showcaseWallTypeThicknessSheet } from "./showcase-wall-type-thickness";
-import { EXCLUDE_RENOVATION_PHASES, showcaseRenovationPhases } from "./showcase-renovation-phases";
+import { EXCLUDE_RENOVATION_PHASES, showcaseRenovationPhases, showcaseRenovationPrice } from "./showcase-renovation-phases";
 import { showcaseWallTops } from "./showcase-wall-tops";
 import { SHOWCASE_PRECAST_GROUP, showcasePrecastBearing } from "./showcase-precast-bearing";
 import { showcaseSteelConnectivity } from "./showcase-steel-connectivity";
@@ -237,6 +237,7 @@ import { showcaseFloorFraming, showcaseFloorFramingSheet } from "./showcase-floo
 import { showcaseRoofFraming, showcaseRoofFramingSheet } from "./showcase-roof-framing";
 import { showcaseGravityTransfer, showcaseGravityTransferSheet } from "./showcase-gravity-transfer";
 import { showcaseLateral, showcaseLateralSheet } from "./showcase-lateral";
+import { showcaseSteelFraming, showcaseSteelFramingSheet } from "./showcase-steel-framing";
 import { showcaseResidentialChoices, showcaseResidentialConnectors, showcaseResidentialDesign, showcaseResidentialDesignSheets } from "./showcase-residential-design";
 import { HOUSE_IDS, showcaseHouse, showcaseHouseChoices, showcaseHouseConnectors, showcaseHouseSheets } from "./showcase-residential-house";
 import { STRUCTURAL_FRAME_PARTS_SYSTEMS, showcaseStructuralFrameParts } from "./showcase-structural-frame-parts";
@@ -280,6 +281,7 @@ import { showcaseHvacZonesSheet } from "./showcase-hvac-zones";
 import { showcaseEnergyCodeEdits, showcaseEnergyCodeSheet } from "./showcase-energy-code";
 import { showcaseUnitEnergy } from "./showcase-unit-energy";
 import { showcaseCo2Control, showcaseCo2ControlSheet } from "./showcase-co2-control";
+import { showcaseStagedUnit, showcaseStagedUnitSheet } from "./showcase-staged-unit";
 import { DUCT_BLANKS_SYSTEM, showcaseDuctBlankRuns, showcaseDuctBlankSheet } from "./showcase-duct-blanks";
 import { CAPACITY_TABLE_UNIT, showcaseCapacityTableSheet } from "./showcase-capacity-table";
 import { showcaseUnitSchematicSheet, showcaseUnitSchematicView, UNIT_SCHEMATIC_UNIT } from "./showcase-unit-schematic";
@@ -305,6 +307,7 @@ import { showcaseCrossBusLineup } from "./showcase-cross-bus";
 import { showcaseDualRatedUnit } from "./showcase-dual-rated";
 import { TYPICAL_FLOOR_GROUP, TYPICAL_FLOOR_SYSTEM, showcaseTypicalFloorCopy, showcaseTypicalFloorSheet, showcaseTypicalFloorUnit } from "./showcase-typical-floors";
 import { showcaseWallOpeningRuns, showcaseWallOpeningSheet, WALL_OPENINGS_SYSTEM_EA, WALL_OPENINGS_SYSTEM_OA } from "./showcase-wall-openings";
+import { showcaseElectricalRiserFit } from "./showcase-electrical-riser-fit";
 import { AIR_SCHEMATIC_FIT_GROUP, AIR_SCHEMATIC_FIT_STEPS, AIR_SCHEMATIC_FIT_SYSTEM, showcaseAirSchematicFitDamper, showcaseAirSchematicFitPlanTags, showcaseAirSchematicFitRuns, showcaseAirSchematicFitSheet } from "./showcase-air-schematic-fit";
 import { CHANGE_HEIGHT_GROUP, CHANGE_HEIGHT_SYSTEM, showcaseChangeHeight, showcaseChangeHeightRuns, showcaseChangeHeightSheet } from "./showcase-change-height";
 import { showcaseConnectorFrameReceptor, showcaseConnectorFrameRuns, showcaseConnectorFrameSheet, showcaseConnectorFrameUnits } from "./showcase-connector-frame";
@@ -341,6 +344,7 @@ import { landIfcLayers, showcaseIfcLayersSheet } from "./showcase-ifc-layers";
 import { showcaseSunkenBasin, showcaseSunkenBasinSheet } from "./showcase-sunken-basin";
 import { RISER_TAKEOFF_SYSTEM, showcaseDuctRiserTakeoffRuns, showcaseDuctRiserTakeoffSheet, showcaseRiserDamper } from "./showcase-duct-riser-takeoffs";
 import { RISER_CAP_SYSTEM, showcaseDuctRiserCap, showcaseDuctRiserCapRuns, showcaseDuctRiserCapSheet } from "./showcase-duct-riser-cap";
+import { showcaseKeynoteConsistencySheet } from "./showcase-keynote-consistency";
 import { FLAT_REDUCER_SYSTEM, showcaseFlatReducerRuns, showcaseFlatReducerSheet, showcaseFlatReducerSwaps } from "./showcase-flat-reducers";
 import { FITTING_FINISH_DUCT_SYSTEM, showcaseFittingFinishRuns, showcaseFittingFinishSheet } from "./showcase-fitting-finish";
 import { SHORT_LEG_OA_SYSTEM, SHORT_LEG_SA_SYSTEM, showcaseShortLegRuns, showcaseShortLegSheet } from "./showcase-short-leg-elbows";
@@ -3995,6 +3999,11 @@ function buildShowcase(modelId: string): ModelState {
     },
 
     { type: "create_sheet", sheetId: "sheet-a103", number: "A-103", name: "ARCHITECTURAL SCHEDULES", discipline: "architecture", group: "Architectural", sortOrder: 103 },
+    {
+      type: "create_text_note", itemId: "note-a103-join", ownerId: "sheet-a103",
+      at: { x: 55, y: 52 }, width: 325, textSize: 2.5,
+      paragraphs: [{ runs: [{ text: "Try finish-schedule-join on a demo copy. Check the three selected rooms against the linked finish schedule and investigate the unmatched row." }] }],
+    },
     {
       type: "create_text_note", itemId: "a103-passage-widths", ownerId: "sheet-a103",
       at: { x: 125, y: 295 }, width: 215, textSize: 2.8,
@@ -8654,6 +8663,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseStorefrontInWall(m, runCmds));
   // A-1103: a renovation in plan and elevation, its walls joined and cut by what stands in each view's phase.
   m = runCmds(m, showcaseRenovationPhases());
+  m = runCmds(m, showcaseRenovationPrice(m));
   // A-1077: partitions drawn short of the slab above, two raised to it (building.setWallTop).
   m = runCmds(m, showcaseWallTops());
   m = runCmds(m, showcasePrecastBearing());
@@ -8693,6 +8703,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseHouseConnectors(m));
   m = runCmds(m, showcaseHouseChoices(m));
   m = runCmds(m, showcaseHouseSheets(m));
+  // S-631: a room framed in cold-formed steel, with one wood wall, checked to AISI S100-16 from stated synthetic loads.
+  m = runCmds(m, showcaseSteelFraming());
+  m = runCmds(m, showcaseSteelFramingSheet());
   // A-202: partitions whose tops stop short of the slab or flat roof over them (wall-top-structure-gap).
   m = runCmds(m, showcaseWallHeadGap());
   // A-203: a ceiling out through a roof, a truss through brick and one through a roof, each beside a clear one.
@@ -8802,6 +8815,8 @@ function buildShowcase(modelId: string): ModelState {
     { type: "create_view", viewId: "view-wireway", name: "Service wireway", viewType: "detail", props: { discipline: "electrical", diagram: { kind: "one_line", hints: { roots: ["ct-x"], utility: false } } } },
     { type: "place_viewport", viewportId: "vp-wireway", sheetId: "sheet-e205", viewId: "view-wireway", center: { x: 420, y: 105 } },
   ]);
+  // E-206: the campus service as a riser no wider than asked, its loads named in their boxes and its breakers clear of the lines.
+  m = runCmds(m, showcaseElectricalRiserFit());
   // E-205: a 208/230 V air handler on a 120/208 V single-phase unit panel (dual-rated voltage).
   m = runCmds(m, showcaseDualRatedUnit());
   // S-501: a precast parking bay from the Structural pack's precast catalogue (#1209).
@@ -8928,6 +8943,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseDuctRiserCapRuns());
   m = runCmds(m, showcaseDuctRiserCap(m));
   m = runCmds(m, showcaseDuctRiserCapSheet(m));
+  // M-153: an enlarged plan whose keynote list words M1 differently from M-101.
+  m = runCmds(m, showcaseKeynoteConsistencySheet());
   // M-220: stepped supply trunks whose eccentric reducers carry the run: flat on top by swap, flat on the tap side as drawn.
   m = runCmds(m, showcaseFlatReducerRuns());
   m = runCmds(m, showcaseFlatReducerSwaps(m));
@@ -9809,10 +9826,13 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseHvacZonesSheet(m));
   // M-315: RTU-1 and RTU-81 on their own CO2 controls, charted from a recorded EnergyPlus run.
   m = runCmds(m, showcaseCo2ControlSheet());
+  // M-319: RTU-81 in whole compressor stages, charted from a recorded EnergyPlus run.
+  m = runCmds(m, showcaseStagedUnitSheet());
   // BA-105: RTU-1's recorded EnergyPlus run. The recorded runs come last, so they are of the finished campus.
   m = runCmds(m, showcaseUnitEnergy(m));
   // Sheet G-945: Level 1 grid intersections and sleeves named and in site coordinates, as the layout point file has them.
   m = runCmds(m, showcaseLayoutPointsSheet());
+  m = runCmds(m, showcaseStagedUnit(m));
   m = runCmds(m, showcaseCo2Control(m));
   // G-011: Parcel B-1's one-page site summary (zoning fit, yield, cost, carbon). Last, so it reads the finished campus.
   return runCmds(m, showcaseSiteSummary(m));

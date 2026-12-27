@@ -240,6 +240,48 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(named.map((l) => l.id)).toEqual(["level-1"]);
   }, 120_000);
 
+  // #2657: a Showcase sheet note that names an example ("Example: control-points", "Fetch the
+  // action-receipt-review script") sends a reader to run it there. Each one previews on a fresh Showcase,
+  // preview only, with nothing refused as already there. An example on this list is left out, with its reason.
+  const SHOWCASE_SKIPS: Readonly<Record<string, string>> = {
+    // New model only: it builds what the Showcase already has.
+    "rooftop-unit": "New model only: it builds its own rooms 101 and 102 and sheet M-101.",
+    "precast-connection-details": "New model only: its sheet S-505 is a Showcase sheet.",
+    "prestressed-double-tee": "New model only: its sheet S-502 is a Showcase sheet.",
+    "live-charts": "New model only: it builds its own room 101, which the Showcase has.",
+    "pipe-iso-in-context": "New model only: it draws its own grid line 1, which the Showcase has.",
+    "register-crosswalk": "New model only: it names its view \"Door Schedule\", a Showcase view name.",
+    // Follow-ups: no ctx.note yet, so the Showcase's strict provenance stops it before any edit.
+    "resize-door": "No ctx.note yet: refused by the Showcase's strict provenance.",
+    "schematic-sheet-fit": "No ctx.note yet: refused by the Showcase's strict provenance.",
+    "demand-profile": "No ctx.note yet: refused by the Showcase's strict provenance.",
+    "structural-load-path": "No ctx.note yet: refused by the Showcase's strict provenance.",
+    "duct-through-wall-opening": "No ctx.note yet: refused by the Showcase's strict provenance.",
+    "wall-top-structure-gap": "No ctx.note yet: refused by the Showcase's strict provenance.",
+  };
+  /** Examples a Showcase sheet's notes name. One-word names (`phasing`, `avatars`) read as ordinary words there, so only hyphenated names count. */
+  function examplesNamedOnShowcaseSheets(model: ModelState): string[] {
+    const items = Object.values(model.elements);
+    const sheets = new Set(items.filter((e) => e.kind === "sheet").map((e) => e.id));
+    const text = items.filter((e) => e.kind === "drawing_item" && sheets.has(e.ownerId)).map((e) => JSON.stringify(e)).join("\n");
+    return KIT_EXAMPLES.map((x) => x.name).filter((name) => name.includes("-") && new RegExp(`(^|[^a-z0-9-])${name}([^a-z0-9-]|$)`).test(text));
+  }
+  const NAMED_ON_SHOWCASE = examplesNamedOnShowcaseSheets(freshShowcase("named-examples"));
+
+  it("finds the examples the Showcase's sheet notes name, and skips only real examples", () => {
+    expect(NAMED_ON_SHOWCASE).toEqual(expect.arrayContaining(["action-receipt-review", "control-points", "asset-generation"]));
+    const names = new Set(KIT_EXAMPLES.map((x) => x.name));
+    expect(Object.keys(SHOWCASE_SKIPS).filter((name) => !names.has(name))).toEqual([]);
+  });
+
+  it.each(NAMED_ON_SHOWCASE.filter((name) => !(name in SHOWCASE_SKIPS)))("%s, named on a Showcase sheet, previews on the Showcase", async (name) => {
+    const { checked, preview } = await runScriptThroughCoreTools(freshShowcase(), KIT_EXAMPLE_SOURCES[name] ?? "", { repoRoot: REPO_ROOT, apply: false });
+    expect(checked.findings ?? []).toEqual([]);
+    // A report may quote a refusal on purpose (follow-next-step, refusal-repair-hints); the run itself is not refused.
+    expect(preview?.kernel_code).not.toBe("already_exists");
+    expect(["previewed", "reported"]).toContain(preview?.status);
+  }, 120_000);
+
   it("persists the W-beam section through the core preview and approved apply transaction", async () => {
     // runExample uses the normal check → preview → bim_apply_output path with
     // the local example runner's explicit approval adapter. This verifies
@@ -1703,6 +1745,17 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(ofKind(result.model, "room")).toHaveLength(48);
   }, 120_000);
 
+  it("renovation-pricing prices new work and demolition apart, and existing walls not at all", async () => {
+    const result = await run("renovation-pricing");
+    // The first lines are the warnings for phases put before New construction. 30 ft new at $180, 20 ft out at $35; two existing walls stay.
+    const existing = ["2 × arch.wall"];
+    expect(result.report?.slice(-3)).toEqual([
+      { label: "Whole job", value: expect.objectContaining({ coverage: "complete", total: { minor: 610_000, currency: "USD" }, noRate: [], existing }) },
+      { label: "Phase 1 only", value: expect.objectContaining({ coverage: "complete", total: { minor: 70_000, currency: "USD" }, existing }) },
+      { label: "Whole job, no demolition rate", value: expect.objectContaining({ coverage: "partial", total: { minor: 540_000, currency: "USD" }, noRate: ["demolition: arch.wall"], existing }) },
+    ]);
+  }, 120_000);
+
   it("change-order-pricing prices each party's own book and names the unpriced line, without applying anything", async () => {
     const result = await run("change-order-pricing");
     expect(result.steps).toBe(0);
@@ -2512,6 +2565,16 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(ofKind(m, "sheet").map((s) => field<string>(s, "number")).sort()).toEqual(["A-101", "A-102"]);
     expect(ofKind(m, "viewport")).toHaveLength(2);
     expect(label).toMatch(/^Small office/);
+  }, 120_000);
+
+  it("finish-schedule-join reconciles a linked specification page with the selected rooms", async () => {
+    const { model: m, report } = await run("finish-schedule-join");
+    const page = ofKind(m, "drawing_underlay")[0]!;
+    expect(report).toEqual([{ label: "Finish schedule against the rooms", value: {
+      page: page.id, summary: expect.stringContaining("3 of 4 rows"),
+      matched: [{ row: 1, room: "101", floor: "Sealed concrete" }, { row: 2, room: "102", floor: "Resilient sheet" }, { row: 3, room: "103", floor: "Carpet tile" }],
+      unmatchedRows: [{ row: 4, mark: "105", reason: "no_element" }], unscheduled: [],
+    } }]);
   }, 120_000);
 
   it("plumbing-plan-tags: four fixture tags on a linked plan become four placed fixtures with their marks", async () => {
