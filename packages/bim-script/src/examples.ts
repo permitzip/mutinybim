@@ -89,6 +89,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "equipment-curb", title: "Stand equipment on a curb over a slab or a roof",
     builds: "Two water heaters on a floor slab: DEMO-WH-1 on the slab, DEMO-WH-2 on an 18 in. stand (equipment.place with onSlab and curb), then equipment.setHost lowers the stand to 12 in. and takes DEMO-WH-1 off the slab. DEMO-RTU-1 stands on a 14 in. curb over a flat roof and DEMO-RTU-2 on a pitched one, each seated at the roof's top where its origin is. States how high a unit stands; not what holds it up.",
     topics: ["curb", "stand", "equipment stand", "water heater", "raised equipment", "onSlab", "setHost", "set_part_host", "slab host", "seat on slab", "roof curb", "rooftop unit", "stand on a roof", "pitched roof"] },
+  { name: "footing-step", title: "Build a step in a continuous footing to the typical footing step",
+    builds: "A continuous footing whose top of footing steps down 16 in. in two 8 in. risers, built with building.footingStep (two 8 in. drops in the higher footing's bottom, 16 in. apart, the last 8 in. back from the first riser), beside the same rise drawn abruptly as two plain footings. The struct.footing_step check passes the first and names what is short on the second. A drafting standard, not a code, bearing or frost check.",
+    topics: ["footing step", "stepped footing", "step in footing", "change in top of footing", "typical footing step", "continuous footing", "strip footing", "wall footing", "masonry course", "CMU coursing", "struct.footing_step", "footingStep", "foundation"] },
   { name: "structural-equipment-weight", title: "Check a rooftop unit weight with curb and net concrete fill", fixture: "showcase",
     builds: "Reads the Showcase RTU base weight. Reports a hold for unknown fill and a weight-only scenario with synthetic curb, accessories and uniform fill over net area.",
     topics: ["structural", "equipment weight", "RTU", "curb", "concrete fill", "gravity", "read only"] },
@@ -1034,8 +1037,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "phasing",
     title: "Phasing a renovation from demolition to new work",
-    builds: "A parcel and an existing building in Existing (the parcel lands there on its own as site context), Phase 1 and Phase 2 after Existing with building.createPhase, a partition demolished in Phase 1, an addition and a door through an existing wall built in Phase 2, a plan per phase whose walls join and are cut only by what stands in it, and building.phaseStatus reading what each plan draws.",
-    topics: ["phase", "phasing", "phases", "construction phase", "existing", "existing conditions", "demolition", "demolish", "renovation", "new construction", "phase 1", "phase 2", "create_phase", "set_element_phases", "phase filter", "gap in wall", "later door", "site context", "parcel", "4D"],
+    builds: "A parcel and an existing building in Existing (the parcel lands there on its own as site context), Phase 1 and Phase 2 after Existing with building.createPhase, a partition demolished in Phase 1, an addition and a door through an existing wall built in Phase 2, a plan per phase whose walls join and are cut only by what stands in it, building.phaseStatus reading what each plan draws, and a completed-work door schedule per phase.",
+    topics: ["phase", "phasing", "phases", "construction phase", "existing", "existing conditions", "demolition", "demolish", "renovation", "new construction", "phase 1", "phase 2", "create_phase", "set_element_phases", "phase filter", "phase schedule", "schedule by phase", "door schedule by phase", "gap in wall", "later door", "site context", "parcel", "4D"],
   },
   {
     name: "script-parameters",
