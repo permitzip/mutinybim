@@ -98,7 +98,7 @@ export default defineScript({
       kind: "under_stair", stair, space: "accessed", outline: box(closetFrom, 9.5, 12, 12.5), source: SAMPLE,
       linings: sideLined ? [{ covers: ["walls", "underside"], material: "gypsum_board", thicknessIn: 0.5, side: sideLined, source: SAMPLE, ...lining }] : [],
     });
-    const base = { framing: [...walls, floor, roof], dwelling: { kind: "two_family", source: SAMPLE }, material: { kind: "lumber_2x", source: SAMPLE }, amendments: { text: "none", source: SAMPLE } } as const;
+    const base = { framing: [...walls, floor, roof], dwelling: { kind: "two_family", source: SAMPLE }, material: { kind: "lumber_2x", source: SAMPLE }, amendments: { text: "none", source: SAMPLE } } satisfies FireBlockingSpec;
     const id = structural.fireBlocking(ctx, { ...base, spaces: [...spaces(24), underStair()] });
     const asked = structural.fireBlockingOf(ctx, id);
     const openPlaces = asked.places.filter((p) => p.status === "input" && p.kind !== "under_stair" && p.kind !== "under_stair_enclosure");

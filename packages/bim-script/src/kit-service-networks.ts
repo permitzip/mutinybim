@@ -241,7 +241,7 @@ function ownMeetings(elements: Elements, ids: readonly string[], clearMm: number
       const m = measurePair(a.s.pieces(), b.s.pieces(), clearMm + 1), gap = m.kind === "overlap" ? 0 : m.gapMm;
       const [ea, eb] = [elements[a.id], elements[b.id]];
       // Two pieces of one system pass as close as they were drawn; through each other they never do.
-      if (gap >= clearMm - 0.1 || isPiece(ea) && isPiece(eb) && ea.systemId === eb.systemId && gap > 0) continue;
+      if (gap > 0 && gap >= clearMm - 1e-6 || isPiece(ea) && isPiece(eb) && ea.systemId === eb.systemId && gap > 0) continue;
       out.push({ ids: [a.id, b.id], key: `own|${[a.id, b.id].sort().join("|")}`, framing: false, text: gap <= 0 ? "two of the services named run into each other" : "two of the services named are closer than the clearance stated" });
     }
   });
@@ -336,7 +336,13 @@ function movesFor(w: Work, state: State, id: string): Move[] {
     const body = serviceBodyOf(elements, run), base = elevationOf(elements, run), gravity = gravityOf(elements, run);
     if (run.flex || !body?.line) continue;
     const system = elements[run.systemId], name = `${system?.kind === "mep_system" ? system.name : "the run"}`;
-    const [halfW, halfH] = [body.line.w / 2, body.line.h / 2], keep = w.clearMm + 1;
+    const [halfW, halfH] = [body.line.w / 2, body.line.h / 2];
+    // An elbow or tee is fatter than its pipe, and it is what comes nearest once the run has moved.
+    const swell = Math.max(0, ...joinedTo(elements, run).map((n) => {
+      const e = elements[n], box = e?.kind === "run_fitting" && !e.host ? elementShape(elements, e, () => null)?.box : undefined;
+      return box ? Math.min(box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z) / 2 - Math.min(halfW, halfH) : 0;
+    }));
+    const keep = w.clearMm + 1 + swell;
     const blocks = inWay(w, read, id);
     const others = read.conflicts.filter((c) => !c.framing && c.ids.includes(id)).flatMap((c) => {
       const other = c.key.startsWith("body|") ? c.key.slice(5) : c.key.startsWith("own|") ? c.key.slice(4).split("|").find((k) => k !== id) : undefined;
