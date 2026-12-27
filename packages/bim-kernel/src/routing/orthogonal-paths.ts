@@ -41,6 +41,8 @@ export interface OrthogonalPathInput {
   readonly bendRadiusMm: number;
   /** Shortest leg, corner to corner. A leg is also never shorter than its bends take. */
   readonly minLegMm: number;
+  /** Straight length remaining between bend tangencies, or from a tangent to an endpoint. */
+  readonly minStraightMm?: number;
   readonly maxBends: number;
   readonly maxPaths: number;
   /** Legs tried before the search stops (default 300,000). */
@@ -147,7 +149,8 @@ export function orthogonalPaths(input: OrthogonalPathInput): OrthogonalPaths {
   // Where both legs of a bend stand `corner` off a corner, or one stands `off` it and the other `wide`, the arc keeps its distance.
   const corner = Math.max(off, (off + radius * (Math.SQRT2 - 1)) / Math.SQRT2);
   const wide = Math.max(off, radius);
-  const endLeg = Math.max(minLeg, radius), midLeg = Math.max(minLeg, 2 * radius);
+  const straight = Math.max(0, input.minStraightMm ?? 0);
+  const endLeg = Math.max(minLeg, radius + straight), midLeg = Math.max(minLeg, 2 * radius + straight);
   const lined = [...obstacles].map((o) => ({ o, d: segmentOutlineDistance(start, end, o.outline) })).sort((a, b) => a.d - b.d || a.o.x0 - b.o.x0 || a.o.y0 - b.o.y0);
   let exhausted = lined.length <= MAX_LINED_OUTLINES;
   const near = lined.slice(0, MAX_LINED_OUTLINES).map((l) => l.o);
@@ -231,7 +234,7 @@ export function orthogonalPaths(input: OrthogonalPathInput): OrthogonalPaths {
       const left = atEnd ? 0 : turnsLeft(count, vertical);
       if (!atEnd && (bits & 4 || left < 1 || (left === 1 && (vertical ? j !== ej : i !== ei)))) continue;
       const leg = Math.abs(b.x - a.x) + Math.abs(b.y - a.y);
-      if (leg < (from && !atEnd ? midLeg : from || !atEnd ? endLeg : minLeg) - EPS) continue;
+      if (leg < (from && !atEnd ? midLeg : from || !atEnd ? endLeg : Math.max(minLeg, straight)) - EPS) continue;
       if (atEnd && !same(input.endFaces, d, -1)) continue;
       const length = (from?.length ?? 0) + leg - (from ? saved : 0);
       queue.push({ i, j, dir, bends: count, length, atLeast: length + Math.abs(end.x - b.x) + Math.abs(end.y - b.y) - left * saved, middle: from ? from.middle + (atEnd ? 0 : leg) : 0, side: passed(from?.side ?? obstacles.map(() => 0), a, b), from });

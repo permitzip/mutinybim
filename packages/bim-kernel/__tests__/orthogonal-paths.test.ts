@@ -34,6 +34,19 @@ describe("orthogonalPaths", () => {
     for (const { points } of paths) points.slice(1).forEach((p, i) => expect(segmentOutlineDistance(points[i]!, p, column.outline)).toBeGreaterThanOrEqual(99.9));
   });
 
+  it("reserves a real straight after both bends have taken their share", () => {
+    const { paths } = orthogonalPaths({ ...base, obstacles: [column], minStraightMm: 125 });
+    expect(paths).toHaveLength(2);
+    for (const path of paths) {
+      const points = path.points;
+      for (let i = 1; i < points.length; i++) {
+        const a = points[i - 1]!, b = points[i]!;
+        const turns = Number(i > 1) + Number(i < points.length - 1);
+        expect(Math.hypot(a.x - b.x, a.y - b.y) - turns * base.bendRadiusMm).toBeGreaterThanOrEqual(125 - 1e-6);
+      }
+    }
+  });
+
   it("finds none past a wall across the region, or with too few bends", () => {
     expect(orthogonalPaths({ ...base, obstacles: [{ outline: box(2800, -3000, 3200, 4000) }] })).toEqual({ paths: [], exhausted: true });
     expect(orthogonalPaths({ ...base, obstacles: [column], maxBends: 3 }).paths).toEqual([]);
