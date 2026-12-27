@@ -15,10 +15,9 @@ import {
   type ModelState,
   type Zone,
 } from "@permitzip/bim-kernel";
+import { COOLING_SOLAR_HOURS, evaluateAnalyticalDesignDaySpaces, keptLoadCounts, roomLoadToKeep, roomName } from "@permitzip/bim-pack-thermal";
 import { toSI, type Kind, type UnitCode } from "@permitzip/bim-units";
 import { z } from "zod";
-import { keptLoadCounts, roomLoadToKeep, roomName } from "../saved-loads";
-import { COOLING_SOLAR_HOURS, evaluateAnalyticalDesignDaySpaces } from "../solver/analytical-design-day";
 
 /**
  * Room cooling load through each summer design day, hour by hour, as chart
@@ -28,7 +27,7 @@ import { COOLING_SOLAR_HOURS, evaluateAnalyticalDesignDaySpaces } from "../solve
  * Only what the rooms themselves gain. The outdoor air and the fan are the
  * unit's, and adding them needs an airflow this source has no way to know.
  */
-export const COOLING_HOURS_SOURCE_ID = "thermal.cooling_hours";
+export const COOLING_HOURS_SOURCE_ID = "mech.cooling_hours";
 
 const paramsSchema = z.strictObject({
   /** Rooms to work out. Absent: the rooms in a thermal or ventilation zone, or every room when the model has no zones. */

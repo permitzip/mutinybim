@@ -19,7 +19,7 @@ export function showcaseCoolingHours(): readonly Command[] {
       type: "create_view", viewId: COOLING_HOURS_CHARTS.together, name: "RTU-1 rooms together", viewType: "chart",
       props: { discipline: "mechanical", chart: {
         v: 1, space: "xy", size, axes: { ...axes, y: { label: "Cooling load" } },
-        sources: [{ id: "load", source: "thermal.cooling_hours", params: { unit: UNIT } }],
+        sources: [{ id: "load", source: "mech.cooling_hours", params: { unit: UNIT } }],
         layers: [
           { id: "sensible", source: "load", mark: "area", stacked: true, fields: { x: "hour", y: "sensible" } },
           { id: "latent", source: "load", mark: "area", stacked: true, fields: { x: "hour", y: "latent" } },
@@ -31,7 +31,7 @@ export function showcaseCoolingHours(): readonly Command[] {
       type: "create_view", viewId: COOLING_HOURS_CHARTS.rooms, name: "RTU-1 rooms, each on its own", viewType: "chart",
       props: { discipline: "mechanical", chart: {
         v: 1, space: "xy", size, axes,
-        sources: [{ id: "load", source: "thermal.cooling_hours", params: { unit: UNIT, by: "room" } }],
+        sources: [{ id: "load", source: "mech.cooling_hours", params: { unit: UNIT, by: "room" } }],
         layers: [{ id: "rooms", source: "load", mark: "line", fields: { x: "hour", y: "total", series: "room" } }],
       } },
     },

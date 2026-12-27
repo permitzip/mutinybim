@@ -72,7 +72,7 @@ schematic prints them.
 
 ## Cooling load by hour
 
-The source `thermal.cooling_hours` gives the rooms' cooling load for each hour
+The source `mech.cooling_hours` gives the rooms' cooling load for each hour
 of a summer design day, worked out again for each drawing. Set `unit` for the
 rooms a unit serves, or `rooms` for a list. `by: "room"` gives each room its own
 rows. Without it the rooms are added at the same hour, so the top of the curve
@@ -81,7 +81,8 @@ the design day they peak on; set `day` to another day's id, or `all`.
 
 It is the built-in quick estimate, without outdoor air or fan heat, and the
 chart says so. Loads saved from EnergyPlus or typed on a room aren't used, and
-the chart counts those too.
+the chart counts those too. See the
+[cooling-load-chart example](../packages/bim-script/examples/cooling-load-chart.ts).
 
 ## Add a source of numbers
 

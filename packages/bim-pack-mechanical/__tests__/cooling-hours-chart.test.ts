@@ -8,7 +8,9 @@
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
 import { chartDefinitionSchema, commandSchema, evaluateChart, executeCommand, siteOf, withUpgradePolicy, type ChartRows, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { PackSet, withPackSet } from "@permitzip/bim-kernel/packs";
-import { COOLING_HOURS_SOURCE, evaluateAnalyticalDesignDaySpaces, THERMAL_PACK, unitCoolingPeak } from "@permitzip/bim-pack-thermal";
+import { evaluateAnalyticalDesignDaySpaces, unitCoolingPeak } from "@permitzip/bim-pack-thermal";
+import { COOLING_HOURS_SOURCE } from "../src/charts/cooling-hours";
+import { MECHANICAL_PACK } from "../src/pack";
 
 const ROOMS = ["sp-201", "sp-203"];
 const model = createShowcaseDemoModel();
@@ -96,11 +98,11 @@ describe("the cooling load by hour", () => {
   it("prints on a chart with what the numbers rest on", () => {
     const def = chartDefinitionSchema.parse({
       v: 1, space: "xy",
-      sources: [{ id: "load", source: "thermal.cooling_hours", params: { rooms: ROOMS } }],
+      sources: [{ id: "load", source: "mech.cooling_hours", params: { rooms: ROOMS } }],
       axes: { x: { unit: "h", min: 0, max: 24, step: 4 } },
       layers: [{ id: "sensible", source: "load", mark: "line", fields: { x: "hour", y: "sensible" } }, { id: "latent", source: "load", mark: "line", fields: { x: "hour", y: "latent" } }],
     });
-    const result = withPackSet(PackSet.create([THERMAL_PACK]), () => evaluateChart(model, def));
+    const result = withPackSet(PackSet.create([MECHANICAL_PACK]), () => evaluateChart(model, def));
     if ("refused" in result) throw new Error(result.refused);
     expect(result.drawing.series.map((s) => s.label)).toEqual(["Sensible load", "Latent load"]);
     expect(result.drawing.notes).toContain("Quick estimate, not EnergyPlus. 2 rooms, without outdoor air or fan heat");

@@ -89,6 +89,7 @@ import { loadReportTableDef } from "./blocks/load-report-table";
 import { THERMAL_BLOCK_TABLES } from "./blocks/thermal-loads-table";
 import { VENTILATION_TABLE_TITLE, renderVentilationTable } from "./blocks/ventilation-table";
 import { PSYCHROMETRIC_CHART_SPACE } from "./charts/psychrometric";
+import { COOLING_HOURS_SOURCE } from "./charts/cooling-hours";
 import { UNIT_AIR_STATES_SOURCE } from "./charts/unit-air-states";
 import { DUCT_ACOUSTIC_CALCS } from "./calc/acoustics";
 import { FABRIC_DUCT_CALCS } from "./calc/fabric-duct";
@@ -248,7 +249,7 @@ export const MECHANICAL_CONTRIBUTIONS: readonly ErasedContribution[] = [
   contribute(OCCUPANT_DIVERSITY_POINT, [OCCUPANT_DIVERSITY_READER]),
   contribute(CHART_KIND_POINT, [UNIT_VENTILATION_CHART]),
   contribute(CHART_SPACE_POINT, [PSYCHROMETRIC_CHART_SPACE]),
-  contribute(CHART_SOURCE_POINT, [UNIT_AIR_STATES_SOURCE]),
+  contribute(CHART_SOURCE_POINT, [UNIT_AIR_STATES_SOURCE, COOLING_HOURS_SOURCE]),
   contribute(LINT_RULE_POINT, withLintRank([...balanceRules, ...routeCrossingRules, ...opposedTakeoffRules, tapRimRule, energyCodeOptionRule, occupancyBelowTableRule, ...controlPointRules, ...sequenceRules], BALANCE_LINT_RANK)),
   contribute(AGENT_TOOL_POINT, MECHANICAL_AGENT_TOOLS),
   contribute(PACK_READ_POINT, [...MECHANICAL_PACK_READS, RTU_READ, RTU_SIMULATION, RTU_DRAWINGS]),

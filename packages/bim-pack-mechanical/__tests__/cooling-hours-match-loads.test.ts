@@ -2,7 +2,7 @@
 /**
  * @jest-environment node
  *
- * The chart source `thermal.cooling_hours` against hours worked by hand, and
+ * The chart source `mech.cooling_hours` against hours worked by hand, and
  * against the peaks `mechanical.designDayLoads` reports.
  *
  * Two rooms whose people, lights and equipment follow the clock. At 23.9 °C a
@@ -31,8 +31,9 @@
  */
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
 import { asRevision, commandSchema, DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
-import { COOLING_HOURS_SOURCE, GAIN_SCHEDULE_PARAM } from "@permitzip/bim-pack-thermal";
+import { GAIN_SCHEDULE_PARAM } from "@permitzip/bim-pack-thermal";
 import { convert } from "@permitzip/bim-units";
+import { COOLING_HOURS_SOURCE } from "../src/charts/cooling-hours";
 import { runDesignDayLoads } from "../src/calc/thermal-loads-plugin";
 
 const rect = (x: number, w: number) => [{ x, y: 0 }, { x: x + w, y: 0 }, { x: x + w, y: 10_000 }, { x, y: 10_000 }];
