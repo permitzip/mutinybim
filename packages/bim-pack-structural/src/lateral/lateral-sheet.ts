@@ -135,6 +135,11 @@ function sdpwsSections(read: LateralSystemRead, units: UnitSystem) {
 function shownSections<S extends { readonly title: string }>(all: readonly S[], show: unknown): readonly S[] {
   const cut = all.findIndex((s) => s.title.startsWith("Collectors"));
   const checks = all.findIndex((s) => s.title.startsWith("Capacity checks"));
+  // A second column can carry all the code factors, drift and review notes.
+  // Split by the capacity section itself so every following section survives,
+  // including findings on a system without SDPWS deflections.
+  if (checks >= 0 && show === "governing_capacity") return all.slice(checks, checks + 1);
+  if (checks >= 0 && show === "check_details") return all.slice(checks + 1);
   return show === "walls" ? all.slice(0, cut) : show === "reactions" ? all.slice(cut) : show === "forces" ? all.slice(cut, checks) : show === "checks" || show === "governing" ? all.slice(checks) : all;
 }
 
@@ -168,7 +173,7 @@ export function lateralSheetSpec(model: ModelState, request: CalcSheetBuildReque
         ["Overturning", printableCalcText(`About the inset chords (e in from each end, arm d = b − 2e): the factored dead load f·D is shared by the two chords about its centroid, and the overturning adds V·h/d to one and takes it off the other. T is the greatest net uplift and C the greatest net compression, in that one condition: not the greatest compression with full gravity load. D is the stated wall weight and the gravity transfer's dead load leaving the wall within the segment, each load once: one a counted segment above has taken comes down in its chords. Each case is taken as stated and reversed; chords stack down onto segment ends within 150 mm, else need a post and tie, else reach a footing or nothing, and a footing's reaction is the signed sum of every chord on it at once.`)],
         ["Collectors", "The line's force comes in evenly over the diaphragm along it and goes out over its segments; the greatest difference is the collector force (times the stated factor)."],
       ] },
-      ...lateralReportSections(read, units, request.options?.show === "governing"),
+      ...lateralReportSections(read, units, request.options?.show === "governing" || request.options?.show === "governing_capacity"),
     ], request.options?.show),
     result: { key: "segments", label: "Counted shear wall segments (a lateral layout, not a design)" },
   };

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-import { lengthText, unitSystemOf, type ClassPlanGraphicsRow, type ClassSolidPart, type ClassSolidsRow, type ModelState, type PlanGraphic } from "@permitzip/bim-kernel";
+import { quantityText, lengthText, unitSystemOf, type ClassPlanGraphicsRow, type ClassSolidPart, type ClassSolidsRow, type ModelState, type PlanGraphic } from "@permitzip/bim-kernel";
 import type { CalcSheetBuildRequest, CalcSheetSpec, CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
 import type { BlockDependencyDef, PlayValuesRow } from "@permitzip/bim-pack/runtime";
-import { printableCalcText as print } from "../calc-words";
+import { measure, metricText, printableCalcText as print, stockThickness } from "../calc-words";
 import { MASONRY_NOT_CHECKED } from "./masonry-calcs";
 import { masonrySolids, masonryWallOf } from "./masonry-wall-from-model";
 import { isMasonryWall, MASONRY_GUEST_KEYS, MASONRY_WALL_CLASS, masonryGuestValues } from "./masonry-wall-settings";
@@ -71,6 +71,13 @@ export function masonryWallSheet(model: ModelState, request: CalcSheetBuildReque
   const d = read.settings.design;
   const q = read.quantities;
   const say = (mm: number) => lengthText(mm, units);
+  // Preserve nominal US unit designations for ordering, but report measured
+  // values and material quantities using the drawing's display profile.
+  const metric = units === "metric";
+  const thickness = (inch: number) => metric ? stockThickness(inch * 25.4, units) : `${Math.round(inch * 1000) / 1000} in`;
+  const volume = (ft3: number) => metric ? quantityText(units, "volume", ft3, "ft3") : `${tenth(ft3)} cu ft`;
+  const weight = (lb: number) => metric ? metricText(measure(lb, "lb")) : `${Math.round(lb).toLocaleString("en-US")} lb`;
+  const stress = (psi: number) => metric ? metricText(measure(psi, "psi")) : `${psi} psi`;
   const state = !read.complete ? "INCOMPLETE" : read.engineering === "over" ? "A CHECK IS NOT MET" : read.engineering === "complete" ? "every listed check met" : "not fully checked";
   const accepted = read.choice === "current" ? (read.unresolved.length ? `ACCEPTED WITH ${read.unresolved.length} OPEN: ${read.despite ?? "no reason given"}` : "accepted for these loads") : read.choice === "stale" ? "ACCEPTED FOR OTHER LOADS OR GEOMETRY" : "not accepted";
   const bars = (b: { size: number; count: number }) => `${b.count}-No. ${b.size}`;
@@ -92,16 +99,16 @@ export function masonryWallSheet(model: ModelState, request: CalcSheetBuildReque
     ],
     sections: [
       { title: "Construction", headers: ["Item", "Stated"], rows: l ? [
-        ["Units", `${l.unit.nominalThicknessIn} x 8 x 16 in nominal, ${l.jointIn} in joints, ${l.bond} bond (${l.unit.status})`], ...(l.bondSource ? [["Bond", `stack: ${print(l.bondSource)}`]] : []), ["Shells and webs", `${l.unit.faceShellIn} in and ${l.unit.webIn} in: ${print(l.unit.source)}`],
-        ...(l.halfHigh ? [["Half-high courses", `4 in high, tops at ${l.halfHigh.at.map((a) => (a === "top" ? "the top" : say(a * 25.4))).join(", ")}`]] : []),
+        ["Units", `${l.unit.nominalThicknessIn} x 8 x 16 in nominal, ${thickness(l.jointIn)} joints, ${l.bond} bond (${l.unit.status})`], ...(l.bondSource ? [["Bond", `stack: ${print(l.bondSource)}`]] : []), ["Shells and webs", `${thickness(l.unit.faceShellIn)} and ${thickness(l.unit.webIn)}: ${print(l.unit.source)}`],
+        ...(l.halfHigh ? [["Half-high courses", `${thickness(4)} high, tops at ${l.halfHigh.at.map((a) => (a === "top" ? "the top" : say(a * 25.4))).join(", ")}`]] : []),
         ["Grout", l.grout === "solid" ? "every cell" : "cells with bars, bond beams and lintels"], ["Classification", l.bearing.replace("_", "-")],
         ["Vertical bars", l.vertical ? `${l.preliminary ? "PRELIMINARY, chosen by nobody: " : ""}No. ${l.vertical.size} at ${say(l.vertical.spacingIn * 25.4)}, corners, ends and ${l.jambCells} each side of openings` : "NOT STATED"],
-        ["Strengths", d ? `f'm ${d.material.fmPsi} psi, fy ${d.material.fyPsi} psi` : "NOT STATED"], ["Lap", l.lapIn ? say(l.lapIn * 25.4) : "NOT STATED"],
+        ["Strengths", d ? `f'm ${stress(d.material.fmPsi)}, fy ${stress(d.material.fyPsi)}` : "NOT STATED"], ["Lap", l.lapIn ? say(l.lapIn * 25.4) : "NOT STATED"],
         ["Dowels", l.dowels ? `No. ${l.dowels.size}, ${say(l.dowels.embedIn * 25.4)} below and ${say(l.dowels.projectIn * 25.4)} above` : "NOT STATED"], ["Support", print(read.support.why)],
-        ...(l.movementJoints ? [["Movement joints", `${movement.length ? movement.map((j) => say((j.u0 + j.u1) / 2 - read.startMm)).join(", ") : "none"} from the first face, ${l.movementJoints.widthIn} in wide, bond beam bars ${l.movementJoints.beamBars === "cut" ? "cut" : `through with ${l.movementJoints.sleeveIn} in sleeves`}: ${print(l.movementJoints.source)}`]] : []),
+        ...(l.movementJoints ? [["Movement joints", `${movement.length ? movement.map((j) => say((j.u0 + j.u1) / 2 - read.startMm)).join(", ") : "none"} from the first face, ${thickness(l.movementJoints.widthIn)} wide, bond beam bars ${l.movementJoints.beamBars === "cut" ? "cut" : l.movementJoints.sleeveIn === undefined ? "through, sleeve NOT STATED" : `through with ${thickness(l.movementJoints.sleeveIn)} sleeves`}: ${print(l.movementJoints.source)}`]] : []),
         ...(l.steps ? [["Base steps", l.steps.map((x) => `${say(x.riseIn * 25.4)} up from ${say(x.atIn * 25.4)}`).join(", ")]] : []),
-        ...(l.jointReinforcement ? [["Joint reinforcement", `every ${l.jointReinforcement.everyCourses} course${l.jointReinforcement.everyCourses > 1 ? "s" : ""}, ${l.jointReinforcement.wireIn} in side wires ${l.jointReinforcement.widthIn} in wide, ${l.jointReinforcement.lapIn} in laps, not counted for strength: ${print(l.jointReinforcement.product)}`]] : []),
-        ...(read.support.id && read.quantities.weightLb !== null ? [["Service weight", `${Math.round(read.quantities.weightLb).toLocaleString("en-US")} lb, ${tenth(read.quantities.facePsf ?? 0)} psf`]] : []),
+        ...(l.jointReinforcement ? [["Joint reinforcement", `every ${l.jointReinforcement.everyCourses} course${l.jointReinforcement.everyCourses > 1 ? "s" : ""}, ${thickness(l.jointReinforcement.wireIn)} side wires ${thickness(l.jointReinforcement.widthIn)} wide, ${thickness(l.jointReinforcement.lapIn)} laps, not counted for strength: ${print(l.jointReinforcement.product)}`]] : []),
+        ...(read.support.id && read.quantities.weightLb !== null ? [["Service weight", `${weight(read.quantities.weightLb)}, ${metric ? metricText(measure(read.quantities.facePsf ?? 0, "psf")) : `${tenth(read.quantities.facePsf ?? 0)} psf`}`]] : []),
       ] : [["-", "NOT STATED"]] },
       { title: "Lintels and bond beams", headers: ["Mark", "Over", "Course", "Length", "Bars", "Bearing"], rows: [
         ...read.lintels.map((p) => [p.lintelMark ?? "-", print(p.mark), `${nth(p.z0) + 1}${p.depthIn > 8 ? ` to ${nth(p.z1)}` : ""}`, say(p.u1 - p.u0), p.bars ? bars(p.bars) : `precast: ${print(p.made.type === "precast" ? p.made.product : "")}`, `${p.bearingIn.map((b) => say(b * 25.4)).join(", ")}`]),
@@ -115,16 +122,16 @@ export function masonryWallSheet(model: ModelState, request: CalcSheetBuildReque
       { title: "Worked out elsewhere", headers: ["Item", "Status", "Where"], rows: read.items.length ? read.items.map((i) => [i.label, i.status === "stated" ? "STATED" : i.status === "worked" ? "CHECKED HERE" : "OPEN", print(i.why)]) : [["-", "-", "-"]] },
       { title: "Units", headers: ["Unit", "Nominal size, in", "In the wall", "To order"], rows: q.units.map((u) => [u.kind, u.sizeIn, String(u.pieces), String(u.toOrder)]) },
       { title: "Bars, mortar and grout", headers: ["Item", "Net", "Laps", "To order"], rows: [
-        ...q.bars.map((b) => [`No. ${b.size} bars`, say(b.lengthFt * 304.8), b.laps ? `${b.laps}, ${say(b.lapFt * 304.8)}` : "none", `${say(b.toOrderFt * 304.8)}, ${Math.round(b.weightLb)} lb net`]),
-        ["Mortar", `${tenth(q.mortarFt3)} cu ft`, "-", `${tenth(q.mortarToOrderFt3)} cu ft`], ["Grout", `${tenth(q.groutFt3)} cu ft`, "-", `${tenth(q.groutToOrderFt3)} cu ft`], ...(q.joints.count ? [["Movement joints", `${q.joints.count}, ${say(q.joints.lengthFt * 304.8)}`, q.joints.sleeves ? `${q.joints.sleeves} sleeves` : "-", say(q.joints.lengthFt * 304.8)]] : []), ...(q.jointReinforcement ? [["Joint reinforcement", say(q.jointReinforcement.lengthFt * 304.8), q.jointReinforcement.laps ? `${q.jointReinforcement.laps}, ${say(q.jointReinforcement.lapFt * 304.8)}` : "none", say(q.jointReinforcement.toOrderFt * 304.8)]] : []), ...(q.anchors ? [["Anchor bolts", String(q.anchors), "-", String(q.anchors)]] : []),
+        ...q.bars.map((b) => [`No. ${b.size} bars`, say(b.lengthFt * 304.8), b.laps ? `${b.laps}, ${say(b.lapFt * 304.8)}` : "none", `${say(b.toOrderFt * 304.8)}, ${weight(b.weightLb)} net`]),
+        ["Mortar", volume(q.mortarFt3), "-", volume(q.mortarToOrderFt3)], ["Grout", volume(q.groutFt3), "-", volume(q.groutToOrderFt3)], ...(q.joints.count ? [["Movement joints", `${q.joints.count}, ${say(q.joints.lengthFt * 304.8)}`, q.joints.sleeves ? `${q.joints.sleeves} sleeves` : "-", say(q.joints.lengthFt * 304.8)]] : []), ...(q.jointReinforcement ? [["Joint reinforcement", say(q.jointReinforcement.lengthFt * 304.8), q.jointReinforcement.laps ? `${q.jointReinforcement.laps}, ${say(q.jointReinforcement.lapFt * 304.8)}` : "none", say(q.jointReinforcement.toOrderFt * 304.8)]] : []), ...(q.anchors ? [["Anchor bolts", String(q.anchors), "-", String(q.anchors)]] : []),
       ] },
       ...(l?.veneer ? [{ title: "Veneer: not part of the wall's strength or weight", headers: ["Item", "Stated", "Laid"], rows: [
-        ["Units", `${l.veneer.unit.thicknessIn} x ${l.veneer.unit.highIn} x ${l.veneer.unit.lengthIn} in, ${Math.round(l.veneer.jointIn * 1000) / 1000} in joints, on the ${l.veneer.side}: ${print(l.veneer.unit.source)}`, read.veneer ? `${read.veneer.quantities.whole} whole, ${read.veneer.quantities.half} half, ${read.veneer.quantities.cut} cut, ${read.veneer.quantities.toOrder} to order, ${tenth(read.veneer.quantities.areaFt2)} sq ft` : "NONE"],
-        ["Cavity", `${l.veneer.cavityIn} in`, "-"], ["Mortar", "full beds and heads", read.veneer ? `${tenth(read.veneer.quantities.mortarFt3)} cu ft` : "-"],
-        ["Ties", `${print(l.veneer.ties.product)}, ${l.veneer.ties.acrossIn} in across, ${l.veneer.ties.upIn} in up, ${l.veneer.ties.attachment === "bed_joint" ? "in the bed joints" : "fastened to the face"}`, String(read.veneer?.quantities.ties ?? 0)],
-        ["Ties at edges", l.veneer.ties.edges ? `within ${l.veneer.ties.edges.withinIn} in, ${l.veneer.ties.edges.apartIn} in apart: ${print(l.veneer.ties.edges.source)}` : "NOT STATED", l.veneer.ties.edges ? `${read.veneer?.quantities.edgeTies ?? 0} of those` : "-"],
-        ["Carried by", print(l.veneer.support), read.veneer?.quantities.weightLb == null ? "weight NOT STATED" : `${Math.round(read.veneer.quantities.weightLb).toLocaleString("en-US")} lb`], ...(l.veneer.overOpenings || read.lintels.length ? [["Over openings", l.veneer.overOpenings ? print(l.veneer.overOpenings) : "NOT STATED", "-"]] : []),
-        ["Flashing and weeps", l.veneer.flashing ? `${(l.veneer.flashing.at ?? ["base", "heads"]).join(", ")}${l.veneer.flashing.damIn ? `, ends up ${l.veneer.flashing.damIn} in` : ""}: ${print(l.veneer.flashing.detail)}` : "NOT STATED", read.veneer?.quantities.flashingFt ? `${say(read.veneer.quantities.flashingFt * 304.8)}, ${read.veneer.quantities.weeps} weeps, ${read.veneer.quantities.endDams} end dams` : "-"],
+        ["Units", `${[l.veneer.unit.thicknessIn, l.veneer.unit.highIn, l.veneer.unit.lengthIn].map(thickness).join(" x ")}, ${thickness(l.veneer.jointIn)} joints, on the ${l.veneer.side}: ${print(l.veneer.unit.source)}`, read.veneer ? `${read.veneer.quantities.whole} whole, ${read.veneer.quantities.half} half, ${read.veneer.quantities.cut} cut, ${read.veneer.quantities.toOrder} to order, ${metric ? metricText(measure(read.veneer.quantities.areaFt2, "ft²")) : `${tenth(read.veneer.quantities.areaFt2)} sq ft`}` : "NONE"],
+        ["Cavity", `${thickness(l.veneer.cavityIn)}`, "-"], ["Mortar", "full beds and heads", read.veneer ? volume(read.veneer.quantities.mortarFt3) : "-"],
+        ["Ties", `${print(l.veneer.ties.product)}, ${thickness(l.veneer.ties.acrossIn)} across, ${thickness(l.veneer.ties.upIn)} up, ${l.veneer.ties.attachment === "bed_joint" ? "in the bed joints" : "fastened to the face"}`, String(read.veneer?.quantities.ties ?? 0)],
+        ["Ties at edges", l.veneer.ties.edges ? `within ${thickness(l.veneer.ties.edges.withinIn)}, ${thickness(l.veneer.ties.edges.apartIn)} apart: ${print(l.veneer.ties.edges.source)}` : "NOT STATED", l.veneer.ties.edges ? `${read.veneer?.quantities.edgeTies ?? 0} of those` : "-"],
+        ["Carried by", print(l.veneer.support), read.veneer?.quantities.weightLb == null ? "weight NOT STATED" : weight(read.veneer.quantities.weightLb)], ...(l.veneer.overOpenings || read.lintels.length ? [["Over openings", l.veneer.overOpenings ? print(l.veneer.overOpenings) : "NOT STATED", "-"]] : []),
+        ["Flashing and weeps", l.veneer.flashing ? `${(l.veneer.flashing.at ?? ["base", "heads"]).join(", ")}${l.veneer.flashing.damIn ? `, ends up ${thickness(l.veneer.flashing.damIn)}` : ""}: ${print(l.veneer.flashing.detail)}` : "NOT STATED", read.veneer?.quantities.flashingFt ? `${say(read.veneer.quantities.flashingFt * 304.8)}, ${read.veneer.quantities.weeps} weeps, ${read.veneer.quantities.endDams} end dams` : "-"],
         ...(l.veneer.jointsAt?.length ? [["Movement joints", l.veneer.jointsAt.map((x) => say(x * 25.4)).join(", "), read.veneer ? say(read.veneer.quantities.jointFt * 304.8) : "-"]] : []),
       ] }] : []),
       { title: "Open items", headers: ["Severity", "Item"], rows: read.findings.length ? read.findings.slice(0, 30).map((f) => [f.severity, print(f.message)]) : [["-", "none"]] },
