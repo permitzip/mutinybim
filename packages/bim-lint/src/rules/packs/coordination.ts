@@ -1086,8 +1086,13 @@ function turnsThroughSlab(ctx: RuleContext, el: BimElement, slab: BodyRecord): b
 
 /** Whether a riser joined to this fitting passes through the same slab, and so lists it. */
 function riserListsFloor(ctx: RuleContext, fitting: Extract<BimElement, { kind: "run_fitting" }>, slab: BodyRecord): boolean {
+  const floor = slab.elementId && ctx.model.elements[slab.elementId];
+  if (!floor) return false;
   return fitting.ports.some((p) => {
-    const run = p.link && ctx.body(p.link.elementId);
+    const segment = p.link && ctx.model.elements[p.link.elementId];
+    // A former or future riser cannot account for the full life of the bend in this floor.
+    if (!segment || !phaseCoversOverlap(organizationOf(ctx.model), segment, fitting, floor)) return false;
+    const run = ctx.body(segment.id);
     return !!run?.plumb && (ctx.measured(run.key, slab.key, 1) ?? measureNeighbor(ctx, run, slab, 1)).kind === "overlap";
   });
 }
@@ -1097,7 +1102,7 @@ function leadsIntoStuds(ctx: RuleContext, run: BimElement, wall: BimElement, wal
   if (run.kind !== "run_segment" || run.flex || wall.kind !== "wall") return false;
   return [run.links.start, run.links.end].some((link) => {
     const fitting = link && ctx.model.elements[link.elementId];
-    if (fitting?.kind !== "run_fitting") return false;
+    if (fitting?.kind !== "run_fitting" || !phaseCoversOverlap(organizationOf(ctx.model), fitting, run, wall)) return false;
     const body = ctx.body(fitting.id);
     const fit = body && boxGap(body.box, wallBox) === 0 ? fitInStudSpace(ctx.model, fitting, body.pieces(), wall, wallBox) : null;
     return fit !== null && "fits" in fit && squareToWall(run, wall);
@@ -1208,6 +1213,7 @@ export const coordinationRules: readonly RuleDef[] = [
       for (const other of ctx.obstaclesNear(body.box)) {
         if (!other.elementId || ctx.model.elements[other.elementId]?.kind !== "slab" || isAnalyticalStandIn(ctx.model.elements[other.elementId])) continue;
         if (body.layer !== null && other.layer !== null && body.layer !== other.layer) continue;
+        if (!ctx.coexists(el.id, other.elementId)) continue;
         // A bend that turns up through the floor is the riser's own passage: said once, by the riser when it is in the floor too.
         if (el.kind === "run_fitting" && (!turnsThroughSlab(ctx, el, other) || riserListsFloor(ctx, el, other))) continue;
         if (pairsOf(ctx, el).some((pair) => pair.clipsHole && pair.other.key === other.key)) continue;

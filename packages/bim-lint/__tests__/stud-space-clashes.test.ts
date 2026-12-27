@@ -193,6 +193,13 @@ describe("a pipe that comes into a stud wall and ends there", () => {
     }
   });
 
+  it("keeps the arm clearance warning when the bend had already been removed", () => {
+    const w = wall();
+    drain(w, "arm", ARM);
+    w.m.ok({ type: "set_element_phases", ids: ["arm-f1"], phaseCreated: "phase-existing", phaseDemolished: "phase-new" });
+    expect(w.found()).toEqual([expect.stringMatching(/^clash-soft /)]);
+  });
+
   it("is no clash for a supply stub, or for a tail that ends in the board at its escutcheon", () => {
     const stub = wall();
     stub.pipe("stub", [[5, 0, -1], [5, 0, 2], [5, 12, 2]], 0.5);

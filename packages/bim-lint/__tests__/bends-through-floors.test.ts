@@ -36,6 +36,20 @@ describe("a bend that turns up through a floor", () => {
     expect(w.found()).toEqual(["penetration d-f1 stone", "penetration d-s1 slab"]);
   });
 
+  it("lists neither the riser nor its bend against floors removed before the new work", () => {
+    const w = floor();
+    w.m.ok({ type: "set_element_phases", ids: ["slab", "stone"], phaseCreated: "phase-existing", phaseDemolished: "phase-new" });
+    w.drain(closetBend(-12));
+    expect(w.found()).toEqual([]);
+  });
+
+  it("lists the bend when its connecting riser was removed before the new floor", () => {
+    const w = floor();
+    w.drain(closetBend(-12));
+    w.m.ok({ type: "set_element_phases", ids: ["d-s1"], phaseCreated: "phase-existing", phaseDemolished: "phase-new" });
+    expect(w.found()).toEqual(["penetration d-f1 slab", "penetration d-f1 stone"]);
+  });
+
   it("is listed itself where no riser passes the layer", () => {
     const w = floor();
     w.drain(closetBend(-11));
