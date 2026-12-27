@@ -2,7 +2,7 @@ import { clipPolygonToConvex, convexHullCcw, signedPolygonArea, type Vec2 } from
 import type { BimElement, ModelState } from "@permitzip/bim-kernel/types";
 import { growAabb, type BodyRecord, type Convex, type RuleContext } from "@permitzip/bim-pack/runtime";
 import { memberMaterial } from "./member-material";
-import { chainsCoexist, CONTACT_MM, extendChain, NEAR_MISS_MM, PLATE_REACH_MM, PLATE_THICKEST_MM, type SupportChain } from "./support-chain";
+import { chainsCoexist, CONTACT_MM, extendChain, momentsOf, NEAR_MISS_MM, PLATE_REACH_MM, PLATE_THICKEST_MM, type Moment, type SupportChain } from "./support-chain";
 
 /**
  * What carries a wall plate where a beam end rests on it: the stud under the end, or the supports on both sides of it.
@@ -15,7 +15,10 @@ const OTHER_NEAR_MISS_MM = 50;
 export const WIDE_SPACING_MM = 16 * 25.4 + CONTACT_MM;
 const OVERLAP_MM = 1;
 
-export type PlateSupport =
+export type PlateSupport = {
+  /** The phase this is the answer for, when it is worse than the answer over the end's whole life. */
+  readonly phase?: string;
+} & (
   /** Something touches the plate right under the end. */
   | { readonly kind: "under" }
   /** The first thing under the end stops short of the plate. */
@@ -27,7 +30,8 @@ export type PlateSupport =
   /** Nothing carries it on one side, or on either (`carriedBy` null). */
   | { readonly kind: "loose"; readonly carriedBy: string | null }
   /** It rests on a structural part, which never counts as a support, or its body can't be read. */
-  | { readonly kind: "unknown" };
+  | { readonly kind: "unknown" }
+);
 
 interface PlateBody {
   readonly id: string;
@@ -73,6 +77,7 @@ interface Below {
 }
 
 interface Layer {
+  readonly chain: SupportChain;
   readonly plateId: string;
   readonly bottomMm: number;
   readonly at: readonly [number, number];
@@ -84,6 +89,8 @@ interface Stack {
   readonly layers: readonly Layer[];
   readonly carriers: readonly Below[];
   readonly unknown: boolean;
+  /** The phases the beam and the plate stand in. */
+  readonly moments: readonly Moment[];
 }
 
 function readStack(ctx: RuleContext, top: PlateBody, root: SupportChain): Stack {
@@ -141,14 +148,22 @@ function readStack(ctx: RuleContext, top: PlateBody, root: SupportChain): Stack 
         else carriers.push(item);
       }
     }
-    layers.push({ plateId: plate.id, bottomMm: plate.bottomMm, at: range(pieces, station), below });
+    layers.push({ chain, plateId: plate.id, bottomMm: plate.bottomMm, at: range(pieces, station), below });
   };
   read(top, root);
-  return { layers, carriers, unknown };
+  const chains = layers.flatMap((l) => [l, ...l.below]).map((x) => x.chain);
+  return { layers, carriers, unknown, moments: momentsOf(ctx.model, root, chains) };
 }
 
-/** What carries `plate` where the end of `beamId` rests on it: `end` is that end, `run` the beam's way, `widthMm` its width. */
-export function plateSupportAt(ctx: RuleContext, beamId: string, plate: PlateBody, end: Vec2, run: Vec2, widthMm: number): PlateSupport {
+/** Answers that leave the end open, the one to say first where phases differ. */
+const OPEN = ["gap", "loose", "incompatible"] as const;
+
+/**
+ * What carries `plate` where the end of `beamId` rests on it: `end` is that end, `run` the beam's way, `widthMm` its width.
+ * A stud or a pair that carries it in one phase says nothing of the next, so each phase the end stands in is read as well,
+ * and one that leaves it open is the answer, with its name. `besideId` is a stud beside the end that takes it while it stands.
+ */
+export function plateSupportAt(ctx: RuleContext, beamId: string, plate: PlateBody, end: Vec2, run: Vec2, widthMm: number, besideId?: string): PlateSupport {
   const { along } = plate;
   const across = Math.abs(run.x * along.y - run.y * along.x);
   const first = extendChain(ctx.model, beamId);
@@ -163,15 +178,29 @@ export function plateSupportAt(ctx: RuleContext, beamId: string, plate: PlateBod
   const own = range(plate.body.pieces(), (p) => p.x * along.x + p.y * along.y);
   const mid = Math.min(own[1], Math.max(own[0], end.x * along.x + end.y * along.y));
   const band = [mid - (widthMm * across) / 2, mid + (widthMm * across) / 2] as const;
-  if (stack.carriers.some((c) => overlaps(c.at, band, 0))) return { kind: "under" };
+  const whole = supportIn(ctx, stack, band, () => true);
+  if ((whole.kind !== "under" && whole.kind !== "between") || stack.moments.every((m) => m.phase === null)) return whole;
+  const beside = besideId ? extendChain(ctx.model, besideId, root) : null;
+  const open = stack.moments.flatMap(({ phase, stands }) => {
+    if (phase === null || (beside && stands(beside))) return [];
+    const now = supportIn(ctx, stack, band, stands);
+    return OPEN.some((kind) => kind === now.kind) ? [{ ...now, phase }] : [];
+  });
+  return OPEN.flatMap((kind) => open.filter((o) => o.kind === kind))[0] ?? whole;
+}
+
+/** What carries the plate across `band`, counting only what `stands`. */
+function supportIn(ctx: RuleContext, stack: Stack, band: readonly [number, number], stands: Moment["stands"]): PlateSupport {
+  const carriers = stack.carriers.filter((c) => stands(c.chain));
+  if (carriers.some((c) => overlaps(c.at, band, 0))) return { kind: "under" };
   if (stack.unknown) return { kind: "unknown" };
 
   let gap: Extract<PlateSupport, { kind: "gap" }> | null = null;
   let plates = 0;
   for (const layer of stack.layers) {
-    if (!overlaps(layer.at, band)) continue;
+    if (!stands(layer.chain) || !overlaps(layer.at, band)) continue;
     plates++;
-    const under = layer.below.filter((b) => overlaps(b.at, band)).sort((a, b) => b.topMm - a.topMm)[0];
+    const under = layer.below.filter((b) => stands(b.chain) && overlaps(b.at, band)).sort((a, b) => b.topMm - a.topMm)[0];
     const gapMm = under ? layer.bottomMm - under.topMm : 0;
     if (!under || gapMm <= CONTACT_MM || gapMm > (under.kind === "column" ? NEAR_MISS_MM : OTHER_NEAR_MISS_MM)) continue;
     if (!gap || gapMm < gap.gapMm) gap = { kind: "gap", plateId: layer.plateId, belowId: under.id, gapMm };
@@ -182,7 +211,7 @@ export function plateSupportAt(ctx: RuleContext, beamId: string, plate: PlateBod
   // stud in a different phase or structure must not mask a viable pair.
   const left = new Map<string, Below>();
   const right = new Map<string, Below>();
-  for (const c of stack.carriers) {
+  for (const c of carriers) {
     const key = c.chain.key;
     if (c.at[1] <= band[0] && c.at[1] > band[0] - PLATE_REACH_MM && c.at[1] > (left.get(key)?.at[1] ?? -Infinity)) left.set(key, c);
     if (c.at[0] >= band[1] && c.at[0] < band[1] + PLATE_REACH_MM && c.at[0] < (right.get(key)?.at[0] ?? Infinity)) right.set(key, c);

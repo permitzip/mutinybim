@@ -49,6 +49,7 @@ async function frame(build: (ctx: ScriptContext, l: Levels) => void) {
     notes: (mark: string) => (found.findings ?? []).filter((f) => f.severity === "info" && f.message.includes(mark)).map((f) => f.message),
     /** What the checks say of a mark's start, as "severity rule: message". */
     says: (mark: string) => (found.findings ?? []).filter((f) => f.message.includes(mark) && f.message.includes("start")).map((f) => `${f.severity} ${f.rule}: ${f.message}`),
+    problems: path.problems,
     /** The marks of the studs a plate shares a beam's start between, and each one's part. */
     shared: (mark: string) => {
       const support = path.beams.find((b) => marks.get(b.id) === mark)?.startSupport;
@@ -272,20 +273,41 @@ describe.each(ENDS)("what carries the plate under a rafter end %s", (_, y, gap, 
     expect(says("RF-1")).toEqual([]);
   });
 
-  it.each([1, 2])("warns for two studs to one side even when one misses centre by only 0.1 mm through %i plate(s)", async (plates) => {
-    const offset = 0.1 / 25.4;
-    const { says, carriedBy, shared } = await frame((ctx, l) => { plateOn(ctx, l, [[33], [36 - offset]], plates); rafter(ctx, l); });
-    expect([carriedBy("RF-1"), shared("RF-1")]).toEqual([null, []]);
-    expect(says("RF-1")).toEqual([expect.stringContaining("multiple studs could carry it")]);
-    const exact = await frame((ctx, l) => { plateOn(ctx, l, [[33], [36]], plates); rafter(ctx, l); });
-    expect(exact.carriedBy("RF-1")).toBe("ST-36");
-    expect(exact.says("RF-1")).toEqual([]);
+  it.each([1, 2])("gives the end to the stud under it, though it misses centre by 0.1 mm and another stands on that side, through %i plate(s)", async (plates) => {
+    for (const x of [36 - 0.1 / 25.4, 36]) {
+      const { says, carriedBy } = await frame((ctx, l) => { plateOn(ctx, l, [[33], [x]], plates); rafter(ctx, l); });
+      expect(carriedBy("RF-1")).toBe(`ST-${x}`);
+      expect(says("RF-1")).toEqual([]);
+    }
   });
 
   it("keeps the warning, and shares nothing, when both nearby studs are on one side", async () => {
     const { says, carriedBy, shared } = await frame((ctx, l) => { plateOn(ctx, l, [[33], [34.4]]); rafter(ctx, l); });
     expect([carriedBy("RF-1"), shared("RF-1")]).toEqual([null, []]);
     expect(says("RF-1")).toEqual([expect.stringContaining("which only ST-34.4 carries: nothing is under it on the other side")]);
+  });
+
+  // Stored positions are rounded: 0.1 mm must not turn a stud right under the end into one of two beside it.
+  it.each([
+    ["0.1 mm left, a stud to its right", 36 - 0.1 / 25.4, [39]], ["0.1 mm right, a stud to its right", 36 + 0.1 / 25.4, [39]],
+    ["0.1 mm left, a stud to its left", 36 - 0.1 / 25.4, [33]], ["0.1 mm right, a stud to its left", 36 + 0.1 / 25.4, [33]],
+    ["0.1 mm right, a stud on each side", 36 + 0.1 / 25.4, [33, 39]],
+  ] as const)("gives the end to the stud right under it, and reports nothing: %s", async (_name, under, beside) => {
+    const { says, carriedBy, problems } = await frame((ctx, l) => { plateOn(ctx, l, [[under], ...beside.map((x) => [x] as const)]); rafter(ctx, l); });
+    expect(carriedBy("RF-1")).toBe(`ST-${under}`);
+    expect(says("RF-1")).toEqual([]);
+    expect(problems.filter((p) => p.startsWith("RF-1's start"))).toEqual([]);
+  });
+
+  it.each([
+    ["two at one place under the end", [36, 36]],
+    ["two overlapping under the end", [35.6, 36.4]],
+    ["two at one place to one side", [28, 28, 44]],
+  ] as const)("warns where the load path can't tell which stud takes the end: %s", async (_name, studs) => {
+    const { says, carriedBy, shared, problems } = await frame((ctx, l) => { plateOn(ctx, l, studs.map((x) => [x])); rafter(ctx, l); });
+    expect([carriedBy("RF-1"), shared("RF-1")]).toEqual([null, []]);
+    expect(problems).toContainEqual(expect.stringMatching(/^RF-1's start has multiple equally near studs under the plate/));
+    expect(says("RF-1")).toEqual(["warning struct.beam_end_unsupported: RF-1's start rests on PL-0, but multiple studs could carry it. The load path assigns its reaction to none of them."]);
   });
 
   it("still counts a stud just beside the end when the stud on the other side is another structure's", async () => {
@@ -340,6 +362,51 @@ describe.each(ENDS)("what carries the plate under a rafter end %s", (_, y, gap, 
       rafter(ctx, l);
     });
     expect(says("RF-1")).toEqual([]);
+  });
+
+  // The rafter and the plates stand from the existing phase on.
+  const phased = (studs: readonly (readonly [number, "kept" | "gone" | "built", number?])[]) => frame((ctx, l) => {
+    plateOn(ctx, l, studs.map(([x, , short]) => [x, short]));
+    rafter(ctx, l);
+    building.setPhases(ctx, ctx.model.ofKind("beam").map((beam) => beam.id), { created: "phase-existing" });
+    for (const stud of ctx.model.ofKind("column")) {
+      const when = studs.find(([x]) => stud.values?.mark === `ST-${x}`)?.[1];
+      building.setPhases(ctx, [stud.id], when === "built" ? { created: "phase-new" } : { created: "phase-existing", ...(when === "gone" ? { demolished: "phase-new" } : {}) });
+    }
+  });
+  const onlyOne = (stud: string, phase: string) => `which only ${stud} carries in ${phase}: nothing is under it on the other side within 4'-0"`;
+  const none = (phase: string) => `but nothing carries PL-0 within 4'-0" of it in ${phase}`;
+
+  it.each([
+    ["one stud replaces a pair", [[28, "gone"], [44, "gone"], [30, "built"]], onlyOne("ST-30", "New construction"), "New construction", "ST-28 and ST-44"],
+    ["one stud of a pair goes", [[28, "kept"], [44, "gone"]], onlyOne("ST-28", "New construction"), "New construction", "ST-28 and ST-44"],
+    ["the stud under the end is new, and one side was open before", [[28, "kept"], [36, "built"]], onlyOne("ST-28", "Existing"), "Existing", "ST-36"],
+    ["the stud under the end goes, and one side is then open", [[28, "kept"], [36, "gone"]], onlyOne("ST-28", "New construction"), "New construction", "ST-36"],
+    ["the only stud is new", [[36, "built"]], none("Existing"), "Existing", "ST-36"],
+    ["the only pair is new", [[28, "built"], [44, "built"]], none("Existing"), "Existing", "ST-28 and ST-44"],
+  ] as const)("names the phase that leaves the end open, in the check and the load path: %s", async (_name, studs, says, phase, given) => {
+    const found = await phased(studs);
+    expect(found.says("RF-1")).toEqual([`warning struct.beam_end_unsupported: RF-1's start rests on PL-0, ${says}`]);
+    expect(found.problems.filter((p) => p.startsWith("RF-1's start"))).toEqual([`RF-1's start has no support the load path can read in ${phase}, but all of its load is given to ${given}`]);
+  });
+
+  it.each([
+    ["both stand throughout", [[28, "kept"], [44, "kept"]], []],
+    ["a stud that goes is nearer than one that stays", [[30, "kept"], [40, "gone"], [46, "kept"]], ["RF-1's start rests on a plate between different studs in different phases or separation groups, so its load isn't shared between them"]],
+    ["the stud under the end is new, and a pair carried it before", [[28, "gone"], [44, "gone"], [36, "built"]], ["RF-1's start rests on different studs in different phases or separation groups, but all of its load is given to ST-36"]],
+    ["a stud beside the end stands until a pair does", [[33, "gone"], [28, "built"], [44, "built"]], ["RF-1's start rests on different studs in different phases or separation groups, but all of its load is given to ST-33"]],
+  ] as const)("reports no open phase when a stud or a pair carries the end in each: %s", async (_name, studs, problems) => {
+    const found = await phased(studs);
+    expect(found.says("RF-1")).toEqual([]);
+    expect(found.problems.filter((p) => p.startsWith("RF-1's start"))).toEqual(problems);
+  });
+
+  it("warns when the only stud goes before the rafter does", async () => {
+    expect((await phased([[33, "gone"]])).says("RF-1")).toEqual([expect.stringContaining("which only ST-33 carries: nothing is under it on the other side")]);
+  });
+
+  it("reports a new stud that is short, though a pair carried the plate until then", async () => {
+    expect((await phased([[28, "gone"], [44, "gone"], [36, "built", 0.25]])).says("RF-1")).toEqual([expect.stringMatching(/^error struct.bearing_length: ST-36 stops 0.25" short of PL-1, the plate under RF-1 at its start: it doesn't carry that end/)]);
   });
 
   it.each([
