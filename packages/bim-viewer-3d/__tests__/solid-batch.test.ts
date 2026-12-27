@@ -245,8 +245,12 @@ it("hands a walk the shapes it was made from, so groups with the same shape don'
   expect(other.shapeOf(place(other, "c"))).toBe(shape);
   expect(one.shapeOf(place(one, "b"))).toBe(unit);
   expect(shape.boundingBox?.max.toArray()).toEqual([1, 0.5, 0.5]);
-  // Letting go of one group leaves the shape to the others.
+  // Letting go of one group leaves the shape to the others. A disposed shape keeps its points, so listen for it.
+  const letGo = jest.fn();
+  shape.addEventListener("dispose", letGo);
   one.dispose();
+  expect(letGo).not.toHaveBeenCalled();
+  expect(other.shapeOf(place(other, "c"))).toBe(shape);
   expect(other.shapeOf(0).getAttribute("position").count).toBe(24);
 });
 
