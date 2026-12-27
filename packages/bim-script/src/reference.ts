@@ -3983,6 +3983,38 @@ export interface SpaceOccupancy {
   readonly approvalClause: OccupancyCite | null;
   readonly statement: string;
 }
+/** \`building.similarSpaces\`: what to compare. Weights 0 or above, at least one above 0; none ship as the right ones. */
+export type SimilarSpaceProperty = "use" | "area" | "aspect" | "ceilingHeight" | "exteriorWallLength" | "doors";
+export interface SimilarSpacesSpec { readonly to: string; readonly by: Readonly<Partial<Record<SimilarSpaceProperty, number>>>; readonly limit?: number }
+/** One property of one room: its value (use id, m2, long/short ratio, mm, m, count), or why it has none. */
+export type SpaceTrait = { readonly value: number | string; readonly missing?: undefined } | { readonly value: null; readonly missing: string };
+export interface SimilarSpaceQuestion { readonly id: string; readonly number: string; readonly text: string }
+export interface SpaceTraits {
+  readonly spaceId: string; readonly number: string; readonly name: string; readonly levelId: string | null;
+  readonly traits: Readonly<Record<SimilarSpaceProperty, SpaceTrait>>;
+  readonly wallTypes: readonly string[]; readonly partTypes: readonly string[]; readonly openQuestions: readonly SimilarSpaceQuestion[];
+}
+/** One property of a match beside the query: close 0 to 1 (1 the same), null with \`missing\` when either room can't give it. */
+export interface SimilarSpaceComparison {
+  readonly name: SimilarSpaceProperty; readonly unit: string; readonly weight: number;
+  readonly query: number | string | null; readonly match: number | string | null; readonly close: number | null;
+  readonly missing?: { readonly side: "query" | "match" | "both"; readonly reason: string };
+}
+export interface SimilarSpaceMatch {
+  readonly spaceId: string; readonly number: string; readonly name: string; readonly levelId: string | null;
+  /** Weighted mean of the closeness figures, a missing property counting 0. The order. */
+  readonly weighted: number;
+  readonly properties: readonly SimilarSpaceComparison[];
+  readonly missing: readonly SimilarSpaceProperty[];
+  readonly extra: { readonly wallTypes: readonly string[]; readonly partTypes: readonly string[]; readonly openQuestions: readonly SimilarSpaceQuestion[] };
+}
+export interface SimilarSpaces {
+  readonly query: SpaceTraits;
+  readonly weights: Readonly<Partial<Record<SimilarSpaceProperty, number>>>;
+  readonly results: readonly SimilarSpaceMatch[];
+  readonly compared: number;
+  readonly excluded: readonly { readonly spaceId: string; readonly number: string; readonly name: string; readonly reason: string }[];
+}
 export interface SpaceUseSummary { readonly id: string; readonly name: string; readonly category: string; readonly occupantsPer1000Ft2?: number; readonly lpdWPerFt2?: number; readonly plugLoadWPerFt2?: number; readonly outdoorAirCfmPerPerson?: number; readonly outdoorAirCfmPerFt2?: number; readonly exhaustCfmPerFt2?: number; readonly recirculation?: { readonly maxSupplyFraction: number; readonly why: string; readonly cite: string }; readonly ventilationCite?: string; readonly note?: string }
 export interface SpaceRegionRedraw {
   readonly levelId: string;

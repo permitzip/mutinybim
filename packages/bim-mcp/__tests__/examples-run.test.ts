@@ -3260,6 +3260,29 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(String(report?.find((r) => r.label === "Point file")?.value)).toMatch(/no saved survey basis/);
   }, 120_000);
 
+  it("similar-spaces ranks Showcase's rooms like 219A, explains each property and names what a room can't give", async () => {
+    const { report, model } = await runExample(KIT_EXAMPLE_SOURCES["similar-spaces"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(model.revision).toBe(freshShowcase().revision);
+    const query = report?.find((r) => r.label === "Query")?.value as Record<string, unknown>;
+    expect(query).toMatchObject({ room: "219A OPS OFFICE & BREAK", use: "office_space", doors: 1 });
+    const rows = report?.find((r) => r.label === "Rooms like it")?.value as { room: string; weighted: number; close: Record<string, number | string> }[];
+    expect(rows).toHaveLength(5);
+    expect(rows[0]?.room).toBe("219B OPS OFFICE & BREAK");
+    expect(rows.map((r) => r.weighted)).toEqual([...rows.map((r) => r.weighted)].sort((a, b) => b - a));
+    expect(String(rows[1]?.close.doors)).toMatch(/^missing \(match\): not bounded by walls/);
+    expect(report?.find((r) => r.label === "Compared")?.value).toMatchObject({ leftOut: [{ spaceId: "sp-219", reason: "the query sits inside it" }] });
+  }, 120_000);
+
+  it("similar-spaces refuses a partial read, an empty or omitted weight list and an unknown room, in words", async () => {
+    const script = (reads: string, call: string) => `import { building, defineScript } from "@permitzip/bim-script";
+      export default defineScript({ kind: "layout", reads: ${reads}, parameters: {}, run(ctx) { ctx.report("r", building.similarSpaces(ctx, ${call})); } });`;
+    await expect(runExample(script(`{ kinds: ["space"] }`, `{ to: "219A", by: { use: 1 } }`), { repoRoot: REPO_ROOT, start: freshShowcase() })).rejects.toThrow(/needs the whole model: set reads: \{ all: true \}/);
+    await expect(runExample(script("{ all: true }", `{ to: "219A", by: {} }`), { repoRoot: REPO_ROOT, start: freshShowcase() })).rejects.toThrow(/at least one weight above 0/);
+    await expect(runExample(script("{ all: true }", `{ to: "219A" }`), { repoRoot: REPO_ROOT, start: freshShowcase() })).rejects.toThrow(/Give the weights/);
+    await expect(runExample(script("{ all: true }", `{ to: "999Z", by: { use: 1 } }`), { repoRoot: REPO_ROOT, start: freshShowcase() })).rejects.toThrow(/there is no space .{0,4}999Z/);
+    await expect(runExample(script("{ all: true }", `{ to: "219A", by: { use: 1 }, weights: { use: 1 } }`), { repoRoot: REPO_ROOT, start: freshShowcase() })).rejects.toThrow(/weights/);
+  }, 240_000);
+
   it("schedule-footer-notes: sets, patches, and removes list schedule footer notes in one undo step (#1334)", async () => {
     const { model: m, report, label } = await run("schedule-footer-notes");
     const view = m.elements["sched-condensate-footer"];

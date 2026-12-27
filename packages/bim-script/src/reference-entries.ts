@@ -2667,6 +2667,14 @@ export default defineScript({
     topics: ["space use", "space uses", "occupancy", "occupants", "density", "space", "room", "ashrae 62.1", "imc", "table 403.3.1.1", "school", "k-8", "classroom", "art room", "science lab", "gym", "gymnasium", "locker room", "auditorium", "media center", "lobby", "outdoor air rate", "exhaust rate", "recirculation", "citation"],
   },
   {
+    name: "building.similarSpaces",
+    summary: "Ranks the model's other rooms by how like one room they are (`to`: its id or number), on the properties and weights you state in `by`: `use`, `area` (m2), `aspect` (long side over short side of the smallest rectangle around it), `ceilingHeight` (mm), `exteriorWallLength` (m, edges with no room beyond) and `doors`. Weights are 0 or above, at least one above 0; none ship as the right ones, and an empty `by` is refused. Each match lists every weighted property's `query` and `match` values and `close` (0 to 1, 1 the same; numbers the smaller over the larger). A property either room can't give is `missing` with its side (`query`, `match`, `both`) and reason (not drawn, no ceiling height, not bounded by walls, an edge whose wall is gone) and counts as no match. `weighted` is the order, printed: the weighted mean of the closeness figures. `extra` lists the wall types and part types it has that the query hasn't, and its open questions. Rooms the query sits inside, or that sit inside it, are in `excluded` with the reason. `limit` 1 to 50 (default 5). Needs reads: { all: true }. Saves nothing. See similar-spaces.",
+    signature: "similarSpaces(ctx: ScriptContext, spec: SimilarSpacesSpec): SimilarSpaces",
+    example: kitExampleSource("similar-spaces"),
+    searchPhrases: ["find rooms like this one", "which rooms are similar to this room", "rank rooms by similarity"],
+    topics: ["similar rooms", "similar spaces", "rooms like this one", "precedent", "compare rooms", "room comparison", "similarity", "weights", "missing property", "wall types", "space use", "area", "aspect ratio", "ceiling height", "exterior wall", "doors"],
+  },
+  {
     name: "building.occupancy",
     summary: "Each space's people beside the code table's count for its use: `density` with its citation, `tablePeople`, `designPeople`, `relation` (`table`, `equal`, `above`, `below`, or `unknown` with `unknownReason`), the recorded reason, `approval`, and `needsApproval` with `approvalClause` when fewer people than the table are designed for. An approval keeps the table count it was recorded against: when a new area or use raises that count, `approvalLapse` is `outgrown` and approval is needed again (record it with its new date). Give space ids, or none for every space read. Set a count and its reason with `building.editSpace`. States facts and what approval is needed, never that a count is approved by code. Example `room-occupancy-basis`.",
     signature: "occupancy(ctx: ScriptContext, spaces?: readonly string[]): readonly SpaceOccupancy[]",
