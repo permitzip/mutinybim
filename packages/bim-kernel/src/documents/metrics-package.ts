@@ -114,7 +114,7 @@ const words = (list: readonly string[]) => list.map((s) => JSON.stringify(s)).jo
 const KIND_RE = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_.]*)?$/;
 
 function kindsProblem(where: string, kinds: unknown): string | null {
-  if (!Array.isArray(kinds) || kinds.length === 0 || kinds.length > MAX_KINDS || ![...kinds].every((k) => typeof k === "string" && k.length <= 80 && KIND_RE.test(k))) {
+  if (!Array.isArray(kinds) || kinds.length === 0 || kinds.length > MAX_KINDS || !Array.from<unknown>(kinds).every((k) => typeof k === "string" && k.length <= 80 && KIND_RE.test(k))) {
     return `${where}: kinds is a list of 1 to ${MAX_KINDS} element kinds, such as "slab" or an add-on's "<pack>.<kind>"`;
   }
   return new Set(kinds).size === kinds.length ? null : `${where}: a kind is listed twice`;
@@ -147,7 +147,7 @@ function metricProblem(m: unknown, index: number): string | null {
       const s = rec.statuses;
       if (!Array.isArray(s) || s.length === 0) return `${where}: statuses lists at least one status; leave it out to count every question`;
       if (s.length > QUESTION_STATUSES.length) return `${where}: statuses takes at most ${QUESTION_STATUSES.length} different question statuses`;
-      const bad = [...s].filter((x) => !(QUESTION_STATUSES as readonly unknown[]).includes(x));
+      const bad = Array.from<unknown>(s).filter((x) => !(QUESTION_STATUSES as readonly unknown[]).includes(x));
       if (bad.length) return `${where}: ${bad.map((b) => JSON.stringify(b) ?? "missing entry").join(", ")} isn't a question status; use ${words(QUESTION_STATUSES)}`;
       return new Set(s).size === s.length ? null : `${where}: a status is listed twice`;
     }

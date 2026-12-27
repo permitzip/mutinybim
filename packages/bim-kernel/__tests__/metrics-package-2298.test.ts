@@ -7,67 +7,9 @@
  * The same set on the same model gives the same digest; one changed value
  * changes it. Values and names here are synthetic.
  */
-import {
-  commandSchema, metricSetDigest, metricSetProblem, metricsPackage, metricsPackageDifferences, metricsPackageIntact, metricValues, planCommit, withUpgradePolicy,
-  type Actor, type Changeset, type MetricSet, type MetricValue, type ModelState,
-} from "../src";
+import { metricSetDigest, metricSetProblem, metricsPackage, metricsPackageDifferences, metricsPackageIntact, metricValues, type MetricSet, type ModelState } from "../src";
 import { exportTo, METRICS_JSON_TARGET } from "../src/formats";
-import { floor } from "./g7-fixtures";
-
-const ENGINEER: Actor = { id: "user-a", name: "A. Example", kind: "human" };
-const ANALYSIS = "test.annual_energy";
-
-let key = 0;
-/** The changeset that made each model, so an undo names the one edit it undoes. */
-const madeBy = new WeakMap<ModelState, Changeset>();
-function commit(m: ModelState, command: unknown, history: readonly Changeset[] = []): ModelState {
-  key += 1;
-  const d = withUpgradePolicy(() => true, () => planCommit(m, history, { idempotencyKey: `metrics-${key}`, baseRevision: m.revision, actor: ENGINEER, command: commandSchema.parse(command) }, () => "2026-12-27T10:00:00.000Z"));
-  if (!d.ok) throw new Error(d.error.message);
-  madeBy.set(d.model, d.changeset);
-  return d.model;
-}
-
-const SUBJECT = "S101";
-const saveEnergy = (values: readonly unknown[]) => ({
-  type: "save_analysis_result", subjectId: SUBJECT, analysis: ANALYSIS, source: "simulation", engine: "TestSim", engineVersion: "1.0", ranAt: "2026-12-01T09:00:00.000Z",
-  watchedIds: [SUBJECT], values,
-});
-
-function base(): ModelState {
-  let m = floor("metrics-2298");
-  m = commit(m, {
-    type: "add_question",
-    questions: [
-      { questionId: "q-1", number: "Q-1", text: "Is office 101 an office?", askOf: "Architect", anchor: { elementIds: ["S101"] } },
-      { questionId: "q-2", number: "Q-2", text: "Is the corridor 2 m wide?", askOf: "Architect", anchor: { elementIds: ["S100"] } },
-    ],
-  });
-  return commit(m, saveEnergy([
-    { key: "building", mode: "annual", quantity: "site_eui", value: 142.5, unit: "kWh/m2" },
-    { key: "building", mode: "annual", quantity: "source_eui", value: null, unit: "kWh/m2", reason: "No source factors were given" },
-    { key: "north", mode: "annual", quantity: "zone_load", value: 10, unit: "kW" },
-    { key: "south", mode: "annual", quantity: "zone_load", value: 12, unit: "kW" },
-  ]));
-}
-
-const SET: MetricSet = {
-  id: "ipd-test",
-  label: "IPD test metrics",
-  metrics: [
-    { id: "space_area", read: "quantity.total", label: "Space floor area", kinds: ["space"], measure: "qto.area" },
-    { id: "walls", read: "elements.count", kinds: ["wall"] },
-    { id: "open_questions", read: "questions.count", statuses: ["open"] },
-    { id: "questions", read: "questions.count" },
-    { id: "eui", read: "analysis.value", subject: SUBJECT, analysis: ANALYSIS, quantity: "site_eui" },
-  ],
-};
-
-const byId = (values: readonly MetricValue[], id: string) => {
-  const v = values.find((x) => x.id === id);
-  if (!v) throw new Error(`no value ${id}`);
-  return v;
-};
+import { ANALYSIS, base, byId, commit, madeBy, SET, SUBJECT, watchPrivateQuestion } from "./metrics-package-fixture";
 
 describe("#2298 metrics package", () => {
   let m: ModelState;
@@ -181,12 +123,7 @@ describe("#2298 metrics package", () => {
   });
 
   it("keeps analysis freshness across export redaction without exposing a private note", () => {
-    const notes = [{ partyId: "owner", text: "private test note" }];
-    const elements = { ...m.elements, "q-1": { ...m.elements["q-1"]!, privateNotes: notes } } as ModelState["elements"];
-    const watched = commit({ ...m, elements }, {
-      ...saveEnergy([{ key: "building", mode: "annual", quantity: "site_eui", value: 140, unit: "kWh/m2" }]),
-      watchedIds: [SUBJECT, "q-1"],
-    });
+    const watched = watchPrivateQuestion(m);
     const check = (model: ModelState, state: string) => {
       const expected = metricsPackage(model, SET);
       expect(byId(expected.values, "eui").state).toBe(state);
