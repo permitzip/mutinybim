@@ -546,6 +546,29 @@ describe("#1064: detect & prevent duplicate overlapping schedules/viewports duri
     type: "create_sheet", sheetId: "s-e202", number: "E-202", name: "Other", titleBlock: "arch_d_mutinybim",
   };
 
+  test("keeping a conflicted Lighting move out of the merge still occupies its spot on the sheet", () => {
+    const at = (m: ModelState) => (id: ElementId) => m.elements[id] ?? null;
+    const base = runCmd(runCmd(baseWithSheetE201(), makeNative), placeNative);
+    const source = runCmd(runCmd(runCmd(base,
+      { type: "move_viewport", viewportId: "vp-new", center: { x: 600, y: 200 } }),
+      { type: "create_view", viewId: "v-power", name: "Power", viewType: "schedule", props: { scheduleV2: lightingScheduleV2("Power", cols) } }),
+      { type: "place_viewport", viewportId: "vp-power", sheetId: "s-e201", viewId: "v-power", center: { x: 240, y: 200 } });
+    const target = runCmd(base, legacy(undefined, 550));
+    const plan = (value?: BimElement) => planBranchMergeInto({
+      base: at(base), target: at(target), source: at(source),
+      changedOnSource: ["vp-new", "v-power", "vp-power"].map((id) => asElementId(id)), changedOnTarget: [asElementId("old-table")],
+      targetDocuments: Object.values(target.elements),
+      resolutions: [value ? { elementId: asElementId("vp-new"), choose: "custom", value } : { elementId: asElementId("vp-new"), choose: "ours" }],
+    });
+    const kept = plan();
+    expect(kept.conflicts).toMatchObject([{ elementId: "vp-power", kind: "duplicate_document", duplicateOfElementId: "vp-new" }]);
+    expect(kept.writes.map((w) => w.elementId)).not.toContain("vp-power");
+    const relocated = runCmd(source, { type: "move_viewport", viewportId: "vp-new", center: { x: 600, y: 500 } });
+    const moved = plan(relocated.elements["vp-new"]);
+    expect(moved.conflicts).toEqual([]);
+    expect(moved.writes.map((w) => w.elementId)).toEqual(expect.arrayContaining(["vp-power", "vp-new"]));
+  });
+
   test("replay detects mixed schedule copies in both directions, but permits an explicit replacement in either order", () => {
     const base = baseWithSheetE201();
     const head = runCmd(base, legacy());

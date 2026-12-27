@@ -1087,7 +1087,7 @@ export function resolveMergeConflicts(
     byElement.set(r.elementId, list);
   }
 
-  const writes: MergeWrite[] = [...initial.writes];
+  let writes: MergeWrite[] = [...initial.writes];
   const alreadyOnMain: ElementId[] = [...initial.alreadyOnMain];
   const autoMerged: ElementId[] = [...(initial.autoMerged ?? [])];
   const remainingConflicts: MergeConflict[] = [];
@@ -1232,6 +1232,24 @@ export function resolveMergeConflicts(
     remainingConflicts.push(...refs.conflicts);
     for (let i = writes.length - 1; i >= 0; i--) if (refs.blocked.has(writes[i]!.elementId)) writes.splice(i, 1);
     for (let i = autoMerged.length - 1; i >= 0; i--) if (refs.blocked.has(autoMerged[i]!)) autoMerged.splice(i, 1);
+  }
+  // A move that looked certain can itself conflict (for example with a
+  // legacy table). Compare added schedules against the actual positions
+  // left by the choices, including a custom move or a move kept out.
+  const retained = new Map<ElementId, BimElement | null>();
+  for (const { elementId } of initial.conflicts) {
+    const prior = main(elementId);
+    if (prior?.kind === "viewport" || (prior?.kind === "view" && prior.viewType === "schedule")) retained.set(elementId, prior);
+  }
+  if (retained.size) {
+    for (const { elementId, record } of writes) if (retained.has(elementId)) retained.set(elementId, record);
+    const effective: ElementAt = (id) => retained.has(id) ? retained.get(id) ?? null : main(id);
+    const overlap = keptPlacementConflicts(retained.keys(), effective, branch, writes, sides);
+    if (overlap.length) {
+      remainingConflicts.push(...overlap);
+      const blocked = new Set(overlap.map((c) => c.elementId));
+      writes = writes.filter((w) => !blocked.has(w.elementId));
+    }
   }
   return {
     writes,
