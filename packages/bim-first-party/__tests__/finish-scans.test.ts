@@ -19,7 +19,7 @@ const pictures = (m: MaterialDef) => [m.textures?.albedo, m.textures?.normal, m.
 
 it("puts scans on the finishes people see most", () => {
   expect(wearing.map((m) => m.id)).toEqual(expect.arrayContaining([
-    "architecture.gypsum_partition", "architecture.wood_oak", "architecture.walnut_wood", "architecture.terrazzo",
+    "architecture.gypsum_partition", "architecture.wood_oak", "architecture.wood_oak_planks", "architecture.walnut_wood", "architecture.terrazzo",
     "architecture.concrete", "architecture.brick_red", "architecture.ceramic_tile", "civil.asphalt_paving",
   ]));
 });
@@ -38,7 +38,12 @@ it("puts leaves and bark on the built-in trees made as 3D files", () => {
     const { materials } = JSON.parse(glb.toString("utf8", 20, 20 + glb.readUInt32LE(12))) as { materials: { name: string; extras?: { finish?: string } }[] };
     return Object.fromEntries(materials.map((m) => [m.name, m.extras?.finish]));
   };
-  const trees = [...CURATED_VISUAL_ASSETS.filter((a) => a.category === "vegetation"), SHOWCASE_OLIVE_TREE_VISUAL()].map(({ uri }) => worn(uri));
+  const trees = CURATED_VISUAL_ASSETS.filter((a) => a.category === "vegetation").map(({ id, uri, materialIds }) => {
+    const finishes = worn(uri);
+    expect([id, new Set(Object.values(finishes))]).toEqual([id, new Set(materialIds)]);
+    return finishes;
+  });
+  trees.push(worn(SHOWCASE_OLIVE_TREE_VISUAL().uri));
   expect(trees).toHaveLength(5);
   const by = new Map(wearing.map((m) => [m.id, m.textures]));
   for (const tree of trees) expect(Object.values(tree).some((id) => id !== undefined && by.get(id)?.tufts)).toBe(true);

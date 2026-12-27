@@ -224,6 +224,7 @@ const MAT_BARK_PALM: GlbPbrMaterial = {
   baseColorFactor: hexToLinearRgba("#7b6b58"),
   metallicFactor: 0,
   roughnessFactor: 0.88,
+  finish: "civil.tree_bark",
 };
 
 const MAT_FOLIAGE_DECIDUOUS_DEEP: GlbPbrMaterial = {
@@ -1451,7 +1452,7 @@ export const CURATED_VISUAL_ASSETS: readonly VisualAssetDef[] = [
       tags: ["civil", "site", "landscape", "palm", "tree", "vegetation", "coastal"],
       boundsMm: { widthMm: 3800, depthMm: 3800, heightMm: 6800 },
       previewColor: "#3c7e3f",
-      materialIds: ["civil.foliage_deciduous", "civil.tree_bark"],
+      materialIds: ["civil.foliage_palm", "civil.tree_bark"],
       featured: false,
     },
     buildPalmTreeUri,

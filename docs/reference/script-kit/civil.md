@@ -811,7 +811,7 @@ export default defineScript({
 
 ## civil.plant
 
-Places a built-in planting part: royal, sabal (cabbage), foxtail or Medjool date palm (trunkHeight, frondLength), clipped hedge (length, width, plantHeight), clumping ornamental grass or tropical broadleaf shrub (plantHeight). True-size plan symbol; on grade or onSlab. A Realistic view covers anything that wears a Civil foliage material with leaves, your own part types and glTF files (`extras.finish`) too: draw the crown in civil.foliage_deciduous, _evergreen, _shrub, _palm, _olive or _tropical, and a long upright body in it gets bark and branches. Example landscape-amenity-deck.
+Places a built-in planting part: royal, sabal (cabbage), foxtail or Medjool date palm (trunkHeight, frondLength), clipped hedge (length, width, plantHeight), clumping ornamental grass or tropical broadleaf shrub (plantHeight). True-size plan symbol; on grade or onSlab. For Realistic leaves on custom parts or glTF files, use civil.foliage_deciduous, _evergreen, _shrub, _palm, _olive or _tropical on the crown. In glTF set `extras.finish` on the material. Use civil.tree_bark on a separate trunk. Only deciduous, evergreen, shrub and olive can grow bark on upright stems. Example landscape-amenity-deck.
 
 ```ts
 plant(ctx: ScriptContext, spec: CivilPlantSpec): PlacedPart
