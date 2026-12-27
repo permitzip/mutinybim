@@ -36,6 +36,19 @@ const load = z.union([
   z.strictObject({ case: loadCase, joint: id, down_lb: amount.default(0), right_lb: amount.default(0) }),
 ], { error: "Each load is { case, on, per, plf } on a member, top_chords or bottom_chords, or { case, joint, down_lb, right_lb }" });
 
+// Load targets have one meaning in validation and analysis. Group names never
+// double as member ids, nor can a stated load silently land on an empty group.
+const chordGroups = new Map([["top_chords", "top_chord"], ["bottom_chords", "bottom_chord"]]);
+function loadTargets(members: readonly { readonly id: string; readonly role: string }[]): ReadonlyMap<string, readonly string[]> {
+  const targets = new Map<string, string[]>();
+  for (const m of members) if (!chordGroups.has(m.id)) targets.set(m.id, [m.id]);
+  for (const [group, role] of chordGroups) {
+    const ids = members.filter((m) => m.role === role).map((m) => m.id);
+    if (ids.length) targets.set(group, ids);
+  }
+  return targets;
+}
+
 export const woodTrussAnalysisInputSchema = z.strictObject({
   mark, nds: ndsBasisSchema,
   method: z.enum(["ASD", "LRFD"], needed("the design method: ASD or LRFD")),
@@ -66,14 +79,16 @@ export const woodTrussAnalysisInputSchema = z.strictObject({
   if (joints.size !== v.joints.length) bad(["joints"], "Two joints have the same name");
   if (members.size !== v.members.length) bad(["members"], "Two members have the same name");
   v.members.forEach((m, k) => {
+    if (chordGroups.has(m.id)) bad(["members", k, "id"], `${m.id} is reserved for a chord group. Give this member a different name.`);
     for (const j of m.joints) if (!joints.has(j)) bad(["members", k], `${m.id} runs to ${j}, which isn't a joint`);
     if (m.role === "web" && m.joints.length !== 2) bad(["members", k], `${m.id} is a web: it runs between two joints`);
     if (!v.lumber[m.lumber]) bad(["members", k], `${m.id} is cut from ${m.lumber}, which isn't in lumber`);
   });
   v.supports.forEach((s, k) => { if (!joints.has(s.joint)) bad(["supports", k], `${s.joint} isn't a joint`); });
   if (!v.supports.some((s) => s.kind === "pin")) bad(["supports"], "Nothing holds the truss sideways: make one support a pin");
+  const targets = loadTargets(v.members);
   v.load_sets.forEach((set, n) => set.loads.forEach((l, k) => {
-    if ("on" in l ? !members.has(l.on) && l.on !== "top_chords" && l.on !== "bottom_chords" : !joints.has(l.joint)) bad(["load_sets", n, "loads", k], `${"on" in l ? l.on : l.joint} isn't in the truss`);
+    if ("on" in l ? !targets.has(l.on) : !joints.has(l.joint)) bad(["load_sets", n, "loads", k], `${"on" in l ? l.on : l.joint} isn't in the truss`);
   }));
   v.plates.forEach((p, k) => { if (!v.members.find((m) => m.id === p.member)?.joints.includes(p.joint)) bad(["plates", k], `${p.member} doesn't reach ${p.joint}`); });
 });
@@ -105,6 +120,7 @@ export function woodTrussAnalysis(i: WoodTrussAnalysisParsed): Worked<WoodTrussA
     parts.set(m.id, list);
     for (const p of list) bars.push({ id: p.bar, from: p.from, to: p.to, ea: stiff.ea, ei: stiff.ei, piece: m.id });
   }
+  const targets = loadTargets(i.members);
   const sets: { name: string; by: ReadonlyMap<LoadCase, FrameResponse> }[] = [];
   try {
     for (const set of i.load_sets) {
@@ -113,9 +129,10 @@ export function woodTrussAnalysis(i: WoodTrussAnalysisParsed): Worked<WoodTrussA
         const list = by.get(l.case) ?? [];
         by.set(l.case, list);
         if ("joint" in l) { list.push({ kind: "node", node: l.joint, xLb: l.right_lb, yLb: -l.down_lb }); continue; }
-        const on = i.members.filter((m) => m.id === l.on || (l.on === "top_chords" && m.role === "top_chord") || (l.on === "bottom_chords" && m.role === "bottom_chord"));
+        const on = targets.get(l.on);
+        if (!on) return `${l.on} isn't in the truss`;
         const pli = l.plf / 12;
-        for (const m of on) for (const p of parts.get(m.id) ?? []) list.push(l.per === "square" ? { kind: "square", bar: p.bar, fromPli: pli, toPli: pli } : { kind: "plumb", bar: p.bar, per: l.per, fromPli: pli, toPli: pli });
+        for (const member of on) for (const p of parts.get(member) ?? []) list.push(l.per === "square" ? { kind: "square", bar: p.bar, fromPli: pli, toPli: pli } : { kind: "plumb", bar: p.bar, per: l.per, fromPli: pli, toPli: pli });
       }
       const solved = solvePlaneFrame(i.joints.map((j) => ({ id: j.id, x: j.x_in, y: j.y_in })), bars, i.supports.map((s) => ({ node: s.joint, holdsX: s.kind === "pin", holdsY: true })), [...by.values()]);
       sets.push({ name: set.name, by: new Map([...by.keys()].flatMap((c, k) => { const r = solved[k]; return r ? [[c, r] as const] : []; })) });

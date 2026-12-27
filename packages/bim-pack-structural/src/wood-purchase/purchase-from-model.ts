@@ -3,6 +3,7 @@ import { fineLengthText, type BimElement, type UnitSystem } from "@permitzip/bim
 import { addMoney, currencyMinorDigits, moneyFromMajor, zeroMoney, type MoneyAmount } from "@permitzip/bim-units";
 import { csvCells } from "../csv-cells";
 import { lumberOrderOf } from "../lumber-order/lumber-order-from-model";
+import { lumberStockKey } from "../lumber-order/lumber-order-settings";
 import { woodTakeoffOf } from "../wood-house/house-takeoff";
 import { panelStockKey } from "../wood-panels/panel-settings";
 import { woodPanelsOf } from "../wood-panels/panels-from-model";
@@ -111,7 +112,7 @@ function compute(elements: Elements, el: BimElement, units: UnitSystem): WoodPur
       // Net wood belongs to the group: shared among its lengths by what each is of the whole bought.
       const net = (g.netMm * ((b.stockMm * b.count) / g.boughtMm)) / FT;
       add({
-        key: `lumber/${g.material.id}/${g.size}/${round(b.stockMm / 25.4, 3)}`, group: g.boardFeet === null ? "engineered_wood" : "lumber", item: [`${g.size} ${g.material.species}`, g.material.grade, g.material.treatment, units === "metric" ? fineLengthText(b.stockMm, units) : `${round(b.stockMm / FT, 3)} ft`].filter(Boolean).join(", "),
+        key: `lumber/${lumberStockKey(g.material, g.size)}/${b.stockMm}`, group: g.boardFeet === null ? "engineered_wood" : "lumber", item: [`${g.size} ${g.material.species}`, g.material.grade, g.material.treatment, units === "metric" ? fineLengthText(b.stockMm, units) : `${round(b.stockMm / FT, 3)} ft`].filter(Boolean).join(", "),
         measured: { quantity: net, unit: "ft" }, buy: b.count + b.spare, allowance: b.spare, unit: "ea",
         inUnits: { ea: b.count + b.spare, ft, ...(g.boardFeet !== null && g.orderedBoardFeet !== null && g.boughtMm > 0 ? { bd_ft: (g.boardFeet * (b.stockMm * (b.count + b.spare))) / g.boughtMm } : {}) },
         basis: `cutting plan of ${id}`, from: [id],

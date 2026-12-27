@@ -9,7 +9,7 @@ import { lumberOf } from "../wood-framing/wall-framing-members";
 import { isWallFraming } from "../wood-framing/wall-framing-settings";
 import { roofFramingOf } from "../wood-roof/roof-framing-from-model";
 import { isRoofFraming } from "../wood-roof/roof-framing-settings";
-import { isLumberOrder, lumberOrders, readLumberOrderSettings, type LumberOrderSettings } from "./lumber-order-settings";
+import { isLumberOrder, lumberOrders, lumberStockKey, readLumberOrderSettings, type LumberOrderSettings } from "./lumber-order-settings";
 
 /**
  * What to buy for the wood framing as it is now, and how to cut it.
@@ -149,7 +149,7 @@ function readOrder(elements: Elements, el: BimElement, units: UnitSystem, only?:
     if (!material) { leftOut.push({ why: "no_material", piece: p }); continue; }
     used.add(material.id);
     const longest = Math.max(...material.stockIn) * IN;
-    const key = `${material.id}|${p.size}`;
+    const key = lumberStockKey(material, p.size);
     const pool = pools.get(key) ?? { material, size: p.size, pieces: [] };
     if (p.lengthMm <= longest + 1e-6) { pool.pieces.push(p); whole++; }
     else {
