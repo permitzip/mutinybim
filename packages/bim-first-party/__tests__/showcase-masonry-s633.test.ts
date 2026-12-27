@@ -8,11 +8,11 @@
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { buildSheetSceneFor, commandSchema, executeCommand, playCopy, sheetProof, withUpgradePolicy, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { masonrySolids, masonryWallOf, masonryWallValues, readMasonryWallSettings, storedMasonryLayout, type MasonryWallSettingsInput } from "@permitzip/bim-pack-structural";
-import { createShowcaseDemoModel } from "../src/seed/showcase";
-import { MASONRY_SHEET } from "../src/seed/showcase-masonry";
+import { GUEST_STUDY, guestStudy } from "../testing/showcase";
+import { MASONRY_GROUP, MASONRY_SHEET } from "../src/seed/showcase-masonry";
 import { MASONRY_SUPPORTS_IDS as ids, MASONRY_SUPPORTS_SHEET } from "../src/seed/showcase-masonry-supports";
 
-const model = createShowcaseDemoModel("showcase-s633");
+const model = guestStudy("showcase-s633", MASONRY_GROUP);
 const [stepped, lower, upper] = ids.masonry;
 const read = (m: ModelState, id: string) => { const el = m.elements[id]; if (!el) throw new Error(`${id} missing`); return withModelStatePacks(m, () => masonryWallOf(m.elements, el, "imperial")!); };
 const run = (m: ModelState, c: Command): ModelState => withUpgradePolicy(() => true, () => { const r = executeCommand(m, commandSchema.parse(c)); if (!r.ok) throw new Error(r.error.message); return r.model; });
@@ -56,7 +56,7 @@ describe("Showcase S-633", () => {
     const v = read(model, lower).veneer!;
     expect(v.quantities).toMatchObject({ edgeTies: 4, endDams: 6 });
     expect(new Set(v.flashing.map((f) => f.place))).toEqual(new Set(["base", "heads", "sills"]));
-    const guest = withModelStatePacks(model, () => playCopy(model)).model;
+    const guest = withModelStatePacks(model, () => playCopy(model, GUEST_STUDY)).model;
     for (const id of ids.masonry) {
       expect(JSON.stringify(guest.elements[id])).not.toMatch(/Synthetic|fmPsi|Plf|Psf|seismic|masonry_design/);
       expect(masonrySolids(read(guest, id))).toEqual(masonrySolids(read(model, id)));
