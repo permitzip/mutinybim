@@ -120,7 +120,7 @@ export async function runRemote(command: string, p: Parsed, io: MutinyIo, print:
   const { APPROVAL_BOX_MS, LOCAL_PROJECT_ID } = await import("@permitzip/bim-mcp");
   const { callCore, runConnectedScript } = await import("@permitzip/bim-mcp/examples");
   const client = new Client({ name: "mutiny-cli", version: "1" }, { capabilities: native ? { elicitation: {} } : {} });
-  const transport = standalone ? null : new StreamableHTTPClientTransport(new URL("/mcp", origin), { requestInit: { headers, redirect: "error" } });
+  const transport = standalone ? null : new StreamableHTTPClientTransport(new URL("/mcp", origin), { fetch: (await import("./answer-stream")).fetchAnswer, requestInit: { headers, redirect: "error" } });
   const args = { project_id: native ? LOCAL_PROJECT_ID : account.project_id, model_id: target };
   // Read the script before connecting, so no connection waits while it loads.
   const script = prepared ?? (command === "run" ? await readScript() : undefined);
