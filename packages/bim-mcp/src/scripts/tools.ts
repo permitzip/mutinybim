@@ -1126,10 +1126,8 @@ export function boundLinkedSources(sources: readonly LinkedSurfaceSource[]): rea
 }
 
 /** The host clash report can use all sources even when the in-script slice cannot. */
-function linkedSliceCoverage(input: ScriptInput) {
-  const available = input.hostLinkedSources;
+function linkedSliceCoverage(available: readonly LinkedSurfaceSource[] | undefined, used: readonly LinkedSurfaceSource[] = []) {
   if (!available?.length) return undefined;
-  const used = input.slice.linkedSources ?? [];
   const elementsAvailable = available.reduce((sum, source) => sum + source.elements.length, 0);
   const elementsUsed = used.reduce((sum, source) => sum + source.elements.length, 0);
   if (used.length === available.length && elementsUsed === elementsAvailable) return undefined;
@@ -1216,6 +1214,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
     let linkedSources: readonly LinkedSurfaceSource[] | undefined;
     let hostLinkedSources: readonly LinkedSurfaceSource[] | undefined;
     let linkedNote: string | undefined;
+    let linkedIncomplete = false;
     let linkedSamples: ModelSlice["linkedSamples"];
     let verifyLinks: (() => Promise<boolean>) | undefined;
     let noLinks = false;
@@ -1253,9 +1252,13 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
           if (fetched.note) {
             linkedNote = fetched.note;
           }
+          // Nothing read and a note why, or more read than a script can hold.
+          linkedIncomplete = fetched.sources.length === 0 ? fetched.note !== null && fetched.registrationEmpty !== true
+            : linkedSliceCoverage(fetched.sources, linkedSources) !== undefined;
         } catch (err) {
           const reason = err instanceof Error ? err.message : String(err);
           linkedNote = `Linked surface loading failed (${reason}); ctx.model.linked* queries saw 0 linked elements.`;
+          linkedIncomplete = true;
         }
       }
     }
@@ -1315,6 +1318,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
         ...(branchesAvailable ? sliceBranchContext(branchRef, liveBranches, proposals) : {}),
         ...(args.seedRevision !== undefined ? { seedRevision: args.seedRevision } : {}),
         ...(linkedSources ? { linkedSources } : {}),
+        ...(linkedIncomplete ? { linkedIncomplete: true as const } : {}),
         ...(noLinks ? { moveLinkInventoryComplete: true as const } : {}),
         ...(linkedSamples ? { linkedSamples } : {}),
         ...(pointClouds ? { pointClouds } : {}),
@@ -3994,7 +3998,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         // Every preview, including report-only scripts and part generators, shares these source warnings.
         const sheetWarnings = sheetValueWarnings(resolved.script.source);
         const withImages = (payload: Record<string, unknown> & { warnings?: readonly { line: number }[] }): ToolResult => {
-          const coverage = linkedSliceCoverage(run);
+          const coverage = linkedSliceCoverage(run.hostLinkedSources, run.slice.linkedSources);
           const linkedNote = [
             run.linkedNote ?? got.linkedNote,
             coverage ? "The in-script linked model slice is partial. Linked queries and in-script clash checks may miss obstacles, and building code checks may miss stairs." : undefined,
