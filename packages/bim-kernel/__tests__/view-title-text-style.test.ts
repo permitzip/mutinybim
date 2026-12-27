@@ -229,6 +229,19 @@ describe("view title text type", () => {
     expect(step("with_line") - step("no_scale")).toBeGreaterThan(12);
   });
 
+  it("keeps long standard headings clear of the north arrow, including with a short custom rule", () => {
+    const frame = { center: { x: 255, y: 245 }, size: { x: 400, y: 200 } };
+    const name = "Site Landscape & Buffer Planting Plan (Unified Campus)";
+    for (const options of [{}, { titleRuleMm: 34 }]) {
+      const layout = viewportTitleLayout(frame, options, name, false);
+      const end = layout.textX + paperTextWidth(`1  ${name.toUpperCase()}`, 3.5, true);
+      expect(layout.northArrowCenter.x - 6).toBeGreaterThan(end);
+      expect(layout.hitRect.x + layout.hitRect.w).toBeGreaterThanOrEqual(end);
+      if (options.titleRuleMm) expect(layout.ruleEndX - layout.ruleStartX).toBeCloseTo(options.titleRuleMm);
+      else expect(layout.ruleEndX).toBeLessThan(end);
+    }
+  });
+
   it("measures a Courier title at the standard height, so its pick area covers it", () => {
     const frame = { center: { x: 100, y: 100 }, size: { x: 30, y: 30 } };
     const name = "Enlarged mechanical room plan, north";
