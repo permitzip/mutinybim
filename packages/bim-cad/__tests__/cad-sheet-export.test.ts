@@ -389,6 +389,39 @@ it("puts a table typed as a note inside a view with that view", () => {
   expect([has(doc.modelSpace), has(doc.paperSpace)]).toEqual([true, false]);
 });
 
+it.each(FORMATS)("fills a shaded 3D view in its surfaces' colors in %s, with the glass see-through", (format) => {
+  const screen = build([
+    { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 },
+    {
+      type: "place_part", partId: "rack", typeId: "t.rack", levelId: "L1", position: { x: 0, y: 0 },
+      partType: {
+        familyName: "Rack", typeName: "Panel and screen", category: "generic", typeParams: [], typeValues: {}, instanceParams: [], connectors: [],
+        materials: [{ id: "part.red", name: "Red", color: "#c03020" }, { id: "part.screen", name: "Screen", color: "#7ba9c4", opacity: 0.4 }],
+        geometry: [
+          { kind: "box", center: [0, 0, 1000], size: [1000, 100, 2000], material: "part.red" },
+          { kind: "box", center: [0, -500, 700], size: [1000, 20, 1000], material: "part.screen" },
+        ],
+        symbol: [{ kind: "rect", center: [0, 0], size: [1000, 1000] }], tagFields: ["mark"], source: { kind: "script" },
+      },
+    },
+    {
+      type: "create_3d_view", viewId: "v-3d", name: "Rack",
+      camera: { eye: { x: 0, y: -9000, z: 1000 }, target: { x: 0, y: 0, z: 1000 }, up: { x: 0, y: 0, z: 1 }, fovDeg: 45, orthoHeightMm: 4000 },
+      cropBox: { center: { x: 0, y: 0, z: 1000 }, halfSize: { x: 2000, y: 1000, z: 1200 }, rotationDeg: 0 },
+    },
+    { type: "set_view_properties", viewId: "v-3d", props: { visualStyle: "shaded_edges" } },
+  ]);
+  const { bytes } = (format === "dwg" ? exportDwg : exportDxf)(screen, { kind: "view", viewId: asElementId("v-3d") }, {}, STAMP);
+  const fills = only(read(bytes, format).modelSpace?.entities, Hatch);
+  const glass = fills.filter((h) => h.transparency.value > 0);
+  expect(glass.length).toBeGreaterThan(0);
+  for (const h of glass) {
+    expect(h.transparency.value).toBeCloseTo(60, 0);
+    expect(h.color.b).toBeGreaterThan(h.color.r);
+  }
+  expect(fills.some((h) => !glass.includes(h) && h.color.r > 2 * h.color.b)).toBe(true);
+});
+
 it("draws an AC1015 DWG's views on the sheet itself, in colors that plot as printed", () => {
   const { bytes, warnings } = write(model, "dwg", "sheet", { version: "AC1015" });
   const doc = read(bytes, "dwg");
@@ -510,6 +543,17 @@ describe("primitives", () => {
     expect([shade?.color.isTrueColor, shade?.color.r]).toEqual([true, 128]);
     // R2000 has no RGB colors, so the grey that plots nearest.
     expect(put([{ kind: "fill", points: square, grey: 0.5 }, { kind: "fill", points: square, grey: 0.85 }], "AC1015").map((e) => e.color.index)).toEqual([8, 254]);
+  });
+
+  it("keeps glass see-through, so what stands behind it still shows", () => {
+    const square = [{ x: 1, y: 1 }, { x: 4, y: 1 }, { x: 4, y: 3 }, { x: 1, y: 3 }];
+    const fills: Primitive[] = [{ kind: "fill", points: square, grey: 0.7, color: "#7ba9c4", opacity: 0.4 }, { kind: "fill", points: square, grey: 1, opacity: 0.4 }, { kind: "fill", points: square, grey: 0.7, color: "#7ba9c4" }];
+    const [tinted, white, solid] = only(put(fills), Hatch);
+    expect([tinted, white].map((h) => h?.transparency.value)).toEqual([60, 60]);
+    expect(tinted?.color.r).toBe(0x7b);
+    expect(solid?.transparency.isByLayer).toBe(true);
+    // R2000 has no transparency. Solid glass would hide what is behind it, so its outline stands alone.
+    expect(only(put(fills, "AC1015"), Hatch)).toHaveLength(1);
   });
 
   it("takes a title block's weight from its font, not from the text", () => {

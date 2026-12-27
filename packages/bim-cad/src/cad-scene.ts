@@ -131,6 +131,11 @@ function solidFill(points: readonly Vec2[], mapPt: (p: Vec2) => Vec2): Hatch {
   return hatch;
 }
 
+/** How see-through CAD draws a print's opacity, up to the 90% it allows. Null when solid. */
+function transparencyOf(opacity: number | undefined): Transparency | null {
+  return opacity === undefined || opacity >= 1 ? null : new Transparency(Math.min(90, Math.round((1 - opacity) * 100)));
+}
+
 /** A white area as a mask that hides what is under it and shows the paper, where a white fill would show as a white patch on a dark screen. */
 function maskOver(points: readonly Vec2[], mapPt: (p: Vec2) => Vec2): Wipeout | null {
   const q = points.map(mapPt);
@@ -302,15 +307,19 @@ export class SceneWriter {
         const pieces = region ? clipPolygonToPieces(prim.points, decomposePolygonConvex(polygonOf(region))) : [prim.points];
         const grey = fillGrey(prim.grey, prim.tone);
         const ink = this.drawing.ink(prim.color);
+        const glass = transparencyOf(prim.opacity);
+        // R2000 can't store see-through: solid glass would hide what is behind it, so only its outline is drawn.
+        if (glass && !this.drawing.trueColor) return [];
         return pieces.flatMap((points): Entity[] => {
           if (points.length < 3) return [];
-          if (!ink && prim.grey >= WHITE) {
+          if (!ink && !glass && prim.grey >= WHITE) {
             const mask = maskOver(points, mapPt);
             count("masks", mask ? 1 : 0);
             return mask ? [mask] : [];
           }
           const hatch = solidFill(points, mapPt);
           hatch.color = ink ?? this.drawing.grey(grey);
+          if (glass) hatch.transparency = glass;
           count("fills", 1);
           return [hatch];
         });
@@ -322,7 +331,8 @@ export class SceneWriter {
         for (const poly of polys) {
           poly.constantWidth = prim.widthMm * sizeScale;
           poly.color = this.drawing.ink(prim.color) ?? Color.byLayer;
-          if (prim.opacity !== undefined && prim.opacity < 1) poly.transparency = new Transparency(Math.min(90, Math.round((1 - prim.opacity) * 100)));
+          const glass = transparencyOf(prim.opacity);
+          if (glass) poly.transparency = glass;
         }
         count("lines", polys.length);
         return polys;
