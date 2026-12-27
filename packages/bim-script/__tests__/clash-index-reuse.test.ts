@@ -241,9 +241,19 @@ it("updates a clash box when a vendor body becomes available in this model witho
     // A source can also switch while indexing. Never reuse that type's mixed boxes on the next pass.
     const mixed = new LintEngine();
     const steps = mixed.buildSteps(demo);
-    expect(steps.next().done).toBe(false);
+    // Force a yield between batches even when the entire index fits in a single real-time burst.
+    let clock = performance.now();
+    const timer = jest.spyOn(performance, "now").mockImplementation(() => (clock += 100));
+    try {
+      expect(steps.next().done).toBe(false);
+    } finally {
+      timer.mockRestore();
+    }
     loadedFor = null;
     finish(steps);
+    // The first batch saw the vendor part and the last one saw the original body.
+    expect(mixed.localBody("p-0")?.box).toEqual(expected);
+    expect(mixed.localBody("p-by-wall")?.box).toEqual(before.localBody("p-by-wall")?.box);
     expect(read(mixed).localBody("p-0")?.box).toEqual(before.localBody("p-0")?.box);
     expect(read(after).localBody("p-0")?.box).toEqual(before.localBody("p-0")?.box);
   } finally {
