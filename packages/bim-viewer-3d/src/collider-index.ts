@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { isInstancedMesh, isMesh } from "./scene-objects";
+import { geometryRevision, isInstancedMesh, isMesh, type GeometryRevision } from "./scene-objects";
 import { SolidBatch } from "./solid-batch";
 
 export const CELL_M = 4;
@@ -388,13 +388,7 @@ function splits(mesh: THREE.Mesh): boolean {
 }
 
 interface MoverPieces {
-  readonly of: THREE.BufferGeometry;
-  readonly position: THREE.BufferAttribute | THREE.InterleavedBufferAttribute;
-  readonly positionVersion: number;
-  readonly index: THREE.BufferAttribute | null;
-  readonly indexVersion: number | undefined;
-  readonly start: number;
-  readonly count: number;
+  readonly revision: GeometryRevision;
   readonly pieces: readonly THREE.Mesh[];
 }
 
@@ -446,19 +440,14 @@ export class ColliderSpatialIndex {
     // A mesh of several materials draws by its groups. Few machines have one, so it is read whole.
     if (Array.isArray(material) || !splits(mover)) return [mover];
     // Movers outlive a rebuild. The same geometry can draw a different range or have new vertices or indices.
-    const { start, count } = geometry.drawRange;
-    const position = geometry.getAttribute("position");
-    const positionVersion = "data" in position ? position.data.version : position.version;
-    const index = geometry.getIndex();
-    const indexVersion = index?.version;
+    const revision = geometryRevision(geometry);
     let held = this.moverPieces.get(mover);
-    if (held?.of !== geometry || held.start !== start || held.count !== count ||
-        held.position !== position || held.positionVersion !== positionVersion || held.index !== index || held.indexVersion !== indexVersion) {
-      const from = Math.max(0, start), to = Math.min(index?.count ?? position.count, from + count);
-      const corners = Array.from({ length: 3 * Math.floor((to - from) / 3) }, (_, i) => index?.getX(from + i) ?? from + i);
+    if (held?.revision !== revision) {
+      const { start: from, count, index } = revision;
+      const corners = Array.from({ length: 3 * Math.floor(count / 3) }, (_, i) => index?.getX(from + i) ?? from + i);
       const faces = Array.from({ length: corners.length / 3 }, (_, i) => Math.floor(from / 3) + i);
       const targets = corners.length ? pieces(mover, material, corners, faces) : [];
-      held = { of: geometry, position, positionVersion, index, indexVersion, start, count, pieces: targets };
+      held = { revision, pieces: targets };
       this.moverPieces.set(mover, held);
     }
     // All pieces share these properties. Switching sides or layers doesn't require sorting the triangles again.

@@ -115,6 +115,33 @@ it("covers a body again when it has other sides between the same corners", () =>
   expect(cards(running)).not.toEqual(before);
 });
 
+it("rebuilds changed triangles in a reused geometry and skips untouched buffers", () => {
+  const shape = new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute([0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 2], 3)).setIndex([0, 1, 2]);
+  const root = scene(body(shape, crownMaterial, "tree", 0)), running = field();
+  const cards = (f: TuftField) => [...named(f, "tufts:0")[0]!.geometry.getAttribute("position").array];
+  const check = () => {
+    const fresh = field();
+    fresh.sync([scene(body(shape.clone(), crownMaterial, "tree", 0))]);
+    expect(running.sync([root])).toBe(true);
+    expect(cards(running)).toEqual(cards(fresh));
+    expect(running.sync([root])).toBe(false);
+  };
+  check();
+  shape.setIndex([0, 1, 3]);
+  check();
+  const index = shape.getIndex();
+  if (!index) throw new Error("Missing test triangle");
+  index.setX(2, 2);
+  index.needsUpdate = true;
+  check();
+  shape.getAttribute("position").setY(2, 3);
+  shape.getAttribute("position").needsUpdate = true;
+  check();
+  shape.setIndex([0, 1, 2, 0, 1, 3]);
+  shape.setDrawRange(3, 3);
+  check();
+});
+
 it("shares a limit between kinds when every body is different", () => {
   const tufts = field();
   tufts.sync([scene(...Array.from({ length: 60 }, (_, i) => body(new THREE.SphereGeometry(6 + i / 10, 12, 8), crownMaterial, `t${i}`, i * 20)))]);
@@ -199,6 +226,19 @@ it("reads a big ground once, an edit elsewhere reads none of it, and a step only
   expect(named(tufts, "tufts:standing")[0]!.count).toBeGreaterThan(1000);
   // 80,000 triangles. 12 m by 12 m of them are in reach, and the squares they are listed in go a little further.
   expect(looked.mock.calls.length).toBeLessThan(1000);
+});
+
+it("updates the places blades can stand after a ground surface is edited in place", () => {
+  const tufts = field(), shape = terrain(10), root = scene(body(shape, lawnOf(), "ground", 0));
+  const eye = new THREE.Vector3(0, 1.6, 0);
+  tufts.sync([root]);
+  tufts.look(eye);
+  const initial = spots(tufts);
+  expect(initial.length).toBeGreaterThan(0);
+  shape.translate(100, 0, 0);
+  expect(tufts.sync([root])).toBe(true);
+  tufts.look(eye);
+  expect(spots(tufts)).toHaveLength(0);
 });
 
 it("stands the same blades on ground of many triangles as on the same ground of two", () => {

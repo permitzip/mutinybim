@@ -10,7 +10,7 @@
  */
 import * as THREE from "three";
 import { laidAtRealSize } from "./procedural-textures";
-import { isInstancedMesh, isMesh } from "./scene-objects";
+import { geometryRevision, isInstancedMesh, isMesh, type GeometryRevision } from "./scene-objects";
 import { SolidBatch } from "./solid-batch";
 
 /** Most cards one kind has near, a little further away, and from afar. A card is two triangles. */
@@ -137,8 +137,7 @@ const [A, B, C] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()
 /** The connected pieces of `bodies`: an asset file holds many shapes in one. */
 function lumpsOf(bodies: readonly TuftBody[]): Lump[] {
   return bodies.flatMap(({ shape, matrix }) => {
-    const position = shape.getAttribute("position");
-    const count = shape.index?.count ?? position.count;
+    const { position, index, start, count } = geometryRevision(shape);
     const at = new Map<string, number>(), parent: number[] = [];
     const root = (i: number): number => {
       let r = i;
@@ -148,7 +147,7 @@ function lumpsOf(bodies: readonly TuftBody[]): Lump[] {
     };
     const points: THREE.Vector3[] = [], corner: number[] = [];
     for (let i = 0; i < count; i++) {
-      const p = new THREE.Vector3().fromBufferAttribute(position, shape.index?.getX(i) ?? i).applyMatrix4(matrix);
+      const p = new THREE.Vector3().fromBufferAttribute(position, index?.getX(start + i) ?? start + i).applyMatrix4(matrix);
       const key = `${Math.round(p.x * 2000)},${Math.round(p.y * 2000)},${Math.round(p.z * 2000)}`;
       let id = at.get(key);
       if (id === undefined) at.set(key, (id = parent.push(parent.length) - 1));
@@ -469,16 +468,22 @@ export function tuftShapes(key: string, bodies: readonly TuftBody[], tuft: Tuft,
 }
 
 /** Words for a shape: its corners, and the triangles between them. Two that look the same have the same. */
-const words = new WeakMap<THREE.BufferGeometry, string>();
+const words = new WeakMap<GeometryRevision, string>();
 function wordsFor(shape: THREE.BufferGeometry): string {
-  let known = words.get(shape);
+  const revision = geometryRevision(shape);
+  let known = words.get(revision);
   if (known === undefined) {
-    const { array } = shape.getAttribute("position");
+    const { position, index, start, count } = revision;
     let a = 2166136261;
-    for (const value of array) a = Math.imul(a ^ Math.round(value * 1000), 16777619);
-    const triangles = shape.index?.array ?? [];
-    for (const corner of triangles) a = Math.imul(a ^ corner, 16777619);
-    words.set(shape, (known = `${array.length}.${triangles.length}.${a >>> 0}`));
+    for (let i = 0; i < position.count; i++) {
+      a = Math.imul(a ^ Math.round(position.getX(i) * 1000), 16777619);
+      a = Math.imul(a ^ Math.round(position.getY(i) * 1000), 16777619);
+      a = Math.imul(a ^ Math.round(position.getZ(i) * 1000), 16777619);
+    }
+    if (index) for (let i = start; i < start + count; i++) a = Math.imul(a ^ index.getX(i), 16777619);
+    known = `${position.count * 3}.${index ? count : 0}.${a >>> 0}`;
+    if (!index && (start || count !== position.count)) known += `.${start}.${count}`;
+    words.set(revision, known);
   }
   return known;
 }
@@ -529,14 +534,13 @@ class Top {
   private readonly listed: Uint32Array;
   private readonly wide: readonly number[];
 
-  constructor(shape: THREE.BufferGeometry, matrix: THREE.Matrix4) {
-    const position = shape.getAttribute("position"), { index } = shape, m = matrix.elements;
-    const count = index?.count ?? position.count;
+  constructor(readonly revision: GeometryRevision, matrix: THREE.Matrix4) {
+    const { position, index, start, count } = revision, m = matrix.elements;
     const corners = new Float32Array(Math.floor(count / 3) * 9);
     let n = 0, west = Infinity, east = -Infinity, north = Infinity, south = -Infinity;
     for (let i = 0; i + 2 < count; i += 3) {
       for (let k = 0; k < 3; k++) {
-        const v = index ? index.getX(i + k) : i + k, x = position.getX(v), y = position.getY(v), z = position.getZ(v);
+        const v = index ? index.getX(start + i + k) : start + i + k, x = position.getX(v), y = position.getY(v), z = position.getZ(v);
         corners[n + k * 3] = m[0] * x + m[4] * y + m[8] * z + m[12];
         corners[n + k * 3 + 1] = m[1] * x + m[5] * y + m[9] * z + m[13];
         corners[n + k * 3 + 2] = m[2] * x + m[6] * y + m[10] * z + m[14];
@@ -806,7 +810,9 @@ export class TuftField {
     };
     const lie = (id: string, shape: THREE.BufferGeometry, matrix: THREE.Matrix4) => {
       const key = `${shape.id}@${matrix.elements.join()}`;
-      const top = tops.get(key) ?? this.tops.get(key) ?? new Top(shape, matrix);
+      const revision = geometryRevision(shape);
+      const prior = tops.get(key) ?? this.tops.get(key);
+      const top = prior?.revision === revision ? prior : new Top(revision, matrix);
       tops.set(key, top);
       if (top.empty) return;
       const own = lawns.get(id);
