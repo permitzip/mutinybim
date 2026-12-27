@@ -728,16 +728,17 @@ export function hvacSystemSchematicGraph(elements: Elements, hints: DiagramHints
   // 4. If `systemScope` targets a specific equipment mark / id, isolate its connected neighborhood
   let includedPartIds = partIds;
   if (scope.mode === "focus") {
-    const seeds = new Set<ElementId>();
+    // An unmatched scope must stay empty even if other systems can be drawn.
+    const focused = new Set<ElementId>();
     for (const id of partIds) {
       const part = elements[id];
       if (part?.kind !== "part") continue;
       const label = partLabelOf(elements, part).toLowerCase();
       if (id.toLowerCase() === scope.query || label === scope.query || label.includes(scope.query)) {
-        seeds.add(id);
+        focused.add(id);
       }
     }
-    if (seeds.size > 0) {
+    if (focused.size > 0) {
       const adj = new Map<ElementId, ElementId[]>();
       for (const e of rawEdges) {
         const fromId = e.fromNodeId as ElementId;
@@ -755,8 +756,7 @@ export function hvacSystemSchematicGraph(elements: Elements, hints: DiagramHints
         }
         toList.push(fromId);
       }
-      const focused = new Set<ElementId>(seeds);
-      const queue: ElementId[] = [...seeds];
+      const queue: ElementId[] = [...focused];
       for (const cur of queue) {
         for (const nxt of adj.get(cur) ?? []) {
           if (focused.has(nxt)) continue;
@@ -764,8 +764,8 @@ export function hvacSystemSchematicGraph(elements: Elements, hints: DiagramHints
           queue.push(nxt);
         }
       }
-      includedPartIds = focused;
     }
+    includedPartIds = focused;
   }
 
   // What the shown units' points are missing. A point whose device is gone belongs to no unit, so a focused schematic
@@ -1658,7 +1658,7 @@ export const HVAC_SYSTEM_SCHEMATIC_GRAPH_ROW: DiagramGraphDef = {
       { id: "air", label: "Air-side only", scope: "air" },
       { id: "hydronic", label: "Hydronic plant only", scope: "hydronic" },
     ],
-    emptyMessage: "nothing to draw yet. Place HVAC equipment and route ducts or hydronic piping from the Mechanical tab.",
+    emptyMessage: "no HVAC equipment to draw. Check the system scope and filters, or add HVAC equipment in the Mechanical tab.",
   },
   build: (elements, hints, context) => hvacSystemSchematicGraph(elements, hints, context),
 };
