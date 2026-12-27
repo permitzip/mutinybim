@@ -97,3 +97,25 @@ it("opens a real snapshot through the bin without changes and diagnoses an isola
     await (await import("node:fs/promises")).rmdir(dir);
   }
 }, 120000);
+
+it("keeps a failed built-in import out of the report and stderr", async () => {
+  const h = harness();
+  const log = jest.spyOn(console, "error").mockImplementation(() => {});
+  jest.doMock("@permitzip/bim-first-party", () => {
+    throw new Error("Cannot load /private/installation/addon");
+  });
+  try {
+    expect(await runMutiny(["doctor", "model.json", "--json"], h.io)).toBe(1);
+    expect(h.answer().checks).toEqual([
+      expect.objectContaining({ id: "cli", status: "failed" }),
+      expect.objectContaining({ id: "model", status: "skipped" }),
+    ]);
+    expect(JSON.stringify(h.answer())).not.toContain("private/installation");
+    expect(h.io.stderr).not.toHaveBeenCalled();
+    expect(log).not.toHaveBeenCalled();
+    expect(h.readFileIfExists).not.toHaveBeenCalled();
+  } finally {
+    jest.dontMock("@permitzip/bim-first-party");
+    log.mockRestore();
+  }
+});

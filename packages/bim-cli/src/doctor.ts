@@ -124,8 +124,8 @@ export async function inspectLocalInstall(read: (file: string) => Promise<Uint8A
     packs = kernelPacks;
     firstPartyIds = firstParty.FIRST_PARTY_ADDONS.map((p) => p.manifest.id);
     readModel = (text) => sync.summarizeModel(file.parseModelFile(text, "The file"));
-  } catch (error) {
-    console.error("[mutiny doctor] the CLI's packages did not load", { error });
+  } catch {
+    // Loader errors can include private paths. Report only which check failed.
     return [
       { id: "cli", status: "failed", message: "The CLI's packages or the built-in add-ons did not load. Reinstall matching MutinyBIM package versions." },
       { id: "model", status: "skipped", message: "The CLI could not start, so no file was read." },
