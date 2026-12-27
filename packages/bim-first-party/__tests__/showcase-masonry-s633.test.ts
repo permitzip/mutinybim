@@ -63,13 +63,19 @@ describe("Showcase S-633", () => {
     }
   });
 
-  it("prints both masonry sheets with nothing overlapping or off the paper", () => {
+  it.each(["imperial", "metric"] as const)("prints both masonry sheets clear of the border in %s", (units) => {
+    const drawing = units === "metric" ? run(model, { type: "set_model_unit_system", unitSystem: units, expected: "imperial" }) : model;
     for (const sheet of [MASONRY_SHEET, MASONRY_SUPPORTS_SHEET]) {
-      expect(sheetProof(model, sheet, { projectName: "Showcase" }).findings.map((f) => `${f.kind}: ${f.message}`)).toEqual([]);
-      // The proof doesn't look at calculation tables. Here every printed word is on the paper, inside the border.
-      const scene = withModelStatePacks(model, () => buildSheetSceneFor(model, sheet, { projectName: "Showcase", includeMarkups: true }));
+      expect(sheetProof(drawing, sheet, { projectName: "Showcase" }).findings.map((f) => `${f.kind} (${f.ids.join(", ")}): ${f.message}`)).toEqual([]);
+      // Check the actual printed text as well as the proof of each table.
+      const scene = withModelStatePacks(drawing, () => buildSheetSceneFor(drawing, sheet, { projectName: "Showcase", includeMarkups: true }));
       const low = scene.primitives.filter((p) => p.kind === "text" && p.at.y > 585);
       expect(low).toEqual([]);
+      if (sheet === MASONRY_SUPPORTS_SHEET && units === "metric") {
+        const plates = scene.primitives.flatMap((p) => p.kind === "text" && p.text.startsWith("Plate (") ? [p.text] : []);
+        expect(plates).toHaveLength(4);
+        for (const label of plates) expect(label).toContain("1 139 mm per bolt");
+      }
     }
   });
 });

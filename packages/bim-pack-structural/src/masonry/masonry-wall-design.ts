@@ -5,7 +5,7 @@ import type { FramingOpeningInput } from "../wood-framing/wall-framing-members";
 import { checkMasonryLintelAllowable, checkMasonryShearWallAllowable, checkMasonryWallAllowable, inAllowableEdition } from "./masonry-allowable";
 import { boltShares, checkMasonryAnchor, masonryAnchorSchema } from "./masonry-anchors";
 import { editionOf, MASONRY_EDITIONS } from "./masonry-edition";
-import { checkLoadFromAbove, checkMasonryDowelsBelow, checkMasonrySeismicUse, checkMasonryStripFooting, checkMasonryTopConnection } from "./masonry-interfaces";
+import { checkLoadFromAbove, checkMasonryDowelsBelow, checkMasonrySeismicUse, checkMasonryStripFooting, checkMasonryTopConnection, masonryStripBasis } from "./masonry-interfaces";
 import { checkMasonryFootingDowels, footingDepthMm, masonryFootingDowelSchema, rodGap, toEdge, type MasonryFootingRead, type Rod } from "./masonry-foundation";
 import { checkMasonryJunction, checkStackBond, masonryJunctionSchema } from "./masonry-junction";
 import { checkMasonryPlainWall } from "./masonry-unreinforced";
@@ -202,7 +202,10 @@ export function designMasonryWall({ settings: s, laid: r, openings, heightMm, co
   const parts: Span[] = r.shape ? [face[0], ...stepsIn(r.shape, face), face[1]].flatMap((b, i, all) => (i ? [[all[i - 1] ?? b, b] as Span] : [])) : [face];
   /** Where along the wall, to the inch: a name for the part, so a joint's width at a step doesn't give it two. */
   const along = (u: number) => lengthText(Math.round(u - face[0]) * IN, units);
-  for (const p of parts) rows.push(row(`Wall${parts.length > 1 ? `, ${along(p[0])} to ${along(p[1])}` : ""}, each foot out of plane`, !w ? "State the load down and across the wall." : both ?? (!v && !plain ? bare : across(w, v?.spacingIn ?? 0, p))));
+  const stripName = (p: Span) => units === "metric"
+    ? `${parts.length > 1 ? `${along(p[0])}-${along(p[1])}` : "Wall"}: out of plane ${masonryStripBasis(units)}`
+    : `Wall${parts.length > 1 ? `, ${along(p[0])} to ${along(p[1])}` : ""}, each foot out of plane`;
+  for (const p of parts) rows.push(row(stripName(p), !w ? "State the load down and across the wall." : both ?? (!v && !plain ? bare : across(w, v?.spacingIn ?? 0, p))));
   if (l.bond === "stack") {
     const steel = horizontalSteelOf(r, l), shear = d.segments.map((g) => g.type);
     rows.push(row("Stack bond, horizontal steel", shear.includes("special") ? "A special shear wall in stack bond is built of open-end units, grouted solid. Open-end units aren't laid here." : steel.mostApartIn === null ? "No bond beam runs the wall's whole length. Joint reinforcement is not counted."
@@ -325,7 +328,7 @@ export function designMasonryWall({ settings: s, laid: r, openings, heightMm, co
   }
   const t = d.top;
   if (t) {
-    const done = row("Connection at the top", () => checkMasonryTopConnection({ upliftPlf: t.upliftPlf, alongPlf: t.alongPlf, acrossPlf: t.acrossPlf, source: t.source, strength: t.strength, plate: t.plate, mostShareFt, leanPlf, bolts: a ?? null }));
+    const done = row("Connection at the top", () => checkMasonryTopConnection({ upliftPlf: t.upliftPlf, alongPlf: t.alongPlf, acrossPlf: t.acrossPlf, source: t.source, strength: t.strength, plate: t.plate, mostShareFt, leanPlf, bolts: a ?? null }, units));
     rows.push(done);
     closes.set("top", done);
   }
