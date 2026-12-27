@@ -27,7 +27,7 @@ export interface ShowcaseHvacZones {
   readonly infiltrationCount: number;
   readonly mapped: readonly HvacTopologyEquipmentSummary[];
   readonly unmapped: readonly HvacTopologyEquipmentSummary[];
-  /** Parts with air connections, named or filed like a unit, that their data shows are none. */
+  /** Parts named or filed like a unit whose data doesn't show one. */
   readonly notUnits: readonly HvacTopologyEquipmentSummary[];
   readonly roomOfZone: ReadonlyMap<string, string>;
   /** Doors and windows written in parts (across a room line) or cut to fit their wall surface. */
@@ -178,7 +178,7 @@ export function showcaseHvacZonesSheet(model: ModelState): readonly Command[] {
         ...(unmapped.length === 0 ? [{ runs: [{ text: "None." }] }] : groupedReasons(unmapped).map((text) => ({ runs: [{ text }] }))),
         { runs: [{ bold: true, text: `NOT UNITS (${notUnits.length})` }] },
         ...groupedReasons(notUnits).map((text) => ({ runs: [{ text }] })),
-        { runs: [{ text: `A part is read from its sections, connections and ratings, not from a name it shares with its unit. The curb ${UNIT_DROP_CURB.mark} on M-218 has none of these, so it is no unit.` }] },
+        { runs: [{ text: `A part is read from its sections, connections and ratings, not from a name it shares with its unit. The curb ${UNIT_DROP_CURB.mark} on M-218 has none of these. To make a listed part a unit, give its type ratings (PartBuilder.hvacRatings) or set the zone's servedBy.` }] },
         { runs: [{ bold: true, text: `WINDOWS ACROSS ROOM LINES OR PAST A CEILING (${new Set(openingFits.map((f) => f.elementId)).size})` }] },
         { runs: [{ text: "A window that crosses a room line is written once per room, the part on each room's wall; one that reaches past its wall surface (above the ceiling, past the wall's end) is cut to fit. Each part is a warning row in thermal.compileEpJson's summary.openingFits, so none is dropped." }] },
         ...(openingFits.length === 0 ? [{ runs: [{ text: "None." }] }] : openingFitLines(openingFits, room).map((text) => ({ runs: [{ text }] }))),

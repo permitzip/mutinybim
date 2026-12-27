@@ -282,7 +282,7 @@ export interface HvacTopologyEquipmentSummary {
   readonly equipmentMark: string;
   /**
    * `ptac` / `pthp`: a packaged terminal or ductless unit by its stated heating; `ptu`: one whose heating is not stated; `dehumidifier`: never compiled.
-   * `other`: not a unit. It has air connections and is named or filed like one, and `unmapped` says why it isn't.
+   * `other`: named or filed like a unit, but its data doesn't show one. `unmapped` says why, and how to make it one.
    */
   readonly kind: "ahu" | "rtu" | "doas" | "fcu" | "pthp" | "ptac" | "ptu" | "dehumidifier" | "other";
   /** Zones it conditions in the document. Empty: it is not in the simulation, and `unmapped` says why. */
@@ -636,16 +636,17 @@ const DOMESTIC_OR_NON_HVAC_SYSTEMS: ReadonlySet<string> = new Set([
 
 const PACKAGED_TERMINAL = /\bptac\b|\bpthp\b|\bvpak\b|\bvtac\b|\bvertical[ _-]?packaged\b|\bpackaged[ _-]?vertical\b|\bpackaged[ _-]?terminal\b/;
 
-/** What a part is. `leftOut`: it is named or filed like a unit and its data shows it is none, with why. */
+/** What a part is. `leftOut`: it is named or filed like a unit and its data doesn't show one, with why. */
 interface EquipmentClass {
   readonly kind: ClassifiedEquipKind;
   readonly leftOut?: string;
 }
 
-const NOT_A_UNIT: Partial<Record<EquipmentEvidence, string>> = {
+const NOT_A_UNIT: Record<Exclude<EquipmentEvidence, "works">, string> = {
   passes:
     "it only carries air another unit moves. Nothing in its data heats, cools or moves air. If it is a unit, give its type sections, or ratings with PartBuilder.hvacRatings",
   exhausts: "it carries only exhaust or relief air, so it supplies no room",
+  none: "nothing in its data says it heats, cools or moves air or water. If it is a unit, give its type ratings with PartBuilder.hvacRatings, or set the zone's servedBy",
 };
 
 /**
@@ -660,8 +661,10 @@ function classifyEquipmentPart(part: PartInstance, def: PartTypeDefinition, serv
   const evidence = equipmentEvidence(part, def);
   if (evidence === "works" || (evidence !== "exhausts" && (servesZone || namesEquipment(def.familyName)))) return { kind: named };
   const kind = equipmentKind(part, def, false);
-  const leftOut = NOT_A_UNIT[evidence];
-  return kind === "other" && leftOut !== undefined ? { kind, leftOut } : { kind };
+  if (kind !== "other") return { kind };
+  // A hanger or a valve that only shares a unit's name would flood the list.
+  const accessory = def.category === "duct_accessory" || def.category === "pipe_accessory";
+  return evidence === "none" && accessory ? { kind } : { kind, leftOut: NOT_A_UNIT[evidence] };
 }
 
 /** `isEquipment`: whether its name may count. Without it, only its sections and category do. */
@@ -1111,7 +1114,7 @@ export function compileHvacTopologyToEpJson(
   const resolvedParts = new Map<ElementId, ResolvedPart>();
   const allParts = [...elementsOfKind(model.elements, "part")].sort((a, b) => byLex(a.id, b.id));
   const servers = new Set([...elementsOfKind(model.elements, "zone")].map((z) => z.servedBy));
-  /** Parts named or filed like a unit that their data shows are none, with why. */
+  /** Parts named or filed like a unit whose data doesn't show one, with why. */
   const leftOutParts: Array<{ readonly part: PartInstance; readonly reason: string }> = [];
   for (const part of allParts) {
     const typeEl = model.elements[part.typeId];

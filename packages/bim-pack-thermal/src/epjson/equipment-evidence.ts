@@ -72,13 +72,18 @@ export function equipmentEvidence(part: PartInstance, def: PartTypeDefinition): 
 /** The equipment words a type name can end in: the "unit" of "Rooftop unit", never the "curb" of "Rooftop unit curb". */
 const EQUIPMENT_NOUN = /(?:^|[^a-z])(?:units?|chillers?|boilers?|cooling tower|condenser tower|fluid cooler|(?:buffer|storage|water) tank|thermal storage|pump|air handler|air handling|fan coil|terminal|(?:vav|volume|terminal|powered) box|conditioner|dehumidifier|recovery ventilator|outdoor air system|split system|(?:mini|ducted|ductless) split|vrf indoor|rooftop|four pipe|vav|ahu|rtu|doas|mau|erv|hrv|fcu|ptac|pthp|vtac|vpak)$/;
 
+/** A part that only belongs to a unit, as all the words after a dash or comma: the "curb" of "RTU - roof curb", not of "Rooftop unit, with curb". */
+const ACCESSORY = /^(?!(?:with|without|including|less|no|on)\b)(?:[a-z]+ ){0,2}(?:curb|curb adapter|base|pad|rail|stand|support|hanger|bracket|isolator|connector|pan|flue|sleeve|saddle)s?$/;
+
 /**
  * Whether a type's family name says the part is itself equipment. It reads the
  * last words before a comma, a dash or a "for", less any size: "Fan coil, 2
- * ton" is a fan coil, and "Curb for rooftop unit" is a curb.
+ * ton" is a fan coil, "Curb for rooftop unit" is a curb, and so is "RTU - curb".
  */
 export function namesEquipment(familyName: string): boolean {
-  const [head = ""] = familyName.toLowerCase().replace(/^\s*\([^)]*\)\s*/, "").split(/\s*[,;:(]|\s+[-–—]\s+|\s+(?:for|under|on|at|to|with)\s+|\s+w\//);
-  const words = head.replace(/[_-]+/g, " ").trim().replace(/(?:\s+(?:[a-z]*\d\S*|tons?|cfm|mbh|btuh?|kw))+$/, "");
-  return EQUIPMENT_NOUN.test(words);
+  const [first = "", ...rest] = familyName.toLowerCase().replace(/^\s*\([^)]*\)\s*/, "").split(/\s*[,;:(]|\s+[-–—]\s+/);
+  const unsized = (words: string): string => words.replace(/[_-]+/g, " ").replace(/(?:^|\s+)(?:[a-z]*\d\S*|tons?|cfm|mbh|btuh?|kw|in\.?)(?=\s|$)/g, "").trim();
+  if (rest.some((words) => ACCESSORY.test(unsized(words)))) return false;
+  const [head = ""] = first.split(/\s+(?:for|under|on|at|to|with)\s+|\s+w\//);
+  return EQUIPMENT_NOUN.test(unsized(head));
 }

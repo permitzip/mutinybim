@@ -1581,7 +1581,8 @@ Topics: hvac ratings, product data, heating type, heat pump, electric resistance
  *
  * AHU-1 stands in a drain pan marked "AHU-1 PAN". A part is a unit by its
  * sections, air connectors and ratings. The pan has none, so sharing the
- * unit's mark doesn't make it a second air handler.
+ * unit's mark doesn't make it a second air handler: it is a row of kind
+ * `other`, with why.
  *
  * AHU-1's control zone is Bedroom: a room temperature sensor there is linked to
  * the unit with `controls.link`. Living is larger and has a thermostat, but
@@ -1702,12 +1703,13 @@ export default defineScript({
     check(ahuRow?.controlZone === zoneOf(bedroom), "the bedroom's sensor runs AHU-1");
     check(byMark.get("PTAC-1")?.systemObject === "ZoneHVAC:PackagedTerminalAirConditioner" && byMark.get("PTAC-1")?.zoneNames.join() === zoneOf(studio), "PTAC-1 is a PTAC in 103");
     check(byMark.get("VPAK-1")?.systemObject === "ZoneHVAC:PackagedTerminalHeatPump" && byMark.get("VPAK-1")?.zoneNames.join() === zoneOf(office), "VPAK-1 is a PTHP in 104");
-    check(!byMark.has("AHU-1 PAN"), "the drain pan is no unit");
-    check(!rows.some((u) => u.unmapped), "every unit is in the simulation");
+    check(byMark.get("AHU-1 PAN")?.kind === "other" && Boolean(byMark.get("AHU-1 PAN")?.unmapped), "the drain pan is no unit, and its row says why");
+    const unitRows = rows.filter((u) => u.kind !== "other");
+    check(!unitRows.some((u) => u.unmapped), "every unit is in the simulation");
 
     ctx.report(
       "HVAC units in the energy model",
-      rows.map((u) => ({
+      unitRows.map((u) => ({
         unit: u.equipmentMark,
         object: u.systemObject,
         zones: u.zoneNames,

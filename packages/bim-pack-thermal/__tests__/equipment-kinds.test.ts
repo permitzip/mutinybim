@@ -41,14 +41,28 @@ function compile(...elements: BimElement[]) {
 const UNIT = { connectors: [port("sa", "supply_air", "out"), port("ra", "return_air", "in")], typeValues: { heating_type: "gas", cooling_capacity_btuh: 60_000 } };
 const THROUGH = [port("top", "supply_air", "in"), port("bottom", "supply_air", "out")];
 
+const NO_DATA = "nothing in its data says it heats, cools or moves air or water. If it is a unit, give its type ratings with PartBuilder.hvacRatings, or set the zone's servedBy";
+
 describe("what the energy export reads a part as", () => {
   it("counts two units and none of their curbs, whatever the curb is filed as", () => {
-    const { equipment, warnings } = compile(
+    const { equipment, units, warnings } = compile(
       ...part("RTU-1", "Packaged unit", UNIT), ...part("RTU-2", "Packaged unit", UNIT),
       ...part("CURB RTU-1", "Roof curb"), ...part("CURB RTU-2", "Roof curb", { category: "generic" }), ...part("BASE", "Rooftop unit curb base"),
     );
-    expect(equipment.map((e) => [e.equipmentMark, e.kind])).toEqual([["RTU-1", "rtu"], ["RTU-2", "rtu"]]);
-    expect(warnings.join(" ")).not.toMatch(/CURB|BASE/);
+    expect(units).toEqual(["RTU-1 rtu", "RTU-2 rtu"]);
+    // Each is listed with why, in one warning.
+    expect(equipment.filter((e) => e.kind === "other").map((e) => [e.equipmentMark, e.unmapped])).toEqual(["BASE", "CURB RTU-1", "CURB RTU-2"].map((mark) => [mark, NO_DATA]));
+    expect(warnings.filter((w) => /CURB|BASE/.test(w))).toEqual([`3 parts are not read as an HVAC unit (BASE, CURB RTU-1, CURB RTU-2): ${NO_DATA}.`]);
+  });
+
+  it("lists a part marked RTU-1 whose data says nothing, with how to make it a unit", () => {
+    const { equipment, warnings } = compile(...part("RTU-1", "Model 60"));
+    expect(equipment).toEqual([{ equipmentId: "RTU-1", equipmentMark: "RTU-1", kind: "other", zoneNames: [], unmapped: NO_DATA }]);
+    expect(warnings).toContain(`1 part is not read as an HVAC unit (RTU-1): ${NO_DATA}.`);
+  });
+
+  it("does not list a duct or pipe accessory that only shares a unit's name, or a part that doesn't", () => {
+    expect(compile(...part("RTU-1 HANGER", "Duct hanger", { category: "duct_accessory" }), ...part("BOILER VALVE", "Ball valve", { category: "pipe_accessory" }), ...part("X-1", "Shelf")).equipment).toEqual([]);
   });
 
   it("does not let a curb stand in for the unit on it", () => {
@@ -87,6 +101,7 @@ describe("what the energy export reads a part as", () => {
     ["CH-1", "Chiller pad"], ["B-1", "Boiler flue"], ["CT-1", "Cooling tower support steel"], ["TK-1", "Buffer tank saddle"], ["P-1", "Pump base"],
     ["FCU-1", "FCU drain pan"], ["VAV-1", "VAV box hanger"], ["ERV-1", "ERV wall sleeve"], ["DH-1", "Dehumidifier stand"], ["HP-1", "Heat pump pad"], ["AHU-1", "Air handler housekeeping pad"],
     ["RTU-9", "Curb, rooftop unit"], ["AHU-9", "Vibration isolator for air handler"],
+    ["RTU-8", "RTU - Curb"], ["RTU-7", "RTU, roof curb"], ["RTU-6", "Rooftop unit – 14 in. curb adapter"], ["B-2", "Boiler, flue"], ["FCU-2", "Fan coil, 2 ton, drain pan"],
   ])("reads %s, a %s, as no equipment", (mark, family) => {
     // The hydronic fan coil asks for plant. Without a chiller, boiler or pump in the model it is made up, and said to be.
     const plain = compile(...part("FC", "Fan coil unit", {}, 4)), withPart = compile(...part("FC", "Fan coil unit", {}, 4), ...part(mark, family));
@@ -102,6 +117,8 @@ describe("what the energy export reads a part as", () => {
     ["a coil section", "RTU-1", "Model 60", { sections: [section("cooling_coil")] }, "rtu"],
     ["a type name that is the unit", "X", "Rooftop unit", {}, "rtu"],
     ["its size after its name", "X", "Fan coil, 2 ton", {}, "fcu"],
+    ["a curb it comes with", "X", "Rooftop unit, with curb", {}, "rtu"],
+    ["how it is mounted", "X", "Rooftop unit - curb mounted", {}, "rtu"],
     ["a type name with a status and a slash", "X", "(N) Gas/electric rooftop unit w/ curb", {}, "rtu"],
     ["a heat recovery core", "ERV-1", "Model 60", { sections: [section("heat_recovery", { sensible_effectiveness: 0.7 })] }, "doas"],
     ["a unit in a boiler room", "RTU-1 BOILER ROOM", "Rooftop unit", UNIT, "rtu"],
@@ -110,7 +127,7 @@ describe("what the energy export reads a part as", () => {
   });
 
   it("reads a part with no data as the unit it is marked as when a zone is served by it", () => {
-    expect(compile(...part("RTU-1", "Model 60")).equipment).toEqual([]);
+    expect(compile(...part("RTU-1", "Model 60")).units).toEqual([]);
     expect(compile(...part("RTU-1", "Model 60"), zone("RTU-1")).units).toEqual(["RTU-1 rtu"]);
   });
 

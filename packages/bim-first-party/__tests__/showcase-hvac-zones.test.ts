@@ -30,16 +30,18 @@ describe("Showcase M-305: HVAC systems in the energy model", () => {
     for (const e of mapped) expect(note).toContain(`${e.equipmentMark || e.equipmentId} (${e.kind.toUpperCase()})`);
   });
 
-  it("reads no unit from the curb under M218-A or the plenum boxes, and says why the boxes are none", () => {
+  it("reads no unit from the curb under M218-A or the plenum boxes, and says why for each", () => {
     const { mapped, unmapped, notUnits } = showcaseHvacZones(model);
     expect(model.elements[UNIT_DROP_CURB.id]).toMatchObject({ kind: "part", mark: UNIT_DROP_CURB.mark });
-    const marks = [...mapped, ...unmapped, ...notUnits].map((e) => e.equipmentMark);
-    expect(marks).toContain("M218-A");
-    expect(marks).not.toContain(UNIT_DROP_CURB.mark);
-    expect(notUnits.map((e) => e.equipmentMark)).toEqual(["M218-PB-A", "M218-PB-B", "M218-PB-C"]);
+    const units = [...mapped, ...unmapped].map((e) => e.equipmentMark);
+    expect(units).toContain("M218-A");
+    expect(units).not.toContain(UNIT_DROP_CURB.mark);
+    // The rest are a wall plenum and stand-in shapes with no HVAC data.
+    expect(notUnits.map((e) => e.equipmentMark).sort()).toEqual([UNIT_DROP_CURB.mark, "EQ-1", "M218-PB-A", "M218-PB-B", "M218-PB-C", "PTAC-1", "RTU-21", "RTU-22"]);
     const note = JSON.stringify(model.elements[HVAC_ZONES_NOTE]);
-    expect(note).toContain("NOT UNITS (3)");
+    expect(note).toContain("NOT UNITS (8)");
     expect(note).toContain("M218-PB-A, M218-PB-B, M218-PB-C: it only carries air another unit moves.");
+    expect(note).toMatch(new RegExp(`${UNIT_DROP_CURB.mark}[^:]*: nothing in its data says it heats, cools or moves air or water\\.`));
     expect(note).toContain(`The curb ${UNIT_DROP_CURB.mark} on M-218`);
   });
 
