@@ -26,6 +26,7 @@ import { canonicalJson, DEFAULT_SETTINGS, executeCommand, parseBranchModelId, ti
 import { lineageChain, lineageModelId, lineageRole, mergeTarget, type Lineage } from "@permitzip/bim-kernel/lineages";
 import { FIRST_PARTY_ADDONS } from "@permitzip/bim-first-party";
 import { copyOfShowcase, prepareShowcaseCopies, SHOWCASE_OUTLINE, starterOutlineOf, type StarterOutline } from "@permitzip/bim-first-party/seed";
+import type { SavedModelFile } from "@permitzip/bim-mcp";
 import { InMemoryBranchHost, type InMemoryHostSnapshot, type PrincipalLineage, type SyncHub } from "@permitzip/bim-sync";
 import { lineageRights, rightsOn, type LineageGrantRecord } from "@permitzip/bim-sync/lineages";
 
@@ -300,7 +301,6 @@ interface WrittenFile {
 interface Open {
   readonly host: InMemoryBranchHost;
   readonly saver: Saver;
-  readonly stopSaving: () => void;
   copyShares: readonly CopyShare[];
   records: MergeRecords;
   readonly merges: HostedMerges | null;
@@ -328,6 +328,11 @@ export class ModelStore {
   private file(modelId: string): string {
     if (!/^[a-z0-9-]{8,64}$/.test(modelId)) throw new Error(`[mutinybim-web] "${modelId}" is not a model id this app made`);
     return path.join(this.dir, `${modelId}.json`);
+  }
+
+  /** Where a model's last save is, and Main in it, for a process that reads it apart from the server. */
+  savedFile(modelId: string): SavedModelFile {
+    return { file: this.file(modelId), inside: ["host", "main", "head"] };
   }
 
   /** Writes a new model's first snapshot. */
@@ -440,10 +445,7 @@ export class ModelStore {
     const host = await InMemoryBranchHost.start(saved.head, { meetingVoice: this.meetingVoice }, merges?.bind ?? null, {
       pullRules: () => opened.records.protection,
     }, saved.host ?? undefined, { save: () => saver.save() });
-    const stopSaving = host.onChange((what) => {
-      if (what === "records") void saver.save().catch(() => {});
-    });
-    const opened: Open = { host, saver, stopSaving, merges, records: saved.records ?? { sequence: 0, reviews: [] }, copyShares: saved.copyShares, saving: Promise.resolve(), bytes: new ModelFileBytes(), written: null };
+    const opened: Open = { host, saver, merges, records: saved.records ?? { sequence: 0, reviews: [] }, copyShares: saved.copyShares, saving: Promise.resolve(), bytes: new ModelFileBytes(), written: null };
     started.opened = opened;
     if (this.stopping) saver.stop("stopping");
     return opened;
@@ -476,7 +478,11 @@ export class ModelStore {
     return (branchId: string, userId: string) => {
       if (!rows.has(branchId)) return null;
       const links = lineageChain(id => rows.get(id)?.lineage, branchId);
-      const chain = links.map(({ lineage }) => rows.get(lineage.id)!);
+      const chain = links.map(({ lineage }) => {
+        const row = rows.get(lineage.id);
+        if (!row) throw new Error(`Copy ${lineage.id} is missing from this model's own list of copies.`);
+        return row;
+      });
       const rights = lineageRights({ userId, model: { read: true, edit: true }, chain, grants: opened.copyShares });
       const source = chain[0]?.lineage;
       // An open branch whose parent already merged goes where the parent went (re-parent on merge).
@@ -615,7 +621,6 @@ export class ModelStore {
       this.open.delete(modelId);
       if (pending) {
         const opened = await pending;
-        opened.stopSaving();
         // A page still connected can no longer save: its edits are refused as not saved, and the file is not written again.
         opened.saver.stop("deleted");
         await opened.saver.idle();

@@ -1,7 +1,7 @@
 import { keepDrawnFaces } from "./section-covered";
 import { placedTagFilter } from "../annotation/keynotes";
 import { annotationWindow, inAnnotationWindow, type AnnotationWindow } from "./annotation-window";
-import { ceilingInSection, slabSectionCuts } from "./section-cuts";
+import { ceilingInSection, sectionFrame, slabSectionCuts } from "./section-cuts";
 import { organizationDisplay, organizationStanding, levelElements, viewFloor, ownFloor, otherLevelReach, elementHeightRange, STOREY_REACH_MM, planAutoTopLimit, leftOutOfDisciplineView, visibleViewLevelElements, planViewRangeExcludes, planHeightRangeExcludes, planCutLeavesOut, planCutHeightMm, planAutoTopLimitForLevels, planReachRange, otherLevelElementsInRange, planTagDrawn } from "./view-visibility";
 export { leftOutOfDisciplineView, viewLevelElements, visibleViewLevelElements, planHeightRange, planViewRangeExcludes, planCutLeavesOut, planAutoTopLimitForLevels, planReachRange, otherLevelElementsInRange, planTagDrawn } from "./view-visibility";
 import { elevationText, lengthText, paperSizeText, unitSystemOf, type UnitSystem } from "../display-units";
@@ -19,7 +19,7 @@ import { drawTitleBlock } from "./title-block";
 import { columnSectionHolePlan, columnSectionPlan } from "../elements/member-section";
 import { TITLE_BLOCK_MIN_CAP_MM, fitTitleBlockText, type TitleBlockFitRecord } from "./title-block-fit";
 import { withSheetFieldValues } from "../project-parameters";
-import { DOCUMENT_ZONE, documentIndex, viewContentItems, viewportAnchorSize } from "../commands/views";
+import { documentIndex, viewContentItems, viewportAnchorSize } from "../commands/views";
 import { TEXT_WIDTH_PER_CHAR, effectiveCrop, rectCenter, viewWindow, windowPaperSize, type Rect } from "../crop";
 import {
   DEFAULT_RCP_CUT_HEIGHT_MM,
@@ -35,8 +35,9 @@ import {
   type ViewCategory,
   type Viewport,
   type VisualStyle,
+  fillsFaces,
 } from "../documents";
-import { add, length, perp, scale, segmentSpansInOutline, sub, unit } from "../geometry";
+import { add, length, perp, rotatePlanVector, scale, segmentSpansInOutline, sub, unit } from "../geometry";
 import { modelLevels, viewFloorMm, viewLevelNames, viewModelLevel } from "../levels";
 import { allUnderlays, spacesOnLevel } from "../spaces/space-index";
 import { outlineAreaMm2, spaceOutlines } from "../spaces/space-geometry";
@@ -49,7 +50,7 @@ import { evaluateChart } from "../charts/evaluate";
 import { chartReadsChange, chartViewPrimitives } from "../charts/view";
 import { figureFrame, figurePrimitives, type SheetImage } from "../annotation/figures";
 import { layoutMarkupLabels, markupBounds, markupToPrimitives, type MarkupLabel } from "../annotation/markups";
-import { partitionMembers } from "../partition";
+import { DOCUMENT_ZONE, partitionMembers } from "../partition";
 import { resolveTextStyle, type DisplayResolver } from "../organization/model";
 import type { PhaseStanding } from "../organization/standing";
 import { clipSegment } from "../reference";
@@ -58,14 +59,12 @@ import { elementsOfKind } from "../store";
 import { DEFAULT_PARTITION, type BimElement, type Level, type ModelState, type Sheet, type Vec2, type ViewElement } from "../types";
 import { facesInSight, paintOrder } from "./paint-order";
 import { joinConvexPieces } from "../placement/join-pieces";
-import { FaceIndex, isoProjector, planProjector, projectSolid, projectSolidFaces, sectionProjector, splitHidden, type Face, type ProjEdge, type ProjectedSolid, type Projector } from "./projection";
+import { FaceIndex, atDrawingScale, isoProjector, planProjector, projectSolid, projectSolidFaces, splitHidden, type Face, type ProjEdge, type ProjectedSolid, type Projector } from "./projection";
 import { dashOf, fillHexToGrey, graphicSegments, penOf, planGraphicsContext, planGraphicsOf } from "./plan-graphics";
 import { isProjectAssetRecord, resolveElementFaceMaterials, resolveElementMaterial } from "../materials";
 import { kindRowOf, storedField } from "../kinds";
-import { activeClassRegistry } from "../registry";
-import { classSectionGraphicsFace } from "../registry/class-plan-graphics-point";
 import { isKernelElementKind } from "../registry/element-kinds";
-import type { PlanGraphic, PlanGraphicsContext, SectionGraphic, SectionGraphicsContext } from "../registry/kind-row-faces";
+import type { PlanGraphic, PlanGraphicsContext, SectionGraphic } from "../registry/kind-row-faces";
 import {
   drawReferenceLayers,
   feetInches,
@@ -116,11 +115,12 @@ import { DEFAULT_LOOK, categoryLook, hasCategoryOverrides, lookTone, resolveChai
 import { SYSTEM_LINE_PATTERNS, SYSTEM_PATTERN_DASH } from "../routing/system-graphics";
 import { layerJointPoint, layerJointsOf } from "../joins/layer-joints";
 import { lineJoinsOf } from "../joins/solve";
-import { BUILDING_ROLE, drawnSolid, elementSolid, hull2, kindHasBody, planPointsOf, viewSolid3d, type ElementSolid, type SolidRole } from "./solids";
+import { BUILDING_ROLE, drawnSolid, elementSolid, hull2, kindHasBody, planPointsOf, solidInFinishes, viewSolid3d, type ElementSolid, type SolidRole } from "./solids";
 import { slabSlopeGradient, slabTopRange } from "../placement/slab-top";
 import { readSlabEdgeThickenings } from "../placement/slab-edge-thickening";
 import { solidInPlanBox, reachesPlanBox, type PlanBox } from "./plan-bounds";
 import { cameraProjector, projectSolidInBox } from "./view3d-drawing";
+import { SurfaceInks, type FaceInk } from "./surface-ink";
 import { boxAabb, boxKeepPlanes, boxOverRect, elementFloorMm, viewCropBox3d } from "../view3d";
 import type { LinkedSurfaceSource } from "../surfaces/surfaces-at";
 import { linkedContextSolids } from "./linked-3d";
@@ -143,7 +143,6 @@ import type { PartInstance } from "../types";
 import type { Ceiling } from "../ceilings/types";
 import { ceilingForm, ceilingGrid, ceilingHeightText, ceilingSlope, isOpenToStructure, TILE_2FT_MM, TILE_4FT_MM } from "../ceilings";
 import { openingDirection, openingSillMm } from "../hosting/rows";
-import { seenCut } from "../section-cut";
 
 /**
  * Drawing views and sheets from the model's view, sheet, viewport and drawing
@@ -404,17 +403,18 @@ function pageBoxFits(p: Painter, box: Rect): boolean {
   return min.x >= max.x || min.y >= max.y || !clipPoly.some((q, i) => clipSegment(page.to(clipPoly.at(i - 1) ?? q), page.to(q), min, max));
 }
 
-/** The whole printed text (not just where it starts) lies where notes may sit, so nothing prints past the crop. */
-function textFits(p: Painter, at: Vec2, text: string, size: number, anchor: "start" | "middle" | "end", measuredWidth = 0): boolean {
+/** The whole printed text (not just where it starts) lies where notes may sit, so nothing prints past the crop. `rotationDeg`: turned about its anchor, counter-clockwise on the page. */
+function textFits(p: Painter, at: Vec2, text: string, size: number, anchor: "start" | "middle" | "end", measuredWidth = 0, rotationDeg = 0): boolean {
   const w = Math.max(measuredWidth, text.length * size * TEXT_WIDTH_PER_CHAR * p.scale);
   const { x, y } = p.page.to(at);
   const x0 = anchor === "start" ? x : anchor === "middle" ? x - w / 2 : x - w;
-  if (!pageBoxInWindow(p.page, { min: { x: x0, y }, max: { x: x0 + w, y: y + size * p.scale } }, p.noteMin, p.noteMax)) return false;
+  const box = { min: { x: x0, y }, max: { x: x0 + w, y: y + size * p.scale } };
+  const turned = (q: Vec2) => add({ x, y }, rotatePlanVector(sub(q, { x, y }), rotationDeg));
+  const inWindow = (b: Rect) => pageBoxInWindow(p.page, b, p.noteMin, p.noteMax);
+  if (!(rotationDeg ? boxCorners(box).map(turned).every((q) => inWindow({ min: q, max: q })) : inWindow(box))) return false;
   if (p.clipPoly) {
-    const cx = x0 + w / 2;
-    const cy = y + (size * p.scale) / 2;
     const tol = p.annotationCropReach > 0 ? p.annotationCropReach : 1e-3;
-    if (!pointInPolygon(p.page.from({ x: cx, y: cy }), p.clipPoly, tol)) return false;
+    if (!pointInPolygon(p.page.from(turned({ x: x0 + w / 2, y: y + (size * p.scale) / 2 })), p.clipPoly, tol)) return false;
   }
   return true;
 }
@@ -699,6 +699,8 @@ interface Display {
   pen(category: ViewCategory | null, kind: "cut" | "projection", fallback: Pen, owner?: string): Pen;
   /** The element look for an owner drawn as a solid of `category` (sections and 3D). */
   lookOf(owner: string, category: ViewCategory | null): CategoryLook;
+  /** What each face is filled with; null in a style that fills none. */
+  readonly inks: SurfaceInks | null;
   /** Remember an element drawn as a solid, so its own category overrides reach its pens. */
   note(el: BimElement): void;
 }
@@ -720,6 +722,7 @@ function displayOf(model: ModelState, view: ViewElement): Display {
     style: props.visualStyle ?? "hidden_line",
     detail: props.detailLevel ?? "medium",
     cutPattern: props.cutPattern ?? "cross",
+    inks: fillsFaces(props.visualStyle ?? "hidden_line") ? new SurfaceInks(model, props.surfaceColors === "gray", props.visualStyle === "realistic") : null,
     cutFill: props.cutFill ?? "solid",
     dashed: (c) => all || (c !== null && some.has(c)),
     pen: (c, kind, fallback, owner) => (owner !== undefined ? lookOf(owner, c) : c ? categoryLook(view, c) : DEFAULT_LOOK).lineWeights[kind] ?? fallback,
@@ -739,14 +742,9 @@ function detailFor(model: ModelState, view: ViewElement, el: BimElement, display
 export const HIDDEN_DASH: readonly number[] = [1.5, 1];
 const hidesEdges = (s: VisualStyle) => s !== "wireframe";
 const drawsEdges = (s: VisualStyle) => s !== "shaded";
-const fillsFaces = (s: VisualStyle) => s === "shaded" || s === "shaded_edges" || s === "realistic";
 
-/** Surface grey per role in shaded styles, before lighting. */
-const ROLE_GREY: Readonly<Record<SolidRole, number>> = { mep: 0.72, equipment: 0.62, architecture: 0.86 };
-
-function shade(role: SolidRole, light: number): number {
-  return Math.min(0.95, ROLE_GREY[role] * (0.82 + 0.18 * light));
-}
+/** What a cut building body is filled with. */
+const CUT_GREY = 0.76;
 
 /** Clip a polygon to the painter's window (Sutherland–Hodgman); empty when it falls outside. */
 function clipPolyToWindow(poly: readonly Vec2[], min: Vec2, max: Vec2): Vec2[] {
@@ -784,9 +782,9 @@ function clipFillToPainter(p: Painter, poly: readonly Vec2[]): Vec2[][] {
   return clipPolygonToPieces(rectClipped, p.clipPieces, 0.04 * p.scale);
 }
 
-function fillIn(p: Painter, poly: readonly Vec2[], grey: number, tone: Tone): void {
+function fillIn(p: Painter, poly: readonly Vec2[], ink: FaceInk, tone: Tone): void {
   for (const piece of clipFillToPainter(p, poly)) {
-    p.fills.push({ kind: "fill", points: piece.map((q) => p.toPaper(q)), grey, ...(tone !== "ink" ? { tone } : {}) });
+    p.fills.push({ kind: "fill", points: piece.map((q) => p.toPaper(q)), ...ink, ...(tone !== "ink" ? { tone } : {}) });
   }
 }
 
@@ -802,11 +800,19 @@ function solidNearest(solid: ElementSolid, proj: Projector): number {
   return nearest;
 }
 
-/** Front faces filled so that nearer surfaces cover farther ones (`paint-order.ts`). */
-function fillFaces(p: Painter, faces: readonly Face[], roleOf: (owner: string) => SolidRole, toneOf: (owner: string) => Tone): void {
+/** A solid as a drawing in this style sees it. One that fills faces takes them from the solid in its own finishes; lines and cuts stay the whole body's. */
+function projectShown(display: Display, solid: ElementSolid, project: (solid: ElementSolid) => ProjectedSolid, whole: ProjectedSolid = project(solid)): ProjectedSolid {
+  return display.inks && solid.painted ? { ...whole, faces: project(solidInFinishes(solid)).faces } : whole;
+}
+
+/** Front faces filled so that nearer surfaces cover farther ones (`paint-order.ts`), each in its own surface's color. */
+function fillFaces(p: Painter, faces: readonly Face[], inkOf: (face: Face, tone: Tone) => FaceInk, toneOf: (owner: string) => Tone): void {
   const { painted, limited } = paintOrder(faces, p.scale);
   if (limited) p.facesUnordered = true;
-  for (const { face, outline } of painted) fillIn(p, outline, shade(roleOf(face.owner), face.light), toneOf(face.owner));
+  for (const { face, outline } of painted) {
+    const tone = toneOf(face.owner);
+    fillIn(p, outline, inkOf(face, tone), tone);
+  }
 }
 
 // ── Plans ────────────────────────────────────────────────────────────────────
@@ -1678,14 +1684,16 @@ function drawPlan(
   const cutProjector = planProjector(ceiling, cutZ);
   const index = new FaceIndex();
   const top = new Map<string, number>();
-  const roles = new Map<string, SolidRole>();
+  const solids = new Map<string, ElementSolid>();
   const tones = new Map<string, Tone>();
   const faces: Face[] = [];
+  const inks = display.inks?.through(projector, (o) => solids.get(o));
   for (const el of bodies) {
     const solid = elementSolid(model, el, reached.get(el.id) ?? floor, "display", graphicsCtx.standing, detailFor(model, view, el, display));
     if (!solid) continue;
     const cutAway = solid.role === BUILDING_ROLE;
-    const projectedFaces = projectSolidFaces(solid, cutAway ? cutProjector : projector);
+    solids.set(el.id, solid);
+    const projectedFaces = projectSolidFaces(inks ? solidInFinishes(solid) : solid, cutAway ? cutProjector : projector);
     if (projectedFaces.length === 0) {
       // Wholly beyond the cut: it hides nothing. Its own linework keeps its own height, so services above it still hide it.
       const own = cutAway ? solidNearest(solid, projector) : -Infinity;
@@ -1694,15 +1702,14 @@ function drawPlan(
     }
     let nearest = -Infinity;
     for (const f of projectedFaces) {
-      index.add(f);
+      if (!inks?.seeThrough(f)) index.add(f);
       faces.push(f);
       for (const q of f.poly) nearest = Math.max(nearest, q.near);
     }
     top.set(el.id, nearest);
-    roles.set(el.id, solid.role);
     tones.set(el.id, shownAs(el).halftone ? "halftone" : toneFor(model, view, el));
   }
-  if (fillsFaces(style)) fillFaces(p, facesInSight(faces), (o) => roles.get(o) ?? "mep", (o) => tones.get(o) ?? "ink");
+  if (inks) fillFaces(p, facesInSight(faces, inks.seeThrough), inks.ink, (o) => tones.get(o) ?? "ink");
   if (!drawsEdges(style)) {
     const idx = flushParts();
     emitRunLabels();
@@ -1842,7 +1849,7 @@ function drawPlanGraphics(
                 p.prims.push({ kind: "fill", points: piece.map((q) => p.toPaper(q)), grey, ...(grey < 0.995 && (screened ? "halftone" : tone) !== "ink" ? { tone: screened ? "halftone" : tone } : {}) });
               }
             } else {
-              fillIn(p, g.points, grey, screened ? "halftone" : tone);
+              fillIn(p, g.points, { grey }, screened ? "halftone" : tone);
             }
           }
         }
@@ -1872,7 +1879,7 @@ function placedTextIn(p: Painter, at: Vec2, text: string, size: number, anchor: 
     textIn(p, at, text, size, anchor, tone, bold);
     return;
   }
-  if (!textFits(p, at, text, size, anchor)) return;
+  if (!textFits(p, at, text, size, anchor, 0, rotationDeg)) return;
   const placed = p.toPaper(at);
   const paperAt = paperOffset ? { x: placed.x + paperOffset.x, y: placed.y + paperOffset.y } : placed;
   p.prims.push({ kind: "text", at: paperAt, text, size, anchor, ...(bold ? { bold } : {}), ...(tone !== "ink" ? { tone } : {}), ...(rotationDeg ? { rotate: -rotationDeg } : {}) });
@@ -2621,19 +2628,8 @@ function drawLinearDimension(p: Painter, a: Vec2, b: Vec2, offset: number, tone:
 function drawSection(model: ModelState, view: ViewElement, p: Painter, display: Display): void {
   const stored = view.props?.section;
   if (!stored) return;
-  const cut = seenCut(stored);
-  const projector = sectionProjector(cut.start, cut.end, cut.direction, cut.depthMm);
+  const { cut, axis, reach, projector, overlay, context, graphics, cutLen } = sectionFrame(stored, REJECT_MARGIN_MM, model, p.scale, display.detail);
   const floor = viewFloor(model, view);
-  const axis = unit(sub(cut.end, cut.start));
-  const look = scale(perp(axis), cut.direction);
-  const strip = [cut.start, cut.end, add(cut.end, scale(look, cut.depthMm)), add(cut.start, scale(look, cut.depthMm))];
-  const reach = withRejectMargin({
-    minX: Math.min(...strip.map((q) => q.x)),
-    minY: Math.min(...strip.map((q) => q.y)),
-    maxX: Math.max(...strip.map((q) => q.x)),
-    maxY: Math.max(...strip.map((q) => q.y)),
-  });
-  const cutLen = length(sub(cut.end, cut.start));
 
   const shownAs = organizationDisplay(model, view);
   const levelHeads = drawLevelLines(model, view, p, floor);
@@ -2700,10 +2696,7 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
       }
       continue;
     }
-    const secCtx = (): SectionGraphicsContext => ({
-      elements: model.elements, scale: p.scale, detail: display.detail, floorMm: ownFloor(model, el, floor), cutStart: cut.start, axis, look, depthMm: cut.depthMm, unitSystem: unitSystemOf(model),
-    });
-    const added = classSectionGraphicsFace(el, model.elements, activeClassRegistry())?.(el, secCtx());
+    const added = overlay(el)?.(el, context(ownFloor(model, el, floor)));
     if (added?.length) {
       customSections.push({ el, items: added, tone: shown.halftone ? "halftone" : toneFor(model, view, el) });
       display.note(el);
@@ -2716,21 +2709,18 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
       }
     }
     if (!reachesPlanBox(model, el, reach)) continue;
-    // Pack-extensible section/elevation graphics face (`KindRow.sectionGraphics`) — e.g. stepped-flight profiles, custom structural/MEP elevation details.
-    const row = kindRowOf(el.kind);
-    if (row?.sectionGraphics) {
-      const items = row.sectionGraphics(el, secCtx());
-      if (items !== null) {
-        customSections.push({ el, items, tone: shown.halftone ? "halftone" : toneFor(model, view, el) });
-        display.note(el);
-        continue;
-      }
+    const floorMm = ownFloor(model, el, floor);
+    const items = graphics(el, floorMm);
+    if (items) {
+      customSections.push({ el, items, tone: shown.halftone ? "halftone" : toneFor(model, view, el) });
+      display.note(el);
+      continue;
     }
-    const solid = elementSolid(model, el, ownFloor(model, el, floor), "display", standing, detailFor(model, view, el, display));
+    const solid = elementSolid(model, el, floorMm, "display", standing, detailFor(model, view, el, display));
     if (!solid) continue;
     const cutBody = projectSolid(solid, projector);
     // A body divided round its openings is cut as its pieces, joined where they meet, and seen beyond the cut as whole plates.
-    const proj = solid.divided ? { ...projectSolid(drawnSolid(solid), projector), cuts: wholeCuts(cutBody.cuts), cutFills: cutBody.cutFills } : cutBody;
+    const proj = solid.divided ? { ...projectSolid(drawnSolid(solid), projector), cuts: wholeCuts(cutBody.cuts), cutFills: cutBody.cutFills } : projectShown(display, solid, (s) => projectSolid(s, projector), cutBody);
     if (proj.faces.length === 0 && proj.cuts.length === 0 && proj.cutFills.length === 0 && proj.edges.length === 0 && proj.centerline.length === 0) continue;
     display.note(el);
     projected.push(proj);
@@ -2884,19 +2874,22 @@ function drawProjected(p: Painter, projected: readonly ProjectedSolid[], tones: 
       }
     }
   }
-  const faces = facesInSight(allFaces);
-  for (const f of faces) index.add(f);
+  // What is behind glass shows through it, so in a style that fills, glass hides no face and no line.
+  const inks = display.inks?.through(projector, (o) => solidOf.get(o));
+  const faces = facesInSight(allFaces, inks?.seeThrough);
+  const hidingFaces = inks ? faces.filter((f) => !inks.seeThrough(f)) : faces;
+  for (const f of hidingFaces) index.add(f);
   // Linked-model context (`linked-3d.ts`): hidden by the view's own faces and by itself, never hiding the work.
   let contextIndex: FaceIndex | null = null;
   if (context.length > 0) {
     contextIndex = new FaceIndex();
     const contextFaces = facesInSight(context.flatMap((x) => x.faces));
-    for (const f of faces) contextIndex.add(f);
+    for (const f of hidingFaces) contextIndex.add(f);
     for (const f of contextFaces) contextIndex.add(f);
     // Under the work: the view's own fills paint over the context's.
-    if (fillsFaces(style)) fillFaces(p, contextFaces, () => BUILDING_ROLE, () => "halftone");
+    if (inks) fillFaces(p, contextFaces, inks.ink, () => "halftone");
   }
-  if (fillsFaces(style)) fillFaces(p, faces, (o) => solidOf.get(o)?.role ?? "mep", toneOf);
+  if (inks) fillFaces(p, faces, inks.ink, toneOf);
 
   const drawEdge = (a: { u: number; v: number; near: number }, b: { u: number; v: number; near: number }, pen: Pen, tone: Tone, category: ViewCategory | null, edge?: ProjEdge) => {
     if (!hidesEdges(style)) {
@@ -2908,7 +2901,7 @@ function drawProjected(p: Painter, projected: readonly ProjectedSolid[], tones: 
       if (display.dashed(category)) lineIn(p, { x: a.u, y: a.v }, { x: b.u, y: b.v }, "thin", tone, HIDDEN_DASH);
       return;
     }
-    const split = splitHidden(a, b, index, undefined, edge?.facing === "front" ? (f) => f.owner === edge.owner && f.piece === edge.piece : undefined);
+    const split = splitHidden(a, b, index, undefined, edge?.facing === "front" ? (f) => f.owner === edge.owner && f.piece === edge.piece : undefined, projector.minEdgeMm);
     for (const [q0, q1] of split.visible) lineIn(p, { x: q0.u, y: q0.v }, { x: q1.u, y: q1.v }, pen, tone);
     if (display.dashed(category)) for (const [q0, q1] of split.hidden) lineIn(p, { x: q0.u, y: q0.v }, { x: q1.u, y: q1.v }, "thin", tone, HIDDEN_DASH);
   };
@@ -2939,7 +2932,7 @@ function drawProjected(p: Painter, projected: readonly ProjectedSolid[], tones: 
           continue;
         }
         if (e.facing === "back") continue;
-        const split = splitHidden(e.a, e.b, ci, undefined, e.facing === "front" ? (f) => f.owner === e.owner && f.piece === e.piece : undefined);
+        const split = splitHidden(e.a, e.b, ci, undefined, e.facing === "front" ? (f) => f.owner === e.owner && f.piece === e.piece : undefined, projector.minEdgeMm);
         for (const [q0, q1] of split.visible) lineIn(p, { x: q0.u, y: q0.v }, { x: q1.u, y: q1.v }, pen, "halftone");
       }
       // Where the crop box cuts through it: its outline, light.
@@ -3014,7 +3007,7 @@ function drawProjected(p: Painter, projected: readonly ProjectedSolid[], tones: 
   }
   // Pass 2: unified building cut poché fill over internal seam lines (preserves crisp outer heavy contours).
   for (const f of archCutFills) {
-    pocheIn(p, f.poly, ROLE_GREY.architecture - 0.1, f.tone);
+    pocheIn(p, f.poly, CUT_GREY, f.tone);
     if (f.materials && f.materials.length > 0) drawCutMaterials(p, f.poly, f.materials, f.tone);
   }
 }
@@ -3103,9 +3096,9 @@ function drawCutShape(p: Painter, polyIn: readonly Vec2[], s: ElementSolid, tone
   const lo = { x: Math.min(...xs), y: Math.min(...ys) };
   const hi = { x: Math.max(...xs), y: Math.max(...ys) };
   if (s.role === "architecture") {
-    fillIn(p, poly, ROLE_GREY.architecture - 0.1, tone);
+    fillIn(p, poly, { grey: CUT_GREY }, tone);
   } else if (display.cutPattern === "solid") {
-    fillIn(p, poly, 0.15, tone);
+    fillIn(p, poly, { grey: 0.15 }, tone);
   } else if (display.cutPattern === "cross") {
     for (const [a, b] of [[lo, hi], [{ x: lo.x, y: hi.y }, { x: hi.x, y: lo.y }]] as const) {
       const c = clipToConvex(a, b, poly);
@@ -3301,7 +3294,7 @@ function drawIso(model: ModelState, view: ViewElement, p: Painter, display: Disp
   const inCrop = (q: Vec2) => q.x >= p.crop.min.x && q.x <= p.crop.max.x && q.y >= p.crop.min.y && q.y <= p.crop.max.y;
   const crop: PlanBox = { minX: p.crop.min.x, minY: p.crop.min.y, maxX: p.crop.max.x, maxY: p.crop.max.y };
   const floor = viewFloor(model, view);
-  const projector = isoProjector();
+  const projector = atDrawingScale(isoProjector(), p.scale, display.detail);
   // The isometric window is laid out with the level at z = 0.
   const lowered: Projector = { ...projector, project: (q) => projector.project({ x: q.x, y: q.y, z: q.z - floor }) };
   const projected: ProjectedSolid[] = [];
@@ -3321,7 +3314,7 @@ function drawIso(model: ModelState, view: ViewElement, p: Painter, display: Disp
     // Floors and ceilings draw whole and hide what is under or over them.
     const solid = viewSolid3d(model, el, ownFloor(model, el, floor), standing, detailFor(model, view, el, display));
     if (!solid || (byBody && !solidInPlanBox(solid, crop))) continue;
-    projected.push(projectSolid(solid, lowered));
+    projected.push(projectShown(display, solid, (s) => projectSolid(s, lowered)));
     display.note(el);
     tones.set(el.id, projectedTone(model, view, el, solid.role, shown.halftone));
     if (shown.dashed) dashed.add(el.id);
@@ -3369,10 +3362,11 @@ function camera3dElements(model: ModelState, view: ViewElement, bottomMm: number
  * partition's name is not a key for the floor. Floor slabs and ceilings are
  * solids here too (`viewSolid3d`), so they draw and hide what is behind them.
  */
-function solidKeptIn3d(model: ModelState, el: BimElement, projector: Projector, planes: ReturnType<typeof boxKeepPlanes>, standing: PhaseStanding, detail?: DetailLevel): { solid: ElementSolid; proj: ProjectedSolid } | null {
+function solidKeptIn3d(model: ModelState, el: BimElement, projector: Projector, planes: ReturnType<typeof boxKeepPlanes>, standing: PhaseStanding, detail?: DetailLevel, display?: Display): { solid: ElementSolid; proj: ProjectedSolid } | null {
   const solid = viewSolid3d(model, el, elementFloorMm(model, el), standing, detail);
   if (!solid) return null;
-  const proj = projectSolidInBox(solid, projector, planes);
+  const project = (s: ElementSolid) => projectSolidInBox(s, projector, planes);
+  const proj = display ? projectShown(display, solid, project) : project(solid);
   return proj.faces.length === 0 && proj.edges.length === 0 && proj.centerline.length === 0 ? null : { solid, proj };
 }
 
@@ -3424,7 +3418,7 @@ function drawCamera3d(model: ModelState, view: ViewElement, p: Painter, display:
   const planes = boxKeepPlanes(box);
   const bounds = boxAabb(box);
   const reach = withRejectMargin({ minX: bounds.min.x, minY: bounds.min.y, maxX: bounds.max.x, maxY: bounds.max.y });
-  const projector = cameraProjector(camera);
+  const projector = atDrawingScale(cameraProjector(camera), p.scale, display.detail);
   const projected: ProjectedSolid[] = [];
   const tones = new Map<string, Tone>();
   const dashed = new Set<string>();
@@ -3436,7 +3430,7 @@ function drawCamera3d(model: ModelState, view: ViewElement, p: Painter, display:
     if (!reachesPlanBox(model, el, reach)) continue;
     const shown = shownAs(el);
     if (!shown.visible) continue;
-    const kept = solidKeptIn3d(model, el, projector, planes, standing, detailFor(model, view, el, display));
+    const kept = solidKeptIn3d(model, el, projector, planes, standing, detailFor(model, view, el, display), display);
     if (!kept) continue;
     const { solid, proj } = kept;
     projected.push(proj);
@@ -3505,10 +3499,12 @@ function drawView3dAnnotations(p: Painter, model: ModelState, view: ViewElement,
 /**
  * The elements a plan draws, for its placed tags: a tag on an element the plan doesn't draw (another discipline's run
  * left out, a category the view hides, a member outside its view range, work on a level it doesn't reach) is not drawn
- * either, the way an element's own labels leave with it. Elements are drawn or not by `visibleViewLevelElements`.
+ * either, the way an element's own labels leave with it. Elements are drawn or not by `visibleViewLevelElements`, which
+ * is asked about the tagged ones only: it shapes a part to learn its height, and a level can hold thousands of others.
  */
-function tagHostsDrawn(model: ModelState, view: ViewElement): ReadonlySet<string> {
-  return new Set(visibleViewLevelElements(model, view).map((e) => e.id));
+function tagHostsDrawn(model: ModelState, view: ViewElement, items: readonly DrawingItem[]): ReadonlySet<string> {
+  const tagged = new Set(items.flatMap((item) => (item.shape === "tag" && item.tag ? [item.tag.elementId] : [])));
+  return new Set(tagged.size > 0 ? visibleViewLevelElements(model, view, tagged).map((e) => e.id) : []);
 }
 
 /** Explicit annotation uses its own margin at the plan's scale, independent of the host's footprint. */
@@ -3952,7 +3948,7 @@ function drawViewBody(
   // Plans, sections and elevations carry their own notes, dimensions and tags, drawn over the model at paper size.
   if (view.viewType === "floor_plan" || view.viewType === "ceiling_plan" || view.viewType === "section" || view.viewType === "elevation") {
     const items = documentIndex(model).itemsByOwner.get(view.id) ?? [];
-    if (items.length > 0) drawItemsInModel(p, items, model, view, view.viewType === "floor_plan" || view.viewType === "ceiling_plan" ? tagHostsDrawn(model, view) : null);
+    if (items.length > 0) drawItemsInModel(p, items, model, view, view.viewType === "floor_plan" || view.viewType === "ceiling_plan" ? tagHostsDrawn(model, view, items) : null);
   }
   if (clipId && clipRegions && clipRegion) {
     let needsClip = Boolean(clipRegion.polygon);
@@ -4167,7 +4163,8 @@ export function sheetViewportOverlaps(model: ModelState, sheetId: string): Viewp
 /**
  * What a printed sheet depends on: the sheet, its viewports, its views and
  * their drawing items, and the model elements on the levels its views show
- * (every model element when a placed view has no level). Print and issue check
+ * (every model element when a placed view has no level, or a project-wide
+ * calculation block is on it). Print and issue check
  * only these for unsaved edits.
  */
 export function sheetDependsOn(
@@ -4253,7 +4250,8 @@ export function sheetDependsOn(
     if (item.shape === "figure" && item.figure?.kind === "chart") charts.push(() => true);
     // A block reads the distribution it summarises (its subtree only, never the model); a live legend reads the whole model.
     if (item.shape === "field_block" && item.block) {
-      if (item.block.table?.kind === "legend") {
+      // A project-wide calculation (no subject, such as a review of the whole model) can read any element and lists none.
+      if (item.block.table?.kind === "legend" || (item.block.calc && item.block.subjectId === undefined)) {
         allLevels = true;
         allDisciplines = true;
       }
