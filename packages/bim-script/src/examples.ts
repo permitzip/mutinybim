@@ -469,6 +469,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "type-change-impact", title: "What a part type change reaches",
     builds: "Two unit heaters share a type whose airflow drives their discharge flow. Before the type's airflow is raised, it lists both heaters and what each would read differently.",
     topics: ["part type", "type parameter", "instance impact", "shared type", "every instance", "typeChangeImpact", "airflow", "unit heater"] },
+  { name: "hot-water-loop-review", title: "Check a hot water return and the pipe to each tap", builds: "A sample water heater, two lavatories and a hot main. The first review measures the pipe from the heater to each tap. Then a return with a pump and a check valve is added, and the second review measures from the moving water. The result goes on a new sheet as a live block.", topics: ["recirculation", "hot water return", "dead leg", "circulating pump", "check valve", "hot water", "live block", "P-134"] },
   { name: "eave-drain", title: "Gutter and downpipe on one roof eave",
     builds: "Places a rectangular gutter on a selected shed roof edge and connects its round outlet to a named storm inlet with a vertical gravity downpipe.",
     topics: ["roof drainage", "eave", "gutter", "downpipe", "downspout", "storm inlet", "rain gutter", "plumbing.drainEave"] },

@@ -71,6 +71,7 @@ export { ADDON_UI, CLEANOUT_PROPOSAL_WORDS, FIXTURE_CONNECT_WORDS, OUTFALL_CONNE
 // Round 12: what Plumbing › Stacks sends (moved out of the host screens).
 export * from "./plumbing/stack-commands";
 export * from "./plumbing/expansion-tank";
+export * from "./plumbing/hot-water-loop-review";
 export * from "./checks/velocity-band";
 export * from "./checks/wet-vent";
 export { PLUMBING_MATERIAL, PLUMBING_MATERIALS } from "./materials";
