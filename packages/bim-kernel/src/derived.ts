@@ -536,26 +536,27 @@ function deriveRest(base: ModelState, draft: ModelState, net: NetworkIndex, touc
     if (now?.kind === "part_type" || was?.kind === "part_type") touchedPartTypes.add(id);
     // A load point added, edited or removed changes what its pipe carries.
     for (const lp of [now, was]) if (lp?.kind === "load_point") addRunEnd(runSeeds, lp);
-    for (const ct of [now, was]) if (ct?.kind === "service_catalog" && ct.entry.type === "connection_type") connectionTypes.add(catalogKey(ct.entry.designator));
+    for (const ct of [now, was]) {
+      if (ct?.kind === "service_catalog" && ct.entry.type === "connection_type") connectionTypes.add(catalogKey(ct.entry.designator));
+    }
     for (const n of routingNeighbours(now)) runSeeds.add(n);
     for (const n of routingNeighbours(was)) runSeeds.add(n);
   }
-  // A connection type supplies demand both to load points and directly to connected parts.
+  // A catalog quantity can feed a load point or a directly connected part.
+  // Collect the names first so a merge walks each kind once for all its entries.
   if (connectionTypes.size > 0) {
     for (const lp of elementsOfKind(working, "load_point")) {
-      if (!connectionTypes.has(catalogKey(lp.connectionType))) continue;
-      addRunEnd(runSeeds, lp);
-      if (lp.joinedTo) runSeeds.add(lp.id);
+      if (connectionTypes.has(catalogKey(lp.connectionType))) addRunEnd(runSeeds, lp);
     }
   }
-  // Part type edits also refresh every instance's connected runs.
   if (touchedPartTypes.size > 0 || connectionTypes.size > 0) {
     for (const part of elementsOfKind(working, "part")) {
       if (!touchedPartTypes.has(part.typeId)) {
-        if (!part.links || !connectionTypes.size) continue;
-        // A default starts or stops applying when its catalog entry appears or disappears.
+        if (!part.links || connectionTypes.size === 0) continue;
+        // A starter applies only while its record exists. Undoing its creation
+        // must refresh the same runs as adding it.
         const name = partConnectionTypeName(working, part) ?? partConnectionTypeName(base.elements, part);
-        if (!name || !connectionTypes.has(catalogKey(name))) continue;
+        if (name === null || !connectionTypes.has(catalogKey(name))) continue;
       }
       runSeeds.add(part.id);
       for (const n of routingNeighbours(part)) runSeeds.add(n);
