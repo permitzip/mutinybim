@@ -58,11 +58,13 @@ const PSF_FT2 = 304.8 * 304.8;
 const ft2 = (mm2: number): string => `${Math.round(mm2 / PSF_FT2)} sq ft`;
 
 const covers = (d: StoryDiaphragm, dir: LateralDirection, c: number): boolean => { const [a, b] = perpRange(d.shape, dir); return c > a && c < b; };
-// Keep the same allowance at courtyard and exterior edges. A diaphragm's
-// bounding rectangle can include another building inside a notch or opening.
-const within = ({ shape }: StoryDiaphragm, p: Vec2): boolean =>
-  pointInPolygon(p, shape.outline, ZONE_MM) &&
-  !shape.holes.some((ring) => pointInPolygon(p, ring) && distanceToOutline(p, ring) > ZONE_MM);
+// The edge allowance is a fallback. At the same elevation an actual carrier
+// takes precedence over a neighbour whose edge is merely within reach.
+function planGap({ shape }: StoryDiaphragm, p: Vec2): number {
+  if (!pointInPolygon(p, shape.outline)) return distanceToOutline(p, shape.outline);
+  for (const hole of shape.holes) if (pointInPolygon(p, hole)) return distanceToOutline(p, hole);
+  return 0;
+}
 
 /** The projected face a diaphragm takes from wind along `dir`: wall and roof, mm². */
 export function windFace(d: StoryDiaphragm, all: readonly StoryDiaphragm[], baseZ: number, dir: LateralDirection): { readonly wall: number; readonly roof: number } {
@@ -89,16 +91,34 @@ export function windFace(d: StoryDiaphragm, all: readonly StoryDiaphragm[], base
 }
 
 /** The diaphragms a wall's top and base hang from: half its weight goes to each. None for a wall that stands elsewhere. */
-export function wallCarriers(diaphragms: readonly StoryDiaphragm[], w: Pick<StoryWall, "at" | "baseZ" | "topZ">): readonly string[] {
-  return [w.topZ, w.baseZ].flatMap((z) => diaphragms.filter((x) => Math.abs(x.z - z) <= ZONE_MM && within(x, w.at)).sort((a, b) => Math.abs(a.z - z) - Math.abs(b.z - z) || a.id.localeCompare(b.id))[0]?.id ?? []);
+export function wallCarriers(diaphragms: readonly StoryDiaphragm[], w: Pick<StoryWall, "at" | "baseZ" | "topZ">, onTie?: (ids: string[]) => void): readonly string[] {
+  return [w.topZ, w.baseZ].flatMap((z) => {
+    let height = Infinity, gap = Infinity;
+    const best: string[] = [];
+    for (const d of diaphragms) {
+      const dz = Math.abs(d.z - z);
+      if (!Number.isFinite(dz) || dz > ZONE_MM || dz > height) continue;
+      const distance = planGap(d, w.at);
+      if (!Number.isFinite(distance) || distance > ZONE_MM || (dz === height && distance > gap)) continue;
+      if (dz < height || distance < gap) best.length = 0;
+      height = dz;
+      gap = distance;
+      best.push(d.id);
+    }
+    if (best.length > 1) {
+      best.sort((a, b) => a.localeCompare(b));
+      onTie?.(best);
+    }
+    return best.slice(0, 1);
+  });
 }
 
 /** The weight at each diaphragm and what of it the walls are, N. */
-export function seismicWeights(diaphragms: readonly StoryDiaphragm[], walls: readonly StoryWall[], s: NonNullable<LateralLoads["seismic"]>): ReadonlyMap<string, { readonly total: number; readonly walls: number }> {
+export function seismicWeights(diaphragms: readonly StoryDiaphragm[], walls: readonly StoryWall[], s: NonNullable<LateralLoads["seismic"]>, onTie?: (wall: string, ids: string[]) => void): ReadonlyMap<string, { readonly total: number; readonly walls: number }> {
   const wallN = new Map<string, number>();
   for (const w of s.wallPsf === undefined ? [] : walls) {
     const half = (w.areaMm2 * (s.wallPsf ?? 0) * PSF_N_PER_MM2) / 2;
-    for (const id of wallCarriers(diaphragms, w)) wallN.set(id, (wallN.get(id) ?? 0) + half);
+    for (const id of wallCarriers(diaphragms, w, (ids) => onTie?.(w.id, ids))) wallN.set(id, (wallN.get(id) ?? 0) + half);
   }
   return new Map(diaphragms.map((d) => {
     const own = shapeArea(d.shape).area * (d.kind === "roof" ? s.roofPsf : s.floorPsf) * PSF_N_PER_MM2;
@@ -124,7 +144,9 @@ export function storyForces(input: { readonly loads: LateralLoads; readonly diap
   }
   const s = loads.seismic;
   if (s && diaphragms.length) {
-    const weights = seismicWeights(diaphragms, walls, s);
+    const weights = seismicWeights(diaphragms, walls, s, (wall, ids) => {
+      findings.push({ code: "loads-ambiguous-carrier", severity: "warning", ids: [wall, ...ids], message: `Wall ${wall} has equally close diaphragms. Its end weight was counted once on ${ids[0]}. Verify which diaphragm carries it.` });
+    });
     const total = [...weights.values()].reduce((a, w) => a + w.total, 0);
     const share = (d: StoryDiaphragm) => (weights.get(d.id)?.total ?? 0) * Math.max(0, d.z - baseZ) ** s.k;
     const sum = diaphragms.reduce((a, d) => a + share(d), 0);
