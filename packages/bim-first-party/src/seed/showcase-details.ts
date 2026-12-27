@@ -22,6 +22,7 @@ import { dischargeProjection } from "@permitzip/bim-pack-plumbing";
 import { measure, measureIn } from "@permitzip/bim-units";
 
 import { SERVICE_COORDINATION_WATER } from "./showcase-service-coordination";
+import { IFC_PITCHED_REDUCER_SYSTEM_ID } from "./showcase-ifc-pitched-reducer";
 
 const IN = 25.4;
 const pt = (xIn: number, yIn: number): Vec2 => ({
@@ -747,8 +748,8 @@ export function appendShowcasePlumbingDetails(model: ModelState): ModelState {
           block: {
             template: "Legend",
             title: "PLUMBING LEGEND",
-            // The S-627 test bays are outside the building, as on its plumbing riser. So is the P-117 grade demo.
-            table: { kind: "legend", discipline: "plumbing", excludeSystemIds: [...SERVICE_COORDINATION_WATER, PIPE_GRADE_SYSTEM] },
+            // S-627, G-938 and P-117 are separate studies outside the building's plumbing network.
+            table: { kind: "legend", discipline: "plumbing", excludeSystemIds: [...SERVICE_COORDINATION_WATER, IFC_PITCHED_REDUCER_SYSTEM_ID, PIPE_GRADE_SYSTEM] },
           },
         },
       ]
