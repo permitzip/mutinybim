@@ -20,9 +20,9 @@ export const rack: PartTypeDefinition = {
 };
 
 /** The rack on Level 1, in a 3D view "v" looking square at its front, shaded with edges. */
-export function rackModel(): Log {
+export function rackModel(partType = rack): Log {
   const m = twoLevels("surface-colors");
-  m.ok({ type: "place_part", partId: "rack", typeId: "t.rack", partType: rack, levelId: "L1", position: { x: 0, y: 0 } });
+  m.ok({ type: "place_part", partId: "rack", typeId: "t.rack", partType, levelId: "L1", position: { x: 0, y: 0 } });
   m.ok({
     type: "create_3d_view", viewId: "v", name: "Rack",
     camera: { eye: { x: 0, y: -9000, z: 1000 }, target: { x: 0, y: 0, z: 1000 }, up: { x: 0, y: 0, z: 1 }, fovDeg: 45, orthoHeightMm: 4000 },

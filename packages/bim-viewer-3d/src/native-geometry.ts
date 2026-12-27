@@ -92,7 +92,7 @@ import {
   resolveElementFaceMaterials,
   resolveElementSurfaceMaterial,
   elementSurfaces,
-  PART_SURFACE_GROUP,
+  surfaceGroupOfPart,
   surfaceGroupOfClassPart,
   surfaceGroupOfRun,
   surfaceGroupOfShape,
@@ -223,7 +223,7 @@ function networkGroup(el: { readonly service?: string }, fallback: RenderGroup):
  * level's elevation plus the part's offset.
  */
 export function partSolids(part: PartInstance, type: PartTypeElement, levelElevationMm: number): Solid[] {
-  const group = PART_SURFACE_GROUP[type.definition.category];
+  const group = surfaceGroupOfPart(type.definition.category);
   // Keep unnamed pieces unpainted so elementSolids can apply the type's finish.
   const base = { elementId: part.id, version: part.version, group };
   // Until the geometry engine has loaded, a modeled part draws as its features' bounding boxes (below); the session says so and redraws once it is ready.
@@ -421,7 +421,7 @@ export function partBodySolids(part: PartInstance, rules: ElevationRules, model:
   const type = model.elements[part.typeId];
   if (part.planned !== undefined || type?.kind !== "part_type" || !type.definition.model || !drawsNow(type.definition)) return [];
   const floor = floorOf(part, rules, model);
-  const base = { elementId: part.id, version: part.version, group: PART_SURFACE_GROUP[type.definition.category] };
+  const base = { elementId: part.id, version: part.version, group: surfaceGroupOfPart(type.definition.category) };
   return withModelPacks(model.modelId, () => partDrawnMeshes(type.definition, part.values, "fine").flatMap(({ bodyId, material, mesh, drawn }) => {
     const solid = localMeshToSceneSolid(mesh, part, floor, { ...base, ...bodyFinish(type.definition, material) }, drawn);
     return finishedSolids(part, [solid], model).map((finished) => ({ bodyId, solid: finished }));
@@ -445,7 +445,7 @@ export function partFeatureSolids(part: PartInstance, rules: ElevationRules, mod
   const type = model.elements[part.typeId];
   if (part.planned !== undefined || type?.kind !== "part_type" || !type.definition.model || !drawsNow(type.definition)) return [];
   const floor = floorOf(part, rules, model);
-  const base = { elementId: part.id, version: part.version, group: PART_SURFACE_GROUP[type.definition.category] };
+  const base = { elementId: part.id, version: part.version, group: surfaceGroupOfPart(type.definition.category) };
   return withModelPacks(model.modelId, () => partFeatureMeshes(type.definition, part.values, "fine").flatMap(({ bodyId, feature, material, mesh, drawn }) => {
     const solid = localMeshToSceneSolid(mesh, part, floor, { ...base, ...bodyFinish(type.definition, material) }, drawn);
     return finishedSolids(part, [solid], model).map((finished) => ({ bodyId, feature, solid: finished }));
@@ -465,7 +465,7 @@ export interface PartTypeMesh {
 /** A part type's solids body by body, for a host that draws it where no part stands (its skins: `partTypeSkins`). Empty before the geometry engine or a body's file has loaded. */
 export function partTypeMeshes(definition: PartTypeDefinition, modelId: ModelState["modelId"]): PartTypeMesh[] {
   if (!definition.model || !drawsNow(definition)) return [];
-  const group = PART_SURFACE_GROUP[definition.category];
+  const group = surfaceGroupOfPart(definition.category);
   const own = definition.typeValues[MATERIAL_ID_KEY] ?? definition.typeValues.material_id;
   return withModelPacks(modelId, () => {
     const drawn = partDrawnMeshes(definition);
@@ -491,7 +491,7 @@ export interface PartTypeSkin {
 /** A part type's skins, for a host that moves them. Solids are in `partTypeMeshes`. */
 export function partTypeSkins(definition: PartTypeDefinition, modelId: ModelState["modelId"], values: PartInstance["values"] = {}): PartTypeSkin[] {
   if (!partModelHasSkins(definition.model) || !drawsNow(definition)) return [];
-  const group = PART_SURFACE_GROUP[definition.category];
+  const group = surfaceGroupOfPart(definition.category);
   const own = definition.typeValues[MATERIAL_ID_KEY] ?? definition.typeValues.material_id;
   return withModelPacks(modelId, () => {
     const levels = SKIN_LEVELS.map((detail) => partDrawnSkins(definition, values, detail));

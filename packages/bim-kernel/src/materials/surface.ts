@@ -1,3 +1,5 @@
+import { NETWORK_ADAPTER_POINT } from "../connections/adapter-point";
+import { activePackSet } from "../packs/scope";
 import type { PartCategory } from "../parts";
 import type { ClassSolidPart } from "../kinds/class-solids-point";
 import type { KindSolidShape } from "../registry/kind-row-faces";
@@ -22,33 +24,7 @@ import { wallExteriorSide } from "./wall-side";
  */
 
 /** What a body is made as, for a piece with no material of its own. Hosts can draw one batch per group. */
-export type SurfaceGroup =
-  | "duct"
-  | "duct_fitting"
-  | "terminal"
-  | "equipment"
-  | "pipe"
-  | "electrical"
-  | "sprinkler"
-  | "wall"
-  | "slab"
-  | "structure"
-  /** Ground: a kind that answers `surfaceQuery` (graded terrain). The 3D editor shows what is built flush with it. */
-  | "ground"
-  | "riser"
-  | "furnishing"
-  /** The outside face of wrapped duct, see-through over the metal. */
-  | "insulation"
-  /** A mounting plane: see-through, and a surface parts are placed on. */
-  | "mounting_plane"
-  /** What fills a host's void by its class body (frames, sills, louvre blades). */
-  | "filler"
-  /** What moves to close an opening: a leaf that swings, slides or folds, a section or curtain that lifts. */
-  | "closure"
-  /** A class body's `glazing` parts: see-through. */
-  | "glazing"
-  /** A class body's `translucent` parts: a see-through envelope over what is embedded in it. */
-  | "translucent";
+export type SurfaceGroup = keyof typeof SURFACE_GROUP_LOOK | (string & {});
 
 export interface SurfaceLook {
   /** 0xRRGGBB. */
@@ -60,14 +36,8 @@ export interface SurfaceLook {
 }
 
 /** How each group looks with no material. */
-export const SURFACE_GROUP_LOOK: Readonly<Record<SurfaceGroup, SurfaceLook>> = {
-  duct: { color: 0x2f7fd8, roughness: 0.45, metalness: 0.35 },
-  duct_fitting: { color: 0x2569b8, roughness: 0.45, metalness: 0.35 },
-  terminal: { color: 0xe9eef5, roughness: 0.6, metalness: 0.1 },
-  equipment: { color: 0xb8c2cc, roughness: 0.24, metalness: 0.82 },
+export const SURFACE_GROUP_LOOK = {
   pipe: { color: 0x2ea86b, roughness: 0.4, metalness: 0.3 },
-  electrical: { color: 0xd9a21b, roughness: 0.5, metalness: 0.2 },
-  sprinkler: { color: 0xd8463b, roughness: 0.45, metalness: 0.3 },
   wall: { color: 0xdedbd5, roughness: 0.9, metalness: 0 },
   slab: { color: 0xc9c6c0, roughness: 0.95, metalness: 0 },
   structure: { color: 0x9aa3ab, roughness: 0.8, metalness: 0.1 },
@@ -80,25 +50,63 @@ export const SURFACE_GROUP_LOOK: Readonly<Record<SurfaceGroup, SurfaceLook>> = {
   closure: { color: 0xb7b1a6, roughness: 0.5, metalness: 0 },
   translucent: { color: 0xb8c0c8, roughness: 0.78, metalness: 0.05, opacity: 0.28 },
   glazing: { color: 0x7ba9c4, roughness: 0.06, metalness: 0.28, opacity: 0.36 },
-};
+} as const satisfies Readonly<Record<string, SurfaceLook>>;
 
-/** A part's group, by its category. */
-export const PART_SURFACE_GROUP: Readonly<Record<PartCategory, SurfaceGroup>> = {
-  mechanical_equipment: "equipment",
-  air_terminal: "terminal",
-  duct_accessory: "duct_fitting",
-  pipe_accessory: "pipe",
-  plumbing_fixture: "pipe",
-  electrical_equipment: "electrical",
-  electrical_device: "electrical",
-  lighting_fixture: "electrical",
-  generic: "furnishing",
-};
+/** A network owns the rendering of its routes; an unregistered route still has a body. */
+interface RouteSurface {
+  readonly segment: SurfaceGroup;
+  readonly fitting?: SurfaceGroup;
+  readonly useSystemColor?: boolean;
+  readonly material: (run: RunSegment | RunFitting) => string | undefined;
+}
 
-/** A run's group: ducts and fittings apart, conduit and trays together. */
+export interface NetworkSurfaces {
+  readonly groups?: Readonly<Record<string, SurfaceLook & { readonly label: string }>>;
+  readonly roles?: Readonly<Record<string, SurfaceGroup>>;
+  readonly parts?: Partial<Record<PartCategory, SurfaceGroup>>;
+  readonly runs?: Readonly<Record<string, RouteSurface>>;
+  readonly insulation?: Readonly<Record<string, string>>;
+}
+
+/** Build the lookup once per installed pack set, never once per face. */
+function palette() {
+  const set = activePackSet();
+  return set.memo("kernel.surface.palette", () => {
+    const groups = new Map<string, SurfaceLook & { readonly label: string }>();
+    const roles = new Map<string, SurfaceGroup>();
+    const parts = new Map<string, SurfaceGroup>();
+    const runs = new Map<string, RouteSurface>();
+    const insulation = new Map<string, string>();
+    // Resolve collisions in installation order. A later add-on cannot repaint an existing domain.
+    for (const { surfaces } of [...set.items(NETWORK_ADAPTER_POINT)].reverse()) {
+      if (!surfaces) continue;
+      for (const [key, look] of Object.entries(surfaces.groups ?? {})) groups.set(key, look);
+      for (const [key, group] of Object.entries(surfaces.roles ?? {})) roles.set(key, group);
+      for (const [key, group] of Object.entries(surfaces.parts ?? {})) parts.set(key, group);
+      for (const [key, run] of Object.entries(surfaces.runs ?? {})) runs.set(key, run);
+      for (const [key, id] of Object.entries(surfaces.insulation ?? {})) insulation.set(key, id);
+    }
+    return { groups, parts, roles, runs, insulation };
+  });
+}
+
+export function surfaceGroupLook(group: SurfaceGroup): SurfaceLook {
+  return Object.hasOwn(SURFACE_GROUP_LOOK, group)
+    ? SURFACE_GROUP_LOOK[group as keyof typeof SURFACE_GROUP_LOOK]
+    : palette().groups.get(group) ?? SURFACE_GROUP_LOOK.furnishing;
+}
+
+export function networkSurfaceName(group: SurfaceGroup): string | undefined {
+  return palette().groups.get(group)?.label;
+}
+
+export function surfaceGroupOfPart(category: PartCategory): SurfaceGroup {
+  return palette().parts.get(category) ?? "furnishing";
+}
+
 export function surfaceGroupOfRun(el: RunSegment | RunFitting): SurfaceGroup {
-  if (el.domain === "duct") return el.kind === "run_segment" ? "duct" : "duct_fitting";
-  return el.domain === "conduit" || el.domain === "profile" ? "electrical" : "pipe";
+  const route = palette().runs.get(el.domain);
+  return (el.kind === "run_fitting" ? route?.fitting : undefined) ?? route?.segment ?? "pipe";
 }
 
 /** The group of an element's body, for a piece that doesn't say its own. Null: the body its kind draws says (`surfaceGroupOfShape`). */
@@ -120,10 +128,10 @@ export function elementSurfaceGroup(model: Pick<ModelState, "elements">, el: Bim
     case "component":
       return "furnishing";
     case "part_type":
-      return PART_SURFACE_GROUP[el.definition.category];
+      return surfaceGroupOfPart(el.definition.category);
     case "part": {
       const type = model.elements[el.typeId];
-      return type?.kind === "part_type" ? PART_SURFACE_GROUP[type.definition.category] : null;
+      return type?.kind === "part_type" ? surfaceGroupOfPart(type.definition.category) : null;
     }
     default:
       return null;
@@ -133,8 +141,8 @@ export function elementSurfaceGroup(model: Pick<ModelState, "elements">, el: Bim
 /** The group of a body an add-on's kind draws, from what it says the body is. */
 export function surfaceGroupOfShape(shape: { readonly category?: string | null; readonly role?: string }): SurfaceGroup {
   if (shape.category === "walls") return "wall";
-  if (shape.role === "architecture") return "structure";
-  return shape.role === "equipment" ? "equipment" : "pipe";
+  const role = shape.role;
+  return !role || role === "mep" ? "pipe" : palette().roles.get(role) ?? "structure";
 }
 
 /** The material a body's own triangles name (an imported mesh, a site surface). */
@@ -146,8 +154,10 @@ export function shapeMaterial(shape: KindSolidShape): string | undefined {
 export function surfaceGroupOfClassPart(part: ClassSolidPart): SurfaceGroup {
   if (part.look === "glazing" || part.look === "closure" || part.look === "translucent") return part.look;
   // A part of a wall with its own finish is a frame in it (a storefront's bars), not the wall's face.
-  if (part.shape.role === "architecture") return part.shape.category === "walls" && !part.materialId ? "wall" : "filler";
-  return part.shape.role === "equipment" ? "equipment" : "pipe";
+  if (part.shape.role === "mep") return "pipe";
+  const group = palette().roles.get(part.shape.role);
+  if (group) return group;
+  return part.shape.category === "walls" && !part.materialId ? "wall" : "filler";
 }
 
 /** One surface, by name: what a renderer batches and an exporter lists. */
@@ -172,34 +182,13 @@ export interface SurfacePiece {
 
 /** The usual material of a run nobody gave a finish, where an installed add-on has it. */
 export function usualRunMaterial(el: RunSegment | RunFitting): string | undefined {
-  const size = el.kind === "run_segment" ? el.size : el.ports[0]?.size;
-  const values = "values" in el ? el.values : undefined;
-  let id: string | undefined;
-  if (el.domain === "profile") {
-    id = size?.shape === "rect" && size.openWallMm !== undefined ? "electrical.cable_tray_aluminum" : "electrical.switchgear_ansi61";
-  } else if (el.domain === "conduit") {
-    const spec = String(values?.["conduitType"] ?? values?.["racewayType"] ?? (size?.shape === "conduit" ? size.conduitType : "")).toLowerCase();
-    id = spec.includes("pvc")
-      ? "electrical.pvc_conduit"
-      : spec.includes("rmc") || spec.includes("imc") || spec.includes("rigid")
-        ? "electrical.rmc_conduit"
-        : "electrical.emt_conduit";
-  } else if (el.domain === "duct") {
-    id = size?.shape === "round" ? "mechanical.spiral_duct" : "mechanical.galvanized_duct";
-  } else if (el.domain === "pipe") {
-    const hint = String(values?.["pipeMaterial"] ?? values?.["material"] ?? "").toLowerCase();
-    if (hint.includes("cast") || hint.includes("ci")) id = "plumbing_gas.cast_iron_dwv";
-    else if (hint.includes("pvc") || hint.includes("cpvc")) id = "plumbing_gas.pvc_white";
-    else if (hint.includes("pex")) id = hint.includes("hot") || hint.includes("red") ? "plumbing_gas.pex_red" : "plumbing_gas.pex_blue";
-    else if (hint.includes("steel") || hint.includes("gas") || hint.includes("black")) id = "plumbing_gas.black_steel";
-    else id = "plumbing_gas.copper_type_l";
-  }
-  return id !== undefined && materialOf(id) ? id : undefined;
+  const id = palette().runs.get(el.domain)?.material(el);
+  return id && materialOf(id) ? id : undefined;
 }
 
 function runInsulationMaterial(el: RunSegment | RunFitting): string | undefined {
-  const id = el.domain === "duct" ? "mechanical.duct_insulation_fsk" : "mechanical.pipe_insulation_elastomeric";
-  return materialOf(id) ? id : undefined;
+  const id = palette().insulation.get(el.domain);
+  return id && materialOf(id) ? id : undefined;
 }
 
 /** A wall's or floor's finish on one side. */
@@ -223,7 +212,7 @@ function sideMaterial(model: Pick<ModelState, "elements">, el: BimElement): ((si
 /** The surface of each piece of one element's body. Call it inside the model's add-on scope (`withModelPacks`). */
 export function elementSurfaces(model: Pick<ModelState, "elements">, el: BimElement): (piece: SurfacePiece) => Surface {
   const run = el.kind === "run_segment" || el.kind === "run_fitting" ? el : null;
-  const style = run && run.domain !== "conduit" ? styleOfSystemId(model.elements, run.systemId) : null;
+  const style = run && palette().runs.get(run.domain)?.useSystemColor !== false ? styleOfSystemId(model.elements, run.systemId) : null;
   const tint = style ? { tint: colourNumber(style.colour) } : {};
   const usual = run ? usualRunMaterial(run) : undefined;
   const own = resolveElementSurfaceMaterial(model, el);
@@ -250,7 +239,7 @@ export function elementSurfaces(model: Pick<ModelState, "elements">, el: BimElem
 
 /** What a surface looks like. `material`: its definition, when it names one the model has. */
 export function surfaceLook(surface: Pick<Surface, "group" | "tint">, material: MaterialDef | null): SurfaceLook {
-  const base = SURFACE_GROUP_LOOK[surface.group];
+  const base = surfaceGroupLook(surface.group);
   const opacity = material?.opacity ?? base.opacity;
   return {
     color: surface.tint ?? (material ? parseHexColor(material.color) : null) ?? base.color,

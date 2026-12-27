@@ -18,7 +18,7 @@ import { faceOpeningMesh } from "../routing/fittings/face-openings";
 import { fittingBody, openSectionTubes, ringPoint, segmentRings, straightPiece, widthAxisFor, type Ring } from "../routing/fittings/geometry";
 import { len3, p3, scale3, sub3, unit3 } from "../routing/geometry";
 import { drawnWidth } from "../routing/pipe/geometry";
-import { PART_SURFACE_GROUP, shapeMaterial, surfaceGroupOfClassPart, surfaceGroupOfShape, type SurfacePiece } from "../materials/surface";
+import { surfaceGroupOfPart, shapeMaterial, surfaceGroupOfClassPart, surfaceGroupOfShape, type SurfacePiece } from "../materials/surface";
 import { elementDrawsJoints, elementViewCategory } from "../categories/element";
 import { sizeHeight, sizeWidth } from "../routing/rules";
 import type { RunPoint, RunSize } from "../routing/types";
@@ -268,7 +268,7 @@ export function elementSolid(model: ModelState, el: BimElement, floorMm: number,
       const world = (x: number, y: number) => partToWorld(el, { x, y });
       let mesh: { readonly positions: Float64Array; readonly indices: Uint32Array } | null = null;
       // A modeled part is its mesh; its hoods, louvers and screens are drawn beside it as primitives.
-      const group = PART_SURFACE_GROUP[type.definition.category];
+      const group = surfaceGroupOfPart(type.definition.category);
       let meshSurface: SurfacePiece | undefined;
       for (const prim of modeled ? placedIntakePrimitives(type, el) : placedGeometry(type, el)) {
         const surface: { readonly surface?: SurfacePiece } = prim.material ? { surface: { group, materialId: prim.material } } : {};

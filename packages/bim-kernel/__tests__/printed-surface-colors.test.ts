@@ -9,8 +9,9 @@
  */
 import { buildViewScene, cameraFrame, modelToPaper, sceneToSvg, VIEW_SURFACE_COLORS_FEATURE, type ModelState, type Primitive, type SheetScene, type ViewProps } from "../src";
 import { surfaceGrey } from "../src/drawing/surface-ink";
+import { diffSheetScenes } from "../src/drawing/sheet-impact";
 import type { Log } from "./a13a-fixtures";
-import { rackModel, RACK_COLORS } from "./surface-color-fixture";
+import { rack, rackModel, RACK_COLORS } from "./surface-color-fixture";
 
 type Fill = Extract<Primitive, { kind: "fill" }>;
 const rgb = (color: string | undefined) => [1, 3, 5].map((i) => parseInt((color ?? "#000000").slice(i, i + 2), 16)) as [number, number, number];
@@ -122,4 +123,22 @@ describe("a shaded view on a sheet", () => {
     m.refused({ ...gray, props: { surfaceColors: "sepia" } });
     m.ok(gray);
   });
+});
+
+test("a screen opacity edit alone highlights the changed area of a placed sheet", () => {
+  function placed(opacity?: number): ModelState {
+    const materials = rack.materials!.map((item) => {
+      if (item.id !== "part.screen") return item;
+      const screen = { id: item.id, name: item.name, color: item.color };
+      return opacity === undefined ? screen : { ...screen, opacity };
+    });
+    const m = rackModel({ ...rack, materials });
+    m.ok({ type: "create_sheet", sheetId: "s", number: "G-1", name: "Rack" });
+    m.ok({ type: "place_viewport", viewportId: "vp", sheetId: "s", viewId: "v", center: { x: 200, y: 200 } });
+    return m.head;
+  }
+  const edit = diffSheetScenes(placed(0.4), placed(0.8), "s");
+  expect(edit.changed).toBe(true);
+  expect(edit.box).not.toBeNull();
+  expect(diffSheetScenes(placed(), placed(1), "s").changed).toBe(false);
 });

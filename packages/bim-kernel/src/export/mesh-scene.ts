@@ -9,7 +9,7 @@ import { classSolidsOf, hasClassSolids, type ClassSolidPart } from "../kinds/cla
 import { kindRowOf } from "../kinds/rows";
 import { loadPointPosition } from "../load-points/model";
 import { instanceMaterial, materialIn, parseHexColor } from "../materials/registry";
-import { elementSurfaceGroup, elementSurfaces, surfaceGroupOfClassPart, surfaceGroupOfShape, surfaceLook, shapeMaterial, type Surface, type SurfaceGroup, type SurfacePiece } from "../materials/surface";
+import { networkSurfaceName, elementSurfaceGroup, elementSurfaces, surfaceGroupOfClassPart, surfaceGroupOfShape, surfaceLook, shapeMaterial, type Surface, type SurfaceGroup, type SurfacePiece } from "../materials/surface";
 import type { MaterialDef } from "../materials/contract";
 import { isPartMaterialRef } from "../materials/part-materials";
 import { partMaterialMeshes, partMesh, partModelReady } from "../part-model/engine";
@@ -795,13 +795,7 @@ function appendPartTypeDefinition(
 }
 
 const GROUP_NAME: Readonly<Record<SurfaceGroup, string>> = {
-  duct: "Duct default",
-  duct_fitting: "Duct fitting default",
-  terminal: "Air terminal default",
-  equipment: "Equipment default",
   pipe: "Pipe default",
-  electrical: "Electrical default",
-  sprinkler: "Sprinkler default",
   wall: "Wall default",
   slab: "Slab default",
   structure: "Structure default",
@@ -834,7 +828,7 @@ function exportMaterialOf(model: ModelState, el: BimElement, surface: Surface): 
   const alpha = clamp01(look.opacity ?? 1, 1);
   return {
     id: surface.tint === undefined ? base : `system:${hexColor}:${base}`,
-    name: system?.kind === "mep_system" ? systemColorName(system) : (mat?.name ?? GROUP_NAME[surface.group]),
+    name: system?.kind === "mep_system" ? systemColorName(system) : (mat?.name ?? (Object.hasOwn(GROUP_NAME, surface.group) ? GROUP_NAME[surface.group]! : networkSurfaceName(surface.group) ?? surface.group)),
     hexColor,
     baseColorFactor: [...hexToLinearRgb(hexColor), alpha],
     metallicFactor: clamp01(look.metalness, 0),
