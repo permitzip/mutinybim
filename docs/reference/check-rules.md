@@ -94,7 +94,7 @@ Built in.
 | `clearance-intrusion` | error | 3 | `default`, `coordination`, `issue`, `constructability` | none | Something inside a part's clearance or an opening's fixed keep-out zone |
 | `dedicated-space-intrusion` | error | 1 | `default`, `coordination`, `issue`, `constructability` | none | A duct, pipe or other foreign system in the dedicated space for electrical equipment (NEC 110.26(E)) |
 | `duct-ceiling-clearance` | warning | 3 | `default`, `coordination`, `issue` | none | A ceiling, soffit or step is too close to a duct or its outer wrap |
-| `equipment-air-clearance-missing` | warning | 2 | `default`, `coordination`, `issue` | none | Standing equipment that takes in outdoor air or rejects heat, with no clearance declared where that air enters or leaves |
+| `equipment-air-clearance-missing` | warning | 3 | `default`, `coordination`, `issue` | none | Standing equipment that takes in outdoor air or rejects heat, with no clearance declared where that air enters or leaves |
 | `equipment-service-space` | warning | 1 | `default`, `coordination`, `issue` | [`depth_in`](#equipment-service-space), [`height_in`](#equipment-service-space), [`width_in`](#equipment-service-space) | Mechanical equipment with no clear space to service it, or a closed ceiling through its service access |
 | `typical-copy-intake-near-exhaust` | warning | 1 | `default`, `coordination`, `issue` | none | A typical copy's outdoor-air intake lands within 10 ft of another copy's exhaust or plumbing vent |
 
@@ -189,7 +189,7 @@ Built in.
 
 | Rule | Severity | Version | Runs in | Parameters | What it flags |
 | --- | --- | --- | --- | --- | --- |
-| `outside-building` | error | 8 | `default`, `coordination`, `issue` | none | Equipment outside the modeled footprint: over or under no slab, roof, space or room of the building |
+| `outside-building` | error | 9 | `default`, `coordination`, `issue` | none | Equipment outside the modeled footprint: over or under no slab, roof, space or room of the building |
 | `floating-equipment` | warning | 6 | `default`, `coordination`, `issue`, `constructability` | none | Standing equipment above the surface under it (or its stated host and curb), or with nothing under it |
 | `buried-equipment` | warning | 1 | `default`, `coordination`, `issue` | none | Standing equipment sunk into the surface under it |
 | `no-host` | warning | 4 | `default`, `coordination`, `issue`, `constructability` | none | A device made for a ceiling, or an air terminal, that is above the ceiling or has no ceiling, slab or roof at its height |
@@ -214,6 +214,7 @@ From an add-on.
 | Rule | Severity | Version | Runs in | Parameters | What it flags |
 | --- | --- | --- | --- | --- | --- |
 | `struct.stem_wall_support` | warning | 1 | `default`, `issue` | none | Structural wall that no longer sits on its footing |
+| `struct.footing_step` | warning | 1 | `default`, `issue` | [`max_drop_in`](#structfooting_step), [`min_run_factor`](#structfooting_step), [`min_riser_offset_in`](#structfooting_step), [`course_in`](#structfooting_step) | Footing step that departs from the typical footing step |
 | `struct.footing_unsupported` | error | 3 | `default`, `issue` | limits: A column standing on a beam is reported by struct.column_on_beam, not here: run both to see every column the load path stops at. | Column with no footing, column or beam below it |
 | `struct.member_clash` | error | 3 | `default`, `coordination`, `issue` | [`end_zone_in`](#structmember_clash), [`check_slabs`](#structmember_clash); limits: The overlap depth is the check's clash tolerance (checks.clashReport `tolerance`, default 1/2 in.). A beam or column through a wall opening nothing fills (a beam pocket) meets no wall; a script sees the pocket only when its reads include opening. A beam or column wholly in the studs of a wall isn't a clash either, when a layer of the wall's layer set says it is stud space (rendering.defineLayerSet `studSpace`, or a material of category framing); a script sees a wall type's layers only when its reads include element_type. Boring, notching and nailing of the studs and plates aren't checked. | Structural members overlap away from a joint: a beam through a column, wall or another beam, or a beam rising above its slab |
 | `struct.bearing_length` | error | 3 | `default`, `coordination`, `issue` | [`min_bearing_in`](#structbearing_length), [`span_ratio`](#structbearing_length), [`unstated_material`](#structbearing_length), [`seat_gap_in`](#structbearing_length), [`end_zone_in`](#structbearing_length), [`check_steel`](#structbearing_length); limits: The ACI criterion is for precast seats. An explicitly seated steel end or check_steel uses the threshold only to request a connection review. It establishes no connection capacity. Other steel ends are struct.steel_connectivity's. An end on a plate, itself a beam, needs only to meet it: the length of a timber seat, a birdsmouth and a tie are not checked. A level wood plate up to 4 in. thick is followed down to what carries it: a stud, wall, slab or beam under the end, or one within 4 ft on each side. An end between two supports is accepted by position alone. Plate bending is never checked, and no code limit is applied: studs over 16 in. apart, or a single plate, get a note for the engineer. A sloped plate, or one on parts, is not followed. A column more than 12 in. below the member and not tied to its level is not read as its support. | Precast beam end (or a steel end said to be seated) on less than its minimum bearing (ACI 318-19 16.2.6.2: clear span/180, at least 3 in.), or a non-steel end apart from the column, or the plate on it, that should carry it |
@@ -528,6 +529,17 @@ Feeder raceway missing, inconsistent with the schedule or unverified. Pack `elec
 | Parameter | Type | Default | Unit | Range | What it changes |
 | --- | --- | --- | --- | --- | --- |
 | `minimumTradeSizeIn` | number | `0` | in | 0 to … | Require a linked raceway at or above this nominal trade size. Zero turns off the project modeling requirement. Linked segments are still checked. |
+
+### struct.footing_step
+
+Footing step that departs from the typical footing step. Pack `struct`, warning.
+
+| Parameter | Type | Default | Unit | Range | What it changes |
+| --- | --- | --- | --- | --- | --- |
+| `max_drop_in` | number | `23.999999999999996` | in | 1 to 120 | The most one drop in the higher footing's bottom may be where a continuous footing steps. The typical footing step uses 24 in. |
+| `min_run_factor` | number | `2` | ratio | 1 to 10 | Two drops in a footing step are at least this many times the larger drop apart. The typical footing step uses 2. |
+| `min_riser_offset_in` | number | `8` | in | 0 to 48 | The last drop in the higher footing's bottom is at least this far back from the riser. The typical footing step uses 8 in. |
+| `course_in` | number | `8` | in | 0 to 48 | The change in top of footing is a whole number of these, so the step can align with masonry courses. 0 turns the check off. The typical footing step uses 8 in. |
 
 ### struct.member_clash
 
