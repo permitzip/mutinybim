@@ -1993,7 +1993,7 @@ async function planBranchProposal(helpers: ScriptToolHelpers, extra: unknown, pr
   const planned = await duringBranchChecks(() => helpers.withModel(extra, target, (session) => plan({ session })));
   if (planned.status === "planned") {
     const { branchHead } = planned.plan;
-    pinRunFreshness((reader) => helpers.withModel(reader, target, async (session) => session.model().revision === branchHead));
+    pinRunFreshness((reader) => helpers.withModel(reader, target, async (session) => session.model().revision === branchHead), "revision");
   }
   return planned;
 }

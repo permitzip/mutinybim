@@ -102,8 +102,8 @@ it("shares a slow freshness check across pending polls and verifies the reader",
   expect(work).toHaveBeenCalledTimes(1);
 });
 
-it("reads an ending that still holds in one poll, however short this host's wait is", async () => {
-  // Asking takes longer than the wait. Each poll would ask again, answer pending and never show the ending.
+it("reads a review that hasn't changed in one poll, however short this host's wait is", async () => {
+  // Reading the review takes longer than the wait. Each poll would ask again, answer pending and never show the ending.
   const ledger = createApplyLedger({ tool: "bim_run_script", answerMs: 1 });
   const ready = Promise.withResolvers<void>();
   const work = jest.fn(async () => {
@@ -116,5 +116,29 @@ it("reads an ending that still holds in one poll, however short this host's wait
   ready.resolve();
   await new Promise((resolve) => setTimeout(resolve, 5));
   expect(await send()).toMatchObject({ status: "previewed" });
+  expect(work).toHaveBeenCalledTimes(1);
+});
+
+it("reads the completed run even when every branch revision read takes longer than the pending budget", async () => {
+  const ledger = createApplyLedger({ tool: "bim_run_script", answerMs: ANSWER_MS });
+  const ready = Promise.withResolvers<void>();
+  const readHead = jest.fn(async (reader: unknown) => {
+    await new Promise(resolve => setTimeout(resolve, 2 * ANSWER_MS));
+    return reader === "reader";
+  });
+  const work = jest.fn(async () => {
+    await duringBranchChecks(() => ready.promise);
+    pinRunFreshness(readHead, "revision");
+    return text({ status: "previewed", proposal: { branch_head: 7 } });
+  });
+  const send = () => body(ledger.answer({
+    key: "head", callerId: "owner", modelId: "demo", extra: "reader", work, stillAllowed: async () => true,
+  }));
+  const first = await send();
+  expect(first).toMatchObject({ status: "pending" });
+  ready.resolve();
+  await new Promise(resolve => setImmediate(resolve));
+  expect(await send()).toMatchObject({ status: "previewed", proposal: { branch_head: 7 }, run_id: first.run_id });
+  expect(readHead).toHaveBeenCalledTimes(1);
   expect(work).toHaveBeenCalledTimes(1);
 });
