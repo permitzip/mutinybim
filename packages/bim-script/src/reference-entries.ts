@@ -538,6 +538,13 @@ export default defineScript({
     example: kitExampleSource("room-trim"),
   },
   {
+    name: "cost.trimStock",
+    summary: "Work out which lengths of baseboard and crown to buy and what to cut from each. It takes the unbroken stretches cost.roomTrim measures, from a corner or opening to the next, and fits them into your stockLengths for the least total length bought. Walls in one straight line share a piece. kerf is what a saw cut takes out. allowance is added to every piece for mitres. Both are yours; nothing is assumed. A stretch longer than every stock length is listed in tooLong and left out of buy, unless shortestJoined lets it be joined from pieces at least that long. complete is false when a room wasn't read, an edge wasn't measured (issues) or a stretch is too long, so check it before ordering. Name whole rooms, not a room and its parts. To print it on a sheet and have it follow the rooms, place the live block: documents.placeCalcBlock(ctx, sheet, \"architecture.trim_stock\", at, { subjectId: spaceId, options: { baseboardHeightMm: 100, stockMm: \"2400, 4800\", kerfMm: 3 } }), which also takes spaceIds with commas between, crownTopMm, crownHeightMm, allowanceMm and shortestJoinedMm. No prices. Set reads: { all: true }. Edits nothing.",
+    signature: "trimStock(ctx: ScriptContext, spec: TrimStockSpec): TrimStockTakeoff",
+    topics: ["trim cut list", "baseboard order", "crown molding order", "skirting lengths", "stock length", "cutting plan", "saw kerf", "offcut", "waste", "mitre allowance", "trim joints", "millwork order", "A-1134"],
+    example: kitExampleSource("trim-stock"),
+  },
+  {
     name: "cost.repeatingAssembly",
     summary: "Count slats, boards or baffles at regular spacing on a flat, axis-aligned ceiling or slab without openings. Declare one member per full pitch across X or Y and one unspliced stock piece per run. Set allowancePct to 10 for 10% waste. The report separates face area, installed length, allowance, required length and whole pieces to order. Missing pitch or convention and partial modules return not_assessed.",
     signature: "repeatingAssembly(ctx: ScriptContext, faceId: string, pattern: AssemblyPattern): AssemblyTakeoff",

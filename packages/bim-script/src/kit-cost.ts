@@ -33,7 +33,10 @@ import {
   type LayerTakeoff,
   type LayerTakeoffOptions,
   roomTrimTakeoff,
+  type RoomTrimOptions,
   type RoomTrimTakeoff,
+  trimStockTakeoff,
+  type TrimStockTakeoff,
   type AssemblyPattern,
   type AssemblyTakeoff,
   type AuditPricingIntegrityOptions,
@@ -83,10 +86,14 @@ export type {
   RoomTrim,
   RoomTrimTakeoff,
   TrimBand,
+  TrimCut,
   TrimIssue,
   TrimOpening,
+  TrimPiece,
   TrimProblem,
   TrimRun,
+  TrimStockLine,
+  TrimStockTakeoff,
   AssemblyPattern,
   AssemblyTakeoff,
   AuditPricingIntegrityOptions,
@@ -241,6 +248,7 @@ export interface RoomWallFinishesSpec {
 const LAYER_OPTIONS = knownOptionKeys<LayerTakeoffOptions>({ elementIds: true, functions: true });
 const VERSION_DELTA_OPTIONS = knownOptionKeys<VersionDeltaSpec>({ from: true, to: true });
 const ROOF_EDGE_OPTIONS = knownOptionKeys<NonNullable<Parameters<typeof cost.roofEdges>[1]>>({ roofIds: true });
+const TRIM_STOCK_OPTIONS = knownOptionKeys<TrimStockSpec>({ spaceIds: true, baseboardHeight: true, crown: true, stockLengths: true, kerf: true, allowance: true, shortestJoined: true });
 const ROOM_TRIM_OPTIONS = knownOptionKeys<RoomTrimSpec>({ spaceIds: true, baseboardHeight: true, crown: true });
 const CROWN_OPTIONS = knownOptionKeys<NonNullable<RoomTrimSpec["crown"]>>({ top: true, height: true });
 const AREA_ALLOWANCE_OPTIONS = knownOptionKeys<Parameters<typeof cost.areaAllowance>[1]>({ waste: true, packageArea: true, rows: true });
@@ -255,6 +263,37 @@ const ROOM_WALL_FINISHES_OPTIONS = knownOptionKeys<RoomWallFinishesSpec>({ space
  * bids, capture baselines, make edits, and audit pricing drift in one run without
  * ever storing money in the shared BIM model.
  */
+/** What `cost.trimStock` buys and cuts: the trim `cost.roomTrim` measures, and the lengths on offer. */
+export interface TrimStockSpec extends RoomTrimSpec {
+  /** The lengths that can be bought. */
+  readonly stockLengths: readonly Measure[];
+  /** The width one saw cut takes out. */
+  readonly kerf: Measure;
+  /** Added to every piece for mitres and trimming to fit. Default 0. */
+  readonly allowance?: Measure;
+  /** Join a stretch longer than every stock length, from pieces at least this long. Left out, it is reported instead. */
+  readonly shortestJoined?: Measure;
+}
+/** Checked trim heights in mm, for `helper`. */
+function trimOptions(helper: string, spec: RoomTrimSpec): { readonly options: RoomTrimOptions; readonly lengthMm: (m: Measure, what: string) => number } {
+  if (spec.spaceIds !== undefined && !Array.isArray(spec.spaceIds)) throw new ScriptRunError(`${helper}: spaceIds must be a list of space ids.`);
+  if (spec.crown) assertKnownOptions(spec.crown, CROWN_OPTIONS, `${helper}.crown`);
+  const lengthMm = (m: Measure, what: string): number => {
+    try {
+      return measureIn(m, "mm");
+    } catch {
+      throw new ScriptRunError(`${helper}: ${what} must be a length, like units.mm(100).`);
+    }
+  };
+  return {
+    lengthMm,
+    options: {
+      ...(spec.spaceIds ? { spaceIds: spec.spaceIds } : {}),
+      ...(spec.baseboardHeight ? { baseboardHeightMm: lengthMm(spec.baseboardHeight, "baseboardHeight") } : {}),
+      ...(spec.crown ? { crown: { topMm: lengthMm(spec.crown.top, "crown.top"), ...(spec.crown.height ? { heightMm: lengthMm(spec.crown.height, "crown.height") } : {}) } } : {}),
+    },
+  };
+}
 /** What `cost.roomTrim` measures. Heights are above the room's level. Give a baseboard, a crown, or both. */
 export interface RoomTrimSpec {
   /** Space ids. Default: every space in the model. */
@@ -336,26 +375,38 @@ export const cost = {
    */
   roomTrim(ctx: ScriptContext, spec: RoomTrimSpec): RoomTrimTakeoff {
     if (!spec) throw new ScriptRunError("cost.roomTrim needs a baseboard height, a crown, or both.");
-    if (spec.spaceIds !== undefined && !Array.isArray(spec.spaceIds)) throw new ScriptRunError("cost.roomTrim: spaceIds must be a list of space ids.");
     assertKnownOptions(spec, ROOM_TRIM_OPTIONS, "cost.roomTrim");
-    if (spec.crown) assertKnownOptions(spec.crown, CROWN_OPTIONS, "cost.roomTrim.crown");
-    const lengthMm = (m: Measure, what: string): number => {
-      try {
-        return measureIn(m, "mm");
-      } catch {
-        throw new ScriptRunError(`cost.roomTrim: ${what} must be a length, like units.mm(100).`);
-      }
-    };
-    const options = {
-      ...(spec.spaceIds ? { spaceIds: spec.spaceIds } : {}),
-      ...(spec.baseboardHeight ? { baseboardHeightMm: lengthMm(spec.baseboardHeight, "baseboardHeight") } : {}),
-      ...(spec.crown ? { crown: { topMm: lengthMm(spec.crown.top, "crown.top"), ...(spec.crown.height ? { heightMm: lengthMm(spec.crown.height, "crown.height") } : {}) } } : {}),
-    };
+    const { options } = trimOptions("cost.roomTrim", spec);
     return onCompleteWorking(ctx, "cost.roomTrim", (model) => {
       try {
         return roomTrimTakeoff(model.elements, options);
       } catch (error) {
         throw new ScriptRunError(`cost.roomTrim: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    });
+  },
+  /**
+   * Baseboard and crown to buy and how to cut them: the unbroken stretches of `cost.roomTrim`, each cut whole from the
+   * lengths you can buy, for the least total length. Lengths are mm. A stretch no length covers is in `tooLong` unless
+   * `shortestJoined` lets it be joined. Reads only, no prices. Needs the complete model.
+   */
+  trimStock(ctx: ScriptContext, spec: TrimStockSpec): TrimStockTakeoff {
+    const helper = "cost.trimStock";
+    if (!spec) throw new ScriptRunError(`${helper} needs a baseboard height, a crown, or both, with stockLengths and kerf.`);
+    assertKnownOptions(spec, TRIM_STOCK_OPTIONS, helper);
+    if (!Array.isArray(spec.stockLengths as unknown)) throw new ScriptRunError(`${helper}: stockLengths must be a list of lengths, like [units.m(2.4), units.m(4.8)].`);
+    if (!spec.kerf) throw new ScriptRunError(`${helper}: give kerf, the width one saw cut takes out.`);
+    const { options, lengthMm } = trimOptions(helper, spec);
+    const cutting = {
+      ...options, stockMm: spec.stockLengths.map((m) => lengthMm(m, "each stock length")), kerfMm: lengthMm(spec.kerf, "kerf"),
+      ...(spec.allowance ? { allowanceMm: lengthMm(spec.allowance, "allowance") } : {}),
+      ...(spec.shortestJoined ? { shortestJoinedMm: lengthMm(spec.shortestJoined, "shortestJoined") } : {}),
+    };
+    return onCompleteWorking(ctx, helper, (model) => {
+      try {
+        return trimStockTakeoff(model.elements, cutting);
+      } catch (error) {
+        throw new ScriptRunError(`${helper}: ${error instanceof Error ? error.message : String(error)}`);
       }
     });
   },

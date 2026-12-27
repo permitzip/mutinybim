@@ -13347,11 +13347,45 @@ export interface TrimRun {
   readonly netMm: number | null;
   readonly sourceIds: readonly string[];
   readonly openings: readonly { readonly elementId: string; readonly hostId: string; readonly lengthMm: number }[];
+  /** What the openings leave of each edge, in order round the room. */
+  readonly pieces: readonly { readonly hostId: string; readonly start: { readonly x: number; readonly y: number }; readonly end: { readonly x: number; readonly y: number }; readonly lengthMm: number }[];
   readonly issues: readonly { readonly problem: "unknown_opening" | "wall_misses_trim" | "unsupported_host" | "missing_element"; readonly elementIds: readonly string[]; readonly lengthMm: number }[];
 }
 export interface RoomTrimTakeoff {
   readonly rooms: readonly { readonly spaceId: string; readonly number: string; readonly name: string; readonly virtualMm: number; readonly baseboard?: TrimRun; readonly crown?: TrimRun }[];
   readonly notMeasured: readonly { readonly spaceId: string; readonly reason: "not_found" | "no_wall_edges" | "walls_open" }[];
+}
+/** What cost.trimStock buys and cuts: the trim cost.roomTrim measures, and the lengths on offer. */
+export interface TrimStockSpec extends RoomTrimSpec {
+  readonly stockLengths: readonly Measure[];
+  /** The width one saw cut takes out. */
+  readonly kerf: Measure;
+  /** Added to every piece for mitres and trimming to fit. Default 0. */
+  readonly allowance?: Measure;
+  /** Join a stretch longer than every stock length, from pieces at least this long. Left out, it is reported instead. */
+  readonly shortestJoined?: Measure;
+}
+/** key is the room, B or C, and its place round the room: "219 B3". cutMm is netMm with the allowance. */
+export interface TrimCut { readonly key: string; readonly spaceId: string; readonly hostIds: readonly string[]; readonly netMm: number; readonly cutMm: number }
+export interface TrimStockTakeoff {
+  readonly lines: readonly {
+    readonly trim: "baseboard" | "crown";
+    readonly cuts: readonly TrimCut[];
+    readonly buy: readonly { readonly stockMm: number; readonly count: number }[];
+    /** least is true when nothing shorter could be bought. */
+    readonly plan: {
+      readonly sticks: readonly { readonly stockMm: number; readonly pieces: readonly { readonly key: string; readonly lengthMm: number }[]; readonly kerfMm: number; readonly offcutMm: number }[];
+      readonly tooLong: readonly { readonly key: string; readonly lengthMm: number; readonly count: number }[];
+      readonly netMm: number; readonly boughtMm: number; readonly kerfMm: number; readonly offcutMm: number; readonly boundMm: number; readonly least: boolean;
+    };
+    /** Stretches no stock length covers. They are not in buy. */
+    readonly tooLong: readonly TrimCut[];
+    readonly joints: number;
+    readonly issues: readonly { readonly spaceId: string; readonly problem: "unknown_opening" | "wall_misses_trim" | "unsupported_host" | "missing_element"; readonly elementIds: readonly string[]; readonly lengthMm: number }[];
+  }[];
+  readonly notMeasured: readonly { readonly spaceId: string; readonly reason: "not_found" | "no_wall_edges" | "walls_open" }[];
+  /** Every room was read, every edge measured and every stretch fits a stock length. */
+  readonly complete: boolean;
 }
 export type AssemblyTakeoff = {
   readonly faceId: string;

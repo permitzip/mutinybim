@@ -2631,6 +2631,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Draws a gable, a hip and a shed roof and reports the length of each kind of edge along the slope. With showcase set to true, measures the gable on Showcase A-1109 with its skylight taken out of the ridge.",
     topics: ["roof", "ridge", "hip", "valley", "eave", "rake", "roof edges", "quantity takeoff"],
   },
+  { name: "trim-stock", title: "Order and cut a room's trim", builds: "A sample office with a door and an opening, the baseboard and crown lengths to buy with what to cut from each, and the same list as a live block on a new sheet. It then widens the door and lists it again.", topics: ["baseboard", "crown molding", "trim cut list", "stock length", "saw kerf", "offcut", "cutting plan", "millwork order", "live block", "A-1134"] },
   {
     name: "room-trim",
     title: "Measure baseboard and crown by room",
