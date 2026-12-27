@@ -173,9 +173,9 @@ const SAMPLE_COST_BOOK = `const ownerParty = { kind: "owner", id: "owner-1", lab
 const KIT_ENTRIES_ALL: readonly KitEntry[] = [
   {
     name: "schedule.assetRegister",
-    summary: "Asset register for handover: one row per placed part the filter takes (categories, families, spaces; omitted takes all, an empty list none) with its stable id, type, level, the space found by location, the systems of joined runs, manufacturer, model, warranty end, expected life and maintenance tasks. Each value has a basis: type, instance, inferred or missing. missing counts each field; summary says what share of rows lacks it; problems lists stored values it can't read and parts whose type is gone. Nothing is guessed. Reads part, part_type, level, space, room, run_segment, run_fitting and mep_system.",
+    summary: "Asset register for handover: one row per placed part the filter takes (categories, families, spaces; omitted takes all, an empty list none) with its stable id, type, level, the space found by location, its systems (joined runs' systems, and for a panel, transformer, switchboard or device the power feeder chain read up its served-from circuit and feeders: 'Power: MDP-2,4,6 > T-1'), manufacturer, model, warranty end, expected life and maintenance tasks. Each value has a basis: type, instance, inferred or missing. missing counts each field; summary says what share of rows lacks it; problems lists stored values it can't read, served-from links it can't read (gone, or not listing the part back) or chains that stop early, and parts whose type is gone. Nothing is guessed. Reads part, part_type, level, space, room, run_segment, run_fitting, mep_system and service_link.",
     signature: "assetRegister(ctx: ScriptContext, options?: AssetRegisterReadOptions): AssetRegister",
-    topics: ["asset register", "handover", "closeout", "cobie", "warranty", "maintenance", "expected life", "equipment list", "o&m", "basis", "missing"],
+    topics: ["asset register", "handover", "closeout", "cobie", "warranty", "maintenance", "expected life", "equipment list", "o&m", "basis", "missing", "fed from", "feeder chain", "electrical system"],
     example: kitExampleSource("asset-register"),
   },
   {
