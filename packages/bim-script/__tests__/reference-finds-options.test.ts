@@ -24,6 +24,11 @@ describe("reference-finds-options", () => {
     expect(names(searchReference(query, 3))).toContain("documents.reviewSourceIntake");
   });
 
+  it.each(["see yourself", "rear camera", "follow camera", "third person"])("finds the walk that starts from behind by %s", (query) => {
+    const preset = searchReference(query, 3).find((hit) => hit.name === "rendering.walkthroughPreset");
+    expect(summaryOf(preset)).toContain("walkProfile.startBehind");
+  });
+
   it.each(["E-204", "HP-1", "hospital lighting"])("finds the Showcase demand comparison from %s", (query) => {
     const read = searchReference(query, 3).find((hit) => hit.name === "ctx.read");
     expect(summaryOf(read)).toContain('ctx.read("electrical.loads", { panel: "HP-1", nec_edition: "2023" })');
@@ -66,6 +71,9 @@ describe("reference-finds-options", () => {
     ["run height", "routes.along"],
     ["vent riser", "aav-trap-arm"],
     ["pipe size", "routes.pipe"],
+    ["copper clearance", "routes.reviewPipeBody"],
+    ["plastic clearance", "routes.reviewPipeBody"],
+    ["PVC clearance", "routes.reviewPipeBody"],
   ])('"%s" finds %s in the first three results', (query, target) => {
     expect(names(searchReference(query, 3))).toContain(target);
   });
