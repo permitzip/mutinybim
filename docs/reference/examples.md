@@ -8362,6 +8362,12 @@ export default defineScript({
     const venting = checks.clashReport(ctx, { onlyRules: ["trap-arm-length", "common-vent"], scope: "touched", detail: "compact", maxFindings: 20 });
     ctx.report("Back-to-back lavatories", { fitting: double, venting_findings: venting.total, messages: (venting.findings ?? []).map((f) => f.message) });
 
+    // Bridge two existing ends at 1 in 48. The gap is 2400 mm and the downstream end is 50 mm lower.
+    const drain = { ...base, size: pvc(2), slope: { rise: units.in(0.25), per: units.ft(1) } };
+    const high = routes.along(ctx, { ...drain, height: units.mm(1010), points: [pt(0, 4000), pt(480, 4000)] });
+    const low = routes.along(ctx, { ...drain, height: units.mm(950), points: [pt(2880, 4000), pt(3360, 4000)] });
+    routes.along(ctx, { ...drain, from: routes.atRunEnd(high.segment(1), "end"), to: routes.atRunEnd(low.segment(1), "start"), points: [] });
+
     ctx.note({ publicNote: "Demonstrate a 45 degree wye, a short pipe stub, a trunk resize that slides its branch fitting, and back-to-back lavatories on a double sanitary tee, on a synthetic sanitary system." });
     ctx.label("Sanitary fitting rules: wye, short stub, resize with slide, double sanitary tee");
   },
@@ -9812,6 +9818,54 @@ export default defineScript({
       changed: impact.changed.map((p) => ({ mark: p.mark, changes: p.changes.map((c) => `${c.label}: ${String(c.before)} -> ${String(c.after)}${c.unit ? ` ${c.unit}` : ""}`) })),
     });
     ctx.label("List every heater a type airflow change reaches");
+  },
+});
+```
+
+## Gutter and downpipe on one roof eave
+
+Places a rectangular gutter on a selected shed roof edge and connects its round outlet to a named storm inlet with a vertical gravity downpipe.
+
+Run it: `npm run example -- eave-drain`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/eave-drain.ts`](../../packages/bim-script/examples/eave-drain.ts).
+
+```ts
+/** Synthetic dimensions only. Select the profile and discharge for your project. */
+import { building, defineScript, parts, plumbing, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+// Keep the fixture clear of the main Showcase building.
+const origin = { x: 90_000, y: -60_000 };
+const point = (x: number, y: number) => ({ x: mm(origin.x + x), y: mm(origin.y + y) });
+
+export default defineScript({
+  kind: "layout",
+  parameters: {},
+  reads: { levels: true, kinds: ["architecture.roof", "part", "part_type", "mep_system", "run_segment", "load_point"] },
+  run(ctx) {
+    ctx.note({ publicNote: "Drain one synthetic shed eave to the selected storm inlet." });
+    const level = building.level(ctx, { id: "eave-level", name: "Synthetic eave datum", elevation: mm(1200) });
+    const roof = building.roof(ctx, {
+      id: "eave-demo", level, form: "shed", slopeRise: 0.2, slopeDirectionDeg: 90,
+      baseOffset: mm(3000), thickness: mm(150),
+      points: [point(0, 0), point(6000, 0), point(6000, 3000), point(0, 3000)],
+    });
+    // The outlet station is on the eave. The downpipe axis is half a gutter width outside it.
+    const inlet = parts.part("Synthetic storm inlet", { category: "plumbing_fixture", type: "Receiving port" });
+    inlet.box({ length: mm(200), width: mm(200), height: mm(100) });
+    inlet.connectorAt({
+      id: "in", label: "Inlet", domain: "pipe", systemKind: "storm", shape: "round", diameter: mm(76.2),
+      at: [mm(0), mm(0), mm(100)], facing: [0, 0, 1], flowDirection: "in",
+    });
+    ctx.edit({
+      type: "place_part", partId: "eave-inlet", typeId: "eave-inlet-type", partType: inlet.build(),
+      levelId: level, position: { x: origin.x + 2000, y: origin.y - 90 }, mark: "IN-1",
+    });
+    plumbing.drainEave(ctx, {
+      id: "eave-demo-drain", roof, facetIndex: 0, edgeIndex: 0, outlet: point(2000, 0),
+      gutter: { width: mm(180), depth: mm(120), thickness: mm(2) },
+      pipe: { nominal: mm(76.2), material: "pvc" }, systemId: "eave-storm",
+      termination: { kind: "connect", elementId: "eave-inlet", port: "in" },
+    });
   },
 });
 ```
@@ -18039,6 +18093,58 @@ export default defineScript({
 });
 ```
 
+## Conduit routes round a column, suggested and measured
+
+Draws a 24 in. column in the way of a straight 1 in. EMT run and asks routes.suggestConduit for level routes that stay 3 in. clear. Reports each route's length, bends and total bend angle, and why the straight one fails. Draws no conduit until a person gives the number of the route to draw.
+
+Run it: `npm run example -- conduit-route-suggestions`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/conduit-route-suggestions.ts`](../../packages/bim-script/examples/conduit-route-suggestions.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Suggest routes for one conduit round a column.
+ *
+ * Draws a synthetic 24 in. column in the way of a straight 1 in. EMT run, then
+ * asks for level routes between the run's two ends that stay 3 in. clear. Each
+ * suggestion was built on a copy and measured. Look at them, then run again
+ * with route set to the one you want: only then is a conduit drawn.
+ */
+import { building, defineScript, routes, units, type ConduitRouteCandidate } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "route",
+  notes: { publicNote: "Draw a column in the way of a conduit and find the routes that clear it." },
+  reads: { all: true, linked: true },
+  parameters: {
+    route: { type: "number", label: "Suggestion to draw (0 draws none)", default: 0 },
+  },
+  run(ctx, { route }) {
+    if (ctx.model.find("example-route-column")) throw new Error("This model already has the example's column. Use a fresh model.");
+    const at = (x: number, y: number) => ({ x: units.ft(-120 + x), y: units.ft(-120 + y) });
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    building.column(ctx, { id: "example-route-column", level, at: at(10, 9.5), width: units.ft(2), depth: units.ft(2), height: units.ft(12) });
+
+    const found = routes.suggestConduit(ctx, {
+      level, size: routes.conduit(units.in(1), "emt"), system: { id: "example-route-power", kind: "power", name: "Power (route example)" },
+      height: units.ft(9),
+      start: { at: at(0, 10), facingDeg: 0 },
+      end: { at: at(20, 10), facingDeg: 180 },
+      region: { min: at(-1, 4), max: at(21, 16) },
+      clearance: units.in(3), // The project's own figure goes here. The kit has no default.
+    });
+    const row = (c: ConduitRouteCandidate) => ({
+      rank: c.rank, status: c.status, lengthFt: Math.round(units.in_(c.length, "ft") * 100) / 100, bends: c.bends, bendDeg: c.bendDeg, reasons: c.reasons,
+    });
+    ctx.report("Conduit routes", { status: found.status, message: found.message, suggested: found.suggestions.map(row), rejected: found.rejected.map(row), notChecked: found.notChecked });
+
+    if (route === 0) return;
+    const pick = found.suggestions[route - 1];
+    if (!pick) throw new Error(`There are ${found.suggestions.length} clear routes. Give route a number from 1 to ${found.suggestions.length}, or 0.`);
+    routes.along(ctx, { ...pick.route, id: "example-route-conduit" });
+  },
+});
+```
+
 ## Duct bank and conduit
 
 A 2 x 3 duct bank of 4 in. PVC buried 3 ft below grade, bending at each way's minimum radius from the add-on's conduit table, with a 90° stub-up into the building. Inside, a 3/4 in. EMT run with one-shot bends and a 30° kick. A site power plan on sheet E-105.
@@ -20128,6 +20234,40 @@ export default defineScript({
       closed: all.filter((b) => b.state === "closed").map(row),
       note: all.length === 0 ? "No visible branches on this model." : `${all.length} visible branches.`,
     });
+  },
+});
+```
+
+## Verify saved variants in tender order
+
+Checks the selected sequence of saved copies against the declared order and named heads. Replace the sample pins with your saved versions. Returns only a review report.
+
+Run it: `npm run example -- ordered-variants`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/ordered-variants.ts`](../../packages/bim-script/examples/ordered-variants.ts).
+
+```ts
+/**
+ * G-975 compares two independent options. This tender instead allows the heat
+ * pump only after triple glazing. Save Main, the glazing copy made from it,
+ * and the heat pump copy made from that copy. Replace the example pins below
+ * with their saved ids and revisions. Missing copies cannot verify a choice.
+ */
+import { branches, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {
+    orderedVariants: {
+      base: { lineageId: "main", versionId: "base", revision: 20 },
+      order: [
+        { id: "triple-glazing", saved: { lineageId: "glazing", versionId: "glazing-save", revision: 21 } },
+        { id: "heat-pump-b", saved: { lineageId: "both", versionId: "both-save", revision: 22 } },
+      ],
+      selected: ["triple-glazing", "heat-pump-b"],
+    },
+  },
+  parameters: {},
+  run(ctx) {
+    ctx.report("Saved option order", branches.orderedVariants(ctx));
   },
 });
 ```
@@ -37217,6 +37357,57 @@ export default defineScript({
     ctx.report("Wall openings", wall.holes.map((h) => ({ kind: h.openingType, globalId: h.ifcGlobalId, from: h.from, to: h.to, bottom: h.bottom, top: h.top })));
     const slab = ifc.holes(ctx, SLAB);
     ctx.report("Slab holes", slab.holes.map((h) => ({ corners: h.corners?.length, areaM2: h.areaM2 })));
+  },
+});
+```
+
+## Read the end cap and duct branches on imported IFC fittings sheet G-937
+
+Reads the imported supply duct on Showcase G-937: the end cap on its start, read from a one-opening fitting the file left the kind of unsaid, and its two takeoffs, each set off the centre of the face it leaves through, with how far along the duct and across the face. Then reads which way an upright duct beside it is turned. Makes no edits.
+
+Run it: `npm run example -- ifc-fittings --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/ifc-fittings.ts`](../../packages/bim-script/examples/ifc-fittings.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- ifc-fittings --showcase
+ *
+ * Lists the fittings an imported duct run came in with. Showcase sheet G-937
+ * has a supply duct from an IFC file that leaves its fittings' kind unsaid, as
+ * Revit's IFC2X3 export does: a 25 mm plate on its west end, a takeoff out of
+ * its side 60 mm above the centre line, and one up out of its top 150 mm off
+ * it. The plate comes in as an end cap; each takeoff as a tap set that far
+ * across the face it leaves through.
+ *
+ * `ifc.fittings` reads them: the cap on the run's start, then each branch with
+ * how far along the run it is, the face it leaves through and how far across
+ * that face. `routes.section` then reads which way an upright duct beside it is
+ * turned: 600 mm east-west, as the file draws it. On an empty model the duct isn't there, so the script reports
+ * that and stops. Makes no edits.
+ */
+import { defineScript, ifc, routes } from "@permitzip/bim-script";
+
+const TRUNK = "imp.showcase-ifc-fittings.3fItTiNgTrUnK0dQX3x8vU";
+const RISER = "imp.showcase-ifc-fittings.3fItTiNgUpRiGhT0dQX3x8";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["run_segment", "run_fitting"] },
+  parameters: {},
+  run(ctx) {
+    if (!ctx.model.find(TRUNK)) {
+      ctx.report("No imported duct", "This model has no imported supply trunk from G-937. Run with --showcase.");
+      return;
+    }
+    const run = ifc.fittings(ctx, TRUNK);
+    ctx.report("Supply trunk fittings", run.fittings.map((f) => ({
+      kind: f.fittingType, on: f.on, globalId: f.ifcGlobalId,
+      ...(f.branch ? { along: f.branch.s, face: f.branch.face, across: f.branch.t, tapDepthMm: f.tapDepthMm } : { at: f.at }),
+    })));
+    if (ctx.model.find(RISER)) {
+      const { size, plumb, widthAxis } = routes.section(ctx, RISER);
+      ctx.report("Upright duct", { size, plumb, widthAxis });
+    }
   },
 });
 ```
