@@ -13492,7 +13492,7 @@ export default defineScript({
     const part = equipment.place(ctx, { level, type: "builtin:rtu-5-ton@3", at: at(8, 8), mark: "KEYNOTE-DEMO" });
     const tableId = "synthetic-cross-sheet-keynotes";
     const key = "KS1";
-    const sheetIds = ["G-940", "G-941"].map((number, i) => {
+    const sheetIds = ["G-946", "G-947"].map((number, i) => {
       const plan = documents.planView(ctx, { level, name: number + " Keynote Review", scale: 48, discipline: "mechanical" });
       const sheet = documents.sheet(ctx, { number, name: "Synthetic Keynote Review " + (i + 1), discipline: "mechanical" });
       documents.keynoteTag(ctx, { view: plan, element: part.id, key, at: at(11, 10) });
@@ -22588,6 +22588,47 @@ export default defineScript({
 });
 ```
 
+## Curbs on a vehicle path on C-111
+
+Checks two fire apparatus paths against everything modelled there. One crosses a curb drawn as a sweep and conflicts, the other crosses the same band set flush and passes. Reports what each was compared with, by kind and count.
+
+Run it: `npm run example -- civil-swept-solids --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/civil-swept-solids.ts`](../../packages/bim-script/examples/civil-swept-solids.ts).
+
+```ts
+// Run with npm run example -- civil-swept-solids --showcase.
+// Checks two fire apparatus paths on C-111 against everything modelled there.
+// A crosses a curb drawn as a sweep. B crosses the same band set flush.
+// `calc` in `reads` brings the whole model, so nothing in the way is left out.
+import { civil, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { calc: ["civil.swept_path"] },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Check two vehicle paths for curbs and other raised solids on C-111");
+    for (const featureLineId of ["fl-c111-a", "fl-c111-b"]) {
+      if (!ctx.model.find(featureLineId)) {
+        ctx.report(featureLineId, "Path missing. Open Showcase C-111 to run this check.");
+        continue;
+      }
+      const result = civil.sweptPath(ctx, { vehicle: "fire_apparatus", featureLineId });
+      if (!result.ok) throw new Error(result.reason);
+      const { values, issues } = result.run;
+      const value = (key: string) => values.find((row) => row.key === key)?.value ?? null;
+      // A PASS covers only what was compared. Read the counts and the notes with it.
+      ctx.report(featureLineId, {
+        status: value("status"),
+        curbLines: value("checked_curb_lines"),
+        raisedSolids: value("raised_solids"),
+        conflicts: issues.filter((issue) => issue.severity === "error").map((issue) => issue.message),
+        compared: issues.filter((issue) => issue.severity !== "error").map((issue) => issue.message),
+      });
+    }
+  },
+});
+```
+
 ## See which zoning limits are set and which are built-in
 
 Draws a lot and a shop, then runs the site statistics twice: first with no limits set, when built-in values stand in and a warning names them, then with two on the parcel and one given for that run.
@@ -30211,6 +30252,101 @@ export default defineScript({
     const read = building.layers(ctx, walls[0]!);
     ctx.report("Wall layers", { layers: read?.layers.length ?? 0, exteriorSide: read?.exteriorSide ?? null, fits: read?.fits ?? false });
     ctx.label("Cavity wall layers drawn in an enlarged plan and a section");
+  },
+});
+```
+
+## Wall section filled by material
+
+One cut through a stud wall, a slab on grade and a sloped roof, printed in one grey and again with each layer filled by its own material (documents.setView with cutFill), at 1 1/2 in. and 3 in. to the foot.
+
+Run it: `npm run example -- section-material-fills`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/section-material-fills.ts`](../../packages/bim-script/examples/section-material-fills.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Tell a wall's, slab's and roof's layers apart in a wall section.
+ *
+ * `documents.setView(ctx, section, { cutFill: "material" })` fills each layer
+ * of a cut wall, slab or roof by its own material: the shade of its
+ * `planCutFill` (else of its surface colour) and a drafting hatch from its
+ * `planCutHatch` (else from its `pattern`: concrete, wood, gypsum, insulation,
+ * brick, metal, earth or stone); behind a hatch the shade prints lighter.
+ * `"solid"`, the default, prints them all in one grey. An element with no
+ * layers draws its own material.
+ *
+ * It draws where the joints between a wall's layers do: fine detail at 1:50
+ * or larger. A wall needs `exteriorSide` to say which face its first layer is
+ * on, and layers that don't add up to the element's thickness stay grey.
+ *
+ * Run it: `npm run example -- section-material-fills`.
+ */
+import { building, defineScript, documents, rendering, units } from "@permitzip/bim-script";
+
+const { ft, in: inch, mm } = units;
+/** Far from anything else in the model. */
+const at = (x: number, y: number) => ({ x: ft(-400 + x), y: ft(-300 + y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  notes: { publicNote: "One wall section printed twice: one grey cut fill, and each layer filled by its material." },
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+
+    const plaster = rendering.defineMaterial(ctx, { id: "project.sample_plaster", name: "Sample cement plaster", color: "#cfcac0", planCutFill: 0.72 });
+    const plywood = rendering.defineMaterial(ctx, { id: "project.sample_plywood", name: "Sample plywood", color: "#c9a878", pattern: "wood" });
+    const studs = rendering.defineMaterial(ctx, { id: "project.sample_studs", name: "Sample 2x6 studs with batts", category: "framing", color: "#ead9a8", pattern: "insulation", planCutFill: 0.96 });
+    const board = rendering.defineMaterial(ctx, { id: "project.sample_board", name: "Sample gypsum board", color: "#ebe8e1", pattern: "gypsum" });
+    const concrete = rendering.defineMaterial(ctx, { id: "project.sample_concrete", name: "Sample concrete", color: "#c5c3bc", pattern: "concrete" });
+    const gravel = rendering.defineMaterial(ctx, { id: "project.sample_base", name: "Sample compacted base", color: "#b9a68c", pattern: "earth" });
+    const foam = rendering.defineMaterial(ctx, { id: "project.sample_foam", name: "Sample rigid insulation", color: "#f0e6c0", pattern: "insulation", planCutFill: 0.96 });
+    const membrane = rendering.defineMaterial(ctx, { id: "project.sample_membrane", name: "Sample roof membrane", color: "#333333" });
+
+    // Exterior or top layer first. The layers add up to the wall's, slab's and roof's thickness.
+    const wallSet = rendering.defineLayerSet(ctx, { id: "project.sample_stud_wall", name: "Sample 2x6 wall", layers: [
+      { material: plaster, thickness: inch(0.875), function: "finish" },
+      { material: plywood, thickness: inch(0.5), function: "substrate" },
+      { material: studs, thickness: inch(5.5), function: "structure", studSpace: true },
+      { material: board, thickness: inch(0.625), function: "finish" },
+    ] });
+    const slabSet = rendering.defineLayerSet(ctx, { id: "project.sample_slab", name: "Sample slab on grade", layers: [
+      { material: concrete, thickness: inch(4), function: "structure" },
+      { material: gravel, thickness: inch(4), function: "substrate" },
+    ] });
+    const roofSet = rendering.defineLayerSet(ctx, { id: "project.sample_roof", name: "Sample roof", layers: [
+      { material: membrane, thickness: inch(0.25), function: "membrane" },
+      { material: foam, thickness: inch(3), function: "insulation" },
+      { material: plywood, thickness: inch(0.75), function: "structure" },
+    ] });
+
+    // The wall runs east, so its outside is north, on its left.
+    const wall = building.wall(ctx, { level, from: at(0, 0), to: at(10, 0), height: ft(3), thickness: inch(7.5) });
+    rendering.setFaceMaterials(ctx, wall, { exteriorSide: "left" });
+    const slab = building.floor(ctx, { level, points: [at(0, -6), at(10, -6), at(10, -0.3125), at(0, -0.3125)], thickness: inch(8) });
+    const roof = building.roof(ctx, { level, points: [at(0, -6), at(10, -6), at(10, 1), at(0, 1)], form: "shed", slopeRise: 2 / 12, slopeDirectionDeg: 270, baseOffset: ft(3), thickness: inch(4) });
+    rendering.setLayerSet(ctx, wall, wallSet);
+    rendering.setLayerSet(ctx, slab, slabSet);
+    rendering.setLayerSet(ctx, roof, roofSet);
+
+    // The same cut at 1 1/2" = 1'-0", in one grey and by material.
+    const sheet = documents.sheet(ctx, { number: "A-953", name: "Section fills by material" });
+    const section = (name: string, cutFill: "solid" | "material", scale: number, x: number, crop: { low: number; high: number }) => {
+      const view = documents.sectionView(ctx, {
+        name, from: at(5, -2.5), to: at(5, 1.5), direction: 1, depth: ft(1), scale,
+        crop: { from: { x: ft(1.5), y: ft(crop.low) }, to: { x: ft(3.75), y: ft(crop.high) } },
+      });
+      documents.setView(ctx, view, { detailLevel: "fine", cutFill });
+      documents.place(ctx, sheet, view, { x: mm(x), y: mm(330) });
+      return view;
+    };
+    section("Wall section, solid", "solid", 8, 170, { low: -1, high: 4.25 });
+    const filled = section("Wall section, by material", "material", 8, 370, { low: -1, high: 4.25 });
+    section("Wall base, by material", "material", 4, 640, { low: -0.9, high: 1.1 });
+
+    ctx.report("Cut fill", { cutFill: documents.viewSettings(ctx, filled).cutFill });
+    ctx.label("One wall section in one grey and by material");
   },
 });
 ```
