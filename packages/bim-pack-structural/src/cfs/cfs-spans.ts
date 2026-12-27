@@ -57,14 +57,71 @@ export interface CfsSpansResult {
   readonly patterns: number;
 }
 
-export function checkCfsSpans(i: z.output<typeof cfsSpansSchema>): CfsSpansResult | { refused: string } {
+export interface CfsPointLoad { readonly atFt: number; readonly loadLb: number }
+export interface CfsStripLoad { readonly fromFt: number; readonly toFt: number; readonly steadyPlf: number; readonly patternPlf: number }
+export type CfsSpansParsed = z.output<typeof cfsSpansSchema>;
+/**
+ * The same beam as a floor or roof lays it: on one span or more, with loads that arrive at a place from the members
+ * hung on it (a live part, that may be there or not), and with ends that hang in a connector, whose web bears on nothing.
+ */
+export interface CfsFramedBeam {
+  readonly patternPoints?: readonly CfsPointLoad[];
+  readonly servicePatternPoints?: readonly CfsPointLoad[];
+  /** Loads along part of the member, from its left end, on top of the uniform ones. */
+  readonly strips?: readonly CfsStripLoad[];
+  readonly serviceStrips?: readonly CfsStripLoad[];
+  /** The caller holds the member down, and checks it: this says how hard it pulls and no more. */
+  readonly upliftElsewhere?: boolean;
+  /** Per support: true where a connector takes the reaction out of the web, so its crippling is not a check of this member. */
+  readonly hung?: readonly boolean[];
+}
+
+export function checkCfsSpans(i: CfsSpansParsed): CfsSpansResult | { refused: string } {
+  if (i.spansFt.length < 2 && !i.leftOverhangFt && !i.rightOverhangFt) return { refused: "One span on two supports is struct.cfs_member. This is for more spans or an overhang." };
+  return checkCfsBeam(i);
+}
+
+/** One load at each place: solveBeam puts a node at every one. */
+function gather(points: readonly BeamPoint[]): BeamPoint[] {
+  // The first load's own place is kept: rounding it would put a node a hair off its support.
+  const by = new Map<number, BeamPoint>();
+  for (const p of points) { const key = Math.round(p.at * 1000); const was = by.get(key); by.set(key, { at: was?.at ?? p.at, load: (was?.load ?? 0) + p.load }); }
+  return [...by.values()];
+}
+
+export interface CfsPlacedLoad { readonly steadyPlf: number; readonly patternPlf: number; readonly points: readonly CfsPointLoad[]; readonly patternPoints?: readonly CfsPointLoad[] | undefined; readonly strips?: readonly CfsStripLoad[] | undefined }
+
+/** The beam under every placing of its live load, each span with it or without: kips and inches, for one of `count` members. */
+export function placeLoads(breaks: readonly number[], supports: readonly number[], l: CfsPlacedLoad, ei: number, count: number): BeamResult[] {
+  const spans = breaks.length - 1;
+  const strips = (l.strips ?? []).map((x) => ({ ...x, a: x.fromFt * 12, b: x.toFt * 12 }));
+  const cuts = strips.length ? strips.flatMap((x) => [x.a, x.b]).reduce<number[]>((all, x) => (all.some((m) => Math.abs(m - x) < 0.01) ? all : [...all, x]), [...breaks]).sort((a, b) => a - b) : breaks;
+  const spanAt = (x: number): number => { const n = breaks.findIndex((b, k) => k > 0 && x <= b + 1e-9); return n < 1 ? spans - 1 : n - 1; };
+  // A load a hair away from a support or a load's end is at it: two nodes that close leave the solver nothing to divide by.
+  const onto = (x: number, marks: readonly number[]): number => marks.find((m) => Math.abs(m - x) < 0.01) ?? x;
+  const inches = (p: CfsPointLoad): BeamPoint => ({ at: strips.length || l.patternPoints?.length ? onto(p.atFt * 12, cuts) : p.atFt * 12, load: p.loadLb / 1000 / count });
+  const steady = l.points.map(inches);
+  const live = (l.patternPoints ?? []).map((p) => ({ ...inches(p), span: spanAt(p.atFt * 12) }));
+  const segments = cuts.slice(1).map((b, n) => {
+    const mid = (b + (cuts[n] ?? 0)) / 2;
+    const on = strips.filter((x) => mid > x.a && mid < x.b);
+    return { span: spanAt(mid), steady: l.steadyPlf + on.reduce((sum, x) => sum + x.steadyPlf, 0), pattern: l.patternPlf + on.reduce((sum, x) => sum + x.patternPlf, 0) };
+  });
+  const all = live.length || segments.some((x) => x.pattern > 0) ? 2 ** spans : 1;
+  return Array.from({ length: all }, (_, bits) => {
+    const has = (span: number) => ((bits >> span) & 1) === 1;
+    const points = live.length ? gather([...steady, ...live.filter((p) => has(p.span))]) : steady;
+    return solveBeam(cuts, supports, segments.map((x) => (x.steady + (has(x.span) ? x.pattern : 0)) / 12000 / count), points, ei);
+  }).filter((r) => r !== null);
+}
+
+export function checkCfsBeam(i: CfsSpansParsed, framed: CfsFramedBeam = {}): CfsSpansResult | { refused: string } {
   const parsed = shapeOf(i);
   if (!parsed.ok) return { refused: parsed.reason };
   const { shape } = parsed;
   if (shape.kind !== "stud") return { refused: `${shape.designation} has no lips. This checks lipped C-sections; a track is struct.cfs_track.` };
   if (i.fuKsi < i.fyKsi) return { refused: "Fu is less than Fy." };
   const [left, right] = [i.leftOverhangFt ?? 0, i.rightOverhangFt ?? 0];
-  if (i.spansFt.length < 2 && !left && !right) return { refused: "One span on two supports is struct.cfs_member. This is for more spans or an overhang." };
   const lengths = [...(left ? [left] : []), ...i.spansFt, ...(right ? [right] : [])];
   const breaks = lengths.reduce<number[]>((at, l) => [...at, (at[at.length - 1] ?? 0) + l * 12], [0]);
   const end = breaks[breaks.length - 1] ?? 0;
@@ -72,17 +129,13 @@ export function checkCfsSpans(i: z.output<typeof cfsSpansSchema>): CfsSpansResul
   const bearing = typeof i.bearingIn === "number" ? supports.map(() => i.bearingIn as number) : i.bearingIn;
   if (bearing.length !== supports.length) return { refused: `There are ${supports.length} supports. State a bearing length for each, or one for all.` };
   if ([...i.points, ...(i.service?.points ?? [])].some((p) => p.atFt * 12 > end + 1e-6)) return { refused: "A load is past the member's end." };
-  if (!i.steadyPlf && !i.patternPlf && !i.points.length) return { refused: "There is no load to check." };
+  if (!i.steadyPlf && !i.patternPlf && !i.points.length && !framed.patternPoints?.length && !framed.strips?.length) return { refused: "There is no load to check." };
 
   const m: CfsMaterial = { fyKsi: i.fyKsi, fuKsi: i.fuKsi };
   const { count } = i;
   const list = new CheckList(i.method);
-  const placings = (l: { steadyPlf: number; patternPlf: number; points: { atFt: number; loadLb: number }[] }, ei: number): BeamResult[] => {
-    const points: BeamPoint[] = l.points.map((p) => ({ at: p.atFt * 12, load: p.loadLb / 1000 / count }));
-    const all = l.patternPlf > 0 ? 2 ** lengths.length : 1;
-    return Array.from({ length: all }, (_, bits) => solveBeam(breaks, supports, lengths.map((_l, n) => (l.steadyPlf + ((bits >> n) & 1 ? l.patternPlf : 0)) / 12000 / count), points, ei)).filter((r) => r !== null);
-  };
-  const runs = placings(i, 1);
+  const placings = (l: CfsPlacedLoad, ei: number): BeamResult[] => placeLoads(breaks, supports, l, ei, count);
+  const runs = placings({ ...i, patternPoints: framed.patternPoints, strips: framed.strips }, 1);
   if (!runs.length) return { refused: "The member can move freely as described." };
   const stations = runs.flatMap((r) => r.stations);
   const sag = most(stations, (s) => s.moment);
@@ -115,7 +168,7 @@ export function checkCfsSpans(i: z.output<typeof cfsSpansSchema>): CfsSpansResul
     const N = bearing[n] ?? 0;
     const name = `support ${n + 1}`;
     const P = Math.max(0, ...runs.map((r) => r.reactions[n] ?? 0));
-    if (P > 0) {
+    if (P > 0 && !framed.hung?.[n]) {
       // An end within 1.5 of the flat web counts as an end, whatever hangs past it (G5).
       const interior = Math.min(x, end - x) - N / 2 > 1.5 * flat;
       const web = webCrippling(shape, m, N, interior ? "interior-one-flange" : "end-one-flange", hole ? { hole, ...(interior ? { holeClearIn: hole.supportClearIn } : {}) } : {});
@@ -127,7 +180,7 @@ export function checkCfsSpans(i: z.output<typeof cfsSpansSchema>): CfsSpansResul
       }
     }
     const up = Math.max(0, ...runs.map((r) => -(r.reactions[n] ?? 0))) * 1000 * count;
-    if (up > 0.5) {
+    if (up > 0.5 && !framed.upliftElsewhere) {
       if (i.holdDown) list.sum(`support_${n + 1}_uplift`, `Uplift, ${name}`, up, i.holdDown.availableLb, "J4", `as stated by ${i.holdDown.source}`, "lbf");
       else list.open(`support_${n + 1}_uplift`, `Uplift, ${name}`, "The member pulls up here. State what holds it down.", "J4", up);
     }
@@ -136,10 +189,11 @@ export function checkCfsSpans(i: z.output<typeof cfsSpansSchema>): CfsSpansResul
   let deflectionIn: number | null = null;
   if (i.service) {
     const s = i.service;
-    const trial = placings(s, 1);
+    const served = { ...s, patternPoints: framed.servicePatternPoints, strips: framed.serviceStrips };
+    const trial = placings(served, 1);
     // The least effective section anywhere serves for the whole length, which overstates the movement.
     const inertia = serviceInertia(shape, most(trial.flatMap((r) => r.stations), (p) => Math.abs(p.moment)), hole);
-    const moved = placings(s, CFS_E * inertia);
+    const moved = placings(served, CFS_E * inertia);
     let worst = { ratio: 0, sag: 0, limit: 1 };
     lengths.forEach((l, n) => {
       const [a, b] = [breaks[n] ?? 0, breaks[n + 1] ?? 0];
