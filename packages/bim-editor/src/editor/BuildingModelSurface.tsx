@@ -18,7 +18,7 @@ import TableProperties from 'lucide-react/icons/table-properties'
 import Wind from 'lucide-react/icons/wind'
 import X from 'lucide-react/icons/x'
 import ArrowLeft from 'lucide-react/icons/arrow-left'
-import { AUTO_TAG_CATEGORIES, ORGANIZATION_ZONE, VIEW_CATEGORY_LABELS, activeCategoryRegistry, elementCategoryChain, elementViewCategory, elementsOfKind, planAutoTags, planReferenceViews, portInfo, resolveViewProps, runLabel, siteOf, siteOriginFromElement, type CategoryId, type RunFitting, type RunSegment, SYSTEM_KINDS, disciplineLabel, displayContextOf, documentIndex, type Aabb3, normalizeLevelName, organizationOf, sheetDependsOn, sheetViewports, type Actor, type DisplayContext, type GroupVisibility, type ModelState, type PartInstance, type PartTypeDefinition, type SectionCut, type Sheet, type Vec2, type ViewCategory, type ViewElement, type ViewPropsPatch, originPointPosition, viewFloorMm, viewModelLevel, canonicalViewLevel, modelLevels, viewRotationDeg, type OriginPoint, diagramKindLabel, type StoredDiagramKind, type ScheduleCategory, type ElementId, type WorkFrame, asElementId, type AuthorRef, type BranchRef, parseBranchModelId, type SubmittalCommand, matchingPlanCrop, projectParametersOf } from '@permitzip/bim-kernel'
+import { AUTO_TAG_CATEGORIES, ORGANIZATION_ZONE, VIEW_CATEGORY_LABELS, activeCategoryRegistry, elementCategoryChain, elementViewCategory, elementsOfKind, planAutoTags, planReferenceViews, portInfo, resolveViewProps, runLabel, siteOf, siteOriginFromElement, type CategoryId, type RunFitting, type RunSegment, SYSTEM_KINDS, disciplineLabel, displayContextOf, documentIndex, type Aabb3, normalizeLevelName, organizationOf, sheetDependsOn, sheetViewports, type Actor, type DisplayContext, type GroupVisibility, type ModelState, type PartInstance, type PartTypeDefinition, type SectionCut, type Sheet, type Vec2, type ViewCategory, type ViewElement, type ViewPropsPatch, originPointPosition, viewFloorMm, viewModelLevel, canonicalViewLevel, modelLevels, viewRotationDeg, type OriginPoint, diagramKindLabel, type StoredDiagramKind, type ScheduleCategory, type ElementId, type WorkFrame, asElementId, type AuthorRef, type BranchRef, parseBranchModelId, type SubmittalCommand, matchingPlanCrop, projectParametersOf, titleBlocksInUse } from '@permitzip/bim-kernel'
 import { siteContextImportCommand } from './lighting/site-context-import-command'
 import { useModelLamps } from './lighting/use-model-lamps'
 import { useViewLight } from './lighting/use-view-light'
@@ -938,8 +938,6 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     return resolveViewProps(model.elements, openView).props.atmosphere
   }, [model, openView])
   const viewLight = useViewLight(viewer, openView?.id, openViewAtmosphere)
-  // Read once a light that shows lamps is on.
-  useModelLamps(viewer, model, viewLight.value.preset !== 'no_shadows')
   const sheetImages = useSheetImagesFrom(host.data.sheetImages, projectId, documentsModel, host.data.drawingFiles)
   const [figureDialog, setFigureDialog] = useState<'chart' | 'picture' | 'pdf' | null>(null)
   const [contentLibraryDialog, setContentLibraryDialog] = useState(false)
@@ -1525,6 +1523,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     viewer,
     me: actor,
     view: live3dOpen && openView?.viewType === 'three_d' ? openView : null,
+    views: index?.views,
     ready: live3dOpen && model !== null,
     showModel: useCallback(() => openItem({ kind: 'model', mode: '3d' }), [openItem]),
     session: live?.walks ?? null,
@@ -1542,6 +1541,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       router.replace(`${pathname}${rest.size > 0 ? `?${rest.toString()}` : ''}`)
     }, [router, pathname, searchParams]),
   })
+  // Read once a light that shows lamps is on, or a game, which can bring its own light.
+  useModelLamps(viewer, model, viewLight.value.preset !== 'no_shadows' || walk.games.on !== null)
   const invite = useGuestLink(host.data.guestLink, pageBranch, openView?.viewType === 'three_d' ? openView.id : null)
   const meetLink = () => {
     const query = new URLSearchParams(pageBranch ? { branch: pageBranch, meet: '1' } : { meet: '1' })
@@ -5409,7 +5410,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
               onUseArchitectLevels={() => setLevelRequest('architect')}
             />
           )}
-          <WalkShell walk={walk} views={index?.views} shown={live3dOpen} units={unitSystem} link={meetLink} invite={invite} assistant={{ projectId: assistantProjectId, modelId: authorityModelId ?? '' }} />
+          <WalkShell walk={walk} shown={live3dOpen} units={unitSystem} link={meetLink} invite={invite} assistant={{ projectId: assistantProjectId, modelId: authorityModelId ?? '' }} />
           {!gameWalking && toolHint && !dragHint && !blocker && (
             <ToolHintBar text={toolHint} tone={toolHint === refusal ? 'warning' : 'info'} style={propertiesOpen ? { right: propertiesWidth + 24 } : undefined} />
           )}
@@ -6210,6 +6211,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
         <SheetDialog
           sheet={request.kind === 'edit_sheet' ? request.sheet : null}
           suggestedNumber={nextSheetNumber(index?.sheets ?? [])}
+          titleBlocksInUse={titleBlocksInUse(index?.sheets ?? [])}
           projectValues={model ? projectParametersOf(model).values : undefined}
           onProjectInfo={() => setProjectInfoOpen(true)}
           onCancel={() => setRequest(null)}
@@ -6521,8 +6523,8 @@ function DeleteViewConfirm({ view, model, onCancel, onDelete }: { view: ViewElem
   const placedOn = useMemo(() => {
     if (!model) return null
     const index = documentIndex(model)
-    const vp = index.viewportByView.get(view.id)
-    return vp ? index.sheets.find((s) => s.id === vp.sheetId)?.number ?? 'a sheet' : null
+    const numbers = (index.placementsByView.get(view.id) ?? []).map((vp) => index.sheets.find((s) => s.id === vp.sheetId)?.number ?? 'a sheet')
+    return numbers.length > 0 ? numbers.join(', ') : null
   }, [model, view.id])
   return (
     <DeleteDialog
