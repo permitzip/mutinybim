@@ -845,9 +845,9 @@ function tagValueProof(model: ModelState, view: ViewElement, labels: readonly Pr
 /** A list schedule as laid out on paper (v1 or v2): its evaluated rows and the cells' places; null for form schedules. */
 function scheduleLayout(model: ModelState, view: ViewElement): ScheduleTable | null {
   try {
-    if (view.props?.schedule) return scheduleTable(model, view.props.schedule);
+    if (view.props?.schedule) return scheduleTable(model, view.props.schedule, { phase: view.props });
     if (view.props?.scheduleV2) {
-      const paper = scheduleV2Paper(model, view.props.scheduleV2);
+      const paper = scheduleV2Paper(model, view.props.scheduleV2, undefined, { phase: view.props });
       return paper.kind === "list" ? paper.table : null;
     }
   } catch {
