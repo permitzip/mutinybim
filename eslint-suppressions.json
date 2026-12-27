@@ -33,14 +33,6 @@
       "count": 1
     }
   },
-  "packages/bim-cad/src/export-cad.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 8
-    },
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
   "packages/bim-cad/src/read-pdf.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
