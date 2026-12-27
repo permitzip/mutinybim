@@ -23,6 +23,7 @@ import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import type { ScriptStageAtRow } from "./slice";
 import { billOfMaterialsRead } from "./kit-bill-of-materials";
 import { assetRegisterRead } from "./kit-asset-register";
+import { installStatusKit } from "./kit-install-status";
 import { onWorking, sliceOf, workingSlice } from "./working";
 
 export interface ScheduleStageSummary {
@@ -274,6 +275,26 @@ export const schedule = {
    * `summary` says what share of rows lacks it. Stored values it can't read are in `problems`.
    */
   assetRegister: assetRegisterRead,
+
+  /**
+   * Record elements installed or inspected on a day (#2291), or with `replace: true` back to not started. Each step
+   * keeps its own day and recorder, so recording the inspection keeps the install. A step already recorded with
+   * another day or name is refused unless `replace: true`; an inspection needs the install and can't predate it.
+   */
+  setInstallStatus: installStatusKit.setInstallStatus,
+
+  /** Each element's recorded installed status (`not_started`, `installed`, `inspected`), as of `on` when given, with each step's day and recorder. */
+  installStatus: installStatusKit.installStatus,
+
+  /**
+   * Progress against the 4D plan on a day: per stage what the plan has done by then against what site recorded,
+   * by count and by measured quantity, the stage's recorded percent beside it (and whether they disagree), and the
+   * late elements. Steps recorded after the day don't count. Needs `reads: { all: true }`.
+   */
+  progress: installStatusKit.progress,
+
+  /** A live progress block: pass `template` and `options` to `documents.placeCalcBlock`. It stores only the day (and stages, threshold) and reads the model on every draw. */
+  progressBlock: installStatusKit.progressBlock,
 
   /** Read-only preview of cascading date shifts across downstream dependents without editing the model. */
   previewCascadeShift(ctx: ScriptContext, stageId: string, deltaDays: number): CascadeShiftPreview {
