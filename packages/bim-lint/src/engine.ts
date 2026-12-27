@@ -1,4 +1,4 @@
-import { hostState, isPartMount, sizeWidth, segmentOuterDiameterMm, END_INVERT_KEY, START_INVERT_KEY, isMemberPort, documentIndex, elementCount, elementValues, evaluateDiagram, lengthText, levelElevationOf, loadPointPosition, organizationOf, phasesCoexist, recordsOfKinds, timedSteps, timedWork, unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { partMountState, isPartMount, sizeWidth, segmentOuterDiameterMm, END_INVERT_KEY, START_INVERT_KEY, isMemberPort, documentIndex, elementCount, elementValues, evaluateDiagram, lengthText, levelElevationOf, loadPointPosition, organizationOf, phasesCoexist, recordsOfKinds, timedSteps, timedWork, unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { withDefaultModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { REACH_ZONE_RULES } from "./clearance-reach";
 import { verticalSpan, aabbOverlap, growAabb, p3, unionAabb, type Aabb } from "./geometry/convex";
@@ -794,7 +794,7 @@ export class LintEngine {
 
   private context(model: ModelState, state: IndexState, opts: LintRunOptions, settlers: (obstacle: BimElement) => readonly RuleDef[], found: Map<string, Finding>, changed: ReadonlySet<string>, pairsFrom: ReadonlySet<string> | null, changedKinds?: ReadonlySet<string>): RuleContext {
     const seatedOn = (el: BimElement | undefined, id: string): boolean =>
-      el?.kind === "part" && isPartMount(el.host) && el.host.elementId === id && hostState(model, el).status === "seated";
+      el?.kind === "part" && isPartMount(el.host) && el.host.elementId === id && partMountState(model, el)?.status === "seated";
     const elements: Elements = model.elements;
     const neighbourCache = new Map<string, Set<string>>();
     const near = (id: string): Set<string> => {

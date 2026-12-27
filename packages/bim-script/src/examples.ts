@@ -139,6 +139,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "psychrometric-chart", title: "Psychrometric charts",
     builds: "An air handler's process (return, outdoor, mixed, off the coil, supply) placed from dry bulb and wet bulb, and a day of room and supply air placed from relative humidity and dew point, both with charts.create on the mechanical add-on's psychrometric axes with a 60% relative humidity limit that follows its curve. Places both on M-601 and reads the humidity ratios back with charts.values. The states are typed, so both print TYPED VALUES.",
     topics: ["psychrometric chart", "psychrometrics", "air states", "humidity", "relative humidity", "wet bulb", "dew point", "humidity ratio", "coil process", "mixed air", "supply air", "comfort limit", "charts.create", "charts.spaces", "charts.table", "charts.values"] },
+  { name: "cooling-load-chart", title: "Cooling load by hour", fixture: "showcase",
+    builds: "Finds a unit's rooms in charts.sources and draws their cooling load through the design day they peak on: sensible and latent stacked with the peak marked, then one line per room. Both read mech.cooling_hours, the built-in quick estimate, so they follow the walls, windows and schedules. Places both on M-602 and reads the peaks back with charts.values.",
+    topics: ["cooling load", "hourly load", "load profile", "design day", "peak hour", "block load", "coincident peak", "room loads", "chart", "graph", "stacked area", "charts.create", "charts.sources", "charts.values", "mech.cooling_hours"] },
   { name: "air-terminal-design-airflow", title: "Air terminal design airflow",
     builds: "Saves a 6x6 ceiling exhaust grille drawn without an airflow parameter, connects three with mechanical.connectDiffusers, then uses mechanical.setTerminalAirflow to give each already connected grille 50 CFM and sizes the ERV exhaust run from their combined 150 CFM.",
     topics: ["air terminal", "grille", "exhaust grille", "diffuser", "design airflow", "cfm", "mechanical.airflow", "connectDiffusers", "setTerminalAirflow", "already connected", "bath exhaust", "ERV", "airflow parameter", "flow propagation", "sizeDucts", "mep.air_terminal"] },
@@ -697,6 +700,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Mount a reader on a native point component",
     builds: "Move a point component with its card reader using equipment.place and onPointComponent.",
     topics: ["onPointComponent", "point component", "hosted device", "card reader", "equipment.place", "move host"],
+  },
+  {
+    name: "track-supply",
+    title: "Supply two track heads through their rail",
+    builds: "Circuit one powered rail and report the 100 VA contributed by two mounted heads.",
+    topics: ["supply from host", "powered rail", "track lighting", "track head", "inherited circuit", "host supply", "supplyFromHost", "uncircuited"],
   },
   {
     name: "bollard-reader",
@@ -2516,8 +2525,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "roof-opening",
     title: "Typed roof with a courtyard and a curb opening",
-    builds: "Draws a sloping roof with a courtyard through it, cuts an opening for a rooftop curb with building.roofOpening, and changes the roof's assembly from R1 to R2. Both openings stay.",
-    topics: ["roof opening", "roof holes", "roof penetration", "duct through roof", "pipe through roof", "curb through roof", "skylight", "roof hatch", "gable roof", "sloped roof", "cut roof", "roof type", "assembly", "courtyard", "retype a roof", "architecture", "building.roofOpening", "building.roofType", "building.setType"],
+    builds: "Draws a sloping roof with a courtyard through it, cuts an opening for a rooftop curb and an L-shaped chase with building.roofOpening, closes a wrong cut with building.removeOpening, and changes the roof's assembly from R1 to R2. The three openings stay.",
+    topics: ["roof opening", "roof holes", "roof penetration", "duct through roof", "pipe through roof", "curb through roof", "skylight", "roof hatch", "gable roof", "sloped roof", "cut roof", "roof type", "assembly", "courtyard", "retype a roof", "architecture", "building.roofOpening", "building.removeOpening", "building.roofType", "building.setType", "close opening", "L-shaped opening"],
   },
   {
     name: "skylight-energy",

@@ -44,7 +44,7 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Measure rules | 1 |
 | Network adapters | 1 |
 | Pack reads | 24 |
-| Parameter sets | 6 |
+| Parameter sets | 7 |
 | Position policies | 1 |
 | Preview calculations | 1 |
 | Proposers | 1 |
@@ -125,7 +125,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Calculations | 22 |
 | Catalog record types | 3 |
 | Chart coordinate spaces | 1 |
-| Chart data sources | 1 |
+| Chart data sources | 2 |
 | Clearance purposes | 1 |
 | Code provision sets | 1 |
 | Commands | 10 |
