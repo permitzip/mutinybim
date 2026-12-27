@@ -23,6 +23,7 @@ import {
   referenceSurfaceContacts,
   ROUTING_ZONE_KINDS,
   buildHistoryGraph,
+  changesBetween,
   collapseHistoryRows,
   compareRegisters,
   type CompareRegistersSpec,
@@ -693,6 +694,16 @@ export function evaluateClashes(
   return finish(clashSteps(model, options, touchedIds, input, linkedSources));
 }
 
+/** One index for many checks of a model and its trial copies, all with the same options but for `ids`. It follows each copy's own changes. */
+export interface TrialClashIndex {
+  at?: { readonly engine: LintEngine; readonly model: ModelState };
+}
+
+/** `evaluateClashes` on one of many trial copies. Only what differs from the copy checked before is indexed again. */
+export function evaluateTrialClashes(model: ModelState, options: RawClashReportOptions, trials: TrialClashIndex): readonly Finding[] {
+  return finish(scopedClashSteps(model, options, [], undefined, undefined, undefined, undefined, undefined, undefined, trials));
+}
+
 /** Lets the check of one state of a model take what it can from the index of the state checked just before it. */
 export interface ClashIndexReuse {
   /** Every record that differs between the two states. */
@@ -726,6 +737,7 @@ function* scopedClashSteps(
   belowThreshold?: Set<string>,
   checked?: Set<string>,
   reuse?: ClashIndexReuse,
+  trials?: TrialClashIndex,
 ): Steps<readonly Finding[]> {
   const scope: ClashScope = options.scope ?? "all";
   const ids =
@@ -795,13 +807,19 @@ function* scopedClashSteps(
   }
   const reviews = REVIEWS_ON_REQUEST.filter((rule) => rules ? rules.has(rule.id) : only?.includes(rule.id));
   const fixed = reviews.length ? [...activeLintRules().filter((rule) => !rules || rules.has(rule.id)), ...reviews] : null;
-  const engine = new LintEngine(fixed);
+  const standing = trials?.at;
+  const engine = standing?.engine ?? new LintEngine(fixed);
   // Findings of other types are dropped below, so their rules don't run: one of them draws every sheet.
   const running = rules
     ? (fixed ?? withDefaultModelStatePacks(model, activeLintRules)).map((rule) => rule.id).filter((id) => rules.has(id) && (!only || only.includes(id)))
     : only;
   yield;
-  yield* engine.buildSteps(model, linkedIndexes, reuse?.last && { engine: reuse.last, changedIds: reuse.changedIds });
+  if (trials && standing) {
+    // Kept again only once it has moved: one stopped on the way stands on neither model.
+    delete trials.at;
+    engine.advance(model, changesBetween(standing.model.elements, model.elements).map(({ id }) => id));
+  } else yield* engine.buildSteps(model, linkedIndexes, reuse?.last && { engine: reuse.last, changedIds: reuse.changedIds });
+  if (trials) trials.at = { engine, model };
   if (reuse) reuse.last = engine;
   // A level or zone read can be complete for that area alone. A rule that reads the whole model must not take it for the whole.
   const coverage = { partial: !!options.partialModel || (!!slice && (!slice.complete || slice.areaOnly === true)) };
