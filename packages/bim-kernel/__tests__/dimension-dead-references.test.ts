@@ -37,6 +37,17 @@ it("refuses a plan side of an element that has none, and lists the points it has
   expect(refused(model(), dimension("plan", [{ elementId: "line", anchor: "start", index: 7 }, null]))).toBe("That line has 2 points, so it has no point 7. Points count from 0.");
 });
 
+it("checks indexed drawing anchors exactly where the resolver uses the index", () => {
+  const m = model();
+  for (const anchor of ["insertion", "edge_left", "edge_minx"] as const) {
+    expect(refused(m, dimension("plan", [{ elementId: "line", anchor, index: 7 }, null]))).toMatch(/no point 7/);
+    expect(refused(m, dimension("plan", [{ elementId: "line", anchor, index: 1 }, null]))).toBeNull();
+  }
+  for (const anchor of ["end", "center", "mid"] as const) {
+    expect(refused(m, dimension("plan", [{ elementId: "line", anchor, index: 7 }, null]))).toBeNull();
+  }
+});
+
 it("takes every point the element has", () => {
   const good: AnchorRef[] = [{ elementId: "w", anchor: "start" }, { elementId: "w", anchor: "edge_left" }, { elementId: "c", anchor: "edge_maxx" }, { elementId: "c", anchor: "center" }, { elementId: "line", anchor: "start", index: 1 }, { elementId: "line", anchor: "end" }];
   for (const ref of good) expect([ref, refused(model(), dimension("plan", [ref, null]))]).toEqual([ref, null]);
@@ -57,6 +68,9 @@ it("still draws a stored dimension with a dead reference, and lets it change", (
   if (item?.kind !== "drawing_item" || !item.dim) throw new Error("no dimension");
   const change = (refs: NonNullable<typeof item.dim>["refs"]): Command => ({ type: "update_drawing_item", itemId: "d", dim: { ...item.dim!, offsetMm: 20, ...(refs ? { refs } : {}) } });
   expect(refused(m, change(item.dim.refs))).toBeNull();
+  const dead = { elementId: "L1", anchor: "center" } as const;
+  expect(refused(m, change([dead, dead]))).toMatch(/can't follow a level yet/);
+  expect(refused(m, change([null, dead]))).toMatch(/can't follow a level yet/);
   // A different dead reference is new, so it is refused.
   expect(refused(m, change([{ elementId: "L1", anchor: "mid" }, { elementId: "w", anchor: "end" }]))).toMatch(/can't follow a level yet/);
 });

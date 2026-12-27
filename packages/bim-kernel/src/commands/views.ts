@@ -24,6 +24,7 @@ import { SCHEDULE_AUTO_COUNT_FEATURE } from "../schedules/definition";
 import { SCHEDULES_LIST_FILTERS_FEATURE, isListFilter, listFilterValues, singleFilterValue } from "../schedules/filter-list";
 import { SCHEDULE_FOOTER_NOTE_MAX_LENGTH, SCHEDULE_FOOTER_NOTES_MAX_ITEMS } from "../schedules/engine/steps";
 import {
+  CUT_FILLS,
   CUT_PATTERNS,
   DEFAULT_CUT_HEIGHT_MM,
   DEFAULT_RCP_CUT_HEIGHT_MM,
@@ -50,6 +51,7 @@ import {
   VIEW_FLOOR_UNDERLAY_FEATURE,
   VIEW_SITE_IMAGERY_FEATURE,
   VIEW_3D_ANNOTATIONS_FEATURE,
+  VIEW_CUT_FILL_FEATURE,
   VIEW_GRID_HEADS_FEATURE,
   VIEW_HIDDEN_ELEMENTS_FEATURE,
   VIEW_PROFILE_FEATURE,
@@ -105,7 +107,7 @@ import { normalizeWorkingAngleDeg } from "../work-frame";
 import { noteLabel, richTextNoteSchema } from "../annotation/rich-text";
 import { executeTextNoteCommand, isTextNoteCommand, textNoteCommandSchemas } from "../annotation/text-note-commands";
 import { DOCUMENT_FIELDS, documentFieldValue, propValue } from "../document-fields";
-import { anchorsOn, BOX_EDGE_ANCHORS, dimensionPointRange, dimSpecSchema, tagSpecNeedsMaskLeaderPeers, tagSpecSchema, tagStyleCategoryOf, type DimSpec, type TagSpec } from "../annotation/annotations";
+import { ANCHORS, canFollowAnchor, BOX_EDGE_ANCHORS, dimensionPointRange, dimSpecSchema, tagSpecNeedsMaskLeaderPeers, tagSpecSchema, tagStyleCategoryOf, type AnchorRef, type DimSpec, type TagSpec } from "../annotation/annotations";
 import { DRAFTING_COMPONENT_OPTIONS_FEATURE, componentFormOf, componentOptionProblems } from "../annotation/component-forms";
 import { DRAFTING_CAD_STANDARDS_FEATURE, DRAFTING_CALLOUTS_FEATURE, DRAFTING_LINE_COLOUR_FEATURE, DRAFTING_CATEGORIES, battSpecSchema, componentPlacementSchema, detailComponent, detailPointRange, lineStyleSchema, regionFillNeedsCadStandards, regionFillSchema } from "../annotation/detailing";
 import { carryOrganization, organizationOf, viewOrganizationProblem } from "../organization/model";
@@ -468,6 +470,7 @@ const viewPropsPatchObject = z
     /** Visibility/Graphics per category. Replaces the whole setting; {} clears it. */
     categoryOverrides: z.record(categoryIdSchema, categoryOverrideSchema).refine((o) => Object.keys(o).length <= MAX_CATEGORY_OVERRIDES, `A view can set at most ${MAX_CATEGORY_OVERRIDES} categories.`),
     cutPattern: z.enum(CUT_PATTERNS),
+    cutFill: z.enum(CUT_FILLS),
     section: sectionSchema,
     profile: profileViewSpecSchema,
     chart: chartDefinitionSchema,
@@ -538,6 +541,8 @@ function checkGridHeadsPatch(gridHeads: unknown, viewId: string): void {
   if (gridHeads !== undefined && !peerReads(VIEW_GRID_HEADS_FEATURE)) fail(GRID_HEADS_UNREAD, [viewId]);
 }
 
+const CUT_FILL_UNREAD = "Cut fills by material can't be saved yet: the model server, or another page open on this model, is an older version. Try again once it is updated.";
+
 const LIST_FILTERS_UNREAD = "Schedule filters with several values can't be saved yet: the model server, or another page open on this model, is an older version. Try again once it is updated.";
 
 /** What a 3D view holds for a walk, and the peers that can store it. */
@@ -572,6 +577,7 @@ export function documentRestoreRefusal(restored: BimElement, current: BimElement
   if (restored.props?.gridHeads && !peersReadStoredFeature(VIEW_GRID_HEADS_FEATURE)) {
     if (!existing?.gridHeads || canonicalJson(existing.gridHeads) !== canonicalJson(restored.props.gridHeads)) return GRID_HEADS_UNREAD;
   }
+  if (restored.props?.cutFill !== undefined && restored.props.cutFill !== existing?.cutFill && !peersReadStoredFeature(VIEW_CUT_FILL_FEATURE)) return CUT_FILL_UNREAD;
   if (restored.kind === "view" && restored.viewType === "chart" && !peersReadStoredFeature(VIEW_CHART_FEATURE)) {
     const previous = current?.kind === "view" && !current.deleted ? current.props?.chart : undefined;
     if (!previous || canonicalJson(previous) !== canonicalJson(restored.props?.chart)) return CHARTS_UNREAD;
@@ -590,6 +596,7 @@ export function documentRestoreRefusal(restored: BimElement, current: BimElement
 /** Every key the kernel doesn't name must be a view graphics row's record in force, saved as that row allows on this view. */
 function checkViewGraphicsPatch(viewType: ViewElement["viewType"], patch: Readonly<Record<string, unknown>> | undefined, viewId: string): void {
   checkGridHeadsPatch(patch?.gridHeads, viewId);
+  if (patch?.cutFill !== undefined && !peerReads(VIEW_CUT_FILL_FEATURE)) fail(CUT_FILL_UNREAD, [viewId]);
   for (const [key, value] of Object.entries(patch ?? {})) {
     if (KERNEL_VIEW_PROP_KEYS.has(key) || value === undefined) continue;
     const refusal = viewGraphicsHintsRefusal(key, value, viewType);
@@ -1889,9 +1896,12 @@ function checkDimStored(itemId: string, dim: DimSpec | undefined): void {
 
 /** References an annotation names must exist: model elements, or drawing items in the same view. */
 function checkReferences(reader: TrackedReader, ownerId: string, itemId: string, dim: DimSpec | undefined, tag: TagSpec | undefined, stored?: DimSpec): void {
-  // A reference the dimension already had is kept as it is, even if it lost its element: the rest of the dimension can still change.
-  const had = (stored?.refs ?? []).filter((r) => r !== null);
-  const refs = (dim?.refs ?? []).filter((r) => r !== null).filter((r) => !had.some((h) => h.elementId === r.elementId && h.anchor === r.anchor && h.index === r.index));
+  // Only the same end keeps its old reference. Copying an orphan to a new end would create another orphan.
+  const refs = (dim?.refs ?? []).filter((ref, index): ref is AnchorRef => {
+    if (!ref) return false;
+    const old = stored?.refs?.[index];
+    return !old || old.elementId !== ref.elementId || old.anchor !== ref.anchor || old.index !== ref.index;
+  });
   const ids = [...refs.map((r) => r.elementId), ...(tag ? [tag.elementId] : [])];
   for (const ref of ids) {
     // A linked model's element is outside the model: the dimension keeps its point and follows it while the link is loaded.
@@ -1906,9 +1916,10 @@ function checkReferences(reader: TrackedReader, ownerId: string, itemId: string,
   }
   for (const ref of refs) {
     if (parseLinkedElementKey(ref.elementId)) continue;
-    const points = anchorsOn(reader.model, ref.elementId);
     const el = reader.model.elements[ref.elementId];
-    if (!el || (points.includes(ref.anchor) && !(el.kind === "drawing_item" && ref.anchor === "start" && (ref.index ?? 0) >= el.points.length))) continue;
+    if (!el || canFollowAnchor(reader.model, ref)) continue;
+    // Only enumerate the alternatives when composing the refusal.
+    const points = ANCHORS.filter((anchor) => canFollowAnchor(reader.model, { elementId: ref.elementId, anchor }));
     const what = el.kind.replace(/_/g, " ");
     fail(
       points.length === 0
