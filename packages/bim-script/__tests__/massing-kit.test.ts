@@ -7,7 +7,7 @@
  * option, and reports the fit in a parcel's zoning envelope without trimming.
  * `civil.massingFit` checks an option drawn by hand the same way.
  */
-import { DEFAULT_SETTINGS, gatedRecordFeatures, insetPlanOutline, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type Command, gatedRecordFeatures, insetPlanOutline, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { PackSet, bindModelPacks } from "@permitzip/bim-pack";
 import { CIVIL_PACK } from "@permitzip/bim-pack-civil";
 import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
@@ -23,10 +23,15 @@ const FEATURES = [...new Set([...Object.values(PROTOCOL_FEATURES), ...gatedRecor
 type Ctx = Parameters<Parameters<typeof defineScript>[0]["run"]>[0];
 
 let n = 0;
-async function run(body: (ctx: Ctx) => void, reads: Parameters<typeof defineScript>[0]["reads"] = { all: true }) {
+async function run(body: (ctx: Ctx) => void, reads: Parameters<typeof defineScript>[0]["reads"] = { all: true }, seed: readonly Command[] = []) {
   const modelId = `massing-kit-${++n}`;
   bindModelPacks(modelId, set);
-  const start: ModelState = { modelId, revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+  let start: ModelState = { modelId, revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+  for (const command of seed) {
+    const result = withUpgradePolicy(() => true, () => executeCommand(start, command));
+    if (!result.ok) throw new Error(result.error.message);
+    start = result.model;
+  }
   const script = defineScript({ kind: "layout", reads, parameters: {}, run: (ctx) => body(ctx) });
   return await runScript(script, { slice: sliceModel(start, reads, [], FEATURES), values: {}, scriptHash: `sha256:${modelId}`, packs: set });
 }
@@ -141,6 +146,25 @@ describe("massing options in the kit (#2290)", () => {
     expect(sf(got[0]!.grossArea)).toBe(5 * 8_500);
     expect(got[1]).toMatchObject({ envelope: "unknown", fit: null, roofId: null });
     expect(units.in_(got[1]!.height, "ft")).toBeCloseTo(26);
+  });
+
+  it("requires a complete membership check before reusing an option group, even without an envelope", async () => {
+    const seed: Command[] = [
+      { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 },
+      { type: "create_group", groupId: "old", name: "Existing option" },
+      { type: "create_element", elementId: "existing", kind: "slab", levelId: "L1", size: { thicknessMm: 200 },
+        placement: { kind: "area", outline: [{ x: 0, y: 0 }, { x: 4000, y: 0 }, { x: 4000, y: 4000 }, { x: 0, y: 4000 }] } },
+      { type: "assign_elements_to_group", groupId: "old", ids: ["existing"] },
+    ];
+    const stack = (group: string) => (ctx: Ctx) => {
+      building.stackFloors(ctx, { outline: rect(0, 0, 40, 40), level: "L1", group, bands: [{ storeys: 1, use: "office", floorToFloor: ft(12) }] });
+    };
+    const partial: Parameters<typeof defineScript>[0]["reads"] = { levels: true, kinds: ["organization"] };
+    await expect(run(stack("old"), partial, seed)).rejects.toThrow(/needs a complete working model/);
+    await expect(run(stack("old"), { all: true }, seed)).rejects.toThrow(/group "old" already holds 1 element/);
+    const fresh = await run(stack("new"), partial, seed);
+    expect(JSON.stringify(fresh.batches)).toContain('"groupId":"new"');
+    await expect(run(stack("old"), { all: true }, seed.slice(0, 2))).resolves.toHaveProperty("batches");
   });
 
   it("refuses a self-crossing outline, a too-deep inset and a group that already holds an option, before writing", async () => {

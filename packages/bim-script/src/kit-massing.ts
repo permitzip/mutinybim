@@ -8,7 +8,7 @@ import type { PlanPoint } from "./kit-building";
 import type { CivilYieldStudySpec } from "./kit-civil";
 import { levelOf } from "./levels";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
-import { onWorkingIfAny, withWorkingEdits } from "./working";
+import { onCompleteWorking, onWorkingIfAny, withWorkingEdits } from "./working";
 
 /**
  * Massing options as reviewable scripts (#2290, first slice). `building.stackFloors` turns a plan outline and bands
@@ -271,14 +271,13 @@ export const massing = {
     const level = levelOf(ctx, spec.level, `${FN}: the level`);
 
     // Never add to or replace an option already drawn.
-    const existing = onWorkingIfAny(ctx, (model) => {
-      const el = model.elements[spec.group];
-      if (!el) return null;
-      return { kind: el.kind, members: [...explicitGroupMemberIds(model.elements, spec.group)].length };
-    });
-    if (existing && existing.kind !== "organization") throw new ScriptRunError(`${FN}: "${spec.group}" is a ${existing.kind}, not a group. Pick a new group id.`);
-    if (existing && existing.members > 0) {
-      throw new ScriptRunError(`${FN}: group "${spec.group}" already holds ${existing.members} element${existing.members === 1 ? "" : "s"}. An option goes in a group of its own: pick a new group id, or delete what is there first.`);
+    const existing = onWorkingIfAny(ctx, (model) => model.elements[spec.group]?.kind);
+    if (existing && existing !== "organization") throw new ScriptRunError(`${FN}: "${spec.group}" is a ${existing}, not a group. Pick a new group id.`);
+    if (existing) {
+      // The group record can be in the script slice without its slabs.
+      // Only reuse a group once we can rule out members elsewhere.
+      const count = onCompleteWorking(ctx, FN, (model) => [...explicitGroupMemberIds(model.elements, spec.group)].length);
+      if (count > 0) throw new ScriptRunError(`${FN}: group "${spec.group}" already holds ${count} element${count === 1 ? "" : "s"}. An option goes in a group of its own: pick a new group id, or delete what is there first.`);
     }
     const highest = baseMm + bands.reduce((height, band) => height + band.storeys * band.floorToFloorMm, 0)
       - (spec.roof === false ? bands[bands.length - 1]?.floorToFloorMm ?? 0 : 0);
