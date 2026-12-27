@@ -6500,7 +6500,7 @@ export default defineScript({
     summary: "Verify saved options in a tender order. Declare reads.orderedVariants with a base pin, order of up to 12 choices and selected ids. Select none or consecutive choices from the start. Give each pin a lineageId, versionId and revision. The host checks each selected copy against its saved head and the previous saved revision. Returns verified_prefix for review only, or not_reviewed with a reason. No pricing, edits or merges. Replace sample pins with saved versions.",
     signature: "orderedVariants(ctx: ScriptContext): SliceVariantReview",
     example: layout(`    ctx.report("Saved option order", branches.orderedVariants(ctx));`, `{ orderedVariants: { base: { lineageId: "main", versionId: "base", revision: 20 }, order: [{ id: "A", saved: { lineageId: "glazing", versionId: "saved-a", revision: 21 } }], selected: ["A"] } }`),
-    searchPhrases: ["check saved variant order", "verify tender deductions", "ordered design options"],
+    searchPhrases: ["check saved variant order", "verify tender deductions", "ordered design options", "option sequence"],
     topics: ["ordered variants", "tender", "saved copies", "prefix", "branches"],
   },
   {

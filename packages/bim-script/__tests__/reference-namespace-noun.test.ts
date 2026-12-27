@@ -21,6 +21,10 @@ describe("search: a namespace's own name finds its functions", () => {
     expect(names(query, all.length).sort()).toEqual(all.sort());
   });
 
+  it.each(["option sequence", "ordered saved variants", "saved option order"])("finds the saved choice review for %s", (query) => {
+    expect(names(query, 3)).toContain("branches.orderedVariants");
+  });
+
   it("respects short limits and finds every branch action with an explicit wildcard", () => {
     expect(names("branch", 3)).toHaveLength(3);
     expect(names("branches", 3)).toHaveLength(3);
