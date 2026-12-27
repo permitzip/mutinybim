@@ -11,7 +11,7 @@ import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeome
 import type { HighlightLook } from "./adaptive-ink";
 import CameraControls from "camera-controls";
 import { FragmentsModels, type FragmentsModel } from "@thatopen/fragments";
-import { asElementId, cameraPoseHeightMm, type BimElement, DEFAULT_SITE, elementEntries, elementsOfKind, isIdentityMaterialUvTransform, MATERIAL_ID_KEY, recordsOfKinds, partBaseMm, partClearances, partFloorMm, partSweep, placeClearance, resolveElementMaterialUvTransform, resolveElementPlanarReflection, siteOf, type Aabb3, type CameraPath, type CropBox3d, type CropFace, type Flythrough, type DisplayContext, type ElementId, type ModelState, type ParamValue, type PartInstance, type PartTypeElement, type PlacedClearance, type Point3, type RouteJoin, type SampledCameraPose, type StillRenderSpec, type View3dCamera, type ViewAtmosphere, findLevelByName, walkStart, normalizeLevelName, samePoint } from "@permitzip/bim-kernel";
+import { asElementId, cameraPoseHeightMm, type BimElement, DEFAULT_SITE, elementEntries, elementsOfKind, isIdentityMaterialUvTransform, MATERIAL_ID_KEY, recordsOfKinds, partBaseMm, partClearances, partFloorMm, partSweep, placeClearance, resolveElementMaterialUvTransform, resolveElementPlanarReflection, siteOf, type Aabb3, type CameraPath, type CropBox3d, type CropFace, type Flythrough, type DisplayContext, type ElementId, type ModelState, type ParamValue, type PartInstance, type PartTypeElement, type PlacedClearance, type Point3, type RouteJoin, type SampledCameraPose, type StillRenderSpec, type View3dCamera, type ViewAtmosphere, findLevelByName, walkStart, normalizeLevelName, samePoint, unitSystemOf } from "@permitzip/bim-kernel";
 import { atmosphereStateFromView, atmosphereWithLook, viewAtmosphereFromState } from "./view-atmosphere-sync";
 import { reflectSkyLight } from "./ambient-reflection";
 import { RoomLight } from "./room-light";
@@ -4938,6 +4938,9 @@ export class ModelViewer3D {
       parts: this.walkPlay,
       wardrobe: this.avatars.wardrobe,
       elements: () => this.lastAuthored?.view.elements ?? {},
+      units: () => unitSystemOf(this.lastAuthored?.view),
+      near: (x, z, radius) => this.gameWalk.collidersNear(x, z, radius),
+      leaning: (meshes) => this.gameWalk.setLeaning(meshes),
       readingLinks: (ids) => this.walkEffects.readingAt(ids),
       hear: (listener) => this.onWalkUse(listener),
       resetParts: () => {
@@ -5257,7 +5260,7 @@ export class ModelViewer3D {
       this.shadersAhead?.expect();
       this.controls.enabled = false;
       this.gameWalk.setSpeedScale(this.walk.speedScale);
-      this.gameWalk.setClimbable((hit, ray) => this.walkPlay.climbable(hit, ray));
+      this.gameWalk.setClimbable((hit, ray) => this.gameRun?.climbable(hit) ?? this.walkPlay.climbable(hit, ray));
       if (!this.viewSetsEyes()) this.avatars.fitEyes(this.gameWalk);
       this.gameWalk.start(
         this.perspective,

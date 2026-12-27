@@ -8397,6 +8397,53 @@ export interface GameItemSpec {
   readonly at?: GameAt;
   /** While one person carries it, everyone counts as holding it. */
   readonly team?: boolean;
+  /** Hands it takes, in a game with \`carries\`: 0 rides on a belt. Default: one for each place its type is carried by, or else 1. */
+  readonly hands?: number;
+  /** What it weighs, in a game with \`carries\`. Default: what its type says (PartBuilder.load). Unknown, nobody finds it too heavy. */
+  readonly kg?: number;
+}
+export interface GameCarriesSpec {
+  /** Default: 2. */
+  readonly hands?: number;
+  /** Everything together, in kilograms. Default: 23 (50 lb). */
+  readonly kg?: number;
+}
+export interface GameTripsThing {
+  /** Default: the part's mark. */
+  readonly name?: string;
+  /** A placed part, whose type may say what it takes to carry. */
+  readonly part?: string | PlacedPart;
+  readonly hands?: number;
+  readonly kg?: number;
+}
+export interface GameTripsSpec {
+  readonly things: readonly GameTripsThing[];
+  readonly carries?: GameCarriesSpec;
+}
+export interface GameTripsAnswer {
+  /** The names of what goes on each trip. */
+  readonly trips: readonly (readonly string[])[];
+  /** What one person can't carry at all, and why. */
+  readonly never: readonly { readonly name: string; readonly says: string }[];
+  /** Nobody has said what these weigh, so they count as nothing. */
+  readonly weightUnknown: readonly string[];
+}
+export interface GameLeanSpec {
+  /** A placed part whose type leans (PartBuilder.leans). */
+  readonly part: string | PlacedPart;
+  /** How far up the edge is from where its foot stands. */
+  readonly rise: Measure;
+  /** Free floor out from the edge. Default: enough. */
+  readonly room?: Measure;
+}
+export interface GameLeanAnswer {
+  /** It gets someone up there. */
+  readonly reaches: boolean;
+  /** How far out its foot stands, and how far past the edge its top comes. */
+  readonly footMm: number;
+  readonly pastMm: number;
+  /** What is wrong, with both numbers. */
+  readonly problems: readonly { readonly why: "short" | "room"; readonly needsMm: number; readonly hasMm: number; readonly says: string }[];
 }
 export interface GameStepSpec {
   readonly id: string;
@@ -8503,6 +8550,8 @@ export interface GameSpec {
   readonly scoreEach?: boolean;
   readonly roles: readonly GameRoleSpec[];
   readonly items?: readonly GameItemSpec[];
+  /** People hold as many items as their hands and strength allow. \`{}\` is two hands and 23 kg. Default: one item at a time, whatever it is. */
+  readonly carries?: GameCarriesSpec;
   /** When all are done the game is won. */
   readonly objectives?: readonly GameObjectiveSpec[];
   readonly penalties?: readonly GamePenaltySpec[];
