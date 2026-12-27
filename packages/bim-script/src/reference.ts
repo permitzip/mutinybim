@@ -13266,6 +13266,33 @@ export interface CaseworkRuns {
 }
 
 export type LayerSpace = "solid" | "framed" | "cavity";
+/** A board, box or roll a layer is bought in. What one covers and the waste are yours. */
+export interface LayerProductSpec {
+  readonly materialId: string;
+  /** Only layers this thick. Needed when one material comes in two thicknesses. */
+  readonly thickness?: Measure;
+  /** The area one covers, or its width and length. */
+  readonly covers: Measure | { readonly width: Measure; readonly length: Measure };
+  /** Added to the measured area, such as units.of("ratio", 10, "%"). */
+  readonly waste: Measure;
+}
+export interface LayerPackagesSpec {
+  readonly products: readonly LayerProductSpec[];
+  /** Only these elements. Left out: every wall, slab and roof. */
+  readonly elementIds?: readonly string[];
+}
+/** Areas are m2, net of openings, with every layer counted: board on both faces is two layers. */
+export interface LayerPackageTakeoff {
+  readonly packages: readonly {
+    readonly materialId: string; readonly material: string | null; readonly thicknessMm: number; readonly coversM2: number;
+    readonly areaM2: number; readonly wasteM2: number; readonly count: number; readonly spareM2: number; readonly elementIds: readonly string[];
+  }[];
+  /** Products no measured element has a layer of. */
+  readonly unused: readonly { readonly materialId: string; readonly thicknessMm?: number; readonly coversM2: number; readonly wasteRatio: number }[];
+  /** Layers measured that no product covers, framing and air gaps left out. */
+  readonly unordered: readonly { readonly materialId: string; readonly material: string | null; readonly function: string | null; readonly thicknessMm: number; readonly kind: string; readonly areaM2: number }[];
+  readonly notMeasured: readonly { readonly elementId: string; readonly reason: "not_found" | "not_layered" | "no_layer_set" | "unknown_layer_set" | "no_area" | "no_thickness" }[];
+}
 export interface LayerTakeoffLine {
   readonly materialId: string;
   /** The material's name, or null when the model has no such material. */

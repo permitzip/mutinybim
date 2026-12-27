@@ -503,6 +503,13 @@ export default defineScript({
     example: kitExampleSource("layer-takeoff"),
   },
   {
+    name: "cost.layerPackages",
+    summary: "Count the whole boards, boxes or rolls the material layers of walls, slabs and roofs take: gypsum board, sheathing, insulation board, or floor tile where the tile is a layer of the slab. For each product give materialId, covers (an area, or width and length) and waste; add thickness when one material comes in two. The area is cost.layerTakeoff's, net of openings, and each layer counts, so board on both faces is two. Each product is rounded up once for the lot. Nothing is assumed: layers no product covers are in unordered, products nothing uses in unused, elements with no layers in notMeasured. It counts by area. It doesn't lay out sheets, so leave enough waste for narrow or tall walls. To print it on a sheet and have it follow the walls, place the live block: documents.placeCalcBlock(ctx, sheet, \"architecture.layer_packages\", at, { subjectId: wallId, options: { products: \"architecture.gypsum_partition, 2.973, 10\" } }), with products as material, m2 each, waste % and an optional thickness in mm, semicolons between them, and more elements in elementIds with commas between. No prices. Set reads: { all: true }. Edits nothing.",
+    signature: "layerPackages(ctx: ScriptContext, spec: LayerPackagesSpec): LayerPackageTakeoff",
+    topics: ["drywall sheets", "gypsum board count", "plywood sheets", "sheathing count", "insulation boards", "tile boxes", "how many sheets", "4x8", "board order", "waste", "layer quantity", "wall layers", "A-1135"],
+    example: kitExampleSource("layer-packages"),
+  },
+  {
     name: "cost.versionDelta",
     summary: "The quantity change between two saved versions of this model (what changed between issue 1 and issue 2 of a set). Declare reads: { versionDelta: { from, to } } with each version's id or exact name from the Versions panel, earlier first; the host reads the model's history before the script runs, never a full diff. Returns the versions resolved, changedCount, one line per measure and group (+98 ft of 15\" reinforced concrete pipe) with the elements behind it, and the lines' digest. Quantities only: pass lines to cost.priceDelta with your own book. Measured with the model's add-ons in force. Refuses another model's version, a backwards pair, more than 20,000 changed elements or 5,000 lines, and a run loaded with a level or zone, in words.",
     signature: "versionDelta(ctx: ScriptContext, spec?: VersionDeltaSpec): VersionDelta",
