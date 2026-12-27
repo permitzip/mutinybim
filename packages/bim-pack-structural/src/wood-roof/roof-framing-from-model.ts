@@ -38,7 +38,7 @@ export interface PlacedRoofMember extends RoofMember {
   readonly zMax: number;
 }
 
-export interface RoofLoadedArea { readonly facetId: string; readonly loaded: readonly (readonly Vec2[])[]; readonly covered: readonly (readonly Vec2[])[] }
+export interface RoofLoadedArea { readonly hostId: string; readonly facetId: string; readonly loaded: readonly (readonly Vec2[])[]; readonly covered: readonly (readonly Vec2[])[] }
 
 export interface RoofFramingRead {
   readonly framingId: string;
@@ -246,8 +246,8 @@ export function readRoofHost(elements: Elements, ids: readonly string[], valley:
   const cut: RoofFacetInput[] = [];
   const kept: RoofFacetInput[] = [];
   for (const v of seen ?? []) {
-    if (overbuilt && v.roofId === roof.id) { kept.push(v.facet); areas.push({ facetId: v.facet.id, loaded: v.visible, covered: v.covered }); continue; }
-    v.visible.forEach((ring, i) => { const id = `${v.facet.id}${i ? String.fromCharCode(97 + i) : ""}`; cut.push({ ...v.facet, id, outline: ring }); areas.push({ facetId: id, loaded: [ring], covered: [] }); });
+    if (overbuilt && v.roofId === roof.id) { kept.push(v.facet); areas.push({ hostId: v.roofId, facetId: v.facet.id, loaded: v.visible, covered: v.covered }); continue; }
+    v.visible.forEach((ring, i) => { const id = `${v.facet.id}${i ? String.fromCharCode(97 + i) : ""}`; cut.push({ ...v.facet, id, outline: ring }); areas.push({ hostId: v.roofId, facetId: id, loaded: [ring], covered: [] }); });
   }
   const matched = matchCorners(cut.map((f) => f.outline));
   const facets: RoofFacetInput[] = joined ? [...kept, ...cut.map((f, i) => ({ ...f, outline: matched[i] ?? f.outline }))] : [...main.facets];
