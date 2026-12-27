@@ -42,6 +42,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "document-conflicts", title: "Record a drawing discrepancy",
     builds: "Pin the conflicting plan and schedule widths to a door and print both statements in the RFI table.",
     topics: ["conflict", "discrepancy", "request for information", "question", "rfi", "door schedule"] },
+  { name: "enlarged-plan-callout", title: "An enlarged plan with a numbered callout",
+    builds: "Places a window detail and its parent plan on A-957. The callout shows the detail and sheet numbers without the view name.",
+    topics: ["enlarged plan", "plan callout", "callout bubble", "hide callout label", "hide view name", "showLabel"] },
   { name: "drawing-offsets", title: "Drawing offsets",
     builds: "Check a wall against DWG and PDF backgrounds or review existing Showcase links.",
     topics: ["drawings", "off-linked-drawing", "PDF", "DWG", "DXF", "wall alignment", "compare model walls and columns", "linked architectural background"] },
@@ -749,7 +752,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "bollard-reader",
     title: "Mount a reader on a site bollard",
-    builds: "Move the post and carry its reader at a fixed offset with equipment.place and onPart.",
+    builds: "File a generic post under civil, then move it and carry its electrical reader at a fixed offset with equipment.place and onPart.",
     topics: ["onPart", "part host", "hosted device", "card reader", "bollard", "mount on part", "equipment.place", "move host"],
   },
   {
@@ -1190,8 +1193,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "insert-disconnect",
     title: "Insert a local disconnect on a 120/208 V panel",
-    builds: "Feeds a three-phase connection through a 30 A switch and reports the selected starter type.",
-    topics: ["208 V disconnect", "electrical.insertDisconnect", "local disconnect", "safety switch", "sourceId"],
+    builds: "Feeds a three-phase load through a 30 A starter and a 120 V load through a one-pole fused disconnect.",
+    topics: ["208 V disconnect", "120 V disconnect", "one-pole disconnect", "electrical.insertDisconnect", "local disconnect", "safety switch", "sourceId"],
   },
   {
     name: "disconnect-protection",
@@ -1469,6 +1472,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Landscape amenity deck at dusk",
     builds: "A pool deck with royal, sabal, foxtail and Medjool date palms in a groundcover bed, a clipped hedge, ornamental grass and a tropical shrub, chaise lounges, a market umbrella open and one furled, a cabana, a fire pit in a curved bench, standing and seated scale figures, 2700K and 3000K uplights, string lights and a pool light glowing with emissive materials, a plan and a dusk view.",
     topics: ["landscape", "planting", "palm", "royal palm", "sabal palm", "foxtail palm", "date palm", "hedge", "shrub", "ornamental grass", "groundcover", "pool deck", "amenity deck", "chaise lounge", "umbrella", "cabana", "fire pit", "scale figure", "people", "uplight", "string lights", "pool light", "emissive", "dusk", "civil.plant", "civil.amenity", "civil.siteLight"],
+  },
+  {
+    name: "clear-vision-triangle",
+    title: "Check what stands in a clear-vision triangle at a street corner",
+    builds: "A corner with a low hedge under the band, a tall wall that crosses the triangle's edge, a palm outside whose stored spread may reach in, and a hedge that is clear of it.",
+    topics: ["clear vision", "sight triangle", "vision clearance", "corner", "driveway", "fence", "hedge", "tree", "civil.clearVision"],
   },
   {
     name: "plant-spread",
@@ -2174,6 +2183,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["wall symbol", "hidden receptacle", "overhead mask", "paper symbol", "wall-mounted symbol", "wall annotation", "missing outlet", "duct masking", "annotation visibility", "wall symbol under run"],
   },
   {
+    name: "sweep-wall-alignment",
+    title: "Find trim left behind when a wall moves",
+    builds: "Creates a wall and bound trim, then moves the wall. The named check reports the trim that no longer follows its wall.",
+    topics: ["wall sweep", "trim", "cornice", "stale", "wall alignment", "architecture.sweep_wall_alignment"],
+  },
+  {
     name: "layer-thickness-check",
     title: "Check wall, roof and slab layers against their thickness",
     builds: "Saves a 118 mm partition build-up and gives it to walls 118, 128 and 150 mm thick. The check flags only the 150 mm wall, because 128 mm is exactly at the 10 mm tolerance.",
@@ -2294,6 +2309,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Measures a 287 mm gap between two saved gutter pieces on Showcase A-106. Checks again with the break excluded. Makes no edits.",
     fixture: "showcase",
     topics: ["gutter coverage", "gutter gap", "roof eave", "roof drainage", "uncovered edge", "exclusions"],
+  },
+  {
+    name: "ifc-pipe-choices",
+    title: "Compare the IFC file material with the selected product for pipes on G-919",
+    builds: "Reads the pipes on Showcase G-919: two drains whose file said only \"Plastic\", which came in as the PVC DWV product the person chose, and a copper pipe drawn at its nominal size, which came in at its reviewed size. Lists each choice next to what the file said. Makes no edits.",
+    fixture: "showcase",
+    topics: ["ifc", "import", "imported", "pipe material", "plastic pipe", "unknown material", "pipe size", "nominal size", "chosen at import", "import choice", "review", "revit pipes", "file material", "selected product", "G-919"],
   },
   {
     name: "ifc-kept",
