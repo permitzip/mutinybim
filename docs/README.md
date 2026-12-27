@@ -24,8 +24,7 @@ your browser. The hosted app is at [app.mutinybim.com](https://app.mutinybim.com
   games are for, and the rules they share
 - [Scripting](SCRIPTING.md) and the [script reference](reference/README.md)
 - [Residential wood structures](RESIDENTIAL-WOOD.md): a wood house from framing to
-  lumber list, and what is refused. Its [coverage](RESIDENTIAL-WOOD-COVERAGE.md)
-  has a row for each capability
+  lumber list, and what is refused
 - [Decisions: portal frames and narrow braced panels](structural-decisions/portal-frames.md)
 - [Decisions: concealed spaces and the space under a stair](structural-decisions/concealed-spaces.md)
 - [Cold-formed steel framing coverage](STEEL-FRAMING-COVERAGE.md): what is
