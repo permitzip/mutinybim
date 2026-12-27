@@ -72,6 +72,8 @@ export interface RoofFramingRead {
   readonly facets: readonly { readonly id: string; readonly slope: number; readonly uphillDeg: number }[];
   /** Roofs framed together: where each plane carries the roof's load, and where another roof is built over it. */
   readonly areas?: readonly RoofLoadedArea[];
+  /** Each whole plane the deck lies on, with the openings cut in it: what is sheathed. Absent when the planes can't be read. */
+  readonly deck?: readonly { readonly facet: RoofFacetInput; readonly holes: readonly (readonly Vec2[])[] }[];
   readonly signature: string;
 }
 
@@ -210,6 +212,7 @@ function readPlanes(elements: Elements, roof: BimElement, row: NonNullable<Retur
 
 /** A roof as framing reads it, or several framed together: the planes that show, the openings, and which of ridge, hips and valleys it has. Shared with steel roof framing. */
 export interface RoofHost {
+  readonly deck: NonNullable<RoofFramingRead["deck"]>;
   readonly footprint: readonly Vec2[];
   readonly facets: readonly RoofFacetInput[];
   readonly facetInfo: RoofFramingRead["facets"];
@@ -287,7 +290,8 @@ export function readRoofHost(elements: Elements, ids: readonly string[], valley:
     const prefix = facetPrefix(holesBy.findIndex((list) => list.includes(holes[n] ?? [])));
     return facets.filter((f) => f.id.startsWith(prefix)).map((f) => f.id);
   };
-  return { footprint, facets, facetInfo, holes, hosted, facetsOfHole, openingsProblem, faceUnder, areas, joined, needsRidge, needsHips, needsValleys };
+  const deck = facets.map((facet) => ({ facet, holes: holesBy[Math.max(0, roofs.findIndex((_, i) => facet.id.startsWith(facetPrefix(i))))] ?? [] }));
+  return { footprint, facets, deck, facetInfo, holes, hosted, facetsOfHole, openingsProblem, faceUnder, areas, joined, needsRidge, needsHips, needsValleys };
 }
 
 function compute(elements: Elements, el: BimElement, units: UnitSystem | undefined): RoofFramingRead {
@@ -342,7 +346,7 @@ function compute(elements: Elements, el: BimElement, units: UnitSystem | undefin
     const others = [...new Set(twins)].filter((t) => t.id !== el.id);
     if (others.length) all.push({ code: "framed-twice", severity: "warning", message: `Roof ${roof.id} also has roof framing set(s) ${others.map((t) => t.id).join(", ")}, which frame nothing. Delete them.` });
     const dependsOn = [...new Set([...ids, ...hosted, ...s.supports, ...corners, ...s.trusses, ...others.map((t) => t.id)])].filter((id) => id !== el.id && !!elements[id]);
-    return { ...base, facets: facetInfo, ...(joined ? { areas } : {}), members, findings: all, complete: isComplete(all), duplicateOf: null, stale, dependsOn, signature, ...extra };
+    return { ...base, facets: facetInfo, deck: host.deck, ...(joined ? { areas } : {}), members, findings: all, complete: isComplete(all), duplicateOf: null, stale, dependsOn, signature, ...extra };
   };
 
   if (s.system === "trusses") {

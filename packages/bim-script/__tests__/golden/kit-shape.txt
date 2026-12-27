@@ -1,7 +1,7 @@
 # Script kit public shape. Written by packages/bim-script/__tests__/public-shape.test.ts;
 # rewrite with UPDATE_GOLDEN=1 and commit the result. See docs/COMPATIBILITY.md.
 
-## Kit functions (1093: name :: signature)
+## Kit functions (1099: name :: signature)
 PartBuilder.airPressureDrop :: airPressureDrop(spec: AirPressureDrop): PartBuilder
 PartBuilder.avatar :: avatar(spec?: PartAvatarSpec): PartBuilder
 PartBuilder.behavior :: behavior(spec: PartBehavior): PartBuilder
@@ -1049,11 +1049,17 @@ structural.woodCutList :: woodCutList(ctx: ScriptContext, options: WoodCutListOp
 structural.woodDesigns :: woodDesigns(ctx: ScriptContext, framing?: string): readonly WoodDesignRecordInfo[]
 structural.woodHoleRules :: woodHoleRules(ctx: ScriptContext, values: unknown, member: { readonly depthIn: number; readonly spanFt?: number }): WoodHoleRules
 structural.woodHouseStatus :: woodHouseStatus(ctx: ScriptContext, options: WoodHouseOptions): WoodHouseStatusInfo
+structural.woodPanels :: woodPanels(ctx: ScriptContext, spec: WoodPanelsSpec): string
+structural.woodPanelsOf :: woodPanelsOf(ctx: ScriptContext, id: string): WoodPanelsInfo
+structural.woodPrices :: woodPrices(ctx: ScriptContext, id: string, prices: WoodPricesSpec): void
+structural.woodPricesFromCsv :: woodPricesFromCsv(ctx: ScriptContext, csv: string): { readonly rows: WoodPricesSpec["rows"]; readonly refused: readonly { readonly row: number; readonly why: string }[] }
 structural.woodProductCatalog :: woodProductCatalog(ctx: ScriptContext, spec: WoodProductCatalogSpec): string
 structural.woodProductCatalogs :: woodProductCatalogs(ctx: ScriptContext): WoodProductCatalogInfo[]
 structural.woodProductChanges :: woodProductChanges(ctx: ScriptContext, id: string, next: { readonly source: WoodProductSource; readonly records: WoodProductRecords }): WoodProductChangeInfo[]
 structural.woodProductRecords :: woodProductRecords(ctx: ScriptContext, csv: string): { readonly records: WoodProductRecords; readonly refused: readonly { readonly record: string; readonly row: number; readonly why: string }[] }
 structural.woodProductValues :: woodProductValues(ctx: ScriptContext, record: { readonly catalog: string; readonly record: string }): Readonly<Record<string, unknown>> & { readonly from: { readonly catalog: string; readonly record: string; readonly digest: string } }
+structural.woodPurchase :: woodPurchase(ctx: ScriptContext, spec: WoodPurchaseSpec): string
+structural.woodPurchaseOf :: woodPurchaseOf(ctx: ScriptContext, id: string): WoodPurchaseInfo
 structural.woodTakeoff :: woodTakeoff(ctx: ScriptContext, options: WoodHouseOptions): WoodTakeoffInfo
 thermal.applyScenario :: applyScenario(ctx: ScriptContext, overlay: ScenarioOverlay): ApplyScenarioResult
 thermal.compareScenarios :: compareScenarios(ctx: ScriptContext, scenarios: readonly ScenarioOverlay[], opts?: CompareScenariosOptions): ScenarioComparisonReport
