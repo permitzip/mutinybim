@@ -24128,6 +24128,59 @@ export default defineScript({
 });
 ```
 
+## Find plants whose mature spreads overlap or cross the parcel line
+
+A parcel with five trees: two whose spreads overlap, two that just touch, one that reaches over the property line, and a palm with no stored spread, reported as unassessed.
+
+Run it: `npm run example -- plant-spread`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/plant-spread.ts`](../../packages/bim-script/examples/plant-spread.ts).
+
+```ts
+/**
+ * Which plants will grow into each other, and which will reach over the property line?
+ *
+ * `civil.plantSpread` draws a circle of each plant's own "Mature spread (ft)" value round it, then measures where
+ * circles overlap and where they cross a parcel's outline. It never guesses a spread: a plant without one is
+ * listed as unassessed. An overlap is a fact about the layout. A closed canopy may be exactly what is wanted.
+ *
+ * Run it: `npm run example -- plant-spread`.
+ */
+import { building, civil, defineScript, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const FT = 304.8;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const p = (x: number, y: number) => ({ x: x * FT, y: y * FT });
+    ctx.edit({ type: "create_zone", zoneId: "lot", name: "Lot 1", purpose: "civil.parcel", outline: { levelId: level, outline: [p(0, 0), p(120, 0), p(120, 80), p(0, 80)] } });
+
+    // The spread is each tree's own value. The palm symbol only marks where it stands.
+    const trees = [
+      { id: "tree-1", x: 30, y: 40, spreadFt: 30 },
+      { id: "tree-2", x: 50, y: 40, spreadFt: 30 }, // 20 ft apart, radii 15 + 15: they overlap by 10 ft
+      { id: "tree-3", x: 75, y: 40, spreadFt: 20 }, // 25 ft from tree-2, radii 15 + 10: they touch
+      { id: "tree-4", x: 112, y: 40, spreadFt: 20 }, // 8 ft from the east line, radius 10: 2 ft over it
+    ];
+    for (const t of trees) {
+      civil.plant(ctx, { species: "royal_palm", level, at: { x: ft(t.x), y: ft(t.y) }, id: t.id });
+      ctx.edit({ type: "set_element_class", elementIds: [t.id], classId: "civil.plant" });
+      ctx.edit({ type: "set_element_values", elementIds: [t.id], values: { "civil.plant_spread_ft": t.spreadFt } });
+    }
+    civil.plant(ctx, { species: "sabal_palm", level, at: { x: ft(60), y: ft(12) }, id: "palm-1" });
+
+    const review = civil.plantSpread(ctx);
+    ctx.report("Overlaps", review.overlaps);
+    ctx.report("Touching", review.touching);
+    ctx.report("Over the property line", review.boundary.crossings);
+    ctx.report("Unassessed", review.unassessed);
+  },
+});
+```
+
 ## Fill a planting bed at a set spacing
 
 An L-shaped groundcover bed with a hole and a palm, a preview of ornamental grass at 3 ft triangular spacing with an 18 in. edge setback and a path kept clear, then the plants themselves with their plant schedule values, and a second run that places nothing.
@@ -32079,7 +32132,11 @@ Run it: `npm run example -- export-ifc`, or paste it to an assistant connected t
  * element with its parameters.
  *
  * The answer's `exported_files[0].metadata` says what is in the file
- * (`counts`, `summary`) and what is not: `skipped` lists each kind of record
+ * (`counts`, `summary`) and what is not. `counts.elements` is every IfcElement
+ * except feature elements and typical-layout assemblies. It includes model records and the parts written for them
+ * (a roof's body slab, a stair's flights); `counts.openings` is every
+ * IfcOpeningElement. `by_entity` gives the same by IFC entity ("IfcWall": 12),
+ * so a reader can check the counts against the file. `skipped` lists each kind of record
  * left out (views, sheets, types, decisions...), how many and why, and
  * `warnings` names elements written as generic proxies. The editor's Export IFC
  * (Sheets rail › Issue) shows the same list before the download.
@@ -33976,6 +34033,41 @@ export default defineScript({
     const c2 = building.column(ctx, { level, at: p(24, 10), topLevel: top, section: "W10X33", mark: "C2" });
     ctx.report("Pedestals", { footings: [f1, f2], pedestals: [pier, round], columns: [c1, c2] });
     ctx.label("Put pedestals on two pad footings under steel columns");
+  },
+});
+```
+
+## Snap a straight tag leader perpendicular to a cabinet face
+
+Move a cabinet tag onto the normal through the middle of its right face, removing a 6 mm offset without drawing a guide.
+
+Run it: `npm run example -- perpendicular-tag`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/perpendicular-tag.ts`](../../packages/bim-script/examples/perpendicular-tag.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { building, defineScript, documents, equipment, parts, units } from "@permitzip/bim-script";
+
+/** Move one tag square to a cabinet face, without a guide line or a change to other tags. */
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Place the sample cabinet tag square to its right face." });
+    const mm = units.mm;
+    const at = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+    const level = building.level(ctx, { name: "Tag example", elevation: mm(0) });
+    const type = parts.part("Service cabinet", { type: "Sample", category: "mechanical_equipment" });
+    type.box({ length: mm(1000), width: mm(700), height: mm(850) });
+    type.planSymbol([{ kind: "rect", center: [0, 0], size: [1000, 700] }]);
+    const typeId = ctx.id("cabinet");
+    ctx.edit({ type: "save_part_types", label: "Sample cabinet", types: [{ typeId, definition: type.build() }] });
+    const cabinet = equipment.place(ctx, { level, type: typeId, at: at(1500, 1000), height: mm(0), mark: "CAB-1" });
+    const view = documents.planView(ctx, { level, name: "Cabinet plan", scale: 48 });
+    const tag = documents.tag(ctx, { view, element: cabinet.id, template: "mark", at: at(3000, 1200), leader: true });
+    // Keep the requested distance from the right face and remove the 6 mm vertical offset.
+    documents.moveTag(ctx, tag, at(3000, 1006), { perpendicular: true });
+    ctx.report("Cabinet tag", { tag, cabinet: cabinet.id, view });
   },
 });
 ```
@@ -38285,6 +38377,162 @@ export default defineScript({
 });
 ```
 
+## Window flashing laps
+
+Flashes a sample window with real sill, jamb and head pieces, says which goes over which, measures every lap, works out the install order and names a lap that would lead water in.
+
+Run it: `npm run example -- barrier-laps`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/barrier-laps.ts`](../../packages/bim-script/examples/barrier-laps.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Flash a window with real pieces, say which goes over which, and check it.
+ *
+ * The sill, jamb and head flashings are placed parts. `barriers.piece` says
+ * what each keeps out, `barriers.lap` which one is outside, and `barriers.end`
+ * how the other edges stop. The Architecture add-on then measures every lap
+ * from the bodies, finds the ones water would get behind, and works out the
+ * order they go in.
+ *
+ * `reverse_sill` puts the sill flashing's outer leg behind the wall sheet: the
+ * review then names both pieces and the edge that catches water. `short_lap`
+ * cuts that leg to 2 in. where 4 in. is asked for.
+ *
+ * The 4 in. laps here are this sample's own numbers. Use the ones your product
+ * data and details give, and put where they come from in `basis`.
+ *
+ * Run it: `npm run example -- barrier-laps`.
+ */
+import { barriers, building, checks, defineScript, documents, equipment, parts, rendering, units } from "@permitzip/bim-script";
+
+const { ft, in: inch, mm } = units;
+/** The sample wall stands on its own, clear of a building drawn at the origin. */
+const EAST = 400, NORTH = 900;
+const at = (x: number, y: number) => ({ x: ft(EAST + x), y: ft(NORTH + y) });
+
+/** Sheet metal or membrane, in. Every size below is in inches. */
+const SHEET = 0.04;
+/** Leg of every flashing on the wall. */
+const LEG = 4;
+/** How far the sill pan runs into the opening, and how much it falls to the outside over that. */
+const DEEP = 5, FALL = 0.5;
+const BASIS = "Sample detail, 4 in. laps";
+
+/**
+ * One flat leaf, drawn seen from the side and pushed along the wall. The first number of a corner is out of the wall (0 on
+ * the face of the wall sheet), the second up from the opening's edge. `along` runs west to east.
+ */
+type Leaf = { readonly id: string; readonly side: readonly (readonly [number, number])[]; readonly along: readonly [number, number] };
+const upright = (id: string, x: number, z: readonly [number, number], along: readonly [number, number]): Leaf =>
+  ({ id, side: [[x, z[0]], [x + SHEET, z[0]], [x + SHEET, z[1]], [x, z[1]]], along });
+/** A leaf that runs from one point to another, one sheet thick upward. */
+const sloped = (id: string, from: readonly [number, number], to: readonly [number, number], along: readonly [number, number]): Leaf =>
+  ({ id, side: [from, to, [to[0], to[1] + SHEET], [from[0], from[1] + SHEET]], along });
+const MATERIALS = { membrane: "project.sample_flashing", metal: "project.sample_metal" } as const;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    reverse_sill: { type: "boolean", label: "Put the sill flashing behind the wall sheet", default: false },
+    short_lap: { type: "boolean", label: "Cut the sill flashing's outer leg to 2 in.", default: false },
+  },
+  notes: { publicNote: "Flash a sample window with real pieces, measure every lap and work out the install order." },
+  run(ctx, params) {
+    const level = building.level(ctx, { name: "Barrier sample", elevation: ft(0) });
+
+    // The wall: its outermost layer is the sheet that keeps water and air out. Cladding is left off so the flashing shows.
+    rendering.defineMaterial(ctx, { id: MATERIALS.membrane, name: "Self-adhered flashing", color: "#2f6fb3" });
+    rendering.defineMaterial(ctx, { id: MATERIALS.metal, name: "Sheet metal flashing", color: "#8a939b", pattern: "metal" });
+    const sheet = rendering.defineMaterial(ctx, { id: "project.sample_wrb", name: "Water-resistive sheet", color: "#7fb7d9" });
+    const plywood = rendering.defineMaterial(ctx, { id: "project.barrier_plywood", name: "Plywood sheathing", color: "#c9a878", pattern: "wood" });
+    const studs = rendering.defineMaterial(ctx, { id: "project.barrier_studs", name: "2x6 studs", category: "framing", color: "#ead9a8", pattern: "insulation" });
+    const layers = rendering.defineLayerSet(ctx, { id: "project.barrier_wall", name: "Sheathed 2x6 wall", layers: [
+      { material: sheet, thickness: inch(SHEET), function: "membrane" },
+      { material: plywood, thickness: inch(0.5), function: "substrate" },
+      { material: studs, thickness: inch(5.5), function: "structure", studSpace: true },
+    ] });
+    // It runs east, so its outside is south, on its right.
+    const wall = building.wall(ctx, { level, from: at(0, 0), to: at(8, 0), height: ft(9), thickness: inch(SHEET + 6) });
+    rendering.setFaceMaterials(ctx, wall, { exteriorSide: "right" });
+    rendering.setLayerSet(ctx, wall, layers);
+    const window = building.window(ctx, { wall, along: ft(4), width: ft(3), height: ft(4), sill: ft(3), mark: "BW-W1" });
+
+    // The flashings, in the order they go on.
+    const place = (typeId: string, name: string, material: string, along: number, z: number, leaves: readonly Leaf[]) => {
+      const part = parts.part(name, { type: "Sample", category: "generic", hosting: "wall_face" });
+      // It belongs to the opening it is mounted at, so it may turn into it without counting as a clash with the wall.
+      part.param("opening_accessory", { label: "Opening accessory", value: true });
+      // Mounted on this face, a part's x runs west.
+      for (const l of leaves) part.extrude(parts.polygon(l.side.map(([x, y]) => [inch(x), inch(y)] as const)), { on: "front", from: inch(-l.along[1]), to: inch(-l.along[0]), id: l.id, material });
+      ctx.edit({ type: "save_part_types", label: name, types: [{ typeId, definition: part.build() }] });
+      return equipment.place(ctx, { level, type: typeId, onWall: { wall, along: ft(along), side: -1 }, height: ft(z) }).id;
+    };
+    const opening = [-18, 18] as const, wide = [-18 - LEG, 18 + LEG] as const;
+    // The pan falls to the outside, and its back dam stops what gets that far.
+    const sill = place("example.barrier_sill", "Sill flashing", MATERIALS.membrane, 4, 3, [
+      upright("front_leg", params.reverse_sill ? -2 * SHEET : 0, [params.short_lap ? -2 : -LEG, 0], wide),
+      sloped("pan", [0, 0], [-DEEP, FALL], opening),
+      upright("back_dam", -DEEP - SHEET, [FALL, FALL + 1], opening),
+    ]);
+    const jamb = (side: 1 | -1) => place(`example.barrier_jamb_${side === 1 ? "east" : "west"}`, "Jamb flashing", MATERIALS.membrane, 4 + side * 1.5, 3, [
+      upright("face_leg", SHEET, [-3, 49], side === 1 ? [0, LEG] : [-LEG, 0]),
+      { id: "return_leg", side: [[2 * SHEET, SHEET], [-DEEP, FALL + SHEET], [-DEEP, 48], [2 * SHEET, 48]], along: side === 1 ? [-SHEET, 0] : [0, SHEET] },
+    ]);
+    const jambs = [jamb(-1), jamb(1)];
+    const head = place("example.barrier_head", "Head flashing", MATERIALS.metal, 4, 7, [
+      upright("back_leg", 2 * SHEET, [0, LEG], wide),
+      sloped("cap", [2 * SHEET, 0], [1.5, -0.25], wide),
+      upright("drip", 1.5, [-0.75, -0.25 + SHEET], wide),
+    ]);
+
+    // What each keeps out. The wall sheet is a layer, the rest are parts put on the wall.
+    const wrb = barriers.piece(ctx, { element: wall, layer: sheet, controls: ["water", "air"], name: "Wall sheet" });
+    const sillPiece = barriers.piece(ctx, { element: sill, controls: ["water", "air"], substrate: wall, name: "Sill flashing" });
+    const jambPieces = jambs.map((id, i) => barriers.piece(ctx, { element: id, controls: ["water", "air"], substrate: wall, name: i === 0 ? "West jamb flashing" : "East jamb flashing" }));
+    const headPiece = barriers.piece(ctx, { element: head, controls: "water", substrate: wall, name: "Head flashing" });
+
+    // Which goes over which. The lengths are measured, never typed.
+    const required = { required: inch(4), basis: BASIS };
+    barriers.lap(ctx, { ...(params.reverse_sill ? { over: wrb, under: sillPiece } : { over: sillPiece, under: wrb }), ...required, bond: "adhered" });
+    for (const j of jambPieces) {
+      barriers.lap(ctx, { over: j, under: wrb, ...required, bond: "adhered" });
+      barriers.lap(ctx, { over: j, under: sillPiece, required: inch(3), basis: "Sample detail, 3 in. at corners", bond: "adhered" });
+      barriers.lap(ctx, { over: headPiece, under: j, required: inch(1), basis: "Sample detail, 1 in. at the head", bond: "loose" });
+    }
+    // The wall sheet is left loose at the head, and laid down once the metal is in.
+    barriers.lap(ctx, { over: wrb, under: headPiece, ...required, bond: "loose", foldedBack: true });
+
+    // How the other edges stop.
+    barriers.end(ctx, { piece: sillPiece, edges: "top", end: "sealed", to: window, basis: BASIS });
+    for (const j of jambPieces) barriers.end(ctx, { piece: j, edges: ["in", "top"], end: "sealed", to: window, basis: BASIS });
+    barriers.end(ctx, { piece: headPiece, edges: "bottom", end: "drip_edge" });
+    barriers.end(ctx, { piece: headPiece, edges: ["start", "end"], end: "end_dam", basis: BASIS });
+    barriers.end(ctx, { piece: wrb, edges: "bottom", end: "open_to_drain", basis: BASIS });
+    barriers.end(ctx, { piece: wrb, edges: ["top", "start", "end"], end: "termination_bar", basis: "Edge of the sample wall" });
+
+    const review = barriers.review(ctx, { pieces: [wrb, sillPiece, ...jambPieces, headPiece] });
+    const called = new Map(review.pieces.map((p) => [p.id, p.name]));
+    const inches = (length: number | null) => (length === null ? "not known" : `${Math.round(length / 25.4 * 16) / 16} in.`);
+    ctx.report("Laps", review.laps.map((l) => `${called.get(l.over)} over ${called.get(l.under)}: ${inches(l.lapMm)}, ${inches(l.requiredMm)} required`));
+    ctx.report("Install order", review.order.map((s) => `${s.step}. ${s.text}`));
+    ctx.report("Area, sq ft", review.pieces.map((p) => `${p.name}: ${(p.areaMm2 / 92_903.04).toFixed(1)} of ${p.material || "no material"}`));
+    ctx.report("Found", review.findings.map((f) => `${f.rule}: ${f.message}`));
+    ctx.report("Not checked", review.notChecked.map((n) => n.message));
+    // The model check says the same, and it runs again on every save.
+    const report = checks.clashReport(ctx, { scope: "all", onlyRules: ["barrier-reversed-lap", "barrier-short-lap", "barrier-gap", "barrier-edge-no-end"], detail: "compact" });
+    ctx.report("Model check", report.findings?.map((f) => f.message) ?? []);
+
+    // A section and a 3D view cut from the same parts.
+    const sheetId = documents.sheet(ctx, { number: "A-955", name: "Window flashing laps" });
+    const section = documents.sectionView(ctx, { name: "Section at flashed window", from: at(4, -1), to: at(4, 1), direction: 1, depth: ft(1), scale: 8, crop: { from: { x: ft(0), y: ft(2) }, to: { x: ft(2), y: ft(8) } } });
+    documents.setView(ctx, section, { detailLevel: "fine", cutFill: "material" });
+    documents.place(ctx, sheetId, section, { x: mm(200), y: mm(300) });
+    ctx.label("Window flashing laps");
+  },
+});
+```
+
 ## Control points: tags on the schematic and a points list, from the same records
 
 Two rooftop units with their own controllers, a relay panel, a shared exhaust fan that starts on either supply fan's proof and a toilet fan started by a ceiling occupancy sensor. Each unit gets starter points from the sections it has (controls.starterPoints, controls.addPoints), the devices are wired with controls.link, and sheet M-702 shows the tagged HVAC system schematic beside a live points list of only its own points (controls.pointsList with a group).
@@ -38923,7 +39171,9 @@ Run it: `npm run example -- staged-unit-run`, or paste it to an assistant connec
  *   off for its minimum times;
  * - free cooling comes first, and the compressors wait for it;
  * - on a cooling call in a humid room the unit runs subcooling. With no cooling
- *   call it dries the room in hot gas reheat, which adds heat;
+ *   call it dries the room in hot gas reheat, which adds heat. A unit that
+ *   publishes subcooling only at stage 2 runs both compressors for it: give
+ *   the tables for the stages it dries with, and no others;
  * - outdoor air stays at its stated minimum at every stage.
  *
  * Everything comes from `thermal.unitOperatingModel`: the unit's data, its
@@ -39386,6 +39636,85 @@ export default defineScript({
     building.setType(ctx, roof, r2);
     const covered = (x: number) => building.surfacesAt(ctx, { level, at: at(x, 4000) }).roof !== null;
     ctx.report("Roof coverage", { courtyardOpen: !covered(5000), deckPresent: covered(2000), openings: building.planArea(ctx, roof).holes.length });
+  },
+});
+```
+
+## Valley flashing in a roof's thickness
+
+Two sloped roofs that meet in a valley, a bent flashing that runs up it inside their thickness, and a square tube whose low end comes out of their underside. The clash check clears the flashing and reports the tube with both roofs.
+
+Run it: `npm run example -- valley-flashing`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/valley-flashing.ts`](../../packages/bim-script/examples/valley-flashing.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A flashing woven into a roof's finish isn't a clash with the roof.
+ *
+ * Two roofs meet in a valley. A bent sheet, VF-1, runs up it inside the
+ * roofs' thickness, on both of them. The clash check reads a part against
+ * the roof's underside where each piece of it is, so VF-1 clears both roofs
+ * though its low end is far below its middle. ST-9, a square tube on the
+ * same line, starts in the roofs' thickness too, but falls a little more
+ * than the valley: only its low end comes out of the underside, and that is
+ * a hard clash with both.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- valley-flashing`.
+ */
+import { building, checks, defineScript, equipment, parts, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+// Far from the Showcase campus and the other examples.
+const X0 = 958_000;
+const Y0 = 646_000;
+const SIDE = 6000;
+/** Rise per run of each roof: 6 in 12. */
+const RISE = 0.5;
+const THICK = 200;
+const at = (x: number, y: number) => ({ x: mm(X0 + x), y: mm(Y0 + y) });
+type Section = readonly (readonly [number, number])[];
+/** A solid up the valley line (x = y) from the part's point, `run` mm along each axis, falling `extra` mm more than the valley. */
+const upValley = (run: number, section: Section, extra = 0) =>
+  parts.pieceAlong({ x: mm(0), y: mm(0), z: mm(0) }, { x: mm(run), y: mm(run), z: mm(run * RISE + extra) }, section.map(([u, v]) => [mm(u), mm(v)] as const));
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["architecture.roof", "part", "part_type"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { id: "valley-flashing-level", name: "Valley flashing example level", elevation: mm(4000), buildingStory: false });
+    const corner = { low: at(0, 0), high: at(SIDE, SIDE) };
+    building.roof(ctx, { id: "valley-north", level, form: "shed", thickness: mm(THICK), slopeRise: RISE, slopeDirectionDeg: 90, points: [corner.low, corner.high, at(0, SIDE)] });
+    building.roof(ctx, { id: "valley-east", level, form: "shed", thickness: mm(THICK), slopeRise: RISE, slopeDirectionDeg: 0, points: [corner.low, at(SIDE, 0), corner.high] });
+
+    // Each wing leans with its roof: this much up, square to the valley line, for each mm out from it.
+    const lean = (RISE / Math.SQRT2) * Math.cos(Math.atan(RISE / Math.SQRT2));
+    const wing = (out: number): Section => out < 0 ? [[out, -out * lean], [0, 0], [0, 1], [out, -out * lean + 1]] : [[0, 0], [out, out * lean], [out, out * lean + 1], [0, 1]];
+    const tube: Section = [[-25, -25], [25, -25], [25, 25], [-25, 25]];
+    const type = (typeId: string, familyName: string, typeName: string, geometry: readonly ReturnType<typeof upValley>[]) => ({
+      typeId,
+      definition: {
+        familyName, typeName, category: "generic" as const, typeParams: [], typeValues: {}, instanceParams: [], connectors: [], geometry: [...geometry],
+        symbol: [{ kind: "line" as const, from: [0, 0] as [number, number], to: [3000, 3000] as [number, number] }], tagFields: ["mark"], source: { kind: "script" as const, key: "valley-flashing" },
+      },
+    });
+    ctx.edit({
+      type: "save_part_types", label: "A valley flashing and a tube that dips below the roof",
+      types: [
+        type("example.valley-flashing", "Valley flashing", "24 in, 1 mm sheet", [upValley(5000, wing(-300)), upValley(5000, wing(300))]),
+        type("example.valley-tube", "Square tube", "50 mm", [upValley(4000, tube, 100)]),
+      ],
+    });
+    // Heights are above the level. The roofs' underside at (500, 500) is 250 mm up, and at (1000, 1000) it is 500.
+    const flashing = equipment.place(ctx, { level, type: "example.valley-flashing", at: at(500, 500), height: mm(250 + 170), mark: "VF-1" });
+    equipment.setClass(ctx, { parts: flashing, classId: "arch.roof_part" });
+    const dips = equipment.place(ctx, { level, type: "example.valley-tube", at: at(1000, 1000), height: mm(500 - 30), mark: "ST-9" });
+
+    const hits = (id: string) => checks.clashes(ctx, { ids: [id], types: ["hard"], involving: true }).flatMap((f) => f.elementIds.filter((e) => e !== id)).sort();
+    ctx.report("Hard clashes", { "VF-1 in the roofs' thickness": hits(flashing.id), "ST-9 out of the underside at its low end": hits(dips.id) });
+    ctx.note({ publicNote: "Lay a valley flashing in the thickness of two sloped roofs, beside a tube whose low end comes out under them, and check both." });
+    ctx.label("A valley flashing that clears both roofs, and a tube that doesn't");
   },
 });
 ```
