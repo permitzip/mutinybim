@@ -17,7 +17,7 @@ const model = (): ModelState =>
     { modelId: "dead-refs", revision: asRevision(0), elements: {}, connections: [], settings: DEFAULT_SETTINGS },
     { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 },
     { type: "create_element", kind: "wall", elementId: "w", levelId: "L1", placement: { kind: "line", start: { x: 0, y: 2000 }, end: { x: 6000, y: 2000 } }, values: {} },
-    { type: "create_element", kind: "column", elementId: "c", levelId: "L1", placement: { kind: "point", position: { x: 3000, y: 3000 }, rotationDeg: 0, offsetMm: 0 }, values: {} },
+    { type: "create_element", kind: "column", elementId: "c", levelId: "L1", placement: { kind: "point", position: { x: 3000, y: 3000 }, rotationDeg: 0 }, values: {} },
     { type: "create_view", viewId: "plan", name: "Plan", viewType: "floor_plan", crop: { min: { x: -1000, y: -1000 }, max: { x: 7000, y: 5000 } }, props: { level: "Level 1", scale: 50 } },
     { type: "create_view", viewId: "cut", name: "Section", viewType: "section", crop: { min: { x: 0, y: -500 }, max: { x: 8000, y: 4000 } }, props: { scale: 50, section: CUT } },
     { type: "add_drawing_item", itemId: "line", ownerId: "plan", shape: "line", points: [{ x: 0, y: 0 }, { x: 1000, y: 0 }] },
