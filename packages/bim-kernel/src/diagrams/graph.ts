@@ -144,11 +144,13 @@ export interface DiagramGraph {
  * Reject missing branches here so no drawing or load calculation silently skips a leg. */
 export function visitDiagramNodes(graph: Pick<DiagramGraph, "roots">, visit: (node: DiagramNode) => void): void {
   const walk = (n: DiagramNode) => {
+    // Held apart from the check: Array.isArray turns a readonly list into any[].
+    const { children } = n;
     if (!Array.isArray(n.children)) throw new Error(`The diagram is missing the branches for ${n.name}.`);
     visit(n);
     if (n.emergency) walk(n.emergency);
-    for (let i = 0; i < n.children.length; i++) {
-      const child = n.children[i];
+    for (let i = 0; i < children.length; i++) {
+      const child = children[i];
       if (!child) throw new Error(`Branch ${i + 1} after ${n.name} is missing.`);
       walk(child);
     }
