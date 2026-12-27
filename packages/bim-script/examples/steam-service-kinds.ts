@@ -25,7 +25,7 @@ export default defineScript({
     }
     ctx.note({ publicNote: "Show separate steam supply and steam condensate return ports and runs." });
     ctx.edit({ type: "save_part_types", types: [{ typeId, definition: body.build() }] });
-    const x0 = 1500, y0 = 1800; // Keep the example clear of the walls and column at the Showcase origin.
+    const x0 = 1500, y0 = -1800; // Place the sample outside the Showcase walls and equipment clearances.
     const unit = equipment.place(ctx, { level, type: typeId, mark: "HX-1", at: { x: mm(x0), y: mm(y0) } });
     for (const { id, port, y, flowDirection } of services) {
       const face = { x: mm(x0 + 250), y: mm(y0 + y) }, end = { x: mm(x0 + 2000), y: mm(y0 + y) };
