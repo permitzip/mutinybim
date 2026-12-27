@@ -72,6 +72,7 @@ export interface StackedRunLayoutInput {
 }
 
 interface SingleRunInfo {
+  readonly gridIndex: number;
   readonly el: RunSegment;
   /** Endpoint with smaller projection along canonical `u`. */
   readonly a: Vec2;
@@ -258,7 +259,7 @@ export function computePlanRunLayout(input: StackedRunLayoutInput): StackedRunLa
     const minY = Math.min(a.y, b.y) - stackTolMm;
     const maxY = Math.max(a.y, b.y) + stackTolMm;
     const idx = singleRuns.length;
-    singleRuns.push({ el, a, b, u, n, len, z, zRel, minX, maxX, minY, maxY });
+    singleRuns.push({ gridIndex: idx, el, a, b, u, n, len, z, zRel, minX, maxX, minY, maxY });
     addToGrid(runGrid, minX, minY, maxX, maxY, cellSize, idx);
   }
 
@@ -269,8 +270,7 @@ export function computePlanRunLayout(input: StackedRunLayoutInput): StackedRunLa
   const groupedSegmentIds = new Set<string>();
   const assigned = new Set<string>();
 
-  for (let i = 0; i < singleRuns.length; i++) {
-    const r0 = singleRuns[i]!;
+  for (const [i, r0] of singleRuns.entries()) {
     if (assigned.has(r0.el.id)) continue;
 
     const neighborIndices = queryGrid(runGrid, r0.minX, r0.minY, r0.maxX, r0.maxY, cellSize);
@@ -280,8 +280,8 @@ export function computePlanRunLayout(input: StackedRunLayoutInput): StackedRunLa
 
     for (const j of neighborIndices) {
       if (j <= i) continue;
-      const r1 = singleRuns[j]!;
-      if (assigned.has(r1.el.id)) continue;
+      const r1 = singleRuns[j];
+      if (!r1 || assigned.has(r1.el.id)) continue;
       const sameSystem = r1.el.systemId === r0.el.systemId;
       if (sameSystem && Math.abs(r1.z - r0.z) < SAME_SYSTEM_MIN_DZ_MM) continue;
       const dot = r0.u.x * r1.u.x + r0.u.y * r1.u.y;
@@ -319,8 +319,8 @@ export function computePlanRunLayout(input: StackedRunLayoutInput): StackedRunLa
       );
       const groupSet = new Set(group.map((g) => g.el.id));
       const hasAdjacentSiblingColumn = nearby.some((idx) => {
-        const s = singleRuns[idx]!;
-        if (groupSet.has(s.el.id) || s.el.systemId !== r0.el.systemId) return false;
+        const s = singleRuns[idx];
+        if (!s || groupSet.has(s.el.id) || s.el.systemId !== r0.el.systemId) return false;
         if (Math.abs(r0.u.x * s.u.x + r0.u.y * s.u.y) < PARALLEL_DOT_MIN) return false;
         const pd = Math.abs((s.a.x - r0.a.x) * r0.n.x + (s.a.y - r0.a.y) * r0.n.y);
         if (pd <= 50 || pd > bandExpand) return false;
@@ -332,6 +332,8 @@ export function computePlanRunLayout(input: StackedRunLayoutInput): StackedRunLa
     }
 
     group.sort((x, y) => y.z - x.z || x.el.systemId.localeCompare(y.el.systemId) || x.el.id.localeCompare(y.el.id));
+    const [primary, second] = group;
+    if (!primary || !second) continue;
     for (const item of group) {
       assigned.add(item.el.id);
       groupedSegmentIds.add(item.el.id);
@@ -401,8 +403,7 @@ export function computePlanRunLayout(input: StackedRunLayoutInput): StackedRunLa
       const sideSign = plusScore !== minusScore ? (plusScore < minusScore ? 1 : -1) : avgPerp < -10 ? -1 : 1;
       const baseClear = hostWall.halfThickness + Math.max(0.9 * scale, offsetStepMm * 0.65);
 
-      for (let idx = 0; idx < group.length; idx++) {
-        const item = group[idx]!;
+      for (const [idx, item] of group.entries()) {
         const itemPerp = (item.a.x - hostWall.el.start.x) * r0.n.x + (item.a.y - hostWall.el.start.y) * r0.n.y;
         const targetPerp = sideSign * (baseClear + idx * offsetStepMm);
         const delta = targetPerp - itemPerp;
@@ -419,7 +420,6 @@ export function computePlanRunLayout(input: StackedRunLayoutInput): StackedRunLa
     } else {
       // The highest run stays put. Its axis can differ from the run that
       // started the group, so measure both slots and clearance from it.
-      const primary = group[0]!;
       const fromPrimary = (run: SingleRunInfo) =>
         (run.a.x - primary.a.x) * r0.n.x + (run.a.y - primary.a.y) * r0.n.y;
       // Allow all other runs on one side, plus a step beyond the outermost slot.
@@ -438,13 +438,17 @@ export function computePlanRunLayout(input: StackedRunLayoutInput): StackedRunLa
       let plusLimit = Infinity;
       let minusLimit = Infinity;
       for (const idx of nearby) {
-        const s = singleRuns[idx]!;
-        if (groupSet.has(s.el.id)) continue;
+        const s = singleRuns[idx];
+        if (!s || groupSet.has(s.el.id)) continue;
         if (Math.abs(r0.u.x * s.u.x + r0.u.y * s.u.y) < PARALLEL_DOT_MIN) continue;
-        const ta = (s.a.x - r0.a.x) * r0.u.x + (s.a.y - r0.a.y) * r0.u.y;
-        const tb = (s.b.x - r0.a.x) * r0.u.x + (s.b.y - r0.a.y) * r0.u.y;
+        // Earlier groups have already moved on paper. Compare against the visible stroke.
+        const shift = offsets.get(s.el.id);
+        const dx = (shift?.x ?? 0) - r0.a.x;
+        const dy = (shift?.y ?? 0) - r0.a.y;
+        const ta = (s.a.x + dx) * r0.u.x + (s.a.y + dy) * r0.u.y;
+        const tb = (s.b.x + dx) * r0.u.x + (s.b.y + dy) * r0.u.y;
         if (Math.min(r0.len, Math.max(ta, tb)) - Math.max(0, Math.min(ta, tb)) < MIN_OVERLAP_MM) continue;
-        const pd = fromPrimary(s);
+        const pd = fromPrimary(s) + (shift?.x ?? 0) * r0.n.x + (shift?.y ?? 0) * r0.n.y;
         if (pd > 1 && pd <= bandExpand) {
           plusNeighbors++;
           plusLimit = Math.min(plusLimit, pd);
@@ -453,7 +457,7 @@ export function computePlanRunLayout(input: StackedRunLayoutInput): StackedRunLa
           minusLimit = Math.min(minusLimit, -pd);
         }
       }
-      const secondPerp = fromPrimary(group[1]!);
+      const secondPerp = fromPrimary(second);
       const firstSign =
         plusNeighbors !== minusNeighbors
           ? plusNeighbors < minusNeighbors
@@ -466,8 +470,7 @@ export function computePlanRunLayout(input: StackedRunLayoutInput): StackedRunLa
       let outerSigned = 0;
       let plusSlots = 0;
       let minusSlots = 0;
-      for (let idx = 0; idx < group.length; idx++) {
-        const item = group[idx]!;
+      for (const [idx, item] of group.entries()) {
         let slot = 0;
         if (idx > 0) {
           // Alternate while both sides have room. Leave one paper step to the
@@ -492,6 +495,13 @@ export function computePlanRunLayout(input: StackedRunLayoutInput): StackedRunLa
       const anchorDelta = outerSigned * offsetStepMm - fromPrimary(r0);
       calloutAnchor = { x: midPt.x + r0.n.x * anchorDelta, y: midPt.y + r0.n.y * anchorDelta };
       calloutNormal = { x: r0.n.x * firstSign, y: r0.n.y * firstSign };
+    }
+
+    // A shifted line can enter a later group's search area from outside it.
+    // Preserve authored locations for grouping. queryGrid returns each index once.
+    for (const item of group) {
+      const shift = offsets.get(item.el.id);
+      if (shift) addToGrid(runGrid, item.minX + shift.x, item.minY + shift.y, item.maxX + shift.x, item.maxY + shift.y, cellSize, item.gridIndex);
     }
 
     groups.push({
