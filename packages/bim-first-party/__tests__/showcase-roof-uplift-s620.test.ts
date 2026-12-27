@@ -46,6 +46,6 @@ describe("Showcase S-620", () => {
   });
   it("gives a guest none of the stated loads or products", () => {
     const guest = inPack(() => playCopy(model)).model.elements;
-    expect(JSON.stringify([guest[IDS.uplift] ?? null, guest[IDS.set] ?? null])).not.toMatch(/SYN-|Synthetic|capacit|psf|speedMph/);
+    expect(JSON.stringify([guest[IDS.uplift] ?? null, guest[IDS.set] ?? null])).not.toMatch(/SYN-|Synthetic|capacit|psf|speedMph|roof_uplift_details|solePlates|footingStrength/);
   });
 });

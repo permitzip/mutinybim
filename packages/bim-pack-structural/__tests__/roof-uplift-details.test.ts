@@ -7,7 +7,7 @@
  * written out here, a published example, or a second method kept in this file.
  */
 import { rigidPressureLifted } from "../src/foundation-layout/footing-engine";
-import { bodySections, bodySoil, footingBody, meetingPoint, nominalFromNails, sheathingUplift, solePlateIssues, tornadoLoads, upActions, upBearing, upBending, upJoist, type SheathingUplift, type SolePlate } from "../src/roof-uplift";
+import { bodySections, bodySoil, footingBody, jointForces, meetingPoint, nominalFromNails, sheathingUplift, solePlateIssues, tornadoLoads, upActions, upBearing, upBending, upJoist, type SheathingUplift, type SolePlate } from "../src/roof-uplift";
 
 const src = "Test value";
 const washer = { thicknessIn: 0.229, widthIn: 3, lengthIn: 3, edgeIn: 0.5 };
@@ -176,6 +176,20 @@ describe("a footing of any outline on soil that only pushes", () => {
     expect(meetingPoint(rect(0, 0, 4, 2), rect(4, 1, 6, 5))).toEqual({ x: expect.closeTo(4, 9), y: expect.closeTo(1.5, 9) });
     expect(meetingPoint(rect(0, 0, 4, 2), rect(5, 0, 6, 2))).toBeNull();
     expect(footingBody([rect(0, 0, 4, 4), rect(1, 1, 5, 5), rect(2, 2, 6, 6)].map((outline, i) => ({ id: `${i}`, outline, psf: 1 })))).toHaveProperty("refused");
+  });
+  it("finds what a joint between two footings carries, one side as a free body", () => {
+    // Two 4 x 2 ft footings end to end, 1,200 lb each, and 1,200 lb down 1 ft from the far end: 3,600 lb at x = (2,400 x 4 + 1,200 x 1) / 3,600 = 3.
+    // One foot off the middle of 8: 450 plf x (1 + 0.1875 u) at u from the joint. Left of it: soil 450 x (4 + 0.1875 x 8) = 2,475 up; V = 2,475 - 1,200 - 1,200 = 75.
+    // M = 450 x (8 + 0.1875 x 64 / 3) - 1,200 x 2 - 1,200 x 3 = 5,400 - 6,000 = 600.
+    const b = body(rect(0, 0, 4, 2), rect(4, 0, 8, 2)), load = [{ part: "0", x: 1, y: 1, up: -1200 }], soil = bodySoil(b, 3600, { x: 3, y: 1 })!, here = { x: 4, y: 1 };
+    const plain = jointForces(b, soil, new Set(["0"]), load, [], here, 3600, 1, 0.5);
+    expect([plain.shear, plain.moment]).toEqual([expect.closeTo(75, 3), expect.closeTo(600, 3)]);
+    // From the other side it is the same joint.
+    const other = jointForces(b, soil, new Set(["1"]), load, [], here, 3600, 1, 0.5);
+    expect([other.shear, other.moment]).toEqual([expect.closeTo(75, 3), expect.closeTo(600, 3)]);
+    // 100 lb pushed each way at the base crosses it whole, at half its 1 ft depth: V = hypot(75, 100) = 125, M = 600 + 50.
+    const push = [{ part: "0", x: 100, y: 0, lever: 0 }, { part: "1", x: -100, y: 0, lever: 0 }], pushed = jointForces(b, soil, new Set(["0"]), load, push, here, 3600, 1, 0.5);
+    expect([pushed.shear, pushed.moment]).toEqual([expect.closeTo(125, 3), expect.closeTo(650, 3)]);
   });
   it("finds its own bending where it gathers its weight to a pull", () => {
     // 10 x 2 ft at 150 psf weighs 3,000 lb; pulled 3,000 less a hair at the middle, it hangs: M = w L² / 8 = 300 x 100 / 8 = 3,750 lb-ft, top pulled; V = 1,500.

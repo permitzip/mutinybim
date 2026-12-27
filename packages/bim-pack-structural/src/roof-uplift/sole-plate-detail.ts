@@ -17,7 +17,7 @@ import type { SolePlate } from "./roof-uplift-settings";
  * has it. One function on its own, so that the pack's shared one can take its
  * place.
  */
-export const PLATE_WASHER = { thicknessIn: 0.229, sideIn: 3, edgeIn: 0.5, slotOverIn: 3 / 16, slotLengthIn: 1.75, section: "SDPWS 2021 4.3.6.4.3 and 4.4.1.6" } as const;
+const PLATE_WASHER = { thicknessIn: 0.229, sideIn: 3, edgeIn: 0.5, slotOverIn: 3 / 16, slotLengthIn: 1.75, section: "SDPWS 2021 4.3.6.4.3 and 4.4.1.6" } as const;
 export function solePlateIssues(p: Pick<SolePlate, "load" | "washer">): readonly string[] {
   if (p.load === "past_plate") return [];
   const w = p.washer, r = PLATE_WASHER, out: string[] = [];

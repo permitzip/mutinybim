@@ -2927,6 +2927,10 @@ export interface RoofUpliftSpec {
   /** Rewrite this set; leave out to create one. */
   readonly id?: string;
 }
+export interface UpliftJointInfo {
+  readonly id: string; readonly kind: UpliftJoint["kind"]; readonly in: string; readonly label: string; readonly jamb: boolean; readonly to: string;
+  readonly worst: UpliftForceInfo; readonly forces: readonly UpliftForceInfo[];
+}
 export interface RoofUpliftInfo {
   readonly id: string;
   /** Every stated uplift is carried to a foundation or a member handed to another analysis. It is not a check of any connection. */

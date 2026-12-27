@@ -145,7 +145,7 @@ export function showcaseRoofUpliftSheet(): readonly Command[] {
     { type: "create_sheet", sheetId, number: "S-620", name: "ROOF UPLIFT LOAD PATH", discipline: "structure", group: "Structural", sortOrder: 367.999755859375 },
     { type: "place_viewport", viewportId: "vp-s620-plan", sheetId, viewId: ids.plan, center: { x: 172, y: 176 } },
     block("calc-s620-uplift", 340, 24, "Roof uplift load path", ids.uplift, "ROOF UPLIFT, RAFTERS TO FOOTINGS (SYNTHETIC)", ROOF_UPLIFT_SHEET_ID, 1.6),
-    block("calc-s620-connectors", 340, 322, "Wood connector schedule and checks", ids.set, "CONNECTORS CHECKED FOR THE UPLIFT (SYNTHETIC)", CONNECTOR_SHEET_ID, 1.6),
+    block("calc-s620-connectors", 340, 336, "Wood connector schedule and checks", ids.set, "CONNECTORS CHECKED FOR THE UPLIFT (SYNTHETIC)", CONNECTOR_SHEET_ID, 1.6),
     block("calc-s620-checks", 505, 24, "Roof uplift, checked to the ground", ids.uplift, "SHEAR WALLS, MEMBERS, FOOTINGS AND THE LOAD PATH (SYNTHETIC)", ROOF_UPLIFT_CHECKS_SHEET_ID, 1.6),
     {
       type: "create_text_note", itemId: "note-s620-basis", ownerId: sheetId, at: { x: 30, y: 360 }, width: 280, textSize: 2.1,

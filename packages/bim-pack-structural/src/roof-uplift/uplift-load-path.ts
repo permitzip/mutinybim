@@ -124,7 +124,7 @@ function readPath(elements: Elements, el: BimElement, units: UnitSystem): Uplift
     const loose = !h && c.holdDown !== null && c.to.kind === "foundation";
     const status: CheckStatus = h ? h.status : loose && c.status === "ok" ? "unresolved" : c.status, ratio = n ? c.worst.net / n : null, l = byWall.get(c.wallId) ?? [];
     byWall.set(c.wallId, l);
-    l.push({ weight: status === "over" ? 1e6 + (ratio ?? 0) : status === "unresolved" ? 1e3 : ratio ?? 0, link: { step: "hold_down", what: `hold-down: ${c.worst.kind === "wind" ? "overturning and roof uplift" : "seismic overturning"}`, on: c.chord, case: c.worst.name, demand: c.worst.net, capacity: n, ratio, status, basis: ratio === null ? null : level, by: h?.by ?? c.holdDown?.source ?? "no hold-down is stated at this level" } });
+    l.push({ weight: status === "over" ? 1e6 + (ratio ?? 0) : status === "unresolved" ? 1e3 : ratio ?? 0, link: { step: "hold_down", what: `hold-down, ${c.worst.kind === "wind" ? "wind" : "earthquake"}`, on: c.chord, case: c.worst.name, demand: c.worst.net, capacity: n, ratio, status, basis: ratio === null ? null : level, by: h?.by ?? c.holdDown?.source ?? "no hold-down is stated at this level" } });
     if (status === "unresolved") unresolved.push(`Hold-down at ${c.chord}: ${h?.why ?? (loose ? "its anchor in the foundation has no stated strength: put it in a connector set, with the anchorage" : "nothing is stated or chosen for it at this level")}.`);
   }
   for (const l of byWall.values()) { const w = l.reduce((x, y) => (y.weight > x.weight ? y : x)); links.push({ ...w.link, on: l.length > 1 ? `${w.link.on}, worst of ${l.length}` : w.link.on }); }

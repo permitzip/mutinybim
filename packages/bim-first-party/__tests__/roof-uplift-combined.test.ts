@@ -244,7 +244,9 @@ describe("two footings", () => {
     expect(checks(join()).open.join(" ")).toMatch(/joined: not worked out here/);
   });
   it("part again where the joint can't take it, is at the other level, or closes a ring", () => {
-    expect(checks(join({ momentLbFt: 50 })).footings.find((x) => x.label.includes(" + "))!.status).toBe("over");
+    const jointWith = (over: object) => checks(join(over)).footings.find((x) => x.label.includes(" + "))!.items.find((i) => i.what === "joint")!;
+    expect([jointWith({ momentLbFt: 50 }).status, jointWith({ shearLb: 5 }).status]).toEqual(["over", "over"]);
+    expect(jointWith({ momentLbFt: 50 }).label).toMatch(/bent/);
     expect(checks(join({ basis: "strength" })).footings.find((x) => x.label.includes(" + "))!.items.find((i) => i.what === "joint")!.why).toMatch(/stated as strength/);
     expect(codes(join({ b: "nothing" }))).toContain("joint-lost");
     const at = (a: string, b: string) => ({ a: id(a), b: id(b), momentLbFt: 60_000, shearLb: 20_000, basis: "asd", source: "SAMPLE" }), ring = withInput({ footingJoints: [at("F1", "F3"), at("F3", "F2"), at("F2", "F4"), at("F4", "F1")] as never });
