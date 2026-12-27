@@ -98,10 +98,12 @@ export function meshEdges(localPositions: ArrayLike<number>, indices: Uint32Arra
 const closedMeshes = new WeakMap<Uint32Array, boolean>();
 
 /**
- * Whether a mesh has an inside, so a cut through it can be filled: every edge of a triangle is met, the other way
- * round, by an edge of another. Edges are matched by where they are. A body whose faces keep their own corners (a
- * flat-shaded sweep and its end caps) shares no corner by number and is closed all the same; an open sheet or a tube
- * without its ends is not. Worked out once per index buffer, as the edges are.
+ * Whether a mesh has an inside, so a cut through it can be filled: every edge of a triangle is met by an edge of
+ * another. Two triangles that share an edge's corners by number meet there, whichever way each is wound: the cut is
+ * filled even-odd, which doesn't read the winding, so a closed body with a triangle turned over still fills. This
+ * doesn't say every face looks outward. The edges left over are matched by where they are, and have to run opposite
+ * ways. So a body whose faces keep their own corners (a flat-shaded sweep and its end caps) is closed all the same,
+ * and an open sheet or a tube without its ends is not. Worked out once per index buffer, as the edges are.
  */
 export function meshIsClosed(mesh: WorldMesh): boolean {
   if (mesh.closed) return true;
