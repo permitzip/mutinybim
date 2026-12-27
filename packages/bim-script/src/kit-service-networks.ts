@@ -446,6 +446,8 @@ function basisOf(w: Pick<Work, "before" | "own" | "around">): string {
   return digest([
     w.own.map((id) => { const e = elements[id]; return e?.kind === "run_segment" ? [id, e.start, e.end, e.size, e.insulation ?? null, e.links, e.branches, e.flex ?? null, elevationOf(elements, e)] : e?.kind === "run_fitting" ? [id, e.position, e.ports.map((p) => [p.id, p.position, p.link ?? null])] : id; }),
     w.around.hosts.map((id) => [id, contactHostState(elements, id)]),
+    // Left out when nothing linked is near, so an answer worked out without links still holds.
+    ...(w.around.linkedNear.length ? [w.around.linkedNear] : []),
     w.around.bodies.map((b) => { const { min, max } = aabbOfPoints(b.pieces.flatMap((p) => p.points)); return [b.id, [min.x, min.y, min.z, max.x, max.y, max.z].map((v) => Math.round(v))]; }).sort((a, b) => (String(a[0]) < String(b[0]) ? -1 : 1)),
   ]);
 }
