@@ -45,7 +45,7 @@ export const VISUAL_STYLE_LABEL: Record<VisualStyle, { label: string; hint: stri
 
 export const SURFACE_COLORS_LABEL: Record<SurfaceColors, { label: string; hint: string }> = {
   material: { label: 'Material', hint: 'The same colors as the 3D view. A black and white print turns them gray.' },
-  gray: { label: 'Gray', hint: 'Grays as light or dark as each material.' },
+  gray: { label: 'Gray', hint: 'Prints in grays as light or dark as each material. The live model keeps its colors.' },
 }
 
 export const DETAIL_HINT: Record<DetailLevel, string> = {
