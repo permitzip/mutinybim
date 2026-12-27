@@ -113,7 +113,8 @@ describe("sequence kit", () => {
     expect(await started({ ehh: "28" })).toEqual({ limits: [enthalpy], says: "28 Btu/lb", gaps: [] });
     expect(await started({ ehi: "65", ehh: "28" })).toEqual({ limits: [dryBulb, enthalpy], says: "65 °F and 28 Btu/lb", gaps: [] });
     // Neither, or one with no value in it.
-    for (const none of [{}, { ehh: " " }]) expect(await started(none)).toEqual({ limits: [dryBulb], says: "MISSING", gaps: [dryBulb] });
+    const nothingGiven: readonly Readonly<Record<string, string>>[] = [{}, { ehh: " " }];
+    for (const none of nothingGiven) expect(await started(none)).toEqual({ limits: [dryBulb], says: "MISSING", gaps: [dryBulb] });
   }, 60_000);
 
   it("edits and removes a step, and prints the change on BA-102", async () => {
