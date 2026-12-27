@@ -44,7 +44,7 @@ import { actorColor, type ActorRef, type ScheduleServerMessage } from "./schedul
 import { ScheduleSubscriptions, type ScheduleMetrics } from "./schedules/subscriptions";
 import type { Sequencer } from "./sequencer";
 import { StaleLeaseError, type CommitOutcome } from "./store";
-import { BRANCHES_DISCARD_CHANGES_FEATURE, BRANCHES_MERGE_INTO_FEATURE, BRANCHES_SESSIONS_FEATURE, BRANCHES_STATE_BROADCAST_FEATURE, BRANCHES_UNAVAILABLE, HISTORY_REVISION_READS_FEATURE, HISTORY_UNDO_READS_FEATURE, isBranchClientMessage } from "./branches/protocol";
+import { BRANCHES_DISCARD_CHANGES_FEATURE, BRANCHES_MERGE_INTO_FEATURE, MERGE_SELECTION_FEATURE, BRANCHES_SESSIONS_FEATURE, BRANCHES_STATE_BROADCAST_FEATURE, BRANCHES_UNAVAILABLE, HISTORY_REVISION_READS_FEATURE, HISTORY_UNDO_READS_FEATURE, isBranchClientMessage } from "./branches/protocol";
 import { BranchRefusal } from "./branches/registry";
 import { answerUndoHistory } from "./branches/undo-history";
 import type { PrincipalLineage } from "./authorization";
@@ -326,7 +326,7 @@ export class SyncHub {
       ASKS_FEATURE,
       ...(options.branches ? [BRANCHES_SESSIONS_FEATURE, HISTORY_REVISION_READS_FEATURE, BRANCHES_STATE_BROADCAST_FEATURE, BRANCHES_DISCARD_CHANGES_FEATURE] : []),
       ...(options.branches?.servesCoverage() ? [HISTORY_COVERAGE_READ_FEATURE] : []),
-      ...(options.branches?.servesMergeInto() ? [BRANCHES_MERGE_INTO_FEATURE] : []),
+      ...(options.branches?.servesMergeInto() ? [BRANCHES_MERGE_INTO_FEATURE, MERGE_SELECTION_FEATURE] : []),
       ...(options.merge ? [MERGE_FEATURE] : []),
       ...(options.quantityDelta ? [QUANTITY_DELTA_FEATURE] : []),
       ...(options.lineages ? options.lineages.features() : []),
@@ -961,11 +961,12 @@ export class SyncHub {
         const prev = this.interests.get(conn.id);
         this.interests.set(conn.id, msg.interest);
         const added = prev ? addedInterest(prev, msg.interest) : null;
-        if (!added) return; // narrowing (or from the whole model): the client drops what it no longer needs
+        if (!added) return this.asks.refreshDrawings(conn.id); // The client already dropped what it no longer needs.
         const head = await this.sequencer.head();
         if (this.interests.get(conn.id) !== msg.interest || !this.principals.has(conn.id)) return;
         if (head.revision < this.observedHead || this.visibleRevision(conn.id, head.revision) < head.revision) {
           await this.sendWelcome(conn, performance.now());
+          if (this.interests.get(conn.id) === msg.interest) this.asks.refreshDrawings(conn.id);
           return;
         }
         const slice = this.lowerModelFor(conn.id, sliceModel(head, added));
@@ -978,6 +979,7 @@ export class SyncHub {
           elements: elementValues(slice.elements),
           connections: slice.connections,
         });
+        this.asks.refreshDrawings(conn.id);
         return;
       }
       case "presence": {
@@ -1014,9 +1016,8 @@ export class SyncHub {
         const run = this.assistantRun(conn.id, principal);
         if (!run) this.sendTo(conn, { type: "request_refused", requestId: msg.requestId, reason: "Only a person's own assistant can hear what they ask for." });
         else {
-          this.asks.handle(conn.id, run.id, run.hearer, msg, (answer) => this.sendTo(conn, answer));
-          const actor = principal.canonicalActor ?? this.actors.get(conn.id);
-          if (msg.type === "ask_report" && msg.id && msg.command && actor && principal.canWrite && this.asks.wants(run.hearer, msg.id)) this.asks.propose(msg.id, msg.command, actor);
+          const editor = principal.canWrite ? principal.canonicalActor ?? this.actors.get(conn.id) : undefined;
+          this.asks.handle(conn.id, run.id, run.hearer, msg, (answer) => this.sendTo(conn, answer), editor);
         }
         return;
       }
