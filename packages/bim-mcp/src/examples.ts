@@ -99,9 +99,14 @@ export async function callCore(client: Client, name: string, args: Body, timeout
   return body.safeParse(parsed).data ?? unreadable();
 }
 
-/** A pending apply is still running on this connection. Follow only its exact receipt, within one RPC budget. */
-async function applyAndWait(client: Client, args: Body): Promise<Body> {
-  const deadline = performance.now() + CORE_TIMEOUT_MS;
+/**
+ * A pending apply is still running on this connection. Follow only its exact receipt, within one RPC budget.
+ * Time the person takes to decide is extra, up to `approvalWaitMs`; the save then has a full budget of its own.
+ */
+async function applyAndWait(client: Client, args: Body, approvalWaitMs = 0): Promise<Body> {
+  let deadline = performance.now() + CORE_TIMEOUT_MS;
+  const latest = deadline + approvalWaitMs;
+  let deciding = false;
   let id: string | undefined;
   const unconfirmed = (): Body => ({
     status: "pending", ...(id ? { apply_id: id } : {}),
@@ -109,14 +114,15 @@ async function applyAndWait(client: Client, args: Body): Promise<Body> {
   });
   for (;;) {
     // Limit the request rate even if a host immediately returns pending.
-    if (id) await new Promise(resolve => setTimeout(resolve, Math.min(250, Math.max(0, deadline - performance.now()))));
+    if (id) await new Promise(resolve => setTimeout(resolve, Math.min(deciding ? 1_000 : 250, Math.max(0, deadline - performance.now()))));
     const remaining = Math.floor(deadline - performance.now());
     if (remaining <= 0) return unconfirmed();
     let result: Body;
     try {
       result = await callCore(client, "bim_apply_output", args, remaining);
     } catch (error) {
-      if (error instanceof McpError && error.code === ErrorCode.RequestTimeout) return unconfirmed();
+      // The answer was late or lost on the way. The save may still have landed, so this is never a refusal.
+      if (error instanceof McpError && (error.code === ErrorCode.RequestTimeout || error.code === ErrorCode.ConnectionClosed)) return unconfirmed();
       throw error;
     }
     if (result.status !== "pending" && result.status !== "saved") return result;
@@ -126,6 +132,8 @@ async function applyAndWait(client: Client, args: Body): Promise<Body> {
     if (result.status === "saved") return result;
     if (typeof result.apply_id !== "string" || !result.apply_id.trim()) return unconfirmed();
     id = result.apply_id;
+    deciding = approvalWaitMs > 0 && result.waiting_for === "approval";
+    if (deciding) deadline = Math.min(latest, performance.now() + CORE_TIMEOUT_MS);
   }
 }
 
@@ -202,6 +210,8 @@ interface ScriptOptions {
   /** bim_run_script's `clashes` option, as an agent sends it (e.g. `{ scope: "touched", types: ["hard"] }`). */
   clashes?: boolean | Readonly<Record<string, unknown>>;
   beforeApply?: () => void;
+  /** How long to wait for a person asked on this connection to decide, beyond the usual three minutes. Default: no longer. */
+  approvalWaitMs?: number;
   /** Never infer permission to save a firm library script from a model apply. */
   partSaveAs?: { key: string; name: string; version: string };
   /**
@@ -245,7 +255,7 @@ export async function runConnectedScript(client: Client, model: { model_id: stri
     return { ok: applied.status === "saved", stage: "bim_save_part_type", checked, preview, applied };
   }
   options.beforeApply?.();
-  const applied = await applyAndWait(client, args);
+  const applied = await applyAndWait(client, args, options.approvalWaitMs);
   return { ok: applied.status === "saved", stage: "bim_apply_output", checked, preview, applied };
 }
 

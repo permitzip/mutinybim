@@ -62,7 +62,8 @@ the authority's OIDC provider. Set `MUTINYBIM_OIDC_CLI_CLIENT_ID` on the
 authority and restart it. Set `MUTINYBIM_SERVER` locally, run
 `mutiny auth login --native --member` and include `--native` on every call.
 Your session uses your account's permissions. Scripts run locally and saves
-require terminal confirmation. Only run scripts you trust.
+require terminal confirmation within half an hour. After that nothing is saved:
+run the command again to be asked again. Only run scripts you trust.
 
 ## Ask an agent to work on a running model
 

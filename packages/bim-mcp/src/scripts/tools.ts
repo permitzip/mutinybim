@@ -98,7 +98,7 @@ import {
 import { PROTOCOL_FEATURES, type AgentSession } from "@permitzip/bim-sync";
 import { CHANGING_TOOL, READ_ONLY_TOOL } from "../annotations";
 import { interestOf, NO_AREA, withoutElements } from "../area";
-import { BRANCH_RULE_NOTE, MAX_TOUCHED_IDS, approvalAsks, elicitationAnswer, gateFor, type ApprovalIo, type ApprovalProposal, type BranchRuleGrant } from "../approvals";
+import { APPROVAL_BOX_IN_CALL_MS, APPROVAL_BOX_MS, BRANCH_RULE_NOTE, MAX_TOUCHED_IDS, approvalAsks, boxTimedOut, elicitationAnswer, gateFor, type ApprovalIo, type ApprovalProposal, type BranchRuleGrant } from "../approvals";
 import {
   MERGE_REVIEWS_UNAVAILABLE_MESSAGE,
   NO_BRANCHES_MESSAGE,
@@ -2416,16 +2416,21 @@ const referenceIndex = (keepsScripts: boolean, kit: string[], recipes: ReturnTyp
 });
 
 /** How a gated tool reaches the person through the client (MCP elicitation), when the client can. */
-export function approvalIo(server: McpServer): ApprovalIo {
+export function approvalIo(server: McpServer, boxMs = APPROVAL_BOX_IN_CALL_MS): ApprovalIo {
   return {
     async confirm(message) {
       const low = (server as Partial<McpServer>).server;
       if (!low?.getClientCapabilities()?.elicitation) return "unsupported";
-      const answer = await low.elicitInput({
-        message,
-        requestedSchema: { type: "object", properties: { approve: { type: "boolean", title: "Approve", description: "Land this change" } }, required: ["approve"] },
-      });
-      return elicitationAnswer(answer);
+      try {
+        const answer = await low.elicitInput({
+          message,
+          requestedSchema: { type: "object", properties: { approve: { type: "boolean", title: "Approve", description: "Land this change" } }, required: ["approve"] },
+        }, { timeout: boxMs });
+        return elicitationAnswer(answer);
+      } catch (err) {
+        if (boxTimedOut(err)) return "unanswered";
+        throw err;
+      }
     },
   };
 }
@@ -2471,7 +2476,7 @@ async function gate(helpers: ScriptToolHost, server: McpServer, extra: unknown, 
   const approvals = gateFor(helpers.approvals, { exportsFiles: Boolean(proposal.exportDetails?.length), changesBranchApprovals: Boolean(proposal.changesBranchApprovals) });
   setApplyPhase("approval");
   const hooks = applyApprovalHooks();
-  const io = { ...approvalIo(server), ...hooks, ...(hooks && onPage ? { waiting: (where: Parameters<typeof hooks.waiting>[0]) => {
+  const io = { ...approvalIo(server, hooks?.canAnswerPending ? APPROVAL_BOX_MS : undefined), ...hooks, ...(hooks && onPage ? { waiting: (where: Parameters<typeof hooks.waiting>[0]) => {
     hooks.waiting(where);
     if (where.url) onPage(where.url);
   } } : {}) };

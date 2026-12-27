@@ -15,7 +15,7 @@ function connection() {
     .mockResolvedValueOnce(reply({ findings: [] }))
     .mockResolvedValueOnce(reply({ status: "previewed", branch: null, apply_with: { args } }));
   const beforeApply = jest.fn();
-  const run = () => runConnectedScript(client, target, "script", { apply: true, beforeApply });
+  const run = (approvalWaitMs?: number) => runConnectedScript(client, target, "script", { apply: true, beforeApply, approvalWaitMs });
   return { call, beforeApply, run };
 }
 
@@ -79,4 +79,27 @@ it("keeps the last receipt and stops polling when a save reply is truncated", as
   await jest.advanceTimersByTimeAsync(500);
   expect(await result).toMatchObject({ ok: false, applied: { status: "pending", apply_id: pending.apply_id } });
   expect(call).toHaveBeenCalledTimes(4);
+});
+
+it("cannot confirm a save whose answer was lost, and does not send it again", async () => {
+  const { call, run } = connection();
+  call.mockResolvedValueOnce(reply(pending)).mockRejectedValueOnce(new McpError(ErrorCode.ConnectionClosed, "closed"));
+  const result = run();
+  await jest.advanceTimersByTimeAsync(500);
+  expect(await result).toMatchObject({ ok: false, applied: { status: "pending", apply_id: pending.apply_id } });
+  expect(call).toHaveBeenCalledTimes(4);
+});
+
+it("waits for a person asked on this connection, then gives the save its own three minutes", async () => {
+  const deciding = { ...pending, waiting_for: "approval" };
+  const start = performance.now();
+  const at = () => performance.now() - start;
+  const { call, run } = connection();
+  call.mockImplementation(async () => reply(at() < 600_000 ? deciding : { ...pending, waiting_for: "saving" }));
+  let ended: number | undefined;
+  const result = run(1_800_000).finally(() => { ended = at(); });
+  await jest.advanceTimersByTimeAsync(800_000);
+  expect(await result).toMatchObject({ ok: false, applied: { status: "pending" } });
+  expect(ended).toBeGreaterThan(778_000);
+  expect(ended).toBeLessThanOrEqual(780_000);
 });

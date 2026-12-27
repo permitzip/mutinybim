@@ -117,7 +117,7 @@ export async function runRemote(command: string, p: Parsed, io: MutinyIo, print:
   }
   const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
   const { StreamableHTTPClientTransport } = await import("@modelcontextprotocol/sdk/client/streamableHttp.js");
-  const { LOCAL_PROJECT_ID } = await import("@permitzip/bim-mcp");
+  const { APPROVAL_BOX_MS, LOCAL_PROJECT_ID } = await import("@permitzip/bim-mcp");
   const { callCore, runConnectedScript } = await import("@permitzip/bim-mcp/examples");
   const client = new Client({ name: "mutiny-cli", version: "1" }, { capabilities: native ? { elicitation: {} } : {} });
   const transport = standalone ? null : new StreamableHTTPClientTransport(new URL("/mcp", origin), { requestInit: { headers, redirect: "error" } });
@@ -131,7 +131,7 @@ export async function runRemote(command: string, p: Parsed, io: MutinyIo, print:
     if (script) {
       const { source, values, apply } = script;
       const run = await runConnectedScript(client, args, source, {
-        values, apply, acceptReports: true,
+        values, apply, acceptReports: true, approvalWaitMs: native ? APPROVAL_BOX_MS : 0,
         beforeApply: () => { if (!native) io.stderr("Review the proposed change at " + origin + "/approvals"); },
       });
       print(run.applied ?? run.preview ?? run.checked);

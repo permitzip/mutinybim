@@ -16,6 +16,7 @@
  *   (`--approve auto`). Script edits that export files still ask.
  */
 
+import { ElicitResultSchema, ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { parseBranchModelId } from "@permitzip/bim-kernel";
 import { CONSEQUENCES_HEADING, consequenceLines, type ApplyConsequences } from "@permitzip/bim-script";
 
@@ -151,7 +152,7 @@ export type ApprovalDecision = { readonly approved: true; readonly by: string } 
 /**
  * How asking the person through the client ended. Only "approved" may land
  * anything, and only "declined" is the person's no. "unanswered": the box
- * closed or was dismissed without a choice. "unsupported": the client can't ask.
+ * closed, was dismissed or ran out of time without a choice. "unsupported": the client can't ask.
  */
 export type ApprovalAnswer = "approved" | "declined" | "unanswered" | "unsupported";
 
@@ -293,6 +294,19 @@ export function elicitationAnswer(result: { readonly action: string; readonly co
   return approve === true ? "approved" : approve === false ? "declined" : "unanswered";
 }
 
+/**
+ * How long an approval box stays open in a call that can answer "pending"
+ * (`bim_apply_output`). As long as a request stays on the hosted approvals page.
+ */
+export const APPROVAL_BOX_MS = 30 * 60_000;
+/** The same in a call that can't: a client stops waiting for one after about a minute, and a later yes would land unseen. */
+export const APPROVAL_BOX_IN_CALL_MS = 60_000;
+
+/** The person ran out of time. A later answer is ignored, so it can't land anything. */
+export function boxTimedOut(err: unknown): boolean {
+  return err instanceof McpError && err.code === ErrorCode.RequestTimeout;
+}
+
 const APPROVE_SCHEMA = { type: "object" as const, properties: { approve: { type: "boolean" as const, title: "Approve", description: "Land this change" } }, required: ["approve"] };
 
 /**
@@ -305,11 +319,11 @@ export function approvalIoFromRequest(extra: unknown): ApprovalIo {
     async confirm(message) {
       const send = typeof extra === "object" && extra !== null && "sendRequest" in extra ? (extra as { sendRequest: unknown }).sendRequest : undefined;
       if (typeof send !== "function") return "unsupported";
-      const { ElicitResultSchema } = await import("@modelcontextprotocol/sdk/types.js");
       try {
-        const answer = await (send as (r: unknown, s: typeof ElicitResultSchema) => Promise<{ action: string; content?: Record<string, unknown> }>)({ method: "elicitation/create", params: { message, requestedSchema: APPROVE_SCHEMA } }, ElicitResultSchema);
+        const answer = await (send as (r: unknown, s: typeof ElicitResultSchema, o: { timeout: number }) => Promise<{ action: string; content?: Record<string, unknown> }>)({ method: "elicitation/create", params: { message, requestedSchema: APPROVE_SCHEMA } }, ElicitResultSchema, { timeout: APPROVAL_BOX_IN_CALL_MS });
         return elicitationAnswer(answer);
       } catch (err) {
+        if (boxTimedOut(err)) return "unanswered";
         if (err instanceof Error && /elicitation/i.test(err.message)) return "unsupported";
         throw err;
       }

@@ -7,6 +7,7 @@
  * to have declined.
  */
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { ELICITATION_UNANSWERED, approvalIoFromRequest, elicitationApproval, type ApprovalIo, type ApprovalProposal } from "../src";
 import { approvalIo } from "../src/scripts/tools";
 
@@ -44,10 +45,7 @@ describe.each(WAYS)("an approval box asked over %s", (_name, ask) => {
   });
 
   it("a box nobody answered in time lands nothing and is not a decline", async () => {
-    const quiet = jest.spyOn(console, "error").mockImplementation(() => {});
-    try {
-      const decision = await elicitationApproval().decide({}, PROPOSAL, ask(async () => { throw new Error("Request timed out"); }));
-      expect(decision).toEqual({ approved: false, message: expect.stringContaining("Request timed out") });
-    } finally { quiet.mockRestore(); }
+    const decision = await elicitationApproval().decide({}, PROPOSAL, ask(async () => { throw new McpError(ErrorCode.RequestTimeout, "Request timed out"); }));
+    expect(decision).toEqual({ approved: false, message: ELICITATION_UNANSWERED });
   });
 });
