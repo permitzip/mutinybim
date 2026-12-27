@@ -14,6 +14,8 @@ import { globMatch } from "./slice";
 /** Where a host keeps the files. Null: it doesn't have that one. */
 export interface FigureFiles {
   get(digest: string): Promise<Uint8Array | null>;
+  /** Whether it has the file, without reading it. Left out: a list of who there is reads each file once. */
+  has?(digest: string): Promise<boolean>;
 }
 
 /** An offered file a model needs. It is read when it is stored. */
@@ -25,6 +27,9 @@ export interface OfferedFile {
 
 /** What a script's `reads.partTypes` asked for, or why it can't be had, in words for a person. */
 export type OfferedPartTypes = { readonly partTypes: Readonly<Record<string, PartTypeDefinition>> } | { readonly refused: string };
+
+/** How many files are asked about at once. */
+const ASKED_TOGETHER = 8;
 
 const sha384Of = async (bytes: Uint8Array) => `sha384:${Array.from(new Uint8Array(await crypto.subtle.digest("SHA-384", Uint8Array.from(bytes))), (b) => b.toString(16).padStart(2, "0")).join("")}`;
 
@@ -89,15 +94,16 @@ export class OfferedFigures {
 
   /** Whom people may walk as. One whose file isn't here is left out, so nobody chooses somebody who can't come. */
   forWalks(): Promise<WalkFigures> {
-    // The first walk reads each file once, however many people begin one together.
+    // The first walk asks about each file once, however many people begin one together.
     return (this.asked ??= this.whoWalks().finally(() => { this.asked = null; }));
   }
 
   private async whoWalks(): Promise<WalkFigures> {
-    for (const id of this.walks) {
-      const digest = this.byId.get(id)?.digest;
-      // That it is there is enough for a list. Whoever is seen has theirs checked in full, on the server and in the browser.
-      if (digest && !this.here.has(digest) && await this.files.get(digest)) this.here.add(digest);
+    const asked = [...new Set([...this.walks].flatMap((id) => this.byId.get(id)?.digest ?? []))].filter((digest) => !this.here.has(digest));
+    // That it is there is enough for a list. Whoever is seen has theirs checked in full, on the server and in the browser.
+    const there = async (digest: string) => (this.files.has ? this.files.has(digest) : await this.files.get(digest) !== null);
+    for (let i = 0; i < asked.length; i += ASKED_TOGETHER) {
+      await Promise.all(asked.slice(i, i + ASKED_TOGETHER).map(async (digest) => { if (await there(digest)) this.here.add(digest); }));
     }
     const figures = [...this.byId.values()].flatMap(({ id, name, digest }) => (this.walks.has(id) && this.here.has(digest) ? [{ id, name }] : []));
     return { everyday: this.everyday.filter((id) => figures.some((figure) => figure.id === id)), figures };

@@ -164,7 +164,11 @@ it("the key is as short with 300 files as with one: the 3D view builds it for ev
   expect(key()).not.toBe(one);
 });
 
-it("a sheet drawn before its file arrives is drawn again with the shape, and kept after that", () => {
+it.each([
+  ["for its model", () => meshFileBodies.add("m-owner", priv.info.digest, priv.bytes)],
+  // The first file here that every model has: none of them holds one of its own.
+  ["for every model", () => meshFileBodies.share(priv.info.digest, priv.bytes)],
+])("a sheet drawn before its file arrives %s is drawn again with the shape, and kept after that", (_, arrive) => {
   let m = owner;
   for (const command of [
     { type: "create_view", viewId: "v1", name: "Plan", viewType: "floor_plan", crop: { min: { x: -2000, y: -2000 }, max: { x: 3000, y: 3000 } }, props: { level: "Level 1", scale: 50 } },
@@ -178,7 +182,7 @@ it("a sheet drawn before its file arrives is drawn again with the shape, and kep
   const sheet = () => buildSheetBaseScene(m, "s1", { projectName: "Test" });
   const without = sheet();
   expect(sheet()).toBe(without);
-  meshFileBodies.add("m-owner", priv.info.digest, priv.bytes);
+  expect(arrive()).toBeNull();
   const drawn = sheet();
   expect(drawn.primitives.length).toBeGreaterThan(without.primitives.length);
   expect(sheet()).toBe(drawn);

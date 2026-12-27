@@ -65,7 +65,7 @@ function walkBehind({ avatars }: ReturnType<typeof people>) {
     }
     return seen;
   };
-  return { body, run, end: () => { behind.dispose(); walk.stop(); } };
+  return { body, run, see: (on: boolean) => { behind.set(on); }, end: () => { behind.dispose(); walk.stop(); } };
 }
 
 it("makes whoever chose nobody one of the crew, always the same one, and says so to others", () => {
@@ -114,6 +114,24 @@ it("stands as the plain person until the figure is ready, then changes once", ()
   expect(seen[1]?.getObjectByName("Vest")).toBeUndefined();
   expect([...walk.run(120)]).toEqual([seen[1]]);
   walk.end();
+});
+
+it("is themselves at once when they look again, and leaves nothing made after the walk", () => {
+  const at = people(), walk = walkBehind(at);
+  at.list();
+  at.come(at.avatars.worn() ?? "");
+  walk.run(120);
+  const freed = jest.fn();
+  walk.body()[0]?.traverse((o) => { if (o instanceof THREE.Mesh) (o.geometry as THREE.BufferGeometry).addEventListener("dispose", freed); });
+  walk.see(false);
+  expect(walk.body()).toHaveLength(0);
+  walk.see(true);
+  const [first, ...others] = walk.run(60);
+  expect(others).toHaveLength(0);
+  expect(first?.getObjectByName("Vest")).toBeUndefined();
+  expect(freed).not.toHaveBeenCalled();
+  walk.end();
+  expect(freed).toHaveBeenCalled();
 });
 
 it("shows a chosen avatar from behind in a walk alone", () => {
@@ -166,6 +184,32 @@ it("draws someone else as the one of the crew they say, once that figure is here
   at.come("people.ben");
   frames(30);
   expect(vest()).toBe(false);
+});
+
+it("draws whoever went quiet for a while as themselves from the first frame they are back", () => {
+  const at = people();
+  at.list();
+  at.come("people.ben");
+  const share = new WalkTogether(new THREE.Scene(), jest.fn(), jest.fn(), undefined, undefined, at.avatars.wardrobe);
+  const person = { id: "blake", name: "Blake", pose: { x: 0, y: 0, z: -4, yaw: 0, pitch: 0, eyeHeight: 1.65, avatar: "people.ben" } };
+  const controller = new GameWalkController(), camera = new THREE.PerspectiveCamera();
+  const until = (seconds: number) => { at.avatars.wardrobe.step(() => true); share.step(controller, camera, 0.016, seconds * 1000); };
+  share.receive("b", person, 0);
+  for (let i = 1; i < 60; i++) until(i / 60);
+  const freed = jest.fn();
+  share.group.children[0]?.traverse((o) => { if (o instanceof THREE.Mesh) (o.geometry as THREE.BufferGeometry).addEventListener("dispose", freed); });
+  until(60);
+  expect(share.group.children).toHaveLength(0);
+  // Back on another connection.
+  share.receive("c", person, 61_000);
+  expect(share.group.children).toHaveLength(1);
+  expect(share.group.getObjectByName("Vest")).toBeUndefined();
+  expect(freed).not.toHaveBeenCalled();
+  // Whoever stays away is not kept for ever.
+  until(120);
+  until(600);
+  expect(freed).toHaveBeenCalled();
+  share.dispose();
 });
 
 test("somebody the host offers is shaped by their own file, whichever building is open", async () => {

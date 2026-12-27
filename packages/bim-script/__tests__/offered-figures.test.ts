@@ -112,6 +112,18 @@ describe("people to walk as", () => {
     expect(read).toHaveLength(1);
   });
 
+  it("reads no file to say who there is where the store can say that it has one, and asks it once", async () => {
+    const asked: string[] = [], stored = files(reed), has = async (digest: string) => { asked.push(digest); return await stored.get(digest) !== null; };
+    const get = jest.fn(stored.get);
+    const figures = new OfferedFigures([list(["firm.reed", "firm.sedge"], offered("firm.reed", reed), offered("firm.sedge", sedge))], { get, has });
+    const answers = await Promise.all([figures.forWalks(), figures.forWalks()]);
+    expect(answers.map(({ everyday }) => everyday)).toEqual([["firm.reed"], ["firm.reed"]]);
+    expect([asked.length, get.mock.calls.length]).toEqual([2, 0]);
+    // Whoever is seen is read, and checked.
+    expect(await figures.lookFor("firm.reed")).not.toBeNull();
+    expect(get).toHaveBeenCalledTimes(1);
+  });
+
   it("has people in work clothes for MutinyBIM's own", async () => {
     const { everyday, figures } = await (await figuresFrom(null, withPeople())).forWalks();
     expect(everyday).toEqual(["people.construction-woman", "people.construction-man", "people.vest-man"]);

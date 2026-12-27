@@ -558,6 +558,8 @@ export class MeshFileBodies {
   private readonly forAll = new Set<string>();
   private readonly keys = new Map<string, number>();
   private nextKey = 1;
+  /** The key of every model with no files of its own: 0 until a file is shared with all of them. */
+  private sharedKey = 0;
   private readonly opened = new Map<string, number>();
   private readonly apart = new Set<string>();
   private release: (() => void) | null = null;
@@ -608,6 +610,7 @@ export class MeshFileBodies {
     const why = this.read(digest, bytes);
     if (why) return why;
     this.forAll.add(digest);
+    this.sharedKey = this.nextKey++;
     this.changed();
     return null;
   }
@@ -653,10 +656,10 @@ export class MeshFileBodies {
     });
   }
 
-  /** A small number for what this model holds: 0 for nothing, and a new one after any change. It is read for every part drawn. */
+  /** A small number for what this model draws from: 0 for nothing, and a new one after any change. It is read for every part drawn. */
   private heldKey(modelId: string | null): number {
     const model = modelId ? heldFor(modelId) : "";
-    if (!this.byModel.has(model)) return 0;
+    if (!this.byModel.has(model)) return this.sharedKey;
     let key = this.keys.get(model);
     if (key === undefined) this.keys.set(model, (key = this.nextKey++));
     return key;
@@ -747,6 +750,7 @@ export class MeshFileBodies {
     this.apart.clear();
     this.forAll.clear();
     this.keys.clear();
+    this.sharedKey = 0;
   }
 }
 

@@ -105,8 +105,8 @@ export class WalkBehind {
   private self: WalkSelf = { id: "you", name: "" };
   private figure: Figure | null = null;
   private wears: PartTypeDefinition | null = null;
-  /** Gives up what they wait for. Null when they wait for nothing. */
-  private waiting: (() => void) | null = null;
+  /** Gives up what they wear. It is kept for the whole walk, so they are themselves at once each time the view goes behind them. */
+  private release: (() => void) | null = null;
   /** Seconds until what they wear, still loading, is tried again. */
   private again = Infinity;
   private readonly root = new THREE.Group();
@@ -175,6 +175,7 @@ export class WalkBehind {
     this.walking = false;
     if (typeof window !== "undefined") window.removeEventListener("keydown", this.key);
     this.undress();
+    this.keep(null);
     this.show(this.mine);
   }
 
@@ -228,16 +229,18 @@ export class WalkBehind {
     return this.root.visible;
   }
 
-  private stopWaiting(): void {
-    this.waiting?.();
-    this.waiting = null;
+  /** Keep this type made, in place of the one before. */
+  private keep(wears: PartTypeDefinition | null): void {
+    if (wears === this.wears) return;
+    const claim = wears && this.avatars.wardrobe.claim(wears);
+    this.release?.();
+    this.release = claim;
+    this.wears = wears;
   }
 
   private undress(): void {
-    this.stopWaiting();
     this.figure?.dispose();
     this.figure = null;
-    this.wears = null;
     this.root.visible = this.blob.visible = false;
     this.tellAim(MIDDLE);
   }
@@ -247,13 +250,8 @@ export class WalkBehind {
     const wears = wardrobe.wearable(this.avatars.worn());
     this.again -= seconds;
     if (this.figure && wears === this.wears && this.again > 0) return this.figure;
-    // Asked for before the last is given up: it can be the same.
-    const claim = wears && wardrobe.claim(wears);
-    this.stopWaiting();
-    this.waiting = claim;
-    this.wears = wears;
+    this.keep(wears);
     const worn = wears && wardrobe.figure(wears);
-    if (worn) this.stopWaiting();
     this.again = wears && !worn ? DRESS_AGAIN_SECONDS : Infinity;
     // Until what they put on is made they stay as they were, so they change once.
     if (this.figure && wears && !worn) return this.figure;

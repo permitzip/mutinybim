@@ -46,8 +46,8 @@ export interface OfferedLooks {
   onChange(listener: () => void): () => void;
 }
 
-/** Chosen by someone who wants to be the plain person, not one of those everyone starts as. No part type has this id, so others see them that way too. */
-export const PLAIN_PERSON = "plain-person";
+/** Chosen by someone who wants to be the plain person, not one of those everyone starts as. No part type can have this id: an id is never empty. */
+export const PLAIN_PERSON = "";
 
 /** What drawing worn parts needs from the scene that draws the model. */
 export interface WardrobeHost {

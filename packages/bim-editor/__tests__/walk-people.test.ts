@@ -86,6 +86,33 @@ test.each([
   expect(people.figure('ann')?.typeName).toBe('ann')
 })
 
+test('asks again on the next walk about somebody the host could not be asked about, and no more names than before', async () => {
+  at = host()
+  const { people, read, state } = at
+  people.begin()
+  await settle(50)
+  state.listed = false
+  for (let i = 0; i < 70; i++) people.has(i === 0 ? 'cam' : `made-up-${i}`)
+  await settle(50)
+  // This walk leaves them alone, and nobody waits for them.
+  expect([people.has('cam'), people.awaits('cam'), read.mock.calls.length]).toEqual([false, false, 65])
+  state.listed = true
+  people.begin()
+  expect(people.has('cam')).toBeNull()
+  await settle(50)
+  expect(people.has('cam')).toBe(true)
+  people.figure('cam')
+  await settle()
+  expect(people.figure('cam')?.typeName).toBe('cam')
+  // A host that says it has nobody by a name is believed, on later walks too.
+  for (let walk = 0; walk < 3; walk++) {
+    people.begin()
+    for (let i = 0; i < 200; i++) people.has(`made-up-${i}`)
+    await settle(20)
+  }
+  expect(read).toHaveBeenCalledTimes(65 + 64)
+})
+
 test('knows nobody while the host cannot say, and asks again on the next walk', async () => {
   at = host({ listed: false })
   at.people.begin()

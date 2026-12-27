@@ -16,7 +16,7 @@ const peopleAnswer = z.looseObject({ everyday: z.array(z.string()), figures: z.a
 const personAnswer = z.looseObject({ definition: partTypeDefinitionSchema.nullable() })
 
 interface Known {
-  /** Null while the host is being asked. */
+  /** Null until the host has said, also when it couldn't be asked. */
   offered: boolean | null
   definition?: PartTypeDefinition
   figure: 'unread' | 'reading' | 'ready' | 'failed'
@@ -47,7 +47,14 @@ export class WalkPeople implements OfferedLooks {
   begin(): void {
     if (this.closing.signal.aborted) return
     this.begun = true
-    for (const person of this.known.values()) if (person.figure === 'failed') person.figure = 'unread'
+    for (const [id, person] of this.known) {
+      if (person.figure !== 'failed') continue
+      if (person.offered === null) {
+        // The host never said whether it has them. Whoever is seen as them again is asked about in place of this time.
+        this.known.delete(id)
+        this.unlisted--
+      } else person.figure = 'unread'
+    }
     if (this.list) return
     this.asking ??= this.read(readAnswer(this.port.read({}, { signal: this.closing.signal }), peopleAnswer, 'load the people to walk as'), (list) => {
       this.list = list
@@ -65,7 +72,7 @@ export class WalkPeople implements OfferedLooks {
 
   has(typeId: string): boolean | null {
     const person = this.known.get(typeId)
-    if (person) return person.offered
+    if (person) return person.offered ?? (person.figure === 'failed' ? false : null)
     // Whoever is on the list needs no question of their own.
     if (!this.begun || (this.asking && !this.list)) return null
     if (this.unlisted >= MOST_ASKED) return false
@@ -89,7 +96,7 @@ export class WalkPeople implements OfferedLooks {
 
   awaits(typeId: string): boolean {
     const person = this.known.get(typeId)
-    return person ? person.offered === null || person.offered && (person.figure === 'unread' || person.figure === 'reading') : this.asking !== null && !this.list
+    return person ? person.figure !== 'failed' && (person.offered === null || person.offered && person.figure !== 'ready') : this.asking !== null && !this.list
   }
 
   filesOf(definition: PartTypeDefinition): string | null {
@@ -132,10 +139,7 @@ export class WalkPeople implements OfferedLooks {
       if (!definition) return void (person.figure = 'failed')
       this.types.add(definition)
       person.definition = definition
-    }, () => {
-      person.offered ??= false
-      person.figure = 'failed'
-    })
+    }, () => { person.figure = 'failed' })
   }
 
   private async load(id: string, person: Known): Promise<void> {
