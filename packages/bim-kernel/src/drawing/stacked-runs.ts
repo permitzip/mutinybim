@@ -191,16 +191,23 @@ function clearanceAxis(seed: SingleRunInfo, lo: number, hi: number): ClearanceAx
   };
 }
 
-/** Signed distance from the layout axis to a parallel stroke with enough shared length.
+/** Signed lateral range of a near-parallel stroke, clipped to the shared span.
  * Earlier groups have already moved on paper, so compare their displayed positions. */
-function parallelDistance(axis: ClearanceAxis, origin: Vec2, run: SingleRunInfo, shift?: Vec2): number | undefined {
+function parallelRange(axis: ClearanceAxis, origin: Vec2, run: SingleRunInfo, shift?: Vec2): { min: number; max: number } | undefined {
   if (Math.abs(axis.u.x * run.u.x + axis.u.y * run.u.y) < PARALLEL_DOT_MIN) return;
   const dx = (shift?.x ?? 0) - axis.a.x;
   const dy = (shift?.y ?? 0) - axis.a.y;
   const ta = (run.a.x + dx) * axis.u.x + (run.a.y + dy) * axis.u.y;
   const tb = (run.b.x + dx) * axis.u.x + (run.b.y + dy) * axis.u.y;
-  if (Math.min(axis.len, Math.max(ta, tb)) - Math.max(0, Math.min(ta, tb)) < MIN_OVERLAP_MM) return;
-  return (run.a.x - origin.x + (shift?.x ?? 0)) * axis.n.x + (run.a.y - origin.y + (shift?.y ?? 0)) * axis.n.y;
+  const lo = Math.max(0, Math.min(ta, tb));
+  const hi = Math.min(axis.len, Math.max(ta, tb));
+  if (hi - lo < MIN_OVERLAP_MM) return;
+  // The overlap guard also keeps the projected length tb - ta away from zero.
+  const start = (run.a.x - origin.x + (shift?.x ?? 0)) * axis.n.x + (run.a.y - origin.y + (shift?.y ?? 0)) * axis.n.y;
+  const slope = ((run.b.x - run.a.x) * axis.n.x + (run.b.y - run.a.y) * axis.n.y) / (tb - ta);
+  const first = start + slope * (lo - ta);
+  const last = start + slope * (hi - ta);
+  return { min: Math.min(first, last), max: Math.max(first, last) };
 }
 
 /**
@@ -356,8 +363,8 @@ export function computePlanRunLayout(input: StackedRunLayoutInput): StackedRunLa
       const hasAdjacentSiblingColumn = nearby.some((idx) => {
         const s = singleRuns[idx];
         if (!s || groupSet.has(s.el.id) || s.el.systemId !== r0.el.systemId) return false;
-        const d = parallelDistance(fan, r0.a, s);
-        return d !== undefined && Math.abs(d) > 50 && Math.abs(d) <= bandExpand;
+        const d = parallelRange(fan, r0.a, s);
+        return d !== undefined && ((d.max > 50 && d.min <= bandExpand) || (d.min < -50 && d.max >= -bandExpand));
       });
       if (hasAdjacentSiblingColumn) continue;
     }
@@ -433,13 +440,15 @@ export function computePlanRunLayout(input: StackedRunLayoutInput): StackedRunLa
         const reach = Math.abs(midWallPerp) + outerClear + offsetStepMm;
         const nearby = queryGrid(runGrid, fan.minX - reach, fan.minY - reach, fan.maxX + reach, fan.maxY + reach, cellSize);
         const membersHere = new Set(group);
+        const inner = Math.max(0, baseClear - offsetStepMm + 0.5);
+        const outer = outerClear + offsetStepMm - 0.5;
         for (const idx of nearby) {
           const run = singleRuns[idx];
           if (!run || membersHere.has(run)) continue;
-          const d = parallelDistance(fan, hostWall.el.start, run, offsets.get(run.el.id));
-          if (d === undefined || Math.abs(d) <= baseClear - offsetStepMm + 0.5 || Math.abs(d) >= outerClear + offsetStepMm - 0.5) continue;
-          if (d > 0) plusScore++;
-          else if (d < 0) minusScore++;
+          const d = parallelRange(fan, hostWall.el.start, run, offsets.get(run.el.id));
+          if (!d) continue;
+          if (d.max > inner && d.min < outer) plusScore++;
+          if (d.min < -inner && d.max > -outer) minusScore++;
         }
       }
       let avgPerp = 0;
@@ -486,14 +495,15 @@ export function computePlanRunLayout(input: StackedRunLayoutInput): StackedRunLa
       for (const idx of nearby) {
         const s = singleRuns[idx];
         if (!s || groupSet.has(s.el.id)) continue;
-        const pd = parallelDistance(fan, primary.a, s, offsets.get(s.el.id));
+        const pd = parallelRange(fan, primary.a, s, offsets.get(s.el.id));
         if (pd === undefined) continue;
-        if (pd > 1 && pd <= bandExpand) {
+        if (pd.max > 1 && pd.min <= bandExpand) {
           plusNeighbors++;
-          plusLimit = Math.min(plusLimit, pd);
-        } else if (pd < -1 && pd >= -bandExpand) {
+          plusLimit = Math.min(plusLimit, Math.max(0, pd.min));
+        }
+        if (pd.min < -1 && pd.max >= -bandExpand) {
           minusNeighbors++;
-          minusLimit = Math.min(minusLimit, -pd);
+          minusLimit = Math.min(minusLimit, Math.max(0, -pd.max));
         }
       }
       const secondPerp = fromPrimary(second);
