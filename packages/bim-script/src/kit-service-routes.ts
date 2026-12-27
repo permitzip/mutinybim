@@ -7,7 +7,7 @@ import { aabbOfPoints, aabbOverlap, bodiesNear, elementShape, growAabb, isNotChe
 import { boxSolid, CONTACT_LABELS, cutBoxesOf, isContactHost, isWoodFramingSet, isWoodTruss, savedFramingMember, serviceBodyOf, serviceContactsOf, trussPiecesOf, type FramingService, type HoleRule } from "@permitzip/bim-pack-structural";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
-import { evaluateClashes } from "./kit-checks";
+import { evaluateTrialClashes, type TrialClashIndex } from "./kit-checks";
 import { contactInfo, holeRuleRows, type HoleRuleSpec, type ServiceContactInfo } from "./kit-framing-cuts";
 import { slopeInPerFt, type Slope } from "./kit-routes";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
@@ -161,7 +161,11 @@ export interface Around {
   readonly unreadLinks: readonly string[];
   /** Services that stand clear of all this framing. Each try is a copy of the model that shares them, so they are measured once, not once a try. */
   readonly clear: ReadonlySet<BimElement>;
+  /** The clash rules' index of the model, moved from try to try instead of built for each. */
+  readonly trials: TrialClashIndex;
 }
+/** One a script: its searches read the same model, give or take their own changes. */
+const trialsOf = new WeakMap<ScriptContext, TrialClashIndex>();
 /** Past any clearance or trimmed joint: a service this far from the framing can't meet it. */
 const WELL_CLEAR_MM = 600;
 export const isService = (e: BimElement | undefined): e is FramingService => e?.kind === "run_segment" || e?.kind === "run_fitting" || e?.kind === "part";
@@ -185,9 +189,11 @@ export function aroundOf(ctx: ScriptContext, model: ModelState, runs: readonly B
   const meets = (b: NearbyBody) => own.some((o) => aabbOverlap(o.box, aabbOfPoints(b.pieces.flatMap((p) => p.points))) && measurePair(o.pieces(), b.pieces, 1).kind === "overlap");
   const framing = hosts.filter(isWoodFramingSet).flatMap((h) => { const points = cutBoxesOf(elements, h).boxes.flatMap((b) => boxSolid(b).points); return points.length ? [growAabb(aabbOfPoints(points), WELL_CLEAR_MM + clearMm)] : []; });
   const services = [...elementsOfKind(elements, "run_segment"), ...elementsOfKind(elements, "run_fitting"), ...elementsOfKind(elements, "part")];
+  let trials = trialsOf.get(ctx);
+  if (!trials) trialsOf.set(ctx, trials = {});
   const loaded = new Set(ctx.model.linkedElements().map((e) => e.linkedModelId));
   return {
-    hosts: hosts.map((h) => h.id), bodies: found.bodies,
+    hosts: hosts.map((h) => h.id), bodies: found.bodies, trials,
     // One with no box, or one being moved, is always read.
     clear: new Set(services.filter((s) => { const box = mine.has(s.id) ? undefined : boxOf(s); return box !== undefined && !framing.some((f) => aabbOverlap(f, box)); })),
     // A tee or tap on a pipe is drawn with its pipe, which is measured.
@@ -237,7 +243,7 @@ export function readBuilt(built: { readonly model: ModelState; readonly ids: rea
   if (checkedProjectRules) {
     const segments = pieces.filter((p) => p.kind === "run_segment").map((p) => p.id);
     for (const v of evaluateRoutingZones(model, { segmentIds: segments }).violations) other(ids, `zone|${v.message}`, v.message);
-    for (const f of evaluateClashes(model, { ids: [...ids], types: ["hard", "clearance", "dedicated_space"], includeLinked: true })) {
+    for (const f of evaluateTrialClashes(model, { ids: [...ids], types: ["hard", "clearance", "dedicated_space"], includeLinked: true }, around.trials)) {
       if (f.elementIds.some((id) => around.through.has(id) || around.hosts.includes(id))) continue;
       other(f.elementIds.filter((id) => ids.includes(id)), `clash|${f.rule}|${f.elementIds.filter((id) => !ids.includes(id)).join(",")}|${(f.linked ?? []).map((l) => l.globalId).join(",")}`, isNotChecked(f) ? `not known: ${f.message}` : f.message);
     }

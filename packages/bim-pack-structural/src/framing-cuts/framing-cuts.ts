@@ -231,7 +231,7 @@ export interface ServiceBody {
   /** Stands somewhere rather than passes through: a box, a fixture, a unit. */
   readonly stands: boolean;
   readonly pieces: () => readonly Convex[];
-  readonly approximation?: string;
+  readonly approximation?: string | undefined;
 }
 // A house asks about every service once for each framing set in it, and measuring one is the slow part. The model never changes in place.
 const bodies = new WeakMap<Elements, WeakMap<FramingService, { readonly body: ServiceBody | null }>>();
@@ -251,8 +251,11 @@ function measuredBodyOf(elements: Elements, service: FramingService): ServiceBod
   let made: readonly Convex[] | undefined;
   const pieces = () => (made ??= shape.pieces());
   if (service.kind === "part") {
-    const how = partApproximation(pieces());
-    return { service, systemId: service.id, box: shape.box, line: null, round: false, pipe: false, stands: true, pieces, ...(how ? { approximation: `its body is read as ${how}, not its exact shape` } : {}) };
+    return {
+      service, systemId: service.id, box: shape.box, line: null, round: false, pipe: false, stands: true, pieces,
+      // Asked only of a part whose box meets the framing: most of a building's parts are nowhere near it, and their solids are the slow part.
+      get approximation() { const how = partApproximation(pieces()); return how ? `its body is read as ${how}, not its exact shape` : undefined; },
+    };
   }
   const common = { service, systemId: service.systemId, box: shape.box, stands: false, pieces };
   if (service.kind === "run_fitting") {
