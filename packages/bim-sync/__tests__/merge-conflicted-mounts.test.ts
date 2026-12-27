@@ -17,15 +17,17 @@ const setup: readonly Command[] = [
 ];
 const start = (x: number): Command => ({ type: "move_line_end", elementId: "shop-1", end: "start", to: { x, y: 90000 } });
 const note = (text: string): Command => ({ type: "set_element_values", elementIds: ["shop-1"], values: { note: text } });
+const removeFixture: Command = { type: "delete_elements", ids: ["fixture"], policy: "disconnect" };
 const slide = (x: number): Command => ({ type: "move_elements", ids: ["fixture"], delta: { x, y: 0 } });
 
-/** Main and a branch that trimmed the wall, then what Main did meanwhile. */
+/** Main and a branch that trimmed the wall, with what each did next. */
 async function trimmed(onMain: readonly Command[] = [], alsoOnBranch: readonly Command[] = []) {
   const p = await project();
   await p.send(p.main, ...setup);
   const branch = await p.fork("Trim");
-  await p.send(branch.at, start(125), ...alsoOnBranch);
+  await p.send(branch.at, start(125));
   expect(await branch.record("fixture")).toMatchObject({ position: { x: 2000, y: 90100 }, host: { stationMm: 1875 } });
+  await p.send(branch.at, ...alsoOnBranch);
   await p.send(p.main, ...onMain);
   return { p, branch };
 }
@@ -49,6 +51,24 @@ test("a trimmed wall waits when the part mounted on it conflicts", async () => {
   expect(out).toMatchObject({ allLanded: false, landed: [] });
   expect(await p.onMain("shop-1")).toMatchObject({ start: { x: 0, y: 90000 } });
   expect(await p.onMain("fixture")).toMatchObject({ position: { x: 2100, y: 90100 }, host: { stationMm: 2100 } });
+});
+
+test("a trimmed wall waits when the branch deleted the part and Main moved it", async () => {
+  const { p, branch } = await trimmed([slide(100)], [removeFixture]);
+  const { conflicts, out } = await land(p, branch);
+  expect(conflicts).toEqual(["fixture"]);
+  expect(out).toMatchObject({ allLanded: false, landed: [] });
+  expect(await p.onMain("shop-1")).toMatchObject({ start: { x: 0, y: 90000 } });
+  expect(await p.onMain("fixture")).toMatchObject({ position: { x: 2100, y: 90100 }, host: { stationMm: 2100 } });
+});
+
+test("a trimmed wall waits for approval of the part the branch deleted, then both land", async () => {
+  const { p, branch } = await trimmed([], [removeFixture]);
+  expect((await land(p, branch, ["fixture"])).out).toMatchObject({ allLanded: false, landed: [] });
+  expect(await p.onMain("fixture")).toMatchObject({ position: { x: 2000, y: 90100 }, host: { stationMm: 2000 } });
+  expect((await land(p, branch)).out).toMatchObject({ allLanded: true });
+  expect(await p.onMain("fixture")).toBeUndefined();
+  expect(await p.onMain("shop-1")).toMatchObject({ start: { x: 125, y: 90000 } });
 });
 
 test("the part waits when the wall it is mounted on conflicts", async () => {
