@@ -13483,7 +13483,7 @@ export interface SightlineVisibilityResult {
 export interface SightlineStudyRow { readonly viewpoint: string; readonly target: string; readonly verdict: SightlineVerdict; readonly samplesSeen: string; readonly screen: string | null; readonly screenId: string | null; readonly clearanceText: string }
 export interface SightlineStudyResult { readonly viewpoints: readonly SightlineVisibilityResult[]; readonly rows: readonly SightlineStudyRow[]; readonly summary: Readonly<Record<SightlineVerdict, number>> }
 export interface SightlineViewpointViewsSpec { readonly study: SightlineStudyResult; readonly target?: string; readonly fovDeg?: number; readonly nameSuffix?: string }
-export interface SightlineSectionKitSpec { readonly result: SightlineVisibilityResult; readonly target?: string; readonly name?: string; readonly scale?: number; readonly level?: string; readonly discipline?: string; readonly id?: string }
+export interface SightlineSectionKitSpec { readonly result: SightlineVisibilityResult; readonly target?: string; readonly name?: string; readonly scale?: number; readonly level?: string; readonly discipline?: string; readonly showInDisciplines?: readonly string[]; readonly id?: string }
 /** A text, number or truth value as an IFC file gives it. */
 export type IfcKeptScalar = string | number | boolean;
 /** The IFC measure type a value was written as (IFCLABEL, IFCLENGTHMEASURE) and the unit code its number is in, when the file settles one. */

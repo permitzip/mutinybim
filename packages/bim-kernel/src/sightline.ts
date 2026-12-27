@@ -791,6 +791,8 @@ export interface SightlineSectionSpec {
   /** Level whose plan shows the section mark. */
   readonly level?: string;
   readonly discipline?: string;
+  /** Limit the mark to these plan disciplines. Omit, pass [] or include "all" to leave it unrestricted. */
+  readonly showInDisciplines?: readonly string[];
 }
 
 /**
@@ -914,7 +916,13 @@ export function sightlineSectionCommands(report: SightlineReport, target: Sightl
         phaseFilterId: COMPLETE,
         ...(spec.level ? { level: spec.level } : {}),
         ...(spec.discipline ? { discipline: spec.discipline } : {}),
-        section: { start: { x: round1(start.x), y: round1(start.y) }, end: { x: round1(end.x), y: round1(end.y) }, direction, depthMm: round1(depthMm) },
+        section: {
+          start: { x: round1(start.x), y: round1(start.y) },
+          end: { x: round1(end.x), y: round1(end.y) },
+          direction,
+          depthMm: round1(depthMm),
+          ...(spec.showInDisciplines !== undefined ? { showInDisciplines: spec.showInDisciplines.slice() } : {}),
+        },
       },
     },
     ...items,
