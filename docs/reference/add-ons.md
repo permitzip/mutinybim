@@ -21,7 +21,7 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Block dependencies | 1 |
 | Block hops | 1 |
 | Built-in part types | 151 |
-| Calculations | 11 |
+| Calculations | 12 |
 | Catalog record types | 5 |
 | Commands | 2 |
 | Connection fields | 3 |
@@ -203,7 +203,7 @@ Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and sta
 | Element classes | 19 |
 | Element kinds | 8 |
 | Field providers | 1 |
-| Form schedules | 2 |
+| Form schedules | 3 |
 | IFC import rules | 3 |
 | IFC relationships | 3 |
 | Linked model categories in plans | 5 |
