@@ -19,6 +19,8 @@ export interface NetworkAdapterItem {
   /** What service rows and links name it by (`ServiceDef.adapter`, `ServiceLink.adapter`). Built-ins are bare; a pack's are `<pack>.<name>`. */
   readonly id: ServiceAdapterId;
   readonly adapter?: TradeAdapter;
+  /** Name served-from chains in the asset register using this adapter's service and provenance. */
+  readonly assetSupply?: { readonly serviceId: string; readonly basis: string };
   readonly aggregation?: NetworkAggregation;
   /** The connected-element tree's face (tree-network.ts): kinds that host taps, and quantities the tree totals. */
   readonly tree?: TreeNetworkFace;
