@@ -303,11 +303,11 @@ function conduitOdMm(ctx: ScriptContext, size: RunSize): number {
 function offsetPolyline(pts: readonly { x: number; y: number }[], by: number): { x: number; y: number }[] {
   if (Math.abs(by) < 1e-9) return pts.map((p) => ({ ...p }));
   const dirs: { x: number; y: number }[] = [];
-  for (let i = 0; i + 1 < pts.length; i++) {
-    const a = pts[i]!;
-    const b = pts[i + 1]!;
+  for (const [i, b] of pts.entries()) {
+    const a = pts[i - 1];
+    if (!a) continue;
     const l = Math.hypot(b.x - a.x, b.y - a.y);
-    if (l < 1e-6) throw new ScriptRunError(`Duct bank points ${i + 1} and ${i + 2} are the same point.`);
+    if (l < 1e-6) throw new ScriptRunError(`Duct bank points ${i} and ${i + 1} are the same point.`);
     dirs.push({ x: (b.x - a.x) / l, y: (b.y - a.y) / l });
   }
   const left = (d: { x: number; y: number }) => ({ x: -d.y, y: d.x });
@@ -315,7 +315,9 @@ function offsetPolyline(pts: readonly { x: number; y: number }[], by: number): {
     const before = dirs[i - 1];
     const after = dirs[i];
     if (!before || !after) {
-      const n = left((before ?? after)!);
+      const only = before ?? after;
+      if (!only) throw new ScriptRunError("A duct bank needs at least two points.");
+      const n = left(only);
       return { x: p.x + n.x * by, y: p.y + n.y * by };
     }
     const n1 = left(before);
@@ -939,9 +941,11 @@ export const routes = {
     const collected = riserSeed(ctx, spec.riser, "routes.moveRiser");
     const at = collected.position ?? { x: 0, y: 0 };
     const round = (v: number) => Math.round(v * 1000) / 1000;
-    const delta = spec.to
-      ? { x: round(mm(spec.to.x, "to.x") - at.x), y: round(mm(spec.to.y, "to.y") - at.y) }
-      : { x: mm(spec.by!.x, "by.x"), y: mm(spec.by!.y, "by.y") };
+    const { to, by } = spec;
+    const delta = to
+      ? { x: round(mm(to.x, "to.x") - at.x), y: round(mm(to.y, "to.y") - at.y) }
+      : by ? { x: mm(by.x, "by.x"), y: mm(by.y, "by.y") } : null;
+    if (!delta) throw new ScriptRunError("routes.moveRiser needs `to` (where the riser goes) or `by` (how far), one of the two.");
     if (Math.hypot(delta.x, delta.y) < 0.001) return { ...collected, movedIds: [], delta: { x: 0, y: 0 } };
     ctx.edit({ type: "move_elements", ids: [...collected.elementIds], delta });
     return { ...collected, movedIds: collected.elementIds, delta };
