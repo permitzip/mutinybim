@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { decodeDataUri, det3, mul, openGltf, placedNodes, type GltfDoc, type GltfFile, type GltfPrimitive, type Mat } from "./gltf-file";
 import { ImportBodyError } from "./import-limits";
-import type { Vec3Tuple } from "./program";
+import type { RigBone, RiggedBody, RigMaterial, RigPicture, Vec3Tuple } from "./program";
 
 /**
  * A surface that bends, from another program: the triangles of a glTF 2.0
@@ -20,48 +20,6 @@ export const RIG_LIMITS = {
 } as const;
 /** Bones one point may follow, as drawn. A file with more keeps the strongest. */
 export const BONES_EACH = 4;
-
-export interface RigBone {
-  readonly name: string;
-  /** The bone it hangs from, by its place in the list. -1: none. Always before it. */
-  readonly parent: number;
-  /** Where it turns, millimetres. */
-  readonly at: Vec3Tuple;
-}
-
-export interface RigPicture {
-  readonly type: "image/png" | "image/jpeg";
-  readonly bytes: Uint8Array;
-}
-
-export interface RigMaterial {
-  readonly name: string;
-  /** `#rrggbb`, over any picture. */
-  readonly color: string;
-  readonly metalness: number;
-  readonly roughness: number;
-  readonly bothSides: boolean;
-  /** The picture its colors are in, by its place in the list. */
-  readonly picture?: number;
-}
-
-export interface RiggedBody {
-  readonly bones: readonly RigBone[];
-  readonly positions: Float32Array;
-  readonly normals: Float32Array;
-  /** Two for a point: across, and up from the picture's lower edge. */
-  readonly uvs: Float32Array;
-  /** `BONES_EACH` for a point, strongest first; the weights of a point add up to 1. */
-  readonly boneIndex: Uint16Array;
-  readonly boneWeight: Float32Array;
-  readonly indices: Uint32Array;
-  /** Which triangles wear which material: `from` and `count` are indices. */
-  readonly pieces: readonly { readonly material: number; readonly from: number; readonly count: number }[];
-  readonly materials: readonly RigMaterial[];
-  readonly pictures: readonly RigPicture[];
-  /** What the file held that didn't come in, in words. */
-  readonly notes: readonly string[];
-}
 
 const share = (v: unknown, or: number): number => (typeof v === "number" && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : or);
 /** glTF colors are light, not screen, values. */
