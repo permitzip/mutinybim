@@ -11,8 +11,10 @@ export { evaluateExitWidth, type ExitMeasurement, type ExitWidthSpec, type ExitW
 export { checkInsulationPenetration, checkInsulationFit, type InsulationPenetrationSpec, type InsulationPenetrationResult, type InsulationFitSpec, type InsulationFitResult } from "./insulation";
 export { checkStairArrival, type StairArrivalResult } from "./stair-arrival";
 export { STAIR_ARRIVAL_RULE } from "./stair-arrival-rule";
+export { planEaveDrain, type EaveDrainSpec, type EaveDrainResult } from "./eave-drain";
 export { INSULATION_THICKNESS, RAFTER_INSULATION_KIND } from "./rafter-insulation";
 export { DOOR_CLEARANCE_RULE, DOOR_CLEARANCE_RULES, EXTERIOR_DOOR_LANDING_RULE, DOOR_LANDING_BASES, doorLandingOf, recordedLandingBasis, type DoorLandingBasis } from "./door-clearance-rule";
+export { CONSTRUCTABILITY_SHEET, CONSTRUCTABILITY_SHEET_ID, constructabilitySheetSpec } from "./constructability-sheet";
 export {
   BUILDING_CODE_CHECKS, CODE_EDITION, GARAGE_CLEAR_HEIGHT_RULE, GARAGE_OPENNESS_RULE, GARAGE_VEHICLE_BARRIER_RULE, GUARD_HEIGHT_RULE,
   STAIR_FLIGHT_RISE_RULE, STAIR_HEADROOM_RULE, STAIR_LANDING_RULE, STAIR_RISER_TREAD_RULE, STAIR_WIDTH_RULE, isVehicleSlab, scanEdge, scanEdgeStations, tierOpenness, vehicleDeckGroups,
@@ -69,6 +71,9 @@ export { roomResponse, previewImpulse, type ResponsePreview } from "./room-respo
 export { MAX_WAVE_BYTES, readMonoWave, earlyTrace, octaveDecay, type MonoWave } from "./response-import";
 export { listeningMap, compareListeningMaps, samePositions, type ListeningMap, type ListeningStudy, type ListeningChange } from "./listening-map";
 export { readFieldSummary, checkReadingFile, reviewReading, compareDecay, type FieldReading } from "./field-review";
+
+export { SWEEP_WALL_BINDING_KEY, encodeSweepWallBinding, sweepWallBindingOf, sweepWallFrame, type SweepWallBinding, type SweepWallFrame } from "./sweep-wall";
+export { SWEEP_WALL_RULE, sweepWallRule } from "./sweep-wall-rule";
 export {
   BARRIER_BONDS, BARRIER_CONTROLS, BARRIER_EDGES, BARRIER_END_KIND, BARRIER_ENDS, BARRIER_LAP_KIND, BARRIER_PIECE_KIND, STATE_BARRIERS, readBarriers,
   type BarrierBond, type BarrierControl, type BarrierEdge, type BarrierEnd, type BarrierEndKind, type BarrierLap, type BarrierPiece, type StateBarriers,

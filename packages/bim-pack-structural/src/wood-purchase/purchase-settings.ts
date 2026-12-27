@@ -44,7 +44,8 @@ export type FasteningRow = z.output<typeof row>;
 
 const price = z.strictObject({
   /** The item's key in the list. */
-  item: words(200),
+  // An escaped panel key carries name, three dimensions, treatment and grade.
+  item: words(512),
   supplier: words(80),
   productId: words(80).optional(),
   unit: z.enum(PRICE_UNITS),

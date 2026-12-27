@@ -86,6 +86,13 @@ export interface ServiceContactsRead {
   readonly dependsOn: readonly string[];
 }
 
+/** A fitting or a modeled box can meet the framing even before any run is drawn.
+ * Structural parts (including the saved framing itself) are not service bodies. */
+export function hasFramingServices(elements: Elements): boolean {
+  return elementsOfKind(elements, "run_segment").length > 0 || elementsOfKind(elements, "run_fitting").length > 0
+    || elementsOfKind(elements, "part").some((part) => serviceBodyOf(elements, part) !== null);
+}
+
 /** Every meeting of the services with these framing sets and trusses, worst first. A roof framed with trusses brings its trusses. */
 export function serviceContactsOf(elements: Elements, hostIds: readonly string[], units: UnitSystem = "imperial", options: ServiceContactOptions = {}): ServiceContactsRead {
   const contacts: ServiceContact[] = [];
@@ -121,6 +128,7 @@ export function serviceContactsOf(elements: Elements, hostIds: readonly string[]
     for (const g of read.groups) for (const c of g.cuts) contacts.push({ serviceId: g.runId, systemId: g.systemId, hostId: id, member: c.member, role: c.role, size: c.size, class: classOfCut(c), clause: c.clause, why: c.shieldPlate ? `${c.why}; under ${shieldEdgeWords(units)} from its edge, so a steel shield plate unless cast iron or galvanized (P2603.2.1)` : c.why, at: c.at, ...(c.missing ? { missing: c.missing } : {}), ...(c.approximation ? { approximation: c.approximation } : {}) });
     contacts.push(...besideMembers(elements, host, units, services, new Set([...read.groups.map((g) => g.runId), ...read.folded]), clear, options.holeRules ?? readHoleRules(host).rules));
   }
+  for (const contact of contacts) dependsOn.add(contact.serviceId);
   contacts.sort((a, b) => rank(a.class) - rank(b.class) || (a.serviceId < b.serviceId ? -1 : a.serviceId > b.serviceId ? 1 : a.member < b.member ? -1 : 1));
   return { contacts: selected ? contacts.filter((c) => selected.has(c.serviceId)) : contacts, options: selected ? advice.filter((o) => selected.has(o.serviceId)) : advice, notChecked: [...new Set(notChecked)], dependsOn: [...dependsOn] };
 }

@@ -56,6 +56,8 @@ export type FramingRole =
   | "backing"
   | "pocket_stud";
 
+export const isUprightRole = (role: FramingRole): boolean => role === "stud" || role === "end_stud" || role === "corner_stud" || role === "tee_backing" || role === "king_stud" || role === "jack_stud" || role === "pack_stud" || role === "pocket_stud" || role === "cripple";
+
 export interface FramingMember {
   /** Stable within one wall: built from roles, layout index and opening ids, never from list order. */
   readonly key: string;
@@ -325,7 +327,7 @@ export function frameWall(input: FramingInput): FramingResult {
   const clearHi = uEnd - endTake(input.end);
   const put = (key: string, role: FramingRole, size: string, b: Box, v0: number, v1: number, openingId?: string, built?: { readonly assembly: string; readonly ply: number }) => {
     if (b.u1 - b.u0 < EPS || b.z1 - b.z0 < EPS) return;
-    const vertical = role === "stud" || role === "end_stud" || role === "corner_stud" || role === "tee_backing" || role === "king_stud" || role === "jack_stud" || role === "pack_stud" || role === "pocket_stud" || role === "cripple";
+    const vertical = isUprightRole(role);
     members.push({
       key, role, size, ...(openingId ? { openingId } : {}), ...(built ?? {}),
       lengthMm: r1(vertical ? b.z1 - b.z0 : b.u1 - b.u0),

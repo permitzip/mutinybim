@@ -39,6 +39,15 @@ it("reads a rectangular duct with which side is its width", () => {
   expect(sizes[1]).toBeCloseTo(250, 1);
 });
 
+it("keeps bounds for reducers in both directions even with equal vertex counts", () => {
+  for (const [small, large] of [[circle(50), circle(100)], [rect(150, 100), rect(200, 100)]] as const) {
+    const end = (x: number, ring: readonly (readonly [number, number])[]) => ring.flatMap(([y, z]) => [x, y, z]);
+    expect(fitStraightBody([...end(0, small), ...end(2000, large)])).toBeNull();
+    expect(fitStraightBody([...end(0, large), ...end(2000, small)])).toBeNull();
+    expect(fitStraightBody([...end(0, small), ...end(2000, [...small].reverse())])).not.toBeNull();
+  }
+});
+
 it("gives nothing for what isn't one plain length", () => {
   const pipe = sweep([0, 0, 0], [2000, 0, 0], [0, 1, 0], circle(50));
   // An elbow's two legs, a flange at one end, a cut end, an L-shaped section, and too little to tell.

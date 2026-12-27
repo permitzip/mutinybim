@@ -151,6 +151,22 @@ it("reads a linked pipe and duct by their own shape, and a fitting by its box, i
   expect(plain(metres)).toEqual(plain(feet));
 }, 120_000);
 
+it("tracks each placement of the same IFC independently, in either input order", async () => {
+  const [source] = await link("feet");
+  if (!source) throw new Error("Expected IFC services");
+  const east = { ...source, label: "East wing", linkId: "east", revision: "e1" };
+  const west = { ...source, label: "West wing", linkId: "west", revision: "w1" };
+  const first = await contacts(house, [east, west]);
+  expect(first.basis.links).toEqual({ east: "e1", west: "w1" });
+  expect((await contacts(house, [west, east], { since: first.basis })).stale).toEqual([]);
+  const next = { ...east, revision: "e2" };
+  for (const order of [[next, west], [west, next]]) {
+    const answer = await contacts(house, order, { since: first.basis });
+    expect(answer.basis.links).toEqual({ east: "e2", west: "w1" });
+    expect(answer.stale).toEqual(["East wing has a new version, or was moved or turned"]);
+  }
+});
+
 it("follows the link when it is moved or turned, and says an earlier answer is stale", async () => {
   const first = await contacts(house, await link("feet"));
   expect(await contacts(house, await link("feet"), { since: first.basis })).toMatchObject({ stale: [] });

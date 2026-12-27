@@ -93,6 +93,24 @@ describe("lumber order", () => {
     expect(g).toMatchObject({ boughtMm: plain.boughtMm, patterns: plain.patterns });
     expect(g.orderedBoardFeet! - g.boardFeet!).toBeCloseTo(g.buy.reduce((n, b) => n + (b.spare * b.stockMm) / 304.8, 0), 6);
   });
+  it("joins 24 ft plates above half-stock minimum and refuses impossible cuts", () => {
+    const order = (minPieceIn: number, stock: number) => read(having({
+      materials: stated().materials.map((m) => ({ ...m, stockIn: [stock] })),
+      joined: { source: "test plate", roles: ["top_plate"], minPieceIn },
+    }));
+    const lengths = (result: LumberOrderRead) => result.groups.flatMap((g) => g.pieces)
+      .filter((p) => p.role === "top_plate" && p.part).map((p) => Math.round(p.lengthMm / IN));
+    // The framing adds or deducts the wall thickness where the plates lap.
+    for (const [min, max] of [[120, 192], [94, 120]] as const) {
+      const pieces = lengths(order(min, max));
+      expect(pieces.length).toBeGreaterThan(0);
+      expect(pieces.every((n) => n >= min && n <= max)).toBe(true);
+    }
+    const impossible = order(150, 192);
+    expect(lengths(impossible)).toEqual([]);
+    expect(impossible.leftOut.some((x) => x.why === "too_long" && x.piece.role === "top_plate")).toBe(true);
+  });
+
   it("joins only what the engineer allows, never from a piece shorter than they say", () => {
     const parts = read(room).groups.flatMap((g) => g.pieces).filter((p) => p.part);
     expect(parts.length).toBeGreaterThan(0);

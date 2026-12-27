@@ -4,7 +4,7 @@ import { connectorSetOf } from "../connectors/connectors-from-model";
 import { isConnectorSet } from "../connectors/connector-settings";
 import { fireBlockingOf } from "../fire-blocking/fire-blocking-from-model";
 import { isFireBlocking } from "../fire-blocking/fire-blocking-settings";
-import { serviceContactsOf } from "../framing-cuts/service-contacts";
+import { hasFramingServices, serviceContactsOf } from "../framing-cuts/service-contacts";
 import { pathMemberKeys } from "../gravity-transfer/path-members";
 import { gravityTransferOf } from "../gravity-transfer/transfer-from-model";
 import { isGravityTransfer } from "../gravity-transfer/transfer-settings";
@@ -207,7 +207,7 @@ export function woodHouseStatus(elements: Elements, framing: readonly string[], 
   if (fire.length === 0) rows.push(none("concealed_spaces", "No fire blocking set lists this framing (structural.fireBlocking)."));
 
   const hosts = ids.filter((id) => isWoodSet(elements[id]));
-  if (elementsOfKind(elements, "run_segment").length === 0) rows.push(none("services", "No pipes, ducts or conduits are in what was read, so none were compared with the framing."));
+  if (!hasFramingServices(elements)) rows.push(none("services", "No service runs, fittings or boxes are in what was read, so none were compared with the framing."));
   else {
     const c = serviceContactsOf(elements, hosts, units);
     for (const d of c.dependsOn) deps.add(d);
@@ -215,7 +215,7 @@ export function woodHouseStatus(elements: Elements, framing: readonly string[], 
     const [cut, clash, unknown, ask] = [by("prohibited_cut"), by("physical_clash"), by("insufficient"), by("review")];
     if (c.contacts.length === 0) rows.push(rowOf("services", null, [["review_required", "No pipe, duct or box modelled meets this framing. Check that this house's services are modelled."]], ""));
     else rows.push(rowOf("services", null, [
-      cut.length > 0 && ["fail", `Cuts past the limit: ${some(cut)}.`], clash.length > 0 && ["fail", `Runs inside a member: ${some(clash)}.`], unknown.length > 0 && ["incomplete", `Not enough is stated to judge: ${some(unknown)}.`],
+      cut.length > 0 && ["fail", `Cuts past the limit: ${some(cut)}.`], clash.length > 0 && ["fail", `Services inside a member: ${some(clash)}.`], unknown.length > 0 && ["incomplete", `Not enough is stated to judge: ${some(unknown)}.`],
       ask.length > 0 && ["review_required", `Allowed only with something the model doesn't show: ${some(ask)}.`],
     ], `${plural(c.contacts.length, "contact")}, each within a stated limit. The strength of a member with a hole in it is not worked out.`));
   }
