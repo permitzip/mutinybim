@@ -20184,6 +20184,40 @@ export default defineScript({
 });
 ```
 
+## Verify saved variants in tender order
+
+Checks the selected sequence of saved copies against the declared order and named heads. Replace the sample pins with your saved versions. Returns only a review report.
+
+Run it: `npm run example -- ordered-variants`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/ordered-variants.ts`](../../packages/bim-script/examples/ordered-variants.ts).
+
+```ts
+/**
+ * G-975 compares two independent options. This tender instead allows the heat
+ * pump only after triple glazing. Save Main, the glazing copy made from it,
+ * and the heat pump copy made from that copy. Replace the example pins below
+ * with their saved ids and revisions. Missing copies cannot verify a choice.
+ */
+import { branches, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {
+    orderedVariants: {
+      base: { lineageId: "main", versionId: "base", revision: 20 },
+      order: [
+        { id: "triple-glazing", saved: { lineageId: "glazing", versionId: "glazing-save", revision: 21 } },
+        { id: "heat-pump-b", saved: { lineageId: "both", versionId: "both-save", revision: 22 } },
+      ],
+      selected: ["triple-glazing", "heat-pump-b"],
+    },
+  },
+  parameters: {},
+  run(ctx) {
+    ctx.report("Saved option order", branches.orderedVariants(ctx));
+  },
+});
+```
+
 ## Messages between branches
 
 Reads the questions agents on the model's other branches left for this one, asks another branch a question, or replies. Each agent writes only on its own branch.
