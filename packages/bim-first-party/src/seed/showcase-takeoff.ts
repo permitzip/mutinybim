@@ -63,6 +63,7 @@ import { EXCLUDE_RISER_DATUM } from "./showcase-riser-datum";
 import { EXCLUDE_FOOTING_BODIES } from "./showcase-footing-bodies";
 import { EXCLUDE_RENOVATION_PHASES } from "./showcase-renovation-phases";
 import { EXCLUDE_STOREFRONT } from "./showcase-storefront";
+import { RATING_SWAP_GROUP } from "./showcase-rating-swap";
 import { WALL_TYPE_THICKNESS_GROUP } from "./showcase-wall-type-thickness";
 import { EXCLUDE_FOUNDATION_ANCHORS } from "./showcase-foundation-anchors";
 import { FOOTING_STEP_GROUP } from "./showcase-footing-step";
@@ -158,6 +159,7 @@ export const EXCLUDE_SHOWCASE_STUDIES = {
     EXCLUDE_STOREFRONT.value,
     PLAN_READ_GROUP,
     WALL_TYPE_THICKNESS_GROUP,
+    RATING_SWAP_GROUP,
     EXCLUDE_PLAYABLE_PARTS.value,
     EXCLUDE_AVATARS.value,
     GIVEN_STAIR_GROUP,
