@@ -1248,18 +1248,21 @@ export function compileHvacTopologyToEpJson(
     return zs;
   };
 
-  // Map every part to the space/zone it sits in or serves
-  const directSpaceOfPart = (rp: ResolvedPart): ElementId | undefined => {
+  // Prefer an exported room, but keep evidence of a real room beyond the selected level.
+  const servedSpaceOfPart = (rp: ResolvedPart): ElementId | undefined => {
     const served = zonesServedByPart(rp.part.id);
+    let other: ElementId | undefined;
     for (const z of served) {
       for (const sid of zoneSpacesOf(zoneSpaceIds(z))) {
         if (zoneBySpaceId.has(sid)) return sid;
+        other ??= sid;
       }
     }
-    if (served.length > 0) return undefined;
-    const located = findSpaceContainingPart(model, rp.part, allSpaces, spaceOutlinesBySpaceId, leavesOf);
-    if (located && zoneBySpaceId.has(located)) return located;
-    return undefined;
+    return served.length ? other : findSpaceContainingPart(model, rp.part, allSpaces, spaceOutlinesBySpaceId, leavesOf);
+  };
+  const directSpaceOfPart = (rp: ResolvedPart): ElementId | undefined => {
+    const sid = servedSpaceOfPart(rp);
+    return sid && zoneBySpaceId.has(sid) ? sid : undefined;
   };
 
   const hasSupply = (rp: ResolvedPart): boolean =>
@@ -1279,7 +1282,9 @@ export function compileHvacTopologyToEpJson(
     readonly byZone: ReadonlySet<ElementId>;
     /** Rooms it reaches by a link, a terminal box or a diffuser. */
     readonly direct: ReadonlySet<ElementId>;
-    /** The supply diffusers it reaches, by space. */
+    /** Includes supply terminals outside the export scope. */
+    readonly reachesSupplyDiffuser: boolean;
+    /** Supply diffusers in the exported rooms, by space. */
     readonly diffusers: ReadonlyMap<ElementId, ReadonlySet<ElementId>>;
     readonly linked: boolean;
     readonly terminalCfm: ReadonlyMap<ElementId, number>;
@@ -1296,9 +1301,17 @@ export function compileHvacTopologyToEpJson(
     const terminalCfm = new Map<ElementId, number>();
     const terminalCfmMissing = new Set<ElementId>();
     const diffusers = new Map<ElementId, Set<ElementId>>();
-    // Supply diffusers only: a return grille's airflow is not supply.
-    const noteTerminal = (childRp: ResolvedPart, sp: ElementId): void => {
-      if (childRp.kind !== "air_terminal" || !hasSupply(childRp)) return;
+    let reachesSupplyDiffuser = false;
+    // The export scope limits the rooms and airflow we emit. It does not
+    // change which diffusers the unit reaches through links or ducts.
+    const noteTerminal = (childRp: ResolvedPart): void => {
+      const sp = servedSpaceOfPart(childRp);
+      if (!sp) return;
+      const supply = childRp.kind === "air_terminal" && hasSupply(childRp);
+      if (supply) reachesSupplyDiffuser = true;
+      if (!zoneBySpaceId.has(sp)) return;
+      direct.add(sp);
+      if (!supply) return;
       diffusers.set(sp, (diffusers.get(sp) ?? new Set<ElementId>()).add(childRp.part.id));
       const cfm = readNum(childRp.part.values.airflow) ?? readNum(paramValue(childRp.def, childRp.part.values, "airflow"));
       if (cfm !== undefined && cfm > 0) terminalCfm.set(sp, (terminalCfm.get(sp) ?? 0) + cfm);
@@ -1332,11 +1345,7 @@ export function compileHvacTopologyToEpJson(
         } else if (el.kind === "part") {
           const childRp = resolvedParts.get(el.id);
           if (childRp && !PLANT_EQUIP_KINDS.has(childRp.kind) && !nonSupplyTerminal(childRp)) {
-            const sp = directSpaceOfPart(childRp);
-            if (sp) {
-              direct.add(sp);
-              noteTerminal(childRp, sp);
-            }
+            noteTerminal(childRp);
             walkLogical(el.id, depth + 1);
           }
         }
@@ -1358,18 +1367,14 @@ export function compileHvacTopologyToEpJson(
       if (childRp.kind === "air_terminal" || childRp.kind === "vav_box") {
         linked = true;
         if (nonSupplyTerminal(childRp)) continue;
-        const sp = directSpaceOfPart(childRp);
-        if (sp) {
-          direct.add(sp);
-          // A diffuser both linked and on the ducts counts once.
-          if (!visited.has(pid)) noteTerminal(childRp, sp);
-        }
+        // A diffuser both linked and on the ducts counts once.
+        if (!visited.has(pid)) noteTerminal(childRp);
         visited.add(pid);
         walkLogical(pid, 1);
       }
     }
     for (const sp of terminalCfmMissing) terminalCfm.delete(sp);
-    const reach: UnitReach = { byZone, direct, diffusers, linked, terminalCfm };
+    const reach: UnitReach = { byZone, direct, reachesSupplyDiffuser, diffusers, linked, terminalCfm };
     reachCache.set(rp.part.id, reach);
     return reach;
   };
@@ -1409,8 +1414,8 @@ export function compileHvacTopologyToEpJson(
    * may only be unfinished, so the unit keeps it.
    */
   const spacesServedByEquipment = (rp: ResolvedPart): { spaces: Set<ElementId>; exhaustOnly: readonly ElementId[]; linked: boolean; terminalCfm: ReadonlyMap<ElementId, number> } => {
-    const { byZone, direct, diffusers, linked, terminalCfm } = reachOf(rp);
-    const exhaustOnly = diffusers.size === 0 ? [] : [...byZone].filter((sid) => {
+    const { byZone, direct, reachesSupplyDiffuser, linked, terminalCfm } = reachOf(rp);
+    const exhaustOnly = !reachesSupplyDiffuser ? [] : [...byZone].filter((sid) => {
       if (direct.has(sid)) return false;
       const inRoom = terminalsIn(sid);
       return inRoom !== undefined && inRoom.exhausted && inRoom.supplies.every((id) => reachedDiffusers().has(id));
@@ -1574,6 +1579,13 @@ export function compileHvacTopologyToEpJson(
     return rows.length > 0 ? { zoneSupplyM3PerS: Object.fromEntries(rows) } : {};
   };
   type EquipmentDetail = Omit<HvacTopologyEquipmentSummary, "equipmentId" | "equipmentMark" | "kind" | "zoneNames" | "mappedBy" | "unmapped">;
+  const noteExhaustOnly = (rp: ResolvedPart): EquipmentDetail => {
+    const { exhaustOnly } = spacesServedByEquipment(rp);
+    if (exhaustOnly.length === 0) return {};
+    const mark = rp.part.mark || rp.part.id;
+    for (const sid of exhaustOnly) exhaustOnlyRooms.set(sid, [...(exhaustOnlyRooms.get(sid) ?? []), mark]);
+    return { exhaustOnlyZoneNames: exhaustOnly.flatMap((sid) => zoneBySpaceId.get(sid)?.zoneName ?? []).sort(byLex) };
+  };
   const recordMapped = (
     rp: ResolvedPart,
     kind: HvacTopologyEquipmentSummary["kind"],
@@ -1582,11 +1594,9 @@ export function compileHvacTopologyToEpJson(
     detail: EquipmentDetail = {},
   ): void => {
     const mark = rp.part.mark || rp.part.id;
-    const exhaustOnly = mappedBy === "served" ? spacesServedByEquipment(rp).exhaustOnly : [];
-    for (const sid of exhaustOnly) exhaustOnlyRooms.set(sid, [...(exhaustOnlyRooms.get(sid) ?? []), mark]);
     equipmentSummaries.push({
       equipmentId: rp.part.id, equipmentMark: rp.part.mark, kind, zoneNames: [...zoneNames].sort(byLex), mappedBy, ...detail,
-      ...(exhaustOnly.length > 0 ? { exhaustOnlyZoneNames: exhaustOnly.flatMap((sid) => zoneBySpaceId.get(sid)?.zoneName ?? []).sort(byLex) } : {}),
+      ...(mappedBy === "served" ? noteExhaustOnly(rp) : {}),
     });
     if ((kind === "pthp" || kind === "ptac" || kind === "fcu") && zoneNames.length > 1) splitZoneUnits.push(`${mark} (${zoneNames.length} zones)`);
     if (mappedBy === "location" && rp.def.connectors.some((c) => String(c.systemKind ?? "").toLowerCase() === "supply_air")) {
@@ -1597,9 +1607,12 @@ export function compileHvacTopologyToEpJson(
     scope.levelId === undefined || rp.part.levelId === undefined || rp.part.levelId === scope.levelId;
   const NO_EXPORTED_TARGET = "its service connections or assigned zones reach no thermal zone in this export. Check missing targets and the selected level";
   const recordUnmapped = (rp: ResolvedPart, kind: HvacTopologyEquipmentSummary["kind"], reason: string, detail: EquipmentDetail = {}): void => {
-    // A one-level compile leaves units on other levels out of scope.
+    // A level can contain only the exhaust side of a served zone. Keep
+    // that evidence even if the unit itself is off level, so an ideal-loads
+    // fallback cannot invent supply to the room.
+    const exhausted = reason === NO_EXPORTED_TARGET ? noteExhaustOnly(rp) : {};
     if (!inScope(rp)) return;
-    equipmentSummaries.push({ equipmentId: rp.part.id, equipmentMark: rp.part.mark, kind, zoneNames: [], unmapped: reason, ...detail });
+    equipmentSummaries.push({ equipmentId: rp.part.id, equipmentMark: rp.part.mark, kind, zoneNames: [], unmapped: reason, ...detail, ...exhausted });
     const list = unmappedByReason.get(reason) ?? [];
     list.push(`${unitWords[kind].toLowerCase()} ${rp.part.mark || rp.part.id}`);
     unmappedByReason.set(reason, list);

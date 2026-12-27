@@ -36,6 +36,7 @@ export * from "./routing/flex";
 export * from "./routing/levels-across";
 export * from "./routing/end-measurement";
 export * from "./library/builtin";
+export * from "./library/part-hosting";
 export * from "./library/product";
 export * from "./library/refresh";
 export * from "./library/revit-convert";
@@ -78,6 +79,7 @@ export * from "./drawing/views";
 export * from "./drawing/linked-3d";
 export * from "./drawing/plan-visibility";
 export { hasPartPlanSymbol } from "./drawing/part-outline";
+export { reachesPlanBox, type PlanBox } from "./drawing/plan-bounds";
 export { liftTextOverColour, overlayLabelWriter } from "./drawing/text-over-colour";
 export * from "./drawing/sheet-proof";
 export * from "./drawing/print-hash";
@@ -92,7 +94,7 @@ export * from "./construction/calendar-review";
 export * from "./annotation/keynotes";
 export * from "./annotation/keynote-consistency";
 export * from "./drawing/insulation";
-export { FaceIndex, planeOf, signedArea, splitHidden, type Face, type ProjPoint } from "./drawing/projection";
+export { FaceIndex, planeOf, sectionProjector, signedArea, splitHidden, type Face, type ProjPoint } from "./drawing/projection";
 export * from "./crop";
 export * from "./view3d";
 export * from "./walk/place";
@@ -240,6 +242,7 @@ export * from "./part-model/play";
 export * from "./use/usable";
 export * from "./play/face";
 export { sentOf, type Decided } from "./play/named";
+export { neverSeen } from "./play/values";
 export { PLAY_MODEL_ID, makePlayCopy, playCopy, playStartView, updatePlayCopy, type PlayChange, type PlayCopy, type PlayLeftOut } from "./play/copy";
 export * from "./use/settings";
 export * from "./use/ride-schema";
@@ -404,17 +407,25 @@ export * from "./analysis/weather-asset";
 export * from "./requirements/scenario";
 // Generic 1D/2D piecewise-linear lookup tables (`TableLookup`).
 export * from "./math/table-lookup";
+export { geometryAt } from "./math/geometry-index";
 export * from "./math/complete-sum";
 export * from "./performance";
 export * from "./part-model/sections";
 export * from "./part-model/schematic";
 export * from "./diagrams/schematic-glyphs";
+// Generic 3D swept-disk geometry (filleted 3D polylines -> watertight tube meshes).
+export {
+  type SweptDiskArc, type SweptDiskPath, validSweptDiskRadii, type SweptDiskMesh,
+  type SweptDiskTessellationOptions, sweptDiskArcs, sweptDiskBends, sampleSweptDiskCenterline,
+  sweptDiskPathLengthMm, sweptDiskBoundsMm, tessellateSweptDisk,
+} from "./math/swept-disk";
 export * from "./drawing/reviewed-title-block";
 export * from "./drawing/audience-issue";
 export * from "./drawing/external-plot";
 // Unified Record Bedrock: typed cross-record links, party-scoped private notes, universal evidence, PE-issued deliverables & unified Storybook.
 export * from "./graph/record-bedrock";
 export * from "./graph/audience-projection";
+export * from "./drawing-setup";
 export * from "./model-change";
 export * from "./graph/model-diff";
 export * from "./drawing/sheet-impact";
@@ -468,6 +479,7 @@ export { areaConvexPieces, clipConvexHalfPlane, convexIntersectionArea, isConvex
 export { joinPlanPieces, wholePlates } from "./placement/join-pieces";
 export { coverFace, type CoveredFace } from "./drawing/cap-triangles";
 export { areaRingsProblem, roundBore } from "./placement/area-holes";
+export { fillPoints, type FillPoint, type FillPointsResult, type FillPointsSpec } from "./placement/fill-points";
 export { planAreaCoverage, planUnionAreaMm2, type PlanAreaCoverage } from "./placement/plan-coverage";
 // Saved 3D view lighting, solar time, HDRI, exposure, and site-context atmosphere state.
 export * from "./view-atmosphere";
@@ -478,3 +490,5 @@ export * from "./drawing/spec-sheet";
 export * from "./policy/routing-zones";
 export * from "./discard-branch-changes";
 export * from "./words";
+// Linked point clouds: a bounded LAS sample, a plan cut, wall candidates and a deviation check (#2272).
+export * from "./survey";

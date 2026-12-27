@@ -152,6 +152,7 @@ describe("a room that stays on the unit", () => {
     ["it has a diffuser that isn't connected yet", [...DUCTED, EXHAUST, place("SD-R", "diffuser", "R", { airflow: 100 })]],
     ["the unit's link names it", [...DUCTED, EXHAUST, supplies("rtu-1", "R")]],
     ["the unit has no diffusers anywhere", [...UNIT, EXHAUST]],
+    ["its only linked diffuser is outside every room", [...UNIT, EXHAUST, place("SD-X", "diffuser", 40), supplies("rtu-1", "sd-x")]],
   ])("does when %s", (_why, parts) => {
     const got = compile(...parts);
     expect(got.unit()?.zoneNames).toEqual([zoneOf("A"), zoneOf("B"), zoneOf("R")]);
@@ -171,4 +172,29 @@ describe("a room that stays on the unit", () => {
     const row = compile(...DUCTED).unit()?.terminals?.find((t) => t.zoneName === zoneOf("R"));
     expect(row?.airflow).toMatchObject({ source: "assumed", detail: expect.stringMatching(/^100 cfm.*the unit reaches no supply diffuser in it$/) });
   });
+});
+
+it("keeps an exhaust-only room unconditioned when all supply diffusers are on another level", () => {
+  const seed = compile(...DUCTED, EXHAUST).model;
+  const upper = id("L2");
+  const upstairs = new Set(["A", "B", "sd-a", "sd-b"]);
+  const records = Object.values(seed.elements).map((e) => upstairs.has(e.id) ? { ...e, levelId: upper } : e);
+  const model = { ...seed, elements: {
+    ...Object.fromEntries(records.map((e) => [e.id, e])),
+    [upper]: { ...core, id: upper, kind: "level", name: "L2", elevationMm: 3200, buildingStory: true } as BimElement,
+  } };
+  for (const scope of [{}, { levelId: id("L1") }]) {
+    const out = compileModelToEpJson(model, { hvacMode: "auto", ...scope });
+    const doc = out.epJson as Doc;
+    const unit = out.hvacTopology?.equipment.find((e) => e.equipmentMark === "RTU-1");
+    expect(doc.Zone?.[zoneOf("R")]).toBeDefined();
+    expect(out.hvacTopology?.zoneEquipments.find((z) => z.zoneName === zoneOf("R"))?.equipmentKind).toBe("exhaust_only");
+    expect(unit?.exhaustOnlyZoneNames).toEqual([zoneOf("R")]);
+    expect(doc.SimulationControl?.["SimulationControl 1"]?.do_zone_sizing_calculation).toBe(scope.levelId ? "No" : "Yes");
+    expect(unit?.zoneNames).toEqual(scope.levelId ? [] : [zoneOf("A"), zoneOf("B")]);
+    expect(unit?.zoneSupplyM3PerS?.[zoneOf("R")]).toBeUndefined();
+    for (const kind of ["ZoneHVAC:EquipmentConnections", "ZoneControl:Thermostat", "Sizing:Zone", "ZoneHVAC:IdealLoadsAirSystem"]) {
+      expect(JSON.stringify(doc[kind] ?? {})).not.toContain(zoneOf("R"));
+    }
+  }
 });
