@@ -6437,7 +6437,6 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
             onRequest={setRequest}
             projectId={projectId}
             projectName={projectName}
-            projectNumber={projectNumber ?? null}
             modelId={config?.authority?.modelId ?? null}
             model={shown}
             sheets={index?.sheets ?? []}
