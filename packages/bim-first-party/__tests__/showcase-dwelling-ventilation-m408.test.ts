@@ -8,12 +8,13 @@ describe("Showcase M-408 dwelling ventilation", () => {
   const model = createShowcaseDemoModel();
 
   it("counts the apartment's floor once and gives no airflow for what it can't answer", () => {
-    // Hand: inside faces 39.5 × 25.5 = 1007.25 ft²; 0.03 × 1007.25 + 7.5 × 3 = 52.7 cfm.
+    // Inside faces of the rounded 12,192 × 7,925 mm rectangle, with 152 mm walls.
+    const areaFt2 = (12192 - 152) * (7925 - 152) / (304.8 ** 2);
     const [home, withRooms, five, metric, studio, unsaid, credit] = withUpgradePolicy(() => true, () => dwellingVentilationStudy(model)).map((c) => c.result);
-    expect(home).toMatchObject({ floorArea: expect.closeTo(1007.25, 0), airflow: expect.closeTo(52.7, 1) });
+    expect(home).toMatchObject({ floorArea: expect.closeTo(areaFt2, 6), airflow: expect.closeTo(0.03 * areaFt2 + 7.5 * 3, 6) });
     expect(withRooms?.airflow).toBe(home?.airflow);
     expect(five?.airflow).toBeCloseTo((home?.airflow as number) + 15, 9);
-    // 93.58 m²: 0.15 × 93.58 + 3.5 × 3
+    // 93.59 m²: 0.15 × 93.59 + 3.5 × 3
     expect(metric?.airflow).toBeCloseTo(24.5, 1);
     expect(studio).toMatchObject({ bedroomsCounted: 1, airflow: 28.5 });
     expect(unsaid).toMatchObject({ status: "incomplete", airflow: null });

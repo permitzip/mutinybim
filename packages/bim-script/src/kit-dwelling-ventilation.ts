@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { RunResult } from "@permitzip/bim-calc";
 import { measureIn, type Measure } from "@permitzip/bim-units";
+import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { ScriptRunError, type ScriptContext } from "./context";
 
 export type DwellingVentilationAdjustment =
@@ -28,7 +29,12 @@ export interface DwellingVentilationSpec {
   readonly adjustments?: readonly DwellingVentilationAdjustment[];
 }
 
+const KEYS = knownOptionKeys<DwellingVentilationSpec>({
+  edition: true, unitSystem: true, bedrooms: true, floorArea: true, spaces: true, occupants: true, adjustments: true,
+});
+
 export function dwellingVentilation(ctx: ScriptContext, spec: DwellingVentilationSpec): RunResult {
+  assertKnownOptions(spec, KEYS, "mechanical.dwellingVentilation");
   const { floorArea } = spec;
   if (floorArea && floorArea.kind !== "area") throw new ScriptRunError(`mechanical.dwellingVentilation: floorArea must be an area, such as units.of("area", 1000, "ft2"), not a ${floorArea.kind}.`);
   return ctx.calc({

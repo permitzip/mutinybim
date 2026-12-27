@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { defineCalc, methodCite, round, type CalcIssue, type CalcStep, type CalcValue, type Citation } from "@permitzip/bim-calc";
-import { ancestorsOf, childrenOf, polygonOverlapAreaMm2, spaceAreaM2, spaceLabel, spaceOutlines, type ModelState, type Space } from "@permitzip/bim-kernel";
+import { childrenOf, measureSelectedSpaceAreas, spaceLabel, type ModelState, type Space } from "@permitzip/bim-kernel";
 import { convert } from "@permitzip/bim-units";
 import { z } from "zod";
 
@@ -30,8 +30,6 @@ const EQUATIONS = {
   si: { area: "m2", flow: "L/s", perArea: 0.15, perPerson: 3.5, clause: "4.1.1, SI equation", areaWord: "m²", flowWord: "L/s" },
 } as const;
 
-/** Drawn outlines that share a wall line can overlap by a sliver. More than this is a room counted twice. */
-const OVERLAP_TOLERANCE_MM2 = 100_000;
 
 const UNSUPPORTED = {
   infiltration_credit: "An infiltration credit isn't calculated. It needs a blower door test, and who may take it depends on how the dwelling is attached to others.",
@@ -104,23 +102,10 @@ function readSpaces(model: ModelState, ids: readonly string[], out: Findings): r
     if (el?.kind === "space") spaces.push(el);
     else out.missing.push(`space_ids: ${id} isn't a space in this model`);
   }
-  const rows = spaces.map((space): DwellingSpaceArea => ({
-    id: space.id,
-    label: spaceLabel(space),
-    areaM2: spaceAreaM2(elements, space),
-    insideId: ancestorsOf(elements, space).find((a) => listed.has(a.id))?.id ?? null,
-  }));
-  const counted = rows.filter((r) => r.insideId === null);
-  for (const r of counted) if (!r.areaM2) out.missing.push(`a floor area for ${r.label} (${r.id}). It isn't drawn yet`);
-
-  const outer = spaces.filter((s) => counted.some((r) => r.id === s.id));
-  for (const [i, a] of outer.entries()) {
-    for (const b of outer.slice(i + 1)) {
-      if (a.levelId !== b.levelId) continue;
-      const shared = spaceOutlines(elements, a).reduce((sum, pa) => sum + spaceOutlines(elements, b).reduce((s, pb) => s + polygonOverlapAreaMm2(pa, pb), 0), 0);
-      if (shared > OVERLAP_TOLERANCE_MM2) out.missing.push(`spaces that don't overlap: ${spaceLabel(a)} (${a.id}) and ${spaceLabel(b)} (${b.id}) cover the same floor. List one, or put one inside the other`);
-    }
-  }
+  const measured = measureSelectedSpaceAreas(elements, spaces);
+  out.missing.push(...measured.problems);
+  const rows = measured.rows.map(({ space, areaM2, insideId }) => ({ id: space.id, label: spaceLabel(space), areaM2, insideId }));
+  const outer = measured.rows.filter((r) => r.insideId === null).map((r) => r.space);
   const parents = new Set(outer.flatMap((s) => (s.parentId === undefined ? [] : [s.parentId])));
   for (const parentId of parents) {
     const parent = elements[parentId];
@@ -189,7 +174,7 @@ export const dwellingVentilationCalc = defineCalc({
     "The continuous outdoor airflow for one dwelling unit from its floor area and bedrooms, by ASHRAE 62.2-2022 Section 4.1.1, before any credit. Give the floor area, or list the spaces that make up the dwelling: a room inside another listed space is counted once. Give the bedrooms, 0 for a studio. They are never read from room names. More occupants than the rate assumes raise it. Infiltration and filtration credits, intermittent operation and energy recovery adjustments aren't supported, and asking for one stops the calculation. Kitchen and bathroom exhaust are separate. Not a compliance check, and not for spaces that ASHRAE 62.1 or the mechanical code covers. The rule was cross-checked with ASHRAE's published addenda and interpretations, not read in the 2022 text.",
   codeFamily: null,
   needsModel: true,
-  modelKinds: ["space", "room"],
+  modelKinds: ["space", "room", "level"],
   input: dwellingVentilationInput,
   example: { edition: EDITION, unit_system: "ip", floor_area_ft2: 1000, bedrooms: 2 },
   run: (input, ctx) => {

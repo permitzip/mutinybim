@@ -35,6 +35,11 @@ describe("mechanical.dwellingVentilation", () => {
     expect(await values({ ...base, floorArea: units.of("area", 1000, "ft2"), adjustments: ["filtration_credit"] })).toMatchObject({ result: "Not calculated: not supported", airflow: null });
   });
 
+  it("refuses misspelled settings even when spread into a valid spec", async () => {
+    const typo = { ...base, bedroms: 4, floorArea: units.of("area", 100, "m2") };
+    await expect(values(typo)).rejects.toThrow(/bedroms.*bedrooms/);
+  });
+
   it("refuses a measure that isn't an area", async () => {
     await expect(values({ ...base, floorArea: units.ft(1000) })).rejects.toThrow(/floorArea must be an area/);
   });

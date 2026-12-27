@@ -4,7 +4,7 @@
  * ASHRAE 62.2-2022 whole-dwelling airflow against sums worked by hand.
  */
 import { CalcRegistry } from "@permitzip/bim-calc";
-import { DEFAULT_SETTINGS, executeCommand, spaceAreaM2, withUpgradePolicy, type Command, type ModelState, type Revision, type Space } from "@permitzip/bim-kernel";
+import { asElementId, DEFAULT_SETTINGS, executeCommand, spaceAreaM2, withUpgradePolicy, type Command, type ModelState, type Revision, type Space } from "@permitzip/bim-kernel";
 import { PackSet, bindModelPacks } from "@permitzip/bim-pack";
 import { dwellingVentilation, dwellingVentilationCalc, dwellingVentilationInput } from "../src/calc/dwelling-ventilation";
 
@@ -83,6 +83,40 @@ describe("spaces that make up the dwelling", () => {
       expect(ask({ space_ids: ids }).airflow).toBeCloseTo(expected, 3);
     }
     expect(ask({ space_ids: ["home", "west"] }).spaces).toMatchObject([{ id: "home", insideId: null }, { id: "west", insideId: "home" }]);
+  });
+
+  // A 60 m² suite and its 40 m² child. Nesting is independent of geometry.
+  function suite(level: string, x: number) {
+    const id = asElementId;
+    const space = (name: string, floor: string, left: number, depth: number, parent?: string): Space => ({
+      ...model.elements.hall as Space, id: id(name), levelId: id(floor), parentId: parent ? id(parent) : undefined,
+      bounds: { kind: "outline", outline: [{ x: left, y: 0 }, { x: left + 10000, y: 0 }, { x: left + 10000, y: depth }, { x: left, y: depth }] },
+    });
+    const up = executeCommand(model, { type: "create_level", levelId: "L2", name: "Level 2", elevationMm: 3000 });
+    if (!up.ok) throw new Error(up.error.message);
+    const building = { ...up.model, elements: {
+      ...up.model.elements, suite: space("suite", "L1", 0, 6000), child: space("child", level, x, 4000, "suite"),
+      small: space("small", level, x, 2000, "child"),
+    } };
+    return (...ids: string[]) => ask({ unit_system: "si", space_ids: ids }, building);
+  }
+
+  it.each([["L2", 0], ["L1", 12000], ["L1", 10000]] as const)("adds both floors at %s x=%d when separate or touching", (level, x) => {
+    expect(suite(level, x)("child", "suite")).toMatchObject({
+      floorArea: 100, airflow: 25.5, spaces: [{ insideId: null }, { insideId: null }],
+    });
+  });
+
+  it("withholds the area and airflow for a partly covered child", () => {
+    expect(suite("L1", 5000)("suite", "child")).toMatchObject({ status: "incomplete", floorArea: null, airflow: null });
+  });
+
+  it("counts fully covered descendants once, regardless of selection order or omitted levels of the hierarchy", () => {
+    const read = suite("L1", 0);
+    expect(read("small", "suite", "child")).toMatchObject({
+      floorArea: 60, airflow: 19.5, spaces: [{ insideId: "child" }, { insideId: null }, { insideId: "suite" }],
+    });
+    expect(read("small", "suite")).toMatchObject({ floorArea: 60, airflow: 19.5, spaces: [{ insideId: "suite" }, { insideId: null }] });
   });
 
   it("names the rooms left out when only some of a space's rooms are listed", () => {
