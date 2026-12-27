@@ -17,6 +17,11 @@ describe("orthogonalPaths", () => {
     expect(orthogonalPaths(base)).toEqual({ paths: [{ points: [base.start, base.end], lengthMm: 6000, bends: 0 }], exhausted: true });
   });
 
+  it("bounds large imported outlines before discarding distant obstacles", () => {
+    const far = Array<Vec2>(160_000).fill({ x: 100_000, y: 200_000 });
+    expect(orthogonalPaths({ ...base, obstacles: [{ outline: far }, column] })).toEqual(orthogonalPaths({ ...base, obstacles: [column] }));
+  });
+
   it("goes both ways round an outline, shortest first, keeping its distance", () => {
     const { paths } = orthogonalPaths({ ...base, obstacles: [column] });
     expect(paths.map((p) => p.bends)).toEqual([4, 4]);
