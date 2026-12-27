@@ -1272,6 +1272,12 @@ function mergeProps(current: ViewProps | undefined, patch: z.infer<typeof viewPr
     const { level: _old, ...without } = merged;
     merged = level === null ? without : { ...without, level };
   }
+  // A saved elevation also matches levels at that height. Leaving it on a
+  // cleared filter would silently include the old storey when reassigning it.
+  if (level === null && patch.levelElevationMm === undefined) {
+    const { levelElevationMm: _old, ...without } = merged;
+    merged = without;
+  }
   if (markerLevelId !== undefined) {
     const { markerLevelId: _old, ...without } = merged;
     merged = markerLevelId === null ? without : { ...without, markerLevelId };
@@ -2375,6 +2381,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
           ...(detachingTemplateId && baseProps ? bakedTemplatePropKeys(view.props, baseProps, detachingTpl) : []),
           ...Object.keys(command.props).map((k) => (k === "diagramHints" ? "diagram" : k)),
           ...replacedScheduleKinds(view.props, command.props),
+          ...(baseProps?.levelElevationMm !== undefined && props.levelElevationMm === undefined ? ["levelElevationMm"] : []),
         ]);
         for (const key of writtenPropKeys) {
           authored.push({ elementId: view.id, field: F.prop(key), value: canonicalJson(propValue(props, key)) });
@@ -2985,6 +2992,10 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
             return { ok: false, error: { code: "conflict", message: `${describe(current)} changed since your edit; undoing would overwrite that work.`, elementIds: [current.id] } };
           }
           const restored = entry.before ? restoreRecord(entry.before, current) : { ...current, deleted: true };
+          if (restored.kind === "view" && !restored.deleted && restored.props?.markerLevelId &&
+              (current.kind !== "view" || current.deleted || current.props?.markerLevelId !== restored.props.markerLevelId)) {
+            checkMarkerLevel(reader, restored.viewType, { markerLevelId: restored.props.markerLevelId }, restored.id);
+          }
           // Restoring a cleared or deleted tour is a new write. Unrelated
           // undo operations that leave an existing storyboard intact still work.
           if (restored.kind === "view" && !restored.deleted && restored.props?.flythrough) {

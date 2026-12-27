@@ -56,3 +56,27 @@ it("rejects an invalid floor, a plan and older peers, including on restoration",
   m.ok(patch({ markerLevelId: null }));
   expect(m.refused({ type: "restore_document_elements", items: [{ elementId: "cut", before: stored, expectedVersion: m.head.elements.cut!.version }] }, older)).toMatch(/older version/);
 });
+
+it("clears the saved floor elevation with its filter so a later assignment does not also match the old floor", () => {
+  const m = fixture();
+  m.ok({ type: "create_view", viewId: "cut", viewType: "section", name: "West", crop, props: { section, level: "Level 2", levelElevationMm: 4000 } });
+  const marks = () => ["p1", "p2"].map(id => planReferenceViews(m.head, m.head.elements[id] as ViewElement).length);
+  expect(marks()).toEqual([0, 1]);
+  m.ok(patch({ level: null }));
+  expect(marks()).toEqual([1, 1]);
+  m.ok(patch({ level: "Level 1" }));
+  expect(marks()).toEqual([1, 0]);
+});
+
+it("refuses to restore a marker on a level removed since the marker was cleared", () => {
+  const m = fixture();
+  const added = m.ok({ type: "create_level", levelId: "L3", name: "Level 3", elevationMm: 8000 });
+  m.ok({ type: "create_view", viewId: "cut", viewType: "elevation", name: "West", crop, props: { section, markerLevelId: "L3" } });
+  const stored = toDocumentRecord(m.head.elements.cut as ViewElement);
+  expect(m.refused({ type: "delete_elements", ids: ["L3"], policy: "cascade" })).toMatch(/marker level/);
+  expect(m.refused({ type: "undo", revision: added.revision })).toMatch(/marker level/);
+  const cleared = m.ok(patch({ markerLevelId: null }));
+  m.ok({ type: "delete_elements", ids: ["L3"], policy: "refuse" });
+  expect(m.refused({ type: "undo", revision: cleared.revision })).toMatch(/marker level.*exist/i);
+  expect(m.refused({ type: "restore_document_elements", items: [{ elementId: "cut", before: stored, expectedVersion: m.head.elements.cut!.version }] })).toMatch(/marker level.*exist/i);
+});
