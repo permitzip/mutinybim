@@ -375,8 +375,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Separates two stacked pipes by 3 mm on paper and attaches each size leader to its own displayed line. Both pipes keep their original coordinates.",
     topics: ["stacked pipes", "pipe size tag", "tag leader", "anchorT", "offsetStackedRuns", "stackedRunSpacingMm"] },
   { name: "pipe-plan-offset", title: "Pipe plan offset",
-    builds: "Draws a domestic-water offset with a 45 degree elbow and a detail on P-904. Set rise to try offset_run with 100 mm of straight pipe before a 127 mm rise. Set off_angle to test the refused direct leg.",
-    topics: ["pipe", "offset", "routing", "elbow", "refusal", "offset_run", "pipe offset", "short straight pipe"] },
+    builds: "Draws a level domestic-water offset with a continuous 45 degree PEX field bend at 8 times the outside diameter and a tangent diagram on P-904. Set rise to use a jointed elbow and try offset_run with 100 mm of straight pipe before a 127 mm rise. Set off_angle to test the refused direct leg.",
+    topics: ["pipe", "pipe plan offset", "PEX field bend", "offset", "routing", "elbow", "refusal", "offset_run", "pipe offset", "short straight pipe"] },
   { name: "ai-summary-check", title: "Check an Ask AI summary", fixture: "showcase",
     builds: "Read level names and the wall count on the same saved revision. Check the browser or CLI answer without a provider, a key or any model edits.",
     topics: ["Ask AI", "AI summary", "agent", "level names", "wall count", "model summary", "check an AI answer", "compare the AI with the model", "verify an AI answer", "saved level names and wall count"] },
@@ -838,6 +838,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Source intake and alias review",
     builds: "Reviews synthetic mount witnesses, ambiguous sources and per-row copy/link destination collisions. Run report-only or preview an unissued review sheet. No source filesystem access.",
     topics: ["source mount", "relink", "intake", "immutable originals", "alias", "copy", "link", "collision"],
+  },
+  {
+    name: "quantity-allowance",
+    title: "Waste and full boxes on a wall's face area",
+    builds: "A 5 m wall with a door, then cost.areaAllowance: 15 m² gross, 2 m² deducted, 13 m² net, 14.3 m² after 10 % waste and 5 boxes of 2.88 m².",
+    topics: ["waste", "waste factor", "allowance", "packages", "boxes", "order quantity", "wall area", "net area", "openings deducted", "takeoff"],
   },
   {
     name: "quantity-handoff",
@@ -1431,6 +1437,18 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Residential lateral system: shear walls and diaphragms of a two-story wood house",
     builds: "Builds a 30 ft x 24 ft two-story wood house on strip footings (a door and a window in the lower walls, the upper south wall stopping short of the corner so a chord lands mid-wall) and lays out its lateral system with structural.lateralSystem: a flexible roof and floor diaphragm with story forces in x and y for wind and seismic stated with their sources, four lines a storey, one shear wall type with its stated allowables. Reads back the segments between openings, line forces by case, collectors, diaphragm chords, unit shears, hold-down tensions stacked down through the floor, the footing reactions, equilibrium by case, the capacity checks and the findings (a chord through a wall below); then makes the roof rigid with 5% accidental eccentricity and reads the torsion. Forces and capacities are synthetic.",
     topics: ["structural", "wood", "lateral", "shear wall", "braced wall line", "diaphragm", "torsion", "collector", "chord", "overturning", "hold-down", "wind", "seismic", "discontinuity", "multi-story", "residential"],
+  },
+  {
+    name: "steel-stud-framing",
+    title: "Cold-formed steel walls and joists",
+    builds: "A small room framed in cold-formed steel, with one wall in wood: studs, track, headers, jacks, kings, cripples and channel bridging worked out from each wall and its door and window, steel floor joists and their gravity path, member checks to AISI S100-16 from stated SAMPLE loads, sections compared, and an acceptance recorded for those loads.",
+    topics: ["structural", "cold-formed steel", "light gauge", "steel stud", "track", "CFS", "AISI S100", "AISI S240", "framing", "header", "bridging", "punchout", "cut list", "joist", "screw"],
+  },
+  {
+    name: "steel-stud-systems",
+    title: "A cold-formed steel wall and its systems",
+    builds: "A 28 ft steel stud bearing wall taken all the way from stated SAMPLE loads: a selected maker's stud, joists between studs bending the top track, the box header as assembled, head and sill track, uplift to its anchors, a tall strap-braced bay and a sheathed panel, with what changes when the joists or the uplift do. Then continuous spans, built-up columns, a Type II shear wall, weak-axis bending and torsion, and the prescriptive standard for a house.",
+    topics: ["structural", "cold-formed steel", "light gauge", "steel stud", "track", "CFS", "AISI S100", "AISI S240", "AISI S400", "AISI S230", "header", "uplift", "hold-down", "strap", "shear wall", "Type II", "built-up", "continuous", "torsion", "prescriptive"],
   },
   {
     name: "residential-wood-design",
@@ -2247,6 +2265,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "A rooftop unit's cooling tables as the maker prints them, with estimated cells marked",
     builds: "Two classrooms on a made-up two-stage rooftop unit. Its catalog tables are blank where the wet bulb would be above the dry bulb, print subcooling at 80 °F and hot gas reheat at 75 °F entering dry bulb with the coil's bypass factors, and have many reheat rows with sensible below zero. One impossible row is left out and estimated. Reports what isn't the maker's own (PartBuilder.coolingTableReport), what the unit selection and the load report say about it, and the reheat EnergyPlus runs from a humidity setpoint stated only in the sequence. Sheet M-615 prints the tables live with the cells marked.",
     topics: ["capacity table", "catalog table", "blank cell", "missing cell", "extrapolate", "estimate", "bypass factor", "dry bulb correction", "wet bulb above dry bulb", "negative sensible", "hot gas reheat", "subcooling", "rooftop unit", "product data", "submittal", "coolingTableReport", "extrapolateMissing", "dryBulbCorrection", "EnergyPlus", "M-615", "M-317"],
+  },
+  {
+    name: "staged-unit-run",
+    title: "A rooftop unit run in whole compressor stages in EnergyPlus",
+    builds: "A meeting room and an office on one made-up two-stage rooftop unit with an economizer, subcooling and hot gas reheat. Compiles it to run the way its controls do (thermal.compileEpJson with stagedUnits): whole stages at each stage's airflow, minimum run and off times, free cooling first, and reheat called by the room's humidity, all from its operating model and published tables. Reports the settings used and where each is stated, queues that run and an ordinary one to compare, and places charts that fill in when a run is saved: minutes in each mode, room temperature and humidity.",
+    topics: ["staged run", "whole stages", "compressor stages", "short cycling", "minimum run time", "minimum off time", "part load", "hot gas reheat", "subcooling", "dehumidification", "economizer", "rooftop unit", "EnergyPlus", "stagedUnits", "stagedRunResult", "placeStagedRunChart", "M-616", "M-319"],
   },
   {
     name: "path-of-travel",
