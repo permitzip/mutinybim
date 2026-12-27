@@ -13,8 +13,8 @@ const text = (value: unknown): ToolResult => ({ content: [{ type: "text", text: 
 const body = async (answer: Promise<ToolResult>) => JSON.parse(((await answer).content[0] as { text: string }).text) as Record<string, unknown>;
 
 /** A run that plans a proposal of the branch at `head()`, with checks that end when told to. */
-function proposal(head: () => number) {
-  const ledger = createApplyLedger({ tool: "bim_run_script", answerMs: ANSWER_MS });
+function proposal(head: () => number, tool: "bim_run_script" | "bim_apply_output" = "bim_run_script") {
+  const ledger = createApplyLedger({ tool, answerMs: ANSWER_MS });
   const checks: ((result: ToolResult) => void)[] = [];
   const work = jest.fn(async () => {
     const planned = head();
@@ -59,4 +59,45 @@ describe("a run that waits for a branch's checks", () => {
     expect(await send()).toMatchObject({ status: "previewed", proposal: { branch_head: 8 } });
     expect(work).toHaveBeenCalledTimes(2);
   });
+});
+
+it("reads a saved proposal by its original apply id even after the branch moves", async () => {
+  let head = 7;
+  const { checks, work, send, settle } = proposal(() => head, "bim_apply_output");
+  const pending = await send();
+  expect(pending).toMatchObject({ status: "pending", apply_id: expect.any(String) });
+  checks[0]!(text({ status: "saved", kind: "branch_action", action: "propose", revision: 7 }));
+  await settle();
+  head++;
+  expect(await send()).toMatchObject({ status: "saved", apply_id: pending.apply_id, revision: 7 });
+  expect(work).toHaveBeenCalledTimes(1);
+});
+
+it("shares a slow freshness check across pending polls and verifies the reader", async () => {
+  const ledger = createApplyLedger({ tool: "bim_run_script", answerMs: ANSWER_MS });
+  const ready = Promise.withResolvers<void>();
+  const checked = Promise.withResolvers<boolean>();
+  const holds = jest.fn(() => checked.promise);
+  const work = jest.fn(async () => {
+    await duringBranchChecks(() => ready.promise);
+    pinRunFreshness(holds);
+    return text({ status: "reported", revision: 7 });
+  });
+  const send = (callerId = "owner", allowed = true) => body(ledger.answer({
+    key: "review", callerId, modelId: "demo", extra: {}, work, stillAllowed: async () => allowed,
+  }));
+  const first = await send();
+  expect(first).toMatchObject({ status: "pending" });
+  ready.resolve();
+  await new Promise(resolve => setImmediate(resolve));
+  expect(await send("other")).not.toHaveProperty("revision");
+  expect(holds).not.toHaveBeenCalled();
+  const status = await Promise.all([send(), send()]);
+  for (const poll of status) expect(poll).toMatchObject({ status: "pending", waiting_for: "branch_checks", run_id: first.run_id });
+  expect(holds).toHaveBeenCalledTimes(1);
+  checked.resolve(true);
+  await new Promise(resolve => setImmediate(resolve));
+  expect(await send("owner", false)).not.toHaveProperty("revision");
+  expect(await send()).toMatchObject({ status: "reported", revision: 7, run_id: first.run_id });
+  expect(work).toHaveBeenCalledTimes(1);
 });

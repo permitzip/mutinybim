@@ -31,7 +31,8 @@ import type { ToolResult } from "../host";
  * The automated checks of a branch that brings a whole building take minutes
  * too (`branches.proposeMerge`, a pull request read by id). A run may answer
  * pending while it waits for them (`duringBranchChecks`). What it then ended
- * with is read back only while the branch is still where the plan found it.
+ * with is read back only while the branch or review is still current.
+ * An apply is a historical receipt: later edits must never restart a save.
  *
  * A run's answer is read only by the calls waiting on it. When every one of
  * them has left and none came back within `ABANDONED_AFTER_MS`, the run is
@@ -154,7 +155,9 @@ export async function duringBranchChecks<T>(work: () => Promise<T>): Promise<T> 
 /** Inside a run: an ending nobody read yet is shown only while `holds` says so. Otherwise the same call runs again. */
 export function pinRunFreshness(holds: (extra: unknown) => Promise<boolean>): void {
   const running = current.getStore();
-  if (running) running.holds = holds;
+  if (!running) return;
+  const prior = running.holds;
+  running.holds = prior ? async reader => await prior(reader) && await holds(reader) : holds;
 }
 
 /**
@@ -468,16 +471,9 @@ export function createApplyLedger(options: ApplyLedgerOptions = {}): ApplyLedger
   return {
     async answer(call) {
       forget();
-      let before = ended.get(call.key);
-      if (before) {
-        if (before.callerId !== call.callerId) return refusedReplay("unknown");
-        // The branch was saved since these checks: their answer is about work that has moved on.
-        if (before.holds && !await before.holds(call.extra).catch(() => false)) {
-          if (ended.get(call.key) === before) ended.delete(call.key);
-          before = undefined;
-        }
-      }
-      if (before) {
+      const before = ended.get(call.key);
+      if (before && before.callerId !== call.callerId) return refusedReplay("unknown");
+      if (before && !before.holds) {
         return shown(call, before.access, before.result, before.answeredPending ? before.applyId : undefined);
       }
       const joined = running.get(call.key);
@@ -498,7 +494,7 @@ export function createApplyLedger(options: ApplyLedgerOptions = {}): ApplyLedger
       if (words.pendingAtOnce) pendable.resolve();
       const entry: Running = {
         saveKey: call.key,
-        access: undefined,
+        access: before?.access,
         id: `${words.idPrefix}${call.key.slice(0, 24)}`,
         callerId: call.callerId,
         startedAt: now(),
@@ -518,6 +514,17 @@ export function createApplyLedger(options: ApplyLedgerOptions = {}): ApplyLedger
       };
       entry.done = current.run(entry, async () => {
         try {
+          // Reading a changed review can itself start a long check. Share that wait
+          // across polls and let it answer pending, just like the original run.
+          const holds = before?.holds;
+          if (before && holds) {
+            if (await duringBranchChecks(() => holds(call.extra)).catch(() => false)) {
+              entry.holds = holds;
+              return before.result;
+            }
+            ended.delete(call.key);
+            entry.access = undefined;
+          }
           return await call.work();
         } catch (err) {
           return { content: [{ type: "text" as const, text: words.failed(err instanceof Error ? err.message : String(err)) }], isError: true };
@@ -530,7 +537,7 @@ export function createApplyLedger(options: ApplyLedgerOptions = {}): ApplyLedger
         if (running.get(call.key) === entry) running.delete(call.key);
         const { answeredPending } = entry;
         if (!answeredPending && (tool !== "bim_apply_output" || !onlyARetry(result, call) || receiptOf(result).exported_files !== undefined)) return;
-        ended.set(call.key, { answeredPending, access: entry.access, callerId: entry.callerId, result, at: now(), applyId: entry.id, holds: entry.holds });
+        ended.set(call.key, { answeredPending, access: entry.access, callerId: entry.callerId, result, at: now(), applyId: entry.id, holds: tool === "bim_run_script" ? entry.holds : undefined });
         forget();
         if (!answeredPending) return;
         try {
@@ -539,7 +546,8 @@ export function createApplyLedger(options: ApplyLedgerOptions = {}): ApplyLedger
           console.error(`[mcp:${tool}] settling a call that answered pending failed`, err);
         }
       });
-      return await_(call, entry, initialWaitMs, true);
+      const result = await await_(call, entry, initialWaitMs, true);
+      return before ? shown(call, entry.access, result, entry.id, APPLY_ANSWER_MS - initialWaitMs) : result;
     },
   };
 }

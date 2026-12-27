@@ -1386,10 +1386,14 @@ async function runScriptInput(helpers: ScriptToolHelpers, extra: unknown, args: 
   }
   // A grant or access to either copy can change while the isolated runner works.
   if (input.slice.pullRequests && input.slice.reads.pullRequests !== undefined) {
-    const current = await readPullRequests(helpers, input.head.modelId, input.slice.reads.pullRequests);
-    if (canonicalJson(current) !== canonicalJson(input.slice.pullRequests)) {
+    const { modelId } = input.head;
+    const selection = input.slice.reads.pullRequests;
+    const snapshot = canonicalJson(input.slice.pullRequests);
+    const unchanged = async () => canonicalJson(await readPullRequests(helpers, modelId, selection)) === snapshot;
+    if (!await unchanged()) {
       throw new ScriptToolRefusal("The model review or your access changed. Read it again.");
     }
+    if (selection !== true) pinRunFreshness(unchanged);
   }
   const lines = quotedLines(input.slice.branchQuestions?.questions ?? [], parseBranchModelId(input.head.modelId)?.branchId ?? MAIN_LINE_ID);
   if (lines.length > 0 && !await canStillReadLines(helpers, extra, args, input.head.modelId, lines)) {
