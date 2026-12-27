@@ -32,7 +32,9 @@ export type OrderedVariantReview =
 
 const ORDER_LIMIT = 12;
 const idShape = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
-const validPin = (pin: OrderedVariantPin) => isBranchId(pin.lineageId) && idShape.test(pin.versionId) &&
+const list = (value: unknown): boolean => Array.isArray(value);
+const validId = (id: unknown): id is string => typeof id === "string" && idShape.test(id);
+const validPin = (pin: OrderedVariantPin) => !!pin && typeof pin.lineageId === "string" && isBranchId(pin.lineageId) && validId(pin.versionId) &&
   Number.isSafeInteger(pin.revision) && pin.revision >= 0;
 const project = ({ lineageId, versionId, revision }: OrderedVariantPin): OrderedVariantPin => ({ lineageId, versionId, revision });
 
@@ -44,12 +46,18 @@ const project = ({ lineageId, versionId, revision }: OrderedVariantPin): Ordered
  */
 export async function readOrderedVariantPrefix(readers: ReadonlyMap<string, Reader>, spec: OrderedVariantSpec): Promise<OrderedVariantReview> {
   const invalid = { state: "not_reviewed", reason: "selection" } as const;
-  if (!idShape.test(spec.modelId) || !validPin(spec.base) || spec.order.length < 1 || spec.order.length > ORDER_LIMIT ||
-      spec.selected.length > spec.order.length || spec.order.some(({ id, saved }) => !idShape.test(id) || !validPin(saved)) ||
-      new Set(spec.order.map(({ id }) => id)).size !== spec.order.length ||
-      new Set([spec.base.lineageId, ...spec.order.map(({ saved }) => saved.lineageId)]).size !== spec.order.length + 1 ||
-      spec.order.some(({ saved }) => saved.lineageId === ROOT_LINEAGE_ID) ||
-      spec.selected.some((id, i) => spec.order[i]?.id !== id)) return invalid;
+  if (!spec || !list(spec.order) || !list(spec.selected) || !validId(spec.modelId) || !validPin(spec.base) || spec.order.length < 1 || spec.order.length > ORDER_LIMIT ||
+      spec.selected.length > spec.order.length) return invalid;
+  // Array iteration methods skip holes. Never infer a choice for an omitted position.
+  const ids = new Set<string>();
+  const lineages = new Set([spec.base.lineageId, ROOT_LINEAGE_ID]);
+  for (let i = 0; i < spec.order.length; i++) {
+    const entry = spec.order[i];
+    if (!entry || !validId(entry.id) || !validPin(entry.saved) || ids.has(entry.id) || lineages.has(entry.saved.lineageId) ||
+        (i < spec.selected.length && spec.selected[i] !== entry.id)) return invalid;
+    ids.add(entry.id);
+    lineages.add(entry.saved.lineageId);
+  }
 
   const selected = spec.order.slice(0, spec.selected.length).map(({ id, saved }) => ({ id, saved: project(saved) }));
   const base = project(spec.base);

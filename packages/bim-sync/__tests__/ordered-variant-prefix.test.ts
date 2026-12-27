@@ -40,9 +40,14 @@ it("verifies selected consecutive copy-of-copy pins, never opens later steps or 
     const digest = () => Promise.all([BASE, a.modelId, b.modelId, c.modelId].map(async (id) => lineageStateDigest((await (await env.host.open(id))!.store.head()))));
     const head = await digest();
     const request = jest.spyOn(reviewing[0]!.client, "request");
-    for (const invalid of [[b.id], [a.id, c.id], [b.id, a.id], [a.id, a.id]]) {
+    for (const invalid of [new Array<string>(1), [b.id], [a.id, c.id], [b.id, a.id], [a.id, a.id]]) {
       expect(await readOrderedVariantPrefix(readers, { ...spec, selected: invalid })).toEqual({ state: "not_reviewed", reason: "selection" });
     }
+    expect(await readOrderedVariantPrefix(readers, { ...spec, order: new Array<typeof order[number]>(1), selected: [] }))
+      .toEqual({ state: "not_reviewed", reason: "selection" });
+    // An empty form value must not be mistaken for an explicit choice of no deductions.
+    expect(await readOrderedVariantPrefix(readers, Object.assign({}, spec, { selected: "" })))
+      .toEqual({ state: "not_reviewed", reason: "selection" });
     expect(request).not.toHaveBeenCalled();
     expect(await readOrderedVariantPrefix(readers, { ...spec, selected: [] })).toEqual({ state: "verified_prefix", modelId: BASE, base: frozen, selected: [], purpose: "review_only" });
     expect(await readOrderedVariantPrefix(readers, spec)).toEqual({ state: "verified_prefix", modelId: BASE, base: frozen, selected: order.slice(0, 2), purpose: "review_only" });

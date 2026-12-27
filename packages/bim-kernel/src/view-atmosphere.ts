@@ -38,6 +38,8 @@ export interface ViewFog {
   readonly visibilityMm: number;
   /** "#rrggbb". Absent: the color of the background, so distant work fades into it. */
   readonly color?: string;
+  /** Haze that lies low: a realistic view still has its sky above it. Absent or false: fog all round, and no sky. */
+  readonly sky?: boolean;
 }
 
 /** A light the person walking the view carries. `{}` is an ordinary flashlight, switched off. */
@@ -73,7 +75,7 @@ export interface ViewAtmosphere {
   readonly hdriRotationDeg?: number;
   /** Render the active environment map directly as the viewport backdrop. */
   readonly hdriAsBackground?: boolean;
-  /** Additive tone-mapping exposure offset in `[-4, 4]`. */
+  /** Added to the exposure, in `[-4, 4]`: more is brighter. For realistic views and walks; a plain 3D view keeps its even light. */
   readonly exposureOffset?: number;
   /** Master emitter brightness multiplier in `[0, 2]`. */
   readonly emitterDimmer?: number;
@@ -124,7 +126,7 @@ export const viewSiteContextVisibilitySchema = z
 const HEX_COLOR = z.string().regex(/^#[0-9a-f]{6}$/i, 'use a color like "#8a93a0"');
 
 export const viewFogSchema: z.ZodType<ViewFog> = z
-  .object({ visibilityMm: z.number().finite().min(500).max(1_000_000), color: HEX_COLOR.optional() })
+  .object({ visibilityMm: z.number().finite().min(500).max(1_000_000), color: HEX_COLOR.optional(), sky: z.boolean().optional() })
   .strict();
 
 export const viewFlashlightSchema: z.ZodType<ViewFlashlight> = z
