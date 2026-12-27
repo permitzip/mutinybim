@@ -121,6 +121,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["rectangular transition", "duct transition", "reducer", "taper", "offset transition", "flat faces", "flat sides", "creased faces", "twisted faces", "sheet metal", "rectangle to rectangle", "PartBuilder.transition", "PartBuilder.loft", "loft", "G-909"] },
   { name: "check-door-travel", title: "Check the Showcase hinge door", fixture: "showcase",
     builds: "Reports the first contact bracket for HD-1 from its saved angle to the end of its swing.", topics: ["hinge", "travel", "first contact"] },
+  { name: "work-door-hardware", title: "Work the door hardware with the inside lever, outside lever, thumbturn and key", fixture: "showcase",
+    builds: "Works each control on DOOR-1 on G-455, latched and bolted, and reports how far its latch and bolt drew and how far the leaf opened. It uses the door by the walk's own rules, reads the values its formulas give, and changes nothing.",
+    topics: ["door hardware", "door lever", "inside lever", "outside lever", "mortise lock", "deadbolt", "latch", "lever", "thumbturn", "key", "closer", "interaction", "moves", "part formula", "use.play", "G-455"] },
   { name: "rtu-drawings", title: "Generate Building Automation drawings", fixture: "showcase",
     builds: "Create five coordinated RTU-1 sheets with a controls schematic, sequence, alarms, commissioning, BACnet objects, trends and state points.",
     topics: ["automation.drawings", "RTU", "controls flow diagram", "BAS", "Building Automation", "HVAC controls", "BA-101", "sheet generator"] },
@@ -227,7 +230,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Vents an island sink with an air admittance valve (AAV) joined to its trap arm: a vent riser branches off the top of the sanitary trap arm and ends on the valve's vent inlet, so the valve is connected and vent sizing reads the fixture units it vents. A second, 1½ in. valve sits straight above the open top of a 2 in. lavatory drain riser: one routes.along from the riser's open end to the valve's inlet, with no height or points, rises straight up through a reducer. A third sits over a riser whose top is an elbow into its trap arm: routes.branch face top on the riser makes that elbow a sanitary tee and rises straight into the valve.",
     topics: ["air admittance valve", "AAV", "trap arm", "vent riser", "riser top", "riser top elbow", "elbow to tee", "sanitary tee", "open top", "lavatory riser", "straight up", "vertically aligned", "reducer", "VPC 918", "give the run a height", "has to be below it", "vent", "island sink", "vent takeoff", "branch off sanitary", "vent_in", "open vent connector", "open vent_in connector", "vent off sanitary pipe", "connect AAV", "NO SOURCE CONNECTED", "branch it on that system", "IPC 918", "studor"] },
   { name: "door-clearance-mep", title: "Door clearance for beams, pipes and fixtures",
-    builds: "Draws an exterior entry door with a low beam across one landing, a 2 in. drain stack 12 in. in front of it, a pipe above the door head, a sink beside the door and the door's own frame and levers as a mounted part, then runs the door clearance check (architecture.door_clearance: the leaf swing and a 36 in. IRC R311.3 / 44 in. IBC 1010.1.5 landing on each side) with checks.clashes types and onlyRules, a ruleParams IBC re-check, and linked IFC doors when a link is attached.",
+    builds: "Draws an exterior entry door with a low beam across one landing, a 2 in. drain stack 12 in. in front of it, a pipe above the door head, a sink beside the door, the door's own frame and levers as a mounted part and a reinforced footing under it, then runs the door clearance check (architecture.door_clearance: the leaf swing and a 36 in. IRC R311.3 / 44 in. IBC 1010.1.5 landing on each side) with checks.clashes types and onlyRules, a ruleParams IBC re-check, and linked IFC doors when a link is attached.",
     topics: ["door clearance", "beam across door", "girt blocking door", "low beam", "door landing beam", "door", "doorway", "landing", "clear floor", "door swing", "leaf swing", "blocked door", "in front of a door", "egress", "exterior door", "entry door", "IRC R311.3", "IBC 1010.1.5", "VRC", "VCC", "linked door", "IFC door", "linkedOpenings", "pipe in front of door", "drain stack", "washer box", "P-trap", "standpipe", "door hardware", "door frame", "lever", "panic bar", "opening_accessory", "MEP", "checks.clashes", "door_clearance", "onlyRules", "ruleParams", "checks.rules"] },
   { name: "riser-trap-arm", title: "Riser trap arm",
     builds: "Routes a wall lavatory's 1¼ in. trap arm as a side branch off a vertical 2 in. riser with no height: the arm takes the waste connector's height and falls 1/4 in. per ft back to the riser, where the sanitary tee lands below the waste by that fall.",
@@ -322,6 +325,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "railing-pieces", title: "A railing of many pieces keeps each piece's shape",
     builds: "Saves a stair railing that climbs 30 degrees over 3 m as one part type of six solids built with parts.pieceAlong (two posts, a 50 mm rail on the slope, three balusters), places it, and runs two 2 in. pipes across it: one under the rail between a post and a baluster (inside the railing's box, clear of every piece: no clash) and one through the rail (a hard clash). A solid pushed along its own direction is an oriented_extrusion; 3D, sections, clash, mesh and IFC export read each piece where it is. An IFC railing drawn as separate solids comes in the same way, or stays linked saying which piece isn't exact.",
     topics: ["railing", "stair railing", "handrail", "guardrail", "balustrade", "baluster", "post", "rail", "sloped rail", "raked", "pieces", "several solids", "many solids", "oriented_extrusion", "parts.pieceAlong", "pushed along", "part type", "equipment.place", "clash", "checks.clashes", "bounding box", "IfcRailing", "IFC railing"] },
+  { name: "room-area-totals", title: "Room area totals", builds: "Schedules two 20 square metre rooms and reads their combined area using string columns.",
+    topics: ["schedule", "area", "totals", "room", "quantity"] },
   { name: "effective-device-load", title: "Effective device load", fixture: "showcase",
     builds: "Report R-01 on Showcase E-001 beside the connected load its circuit counts, including any connection type override.",
     topics: ["device load", "circuit load", "connection type", "receptacle"] },
@@ -614,9 +619,15 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["documents.siteSummarySheet", "site summary", "go no-go", "zoning fit", "site yield", "pro forma", "embodied carbon", "print proof", "G-011"],
   },
   {
+    name: "view-default-crops",
+    title: "A plan and a section framed to what they draw",
+    builds: "A plan of an empty Level 6 fits the grid lines and columns passing through it. The section reaches the roof of the six-storey frame. After adding a penthouse, the script fits the section again with documents.setCrop(ctx, view, { fit: true }).",
+    topics: ["crop", "default crop", "fit crop to content", "blank plan", "grid lines cut off", "tall building section", "section cut off at the top", "building section", "column plan", "setCrop"],
+  },
+  {
     name: "print-proof",
     title: "Proof a printed sheet against the model",
-    builds: "Print Proof locates two overlapping room labels and a sheet note printed across the left border (note_overhang).",
+    builds: "Print Proof locates two overlapping room labels, and a sheet note and a keynote list that print across the border (note_overhang).",
     topics: ["sheets", "print proof", "labels", "collisions", "checks", "review"],
   },
   {
@@ -685,6 +696,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Undo a local trial and place a custom wall device",
     builds: "Mount a synthetic pull station with an inline definition on a new wall. Discard a trial placement before preview and put the box back face at the insertion origin.",
     topics: ["local trial", "discard trial", "local history", "wall face", "inline definition", "pull station", "equipment.place"],
+  },
+  {
+    name: "one-short-elbow",
+    title: "Point elbows",
+    builds: "Report both elbows on a 400 mm duct where only the 300 mm drop needs a compact elbow.",
+    topics: ["point fitting", "short elbow", "diffuser drop", "per point elbow"],
   },
   {
     name: "reviewed-title-block",
@@ -849,6 +866,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Funding scope and procurement-only evidence",
     builds: "Reviews a synthetic procurement-only estimate row beside an unmatched row and the exact approved budget. Reports declared estimate subtotals without allocating approved amounts or editing the model.",
     topics: ["funding", "eligibility", "quantity", "procurement", "report", "cost"],
+  },
+  {
+    name: "layer-takeoff",
+    title: "Material quantities by layer",
+    builds: "Draws four 6 × 4 m walls with a four-layer cedar assembly and one door, then reports the area and volume of each layer. A fifth wall 60 mm too thick for its layers keeps its areas and loses its volumes, and one with no layers is listed as not measured.",
+    topics: ["layer takeoff", "material layers", "quantity takeoff", "insulation area", "layer set", "thickness mismatch", "cost.layerTakeoff"],
   },
   {
     name: "repeating-assembly",
@@ -1327,6 +1350,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Inspect the shared coffee table on Showcase A-101 or attach a replacement GLB while retaining its fallback geometry and plan symbol.",
     fixture: "showcase",
     topics: ["coffee table", "draco", "glb", "visual asset", "rendering", "furniture", "showcase"],
+  },
+  {
+    name: "campus-ifc",
+    title: "IFC of chosen slabs and run segments",
+    builds: "Checks the two Showcase G-926 samples, one slab and one run segment per campus building. Set write_files to export each as its own IFC file holding only those pieces, their storey and the site.",
+    fixture: "showcase",
+    topics: ["campus", "selected IFC", "scoped IFC", "ifc subset", "export chosen elements", "data hall", "slab", "run segment", "cable tray", "documents.exportModel", "G-926"],
   },
   {
     name: "finish-schedule-join",
@@ -1951,6 +1981,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Check for coincident elements and duplicate pipes",
     builds: "Review overlapping slabs, two diffusers and parallel pipes. The clear option separates the placements.",
     topics: ["duplicate footprint", "coincident elements", "slab overlap", "duplicate pipe", "double counting", "nearby family", "duplicate review", "same category"],
+  },
+  {
+    name: "delete-open-ends",
+    title: "Remove a pipe extension and settle the end it opens",
+    builds: "Draws a cold-water main with an extension, removes the extension, and caps, leaves or refuses to open the main's end (routes.deleteRun openEnds). Reports the main's open ends.",
+    topics: ["open end", "delete run", "remove branch", "cap end", "leave open", "refuse delete", "openEnds", "teardown"],
   },
   {
     name: "passage-widths",
