@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { DEFAULT_SETTINGS, asRevision, gatedRecordFeatures } from "@permitzip/bim-kernel";
-import { SWEEP_WALL_RULE, sweepWallBindingOf } from "@permitzip/bim-pack-architecture";
+import { SWEEP_WALL_RULE, asSweep, sweepWallBindingOf } from "@permitzip/bim-pack-architecture";
 import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
 import { building, checks, defineScript, evaluateClashes, listCheckRules, sliceAsModel, sliceModel, runScript, units } from "../src";
 import { Log } from "../../bim-kernel/__tests__/a13a-fixtures";
@@ -80,4 +80,14 @@ test("partial reads cannot turn a missing wall into a stale finding", async () =
     expect(evaluateClashes(m.head, { ruleset }).filter(f => f.rule === SWEEP_WALL_RULE)).toEqual([]);
   }
   expect(listCheckRules(m.head, { ids: [SWEEP_WALL_RULE] })).toMatchObject([{ id: SWEEP_WALL_RULE, enabled: false, inRuleset: false, rulesets: [] }]);
+});
+
+test("the same endpoints in reverse put the unchanged trim on the wrong face", async () => {
+  const { head } = await fixture();
+  const top = head.elements.top;
+  const sweep = top && asSweep(top);
+  if (!top || !sweep) throw new Error("No top trim");
+  const reversed = Object.assign({}, top, { start: sweep.end, end: sweep.start, points: [sweep.end, sweep.start] });
+  const model = { ...head, elements: { ...head.elements, top: reversed } };
+  expect(evaluateClashes(model, { onlyRules: [SWEEP_WALL_RULE] }).map((f) => f.elementIds[0])).toEqual(["top"]);
 });

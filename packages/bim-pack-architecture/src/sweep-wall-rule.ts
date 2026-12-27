@@ -31,8 +31,8 @@ export const sweepWallRule: RuleDef = {
     return null;
   },
   notChecked: {
-    skips: (_, el) => hasBinding(el) && !sweepWallBindingOf(el),
-    words: n => `${n} trim ${n === 1 ? "has" : "records have"} an unreadable wall reference. Recreate it with building.sweepAlongWall.`,
+    skips: (_, el) => hasBinding(el) && (!sweepWallBindingOf(el) || !asSweep(el)),
+    words: n => `${n} trim ${n === 1 ? "has" : "records have"} an unreadable wall reference or sweep. Recreate it with building.sweepAlongWall.`,
   },
   run(ctx, el) {
     const sweep = asSweep(el);
@@ -46,8 +46,10 @@ export const sweepWallRule: RuleDef = {
       const near = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y) <= TOLERANCE_MM;
       const [a, b] = frame.points;
       const [first, last] = path;
-      const matches = path.length === 2 && first && last && ((near(first, a) && near(last, b)) || (near(first, b) && near(last, a)));
-      if (sweep.levelId !== frame.levelId || !matches || Math.abs((sweep.baseOffsetMm ?? 0) - frame.baseMm) > TOLERANCE_MM) {
+      // Section x is measured to the left of travel. Reversing the path alone
+      // puts an unchanged profile on the opposite side of the wall face.
+      const matches = path.length === 2 && first && last && near(first, a) && near(last, b);
+      if (sweep.levelId !== frame.levelId || !matches || !Number.isFinite(sweep.baseOffsetMm ?? 0) || Math.abs((sweep.baseOffsetMm ?? 0) - frame.baseMm) > TOLERANCE_MM) {
         problem = "Its path or height no longer matches the wall face.";
       }
     }

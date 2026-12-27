@@ -42,6 +42,9 @@ export function sweepWallFrame(elements: Elements, binding: SweepWallBinding): S
   const view = elementPlacementOf(elements, wall);
   const placement = view?.placement;
   if (!view?.levelKnown || placement?.kind !== "line") return { status: "unknown", reason: "The wall's straight placement or level is not available." };
+  if (![placement.startOffsetMm, placement.endOffsetMm, wall.thickness, binding.heightMm ?? wall.height, binding.extendMm].every(Number.isFinite) || wall.thickness <= 0) {
+    return { status: "unknown", reason: "The wall height, thickness or placement is invalid." };
+  }
   if (Math.abs(placement.startOffsetMm - placement.endOffsetMm) > 0.5) return { status: "unknown", reason: "The wall's base slopes." };
   const side = binding.side === "exterior" ? wall.values?.["material.exterior_side"] : binding.side;
   if (side !== "left" && side !== "right") return { status: "unknown", reason: "The wall does not state which face is exterior." };
