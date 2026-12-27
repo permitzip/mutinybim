@@ -132,6 +132,8 @@ test("a high-side support cuts through the slope even when the whole part's cent
     { kind: "box", center: [0, 0, 1000], size: [200, 2200, 100] },
     { kind: "box", center: [0, 1000, (foot + 950) / 2], size: [200, 200, 950 - foot] },
   ];
+  // Even if its foot sits exactly at the datum under the crossbar center, it is offset uphill.
+  expect(clashes(roofed("eave"), support(0), 3000, 0)).toEqual(["clash-hard a"]);
   expect(clashes(roofed("eave"), support(250), 3000, 0)).toEqual(["clash-hard a"]);
   expect(clashes(roofed("eave"), support(590), 3000, 0)).toEqual([]);
 });
