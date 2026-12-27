@@ -513,12 +513,11 @@ export function frameRoof(input: RoofFramingInput): RoofFramingResult {
       spanMm: r1(highAt - lowAt),
       bearingMm: [lower.kind === "hung" ? r1(lower.seat ?? 0) : r1((low as Bearing).seat), upper.kind === "hung" ? 0 : r1((high as Bearing).seat)],
       ...(low ? { ...(steel ? {} : { heelMm: r1(low.heel) }), overhangMm: r1(Math.max(0, low.s0)) } : {}),
+      ...(steel ? { bearAt: [...(lower.kind === "hung" ? [{ id: lower.on, atMm: lower.atS }] : []), ...bs.map((b) => ({ id: b.support, atMm: r1(b.centre) })), ...(upper.kind === "hung" ? [{ id: upper.on, atMm: r1(upper.atS) }] : [])] } : {}),
       ...((): Pick<RoofMember, "between"> => {
-        if (steel) return {};
         const mids = bs.filter((b) => b !== low && b !== high && b.centre > lowAt + 1 && b.centre < highAt - 1);
         return mids.length ? { between: mids.map((b) => ({ on: b.support, atMm: r1(b.centre) })) } : {};
       })(),
-      ...(steel ? { bearAt: [...(lower.kind === "hung" ? [{ id: lower.on, atMm: lower.atS }] : []), ...bs.map((b) => ({ id: b.support, atMm: r1(b.centre) })), ...(upper.kind === "hung" ? [{ id: upper.on, atMm: r1(upper.atS) }] : [])] } : {}),
       supportCount: bs.length + (lower.kind === "hung" ? 1 : 0) + (upper.kind === "hung" ? 1 : 0),
     };
   };

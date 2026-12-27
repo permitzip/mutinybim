@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { BimElement, Command } from "@permitzip/bim-kernel";
-import { FIRE_BLOCKING_CATEGORY, FIRE_BLOCKING_CLASS, fireBlockCuts, fireBlockingOf, fireBlockingSets, fireBlockingValues, highestLevelOf, isFireBlocking, planFireBlockingSave, planFireBlockingUnsave, type ConcealedSpace, type FireBlockingDecision, type FireBlockingFloor, type FireBlockingScope, type ListedAssembly } from "@permitzip/bim-pack-structural";
+import { assemblyStale, FIRE_BLOCKING_CATEGORY, FIRE_BLOCKING_CLASS, fireBlockCuts, fireBlockingOf, fireBlockingSets, fireBlockingValues, highestLevelOf, isFireBlocking, planFireBlockingSave, planFireBlockingUnsave, readFireBlockingSettings, type ConcealedSpace, type FireBlockingDecision, type FireBlockingFloor, type FireBlockingScope, type ListedAssembly } from "@permitzip/bim-pack-structural";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { elementsOf } from "./kit-wall-framing";
@@ -15,13 +15,23 @@ import { assertKnownOptions, knownOptionKeys } from "./option-keys";
  */
 type SpacePoint = { readonly x: Measure; readonly y: Measure };
 type Stated<K extends ConcealedSpace["kind"], Mm extends string> = Omit<Extract<ConcealedSpace, { kind: K }>, Mm>;
+type StoredLining = NonNullable<Extract<ConcealedSpace, { kind: "under_stair" }>["linings"]>[number];
+type StoredHole = NonNullable<StoredLining["holes"]>[number];
+/** What lines the space under a stair: which surfaces, what of, on which side, how far up, the holes in it and how it is put up. */
+export type UnderStairLining = Omit<StoredLining, "topMm" | "holes"> & {
+  /** Its top over the floor, where it stops short of the stair's underside. */
+  readonly top?: Measure;
+  readonly holes?: readonly (Omit<StoredHole, "widthMm" | "heightMm"> & { readonly width: Measure; readonly height: Measure })[];
+};
 /** A concealed space the model doesn't draw. Heights are above the level's floor. */
 export type FireBlockingSpace =
   | (Stated<"soffit", "outline" | "underMm" | "topMm"> & { readonly outline: readonly SpacePoint[]; readonly underside: Measure; readonly top?: Measure })
   | Stated<"stringers", never>
   /** The space under a stair, and what lines it (IRC 2021 R302.7). */
-  | (Stated<"under_stair", "outline"> & { readonly outline?: readonly SpacePoint[] })
+  | (Stated<"under_stair", "outline" | "linings"> & { readonly outline?: readonly SpacePoint[]; readonly linings?: readonly UnderStairLining[] })
   | (Stated<"chimney", "outline" | "topMm"> & { readonly outline: readonly SpacePoint[]; readonly top?: Measure })
+  /** `back` is a point on its back face: 4 in. of clearance there and 2 in. at its front and sides (R1001.11). */
+  | (Stated<"fireplace", "outline" | "topMm" | "back"> & { readonly outline: readonly SpacePoint[]; readonly back: SpacePoint; readonly top: Measure })
   | (Stated<"chase", "outline" | "topMm"> & { readonly outline: readonly SpacePoint[]; readonly top?: Measure })
   | (Stated<"unit_separation", "from" | "to"> & { readonly from: SpacePoint; readonly to: SpacePoint });
 export interface FireBlockingSpec extends FireBlockingScope {
@@ -44,7 +54,13 @@ export interface FireBlockingInfo {
   readonly blocks: readonly { readonly id: string; readonly key: string; readonly place: string; readonly wall: string; /** The stair, for a block between its stringers. */ readonly stair?: string; readonly size: string; readonly length: Measure; readonly height: Measure }[];
   readonly cutList: readonly { readonly size: string; readonly length: Measure; readonly count: number }[];
   /** Each stated space under a stair: whether R302.7 applies, the wall faces that look into it, and what covers each surface. */
-  readonly underStairs: readonly { readonly stair: string; readonly applies: boolean; readonly boardInches: number; readonly walls: readonly { readonly wall: string; readonly faces: string; readonly area: Measure; readonly access: readonly string[] }[]; readonly surfaces: readonly { readonly surface: string; readonly area: Measure | null; readonly coveredBy: string | null; readonly problem: string | null }[] }[];
+  readonly underStairs: readonly { readonly stair: string; readonly applies: boolean; readonly boardInches: number; readonly walls: readonly { readonly wall: string; readonly faces: string; readonly area: Measure; readonly access: readonly string[] }[]; readonly surfaces: readonly { readonly surface: string; readonly area: Measure | null; readonly coveredBy: string | null; readonly problem: string | null; /** What of it nothing suitable covers. */ readonly bare: readonly { readonly what: string; readonly area: Measure | null }[]; /** How the board is put up, as stated. R302.7 asks nothing of it. */ readonly attachment: string }[];
+    /** Whether the model's walls close the space in, and each gap they leave over 1/2 in. */
+    readonly enclosed: boolean; readonly closedBy: readonly string[]; readonly gaps: readonly { readonly kind: string; readonly side: string; readonly length: Measure; readonly missing: Measure; readonly area: Measure | null; readonly ids: readonly string[] }[];
+    /** Doors and panels into it. R302.7 asks nothing of the door itself. */
+    readonly doors: readonly { readonly id: string; readonly area: Measure }[] }[];
+  /** Each listed assembly supplied, and why it is out of date: edited since it was compared, or past its last day. */
+  readonly assemblies: readonly { readonly id: string; readonly design: string; readonly outOfDate: readonly string[] }[];
   /** The space round each chimney at a floor or ceiling, and the noncombustible material stated for it. */
   readonly chimneyRings: readonly { readonly place: string; readonly area: Measure; readonly material: string }[];
   /** Laid out beside the joists where the engineer decided "block" at a floor's draftstop place (R302.12). */
@@ -57,17 +73,21 @@ export interface FireBlockingInfo {
   readonly findings: readonly { readonly severity: "error" | "warning" | "info"; readonly code: string; readonly message: string; readonly ids: readonly string[] }[];
 }
 
-const SPEC = knownOptionKeys<FireBlockingSpec>({ framing: true, dwelling: true, material: true, amendments: true, decisions: true, floors: true, spaces: true, assemblies: true, level: true, id: true });
+const SPEC = knownOptionKeys<FireBlockingSpec>({ framing: true, dwelling: true, material: true, amendments: true, asOf: true, decisions: true, floors: true, spaces: true, assemblies: true, level: true, id: true });
 const fail = (call: string, message: string): never => { throw new ScriptRunError(`${call}: ${message}`); };
 const m2 = (v: number) => measure("area", Math.round(v) / 1e6, "m2");
 const mm = (v: number) => measure("length", Math.round(v * 10) / 10, "mm");
 const toMm = (v: Measure, what: string): number => { try { return Math.round(measureIn(v, "mm") * 10) / 10; } catch (e) { return fail("structural.fireBlocking", `${what}: ${e instanceof Error ? e.message : String(e)}`); } };
 const pair = (p: SpacePoint, what: string): [number, number] => [toMm(p.x, `${what} x`), toMm(p.y, `${what} y`)];
+function storedLining({ top, holes, ...l }: UnderStairLining, what: string): StoredLining {
+  return { ...l, ...(top ? { topMm: toMm(top, `${what}.top`) } : {}), ...(holes ? { holes: holes.map(({ width, height, ...h }, i) => ({ ...h, widthMm: toMm(width, `${what}.holes[${i}].width`), heightMm: toMm(height, `${what}.holes[${i}].height`) })) } : {}) };
+}
 function storedSpace(s: FireBlockingSpace, i: number): ConcealedSpace {
   const what = `spaces[${i}]`;
   if (s.kind === "stringers") return s;
-  if (s.kind === "under_stair") { const { outline, ...rest } = s; return { ...rest, ...(outline ? { outline: outline.map((p, k) => pair(p, `${what}.outline[${k}]`)) } : {}) }; }
+  if (s.kind === "under_stair") { const { outline, linings, ...rest } = s; return { ...rest, ...(linings ? { linings: linings.map((l, k) => storedLining(l, `${what}.linings[${k}]`)) } : {}), ...(outline ? { outline: outline.map((p, k) => pair(p, `${what}.outline[${k}]`)) } : {}) }; }
   if (s.kind === "unit_separation") return { ...s, from: pair(s.from, `${what}.from`), to: pair(s.to, `${what}.to`) };
+  if (s.kind === "fireplace") { const { outline, back, top, ...rest } = s; return { ...rest, outline: outline.map((p, k) => pair(p, `${what}.outline[${k}]`)), back: pair(back, `${what}.back`), topMm: toMm(top, `${what}.top`) }; }
   const { outline, top, ...rest } = s;
   const shared = { outline: outline.map((p, k) => pair(p, `${what}.outline[${k}]`)), ...(top ? { topMm: toMm(top, `${what}.top`) } : {}) };
   if (rest.kind !== "soffit") return { ...rest, ...shared };
@@ -88,8 +108,12 @@ function info(ctx: ScriptContext, el: BimElement): FireBlockingInfo {
     cutList: fireBlockCuts(r.blocks).map((c) => ({ size: c.size, length: mm(c.lengthMm), count: c.count })),
     underStairs: r.underStairs.map((u) => ({
       stair: u.stair, applies: u.applies, boardInches: u.requiredIn, walls: u.faces.map((f) => ({ wall: f.wall, faces: f.faces, area: m2(f.areaMm2), access: f.access })),
-      surfaces: u.covers.map((c) => ({ surface: c.surface, area: c.areaMm2 === null ? null : m2(c.areaMm2), coveredBy: c.by, problem: c.problem })),
+      surfaces: u.covers.map((c) => ({ surface: c.surface, area: c.areaMm2 === null ? null : m2(c.areaMm2), coveredBy: c.by, problem: c.problem, bare: c.bare.map((b) => ({ what: b.what, area: b.areaMm2 === null ? null : m2(b.areaMm2) })), attachment: c.attachment })),
+      enclosed: u.regions.length > 0 && u.regions.every((x) => x.enclosed), closedBy: [...new Set(u.regions.flatMap((x) => x.walls))],
+      gaps: u.regions.flatMap((x) => x.gaps).map((g) => ({ kind: g.kind, side: g.side, length: mm(g.lengthMm), missing: mm(g.missingMm), area: g.areaMm2 === null ? null : m2(g.areaMm2), ids: g.ids })),
+      doors: u.doors.map((d) => ({ id: d.id, area: m2(d.areaMm2) })),
     })),
+    assemblies: r.settings.assemblies.map((a) => ({ id: a.id, design: a.design, outOfDate: assemblyStale(a, r.settings.scope?.asOf) })),
     chimneyRings: r.chimneyRings.map((c) => ({ place: c.place, area: m2(c.areaMm2), material: c.material })),
     draftstops: r.draftstops.map((d) => ({ place: d.place, length: mm(d.lengthMm), height: mm(d.top - d.under) })),
     materialArea: m2(r.materialFaceMm2),
@@ -104,10 +128,12 @@ export const fireBlocking = {
     const call = "structural.fireBlocking";
     assertKnownOptions(spec, SPEC, call);
     const { decisions, floors, spaces, assemblies, level, id: given, ...scope } = spec;
-    const encoded = fireBlockingValues({ scope, ...(decisions ? { decisions } : {}), ...(floors ? { floors } : {}), ...(spaces ? { spaces: spaces.map(storedSpace) } : {}), ...(assemblies ? { assemblies } : {}) });
-    if ("refused" in encoded) return fail(call, encoded.refused);
     const elements = elementsOf(ctx);
     const had = given === undefined ? undefined : elements[given];
+    // A listing changed without being compared again keeps its old comparison, which then reads as out of date.
+    const before = had && isFireBlocking(had) ? readFireBlockingSettings(had).settings.assemblies : [];
+    const encoded = fireBlockingValues({ had: before, scope, ...(decisions ? { decisions } : {}), ...(floors ? { floors } : {}), ...(spaces ? { spaces: spaces.map(storedSpace) } : {}), ...(assemblies ? { assemblies } : {}) });
+    if ("refused" in encoded) return fail(call, encoded.refused);
     if (had) {
       if (!isFireBlocking(had)) fail(call, `${had.id} is a ${had.kind}, not a fire blocking set.`);
       ctx.edit({ type: "set_element_values", elementIds: [had.id], values: encoded.values });

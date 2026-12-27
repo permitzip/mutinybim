@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { createHash } from "node:crypto";
-import { MESH_FILE_MAX_BYTES, meshFileNamed, type ModelState } from "@permitzip/bim-kernel";
+import { decodeMeshFile, MESH_FILE_KIND, MESH_FILE_MAX_BYTES, meshFileInfoOf, meshFileNamed, type MeshFileInfo, type ModelState } from "@permitzip/bim-kernel";
+import type { ContentKept, ModelContent } from "./model-content";
 
 /**
  * The mesh files a hosted model names (`part-model/mesh-file.ts` in the kernel): an imported object's exact shape.
@@ -26,16 +27,51 @@ export async function namedMeshFile(modelId: string, head: ModelState | null, di
   return bytes;
 }
 
+/** Stores a mesh file for a model, for whoever is about to add the record naming it. Never adds the record itself. */
+export async function keepMeshFile(content: ModelContent, actor: string, modelId: string, digest: string, bytes: Uint8Array): Promise<ContentKept> {
+  if (bytes.byteLength > MESH_FILE_MAX_BYTES) throw new Error(`a mesh file is at most ${MESH_FILE_MAX_BYTES} bytes`);
+  const mesh = decodeMeshFile(bytes);
+  if (typeof mesh === "string") throw new Error(`the mesh file can't be stored: ${mesh}`);
+  return content.keep(actor, modelId, digest, bytes);
+}
+
+/** The files a copy of this model has to be given: those its records name, but the sample's, which every host has. */
+export function meshFilesToCopy(head: ModelState, everyHostHas: (digest: string) => boolean): readonly MeshFileInfo[] {
+  return Object.values(head.elements).flatMap((element) => {
+    const info = String(element.kind) === MESH_FILE_KIND ? meshFileInfoOf(element) : null;
+    return info && !everyHostHas(info.digest) ? [info] : [];
+  });
+}
+
+/**
+ * Gives an independent copy its own files, one at a time, and counts them again. Asking twice stores nothing twice, so
+ * a copy that was interrupted can be finished. A file the original has lost is skipped: the copy says so, as it does.
+ * What is in a file was checked when it was first stored, so here only its digest is, whatever format it is.
+ */
+export async function copyMeshFiles(content: ModelContent, actor: string, from: string, to: string, files: readonly MeshFileInfo[]): Promise<ContentKept> {
+  for (const { digest } of files) {
+    const bytes = await content.read(from, digest);
+    if (!bytes) continue;
+    const kept = await content.keep(actor, to, digest, bytes);
+    if (kept !== "kept") return kept;
+  }
+  return "kept";
+}
+
 /** How often, and how many at once, one person may ask. A page asks for one file at a time, so only a program meets these. */
 export const MESH_FILE_READS = { perMinute: 6000, atOnce: 8 } as const;
+
+/** The same for guests, who have no account: for each one, and for everybody on one link together. Their page asks for one at a time too. */
+export const GUEST_FILE_READS = { guest: { perMinute: 1200, atOnce: 2 }, link: { perMinute: 12_000, atOnce: 8 } } as const;
 
 /** Counts the files being sent to each person: every one is held in memory until it is sent. */
 export class MeshFileReads {
   private readonly open = new Map<string, number>();
+  constructor(private readonly atOnce: number = MESH_FILE_READS.atOnce) {}
   /** What ends this read, or null when the person has too many going. */
   start(personId: string): (() => void) | null {
     const now = this.open.get(personId) ?? 0;
-    if (now >= MESH_FILE_READS.atOnce) return null;
+    if (now >= this.atOnce) return null;
     this.open.set(personId, now + 1);
     let ended = false;
     return () => {

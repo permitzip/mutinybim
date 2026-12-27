@@ -349,13 +349,12 @@ export function roofSettingValues(input: {
   return { values };
 }
 
-/** Every roof framing set by the roof it frames, sorted by id: the first frames it. */
+/** Every roof framing set by each roof it frames (its own and those joined to it), sorted by id: the first frames it. */
 export function roofSetsByRoof(elements: Readonly<Record<string, BimElement>>): Map<string, BimElement[]> {
   const out = new Map<string, BimElement[]>();
   // The kind index, reused across revisions: this runs on every edit.
   for (const el of elementsOfKind(elements, "component")) {
     if (!isRoofFraming(el)) continue;
-    // Its own roof, and those framed together with it.
     const { roofId, settings } = readRoofSettings(el);
     for (const id of new Set(roofId ? [roofId, ...settings.joined] : [])) {
       const list = out.get(id);

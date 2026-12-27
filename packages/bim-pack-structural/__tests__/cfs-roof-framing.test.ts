@@ -13,12 +13,28 @@ import { pieceZ } from "../src/cfs/cfs-deck-members";
 import { cfsDeckPartPlan } from "../src/cfs/cfs-deck-save";
 import { cfsDeckSheet } from "../src/cfs/cfs-deck-views";
 import { readRoofHost } from "../src/wood-roof/roof-framing-from-model";
-import { EAVE_WALL, edit, errorsOf, failure, ft, FT, IN, inch, PLUMB, read, ROOF_DESIGN, roof, row, run, shed, SKYLIGHT, wall } from "./fixtures/steel-deck";
+import { EAVE_WALL, edit, errorsOf, failure, ft, FT, IN, inch, PLUMB, read, RIDGE, ROOF_DESIGN, roof, row, run, shed, SKYLIGHT, wall } from "./fixtures/steel-deck";
 
 const roles = (r: ReturnType<typeof read>) => { const out: Record<string, number> = {}; for (const m of r.members) out[m.role] = (out[m.role] ?? 0) + 1; return out; };
 const codes = (r: ReturnType<typeof read>) => r.findings.map((f) => f.code);
 
 describe("layout", () => {
+  it("counts each gable strap once and refuses repeated stations before placement", async () => {
+    const straps = async (rowsMm: number[]) => read(await roof({ layout: { bridging: { widthIn: 1.5, mils: 43, rowsMm } } }), "SR").members.filter((m) => m.role === "strap");
+    const one = await straps([1000]);
+    const two = await straps([1000, 2000]);
+    expect(one.length).toBeGreaterThan(0);
+    expect(two).toHaveLength(2 * one.length);
+    const length = (pieces: typeof one) => pieces.reduce((sum, piece) => sum + piece.lengthMm, 0);
+    expect(length(two)).toBeCloseTo(2 * length(one), 5);
+    const m = await roof({ skipFrame: true });
+    const base = { rafter: "800S162-54", spacingMm: 609.6, supports: ["wS-1", "wN-1"] };
+    const bridging = { widthIn: 1.5, mils: 43, rowsMm: [1000, 1000] };
+    expect(await failure(m, (ctx) => void structural.steelRoof(ctx, { roof: "RF", layout: { ...base, bridging } }))).toMatch(/Bridging rows must be distinct/);
+    const ridge = { ...RIDGE, postsMm: [1000, 2000, 1000] };
+    expect(await failure(m, (ctx) => void structural.steelRoof(ctx, { roof: "RF", layout: { ...base, ridge } }))).toMatch(/Post positions must be distinct/);
+  });
+
   it("frames a gable with sloped rafters clipped to the walls and hung on a ridge that carries them", async () => {
     const r = read(await roof(), "SR");
     expect(errorsOf(r)).toEqual([]);
@@ -101,7 +117,7 @@ describe("loads and checks", () => {
   it("shares each plane out once, and brings the whole steady load and uplift down", async () => {
     for (const m of [await roof(), await roof({ form: "hip" })]) {
       const r = read(m, "SR");
-      const host = readRoofHost(m.elements, ["RF"]) as unknown as { facets: { id: string; outline: Vec2[] }[] };
+      const host = readRoofHost(m.elements, m.elements["RF"]!) as unknown as { facets: { id: string; outline: Vec2[] }[] };
       const plan = (ring: readonly Vec2[]) => Math.abs(ring.reduce((sum, p, i) => { const q = ring[(i + 1) % ring.length]!; return sum + p.x * q.y - q.x * p.y; }, 0) / 2) / FT ** 2;
       const whole = host.facets.reduce((sum, f) => sum + plan(f.outline), 0);
       const strips = [...cfsDeckStrips(r.members, { regions: host.facets.map((f) => ({ id: f.id, outline: f.outline, openings: [] })) }).values()].reduce((sum, b) => sum + [...b.strips, ...b.ends].reduce((a, x) => a + (x ? x.widthMm * (x.to - x.from) : 0), 0), 0) / FT ** 2;
