@@ -20,6 +20,10 @@ import {
   type PinnedProcurementPlan,
   type ProcurementLedger,
   takeoffTotals,
+  handoffAreaBases,
+  quantityAllowance,
+  quantityHandoff,
+  type HandoffAreaBasis,
   repeatingAssemblyTakeoff,
   roomTrimTakeoff,
   type RoomTrimTakeoff,
@@ -137,6 +141,10 @@ export interface RoomWallFinishesSpec {
   /** Space ids. Default: every room in the model. */
   readonly spaceIds?: readonly string[];
 }
+const ROOM_TRIM_OPTIONS = knownOptionKeys<RoomTrimSpec>({ spaceIds: true, baseboardHeight: true, crown: true });
+const CROWN_OPTIONS = knownOptionKeys<NonNullable<RoomTrimSpec["crown"]>>({ top: true, height: true });
+const AREA_ALLOWANCE_OPTIONS = knownOptionKeys<Parameters<typeof cost.areaAllowance>[1]>({ waste: true, packageArea: true, rows: true });
+
 const ROOM_WALL_FINISHES_OPTIONS = knownOptionKeys<RoomWallFinishesSpec>({ spaceIds: true });
 
 /**
@@ -154,6 +162,15 @@ export interface RoomTrimSpec {
   readonly baseboardHeight?: Measure;
   /** Top of the crown, and how far it comes down the wall (default 0). An opening that reaches it breaks the run. */
   readonly crown?: { readonly top: Measure; readonly height?: Measure };
+}
+
+/** One gross/net face-area pair with a waste allowance and, when a package area is given, full packages. */
+export interface AreaAllowance {
+  readonly basis: HandoffAreaBasis;
+  readonly waste: Measure;
+  readonly wasteArea: Measure;
+  readonly requiredArea: Measure;
+  readonly packaging?: { readonly areaPerPackage: Measure; readonly packageCount: number; readonly orderArea: Measure; readonly packRounding: Measure };
 }
 
 export const cost = {
@@ -180,6 +197,8 @@ export const cost = {
    * with the walls and openings behind them. Reads only: it draws no trim. Needs the complete model.
    */
   roomTrim(ctx: ScriptContext, spec: RoomTrimSpec): RoomTrimTakeoff {
+    assertKnownOptions(spec, ROOM_TRIM_OPTIONS, "cost.roomTrim");
+    if (spec.crown) assertKnownOptions(spec.crown, CROWN_OPTIONS, "cost.roomTrim.crown");
     const lengthMm = (m: Measure, what: string): number => {
       try {
         return measureIn(m, "mm");
@@ -198,6 +217,31 @@ export const cost = {
       } catch (error) {
         throw new ScriptRunError(`cost.roomTrim: ${error instanceof Error ? error.message : String(error)}`);
       }
+    });
+  },
+  /**
+   * Waste and full packages on the model's native face areas, gross and net from the same walls. One row per
+   * gross/net pair (or only the `rows` keys named): the basis with its contributors and opening deduction, the waste
+   * area, the area required, and with `packageArea` the full package count and the rounding it adds. Never changes
+   * model quantities and never writes money. Read the whole model so a missing door cannot inflate net area.
+   */
+  areaAllowance(ctx: ScriptContext, spec: { readonly waste: Measure; readonly packageArea?: Measure; readonly rows?: readonly string[] }): readonly AreaAllowance[] {
+    if (spec) assertKnownOptions(spec, AREA_ALLOWANCE_OPTIONS, "cost.areaAllowance");
+    if (spec?.waste?.kind !== "ratio") throw new ScriptRunError('cost.areaAllowance needs waste as a ratio, e.g. units.of("ratio", 10, "%").');
+    if (spec.packageArea !== undefined && spec.packageArea?.kind !== "area") throw new ScriptRunError('cost.areaAllowance needs packageArea as an area, e.g. units.of("area", 2.88, "m2").');
+    return onCompleteWorking(ctx, "cost.areaAllowance", (model) => {
+      const bases = handoffAreaBases(quantityHandoff(model).modelQuantities);
+      const missing = (spec.rows ?? []).filter((key) => !bases.some((b) => b.modelKey === key));
+      if (missing.length) throw new ScriptRunError(`No native gross/net face-area pair has the key ${missing.join(", ")}. Leave rows out to see every pair.`);
+      return bases.filter((b) => !spec.rows || spec.rows.includes(b.modelKey)).map((basis) => {
+        const plan = quantityAllowance(basis, {
+          modelKey: basis.modelKey, expectedGross: basis.gross, expectedNet: basis.net, expectedContributors: basis.contributors,
+          waste: spec.waste, ...(spec.packageArea ? { packageArea: spec.packageArea } : {}),
+        });
+        if (plan.status !== "planned") throw new ScriptRunError("cost.areaAllowance: waste must be 0 to 1000 % and a package area above zero.");
+        const { status: _status, ...row } = plan;
+        return row;
+      });
     });
   },
   /** Price the working model's QTO in-memory with one party's private `CostSourceDef`. */

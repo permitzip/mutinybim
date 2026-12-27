@@ -117,7 +117,7 @@ export {
 // Contract 1.7.0 (round 9): add-on-owned element kinds, connector end types, IFC import rules.
 export { ELEMENT_KIND_POINT, type ElementKindItem, type ElementKindValue, type ElementKindIssue, readKindValue, writeKindValue, kindValue, headlineKindValue, registerKindLiftSteps } from "@permitzip/bim-kernel";
 export { CONNECTOR_END_TYPE_POINT, type ConnectorEndTypeItem, type ConnectorEndTypeVia, type EndTypeJoin, connectorEndTypeTable, type ConnectorIntegrityIssue, type PartImportReport } from "@permitzip/bim-kernel";
-export { IFC_IMPORT_RULE_POINT, type ImportRuleDef, type ImportRuleContext, type ImportProduct, type ImportPort, type ImportJoin, type ImportGroup, type ImportGroupLink, type ImportGroupContext, type ImportWrittenValue, type ImportValue, type ImportValueParameter, type ImportValueSets } from "@permitzip/bim-kernel";
+export { IFC_IMPORT_RULE_POINT, type ImportRuleDef, type ImportRuleContext, type ImportProduct, type ImportSweptDisk, type ImportPort, type ImportJoin, type ImportGroup, type ImportGroupLink, type ImportGroupContext, type ImportWrittenValue, type ImportValue, type ImportValueParameter, type ImportValueSets } from "@permitzip/bim-kernel";
 
 // Contract 1.8.0 (round 10).
 // P10: pipe products (kernel.pipe_product v1) and the stored-joint reader.
@@ -139,8 +139,8 @@ export { type QuestionForward, questionForwards, questionAddresseePeople, QUESTI
 export { LINT_RULE_POINT, elementTypeReadIssue, emitNotChecked, type RuleContext, type RuleDef, type RuleScope, type Finding, type Severity } from "@permitzip/bim-lint";
 // A rule's parameters in force (declared defaults, then the settings over them), for a rule that reads a sibling rule's settings (`RuleDef.limits`).
 export { effectiveRuleParams } from "@permitzip/bim-lint";
-// Lint geometry an add-on rule measures with: a body's convex pieces, the separating-axis overlap, a member's oriented box, and whether a solid passes a wall through an opening nothing fills.
-export { penetration, distance, growAabb, memberFrame, stationRange, frameBox, framePoint, frameStations, engagedInterval, engagedEdge, deepestOverlap, solidInWallOpening, type MissedWallOpening, type WallOpeningMatch, fitInStudSpace, studOverrunWords, type StudOverrun, type StudSpaceFit, type Aabb, type Convex, type P3, type BodyRecord, type MemberFrame, type MemberRanges, type MemberAxis } from "@permitzip/bim-lint";
+// Lint geometry an add-on rule measures with: a body's convex pieces, the separating-axis overlap, a member's oriented box, whether a solid passes a wall through an opening nothing fills, an element's body and its heights at a plan point.
+export { elementShape, verticalSpan, penetration, distance, growAabb, memberFrame, stationRange, frameBox, framePoint, frameStations, engagedInterval, engagedEdge, deepestOverlap, solidInWallOpening, type MissedWallOpening, type WallOpeningMatch, fitInStudSpace, studOverrunWords, type StudOverrun, type StudSpaceFit, type Aabb, type Convex, type P3, type BodyRecord, type MemberFrame, type MemberRanges, type MemberAxis } from "@permitzip/bim-lint";
 
 // Calcs and code editions.
 export { CALC_POINT, CODE_EDITION_POINT, defineCalc, isCalcUnit, type CalcUnit, type CalcValue, type RunRequest, type RunResult, type CalcContext, type CalcOutput, type CalcPlugin, type CodeEdition, type CodeFamilyDef, type CodeRequest, type CodeResolution, type RegisteredCalc } from "@permitzip/bim-calc";
@@ -217,6 +217,7 @@ export {
   type SurfaceSlope,
   type SurfaceQueryOptions,
   querySurfaceElevation,
+  querySurfaceElevations,
   querySurfaceProfile,
   sampleSurfaceAlongPath,
   surfaceProfileAlong,
@@ -306,4 +307,11 @@ export {
   type Table2DColumn,
   type TableLookupOptions,
   type TableOutOfRange,
+  sampleSweptDiskCenterline,
+  sweptDiskPathLengthMm,
+  sweptDiskBoundsMm,
+  tessellateSweptDisk,
+  type SweptDiskPath,
+  type SweptDiskMesh,
+  type SweptDiskTessellationOptions,
 } from "@permitzip/bim-kernel";
