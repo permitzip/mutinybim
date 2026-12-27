@@ -26,6 +26,7 @@ import { changeHollowMetalWall, hollowMetalFrame as hollowMetalFrameImpl, type H
 import { alignWall as alignWallImpl, type AlignWallSpec, stemWall as stemWallImpl, stemWallRun as stemWallRunImpl, setWallSupport as setWallSupportImpl, wallSupport as wallSupportImpl, type SetWallSupportSpec, type StemWallRunSpec, type StemWallSpec } from "./kit-stem-walls";
 import { fitWalls as fitWallsImpl, scanDeviation as scanDeviationImpl, scanLinks as scanLinksImpl, scanSlice as scanSliceImpl, type FitWallsSpec, type ScanDeviationReport, type ScanDeviationSpec, type ScanLinkRead, type ScanSlice, type WallCandidate } from "./kit-scan";
 import { joinFootings as joinFootingsImpl, type JoinFootingsResult, type JoinFootingsSpec } from "./kit-footing-join";
+import { footingStep as footingStepImpl, type FootingStepResult, type FootingStepSpec } from "./kit-footing-step";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import {
   activeClassRegistry,
@@ -3545,6 +3546,16 @@ export const building = {
   },
   joinFootings(ctx: ScriptContext, spec: JoinFootingsSpec): JoinFootingsResult {
     return joinFootingsImpl(ctx, spec);
+  },
+  /**
+   * A continuous footing whose top of footing steps, built as the typical footing step is drawn: the higher footing's bottom
+   * drops in stages (at most 2 ft each, two by default) toward the riser and meets the lower footing's bottom; each drop is at
+   * least twice a drop from the next, and the last is at least 8 in. back from the riser; the rise is a whole number of 8 in.
+   * masonry courses. A value that would break one of these is refused with the limit named. Makes two footings: the higher one
+   * (with a stepped bottom, as `joinFootings` makes) and the lower one. A drafting standard, not a code, bearing or frost check.
+   */
+  footingStep(ctx: ScriptContext, spec: FootingStepSpec): FootingStepResult {
+    return footingStepImpl(ctx, spec, { footing: building.footing });
   },
   /**
    * Link a strip footing to the pad footings it runs into (`struct.footing_butts_to`): an explicit, reversible

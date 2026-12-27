@@ -70,6 +70,7 @@ import { EXCLUDE_RENOVATION_PHASES } from "./showcase-renovation-phases";
 import { EXCLUDE_STOREFRONT } from "./showcase-storefront";
 import { WALL_TYPE_THICKNESS_GROUP } from "./showcase-wall-type-thickness";
 import { EXCLUDE_FOUNDATION_ANCHORS } from "./showcase-foundation-anchors";
+import { FOOTING_STEP_GROUP } from "./showcase-footing-step";
 import { RING_GRID_GROUP } from "./showcase-ring-grid";
 import { EXCLUDE_STRUCTURAL_ANNOTATION } from "./showcase-structural-annotation";
 import { EXCLUDE_ANCHORAGE } from "./showcase-anchorage";
@@ -105,6 +106,7 @@ export const EXCLUDE_FRAMING_STUDIES = {
     ROOF_UPLIFT_GROUP,
     RESIDENTIAL_DESIGN_GROUP,
     HOUSE_GROUP,
+    SERVICE_COORDINATION_GROUP,
     BUILDING_STARTER_GROUP,
     PORTAL_FRAMES_GROUP,
     CONCEALED_SPACES_GROUP,
@@ -160,6 +162,7 @@ export const EXCLUDE_SHOWCASE_STUDIES = {
     ...EXCLUDE_FRAMING_STUDIES.value,
     EXCLUDE_FOUNDATION_ANCHORS.value,
     RING_GRID_GROUP,
+    FOOTING_STEP_GROUP,
     EXCLUDE_ANCHORAGE.value,
     EXCLUDE_GENERIC_IMPORT_STUDY.value,
     EXCLUDE_RENOVATION_PHASES.value,
