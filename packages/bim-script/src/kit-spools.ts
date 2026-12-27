@@ -89,13 +89,14 @@ function cutRuleOf(helper: string, rule: unknown): SpoolCutRule | undefined {
   return rule as SpoolCutRule;
 }
 
-function isIdList(ids: readonly unknown[]): ids is readonly string[] {
+function isIdList(ids: unknown): ids is readonly string[] {
+  if (!Array.isArray(ids)) return false;
   for (const id of ids) if (typeof id !== "string") return false;
   return true;
 }
 
 function idList(helper: string, name: string, ids: unknown): readonly string[] {
-  if (!Array.isArray(ids) || !isIdList(ids)) throw new ScriptRunError(`${helper}: ${name} is a list of ids.`);
+  if (!isIdList(ids)) throw new ScriptRunError(`${helper}: ${name} is a list of ids.`);
   return ids;
 }
 
