@@ -4102,7 +4102,9 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
               ? "Show the person what it does, and call bim_apply_output with apply_with.args unchanged now. That only asks them: nothing is saved until they say yes, in the meeting or where they approve your other changes. One Undo removes it."
               : plannedExports
               ? "Show the person the proposed model changes and export manifest. Send apply_with.args unchanged. If approved, the files are exported from the revision that was actually saved."
-              : "Show the person what it does. To land it call bim_apply_output with apply_with.args unchanged; nothing changes until they click Approve, and one Undo removes it.",
+              : previewRule
+              ? "Show the person what it does. This branch allows unattended work. Once authorized, call bim_apply_output with apply_with.args unchanged. It may save without another prompt. One Undo removes it."
+              : "Show the person what it does. To land it call bim_apply_output with apply_with.args unchanged. The server checks the approval rules when you apply. One Undo removes it.",
             ...(got.output.label === defaultLabel(got.output.steps) ? { label_hint: `The label is the kit's default "${got.output.label}". To name the change, call ctx.label("...") in the script and preview again; don't edit label in apply_with.args.` } : {}),
           });
         }
