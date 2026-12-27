@@ -125,7 +125,7 @@ describe("two stories of shear walls with the roof's uplift", () => {
     expect(pathOf(whole).unresolved.join(" ")).not.toMatch(/LRFD/);
     const m = chosen(connectors(whole, (c) => ({ ...c, connections: c.connections.map((x) => (x.id === "GT" ? { ...x, demands: [{ direction: "up", lb: 1, basis: "lrfd", timeEffect: 1, source: src }] } : x)) } as Connectors))), p = pathOf(m);
     expect(p.unresolved.join(" ")).toMatch(/a demand on it is LRFD, not this set's level/);
-    expect(p.resolved).toBe(false);
+    expect(p.complete).toBe(false);
   });
   it("lose nothing on the way down", () => { for (const m of [whole, model(true)]) for (const b of checksOf(m).balance) expect(Math.abs(lb(b.residual))).toBeLessThan(0.5); });
   it("bend the footing as a strip cut into slices does", () => {
