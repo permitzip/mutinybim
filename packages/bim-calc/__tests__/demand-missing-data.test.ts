@@ -18,3 +18,12 @@ test("a layer the registry doesn't have is refused by name", () => {
   const unknown: (typeof DEMAND_PROFILE_LAYERS)[number] = JSON.parse('"office"');
   expect(() => registry.remove(unknown, "nec-2023")).toThrow('There is no demand profile layer "office". The layers are builtin, firm, project.');
 });
+
+test("extending a demand curve needs the two points that define its slope", () => {
+  const points = [at(0, 10), at(10, 30), at(20, 40)];
+  const extend = { ...curve, beyond: "extend", points } as const;
+  expect(curveValue(extend, 30)).toBe(50);
+  expect(curveValue({ ...extend, points: [at(20, 40)] }, 30)).toBe(40);
+  delete points[1];
+  expect(() => curveValue(extend, 30)).toThrow("The curve is missing point 2.");
+});

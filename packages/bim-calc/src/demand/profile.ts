@@ -383,8 +383,8 @@ export function curveValue(rule: Extract<DemandRule, { kind: "curve" }>, x: numb
     const beyond = rule.beyond ?? "refuse";
     if (beyond === "hold" || (beyond !== "refuse" && rule.between === "previous")) return last.value;
     if (beyond === "refuse") return null;
-    const before = points[points.length - 2];
-    if (!before) return last.value;
+    if (points.length === 1) return last.value;
+    const before = curvePoint(points, points.length - 2);
     return last.value + ((last.value - before.value) / (last.at - before.at)) * (x - last.at);
   }
   for (let i = 1; i < points.length; i++) {
