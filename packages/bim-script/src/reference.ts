@@ -6018,7 +6018,7 @@ export interface ScheduleRow { readonly key: string; readonly element: string; r
 export interface ScheduleRowsOptions { readonly offset?: number; readonly limit?: number; readonly units?: "si" | "display" }
 export interface ScheduleRows { readonly name: string; readonly columns: readonly { readonly id: string; readonly heading: string; readonly valueType: string; readonly quantityKind?: string; readonly unit?: string }[]; readonly rows: readonly ScheduleRow[]; readonly totals: Readonly<Record<string, number | null>>; readonly displayTotals: Readonly<Record<string, string>>; readonly totalRows: number }
 export interface ScheduleCellEditSpec { readonly row: string; readonly column: string; readonly value: number | string | boolean | Measure | null }
-export interface ScheduleCellEditResult { readonly edited: number; readonly affectedElementIds: readonly string[]; readonly scopes: readonly ("instance" | "type")[] }
+export interface ScheduleCellEditResult { readonly edited: number; readonly affectedElementIds: readonly string[]; readonly scopes: readonly ("instance" | "type")[]; readonly confirm: readonly string[] }
 export interface CalendarSource { readonly documentId: string; readonly revision: string; readonly locator: string }
 export type CalendarWeekday = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 export interface BusinessCalendar {

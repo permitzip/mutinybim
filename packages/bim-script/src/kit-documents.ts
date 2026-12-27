@@ -481,8 +481,11 @@ export interface ScheduleCellEditSpec {
 
 export interface ScheduleCellEditResult {
   readonly edited: number;
+  /** The elements the edits change. A grouped row's locked items are left out. */
   readonly affectedElementIds: readonly string[];
   readonly scopes: readonly ("instance" | "type")[];
+  /** What the editor would ask before each edit that changes more than one item, e.g. "Changes 2 of 3 items on this row. 1 is locked and stays as it is." */
+  readonly confirm: readonly string[];
 }
 
 export interface ScheduleRowsOptions {
@@ -4434,6 +4437,7 @@ export const documents = {
       const commands: Command[] = [];
       const affected = new Set<string>();
       const scopes = new Set<"instance" | "type">();
+      const confirm: string[] = [];
       for (const e of edits) {
         const col = columns.find((c) => c.id === e.column) ?? columns.find((c) => c.heading.toLowerCase() === e.column.toLowerCase());
         if (!col) throw new ScriptRunError(`No column "${e.column}" in schedule "${view.name}".`);
@@ -4443,11 +4447,12 @@ export const documents = {
         commands.push(...plan.commands);
         for (const id of plan.affectedElementIds) affected.add(id);
         scopes.add(plan.scope);
+        if (plan.confirm) confirm.push(plan.confirm);
       }
-      return { commands, affectedElementIds: [...affected], scopes: [...scopes] };
+      return { commands, affectedElementIds: [...affected], scopes: [...scopes], confirm };
     });
     for (const cmd of planned.commands) ctx.edit(cmd);
-    return { edited: edits.length, affectedElementIds: planned.affectedElementIds, scopes: planned.scopes };
+    return { edited: edits.length, affectedElementIds: planned.affectedElementIds, scopes: planned.scopes, confirm: planned.confirm };
   },
   /** Link cited activities to native stages in a planned-only report. Incomplete model slices never return stage totals. */
   mapConstructionActivities(ctx: ScriptContext, input: unknown): ActivityStageMap {
