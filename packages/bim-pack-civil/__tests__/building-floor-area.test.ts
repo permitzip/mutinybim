@@ -88,6 +88,17 @@ describe("the building area of a site plan", () => {
     expect(areas(build(FLOOR))).toMatchObject({ floor: 50, footprint: 50, far: 0.125 });
   });
 
+  // The walls around such a corner used to be searched for without end, so a regression shows as a hung run.
+  it("finishes when a slab has a corner stored without coordinates, and still tells the floor from the roof deck", () => {
+    const m = build(FLOOR, DECK, ...SHELL, slab("damaged", [2000, 1000], [6000, 3000]));
+    const sound = m.elements["damaged"];
+    if (sound?.kind !== "slab") throw new Error("no slab");
+    const damaged = { ...sound, outline: JSON.parse('[{"x":2000,"y":1000},{"x":6000,"y":1000},{"x":6000,"y":3000},[1]]') };
+    const { floors } = withPackSet(SET, () => buildingSlabs({ elements: { ...m.elements, damaged } }));
+    expect(floors.map((s) => s.id)).toContain("floor");
+    expect(floors.map((s) => s.id)).not.toContain("deck");
+  });
+
   it("leaves out a roof deck drawn high above the same level", () => {
     expect(areas(build(FLOOR, DECK))).toMatchObject({ floor: 50, footprint: 50, far: 0.125 });
   });

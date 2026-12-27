@@ -2115,7 +2115,7 @@ function viewTemplateIn(model: ModelState, ref: string): ViewTemplateElement {
   throw new ScriptRunError(`View template "${ref}" does not exist.`);
 }
 
-function toTemplateProps(spec: Omit<ViewTemplateSpec, "id" | "name" | "description" | "viewTypes" | "locks" | "sourceLibraryId">): Record<string, unknown> {
+function toTemplateProps(spec: Omit<ViewTemplateSpec, "id" | "name" | "description" | "viewTypes" | "locks" | "sourceLibraryId">): ViewProps {
   return {
     ...(spec.packProps ?? {}),
     ...(spec.discipline !== undefined ? { discipline: spec.discipline } : {}),
@@ -2849,6 +2849,8 @@ export interface ExportModelSpec {
   readonly label?: string;
   /** Optional download file name (extension appended if omitted). */
   readonly fileName?: string;
+  /** For full or selected IFC export of a saved revision, request emission evidence for up to 32 exact native record IDs. */
+  readonly recordEvidenceIds?: readonly string[];
   /** Geometry detail level for 3D mesh/CAD exports (default `"fine"` for mesh, `"medium"` for CAD). */
   readonly detail?: "fine" | "medium" | "coarse";
   /** Shift horizontal center to `(0, 0)` with base at `z = 0` (defaults to `true` for a single element or part type, `false` for multi-element/model). */
@@ -4003,7 +4005,7 @@ export const documents = {
         (e): e is ViewTemplateElement => e.kind === "view_template" && !e.deleted && e.name.trim().toLowerCase() === lower,
       ) ?? null;
     });
-    const props = toTemplateProps(spec) as unknown as Parameters<typeof ctx.edit>[0] extends { type: "create_view_template"; props: infer P } ? P : never;
+    const props = toTemplateProps(spec);
     if (existing) {
       ctx.edit({
         type: "update_view_template",
@@ -6895,6 +6897,7 @@ export const documents = {
         scope,
         label: spec.label?.trim() || defaultLabel,
         ...(spec.fileName?.trim() ? { fileName: spec.fileName.trim() } : {}),
+        ...(spec.recordEvidenceIds !== undefined ? { recordEvidenceIds: spec.recordEvidenceIds } : {}),
         ...(spec.detail !== undefined ? { detail: spec.detail } : {}),
         ...(spec.centerAtOrigin !== undefined ? { centerAtOrigin: spec.centerAtOrigin } : {}),
         ...(spec.unit !== undefined ? { unit: spec.unit } : {}),

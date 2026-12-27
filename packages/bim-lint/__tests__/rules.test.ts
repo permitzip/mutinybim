@@ -274,7 +274,7 @@ describe("placement (bug log #27)", () => {
     expect(gaps(true)).toMatchObject([{
       id: "outside-building:rtu-1|linked:corner", severity: "error",
       message: "RTU-1 is outside the modeled footprint, 1 524 mm past the edge of East (linked)",
-      fix: { hint: "Verify model coverage and alignment on this level before moving the equipment." },
+      fix: { hint: "Verify model coverage and alignment on this level before moving it. If it belongs outdoors (a site light, a downspout), give its type a `site` parameter set to true." },
     }]);
     expect(gaps(false)).toEqual([]);
   });
