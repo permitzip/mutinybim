@@ -52,6 +52,7 @@ import {
   isSafeSiteImageryUri,
 } from "../src/site-context";
 import { KeptDraws } from "../src/kept-draws";
+import type { VisualAssetManager } from "../src/visual-assets";
 
 function emptyModel(modelId = "site-context-test"): ModelState {
   return { modelId, revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
@@ -782,6 +783,33 @@ describe("SiteContextRenderer", () => {
     renderer.dispose();
     protoMesh.geometry.dispose();
     (protoMesh.material as THREE.Material).dispose();
+  });
+
+  it("wears the finish a scatter file names only where the view shows finishes, and never lets go of a shared one", () => {
+    const needles = new THREE.MeshStandardMaterial(), gone = jest.fn();
+    needles.addEventListener("dispose", gone);
+    const mount: VisualAssetManager["mount"] = (root, _id, _asset, _placement, onLoaded, _override, finishById) => {
+      root.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), finishById?.("studio.needles") ?? new THREE.MeshStandardMaterial({ name: "file" })));
+      onLoaded?.();
+      return root;
+    };
+    let shown = false;
+    const renderer = new SiteContextRenderer({
+      assetManager: { mount } as Partial<VisualAssetManager> as VisualAssetManager,
+      finishes: () => (shown ? (id) => (id === "studio.needles" ? needles : undefined) : undefined),
+    });
+    const model = makeModelWithSiteContext({ scatterGroups: [{ id: "pines", assetId: TEST_MARKER_ASSET_ID, instances: [{ x: 0, y: 0, z: 0, scale: 2 }] }] });
+    const worn = () => {
+      withPackSet(makeTestPackSet(), () => renderer.sync(model));
+      return (renderer.scatterGroup.children[0]!.children[0] as THREE.InstancedMesh).material as THREE.Material;
+    };
+    expect(worn().name).toBe("file");
+    shown = true;
+    expect(worn()).toBe(needles);
+    shown = false;
+    expect(worn().name).toBe("file");
+    renderer.dispose();
+    expect(gone).not.toHaveBeenCalled();
   });
 
   it("toggles visibility cleanly, hits O(1) memoization cache, and disposes all GPU resources", () => {

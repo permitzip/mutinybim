@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { buildPassShaders, buildShaders } from "./shaders-ahead";
 import { isViewOffsetCamera } from "./view-offset-camera";
+import type { TuftField } from "./tufts";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
@@ -1252,29 +1253,32 @@ function shouldExcludeFromGlbExport(obj: THREE.Object3D): boolean {
  * Export a live Three.js scene or subtree as a binary `.glb` (default) or
  * UTF-8 `.gltf` JSON byte buffer for external rendering tools (Blender,
  * Unreal, Twinmotion). Temporarily hides non-pickable helper gizmos, sky domes,
- * and grid overlays without mutating final scene visibility.
+ * and grid overlays without mutating final scene visibility. Bodies that
+ * `tufts` covers go as the leaves that are drawn in their place.
  */
 export async function exportThreeSceneToGlb(
   root: THREE.Object3D,
-  options?: { readonly binary?: boolean },
+  options?: { readonly binary?: boolean; readonly tufts?: TuftField },
 ): Promise<Uint8Array> {
   const binary = options?.binary ?? true;
   const hiddenRestore: Array<{ readonly obj: THREE.Object3D; readonly prevVisible: boolean }> = [];
 
   const batches: SolidBatch[] = [];
   root.traverseVisible((obj) => {
-    if (obj instanceof SolidBatch) batches.push(obj);
+    if (obj instanceof SolidBatch && !options?.tufts?.hides(obj)) batches.push(obj);
   });
   root.traverse((obj) => {
     if (obj === root) return;
-    if (obj.visible && (obj instanceof SolidBatch || shouldExcludeFromGlbExport(obj))) {
+    if (obj.visible && (obj instanceof SolidBatch || options?.tufts?.hides(obj) || shouldExcludeFromGlbExport(obj))) {
       hiddenRestore.push({ obj, prevVisible: obj.visible });
       obj.visible = false;
     }
   });
 
   // The exporter knows no batches, so what each holds stands in for it.
-  const parts = batches.map((batch) => ({ parent: batch.parent, meshes: batch.apart() }));
+  const parts: { readonly parent: THREE.Object3D | null; readonly meshes: readonly THREE.Object3D[] }[] = batches.map((batch) => ({ parent: batch.parent, meshes: batch.apart() }));
+  const grown = options?.tufts?.apart() ?? [];
+  parts.push({ parent: root, meshes: grown });
   try {
     for (const { parent, meshes } of parts) if (meshes.length) parent?.add(...meshes);
     const exporter = new GLTFExporter();
@@ -1292,6 +1296,7 @@ export async function exportThreeSceneToGlb(
     return Uint8Array.from(Buffer.from(json, "utf8"));
   } finally {
     for (const { parent, meshes } of parts) parent?.remove(...meshes);
+    for (const mesh of grown) mesh.dispose();
     for (const entry of hiddenRestore) {
       entry.obj.visible = entry.prevVisible;
     }
