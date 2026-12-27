@@ -626,7 +626,7 @@ export function ViewsSheetsPanel({ model, canEdit, blockedReason, open, onOpen, 
               </div>
             )}
           </Group>
-          {(index?.views.length ?? 0) === 0 && (
+          {canEdit && (index?.views.length ?? 0) === 0 && (
             <p className="text-xs text-muted-foreground">Make a floor plan for a level, draw a section in it, then put both on a sheet.</p>
           )}
         </>
