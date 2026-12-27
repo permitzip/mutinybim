@@ -68,6 +68,22 @@ export interface NetworkSurfaces {
   readonly insulation?: Readonly<Record<string, string>>;
 }
 
+/** What is wrong with the default finishes an adapter brings, in words (pack conformance). `groups`: every group any installed adapter brings. */
+export function networkSurfaceProblems(surfaces: NetworkSurfaces, groups: ReadonlySet<string>): string[] {
+  const out: string[] = [];
+  const share = (n: unknown) => typeof n === "number" && n >= 0 && n <= 1;
+  for (const [name, { label, color, roughness, metalness, opacity }] of Object.entries(surfaces.groups ?? {})) {
+    if (Object.hasOwn(SURFACE_GROUP_LOOK, name)) out.push(`surface group "${name}" is the kernel's own; choose another name`);
+    if (typeof label !== "string" || !label.trim()) out.push(`surface group "${name}" has no label`);
+    if (!Number.isInteger(color) || color < 0 || color > 0xffffff) out.push(`surface group "${name}": color must be a number from 0 to 0xFFFFFF`);
+    if (!share(roughness) || !share(metalness) || !share(opacity ?? 1)) out.push(`surface group "${name}": roughness, metalness and opacity must be from 0 to 1`);
+  }
+  const named = [...Object.values(surfaces.roles ?? {}), ...Object.values(surfaces.parts ?? {}), ...Object.values(surfaces.runs ?? {}).flatMap((run) => [run.segment, run.fitting ?? run.segment])];
+  for (const name of new Set(named)) if (!Object.hasOwn(SURFACE_GROUP_LOOK, name) && !groups.has(name)) out.push(`no installed adapter brings the surface group "${name}"`);
+  for (const [domain, run] of Object.entries(surfaces.runs ?? {})) if (typeof run.material !== "function") out.push(`runs "${domain}": material must be a function`);
+  return out;
+}
+
 /** Build the lookup once per installed pack set, never once per face. */
 function palette() {
   const set = activePackSet();

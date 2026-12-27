@@ -70,13 +70,15 @@ const CONTEXT: SurfacePiece = { group: "wall" };
 export class SurfaceInks {
   private readonly surfaceOf = new Map<string, (piece: SurfacePiece) => Surface>();
   private readonly looks = new Map<string, SurfaceLook>();
+  /** What an element's solid is, for the faces that don't say. */
+  private readonly own = new Map<string, SurfacePiece>();
 
   constructor(private readonly model: ModelState, private readonly gray: boolean) {}
 
   /** The look of a face of `solid`; `normal` decides only for a wall or floor finished differently on each side. */
   private look(face: Face, solid: ElementSolid | undefined, normal: () => RunPoint): SurfaceLook {
     const el = this.model.elements[face.owner];
-    const says = face.surface ?? solid?.surface ?? (el && solid ? { group: elementSurfaceGroup(this.model, el) ?? surfaceGroupOfShape(solid) } : CONTEXT);
+    const says = face.surface ?? solid?.surface ?? (el && solid ? this.ownOf(el, solid) : CONTEXT);
     const side = el && (el.kind === "wall" || el.kind === "slab") ? sideOf(el, normal()) : undefined;
     const key = `${face.owner}|${says.group}|${says.materialId ?? ""}|${side ?? ""}`;
     let look = this.looks.get(key);
@@ -87,6 +89,12 @@ export class SurfaceInks {
       this.looks.set(key, (look = lookOfSurface(this.model, of ? of(piece) : piece)));
     }
     return look;
+  }
+
+  private ownOf(el: BimElement, solid: ElementSolid): SurfacePiece {
+    let own = this.own.get(el.id);
+    if (!own) this.own.set(el.id, (own = { group: elementSurfaceGroup(this.model, el) ?? surfaceGroupOfShape(solid) }));
+    return own;
   }
 
   /** How faces drawn through `projector` are filled. `solidOf`: the solid each is on. */
