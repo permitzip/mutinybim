@@ -3,7 +3,7 @@ import { sectionalDoorCommands, sprinkleredDecision, type SprinkleredSpec } from
 import { readSprinklered } from "./sprinklered";
 export type { SprinklerEvidenceState, SprinkleredReport, SprinkleredSpec } from "@permitzip/bim-pack-architecture";
 import { asRoof, roofHolesCommand, encodeRailingPath, INSULATION_THICKNESS, TRIM_PROFILE_SHAPES, trimProfileSection, type TrimProfileShape, RAFTER_INSULATION_KIND, RAILING_PATH_KEY, RAILING_PATH_MAX_POINTS, railingPathClosed, railingPathForDrawing, railingPlacementEnd, SWEEP_SECTION_MAX_LENGTH } from "@permitzip/bim-pack-architecture";
-import { isReadonlyArray, componentBaseMm, outlineCcw, readSlabEdgeThickenings, PARAM_TEXT_DEFAULT_MAX, SWEEP_PATH_MAX_POINTS, SWEEP_SECTION_MAX_CORNERS, signedPolygonArea, memberSectionOutline, elementPlacementOf, isBuildingStoryLevel, measuredPlanRings, polygonAreaAndCentroid, roundBore, storedComponentHeightMm, toBinding, withLineBase, withLineTop, type LineBase, type LinePlacement, type LineTop, withMovedLineEnd } from "@permitzip/bim-kernel";
+import { isReadonlyArray, componentBaseMm, distanceToOutline, pointInOutline, segmentSpansInOutline, outlineCcw, readSlabEdgeThickenings, PARAM_TEXT_DEFAULT_MAX, SWEEP_PATH_MAX_POINTS, SWEEP_SECTION_MAX_CORNERS, signedPolygonArea, memberSectionOutline, elementPlacementOf, isBuildingStoryLevel, measuredPlanRings, polygonAreaAndCentroid, roundBore, storedComponentHeightMm, toBinding, withLineBase, withLineTop, type LineBase, type LinePlacement, type LineTop, withMovedLineEnd } from "@permitzip/bim-kernel";
 import { storeyWallFacePartCopy } from "./storey-wall-face-part-copy";
 import { buttFooting as buttFootingImpl, unbuttFooting as unbuttFootingImpl, type ButtFootingResult, type ButtFootingSpec, type UnbuttFootingResult, type UnbuttFootingSpec } from "./kit-footing-butt";
 import { assignFoundationType as assignFoundationTypeImpl, duplicateFoundationType as duplicateFoundationTypeImpl, foundationType as foundationTypeImpl, previewFoundationTypes as previewFoundationTypesImpl, renameFoundationType as renameFoundationTypeImpl, type FoundationTypeSpec } from "./kit-foundation-types";
@@ -23,6 +23,7 @@ import {
   ELEMENT_TYPES_FEATURE,
   ELEMENTS_CREATE_LONG_VALUES_FEATURE,
   ELEMENTS_CREATE_POLYLINE_FEATURE,
+  GRIDS_ARC_FEATURE,
   HOST_VOID_POINT,
   LOCKABLE_CATEGORIES,
   MATERIAL_ID_KEY,
@@ -31,6 +32,7 @@ import {
   OPENING_SHAPE_KEY,
   OPENING_SILL_KEY,
   hollowRectangleSection,
+  hostLineOf,
   hostVoidsOf,
   openingCutOf,
   openingSillMm,
@@ -128,6 +130,7 @@ import {
   type Ceiling,
   type CeilingGrid,
   type BimElement,
+  type Vec2,
   type Command,
   type FloorRoomCoverage,
   type GroupAssignmentReview,
@@ -242,18 +245,31 @@ type Values = NonNullable<CreateElements["values"]>;
 /** A plan point, as lengths. */
 export interface FloorOpeningSpec {
   readonly floor: string;
-  readonly center: PlanPoint;
+  /** The corners of an opening of any shape, in order. Give it alone, in place of a center and a size. */
+  readonly points?: readonly PlanPoint[];
+  readonly center?: PlanPoint;
   readonly diameter?: Measure;
   readonly width?: Measure;
   readonly depth?: Measure;
 }
-const FLOOR_CUT_KEYS = knownOptionKeys<FloorOpeningSpec>({ floor: true, center: true, diameter: true, width: true, depth: true });
+const FLOOR_CUT_KEYS = knownOptionKeys<FloorOpeningSpec>({ floor: true, points: true, center: true, diameter: true, width: true, depth: true });
 /** `building.roofOpening`: the same cut, through a roof. */
 export type RoofOpeningSpec = Omit<FloorOpeningSpec, "floor"> & { readonly roof: string };
-const ROOF_CUT_KEYS = knownOptionKeys<RoofOpeningSpec>({ roof: true, center: true, diameter: true, width: true, depth: true });
+const ROOF_CUT_KEYS = knownOptionKeys<RoofOpeningSpec>({ roof: true, points: true, center: true, diameter: true, width: true, depth: true });
+/** `building.removeOpening`: the floor or roof, and a plan point in the opening to close. */
+export interface RemoveOpeningSpec {
+  readonly host: string;
+  readonly at: PlanPoint;
+}
+const REMOVE_OPENING_KEYS = knownOptionKeys<RemoveOpeningSpec>({ host: true, at: true });
 
 /** The plan ring of one opening through a floor or a roof, mm. */
 function openingRing(spec: Omit<FloorOpeningSpec, "floor">): { x: number; y: number }[] {
+  if (spec.points !== undefined) {
+    if (spec.center !== undefined || spec.diameter !== undefined || spec.width !== undefined || spec.depth !== undefined) throw new Error("Give the opening's points alone, or a center with a diameter or a width and depth.");
+    return spec.points.map((p, i) => planMm(p, `Opening corner ${i + 1}`));
+  }
+  if (spec.center === undefined) throw new Error("Give the opening's center and size, or its points.");
   const { x, y } = planMm(spec.center, "Opening center");
   const half = (value: Measure, label: string) => {
     const n = mm(value, label);
@@ -264,6 +280,53 @@ function openingRing(spec: Omit<FloorOpeningSpec, "floor">): { x: number; y: num
   if (spec.diameter !== undefined || spec.width === undefined || spec.depth === undefined) throw new Error("Specify diameter or both width and depth.");
   const a = half(spec.width, "Width"), b = half(spec.depth, "Depth");
   return [{ x: x-a, y: y-b }, { x: x+a, y: y-b }, { x: x+a, y: y+b }, { x: x-a, y: y+b }];
+}
+
+/** A floor slab's or a roof's openings, and the one command that gives it others. Its slope, thickness and id stay. */
+function openingHost(el: BimElement): { readonly holes: readonly (readonly Vec2[])[]; withHoles(holes: readonly (readonly Vec2[])[]): Command } | null {
+  const roof = asRoof(el);
+  if (roof) return { holes: roof.holes ?? [], withHoles: (holes) => roofHolesCommand(roof, holes) };
+  const placement = el.kind === "slab" && el.placement?.kind === "area" ? el.placement : null;
+  if (!placement) return null;
+  return { holes: placement.holes ?? [], withHoles: (holes) => ({ type: "set_element_placement", elementId: el.id, placement: { ...placement, outline: [...placement.outline], holes: holes.map((hole) => [...hole]) } }) };
+}
+
+/** The elements whose own opening in this host a plan point is in (a door in a wall, a skylight in a roof), by mark and id. */
+function hostedOpeningsAt(elements: ModelState["elements"], host: BimElement, at: Vec2): string[] {
+  const line = hostLineOf(host, elements);
+  const [dx, dy] = line ? [line.end.x - line.start.x, line.end.y - line.start.y] : [0, 0];
+  const run = Math.hypot(dx, dy);
+  const along = line && ((at.x - line.start.x) * dx + (at.y - line.start.y) * dy) / run;
+  // Beside the wall, not in it: a hosted opening is as deep as its host. 1 mm for whole-millimetre points.
+  if (line && Math.abs((at.x - line.start.x) * dy - (at.y - line.start.y) * dx) / run > line.widthMm / 2 + 1) return [];
+  return hostVoidsOf(elements, host.id).flatMap(({ elementId, profile }) => {
+    const xs = profile.map((p) => p.x);
+    // On a line host the profile runs along it and up, so a plan point says only how far along.
+    if (along === null ? !pointInOutline(at, profile) : along < Math.min(...xs) || along > Math.max(...xs)) return [];
+    const el = elements[elementId];
+    const mark = el && "mark" in el && typeof el.mark === "string" ? el.mark.trim() : "";
+    return [`${el?.kind === "opening" ? el.openingType : "element"} ${mark ? `${mark} (${elementId})` : elementId}`];
+  });
+}
+
+/** Overall size and a point inside each opening where possible, at most ten. */
+function openingList(holes: readonly (readonly Vec2[])[], intro: string): string {
+  if (holes.length === 0) return "It has none.";
+  const each = holes.slice(0, 10).map((hole) => {
+    const xs = hole.map((p) => p.x), ys = hole.map((p) => p.y);
+    const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)].map(Math.round) as [number, number, number, number];
+    const size = `${x1 - x0} x ${y1 - y0}`;
+    const y = Math.round((y0 + y1) / 2), middle = Math.round((x0 + x1) / 2);
+    // A second cut may sit in the notch of this one. Never suggest its point for closing this cut.
+    const inside = (x: number) => pointInOutline({ x, y }, hole) && distanceToOutline({ x, y }, hole) > 1e-6;
+    if (inside(middle)) return `${size} centered at (${middle}, ${y})`;
+    const widest = segmentSpansInOutline(hole, { x: x0, y }, { x: x1, y })
+      .sort(([a, b], [c, d]) => (d - c) - (b - a))[0];
+    if (!widest) return size;
+    const x = Math.round(x0 + (widest[0] + widest[1]) / 2);
+    return inside(x) ? `${size} containing (${x}, ${y})` : size;
+  });
+  return `${intro} ${each.join("; ")}${holes.length > each.length ? `; and ${holes.length - each.length} more` : ""}, in mm.`;
 }
 
 /**
@@ -346,6 +409,24 @@ function mm(m: Measure, what: string): number {
   if (m.kind !== "length") throw new Error(`${what} is a length; the value given is a ${m.kind}.`);
   return Math.round(measureIn(m, "mm") * 1000) / 1000;
 }
+
+/** The circular arc a ring grid line is drawn on: degrees counter-clockwise from east (+x). */
+export interface GridArcSpec {
+  readonly center: PlanPoint;
+  readonly radius: Measure;
+  /** Where it starts, and where a full ring's bubble sits. Default 0, due east. */
+  readonly startDeg?: number;
+  /** How far round it runs, from 1 to 360 either way (negative: clockwise). Default 360, a full circle. */
+  readonly sweepDeg?: number;
+}
+
+/** One grid line: straight (`from`, `to`) or on an `arc`. */
+export type GridSpec = {
+  readonly level: string;
+  /** Absent: the next of its series. Lines up the plan take numbers; lines across it, and arcs, take letters. */
+  readonly label?: string;
+  readonly id?: string;
+} & ({ readonly from: PlanPoint; readonly to: PlanPoint; readonly arc?: undefined } | { readonly arc: GridArcSpec; readonly from?: undefined; readonly to?: undefined });
 
 function ksi(m: Measure, what: string): number {
   if (m.kind !== "stress") throw new Error(`${what} is a stress; the value given is a ${m.kind}.`);
@@ -1601,7 +1682,8 @@ const CHAIN_OPTIONS = knownOptionKeys<ChainSpec>({ level: true, points: true, cl
 const SPACE_EDIT_OPTIONS = knownOptionKeys<SpaceEditSpec>({ retrace: true, number: true, name: true, level: true, outline: true, use: true, occupants: true, occupantsBasis: true, ceilingHeight: true, slabToSlab: true, note: true });
 const WALL_OPTIONS = knownOptionKeys<WallSpec>({ level: true, from: true, to: true, typeId: true, thickness: true, height: true, top: true, base: true, topLevel: true, topOffset: true, material: true, classId: true, values: true, label: true, id: true });
 const STRUCTURAL_WALL_OPTIONS = knownOptionKeys<StructuralWallSpec>({ level: true, from: true, to: true, typeId: true, thickness: true, height: true, top: true, base: true, topLevel: true, topOffset: true, material: true, values: true, label: true, id: true, kind: true, mark: true, fc: true, reinforcementNotes: true });
-const GRID_OPTIONS = knownOptionKeys<Parameters<typeof building.grid>[1]>({ level: true, from: true, to: true, label: true, id: true });
+const GRID_OPTIONS = knownOptionKeys<Parameters<typeof building.grid>[1]>({ level: true, from: true, to: true, label: true, id: true, arc: true });
+const GRID_ARC_OPTIONS = knownOptionKeys<GridArcSpec>({ center: true, radius: true, startDeg: true, sweepDeg: true });
 const STAIR_OPTIONS = knownOptionKeys<Parameters<typeof building.stair>[1]>({
   level: true, from: true, to: true, width: true, topLevel: true, arrivalSlabId: true, risers: true,
   flightRisers: true, flight1Risers: true, form: true, turn: true,
@@ -2290,19 +2372,35 @@ export const building = {
     assertKnownOptions(spec, FLOOR_CUT_KEYS, "floorOpening");
     const floor = ctx.model.get(spec.floor);
     if (asRoof(floor)) throw new Error(`${spec.floor} is a roof. Cut it with building.roofOpening.`);
-    if (floor.kind !== "slab" || floor.placement?.kind !== "area") throw new Error("Expected a floor slab.");
-    ctx.edit({ type: "set_element_placement", elementId: floor.id,
-      placement: { ...floor.placement, holes: [...(floor.placement.holes ?? []), openingRing(spec)] } });
+    const host = openingHost(floor);
+    if (!host) throw new Error("Expected a floor slab.");
+    ctx.edit(host.withHoles([...host.holes, openingRing(spec)]));
     return floor.id;
   },
   /** Append a plumb through-hole to a roof of any form, preserving its slope, all previous openings and its identity. */
   roofOpening(ctx: ScriptContext, spec: RoofOpeningSpec): string {
     assertKnownOptions(spec, ROOF_CUT_KEYS, "roofOpening");
     const el = ctx.model.get(spec.roof);
-    const roof = asRoof(el);
-    if (!roof) throw new Error(el.kind === "slab" ? `${spec.roof} is a slab. Cut it with building.floorOpening.` : `${spec.roof} is a ${el.kind}. Give the id of a roof drawn with building.roof.`);
-    ctx.edit(roofHolesCommand(roof, [...(roof.holes ?? []), openingRing(spec)]));
-    return roof.id;
+    const host = asRoof(el) && openingHost(el);
+    if (!host) throw new Error(el.kind === "slab" ? `${spec.roof} is a slab. Cut it with building.floorOpening.` : `${spec.roof} is a ${el.kind}. Give the id of a roof drawn with building.roof.`);
+    ctx.edit(host.withHoles([...host.holes, openingRing(spec)]));
+    return el.id;
+  },
+  /** Close the one opening of a floor slab or a roof that a plan point is in. The others stay. `building.planArea` lists them. */
+  removeOpening(ctx: ScriptContext, spec: RemoveOpeningSpec): string {
+    assertKnownOptions(spec, REMOVE_OPENING_KEYS, "removeOpening");
+    const el = ctx.model.get(spec.host);
+    const at = planMm(spec.at, "Point");
+    const where = `(${Math.round(at.x)}, ${Math.round(at.y)}) mm`;
+    const hosted = onWorking(ctx, "building.removeOpening", (model) => hostedOpeningsAt(model.elements, el, at));
+    if (hosted.length > 0) throw new Error(`The opening in ${spec.host} at ${where} belongs to ${hosted.join(" and ")}. Delete or move that element, and its opening goes with it.`);
+    const host = openingHost(el);
+    if (!host) throw new Error(`${spec.host} is a ${el.kind}. Give the id of a floor slab or a roof.`);
+    const hit = host.holes.flatMap((hole, i) => (pointInOutline(at, hole) ? [i] : []));
+    if (hit.length === 0) throw new Error(`No opening in ${spec.host} is at ${where}. ${openingList(host.holes, "It has")}`);
+    if (hit.length > 1) throw new Error(`${hit.length} openings in ${spec.host} are at ${where}: give a point that only one of them is over. ${openingList(hit.map((i) => host.holes[i] as readonly Vec2[]), "They are")}`);
+    ctx.edit(host.withHoles(host.holes.filter((_, i) => i !== hit[0])));
+    return el.id;
   },
   /**
    * A turned-down or thickened edge on a slab: concrete `width` wide inside its edge, hanging `depth` below its underside
@@ -2850,24 +2948,28 @@ export const building = {
       ...(spec.id ? { id: spec.id } : {}),
     });
   },
-  /** A structural column grid line (`grid`, e.g. `1`, `A`) shown as a vertical 3D datum across every plan, RCP, and building section; returns its id. */
-  grid(
-    ctx: ScriptContext,
-    spec: {
-      readonly level: string;
-      readonly from: PlanPoint;
-      readonly to: PlanPoint;
-      readonly label?: string;
-      readonly id?: string;
-    },
-  ): string {
+  /**
+   * A structural column grid line (`grid`, e.g. `1`, `A`) shown as a vertical 3D datum across every plan, RCP, and building section; returns its id.
+   * Straight `from` one point `to` another, or on a circular `arc`: a ring grid line of a round building, a full circle unless `sweepDeg` is given.
+   */
+  grid(ctx: ScriptContext, spec: GridSpec): string {
     assertKnownOptions(spec, GRID_OPTIONS, "grid");
+    if (spec.arc) assertKnownOptions(spec.arc, GRID_ARC_OPTIONS, "grid arc");
+    const { arc, from, to } = spec;
+    const placement = arc && !from && !to
+      ? { kind: "arc" as const, center: planMm(arc.center, "Grid arc centre"), radiusMm: mm(arc.radius, "Grid arc radius"), startAngleDeg: arc.startDeg ?? 0, sweepDeg: arc.sweepDeg ?? 360 }
+      : from && to && !arc
+        ? { kind: "line" as const, start: planMm(from, "Grid start"), end: planMm(to, "Grid end") }
+        : null;
+    if (!placement) throw new ScriptRunError("building.grid: give a straight grid line's `from` and `to`, or a ring's `arc`, not both.");
+    // An older server would keep the straight line between the arc's ends, so it is never sent one.
+    if (arc && onWorkingIfAny(ctx, () => true) && !hasSliceFeature(ctx, GRIDS_ARC_FEATURE)) throw new ScriptRunError("building.grid: a grid line can't be drawn on an arc yet, because the model server this model is open on is an older version. Try again once the server is updated.");
     const command: CreateElement = {
       type: "create_element",
       elementId: spec.id ?? ctx.id("grid"),
       levelId: levelOf(ctx, spec.level),
       kind: "grid",
-      placement: { kind: "line", start: planMm(spec.from, "Grid start"), end: planMm(spec.to, "Grid end") },
+      placement,
       ...(spec.label ? { label: spec.label } : {}),
     };
     ctx.edit(command);
