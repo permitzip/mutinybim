@@ -1,6 +1,6 @@
 /** @jest-environment node */
-import { asElementId, planBranchMergeInto, withUpgradePolicy, type ElementAt, buildViewScene, planReferenceViews, toDocumentRecord, type ViewElement } from "../src";
-import { twoLevels, type Log } from "./a13a-fixtures";
+import { DEFAULT_SETTINGS, STARTER_LEVEL_ID, type ModelState, asElementId, planBranchMergeInto, withUpgradePolicy, type ElementAt, buildViewScene, planReferenceViews, toDocumentRecord, type ViewElement } from "../src";
+import { twoLevels, Log } from "./a13a-fixtures";
 
 const crop = { min: { x: 0, y: -1000 }, max: { x: 10000, y: 8000 } };
 const section = { start: { x: 0, y: 1000 }, end: { x: 10000, y: 1000 }, depthMm: 3000, direction: 1 };
@@ -111,4 +111,18 @@ it("checks the restored floor without mutating the section on refusal", () => {
   expect((m.head.elements.cut as ViewElement).props?.markerLevelId).toBe("L1");
   m.ok(restore({}));
   expect((m.head.elements.cut as ViewElement).props?.markerLevelId).toBeUndefined();
+});
+
+it.each(["section", "elevation"])("protects a starter level until the %s marker releases it", (viewType) => {
+  const m = new Log({ modelId: "starter", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS });
+  m.ok({ type: "ensure_starter_level" });
+  m.ok({ type: "create_view", viewId: "plan", name: "Plan", viewType: "floor_plan", crop, props: { level: "Level 1" } });
+  m.ok({ type: "create_view", viewId: "cut", name: "Cut", viewType, crop, props: { section, markerLevelId: STARTER_LEVEL_ID } });
+  const replace = { type: "create_level", levelId: "new", name: "Level 1", elevationMm: 0 };
+  expect(m.refused(replace)).toMatch(/already a level/i);
+  expect(planReferenceViews(m.head, m.head.elements.plan as ViewElement)).toHaveLength(1);
+  m.ok(patch({ markerLevelId: null }));
+  m.ok(replace);
+  expect(m.head.elements[STARTER_LEVEL_ID]).toBeUndefined();
+  expect(planReferenceViews(m.head, m.head.elements.plan as ViewElement)).toHaveLength(1);
 });
