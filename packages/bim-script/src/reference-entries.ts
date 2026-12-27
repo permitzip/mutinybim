@@ -214,6 +214,20 @@ const KIT_ENTRIES_ALL: readonly KitEntry[] = [
     example: kitExampleSource("commissioning-checklist"),
   },
   {
+    name: "documents.installSequence",
+    summary: "Read an assembly's install sequence against the model. Pass assembly (its name), members (every element it is made of) and steps ({ title, elements, note }, 1 to 8, in the person's order). Returns each step's parts list (parts by type with a count, duct and pipe by size with their length, fittings by name, with marks) and what doesn't add up: unknown (a step names a non-member), unassigned (a member no step names), repeated (in two steps), missing (no longer in the model) and unreadable (a quantity it can't read). Nothing proposes or changes the order. Needs reads: { all: true }.",
+    signature: "installSequence(ctx: ScriptContext, spec: InstallSequenceSpec): InstallSequence",
+    topics: ["install sheet", "install sequence", "installation steps", "assembly", "erection sequence", "parts list", "step by step", "method statement", "unassigned", "rooftop unit"],
+    example: kitExampleSource("install-sheet"),
+  },
+  {
+    name: "documents.installSheet",
+    summary: "One new sheet per assembly (Showcase M-730): the install sequence as a live block (each step's title, instruction and parts list with quantities, then CHECK rows for unknown, unassigned, repeated, missing and unreadable elements) and, unless pictures: false, one isometric per step showing the assembly once that step is done (later steps hidden). The block stores the steps only and reads the model each time the sheet draws or prints, so an edit, or its undo, changes the print. A sheet number already in the model is refused, never overwritten. Needs reads: { all: true }.",
+    signature: "installSheet(ctx: ScriptContext, spec: InstallSheetSpec): InstallSheetResult",
+    topics: ["install sheet", "install sequence", "assembly", "installation steps", "staged view", "parts list", "live block", "sheet", "M-730", "crew", "prefab"],
+    example: kitExampleSource("install-sheet"),
+  },
+  {
     name: "schedule.billOfMaterials",
     summary: "Bill of materials by product type: one row per part type with placed parts, with its count, product (or \"Generic, not selected\"), cut sheet, selection basis, linked submittals and the lead time stored with parts.setLeadTime. longLeadOver flags a type whose stored lead time, with its source, is over it. Nothing is guessed; reads part, part_type and submittal.",
     signature: "billOfMaterials(ctx: ScriptContext, options?: BillOfMaterialsReadOptions): BillOfMaterials",
