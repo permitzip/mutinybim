@@ -492,7 +492,7 @@ function answerKey(model: ModelState, changedIds: readonly string[] | null, opti
       elementsOfKind(model.elements, "part_type").map(type => partShapeSources(type.definition?.model)));
     return JSON.stringify([rest, [...new Set(changedIds)].sort(), sources]);
   } catch {
-    // An unreadable shape is reported by the ordinary checks. Never cache it.
+    // not skipped: only cache reuse is disabled. The full proposal checks still run and report unreadable shapes.
     return null;
   }
 }
