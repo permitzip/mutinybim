@@ -127,6 +127,8 @@ export interface ResolvedSurfaceThermalAssembly {
   readonly layerSetMissing?: readonly AssemblyMissingLayer[];
   /** Why the declared layer set could not be used, in words. */
   readonly layerSetIssue?: string;
+  /** Why the declared layer set could not be used, as a code: not registered, a layer incomplete, or no layer thicker than 0 mm. */
+  readonly layerSetStatus?: "not-registered" | "incomplete" | "no-usable-layers";
   /** Conductivity-only material below the EnergyPlus resistance minimum. */
   readonly resistanceLimited?: true;
   /** Inclusive, one-based range replaced by an equivalent resistance in a reduced construction. */
@@ -502,7 +504,8 @@ export function resolveSurfaceThermalAssembly(
       const fallback = targetMaterialRSi !== null ? "the authored R/U-value is used without its layers' mass" : "the category default construction is used, no resistance is made up for it";
       warnings.push(`Thermal: ${issue}; ${fallback}.`);
       const base = targetMaterialRSi !== null ? noMassAssembly(targetMaterialRSi, warnings) : defaultAssembly(surface.category, warnings);
-      return { ...base, layerSetId: setId, layerSetMissing: missing, layerSetIssue: issue, ...(targetMaterialRSi !== null ? { authoredTarget: true } : {}) };
+      const layerSetStatus = !set ? "not-registered" : missing.length > 0 ? "incomplete" : "no-usable-layers";
+      return { ...base, layerSetId: setId, layerSetMissing: missing, layerSetIssue: issue, layerSetStatus, ...(targetMaterialRSi !== null ? { authoredTarget: true } : {}) };
     }
 
     const layersR = layered.layers.reduce((sum, l) => sum + l.rSiM2KPerW, 0);

@@ -4,6 +4,52 @@
 
 Copy and adapt a script to build, export or check a model.
 
+## Where the EnergyPlus input uses defaults
+
+Reads the Showcase envelope schedule and lists the EnergyPlus compiler's notes: surfaces on a category default construction, and doors and windows on the default U-factor or SHGC or left off adiabatic surfaces, each with a count and at most five element ids. The number of notes is on sheet M-303. Runs no solver and changes nothing.
+
+Run it: `npm run example -- envelope-compiler-notes --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/envelope-compiler-notes.ts`](../../packages/bim-script/examples/envelope-compiler-notes.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Where the Showcase's EnergyPlus input rests on defaults.
+ *
+ * When a wall, roof or floor has no usable layer set, material or R or U value,
+ * the EnergyPlus compiler gives it a category default construction. When a door
+ * or window has no usable U-factor or SHGC, it uses a default value. The input
+ * file is still valid, so nothing else says so.
+ * `mechanical.envelopeSchedule(ctx).compilerWarnings` lists those choices: one
+ * line per reason, with a count and at most five element ids, so the list stays
+ * short however big the model is. Pass `spaceIds` to look at some rooms only.
+ *
+ * Sheet M-303 prints how many notes there are under the envelope schedule.
+ * The script reads only: it runs no solver and changes nothing.
+ *
+ * Run it: `npm run example -- envelope-compiler-notes`.
+ */
+import { defineScript, mechanical } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {
+    levels: true,
+    kinds: ["space", "zone", "wall", "opening", "slab", "architecture.roof", "load_point"],
+    calc: ["mech.building_envelope_summary"],
+  },
+  parameters: {},
+  run(ctx) {
+    const envelope = mechanical.envelopeSchedule(ctx);
+    ctx.report("EnergyPlus compiler notes on default values", {
+      ok: envelope.ok,
+      epJsonDigest: envelope.simulationBasis?.epJsonDigest ?? null,
+      notes: envelope.compilerWarnings.length,
+      compilerWarnings: envelope.compilerWarnings,
+    });
+  },
+});
+```
+
 ## Require thermal data on every layer
 
 Rates a proposed wall with a project material and requireComplete, then reports which layer of a second proposal has no thermal data. Saves one project material and draws nothing.

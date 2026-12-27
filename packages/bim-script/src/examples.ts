@@ -24,6 +24,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "envelope-compiler-notes", title: "Where the EnergyPlus input uses defaults", fixture: "showcase",
+    builds: "Reads the Showcase envelope schedule and lists the EnergyPlus compiler's notes: surfaces on a category default construction, and doors and windows on the default U-factor or SHGC or left off adiabatic surfaces, each with a count and at most five element ids. The number of notes is on sheet M-303. Runs no solver and changes nothing.",
+    topics: ["envelope", "energyplus", "compiler notes", "compilerWarnings", "default construction", "default U-factor", "default SHGC", "door", "window", "M-303"] },
   { name: "thermal-coverage", title: "Require thermal data on every layer",
     builds: "Rates a proposed wall with a project material and requireComplete, then reports which layer of a second proposal has no thermal data. Saves one project material and draws nothing.",
     topics: ["envelope", "assemblyThermal", "requireComplete", "conductivity", "thermal", "incomplete", "project material"] },
