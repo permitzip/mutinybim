@@ -7,7 +7,7 @@
  * loads on no circuit, and their load counts on the rail's circuit and panel.
  * Synthetic fixture: the reference building's panel L1.
  */
-import { withUpgradePolicy, type Changeset, type Command } from "@permitzip/bim-kernel";
+import { resolveField, withUpgradePolicy, type Changeset, type Command } from "@permitzip/bim-kernel";
 import { CONNECTED_LOAD_ONLY, ElectricalLoadEngine, circuitThroughHost, electricalCheck, uncircuitedLoads, SUPPLY_FROM_HOST_KEY, type ElectricalNodeReport } from "@permitzip/bim-pack-electrical";
 import { Building, TYPES, referenceDistribution } from "../../bim-kernel/__tests__/fixtures/electrical-building";
 
@@ -45,6 +45,10 @@ describe("a part takes its circuit from the part it hangs on (idea #242)", () =>
     const hd1 = b.el("hd-1");
     if (hd1.kind !== "part") throw new Error("hd-1 is not a part");
     expect(circuitThroughHost(b.head.elements, hd1)?.id).toBe("c-track");
+    // Tags and schedules must agree with the panel, even without a direct service link on the head.
+    expect(resolveField(b.head.elements, "hd-1", "circuit.number").text).toBe("21");
+    expect(resolveField(b.head.elements, "hd-1", "panel.name").text).toBe("L1");
+    expect(resolveField(b.head.elements, "hd-1", "load_va").value).toBe(50);
 
     const engine = new ElectricalLoadEngine(CONNECTED_LOAD_ONLY);
     const track = report(engine, b).links.find((l) => l.linkId === "c-track");

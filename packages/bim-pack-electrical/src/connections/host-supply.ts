@@ -64,6 +64,14 @@ export function circuitThroughHost(elements: Elements, part: PartInstance): Serv
   return circuit;
 }
 
+/** The actual source for display and calculation. Link editing still addresses direct membership only. */
+export function deviceSupplyLink(elements: Elements, part: PartInstance, connector: string): ServiceLink | null {
+  const direct = linkServing(elements, part.id, connector);
+  if (direct || part.values[SUPPLY_FROM_HOST_KEY] !== true) return direct;
+  const inherited = circuitThroughHost(elements, part);
+  return inherited && electricalConnectorIds(elements, part)[0] === connector ? inherited : null;
+}
+
 /** The parts mounted on `part` that take supply from it and have no circuit of their own: their loads count on the host's circuit. */
 export function loadsThroughHost(elements: Elements, part: PartInstance): PartInstance[] {
   return suppliedThrough(elements, part.id).filter((head) => circuitThroughHost(elements, head) !== null);
