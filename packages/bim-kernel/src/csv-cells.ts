@@ -21,13 +21,25 @@ export function csvCells(text: string): string[][] | number {
   return rows;
 }
 
-/** One line of a CSV text, a cell quoted where it needs to be. A leading = + - or @ gets an apostrophe, so a spreadsheet reads it as text and not as a formula. */
-export const csvLine = (cells: readonly string[]): string => cells.map((t) => (/^[=+\-@\t\r]/.test(t) ? `'${t}` : t)).map((c) => (/[",\n\r]|^\s|\s$/.test(c) ? `"${c.replace(/"/g, '""')}"` : c)).join(",");
-/** A cell as it was before csvLine guarded it. */
-export const csvPlain = (cell: string): string => cell.trim().replace(/^'(?=[=+\-@])/, "");
+// Some spreadsheets skip leading whitespace before interpreting formulas.
+// Preserve a literal apostrophe before such text when writing a round trip.
+const guarded = /^(?:[\t\r\n]|'*\s*[=+@-])/;
+
+export function csvLine(cells: readonly string[], opts?: { readonly quoteAll?: boolean }): string {
+  return cells.map((text) => {
+    const cell = guarded.test(text) ? "'" + text : text;
+    return opts?.quoteAll || /[",\n\r]|^\s|\s$/.test(cell) ? '"' + cell.replace(/"/g, '""') + '"' : cell;
+  }).join(",");
+}
+
+/** Read a trimmed table value, removing one spreadsheet guard if present. */
+export function csvPlain(cell: string): string {
+  const trimmed = cell.trim();
+  return trimmed.startsWith("'") && guarded.test(trimmed.slice(1)) ? trimmed.slice(1).trim() : trimmed;
+}
 
 /** A table's columns that hold anything, in `columns` order, as CSV text. */
 export function csvTable(columns: readonly string[], rows: readonly Readonly<Record<string, string | undefined>>[]): string {
   const used = columns.filter((c) => rows.some((r) => r[c]));
-  return `${[used, ...rows.map((r) => used.map((c) => r[c] ?? ""))].map(csvLine).join("\n")}\n`;
+  return `${[used, ...rows.map((r) => used.map((c) => r[c] ?? ""))].map((row) => csvLine(row)).join("\n")}\n`;
 }

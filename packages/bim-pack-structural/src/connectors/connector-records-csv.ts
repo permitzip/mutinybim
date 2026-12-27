@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { catalogVerificationSchema, comparedOn } from "../catalog-source";
-import { csvCells, csvPlain, csvTable } from "../csv-cells";
+import { csvCells, csvPlain, csvTable } from "@permitzip/bim-kernel";
 import { productProblem, connectorProductSchema } from "./connector-settings";
 import type { ConnectorRecord, ConnectorRecords } from "./connector-catalog";
 
@@ -50,7 +50,10 @@ export function connectorRecordsFromCsv(text: string): { readonly records: Reado
     const at = Object.fromEntries(head.map((h, k) => [h, csvPlain(r[k] ?? "")]));
     const model = at.model ?? "";
     if (!model) { refused.push({ model: "", row: i + 1, why: "names no model" }); continue; }
-    groups.set(model, [...(groups.get(model) ?? []), { row: i + 1, at: r.length > head.length ? { ...at, extra: "yes" } : at }]);
+    const row = { row: i + 1, at: r.length > head.length ? { ...at, extra: "yes" } : at };
+    const existing = groups.get(model);
+    if (existing) existing.push(row);
+    else groups.set(model, [row]);
   }
   const records: Record<string, ConnectorRecord> = {};
   for (const [model, rows] of groups) {

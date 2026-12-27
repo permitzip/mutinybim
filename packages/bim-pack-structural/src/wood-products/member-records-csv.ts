@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { comparedOn } from "../catalog-source";
-import { csvCells, csvPlain, csvTable } from "../csv-cells";
+import { csvCells, csvPlain, csvTable } from "@permitzip/bim-kernel";
 import { memberCatalogValues, type MemberCatalogSource, type MemberRecord, type MemberRecords } from "./member-catalog";
 
 /**

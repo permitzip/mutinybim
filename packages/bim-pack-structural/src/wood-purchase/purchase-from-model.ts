@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { fineLengthText, type BimElement, type UnitSystem } from "@permitzip/bim-kernel";
+import { csvCells, fineLengthText, type BimElement, type UnitSystem } from "@permitzip/bim-kernel";
 import { addMoney, currencyMinorDigits, moneyFromMajor, zeroMoney, type MoneyAmount } from "@permitzip/bim-units";
-import { csvCells } from "../csv-cells";
 import { lumberOrderOf } from "../lumber-order/lumber-order-from-model";
 import { woodTakeoffOf } from "../wood-house/house-takeoff";
 import { panelStockKey } from "../wood-panels/panel-settings";
