@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type Command, type ModelState, type Revision, type Vec2 } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, asElementId, executeCommand, withUpgradePolicy, type Command, type ModelState, type Revision, type Vec2 } from "@permitzip/bim-kernel";
 import { CIVIL_PLANT_SPREAD_READ, LANDSCAPE_PART_TYPE_ID, SITE_LAYOUT_CLASS, SITE_LAYOUT_PARAM, landscapePartType, reviewPlantSpread, type PlantSpreadOptions, type PlantSpreadReview } from "../src";
 
 const FT = 304.8;
@@ -111,7 +111,7 @@ describe("bounded plant spread reports", () => {
     const tree = base.elements["tree"];
     if (tree?.kind !== "part") throw new Error("no tree");
     return { ...base, elements: Object.fromEntries(Array.from({ length: count }, (_, i) => {
-      const id = `tree-${i}`;
+      const id = asElementId(`tree-${i}`);
       return [id, { ...tree, id, position: at(i) }];
     })) };
   }
@@ -138,7 +138,7 @@ describe("bounded plant spread reports", () => {
     if (lot?.kind !== "zone") throw new Error("no lot");
     const row = grove(100, (i) => pt(1, 1 + i * 12));
     const lots = Object.fromEntries(Array.from({ length: 51 }, (_, i) => {
-      const id = `lot-${i}`;
+      const id = asElementId(`lot-${i}`);
       return [id, { ...lot, id }];
     }));
     const model = { ...row, elements: { ...row.elements, ...lots } };
