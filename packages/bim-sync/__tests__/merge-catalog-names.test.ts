@@ -5,6 +5,7 @@
  * as deleting one does. Without them an add-on that is on for one model only had its records taken from under use.
  */
 import { asElementId, catalogKey, CATALOG_ENTRY_POINT, commandSchema, DEFAULT_SETTINGS, type BimElement, type CatalogEntryTypeRow, type Command, type MergeResolution, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { acceptBack, forkLineage, lineageLookup, rootLineageOf } from "@permitzip/bim-kernel/lineages";
 import { bindModelPacks, contribute, definePack, PackSet, unbindModelPacks, withPackSet } from "@permitzip/bim-kernel/packs";
 import { z } from "zod";
 import { computeMerge, InMemoryBranchHost, type MergeSides } from "../src";
@@ -114,4 +115,60 @@ it("a merge into Main removes a record no earlier than the change that lets it g
   const held = await used.sides();
   if (!held) throw new Error("no merge session");
   expect((await computeMerge(held, snapshot)).conflicts).toMatchObject([{ elementId: RED, kind: "deleted_on_branch", dependentIds: [WALL] }]);
+});
+
+/** Read the two histories from the same host as the branch merge tests. */
+async function acceptFromCopy(p: Awaited<ReturnType<typeof project>>, recordIds: readonly string[]) {
+  const sides = await p.sides();
+  const head = p.main.client.confirmedModel();
+  if (!sides || !head) throw new Error("Missing branch or parent");
+  const { branch, branchHead, branchHistory, mainHistory } = sides;
+  const revision = branch.baseRevision;
+  const created = { createdBy: { provider: "unsigned", subject: avery.id, kind: "person" } as const, createdAt: "2026-01-01T00:00:00Z" };
+  const parent = rootLineageOf({ name: "Design", ...created });
+  const copy = forkLineage({ id: branch.branchId, parent, revision, parentHead: head.revision, role: "proposal", name: branch.name, ...created });
+  return acceptBack({
+    lookup: lineageLookup([parent, copy]),
+    child: { lineageId: copy.id, head: branchHead, changes: await branchHistory.changesBetween(revision, branchHead.revision) },
+    target: { lineageId: parent.id, head, changes: await mainHistory.changesBetween(revision, head.revision) },
+    recordIds,
+  });
+}
+
+it("refuses to accept a wall that names a color the parent removed after the fork", async () => {
+  const p = await project(1);
+  const [copy] = p.lines;
+  if (!copy) throw new Error("no branch");
+  await p.send(copy.at, paint);
+  await p.send(p.main, remove);
+  expect(await acceptFromCopy(p, [WALL])).toMatchObject({
+    ok: false, conflicts: [{ elementId: WALL, kind: "deleted_on_main", dependentIds: [RED] }],
+  });
+});
+
+it("accepts removal of a color only together with the change that releases it on the parent", async () => {
+  const p = await project(1, [paint]);
+  const [copy] = p.lines;
+  if (!copy) throw new Error("no branch");
+  await p.send(copy.at, strip);
+  await p.send(copy.at, remove);
+  expect(await acceptFromCopy(p, [RED])).toMatchObject({
+    ok: false, conflicts: [{ elementId: RED, kind: "deleted_on_branch", dependentIds: [WALL] }],
+  });
+  expect(await acceptFromCopy(p, [RED, WALL])).toMatchObject({ ok: true, landing: { ok: true, removedIds: [RED] } });
+});
+
+it("requires a new color only when a chosen wall uses it", async () => {
+  const p = await project(1);
+  const [copy] = p.lines;
+  if (!copy) throw new Error("no branch");
+  const green = "etype:zz_color:GREEN";
+  await p.send(copy.at, withPackSet(COLORS, () => commandSchema.parse({ type: "save_catalog_entry", entry: { type: "zz.color", name: "Green" } })));
+  await p.send(copy.at, paint);
+  const red = await acceptFromCopy(p, [WALL]);
+  expect(red).toMatchObject({ ok: true, landing: { ok: true } });
+  if (red.ok && red.landing.ok) expect(red.landing.model.elements[green]).toBeUndefined();
+  await p.send(copy.at, { type: "set_element_values", elementIds: [WALL], values: { zz_color: "Green" } });
+  await expect(acceptFromCopy(p, [WALL])).rejects.toThrow(`${WALL} needs ${green}`);
+  expect(await acceptFromCopy(p, [WALL, green])).toMatchObject({ ok: true, landing: { ok: true } });
 });
