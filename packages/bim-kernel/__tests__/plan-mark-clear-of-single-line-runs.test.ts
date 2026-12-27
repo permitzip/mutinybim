@@ -8,6 +8,7 @@
  * Fails before: the mark placer only saw double-line runs, so a pipe drawn
  * through the mark's first choice of spot printed over the mark.
  */
+import { planTagRunOffset } from "../src/drawing/views";
 import {
   DEFAULT_SETTINGS,
   withUpgradePolicy,
@@ -247,5 +248,28 @@ it("does not build line obstacles for an empty crop or divide an off-sheet pipe 
     expect(add).toHaveBeenCalledTimes(1);
   } finally {
     add.mockRestore();
+  }
+});
+
+it("keeps a selected pipe tag grip on the printed side of the wall when a fixture is above the view", () => {
+  let m = apply(plan(4000), [
+    { type: "set_view_properties", viewId: "plan", props: { viewTopMm: 2000, offsetStackedRuns: true, stackedRunSpacingMm: 2 } },
+    { type: "create_element", elementId: "chase", kind: "wall", levelId: "L1",
+      placement: { kind: "line", start: { x: -4000, y: 0 }, end: { x: 4000, y: 0 } },
+      size: { thicknessMm: 150, heightMm: 3000 } },
+  ]);
+  for (const elevationMm of [300, 500]) m = apply(m, [{
+    type: "route_run", idPrefix: "stack" + elevationMm, levelId: "L1", domain: "pipe", size: PIPE,
+    elevationMm, system: CW, points: [{ x: -3500, y: 0 }, { x: 3500, y: 0 }],
+  }]);
+  const run = Object.values(m.elements).find(e => e.kind === "run_segment");
+  const view = m.elements.plan;
+  if (!run || view?.kind !== "view") throw new Error("missing stacked run");
+  const offset = planTagRunOffset(m, view, run.id);
+  expect(offset?.y).toBeTruthy();
+  for (const sign of [-1, 1]) {
+    const high = apply(m, [{ type: "place_part", partId: "upper", typeId: "t-mh", levelId: "L1",
+      position: { x: 0, y: sign * 200 }, offsetMm: 4000, mark: "MH-2" }]);
+    expect(planTagRunOffset(high, view, run.id)).toEqual(offset);
   }
 });
