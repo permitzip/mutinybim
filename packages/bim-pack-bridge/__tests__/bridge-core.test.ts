@@ -963,6 +963,23 @@ END-ISO-10303-21;`;
       expect(bearing?.bridgeBearing).toMatchObject({ widthMm: 1000, lengthMm: 2000, heightMm: 3000 });
 
       const support = Object.values(landed.model.elements).map(decodeBridgeBearing).find(Boolean)!;
+      const update = { type: BRIDGE_COMMAND.updateBearing, id: support.id };
+      for (const presetOffsetMm of [0, 15]) {
+        expect(() => exec(landed.model, { ...update, presetOffsetMm })).toThrow(/movement setting/);
+      }
+      const guided = exec(landed.model, { ...update, dof: "longitudinal_guided", presetOffsetMm: 15 });
+      const guidedFile = exportIfc({
+        model: guided,
+        project: { id: "guided-bridge", name: "Guided Bridge" },
+        facility: { kind: "bridge", predefinedType: "GIRDER" },
+        timeStamp: "2026-12-16T15:00:00Z",
+      });
+      const guidedPlan = plan(guidedFile.text, "guided");
+      const guidedImport = withUpgradePolicy(() => true, () => landImport(makeBaseModel(), guidedPlan.records));
+      expect(buildBearingSchedule(guidedImport.model.elements)).toMatchObject([
+        { dof: "longitudinal_guided", presetOffsetMm: 15 },
+      ]);
+
       const moved = exec(landed.model, { type: BRIDGE_COMMAND.updateBearing, id: support.id, seatingElevationMm: 125 });
       expect(support.bridgeBearing.mesh?.positionsMm[2]).toBe(0);
       const exported = exportIfc({
