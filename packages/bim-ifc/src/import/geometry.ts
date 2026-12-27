@@ -1,11 +1,18 @@
-import { MESH_FILE_LIMITS, OUTLINE_WITH_HOLES, faceTriangles, polygonAreaAndCentroid, sweptDiskArcs, sweptDiskBends, sweptDiskBoundsMm, symmetricISectionOutline, validSweptDiskRadii, type ImportExtrusion, type ImportMesh, type ImportPoint, type ImportSweptDisk, type SweptDiskArc } from "@permitzip/bim-kernel";
+import { geometryAt, MESH_FILE_LIMITS, MESH_GEOMETRY, OUTLINE_WITH_HOLES, faceTriangles, polygonAreaAndCentroid, sweptDiskArcs, sweptDiskBends, sweptDiskBoundsMm, symmetricISectionOutline, validSweptDiskRadii, type ImportExtrusion, type ImportIndexedMesh, type ImportMesh, type ImportPoint, type ImportSweptDisk, type SweptDiskArc } from "@permitzip/bim-kernel";
 import type { ReadEntity, StepFile, StepToken } from "../read";
+import { indexedLinePath, indexedRun } from "./indexed-path";
 import { IndexedFaces } from "./indexed-faces";
 import { closedMesh, mergeCoplanar, overLimit, type MeshFace } from "./mesh-faces";
 import { ROOM_SEPARATE_SOLIDS, closedRoomFaces, roomFacesWhy, roomPrismProblem } from "./room-faces";
 import { notchedPrismFromFaces, type NotchedPrismFace } from "./notched-prism";
 import { trimmedBox } from "./box-trims";
 import { cappedPrism, clipFootCut, clipTopCut, withFootCut, withTopCut } from "./top-cuts";
+import { readFacetedBrep, readIndexedMesh, readShellBasedSurfaceModel, shellPoint } from "./mesh-geometry";
+import { resolveAxis2PlacementLinear, type AlignmentCurveCache } from "./alignment-reader";
+import { readDirectrixSweptAreaSolid, readSectionedSolidHorizontal } from "./sectioned-solid-reader";
+import { add, apply, compose, cross, dot, frameDeterminant, IDENTITY, mul, rotate, type Frame } from "./frame";
+
+export { apply, compose, hostFrame, IDENTITY, rotate, type Frame } from "./frame";
 
 /**
  * Placements and the solids the importer reads exactly (round 9 I9): local
@@ -35,6 +42,8 @@ export interface ReadShapeOptions {
    * edge as that extrusion (see `meshPrismAlong`). For beams: a beam's length is its longest edge, whichever way it lies.
    */
   readonly meshPrismsAlong?: boolean;
+  /** Retain the source topology when a facility rule needs its original faces and winding. */
+  readonly preserveFaceSets?: boolean;
   /**
    * When the shape is only a bounding box, read its FootPrint (one closed polyline inside that box) as the outline
    * pushed up the box's height (see `footprintPrism`). For spaces: ArchiCAD writes zones as a box and a footprint.
@@ -112,18 +121,6 @@ const MESH_SLOT_MM = 20;
 /** Maximum gap between the endpoints of a closed directrix in world millimetres. */
 const CURVE_CLOSE_MM = 1e-2;
 
-export interface Frame {
-  readonly o: ImportPoint;
-  readonly x: ImportPoint;
-  readonly y: ImportPoint;
-  readonly z: ImportPoint;
-}
-
-export const IDENTITY: Frame = { o: { x: 0, y: 0, z: 0 }, x: { x: 1, y: 0, z: 0 }, y: { x: 0, y: 1, z: 0 }, z: { x: 0, y: 0, z: 1 } };
-
-const add = (a: ImportPoint, b: ImportPoint): ImportPoint => ({ x: a.x + b.x, y: a.y + b.y, z: a.z + b.z });
-const mul = (a: ImportPoint, k: number): ImportPoint => ({ x: a.x * k, y: a.y * k, z: a.z * k });
-const dot = (a: ImportPoint, b: ImportPoint): number => a.x * b.x + a.y * b.y + a.z * b.z;
 /** The smallest and largest of `values`, by a loop: spreading a long list into `Math.min` overflows the stack. */
 function range(values: readonly number[]): [number, number] {
   let lo = Infinity;
@@ -134,32 +131,10 @@ function range(values: readonly number[]): [number, number] {
   }
   return [lo, hi];
 }
-const cross = (a: ImportPoint, b: ImportPoint): ImportPoint => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x });
 const norm = (a: ImportPoint): ImportPoint => {
   const l = Math.hypot(a.x, a.y, a.z);
   return l > 0 ? mul(a, 1 / l) : a;
 };
-
-/** A vector through a frame's axes (no translation). */
-export function rotate(f: Frame, v: ImportPoint): ImportPoint {
-  return add(add(mul(f.x, v.x), mul(f.y, v.y)), mul(f.z, v.z));
-}
-
-export function apply(f: Frame, p: ImportPoint): ImportPoint {
-  return add(f.o, rotate(f, p));
-}
-
-/** `outer` then `inner`: a point in `inner`'s frame, placed by `outer`. */
-export function compose(outer: Frame, inner: Frame): Frame {
-  return { o: apply(outer, inner.o), x: rotate(outer, inner.x), y: rotate(outer, inner.y), z: rotate(outer, inner.z) };
-}
-
-/** The host's turn about z and offset, applied after units. */
-export function hostFrame(placement: { readonly dx: number; readonly dy: number; readonly dz: number; readonly rotationDeg: number } | undefined): Frame {
-  if (!placement) return IDENTITY;
-  const a = (placement.rotationDeg * Math.PI) / 180;
-  return { o: { x: placement.dx, y: placement.dy, z: placement.dz }, x: { x: Math.cos(a), y: Math.sin(a), z: 0 }, y: { x: -Math.sin(a), y: Math.cos(a), z: 0 }, z: { x: 0, y: 0, z: 1 } };
-}
 
 export interface ShapeReading {
   readonly extrusions: ImportExtrusion[];
@@ -167,6 +142,9 @@ export interface ShapeReading {
   incompleteDisks?: boolean;
   /** Held apart from points so each coordinate frame can bound the analytic bends. */
   readonly sweptDisks: ImportSweptDisk[];
+  readonly meshes: ImportIndexedMesh[];
+  /** These diagonal endpoints are extrema only in world axes, not vertices of the mesh. */
+  readonly meshWorldCorners: ImportPoint[];
   readonly points: ImportPoint[];
   unread: string | null;
   /** An outline with holes was read, holes and all. Only that: `unread` says anything else that wasn't read. */
@@ -180,7 +158,7 @@ export interface ShapeReading {
 }
 
 function emptyShape(): ShapeReading {
-  return { extrusions: [], sweptDisks: [], points: [], unread: null };
+  return { extrusions: [], sweptDisks: [], meshes: [], meshWorldCorners: [], points: [], unread: null };
 }
 
 export function numberList(token: StepToken | undefined, dimensions: 2 | 3): token is { readonly kind: "list"; readonly items: readonly Extract<StepToken, { kind: "number" }>[] } {
@@ -222,6 +200,27 @@ function diskScale({ x, y, z }: Frame): number | null {
   return Math.sqrt(xx);
 }
 
+interface RectangleProfile {
+  readonly x: number;
+  readonly y: number;
+  readonly position: Frame;
+}
+
+/**
+ * Transform the section's own axes, never subtract corners after a site translation.
+ * Keep exact source dimensions for rigid motion, including roundoff in composed
+ * rotations. A nonuniform map can scale the two edges differently or shear them.
+ */
+function mappedRectangle(local: Frame, profile: RectangleProfile): ImportExtrusion["rectangle"] {
+  const u = rotate(local, { ...profile.position.x, z: 0 });
+  const v = rotate(local, { ...profile.position.y, z: 0 });
+  const sx = Math.hypot(u.x, u.y, u.z), sy = Math.hypot(v.x, v.y, v.z);
+  if (!(sx > 0 && sy > 0 && Math.abs(dot(u, v)) <= 1e-9 * sx * sy)) return undefined;
+  const scaled = (length: number, scale: number) => Math.abs(scale - 1) <= 8 * Number.EPSILON ? length : length * scale;
+  const x = scaled(profile.x, sx), y = scaled(profile.y, sy);
+  return x > 0 && y > 0 && Number.isFinite(x * y) ? { x, y } : undefined;
+}
+
 interface DiskTrim {
   readonly point?: ImportPoint;
   readonly dimensions?: 2 | 3;
@@ -258,10 +257,11 @@ function closedVolume(faces: readonly (readonly ImportPoint[])[]): number | null
 export class GeometryReader {
   private readonly placements = new Map<number, { frame: Frame; depth: number }>();
   private readonly measuredPlacements = new Map<number, boolean>();
+  readonly curveCache: AlignmentCurveCache = new Map();
 
   constructor(
-    private readonly file: StepFile,
-    private readonly scale: number,
+    readonly file: StepFile,
+    readonly scale: number,
     private readonly angleScale: () => number | null = () => 1,
   ) {}
 
@@ -294,10 +294,13 @@ export class GeometryReader {
     return norm({ x: x ?? 0, y: y ?? 0, z: z ?? 0 });
   }
 
-  /** IfcAxis2Placement3D / 2D as a frame (absent: identity). */
+  /** IfcAxis2Placement3D / 2D / Linear as a frame (absent: identity). */
   axis2(t: StepToken | undefined): Frame {
     const e = this.entity(t);
     if (!e) return IDENTITY;
+    if (e.type === "IFCAXIS2PLACEMENTLINEAR") {
+      return resolveAxis2PlacementLinear(this.file, e, this.scale, this.curveCache) ?? IDENTITY;
+    }
     const o = this.point(e.args[0]) ?? { x: 0, y: 0, z: 0 };
     if (e.type === "IFCAXIS2PLACEMENT2D") {
       const x = this.direction(e.args[1], { x: 1, y: 0, z: 0 });
@@ -316,46 +319,48 @@ export class GeometryReader {
     return Number.isFinite(side) && side !== 0 ? norm(side < 0 ? mul(n, -1) : n) : null;
   }
 
-  /** Resolve the complete chain before composing any frame. The bound also stops cycles.
-   * Cache successful depths so a shared parent cannot bypass the limit by being read first. */
-  private resolvePlacement(t: StepToken | undefined): Frame | string {
+  /** Spatial levels may lack a placement. A product must distinguish that default from a resolved frame. */
+  placement(t: StepToken | undefined): Frame {
+    return this.resolvedPlacement(t) ?? IDENTITY;
+  }
+
+  /** Bound the complete chain, including a cached suffix, before composing any world frames. */
+  resolvedPlacement(t: StepToken | undefined, initialDepth = 0): Frame | null {
     const chain: ReadEntity[] = [];
     let frame = IDENTITY;
     let depth = 0;
     for (let at = t; ; ) {
       const e = this.entity(at);
-      if (!e) return at?.kind === "ref" ? "placed relative to a placement that is missing from the file" : "unresolved object placement or parent frame";
-      if (e.type !== "IFCLOCALPLACEMENT") return chain.length ? "placed relative to a grid or alignment" : "placed on a grid or alignment";
+      if (!e || (e.type !== "IFCLOCALPLACEMENT" && e.type !== "IFCLINEARPLACEMENT")) return null;
       const cached = this.placements.get(e.id);
-      if (chain.length + (cached?.depth ?? 1) > 64) return "placed in a chain of placements too deep to read";
+      if (initialDepth + chain.length + (cached?.depth ?? 1) > 64) return null;
       if (cached) {
         frame = cached.frame;
         depth = cached.depth;
         break;
       }
-      const dimensions = this.entity(e.args[1])?.type === "IFCAXIS2PLACEMENT2D" ? 2 : 3;
-      if (!this.readsAxisPlacement(e.args[1], dimensions)) return "unresolved object placement or parent frame";
       chain.push(e);
       at = e.args[0];
       if (at?.kind === "null") break;
     }
     for (let i = chain.length - 1; i >= 0; i--) {
-      const placement = chain[i]!;
-      frame = compose(frame, this.axis2(placement.args[1]));
-      this.placements.set(placement.id, { frame, depth: ++depth });
+      const e = geometryAt(chain, i);
+      const relative = this.entity(e.args[1]);
+      let local: Frame | null = null;
+      if (e.type === "IFCLOCALPLACEMENT") {
+        const dimensions = relative?.type === "IFCAXIS2PLACEMENT2D" ? 2 : 3;
+        if (this.readsAxisPlacement(e.args[1], dimensions)) local = this.axis2(e.args[1]);
+      } else if (this.readsAxisPlacement(e.args[2], 3)) {
+        local = this.axis2(e.args[2]);
+      } else if (relative) {
+        local = resolveAxis2PlacementLinear(this.file, relative, this.scale, this.curveCache);
+      }
+      if (!local) return null;
+      frame = compose(frame, local);
+      if (![frame.o, frame.x, frame.y, frame.z].every(v => Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z))) return null;
+      this.placements.set(e.id, { frame, depth: ++depth });
     }
     return frame;
-  }
-
-  /** Storeys may omit a placement. Products and features must check placementUnread first. */
-  placement(t: StepToken | undefined): Frame {
-    const result = this.resolvePlacement(t);
-    return typeof result === "string" ? IDENTITY : result;
-  }
-
-  placementUnread(t: StepToken | undefined): string | null {
-    const result = this.resolvePlacement(t);
-    return typeof result === "string" ? result : null;
   }
 
   /**
@@ -544,6 +549,21 @@ export class GeometryReader {
       default:
         return null;
     }
+  }
+
+  /** Diagnose a failed resolution without rejecting a supported alignment or a 2D local frame. */
+  unresolvedPlacementReason(t: StepToken | undefined): string {
+    let at = t;
+    for (let depth = 0; depth < 64; depth++) {
+      const e = this.entity(at);
+      if (!e) return at?.kind === "ref" ? "placed relative to a placement that is missing from the file" : "unresolved object placement or parent frame";
+      if (e.type === "IFCGRIDPLACEMENT" || e.type === "IFCLINEARPLACEMENT") {
+        return depth === 0 ? "unresolved object placement on a grid or alignment" : "unresolved object placement: placed relative to a grid or alignment";
+      }
+      if (e.type !== "IFCLOCALPLACEMENT" || e.args[0]?.kind === "null") return "unresolved object placement or parent frame";
+      at = e.args[0];
+    }
+    return "placed in a chain of placements too deep to read";
   }
 
   /** Evidence only: do not attest a centre if reading the placement could have substituted an identity or default frame. */
@@ -824,8 +844,8 @@ export class GeometryReader {
    * can collapse when projected onto a turned wall. A partial body cannot
    * establish that the entire opening is small enough to leave out. */
   featurePoints(shape: ShapeReading): ImportPoint[] {
-    if (shape.unread && shape.unread !== "a mesh") return [];
-    const bounds = boundsOf([], shape.sweptDisks);
+    if (shape.unread && shape.unread !== MESH_GEOMETRY) return [];
+    const bounds = boundsOf(shape.meshWorldCorners, shape.sweptDisks);
     if (bounds) {
       const { min, max } = bounds;
       for (const x of [min.x, max.x]) for (const y of [min.y, max.y]) for (const z of [min.z, max.z]) shape.points.push({ x, y, z });
@@ -837,6 +857,9 @@ export class GeometryReader {
   readRepresentation(rep: StepToken | undefined, frame: Frame, out: ShapeReading, opts: ReadShapeOptions = {}): void {
     const r = this.entity(rep);
     const items = r?.args[3]?.kind === "list" ? r.args[3].items : [];
+    // A readable mesh is a fallback representation, not a reason to mask an
+    // incomplete sibling. Keep a more specific refusal in either item order.
+    if (out.unread === MESH_GEOMETRY) out.unread = null;
     // A missing auxiliary Reference item is not a missing disk in the Body.
     const label = r?.args[1];
     const auxiliary = label?.kind === "string" && label.value.toLowerCase() === "reference";
@@ -851,6 +874,7 @@ export class GeometryReader {
       }
     }
     if (out.incompleteDisks) out.sweptDisks.length = 0;
+    if (out.meshes.length) out.unread ??= MESH_GEOMETRY;
   }
 
   /** One item of a body read on its own, as `readRepresentation` reads each (a piece of several, `pieceEvidence`). */
@@ -913,7 +937,7 @@ export class GeometryReader {
     const items = rep?.args[3];
     if (items?.kind !== "list" || !items.items.length || items.items.some(ref => !this.entity(ref))) return null;
     const target = this.operator(item.args[1]);
-    const determinant = dot(cross(target.x, target.y), target.z);
+    const determinant = frameDeterminant(target);
     if (!Number.isFinite(determinant) || determinant === 0) return null;
     return { op, dimensions, items: items.items, frame: compose(compose(frame, target), this.axis2(map.args[0])) };
   }
@@ -944,20 +968,41 @@ export class GeometryReader {
         if (profile.holes) out.holed = true;
         const base = profile.points.map((p) => apply(local, { x: p.x, y: p.y, z: 0 }));
         const along = rotate(local, mul(dir, length));
-        // A mapped item can scale the section: by one factor (a circle stays a circle, a rectangle a rectangle), or
-        // by different ones (a circle becomes an ellipse; a rectangle turned in its own plane becomes a rhombus, so its
-        // corners, not the flag, say whether it is still a rectangle).
-        const sx = Math.hypot(local.x.x, local.x.y, local.x.z), sy = Math.hypot(local.y.x, local.y.y, local.y.z);
-        const square = Math.abs(dot(local.x, local.y)) <= 1e-9 * sx * sy;
-        const even = square && Math.abs(sx - sy) <= 1e-9 * Math.max(sx, sy);
-        if (profile.circle && !even) out.unread ??= "a circle scaled unevenly (an ellipse)";
-        const circle = profile.circle && even ? { centre: apply(local, { x: profile.circle.cx, y: profile.circle.cy, z: 0 }), radius: profile.circle.r * sx } : null;
-        const rectangle = profile.rectangle && even ? { x: profile.rectangle.x * sx, y: profile.rectangle.y * sx } : null;
+        const centre = profile.circle ? apply(local, { x: profile.circle.cx, y: profile.circle.cy, z: 0 }) : undefined;
+        for (const p of base) out.points.push(p, add(p, along));
+        // A sampled circle can miss its extrema. Project each bounds axis onto the two
+        // transformed section axes to find the actual support points, including for mapped items.
+        if (profile.circle && centre && opts.boundsFrame) {
+          // Both axes already include the map scale. Use the original radius here.
+          const radius = profile.circle.r;
+          const f = opts.boundsFrame;
+          for (const axis of [IDENTITY.x, IDENTITY.y, IDENTITY.z, f.x, f.y, f.z]) {
+            const x = dot(axis, local.x), y = dot(axis, local.y);
+            const projection = Math.hypot(x, y);
+            if (!projection) continue;
+            const offset = mul(add(mul(local.x, x), mul(local.y, y)), radius / projection);
+            const high = add(centre, offset), low = add(centre, mul(offset, -1));
+            out.points.push(high, low, add(high, along), add(low, along));
+          }
+        }
+        let circle: ImportExtrusion["circle"];
+        if (profile.circle && centre) {
+          // Only the section plane must preserve circles. The extrusion depth may scale independently.
+          const xx = dot(local.x, local.x);
+          const tolerance = xx * 1e-9;
+          if (!(xx > 0 && Number.isFinite(xx) && Math.abs(dot(local.y, local.y) - xx) <= tolerance && Math.abs(dot(local.x, local.y)) <= tolerance)) {
+            out.unread ??= this.planeNormal(local) ? "a circle scaled unevenly (an ellipse)" : "a circle mapped to a degenerate section";
+            return;
+          }
+          circle = { centre, radius: profile.circle.r * Math.sqrt(xx) };
+        }
+        const rectangle = profile.rectangle && mappedRectangle(local, profile.rectangle);
         const extrusion: ImportExtrusion = {
           base,
           along,
           ...(circle ? { circle } : {}),
           ...(rectangle ? { rectangle } : {}),
+          ...(profile.rectangle && !rectangle ? { skewedRectangle: true as const } : {}),
           // Re-read only hollow members without curve sampling. A chorded
           // representation of an arc cannot prove the wall thickness.
           ...(member && profile.holes?.length === 1 && this.profile(e.args[0])?.holes?.length === 1 ? { polygonalVoid: true as const } : {}),
@@ -969,23 +1014,6 @@ export class GeometryReader {
           ...(length < 0 ? { negativeDepth: true as const } : {}),
         };
         out.extrusions.push(extrusion);
-        for (const p of base) out.points.push(p, add(p, along));
-        // A sampled circle can miss its extrema. Project each bounds axis onto the two
-        // transformed section axes to find the actual support points, including for mapped items.
-        if (extrusion.circle && opts.boundsFrame) {
-          const { centre, radius } = extrusion.circle;
-          const f = opts.boundsFrame;
-          // The section's own unit axes: the radius is already scaled.
-          const ux = norm(local.x), uy = norm(local.y);
-          for (const axis of [IDENTITY.x, IDENTITY.y, IDENTITY.z, norm(f.x), norm(f.y), norm(f.z)]) {
-            const x = dot(axis, ux), y = dot(axis, uy);
-            const projection = Math.hypot(x, y);
-            if (!projection) continue;
-            const offset = mul(add(mul(ux, x), mul(uy, y)), radius / projection);
-            const high = add(centre, offset), low = add(centre, mul(offset, -1));
-            out.points.push(high, low, add(high, along), add(low, along));
-          }
-        }
         return;
       }
       case "IFCSWEPTDISKSOLID":
@@ -1080,6 +1108,8 @@ export class GeometryReader {
         if (first.topCut || top) out.topCut = true;
         if (first.footCut || foot || trimmed?.footCuts) out.footCut = true;
         out.sweptDisks.push(...first.sweptDisks);
+        out.meshes.push(...first.meshes);
+        out.meshWorldCorners.push(...first.meshWorldCorners);
         // A boolean operand is not a measured directrix of the resulting solid.
         if (first.incompleteDisks || (cuts && first.sweptDisks.length)) out.incompleteDisks = true;
         if (first.unread) out.unread ??= first.unread;
@@ -1090,7 +1120,7 @@ export class GeometryReader {
         const mapped = this.mappedBody(e, frame);
         if (!mapped) return this.incompleteBody(out);
         const { op, dimensions, items, frame: placed } = mapped;
-        // Every map must preserve a circular section, including maps nested inside another.
+        // Even if a nested map cancels the distortion, each disk mapping must preserve a circular section.
         const uniform = uniformDiskMap && op.args.slice(dimensions + 2)
           .every((k) => k.kind === "null" || this.num(k) === (this.num(op.args[3]) ?? 1));
         for (const item of items) this.item(item, placed, out, depth + 1, opts, uniform);
@@ -1104,23 +1134,23 @@ export class GeometryReader {
         return;
       }
       case "IFCTRIANGULATEDFACESET":
-      case "IFCPOLYGONALFACESET": {
-        // Revit's IFC4 Reference View writes every body so: a closed set that is one prism reads as one, as a brep does.
-        const faces = opts.meshPrisms || opts.meshPrismsAlong || opts.explainFaces ? this.faceSetFaces(e, frame) : null;
-        const prism = faces !== null ? this.fitFaces(faces, opts) : null;
-        if (prism && typeof prism !== "string") {
-          this.pushPrism(prism, out);
-          return;
+      case "IFCPOLYGONALFACESET":
+      case "IFCTRIANGULATEDIRREGULARNETWORK": {
+        // Only a proven solid may substitute for its faces. Terrain and every
+        // other mesh retain the indexed geometry in the same placement frame.
+        if (!opts.preserveFaceSets && e.type !== "IFCTRIANGULATEDIRREGULARNETWORK" && (opts.meshPrisms || opts.meshPrismsAlong)) {
+          const faces = this.faceSetFaces(e, frame);
+          const prism = this.fitFaces(faces, opts);
+          if (typeof prism !== "string") {
+            this.pushPrism(prism, out);
+            return;
+          }
+          if (opts.explainFaces) out.facesWhy ??= roomFacesWhy(faces, prism);
         }
-        if (opts.explainFaces && faces !== null) out.facesWhy ??= roomFacesWhy(faces, prism ?? "");
-        const list = this.entity(e.args[0]);
-        const coords = list?.args[0]?.kind === "list" ? list.args[0].items : [];
-        for (const c of coords) {
-          if (c.kind !== "list") continue;
-          const [x, y, z] = c.items.map((i) => (this.num(i) ?? 0) * this.scale);
-          out.points.push(apply(frame, { x: x ?? 0, y: y ?? 0, z: z ?? 0 }));
-        }
-        out.unread ??= "a mesh";
+        const mesh = readIndexedMesh(this.file, e, this.scale, frame, out.meshWorldCorners,
+          () => this.indexedFaces(e, MESH_MAX_PIECES, MESH_FILE_LIMITS.triangles * 3));
+        if (mesh) out.meshes.push(mesh);
+        else out.unread ??= out.facesWhy ?? "an incomplete mesh";
         return;
       }
       case "IFCFACETEDBREP": {
@@ -1134,7 +1164,7 @@ export class GeometryReader {
         // Failing those, the shared path: its faces, triangles put back together (`fitFaces`).
         if (typeof prism === "string" && faces !== null) {
           const again = this.fitFaces(room ?? faces, opts);
-          if (again && typeof again !== "string") prism = again;
+          if (typeof again !== "string") prism = again;
         } else if (prism && typeof prism !== "string" && opts.memberSections) prism = roundMemberPrism(prism);
         // A brep says its shell is closed; a room's faces must show it, and enclose the prism's volume (`roomPrismProblem`).
         if (prism && typeof prism !== "string" && room !== null) prism = roomPrismProblem(room, prism) ?? prism;
@@ -1143,8 +1173,10 @@ export class GeometryReader {
           return;
         }
         if (room !== null) out.facesWhy ??= roomFacesWhy(room, prism ?? "");
-        this.brepPoints(e.args[0], frame, out);
-        out.unread ??= "a mesh";
+        const mesh = readFacetedBrep(this.file, e, this.scale, frame, out.meshWorldCorners);
+        if (mesh) out.meshes.push(mesh);
+        else this.brepPoints(e.args[0], frame, out);
+        if (!mesh) out.unread ??= out.facesWhy ?? "an incomplete mesh";
         return;
       }
       // Sets of faces, open or closed (Revit writes many door and window families this way): their corners, like a brep's.
@@ -1161,9 +1193,31 @@ export class GeometryReader {
           return;
         }
         if (opts.explainFaces) out.facesWhy ??= faces !== null ? roomFacesWhy(faces, prism ?? "") : ROOM_SEPARATE_SOLIDS;
-        for (const set of sets) this.brepPoints(set, frame, out);
-        // Several sets: several solids (a joist's chords and webs), none of them the whole member.
-        out.unread ??= sets.length > 1 ? SEPARATE_SOLIDS : "a mesh";
+        const mesh = readShellBasedSurfaceModel(this.file, e, this.scale, frame, out.meshWorldCorners);
+        if (mesh) out.meshes.push(mesh);
+        else for (const set of sets) this.brepPoints(set, frame, out);
+        // A mesh of separate solids cannot stand in for one structural member.
+        if (!mesh) out.unread ??= out.facesWhy ?? "an incomplete mesh";
+        else if (sets.length > 1) out.unread ??= out.facesWhy ?? SEPARATE_SOLIDS;
+        return;
+      }
+      case "IFCSECTIONEDSOLIDHORIZONTAL": {
+        const mesh = readSectionedSolidHorizontal(this, e, frame, out.meshWorldCorners);
+        if (mesh) {
+          out.meshes.push(mesh);
+        } else {
+          out.unread ??= "a sectionedsolidhorizontal shape";
+        }
+        return;
+      }
+      case "IFCFIXEDREFERENCESWEPTAREASOLID":
+      case "IFCDIRECTRIXDERIVEDREFERENCESWEPTAREASOLID": {
+        const mesh = readDirectrixSweptAreaSolid(this, e, frame, out.meshWorldCorners);
+        if (mesh) {
+          out.meshes.push(mesh);
+        } else {
+          out.unread ??= `a ${e.type.replace(/^IFC/, "").toLowerCase()} shape`;
+        }
         return;
       }
       default:
@@ -1375,7 +1429,7 @@ export class GeometryReader {
         if (refs.length < 3) return "a face that couldn't be read";
         const pts: ImportPoint[] = [];
         for (const r of refs) {
-          const q = this.point(r);
+          const q = shellPoint(this.file, r, this.scale);
           if (!q) return "a face that couldn't be read";
           pts.push(apply(frame, q));
         }
@@ -1417,7 +1471,7 @@ export class GeometryReader {
     const faceRefs = triangles ? (e.args[3]?.kind === "list" ? e.args[3].items : []) : e.args[2]?.kind === "list" ? e.args[2].items : [];
     if (faceRefs.length === 0) return "no faces";
     if (faceRefs.length > maxFaces) return overLimit(faceRefs.length, "faces", maxFaces, "read as faces");
-    if (this.lastFaces?.source !== e) this.lastFaces = new IndexedFaces(this, this.scale, e, faceRefs, triangles);
+    if (this.lastFaces?.source !== e) this.lastFaces = new IndexedFaces(this, e, faceRefs, triangles);
     return this.lastFaces.read(maxCorners);
   }
 
@@ -1443,10 +1497,10 @@ export class GeometryReader {
    * Closed faces read as one prism, as `meshPrisms` or `meshPrismsAlong` ask: as they are, and failing that with
    * neighbouring faces in one plane put together (`mergeCoplanar`: a triangulated solid's triangles back into its
    * faces). A member may also be a faceted round bar.
-   * Null when neither is asked for; else, in words, why not.
+   * The caller selects a fitting mode. A failed fit returns its reason.
    */
-  private fitFaces(faces: readonly MeshFace[] | string, opts: ReadShapeOptions, shellCuts?: () => ImportExtrusion | null): ImportExtrusion | string | null {
-    if (!opts.meshPrisms && !opts.meshPrismsAlong) return null;
+  private fitFaces(faces: readonly MeshFace[] | string, opts: ReadShapeOptions, shellCuts?: () => ImportExtrusion | null): ImportExtrusion | string {
+    // Return an unreadable face description unchanged.
     if (typeof faces === "string") return faces;
     const corners = faces.reduce((n, f) => n + f.loops.reduce((m, loop) => m + loop.length, 0), 0);
     if (corners > MESH_MAX_CORNERS) return overLimit(corners, "face corners", MESH_MAX_CORNERS, "read as one prism");
@@ -1495,7 +1549,7 @@ export class GeometryReader {
       for (const bound of bounds.items) {
         const loop = this.entity(this.entity(bound)?.args[0]);
         const refs = loop?.type === "IFCPOLYLOOP" && loop.args[0]?.kind === "list" ? loop.args[0].items : [];
-        const pts = refs.map((r) => this.point(r));
+        const pts = refs.map((r) => shellPoint(this.file, r, this.scale));
         if (pts.length < 3 || pts.some((p) => !p)) return null;
         loops.push(pts.map((p) => apply(frame, p as ImportPoint)));
       }
@@ -1581,7 +1635,7 @@ export class GeometryReader {
         const b = this.entity(bound);
         const loop = this.entity(b?.args[0]);
         const refs = loop?.type === "IFCPOLYLOOP" && loop.args[0]?.kind === "list" ? loop.args[0].items : [];
-        const pts = refs.map((r) => this.point(r));
+        const pts = refs.map((r) => shellPoint(this.file, r, this.scale));
         if (pts.length < 3 || pts.some((p) => !p)) return "a face that couldn't be read";
         const placed = pts.map((p) => apply(frame, p as ImportPoint));
         const sense = b?.args[1]?.kind === "enum" && b.args[1].value === "F" ? -1 : 1;
@@ -1610,6 +1664,7 @@ export class GeometryReader {
   private brepPoints(shellRef: StepToken | undefined, frame: Frame, out: ShapeReading): void {
     const shell = this.entity(shellRef);
     const faces = shell?.args[0]?.kind === "list" ? shell.args[0].items : [];
+    const start = out.points.length;
     for (const f of faces) {
       const face = this.entity(f);
       const bounds = face?.args[0]?.kind === "list" ? face.args[0].items : [];
@@ -1617,8 +1672,12 @@ export class GeometryReader {
         const loop = this.entity(this.entity(b)?.args[0]);
         const pts = loop?.args[0]?.kind === "list" ? loop.args[0].items : [];
         for (const p of pts) {
-          const q = this.point(p);
-          if (q) out.points.push(apply(frame, q));
+          const q = shellPoint(this.file, p, this.scale);
+          if (!q) {
+            out.points.length = start;
+            return;
+          }
+          out.points.push(apply(frame, q));
         }
       }
     }
@@ -1644,12 +1703,17 @@ export class GeometryReader {
     return { o, x: mul(x, k), y: mul(y, k2), z: mul(z, k3) };
   }
 
+  sectionArc(a: ImportPoint, mid: ImportPoint, b: ImportPoint): ImportPoint[] | null {
+    const arc = sampleArc3Points(a, mid, b, 48);
+    return arc?.sweepRad ? arc.points : null;
+  }
+
   /**
    * A profile in its own plane: points (closed, in order), and whether it is a rectangle or a circle. `holes`: the
    * outlines cut through it, when every one was read. `outerBound`: the points are only the profile's outer bound (a
    * hollow section, a rounded rectangle, a rolled shape as its box).
    */
-  profile(t: StepToken | undefined, arcs = false, memberSection = false): { points: { x: number; y: number }[]; rectangle?: { x: number; y: number }; circle?: { cx: number; cy: number; r: number }; holes?: { x: number; y: number }[][]; outerBound?: true; unread?: string } | null {
+  profile(t: StepToken | undefined, arcs = false, memberSection = false): { points: { x: number; y: number }[]; rectangle?: RectangleProfile; circle?: { cx: number; cy: number; r: number }; holes?: { x: number; y: number }[][]; outerBound?: true; unread?: string } | null {
     const e = this.entity(t);
     if (!e) return null;
     const pos = this.axis2(e.args[2]);
@@ -1657,7 +1721,7 @@ export class GeometryReader {
       const p = apply(pos, { x, y, z: 0 });
       return { x: p.x, y: p.y };
     };
-    const rect = (xd: number, yd: number) => ({ points: [at(-xd / 2, -yd / 2), at(xd / 2, -yd / 2), at(xd / 2, yd / 2), at(-xd / 2, yd / 2)], rectangle: { x: xd, y: yd } });
+    const rect = (xd: number, yd: number) => ({ points: [at(-xd / 2, -yd / 2), at(xd / 2, -yd / 2), at(xd / 2, yd / 2), at(-xd / 2, yd / 2)], rectangle: { x: xd, y: yd, position: pos } });
     switch (e.type) {
       case "IFCRECTANGLEPROFILEDEF": {
         const a = (this.num(e.args[3]) ?? 0) * this.scale;
@@ -2385,36 +2449,14 @@ function segmentsClose(curve: ReadEntity | null): boolean {
   return start?.kind === "number" && end?.kind === "number" && start.value === end.value;
 }
 
-/** One complete, 1-based segment. Never skip an unreadable index and join its neighbours. */
-function indexedRun(segment: StepToken, count: number): number[] | null {
-  if (segment.kind !== "typed" || segment.value.kind !== "list") return null;
-  const items = segment.value.items;
-  if (segment.type === "IFCLINEINDEX") {
-    if (items.length < 2) return null;
-  } else if (segment.type !== "IFCARCINDEX" || items.length !== 3) return null;
-  const run: number[] = [];
-  for (const item of items) {
-    if (item.kind !== "number" || !Number.isInteger(item.value) || item.value < 1 || item.value > count) return null;
-    run.push(item.value);
-  }
-  return run;
-}
-
 /**
  * The points (1-based) an IfcIndexedPolyCurve's straight segments run through, in order, the closing point left off.
  * Null when the segments don't run on from one another as one line through each point once, or name a point that
  * isn't there: the points as stored are then not the outline.
  */
 function indexedPath(segments: readonly StepToken[], count: number): number[] | null {
-  const path: number[] = [];
-  for (const segment of segments) {
-    if (segment.kind !== "typed" || segment.type !== "IFCLINEINDEX") return null;
-    const run = indexedRun(segment, count);
-    if (!run) return null;
-    if (path.length === 0) path.push(...run);
-    else if (run[0] === path[path.length - 1]) path.push(...run.slice(1));
-    else return null;
-  }
+  const path = indexedLinePath(segments, count);
+  if (!path) return null;
   if (path.length > 1 && path[0] === path[path.length - 1]) path.pop();
   return new Set(path).size === path.length ? path : null;
 }
@@ -2440,7 +2482,12 @@ export function boundsOf(points: readonly ImportPoint[], disks?: readonly Import
  * its own axes (`apply` undone; a frame's axes are unit vectors at right
  * angles). One pass and no second list of points, since a mesh has many.
  */
-export function boundsIn(frame: Frame, points: readonly ImportPoint[], disks?: readonly ImportSweptDisk[]): { min: ImportPoint; max: ImportPoint } | null {
+export function boundsIn(
+  frame: Frame,
+  points: readonly ImportPoint[],
+  disks?: readonly ImportSweptDisk[],
+  meshes?: readonly ImportIndexedMesh[],
+): { min: ImportPoint; max: ImportPoint } | null {
   const { o, x: ax, y: ay, z: az } = frame;
   // Rotating opposite corners of a world box can collapse an entire local axis.
   // Rotate each path into the product frame before finding its extrema instead.
@@ -2451,13 +2498,13 @@ export function boundsIn(frame: Frame, points: readonly ImportPoint[], disks?: r
       return { x: dot(ax, d), y: dot(ay, d), z: dot(az, d) };
     }),
   }))) : null;
-  if (points.length === 0) return box;
+  if (points.length === 0 && !meshes?.length) return box;
   const min = box ? { ...box.min } : { x: Infinity, y: Infinity, z: Infinity };
   const max = box ? { ...box.max } : { x: -Infinity, y: -Infinity, z: -Infinity };
-  for (const p of points) {
-    const dx = p.x - o.x;
-    const dy = p.y - o.y;
-    const dz = p.z - o.z;
+  const include = (px: number, py: number, pz: number) => {
+    const dx = px - o.x;
+    const dy = py - o.y;
+    const dz = pz - o.z;
     const x = ax.x * dx + ax.y * dy + ax.z * dz;
     const y = ay.x * dx + ay.y * dy + ay.z * dz;
     const z = az.x * dx + az.y * dy + az.z * dz;
@@ -2467,6 +2514,12 @@ export function boundsIn(frame: Frame, points: readonly ImportPoint[], disks?: r
     max.x = Math.max(max.x, x);
     max.y = Math.max(max.y, y);
     max.z = Math.max(max.z, z);
+  };
+  for (const p of points) include(p.x, p.y, p.z);
+  if (meshes) {
+    for (const { positionsMm: p } of meshes) {
+      for (let i = 0; i + 2 < p.length; i += 3) include(geometryAt(p, i), geometryAt(p, i + 1), geometryAt(p, i + 2));
+    }
   }
-  return { min, max };
+  return Number.isFinite(min.x) ? { min, max } : null;
 }
