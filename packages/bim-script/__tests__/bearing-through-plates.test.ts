@@ -218,10 +218,10 @@ describe("a rafter or beam on a stud wall's plates", () => {
   });
 });
 
-/** Double 2x4 plates, unless said otherwise, on studs centred at `studs` (inches), each `[x, inches short of the plate]`. */
-function plateOn(ctx: ScriptContext, l: Levels, studs: readonly (readonly [number, number?])[], plates = 2): void {
+/** Double 2x4 plates, unless said otherwise, on studs centred at `studs` (inches), each `[x, inches short of the plate, separation group]`. */
+function plateOn(ctx: ScriptContext, l: Levels, studs: readonly (readonly [number, number?, string?])[], plates = 2): void {
   for (let k = 0; k < plates; k++) building.beam(ctx, { level: l.l2, from: { x: inch(-1), y: inch(1.75) }, to: { x: inch(121), y: inch(1.75) }, width: inch(3.5), depth: inch(1.5), baseOffset: inch(-1.5 * k), mark: `PL-${k}`, values: wood });
-  for (const [x, short = 0] of studs) building.column(ctx, { level: l.l1, at: { x: inch(x), y: inch(1.75) }, width: inch(1.5), depth: inch(3.5), height: inch(PLATE_TOP - 1.5 * plates - short), columnMaterial: "wood", mark: `ST-${x}`, values: wood });
+  for (const [x, short = 0, group] of studs) building.column(ctx, { level: l.l1, at: { x: inch(x), y: inch(1.75) }, width: inch(1.5), depth: inch(3.5), height: inch(PLATE_TOP - 1.5 * plates - short), columnMaterial: "wood", mark: `ST-${x}`, values: group ? { ...wood, "struct.separation_group": group } : wood });
 }
 
 /** S-535's two ends: squarely on the plate, and past it with the slope lifting it to the plate's inner edge. */
@@ -235,6 +235,30 @@ describe.each(ENDS)("what carries the plate under a rafter end %s", (_, y, gap, 
     expect(says("RF-1")).toEqual([]);
     expect(notes("PL-0")).toEqual([]);
     expect(carriedBy("RF-1")).toBeNull();
+  });
+
+  it("warns when the left stud is demolished before the right stud stands", async () => {
+    const { says, notes } = await frame((ctx, l) => {
+      plateOn(ctx, l, [[28], [44]]);
+      rafter(ctx, l);
+      building.setPhases(ctx, ctx.model.ofKind("beam").map((beam) => beam.id), { created: "phase-existing" });
+      for (const stud of ctx.model.ofKind("column")) {
+        building.setPhases(ctx, [stud.id], stud.values?.mark === "ST-28" ? { created: "phase-existing", demolished: "phase-new" } : { created: "phase-new" });
+      }
+    });
+    expect(says("RF-1")).toEqual([expect.stringContaining("warning struct.beam_end_unsupported")]);
+    expect(notes("PL-0")).toEqual([]);
+  });
+
+  it("does not use a neutral plate to pair studs in separate structures", async () => {
+    const { says } = await frame((ctx, l) => { plateOn(ctx, l, [[28, 0, "A"], [44, 0, "B"]]); rafter(ctx, l); });
+    expect(says("RF-1")).toEqual([expect.stringContaining("warning struct.beam_end_unsupported")]);
+  });
+
+  it("measures the compatible pair even with a nearer stud in another structure", async () => {
+    const { says, notes } = await frame((ctx, l) => { plateOn(ctx, l, [[20, 0, "A"], [28, 0, "B"], [44, 0, "A"]]); rafter(ctx, l); });
+    expect(says("RF-1")).toEqual([]);
+    expect(notes("PL-0")).toEqual([expect.stringContaining("between supports up to 2'-0\" apart")]);
   });
 
   it("names the plate and the stud when that stud is 1/4 in. short, though its neighbours carry the plate", async () => {

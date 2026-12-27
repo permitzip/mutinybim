@@ -854,6 +854,15 @@ function runBeamEndUnsupported(ctx: RuleContext, el: BimElement): void {
   const supported = measured.ends.some(({ support }) => support.kind === "seat" || support.kind === "framed" || support.kind === "plate" || support.kind === "connected");
   const cantilever = textOf(ctx, el, "struct.boundary_condition") === "Cantilever" && supported;
   for (const { end, support, plate, at } of measured.ends) {
+    if (plate?.support.kind === "incompatible" && !cantilever) {
+      const { left, right } = plate.support;
+      ctx.emit({
+        rule: BEAM_END_UNSUPPORTED_RULE_ID, severity: "warning", elementIds: [el.id, plate.id, left, right], at, subject: end,
+        message: clip(`${name}'s ${end} rests on ${nameOf(ctx, plate.id)}, but no pair of supports stands together in the same phase and structure`),
+        fix: { tool: "bim_run_script", hint: "check the supports' construction and demolition phases and separation groups" },
+      });
+      continue;
+    }
     if (plate?.support.kind === "loose" && !cantilever) {
       const { carriedBy } = plate.support;
       const on = nameOf(ctx, plate.id);

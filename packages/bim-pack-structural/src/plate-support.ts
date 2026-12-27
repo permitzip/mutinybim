@@ -3,7 +3,7 @@ import type { BimElement, ModelState } from "@permitzip/bim-kernel/types";
 import { growAabb, type BodyRecord, type Convex, type RuleContext } from "@permitzip/bim-pack/runtime";
 import { CONTACT_MM, NEAR_MISS_MM } from "./load-path";
 import { memberMaterial } from "./member-material";
-import { extendChain, type SupportChain } from "./support-chain";
+import { chainsCoexist, extendChain, type SupportChain } from "./support-chain";
 
 /**
  * What carries a wall plate where a beam end rests on it: the stud under the end, or the supports on both sides of it.
@@ -27,6 +27,8 @@ export type PlateSupport =
   | { readonly kind: "gap"; readonly plateId: string; readonly belowId: string; readonly gapMm: number }
   /** Carried on both sides of the end, this far apart, through this many plates. */
   | { readonly kind: "between"; readonly spacingMm: number; readonly plates: number }
+  /** Both sides have candidates but no pair stands together in one structure. */
+  | { readonly kind: "incompatible"; readonly left: string; readonly right: string }
   /** Nothing carries it on one side, or on either (`carriedBy` null). */
   | { readonly kind: "loose"; readonly carriedBy: string | null }
   /** It rests on a structural part, which never counts as a support, or its body can't be read. */
@@ -66,6 +68,7 @@ export function plateOf(model: Pick<ModelState, "elements">, el: BimElement | un
 }
 
 interface Below {
+  readonly chain: SupportChain;
   readonly id: string;
   readonly kind: BimElement["kind"];
   readonly topMm: number;
@@ -135,7 +138,7 @@ function readStack(ctx: RuleContext, top: PlateBody, root: SupportChain): Stack 
         }
         const next = extendChain(ctx.model, el.id, chain);
         if (!next) continue;
-        const item: Below = { id: el.id, kind: el.kind, topMm, at: [lo, hi], centre: (at[0] + at[1]) / 2 };
+        const item: Below = { chain: next, id: el.id, kind: el.kind, topMm, at: [lo, hi], centre: (at[0] + at[1]) / 2 };
         below.push(item);
         if (!touches) continue;
         const lower = plateOf(ctx.model, el, near);
@@ -180,13 +183,30 @@ export function plateSupportAt(ctx: RuleContext, beamId: string, plate: PlateBod
   }
   if (gap) return gap;
 
-  let left: Below | null = null;
-  let right: Below | null = null;
+  // Keep the nearest bearing per distinct chain on each side. A closer
+  // stud in a different phase or structure must not mask a viable pair.
+  const left = new Map<string, Below>();
+  const right = new Map<string, Below>();
   for (const c of stack.carriers) {
-    if (c.at[1] <= band[0] && c.at[1] > band[0] - PLATE_REACH_MM && (!left || c.at[1] > left.at[1])) left = c;
-    if (c.at[0] >= band[1] && c.at[0] < band[1] + PLATE_REACH_MM && (!right || c.at[0] < right.at[0])) right = c;
+    const key = c.chain.key;
+    if (c.at[1] <= band[0] && c.at[1] > band[0] - PLATE_REACH_MM && c.at[1] > (left.get(key)?.at[1] ?? -Infinity)) left.set(key, c);
+    if (c.at[0] >= band[1] && c.at[0] < band[1] + PLATE_REACH_MM && c.at[0] < (right.get(key)?.at[0] ?? Infinity)) right.set(key, c);
   }
-  // A long wall or header has its near edge as its place, a stud its middle.
-  if (left && right) return { kind: "between", plates, spacingMm: (right.kind === "column" ? right.centre : right.at[0]) - (left.kind === "column" ? left.centre : left.at[1]) };
-  return { kind: "loose", carriedBy: (left ?? right)?.id ?? null };
+  const nearestLeft = [...left.values()].sort((a, b) => b.at[1] - a.at[1]);
+  const nearestRight = [...right.values()].sort((a, b) => a.at[0] - b.at[0]);
+  let span = Infinity;
+  let spacingMm = 0;
+  for (const a of nearestLeft) for (const b of nearestRight) {
+    const distance = b.at[0] - a.at[1];
+    if (distance >= span) break;
+    if (!chainsCoexist(ctx.model, a.chain, b.chain)) continue;
+    span = distance;
+    // A long wall or header has its near edge as its place, a stud its middle.
+    spacingMm = (b.kind === "column" ? b.centre : b.at[0]) - (a.kind === "column" ? a.centre : a.at[1]);
+    break;
+  }
+  if (Number.isFinite(span)) return { kind: "between", plates, spacingMm };
+  const a = nearestLeft[0], b = nearestRight[0];
+  if (a && b) return { kind: "incompatible", left: a.id, right: b.id };
+  return { kind: "loose", carriedBy: (a ?? b)?.id ?? null };
 }
