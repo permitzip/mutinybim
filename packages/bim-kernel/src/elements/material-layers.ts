@@ -84,9 +84,20 @@ export const LAYER_TOLERANCE_MM = 10;
 /** …or this share of its thickness, whichever is more. */
 export const LAYER_TOLERANCE_SHARE = 0.02;
 
+const MICRONS_PER_MM = 1000;
+/** Convert only when the input round-trips, so a finer measurement stays finer. */
+function wholeMicrons(mm: number): number | null {
+  const n = Math.round(mm * MICRONS_PER_MM);
+  return Number.isSafeInteger(n) && n / MICRONS_PER_MM === mm ? n : null;
+}
+
 /** How far an element's layers may be from its body: 10 mm, or 2 % of its thickness when that is more. */
 export function layerToleranceMm(thicknessMm: number): number {
-  return Math.max(LAYER_TOLERANCE_MM, LAYER_TOLERANCE_SHARE * Math.abs(thicknessMm));
+  // Use the same grid as the difference. 502.65 * 0.02 rounds just below
+  // 10.053 mm. Dividing 502650 by 50000 rounds once, to the exact limit.
+  const body = Math.abs(thicknessMm);
+  const microns = wholeMicrons(body);
+  return Math.max(LAYER_TOLERANCE_MM, microns === null ? body * LAYER_TOLERANCE_SHARE : microns / (MICRONS_PER_MM / LAYER_TOLERANCE_SHARE));
 }
 
 /** An element's layer total beside the thickness of its body, mm. */
@@ -105,15 +116,15 @@ export interface LayerFit {
 /** Sum and subtract in whole micrometres only when every input round-trips.
  * This keeps decimal layers exactly on either limit without rounding a finer measurement into range. */
 function layerFitOnGrid(layers: readonly { readonly thicknessMm: number }[], bodyMm: number) {
-  const body = Math.round(bodyMm * 1000);
-  if (!Number.isSafeInteger(body) || body / 1000 !== bodyMm) return null;
+  const body = wholeMicrons(bodyMm);
+  if (body === null) return null;
   let total = 0;
   for (const { thicknessMm } of layers) {
-    const width = Math.round(thicknessMm * 1000);
-    if (width / 1000 !== thicknessMm || !Number.isSafeInteger(total + width)) return null;
+    const width = wholeMicrons(thicknessMm);
+    if (width === null || !Number.isSafeInteger(total + width)) return null;
     total += width;
   }
-  return { layersMm: total / 1000, differenceMm: (total - body) / 1000 };
+  return { layersMm: total / MICRONS_PER_MM, differenceMm: (total - body) / MICRONS_PER_MM };
 }
 
 /** What layers add up to, and that less a body's thickness, mm. Compare `differenceMm` with `layerToleranceMm`: a plain sum can land just past a limit the layers are exactly on. */
