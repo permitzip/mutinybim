@@ -443,6 +443,12 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(labels).not.toContain("WC-1");
     expect(run.model.elements["sheet-g059-receiving-hall"]).toEqual(hall);
     expect(ofKind(run.model, "sheet").filter((s) => field(s, "number") === "G-059")).toHaveLength(1);
+    // The same run regrades one saved member natively and keeps the held leg under its ID.
+    const grade = "asset-candidate:sample-growing-hall-member-grade", leg = "asset-candidate:sample-growing-hall-member-leg";
+    expect(run.preview?.report).toEqual(expect.arrayContaining([expect.objectContaining({ label: "Native regeneration",
+      value: expect.objectContaining({ regenerated: [grade], retained: expect.arrayContaining([leg]) }) })]));
+    expect(run.model.elements[grade]).toMatchObject({ kind: "part" });
+    expect(run.model.elements[leg]).toMatchObject({ kind: "part" });
   }, 120_000);
 
   it("standby-sources declares a generic inverter without inventing any connected load", async () => {
