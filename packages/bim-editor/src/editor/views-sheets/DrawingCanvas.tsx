@@ -2112,7 +2112,7 @@ export function DrawingCanvas({ target, model, shapes, modelCoverage = 'visible-
       if (block && item) {
         const nextOrigin = { x: block.origin.x + dx, y: block.origin.y + dy }
         const movedBlock: TextBlock = { ...block, origin: nextOrigin }
-        const nextLeaders = noteLeadersAfterMove(item, movedBlock, toPaperPoint, toStored)
+        const nextLeaders = noteLeadersAfterMove(noteIn2dView(model, annotatedView, item), movedBlock, toPaperPoint, toStored)
         const hasLeaders = nextLeaders.length > 0
         send(
           {

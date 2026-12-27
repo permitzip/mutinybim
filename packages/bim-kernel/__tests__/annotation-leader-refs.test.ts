@@ -17,6 +17,9 @@ import {
   modifyCommand,
   noteContentFingerprint,
   noteIn2dView,
+  noteAutoShoulderPaper,
+  noteLeadersAfterMove,
+  layoutNote,
   resolveReference,
   sheetAnnotationReferenceProblems,
   UNRESOLVED_LEADER_COLOR,
@@ -75,6 +78,28 @@ describe("authoring", () => {
     const drawn = noteIn2dView(m.head, view(m.head), item(m.head, "N"));
     expect(leadersOf(drawn.note)[0]?.to).toEqual(P(1300));
     expect(marks(m.head)).toHaveLength(0);
+  });
+
+  it.each([[1000, 4000], [4000, 1000]])("keeps the preview shoulder after the target moves from %i to %i and the note is nudged", (before, after) => {
+    const m = detail();
+    m.ok({ type: "update_drawing_item", itemId: "A", points: [P(0), P(before)] });
+    const ref = { elementId: "A", anchor: "end" };
+    m.ok(NOTE("N", [{ to: P(before), elbow: P(1900, 1500), ref }]));
+    m.ok({ type: "update_drawing_item", itemId: "A", points: [P(0), P(after)] });
+    expect(first(m.head, "N")?.to).toEqual(P(before));
+    const drawn = noteIn2dView(m.head, view(m.head), item(m.head, "N"));
+    const paper = (p: Vec2) => P(p.x / 8, p.y / 8);
+    const stored = (p: Vec2) => P(p.x * 8, p.y * 8);
+    const at = P(2016, 1500);
+    const layout = layoutNote([{ runs: [{ text: "SEAL" }] }], { width: 40, height: null, size: 2.5 });
+    const block = { itemId: drawn.id, origin: paper(at), rotation: 0, layout };
+    const preview = noteAutoShoulderPaper(block, paper(P(after)));
+    const leaders = noteLeadersAfterMove(drawn, block, paper, stored);
+    m.ok({ type: "move_text_note", itemId: "N", at, leaders });
+    const saved = first(JSON.parse(JSON.stringify(m.head)), "N");
+    expect(saved).toMatchObject({ ref, to: P(after) });
+    expect(saved?.elbow?.x).toBeCloseTo(stored(preview).x, 3);
+    expect(saved?.elbow?.y).toBeCloseTo(stored(preview).y, 3);
   });
 
   it.each([
