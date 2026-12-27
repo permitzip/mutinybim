@@ -95,6 +95,13 @@ describe("what holds the limit in", () => {
     ["a marker close by", () => { const sprite = new THREE.Sprite(); sprite.position.set(0, 0, 59.2); return sprite; }],
     ["a line that runs past the camera", () => new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0.1, 0.1, -800), new THREE.Vector3(0.1, 0.1, 800)]), new THREE.LineBasicMaterial())],
     ["a dot", () => new THREE.Points(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 59.5)]), new THREE.PointsMaterial())],
+    ["a placed piece of a solid batch", () => {
+      const batch = new THREE.BatchedMesh(2, 24, 36, plain);
+      const shape = batch.addGeometry(new THREE.BoxGeometry(1, 1, 1));
+      batch.setMatrixAt(batch.addInstance(shape), new THREE.Matrix4().makeTranslation(0, 0, -59));
+      batch.setMatrixAt(batch.addInstance(shape), new THREE.Matrix4().makeTranslation(0, 0, 59));
+      return batch;
+    }],
     ["one tree of many", () => {
       const trees = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), plain, 2);
       trees.setMatrixAt(0, new THREE.Matrix4().makeTranslation(0, 0, -40));

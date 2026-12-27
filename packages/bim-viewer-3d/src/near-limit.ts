@@ -25,7 +25,9 @@ const bounds = new THREE.Box3();
 /** The box around what `object` itself draws, in its own coordinates. Null when it draws nothing. */
 function ownBox(object: THREE.Object3D): THREE.Box3 | null {
   if (!isMesh(object) && !isLine(object) && !isPoints(object)) return null;
-  const shape = isInstancedMesh(object) ? object : object.geometry;
+  // A batch, like an instanced mesh, places its pieces with separate transforms.
+  // Its geometry alone bounds the source shapes before they were placed.
+  const shape = isInstancedMesh(object) || object instanceof THREE.BatchedMesh ? object : object.geometry;
   if (!shape.boundingBox) shape.computeBoundingBox();
   const box = shape.boundingBox;
   return box && !box.isEmpty() ? box : null;
