@@ -4,6 +4,17 @@ import { globalIdOf, readRunFittings, type IfcRunFittingsRead } from "./ifc-read
 import { ScriptReadError, sliceHoldsAll } from "./slice";
 import { onWorking, sliceOf } from "./working";
 
+export interface IfcProfileRunRead {
+  readonly runId: string;
+  readonly ifcGlobalId: string | null;
+  readonly systemId: string;
+  readonly widthMm: number;
+  readonly heightMm: number;
+  readonly openWallMm: number | null;
+  readonly start: { readonly x: number; readonly y: number; readonly z: number };
+  readonly end: { readonly x: number; readonly y: number; readonly z: number };
+}
+
 export type { IfcRunFitting, IfcRunFittingsRead } from "./ifc-reads";
 
 /**
@@ -254,6 +265,17 @@ export const ifc = {
         }];
       })
       .sort((a, b) => a.elementId.localeCompare(b.elementId)));
+  },
+
+  /** Read a native rectangular profile's section and full axis in mm, including the part trimmed at a bend. */
+  profileRun(ctx: ScriptContext, runId: string): IfcProfileRunRead | null {
+    const run = elementOf(ctx, "ifc.profileRun", runId);
+    if (run.kind !== "run_segment" || run.domain !== "profile" || run.size.shape !== "rect") return null;
+    return {
+      runId, ifcGlobalId: globalIdOf(run), systemId: run.systemId,
+      widthMm: run.size.width, heightMm: run.size.height, openWallMm: run.size.openWallMm ?? null,
+      start: { ...run.start }, end: { ...run.end },
+    };
   },
 
   /** A room's floor offset from its level and its stated height: the body an IFC export writes for it. Reads the model only. */

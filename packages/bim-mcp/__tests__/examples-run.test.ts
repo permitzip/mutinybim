@@ -294,6 +294,25 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(String(report.Note)).toMatch(/Confirm on site/);
   }, 120_000);
 
+  // #2326: the preview's after is what routes.slope with the same options writes; the drainage end holds.
+  it("pipe-grade-chain previews the inverts, then the grade it applies matches the preview", async () => {
+    const result = await run("pipe-grade-chain");
+    const preview = result.report?.find((r) => r.label === "Invert before and after")?.value as {
+      status: string; chain: { fixed: { segmentId: string; end: "start" | "end"; centreline: { before: { value: number }; after: { value: number } } } };
+      pieces: { segmentId: string; after: { centreline: Record<"start" | "end", { value: number }> } }[];
+    };
+    expect(preview.status).toBe("previewed");
+    expect(preview.chain.fixed.centreline.after.value).toBeCloseTo(preview.chain.fixed.centreline.before.value, 6);
+    expect(preview.pieces).toHaveLength(2);
+    for (const piece of preview.pieces) {
+      const seg = result.model.elements[piece.segmentId];
+      if (seg?.kind !== "run_segment") throw new Error(`Missing ${piece.segmentId}`);
+      const level = result.model.elements[seg.levelId];
+      const base = level?.kind === "level" ? level.elevationMm : 0;
+      for (const end of ["start", "end"] as const) expect(base + seg[end].z).toBeCloseTo(piece.after.centreline[end].value * 1000, 2);
+    }
+  }, 120_000);
+
   // #2272: the host checks the linked scan against its digest and sends its sample; the script opens no file.
   it("scan-to-walls fits six walls to the linked synthetic scan, places them and finds the bowed one beyond 10 mm", async () => {
     const result = await run("scan-to-walls");
@@ -1903,6 +1922,14 @@ describe("examples: every showcase script runs through the core tools", () => {
       { kind: "opening", globalId: "3hOlEsArCh0dQX3x8vUa1L", from: 4900, to: 6000, bottom: 0, top: 2100 },
     ]);
     expect(report["Slab holes"]).toEqual(expect.arrayContaining([{ corners: 4, areaM2: 1.5 }, { corners: 6, areaM2: 3.69 }]));
+  }, 120_000);
+
+  it("ifc-profiles reads both sections and checks continuity on G-941 without edits", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["ifc-profiles"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(result.steps).toBe(0);
+    const report = Object.fromEntries((result.report ?? []).map((r) => [r.label, r.value]));
+    expect(report.Tray).toMatchObject({ widthMm: 450, heightMm: 100, openWallMm: 2, standing: "continuous_selection" });
+    expect(report.Busway).toMatchObject({ widthMm: 200, heightMm: 120, openWallMm: null, standing: "continuous_selection" });
   }, 120_000);
 
   it("ifc-fittings lists the end cap and off-centre takeoffs the imported supply duct on Showcase G-937 came in with, without edits", async () => {
