@@ -1795,6 +1795,7 @@ const CURTAIN_WALL_PANELS_REFUSED: Record<CurtainWallPanelsProblem, string> = {
   not_a_curtain_wall: "is not a storefront or curtain wall. Make one with building.curtainWall.",
   sloped_or_stepped: "has a base or top that slopes or steps, so its panes are not all rectangles.",
   no_layout: "is too short to frame.",
+  overlapping_glass: "has panes that would overlap with this glass bite. Check the bite or omit it for clear sizes only.",
   opening_not_known: "has a door or window whose size or place isn't known.",
 };
 const CURTAIN_WALL_OPTIONS = knownOptionKeys<Parameters<typeof building.curtainWall>[1]>({ level: true, from: true, to: true, typeId: true, thickness: true, height: true, top: true, base: true, topLevel: true, topOffset: true, material: true, classId: true, values: true, label: true, id: true, mullionMaterial: true, glazingMaterial: true, mullions: true });

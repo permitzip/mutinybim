@@ -14,6 +14,7 @@ const REFUSED: Record<CurtainWallPanelsProblem, string> = {
   not_a_curtain_wall: "is not a storefront or curtain wall. Place this block on one.",
   sloped_or_stepped: "has a base or top that slopes or steps, so its panes are not all rectangles. This block lists rectangles only.",
   no_layout: "is too short to frame.",
+  overlapping_glass: "has panes that would overlap with this glass bite. Check the bite or omit it for clear sizes only.",
   opening_not_known: "has a door or window whose size or place isn't known. Fix it first.",
 };
 

@@ -21,6 +21,9 @@ function front(...more: Command[]): ModelState {
   for (const c of more) m.ok(c);
   return m.head;
 }
+function framed(positionsMm: number[], transomsMm: number[], widthMm = 50): ModelState {
+  return front({ type: "set_element_values", elementIds: ["w"], values: mullionValues({ positionsMm, transomsMm, widthMm }) } as unknown as Command);
+}
 function panes(model: ModelState, options?: { glassBiteMm: number }): CurtainWallPanels {
   const t = curtainWallPanels(model.elements, model.elements.w as BimElement, options);
   if ("problem" in t) throw new Error(t.problem);
@@ -36,6 +39,26 @@ describe("curtainWallPanels", () => {
     expect(t.panels.map((p) => `${p.at} ${p.mark}`)).toEqual(["1.1 G1", "1.2 G2", "2.1 G3", "2.2 G4", "3.1 G3", "3.2 G4", "4.1 G1", "4.2 G2"]);
     // 6.95 m of glass in four bays × 3.15 m in two rows.
     expect(t.clearAreaM2).toBeCloseTo(21.8925, 9);
+  });
+
+  it("keeps the full spread of each mark below 1 mm in both directions", () => {
+    // Clear widths 2333.33, 2332.43, 2334.24 and heights 1033.33, 1032.43, 1034.24.
+    // Each is within 1 mm of the first, but the second and third differ by 1.81 mm.
+    const t = panes(framed([2408.33, 4790.76], [1108.33, 2190.76]), { glassBiteMm: 12 });
+    expect(t.panels.map((p) => p.mark)).toEqual(["G1", "G1", "G2", "G1", "G1", "G2", "G3", "G3", "G4"]);
+    expect(t.sizes.map((s) => s.count)).toEqual([4, 2, 2, 1]);
+  });
+
+  it("checks the gap between panes in both directions and allows edges to meet", () => {
+    const across = framed([3600], [], 20);
+    expect(panes(across, { glassBiteMm: 10 }).panels).toHaveLength(2);
+    expect(curtainWallPanels(across.elements, across.elements.w!, { glassBiteMm: 12 })).toEqual({ problem: "overlapping_glass" });
+    expect(panes(across).sizes[0]).not.toHaveProperty("glassWidthMm");
+
+    // Two touching 50 mm uprights leave 100 mm between panes. Only the 50 mm transom is too narrow here.
+    expect(panes(framed([3600, 3650], []), { glassBiteMm: 30 }).panels).toHaveLength(2);
+    const up = framed([3600, 3650], [2400]);
+    expect(curtainWallPanels(up.elements, up.elements.w!, { glassBiteMm: 30 })).toEqual({ problem: "overlapping_glass" });
   });
 
   it("measures the bars: five full-height uprights, and three rails in each bay", () => {
@@ -104,6 +127,7 @@ describe("the live block", () => {
     const refused = (...args: Parameters<typeof spec>) => { const s = spec(...args); return "refused" in s ? s.refused : ""; };
     expect(refused(front(), { bite: 1 })).toMatch(/glassBiteMm only; bite/);
     expect(refused(front(), { glassBiteMm: "1" })).toMatch(/0 to 100/);
+    expect(refused(front(), { glassBiteMm: 26 })).toMatch(/overlap/);
     expect(refused(front(), {}, "gone")).toMatch(/not in the model/);
     expect(refused(front(DOOR), {}, "d")).toMatch(/is not a storefront/);
   });

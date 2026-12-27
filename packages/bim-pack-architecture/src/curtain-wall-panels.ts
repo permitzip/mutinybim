@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { framedLayoutOf, glazingMaterialOf, hostedIds, wallBodyProfile, type BimElement, type ElementId } from "@permitzip/bim-kernel";
+import { framedLayoutOf, glazingMaterialOf, hostedIds, wallBodyProfile, type BimElement, type ElementId, type FramedPiece } from "@permitzip/bim-kernel";
 import { isCurtainWall, mullionMaterialOf } from "./curtain-wall";
 import { mullionFraming } from "./mullions";
 
@@ -64,10 +64,26 @@ export type CurtainWallPanelsProblem =
   /** Too short to frame, or not drawn along a line. */
   | "no_layout"
   /** An opening whose size or place isn't known. */
-  | "opening_not_known";
+  | "opening_not_known"
+  /** The given bite would put two panes in the same space. */
+  | "overlapping_glass";
 
 /** Panes this close in both directions are one size, mm. */
 const SAME_SIZE_MM = 1;
+
+/** The clear rectangles are in order along the wall. Edges may touch, but two panes cannot overlap. */
+function glassOverlaps(panes: readonly FramedPiece[], bite: number): boolean {
+  // Use the same 1e-6 mm tolerance as framedLayoutOf for touching spans.
+  const reach = 2 * bite - 1e-6;
+  for (const [i, pane] of panes.entries()) {
+    for (let j = i + 1; j < panes.length; j++) {
+      const next = panes[j];
+      if (!next || next.a - pane.b >= reach) break;
+      if (next.lo - pane.hi < reach && pane.lo - next.hi < reach) return true;
+    }
+  }
+  return false;
+}
 
 /** `glassBiteMm` is how far the glass runs into the frame at each edge. */
 export function curtainWallPanels(elements: Elements, wall: BimElement, options: { readonly glassBiteMm?: number } = {}): CurtainWallPanels | { readonly problem: CurtainWallPanelsProblem } {
@@ -85,7 +101,11 @@ export function curtainWallPanels(elements: Elements, wall: BimElement, options:
 
   const isUpright = (a: number, b: number): boolean => layout.uprights.some((u) => u.a < (a + b) / 2 && u.b > (a + b) / 2);
   const panes = [...layout.glass].sort((p, q) => p.a - q.a || p.lo - q.lo);
-  const sizes: { widthMm: number; heightMm: number; count: number }[] = [];
+  if (bite !== undefined && bite > 0 && glassOverlaps(panes, bite)) return { problem: "overlapping_glass" };
+  const sizes: {
+    widthMm: number; heightMm: number; count: number;
+    minWidth: number; maxWidth: number; minHeight: number; maxHeight: number;
+  }[] = [];
   const panels: CurtainWallPanel[] = [];
   let row = 0;
   panes.forEach((p, i) => {
@@ -93,10 +113,20 @@ export function curtainWallPanels(elements: Elements, wall: BimElement, options:
     // The bay counts whole uprights to its left, so a bay with an opening keeps its number.
     const bay = layout.uprights.filter((u) => u.b <= p.a + 1e-6).length;
     const [widthMm, heightMm] = [p.b - p.a, p.hi - p.lo];
-    let at = sizes.findIndex((s) => Math.abs(s.widthMm - widthMm) < SAME_SIZE_MM && Math.abs(s.heightMm - heightMm) < SAME_SIZE_MM);
-    if (at < 0) at = sizes.push({ widthMm, heightMm, count: 0 }) - 1;
+    // Every pair sharing a mark must agree, including panes on opposite sides of the first size.
+    let at = sizes.findIndex((s) =>
+      Math.max(s.maxWidth, widthMm) - Math.min(s.minWidth, widthMm) < SAME_SIZE_MM &&
+      Math.max(s.maxHeight, heightMm) - Math.min(s.minHeight, heightMm) < SAME_SIZE_MM);
     const size = sizes[at];
-    if (size) size.count += 1;
+    if (size) {
+      size.count += 1;
+      size.minWidth = Math.min(size.minWidth, widthMm);
+      size.maxWidth = Math.max(size.maxWidth, widthMm);
+      size.minHeight = Math.min(size.minHeight, heightMm);
+      size.maxHeight = Math.max(size.maxHeight, heightMm);
+    } else {
+      at = sizes.push({ widthMm, heightMm, count: 1, minWidth: widthMm, maxWidth: widthMm, minHeight: heightMm, maxHeight: heightMm }) - 1;
+    }
     panels.push({ at: `${bay}.${row}`, mark: `G${at + 1}`, alongMm: p.a, bottomMm: p.lo, widthMm, heightMm });
   });
 
