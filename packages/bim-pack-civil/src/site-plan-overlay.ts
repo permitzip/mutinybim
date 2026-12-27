@@ -12,6 +12,7 @@ import {
   elementsOfKind,
   estimatedTextBox,
   PartLabelIndex,
+  paperLengthText,
   flatSlabTopOffsetMm,
   modelLevels,
   resolveLevelRef,
@@ -34,7 +35,7 @@ import { SITE_LAYOUT_CLASS, SITE_LAYOUT_PARAM, standardPlantCategory } from "./s
 import { evaluateSiteStatistics, isZoneOfCivilClass } from "./site-zoning";
 import { evaluateSweptPath, evaluateTerrainLine } from "./swept-path";
 import { evaluateEscPlan } from "./esc";
-import { siteAreaText, siteDistanceText, siteElevationText } from "./units-text";
+import { plantSizeText, siteAreaText, siteDistanceText, siteElevationText } from "./units-text";
 import { CIVIL_ELEVATION_REFERENCES, civilViewElevationFrame, type CivilElevationFrame, type CivilElevationReference } from "./vertical-datum";
 
 /**
@@ -1305,11 +1306,12 @@ function drawCivilSiteOverlay(ctx: ViewGraphicsContext, rawHints: unknown): void
     }
 
     if (hints.showLegend !== false) {
+      const units = unitSystemOf(ctx.model);
       drawCompactLegend(prims, ctx, "LANDSCAPE LEGEND", inkedRows(ctx, hints, zones, [
-        { code: "QR", label: "Deciduous Shade Tree (2.5\" caliper)", color: CIVIL_INK.shadeTree },
-        { code: "TO", label: "Evergreen Buffer Tree (8' Ht.)", color: CIVIL_INK.evergreenTree },
+        { code: "QR", label: `Deciduous Shade Tree (${plantSizeText(2.5, null, "", units)})`, color: CIVIL_INK.shadeTree },
+        { code: "TO", label: `Evergreen Buffer Tree (${plantSizeText(null, 8, "", units)})`, color: CIVIL_INK.evergreenTree },
         { code: "IG", label: "Foundation / Island Shrubs (#3)", color: CIVIL_INK.shrub },
-        { code: "BED", label: "Mulched Planting Bed (3\" Bark)", color: CIVIL_INK.plantingBed, classId: SITE_LAYOUT_CLASS.landscapeBed },
+        { code: "BED", label: `Mulched Planting Bed (${paperLengthText(convert(3, "in", "mm"), units)} Bark)`, color: CIVIL_INK.plantingBed, classId: SITE_LAYOUT_CLASS.landscapeBed },
       ], [SITE_LAYOUT_CLASS.parcel, SITE_LAYOUT_CLASS.pavementArea, SITE_LAYOUT_CLASS.parkingBay]), space);
     }
     return;

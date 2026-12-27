@@ -9215,8 +9215,8 @@ function buildShowcase(modelId: string): ModelState {
     m = runCmds(m, showcaseRoofOpenings());
     m = runCmds(m, showcaseRoofOpeningsSheet(m, runCmds, Object.values(m.elements).filter((el) => !before[el.id] && ["architecture.roof", "part", "run_segment", "run_fitting"].includes(String(el.kind))).map((el) => el.id)));
   }
-  m = runCmds(m, [showcasePlantSpreadNote(m)]);
   m = runCmds(m, showcasePlantingLayout(m));
+  m = runCmds(m, [showcasePlantSpreadNote(m)]);
   // G-940: open clashes and open questions counted by room and shaded on a plan by density.
   {
     const before = m.elements;
