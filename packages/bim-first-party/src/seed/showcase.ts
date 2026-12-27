@@ -209,7 +209,7 @@ import { showcaseAvatarsSheet } from "./showcase-avatars";
 import { showcaseChaseGameSheet } from "./showcase-chase-game";
 import { showcasePaintedPartsSheet } from "./showcase-painted-trampoline";
 import { showcaseSiteVehiclesSheet } from "./showcase-site-vehicles";
-import { showcaseSkinsSheet } from "./showcase-skins";
+import { showcaseSkinsSheet, withSkinFiles } from "./showcase-skins";
 import { EXCLUDE_WALK_GAME, showcaseWalkGameSheet } from "./showcase-walk-game";
 import { showcaseMovesSheet } from "./showcase-moves";
 import { showcaseCarrySheet } from "./showcase-carry";
@@ -8642,7 +8642,7 @@ function buildShowcase(modelId: string): ModelState {
   // G-447: a room whose switch, breakers, power door and fan work the way its circuits and control link say.
   m = runCmds(m, showcasePoweredRoomSheet());
   // G-449: hoses that bend with an arm, and a fox to wear, each one surface that follows several bodies.
-  m = runCmds(m, showcaseSkinsSheet());
+  m = runCmds(withSkinFiles(m), showcaseSkinsSheet());
   // G-450: one spot walked on a June afternoon, and after hours in the dark with fog, warm lamps and a flashlight.
   m = runCmds(m, showcasePlaceLookSheet());
   // G-451: what Moves finds when a forklift drives ahead, a door swings and a truck turns, checked by the check-showcase-moves script.

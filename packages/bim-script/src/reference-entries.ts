@@ -1695,6 +1695,22 @@ export default defineScript({
     topics: ["skin", "skinning", "smooth surface", "organic", "character", "avatar", "npc", "person", "animal", "face", "hand", "clothes", "cloth", "costume", "hose", "cable", "bellows", "flexible", "bend", "deform", "joints", "subdivision", "weights", "rig", "wrinkles", "folds"],
   },
   {
+    name: "parts.skinFiles",
+    summary: "The characters, animals and other surfaces that bend which were drawn in another program and brought into this model: each file's id, maker and licence, its bones (name, the one each hangs from, where it turns in millimetres), its materials, box and size. The file itself never enters a script. A person brings one in on the computer that runs the model: POST the rigged .glb (glTF 2.0) to /api/local/skin-files on the local server with title, author and license (and url, mmPerUnit), and it answers with the bones and what it left out. Limits: 25 MB, 120,000 points, 80,000 triangles, 256 bones, 4 pictures, everything inside the one file; its own movements, face shapes and bump pictures don't come in. The hosted app can't take one yet. Needs reads: { kinds: [\"mesh_file\"] }.",
+    signature: "skinFiles(ctx: ScriptContext): readonly SkinFileRead[]",
+    example: kitExampleSource("rigged-character"),
+    searchPhrases: ["import a rigged character", "bring in a glb character", "use a glTF avatar", "character made in Blender", "list the bones of a character"],
+    topics: ["glb", "gltf", "rigged", "skeleton", "bones", "character", "avatar", "npc", "import", "skin", "animal", "blender", "license"],
+  },
+  {
+    name: "PartBuilder.skinFile",
+    summary: "Dresses a part in a surface from parts.skinFiles: bodies says which of the part's bodies each of the file's bones goes with, by the bone's name. A bone left out goes with the nearest one it hangs from that is named, so a hand's fingers can go with the hand. Give each body a joint where its bone turns (file.bones), then it moves like any part: positions, interactions, PartBuilder.avatar to be worn, a walking character. The file's materials and their pictures become materials of the part's own (part.<name>) that parts.paint can change; materials swaps one by name for another. Everyone who places or wears it shares the one file, and further off it is drawn with fewer points.",
+    signature: "skinFile(file: SkinFileRead, spec: { bodies: Record<string, string>; materials?: Record<string, string>; bothSides?: boolean; show?: readonly DetailLevel[]; id?: string }): PartBuilder",
+    example: kitExampleSource("rigged-character"),
+    searchPhrases: ["wear a character from a file", "map bones to bodies", "make an imported character move"],
+    topics: ["glb", "gltf", "rigged", "bones", "bodies", "joints", "character", "avatar", "npc", "skin", "weights", "import", "costume"],
+  },
+  {
     name: "parts.skinRing",
     summary: "An outline drawn flat, stood in the part as a ring for PartBuilder.skin: at is where its origin goes, facing the way the surface runs through it (up unless you say), and toward the way the outline's first axis points.",
     signature: "skinRing(outline: readonly (readonly [Length, Length])[], place: { at: readonly [Length, Length, Length]; facing?: readonly [x: number, y: number, z: number]; toward?: readonly [x: number, y: number, z: number]; follow?: string | Record<string, number | readonly number[]>; sharp?: boolean }): PartSkinRing",

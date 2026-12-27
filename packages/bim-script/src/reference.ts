@@ -4394,6 +4394,30 @@ export interface PartSkinSpec extends Omit<BodyOptions, "cut" | "support"> {
   /** Drawn from inside too. */
   readonly bothSides?: boolean;
 }
+/** A character or other surface that bends, drawn in another program and kept in a file beside the model (\`parts.skinFiles\`). Millimetres, z up, facing +x. */
+export interface SkinFileRead {
+  readonly fileId: string;
+  readonly digest: string;
+  /** Who made it and what they allow. */
+  readonly source: { readonly title: string; readonly author: string; readonly license: string; readonly url?: string };
+  /** What its points follow: each one's name, the one it hangs from and where it turns. */
+  readonly bones: readonly { readonly name: string; readonly parent: string | null; readonly at: readonly [x: number, y: number, z: number] }[];
+  /** \`picture\`: its colors are in a picture, which comes with it. */
+  readonly materials: readonly { readonly name: string; readonly color: string; readonly roughness: number; readonly metalness: number; readonly picture: boolean }[];
+  readonly bounds: { readonly min: readonly [number, number, number]; readonly max: readonly [number, number, number] };
+  readonly vertices: number;
+  readonly triangles: number;
+}
+
+/** How a part wears a surface from a file (\`PartBuilder.skinFile\`). */
+export interface PartSkinFileSpec extends Omit<BodyOptions, "cut" | "material"> {
+  /** The body each bone goes with, by the bone's name. One left out goes with the nearest it hangs from that is named, so fingers can go with a hand. */
+  readonly bodies: Readonly<Record<string, string>>;
+  /** Another material for one of the file's, by its name there. The others come as the file has them, as materials of the part's own. */
+  readonly materials?: Readonly<Record<string, string>>;
+  /** Drawn from inside too. */
+  readonly bothSides?: boolean;
+}
 /** How a part moves when a person wears it while walking (\`PartBuilder.avatar\`). */
 export interface PartAvatarSpec {
   /** The wearer's eyes above the part's base. Absent: 1650 mm. */
