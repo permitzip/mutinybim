@@ -4,7 +4,7 @@ import { buildSheetSceneFor, sceneToSvg, sheetProof } from "@permitzip/bim-kerne
 import { createShowcaseDemoModel, showcaseInUnits } from "../src/seed/showcase";
 import { DRYER_EXHAUST_NOTE, DRYER_EXHAUST_SHEET, showcaseDryerExhaustResults } from "../src/seed/showcase-dryer-exhaust";
 
-describe("Showcase M-408 dryer exhaust", () => {
+describe("Showcase M-409 dryer exhaust", () => {
   const model = createShowcaseDemoModel();
 
   it("fits one example length and not the other, from the same duct", () => {

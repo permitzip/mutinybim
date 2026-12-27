@@ -9195,7 +9195,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseSmallAirTerminals(m));
   m = runCmds(m, showcaseSmallAirTerminalsSheet(m));
   m = runCmds(m, showcaseSmallAirTerminalsTags(m));
-  // M-408: a dryer exhaust duct measured against two example length rules.
+  // M-409: a dryer exhaust duct measured against two example length rules.
   m = runCmds(m, showcaseDryerExhaust(m));
   m = runCmds(m, showcaseDryerExhaustSheet(m));
   m = runCmds(m, showcaseDwvFittingRuleRuns());
