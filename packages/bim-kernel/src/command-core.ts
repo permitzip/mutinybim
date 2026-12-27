@@ -140,6 +140,8 @@ export function authoredFieldValue(el: BimElement, field: string): AuthoredValue
   if (field.startsWith("values.")) return valuesField(storedValues(el), field, "values.");
   if (el.kind === "part_type" && field.startsWith("typeValues.")) return valuesField(el.definition.typeValues, field, "typeValues.");
   switch (field) {
+    case "installStatus":
+      return "installStatus" in el && el.installStatus !== undefined ? canonicalJson(el.installStatus) : "";
     case "s":
       return el.kind === "run_fitting" ? el.host?.s : placedAlong(el, "s");
     case "family":

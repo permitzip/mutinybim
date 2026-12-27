@@ -7,6 +7,10 @@
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
 - [`schedule.assetRegister`](#scheduleassetregister): Asset register for handover: one row per placed part the filter takes (categories, families, spaces; omitted takes all, an empty list none) with its stable id, type, level, the space found by location, its systems (joined runs' systems, and for a panel, transformer, switchboard or device the power feeder chain read up its served-from circuit and feeders: 'Power: MDP-2,4,6 > T-1'), manufacturer, model, warranty end, expected life and maintenance tasks.
+- [`schedule.setInstallStatus`](#schedulesetinstallstatus): Record elements installed or inspected on a day (status, on YYYY-MM-DD, by: who recorded it), through the normal edit spine: synced, merged, in history, one undo step per 500 elements.
+- [`schedule.installStatus`](#scheduleinstallstatus): Each element's recorded installed status (not_started, installed, inspected) with each step's day and recorder, as of on (YYYY-MM-DD) when given: a step recorded after that day doesn't count.
+- [`schedule.progress`](#scheduleprogress): Progress against the 4D plan on a day (on, YYYY-MM-DD; never the clock): per construction stage the plan's state and share of its span, elements installed and inspected by then, % by count and by the stage's measured quantity (the takeoff's measure rules; null with mixed measures, see quantities), the stage's hand-entered percent beside it with disagreement when more than disagreeOver points apart (default 10; exactly that agrees), late elements (due done, not installed) and those recorded after the day. stages omitted reads all, empty none; unknown ids are refused.
+- [`schedule.progressBlock`](#scheduleprogressblock): A live installed-progress block for a sheet: pass template and options to documents.placeCalcBlock.
 - [`schedule.billOfMaterials`](#schedulebillofmaterials): Bill of materials by product type: one row per part type with placed parts, with its count, product (or "Generic, not selected"), cut sheet, selection basis, linked submittals and the lead time stored with parts.setLeadTime. longLeadOver flags a type whose stored lead time, with its source, is over it.
 - [`schedule.playback`](#scheduleplayback): Read a planned 4D playback frame for YYYY-MM-DD.
 - [`schedule.stages`](#schedulestages): List all 4D construction stages and milestones in sequence order with element counts, planned/baseline dates, dependencies, split segments, and recorded % complete.
@@ -126,6 +130,358 @@ export default defineScript({
 
     const view = documents.assetRegisterSchedule(ctx, { name: "Plant room P-01 asset register", spaces: [plant] });
     ctx.report("Schedule", view);
+  },
+});
+```
+
+</details>
+
+## schedule.setInstallStatus
+
+Record elements installed or inspected on a day (status, on YYYY-MM-DD, by: who recorded it), through the normal edit spine: synced, merged, in history, one undo step per 500 elements. Each step keeps its own day, so recording the inspection keeps the install. A step already recorded with another day or name is refused unless replace: true; an inspection needs the install and can't predate it; status not_started (no on, no by) is a correction and needs replace: true. Refused while a peer doesn't read installed status. Not a design value: no geometry or quantity changes.
+
+```ts
+setInstallStatus(ctx: ScriptContext, elementIds: readonly string[], spec: SetInstallStatusSpec): void
+```
+
+Topics: installed, install status, progress, 4d, site, inspected, construction, percent complete, schedule
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Installed status per element, and progress against the 4D plan (#2291).
+ *
+ * The script draws four walls and puts them in two dated construction
+ * stages: the east walls from 2027-01-04 to 2027-01-29, with 20% complete
+ * entered by hand, and the west walls through February. It records two east
+ * walls installed on 2027-01-10 and one of them inspected on 2027-01-20, then
+ * reads progress on 2027-01-31.
+ *
+ * Counted by hand: the east stage is due done by then and two of its three
+ * walls are installed, so 66.7% by count and by length (the walls are the
+ * same length). That is more than 10 points from the 20% entered, so the read
+ * says they disagree. The third east wall is late. The west stage hasn't
+ * started, so nothing there is late.
+ *
+ * Each step keeps its own day, so the inspection doesn't erase the install.
+ * Recording the install again with another day is refused unless you pass
+ * replace: true. The stage's entered percent is never changed.
+ *
+ * Last, it places the same table on a new sheet as a live block: the block
+ * stores only the day, and reads the model each time the sheet draws.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- install-progress`.
+ */
+import { building, defineScript, documents, schedule, units } from "@permitzip/bim-script";
+
+const { m, mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    on: { type: "text", label: "Day to read progress on (YYYY-MM-DD)", default: "2027-01-31", maxLength: 10 },
+  },
+  notes: { publicNote: "Worked example: walls recorded installed and inspected, read against two dated stages, and a live progress table on a sheet." },
+  run(ctx, { on }) {
+    // Far from anything else, so it also runs on a model that already has a building (the Showcase).
+    const at = (x: number, y: number) => ({ x: mm(260_000 + x), y: mm(y) });
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: m(0) });
+    const wall = (x: number) => building.wall(ctx, { level, from: at(x, 0), to: at(x, 4000), thickness: mm(150), height: m(3) });
+    const east = [wall(0), wall(3000), wall(6000)];
+    const west = [wall(9000)];
+
+    const eastStage = schedule.addStage(ctx, { name: "Example east walls", plannedStart: "2027-01-04", plannedFinish: "2027-01-29", percentComplete: 20, elementIds: east });
+    const westStage = schedule.addStage(ctx, { name: "Example west walls", plannedStart: "2027-02-01", plannedFinish: "2027-02-26", elementIds: west });
+
+    schedule.setInstallStatus(ctx, [east[0]!, east[1]!], { status: "installed", on: "2027-01-10", by: "Framing crew" });
+    schedule.setInstallStatus(ctx, [east[0]!], { status: "inspected", on: "2027-01-20", by: "Site inspector" });
+
+    const progress = schedule.progress(ctx, { on, stages: [eastStage, westStage] });
+    ctx.report("Progress", progress.stages.map((s) => ({
+      stage: s.name,
+      plan: `${s.plannedState} (${s.plannedPercent ?? "-"}% of its span)`,
+      installed: `${s.installed} of ${s.elementCount} (${s.inspected} inspected)`,
+      byCount: s.percentByCount,
+      byQuantity: s.percentByQuantity,
+      recorded: s.recordedPercent,
+      disagree: s.disagreement ? `${s.disagreement.difference} points apart` : "no",
+      late: s.late,
+    })));
+    ctx.report("Totals", progress.totals);
+    ctx.report("East wall 1, read back", schedule.installStatus(ctx, [east[0]!]).rows[0]);
+
+    const block = schedule.progressBlock({ on, stages: [eastStage, westStage] });
+    const sheet = documents.sheet(ctx, { number: "G-989", name: "EXAMPLE INSTALLED PROGRESS (LIVE)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(19), y: units.mm(40) }, { title: `INSTALLED AGAINST PLAN ON ${on}`, options: block.options, textSize: units.mm(1.8) });
+    ctx.label(`Recorded 2 walls installed; progress on ${on} placed live on G-989`);
+  },
+});
+```
+
+</details>
+
+## schedule.installStatus
+
+Each element's recorded installed status (not_started, installed, inspected) with each step's day and recorder, as of on (YYYY-MM-DD) when given: a step recorded after that day doesn't count. Ids not in the model are listed in missing; a stored record it can't read is named in problem.
+
+```ts
+installStatus(ctx: ScriptContext, elementIds: readonly string[], options?: { on?: string }): InstallStatusRead
+```
+
+Topics: installed, install status, inspected, site, read back
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Installed status per element, and progress against the 4D plan (#2291).
+ *
+ * The script draws four walls and puts them in two dated construction
+ * stages: the east walls from 2027-01-04 to 2027-01-29, with 20% complete
+ * entered by hand, and the west walls through February. It records two east
+ * walls installed on 2027-01-10 and one of them inspected on 2027-01-20, then
+ * reads progress on 2027-01-31.
+ *
+ * Counted by hand: the east stage is due done by then and two of its three
+ * walls are installed, so 66.7% by count and by length (the walls are the
+ * same length). That is more than 10 points from the 20% entered, so the read
+ * says they disagree. The third east wall is late. The west stage hasn't
+ * started, so nothing there is late.
+ *
+ * Each step keeps its own day, so the inspection doesn't erase the install.
+ * Recording the install again with another day is refused unless you pass
+ * replace: true. The stage's entered percent is never changed.
+ *
+ * Last, it places the same table on a new sheet as a live block: the block
+ * stores only the day, and reads the model each time the sheet draws.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- install-progress`.
+ */
+import { building, defineScript, documents, schedule, units } from "@permitzip/bim-script";
+
+const { m, mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    on: { type: "text", label: "Day to read progress on (YYYY-MM-DD)", default: "2027-01-31", maxLength: 10 },
+  },
+  notes: { publicNote: "Worked example: walls recorded installed and inspected, read against two dated stages, and a live progress table on a sheet." },
+  run(ctx, { on }) {
+    // Far from anything else, so it also runs on a model that already has a building (the Showcase).
+    const at = (x: number, y: number) => ({ x: mm(260_000 + x), y: mm(y) });
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: m(0) });
+    const wall = (x: number) => building.wall(ctx, { level, from: at(x, 0), to: at(x, 4000), thickness: mm(150), height: m(3) });
+    const east = [wall(0), wall(3000), wall(6000)];
+    const west = [wall(9000)];
+
+    const eastStage = schedule.addStage(ctx, { name: "Example east walls", plannedStart: "2027-01-04", plannedFinish: "2027-01-29", percentComplete: 20, elementIds: east });
+    const westStage = schedule.addStage(ctx, { name: "Example west walls", plannedStart: "2027-02-01", plannedFinish: "2027-02-26", elementIds: west });
+
+    schedule.setInstallStatus(ctx, [east[0]!, east[1]!], { status: "installed", on: "2027-01-10", by: "Framing crew" });
+    schedule.setInstallStatus(ctx, [east[0]!], { status: "inspected", on: "2027-01-20", by: "Site inspector" });
+
+    const progress = schedule.progress(ctx, { on, stages: [eastStage, westStage] });
+    ctx.report("Progress", progress.stages.map((s) => ({
+      stage: s.name,
+      plan: `${s.plannedState} (${s.plannedPercent ?? "-"}% of its span)`,
+      installed: `${s.installed} of ${s.elementCount} (${s.inspected} inspected)`,
+      byCount: s.percentByCount,
+      byQuantity: s.percentByQuantity,
+      recorded: s.recordedPercent,
+      disagree: s.disagreement ? `${s.disagreement.difference} points apart` : "no",
+      late: s.late,
+    })));
+    ctx.report("Totals", progress.totals);
+    ctx.report("East wall 1, read back", schedule.installStatus(ctx, [east[0]!]).rows[0]);
+
+    const block = schedule.progressBlock({ on, stages: [eastStage, westStage] });
+    const sheet = documents.sheet(ctx, { number: "G-989", name: "EXAMPLE INSTALLED PROGRESS (LIVE)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(19), y: units.mm(40) }, { title: `INSTALLED AGAINST PLAN ON ${on}`, options: block.options, textSize: units.mm(1.8) });
+    ctx.label(`Recorded 2 walls installed; progress on ${on} placed live on G-989`);
+  },
+});
+```
+
+</details>
+
+## schedule.progress
+
+Progress against the 4D plan on a day (on, YYYY-MM-DD; never the clock): per construction stage the plan's state and share of its span, elements installed and inspected by then, % by count and by the stage's measured quantity (the takeoff's measure rules; null with mixed measures, see quantities), the stage's hand-entered percent beside it with disagreement when more than disagreeOver points apart (default 10; exactly that agrees), late elements (due done, not installed) and those recorded after the day. stages omitted reads all, empty none; unknown ids are refused. Unmeasured elements and unreadable records are named, never dropped. Needs reads: { all: true }.
+
+```ts
+progress(ctx: ScriptContext, options: ScheduleProgressOptions): InstallProgress
+```
+
+Topics: progress, installed, 4d, earned, behind schedule, late, percent complete, construction stage, plan vs actual, site
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Installed status per element, and progress against the 4D plan (#2291).
+ *
+ * The script draws four walls and puts them in two dated construction
+ * stages: the east walls from 2027-01-04 to 2027-01-29, with 20% complete
+ * entered by hand, and the west walls through February. It records two east
+ * walls installed on 2027-01-10 and one of them inspected on 2027-01-20, then
+ * reads progress on 2027-01-31.
+ *
+ * Counted by hand: the east stage is due done by then and two of its three
+ * walls are installed, so 66.7% by count and by length (the walls are the
+ * same length). That is more than 10 points from the 20% entered, so the read
+ * says they disagree. The third east wall is late. The west stage hasn't
+ * started, so nothing there is late.
+ *
+ * Each step keeps its own day, so the inspection doesn't erase the install.
+ * Recording the install again with another day is refused unless you pass
+ * replace: true. The stage's entered percent is never changed.
+ *
+ * Last, it places the same table on a new sheet as a live block: the block
+ * stores only the day, and reads the model each time the sheet draws.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- install-progress`.
+ */
+import { building, defineScript, documents, schedule, units } from "@permitzip/bim-script";
+
+const { m, mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    on: { type: "text", label: "Day to read progress on (YYYY-MM-DD)", default: "2027-01-31", maxLength: 10 },
+  },
+  notes: { publicNote: "Worked example: walls recorded installed and inspected, read against two dated stages, and a live progress table on a sheet." },
+  run(ctx, { on }) {
+    // Far from anything else, so it also runs on a model that already has a building (the Showcase).
+    const at = (x: number, y: number) => ({ x: mm(260_000 + x), y: mm(y) });
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: m(0) });
+    const wall = (x: number) => building.wall(ctx, { level, from: at(x, 0), to: at(x, 4000), thickness: mm(150), height: m(3) });
+    const east = [wall(0), wall(3000), wall(6000)];
+    const west = [wall(9000)];
+
+    const eastStage = schedule.addStage(ctx, { name: "Example east walls", plannedStart: "2027-01-04", plannedFinish: "2027-01-29", percentComplete: 20, elementIds: east });
+    const westStage = schedule.addStage(ctx, { name: "Example west walls", plannedStart: "2027-02-01", plannedFinish: "2027-02-26", elementIds: west });
+
+    schedule.setInstallStatus(ctx, [east[0]!, east[1]!], { status: "installed", on: "2027-01-10", by: "Framing crew" });
+    schedule.setInstallStatus(ctx, [east[0]!], { status: "inspected", on: "2027-01-20", by: "Site inspector" });
+
+    const progress = schedule.progress(ctx, { on, stages: [eastStage, westStage] });
+    ctx.report("Progress", progress.stages.map((s) => ({
+      stage: s.name,
+      plan: `${s.plannedState} (${s.plannedPercent ?? "-"}% of its span)`,
+      installed: `${s.installed} of ${s.elementCount} (${s.inspected} inspected)`,
+      byCount: s.percentByCount,
+      byQuantity: s.percentByQuantity,
+      recorded: s.recordedPercent,
+      disagree: s.disagreement ? `${s.disagreement.difference} points apart` : "no",
+      late: s.late,
+    })));
+    ctx.report("Totals", progress.totals);
+    ctx.report("East wall 1, read back", schedule.installStatus(ctx, [east[0]!]).rows[0]);
+
+    const block = schedule.progressBlock({ on, stages: [eastStage, westStage] });
+    const sheet = documents.sheet(ctx, { number: "G-989", name: "EXAMPLE INSTALLED PROGRESS (LIVE)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(19), y: units.mm(40) }, { title: `INSTALLED AGAINST PLAN ON ${on}`, options: block.options, textSize: units.mm(1.8) });
+    ctx.label(`Recorded 2 walls installed; progress on ${on} placed live on G-989`);
+  },
+});
+```
+
+</details>
+
+## schedule.progressBlock
+
+A live installed-progress block for a sheet: pass template and options to documents.placeCalcBlock. It stores only the day (and stages, disagreeOver when given) and reads the stages and records again on every draw, so a status edit or its undo reprints it. Same table as schedule.progress.
+
+```ts
+progressBlock(options: ScheduleProgressOptions): ProgressBlock
+```
+
+Topics: progress, installed, live block, calc block, sheet, 4d
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Installed status per element, and progress against the 4D plan (#2291).
+ *
+ * The script draws four walls and puts them in two dated construction
+ * stages: the east walls from 2027-01-04 to 2027-01-29, with 20% complete
+ * entered by hand, and the west walls through February. It records two east
+ * walls installed on 2027-01-10 and one of them inspected on 2027-01-20, then
+ * reads progress on 2027-01-31.
+ *
+ * Counted by hand: the east stage is due done by then and two of its three
+ * walls are installed, so 66.7% by count and by length (the walls are the
+ * same length). That is more than 10 points from the 20% entered, so the read
+ * says they disagree. The third east wall is late. The west stage hasn't
+ * started, so nothing there is late.
+ *
+ * Each step keeps its own day, so the inspection doesn't erase the install.
+ * Recording the install again with another day is refused unless you pass
+ * replace: true. The stage's entered percent is never changed.
+ *
+ * Last, it places the same table on a new sheet as a live block: the block
+ * stores only the day, and reads the model each time the sheet draws.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- install-progress`.
+ */
+import { building, defineScript, documents, schedule, units } from "@permitzip/bim-script";
+
+const { m, mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    on: { type: "text", label: "Day to read progress on (YYYY-MM-DD)", default: "2027-01-31", maxLength: 10 },
+  },
+  notes: { publicNote: "Worked example: walls recorded installed and inspected, read against two dated stages, and a live progress table on a sheet." },
+  run(ctx, { on }) {
+    // Far from anything else, so it also runs on a model that already has a building (the Showcase).
+    const at = (x: number, y: number) => ({ x: mm(260_000 + x), y: mm(y) });
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: m(0) });
+    const wall = (x: number) => building.wall(ctx, { level, from: at(x, 0), to: at(x, 4000), thickness: mm(150), height: m(3) });
+    const east = [wall(0), wall(3000), wall(6000)];
+    const west = [wall(9000)];
+
+    const eastStage = schedule.addStage(ctx, { name: "Example east walls", plannedStart: "2027-01-04", plannedFinish: "2027-01-29", percentComplete: 20, elementIds: east });
+    const westStage = schedule.addStage(ctx, { name: "Example west walls", plannedStart: "2027-02-01", plannedFinish: "2027-02-26", elementIds: west });
+
+    schedule.setInstallStatus(ctx, [east[0]!, east[1]!], { status: "installed", on: "2027-01-10", by: "Framing crew" });
+    schedule.setInstallStatus(ctx, [east[0]!], { status: "inspected", on: "2027-01-20", by: "Site inspector" });
+
+    const progress = schedule.progress(ctx, { on, stages: [eastStage, westStage] });
+    ctx.report("Progress", progress.stages.map((s) => ({
+      stage: s.name,
+      plan: `${s.plannedState} (${s.plannedPercent ?? "-"}% of its span)`,
+      installed: `${s.installed} of ${s.elementCount} (${s.inspected} inspected)`,
+      byCount: s.percentByCount,
+      byQuantity: s.percentByQuantity,
+      recorded: s.recordedPercent,
+      disagree: s.disagreement ? `${s.disagreement.difference} points apart` : "no",
+      late: s.late,
+    })));
+    ctx.report("Totals", progress.totals);
+    ctx.report("East wall 1, read back", schedule.installStatus(ctx, [east[0]!]).rows[0]);
+
+    const block = schedule.progressBlock({ on, stages: [eastStage, westStage] });
+    const sheet = documents.sheet(ctx, { number: "G-989", name: "EXAMPLE INSTALLED PROGRESS (LIVE)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(19), y: units.mm(40) }, { title: `INSTALLED AGAINST PLAN ON ${on}`, options: block.options, textSize: units.mm(1.8) });
+    ctx.label(`Recorded 2 walls installed; progress on ${on} placed live on G-989`);
   },
 });
 ```
