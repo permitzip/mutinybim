@@ -107,6 +107,12 @@ describe("a truss analysis", () => {
     const changed = await run(model, (ctx) => { const { data } = building.woodTrussData(ctx, type.id); building.setWoodTrussData(ctx, type.id, { ...data, bearings: data.bearings.map((b) => ({ ...b, cases: b.cases?.map((c) => ({ ...c, verticalN: c.verticalN * 0.9 })) })) }); });
     expect(reads(changed).truss_analysis!.findings.map((f) => f.code)).toEqual(["reactions"]);
   });
+  it.each(["constructor", "__proto__", "toString"])("keeps a joint named %s as its own reaction group", (joint) => {
+    const reactions = [{ joint, set: "s", case: "D" as const, downLb: 100, rightLb: 0 }];
+    const byJoint = trussBearingCases({ reactions }, "s");
+    expect(Object.keys(byJoint)).toEqual([joint]);
+    expect(byJoint).toEqual({ [joint]: [{ case: "dead", verticalN: 444.8 }] });
+  });
   it("a wind case that lifts the truss is the uplift case; rain has none", () => {
     const x = (c: "W" | "R", downLb: number) => ({ set: "s", joint: "A", case: c, downLb, rightLb: 0 });
     expect(trussBearingCases({ reactions: [x("W", -100)] }, "s")).toEqual({ A: [{ case: "wind_up", verticalN: -444.8 }] });

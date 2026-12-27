@@ -38244,7 +38244,7 @@ export default defineScript({
 
 ## Wall thickness against its type
 
-Draws two walls of one 6 in. partition type, one at the type's thickness and one 4 1/2 in. thick, and runs the wall-thickness-differs-from-type check with checks.clashes onlyRules: one warning names the thinner wall, its type and the 1 1/2 in. difference. The fix option clears that wall's type and gives it back with building.setType, which sets it to the type's thickness.
+Joins two walls of one 6 in. partition type at a tee. The 6 in. wall spans a 4 in. return and the 4 1/2 in. wall meets its face. Runs the wall-thickness-differs-from-type check with checks.clashes onlyRules: one warning names the thinner wall, its type and the 1 1/2 in. difference. The fix option clears that wall's type and gives it back with building.setType, which sets it to the type's thickness.
 
 Run it: `npm run example -- wall-type-thickness`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wall-type-thickness.ts`](../../packages/bim-script/examples/wall-type-thickness.ts).
 
@@ -38258,7 +38258,7 @@ Run it: `npm run example -- wall-type-thickness`, or paste it to an assistant co
 // the type, both thicknesses and the difference. Walls with no type, and types with no thickness, are not checked.
 // The check reports only; `fix` puts the wall back on its type's thickness with `building.setType`.
 //
-// Showcase sheet A-1108 shows the same two walls. Run with `bim_run_script` or `npm run example -- wall-type-thickness`.
+// Showcase sheet A-1108 shows the same tee. Run with `bim_run_script` or `npm run example -- wall-type-thickness`.
 import { building, checks, defineScript, units } from "@permitzip/bim-script";
 
 const { ft } = units;
@@ -38279,13 +38279,16 @@ export default defineScript({
     // A 6 in. partition type: its size is the thickness every wall of the type should have.
     ctx.edit({ type: "create_element_type", typeId: TYPE, name: "Partition P6", forKinds: ["wall"], size: { thicknessMm: 152.4 } });
     // This wall takes the type's thickness.
-    const matchesId = building.wall(ctx, { level, from: at(0, 8), to: at(12, 8), typeId: TYPE, height: ft(9) });
+    const matchesId = building.wall(ctx, { level, from: at(0, 6), to: at(6, 6), typeId: TYPE, height: ft(9) });
     // This one is drawn at its own 4 1/2 in.
-    const differsId = building.wall(ctx, { level, from: at(0, 0), to: at(12, 0), typeId: TYPE, thickness: inch(4.5), height: ft(9) });
+    const differsId = building.wall(ctx, { level, from: at(6, 6), to: at(12, 6), typeId: TYPE, thickness: inch(4.5), height: ft(9) });
+
+    // Draw all three ends to the same point. The thicker wall spans the return and the thinner wall stops there.
+    const returnId = building.wall(ctx, { level, from: at(6, 0), to: at(6, 6), thickness: inch(4), height: ft(9) });
 
     const rule = checks.rules(ctx, { ids: [RULE] })[0];
     const found = checks.clashes(ctx, { onlyRules: [RULE], scope: "touched" });
-    if (found.length !== 1 || !found[0]!.elementIds.includes(differsId) || found.some((f) => f.elementIds.includes(matchesId))) {
+    if (found.length !== 1 || !found[0]!.elementIds.includes(differsId) || found.some((f) => f.elementIds.includes(matchesId) || f.elementIds.includes(returnId))) {
       throw new Error(`Expected one warning, on the 4 1/2 in. wall only; got ${JSON.stringify(found.map((f) => f.message))}`);
     }
     // Picking the type again sets the wall to the type's 6 in. and the warning clears. Setting the type it already has
