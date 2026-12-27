@@ -7,7 +7,7 @@
  */
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, utimesSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, lutimesSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -143,27 +143,63 @@ it("gives a reader the old program or the new one, never part of one, and cleans
   expectOneBuild(OTHER, ONE);
 }, 240_000);
 
-it("waits while another build moves its files in, and clears what killed builds left", async () => {
-  const lock = join(dir, ".script-runner-publish");
-  const hoursAgo = (name: string, hours: number) => {
-    mkdirSync(join(dir, name), { recursive: true });
-    const at = new Date(Date.now() - hours * 3_600_000);
-    utimesSync(join(dir, name), at, at);
+/** Dates a path in the output folder back by this many hours. */
+function backdate(name: string, hours: number) {
+  const at = new Date(Date.now() - hours * 3_600_000);
+  lutimesSync(join(dir, name), at, at);
+}
+
+it("deletes only what a killed build left, whatever else has a name like it", async () => {
+  // A build stopped at its first step shows what a killed one leaves.
+  const killed = [".script-runner-build-killed", ".script-runner-build-recent"];
+  mockBeforeAsk = () => {
+    const staging = readdirSync(dir).find((name) => name.startsWith(".script-runner-build-"));
+    for (const name of killed) cpSync(join(dir, staging!), join(dir, name), { recursive: true });
+    return Promise.reject(new Error("stopped"));
   };
-  hoursAgo(".script-runner-build-killed", 2);
-  hoursAgo(".script-runner-build-recent", 0.5);
-  hoursAgo(".script-runner-builds", 2); // Not ours.
-  const kept = [".script-runner-build-recent", ".script-runner-builds"];
-  hoursAgo(".script-runner-publish", 0);
+  await expect(buildWith(ONE)).rejects.toThrow("stopped");
+  expect(readdirSync(dir).sort()).toEqual(killed);
+  mockBeforeAsk = () => Promise.resolve();
+
+  const marker = readdirSync(join(dir, killed[0]!)).find((name) => name.endsWith("-staging"))!;
+  writeFileSync(join(dir, ".script-runner-build-notes"), "my notes");
+  mkdirSync(join(dir, ".script-runner-build-photos", "2020"), { recursive: true });
+  writeFileSync(join(dir, ".script-runner-build-photos", "2020", "site.txt"), "my photo");
+  mkdirSync(join(dir, ".script-runner-build-other"));
+  writeFileSync(join(dir, ".script-runner-build-other", marker), "not what a build writes");
+  symlinkSync(join(dir, killed[1]!), join(dir, ".script-runner-build-link"));
+  const notOurs = [".script-runner-build-link", ".script-runner-build-notes", ".script-runner-build-other", ".script-runner-build-photos"];
+  for (const name of [killed[0]!, ...notOurs]) backdate(name, 2);
+  backdate(killed[1]!, 0.5);
+
+  await buildWith(ONE);
+  expect(readdirSync(dir).sort()).toEqual([...notOurs, killed[1]!, ...FILES].sort());
+  expect(readFileSync(join(dir, ".script-runner-build-notes"), "utf8")).toBe("my notes");
+  expect(readFileSync(join(dir, ".script-runner-build-photos", "2020", "site.txt"), "utf8")).toBe("my photo");
+}, 120_000);
+
+it("waits while another build moves its files in, and takes over from a killed one", async () => {
+  const lock = ".script-runner-publish";
+  mkdirSync(join(dir, lock));
   const building = buildWith(ONE);
   const ready = () => readdirSync(dir).some((name) => name.startsWith(".script-runner-build-") && existsSync(join(dir, name, "opt-in-addons.json")));
   for (let after = 0; after < 10;) { // A second after everything is built.
-    utimesSync(lock, new Date(), new Date()); // The other build is still at it.
+    backdate(lock, 0); // The other build is still at it.
     await Promise.race([delay(100), building]);
     if (ready()) after++;
   }
   expect(readdirSync(dir).filter((name) => FILES.includes(name))).toEqual([]);
-  hoursAgo(".script-runner-publish", 0.01); // It was killed: 36 seconds old.
+  backdate(lock, 0.01); // It was killed: 36 seconds old.
   await building;
-  expect(readdirSync(dir).sort()).toEqual([...kept, ...FILES]);
+  expect(readdirSync(dir).sort()).toEqual(FILES);
+}, 120_000);
+
+it("leaves a folder with files in it alone where its lock goes, and says to move it", async () => {
+  const lock = join(dir, ".script-runner-publish");
+  mkdirSync(lock);
+  writeFileSync(join(lock, "draft.txt"), "my draft");
+  backdate(".script-runner-publish", 2);
+  await expect(buildWith(ONE)).rejects.toThrow(`${lock} isn't an empty folder. Move it elsewhere and build again.`);
+  expect(readdirSync(dir)).toEqual([".script-runner-publish"]);
+  expect(readFileSync(join(lock, "draft.txt"), "utf8")).toBe("my draft");
 }, 120_000);

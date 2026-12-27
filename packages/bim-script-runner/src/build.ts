@@ -12,7 +12,7 @@
  */
 import { build, type Plugin } from "esbuild";
 import { execFile, execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
@@ -150,27 +150,50 @@ function entrypoints(repoRoot: string) {
 }
 
 const STAGING_PREFIX = ".script-runner-build-";
+/** Written into each staging directory as soon as it is made. The caller chose the output folder, so a name and an age don't show that something in it is ours. */
+const STAGING_MARKER = { file: ".mutinybim-script-runner-staging", text: "Made by a MutinyBIM script runner build. A later build deletes this folder if this one was killed.\n" };
 
 function olderThan(path: string, ms: number): boolean {
-  const made = statSync(path, { throwIfNoEntry: false })?.mtimeMs;
+  const made = lstatSync(path, { throwIfNoEntry: false })?.mtimeMs;
   return made !== undefined && Date.now() - made > ms;
+}
+
+function isStaging(path: string): boolean {
+  try {
+    return lstatSync(path).isDirectory() && readFileSync(join(path, STAGING_MARKER.file), "utf8") === STAGING_MARKER.text;
+  } catch {
+    return false; // Not a directory, or no marker.
+  }
 }
 
 /**
  * Lets one build at a time move its files into `output`. The model server checks its opt-in list against
  * the inventory there, so that file must come from the same build as the bundle. `publish` takes
  * milliseconds and waits for nothing, so a lock 10 seconds old was left by a killed build.
+ * The lock is an empty directory, only ever removed with rmdir, which can't delete anyone's files.
  */
 async function withPublishLock(output: string, publish: () => void): Promise<void> {
   const lock = join(output, ".script-runner-publish");
   while (mkdirSync(lock, { recursive: true }) === undefined) {
-    if (olderThan(lock, 10_000)) rmSync(lock, { recursive: true, force: true });
-    else await delay(20);
+    if (!olderThan(lock, 10_000)) {
+      await delay(20);
+      continue;
+    }
+    try {
+      rmdirSync(lock);
+    } catch (cause) {
+      // Another waiting build may have removed it first.
+      if (olderThan(lock, 10_000)) throw new Error(`The script runner's files can't be moved into ${output}: ${lock} isn't an empty folder. Move it elsewhere and build again.`, { cause });
+    }
   }
   try {
     publish();
   } finally {
-    rmSync(lock, { recursive: true, force: true });
+    try {
+      rmdirSync(lock);
+    } catch {
+      // Something was put in it, or it is gone. The files are in place either way.
+    }
   }
 }
 
@@ -188,10 +211,11 @@ export async function buildScriptRunner(outDir: string, repoRoot = process.cwd()
   mkdirSync(outDir, { recursive: true });
   const output = realpathSync(outDir);
   // What killed builds left behind. No build goes an hour without writing a file.
-  for (const name of readdirSync(output)) if (name.startsWith(STAGING_PREFIX) && olderThan(join(output, name), 3_600_000)) rmSync(join(output, name), { recursive: true, force: true });
+  for (const name of readdirSync(output)) if (name.startsWith(STAGING_PREFIX) && olderThan(join(output, name), 3_600_000) && isStaging(join(output, name))) rmSync(join(output, name), { recursive: true, force: true });
   // Each build has its own staging directory, so --catalog and --warm-cache never read another builder's intermediate program.
   const dir = mkdtempSync(join(output, STAGING_PREFIX));
   try {
+    writeFileSync(join(dir, STAGING_MARKER.file), STAGING_MARKER.text);
     const runner = join(dir, SCRIPT_RUNNER_FILE);
     const child = join(dir, SCRIPT_CHILD_FILE);
     const inventory = join(dir, OPT_IN_INVENTORY_FILE);

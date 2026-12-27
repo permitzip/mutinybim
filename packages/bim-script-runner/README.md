@@ -208,4 +208,4 @@ You can build into a folder that is in use, even with two builds at once. Each b
 `.script-runner-build-…` folder inside the output folder and then moves all its files into place, one
 build at a time. The last build to finish wins, and its scripts, lookup catalog and add-on list belong
 together. A failed build leaves the files that were there. The next build deletes what a killed one
-left once it is an hour old. Deploy the full folder after the build returns successfully.
+left once it is an hour old, and nothing else. Deploy the full folder after the build returns successfully.
