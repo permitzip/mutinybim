@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { buildViewScene, planReferenceViews, toDocumentRecord, type ViewElement } from "../src";
+import { asElementId, planBranchMergeInto, withUpgradePolicy, type ElementAt, buildViewScene, planReferenceViews, toDocumentRecord, type ViewElement } from "../src";
 import { twoLevels, type Log } from "./a13a-fixtures";
 
 const crop = { min: { x: 0, y: -1000 }, max: { x: 10000, y: 8000 } };
@@ -79,4 +79,36 @@ it("refuses to restore a marker on a level removed since the marker was cleared"
   m.ok({ type: "delete_elements", ids: ["L3"], policy: "refuse" });
   expect(m.refused({ type: "undo", revision: cleared.revision })).toMatch(/marker level.*exist/i);
   expect(m.refused({ type: "restore_document_elements", items: [{ elementId: "cut", before: stored, expectedVersion: m.head.elements.cut!.version }] })).toMatch(/marker level.*exist/i);
+});
+
+it("requires the new floor when picking its section into another branch", () => {
+  const m = fixture();
+  const target = m.head;
+  const at: ElementAt = id => target.elements[id] ?? null;
+  m.ok({ type: "create_level", levelId: "L3", name: "Level 3", elevationMm: 8000 });
+  m.ok({ type: "create_view", viewId: "cut", viewType: "section", name: "West", crop, props: { section, markerLevelId: "L3" } });
+  const plan = (...ids: string[]) => withUpgradePolicy(() => true, () => planBranchMergeInto({
+    base: at, target: at, targetModel: target, source: id => m.head.elements[id] ?? null,
+    changedOnSource: [asElementId("cut"), asElementId("L3")], changedOnTarget: [], includeIds: ids.map(id => asElementId(id)),
+  }));
+  expect(() => plan("cut")).toThrow(/L3/);
+  expect(plan("cut", "L3").writes).toHaveLength(2);
+});
+
+it("checks the restored floor without mutating the section on refusal", () => {
+  const m = fixture();
+  m.ok({ type: "create_view", viewId: "cut", viewType: "section", name: "West", crop, props: { section } });
+  const original = m.head.elements.cut as ViewElement;
+  const stored = toDocumentRecord(original);
+  const restore = (props: object) => ({ type: "restore_document_elements", items: [{
+    elementId: "cut", before: { ...stored, props: { section, ...props } }, expectedVersion: m.head.elements.cut!.version,
+  }] });
+  for (const markerLevelId of ["p1", "missing"]) {
+    expect(m.refused(restore({ markerLevelId }))).toMatch(/marker level/i);
+    expect(m.head.elements.cut).toEqual(original);
+  }
+  m.ok(restore({ markerLevelId: "L1" }));
+  expect((m.head.elements.cut as ViewElement).props?.markerLevelId).toBe("L1");
+  m.ok(restore({}));
+  expect((m.head.elements.cut as ViewElement).props?.markerLevelId).toBeUndefined();
 });
