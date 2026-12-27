@@ -475,9 +475,9 @@ export function unfinishedProposalChecks(model: ModelState, note: string, words 
   };
 }
 
-/** Whether not one of the checks ran, so that they can be asked for again. Checks held to a limit did run, and would answer the same. */
-export function proposalChecksNeverRan(checks: Pick<MergeProposalChecks, "checks">): boolean {
-  return MERGE_CHECK_KINDS.every((kind) => !checks.checks[kind].ran);
+/** Whether not one of the checks ran, so that they can be asked for again. Checks held to a limit did run, and would answer the same. An older saved report doesn't say, so it isn't one. */
+export function proposalChecksNeverRan({ checks }: { readonly checks?: Readonly<Record<MergeCheckKind, { readonly ran: boolean }>> | undefined }): boolean {
+  return checks !== undefined && MERGE_CHECK_KINDS.every((kind) => !checks[kind].ran);
 }
 
 /** What a kept answer is found by: everything that shapes it but the head it is kept on. Null: it isn't kept. */
