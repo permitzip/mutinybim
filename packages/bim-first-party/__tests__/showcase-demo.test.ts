@@ -1476,6 +1476,7 @@ describe("createShowcaseDemoModel", () => {
       "G-460",
       "G-461",
       "G-463",
+      "G-466",
       "G-700",
       "G-704",
       "G-705",
@@ -1928,6 +1929,10 @@ describe("createShowcaseDemoModel", () => {
         const labels = sceneToSvg(scene).replace(/\u00a0/g, " ");
         expect(labels).toContain("WINTER AFTERNOON");
         expect(labels).toContain("Winter site, walk");
+      } else if (sh.number === "G-466") {
+        // A grouped schedule row with one locked marker. showcase-grouped-row-locks.test.ts edits the row and undoes it.
+        const svg = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        for (const text of ["GROUPED ROW EDIT WITH A LOCKED ITEM", "ZONE MARKERS (ONE ROW)", "ZONE MARKERS (EACH ITEM)", "ZM-2"]) expect(svg).toContain(text);
       } else if (sh.number === "G-461") {
         // What each wall gives whoever looks into it. bim-script's look-inside test asks the same walls.
         const svg = sceneToSvg(scene);
