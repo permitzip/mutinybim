@@ -75,6 +75,24 @@ it("a pipe cutting the joists' bottom edges gets a way through holes in their mi
   expect(lengths).toEqual([...lengths].sort((a, b) => a - b));
 }, 90_000);
 
+it("refuses an ambiguous reroute if a tag was added since preview, but applies the same untagged route", async () => {
+  const m = await run(house, (ctx) => { ids.tagged = lay(ctx, "Low", routes.pipe(inch(1), "copper"), 6, 98.5); });
+  const low = ids.tagged!;
+  const proposed = await suggest(m, low);
+  const below = proposed.suggestions.find((s) => s.through === "below")!;
+  expect(below).toBeDefined();
+  const tagged = apply(m, [
+    { type: "create_view", viewId: "low-plan", name: "Low plan", viewType: "floor_plan", props: { level: ids.l1!, scale: 48 } },
+    { type: "add_drawing_item", itemId: "low-tag", ownerId: "low-plan", shape: "tag", points: [{ x: 2400, y: 1800 }], tag: { elementId: low, template: "auto", leader: true } },
+  ] as Command[]);
+  const before = JSON.stringify(tagged);
+  const reroute = (ctx: ScriptContext) => { structural.useServiceRoute(ctx, proposed, below); };
+  await expect(run(tagged, reroute)).rejects.toThrow(/drawing tag.*low-tag/);
+  expect(JSON.stringify(tagged)).toBe(before);
+  const after = await run(m, reroute);
+  expect(after.elements[low]).toBeUndefined();
+}, 90_000);
+
 it("with no hole row stated, engineered wood only gives the way underneath", async () => {
   const got = await suggest(await run(house, (ctx) => { ids.i = lay(ctx, "I", routes.pipe(inch(1), "copper"), 26, 98.5); }), ids.i!);
   expect(new Set(got.suggestions.map((s) => s.through))).toEqual(new Set(["below"]));
