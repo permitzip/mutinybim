@@ -15179,6 +15179,56 @@ export default defineScript({
 });
 ```
 
+## Keep some of a proposal's changes
+
+Stages the Showcase phone room proposal in memory: keeping door D108 without its new partition is refused, naming the partition; keeping three independent edits passes; keeping all is the same as applying it. Saves nothing.
+
+Run it: `npm run example -- keep-some-changes --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/keep-some-changes.ts`](../../packages/bim-script/examples/keep-some-changes.ts).
+
+```ts
+/** Keep some of a proposal's changes: a door can't be kept without its new partition; three independent changes can. */
+import { checks, defineScript } from "@permitzip/bim-script";
+
+const FT = 304.8;
+const IN = 25.4;
+const at = (x: number, y: number) => ({ x: Math.round(x), y: Math.round(y) });
+
+// The Showcase review queue's "Studio phone room and glazing pass" (sheet G-731), staged here in memory.
+const PROPOSAL = [
+  {
+    type: "create_element", elementId: "w-phone-room", levelId: "L1", kind: "wall", typeId: "type-wall-interior",
+    placement: { kind: "line", start: at(40 * FT, 20.5 * FT), end: at(47 * FT, 20.5 * FT) },
+    size: { thicknessMm: Math.round(5 * IN), heightMm: Math.round(12 * FT) },
+  },
+  {
+    type: "add_architecture", levelId: "L1", walls: [], rooms: [], casework: [],
+    openings: [{ openingId: "d-phone-room", wallId: "w-phone-room", kind: "door", offsetMm: Math.round(3.5 * FT), widthMm: Math.round(3 * FT), heightMm: Math.round(7 * FT), mark: "D108" }],
+  },
+  { type: "set_element_values", elementIds: ["d-104"], values: { "architecture.door_operation": "SINGLE_SWING_LEFT" } },
+  { type: "set_element_values", elementIds: ["win-101"], values: { "architecture.shgc": 0.28 } },
+  { type: "set_element_values", elementIds: ["win-102"], values: { "architecture.shgc": 0.28 } },
+];
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  run(ctx) {
+    // The reviewer keeps the door but drops its partition: refused, naming what the door needs.
+    const doorAlone = checks.partialApplyPlan(ctx, { commands: PROPOSAL, keep: ["d-phone-room", "d-104"] });
+    ctx.report("Changes", doorAlone.changes.map((c) => `${c.status} ${c.kind} ${c.label}`));
+    ctx.report("Door without its partition", { ok: doorAlone.ok, missing: doorAlone.missingDependencies, problem: doorAlone.problem });
+
+    // Drop both, keep the three independent changes: they pass the model checks on their own.
+    const independent = checks.partialApplyPlan(ctx, { commands: PROPOSAL, keep: ["d-104", "win-101", "win-102"] });
+    ctx.report("Three independent changes", { ok: independent.ok, kept: `${independent.kept.length} of ${independent.changes.length}`, dropped: independent.dropped, writes: independent.writes });
+
+    // Keeping every change is the same as applying the whole proposal.
+    const all = checks.partialApplyPlan(ctx, { commands: PROPOSAL, keep: doorAlone.changes.map((c) => c.id) });
+    ctx.report("Everything kept", { ok: all.ok, same: all.same });
+  },
+});
+```
+
 ## Ask for the input every option waits on
 
 Six synthetic options all missing the pad height: names it instead of ranking. With pad_height_known it names the breaker rating (2 of 6) and ranks four.
@@ -16736,6 +16786,51 @@ export default defineScript({
     equipment.place(ctx, { level, id: "demo-reader", type: "demo.reader", mark: "READER-1",
       onPart: bollard.id, at: { x: units.mm(-20000), y: units.mm(2095) }, height: units.mm(900) });
     ctx.edit({ type: "move_elements", ids: [bollard.id], delta: { x: 500, y: 0 } });
+  },
+});
+```
+
+## Draft from the shared view only
+
+A report-only draft for an outside reader: public-note excerpts by page, and a count of the private notes it could not see. Showcase G-925 shows it for RPZ-1.
+
+Run it: `npm run example -- shared-only-draft`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/shared-only-draft.ts`](../../packages/bim-script/examples/shared-only-draft.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Draft for an outside reader from the shared view only.
+ *
+ * Declaring `sharedOnly: true` in its reads asks the host to leave every
+ * private note out of what this script reads, the way an owner or a permit
+ * reviewer sees the model. It does so even when the person running the
+ * script may read private notes. The draft shows public-note excerpts. To
+ * continue, pass the reported next offset as start on the same revision.
+ * The count of private notes covers the whole decision set, on every page.
+ *
+ * On the Showcase, sheet G-925 shows this for the backflow preventer RPZ-1.
+ * On a new model there are no decisions yet, and the draft says so.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- shared-only-draft`.
+ */
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["determination"], sharedOnly: true },
+  parameters: {
+    start: { type: "number", label: "Decisions to skip", integer: true, default: 0, min: 0 },
+    page_size: { type: "number", label: "Decisions per page", integer: true, default: 25, min: 1, max: 25 },
+  },
+  run(ctx, { start = 0, page_size = 25 }) {
+    // Asking for private notes changes nothing here: the shared view has none to give.
+    const story = ctx.decisions.storybook({ includePublicNotes: true, includePrivateNotes: true, offset: start, limit: page_size });
+    const draft = story.entries.map((entry) => `${entry.title}. ${entry.publicNote ?? "No public note recorded."}`);
+    ctx.report("Draft page", { start, total: story.total, returned: story.returned, next: story.more ? start + story.returned : null });
+    ctx.report("Draft for an outside reader", draft.length ? draft : [story.total ? "No more decisions on this page." : "No decisions are recorded on this model yet."]);
+    ctx.report("Private notes this draft could not see", documents.audienceWithheld(ctx).notes);
+    ctx.report("Private notes in the draft", story.entries.filter((entry) => entry.privateNote !== undefined).length);
   },
 });
 ```
@@ -38064,6 +38159,51 @@ export default defineScript({
     })));
     ctx.report("Fall hazards: guarded length per surface", review.surfaces.map((s) => ({ surface: s.id, kind: s.kind, guarded_ft: feet(s.guardedMm), unguarded_ft: feet(s.unguardedMm), guards: s.guardIds.join(", ") })));
     if (review.skipped.length > 0) ctx.report("Fall hazards: left out", review.skipped);
+  },
+});
+```
+
+## Which disciplines the model draws
+
+Reads the disciplines a blank model draws (none yet), draws one wall (and a level if there is none) and reads again: Architecture joins the list. Counts come from each element's class; elements no class covers are counted by kind. The editor's Focused layout reads the same thing to choose its trade tabs.
+
+Run it: `npm run example -- disciplines-in-use`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/disciplines-in-use.ts`](../../packages/bim-script/examples/disciplines-in-use.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Which disciplines a model draws. checks.disciplinesInUse reads each
+ * element's class and counts the elements of every discipline; elements no
+ * class covers (type records, viewports) are counted by kind, not dropped.
+ *
+ * The editor's Focused layout reads the same thing: it shows a trade's tab
+ * only when the model draws that trade. This script reads a blank model (no
+ * trade yet), draws one wall (and a level, if there is none), and reads
+ * again: Architecture joins the list, so Focused would now show the
+ * Architecture tab. A level is a datum, counted under General.
+ *
+ * Run locally with `npm run example -- disciplines-in-use`.
+ */
+import { building, checks, defineScript, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+const inch = units.in;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Read the disciplines the model draws, draw a wall, read again");
+    const before = checks.disciplinesInUse(ctx);
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    building.wall(ctx, { level, from: { x: ft(0), y: ft(0) }, to: { x: ft(20), y: ft(0) }, thickness: inch(6), height: ft(10) });
+    const after = checks.disciplinesInUse(ctx);
+    const words = (r: typeof before) => r.disciplines.map((d) => `${d.label}: ${d.elements}`);
+    ctx.report("Disciplines before the wall", { disciplines: words(before), unclassified: before.unclassified });
+    ctx.report("Disciplines after the wall", { disciplines: words(after), unclassified: after.unclassified });
+    const joined = after.disciplines.filter((d) => !before.disciplines.some((b) => b.discipline === d.discipline)).map((d) => d.label);
+    ctx.report("Newly drawn disciplines", joined.length > 0 ? joined : ["none"]);
   },
 });
 ```
