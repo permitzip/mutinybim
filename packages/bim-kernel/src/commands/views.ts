@@ -2969,7 +2969,9 @@ function documentIssue(base: ModelState, after: ModelState, touched: readonly El
     const several = view?.kind === "view" && MAY_BE_ON_SEVERAL_SHEETS[view.viewType];
     const clash = others.find((vp) => vp.sheetId === el.sheetId) ?? (several ? undefined : others[0]);
     if (clash) return refusal(`View "${view?.kind === "view" ? view.name : el.viewId}" is already on ${clash.sheetId === el.sheetId ? "that" : "another"} sheet.`, [el.id], "in_use");
-    if (others.length > 0 && !peersReadStoredFeature(VIEW_PLACEMENTS_FEATURE)) return refusal(`View "${view?.kind === "view" ? view.name : el.viewId}" can't go on a second sheet yet: the model server, or another page open on this model, is an older version. Try again once it is updated.`, [el.id], "in_use");
+    // Only a new placement waits. One already stored can still be moved while an older page is open.
+    const stored = before?.get(el.viewId)?.some((vp) => vp.id === el.id) ?? false;
+    if (!stored && others.length > 0 && !peersReadStoredFeature(VIEW_PLACEMENTS_FEATURE)) return refusal(`View "${view?.kind === "view" ? view.name : el.viewId}" can't go on a second sheet yet: the model server, or another page open on this model, is an older version. Try again once it is updated.`, [el.id], "in_use");
     pushTo(added, el.viewId, el);
   }
   for (const elementId of touched) {
