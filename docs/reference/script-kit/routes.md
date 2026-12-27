@@ -626,7 +626,7 @@ export default defineScript({
       // Live blocks, not typed rows: each re-reads its support's holes from the model at every print.
       ctx.note({ publicNote: "Listed the run supports' anchor drill points live on sheet E-ANCHOR." });
       const sheet = documents.sheet(ctx, { number: "E-ANCHOR", name: "ANCHOR DRILL POINTS" });
-      const blocks = supports.map((support, i) => routes.placeAnchorPoints(ctx, { support, sheet, at: { x: units.mm(40), y: units.mm(40 + 70 * i) } }));
+      const blocks = supports.map((support, i) => routes.placeAnchorPoints(ctx, { support, sheet, edgeZone: zone, beamZone: zone, at: { x: units.mm(40), y: units.mm(40 + 70 * i) } }));
       ctx.report("Live anchor lists", { sheet, blocks });
     }
   },
@@ -694,7 +694,7 @@ export default defineScript({
       // Live blocks, not typed rows: each re-reads its support's holes from the model at every print.
       ctx.note({ publicNote: "Listed the run supports' anchor drill points live on sheet E-ANCHOR." });
       const sheet = documents.sheet(ctx, { number: "E-ANCHOR", name: "ANCHOR DRILL POINTS" });
-      const blocks = supports.map((support, i) => routes.placeAnchorPoints(ctx, { support, sheet, at: { x: units.mm(40), y: units.mm(40 + 70 * i) } }));
+      const blocks = supports.map((support, i) => routes.placeAnchorPoints(ctx, { support, sheet, edgeZone: zone, beamZone: zone, at: { x: units.mm(40), y: units.mm(40 + 70 * i) } }));
       ctx.report("Live anchor lists", { sheet, blocks });
     }
   },
