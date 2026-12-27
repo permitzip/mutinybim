@@ -66,6 +66,9 @@ export interface ScriptLayoutPoint {
   readonly z: number;
 }
 
+/** At most this many topics in one BCF file (the kernel's `MAX_BCF_TOPICS`). */
+export const MAX_SCRIPT_BCF_TOPICS = 500;
+
 /** At most this many points in one layout point file. */
 export const MAX_SCRIPT_LAYOUT_POINTS = 5000;
 
@@ -100,6 +103,8 @@ export interface ScriptExportRequest {
   readonly points?: readonly ScriptLayoutPoint[];
   /** Coordinate column order of a `layout-points-csv` file (default `"northing_easting"`). */
   readonly columns?: "northing_easting" | "easting_northing";
+  /** The questions a `bcf` file writes as topics, by id or number (`documents.exportModel` format `"bcf"`). Absent: every question. */
+  readonly questions?: readonly string[];
   /**
    * A presentation render instead of a model file (`target` `"still"` or `"flythrough"`):
    * the host path traces the saved revision in a render job (`rendering.renderStill`,
@@ -305,6 +310,7 @@ const exportRequestSchema = z
       z: z.number().finite(),
     }).strict()).min(1).max(MAX_SCRIPT_LAYOUT_POINTS).optional(),
     columns: z.enum(["northing_easting", "easting_northing"]).optional(),
+    questions: z.array(z.string().trim().min(1).max(200)).min(1).max(MAX_SCRIPT_BCF_TOPICS).optional(),
     render: presentationRenderSchema.optional(),
   })
   .strict();

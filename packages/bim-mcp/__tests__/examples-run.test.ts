@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 import { withShowcaseFixture } from "../../bim-first-party/testing/showcase";
-import { danglingReferences, entityCounts, exportIfc, importIfc, readStep, type StepToken } from "@permitzip/bim-ifc";
+import { danglingReferences, entityCounts, exportIfc, importIfc, readStep, readStoredZip, type StepToken } from "@permitzip/bim-ifc";
 import { buildSheetSceneFor, buildViewScene, builtinPartType, dimensionLabels, elementsAabb, executeCommand, fieldText, landImport, lengthText, measureElement, partConnector, ringPoint, runNeighbours, sceneToSvg, segmentRings, sheetDrawingArea, withUpgradePolicy, type BimElement, type DrawingItem, type ModelState } from "@permitzip/bim-kernel";
 import { openScheduleWithFallback } from "@permitzip/bim-kernel/schedules";
 import { renderLoadReportTable } from "@permitzip/bim-pack-mechanical";
@@ -3238,6 +3238,35 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect([...zip.keys()].filter((n) => n.endsWith(".png"))).toHaveLength(13);
     expect([decodePng(zip.get("frame-0013.png")!).width, decodePng(zip.get("frame-0013.png")!).height]).toEqual([320, 180]);
     expect(report?.[0]?.value).toMatchObject({ still: { width: 640, height: 360 }, frames: { frames: 13, fps: 6 } });
+  }, 120_000);
+
+  it("questions-bcf writes every Showcase question as a BCF 3.0 topic: RFI-104 with its reply, its orthographic viewpoint and no private note", async () => {
+    const { exported, report } = await runExample(KIT_EXAMPLE_SOURCES["questions-bcf"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    const [file] = exported ?? [];
+    expect([file?.target, file?.mime, file?.fileName]).toEqual(["bcf", "application/x-bcf", "questions.bcf"]);
+    const listed = report?.find((r) => r.label === "BCF topics")?.value as { topic: string; comments: number; viewpoint: string; privateNotesLeftOut: number }[];
+    expect(file?.metadata).toMatchObject({ counts: { topics: listed.length, viewpoints: 1 } });
+    const files = readStoredZip(new Uint8Array(await readFile(file!.filePath!)));
+    expect(new TextDecoder().decode(files.get("bcf.version"))).toContain('VersionId="3.0"');
+    const rfi = listed.find((t) => t.topic.startsWith("RFI-104"))!;
+    // The tool server never hands a script (or the writer) private notes, so none is counted and none can reach the file.
+    expect(rfi).toMatchObject({ comments: 1, viewpoint: "3D — RFI-104 door D104 coordination (orthogonal)", privateNotesLeftOut: 0 });
+    const markups = [...files].filter(([n]) => n.endsWith("/markup.bcf"));
+    expect(markups).toHaveLength(listed.length);
+    const text = (b: Uint8Array | undefined) => new TextDecoder().decode(b);
+    const [rfiPath, rfiMarkup] = markups.find(([, b]) => text(b).includes("<Title>RFI-104"))!;
+    expect(text(rfiMarkup)).toContain("Hardware supplier asks for the width before ordering the closer.");
+    expect(markups.map(([, b]) => text(b)).join("")).not.toContain("client walk-through");
+    // The viewpoint beside RFI-104's markup selects D104 by the GlobalId the IFC export gives it, on the saved orthographic camera.
+    const vis = text(files.get(rfiPath.replace("markup.bcf", "viewpoint.bcfv")));
+    expect(vis).toContain("<OrthogonalCamera>");
+    expect(vis).toMatch(/<Component IfcGuid="[0-9A-Za-z_$]{22}">.*<AuthoringToolId>d-104<\/AuthoringToolId>/s);
+  }, 300_000);
+
+  it("questions-bcf on a model with no questions says so and writes no file", async () => {
+    const { exported, report } = await runExample(KIT_EXAMPLE_SOURCES["questions-bcf"] ?? "", { repoRoot: REPO_ROOT, modelId: "bcf-no-questions", start: "starter" });
+    expect(exported).toBeUndefined();
+    expect(String(report?.find((r) => r.label === "BCF file")?.value)).toMatch(/no questions yet/);
   }, 120_000);
 
   it("layout-points writes Showcase's Level 1 grid intersections and sleeves as a CSV point file in site coordinates", async () => {

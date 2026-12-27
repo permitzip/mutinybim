@@ -1615,6 +1615,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["layout points", "point file", "total station", "robotic total station", "layout tool", "stakeout", "set out", "field layout", "northing easting", "site coordinates", "state plane", "grid intersections", "sleeves", "csv", "layout-points-csv", "survey basis", "documents.layoutPoints", "G-945"],
   },
   {
+    name: "questions-bcf",
+    title: "Questions as a BCF 3.0 file",
+    fixture: "showcase",
+    builds: "Lists every question as the BCF 3.0 topic it becomes (comments from answers and replies, subject elements, the saved 3D view's camera, private notes left out) and writes them as a .bcf file for a coordination tool, subject elements named by the IFC export's GlobalIds (G-980 on Showcase). A model with no questions gets a sentence and no file.",
+    topics: ["bcf", "bcf 3.0", "bcf export", "issues", "coordination", "rfi", "questions", "topics", "viewpoint", "ifc globalid", "solibri", "navisworks", "bimcollab", "documents.bcfTopics", "G-980"],
+  },
+  {
     name: "export-ifc",
     title: "Export the model as IFC 4.3",
     builds: "Write the saved model as one IFC 4.3 file, with what it holds and each kind of record it left out, and why, in metadata.skipped.",

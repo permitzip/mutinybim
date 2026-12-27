@@ -117,6 +117,8 @@ import {
   planAutoTopDescription,
   planReachRange,
   prepareQuestionExchangePacket,
+  bcfTopicPlans,
+  type BcfTopicPlan,
   prepareQuestionExchangeResponse,
   polygonBounds,
   preparePublicationReview,
@@ -323,6 +325,7 @@ import { resolveDrawingOwner, resolveSheetElement } from "./sheet-reference";
 import { onCompleteWorking, onUneditedInput, onWorking, onWorkingWithTouched, sliceOf, withWorkingEdits } from "./working";
 import { SITE_SUMMARY_CONTROLS, siteSummary, siteSummaryNoteCommands, type ProFormaInput, type SiteSummary, type SiteSummaryControl, type SiteSummarySource, type SiteSummaryZoningRead } from "@permitzip/bim-pack-development";
 import { cost } from "./kit-cost";
+import { bcfQuestionsForExport, requireBcfReads } from "./kit-bcf";
 import { layoutPoints, layoutPointsForExport, type LayoutPointRow, type LayoutPointSet, type LayoutPointsSpec } from "./kit-layout-points";
 import { isModel3dTarget, pictureMeasures, resolveModel3dTarget, view3dForAnnotation, type BodySpot, type Model3dTarget, type ModelPoint3 } from "./view3d-targets";
 import { clarificationEvidenceReview, type ClarificationEvidenceReview, type ClarificationEvidenceReviewSpec } from "./clarification-evidence";
@@ -2782,6 +2785,8 @@ export interface ExportModelSpec {
   readonly points?: LayoutPointSet | readonly LayoutPointRow[];
   /** `layout-points-csv` only: coordinate column order, `"northing_easting"` (default) or `"easting_northing"`. */
   readonly columns?: "northing_easting" | "easting_northing";
+  /** `bcf` only: the questions to write as BCF 3.0 topics, by id or number. Omitted: every question in the model; an empty list is refused. */
+  readonly questions?: readonly string[];
 }
 
 /** Where a linked CAD (`.dwg` / `.dxf`) or scaled vector PDF underlay sits in 3D model space. */
@@ -4597,6 +4602,23 @@ export const documents = {
     const slice = sliceOf(ctx);
     if (!slice) throw new ScriptRunError("Read the saved question and its selected subject before preparing an exchange.");
     return prepareQuestionExchangePacket(sliceAsModel(slice), choice);
+  },
+  /**
+   * What a BCF 3.0 file of these questions would hold, topic by topic, without writing it: title, type, status,
+   * who asked and is asked, answers and replies as comments oldest first, subject elements (and any the model no
+   * longer has), the camera of the first saved 3D view the question names, and how many private notes are left
+   * out. Write the file with documents.exportModel(ctx, { format: "bcf", questions }). Omit questions for every
+   * question; an empty list is refused. Read kinds question, question_answer, question_reply and view (or all).
+   */
+  bcfTopics(ctx: ScriptContext, opts: { readonly questions?: readonly string[] } = {}): readonly BcfTopicPlan[] {
+    requireBcfReads(ctx, "documents.bcfTopics");
+    return onWorking(ctx, "documents.bcfTopics", (model) => {
+      try {
+        return bcfTopicPlans(model, opts.questions === undefined ? {} : { questions: opts.questions });
+      } catch (err) {
+        throw new ScriptRunError(err instanceof Error ? err.message : String(err));
+      }
+    });
   },
   /** Draft a portable answer from a verified packet, without reading or editing a model. */
   prepareQuestionExchangeResponse(packet: unknown, claimedResponder: string, message: string): QuestionExchangeResponse {
@@ -6618,6 +6640,10 @@ export const documents = {
     if (isPointFile && spec.points === undefined) throw new ScriptRunError('A layout point file needs its points: documents.exportModel(ctx, { format: "layout-points-csv", points: documents.layoutPoints(ctx, { level, include }) }).');
     if (!isPointFile && (spec.points !== undefined || spec.columns !== undefined)) throw new ScriptRunError('points and columns are for format "layout-points-csv" only.');
     const points = spec.points === undefined ? undefined : layoutPointsForExport(spec.points);
+    const isBcf = target === "bcf";
+    if (!isBcf && spec.questions !== undefined) throw new ScriptRunError('questions is for format "bcf" only.');
+    if (isBcf && spec.scope !== undefined && spec.scope !== "model") throw new ScriptRunError('A BCF file writes questions, not a part of the model: leave scope out and name the questions in questions.');
+    const questions = isBcf ? bcfQuestionsForExport(ctx, spec.questions) : undefined;
     const req = onWorking(ctx, "documents.exportModel", (model): ScriptExportRequest => {
       let scope: ScriptExportRequest["scope"];
       let defaultLabel: string;
@@ -6717,6 +6743,7 @@ export const documents = {
         ...(spec.mode !== undefined ? { mode: spec.mode } : {}),
         ...(points ? { points } : {}),
         ...(spec.columns !== undefined ? { columns: spec.columns } : {}),
+        ...(questions ? { questions } : {}),
       };
     });
     ctx.export(req);

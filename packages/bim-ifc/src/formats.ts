@@ -1,6 +1,7 @@
 import { registerBuiltinExportTarget, registerBuiltinImportSource, type ExportTargetDef, type ExportTargetOutput, type ImportSourceDef } from "@permitzip/bim-kernel/formats";
 import { exportIfc, skippedKinds, type IfcExportReport } from "./export";
 import { readIfcSource } from "./import";
+import { BCF_EXPORT_TARGET } from "./bcf";
 
 /**
  * IFC on the kernel's format points (round 11 C11): the first reader on
@@ -54,3 +55,5 @@ export const IFC_EXPORT_TARGET: ExportTargetDef<IfcTargetOutput> = {
 
 registerBuiltinImportSource(IFC_IMPORT_SOURCE);
 registerBuiltinExportTarget(IFC_EXPORT_TARGET);
+// Questions as BCF 3.0 topics, with the GlobalIds this IFC writer gives the same model.
+registerBuiltinExportTarget(BCF_EXPORT_TARGET);

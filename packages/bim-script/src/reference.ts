@@ -6538,6 +6538,8 @@ export interface ScriptExportRequest {
   /** The points of a \`layout-points-csv\` file, model millimetres. */
   readonly points?: readonly ScriptLayoutPoint[];
   readonly columns?: "northing_easting" | "easting_northing";
+  /** The questions a \`bcf\` file writes, by id. Absent: every question. */
+  readonly questions?: readonly string[];
 }
 /** One point of a layout point file, model millimetres. */
 export interface ScriptLayoutPoint { readonly name: string; readonly code: string; readonly x: number; readonly y: number; readonly z: number }
@@ -6573,6 +6575,36 @@ export interface ExportModelSpec {
   readonly points?: LayoutPointSet | readonly LayoutPointRow[];
   /** Format "layout-points-csv" only: "northing_easting" (default) or "easting_northing". */
   readonly columns?: "northing_easting" | "easting_northing";
+  /** Format "bcf" only: the questions to write as BCF 3.0 topics, by id or number. Omitted: every question; an empty list is refused. */
+  readonly questions?: readonly string[];
+}
+/** \`documents.bcfTopics\`: what one BCF 3.0 topic of a question holds. Camera positions are metres on IFC axes. */
+export interface BcfTopicPlan {
+  readonly questionId: string;
+  readonly number: string;
+  /** "<number> <first line of the question>". */
+  readonly title: string;
+  readonly topicType: string;
+  readonly topicStatus: string;
+  /** Who asked, by display name (never an account id); null when the question doesn't say. */
+  readonly creationAuthor: string | null;
+  readonly assignedTo: string;
+  readonly stage: string | null;
+  readonly description: string;
+  /** Answers and replies, oldest first. A date the model can't read is null and named in problems. */
+  readonly comments: readonly { readonly recordId: string; readonly date: string | null; readonly author: string; readonly text: string }[];
+  /** Subject elements the model still has; the file names them by IFC GlobalId. */
+  readonly elementIds: readonly string[];
+  /** Subject ids the model no longer has: listed in the topic, never dropped. */
+  readonly missingElementIds: readonly string[];
+  readonly documents: readonly string[];
+  /** The first saved 3D view the question names, as a BCF camera; null without one. */
+  readonly viewpoint: { readonly viewId: string; readonly viewName: string; readonly camera: { readonly kind: "orthogonal" | "perspective"; readonly point: { readonly x: number; readonly y: number; readonly z: number }; readonly direction: { readonly x: number; readonly y: number; readonly z: number }; readonly up: { readonly x: number; readonly y: number; readonly z: number }; readonly aspectRatio: number; readonly viewToWorldScale?: number; readonly fieldOfView?: number } } | null;
+  /** Why a named 3D view gives no viewpoint. */
+  readonly viewpointProblem: string | null;
+  /** Private notes on the question and its answers that the file leaves out. */
+  readonly privateNotesLeftOut: number;
+  readonly problems: readonly string[];
 }
 export type CadUnit = "mm" | "cm" | "m" | "in" | "ft";
 export type UnderlayDisplayMode = "background" | "foreground";
