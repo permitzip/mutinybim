@@ -70,9 +70,11 @@ export interface RafterTieForces {
   /** The largest moment in either rafter, lb-ft, and how far in plan from its seat. */
   readonly rafterMomentLbFt: number;
   readonly momentAtFt: number;
-  /** Pull at the ridge under net uplift, per collar tie or strap, lb. */
-  /** Null without net uplift, or with a raised tie, which the pull isn't worked for. */
+  /** Pull per collar tie or strap for a tie at the plate. Raised ties require a compression path. */
   readonly ridgePullLb: number | null;
+  /** Equal and opposite horizontal forces at the ridge and tie per pair.
+   * Conditional on a stable raised tie and connections that transmit compression. */
+  readonly raisedUpliftPairLb: number | null;
   readonly inLowerThird: boolean;
 }
 
@@ -82,7 +84,7 @@ export function rafterTieForces(v: z.output<typeof rafterTiesSchema>): RafterTie
   const [wa, wb] = [v.down_psf[0] * width, v.down_psf[1] * width];
   const ridge = v.ridge_above_plate_in / 12;
   const tie = v.tie_above_plate_in / 12;
-  const arm = ridge - tie;
+  const arm = (v.ridge_above_plate_in - v.tie_above_plate_in) / 12;
   const total = wa * a + wb * b;
   const va = ((wa * a * a - wb * b * b) / 2 + total * b) / (a + b);
   const vb = total - va;
@@ -98,10 +100,12 @@ export function rafterTieForces(v: z.output<typeof rafterTiesSchema>): RafterTie
   const up = v.net_uplift_psf === undefined ? null : v.net_uplift_psf * width;
   // Uniform reversing load: each seat takes up * (a + b) / 2.
   // Taking moments about the ridge leaves up * a * b / 2 on either side.
-  // Ties at the plate only. A tie raised t above the plate is pushed under uplift: moments about a seat then give
-  // H (h - t) = up * a * b / 2, more than the pull above, and the push in the tie isn't checked. So it isn't worked.
-  const pull = up === null || v.tie_above_plate_in > 0 ? null : (up * a * b) / (2 * ridge);
-  return { tieLb: push * v.every, reactionsLb: [va, vb], rafterMomentLbFt: worst.m, momentAtFt: worst.x, ridgePullLb: pull === null ? null : pull * (v.collar_every ?? 1), inLowerThird: v.tie_above_plate_in <= v.ridge_above_plate_in * LOWER_THIRD + 1e-9 };
+  // The reversed moment is balanced by a horizontal couple only if the
+  // lower member can push. Raising it shortens that couple's lever arm.
+  const pair = up === null ? null : (up * a * b) / (2 * arm);
+  const raisedUpliftPairLb = tie > 0 ? pair : null;
+  const pull = tie > 0 ? null : pair;
+  return { tieLb: push * v.every, reactionsLb: [va, vb], rafterMomentLbFt: worst.m, momentAtFt: worst.x, raisedUpliftPairLb, ridgePullLb: pull === null ? null : pull * (v.collar_every ?? 1), inLowerThird: v.tie_above_plate_in <= v.ridge_above_plate_in * LOWER_THIRD + 1e-9 };
 }
 
 const statics: CalcValue["cite"][number] = { source: "design_criteria", code: "Statics", edition: null, clause: "stated", detail: "two rafters pinned at the ridge and held by a tie", text: "Statics: two rafters pinned at the ridge and held by a tie" };
@@ -126,7 +130,11 @@ export function runRafterTies(raw: unknown): CalcOutput<RafterTieForces | null> 
   };
   check("tie", "Tie in tension", f.tieLb, v.tie_capacity_lb, v.tie_capacity_source, "tie_capacity_lb");
   check("heel", "Tie to rafter connection", f.tieLb, v.heel_connection_capacity_lb, v.heel_connection_source, "heel_connection_capacity_lb");
-  if (v.net_uplift_psf !== undefined && v.tie_above_plate_in > 0) open.push("Uplift at the ridge with a raised tie: the tie is pushed under uplift and the pull at the ridge is more than for a tie at the plate, so neither is worked here. Work them for this framing, or put the tie at the plate.");
+  const raised = f.raisedUpliftPairLb;
+  if (raised !== null && raised > 0) {
+    open.push(`Uplift at the ridge with a raised tie: the tie is pushed under uplift. The ${n0(raised)} lb pull per pair assumes a stable compression path. Verify tie buckling, reversed connections and load transfer between pairs. Tension ratings do not establish compression capacity.`);
+    if (v.collar_every === undefined) open.push("State collar_every to find the conditional demand per ridge strap.");
+  }
   if (f.ridgePullLb !== null) {
     if (v.collar_every === undefined) open.push("Uplift at the ridge: state collar ties or ridge straps (collar_every): the rafters pull apart there.");
     else check("collar", "Collar tie or ridge strap connection", f.ridgePullLb, v.collar_connection_capacity_lb, v.collar_connection_source, "collar_connection_capacity_lb");
@@ -143,6 +151,11 @@ export function runRafterTies(raw: unknown): CalcOutput<RafterTieForces | null> 
     { key: "tie_force_lb", label: "Pull in each tie", value: Math.round(f.tieLb * 10) / 10, unit: "lbf", cite: [statics] },
     { key: "wall_reactions_lb", label: "Plumb reaction at each wall, per pair", value: f.reactionsLb.map(n0).join(" / "), unit: "lbf", cite: [statics] },
     { key: "rafter_moment_lbft", label: "Largest rafter moment", value: Math.round(f.rafterMomentLbFt * 10) / 10, unit: "lbf.ft", cite: [statics] },
+    ...(raised === null ? [] : tagged([
+      { key: "conditional_ridge_pull_per_pair_lb", label: "Ridge pull per pair if the raised tie resists compression", value: Math.round(raised * 10) / 10, unit: "lbf", cite: [statics] },
+      { key: "conditional_tie_compression_lb", label: "Compression in each raised tie if stable", value: Math.round(raised * v.every * 10) / 10, unit: "lbf", cite: [statics] },
+      ...(v.collar_every === undefined ? [] : tagged([{ key: "conditional_ridge_pull_lb", label: "Ridge pull per strap if the raised ties resist compression", value: Math.round(raised * v.collar_every * 10) / 10, unit: "lbf", cite: [statics] }])),
+    ])),
     ...(f.ridgePullLb !== null ? tagged([{ key: "ridge_pull_lb", label: "Pull at the ridge under uplift, each collar tie", value: Math.round(f.ridgePullLb * 10) / 10, unit: "lbf", cite: [statics] }]) : []),
     ...(state !== "incomplete" && governing ? tagged([{ key: "governing", label: "Governing check", value: governing.label, unit: null, cite: [statedAt(governing.from)] }, { key: "max_utilisation", label: "Largest demand / limit", value: Math.round(ratio(governing) * 1000) / 1000, unit: null, cite: [statedAt(governing.from)] }]) : []),
     ...checks.map((c): CalcValue => ({ key: `${c.key}_utilisation`, label: `${c.label}: ${n0(c.force)} lb of ${n0(c.capacity)} lb`, value: Math.round(ratio(c) * 1000) / 1000, unit: null, cite: [statedAt(c.from)] })),
@@ -155,6 +168,7 @@ export function runRafterTies(raw: unknown): CalcOutput<RafterTieForces | null> 
       { label: "Load per rafter", detail: `${n2(v.down_psf[0])} and ${n2(v.down_psf[1])} psf on plan at ${n2(v.rafter_spacing_in)} in.: ${n2(w[0])} and ${n2(w[1])} plf (${v.load_source})`, cite: [statedAt(v.load_source)] },
       { label: "Wall reactions", detail: `runs ${n2(a)} and ${n2(b)} ft: ${n0(f.reactionsLb[0])} and ${n0(f.reactionsLb[1])} lb`, cite: [statics] },
       { label: "Tie", detail: `(${n0(f.reactionsLb[0])} x ${n2(a)} − ${n2(w[0])} x ${n2(a)}² / 2) / ${n2(arm / 12)} ft x every ${v.every} = ${n0(f.tieLb)} lb`, cite: [statics] },
+      ...(raised === null || v.net_uplift_psf === undefined ? [] : [{ label: "Uplift with a stable raised tie", detail: `${n2(v.net_uplift_psf * v.rafter_spacing_in / 12)} plf × ${n2(a)} ft × ${n2(b)} ft / (2 × ${n2(arm / 12)} ft) = ${n0(raised)} lb per pair. The ridge pulls and the tie pushes. Multiply by the pairs served by each.`, cite: [statics] }]),
       { label: "Rafter moment", detail: `${n0(f.rafterMomentLbFt)} lb-ft, ${n2(f.momentAtFt)} ft in plan from its seat`, cite: [statics] },
     ],
     issues: [
