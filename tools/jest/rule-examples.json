@@ -30,6 +30,14 @@
     "struct.roof_framing_inputs",
     "struct.roof_framing_review"
   ],
+  "packages/bim-first-party/__tests__/showcase-steel-framing-s631.test.ts": [
+    "struct.cfs_wall_inputs",
+    "struct.cfs_wall_review"
+  ],
+  "packages/bim-first-party/__tests__/showcase-masonry-s632.test.ts": [
+    "struct.masonry_wall_inputs",
+    "struct.masonry_wall_review"
+  ],
   "packages/bim-first-party/__tests__/showcase-wall-framing-s607.test.ts": [
     "struct.wall_framing_inputs",
     "struct.wall_framing_review"
@@ -53,8 +61,15 @@
     "open-run-end",
     "outside-building"
   ],
+  "packages/bim-lint/__tests__/ceiling-crossings.test.ts": [
+    "ceiling-no-opening",
+    "ceiling-riser-opening"
+  ],
   "packages/bim-lint/__tests__/ceiling-devices.test.ts": [
     "no-host"
+  ],
+  "packages/bim-lint/__tests__/client-layout.test.ts": [
+    "client-layout-drift"
   ],
   "packages/bim-lint/__tests__/duplicate-footprint.test.ts": [
     "duplicate-footprint"
@@ -184,6 +199,9 @@
     "civil.slope_too_steep",
     "civil.turf_slope_too_flat"
   ],
+  "packages/bim-pack-civil/__tests__/ponding-model.test.ts": [
+    "civil.water_trapped"
+  ],
   "packages/bim-pack-civil/__tests__/c5v-pack.test.ts": [
     "civil.hgl_surcharge",
     "civil.inlet_overloaded",
@@ -249,6 +267,9 @@
   ],
   "packages/bim-pack-mechanical/__tests__/energy-code.test.ts": [
     "energy-code-option-missing"
+  ],
+  "packages/bim-pack-mechanical/__tests__/equipment-air-clearance-lint.test.ts": [
+    "equipment-air-clearance-missing"
   ],
   "packages/bim-pack-mechanical/__tests__/m1-balance-rules.test.ts": [
     "building-pressure-off-target",
@@ -341,6 +362,9 @@
   ],
   "packages/bim-pack-structural/__tests__/c5x-two-bay-frame.test.ts": [
     "struct.footing_unsupported"
+  ],
+  "packages/bim-pack-structural/__tests__/cfs-wall-model.test.ts": [
+    "struct.cfs_wall_clash"
   ],
   "packages/bim-pack-structural/__tests__/gravity-transfer-model.test.ts": [
     "struct.gravity_transfer_coordination",
