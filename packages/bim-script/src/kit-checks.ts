@@ -80,12 +80,16 @@ import { move, uses } from "./kit-move";
 import { ScriptReadError, sliceAsModel, sliceHoldsAll, type ModelSlice } from "./slice";
 import { ScriptBuildError, comparingResults, onCompleteWorking, onUneditedInput, onWorking, onWorkingWithTouched, reportKeys, sliceOf } from "./working";
 import { floorFinishCoverage } from "./floor-finish-coverage";
+import { servicesIn } from "./services-in";
 import { orphanRuns, type OrphanRunsOptions, type OrphanRunsReport } from "./kit-reachability";
 import { whichChanged, type WhichChangedReport, type WhichChangedSpec } from "./which-changed";
 import { evaluateBuildingCode, type BuildingCodeReport, type BuildingCodeSpec } from "./kit-building-code";
 import { assertFallHazardsSpec, readFallHazards, type FallHazardsSpec } from "./kit-fall-hazards";
+import { disciplinesInUseRead } from "./kit-disciplines";
 import type { FallHazardReport } from "@permitzip/bim-pack-architecture";
 import { evaluateGroupedLint, type GroupedLintOptions, type GroupedLintReport } from "./grouped-lint";
+import { partialApplyPlan, type PartialApplyPlanReport, type PartialApplyPlanSpec } from "./kit-partial-apply";
+export type { PartialApplyChange, PartialApplyPlanReport, PartialApplyPlanSpec } from "./kit-partial-apply";
 import { RISK_BUCKETS, RISK_SOURCES, evaluateRiskReport, openQuestionsOf, type RiskFindingInput, type RiskReport, type RiskReportOptions, type RiskSource } from "./risk-report";
 export type { GroupedLintOptions, GroupedLintReport, LintFindingGroup, LintFindingSample, LintRuleCheck } from "./grouped-lint";
 export { evaluateRiskReport, RISK_SOURCES } from "./risk-report";
@@ -93,6 +97,7 @@ export type { RiskBucket, RiskBucketKind, RiskLocatedBy, RiskReport, RiskSource 
 
 export type { OpenSpaceBoundariesSpec, OpenSpaceBoundary, OpenSpaceBoundariesResult };
 export type { FloorFinishCoverage, FloorFinishCoverageSpec } from "./floor-finish-coverage";
+export type { ServiceCircuit, ServiceInZone, ServicesInRegion, ServicesInResult, ServicesInSpec } from "./services-in";
 export type { InsulationFitResult, InsulationFitSpec, InsulationPenetrationResult, InsulationPenetrationSpec };
 
 /**
@@ -1475,6 +1480,13 @@ export const checks = {
   },
   /** Compare a saved room or explicit zone with the named finish areas, before any script edits. */
   floorFinishCoverage,
+  /**
+   * What runs inside a wall, behind its face, or in a box: every pipe, duct, conduit, fitting and service part whose body
+   * passes through the zone (or comes within `margin`, default 1 in.), nearest the face first, with its system, what it
+   * carries, its size, its depth from the face and the panel circuit it is on. Give `{ opening }` to list what a planned
+   * wall opening in the same script would cut. Read only, from the model: it never says a circuit is off. Needs `reads: { all: true }`.
+   */
+  servicesIn,
   /** Check a selected insulation proxy against one solid, without inferring material or intent. */
   insulationPenetration(ctx: ScriptContext, spec: InsulationPenetrationSpec): InsulationPenetrationResult {
     return onWorking(ctx, "checks.insulationPenetration", model =>
@@ -1550,6 +1562,12 @@ export const checks = {
     assertFallHazardsSpec(spec);
     return onCompleteWorking(ctx, "checks.fallHazards", (model) => readFallHazards(model, spec));
   },
+  /**
+   * Which disciplines the whole model draws, by each element's class, with element counts and the elements no
+   * class recognizes (by kind). The editor's Focused layout reads the same to choose its trade tabs.
+   */
+  disciplinesInUse: disciplinesInUseRead,
+
   /**
    * The check rules this model runs: each rule's id, what it flags (with its code clause), pack, version
    * and the rule sets that run it; its shipped severity and the one in force; whether it runs here; the
@@ -1737,6 +1755,16 @@ export const checks = {
           "checks.rebaseCommands needs a complete working model when head is omitted. Set reads: { all: true } or supply the full head snapshot.",
         )
       : onWorkingWithTouched(ctx, "checks.rebaseCommands", runRebase);
+  },
+  /**
+   * Keep some of a proposal's changes and drop the rest (#2267): runs the
+   * commands in memory, then checks the kept changes alone the way the review
+   * queue does (what each stands on, and the kernel's validation of the
+   * reduced change). `missingDependencies` names each kept change that needs a
+   * dropped one. Reads only.
+   */
+  partialApplyPlan(ctx: ScriptContext, spec: PartialApplyPlanSpec): PartialApplyPlanReport {
+    return partialApplyPlan(ctx, spec);
   },
   /**
    * Per missing input, how many of a run's results it holds back, and the
