@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { commandSchema, type Command } from "@permitzip/bim-kernel";
+import { commandSchema, LOOK_INSIDE_RADIUS_MM, paperLengthText, type Command, type UnitSystem } from "@permitzip/bim-kernel";
 import { FRAMING_KEYS, WALL_FRAMING_CATEGORY, WALL_FRAMING_CLASS } from "@permitzip/bim-pack-structural";
 import { showcaseTable } from "./showcase-table";
 
@@ -48,6 +48,13 @@ export function showcaseSeeInsideSheet(): Command[] {
   const tag = (n: number, elementId: string, x: number, y: number): Command =>
     ({ type: "add_drawing_item", itemId: `g461-tag-${n}`, ownerId: planId, shape: "tag", points: [at(x, y)], tag: { elementId, template: "fields", fields: ["mark"], leader: false, mask: true, textSizeMm: 2.4 } });
   const front = WALL_Y - THICK / 2;
+  // Match insideWords on the walk and BIMScript. The block renders the active
+  // group at print time, even after a change to the project's display units.
+  const layers = (units: UnitSystem) => {
+    const board = paperLengthText(BOARD, units);
+    return `Gypsum ${board}, batts ${paperLengthText(STUD, units)}, gypsum ${board}`;
+  };
+  const aim = `[${SHOWCASE_INSIDE.studX / FT} {units.ft|} from its left end | ${layers("imperial")}][${Math.round(SHOWCASE_INSIDE.studX)} {units.mm|} from its left end | ${layers("metric")}]`;
   const layerSet = commandSchema.parse({ type: "save_catalog_entry", entry: {
     type: "material_layer_set", id: LAYERS, name: "Interior partition, 2x6 studs", layers: [
       { materialId: "architecture.gypsum_partition", thicknessMm: BOARD, function: "finish" },
@@ -93,7 +100,7 @@ export function showcaseSeeInsideSheet(): Command[] {
     { type: "place_viewport", viewportId: "vp-g461-plan", sheetId, viewId: planId, center: { x: 178, y: 152 }, scale: 48 },
     showcaseTable(sheetId, "note-g461-answers", 2.6, 22, 184, 318, "WHAT THE WINDOW SAYS", [
       "Aim at | Layers | Inside | It says",
-      "W-1, a third of the way along | Gypsum board, batts, gypsum board | A 2x6 stud, a cold water pipe and a conduit | What is under the middle, with its size",
+      `W-1, ${aim} | A 2x6 stud, a cold water pipe and a conduit | What is under the middle, with its size`,
       "W-2 | The same | Nothing is modeled in it | No framing modeled here",
       "W-3 | None stated | Nothing is modeled in it | This wall's layers aren't in the model",
       "The ceiling, from under it | None stated | The supply duct over it | The duct's size",
@@ -102,7 +109,7 @@ export function showcaseSeeInsideSheet(): Command[] {
       type: "create_text_note", itemId: "note-g461-inside", ownerId: sheetId, at: { x: 212, y: 40 }, width: 130, textSize: 2.8,
       paragraphs: [
         { runs: [{ text: "TRY IT", bold: true }] },
-        { runs: [{ text: "Open the 3D view See inside and start a walk. Look at a wall and hold 3: a round window opens where you aim, and closes when you let go. Everyone in the walk sees it, guests too." }] },
+        { runs: [{ text: `Open the 3D view See inside and start a walk. Look at a wall and hold 3: a round window opens where you aim, ${2 * LOOK_INSIDE_RADIUS_MM} mm across, and closes when you let go. Everyone in the walk sees it, guests too.` }] },
         { runs: [{ text: "It shows only what the model holds. Nothing is drawn in a wall because walls usually have it: where no framing is modeled, it says so. Before anyone cuts, check on site." }] },
         { runs: [{ text: "A script gets the same answer from building.lookInside. See the see-inside example." }] },
       ],
