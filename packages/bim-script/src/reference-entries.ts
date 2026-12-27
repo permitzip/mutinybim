@@ -6537,6 +6537,13 @@ export default defineScript({
     topics: ["civil", "site controls", "site plan", "grading plan", "plan graphics", "view overlay", "civilSite", "esc plan", "landscape plan", "utility plan", "metes and bounds", "parking striping", "swept path", "ponding", "puddles", "contours", "ffe", "finished floor elevation", "vertical datum", "navd88", "datum elevations", "project elevations", "spot grades", "view settings"],
   },
   {
+    name: "civil.clearVision",
+    summary: "What stands in a clear-vision (sight) triangle at a street corner or driveway, in the band of heights that must stay clear. You give the corner, the two leg ends, the band, the ground (a grading surface or one elevation) and the basis they come from: it knows no ordinance and works out no stopping sight distance. Modeled bodies that reach into the band intrude; a plant's stored height and mature spread may intrude. Unknown heights and spreads are listed as unassessed, and the status is clear only when nothing is in the way and nothing is undecided. Heights in mm. Changes nothing (civil.clear_vision).",
+    signature: "clearVision(ctx: ScriptContext, spec: CivilClearVisionSpec): CivilClearVisionReview",
+    example: kitExampleSource("clear-vision-triangle"),
+    topics: ["civil", "clear vision", "sight triangle", "vision clearance", "corner visibility", "visibility triangle", "intersection", "driveway", "fence height at corner", "landscape", "obstruction"],
+  },
+  {
     name: "civil.plantSpread",
     summary: "Where plants' stored mature spreads (the Mature spread (ft) value) overlap each other or cross a parcel line, in mm, with the parcel sides crossed. Pairs that just meet are listed as touching. Plants with no usable spread are listed as unassessed with the reason, never guessed from the symbol or species. An overlap is information, not a violation: no planting rule is applied. Narrow the selection with plantIds or parcelIds if there are more than 5000 plants, parcels, overlapping or touching pairs, or parcel crossings. The read refuses oversized results and never reports partial totals. Changes nothing (civil.plant_spread).",
     signature: "plantSpread(ctx: ScriptContext, spec?: CivilPlantSpreadSpec): CivilPlantSpreadReview",
@@ -6851,6 +6858,14 @@ export default defineScript({
     signature: "handles(ctx: ScriptContext, part?: string | PlacedPart): readonly EffectHandleInfo[]",
     example: kitExampleSource("wired-room"),
     topics: ["effects", "handles", "switches", "breakers", "thermostats", "what can be turned off"],
+  },
+  {
+    name: "ifc.importChoices",
+    summary: "What the person chose at import where an imported element's IFC file was unclear: `pipe_material`, the product chosen for pipes whose file names a material this model doesn't know (\"Plastic\"; `fileMaterial` null when it named none), and `pipe_size`, a listed size reviewed for a pipe the file draws at its nominal size (`drawnMm` across in the file, `outsideMm` now). With an id, that element's (choices empty when it came in as the file says); with none, every element the script reads that came in by a choice. The choosing is the app's import step (Propose changes: Pipe material choices, Pipe size review), never a script; until a product is chosen those pipes stay linked. Read-only.",
+    signature: "importChoices(ctx: ScriptContext, elementId?: string): readonly IfcImportChoicesRead[]",
+    example: kitExampleSource("ifc-pipe-choices"),
+    searchPhrases: ["which material was chosen for the plastic pipes", "pipes the IFC file didn't give a material", "what did the person choose at import", "imported pipe size review", "why did a pipe come in as PVC"],
+    topics: ["ifc", "import", "imported", "pipe material", "unknown material", "plastic", "pipe size", "nominal size", "choice", "review", "provenance", "revit"],
   },
   {
     name: "ifc.keptSets",

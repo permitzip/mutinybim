@@ -24797,6 +24797,47 @@ export default defineScript({
 });
 ```
 
+## Check what stands in a clear-vision triangle at a street corner
+
+A corner with a low hedge under the band, a tall wall that crosses the triangle's edge, a palm outside whose stored spread may reach in, and a hedge that is clear of it.
+
+Run it: `npm run example -- clear-vision-triangle`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/clear-vision-triangle.ts`](../../packages/bim-script/examples/clear-vision-triangle.ts).
+
+```ts
+/**
+ * What stands in a clear-vision triangle at a street corner. The triangle and the height band below are made-up
+ * sample values: use the ones your street authority gives, and name them in `basis`. The low hedge stays under the
+ * band, the wall runs through it, the palm's stored spread may reach in, and the last hedge is outside.
+ */
+import { building, civil, defineScript, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    civil.plant(ctx, { id: "low-hedge", species: "clipped_hedge", level, at: at(6, 6), length: ft(6), width: ft(2), plantHeight: units.in(24) });
+    building.wall(ctx, { id: "screen-wall", level, from: at(12, 4), to: at(30, 4), thickness: units.in(8), height: ft(6) });
+    civil.plant(ctx, { id: "palm", species: "royal_palm", level, at: at(-6, 10) });
+    ctx.edit({ type: "set_element_class", elementIds: ["palm"], classId: "civil.plant" });
+    ctx.edit({ type: "set_element_values", elementIds: ["palm"], values: { "civil.plant_height_ft": 30, "civil.plant_spread_ft": 16 } });
+    civil.plant(ctx, { id: "far-hedge", species: "clipped_hedge", level, at: at(30, 30), plantHeight: ft(5) });
+
+    ctx.report("Clear-vision triangle", civil.clearVision(ctx, {
+      corner: at(0, 0),
+      ends: [at(25, 0), at(0, 25)],
+      band: { bottom: units.in(30), top: ft(8) },
+      above: { elevation: ft(0) },
+      basis: "Sample triangle and band for this example, not a rule",
+    }));
+  },
+});
+```
+
 ## Find plants whose mature spreads overlap or cross the parcel line
 
 A parcel with five trees: two whose spreads overlap, two that just touch, one that reaches over the property line, and a palm with no stored spread, reported as unassessed.
@@ -36747,6 +36788,54 @@ export default defineScript({
     ctx.report("With a planned break", checks.gutterCoverage(ctx, {
       ...spec, exclusions: [{ from: mm(5800), to: mm(6087) }],
     }));
+  },
+});
+```
+
+## Compare the IFC file material with the selected product for pipes on G-919
+
+Reads the pipes on Showcase G-919: two drains whose file said only "Plastic", which came in as the PVC DWV product the person chose, and a copper pipe drawn at its nominal size, which came in at its reviewed size. Lists each choice next to what the file said. Makes no edits.
+
+Run it: `npm run example -- ifc-pipe-choices --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/ifc-pipe-choices.ts`](../../packages/bim-script/examples/ifc-pipe-choices.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- ifc-pipe-choices --showcase
+ *
+ * Reads what the person chose at import where an IFC file was unclear about
+ * its pipes. Showcase sheet G-919 has pipes from a synthetic Revit export:
+ * two drains whose only material is "Plastic", which came in as the PVC DWV
+ * product the person chose, and a copper pipe drawn at its nominal size,
+ * which came in at the size the person reviewed. A third "Plastic" pipe that
+ * PVC DWV doesn't make stayed linked.
+ *
+ * `ifc.importChoices` with no id lists every run this script reads that came
+ * in by a choice; with an id, that one element's choices (none when it came in
+ * as the file says). The choosing itself happens in the app's import, never in
+ * a script. On a model without them it reports that none did. Makes no edits.
+ */
+import { defineScript, ifc } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["run_segment"] },
+  parameters: {},
+  run(ctx) {
+    const chosen = ifc.importChoices(ctx);
+    if (chosen.length === 0) {
+      ctx.report("Runs that came in by a choice", "None in this model. Run with --showcase for sheet G-919.");
+      return;
+    }
+    ctx.report("Runs that came in by a choice", chosen.map((row) => ({
+      run: row.elementId,
+      file: row.ifcGlobalId,
+      chosen: row.choices.map((c) => c.kind === "pipe_material"
+        ? `${c.product} for "${c.fileMaterial ?? "no material"}"`
+        : `${c.product} ${c.nominalMm} mm, drawn ${c.drawnMm} mm across, now ${c.outsideMm} mm`),
+    })));
+    const size = ctx.model.get(chosen[0]?.elementId ?? "");
+    ctx.report("First one's size in the model", size.kind === "run_segment" ? size.size : null);
   },
 });
 ```
