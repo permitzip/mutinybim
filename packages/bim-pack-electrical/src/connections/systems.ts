@@ -218,20 +218,24 @@ function alternateConnector(connectors: readonly ResolvedConnector[]): string | 
   return connectors.find((c) => isElectricalCircuitConnector(c) && ALTERNATE.test(c.id))?.id ?? null;
 }
 
-/** An exact primary nameplate can identify a transformer without making
- * 4160 V a supported panel, secondary or utilization voltage. */
-function transformerPrimary(type: PartTypeElement, part: PartInstance, phases: 1 | 3 | null): VoltageSystem | null {
+/** A three-wire distribution circuit can connect gear to gear or a step-down
+ * transformer. This nameplate alone never enables utilization or sizing. */
+const GEAR_4160 = /^4160(?:\s*V)?\s*3[- ]?(?:P|PH(?:ASE)?|Ø)\s*3[- ]?W(?:IRE)?$/i;
+function threeWireGear(voltage: number | null, phases: number | null, wires: number | null | undefined): VoltageSystem | null {
+  if ((voltage ?? 4160) !== 4160 || (phases ?? 3) !== 3 || (wires ?? 3) !== 3) return null;
+  return { lineToLine: 4160, lineToNeutral: null, phases: 3, wires: 3 };
+}
+
+function transformerPrimary(type: PartTypeElement, part: PartInstance, phases: number | null): VoltageSystem | null {
   const text = str(type, part, "primary_system");
   const voltage = num(type, part, "primary_voltage");
   const primaryPhases = num(type, part, "primary_phases");
-  const primary4160 = text !== null && /^4160(?:\s*V)?\s*3[- ]?(?:PH(?:ASE)?|Ø)\s*3[- ]?W(?:IRE)?$/i.test(text);
-  if (primary4160 || voltage === 4160) {
-    if ((text && !primary4160) || (voltage !== null && voltage !== 4160)) return null;
-    if ((primaryPhases ?? phases ?? 3) !== 3 || (num(type, part, "primary_wires") ?? 3) !== 3) return null;
-    return { lineToLine: 4160, lineToNeutral: null, phases: 3, wires: 3 };
+  if (text ? GEAR_4160.test(text) : voltage === 4160) {
+    return threeWireGear(voltage, primaryPhases ?? phases, num(type, part, "primary_wires"));
   }
+  if (voltage !== null && voltage > 1000) return null;
   if (text) return parseVoltageSystem(text);
-  const pph = phasesOf(primaryPhases) ?? phases ?? 3;
+  const pph = phasesOf(primaryPhases) ?? phasesOf(phases) ?? 3;
   return voltage !== null ? voltageSystemFrom(voltage, pph, pph === 3 ? 3 : 2) : null;
 }
 
@@ -246,7 +250,8 @@ export function distributionOf(elements: Elements, part: PartInstance): Distribu
   if (!type || type.definition.category !== "electrical_equipment") return null;
   const kva = ratingKva(type, part);
   const kind = kindOf(type, kva);
-  const phases = phasesOf(num(type, part, "phases"));
+  const phaseCount = num(type, part, "phases");
+  const phases = phasesOf(phaseCount);
   const wires = num(type, part, "wires") ?? undefined;
   const connectors = resolveConnectors(type.definition, part.values);
   const input = kind === "generator" ? null : inputConnector(connectors);
@@ -267,14 +272,23 @@ export function distributionOf(elements: Elements, part: PartInstance): Distribu
     const secondaryText = str(type, part, "secondary_system");
     const sv = num(type, part, "secondary_voltage", "voltage");
     const sph = phasesOf(num(type, part, "secondary_phases")) ?? phases ?? 3;
-    const supply = transformerPrimary(type, part, phases);
+    const supply = transformerPrimary(type, part, phaseCount);
+    if (sv !== null && sv > 1000) return null;
     const system = secondaryText ? parseVoltageSystem(secondaryText) : sv !== null ? voltageSystemFrom(sv, sph) : null;
     if (!supply || !system) return null;
     return { kind, name, system, supply, spaces: null, busA: null, mainA: null, kva, input, alternateInput: null, port: "secondary", ocpdRole: "passthrough" };
   }
   const text = str(type, part, "voltage_system");
   const v = num(type, part, "voltage");
-  const system = text ? parseVoltageSystem(text) : v !== null && phases !== null ? voltageSystemFrom(v, phases, wires) : null;
+  // Only an explicit system enables a 4160 V distribution bus. A numeric
+  // nameplate by itself does not authorize links, loads or circuit sizing.
+  let system: VoltageSystem | null;
+  if (text && GEAR_4160.test(text)) {
+    system = hasPositions(kind) ? threeWireGear(v, phaseCount, wires) : null;
+  } else {
+    if (v !== null && v > 1000) return null;
+    system = text ? parseVoltageSystem(text) : v !== null && phases !== null ? voltageSystemFrom(v, phases, wires) : null;
+  }
   if (!system) return null;
   if (!hasPositions(kind)) {
     if (kind === "disconnect") {

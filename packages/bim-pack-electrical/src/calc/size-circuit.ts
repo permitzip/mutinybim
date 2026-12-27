@@ -85,8 +85,10 @@ export function sizeCircuit(nec: NecEdition, criteria: DesignCriteria, input: Si
   const steps: CalcStep[] = [];
   const issues: CalcIssue[] = [];
   const values: CalcValue[] = [];
-  // Model-driven feeder proposals call this directly, bypassing the input schema.
-  if (input.voltage_v > MAX_CIRCUIT_VOLTAGE) return refuse(`Circuit sizing supports up to ${MAX_CIRCUIT_VOLTAGE} V. Use a separate design for this ${input.voltage_v} V circuit.`, steps, values);
+  // Direct model callers bypass the command schema. Keep its voltage limits.
+  if (!sizeCircuitInput.shape.voltage_v.safeParse(input.voltage_v).success) {
+    return refuse(`Circuit sizing requires a positive voltage up to ${MAX_CIRCUIT_VOLTAGE} V. Check the design separately for this ${input.voltage_v} V circuit.`, steps, values);
+  }
   const isBranch = input.circuit === "branch";
   const conductorClause = isBranch ? "branch_conductor" : "feeder_conductor";
   const ocpdClause = isBranch ? "branch_ocpd" : "feeder_ocpd";
