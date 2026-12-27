@@ -11,7 +11,7 @@ import { convexIntersectionArea } from "../placement/area-pieces";
 import { elementsOfKind } from "../store";
 import type { BimElement, Component, ModelState, PartInstance, PartTypeElement, Vec2 } from "../types";
 import { growBox } from "./part-outline";
-import { elementSolid, hull2 } from "./solids";
+import { elementSolid, hull2, type ElementSolid } from "./solids";
 
 /**
  * Where an element is in plan, for the test every drawing makes before it
@@ -99,18 +99,15 @@ function addOnReaches(model: ModelState, el: BimElement, box: PlanBox): boolean 
 }
 
 /**
- * Is some of an add-on element's body inside the box? Exact, for a drawing that keeps or drops whole elements by their
- * place in plan (the printed isometric): a curb round an island reaches a window in the island's middle by its size,
- * and has nothing there. Only for one placed by a start and an end; never true for a kernel wall, beam or run, which that
- * drawing takes by its ends.
+ * Does the actual visible solid meet the window? A bounding box can include an empty
+ * courtyard, and the placement path itself may be offset from the profile it carries.
+ * Test the same phase, detail and geometry that will be projected on the sheet.
  */
-export function addOnBodyInPlanBox(model: ModelState, el: BimElement, box: PlanBox): boolean {
-  if (!("start" in el && "end" in el) || !addOnReaches(model, el, box)) return false;
+export function solidInPlanBox(solid: ElementSolid, box: PlanBox): boolean {
   const window = [{ x: box.minX, y: box.minY }, { x: box.maxX, y: box.minY }, { x: box.maxX, y: box.maxY }, { x: box.minX, y: box.maxY }];
   const inside = (ring: readonly Vec2[]) => convexIntersectionArea(ring, window) > 0;
-  const solid = elementSolid(model, el, 0);
-  if (solid?.pieces.some((piece) => inside(hull2([...piece.r0, ...piece.r1])))) return true;
-  const mesh = solid?.mesh;
+  if (solid.pieces.some((piece) => inside(hull2([...piece.r0, ...piece.r1])))) return true;
+  const mesh = solid.mesh;
   if (!mesh) return false;
   const corner = (i: number): Vec2 => ({ x: mesh.positions[3 * (mesh.indices[i] ?? 0)] ?? NaN, y: mesh.positions[3 * (mesh.indices[i] ?? 0) + 1] ?? NaN });
   for (let i = 0; i + 2 < mesh.indices.length; i += 3) if (inside([corner(i), corner(i + 1), corner(i + 2)])) return true;

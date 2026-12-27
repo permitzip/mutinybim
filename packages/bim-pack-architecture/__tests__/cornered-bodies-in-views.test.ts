@@ -168,6 +168,18 @@ describe("other views and other bodies that turn a corner", () => {
     expect(ink(noCamera(iso([20, 80])), "body")).toEqual({ fills: 0, lines: 0 });
   });
 
+  it("an older isometric uses the swept body even when the placement line itself is in the crop", () => {
+    // The path starts in a crop extending 2 ft either side of it. Its section is entirely 3–4 ft to one side.
+    const profile = [{ x: 3 * FT, y: 0 }, { x: 4 * FT, y: 0 }, { x: 4 * FT, y: FT }, { x: 3 * FT, y: FT }];
+    const test = run([...LEVELS, sweep([[0, 0], [0, 60]], { section: profile })]);
+    const at = (half: number) => {
+      const m = noCamera(iso([0, 0], half));
+      return ink({ ...m, elements: { ...m.elements, body: test.elements.body! } }, "body");
+    };
+    expect(at(2)).toEqual({ fills: 0, lines: 0 });
+    expect(at(5).lines).toBeGreaterThan(0);
+  });
+
   it("a 3D view with a camera shows the far leg cut to its box, and nothing inside the U", () => {
     expect(ink(iso([20, 60]), "body").lines).toBeGreaterThan(0);
     expect(ink(iso([20, 30], 10), "body")).toEqual({ fills: 0, lines: 0 });

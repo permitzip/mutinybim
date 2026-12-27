@@ -114,7 +114,7 @@ import { lineJoinsOf } from "../joins/solve";
 import { BUILDING_ROLE, drawnSolid, elementSolid, hull2, kindHasBody, planPointsOf, viewSolid3d, type ElementSolid, type SolidRole } from "./solids";
 import { slabSlopeGradient, slabTopRange } from "../placement/slab-top";
 import { readSlabEdgeThickenings } from "../placement/slab-edge-thickening";
-import { addOnBodyInPlanBox, reachesPlanBox, type PlanBox } from "./plan-bounds";
+import { solidInPlanBox, reachesPlanBox, type PlanBox } from "./plan-bounds";
 import { cameraProjector, projectSolidInBox } from "./view3d-drawing";
 import { boxAabb, boxKeepPlanes, boxOverRect, elementFloorMm, viewCropBox3d } from "../view3d";
 import type { LinkedSurfaceSource } from "../surfaces/surfaces-at";
@@ -3242,11 +3242,14 @@ function drawIso(model: ModelState, view: ViewElement, p: Painter, display: Disp
     if (hidden(model, view, el)) continue;
     const shown = shownAs(el);
     if (!shown.visible) continue;
-    // A run or an area is in by an end or a corner; anything placed by a point, and an add-on's own path, is in by its body.
-    if (!planPointsOf(el).some(inCrop) && !("position" in el ? reachesPlanBox(model, el, crop) : addOnBodyInPlanBox(model, el, crop))) continue;
+    // A placement point or path can miss a cornered body, or pass through the gap beside an offset profile.
+    // Keep native runs and areas on their existing end/corner policy.
+    const byBody = !isKernelElementKind(el.kind) && kindRowOf(el.kind)?.solid !== undefined &&
+      ("position" in el || ("start" in el && "end" in el));
+    if (byBody || "position" in el ? !reachesPlanBox(model, el, crop) : !planPointsOf(el).some(inCrop)) continue;
     // Floors and ceilings draw whole and hide what is under or over them.
     const solid = viewSolid3d(model, el, ownFloor(model, el, floor), standing, detailFor(model, view, el, display));
-    if (!solid) continue;
+    if (!solid || (byBody && !solidInPlanBox(solid, crop))) continue;
     projected.push(projectSolid(solid, lowered));
     display.note(el);
     tones.set(el.id, projectedTone(model, view, el, solid.role, shown.halftone));
