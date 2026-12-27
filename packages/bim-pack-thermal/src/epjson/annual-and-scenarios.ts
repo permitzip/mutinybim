@@ -169,7 +169,7 @@ function splitCsvLine(line: string): string[] {
   let cur = "";
   let inQuotes = false;
   for (let i = 0; i < line.length; i += 1) {
-    const ch = line[i]!;
+    const ch = line.charAt(i);
     if (ch === '"') {
       if (inQuotes && line[i + 1] === '"') {
         cur += '"';
@@ -207,9 +207,8 @@ function unitScaleToKwh(headerOrUnit: string): number {
 function parseMonthIndexFromLabel(raw: string): number | null {
   const s = raw.trim().toLowerCase();
   const names = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
-  for (let i = 0; i < 12; i += 1) {
-    if (s.startsWith(names[i]!)) return i;
-  }
+  const named = names.findIndex((name) => s.startsWith(name));
+  if (named >= 0) return named;
   const mSlash = s.match(/^(\d{1,2})\//);
   if (mSlash) {
     const m = Number(mSlash[1]);
@@ -695,10 +694,11 @@ export function parseAnnualEnergyResults(
   const partialMeterMonths = new Set<number>();
   if (meterCsv) {
     const lines = meterCsv.split(/\r?\n/).filter((l) => l.trim().length > 0);
-    if (lines.length >= 2) {
+    const [headerLine] = lines;
+    if (headerLine !== undefined && lines.length >= 2) {
       // Exclude power before selecting a column so a later energy reading
       // for the same facility stays eligible and keeps its original CSV index.
-      const headers = splitCsvLine(lines[0]!).map((header) => {
+      const headers = splitCsvLine(headerLine).map((header) => {
         if (!/:facility\s*\[\s*(?:k|m|g)?w\s*\]/i.test(header)) return header;
         warnings.push(`Skipped ${header} because it reports power. Supply meter energy in J or kWh.`);
         return "";
@@ -713,8 +713,12 @@ export function parseAnnualEnergyResults(
         monthlyMeterIndex(headers, /^districtheatingsteam:facility\b/i),
       ].filter((i) => i >= 0);
       if (!splitHeat.length) splitHeat.push(monthlyMeterIndex(headers, /^districtheating:facility\b/i));
-      const kwh = (cells: readonly string[], i: number) =>
-        i < 0 ? 0 : finiteNum(cells[i], Number.NaN) * unitScaleToKwh(headers[i]!);
+      const kwh = (cells: readonly string[], i: number) => {
+        if (i < 0) return 0;
+        const header = headers[i];
+        if (header === undefined) throw new Error(`The EnergyPlus meter file has no heading for column ${i + 1}.`);
+        return finiteNum(cells[i], Number.NaN) * unitScaleToKwh(header);
+      };
       const meters = [elecIdx, gasIdx, distCoolIdx, ...splitHeat].filter((i) => i >= 0);
       const monthlyMeters = meters.filter((i) => /\(monthly\)$/i.test(headers[i] ?? ""));
       // A monthly column can have a blank even when the same meter has a full
@@ -777,7 +781,9 @@ export function parseAnnualEnergyResults(
 
       for (let r = 1; meters.length && r < lines.length; r += 1) {
         if (year && !fallback.size && monthlyMeters.length === meters.length && !year.has(r)) continue;
-        const cells = splitCsvLine(lines[r]!);
+        const line = lines[r];
+        if (line === undefined) throw new Error(`The EnergyPlus meter file is missing row ${r + 1}.`);
+        const cells = splitCsvLine(line);
         const dateCell = cells[0] ?? "";
         const ordinaryRow = !isDesignDayOrSizingTimestamp(dateCell);
         const monthlyRow = year?.has(r) ?? ordinaryRow;
@@ -1305,8 +1311,9 @@ function estimateScenarioCapex(
     } else {
       for (const sel of overlay.selectors ?? []) {
         const key = sel.typeId ?? sel.materialLayerSetId;
-        if (key && unitCosts[key] !== undefined && Number.isFinite(unitCosts[key])) {
-          sum += unitCosts[key]! * changedIds.length;
+        const rate = key ? unitCosts[key] : undefined;
+        if (rate !== undefined && Number.isFinite(rate)) {
+          sum += rate * changedIds.length;
           matched = true;
           break;
         }
@@ -1314,8 +1321,9 @@ function estimateScenarioCapex(
       if (!matched) {
         for (const ov of overlay.overrides ?? []) {
           const key = ov.typeId ?? ov.materialLayerSetId;
-          if (key && unitCosts[key] !== undefined && Number.isFinite(unitCosts[key])) {
-            sum += unitCosts[key]!;
+          const rate = key ? unitCosts[key] : undefined;
+          if (rate !== undefined && Number.isFinite(rate)) {
+            sum += rate;
             matched = true;
           }
         }

@@ -115,6 +115,8 @@ export interface SheetProofResult {
 export interface SheetProofOptions extends Partial<Pick<SheetDrawOptions, "projectName" | "projectNumber" | "firmName" | "backgrounds">> {
   /** Boxes must overlap by more than this to count at all, paper mm (default 0.3). */
   readonly overlapToleranceMm?: number;
+  /** Keep the complete native drawing when the caller also needs the print, for example to hash it. */
+  readonly preparePrint?: boolean;
   /** Only the label checks (collision, tight): skips schedule value checks, hosts and units. */
   readonly labelsOnly?: boolean;
 }
@@ -359,7 +361,7 @@ export function sheetProof(model: ModelState, sheetId: string, opts: SheetProofO
   const index = documentIndex(model);
 
   const collected = new ProofViewports();
-  const sceneOptions = { ...drawOpts, includeMarkups: true, [proofViewports]: collected, [withoutHiddenLines]: true };
+  const sceneOptions = { ...drawOpts, includeMarkups: true, [proofViewports]: collected, [withoutHiddenLines]: !opts.preparePrint };
   const scene = buildSheetSceneFor(model, sheetId, sceneOptions);
   const sheetItems = printedSheetItems(model, sheet, scene);
   const hasSheetNotes = sheetItems.some(item => item.lines?.length);
