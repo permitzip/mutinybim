@@ -165,7 +165,7 @@ export class ImportService {
         return true;
       }
       if (req.method === "POST" && m[2] && m[3]) {
-        const stopped = this.cancel(m[2], login);
+        const stopped = await this.deps.canRead(login, modelId, token) && this.cancel(m[2], login, modelId);
         if (!stopped) json(res, 404, { error: NOT_FOUND });
         else json(res, 200, { ok: true });
         return true;
@@ -338,9 +338,9 @@ export class ImportService {
     return { runId, status: stale ? "failed" : row.status, total: row.total, landed: row.landed, branch, report: row.report, error: stale ? STOPPED_ON_RESTART : row.error, feature: BRANCHES_IMPORT_FEATURE };
   }
 
-  cancel(runId: string, login: ImportLogin): boolean {
+  cancel(runId: string, login: ImportLogin, baseModelId: string): boolean {
     const live = this.live.get(runId);
-    if (!live || live.run.createdBy !== login.userId) return false;
+    if (!live || live.run.createdBy !== login.userId || live.run.baseModelId !== baseModelId) return false;
     live.cancelled = true;
     live.convert?.cancel();
     console.log("[bim-authority/import] cancel asked", { runId, status: live.status });

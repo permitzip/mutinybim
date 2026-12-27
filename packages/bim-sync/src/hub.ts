@@ -28,6 +28,7 @@ import {
   type PlayLeftOut,
   type Revision,
   timedWork,
+  writeModelSettings,
 } from "@permitzip/bim-kernel";
 import { activePackSet, modelPackSet, modelStatePackSet, withPackSet, type PackSet } from "@permitzip/bim-kernel/packs";
 import { agentOnBehalfOf } from "./agent-principal";
@@ -433,6 +434,11 @@ export class SyncHub {
   /** What stays out of the building guests get, as it is now. An error once no link is open. */
   leftOutForGuests(): Promise<PlayLeftOut> {
     return this.guests.copies.leftOut();
+  }
+
+  /** Whether the building guests have now is drawn from this mesh file, so their page may ask for it. */
+  namedForGuests(digest: string): Promise<boolean> {
+    return this.guests.copies.names(digest);
   }
 
   /** The link is over: everyone it let in is out of the walk and the meeting, and their copy goes. */
@@ -1144,10 +1150,13 @@ export class SyncHub {
     const principal = this.principals.get(conn.id);
     const protocol = this.wantsSavedSnapshot(conn)
       ? { ...this.protocol, features: [...this.protocol.features, PROTOCOL_FEATURES.savedSnapshotReceipts] } : this.protocol;
-    const data = timedWork("write a whole model", records, () => JSON.stringify({ type: "welcome", model, ...(interest ? { interest } : {}), durableRevision, protocol,
+    const welcome = { type: "welcome", model, ...(interest ? { interest } : {}), durableRevision, protocol,
       ...(principal?.canonicalActor ? { actor: principal.canonicalActor } : {}),
       ...visibleAccess(principal, this.peers.get(conn.id)),
-      ...(branch ? { branch } : {}) } satisfies ServerMessage));
+      ...(branch ? { branch } : {}) } satisfies ServerMessage;
+    const data = timedWork("write a whole model", records, () => JSON.stringify({
+      ...welcome, model: { ...model, settings: writeModelSettings(model.settings) },
+    }));
     const sent = performance.now();
     let sentLength = data.length;
     if (data.length > WELCOME_PART_CHARS && peerHas(this.peers.get(conn.id), PROTOCOL_FEATURES.welcomeParts)) {
