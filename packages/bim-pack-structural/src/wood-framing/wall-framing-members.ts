@@ -133,6 +133,8 @@ export interface FramingTee {
   readonly otherDepthMm: number;
   /** False when the other wall has no framing settings: no backing, a note. */
   readonly otherFramed: boolean;
+  /** Set when the other wall is steel: nothing laps over this wall's plates, so they run through. */
+  readonly noLap?: true;
   /** Set when the other wall meets at something other than a right angle: no backing, the framing is incomplete. */
   readonly unsupported?: string;
 }
@@ -643,7 +645,7 @@ export function frameWall(input: FramingInput): FramingResult {
     const cuts: (readonly [number, number, string])[] = beamCuts(H - t);
     if (input.start.kind === "through") cuts.push([uStart, uStart + input.start.lapGapMm, input.start.otherId]);
     if (input.end.kind === "through") cuts.push([uEnd - input.end.lapGapMm, uEnd, input.end.otherId]);
-    for (const tee of input.tees) if (tee.otherFramed && !tee.unsupported && tee.atMm > uStart && tee.atMm < uEnd) cuts.push([tee.atMm - tee.otherDepthMm / 2, tee.atMm + tee.otherDepthMm / 2, tee.otherId]);
+    for (const tee of input.tees) if (tee.otherFramed && !tee.noLap && !tee.unsupported && tee.atMm > uStart && tee.atMm < uEnd) cuts.push([tee.atMm - tee.otherDepthMm / 2, tee.atMm + tee.otherDepthMm / 2, tee.otherId]);
     // Every joint in one top plate against every joint in the other. A pocket cuts both: it has its own finding.
     const ends = topCourse("upper", "top-2-start", "top-2", a, b, H - t, cuts).filter((u) => !pocketCuts.some((c) => Math.abs(u - c.lo) < EPS || Math.abs(u - c.hi) < EPS));
     const upper = [...splices.upper.filter((u) => used.has(`upper:${u}`)), ...ends];

@@ -20,7 +20,7 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Agent tools | 17 |
 | Block dependencies | 1 |
 | Block hops | 1 |
-| Built-in part types | 139 |
+| Built-in part types | 151 |
 | Calculations | 11 |
 | Catalog record types | 5 |
 | Commands | 2 |
@@ -83,7 +83,7 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Drawn-source checks | 1 |
 | Field providers | 2 |
 | Field resolvers | 4 |
-| Fitting families | 61 |
+| Fitting families | 63 |
 | Form schedules | 3 |
 | Gravity outfalls | 1 |
 | Linked model categories in plans | 2 |
@@ -121,8 +121,11 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Add-on library rows | 7 |
 | Block tables | 7 |
 | Built-in part types | 44 |
+| Calculation sheets | 1 |
 | Calculations | 22 |
 | Catalog record types | 3 |
+| Chart coordinate spaces | 1 |
+| Chart data sources | 1 |
 | Clearance purposes | 1 |
 | Code provision sets | 1 |
 | Commands | 10 |
@@ -141,7 +144,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Form schedules | 7 |
 | Linked model categories in plans | 5 |
 | Linked model elements as reference geometry | 4 |
-| Lint rules | 22 |
+| Lint rules | 23 |
 | Load save checks | 1 |
 | Load sections | 1 |
 | Materials | 7 |
@@ -158,7 +161,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Schematic role glyphs | 33 |
 | Service inline codes | 8 |
 | Services | 16 |
-| Sheet chart kinds | 1 |
+| Sheet chart kinds | 2 |
 | Space-use rate values | 26 |
 | Space-use rates | 2 |
 | Symbols | 12 |
@@ -223,29 +226,30 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 
 | What it contributes | Items |
 | --- | --- |
-| Add-on library rows | 16 |
-| Block dependencies | 12 |
-| Bodies by class | 17 |
-| Calculation sheets | 14 |
-| Calculations | 20 |
+| Add-on library rows | 17 |
+| Block dependencies | 14 |
+| Bodies by class | 19 |
+| Calculation sheets | 16 |
+| Calculations | 41 |
 | Catalog record types | 1 |
 | Commands | 6 |
 | Derived-zone rules | 1 |
-| Element classes | 29 |
+| Element classes | 31 |
 | Element kinds | 3 |
-| Field providers | 2 |
-| Field resolvers | 3 |
+| Field providers | 3 |
+| Field resolvers | 4 |
 | IFC relationships | 1 |
 | Linked model categories in plans | 1 |
 | Linked model elements as reference geometry | 2 |
-| Lint rules | 38 |
+| Lint rules | 43 |
 | Materials | 8 |
 | Measure rules | 8 |
 | Network adapters | 1 |
 | Pack reads | 2 |
 | Parameter sets | 1 |
 | Parametric detail components | 17 |
-| Plan graphics by class | 20 |
+| Part behaviours | 1 |
+| Plan graphics by class | 22 |
 | Section parameters | 1 |
 | Services | 1 |
 | Space uses | 1 |
@@ -253,8 +257,8 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Space-use rates | 1 |
 | Surface faces | 1 |
 | Symbols | 17 |
-| Tag style presets | 4 |
-| Values a guest's walk reads | 6 |
+| Tag style presets | 6 |
+| Values a guest's walk reads | 8 |
 | View graphics | 1 |
 | Zone purposes | 1 |
 
@@ -267,19 +271,21 @@ Storm catchments, inlets, manholes, outfalls and alignments; rational-method run
 | What it contributes | Items |
 | --- | --- |
 | Add-on library rows | 11 |
+| Block dependencies | 1 |
 | Built-in part types | 17 |
+| Calculation sheets | 1 |
 | Calculations | 17 |
-| Commands | 6 |
+| Commands | 8 |
 | Element classes | 48 |
 | Element kinds | 4 |
 | Existing conditions | 2 |
 | Field providers | 1 |
 | Form schedules | 3 |
-| Lint rules | 26 |
+| Lint rules | 27 |
 | Materials | 35 |
 | Measure rules | 3 |
 | Network adapters | 1 |
-| Pack reads | 12 |
+| Pack reads | 13 |
 | Parameter sets | 11 |
 | Pipe materials | 7 |
 | Services | 7 |
