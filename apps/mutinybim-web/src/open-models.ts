@@ -11,9 +11,10 @@ export interface OpenModelLimits {
   readonly idleMs: number;
   /** How often that is looked at, and how full the heap is. */
   readonly checkMs: number;
-  /** Above this share of the heap's limit, models nobody uses are let go without waiting for `idleMs`. */
+  /** Above this share of the heap's limit, models nobody uses are let go without waiting for `idleMs`, but only after `graceMs`. */
   readonly heapShare: number;
-  /** A large model that would fill the heap past this share waits until others are let go. */
+  readonly graceMs: number;
+  /** A large model that would fill the heap past this share waits until others are let go. Past it, `graceMs` no longer counts. */
   readonly fullShare: number;
   /** It is refused, with words to show, after this long. */
   readonly waitMs: number;
@@ -30,12 +31,13 @@ export interface OpenModelLimits {
   readonly readPerFileByte: number;
 }
 
-let collectNow: (() => void) | undefined;
+const callable = (value: unknown): value is () => unknown => typeof value === "function";
+let collectNow: (() => unknown) | undefined;
 function collect(): void {
   if (!collectNow) {
     setFlagsFromString("--expose-gc");
     const gc: unknown = runInNewContext("gc");
-    collectNow = typeof gc === "function" ? () => void gc() : () => {};
+    collectNow = callable(gc) ? gc : () => {};
   }
   collectNow();
 }
@@ -44,6 +46,7 @@ export const OPEN_MODEL_LIMITS: OpenModelLimits = {
   idleMs: 5 * 60_000,
   checkMs: 10_000,
   heapShare: 0.6,
+  graceMs: 90_000,
   fullShare: 0.9,
   waitMs: 20_000,
   recheckMs: 250,

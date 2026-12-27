@@ -428,10 +428,12 @@ export class ModelStore {
   /** Waits until a file this large fits on the heap. Refuses it rather than let the whole server run out. */
   private async roomToRead(fileBytes: number, askedAt: number): Promise<void> {
     for (;;) {
-      this.makeRoom();
       const { used, limit } = this.limits.heap();
-      if (used + fileBytes * this.limits.readPerFileByte <= limit * this.limits.fullShare) return;
+      const short = used + fileBytes * this.limits.readPerFileByte - limit * this.limits.fullShare;
+      if (short <= 0) return;
       const now = performance.now();
+      // Any unused model can go for it, even one used moments ago. What each gives back is a guess, so every pass asks again.
+      void this.releaseOldest(short, now);
       const collect = now - this.collectedAt >= this.limits.collectEveryMs;
       if (this.stopping || (!collect && now - askedAt >= this.limits.waitMs)) {
         console.warn("[mutinybim-web] a model wasn't opened: the server's memory is full of models in use", { fileMiB: inMiB(fileBytes), heapUsedMiB: inMiB(used), heapLimitMiB: inMiB(limit), open: this.open.size });
@@ -612,7 +614,11 @@ export class ModelStore {
     this.checking = undefined;
   }
 
-  /** Too much of the heap is in use: models nobody uses go now, the one used longest ago first, until that should be enough. */
+  /**
+   * Too much of the heap is in use: models nobody uses go now, the one used longest ago first, until that should be enough.
+   * One used moments ago stays, because what is in use includes what V8 hasn't collected yet, and an assistant leaves the
+   * model between its calls. It goes too when the heap is nearly full.
+   */
   private makeRoom(): void {
     const { used, limit } = this.limits.heap();
     const over = used - limit * this.limits.heapShare;
@@ -626,13 +632,15 @@ export class ModelStore {
         letGoInMemory: [...this.letGo.keys()].filter((modelId) => this.stillAlive(modelId)).length,
       });
     }
-    void this.releaseOldest(over);
+    const graceMs = used > limit * this.limits.fullShare ? 0 : this.limits.graceMs;
+    void this.releaseOldest(over, performance.now() - graceMs);
   }
 
-  private async releaseOldest(over: number): Promise<void> {
+  /** Lets go of unused models last used before a moment, the one used longest ago first, until about this many bytes should come free. */
+  private async releaseOldest(bytes: number, usedBefore: number): Promise<void> {
     let freed = 0;
     for (const [modelId, kept] of [...this.open].sort(([, a], [, b]) => a.usedAt - b.usedAt)) {
-      if (freed >= over) return;
+      if (freed >= bytes || kept.usedAt > usedBefore) return;
       // One still being opened may be waiting for this room, and one whose save is waiting, or that is asked for meanwhile, is in use.
       const { uses, opened } = kept;
       if (!opened || opened.saver.waiting || await opened.host.connections() > 0 || kept.uses !== uses) continue;

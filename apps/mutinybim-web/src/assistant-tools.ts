@@ -101,7 +101,6 @@ export interface AssistantToolsOptions {
   /** Does the verified person hold edit rights on this exact copy? Null when they cannot read it. */
   readonly canEditCopy?: (personId: string, modelId: string, base: ModelAccess) => Promise<{ readonly canWrite: boolean; readonly role: string; readonly name: string; readonly openProposalLine?: boolean } | null>;
   readonly keepCopyExportBasis?: (modelId: string, revision: number) => Promise<boolean>;
-  readonly modelRevision?: (modelId: string) => Promise<number | null>;
   readonly modelHead?: (modelId: string) => Promise<import("@permitzip/bim-kernel").ModelState | null>;
   /** Can this copy use the shared file destination? */
   readonly canPublishFilesFrom?: (modelId: string) => Promise<boolean>;
@@ -811,7 +810,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
           if (!returned) return undefined;
           const message = "Not applied: the person returned this checked proposal for changes. Preview a revised script for a new approval.";
           if (returned.recipientGrant !== grant.grantId) return { approved: false, message };
-          if (!await db.assistantGrantExists(grant.grantId) || await options.modelRevision?.(modelId) !== returned.feedback.base_revision) return { approved: false, message };
+          if (!await db.assistantGrantExists(grant.grantId) || (await options.modelHead?.(modelId))?.revision !== returned.feedback.base_revision) return { approved: false, message };
           const still = await accessTo(modelId);
           return still && still.access !== "view" ? { approved: false, message, reviewFeedback: returned.feedback } : { approved: false, message };
         }
@@ -1280,14 +1279,14 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
       return made;
     });
     const { cli } = grant;
-    const placement = !cli && options.ifcPlacement && options.modelRevision ? placementScript({
+    const placement = !cli && options.ifcPlacement && options.modelHead ? placementScript({
       ...options.ifcPlacement, projectId: HOSTED_PROJECT_ID, person, grantId: grant.grantId, runId, approvals: host.approvals,
       async access(model) {
         if (isLinkedAlias(model)) return null;
         const found = await accessToCopy(person.id, model);
         return found && await db.assistantGrantExists(grant.grantId) ? found.access : null;
       },
-      revision: async model => await options.modelRevision?.(model) ?? undefined,
+      revision: async model => (await options.modelHead?.(model))?.revision,
     }) : undefined;
     const instructions = cli ? "Use the authorized model ID. Script edits require approval in the browser." :
       `Hosted MutinyBIM at ${origin}, signed in as ${person.display_name}. ${await modelsLine(person)}${linkedWords ? ` ${linkedWords}` : ""} This app has no projects: leave project_id out where you can, and where a tool needs one pass ${HOSTED_PROJECT_ID}. ` +

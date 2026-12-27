@@ -263,6 +263,99 @@ test("large files are read one at a time, and small models don't wait for them",
   expect(opened).toEqual(["m-large-001", "m-large-002"]);
 });
 
+test("full memory alone leaves a model used moments ago, and a large one waiting for room doesn't", async () => {
+  await bigFile("m-large-004", 2 * MiB);
+  // 70 % full. The large model takes 12 MB to read, which is over 90 %.
+  const crowded = { used: 28 * MiB, limit: 40 * MiB };
+  const store = storeWith({ idleMs: 60_000, largeFileBytes: MiB, collect: () => {}, heap: () => (letGoLines().length > 0 ? empty : crowded) });
+  for (const id of ["m-recent-01", "m-recent-02"]) await store.create(id, "blank");
+  await store.head("m-recent-01");
+  // Opening another one looks at the memory too.
+  await store.head("m-recent-02");
+  await pause(100);
+  expect(lines("warn", "memory is filling up")).toHaveLength(1);
+  expect(letGoLines()).toEqual([]);
+
+  expect((await store.head("m-large-004")).modelId).toBe("m-large-004");
+  await untilLetGo(2);
+  expect(letGoLines()).toMatchObject([{ why: "memory" }, { why: "memory" }]);
+});
+
+test("full memory lets go of a model used a while ago, and of a recent one when it is nearly full", async () => {
+  let heap = { used: 70, limit: 100 };
+  const store = storeWith({ idleMs: 60_000, graceMs: 150, heap: () => heap });
+  await store.create("m-older-001", "blank");
+  await store.head("m-older-001");
+  await pause(50);
+  expect(letGoLines()).toEqual([]);
+  await untilLetGo();
+  heap = { used: 95, limit: 100 };
+  await store.head("m-older-001");
+  const asked = performance.now();
+  await untilLetGo(2);
+  expect(performance.now() - asked).toBeLessThan(120);
+});
+
+/**
+ * 550 MB of 1,000 is in use, 100 MB of it by each model in memory, so nothing is let go for that alone. The large model
+ * takes 420 MB to read, which makes 970 of the 900 it may be. A model gives its memory back once it is let go and collected.
+ */
+async function needingRoom(modelId: string, inUse = 550) {
+  await bigFile(modelId, 2 * MiB);
+  let used = inUse * MiB;
+  return {
+    checkMs: 60_000, idleMs: 60_000, waitMs: 2000, collectEveryMs: 20, largeFileBytes: MiB,
+    readPerFileByte: 420 * MiB / (await stat(path.join(dir, `${modelId}.json`))).size,
+    collect: () => { used = (inUse - 100 * letGoLines().length) * MiB; },
+    heap: () => ({ used, limit: 1000 * MiB }),
+  } satisfies Partial<OpenModelLimits>;
+}
+
+test("a large model gets the room an unused one holds, though the heap isn't crowded yet", async () => {
+  const store = storeWith(await needingRoom("m-large-005"));
+  await store.create("m-unused-01", "blank");
+  await store.head("m-unused-01");
+  expect((await store.head("m-large-005")).modelId).toBe("m-large-005");
+  expect(letGoLines()).toMatchObject([{ why: "memory" }]);
+});
+
+test("models go one after another until the large one fits", async () => {
+  // One of them would count for all the room that is missing, but gives back less.
+  const store = storeWith({ ...await needingRoom("m-large-006", 700), keptPerFileByte: 1000 * MiB });
+  for (const id of ["m-unused-01", "m-unused-02", "m-unused-03", "m-unused-04"]) {
+    await store.create(id, "blank");
+    await store.head(id);
+  }
+  expect((await store.head("m-large-006")).modelId).toBe("m-large-006");
+  expect(letGoLines().length).toBeGreaterThanOrEqual(3);
+});
+
+test("a large model waiting for room doesn't get it from a model someone is on, or one that isn't saved", async () => {
+  let failing = false;
+  jest.spyOn(console, "error").mockImplementation(() => {});
+  const store = new ModelStore(dir, undefined, async (target, data) => {
+    if (failing && target.includes("m-unsaved-2")) throw new Error("the disk is full");
+    await writeFile(`${target}.tmp`, data);
+    await rename(`${target}.tmp`, target);
+  }, undefined, undefined, undefined, { ...await needingRoom("m-large-007"), waitMs: 200, recheckMs: 5 });
+  stores.push(store);
+  for (const id of ["m-in-use-01", "m-unsaved-2"]) await store.create(id, "blank");
+  const on = await page(await hubOf(store, "m-in-use-01"), "m-in-use-01", "page-on");
+  const left = await page(await hubOf(store, "m-unsaved-2"), "m-unsaved-2", "page-left");
+  failing = true;
+  left.client.submit(level("level-2", 3000));
+  await pause(20);
+  left.leave();
+  await expect(store.head("m-large-007")).rejects.toThrow(ModelsBusy);
+  expect(letGoLines()).toEqual([]);
+
+  failing = false;
+  on.leave();
+  expect((await store.head("m-large-007")).modelId).toBe("m-large-007");
+  await store.flush();
+  expect(await revisionIn("m-unsaved-2")).toBe(1);
+});
+
 test("with no room for a large model, it is refused with words to show, and opens once there is", async () => {
   await bigFile("m-large-003", 2 * MiB);
   let room = false;

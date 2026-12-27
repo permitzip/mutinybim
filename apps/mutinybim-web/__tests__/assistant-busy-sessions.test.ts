@@ -315,11 +315,12 @@ test("an assistant holds its model only during a call, so one let go while the p
   const client = await connect(sam.access);
   const { answer, id } = await waitingApply(sam, client);
   const host = await app.models.host(sam.modelId);
-  expect(await host.connections()).toBe(0);
-  const kept = app.models["open"].get(sam.modelId);
-  if (!kept) throw new Error("the model isn't open");
-  await app.models["release"](sam.modelId, kept, "idle");
-  expect(app.models["open"].size).toBe(0);
+  // Asking the person reads the model once more, so it can take a moment.
+  await until("the model is let go while the person is asked", async () => {
+    const kept = app.models["open"].get(sam.modelId);
+    if (kept) await app.models["release"](sam.modelId, kept, "idle");
+    return app.models["open"].size === 0;
+  });
   // As if nothing held it any more: it is read from its file again.
   app.models["letGo"].clear();
   expect((await post(`/approvals/${id}`, { decision: "approve" }, sam.cookie)).ok).toBe(true);

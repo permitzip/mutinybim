@@ -1031,7 +1031,9 @@ once: 8 GB for the default two.
 while a page or an assistant is on it. Five minutes after the last use it is let
 go, once its file holds every change, and read again when next asked for. Above
 60 % of the heap's limit (`NODE_OPTIONS`, 4.5 GB in `fly.toml`), models nobody
-uses go at once, the one used longest ago first. Files over 8 MB are read one
+has used for 90 seconds go at once, the one used longest ago first. When a large
+model is waiting for room, or the heap is 90 % full, the 90 seconds don't count.
+Files over 8 MB are read one
 after another. A large one that doesn't fit waits up to 20 seconds, and then the
 page or assistant hears that the server is full. The log says when a model is
 let go, when memory fills up and when a model is refused, with sizes and counts
