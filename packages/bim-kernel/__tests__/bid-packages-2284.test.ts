@@ -11,7 +11,7 @@
  */
 import { bidPackageProblems, bidPackageSplit, type BidPackageDef, type ModelState } from "../src";
 import { bidPackagesInputFromOptions, bidPackagesSheetOptions, bidPackagesSheetSpec, calcSheetTemplate } from "../src/calc-sheets";
-import { commit, threeOffices } from "./q7-fixtures";
+import { commit, rect, threeOffices, wallRecord } from "./q7-fixtures";
 
 const CSI = "firm:csi_2018";
 
@@ -132,6 +132,32 @@ describe("bid packages (#2284)", () => {
     expect(() => bidPackageSplit(model, [{ id: "A", codes: ["03"] }])).toThrow(/codes need the code system/);
   });
 
+  it("leaves room areas out even when an explicit package names the room", () => {
+    const room = wallRecord("R", { x: 0, y: 0 }, { x: 2000, y: 0 }, {
+      kind: "room", name: "Store", number: "101", outline: rect(0, 0, 2000, 3000), areaSqM: 6,
+    });
+    const rooms = { elements: { ...model.elements, [room.id]: room } };
+    const split = bidPackageSplit(rooms, [{ id: "R", include: ["R"] }], { system: CSI });
+    expect(split.spacesLeftOut).toBe(1);
+    expect(split.empty).toEqual(["R"]);
+    expect(split.namedProblems[0]?.reason).toBe("not_measured");
+  });
+
+  it("refuses missing entries in a package, prefix or element list before matching", () => {
+    const gap = new Array<string>(1);
+    expect(bidPackageProblems(new Array(1))).toEqual(["package 1 must be an object"]);
+    expect(bidPackageProblems([{ id: "A", system: CSI, codes: gap }])).toEqual(["package A: codes must be a list of code prefixes"]);
+    expect(bidPackageProblems([{ id: "A", include: gap }])).toEqual(["package A: include must be a list of element ids"]);
+  });
+
+  it("recomputes the same quantities after comparing other scopes on a live model", () => {
+    const first = bidPackageSplit(model, packages);
+    for (let i = 0; i < 12; i++) bidPackageSplit(model, [{ id: "other-" + i, include: ["W-11", "W-14"] }]);
+    const repeated = bidPackageSplit(model, packages);
+    expect(repeated).not.toBe(first);
+    expect(repeated).toEqual(first);
+  });
+
   it("answers again for a changed model, and the same object for the same one", () => {
     const first = bidPackageSplit(model, packages);
     expect(bidPackageSplit(model, packages)).toBe(first);
@@ -161,6 +187,14 @@ describe("the live bid package block (#2284)", () => {
       system: CSI,
     });
     expect(bidPackagesInputFromOptions(options)).toEqual(input);
+  });
+
+  it("round trips a deliberate empty split without accepting missing or contradictory options", () => {
+    const empty = { packages: [], options: { system: CSI } };
+    const encoded = bidPackagesSheetOptions(empty);
+    if ("refused" in encoded) throw new Error(encoded.refused);
+    expect(bidPackagesInputFromOptions(encoded)).toEqual(empty);
+    expect(bidPackagesInputFromOptions({ ...encoded, "package.1.id": "A" })).toHaveProperty("refused");
   });
 
   it("refuses options it can't read, in words", () => {

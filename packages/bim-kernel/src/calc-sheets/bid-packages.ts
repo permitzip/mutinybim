@@ -55,6 +55,7 @@ export function bidPackagesSheetOptions(input: BidPackagesInput): Readonly<Recor
     out[key] = value;
   };
   try {
+    if (!input.packages.length) put("packageCount", "0");
     input.packages.forEach((p, i) => {
       const n = `package.${i + 1}`;
       for (const c of p.codes ?? []) if (c.includes(";")) throw new RangeError(`package ${p.id}: a code prefix in a block can't contain ";"`);
@@ -84,6 +85,7 @@ export function bidPackagesInputFromOptions(options: Readonly<Record<string, unk
   const opts: { system?: string; phaseId?: string } = {};
   for (const [key, value] of Object.entries(o)) {
     if (typeof value !== "string") return { refused: `Bid package block option ${key} must be text.` };
+    if (key === "packageCount" && value === "0") continue;
     if (key === "system" || key === "phaseId") {
       opts[key] = value;
       continue;
@@ -95,7 +97,8 @@ export function bidPackagesInputFromOptions(options: Readonly<Record<string, unk
     row[m[2] as (typeof FIELDS)[number]] = value;
     rows.set(n, row);
   }
-  if (rows.size === 0) return { refused: "A bid package block names its packages (options package.1.id, package.1.system, package.1.codes, ...)." };
+  if (rows.size && o.packageCount === "0") return { refused: "A zero-package block cannot also list packages." };
+  if (rows.size === 0 && o.packageCount !== "0") return { refused: "A bid package block names its packages (options package.1.id, package.1.system, package.1.codes, ...)." };
   const packages: BidPackageDef[] = [];
   for (let n = 1; n <= rows.size; n++) {
     const r = rows.get(n);

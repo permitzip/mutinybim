@@ -130,7 +130,7 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 
 function idList(v: unknown, where: string, out: string[]): string[] {
   if (v === undefined) return [];
-  if (!Array.isArray(v) || !v.every((x) => typeof x === "string" && x.trim() !== "")) {
+  if (!Array.isArray(v) || ![...v].every((x) => typeof x === "string" && x.trim() !== "")) {
     out.push(`${where} must be a list of element ids`);
     return [];
   }
@@ -153,7 +153,7 @@ export function bidPackageProblems(packages: unknown, options: unknown = {}): st
     return out;
   }
   const seen = new Set<string>();
-  packages.forEach((p: unknown, i) => {
+  [...packages].forEach((p: unknown, i) => {
     const where = `package ${i + 1}`;
     if (!isRecord(p)) {
       out.push(`${where} must be an object`);
@@ -169,7 +169,7 @@ export function bidPackageProblems(packages: unknown, options: unknown = {}): st
     if (p.system !== undefined && (typeof p.system !== "string" || p.system.trim() === "")) out.push(`${name}: system must be a non-empty string`);
     let codes: readonly string[] = [];
     if (p.codes !== undefined) {
-      if (!Array.isArray(p.codes) || !p.codes.every((c) => typeof c === "string")) out.push(`${name}: codes must be a list of code prefixes`);
+      if (!Array.isArray(p.codes) || ![...p.codes].every((c) => typeof c === "string")) out.push(`${name}: codes must be a list of code prefixes`);
       else if (p.codes.some((c: string) => c.trim() === "")) out.push(`${name}: a code prefix can't be empty (it would take every code)`);
       else codes = p.codes as string[];
     }
@@ -266,7 +266,7 @@ export function bidPackageSplit(model: Pick<ModelState, "elements">, packages: r
       const inWork = work === "new" ? (scope === null || scope.built.has(el.id)) : scope !== null && scope.demolished.has(el.id);
       if (!inWork) continue;
       const all = takeoffElementLines(elements, el.id, lineOptions);
-      const lines = all.filter((l) => !isSpaceLine({ ...l, elementCount: 1 }));
+      const lines = all.filter((l) => !isSpaceLine({ ...l, elementCount: 1 }, el.kind));
       if (lines.length > 0) works.push({ work, lines });
       else if (all.length > 0) spaceOnly = true;
     }
@@ -275,12 +275,16 @@ export function bidPackageSplit(model: Pick<ModelState, "elements">, packages: r
   }
 
   // Which packages each measured element lands in.
-  const matchedCodes = defs.map(() => new Set<string>());
+  // Build each lookup once. Scanning a named work list for every measured
+  // element makes an explicit package of N elements take N² comparisons.
+  const matchers = defs.map(({ system, codes, include, exclude }) => ({
+    system, codes, included: new Set(include), excluded: new Set(exclude), matched: new Set<string>(),
+  }));
   const membership = new Map<string, number[]>();
   for (const id of measured.keys()) {
     const el = elements[id] as BimElement;
     const codes = resolveClassification(elements, el);
-    defs.forEach((p, i) => {
+    matchers.forEach((p, i) => {
       let byCode = false;
       if (p.system !== null && p.codes.length > 0) {
         for (const c of codes) {
@@ -288,13 +292,17 @@ export function bidPackageSplit(model: Pick<ModelState, "elements">, packages: r
           for (const prefix of p.codes) {
             if (c.code.startsWith(prefix)) {
               byCode = true;
-              matchedCodes[i]?.add(prefix);
+              p.matched.add(prefix);
             }
           }
         }
       }
-      const inside = (byCode && !p.exclude.includes(id)) || p.include.includes(id);
-      if (inside) membership.set(id, [...(membership.get(id) ?? []), i]);
+      const inside = (byCode && !p.excluded.has(id)) || p.included.has(id);
+      if (inside) {
+        const indices = membership.get(id);
+        if (indices) indices.push(i);
+        else membership.set(id, [i]);
+      }
     });
   }
 
@@ -343,7 +351,7 @@ export function bidPackageSplit(model: Pick<ModelState, "elements">, packages: r
     ...p,
     lines: sums[i]?.lines() ?? [],
     elementIds: [...(members[i] ?? [])].sort(),
-    unmatchedCodes: p.codes.filter((c) => !matchedCodes[i]?.has(c)),
+    unmatchedCodes: p.codes.filter((c) => !matchers[i]?.matched.has(c)),
   }));
   const answer: BidPackageSplit = {
     packages: results,
@@ -357,7 +365,13 @@ export function bidPackageSplit(model: Pick<ModelState, "elements">, packages: r
     spacesLeftOut,
   };
   let byKey = answers.get(elements);
-  if (!byKey) answers.set(elements, (byKey = new Map()));
+  if (!byKey) answers.set(elements, (byKey = new Map<string, BidPackageSplit>()));
+  // A live editor can compare many different scopes on the same model.
+  // Bound retained full-model answers even while that model stays open.
+  if (byKey.size >= 8) {
+    const oldest = byKey.keys().next();
+    if (!oldest.done) byKey.delete(oldest.value);
+  }
   byKey.set(key, answer);
   return answer;
 }
