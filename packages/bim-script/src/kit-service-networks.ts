@@ -458,7 +458,7 @@ function workOf(ctx: ScriptContext, model: ModelState, spec: NetworkRoutesSpec, 
   if (boxes.length === 0) throw new ScriptRunError(`${helper}: none of these runs has a shape that can be measured.`);
   const all = aabbOfPoints(boxes.flatMap((b) => [b.min, b.max]));
   const near: Aabb = { min: { x: all.min.x - reach, y: all.min.y - reach, z: all.min.z - reach }, max: { x: all.max.x + reach, y: all.max.y + reach, z: all.max.z + reach } };
-  const around = aroundOf(ctx, model, pieces, near);
+  const around = aroundOf(ctx, model, pieces, near, clearMm);
   const rated = new Map(around.hosts.flatMap((id) => { const h = elements[id], wall = h && isWoodFramingSet(h) ? elements[cutBoxesOf(elements, h).wallId ?? ""] : undefined; return wall && isRatedWall(wall) ? [[id, wall.id as string] as const] : []; }));
   const first: Work = { before: model, own, around, clearMm, reach, least: spec.minSlope ? slopeInPerFt(spec.minSlope) : null, rules: spec.holeRules ? holeRuleRows(helper, spec.holeRules) : undefined, was: new Set(), signature: signature(elements, own), barriers: barriersOf(elements, near), rated, ratedNow: new Set(rated.values()) };
   const now = readNetwork(first, model, true);

@@ -76,6 +76,8 @@ export const trussContactsAsContacts = (r: TrussContactsRead, units: UnitSystem,
 export interface ServiceContactOptions extends FramingCutOptions {
   /** Clear space a service keeps from a member it doesn't cut, mm. Unstated: no clearance is judged. */
   readonly clearanceMm?: number;
+  /** Services already measured and found clear of every one of these hosts. They aren't measured again. One that was changed since is another object, so it is. */
+  readonly knownClear?: ReadonlySet<BimElement>;
 }
 export interface ServiceContactsRead {
   readonly contacts: readonly ServiceContact[];
@@ -99,7 +101,9 @@ export function serviceContactsOf(elements: Elements, hostIds: readonly string[]
   const notChecked: string[] = [NOT_CHECKED];
   const dependsOn = new Set<string>();
   // A selection limits the answer, never the set of cuts affecting a hole.
-  const nearby = [...elementsOfKind(elements, "run_segment"), ...elementsOfKind(elements, "run_fitting"), ...elementsOfKind(elements, "part")];
+  const every = [...elementsOfKind(elements, "run_segment"), ...elementsOfKind(elements, "run_fitting"), ...elementsOfKind(elements, "part")];
+  const { knownClear } = options;
+  const nearby = knownClear ? every.filter((s) => !knownClear.has(s)) : every;
   // Linked runs are supplied in model coordinates but are never model elements.
   // Check their holes together with every native hole before filtering the result.
   const services = options.services ?? nearby;
