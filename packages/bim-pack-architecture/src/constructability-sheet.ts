@@ -33,15 +33,16 @@ const printable = (text: string) => text.replace(/…/g, "...").replace(/[–—
 
 function optionsOf(raw: Readonly<Record<string, unknown>> | undefined): { readonly options: ConstructabilityOptions; readonly rows: number } | { readonly refused: string } {
   const o = raw ?? {};
-  const known = new Set(["levels", "categories", "rows"]);
+  const known = new Set(["levels", "categories", "minSeverity", "rows"]);
   const unknown = Object.keys(o).filter((k) => !known.has(k));
-  if (unknown.length > 0) return { refused: `The constructability review takes levels, categories and rows; ${unknown.join(", ")} is not one of them.` };
+  if (unknown.length > 0) return { refused: `The constructability review takes levels, categories, minSeverity and rows; ${unknown.join(", ")} is not one of them.` };
   const rows = o.rows === undefined ? ROWS : o.rows;
   if (typeof rows !== "number" || !Number.isInteger(rows) || rows < 0 || rows > MAX_ROWS) return { refused: `rows is a whole number from 0 to ${MAX_ROWS}.` };
   return {
     options: {
       ...(o.levels !== undefined ? { levels: o.levels as readonly string[] } : {}),
       ...(o.categories !== undefined ? { categories: o.categories as readonly ConstructabilityCategory[] } : {}),
+      ...(o.minSeverity !== undefined ? { minSeverity: o.minSeverity as NonNullable<ConstructabilityOptions["minSeverity"]> } : {}),
       maxFindings: rows,
     },
     rows,

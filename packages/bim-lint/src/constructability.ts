@@ -128,10 +128,9 @@ export function constructabilityOptionsProblem(model: Pick<ModelState, "elements
   if (categories !== undefined) {
     if (!Array.isArray(categories)) return `categories is a list of ${CONSTRUCTABILITY_CATEGORIES.map((c) => `"${c}"`).join(", ")}.`;
     if (categories.length === 0) return "categories is empty: name at least one category, or leave categories out for all.";
-    const bad = categories.find((c) => !CATEGORY_RANK.has(c));
-    if (bad !== undefined) return `"${String(bad)}" is not a category. Use ${CONSTRUCTABILITY_CATEGORIES.map((c) => `"${c}"`).join(", ")}.`;
+    for (const bad of categories) if (!CATEGORY_RANK.has(bad)) return `"${String(bad)}" is not a category. Use ${CONSTRUCTABILITY_CATEGORIES.map((c) => `"${c}"`).join(", ")}.`;
   }
-  if (minSeverity !== undefined && !(minSeverity in SEVERITY_RANK)) return `minSeverity is "error", "warning" or "info"; "${String(minSeverity)}" was given.`;
+  if (minSeverity !== undefined && (typeof minSeverity !== "string" || !Object.prototype.hasOwnProperty.call(SEVERITY_RANK, minSeverity))) return `minSeverity is "error", "warning" or "info"; "${String(minSeverity)}" was given.`;
   if (maxFindings !== undefined && (typeof maxFindings !== "number" || !Number.isInteger(maxFindings) || maxFindings < 0 || maxFindings > CONSTRUCTABILITY_MAX_LIST)) {
     return `maxFindings is a whole number from 0 to ${CONSTRUCTABILITY_MAX_LIST}.`;
   }

@@ -50,13 +50,17 @@ describe("Showcase G-955: constructability review", () => {
     expect(text).not.toMatch(/NaN|undefined/);
   });
 
-  it("counts only selected categories in the Elsewhere section", () => {
+  it("filters the Elsewhere section by both category and severity", () => {
     const model = freshShowcase("showcase-g955-filtered");
-    const all = constructabilityReview(model, { categories: ["open end"] });
-    const selected = constructabilityReview(model, { levels: ["Level 2"], categories: ["open end"] });
-    const spec = constructabilitySheetSpec(model, { options: { levels: ["Level 2"], categories: ["open end"] } });
-    if ("refused" in spec) throw new Error(spec.refused);
-    expect(spec.sections?.find((section) => section.title === "Elsewhere")?.rows[0]?.[0]).toBe(String(all.total - selected.total));
+    for (const minSeverity of ["info", "error"] as const) {
+      const criteria = { categories: ["open end"], minSeverity } as const;
+      const all = constructabilityReview(model, criteria);
+      const options = { ...criteria, levels: ["Level 2"] };
+      const selected = constructabilityReview(model, options);
+      const spec = constructabilitySheetSpec(model, { options });
+      if ("refused" in spec) throw new Error(spec.refused);
+      expect(spec.sections?.find((section) => section.title === "Elsewhere")?.rows[0]?.[0]).toBe(String(all.total - selected.total));
+    }
   });
 
   it("redraws for an edit on a level its plan does not show, and undo restores the identical print", () => {

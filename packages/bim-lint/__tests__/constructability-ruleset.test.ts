@@ -100,6 +100,7 @@ describe("constructabilityReview", () => {
     expect(() => constructabilityReview(model, { categories: ["missing framing" as never] })).toThrow(/"missing framing" is not a category/);
     expect(constructabilityOptionsProblem(model, { maxFindings: 1001 })).toMatch(/0 to 1000/);
     expect(constructabilityOptionsProblem(model, { maxFindings: 1.5 })).toMatch(/whole number/);
+    expect(constructabilityOptionsProblem(model, { minSeverity: "constructor" as never })).toMatch(/minSeverity/);
     expect(constructabilityOptionsProblem(model, { minSeverity: "fatal" as never })).toMatch(/minSeverity/);
   });
 
