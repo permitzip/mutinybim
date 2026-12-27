@@ -624,9 +624,8 @@ export class FaceIndex<F extends IndexedFace = Face> {
   private readonly faces: F[] = [];
   private nodes: Float64Array | null = null;
   private slots = new Uint32Array(0);
-  private front: readonly F[] = [];
-  /** For a face in the tree, the next one of the same outline behind it. Only the front one is in the tree. */
-  private behind = new Map<F, F>();
+  // Link registrations by slot. The same face object may be added more than once.
+  private behind = new Map<number, number>();
 
   add(face: F): void {
     // A face with no real extent covers nothing.
@@ -641,34 +640,38 @@ export class FaceIndex<F extends IndexedFace = Face> {
    * face hides, its twin in front hides too: one lookup then reads one face of
    * each stack, not all of them.
    */
-  private fronts(): readonly F[] {
+  private fronts(): number[] {
     this.behind = new Map();
-    const stacks = new Map<string, F[]>();
-    for (const f of sharedBoxes(this.faces)) {
+    const stacks = new Map<string, number[]>();
+    for (const id of sharedBoxes(this.faces)) {
+      const f = this.faces[id] as F;
       let key = "";
       for (const q of f.poly) key += `${outlineStep(q.u)},${outlineStep(q.v)};`;
       const stack = stacks.get(key);
-      if (stack) stack.push(f);
-      else stacks.set(key, [f]);
+      if (stack) stack.push(id);
+      else stacks.set(key, [id]);
     }
-    const covered = new Set<F>();
+    const covered = new Set<number>();
     for (const stack of stacks.values()) {
       if (stack.length === 1) continue;
-      stack.sort((x, y) => nearSum(y) - nearSum(x));
-      let front: F | null = null;
+      stack.sort((x, y) => nearSum(this.faces[y] as F) - nearSum(this.faces[x] as F));
+      let front: number | null = null;
       for (const f of stack) {
-        if (front && inFront(front, f)) {
+        if (front !== null && inFront(this.faces[front] as F, this.faces[f] as F)) {
           this.behind.set(front, f);
           covered.add(f);
         }
         front = f;
       }
     }
-    return covered.size > 0 ? this.faces.filter((f) => !covered.has(f)) : this.faces;
+    const ids: number[] = [];
+    for (let i = 0; i < this.faces.length; i++) if (!covered.has(i)) ids.push(i);
+    return ids;
   }
 
   private build(): Float64Array {
-    const faces = this.fronts();
+    const ids = this.fronts();
+    const faces = ids.map((i) => this.faces[i] as F);
     const n = faces.length;
     const slots = new Uint32Array(n);
     const midU = new Float64Array(n);
@@ -732,8 +735,8 @@ export class FaceIndex<F extends IndexedFace = Face> {
     };
     for (let k = 0; k < NODE; k++) out.push(0);
     fill(0, 0, n);
+    for (let i = 0; i < n; i++) slots[i] = ids[slots[i] as number] as number;
     this.slots = slots;
-    this.front = faces;
     return (this.nodes = Float64Array.from(out));
   }
 
@@ -772,10 +775,11 @@ export class FaceIndex<F extends IndexedFace = Face> {
       }
       const from = -child - 1;
       for (let k = from; k < from + (nodes[at + 6] as number); k++) {
-        let f: F | undefined = this.front[this.slots[k] as number] as F;
+        let id: number | undefined = this.slots[k] as number;
+        const f = this.faces[id] as F;
         if (f.maxU < minU || f.minU > maxU || f.maxV < minV || f.minV > maxV || passes(f.minU, f.minV, f.maxU, f.maxV)) continue;
-        while (f && ignore?.(f)) f = this.behind.get(f);
-        if (f && visit(f)) return;
+        while (id !== undefined && ignore?.(this.faces[id] as F)) id = this.behind.get(id);
+        if (id !== undefined && visit(this.faces[id] as F)) return;
       }
     }
   }
@@ -795,10 +799,11 @@ export class FaceIndex<F extends IndexedFace = Face> {
       }
       const from = -child - 1;
       for (let k = from; k < from + (nodes[at + 6] as number); k++) {
-        const front = this.front[this.slots[k] as number] as F;
+        const first = this.slots[k] as number;
+        const front = this.faces[first] as F;
         if (front.maxU <= box.minU || front.minU >= box.maxU || front.maxV <= box.minV || front.minV >= box.maxV) continue;
         // Unlike `along`, this reads a whole stack: its caller asks what lies there, not what hides it.
-        for (let f: F | undefined = front; f; f = this.behind.get(f)) if (visit(f)) return;
+        for (let id: number | undefined = first; id !== undefined; id = this.behind.get(id)) if (visit(this.faces[id] as F)) return;
       }
     }
   }
@@ -811,7 +816,7 @@ const outlineStep = (mm: number): number => Math.round(mm * 1e6);
  * The faces whose box may be another's too: every face of a stack, and a few by chance. Most views stack nothing, so
  * this counts numbers and leaves writing outlines out to the faces it can't tell apart.
  */
-function sharedBoxes<F extends IndexedFace>(faces: readonly F[]): F[] {
+function sharedBoxes(faces: readonly IndexedFace[]): number[] {
   const size = 2 ** Math.ceil(Math.log2(faces.length * 4 + 1));
   const seen = new Uint8Array(size);
   const slots = Uint32Array.from(faces, (f) => {
@@ -820,7 +825,9 @@ function sharedBoxes<F extends IndexedFace>(faces: readonly F[]): F[] {
     return (hash ^ (hash >>> 15)) & (size - 1);
   });
   for (const slot of slots) seen[slot] = Math.min(2, (seen[slot] as number) + 1);
-  return faces.filter((_, i) => seen[slots[i] as number] === 2);
+  const ids: number[] = [];
+  for (let i = 0; i < slots.length; i++) if (seen[slots[i] as number] === 2) ids.push(i);
+  return ids;
 }
 
 const nearAtCorner = (f: IndexedFace, q: IndexedFace["poly"][number]) => f.a * q.u + f.b * q.v + f.c;

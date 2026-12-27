@@ -30,6 +30,21 @@ describe("faces stacked one behind another, as a row of like trusses seen from i
     expect(read).toBe(1);
   });
 
+  it("keeps repeated registrations of one face without linking the face to itself", () => {
+    const index = new FaceIndex();
+    const repeated = board("same", 0, 0, 100);
+    index.add(repeated);
+    index.add(repeated);
+    const owners: string[] = [];
+    const box = { minU: 10, minV: 10, maxU: 20, maxV: 20 };
+    index.over(box, -Infinity, (f) => { owners.push(f.owner); return owners.length > 2; });
+    expect(owners).toEqual(["same", "same"]);
+    index.add(board("near", 0, 0, 200));
+    const rebuilt: string[] = [];
+    index.over(box, -Infinity, (f) => { rebuilt.push(f.owner); return rebuilt.length > 3; });
+    expect(rebuilt).toEqual(["near", "same", "same"]);
+  });
+
   it("still finds every face of a stack that lies over a box", () => {
     const index = new FaceIndex();
     for (let i = 0; i < 50; i++) index.add(board(`t${i}`, 0, 0, i * 600));
