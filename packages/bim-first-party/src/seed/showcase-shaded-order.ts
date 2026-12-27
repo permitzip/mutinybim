@@ -15,8 +15,10 @@ import type { Command, ModelState, PartTypeDefinition, Sketch } from "@permitzip
  * The sheet shows them shaded with edges from the south-west and the
  * north-east. Synthetic, in its own group, shown only on G-920.
  */
-const X0 = 372_000;
-const Y0 = 330_000;
+// Beside the A-1097 pavilion, clear of the independent G-909 to G-911
+// parts. Their placement checks look for a building within 200 ft.
+const X0 = 488_000;
+const Y0 = 580_000;
 const at = (x: number, y: number) => ({ x: X0 + x, y: Y0 + y });
 
 export const SHADED_ORDER_GROUP = "group-g920-shaded-order";

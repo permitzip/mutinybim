@@ -58,6 +58,43 @@ describe("paint order", () => {
     }
   });
 
+  test("subdividing two planes into narrow triangles preserves visible overlap and counts against the work limit", () => {
+    const strips = (owner: string, start: number, depth: (u: number) => number) => {
+      const triangles: Face[] = [];
+      for (let u = start; u < 44; u += 4) {
+        const pt = (x: number, v: number): Pt3 => [x, v, depth(x)];
+        const a = pt(u, 0), b = pt(u + 4, 0), c = pt(u + 4, 50), d = pt(u, 50);
+        triangles.push(face(owner, [a, b, c], { piece: -1 }), face(owner, [a, c, d], { piece: -1 }));
+      }
+      return triangles;
+    };
+    const coarse = [slope("A", 0, 0, 44, 50, 0), slope("B", -20, 0, 44, 50, -10, 54)];
+    const fine = [...strips("A", 0, () => 0), ...strips("B", -20, (u) => u + 10)];
+    for (const faces of [coarse, fine, fine.slice().reverse()]) {
+      const order = paintOrder(faces, 100);
+      expect(order.limited).toBe(false);
+      expect(order.painted.map(({ face }) => face.owner)).toEqual(["A", "B"]);
+      for (let u = 2; u < 44; u += 4) expect(ownerAt(order, u, 21)).toBe("B");
+    }
+    // Each narrow triangle is compared with the two in its own column: 44 pairs, against one for the coarse planes.
+    const budget = { comparisons: [30, 0], cuts: [10, 0] } as const;
+    expect(paintOrder(coarse, 100, budget).limited).toBe(false);
+    expect(paintOrder(fine, 100, budget).limited).toBe(true);
+  });
+
+  test("two faces of thousands of triangles compare only those near one another, and stay in order", () => {
+    // 5,000 triangles each: every one against every other would be 25 million.
+    const mesh = (owner: string, depth: (u: number) => number) => Array.from({ length: 50 * 50 }, (_, i) => {
+      const [u, v] = [80 * (i % 50), 80 * Math.floor(i / 50)];
+      const pt = (x: number, y: number): Pt3 => [x, y, depth(x)];
+      const [a, b, c, d] = [pt(u, v), pt(u + 80, v), pt(u + 80, v + 80), pt(u, v + 80)];
+      return [face(owner, [a, b, c], { piece: -1 }), face(owner, [a, c, d], { piece: -1 })];
+    }).flat();
+    const order = paintOrder([...mesh("level", () => 1000), ...mesh("sloping", (u) => u / 2)], 48);
+    expect(order.limited).toBe(false);
+    expect([ownerAt(order, 1010, 2010), ownerAt(order, 3010, 2010)]).toEqual(["level", "sloping"]);
+  });
+
   test("a face with a doubled corner still covers what is behind it", () => {
     const roof = face("roof", [[0, 0, 0], [1000, 0, 2000], [1000, 1000, 2000], [1000, 1000, 2000], [0, 1000, 0]]);
     // Behind the roof where they overlap, though the roof's far end is farther: going by far ends, the tray would be painted last.

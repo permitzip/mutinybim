@@ -594,6 +594,9 @@ const LEAF_FACES = 6;
 /** Numbers per node: its box (u and v), the nearest any of its faces comes, and its first child (inner) or minus its first face slot minus 1 (leaf). */
 const NODE = 7;
 
+/** What the tree reads of a face: its box, its plane and its corners. */
+export type IndexedFace = Pick<Face, "minU" | "minV" | "maxU" | "maxV" | "a" | "b" | "c"> & { readonly poly: readonly { readonly u: number; readonly v: number }[] };
+
 /**
  * Faces in a tree of boxes over (u, v), for the per-edge occluder lookup.
  * Each node also knows how near its faces come, so an edge skips everything
@@ -605,12 +608,12 @@ const NODE = 7;
  * Faces are added first and looked up after; one added between lookups
  * rebuilds the tree at the next one.
  */
-export class FaceIndex {
-  private readonly faces: Face[] = [];
+export class FaceIndex<F extends IndexedFace = Face> {
+  private readonly faces: F[] = [];
   private nodes: Float64Array | null = null;
   private slots = new Uint32Array(0);
 
-  add(face: Face): void {
+  add(face: F): void {
     // A face with no real extent covers nothing.
     if (!(Number.isFinite(face.minU) && Number.isFinite(face.maxU) && Number.isFinite(face.minV) && Number.isFinite(face.maxV))) return;
     this.faces.push(face);
@@ -648,7 +651,7 @@ export class FaceIndex {
       let hiV = -Infinity;
       for (let k = from; k < to; k++) {
         const id = slots[k] as number;
-        const f = this.faces[id] as Face;
+        const f = this.faces[id] as F;
         if (f.minU < minU) minU = f.minU;
         if (f.minV < minV) minV = f.minV;
         if (f.maxU > maxU) maxU = f.maxU;
@@ -690,7 +693,7 @@ export class FaceIndex {
    * plane comes nearer than `behind` somewhere on its outline, nearer groups
    * first. Stops when `visit` returns true.
    */
-  along(a: { readonly u: number; readonly v: number }, b: { readonly u: number; readonly v: number }, behind: number, visit: (f: Face) => boolean): void {
+  along(a: { readonly u: number; readonly v: number }, b: { readonly u: number; readonly v: number }, behind: number, visit: (f: F) => boolean): void {
     if (this.faces.length === 0) return;
     const nodes = this.nodes ?? this.build();
     const minU = Math.min(a.u, b.u);
@@ -720,7 +723,7 @@ export class FaceIndex {
       }
       const from = -child - 1;
       for (let k = from; k < from + (nodes[at + 6] as number); k++) {
-        const f = this.faces[this.slots[k] as number] as Face;
+        const f = this.faces[this.slots[k] as number] as F;
         if (f.maxU < minU || f.minU > maxU || f.maxV < minV || f.minV > maxV || passes(f.minU, f.minV, f.maxU, f.maxV)) continue;
         if (visit(f)) return;
       }
@@ -728,7 +731,7 @@ export class FaceIndex {
   }
 
   /** Calls `visit` with each face whose box overlaps `box` and that comes nearer than `behind`. Stops when `visit` returns true. */
-  over(box: Pick<Face, "minU" | "minV" | "maxU" | "maxV">, behind: number, visit: (f: Face) => boolean): void {
+  over(box: Pick<Face, "minU" | "minV" | "maxU" | "maxV">, behind: number, visit: (f: F) => boolean): void {
     if (this.faces.length === 0) return;
     const nodes = this.nodes ?? this.build();
     const stack = [0];
@@ -742,7 +745,7 @@ export class FaceIndex {
       }
       const from = -child - 1;
       for (let k = from; k < from + (nodes[at + 6] as number); k++) {
-        const f = this.faces[this.slots[k] as number] as Face;
+        const f = this.faces[this.slots[k] as number] as F;
         if (f.maxU <= box.minU || f.minU >= box.maxU || f.maxV <= box.minV || f.minV >= box.maxV) continue;
         if (visit(f)) return;
       }
