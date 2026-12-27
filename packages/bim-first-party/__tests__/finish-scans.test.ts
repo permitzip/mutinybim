@@ -13,7 +13,7 @@ const PREFIX = "/mutinybim/finishes/";
 const files = readdirSync(DIR).filter((name) => name.endsWith(".webp"));
 const bytes = (name: string) => readFileSync(path.join(DIR, name));
 const wearing = allMaterials().filter((m) => m.textures?.scan);
-const pictures = (m: MaterialDef) => [m.textures?.albedo, m.textures?.normal, m.textures?.roughness].map((uri) => (uri ?? "").replace(PREFIX, ""));
+const pictures = (m: MaterialDef) => [m.textures?.albedo, m.textures?.normal, m.textures?.roughness].flatMap((uri) => (uri ? [uri.replace(PREFIX, "")] : []));
 
 it("puts scans on the finishes people see most", () => {
   expect(wearing.map((m) => m.id)).toEqual(expect.arrayContaining([
@@ -22,7 +22,15 @@ it("puts scans on the finishes people see most", () => {
   ]));
 });
 
-it("has a color, normal and roughness picture for each, with its hash in its name, and no picture nobody wears", () => {
+it("puts cut-outs on leaves, with a material for the trunk and for the blades on a lawn", () => {
+  const by = new Map(wearing.map((m) => [m.id, m.textures]));
+  for (const id of ["civil.foliage_deciduous", "civil.foliage_evergreen", "civil.foliage_shrub", "civil.foliage_palm", "civil.foliage_olive"]) expect(by.get(id)?.tufts).toBeDefined();
+  for (const textures of by.values()) for (const id of [textures?.tufts?.stem, textures?.topped]) if (id !== undefined) expect(by.has(id)).toBe(true);
+  expect(by.get(by.get("civil.turf_lawn")?.topped ?? "")?.tufts).toBeDefined();
+});
+
+it("has a color picture for each, and a normal picture unless it is cut out, with its hash in its name, and no picture nobody wears", () => {
+  for (const m of wearing) expect([m.id, pictures(m).length]).toEqual([m.id, m.textures?.tufts ? 1 : m.textures?.roughness ? 3 : 2]);
   expect([...new Set(wearing.flatMap(pictures))].sort()).toEqual([...files].sort());
   for (const name of files) expect(name.split(".")[1]).toBe(createHash("sha256").update(bytes(name)).digest("hex").slice(0, 10));
 });
@@ -35,7 +43,7 @@ it("stays under 4 MB, each at most 1024 px", async () => {
 it("says who made each one", () => {
   const credits = readFileSync(path.join(DIR, "README.md"), "utf8");
   for (const finish of new Set(files.map((name) => name.replace(/-(?:color|normal|roughness)\..*/, "")))) {
-    expect(credits).toMatch(new RegExp(`^\\| ${finish} \\| \\[.+\\]\\(https://polyhaven\\.com/a/`, "m"));
+    expect(credits).toMatch(new RegExp(`^\\| ${finish} \\| \\[.+\\]\\(https://(?:polyhaven|ambientcg)\\.com/a/`, "m"));
   }
 });
 
@@ -45,7 +53,8 @@ it("has each scan near the color of a material that wears it, and nobody brighte
   const light = (v: number) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
   const stored = (v: number) => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055);
   const nearest = new Map<string, number>(), brightened: string[] = [];
-  for (const m of wearing) {
+  // Leaves keep the color they grew in, which is dark enough for each plant to have its own.
+  for (const m of wearing.filter(({ textures }) => !textures?.tufts)) {
     const color = pictures(m)[0]!;
     const ctx = createCanvas(256, 256).getContext("2d");
     ctx.imageSmoothingQuality = "high";
@@ -53,7 +62,7 @@ it("has each scan near the color of a material that wears it, and nobody brighte
     const { data } = ctx.getImageData(0, 0, 256, 256);
     const sum = [0, 0, 0];
     for (let i = 0; i < data.length; i++) if (i % 4 < 3) sum[i % 4]! += light(data[i]! / 255);
-    const hex = parseHexColor(m.color)!;
+    const hex = parseHexColor(m.textures?.scanColor ?? m.color)!;
     const pairs = [hex >> 16, (hex >> 8) & 255, hex & 255].map((v, c) => ({ want: v / 255, mean: stored(sum[c]! / 256 ** 2) }));
     nearest.set(color, Math.min(nearest.get(color) ?? 1, Math.max(...pairs.map(({ want, mean }) => Math.abs(want - mean)))));
     if (pairs.some(({ want, mean }) => light(want) > light(mean) * 1.1)) brightened.push(m.id);

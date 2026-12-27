@@ -26,6 +26,8 @@ const wall = (m: Log, thicknessMm: number, values: Record<string, unknown> = { "
   m.ok({ type: "create_element", kind: "wall", elementId: id, levelId: "L1", values, placement: { kind: "line", start: { x: 0, y }, end: { x: 4000, y } }, size: { thicknessMm, heightMm: 3000 } });
 const slab = (m: Log, id: string, levelId: string, thicknessMm: number, values: Record<string, unknown>) =>
   m.ok({ type: "create_element", kind: "slab", elementId: id, levelId, values, placement: { kind: "area", outline: [{ x: 0, y: 0 }, { x: 4000, y: 0 }, { x: 4000, y: 4000 }, { x: 0, y: 4000 }] }, size: { thicknessMm } });
+const slanting = (m: Log, id: string, z: number, from: readonly [number, number], to: readonly [number, number]) =>
+  m.ok({ type: "route_run", idPrefix: id, levelId: "L1", domain: "pipe", size: { shape: "pipe", nominalMm: 25, material: "copper" }, elevationMm: z, system: { id: "sys", kind: "domestic_cold_water", name: "Secret name" }, points: [from, to].map(([x, y]) => ({ x, y })) });
 const pipe = (m: Log, y: number, z: number) =>
   m.ok({ type: "route_run", idPrefix: "p", levelId: "L1", domain: "pipe", size: { shape: "pipe", nominalMm: 25, material: "copper" }, elevationMm: z, system: { id: "sys", kind: "domestic_cold_water", name: "Secret name" }, points: [{ x: 500, y }, { x: 3500, y }] });
 
@@ -160,6 +162,34 @@ describe("lookInside", () => {
     expect(seen?.under?.name).toMatch(/pipe/i);
     expect(seen?.under?.fromMm).toBeGreaterThan(340);
     expect(seen?.under?.fromMm).toBeLessThan(360);
+  });
+
+  it("counts a slanting pipe only where it crosses the wall inside the window", () => {
+    const inside = (from: readonly [number, number], to: readonly [number, number], z = 1500) => {
+      const m = start();
+      wall(m, 120);
+      slanting(m, "slant", z, from, to);
+      return lookInside(m.head, AIM)?.inside.length;
+    };
+    // Through the wall at x = 1200, 800 mm to the side. Straight ahead it is on the far side of the wall.
+    expect(inside([500, -700], [3500, 2300])).toBe(0);
+    // Through it in the middle, and 100 mm above the middle.
+    expect(inside([1300, -700], [4300, 2300])).toBe(1);
+    expect(inside([1300, -700], [4300, 2300], 1600)).toBe(1);
+    // It is in the wall from x = 1640 to 1760, give or take its own width. The window begins at 1700.
+    expect(inside([1000, 700], [4000, -2300])).toBe(1);
+    // In the wall up to x = 1660 and its own width: 25 mm short of the window.
+    expect(inside([900, 700], [3900, -2300])).toBe(0);
+    // Across the window, but over it.
+    expect(inside([1300, -700], [4300, 2300], 1830)).toBe(0);
+  });
+
+  it("finds what is far larger than the window, though none of its edges is near", () => {
+    const m = start();
+    wall(m, 120);
+    // As long and high as the wall, inside it.
+    wall(m, 40, {}, "core");
+    expect(lookInside(m.head, AIM)?.inside).toEqual(["core"]);
   });
 
   it("opens a ceiling right through, onto the duct over it", () => {

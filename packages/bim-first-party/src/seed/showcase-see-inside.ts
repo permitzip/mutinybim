@@ -93,7 +93,7 @@ export function showcaseSeeInsideSheet(): Command[] {
     { type: "place_viewport", viewportId: "vp-g461-plan", sheetId, viewId: planId, center: { x: 178, y: 152 }, scale: 48 },
     showcaseTable(sheetId, "note-g461-answers", 2.6, 22, 184, 318, "WHAT THE WINDOW SAYS", [
       "Aim at | Layers | Inside | It says",
-      "W-1, 4 ft from its left end | Gypsum 5/8 in., batts 5 1/2 in., gypsum 5/8 in. | A 2x6 stud, a cold water pipe and a conduit | What is under the middle, with its size",
+      "W-1, a third of the way along | Gypsum board, batts, gypsum board | A 2x6 stud, a cold water pipe and a conduit | What is under the middle, with its size",
       "W-2 | The same | Nothing is modeled in it | No framing modeled here",
       "W-3 | None stated | Nothing is modeled in it | This wall's layers aren't in the model",
       "The ceiling, from under it | None stated | The supply duct over it | The duct's size",
@@ -102,7 +102,7 @@ export function showcaseSeeInsideSheet(): Command[] {
       type: "create_text_note", itemId: "note-g461-inside", ownerId: sheetId, at: { x: 212, y: 40 }, width: 130, textSize: 2.8,
       paragraphs: [
         { runs: [{ text: "TRY IT", bold: true }] },
-        { runs: [{ text: "Open the 3D view See inside and start a walk. Look at a wall and hold 3: a round window opens where you aim, 2 ft across, and closes when you let go. Everyone in the walk sees it, guests too." }] },
+        { runs: [{ text: "Open the 3D view See inside and start a walk. Look at a wall and hold 3: a round window opens where you aim, and closes when you let go. Everyone in the walk sees it, guests too." }] },
         { runs: [{ text: "It shows only what the model holds. Nothing is drawn in a wall because walls usually have it: where no framing is modeled, it says so. Before anyone cuts, check on site." }] },
         { runs: [{ text: "A script gets the same answer from building.lookInside. See the see-inside example." }] },
       ],
