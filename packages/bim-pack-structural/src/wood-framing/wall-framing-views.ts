@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { ClassPlanGraphicsRow, ClassSolidPart, ClassSolidsRow, PlanGraphic } from "@permitzip/bim-kernel";
+import { STRUCTURAL_MATERIAL } from "../materials";
 import { wallFramingOf } from "./wall-framing-from-model";
 import { WALL_FRAMING_CLASS } from "./wall-framing-settings";
 
@@ -28,9 +29,11 @@ export const WALL_FRAMING_BODY: ClassSolidsRow = {
       shape: { form: "prisms", category: "structure", role: "architecture", blocks: [m.dropMm !== undefined
         ? { outline: m.outline, z0: ctx.floorMm + m.slope.z - m.dropMm, z1: ctx.floorMm + m.slope.z, tilt0: { at: m.slope.at, rise: m.slope.rise }, tilt1: { at: m.slope.at, rise: m.slope.rise } }
         : { outline: m.outline, z0: ctx.floorMm + m.zBottom, z1: ctx.floorMm + m.slope.z, tilt1: { at: m.slope.at, rise: m.slope.rise } }] },
+      materialId: STRUCTURAL_MATERIAL.framingLumber,
       resolvedSection: true,
     } : ({
       shape: { form: "prism", category: "structure", role: "architecture", outline: m.outline, z0: ctx.floorMm + m.zBottom, z1: ctx.floorMm + m.zTop },
+      materialId: STRUCTURAL_MATERIAL.framingLumber,
       resolvedSection: true,
     }));
   },

@@ -3111,6 +3111,14 @@ export default defineScript({
     searchPhrases: ["what layers does this wall have", "read wall build-up", "layers from ifc", "what colour did this ifc material come in"],
   },
   {
+    name: "building.lookInside",
+    summary: "What is inside a wall, floor or ceiling at one place, the same answer a person gets holding 3 in a walk: a round window (2 ft across, or `radius`) into what a line meets. `words` says it in the project's units: what is under the middle with its size, whether it is `within` or `behind` what is opened, the layers with their thicknesses, and `notes`. `window.steps` are the layers with how deep each starts, `window.inside` everything standing in the window (framing, pipes, ducts, conduit) and `window.members` the framing among it. `crossed` lists everything a line through the middle goes through, nearest first, with the layers where the line crosses them. Give a `wall` with `along`, `height` and `face`, or `from` and `toward` for anything else (straight up at a ceiling, down at a floor). It says only what the model holds: empty `members` means no framing is modeled there, and `layersMissing` says why layers can't be placed (`none` stated, no exterior `side`, they don't add up to the `thickness`, or a `shape` with no rule for them), never a guess. Needs `reads: { all: true }`.",
+    signature: "lookInside(ctx: ScriptContext, spec: LookInsideSpec): LookInsideResult",
+    example: kitExampleSource("see-inside"),
+    topics: ["look inside", "see inside", "inside a wall", "open a wall", "x-ray", "cutaway", "wall layers", "framing", "studs", "pipe in a wall", "above the ceiling", "walk", "what does a line cross", "ray", "thickness"],
+    searchPhrases: ["what is inside this wall here", "what is behind this wall", "is there a stud here", "what is above this ceiling", "show the components in the walls", "what would I hit if I drill here", "what does this point pass through"],
+  },
+  {
     name: "building.ceilingTileCenter",
     summary: "Snaps a plan point to the exact center of the nearest real-scale ACT ceiling tile cell (full cell for 2'×4' LED troffers, or pass `{ deviceWidth: units.in(24), deviceDepth: units.in(24) }` for 2'×2' HVAC diffusers/grilles seated squarely inside half of a 2'×4' bay). Pass a ceiling id or `CeilingGridSpec`.",
     signature: "ceilingTileCenter(ctx: ScriptContext, ceilingOrGrid: string | CeilingGridSpec, near: PlanPoint, opts?: { deviceWidth?: Measure; deviceDepth?: Measure }): PlanPoint",
@@ -4903,7 +4911,7 @@ export default defineScript({
     summary: "Lists the exact registered `systemKind` IDs accepted by connectors, routes, and part validation (`\"supply_air\"`, `\"domestic_cold_water\"`, `\"compressed_air\"`, `\"vacuum\"`, `\"process_water\"`, `\"other\"`, …), optionally filtered by connector domain (`\"duct\"`, `\"pipe\"`, `\"electrical\"`). Works in both part scripts and edit scripts.",
     signature: "systemKinds(domain?: string): readonly RegisteredSystemKind[]",
     example: part(`    const pipeKinds = parts.systemKinds("pipe");\n    const b = parts.part("Air Receiver", { type: "80 gal", category: "mechanical_equipment" });\n    b.cylinder({ diameter: units.in(24), length: units.in(60), axis: "z" });\n    b.connector("right", { id: "ca", label: "Compressed air", domain: "pipe", systemKind: pipeKinds.some((k) => k.id === "compressed_air") ? "compressed_air" : "other", shape: "round", diameter: units.in(1), endType: "plumbing_gas.threaded" });\n    ctx.parts.define("acme.receiver.80", b.build());`),
-    topics: ["transfer air", "mechanical.transfer_air", "systemKind", "system kind", "system kinds", "services", "compressed_air", "vacuum", "process_water", "connector", "parts.systemKinds"],
+    topics: ["steam", "steam supply", "steam condensate return", "mechanical.steam_supply", "mechanical.steam_condensate_return", "transfer air", "mechanical.transfer_air", "systemKind", "system kind", "system kinds", "services", "compressed_air", "vacuum", "process_water", "connector", "parts.systemKinds"],
   },
   {
     name: "parts.starterTypes",

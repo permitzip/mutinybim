@@ -45,6 +45,21 @@ describe("seismic by weight and height", () => {
     expect(lb(r, "floor", "x") + lb(r, "roof", "x")).toBeCloseTo(0.1 * (720 * 20 + 720 * 15), 3);
   });
 
+  it.each([599, 600, 601])("assigns the wall to its own floor %d mm past a shared edge regardless of IDs", (mm) => {
+    for (const [west, east] of [["a", "b"], ["b", "a"]] as const) {
+      const pair = [{ ...floor, id: west }, { ...floor, id: east, shape: { outline: rect(30, 0, 60, 24), holes: [] } }];
+      const wall = { id: "w", at: { x: 30 * FT + mm, y: 12 * FT }, baseZ: 0, topZ: floor.z, areaMm2: 300 * FT ** 2 };
+      const loads = { seismic: { ...seismic.seismic!, wallPsf: 10 } };
+      const result = run(loads, pair, [wall]);
+      expect(lb(result, west, "x")).toBeCloseTo(1440, 3);
+      expect(lb(result, east, "x")).toBeCloseTo(1590, 3);
+      expect(result.findings.some((f) => f.code === "loads-ambiguous-carrier")).toBe(false);
+      const shared = run(loads, pair, [{ ...wall, at: { ...wall.at, x: 30 * FT } }]);
+      expect(shared.findings.some((f) => f.code === "loads-ambiguous-carrier")).toBe(true);
+      expect(lb(shared, west, "x") + lb(shared, east, "x")).toBeCloseTo(3030, 3);
+    }
+  });
+
   it("assigns wall weight at a real diaphragm edge but not in a courtyard or a notch", () => {
     const wall: StoryWall = { id: "w", at: { x: 15 * FT, y: 12 * FT }, baseZ: 0, topZ: floor.z, areaMm2: 300 * FT ** 2 };
     const s = { seismic: { ...seismic.seismic!, wallPsf: 10 } };
