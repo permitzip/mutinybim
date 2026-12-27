@@ -210,6 +210,44 @@ function parallelRange(axis: ClearanceAxis, origin: Vec2, run: SingleRunInfo, sh
   return { min: Math.min(first, last), max: Math.max(first, last) };
 }
 
+/** Obstacles for choosing the clearer wall face, in the original candidate order. */
+function wallAndPartGrids(input: StackedRunLayoutInput, stackTolMm: number, cellSize: number) {
+  const wallGrid = new Map<string, WallInfo[]>();
+  const partGrid = new Map<string, Vec2[]>();
+
+  for (const el of input.candidates) {
+    if (el.kind !== "wall" && el.kind !== "part") continue;
+    if (!input.isIncluded(el) || !input.lookOf(el).visible) continue;
+
+    if (el.kind === "wall") {
+      const dx = el.end.x - el.start.x;
+      const dy = el.end.y - el.start.y;
+      const len = Math.hypot(dx, dy);
+      if (len < 10) continue;
+      const u = canonicalUnit(dx, dy, len);
+      const n = { x: -u.y, y: u.x };
+      const halfThickness = Math.max(0, el.thickness / 2);
+      const pad = halfThickness + stackTolMm;
+      const wInfo: WallInfo = {
+        el,
+        u,
+        n,
+        len,
+        halfThickness,
+        minX: Math.min(el.start.x, el.end.x) - pad,
+        maxX: Math.max(el.start.x, el.end.x) + pad,
+        minY: Math.min(el.start.y, el.end.y) - pad,
+        maxY: Math.max(el.start.y, el.end.y) + pad,
+      };
+      addToGrid(wallGrid, wInfo.minX, wInfo.minY, wInfo.maxX, wInfo.maxY, cellSize, wInfo);
+    } else {
+      const pt: Vec2 = { x: el.position.x, y: el.position.y };
+      addToGrid(partGrid, pt.x, pt.y, pt.x, pt.y, cellSize, pt);
+    }
+  }
+  return { wallGrid, partGrid };
+}
+
 /**
  * Compute 2D plan-only schematic visual offsets for vertically stacked single-line runs,
  * keeping 3D model coordinates untouched while separating coincident runs on plans and sheets.
@@ -235,45 +273,11 @@ export function computePlanRunLayout(input: StackedRunLayoutInput): StackedRunLa
 
   const singleRuns: SingleRunInfo[] = [];
   const runGrid = new Map<string, number[]>();
-  const wallGrid = new Map<string, WallInfo[]>();
-  const partGrid = new Map<string, Vec2[]>();
 
   for (const el of candidates) {
-    if (!isIncluded(el)) continue;
+    if (el.kind !== "run_segment" || el.flex || !isIncluded(el)) continue;
     const look = lookOf(el);
     if (!look.visible) continue;
-
-    if (el.kind === "wall") {
-      const dx = el.end.x - el.start.x;
-      const dy = el.end.y - el.start.y;
-      const len = Math.hypot(dx, dy);
-      if (len < 10) continue;
-      const u = canonicalUnit(dx, dy, len);
-      const n = { x: -u.y, y: u.x };
-      const halfThickness = Math.max(0, el.thickness / 2);
-      const pad = halfThickness + stackTolMm;
-      const wInfo: WallInfo = {
-        el,
-        u,
-        n,
-        len,
-        halfThickness,
-        minX: Math.min(el.start.x, el.end.x) - pad,
-        maxX: Math.max(el.start.x, el.end.x) + pad,
-        minY: Math.min(el.start.y, el.end.y) - pad,
-        maxY: Math.max(el.start.y, el.end.y) + pad,
-      };
-      addToGrid(wallGrid, wInfo.minX, wInfo.minY, wInfo.maxX, wInfo.maxY, cellSize, wInfo);
-      continue;
-    }
-
-    if (el.kind === "part") {
-      const pt: Vec2 = { x: el.position.x, y: el.position.y };
-      addToGrid(partGrid, pt.x, pt.y, pt.x, pt.y, cellSize, pt);
-      continue;
-    }
-
-    if (el.kind !== "run_segment" || el.flex) continue;
     const dx = el.end.x - el.start.x;
     const dy = el.end.y - el.start.y;
     const len = Math.hypot(dx, dy);
@@ -300,6 +304,7 @@ export function computePlanRunLayout(input: StackedRunLayoutInput): StackedRunLa
 
   if (singleRuns.length < 2) return EMPTY_LAYOUT;
 
+  let obstacles: ReturnType<typeof wallAndPartGrids> | undefined;
   const offsets = new Map<string, Vec2>();
   const groups: StackedRunGroup[] = [];
   const groupedSegmentIds = new Set<string>();
@@ -381,7 +386,9 @@ export function computePlanRunLayout(input: StackedRunLayoutInput): StackedRunLa
     const midPt: Vec2 = { x: r0.a.x + r0.u.x * midT, y: r0.a.y + r0.u.y * midT };
 
     // Check whether an enclosing parallel wall houses this stacked group (detail/plan scales <= 1:96).
-    const nearWalls = scale <= 96 ? queryGrid(wallGrid, r0.minX, r0.minY, r0.maxX, r0.maxY, cellSize) : [];
+    // Index obstacles once, only if a group reaches this check at a scale that uses them.
+    if (scale <= 96) obstacles ??= wallAndPartGrids(input, stackTolMm, cellSize);
+    const nearWalls = obstacles ? queryGrid(obstacles.wallGrid, r0.minX, r0.minY, r0.maxX, r0.maxY, cellSize) : [];
     let hostWall: WallInfo | null = null;
     let bestWallDist = Infinity;
     for (const w of nearWalls) {
@@ -414,7 +421,7 @@ export function computePlanRunLayout(input: StackedRunLayoutInput): StackedRunLa
     let calloutAnchor: Vec2;
     let calloutNormal: Vec2;
 
-    if (hostWall) {
+    if (hostWall && obstacles) {
       // Prefer the side with fewer nearby parts.
       const bandReach = hostWall.halfThickness + group.length * offsetStepMm + 400;
       const halfSpan = (sharedHi - sharedLo) / 2 + 300;
@@ -423,7 +430,7 @@ export function computePlanRunLayout(input: StackedRunLayoutInput): StackedRunLa
       const centerY = midPt.y - r0.n.y * midWallPerp;
       const extX = halfSpan * Math.abs(r0.u.x) + bandReach * Math.abs(r0.n.x) + 1;
       const extY = halfSpan * Math.abs(r0.u.y) + bandReach * Math.abs(r0.n.y) + 1;
-      const nearParts = queryGrid(partGrid, centerX - extX, centerY - extY, centerX + extX, centerY + extY, cellSize);
+      const nearParts = queryGrid(obstacles.partGrid, centerX - extX, centerY - extY, centerX + extX, centerY + extY, cellSize);
       let plusScore = 0;
       let minusScore = 0;
       for (const pt of nearParts) {

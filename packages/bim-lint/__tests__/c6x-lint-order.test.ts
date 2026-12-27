@@ -39,7 +39,7 @@ const ADDED_PLUMBING_WS2 = [
 ];
 
 /** Electrical photometrics, emergency egress & equipment disconnect rules (IES LM-63 / NFPA 101 / IBC §1008.3.5 / NEC 440.14). */
-const ADDED_PHOTOMETRICS = ["photometrics-normal-illuminance", "photometrics-egress-compliance", "equipment-missing-disconnect", "electrical.site_spill_light"];
+const ADDED_PHOTOMETRICS = ["photometrics-normal-illuminance", "photometrics-egress-compliance", "photometric-sheet-incomplete", "equipment-missing-disconnect", "electrical.site_spill_light"];
 
 /** Civil storm drainage & site grading rules (first-party Civil add-on, run last after Structural). */
 const ADDED_CIVIL = [
@@ -292,7 +292,7 @@ describe("c6x-lint-order", () => {
     expect(ids.indexOf("backflow-protection-insufficient")).toBeLessThan(at);
     expect(ids.indexOf("unvented-fixture-trap")).toBeLessThan(at);
     for (const r of rules.slice(at, at + ADDED_PLUMBING_VENT_LAYOUT.length)) {
-      expect(r.version).toBe(1);
+      expect(r.version).toBe(r.id === "vent-roof-terminal" ? 2 : 1);
       expect(r.pack).toBe("systems");
       expect(lintRuleRank(r)).toBe(915);
     }

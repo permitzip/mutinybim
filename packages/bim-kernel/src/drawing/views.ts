@@ -2,8 +2,8 @@ import { forEachRingEdge } from "../placement/area-pieces";
 import { keepDrawnFaces } from "./section-covered";
 import { placedTagFilter } from "../annotation/keynotes";
 import { annotationWindow, inAnnotationWindow, type AnnotationWindow } from "./annotation-window";
-import { ceilingInSection, sectionFrame, slabSectionCuts } from "./section-cuts";
-import { disciplineTone, viewElementDisplay, organizationDisplay, organizationStanding, levelElements, viewFloor, ownFloor, otherLevelReach, elementHeightRange, STOREY_REACH_MM, planAutoTopLimit, leftOutOfDisciplineView, visibleViewLevelElements, planViewRangeExcludes, planHeightRangeExcludes, planCutLeavesOut, planCutHeightMm, planAutoTopLimitForLevels, planReachRange, otherLevelElementsInRange, planTagDrawn } from "./view-visibility";
+import { ceilingInSection, sectionFrame, slabSectionCuts, crossing, sectionGridOffsets } from "./section-cuts";
+import { disciplineTone, viewElementDisplay, organizationDisplay, organizationStanding, levelElements, viewFloor, ownFloor, otherLevelReach, screenedFloorUnderlay, STOREY_REACH_MM, planAutoTopLimit, leftOutOfDisciplineView, visibleViewLevelElements, planViewRangeExcludes, planHeightRangeExcludes, planCutLeavesOut, planCutHeightMm, planAutoTopLimitForLevels, planReachRange, otherLevelElementsInRange, planTagDrawn } from "./view-visibility";
 export { disciplineTone, viewElementDisplay, leftOutOfDisciplineView, viewLevelElements, visibleViewLevelElements, planHeightRange, planViewRangeExcludes, planCutLeavesOut, planAutoTopLimitForLevels, planReachRange, otherLevelElementsInRange, planTagDrawn } from "./view-visibility";
 import { elevationText, lengthText, paperSizeText, pitchText, unitSystemOf, type UnitSystem } from "../display-units";
 import { activeCategoryRegistry, isRepetitiveDevicePartCategory, type CategoryRegistry } from "../categories/registry";
@@ -131,10 +131,10 @@ import { drawViewGraphics } from "../layout/view-graphics-point";
 import { GRID_HEAD_STUB_MM, gridHeadKey, layoutGridHeads, type GridHeadLayout, type GridHeadInput } from "../annotation/grid-heads";
 import { drawCallout, drawElevationMark, drawSectionMark, GRID_BUBBLE_RADIUS_MM, gridBubbleEndpoints, planReferenceClip, planReferenceViews, referencingSheet, viewTitleInk } from "../annotation/callouts";
 import { clipPolygonToConvex, clipPolygonToPieces, clipSegmentToPolygon, pointInPolygon } from "./polygon-clip";
-import { proofViewports, withoutHiddenLines, type ProofViewports, type ProofViewport } from "./proof-viewports";
+import { modelFills, proofViewports, withoutHiddenLines, type ProofViewports, type ProofViewport } from "./proof-viewports";
 import { cutHatchLines, cutRegionsOf, type CutRegion } from "./cut-materials";
 import { GRID_LINE_DASH, gridArcMarks } from "../annotation/grid-arc-marks";
-import { gridArcLineCrossings, gridArcOf } from "../datums/grid-curve";
+import { gridArcOf } from "../datums/grid-curve";
 import { inkGreyTextOnFills } from "./text-ground";
 import { typicalCopiesOf } from "../organization/typicals";
 import { fieldBlockTextBlock, type FrozenBlocks } from "../blocks/sheet-block";
@@ -3311,13 +3311,7 @@ function drawSectionGridLines(model: ModelState, view: ViewElement, p: Painter, 
   const yTop = p.max.y - (r * 2 + 1.2) * p.scale;
   for (const g of grids) {
     if (hidden(model, view, g) || !shownAs(g).visible) continue;
-    const arc = gridArcOf(g);
-    // An arc can meet the cut twice; each crossing has its own line and bubble.
-    const straight = arc ? null : crossing(cutStart, cutEnd, g.start, g.end);
-    const crossings = arc ? gridArcLineCrossings(arc, cutStart, cutEnd).flatMap(({ s }) => (s >= 0 && s <= 1 ? [s] : [])) : straight === null ? [] : [straight];
-    for (const t of crossings) {
-      const u = t * cutLen;
-      if (u < p.min.x - 500 || u > p.max.x + 500) continue;
+    for (const u of sectionGridOffsets(g, cutStart, cutEnd, cutLen, p.min.x, p.max.x)) {
       drawing(p, { elementId: g.id });
       const pBot = p.toPaper({ x: u, y: yBot });
       const pTop = p.toPaper({ x: u, y: yTop });
@@ -3367,18 +3361,6 @@ function drawCustomSectionGraphics(p: Painter, el: BimElement, items: readonly S
     const screened = (a: Vec2, b: Vec2, pen: Pen, dash?: readonly number[]) => emitOccluded(a, b, near, pen, "halftone", dash);
     drawPlanGraphics(p, el, [maskedG], { line, screened }, tone, false, cutPen);
   }
-}
-
-/** Where segment c→d crosses a→b, as a fraction along a→b, or null. */
-function crossing(a: Vec2, b: Vec2, c: Vec2, d: Vec2): number | null {
-  const r = sub(b, a);
-  const s = sub(d, c);
-  const denom = r.x * s.y - r.y * s.x;
-  if (Math.abs(denom) < 1e-9) return null;
-  const ac = sub(c, a);
-  const t = (ac.x * s.y - ac.y * s.x) / denom;
-  const u = (ac.x * r.y - ac.y * r.x) / denom;
-  return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? t : null;
 }
 
 // ── 3D (isometric) ───────────────────────────────────────────────────────────
@@ -3883,6 +3865,7 @@ function modelClipRegionFor(p: Painter, frame: ViewFrame): SheetClipRegion {
 
 /** What drawing a view found out about it. */
 export interface DrawnView {
+  readonly [modelFills]?: readonly Primitive[];
   /** Too many of its faces cross to put them in order, so a farther surface may cover a nearer one. */
   readonly facesUnordered: boolean;
 }
@@ -4104,7 +4087,10 @@ function drawViewBody(
       : body;
   for (const f of fills) prims.push(f);
   for (const b of finalBody) prims.push(b);
-  return { facesUnordered: p.facesUnordered === true };
+  return {
+    facesUnordered: p.facesUnordered === true,
+    ...(view.viewType === "three_d" && fills.length ? { [modelFills]: fills } : {}),
+  };
 }
 
 /** A viewport's frame: the view's crop window at the viewport's scale, centred where the viewport sits. */
@@ -5255,10 +5241,7 @@ function planLayoutRange(
 ): "visible" | "screened" | "hidden" {
   if (el.kind !== "part" && el.kind !== "run_segment") return "visible";
   if (reached.has(el.id) || !outsideRange?.(el)) return "visible";
-  if (el.kind !== "part" || view.viewType !== "ceiling_plan" || !view.props?.showFloorUnderlay) return "hidden";
-  if (view.props.discipline && disciplineCovers(view.props.discipline, (el.partition ?? DEFAULT_PARTITION).discipline)) return "hidden";
-  const z = elementHeightRange(model, el, floor);
-  return z && z[1] <= floor + planCutHeightMm(view) + 1 && z[1] >= floor - 10 ? "screened" : "hidden";
+  return screenedFloorUnderlay(model, view, el, floor) ? "screened" : "hidden";
 }
 
 /** Display translation in model mm for a selected tag grip outside the drawing pass. */

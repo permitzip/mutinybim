@@ -79,21 +79,31 @@ describe("records written out as a table", () => {
     expect(back(out.csv)).toEqual(before);
     expect(connectorRecordsFromCsv(out.csv.replace("json-fasteners:", "json-fasteners:!"))).toMatchObject({ records: {}, refused: [{ model: "A1" }] });
   });
-  it("keeps a single service containing a semicolon distinct from two allowed services", () => {
+  it("keeps omitted, empty and explicitly allowed services distinct, including embedded semicolons", () => {
     const { records } = read(`A1,joist_hanger,asd,down,640,1,,,,,${NAILS},,`);
     const single = { ...records.A1!, limits: { service: ["dry; interior only"] }, restrictions: ["dry; interior only"] };
     const multiple = { ...records.A1!, limits: { service: ["dry", "interior only"] } };
-    const before = { A: single, B: multiple };
+    const absent = records.A1;
+    if (!absent) throw new Error("Missing test record");
+    const empty = { ...absent, limits: { service: [] }, restrictions: [] };
+    const before = { A: single, B: multiple, C: absent, D: empty };
+    // The service column must remain even if every allow-list is empty.
+    const onlyEmpty = connectorRecordsToCsv({ D: empty });
+    expect(onlyEmpty.csv).toContain("json-list:[]");
+    expect(back(onlyEmpty.csv)).toEqual({ D: empty });
     const out = connectorRecordsToCsv(before);
     expect(out.leftOut).toEqual([]);
     const after = back(out.csv);
     const pt: ConnectionPoint = { id: "p", kind: "member_end", label: "J1 a", widthIn: 1.5, depthIn: 9.25, to: { kind: "member", id: "H", widthIn: 3 }, hung: true, skewDeg: 0, slopeDeg: 0, demands: [load(500)], noDemand: null };
-    const issues = (rows: ConnectorCatalog["records"]) => ["A", "B"].map((key) => {
+    const issues = (rows: ConnectorCatalog["records"]) => ["A", "B", "C", "D"].map((key) => {
       const product = adoptedProduct("cat", { source, records: rows }, key)!;
       return connectorChecks(product, { service: "dry" }, pt).issues.map((i) => i.code).filter((code) => code === "installation");
     });
-    expect(issues(before)).toEqual([["installation"], []]);
+    expect(issues(before)).toEqual([["installation"], [], [], ["installation"]]);
     expect(issues(after)).toEqual(issues(before));
+    const noService = adoptedProduct("cat", { source, records: after }, "D");
+    if (!noService) throw new Error("Missing imported product");
+    expect(connectorChecks(noService, {}, pt).issues).toEqual(expect.arrayContaining([expect.objectContaining({ code: "installation", severity: "error" })]));
     expect(after).toEqual(before);
   });
   it("say what a table has no column for", () => {
@@ -121,6 +131,11 @@ describe("records written out as a table", () => {
     expect(out.leftOut).toEqual([]);
     const again = memberRecordsFromCsv(out.csv);
     expect("records" in again && again.records).toEqual(r.records);
+    const wood = r.records["MADE UP No. 2"];
+    if (!wood) throw new Error("Missing wood record");
+    const noLimits = { X: { ...wood, limitations: [] } };
+    const restored = memberRecordsFromCsv(memberRecordsToCsv(noLimits).csv);
+    expect("records" in restored && restored.records).toEqual(noLimits);
     const held = memberRecordsToCsv({ X: { ...r.records["MADE UP No. 2"]!, holes: {} as never } });
     expect(held.leftOut).toEqual([{ record: "X", what: "its hole table" }]);
   });

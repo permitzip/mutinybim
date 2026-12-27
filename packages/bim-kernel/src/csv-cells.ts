@@ -49,6 +49,9 @@ export function csvTable(columns: readonly string[], rows: readonly Readonly<Rec
 const LIST_PREFIX = "json-list:";
 export function csvList(items: readonly string[] | undefined): string | undefined {
   if (!items) return undefined;
+  // A blank cell means no field was supplied. An explicit empty allow-list
+  // permits nothing, so it must survive as a nonblank cell, even in a one-row file.
+  if (items.length === 0) return LIST_PREFIX + "[]";
   const plain = items.join("; ");
   return plain.startsWith(LIST_PREFIX) || items.some((v) => !v || v.includes(";") || v !== v.trim())
     ? LIST_PREFIX + JSON.stringify(items)

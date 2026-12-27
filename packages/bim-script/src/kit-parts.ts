@@ -1,5 +1,6 @@
 import {
   builtinPartType,
+  elementsOfKind,
   withLeadTime,
   type LeadTimeInput,
   ASSET_CARE_KEYS,
@@ -64,6 +65,7 @@ import {
   type PartConnector,
   AVATAR_BEHAVIOR,
   DRIVE_BEHAVIOR,
+  LEAN_BEHAVIOR,
   STATIONARY_DRIVE_BEHAVIOR,
   LOAD_BEHAVIOR,
   RIDES_BEHAVIOR,
@@ -1669,6 +1671,21 @@ export class PartBuilder {
   }
 
   /**
+   * People can stand the part against a wall or an edge and climb it, once
+   * they carry it there as an item of a game. Draw it standing straight up on
+   * its base, as long as `length`, to be climbed facing its +y. It then leans
+   * by itself: `tiltDeg` from the floor (75.5, a quarter as far out as up). It
+   * should reach `past` an edge (0.9 m), so there is something to hold.
+   */
+  leans(spec: { readonly length: Length; readonly tiltDeg?: number; readonly past?: Length }): this {
+    const { length, tiltDeg, past } = spec;
+    return this.behavior({
+      kind: LEAN_BEHAVIOR.kind, lengthMm: fixedMm(length, "How long it leans"),
+      ...(tiltDeg !== undefined ? { tiltDeg } : {}), ...(past !== undefined ? { pastMm: fixedMm(past, "How far past the edge it goes") } : {}),
+    });
+  }
+
+  /**
    * A person can get on and drive the part while walking through the model:
    * E gets on and off, W A S D drives, Space brakes, and `controls` move its
    * joints with other keys. It needs a `mechanism`. Each body meets the
@@ -3239,8 +3256,11 @@ export const parts = {
    */
   setWarrantyStart(ctx: ScriptContext, partRef: string, date: string | null): { readonly partId: string } {
     const partId = onWorking(ctx, "parts.setWarrantyStart", (model) => {
+      const exact = model.elements[partRef];
       const low = partRef.trim().toLowerCase();
-      const part = Object.values(model.elements).find((e): e is Extract<typeof e, { kind: "part" }> => e.kind === "part" && (e.id === partRef || e.mark.trim().toLowerCase() === low));
+      const matches = exact?.kind === "part" ? [exact] : low ? elementsOfKind(model.elements, "part").filter((e) => e.mark.trim().toLowerCase() === low) : [];
+      if (matches.length > 1) throw new ScriptRunError(`parts.setWarrantyStart: more than one placed part has mark "${partRef}". Pass the part ID instead.`);
+      const part = matches[0];
       if (!part) throw new ScriptRunError(`parts.setWarrantyStart: no placed part "${partRef}" (by id or mark).`);
       const type = model.elements[part.typeId];
       if (type?.kind !== "part_type" || !type.definition.instanceParams.some((p) => p.name === WARRANTY_START_PARAM)) {

@@ -113,13 +113,13 @@ function recordOf(rows: readonly { readonly row: number; readonly at: Readonly<R
   const skewDeg = n(whole, "skew_max_deg");
   const slopeDeg = n(whole, "slope_max_deg");
   const drop = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
-  const limits = drop({ skewDeg, slopeDeg, service: service.length ? service : undefined });
+  const limits = drop({ skewDeg, slopeDeg, service: whole.service ? service : undefined });
   const sizes = drop(fits);
   const parsed = connectorProductSchema.omit({ origin: true, maker: true, model: true, source: true, revision: true, from: true }).safeParse(drop({
     use, basis: (whole.basis ?? "").toLowerCase(), fasteners,
     capacities: rows.map(({ at }) => drop({ direction: (at.direction ?? "").toLowerCase(), lb: Number(at.capacity_lb), duration: n(at, "duration"), timeEffect: n(at, "time_effect"), sg: n(at, "sg") })),
     fits: Object.keys(sizes).length ? sizes : undefined, limits: Object.keys(limits).length ? limits : undefined,
-    interaction: whole.interaction ? { rule: "linear", source: whole.interaction } : undefined, restrictions: restrictions.length ? restrictions : undefined, page: whole.page,
+    interaction: whole.interaction ? { rule: "linear", source: whole.interaction } : undefined, restrictions: whole.restrictions ? restrictions : undefined, page: whole.page,
   }));
   if (!parsed.success) return { row: first, why: parsed.error.issues.slice(0, 2).map((i) => `${i.path.join(".")} ${i.message}`).join("; ") };
   const why = productProblem(parsed.data);
