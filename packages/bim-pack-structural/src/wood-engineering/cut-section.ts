@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { defineCalc, type CalcOutput } from "@permitzip/bim-pack/runtime";
 import { z } from "zod";
-import { measure, say } from "../calc-words";
+import { measure, say, type Words, type WordSystem } from "../calc-words";
 import { beamStabilityFactor, effectiveLength } from "../wood-beam";
 import { SAMPLE_MEMBER_VALUES as SAMPLE_SAWN_VALUES } from "../wood-member/wood-member-calc";
 import { ndsBasisSchema } from "../wood-design/nds-edition";
@@ -187,18 +187,18 @@ export function woodCutSection(i: WoodCutSectionParsed): Worked<WoodCutSectionRe
         const fv = adj.fv(combo);
         let cap: number;
         let clause: ReturnType<typeof nds>;
-        let how: string;
+        let how: (w: Words) => string;
         const dn = net.solidIn;
         if (c.kind === "hole") {
-          [cap, clause, how] = [(2 / 3) * fv * b * dn, nds("3.4.2", "shear, taken on the net depth"), "2/3 Fv' b on the wood left above and below the hole"];
+          [cap, clause, how] = [(2 / 3) * fv * b * dn, nds("3.4.2", "shear, taken on the net depth"), () => "2/3 Fv' b on the wood left above and below the hole"];
         } else {
           const tensionFace = c.place === "end" ? c.edge === "bottom" : m >= 0 ? c.edge === "bottom" : c.edge === "top";
-          if (tensionFace) [cap, clause, how] = [tensionNotchShear(fv, b, d, dn), nds("3.4.3.2", c.tapered ? "taper cut on the tension face, read as an end notch" : "notch on the tension face"), `2/3 Fv' b dn (dn/d)², dn ${n2(dn)} in.`];
-          else if (c.place === "end") { const e = c.past_support_in ?? 0; [cap, clause, how] = [compressionNotchShear(fv, b, d, dn, e), nds("3.4.3.2", "end notch on the compression face"), `dn ${n2(dn)} in., e ${n2(e)} in.`]; }
-          else [cap, clause, how] = [(2 / 3) * fv * b * dn, nds("3.4.3.2", "notch on the compression face"), `2/3 Fv' b dn, dn ${n2(dn)} in.`];
+          if (tensionFace) [cap, clause, how] = [tensionNotchShear(fv, b, d, dn), nds("3.4.3.2", c.tapered ? "taper cut on the tension face, read as an end notch" : "notch on the tension face"), (w) => w`2/3 Fv' b dn (dn/d)², dn ${inch(dn)} in.`];
+          else if (c.place === "end") { const e = c.past_support_in ?? 0; [cap, clause, how] = [compressionNotchShear(fv, b, d, dn, e), nds("3.4.3.2", "end notch on the compression face"), (w) => w`dn ${inch(dn)} in., e ${inch(e)} in.`]; }
+          else [cap, clause, how] = [(2 / 3) * fv * b * dn, nds("3.4.3.2", "notch on the compression face"), (w) => w`2/3 Fv' b dn, dn ${inch(dn)} in.`];
         }
         seen(V / cap, "shear");
-        worst.add({ key: `shear_${c.id}`, label: `Shear at ${c.id}`, utilisation: V / cap, cite: [clause, nds("3.1.2", "net section")], ...say((w) => w`${lb(V)} lb vs ${lb(cap)} lb (${combo.name}): ${how}`) });
+        worst.add({ key: `shear_${c.id}`, label: `Shear at ${c.id}`, utilisation: V / cap, cite: [clause, nds("3.1.2", "net section")], ...say((w) => w`${lb(V)} lb vs ${lb(cap)} lb (${combo.name}): ${how(w)}`) });
       }
     }
     rows.push({ id: c.id, atIn: c.at_in, solidIn: net.solidIn, netSx: Math.min(net.sTop, net.sBottom), momentLbIn: top.m, shearLb: top.v, governs: top.what, utilisation: top.u });
@@ -237,7 +237,7 @@ const rowMoment = (rows: readonly CutStrengthRow[], id: string): number => rows.
 export const WOOD_CUT_SECTION_NOTICE = "A design aid, not a finding of NDS compliance. Compare the loads, every stated value and each result with the project's own calculations before relying on it.";
 export const WOOD_CUT_SECTION_NOT_CHECKED = "Not checked: splitting and the rise in stress beside a hole or in a notch's corner (the NDS gives no method for either), deflection, bearing at the supports, and the uncut member. A notch in glulam or composite lumber, and any hole in an engineered product, is the maker's to allow.";
 
-export const runWoodCutSection = (raw: unknown): CalcOutput<WoodCutSectionResult | null> => runToNds(woodCutSectionInputSchema, raw, WOOD_CUT_SECTION_CALC_ID, WOOD_CUT_SECTION_NOTICE, WOOD_CUT_SECTION_NOT_CHECKED, woodCutSection);
+export const runWoodCutSection = (raw: unknown, units: WordSystem = "imperial"): CalcOutput<WoodCutSectionResult | null> => runToNds(woodCutSectionInputSchema, raw, WOOD_CUT_SECTION_CALC_ID, WOOD_CUT_SECTION_NOTICE, WOOD_CUT_SECTION_NOT_CHECKED, woodCutSection, units);
 
 export const WOOD_CUT_SECTION_EXAMPLE: WoodCutSectionInput = {
   mark: "Joist J7", nds: { edition: "2018", source_reference: "SAMPLE: the project's NDS Code of Record, for the worked example" }, method: "ASD",
