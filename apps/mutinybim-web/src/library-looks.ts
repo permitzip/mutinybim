@@ -34,7 +34,7 @@ export function lookBringer({ library, content, db, mayWrite }: {
 }): FileBringer {
   return async (modelId, digests, person, addresses) => {
     const none: ReadonlyMap<string, VisualFileInfo> = new Map();
-    const named = digests.flatMap((digest) => { const address = addresses?.get(digest); return address === undefined ? [] : [{ digest, address }]; });
+    const named = digests.flatMap((digest) => (addresses?.get(digest) ?? []).map((address) => ({ digest, address })));
     if (person === undefined || named.length === 0) return none;
     const baseId = parseBranchModelId(modelId)?.baseModelId ?? modelId;
     // Somebody who may change only a copy of the project can't add to what is kept for all of it.
@@ -44,6 +44,7 @@ export function lookBringer({ library, content, db, mayWrite }: {
     // Only the last one read is held in memory: with one file, the usual case, it isn't read twice.
     let held: { readonly digest: string; readonly bytes: Uint8Array } | null = null;
     for (const { digest, address } of named) {
+      if (kept.has(digest)) continue;
       const bytes = await library.ownFile(person, address);
       if (!bytes || contentDigest(bytes) !== digest) continue;
       const info = readVisualFile(digest, bytes);

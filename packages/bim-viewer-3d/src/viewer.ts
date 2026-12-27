@@ -55,6 +55,7 @@ import { POINT_REACH_M, gameWalkConfig, GameWalkController, resolveGroundHeight 
 import { renderBackendFactory, type RenderBackend, type RenderBackendFrame, type RenderBackendProgress } from "./render-backend";
 import type { RenderStyleDef } from "./render-style-point";
 import { TuftField, growsTufts } from "./tufts";
+import { lookSource } from "./look-source";
 import { NearFiles, type FileHost, type FilePart } from "./near-files";
 import type { VisualAssetDecoderConfig, VisualAssetManager, VisualFiles } from "./visual-assets";
 import type { PhysicalSkyController, SunCsmController } from "./realistic-pipeline";
@@ -3195,6 +3196,7 @@ export class ModelViewer3D {
         const scene = await this.ensureVisualAssetManager(mod).file(asset);
         return scene && mod.meshesOfFile(scene);
       },
+      source: (asset) => lookSource(asset, this.options?.visualFiles),
       look: (mesh, { id, asset, wears }) => {
         const group = this.solidsById.get(id)?.[0]?.group ?? "generic";
         return mesh.look(asset.scale ?? 1, wears === undefined ? undefined : this.assetFinish(group, wears), (finish) => this.assetFinish(group, finish));

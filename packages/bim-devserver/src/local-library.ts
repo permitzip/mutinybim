@@ -126,8 +126,9 @@ export async function localLibraryFile(rootDir: string, address: string): Promis
  */
 export const localLookBringer = (rootDir: string, files: () => Pick<MeshFileStore, "put"> | null): FileBringer => async (modelId, digests, _person, addresses) => {
   const kept = new Map<string, VisualFileInfo>(), store = files();
-  for (const digest of store ? digests : []) {
-    const bytes = await localLibraryFile(rootDir, addresses?.get(digest) ?? "");
+  for (const digest of store ? digests : []) for (const address of addresses?.get(digest) ?? []) {
+    if (kept.has(digest)) break;
+    const bytes = await localLibraryFile(rootDir, address);
     if (!bytes || `sha384:${createHash("sha384").update(bytes).digest("hex")}` !== digest) continue;
     const info = readVisualFile(digest, bytes);
     if (typeof info === "string") return { refused: `This 3D file can't be kept with the project: ${info}. Nothing was changed.` };

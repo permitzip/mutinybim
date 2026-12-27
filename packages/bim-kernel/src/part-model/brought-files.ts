@@ -45,13 +45,19 @@ export function filesNamedIn(command: object): readonly string[] {
 
 /**
  * Where the detailed looks in an edit say they come from, by the digest of the file. Whoever wrote the edit wrote it, so
- * a server may only take one as a name for something it keeps itself, and never fetch it.
+ * a server may only take one as a name for something it keeps itself, and never fetch it. Two parts may give one digest
+ * and different addresses, and only one of them be right.
  */
-export function lookAddressesIn(command: object): ReadonlyMap<string, string> {
-  return new Map([...definitionsIn(command)].flatMap((def) => {
-    const digest = visualFileIn(def);
-    return digest !== null && def.visualAsset ? [[digest, def.visualAsset.uri] as const] : [];
-  }));
+export function lookAddressesIn(command: object): ReadonlyMap<string, readonly string[]> {
+  const named = new Map<string, string[]>();
+  for (const def of definitionsIn(command)) {
+    const digest = visualFileIn(def), uri = def.visualAsset?.uri;
+    if (digest === null || uri === undefined) continue;
+    const own = named.get(digest);
+    if (!own) named.set(digest, [uri]);
+    else if (!own.includes(uri)) own.push(uri);
+  }
+  return named;
 }
 
 /** Those of them the model has no record of. */

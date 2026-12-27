@@ -85,6 +85,14 @@ test("two files in one edit come together", async () => {
   }
 });
 
+test.each([[[lamp.address, vase.address]], [[vase.address, lamp.address]]])("two parts that name one digest, and only one of them the file it is of, keep that file, whichever comes first (%#)", async (addresses) => {
+  const { send, record } = await started();
+  expect(await send({ type: "batch_edits", label: "Two", commands: addresses.map((address, i) => lookPart(`part-${i}`, { digest: lamp.digest, address })) })).toMatchObject({ status: "committed" });
+  expect(await record(lamp.digest)).not.toBeNull();
+  expect(await record(vase.digest)).toBeNull();
+  expect(await content.read("m1", lamp.digest)).toEqual(lamp.bytes);
+});
+
 describe("nothing is taken in, and the edit saves as it did before files were kept", () => {
   const hex = lamp.address.slice(-68, -4);
   test.each<[string, string, { digest?: string; address: string }]>([
@@ -128,7 +136,7 @@ describe("the edit is refused in words, and nothing changes", () => {
     const bytes = make(), { createHash } = await import("node:crypto");
     const address = `/api/library/blobs/${createHash("sha256").update(bytes).digest("hex")}.glb`, digest = `sha384:${createHash("sha384").update(bytes).digest("hex")}`;
     await upload("ann", { bytes });
-    expect(await send(lookPart("lamp", { address, digest }))).toMatchObject({ status: "rejected", error: { message: expect.stringMatching(why) } });
+    expect(await send(lookPart("lamp", { address, digest }))).toMatchObject({ status: "rejected", error: { code: "invalid_value", message: expect.stringMatching(why) } });
     expect((await sequencer.head()).revision).toBe(0);
     expect(await content.read("m1", digest)).toBeNull();
   });

@@ -26,7 +26,7 @@ beforeEach(() => {
 });
 afterEach(() => { warn.mockRestore(); asked.mockRestore(); loaded.mockRestore(); });
 const store = (...files: Uint8Array[]) => jest.fn(async (digest: string) => files.find((bytes) => digestOf(bytes) === digest) ?? null);
-const manager = (files?: VisualFiles) => new VisualAssetManager(undefined, undefined, files);
+const manager = (files?: Omit<VisualFiles, "has"> & Partial<VisualFiles>) => new VisualAssetManager(undefined, undefined, files && { has: () => true, ...files });
 
 test("it is loaded once by its digest, whatever address its type has", async () => {
   const read = store(lamp), files = manager({ read });
@@ -57,7 +57,7 @@ test("several are read one after another", async () => {
 });
 
 test("one the model keeps no file for is taken from its address by those who may, and by nobody else", async () => {
-  const own = manager({ read: store() });
+  const own = manager({ has: () => false, read: store() });
   await own.file({ ...guest, uri: address });
   expect(loaded.mock.calls.map(([uri]) => uri)).toEqual([address]);
   loaded.mockClear();
@@ -104,4 +104,31 @@ test("one that failed is asked for again the next time", async () => {
   expect(await files.file(guest)).toBeNull();
   there = true;
   expect(await files.file(guest)).not.toBeNull();
+});
+
+/** What is at each address, so a picture shows where it came from. */
+const at = (files: Readonly<Record<string, Uint8Array>>) => loaded.mockImplementation((uri: string, done: (gltf: { scene: THREE.Group }) => void) => { const mesh = new THREE.Mesh(), scene = new THREE.Group().add(mesh); mesh.name = files[uri] === lamp ? "lamp" : "vase"; setTimeout(() => { done({ scene }); }, 1); });
+const nameOf = (scene: THREE.Object3D | null) => ["lamp", "vase"].filter((name) => scene?.getObjectByName(name));
+
+test("two addresses that claim one digest each show their own file, until the model has the one it names", async () => {
+  let there = false;
+  const read = store(lamp), files = manager({ has: () => there, read });
+  const right = { ...guest, uri: "/right.glb" }, wrong = { ...guest, uri: "/wrong.glb" };
+  at({ "/right.glb": lamp, "/wrong.glb": vase });
+  // While both are on their way, and once they are here.
+  for (let i = 0; i < 2; i++) expect((await Promise.all([files.file(wrong), files.file(right)])).map(nameOf)).toEqual([["vase"], ["lamp"]]);
+  expect(loaded).toHaveBeenCalledTimes(2);
+  expect(read).not.toHaveBeenCalled();
+  there = true;
+  const [a, b] = await Promise.all([files.file(wrong), files.file(right)]);
+  expect([nameOf(a), b === a]).toEqual([["lamp"], true]);
+  expect(read).toHaveBeenCalledTimes(1);
+  // A part that is drawn alone, on the next redraw.
+  const root = new THREE.Group();
+  files.mount(root, "lamp-1", wrong, { position: [0, 0, 0], yawRad: 0 });
+  expect(nameOf(root)).toEqual(["lamp"]);
+  // It is gone again, as after an undo.
+  there = false;
+  expect(nameOf(await files.file(wrong))).toEqual(["vase"]);
+  expect([loaded.mock.calls.length, read.mock.calls.length]).toEqual([2, 1]);
 });

@@ -127,8 +127,9 @@ export class GuestSession {
           return picture
         },
         walkPeople: this.people,
-        // Nobody asked them whether to go to an address in this building, so their page goes to none.
-        visualFiles: { keptOnly: true, read: (digest) => this.shapes?.look(digest) ?? Promise.resolve(null) },
+        // Nobody asked them whether to go to an address in this building, so their page goes to none. They are only told
+        // the digest of a file the model has.
+        visualFiles: { keptOnly: true, has: () => true, read: (digest) => this.shapes?.look(digest) ?? Promise.resolve(null) },
       })
       viewer.setPaused(true)
       this.change({ viewer })

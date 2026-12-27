@@ -211,6 +211,7 @@ import type { PublishedModelReview } from './proposals/published-comparison'
 import type { RedlineReviewRequest } from './views-sheets/redline-review'
 import { routeSlope, slopeChoiceOf } from './route-slope'
 import type { ClickHandler, InheritPick } from './model-session'
+import { readThenEdit } from './read-then-edit'
 import type { DrawingTool } from './views-sheets/DrawingCanvas'
 import type { PartPositionPreview } from './inspector/PartPositionControls'
 import { privatePartPositionPreviewFor, type PrivatePartPositionPreview } from './views-sheets/private-part-position-preview'
@@ -4587,18 +4588,22 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                   }}
                   onAttachVisualAsset={async (asset) => {
                     if (!canEdit || !selectedPartType) return
-                    try {
-                      const visualAsset = await assetToWear('/api/library', asset)
-                      // Reading the file takes a moment, and the type may have changed meanwhile.
-                      const type = sessionRef.current?.element(selectedPartType.id)
-                      if (type?.kind !== 'part_type') return
-                      const label = `Attach visual asset ${asset.name} to ${type.definition.typeName}`
-                      const err = submitWithUndo({ type: 'save_part_types', label, types: [{ typeId: type.id, definition: { ...type.definition, visualAsset } }] }, label)
-                      if (err) toast.error(err)
-                      else toast.success(`Attached ${asset.name} to ${type.definition.typeName}.`)
-                    } catch (err) {
-                      toast.error(err instanceof Error ? err.message : `Couldn't attach ${asset.name}.`)
-                    }
+                    const { id: typeId, definition: { typeName } } = selectedPartType
+                    // The server keeps a copy of the file with the model before it answers, so this can take a while.
+                    const shown = toast.loading(`Attaching ${asset.name} to ${typeName}…`)
+                    const refused = await readThenEdit({
+                      session: () => sessionRef.current,
+                      read: () => assetToWear('/api/library', asset),
+                      edit: (visualAsset, element) => {
+                        // The type may have changed while the file was read.
+                        const type = element(typeId)
+                        if (type?.kind !== 'part_type') return `${typeName} is no longer in this model.`
+                        const label = `Attach visual asset ${asset.name} to ${type.definition.typeName}`
+                        return { label, command: { type: 'save_part_types', label, types: [{ typeId: type.id, definition: { ...type.definition, visualAsset } }] } }
+                      },
+                    })
+                    if (refused !== null) toast.error(`${asset.name} wasn't attached to ${typeName}.`, { id: shown, description: refused })
+                    else toast.success(`Attached ${asset.name} to ${typeName}.`, { id: shown, action: { label: 'Undo', onClick: undo } })
                   }}
                   onScatterAsset={(asset) => {
                     if (!canEdit) return

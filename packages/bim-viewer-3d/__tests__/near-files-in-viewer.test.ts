@@ -7,6 +7,7 @@
  */
 import { createHash } from "node:crypto";
 import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { asElementId, type BimElement, type ModelState, type PartTypeDefinition, type PartVisualAsset } from "@permitzip/bim-kernel";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { SITE_LAYOUT_PART_TYPES } from "@permitzip/bim-pack-civil";
@@ -47,7 +48,7 @@ function viewer(definition: PartTypeDefinition = bollard, visualStyle = "realist
     material: () => material, assetFinish: () => undefined, palette: new ViewerPalette(), referencePickRoot: new THREE.Group(), focusSavedMaterials: new Map(),
     elevations: DEFAULT_ELEVATIONS, hiddenGroups: new Set(), hiddenElements: new Set(), fragments: { update: noop },
     markPlanFootprintsStale: noop, drawHighlight: noop, drawPlanSymbols: noop, drawCadUnderlays: noop, invalidateShadows: noop, refreshOrbitFallback: noop,
-    fileReady: () => true, visualAssetModulePromise: Promise.resolve(assets), visualAssetManager: new assets.VisualAssetManager(undefined, undefined, kept?.files),
+    options: { visualFiles: kept?.files }, fileReady: () => true, visualAssetModulePromise: Promise.resolve(assets), visualAssetManager: new assets.VisualAssetManager(undefined, undefined, kept?.files),
   });
   const files = new NearFiles(view["fileHost"]());
   Object.assign(view, { nearFiles: files });
@@ -86,7 +87,7 @@ it("draws the files of what is near, and the plain bodies of the rest, in as few
 
 it("asks for a file that is kept with the model only once somebody comes near", async () => {
   const bytes = new Uint8Array(Buffer.from(uri.slice(uri.indexOf(",") + 1), "base64")), read = jest.fn(async () => bytes);
-  const { look, plain, shown, eye } = viewer(bollard, "realistic", { files: { keptOnly: true, read }, look: { format: "glb", uri: "stored:", digest: `sha384:${createHash("sha384").update(bytes).digest("hex")}` } });
+  const { look, plain, shown, eye } = viewer(bollard, "realistic", { files: { keptOnly: true, has: () => true, read }, look: { format: "glb", uri: "stored:", digest: `sha384:${createHash("sha384").update(bytes).digest("hex")}` } });
   eye.position.x = 60;
   await look();
   expect([read.mock.calls.length, shown(), plain("p0")]).toEqual([0, 0, true]);
@@ -94,6 +95,22 @@ it("asks for a file that is kept with the model only once somebody comes near", 
   await look();
   await look();
   expect([read.mock.calls.length, shown(), plain("p0"), plain("p2")]).toEqual([1, 2, false, true]);
+});
+
+it("shows the model's own copy in an open page once there is one, in place of what is at the address", async () => {
+  const bytes = new Uint8Array(Buffer.from(uri.slice(uri.indexOf(",") + 1), "base64")), look = { format: "glb" as const, uri: "/other.glb", digest: `sha384:${createHash("sha384").update(bytes).digest("hex")}` };
+  const other = new THREE.Group().add(new THREE.Mesh(new THREE.SphereGeometry()));
+  jest.spyOn(GLTFLoader.prototype, "load").mockImplementation((_uri, done) => { (done as (gltf: unknown) => void)({ scene: other }); });
+  let there = false;
+  const { view, model, look: walk, shown, files } = viewer(bollard, "realistic", { look, files: { has: () => there, read: async () => bytes } });
+  const corners = () => files.group.children.map((mesh) => (mesh as THREE.InstancedMesh).geometry.getAttribute("position").count);
+  await walk();
+  expect([shown(), corners()]).toEqual([2, [new THREE.SphereGeometry().getAttribute("position").count]]);
+  there = true;
+  view.setAuthored(model);
+  await walk();
+  await walk();
+  expect([shown(), corners()]).toEqual([2, [24]]);
 });
 
 it("leaves another style and a plant that grows its own leaves as they were", async () => {

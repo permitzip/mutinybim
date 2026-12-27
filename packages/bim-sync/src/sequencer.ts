@@ -36,7 +36,7 @@ export type WriteGate = (write: BranchWrite) => string | null;
  * digest, leaving out any it doesn't offer (the edit then saves as it does without this), or why the edit can't be saved.
  * `addresses` is where the edit says a detailed look came from (`lookAddressesIn`): a name to look up, never to fetch.
  */
-export type FileBringer = (modelId: string, digests: readonly string[], accountId?: string, addresses?: ReadonlyMap<string, string>) => Promise<ReadonlyMap<string, StoredFileInfo> | { readonly refused: string }>;
+export type FileBringer = (modelId: string, digests: readonly string[], accountId?: string, addresses?: ReadonlyMap<string, readonly string[]>) => Promise<ReadonlyMap<string, StoredFileInfo> | { readonly refused: string }>;
 
 /** Several of them as one: each is asked for what those before it don't offer. */
 export const eachInTurn = (...bringers: readonly FileBringer[]): FileBringer => async (modelId, digests, accountId, addresses) => {
@@ -66,6 +66,8 @@ type SubmissionContext = ServerCommandContext & {
   readonly privateNotesHidden?: true;
   /** Its files weren't fetched, because it was refused when it was tried. Should it be all right by now, it has to be sent again. */
   readonly withoutFiles?: true;
+  /** Why its files can't be kept. It is about the files and not about who may edit, so the app shows these words. */
+  readonly filesRefused?: string;
   /**
    * What the edit's writer reads, taken when the edit arrived: it may have left, and others joined, by the time it is
    * decided. Only used to tell a field left out on purpose from one an older app dropped unread. The hub sets it from
@@ -283,7 +285,7 @@ export class Sequencer {
       console.error("[bim-sync] a part's file couldn't be put beside the model", { modelId: head.modelId, missing, err });
       return { refused: "A part's file couldn't be stored just now, so nothing was saved. Try again in a moment." };
     });
-    return "refused" in brought ? { ...server, readOnlyReason: brought.refused } : { ...server, storedFiles: new Map([...files, ...brought]) };
+    return "refused" in brought ? { ...server, filesRefused: brought.refused } : { ...server, storedFiles: new Map([...files, ...brought]) };
   }
 
   private submitWithDigest(request: CommandRequest, digest: string, server: SubmissionContext, joined?: () => void): Promise<CommitOutcome> {
@@ -401,6 +403,7 @@ export class Sequencer {
     return (head: ModelState, sinceBase: readonly Changeset[]): CommitDecision => {
       const refusal = server.readOnlyReason ?? this.writeGate(writeOf(request, server));
       if (refusal !== null) return { ok: false, error: { code: "forbidden", message: refusal, elementIds: [] } };
+      if (server.filesRefused !== undefined) return { ok: false, error: { code: "invalid_value", message: server.filesRefused, elementIds: [] } };
       if (server.privateNotesHidden) {
         // Refuse even a no-op clear. The response must not disclose whether that party has a note.
         const steps = request.command.type === "batch_edits" ? request.command.commands : [request.command];
@@ -452,7 +455,7 @@ export class Sequencer {
         }
       }
       if (decision.ok && server.withoutFiles) {
-        return { ok: false, error: { code: "forbidden", message: "The model changed while this was being saved, so nothing was saved. Try again.", elementIds: [] } };
+        return { ok: false, error: { code: "invalid_value", message: "The model changed while this was being saved, so nothing was saved. Try again.", elementIds: [] } };
       }
       return decision;
     };

@@ -98,9 +98,10 @@ it("keeps a part's 3D file with this computer's model files, by its digest, and 
   const { url } = await (await fetch(`${base}/blobs`, { method: "POST", headers: { "content-type": "model/gltf-binary" }, body: Uint8Array.from(bytes) })).json() as { url: string };
   const files = localMeshFiles(path.join(dir, "linked")), log = jest.spyOn(console, "error").mockImplementation(() => undefined);
   const bring = localLookBringer(dir, () => files);
-  for (const address of ["https://example.com/a.glb", "/api/library/blobs/../index.json", `https://example.com${url}`]) expect(await bring("m", [digest], undefined, new Map([[digest, address]]))).toEqual(new Map());
+  for (const address of ["https://example.com/a.glb", "/api/library/blobs/../index.json", `https://example.com${url}`]) expect(await bring("m", [digest], undefined, new Map([[digest, [address]]]))).toEqual(new Map());
   expect(await files.get(digest)).toBeNull();
-  expect(await bring("m", [digest], undefined, new Map([[digest, url]]))).toEqual(new Map([[digest, { digest, format: "glb", bytes: bytes.length, triangles: 1 }]]));
+  // Another part may give the digest too, with an address where that file isn't.
+  expect(await bring("m", [digest], undefined, new Map([[digest, ["/api/library/blobs/a.glb", url, "https://example.com/a.glb"]]]))).toEqual(new Map([[digest, { digest, format: "glb", bytes: bytes.length, triangles: 1 }]]));
   expect(await files.get(digest)).toEqual(new Uint8Array(bytes));
   // It is no shape, so nothing tries to read it as one.
   expect(log).not.toHaveBeenCalled();
