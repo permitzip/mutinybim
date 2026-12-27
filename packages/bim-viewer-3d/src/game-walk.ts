@@ -699,6 +699,12 @@ export class GameWalkController {
     return this.spatialIndex.builds;
   }
 
+  /** Read more of what stands further off into the index, nearest first, while there is time. What is near is read when it is needed. True once all is in. */
+  readAhead(more: () => boolean): boolean {
+    if (!this.active || !this.camera || this.collidersDirty) return true;
+    return this.spatialIndex.openNearest(this.camera.position.x, this.camera.position.z, more);
+  }
+
   /** Mark static collider geometry stale so the 2D spatial hash rebuilds lazily on the next step. */
   invalidateColliders(): void {
     this.collidersDirty = true;
@@ -764,12 +770,21 @@ export class GameWalkController {
 
   /** What a ray from near this point could touch. Targets can stand in for part of a mesh, so read `userData`. */
   collidersNear(x: number, z: number, radius: number): THREE.Object3D[] {
-    // A rider skips advance(), which normally refreshes this index after a model edit.
-    if (this.riding && this.collidersDirty && this.getColliders) {
-      this.spatialIndex.rebuild(this.getColliders());
-      this.collidersDirty = false;
-    }
+    this.refreshRider();
     return this.spatialIndex.query(x, z, radius);
+  }
+
+  /** What stands near this point, as it was drawn (`colliderSource`). Cheaper than `collidersNear`, for who needs no ray. */
+  drawnNear(x: number, z: number, radius: number): ReturnType<ColliderSpatialIndex["drawnNear"]> {
+    this.refreshRider();
+    return this.spatialIndex.drawnNear(x, z, radius);
+  }
+
+  /** A rider skips advance(), which normally refreshes the index after a model edit. */
+  private refreshRider(): void {
+    if (!this.riding || !this.collidersDirty || !this.getColliders) return;
+    this.spatialIndex.rebuild(this.getColliders());
+    this.collidersDirty = false;
   }
 
   /** The height of the floor at most this far under a point, null for none. One short ray at what is near. */
