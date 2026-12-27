@@ -2,6 +2,7 @@
 import type { BimElement } from "@permitzip/bim-kernel";
 import { fireBlockingOf } from "../fire-blocking/fire-blocking-from-model";
 import { isFireBlocking } from "../fire-blocking/fire-blocking-settings";
+import { parseCfsDesignation } from "../cfs/cfs-section";
 import { floorFramingOf } from "../wood-floor/floor-framing-from-model";
 import { isFloorFraming } from "../wood-floor/floor-framing-settings";
 import { roofFramingOf } from "../wood-roof/roof-framing-from-model";
@@ -71,14 +72,14 @@ function rows(pieces: readonly WoodPiece[]): WoodCutRow[] {
 
 /** Every piece in these sets, and what the list depends on. */
 export function woodPiecesOf(elements: Elements, ids: readonly string[]): Pick<WoodOrder, "pieces" | "notes" | "dependsOn"> {
-  const pieces: WoodPiece[] = [];
+  const listed: WoodPiece[] = [];
   const notes: string[] = [];
   const deps = new Set<string>();
   const take = (id: string, read: { readonly members: readonly { readonly key: string; readonly role: string; readonly size: string; readonly lengthMm: number }[]; readonly complete: boolean; readonly duplicateOf: string | null; readonly dependsOn: readonly string[] } | null, what: string) => {
     for (const d of read?.dependsOn ?? []) deps.add(d);
     if (!read || read.duplicateOf || read.members.length === 0) { notes.push(`${what} framing ${id} has no members to list${read?.duplicateOf ? `: it repeats ${read.duplicateOf}` : ""}.`); return; }
     if (!read.complete) notes.push(`${what} framing ${id} is incomplete: pieces are missing from this list.`);
-    for (const m of read.members) pieces.push({ size: m.size, lengthMm: m.lengthMm, use: m.role.replace(/_/g, " "), source: id, key: m.key });
+    for (const m of read.members) listed.push({ size: m.size, lengthMm: m.lengthMm, use: m.role.replace(/_/g, " "), source: id, key: m.key });
   };
   for (const id of new Set(ids)) {
     deps.add(id);
@@ -92,10 +93,14 @@ export function woodPiecesOf(elements: Elements, ids: readonly string[]): Pick<W
     } else if (isFireBlocking(el)) {
       const read = fireBlockingOf(elements, el);
       for (const d of read?.dependsOn ?? []) deps.add(d);
-      for (const b of read?.blocks ?? []) pieces.push({ size: b.size, lengthMm: b.lengthMm, use: "fire block", source: id, key: b.key });
+      for (const b of read?.blocks ?? []) listed.push({ size: b.size, lengthMm: b.lengthMm, use: "fire block", source: id, key: b.key });
       if (read && !read.record.ok) notes.push("Fire blocks are not worked out: there is no confirmed IRC 2021 Code of Record.");
     } else notes.push(`${id} is not a wood wall, floor or roof framing set, or a fire blocking set.`);
   }
+  const isSteel = (p: WoodPiece) => parseCfsDesignation(p.size).ok;
+  const pieces = listed.filter((p) => !isSteel(p));
+  const steel = listed.filter(isSteel);
+  if (steel.length) notes.push(`${steel.length} cold-formed steel pieces (${[...new Set(steel.map((p) => p.size))].sort().join(", ")}) are not in this wood list.`);
   return { pieces, notes, dependsOn: [...deps].filter((id) => elements[id]).sort() };
 }
 
