@@ -43,3 +43,25 @@ export function csvTable(columns: readonly string[], rows: readonly Readonly<Rec
   const used = columns.filter((c) => rows.some((r) => r[c]));
   return `${[used, ...rows.map((r) => used.map((c) => r[c] ?? ""))].map((row) => csvLine(row)).join("\n")}\n`;
 }
+
+/** Existing tables use semicolons for lists. When delimiters occur inside a value,
+ * keep the items intact in a tagged JSON array in the same CSV cell. */
+const LIST_PREFIX = "json-list:";
+export function csvList(items: readonly string[] | undefined): string | undefined {
+  if (!items) return undefined;
+  const plain = items.join("; ");
+  return plain.startsWith(LIST_PREFIX) || items.some((v) => !v || v.includes(";") || v !== v.trim())
+    ? LIST_PREFIX + JSON.stringify(items)
+    : plain;
+}
+
+/** Malformed structured input must never be interpreted as separate permissions. */
+export function csvListItems(text: string): string[] | null {
+  if (!text.startsWith(LIST_PREFIX)) return text.split(";").map((v) => v.trim()).filter(Boolean);
+  try {
+    const values: unknown = JSON.parse(text.slice(LIST_PREFIX.length));
+    return Array.isArray(values) && values.every((v) => typeof v === "string") ? values : null;
+  } catch {
+    return null;
+  }
+}

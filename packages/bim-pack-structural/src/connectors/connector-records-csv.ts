@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { catalogVerificationSchema, comparedOn } from "../catalog-source";
-import { csvCells, csvPlain, csvTable } from "@permitzip/bim-kernel";
+import { csvCells, csvList, csvListItems, csvPlain, csvTable } from "@permitzip/bim-kernel";
 import { productProblem, connectorProductSchema } from "./connector-settings";
 import type { ConnectorRecord, ConnectorRecords } from "./connector-catalog";
 
@@ -24,7 +24,9 @@ export interface RefusedRecord { readonly model: string; readonly row: number; r
 
 /** "14 x 16d common into header; 6 x 16d common into joist", or null. */
 function fastenersOf(text: string): ConnectorRecord["fasteners"] | null {
-  const out = text.split(";").map((t) => t.trim()).filter(Boolean).map((t) => {
+  const items = csvListItems(text);
+  if (!items) return null;
+  const out = items.map((t) => {
     const x = t.indexOf(" x ");
     const into = t.lastIndexOf(" into ");
     const count = Number(t.slice(0, x));
@@ -88,17 +90,20 @@ function recordOf(rows: readonly { readonly row: number; readonly at: Readonly<R
   for (const [k, v] of Object.entries(fits)) if (v === null) return { row: first, why: `${k} needs both ${k}_min_in and ${k}_max_in, the lesser first` };
   const fasteners = fastenersOf(whole.fasteners ?? "");
   if (!fasteners?.length) return { row: first, why: `fasteners is "${whole.fasteners ?? ""}": write each as "14 x 16d common into header", with ; between them` };
-  const list = (c: Column) => (whole[c] ?? "").split(";").map((t) => t.trim()).filter(Boolean);
+  const use = csvListItems(whole.use ?? "");
+  const service = csvListItems(whole.service ?? "");
+  const restrictions = csvListItems(whole.restrictions ?? "");
+  if (!use || !service || !restrictions) return { row: first, why: "malformed list in use, service or restrictions" };
   const skewDeg = n(whole, "skew_max_deg");
   const slopeDeg = n(whole, "slope_max_deg");
   const drop = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
-  const limits = drop({ skewDeg, slopeDeg, service: list("service").length ? list("service") : undefined });
+  const limits = drop({ skewDeg, slopeDeg, service: service.length ? service : undefined });
   const sizes = drop(fits);
   const parsed = connectorProductSchema.omit({ origin: true, maker: true, model: true, source: true, revision: true, from: true }).safeParse(drop({
-    use: list("use"), basis: (whole.basis ?? "").toLowerCase(), fasteners,
+    use, basis: (whole.basis ?? "").toLowerCase(), fasteners,
     capacities: rows.map(({ at }) => drop({ direction: (at.direction ?? "").toLowerCase(), lb: Number(at.capacity_lb), duration: n(at, "duration"), timeEffect: n(at, "time_effect"), sg: n(at, "sg") })),
     fits: Object.keys(sizes).length ? sizes : undefined, limits: Object.keys(limits).length ? limits : undefined,
-    interaction: whole.interaction ? { rule: "linear", source: whole.interaction } : undefined, restrictions: list("restrictions").length ? list("restrictions") : undefined, page: whole.page,
+    interaction: whole.interaction ? { rule: "linear", source: whole.interaction } : undefined, restrictions: restrictions.length ? restrictions : undefined, page: whole.page,
   }));
   if (!parsed.success) return { row: first, why: parsed.error.issues.slice(0, 2).map((i) => `${i.path.join(".")} ${i.message}`).join("; ") };
   const why = productProblem(parsed.data);
@@ -116,8 +121,8 @@ export function connectorRecordsToCsv(records: ConnectorRecords): { readonly csv
     if (r.capacities.some((c) => c.source)) leftOut.push({ model, what: "a capacity's own source" });
     if (r.verification?.status === "compared_with_document" && r.verification.note) leftOut.push({ model, what: "the note on its comparison" });
     const whole = {
-      model, use: r.use.join("; "), basis: r.basis, fasteners: r.fasteners.map((f) => `${f.count} x ${f.type} into ${f.into}`).join("; "), service: r.limits?.service?.join("; "),
-      restrictions: r.restrictions?.join("; "), interaction: r.interaction?.source, page: r.page, compared_on: comparedOn(r.verification) ?? undefined,
+      model, use: csvList(r.use), basis: r.basis, fasteners: csvList(r.fasteners.map((f) => `${f.count} x ${f.type} into ${f.into}`)), service: csvList(r.limits?.service),
+      restrictions: csvList(r.restrictions), interaction: r.interaction?.source, page: r.page, compared_on: comparedOn(r.verification) ?? undefined,
       ...Object.fromEntries((["width", "depth", "onto"] as const).flatMap((k) => [[`${k}_min_in`, num(r.fits?.[k]?.[0])], [`${k}_max_in`, num(r.fits?.[k]?.[1])]])),
       skew_max_deg: num(r.limits?.skewDeg), slope_max_deg: num(r.limits?.slopeDeg),
     };

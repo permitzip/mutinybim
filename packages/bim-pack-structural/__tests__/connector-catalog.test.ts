@@ -67,6 +67,23 @@ describe("records written out as a table", () => {
     expect(out.leftOut).toEqual([]);
     expect(back(out.csv)).toEqual(r.records);
   });
+  it("keeps a single service containing a semicolon distinct from two allowed services", () => {
+    const { records } = read(`A1,joist_hanger,asd,down,640,1,,,,,${NAILS},,`);
+    const single = { ...records.A1!, limits: { service: ["dry; interior only"] }, restrictions: ["dry; interior only"] };
+    const multiple = { ...records.A1!, limits: { service: ["dry", "interior only"] } };
+    const before = { A: single, B: multiple };
+    const out = connectorRecordsToCsv(before);
+    expect(out.leftOut).toEqual([]);
+    const after = back(out.csv);
+    const pt: ConnectionPoint = { id: "p", kind: "member_end", label: "J1 a", widthIn: 1.5, depthIn: 9.25, to: { kind: "member", id: "H", widthIn: 3 }, hung: true, skewDeg: 0, slopeDeg: 0, demands: [load(500)], noDemand: null };
+    const issues = (rows: ConnectorCatalog["records"]) => ["A", "B"].map((key) => {
+      const product = adoptedProduct("cat", { source, records: rows }, key)!;
+      return connectorChecks(product, { service: "dry" }, pt).issues.map((i) => i.code).filter((code) => code === "installation");
+    });
+    expect(issues(before)).toEqual([["installation"], []]);
+    expect(issues(after)).toEqual(issues(before));
+    expect(after).toEqual(before);
+  });
   it("say what a table has no column for", () => {
     const { records } = read(`A1,joist_hanger,asd,down,640,1,,,,,${NAILS},,`);
     const out = connectorRecordsToCsv({ A1: { ...records.A1!, drawn: [2, 2, 8], verification: { status: "compared_with_document", on: "2026-01-15", note: "against page 4" } } });

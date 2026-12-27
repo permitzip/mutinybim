@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { comparedOn } from "../catalog-source";
-import { csvCells, csvPlain, csvTable } from "@permitzip/bim-kernel";
+import { csvCells, csvList, csvListItems, csvPlain, csvTable } from "@permitzip/bim-kernel";
 import { memberCatalogValues, type MemberCatalogSource, type MemberRecord, type MemberRecords } from "./member-catalog";
 
 /**
@@ -96,7 +96,8 @@ function recordOf(at: Readonly<Record<string, string>>): MemberRecord | string {
     if (!/^(yes|no)$/i.test(at.southern_pine)) return `southern_pine is "${at.southern_pine}": write yes or no`;
     values.southern_pine = at.southern_pine.toLowerCase() === "yes";
   }
-  const limitations = parts(at.limitations ?? "");
+  const limitations = csvListItems(at.limitations ?? "");
+  if (!limitations) return "malformed limitations list";
   return {
     values: values as MemberRecord["values"], table: at.table ?? "",
     verification: at.compared_on ? { status: "compared_with_document", on: at.compared_on } : { status: "not_compared" }, ...(limitations.length ? { limitations } : {}),
@@ -116,7 +117,7 @@ function listCell(column: (typeof LISTS)[number], v: unknown): string | null {
 export function memberRecordsToCsv(records: MemberRecords): { readonly csv: string; readonly leftOut: readonly { readonly record: string; readonly what: string }[] } {
   const leftOut: { record: string; what: string }[] = [];
   const rows = Object.entries(records).sort(([a], [b]) => a.localeCompare(b)).map(([name, r]) => {
-    const row: Record<string, string | undefined> = { record: name, table: r.table, compared_on: comparedOn(r.verification) ?? undefined, limitations: r.limitations?.join("; ") };
+    const row: Record<string, string | undefined> = { record: name, table: r.table, compared_on: comparedOn(r.verification) ?? undefined, limitations: csvList(r.limitations) };
     if (r.holes) leftOut.push({ record: name, what: "its hole table" });
     if (r.verification.status === "compared_with_document" && r.verification.note) leftOut.push({ record: name, what: "the note on its comparison" });
     for (const [k, v] of Object.entries(r.values)) {
