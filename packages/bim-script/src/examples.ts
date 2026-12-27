@@ -169,6 +169,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "dwelling-ventilation", title: "Whole-dwelling ventilation airflow for an apartment",
     builds: "Draws a two-bedroom apartment as one space split into two rooms and works out its continuous outdoor airflow by ASHRAE 62.2-2022 Section 4.1.1 with mechanical.dwellingVentilation. Listing the rooms beside the apartment gives the same answer, because the floor counts once. Also a studio, the metric equation, a missing bedroom count and an unsupported credit. One airflow, not a compliance check.",
     topics: ["dwelling ventilation", "whole-house ventilation", "apartment", "studio", "bedrooms", "residential ventilation", "outdoor air", "fresh air", "ASHRAE 62.2", "nested spaces", "split_space", "mechanical.dwellingVentilation", "M-408"] },
+  { name: "dryer-exhaust-length", title: "Check a clothes dryer exhaust duct's length",
+    builds: "Places a dryer and a wall cap, ducts one to the other with two smooth elbows, and checks the developed length against two example bases with mechanical.dryerExhaustLength: one it fits and one it doesn't. Checks it again with nothing said about a transition duct, which can't be verified. The limits and allowances are example inputs.",
+    topics: ["clothes dryer", "dryer vent", "dryer exhaust", "duct length", "developed length", "elbow allowance", "transition duct", "laundry", "wall cap", "mechanical.dryerExhaustLength", "M-409"] },
   { name: "duct-flat-patterns", title: "Duct flat patterns for the sheet metal shop: cut list and DXF",
     builds: "Draws a 24x12 supply duct that drops to 16x12, with a tap on it. Lays it flat with mechanical.ductCutList from the shop's own gauge, joint length, seam and connector sizes: a blank for each full joint, the short joint and the sides of the transition, with bend lines, area and weight. Reports the joint with the tap's opening and the tap itself, which it doesn't lay out. Keeps the list with mechanical.saveDuctCutList, puts it on a sheet, and exports a ZIP with a true-size DXF for each mark and the cut list with mechanical.exportDuctBlanks.",
     topics: ["fabrication", "sheet metal", "flat pattern", "unfold", "duct blank", "cut list", "DXF", "plasma", "nesting", "MAJ", "CAMduct", "shop drawing", "LOD 400", "gauge", "weight", "transition", "seam", "Pittsburgh", "TDC", "mechanical.ductCutList", "mechanical.saveDuctCutList", "mechanical.exportDuctBlanks", "M-407"] },
@@ -589,6 +592,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["risk report", "design risk", "finding density", "heat map", "clashes by room", "open questions by room", "hot spots"],
   },
   {
+    name: "finding-trace",
+    title: "Trace a clash to its RFI and the determination answering it",
+    builds: "A supply duct through a steel beam between two columns, an RFI on both linked to the clash, and a determination answering it. Reads the clash's standing, the RFI it links to and the determination with checks.findingLedger, then everything the RFI reached with documents.decisionReach.",
+    topics: ["finding ledger", "decision reach", "clash decision", "feedback log", "rfi", "determination", "why is this duct here", "traceability"],
+  },
+  {
     name: "check-rule-settings",
     title: "Check rule settings",
     builds: "Two rooms whose labels print on the same spot, then a project setting that makes that check an error and loosens one tolerance. Lists the changed rules with their defaults and the values in force. The setting is one staged edit kept in the model.",
@@ -659,8 +668,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "wireway",
     title: "Draw a wireway on an electrical one-line",
-    builds: "A CT cabinet feeds a native wire trough with separate leads to two disconnects. The live E-601 one-line follows the trough name and dimensions.",
-    topics: ["wireway", "wire trough", "tap box", "one-line", "service conductors", "disconnects"],
+    builds: "A CT cabinet feeds a native wire trough. Model the shared feeder to the trough, then create separate feeders to two disconnects. The live E-601 one-line follows the trough name and dimensions.",
+    topics: ["wireway", "wire trough", "tap box", "one-line", "service conductors", "disconnects", "two disconnects", "shared feeder", "feeder tap", "multiple panels", "separate feeders"],
   },
   {
     name: "schematic-sheet-fit",
@@ -966,6 +975,18 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Renovation priced by phase, with demolition rates",
     builds: "Draws existing walls, a partition demolished in Phase 1 and a new wall in Phase 2, then prices them with cost.price: new work at normal rates, demolition at rates marked work: \"demolition\", existing work only listed. Shows one phase priced alone, and demolition named as unpriced when the book has no rate for it.",
     topics: ["cost", "price", "price book", "demolition", "demolition rate", "renovation", "existing", "phase", "phasing", "no price", "5d"],
+  },
+  {
+    name: "quantity-change-block",
+    title: "Live quantity change table on a sheet",
+    builds: "Reads the quantity change some elements make to the model as it stands with cost.quantityChange (the Showcase storm network by default), then places the same table on a new sheet G-936 as a live block with cost.quantityChangeBlock and documents.placeCalcBlock. The block stores only the issue names and the element ids and measures them again each time the sheet draws or prints. Quantities only.",
+    topics: ["quantity change", "what changed", "change summary", "issue", "live block", "calc block", "sheet", "cost.quantityChange", "cost.quantityChangeBlock"],
+  },
+  {
+    name: "version-delta",
+    title: "Quantity change between two saved versions",
+    builds: "Reads the quantity change between the saved versions named Issue 1 and Issue 2 with cost.versionDelta: the versions it resolved, how many elements changed, and one line per measure and group with the elements behind it. Quantities only; pass the lines to cost.priceDelta with your own book. Reports why when the model server keeps no saved versions. Saves nothing.",
+    topics: ["saved version", "versions", "what changed", "change summary", "quantity delta", "issue", "revision", "compare versions", "cost.versionDelta"],
   },
   {
     name: "source-intake-review",
@@ -1310,6 +1331,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Recorded electrical code with no tables",
     builds: "A panel with three receptacles on a project that records CSA C22.1 as its electrical code. ctx.calc refuses and names that code, electrical.loads and the printed panel schedule keep the connected loads and say there are no tables for it, and an NEC edition asked for by name still runs with a note that it isn't the recorded code.",
     topics: ["code_of_record.electrical", "recorded code", "Canadian Electrical Code", "CSA C22.1", "CEC", "I.S. 10101", "BS 7671", "IEC 60364", "not the NEC", "no tables", "connected loads only", "electrical.loads", "nec_edition", "panel schedule"],
+  },
+  {
+    name: "switchgear-voltage",
+    title: "Medium voltage switchgear one-line",
+    builds: "Two 4160 V three-phase, three-wire sections share a service link. Read the connected load inventory and draw the live one-line. This example records the voltage without sizing a circuit.",
+    topics: ["4160 V", "medium voltage", "switchgear", "three-wire", "3P 3W", "voltage_system", "one-line", "create_service_link", "electrical.load_inventory"],
   },
   {
     name: "dual-rated-voltage",
@@ -2001,6 +2028,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["pdf", "print pdf", "sheet pdf", "print sheet", "review print", "export pdf", "vector pdf"],
   },
   {
+    name: "export-sheet-dwg",
+    title: "Export a sheet to DWG or DXF",
+    builds: "Save Showcase P-501, or the first saved sheet of your own model, as a DWG: a layout with a page setup and a viewport to scale for each view, full-size views in model space, live dimensions, notes that wrap, hatches, lineweights and layers. Use format dxf for the same drawing as DXF. Turn on zip to try G-075 with its logo, title block picture and cropped PDF page. Extract the files together.",
+    topics: ["DWG sheet", "DXF sheet", "export DWG", "export DXF", "export sheet to CAD", "CAD ZIP", "CAD sheet", "layout", "paper space", "viewport", "editable dimensions", "live dimensions", "MTEXT", "hatch", "CAD layers", "PDF attachments", "images", "consultant background", "P-501", "G-075"],
+  },
+  {
     name: "layout-points",
     title: "Layout points for a total station",
     fixture: "showcase",
@@ -2019,6 +2052,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Export the model as IFC 4.3",
     builds: "Write the saved model as one IFC 4.3 file, with what it holds and each kind of record it left out, and why, in metadata.skipped.",
     topics: ["ifc", "export ifc", "ifc 4.3", "ifc4x3", "openbim", "revit", "navisworks", "coordination", "skipped", "left out", "download"],
+  },
+  {
+    name: "ifc-record-evidence",
+    title: "Check records made it into an IFC file",
+    builds: "Export the saved model as IFC 4.3 and get, for a wall, a grid line and a sheet, each one's GlobalId in the file or why it has none, in metadata.record_evidence.",
+    topics: ["ifc", "export ifc", "record evidence", "recordEvidenceIds", "globalid", "ifc globalid", "which records exported", "coordination"],
   },
   {
     name: "fixture-symbols",
@@ -2367,6 +2406,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["wall stops short of slab", "gap between wall top and ceiling slab", "walls don't meet the floor above", "wall top", "wall head gap", "structure above", "slab underside", "flat roof", "double tee", "junctions", "wall-top-structure-gap"],
   },
   {
+    name: "seam-review",
+    title: "Review continuous roof and wall surfaces",
+    builds: "Asks whether adjacent roof parts or split walls with a shared seam and the same assembly were separated intentionally. Reads the two middle wall segments on Showcase A-103 without edits.",
+    fixture: "showcase",
+    topics: ["roof split", "wall split", "matching wall segments", "continuous surface", "coplanar roofs", "split walls", "intentional split", "adjacent roof parts", "shared seam", "architecture.continuous_surface_split"],
+  },
+  {
     name: "gutter-coverage",
     title: "Check gutter coverage along one roof eave",
     builds: "Measures a 287 mm gap between two saved gutter pieces on Showcase A-106. Checks again with the break excluded. Makes no edits.",
@@ -2420,6 +2466,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Reads the three imported rooms on Showcase G-916: each room's floor offset from its level (450 mm above, 400 mm below, on it) and its height as its IFC space's body drew it, the body an IFC export writes back. Makes no edits.",
     fixture: "showcase",
     topics: ["ifc", "import", "imported", "room", "space", "IfcSpace", "room height", "ceiling height", "floor offset", "sunken room", "mezzanine", "round trip"],
+  },
+  {
+    name: "casework-runs",
+    title: "Measure cabinet runs, with gaps and corners",
+    builds: "Three 600 mm base cabinets as one 1,800 mm run, a fourth after a 50 mm gap, uppers as their own run, a return round a corner, and a run turned 30 degrees.",
+    topics: ["casework", "cabinet", "base cabinets", "upper cabinets", "run length", "gap", "corner", "quantity takeoff", "millwork"],
   },
   {
     name: "coating-quantities",
@@ -2515,8 +2567,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "facade-bracket-placement",
     title: "Eave bracket row bearing on a facade",
-    builds: "A building turned 0.4 degrees off the grid and an eave bracket row placed free (no host) against its facade's outside face. The coordination check reads a part whose body touches the outside face of a wall, within tolerance_in, as held up by the wall: not outside the building, not floating, no soft clash. The same row 300 mm off the face and a bench in the parking lot are still outside the building.",
-    topics: ["eave bracket", "bracket row", "corbel", "cornice", "pergola", "eyebrow pergola", "ledger", "sunshade", "canopy", "facade", "outside face", "wall-supported", "bears on wall", "free part", "rotated building", "off the grid", "outside-building", "floating-equipment", "placement", "tolerance_in"],
+    builds: "A building turned 0.4 degrees off the grid and an eave bracket row placed free (no host) against its facade's outside face. The coordination check reads a part whose body touches the outside face of a wall, within tolerance_in, as held up by the wall: not outside the building, not floating, no soft clash. A fascia that touches the roof's edge is held up by the roof, and a site light whose type has a `site` parameter set to true belongs outdoors. The same row 300 mm off the face and a bench in the parking lot are still outside the building.",
+    topics: ["site light", "parking light", "downspout", "gutter", "rake trim", "fascia", "end closure", "roof edge", "belongs outdoors", "exterior part", "site parameter", "eave bracket", "bracket row", "corbel", "cornice", "pergola", "eyebrow pergola", "ledger", "sunshade", "canopy", "facade", "outside face", "wall-supported", "bears on wall", "free part", "rotated building", "off the grid", "outside-building", "floating-equipment", "placement", "tolerance_in"],
   },
   {
     name: "open-face-check",
@@ -2637,6 +2689,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Check a stair at its upper slab",
     builds: "Binds a stair to its upper slab, extends the opening by 500 mm and restores it. Reports both the arrival status and the junction findings at each step.",
     topics: ["stair", "arrival", "slab", "opening", "junctions", "coordination"],
+  },
+  {
+    name: "stair-given-sizes",
+    title: "An existing stair at its measured sizes",
+    builds: "Draws an unequal U-stair, 9 + 15 risers with 10 in. treads, 4'-0\" flights and landing and 8'-4\" between walls, exactly as measured. Reports the treads and landing that fall short of today's code instead of stretching them.",
+    topics: ["existing stair", "as built", "as-built", "measured", "tread depth", "unequal flights", "flightRisers", "landing depth", "well gap", "between walls", "u-shaped", "switchback", "stair sizes"],
   },
   {
     name: "stair-move",

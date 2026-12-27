@@ -30,10 +30,12 @@ import {
   segmentAxis,
   siteBarometricPressurePa,
   siteOf,
+  storedField,
   sub3,
   unitSystemOf,
   upstreamPath,
   upstreamRunSegments,
+  type BimElement,
   type Command,
   type DiagramHints,
   type DuctMaterial,
@@ -76,6 +78,7 @@ import { levelOf } from "./levels";
 import { resolveSheetElement } from "./sheet-reference";
 import { airLinkMembers, isAirSource } from "./link-members";
 import { onCompleteWorking, onWorking, requireWholeRuns, sliceOf, withWorkingEdits } from "./working";
+import { dryerExhaustLength, type DryerExhaustSpec } from "./kit-dryer-exhaust";
 import { runFlowReadIssue, ScriptReadError, sliceHoldsAll } from "./slice";
 import { dwellingVentilation, type DwellingVentilationSpec } from "./kit-dwelling-ventilation";
 import { ductAcoustics, roomCrosstalk, type DuctAcousticsResult, type DuctAcousticsSpec, type RoomCrosstalkResult, type RoomCrosstalkSpec } from "./kit-duct-acoustics";
@@ -1388,6 +1391,12 @@ export interface CreateMechanicalSchematicViewResult {
   readonly kind: MechanicalSchematicViewKind;
 }
 
+/** Whether `el` is of a kind only the Mechanical add-on types. The kit doesn't import that add-on, so it compares names. */
+function isKind(el: BimElement | undefined, kind: "terminal" | "duct_segment"): boolean {
+  const own: string | undefined = el?.kind;
+  return own === kind;
+}
+
 /** Both connecting and retuning a terminal must write the value its connector actually carries. */
 function terminalAirflowEdit(m: ModelState, id: string, portId: string, cfm: number, helper: string, slice: ReturnType<typeof sliceOf>): EditStep {
   if (!Number.isFinite(cfm) || cfm < 0) {
@@ -1395,10 +1404,12 @@ function terminalAirflowEdit(m: ModelState, id: string, portId: string, cfm: num
   }
   const fallback: EditStep = { type: "set_element_values", elementIds: [id], values: { "mechanical.airflow": cfm } };
   const part = m.elements[id];
-  if (part?.kind === "terminal") {
-    const max = elementKindTable().valueOf(part.kind, "mechanical.airflow")?.max;
+  if (isKind(part, "terminal")) {
+    const max = elementKindTable().valueOf("terminal", "mechanical.airflow")?.max;
     if (max !== undefined && cfm > max) throw new ScriptRunError(`${helper}: ${id} accepts up to ${max} CFM. You requested ${cfm} CFM.`);
-    return { type: "set_terminal_cfm", terminalId: id, cfm };
+    // The Mechanical add-on's own command. The kit doesn't import that add-on, so nothing types it here.
+    const step: object = { type: "set_terminal_cfm", terminalId: id, cfm };
+    return step as EditStep;
   }
   if (part?.kind !== "part") return fallback;
   const pt = m.elements[part.typeId];
@@ -2147,7 +2158,7 @@ export const mechanical = {
       const seen = new Set<string>();
       return terminals.map(({ elementId, port, cfm }) => {
         const part = m.elements[elementId];
-        if (part?.kind === "terminal") {
+        if (isKind(part, "terminal")) {
           throw new ScriptRunError(`${helper} connects library parts. ${elementId} is a Mechanical terminal; use mechanical.setTerminalAirflow to change its airflow.`);
         }
         const key = partNode(elementId, port);
@@ -2218,16 +2229,17 @@ export const mechanical = {
             }
             nodes.set(id, node);
           }
-        } else if (el?.kind === "terminal") {
+        } else if (el && isKind(el, "terminal")) {
           if (!slice?.complete || slice.areaOnly) throw new ScriptReadError(`${helper}: use reads: { all: true } on the full model, without a level or zone, to include the terminal's complete duct tree.`);
-          if (el.service && el.service !== "air") throw new ScriptRunError(`${helper}: ${id} does not carry air.`);
+          const service = storedField(el, "service");
+          if (service && service !== "air") throw new ScriptRunError(`${helper}: ${id} does not carry air.`);
           const path = upstreamPath(m, el.id);
           if (!path) throw new ScriptRunError(`${helper}: the duct tree above ${id} contains a cycle, a broken connection or multiple parents. Repair the connections first.`);
           const top = m.elements[path.at(-1) ?? el.id];
           if (top && "hostId" in top && typeof top.hostId === "string" && top.hostId && !m.elements[top.hostId]) {
             throw new ScriptReadError(`${helper}: incomplete duct tree above ${id}. Missing host ${top.hostId}.`);
           }
-          const trunk = path.findLast((up) => m.elements[up]?.kind === "duct_segment");
+          const trunk = path.findLast((up) => isKind(m.elements[up], "duct_segment"));
           if (trunk) nativeTrunks.set(id, trunk);
         } else {
           throw new ScriptRunError(`${helper}: ${id} is not an air terminal in this script's reads.`);
@@ -2557,6 +2569,15 @@ export const mechanical = {
    */
   dwellingVentilation(ctx: ScriptContext, spec: DwellingVentilationSpec): RunResult {
     return dwellingVentilation(ctx, spec);
+  },
+
+  /**
+   * One clothes dryer exhaust duct's developed length against the length the
+   * basis you name allows. Edits nothing. Needs `mech.dryer_exhaust_length` in
+   * reads.calc.
+   */
+  dryerExhaustLength(ctx: ScriptContext, spec: DryerExhaustSpec): RunResult {
+    return dryerExhaustLength(ctx, spec);
   },
 
   /**

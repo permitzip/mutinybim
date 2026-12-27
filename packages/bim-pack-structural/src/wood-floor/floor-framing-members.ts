@@ -110,11 +110,11 @@ export interface FloorFramingInput {
   readonly blockingRows: readonly number[];
   readonly bridgingRows: readonly number[];
   readonly overrides: Readonly<Record<string, FloorJoistOverride>>;
+  /** Supports and girders the joists cantilever over, and how far back from each they run uncut at least, mm. */
+  readonly cantilevers?: Readonly<Record<string, number>>;
   /** Headers and trimmers of other stock than the joists', as deep as they are. Absent: the joist stock. */
   readonly header?: FloorStock;
   readonly trimmer?: FloorStock;
-  /** Supports and girders the joists cantilever over, and how far back from each they run uncut at least, mm. */
-  readonly cantilevers?: Readonly<Record<string, number>>;
   /** Cold-formed steel, where a rim is a track the joists stand in and not a board they butt. Absent: wood. */
   readonly steel?: FloorSteelInput;
 }
@@ -159,15 +159,15 @@ export interface FloorMember {
   /** The length each end sits on its support, mm; 0 where the framing gives none, and `ends` says why. */
   readonly bearingMm?: readonly [number, number];
   readonly ends?: readonly [FloorMemberEnd, FloorMemberEnd];
-  /** Steel: where each end's bearing is centred, mm from the member's start, and the supports a continuous piece runs over between them. */
-  readonly bearAtMm?: readonly [number, number];
-  readonly over?: readonly { readonly id: string; readonly atMm: number; readonly bearingMm: number }[];
   /** How far each end runs past the bearing centre of its last support, for a cantilever. `bearsOn` names the supports at the ends of its span. */
   readonly overhangMm?: readonly [number, number];
   /** Supports an uncut member runs over between those two, mm from its low end. */
   readonly between?: readonly { readonly on: string; readonly atMm: number }[];
   /** Its corners (u, v) where an end is cut at an angle or it follows an angled edge; in the box's order: low end, high end, and back. */
   readonly corners?: readonly [Vec2, Vec2, Vec2, Vec2];
+  /** Steel: where each end's bearing is centred, mm from the member's start, and the supports a continuous piece runs over between them. */
+  readonly bearAtMm?: readonly [number, number];
+  readonly over?: readonly { readonly id: string; readonly atMm: number; readonly bearingMm: number }[];
 }
 
 /** A member's four corners in the floor's frame, low end first: its box, or its angled cut. */
@@ -390,18 +390,17 @@ export function frameFloor(input: FloorFramingInput): FloorFramingResult {
     const corners = ml || mh ? ([{ x: u0, y: inward > 0 ? lo : inLo }, { x: u1, y: inward > 0 ? inLo : lo }, { x: u1, y: inward > 0 ? inHi : hi }, { x: u0, y: inward > 0 ? hi : inHi }] as const) : null;
     const box = corners ? boxOf(corners) : { u0, u1, v0: lo, v1: hi };
     if (steel) {
+      const mid = (lo + hi) / 2;
       // A flush beam on the edge stands where the track would, and the joists hang off it.
-      const flush = input.supports.find((s) => { const at = s.bears && s.hangs ? footprintRangeU(s.footprint, (lo + hi) / 2) : null; return !!at && at[0] < u1 - EPS && at[1] > u0 + EPS; });
+      const flush = input.supports.find((s) => { const at = s.bears && s.hangs ? footprintRangeU(s.footprint, mid) : null; return !!at && at[0] < u1 - EPS && at[1] > u0 + EPS; });
       if (flush) {
         const vs1 = flush.footprint.map((p) => p.y);
-        const at = footprintRangeU(flush.footprint, (lo + hi) / 2) ?? [u0, u1];
+        const at = footprintRangeU(flush.footprint, mid) ?? [u0, u1];
         const slack = rimT + TOL;
         if (Math.min(...vs1) > lo + slack || Math.max(...vs1) < hi - slack || (inward > 0 ? at[0] > u0 + TOL : at[1] < u1 - TOL)) {
           findings.push(finding("flush-beam-edge", "error", `Flush beam ${flush.id} stands in the rim of edge ${e.index} for only part of it: frame that edge by hand, or run the beam along all of it.`, { incomplete: true }));
         }
-        const taken = { u0: Math.min(u0, at[0]), u1: Math.max(u1, at[1]), v0: lo, v1: hi };
-        rimBoxes.push(taken);
-        edgeRings.push(ringOf(taken));
+        rimBoxes.push({ u0: Math.min(u0, at[0]), u1: Math.max(u1, at[1]), v0: lo, v1: hi });
         continue;
       }
     }
@@ -438,7 +437,7 @@ export function frameFloor(input: FloorFramingInput): FloorFramingResult {
     const corners = [e.a, e.b, mitreAt(e, "b") as Vec2, mitreAt(e, "a") as Vec2] as const;
     edgeRings.push(corners);
     const run = (p: Vec2, q: Vec2) => Math.hypot(q.x - p.x, q.y - p.y);
-    members.push({ key: `rim${e.index}`, role: "rim_joist", size: input.rim.label, lengthMm: r1(Math.max(run(corners[0], corners[1]), run(corners[3], corners[2]))), ...boxOf(corners), z0: rimTop - rimD, z1: rimTop, corners });
+    members.push({ key: `rim${e.index}`, role: "rim_joist", size: input.rim.label, lengthMm: r1(Math.max(run(corners[0], corners[1]), run(corners[3], corners[2]))), ...boxOf(corners), z0: -rimD, z1: 0, corners });
   }
   /** Where the rim's inside face is along the joists at v, on the edge that ends them. */
   const rimFace = (index: number, v: number): number => {

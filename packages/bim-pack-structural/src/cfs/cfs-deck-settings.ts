@@ -80,7 +80,7 @@ const roofLayout = z.strictObject({
   /** A tie across every pair of rafters, on the walls. The ridge then carries nothing: the rafters lean on each other, and the ties hold their feet. */
   ties: z.strictObject({ size: code, /** Left of its section across the screws at its ends. */ netAreaIn2: z.number().finite().positive().max(50).optional() }).optional(),
   /** A ridge that carries the rafters to posts and walls, or with ties one that only closes their ends. */
-  ridge: z.strictObject({ size: code, plies, postsMm: postStations, /** Posts of one ridge by its key, where joined roofs give more than one: { RB2: [...] }. */ postsBy: z.record(z.string().regex(/^RB\d{1,2}$/, "is a ridge such as RB2"), z.array(z.number().finite().nonnegative().max(100_000)).max(12).refine(distinctStations, "Post positions must be distinct.")).optional(), post: code.optional(), postPlies: plies.default(1), postBaseMm: height.optional() }).optional(),
+  ridge: z.strictObject({ size: code, plies, postsMm: postStations, /** Posts of one ridge by its key, where joined roofs give more than one: { RB2: [...] }. */ postsBy: z.record(z.string().regex(/^RB\d{1,2}$/, "is a ridge such as RB2"), postStations.removeDefault()).optional(), post: code.optional(), postPlies: plies.default(1), postBaseMm: height.optional() }).optional(),
   blockingAtSupports: z.boolean().default(false), bridging: bridging.optional(),
   rafters: z.record(layoutNumber, override).default({}), coating,
 });

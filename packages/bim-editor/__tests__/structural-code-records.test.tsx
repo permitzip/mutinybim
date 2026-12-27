@@ -57,7 +57,7 @@ function recordCode(model: ModelState, discipline: string, instrument: string, e
 }
 
 describe('Structural Code of Record slots', () => {
-  it('records IBC, ASCE 7, AISC 360, ACI 318, NDS, SDPWS, the IRC and AISI S100, S240 and S400, and TMS 402 independently and reads them after save/reload', () => {
+  it('records IBC, ASCE 7, AISC 360, ACI 318, NDS, SDPWS, the IRC, AISI S100, S240 and S400 and TMS 402 independently and reads them after save/reload', () => {
     let model = emptyModel()
     model = recordCode(model, 'structural', 'IBC', '2021', 'det-structural-ibc')
     model = recordCode(model, 'structural.asce7', 'ASCE 7', '2016', 'det-structural-asce7')

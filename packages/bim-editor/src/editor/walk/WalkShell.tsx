@@ -1,18 +1,12 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import ArrowDown from 'lucide-react/icons/arrow-down'
-import ArrowLeft from 'lucide-react/icons/arrow-left'
-import ArrowRight from 'lucide-react/icons/arrow-right'
-import ArrowUp from 'lucide-react/icons/arrow-up'
 import Footprints from 'lucide-react/icons/footprints'
 import { toast } from 'sonner'
 import type { UnitSystem } from '@permitzip/bim-kernel'
-import { WALK_LETTERS, WALK_LIGHT_KEY, WALK_VIEW_KEY } from '@permitzip/bim-kernel/walk-keys'
-import type { ModelViewer3D } from '@permitzip/bim-viewer-3d'
+import type { ModelViewer3D, WalkDriving } from '@permitzip/bim-viewer-3d'
 import { clientOnly } from '../../client-only'
-import { Button } from '../../ui/button'
-import { cn } from '../../ui/cn'
+import { Button, cn } from '@permitzip/bim-ui'
 import { typingInField } from '../input/typing-in-field'
 import type { AssistantTarget } from '../meet/Asks'
 import { MeetButton } from '../meet/MeetButton'
@@ -21,6 +15,7 @@ import { WalkControls } from '../WalkControls'
 import { WalkGames } from '../WalkGameHud'
 import { WalkStressPanel } from './WalkStressPanel'
 import { WalkTools } from './WalkTools'
+import { TouchWalkKeys } from './TouchWalkKeys'
 import type { Walk } from './use-walk'
 
 const MeetPanel = clientOnly(() => import('../meet/MeetPanel'), { ssr: false })
@@ -89,8 +84,8 @@ function OnFoot({ viewer, walk: { me, view } }: Pick<Props, 'walk'> & { readonly
     dot.current.dataset.seen = String(seen)
   }), [viewer])
 
-  const [hint, setHint] = useState({ text: '', usable: false })
-  useEffect(() => viewer.startWalkUse((text, usable) => setHint({ text, usable }), me.id), [viewer, me.id])
+  const [hint, setHint] = useState<{ text: string; usable: boolean; driving?: WalkDriving | undefined }>({ text: '', usable: false })
+  useEffect(() => viewer.startWalkUse((text, usable, driving) => setHint({ text, usable, driving }), me.id), [viewer, me.id])
 
   const course = view?.props?.walkCourse
   const viewId = view?.id
@@ -122,7 +117,7 @@ function OnFoot({ viewer, walk: { me, view } }: Pick<Props, 'walk'> & { readonly
       <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center">
         <div className="relative size-1.5">
           {hint.text && (
-            <div role="status" data-testid="walk-use-hint" className="absolute left-1/2 top-20 flex w-max -translate-x-1/2 items-center gap-2 rounded-lg bg-black/80 px-3 py-2 text-sm font-medium text-white shadow">
+            <div role="status" data-testid="walk-use-hint" className={cn("absolute left-1/2 top-20 flex w-max max-w-[90vw] -translate-x-1/2 items-center gap-2 rounded-lg bg-black/80 px-3 py-2 text-sm font-medium text-white shadow", hint.driving && "pointer-coarse:hidden")}>
               {hint.usable && <kbd className="rounded bg-white px-1.5 font-bold text-black">E</kbd>}<span>{hint.text}</span>
             </div>
           )}
@@ -138,46 +133,14 @@ function OnFoot({ viewer, walk: { me, view } }: Pick<Props, 'walk'> & { readonly
           <strong className="truncate">{course.checkpoints[reached]?.label ?? 'Course complete'}</strong>
         </div>
       )}
-      <TouchKeys light={light !== 'none'} />
+      <TouchWalkKeys light={light !== 'none'} driving={hint.driving} />
       <div
-        className="pointer-events-none absolute bottom-3 left-1/2 z-20 flex w-max max-w-[62%] -translate-x-1/2 flex-wrap justify-center gap-x-3 gap-y-1 text-center rounded-xl border bg-background/90 px-3.5 py-1.5 text-xs text-foreground shadow-md"
+        // Keyboard letters are no use on a touch screen, and on a phone they covered the buttons.
+        className="pointer-events-none absolute bottom-3 left-1/2 z-20 flex w-max max-w-[62%] -translate-x-1/2 flex-wrap justify-center gap-x-3 gap-y-1 text-center rounded-xl border bg-background/90 px-3.5 py-1.5 text-xs text-foreground shadow-md pointer-coarse:hidden"
         data-testid="walk-controls-hud"
       >
         <WalkControls flying={flying} onPoint={point} abilities={view?.props?.walkProfile?.abilities} light={light} behind={behind} />
       </div>
     </>
-  )
-}
-
-/** The walk's keys for a phone or tablet. A button is its key, so whatever a key does in a walk or a game works from here too. */
-const TOUCH_KEYS = [
-  { code: `Key${WALK_LETTERS.up}`, label: 'Use', at: 'col-start-1 row-start-1' },
-  { code: `Key${WALK_LETTERS.forward}`, label: 'Forward', at: 'col-start-2 row-start-1', icon: ArrowUp },
-  { code: 'Space', label: 'Jump', at: 'col-start-3 row-start-1' },
-  { code: `Key${WALK_LETTERS.left}`, label: 'Left', at: 'col-start-1 row-start-2', icon: ArrowLeft },
-  { code: `Key${WALK_LETTERS.back}`, label: 'Back', at: 'col-start-2 row-start-2', icon: ArrowDown },
-  { code: `Key${WALK_LETTERS.right}`, label: 'Right', at: 'col-start-3 row-start-2', icon: ArrowRight },
-] as const
-const TOUCH_VIEW = { code: WALK_VIEW_KEY.code, label: 'View', at: 'col-start-4 row-start-1' } as const
-/** Only where the open view lets a walker carry one. */
-const TOUCH_LIGHT = { code: WALK_LIGHT_KEY.code, label: 'Light', at: 'col-start-4 row-start-2' } as const
-
-function TouchKeys({ light }: { readonly light: boolean }) {
-  const press = (type: 'keydown' | 'keyup', code: string) => window.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true, cancelable: true }))
-  return (
-    <div className="absolute bottom-20 left-3 z-20 hidden grid-cols-4 gap-1.5 select-none pointer-coarse:grid" data-testid="walk-touch-keys">
-      {[...TOUCH_KEYS, TOUCH_VIEW, ...(light ? [TOUCH_LIGHT] : [])].map(({ code, label, at, ...rest }) => (
-        <Button key={code} variant="outline" aria-label={label} className={`size-14 touch-none bg-background/80 p-0 text-xs ${at}`}
-          onContextMenu={(e) => e.preventDefault()}
-          onPointerDown={(e) => {
-            e.preventDefault()
-            e.currentTarget.setPointerCapture?.(e.pointerId)
-            press('keydown', code)
-          }}
-          onLostPointerCapture={() => press('keyup', code)}>
-          {'icon' in rest ? <rest.icon /> : label}
-        </Button>
-      ))}
-    </div>
   )
 }

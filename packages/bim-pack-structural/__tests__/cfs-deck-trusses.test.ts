@@ -25,13 +25,14 @@ const ASK: Trusses = {
   parts: [], supports: ["wS-1", "wN-1"], loads: { topSnowPsf: 25, topDeadPsf: 10, bottomDeadPsf: 5, source: "Synthetic criteria" }, seat: { downLb: 1500, upliftLb: 400, source: "Synthetic clip" },
   separately: { truss_bracing: "Synthetic: the supplier's bracing plan", supports: "Synthetic: wall design", diaphragm: "Synthetic: deck design", other_loads: "Synthetic: none here" },
 };
-interface Options { readonly truss?: Partial<SteelTrussSpec>; readonly set?: Partial<Trusses>; readonly place?: Partial<Parameters<typeof building.placeWoodTrusses>[1]>; readonly holes?: ReturnType<typeof HOLE>[]; readonly after?: (ctx: ScriptContext, ids: readonly string[]) => void }
+interface Options { readonly extraAtIn?: number; readonly truss?: Partial<SteelTrussSpec>; readonly set?: Partial<Trusses>; readonly place?: Partial<Parameters<typeof building.placeWoodTrusses>[1]>; readonly holes?: ReturnType<typeof HOLE>[]; readonly after?: (ctx: ScriptContext, ids: readonly string[]) => void }
 async function trussRoof(o: Options = {}) {
   const base = await roof({ skipFrame: true, holes: o.holes ?? [] });
   return edit(base, (ctx) => {
     const t = building.steelTruss(ctx, { ...T1, ...o.truss });
     const ids = building.placeWoodTrusses(ctx, { truss: t.type, id: "TR", level: "L1", at: { x: inch(1), y: ft(0) }, rotationDeg: 90, side: "right", height: inch(EAVE_WALL), count: 15, ...o.place });
-    structural.steelRoof(ctx, { roof: "RF", id: "SR", trusses: { ...ASK, parts: ids, ...o.set } });
+    const extra = o.extraAtIn === undefined ? [] : building.placeWoodTrusses(ctx, { truss: t.type, id: "extra", level: "L1", at: { x: inch(1), y: inch(o.extraAtIn) }, rotationDeg: 90, side: "right", height: inch(EAVE_WALL), count: 1 });
+    structural.steelRoof(ctx, { roof: "RF", id: "SR", trusses: { ...ASK, parts: [...ids, ...extra], ...o.set } });
     o.after?.(ctx, ids);
   });
 }
@@ -78,6 +79,17 @@ describe("a steel roof on supplier trusses", () => {
     expect(seat.checks.map((c) => +(c.ratio ?? 0).toFixed(3))).toEqual([+(1100 / 1500).toFixed(3), 0.75]);
     expect(r.supportLoads.map((s) => [s.id, Math.round(s.mostLb), Math.round(s.upliftLb), s.places, s.steadyLb])).toEqual([["wN-1", 1100, 300, 15, null], ["wS-1", 1100, 300, 15, null]]);
     expect(r.items.find((i) => i.item === "truss_design")).toMatchObject({ status: "stated", why: expect.stringContaining("Synthetic Truss Co.") as string });
+  });
+
+  it("withholds reactions for coincident or partially overlapping spans but permits collinear separate bays", async () => {
+    for (const extraAtIn of [0, 120]) {
+      const doubled = read(await trussRoof({ extraAtIn }), "SR");
+      expect(doubled.findings.map((f) => f.code)).toContain("truss-overlap");
+      expect(doubled.complete).toBe(false);
+      expect(doubled.supportLoads).toEqual([]);
+    }
+    const separate = read(await trussRoof({ extraAtIn: 300 }), "SR");
+    expect(separate.findings.map((f) => f.code)).not.toContain("truss-overlap");
   });
 
   it("says over when the drawing was made for less load, at a closer spacing or with less to hold it down", async () => {

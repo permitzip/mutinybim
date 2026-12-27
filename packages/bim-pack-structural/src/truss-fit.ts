@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { beamTopZ, catalogueSectionOf, clipConvexHalfPlane, levelOf, sectionOutlineBox, signedPolygonArea, type BimElement, type Vec2 } from "@permitzip/bim-kernel";
+import { beamTopZ, catalogueSectionOf, clipConvexHalfPlane, convexIntersectionArea, levelOf, sectionOutlineBox, signedPolygonArea, type BimElement, type Vec2 } from "@permitzip/bim-kernel";
 import { beamSectionBox } from "./wood-floor/floor-framing-from-model";
 import type { FramingFinding } from "./wood-framing/wall-framing-members";
 import type { WoodTrussData } from "./wood-truss";
@@ -111,7 +111,7 @@ export function fitTrusses(elements: Elements, input: TrussFitInput): TrussFits 
   const error = (code: string, id: string, message: string) => { findings.push({ code, severity: "error", message, incomplete: true, ...(strict ? { subject: `${code}:${id}` } : {}) }); };
   const warn = (code: string, id: string, message: string) => { findings.push({ code, severity: "warning", message, ...(strict ? { subject: `${code}:${id}` } : {}) }); };
   const fits: RoofTrussFit[] = [];
-  const placed: { id: string; at: Vec2; dir: Vec2; spacing: number | null; thick: number }[] = [];
+  const placed: { id: string; at: Vec2; dir: Vec2; spacing: number | null; thick: number; span: number }[] = [];
   for (const id of input.ids) {
     const part = elements[id];
     if (!part || part.kind !== "part") { error("bad-truss", id, `Truss ${id} is not a placed part in the model.`); continue; }
@@ -158,7 +158,7 @@ export function fitTrusses(elements: Elements, input: TrussFitInput): TrussFits 
       if (Math.abs(signedPolygonArea(met)) > 100) error("truss-in-opening", `${id}:${i}`, `Truss ${id} (${d.mark}) runs across opening ${i + 1} of the ${strict?.host}. A truss is never cut here: move it, or have its supplier frame the opening.`);
     }
     fits.push({ partId: id, mark: d.mark, supplier: [d.supplier?.name, d.supplier?.job, d.supplier?.drawing].filter(Boolean).join(", ") || null, spanMm: d.spanMm, plies: d.plies, bearings, data: d });
-    placed.push({ id, at: part.position, dir, spacing: d.spacingMm ?? null, thick });
+    placed.push({ id, at: part.position, dir, spacing: d.spacingMm ?? null, thick, span: d.spanMm });
   }
 
   // Spacing: neighbours along the run, against what the supplier designed for. A steel set may hold runs that span different ways.
@@ -172,6 +172,28 @@ export function fitTrusses(elements: Elements, input: TrussFitInput): TrussFits 
     const [first] = run;
     if (!first) continue;
     const off = (p: Vec2) => p.x * -first.dir.y + p.y * first.dir.x;
+    if (strict) {
+      // Test finite footprints, not infinite parallel lines. Sweep across the
+      // run so separated bays on the same centreline cannot mask a duplicate.
+      const footprints = run.map(({ id, at, dir, span, thick }) => {
+        const point = (s: number, t: number) => ({ x: at.x + dir.x * s - dir.y * t, y: at.y + dir.y * s + dir.x * t });
+        const h = Math.max(0, (thick - 1) / 2); // preserve 1 mm lateral tolerance
+        const ring = [point(0, -h), point(span, -h), point(span, h), point(0, h)];
+        return { id, ring, low: Math.min(...ring.map(off)), high: Math.max(...ring.map(off)) };
+      }).sort((a, b) => a.low - b.low);
+      let reach = -Infinity;
+      for (const [i, b] of footprints.entries()) {
+        if (b.low < reach) {
+          for (let j = i - 1; j >= 0; j--) {
+            const a = footprints[j];
+            if (!a || a.high <= b.low || convexIntersectionArea(a.ring, b.ring) <= 1) continue;
+            error("truss-overlap", b.id, `Trusses ${a.id} and ${b.id} overlap. Check the layout before using support loads.`);
+            break;
+          }
+        }
+        reach = Math.max(reach, b.high);
+      }
+    }
     const sorted = [...run].sort((a, b) => off(a.at) - off(b.at));
     sorted.slice(1).forEach((b, i) => {
       const a = sorted[i];
@@ -180,7 +202,6 @@ export function fitTrusses(elements: Elements, input: TrussFitInput): TrussFits 
       const limit = Math.min(a.spacing ?? Infinity, b.spacing ?? Infinity);
       if (strict) {
         for (const t of [a, b]) gaps.set(t.id, Math.max(gaps.get(t.id) ?? 0, gap));
-        if (gap > 1 && gap < (a.thick + b.thick) / 2 - 1) error("truss-overlap", b.id, `Trusses ${a.id} and ${b.id} are ${say(gap)} apart and overlap.`);
       }
       if (Number.isFinite(limit) && gap > limit + TRUSS_SEAT_TOLERANCE_MM) warn("truss-spacing", `${a.id}:${b.id}`, `Trusses ${a.id} and ${b.id} are ${say(gap)} apart, more than the ${say(limit)} the supplier designed them for.`);
     });

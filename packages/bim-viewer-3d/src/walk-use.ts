@@ -8,7 +8,7 @@ import { HAND_LEAD_SECONDS, holdSeconds, touch } from "./walk-hold";
 import { isTyping } from "./walk-keys";
 import type { WalkMover, WalkMoverMotion, WalkReadout } from "./walk-mover-point";
 import { builtinMover, moverFor, OWN_JOINTS, plainUse } from "./walk-movers";
-import type { WalkPartUse, WalkPrompt } from "./walk-play";
+import type { WalkDriving, WalkPartUse, WalkPrompt } from "./walk-play";
 import type { HandHold, Held } from "./walk-grip";
 import { nearestWalkPoint, NOTICE_M, WalkMarkers, WalkNear, type WalkUsable } from "./walk-near";
 
@@ -154,7 +154,7 @@ export class WalkUse {
   takePending(): WalkInteraction | undefined { return this.queued.shift() ?? this.pending; }
   private elapsed = 0;
   private cooldown = 0;
-  private hint = "";
+  private hint = JSON.stringify(["", false, null]);
   /** A reading or target changed, so the panel in front of the walker did too. */
   private changed = false;
   private previous = new THREE.Vector3();
@@ -166,7 +166,7 @@ export class WalkUse {
     private canvas: HTMLCanvasElement,
     private clear: SightLine,
     /** What to show the walker, and whether the use key does anything about it. */
-    private report: (message: string, usable: boolean) => void,
+    private report: (message: string, usable: boolean, driving?: WalkDriving) => void,
     private parts?: WalkParts,
     actorId?: string,
   ) {
@@ -288,7 +288,17 @@ export class WalkUse {
       : part ? part.text ?? `${part.action} · ${part.name}`
       : t && use && this.parts?.locked?.(t.id, use.id, false) ? `${WALK_LOCKED} · ${t.mark.trim() || use.name}`
       : t && use ? this.say(t, use) : "";
-    if (message !== this.hint) this.report(this.hint = message, !problem && !waiting && !part?.idle && (!t || !use || this.play.able(t.id, use)));
+    const usable = message !== "" && !problem && !waiting && !part?.idle && (!t || !use || this.play.able(t.id, use));
+    this.showHint(message, usable, problem || waiting ? undefined : part?.driving);
+  }
+
+  private showHint(message: string, usable: boolean, driving?: WalkDriving) {
+    const hint = JSON.stringify([message, usable, driving ?? null]);
+    if (hint !== this.hint) {
+      this.hint = hint;
+      if (driving) this.report(message, usable, driving);
+      else this.report(message, usable);
+    }
   }
 
   private key = (event: KeyboardEvent) => {
@@ -311,7 +321,7 @@ export class WalkUse {
     const faced = this.parts?.facing();
     if (faced && this.targets.get(faced.partId)?.problem) return false;
     if (faced && this.waitingForHistory(faced.partId)) {
-      this.report(this.hint = WAITING_FOR_HISTORY, false);
+      this.showHint(WAITING_FOR_HISTORY, false);
       return true;
     }
     const order = !this.orderedReset && this.parts?.ordered?.() ? this.order() : undefined;
