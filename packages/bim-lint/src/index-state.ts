@@ -632,6 +632,12 @@ export class IndexState {
     yield* this.bodySources.noteSteps(at, (n) => this.elevationOfLevel(n), () => this.elements === at);
   }
 
+  /** Elements that did not change themselves, whose bodies are drawn from one of `ids` (`BodySources.drawnFromSteps`). */
+  *drawnFromSteps(ids: ReadonlySet<string>): Steps<Set<string>> {
+    const at = this.elements;
+    return yield* this.bodySources.drawnFromSteps(at, ids, (n) => this.elevationOfLevel(n), () => this.elements === at);
+  }
+
   /**
    * Read again the parts whose solid engine or shape files are no longer the ones they were read with. A file can load
    * between two edits, and can become available to this model alone, with nothing in the model to say so.

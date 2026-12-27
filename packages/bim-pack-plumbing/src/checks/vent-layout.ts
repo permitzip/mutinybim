@@ -89,6 +89,7 @@ export type VentLayoutRule =
   | "vent-drain-back"
   | "air-admittance-valve-check"
   | "vent-roof-terminal"
+  | "vent-roof-review"
   | "vent-header-sizing"
   | "common-vent";
 
@@ -102,6 +103,7 @@ export const VENT_LAYOUT_RULES: readonly VentLayoutRule[] = [
   "vent-drain-back",
   "air-admittance-valve-check",
   "vent-roof-terminal",
+  "vent-roof-review",
   "vent-header-sizing",
   "common-vent",
 ];
@@ -1426,7 +1428,7 @@ function checkOpenVentPipe(net: Dwv, comp: VentComponent, t: VentComponent["term
   if (top === null || t.at.z > top) return;
   const below = top - t.at.z;
   out.push({
-    rule: "vent-roof-terminal",
+    rule: "vent-roof-review",
     code: "vent_pipe_open_below_roof",
     severity: "warning",
     elementIds: [pipe.id],
@@ -1498,7 +1500,7 @@ function checkVentRoofTerminals(net: Dwv, comps: readonly VentComponent[], out: 
     const first = list[0] as { readonly part: PartInstance; readonly at: P3 };
     const names = list.slice(0, LIST_CAP).map((u) => u.part.mark.trim() || u.part.id);
     out.push({
-      rule: "vent-roof-terminal",
+      rule: "vent-roof-review",
       code: "vent_terminal_roof_unverified",
       severity: "warning",
       elementIds: list.slice(0, LIST_CAP).map((u) => u.part.id),

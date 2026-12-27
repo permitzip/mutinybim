@@ -1067,7 +1067,7 @@ Topics: lint, rules, rule list, lint rules, list rules, check rules, rule severi
 // by the branch they drain into (IPC 912). The floor drain's 2 in. trap may be 8 ft from that branch
 // (IPC Table 909.1): set `floorDrainArm` past 8 ft and `trap-arm-length` reports it.
 //
-// The lavatory's vent ends open above a small roof. Set `ventTop` below 10 ft and `vent-roof-terminal`
+// The lavatory's vent ends open above a small roof. Set `ventTop` below 10 ft and `vent-roof-review`
 // reports a vent pipe that ends open below the roof modeled over it.
 //
 // `checks.rules` lists the rule ids; `onlyRules` runs those rules and no others, so the check
