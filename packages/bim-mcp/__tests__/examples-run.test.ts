@@ -166,6 +166,18 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   });
 
+  // #2275: the read the editor's Focused layout uses to choose its trade tabs.
+  it("disciplines-in-use reads no Architecture before the wall and one Architecture element after it", async () => {
+    const { report, model } = await run("disciplines-in-use");
+    expect(ofKind(model, "wall")).toHaveLength(1);
+    const before = report?.find((r) => r.label === "Disciplines before the wall")?.value as { disciplines: string[]; unclassified: { elements: number } };
+    const after = report?.find((r) => r.label === "Disciplines after the wall")?.value as { disciplines: string[] };
+    expect(before.disciplines.some((d) => d.startsWith("Architecture"))).toBe(false);
+    expect(after.disciplines).toContain("Architecture: 1");
+    // A blank model has no level yet: the level the script adds is a datum (General).
+    expect(report?.find((r) => r.label === "Newly drawn disciplines")?.value).toEqual(["Architecture", "General"]);
+  });
+
   it("every file in the examples folder is in the catalogue, with its source", () => {
     const files = readdirSync(DIR).filter((f) => f.endsWith(".ts")).map((f) => f.replace(/\.ts$/, "")).sort();
     requireCurrentExamples(DIR, files, KIT_EXAMPLE_SOURCES, KIT_EXAMPLES.map((x) => x.name));
@@ -355,6 +367,15 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(walk("Hall walk, after hours")).toMatchObject({ props: {
       atmosphere: { lightingPreset: "night", darkness: 0.9, fog: { visibilityMm: 9000 }, flashlight: { on: true } },
     } });
+  }, 120_000);
+
+  it("turning-space runs alongside the existing Showcase room 101", async () => {
+    const sample = await runExample(KIT_EXAMPLE_SOURCES["turning-space"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(sample.report).toMatchObject([
+      { value: { result: "fits", requiredMm: 1500 } },
+      { value: { result: "fits", requiredMm: 1500 } },
+      { value: { result: "too_small", requiredMm: 2000 } },
+    ]);
   }, 120_000);
 
   it("room-heat-gains with showcase states the heat of two rooms, and load-assumptions reads it back", async () => {
