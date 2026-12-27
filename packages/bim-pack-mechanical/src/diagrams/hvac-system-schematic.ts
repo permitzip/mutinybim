@@ -299,7 +299,10 @@ interface RoutedSystemEdge {
   readonly elementIds: readonly ElementId[];
   /** Branch flow serving the terminal/leaf along this edge (CFM or GPM). */
   readonly flow: number;
-  /** Peak trunk flow at the root air handler / plant equipment along this path. */
+  /** Paths that name the same load share this key. */
+  readonly loadKey: RunGraphNode;
+  readonly sharedHeader: boolean;
+  /** Trunk flow for one source, or the terminal demand on a common air header. */
   readonly rootFlow: number;
 }
 
@@ -414,6 +417,7 @@ function discoverRoutedSystemEdges(
 
     const sourceNodeSet = new Set<RunGraphNode>(sources.map((s) => s.node));
     const sourcePartIds = new Set<ElementId>(sources.map((s) => s.partId));
+    const sharedHeader = isAir && sources.length > 1;
 
     for (const bfsRoot of sources) {
       const rootPart = elements[bfsRoot.partId];
@@ -466,7 +470,9 @@ function discoverRoutedSystemEdges(
 
         // The segment closest to the leaf/terminal carries the branch's actual flow, while `peakFlow`
         // is the trunk flow at the central air handler or plant equipment.
-        let branchFlow = segments.findLast((segment) => segment.flow > 0)?.flow ?? 0;
+        // On a shared header an upstream segment can also carry other loads.
+        const leg = sharedHeader ? segments.at(-1) : segments.findLast((segment) => segment.flow > 0);
+        let branchFlow = leg?.flow ?? 0;
         if (branchFlow <= 0) {
           const targetPart = elements[target.partId];
           if (targetPart?.kind === "part") {
@@ -479,6 +485,9 @@ function discoverRoutedSystemEdges(
           }
         }
         if (peakFlow <= 0) peakFlow = branchFlow;
+        // A tee feeding several ports on one unit still carries one load per terminal.
+        // A split between different units cannot be assigned to either unit here.
+        if (sharedHeader) peakFlow = sourcePartIds.size === 1 ? branchFlow : 0;
 
         const fromEntry = reverseForReturn ? target : bfsRoot;
         const toEntry = reverseForReturn ? bfsRoot : target;
@@ -489,6 +498,8 @@ function discoverRoutedSystemEdges(
           toPortId: toEntry.connId,
           rootPartId: bfsRoot.partId,
           leafPartId: target.partId,
+          loadKey: sharedHeader ? target.node : startId,
+          sharedHeader,
           system,
           segments,
           elementIds: chainIds,
@@ -533,8 +544,8 @@ export function hvacSystemSchematicGraph(elements: Elements, hints: DiagramHints
   const partIds = new Set<ElementId>();
   const liveCfmByPart = new Map<ElementId, number>();
   const liveGpmByPart = new Map<ElementId, number>();
-  // Several leaf paths can share a trunk. Count each equipment port once,
-  // adding parallel trunks of one service without adding supply to return.
+  // Count independent trunks of one service without adding supply to return.
+  // On a shared header, count each distinct load instead of each path to it.
   const airTrunks = new Map<ElementId, Map<string, Map<string, number>>>();
 
   const bumpFlow = (map: Map<ElementId, number>, id: ElementId, val: number) => {
@@ -601,10 +612,9 @@ export function hvacSystemSchematicGraph(elements: Elements, hints: DiagramHints
       if (isAir) {
         let streams = airTrunks.get(re.rootPartId);
         if (!streams) airTrunks.set(re.rootPartId, (streams = new Map<string, Map<string, number>>()));
-        let ports = streams.get(sys.systemKind);
-        if (!ports) streams.set(sys.systemKind, (ports = new Map<string, number>()));
-        const port = re.rootPartId === re.fromPartId ? re.fromPortId : re.toPortId;
-        ports.set(port, Math.max(ports.get(port) ?? 0, re.rootFlow));
+        let loads = streams.get(sys.systemKind);
+        if (!loads) streams.set(sys.systemKind, (loads = new Map<string, number>()));
+        loads.set(re.loadKey, Math.max(loads.get(re.loadKey) ?? 0, re.rootFlow));
         bumpFlow(liveCfmByPart, re.leafPartId, re.flow);
       } else {
         bumpFlow(liveGpmByPart, re.rootPartId, re.rootFlow);
@@ -622,7 +632,7 @@ export function hvacSystemSchematicGraph(elements: Elements, hints: DiagramHints
           : "";
       const code = streamCode(sys.systemKind);
       const label = sizeStr ? `${code} ${sizeStr}` : code;
-      const load = re.flow > 0 ? (isAir ? airflowText(re.flow, context.units) : gpmText(re.flow)) : undefined;
+      const load = !re.sharedHeader && re.flow > 0 ? (isAir ? airflowText(re.flow, context.units) : gpmText(re.flow)) : undefined;
       const isReturn = isHydronicReturnKind(sys.systemKind) || isReturnAirStream(sys.systemKind);
       const isDashed = isReturn || sys.systemKind === "outside_air";
       const selects = drawnRunSelects(re.segments);
@@ -668,9 +678,9 @@ export function hvacSystemSchematicGraph(elements: Elements, hints: DiagramHints
   }
 
   for (const [id, streams] of airTrunks) {
-    for (const ports of streams.values()) {
+    for (const loads of streams.values()) {
       let total = 0;
-      for (const cfm of ports.values()) total += cfm;
+      for (const cfm of loads.values()) total += cfm;
       bumpFlow(liveCfmByPart, id, total);
     }
   }

@@ -145,3 +145,12 @@ it("counts shared trunks once and keeps supply and return separate", () => {
   const d = drawn(airPathModel({ diffusers: 4, returns: 2, link: true }));
   expect(d.graph.roots.find((r) => r.name === "RTU-1")?.lines.map((l) => l.text)).toContain("1,600 CFM");
 });
+
+it("counts one return load once when a tee feeds two inlets on the same unit", () => {
+  const model = dualReturnModel(true);
+  const d = drawn(model);
+  expect(d.edges).toHaveLength(2);
+  expect(d.edges.map((edge) => edge.load)).toEqual([undefined, undefined]);
+  expect(d.graph.roots.find((r) => r.name === "D-a")?.lines.map((l) => l.text)).toContain("770 CFM");
+  expect(d.graph.roots.find((r) => r.name === "AHU")?.lines.map((l) => l.text)).toContain("770 CFM");
+});

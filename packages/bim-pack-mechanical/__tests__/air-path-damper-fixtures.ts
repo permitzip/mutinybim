@@ -134,11 +134,11 @@ export function airPathModel(spec: AirPathSpec): ModelState {
 }
 
 /** Two return branches, each entering its own port on the left side of the unit. */
-export function dualReturnModel(): ModelState {
+export function dualReturnModel(sharedHeader = false): ModelState {
   let m: ModelState = { modelId: "two-returns", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
   const run = (cmd: Command) => { m = commit(m, cmd); };
   run({ type: "create_level", levelId: "lvl-1", name: "Level 1", elevationMm: 0 });
-  const branches = [{ id: "a", y: 500, flow: 450 }, { id: "b", y: -500, flow: 320 }];
+  const branches = [{ id: "a", y: 500, flow: sharedHeader ? 770 : 450 }, { id: "b", y: -500, flow: 320 }];
   const unit: PartTypeDefinition = {
     ...unitType(), sections: [], sectionLinks: [],
     connectors: branches.map(({ id, y }) => ({
@@ -151,6 +151,15 @@ export function dualReturnModel(): ModelState {
   };
   run({ type: "place_part", partId: "unit", typeId: "pt-unit", partType: unit, levelId: "lvl-1", position: { x: 5000, y: 0 }, offsetMm: 2500, mark: "AHU" });
   for (const { id, y, flow } of branches) {
+    if (sharedHeader && id === "b") {
+      run({ type: "route_run", idPrefix: "return-b", domain: "duct", size: ROUND, levelId: "lvl-1", elevationMm: 2500,
+        system: { id: "air-a", kind: "return_air", name: "Return a" },
+        from: { kind: "run_branch", segmentId: "return-a-s1" },
+        to: { kind: "part", partId: "unit", connectorId: id },
+        points: [{ x: 2200, y: 500 }, { x: 2200, y }, { x: 4000, y }],
+      });
+      continue;
+    }
     const damper = damperType(ROUND);
     const partType: PartTypeDefinition = {
       ...damper, connectors: damper.connectors.map((c) => ({ ...c, systemKind: "return_air", ...(c.id === "out" ? { flow, role: "load" as const } : {}) })),
