@@ -15,6 +15,7 @@ import {
 } from "@permitzip/bim-sync";
 import { canAct, rightsOn } from "@permitzip/bim-sync/lineages";
 import { proposalView, toApprovalRecord, type MergeApprovalRowForView } from "../../../packages/bim-editor/src/contracts/bim/merge/model";
+import { partGeometryForChecks } from "../../../packages/bim-editor/src/contracts/bim/part-geometry";
 import { decideSchema, forkProposalSchema, landedSchema, proposeSchema } from "../../../packages/bim-editor/src/contracts/bim/responsibilities/requests";
 import type { Db } from "./db";
 import { errorSummary, MergeRefusal, stale, unavailable, verifiedAgent, type AgentMergeLogin } from "./hosted-pull-access";
@@ -548,7 +549,13 @@ export class HostedMerges {
       // A save on the branch ends these checks at their next pause: nobody can use an answer about the head before it.
       const moved = new AbortController();
       const stop = source.sequencer.onCommit(() => moved.abort(new BranchMoved()));
-      run = mergeProposalChecksAsync(head, ids, options, moved.signal).finally(() => {
+      run = (async () => {
+        // Separate workers load their own solid engine. Keep the in-process load
+        // under the same commit listener and share it with all pending readers.
+        if (!this.checks.run) await partGeometryForChecks(head);
+        moved.signal.throwIfAborted();
+        return mergeProposalChecksAsync(head, ids, options, moved.signal);
+      })().finally(() => {
         stop();
         this.checking.delete(key);
         keepIndexOf(this.checkReuse);
