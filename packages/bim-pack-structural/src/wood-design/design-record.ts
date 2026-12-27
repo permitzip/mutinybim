@@ -9,7 +9,7 @@ import { wallFramingOf } from "../wood-framing/wall-framing-from-model";
 import { isWallFraming } from "../wood-framing/wall-framing-settings";
 import { floorFramingOf } from "../wood-floor/floor-framing-from-model";
 import { isFloorFraming } from "../wood-floor/floor-framing-settings";
-import { designFloorMember, FLOOR_DESIGN_ROLES, floorMemberPasses, WOOD_FLOOR_MEMBER_CALC_ID, WOOD_FLOOR_MEMBER_VERSION } from "./floor-member-design";
+import { designFloorMember, ENGINEERED_KINDS, FLOOR_DESIGN_ROLES, floorMemberPasses, WOOD_FLOOR_MEMBER_CALC_ID, WOOD_FLOOR_MEMBER_VERSION } from "./floor-member-design";
 import { designRoofMember, ROOF_DESIGN_ROLES, roofMemberPasses, WOOD_ROOF_MEMBER_CALC_ID, WOOD_ROOF_MEMBER_VERSION } from "./roof-member-design";
 import { roofFramingOf } from "../wood-roof/roof-framing-from-model";
 import { isRoofFraming } from "../wood-roof/roof-framing-settings";
@@ -264,7 +264,10 @@ export function floorMemberGeometryOf(elements: Elements, framing: BimElement, m
   if (!m) return { refused: `Floor framing ${framing.id} has no member ${memberKey} now.` };
   if (!(FLOOR_DESIGN_ROLES as readonly string[]).includes(m.role)) return { refused: `${memberKey} is a ${m.role.replace("_", " ")}: only joists, tail joists, trimmers, headers and girder pieces are designed here.` };
   const joist = read.settings.settings.joist;
-  if (m.role !== "girder" && joist && joist.kind !== "sawn") return { refused: `${memberKey} is ${joist.label}, an engineered ${joist.kind.replace("_", "-")} by ${joist.manufacturer ?? "its maker"}: its capacities come from the maker's evaluation report, and it is not designed here.` };
+  if (joist?.kind === "cfs" && m.role !== "girder") return { refused: `${memberKey} is ${joist.label}, cold-formed steel: check it with struct.cfs_member.` };
+  const product = m.role !== "girder" && joist && joist.kind !== "sawn" ? joist : null;
+  const kind = product ? ENGINEERED_KINDS.find((x) => x === product.kind) : undefined;
+  if (product && !kind) return { refused: `${memberKey} is ${product.label}, a ${product.kind.replace("_", " ")}: it is not designed as a floor member here.` };
   if (m.spanMm === undefined || !(m.spanMm > 0)) return { refused: `${memberKey} has no span between bearings.` };
   const plies = m.assembly ? Number(/^(\d+)-/.exec(m.assembly)?.[1] ?? 1) : 1;
   const ends = endBearingsOf(m, statedBearingIn);
@@ -277,6 +280,7 @@ export function floorMemberGeometryOf(elements: Elements, framing: BimElement, m
     // Girders and headers run across the joists: one ply's thickness is along the joists. Plies are drawn one member each.
     thickness_in: r3((m.role === "girder" || m.role === "header" ? m.u1 - m.u0 : m.v1 - m.v0) / MM_PER_IN),
     depth_in: r3((m.z1 - m.z0) / MM_PER_IN),
+    ...(product && kind ? { product: `${product.label} by ${product.manufacturer ?? "an unnamed maker"}${product.series ? `, ${product.series}` : ""}`, product_kind: kind } : {}),
     ...(ends.bearingIn === null ? {} : { bearing_length_in: ends.bearingIn }),
     ...(ends.statedAt === null ? {} : { stated_bearing_at: ends.statedAt }),
   };
@@ -295,6 +299,8 @@ export function roofMemberGeometryOf(elements: Elements, framing: BimElement, me
   if (read.system === "trusses") return { refused: `Roof ${read.roofId ?? ""} is framed with manufactured trusses: they are designed by their supplier, and not here.` };
   const m = read.members.find((x) => x.key === memberKey);
   if (!m) return { refused: `Roof framing ${framing.id} has no member ${memberKey} now.` };
+  const rafter = read.settings.settings.rafter;
+  if (rafter?.kind === "cfs" && m.role !== "ridge_beam") return { refused: `${memberKey} is ${rafter.label}, cold-formed steel: check it with struct.cfs_member.` };
   if (m.role === "hip_rafter" || m.role === "jack_rafter") return { refused: `${memberKey} is a ${m.role.replace("_", " ")}: hips and jacks are not designed here (a hip carries the jacks' point loads on a skew).` };
   if (!(ROOF_DESIGN_ROLES as readonly string[]).includes(m.role)) return { refused: `${memberKey} is a ${m.role.replace("_", " ")}: only rafters, tail rafters, trimmers, headers and ridge beam pieces are designed here.` };
   if (m.bearsOn?.some((on) => /^RG\d/.test(on))) return { refused: `${memberKey} leans on a ridge board: its thrust needs rafter ties or ceiling joists, which are not framed, so it is not designed here. Make the ridge a beam to design the rafters as beams.` };
@@ -348,7 +354,7 @@ function geometryNow(elements: Elements, framing: BimElement, member: MemberKind
 }
 
 /** The geometry fields a design input must carry, from the framing: a header's span, bearing, depth and breadth limits; a stud's size and length. */
-export const GEOMETRY_KEYS = { header: ["clear_span_in", "bearing_length_in", "max_depth_in", "max_breadth_in"], stud: ["nominal", "length_in"], floor_member: ["member_key", "role", "span_ft", "plies", "thickness_in", "depth_in", "bearing_length_in", "stated_bearing_at"], roof_member: ["member_key", "role", "horizontal_span_ft", "slope", "plies", "thickness_in", "depth_in", "bearing_seat_in", "stated_bearing_at"] } as const;
+export const GEOMETRY_KEYS = { header: ["clear_span_in", "bearing_length_in", "max_depth_in", "max_breadth_in"], stud: ["nominal", "length_in"], floor_member: ["member_key", "role", "span_ft", "plies", "thickness_in", "depth_in", "bearing_length_in", "stated_bearing_at", "product", "product_kind"], roof_member: ["member_key", "role", "horizontal_span_ft", "slope", "plies", "thickness_in", "depth_in", "bearing_seat_in", "stated_bearing_at"] } as const;
 
 export interface WoodDesignState {
   /** The framing's geometry differs from the design's, the framing set is gone, or the calc has a newer version. */

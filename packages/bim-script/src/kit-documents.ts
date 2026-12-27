@@ -42,7 +42,9 @@ import {
   TAG_FIELDS,
   allUnderlays,
   asElementId,
-  autoDimensionCommand,
+  autoDimensionPlan,
+  modelAnchor,
+  anchorInView,
   boxAroundAabb,
   boxForRegion,
   buildDeliverableMatrix,
@@ -58,6 +60,7 @@ import {
   coordinationRecordsForSheet,
   checkUnderlayAlignment,
   compareUnderlayLinework,
+  readRegisteredPlan, type PlanFrame, type RegisteredPlan,
   reviewUnderlayOpeningImpacts,
   createTagStyleFromPreset,
   defaultCamera,
@@ -88,6 +91,7 @@ import {
   generatedBoundScheduleName,
   fieldText,
   documentIndex,
+  viewPlacement,
   DEFAULT_PLAN_SCALE,
   frameForViewport,
   viewportPrintBoxes,
@@ -165,6 +169,7 @@ import {
   type CategoryLineWeights,
   type CategoryOverrides,
   type CropBox3d,
+  type CutFill,
   type CutPattern,
   type DeliverableEvidence,
   type DeliverableMatrix,
@@ -292,6 +297,7 @@ import {
   scheduleProfile,
   scheduleV1ToV2,
   ScheduleDefinitionError,
+  scheduleAggregation,
   storedScheduleFields,
   type ActivityStageMap,
   type ColumnValues,
@@ -304,11 +310,11 @@ import {
 } from "@permitzip/bim-kernel/schedules";
 export type { PhaseBlocker, PhaseDeliverable, PhaseFreezeReceipt, PhaseHandoffReceipt, PhaseParty, PhaseReadinessEvidence, PhaseReadinessPlan,
   PhaseReadinessReport, PhaseReadinessRow, PhaseWaiverWindow, ReadinessPhase } from "@permitzip/bim-kernel";
-import { KINDS, measureIn, type Measure } from "@permitzip/bim-units";
+import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { technicalRoomFitSchedule, type TechnicalRoomFitSpec } from "@permitzip/bim-kernel";
 import { MAX_REFERENCE_HIDDEN_ELEMENTS, linkedGlobalIdSchema, referenceDisplaySchema, referenceSurfaceOf, withHiddenLinkedElements, withReferenceDisplay, type ReferenceDisplay } from "@permitzip/bim-kernel";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
-import { SHEET_NAME_MAX_CHARS, SHEET_NUMBER_MAX_CHARS, STATIC_TABLE_COLUMN_MAX_MM, STATIC_TABLE_COLUMN_MIN_MM, VIEW_NAME_MAX_CHARS, parseContentDigest, sheetPrintHash, sheetProof as kernelSheetProof, sheetTitleBlock, type SheetProofFinding, type SheetProofKind, type SheetProofResult } from "@permitzip/bim-kernel";
+import { SHEET_NAME_MAX_CHARS, SHEET_NUMBER_MAX_CHARS, STATIC_TABLE_COLUMN_MAX_MM, STATIC_TABLE_COLUMN_MIN_MM, VIEW_NAME_MAX_CHARS, parseContentDigest, sheetPrintHash, sheetProof as kernelSheetProof, sheetTitleBlock, titleBlocksInUse as kernelTitleBlocksInUse, type TitleBlockUse, type SheetProofFinding, type SheetProofKind, type SheetProofResult } from "@permitzip/bim-kernel";
 export type { SheetProofFinding, SheetProofKind, SheetProofResult, SheetProofView } from "@permitzip/bim-kernel";
 export type { TechnicalRoomFitSpec } from "@permitzip/bim-kernel";
 import { ScriptRunError, type ScriptContext } from "./context";
@@ -318,12 +324,16 @@ import {
   listStandardNoteSets,
   type FormatStandardNoteOptions,
 } from "./standard-notes";
-import { drafting, type DetailViewSpec } from "./kit-drafting";
+import { dimensionTextFields, drafting, type DetailViewSpec, type DimensionTextSpec } from "./kit-drafting";
 import { resolveDrawingOwner, resolveSheetElement } from "./sheet-reference";
+import { checkKeynoteConsistency } from "./keynote-consistency";
 import { onCompleteWorking, onUneditedInput, onWorking, onWorkingWithTouched, sliceOf, withWorkingEdits } from "./working";
+import { DESIGN_OPTION_SHEET_ID, placeOptionComparisonSpec, type PlaceOptionComparisonSpec } from "./kit-design-options";
 import { SITE_SUMMARY_CONTROLS, siteSummary, siteSummaryNoteCommands, type ProFormaInput, type SiteSummary, type SiteSummaryControl, type SiteSummarySource, type SiteSummaryZoningRead } from "@permitzip/bim-pack-development";
 import { cost } from "./kit-cost";
 import { layoutPoints, layoutPointsForExport, type LayoutPointRow, type LayoutPointSet, type LayoutPointsSpec } from "./kit-layout-points";
+
+export type { KeynoteConsistencyOptions, KeynoteConsistencyReport, SheetKeynoteLocation } from "./keynote-consistency";
 import { isModel3dTarget, pictureMeasures, resolveModel3dTarget, view3dForAnnotation, type BodySpot, type Model3dTarget, type ModelPoint3 } from "./view3d-targets";
 import { clarificationEvidenceReview, type ClarificationEvidenceReview, type ClarificationEvidenceReviewSpec } from "./clarification-evidence";
 import { conflictOf, conflictQuestionText, conflictRefs, conflictTable, type ConflictSpec, type ConflictTable } from "./conflicts";
@@ -334,6 +344,8 @@ import { underlayControlReview, type UnderlayControlReview, type UnderlayControl
 import { readDrawingSchedule, type ReadDrawingScheduleSpec, type DrawingScheduleRead } from "./underlay-schedule";
 export type { ReadDrawingScheduleSpec, DrawingScheduleRead } from "./underlay-schedule";
 import { readDrawingTags, type ReadDrawingTagsSpec, type DrawingTagRead } from "./underlay-reads";
+import { billOfMaterialsSchedule } from "./kit-bill-of-materials";
+import { assetRegisterSchedule } from "./kit-asset-register";
 export type { DrawingTag, DrawingTagRead, ReadDrawingTagsSpec } from "./underlay-reads";
 
 /**
@@ -422,7 +434,7 @@ export interface ClassScheduleSpec {
    * False: combine matching/grouped rows into one row with a count column (default true). With `groups`,
    * one row per group; without, elements whose shown cells all match. On such a row a total column (see
    * `totals`, or a column with `total: true`) shows its members' aggregate (sum, or max/min by the field's
-   * rule); any other column shows the members' shared value, or `<varies>` when they differ.
+   * rule); any other column shows the members' shared value, or `<varies>` when they print differently.
    */
   readonly itemize?: boolean;
   /** False omits the automatic Count on combined rows. Explicit count fields are always kept. */
@@ -443,6 +455,7 @@ export interface ScheduleRow {
   readonly element: string;
   /** Every element combined into a grouped (`itemize: false`) row. Absent on itemized rows. */
   readonly elements?: readonly string[];
+  /** A non-total column reads `<varies>` when the members differ, even when their formatted display strings agree. */
   readonly cells: Readonly<Record<string, number | string | boolean | null>>;
   /** Every cell formatted using the schedule's display profile and column unit/precision overrides (e.g. `"2.00 ft"`, `"12'-0\""`). */
   readonly display: Readonly<Record<string, string>>;
@@ -541,6 +554,16 @@ export interface AutoDimensionSpec {
   readonly overall?: boolean;
   /** Distance between the two strings on paper when overall is true (default 3/8"). */
   readonly overallSpacing?: Measure;
+  /** An opaque background under every dimension's text. */
+  readonly mask?: boolean;
+  /** Leave out what this view already dimensions the same way (a saved dimension of the same kind and direction on the same element ends), so running the script again adds nothing. Needs "drawing_item" in reads.kinds. Default false. */
+  readonly skipExisting?: boolean;
+}
+
+/** What `documents.autoDimension` drew: how many dimensions it adds, and the elements it left out because the view already dimensions them. */
+export interface AutoDimensionResult {
+  readonly added: number;
+  readonly skipped: readonly string[];
 }
 
 export interface PackSheetSpec {
@@ -746,7 +769,7 @@ export interface TagSpec {
   readonly template?: TagSpecOf["template"];
   /** With template "fields": the field paths it prints, one per line ("pipe.size", "pipe.slope", "pipe.carries.dfu"). */
   readonly fields?: readonly string[];
-  /** A leader line to the element (default yes). */
+  /** A leader line to the element (default yes). On a section or elevation it ends where the view shows the element. */
   readonly leader?: boolean;
   /** Override the tag style's leader choice for this tag only. */
   readonly leaderOverride?: boolean;
@@ -808,7 +831,14 @@ export interface HomeRunSpec {
   readonly labelOffset?: { readonly x: Measure; readonly y: Measure };
 }
 
-export interface DimensionInViewSpec {
+export interface SpotElevationSpec {
+  readonly elementId: string;
+  readonly anchor?: "start" | "mid" | "end" | "insertion";
+  /** Optional associated dimension. Its head is in drawing coordinates. */
+  readonly label?: { readonly view: string; readonly head: { readonly x: Measure; readonly y: Measure }; readonly id?: string };
+}
+
+export interface DimensionInViewSpec extends DimensionTextSpec {
   /** The view (plan or detail) it is drawn in. */
   readonly view: string;
   /** The two ends, on plan. */
@@ -830,7 +860,7 @@ export interface DimensionInViewSpec {
  * camera makes of it on paper. Give the two ends (`from`, `to`), or `along`
  * for one edge of an element's body.
  */
-export interface Dimension3dSpec {
+export interface Dimension3dSpec extends DimensionTextSpec {
   /** The locked saved 3D view it is drawn in. */
   readonly view: string;
   /** The two ends: model points, or points on elements (they then follow the element). */
@@ -1649,6 +1679,8 @@ export interface ViewChanges {
   readonly viewDepth?: Measure;
   /** Ceiling plans: draw floor-level doors, swings, fixtures, and casework below the cut plane screened for coordination. */
   readonly showFloorUnderlay?: boolean;
+  /** Sections and elevations: fill cut walls, slabs and roofs plain (`"solid"`, the default) or each layer by its own material (`"material"`: its `planCutFill` shade and hatch), at fine detail and 1:50 or larger. */
+  readonly cutFill?: CutFill;
   /**
    * Floor plans: draw the site's aerial/ortho imagery (`rendering.setSiteImageryGeoBounds`) under the
    * linework and print it on the sheets the plan is placed on. `true` shows it at 60% opacity in colour;
@@ -1704,7 +1736,7 @@ export interface ViewChanges {
 const VIEW_CHANGE_OPTIONS = knownOptionKeys<ViewChanges>({
   gridHeadOffsets: true,
   viewTemplate: true, discipline: true, scale: true, cutHeight: true, viewTop: true, viewTopRef: true, browserGroup: true, sortOrder: true,
-  viewBottom: true, viewDepth: true, showFloorUnderlay: true, siteImagery: true, detailLevel: true, visualStyle: true, showLineCodes: true,
+  viewBottom: true, viewDepth: true, showFloorUnderlay: true, cutFill: true, siteImagery: true, detailLevel: true, visualStyle: true, showLineCodes: true,
   offsetStackedRuns: true, stackedRunSpacingMm: true, stackedRunCallout: true, showReferenceDisciplines: true, symbolScale: true, hide: true,
   hideElements: true, showClearanceLabels: true, hideDeviceMarks: true, hideDrafting: true, categoryOverrides: true, cropPolygon: true,
   diagramHints: true, locked: true, references: true,
@@ -1821,13 +1853,13 @@ export interface VerticalViewSpec {
   readonly from: { readonly x: Measure; readonly y: Measure };
   /** End of the cut/view plane on plan. */
   readonly to: { readonly x: Measure; readonly y: Measure };
-  /** +1 looks to the left of from→to, -1 to the right (default +1). */
+  /** +1 looks to the left of from→to, so `from` is at the drawing's left. -1 looks to the right, so `to` is (default +1). */
   readonly direction?: 1 | -1;
   /** Far clip depth beyond the plane (default 20 ft). */
   readonly depth?: Measure;
   /**
    * Optional explicit crop, in the section's own frame: x is the distance along the cut from
-   * `from` toward `to` (0 at `from`), y is the elevation above project zero (model z). Either
+   * the end at the drawing's left (0 at `from`, or at `to` when `direction` is -1), y is the elevation above project zero (model z). Either
    * corner order: `{ from: { x: ft(-2), y: ft(-1) }, to: { x: ft(32), y: ft(14) } }`.
    */
   readonly crop?: { readonly from: { readonly x: Measure; readonly y: Measure }; readonly to: { readonly x: Measure; readonly y: Measure } };
@@ -2025,6 +2057,7 @@ export interface ViewTemplateSpec {
   readonly showHiddenLines?: boolean;
   readonly hiddenLineCategories?: ViewProps["hiddenLineCategories"];
   readonly cutPattern?: CutPattern;
+  readonly cutFill?: CutFill;
   readonly lineWeights?: Readonly<Partial<Record<ViewCategory, CategoryLineWeights>>>;
   readonly showLineCodes?: boolean;
   readonly offsetStackedRuns?: boolean;
@@ -2072,6 +2105,7 @@ function toTemplateProps(spec: Omit<ViewTemplateSpec, "id" | "name" | "descripti
     ...(spec.showHiddenLines !== undefined ? { showHiddenLines: spec.showHiddenLines } : {}),
     ...(spec.hiddenLineCategories !== undefined ? { hiddenLineCategories: [...spec.hiddenLineCategories] } : {}),
     ...(spec.cutPattern !== undefined ? { cutPattern: spec.cutPattern } : {}),
+    ...(spec.cutFill !== undefined ? { cutFill: spec.cutFill } : {}),
     ...(spec.lineWeights !== undefined ? { lineWeights: spec.lineWeights } : {}),
     ...(spec.showLineCodes !== undefined ? { showLineCodes: spec.showLineCodes } : {}),
     ...(spec.offsetStackedRuns !== undefined ? { offsetStackedRuns: spec.offsetStackedRuns } : {}),
@@ -2287,7 +2321,11 @@ interface TemplateScheduleSpec {
   readonly id?: string;
 }
 
+const SITE_SUMMARY_SHEET_OPTIONS = knownOptionKeys<SiteSummarySheetSpec>({ number: true, name: true, id: true, parcelId: true, sources: true, proForma: true, showAmounts: true });
+const SPOT_ELEVATION_OPTIONS = knownOptionKeys<SpotElevationSpec>({ elementId: true, anchor: true, label: true });
+const SPOT_LABEL_OPTIONS = knownOptionKeys<NonNullable<SpotElevationSpec["label"]>>({ view: true, head: true, id: true });
 const TEMPLATE_OPTIONS = knownOptionKeys<TemplateScheduleSpec>({ template: true, name: true, filters: true, id: true });
+const DIMENSION_TEXT_CHANGE_OPTIONS = knownOptionKeys<Parameters<typeof documents.updateDimensionText>[2]>({ textMove: true, mask: true });
 
 function templateDefinition(spec: TemplateScheduleSpec): ScheduleDefinitionV2 {
   assertKnownOptions(spec, TEMPLATE_OPTIONS, "documents.schedule (template form)");
@@ -2301,7 +2339,7 @@ const columnId = (path: string) => path.replace(/[^A-Za-z0-9_]+/g, "_").slice(0,
 
 function fieldTotalRule(field: ReturnType<ReturnType<typeof fieldProviderRegistry>["field"]>) {
   if (!field) return undefined;
-  const rule = field.aggregation ?? (field.valueType === "quantity" && field.kind ? KINDS[field.kind].aggregation.default : "none");
+  const rule = scheduleAggregation(field.valueType, field.kind, field.aggregation);
   return rule === "none" ? undefined : rule;
 }
 
@@ -2372,6 +2410,7 @@ function cellAt(values: ColumnValues | undefined, i: number): number | string | 
 function rowsOut(
   name: string,
   set: RowSet,
+  session: ReturnType<typeof openScheduleWithFallback>,
   def: ScheduleDefinitionV2,
   unitSystem: "imperial" | "metric" | undefined,
   unitMode: "si" | "display" = "si",
@@ -2391,6 +2430,7 @@ function rowsOut(
   });
   const rows = set.rowKeys.map((key, i) => {
     const rowEls = set.rowElementIds?.[i];
+    const rawDifferences = rowEls ? session.rawDifferences?.(key) : undefined;
     const cellsEntries: [string, number | string | boolean | null][] = [];
     const displayEntries: [string, string][] = [];
     for (const c of set.columns) {
@@ -2407,7 +2447,7 @@ function rowsOut(
         continue;
       }
       const raw = cellAt(set.values.get(c.id), i);
-      cellsEntries.push([c.id, unitMode === "display" ? scheduleColumnDisplayValue(c, colDef, profile, raw) : raw]);
+      cellsEntries.push([c.id, rawDifferences?.has(c.id) ? SCHEDULE_VARIES_TEXT : unitMode === "display" ? scheduleColumnDisplayValue(c, colDef, profile, raw) : raw]);
       displayEntries.push([c.id, formatSchedulePaperCell(c, colDef, profile, raw)]);
     }
     return {
@@ -2686,7 +2726,7 @@ export interface PrintedSize {
   readonly heightMm: number;
   /** The drawing scale it prints at (48 = 1/4" = 1'-0"); null for a live diagram or schedule (not to scale). */
   readonly scale: number | null;
-  /** Where it prints when it is on a sheet: its viewport and printed frame (top-left from the sheet's top-left, y down); null when not placed. */
+  /** Where it prints when it is on a sheet: its viewport and printed frame (top-left from the sheet's top-left, y down); null when not placed. For a chart on several sheets, the first in the model. */
   readonly placed: {
     readonly viewportId: ElementId;
     readonly sheetId: ElementId;
@@ -2751,6 +2791,8 @@ export interface ViewSettingsReport {
   };
   readonly detailLevel: DetailLevel | null;
   readonly visualStyle: VisualStyle | null;
+  /** How a section or elevation fills cut walls, slabs and roofs. */
+  readonly cutFill: CutFill;
   readonly offsetStackedRuns: boolean;
   readonly stackedRunSpacingMm: number;
   readonly stackedRunCallout: boolean;
@@ -3026,6 +3068,34 @@ export const documents = {
     for (const step of designOptionPairSheetCommands(layout, { sheetId, titles: input.titles, number: input.number })) ctx.edit(step);
     return sheetId;
   },
+  /** Return the project elevation of a native run, fitting or part and optionally label it. */
+  spotElevation(ctx: ScriptContext, spec: SpotElevationSpec): Measure {
+    assertKnownOptions(spec, SPOT_ELEVATION_OPTIONS, "documents.spotElevation");
+    const { label } = spec;
+    if (label) assertKnownOptions(label, SPOT_LABEL_OPTIONS, "documents.spotElevation label");
+    const { elevation, ref, at, viewId } = onWorking(ctx, "documents.spotElevation", model => {
+      const el = model.elements[spec.elementId];
+      if (el?.kind !== "run_segment" && el?.kind !== "run_fitting" && el?.kind !== "part") {
+        throw new ScriptRunError("Expected a run segment, fitting or part in the working model.");
+      }
+      if (model.elements[el.levelId]?.kind !== "level") throw new ScriptRunError("Spot elevations need the host level. Include levels in reads.");
+      const anchor = spec.anchor ?? (el.kind === "run_segment" ? "mid" : "insertion");
+      if (el.kind !== "run_segment" && anchor !== "insertion") throw new ScriptRunError("Use insertion for a fitting or part.");
+      const ref = { elementId: el.id, anchor };
+      const point = modelAnchor(model, ref);
+      if (!point) throw new ScriptRunError("The spot elevation anchor is unavailable.");
+      const view = label && viewIn(model, label.view, "Spot elevation view");
+      return { elevation: measure("length", point.z, "mm"), ref, at: view && anchorInView(model, view, ref), viewId: view?.id };
+    });
+    if (label && viewId) {
+      if (!at) throw new ScriptRunError("The anchor cannot be projected in the requested view.");
+      ctx.edit({ type: "add_drawing_item", itemId: label.id ?? ctx.id("spot"), ownerId: viewId, shape: "dimension",
+        points: [at, { x: mm(label.head.x, "Spot head x"), y: mm(label.head.y, "Spot head y") }],
+        dim: { kind: "spot_elevation", offsetMm: 0, refs: [ref] } });
+    }
+    return elevation;
+  },
+
   /**
    * Preview exact-audience dates without changing the model or sending anything.
    * Business-day rules need explicit weekends, holidays and coverage. Missing
@@ -3077,6 +3147,7 @@ export const documents = {
   },
   /**
    * Print Proof: check one sheet against the model that printed it. Labels that collide (estimated text boxes),
+   * automatic part marks with no position inside the annotation crop (`part_mark_omitted`, located at the part),
    * space labels printed outside their outline, printed values that disagree with the model, lengths a metric
    * model still prints in feet and inches, `title_block_overflow` (a title block value too long for its slot even
    * wrapped and shrunk to 1.8 mm text, so it prints cut short with "…"; a value that wrapped or shrank to fit is not
@@ -3084,7 +3155,9 @@ export const documents = {
    * and left of the title block: the same rule and words as the warning an edit gets, and as
    * `documents.inspectSheetLayout`'s `outOfBounds`) and `viewport_overlap` (two viewports whose printed frames
    * overlap, a schedule's frame taking in its group and grand totals and footer notes). `note_overhang` flags sheet
-   * notes printing across the border or into the title strip. `labelsOnly` skips these layout checks.
+   * notes printing across the border or into the title strip. `faces_unordered` is a shaded 3D view with too many
+   * surfaces passing through each other to put in order, so some may print over nearer ones. `labelsOnly` skips these
+   * layout checks.
    * `printHash` names the sheet's native drawing as it prints now (not the model revision, nor linked backgrounds).
    * Read-only; needs `reads: { all: true }`. `sheet` is a sheet id, number or title.
    */
@@ -3112,6 +3185,7 @@ export const documents = {
     if (Array.isArray(ctx) || !spec || typeof spec !== "object") {
       throw new ScriptRunError('documents.siteSummarySheet(ctx, spec) takes your script\'s ctx, then { number, parcelId?, sources?, proForma?, showAmounts? }.');
     }
+    assertKnownOptions(spec, SITE_SUMMARY_SHEET_OPTIONS, "documents.siteSummarySheet");
     const number = typeof spec.number === "string" ? spec.number.trim() : "";
     if (!number) throw new ScriptRunError("documents.siteSummarySheet: give the sheet a number, like \"G-011\".");
     const name = spec.name ?? "SITE SUMMARY";
@@ -3224,6 +3298,10 @@ export const documents = {
     ctx.edit({ type: "create_view", viewId, name: definition.name, viewType: "schedule", props: { scheduleV2: definition } });
     return viewId;
   },
+  /** Creates a live bill of materials schedule: one row per part type, linked cut sheets, LONG LEAD against `longLeadOver`. */
+  billOfMaterialsSchedule,
+  /** Creates a live asset register schedule: one row per placed part, MISSING for each value the model doesn't hold, gaps totalled. */
+  assetRegisterSchedule,
   /** Records source geometry from a calibrated, pinned PDF. It stays pending until reviewed. */
   recordReferenceMeasurement(ctx: ScriptContext, input: Omit<Extract<Command, { type: "record_reference_measurement" }>, "type" | "measurementId"> & { readonly measurementId?: string }): string {
     const measurementId = input.measurementId ?? ctx.id("measurement");
@@ -3272,6 +3350,10 @@ export const documents = {
   /** Visible title block guides in paper mm. Hidden sheets have no snap targets. */
   alignmentGuides(ctx: ScriptContext, sheet: string): AlignmentGrid | null {
     return onWorking(ctx, "documents.alignmentGuides", model => sheetAlignmentGuides(resolveSheetElement(ctx, model, sheet)));
+  },
+  /** The title blocks this model's sheets print with, most used first: give a new sheet the first so it matches the set. */
+  titleBlocksInUse(ctx: ScriptContext): readonly TitleBlockUse[] {
+    return onWorking(ctx, "documents.titleBlocksInUse", (model) => kernelTitleBlocksInUse(documentIndex(model).sheets));
   },
   /** A new sheet; returns its id. */
   sheet(ctx: ScriptContext, spec: SheetSpec): string {
@@ -3783,6 +3865,7 @@ export const documents = {
         ...(changes.viewDepth !== undefined ? { viewDepthMm: mm(changes.viewDepth, "View depth") } : {}),
         ...(changes.showFloorUnderlay !== undefined ? { showFloorUnderlay: changes.showFloorUnderlay } : {}),
         ...(changes.siteImagery !== undefined ? { siteImagery: viewSiteImageryPatch(changes.siteImagery) } : {}),
+        ...(changes.cutFill !== undefined ? { cutFill: changes.cutFill } : {}),
         ...(changes.detailLevel !== undefined ? { detailLevel: changes.detailLevel } : {}),
         ...(changes.visualStyle !== undefined ? { visualStyle: changes.visualStyle } : {}),
         ...(changes.showLineCodes !== undefined ? { showLineCodes: changes.showLineCodes } : {}),
@@ -3997,6 +4080,7 @@ export const documents = {
         },
         detailLevel: props.detailLevel ?? null,
         visualStyle: props.visualStyle ?? null,
+        cutFill: props.cutFill ?? "solid",
         offsetStackedRuns: v.viewType === "ceiling_plan" ? props.offsetStackedRuns === true : props.offsetStackedRuns !== false,
         stackedRunSpacingMm: props.stackedRunSpacingMm ?? 1.6,
         stackedRunCallout: props.stackedRunCallout === true,
@@ -4016,7 +4100,7 @@ export const documents = {
     return onWorking(ctx, "documents.printedSize", (model) => {
       const view = viewIn(model, viewRef, "view");
       const ownSize = printsAtOwnSize(view);
-      const vp = documentIndex(model).viewportByView.get(view.id);
+      const vp = viewPlacement(documentIndex(model), view.id);
       const r2 = (n: number) => Math.round(n * 100) / 100;
       const frame = vp ? frameForViewport(model, vp, view) : null;
       let placed: PrintedSize["placed"] = null;
@@ -4265,6 +4349,7 @@ export const documents = {
       return rowsOut(
         view.name,
         session.window(Math.max(0, window.offset ?? 0), Math.min(Math.max(1, window.limit ?? 200), 2000)),
+        session,
         def,
         model.settings?.unitSystem,
         window.units ?? "si",
@@ -4934,12 +5019,20 @@ export const documents = {
    * Dimensions runs, walls or grid lines in a plan or section as one edit;
    * every dimension follows its elements. A grid chain sits just inside the
    * grid bubbles (top or left by default; `side` or `at` to choose), and
-   * `overall: true` adds the first-to-last dimension further out.
+   * `overall: true` adds the first-to-last dimension further out. With
+   * `skipExisting`, what the view already dimensions the same way is left
+   * out, so a rerun adds nothing.
    */
-  autoDimension(ctx: ScriptContext, spec: AutoDimensionSpec): void {
-    const command = onWorking(ctx, "documents.autoDimension", (model) => {
+  autoDimension(ctx: ScriptContext, spec: AutoDimensionSpec): AutoDimensionResult {
+    if (spec.skipExisting) {
+      const slice = sliceOf(ctx);
+      if (!slice?.complete && !slice?.reads.kinds?.includes("drawing_item")) {
+        throw new ScriptRunError('To skip existing dimensions, declare "drawing_item" in reads.kinds so the script can see every saved dimension in this view.');
+      }
+    }
+    const plan = onWorking(ctx, "documents.autoDimension", (model) => {
       const v = viewIn(model, spec.view, "view");
-      return autoDimensionCommand(model, v.id, v, spec.elements, {
+      return autoDimensionPlan(model, v.id, v, spec.elements, {
         mode: spec.mode,
         ...(spec.direction ? { direction: spec.direction } : {}),
         ...(spec.offset ? { offsetMm: mm(spec.offset, "Dimension offset") } : {}),
@@ -4947,11 +5040,15 @@ export const documents = {
         ...(spec.at ? { at: { x: mm(spec.at.x, "Dimension line x"), y: mm(spec.at.y, "Dimension line y") } } : {}),
         ...(spec.overall ? { overall: true } : {}),
         ...(spec.overallSpacing ? { overallSpacingMm: mm(spec.overallSpacing, "Overall spacing") } : {}),
+        ...(spec.mask !== undefined ? { mask: spec.mask } : {}),
         idPrefix: ctx.id("adim"),
+        skipExisting: spec.skipExisting ?? false,
       });
     });
-    if (typeof command === "string") throw new ScriptRunError(command);
-    ctx.editSteps(command);
+    if (typeof plan === "string") throw new ScriptRunError(plan);
+    if (plan.command) ctx.editSteps(plan.command);
+    const added = !plan.command ? 0 : plan.command.type === "batch_documents" ? plan.command.commands.length : 1;
+    return { added, skipped: plan.skipped };
   },
   /** Packs a sheet's viewports into its drawing area (the editor's Arrange), as one edit. Returns how many moved. */
   packSheet(ctx: ScriptContext, sheet: string, spec: PackSheetSpec = {}): { readonly moved: number } {
@@ -5380,7 +5477,7 @@ export const documents = {
     });
     if (in3d) {
       const axis = (spec as Dimension3dSpec).axis;
-      ctx.edit({ type: "add_drawing_item", itemId, ownerId: spec.view, shape: "dimension", points: in3d.points, dim: { kind: "aligned", offsetMm: in3d.offsetMm, anchors3d: in3d.anchors3d, ...(axis ? { axis3d: axis } : {}) } });
+      ctx.edit({ type: "add_drawing_item", itemId, ownerId: spec.view, shape: "dimension", points: in3d.points, dim: { kind: "aligned", offsetMm: in3d.offsetMm, anchors3d: in3d.anchors3d, ...(axis ? { axis3d: axis } : {}), ...dimensionTextFields(spec, "documents.dimension") } });
       return itemId;
     }
     if (!("from" in spec) || !spec.from || !spec.to || isModel3dTarget(spec.from) || isModel3dTarget(spec.to) || "along" in spec) {
@@ -5396,9 +5493,28 @@ export const documents = {
         { x: mm(flat.from.x, "Dimension start x"), y: mm(flat.from.y, "Dimension start y") },
         { x: mm(flat.to.x, "Dimension end x"), y: mm(flat.to.y, "Dimension end y") },
       ],
-      dim: { kind: flat.kind ?? "aligned", offsetMm: flat.offset ? mm(flat.offset, "Dimension offset") : -8, ...(flat.direction ? { direction: flat.direction } : {}), ...(flat.refs ? { refs: flat.refs } : {}) },
+      dim: { kind: flat.kind ?? "aligned", offsetMm: flat.offset ? mm(flat.offset, "Dimension offset") : -8, ...(flat.direction ? { direction: flat.direction } : {}), ...(flat.refs ? { refs: flat.refs } : {}), ...dimensionTextFields(flat, "documents.dimension") },
     });
     return itemId;
+  },
+  /**
+   * Moves an existing dimension's text or gives it an opaque background. `textMove` replaces every move the
+   * dimension stores, and null puts all its text back where it prints by itself; `mask: null` makes it see-through.
+   */
+  updateDimensionText(ctx: ScriptContext, dimensionId: string, changes: { readonly textMove?: DimensionTextSpec["textMove"] | null; readonly mask?: boolean | null }): void {
+    assertKnownOptions(changes, DIMENSION_TEXT_CHANGE_OPTIONS, "documents.updateDimensionText");
+    const dim = onWorking(ctx, "documents.updateDimensionText", (m) => {
+      const el = m.elements[dimensionId];
+      if (el?.kind !== "drawing_item" || el.deleted || !el.dim) throw new ScriptRunError(`No dimension "${dimensionId}" on this model. Give its id, and add "drawing_item" to reads.kinds.`);
+      return el.dim;
+    });
+    const { textMoves, mask, ...rest } = dim;
+    const next = dimensionTextFields({ ...(changes.textMove ? { textMove: changes.textMove } : {}), ...(typeof changes.mask === "boolean" ? { mask: changes.mask } : {}) }, "documents.updateDimensionText");
+    ctx.edit({
+      type: "update_drawing_item",
+      itemId: dimensionId,
+      dim: { ...rest, ...(changes.textMove === undefined && textMoves ? { textMoves } : {}), ...(changes.mask === undefined && mask !== undefined ? { mask } : {}), ...next },
+    });
   },
   /**
    * Where a place in the model is in a saved 3D view's picture: the frame its notes' and tags' text is
@@ -5942,6 +6058,8 @@ export const documents = {
     });
     return itemId;
   },
+  /** Compare exact descriptions printed for the same key and table ID across selected live sheets. */
+  checkKeynoteConsistency,
   /** Updates an existing live sheet Keynote List's title, dictionary rows, badge shape, group/header toggles, or table graphics in place. */
   updateKeynoteList(
     ctx: ScriptContext,
@@ -6307,6 +6425,20 @@ export const documents = {
       },
     });
     return itemId;
+  },
+  /**
+   * Places design options side by side on a sheet as a live calculation block: the options are stored on the block,
+   * and each time the sheet is drawn the comparison runs on the model as it stands (an edit reprints it, an undo
+   * prints it as before). First cost reads "not compared" on a sheet, since prices are private: price with
+   * `checks.compareOptions` and your own book.
+   */
+  placeOptionComparison(ctx: ScriptContext, sheetRef: string, spec: PlaceOptionComparisonSpec): string {
+    const read = placeOptionComparisonSpec("documents.placeOptionComparison", spec);
+    return documents.placeCalcBlock(ctx, sheetRef, DESIGN_OPTION_SHEET_ID, read.spec.at, {
+      ...(read.spec.id !== undefined ? { id: read.spec.id } : {}),
+      title: read.spec.title ?? "DESIGN OPTIONS SIDE BY SIDE",
+      options: read.options,
+    });
   },
   /** Updates a live calculation block's configurable options (e.g. `hunterCurve`, `supplyPsi`, `maxVelocityFps`, `maxFrictionPsi`, `useBuiltinFallback`) and optional `graphics` (`null` resets). */
   updateCalcBlock(
@@ -7061,6 +7193,21 @@ export const documents = {
         return impactedSheetsForDiff(beforeModel, afterModel, synthetic);
       }
       return impactedSheetsForDiff(beforeModel, afterModel);
+    });
+  },
+  /**
+   * Reads wall candidates, doors and room labels from a checked window on a level-hosted vector PDF or CAD underlay.
+   * Read-only: places nothing. Each wall says why it was read (paired, gap_closed, single_face, layer_only) and which
+   * source segments it came from; anything else goes in notes with its segment ids. Place what the person accepts with
+   * building.wall and building.spaceInWalls.
+   */
+  readPlan(ctx: ScriptContext, id: string, frame: PlanFrame): RegisteredPlan & { readonly underlayId: string; readonly levelId: string } {
+    return onWorking(ctx, "documents.readPlan", (model) => {
+      const underlay = allUnderlays(model.elements).find(u => u.id === id);
+      if (!underlay?.vectors) throw new ScriptRunError(`documents.readPlan: "${id}" is no linked drawing with stored vectors this script read. Add "drawing_underlay" to reads.kinds and pass an id from documents.underlays.`);
+      if (underlay.placement && underlay.placement.kind !== "level")
+        throw new ScriptRunError(`documents.readPlan: "${id}" is hosted on a ${underlay.placement.kind.replace("_", " ")}, not a level. Read a plan linked to a level.`);
+      return { ...readRegisteredPlan(underlay.vectors, frame, unitSystemOf(model)), underlayId: underlay.id, levelId: underlay.levelId };
     });
   },
   /** Compares the stored linework of two placed drawing underlays, without editing either. */

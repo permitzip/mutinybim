@@ -4,6 +4,7 @@ import type { DetailLevel, PartFeature, PartModel } from "./schema";
 import { isPartModel2, isPartModel3, type AnyPartModel } from "./schema-3";
 import { modelDims2, resolvePartModel2 } from "./resolve-2";
 import { modelDims3, resolvePartModel3 } from "./resolve-3";
+import { skinWears } from "./schema-2";
 import { boundsOf, DEFAULT_CIRCULAR_SEGMENTS, inFrame, resolveSketchSet, safeNum, type ModelIssue, type ResolvedPartModel, type ResolvedSketch, type ResolveOptions } from "./resolve-common";
 import { sketchProfile } from "./sketch";
 
@@ -26,7 +27,7 @@ export function featureMaterials(model: AnyPartModel) {
   for (const feature of model.features) {
     if (!("operation" in feature) || feature.operation !== "join") continue;
     const material = feature.material?.trim() || undefined;
-    if (feature.kind === "skin") for (const { material: own, materials = [] } of feature.patches) for (const m of [own, ...materials.map((x) => x.material)]) if (m) finishes.add(m);
+    if (feature.kind === "skin") for (const m of skinWears(feature)) if (m) finishes.add(m);
     if (material) byId.set(feature.id, material);
     finishes.add(material);
   }
@@ -38,6 +39,12 @@ export function featureMaterials(model: AnyPartModel) {
       return byId.get(own) ?? byId.get(own.replace(/\.\d+$/, ""));
     },
   };
+}
+
+/** Whether a resolved solid (by its `featureBounds` id) comes from a feature marked `support`; a pattern's or mirror's copies follow the feature they repeat. */
+export function supportFeatures(model: AnyPartModel): { has(id: string): boolean } {
+  const ids = new Set(model.features.flatMap((f) => ("support" in f && f.support ? [f.id] : [])));
+  return { has: (id) => ids.size > 0 && ids.has(id.split("~", 1)[0] ?? id) };
 }
 
 export function featureShows(feature: PartFeature, detail: DetailLevel): boolean {
