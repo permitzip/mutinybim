@@ -183,6 +183,11 @@ function solve(p: Problem, count: readonly number[], effort: number): { plan: re
   return { plan: r.plan, bound: r.whole ? cost : Math.min(floor, cost), least: r.whole || cost <= floor };
 }
 
+function required<T>(value: T | undefined): T {
+  if (value === undefined) throw new Error("Cutting plan references missing stock");
+  return value;
+}
+
 type Cut = { key: string; lengthMm: number };
 type Board = { cost: number; pieces: Cut[] };
 
@@ -193,7 +198,7 @@ type Board = { cost: number; pieces: Cut[] };
 function manyCuts(sizes: readonly number[], bySize: ReadonlyMap<number, Cut[]>, stock: Problem["stock"], count: number): Board[] {
   const width = 2 ** Math.ceil(Math.log2(count));
   const room = new Float64Array(2 * width);
-  const longest = stock[stock.length - 1]!.room;
+  const longest = required(stock[stock.length - 1]).room;
   const boards: Board[] = [];
   for (const size of sizes) for (const piece of bySize.get(size) ?? []) {
     let i = 1;
@@ -204,7 +209,7 @@ function manyCuts(sizes: readonly number[], bySize: ReadonlyMap<number, Cut[]>, 
     } else {
       while (i < width) i = 2 * i + ((room[2 * i] ?? 0) < size ? 1 : 0);
     }
-    const board = boards[i - width]!;
+    const board = required(boards[i - width]);
     board.pieces.push(piece);
     board.cost += size;
     room[i] = (room[i] ?? 0) - size;
@@ -213,7 +218,7 @@ function manyCuts(sizes: readonly number[], bySize: ReadonlyMap<number, Cut[]>, 
       room[i] = Math.max(room[2 * i] ?? 0, room[2 * i + 1] ?? 0);
     }
   }
-  for (const board of boards) board.cost = stock.find((s) => s.room >= board.cost)!.cost;
+  for (const board of boards) board.cost = required(stock.find((s) => s.room >= board.cost)).cost;
   return boards;
 }
 
@@ -244,7 +249,7 @@ export function planStock(input: StockInput): StockPlan {
   // Bound the dense price matrix and search depth independently of model size.
   const r = sizes.length <= 256 && count <= 2048 ? solve(p, counts, input.effort ?? EFFORT) : null;
   const boards = r ? r.plan.map((x): Board => ({
-    cost: stock[x.stock]!.cost,
+    cost: required(stock[x.stock]).cost,
     pieces: x.take.flatMap((n, i) => (bySize.get(sizes[i] ?? 0) ?? []).splice(0, n)),
   })) : manyCuts(sizes, bySize, stock, count);
   const sticks = boards.map(({ cost: own, pieces }): StockStick => {
