@@ -190,7 +190,7 @@ export function gasSizingSpec(model: Pick<ModelState, "elements">, request: Calc
   ];
   if (zoneCount > 0) {
     const zoneDesc = network.zones
-      .map((z, i) => `Zone ${i + 1} (${z.label}, ${pressureLabel(z.inletInWc)} / ${pressureLabel(z.allowableDropInWc)} drop, longest ${Math.round(z.longestFt)} ft, ${Math.round(z.totalMbh)} MBH)`)
+      .map((z, i) => `Zone ${i + 1} (${z.label} / ${pressureLabel(z.allowableDropInWc)} drop, longest ${Math.round(z.longestFt)} ft, ${Math.round(z.totalMbh)} MBH)`)
       .join("; ");
     citations.push({
       section: `Network summary (${zoneCount} pressure zone${zoneCount === 1 ? "" : "s"}, ${segmentCount} segment${segmentCount === 1 ? "" : "s"})`,
@@ -246,7 +246,7 @@ export function gasSizingSpec(model: Pick<ModelState, "elements">, request: Calc
     const utilPct = capCfh && capCfh > 0 ? `${Math.round((zDemandCfh / capCfh) * 1000) / 10}%` : "—";
     const sizeText = drawnIn !== null ? `${nominalLabel(drawnIn)}"` : "—";
     zoneRows.push([
-      `Z${zi + 1}: ${z.label} (${pressureLabel(z.inletInWc)})`,
+      `Z${zi + 1}: ${pressureLabel(z.inletInWc)} — ${z.supplyLabel}`,
       `${zLenFt} ft`,
       `${Math.round(zDemandCfh).toLocaleString("en-US")} CFH`,
       capCfh !== null ? `${capCfh.toLocaleString("en-US")} CFH (${sizeText})` : "—",
