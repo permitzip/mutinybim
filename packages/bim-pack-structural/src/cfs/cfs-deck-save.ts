@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { derivedId, elementsOfKind, levelOf, type BimElement, type Command, type UnitSystem, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { derivedId, elementsOfKind, levelOf, organizationOf, sharedPhases, type BimElement, type Command, type UnitSystem, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { FRAMING_PART_CLASS_ID } from "../classes";
 import { inputDigest } from "../json-parts";
 import { cfsDeckMemberId, cfsDeckOf, type CfsDeckRead } from "./cfs-deck-from-model";
@@ -34,6 +34,10 @@ export function planCfsDeckSave(elements: Elements, set: BimElement, levelId: st
   if (read.settings.drawingOnly) return { ok: false, reason: "This copy shares the drawing only. Save the framing in the owner's model." };
   if (read.duplicateOf) return { ok: false, reason: `${set.id} is a duplicate: ${kind} ${read.hostId} is framed by ${read.duplicateOf}. Save that one, and delete this one.` };
   if (!read.complete) return { ok: false, reason: `The framing of ${kind} ${read.hostId ?? "?"} is incomplete, and is not saved as if it were complete: ${read.findings.filter((f) => f.severity === "error" || f.incomplete).map((f) => f.message).join(" ")}` };
+  const org = organizationOf({ elements, connections: [] });
+  const host = read.hostId && elements[read.hostId];
+  const phases = host && sharedPhases(org, set, host);
+  if (!phases) return { ok: false, reason: `The steel framing ${set.id} and ${kind} ${read.hostId} share no construction phase. Check their creation and demolition phases before saving.` };
   const level = elements[levelId];
   const levelMm = level?.kind === "level" ? level.elevationMm : (levelOf(elements, set)?.elevationMm ?? 0);
   const replaced = savedCfsDeckPartIds(elements, set.id);
@@ -56,7 +60,13 @@ export function planCfsDeckSave(elements: Elements, set: BimElement, levelId: st
     commands.push({ type: "place_part", partId: m.id, typeId, ...(first ? { partType: definition } : {}), levelId, position: p.position, rotationDeg: p.rotationDeg, offsetMm: p.offsetMm, ...(p.mount ? { mount: p.mount } : {}), mark: m.key.slice(0, 40) } as Command);
   }
   const placed = read.members.map((m) => m.id);
-  for (let i = 0; i < placed.length; i += 500) commands.push({ type: "set_element_class", elementIds: placed.slice(i, i + 500), classId: FRAMING_PART_CLASS_ID } as Command);
+  for (let i = 0; i < placed.length; i += 500) {
+    const ids = placed.slice(i, i + 500);
+    commands.push({ type: "set_element_class", elementIds: ids, classId: FRAMING_PART_CLASS_ID } as Command);
+    if (phases.phaseCreated !== org.activePhaseId || phases.phaseDemolished !== null) {
+      commands.push({ type: "set_element_phases", ids, ...phases });
+    }
+  }
   for (const m of read.members) commands.push({ type: "set_element_values", elementIds: [m.id], values: { [CFS_DECK_PART_KEYS.set]: set.id, [CFS_DECK_PART_KEYS.member]: m.key } } as Command);
   commands.push({ type: "set_element_values", elementIds: [set.id], values: cfsDeckSavedValues(kind, { signature: read.signature, count: placed.length }) } as Command);
   return { ok: true, commands, placed, replaced, read };
