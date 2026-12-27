@@ -48,6 +48,7 @@ import {
   asElementId,
   autoDimensionPlan,
   modelAnchor,
+  spotHeightMm,
   anchorInView,
   boxAroundAabb,
   boxForRegion,
@@ -3132,24 +3133,29 @@ export const documents = {
     for (const step of designOptionPairSheetCommands(layout, { sheetId, titles: input.titles, number: input.number })) ctx.edit(step);
     return sheetId;
   },
-  /** Return the project elevation of a native run, fitting or part and optionally label it. */
+  /** Return the project elevation of a native run, fitting, part or the base of a wall, and optionally label it. */
   spotElevation(ctx: ScriptContext, spec: SpotElevationSpec): Measure {
     assertKnownOptions(spec, SPOT_ELEVATION_OPTIONS, "documents.spotElevation");
     const { label } = spec;
     if (label) assertKnownOptions(label, SPOT_LABEL_OPTIONS, "documents.spotElevation label");
     const { elevation, ref, at, viewId } = onWorking(ctx, "documents.spotElevation", model => {
       const el = model.elements[spec.elementId];
-      if (el?.kind !== "run_segment" && el?.kind !== "run_fitting" && el?.kind !== "part") {
-        throw new ScriptRunError("Expected a run segment, fitting or part in the working model.");
+      if (el?.kind !== "run_segment" && el?.kind !== "run_fitting" && el?.kind !== "part" && el?.kind !== "wall") {
+        throw new ScriptRunError("Expected a run segment, fitting, part or wall in the working model.");
       }
-      if (model.elements[el.levelId]?.kind !== "level") throw new ScriptRunError("Spot elevations need the host level. Include levels in reads.");
-      const anchor = spec.anchor ?? (el.kind === "run_segment" ? "mid" : "insertion");
-      if (el.kind !== "run_segment" && anchor !== "insertion") throw new ScriptRunError("Use insertion for a fitting or part.");
+      if (el.kind !== "wall" && model.elements[el.levelId]?.kind !== "level") throw new ScriptRunError("Spot elevations need the host level. Include levels in reads.");
+      const hasLine = el.kind === "run_segment" || el.kind === "wall";
+      const anchor = spec.anchor ?? (hasLine ? "mid" : "insertion");
+      if (!hasLine && anchor !== "insertion") throw new ScriptRunError("Use insertion for a fitting or part.");
       const ref = { elementId: el.id, anchor };
       const point = modelAnchor(model, ref);
       if (!point) throw new ScriptRunError("The spot elevation anchor is unavailable.");
+      // The height the label prints on a plan: a wall's anchor carries none of its own.
+      const height = spotHeightMm(model, ref, point);
+      if (typeof height !== "number") throw new ScriptRunError("Spot elevations need the host level. Include levels in reads.");
       const view = label && viewIn(model, label.view, "Spot elevation view");
-      return { elevation: measure("length", point.z, "mm"), ref, at: view && anchorInView(model, view, ref), viewId: view?.id };
+      if (el.kind === "wall" && (view?.viewType === "section" || view?.viewType === "elevation")) throw new ScriptRunError("A wall's spot elevation can be labeled on a plan or a detail, not in a section or elevation. Label it on a plan.");
+      return { elevation: measure("length", height, "mm"), ref, at: view && anchorInView(model, view, ref), viewId: view?.id };
     });
     if (label && viewId) {
       if (!at) throw new ScriptRunError("The anchor cannot be projected in the requested view.");

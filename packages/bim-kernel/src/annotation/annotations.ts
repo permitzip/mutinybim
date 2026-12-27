@@ -42,10 +42,11 @@ import { outlineAreaMm2, spaceAreaM2, spaceOutlines } from "../spaces/space-geom
 import { designOccupants } from "../spaces/space-use";
 import { ceilingHeightAtPoint, ceilingHeightText } from "../ceilings/read";
 import { columnVerticalSpan } from "../placement/top-tie";
+import { wallSpan } from "../placement/wall-span";
 import { partTagOutline, type PlanOutline } from "../drawing/part-outline";
 import { verticalRunDirection } from "../routing/run-direction";
 import { parseLinkedElementKey } from "../reference-geometry/index-geometry";
-import { linkedAnchorInSection, linkedAnchorItem, linkedAnchorPoint, missingLinkedAnchorWords } from "../reference-geometry/linked-anchors";
+import { linkedAnchorInSection, linkedAnchorItem, linkedAnchorPoint, linkedHeightMm, missingLinkedAnchorWords } from "../reference-geometry/linked-anchors";
 import { ELEMENT_ID_MAX_LENGTH } from "../ids";
 import { cropIsOn, GRID_MARGIN_MM, viewCrop } from "../view-extents";
 import { seenCut } from "../section-cut";
@@ -585,6 +586,26 @@ export function modelAnchor(model: Pick<ModelState, "elements">, ref: AnchorRef)
 }
 
 /**
+ * The height (project mm) a spot on a plan or a detail prints for the element it is tied to: a wall's base at that point,
+ * a linked element's own height, else its anchor's. Null when that element has no known height. Undefined when only the
+ * ground can say: the element is gone, or an add-on's record of it carries no height.
+ */
+export function spotHeightMm(model: Pick<ModelState, "elements">, ref: AnchorRef, at: Vec2): number | null | undefined {
+  if (parseLinkedElementKey(ref.elementId)) {
+    const linked = linkedAnchorItem(ref.elementId);
+    return linked?.kind === "item" ? linkedHeightMm(linked.item) : null;
+  }
+  const el = model.elements[ref.elementId];
+  const anchor = modelAnchor(model, ref);
+  if (!el || !anchor || anchor.assumedZ) return undefined;
+  if (el.kind === "grid") return null;
+  if (el.kind !== "wall") return anchor.z;
+  const placed = el.placement?.kind === "line" ? model.elements[el.placement.levelId] : undefined;
+  const level = placed?.kind === "level" ? placed : viewModelLevel(model, el.partition?.level);
+  return level ? level.elevationMm + wallSpan(el, at).base : null;
+}
+
+/**
  * Can this end follow that point in principle? Room outlines can be incomplete, and a valid
  * target can be outside today's view cut. Drawing items use the actual resolver because
  * center, mid and end ignore the point index while the other anchors require it.
@@ -1037,22 +1058,23 @@ export function dimensionValues(model: Pick<ModelState, "elements">, view: ViewE
     }
     case "spot_elevation": {
       const ref = spec.refs?.[0];
-      const tied = ref ? modelAnchor(model, ref) : null;
-      const z = tied?.z;
-      const upright = view?.viewType === "section" || view?.viewType === "elevation";
-      // Off that element (a cut moved past its room), the arrow is only where it last pointed.
-      if (tied && upright && orphaned.includes(0)) return [];
-      if (tied && !tied.assumedZ) return [tied.z];
-      // Only a plan's points are places on the ground. A section's or an elevation's second number is already the height, and a detail has none.
-      if (upright) return [p0.y];
-      if (view?.viewType === "detail") return z !== undefined ? [z] : [];
+      if (view?.viewType === "section" || view?.viewType === "elevation") {
+        const tied = ref ? modelAnchor(model, ref) : null;
+        // Off that element (a cut moved past its room), the arrow is only where it last pointed.
+        if (tied && orphaned.includes(0)) return [];
+        // Otherwise the second number of a point here is already the height.
+        return [tied && !tied.assumedZ ? tied.z : p0.y];
+      }
+      const height = ref ? spotHeightMm(model, ref, p0) : undefined;
+      if (height !== undefined) return height === null ? [] : [height];
+      // Only a plan's points are places on the ground.
+      if (view?.viewType === "detail") return [];
       const surfaceId = ref?.elementId;
       const sample =
         (surfaceId ? querySurfaceElevation(model.elements, p0.x, p0.y, { elementId: surfaceId as ElementId, includeSlope: false }) : null)
         ?? querySurfaceElevation(model.elements, p0.x, p0.y, { filter: (el) => (el as { role?: unknown }).role === "proposed", includeSlope: false })
         ?? querySurfaceElevation(model.elements, p0.x, p0.y, { includeSlope: false });
-      if (sample) return [sample.elevationMm];
-      return z !== undefined ? [z] : [];
+      return sample ? [sample.elevationMm] : [];
     }
     case "spot_coordinate": {
       if (view?.viewType !== "section" && view?.viewType !== "elevation" && view?.viewType !== "detail") return [p0.x, p0.y];

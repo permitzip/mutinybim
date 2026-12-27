@@ -11,6 +11,7 @@ import {
   lowerForOlderPeer,
   lowerPipeJointForOlderPeer,
   lowerWalkBehindForOlderPeer,
+  lowerWalkWearForOlderPeer,
   partTypeProtocolFeatures,
   PIPES_ADDON_PRODUCTS_FEATURE,
   serverOnlyCommandRefusal,
@@ -447,6 +448,11 @@ export class SyncHub {
   /** Whether the building guests have now is drawn from this mesh file, so their page may ask for it. */
   namedForGuests(digest: string): Promise<boolean> {
     return this.guests.copies.names(digest);
+  }
+
+  /** Whether a walk of the building guests have now dresses somebody as this, so their page may ask the host for it. */
+  wornForGuests(typeId: string): Promise<boolean> {
+    return this.guests.copies.wears(typeId);
   }
 
   /** The link is over: everyone it let in is out of the walk and the meeting, and their copy goes. */
@@ -1426,10 +1432,12 @@ export class SyncHub {
   private optionalFieldLowering(connectionId: string): ((el: BimElement) => BimElement) | null {
     const peer = this.peers.get(connectionId);
     const behind = !peerHas(peer, PROTOCOL_FEATURES.viewsWalkBehind);
+    const wear = !peerHas(peer, PROTOCOL_FEATURES.viewsWalkWear);
     const status = !peerHas(peer, PROTOCOL_FEATURES.constructionInstallStatus);
-    if (!behind && !status) return null;
+    if (!behind && !wear && !status) return null;
     return (el) => {
-      const view = behind ? lowerWalkBehindForOlderPeer(el) : el;
+      const own = behind ? lowerWalkBehindForOlderPeer(el) : el;
+      const view = wear ? lowerWalkWearForOlderPeer(own) : own;
       return status ? withInstallRecord(view, null) : view;
     };
   }
