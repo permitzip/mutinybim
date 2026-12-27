@@ -132,8 +132,16 @@ it("prints two routed returns over the air handler on separate clear rows", () =
   const m = dualReturnModel();
   const d = drawn(m);
   expect(d.lines).toEqual(["D-a → AHU 450 CFM", "D-b → AHU 320 CFM"]);
+  const unit = (graph: typeof d.graph) => graph.roots.find((n) => n.name === "AHU")?.lines.map((line) => line.text);
+  expect(unit(d.graph)).toContain("770 CFM");
+  expect(unit(hvacSystemSchematicGraph(m.elements, { hidden: ["air-a"] }))).toContain("320 CFM");
   const labels = wordsOf(d.items.filter(i => i.nodeId?.startsWith("piece:")));
   expect(labels.map(w => w.text).sort()).toEqual(["RA · 320 CFM", "RA · 450 CFM"]);
   expect({ struck: struck(d), doubled: doubled(d), words: crowdedWords(d) }).toEqual({ struck: [], doubled: [], words: [] });
   expect(sheetProof(m, "s").findings).toEqual([]);
+});
+
+it("counts shared trunks once and keeps supply and return separate", () => {
+  const d = drawn(airPathModel({ diffusers: 4, returns: 2, link: true }));
+  expect(d.graph.roots.find((r) => r.name === "RTU-1")?.lines.map((l) => l.text)).toContain("1,600 CFM");
 });

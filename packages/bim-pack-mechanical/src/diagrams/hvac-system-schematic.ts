@@ -533,6 +533,9 @@ export function hvacSystemSchematicGraph(elements: Elements, hints: DiagramHints
   const partIds = new Set<ElementId>();
   const liveCfmByPart = new Map<ElementId, number>();
   const liveGpmByPart = new Map<ElementId, number>();
+  // Several leaf paths can share a trunk. Count each equipment port once,
+  // adding parallel trunks of one service without adding supply to return.
+  const airTrunks = new Map<ElementId, Map<string, Map<string, number>>>();
 
   const bumpFlow = (map: Map<ElementId, number>, id: ElementId, val: number) => {
     if (val > 0) map.set(id, Math.max(map.get(id) ?? 0, val));
@@ -596,7 +599,12 @@ export function hvacSystemSchematicGraph(elements: Elements, hints: DiagramHints
     disc.edges.forEach((re, idx) => {
       if (hidden.has(re.fromPartId) || hidden.has(re.toPartId)) return;
       if (isAir) {
-        bumpFlow(liveCfmByPart, re.rootPartId, re.rootFlow);
+        let streams = airTrunks.get(re.rootPartId);
+        if (!streams) airTrunks.set(re.rootPartId, (streams = new Map<string, Map<string, number>>()));
+        let ports = streams.get(sys.systemKind);
+        if (!ports) streams.set(sys.systemKind, (ports = new Map<string, number>()));
+        const port = re.rootPartId === re.fromPartId ? re.fromPortId : re.toPortId;
+        ports.set(port, Math.max(ports.get(port) ?? 0, re.rootFlow));
         bumpFlow(liveCfmByPart, re.leafPartId, re.flow);
       } else {
         bumpFlow(liveGpmByPart, re.rootPartId, re.rootFlow);
@@ -656,6 +664,14 @@ export function hvacSystemSchematicGraph(elements: Elements, hints: DiagramHints
         children: [],
         role: "terminal",
       });
+    }
+  }
+
+  for (const [id, streams] of airTrunks) {
+    for (const ports of streams.values()) {
+      let total = 0;
+      for (const cfm of ports.values()) total += cfm;
+      bumpFlow(liveCfmByPart, id, total);
     }
   }
 
