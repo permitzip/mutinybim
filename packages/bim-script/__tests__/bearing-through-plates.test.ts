@@ -255,6 +255,12 @@ describe.each(ENDS)("what carries the plate under a rafter end %s", (_, y, gap, 
     expect(says("RF-1")).toEqual([expect.stringContaining("warning struct.beam_end_unsupported")]);
   });
 
+  it("keeps the warning when two nearby studs leave the load path unresolved", async () => {
+    const { says, carriedBy } = await frame((ctx, l) => { plateOn(ctx, l, [[33, 0, "A"], [39, 0, "B"]]); rafter(ctx, l); });
+    expect(carriedBy("RF-1")).toBeNull();
+    expect(says("RF-1")).toEqual([expect.stringContaining("warning struct.beam_end_unsupported")]);
+  });
+
   it("still counts a stud just beside the end when the stud on the other side is another structure's", async () => {
     const { says, carriedBy } = await frame((ctx, l) => { plateOn(ctx, l, [[33, 0, "A"], [44, 0, "B"]]); rafter(ctx, l); });
     expect(carriedBy("RF-1")).toBe("ST-33");
