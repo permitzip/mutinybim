@@ -78,6 +78,8 @@ describe("Showcase M-212: rooftop equipment and the modeled footprint", () => {
     const { scene } = buildViewScene(m, ROOFTOP_FOOTPRINT_VIEW);
     const texts = scene.primitives.flatMap((p) => (p.kind === "text" ? [p.text] : []));
     for (const mark of ["M212-1", "M212-2", "M212-3", "M212-4", "M212-5"]) expect(texts.some((t) => t.includes(mark))).toBe(true);
+    // The trim and the light print their own mark, once.
+    for (const mark of ["M212-4", "M212-5"]) expect(texts.filter((t) => t === mark)).toHaveLength(1);
     expect(validateModel(m).filter((i) => i.elementIds?.some((id) => rooftopIds.has(id)))).toEqual([]);
   });
 
