@@ -17,6 +17,11 @@ describe("orthogonalPaths", () => {
     expect(orthogonalPaths(base)).toEqual({ paths: [{ points: [base.start, base.end], lengthMm: 6000, bends: 0 }], exhausted: true });
   });
 
+  it("bounds large imported outlines before discarding distant obstacles", () => {
+    const far = Array<Vec2>(160_000).fill({ x: 100_000, y: 200_000 });
+    expect(orthogonalPaths({ ...base, obstacles: [{ outline: far }, column] })).toEqual(orthogonalPaths({ ...base, obstacles: [column] }));
+  });
+
   it("goes both ways round an outline, shortest first, keeping its distance", () => {
     const { paths } = orthogonalPaths({ ...base, obstacles: [column] });
     expect(paths.map((p) => p.bends)).toEqual([4, 4]);
@@ -27,6 +32,19 @@ describe("orthogonalPaths", () => {
     // Every place to turn off gives the same length. It turns as near the outline as its bends allow, not at the start.
     for (const { points } of paths) expect([points[1]?.x, points[4]?.x]).toEqual([2650, 3350]);
     for (const { points } of paths) points.slice(1).forEach((p, i) => expect(segmentOutlineDistance(points[i]!, p, column.outline)).toBeGreaterThanOrEqual(99.9));
+  });
+
+  it("reserves a real straight after both bends have taken their share", () => {
+    const { paths } = orthogonalPaths({ ...base, obstacles: [column], minStraightMm: 125 });
+    expect(paths).toHaveLength(2);
+    for (const path of paths) {
+      const points = path.points;
+      for (let i = 1; i < points.length; i++) {
+        const a = points[i - 1]!, b = points[i]!;
+        const turns = Number(i > 1) + Number(i < points.length - 1);
+        expect(Math.hypot(a.x - b.x, a.y - b.y) - turns * base.bendRadiusMm).toBeGreaterThanOrEqual(125 - 1e-6);
+      }
+    }
   });
 
   it("finds none past a wall across the region, or with too few bends", () => {

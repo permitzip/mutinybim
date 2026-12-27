@@ -3,7 +3,7 @@ import type { BimElement } from "@permitzip/bim-kernel";
 import type { PackParameterSet } from "@permitzip/bim-pack/runtime";
 import { z } from "zod";
 import { lumberOf } from "../wood-framing/wall-framing-members";
-import { sawnStock, memberStock } from "../wood-floor/floor-framing-settings";
+import { memberStock, sawnStock } from "../wood-floor/floor-framing-settings";
 import type { RoofRafterOverride, RoofStock, RoofTieInput } from "./roof-framing-members";
 
 /**
