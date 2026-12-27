@@ -1,4 +1,5 @@
 import { faultCurrentKA, interruptingRatingA } from "../calc/fault-current";
+import { equipmentRole } from "../connections/equipment-role";
 import { hasIncompleteLoad } from "../connections/engine";
 import { electricalLinkDesign, linkConstruction } from "../catalog/feeder-types";
 import { linkServing, serviceLinkName, paperLengthText, type ConductorSet, type ServiceLink, formatParam, paramValue, type BimElement, type ElementId, type ParamValue, type PartInstance, type PartTypeElement, formatFieldTemplateAt, type FieldOptions, type FieldPathInfo, type FieldResolverDef, type FieldScalar, type ResolvedField } from "@permitzip/bim-kernel";
@@ -277,6 +278,22 @@ function supplyField(elements: Elements, part: PartInstance, rest: string): Fiel
 
 // ------------------------------------------------------------------ a part's own fields
 
+/** Print only recorded data when a switchboard cannot be used for circuit design.
+ * A written system label already prints through the ordinary parameter fallback. */
+function switchboardNameplate(elements: Elements, part: PartInstance, path: "voltage_system" | "phases_wires"): string | null {
+  const type = typeOf(elements, part);
+  if (type?.definition.category !== "electrical_equipment") return null;
+  const symbol = rawText(elements, part, "one_line_kind")?.toLowerCase();
+  if (symbol !== "switchboard" && symbol !== "switchgear" && equipmentRole(part, type) !== "switchboard") return null;
+  if (rawText(elements, part, "voltage_system")) return null;
+  const volts = rawParam(elements, part, "voltage");
+  if (typeof volts !== "number" || volts <= 0) return null;
+  if (path === "voltage_system") return `${volts}V`;
+  const phases = rawText(elements, part, "phases");
+  const wires = rawText(elements, part, "wires");
+  return phases === "3" && wires === "3" ? "3PH 3W" : null;
+}
+
 /** Own fields every client shares; a path here means the same thing on a schedule, a tag and the one-line. */
 function ownDistributionField(elements: Elements, part: PartInstance, info: DistributionInfo | null, path: string): FieldScalar | undefined {
   switch (path) {
@@ -291,7 +308,7 @@ function ownDistributionField(elements: Elements, part: PartInstance, info: Dist
       if (!info || info.kind === "transformer") return null;
       return info.mainA !== null ? `${num(info.mainA)}A MCB` : "MLO";
     case "voltage_system":
-      return info ? voltageSystemText(info.system) : null;
+      return info ? voltageSystemText(info.system) : switchboardNameplate(elements, part, path);
     case "voltage":
       return info ? info.system.lineToLine : null;
     case "phases":
@@ -299,7 +316,7 @@ function ownDistributionField(elements: Elements, part: PartInstance, info: Dist
     case "wires":
       return info ? info.system.wires : null;
     case "phases_wires":
-      return info ? phasesWiresText(info.system) : null;
+      return info ? phasesWiresText(info.system) : switchboardNameplate(elements, part, path);
     case "primary_system":
       return info?.kind === "transformer" ? `${voltageSystemText(info.supply)}${info.supply.lineToNeutral === null && info.supply.phases === 3 ? " Δ" : ""}` : null;
     case "secondary_system":
