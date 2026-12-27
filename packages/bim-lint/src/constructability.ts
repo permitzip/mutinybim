@@ -128,7 +128,7 @@ export function constructabilityOptionsProblem(model: Pick<ModelState, "elements
   if (categories !== undefined) {
     if (!Array.isArray(categories)) return `categories is a list of ${CONSTRUCTABILITY_CATEGORIES.map((c) => `"${c}"`).join(", ")}.`;
     if (categories.length === 0) return "categories is empty: name at least one category, or leave categories out for all.";
-    for (const bad of categories) if (!CATEGORY_RANK.has(bad)) return `"${String(bad)}" is not a category. Use ${CONSTRUCTABILITY_CATEGORIES.map((c) => `"${c}"`).join(", ")}.`;
+    for (const bad of categories) if (typeof bad !== "string" || !CATEGORY_RANK.has(bad)) return `"${String(bad)}" is not a category. Use ${CONSTRUCTABILITY_CATEGORIES.map((c) => `"${c}"`).join(", ")}.`;
   }
   if (minSeverity !== undefined && (typeof minSeverity !== "string" || !Object.prototype.hasOwnProperty.call(SEVERITY_RANK, minSeverity))) return `minSeverity is "error", "warning" or "info"; "${String(minSeverity)}" was given.`;
   if (maxFindings !== undefined && (typeof maxFindings !== "number" || !Number.isInteger(maxFindings) || maxFindings < 0 || maxFindings > CONSTRUCTABILITY_MAX_LIST)) {
@@ -162,7 +162,8 @@ registerRevisionCarry("lint.constructability", (from, to, changed) => {
   indexes.set(to, { ...current, changed: [...current.changed, ...changed] });
 });
 
-const memo = new WeakMap<ModelState, Map<string, { readonly packs: PackSet; readonly epoch: string; readonly review: ConstructabilityReview }>>();
+type CachedReview = { readonly packs: PackSet; readonly epoch: string; readonly review: ConstructabilityReview };
+const memo = new WeakMap<ModelState, Map<string, CachedReview>>();
 
 /**
  * Run the constructability rule set over `model` and group its findings.
@@ -196,7 +197,10 @@ function scopedReview(model: ModelState, options: ConstructabilityOptions): Cons
   const review = reviewOf(model, options, engine);
   if (key !== null) {
     let byKey = memo.get(model);
-    if (!byKey) memo.set(model, (byKey = new Map()));
+    if (!byKey) {
+      byKey = new Map<string, CachedReview>();
+      memo.set(model, byKey);
+    }
     const oldest = byKey.size >= 8 ? byKey.keys().next().value : undefined;
     if (oldest !== undefined) byKey.delete(oldest);
     byKey.set(key, { packs, epoch, review });
