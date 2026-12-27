@@ -221,6 +221,7 @@ import { showcaseWinterSheet, showcaseWinterViews } from "./showcase-winter-site
 import { showcaseSiteVehiclesSheet } from "./showcase-site-vehicles";
 import { showcaseSkinsSheet, withSkinFiles } from "./showcase-skins";
 import { EXCLUDE_WALK_GAME, showcaseWalkGameSheet } from "./showcase-walk-game";
+import { showcaseDoorHardwareSheet } from "./showcase-door-hardware";
 import { showcaseMovesSheet } from "./showcase-moves";
 import { showcaseCarrySheet } from "./showcase-carry";
 import { showcaseServiceSheet } from "./showcase-service";
@@ -295,6 +296,7 @@ import { showcaseLinkedPropertiesAdviceSheet } from "./showcase-linked-propertie
 import { showcaseLayoutPointsSheet } from "./showcase-layout-points";
 import { showcaseFocusedLayout } from "./showcase-focused-layout";
 import { showcaseLinkedStairsSheet } from "./showcase-linked-stairs";
+import { showcaseIfcChosenSheet } from "./showcase-ifc-chosen";
 import { showcaseIfcMeshParts, showcaseIfcMeshSheet } from "./showcase-ifc-mesh";
 import { showcasePathOfTravel, showcaseStudioBase } from "./showcase-path-of-travel";
 import { showcaseTurningSpace } from "./showcase-turning-space";
@@ -397,7 +399,7 @@ import { CLEANOUT_SYSTEMS, CLEANOUT_VENT_SYSTEM, showcaseCleanoutProposal, showc
 import { showcaseUtilityDemandSheet, showcaseUtilityDemandTemplates } from "./showcase-utility-demand";
 import { showcaseFixtureTagsSheet } from "./showcase-fixture-tags";
 import { showcasePipeIsoSheet } from "./showcase-pipe-iso";
-import { DOOR_CLEARANCE_SYSTEM, showcaseDoorClearance, showcaseDoorClearanceSheet } from "./showcase-door-clearance";
+import { DOOR_CLEARANCE_GROUP, DOOR_CLEARANCE_SYSTEM, showcaseDoorClearance, showcaseDoorClearanceSheet } from "./showcase-door-clearance";
 import { ROOFTOP_FOOTPRINT_IDS, showcaseRooftopFootprint, showcaseRooftopFootprintSheet } from "./showcase-rooftop-footprint";
 import { ROOF_OPENINGS_SYSTEMS, showcaseRoofEdgesNote, showcaseRoofOpenings, showcaseRoofOpeningsSheet } from "./showcase-roof-openings";
 import { RISK_REPORT_SYSTEMS, showcaseRiskReport, showcaseRiskReportSheet } from "./showcase-risk-report";
@@ -4404,6 +4406,7 @@ function buildShowcase(modelId: string): ModelState {
                 ...EXCLUDE_FRAMING_STUDIES.value,
                 DOUBLE_TEE_TROUGH_GROUP,
                 EXCLUDE_FOUNDATION_ANCHORS.value,
+                DOOR_CLEARANCE_GROUP,
                 RING_GRID_GROUP,
                 EXCLUDE_ANCHORAGE.value,
                 FOUNDATION_TYPES_GROUP,
@@ -8863,6 +8866,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseDiggerSheet());
   // G-454: a hangar door, a counterweight bridge, a gantry crane and a jib crane to walk up to and work.
   m = runCmds(m, showcaseBigMoversSheet());
+  // G-455: a door whose mortise lock, bolt and closer work, and its lock four times size with the works in view.
+  m = runCmds(m, showcaseDoorHardwareSheet());
   // G-456: crates to lift with a forklift, and a gate it passes empty and not with the long one on.
   m = runCmds(m, showcaseCarrySheet());
   // G-457: two circuit boards in their boxes, one turned around, and how far each plug lands from its opening.
@@ -9966,6 +9971,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseScanToWallsSheet());
   // Sheet G-924 (#1933): a linked stair's code check at each stage: linked, brought in, and the link updated after that.
   m = runCmds(m, showcaseLinkedStairsSheet(m));
+  // Sheet G-926: an IFC file of chosen slabs and run segments, one per campus building, written by the campus-ifc example.
+  m = runCmds(m, showcaseIfcChosenSheet());
   // Sheet G-914: a wall and a slab from an IFC file whose openings nothing fills, landed as the importer lands them:
   // the wall's openings are its own, the slab's are holes in it.
   m = showcaseIfcHoles(m);
