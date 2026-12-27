@@ -325,6 +325,7 @@ function mergeOf(sides: MergeSides, snapshot: ApprovalSnapshot, held: {
     addonsInSettings: settingsMerged.nextSettings ? addonsPinnedBy(mainSettings, settingsMerged.nextSettings) : [],
   }));
   const notDeleted = recordsNotDeleted({ base: since.base, target: read(atMain), source: read(atBranch), changedOnSource: onBranch, settled: since.settled });
+  const left = new Set(notDeleted.map((r) => r.elementId));
   return {
     preview: {
       branchId: sides.branch.branchId,
@@ -337,7 +338,8 @@ function mergeOf(sides: MergeSides, snapshot: ApprovalSnapshot, held: {
       conflicts: allConflicts,
       ...(notDeleted.length > 0 ? { notDeleted } : {}),
       ...(through?.cutShort ? { checkCutShort: true } : {}),
-      alreadyOnMain: merged.alreadyOnMain.length + settingsMerged.alreadyOnMainKeys.length,
+      // One listed as not deleted is not "already there": the two sides differ on it.
+      alreadyOnMain: merged.alreadyOnMain.filter((id) => !left.has(id)).length + settingsMerged.alreadyOnMainKeys.length,
       ...(settingsMerged.changedKeys.length > 0
         ? {
             settingsChange: {

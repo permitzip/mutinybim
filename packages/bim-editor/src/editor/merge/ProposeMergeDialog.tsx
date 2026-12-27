@@ -359,7 +359,7 @@ export function ProposeMergeDialog({ open, onOpenChange, model, projectId, branc
                         : `${p.elementIds.length} ${p.elementIds.length === 1 ? 'change' : 'changes'}`}
                     </span>
                     {view ? <Badge variant={view.waiting === null ? 'secondary' : 'outline'}>{view.waiting === null ? 'Approved' : view.waiting}</Badge> : null}
-                    {model && !liveMoved && !isSettings && !comparing && <MergeItems model={model} ids={p.elementIds} parent={parent ?? undefined} />}
+                    {model && !liveMoved && !isSettings && !comparing && <MergeItems model={model} ids={p.elementIds} parent={parent ?? undefined} atBranchHead />}
                     {view?.approvers.filter(a => a.state === 'declined' && a.note).map(a => (
                       <p key={a.responsibilityId ?? 'lead'} className="basis-full text-sm [overflow-wrap:anywhere]">{a.label} requested changes. {a.note}</p>
                     ))}

@@ -112,7 +112,7 @@ describe("merging X into Main", () => {
     await p.ask(x, a, { includeIds: ["101"] });
     await p.toMain(a);
     await p.send(x.at, remove("101", "102"));
-    expect(await p.shown(x)).toMatchObject({ parts: [], conflicts: [], notDeleted: [{ elementId: "101", name: "Office" }] });
+    expect(await p.shown(x)).toMatchObject({ parts: [], conflicts: [], alreadyOnMain: 0, notDeleted: [{ elementId: "101", name: "Office" }] });
   });
 
   it("follows eight branches, then says the check was cut short", async () => {
