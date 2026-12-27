@@ -9,8 +9,9 @@
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
-import { DEFAULT_SETTINGS, asRevision, type ModelState } from "@permitzip/bim-kernel";
-import { CREATE_FEATURE_LINE, evaluateFeatureLineExchange, type FeatureLineExchangeResult } from "@permitzip/bim-pack-civil";
+import { DEFAULT_SETTINGS, asElementId, asRevision, type ModelState } from "@permitzip/bim-kernel";
+import { CREATE_FEATURE_LINE, evaluateFeatureLineExchange, gradingSurfaceRecord, type FeatureLineExchangeResult } from "@permitzip/bim-pack-civil";
+import { qty } from "@permitzip/bim-units";
 import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { apply } from "../src/import/geometry";
 import { danglingReferences, exportIfc, GeometryReader, importIfc, lengthScale, readStep, type StepToken } from "../src";
@@ -122,6 +123,37 @@ it("writes lines with an unstated height or no length without a curve, warns, an
     missing: 'Point 2 is set on surface "absent-surface", which is missing or does not reach that point.',
     "no-height": "Point 2 has no stated height. Give it an elevation, a grade from the point before, or a surface.",
   });
+});
+
+it("omits the curve while the referenced grading surface is marked deleted and recovers on restore", () => {
+  const m = twoLevels("feature-surface-liveness");
+  const id = asElementId("grade");
+  m.ok({ type: CREATE_FEATURE_LINE, id: "ditch", levelId: "L2", role: "swale", name: "Ditch", vertices: [
+    { xMm: 0, yMm: 0, elevationMm: 5100 },
+    { xMm: 500, yMm: 500, relativeToSurfaceId: id, offsetMm: 20, elevationMm: 9999 },
+  ] });
+  const surface = gradingSurfaceRecord(id, {
+    id, name: "Grade", role: "existing", linearUnit: "mm", sourceLinearUnit: "millimeter",
+    points: ([[0, 0], [2000, 0], [0, 2000]] as const).map(([x, y], i) => ({
+      id: String(i), easting: qty("length", x, "mm"), northing: qty("length", y, "mm"), elevation: qty("length", 5000, "mm"),
+    })),
+    faces: [{ a: 0, b: 1, c: 2 }],
+  }, { levelId: "L2", levelName: "Level 2" });
+  const points = [{ x: 0, y: 0, z: 5100 }, { x: 500, y: 500, z: 5020 }];
+  for (const deleted of [false, true, false]) {
+    const record = { ...surface, deleted };
+    const model: ModelState = { ...m.head, elements: { ...m.head.elements, [id]: record } };
+    const read = exchange(model, ["ditch"]);
+    const file = reopened(model);
+    if (deleted) {
+      expect(read.lines[0]).toMatchObject({ curve: false, reason: expect.stringContaining('Point 2 is set on surface "grade"') });
+      expect(file.entity("ditch").args[6]).toEqual({ kind: "null" });
+      expect(file.out.report.warnings).toContainEqual(expect.stringContaining("ditch: no valid 3D path"));
+    } else {
+      expect(read.lines[0]).toMatchObject({ curve: true, pointsMm: points });
+      expect(file.points("ditch", "Ditch")).toEqual(points);
+    }
+  }
 });
 
 it("reads every case the exchange read must decide: omitted, empty, unknown, wrong kind and partial reads", () => {

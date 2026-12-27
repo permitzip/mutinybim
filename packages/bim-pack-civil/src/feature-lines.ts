@@ -375,15 +375,14 @@ function sampleElevationFromModel(
   xMm: number,
   yMm: number,
 ): number | null {
-  if (!elements) return null;
+  const el = elements?.[surfaceId];
+  if (!elements || !isLiveElement(el)) return null;
   const viaKernel = querySurfaceElevation(elements, xMm, yMm, {
     elementId: asElementId(surfaceId),
     includeSlope: false,
   });
   if (viaKernel) return viaKernel.elevationMm;
   // Direct fallback when called outside an active PackSet scope.
-  const el = elements[surfaceId];
-  if (!el) return null;
   const evaluator = gradingSurfaceQuery(el);
   return evaluator ? evaluator.elevationAt(xMm, yMm) : null;
 }
