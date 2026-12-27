@@ -104,6 +104,10 @@ it("checks existing logical ends when moving or retyping to a named water outlet
     ...link, sourceId: "planned", members: [{ elementId: "second", connector }],
   });
   const retype = { type: "set_part_type" as const, typeId: "example.heater", partIds: ["planned"] };
+  const custom = edit(planned, {
+    ...link, sourceId: "planned", adapter: "test.signal", members: [{ elementId: "second", connector: "signal" }],
+  });
+  expect(edit(custom, retype).elements.branch).toMatchObject({ source: { port: "water" }, members: [{ connector: "signal" }] });
   const move = { type: "edit_service_link" as const, linkId: "branch", sourceId: "heater" };
   for (const cmd of [move, retype]) {
     expect(apply(serve("not-an-inlet"), cmd).ok).toBe(false);
