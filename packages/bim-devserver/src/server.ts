@@ -36,7 +36,7 @@ import { WebSocketServer } from "ws";
 import { asRevision, branchModelId, buildSheetScene, buildSheetSceneFor, definitionTypes, demoSheetDefinition, documentIndex, elementValues, exampleRooftopUnit, executeCommand, isBranchId, isPartialApplySelection, parseBranchModelId, PICTURE_LIMITS, type Command, type DrawingItem, type ModelState, type RunSegment } from "@permitzip/bim-kernel";
 import { createDemoModel, createPlacedDemoModel } from "@permitzip/bim-pack-mechanical/seed";
 import { captureSnapshot, issueFromSnapshot, renderSheetPdf } from "@permitzip/bim-sheets";
-import { InMemoryBranchHost, kernelScheduleEvaluator, type SyncHub } from "@permitzip/bim-sync";
+import { InMemoryBranchHost, kernelScheduleEvaluator, presenceSender, type SyncHub } from "@permitzip/bim-sync";
 import { readRequestBody } from "./request-body";
 import { LocalMerges, proposeLocalBranch } from "./local-merges";
 import { seedShowcaseCopies } from "./showcase-copies";
@@ -748,8 +748,8 @@ async function main() {
   });
 
   const wss = new WebSocketServer({ server, path: "/sync", maxPayload: 8 * 1024 * 1024 });
-  wss.on("connection", (socket) => {
-    const conn = { id: randomUUID(), send: (data: string) => socket.send(data) };
+  wss.on("connection", (socket, request) => {
+    const conn = { id: randomUUID(), send: presenceSender(socket, request.socket), yieldAfterWalkJoin: true };
     // One address serves Main and every branch (as the model server does): the first hello names the model.
     let joined: SyncHub | null = null;
     let queue: Promise<void> = Promise.resolve();

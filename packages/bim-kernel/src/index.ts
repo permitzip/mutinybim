@@ -60,6 +60,7 @@ export * from "./warm";
 export * from "./reference";
 export * from "./reference-display";
 export * from "./drawing/sheet";
+export { rectangleLinework, type LineworkRectangle, type FlatLineworkSegment } from "./drawing/rectangle-linework";
 export * from "./drawing/svg";
 export * from "./documents";
 export * from "./section-cut";
@@ -82,6 +83,7 @@ export { hasPartPlanSymbol } from "./drawing/part-outline";
 export { reachesPlanBox, type PlanBox } from "./drawing/plan-bounds";
 export { liftTextOverColour, overlayLabelWriter } from "./drawing/text-over-colour";
 export * from "./drawing/sheet-proof";
+export * from "./drawing/printed-items";
 export * from "./drawing/print-hash";
 export { STANDARD_SHEET_CAP_RATIO, sheetTextFamily, usesCourier } from "./drawing/printed-text";
 export * from "./drawing/title-block-definition";
@@ -148,10 +150,11 @@ export * from "./routing/fitting-commands";
 export * from "./selection-scopes";
 export * from "./routing/stretch-commands";
 export * from "./routing/route-angles";
+export * from "./routing/orthogonal-paths";
 export * from "./routing/pipe/turn-angles";
 export * from "./routing/fitting-follow";
 export * from "./routing/pipe/specs";
-export { inchesOfDn, nominalDn, nominalDnText } from "./routing/pipe/nominal-size";
+export { inchesOfDn, nominalDn, nominalDnText, nominalPipeInches } from "./routing/pipe/nominal-size";
 export { BUILTIN_PIPE_MATERIAL_CODES, pipeMaterialOf, pipeMaterialShortCode } from "./routing/pipe/material-rows";
 export * from "./routing/pipe/design";
 export * from "./routing/pipe/sizing-core";
@@ -162,6 +165,7 @@ export * from "./routing/pipe/run-checks";
 export * from "./routing/system-label";
 export * from "./routing/pipe/commands";
 export * from "./routing/system-graphics";
+export * from "./routing/set-system-graphics";
 export * from "./annotation/rich-text";
 export * from "./annotation/text-patch";
 export * from "./annotation/text-layout";
@@ -330,6 +334,7 @@ export * from "./spaces/boundaries/point";
 export * from "./spaces/nesting";
 export * from "./spaces/separators";
 export * from "./spaces/boundary-facts";
+export * from "./spaces/similar-spaces";
 export * from "./export/ifc-relation-point";
 export * from "./connections/connector-faces";
 export * from "./catalog/connection-field-point";
@@ -393,6 +398,8 @@ export { lineEndCommandSchemas, isLineEndCommand, type LineEndCommand } from "./
 export { joinedEndFollowers, carryJoinedEndsOfReshape } from "./joins/carry";
 // Shared material definitions (`kernel.material` v1): 2D plan/section poché and 3D appearance.
 export * from "./materials";
+export * from "./materials/surface";
+export { wallExteriorSide } from "./materials/wall-side";
 export { drawingCommand, drawOnPart, finishPainting, ownTypeName, paintRoom, partFinish, partFinishes, strokeMark, type DrawnFor, type PaintBrush, type PartDrawing } from "./materials/draw-on-part";
 export { PICTURE_LIMITS, readPictureFile, type PictureFile, type PictureMime } from "./picture-bytes";
 // Sheet review markups: non-printing felt-tip marker & highlighter ink on sheets (`documents:sheet_markups`).
@@ -489,6 +496,7 @@ export * from "./spatial-occlusion";
 export * from "./sightline";
 // Paths of travel across a level: the bodies in a height band, and routes past them checked exactly.
 export * from "./circulation";
+export { kindBodyBox, kindHasBody } from "./drawing/solids";
 // Active model-level jurisdiction & code_of_record.<domain> determination reader.
 export { readActiveCodeAdoptions, recordedModelCode, type ActiveCodeAdoption, type ModelCodeAdoptionRecords } from "./basis/code-adoptions";
 export {

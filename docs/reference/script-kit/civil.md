@@ -10,6 +10,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`civil.featureLine`](#civilfeatureline): Authors a 3D grading feature line (`civil.feature_line`) with absolute elevations, grade-from-previous vertices, or surface-relative offsets.
 - [`civil.spotElevation`](#civilspotelevation): Places a spot elevation (`civil.spot_elevation`): finished grade, meet existing or top of curb, with its elevation, where it came from (survey shot or design) and a label (FG, ME or TC by default).
 - [`civil.bucketCut`](#civilbucketcut): Cuts one bucket bite out of a proposed grading surface (`civil.bucket_cut`): a rectangle square to the model axes, tapering from its rim to `depth` at its centre, so it holds width × length × depth / 3.
+- [`civil.replayBucketCuts`](#civilreplaybucketcuts): Rebuilds the terrain from the original proposed surface (save ctx.model.get before digging) and receipts on the current surface.
 - [`civil.terrainWallContact`](#civilterrainwallcontact): Declares which terrain must reach the left or right face of a straight wall, between two plan points along it.
 - [`civil.terrainWallFindings`](#civilterrainwallfindings): Checks one saved terrain-to-wall contact with a length tolerance.
 - [`civil.buildGradingSurface`](#civilbuildgradingsurface): Triangulates feature lines and spot elevations into a Constrained Delaunay TIN (`civil.grading_surface`) with breaklines, pad exclusions, and surface compositing.
@@ -49,6 +50,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`civil.yieldStudy`](#civilyieldstudy): Site yield study: the most gross floor area, net area, units and parking stalls a parcel's zoning envelope allows, step by step with each figure's source.
 - [`civil.placeYieldStudy`](#civilplaceyieldstudy): Places a parcel's site yield study on a sheet as a live calculation block: the controls with their sources, every step, the binding control and the result, as civil.yieldStudy works them.
 - [`civil.setSitePlanGraphics`](#civilsetsiteplangraphics): Sets a floor plan's civil graphics (site_plan, grading, esc, landscaping, utilities, photometrics or off).
+- [`civil.clearVision`](#civilclearvision): What stands in a clear-vision (sight) triangle at a street corner or driveway, in the band of heights that must stay clear.
 - [`civil.plantSpread`](#civilplantspread): Where plants' stored mature spreads (the Mature spread (ft) value) overlap each other or cross a parcel line, in mm, with the parcel sides crossed.
 - [`civil.siteCompliance`](#civilsitecompliance): Combined live commercial site compliance read (zoning, E&SC, landscaping) via `civil.site_compliance`.
 
@@ -159,6 +161,40 @@ export default defineScript({
     const haul = { swellLow: 1.1, swellHigh: 1.35, bankKgPerM3: 1600, payloadKg: 9000, bodyM3: 5 };
     for (const x of [506, 507.5, 509]) civil.bucketCut(ctx, { surfaceId: pad, at: { x: units.m(x), y: units.m(510) }, width: units.m(2), length: units.m(3), depth: units.m(0.5), label: "North pad", haul });
     ctx.report("Haul", ctx.read("civil.grading_surfaces"));
+  },
+});
+```
+
+</details>
+
+## civil.replayBucketCuts
+
+Rebuilds the terrain from the original proposed surface (save ctx.model.get before digging) and receipts on the current surface. Returns points in linearUnit and zero-based triangle indices. Rejects mismatched starting versions, legacy haul-only rows and incomplete sequences. Leaves the model unchanged.
+
+```ts
+replayBucketCuts(ctx: ScriptContext, original: object): CivilBucketReplay
+```
+
+Topics: civil, reconstruct, replay, receipts, terrain
+
+Search phrases: rebuild saved bucket cuts, reconstruct terrain
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["civil.grading_surface", "run_segment", "run_fitting", "part"] },
+  parameters: {},
+  run(ctx) {
+    const corner = (x: number, y: number) => ({ x: units.m(x), y: units.m(y), elevation: units.m(6) });
+    const pad = civil.buildGradingSurface(ctx, { id: "gs-pad", name: "Pad", role: "proposed", level: "L1", featureLineIds: [], spotPoints: [corner(500, 500), corner(520, 500), corner(520, 520), corner(500, 520)] });
+    const original = ctx.model.get(pad);
+    const haul = { swellLow: 1.1, swellHigh: 1.35, bankKgPerM3: 1600, payloadKg: 9000, bodyM3: 5 };
+    for (const x of [506, 507.5, 509]) civil.bucketCut(ctx, { surfaceId: pad, at: { x: units.m(x), y: units.m(510) }, width: units.m(2), length: units.m(3), depth: units.m(0.5), label: "North pad", haul });
+    const mesh = civil.replayBucketCuts(ctx, original);
+    ctx.report("Rebuilt triangles", mesh.faces.length);
   },
 });
 ```
@@ -1437,6 +1473,55 @@ export default defineScript({
     civil.setSitePlanGraphics(ctx, plan, { mode: "grading", maskBuildingInterior: true, elevations: "datum" });
     const sheet = documents.sheet(ctx, { number: "C-101", name: "Grading Plan", discipline: "civil" });
     documents.place(ctx, sheet, plan, { x: units.mm(260), y: units.mm(260) });
+  },
+});
+```
+
+</details>
+
+## civil.clearVision
+
+What stands in a clear-vision (sight) triangle at a street corner or driveway, in the band of heights that must stay clear. You give the corner, the two leg ends, the band, the ground (a grading surface or one elevation) and the basis they come from: it knows no ordinance and works out no stopping sight distance. Modeled bodies that reach into the band intrude; a plant's stored height and mature spread may intrude. Unknown heights and spreads are listed as unassessed, and the status is clear only when nothing is in the way and nothing is undecided. Heights in mm. Changes nothing (civil.clear_vision).
+
+```ts
+clearVision(ctx: ScriptContext, spec: CivilClearVisionSpec): CivilClearVisionReview
+```
+
+Topics: civil, clear vision, sight triangle, vision clearance, corner visibility, visibility triangle, intersection, driveway, fence height at corner, landscape, obstruction
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * What stands in a clear-vision triangle at a street corner. The triangle and the height band below are made-up
+ * sample values: use the ones your street authority gives, and name them in `basis`. The low hedge stays under the
+ * band, the wall runs through it, the palm's stored spread may reach in, and the last hedge is outside.
+ */
+import { building, civil, defineScript, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    civil.plant(ctx, { id: "low-hedge", species: "clipped_hedge", level, at: at(6, 6), length: ft(6), width: ft(2), plantHeight: units.in(24) });
+    building.wall(ctx, { id: "screen-wall", level, from: at(12, 4), to: at(30, 4), thickness: units.in(8), height: ft(6) });
+    civil.plant(ctx, { id: "palm", species: "royal_palm", level, at: at(-6, 10) });
+    ctx.edit({ type: "set_element_class", elementIds: ["palm"], classId: "civil.plant" });
+    ctx.edit({ type: "set_element_values", elementIds: ["palm"], values: { "civil.plant_height_ft": 30, "civil.plant_spread_ft": 16 } });
+    civil.plant(ctx, { id: "far-hedge", species: "clipped_hedge", level, at: at(30, 30), plantHeight: ft(5) });
+
+    ctx.report("Clear-vision triangle", civil.clearVision(ctx, {
+      corner: at(0, 0),
+      ends: [at(25, 0), at(0, 25)],
+      band: { bottom: units.in(30), top: ft(8) },
+      above: { elevation: ft(0) },
+      basis: "Sample triangle and band for this example, not a rule",
+    }));
   },
 });
 ```

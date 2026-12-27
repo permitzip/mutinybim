@@ -5,11 +5,11 @@
  * for two more, a hatch and a skylight across its ridge. Each duct and curb comes up through its opening,
  * so the clash check is quiet; close the openings and it names all six.
  */
-import { asElementId, buildViewScene, executeCommand, measureElement, withUpgradePolicy, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { asElementId, buildViewScene, executeCommand, measureElement, modelToPaper, paperTextWidth, withUpgradePolicy, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { DEFAULT_LINT_CONFIG, elementShape, LintEngine } from "@permitzip/bim-lint";
 import { createShowcaseDemoModel } from "../src/seed";
 import { installFirstPartyAddOns } from "../src";
-import { ROOF_OPENINGS, ROOF_OPENINGS_CHASE, roofOpeningsEnergy, roofOpeningsRoom, ROOF_OPENINGS_DUCTS, ROOF_OPENINGS_IDS, ROOF_OPENINGS_SHEET, ROOF_OPENINGS_VIEWS } from "../src/seed/showcase-roof-openings";
+import { ROOF_LEAN_TO, ROOF_OPENINGS, ROOF_OPENINGS_CHASE, roofOpeningsEnergy, roofOpeningsRoom, ROOF_OPENINGS_DUCTS, ROOF_OPENINGS_IDS, ROOF_OPENINGS_SHEET, ROOF_OPENINGS_VIEWS } from "../src/seed/showcase-roof-openings";
 
 const { roof, hatch, skylight } = ROOF_OPENINGS_IDS;
 const DUCTS = Object.values(ROOF_OPENINGS_DUCTS).map((id) => `${id}-s1`);
@@ -116,13 +116,28 @@ describe("Showcase A-1109: openings through a pitched roof", () => {
     expect([fills(ROOF_OPENINGS_VIEWS.ducts), fills(ROOF_OPENINGS_VIEWS.ridge)]).toEqual([4, 2]);
   });
 
+  it("keeps the lean-to's slope mark on the strip that shows beside the main roof", () => {
+    const { scene: { primitives: prims }, frame } = buildViewScene(m, ROOF_OPENINGS_VIEWS.plan);
+    const text = prims.find((p) => p.kind === "text" && p.text === "2 in 12");
+    if (text?.kind !== "text") throw new Error("the lean-to has no slope mark");
+    expect(clashes(m, ROOF_OPENINGS_IDS.leanTo, [roof, ROOF_OPENINGS_IDS.leanTo])).toEqual([]);
+    const paperX = (xFt: number) => modelToPaper(frame, { x: 640_000 + xFt * 304.8, y: -300_000 }).x;
+    const half = paperTextWidth(text.text, text.size) / 2;
+    expect(text.at.x - half).toBeGreaterThan(paperX(ROOF_LEAN_TO.x0));
+    expect(text.at.x + half).toBeLessThan(paperX(0));
+    // The arrow: a level shaft within its strip, and none of it runs through the text.
+    const shaft = prims.filter((p) => p.kind === "line" && p.pen === "thin" && Math.abs(p.a.y - p.b.y) < 1e-6 && p.b.x < paperX(0) && p.a.x > paperX(ROOF_LEAN_TO.x0) && p.b.x > p.a.x);
+    expect(shaft).toHaveLength(1);
+    expect(shaft.every((p) => p.kind === "line" && (p.a.y > text.at.y || p.a.y < text.at.y - text.size))).toBe(true);
+  });
+
   it("draws on its own sheet and nowhere near anything else", () => {
     expect(m.elements[ROOF_OPENINGS_SHEET]).toMatchObject({ number: "A-1109" });
     const lines = buildViewScene(m, ROOF_OPENINGS_VIEWS.plan).scene.primitives.flatMap((p) => (p.kind === "line" && p.pen === "medium" && Math.abs(p.a.y - p.b.y) < 1e-6 ? [p] : []));
-    // The south eave, the north eave, and the ridge in two parts, one each side of the skylight.
+    // The main roof's south and north eaves, the lean-to's two ends, and the ridge in two parts, one each side of the skylight.
     const at = new Map<string, number>();
     for (const l of lines) at.set(l.a.y.toFixed(2), (at.get(l.a.y.toFixed(2)) ?? 0) + 1);
-    expect([...at.values()].sort()).toEqual([1, 1, 2]);
+    expect([...at.values()].sort()).toEqual([1, 1, 1, 1, 2]);
     const schedule = JSON.stringify(buildViewScene(m, ROOF_OPENINGS_VIEWS.area).scene);
     expect(schedule).toContain("924 ft²");
     expect(schedule).toContain("R-1");
