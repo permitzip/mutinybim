@@ -78,7 +78,7 @@ describe("IBC 2021 1011 stairs", () => {
     expect(item).toMatchObject({
       status: "unverified", subject: "landing 1", required: 60, unit: "in",
       values: { saved_depth_in: 24, drawn_depth_in: 60 },
-      message: expect.stringMatching(/saved.*24 in.*drawn.*60 in/i),
+      message: expect.stringMatching(/saved.*24 in.*drawn.*60 in.*IBC 2021 1011\.6\)\.$/i),
     });
     expect(check(old, BUILDING_CODE_UNVERIFIED_RULE)).toContainEqual(expect.objectContaining({
       severity: "info", elementIds: ["st"], subject: rule + " landing 1 unverified", message: item!.message,

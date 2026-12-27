@@ -300,7 +300,7 @@ function stairLanding(scene: CodeScene, el: BimElement, p: CodeParams, once: Onc
       return {
         ...landing, status: "unverified",
         values: { saved_depth_in: inch(saved), drawn_depth_in: inch(depth) },
-        message: clip(`Stair landing ${i + 1} has a saved depth of ${inch(saved)} in. but is drawn ${inch(depth)} in. deep. Verify the actual depth against the ${inch(need)} in. minimum and record the measured tread and landing depths (${section}).`),
+        message: clip(`Stair landing ${i + 1} was saved at ${inch(saved)} in. and drawn at ${inch(depth)} in. Verify the depth against the ${inch(need)} in. minimum (${section}).`),
       } satisfies CodeCheckItem;
     }
     return {
