@@ -718,6 +718,33 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   }, 120_000);
 
+  it("site-yield-study works Parcel B-1's yield from stated controls without an edit, and stops on a missing input", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["site-yield-study"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.steps).toBe(0);
+    expect(result.report).toMatchObject([
+      { label: "Parcel B-1 yield", value: {
+        state: "not_checked", unverified: ["FAR limit"], storeys: 5, units: 26, stalls: 26, binding: ["far"],
+        bindingMessage: "FAR limits this site to 27,300 sf, below the 126,000 sf the height and lot coverage allow.",
+      } },
+      { label: "Without a coverage limit", value: { state: "not_checked", missing: [expect.stringContaining("controls.maxCoverage")], grossArea: null } },
+    ]);
+  }, 120_000);
+
+  it("site-yield-sheet places a live yield block whose figures follow the parcel's stored FAR", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["site-yield-sheet"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(result.report).toMatchObject([
+      { label: "Live yield block", value: {
+        before: { units: 26, binding: ["far"] },
+        after: { units: 40, binding: ["far"], bindingMessage: "FAR limits this site to 42,000 sf, below the 126,000 sf the height and lot coverage allow." },
+      } },
+    ]);
+    const blockId = (result.report?.[0]?.value as { block: string }).block;
+    const block = result.model.elements[blockId];
+    expect(block).toMatchObject({ kind: "drawing_item", shape: "field_block", block: { subjectId: "civil-parcel-1", calc: { template: "civil.site_yield_study", options: { display: "imperial", maxFar: "parcel", maxCoveragePct: 60 } } } });
+  }, 120_000);
+
   it("hosted-finish draws the approved patch and the upper slab on the G-915 section", async () => {
     const { model } = await run("hosted-finish");
     const source = KIT_EXAMPLE_SOURCES["hosted-finish"] ?? "";
@@ -2032,6 +2059,18 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(svg.toLowerCase()).toContain("project zero");
   }, 120_000);
 
+  it("civil-bucket-cut cuts four 3 cubic yard bites, totals their loads and draws the cut pad on C-112", async () => {
+    const { model, report } = await run("civil-bucket-cut");
+    const value = report?.[0]?.value as { surfaces: { id: string; haul: { bites: number; bankM3: number; loadsLow: number; loadsHigh: number }[] }[] };
+    // 12 cubic yards in place is 9.17 m³ and 16.3 t: two trucks by weight and by volume.
+    expect(value.surfaces.find((s) => s.id === "gs-bucket-demo")?.haul).toEqual([expect.objectContaining({ bites: 4, loadsLow: 2, loadsHigh: 2, bankM3: expect.closeTo(12 * 0.764554858, 6) })]);
+    const sheet = Object.values(model.elements).find((el) => el.kind === "sheet" && el.number === "C-112");
+    if (!sheet) throw new Error("Expected the bucket cut sheet C-112");
+    // The uncut pad runs from 100 to 101 ft. Contours at 97 to 99 ft are the cuts.
+    const svg = sceneToSvg(buildSheetSceneFor(model, sheet.id, { projectName: "Bucket example" }));
+    for (const label of ["FG 97'", "FG 98'", "FG 99'"]) expect(svg).toContain(">" + label + "<");
+  }, 120_000);
+
   it("terrain-wall-contact distinguishes a lateral gap from a low point in the grade", async () => {
     const { model, report } = await run("terrain-wall-contact");
     expect(report).toEqual([
@@ -2400,6 +2439,11 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(v.props!.camera3d!.target).toEqual(box.center);
     expect(v.props!.camera3d!.eye.x).toBeGreaterThan(box.center.x);
   }, 120_000);
+
+  it("shaded-3d-order prints three mats on a floor, every face in order", async () => {
+    const { report } = await run("shaded-3d-order");
+    expect(report?.[0]?.value).toMatchObject({ mats: 3, unordered: 0 });
+  });
 
   it("printed-3d-floors prints the floor, roof and ceiling as solids that hide what is behind them", async () => {
     const { model, report } = await run("printed-3d-floors");
