@@ -7,10 +7,10 @@ const high = { kind: "run_end", elementId: "high-s1", port: "end" } as const;
 const low = { kind: "run_end", elementId: "low-s1", port: "start" } as const;
 const join = { ...base, idPrefix: "join", from: high, to: low, points: [] };
 
-function gap(lowZ = 937.5): K15Model {
+function gap(lowZ = 937.5, runMm = 3000, y = 0): K15Model {
   const m = new K15Model();
   m.ok({ ...base, idPrefix: "high", elevationMm: 1025, points: [{ x: -1200, y: 0 }, { x: 0, y: 0 }] });
-  m.ok({ ...base, idPrefix: "low", elevationMm: lowZ, points: [{ x: 3000, y: 0 }, { x: 4200, y: 0 }] });
+  m.ok({ ...base, idPrefix: "low", elevationMm: lowZ, points: [{ x: runMm, y }, { x: runMm + 1200, y }] });
   return m;
 }
 
@@ -46,6 +46,24 @@ describe("grading between two fixed side-facing ends", () => {
 
   it("refuses insufficient fall without moving either end", () => {
     expect(gap(950).refused(join)).toMatch(/drain would reach its other end/);
+  });
+
+  it("checks the actual fall after snapping within connector tolerance", () => {
+    for (const height of [937.501, 938]) {
+      expect(gap(height).refused(join)).toMatch(/requested fall/);
+      expect(gap(height).refused({ ...join, from: low, to: high, flow: "against_points" })).toMatch(/requested fall/);
+    }
+    expect(gap().refused({ ...join, slopeInPerFt: 0.251 })).toMatch(/requested fall/);
+    // 62.5005 mm of fall can round to 62.500 on the storage grid.
+    gap(937.5, 3000.024).ok(join);
+    expect(gap(937.5, 3000.025).refused(join)).toMatch(/requested fall/);
+  });
+
+  it("rejects zero fall, reversed flow, transverse and plumb gaps between side ports", () => {
+    expect(gap(1000).refused(join)).toMatch(/drain would reach its other end/);
+    expect(gap().refused({ ...join, flow: "against_points" })).toMatch(/drain would reach its other end/);
+    expect(gap(937.5, 0, 3000).refused(join)).toMatch(/straight out/);
+    expect(gap(350, 0).refused(join)).toMatch(/route at that height/);
   });
 
   it("still enforces explicit heights and pumped routing", () => {
