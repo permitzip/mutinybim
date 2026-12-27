@@ -1405,6 +1405,7 @@ describe("createShowcaseDemoModel", () => {
       "G-451",
       "G-452",
       "G-453",
+      "G-454",
       "G-456",
       "G-457",
       "G-459",
@@ -1445,6 +1446,7 @@ describe("createShowcaseDemoModel", () => {
       "G-931",
       "G-940",
       "G-945",
+      "G-970",
       "G-975",
       "M-101",
       "M-152",
@@ -1489,6 +1491,7 @@ describe("createShowcaseDemoModel", () => {
       "M-318",
       "M-319",
       "M-320",
+      "M-321",
       "M-401",
       "M-402",
       "M-403",
@@ -1789,6 +1792,10 @@ describe("createShowcaseDemoModel", () => {
         for (const said of ["DIGGER-1", "BARRIER-1", "I, K", "-135 to -40", "4,313 mm", "6,358 mm", "4,004"]) expect(svg).toContain(said);
         // The arm's own test works these out by hand: the boom and the stick far out, and the lift rams' push.
         for (const said of ["NOT A RATING", "Not a rating.", "355 MPa", "76", "79", "678", "-244"]) expect(svg.replace(/\u00a0/g, " ")).toContain(said);
+      } else if (sh.number === "G-454") {
+        // Four machines to work in a walk, each with one number read off it. showcase-big-movers.test.ts works those out by hand.
+        const svg = sceneToSvg(scene);
+        for (const mark of ["HANGAR DOOR-1", "BRIDGE-1", "GANTRY-1", "JIB CRANE-1", "12,602", "6,828", "6,180"]) expect(svg).toContain(mark);
       } else if (sh.number === "G-459") {
         // Two of one unit behind a screen. bim-script's showcase-service test asks for each line on it.
         const svg = sceneToSvg(scene);
@@ -2165,6 +2172,10 @@ describe("createShowcaseDemoModel", () => {
         // One live schedule: the bill of materials, with two long-lead rows (showcase-bill-of-materials.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-e153-bill-of-materials")).toBe(true);
+      } else if (sh.number === "G-970") {
+        // One live schedule: room 101's asset register (showcase-asset-register.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(60);
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-g970-asset-register")).toBe(true);
       } else if (sh.number === "G-975") {
         // One live block: design options side by side, with every column it can't compare named (showcase-design-options.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(120);

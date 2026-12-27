@@ -211,8 +211,8 @@ const RULES_FOR_TYPE: Readonly<Record<ClashType, readonly string[]>> = {
   hard: ["clash-hard"],
   self: ["clash-self"],
   soft: ["clash-soft"],
-  // The second one, from the Mechanical add-on, reports the zones the first has nothing to measure for.
-  clearance: ["clearance-intrusion", "equipment-air-clearance-missing"],
+  // Mechanical also checks for missing air clearances and usable service space.
+  clearance: ["clearance-intrusion", "equipment-air-clearance-missing", "equipment-service-space"],
   dedicated_space: ["dedicated-space-intrusion"],
   ceiling: ["duct-ceiling-clearance"],
   placement: ["outside-building", "floating-equipment", "buried-equipment", "no-host"],

@@ -124,14 +124,14 @@ const SETTLE_SECONDS = 0.6;
 const PACE_RATE = 10;
 
 /** Whether any of a figure this tall, standing here, can be in the picture. */
-function inSight(feet: THREE.Vector3, topM: number, camera: THREE.Camera): boolean {
+function inSight(feet: THREE.Vector3, topM: number, camera: THREE.Camera, labelRadius: number): boolean {
   // Where it looks now, not in the picture before: whoever they turned to face must be posed before they are drawn.
   camera.updateWorldMatrix(true, false);
-  const radius = Math.max(1, topM) * ROUND_THEM;
+  const radius = Math.max(Math.max(1, topM) * ROUND_THEM, labelRadius);
   const { x, y, z } = middle.set(feet.x, feet.y + topM / 2, feet.z).applyMatrix4(camera.matrixWorldInverse);
   const { elements } = camera.projectionMatrix;
   // A camera without a lens, or one looking square on, is never far enough off to matter.
-  if (elements[15] !== 0) return true;
+  if (elements[15] !== 0 || elements[8] !== 0 || elements[9] !== 0) return true;
   const [across, up] = [elements[0], elements[5]];
   return z < radius && Math.abs(x) * across <= -z + radius * Math.hypot(1, across) && Math.abs(y) * up <= -z + radius * Math.hypot(1, up);
 }
@@ -177,6 +177,7 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
   root.rotation.y = person.pose.yaw;
   let pitch = person.pose.pitch;
   let eye = person.pose.eyeHeight;
+  let wasInSight = false;
   let previous = person.pose;
   let settling = person.pose.stance === "air" ? SETTLE_SECONDS : 0;
   let elapsed = Infinity;
@@ -314,7 +315,11 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
       if (dt > 0) paceMPerS += (stride / dt - paceMPerS) * (1 - Math.exp(-PACE_RATE * dt));
       // Out of sight nobody moves. When they come back into view, the first frame shows them as they are now: one step
       // for what they did meanwhile, and one at the pace they have come to, so nobody stands who has started to walk.
-      if (inSight(root.position, figure.topM, camera)) {
+      // Include the far corner of a wide name plate even if the wearer is outside the picture.
+      const h = THREE.MathUtils.clamp(distance * TAG_SIZE.perMetre, TAG_SIZE.least, TAG_SIZE.most);
+      const labelRadius = tag ? Math.hypot(h * tag.aspect / 2, figure.topM / 2 + .2 + h * 1.1) : 0;
+      const visible = inSight(root.position, figure.topM, camera, labelRadius);
+      if (visible) {
         const now = { pitch, yaw: root.rotation.y, eyeHeightM: eye, crouched: p.stance === "crouch", airborne: p.stance === "air", seated: driver?.standing === false, reach, holds: driver ? driven : climbed ?? undefined, awayM: distance };
         const rising = (risenM: number) => (climbed && !driver ? { risenM } : undefined);
         if (unseen.seconds > SETTLE_SECONDS) {
@@ -335,12 +340,14 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
       if (!root.visible || driver) shadow?.hide();
       else shadow?.lay(root.position, off ? wardrobe?.floorUnder(root.position) ?? null : root.position.y, root.rotation.y, figure.spread, figure.touches);
       if (tag) {
-        const h = THREE.MathUtils.clamp(distance * TAG_SIZE.perMetre, TAG_SIZE.least, TAG_SIZE.most);
         // Over the roof of what they drive, where it can be read.
         tag.sprite.position.y = Math.max(figure.topM, driver ? driver.topM - root.position.y : 0) + .2 + h * .6;
         tag.sprite.scale.set(h * tag.aspect, h, 1);
       }
-      return redraw;
+      // Clear the frame they leave. A seat or a shadow can still be in view.
+      const draw = redraw && (visible || wasInSight || !!shadow || this.casting || !!driver);
+      wasInSight = visible;
+      return draw;
     },
     /** Nobody sees them until they step again. */
     hide() {
@@ -446,6 +453,8 @@ export class WalkTogether {
       this.receivePoint?.(connection, person, point);
     }
     if (action && action.seq > (this.lastReceivedSeq.get(connection) ?? -1)) {
+      // What they use can be visible even while they are behind the camera.
+      this.redraw = true;
       this.lastReceivedSeq.set(connection, action.seq);
       this.peers.get(connection)?.reach(action.kind);
       this.receiveAction?.(action, pose, connection);
