@@ -218,6 +218,7 @@ import { printSheetPdf } from './views-sheets/print-sheet'
 import { pruneViewBackgroundCache, sheetBackgroundNotice, sheetPrintBackgrounds, useViewBackgroundsFrom, useWarmViewBackgroundsFrom } from './views-sheets/view-backgrounds'
 import { ConnectionStatusChip } from './connection-status/ConnectionStatusChip'
 import { ViewerStatsFeed, ViewerStatsReadout } from './ViewerStatsReadout'
+import { DesignMetricsStrip } from './metrics/DesignMetricsStrip'
 import { CropBoxOverlay } from './views-sheets/CropBoxOverlay'
 import { placeStandardNoteSet } from './views-sheets/notes/place-standard-notes'
 import { useCrop3d } from './views-sheets/use-crop-3d'
@@ -5769,6 +5770,9 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
             </ResizableSideRail>
           )}
           {showStats && !showDrawing && <ViewerStatsReadout feed={statsFeed} />}
+          {!showDrawing && (
+            <ModelFromStore store={modelStore}>{(shown) => <DesignMetricsStrip projectId={projectId} model={shown} />}</ModelFromStore>
+          )}
           {coordinationOpen && (
             <ModelFromStore store={modelStore}>
               {(shown) =>

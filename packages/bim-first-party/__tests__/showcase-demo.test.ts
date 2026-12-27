@@ -1436,6 +1436,7 @@ describe("createShowcaseDemoModel", () => {
       "E-207",
       "E-208",
       "G-011",
+      "G-012",
       "G-023",
       "G-024",
       "G-025",
@@ -2385,6 +2386,10 @@ describe("createShowcaseDemoModel", () => {
         // One live schedule: the questions as BCF 3.0 topics (showcase-bcf-topics.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-g980-bcf-topics")).toBe(true);
+      } else if (sh.number === "G-012") {
+        // One live schedule: the design metrics, area by use and level (showcase-design-metrics.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(60);
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-g012-design-metrics")).toBe(true);
       } else if (sh.number === "G-011") {
         // Text only: the site summary's title, four blocks and footer, with no drawing behind them.
         expect(scene.textBlocks?.filter((block) => block.itemId?.startsWith("g011-"))).toHaveLength(7);

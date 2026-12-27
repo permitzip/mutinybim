@@ -355,6 +355,7 @@ export type { ReadDrawingScheduleSpec, DrawingScheduleRead } from "./underlay-sc
 import { readDrawingTags, type ReadDrawingTagsSpec, type DrawingTagRead } from "./underlay-reads";
 import { billOfMaterialsSchedule } from "./kit-bill-of-materials";
 import { assetRegisterSchedule } from "./kit-asset-register";
+import { designMetricsChangeOf, designMetricsRead, designMetricsSchedule } from "./kit-design-metrics";
 export type { DrawingTag, DrawingTagRead, ReadDrawingTagsSpec } from "./underlay-reads";
 
 /**
@@ -3359,6 +3360,16 @@ export const documents = {
   billOfMaterialsSchedule,
   /** Creates a live asset register schedule: one row per placed part, MISSING for each value the model doesn't hold, gaps totalled. */
   assetRegisterSchedule,
+  /**
+   * Live design metrics: gross floor area by use and by level, floors left out and why, element counts by kind and,
+   * when you bind one, a cost (your rates per area by use, or a price list you may read). The cost basis is yours
+   * and is never written to the model. The same read as the editor's metrics strip. Reads the whole model.
+   */
+  designMetrics: designMetricsRead,
+  /** What changed between two `designMetrics` reads, like for like; a figure that wasn't read the same way is withheld with the reason. */
+  designMetricsChange: designMetricsChangeOf,
+  /** Creates a live design metrics schedule (area by use and level, floors left out, counts; never cost). Returns its view id. */
+  designMetricsSchedule,
   /** Records source geometry from a calibrated, pinned PDF. It stays pending until reviewed. */
   recordReferenceMeasurement(ctx: ScriptContext, input: Omit<Extract<Command, { type: "record_reference_measurement" }>, "type" | "measurementId"> & { readonly measurementId?: string }): string {
     const measurementId = input.measurementId ?? ctx.id("measurement");
