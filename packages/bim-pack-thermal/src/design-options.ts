@@ -2,7 +2,8 @@
 import {
   applyScenarioOverlay,
   canonicalBytes,
-  priceTakeoff,
+  affectedTakeoffIds,
+  priceTakeoffWithScope,
   quantityDeltasBetween,
   readScenarioOverlay,
   sha384Digest,
@@ -204,12 +205,13 @@ function countsDiffer(base: Map<string, number>, mine: Map<string, number>): str
 
 interface PricedSide {
   readonly priced?: PricedTakeoff;
+  readonly scope?: ReadonlyMap<string, string>;
   readonly reason?: string;
 }
 
-function priceSide(model: ModelState, input: DesignOptionCostInput): PricedSide {
+function priceSide(model: ModelState, input: DesignOptionCostInput, ids: ReadonlySet<string>): PricedSide {
   try {
-    return { priced: priceTakeoff(model, input.source.id, input.reader ?? input.source.party.id, { sources: [input.source] }) };
+    return priceTakeoffWithScope(model, input.source.id, input.reader ?? input.source.party.id, ids, { sources: [input.source] });
   } catch (err) {
     return { reason: err instanceof Error ? err.message : String(err) };
   }
@@ -246,9 +248,22 @@ export function compareDesignOptions(model: ModelState, input: CompareDesignOpti
     } else {
       const report = compareScenarios(model, overlays, input.energy);
       warnings.push(...report.warnings);
+      const cautions = new Map<string, string[]>();
       for (const entry of [report.baseline, ...report.scenarios]) {
+        for (const warning of entry.annualEnergy.warnings) {
+          const affected = cautions.get(warning) ?? [];
+          affected.push(entry.id);
+          cautions.set(warning, affected);
+        }
+        if (entry.annualEnergy.incompleteYear) {
+          skip(entry.id, "energy", "Only part of the weather year was reported. Supply an annual total or a complete year of meter readings.");
+          continue;
+        }
         if (!(entry.conditionedAreaM2 > 0)) skip(entry.id, "energy", "No conditioned floor area is modelled, so there is no energy use intensity. Add spaces inside the envelope.");
         else energy.set(entry.id, energyOf(entry));
+      }
+      for (const [message, ids] of cautions) {
+        warnings.push(`${ids.length === report.scenarios.length + 1 ? "All options including baseline" : ids.join(", ")}: ${message}`);
       }
     }
   }
@@ -266,7 +281,11 @@ export function compareDesignOptions(model: ModelState, input: CompareDesignOpti
     if (!input.cost) {
       skipAll("cost", input.costNotGivenReason ?? COST_NOT_GIVEN);
     } else {
-      const base = priceSide(model, input.cost);
+      const touched = new Set<string>();
+      for (const a of applied) {
+        for (const id of affectedTakeoffIds(model.elements, a.afterElements, a.changedIds)) touched.add(id);
+      }
+      const base = priceSide(model, input.cost, touched);
       if (!base.priced) skipAll("cost", base.reason ?? "The price book could not be read.");
       else if (base.priced.coverage.status === "unpriced" || base.priced.lines.length === 0) skipAll("cost", `The price book "${input.cost.source.id}" has no rate for anything this model measures.`);
       else {
@@ -281,7 +300,7 @@ export function compareDesignOptions(model: ModelState, input: CompareDesignOpti
         });
         cost.set(BASELINE_OPTION_ID, row(base.priced, baseUnpriced));
         for (const a of applied) {
-          const side = priceSide(a.after, input.cost);
+          const side = priceSide(a.after, input.cost, touched);
           if (!side.priced) {
             skip(a.scenario.id, "cost", side.reason ?? "The price book could not be read.");
             continue;
@@ -296,6 +315,15 @@ export function compareDesignOptions(model: ModelState, input: CompareDesignOpti
           const moved = countsDiffer(baseCounts, pricedCounts(side.priced));
           if (moved.length > 0) {
             skip(a.scenario.id, "cost", `The option moves elements in or out of what the price book prices (${moved.join("; ")}). Give the book a rate for the option's types.`);
+            continue;
+          }
+          // Equal totals can price different elements, or conceal a replacement
+          // between two types that the book does not price at all.
+          const before = base.scope ?? new Map<string, string>();
+          const after = side.scope ?? new Map<string, string>();
+          const different = [...new Set([...before.keys(), ...after.keys()])].filter((id) => before.get(id) !== after.get(id));
+          if (different.length) {
+            skip(a.scenario.id, "cost", `The option changes which elements are priced by each measure or changes unpriced work (${different.length} affected). Supply rates for both sides.`);
             continue;
           }
           cost.set(a.scenario.id, row(side.priced, mine));

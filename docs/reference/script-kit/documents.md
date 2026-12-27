@@ -4941,9 +4941,10 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     ctx.note({ publicNote: "Compare a synthetic office unit's double glazing with two window options on energy, quantities and first cost." });
-    // A model with no climate gets a synthetic one; one with its own keeps it.
+    // Only seed an unlocated model. Station references and coordinates may
+    // already determine the climate even without a typed climate zone.
     const site = building.siteLocation(ctx);
-    if (!site.climate?.climateZone) building.setSiteLocation(ctx, { climate: { climateZone: "4A" } });
+    if (!site.climate && !site.location) building.setSiteLocation(ctx, { climate: { climateZone: "4A" } });
     for (const [typeId, name, u, shgc] of [[DOUBLE, "Double glazed window", 2.8, 0.4], [TRIPLE, "Triple glazed window", 1.0, 0.25], [SPECIAL, "Special glazed window", 0.8, 0.2]] as const) {
       ctx.edit({ type: "create_element_type", typeId, name, forKinds: ["opening"], values: { "architecture.thermal_transmittance": u, "architecture.shgc": shgc } });
     }

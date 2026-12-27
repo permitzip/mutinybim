@@ -2,7 +2,8 @@
 /** @jest-environment node */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { withShowcaseFixture } from "../../bim-first-party/testing/showcase";
-import { SITE_ID, executeCommand, withUpgradePolicy, type CostSourceDef, type ModelState, type ScenarioOverlay } from "@permitzip/bim-kernel";
+import { SITE_ID, applyScenarioOverlay, executeCommand, withUpgradePolicy, type CostSourceDef, type ModelState, type ScenarioOverlay } from "@permitzip/bim-kernel";
+import { parseAnnualEnergyResults, recoveryEligibleWatts } from "../src/epjson/annual-and-scenarios";
 import { BASELINE_OPTION_ID, compareDesignOptions, compareScenarios, readDesignOptionMetrics, readDesignOptions } from "../src";
 
 beforeAll(() => {
@@ -42,7 +43,7 @@ const book: CostSourceDef = {
 
 function withTypes(model: ModelState): ModelState {
   let m = model;
-  for (const [typeId, name] of [[TRIPLE, "Triple sill window"], [UNRATED, "Unrated sill window"]]) {
+  for (const [typeId, name] of [[TRIPLE, "Triple sill window"], [UNRATED, "Unrated sill window"], ["test-special", "Another unrated sill window"]]) {
     const r = withUpgradePolicy(() => true, () => executeCommand(m, { type: "create_element_type", typeId: String(typeId), name: String(name), forKinds: ["opening"], values: { "architecture.thermal_transmittance": 0.9 } }));
     if (!r.ok) throw new Error(r.error.message);
     m = r.model;
@@ -132,6 +133,38 @@ describe("design options on the Showcase", () => {
     expect(cmp.rankedBy.cost).toEqual(["baseline", "triple-sill"]);
   });
 
+  it("compares identical contributor scope, not just equal numbers of priced windows", () => {
+    const [a, b] = applyScenarioOverlay(showcase, tripleSill).changedIds;
+    if (!a || !b) throw new Error("Expected two sample windows.");
+    const base = applyScenarioOverlay(showcase, { ...unratedSill, selectors: [], overrides: [{ elementId: b, typeId: UNRATED }] }).after;
+    const option = (id: string, overrides: ScenarioOverlay["overrides"]): ScenarioOverlay => ({
+      scenario: { id, label: id, kind: "alternative" }, overrides,
+    });
+    const result = compareDesignOptions(base, { options: [
+      option("swap", [{ elementId: a, typeId: UNRATED }, { elementId: b, typeId: TRIPLE }]),
+      option("unknown", [{ elementId: b, typeId: "test-special" }]),
+      option("rated", [{ elementId: a, typeId: TRIPLE }]),
+    ], metrics: ["cost"], cost: { source: book } });
+    expect(result.baseline.cost?.totalMinor).toBe(80_000);
+    for (const row of result.rows.slice(0, 2)) {
+      expect(row.cost).toBeUndefined();
+      expect(row.notCompared).toContainEqual({ metric: "cost", reason: expect.stringMatching(/price|unpriced/) });
+    }
+    expect(result.rows[2]?.cost?.deltaMinor).toBe(40_000);
+    expect(result.rankedBy.cost).toEqual(["baseline", "rated"]);
+  });
+
+  it("identifies the option with incomplete meter data and keeps a single month out of annual rankings", () => {
+    const january = parseAnnualEnergyResults({ meterCsv: "Date/Time,Electricity:Facility [kWh](Monthly)\nJanuary,100" }, 100);
+    expect(january.totalSiteKwh).toBe(100);
+    const result = compareDesignOptions(showcase, { options: [heatPump], metrics: ["energy"],
+      energy: { annualReportsByScenarioId: { "heat-pump-b": january } } });
+    expect(result.rows[0]?.energy).toBeUndefined();
+    expect(result.rankedBy.energy).toEqual(["baseline"]);
+    expect(result.warnings).toContainEqual(expect.stringMatching(/^heat-pump-b: Incomplete facility meter data/));
+    expect(result.rows[0]?.notCompared[0]?.reason).toMatch(/weather year/);
+  });
+
   it("with no climate zone and no weather station, energy is not compared rather than run on an assumed climate", () => {
     const site = showcase.elements[SITE_ID];
     if (!site || site.kind !== "site") throw new Error("The Showcase has no site.");
@@ -177,4 +210,20 @@ describe("design options: a book priced by code", () => {
     expect(cmp.rows[0]?.cost?.deltaMinor).toBe(0);
     expect(cmp.baseline.cost?.unpriced.length).toBeGreaterThan(0);
   });
+});
+
+it("limits heat recovery to sensible outdoor-air loads on that side of the coil", () => {
+  const atPeak = (cooling: number, heating: number) => recoveryEligibleWatts({
+    coolingSensibleW: 5_000, heatingTotalW: 6_000,
+    components: { ventilationSensibleW: cooling }, heatingComponents: { ventilationW: heating },
+  });
+  expect(atPeak(0, 0)).toEqual({ coolingW: 0, heatingW: 0 });
+  expect(atPeak(800, 1_200)).toEqual({ coolingW: 800, heatingW: 1_200 });
+  expect(atPeak(-1_000, 7_000)).toEqual({ coolingW: 0, heatingW: 6_000 });
+});
+
+it("distinguishes a partial monthly profile from a supplied annual total", () => {
+  const summaryJson = { monthlyKwh: [100] };
+  expect(parseAnnualEnergyResults({ summaryJson }, 100).incompleteYear).toBe(true);
+  expect(parseAnnualEnergyResults({ summaryJson: { ...summaryJson, totalSiteKwh: 2500 } }, 100).incompleteYear).toBeUndefined();
 });

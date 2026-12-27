@@ -1,5 +1,7 @@
 /** @jest-environment node */
-import { DEFAULT_SETTINGS, executeCommand, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
+import designOptionsExample from "../examples/design-options-side-by-side";
 import { SERVER_FEATURES } from "@permitzip/bim-sync";
 import { checks, defineScript, documents, runScript, sliceModel, units, type ScenarioOverlay, type ScriptContext, type ScriptDefinition } from "../src";
 
@@ -63,4 +65,15 @@ describe("documents.placeOptionComparison", () => {
     })).rejects.toThrow(/option "long" is \d+ characters as JSON; a block option holds 400\. Use selectors/);
     await expect(run((ctx) => void documents.placeOptionComparison(ctx, "M-1", { options: [option("a")] } as never))).rejects.toThrow(/at is \{ x, y \}/);
   });
+});
+
+it.each([{ stationId: "722020" }, { weatherAssetRef: "tmyx:1A:miami" }])("the example keeps a pinned weather reference %j without replacing the climate", async (climate) => {
+  installFirstPartyAddOns();
+  const seeded = withUpgradePolicy(() => true, () => executeCommand(empty, { type: "set_site_location", climate }));
+  if (!seeded.ok) throw new Error(seeded.error.message);
+  const out = await execute(seeded.model, designOptionsExample);
+  if (out.kind !== "edits") throw new Error("Expected the option example to build an office.");
+  const commands = (out.batches as readonly { type: string; commands?: { type: string }[] }[]).flatMap((b) => (b.type === "batch_edits" ? (b.commands ?? []) : [b]));
+  expect(commands.some((c) => c.type === "create_sheet")).toBe(true);
+  expect(commands.some((c) => c.type === "set_site_location")).toBe(false);
 });

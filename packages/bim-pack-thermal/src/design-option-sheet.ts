@@ -77,7 +77,7 @@ function sideBySide(cmp: DesignOptionComparison, metric: boolean): CalcSheetTabl
     [metric ? "Site energy use intensity, kWh/m²/yr" : "Site energy use intensity, kBtu/sf/yr", ...energy((e) => num(metric ? e.siteEuiKwhPerM2Yr : e.siteEuiKbtuPerFt2Yr, 2))],
     ["Annual site energy, kWh", ...energy((e) => num(e.annualSiteKwh, 0))],
     ["Annual energy cost, USD (tariff estimate)", ...energy((e) => num(e.annualEnergyCostUsd, 0))],
-    ["Peak cooling, kW", ...energy((e) => num(e.peakCoolingW / 1000, 1))],
+    ["Sum of cooling peaks with outdoor air, kW", ...energy((e) => num(e.peakCoolingW / 1000, 1))],
     ["Envelope UA, W/K", ...energy((e) => num(e.envelopeUaWPerK, 1))],
     ["Elements changed", ...all.map((r) => (r.option === BASELINE_OPTION_ID ? "—" : String(r.changedIds.length)))],
     ["Quantity changes", ...all.map((r) => (r.option === BASELINE_OPTION_ID ? "—" : r.quantities === undefined ? why(r, "quantities") : r.quantities.length === 0 ? "none (values only)" : `${r.quantities.length} lines`))],
