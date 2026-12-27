@@ -23,6 +23,7 @@ export { LOADS_FIELD_PROVIDER, estimateVsDevicesText } from "./loads";
 export { PLACEMENT_FIELD_PROVIDER, PLACEMENT_PLACED, PLACEMENT_PLANNED } from "./placement";
 export { RISER_FIELD_PROVIDER } from "./riser";
 export { SERVES_PROVIDER, SERVES_RULE_POINT, servesOf, sourceOf, type ServesRuleDef } from "./serves";
+export { SHEET_FIELD_PROVIDER } from "./sheets";
 export { SPATIAL_FIELD_PROVIDER, baseFieldProvider, levelOf, roomOf, roomText, withBaseFields } from "./spatial";
 export { PARAMETER_SET_POINT, packParameterField, withPackParameters, yieldingValueRefusal, type PackParameter, type PackParameterSet } from "../pack-parameters";
 

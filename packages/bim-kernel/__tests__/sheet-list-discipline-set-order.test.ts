@@ -6,6 +6,8 @@
  * G) and refused both fields.
  */
 import { buildSheetSceneFor, commandSchema, DEFAULT_SETTINGS, DISCIPLINE_POINT, disciplineOnDrawings, documentIndex, executeCommand, fieldProviderRegistry, setOrder, type DisciplineDef, type ModelState, type Primitive, type ScheduleDefinitionV2 } from "../src";
+import { SHEET_FIELD_PROVIDER } from "../src/fields/providers/sheets";
+import { recordPackSetReads } from "../src/packs/set";
 import { contribute, PackSet } from "../src/packs";
 import { buildRowSet, openSchedule } from "../src/schedules/engine";
 import { evaluateScheduleV2 } from "../src/schedules/paper";
@@ -56,6 +58,19 @@ function read(m: ModelState, def: ScheduleDefinitionV2): string[] {
 }
 
 describe("a live sheet list by discipline and set order", () => {
+  it("reports the discipline dependency even when a previous reader sorted the sheets", () => {
+    const { elements } = set();
+    const cover = elements["G-001"];
+    const readOrder = SHEET_FIELD_PROVIDER.fields?.find((f) => f.path === "set_order")?.read;
+    if (!cover || !readOrder) throw new Error("Expected the cover and its set order field");
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const points = new Set<unknown>();
+      const order = recordPackSetReads({ note: (_, point) => void points.add(point) }, () => readOrder(cover, { elements }));
+      expect(order).toBe("1");
+      expect(points.has(DISCIPLINE_POINT)).toBe(true);
+    }
+  });
+
   it("sorts as the set's pages do, not by letter, whatever order the sheets were made or ranked in", () => {
     expect(read(set(), list({ sort: [{ path: "number", direction: "asc" }] }))[0]).toBe("A-10");
     expect(read(set(), list())).toEqual(["G-001", "C-101", "S-101", "A-10", "A-101", "A-201", "Z-9"]);
