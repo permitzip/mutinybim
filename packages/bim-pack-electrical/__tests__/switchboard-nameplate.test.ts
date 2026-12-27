@@ -65,3 +65,11 @@ it("recognizes switchgear explicitly marked on a generic cabinet", () => {
   expect(root.kind).toBe("switchboard");
   expect(root.lines.map((line) => line.text)).toContain("4160V 3PH 3W");
 });
+
+it.each([["1", 2, "1PH 2W"], ["1", 3, "1PH 3W"], ["3", 4, "3PH 4W"], ["3", 2, ""], ["1", 4, ""]] as const)(
+  "prints a recorded %s phase %i wire nameplate only for a supported pair", (phases, wires, expected) => {
+    const b = board("Switchgear", { voltage: 4160, phases, wires });
+    expect(resolveField(b.head.elements, "gear", "phases_wires").text).toBe(expected);
+    expect(panelSchedule(b.head.elements, "gear")).toBeNull();
+  },
+);

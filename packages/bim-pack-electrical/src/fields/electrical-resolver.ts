@@ -158,7 +158,7 @@ export function voltageSystemText(s: VoltageSystem): string {
 }
 
 /** "3PH 4W". */
-export function phasesWiresText(s: VoltageSystem): string {
+export function phasesWiresText(s: Pick<VoltageSystem, "phases" | "wires">): string {
   return `${s.phases}PH ${s.wires}W`;
 }
 
@@ -291,7 +291,10 @@ function switchboardNameplate(elements: Elements, part: PartInstance, path: "vol
   if (path === "voltage_system") return `${volts}V`;
   const phases = rawText(elements, part, "phases");
   const wires = rawText(elements, part, "wires");
-  return phases === "3" && wires === "3" ? "3PH 3W" : null;
+  // Preserve complete, explicitly entered nameplates without inferring a neutral.
+  if (phases === "1" && (wires === "2" || wires === "3")) return phasesWiresText({ phases: 1, wires: wires === "2" ? 2 : 3 });
+  if (phases === "3" && (wires === "3" || wires === "4")) return phasesWiresText({ phases: 3, wires: wires === "3" ? 3 : 4 });
+  return null;
 }
 
 /** Own fields every client shares; a path here means the same thing on a schedule, a tag and the one-line. */
