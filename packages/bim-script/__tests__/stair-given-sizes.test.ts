@@ -7,6 +7,7 @@
  */
 import {
   DEFAULT_SETTINGS,
+  playCopy,
   executeCommand,
   withUpgradePolicy,
   type BimElement,
@@ -211,6 +212,11 @@ describe("a stair keeps the sizes it is given", () => {
   });
 
   it("requires four resolved risers for a second flight even when the default tread was enough", async () => {
+    expect(refusal(apply(EMPTY, LEVELS(400)), {
+      type: "create_element", elementId: "s", kind: "architecture.stair", levelId: "L1",
+      placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 600, y: 0 } },
+      values: { "architecture.stair_form": "u_shape" },
+    })).toMatch(/four risers/);
     const straight = await script(400, (ctx) => building.stair(ctx, {
       id: "s", level: "L1", topLevel: "L2", from: at(0, 0), to: { x: units.mm(600), y: ft(0) },
     }));
@@ -226,6 +232,14 @@ describe("a stair keeps the sizes it is given", () => {
     for (const risers of [3, null]) {
       expect(refusal(split, edit({ "architecture.risers": risers }))).toMatch(/four risers/);
     }
+  });
+
+  it("guests see measured treads and revised flights without receiving a private mark", async () => {
+    const m = await script(10 * FT, (ctx) => building.stair(ctx, { ...twoFlights, flightRisers: [10, 10], from: at(0, 0), to: at(7.5, 0) }));
+    const edited = apply(m, [{ type: "set_element_values", elementIds: ["s"], values: { "architecture.flight1_risers": 9, "architecture.stair_turn": "right", mark: "Private stair" } }]);
+    const guest = playCopy(edited).model;
+    expect(layoutOf(guest)).toEqual(layoutOf(edited));
+    expect(JSON.stringify(guest.elements.s)).not.toContain("Private stair");
   });
 
   it("uses automatic risers when adding a landing and bounds display detail for outsize saved lengths", async () => {

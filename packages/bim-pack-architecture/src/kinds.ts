@@ -1117,7 +1117,7 @@ function checkedStairRun(s: StairRecord, given: boolean, elements: Elements, tra
   if (s.flight1Risers !== undefined && s.flight1Risers > geom.risers - 2) {
     return { refused: `architecture.flight1_risers (${s.flight1Risers}) must leave at least 2 risers for Flight 2 (total risers: ${geom.risers})` };
   }
-  if (given && !isSingleFlight(s) && geom.risers < 4) return { refused: "Two flights need at least four risers, two per flight" };
+  if (!isSingleFlight(s) && geom.risers < 4) return { refused: "Two flights need at least four risers, two per flight" };
   if (given) return atGivenSizes(s, geom);
   if (isSingleFlight(s) && geom.runMm > 0 && geom.treadMm < STRETCHED_UNDER_MM) {
     const k = (geom.treads * DEFAULT_TREAD_MM) / geom.runMm;
