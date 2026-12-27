@@ -4212,6 +4212,12 @@ export interface HollowMetalFrameInfo {
   readonly blankWidth: Measure; readonly depth: Measure; readonly throat: Measure; readonly holeWidth: Measure; readonly holeHeight: Measure;
   readonly wallCenter: Measure; readonly notes: readonly string[];
 }
+export interface HollowMetalWallFrameInfo {
+  readonly partId: string;
+  readonly mark: string;
+  readonly beforeBlankWidth: Measure;
+  readonly afterBlankWidth: Measure;
+}
 export interface StemWallSpec {
   readonly footing: string;
   readonly thickness: Measure;
