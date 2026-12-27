@@ -977,6 +977,18 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["cost", "price", "price book", "demolition", "demolition rate", "renovation", "existing", "phase", "phasing", "no price", "5d"],
   },
   {
+    name: "quantity-change-block",
+    title: "Live quantity change table on a sheet",
+    builds: "Reads the quantity change some elements make to the model as it stands with cost.quantityChange (the Showcase storm network by default), then places the same table on a new sheet G-936 as a live block with cost.quantityChangeBlock and documents.placeCalcBlock. The block stores only the issue names and the element ids and measures them again each time the sheet draws or prints. Quantities only.",
+    topics: ["quantity change", "what changed", "change summary", "issue", "live block", "calc block", "sheet", "cost.quantityChange", "cost.quantityChangeBlock"],
+  },
+  {
+    name: "version-delta",
+    title: "Quantity change between two saved versions",
+    builds: "Reads the quantity change between the saved versions named Issue 1 and Issue 2 with cost.versionDelta: the versions it resolved, how many elements changed, and one line per measure and group with the elements behind it. Quantities only; pass the lines to cost.priceDelta with your own book. Reports why when the model server keeps no saved versions. Saves nothing.",
+    topics: ["saved version", "versions", "what changed", "change summary", "quantity delta", "issue", "revision", "compare versions", "cost.versionDelta"],
+  },
+  {
     name: "source-intake-review",
     title: "Source intake and alias review",
     builds: "Reviews synthetic mount witnesses, ambiguous sources and per-row copy/link destination collisions. Run report-only or preview an unissued review sheet. No source filesystem access.",
@@ -1611,9 +1623,15 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   },
   {
     name: "wood-connections",
-    title: "Wood connections and bearing: ledger bolts, a toe-nail and a post on a beam (NDS 2018)",
-    builds: "Checks a 2x ledger's 1/2 in. bolts on a rim with struct.wood_connection (yield limits, geometry and group action factors), shows the same bolts refused when they are too close to the loaded edge, checks a toe-nailed block, and checks a post on a beam with struct.wood_bearing on both sides of the joint: the beam across its grain and the post's end. Report only. Sample properties and loads; not for construction.",
-    topics: ["structural", "wood", "connection", "ledger", "deck ledger", "bolt", "nail", "toe-nail", "lag screw", "bearing", "post", "beam", "NDS", "allowable stress design", "residential", "struct.wood_connection", "struct.wood_bearing"],
+    title: "Wood connections and bearing: ledger bolts, a toe-nail, the wood beside the bolts and a post on a beam (NDS 2018)",
+    builds: "Checks a 2x ledger's 1/2 in. bolts on a rim with struct.wood_connection (yield limits, geometry and group action factors), shows the same bolts refused when they are too close to the loaded edge, checks a toe-nailed block, and checks a post on a beam with struct.wood_bearing on both sides of the joint: the beam across its grain and the post's end. Checks the wood beside three bolts in tension (net section, row tear-out) and a joist's shear at its end bolts with struct.wood_connected_member, each beside the bolts' own value. Report only. Sample properties and loads; not for construction.",
+    topics: ["structural", "wood", "connection", "ledger", "deck ledger", "bolt", "nail", "toe-nail", "lag screw", "bearing", "post", "beam", "NDS", "allowable stress design", "residential", "net section", "row tear-out", "struct.wood_connection", "struct.wood_connected_member", "struct.wood_bearing"],
+  },
+  {
+    name: "wood-anchors",
+    title: "Anchors in concrete under wood framing: sill bolts, a hold-down and a post base (ACI 318-19)",
+    builds: "Checks four sill bolts on a stem wall under shear along the wall, a hold-down's rod in the wall's end and in a wider footing, and a post base's rod under uplift and shear at once with struct.wood_anchorage (steel, breakout, pullout, side-face blowout, pryout, interaction, spacing and edge distance). Shows what it names as not checked: a seismic load in Seismic Design Category D, a hooked bolt's pullout, and ASD loads. Report only. Sample values; not for construction.",
+    topics: ["structural", "wood", "anchor", "anchor bolt", "sill plate", "hold-down", "post base", "concrete", "breakout", "pullout", "pryout", "ACI 318", "residential", "struct.wood_anchorage"],
   },
   {
     name: "wood-floor-framing",
@@ -1644,6 +1662,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Residential gravity load transfer: a two-story wood house from roof to footings",
     builds: "Builds a 24 ft x 24 ft two-story wood house (2x6 walls on strip footings and a pad, a door and a window, 2x10 joists on a 3-2x10 girder and 4x4 posts around a stair hole, a 6/12 gable on a 3-2x12 ridge beam and 6x6 posts) and carries its gravity loads down with structural.gravityTransfer under area loads stated with their sources. Reads back the reactions by case, foundation reactions, the equilibrium check (applied = foundations + handed off + no support), the posts the gable needs as proposals (none added), the findings and the review state; records a review, changes a stated load and shows the review going stale. Loads are carried, not designed.",
     topics: ["structural", "wood", "gravity", "load path", "load transfer", "reactions", "foundation reactions", "equilibrium", "bearing wall", "header", "girder", "post", "concentrated load", "missing support", "multi-story", "review", "stale", "residential"],
+  },
+  {
+    name: "wood-product-catalog",
+    title: "Lumber and engineered wood values from a document: read, compare, design, revise",
+    builds: "Reads a made-up table of lumber, LVL and I-joist design values (CSV) into a catalog with its document, revision and terms of use, leaving out one bad row with its reason. Tries the lumber grades on a framed floor's girder, designs and saves it with the one picked, reads the I-joist's hole rows for two spans, then previews a revision that lowers a value, writes it and shows the saved girder stale. SAMPLE values throughout.",
+    topics: ["structural", "wood", "catalog", "design values", "lumber", "species", "grade", "LVL", "I-joist", "engineered wood", "hole table", "import", "CSV", "compare", "revision", "stale", "girder", "residential"],
   },
   {
     name: "residential-wood-load-path",
@@ -1708,7 +1732,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "residential-wood-design",
     title: "Residential wood design: SDPWS shear walls, connectors and fire blocking",
-    builds: "Builds a 24 ft x 16 ft wood house (2x6 walls on strip footings, a framed second floor with a stair hole, a stair hall wall framed past the floor) and designs it under its own Codes of Record: shear walls and a floor diaphragm by SDPWS 2021 from a stated panel assembly and nominal unit shear, with aspect ratio, deflection and drift; a library of the engineer's own SAMPLE connectors matched to the reactions at hung headers, tail joists and hold-downs, each chosen explicitly and going stale when a load changes; and fire blocks by IRC 2021 R302.11 where the hall wall's stud spaces pass the floor, saved as parts. Every value is a sample.",
+    builds: "Builds a 24 ft x 16 ft wood house (2x6 walls on strip footings, a framed second floor with a stair hole, a stair hall wall framed past the floor) and designs it under its own Codes of Record: shear walls and a floor diaphragm by SDPWS 2021 from a stated panel assembly and nominal unit shear, with aspect ratio, deflection and drift; a library of the engineer's own SAMPLE connectors matched to the reactions at hung headers, tail joists and hold-downs, each chosen explicitly and going stale when a load changes, with the wood at the hold-downs and the anchors in the footing checked beside the product; and fire blocks by IRC 2021 R302.11 where the hall wall's stud spaces pass the floor, saved as parts. Every value is a sample.",
     topics: ["structural", "wood", "SDPWS", "shear wall", "diaphragm", "wood structural panel", "drift", "deflection", "connector", "joist hanger", "hold-down", "hardware", "fire blocking", "fireblocking", "draftstopping", "IRC", "R302.11", "code of record", "stale", "residential"],
   },
   {
@@ -1992,6 +2016,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Export the model as IFC 4.3",
     builds: "Write the saved model as one IFC 4.3 file, with what it holds and each kind of record it left out, and why, in metadata.skipped.",
     topics: ["ifc", "export ifc", "ifc 4.3", "ifc4x3", "openbim", "revit", "navisworks", "coordination", "skipped", "left out", "download"],
+  },
+  {
+    name: "ifc-record-evidence",
+    title: "Check records made it into an IFC file",
+    builds: "Export the saved model as IFC 4.3 and get, for a wall, a grid line and a sheet, each one's GlobalId in the file or why it has none, in metadata.record_evidence.",
+    topics: ["ifc", "export ifc", "record evidence", "recordEvidenceIds", "globalid", "ifc globalid", "which records exported", "coordination"],
   },
   {
     name: "fixture-symbols",
@@ -2501,8 +2531,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "facade-bracket-placement",
     title: "Eave bracket row bearing on a facade",
-    builds: "A building turned 0.4 degrees off the grid and an eave bracket row placed free (no host) against its facade's outside face. The coordination check reads a part whose body touches the outside face of a wall, within tolerance_in, as held up by the wall: not outside the building, not floating, no soft clash. The same row 300 mm off the face and a bench in the parking lot are still outside the building.",
-    topics: ["eave bracket", "bracket row", "corbel", "cornice", "pergola", "eyebrow pergola", "ledger", "sunshade", "canopy", "facade", "outside face", "wall-supported", "bears on wall", "free part", "rotated building", "off the grid", "outside-building", "floating-equipment", "placement", "tolerance_in"],
+    builds: "A building turned 0.4 degrees off the grid and an eave bracket row placed free (no host) against its facade's outside face. The coordination check reads a part whose body touches the outside face of a wall, within tolerance_in, as held up by the wall: not outside the building, not floating, no soft clash. A fascia that touches the roof's edge is held up by the roof, and a site light whose type has a `site` parameter set to true belongs outdoors. The same row 300 mm off the face and a bench in the parking lot are still outside the building.",
+    topics: ["site light", "parking light", "downspout", "gutter", "rake trim", "fascia", "end closure", "roof edge", "belongs outdoors", "exterior part", "site parameter", "eave bracket", "bracket row", "corbel", "cornice", "pergola", "eyebrow pergola", "ledger", "sunshade", "canopy", "facade", "outside face", "wall-supported", "bears on wall", "free part", "rotated building", "off the grid", "outside-building", "floating-equipment", "placement", "tolerance_in"],
   },
   {
     name: "open-face-check",

@@ -224,6 +224,27 @@ function alternateConnector(connectors: readonly ResolvedConnector[]): string | 
   return connectors.find((c) => isElectricalCircuitConnector(c) && ALTERNATE.test(c.id))?.id ?? null;
 }
 
+/** A three-wire distribution circuit can connect gear to gear or a step-down
+ * transformer. This nameplate alone never enables utilization or sizing. */
+const GEAR_4160 = /^4160(?:\s*V)?\s*3[- ]?(?:P|PH(?:ASE)?|Ø)\s*3[- ]?W(?:IRE)?$/i;
+function threeWireGear(voltage: number | null, phases: number | null, wires: number | null | undefined): VoltageSystem | null {
+  if ((voltage ?? 4160) !== 4160 || (phases ?? 3) !== 3 || (wires ?? 3) !== 3) return null;
+  return { lineToLine: 4160, lineToNeutral: null, phases: 3, wires: 3 };
+}
+
+function transformerPrimary(type: PartTypeElement, part: PartInstance, phases: number | null): VoltageSystem | null {
+  const text = str(type, part, "primary_system");
+  const voltage = num(type, part, "primary_voltage");
+  const primaryPhases = num(type, part, "primary_phases");
+  if (text ? GEAR_4160.test(text) : voltage === 4160) {
+    return threeWireGear(voltage, primaryPhases ?? phases, num(type, part, "primary_wires"));
+  }
+  if (voltage !== null && voltage > 1000) return null;
+  if (text) return parseVoltageSystem(text);
+  const pph = phasesOf(primaryPhases) ?? phasesOf(phases) ?? 3;
+  return voltage !== null ? voltageSystemFrom(voltage, pph, pph === 3 ? 3 : 2) : null;
+}
+
 /**
  * What a part supplies, when it is distribution equipment: the electrical
  * equipment category with a readable voltage system. Reads, in order, a
@@ -254,13 +275,11 @@ export function distributionOf(elements: Elements, part: PartInstance): Distribu
   const spaces = num(type, part, "circuits", "spaces", "poles");
   const name = partName(type, part);
   if (kind === "transformer") {
-    const primaryText = str(type, part, "primary_system");
     const secondaryText = str(type, part, "secondary_system");
-    const pv = num(type, part, "primary_voltage");
     const sv = num(type, part, "secondary_voltage", "voltage");
-    const pph = phasesOf(num(type, part, "primary_phases")) ?? phases ?? 3;
     const sph = phasesOf(num(type, part, "secondary_phases")) ?? phases ?? 3;
-    const supply = primaryText ? parseVoltageSystem(primaryText) : pv !== null ? voltageSystemFrom(pv, pph, pph === 3 ? 3 : 2) : null;
+    const supply = transformerPrimary(type, part, phaseCount);
+    if (sv !== null && sv > 1000) return null;
     const system = secondaryText ? parseVoltageSystem(secondaryText) : sv !== null ? voltageSystemFrom(sv, sph) : null;
     if (!supply || !system) return null;
     return { kind, name, system, supply, spaces: null, busA: null, mainA: null, kva, input, alternateInput: null, port: "secondary", ocpdRole: "passthrough" };
@@ -270,9 +289,8 @@ export function distributionOf(elements: Elements, part: PartInstance): Distribu
   // Only an explicit system enables a 4160 V distribution bus. A numeric
   // nameplate by itself does not authorize links, loads or circuit sizing.
   let system: VoltageSystem | null;
-  if (text && /^4160(?:\s*V)?\s*3[- ]?(?:P|PH(?:ASE)?|Ø)\s*3[- ]?W(?:IRE)?$/i.test(text)) {
-    if (!hasPositions(kind) || (v ?? 4160) !== 4160 || (phaseCount ?? 3) !== 3 || (wires ?? 3) !== 3) return null;
-    system = { lineToLine: 4160, lineToNeutral: null, phases: 3, wires: 3 };
+  if (text && GEAR_4160.test(text)) {
+    system = hasPositions(kind) ? threeWireGear(v, phaseCount, wires) : null;
   } else {
     if (v !== null && v > 1000) return null;
     system = text ? parseVoltageSystem(text) : v !== null && phases !== null ? voltageSystemFrom(v, phases, wires) : null;

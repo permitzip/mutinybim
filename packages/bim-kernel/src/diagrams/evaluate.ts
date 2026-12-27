@@ -21,6 +21,7 @@ import {
 import type { DiagramDefinition, DiagramHints, DiagramSection } from "./definition";
 import { DIAGRAM_GRAPH_POINT, diagramNodes, type DiagramBuildContext, type DiagramGraph, type DiagramGraphDef, type DiagramNode, type DiagramWarning } from "./graph";
 import type { UnitSystem } from "../display-units";
+import { partGeometryEpoch } from "../part-model/mesh-provider";
 import { geometryAt } from "../math/geometry-index";
 import { activePackSet } from "../packs/scope";
 import { firstPartyStoredOwner } from "../packs/first-party/manifests";
@@ -986,14 +987,18 @@ export function evaluateDiagram(elements: Elements, view: Pick<ViewElement, "id"
   const def = view.props?.diagram;
   if (!def) return null;
   const set = activePackSet();
-  const cache = set.memo("kernel.diagram_graph#evaluations", () => new WeakMap<Elements, Map<string, DiagramEvaluation>>());
+  // A live diagram may project a part before the geometry engine or its files finish loading.
+  // Replace that drawing when the host is ready, keeping only one entry per view and definition.
+  type Cached = { geometry: string; result: DiagramEvaluation };
+  const cache = set.memo("kernel.diagram_graph#evaluations", () => new WeakMap<Elements, Map<string, Cached>>());
   const byView = cache.get(elements);
   const key = `${units}|${view.id}|${JSON.stringify(def)}`;
+  const geometry = partGeometryEpoch();
   const known = byView?.get(key);
-  if (known) return known;
+  if (known?.geometry === geometry) return known.result;
   const result = evaluateUncached(elements, view.id, def, units);
-  if (byView) byView.set(key, result);
-  else cache.set(elements, new Map([[key, result]]));
+  if (byView) byView.set(key, { geometry, result });
+  else cache.set(elements, new Map([[key, { geometry, result }]]));
   return result;
 }
 
