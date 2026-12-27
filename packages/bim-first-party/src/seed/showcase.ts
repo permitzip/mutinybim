@@ -276,6 +276,7 @@ import { showcaseCeilingCrossings } from "./showcase-ceiling-crossings";
 import { EQUIPMENT_AIR_UNITS, showcaseEquipmentAir } from "./showcase-equipment-air";
 import { HUNG_PANELS_SYSTEM, showcaseHungPanels } from "./showcase-hung-panels";
 import { showcaseWallHeadGap } from "./showcase-wall-head-gap";
+import { showcaseGivenStair, showcaseGivenStairSheet } from "./showcase-stair-given-sizes";
 import { showcaseConstructabilitySheet } from "./showcase-constructability";
 import { showcaseBuildingCodeGarage, showcaseBuildingCodeSheet } from "./showcase-building-code";
 import { showcaseFallHazardSheet } from "./showcase-fall-hazards";
@@ -9057,6 +9058,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseServiceSpace());
   m = runCmds(m, showcaseBuildingCodeGarage());
   m = runCmds(m, showcaseBuildingCodeSheet(m));
+  m = runCmds(m, showcaseGivenStair());
+  m = runCmds(m, showcaseGivenStairSheet(m));
   // A-1081: unguarded edges and openings of the Level 2 floor, terrace and east roof, against a supplied guard height and drop.
   m = runCmds(m, showcaseFallHazardSheet(m));
   m = runCmds(m, showcaseDeckLoop());
