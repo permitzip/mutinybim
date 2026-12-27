@@ -16,6 +16,25 @@ describe("elevations under plan points", () => {
     expect(samples.columns).toEqual([{ hits: both, partial: false }, { hits: [], partial: false }, { hits: both, partial: false }]);
   });
 
+  it("uses sequential vertices only for unindexed geometry, never for missing or fractional corners", () => {
+    const triangle = square(5).slice(0, 9);
+    const sparse = [0, 1, 2];
+    Reflect.deleteProperty(sparse, 1);
+    for (const indices of [undefined, Uint32Array.of(0, 1, 2), sparse, [0, 1 / 3, 2]]) {
+      const samples = new Elevations([{ xMm: 500, yMm: 250 }]);
+      const faces = new OccurrenceFaces(100);
+      samples.add(1, "slab", "IFCSLAB", triangle, indices);
+      faces.add(triangle, indices);
+      if (!indices || indices instanceof Uint32Array) {
+        expect(samples.columns).toEqual([{ hits: [{ globalId: "slab", ifcClass: "IFCSLAB", zMm: [5] }], partial: false }]);
+        expect(faces.trianglesMm).toEqual(Array.from(triangle));
+      } else {
+        expect(samples.columns).toEqual([{ hits: [], partial: true }]);
+        expect(faces.trianglesMm).toBeUndefined();
+      }
+    }
+  });
+
   it("calls every column partial when a triangle names a corner the mesh doesn't have, and keeps the sound hits", () => {
     const samples = new Elevations([{ xMm: 500, yMm: 250 }, { xMm: 5000, yMm: 500 }]);
     samples.add(1, "damaged", "IFCSLAB", square(0), [0, 1, 2, 0, 2, 9]);

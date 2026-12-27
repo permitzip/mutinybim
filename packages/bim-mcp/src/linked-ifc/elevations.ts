@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { LinkedPointSample } from "@permitzip/bim-script";
+import { vertexOffset } from "./faces";
 
 export type Probe = Pick<LinkedPointSample, "xMm" | "yMm">;
 export type Column = { hits: Pick<LinkedPointSample["hits"][number], "globalId" | "ifcClass" | "zMm">[]; partial: boolean };
@@ -26,8 +27,8 @@ export class Elevations {
     const n = indices?.length ?? xyz.length / 3;
     if (!n || xyz.length % 3 || n % 3 || (this.remaining -= n / 3) < 0) return this.incomplete();
     for (let i = 0; i < n; i += 3) {
-      const a = (indices?.[i] ?? i) * 3, b = (indices?.[i + 1] ?? i + 1) * 3, c = (indices?.[i + 2] ?? i + 2) * 3;
-      // An index past the last vertex reads as NaN, which leaves every column partial below.
+      const a = vertexOffset(xyz, indices, i), b = vertexOffset(xyz, indices, i + 1), c = vertexOffset(xyz, indices, i + 2);
+      if (a === undefined || b === undefined || c === undefined) return this.incomplete();
       const x = xyz[a] ?? NaN, y = xyz[a + 1] ?? NaN, z = xyz[a + 2] ?? NaN;
       const bx = (xyz[b] ?? NaN) - x, by = (xyz[b + 1] ?? NaN) - y, bz = xyz[b + 2] ?? NaN;
       const cx = (xyz[c] ?? NaN) - x, cy = (xyz[c + 1] ?? NaN) - y, cz = xyz[c + 2] ?? NaN;
