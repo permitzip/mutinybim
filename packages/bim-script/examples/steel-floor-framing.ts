@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Two floors framed in cold-formed steel from their outlines, holes, walls and
+ * Three floors framed in cold-formed steel from their outlines, holes, walls and
  * beams, checked from stated loads, then changed.
  *
  * 1. Records: AISI S100-16 and S240-15, SAMPLE ones where the model has none.
@@ -10,11 +10,14 @@
  *    trimmers and tails, blocking over the walls and strap bridging.
  * 3. An L-shaped floor turned 30 degrees, its joists hung on a flush steel beam
  *    that runs past the inside corner.
- * 4. What is open before the connections are stated, and an acceptance
+ * 4. What is open before the connections, the screws between pairs (pairTies)
+ *    and a limit on vibration are stated, and an acceptance
  *    (structural.acceptSteelFloor) that a heavier load makes stale.
  * 5. A wood set on the same floor is refused, and a listed wall that carries
  *    nothing leaves the framing incomplete.
- * 6. The first floor saved as parts (structural.saveSteelFloor), and read back.
+ * 6. A floor with an edge at an angle, and joists run past a
+ *    wall to a free end (cantilevers).
+ * 7. The first floor saved as parts (structural.saveSteelFloor), and read back.
  *
  * Every load, strength and product is a SAMPLE number.
  *
@@ -43,7 +46,17 @@ const design = (livePsf: number, more: Partial<Design> = {}): Design => ({
 const strength = (availableLb: number, upliftLb: number) => ({ availableLb, upliftLb, source: "SAMPLE: connection calculation, by the project" });
 const settled: Partial<Design> = {
   connections: { joist_beam: strength(1800, 600), tail_header: strength(1500, 500), header_trimmer: strength(2500, 800), girder_seat: strength(9000, 3000), post_ends: strength(12_000, 3000) },
-  separately: Object.fromEntries((["edges", "supports", "diaphragm", "built_up", "other_loads", "vibration"] as const).map((k) => [k, `SAMPLE: calculation ${k}`])),
+  separately: Object.fromEntries((["edges", "supports", "diaphragm", "built_up", "other_loads"] as const).map((k) => [k, `SAMPLE: calculation ${k}`])),
+  // Screws through the webs of each pair, and how far one joist may move under a step. The limit is the engineer's.
+  pairTies: { spacingIn: 6, gaugeIn: 6, tensionLb: 450, source: "SAMPLE: screw calculation, by the project" },
+  vibration: { deflection: { pointLb: 225, mostIn: 0.12 }, source: "SAMPLE: floor criterion, by the project" },
+};
+
+/** Screws to buy. How many go at each place is the engineer's; the places come from the framing. */
+const at = (perPlace: number) => ({ size: "No. 10-16 x 3/4", perPlace, source: "SAMPLE: connection details, by the project" });
+const fasteners: NonNullable<SteelFloorSpec["fasteners"]> = {
+  joints: { joist_beam: at(8), tail_header: at(8), header_trimmer: at(12), girder_seat: at(12), post_ends: at(8) },
+  pairs: { size: "No. 10-16 x 3/4", source: "SAMPLE: screw calculation, by the project" }, wastePercent: 5,
 };
 
 function records(ctx: ScriptContext): void {
@@ -57,9 +70,10 @@ function records(ctx: ScriptContext): void {
   }
 }
 const story = (r: SteelDeckInfo) => ({
-  framed: r.complete, engineering: r.engineering, members: r.members.length,
+  framed: r.complete, engineering: r.engineering, members: r.members.length, punchouts: r.members.reduce((n, m) => n + m.punchoutsMm.length, 0),
   cutList: r.cutList.map((c) => `${c.count} x ${c.designation} ${c.role} at ${Math.round((c.lengthMm / IN) * 16) / 16} in`),
   takeoff: r.takeoff.map((t) => `${t.designation}: ${t.pieces} pieces, ${Math.round(t.lengthMm / 304.8)} ft, ${t.weightLb === null ? "-" : Math.round(t.weightLb)} lb`),
+  screws: r.screws.map((x) => `${x.use}: ${x.places} places, ${x.net === null ? "no screw stated" : `${x.net} of ${x.screw}, order ${x.order}`}`),
   checks: r.design.map((d) => `${d.target}: ${d.status}${d.worst === null ? "" : ` at ${d.worst.toFixed(2)}`}, ${d.why}`),
   toSupports: r.supportLoads.map((s) => `${s.id}: ${Math.round(s.mostLb)} lb at most at one place`),
   open: r.unresolved, findings: r.findings.map((f) => `${f.severity}: ${f.message}`),
@@ -96,30 +110,40 @@ export default defineScript({
     const [lw, le] = [wall([2.75, 0], [2.75, 216], turned), wall([285.25, 0], [285.25, 120], turned)];
     const beam = building.beam(ctx, { level: l2, from: turned(146, 0), to: turned(146, 216), section: "W10X33", baseOffset: inch(-0.75), mark: "B1" });
     const ell = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [turned(0, 0), turned(288, 0), turned(288, 120), turned(150, 120), turned(150, 216), turned(0, 216)] });
-    const second = structural.steelFloor(ctx, { floor: ell, layout: { joist: "1000S162-54", rim: "1000T200-54", spacingMm: 16 * IN, directionDeg: 30, supports: [lw, le, beam], bridging: { widthIn: 1.5, mils: 43, rowsMm: [73 * IN, 218 * IN] } }, design: design(40, settled) });
+    const second = structural.steelFloor(ctx, { floor: ell, layout: { joist: "1000S162-54", rim: "1000T200-54", spacingMm: 16 * IN, directionDeg: 30, supports: [lw, le, beam], bridging: { widthIn: 1.5, mils: 43, rowsMm: [73 * IN, 218 * IN] },
+      // The mill's holes, for pipes and wires. None within 24 in of a bearing: check the pattern with its maker.
+      punchouts: { widthIn: 1.5, lengthIn: 4, spacingIn: 24, firstIn: 24, endClearIn: 10, bearingClearIn: 24 } }, design: design(40, settled) });
     ctx.report("3. L-shaped floor on a flush beam", story(structural.steelFloorOf(ctx, second)));
 
     // 4. Connections and the rest stated, then accepted for these loads only.
-    structural.steelFloor(ctx, { floor: deck, layout, design: design(40, settled) });
+    structural.steelFloor(ctx, { floor: deck, layout, design: design(40, settled), fasteners });
     structural.acceptSteelFloor(ctx, set);
     const accepted = structural.steelFloorOf(ctx, set).acceptance;
     structural.steelFloor(ctx, { floor: deck, layout, design: design(50, settled) });
     const heavier = structural.steelFloorOf(ctx, set).acceptance;
-    structural.steelFloor(ctx, { floor: deck, layout, design: design(40, settled) });
-    ctx.report("4. Acceptance", { accepted, heavier, putBack: structural.steelFloorOf(ctx, set).acceptance, engineering: structural.steelFloorOf(ctx, set).engineering });
+    structural.steelFloor(ctx, { floor: deck, layout, design: design(40, settled), fasteners });
+    ctx.report("4. Acceptance, and the screws to buy", { screws: story(structural.steelFloorOf(ctx, set)).screws, accepted, heavier, putBack: structural.steelFloorOf(ctx, set).acceptance, engineering: structural.steelFloorOf(ctx, set).engineering });
 
     // 5. One floor is framed once, in one material; and nothing is guessed where a wall is missing.
     let refused = "";
     try { structural.frameFloor(ctx, { floor: deck, joistSize: "2x10", rimSize: "2x10", spacing: inch(16), direction: 0, supports: [west, east] }); } catch (e) { refused = String(e).replace(/^\w*Error: /, ""); }
     structural.steelFloor(ctx, { floor: deck, layout: { ...layout, supports: [west] }, design: design(40, settled) });
     const missing = structural.steelFloorOf(ctx, set);
-    structural.steelFloor(ctx, { floor: deck, layout, design: design(40, settled) });
+    structural.steelFloor(ctx, { floor: deck, layout, design: design(40, settled), fasteners });
     ctx.report("5. Refused, and reported", { woodOnTheSameFloor: refused, eastWallLeftOut: { framed: missing.complete, why: missing.findings.find((f) => f.severity === "error")?.message } });
 
-    // 6. Saved as parts: each web, flange and lip where the framing was drawn.
+    // 6. An edge that leans 4 in 12, on a wall that follows it, and joists 24 in past the west wall.
+    const lean = (xIn: number, yIn: number) => at(1000 + xIn, yIn);
+    const half = 2.75 * Math.hypot(1, 4 / 12);
+    const [aw, ae] = [wall([26.75, 0], [26.75, 144], lean), wall([204 - half, 0], [156 - half, 144], lean)];
+    const angled = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [lean(0, 0), lean(204, 0), lean(156, 144), lean(0, 144)] });
+    const third = structural.steelFloor(ctx, { floor: angled, layout: { joist: "1000S162-54", rim: "1000T200-54", spacingMm: 16 * IN, directionDeg: 0, supports: [aw, ae], cantilevers: { [aw]: 48 * IN } }, design: { ...design(40, settled), bracing: { topIn: "held", bottomIn: 84, freeEndHeld: true, source: "SAMPLE: deck on the top flanges, strap below, rim track across the free ends" } } });
+    ctx.report("6. An angled edge and a cantilever", story(structural.steelFloorOf(ctx, third)));
+
+    // 7. Saved as parts: each web, flange and lip where the framing was drawn.
     const parts = structural.saveSteelFloor(ctx, set).parts.length;
     const read = structural.steelFloorOf(ctx, set);
-    ctx.report("6. Saved", { parts, saved: read.saved, stale: read.stale });
+    ctx.report("7. Saved", { parts, saved: read.saved, stale: read.stale });
     ctx.label(`Steel floors: ${read.members.length} pieces in the first, engineering ${read.engineering}. SAMPLE values, not for construction.`);
   },
 });
