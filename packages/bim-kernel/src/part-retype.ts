@@ -9,7 +9,7 @@
  */
 import { canonicalJson } from "./canonical";
 import { refuse } from "./command-core";
-import { sourceTradeOf } from "./connections/model";
+import { serviceHasMember, sourceTradeOf, usesLogicalPorts } from "./connections/model";
 import { unitSystemOf } from "./display-units";
 import { onlyAddsLibraryHosting } from "./library/part-hosting";
 import { TrackedReader, requireKind } from "./model";
@@ -52,12 +52,25 @@ function valuesForType(def: PartTypeElement["definition"], values: Readonly<Reco
   return next;
 }
 
+/** Only a backed logical membership can name a port absent from the type.
+ * A routed end always needs a real connector, even if the names coincide. */
+function logicalMember(reader: TrackedReader, part: PartInstance, port: string): boolean {
+  const linkId = part.served?.[port];
+  if (!linkId || part.links?.[port]) return false;
+  const link = reader.find(linkId);
+  if (link?.kind !== "service_link" || link.adapter === undefined || !serviceHasMember(link, part.id, port)) return false;
+  const source = reader.find(link.source.elementId);
+  if (source?.kind !== "part") return false;
+  reader.get(source.typeId);
+  return usesLogicalPorts(link.adapter, sourceTradeOf(reader.model.elements, source));
+}
+
 /**
  * Where a connected port lands on the new type: the same connector id when
  * the new type has it, otherwise the one connector of the same domain.
  * Refuses when a connection would have nowhere to go.
  */
-function portRemap(before: readonly ResolvedConnector[], after: readonly ResolvedConnector[], used: readonly string[], part: PartInstance, typeName: string): Map<string, string> {
+function portRemap(reader: TrackedReader, before: readonly ResolvedConnector[], after: readonly ResolvedConnector[], used: readonly string[], part: PartInstance, typeName: string): Map<string, string> {
   const map = new Map<string, string>();
   const taken = new Set<string>();
   const pending: ResolvedConnector[] = [];
@@ -65,7 +78,7 @@ function portRemap(before: readonly ResolvedConnector[], after: readonly Resolve
   for (const port of used) {
     const old = before.find((c) => c.id === port);
     const same = after.find((c) => c.id === port && (!old || c.domain === old.domain));
-    if (same) {
+    if (same || (!old && logicalMember(reader, part, port))) {
       map.set(port, port);
       taken.add(port);
     } else if (old) pending.push(old);
@@ -145,7 +158,7 @@ export function retypeParts(reader: TrackedReader, working: Record<string, BimEl
     const before = resolveConnectors(current.definition, part.values);
     const after = resolveConnectors(type.definition, values);
     const used = [...Object.keys(part.links ?? {}), ...Object.keys(part.served ?? {})];
-    const remap = portRemap(before, after, used, part, type.definition.typeName);
+    const remap = portRemap(reader, before, after, used, part, type.definition.typeName);
     const afterIds = new Set(after.map((c) => c.id));
     const intakes = part.intakes ? Object.fromEntries(Object.entries(part.intakes).filter(([id]) => afterIds.has(id))) : undefined;
     const connectorDispositions = part.connectorDispositions ? Object.fromEntries(Object.entries(part.connectorDispositions).filter(([id]) => afterIds.has(id))) : undefined;
@@ -183,11 +196,12 @@ export function retypeParts(reader: TrackedReader, working: Record<string, BimEl
     }
     working[part.id] = next;
     touch(part.id);
-    const info = sourceTradeOf(working, next)?.info;
-    if (!info) continue;
+    const source = sourceTradeOf(working, next);
+    if (!source) continue;
+    const { info } = source;
     for (const linkId of part.feeds ?? []) {
       const link = working[linkId];
-      if (link?.kind !== "service_link" || link.source.elementId !== part.id) continue;
+      if (link?.kind !== "service_link" || link.source.elementId !== part.id || usesLogicalPorts(link.adapter, source)) continue;
       const positions = info.spaces === "none" ? [] : link.source.positions;
       if (typeof info.spaces === "number") {
         const spaces = info.spaces;
