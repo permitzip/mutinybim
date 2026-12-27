@@ -24,7 +24,7 @@ const options = { config: DEFAULT_LINT_CONFIG, onlyRules: ["struct.footing_unsup
 const [, , , , onBeam] = POST_ON_BEAM_IDS.upperPosts;
 const [beam] = POST_ON_BEAM_IDS.beams;
 
-it("reports the one post on a beam and preserves the twelve unsupported columns on S-506, S-507, S-510, S-533 and A-203", () => {
+it("reports the one post on a beam and preserves the fifteen unsupported columns on S-506, S-507, S-510, S-533, A-203 and A-1120", () => {
   withModelStatePacks(model, () => {
     const engine = new LintEngine();
     engine.build(model, []);
@@ -32,6 +32,7 @@ it("reports the one post on a beam and preserves the twelve unsupported columns 
     expect(findings.filter((f) => f.rule === "struct.footing_unsupported").flatMap((f) => f.elementIds).sort()).toEqual([
       SECTION_OUTLINE_IDS.cross, SECTION_OUTLINE_IDS.h, HSS_TUBE_IDS.squareColumn, HSS_TUBE_IDS.rectColumn, COLUMN_RESECTION_IDS["RS-C1"], COLUMN_RESECTION_IDS["RS-C2"], OWN_SECTION_IDS["OS-C1"], OWN_SECTION_IDS["OS-C2"],
       ...SHELL_CROSSINGS_IDS.posts, ...STUD_SPACE_IDS.posts,
+      "a1120-column-b2", "a1120-column-b3", "a1120-column-b4",
     ].sort());
     expect(findings.filter((f) => f.rule === "struct.column_on_beam").map((f) => [f.rule, f.severity, f.message])).toEqual([
       ["struct.column_on_beam", "warning", "TP-9 stands on TB-1, but the load path does not yet carry its load into that beam"],
