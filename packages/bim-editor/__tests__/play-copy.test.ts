@@ -44,8 +44,10 @@ function withMore(from: ModelState): ModelState {
       scatterGroups: [{ id: "s1", assetId: "tree", label: "Oaks we may cut", instances: [{ x: 1, y: 2 }] }],
       imageryDrape: { uri: "https://tiles.example/photo" }, decals: [{ id: "d1", label: "Sign", imageUri: "/api/files/9" }],
     } },
-    { ...material, id: "pictured", entry: { ...material.entry, id: "project.pictured", textures: { albedo: "https://pictures.example/a.png", normal: "/api/files/7", roughness: "preset:brushed" } } },
-    { ...material, id: "painted", entry: { ...material.entry, id: "project.painted", textures: PAINTED } },
+    // Give the test finishes their own names. The first material in Showcase can itself be glass.
+    { ...material, id: "private-glazing", entry: { ...material.entry, id: "project.glazing", name: "Behind the bar glass", category: "glazing", textures: undefined } },
+    { ...material, id: "pictured", entry: { ...material.entry, id: "project.pictured", name: "Behind the bar", category: "Vinyl", textures: { albedo: "https://pictures.example/a.png", normal: "/api/files/7", roughness: "preset:brushed" } } },
+    { ...material, id: "painted", entry: { ...material.entry, id: "project.painted", name: "Behind the bar", category: "Vinyl", textures: PAINTED } },
     { ...type, id: "painted-type", definition: { ...type.definition, materials: [{ id: "part.seat", name: "Behind the bar", category: "Vinyl", color: "#223344", textures: PAINTED }] } },
     { ...seat, id: "painted-part", typeId: "painted-type" },
     // One whose poses and small movements say what they are called.
@@ -505,6 +507,7 @@ test("the project's words about its own site, groups, levels and pictures stay b
     surroundingMassing: [{ id: "m1", outline: [{ x: 0, y: 0 }, { x: 9000, y: 0 }, { x: 9000, y: 9000 }], heightMm: 9000 }],
     scatterGroups: [{ id: "s1", assetId: "tree", instances: [{ x: 1, y: 2 }] }],
   });
+  expect(own("private-glazing")).toMatchObject({ entry: { id: "project.glazing", name: "glass", category: "glazing" } });
   expect(own("pictured")).toMatchObject({ entry: { id: "project.pictured", name: "Material" } });
   // A painting goes without its picture files, wherever in it they are.
   expect(own("painted")).toMatchObject({ entry: { id: "project.painted", name: "Material", textures: PAINT_FOR_GUESTS } });
@@ -604,7 +607,9 @@ test("only what someone can use or lift keeps its mark, and only who someone can
 
 test("the copy says what it leaves out, and has none of the project's paperwork", () => {
   expect(copy.leftOut.kinds).toEqual({});
-  expect(copy.leftOut.fileParts).toBeGreaterThan(0);
+  // Its imported objects are drawn from mesh files, which guests can fetch.
+  expect(copy.meshFiles.size).toBeGreaterThan(0);
+  expect(copy.leftOut.fileParts).toBe(0);
   const strange = { id: "thing", kind: "acme.thing", version: 1, authoredRev: {}, note: "x" } as unknown as ModelState["elements"][string];
   expect(playCopy({ ...model, elements: { ...model.elements, thing: strange } }).leftOut.kinds).toEqual({ "acme.thing": 1 });
   expect(new Set(elementValues(copy.model.elements).filter((el) => el.kind === "view").map((el) => el.id))).toEqual(new Set([copy.startViewId]));
