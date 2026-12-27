@@ -181,6 +181,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "lined-return-elbow-sound", title: "Lined return elbow: sound taken off, room noise and speech between offices",
     builds: "Draws two shop-built return elbows, each up from a ceiling grille, through a 90° turn and over, with a 1 in. liner. Reads one elbow's attenuation per octave band and the noise a ceiling unit leaves in the office (NC, with a limit on dBA) with mechanical.ductAcoustics, from entered sound power, then the speech carried to the next office up one elbow, across the ceiling space and down the other with mechanical.roomCrosstalk. Bands with no published value are withheld in words.",
     topics: ["acoustics", "sound", "noise", "duct noise", "sound attenuation", "attenuation", "octave band", "lined duct", "duct liner", "acoustic liner", "return elbow", "lined elbow", "sound boot", "transfer duct", "return air", "plenum return", "crosstalk", "speech privacy", "NC", "noise criteria", "dBA", "insertion loss", "sound power", "STC", "CAC", "silencer", "mechanical.ductAcoustics", "mechanical.roomCrosstalk", "M-405"] },
+  { name: "condensate-schematic", title: "Condensate drain schematic with a trap and an indirect waste receptor",
+    builds: "Plans a cooling unit, a trap and a receptor. Shows only the logical condensate links in a live HVAC schematic. Leaves pipe routing, slope, trap dimensions and the physical air gap to the piping design.",
+    topics: ["condensate", "condensate schematic", "condensate drain", "pan", "gravity drain", "indirect waste", "trap", "mechanical.linkSystems", "mechanical.createSchematicView"] },
   { name: "hydronic-outlet", title: "Connect a water outlet on equipment with air ducts",
     builds: "Plans a heater and coil and connects their heating water ports with mechanical.linkSystems. The link is logical and makes no pipe runs.",
     topics: ["mechanical.linkSystems", "hydronic outlet", "water outlet", "heating water supply", "sourcePort", "mixed air and water", "pipe connector", "hydronic link"] },
@@ -1023,6 +1026,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["saved version", "versions", "what changed", "change summary", "quantity delta", "issue", "revision", "compare versions", "cost.versionDelta"],
   },
   {
+    name: "stage-at",
+    title: "Construction stage of elements at saved versions",
+    builds: "Reads which construction stage four Showcase E&SC elements were in at the saved versions named Stage plan A and Stage plan B with schedule.stageAt: per element assigned (with the stage's name, order and planned dates as saved then), unassigned, absent or unread, and which elements changed stage. Reads the same rows for the model now with schedule.stageNow and places them on a new sheet G-996 as a live block (schedule.stageBlock, documents.placeCalcBlock). Reports why when the model server keeps no saved versions. Never restores a version.",
+    topics: ["construction stage", "4D", "saved version", "versions", "revision", "stage history", "stage changed", "playback", "live block", "schedule.stageAt", "schedule.stageNow", "schedule.stageBlock"],
+  },
+  {
     name: "source-intake-review",
     title: "Source intake and alias review",
     builds: "Reviews synthetic mount witnesses, ambiguous sources and per-row copy/link destination collisions. Run report-only or preview an unissued review sheet. No source filesystem access.",
@@ -1093,6 +1102,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Change a wall's type",
     builds: "Draws two 4 7/8 in partitions and retypes one to the 8 in CMU with building.setType: it takes the CMU's name and its 7 5/8 in (194 mm) thickness. Reports both walls.",
     topics: ["walls", "wall type", "retype", "type swap", "thickness", "cmu", "partition", "architecture"],
+  },
+  {
+    name: "door-type-ratings",
+    title: "Check a door type swap against every rating",
+    builds: "Draws a 1-hour STC 50 partition with two 45-minute STC 46 doors. building.ratings shows a fire-only replacement type would drop the STC, so that door is kept; the other is retyped to a 60-minute STC 46 type that keeps both. Reports the wall's ratings, the loss and the retyped door.",
+    topics: ["door type", "retype", "type swap", "rating", "fire rating", "sound", "acoustic", "stc", "barrier", "architecture"],
   },
   {
     name: "action-receipt-review",

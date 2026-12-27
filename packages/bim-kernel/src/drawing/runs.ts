@@ -2,8 +2,8 @@ import { add, dot, perp, scale, sub, unit } from "../geometry";
 import { paperTextWidth } from "../annotation/text-layout";
 import { partToWorld, type ResolvedSymbol } from "../parts";
 import { flexPlanLines, flexPlanPoints } from "../routing/flex";
-import { FaceIndex, atDrawingScale, planProjector, projectSolid, splitHidden } from "./projection";
-import { elementSolid, ringPoints, type ElementSolid } from "./solids";
+import { drawPartModelPlan } from "./part-plan-lines";
+import { ringPoints, type ElementSolid } from "./solids";
 import { cutsStraightEnd, drawsLibraryBody, fittingBody, segmentRings, segmentWidthAxis, straightPiece, type Ring } from "../routing/fittings/geometry";
 import { resolveFitting } from "../routing/fittings/library";
 import { resolveSegmentFlowDirection } from "../routing/flow-direction";
@@ -1571,20 +1571,6 @@ export function drawRunFitting(model: ModelState, f: RunFitting, line: LineFn, v
       line(add(plan(pa.position), scale(n, -w)), add(plan(pb.position), scale(n, -w)), "medium");
       return;
     }
-  }
-}
-
-/** A modeled part seen from above: its sharp and outline edges, with the ones it hides itself left out. */
-function drawPartModelPlan(model: ModelState, part: PartInstance, line: LineFn, detail: DetailLevel, scale: number): void {
-  const solid = elementSolid(model, part, 0, "display", undefined, detail);
-  if (!solid?.mesh) return;
-  const projector = atDrawingScale(planProjector(false), scale, detail);
-  const projected = projectSolid(solid, projector);
-  if (projected.faces.length === 0) return;
-  const index = new FaceIndex();
-  for (const f of projected.faces) index.add(f);
-  for (const e of projected.edges) {
-    for (const [a, b] of splitHidden(e.a, e.b, index, undefined, undefined, projector.minEdgeMm).visible) line({ x: a.u, y: a.v }, { x: b.u, y: b.v }, "medium");
   }
 }
 

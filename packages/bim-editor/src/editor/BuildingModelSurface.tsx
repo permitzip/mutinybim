@@ -18,7 +18,7 @@ import TableProperties from 'lucide-react/icons/table-properties'
 import Wind from 'lucide-react/icons/wind'
 import X from 'lucide-react/icons/x'
 import ArrowLeft from 'lucide-react/icons/arrow-left'
-import { AUTO_TAG_CATEGORIES, ORGANIZATION_ZONE, VIEW_CATEGORY_LABELS, activeCategoryRegistry, elementCategoryChain, elementViewCategory, elementsOfKind, planAutoTags, planReferenceViews, portInfo, resolveViewProps, runLabel, siteOf, siteOriginFromElement, type CategoryId, type RunFitting, type RunSegment, SYSTEM_KINDS, disciplineLabel, displayContextOf, documentIndex, type Aabb3, normalizeLevelName, organizationOf, sheetDependsOn, sheetViewports, type Actor, type DisplayContext, type GroupVisibility, type ModelState, type PartInstance, type PartTypeDefinition, type SectionCut, type Sheet, type Vec2, type ViewCategory, type ViewElement, type ViewPropsPatch, originPointPosition, viewFloorMm, viewModelLevel, canonicalViewLevel, modelLevels, viewRotationDeg, type OriginPoint, diagramKindLabel, type StoredDiagramKind, type ScheduleCategory, type ElementId, type WorkFrame, asElementId, type AuthorRef, type BranchRef, parseBranchModelId, type SubmittalCommand, matchingPlanCrop, projectParametersOf, titleBlocksInUse } from '@permitzip/bim-kernel'
+import { AUTO_TAG_CATEGORIES, CONSTRUCTION_STAGES_FEATURE, ORGANIZATION_ZONE, VIEW_CATEGORY_LABELS, activeCategoryRegistry, elementCategoryChain, elementViewCategory, elementsOfKind, planAutoTags, planReferenceViews, portInfo, resolveViewProps, runLabel, siteOf, siteOriginFromElement, type CategoryId, type RunFitting, type RunSegment, SYSTEM_KINDS, disciplineLabel, displayContextOf, documentIndex, type Aabb3, normalizeLevelName, organizationOf, sheetDependsOn, sheetViewports, type Actor, type DisplayContext, type GroupVisibility, type ModelState, type PartInstance, type PartTypeDefinition, type SectionCut, type Sheet, type Vec2, type ViewCategory, type ViewElement, type ViewPropsPatch, originPointPosition, viewFloorMm, viewModelLevel, canonicalViewLevel, modelLevels, viewRotationDeg, type OriginPoint, diagramKindLabel, type StoredDiagramKind, type ScheduleCategory, type ElementId, type WorkFrame, asElementId, type AuthorRef, type BranchRef, parseBranchModelId, type SubmittalCommand, matchingPlanCrop, projectParametersOf, titleBlocksInUse } from '@permitzip/bim-kernel'
 import { siteContextImportCommand } from './lighting/site-context-import-command'
 import { useModelLamps } from './lighting/use-model-lamps'
 import { useViewLight } from './lighting/use-view-light'
@@ -243,6 +243,7 @@ import { useViewCameraMemoryFrom } from './views-sheets/use-view-camera-memory'
 import { CameraPlacement, cameraMemoryKey, framingSignature, startsGameWalk } from './views-sheets/view-camera-memory'
 import { FREE_3D_KEY } from '../contracts/building-model/view-camera-prefs'
 import { VIEW_TYPE_LABEL, isDrawingOnlyView, newId, sameOpen, type CreatableViewType, type OpenItem, type ProjectHubSection, type SubmitCommand } from './views-sheets/types'
+import { useSheetPager } from './views-sheets/SheetPager'
 import { DocumentTabBar } from './views-sheets/DocumentTabBar'
 import { closeOpenTab, documentTabText, openItemKey, restoredTabSession, retainOpenTabs, sameTabList, tabStillThere, withOpenedTab } from './views-sheets/document-tabs'
 import { useSheetImagesFrom } from '@permitzip/bim-editor/editor/views-sheets/use-sheet-images'
@@ -4339,7 +4340,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     onWidthChange: (px: number) => setRailWidth((width) => (width === px ? width : px)),
   })
 
-  const documentTabs = <DocumentTabBar tabs={tabs.map((item) => ({ item, ...documentTabText(item, index) }))} active={open} onActivate={openItem} onClose={closeTab} />
+  const sheetPager = useSheetPager(index?.sheets, openSheet, openItem)
+  const documentTabs = <>{sheetPager?.controls}<DocumentTabBar tabs={tabs.map((item) => ({ item, ...documentTabText(item, index) }))} active={open} onActivate={openItem} onClose={closeTab} /></>
 
   const documents = showBranches ? (
         <ModelFromStore store={modelStore}>
@@ -5037,6 +5039,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                 shownModel && (
             <div className="absolute inset-0">
               <DrawingCanvas
+                onSheetKey={sheetPager?.onKey}
                 onCreateSimilar={(id) => runCreateSimilar({ selected: shownModel.elements[id] ?? null, routeLike, placeLike: placeLikePart, onHint: setToolHint })}
                 onAutoMarkTagSimilarChange={(fn) => { autoMarkTagSimilarRef.current = fn }}
                 key={open.kind === 'sheet' ? open.id : openView?.id}
@@ -6151,9 +6154,14 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
           }}
           channel={syncChannel}
           store={modelStore}
-          {...(selection?.kind === 'authored' && selection.element.kind === 'wall' ? {
-            playback: { wallId: selection.element.id, connected: socketLive, historySupported: syncChannel?.revisionReadsAvailable() ?? false, confirmedHead: readConfirmedHead },
-          } : {})}
+          playback={selectedIds.length > 0 ? {
+            selectedIds,
+            wallId: selection?.kind === 'authored' && selection.element.kind === 'wall' ? selection.element.id : undefined,
+            connected: socketLive,
+            historySupported: syncChannel?.revisionReadsAvailable() ?? false,
+            stagesSupported: sessionRef.current?.serverFeatures()?.includes(CONSTRUCTION_STAGES_FEATURE) ?? false,
+            confirmedHead: readConfirmedHead,
+          } : undefined}
         />
       ) : null}
       {historyDialog === 'responsibilities' && model ? (

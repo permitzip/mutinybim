@@ -760,6 +760,27 @@ export default defineScript({
 `,
   },
   {
+    name: "schedule.stageAt",
+    summary: "Which construction stage some elements were in at one saved revision of this model, without restoring it. Declare reads: { stageAt: { ids, at } } with the element ids and each revision as a saved version's id or exact name from the Versions panel, or a revision number (at most 10); the host reads only those elements, and the stages they store, from the model's history before the script runs. Pass at (one declared revision) and optionally ids (some declared ids). Each row is assigned (stageId, and stage: its name, order and planned start and finish as saved then, or null when that stage record can't be read), unassigned, absent (the element didn't exist then) or unread. The first 40 ids are read; the rest come back in notAssessed. Refuses an undeclared revision or id, an unknown or ambiguous version name, another model's version and a revision not saved yet, in words. Compare two calls to list elements that changed stage.",
+    signature: "stageAt(ctx: ScriptContext, spec: StageAtSpec): StageAtResult",
+    topics: ["schedule", "4d", "construction stage", "saved version", "versions", "revision", "stage history", "stage changed", "playback", "what changed", "as saved"],
+    example: kitExampleSource("stage-at"),
+  },
+  {
+    name: "schedule.stageNow",
+    summary: "The same rows as schedule.stageAt for the model as it stands: the stage each named element stores now, with the stage's name, order and planned dates from its record. The first 40 ids are read; the rest come back in notAssessed. An element the model doesn't hold reads absent when the run read the whole model, otherwise unread. Reads only.",
+    signature: "stageNow(ctx: ScriptContext, ids: readonly string[]): StageNowResult",
+    topics: ["schedule", "4d", "construction stage", "stage of element", "which stage", "stage membership"],
+    example: kitExampleSource("stage-at"),
+  },
+  {
+    name: "schedule.stageBlock",
+    summary: "A live construction stage table for a sheet: pass template and options to documents.placeCalcBlock. The block stores only the element ids (at most 40, no commas in an id); each time the sheet draws or prints it reads their stage again (schedule.stageNow), so moving an element to another stage, renaming or rescheduling the stage, or the undo of either changes the print. It shows the model as it stands, not a saved revision, and says so in its own rows.",
+    signature: "stageBlock(ids: readonly string[]): { template: string; options: Record<string, string> }",
+    topics: ["schedule", "4d", "construction stage", "live block", "calc block", "sheet", "stage table"],
+    example: kitExampleSource("stage-at"),
+  },
+  {
     name: "cost.fundingBasis",
     summary: "Read the saved model ID and revision to retain alongside exact quantity evidence. Do not mix with unsaved edits.",
     signature: "fundingBasis(ctx: ScriptContext): { readonly id: string; readonly revision: number }",
@@ -2744,6 +2765,18 @@ export default defineScript({
     signature: "setType(ctx: ScriptContext, elementIds: string | readonly string[], typeId: string | null): void",
     example: layout(`    const wall = building.wall(ctx, { level: "L1", from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(20), y: units.ft(0) }, typeId: "architecture.type.interior_partition" });\n    building.setType(ctx, wall, "architecture.type.exterior_cmu_8");\n    const after = ctx.model.get(wall);\n    ctx.report("Retyped wall", { thicknessMm: after.kind === "wall" ? after.thickness : null });`),
     topics: ["type", "wall type", "roof type", "retype", "swap", "thickness", "cmu", "partition", "architecture"],
+  },
+  {
+    name: "building.ratings",
+    summary: "Every assembly rating an element carries (fire resistance, smoke barrier, sound class STC, and any rating an add-on registers), read from the element, then its type. Pass `typeId` to see each rating after a retype and the ones it would lose or lower, before you call `building.setType`: a door swapped for a type with the same fire rating can still drop its STC. A type the swap could not take (wrong kind, a window type on a door) is refused, and an element whose type is outside the read is refused rather than read as unrated (add \"element_type\" to reads.kinds). The A-1140 Showcase sheet prints the same rows live. Changes nothing.",
+    signature: "ratings(ctx: ScriptContext, elementId: string, opts?: { typeId?: string | null }): ElementRatingsReport",
+    example: layout(`    ctx.edit({ type: "create_element_type", typeId: "dt-45-stc46", name: "HM door 45 min STC 46", forKinds: ["opening"], values: { "arch.fire_rating": "45 min", "architecture.acoustic_rating": "STC 46" } });
+    ctx.edit({ type: "create_element_type", typeId: "dt-45", name: "HM door 45 min", forKinds: ["opening"], values: { "arch.fire_rating": "45 min" } });
+    const wall = building.wall(ctx, { level: "L1", from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(20), y: units.ft(0) } });
+    const door = building.door(ctx, { wall, along: units.ft(6), width: units.in(36), height: units.in(84), typeId: "dt-45-stc46" });
+    const swap = building.ratings(ctx, door, { typeId: "dt-45" });
+    ctx.report("Fire-only door swap", { now: swap.ratings.map((r) => r.label + ": " + (r.text ?? "none")), losses: swap.losses });`, '{ levels: true, kinds: ["wall", "opening", "element_type"] }'),
+    topics: ["rating", "fire rating", "sound", "acoustic", "stc", "smoke barrier", "door type", "retype", "swap", "barrier", "architecture"],
   },
   {
     name: "building.lock",

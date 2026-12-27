@@ -37,7 +37,7 @@ export interface AnnualRunPeriodOptions {
   readonly endMonth?: number;
   readonly endDay?: number;
   readonly dayOfWeekForStartDay?: string;
-  /** Monthly meter names. Defaults include district steam when used by the model. */
+  /** Monthly meter names. Defaults include district steam and propane when used by the model. */
   readonly meters?: readonly string[];
   /** `Output:Table:SummaryReports` report names (defaults to `DEFAULT_ANNUAL_SUMMARY_REPORTS`). */
   readonly summaryReports?: readonly string[];
@@ -68,25 +68,35 @@ function isPlainRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
-// EnergyPlus 26.1 meters district heating water and steam separately.
-// Requesting the steam meter on a model without it produces an invalid-key warning.
-function usesDistrictSteam(doc: Readonly<Record<string, unknown>>): boolean {
+// EnergyPlus warns about requests for fuels the model does not use.
+// Check equipment fuel fields, not object names, tariffs or custom meters.
+function optionalFuelMeters(doc: Readonly<Record<string, unknown>>): Set<string> {
+  const meters = new Set<string>();
   const plant = doc["DistrictHeating:Steam"];
-  if (isPlainRecord(plant) && Object.keys(plant).length > 0) return true;
+  if (isPlainRecord(plant) && Object.keys(plant).length > 0) meters.add("DistrictHeatingSteam:Facility");
   for (const name of [
     "OtherEquipment", "Exterior:FuelEquipment", "ZoneHVAC:IdealLoadsAirSystem",
     "ZoneHVAC:HybridUnitaryHVAC", "WaterHeater:Mixed", "WaterHeater:Stratified",
+    "Coil:Heating:Fuel", "Coil:Heating:DX:MultiSpeed", "Coil:Cooling:DX:MultiSpeed",
+    "Coil:Cooling:DX:CurveFit:Performance", "AirConditioner:VariableRefrigerantFlow",
+    "Boiler:HotWater", "Boiler:Steam", "Chiller:EngineDriven", "Chiller:CombustionTurbine",
+    "ChillerHeater:Absorption:DirectFired", "HeatPump:AirToWater:FuelFired:Heating",
+    "HeatPump:AirToWater:FuelFired:Cooling", "Generator:InternalCombustionEngine",
+    "Generator:CombustionTurbine", "Generator:MicroTurbine",
   ]) {
     const group = doc[name];
     if (!isPlainRecord(group)) continue;
     for (const load of Object.values(group)) {
       if (!isPlainRecord(load)) continue;
       for (const [key, value] of Object.entries(load)) {
-        if (/(?:^|_)fuel_(?:use_)?type$/.test(key) && typeof value === "string" && value.toLowerCase() === "districtheatingsteam") return true;
+        if (typeof value !== "string" || !/(?:^|_)fuel_(?:use_)?type$/.test(key)) continue;
+        const fuel = value.toLowerCase();
+        if (fuel === "districtheatingsteam") meters.add("DistrictHeatingSteam:Facility");
+        if (fuel === "propane") meters.add("Propane:Facility");
       }
     }
   }
-  return false;
+  return meters;
 }
 
 function sanitizeEpName(raw: string, fallback = "Annual"): string {
@@ -232,7 +242,7 @@ export function applyAnnualRunPeriodToEpJson(
     ? { ...(doc["Output:Meter"] as Record<string, unknown>) }
     : {};
   const meterNames = [...(options.meters ?? DEFAULT_ANNUAL_METERS)];
-  if (!options.meters && usesDistrictSteam(doc)) meterNames.push("DistrictHeatingSteam:Facility");
+  if (!options.meters) meterNames.push(...optionalFuelMeters(doc));
   // The object name is only a label. Identify a request by its meter and
   // frequency so that a monthly export never replaces hourly or custom rows.
   const monthly = new Set<string>();
