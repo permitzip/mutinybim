@@ -143,6 +143,24 @@ describe("an unbound wall top short of the structure over it", () => {
     expect(check(crossing.head)).toHaveLength(1);
   });
 
+  it("takes the space between joists that rest on the wall as filled, not the wall beyond them", () => {
+    const joists = (xsFt: readonly number[], depthIn: number) => {
+      const m = fixture();
+      // Joists pass through the slab, whose underside is 8 in. under Level 2. The wall top is 2 in. lower.
+      for (const x of xsFt) m.ok({ type: "create_element", kind: "beam", elementId: `j${x}`, levelId: "L2",
+        placement: { kind: "line", start: { x: x * FT, y: -6 * FT }, end: { x: x * FT, y: 6 * FT } }, size: { widthMm: 1.5 * IN, depthMm: depthIn * IN } });
+      return check(m.head);
+    };
+    const all = Array.from({ length: 11 }, (_, i) => 2 * i);
+    expect(joists(all, 10)).toEqual([]);
+    // Joists over the west half only: the east half is open.
+    const [open, ...rest] = joists(all.slice(0, 6), 10);
+    expect(rest).toEqual([]);
+    expect(open?.at.x_ft).toBeGreaterThan(12);
+    // Joists that stop an inch over the wall top rest on nothing.
+    expect(joists(all, 9)).toHaveLength(1);
+  });
+
   it("finds the open half of the slot under a rising beam", () => {
     const m = fixture();
     // The underside rises from 9 to 7 inches below L2, crossing the slab underside at 10 ft.
