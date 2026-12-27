@@ -677,13 +677,16 @@ export function cylinderOverlap(a: Cylinder, b: Cylinder): PairMeasure | undefin
   if (!x || !y) return;
   const alongA = dot(offset, x);
   let depth: number;
-  if (len(cross(u, v)) === 0) {
+  // Subtracting translated endpoints can perturb a right angle. Only accept
+  // roundoff when the resulting displacement stays below a nanometre.
+  const angularNoise = Math.min(64 * Number.EPSILON, 1e-6 / Math.max(len(u), len(v)));
+  if (len(cross(x, y)) <= angularNoise) {
     // Intersect the *finite* ranges even when the two axes run opposite ways.
     const end = alongA + dot(v, x);
     const axial = Math.min(len(u), Math.max(alongA, end)) - Math.max(0, Math.min(alongA, end));
     const radial = a.radiusMm + b.radiusMm - len(cross(offset, x));
     depth = Math.min(axial, radial, 2 * a.radiusMm, 2 * b.radiusMm);
-  } else if (dot(u, v) === 0) {
+  } else if (Math.abs(dot(x, y)) <= angularNoise) {
     // Looking down a cylinder spanning the other one's diameter, we see a
     // disk and a rectangle. The rectangle reaches its full width at the
     // centre plane. Its ends are square, so count the distance past each end.

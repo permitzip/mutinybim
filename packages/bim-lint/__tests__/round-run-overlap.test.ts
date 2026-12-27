@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { cylinderOverlap } from "../src/geometry/convex";
 import { inspectClashDecision } from "../src";
 import { config, engineFor, Model, RETURN, SUPPLY } from "./fixtures";
 
@@ -80,4 +81,18 @@ it("uses the pipe catalogue and outer jacket, keeping the contact epsilon", () =
   // At 5 mm the overlap is 0.50 mm. At 7 mm it is only 0.05 mm.
   expect(pipes(5)).toMatchObject([{ rule: "clash-hard", severity: "error" }]);
   expect(pipes(7)).toMatchObject([{ rule: "clash-soft", severity: "warning" }]);
+});
+
+it("preserves shallow overlaps after rotating and translating the plan", () => {
+  const c = Math.cos(0.37), s = Math.sin(0.37);
+  const point = (x: number, y: number, z = 0) => ({ x: c * x - s * y + 1083, y: s * x + c * y - 397, z });
+  const a = { from: point(0, 0), to: point(1000, 0), radiusMm: 50 };
+  const parallel = { from: point(0, 99.5), to: point(750, 99.5), radiusMm: 50 };
+  const perpendicular = { from: point(500, 0, 99.5), to: point(500, 750, 99.5), radiusMm: 50 };
+  for (const other of [parallel, perpendicular]) {
+    for (const hit of [cylinderOverlap(a, other), cylinderOverlap(other, a)]) {
+      expect(hit?.kind === "overlap" && hit.depthMm).toBeCloseTo(0.5, 8);
+    }
+  }
+  expect(cylinderOverlap(a, { ...parallel, to: point(750, 99.51) })).toBeUndefined();
 });
