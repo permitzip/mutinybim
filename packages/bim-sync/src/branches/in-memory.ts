@@ -259,6 +259,7 @@ export class InMemoryBranchHost {
     };
     return {
       line: (branchId) => hostOf().line(branchId),
+      upgradePolicy: async (branchId) => (await hostOf().servedLineage(branchId)).sequencer.upgradePolicy(),
       decided: async (branchId) => (await hostOf().servedLineage(branchId)).sequencer.decided(),
       closeSource: async (source, revision, mayClose) => {
         const host = hostOf();
