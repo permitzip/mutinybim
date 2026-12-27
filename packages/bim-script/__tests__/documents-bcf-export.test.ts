@@ -46,6 +46,13 @@ describe("#2273 documents.exportModel bcf", () => {
     expect(all.exports?.[0]).not.toHaveProperty("questions");
   });
 
+  it("refuses a misspelled filter instead of reading every question", async () => {
+    await expect(run((ctx) => { documents.bcfTopics(ctx, { questons: ["Q-1"] } as never); }))
+      .rejects.toThrow(/Unknown documents\.bcfTopics option "questons".*did you mean "questions"/);
+    await expect(run((ctx) => { documents.exportModel(ctx, { format: "bcf", questons: ["Q-1"] } as never); }))
+      .rejects.toThrow(/Unknown documents\.exportModel option "questons".*did you mean "questions"/);
+  });
+
   it("refuses an empty list, an unknown question, a model with none, a scope and questions on another format", async () => {
     await expect(run((ctx) => { documents.exportModel(ctx, { format: "bcf", questions: [] }); })).rejects.toThrow("Name at least one question");
     await expect(run((ctx) => { documents.exportModel(ctx, { format: "bcf", questions: ["Q-7"] }); })).rejects.toThrow('No question in this model is "Q-7"');

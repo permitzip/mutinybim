@@ -2323,6 +2323,11 @@ interface TemplateScheduleSpec {
   readonly id?: string;
 }
 
+const EXPORT_MODEL_OPTIONS = knownOptionKeys<ExportModelSpec>({
+  format: true, scope: true, label: true, fileName: true, detail: true, centerAtOrigin: true, unit: true,
+  upAxis: true, version: true, mode: true, points: true, columns: true, questions: true,
+});
+const BCF_TOPIC_OPTIONS = knownOptionKeys<Pick<ExportModelSpec, "questions">>({ questions: true });
 const SITE_SUMMARY_SHEET_OPTIONS = knownOptionKeys<SiteSummarySheetSpec>({ number: true, name: true, id: true, parcelId: true, sources: true, proForma: true, showAmounts: true });
 const SPOT_ELEVATION_OPTIONS = knownOptionKeys<SpotElevationSpec>({ elementId: true, anchor: true, label: true });
 const SPOT_LABEL_OPTIONS = knownOptionKeys<NonNullable<SpotElevationSpec["label"]>>({ view: true, head: true, id: true });
@@ -4692,6 +4697,7 @@ export const documents = {
    * question; an empty list is refused. Read all: a partial read can't tell a deleted subject from an unread one, and is refused when a question names one it didn't read.
    */
   bcfTopics(ctx: ScriptContext, opts: { readonly questions?: readonly string[] } = {}): readonly BcfTopicPlan[] {
+    assertKnownOptions(opts, BCF_TOPIC_OPTIONS, "documents.bcfTopics");
     requireBcfReads(ctx, "documents.bcfTopics");
     const plans = onWorking(ctx, "documents.bcfTopics", (model) => {
       try {
@@ -6760,6 +6766,7 @@ export const documents = {
    * with a download URL or file path in `bim_run_script`'s answer.
    */
   exportModel(ctx: ScriptContext, spec: ExportModelSpec = {}): ScriptExportRequest {
+    assertKnownOptions(spec, EXPORT_MODEL_OPTIONS, "documents.exportModel");
     const target = (spec.format ?? "glb").trim().toLowerCase();
     if (!target) throw new ScriptRunError('documents.exportModel requires a non-empty format such as "glb", "obj", "stl", "ifc", "dwg", or "dxf".');
     if (target === "pdf" && (!spec.scope || spec.scope === "model" || (!("sheet" in spec.scope) && !("sheets" in spec.scope)))) {
