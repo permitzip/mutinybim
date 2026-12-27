@@ -4,7 +4,7 @@
  * them (`room-cover.ts`), nearest first, a little in each frame. A change takes
  * only the rooms it is in.
  */
-import type { Vector3 } from "three";
+import { Vector3 } from "three";
 import type { Solid } from "./native-geometry";
 import { apart, CELL_M, floorCover, lookBox, planBox, StandingSolids, standsOver, type FloorCover } from "./room-cover";
 import { sameRect, type MappedRoom, type RoomMap } from "./room-map";
@@ -24,6 +24,8 @@ export class CoverWork {
   private readonly standing = new StandingSolids();
   private going: Generator<void, void> | null = null;
   private rooms: readonly MappedRoom[] | null = null;
+  /** Where the camera is. Work that was stopped goes on for whoever looks now, not for who began it. */
+  private readonly eye = new Vector3();
   /** Where the camera was when there was nothing left to do near it. Null: there may be. */
   private doneAt: Vector3 | null = null;
 
@@ -43,13 +45,14 @@ export class CoverWork {
 
   /** Go on while there is time. True while floors that were worked out aren't in the picture yet. */
   work(eye: Vector3, more: () => boolean): boolean {
+    this.eye.copy(eye);
     if (this.map.rooms !== this.rooms) {
       this.rooms = this.map.rooms;
       this.doneAt = null;
     }
     const { news } = this.map;
     if (this.doneAt && this.doneAt.distanceToSquared(eye) < AGAIN_M ** 2) return news.runs.length > 0;
-    this.going ??= this.steps(eye);
+    this.going ??= this.steps();
     while (more()) {
       if (!this.going.next().done) continue;
       this.going = null;
@@ -59,11 +62,11 @@ export class CoverWork {
     return news.runs.length > 0;
   }
 
-  /** `eye` is the camera's own place, so what is nearest goes by where it is by then. */
-  private *steps(eye: Vector3): Generator<void, void> {
+  /** What is nearest goes by where the camera is by then. */
+  private *steps(): Generator<void, void> {
     // Once for each change: walking on asks nothing of the shapes.
     if (this.behind) yield* this.catchUp();
-    for (let next = this.nearest(eye); next; next = this.nearest(eye)) {
+    for (let next = this.nearest(this.eye); next; next = this.nearest(this.eye)) {
       const { volume, rect, floorM } = next;
       let cover: FloorCover | null = null;
       // The space over a room with no ceiling has no floor.

@@ -147,3 +147,20 @@ test("nothing is worked out again while nothing changes, and rooms far away wait
   expect(read).toBe(1);
   expect(map.rooms.map((room) => room.cover !== null)).toEqual([true, true]);
 });
+
+test.each([["just begun", 0], ["halfway through a room", 1]])("a picture taken from elsewhere gets its own floors, with the walk's work %s", (_, begun) => {
+  const { rooms, map, cover, look } = open(model(level(1, 0), space("a", box(0, 0, 8000, 6000)), space("far", box(52000, 0, 8000, 6000))), [TABLE, block("desk", [56, 3], [1.6, 0.9], [0.72, 0.75])]);
+  let steps = begun;
+  cover(() => steps-- > 0);
+  // Another camera has a place of its own, so the walk's still says where the walk is.
+  const other = new THREE.Vector3(56, 1.6, -3);
+  rooms.cover(other, () => true);
+  expect(map.rooms[1]?.cover).not.toBeNull();
+  const taken = Buffer.from(map.data);
+  rooms.cover(other, () => true);
+  expect(Buffer.from(map.data).equals(taken)).toBe(true);
+  // And the walk, which never moved, goes on where it was.
+  look(2, 2);
+  cover();
+  expect(map.rooms.map((room) => room.cover !== null)).toEqual([true, true]);
+});
