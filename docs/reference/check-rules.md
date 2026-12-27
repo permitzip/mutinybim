@@ -189,7 +189,7 @@ Built in.
 
 | Rule | Severity | Version | Runs in | Parameters | What it flags |
 | --- | --- | --- | --- | --- | --- |
-| `outside-building` | error | 7 | `default`, `coordination`, `issue` | none | Equipment outside the modeled footprint: over or under no slab, roof, space or room of the building |
+| `outside-building` | error | 8 | `default`, `coordination`, `issue` | none | Equipment outside the modeled footprint: over or under no slab, roof, space or room of the building |
 | `floating-equipment` | warning | 5 | `default`, `coordination`, `issue`, `constructability` | none | Standing equipment above the surface under it (or its stated host and curb), or with nothing under it |
 | `buried-equipment` | warning | 1 | `default`, `coordination`, `issue` | none | Standing equipment sunk into the surface under it |
 | `no-host` | warning | 4 | `default`, `coordination`, `issue`, `constructability` | none | A device made for a ceiling, or an air terminal, that is above the ceiling or has no ceiling, slab or roof at its height |

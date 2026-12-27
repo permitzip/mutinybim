@@ -596,11 +596,13 @@ export function placedLuminaire(
       ? "pole"
       : /\b(bollard)\b/.test(label)
         ? "bollard"
-        : mounts === "wall_face" || /\b(wall|sconce|pack|exit)\b/.test(label)
-          ? "wall"
-          : mounts === "suspended" || /\b(pendant|suspended|linear)\b/.test(label)
-            ? "pendant"
-            : "ceiling";
+        : mounts === "suspended"
+          ? "pendant"
+          : mounts === "wall_face" || /\b(wall|sconce|pack|exit)\b/.test(label)
+            ? "wall"
+            : /\b(pendant|suspended|linear)\b/.test(label)
+              ? "pendant"
+              : "ceiling";
   return {
     id: part.id,
     mark: part.mark || part.id,

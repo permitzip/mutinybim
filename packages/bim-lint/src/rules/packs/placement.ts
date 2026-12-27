@@ -34,8 +34,9 @@ import type { RuleContext, RuleDef } from "../registry";
  * A part that touches a roof's edge the same way (rake trim, a gutter, an end
  * closure) is held up by the roof. A part only near one, farther off than
  * that, or touching neither, is still outside the building (`bearsOnShell`,
- * in `footprint.ts`). So is one made for a ceiling (`partHosting`), even where
- * it touches: a diffuser or a troffer there landed outside by mistake. Any
+ * in `footprint.ts`). So is one made for a ceiling or to go above one
+ * (`partHosting`), even where it touches: a diffuser, a troffer or a VAV box
+ * there landed outside by mistake. Any
  * other indoor part that happens to touch is read as held up. Its `room` value
  * can't tell: a louver or a condenser outside names the room it serves.
  *
@@ -181,7 +182,7 @@ function hostUnder(ctx: RuleContext, p: Placed): Surface | "lower" | null {
 export const placementRules: readonly RuleDef[] = [
   {
     id: "outside-building",
-    version: 7,
+    version: 8,
     pack: "placement",
     severity: "error",
     title: "Equipment outside the modeled footprint: over or under no slab, roof, space or room of the building",
@@ -197,8 +198,9 @@ export const placementRules: readonly RuleDef[] = [
       // A rooftop unit over our own roof, or over the floors below it with no roof drawn, is inside; the site's slabs are not the building.
       if (!outsideFootprint(ctx, p.part.id, p.cx, p.cy)) return;
       // Bolted to the outside face of a wall (an eave bracket row, a pergola's ledger, a sunshade) or to a roof's edge (rake trim): that holds it up.
-      // Not a part made for a ceiling (a diffuser, a troffer): neither carries that, so it landed outside by mistake.
-      if (partHosting(p.type.id, p.type.definition, p.part.mount)?.mode !== "ceiling" && bearsOnShell(ctx, p.part)) return;
+      // Not a part made for a ceiling (a diffuser, a troffer) or to go above one (a VAV box): neither carries that, so it landed outside by mistake.
+      const mounts = partHosting(p.type.id, p.type.definition, p.part.mount)?.mode;
+      if (mounts !== "ceiling" && mounts !== "ceiling_space" && bearsOnShell(ctx, p.part)) return;
       // Slabs and traced rooms can both be partial. Their nearest edge measures
       // the gap in modeled coverage, not the distance to a safe placement.
       const roomsOnly = band.every((s) => s.kind === "room" || s.kind === "space");
@@ -332,7 +334,7 @@ export const placementRules: readonly RuleDef[] = [
         const type = model.elements[el.typeId];
         return type?.kind === "part_type" && partHosting(type.id, type.definition, el.mount) === undefined && HOSTED_DEVICES.has(type.definition.category);
       },
-      words: (n) => `not checked for a ceiling: ${n === 1 ? "1 light, electrical device or air terminal" : `${n} lights, electrical devices or air terminals`}, because ${n === 1 ? "its type doesn't" : "their types don't"} say what ${n === 1 ? "it mounts" : "they mount"} on. Set the type's hosting to "ceiling" to check for a ceiling, or to "wall_face", "floor" or "free".`,
+      words: (n) => `not checked for a ceiling: ${n === 1 ? "1 light, electrical device or air terminal" : `${n} lights, electrical devices or air terminals`}, because ${n === 1 ? "its type doesn't" : "their types don't"} say what ${n === 1 ? "it mounts" : "they mount"} on. Set the type's hosting to "ceiling" to check for a ceiling, or to "wall_face", "floor", "suspended", "ceiling_space" or "free".`,
     },
     available: (ctx) => (ctx.hasNativeCeilings || ctx.linked.some((m) => m.elements.some((e) => e.kind === "covering")) ? null : "No ceilings in this model or its linked models to check against"),
     run: (ctx, el) => {

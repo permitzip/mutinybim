@@ -10,7 +10,7 @@ import {
   type Command, type LibraryEntry, type ModelState, type PartInstance, type PartTypeDefinition,
 } from "@permitzip/bim-kernel";
 import { planCommit } from "@permitzip/bim-kernel";
-import { evaluateEgressPhotometrics, evaluateNormalPhotometrics } from "@permitzip/bim-pack-electrical";
+import { collectLuminaires, evaluateEgressPhotometrics, evaluateNormalPhotometrics } from "@permitzip/bim-pack-electrical";
 import { TREATMENT_GROUP } from "@permitzip/bim-pack-architecture";
 import { installFirstPartyAddOns } from "../src";
 
@@ -223,6 +223,17 @@ describe("an old copy of a type the library now puts on a wall", () => {
       expect(s.part("copy").host).toBeUndefined();
     }
   });
+});
+
+it("lights a type that says it hangs as a pendant, whatever its name says", () => {
+  const s = new Site();
+  s.ok({ type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 });
+  const place = (partId: string, definition: PartTypeDefinition): Command =>
+    ({ type: "place_part", partId, typeId: `firm:${partId}`, partType: definition, levelId: "L1", position: { x: 0, y: 0 }, offsetMm: 2400 });
+  const mine = { ...from(old(TROFFER.definition), { kind: "script" }), familyName: "Wall pack on cables" };
+  s.ok(place("blank", mine));
+  s.ok(place("hung", { ...mine, hosting: "suspended" }));
+  expect(Object.fromEntries(collectLuminaires(s.head, 1).map((l) => [l.partId, l.mountKind]))).toEqual({ blank: "wall", hung: "pendant" });
 });
 
 describe("a mounting only a newer version knows, saved in a model", () => {

@@ -35,7 +35,8 @@ function facesSideways({ connectors: [only, ...others] }: PartTypeDefinition, mo
  * which can turn it on its side.
  *
  * A model keeps the copy of a type it was first placed with, so a copy saved before the library said "ceiling" is blank.
- * Reading the library here means that model needs no rewrite. A value a newer version wrote reads as blank here and stays
+ * Reading the library here means that model needs no rewrite. For a pendant or a VAV box the library's answer is beside
+ * the definition (`LibraryEntry.hosting`), so no model saves it and an older server still takes the type. A value a newer version wrote reads as blank here and stays
  * saved as it is.
  *
  * Drawing and shaping the model still use the saved copy. During a move, the library can rule out an inferred
