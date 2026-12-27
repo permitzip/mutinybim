@@ -462,4 +462,3 @@ export function installStepPictures(model: ModelState, raw: InstallSequenceInput
   });
   return { cropBox, scale, steps };
 }
-
