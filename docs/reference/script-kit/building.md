@@ -78,6 +78,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.setFurnitureHeight`](#buildingsetfurnitureheight): Set a piece of furniture's or casework's own height, from its base; its base and plan box stay.
 - [`building.compareMaterialFlowAlternatives`](#buildingcomparematerialflowalternatives): Compare two ordered native plan paths from the same declared origin to the same destination.
 - [`building.materialFlow`](#buildingmaterialflow): Review named production stages, routes, equipment footprints and native service connections on a saved model, without routing or process design.
+- [`building.turningSpace`](#buildingturningspace): The largest unobstructed circle in a room at a band of heights, and whether the diameter you ask for fits (a wheelchair turning circle, a cart, a service clearance).
 - [`building.pathOfTravel`](#buildingpathoftravel): Routes a person can take across one level, for a body `width` wide (36 in. for a wheelchair's route), from each `from` (a plan point, or a space by id or number, started from its most open spot) to the nearest `to` it can reach (a door by id or mark, reached in its doorway, or a plan point).
 - [`building.curtainWall`](#buildingcurtainwall): A glazed architectural storefront / curtain wall from `from` to `to` with its own mullions and glass in plan, elevation, section, 3D and stills, and optional `mullionMaterial` and `glazingMaterial`; returns its id.
 - [`building.setMullions`](#buildingsetmullions): Set how storefronts are framed, by wall id or wall type id; a wall's own setting beats its type's. `spacing` is the widest a bay may be (the bays between openings stay even), or give `positions`: each mullion's centre from the wall's start.
@@ -105,6 +106,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.setGlazingDividers`](#buildingsetglazingdividers): Divide the glass in a glazed single swing door.
 - [`building.setBottomRail`](#buildingsetbottomrail): Set the height of the rail under the glass of glazed or sliding doors.
 - [`building.bottomRail`](#buildingbottomrail): Read the height of the rail under a glazed or sliding door's glass, mm, as it is drawn: the door's own, else its type's, else 120 mm.
+- [`building.setStile`](#buildingsetstile): Set the width of the stiles, the uprights beside the glass of glazed or sliding doors.
+- [`building.stile`](#buildingstile): Read the width of the stiles beside a glazed or sliding door's glass, which the rail over it matches, mm, as it is drawn: the door's own, else its type's, else 60 mm.
 - [`building.sectionalDoor`](#buildingsectionaldoor): Create a sectional door and return its id.
 - [`building.doorTravel`](#buildingdoortravel): Read a door’s nominal travel in Walk.
 - [`building.flipDoor`](#buildingflipdoor): Flips an existing door's swing face (`"swing"`), hinge/hand (`"hinge"`, works on single swing, double-acting, swing+fixed, sliding, and folding doors), or both (`"both"`).
@@ -2981,6 +2984,53 @@ export default defineScript({
 
 </details>
 
+## building.turningSpace
+
+The largest unobstructed circle in a room at a band of heights, and whether the diameter you ask for fits (a wheelchair turning circle, a cart, a service clearance). Uses the room's outline and the bodies standing in the band: walls, columns, furniture, casework, equipment. Gives centre, diameterMm { found, atMost }, tolerance and what limits it, in mm. result is fits, too_small (proven), uncertain (the bounds fall either side, or a body wasn't read) or no_outline. You supply the diameter and the band: it isn't an accessibility check and knows no code. Door swings aren't read. Needs reads: { all: true }. Changes nothing.
+
+```ts
+turningSpace(ctx: ScriptContext, spec: TurningSpaceSpec): TurningSpace
+```
+
+Topics: turning space, turning circle, wheelchair turning, clear floor space, largest circle, room clearance, restroom layout, obstruction, furniture, column, circulation
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * The largest circle that fits in a room, clear of what stands in it. The 1,500 mm circle and the band of heights
+ * are sample inputs: use the ones your project calls for. This checks a layout against your number. It isn't an
+ * accessibility check.
+ */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const mm = units.mm;
+const at = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    // Keep the sample separate from other rooms and unread objects on their levels.
+    const level = building.level(ctx, { name: "Turning study", elevation: units.m(100) });
+    ctx.note({ publicNote: "Build a sample meeting room to compare turning space before and after adding a table and column." });
+    // 4 m by 3 m inside the walls.
+    building.walls(ctx, { level, points: [at(-100, -100), at(4100, -100), at(4100, 3100), at(-100, 3100)], closed: true, thickness: mm(200), height: mm(2700) });
+    const space = building.spaceInWalls(ctx, { level, inside: at(500, 500), number: "TS-101", name: "Meeting room" });
+    const band = { bottom: mm(50), top: mm(2000) };
+
+    ctx.report("Empty, 1,500 mm", building.turningSpace(ctx, { space, diameter: mm(1500), band }));
+    building.furniture(ctx, { id: "turning-table", level, at: at(2600, 1900), width: mm(1600), depth: mm(800), height: mm(740), label: "Table" });
+    building.column(ctx, { id: "turning-column", level, at: at(300, 300), width: mm(300), depth: mm(300), height: mm(2700) });
+    ctx.report("Table and column, 1,500 mm", building.turningSpace(ctx, { space, diameter: mm(1500), band }));
+    ctx.report("Table and column, 2,000 mm", building.turningSpace(ctx, { space, diameter: mm(2000), band }));
+  },
+});
+```
+
+</details>
+
 ## building.pathOfTravel
 
 Routes a person can take across one level, for a body `width` wide (36 in. for a wheelchair's route), from each `from` (a plan point, or a space by id or number, started from its most open spot) to the nearest `to` it can reach (a door by id or mark, reached in its doorway, or a plan point). Goes through door gaps (the body may narrow to `doorWidth` in a doorway) and round everything with a body between `floorClearance` (default 50 mm) and `height` (default 2000 mm) above the floor: walls cut at their doors, columns, furniture, casework, equipment, an add-on's bodies. Each is read as its own plan shape in that band, inside corners and holes included: a wall base, curb or rail round a room blocks the strip it stands on, not the floor inside it. `keepOut` zones are kept clear too: occupied seats, a queue, a parked cart. Each route is checked exactly: every straight piece keeps half the width clear of every body. Per start: reached (length, plan points, doors passed through, least clearance, and the narrowest width outside doorways with what bounds it either side), no_route (the start is inside a body, named), not_found (none found at the grid step: not a proof that none exists) or not_checked (the start is outside the area, or inside an outline larger than its body). `approximate` names what was read larger than it is (a sloped or open body as its hull, a body with no height of its own, a `keepOut` zone with an inside corner): a route past those is clear, but a shorter one can exist. With `limit`, withinLimit compares only this route’s length. Check clear and startMoved too. `unread` lists elements that should have a body the read could not take; while any is listed no route is called clear. `obstructedDoors` names anything standing in a doorway, the opening and half the width past each face (a cabinet, a unit mounted in front of the door). Use `area` to bound the route centreline, including endpoints. The grid may coarsen to fit the cell budget. A layout check, not a code determination. Reads the whole model: declare reads: { all: true }. Read-only.
@@ -3606,7 +3656,7 @@ export default defineScript({
 
 ## building.door
 
-A door in a wall with its centre `along` the wall from its start. Returns its id. Use `pocket: true` for a sliding leaf that enters the wall: it slides left unless `hinge` or `operation` says otherwise. Use `glazedLeaf: true` for glass in a swinging leaf, single or double, or false for a solid one. Left out, it follows the door type, then the wall: glazed in a storefront, solid elsewhere. A leaf has one pane by default. On a single swing door add `glazingDividers` to divide it into separate panes with opaque bars. See `building.setGlazingDividers` for position rules. `bottomRail` sets the height of the rail under the glass (see `building.setBottomRail`). `material` is the frame and leaf, `glazingMaterial` the glass. Supports `operation` (all IFC4 types: `SINGLE_SWING_LEFT`, `SINGLE_SWING_RIGHT`, `DOUBLE_DOOR_SINGLE_SWING`, `DOUBLE_SWING_LEFT`/`RIGHT`, `DOUBLE_DOOR_DOUBLE_SWING`, `SLIDING_TO_LEFT`/`RIGHT`, `DOUBLE_DOOR_SLIDING`, `FOLDING_TO_LEFT`/`RIGHT`, `DOUBLE_DOOR_FOLDING`, `ROLLINGUP`, `REVOLVING`, `SWING_FIXED_LEFT`/`RIGHT`, plus lowercase aliases like `double`, `sliding_left`, `overhead`), `hinge` (`"left" | "right"`), `swing` (`"inward" | "outward"`) / `side` (`1 | -1`), `handing` (`"LH" | "RH" | "LHR" | "RHR"`), `fireRating`, and `frameDepth`. Face along the host wall from start to end. `inward` opens to your left (`side: 1`) and `outward` to your right (`side: -1`), regardless of which side contains the room. From `(0, 0)` to `(10, 0)`, left is +Y. Reverse the wall and left is −Y. An explicit `side` overrides `swing`. Schedules use classes: ["arch.door"] and the fire_rating column, not category: door.
+A door in a wall with its centre `along` the wall from its start. Returns its id. Use `pocket: true` for a sliding leaf that enters the wall: it slides left unless `hinge` or `operation` says otherwise. Use `glazedLeaf: true` for glass in a swinging leaf, single or double, or false for a solid one. Left out, it follows the door type, then the wall: glazed in a storefront, solid elsewhere. A leaf has one pane by default. On a single swing door add `glazingDividers` to divide it into separate panes with opaque bars. See `building.setGlazingDividers` for position rules. `bottomRail` sets the height of the rail under the glass, and `stile` the width of the uprights beside it (see `building.setBottomRail` and `building.setStile`). `material` is the frame and leaf, `glazingMaterial` the glass. Supports `operation` (all IFC4 types: `SINGLE_SWING_LEFT`, `SINGLE_SWING_RIGHT`, `DOUBLE_DOOR_SINGLE_SWING`, `DOUBLE_SWING_LEFT`/`RIGHT`, `DOUBLE_DOOR_DOUBLE_SWING`, `SLIDING_TO_LEFT`/`RIGHT`, `DOUBLE_DOOR_SLIDING`, `FOLDING_TO_LEFT`/`RIGHT`, `DOUBLE_DOOR_FOLDING`, `ROLLINGUP`, `REVOLVING`, `SWING_FIXED_LEFT`/`RIGHT`, plus lowercase aliases like `double`, `sliding_left`, `overhead`), `hinge` (`"left" | "right"`), `swing` (`"inward" | "outward"`) / `side` (`1 | -1`), `handing` (`"LH" | "RH" | "LHR" | "RHR"`), `fireRating`, and `frameDepth`. Face along the host wall from start to end. `inward` opens to your left (`side: 1`) and `outward` to your right (`side: -1`), regardless of which side contains the room. From `(0, 0)` to `(10, 0)`, left is +Y. Reverse the wall and left is −Y. An explicit `side` overrides `swing`. Schedules use classes: ["arch.door"] and the fire_rating column, not category: door.
 
 ```ts
 door(ctx: ScriptContext, spec: DoorSpec): string
@@ -3854,6 +3904,63 @@ export default defineScript({
     const walls = building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], closed: true, thickness: units.in(8), height: units.ft(10) });
     const door = building.door(ctx, { wall: walls.element(1), along: units.ft(5), width: units.in(36), glazedLeaf: true, bottomRail: units.in(10) });
     ctx.report("Bottom rail (mm)", building.bottomRail(ctx, door));
+  },
+});
+```
+
+</details>
+
+## building.setStile
+
+Set the width of the stiles, the uprights beside the glass of glazed or sliding doors. The rail over the glass matches it. Give door ids, door type ids (every door of the type follows, unless it has its own) or both. null clears it, so a door follows its type again and a type goes back to 60 mm. Plan, 3D, elevations, sections and IFC draw the one width, and glazing dividers keep their fractions of the glass that is left. Refused: under 20 mm, or so wide that no glass or divider fits. Or give `stile` to `building.door`. Makers sell aluminum entrance doors as narrow, medium and wide stile, often near 2 1/8, 3 1/2 and 5 in. Use the chosen product's own sizes.
+
+```ts
+setStile(ctx: ScriptContext, ids: string | readonly string[], width: Measure | null): void
+```
+
+Topics: door, stile, stile width, narrow stile, medium stile, wide stile, top rail, door rail, glass door, glazed leaf, storefront door, door type
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const walls = building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], closed: true, thickness: units.in(8), height: units.ft(10) });
+    const door = building.door(ctx, { wall: walls.element(1), along: units.ft(5), width: units.in(36), glazedLeaf: true });
+    building.setStile(ctx, door, units.in(3.5));
+    ctx.report("Stile (mm)", building.stile(ctx, door));
+  },
+});
+```
+
+</details>
+
+## building.stile
+
+Read the width of the stiles beside a glazed or sliding door's glass, which the rail over it matches, mm, as it is drawn: the door's own, else its type's, else 60 mm. Include the door and `element_type` in reads.
+
+```ts
+stile(ctx: ScriptContext, doorId: string): number
+```
+
+Topics: door, read stile width, stile width, glazed leaf
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const walls = building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], closed: true, thickness: units.in(8), height: units.ft(10) });
+    const door = building.door(ctx, { wall: walls.element(1), along: units.ft(5), width: units.in(36), glazedLeaf: true, stile: units.in(5) });
+    ctx.report("Stile (mm)", building.stile(ctx, door));
   },
 });
 ```
