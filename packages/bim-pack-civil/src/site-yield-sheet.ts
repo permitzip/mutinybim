@@ -1,4 +1,4 @@
-import { elementsOfKind, type ModelState, type Zone } from "@permitzip/bim-kernel";
+import { elementsOfKind, unitSystemOf, type ModelState, type Zone } from "@permitzip/bim-kernel";
 import type { CalcSheetInput, CalcSheetSpec, CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
 import type { BlockDependencyDef } from "@permitzip/bim-pack/runtime";
 import { SITE_LAYOUT_CLASS } from "./site-layout";
@@ -161,7 +161,9 @@ export const SITE_YIELD_SHEET: CalcSheetTemplateRow = {
   subjectKinds: ["zone"],
   build(model: ModelState, request) {
     if (!request.subjectId) return { refused: "Pick the parcel (a civil.parcel zone) this yield study is for." };
-    const study = evaluateSiteYield(model, siteYieldInputFromSheet(request.subjectId, request.options), { complete: true, holdsAll: () => true });
+    // Live sheets can follow a unit switch. Preserve explicit display choices on saved blocks.
+    const options = request.options?.display === "model" ? { ...request.options, display: unitSystemOf(model) } : request.options;
+    const study = evaluateSiteYield(model, siteYieldInputFromSheet(request.subjectId, options), { complete: true, holdsAll: () => true });
     if ("refused" in study) return { refused: `Site yield study: ${study.refused}` };
     if (study.state === "blocked") return { refused: `Site yield study: ${study.reasons.join(" ")}` };
     return siteYieldSheetSpec(study);

@@ -68,7 +68,7 @@ export function showcaseSiteYield(model: ModelState, categoryOverrides: NonNulla
       type: "add_field_block", itemId: SITE_YIELD_BLOCK, sheetId, at: { x: 45, y: 84 }, textSize: 2.2,
       block: {
         template: "Site yield study, Parcel B-1", title: "YIELD, STEP BY STEP (LIVE FROM THE PARCEL AND SETBACK ZONE)",
-        subjectId: yieldBlock.subjectId, calc: { template: SITE_YIELD_SHEET_ID, options: { ...yieldBlock.options } },
+        subjectId: yieldBlock.subjectId, calc: { template: SITE_YIELD_SHEET_ID, options: { ...yieldBlock.options, display: "model" } },
       },
     },
     note("replay", 500, 3.5, [{ text: "Made-up figures for the Showcase. The table above is worked again from the parcel each time the sheet draws or prints. Run the site-yield-study example (civil.yieldStudy) to work the same study from a script, in imperial or metric." }]),

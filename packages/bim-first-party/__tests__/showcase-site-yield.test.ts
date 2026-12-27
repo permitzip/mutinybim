@@ -11,7 +11,7 @@
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
-import { buildSheetSceneFor, planCommit, renderCalcBlock, sceneToSvg, sheetProof, withUpgradePolicy, type Changeset, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, commandSchema, executeCommand, planCommit, renderCalcBlock, sceneToSvg, sheetProof, withUpgradePolicy, type Changeset, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { WHOLE_MODEL_READ_SCOPE } from "@permitzip/bim-pack";
 import { evaluateSiteYield, type SiteYieldResult } from "@permitzip/bim-pack-civil";
@@ -91,6 +91,20 @@ describe("Showcase C-118: site yield study", () => {
     const back = expectMatchesRead(undone);
     expect(back.study).toMatchObject({ units: 26 });
     expect(block(undone)).toBe(block(model));
+  });
+
+  it("reprints lengths and areas in the model units without changing the yield", () => {
+    const switched = executeCommand(model, commandSchema.parse({ type: "set_model_unit_system", unitSystem: "metric", expected: "imperial" }));
+    if (!switched.ok) throw new Error(switched.error.message);
+    const text = block(switched.model);
+    // 65 × 0.3048 = 19.812 m. 27,300 × 0.3048² = 2,536.25 m² to two decimals.
+    expect(text).toContain("Height cap | 19.81 m |");
+    expect(row(text, "Gross floor area")).toContain("| 2,536 | m² |");
+    expect(row(text, "Units")).toContain("| 26 | units |");
+    expect(row(text, "Parking stalls")).toContain("| 26 | stalls |");
+    const proof = sheetProof(switched.model, SITE_YIELD_SHEET, { projectName: "Showcase" });
+    expect(proof.findings.filter((f) => f.kind === "unit_leak" && f.source === "generated")).toEqual([]);
+    expect(row(block(model), "Gross floor area")).toContain("| 27,300 | sf |");
   });
 
   it("prints without collisions, overhangs or overlaps", () => {
