@@ -1,4 +1,4 @@
-import { CONTACT_MM, extendChain, lastsAsLongAs, NEAR_MISS_MM, sameStructureAs, type StructureModel, type SupportChain } from "./support-chain";
+import { CONTACT_MM, extendChain, lastsAsLongAs, momentsOf, NEAR_MISS_MM, sameStructureAs, type StructureModel, type SupportChain } from "./support-chain";
 import { plateShares, type ColumnShare, type PlateShares } from "./plate-shares";
 import { containsPoint, toLocal } from "./footing-outline";
 import { activePackSet, elementPlacementOf, serviceNetworkTotals, type NetworkAdapter, type NetworkAdapterItem, type NetworkAggregation, type NetworkQuantities } from "@permitzip/bim-pack/runtime";
@@ -367,20 +367,22 @@ function landsOn(under: BeamBody, at: Vec2, run: Vec2, lengthMm: number, undersi
  * down on the stud under it. `through` lists the beams the end itself meets. The reaction belongs to that column: as a
  * load on the plate, a simple span, it would go to the studs at the plate's two ends. With `taking`, the columns
  * that meet the end itself, an end on a wood plate that no single column takes for its whole life also gets what that
- * plate gives the studs on both sides of it (`plateShares`).
+ * plate gives the studs on both sides of it (`plateShares`). `steady` when one column carries it, through beams that
+ * stand as long as it does.
  */
-function columnsThrough<C extends FrameSupportColumn>(model: StructureModel, beam: BeamBody, end: "start" | "end", beamsNear: (p: Vec2) => readonly BeamBody[], columns: Buckets<C>, taking?: ReadonlySet<string>): { readonly columns: readonly C[]; readonly through: readonly string[]; readonly plate?: PlateShares & { readonly id: string } } {
+function columnsThrough<C extends FrameSupportColumn>(model: StructureModel, beam: BeamBody, end: "start" | "end", beamsNear: (p: Vec2) => readonly BeamBody[], columns: Buckets<C>, taking?: ReadonlySet<string>): { readonly columns: readonly C[]; readonly through: readonly string[]; readonly steady: boolean; readonly plate?: PlateShares & { readonly id: string } } {
   const found = new Map<string, C>();
   const through: string[] = [];
+  let steady = false;
   const { dropMm } = beam;
   const lengthMm = dist(beam.start, beam.end);
-  if (dropMm === null || !(lengthMm > 0)) return { columns: [], through };
+  if (dropMm === null || !(lengthMm > 0)) return { columns: [], through, steady };
   const [at, other, z, otherZ] = end === "start" ? [beam.start, beam.end, beam.startZMm, beam.endZMm] : [beam.end, beam.start, beam.endZMm, beam.startZMm];
   const run = { x: (other.x - at.x) / lengthMm, y: (other.y - at.y) / lengthMm };
   // A valid route through one structure does not rescue a second route through an excluded plate.
   // In the usual single phase and group, each beam is still followed down only once.
   const root = extendChain(model, beam.id);
-  if (!root) return { columns: [], through };
+  if (!root) return { columns: [], through, steady };
   const reached = new Map<string, Map<string, boolean>>();
   const down = (under: BeamBody, landing: Landing, above: SupportChain): boolean => {
     if (under.id === beam.id) return false;
@@ -399,7 +401,10 @@ function columnsThrough<C extends FrameSupportColumn>(model: StructureModel, bea
     // The 50 mm end tolerance exceeds a 38 mm plate. Applying it again at each step
     // would let the path jump over a missing, demolished or separate lower plate.
     const here = columns.near(landing.at).filter((c) => columnBearingDistanceMm(c, under.dropMm, landing.at, landing.z, CONTACT_MM) !== null && extendChain(model, c.id, chain) !== null);
-    for (const c of here) found.set(c.id, c);
+    for (const c of here) {
+      found.set(c.id, c);
+      steady ||= [c, ...(extendChain(model, c.id, chain)?.phases ?? [])].every((el) => lastsAsLongAs(model, el.id, beam.id));
+    }
     if (here.length > 0) return true;
     if (under.dropMm === null) return false;
     const underside = landing.z - under.dropMm;
@@ -423,20 +428,51 @@ function columnsThrough<C extends FrameSupportColumn>(model: StructureModel, bea
     if (landing.gapMm > nearestMm + CONTACT_MM) continue;
     if (down(under, landing, root)) through.push(under.id);
   }
-  const [only] = found.keys();
-  if (taking && (only === undefined || found.size > 1 || !lastsAsLongAs(model, only, beam.id))) {
-    const all = new Set([...taking, ...found.keys()]);
+  steady &&= found.size === 1;
+  if (taking && !steady) {
     let plate: (PlateShares & { readonly id: string }) | undefined;
-    const nearest = landings.filter(({ landing }) => landing.gapMm <= nearestMm + CONTACT_MM).sort((a, b) => (a.under.id < b.under.id ? -1 : 1));
-    for (const { under, landing } of nearest) {
-      const shares = plateShares(model, under, at, run, (beam.widthMm ?? 0) / 2, root, beamsNear(landing.at).filter((b) => b.id !== beam.id), columns.near(landing.at), all);
-      // Where two plates meet under the end, it is open only while neither is carried.
+    const all = new Set([...taking, ...found.keys()]);
+    const others: SupportChain[] = [];
+    // One that stands as long as the beam does speaks for it first.
+    const nearest = landings.filter(({ landing }) => landing.gapMm <= nearestMm + CONTACT_MM).map((l) => ({ ...l, lasts: lastsAsLongAs(model, l.under.id, beam.id) }))
+      .sort((a, b) => Number(b.lasts) - Number(a.lasts) || (a.under.id < b.under.id ? -1 : 1));
+    let lasts = false;
+    for (const { under, landing, ...by } of nearest) {
+      const chain = extendChain(model, under.id, root);
+      if (!chain) continue;
+      const shares = plateShares(model, under, at, run, (beam.widthMm ?? 0) / 2, root, beamsNear(landing.at).filter((b) => b.id !== beam.id), columns.near(landing.at), all, taking);
+      if (!shares) {
+        others.push(chain);
+        continue;
+      }
+      // Where two plates meet under the end, or one replaces another, it is open only while neither is carried.
       const open = plate ? plate.open.filter((phase) => shares.open.includes(phase)) : shares.open;
-      plate = plate?.columns ? { ...plate, open } : { ...shares, id: under.id, open };
+      if (!plate?.columns) {
+        plate = { ...shares, id: under.id, open };
+        lasts = by.lasts;
+      } else plate = { ...plate, open, ...(!lasts && otherStuds(plate.columns, shares.columns) ? { columns: "differs" as const } : {}) };
     }
-    if (plate) return { columns: [...found.values()], through, plate };
+    // A beam that isn't a plate holds the end while it stands: nothing here says it is open then.
+    if (plate?.open.length && others.length > 0) {
+      const held = new Set(momentsOf(model, root, others).filter(({ stands }) => others.some(stands)).map((m) => m.phase));
+      plate = { ...plate, open: plate.open.filter((phase) => !held.has(null) && !held.has(phase)) };
+    }
+    if (plate) return { columns: [...found.values()], through, steady, plate };
   }
-  return { columns: [...found.values()], through };
+  return { columns: [...found.values()], through, steady };
+}
+
+/** Whether two plates give the end to different studs. */
+const otherStuds = (a: PlateShares["columns"], b: PlateShares["columns"]): boolean =>
+  b === "differs" || (Array.isArray(a) && Array.isArray(b) && (a.length !== b.length || a.some((x: ColumnShare) => !b.some((y: ColumnShare) => y.id === x.id))));
+
+/**
+ * Whether one column near enough to take an end does so for as long as the beam stands. A stud under a single thin plate
+ * is that near, and carries nothing before the plate is there, so a plate that comes later or goes sooner is looked at.
+ */
+function takesAlways(model: StructureModel, beam: BeamBody, z: number, at: Vec2, c: FrameSupportColumn, beamsNear: (p: Vec2) => readonly BeamBody[]): boolean {
+  return lastsAsLongAs(model, c.id, beam.id)
+    && (beam.dropMm === null || c.topZMm >= z - beam.dropMm - CONTACT_MM || beamsNear(at).every((b) => b.id === beam.id || lastsAsLongAs(model, b.id, beam.id)));
 }
 
 function nearestColumn<C extends FrameSupportColumn>(columns: Buckets<C>, at: Vec2, distanceOf: (c: C) => number | null): C | null {
@@ -513,9 +549,10 @@ export type ColumnFit = "bears" | "too_low" | "too_high";
 
 /**
  * `beamEndColumn`'s column, how it meets the end, and the beams the end rests on when the column bears it through them.
- * `ambiguous` when several columns are near enough to take the end and none is right under it.
+ * `ambiguous` when several columns are near enough to take the end and none is right under it. `steady` when it, and
+ * what is between, stand as long as the beam does.
  */
-export function beamEndColumnFit(model: StructureModel, beamId: string, end: "start" | "end"): { readonly column: FrameSupportColumn; readonly fit: ColumnFit; readonly ambiguous?: true; readonly through?: readonly string[] } | null {
+export function beamEndColumnFit(model: StructureModel, beamId: string, end: "start" | "end"): { readonly column: FrameSupportColumn; readonly fit: ColumnFit; readonly ambiguous?: true; readonly steady?: true; readonly through?: readonly string[] } | null {
   const el = model.elements[beamId];
   if (el?.kind !== "beam") return null;
   const body = placedBody(model.elements, el);
@@ -524,13 +561,16 @@ export function beamEndColumnFit(model: StructureModel, beamId: string, end: "st
   const at = end === "start" ? body.start : body.end;
   const z = end === "start" ? body.startZMm : body.endZMm;
   const bearings = columnSupportCandidates(model, buckets, body, at, z);
-  const reached = bearings.length === 1 ? null : columnsThrough(model, body, end, beamBodiesNear(model.elements), buckets, new Set(bearings.map((c) => c.id)));
+  const beamsNear = beamBodiesNear(model.elements);
+  const [sole] = bearings;
+  const always = sole !== undefined && bearings.length === 1 && takesAlways(model, body, z, at, sole, beamsNear);
+  const reached = always ? null : columnsThrough(model, body, end, beamsNear, buckets, new Set(bearings.map((c) => c.id)));
   const columns = [...(bearings.length > 0 || !reached ? bearings : reached.columns)].sort((a, b) => dist(a.position, at) - dist(b.position, at));
   const [nearest] = columns;
   if (nearest) {
     const given = columns.length > 1 ? reached?.plate?.columns : null;
     const taker = given && typeof given !== "string" && given.length === 1 ? columns.find((c) => c.id === given[0]?.id) : undefined;
-    return { column: taker ?? nearest, fit: "bears", ...(columns.length > 1 && !taker ? { ambiguous: true } : {}), ...(reached && bearings.length === 0 ? { through: reached.through } : {}) };
+    return { column: taker ?? nearest, fit: "bears", ...(columns.length > 1 && !taker ? { ambiguous: true } : {}), ...(always || reached?.steady ? { steady: true } : {}), ...(reached && bearings.length === 0 ? { through: reached.through } : {}) };
   }
   const levelId = elementPlacementOf(model.elements, el)?.placement?.levelId;
   const missed = nearestColumn(buckets, at, (c) => (sameStructureAs(model, beamId, c.id) && (c.topLevelId === levelId || nearlyBears(c, body.dropMm, z)) ? planDistanceMm(c, at) : null));
@@ -837,7 +877,7 @@ function columnPath<C extends FrameSupportColumn>(
   const contactColumns = columnSupportCandidates(model, columns, beam, at, z);
   // A named girder is what carries the end, so the column under that girder is no rival to it.
   const [first] = contactColumns;
-  const under = explicitId || (first && contactColumns.length === 1 && lastsAsLongAs(model, first.id, beam.id))
+  const under = explicitId || (first && contactColumns.length === 1 && takesAlways(model, beam, z, at, first, beamsNear))
     ? null : columnsThrough(model, beam, end, beamsNear, columns, new Set(contactColumns.map((c) => c.id)));
   const directColumns = contactColumns.length > 0 || !under ? contactColumns : under.columns;
   return { under, directColumns };

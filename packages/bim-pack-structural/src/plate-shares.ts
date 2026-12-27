@@ -18,11 +18,9 @@ export interface PlateShares {
   readonly columns: readonly ColumnShare[] | "differs" | "ambiguous" | null;
   /** When "ambiguous", the studs there is no telling between. */
   readonly tied?: readonly string[];
-  /** The phases in which neither a pair nor a stud in `taking` carries the end, by name. Empty where phases make no difference. */
+  /** The phases of the beam in which neither a pair nor a stud in `taking` carries the end, by name. Empty where phases make no difference. */
   readonly open: readonly string[];
 }
-
-const NOTHING: PlateShares = { columns: null, open: [] };
 
 type LevelBody = BeamBody & { readonly widthMm: number; readonly depthMm: number; readonly dropMm: number };
 
@@ -61,22 +59,22 @@ function isPlate(model: StructureModel, b: BeamBody): b is LevelBody {
  * The end has one load to give, so answers that differ between phases or structures share nothing.
  *
  * `at` is the end in plan, `run` the way the beam goes, `halfMm` half its width, and `chain` the beam's own; `taking` are
- * the columns near enough to take the whole end. It says nothing of whether the plate can span there. Walls aren't read:
- * the load path carries nothing into one.
+ * the columns that take the whole end, of which `direct` meet the beam itself. It says nothing of whether the plate can
+ * span there. Walls aren't read: the load path carries nothing into one. Null when `plate` isn't a wood plate across the beam's way.
  */
 export function plateShares(
   model: StructureModel, plate: BeamBody, at: Vec2, run: Vec2, halfMm: number, chain: SupportChain,
-  beams: readonly BeamBody[], columns: readonly FrameSupportColumn[], taking: ReadonlySet<string>,
-): PlateShares {
+  beams: readonly BeamBody[], columns: readonly FrameSupportColumn[], taking: ReadonlySet<string>, direct: ReadonlySet<string>,
+): PlateShares | null {
   const length = Math.hypot(plate.end.x - plate.start.x, plate.end.y - plate.start.y);
-  if (!(length > 0) || !isPlate(model, plate)) return NOTHING;
+  if (!(length > 0) || !isPlate(model, plate)) return null;
   const u = { x: (plate.end.x - plate.start.x) / length, y: (plate.end.y - plate.start.y) / length };
   // Measured from the plate's start: station along it, and off to its side.
   const station = (p: Vec2) => (p.x - plate.start.x) * u.x + (p.y - plate.start.y) * u.y;
   const offset = (p: Vec2) => (p.y - plate.start.y) * u.x - (p.x - plate.start.x) * u.y;
   // A beam lying along the plate rests on more than its end.
   const across = Math.abs(run.x * u.y - run.y * u.x);
-  if (across < 0.5) return NOTHING;
+  if (across < 0.5) return null;
   const s = Math.min(length, Math.max(0, station(at)));
 
   const studs: Stud[] = [];
@@ -133,12 +131,13 @@ export function plateShares(
   walk(plate, chain);
 
   const root = extendChain(model, plate.id, chain);
-  if (!root) return NOTHING;
+  if (!root) return null;
   // Station projections in mm can differ by roundoff on a rotated plate.
   const sameStation = (x: number, y: number) => Math.abs(x - y) <= 1e-6;
   const takers = [...taking].flatMap((id) => {
     const through = studs.filter((c) => c.id === id).map((c) => c.chain);
-    const own = through.length > 0 ? null : extendChain(model, id, root);
+    // One that isn't under the plate meets the beam itself, so it carries the end without the plate too.
+    const own = through.length > 0 || !direct.has(id) ? null : extendChain(model, id, chain);
     return own ? [own] : through;
   });
   const open: string[] = [];
@@ -146,7 +145,7 @@ export function plateShares(
   const ambiguous = (among: readonly Stud[]): PlateShares => ({ columns: "ambiguous", tied: [...new Set(among.map((c) => c.id))], open: [] });
   let centred: Stud | null = null;
   let pair: readonly [Stud, Stud] | null = null;
-  for (const { phase, stands } of momentsOf(model, root, [...studs, ...others].map((x) => x.chain).concat(short, takers))) {
+  for (const { phase, stands } of momentsOf(model, chain, [root, ...[...studs, ...others].map((x) => x.chain), ...short, ...takers])) {
     const bare = phase !== null && !takers.some(stands) && !others.some((o) => stands(o.chain));
     if (short.some(stands)) {
       if (bare) open.push(phase);

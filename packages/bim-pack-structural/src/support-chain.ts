@@ -68,8 +68,9 @@ export interface Moment {
 }
 
 /**
- * Each phase `root` stands in, with which other chains stand then. A chain lists each distinct lifetime in it, so
- * where none is longer than the root's nothing is built or taken away meanwhile, and one test answers for them all.
+ * Each phase `root` stands in, with which other chains stand then. `root` is the supported member's own chain, never one
+ * that a plate is already part of: the phases without that plate would be left out. A chain lists each distinct lifetime
+ * in it, so where none is longer than the root's nothing is built or taken away meanwhile, and one test answers for all.
  */
 export function momentsOf(model: StructureModel, root: SupportChain, chains: readonly SupportChain[]): readonly Moment[] {
   if (chains.every((c) => c.phases.length === root.phases.length)) return [{ phase: null, stands: () => true }];

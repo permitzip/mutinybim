@@ -401,6 +401,148 @@ describe.each(ENDS)("what carries the plate under a rafter end %s", (_, y, gap, 
     expect(found.problems.filter((p) => p.startsWith("RF-1's start"))).toEqual(problems);
   });
 
+  type Life = "kept" | "gone" | "built";
+  const PHASES = { kept: { created: "phase-existing" }, gone: { created: "phase-existing", demolished: "phase-new" }, built: { created: "phase-new" } } as const;
+  const setLife = (ctx: ScriptContext, mark: string, life: Life) => building.setPhases(ctx, [...ctx.model.ofKind("beam"), ...ctx.model.ofKind("column")].filter((el) => el.values?.mark === mark).map((el) => el.id), PHASES[life]);
+  const notIn = (phase: string) => `RF-1's start has no support the load path can read in ${phase}, but all of its load is given to `;
+  const gone = (plate: string, phase: string) => `warning struct.beam_end_unsupported: RF-1's start rests on ${plate}, but ${plate} isn't there in ${phase} and nothing else carries that end then`;
+  const loose = (phase: string) => `warning struct.beam_end_unsupported: RF-1's start rests on PL-0, but nothing carries PL-0 within 4'-0" of it in ${phase}`;
+
+  // The plates come and go too: a stud carries nothing through a plate that isn't there.
+  it.each([
+    ["both plates and their pair are new", { "PL-0": "built", "PL-1": "built", "ST-28": "built", "ST-44": "built" }, gone("PL-0", "Existing"), "Existing", "ST-28 and ST-44"],
+    ["both plates are new, on a pair that was there", { "PL-0": "built", "PL-1": "built" }, gone("PL-0", "Existing"), "Existing", "ST-28 and ST-44"],
+    ["both plates are demolished while their pair stays", { "PL-0": "gone", "PL-1": "gone" }, gone("PL-0", "New construction"), "New construction", "ST-28 and ST-44"],
+    ["only the upper plate is new", { "PL-0": "built" }, gone("PL-0", "Existing"), "Existing", "ST-28 and ST-44"],
+    ["only the lower plate is new", { "PL-1": "built" }, loose("Existing"), "Existing", "ST-28 and ST-44"],
+    ["only the lower plate is demolished", { "PL-1": "gone" }, loose("New construction"), "New construction", "ST-28 and ST-44"],
+  ] as const)("names the phase in which a plate isn't there, in the check and the load path: %s", async (_name, lives, says, phase, given) => {
+    const found = await frame((ctx, l) => {
+      plateOn(ctx, l, [[28], [44]]);
+      rafter(ctx, l);
+      for (const mark of ["RF-1", "PL-0", "PL-1", "ST-28", "ST-44"]) setLife(ctx, mark, (lives as Readonly<Record<string, Life>>)[mark] ?? "kept");
+    });
+    expect(found.says("RF-1")).toEqual([says]);
+    expect(found.problems.filter((p) => p.startsWith("RF-1's start"))).toEqual([`${notIn(phase)}${given}`]);
+    expect(found.shared("RF-1")).toEqual([["ST-28", 0.5], ["ST-44", 0.5]]);
+  });
+
+  it.each([1, 2])("does the same for one stud under the end that was there before its %i plate(s)", async (plates) => {
+    for (const x of [36, 33]) {
+      const found = await frame((ctx, l) => {
+        plateOn(ctx, l, [[x]], plates);
+        rafter(ctx, l);
+        for (const mark of ["RF-1", `ST-${x}`]) setLife(ctx, mark, "kept");
+        for (let k = 0; k < plates; k++) setLife(ctx, `PL-${k}`, "built");
+      });
+      expect(found.says("RF-1")).toEqual([gone("PL-0", "Existing")]);
+      expect(found.problems.filter((p) => p.startsWith("RF-1's start"))).toEqual([`${notIn("Existing")}ST-${x}`]);
+      expect(found.carriedBy("RF-1")).toBe(`ST-${x}`);
+    }
+  });
+
+  it("reports nothing when the rafter comes with its plates and studs", async () => {
+    const found = await frame((ctx, l) => {
+      plateOn(ctx, l, [[28], [44]]);
+      rafter(ctx, l);
+      for (const mark of ["RF-1", "PL-0", "PL-1", "ST-28", "ST-44"]) setLife(ctx, mark, "built");
+    });
+    expect(found.says("RF-1")).toEqual([]);
+    expect(found.problems.filter((p) => p.startsWith("RF-1's start"))).toEqual([]);
+    expect(found.shared("RF-1")).toEqual([["ST-28", 0.5], ["ST-44", 0.5]]);
+  });
+
+  /** A second pair of plates at the same place, marked PM. */
+  const secondPlates = (ctx: ScriptContext, l: Levels, from = -1) => {
+    for (const k of [0, 1]) building.beam(ctx, { level: l.l2, from: { x: inch(from), y: inch(1.75) }, to: { x: inch(121), y: inch(1.75) }, width: inch(3.5), depth: inch(1.5), baseOffset: inch(-1.5 * k), mark: `PM-${k}`, values: wood });
+  };
+
+  it.each([
+    ["on the same studs", [28, 44], [], [], [["ST-28", 0.5], ["ST-44", 0.5]]],
+    ["on new studs", [28, 44], [27, 45], ["RF-1's start rests on a plate between different studs in different phases or separation groups, so its load isn't shared between them"], []],
+  ] as const)("reports no open phase when new plates replace the old ones, %s", async (_name, old, fresh, problems, shares) => {
+    for (const [first, second] of [["gone", "built"], ["built", "gone"]] as const) {
+      const found = await frame((ctx, l) => {
+        plateOn(ctx, l, [...old, ...fresh].map((x) => [x]));
+        secondPlates(ctx, l);
+        rafter(ctx, l);
+        setLife(ctx, "RF-1", "kept");
+        for (const k of [0, 1]) { setLife(ctx, `PL-${k}`, first); setLife(ctx, `PM-${k}`, second); }
+        for (const x of old) setLife(ctx, `ST-${x}`, fresh.length > 0 ? first : "kept");
+        for (const x of fresh) setLife(ctx, `ST-${x}`, second);
+      });
+      expect(found.says("RF-1")).toEqual([]);
+      expect(found.problems.filter((p) => p.startsWith("RF-1's start"))).toEqual(problems);
+      expect(found.shared("RF-1")).toEqual(shares);
+    }
+  });
+
+  it("reports no open phase when a beam holds the end until the plates are built", async () => {
+    const found = await frame((ctx, l) => {
+      plateOn(ctx, l, [[28], [44]]);
+      building.beam(ctx, { level: l.l2, from: { x: inch(-1), y: inch(1.75) }, to: { x: inch(121), y: inch(1.75) }, width: inch(3.5), depth: inch(9.25), mark: "GI-1", values: wood });
+      rafter(ctx, l);
+      setLife(ctx, "RF-1", "kept");
+      setLife(ctx, "GI-1", "gone");
+      for (const mark of ["PL-0", "PL-1", "ST-28", "ST-44"]) setLife(ctx, mark, "built");
+    });
+    expect(found.says("RF-1")).toEqual([]);
+    expect(found.problems.filter((p) => p.includes("RF-1's start has no support"))).toEqual([]);
+  });
+
+  it("warns when plates replace others with nothing under the new ones", async () => {
+    const found = await frame((ctx, l) => {
+      plateOn(ctx, l, [[28], [44]]);
+      secondPlates(ctx, l);
+      rafter(ctx, l);
+      setLife(ctx, "RF-1", "kept");
+      for (const mark of ["PL-0", "PL-1", "ST-28", "ST-44"]) setLife(ctx, mark, "gone");
+      for (const mark of ["PM-0", "PM-1"]) setLife(ctx, mark, "built");
+    });
+    expect(found.says("RF-1")).toEqual([expect.stringMatching(/^warning struct\.beam_end_unsupported: RF-1's start rests on P[LM]-0, but .*nothing.* in New construction/)]);
+    expect(found.problems.filter((p) => p.startsWith("RF-1's start"))).toEqual([`${notIn("New construction")}ST-28 and ST-44`]);
+  });
+
+  /** Two upper plates that meet under the rafter, over one lower plate. */
+  const joint = (left: Life, right: Life) => frame((ctx, l) => {
+    const plate = (mark: string, from: number, to: number, top: number) => building.beam(ctx, { level: l.l2, from: { x: inch(from), y: inch(1.75) }, to: { x: inch(to), y: inch(1.75) }, width: inch(3.5), depth: inch(1.5), baseOffset: inch(top), mark, values: wood });
+    plate("PL-0", -1, 36, 0);
+    plate("PR-0", 36, 121, 0);
+    plate("PL-1", -1, 121, -1.5);
+    for (const x of [28, 44]) building.column(ctx, { level: l.l1, at: { x: inch(x), y: inch(1.75) }, width: inch(1.5), depth: inch(3.5), height: inch(PLATE_TOP - 3), columnMaterial: "wood", mark: `ST-${x}`, values: wood });
+    rafter(ctx, l);
+    for (const mark of ["RF-1", "PL-1", "ST-28", "ST-44"]) setLife(ctx, mark, "kept");
+    setLife(ctx, "PL-0", left);
+    setLife(ctx, "PR-0", right);
+  });
+
+  it.each([["kept", "kept"], ["kept", "built"], ["built", "kept"], ["gone", "built"], ["built", "gone"]] as const)("reports nothing over a joint while either plate is there: %s and %s", async (left, right) => {
+    const found = await joint(left, right);
+    expect(found.says("RF-1")).toEqual([]);
+    expect(found.problems.filter((p) => p.startsWith("RF-1's start"))).toEqual([]);
+    expect(found.shared("RF-1")).toEqual([["ST-28", 0.5], ["ST-44", 0.5]]);
+  });
+
+  it("warns over a joint when neither plate is there yet", async () => {
+    const found = await joint("built", "built");
+    expect(found.says("RF-1")).toEqual([expect.stringMatching(/rests on (P[LR]-0), but \1 isn't there in Existing and nothing else carries that end then$/)]);
+    expect(found.problems.filter((p) => p.startsWith("RF-1's start"))).toEqual([`${notIn("Existing")}ST-28 and ST-44`]);
+  });
+
+  it.each([[["kept", "built"]], [["built", "kept"]]] as const)("reads each of two rafters on one plate over its own life, whichever comes first: %j", async (lives) => {
+    const found = await frame((ctx, l) => {
+      plateOn(ctx, l, [[28], [44]]);
+      lives.forEach((life, i) => {
+        building.beam(ctx, { level: l.l2, from: { x: inch(34 + 4 * i), y: inch(y) }, to: { x: inch(34 + 4 * i), y: inch(y + 120) }, width: inch(1.5), depth: inch(RAFTER), startOffset: inch(RAFTER + gap), endOffset: inch(RAFTER + gap + slope * 120), mark: `R-${life}`, values: wood });
+        setLife(ctx, `R-${life}`, life);
+      });
+      for (const mark of ["PL-0", "PL-1", "ST-28", "ST-44"]) setLife(ctx, mark, "built");
+    });
+    expect(found.says("R-built")).toEqual([]);
+    expect(found.says("R-kept")).toEqual(["warning struct.beam_end_unsupported: R-kept's start rests on PL-0, but PL-0 isn't there in Existing and nothing else carries that end then"]);
+    expect(found.problems.filter((p) => /^R-\w+'s start/.test(p))).toEqual(["R-kept's start has no support the load path can read in Existing, but all of its load is given to ST-28 and ST-44"]);
+  });
+
   it("warns when the only stud goes before the rafter does", async () => {
     expect((await phased([[33, "gone"]])).says("RF-1")).toEqual([expect.stringContaining("which only ST-33 carries: nothing is under it on the other side")]);
   });
