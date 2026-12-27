@@ -32,7 +32,9 @@ const mockCostSource = {
     return reply(book)
   },
 }
-jest.mock('@permitzip/bim-editor/host', () => ({ useEditorHost: () => ({ data: { costSource: mockCostSource } }) }))
+let mockActiveSource = mockCostSource
+afterEach(() => { mockActiveSource = mockCostSource })
+jest.mock('@permitzip/bim-editor/host', () => ({ useEditorHost: () => ({ data: { costSource: mockActiveSource } }) }))
 
 function start(): ModelState {
   let m = modelOf([levelRecord()], 'strip-2295')
@@ -71,6 +73,49 @@ describe('design metrics strip (#2295)', () => {
     const m2 = commit(m1, { type: 'set_element_placement', elementId: 'res', placement: (m0.elements.res as unknown as { placement: object }).placement })
     rerender(view(m2))
     expect(screen.getByTestId('design-metrics-gross')).toHaveTextContent('8,000 sq ft')
+  })
+
+  it('drops the selected book and comparison before showing a project with no books', async () => {
+    const model = start()
+    let available = true
+    mockActiveSource = { ...mockCostSource, list: () => reply({ companies: [], books: available ? [book.book] : [], canWrite: false }) }
+    const { rerender } = render(<DesignMetricsStrip projectId="A" model={model} />)
+    fireEvent.click(screen.getByTestId('design-metrics-open'))
+    await screen.findByRole('option', { name: book.book.name })
+    fireEvent.change(screen.getByTestId('design-metrics-book'), { target: { value: 'b1' } })
+    await screen.findByTestId('design-metrics-cost-total')
+    fireEvent.click(screen.getByTestId('design-metrics-set-baseline'))
+    available = false
+    rerender(<DesignMetricsStrip projectId="B" model={model} />)
+    expect(screen.getByTestId('design-metrics-cost')).toHaveTextContent(/No cost basis/)
+    await screen.findByText('No price book is shared with this project.')
+    expect(screen.queryByTestId('design-metrics-change')).toBeNull()
+    expect(screen.queryByTestId('design-metrics-cost-total')).toBeNull()
+  })
+
+  it.each(['project', 'cost source'])('ignores a pending read after a %s switch even when the book ID repeats', async (boundary) => {
+    const model = start()
+    const old = Promise.withResolvers<Awaited<ReturnType<typeof reply>>>()
+    const fresh = Promise.withResolvers<Awaited<ReturnType<typeof reply>>>()
+    let next = old
+    mockActiveSource = { ...mockCostSource, read: () => next.promise }
+    const { rerender } = render(<DesignMetricsStrip projectId="A" model={model} />)
+    fireEvent.click(screen.getByTestId('design-metrics-open'))
+    const pick = async () => {
+      await screen.findByRole('option', { name: book.book.name })
+      fireEvent.change(screen.getByTestId('design-metrics-book'), { target: { value: 'b1' } })
+    }
+    fireEvent.click(screen.getByTestId('design-metrics-set-baseline'))
+    await pick()
+    next = fresh
+    if (boundary === 'cost source') mockActiveSource = { ...mockActiveSource }
+    rerender(<DesignMetricsStrip projectId={boundary === 'project' ? 'B' : 'A'} model={model} />)
+    await pick()
+    await act(async () => { old.resolve(await reply(book)) })
+    expect(screen.queryByTestId('design-metrics-cost-total')).toBeNull()
+    await act(async () => { fresh.resolve(await reply({ ...book, rates: [rate('F1', 4_000)] })) })
+    expect(await screen.findByTestId('design-metrics-cost-total')).toHaveTextContent('320,000')
+    expect(screen.queryByTestId('design-metrics-change')).toBeNull()
   })
 
   it('prices with a picked price book, reads it again on reload, and drops the cost when set back to none', async () => {

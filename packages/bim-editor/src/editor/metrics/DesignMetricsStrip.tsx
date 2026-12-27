@@ -18,6 +18,7 @@ import {
 } from '@permitzip/bim-kernel'
 import { Alert, AlertDescription, Badge, Button, Card, CardContent, CardHeader, CardTitle, Field, FieldHint, Label, NativeSelect, Separator } from '@permitzip/bim-ui'
 import { useEditorHost } from '@permitzip/bim-editor/host'
+import { objectIdentity } from '../object-identity'
 import { priceBooksApiFrom } from '../../contracts/bim/cost-source/client'
 import { priceWithBook } from '../../contracts/bim/cost-source/cost-source'
 import type { PriceBookSummary, ReadablePriceBook } from '../../contracts/bim/cost-source/types'
@@ -79,6 +80,7 @@ export function costOf(model: ModelState, metrics: DesignMetrics, readable: Read
 
 export function DesignMetricsStrip({ projectId, model }: { readonly projectId: string; readonly model: ModelState | null }) {
   const [open, setOpen] = useState(false)
+  const costSource = useEditorHost().data.costSource
   if (!open) {
     return (
       <div className="pointer-events-auto absolute bottom-12 right-3 z-10">
@@ -89,11 +91,18 @@ export function DesignMetricsStrip({ projectId, model }: { readonly projectId: s
       </div>
     )
   }
-  return <DesignMetricsOpen projectId={projectId} model={model} onClose={() => setOpen(false)} />
+  // Remount before rendering a different context. A book ID can exist in multiple
+  // projects or accounts. The selection, pending reads and baseline belong together.
+  const context = JSON.stringify([projectId, model?.modelId, costSource ? objectIdentity(costSource) : null])
+  return <DesignMetricsOpen key={context} costSource={costSource} projectId={projectId} model={model} onClose={() => setOpen(false)} />
 }
 
-function DesignMetricsOpen({ projectId, model, onClose }: { readonly projectId: string; readonly model: ModelState | null; readonly onClose: () => void }) {
-  const costSource = useEditorHost().data.costSource
+function DesignMetricsOpen({ costSource, projectId, model, onClose }: {
+  readonly costSource: Parameters<typeof priceBooksApiFrom>[0]
+  readonly projectId: string
+  readonly model: ModelState | null
+  readonly onClose: () => void
+}) {
   const api = useMemo(() => priceBooksApiFrom(costSource), [costSource])
   const { metrics, problem } = useDesignMetrics(model)
   const [books, setBooks] = useState<Books>({ kind: 'idle' })
@@ -115,11 +124,12 @@ function DesignMetricsOpen({ projectId, model, onClose }: { readonly projectId: 
   const read = useCallback(
     (id: string) => {
       if (id === NO_COST) return setPicked({ kind: 'none' })
-      setPicked({ kind: 'loading', id })
+      const pending = { kind: 'loading', id } as const
+      setPicked(pending)
       api
         .read(id, projectId)
-        .then((readable) => setPicked((p) => (p.kind === 'loading' && p.id === id ? { kind: 'ready', id, readable } : p)))
-        .catch((err: unknown) => setPicked((p) => (p.kind === 'loading' && p.id === id ? { kind: 'error', id, message: err instanceof Error ? err.message : 'The book did not load.' } : p)))
+        .then((readable) => setPicked((p) => (p === pending ? { kind: 'ready', id, readable } : p)))
+        .catch((err: unknown) => setPicked((p) => (p === pending ? { kind: 'error', id, message: err instanceof Error ? err.message : 'The book did not load.' } : p)))
     },
     [api, projectId],
   )
