@@ -222,26 +222,50 @@ export function laterIssues(files: readonly ModelFile[], details: ReadonlyMap<st
     if (file.kind !== "issued_set" || !Number.isFinite(time) || !detail || !numbers?.length) return [];
     // The notice describes the sheets displayed on the card. Do not mix conflicting records.
     const displayed = new Set(detail.sheets.map((sheet) => sheet.number));
-    if (displayed.size !== detail.sheets.length || displayed.size !== numbers.length || numbers.some((number) => !displayed.has(number))) return [];
+    if (displayed.size !== detail.sheets.length || displayed.size !== numbers.length || new Set(numbers).size !== numbers.length || numbers.some((number) => !displayed.has(number))) return [];
     return [{ file, time, numbers: displayed }];
   }).sort((a, b) => a.time - b.time || a.file.id.localeCompare(b.file.id));
   const result = new Map<string, LaterIssues>();
-  issued.forEach(({ file: set, time, numbers: own }, at) => {
-    const left = new Set(own);
-    const later: IssuedAgain[] = [];
-    for (let i = at + 1; i < issued.length && left.size > 0; i++) {
-      const candidate = issued[i];
-      if (!candidate) continue;
-      const { file: next, time: nextTime, numbers } = candidate;
-      // Same instant: neither is later than the other.
-      if (next.model_id !== set.model_id || nextTime === time) continue;
-      const sheets = [...left].filter((n) => numbers.has(n));
-      if (sheets.length === 0) continue;
-      for (const n of sheets) left.delete(n);
-      later.push({ file: { id: next.id, name: next.name, created_at: next.created_at, revision: next.revision }, sheets });
+  // Work backwards. Reading a whole instant before indexing it prevents
+  // simultaneous issues from hiding a genuinely later issue of the same sheet.
+  const byModel = new Map<string, Map<string, number>>();
+  for (let end = issued.length; end > 0;) {
+    let start = end - 1;
+    while (start > 0 && issued[start - 1]?.time === issued[start]?.time) start--;
+    for (let i = start; i < end; i++) {
+      const issue = issued[i];
+      if (!issue) continue;
+      const next = byModel.get(issue.file.model_id);
+      if (!next) continue;
+      const matches = new Map<number, string[]>();
+      let every = true;
+      for (const number of issue.numbers) {
+        const at = next.get(number);
+        if (at === undefined) {
+          every = false;
+          continue;
+        }
+        const group = matches.get(at);
+        if (group) group.push(number);
+        else matches.set(at, [number]);
+      }
+      const later: IssuedAgain[] = [];
+      for (const [at, sheets] of [...matches].sort(([a], [b]) => a - b)) {
+        const file = issued[at]?.file;
+        if (file) later.push({ file: { id: file.id, name: file.name, created_at: file.created_at, revision: file.revision }, sheets });
+      }
+      if (later.length > 0) result.set(issue.file.id, { every, later });
     }
-    if (later.length > 0) result.set(set.id, { every: left.size === 0, later });
-  });
+    // Within an instant retain the first file in the same deterministic id order.
+    for (let i = end - 1; i >= start; i--) {
+      const issue = issued[i];
+      if (!issue) continue;
+      const next = byModel.get(issue.file.model_id) ?? new Map<string, number>();
+      for (const number of issue.numbers) next.set(number, i);
+      byModel.set(issue.file.model_id, next);
+    }
+    end = start;
+  }
   return result;
 }
 

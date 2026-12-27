@@ -1152,6 +1152,14 @@ test("an issued set lists the sheets a later issued set issued again, and stays 
   expect(again.get(second.id)).toEqual({ every: true, later: [{ file: { id: third.id, name: third.name, created_at: third.created_at, revision: 1 }, sheets: ["A-102"] }] });
   expect(again.has(third.id)).toBe(false);
   expect(again.has(print.id)).toBe(false);
+  // A simultaneous issue cannot hide the actual next one or steal a match across models.
+  const other = { ...second, id: "other", model_id: "other-model" };
+  const tied = laterIssues([third, { ...second, created_at: first.created_at }, other, first],
+    new Map([...details, [other.id, sheets("A-103")]]));
+  expect(tied.get(first.id)?.later.map(({ file, sheets }) => [file.id, sheets])).toEqual([[third.id, ["A-101", "A-102"]]]);
+  expect(tied.get(first.id)?.every).toBe(false);
+  expect(tied.get(second.id)?.every).toBe(true);
+  expect(tied.has(other.id)).toBe(false);
   // The card and exact issue manifest must agree before the page describes those displayed sheets.
   const conflicting = new Map(details);
   conflicting.set(second.id, { ...sheets("A-104"), issueSheetNumbers: ["A-102"] });
