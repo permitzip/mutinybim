@@ -281,9 +281,12 @@ describe("createShowcaseDemoModel", () => {
 
   it("checks ground contact and the specified finish grade on the south face of the north lawn wall on C-101", () => {
     const sheet = buildSheetSceneFor(model, "sheet-c101", { projectName: "Showcase" });
-    expect(sceneToSvg(sheet).replace(/\u00a0/g, " ")).toContain("along the middle 8 ft of its south face");
+    const svg = sceneToSvg(sheet).replace(/\u00a0/g, " ");
+    expect(svg).toContain("along the middle 8 ft of its south face");
 
     const wall = model.elements["w-north-lawn"];
+    // Its label is its mark, which the plan's tag prints.
+    expect(svg).toContain(">North lawn wall<");
     const design = model.elements["fl-north-curb"];
     if (wall?.kind !== "wall" || wall.placement?.kind !== "line" || !design) throw new Error("Missing north lawn wall or grade");
     const decoded = decodeFeatureLineRecord(design);
@@ -1223,6 +1226,17 @@ describe("createShowcaseDemoModel", () => {
     expect(after.lifeSafety.onOwnBattery).toBe(before.lifeSafety.onOwnBattery + 1);
   });
 
+  it("E-102 names the LP-1 branch carrying both 50 VA gallery heads", () => {
+    const loads = ELECTRICAL_SCRIPT_READS.find((entry) => entry.id === "electrical.loads")!.run(model, { panel: "LP-1", nec_edition: "2023" }) as { links: { linkId: string }[] };
+    const track = loads.links.find((link) => link.linkId === "ckt-lp-track");
+    expect(track).toMatchObject({ positions: [23], inventory: { va: 100 } });
+    expect(track).not.toHaveProperty("incomplete");
+    const scene = buildSheetSceneFor(model, "sheet-e102", { projectName: "MutinyBIM Showcase" });
+    const note = scene.textBlocks?.find((block) => block.itemId === "gallery-note");
+    const printed = note?.layout.lines.map((line) => line.pieces.map((piece) => piece.text).join("").trim()).join(" ");
+    expect(printed).toContain("LP-1 circuit 23 feeds TR-1");
+  });
+
   it("E-204 shows panel HP-1 under two registered demand rule sets: same connected load, different demand (#1098)", () => {
     const rulesOf = (viewId: string) => {
       const view = model.elements[viewId];
@@ -1322,6 +1336,7 @@ describe("createShowcaseDemoModel", () => {
       "A-1108",
       "A-1109",
       "A-1110",
+      "A-1260",
       "A-151",
       "A-201",
       "A-202",
@@ -1404,9 +1419,11 @@ describe("createShowcaseDemoModel", () => {
       "G-451",
       "G-452",
       "G-453",
+      "G-454",
       "G-456",
       "G-457",
       "G-459",
+      "G-463",
       "G-700",
       "G-704",
       "G-705",
@@ -1443,6 +1460,9 @@ describe("createShowcaseDemoModel", () => {
       "G-931",
       "G-940",
       "G-945",
+      "G-950",
+      "G-970",
+      "G-975",
       "M-101",
       "M-152",
       "M-153",
@@ -1486,6 +1506,8 @@ describe("createShowcaseDemoModel", () => {
       "M-318",
       "M-319",
       "M-320",
+      "M-321",
+      "M-322",
       "M-401",
       "M-402",
       "M-403",
@@ -1551,6 +1573,7 @@ describe("createShowcaseDemoModel", () => {
       "S-536",
       "S-537",
       "S-538",
+      "S-539",
       "S-601",
       "S-602",
       "S-603",
@@ -1790,10 +1813,20 @@ describe("createShowcaseDemoModel", () => {
         for (const said of ["DIGGER-1", "BARRIER-1", "I, K", "-135 to -40", "4,313 mm", "6,358 mm", "4,004"]) expect(svg).toContain(said);
         // The arm's own test works these out by hand: the boom and the stick far out, and the lift rams' push.
         for (const said of ["NOT A RATING", "Not a rating.", "355 MPa", "76", "79", "678", "-244"]) expect(svg.replace(/\u00a0/g, " ")).toContain(said);
+      } else if (sh.number === "G-454") {
+        // Four machines to work in a walk, each with one number read off it. showcase-big-movers.test.ts works those out by hand.
+        const svg = sceneToSvg(scene);
+        for (const mark of ["HANGAR DOOR-1", "BRIDGE-1", "GANTRY-1", "JIB CRANE-1", "12,602", "6,828", "6,180"]) expect(svg).toContain(mark);
       } else if (sh.number === "G-459") {
         // Two of one unit behind a screen. bim-script's showcase-service test asks for each line on it.
         const svg = sceneToSvg(scene);
         for (const mark of ["RTU-21", "RTU-22", "SCREEN-1", "There is room.", "There is 14 in. to SCREEN-1."]) expect(svg).toContain(mark);
+      } else if (sh.number === "G-463") {
+        const walk = model.elements["view-g463-winter-walk"];
+        expect(walk).toMatchObject({ kind: "view", props: { atmosphere: { fog: { visibilityMm: 270_000, sky: true } } } });
+        const labels = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        expect(labels).toContain("WINTER AFTERNOON");
+        expect(labels).toContain("Winter site, walk");
       } else if (sh.number === "A-1076") {
         const voids = hostVoidsOf(model.elements, "showcase-sill-wall");
         const verticalExtents = (id: string) => {
@@ -2079,13 +2112,14 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number.startsWith("BA-")) {
         // Native diagrams draw their lettering as separate text blocks.
         const expected: Record<string, string[]> = {
-          "BA-101": ["CONTROL FLOW DIAGRAM", "Ducted return, 1,700 CFM at the grilles.", "104 DESIGN STUDIO", "Measured outdoor air", "Trim to 400 CFM", "OAD-C", "PRESSURE SWITCH", "15 of 15 terminals assigned"],
+          "BA-101": ["CONTROL FLOW DIAGRAM", "Ducted return, 1,700 CFM at the grilles.", "104 DESIGN STUDIO", "Measured outdoor air", "Trim to 400 CFM", "OAD-C", "PRESSURE SWITCH", "15 of 15 terminals assigned", "DESIGN INTENT ONLY"],
           "BA-102": ["OPERATING MODES", "GAS HEAT", "hold 400 CFM of outdoor air in 2,000 CFM of supply air (OAD-C)", "Exhaust: EF-1 300 CFM."],
           "BA-103": ["Occupied outdoor air below 400 CFM", "WITNESSED RESULTS", "SIMULATED PASS", "SF-P ALARM"],
           "BA-104": ["DDC-1 / BAS-01 / DEVICE 1001", "SF-P", "Supply fan proof", "OAD-C", "analog-input", "Alarm: 1,200 ppm for 2 min", "Mon to Fri, 7 am to 6 pm"],
           "BA-105": ["STATE POINTS AND ENERGYPLUS PARTS", "Mixed air"],
           // A second unit: electric heat, hot gas reheat, a ceiling plenum return and its own controller.
-          "BA-201": ["Ceiling plenum return, 1,300 CFM at the grilles.", "218 NOC / OPERATIONS CENTER", "1 served space.", "Position for 500 CFM", "HGR", "SMK", "DMP-C", "CO2", "19 of 19 terminals assigned", "DESIGN INTENT ONLY"],
+          // Its zone also has break room 219B, which has an exhaust grille and no supply outlet to confirm.
+          "BA-201": ["Ceiling plenum return, 1,300 CFM at the grilles.", "218 NOC / OPERATIONS CENTER", "2 served spaces.", "Position for 500 CFM", "HGR", "SMK", "DMP-C", "CO2", "19 of 19 terminals assigned", "Confirm connected supply outlets for each served space."],
           "BA-202": ["ELECTRIC HEAT", "HOT GAS REHEAT", "BAROMETRIC RELIEF", "SMOKE SHUTDOWN", "hold 500 CFM of outdoor air in 1,600 CFM of supply air", "Exhaust: EF-81 300 CFM."],
           "BA-203": ["Duct smoke detector in alarm", "1,300 ppm for 10 min", "NOT SIMULATED", "it covers gas heat, and this unit has electric heat"],
           "BA-204": ["DEVICE 1081", "RTU-81 Electric heat", "HT1", "DMP-P", "RH-C"],
@@ -2170,6 +2204,15 @@ describe("createShowcaseDemoModel", () => {
         // One live schedule: the bill of materials, with two long-lead rows (showcase-bill-of-materials.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-e153-bill-of-materials")).toBe(true);
+      } else if (sh.number === "G-970") {
+        // One live schedule: room 101's asset register (showcase-asset-register.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(60);
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-g970-asset-register")).toBe(true);
+      } else if (sh.number === "G-975") {
+        // One live block: design options side by side, with every column it can't compare named (showcase-design-options.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(120);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("NOT COMPARED, AND WHY");
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-011") {
         // Text only: the site summary's title, four blocks and footer, with no drawing behind them.
         expect(scene.textBlocks?.filter((block) => block.itemId?.startsWith("g011-"))).toHaveLength(7);

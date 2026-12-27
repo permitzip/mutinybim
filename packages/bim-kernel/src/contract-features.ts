@@ -27,6 +27,9 @@ export const SLABS_EDGE_THICKENING_FEATURE = "slabs:edge_thickening";
  */
 export const PLACEMENT_ANCHORS_FEATURE = "placement:anchors";
 
+/** Dimension text moved by hand and its opaque background (`DimSpec.textMoves`, `DimSpec.mask`). A peer without it refuses both fields, so writers refuse first. */
+export const DIMENSION_TEXT_FEATURE = "annotation:dimension_text";
+
 /**
  * A 2D note's leader that names what it points at (`NoteLeader.ref`, the dimension `AnchorRef`), so the arrow follows
  * the element or drawing item. A peer without it is sent none, and an edit that would drop one is refused.

@@ -12,6 +12,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`checks.exitWidth`](#checksexitwidth): Compare assigned occupants per exit with supplied width factors, physical minima and a per-exit credit cap.
 - [`checks.openSpaceBoundaries`](#checksopenspaceboundaries): Ask whether two adjacent rooms or spaces share an intentional split.
 - [`checks.floorFinishCoverage`](#checksfloorfinishcoverage): Find gaps in a floor finish before staging edits.
+- [`checks.servicesIn`](#checksservicesin): What is inside or behind a wall before anyone cuts or cores it.
 - [`checks.insulationPenetration`](#checksinsulationpenetration): Check one selected insulation proxy against one solid of any material.
 - [`checks.insulationFit`](#checksinsulationfit): Check a selected insulation and lining pair over a convex plan outline on the insulation top or underside.
 - [`checks.stairArrival`](#checksstairarrival): Read a native stair by ID.
@@ -38,6 +39,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`checks.orphanRuns`](#checksorphanruns): Segments and fittings that reach no equipment: by default no part joined to a run of `system`, directly (run_segment.links) or through a fitting port (run_fitting.ports[].link).
 - [`checks.groupedClashReport`](#checksgroupedclashreport): Read-only lint findings on the script's native working model, grouped by rule and level.
 - [`checks.riskReport`](#checksriskreport): Where the design is weakest, read-only: every finding from the chosen sources (`"clashes"`, `"ruleset:documents"` or another lint rule set, `"questions:open"`) put once in the room or space it is in, else its level (`bucket: "level"` for levels only), with counts by source and by category (rule id or question type), floor area, density per 1,000 sf (or per 100 m² in metric) and the elements named.
+- [`checks.compareOptions`](#checkscompareoptions): Design options side by side, read-only: the model as it stands (`baseline`) and one to four `ScenarioOverlay` options on the metrics you name, all from one model revision (`basis.revision`, plus a sha384 per option).
 
 ## checks.sprinklered
 
@@ -299,6 +301,88 @@ export default defineScript({
     ctx.report("Inside the pavers", check(-1676)); // pass
     ctx.report("100 mm past the south edge", check(-1776)); // fail, 0.30 m² uncovered
     ctx.report("With a planned border", check(-1776, [strip(-1776, -1676)])); // pass
+  },
+});
+```
+
+</details>
+
+## checks.servicesIn
+
+What is inside or behind a wall before anyone cuts or cores it. Give { wall, face?, region?, behind? } for a stretch of a wall (region: from and to along it from its start, bottom and top up from its base; face "left" or "right" of its start-to-end line, default left), { opening } for a wall opening saved or planned earlier in the same script (lists what it would cut), or { box: { min, max } } in model coordinates. Lists every pipe, duct, conduit, cable tray, fitting and service part (not generic parts) whose body passes through the zone or comes within margin (default 1 in.), nearest the face first: kind, system, what it carries, size, depthFromFace (measured on the part of its body inside the zone), gap, and the panel circuits it is on (panel, circuit name such as LP-1-3, slot positions). A sloped or stepped wall is read over its whole height along the stretch; a round opening by its circle. A service whose body can't be read, and that may be near, is listed in notChecked with the reason, never left out of both lists. Reads the model as the script has it, its own edits included. Needs reads: { all: true }, so a run left out of the slice never reads as nothing there. Read only. It never says a circuit is off; confirm on site. Structure, linked models and slab or ceiling openings are not read yet.
+
+```ts
+servicesIn(ctx: ScriptContext, spec: ServicesInSpec): ServicesInResult
+```
+
+Topics: hidden services, what is inside the wall, behind the wall, before cutting, before coring, cut a wall, core drill, wall opening, planned opening, pipes in wall, ducts in wall, conduit in wall, live cable, circuit, panel, depth from face, services in zone, zone read, penetration, chase wall
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * Before cutting a wall: what is inside it. An 8 in. wall with a cold water
+ * pipe through it, a 3/4 in. conduit and a receptacle on panel circuit LP-1-3 in
+ * it, and a supply duct running 3 in. off its north face. The script plans a
+ * 12 in. square opening where a new duct should pass and lists what that
+ * opening would cut, then reads the whole wall from its north face.
+ *
+ * checks.servicesIn reads the model only. It names the circuit an item is on
+ * but never says the circuit is off: confirm that on site.
+ *
+ * Run locally with `npm run example -- services-in-wall`.
+ */
+import { building, checks, defineScript, equipment, routes, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Plan a duct opening in a wall and list the services it would cut." });
+    const p = (x: number, y: number) => ({ x: ft(640 + x), y: ft(y) });
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const wall = building.wall(ctx, { level, from: p(0, 0), to: p(20, 0), thickness: inch(8), height: ft(10) });
+
+    routes.along(ctx, {
+      level, domain: "pipe", size: routes.pipe(inch(1), "copper"), height: ft(4), insulation: null,
+      system: { id: "services-in-dcw", kind: "domestic_cold_water", name: "Domestic cold water" },
+      points: [p(5, -3), p(5, 3)],
+    });
+    const conduit = routes.along(ctx, {
+      level, domain: "conduit", size: routes.conduit(inch(0.75), "emt"), height: ft(4.5),
+      system: { id: "services-in-power", kind: "power", name: "Receptacle branch" },
+      points: [p(6, 0), p(16, 0)],
+    }).segment(1);
+    routes.along(ctx, {
+      level, domain: "duct", size: routes.round(inch(6)), height: ft(7),
+      system: { id: "services-in-sa", kind: "supply_air", name: "Supply air" },
+      points: [p(2, 10 / 12), p(18, 10 / 12)],
+    });
+    const panel = equipment.place(ctx, { level, type: "builtin:panelboard-225@1", mark: "LP-1", at: p(30, 10) });
+    const outlet = equipment.place(ctx, { level, type: "builtin:gfci-receptacle@1", mark: "GFCI-1", at: p(16, 0), height: ft(4) });
+    const circuit = ctx.id("lp-1-3");
+    ctx.edit({ type: "create_service_link", linkId: circuit, sourceId: panel.id, positions: [3], electrical: { ratingA: 20 }, description: "Receptacles", members: [{ elementId: outlet.id }] });
+    // The conduit carries that circuit.
+    routes.assignServiceRuns(ctx, circuit, [conduit]);
+
+    // The planned opening: 12 in. square, centred 6 ft along and 4 ft 6 in. up.
+    const opening = building.wallOpening(ctx, { wall, along: ft(6), sill: ft(4), width: inch(12), height: inch(12), mark: "NEW-DUCT" });
+    const cut = checks.servicesIn(ctx, { opening, margin: inch(0) });
+    const wholeWall = checks.servicesIn(ctx, { wall, face: "left", margin: inch(4) });
+
+    const row = (i: (typeof cut.items)[number]) => ({
+      id: i.id, kind: i.kind, carries: i.carries ?? i.name, size: i.size,
+      // A length's value is in metres.
+      depthFromFaceIn: i.depthFromFace ? Math.round((i.depthFromFace.value / 0.0254) * 10) / 10 : null,
+      circuits: i.circuits.map((c) => c.circuit),
+    });
+    ctx.report("This opening would cut", cut.items.map(row));
+    ctx.report("Inside the wall, or within 4 in. of it, from the north face", wholeWall.items.map(row));
+    ctx.report("Note", cut.note);
+    ctx.label(`Plan a wall opening: it would cut ${cut.items.length} service item(s)`);
   },
 });
 ```
@@ -900,7 +984,7 @@ export default defineScript({
 
 ## checks.clashes
 
-Routed services are checked against native roof material and its clearance, including sloped faces. A run wholly above a roof can be clear of it. See native-roof-clash. Use onlyRules: ['architecture.layer_thickness'] to find walls, slabs and roofs whose material layers don't add up to their thickness; no rule set runs it. See layer-thickness-check. Use onlyRules: ['parallel-supply-flow'] to find unresolved splits on shared supply pipes. A fixed-flow tree uses balanced design GPM on every outlet and load. Otherwise stored flows count from one source by ID. Verify the split before sizing. See the parallel-supply-flow example. For a stated linked roof or slab host, floating-equipment compares the highest face at the part position with the stored top, falling back to the bounds when unavailable. See linked-roof-seats. For straight runs through linked roofs and slabs, including vertical drops, a hard clash can locate a mesh face. Check linked bounds in section when faces are missing or inconclusive. See linked-run-crossings. A part mounted on a linked wall face (equipment.hostOnLinkedWall) is no clash with that wall while its body stays inside it. See linked-wall-receptacle. Configurable coordination & clash check on the working model and attached linked IFC obstacles (enabled by default; pass includeLinked: false to skip linked models): filter by clash types (hard, self, soft, clearance, dedicated_space, ceiling, placement, connectors, junctions, structure, door_clearance, drawings), minSeverity, level, ids, tolerances and maxFindings. Joined extrusions keep their separate solids, including projecting trim. Unlisted precast sections keep conservative bounds. For catalogued precast beams the check uses the section: a double tee's flange and tapered stems, an inverted tee's web and ledges, so equipment hung in a tee's trough between its stems, or in the joint between two tees, is clear and one across a stem is a hard clash (example double-tee-trough-clashes). A part classed as structure (equipment.setClass with "struct.framing_part": a frame column, base plate or brace rod drawn as a part) is an obstacle, as a column or beam is: services and equipment are checked against it, with the structure clearance, and it starts a clash only where it comes out of the building: up through a roof's sloped faces, or through both faces of an exterior wall. Touching, bearing up to 4 in. into a wall's top, a post or stud in its wall, a partition and a wall opening made for it are clear, and frame piece against frame piece is not checked for parts (example structural-frame-parts). A ceiling that crosses a roof, or lies above it, is a hard clash too (rule ceiling-through-roof); one that ends at the slope or follows it is clear (example shell-crossings). A beam that runs into a roof's underside, edge or out of its top is a hard clash; one that touches it is clear. A wall whose top or base slopes or steps is read at its own height where the part crosses it, so a part over its low end is clear and one through its high end is not. For what stands between a room and the outdoors and has no thermal data, use onlyRules: ['envelope-missing-thermal-data']: a deck open to a room that runs up to the roof over it is indoors, a slab under a roof with no room drawn between them (an attic floor) is reported in its own words, and a door is read where it stands in its wall (example indoor-deck-envelope). For other modeled parts, a finding marked Approximate identifies the geometry used. Scripts, the clashes option and mutiny check all read the part's solid (mesh hulls), so a run through its hollow is clear; an opening under about 450 mm can still read as filled. See hollow-part-clash. Feature boxes or loft envelopes mean the solid couldn't be built there, for one because an imported body isn't in the script: a hollow then counts as solid. See tapered-loft-clash. Verify those contacts against the solid before moving equipment. When no pipe outside diameter is listed, clash and penetration messages flag the approximate nominal pipe diameter. Verify the actual size before relying on clearances or opening fit. Phases count: two elements that never stand at the same time never clash (hard, self, soft and structure). An element demolished in a phase is gone before that phase's new work is built, so an existing wall demolished in New Construction does not clash with framing, ducts or pipes built in New Construction or later; a temporary element still meets its own phase's work. door_clearance reports pipes, parts and components standing in a door's leaf swing or landing below the head, for native and linked IFC doors (see checks.doorClearance). ruleParams sets a rule's declared parameters for this check only, by rule id: { "architecture.door_clearance": { code_basis: "IBC 1010.1.5" } }; an unknown rule or parameter, or a bad value, is refused. Scope 'touched' reads what the script edited and every placed part of a part type it edited (or every element of an element type it edited): a type edit (save_part_types on an existing type id) redraws them, so they are checked too, at most 5,000 by id, and the report's warning says how many more were left out. bim_run_script's clashes option and bim_apply_output's verification (findings introduced and resolved) use the same scope (example type-edit-touches-instances). With ids (new work, say), only findings within the scope radius of each id, or that depend on one, come back, at any scope: scattered ids never check the span between them (see the clashes-near-ids example). A finding near an id need not name it; add involving: true to keep only the findings that name one of the ids (checks.clashes(ctx, { ids: [panel, duct], involving: true, types: ['dedicated_space', 'clearance', 'hard'] }) is that panel's and that duct's findings only). checks.clashReport echoes the filter as ids: { match, given, notFound }, so an id the model doesn't have (a linked IFC GUID, a typo) is visible rather than silently narrowing nothing. The junctions filter reports invalid, missing or uncheckable bound stair arrivals, wall ends that no longer meet their named wall end or face, missing named wall-top targets (a roof or other structure), missing wall-base targets, uncovered wall-top spans in roof plan, and differences between the modelled wall edge and its intended height at a named roof or slab. The height checks use the saved offset and the named element's authored footprint. A wall attached to a slab uses the selected face (by default, the slab top for a wall base and the slab underside for a wall top). Wall-to-slab checks cover native horizontal slabs at their standard level placement, account for authored holes, and treat slabs hosting a registered slab-cutting kind as unmeasurable. A wall whose top is attached to no surface (tied to a level with an offset, or of a fixed height) is checked too: wall-top-structure-gap warns when its top stops short of the underside of the flat slab or flat roof in this model directly over it (the face a top attached to the structure above would run to; a linked model's slabs are not read), by more than min_gap_in (default 1/2 in.) and up to max_gap_in (default 2 ft; a wall further down is taken as a deliberate low wall). The message names the wall, the slab or roof and the gap in the model's units; the fix is to attach the top to the structure above (topSurface: { to: 'structure' }). A wall under a beam or precast tee that hangs into the gap, under a slab opening, or under a sloped roof is not reported. Set both limits with ruleParams: { 'wall-top-structure-gap': { min_gap_in: 1, max_gap_in: 36 } } (example wall-top-structure-gap). wall-thickness-differs-from-type warns on a typed wall whose own thickness is not its type's (a wall drawn at its own size, or a type changed later), naming the wall, the type, both thicknesses and the difference; walls with no type and types with no thickness are not checked, and clearing the wall's type with building.setType, then giving it back, puts the wall on its type's thickness (example wall-type-thickness). To run a few rules and no others, pass onlyRules (ids from checks.rules): the check then costs what those rules cost, so a code check such as the plumbing venting rules fits inside a script run on a large model. With onlyRules and no ruleset, every rule set is searched; a misspelt id, or one the named ruleset doesn't run, is refused with the close matches. struct.footing_unsupported is an error for a column with no footing, column or beam below it; struct.column_on_beam is a warning for one that stands on a beam and names the beam, since the load path does not carry its load into a beam yet (for either, bring column, component, beam and level; example timber-post-and-beam-stages). Bring the kinds those rules read in reads.kinds (the plumbing venting rules read part, part_type, run_segment, run_fitting, mep_system, load_point and service_catalog). Linked IFC checks generally use bounds and plan hulls. For static clearance-intrusion zones, closed roof and slab faces can rule out a bounds overlap. Linked depths for static clearance zones measure bounds overlap. Verify actual surfaces in section. Possible containment, missing faces and open shells retain bounds review. See linked-clearance. In a part's clearance and dedicated space, a linked MEP, proxy or furniture element whose box is mostly the part's own box is taken for the same equipment (a consultant's copy of the panel) and left out. A linked element other than a slab or roof whose plan hull wraps the part's footprint (a wall sweep or soldier course run round the building, a railing) is kept as a warning that starts "Unverified, its linked outline wraps the equipment": look at it in 3D before acting on it. Placement: outside-building is an error for a part whose centre is over or under no slab, roof, space or room of the building, unless it is mounted on a wall face or placed free with its body touching or overlapping a wall's outside face within tolerance_in (default 1/2 in.), along the wall's length and within its height, measured on the wall's turned body (an eave bracket row, a pergola's ledger, a sunshade): that wall holds it up, so it is not floating-equipment and touching that face is no clash-soft. A part 300 mm off the face, or touching no wall, is still outside the building (example facade-bracket-placement). Severity and scope have fixed values: minSeverity (min_severity in bim_run_script's clashes option) is "error", "warning" or "info", the lowest severity kept, and "hard" is a clash type (types: ["hard"]), not a severity; scope is "touched" (what the script edited, the one to use for 'changed'), "level" or "all". A value it doesn't take is refused with the values it takes and the nearest one meant. A plumb rectangular or flat-oval duct is tested in the section it is drawn with: its own width axis, else the one it takes from the elbow or riser it joins, else its width along plan Y (example rooftop-drop-through-curb).
+Routed services are checked against native roof material and its clearance, including sloped faces. A run wholly above a roof can be clear of it. See native-roof-clash. Use onlyRules: ['architecture.layer_thickness'] to find walls, slabs and roofs whose material layers don't add up to their thickness; no rule set runs it. See layer-thickness-check. Use onlyRules: ['parallel-supply-flow'] to find unresolved splits on shared supply pipes. A fixed-flow tree uses balanced design GPM on every outlet and load. Otherwise stored flows count from one source by ID. Verify the split before sizing. See the parallel-supply-flow example. For a stated linked roof or slab host, floating-equipment compares the highest face at the part position with the stored top, falling back to the bounds when unavailable. See linked-roof-seats. For straight runs through linked roofs and slabs, including vertical drops, a hard clash can locate a mesh face. Check linked bounds in section when faces are missing or inconclusive. See linked-run-crossings. A part mounted on a linked wall face (equipment.hostOnLinkedWall) is no clash with that wall while its body stays inside it. See linked-wall-receptacle. Configurable coordination & clash check on the working model and attached linked IFC obstacles (enabled by default; pass includeLinked: false to skip linked models): filter by clash types (hard, self, soft, clearance, dedicated_space, ceiling, placement, connectors, junctions, structure, door_clearance, drawings), minSeverity, level, ids, tolerances and maxFindings. Joined extrusions keep their separate solids, including projecting trim. Unlisted precast sections keep conservative bounds. For catalogued precast beams the check uses the section: a double tee's flange and tapered stems, an inverted tee's web and ledges, so equipment hung in a tee's trough between its stems, or in the joint between two tees, is clear and one across a stem is a hard clash (example double-tee-trough-clashes). A part classed as structure (equipment.setClass with "struct.framing_part": a frame column, base plate or brace rod drawn as a part) is an obstacle, as a column or beam is: services and equipment are checked against it, with the structure clearance, and it starts a clash only where it comes out of the building: up through a roof's sloped faces, or through both faces of an exterior wall. Touching, bearing up to 4 in. into a wall's top, a post or stud in its wall, a partition and a wall opening made for it are clear, and frame piece against frame piece is not checked for parts (example structural-frame-parts). A ceiling that crosses a roof, or lies above it, is a hard clash too (rule ceiling-through-roof); one that ends at the slope or follows it is clear (example shell-crossings). A beam that runs into a roof's underside, edge or out of its top is a hard clash; one that touches it is clear. A wall whose top or base slopes or steps is read at its own height where the part crosses it, so a part over its low end is clear and one through its high end is not. For what stands between a room and the outdoors and has no thermal data, use onlyRules: ['envelope-missing-thermal-data']: a deck open to a room that runs up to the roof over it is indoors, a slab under a roof with no room drawn between them (an attic floor) is reported in its own words, and a door is read where it stands in its wall (example indoor-deck-envelope). A part with holes, notches, slopes, folds, bends or turned shapes is measured as its real shape, the same in a preview, on the saved model and on a merge proposal. Its depth is the shortest move that clears it; past 2 in. a finding can say 'at least', which is a proved minimum, not the full depth. See tapered-loft-clash. A shape that can't be split exactly (an imported body, an intersection, a twisted loft, very many holes) is marked Approximate (mesh hulls), and there an opening under about 450 mm can still read as filled. Where its solid can't be built, for one because an imported body isn't in the script, an overlap comes under clash-outline, a warning marked Measured on an outline box, because that box ignores holes. A check for hard clashes lists it too. Look at the pair before moving anything. See hollow-part-clash. Verify those contacts against the solid before moving equipment. When no pipe outside diameter is listed, clash and penetration messages flag the approximate nominal pipe diameter. Verify the actual size before relying on clearances or opening fit. Phases count: two elements that never stand at the same time never clash (hard, self, soft and structure). An element demolished in a phase is gone before that phase's new work is built, so an existing wall demolished in New Construction does not clash with framing, ducts or pipes built in New Construction or later; a temporary element still meets its own phase's work. door_clearance reports pipes, parts and components standing in a door's leaf swing or landing below the head, for native and linked IFC doors (see checks.doorClearance). ruleParams sets a rule's declared parameters for this check only, by rule id: { "architecture.door_clearance": { code_basis: "IBC 1010.1.5" } }; an unknown rule or parameter, or a bad value, is refused. Scope 'touched' reads what the script edited and every placed part of a part type it edited (or every element of an element type it edited): a type edit (save_part_types on an existing type id) redraws them, so they are checked too, at most 5,000 by id, and the report's warning says how many more were left out. bim_run_script's clashes option and bim_apply_output's verification (findings introduced and resolved) use the same scope (example type-edit-touches-instances). With ids (new work, say), only findings within the scope radius of each id, or that depend on one, come back, at any scope: scattered ids never check the span between them (see the clashes-near-ids example). A finding near an id need not name it; add involving: true to keep only the findings that name one of the ids (checks.clashes(ctx, { ids: [panel, duct], involving: true, types: ['dedicated_space', 'clearance', 'hard'] }) is that panel's and that duct's findings only). checks.clashReport echoes the filter as ids: { match, given, notFound }, so an id the model doesn't have (a linked IFC GUID, a typo) is visible rather than silently narrowing nothing. The junctions filter reports invalid, missing or uncheckable bound stair arrivals, wall ends that no longer meet their named wall end or face, missing named wall-top targets (a roof or other structure), missing wall-base targets, uncovered wall-top spans in roof plan, and differences between the modelled wall edge and its intended height at a named roof or slab. The height checks use the saved offset and the named element's authored footprint. A wall attached to a slab uses the selected face (by default, the slab top for a wall base and the slab underside for a wall top). Wall-to-slab checks cover native horizontal slabs at their standard level placement, account for authored holes, and treat slabs hosting a registered slab-cutting kind as unmeasurable. A wall whose top is attached to no surface (tied to a level with an offset, or of a fixed height) is checked too: wall-top-structure-gap warns when its top stops short of the underside of the flat slab or flat roof in this model directly over it (the face a top attached to the structure above would run to; a linked model's slabs are not read), by more than min_gap_in (default 1/2 in.) and up to max_gap_in (default 2 ft; a wall further down is taken as a deliberate low wall). The message names the wall, the slab or roof and the gap in the model's units; the fix is to attach the top to the structure above (topSurface: { to: 'structure' }). A wall under a beam or precast tee that hangs into the gap, under a slab opening, or under a sloped roof is not reported. Set both limits with ruleParams: { 'wall-top-structure-gap': { min_gap_in: 1, max_gap_in: 36 } } (example wall-top-structure-gap). wall-thickness-differs-from-type warns on a typed wall whose own thickness is not its type's (a wall drawn at its own size, or a type changed later), naming the wall, the type, both thicknesses and the difference; walls with no type and types with no thickness are not checked, and clearing the wall's type with building.setType, then giving it back, puts the wall on its type's thickness (example wall-type-thickness). To run a few rules and no others, pass onlyRules (ids from checks.rules): the check then costs what those rules cost, so a code check such as the plumbing venting rules fits inside a script run on a large model. With onlyRules and no ruleset, every rule set is searched; a misspelt id, or one the named ruleset doesn't run, is refused with the close matches. struct.footing_unsupported is an error for a column with no footing, column or beam below it; struct.column_on_beam is a warning for one that stands on a beam and names the beam, since the load path does not carry its load into a beam yet (for either, bring column, component, beam and level; example timber-post-and-beam-stages). Bring the kinds those rules read in reads.kinds (the plumbing venting rules read part, part_type, run_segment, run_fitting, mep_system, load_point and service_catalog). Linked IFC checks generally use bounds and plan hulls. For static clearance-intrusion zones, closed roof and slab faces can rule out a bounds overlap. Linked depths for static clearance zones measure bounds overlap. Verify actual surfaces in section. Possible containment, missing faces and open shells retain bounds review. See linked-clearance. In a part's clearance and dedicated space, a linked MEP, proxy or furniture element whose box is mostly the part's own box is taken for the same equipment (a consultant's copy of the panel) and left out. A linked element other than a slab or roof whose plan hull wraps the part's footprint (a wall sweep or soldier course run round the building, a railing) is kept as a warning that starts "Unverified, its linked outline wraps the equipment": look at it in 3D before acting on it. Placement: outside-building is an error for a part whose centre is over or under no slab, roof, space or room of the building, unless it is mounted on a wall face or placed free with its body touching or overlapping a wall's outside face within tolerance_in (default 1/2 in.), along the wall's length and within its height, measured on the wall's turned body (an eave bracket row, a pergola's ledger, a sunshade): that wall holds it up, so it is not floating-equipment and touching that face is no clash-soft. A part 300 mm off the face, or touching no wall, is still outside the building (example facade-bracket-placement). Severity and scope have fixed values: minSeverity (min_severity in bim_run_script's clashes option) is "error", "warning" or "info", the lowest severity kept, and "hard" is a clash type (types: ["hard"]), not a severity; scope is "touched" (what the script edited, the one to use for 'changed'), "level" or "all". A value it doesn't take is refused with the values it takes and the nearest one meant. A plumb rectangular or flat-oval duct is tested in the section it is drawn with: its own width axis, else the one it takes from the elbow or riser it joins, else its width along plan Y (example rooftop-drop-through-curb).
 
 ```ts
 clashes(ctx: ScriptContext, spec?: ClashCheckSpec): readonly Finding[]
@@ -908,7 +992,7 @@ clashes(ctx: ScriptContext, spec?: ClashCheckSpec): readonly Finding[]
 
 Topics: envelope-missing-thermal-data, exterior slab, exterior door, interior deck, mezzanine deck, attic floor, clash, clash check, hard clash, soft clash, part clash, modeled parts, projecting trim, touching parts, linked ifc, linked clash, ifc clash, overlap, service overlap, coordination, lint, interference, clearance, dedicated space, wall junction, roof attachment, vertical roof clearance, wall base, wall top, slab underside, slab attachment, wall head gap, wall short of slab, wall-top-structure-gap, attach wall top, wall-thickness-differs-from-type, wall type thickness, onlyRules, named rules, run one rule, large model, script time limit, structure, structural clash, member clash, clashes near ids, clashes near new work, only these elements, linked false positive, linked hull, linked panel copy, reference copy, wall sweep, outside-building, outside the building, wall-supported, eave bracket, facade bracket, bears on wall, linked outline wraps, involving, findings involving ids, clashes of one element, door clearance, door_clearance, ruleParams, rule parameters, double tee, tee section, precast tee, trough, between stems, jet fan, type edit, part type edit, placed parts, scope touched, structural part, frame part, plumb duct, rectangular riser, duct drop, rooftop unit drop, linked drawing, cad coordination, off drawing
 
-Search phrases: linked clearance, clearance-intrusion, working space, service access, linked roof penetration, linked slab crossing, vertical duct, rectangular drop clash turned, mesh face, pipe clearance, nominal pipe diameter, wall stops short of slab, gap between wall top and ceiling slab, walls don't meet the floor above, wall top short of the structure above, wall thickness differs from its type
+Search phrases: linked clearance, clearance-intrusion, working space, service access, linked roof penetration, linked slab crossing, vertical duct, rectangular drop clash turned, mesh face, pipe clearance, nominal pipe diameter, pipe through hole in part, false clash sloped panel, measured on an outline box, wall stops short of slab, gap between wall top and ceiling slab, walls don't meet the floor above, wall top short of the structure above, wall thickness differs from its type
 
 <details><summary>Example script</summary>
 
@@ -1598,6 +1682,119 @@ export default defineScript({
     routes.along(ctx, { level, domain: "duct", size, system: { id: "supply", kind: "supply_air" }, height: units.ft(9), points: [at(2, 10), at(18, 10)] });
     routes.along(ctx, { level, domain: "duct", size, system: { id: "return", kind: "return_air" }, height: units.ft(9), points: [at(10, 2), at(10, 18)] });
     ctx.report("Where findings cluster", checks.riskReport(ctx, { clashes: { types: ["hard"] } }));
+  },
+});
+```
+
+</details>
+
+## checks.compareOptions
+
+Design options side by side, read-only: the model as it stands (`baseline`) and one to four `ScenarioOverlay` options on the metrics you name, all from one model revision (`basis.revision`, plus a sha384 per option). Energy is `thermal.compareScenarios`, value for value (EUI, annual kWh, tariff cost, peaks, envelope UA); quantities are the quantity changes against the baseline; cost prices the baseline and each option's forked model with your own `CostSourceDef` (`cost: { source }`, never stored) and gives the total and the delta. A metric that can't run for a row is in `notCompared` with the reason, never a zero: no price book; a book with no rate for anything measured; an option that moves elements onto a line the book can't price, or out of what it prices; no climate zone or weather station; no conditioned area. Carbon and maintenance always read "not compared" for now. Each row lists `changedIds` and `skippedIds` (ids it names that aren't there). `rankedBy` is per metric, lowest first; there is no blended score. `options` omitted, empty, over four, unreadable, repeated or named `baseline`, and `metrics: []`, are refused in words. Needs a complete read (`reads: { all: true }`).
+
+```ts
+compareOptions(ctx: ScriptContext, spec: CompareOptionsSpec): DesignOptionComparison
+```
+
+Topics: design options, compare options, options side by side, alternatives, value engineering, energy vs cost, first cost, annual energy cost, EUI, triple glazing, heat pump, scenario overlay, not compared, embodied carbon, maintenance, no blended score
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Design options side by side: one small office unit as it stands (double
+ * glazing) against triple glazing, and against a window type the price book
+ * has no rate for.
+ *
+ * `checks.compareOptions` reads every column from the same model revision:
+ * energy is `thermal.compareScenarios` (the analytical annual estimate), the
+ * quantity changes come from the model, and first cost prices the baseline
+ * and each option's forked model with this script's own book. The book is
+ * made up and stays in the script; it is never stored. An option the book
+ * can't price reads "not compared" with the reason, never $0. Carbon and
+ * maintenance read "not compared" until there is data for them. Ranking is
+ * per metric; there is no blended score.
+ *
+ * `documents.placeOptionComparison` puts the same comparison on a sheet as a
+ * live block: it is drawn from the model each time, so an edit to a window
+ * reprints it. First cost reads "not compared" there, since a shared sheet
+ * has no reader for a private book.
+ *
+ * Run it: `npm run example -- design-options-side-by-side`.
+ */
+import { building, checks, defineScript, documents, units, type CostSourceDef, type ScenarioOverlay } from "@permitzip/bim-script";
+
+const { mm } = units;
+// Clear of the building in the Showcase demo.
+const at = (x: number, y: number) => ({ x: mm(250000 + x), y: mm(240000 + y) });
+
+const DOUBLE = "dso-window-double";
+const TRIPLE = "dso-window-triple";
+const SPECIAL = "dso-window-special";
+
+/** A made-up price book: a rate per window type, by count. It has no rate for the special window. */
+const book: CostSourceDef = {
+  id: "dso-estimate",
+  party: { kind: "owner", id: "owner-1", label: "Owner" },
+  basis: "estimate",
+  currency: "USD",
+  effectiveDate: "2026-12-01",
+  visibility: { kind: "party_only" },
+  rates: () =>
+    ([[DOUBLE, 85_000], [TRIPLE, 125_000]] as const).map(([typeId, minor]) => ({
+      typeId,
+      unitRate: { minor, currency: "USD" },
+      measure: "qto.count",
+      per: "ea",
+      provenance: { ownedBy: { party: "owner-1" }, source: "dso-estimate", date: "2026-12-01" },
+    })),
+};
+
+const options: ScenarioOverlay[] = [
+  { scenario: { id: "triple", label: "Triple glazing", kind: "alternative" }, selectors: [{ where: { typeId: DOUBLE }, typeId: TRIPLE }] },
+  { scenario: { id: "special", label: "Special window", kind: "alternative" }, selectors: [{ where: { typeId: DOUBLE }, typeId: SPECIAL }] },
+];
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Compare a synthetic office unit's double glazing with two window options on energy, quantities and first cost." });
+    // Only seed an unlocated model. Station references and coordinates may
+    // already determine the climate even without a typed climate zone.
+    const site = building.siteLocation(ctx);
+    if (!site.climate && !site.location) building.setSiteLocation(ctx, { climate: { climateZone: "4A" } });
+    for (const [typeId, name, u, shgc] of [[DOUBLE, "Double glazed window", 2.8, 0.4], [TRIPLE, "Triple glazed window", 1.0, 0.25], [SPECIAL, "Special glazed window", 0.8, 0.2]] as const) {
+      ctx.edit({ type: "create_element_type", typeId, name, forKinds: ["opening"], values: { "architecture.thermal_transmittance": u, "architecture.shgc": shgc } });
+    }
+    const level = building.level(ctx, { name: "Options level", elevation: mm(0) });
+    const outline = [at(0, 0), at(9000, 0), at(9000, 7000), at(0, 7000)];
+    const walls = building.walls(ctx, { level, points: outline, closed: true, thickness: mm(278), height: mm(3000), values: { "material.layer_set": "architecture.ext_wall_stucco_r20", "architecture.is_external": true } });
+    building.roof(ctx, { level, form: "flat", baseOffset: mm(3000), points: outline, values: { "material.layer_set": "architecture.roof_standing_seam_r30" } });
+    for (const along of [1500, 4500, 7500]) building.window(ctx, { wall: walls.element(1), along: mm(along), width: mm(1800), height: mm(1500), sill: mm(900), typeId: DOUBLE });
+    building.spaceInWalls(ctx, { level, inside: at(4500, 3500), number: "101", name: "Office" });
+
+    const table = checks.compareOptions(ctx, { options, cost: { source: book } });
+    const usd = (minor: number) => `$${(minor / 100).toLocaleString("en-US")}`;
+    ctx.report("Design options side by side", {
+      basis: table.basis,
+      rows: [table.baseline, ...table.rows].map((r) => ({
+        option: r.label,
+        euiKbtuFt2: r.energy ? Number(r.energy.siteEuiKbtuPerFt2Yr.toFixed(2)) : "not compared",
+        annualEnergyCost: r.energy ? `$${Math.round(r.energy.annualEnergyCostUsd)}` : "not compared",
+        firstCost: r.cost ? usd(r.cost.totalMinor) : "not compared",
+        costDelta: r.cost ? usd(r.cost.deltaMinor) : "not compared",
+        changed: r.changedIds.length,
+        notCompared: r.notCompared.map((n) => `${n.metric}: ${n.reason}`),
+      })),
+      rankedBy: table.rankedBy,
+    });
+    const sheet = documents.sheet(ctx, { number: "M-262", name: "Design options side by side" });
+    documents.placeOptionComparison(ctx, sheet, { options, at: { x: mm(40), y: mm(30) } });
+    const triple = table.rows.find((r) => r.option === "triple");
+    ctx.label(`Triple glazing: ${triple?.cost ? usd(triple.cost.deltaMinor) : "cost not compared"} first cost; special window: cost ${table.rows.find((r) => r.option === "special")?.cost ? "compared" : "not compared"}`);
   },
 });
 ```

@@ -25,7 +25,7 @@ import { pipeTurnAngles } from "../routing/pipe/turn-angles";
 import { PIPE_TURN_TOLERANCE_DEG, type RunIssue } from "../routing/validate";
 import { activeServiceRegistry } from "../services/registry";
 import { BUILTIN_CONNECTOR_IDS } from "../services/builtin";
-import { PART_CATEGORIES, PART_CONNECTOR_LIMIT, connectorSchema, connectorValuesSchema, orientedExtrusionFrame, primitivePlanSymbol, type ParamDef, type PartCategory, type PartConnector, type PartPrimitive, type PartTypeDefinition } from "../parts";
+import { LEGACY_PART_GEOMETRY_LIMIT, PART_CATEGORIES, PART_CONNECTOR_LIMIT, connectorSchema, connectorValuesSchema, orientedExtrusionFrame, primitivePlanSymbol, type ParamDef, type PartCategory, type PartConnector, type PartPrimitive, type PartTypeDefinition } from "../parts";
 import type { ImportRuleContext, ImportRuleDef } from "./rule-point";
 import { catalogueSectionOf } from "../elements/member-catalogue";
 import { classSolidsOf } from "../kinds/class-solids-point";
@@ -50,7 +50,7 @@ import { LINKED_CURTAIN_WALL, LINKED_HOST, NO_HOST_IN_FILE, NO_WALL_HOLDS_IT, be
 import { beamOutline, columnOutline, matchesCatalogueOutline, withNamedSectionChecked } from "./member-outline";
 import { holedPrism, type HoledPrism, lyingSweep, outlineArea, outlineCentre, rectangleAxis, roundPlan, shortPiece, straightPieceAxis, straightSweep, verticalPrism, pieceRun, type PieceRun, type PlanAxis, layerStack } from "./shape";
 import { LYING_FRAMING, prismFromEvidence } from "./prism-evidence";
-import { solidFromPiece } from "./piece-evidence";
+import { joinedBoxes, solidFromPiece } from "./piece-evidence";
 import { unevenLayers } from "./uneven-layers";
 import { selfIntersects } from "../spaces/space-geometry";
 import { bodyHeightProblem, roomRings, statedHeightNotes } from "./room-import";
@@ -1183,6 +1183,11 @@ const opening: ImportRuleDef = {
     const offset = extent.offset + (into?.along ?? 0);
     const bottom = b.min.z + (into?.up ?? 0);
     if (offset - width / 2 < -1 || offset + width / 2 > length + 1) return fail("it doesn't fit on the wall it is in");
+    // The model takes nothing past a wall's end, and would drop the wall with it. Bring back onto the wall what the
+    // 1 mm above and the rounding below put past it.
+    const wide = Math.min(round(width), length);
+    const onWall = (at: number): number => Math.min(Math.max(at, wide / 2), length - wide / 2);
+    const middle = onWall(offset);
     // One the file turns round in its wall opens toward its own +y, with its left and right as seen from there, and so
     // does one whose file says it does. The wall can have come in running the other way, so the side is read against the
     // wall as it is here. One that only stands along its wall says no side, as before.
@@ -1198,11 +1203,11 @@ const opening: ImportRuleDef = {
       openingType,
       mark: importedMark(ctx, p),
       hostId: host.id,
-      offset: round(offset),
-      width: round(width),
+      offset: onWall(round(middle)),
+      width: wide,
       height: round(height),
       // Derived from the host and offset on the edit.
-      position: roundPlan({ x: host.start.x + (dx / length) * offset, y: host.start.y + (dy / length) * offset }),
+      position: roundPlan({ x: host.start.x + (dx / length) * middle, y: host.start.y + (dy / length) * middle }),
     };
     const sill = sillFromFile(p, ctx, bottom, host, level, plain);
     let placed = sill === null ? plain : { ...plain, values: { ...plain.values, [OPENING_SILL_KEY]: sill } };
@@ -2235,8 +2240,8 @@ const PIECE_AXIS_PLACES = 1e9;
 
 /**
  * A part of several exact solids, from the product's pieces (`ImportGeometry.pieces`): at the middle of the bottom of
- * the box around them, turned the file's own way, each piece an upright or directed prism or a cylinder from that
- * point. Every piece must be one; a text says which isn't, and then none comes in (never part of a product).
+ * the box around them, turned the file's own way, each piece proved as one or more prisms or a cylinder from
+ * that point. Every piece must match; a text says which isn't, and then none comes in (never part of a product).
  */
 function piecesSeat(p: ImportProduct): { readonly seat: PartSeat; readonly size: ImportPoint; readonly solids: PartPrimitive[] } | string {
   const pieces = p.geometry.pieces ?? [];
@@ -2252,8 +2257,13 @@ function piecesSeat(p: ImportProduct): { readonly seat: PartSeat; readonly size:
   const solids: { readonly found: Exclude<ReturnType<typeof solidFromPiece>, string> }[] = [];
   for (const piece of pieces) {
     const found = solidFromPiece(piece, near);
-    if (typeof found === "string") return `${which()}${found}`;
-    solids.push({ found });
+    if (typeof found !== "string") solids.push({ found });
+    else {
+      const boxes = joinedBoxes(piece, near);
+      if (!boxes) return `${which()}${found}`;
+      for (const box of boxes) solids.push({ found: box });
+    }
+    if (solids.length > LEGACY_PART_GEOMETRY_LIMIT) return `it needs more than ${LEGACY_PART_GEOMETRY_LIMIT} simple solids`;
   }
   // Every piece's own corners bound the part (`bounds` is the reader's box, which a sampled circle can overstate).
   let lo = { x: Infinity, y: Infinity, z: Infinity }, hi = { x: -Infinity, y: -Infinity, z: -Infinity };

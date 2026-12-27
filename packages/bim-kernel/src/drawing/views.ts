@@ -137,6 +137,7 @@ import { inkGreyTextOnFills } from "./text-ground";
 import { typicalCopiesOf } from "../organization/typicals";
 import { fieldBlockTextBlock, type FrozenBlocks } from "../blocks/sheet-block";
 import { BLOCK_DEPENDENCY_POINT } from "../blocks/dependency-point";
+import { calcSheetTemplate } from "../calc-sheets/point";
 import { renderFieldBlock } from "../blocks/render";
 import { hostIdOf } from "../qto/hosted";
 import type { PartInstance } from "../types";
@@ -3590,6 +3591,12 @@ function drawCamera3d(model: ModelState, view: ViewElement, p: Painter, display:
   return drawn;
 }
 
+/** Masked dimensions paint last in both flat and locked 3D views. Preserve the order within each group. */
+function draftingOrder(items: readonly DrawingItem[]): readonly DrawingItem[] {
+  const masked = items.filter((item) => item.dim?.mask);
+  return masked.length ? [...items.filter((item) => !item.dim?.mask), ...masked] : items;
+}
+
 /**
  * A saved 3D view's own notes, tags and dimensions, over its model
  * (`annotation/view3d-anchors.ts`). Their text sits where it was placed in
@@ -3606,7 +3613,7 @@ function drawView3dAnnotations(p: Painter, model: ModelState, view: ViewElement,
   const ctx: AnnotationDrawContext = { model, view, toPaper: p.toPaper, scale: p.scale, prims: p.prims };
   const solids = (el: BimElement) => drawn.get(el.id) ?? null;
   const cropped = view.props?.cropView !== false;
-  for (const item of items) {
+  for (const item of draftingOrder(items)) {
     const head = item.points[0];
     if (!head) continue;
     if (!categoryLook(view, draftingCategoryId(categoryOf(item))).visible) continue;
@@ -3750,7 +3757,7 @@ function drawItemsInModelBody(p: Painter, items: readonly DrawingItem[], model: 
   // fill and pattern laid under the item's own choices. A detail with none draws in authored order, as always.
   const plans = view.viewType === "detail" ? styledItemPlans(model, view, items) : null;
   const passes: ReadonlyArray<StyledPass | null> = plans ? ["fill", "body", "outline", "annotation"] : [null];
-  for (const pass of passes) for (const item of items) {
+  for (const pass of passes) for (const item of draftingOrder(items)) {
     const [a, b] = item.points;
     if (!a) continue;
     const plan = plans?.get(item.id);
@@ -3807,7 +3814,10 @@ function drawViewDimension(ctx: AnnotationDrawContext, item: DrawingItem): numbe
   const startIdx = ctx.prims.length;
   drawDimension(ctx, item);
   for (let i = startIdx; i < ctx.prims.length; i++) {
-    ctx.prims[i] = { ...ctx.prims[i]!, noteId: item.id };
+    const prim = ctx.prims[i]!;
+    ctx.prims[i] = prim.kind === "text" && prim.mask
+      ? { ...prim, noteId: item.id, aboveNotes: true }
+      : { ...prim, noteId: item.id };
   }
   return startIdx;
 }
@@ -4497,6 +4507,8 @@ export function sheetDependsOn(
         allLevels = true;
         allDisciplines = true;
       }
+      // A calculation that reads the whole model (it says so) can change with any element.
+      if (item.block.calc && calcSheetTemplate(item.block.calc.template)?.readsWholeModel === true) charts.push(() => true);
       for (const id of renderFieldBlock(model, item.block).dependsOn) {
         owned.add(id);
         blockReads.add(id);

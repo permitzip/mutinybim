@@ -3,15 +3,15 @@ import type { Command } from "@permitzip/bim-kernel";
 import { STEM_WALLS_GROUP } from "./showcase-stem-walls";
 
 /**
- * S-534: structural drawing styles. One graphic style set draws the S-531 footings and stem wall in a model-derived
+ * S-539: structural drawing styles. One graphic style set draws the S-531 footings and stem wall in a model-derived
  * section as opaque white concrete under a heavy cut outline; three scripted details (a wall on a strip footing, a pad
  * footing with a pedestal, a slab on grade) are native drawing items that name the same styles by id. Nothing here is
  * reinforcement or annotation: the details show concrete, earth and grade only. Synthetic demonstration values.
  */
-export const STRUCTURAL_STYLES_SHEET = "sheet-s534";
-export const STRUCTURAL_STYLES_SET = "gss-s534-structure";
-export const STRUCTURAL_STYLES = { concrete: "gs-s534-concrete", earth: "gs-s534-earth", grade: "gs-s534-grade", center: "gs-s534-center" } as const;
-export const STRUCTURAL_STYLES_VIEWS = { section: "view-s534-section", wall: "view-s534-wall", pad: "view-s534-pad", slab: "view-s534-slab" } as const;
+export const STRUCTURAL_STYLES_SHEET = "sheet-s539";
+export const STRUCTURAL_STYLES_SET = "gss-s539-structure";
+export const STRUCTURAL_STYLES = { concrete: "gs-s539-concrete", earth: "gs-s539-earth", grade: "gs-s539-grade", center: "gs-s539-center" } as const;
+export const STRUCTURAL_STYLES_VIEWS = { section: "view-s539-section", wall: "view-s539-wall", pad: "view-s539-pad", slab: "view-s539-slab" } as const;
 /** Element identity, never material: the classes a structural concrete section binds. */
 const BOUND_CLASSES = ["struct.footing", "struct.wall", "struct.stem_wall", "struct.footing_pad", "struct.pile_cap", "struct.floor_deck", "struct.roof_deck", "struct.pedestal"];
 
@@ -49,24 +49,24 @@ export function showcaseStructuralStyles(): readonly Command[] {
     } as Command,
     // Scripted: native drawing items that name the styles. Their own pens, patterns and fills would win over a style.
     detail(V.wall, "WALL ON STRIP FOOTING", 24, [-34, -24], [34, 40]),
-    item("it-s534-wall-earth", V.wall, "region", rect(-30, -20, 60, 8), S.earth),
-    item("it-s534-wall-footing", V.wall, "region", rect(-18, -12, 36, 12), S.concrete),
-    item("it-s534-wall-stem", V.wall, "region", rect(-6, 0, 12, 36), S.concrete),
-    item("it-s534-wall-grade-w", V.wall, "line", line(-30, 0, -6, 0), S.grade),
-    item("it-s534-wall-grade-e", V.wall, "line", line(6, 0, 30, 0), S.grade),
+    item("it-s539-wall-earth", V.wall, "region", rect(-30, -20, 60, 8), S.earth),
+    item("it-s539-wall-footing", V.wall, "region", rect(-18, -12, 36, 12), S.concrete),
+    item("it-s539-wall-stem", V.wall, "region", rect(-6, 0, 12, 36), S.concrete),
+    item("it-s539-wall-grade-w", V.wall, "line", line(-30, 0, -6, 0), S.grade),
+    item("it-s539-wall-grade-e", V.wall, "line", line(6, 0, 30, 0), S.grade),
     detail(V.pad, "PAD FOOTING WITH PEDESTAL", 24, [-44, -38], [44, 40]),
-    item("it-s534-pad-earth", V.pad, "region", rect(-30, -30, 60, 30), S.earth),
-    item("it-s534-pad-footing", V.pad, "region", rect(-24, -18, 48, 18), S.concrete),
-    item("it-s534-pad-pedestal", V.pad, "region", rect(-9, 0, 18, 30), S.concrete),
-    item("it-s534-pad-grade", V.pad, "line", line(-40, 0, -9, 0), S.grade),
-    item("it-s534-pad-center", V.pad, "line", line(0, -34, 0, 36), S.center),
+    item("it-s539-pad-earth", V.pad, "region", rect(-30, -30, 60, 30), S.earth),
+    item("it-s539-pad-footing", V.pad, "region", rect(-24, -18, 48, 18), S.concrete),
+    item("it-s539-pad-pedestal", V.pad, "region", rect(-9, 0, 18, 30), S.concrete),
+    item("it-s539-pad-grade", V.pad, "line", line(-40, 0, -9, 0), S.grade),
+    item("it-s539-pad-center", V.pad, "line", line(0, -34, 0, 36), S.center),
     detail(V.slab, "SLAB ON GRADE", 12, [-40, -16], [40, 4]),
-    item("it-s534-slab-fill", V.slab, "region", rect(-36, -12, 72, 8), S.earth),
-    item("it-s534-slab-concrete", V.slab, "region", rect(-36, -4, 72, 5), S.concrete),
-    { type: "create_sheet", sheetId: STRUCTURAL_STYLES_SHEET, number: "S-534", name: "STRUCTURAL DETAIL STYLES", discipline: "structure", group: "Structural", sortOrder: 376 },
-    { type: "place_viewport", viewportId: "vp-s534-section", sheetId: STRUCTURAL_STYLES_SHEET, viewId: V.section, center: { x: 230, y: 190 } },
-    { type: "place_viewport", viewportId: "vp-s534-wall", sheetId: STRUCTURAL_STYLES_SHEET, viewId: V.wall, center: { x: 580, y: 190 } },
-    { type: "place_viewport", viewportId: "vp-s534-pad", sheetId: STRUCTURAL_STYLES_SHEET, viewId: V.pad, center: { x: 230, y: 390 } },
-    { type: "place_viewport", viewportId: "vp-s534-slab", sheetId: STRUCTURAL_STYLES_SHEET, viewId: V.slab, center: { x: 580, y: 390 } },
+    item("it-s539-slab-fill", V.slab, "region", rect(-36, -12, 72, 8), S.earth),
+    item("it-s539-slab-concrete", V.slab, "region", rect(-36, -4, 72, 5), S.concrete),
+    { type: "create_sheet", sheetId: STRUCTURAL_STYLES_SHEET, number: "S-539", name: "STRUCTURAL DETAIL STYLES", discipline: "structure", group: "Structural", sortOrder: 381 },
+    { type: "place_viewport", viewportId: "vp-s539-section", sheetId: STRUCTURAL_STYLES_SHEET, viewId: V.section, center: { x: 230, y: 190 } },
+    { type: "place_viewport", viewportId: "vp-s539-wall", sheetId: STRUCTURAL_STYLES_SHEET, viewId: V.wall, center: { x: 580, y: 190 } },
+    { type: "place_viewport", viewportId: "vp-s539-pad", sheetId: STRUCTURAL_STYLES_SHEET, viewId: V.pad, center: { x: 230, y: 390 } },
+    { type: "place_viewport", viewportId: "vp-s539-slab", sheetId: STRUCTURAL_STYLES_SHEET, viewId: V.slab, center: { x: 580, y: 390 } },
   ];
 }
