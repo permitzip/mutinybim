@@ -26,6 +26,27 @@ const workerAnswerSchema = z.object({
   skipped: z.number(),
   columns: z.array(z.custom<Column>((v) => typeof v === "object" && v !== null && "hits" in v && Array.isArray(v.hits))).optional(),
 });
+/** A registered link whose geometry isn't in `sources`. Its revision keeps a recheck of the registration whole. */
+export interface UnreadLink { readonly linkId: string; readonly label: string; readonly revision: string }
+
+/** The most links, converted bytes and elements one read takes. A link past them is left out by name. */
+const MAX_LINKS = 8, MAX_BYTES = 128 * 1024 ** 2, MAX_ELEMENTS = 50_000;
+/** Links named in a note before it counts the rest. */
+const NAMED = 4;
+type Why = "not ready" | "failed" | "too large";
+const WHY: Record<Why, string> = {
+  "not ready": "has no converted file to read",
+  failed: "couldn't be read",
+  "too large": "is more than one read takes",
+};
+
+/** "Structure" couldn't be read. Its clashes are unverified. */
+function unreadNote(unread: readonly { readonly label: string; readonly why: Why }[]): string {
+  const named = unread.slice(0, NAMED).map(({ label, why }) => `"${label}" ${WHY[why]}`);
+  const more = unread.length > NAMED ? `, and ${unread.length - NAMED} more were not read` : "";
+  return `Linked IFC not read: ${named.join(", ")}${more}. Clashes with ${unread.length === 1 ? "it" : "them"} are unverified.`;
+}
+
 const unavailable = { sources: [], note: "Linked IFC geometry unavailable or changed. Linked clashes are unverified." } as const;
 
 /** Where a host keeps each linked version's Fragments file: the hosted app's managed files, or the local demo's folder. */
@@ -95,18 +116,20 @@ export function matchesRegistration(model: string, refs: readonly IfcReference[]
  *
  * `list` names every registered link, loaded or not, and throws when it can't read them all: an empty list is the
  * host's word that there are none (`registrationEmpty`), which a travel check may answer "clear" on.
+ *
+ * One link that can't be read leaves the others standing: `sources` holds what was read, and `unread` and the note name
+ * the rest. A pinned read stands for the whole registration, so there one unread link still reads nothing.
  */
 export function hostedSurfaces(list: (model: string) => Promise<readonly IfcReference[]>, read: Read) {
   return async (model: string, allowed: () => Promise<boolean>, points?: readonly Probe[], expected?: readonly string[] | "current"): Promise<{
     sources: readonly LinkedSurfaceSource[]; note: string | null; samples?: readonly LinkedPointSample[]; verify?: () => Promise<boolean>;
-    currentRevisions?: readonly string[]; registrationEmpty?: true;
+    currentRevisions?: readonly string[]; registrationEmpty?: true; unread?: readonly UnreadLink[];
   }> => {
     try {
       if (!/^[a-z0-9-]{1,100}$/.test(model) || !await allowed()) return unavailable;
       if (points && (!points.length || points.length > 32 || !points.every(p => Number.isFinite(p.xMm) && Number.isFinite(p.yMm)))) return unavailable;
       const samples = points?.map<LinkedPointSample>(({ xMm, yMm }) => ({ xMm, yMm, status: "no_hit", hits: [] }));
       const refs = await list(model);
-      if (refs.length > 8) return unavailable;
       const snapshot = JSON.stringify(refs);
       // The caller can pin an entire current registration. Never use a pin as
       // an object key or let it select a subset of the obstacles.
@@ -120,15 +143,23 @@ export function hostedSurfaces(list: (model: string) => Promise<readonly IfcRefe
         catch { return false; }
       };
       const sources: LinkedSurfaceSource[] = [];
+      const missed: (UnreadLink & { readonly why: Why })[] = [];
       let bytes = 0, count = 0, skipped = 0, faceCount = 0;
       for (const ref of refs) {
+        const revision = sourceRevision(model, ref);
+        const miss = (why: Why) => { missed.push({ linkId: ref.id, label: ref.label.slice(0, 400), revision, why }); };
         const version = ref.versions.find(v => v.id === ref.currentVersionId);
-        if (!version || (bytes += version.fragBytes) > 128 * 1024 ** 2 || !await allowed()) return unavailable;
-        const index = await read(version.id, version.fragBytes, ref.adjustment, points);
-        if ((count += index.elements.length) > 50000) return unavailable;
+        if (!version) { miss("not ready"); continue; }
+        if (sources.length >= MAX_LINKS || bytes + version.fragBytes > MAX_BYTES) { miss("too large"); continue; }
+        if (!await allowed()) return unavailable;
+        let index: Index;
+        try { index = await read(version.id, version.fragBytes, ref.adjustment, points); }
+        catch { miss("failed"); continue; }
+        if (count + index.elements.length > MAX_ELEMENTS) { miss("too large"); continue; }
+        bytes += version.fragBytes;
+        count += index.elements.length;
         skipped += index.skipped;
         const discipline = ref.disciplines[0];
-        const revision = sourceRevision(model, ref);
         samples?.forEach((sample, i) => {
           const column = index.columns?.[i];
           if (!column || column.partial || index.skipped) sample.status = "partial";
@@ -156,14 +187,21 @@ export function hostedSurfaces(list: (model: string) => Promise<readonly IfcRefe
           ...(index.skipped ? { partlyRead: true as const } : {}),
         });
       }
-      const guard = expected ? { verify } : {};
+      const unread = missed.map(({ why: _why, ...link }) => link);
+      const gap = missed.length ? unreadNote(missed) : null;
+      // Pins name the whole registration, so part of it answers none of it.
+      if (gap && (!sources.length || (expected && expected !== "current"))) return await verify() ? { sources: [], unread, note: gap } : unavailable;
+      // The unread link may be right over a sampled point.
+      if (gap) samples?.forEach(sample => { sample.status = "partial"; });
+      const guard = { ...(expected ? { verify } : {}), ...(gap ? { unread } : {}) };
+      const say = (words: string) => gap ? `${gap} ${words}` : words;
       // An empty registration is evidence too. On a copy it must stay empty through approval.
       if (!refs.length) return await allowed() ? { sources, ...guard, note: null, registrationEmpty: true } : unavailable;
       if (!await verify()) return unavailable;
-      if (faceCount) return { sources, ...guard, ...(samples ? { samples } : {}), note:
-        `Linked IFC: ${count} indexed, ${skipped} skipped. ${faceCount} roof/slab faces available for straight-run hard clashes, static clearance zones and stated host elevations. Other clash checks use bounds. Verify openings and partial samples.` };
-      if (samples) return { sources, ...guard, samples, note: "Only linkedPointSamples reads mesh elevations. Linked clash checks and surfacesAt use bounds. Verify partial or ambiguous samples." };
-      return { sources, ...guard, note: `Linked IFC review uses viewer geometry bounds only. ${count} indexed, ${skipped} skipped. Check precise clearances separately.` };
+      if (faceCount) return { sources, ...guard, ...(samples ? { samples } : {}), note: say(
+        `Linked IFC: ${count} indexed, ${skipped} skipped. ${faceCount} roof/slab faces available for straight-run hard clashes, static clearance zones and stated host elevations. Other clash checks use bounds. Verify openings and partial samples.`) };
+      if (samples) return { sources, ...guard, samples, note: say("Only linkedPointSamples reads mesh elevations. Linked clash checks and surfacesAt use bounds. Verify partial or ambiguous samples.") };
+      return { sources, ...guard, note: say(`Linked IFC review uses viewer geometry bounds only. ${count} indexed, ${skipped} skipped. Check precise clearances separately.`) };
     } catch { return unavailable; }
   };
 }
