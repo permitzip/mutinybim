@@ -7,11 +7,11 @@ import { commandSchema, executeCommand, playCopy, sheetProof, withUpgradePolicy,
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { connectorSetOf, connectorSettingValues, lateralSystemOf, readConnectorSettings, woodDesignRecords, woodDesignState } from "@permitzip/bim-pack-structural";
-import { createShowcaseDemoModel } from "../src/seed/showcase";
+import { GUEST_STUDY, guestStudy } from "../testing/showcase";
 import { RESIDENTIAL_DESIGN_IDS } from "../src/seed/showcase-residential-design";
-import { WOOD_PRODUCTS_IDS as ids, WOOD_PRODUCTS_SHEET, woodProductsCatalogValues, woodProductsJoist } from "../src/seed/showcase-wood-products";
+import { WOOD_PRODUCTS_GROUP, WOOD_PRODUCTS_IDS as ids, WOOD_PRODUCTS_SHEET, woodProductsCatalogValues, woodProductsJoist } from "../src/seed/showcase-wood-products";
 
-const model = createShowcaseDemoModel("showcase-s626");
+const model = guestStudy("showcase-s626", WOOD_PRODUCTS_GROUP);
 const run = (m: ModelState, ...cmds: Command[]): ModelState => withUpgradePolicy(() => true, () => cmds.reduce((acc, c) => {
   const r = executeCommand(acc, commandSchema.parse(c));
   if (!r.ok) throw new Error(r.error.message);
@@ -62,7 +62,9 @@ describe("Showcase S-626: wood products and connections", () => {
   }, 120_000);
   it("prints clean on its sheet, and a guest's copy holds no value, load or anchor", () => {
     expect(sheetProof(model, WOOD_PRODUCTS_SHEET, { projectName: "Showcase" }).findings.map((f) => f.message)).toEqual([]);
-    const guest = playCopy(model).model;
+    const guest = playCopy(model, GUEST_STUDY).model;
+    expect(guest.elements[ids.catalog]).toBeDefined();
+    expect(guest.elements[ids.connectors]).toBeDefined();
     expect(JSON.stringify([guest.elements[ids.catalog] ?? {}, guest.elements[ids.connectors] ?? {}])).not.toMatch(/Synthetic|psi|_lb|anchorages|member_sides/i);
   });
 });
