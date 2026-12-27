@@ -92,13 +92,13 @@ describe("a surface's color in the editor, on a sheet and in a 3D file", () => {
       [{ distanceAlongMm: 0, outer: box(500, 1000) }, { distanceAlongMm: 5000, outer: box(500, 600) }],
     )!;
     const pack = definePack({ id: "zzdeck", name: "Deck", version: "1.0.0", kernel: `^${PACK_CONTRACT_VERSION}` }, [
-      contribute(CLASS_POINT, [{ id: "zzdeck.deck", label: "Deck", discipline: "structure" }]),
+      contribute(CLASS_POINT, [{ id: "zzdeck.deck", label: "Deck", discipline: "architecture" }]),
       contribute(ELEMENT_KIND_POINT, [{ kind: "zzdeck.deck", classId: "zzdeck.deck", label: "Deck", solid: () => ({ form: "mesh", ...mesh, category: "structure", role: "architecture", ...(materialId ? { materialId } : {}) }) }]),
     ]);
     const l = twoLevels("swept-section");
     l.ok({ type: "create_3d_view", viewId: "v", name: "Deck", lookFrom: "south_west", projection: "orthographic", cropBox: { center: { x: 2500, y: 0, z: 500 }, halfSize: { x: 4000, y: 2000, z: 2000 }, rotationDeg: 0 } });
     l.ok({ type: "set_view_properties", viewId: "v", props: { visualStyle: "shaded", discipline: "architecture" } });
-    const deck = { kind: "zzdeck.deck", version: 1, id: "deck", levelId: "L1", start: { x: 0, y: 0 }, end: { x: 5000, y: 0 }, partition: { level: "L1", discipline: "structure" } } as unknown as BimElement;
+    const deck = { kind: "zzdeck.deck", version: 1, id: "deck", levelId: "L1", start: { x: 0, y: 0 }, end: { x: 5000, y: 0 }, partition: { level: "L1", discipline: "architecture" } } as unknown as BimElement;
     const model: ModelState = { ...l.head, elements: { ...l.head.elements, deck } };
     withPackSet(PackSet.create([pack]), () => {
       const [solid] = elementSolids(deck, undefined, model);
