@@ -100,7 +100,7 @@ function amount(m: Measure, kind: Measure["kind"], unit: UnitCode, what: string)
 }
 
 const LIST_KEYS = knownOptionKeys<DuctCutListSettings>({ elements: true, marks: true, sheet: true, jointLength: true, seam: true, connector: true });
-const LIST_OR_SAVED_KEYS = new Set([...LIST_KEYS, "saved"]);
+const SAVED_KEYS = new Set(["saved"]);
 const SHEET_KEYS = knownOptionKeys<DuctCutListSettings["sheet"]>({ gauge: true, thickness: true, density: true });
 const SEAM_KEYS = knownOptionKeys<DuctCutListSettings["seam"]>({ name: true, pocket: true, flange: true });
 const CONNECTOR_KEYS = knownOptionKeys<DuctCutListSettings["connector"]>({ name: true, allowance: true, cornerNotch: true });
@@ -140,7 +140,7 @@ function read(ctx: ScriptContext, input: { readonly saved: string } | { readonly
 }
 
 export function ductCutList(ctx: ScriptContext, list: DuctCutListSettings | { readonly saved: string }): DuctCutListReport {
-  assertKnownOptions(list, LIST_OR_SAVED_KEYS, "mechanical.ductCutList");
+  assertKnownOptions(list, "saved" in list ? SAVED_KEYS : LIST_KEYS, "mechanical.ductCutList");
   return read(ctx, "saved" in list ? { saved: list.saved } : { list: stored(list) });
 }
 

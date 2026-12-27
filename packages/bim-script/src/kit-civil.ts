@@ -201,6 +201,7 @@ export interface CivilGroundcoverSpec {
 }
 
 const SITE_PLACEMENT_KEYS = { level: true, at: true, rotationDeg: true, onSlab: true, mark: true, id: true } as const;
+const STORM_DEPTH_OPTIONS = knownOptionKeys<NonNullable<CivilDesignStormSpec["depths"]>[number]>({ durationMin: true, depth: true });
 const DESIGN_STORM_OPTIONS = knownOptionKeys<CivilDesignStormSpec>({ durationMin: true, stepMin: true, returnPeriodYr: true, depths: true });
 const PLANT_OPTIONS = knownOptionKeys<CivilPlantSpec>({ ...SITE_PLACEMENT_KEYS, species: true, trunkHeight: true, frondLength: true, plantHeight: true, length: true, width: true });
 const AMENITY_OPTIONS = knownOptionKeys<CivilAmenitySpec>({ ...SITE_PLACEMENT_KEYS, item: true, open: true });
@@ -796,6 +797,9 @@ interface SiteYieldReadResult extends Omit<CivilYieldStudy, "parcelArea" | "buil
   readonly netAreaMm2: number | null;
 }
 
+const YIELD_BLOCK_OPTIONS = knownOptionKeys<NonNullable<Parameters<typeof civil.placeYieldStudy>[5]>>({ id: true, title: true, textSize: true });
+const YIELD_CONTROLS = knownOptionKeys<NonNullable<CivilYieldStudySpec["controls"]>>({ maxHeight: true, maxFar: true, maxCoveragePct: true });
+const YIELD_FLOORS = knownOptionKeys<NonNullable<CivilYieldStudySpec["floorToFloor"]>>({ ground: true, typical: true });
 const YIELD_OPTIONS = knownOptionKeys<CivilYieldStudySpec>({ display: true, controls: true, floorToFloor: true, efficiency: true, unitSize: true, parkingPerUnit: true, buildableZone: true, basis: true });
 
 function yieldLength(value: Measure, what: string, fn = "civil.yieldStudy"): number {
@@ -827,6 +831,8 @@ interface YieldReadInput {
 function yieldReadInput(parcelId: string, spec: CivilYieldStudySpec, fn: string): YieldReadInput {
   assertKnownOptions(spec, YIELD_OPTIONS, fn);
   const c = spec.controls;
+  if (c) assertKnownOptions(c, YIELD_CONTROLS, `${fn} controls`);
+  if (spec.floorToFloor) assertKnownOptions(spec.floorToFloor, YIELD_FLOORS, `${fn} floorToFloor`);
   const height = c?.maxHeight;
   const length = (value: Measure, what: string) => yieldLength(value, what, fn);
   const unitSize = spec.unitSize;
@@ -1170,6 +1176,7 @@ export const civil = {
    */
   designStorm(ctx: ScriptContext, spec: CivilDesignStormSpec): RunResult {
     assertKnownOptions(spec, DESIGN_STORM_OPTIONS, "civil.designStorm");
+    for (const d of spec.depths ?? []) assertKnownOptions(d, STORM_DEPTH_OPTIONS, "civil.designStorm rainfall depth");
     return ctx.calc({
       calc: "civil.design_storm",
       inputs: {
@@ -1251,6 +1258,7 @@ export const civil = {
     spec: CivilYieldStudySpec,
     options: { readonly id?: string; readonly title?: string; readonly textSize?: Measure } = {},
   ): string {
+    assertKnownOptions(options, YIELD_BLOCK_OPTIONS, "civil.placeYieldStudy");
     const input = yieldReadInput(parcelId, spec, "civil.placeYieldStudy");
     return documents.placeCalcBlock(ctx, sheet, "civil.site_yield_study", at, {
       subjectId: parcelId,

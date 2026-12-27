@@ -57,3 +57,14 @@ describe("every kit helper refuses an option it doesn't read", () => {
     expect([...listed].filter((name) => checked.get(name) !== false)).toEqual([]);
   });
 });
+
+it("checks nested Civil inputs and sheet options before reading or writing the model", () => {
+  const script = ctx as unknown as kit.ScriptContext;
+  const at = { x: kit.units.mm(15), y: kit.units.mm(25) };
+  const block = { title: "Site yield", textSzie: kit.units.mm(4) };
+  const controls = { maxFar: { fromParcel: true as const }, maxCovergePct: { value: 50, source: "test" } };
+  const rain = { durationMin: 60, depth: 2, depht: 1 };
+  expect(() => kit.civil.placeYieldStudy(script, "sheet", at, "parcel", { display: "metric" }, block)).toThrow(/"textSzie".*"textSize"/);
+  expect(() => kit.civil.yieldStudy(script, "parcel", { display: "metric", controls })).toThrow(/"maxCovergePct".*"maxCoveragePct"/);
+  expect(() => kit.civil.designStorm(script, { durationMin: 60, stepMin: 5, depths: [rain] })).toThrow(/"depht".*"depth"/);
+});
