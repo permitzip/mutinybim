@@ -204,16 +204,17 @@ export const starters = {
         const v = lookup(id);
         if (def.kind !== v.kind) throw new ScriptRunError(`starters set: ${field} is ${def.kind === "text" ? "words" : `a ${def.kind}`}, and ${id} is ${v.kind === "text" ? "words" : `a ${v.kind}`}.`);
         const fields = stamps.get(elementId) ?? [];
-        if (fields.some((f) => f.field === field)) throw new ScriptRunError(`starters set: ${elementId}'s ${field} is already traced (to ${fields.find((f) => f.field === field)!.key}). Each element's field is traced once.`);
+        const prior = fields.find((f) => f.field === field);
+        if (prior) throw new ScriptRunError(`starters set: ${elementId}'s ${field} is already traced (to ${prior.key}). Each element's field is traced once.`);
         const stamp: StarterStampField = v.from === "given"
           ? { field, key: id, from: "given", value: v.value }
-          : { field, key: id, from: "rule", source: v.rule!.source, ...(v.rule!.cite ? { cite: v.rule!.cite } : {}), value: v.value };
+          : { field, key: id, from: "rule", source: v.rule.source, ...(v.rule.cite ? { cite: v.rule.cite } : {}), value: v.value };
         fields.push(stamp);
         stamps.set(elementId, fields);
         uses.set(id, (uses.get(id) ?? 0) + 1);
         lines.push({
           elementId, field, value: shown(v.value, v.kind), text: starterValueText(v.value, v.kind, units), from: v.from === "given" ? "given" : id, key: id,
-          source: v.from === "given" ? "given" : v.rule!.source, ...(stamp.cite ? { cite: stamp.cite } : {}), basis: starterValueBasis(stamp),
+          source: v.from === "given" ? "given" : v.rule.source, ...(stamp.cite ? { cite: stamp.cite } : {}), basis: starterValueBasis(stamp),
         });
       },
       trace() {
@@ -227,7 +228,7 @@ export const starters = {
           for (const elementId of ids) {
             const el = model.elements[elementId];
             if (!el) throw new ScriptRunError(`starters finish: ${elementId} isn't in the model. Trace an element after the script places it.`);
-            for (const f of stamps.get(elementId)!) {
+            for (const f of stamps.get(elementId) ?? []) {
               const now = STARTER_FIELDS[f.field].read(el);
               const kind = STARTER_FIELDS[f.field].kind;
               if (now === null) throw new ScriptRunError(`starters finish: ${elementId} is a ${el.kind}, which has no ${f.field} a starter can read. Trace a field this element has.`);
@@ -238,7 +239,7 @@ export const starters = {
         });
         withWorkingEdits(ctx, "starters finish", () => {
           for (const elementId of ids) {
-            ctx.edit({ type: "set_element_values", elementIds: [elementId], values: { [STARTER_TRACE_KEY]: encodeStarterStamp({ v: STARTER_TRACE_VERSION, starter, fields: stamps.get(elementId)! }) } });
+            ctx.edit({ type: "set_element_values", elementIds: [elementId], values: { [STARTER_TRACE_KEY]: encodeStarterStamp({ v: STARTER_TRACE_VERSION, starter, fields: stamps.get(elementId) ?? [] }) } });
           }
         });
         finished = true;
@@ -246,7 +247,7 @@ export const starters = {
           const v = lookup(id);
           const r = rules.get(id);
           return {
-            id, from: v.from, source: v.from === "given" ? "given" : r!.source, ...(v.from === "rule" && r?.cite ? { cite: r.cite } : {}),
+            id, from: v.from, source: v.from === "given" ? "given" : v.rule.source, ...(v.from === "rule" && r?.cite ? { cite: r.cite } : {}),
             value: shown(v.value, v.kind), text: starterValueText(v.value, v.kind, units), ...(v.from === "given" && r ? { overridden: shown(r.value, r.kind) } : {}), set: uses.get(id) ?? 0,
           };
         });

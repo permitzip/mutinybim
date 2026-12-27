@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
-import { pinSpaceUse, pinnedUseForCommand } from "@permitzip/bim-calc";
 import { builtinFormTemplate, type Command } from "@permitzip/bim-kernel";
-import { spaceUseCatalog, spaceUseRateTargets } from "@permitzip/bim-library";
 import { encodeStarterStamp, STARTER_TRACE_KEY, type StarterRuleSource, type StarterStampField } from "@permitzip/bim-pack-architecture";
 
 /**
  * A-1120: a building-type starter and its rule trace (#2264). A four-bay
  * warehouse far outside the campus, as the warehouse-bay-starter example
  * builds it with clearHeight 34 ft (the one value the person gave),
- * originX/originY -2300 ft and prefix "a1120": the same commands, the same
- * ids and the same stamps, which a test holds to the example's own run.
+ * originX/originY -2300 ft, prefix "a1120" and officeRoom false: the same
+ * commands, the same ids and the same stamps, which a test holds to the
+ * example's own run. The office is drawn without its room: a room here would
+ * be a conditioned space the campus energy model, egress lighting and room
+ * schedule count. Its walls and the warehouse stay out of the campus
+ * schedules through their group.
  *
  * The sheet's schedule (`architecture.starter_trace`) is read from the
  * stamps and the elements each time it is drawn, so editing a wall's height
@@ -27,30 +29,17 @@ export const BUILDING_STARTER_SHEET = "sheet-a1120-starter";
 export const BUILDING_STARTER_PLAN = "view-a1120-starter-plan";
 export const BUILDING_STARTER_SCHEDULE = "view-a1120-starter-trace";
 const LEVEL = "L1";
-const GROUP = "group-a1120-starter";
+/** The warehouse's group: hidden by default, shown on A-1120's plan, and left out of the campus schedules. */
+export const BUILDING_STARTER_GROUP = "group-a1120-starter";
+/** Grid labels carry the prefix, as the example writes them. */
+const TAG = BUILDING_STARTER_PREFIX.toUpperCase();
+const GROUP = BUILDING_STARTER_GROUP;
 
 const X0 = BUILDING_STARTER_ORIGIN_FT * FT;
 const Y0 = BUILDING_STARTER_ORIGIN_FT * FT;
 const r3 = (mm: number) => Math.round(mm * 1000) / 1000;
 
 interface Rule { readonly value: number | string; readonly source: StarterRuleSource; readonly cite?: string }
-
-/** The code citation for office ventilation, as building.spaceUses words it. */
-function officeCite(): string {
-  const row = spaceUseCatalog().catalog.rows.find((r) => r.id === "office_space");
-  const rate = row?.rates.find((x) => x.key === "outdoor_air_people" || x.key === "outdoor_air_area" || x.key === "exhaust_area");
-  const c = rate?.cite;
-  return c ? `${c.code}${c.edition ? ` ${c.edition}` : ""} ${c.clause}${c.verified ? "" : " (not verified)"}` : "building.spaceUses: office_space";
-}
-
-function officeUse() {
-  const { catalog } = spaceUseCatalog();
-  const row = catalog.get("office_space");
-  if (!row) throw new Error("Missing built-in space use office_space");
-  const pinned = pinSpaceUse(catalog.libraryId, row, spaceUseRateTargets());
-  if (typeof pinned === "string") throw new Error(pinned);
-  return pinnedUseForCommand(pinned);
-}
 
 /** The example's rule table, lengths in mm. */
 function rules(): Readonly<Record<string, Rule>> {
@@ -68,7 +57,6 @@ function rules(): Readonly<Record<string, Rule>> {
     "partition.thickness": { value: r3(5 * IN), source: "rule_of_thumb" },
     "office.door_width": { value: r3(3 * FT), source: "rule_of_thumb" },
     "office.door_height": { value: r3(7 * FT), source: "rule_of_thumb" },
-    "office.use": { value: "office_space", source: "code", cite: officeCite() },
   };
 }
 
@@ -76,10 +64,18 @@ function rules(): Readonly<Record<string, Rule>> {
 export function showcaseBuildingStarter(): readonly Command[] {
   const R = rules();
   const given: Readonly<Record<string, number>> = { "bay.clear_height": r3(BUILDING_STARTER_CLEAR_HEIGHT_FT * FT) };
-  const value = (key: string) => (given[key] ?? R[key]!.value) as number;
-  const traced = (key: string, field: StarterStampField["field"]): StarterStampField => given[key] !== undefined
-    ? { field, key, from: "given", value: given[key]! }
-    : { field, key, from: "rule", source: R[key]!.source, ...(R[key]!.cite ? { cite: R[key]!.cite } : {}), value: R[key]!.value };
+  const rule = (key: string): Rule => {
+    const r = R[key];
+    if (!r) throw new Error(`A-1120: the warehouse starter has no rule ${key}`);
+    return r;
+  };
+  const value = (key: string) => (given[key] ?? rule(key).value) as number;
+  const traced = (key: string, field: StarterStampField["field"]): StarterStampField => {
+    const g = given[key];
+    if (g !== undefined) return { field, key, from: "given", value: g };
+    const r = rule(key);
+    return { field, key, from: "rule", source: r.source, ...(r.cite ? { cite: r.cite } : {}), value: r.value };
+  };
   const stamps = new Map<string, StarterStampField[]>();
   const set = (id: string, field: StarterStampField["field"], key: string) => stamps.set(id, [...(stamps.get(id) ?? []), traced(key, field)]);
   const id = (what: string) => `${BUILDING_STARTER_PREFIX}-${what}`;
@@ -97,10 +93,10 @@ export function showcaseBuildingStarter(): readonly Command[] {
     return wallId;
   };
   for (let i = 0; i <= bays; i++) {
-    out.push({ type: "create_element", elementId: id(`grid-${i + 1}`), levelId: LEVEL, placement: { kind: "line", start: at(i * W, -3000), end: at(i * W, D + 3000) }, kind: "grid", label: `W${i + 1}` } as Command);
+    out.push({ type: "create_element", elementId: id(`grid-${i + 1}`), levelId: LEVEL, placement: { kind: "line", start: at(i * W, -3000), end: at(i * W, D + 3000) }, kind: "grid", label: `${TAG}-${i + 1}` } as Command);
   }
   for (const [n, y] of [["A", 0], ["B", D / 2], ["C", D]] as const) {
-    out.push({ type: "create_element", elementId: id(`grid-${n}`), levelId: LEVEL, placement: { kind: "line", start: at(-3000, y), end: at(bays * W + 3000, y) }, kind: "grid", label: `W${n}` } as Command);
+    out.push({ type: "create_element", elementId: id(`grid-${n}`), levelId: LEVEL, placement: { kind: "line", start: at(-3000, y), end: at(bays * W + 3000, y) }, kind: "grid", label: `${TAG}-${n}` } as Command);
   }
   for (let i = 0; i < bays; i++) {
     const dock = wall(`dock-wall-${i + 1}`, [i * W, 0], [(i + 1) * W, 0], "bay.width", "bay.clear_height", "wall.thickness");
@@ -133,11 +129,8 @@ export function showcaseBuildingStarter(): readonly Command[] {
   } as Command);
   set(officeDoor, "width", "office.door_width");
   set(officeDoor, "height", "office.door_height");
-  const room = id("office");
-  out.push({ type: "place_space_in_walls", spaceId: room, levelId: LEVEL, seed: at(OW / 2, D - OD / 2), number: "WH-101", name: "Office", use: officeUse() } as Command);
-  set(room, "use", "office.use");
-  for (const elementId of [...stamps.keys()].sort()) {
-    out.push({ type: "set_element_values", elementIds: [elementId], values: { [STARTER_TRACE_KEY]: encodeStarterStamp({ v: 1, starter: "warehouse_bay", fields: stamps.get(elementId)! }) } });
+  for (const [elementId, fields] of [...stamps.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+    out.push({ type: "set_element_values", elementIds: [elementId], values: { [STARTER_TRACE_KEY]: encodeStarterStamp({ v: 1, starter: "warehouse_bay", fields }) } });
   }
   return out;
 }
@@ -168,6 +161,7 @@ export function showcaseBuildingStarterSheet(ids: readonly string[]): readonly C
       paragraphs: [
         { runs: [{ text: "SHOWCASE: A WAREHOUSE FROM A STARTER, AND WHERE EACH VALUE CAME FROM", bold: true }] },
         { runs: [{ text: "Four bays built by the warehouse starter script from a rule table: each rule says its source (the firm's standard, a code with its citation, or a rule of thumb). The person gave one value, a 34 ft clear height, and it beats the firm's 32 ft rule: its row reads GIVEN BY THE PERSON." }] },
+        { runs: [{ text: "The office is drawn here without its room, so the campus energy model and room schedule don't count a demo room. Run on its own, the example also traces the room with the office use and its code citation (a CODE row)." }] },
         { runs: [{ text: "The trace is read from each element's stamp and the element as it is now, every time the sheet is drawn: change a wall's height and it moves from AS WRITTEN to CHANGED. Basis is the value basis each value would carry; the model doesn't store it yet. The firm values here are demo values, and nothing here claims code compliance." }] },
         { runs: [{ text: "Run it: the warehouse-bay-starter example (starters.rules, starters.begin, s.finish); starters.read gives the same rows." }] },
       ],

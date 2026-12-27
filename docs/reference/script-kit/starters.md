@@ -41,10 +41,11 @@ Search phrases: rule table with sources, defaults that say where they came from
  *
  * The starter draws the grid, one dock wall and one back wall per bay with a
  * dock door in each, the two end walls, a line of interior columns, and an
- * office in the back corner of the first bay, traced from its walls with the
- * office space use. Every value it sets (a wall's length, height and
- * thickness, a door's width and height, a column's height and size, the
- * office's use) is recorded with `s.set`. `s.finish()` checks each one against
+ * office in the back corner of the first bay, its room traced from its walls
+ * with the office space use (officeRoom false leaves the room out). Every
+ * value it sets (a wall's length, height and thickness, a door's width and
+ * height, a column's height and size, the office's use) is recorded with
+ * `s.set`. `s.finish()` checks each one against
  * the model (a wall built at another height stops the script) and stamps each
  * element with its trace, so `starters.read` and the live rule trace schedule
  * read it back later, and say which values someone has changed since.
@@ -57,10 +58,11 @@ Search phrases: rule table with sources, defaults that say where they came from
  * ("run this script"), or `npm run example -- warehouse-bay-starter`. On the
  * Showcase, give an origin far from the campus (originX: units.ft(-2000)).
  */
-import { building, defineScript, starters, units, type Measure } from "@permitzip/bim-script";
+import { building, defineScript, starters, units } from "@permitzip/bim-script";
 
 const ft = units.ft;
 const inch = units.in;
+type Length = ReturnType<typeof ft>;
 
 export default defineScript({
   kind: "layout",
@@ -72,9 +74,11 @@ export default defineScript({
     originX: { type: "quantity", kind: "length", unit: "ft", label: "Corner east", default: 0 },
     originY: { type: "quantity", kind: "length", unit: "ft", label: "Corner north", default: 0 },
     prefix: { type: "text", label: "Id prefix", maxLength: 40, default: "wh" },
+    officeRoom: { type: "boolean", label: "Trace the office as a room with the office use", default: true },
   },
   run(ctx, p) {
     ctx.label(`Warehouse starter: ${p.bays} bays with a dock door each and an office, and the rule trace`);
+    ctx.note({ publicNote: "Lay out a warehouse from the warehouse starter's rule table, with the values the person gave, and stamp which rule or given value set each value." });
     const office = building.spaceUses(ctx).find((u) => u.id === "office_space");
     const rules = starters.rules([
       { id: "bay.width", value: ft(40), source: "firm", label: "Bay width" },
@@ -93,13 +97,13 @@ export default defineScript({
       { id: "office.use", value: "office_space", source: "code", cite: office?.ventilationCite ?? "building.spaceUses: office_space" },
     ]);
     // A quantity left at 0 is not given: the rule answers. Anything else is the person's value and wins.
-    const givenLength = (m: Measure) => (m.value > 0 ? m : undefined);
+    const givenLength = (m: Length) => (m.value > 0 ? m : undefined);
     const s = starters.begin(ctx, {
       starter: "warehouse_bay",
       rules,
       given: { "bay.count": p.bays, "bay.width": givenLength(p.bayWidth), "bay.clear_height": givenLength(p.clearHeight) },
     });
-    const len = (id: string) => s.value(id) as Measure;
+    const len = (id: string) => s.value(id) as Length;
     const mm = (id: string) => units.in_(len(id), "mm");
     const x0 = units.in_(p.originX, "mm");
     const y0 = units.in_(p.originY, "mm");
@@ -120,9 +124,10 @@ export default defineScript({
       return wallId;
     };
 
-    // Grid: W1, W2… at the bay edges; WA at the docks, WB through the columns, WC at the back (W keeps them apart from a campus grid).
-    for (let i = 0; i <= bays; i++) building.grid(ctx, { level, from: at(i * W, -3000), to: at(i * W, D + 3000), label: `W${i + 1}`, id: id(`grid-${i + 1}`) });
-    for (const [n, y] of [["A", 0], ["B", D / 2], ["C", D]] as const) building.grid(ctx, { level, from: at(-3000, y), to: at(bays * W + 3000, y), label: `W${n}`, id: id(`grid-${n}`) });
+    // Grid labels are unique in a model, so they carry the prefix: WH-1, WH-2… at the bay edges; WH-A at the docks, WH-B through the columns, WH-C at the back.
+    const tag = p.prefix.toUpperCase();
+    for (let i = 0; i <= bays; i++) building.grid(ctx, { level, from: at(i * W, -3000), to: at(i * W, D + 3000), label: `${tag}-${i + 1}`, id: id(`grid-${i + 1}`) });
+    for (const [n, y] of [["A", 0], ["B", D / 2], ["C", D]] as const) building.grid(ctx, { level, from: at(-3000, y), to: at(bays * W + 3000, y), label: `${tag}-${n}`, id: id(`grid-${n}`) });
 
     // The dock wall and back wall of each bay, a dock door in the middle of each dock wall.
     for (let i = 0; i < bays; i++) {
@@ -143,7 +148,7 @@ export default defineScript({
       s.set(col, "depth", "column.size");
     }
 
-    // The office in the back corner of the first bay: two partitions, a door, and the room traced from its walls.
+    // The office in the back corner of the first bay: two partitions, a door, and (unless officeRoom is false) the room traced from its walls.
     const OW = mm("office.width");
     const OD = mm("office.depth");
     wall("office-wall-east", [OW, D], [OW, D - OD], "office.depth", "office.wall_height", "partition.thickness");
@@ -151,8 +156,10 @@ export default defineScript({
     const officeDoor = building.door(ctx, { wall: front, along: units.mm(OW / 2 - mm("office.door_width") / 2), width: len("office.door_width"), height: len("office.door_height"), mark: "O1", id: id("office-door") });
     s.set(officeDoor, "width", "office.door_width");
     s.set(officeDoor, "height", "office.door_height");
-    const room = building.spaceInWalls(ctx, { level, inside: at(OW / 2, D - OD / 2), number: "WH-101", name: "Office", use: s.value("office.use") as string, id: id("office") });
-    s.set(room, "use", "office.use");
+    if (p.officeRoom) {
+      const room = building.spaceInWalls(ctx, { level, inside: at(OW / 2, D - OD / 2), number: `${tag}-101`, name: "Office", use: s.value("office.use") as string, id: id("office") });
+      s.set(room, "use", "office.use");
+    }
 
     // Check every traced value against the model and stamp each element with its trace.
     const done = s.finish();
@@ -194,10 +201,11 @@ Search phrases: rule trace, which rule set this value, given value beats the rul
  *
  * The starter draws the grid, one dock wall and one back wall per bay with a
  * dock door in each, the two end walls, a line of interior columns, and an
- * office in the back corner of the first bay, traced from its walls with the
- * office space use. Every value it sets (a wall's length, height and
- * thickness, a door's width and height, a column's height and size, the
- * office's use) is recorded with `s.set`. `s.finish()` checks each one against
+ * office in the back corner of the first bay, its room traced from its walls
+ * with the office space use (officeRoom false leaves the room out). Every
+ * value it sets (a wall's length, height and thickness, a door's width and
+ * height, a column's height and size, the office's use) is recorded with
+ * `s.set`. `s.finish()` checks each one against
  * the model (a wall built at another height stops the script) and stamps each
  * element with its trace, so `starters.read` and the live rule trace schedule
  * read it back later, and say which values someone has changed since.
@@ -210,10 +218,11 @@ Search phrases: rule trace, which rule set this value, given value beats the rul
  * ("run this script"), or `npm run example -- warehouse-bay-starter`. On the
  * Showcase, give an origin far from the campus (originX: units.ft(-2000)).
  */
-import { building, defineScript, starters, units, type Measure } from "@permitzip/bim-script";
+import { building, defineScript, starters, units } from "@permitzip/bim-script";
 
 const ft = units.ft;
 const inch = units.in;
+type Length = ReturnType<typeof ft>;
 
 export default defineScript({
   kind: "layout",
@@ -225,9 +234,11 @@ export default defineScript({
     originX: { type: "quantity", kind: "length", unit: "ft", label: "Corner east", default: 0 },
     originY: { type: "quantity", kind: "length", unit: "ft", label: "Corner north", default: 0 },
     prefix: { type: "text", label: "Id prefix", maxLength: 40, default: "wh" },
+    officeRoom: { type: "boolean", label: "Trace the office as a room with the office use", default: true },
   },
   run(ctx, p) {
     ctx.label(`Warehouse starter: ${p.bays} bays with a dock door each and an office, and the rule trace`);
+    ctx.note({ publicNote: "Lay out a warehouse from the warehouse starter's rule table, with the values the person gave, and stamp which rule or given value set each value." });
     const office = building.spaceUses(ctx).find((u) => u.id === "office_space");
     const rules = starters.rules([
       { id: "bay.width", value: ft(40), source: "firm", label: "Bay width" },
@@ -246,13 +257,13 @@ export default defineScript({
       { id: "office.use", value: "office_space", source: "code", cite: office?.ventilationCite ?? "building.spaceUses: office_space" },
     ]);
     // A quantity left at 0 is not given: the rule answers. Anything else is the person's value and wins.
-    const givenLength = (m: Measure) => (m.value > 0 ? m : undefined);
+    const givenLength = (m: Length) => (m.value > 0 ? m : undefined);
     const s = starters.begin(ctx, {
       starter: "warehouse_bay",
       rules,
       given: { "bay.count": p.bays, "bay.width": givenLength(p.bayWidth), "bay.clear_height": givenLength(p.clearHeight) },
     });
-    const len = (id: string) => s.value(id) as Measure;
+    const len = (id: string) => s.value(id) as Length;
     const mm = (id: string) => units.in_(len(id), "mm");
     const x0 = units.in_(p.originX, "mm");
     const y0 = units.in_(p.originY, "mm");
@@ -273,9 +284,10 @@ export default defineScript({
       return wallId;
     };
 
-    // Grid: W1, W2… at the bay edges; WA at the docks, WB through the columns, WC at the back (W keeps them apart from a campus grid).
-    for (let i = 0; i <= bays; i++) building.grid(ctx, { level, from: at(i * W, -3000), to: at(i * W, D + 3000), label: `W${i + 1}`, id: id(`grid-${i + 1}`) });
-    for (const [n, y] of [["A", 0], ["B", D / 2], ["C", D]] as const) building.grid(ctx, { level, from: at(-3000, y), to: at(bays * W + 3000, y), label: `W${n}`, id: id(`grid-${n}`) });
+    // Grid labels are unique in a model, so they carry the prefix: WH-1, WH-2… at the bay edges; WH-A at the docks, WH-B through the columns, WH-C at the back.
+    const tag = p.prefix.toUpperCase();
+    for (let i = 0; i <= bays; i++) building.grid(ctx, { level, from: at(i * W, -3000), to: at(i * W, D + 3000), label: `${tag}-${i + 1}`, id: id(`grid-${i + 1}`) });
+    for (const [n, y] of [["A", 0], ["B", D / 2], ["C", D]] as const) building.grid(ctx, { level, from: at(-3000, y), to: at(bays * W + 3000, y), label: `${tag}-${n}`, id: id(`grid-${n}`) });
 
     // The dock wall and back wall of each bay, a dock door in the middle of each dock wall.
     for (let i = 0; i < bays; i++) {
@@ -296,7 +308,7 @@ export default defineScript({
       s.set(col, "depth", "column.size");
     }
 
-    // The office in the back corner of the first bay: two partitions, a door, and the room traced from its walls.
+    // The office in the back corner of the first bay: two partitions, a door, and (unless officeRoom is false) the room traced from its walls.
     const OW = mm("office.width");
     const OD = mm("office.depth");
     wall("office-wall-east", [OW, D], [OW, D - OD], "office.depth", "office.wall_height", "partition.thickness");
@@ -304,8 +316,10 @@ export default defineScript({
     const officeDoor = building.door(ctx, { wall: front, along: units.mm(OW / 2 - mm("office.door_width") / 2), width: len("office.door_width"), height: len("office.door_height"), mark: "O1", id: id("office-door") });
     s.set(officeDoor, "width", "office.door_width");
     s.set(officeDoor, "height", "office.door_height");
-    const room = building.spaceInWalls(ctx, { level, inside: at(OW / 2, D - OD / 2), number: "WH-101", name: "Office", use: s.value("office.use") as string, id: id("office") });
-    s.set(room, "use", "office.use");
+    if (p.officeRoom) {
+      const room = building.spaceInWalls(ctx, { level, inside: at(OW / 2, D - OD / 2), number: `${tag}-101`, name: "Office", use: s.value("office.use") as string, id: id("office") });
+      s.set(room, "use", "office.use");
+    }
 
     // Check every traced value against the model and stamp each element with its trace.
     const done = s.finish();

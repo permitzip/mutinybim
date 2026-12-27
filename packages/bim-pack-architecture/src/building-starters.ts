@@ -235,7 +235,8 @@ export function readStarterTrace(elements: Readonly<Record<string, BimElement>>,
   const ids = Object.keys(elements).sort();
   const stamped = new Set<string>();
   for (const elementId of ids) {
-    const el = elements[elementId]!;
+    const el = elements[elementId];
+    if (!el) continue;
     const stamp = readStarterStamp(el);
     if (stamp === null) continue;
     if ("problem" in stamp) {
@@ -249,7 +250,7 @@ export function readStarterTrace(elements: Readonly<Record<string, BimElement>>,
       const status: StarterTraceStatus = now === null ? "unreadable" : same(f.field, f.value, now) ? "as_written" : "changed";
       entries.push({
         starter: stamp.starter, elementId, elementKind: el.kind, field: f.field, from: f.from === "given" ? "given" : f.key, key: f.key,
-        source: f.from === "given" ? "given" : f.source!, ...(f.cite ? { cite: f.cite } : {}), written: f.value, now, status, basis: starterValueBasis(f),
+        source: f.from === "given" || !f.source ? "given" : f.source, ...(f.cite ? { cite: f.cite } : {}), written: f.value, now, status, basis: starterValueBasis(f),
       });
     }
   }

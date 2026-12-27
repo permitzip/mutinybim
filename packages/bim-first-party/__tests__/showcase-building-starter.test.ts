@@ -36,18 +36,19 @@ describe("A-1120 warehouse starter rule trace", () => {
     const placed = Object.values(model.elements).filter((e) => e.kind === "viewport" && Reflect.get(e, "sheetId") === BUILDING_STARTER_SHEET).map((e) => Reflect.get(e, "viewId")).sort();
     expect(placed).toEqual([BUILDING_STARTER_SCHEDULE, BUILDING_STARTER_PLAN].sort());
     const svg = print(model);
-    for (const words of ["RULE OR GIVEN VALUE", "GIVEN BY THE PERSON", "bay.clear_height", "FIRM", "RULE OF THUMB", "CODE: "]) expect(svg).toContain(words);
+    for (const words of ["RULE OR GIVEN VALUE", "GIVEN BY THE PERSON", "bay.clear_height", "FIRM", "RULE OF THUMB"]) expect(svg).toContain(words);
   });
 
   it("prints every rule with its source and value, and the one given value as given", () => {
     expect(row(model, "bay.clear_height")).toEqual(["bay.clear_height", "GIVEN BY THE PERSON", `34'-0"`, "wall.height, column.height", "13", "13", "0", "0", "selected"]);
     expect(row(model, "bay.width")?.slice(1, 6)).toEqual(["FIRM", `40'-0"`, "wall.length", "8", "8"]);
     expect(row(model, "dock.door_width")?.slice(1, 5)).toEqual(["RULE OF THUMB", `9'-0"`, "opening.width", "4"]);
-    expect(row(model, "office.use")?.[1]).toMatch(/^CODE: /);
-    expect(row(model, "office.use")?.slice(2, 5)).toEqual(["office_space", "space.use", "1"]);
-    // Every traced value, once: 12 walls x 3, 5 doors x 2, 3 columns x 3, 1 room.
-    expect(rows(model).reduce((n, r) => n + Number(r[4]), 0)).toBe(36 + 10 + 9 + 1);
-    expect(form(model).footer).toContain("56 values on 21 elements: 56 as written, 0 changed since.");
+    // The office is drawn without its room here, so nothing traces its use.
+    expect(row(model, "office.use")).toBeUndefined();
+    expect(model.elements["a1120-office"]).toBeUndefined();
+    // Every traced value, once: 12 walls x 3, 5 doors x 2, 3 columns x 3.
+    expect(rows(model).reduce((n, r) => n + Number(r[4]), 0)).toBe(36 + 10 + 9);
+    expect(form(model).footer).toContain("55 values on 20 elements: 55 as written, 0 changed since.");
   });
 
   it("is drawn from the model: a wall's new height reads CHANGED, and undo restores the identical print", () => {
@@ -55,7 +56,7 @@ describe("A-1120 warehouse starter rule trace", () => {
     const wall = model.elements["a1120-dock-wall-2-1"] as Wall;
     const { model: edited, changeset } = commit(model, { type: "set_element_placement", elementId: wall.id, placement: wall.placement as never, heightMm: wall.height + 600 });
     expect(row(edited, "bay.clear_height")?.slice(4, 8)).toEqual(["13", "12", "1", "0"]);
-    expect(form(edited).footer).toContain("55 as written, 1 changed since.");
+    expect(form(edited).footer).toContain("54 as written, 1 changed since.");
     expect(print(edited)).not.toBe(before);
     const { model: restored } = commit(edited, { type: "undo", revision: changeset.revision }, [changeset]);
     expect(row(restored, "bay.clear_height")?.slice(4, 8)).toEqual(["13", "13", "0", "0"]);
@@ -68,7 +69,7 @@ describe("A-1120 warehouse starter rule trace", () => {
     expect(form(broken).footer).toContain("a1120-column-b2: its starter trace isn't valid JSON.");
   });
 
-  it("keeps the warehouse out of the campus views: hidden by default, shown on A-1120's plan", () => {
+  it("keeps the warehouse out of the campus views and schedules: hidden by default, shown on A-1120's plan", () => {
     const view = model.elements[BUILDING_STARTER_PLAN];
     expect(view?.kind === "view" && view.props?.groupDisplay).toEqual({ "group-a1120-starter": "show" });
     expect(model.elements["group-a1120-starter"] ?? Object.values(model.elements).find((e) => Reflect.get(e, "groupId") === "group-a1120-starter")).toBeDefined();

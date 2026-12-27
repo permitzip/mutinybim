@@ -39,6 +39,9 @@ async function run(def: ScriptDefinition, model: ModelState, values: Record<stri
 const layout = (body: (ctx: ScriptContext) => void, reads: ScriptDefinition["manifest"]["reads"] = { levels: true }) => defineScript({ kind: "layout", reads, parameters: {}, run: body });
 const level = { id: "L1", name: "Level 1", elevation: units.mm(0) };
 
+/** The model's own elements: the run's Storybook note (a determination) has an id of its own each run. */
+const built = (m: ModelState) => Object.fromEntries(Object.entries(m.elements).filter(([, e]) => e.kind !== "determination"));
+
 type Line = { element: string; field: string; value: string; from: string; basis: string };
 type Rule = { rule: string; from: string; value: string; set: number; overridden?: true };
 
@@ -73,11 +76,11 @@ describe("the warehouse starter", () => {
   it("builds the same model twice; a changed clear height changes only the heights it set and their stamps", async () => {
     const a = (await run(warehouse, EMPTY)).model;
     const b = (await run(warehouse, EMPTY)).model;
-    expect(JSON.stringify(b.elements)).toBe(JSON.stringify(a.elements));
+    expect(JSON.stringify(built(b))).toBe(JSON.stringify(built(a)));
     const c = (await run(warehouse, EMPTY, { clearHeight: units.ft(36) })).model;
-    expect(Object.keys(c.elements).sort()).toEqual(Object.keys(a.elements).sort());
+    expect(Object.keys(built(c)).sort()).toEqual(Object.keys(built(a)).sort());
     const changed: Record<string, string[]> = {};
-    for (const id of Object.keys(a.elements)) {
+    for (const id of Object.keys(built(a))) {
       const before = a.elements[id] as unknown as Record<string, unknown>;
       const after = c.elements[id] as unknown as Record<string, unknown>;
       const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k]));
@@ -178,11 +181,11 @@ describe("the Showcase's A-1120 warehouse", () => {
   it("is what the example builds with the Showcase's values: the same ids, geometry and stamps", async () => {
     const base = apply(EMPTY, [{ type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 }]);
     const ran = (await run(warehouse, base, {
-      bays: BUILDING_STARTER_BAYS, clearHeight: units.ft(BUILDING_STARTER_CLEAR_HEIGHT_FT), originX: units.ft(BUILDING_STARTER_ORIGIN_FT), originY: units.ft(BUILDING_STARTER_ORIGIN_FT), prefix: BUILDING_STARTER_PREFIX,
+      bays: BUILDING_STARTER_BAYS, clearHeight: units.ft(BUILDING_STARTER_CLEAR_HEIGHT_FT), originX: units.ft(BUILDING_STARTER_ORIGIN_FT), originY: units.ft(BUILDING_STARTER_ORIGIN_FT), prefix: BUILDING_STARTER_PREFIX, officeRoom: false,
     })).model;
     const seeded = apply(base, showcaseBuildingStarter());
     const round = (_k: string, v: unknown) => (typeof v === "number" ? Math.round(v * 1000) / 1000 : v);
-    const shape = (m: ModelState) => Object.fromEntries(Object.entries(m.elements).map(([id, e]) => {
+    const shape = (m: ModelState) => Object.fromEntries(Object.entries(built(m)).map(([id, e]) => {
       const { version: _v, authoredRev: _a, ...rest } = e as unknown as Record<string, unknown>;
       const values = rest.values as Record<string, unknown> | undefined;
       const stamp = values?.[STARTER_TRACE_KEY];
