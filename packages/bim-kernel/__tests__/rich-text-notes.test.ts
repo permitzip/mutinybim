@@ -108,6 +108,15 @@ describe("text note commands", () => {
     expect(canonicalJson(n)).not.toMatch(/<\w+>/);
   });
 
+  test("a missing exponent suggests caret notation without changing the stored note", () => {
+    const m = commit(withSheet(), { type: "create_text_note", itemId: "root", ownerId: "s-m101", at: { x: 10, y: 10 }, width: 50, paragraphs: [p("√(10^6)")] });
+    const before = note(m, "root");
+    const issue = refusal(m, { type: "edit_text_note", itemId: "root", expectedContent: noteContentFingerprint(before), paragraphs: [p("√(10⁶)")] });
+    expect(issue.message).toContain('can\'t print "⁶"');
+    expect(issue.message).toContain("^6");
+    expect(noteText(note(m, "root").note?.paragraphs ?? [])).toBe("√(10^6)");
+  });
+
   test("Central European letters are printable text, each with its own width", () => {
     const text = "PŘÍČKA č. 3, ŁAZIENKA, FŐBEJÁRAT";
     const m = commit(withSheet(), { type: "create_text_note", itemId: "n-ce", ownerId: "s-m101", at: { x: 60, y: 80 }, width: 90, paragraphs: [p(text)] });
