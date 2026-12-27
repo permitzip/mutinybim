@@ -2339,6 +2339,72 @@ export default defineScript({
 });
 ```
 
+## Cooling load by hour
+
+Finds a unit's rooms in charts.sources and draws their cooling load through the design day they peak on: sensible and latent stacked with the peak marked, then one line per room. Both read mech.cooling_hours, the built-in quick estimate, so they follow the walls, windows and schedules. Places both on M-602 and reads the peaks back with charts.values.
+
+Run it: `npm run example -- cooling-load-chart --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/cooling-load-chart.ts`](../../packages/bim-script/examples/cooling-load-chart.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * The cooling load through a design day, for the rooms on one unit: added at
+ * the same hour, and each room on its own line.
+ *
+ * Both charts read the source `mech.cooling_hours`, which works the load out
+ * from the walls, windows, people, lights and schedules each time the sheet is
+ * drawn. It is the built-in quick estimate, without outdoor air or fan heat,
+ * and the chart prints that. Give `rooms` a list of room ids instead of `unit`
+ * for any other set of rooms.
+ *
+ * Run it: `npm run example -- cooling-load-chart --showcase`.
+ */
+import { charts, defineScript, documents, units } from "@permitzip/bim-script";
+
+const SOURCE = "mech.cooling_hours";
+
+export default defineScript({
+  kind: "layout",
+  // The estimate reads walls, windows, roofs, rooms, zones and schedules, so it needs the whole model.
+  reads: { all: true },
+  notes: { publicNote: "Added two charts of the cooling load by hour for the rooms on one unit, live from the model." },
+  parameters: {},
+  run(ctx) {
+    const unit = charts.sources(ctx).find((s) => s.id === SOURCE)?.choices.find((c) => c.group === "Units");
+    if (!unit) return ctx.report("charts", "No unit serves a thermal zone with rooms in it. Set what a unit serves first.");
+    const axes = { x: { unit: "h", min: 0, max: 24, step: 4 } };
+
+    const together = charts.create(ctx, {
+      name: `${unit.label}, together`,
+      data: { source: SOURCE, params: unit.params },
+      layers: [
+        { mark: "area", stacked: true, fields: { x: "hour", y: "sensible" } },
+        { mark: "area", stacked: true, fields: { x: "hour", y: "latent" } },
+      ],
+      ...axes,
+      y: { label: "Cooling load" },
+      references: [{ axis: "y", at: { source: "data", field: "total", aggregate: "max" }, label: "PEAK" }],
+    });
+    const rooms = charts.create(ctx, {
+      name: `${unit.label}, one by one`,
+      data: { source: SOURCE, params: { ...unit.params, by: "room" } },
+      layers: [{ mark: "line", fields: { x: "hour", y: "total", series: "room" } }],
+      ...axes,
+    });
+
+    const sheet = documents.sheet(ctx, { number: "M-602", name: "Cooling load by hour" });
+    documents.place(ctx, sheet, together, { x: units.mm(180), y: units.mm(330) });
+    documents.place(ctx, sheet, rooms, { x: units.mm(420), y: units.mm(330) });
+
+    const drawn = charts.values(ctx, together);
+    ctx.report("Peak together", { at: drawn.references[0]?.at, unit: drawn.y.unit });
+    ctx.report("Rooms", charts.values(ctx, rooms).series.map((s) => ({ room: s.label, peak: Math.max(...s.points.map((p) => p?.y ?? 0)) })));
+    ctx.report("What prints under it", [...drawn.statuses, ...drawn.notes]);
+    ctx.label("Two charts of the cooling load by hour on M-602");
+  },
+});
+```
+
 ## Air terminal design airflow
 
 Saves a 6x6 ceiling exhaust grille drawn without an airflow parameter, connects three with mechanical.connectDiffusers, then uses mechanical.setTerminalAirflow to give each already connected grille 50 CFM and sizes the ERV exhaust run from their combined 150 CFM.
@@ -7475,6 +7541,80 @@ export default defineScript({
       ],
     });
     ctx.report("Scheduled parts and ports", report);
+  },
+});
+```
+
+## What is inside a wall before cutting it
+
+An 8 in. wall with a pipe through it, a conduit and a receptacle on panel circuit LP-1-3 in it, and a duct 3 in. off its face. Plans a 12 in. opening and lists what it would cut, then reads the whole wall from one face with depths and circuits. Showcase G-950 reads the Level 1 wet wall the same way.
+
+Run it: `npm run example -- services-in-wall`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/services-in-wall.ts`](../../packages/bim-script/examples/services-in-wall.ts).
+
+```ts
+/**
+ * Before cutting a wall: what is inside it. An 8 in. wall with a cold water
+ * pipe through it, a 3/4 in. conduit and a receptacle on panel circuit LP-1-3 in
+ * it, and a supply duct running 3 in. off its north face. The script plans a
+ * 12 in. square opening where a new duct should pass and lists what that
+ * opening would cut, then reads the whole wall from its north face.
+ *
+ * checks.servicesIn reads the model only. It names the circuit an item is on
+ * but never says the circuit is off: confirm that on site.
+ *
+ * Run locally with `npm run example -- services-in-wall`.
+ */
+import { building, checks, defineScript, equipment, routes, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Plan a duct opening in a wall and list the services it would cut." });
+    const p = (x: number, y: number) => ({ x: ft(640 + x), y: ft(y) });
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const wall = building.wall(ctx, { level, from: p(0, 0), to: p(20, 0), thickness: inch(8), height: ft(10) });
+
+    routes.along(ctx, {
+      level, domain: "pipe", size: routes.pipe(inch(1), "copper"), height: ft(4), insulation: null,
+      system: { id: "services-in-dcw", kind: "domestic_cold_water", name: "Domestic cold water" },
+      points: [p(5, -3), p(5, 3)],
+    });
+    const conduit = routes.along(ctx, {
+      level, domain: "conduit", size: routes.conduit(inch(0.75), "emt"), height: ft(4.5),
+      system: { id: "services-in-power", kind: "power", name: "Receptacle branch" },
+      points: [p(6, 0), p(16, 0)],
+    }).segment(1);
+    routes.along(ctx, {
+      level, domain: "duct", size: routes.round(inch(6)), height: ft(7),
+      system: { id: "services-in-sa", kind: "supply_air", name: "Supply air" },
+      points: [p(2, 10 / 12), p(18, 10 / 12)],
+    });
+    const panel = equipment.place(ctx, { level, type: "builtin:panelboard-225@1", mark: "LP-1", at: p(30, 10) });
+    const outlet = equipment.place(ctx, { level, type: "builtin:gfci-receptacle@1", mark: "GFCI-1", at: p(16, 0), height: ft(4) });
+    const circuit = ctx.id("lp-1-3");
+    ctx.edit({ type: "create_service_link", linkId: circuit, sourceId: panel.id, positions: [3], electrical: { ratingA: 20 }, description: "Receptacles", members: [{ elementId: outlet.id }] });
+    // The conduit carries that circuit.
+    routes.assignServiceRuns(ctx, circuit, [conduit]);
+
+    // The planned opening: 12 in. square, centred 6 ft along and 4 ft 6 in. up.
+    const opening = building.wallOpening(ctx, { wall, along: ft(6), sill: ft(4), width: inch(12), height: inch(12), mark: "NEW-DUCT" });
+    const cut = checks.servicesIn(ctx, { opening, margin: inch(0) });
+    const wholeWall = checks.servicesIn(ctx, { wall, face: "left", margin: inch(4) });
+
+    const row = (i: (typeof cut.items)[number]) => ({
+      id: i.id, kind: i.kind, carries: i.carries ?? i.name, size: i.size,
+      // A length's value is in metres.
+      depthFromFaceIn: i.depthFromFace ? Math.round((i.depthFromFace.value / 0.0254) * 10) / 10 : null,
+      circuits: i.circuits.map((c) => c.circuit),
+    });
+    ctx.report("This opening would cut", cut.items.map(row));
+    ctx.report("Inside the wall, or within 4 in. of it, from the north face", wholeWall.items.map(row));
+    ctx.report("Note", cut.note);
+    ctx.label(`Plan a wall opening: it would cut ${cut.items.length} service item(s)`);
   },
 });
 ```
@@ -16454,6 +16594,47 @@ export default defineScript({
     equipment.place(ctx, { level, id: "point-reader", type: "point.reader", mark: "READER-2",
       onPointComponent: "point-post", at: { x: units.mm(-20000), y: units.mm(4095) }, height: units.mm(900) });
     ctx.edit({ type: "move_elements", ids: ["point-post"], delta: { x: 500, y: 0 } });
+  },
+});
+```
+
+## Supply two track heads through their rail
+
+Circuit one powered rail and report the 100 VA contributed by two mounted heads.
+
+Run it: `npm run example -- track-supply`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/track-supply.ts`](../../packages/bim-script/examples/track-supply.ts).
+
+```ts
+/** Two 50 VA track heads share one powered rail. See Showcase E-102. */
+import { building, defineScript, electrical, equipment, parts, units } from "@permitzip/bim-script";
+
+const at = (x: number) => ({ x: units.mm(x), y: units.mm(-15000) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["part", "part_type", "service_link", "service_catalog"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Circuit a sample track rail with two heads supplied through their host." });
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const panel = equipment.place(ctx, { level, id: "sample-panel", type: "builtin:panelboard-125-208-1ph@3", at: at(-24000), mark: "LP-TRACK" });
+    const types = [true, false].map((rail) => {
+      const fixture = parts.part("Sample track", { type: rail ? "Powered rail" : "Spot head", category: "lighting_fixture" });
+      if (rail) fixture.param("load_va", { label: "Rail load", kind: "number", unit: "va", min: 0, value: 0 });
+      fixture.box({ length: units.mm(rail ? 1800 : 100), width: units.mm(rail ? 40 : 100), height: units.mm(rail ? 40 : 120) });
+      fixture.connector("top", { id: "power", label: "Power", domain: "electrical", systemKind: "power", shape: "none", voltage: 120, poles: 1, flow: rail ? 0 : 50 });
+      return { typeId: rail ? "sample.rail" : "sample.head", definition: fixture.build() };
+    });
+    ctx.edit({ type: "save_part_types", types });
+    const rail = equipment.place(ctx, { level, id: "sample-rail", type: "sample.rail", at: at(-20000), height: units.mm(2500), mark: "S-TR" });
+    ctx.edit({ type: "create_service_link", linkId: "sample-track", sourceId: panel.id, positions: [1], members: [{ elementId: rail.id }], description: "Sample track" });
+    const heads = [-600, 600].map((dx, i) => equipment.place(ctx, {
+      level, type: "sample.head", id: `sample-head-${i + 1}`, mark: `S-TH-${i + 1}`,
+      onPart: rail.id, at: at(-20000 + dx), height: units.mm(-120),
+    }));
+    electrical.supplyFromHost(ctx, heads);
+    const loads = ctx.read<{ links: { linkId: string; inventory: { va: number } }[] }>("electrical.loads", { panel: "LP-TRACK" });
+    ctx.report("Track circuit", loads.links.find(link => link.linkId === "sample-track"));
   },
 });
 ```
@@ -37844,7 +38025,7 @@ export default defineScript({
 
 ## A rooftop unit run in whole compressor stages in EnergyPlus
 
-A meeting room and an office on one made-up two-stage rooftop unit with an economizer, subcooling and hot gas reheat. Compiles it to run the way its controls do (thermal.compileEpJson with stagedUnits): whole stages at each stage's airflow, minimum run and off times, free cooling first, and reheat called by the room's humidity, all from its operating model and published tables. Reports the settings used and where each is stated, queues that run and an ordinary one to compare, and places charts that fill in when a run is saved: minutes in each mode, room temperature and humidity.
+A meeting room, an office and a restroom on one made-up two-stage rooftop unit with an economizer, subcooling and hot gas reheat. The restroom has only an exhaust grille, so the simulation gives it no supply air and says so. Compiles it to run the way its controls do (thermal.compileEpJson with stagedUnits): whole stages at each stage's airflow, minimum run and off times, free cooling first, and reheat called by the room's humidity, all from its operating model and published tables. Reports the settings used and where each is stated, queues that run and an ordinary one to compare, and places charts that fill in when a run is saved: minutes in each mode, room temperature and humidity.
 
 Run it: `npm run example -- staged-unit-run`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/staged-unit-run.ts`](../../packages/bim-script/examples/staged-unit-run.ts).
 
@@ -37867,6 +38048,11 @@ Run it: `npm run example -- staged-unit-run`, or paste it to an assistant connec
  * Everything comes from `thermal.unitOperatingModel`: the unit's data, its
  * published tables and its sequence of operation. A setting nobody states stops
  * the run, and the message names it. Nothing is filled in.
+ *
+ * The restroom is on the unit's zone, but only an exhaust grille is in it. Its
+ * air comes in from the office, so the unit gives it no supply air, no share of
+ * a stage's airflow, and can't be run from it. A warning names it, and says the
+ * exhaust and the transfer air are not in the simulation.
  *
  * A room holds more heat and moisture than its air: furniture, books and
  * finishes store both, and slow its swings. `roomCapacitance` states how much,
@@ -37906,7 +38092,7 @@ const rows = ({ cfm, btuh }: (typeof STAGES)[number], share = 0) =>
 
 export default defineScript({
   kind: "layout",
-  notes: { publicNote: "A meeting room and an office on one two-stage rooftop unit with reheat, compiled to run in whole stages in EnergyPlus." },
+  notes: { publicNote: "A meeting room, an office and an exhausted restroom on one two-stage rooftop unit with reheat, compiled to run in whole stages in EnergyPlus." },
   reads: { all: true },
   parameters: {
     humidity_setpoint: { type: "number", label: "Room humidity that starts reheat, %", default: 55 },
@@ -37946,11 +38132,12 @@ export default defineScript({
 
     // 2. Its rooms.
     const level = building.level(ctx, { name: "Staged unit demo", elevation: ft(0) });
-    const outline = [at(0, 0), at(64, 0), at(64, 30), at(0, 30)];
+    const outline = [at(0, 0), at(72, 0), at(72, 30), at(0, 30)];
     building.walls(ctx, { level, points: outline, closed: true, thickness: inch(8), height: ft(12) });
-    building.wall(ctx, { level, from: at(20, 0), to: at(20, 30), thickness: inch(5), height: ft(12) });
+    for (const x of [20, 64]) building.wall(ctx, { level, from: at(x, 0), to: at(x, 30), thickness: inch(5), height: ft(12) });
     const meeting = building.spaceInWalls(ctx, { level, inside: at(10, 15), number: "S101", name: "Meeting room", use: "conference_meeting" });
     const office = building.spaceInWalls(ctx, { level, inside: at(47, 15), number: "S102", name: "Office", use: "office_space" });
+    const restroom = building.spaceInWalls(ctx, { level, inside: at(68, 15), number: "S103", name: "Restroom", use: "toilet_public" });
     building.roof(ctx, { level, points: outline, form: "flat", baseOffset: ft(12) });
     const workday = thermal.upsertSchedule(ctx, {
       id: "staged_workday", name: "Workday", valueType: "fraction",
@@ -37961,7 +38148,8 @@ export default defineScript({
     const diffusers = ([[6, 500], [15, 500], [34, 450], [52, 450]] as const).map(([x, airflow], i) => equipment.place(ctx, { level, type: "builtin:supply-diffuser-10@1", at: at(x, 6), height: ft(9), mark: `SS-${i + 1}`, values: { airflow } }));
     const main = routes.along(ctx, { id: "rtus1-sa", level, domain: "duct", size: routes.rect(inch(20), inch(14)), system: { id: "rtus1-supply", kind: "supply_air", name: "RTU-S1 supply" }, height: ft(10.5), from: unit.connector("sa"), points: [at(3, 9), at(58, 9)] });
     mechanical.connectDiffusers(ctx, { from: diffusers, into: main.segment(2) });
-    ctx.edit({ type: "create_zone", zoneId: "zone-staged-unit", name: "Rooms S101 and S102", purpose: "thermal", spaceIds: [meeting, office], servedBy: unit.id });
+    equipment.place(ctx, { level, type: "builtin:exhaust-grille-12@1", at: at(68, 15), height: ft(9), mark: "SE-1", values: { airflow: 75 } });
+    ctx.edit({ type: "create_zone", zoneId: "zone-staged-unit", name: "Rooms S101 to S103", purpose: "thermal", spaceIds: [meeting, office, restroom], servedBy: unit.id });
 
     // 3. Its sequence of operation: every time and differential the run needs.
     controls.addPoints(ctx, { device: unit, points: controls.starterPoints(ctx, unit) });
@@ -37974,13 +38162,15 @@ export default defineScript({
       heat: room_heat, moisture: room_moisture, source: "example values, the least published for furnished rooms",
       rooms: { S102: { heat: room_heat + 2, source: "example value for an office with files" } },
     };
-    const { summary } = thermal.compileEpJson(ctx, { hvacMode: "auto", stagedUnits, roomCapacitance, includeEpJson: false });
+    const { summary, warnings } = thermal.compileEpJson(ctx, { hvacMode: "auto", stagedUnits, roomCapacitance, includeEpJson: false });
     const [staged] = summary.stagedUnits?.units ?? [];
     if (!summary.valid || !staged) throw new Error(`RTU-S1 isn't staged in the energy model: ${JSON.stringify(summary.validationErrors)}`);
     ctx.report("Settings used", staged.controls.map((c) => ({ setting: c.label, value: c.text, from: c.from })));
     const held = summary.roomCapacitance;
     if (held) ctx.report("Heat and moisture rooms hold, times their air's", [{ room: "Every other room", heat: held.heat.multiple, moisture: held.moisture.multiple, from: held.heat.from }, ...held.rooms.map((r) => ({ room: r.label, heat: r.heat.multiple, moisture: r.moisture.multiple, from: r.heat.from }))]);
     ctx.report("Not stated, and what the run did", staged.gaps);
+    const [rtuS1] = summary.hvacTopology?.equipment.filter((e) => e.equipmentMark === "RTU-S1") ?? [];
+    ctx.report("Rooms it supplies, and rooms with exhaust alone", { supplied: rtuS1?.zoneNames, exhaustOnly: rtuS1?.exhaustOnlyZoneNames, why: warnings.filter((w) => w.includes("no supply diffuser from RTU-S1")) });
     ctx.report("What the simulation leaves out", staged.limits);
 
     // 5. Runs on a host with an EnergyPlus worker: in whole stages, again with twice the heat in the rooms, and the ordinary way to compare.
@@ -38280,7 +38470,7 @@ export default defineScript({
 
 ## Typed roof with a courtyard and a curb opening
 
-Draws a sloping roof with a courtyard through it, cuts an opening for a rooftop curb with building.roofOpening, and changes the roof's assembly from R1 to R2. Both openings stay.
+Draws a sloping roof with a courtyard through it, cuts an opening for a rooftop curb and an L-shaped chase with building.roofOpening, closes a wrong cut with building.removeOpening, and changes the roof's assembly from R1 to R2. The three openings stay.
 
 Run it: `npm run example -- roof-opening`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/roof-opening.ts`](../../packages/bim-script/examples/roof-opening.ts).
 
@@ -38296,7 +38486,7 @@ export default defineScript({
   reads: { levels: true, kinds: ["architecture.roof", "element_type"] },
   parameters: {},
   run(ctx) {
-    ctx.note({ publicNote: "Cut a curb opening, and keep it and the courtyard open as the roof changes from assembly R1 to R2." });
+    ctx.note({ publicNote: "Cut a curb opening and an L-shaped chase, close a wrong cut, and keep the rest open as the roof changes from assembly R1 to R2." });
     const level = building.level(ctx, { name: "Courtyard roof", elevation: mm(5000), buildingStory: false });
     const r1 = building.roofType(ctx, { id: "courtyard-r1", name: "R1", thickness: mm(180) });
     const r2 = building.roofType(ctx, { id: "courtyard-r2", name: "R2", thickness: mm(240), values: { "architecture.assembly_name": "R2 insulated deck" } });
@@ -38307,9 +38497,14 @@ export default defineScript({
     });
     // An opening for a rooftop curb, 1 in clear all round. Its sides are plumb and its size is level, as the curb is.
     building.roofOpening(ctx, { roof, center: at(8000, 1500), width: units.in(50), depth: units.in(38) });
+    // Any other shape goes in by its corners: an L-shaped chase for two risers.
+    building.roofOpening(ctx, { roof, points: [at(1000, 5000), at(2500, 5000), at(2500, 5600), at(1600, 5600), at(1600, 6500), at(1000, 6500)] });
+    // One cut in the wrong place closes by a point in it. The others stay.
+    building.roofOpening(ctx, { roof, center: at(8000, 6500), diameter: units.in(14) });
+    building.removeOpening(ctx, { host: roof, at: at(8000, 6500) });
     building.setType(ctx, roof, r2);
     const covered = (x: number) => building.surfacesAt(ctx, { level, at: at(x, 4000) }).roof !== null;
-    ctx.report("Roof coverage", { courtyardOpen: !covered(5000), deckPresent: covered(2000) });
+    ctx.report("Roof coverage", { courtyardOpen: !covered(5000), deckPresent: covered(2000), openings: building.planArea(ctx, roof).holes.length });
   },
 });
 ```
