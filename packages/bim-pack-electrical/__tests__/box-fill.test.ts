@@ -108,6 +108,23 @@ describe("each rule", () => {
 describe("never passes a box it doesn't know enough about", () => {
   const known = { ...EMPTY, conductors: [{ size: "12", count: 2 }] };
 
+  it("keeps a counted stud without reporting a total until hickeys are stated", () => {
+    const inputs = { box_volume_in3: 100, ...known, luminaire_studs: 1 };
+    const partial = run({ ...inputs, luminaire_hickeys: undefined });
+    expect(value(partial, "support_fittings_in3")).toBeNull();
+    expect(value(partial, "required_in3")).toBeNull();
+    expect(partial.detail).toMatchObject({ countedIn3: 6.75, missing: ["luminaire_hickeys"] });
+    expect(value(run(inputs), "support_fittings_in3")).toBe(2.25);
+    expect(value(run({ ...inputs, luminaire_hickeys: 1 }), "support_fittings_in3")).toBe(4.5);
+  });
+
+  it("withholds largest-wire totals when an unknown size could change them", () => {
+    const r = run({ ...known, box_volume_in3: 100, internal_clamps: 1, luminaire_studs: 1, devices: [{ label: "Dimmer", gangs: 1 }] });
+    expect(value(r, "clamps_in3")).toBeNull();
+    expect(value(r, "support_fittings_in3")).toBeNull();
+    expect(value(r, "conductors_in3")).toBe(4.5);
+  });
+
   it.each(["box_volume_in3", ...Object.keys(EMPTY)])("%s left out", (field) => {
     const inputs: Inputs = { box_volume_in3: 100, ...known };
     delete inputs[field];

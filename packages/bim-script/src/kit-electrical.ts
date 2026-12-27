@@ -361,10 +361,19 @@ const BOX_FILL_OPTIONS = knownOptionKeys<BoxFillSpec>({
   terminalBlocks: true, necEdition: true,
 });
 
+const BOX_WIRE_KEYS = knownOptionKeys<NonNullable<BoxFillSpec["conductors"]>[number]>({ size: true, count: true, longLoop: true });
+const BOX_DEVICE_KEYS = knownOptionKeys<NonNullable<BoxFillSpec["devices"]>[number]>({ label: true, largestConductor: true, gangs: true });
+const BOX_GROUND_KEYS = knownOptionKeys<NonNullable<BoxFillSpec["equipmentGrounds"]>[number]>({ size: true, count: true });
+const BOX_BLOCK_KEYS = knownOptionKeys<NonNullable<BoxFillSpec["terminalBlocks"]>[number]>({ label: true, largestConductor: true });
+
 export const electrical = {
   /** Checks one box's volume against what NEC 314.16(B) asks for its contents (`nec.box_fill`). Reads nothing from the model and edits nothing. */
   boxFill(ctx: ScriptContext, spec: BoxFillSpec): RunResult {
     assertKnownOptions(spec, BOX_FILL_OPTIONS, "electrical.boxFill");
+    for (const row of spec.conductors ?? []) assertKnownOptions(row, BOX_WIRE_KEYS, "electrical.boxFill.conductors");
+    for (const row of spec.devices ?? []) assertKnownOptions(row, BOX_DEVICE_KEYS, "electrical.boxFill.devices");
+    for (const row of spec.equipmentGrounds ?? []) assertKnownOptions(row, BOX_GROUND_KEYS, "electrical.boxFill.equipmentGrounds");
+    for (const row of spec.terminalBlocks ?? []) assertKnownOptions(row, BOX_BLOCK_KEYS, "electrical.boxFill.terminalBlocks");
     if (spec.boxVolume !== undefined && spec.boxVolume.kind !== "volume") throw new ScriptRunError(`electrical.boxFill: boxVolume must be a volume, such as units.of("volume", 21, "in3"), not a ${spec.boxVolume.kind}.`);
     const connected = <T extends { readonly largestConductor?: string }>({ largestConductor, ...rest }: T) => ({ ...rest, largest_conductor: largestConductor });
     return ctx.calc({

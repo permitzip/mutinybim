@@ -13,6 +13,11 @@ const run = async (script: ScriptDefinition): Promise<ScriptOutput> =>
 const check = async (spec: BoxFillSpec) => (await run(defineScript({ kind: "layout", reads: {}, parameters: {}, run(ctx) { ctx.report("fill", electrical.boxFill(ctx, spec)); } }))).report?.[0]?.value;
 
 describe("electrical.boxFill", () => {
+  it("rejects misspelled options before translating the inventory", async () => {
+    const row = { size: "12", count: 1, longLop: true };
+    await expect(check({ conductors: [row] })).rejects.toThrow(/longLop.*did you mean "longLoop"/);
+  });
+
   it("runs its example, which edits nothing", async () => {
     const out = await run(example);
     expect(out.kind === "edits" ? out.batches.flatMap((b) => b.commands) : []).toEqual([]);

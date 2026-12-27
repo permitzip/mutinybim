@@ -146,14 +146,19 @@ export function boxFill(nec: NecEdition, input: BoxFillInput): BoxFillResult {
     });
   const devices = connected(input.devices, "devices");
   const blocks = connected(input.terminal_blocks, "terminal_blocks");
-  const largest = [...conductors, ...grounds, ...devices, ...blocks].reduce<BoxFillSize | null>((max, row) => larger(max, row.size), null);
+  const wires = [...conductors, ...grounds, ...devices, ...blocks];
+  const sizesKnown = input.conductors && input.equipment_grounds && input.devices && input.terminal_blocks && wires.every((row) => row.size);
+  const largest = wires.reduce<BoxFillSize | null>((max, row) => larger(max, row.size), null);
 
   for (const c of conductors) {
     if (c.size) add("conductors", "box_fill_conductor", `${c.count} x ${c.size} AWG${c.long_loop ? " long loop, counted twice" : ""}`, c.size, c.count * (c.long_loop ? 2 : 1));
   }
   const byLargest = (part: BoxFillPart, clause: NecClause, label: string): void => {
-    if (largest) add(part, clause, `${label}, by the largest conductor in the box (${largest} AWG)`, largest, 1);
-    else {
+    if (largest) {
+      // The known wires still give a lower bound when another size is missing.
+      if (!sizesKnown) unknown.add(part);
+      add(part, clause, `${label}, by the largest${sizesKnown ? "" : " known"} conductor in the box (${largest} AWG)`, largest, 1);
+    } else {
       missing.push(`a conductor to size the ${label} by`);
       unknown.add(part);
     }
@@ -211,7 +216,7 @@ export function boxFillOutput(nec: NecEdition, input: BoxFillInput): CalcOutput<
   const values: CalcValue[] = PARTS.map(({ part, label, clause, fields }) => {
     const rows = r.contributions.filter((c) => c.part === part);
     const stated = fields.every((f) => input[f] !== undefined);
-    return { key: `${part}_in3`, label, value: r.unknownParts.includes(part) ? null : stated || rows.length ? round(rows.reduce((sum, c) => sum + c.volumeIn3, 0), 4) : null, unit: "in3" as const, cite: [necCite(nec, clause), table] };
+    return { key: `${part}_in3`, label, value: !stated || r.unknownParts.includes(part) ? null : round(rows.reduce((sum, c) => sum + c.volumeIn3, 0), 4), unit: "in3" as const, cite: [necCite(nec, clause), table] };
   });
   values.push(
     { key: "required_in3", label: "Volume required", value: r.requiredIn3 === null ? null : round(r.requiredIn3, 4), unit: "in3", cite: [rule, table] },

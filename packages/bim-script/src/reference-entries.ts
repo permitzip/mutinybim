@@ -2121,7 +2121,7 @@ export default defineScript({
   },
   {
     name: "building.sweepAlongWall",
-    summary: "`building.sweep` along one face of a straight wall, from its start to its end: a band course, sill line or cornice on one facade; returns its id. `side` is the face: `\"left\"` / `\"right\"` of the wall's start → end, or `\"exterior\"` (the face its `material.exterior_side` value names; refused when it names none). `height` is the path's height above the wall's base; absent, the wall's top. `extend` runs it past both ends (to the outside corners of an 8 in. wall, `units.in(4)`). The sweep doesn't follow the wall when the wall moves later.",
+    summary: "`building.sweep` along one face of a straight wall, from its start to its end: a band course, sill line or cornice on one facade; returns its id. `side` is the face: `\"left\"` / `\"right\"` of the wall's start → end, or `\"exterior\"` (the face its `material.exterior_side` value names; refused when it names none). `height` is the path's height above the wall's base; absent, the wall's top. `extend` runs it past both ends (to the outside corners of an 8 in. wall, `units.in(4)`). The sweep doesn't move with the wall. Use checks.clashes with onlyRules: ['architecture.sweep_wall_alignment'] to find trim that no longer matches. Free sweeps are left alone.",
     signature: "sweepAlongWall(ctx: ScriptContext, wallId: string, spec: { readonly section: readonly PlanPoint[]; readonly side: 'left' | 'right' | 'exterior'; readonly height?: Measure; readonly extend?: Measure; readonly material?: string; readonly mark?: string; readonly id?: string }): string",
     example: kitExampleSource("mediterranean-facade"),
     topics: ["sweep", "wall sweep", "sweep along wall", "band course", "string course", "sill course", "cornice", "trim", "facade"],
@@ -6542,6 +6542,13 @@ export default defineScript({
     signature: "setSitePlanGraphics(ctx: ScriptContext, view: string, spec: CivilSitePlanGraphicsSpec): string",
     example: layout(`    const site = building.level(ctx, { name: "Site", elevation: units.ft(0) });\n    building.setSiteCrs(ctx, { verticalDatum: "NAVD88", linearUnit: "ftUS", projectBaseElevation: units.ft(15) });\n    const plan = documents.planView(ctx, { level: site, name: "Grading Plan", scale: 240, discipline: "civil" });\n    civil.setSitePlanGraphics(ctx, plan, { mode: "grading", maskBuildingInterior: true, elevations: "datum" });\n    const sheet = documents.sheet(ctx, { number: "C-101", name: "Grading Plan", discipline: "civil" });\n    documents.place(ctx, sheet, plan, { x: units.mm(260), y: units.mm(260) });`, '{ levels: true, kinds: ["site", "view"] }'),
     topics: ["civil", "site controls", "site plan", "grading plan", "plan graphics", "view overlay", "civilSite", "esc plan", "landscape plan", "utility plan", "metes and bounds", "parking striping", "swept path", "ponding", "puddles", "contours", "ffe", "finished floor elevation", "vertical datum", "navd88", "datum elevations", "project elevations", "spot grades", "view settings"],
+  },
+  {
+    name: "civil.clearVision",
+    summary: "What stands in a clear-vision (sight) triangle at a street corner or driveway, in the band of heights that must stay clear. You give the corner, the two leg ends, the band, the ground (a grading surface or one elevation) and the basis they come from: it knows no ordinance and works out no stopping sight distance. Modeled bodies that reach into the band intrude; a plant's stored height and mature spread may intrude. Unknown heights and spreads are listed as unassessed, and the status is clear only when nothing is in the way and nothing is undecided. Heights in mm. Changes nothing (civil.clear_vision).",
+    signature: "clearVision(ctx: ScriptContext, spec: CivilClearVisionSpec): CivilClearVisionReview",
+    example: kitExampleSource("clear-vision-triangle"),
+    topics: ["civil", "clear vision", "sight triangle", "vision clearance", "corner visibility", "visibility triangle", "intersection", "driveway", "fence height at corner", "landscape", "obstruction"],
   },
   {
     name: "civil.plantSpread",
