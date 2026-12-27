@@ -57,6 +57,13 @@ describe("bars in a section through masonry", () => {
     expect(stirrup.length).toBe(1 + (read(m.model, m.set).bars.find((b) => b.role === "stirrup")!.legs ?? []).length);
   });
 
+  it("prints bars on both near-parallel inclinations through the wall", async () => {
+    for (const [from, to] of [[3.75, 8.25], [8.25, 3.75]] as const) {
+      const m = await cut([0, from], [287.625, to]);
+      expect(drawn(m).bars).toBeGreaterThan(0);
+    }
+  });
+
   it("runs the bars along a cut along the wall, solid in the cut and dashed beside it", async () => {
     const m = await cut(...ALONG);
     const all = shapes(m, ...ALONG);
