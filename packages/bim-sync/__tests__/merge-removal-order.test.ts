@@ -265,3 +265,27 @@ describe("a part type whose body names one of the project's materials", () => {
     expect(held).toMatchObject({ landed: [], revisions: 0 });
   });
 });
+
+describe("a unit planned in a room", () => {
+  const room: Command = { type: "create_space", spaces: [{ spaceId: "room", levelId: "lvl-1", name: "Boiler room", number: "101" }] };
+  const plan: Command = { type: "plan_part", partId: "later", typeId: "type-unit", levelHint: "lvl-1", spaceHint: "room", mark: "U-9" };
+
+  test("lands after the room when each has its own reviewer", async () => {
+    // Parts go in the order the branch first touched them, so the plain unit puts Mechanical first.
+    const plain: Command = { type: "place_part", partId: "plain", typeId: "type-unit", levelId: "lvl-1", position: { x: 5000, y: 12_000 }, mark: "U-2", values: {} };
+    const out = await merge({ edits: [plain, room, plan] });
+    expect(out).toMatchObject({ allLanded: true, waiting: [] });
+    expect(out.head.elements.later).toMatchObject({ planned: { spaceHint: "room" } });
+  });
+
+  test("waits for the room's approval, and says so", async () => {
+    const out = await merge({ edits: [room, plan], unapproved: ["general", "architecture"] });
+    expect(out).toMatchObject({ landed: [], revisions: 0 });
+    expect(out.waiting.find((w) => w.discipline === "mechanical")?.words).toBe("Mechanical can't land alone: U-9 depends on Boiler room in Architecture, which is still waiting.");
+  });
+
+  test("a room's removal waits for the unit planned in it to go", async () => {
+    const out = await merge({ before: [room, plan], edits: [remove("later"), { type: "delete_spaces", spaceIds: ["room"] }], unapproved: ["mechanical"] });
+    expect(out).toMatchObject({ landed: [], revisions: 0 });
+  });
+});

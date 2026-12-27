@@ -303,9 +303,15 @@ function doorIndex(ctx: RuleContext): DoorIndex {
   });
 }
 
+function at<T>(values: readonly T[], i: number): T {
+  const value = values[i];
+  if (value === undefined) throw new RangeError(`Door clearance has no entry ${i} of ${values.length}.`);
+  return value;
+}
+
 function doorsNear(ctx: RuleContext, el: BimElement, index: DoorIndex, min: Vec2, max: Vec2, bottom: number, top: number): DoorZones[] {
   return index.grid.query({ min: { ...min, z: bottom }, max: { ...max, z: top } })
-    .map((slot) => index.doors[slot]!)
+    .map((slot) => at(index.doors, slot))
     .filter((door) => door.doorId === null || ctx.coexists(el.id, door.doorId));
 }
 
@@ -406,9 +412,9 @@ function outlinesBetween(pieces: readonly Piece[], zLo: number, zHi: number): Ve
     const kept: Vec2[] = [];
     for (const p of pts) if (p.z >= zLo && p.z <= zHi) kept.push({ x: p.x, y: p.y });
     for (let i = 0; i < pts.length; i++) {
+      const a = at(pts, i);
       for (let j = i + 1; j < pts.length; j++) {
-        const a = pts[i]!;
-        const b = pts[j]!;
+        const b = at(pts, j);
         for (const z of [zLo, zHi]) {
           if ((a.z - z) * (b.z - z) >= 0 || a.z === b.z) continue;
           const t = (z - a.z) / (b.z - a.z);
@@ -460,6 +466,7 @@ function doorRule(id: string, exteriorLanding: boolean, title: string): RuleDef 
     version: 5,
     pack: "architecture",
     coordinationGroup: "door_clearance",
+    constructability: "blocked door",
     rank: 1296,
     severity: exteriorLanding ? "error" : "warning",
     scope: "element",
