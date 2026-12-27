@@ -1072,7 +1072,8 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
         return { role: "structure", ...(named === null ? { layer: el.partition?.level ?? "" } : {}), box: aabbOfPoints(pieces.flatMap((c) => c.points)), pieces: () => pieces };
       }
       const rad = el.placement?.kind === "point" && el.placement.rotationDeg ? (el.placement.rotationDeg * Math.PI) / 180 : 0;
-      if (Math.abs(rad) > 1e-6) {
+      // Every turn counts: a long column turned by a hair still reaches past its square outline, and 3D draws it turned.
+      if (rad !== 0) {
         const cos = Math.cos(rad);
         const sin = Math.sin(rad);
         const hx = el.size.x / 2;
