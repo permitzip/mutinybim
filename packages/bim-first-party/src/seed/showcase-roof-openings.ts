@@ -60,7 +60,7 @@ export const ROOF_OPENINGS = {
 } as const;
 
 /** The lean-to under the west gable end, ft from the same corner: 5 ft wide, its last 6 in under the main roof. */
-export const ROOF_LEAN_TO = { x0: -4.5, x1: 0.5, y0: 4, y1: 20, belowFt: 2.5, risePerRun: 1 / 6 } as const;
+export const ROOF_LEAN_TO = { x0: -4.5, x1: 0.5, y0: 14, y1: 23.5, belowFt: 2.5, risePerRun: 1 / 6 } as const;
 
 /** The L-shaped chase: its corners, ft from the same corner, and the 12 in riser in each leg. */
 export const ROOF_OPENINGS_CHASE = {
@@ -243,7 +243,7 @@ export function showcaseRoofOpeningsSheet(model: ModelState, run: SeedRunner, id
     { type: "place_viewport", viewportId: "vp-a1109-plan", sheetId: ROOF_OPENINGS_SHEET, viewId: ROOF_OPENINGS_VIEWS.plan, center: { x: 257, y: 74 } },
     { type: "place_viewport", viewportId: "vp-a1109-ducts", sheetId: ROOF_OPENINGS_SHEET, viewId: ROOF_OPENINGS_VIEWS.ducts, center: { x: 98, y: 205 } },
     { type: "place_viewport", viewportId: "vp-a1109-ridge", sheetId: ROOF_OPENINGS_SHEET, viewId: ROOF_OPENINGS_VIEWS.ridge, center: { x: 262, y: 205 } },
-    { type: "place_viewport", viewportId: "vp-a1109-3d", sheetId: ROOF_OPENINGS_SHEET, viewId: ROOF_OPENINGS_VIEWS.body, center: { x: 98, y: 112 }, scale: 128 },
+    { type: "place_viewport", viewportId: "vp-a1109-3d", sheetId: ROOF_OPENINGS_SHEET, viewId: ROOF_OPENINGS_VIEWS.body, center: { x: 98, y: 115 }, scale: 128 },
     { type: "place_viewport", viewportId: "vp-a1109-area", sheetId: ROOF_OPENINGS_SHEET, viewId: ROOF_OPENINGS_VIEWS.area, center: { x: 262, y: 163 } },
     {
       type: "create_text_note", itemId: "note-a1109-roof-openings", ownerId: ROOF_OPENINGS_SHEET, at: { x: 19, y: 20 }, width: 160, textSize: 2.5,
