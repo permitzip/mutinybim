@@ -289,9 +289,22 @@ function stairLanding(scene: CodeScene, el: BimElement, p: CodeParams, once: Onc
     const cx = l.outline.reduce((s, q) => s + q.x, 0) / l.outline.length;
     const cy = l.outline.reduce((s, q) => s + q.y, 0) / l.outline.length;
     const ok = depth >= need - EPS;
+    const landing = {
+      rule: STAIR_LANDING_RULE, section, elementIds: [el.id], subject: `landing ${i + 1}`,
+      at: marker(c.level, { x: cx, y: cy }, l.zTop), required: inch(need), unit: "in",
+    } as const;
+    // Older stairs draw at least the stair width. That extra depth cannot establish
+    // compliance when the depth saved on the stair is short of the minimum.
+    const saved = c.stair.landingDepthMm;
+    if (ok && c.stair.treadMm === undefined && saved !== undefined && saved < need - EPS && depth - saved > EPS) {
+      return {
+        ...landing, status: "unverified",
+        values: { saved_depth_in: inch(saved), drawn_depth_in: inch(depth) },
+        message: clip(`Stair landing ${i + 1} has a saved depth of ${inch(saved)} in. but is drawn ${inch(depth)} in. deep. Verify the actual depth against the ${inch(need)} in. minimum and record the measured tread and landing depths (${section}).`),
+      } satisfies CodeCheckItem;
+    }
     return {
-      rule: STAIR_LANDING_RULE, section, status: ok ? "pass" : "fail", elementIds: [el.id], subject: `landing ${i + 1}`,
-      at: marker(c.level, { x: cx, y: cy }, l.zTop), measured: inch(depth), required: inch(need), unit: "in",
+      ...landing, status: ok ? "pass" : "fail", measured: inch(depth),
       message: clip(`Stair landing ${i + 1} is ${inText(depth)} deep in the direction of travel; ${ok ? "meets" : "under"} the ${inText(need)} minimum (${section}).`),
     } satisfies CodeCheckItem;
   });
