@@ -13572,7 +13572,7 @@ export default defineScript({
     const tableId = "synthetic-cross-sheet-keynotes";
     const key = "KS1";
     // Keep the example independent of the host's numbering, including Showcase G-940.
-    const used = new Set(ctx.model.ofKind("sheet").map(sheet => sheet.number.trim().toLowerCase()));
+    const used = new Set(ctx.model.ofKind("sheet").map(sheet => typeof sheet.number === "string" ? sheet.number.trim().toLowerCase() : ""));
     let next = 940;
     const sheetIds = [0, 1].map(i => {
       while (used.has("g-" + next)) next++;
