@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-import { elementsOfKind, type BimElement, type UnitSystem } from "@permitzip/bim-kernel";
+import { type BimElement, type UnitSystem } from "@permitzip/bim-kernel";
 import { connectorSetOf, connectorSets } from "../connectors/connectors-from-model";
-import { serviceContactsOf, type ServiceContactClass } from "../framing-cuts/service-contacts";
+import { hasFramingServices, serviceContactsOf, type ServiceContactClass } from "../framing-cuts/service-contacts";
 import { inputDigest } from "../json-parts";
 import { lumberOrderOf } from "../lumber-order/lumber-order-from-model";
 import { lumberOrders } from "../lumber-order/lumber-order-settings";
@@ -198,7 +198,7 @@ function read(elements: Elements, el: BimElement, units: UnitSystem): WoodFabric
   });
   const nailing = (set: string, role: string) => schedule.filter(({ row, framing }) => framing.includes(set) && row.roles.includes(role) && (!row.sets || row.sets.includes(set))).map(({ row }) => row.id);
   const holes = new Map<string, PieceHole[]>();
-  if (elementsOfKind(elements, "run_segment").length > 0) {
+  if (hasFramingServices(elements)) {
     const c = serviceContactsOf(elements, sets, units);
     dep(c.dependsOn);
     for (const x of c.contacts) if (x.class !== "intended" && x.class !== "clearance") { const k = `${x.hostId}|${x.member}`; holes.set(k, [...(holes.get(k) ?? []), { member: x.member, service: x.serviceId, class: x.class }]); }
@@ -261,7 +261,7 @@ function read(elements: Elements, el: BimElement, units: UnitSystem): WoodFabric
   const bad = pieces.filter((p) => p.design === "fails").map((p) => p.mark);
   if (bad.length) find("design-fails", "error", [], `The saved design of ${few(bad)} fails. Don't cut ${bad.length === 1 ? "it" : "them"} yet.`);
   const cut = pieces.filter((p) => p.holes.some((h) => h.class === "prohibited_cut" || h.class === "physical_clash")).map((p) => p.mark);
-  if (cut.length) find("service-cuts", "error", [], `A pipe, duct or conduit cuts ${few(cut)} past what is allowed. Move it, or change the framing, before cutting.`);
+  if (cut.length) find("service-cuts", "error", [], `A service run, fitting or box cuts ${few(cut)} past what is allowed. Move it, or change the framing, before cutting.`);
   const open = [...new Set(pieces.flatMap((p) => p.cuts.open.map((t) => `${p.mark}: ${t}`)))];
   for (const t of open.slice(0, 12)) find("left-to-framer", "info", [], t);
   if (trusses.size) find("trusses", "info", [], `${[...trusses.values()].reduce((n, t) => n + t.count, 0)} trusses are cut and plated by their supplier: use the supplier's shop drawings.`);
