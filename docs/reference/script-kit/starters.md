@@ -33,7 +33,7 @@ Search phrases: rule table with sources, defaults that say where they came from
  * each value it wrote.
  *
  * Each rule has an id, a value and a source: the firm's standard (`firm`), a
- * code (`code`, with the citation building.spaceUses gives) or a rule of thumb.
+ * code (`code`, with a citation for that value) or a rule of thumb.
  * A value the person gives for a rule's id always wins over the rule; leave a
  * quantity at 0 to use the rule. The firm values and rules of thumb below are
  * demo values, not any firm's standard, and nothing here claims code
@@ -70,7 +70,7 @@ export default defineScript({
   parameters: {
     bays: { type: "number", label: "Bays", integer: true, min: 1, max: 12, default: 4 },
     bayWidth: { type: "quantity", kind: "length", unit: "ft", label: "Bay width (0 uses the firm's rule)", min: 0, default: 0 },
-    clearHeight: { type: "quantity", kind: "length", unit: "ft", label: "Clear height (0 uses the firm's rule)", min: 0, default: 0 },
+    clearHeight: { type: "quantity", kind: "length", unit: "ft", label: "Nominal height (0 uses the firm's rule)", min: 0, default: 0 },
     originX: { type: "quantity", kind: "length", unit: "ft", label: "Corner east", default: 0 },
     originY: { type: "quantity", kind: "length", unit: "ft", label: "Corner north", default: 0 },
     prefix: { type: "text", label: "Id prefix", maxLength: 40, default: "wh" },
@@ -79,11 +79,10 @@ export default defineScript({
   run(ctx, p) {
     ctx.label(`Warehouse starter: ${p.bays} bays with a dock door each and an office, and the rule trace`);
     ctx.note({ publicNote: "Lay out a warehouse from the warehouse starter's rule table, with the values the person gave, and stamp which rule or given value set each value." });
-    const office = building.spaceUses(ctx).find((u) => u.id === "office_space");
     const rules = starters.rules([
       { id: "bay.width", value: ft(40), source: "firm", label: "Bay width" },
       { id: "bay.depth", value: ft(120), source: "firm", label: "Building depth" },
-      { id: "bay.clear_height", value: ft(32), source: "firm", label: "Clear height (walls and columns)" },
+      { id: "bay.clear_height", value: ft(32), source: "firm", label: "Nominal maximum wall and column height" },
       { id: "wall.thickness", value: inch(8), source: "firm", label: "Tilt-up panel" },
       { id: "dock.door_width", value: ft(9), source: "rule_of_thumb" },
       { id: "dock.door_height", value: ft(10), source: "rule_of_thumb" },
@@ -94,7 +93,7 @@ export default defineScript({
       { id: "partition.thickness", value: inch(5), source: "rule_of_thumb" },
       { id: "office.door_width", value: ft(3), source: "rule_of_thumb" },
       { id: "office.door_height", value: ft(7), source: "rule_of_thumb" },
-      { id: "office.use", value: "office_space", source: "code", cite: office?.ventilationCite ?? "building.spaceUses: office_space" },
+      { id: "office.use", value: "office_space", source: "firm", label: "Office use chosen by the firm" },
     ]);
     // A quantity left at 0 is not given: the rule answers. Anything else is the person's value and wins.
     const givenLength = (m: Length) => (m.value > 0 ? m : undefined);
@@ -193,7 +192,7 @@ Search phrases: rule trace, which rule set this value, given value beats the rul
  * each value it wrote.
  *
  * Each rule has an id, a value and a source: the firm's standard (`firm`), a
- * code (`code`, with the citation building.spaceUses gives) or a rule of thumb.
+ * code (`code`, with a citation for that value) or a rule of thumb.
  * A value the person gives for a rule's id always wins over the rule; leave a
  * quantity at 0 to use the rule. The firm values and rules of thumb below are
  * demo values, not any firm's standard, and nothing here claims code
@@ -230,7 +229,7 @@ export default defineScript({
   parameters: {
     bays: { type: "number", label: "Bays", integer: true, min: 1, max: 12, default: 4 },
     bayWidth: { type: "quantity", kind: "length", unit: "ft", label: "Bay width (0 uses the firm's rule)", min: 0, default: 0 },
-    clearHeight: { type: "quantity", kind: "length", unit: "ft", label: "Clear height (0 uses the firm's rule)", min: 0, default: 0 },
+    clearHeight: { type: "quantity", kind: "length", unit: "ft", label: "Nominal height (0 uses the firm's rule)", min: 0, default: 0 },
     originX: { type: "quantity", kind: "length", unit: "ft", label: "Corner east", default: 0 },
     originY: { type: "quantity", kind: "length", unit: "ft", label: "Corner north", default: 0 },
     prefix: { type: "text", label: "Id prefix", maxLength: 40, default: "wh" },
@@ -239,11 +238,10 @@ export default defineScript({
   run(ctx, p) {
     ctx.label(`Warehouse starter: ${p.bays} bays with a dock door each and an office, and the rule trace`);
     ctx.note({ publicNote: "Lay out a warehouse from the warehouse starter's rule table, with the values the person gave, and stamp which rule or given value set each value." });
-    const office = building.spaceUses(ctx).find((u) => u.id === "office_space");
     const rules = starters.rules([
       { id: "bay.width", value: ft(40), source: "firm", label: "Bay width" },
       { id: "bay.depth", value: ft(120), source: "firm", label: "Building depth" },
-      { id: "bay.clear_height", value: ft(32), source: "firm", label: "Clear height (walls and columns)" },
+      { id: "bay.clear_height", value: ft(32), source: "firm", label: "Nominal maximum wall and column height" },
       { id: "wall.thickness", value: inch(8), source: "firm", label: "Tilt-up panel" },
       { id: "dock.door_width", value: ft(9), source: "rule_of_thumb" },
       { id: "dock.door_height", value: ft(10), source: "rule_of_thumb" },
@@ -254,7 +252,7 @@ export default defineScript({
       { id: "partition.thickness", value: inch(5), source: "rule_of_thumb" },
       { id: "office.door_width", value: ft(3), source: "rule_of_thumb" },
       { id: "office.door_height", value: ft(7), source: "rule_of_thumb" },
-      { id: "office.use", value: "office_space", source: "code", cite: office?.ventilationCite ?? "building.spaceUses: office_space" },
+      { id: "office.use", value: "office_space", source: "firm", label: "Office use chosen by the firm" },
     ]);
     // A quantity left at 0 is not given: the rule answers. Anything else is the person's value and wins.
     const givenLength = (m: Length) => (m.value > 0 ? m : undefined);

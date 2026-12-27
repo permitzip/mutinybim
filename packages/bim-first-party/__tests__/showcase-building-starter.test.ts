@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import {
-  buildSheetSceneFor, evaluateFormSchedule, planCommit, sceneToSvg, withUpgradePolicy, type Changeset, type Command, type ModelState, type Wall,
+  buildSheetSceneFor, evaluateFormSchedule, sheetProof, sheetViewportOverlaps, planCommit, sceneToSvg, withUpgradePolicy, type Changeset, type Command, type ModelState, type Wall,
 } from "@permitzip/bim-kernel";
 import { STARTER_TRACE_KEY } from "@permitzip/bim-pack-architecture";
 import { createShowcaseDemoModel } from "../src/seed";
@@ -35,6 +35,8 @@ describe("A-1120 warehouse starter rule trace", () => {
     expect(Object.values(model.elements).filter((e) => e.kind === "sheet" && Reflect.get(e, "number") === "A-1120")).toHaveLength(1);
     const placed = Object.values(model.elements).filter((e) => e.kind === "viewport" && Reflect.get(e, "sheetId") === BUILDING_STARTER_SHEET).map((e) => Reflect.get(e, "viewId")).sort();
     expect(placed).toEqual([BUILDING_STARTER_SCHEDULE, BUILDING_STARTER_PLAN].sort());
+    expect(sheetViewportOverlaps(model, BUILDING_STARTER_SHEET)).toEqual([]);
+    expect(sheetProof(model, BUILDING_STARTER_SHEET, { projectName: "Showcase" }).findings).toEqual([]);
     const svg = print(model);
     for (const words of ["RULE OR GIVEN VALUE", "GIVEN BY THE PERSON", "bay.clear_height", "FIRM", "RULE OF THUMB"]) expect(svg).toContain(words);
   });

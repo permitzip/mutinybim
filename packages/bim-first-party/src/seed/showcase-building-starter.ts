@@ -154,10 +154,10 @@ export function showcaseBuildingStarterSheet(ids: readonly string[]): readonly C
       props: { discipline: "architecture", formSchedule: { kind, template: builtinFormTemplate(kind), textSizeMm: 1.6 } },
     },
     { type: "create_sheet", sheetId: SHEET, number: "A-1120", name: "WAREHOUSE STARTER RULE TRACE", discipline: "architecture", group: "Architectural", sortOrder: 1120, titleBlock: "ansi_b_mutinybim" },
-    { type: "place_viewport", viewportId: "vp-a1120-plan", sheetId: SHEET, viewId: BUILDING_STARTER_PLAN, center: { x: 74, y: 150 }, title: "none" },
-    { type: "place_viewport", viewportId: "vp-a1120-trace", sheetId: SHEET, viewId: BUILDING_STARTER_SCHEDULE, center: { x: 270, y: 150 }, title: "none" },
+    { type: "place_viewport", viewportId: "vp-a1120-plan", sheetId: SHEET, viewId: BUILDING_STARTER_PLAN, center: { x: 175, y: 120 }, title: "none" },
+    { type: "place_viewport", viewportId: "vp-a1120-trace", sheetId: SHEET, viewId: BUILDING_STARTER_SCHEDULE, center: { x: 175, y: 219 }, title: "none" },
     {
-      type: "create_text_note", itemId: "note-a1120-starter", ownerId: SHEET, at: { x: 19, y: 21 }, width: 330, textSize: 2.5,
+      type: "create_text_note", itemId: "note-a1120-starter", ownerId: SHEET, at: { x: 19, y: 21 }, width: 310, textSize: 2.5,
       paragraphs: [
         { runs: [{ text: "SHOWCASE: A WAREHOUSE FROM A STARTER, AND WHERE EACH VALUE CAME FROM", bold: true }] },
         { runs: [{ text: "Four bays built by the warehouse starter script from a rule table: each rule says its source (the firm's standard, a code with its citation, or a rule of thumb). The person gave one value, a 34 ft nominal maximum wall and column height, and it beats the firm's 32 ft rule: its row reads GIVEN BY THE PERSON." }] },

@@ -124,9 +124,11 @@ describe("starters.begin", () => {
 
   it("preserves the first session in both the script and the live schedule", async () => {
     const first = (await run(wallAnd({}), EMPTY)).model;
+    const wall = Object.values(first.elements).find((e) => e.kind === "wall");
+    if (!wall) throw new Error("The first session did not create the wall.");
     const addThickness = (starter: string) => layout((ctx) => {
       const session = starters.begin(ctx, { starter, rules: starters.rules([{ id: "given", value: units.mm(200), source: "firm" }]) });
-      session.set("w", "thickness", "given");
+      session.set(wall.id, "thickness", "given");
       session.finish();
       ctx.report("fields", starters.read(ctx).entries.map((e) => e.field).sort());
     }, { all: true });
