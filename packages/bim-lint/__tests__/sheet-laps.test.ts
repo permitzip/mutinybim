@@ -7,7 +7,7 @@
  * shingles and deck laps are the same shapes.
  */
 import {
-  edgeFall, edgeTouches, freeEdges, lappedEdges, leadsBehind, loftConvex, openSide, p3, panelOfBody, sheetLaps, sheetPanel, uncoveredStretches,
+  edgeFall, edgeTouches, freeEdges, lappedEdges, leadsBehind, loftConvex, openSide, p3, panelOfBody, sheetLaps, sheetPanel, sideOfPanel, uncoveredStretches,
   type Convex, type P3, type SheetPanel,
 } from "../src";
 
@@ -102,6 +102,24 @@ describe("a bent sheet", () => {
     expect(lapsOf(sheets, behind)).toEqual([40]);
   });
 
+  it("takes a leaf that runs one thickness past the leaf it meets as their corner, and a real slit as open", () => {
+    // A head leaf over a side leaf: the head's end stands 1.5 mm past the side's outer face.
+    const head = (x0: number) => body([p3(x0, 0, 1000), p3(500, 0, 1000), p3(500, 100, 1000), p3(x0, 100, 1000)], p3(0, 0, 1.5));
+    const side = body([p3(0, 0, 0), p3(0, 100, 0), p3(0, 100, 1000), p3(0, 0, 1000)], p3(1.5, 0, 0));
+    const ends = (x0: number) => freeEdges(panels(head(x0), side)).filter((e) => e.out.x < -0.9 && e.from.z > 990);
+    expect(ends(-1.5)).toEqual([]);
+    expect(ends(-20)).toHaveLength(1);
+    expect(ends(4)).toHaveLength(1);
+  });
+
+  it("doesn't carry the open side across a corner two leaves only share a point of", () => {
+    // The strips on top of two walls that meet at a corner, and the second wall's leg, which touches the first strip only there.
+    const first = body([p3(0, 0, 100), p3(500, 0, 100), p3(500, 100, 100), p3(0, 100, 100)], p3(0, 0, 1));
+    const legAtCorner = body([p3(500, 100, 0), p3(500, 600, 0), p3(500, 600, 100), p3(500, 100, 100)], p3(1, 0, 0));
+    const up = (p: SheetPanel) => (Math.abs(p.normal.z) > 0.9 ? (p.normal.z > 0 ? 1 : -1) : 0);
+    expect(openSide(panels(first, legAtCorner), [up]).map((p) => p !== null)).toEqual([true, false]);
+  });
+
   it("says nothing about a panel no side is known for", () => {
     expect(openSide(sheets, [])).toEqual([null, null]);
   });
@@ -124,4 +142,10 @@ it("isn't a sheet when it is nearly as thick as it is wide", () => {
   const bead = loftConvex([p3(0, 0, 0), p3(1000, 0, 0), p3(1000, 10, 0), p3(0, 10, 0)], [p3(0, 0, 8), p3(1000, 0, 8), p3(1000, 10, 8), p3(0, 10, 8)]);
   expect(panelOfBody(bead)).toBeNull();
   expect(sheetPanel([], p3(0, 0, 1), 1)).toBeNull();
+});
+
+it("says which of two sheets lies behind the other, and nothing of two that lie side by side", () => {
+  const [back] = wall(0, 1000, 0, 1000), [front] = wall(200, 300, 200, 300, -20), [beside] = wall(1100, 1300, 0, 1000, -20), [flat] = slope(0, 0, 500, 0);
+  if (!back || !front || !beside || !flat) throw new Error("no panel");
+  expect([sideOfPanel(front, back), sideOfPanel(back, front), sideOfPanel(beside, back), sideOfPanel(flat, back), sideOfPanel(back, back)]).toEqual([1, -1, 0, 0, 0]);
 });

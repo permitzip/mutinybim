@@ -9,7 +9,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`barriers.piece`](#barrierspiece): Say that something already in the model is part of the water, air, vapor or thermal control: a placed part, some bodies of one (`body`), one layer of a wall, floor or roof (`layer`, by material id or by number from the outside or the top), or a sweep.
 - [`barriers.lap`](#barrierslap): Say which of two pieces goes over the other (outside on a wall, on top on a roof).
 - [`barriers.end`](#barriersend): Say how some edges of a piece stop where nothing laps them: sealed or welded to something, at a termination bar, in a reglet, under a cap, at an end dam, continuous with the next piece, at a drip edge, or open to drain.
-- [`barriers.review`](#barriersreview): Everything the model knows about its barrier pieces, measured now: each piece with its material, thickness and area; each lap with its measured and required length, run and area; each edge with how much is lapped, ended or bare; the install order the laps give (under before over, a folded-back sheet laid down last); what the checks find, with the place in mm; and `notChecked`, what nobody has stated (a required lap, a bond, whether two materials may touch).
+- [`barriers.review`](#barriersreview): Everything the model knows about its barrier pieces, measured now: each piece with its material, thickness and area; each lap with its measured and required length, run and area; each edge with how much is lapped, ended or bare; the install order (under before over; a wall's layers and what is put on them as they lie, out from the layer whose function is structure; a folded-back sheet laid down last); what the checks find, with the place in mm; and `notChecked`, what nobody has stated (a required lap, a bond, whether two materials may touch).
 
 ## barriers.piece
 
@@ -92,7 +92,7 @@ export default defineScript({
 
 ## barriers.end
 
-Say how some edges of a piece stop where nothing laps them: sealed or welded to something, at a termination bar, in a reglet, under a cap, at an end dam, continuous with the next piece, at a drip edge, or open to drain. An edge with no lap and no stated end is found by the model check (barrier-edge-no-end, or barrier-gap at an opening). sealed, welded, under_cap and continuous name what they reach with `to`, a piece or any element, and the check measures whether they get there. An open edge that faces uphill is found too (barrier-open-edge-uphill). On a wall the edges are top, bottom, start, end, out and in; elsewhere top, bottom, north, south, east and west. Without `opening` it is about the outline of the piece only: give each door, window or opening in a wall layer its own laps or its own end.
+Say how some edges of a piece stop where nothing laps them: sealed or welded to something, at a termination bar, in a reglet, under a cap, at an end dam, continuous with the next piece, at a drip edge, or open to drain. A length with no lap and no stated end is found by the model check: barrier-edge-no-end where it lies against another piece or is the outline, barrier-gap at an opening or where the next piece stops short. An end dam covers every edge of the leaf turned up at that end. sealed, welded, under_cap and continuous name what they reach with `to`, a piece or any element, and the check measures whether they get there. An open edge that faces uphill is found too (barrier-open-edge-uphill). On a wall the edges are top, bottom, start, end, out and in; elsewhere top, bottom, north, south, east and west. Without `opening` it is about the outline of the piece only: give each door, window or opening in a wall layer its own laps or its own end.
 
 ```ts
 end(ctx: ScriptContext, spec: BarrierEndSpec): string
@@ -132,7 +132,7 @@ export default defineScript({
 
 ## barriers.review
 
-Everything the model knows about its barrier pieces, measured now: each piece with its material, thickness and area; each lap with its measured and required length, run and area; each edge with how much is lapped, ended or bare; the install order the laps give (under before over, a folded-back sheet laid down last); what the checks find, with the place in mm; and `notChecked`, what nobody has stated (a required lap, a bond, whether two materials may touch). Nothing in `notChecked` is a pass. It reports what passes through a piece with nothing sealing round it too. Read the whole model: `reads: { all: true }`.
+Everything the model knows about its barrier pieces, measured now: each piece with its material, thickness and area; each lap with its measured and required length, run and area; each edge with how much is lapped, ended or bare; the install order (under before over; a wall's layers and what is put on them as they lie, out from the layer whose function is structure; a folded-back sheet laid down last); what the checks find, with the place in mm; and `notChecked`, what nobody has stated (a required lap, a bond, whether two materials may touch). Nothing in `notChecked` is a pass. It reports what passes through a piece with nothing sealing round it too. Read the whole model: `reads: { all: true }`.
 
 ```ts
 review(ctx: ScriptContext, spec?: BarrierReviewSpec): BarrierReview

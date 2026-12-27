@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { convexHull2 } from "../shapes";
-import { aabbOfPoints, aabbOverlap, growAabb, loftConvex, p3, type Aabb, type Convex, type P3 } from "./convex";
+import { aabbOfPoints, aabbOverlap, distance, growAabb, loftConvex, p3, type Aabb, type Convex, type P3 } from "./convex";
 
 /**
  * Thin sheets that lie on one another: their flat panels, the edges that are
@@ -15,6 +15,8 @@ import { aabbOfPoints, aabbOverlap, growAabb, loftConvex, p3, type Aabb, type Co
 const SHEET_RATIO = 3;
 /** Panels of one sheet this close are one sheet: a fold, or two halves of a wall face round a window. */
 const JOINED_MM = 1;
+/** Where two panels of a sheet turn a corner, one may run past the other by its thickness. Up to this much that is still the corner. */
+const MOST_LIP_MM = 3;
 /** Panels within 10° of parallel can lap. */
 const PARALLEL = Math.cos(Math.PI / 18);
 /** Flatter than this (about 1/16 in. per foot) nothing runs, so no order sheds. */
@@ -27,6 +29,8 @@ const BACKING_REACH_MM = 50;
 const LEAST_RUN_MM = 2;
 /** Two edges that run side by side for less than this are where a sheet turns, not a lap. */
 const LEAST_LAP_RUN_MM = 12;
+/** Two panels that touch for less than this meet at a corner, and neither is the other's fold. */
+const LEAST_FOLD_MM = 6;
 
 const sub = (a: P3, b: P3): P3 => p3(a.x - b.x, a.y - b.y, a.z - b.z);
 const add = (a: P3, b: P3): P3 => p3(a.x + b.x, a.y + b.y, a.z + b.z);
@@ -212,21 +216,29 @@ export function partOfEdge(edge: SheetEdge, [a, b]: Stretch): SheetEdge {
   return { ...edge, from: lerp(edge.from, edge.to, a), to: lerp(edge.from, edge.to, b), lengthMm: edge.lengthMm * (b - a) };
 }
 
+const turnsFrom = (a: SheetPanel, b: SheetPanel): boolean => Math.abs(dot(a.normal, b.normal)) < PARALLEL;
+
+/** The other panels of the same sheet that `panel` touches, each with how far off its body an edge of `panel` may lie and still be joined to it. */
+const joinedTo = (panel: SheetPanel, panels: readonly SheetPanel[]): { readonly other: SheetPanel; readonly mm: number }[] =>
+  panels.filter((o) => o !== panel && near(panel.box, o.box, JOINED_MM)).map((other) => ({
+    other, mm: JOINED_MM + (turnsFrom(panel, other) && distance(panel.solid, other.solid) <= JOINED_MM ? Math.min(MOST_LIP_MM, Math.max(panel.thicknessMm, other.thicknessMm)) : 0),
+  }));
+
 /** Every edge of a sheet that is really free: a fold, or a side another of its panels carries on, is not one. */
 export function freeEdges(panels: readonly SheetPanel[]): SheetEdge[] {
   return panels.flatMap((panel) => {
-    const others = panels.filter((o) => o !== panel && near(panel.box, o.box, JOINED_MM)).map((o) => o.solid);
+    const joined = joinedTo(panel, panels);
     return panelEdges(panel).flatMap((edge) =>
-      uncoveredStretches([[0, 1]], edgeTouches(edge, others, JOINED_MM), LEAST_RUN_MM / edge.lengthMm).map((s) => partOfEdge(edge, s)));
+      uncoveredStretches([[0, 1]], joined.flatMap(({ other, mm }) => edgeTouches(edge, [other.solid], mm)), LEAST_RUN_MM / edge.lengthMm).map((s) => partOfEdge(edge, s)));
   });
 }
 
 /** Every fold of a sheet, once for each panel that turns there: where that panel stops lying flat on whatever is behind it. */
 function foldEdges(panels: readonly SheetPanel[]): SheetEdge[] {
   return panels.flatMap((panel) => {
-    const turning = panels.filter((o) => o !== panel && Math.abs(dot(o.normal, panel.normal)) < PARALLEL && near(panel.box, o.box, JOINED_MM)).map((o) => o.solid);
+    const turning = joinedTo(panel, panels).filter(({ other }) => turnsFrom(panel, other));
     if (turning.length === 0) return [];
-    return panelEdges(panel).flatMap((edge) => edgeTouches(edge, turning, JOINED_MM).filter(([a, b]) => (b - a) * edge.lengthMm > LEAST_RUN_MM).map((s) => partOfEdge(edge, s)));
+    return panelEdges(panel).flatMap((edge) => joinStretches(turning.flatMap(({ other, mm }) => edgeTouches(edge, [other.solid], mm))).filter(([a, b]) => (b - a) * edge.lengthMm > LEAST_RUN_MM).map((s) => partOfEdge(edge, s)));
   });
 }
 
@@ -243,8 +255,8 @@ const turned = (panel: SheetPanel, sign: 1 | -1): SheetPanel => (sign === 1 ? pa
 /**
  * The panels with every normal turned to the open side. Each pass of `sides` says which way some panels face (1 along
  * the normal, -1 against it, 0 not known), and what it says is carried round the folds before the next pass is asked,
- * so a flashing whose upright leg faces out sheds on top of the leg that runs out from it. Null for a panel nothing
- * says.
+ * so a flashing whose upright leg faces out sheds on top of the leg that runs out from it. Panels that only meet at a
+ * corner point (two sides of a cap round a parapet) say nothing about each other. Null for a panel nothing says.
  */
 export function openSide(panels: readonly SheetPanel[], sides: readonly ((panel: SheetPanel) => 1 | 0 | -1)[]): readonly (SheetPanel | null)[] {
   const out: (SheetPanel | null)[] = panels.map(() => null);
@@ -252,7 +264,7 @@ export function openSide(panels: readonly SheetPanel[], sides: readonly ((panel:
     if (!near(a.box, b.box, JOINED_MM)) return null;
     for (const [one, other] of [[a, b], [b, a]] as const) {
       for (const edge of panelEdges(one)) {
-        const [s] = edgeTouches(edge, [other.solid], JOINED_MM);
+        const s = edgeTouches(edge, [other.solid], JOINED_MM).find(([from, to]) => (to - from) * edge.lengthMm > LEAST_FOLD_MM);
         if (s) return lerp(edge.from, edge.to, (s[0] + s[1]) / 2);
       }
     }
@@ -347,6 +359,18 @@ export interface SheetLap {
 export interface Sheet {
   readonly panels: readonly SheetPanel[];
   readonly edges: readonly SheetEdge[];
+}
+
+/** Which side of `other` a panel that lies along it is on: 1 the side its normal points to, -1 behind it, 0 when they lie in one plane, side by side, or at an angle. */
+export function sideOfPanel(panel: SheetPanel, other: SheetPanel): 1 | 0 | -1 {
+  if (turnsFrom(panel, other)) return 0;
+  const off = dot(sub(panel.centre, other.centre), other.normal);
+  if (Math.abs(off) < (panel.thicknessMm + other.thicknessMm) / 4) return 0;
+  const reachMm = Math.abs(off) + panel.thicknessMm + other.thicknessMm;
+  if (!near(panel.box, other.box, reachMm)) return 0;
+  const reach = scale(other.normal, reachMm);
+  const over = (a: SheetPanel, b: SheetPanel) => [a.centre, ...a.ring.map((p) => lerp(a.centre, p, 0.8))].some((p) => insideBody(sub(p, reach), add(p, reach), b.solid, 0) !== null);
+  return over(panel, other) || over(other, panel) ? (off > 0 ? 1 : -1) : 0;
 }
 
 /** How far past an edge a sheet has to go on for the edge to be a step, not two edges laid flush. */

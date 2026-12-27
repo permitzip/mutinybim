@@ -49,7 +49,7 @@ export { fitInStudSpace, studOverrunWords, type StudOverrun, type StudSpaceFit }
 export { pointsInBand, pointsInHeightBand, measurePair, penetration, closestVector, distance, loftConvex, prismConvex, boxConvex, growAabb, verticalSpan, type Aabb, type Convex, type P3, type PairMeasure } from "./geometry/convex";
 export { convexBoundary, plateSolid, plateSolids, type CutPlate, planarGap, type PlanarPlate, type PlanarGap } from "./geometry/planar-fit";
 export {
-  LEVEL_SLOPE, backedSide, edgeFall, edgeTouches, freeEdges, lappedEdges, leadsBehind, openSide, panelOfBody, partOfEdge, sheetLaps, sheetPanel, uncoveredStretches,
+  LEVEL_SLOPE, backedSide, edgeFall, edgeTouches, freeEdges, lappedEdges, leadsBehind, openSide, panelOfBody, partOfEdge, sheetLaps, sheetPanel, sideOfPanel, uncoveredStretches,
   type EdgeFall, type LappedEdge, type Sheet, type SheetEdge, type SheetLap, type SheetPanel, type Stretch,
 } from "./geometry/sheet-laps";
 export { memberFrame, stationRange, frameBox, framePoint, frameStations, engagedInterval, engagedEdge, deepestOverlap, type MemberFrame, type Ranges as MemberRanges, type Axis as MemberAxis } from "./geometry/member";

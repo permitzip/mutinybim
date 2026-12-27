@@ -18,6 +18,8 @@ export interface NamedEdge extends SheetEdge {
   readonly side: BarrierEdge;
   /** The door, window or opening whose edge in a wall this is. */
   readonly openingId?: string;
+  /** The side of a bent piece its panel stands at: an end dam's top edge is on a panel at the start or the end. */
+  readonly leaf?: BarrierEdge;
 }
 
 export interface PieceShape {
@@ -34,6 +36,8 @@ export interface PieceShape {
   readonly panels: readonly SheetPanel[];
   readonly edges: readonly NamedEdge[];
   readonly weatherKnown: boolean;
+  /** For a layer: a point in the middle of what the wall stands on, when its layers name a structure. */
+  readonly coreAt?: P3;
   /** Why it has no shape to measure. */
   readonly problem?: string;
 }
@@ -95,6 +99,7 @@ interface Found {
   readonly bodies: readonly Convex[];
   readonly panels: readonly SheetPanel[];
   readonly layer?: MaterialLayer;
+  readonly coreAt?: P3;
 }
 
 function wallLayer(elements: Elements, frame: WallFrame, name: string | undefined): Found | string {
@@ -102,19 +107,23 @@ function wallLayer(elements: Elements, frame: WallFrame, name: string | undefine
   let outerMm = wall.thickness / 2, innerMm = -wall.thickness / 2;
   let layer: MaterialLayer | undefined;
   const side = exteriorSide(elements, wall);
+  let core: number | null = null;
   if (name !== undefined) {
     const read = layerBandsMm(elements, wall, wall.thickness);
     if (!read) return layerSetOf(elements, wall) ? "its layers don't add up to its thickness, or nothing says which face the first one is on" : "it has no layers";
     const found = layerNamed(read.bands, name);
     if (typeof found === "string") return found;
     ({ outerMm, innerMm, layer } = found);
+    const structure = read.bands.filter((b) => b.layer.function === "structure").flatMap((b) => [b.outerMm, b.innerMm]);
+    if (structure.length > 0) core = (Math.min(...structure) + Math.max(...structure)) / 2;
   }
   const mid = (outerMm + innerMm) / 2, thickness = Math.abs(outerMm - innerMm);
   const across = (p: P3) => dot2({ x: p.x - wall.start.x, y: p.y - wall.start.y }, left) - mid;
   const sign = side === 0 ? 1 : side;
   const panels = wallBodies(elements, frame).flatMap((body) => sheetPanel(pointsInBand(body, across, thickness / 2, 0), p3(left.x * sign, left.y * sign, 0), thickness) ?? [])
     .filter(({ ring }) => [ring.map((p) => p.x * u.x + p.y * u.y), ring.map((p) => p.z)].every((at) => Math.max(...at) - Math.min(...at) > LEAST_STRIP_MM));
-  return panels.length > 0 ? { panels, bodies: panels.map((p) => p.solid), ...(layer ? { layer } : {}) } : "it has no body to measure";
+  const coreAt = core === null ? undefined : p3(wall.start.x + left.x * core, wall.start.y + left.y * core, frame.floorMm);
+  return panels.length > 0 ? { panels, bodies: panels.map((p) => p.solid), ...(layer ? { layer } : {}), ...(coreAt ? { coreAt } : {}) } : "it has no body to measure";
 }
 
 /** A layer of a floor or a roof, on each of its planes. Depths run down from the top face, in proportion where a slope stands thicker plumb than square. */
@@ -250,17 +259,23 @@ export function pieceShape(elements: Elements, piece: BarrierPiece): PieceShape 
   // Where nothing says which face is the outside, "out" is the side the piece itself faces.
   const facing = wall ? panels.find((p) => Math.abs(dot2(p.normal, wall.left)) > 0.98) : undefined;
   const out = outward || (facing && wall ? Math.sign(dot2(facing.normal, wall.left)) : 1);
+  const box = aabbOfPoints(found.bodies.flatMap((b) => b.points));
+  const leafOf = ({ normal: n, centre: c }: SheetPanel): BarrierEdge => {
+    const away = (c.x - (box.min.x + box.max.x) / 2) * n.x + (c.y - (box.min.y + box.max.y) / 2) * n.y + (c.z - (box.min.z + box.max.z) / 2) * n.z;
+    return sideOf(away < 0 ? p3(-n.x, -n.y, -n.z) : n, wall, out);
+  };
   const edges = freeEdges(panels).map((edge): NamedEdge => {
     const openingId = frame ? openingAt(elements, frame, edge) : undefined;
-    return { ...edge, side: sideOf(edge.out, wall, out), ...(openingId === undefined ? {} : { openingId }) };
+    return { ...edge, side: sideOf(edge.out, wall, out), ...(openingId === undefined ? {} : { openingId }), ...(frame || panels.length < 2 ? {} : { leaf: leafOf(edge.panel) }) };
   });
   const material = found.layer ? layerName : element.kind === "part" ? partMaterial(elements, element, piece.bodies) : resolveElementMaterial({ elements }, element)?.name;
   const thicknesses = panels.map((p) => p.thicknessMm);
   return {
     piece, element, label, material: material ?? "", bodies: found.bodies, panels, edges,
     thicknessMm: thicknesses.length > 0 ? Math.min(...thicknesses) : null,
-    box: aabbOfPoints(found.bodies.flatMap((b) => b.points)),
+    box,
     weatherKnown: known.length > 0 && known.every(Boolean),
+    ...(found.coreAt ? { coreAt: found.coreAt } : {}),
   };
 }
 

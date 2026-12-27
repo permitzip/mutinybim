@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { lengthText, unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import {
-  aabbOverlap, distance, edgeFall, edgeTouches, elementName, growAabb, lappedEdges, leadsBehind, p3, partOfEdge, sheetLaps, uncoveredStretches,
+  aabbOverlap, distance, edgeFall, edgeTouches, elementName, growAabb, lappedEdges, leadsBehind, p3, partOfEdge, sheetLaps, sideOfPanel, uncoveredStretches,
   type Convex, type LappedEdge, type P3, type Severity, type SheetEdge, type SheetLap, type Stretch,
 } from "@permitzip/bim-lint";
 import { ENDS_THAT_REACH, OPEN_ENDS, SEALING_BONDS, readBarriers, type BarrierEdge, type BarrierEnd, type BarrierLap } from "./records";
@@ -237,6 +237,8 @@ function solve(model: ModelState): BarrierSolution {
     const mine = lappedBy.get(s.piece.id) ?? [];
     const stated = endsOf.get(s.piece.id) ?? [];
     const partners = mine.flatMap((p) => p.by.bodies);
+    // Another layer of the same wall lies along every edge of this one. That is not a joint.
+    const neighbours = pieces.filter((o) => o.piece.elementId !== s.piece.elementId && o.problem === undefined && !mine.some((m) => m.by === o) && nearBoxes(s, o));
     const groups = new Map<string, NamedEdge[]>();
     for (const edge of s.edges) {
       const k = `${edge.side} ${edge.openingId ?? ""}`;
@@ -246,6 +248,14 @@ function solve(model: ModelState): BarrierSolution {
     }
     // Edges nobody has said anything about: one finding for each place (the outline, an opening, a neighbour), not each side.
     const unsaid = new Map<string, { readonly openingId: string | undefined; readonly touching: PieceShape | undefined; readonly sides: string[]; run: number; longest: NamedEdge }>();
+    const note = (openingId: string | undefined, touching: PieceShape | undefined, side: string, at: NamedEdge, run: number) => {
+      const k = `${openingId ?? ""} ${touching?.piece.id ?? ""}`;
+      const known = unsaid.get(k);
+      if (!known) return void unsaid.set(k, { openingId, touching, sides: [side], run, longest: at });
+      if (!known.sides.includes(side)) known.sides.push(side);
+      known.run += run;
+      if (at.lengthMm > known.longest.lengthMm) known.longest = at;
+    };
     for (const group of groups.values()) {
       const [first] = group;
       if (!first) continue;
@@ -255,13 +265,18 @@ function solve(model: ModelState): BarrierSolution {
       const where = `the ${edge}`, Where = `The ${edge}`;
       // What is said of the sheet's outline is not said of its openings: a drained bottom edge is not a window's head.
       const own = stated.find((e) => e.edges.includes(side) && e.openingId === openingId);
-      let lengthMm = 0, lappedMm = 0, endedMm = 0;
+      let lengthMm = 0, lappedMm = 0, endedMm = 0, damMm = 0;
       const bare: NamedEdge[] = [];
       for (const edge of group) {
         const lapped = edgeTouches(edge, partners, CONTACT_MM);
         const rest = uncoveredStretches([[0, 1]], lapped, LEAST_GAP_MM / edge.lengthMm);
         lengthMm += edge.lengthMm;
         lappedMm += edge.lengthMm - lengthOf(rest, edge);
+        // An end dam is a turned-up leaf, and all of its own edges are the dam's.
+        if (!own && stated.some((e) => e.how === "end_dam" && e.openingId === openingId && edge.leaf !== undefined && e.edges.includes(edge.leaf))) {
+          damMm += lengthOf(rest, edge);
+          continue;
+        }
         bare.push(...rest.map((r) => ({ ...edge, ...partOfEdge(edge, r) })));
       }
       if (own) {
@@ -281,25 +296,27 @@ function solve(model: ModelState): BarrierSolution {
           const up = bare.find((e) => edgeFall(e).fall === "uphill");
           if (up) say("barrier-open-edge-uphill", "error", midOf(up), `${Where} is left open and faces uphill, so water running down gets behind it`, "lap the next piece over it, or seal it");
         }
-      } else if (bare.length > 0 && s.piece.controls.some((c) => c !== "thermal")) {
-        const run = bare.reduce((sum, e) => sum + e.lengthMm, 0);
-        const longest = bare.reduce((best, e) => (e.lengthMm > best.lengthMm ? e : best));
-        if (lappedMm > LEAST_GAP_MM) {
-          findings.push({ rule: "barrier-gap", severity: "error", recordId: s.piece.id, elementIds: elementsOf(s), subject, at: midOf(longest), message: `${long(run)} of ${where} is bare: the next piece covers only part of it`, hint: "lengthen the next piece, add the missing one, or state how that length ends" });
-        } else {
-          // Another layer of the same wall lies along every edge of this one. That is not a joint.
-          const touching = pieces.find((o) => o.piece.elementId !== s.piece.elementId && o.problem === undefined && !mine.some((m) => m.by === o) && nearBoxes(s, o) && edgeTouches(longest, o.bodies, CONTACT_MM).length > 0);
-          const k = `${openingId ?? ""} ${touching?.piece.id ?? ""}`;
-          const known = unsaid.get(k);
-          if (known) {
-            known.sides.push(side);
-            known.run += run;
-            if (longest.lengthMm > known.longest.lengthMm) known.longest = longest;
-          } else unsaid.set(k, { openingId, touching, sides: [side], run, longest });
+      } else if (s.piece.controls.some((c) => c !== "thermal")) {
+        // A bare length that lies against a piece nobody named is a joint nobody stated. Only what has nothing at it is open.
+        const open: NamedEdge[] = [];
+        for (const e of bare) {
+          const met = neighbours.flatMap((o) => { const at = edgeTouches(e, o.bodies, CONTACT_MM); return at.length > 0 ? [{ o, at }] : []; });
+          const rest = uncoveredStretches([[0, 1]], met.flatMap((m) => m.at), LEAST_GAP_MM / e.lengthMm);
+          open.push(...rest.map((r) => ({ ...e, ...partOfEdge(e, r) })));
+          const most = met.reduce<(typeof met)[number] | null>((best, m) => (best && lengthOf(best.at, e) >= lengthOf(m.at, e) ? best : m), null);
+          if (most && e.lengthMm - lengthOf(rest, e) > LEAST_GAP_MM) note(openingId, most.o, side, e, e.lengthMm - lengthOf(rest, e));
+        }
+        const [one, ...more] = open;
+        if (one) {
+          const run = open.reduce((sum, e) => sum + e.lengthMm, 0);
+          const longest = more.reduce((best, e) => (e.lengthMm > best.lengthMm ? e : best), one);
+          if (lappedMm > LEAST_GAP_MM) {
+            findings.push({ rule: "barrier-gap", severity: "error", recordId: s.piece.id, elementIds: elementsOf(s), subject, at: midOf(longest), message: `${long(run)} of ${where} is bare: the next piece covers only part of it`, hint: "lengthen the next piece, add the missing one, or state how that length ends" });
+          } else note(openingId, undefined, side, longest, run);
         }
       }
       const bareMm = own ? 0 : bare.reduce((sum, e) => sum + e.lengthMm, 0);
-      runs.push({ piece: s.piece.id, side, ...(openingId === undefined ? {} : { openingId }), lengthMm, lappedMm, ends: own && endedMm > 0 ? { [own.how]: endedMm } : {}, bareMm });
+      runs.push({ piece: s.piece.id, side, ...(openingId === undefined ? {} : { openingId }), lengthMm, lappedMm, ends: own && endedMm > 0 ? { [own.how]: endedMm } : damMm > 0 ? { end_dam: damMm } : {}, bareMm });
     }
     for (const { openingId, touching, sides, run, longest } of unsaid.values()) {
       const several = sides.length > 1;
@@ -316,7 +333,29 @@ function solve(model: ModelState): BarrierSolution {
   return { pieces, byId, laps: measured.map((m) => m.lap), ends: records.ends, edges: runs, order, findings, notChecked };
 }
 
-/** Under before over, and what a piece is put on before the piece. A lap folded back is its own step, once what goes under it is in. */
+/**
+ * Which of two pieces goes in first by where they are drawn, when `on` is a layer: -1 `on` first, 1 `piece` first, 0 when
+ * they don't lie one behind the other. Layers go on from the structure outward, or inward on its inner side; with no
+ * structure named, from the inside out.
+ */
+function firstByPlace(piece: PieceShape, on: PieceShape): -1 | 0 | 1 {
+  const [layer] = on.panels;
+  if (!layer) return 0;
+  const n = layer.normal, core = on.coreAt;
+  const pastCore = (p: P3) => (core ? Math.sign((p.x - core.x) * n.x + (p.y - core.y) * n.y + (p.z - core.z) * n.z) : 1);
+  // Every panel of one layer is in one plane, and two layers of one wall are cut alike.
+  const same = piece.piece.elementId === on.piece.elementId;
+  const [own] = piece.panels;
+  const sides = (same ? (own ? [own] : []) : piece.panels).flatMap((p) => (same ? [layer] : on.panels).flatMap((q) => {
+    const side = sideOfPanel(p, q);
+    // Something on the other face of the wall waits for nothing on this one.
+    return side === 0 || pastCore(p.centre) !== pastCore(q.centre) ? [] : [side * pastCore(q.centre)];
+  }));
+  const [first] = sides;
+  return first === undefined || sides.some((x) => x !== first) ? 0 : first > 0 ? -1 : 1;
+}
+
+/** Under before over, what a piece is put on before the piece, and the layers of a wall as they lie. A lap folded back is its own step, once what goes under it is in. */
 function installOrder(pieces: readonly PieceShape[], laps: readonly BarrierLap[], byId: ReadonlyMap<string, PieceShape>, findings: BarrierFinding[]): InstallStep[] {
   const label = (id: string) => byId.get(id)?.label ?? id;
   type Task = { readonly key: string; readonly pieceId: string; readonly lap?: BarrierLap; readonly after: Set<string> };
@@ -329,11 +368,25 @@ function installOrder(pieces: readonly PieceShape[], laps: readonly BarrierLap[]
     if (l.foldedBack) tasks.set(l.id, { key: l.id, pieceId: l.over, lap: l, after: new Set([l.over, l.under]) });
     else tasks.get(l.over)?.after.add(l.under);
   }
+  const wait = (later: string, first: string) => {
+    // A lap between the two says it better than where they are drawn.
+    if (later !== first && !lapped.has(`${later}\n${first}`)) tasks.get(later)?.after.add(first);
+  };
+  const byPlace = (piece: PieceShape, on: PieceShape) => {
+    const first = firstByPlace(piece, on);
+    if (first === -1) wait(piece.piece.id, on.piece.id);
+    else if (first === 1) wait(on.piece.id, piece.piece.id);
+  };
   for (const s of pieces) {
-    for (const on of s.piece.substrateId === undefined ? [] : (pieceOfElement.get(s.piece.substrateId) ?? [])) {
-      // A lap between the two says it better than what one is put on.
-      if (on !== s.piece.id && !lapped.has(`${on}\n${s.piece.id}`)) tasks.get(s.piece.id)?.after.add(on);
+    for (const id of s.piece.substrateId === undefined ? [] : (pieceOfElement.get(s.piece.substrateId) ?? [])) {
+      const on = byId.get(id);
+      if (on?.piece.layer !== undefined && on.weatherKnown) byPlace(s, on);
+      else wait(s.piece.id, id);
     }
+  }
+  for (const ids of pieceOfElement.values()) {
+    const layers = ids.flatMap((id) => { const s = byId.get(id); return s?.piece.layer !== undefined && s.weatherKnown ? [s] : []; });
+    layers.forEach((s, i) => layers.slice(i + 1).forEach((on) => byPlace(s, on)));
   }
   const height = (t: Task) => byId.get(t.pieceId)?.box?.min.z ?? 0;
   const done = new Set<string>();
@@ -366,7 +419,7 @@ function installOrder(pieces: readonly PieceShape[], laps: readonly BarrierLap[]
     const names = waiting.slice(0, 5).map((t) => label(t.pieceId)).join(", ");
     findings.push({
       rule: "barrier-install-loop", severity: "warning", recordId: first.pieceId, elementIds: elementsOf(...waiting.map((t) => byId.get(t.pieceId))), at: centreOf(byId.get(first.pieceId)),
-      message: `These laps can't be built in any order, each piece waits for the next: ${names}`, hint: "mark the lap that is closed last as foldedBack (a sheet left loose at a head)",
+      message: `These pieces can't go in in any order, each waits for the next: ${names}`, hint: "mark the lap that is closed last as foldedBack (a sheet left loose at a head), or move a piece out from behind a layer it is stated to lap",
     });
   }
   return steps;

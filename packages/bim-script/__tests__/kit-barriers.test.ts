@@ -212,6 +212,48 @@ describe("edges, gaps and what goes through", () => {
     expect(rulesOf((await run(one((ctx, piece) => barriers.end(ctx, { piece, edges: "top", end: "reglet" })))).model)).toEqual([]);
   });
 
+  it("tells a joint nobody stated from a length with nothing at it", async () => {
+    const seam = (neighbour: number) => script((ctx) => {
+      const s = site(ctx);
+      const piece = (name: string, box: { x: number; width: number; z: number; height: number; off?: number }) => barriers.piece(ctx, { element: s.strip(name, box), controls: "water", substrate: s.wall, name });
+      const sheet = piece("Sheet", { x: 60, width: 40, z: 10, height: 20 }), patch = piece("Patch", { x: 45, width: 10, z: 28, height: 10, off: 1 });
+      // Its top edge: 10 in. under the patch, and up to 30 in. against a sheet nobody has said anything about.
+      const next = piece("Next", { x: 50 + neighbour / 2, width: neighbour, z: 30, height: 20 });
+      barriers.lap(ctx, { over: patch, under: sheet });
+      barriers.end(ctx, { piece: sheet, edges: ["bottom", "start", "end"], end: "termination_bar" });
+      barred(ctx, patch, next);
+    });
+    const met = checked((await run(seam(30))).model);
+    expect(met.map((f) => [f.rule, f.severity])).toEqual([["barrier-edge-no-end", "warning"]]);
+    expect(met[0]?.message).toBe("The top edge of Sheet lies against Next, but no lap or end is stated there");
+    // A shorter neighbour leaves the rest bare, and that is still a gap with its own length.
+    const part = checked((await run(seam(20))).model);
+    expect(part.map((f) => f.rule).sort()).toEqual(["barrier-edge-no-end", "barrier-gap"]);
+    expect(part.find((f) => f.rule === "barrier-gap")?.message).toMatch(/^0'-9 [0-9/]+" of the top edge of Sheet is bare/);
+  });
+
+  it("takes every edge of a turned-up end as the end dam's, once the end dam is stated", async () => {
+    const flashing = (dam: boolean) => script((ctx) => {
+      const s = site(ctx);
+      const p = parts.part("head", { type: "Head flashing", category: "generic" });
+      p.box({ length: inch(40), width: inch(SHEET), height: inch(6) }, { id: "back" })
+        .box({ length: inch(40), width: inch(3), height: inch(SHEET) }, { y: inch(-1.5 - SHEET / 2), id: "shelf" })
+        .box({ length: inch(SHEET), width: inch(3), height: inch(1) }, { x: inch(20 - SHEET / 2), y: inch(-1.5 - SHEET / 2), id: "right" })
+        .box({ length: inch(SHEET), width: inch(3), height: inch(1) }, { x: inch(-20 + SHEET / 2), y: inch(-1.5 - SHEET / 2), id: "left" });
+      ctx.edit({ type: "save_part_types", label: "head", types: [{ typeId: "t.head", definition: p.build() }] });
+      const placed = equipment.place(ctx, { level: s.level, type: "t.head", at: { x: inch(120), y: inch(-(6 + SHEET) / 2 - SHEET / 2) }, height: inch(60), mark: "H1" }).id;
+      const piece = barriers.piece(ctx, { element: placed, controls: "water", substrate: s.wall, name: "Head flashing" });
+      const cover = barriers.piece(ctx, { element: s.strip("cover", { x: 120, width: 40, z: 62, height: 10, off: 1 }), controls: "water", substrate: s.wall, name: "Cover" });
+      barriers.lap(ctx, { over: cover, under: piece });
+      barred(ctx, cover);
+      barriers.end(ctx, { piece, edges: ["bottom", "out"], end: "drip_edge" });
+      barriers.end(ctx, { piece, edges: ["start", "end"], end: dam ? "end_dam" : "termination_bar" });
+    });
+    expect(checked((await run(flashing(true))).model)).toEqual([]);
+    // Only an end dam covers its leaf. Said any other way, the two leaves' top edges are still open.
+    expect(checked((await run(flashing(false))).model).map((f) => f.message)).toEqual([expect.stringMatching(/^0'-[56].* of the top edge of Head flashing is bare/)]);
+  });
+
   it("finds a post through the sheet until a collar that touches both is stated", async () => {
     const through = (collar: "none" | "stated" | "unstated") => script((ctx) => {
       const s = site(ctx);
@@ -295,6 +337,47 @@ describe("roofs, order and refusals", () => {
     expect(rulesOf(closed.model)).not.toContain("barrier-install-loop");
     expect(closed.report("Order")).toEqual(["Install A", "Install B", "Install C", "Lay A down over C"]);
     expect(closed.report("Order of B and C")).toEqual(["1. Install B", "2. Install C"]);
+  });
+
+  it("places a piece among the layers of its wall by where it is drawn, not after all of them", async () => {
+    const order = (inner: "gypsum" | "none") => script((ctx) => {
+      const level = building.level(ctx, { id: "L1", name: "Level 1", elevation: ft(0) });
+      const layer = (id: string, thickness: number, fn: string) => ({ material: rendering.defineMaterial(ctx, { id: `project.${id}`, name: id, color: "#888888" }), thickness: inch(thickness), function: fn });
+      const set = rendering.defineLayerSet(ctx, { id: "project.w2", name: "Wall", layers: [
+        layer("outer", SHEET, "membrane"), layer("space", 0.5, "air_gap"), layer("membrane", SHEET, "membrane"), layer("board", 6, "structure"), ...(inner === "none" ? [] : [layer("vapor", SHEET, "membrane"), layer("lining", SHEET, "finish")]),
+      ] });
+      const thick = 6.5 + SHEET * (inner === "none" ? 2 : 4);
+      const wall = building.wall(ctx, { id: "wall", level, from: { x: ft(0), y: ft(0) }, to: { x: ft(20), y: ft(0) }, height: ft(10), thickness: inch(thick) });
+      rendering.setFaceMaterials(ctx, wall, { exteriorSide: "right" });
+      rendering.setLayerSet(ctx, wall, set);
+      const p = parts.part("strip", { type: "Strip", category: "generic" });
+      p.box({ length: inch(40), width: inch(SHEET), height: inch(10) }, { id: "leaf" });
+      ctx.edit({ type: "save_part_types", label: "strip", types: [{ typeId: "t.strip", definition: p.build() }] });
+      // `deep` runs in from the outer face: in the space behind the outer sheet, or on the inside of the wall.
+      const strip = (name: string, z: number, deep: number) => barriers.piece(ctx, {
+        element: equipment.place(ctx, { level, type: "t.strip", at: { x: inch(120), y: inch(-thick / 2 + deep) }, height: inch(z), mark: name }).id, controls: "water", substrate: wall, name,
+      });
+      const layerPiece = (name: string) => barriers.piece(ctx, { element: wall, layer: `project.${name}`, controls: "water", name });
+      const outer = layerPiece("outer"), membrane = layerPiece("membrane");
+      if (inner !== "none") { layerPiece("lining"); layerPiece("vapor"); }
+      // Low is lapped over the membrane, high over low, and the outer sheet over high. Nobody laps the outer sheet and low.
+      const low = strip("low", 10, 0.4), high = strip("high", 16, 0.3);
+      strip("alone", 60, 0.4);
+      if (inner !== "none") strip("room side", 0, thick + 0.1);
+      barriers.lap(ctx, { over: low, under: membrane });
+      barriers.lap(ctx, { over: high, under: low });
+      barriers.lap(ctx, { over: outer, under: high });
+      ctx.report("Order", barriers.review(ctx).order.map((o) => o.text.replace("Install ", "")));
+    });
+    const plain = await run(order("none"));
+    expect(rulesOf(plain.model)).not.toContain("barrier-install-loop");
+    // `alone` has no lap at all, and still goes on the membrane and under the outer sheet.
+    expect(plain.report("Order")).toEqual(["membrane", "low", "high", "alone", "outer"]);
+    const both = (await run(order("gypsum"))).report("Order") as string[];
+    expect(both).toHaveLength(8);
+    // On the inner side the order runs inward from the structure, and neither side waits for the other.
+    expect(["vapor", "lining", "room side"].map((n) => both.indexOf(n))).toEqual([...["vapor", "lining", "room side"].map((n) => both.indexOf(n))].sort((x, y) => x - y));
+    expect(both.filter((n) => ["membrane", "low", "high", "alone", "outer"].includes(n))).toEqual(["membrane", "low", "high", "alone", "outer"]);
   });
 
   it("refuses a length with no source, an unknown option, a layer on a part and the same lap twice", async () => {
