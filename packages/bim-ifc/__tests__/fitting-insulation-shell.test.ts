@@ -7,7 +7,7 @@
  * line for all of them.
  */
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
-import { asElementId, fittingInsulationShell, TAP_ON_WRAPPED_TRUNK_REASON, type BimElement, type RunFitting, type RunSegment, type RunSize } from "@permitzip/bim-kernel";
+import { asElementId, fittingInsulationShell, hostedPoints, TAP_ON_WRAPPED_TRUNK_REASON, type BimElement, type RunFitting, type RunSegment, type RunSize } from "@permitzip/bim-kernel";
 import { danglingReferences, exportIfc, readStep, type ReadEntity } from "../src";
 import { ofType, ref, refs, text } from "./a13a-ifc-support";
 import { PROJECT_ID, syntheticModel, TIME_STAMP } from "./c5i-model";
@@ -130,7 +130,7 @@ it("writes a smooth elbow's shell as before and gives no warning for it", () => 
 it("on the Showcase, writes a shell for each smooth elbow and G-939's bare-trunk tap, and names every other insulated fitting and why", () => {
   const model = createShowcaseDemoModel("showcase-fitting-insulation");
   const out = exportIfc({ model, project: PROJECT, timeStamp: TIME_STAMP });
-  const { file, lookup, faceSet } = examine(out);
+  const { file, lookup, faceSet, get } = examine(out);
   const fittings = Object.values(model.elements).filter((f): f is RunFitting => f.kind === "run_fitting" && f.insulation !== undefined);
   const shells: string[] = [];
   const reasons = new Map<string, string>();
@@ -147,12 +147,18 @@ it("on the Showcase, writes a shell for each smooth elbow and G-939's bare-trunk
       reasons.set(f.id, shell?.reason ?? "");
     }
   }
-  // Every smooth radius elbow gets its tube; the one conical tap on a bare flat face gets its shell.
+  // Every smooth radius elbow gets its tube; the conical taps include liners whose rims fit exactly.
   expect(new Set(shells)).toEqual(new Set(["radius_elbow:duct.elbow.radius", "conical_tap:duct.tap.conical"]));
-  expect(shells.filter((s) => s.startsWith("conical_tap"))).toHaveLength(1);
+  expect(shells.filter((s) => s.startsWith("conical_tap"))).toHaveLength(5);
+  // From the trunk centreline, deduct its 12 inch half-width and the cone and collar depth.
+  const branch = lookup("g939-bare-t-s1").cover;
+  const rep = get(refs(get(ref(branch, 6)), 2)[0] ?? -1);
+  const extrusion = get(refs(rep, 3)[0] ?? -1);
+  expect(extrusion.type).toBe("IFCEXTRUDEDAREASOLID");
+  expect(extrusion.args[3]).toMatchObject({ kind: "number", value: expect.closeTo(6 * 304.8 - 12 * 25.4 - 101.6, 4) });
   expect(fittings.filter((f) => f.family === "duct.elbow.radius").every((f) => fittingInsulationShell(model.elements, f)?.shape === "radius_elbow")).toBe(true);
-  // The studio's flex takeoffs are wider than their lined trunk's side face can seat with the layer on; the G-939 tap on a wrapped trunk names the wrap.
-  for (const id of ["hvac-flex-studio-f1", "hvac-flex-1-f1", "hvac-flex-2-f1", "hvac-flex-3-f1"]) expect(reasons.get(id)).toBe("the insulated mouth would overhang its trunk's flat face");
+  // A 10 inch mouth with an inward liner seats exactly on a 10 inch face.
+  for (const id of ["hvac-flex-studio-f1", "hvac-flex-1-f1", "hvac-flex-2-f1", "hvac-flex-3-f1"]) expect(reasons.has(id)).toBe(false);
   expect([...reasons.values()]).toContain(TAP_ON_WRAPPED_TRUNK_REASON);
   expect([...reasons.values()]).toContain("only a smooth radius elbow or a conical tap gets an insulation shell so far");
   expect(out.report.warnings.some((w) => w.includes("a shape around a fitting"))).toBe(false);
@@ -217,6 +223,17 @@ it.each([
   expect(Math.abs(point(1, !unaffected)[axis] - (originalMouth + 71.12 + (delta - delta * Math.hypot(1, m)) / m))).toBeLessThan(0.01);
   expect(rad(point(2, !unaffected))).toBeCloseTo(101.6 + delta, 2);
   expect(rad(point(2, unaffected))).toBeCloseTo(101.6, 2);
+});
+
+it("accepts a rotated side tap at the rounded authored face and rejects a displaced mouth", () => {
+  const { host, fitting } = tapFixture("diagonal", "wrap", 25.4, false);
+  const diagonal = { ...host, start: { x: 0, y: 0, z: 2500 }, end: { x: 2000, y: 2000, z: 2500 } };
+  const { onAxis, branch, outward } = hostedPoints(diagonal, 1000, 1);
+  const shell = (offset: number) => fittingInsulationShell({ [diagonal.id]: diagonal }, {
+    ...fitting, position: onAxis, ports: fitting.ports.map((p) => ({ ...p, direction: outward, position: { ...branch, x: branch.x + offset } })),
+  });
+  expect(shell(0)?.shape).toBe("conical_tap");
+  expect(shell(1)?.shape).toBeNull();
 });
 
 it("holds an exact conical loft when the host surface, opening or insulation cannot support it", () => {

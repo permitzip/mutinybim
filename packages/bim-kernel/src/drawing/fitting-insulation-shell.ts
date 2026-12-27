@@ -172,8 +172,10 @@ function tapMouthIssue(trunk: RunSegment, fitting: RunFitting, center: RunPoint,
   const relative = sub3(center, trunk.start);
   const at = dot3(relative, u);
   // Keep the entire mouth on the flat face and the shell strictly outward of its plane.
-  if (Math.abs(dot3(relative, outward) - depth) > EPS_MM) return "the tap's mouth is not on its trunk's face";
-  if (Math.abs(dot3(relative, across)) + radius > halfFace - EPS_MM || at - radius < EPS_MM || at + radius > length - EPS_MM) {
+  // hostedPoints rounds both the station and the face to 0.001 mm in model coordinates.
+  const faceTolerance = 0.002;
+  if (Math.abs(dot3(relative, outward) - depth) > faceTolerance) return "the tap's mouth is not on its trunk's face";
+  if (Math.abs(dot3(relative, across)) + radius > halfFace + EPS_MM || at - radius < -EPS_MM || at + radius > length + EPS_MM) {
     return "the insulated mouth would overhang its trunk's flat face";
   }
   return null;

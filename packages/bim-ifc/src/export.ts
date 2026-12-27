@@ -1602,18 +1602,12 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
     if (!fittingShells.has(el.id)) fittingShells.set(el.id, fittingInsulationShell(els, el));
     return fittingShells.get(el.id) ?? null;
   };
-  const elbowLayer = (el: RunFitting) => {
-    if (el.fittingType !== "elbow" || !el.insulation || !el.family) return null;
-    const shell = fittingShell(el);
-    return shell?.shape === "radius_elbow" ? shell.mesh : null;
-  };
-  // End the straight covering at each modeled elbow face so their material
-  // is counted only once. The duct's stored routing nodes stay unchanged.
+  // Trim only where the fitting has a shell of its own, including conical tap outlets.
   const coveringBounds = (seg: RunSegment) => {
     const link = (end: "start" | "end") => {
       const port = seg.links[end];
       const other = port && els[port.elementId];
-      return other?.kind === "run_fitting" && elbowLayer(other) ? port : undefined;
+      return other?.kind === "run_fitting" && fittingShell(other)?.mesh ? port : undefined;
     };
     const start = link("start");
     const end = link("end");
