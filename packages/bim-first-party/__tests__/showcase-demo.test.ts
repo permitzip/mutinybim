@@ -17,6 +17,7 @@ import { MEMBER_COPY_IDS, MEMBER_MOVE_IDS } from "../src/seed/showcase-member-mo
 import { LINKED_ADVICE_SHOWCASE_SHEET, LINKED_ADVICE_SHOWCASE_TABLE, showcaseLinkedAdviceRows } from "../src/seed/showcase-linked-properties-advice";
 import { IFC_CHOSEN_SHOWCASE_PLAN, IFC_CHOSEN_SHOWCASE_SHEET, IFC_CHOSEN_SHOWCASE_TABLE, showcaseIfcChosenRows } from "../src/seed/showcase-ifc-chosen";
 import { BEAM_END_STRETCH_IDS } from "../src/seed/showcase-beam-end-stretch";
+import { RECORDED_IFC_RECORD_EVIDENCE } from "../src/seed/showcase-ifc-record-evidence.recorded";
 import { ANCHORAGE_PLATE_IDS, ANCHORAGE_SUPPORT_IDS } from "../src/seed/showcase-anchorage";
 import { COLUMN_RESECTION_IDS } from "../src/seed/showcase-column-resection";
 import { OWN_SECTION_IDS } from "../src/seed/showcase-own-sections";
@@ -1501,7 +1502,9 @@ describe("createShowcaseDemoModel", () => {
       "G-926",
       "G-927",
       "G-928",
+      "G-930",
       "G-931",
+      "G-935",
       "G-937",
       "G-940",
       "G-945",
@@ -1646,6 +1649,7 @@ describe("createShowcaseDemoModel", () => {
       "S-623",
       "S-624",
       "S-625",
+      "S-626",
       "S-628",
       "S-631",
       "S-632",
@@ -2066,6 +2070,14 @@ describe("createShowcaseDemoModel", () => {
         // Three small imported meshes in a plan and a section, their table and the note: a sparse sheet.
         expect(scene.primitives.length).toBeGreaterThan(50);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("MESH FILE");
+      } else if (sh.number === "G-930") {
+        // One small table of what a recorded IFC export reported for four chosen records, with the wall's GlobalId, plus the note.
+        expect(scene.primitives.length).toBeGreaterThanOrEqual(40);
+        const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        expect(text).toContain("RECORD_EVIDENCE STATE");
+        const wall = RECORDED_IFC_RECORD_EVIDENCE.rows[0];
+        expect(wall?.state === "checked" && text.includes(wall.globalId)).toBe(true);
+        expect(text).toContain(`at revision ${RECORDED_IFC_RECORD_EVIDENCE.revision}, project ${RECORDED_IFC_RECORD_EVIDENCE.project.id}`);
       } else if (sh.number === "G-931") {
         // One table of the partitions' face area, waste and boards, plus the note: no drawn views.
         expect(scene.primitives.length).toBeGreaterThan(50);
@@ -2291,6 +2303,13 @@ describe("createShowcaseDemoModel", () => {
         expect(labels).toEqual(expect.arrayContaining(["SF-6", "40 x 2 in. orifices at 4, 6 and 8 o'clock", "0.48 in. w.c.", "10 assumed, not confirmed", "GRAND TOTAL"]));
         expect(scene.primitives.filter((p) => p.kind === "circle").length).toBeGreaterThanOrEqual(40);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-m406-fabric-duct")).toBe(true);
+      } else if (sh.number === "G-935") {
+        // A note and one table: the quantity change between two issues, quantities only.
+        const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        expect(printed).toContain("QUANTITY CHANGE SUMMARY");
+        expect(printed).toContain("reinforced concrete pipe");
+        expect(printed).not.toContain("pipe pipe");
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "E-207") {
         // A conduit drawn round a column, and the table of routes it was picked from.
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
