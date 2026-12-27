@@ -3,7 +3,7 @@ import { beamSizeComponents, elementsOfKind, kindsWrittenSince, memberSectionOut
 import { elementPlacementOf, elementTypeValue } from "@permitzip/bim-pack/runtime";
 import type { BimElement, ElementId, ModelState, PartInstance, PartTypeElement, Vec2 } from "@permitzip/bim-kernel/types";
 import { fromCanonical, qty, STANDARD_GRAVITY, to, type Quantity } from "@permitzip/bim-units";
-import { memberSectionNamed, sectionById, steelSectionNamed, type MemberSection, type SteelSection } from "./sections";
+import { isPrecastSection, memberSectionNamed, sectionById, steelSectionNamed, type MemberSection, type SteelSection } from "./sections";
 import { withFlangeWidth } from "./sections-precast";
 import { SECTION_DEFINITION_KEY } from "./sections-stated";
 
@@ -226,7 +226,7 @@ export function beamBodyOf(elements: Elements, b: Extract<BimElement, { kind: "b
   const section = memberSectionOutline(b) ? null : memberSectionOf(elements, b);
   return {
     id: b.id, start: b.start, end: b.end, startZMm: z0 + p.startOffsetMm, endZMm: z0 + p.endOffsetMm, depthMm,
-    widthMm: section ? to(section.flangeWidth, "mm") : (beamSizeComponents(elements, b).widthMm ?? null),
+    widthMm: section ? to(isPrecastSection(section) ? section.width : section.flangeWidth, "mm") : (beamSizeComponents(elements, b).widthMm ?? null),
     dropMm: depthMm === null ? null : p.vertical === "bottom" ? 0 : p.vertical === "center" ? depthMm / 2 : depthMm,
   };
 }

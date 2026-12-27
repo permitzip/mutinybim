@@ -4,11 +4,11 @@
  * Wood framing: what carries a rafter on a stud wall's plates, and a brace cut between two trusses. The gravity load
  * path and the bearing checks must give one answer, and a member that truly stops short is still an error.
  */
+import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { structuralLoadPath } from "@permitzip/bim-pack-structural";
 import { building, checks, defineScript, equipment, parts, runScript, sliceModel, units, type ClashReport, type ScriptContext } from "@permitzip/bim-script";
 import { serverProtocol } from "@permitzip/bim-sync";
-import { installFirstPartyAddOns } from "../src";
 
 installFirstPartyAddOns();
 const { ft, in: inch } = units;
@@ -153,6 +153,15 @@ describe("a beam framed into a deeper girder over a column", () => {
       building.beam(ctx, { level: l.l2, from: { x: inch(0), y: inch(0) }, to: { x: inch(0), y: inch(120) }, width: inch(3.5), depth: inch(9.5), mark: "BM-1", values: wood });
     });
     expect(carriedBy("BM-1")).toBe("PO-1");
+  });
+
+  it.each([[10, "PO-1"], [40, null]] as const)("goes by a precast girder's own width: an end %s in. from its centerline", async (y, column) => {
+    const { carriedBy } = await frame((ctx, l) => {
+      building.column(ctx, { level: l.l1, at: { x: inch(0), y: inch(0) }, width: inch(12), depth: inch(12), height: inch(PLATE_TOP - 24), columnMaterial: "concrete", mark: "PO-1" });
+      building.beam(ctx, { level: l.l2, from: { x: inch(-60), y: inch(0) }, to: { x: inch(60), y: inch(0) }, section: "RB36/24", mark: "GI-1" });
+      building.beam(ctx, { level: l.l2, from: { x: inch(0), y: inch(y) }, to: { x: inch(0), y: inch(y + 120) }, width: inch(3.5), depth: inch(9.5), mark: "BM-1", values: wood });
+    });
+    expect(carriedBy("BM-1")).toBe(column);
   });
 
   it("is found through a stack of thirty beams crossing at one point, each a little deeper than the last", async () => {
