@@ -2,7 +2,7 @@ import { riserLevels } from "@permitzip/bim-kernel";
 import type { DiagramGraphLayoutInput, DiagramGraphLayoutResult, DiagramLayoutRow, RiserLevel } from "@permitzip/bim-kernel";
 import type { PackRefusal } from "@permitzip/bim-kernel/packs";
 import { filterRiserLevels } from "./crossing-breaks";
-import { ISOMETRIC_AZIMUTHS, layoutPipingIsometric, type IsometricAzimuth, type IsometricOptions } from "./isometric-layout";
+import { layoutPipingIsometric, type IsometricOptions } from "./isometric-layout";
 import { layoutPipingRiser, type PipingLayout } from "./piping-layout";
 
 /**
@@ -39,28 +39,20 @@ function riserOptionsOf(input: DiagramGraphLayoutInput) {
   };
 }
 
-type IsometricDiagramHints = DiagramGraphLayoutInput["hints"] & {
-  readonly azimuth?: IsometricAzimuth;
-  readonly showFloorDatums?: boolean;
-};
-
 function isometricOptionsOf(input: DiagramGraphLayoutInput): IsometricOptions {
-  const hints = input.hints as IsometricDiagramHints;
-  const az = hints.azimuth && (ISOMETRIC_AZIMUTHS as readonly string[]).includes(hints.azimuth) ? hints.azimuth : undefined;
-  const showFloorDatums = hints.showFloorDatums === true;
+  const { azimuth, showFloorDatums } = input.hints;
   return {
     ...labelsOf(input),
-    ...(az ? { azimuth: az } : {}),
+    ...(azimuth ? { azimuth } : {}),
     ...(input.units ? { units: input.units } : {}),
-    ...(showFloorDatums ? { levels: riserLevels(input.elements), showFloorDatums: true } : {}),
+    ...(showFloorDatums ? { levels: filteredRiserLevelsOf(input), showFloorDatums: true } : {}),
     ...(input.hints.maxWidthMm !== undefined ? { maxWidthMm: input.hints.maxWidthMm } : {}),
   };
 }
 
 function filteredRiserLevelsOf(input: DiagramGraphLayoutInput): RiserLevel[] {
   const all = riserLevels(input.elements);
-  const hints = input.hints as DiagramGraphLayoutInput["hints"] & { readonly showCeilingLevels?: boolean };
-  if (hints.showCeilingLevels === true) return all;
+  if (input.hints.showCeilingLevels === true) return all;
   const nonStoryIds = new Set<string>();
   for (const el of Object.values(input.elements)) {
     if (el.kind === "level" && el.buildingStory === false && !/\broof\b/i.test(el.name)) {
