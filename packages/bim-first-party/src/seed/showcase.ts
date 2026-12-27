@@ -339,6 +339,7 @@ import { showcaseLoadReportSheet } from "./showcase-load-report";
 import { showcaseHeatingDutyNote } from "./showcase-heating-duty";
 import { showcaseTypeChangeImpactNote } from "./showcase-type-change-impact";
 import { showcaseVersionDeltaSheet } from "./showcase-version-delta";
+import { showcaseStageMembershipSheet } from "./showcase-stage-membership";
 import { showcaseHvacZonesSheet } from "./showcase-hvac-zones";
 import { showcaseEnergyCodeEdits, showcaseEnergyCodeSheet } from "./showcase-energy-code";
 import { showcaseHiddenServicesSheet } from "./showcase-hidden-services";
@@ -10243,6 +10244,9 @@ function buildShowcase(modelId: string): ModelState {
   // that works the lines again from the storm elements each time the sheet draws, with the measure cost.versionDelta
   // reads between saved versions; quantities only.
   m = runCmds(m, showcaseVersionDeltaSheet());
+  // G-995: the construction stage of four E&SC elements, a live block read again each time the sheet draws; the
+  // Versions panel and schedule.stageAt read the same rows at a saved revision.
+  m = runCmds(m, showcaseStageMembershipSheet());
   // M-304: the finished envelope checked against IECC 2021 C402 as a Group R building in climate zone 1A (an alternate).
   m = runCmds(m, showcaseEnvelopeCodeSheet(m, ARCH_HIDE_MEP, { min: pt(-2 * FT, -2 * FT), max: pt(W_ALL + 2 * FT, D_ALL + 2 * FT) }));
   // Model the ceiling return over room 103 before the M-309 and M-305 energy snapshots.

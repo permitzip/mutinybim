@@ -2945,7 +2945,7 @@ export type LinkCadUnderlaySpec = {
   readonly modelAt?: { readonly x: Measure; readonly y: Measure };
   /** Rotation in the host plane (degrees counter-clockwise). */
   readonly rotationDeg?: number;
-  /** Bind this underlay to one specific view id/name only (Revit "Current view only"). Omitted = visible in 3D and all matching views. */
+  /** Bind this underlay to one specific view id/name only (Revit "Current view only"). Omitted = visible in 3D (not in a Realistic view) and all matching views. */
   readonly viewOnly?: string;
   /** Draw behind model elements (`"background"`, default) or over them (`"foreground"`). */
   readonly displayMode?: UnderlayDisplayMode;

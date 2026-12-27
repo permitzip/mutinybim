@@ -3341,6 +3341,50 @@ export default defineScript({
 });
 ```
 
+## Condensate drain schematic with a trap and an indirect waste receptor
+
+Plans a cooling unit, a trap and a receptor. Shows only the logical condensate links in a live HVAC schematic. Leaves pipe routing, slope, trap dimensions and the physical air gap to the piping design.
+
+Run it: `npm run example -- condensate-schematic`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/condensate-schematic.ts`](../../packages/bim-script/examples/condensate-schematic.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Logical drainage only. The receptor's inlet represents the receiving side of an indirect discharge. */
+import { building, defineScript, documents, mechanical, parts, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "route",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Plan the condensate path from a cooling unit through a trap to an indirect waste receptor." });
+    const mm = units.mm;
+    building.level(ctx, { name: "Drainage example", elevation: mm(0) });
+    const pipe = { domain: "pipe", systemKind: "condensate", diameter: units.in(1), shape: "round" } as const;
+    for (const [partId, name, mark] of [
+      ["cd-unit", "Cooling unit", "CU-1"], ["cd-trap", "Condensate trap", "TRAP-1"], ["cd-receptor", "Indirect waste receptor", "IW-1"],
+    ] as const) {
+      const part = parts.part(name, { type: "Example", category: partId === "cd-unit" ? "mechanical_equipment" : partId === "cd-trap" ? "pipe_accessory" : "plumbing_fixture" });
+      part.box({ length: mm(450), width: mm(400), height: mm(400) });
+      if (partId === "cd-unit") {
+        part.connector("left", { id: "air", label: "Air", domain: "duct", systemKind: "return_air", diameter: mm(250), shape: "round", flowDirection: "in" });
+      } else {
+        part.connector("left", { ...pipe, id: "in", label: "In", flowDirection: "in" });
+      }
+      if (partId !== "cd-receptor") part.connector("right", { ...pipe, id: "drain", label: "Drain", flowDirection: "out" });
+      ctx.edit({ type: "plan_part", partId, typeId: "example." + partId, partType: part.build(), mark });
+    }
+    mechanical.linkSystems(ctx, { id: "cd-pan-link", sourceId: "cd-unit", sourcePort: "drain", members: [{ elementId: "cd-trap", connector: "in" }],
+      design: { kind: "flow", pipeSize: "1 in" } });
+    mechanical.linkSystems(ctx, { id: "cd-trap-link", sourceId: "cd-trap", sourcePort: "drain", members: [{ elementId: "cd-receptor", connector: "in" }],
+      design: { kind: "flow", service: "condensate", label: "Indirect discharge", dashed: true } });
+    const view = mechanical.createSchematicView(ctx, { id: "cd-view", kind: "hvac_system_schematic", systemScope: "condensate", name: "Cooling unit condensate" });
+    ctx.report("Condensate schematic", documents.printedSize(ctx, view.viewId));
+    ctx.label("Plan a condensate drain and draw the logical connections");
+  },
+});
+```
+
 ## Connect a water outlet on equipment with air ducts
 
 Plans a heater and coil and connects their heating water ports with mechanical.linkSystems. The link is logical and makes no pipe runs.
@@ -20223,6 +20267,79 @@ export default defineScript({
       lines: change.lines.map((line) => ({ change: line.label, elements: (line.contributors ?? []).map((c) => c.elementId) })),
       digest: change.digest,
     });
+  },
+});
+```
+
+## Construction stage of elements at saved versions
+
+Reads which construction stage four Showcase E&SC elements were in at the saved versions named Stage plan A and Stage plan B with schedule.stageAt: per element assigned (with the stage's name, order and planned dates as saved then), unassigned, absent or unread, and which elements changed stage. Reads the same rows for the model now with schedule.stageNow and places them on a new sheet G-996 as a live block (schedule.stageBlock, documents.placeCalcBlock). Reports why when the model server keeps no saved versions. Never restores a version.
+
+Run it: `npm run example -- stage-at`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/stage-at.ts`](../../packages/bim-script/examples/stage-at.ts).
+
+```ts
+/**
+ * Which construction stage some elements were in at two saved versions (#2350).
+ *
+ * Save a version named "Stage plan A" in the Versions panel, move an element
+ * to another stage, then save "Stage plan B". This script reads the stage of
+ * the Showcase's four E&SC elements at both versions with schedule.stageAt:
+ * the host reads only those elements, and the stages they store, from the
+ * model's history before the script runs. Each row says assigned (with the
+ * stage as it was saved then), unassigned, absent (not in the model then) or
+ * unread. It lists the elements whose stage differs between the two.
+ *
+ * It also reads the same rows for the model as it stands (schedule.stageNow)
+ * and puts them on a new sheet G-996 as a live block (schedule.stageBlock with
+ * documents.placeCalcBlock), which reads the stages again each time the sheet
+ * draws. It never restores a version.
+ *
+ * On a model server without saved versions (or before both are saved) the
+ * script says why, in words, and still places the live block.
+ *
+ * Run it: npm run example -- stage-at --showcase
+ */
+import { defineScript, documents, schedule, units } from "@permitzip/bim-script";
+
+const ELEMENTS = ["esc-lod-1", "esc-ce-1", "esc-ps-1", "fl-esc-sf-south"];
+const VERSIONS = ["Stage plan A", "Stage plan B"];
+
+export default defineScript({
+  kind: "layout",
+  // Reads are plain values (the host reads them before the script runs): the same ids and versions as above.
+  reads: {
+    ids: ["esc-lod-1", "esc-ce-1", "esc-ps-1", "fl-esc-sf-south"],
+    kinds: ["sheet", "construction_stage"],
+    stageAt: { ids: ["esc-lod-1", "esc-ce-1", "esc-ps-1", "fl-esc-sf-south"], at: ["Stage plan A", "Stage plan B"] },
+  },
+  notes: { publicNote: "Read which construction stage four elements were in at two saved versions, and place a live stage table." },
+  parameters: {},
+  run(ctx) {
+    const stageWords = (row: { state: string; stageId?: string; stage?: { name: string } | null }) =>
+      row.state === "assigned" ? (row.stage?.name ?? `${row.stageId} (stage record unreadable)`) : row.state;
+    try {
+      const [a, b] = VERSIONS.map((at) => schedule.stageAt(ctx, { at }));
+      const before = new Map(a!.rows.map((r) => [r.id, r] as const));
+      const changed = b!.rows.filter((r) => {
+        const was = before.get(r.id);
+        return !was || was.state !== r.state || (was.state === "assigned" && r.state === "assigned" && was.stageId !== r.stageId);
+      });
+      ctx.report("Saved stages", {
+        read: true,
+        versions: [a!, b!].map((v) => `${v.name ?? v.at} (revision ${v.revision})`),
+        rows: b!.rows.map((r) => ({ element: r.id, [VERSIONS[0]!]: stageWords(before.get(r.id) ?? { state: "unread" }), [VERSIONS[1]!]: stageWords(r) })),
+        changedStage: changed.map((r) => r.id),
+        notAssessed: b!.notAssessed,
+      });
+    } catch (err) {
+      ctx.report("Saved stages", { read: false, reason: err instanceof Error ? err.message : String(err) });
+    }
+    const now = schedule.stageNow(ctx, ELEMENTS);
+    ctx.report("Stages now", now.rows.map((r) => ({ element: r.id, stage: stageWords(r) })));
+    const block = schedule.stageBlock(ELEMENTS);
+    const sheet = documents.sheet(ctx, { number: "G-996", name: "CONSTRUCTION STAGE (LIVE)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(19), y: units.mm(40) }, { title: "CONSTRUCTION STAGE OF FOUR SITE ELEMENTS", options: block.options, textSize: units.mm(2.6) });
+    ctx.label("Read saved construction stages and placed a live stage table on G-996");
   },
 });
 ```

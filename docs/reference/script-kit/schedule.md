@@ -21,6 +21,9 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`schedule.shiftStage`](#scheduleshiftstage): Shift a construction stage by deltaDays (optionally cascading across downstream FS/SS/FF/SF dependents and shifting split work segments).
 - [`schedule.analyzeGantt`](#scheduleanalyzegantt): Run the kernel Critical Path Method (CPM) engine on the working model: computes critical path, total/free float, WBS parent Design Phase summary rollups, baseline slippage, unscheduled stages, dependency violations, and cycle checks. `dataDate` is the option, else 35% through the planned span, else null with `dataDateSource: "none"`; the kit never reads the clock.
 - [`schedule.previewCascadeShift`](#schedulepreviewcascadeshift): Read-only preview of how shifting one stage by deltaDays cascades across downstream FS/SS/FF/SF dependents.
+- [`schedule.stageAt`](#schedulestageat): Which construction stage some elements were in at one saved revision of this model, without restoring it.
+- [`schedule.stageNow`](#schedulestagenow): The same rows as schedule.stageAt for the model as it stands: the stage each named element stores now, with the stage's name, order and planned dates from its record.
+- [`schedule.stageBlock`](#schedulestageblock): A live construction stage table for a sheet: pass template and options to documents.placeCalcBlock.
 
 ## schedule.assetRegister
 
@@ -804,6 +807,249 @@ export default defineScript({
     const first = schedule.stages(ctx).find((s) => s.plannedStart);
     const preview = first ? schedule.previewCascadeShift(ctx, first.id, 14) : { rootStageId: "", requestedDeltaDays: 14, updates: [] };
     ctx.report("Cascade preview", preview.updates.length);
+  },
+});
+```
+
+</details>
+
+## schedule.stageAt
+
+Which construction stage some elements were in at one saved revision of this model, without restoring it. Declare reads: { stageAt: { ids, at } } with the element ids and each revision as a saved version's id or exact name from the Versions panel, or a revision number (at most 10); the host reads only those elements, and the stages they store, from the model's history before the script runs. Pass at (one declared revision) and optionally ids (some declared ids). Each row is assigned (stageId, and stage: its name, order and planned start and finish as saved then, or null when that stage record can't be read), unassigned, absent (the element didn't exist then) or unread. The first 40 ids are read; the rest come back in notAssessed. Refuses an undeclared revision or id, an unknown or ambiguous version name, another model's version and a revision not saved yet, in words. Compare two calls to list elements that changed stage.
+
+```ts
+stageAt(ctx: ScriptContext, spec: StageAtSpec): StageAtResult
+```
+
+Topics: schedule, 4d, construction stage, saved version, versions, revision, stage history, stage changed, playback, what changed, as saved
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * Which construction stage some elements were in at two saved versions (#2350).
+ *
+ * Save a version named "Stage plan A" in the Versions panel, move an element
+ * to another stage, then save "Stage plan B". This script reads the stage of
+ * the Showcase's four E&SC elements at both versions with schedule.stageAt:
+ * the host reads only those elements, and the stages they store, from the
+ * model's history before the script runs. Each row says assigned (with the
+ * stage as it was saved then), unassigned, absent (not in the model then) or
+ * unread. It lists the elements whose stage differs between the two.
+ *
+ * It also reads the same rows for the model as it stands (schedule.stageNow)
+ * and puts them on a new sheet G-996 as a live block (schedule.stageBlock with
+ * documents.placeCalcBlock), which reads the stages again each time the sheet
+ * draws. It never restores a version.
+ *
+ * On a model server without saved versions (or before both are saved) the
+ * script says why, in words, and still places the live block.
+ *
+ * Run it: npm run example -- stage-at --showcase
+ */
+import { defineScript, documents, schedule, units } from "@permitzip/bim-script";
+
+const ELEMENTS = ["esc-lod-1", "esc-ce-1", "esc-ps-1", "fl-esc-sf-south"];
+const VERSIONS = ["Stage plan A", "Stage plan B"];
+
+export default defineScript({
+  kind: "layout",
+  // Reads are plain values (the host reads them before the script runs): the same ids and versions as above.
+  reads: {
+    ids: ["esc-lod-1", "esc-ce-1", "esc-ps-1", "fl-esc-sf-south"],
+    kinds: ["sheet", "construction_stage"],
+    stageAt: { ids: ["esc-lod-1", "esc-ce-1", "esc-ps-1", "fl-esc-sf-south"], at: ["Stage plan A", "Stage plan B"] },
+  },
+  notes: { publicNote: "Read which construction stage four elements were in at two saved versions, and place a live stage table." },
+  parameters: {},
+  run(ctx) {
+    const stageWords = (row: { state: string; stageId?: string; stage?: { name: string } | null }) =>
+      row.state === "assigned" ? (row.stage?.name ?? `${row.stageId} (stage record unreadable)`) : row.state;
+    try {
+      const [a, b] = VERSIONS.map((at) => schedule.stageAt(ctx, { at }));
+      const before = new Map(a!.rows.map((r) => [r.id, r] as const));
+      const changed = b!.rows.filter((r) => {
+        const was = before.get(r.id);
+        return !was || was.state !== r.state || (was.state === "assigned" && r.state === "assigned" && was.stageId !== r.stageId);
+      });
+      ctx.report("Saved stages", {
+        read: true,
+        versions: [a!, b!].map((v) => `${v.name ?? v.at} (revision ${v.revision})`),
+        rows: b!.rows.map((r) => ({ element: r.id, [VERSIONS[0]!]: stageWords(before.get(r.id) ?? { state: "unread" }), [VERSIONS[1]!]: stageWords(r) })),
+        changedStage: changed.map((r) => r.id),
+        notAssessed: b!.notAssessed,
+      });
+    } catch (err) {
+      ctx.report("Saved stages", { read: false, reason: err instanceof Error ? err.message : String(err) });
+    }
+    const now = schedule.stageNow(ctx, ELEMENTS);
+    ctx.report("Stages now", now.rows.map((r) => ({ element: r.id, stage: stageWords(r) })));
+    const block = schedule.stageBlock(ELEMENTS);
+    const sheet = documents.sheet(ctx, { number: "G-996", name: "CONSTRUCTION STAGE (LIVE)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(19), y: units.mm(40) }, { title: "CONSTRUCTION STAGE OF FOUR SITE ELEMENTS", options: block.options, textSize: units.mm(2.6) });
+    ctx.label("Read saved construction stages and placed a live stage table on G-996");
+  },
+});
+```
+
+</details>
+
+## schedule.stageNow
+
+The same rows as schedule.stageAt for the model as it stands: the stage each named element stores now, with the stage's name, order and planned dates from its record. The first 40 ids are read; the rest come back in notAssessed. An element the model doesn't hold reads absent when the run read the whole model, otherwise unread. Reads only.
+
+```ts
+stageNow(ctx: ScriptContext, ids: readonly string[]): StageNowResult
+```
+
+Topics: schedule, 4d, construction stage, stage of element, which stage, stage membership
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * Which construction stage some elements were in at two saved versions (#2350).
+ *
+ * Save a version named "Stage plan A" in the Versions panel, move an element
+ * to another stage, then save "Stage plan B". This script reads the stage of
+ * the Showcase's four E&SC elements at both versions with schedule.stageAt:
+ * the host reads only those elements, and the stages they store, from the
+ * model's history before the script runs. Each row says assigned (with the
+ * stage as it was saved then), unassigned, absent (not in the model then) or
+ * unread. It lists the elements whose stage differs between the two.
+ *
+ * It also reads the same rows for the model as it stands (schedule.stageNow)
+ * and puts them on a new sheet G-996 as a live block (schedule.stageBlock with
+ * documents.placeCalcBlock), which reads the stages again each time the sheet
+ * draws. It never restores a version.
+ *
+ * On a model server without saved versions (or before both are saved) the
+ * script says why, in words, and still places the live block.
+ *
+ * Run it: npm run example -- stage-at --showcase
+ */
+import { defineScript, documents, schedule, units } from "@permitzip/bim-script";
+
+const ELEMENTS = ["esc-lod-1", "esc-ce-1", "esc-ps-1", "fl-esc-sf-south"];
+const VERSIONS = ["Stage plan A", "Stage plan B"];
+
+export default defineScript({
+  kind: "layout",
+  // Reads are plain values (the host reads them before the script runs): the same ids and versions as above.
+  reads: {
+    ids: ["esc-lod-1", "esc-ce-1", "esc-ps-1", "fl-esc-sf-south"],
+    kinds: ["sheet", "construction_stage"],
+    stageAt: { ids: ["esc-lod-1", "esc-ce-1", "esc-ps-1", "fl-esc-sf-south"], at: ["Stage plan A", "Stage plan B"] },
+  },
+  notes: { publicNote: "Read which construction stage four elements were in at two saved versions, and place a live stage table." },
+  parameters: {},
+  run(ctx) {
+    const stageWords = (row: { state: string; stageId?: string; stage?: { name: string } | null }) =>
+      row.state === "assigned" ? (row.stage?.name ?? `${row.stageId} (stage record unreadable)`) : row.state;
+    try {
+      const [a, b] = VERSIONS.map((at) => schedule.stageAt(ctx, { at }));
+      const before = new Map(a!.rows.map((r) => [r.id, r] as const));
+      const changed = b!.rows.filter((r) => {
+        const was = before.get(r.id);
+        return !was || was.state !== r.state || (was.state === "assigned" && r.state === "assigned" && was.stageId !== r.stageId);
+      });
+      ctx.report("Saved stages", {
+        read: true,
+        versions: [a!, b!].map((v) => `${v.name ?? v.at} (revision ${v.revision})`),
+        rows: b!.rows.map((r) => ({ element: r.id, [VERSIONS[0]!]: stageWords(before.get(r.id) ?? { state: "unread" }), [VERSIONS[1]!]: stageWords(r) })),
+        changedStage: changed.map((r) => r.id),
+        notAssessed: b!.notAssessed,
+      });
+    } catch (err) {
+      ctx.report("Saved stages", { read: false, reason: err instanceof Error ? err.message : String(err) });
+    }
+    const now = schedule.stageNow(ctx, ELEMENTS);
+    ctx.report("Stages now", now.rows.map((r) => ({ element: r.id, stage: stageWords(r) })));
+    const block = schedule.stageBlock(ELEMENTS);
+    const sheet = documents.sheet(ctx, { number: "G-996", name: "CONSTRUCTION STAGE (LIVE)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(19), y: units.mm(40) }, { title: "CONSTRUCTION STAGE OF FOUR SITE ELEMENTS", options: block.options, textSize: units.mm(2.6) });
+    ctx.label("Read saved construction stages and placed a live stage table on G-996");
+  },
+});
+```
+
+</details>
+
+## schedule.stageBlock
+
+A live construction stage table for a sheet: pass template and options to documents.placeCalcBlock. The block stores only the element ids (at most 40, no commas in an id); each time the sheet draws or prints it reads their stage again (schedule.stageNow), so moving an element to another stage, renaming or rescheduling the stage, or the undo of either changes the print. It shows the model as it stands, not a saved revision, and says so in its own rows.
+
+```ts
+stageBlock(ids: readonly string[]): { template: string; options: Record<string, string> }
+```
+
+Topics: schedule, 4d, construction stage, live block, calc block, sheet, stage table
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * Which construction stage some elements were in at two saved versions (#2350).
+ *
+ * Save a version named "Stage plan A" in the Versions panel, move an element
+ * to another stage, then save "Stage plan B". This script reads the stage of
+ * the Showcase's four E&SC elements at both versions with schedule.stageAt:
+ * the host reads only those elements, and the stages they store, from the
+ * model's history before the script runs. Each row says assigned (with the
+ * stage as it was saved then), unassigned, absent (not in the model then) or
+ * unread. It lists the elements whose stage differs between the two.
+ *
+ * It also reads the same rows for the model as it stands (schedule.stageNow)
+ * and puts them on a new sheet G-996 as a live block (schedule.stageBlock with
+ * documents.placeCalcBlock), which reads the stages again each time the sheet
+ * draws. It never restores a version.
+ *
+ * On a model server without saved versions (or before both are saved) the
+ * script says why, in words, and still places the live block.
+ *
+ * Run it: npm run example -- stage-at --showcase
+ */
+import { defineScript, documents, schedule, units } from "@permitzip/bim-script";
+
+const ELEMENTS = ["esc-lod-1", "esc-ce-1", "esc-ps-1", "fl-esc-sf-south"];
+const VERSIONS = ["Stage plan A", "Stage plan B"];
+
+export default defineScript({
+  kind: "layout",
+  // Reads are plain values (the host reads them before the script runs): the same ids and versions as above.
+  reads: {
+    ids: ["esc-lod-1", "esc-ce-1", "esc-ps-1", "fl-esc-sf-south"],
+    kinds: ["sheet", "construction_stage"],
+    stageAt: { ids: ["esc-lod-1", "esc-ce-1", "esc-ps-1", "fl-esc-sf-south"], at: ["Stage plan A", "Stage plan B"] },
+  },
+  notes: { publicNote: "Read which construction stage four elements were in at two saved versions, and place a live stage table." },
+  parameters: {},
+  run(ctx) {
+    const stageWords = (row: { state: string; stageId?: string; stage?: { name: string } | null }) =>
+      row.state === "assigned" ? (row.stage?.name ?? `${row.stageId} (stage record unreadable)`) : row.state;
+    try {
+      const [a, b] = VERSIONS.map((at) => schedule.stageAt(ctx, { at }));
+      const before = new Map(a!.rows.map((r) => [r.id, r] as const));
+      const changed = b!.rows.filter((r) => {
+        const was = before.get(r.id);
+        return !was || was.state !== r.state || (was.state === "assigned" && r.state === "assigned" && was.stageId !== r.stageId);
+      });
+      ctx.report("Saved stages", {
+        read: true,
+        versions: [a!, b!].map((v) => `${v.name ?? v.at} (revision ${v.revision})`),
+        rows: b!.rows.map((r) => ({ element: r.id, [VERSIONS[0]!]: stageWords(before.get(r.id) ?? { state: "unread" }), [VERSIONS[1]!]: stageWords(r) })),
+        changedStage: changed.map((r) => r.id),
+        notAssessed: b!.notAssessed,
+      });
+    } catch (err) {
+      ctx.report("Saved stages", { read: false, reason: err instanceof Error ? err.message : String(err) });
+    }
+    const now = schedule.stageNow(ctx, ELEMENTS);
+    ctx.report("Stages now", now.rows.map((r) => ({ element: r.id, stage: stageWords(r) })));
+    const block = schedule.stageBlock(ELEMENTS);
+    const sheet = documents.sheet(ctx, { number: "G-996", name: "CONSTRUCTION STAGE (LIVE)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(19), y: units.mm(40) }, { title: "CONSTRUCTION STAGE OF FOUR SITE ELEMENTS", options: block.options, textSize: units.mm(2.6) });
+    ctx.label("Read saved construction stages and placed a live stage table on G-996");
   },
 });
 ```

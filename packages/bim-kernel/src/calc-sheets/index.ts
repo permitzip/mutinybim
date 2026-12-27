@@ -5,4 +5,5 @@ export { headingNumber } from "./evaluate";
 export * from "./render";
 export * from "./quantity-change";
 export * from "./install-progress";
+export * from "./stage-membership";
 export * from "./install-sequence";
