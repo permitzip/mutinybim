@@ -6,7 +6,7 @@ import { cleanPolygon, clipPolygonToConvex, uncoveredPolygonPieces } from "../dr
 import { elementTypeValue } from "../elements/types";
 import { hostLineOf, OPENING_SILL_KEY } from "../hosting/rows";
 import { hostVoidsOf } from "../hosting/voids";
-import { MATERIAL_ID_KEY } from "../materials/contract";
+import { GLAZING_CATEGORY, MATERIAL_ID_KEY } from "../materials/contract";
 import { layerSetIn, materialLayerSetCatalogue, materialIn } from "../materials/registry";
 import { activePackSet } from "../packs/scope";
 import type { PackSet } from "../packs/set";
@@ -16,7 +16,7 @@ import { signedArea } from "../propose/perimeter";
 import { isBuildingStoryLevel, isRoofDatumLevel } from "../routing/levels-across";
 import { elementsOfKind, recordsOfKinds } from "../store";
 import { elementLevel, surfaceFaceKinds, surfaceFaceRow } from "../surfaces/faces";
-import { surfacesAt, type LinkedSurfaceSource, type SurfaceOrigin } from "../surfaces/surfaces-at";
+import { roofedPointIn, surfacesAt, type LinkedSurfaceSource, type SurfaceOrigin } from "../surfaces/surfaces-at";
 import type { BimElement, ElementId, Level, MaterialLayerSet, ModelState, Opening, Vec2, Wall, WallBodyPoint } from "../types";
 import { boundaryFactsIn, sideBeyondEdge, type BoundaryFact } from "./boundary-facts";
 import {
@@ -922,8 +922,6 @@ function materialLayerSetIdOf(elements: Elements, el: BimElement | undefined): s
   return typeof v === "string" && v.trim().length > 0 ? v : undefined;
 }
 
-const GLAZING_CATEGORY = "glazing";
-
 /**
  * Whether a wall is glass rather than an opaque wall, and why: its function
  * is a curtain wall, its material (or every layer of its layer set) is a
@@ -982,7 +980,7 @@ export function resolveSpaceVerticalBounds(
   const baseElevationMm = level?.elevationMm ?? 0;
 
   const outlines = spaceOutlines(elements, space).map(normalizeCcwOutline).filter((o) => o.length >= 3);
-  const probe = outlines[0] ? interiorPointOfOutline(outlines[0]) : { x: 0, y: 0 };
+  const probe = outlines[0] ? roofedPointIn(model, outlines[0], interiorPointOfOutline(outlines[0])) : { x: 0, y: 0 };
 
   const at = surfacesAt(
     model,
@@ -1910,11 +1908,15 @@ function extractOutlineSurfaces(
         : { kind: "outside" };
   }
 
-  const atProbe = surfacesAt(
+  const readAt = (point: Vec2) => surfacesAt(
     model,
-    { point: probe, ...(spaceLevelIdOf(space) ? { levelId: spaceLevelIdOf(space) } : {}), elevationMm: baseZ },
+    { point, ...(spaceLevelIdOf(space) ? { levelId: spaceLevelIdOf(space) } : {}), elevationMm: baseZ },
     opts?.linked ?? [],
   );
+  const atProbe = readAt(probe);
+  // The roof is read off its openings, as the room's height is, so both come from one roof.
+  const roofProbe = roofedPointIn(model, outline2, probe);
+  const atRoof = roofProbe === probe ? atProbe : readAt(roofProbe);
   const floorSourceId = !spaceIsVoid && atProbe.ok && atProbe.floor ? originElementId(atProbe.floor.source) : undefined;
   const floorSourceEl = floorSourceId ? elements[floorSourceId] : undefined;
   const floorLayerSetId = materialLayerSetIdOf(elements, floorSourceEl);
@@ -1970,8 +1972,8 @@ function extractOutlineSurfaces(
       : { kind: "outside" };
   }
 
-  const roofAboveId = !aboveIsVoid && atProbe.ok && atProbe.roof ? originElementId(atProbe.roof.source) : undefined;
-  const structAboveId = !aboveIsVoid && atProbe.ok && atProbe.structureAbove ? originElementId(atProbe.structureAbove.source) : undefined;
+  const roofAboveId = !aboveIsVoid && atRoof.ok && atRoof.roof ? originElementId(atRoof.roof.source) : undefined;
+  const structAboveId = !aboveIsVoid && atRoof.ok && atRoof.structureAbove ? originElementId(atRoof.structureAbove.source) : undefined;
   const topElId = aboveIsVoid
     ? undefined
     : topCategory === "roof"
