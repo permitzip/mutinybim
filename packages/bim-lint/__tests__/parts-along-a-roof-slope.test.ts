@@ -146,3 +146,26 @@ test("a downhill post can pierce both faces below the center elevation, but a ha
   expect(clashes(roofed("eave"), post(-200), 3000, 0)).toEqual(["clash-hard a"]);
   expect(clashes(roofed("eave"), post(-410), 3000, 0)).toEqual([]);
 });
+
+test("a flat curb or a unit's legs seated in a slope stand on it, though their uphill side is under its underside", () => {
+  // The roof is 200 mm thick and rises 500 mm from the part's middle to its uphill side.
+  const curb: Geometry = ([[0, -1000, 2200, 200], [0, 1000, 2200, 200], [-1000, 0, 200, 1800], [1000, 0, 200, 1800]] as const)
+    .map(([x, y, w, d]) => ({ kind: "box", center: [x, y, 400], size: [w, d, 800] }));
+  const legs: Geometry = ([[-1000, -1000], [1000, -1000], [1000, 1000], [-1000, 1000]] as const).map(([x, y]) => ({ kind: "box", center: [x, y, 400], size: [100, 100, 800] }));
+  // A unit wider than the curb or legs under it, and a sign on a post with a wide base plate.
+  const unit: Geometry = [{ kind: "box", center: [0, 0, 1200], size: [2800, 2800, 800] }];
+  const sign: Geometry = [
+    { kind: "box", center: [0, 0, 6], size: [1000, 1000, 12] },
+    { kind: "box", center: [0, 0, 606], size: [600, 600, 1188] },
+    { kind: "box", center: [0, 0, 1250], size: [1500, 1500, 100] },
+  ];
+  for (const part of [curb, legs, [...curb, ...unit], [...legs, ...unit], sign]) {
+    // At the roof's underside (its level's datum), in its thickness, on its deck, and coming up through it.
+    for (const above of [0, 100, 200, 215]) expect(clashes(roofed("eave"), part, 3000, above)).toEqual([]);
+    expect(clashes(roofed("eave"), part, 3000, -300)).toEqual(["clash-hard a"]);
+  }
+  // A leg that starts at a height of its own is read where it is.
+  const uphill = (foot: number): Geometry => [...legs.slice(0, 2), { kind: "box", center: [0, 1000, (foot + 1800) / 2], size: [100, 100, 1800 - foot] }];
+  expect(clashes(roofed("eave"), uphill(200), 3000, -500)).toEqual(["clash-hard a"]);
+  expect(clashes(roofed("eave"), uphill(990), 3000, -500)).toEqual([]);
+});

@@ -1,5 +1,5 @@
 import { faceHoldsUp, inspectPlanRings, planHostHoles, pointInOutline, portInfo, surfaceFaceRow, type PortRef, lineLikeOf, linkedCopyLine, wallRecessOf, pipeRow, tradeSizeEnvelope, wallBodyProfile, wallSpan, elementsOfKind, fineLengthText, hostVoidsOf, hostState, isAnalyticalStandIn, isOpeningAccessory, partFootprint, organizationOf, phaseCoversOverlap, lengthText, sizeHeight, sizeWidth, unitSystemOf, SEATED_TOLERANCE_MM, type BimElement, type ModelState, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
-import { aabbOfPoints, growAabb, pointsInBand, sharedCentre, type Aabb, type Convex, type P3, type PairMeasure } from "../../geometry/convex";
+import { growAabb, pointsInBand, sharedCentre, type Aabb, type Convex, type P3, type PairMeasure } from "../../geometry/convex";
 import { linkedFaceCrossing } from "../../geometry/linked-faces";
 import { footprintArea, sharedFootprintArea, type Footprint } from "../../geometry/footprint-overlap";
 import { measureSlabPair, slabOpeningPieces, standsInOpening } from "../../geometry/slab-overlap";
@@ -228,24 +228,42 @@ function underOpening(ctx: RuleContext, body: BodyRecord, host: BimElement): boo
   return planHostHoles(ctx.model.elements, host).some((hole) => pointInOutline(axis, hole));
 }
 
-/** Placement seats a curb at its center datum. A separate foot or tab
- * away from that center must still be checked against its own roof facet. */
-function roofSeat(ctx: RuleContext, body: BodyRecord, roof: BimElement): "seated" | "spanning" | "local" {
+/**
+ * At a support or sleeve's center, apply the same seating test as placement.
+ * This can establish that the part spans the roof, but cannot rule a crossing
+ * out: on a slope a different leg may pierce both faces away from the center.
+ */
+function spansAtCenter(ctx: RuleContext, body: BodyRecord, roof: BimElement): boolean {
   const row = surfaceFaceRow(roof.kind);
-  if (!row) return "local";
+  if (!row) return false;
   const { min, max } = body.box;
   const tolMm = ctx.config.tolerance_in * MM_PER_IN;
   const face = row.faceAt(roof, ctx.model.elements, { x: (min.x + max.x) / 2, y: (min.y + max.y) / 2 });
-  if (!face) return "local";
-  if (!faceHoldsUp(row.role, face, min.z, tolMm)) return max.z >= face.top - tolMm ? "spanning" : "local";
-  if (min.z > face.top + tolMm) return "local";
-  // Check the base itself, including the rim of an open curb. A high crossbar
-  // can extend the overall bounds far beyond the foot actually touching the roof.
-  const base = body.pieces().flatMap(piece => piece.points.filter(p => p.z <= min.z + tolMm));
-  if (!base.length) return "local";
-  const seat = aabbOfPoints(base);
-  return seat.min.x <= min.x + tolMm && seat.max.x >= max.x - tolMm &&
-    seat.min.y <= min.y + tolMm && seat.max.y >= max.y - tolMm ? "seated" : "local";
+  return face !== null && !faceHoldsUp(row.role, face, min.z, tolMm) && max.z >= face.top - tolMm;
+}
+
+/**
+ * A part's solids that don't stand on this roof. Solids that start at one height (a curb's four sides, a unit's legs)
+ * stand together, read at the middle of them all as placement reads a unit: on a slope a flat curb seated in the roof
+ * has its uphill side under the roof's underside, and is no crossing. A leg that starts at a height of its own is read
+ * where it is.
+ */
+function offTheRoof(ctx: RuleContext, solids: readonly Convex[], roof: BimElement): Convex[] {
+  const row = surfaceFaceRow(roof.kind);
+  if (!row) return [...solids];
+  const tolMm = ctx.config.tolerance_in * MM_PER_IN;
+  const groups: { readonly base: number; readonly solids: Convex[] }[] = [];
+  for (const { solid, base } of solids.map((solid) => ({ solid, base: Math.min(...solid.points.map((v) => v.z)) })).sort((a, b) => a.base - b.base)) {
+    const last = groups[groups.length - 1];
+    if (last && base - last.base <= tolMm) last.solids.push(solid);
+    else groups.push({ base, solids: [solid] });
+  }
+  return groups.flatMap(({ base, solids }) => {
+    const xs = solids.flatMap((s) => s.points.map((v) => v.x)), ys = solids.flatMap((s) => s.points.map((v) => v.y));
+    const middle = { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 };
+    const face = row.faceAt(roof, ctx.model.elements, middle);
+    return face !== null && faceHoldsUp(row.role, face, base, tolMm) ? [] : solids;
+  });
 }
 
 interface WallFootprint {
@@ -652,12 +670,10 @@ function* pairSteps(ctx: RuleContext, el: BimElement): Steps<PairResult[]> {
       ? linkedFaceCrossing(body.pieces(), other.box, other.trianglesMm, ctx.config.tolerance_in * MM_PER_IN)
       : undefined;
     if (!linkedFace && measure.kind === "gap" && measure.gapMm >= clearanceMm) continue;
-    // Keep a flashing in the thickness clear. An offset leg can still cross a sloped roof on its own.
+    // Keep what stands on the roof, and a flashing in the thickness, clear. An offset leg can still cross a sloped roof on its own.
     if (isPart && other.kind === "roof" && obstacle) {
-      const seat = roofSeat(ctx, body, obstacle);
-      if (seat === "seated") continue;
-      const spans = seat === "spanning" || isHollowPart(ctx.model.elements, el);
-      if (!crossesRoofFace(ctx, body.pieces(), obstacle, spans)) continue;
+      const spans = spansAtCenter(ctx, body, obstacle) || isHollowPart(ctx.model.elements, el);
+      if (!crossesRoofFace(ctx, offTheRoof(ctx, body.pieces(), obstacle), obstacle, spans)) continue;
     }
     const shell = isPart && isHollowBody(body.pieces());
     // A part in a wall opening (a unit's wall plenum in its louver opening, a sleeve in its bore) never meets the wall.
