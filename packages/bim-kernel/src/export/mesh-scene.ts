@@ -38,7 +38,8 @@ import { len3, p3, scale3, sub3, unit3 } from "../routing/geometry";
 import { drawnWidth } from "../routing/pipe/geometry";
 import { sizeHeight } from "../routing/rules";
 import { isFaceConnection } from "../routing/topology";
-import type { RunPoint, RunSize } from "../routing/types";
+import { serviceById } from "../services/registry";
+import type { MepSystem, RunPoint, RunSize } from "../routing/types";
 import { elementValues } from "../store";
 import { levelOf } from "../fields/providers/level-room";
 import { wholePlates, type UprightBlock } from "../placement/join-pieces";
@@ -815,6 +816,12 @@ const GROUP_NAME: Readonly<Record<SurfaceGroup, string>> = {
   glazing: "Glass",
 };
 
+/** Systems of one service share its color, so its material carries the service's name; a system with its own color carries its own. */
+function systemColorName(system: MepSystem): string {
+  const own = system.graphics?.colour ? system.name : serviceById(system.systemKind)?.label;
+  return own || system.systemKind;
+}
+
 /** The material of one piece of an element: the surface the 3D editor and printed drawings show there. */
 function exportMaterialOf(model: ModelState, el: BimElement, surface: Surface): ExportMaterial {
   const mat = surface.finish ?? (surface.materialId ? materialIn(model.elements, surface.materialId) : null);
@@ -827,7 +834,7 @@ function exportMaterialOf(model: ModelState, el: BimElement, surface: Surface): 
   const alpha = clamp01(look.opacity ?? 1, 1);
   return {
     id: surface.tint === undefined ? base : `system:${hexColor}:${base}`,
-    name: system?.kind === "mep_system" ? system.name || system.systemKind : (mat?.name ?? GROUP_NAME[surface.group]),
+    name: system?.kind === "mep_system" ? systemColorName(system) : (mat?.name ?? GROUP_NAME[surface.group]),
     hexColor,
     baseColorFactor: [...hexToLinearRgb(hexColor), alpha],
     metallicFactor: clamp01(look.metalness, 0),

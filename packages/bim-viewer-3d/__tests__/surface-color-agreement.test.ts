@@ -10,7 +10,7 @@
  * with no material a color of their own.
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { buildViewScene, lookOfSurface, type ModelState, type SurfaceLook } from "@permitzip/bim-kernel";
+import { buildViewScene, lookOfSurface, serviceById, type ModelState, type SurfaceLook } from "@permitzip/bim-kernel";
 import { extractExportScene } from "@permitzip/bim-kernel/formats";
 import { withModelPacks } from "@permitzip/bim-kernel/packs";
 import { twoLevels, type Log } from "../../bim-kernel/__tests__/a13a-fixtures";
@@ -78,5 +78,9 @@ describe("a surface's color in the editor, on a sheet and in a 3D file", () => {
     expect(uniq(inEditor(m.head, "rack").map((x) => hex(x.color)))).toEqual(uniq(Object.values(RACK_COLORS).map(hex)));
     expect(inEditor(m.head, "rack").filter((x) => x.opacity === 0.4)).toHaveLength(1);
     expect(inFile(m.head, "rack").filter((x) => x.alphaMode === "BLEND" && Math.abs(x.baseColorFactor[3] - 0.4) < 1e-6)).toHaveLength(1);
+  });
+
+  test("a file names a shared service color for the service, not for one of its systems", () => {
+    expect(inFile(m.head, "D-s1").map((x) => x.name)).toEqual([serviceById("supply_air")?.label]);
   });
 });
