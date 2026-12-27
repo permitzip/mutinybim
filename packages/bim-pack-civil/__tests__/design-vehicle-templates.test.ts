@@ -2,8 +2,8 @@
  * Design vehicle dimensions checked against published figures: the 2001 Green
  * Book as tabulated in NCHRP Report 505, Tables 19 and 20 (US customary).
  */
-import { pointSegmentDistanceMm, type Vec2 } from "@permitzip/bim-kernel";
-import { DESIGN_VEHICLES, solveVehicleSweptPath, type DesignVehicleSpec } from "../src";
+import { planOutlineContains, pointSegmentDistanceMm, type Vec2 } from "@permitzip/bim-kernel";
+import { DESIGN_VEHICLES, solveVehicleSweptPath, sweptPathPrimitives, type DesignVehicleSpec } from "../src";
 
 const MM_PER_FT = 304.8;
 
@@ -28,11 +28,27 @@ function insideRadiusFt(vehicle: DesignVehicleSpec, centerlineRadiusFt: number):
   // Straight run in, a left turn about (0, r), then a straight run out.
   const route = [{ x: -60 * MM_PER_FT, y: 0 }, ...arc, { x: -100 * MM_PER_FT, y: 2 * r }];
   let closest = Infinity;
-  for (const pose of solveVehicleSweptPath(route, vehicle, { stepMm: 150 }).poses) {
+  const plan = solveVehicleSweptPath(route, vehicle, { stepMm: 150 });
+  for (const pose of plan.poses) {
     for (const corners of [pose.tractorCorners, pose.trailerCorners]) {
       if (!corners) continue;
       const [frontLeft, , , rearLeft] = corners;
       closest = Math.min(closest, pointSegmentDistanceMm({ x: 0, y: r }, rearLeft, frontLeft));
+    }
+  }
+  // The measured full side and the red line on the drawing must agree.
+  const line = sweptPathPrimitives(plan)[0];
+  if (line?.kind !== "stroke") throw new Error("Missing printed body envelope");
+  const ring = line.points;
+  const drawn = ring.reduce((min, p, i) => Math.min(min, pointSegmentDistanceMm({ x: 0, y: r }, p, ring[(i + 1) % ring.length]!)), Infinity);
+  expect(drawn).toBeCloseTo(closest, 3);
+  expect(plan.bodyRingsMm).toHaveLength(1);
+  // Check a sample of full vehicle placements, including rear swing and
+  // runout, independently of which individual corner is most lateral.
+  for (const pose of plan.poses.filter((_, i) => i % 19 === 0)) {
+    for (const point of [...pose.tractorCorners, ...(pose.trailerCorners ?? [])]) {
+      expect(planOutlineContains(ring, point)).toBe(true);
+      expect(planOutlineContains(plan.clearanceEnvelopeMm, point)).toBe(true);
     }
   }
   return closest / MM_PER_FT;

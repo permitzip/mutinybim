@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  sweptPlanRings,
   elementsOfKind,
   fineLengthText,
   unitSystemOf,
@@ -247,10 +248,14 @@ export interface SweptPathResult {
   readonly steerSaturated: boolean;
   readonly clearanceBufferFt: number;
   readonly poses: readonly SweptPathPose[];
-  /** Closed polygon outlining the combined swept body envelope (left edge forward, right edge reversed). */
+  /** Largest exterior boundary of the sampled tractor and trailer footprints. */
   readonly bodyEnvelopeMm: readonly Vec2[];
   /** Closed polygon outlining body + clearance buffer. */
   readonly clearanceEnvelopeMm: readonly Vec2[];
+  /** All sampled boundaries, including separate pieces and clockwise holes. */
+  readonly bodyRingsMm: readonly (readonly Vec2[])[];
+  readonly clearanceRingsMm: readonly (readonly Vec2[])[];
+  /** Per-station extremes. Joining these alone can miss a swinging corner. */
   readonly leftBodyTrackMm: readonly Vec2[];
   readonly rightBodyTrackMm: readonly Vec2[];
   readonly leftTireTrackMm: readonly Vec2[];
@@ -384,6 +389,8 @@ export function solveVehicleSweptPath(
       poses: [],
       bodyEnvelopeMm: [],
       clearanceEnvelopeMm: [],
+      bodyRingsMm: [],
+      clearanceRingsMm: [],
       leftBodyTrackMm: [],
       rightBodyTrackMm: [],
       leftTireTrackMm: [],
@@ -403,8 +410,8 @@ export function solveVehicleSweptPath(
   const poses: SweptPathPose[] = [];
   const leftBody: Vec2[] = [];
   const rightBody: Vec2[] = [];
-  const leftClear: Vec2[] = [];
-  const rightClear: Vec2[] = [];
+  const clear: VehicleRect[] = [];
+  const trailerBuffer: VehicleRect[] = [];
   const leftTire: Vec2[] = [];
   const rightTire: Vec2[] = [];
 
@@ -510,7 +517,8 @@ export function solveVehicleSweptPath(
     const nx = -ty;
     const ny = tx;
     const allBodyPts = trailerCorners ? [...tractorCorners, ...trailerCorners] : [...tractorCorners];
-    const allClearPts = trailerClear ? [...tractorClear, ...trailerClear] : [...tractorClear];
+    clear.push(tractorClear);
+    if (trailerClear) trailerBuffer.push(trailerClear);
 
     const pickExtreme = (pts: readonly Vec2[], side: "left" | "right"): Vec2 => {
       let best = pts[0]!;
@@ -533,23 +541,16 @@ export function solveVehicleSweptPath(
 
     if (i === 0) {
       const rearCorners = trailerCorners ?? tractorCorners;
-      const rearClearCorners = trailerClear ?? tractorClear;
       leftBody.push(rearCorners[3]!);
       rightBody.push(rearCorners[2]!);
-      leftClear.push(rearClearCorners[3]!);
-      rightClear.push(rearClearCorners[2]!);
     }
 
     leftBody.push(pickExtreme(allBodyPts, "left"));
     rightBody.push(pickExtreme(allBodyPts, "right"));
-    leftClear.push(pickExtreme(allClearPts, "left"));
-    rightClear.push(pickExtreme(allClearPts, "right"));
 
     if (i === samples.length - 1) {
       leftBody.push(tractorCorners[0]!);
       rightBody.push(tractorCorners[1]!);
-      leftClear.push(tractorClear[0]!);
-      rightClear.push(tractorClear[1]!);
     }
 
     // Front-outer & rear-inner tire tracks
@@ -569,8 +570,16 @@ export function solveVehicleSweptPath(
     });
   }
 
-  const bodyEnvelopeMm: Vec2[] = [...leftBody, ...[...rightBody].reverse()];
-  const clearanceEnvelopeMm: Vec2[] = [...leftClear, ...[...rightClear].reverse()];
+  // Union complete footprints, not a pair of lateral extremes. A trailer
+  // side can become the inside boundary anywhere between its two corners.
+  // Pose-only users (terrain and lint) need no polygon clipping.
+  let body: Vec2[][] | undefined;
+  let buffer: Vec2[][] | undefined;
+  const bodyRings = () => body ??= sweptPlanRings([
+    poses.map(p => p.tractorCorners),
+    poses.flatMap(p => p.trailerCorners ? [p.trailerCorners] : []),
+  ]);
+  const clearanceRings = () => clearanceMm === 0 ? bodyRings() : buffer ??= sweptPlanRings([clear, trailerBuffer]);
 
   // Check obstacles if model is supplied
   const conflicts: SweptPathObstacleConflict[] = [];
@@ -707,8 +716,10 @@ export function solveVehicleSweptPath(
     steerSaturated,
     clearanceBufferFt,
     poses,
-    bodyEnvelopeMm,
-    clearanceEnvelopeMm,
+    get bodyEnvelopeMm() { return bodyRings()[0] ?? []; },
+    get clearanceEnvelopeMm() { return clearanceRings()[0] ?? []; },
+    get bodyRingsMm() { return bodyRings(); },
+    get clearanceRingsMm() { return clearanceRings(); },
     leftBodyTrackMm: leftBody,
     rightBodyTrackMm: rightBody,
     leftTireTrackMm: leftTire,
@@ -809,19 +820,18 @@ export function sweptPathPrimitives(
   const mapPts = (pts: readonly Vec2[]) => pts.map(toPaper);
   const envColor = result.pass ? "#dc2626" : "#b91c1c";
 
-  // Subtle translucent swept body envelope + outline
-  prims.push({
+  for (const ring of result.bodyRingsMm) prims.push({
     kind: "stroke",
-    points: mapPts(result.bodyEnvelopeMm),
+    points: mapPts(ring),
     closed: true,
     sharp: true,
     widthMm: 0.35,
     color: envColor,
   });
-  if (result.clearanceEnvelopeMm.length >= 3) {
+  for (const ring of result.clearanceRingsMm) {
     prims.push({
       kind: "stroke",
-      points: mapPts(result.clearanceEnvelopeMm),
+      points: mapPts(ring),
       closed: true,
       sharp: true,
       widthMm: 0.2,
@@ -1058,6 +1068,8 @@ export const SWEPT_PATH_CALC = defineCalc({
         clearanceBufferFt: res.clearanceBufferFt,
         bodyEnvelopeMm: res.bodyEnvelopeMm,
         clearanceEnvelopeMm: res.clearanceEnvelopeMm,
+        ...(res.bodyRingsMm.length > 1 ? { bodyRingsMm: res.bodyRingsMm } : {}),
+        ...(res.clearanceRingsMm.length > 1 ? { clearanceRingsMm: res.clearanceRingsMm } : {}),
         leftTireTrackMm: res.leftTireTrackMm,
         rightTireTrackMm: res.rightTireTrackMm,
         conflicts: res.conflicts,
