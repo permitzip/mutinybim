@@ -14,6 +14,21 @@ it.each(["FuelOilNo1", "FuelOilNo2", "Diesel", "Gasoline", "Coal", "OtherFuel1",
   },
 );
 
+it.each([{}, { fuel_type: "" }])("requests the engine's default diesel meter for %j", (engine) => {
+  const doc = { "Generator:InternalCombustionEngine": { Backup: engine } };
+  expect(requests(doc)).toContainEqual({ key_name: "Diesel:Facility", reporting_frequency: "Monthly" });
+  expect(requests(doc, [])).toEqual([]);
+});
+
+it("does not infer diesel for an explicit fuel or a different generator", () => {
+  const doc = {
+    "Generator:InternalCombustionEngine": { A: { fuel_type: "NaturalGas" }, B: { fuel_type: "Unknown" } },
+  };
+  expect(requests(doc).map((r) => r.key_name)).not.toContain("Diesel:Facility");
+  const turbine = { "Generator:CombustionTurbine": { Backup: {} } };
+  expect(requests(turbine).map((r) => r.key_name)).not.toContain("Diesel:Facility");
+});
+
 it("preserves hourly requests and adds each selected equipment fuel once", () => {
   const hourly = { key_name: "Diesel:Facility", reporting_frequency: "Hourly" };
   const doc = {

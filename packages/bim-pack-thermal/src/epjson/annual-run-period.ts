@@ -95,6 +95,10 @@ function optionalFuelMeters(doc: Readonly<Record<string, unknown>>): Set<string>
     if (!isPlainRecord(group)) continue;
     for (const load of Object.values(group)) {
       if (!isPlainRecord(load)) continue;
+      // EnergyPlus 26.1 defaults this engine's Fuel Type to Diesel (Energy+.idd).
+      if (name === "Generator:InternalCombustionEngine" && (load.fuel_type === undefined || load.fuel_type === "")) {
+        meters.add("Diesel:Facility");
+      }
       for (const [key, value] of Object.entries(load)) {
         if (typeof value !== "string" || !/(?:^|_)fuel_(?:use_)?type$/.test(key)) continue;
         const meter = OPTIONAL_FUEL_METERS.get(value.toLowerCase());
