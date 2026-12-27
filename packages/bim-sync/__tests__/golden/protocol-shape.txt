@@ -93,6 +93,8 @@ partsLinkedWallFace = parts:linked_wall_face
 partsLongTextValues = parts:long_text_values
 partsMaterials = parts:materials_1
 partsPackValues = parts:pack_values
+partsPartHost = parts:part_host
+partsPointComponentHost = parts:point_component_host
 partsPositionValues = parts:position_values_1
 partsSavedSlider = parts:saved_slider
 partsSchematic = parts:schematic_1
@@ -157,6 +159,7 @@ viewChart = views:chart
 viewLinkCornerRadius = graphics:link_corner_radius
 viewLinkLoadLines = graphics:link_load_lines
 viewLinkRouting = graphics:link_routing
+viewPlacements = views:placements
 viewProfile = views:profile
 viewSchematicDetail = graphics:view_schematic_detail
 viewSymbolScale = graphics:symbol_scale
@@ -270,6 +273,8 @@ parts:linked_wall_face
 parts:long_text_values
 parts:materials_1
 parts:pack_values
+parts:part_host
+parts:point_component_host
 parts:position_values_1
 parts:saved_slider
 parts:schematic_1
@@ -336,6 +341,7 @@ views:grid_heads
 views:hash_marks
 views:hidden_elements
 views:linked_hidden_elements
+views:placements
 views:profile
 views:range_and_browser
 views:site_imagery
@@ -436,6 +442,8 @@ parts:linked_wall_face
 parts:long_text_values
 parts:materials_1
 parts:pack_values
+parts:part_host
+parts:point_component_host
 parts:position_values_1
 parts:saved_slider
 parts:schematic_1
@@ -502,6 +510,7 @@ views:grid_heads
 views:hash_marks
 views:hidden_elements
 views:linked_hidden_elements
+views:placements
 views:profile
 views:range_and_browser
 views:site_imagery
