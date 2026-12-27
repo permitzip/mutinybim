@@ -71,6 +71,16 @@ export interface ExportMeshOptions {
   readonly centerAtOrigin?: boolean;
   /** Dihedral crease threshold in degrees for smoothing triangulated meshes (default 38°). */
   readonly creaseAngleDeg?: number;
+  /**
+   * Explicit floating-origin shift `[ox, oy, oz]` in mm subtracted in float64 before writing
+   * `Float32Array` vertex buffers, preventing 32-bit float jitter at km-scale OSGB36/UTM coordinates.
+   */
+  readonly originShiftMm?: readonly [number, number, number];
+  /**
+   * When set and neither `centerAtOrigin` nor `originShiftMm` is given, automatically rebase
+   * to the scene horizontal center (in float64) whenever `hypot(cx, cy) > autoRebaseThresholdMm`.
+   */
+  readonly autoRebaseThresholdMm?: number;
 }
 
 export interface ExportMaterial {
@@ -218,14 +228,14 @@ function elementDisplayName(model: ModelState, el: BimElement): string {
   return `${el.kind}_${el.id}`;
 }
 
-// Grouped and ungrouped positions must retain world precision until the
-// scene origin is known. The target decides whether to narrow them.
-type WorldMeshNode = Omit<ExportMeshNode, "positions"> & { readonly positions: number[] | Float64Array };
-
 /** What a piece of a body says of its own surface; `elementSurfaces` decides what it shows. */
 type PieceRef = { readonly [K in keyof Pick<SurfacePiece, "group" | "materialId">]?: SurfacePiece[K] | undefined };
 
 /** Mutable triangle soup accumulator in millimetres (Z-up) with explicit per-vertex normals. */
+// Keep grouped and ungrouped vertices in the same world-space precision
+// until the scene origin is known. Shift once, then cast each vertex once.
+type WorldMeshNode = Omit<ExportMeshNode, "positions"> & { readonly positions: number[] | Float64Array };
+
 class MeshBuilder {
   readonly pos: number[] = [];
   readonly nrm: number[] = [];
@@ -880,6 +890,7 @@ function appendElementGeometry(
   radialSegments: number,
   creaseAngleDeg: number,
   warn: (msg: string) => void,
+  explicitlySelected: boolean,
   standing?: PhaseStanding,
 ): AppendOutcome {
   // Scope selection and geometry use the same placement, including the wall
@@ -906,7 +917,9 @@ function appendElementGeometry(
   const kindRow = kindRowOf(el.kind);
   const kindSolidFace = kindRow?.solid;
   if (kindSolidFace) {
-    const shape = kindSolidFace(el, { elements: model.elements, floorMm });
+    // A coarse overview may omit small details. An explicitly requested
+    // object must still be present, even at a lower tessellation density.
+    const shape = kindSolidFace(el, { elements: model.elements, floorMm, detail, ...(explicitlySelected ? { whole: true } : {}) });
     if (shape) appendKindSolidShape(builder.surface({ group: surfaceGroupOfShape(shape), materialId: shapeMaterial(shape) }), shape, radialSegments, creaseAngleDeg);
     return "handled";
   }
@@ -1206,7 +1219,7 @@ function extractExportSceneInScope(model: ModelState, scope: ExportScope, option
     const oneFinish = (el.kind === "part" || el.kind === "part_type") && instanceMaterial(model, el) !== null;
     const split = options.separatePartMaterials === true && !oneFinish;
     const builder = new MeshBuilder(split);
-    const outcome = appendElementGeometry(builder, model, el, detail, radialSegments, creaseAngleDeg, warn, standing);
+    const outcome = appendElementGeometry(builder, model, el, detail, radialSegments, creaseAngleDeg, warn, scope.kind === "elements", standing);
     const built = builder.build(materialIndexesOf(el));
     if (!built) {
       if (outcome === "planned") {
@@ -1273,29 +1286,43 @@ function extractExportSceneInScope(model: ModelState, scope: ExportScope, option
       : null;
 
   let originMm: MeshSceneFacts["originMm"] = boundsMm ? [0, 0, 0] : null;
-  if (shouldCenter && boundsMm) {
-    const cx = (boundsMm.min[0] + boundsMm.max[0]) / 2;
-    const cy = (boundsMm.min[1] + boundsMm.max[1]) / 2;
-    const cz = boundsMm.min[2];
-    originMm = [cx, cy, cz];
-    boundsMm = {
-      min: [boundsMm.min[0] - cx, boundsMm.min[1] - cy, 0],
-      max: [boundsMm.max[0] - cx, boundsMm.max[1] - cy, boundsMm.max[2] - cz],
-    };
+  let rebased = false;
+  if (boundsMm) {
+    let shift: readonly [number, number, number] | null = null;
+    if (options.originShiftMm) {
+      shift = options.originShiftMm;
+    } else if (shouldCenter) {
+      shift = [(boundsMm.min[0] + boundsMm.max[0]) / 2, (boundsMm.min[1] + boundsMm.max[1]) / 2, boundsMm.min[2]];
+    } else if (options.centerAtOrigin === undefined && options.autoRebaseThresholdMm !== undefined && options.autoRebaseThresholdMm > 0) {
+      const cx = (boundsMm.min[0] + boundsMm.max[0]) / 2;
+      const cy = (boundsMm.min[1] + boundsMm.max[1]) / 2;
+      if (Math.hypot(cx, cy) > options.autoRebaseThresholdMm) {
+        shift = [cx, cy, boundsMm.min[2]];
+      }
+    }
+    if (shift) {
+      const [ox, oy, oz] = shift;
+      originMm = [ox, oy, oz];
+      rebased = true;
+      boundsMm = {
+        min: [boundsMm.min[0] - ox, boundsMm.min[1] - oy, boundsMm.min[2] - oz],
+        max: [boundsMm.max[0] - ox, boundsMm.max[1] - oy, boundsMm.max[2] - oz],
+      };
+    }
   }
-
+  const [ox, oy, oz] = originMm ?? [0, 0, 0];
   // Float32 has 23 fraction bits. The first spacing greater than a millimetre
   // occurs at 2^24 mm in the scene, but already at 2^14 m in a GLB.
   const scale = UNIT_SCALE_FROM_MM[options.float32Unit ?? "mm"];
   const limitMm = Math.min(2 ** 24, 2 ** (24 + Math.floor(Math.log2(scale))) / scale);
   if (!options.doublePrecision && boundsMm && [...boundsMm.min, ...boundsMm.max].some(n => Math.abs(n) >= limitMm)) {
-    warn("Large coordinates can lose millimetre detail in single-precision geometry. Set centerAtOrigin and retain the mesh origin for placement.");
+    warn("Large coordinates can lose millimetre detail in single-precision geometry. Set originShiftMm or centerAtOrigin and retain the mesh origin for placement.");
   }
-  const [ox, oy, oz] = originMm ?? [0, 0, 0];
+  // Keep georeferenced coordinates in doubles for writers that can encode them (OBJ, CAD).
   const Positions = options.doublePrecision ? Float64Array : Float32Array;
   const finalNodes: ExportMeshNode[] = nodes.map(node => {
     const src = node.positions;
-    if (!shouldCenter) return { ...node, positions: new Positions(src) };
+    if (!rebased) return { ...node, positions: new Positions(src) };
     const positions = new Positions(src.length);
     for (let i = 0; i < src.length; i += 3) {
       positions[i] = src[i]! - ox;
@@ -1320,10 +1347,10 @@ function extractExportSceneInScope(model: ModelState, scope: ExportScope, option
     boundsMm,
     triangleCount,
     vertexCount,
-    centered: shouldCenter && boundsMm !== null,
+    centered: rebased,
     facts: {
       detail,
-      centered: shouldCenter && boundsMm !== null,
+      centered: rebased,
       originMm,
       sourceFrame: nodes.length === 0 ? "empty" : typeDefinitions === 0 ? "model" : typeDefinitions === nodes.length ? "part-type-local" : "mixed",
       included: included.read(),

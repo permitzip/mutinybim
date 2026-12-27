@@ -4,15 +4,16 @@
  * One rule colors every surface: what the 3D editor draws, what a shaded view
  * prints on a sheet and what a 3D file holds are the same colors, for a wall
  * finished differently on each side, a slab, a window, a duct in its system's
- * color, a painted pipe, and a part with materials of its own.
+ * color, a painted pipe, a part with materials of its own, and a section swept
+ * along an alignment.
  *
  * Fails on the previous code: sheets printed grays, and files gave an element
  * with no material a color of their own.
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { buildViewScene, lookOfSurface, serviceById, type ModelState, type SurfaceLook } from "@permitzip/bim-kernel";
+import { buildViewScene, CLASS_POINT, ELEMENT_KIND_POINT, lookOfSurface, serviceById, sweepSectionAlongAlignment, type BimElement, type ModelState, type SurfaceLook } from "@permitzip/bim-kernel";
 import { extractExportScene } from "@permitzip/bim-kernel/formats";
-import { withModelPacks } from "@permitzip/bim-kernel/packs";
+import { contribute, definePack, PACK_CONTRACT_VERSION, PackSet, withModelPacks, withPackSet } from "@permitzip/bim-kernel/packs";
 import { twoLevels, type Log } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { rack, RACK_COLORS } from "../../bim-kernel/__tests__/surface-color-fixture";
 import { elementSolids } from "../src/native-geometry";
@@ -82,5 +83,31 @@ describe("a surface's color in the editor, on a sheet and in a 3D file", () => {
 
   test("a file names a shared service color for the service, not for one of its systems", () => {
     expect(inFile(m.head, "D-s1").map((x) => x.name)).toEqual([serviceById("supply_air")?.label]);
+  });
+
+  test.each([undefined, OAK])("a section swept along an alignment has one color in all three (material %s)", (materialId) => {
+    const box = (half: number, top: number) => [{ x: -half, y: 0 }, { x: half, y: 0 }, { x: half, y: top }, { x: -half, y: top }];
+    const mesh = sweepSectionAlongAlignment(
+      { id: "a", horizontal: [{ kind: "line", startPoint: { x: 0, y: 0 }, startDirectionRad: 0, lengthMm: 5000 }] },
+      [{ distanceAlongMm: 0, outer: box(500, 1000) }, { distanceAlongMm: 5000, outer: box(500, 600) }],
+    )!;
+    const pack = definePack({ id: "zzdeck", name: "Deck", version: "1.0.0", kernel: `^${PACK_CONTRACT_VERSION}` }, [
+      contribute(CLASS_POINT, [{ id: "zzdeck.deck", label: "Deck", discipline: "structure" }]),
+      contribute(ELEMENT_KIND_POINT, [{ kind: "zzdeck.deck", classId: "zzdeck.deck", label: "Deck", solid: () => ({ form: "mesh", ...mesh, category: "structure", role: "architecture", ...(materialId ? { materialId } : {}) }) }]),
+    ]);
+    const l = twoLevels("swept-section");
+    l.ok({ type: "create_3d_view", viewId: "v", name: "Deck", lookFrom: "south_west", projection: "orthographic", cropBox: { center: { x: 2500, y: 0, z: 500 }, halfSize: { x: 4000, y: 2000, z: 2000 }, rotationDeg: 0 } });
+    l.ok({ type: "set_view_properties", viewId: "v", props: { visualStyle: "shaded", discipline: "architecture" } });
+    const deck = { kind: "zzdeck.deck", version: 1, id: "deck", levelId: "L1", start: { x: 0, y: 0 }, end: { x: 5000, y: 0 }, partition: { level: "L1", discipline: "structure" } } as unknown as BimElement;
+    const model: ModelState = { ...l.head, elements: { ...l.head.elements, deck } };
+    withPackSet(PackSet.create([pack]), () => {
+      const [solid] = elementSolids(deck, undefined, model);
+      const own = lookOfSurface(model, solid!).color;
+      expect(inFile(model, "deck").map((x) => x.hexColor.toLowerCase())).toEqual([hex(own)]);
+      const fills = buildViewScene(model, "v").scene.primitives.flatMap((p) => (p.kind === "fill" && p.color ? [[1, 3, 5].map((k) => parseInt(p.color!.slice(k, k + 2), 16))] : []));
+      expect(fills.length).toBeGreaterThan(1);
+      expect(fills.filter((fill) => !shadeOf(fill, own))).toEqual([]);
+      if (materialId) expect(solid!.materialId).toBe(OAK);
+    });
   });
 });
