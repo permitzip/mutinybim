@@ -235,7 +235,7 @@ export function showcaseRoofOpeningsSheet(model: ModelState, run: SeedRunner, id
         { runs: [{ text: "2. Sections: each duct and curb comes up through its opening with 1 in clear, so the clash check has no finding for it." }] },
         { runs: [{ text: "3. Schedule: areas less the openings. The roof's type, R-1, gives the 10 in thickness." }] },
         { runs: [{ text: energyWords(model, run) }] },
-        { runs: [{ text: "5. 3D: flashing RF-1 lies in the roof's thickness up the west rake, never below the underside: no clash." }] },
+        { runs: [{ text: "5. 3D: flashing RF-1, up the west rake, stays in the roof's thickness: no clash." }] },
         { runs: [{ text: "Script: building.roofOpening. Editor: Architecture, Roof opening. Examples: roof-opening, skylight-energy, valley-flashing." }] },
       ],
     },

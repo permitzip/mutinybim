@@ -37356,7 +37356,7 @@ Run it: `npm run example -- valley-flashing`, or paste it to an assistant connec
  * Two roofs meet in a valley. A bent sheet, VF-1, runs up it inside the
  * roofs' thickness, on both of them. The clash check reads a part against
  * the roof's underside where each piece of it is, so VF-1 clears both roofs
- * though its low end is far below its middle. PS-1, a square tube on the
+ * though its low end is far below its middle. ST-9, a square tube on the
  * same line, starts in the roofs' thickness too, but falls a little more
  * than the valley: only its low end comes out of the underside, and that is
  * a hard clash with both.
@@ -37387,8 +37387,8 @@ export default defineScript({
   run(ctx) {
     const level = building.level(ctx, { id: "valley-flashing-level", name: "Valley flashing example level", elevation: mm(4000), buildingStory: false });
     const corner = { low: at(0, 0), high: at(SIDE, SIDE) };
-    const north = building.roof(ctx, { id: "valley-north", level, form: "shed", thickness: mm(THICK), slopeRise: RISE, slopeDirectionDeg: 90, points: [corner.low, corner.high, at(0, SIDE)] });
-    const east = building.roof(ctx, { id: "valley-east", level, form: "shed", thickness: mm(THICK), slopeRise: RISE, slopeDirectionDeg: 0, points: [corner.low, at(SIDE, 0), corner.high] });
+    building.roof(ctx, { id: "valley-north", level, form: "shed", thickness: mm(THICK), slopeRise: RISE, slopeDirectionDeg: 90, points: [corner.low, corner.high, at(0, SIDE)] });
+    building.roof(ctx, { id: "valley-east", level, form: "shed", thickness: mm(THICK), slopeRise: RISE, slopeDirectionDeg: 0, points: [corner.low, at(SIDE, 0), corner.high] });
 
     // Each wing leans with its roof: this much up, square to the valley line, for each mm out from it.
     const lean = (RISE / Math.SQRT2) * Math.cos(Math.atan(RISE / Math.SQRT2));
@@ -37405,16 +37405,16 @@ export default defineScript({
       type: "save_part_types", label: "A valley flashing and a tube that dips below the roof",
       types: [
         type("example.valley-flashing", "Valley flashing", "24 in, 1 mm sheet", [upValley(5000, wing(-300)), upValley(5000, wing(300))]),
-        type("example.valley-tube", "Square tube", "50 mm", [upValley(4000, tube, 200)]),
+        type("example.valley-tube", "Square tube", "50 mm", [upValley(4000, tube, 100)]),
       ],
     });
     // Heights are above the level. The roofs' underside at (500, 500) is 250 mm up, and at (1000, 1000) it is 500.
     const flashing = equipment.place(ctx, { level, type: "example.valley-flashing", at: at(500, 500), height: mm(250 + 170), mark: "VF-1" });
     equipment.setClass(ctx, { parts: flashing, classId: "arch.roof_part" });
-    const dips = equipment.place(ctx, { level, type: "example.valley-tube", at: at(1000, 1000), height: mm(500 - 30), mark: "PS-1" });
+    const dips = equipment.place(ctx, { level, type: "example.valley-tube", at: at(1000, 1000), height: mm(500 - 30), mark: "ST-9" });
 
-    const roofsHit = (id: string) => checks.clashes(ctx, { ids: [id], types: ["hard"], involving: true }).flatMap((f) => f.elementIds.filter((e) => e === north || e === east)).sort();
-    ctx.report("Hard clashes with the two roofs", { "VF-1 in the roofs' thickness": roofsHit(flashing.id), "PS-1 out of the underside at its low end": roofsHit(dips.id) });
+    const hits = (id: string) => checks.clashes(ctx, { ids: [id], types: ["hard"], involving: true }).flatMap((f) => f.elementIds.filter((e) => e !== id)).sort();
+    ctx.report("Hard clashes", { "VF-1 in the roofs' thickness": hits(flashing.id), "ST-9 out of the underside at its low end": hits(dips.id) });
     ctx.note({ publicNote: "Lay a valley flashing in the thickness of two sloped roofs, beside a tube whose low end comes out under them, and check both." });
     ctx.label("A valley flashing that clears both roofs, and a tube that doesn't");
   },
