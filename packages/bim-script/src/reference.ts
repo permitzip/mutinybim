@@ -6458,6 +6458,10 @@ export type WallGapRepairPreview =
       readonly command: Extract<EditCommand, { type: "move_line_end" }>;
     }
   | { readonly ok: false; readonly message: string };
+/** One assembly rating an element carries (fire, smoke, sound or an add-on's), read from the element, then its type. */
+export interface ElementRating { readonly kind: string; readonly label: string; readonly value: number | null; readonly text: string | null; readonly after?: number | null; readonly afterText?: string | null; readonly lost?: boolean; readonly lowered?: boolean }
+/** building.ratings: every rating now and, with typeId, after a retype and what it loses or lowers. Never writes. */
+export interface ElementRatingsReport { readonly elementId: string; readonly typeId?: string | null; readonly ratings: readonly ElementRating[]; readonly losses: readonly string[] }
 export interface FittingFamily { readonly id: string; readonly name: string; readonly domain: string; readonly fittingTypes: readonly string[]; readonly shapes: readonly string[]; readonly description: string }
 /** Read-only review of the eligible subset for a group assignment. */
 export type GroupAssignmentReview =
@@ -6479,7 +6483,7 @@ export interface LinkedRef { readonly modelId: string; readonly globalId: string
 export interface Finding { readonly id: string; readonly rule: string; readonly subject?: string; readonly fix?: { readonly tool: string; readonly hint: string }; readonly severity: string; readonly elementIds: readonly string[]; readonly linked?: readonly LinkedRef[]; readonly severityFrom?: "error" | "warning" | "info"; readonly setBy?: readonly ("firm" | "project" | "session")[]; readonly at: { readonly level: string; readonly x_ft: number; readonly y_ft: number; readonly z_ft: number; readonly hasPoint?: boolean }; readonly message: string }
 export interface BimElement { readonly id: string; readonly kind: string; readonly [field: string]: unknown }
 export interface Level extends BimElement { readonly kind: "level"; readonly name: string; readonly elevationMm: number; readonly buildingStory?: boolean }
-export interface ScriptReads { all?: boolean; levels?: boolean; kinds?: string[]; ids?: string[] | "selection"; partTypes?: string[]; fields?: string[]; rows?: string[]; calc?: string[]; footprint?: boolean; linked?: boolean; linkedRevisions?: string[]; pullRequests?: true | string; branchQuestions?: true | string[]; orderedVariants?: { base: VariantPin; order: { id: string; saved: VariantPin }[]; selected: string[] }; linkedPoints?: { xMm: number; yMm: number }[]; pointClouds?: true | string[]; undo?: number | true; issuedAgain?: true; versionDelta?: { from: string; to: string; all?: boolean; system?: string }; sharedOnly?: boolean }
+export interface ScriptReads { all?: boolean; levels?: boolean; kinds?: string[]; ids?: string[] | "selection"; partTypes?: string[]; fields?: string[]; rows?: string[]; calc?: string[]; footprint?: boolean; linked?: boolean; linkedRevisions?: string[]; pullRequests?: true | string; branchQuestions?: true | string[]; orderedVariants?: { base: VariantPin; order: { id: string; saved: VariantPin }[]; selected: string[] }; linkedPoints?: { xMm: number; yMm: number }[]; pointClouds?: true | string[]; undo?: number | true; issuedAgain?: true; versionDelta?: { from: string; to: string; all?: boolean; system?: string }; stageAt?: { ids: string[]; at: (string | number)[] }; sharedOnly?: boolean }
 export interface LinkedPointSample {
   xMm: number; yMm: number;
   status: "hit" | "ambiguous" | "no_hit" | "partial" | "unavailable";
@@ -9178,6 +9182,8 @@ export interface ScriptExportRequest {
   /** The points of a \`layout-points-csv\` file, model millimetres. */
   readonly points?: readonly ScriptLayoutPoint[];
   readonly columns?: "northing_easting" | "easting_northing";
+  /** The zones of a \`site-zones-geojson\` file (civil.safetyZones). */
+  readonly zones?: readonly ScriptSiteZone[];
   /** The questions a \`bcf\` file writes, by id. Absent: every question. */
   readonly questions?: readonly string[];
 }
@@ -9189,6 +9195,35 @@ export interface LayoutPointRow {
   readonly code: string;
   readonly local: { readonly x: number; readonly y: number; readonly z: number };
   readonly site: { readonly northing: number; readonly easting: number; readonly elevation: number } | null;
+}
+/** One zone of a site zone file: outlines in model millimetres (counter-clockwise), floor range as project elevations in mm (topMm null: open above). */
+export interface ScriptSiteZone {
+  readonly id: string;
+  readonly name: string;
+  readonly kind: "restricted" | "hazard" | "muster" | "level_boundary";
+  readonly levelId: string;
+  readonly levelName: string;
+  readonly polygons: readonly (readonly { readonly x: number; readonly y: number }[])[];
+  readonly bottomMm: number;
+  readonly topMm: number | null;
+  /** ISO 8601 dates or date-times from site_safety.from / site_safety.to. */
+  readonly window?: { readonly from?: string; readonly to?: string };
+  /** The zone, spaces or slabs the feature was read from. */
+  readonly sourceIds: readonly string[];
+}
+/** \`civil.safetyZones\`: one zone, with its centre and floor range in the saved CRS unit (null without a survey basis). */
+export interface SafetyZone extends ScriptSiteZone {
+  readonly site: { readonly centre: { readonly easting: number; readonly northing: number }; readonly bottom: number; readonly top: number | null } | null;
+}
+export interface SafetyZoneSet {
+  readonly items: readonly SafetyZone[];
+  /** The saved survey basis in words, or null when there is none. */
+  readonly basis: string | null;
+  readonly unit: "m" | "ft" | "ftUS" | null;
+  /** What to set before a zone file can be written. */
+  readonly basisProblem?: string;
+  /** Marked elements that could not be read, each with the reason. */
+  readonly skipped: readonly string[];
 }
 export interface LayoutPointSet {
   readonly points: readonly LayoutPointRow[];
@@ -9218,6 +9253,8 @@ export interface ExportModelSpec {
   readonly points?: LayoutPointSet | readonly LayoutPointRow[];
   /** Format "layout-points-csv" only: "northing_easting" (default) or "easting_northing". */
   readonly columns?: "northing_easting" | "easting_northing";
+  /** Format "site-zones-geojson" only: the result of civil.safetyZones, or its items. */
+  readonly zones?: SafetyZoneSet | readonly ScriptSiteZone[];
   /** Format "bcf" only: the questions to write as BCF 3.0 topics, by id or number. Omitted: every question; an empty list is refused. */
   readonly questions?: readonly string[];
 }
@@ -12766,6 +12803,17 @@ export interface SchedulePlayback {
   readonly undatedStageIds: readonly string[];
 }
 export type PlannedStageState = "not-started" | "in-progress" | "complete";
+export interface StageAtSpec { readonly at: string | number; readonly ids?: readonly string[] }
+export type StageAtRow =
+  | { readonly id: string; readonly state: "absent" | "unread" }
+  | { readonly id: string; readonly state: "unassigned"; readonly kind: string }
+  | { readonly id: string; readonly state: "assigned"; readonly kind: string; readonly stageId: string;
+      readonly stage: { readonly id: string; readonly name: string; readonly order: number; readonly start?: string; readonly finish?: string } | null };
+export interface StageAtResult {
+  readonly at: string | number; readonly revision: number; readonly versionId?: string; readonly name?: string;
+  readonly rows: readonly StageAtRow[]; readonly notAssessed: readonly string[];
+}
+export interface StageNowResult { readonly rows: readonly StageAtRow[]; readonly notAssessed: readonly string[] }
 export type PackSet = unknown;
 export interface Money { readonly minor: number; readonly currency: string; }
 export type ReaderParty = string;

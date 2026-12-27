@@ -1417,6 +1417,7 @@ describe("createShowcaseDemoModel", () => {
       "C-110",
       "C-111",
       "C-118",
+      "C-120",
       "C-301",
       "C-302",
       "E-001",
@@ -1533,6 +1534,7 @@ describe("createShowcaseDemoModel", () => {
       "G-975",
       "G-980",
       "G-988",
+      "G-995",
       "M-101",
       "M-152",
       "M-153",
@@ -1696,6 +1698,7 @@ describe("createShowcaseDemoModel", () => {
       "A-1117",
       "A-1118",
       "A-1120",
+      "A-1140",
       wallOpeningSheet,
       regionSheet,
       connectorSheet,
@@ -2400,6 +2403,9 @@ describe("createShowcaseDemoModel", () => {
         expect(scene.primitives.length).toBeGreaterThan(60);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("BY STAGE");
         expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "G-995") {
+        // One live block: the construction stage of four E&SC elements, read from the model as it stands (showcase-stage-membership.test.ts).
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("CONSTRUCTION STAGE (LIVE FROM THE MODEL)");
       } else if (sh.number === "G-975") {
         // One live block: design options side by side, with every column it can't compare named (showcase-design-options.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(120);
@@ -2416,6 +2422,11 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "G-962") {
         // A small plan of one duct and beam and three live log blocks (showcase-finding-trace.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "C-120") {
+        // One live table: the site safety zones as the GeoJSON zone file writes them (showcase-site-safety-zones.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(60);
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-c120-site-safety-zones")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "E-209") {
         // One live block: the lighting sheet check, drawn from E-203 (showcase-lighting-sheet-check.test.ts).

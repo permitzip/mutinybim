@@ -95,10 +95,11 @@ import {
   type ScriptRunResult,
   type ScriptUndoHistory,
   type ScriptVersionDelta,
+  type ScriptStageAt,
   type SelfClashReport,
   MAX_SLICE_VERSION_DELTA_LINES,
 } from "@permitzip/bim-script";
-import { PROTOCOL_FEATURES, readSavedVersionDelta, type AgentSession } from "@permitzip/bim-sync";
+import { PROTOCOL_FEATURES, readSavedStageAt, readSavedVersionDelta, type AgentSession } from "@permitzip/bim-sync";
 import { CHANGING_TOOL, READ_ONLY_TOOL } from "../annotations";
 import { interestOf, NO_AREA, withoutElements } from "../area";
 import { BRANCH_RULE_NOTE, MAX_TOUCHED_IDS, approvalAsks, APPROVAL_ANSWER_MS, APPROVAL_IN_CALL_MS, boxAnswer, gateFor, type ApprovalIo, type ApprovalProposal, type BranchRuleGrant } from "../approvals";
@@ -1294,6 +1295,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
       ? await helpers.issuedAgain(head.modelId) : undefined;
     const undo = script.reads.undo !== undefined ? await readUndoHistory(session, script.reads.undo, head.revision, branchRef?.baseRevision) : undefined;
     const versionDelta = script.reads.versionDelta ? await readVersionDelta(session, script.reads.versionDelta, branchesAvailable) : undefined;
+    const stageAt = script.reads.stageAt ? await readStageAt(session, script.reads.stageAt, branchesAvailable) : undefined;
     // A branch's open merge proposal and its automated checks ride on `branches.list` / `branches.current`.
     const proposals = branchesAvailable && PROPOSALS_SCRIPT_USAGE_RE.test(script.source)
       ? await waitingProposals(helpers, extra, args.project_id, session, liveBranches)
@@ -1305,6 +1307,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
         ...(issuedAgain ? { issuedAgain } : {}),
         ...(undo ? { undo } : {}),
         ...(versionDelta ? { versionDelta } : {}),
+        ...(stageAt ? { stageAt } : {}),
         ...(pullRequests ? { pullRequests } : {}),
         ...(orderedVariants ? { orderedVariants } : {}),
         ...(asked ? { branchQuestions: asked.read } : {}),
@@ -1371,6 +1374,20 @@ async function readVersionDelta(session: AgentSession, spec: NonNullable<ScriptR
     return await readSavedVersionDelta(session, spec, { maxLines: MAX_SLICE_VERSION_DELTA_LINES });
   } catch (err) {
     return { refused: `The model server didn't answer the saved-version read (${err instanceof Error ? err.message : String(err)}). Try again.` };
+  }
+}
+
+/**
+ * `reads.stageAt` (#2350): the construction stage of the named elements at saved
+ * revisions of this session's model, read through its `version_list` and
+ * `state_at` reads, or the server's reason in words. Never restores a version.
+ */
+async function readStageAt(session: AgentSession, spec: NonNullable<ScriptReads["stageAt"]>, branchesAvailable: boolean): Promise<ScriptStageAt> {
+  if (!branchesAvailable || typeof session.request !== "function") return { refused: "This model server doesn't keep saved versions, so there is no earlier revision to read. Save versions on a model server with the Versions panel." };
+  try {
+    return await readSavedStageAt(session, spec);
+  } catch (err) {
+    return { refused: `The model server didn't answer the saved-revision read (${err instanceof Error ? err.message : String(err)}). Try again.` };
   }
 }
 

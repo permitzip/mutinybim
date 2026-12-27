@@ -211,7 +211,36 @@ export interface ModelSlice {
   /** `reads.versionDelta`: the quantity change between two saved versions, read by the host, or why it couldn't be read (#2274). */
   readonly versionDelta?: ScriptVersionDelta;
   readonly issuedAgain?: IssuedAgainRow[];
+  /** `reads.stageAt`: the construction stage of the named elements at saved revisions, read by the host, or why it couldn't be read (#2350). */
+  readonly stageAt?: ScriptStageAt;
 }
+
+/** One element's construction stage at one saved revision (`schedule.stageAt`). */
+export type ScriptStageAtRow =
+  | { readonly id: string; readonly state: "absent" | "unread" }
+  | { readonly id: string; readonly state: "unassigned"; readonly kind: string }
+  | {
+      readonly id: string; readonly state: "assigned"; readonly kind: string; readonly stageId: string;
+      readonly stage: { readonly id: string; readonly name: string; readonly order: number; readonly start?: string; readonly finish?: string } | null;
+    };
+
+/**
+ * What `reads.stageAt` gives a run: per revision asked, the revision it
+ * resolved to (and the saved version, when one names it) and one row per
+ * assessed element; the ids past the 40-element limit; or the host's reason,
+ * in words, that it couldn't read them.
+ */
+export type ScriptStageAt =
+  | {
+      readonly modelId: string;
+      readonly head: number;
+      readonly revisions: readonly {
+        readonly at: string | number; readonly revision: number; readonly versionId?: string; readonly name?: string;
+        readonly rows: readonly ScriptStageAtRow[];
+      }[];
+      readonly notAssessed: readonly string[];
+    }
+  | { readonly refused: string };
 
 /** One end of `reads.versionDelta`: the saved version it resolved to. */
 export interface ScriptSavedVersion {
@@ -291,6 +320,8 @@ export interface SliceModelOptions {
   /** `reads.versionDelta`: what the host read between the two saved versions (or why it couldn't). */
   readonly versionDelta?: ScriptVersionDelta;
   readonly issuedAgain?: IssuedAgainRow[];
+  /** `reads.stageAt`: what the host read of the named elements' stages at saved revisions (or why it couldn't). */
+  readonly stageAt?: ScriptStageAt;
 }
 
 /** The calculation registry scripts run (pure: no files, no network). */
@@ -405,6 +436,15 @@ const linkedSurfaceSourceSchema = z.object({
 
 /** Most quantity lines a slice carries for `reads.versionDelta`; the host refuses more in words before it builds the slice. */
 export const MAX_SLICE_VERSION_DELTA_LINES = 5000;
+const stageAtStageSchema = z.object({
+  id: z.string().min(1).max(200), name: z.string().min(1).max(400), order: z.number().int().min(0),
+  start: z.string().max(40).optional(), finish: z.string().max(40).optional(),
+});
+const stageAtRowSchema = z.union([
+  z.object({ id: z.string().min(1).max(200), state: z.enum(["absent", "unread"]) }),
+  z.object({ id: z.string().min(1).max(200), state: z.literal("unassigned"), kind: z.string().min(1).max(200) }),
+  z.object({ id: z.string().min(1).max(200), state: z.literal("assigned"), kind: z.string().min(1).max(200), stageId: z.string().min(1).max(200), stage: stageAtStageSchema.nullable() }),
+]);
 const savedVersionSchema = z.object({ versionId: z.string().min(1).max(200), name: z.string().max(200), revision: z.number().int().min(0) });
 const scanTriple = z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]);
 /** A linked point cloud's sample as a host sends it (`ScanCloud` in the kernel). */
@@ -486,6 +526,21 @@ export const modelSliceSchema = z.object({
       changedCount: z.number().int().min(0),
       lines: z.array(z.custom<QuantityDeltaEvidence>((v) => typeof v === "object" && v !== null && typeof (v as { measure?: unknown }).measure === "string" && typeof (v as { delta?: unknown }).delta === "number")).max(MAX_SLICE_VERSION_DELTA_LINES),
       digest: z.string().min(1).max(200),
+    }),
+    z.object({ refused: z.string().min(1).max(2000) }),
+  ]).optional(),
+  stageAt: z.union([
+    z.object({
+      modelId: z.string().min(1).max(200),
+      head: z.number().int().min(0),
+      revisions: z.array(z.object({
+        at: z.union([z.string().min(1).max(100), z.number().int().min(0)]),
+        revision: z.number().int().min(0),
+        versionId: z.string().min(1).max(200).optional(),
+        name: z.string().max(200).optional(),
+        rows: z.array(stageAtRowSchema).max(40),
+      })).max(10),
+      notAssessed: z.array(z.string().min(1).max(200)).max(1000),
     }),
     z.object({ refused: z.string().min(1).max(2000) }),
   ]).optional(),
@@ -1018,6 +1073,7 @@ function sliceNow(
     ...(undo ? { undo: "history" in undo ? { actorId: undo.actorId, history: undo.history.map((cs) => historyForSlice(cs, includePrivateNotes)) } : undo } : {}),
     ...(reads.issuedAgain && options.issuedAgain ? { issuedAgain: options.issuedAgain } : {}),
     ...(reads.versionDelta && options.versionDelta ? { versionDelta: options.versionDelta } : {}),
+    ...(reads.stageAt && options.stageAt ? { stageAt: options.stageAt } : {}),
   };
 }
 
