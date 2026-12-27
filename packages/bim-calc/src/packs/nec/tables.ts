@@ -525,7 +525,7 @@ export const SOURCES: Readonly<Record<string, TableSource>> = {
   },
   boxFill: {
     table: "314.16(B) (2020) / 314.16(B)(1) (2023)",
-    note: "Recorded 2026-12-25. The NEC volume per conductor for 18 to 6 AWG, entered as seven numbers (BOX_FILL_ALLOWANCE_IN3), with the counting rules restated in this project's own words. No table text, layout or notes are reproduced, and nothing is copied from any one source. The NFPA book itself was not read. The numbers were checked against the residential code's restatement of 314.16 (IRC E3905.12) and, for 14, 12 and 10 AWG, a 2023 NEC trade article. They are the same in 2020 and 2023. Since 2020, equipment grounds past the fourth add a quarter allowance each. Since 2023, a terminal block takes one allowance and bonding jumpers are no longer counted (Electrical Contractor, October 2022). Check against the adopted edition before issuing.",
+    note: "Recorded 2026-12-25. Individual conductor allowances for an independently written calculation. See box-fill-sources.md and US Copyright Office Compendium §707.1. Cross-checks include IRC E3905.12, Electrical Contractor, October 2022 and Minnesota DLI 2023 checklist item 046. The last covers 14, 12 and 10 AWG and the additional allowance after four equipment grounds. Both editions count a quarter allowance per equipment ground beyond four. The 2023 method adds terminal blocks and excludes bonding jumpers. Confirm the adopted rules before issue.",
   },
   parallel: { table: "310.10(G)", note: "Transcribed 2026-10-22; 1/0 AWG and larger in parallel, same length, material, size, insulation and termination in each set, each set in its own raceway with a full-size equipment grounding conductor (250.122(F))." },
 };

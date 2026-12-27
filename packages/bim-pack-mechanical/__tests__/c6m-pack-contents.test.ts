@@ -67,12 +67,19 @@ describe("the Mechanical add-on", () => {
     expect(lint).toContainEqual(expect.objectContaining({ id: "duct-tap-overhang", version: 1, severity: "error" }));
     expect(lint).toContainEqual(expect.objectContaining({ id: "energy-code-option-missing", version: 1, severity: "warning" }));
     expect(lint).toContainEqual(expect.objectContaining({ id: "equipment-service-space", version: 1, severity: "warning" }));
-    // Round 14 M14: air schematic; Wave 3: composable hydronic_schematic and hvac_system_schematic diagrams; a unit's operating modes and settings; its cooling capacity tables.
-    // A saved duct cut list must have both its graph reader and its printable layout.
+    // Every diagram needs both a graph reader and a printable layout.
+    // Comparing names also catches duplicate registrations masking a missing capability.
+    const diagrams = [
+      "air_schematic", "hydronic_schematic", "hvac_system_schematic",
+      "mechanical.rtu_energy", "mechanical.rtu_flow", "mechanical.rtu_modes", "mechanical.rtu_objects", "mechanical.rtu_tests",
+      "mechanical.unit_operation", "mechanical.capacity_table", "mechanical.duct_cut_list", "mechanical.equipment_views",
+    ].sort();
     for (const point of [DIAGRAM_GRAPH_POINT, DIAGRAM_LAYOUT_POINT]) {
       const rows = MECHANICAL_PACK.contributions.filter((c) => c.pointId === point.id).flatMap((c) => c.items);
-      expect(rows).toHaveLength(11);
-      expect(rows).toContainEqual(expect.objectContaining({ kind: "mechanical.duct_cut_list" }));
+      const kinds = rows.map(row => typeof row === "object" && row !== null && "kind" in row ? row.kind : null);
+      expect(kinds.sort()).toEqual(diagrams);
+      const method = point.id === DIAGRAM_GRAPH_POINT.id ? "build" : "layoutGraph";
+      expect(rows).toContainEqual(expect.objectContaining({ kind: "mechanical.equipment_views", [method]: expect.any(Function) }));
     }
     // Declared by lane T: none yet (the duct and airflow tools are generic host tools).
     expect(count(AGENT_TOOL_POINT)).toBe(0);

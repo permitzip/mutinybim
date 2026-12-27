@@ -16,6 +16,7 @@ describe("Showcase E-208 box fill", () => {
     for (const { box } of BOX_FILL_CASES) expect(marks).toContain(box);
     const note = JSON.stringify(model.elements[BOX_FILL_NOTE]);
     expect(note).toContain("EXAMPLE INPUTS, NOT READ FROM THE MODEL");
+    expect(note).toContain("18 in³ NEEDED, 18 in³ GIVEN, 100.0 %. WITHIN THE LIMIT.");
     expect(note).toContain("22.5 in³ NEEDED, 21 in³ GIVEN, 107.1 %. OVER THE LIMIT.");
     expect(sheetProof(model, BOX_FILL_SHEET).findings).toEqual([]);
   });

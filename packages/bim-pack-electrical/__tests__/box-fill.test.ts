@@ -22,6 +22,20 @@ const fill = (inputs: Inputs, edition?: "2020" | "2023") => run({ box_volume_in3
 const volume = (inputs: Inputs, edition?: "2020" | "2023") => fill(inputs, edition).requiredIn3;
 const value = (r: CalcRun, key: string) => r.values.find((v) => v.key === key)?.value;
 
+it("matches Minnesota DLI 2023 residential checklist 046 and counts the fifth ground separately", () => {
+  const inventory = {
+    ...EMPTY, box_volume_in3: 28, conductors: [{ size: "14", count: 8 }], internal_clamps: 1,
+    devices: ["Switch", "Receptacle"].map((label) => ({ label, largest_conductor: "14", gangs: 1 })),
+  };
+  const withGrounds = (count: number) => run({ ...inventory, equipment_grounds: [{ size: "14", count }] });
+  const four = withGrounds(4);
+  expect(value(four, "required_in3")).toBe(28);
+  expect(value(four, "result")).toBe("Within the limit");
+  const five = withGrounds(5);
+  expect(value(five, "required_in3")).toBe(28.5);
+  expect(value(five, "result")).toBe("Over the limit");
+});
+
 describe("worked example: a duplex receptacle mid-run in an 18 in³ box", () => {
   // Hand: 4 x 2.25 = 9; device 2 x 2.25 = 4.5; clamps 2.25; two grounds 2.25. Total 18.
   const inputs = { box_volume_in3: 18, ...EMPTY, conductors: [{ size: "#12", count: 4 }], devices: [{ label: "Duplex", largest_conductor: "12 AWG", gangs: 1 }], internal_clamps: 2, equipment_grounds: [{ size: "12", count: 2 }] };
