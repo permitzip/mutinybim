@@ -9,6 +9,7 @@ import { contentDigestOfSync } from "../authorship/content-digest";
 import { utf8Bytes, type ContentDigest } from "../authorship/canonical";
 import { canonicalJson } from "../canonical";
 import { levelOf } from "../fields/providers/level-room";
+import { elementsOfKind } from "../store";
 import type { ElementId, ModelState } from "../types";
 import { completeSum } from "../math/complete-sum";
 import { coatingQuantities } from "./coating-quantities";
@@ -271,6 +272,29 @@ function productLines(recipes: readonly FinishRecipe[], areaByRecipe: ReadonlyMa
   });
 }
 
+/** Keep named rooms and look up only spaces whose stored boundary includes a wall given without its room.
+ * An open space keeps its last boundary, so a matching one still reports that it couldn't be read. */
+function roomsForFaces(model: Pick<ModelState, "elements">, faces: readonly WallPaintFace[]): string[] {
+  const rooms = new Set<string>();
+  const walls = new Set<string>();
+  for (const face of faces) {
+    if (face.spaceId === undefined) walls.add(face.wallId);
+    else rooms.add(face.spaceId);
+  }
+  if (walls.size > 0) {
+    for (const space of elementsOfKind(model.elements, "space")) {
+      if (space.bounds.kind === "bounded" && space.bounds.boundary.some((edge) => walls.has(edge.elementId))) rooms.add(space.id);
+    }
+  }
+  return [...rooms];
+}
+
+/** Completion is derived from the measured result. Check it again when reading a saved copy. */
+function isComplete(t: Omit<WallPaintTakeoff, "digest" | "complete">): boolean {
+  return t.rows.length > 0 && t.rows.every((r) => !r.gap) && t.products.every((p) => p.requiredVolume !== null)
+    && t.notMeasured.length === 0 && t.notRead.length === 0 && t.facesNotFound.length === 0;
+}
+
 /** Paint for wall faces. Throws a `RangeError` saying which input is wrong. */
 export function wallPaintTakeoff(model: Pick<ModelState, "elements">, options: WallPaintOptions): WallPaintTakeoff {
   checkRecipes(options.recipes);
@@ -279,9 +303,7 @@ export function wallPaintTakeoff(model: Pick<ModelState, "elements">, options: W
   if (options.faces) checkFaces(options.faces, byId);
   const found = new Set<WallPaintFace>();
 
-  // Faces that all name their room need no other room read.
-  const faceRooms = options.faces?.flatMap((f) => (f.spaceId !== undefined ? [f.spaceId] : []));
-  const spaceIds = options.spaceIds ?? (faceRooms && faceRooms.length === options.faces?.length ? faceRooms : undefined);
+  const spaceIds = options.spaceIds ?? (options.faces ? roomsForFaces(model, options.faces) : undefined);
   const read = roomWallFinishes(model, spaceIds ? { spaceIds } : {});
   const placed: Placed[] = [];
   for (const room of read.rooms) {
@@ -329,11 +351,7 @@ export function wallPaintTakeoff(model: Pick<ModelState, "elements">, options: W
   const notMeasured = read.rooms.flatMap((room) => room.notMeasured.filter((n) => chosenAt(room.spaceId, n.elementId)).map((n) => ({ spaceId: room.spaceId, ...n })));
   const facesNotFound = (options.faces ?? []).filter((f) => !found.has(f));
   const body = { rows, products, recipes, notMeasured, notRead: read.notRead, facesNotFound };
-  return {
-    ...body,
-    complete: rows.length > 0 && rows.every((r) => !r.gap) && products.every((p) => p.requiredVolume !== null) && notMeasured.length === 0 && read.notRead.length === 0 && facesNotFound.length === 0,
-    digest: digestOf(body),
-  };
+  return { ...body, complete: isComplete(body), digest: digestOf(body) };
 }
 
 const faceKey = (r: WallPaintRow): string => `${r.spaceId}\n${r.wallId}\n${r.side}`;
@@ -341,9 +359,10 @@ const faceKey = (r: WallPaintRow): string => `${r.spaceId}\n${r.wallId}\n${r.sid
 /** What changed between a saved takeoff and one worked now with the same options. */
 export function wallPaintReview(saved: WallPaintTakeoff, now: WallPaintTakeoff): WallPaintReview {
   if (!isList(saved?.rows) || !isList(saved.recipes) || typeof saved.digest !== "string") throw new RangeError("Give the whole saved takeoff, as wallPaintTakeoff returned it.");
-  const { digest: _digest, complete: _complete, ...body } = saved;
-  if (digestOf(body) !== saved.digest) throw new RangeError("The saved takeoff doesn't match its own digest, so it was changed after it was worked. Work it again.");
-  if (saved.digest === now.digest) return { status: "current", rows: [], recipes: [] };
+  const { digest, complete, ...body } = saved;
+  if (digestOf(body) !== digest) throw new RangeError("The saved takeoff doesn't match its own digest, so it was changed after it was worked. Work it again.");
+  if (complete !== isComplete(body)) throw new RangeError("The saved takeoff's completion flag doesn't match its figures. Work it again.");
+  if (digest === now.digest) return { status: "current", rows: [], recipes: [] };
   // One wall can show a room several faces, as where another wall meets it.
   const group = (t: WallPaintTakeoff): Map<string, WallPaintRow[]> => {
     const groups = new Map<string, WallPaintRow[]>();

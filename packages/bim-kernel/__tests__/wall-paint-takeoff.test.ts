@@ -73,6 +73,29 @@ describe("one wall face", () => {
     expect(one?.products.map((x) => x.product)).toEqual(["Dark red"]);
   });
 
+  it("ignores unrelated rooms when finding a wall, but reports rooms explicitly selected", () => {
+    const model = edit(ONE, { drawn: { ...ONE.elements.r, id: "drawn", bounds: { kind: "none" } } });
+    const spec = { recipes: [WALL], faces: [{ wallId: "w-s" }] };
+    const expected = take(ONE, spec);
+    expect(expected.complete).toBe(true);
+    expect(take(model, spec)).toEqual(expected);
+    const gap = { complete: false, notRead: [{ spaceId: "drawn", reason: "no_wall_edges" }] };
+    expect(take(model, { recipes: [WALL] })).toMatchObject(gap);
+    expect(take(model, { ...spec, spaceIds: ["r", "drawn"] })).toMatchObject(gap);
+    expect(take(model, { ...spec, faces: [...spec.faces, { wallId: "w-n", spaceId: "drawn" }] })).toMatchObject(gap);
+  });
+
+  it("reports an open room only when its last boundary includes the wall being sought", () => {
+    const west = TWO.elements.west;
+    if (west?.kind !== "space" || west.bounds.kind !== "bounded") throw new Error("Expected a bounded west room");
+    const model = change(TWO, "west", { bounds: { ...west.bounds, open: { near: p(0, 0) } } });
+    const east = { recipes: [WALL], faces: [{ wallId: "w-e" }] };
+    expect(take(model, east)).toEqual(take(TWO, east));
+    expect(take(model, { recipes: [WALL], faces: [{ wallId: "mid" }] })).toMatchObject({
+      complete: false, notRead: [{ spaceId: "west", reason: "walls_open" }],
+    });
+  });
+
   it("does not know an outside face or a wall that isn't there: it says which it didn't find", () => {
     const side = take(ONE, { recipes: [WALL] }).rows.find((r) => r.wallId === "w-s")!.side;
     const outside = { wallId: "w-s", side: side === "left" ? "right" as const : "left" as const };
@@ -176,6 +199,14 @@ describe("a saved takeoff", () => {
   it("is stale once a recipe changes, even one whose revision was not moved on", () => {
     const thinner = { ...WALL, products: [{ ...TOPCOAT, coverage: { area: sqm(9), volume: litres(1) } }] };
     expect(wallPaintReview(saved, take(ONE, { recipes: [thinner] }))).toMatchObject({ status: "stale", rows: [], recipes: [{ id: "wall", revisionBefore: "1", revisionNow: "1" }] });
+  });
+
+  it("refuses a change to the completion flag alone, in either direction", () => {
+    const incomplete = take(ONE, { recipes: [recipe("unmatched")] });
+    expect(incomplete.complete).toBe(false);
+    expect(wallPaintReview(incomplete, incomplete).status).toBe("current");
+    expect(() => wallPaintReview({ ...incomplete, complete: true }, incomplete)).toThrow(/completion flag/);
+    expect(() => wallPaintReview({ ...saved, complete: false }, saved)).toThrow(/completion flag/);
   });
 
   it("refuses one edited after it was worked", () => {
