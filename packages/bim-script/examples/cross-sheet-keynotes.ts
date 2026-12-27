@@ -17,7 +17,7 @@ export default defineScript({
     const part = equipment.place(ctx, { level, type: "builtin:rtu-5-ton@3", at: at(8, 8), mark: "KEYNOTE-DEMO" });
     const tableId = "synthetic-cross-sheet-keynotes";
     const key = "KS1";
-    const sheetIds = ["G-940", "G-941"].map((number, i) => {
+    const sheetIds = ["G-946", "G-947"].map((number, i) => {
       const plan = documents.planView(ctx, { level, name: number + " Keynote Review", scale: 48, discipline: "mechanical" });
       const sheet = documents.sheet(ctx, { number, name: "Synthetic Keynote Review " + (i + 1), discipline: "mechanical" });
       documents.keynoteTag(ctx, { view: plan, element: part.id, key, at: at(11, 10) });
