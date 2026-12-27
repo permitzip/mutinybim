@@ -68,6 +68,18 @@ test("a file nobody offers gets no record, and one that can't be kept stops the 
   expect((await sequencer.head()).revision).toBe(1);
 });
 
+test("an edit that is refused anyway asks for no file, and says why it is refused", async () => {
+  const sequencer = await started();
+  sequencer.setFileBringer(offers(rock));
+  expect(await sequencer.submit(send(place("L1", rock)))).toMatchObject({ status: "rejected", error: { message: expect.stringMatching(/L1/) } });
+  expect(await sequencer.submit(send(batch(place("a", rock), { type: "delete_elements", ids: ["nobody"], policy: "refuse" } as unknown as Command)))).toMatchObject({ status: "rejected", error: { message: expect.stringMatching(/nobody/) } });
+  expect(await sequencer.submit(send(place("a", rock)), { recheck: async () => "You can't edit this any more." })).toMatchObject({ status: "rejected", error: { message: "You can't edit this any more." } });
+  expect(asked).toEqual([]);
+  expect((await sequencer.head()).revision).toBe(0);
+  expect((await sequencer.submit(send(place("a", rock)))).status).toBe("committed");
+  expect(asked).toEqual([[rock.digest]]);
+});
+
 test("a model server hands it to Main and to its copies", async () => {
   const host = await InMemoryBranchHost.start(model(), {}, null, { bringFiles: offers(rock) });
   const branch = await host.registry.create({ baseModelId: "m-1", name: "Try", baseRevision: 0, createdBy: actor.id });

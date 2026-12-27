@@ -2006,6 +2006,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["ifc", "export ifc", "ifc 4.3", "ifc4x3", "openbim", "revit", "navisworks", "coordination", "skipped", "left out", "download"],
   },
   {
+    name: "ifc-record-evidence",
+    title: "Check records made it into an IFC file",
+    builds: "Export the saved model as IFC 4.3 and get, for a wall, a grid line and a sheet, each one's GlobalId in the file or why it has none, in metadata.record_evidence.",
+    topics: ["ifc", "export ifc", "record evidence", "recordEvidenceIds", "globalid", "ifc globalid", "which records exported", "coordination"],
+  },
+  {
     name: "fixture-symbols",
     title: "Plumbing fixtures and lockers on a staff room plan",
     builds: "Recognise a double sink, lavatory, WC, shower and floor drain from calibrated vectors. Connect five fixtures to a sanitary branch and report six lockers separately.",

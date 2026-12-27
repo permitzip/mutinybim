@@ -294,7 +294,8 @@ function pieceAlong(from: PiecePoint, to: PiecePoint, section: readonly (readonl
   const along = (p: readonly [number, number, number], f: readonly [number, number, number]) => p[0] * f[0] + p[1] * f[1] + p[2] * f[2];
   const sectionPoints = corners.map(([u, v]) => {
     if (!frame) return { x: round(a[0] + u), y: round(a[1] + v) };
-    const p = [0, 1, 2].map((i) => a[i]! + frame.y[i]! * u + frame.z[i]! * v) as unknown as [number, number, number];
+    const at = (i: 0 | 1 | 2) => a[i] + frame.y[i] * u + frame.z[i] * v;
+    const p = [at(0), at(1), at(2)] as const;
     return { x: round(along(p, frame.y)), y: round(along(p, frame.z)) };
   });
   // Check the actual stored coordinates. A tiny edge can disappear when rounded to 0.001 mm.

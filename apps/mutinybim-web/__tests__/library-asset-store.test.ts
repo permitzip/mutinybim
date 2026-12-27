@@ -294,6 +294,13 @@ describe("createLibraryAssetStore", () => {
     });
     expect(materialRowProblems([toMaterialDef(personalMat)])).toEqual([]);
 
+    // Saved fields of the wrong type are left out. The rest of the record still works.
+    const { textures } = toMaterialDef({ ...personalMat, metadata: { textures: { albedo: pngUpload.url, normal: 5, tileWidthMm: "600", tileHeightMm: 1200 } } });
+    expect(textures).toEqual({ albedo: pngUpload.url, tileHeightMm: 1200 });
+    const badSize = toVisualAssetDef({ ...personalAsset, metadata: { ...personalAsset.metadata, offsetMm: [1, "2"], boundsMm: { widthMm: 5 } } });
+    expect(badSize.offsetMm).toBeUndefined();
+    expect(badSize.boundsMm).toBeUndefined();
+
     await library.saveMaterial({
       id: "mat-firm-terrazzo",
       scope: "firm",

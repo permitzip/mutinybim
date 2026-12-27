@@ -674,7 +674,7 @@ export class IndexState {
     const changed = new Set(ids);
     const out: BimElement[] = [];
     if (movedIds.size > 0) for (const el of elementsOfKind(next, ...LEVEL_ID_KINDS)) if (!changed.has(el.id) && el.levelId && movedIds.has(el.levelId)) out.push(el);
-    for (const el of elementsOfKind(next, ...LEVEL_NAME_KINDS)) {
+    for (const el of recordsOfKinds(next, LEVEL_NAME_KINDS)) {
       if (changed.has(el.id)) continue;
       const name = el.partition?.level;
       // A slab, column, beam or component stands on its placement's level first, whatever its partition says.

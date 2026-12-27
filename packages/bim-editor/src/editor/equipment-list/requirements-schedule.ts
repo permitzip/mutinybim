@@ -748,7 +748,7 @@ export function parseEquipmentRequirements(
     const cells = split(lines[i] ?? '')
     if (cells.every((c) => c === '')) continue
     const { extras: _ignoredExtras, ...baseFields } = emptyMultiDisciplineRow(`line-${i + 1}`, buildingType)
-    const mutable: Record<string, string | undefined> = { ...baseFields }
+    const mutable: { -readonly [K in keyof typeof baseFields]: (typeof baseFields)[K] } = { ...baseFields }
     const extras: Record<string, string> = {}
 
     headers.forEach((heading, idx) => {
@@ -767,7 +767,7 @@ export function parseEquipmentRequirements(
     if (/^(total|subtotal|notes?):?$/i.test((mutable.mark || mutable.description || '').trim())) continue
 
     const row: MultiDisciplineEquipmentRow = {
-      ...(mutable as unknown as MultiDisciplineEquipmentRow),
+      ...mutable,
       key: `line-${i + 1}`,
       buildingType,
       ...(Object.keys(extras).length > 0 ? { extras } : {}),

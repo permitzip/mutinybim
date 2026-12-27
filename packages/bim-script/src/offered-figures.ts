@@ -77,6 +77,7 @@ export class OfferedFigures {
   /**
    * For the model server that decides an edit (`Sequencer.setFileBringer`):
    * the offered ones among the files it needs, kept beside the model first.
+   * One that is offered and can't be read refuses the edit.
    * `keep` gets them together, so it can keep all or none. It answers null
    * once they are kept, and otherwise why they can't be.
    */
@@ -86,8 +87,11 @@ export class OfferedFigures {
     // Only the last one read is held in memory: with one file, the usual case, it isn't read twice.
     let held: { readonly digest: string; readonly bytes: Uint8Array } | null = null;
     for (const digest of new Set(digests)) {
-      const file = await this.file(digest);
-      if (!file) continue;
+      const figure = this.byDigest.get(digest);
+      if (!figure) continue;
+      const file = await this.read(figure);
+      // Somebody placed by name was found by their file, and it can go bad before the edit is saved.
+      if (typeof file === "string") return { refused: file };
       kept.set(digest, file.info);
       held = { digest, bytes: file.bytes };
       files.push({ digest, size: file.bytes.length, read: async () => {

@@ -313,7 +313,9 @@ function isPendingAnswer(result: unknown): boolean {
   try {
     // Losing access hides the link, but the original request still needs to
     // settle against the actual outcome, not the refusal to show its status.
-    const body = JSON.parse(first.text) as { status?: unknown; apply_pending?: unknown };
+    const parsed: unknown = JSON.parse(first.text);
+    if (typeof parsed !== "object" || parsed === null) return false;
+    const body: { readonly status?: unknown; readonly apply_pending?: unknown } = parsed;
     return body.status === "pending" || (body.status === "refused" && body.apply_pending === true);
   } catch {
     return false;

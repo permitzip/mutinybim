@@ -7,7 +7,8 @@
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { MESH_FILE_MAX_BYTES, meshFileOf } from "@permitzip/bim-kernel";
+import { asRevision, DEFAULT_SETTINGS, MESH_FILE_MAX_BYTES, meshFileNamed, meshFileOf, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { InMemoryCommitStore, Sequencer } from "@permitzip/bim-sync";
 import { diskObjectStore } from "@permitzip/bim-object-store/disk";
 import { smallCharacter } from "../__fixtures__/small-character";
 import { contentDigest, storedContent, type ModelContent } from "../src/model-content";
@@ -262,6 +263,36 @@ describe("hosted uploads", () => {
     state.quota = both;
     expect(await bring("m1", digests)).toEqual(new Map([[reed.info.digest, reed.info], [sedge.info.digest, sedge.info]]));
     expect(await usage("owner")).toMatchObject({ used: both, reserved: 0 });
+  });
+
+  test("somebody whose file is lost or damaged between the preview and the save is refused, and nothing changes", async () => {
+    const { open } = host();
+    const { content, usage } = open();
+    const log = jest.spyOn(console, "error").mockImplementation(() => undefined);
+    const reed = smallFigure(1700);
+    let stored: Uint8Array | null = reed.bytes;
+    const figures = new OfferedFigures([listOf(offered("firm.reed", reed))], { get: async () => stored });
+    const previewed = await figures.partTypes(["firm.reed"]);
+    if (!("partTypes" in previewed)) throw new Error("not offered");
+    const level = { id: "L1", kind: "level", version: 1, authoredRev: {}, name: "Level 1", elevationMm: 0 };
+    const sequencer = await Sequencer.start(new InMemoryCommitStore({ modelId: "m1", revision: asRevision(0), settings: DEFAULT_SETTINGS, connections: [], elements: { L1: level } } as unknown as ModelState));
+    sequencer.setUpgradePolicy(() => true);
+    sequencer.setFileBringer(figureBringer(figures, content, { modelById: async (id: string) => ({ id, owner_id: "owner", name: id, created_at: "", updated_at: "", is_template: false }) }));
+    let sent = 0;
+    const save = () => sequencer.submit({ idempotencyKey: `lost-file-${sent += 1}`, baseRevision: 0, actor: { id: "u1", name: "Ann", kind: "human" },
+      command: { type: "place_part", partId: "reed", typeId: "firm.reed", partType: previewed.partTypes["firm.reed"], levelId: "L1", position: { x: 0, y: 0 } } as Command });
+    for (const [bytes, why] of [[null, /doesn't have the file/], [reed.bytes.slice(1), /can't be used/]] as const) {
+      stored = bytes;
+      expect(await save()).toMatchObject({ status: "rejected", error: { message: expect.stringMatching(why) } });
+      const head = await sequencer.head();
+      expect(head.revision).toBe(0);
+      expect(Object.keys(head.elements)).toEqual(["L1"]);
+      expect(await usage("owner")).toMatchObject({ used: 0, reserved: 0 });
+    }
+    stored = reed.bytes;
+    expect(await save()).toMatchObject({ status: "committed" });
+    expect(meshFileNamed((await sequencer.head()).elements, reed.info.digest)).not.toBeNull();
+    log.mockRestore();
   });
 
   test("a file goes in the owner's own bucket, never in that of whoever brings it, and counts against nobody", async () => {

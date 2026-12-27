@@ -48,6 +48,8 @@ type SubmissionContext = ServerCommandContext & {
   readonly managerRequired?: true;
   /** The host projects notes out of this editor's reads. Never accept blind replacements. */
   readonly privateNotesHidden?: true;
+  /** Its files weren't fetched, because it was refused when it was tried. Should it be all right by now, it has to be sent again. */
+  readonly withoutFiles?: true;
 };
 
 /** What kind of write this is, for the gate. */
@@ -250,6 +252,8 @@ export class Sequencer {
       return info ? [[digest, info] as const] : [];
     }));
     if (missing.length === 0 || !this.bringFiles) return { ...server, storedFiles: files };
+    // An edit that is refused anyway stores nothing, so it is tried without the files first. The queue gives the reason.
+    if (!await this.wouldSave(request, server, head)) return { ...server, storedFiles: files, withoutFiles: true };
     const brought = await inTime(this.bringFiles(head.modelId, missing), FILE_WAIT_MS).catch((err: unknown) => {
       console.error("[bim-sync] a part's file couldn't be put beside the model", { modelId: head.modelId, missing, err });
       return { refused: "A part's file couldn't be stored just now, so nothing was saved. Try again in a moment." };
@@ -417,8 +421,18 @@ export class Sequencer {
           return { ok: false, error: { code: "forbidden", message: BRANCH_APPROVALS_MANAGER_ONLY, elementIds: [] } };
         }
       }
+      if (decision.ok && server.withoutFiles) {
+        return { ok: false, error: { code: "forbidden", message: "The model changed while this was being saved, so nothing was saved. Try again.", elementIds: [] } };
+      }
       return decision;
     };
+  }
+
+  /** Whether the edit would be saved if it were decided on this head. Nothing is kept. */
+  private async wouldSave(request: CommandRequest, server: SubmissionContext, head: ModelState): Promise<boolean> {
+    if (await server.recheck?.()) return false;
+    const [earlier, since] = await Promise.all([this.earlierFor(request), this.store.changesSince(request.baseRevision)]);
+    return this.plan(request, earlier, server)(head, since).ok;
   }
 
   /** What this command would change if it were saved now, under the same rules. Nothing is kept and nobody is told. */
