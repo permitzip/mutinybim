@@ -384,6 +384,20 @@ export default defineScript({
     example: kitExampleSource("coating-quantities"),
   },
   {
+    name: "cost.wallPaint",
+    summary: "Paint for the wall faces rooms show, from the model. Give finish recipes: each has an id, a revision, the source of its figures, the materialId it paints and its products in order (primer, then topcoat), each with coats, coverage, waste and containerVolume. Each face takes the recipe for the material it shows, so the two sides of a wall can differ; faces: [{ wallId, side?, spaceId?, recipeId? }] picks single faces, or gives one a recipe by name. Returns rows (room, wall side, gross, openings, net, recipe) and products (volume before waste, waste, required, and containers rounded up once over every room and recipe that uses the product). Nothing is assumed: a row with a gap (material_not_told, no_recipe, net_area_not_known, shown_by_two_rooms) is left out of the paint, a product with a figure missing isn't worked, and complete is then false. A room and its own part are not counted twice: name the rooms to read. Outside faces have no room, so they are listed in facesNotFound. Set reads: { all: true }. Edits nothing.",
+    signature: "wallPaint(ctx: ScriptContext, spec: WallPaintOptions): WallPaintTakeoff",
+    topics: ["paint takeoff", "paint a wall", "wall paint", "primer and topcoat", "finish recipe", "paint schedule", "how much paint for a room", "wall face", "accent wall", "coverage", "coats", "paint cans", "A-1116"],
+    example: kitExampleSource("wall-paint"),
+  },
+  {
+    name: "cost.wallPaintReview",
+    summary: "Check a saved cost.wallPaint result against one worked now with the same options. status is current, or stale once a wall, opening, finish, room or recipe behind it changed; rows then name the faces with their net area before and now, and recipes the ones whose figures differ, even where the revision was not moved on. A saved result edited by hand is refused. Needs no model.",
+    signature: "wallPaintReview(saved: WallPaintTakeoff, now: WallPaintTakeoff): WallPaintReview",
+    topics: ["stale paint quantity", "paint out of date", "saved takeoff", "finish changed", "recheck paint"],
+    example: kitExampleSource("wall-paint"),
+  },
+  {
     name: "cost.convertCurrency",
     summary: "Preserve an approved native amount beside a pinned currency view. The quote is in major units, with one rounding into the target minor unit.",
     signature: "convertCurrency(approvedNative: Money, fx: PinnedCurrencyRate): PinnedCurrencyView",
