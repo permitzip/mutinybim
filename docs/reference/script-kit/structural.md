@@ -16777,7 +16777,7 @@ export default defineScript({
 
 ## structural.suggestServiceRoutes
 
-Ways to take one straight pipe, duct or conduit run past the wood framing it clashes with, for a person to choose from. Both ends stay on what they join. It tries permitted holes through the members' middles, the bay beside, a truss's open web and under the framing, builds each on a copy with the kernel's own route command, and reads the copy: the framing by structural.serviceContacts, the clearance you state to every other body near, the model's clash rules and its routing zones. A drain keeps falling between its two ends, at its system's least slope or more. Clear routes come back ranked by length, then bends, then holes; the nearest misses say what stops them, and none_found says why. It never moves structure or another trade's element, and changes nothing. A run with a branch, a riser or a flexible run is unsupported. Needs reads: { all: true }.
+Ways to take one straight pipe, duct or conduit run past the wood framing it clashes with, for a person to choose from. Both ends stay on what they join. It tries permitted holes through the members' middles, the bay beside, a truss's open web and under the framing, builds each on a copy with the kernel's own route command, and reads the copy: the framing by structural.serviceContacts, the clearance you state to every other body near, the pipes, ducts and conduits of linked models too (reads: { linked: true }), the model's clash rules and its routing zones. A drain keeps falling between its two ends, at its system's least slope or more. Clear routes come back ranked by length, then bends, then holes; the nearest misses say what stops them, and none_found says why. It never moves structure or another trade's element, and changes nothing. A run with a branch, a riser or a flexible run is unsupported. Needs reads: { all: true }.
 
 ```ts
 suggestServiceRoutes(ctx: ScriptContext, spec: ServiceRoutesSpec): ServiceRouteSuggestions
@@ -16871,7 +16871,7 @@ export default defineScript({
 
 ## structural.useServiceRoute
 
-Put a route from structural.suggestServiceRoutes in place of its run, joined where the run was, as edits in this script's preview for a person to approve, then read it again. Refused, with nothing changed, when the run has changed since or something now stands in the way. Give it the suggestions and the route the person picked, and the same holeRules if you gave any.
+Put a route from structural.suggestServiceRoutes in place of its run, joined where the run was, as edits in this script's preview for a person to approve, then read it again. Refused, with nothing changed, when the run has changed since or something now stands in the way, a linked model's service included. Give it the suggestions and the route the person picked, and the same holeRules if you gave any.
 
 ```ts
 useServiceRoute(ctx: ScriptContext, from: Pick<ServiceRouteSuggestions, "run" | "basis" | "clearance">, route: Pick<ServiceRouteCandidate, "points" | "slopeInPerFt" | "rank">, options?: { readonly holeRules?: readonly HoleRuleSpec[] }): { readonly pieces: readonly string[]; readonly contacts: readonly ServiceContactInfo[] }
@@ -16965,7 +16965,7 @@ export default defineScript({
 
 ## structural.suggestNetworkRoutes
 
-Ways to take whole connected services past wood framing, for a person to choose from: mains with their branches and taps, risers, drains, vents, ducts and conduit, one system or several trades in one change. Name runs or systems in `of`; a run brings everything joined to it up to the equipment. It reads what they meet and what each member allows, then tries steps of the kernel's own edits (a level part up or down, a main to the side, a riser in plan, a length dropped or lifted, the piece between two branches routed another way) on copies of the model, and reads the whole network again after each: the framing by structural.serviceContacts, the clearance you state to everything else, the model's clash rules and routing zones, each joint, each drain's fall and direction, vents that rise, equipment that stays, and rated walls. Clear ways come back ranked with the length, fittings and holes they add and why; the nearest misses say what stops them; limits says how much was tried, so none is called the best possible. Changes nothing, and never moves a member. Needs reads: { all: true }.
+Ways to take whole connected services past wood framing, for a person to choose from: mains with their branches and taps, risers, drains, vents, ducts and conduit, one system or several trades in one change. Name runs or systems in `of`; a run brings everything joined to it up to the equipment. It reads what they meet and what each member allows, then tries steps of the kernel's own edits (a level part up or down, a main to the side, a riser in plan, a length dropped or lifted, the piece between two branches routed another way) on copies of the model, and reads the whole network again after each: the framing by structural.serviceContacts, the clearance you state to everything else, linked models' pipes, ducts and conduits too (reads: { linked: true }), the model's clash rules and routing zones, each joint, each drain's fall and direction, vents that rise, equipment that stays, and rated walls. Clear ways come back ranked with the length, fittings and holes they add and why; the nearest misses say what stops them; limits says how much was tried, so none is called the best possible. Changes nothing, and never moves a member. Needs reads: { all: true }.
 
 ```ts
 suggestNetworkRoutes(ctx: ScriptContext, spec: NetworkRoutesSpec): NetworkRouteSuggestions
@@ -17053,7 +17053,7 @@ export default defineScript({
 
 ## structural.useNetworkRoute
 
-Make a way from structural.suggestNetworkRoutes, every run and trade in it together, as edits in this script's preview for a person to approve, then read the whole network again. Refused, with nothing changed, when the services, the framing or anything near has changed since, or when it is no longer clear. Give it the suggestions and the way the person picked.
+Make a way from structural.suggestNetworkRoutes, every run and trade in it together, as edits in this script's preview for a person to approve, then read the whole network again. Refused, with nothing changed, when the services, the framing or anything near, in a linked model too, has changed since, or when it is no longer clear. Give it the suggestions and the way the person picked.
 
 ```ts
 useNetworkRoute(ctx: ScriptContext, from: Pick<NetworkRouteSuggestions, "spec" | "basis">, candidate: Pick<NetworkRouteCandidate, "commands" | "rank">): { readonly pieces: readonly string[]; readonly contacts: readonly ServiceContactInfo[]; readonly notes: readonly string[] }
