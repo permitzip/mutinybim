@@ -227,6 +227,7 @@ import { showcaseCarrySheet } from "./showcase-carry";
 import { showcaseServiceSheet } from "./showcase-service";
 import { showcaseYardSheet } from "./showcase-yard";
 import { showcaseDiggerSheet } from "./showcase-digger";
+import { showcaseHollowMetalSheet } from "./showcase-hollow-metal";
 import { POWERED_ROOM, POWERED_ROOM_GROUP, showcasePoweredRoomSheet } from "./showcase-powered-room";
 import { showcasePlenumRooftopSheet } from "./showcase-plenum-rooftop";
 import { showcaseSchoolVentilationSheet } from "./showcase-school-ventilation";
@@ -258,6 +259,8 @@ import { showcaseMasonry, showcaseMasonrySheet } from "./showcase-masonry";
 import { showcaseSteelFraming, showcaseSteelFramingSheet } from "./showcase-steel-framing";
 import { showcaseResidentialChoices, showcaseResidentialConnectors, showcaseResidentialDesign, showcaseResidentialDesignSheets } from "./showcase-residential-design";
 import { showcaseConcealedSpaces } from "./showcase-concealed-spaces";
+import { showcaseHouseSetup, showcaseHouseSetupFraming, showcaseHouseSetupSheet } from "./showcase-house-setup";
+import { showcaseFloorOpenings } from "./showcase-floor-openings";
 import { showcaseLoadPath, showcaseLoadPathSheet } from "./showcase-load-path";
 import { showcasePortalFrames } from "./showcase-portal-frames";
 import { HOUSE_IDS, showcaseHouse, showcaseHouseChoices, showcaseHouseConnectors, showcaseHouseSheets } from "./showcase-residential-house";
@@ -8895,6 +8898,8 @@ function buildShowcase(modelId: string): ModelState {
   // G-457: two circuit boards in their boxes, one turned around, and how far each plug lands from its opening.
   m = runCmds(m, showcasePlugCheckParts());
   m = runCmds(m, showcasePlugCheckSheet());
+  // G-460: a pressed-steel door frame and its leaf from one set of inputs: the door in its wall, the frame taken apart, and the flat steel to cut.
+  m = runCmds(m, showcaseHollowMetalSheet());
   // G-459: two of the same rooftop unit behind a screen, one with room to open its panels and one without.
   m = runCmds(m, showcaseServiceSheet());
   // G-061: sheet edits a script makes with the kit: a viewport moved down the sheet, a static table's rows edited, a sheet note on the frame, a custom title block.
@@ -8972,6 +8977,12 @@ function buildShowcase(modelId: string): ModelState {
   // S-624: supplier trusses to footings, and members designed under what reaches them.
   m = runCmds(m, showcaseLoadPath());
   m = runCmds(m, showcaseLoadPathSheet(m));
+  // S-625: a house with crossing gables and a tied garage, framed as the whole-house setup proposes.
+  m = runCmds(m, showcaseHouseSetup());
+  m = runCmds(m, showcaseHouseSetupFraming(m));
+  m = runCmds(m, showcaseHouseSetupSheet(m));
+  // S-628: a cantilevered floor with a stair opening and an angled edge, on walls with their details stated.
+  m = runCmds(m, showcaseFloorOpenings());
   // S-631: a room framed in cold-formed steel, with one wood wall, checked to AISI S100-16 from stated synthetic loads.
   m = runCmds(m, showcaseSteelFraming());
   m = runCmds(m, showcaseSteelFramingSheet());
@@ -9285,9 +9296,11 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, [{ type: "update_drawing_item", itemId: condenserTag.id, ...square }]);
   m = runCmds(m, showcaseSweptTerrain());
   // C-109: bucket bites cut into a pad's terrain surface, with the truck loads they fill.
-  m = runCmds(m, showcaseBucketGround());
-  m = runCmds(m, showcaseBucketCuts(m));
-  m = runCmds(m, showcaseBucketCutSheet(m));
+  {
+    const original = runCmds(m, showcaseBucketGround());
+    m = runCmds(original, showcaseBucketCuts(original));
+    m = runCmds(m, showcaseBucketCutSheet(m, original));
+  }
   m = runCmds(m, showcasePonding());
   m = runCmds(m, showcaseSweptSolids());
   // C-118: the site yield of Parcel B-1 from stated zoning controls; the unverified FAR leaves it not checked.
