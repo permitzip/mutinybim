@@ -227,6 +227,7 @@ import { showcaseCarrySheet } from "./showcase-carry";
 import { showcaseServiceSheet } from "./showcase-service";
 import { showcaseYardSheet } from "./showcase-yard";
 import { showcaseDiggerSheet } from "./showcase-digger";
+import { showcaseHollowMetalSheet } from "./showcase-hollow-metal";
 import { POWERED_ROOM, POWERED_ROOM_GROUP, showcasePoweredRoomSheet } from "./showcase-powered-room";
 import { showcasePlenumRooftopSheet } from "./showcase-plenum-rooftop";
 import { showcaseSchoolVentilationSheet } from "./showcase-school-ventilation";
@@ -3814,7 +3815,7 @@ function buildShowcase(modelId: string): ModelState {
       type: "create_3d_view",
       viewId: "view-3d-walkthrough-low-body",
       name: "3D Walkthrough [Low body] — Stair 1 approach",
-      walkProfile: { eyeHeightMm: 1200, bandsMm: [50, 250, 450, 740, 1100], maxStepMm: 13, walkMmPerSec: 1500, sprintMmPerSec: 3000, abilities: { jump: false, climb: false, fly: false } },
+      walkProfile: { eyeHeightMm: 1200, bandsMm: [50, 250, 450, 740, 1100], maxStepMm: 13, walkMmPerSec: 1500, sprintMmPerSec: 3000, startBehind: true, abilities: { jump: false, climb: false, fly: false } },
       walkCourse: {
         version: 1, radiusMm: 350,
         guide: { name: "Scout", speedMmPerSec: 1000, avatar: AVATAR_PART_TYPE_ID.robot },
@@ -8898,6 +8899,8 @@ function buildShowcase(modelId: string): ModelState {
   // G-457: two circuit boards in their boxes, one turned around, and how far each plug lands from its opening.
   m = runCmds(m, showcasePlugCheckParts());
   m = runCmds(m, showcasePlugCheckSheet());
+  // G-460: a pressed-steel door frame and its leaf from one set of inputs: the door in its wall, the frame taken apart, and the flat steel to cut.
+  m = runCmds(m, showcaseHollowMetalSheet());
   // G-459: two of the same rooftop unit behind a screen, one with room to open its panels and one without.
   m = runCmds(m, showcaseServiceSheet());
   // G-061: sheet edits a script makes with the kit: a viewport moved down the sheet, a static table's rows edited, a sheet note on the frame, a custom title block.
@@ -9344,14 +9347,14 @@ function buildShowcase(modelId: string): ModelState {
       type: "create_text_note", itemId: "note-a1100", ownerId: "sheet-a1100", at: { x: 20, y: 30 }, width: 140, textSize: 3,
       paragraphs: [
         { runs: [{ text: "STAIR 1   /   LOW BODY", bold: true }] },
-        { runs: [{ text: "Open the saved 3D Walkthrough [Low body] view. Follow Scout, a robot, to both checkpoints with W. The body rolls at 1.5 m/s, can't jump, climb or fly, and stops before the first riser. Press Escape to leave the walk." }] },
+        { runs: [{ text: "Open the saved 3D Walkthrough [Low body] view. Follow Scout, a robot, to both checkpoints with W. The body rolls at 1.5 m/s, can't jump, climb or fly, and stops before the first riser. The walk starts from behind, so you see the body that has to fit. Press 2 for its eyes and Escape to leave." }] },
         { runs: [{ text: "WALK TOGETHER", bold: true }] },
         { runs: [{ text: "On the same branch, everyone in Walk sees each other. Start a few steps apart. Walk together below the speed slider turns this off. Esc ends sharing." }] },
         { runs: [{ text: "GUESTS", bold: true }] },
         { runs: [{ text: "In the hosted editor, choose Meet, then Invite guests, and send the link. Guests type a name and need no account. They walk, open doors, drive, play and talk with everyone else." }] },
         { runs: [{ text: "WALK PROFILE", bold: true }] },
         { runs: [{ text: "The lowest ray passes just above the allowed step. Higher rays sample the body up to just below eye level. A thin ledge can fit between rays." }] },
-        { runs: [{ text: "Use rendering.walkthroughPreset in BIMScript to set the eye height, probe bands, maximum step, speeds, gravity and abilities for another room. This is a navigation preview only." }] },
+        { runs: [{ text: "Use rendering.walkthroughPreset in BIMScript to set the eye height, probe bands, maximum step, speeds, gravity, abilities and startBehind for another room. This is a navigation preview only." }] },
       ],
     },
   ]);

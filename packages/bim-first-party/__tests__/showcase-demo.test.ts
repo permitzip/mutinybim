@@ -1449,6 +1449,7 @@ describe("createShowcaseDemoModel", () => {
       "G-457",
       "G-458",
       "G-459",
+      "G-460",
       "G-463",
       "G-700",
       "G-704",
@@ -1858,6 +1859,10 @@ describe("createShowcaseDemoModel", () => {
         // Two of one unit behind a screen. bim-script's showcase-service test asks for each line on it.
         const svg = sceneToSvg(scene);
         for (const mark of ["RTU-21", "RTU-22", "SCREEN-1", "There is room.", "There is 14 in. to SCREEN-1."]) expect(svg).toContain(mark);
+      } else if (sh.number === "G-460") {
+        // One opening from its inputs to the flat steel. showcase-hollow-metal.test.ts holds the drawings to the numbers.
+        const svg = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        for (const text of ["THROAT 128", "BLANK 295.75", "CUT LIST, ONE HM-1 FRAME", "Hinge jamb", "10 mm deeper"]) expect(svg).toContain(text);
       } else if (sh.number === "G-463") {
         const walk = model.elements["view-g463-winter-walk"];
         expect(walk).toMatchObject({ kind: "view", props: { atmosphere: { fog: { visibilityMm: 270_000, sky: true } } } });
@@ -1916,7 +1921,7 @@ describe("createShowcaseDemoModel", () => {
         expect(model.elements["vp-a1100"]).toMatchObject({ viewId: "view-3d-walkthrough-low-body", sheetId: sh.id });
         expect(model.elements["view-3d-walkthrough-low-body"]).toMatchObject({
           props: {
-            walkProfile: { eyeHeightMm: 1200, bandsMm: [50, 250, 450, 740, 1100], maxStepMm: 13, walkMmPerSec: 1500, sprintMmPerSec: 3000, abilities: { jump: false, climb: false, fly: false } },
+            walkProfile: { eyeHeightMm: 1200, bandsMm: [50, 250, 450, 740, 1100], maxStepMm: 13, walkMmPerSec: 1500, sprintMmPerSec: 3000, startBehind: true, abilities: { jump: false, climb: false, fly: false } },
             walkCourse: { version: 1, guide: { name: "Scout", avatar: "builtin:avatar-robot@1" }, checkpoints: [{ label: "Approach" }, { label: "First riser" }] },
           },
         });

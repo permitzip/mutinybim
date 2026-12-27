@@ -395,7 +395,7 @@
   },
   "packages/bim-lint/src/shapes.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 30
+      "count": 25
     }
   },
   "packages/bim-mcp-packs/src/drawings/audience-workbook.ts": {
