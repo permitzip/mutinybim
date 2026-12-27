@@ -412,6 +412,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "schedule-stored-values", title: "Schedule of stored values",
     builds: "Three beams, each with a source, a lead time and a release flag stored in `values` under the script's own names, and a schedule that shows, filters and sorts by them. Changing a stored value on a beam changes its row.",
     topics: ["schedule", "values", "stored value", "custom field", "custom parameter", "own field", "namespaced value", "custom column", "set_element_values", "follows the model", "static table", "beam schedule", "isn't a field"] },
+  { name: "steam-service-kinds", title: "Steam supply and steam condensate return",
+    builds: "Connects two sample steel pipes to equipment with separate steam and condensate return ports. The service names identify the pipes only. Check sizes, materials and operating conditions separately.",
+    topics: ["steam", "steam supply", "steam condensate return", "mechanical.steam_supply", "mechanical.steam_condensate_return", "parts.systemKinds", "routes.along"] },
   { name: "connector-square-route", title: "Pipe square to a turned unit",
     builds: "Places a synthetic fan coil unit on a 7 ft stand, turned 6° off the model's axes, reads its condensate connector with parts.connectorAt (plan x and y, z above the level, elevation, facing and heading, size and the unit's base height) and routes the drain out along the facing and 90° square to the unit with points from ahead(), every leg on the unit's own frame.",
     topics: ["connector position", "connector world position", "connectorAt", "connector direction", "connector facing", "connector heading", "base height", "part placement", "offset above level", "rotated part", "rotated equipment", "turned unit", "skewed building", "square to the unit", "condensate", "pipe angle", "22.5", "leg runs at", "off 0°", "working angle", "ahead"] },
@@ -2269,6 +2272,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Reads the material layers imported walls and slabs kept from their IFC file with building.layers: each layer's material, thickness and function, the face a wall's first layer is on, and whether the layers add up to the element's thickness.",
     fixture: "showcase",
     topics: ["ifc import", "material layers", "layer set", "IfcMaterialLayerSetUsage", "wall layers", "slab layers", "building.layers", "exterior side"],
+  },
+  {
+    name: "see-inside",
+    title: "What is inside this wall here",
+    builds: "Two partitions with the same layers, one framed with 2x6 studs and a pipe in it and one with nothing modeled inside, and what building.lookInside says of each at one place: the layers, the stud under the middle, and \"No framing modeled here\".",
+    topics: ["look inside", "see inside", "inside a wall", "wall layers", "framing", "studs", "building.lookInside", "drill"],
   },
   {
     name: "wall-layer-joints",
