@@ -747,6 +747,15 @@ export function parseAnnualEnergyResults(
         warnings.push(`Skipped ${header} because it reports power. Supply meter energy in J or kWh.`);
         return "";
       });
+      // EnergyPlus 26.1 OutputControl:Files writes " January,,value" for
+      // a single meter. Align the header only for this uniform native layout.
+      // In multi-meter files the empty field may be a missing reading.
+      if (
+        /^Date\/Time,[A-Za-z]+:Facility \[J\]\((?:Monthly|Daily|Hourly|TimeStep)\)$/.test(headerLine) &&
+        lines.every((line, i) => i === 0 || /^ (?:[A-Za-z]+|\d\d\/\d\d  \d\d:\d\d:\d\d),,[^,]+$/.test(line))
+      ) {
+        headers.splice(1, 0, "");
+      }
       const elecIdx = monthlyMeterIndex(headers, /^electricity:facility\b/i);
       const gasIdx = monthlyMeterIndex(headers, /^(?:natural)?gas:facility\b/i);
       const propaneIdx = monthlyMeterIndex(headers, /^propane:facility\b/i);
