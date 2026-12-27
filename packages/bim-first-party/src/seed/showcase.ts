@@ -7,6 +7,8 @@ import { lengthLabelText, modelAnchor, OPENING_SHAPE_KEY, OPENING_SILL_KEY, revi
 import { showcaseSiteDem } from "./showcase-site-dem";
 import {
   AUTO_TAG_CATEGORIES,
+  serviceById,
+  systemLineCode,
   builtinFormTemplate,
   builtinPartType,
   buildSiteImageryDrapeFromGeoBounds,
@@ -3666,6 +3668,9 @@ function buildShowcase(modelId: string): ModelState {
   const kitchenDrain = findSeg(m, "san-ks1", (s) => s.start.z < 0 && Math.abs(s.end.x - s.start.x) > 500);
   const kitchenDrainTurn = findSeg(m, "san-ks1", (s) => s.start.z < 0 && Math.abs(s.end.y - s.start.y) > 500);
 
+  const steamSupply = serviceById("mechanical.steam_supply")?.lineCode;
+  const steamReturn = serviceById("mechanical.steam_condensate_return")?.lineCode;
+  const condensateDrain = systemLineCode(m.elements, "sys-cond");
   m = runCmds(m, [
     // ---- First-Class View Templates (Kernel Bedrock — live-bound across discipline plans) ----
     {
@@ -5567,6 +5572,7 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: "SHOWCASE   /   FIND PLUMBING STACKS", bold: true }] },
         { runs: [{ text: 'Open a plan with nothing selected. Press /, type "condensate stack" and press Enter to open Stacks.' }] },
         { runs: [{ text: "Compare the list with the condensate-stack script. The short drop from CN-1 does not cross a floor, so it stays off the list." }] },
+        ...(steamSupply && steamReturn && condensateDrain ? [{ runs: [{ text: `Run steam-service-kinds in a demo copy. ${steamSupply} supplies steam to HX-1. ${steamReturn} returns steam condensate. ${condensateDrain} marks the separate gravity drain.` }] }] : []),
       ],
     },
     {

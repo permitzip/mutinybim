@@ -8,13 +8,14 @@ import {
 import { pipeSizingService, pipeSystemReport } from "@permitzip/bim-pack-plumbing";
 import { SERVER_FEATURES } from "@permitzip/bim-sync";
 import { parts, runScript, sliceModel } from "../src";
+import { exportIfc, readIfcSource } from "@permitzip/bim-ifc";
 import script from "../examples/steam-service-kinds";
 
 installFirstPartyAddOns();
 
 const services = [
-  { id: "mechanical.steam_supply", label: "Steam supply", lineCode: "STM", port: "steam", end: "end" },
-  { id: "mechanical.steam_condensate_return", label: "Steam condensate return", lineCode: "SCR", port: "return", end: "start" },
+  { id: "mechanical.steam_supply", label: "Steam supply", lineCode: "STM", objectType: "SteamSupply", port: "steam", end: "end" },
+  { id: "mechanical.steam_condensate_return", label: "Steam condensate return", lineCode: "SCR", objectType: "SteamCondensateReturn", port: "return", end: "start" },
 ];
 
 it.each(services)("offers $label as a gated pipe service without a sizing method", ({ id, label, lineCode }) => {
@@ -45,7 +46,14 @@ it("keeps steam and condensate return on separate ports and systems after a relo
   expect(validateModel(reopened)).toEqual([]);
   const type = reopened.elements["example.steam-unit"];
   if (type?.kind !== "part_type") throw new Error("Missing equipment");
-  for (const { id, lineCode, port, end } of services) {
+  // Both services use USERDEFINED in IFC. Read the file back to check that
+  // a downstream model can tell both the systems and their ports apart.
+  const { text } = exportIfc({ model: reopened, project: { id: "8e4b2d17-3c6a-4f95-b0d1-5a7e9c2f4b31", name: "Steam round trip" }, timeStamp: "2026-12-19T00:00:00" });
+  const source = readIfcSource(text, { sourceId: "steam", label: "Steam", disciplines: ["mechanical"] });
+  const portKinds = source.products.flatMap(product => product.ports.map(connector => connector.systemKind));
+  for (const { id, lineCode, objectType, port, end } of services) {
+    expect(source.groups.find(group => group.stated?.systemKind === id)).toMatchObject({ predefinedType: "USERDEFINED", objectType });
+    expect(portKinds).toContain(id);
     const systemId = "system-" + port;
     expect(systemLineCode(reopened.elements, systemId)).toBe(lineCode);
     expect(type.definition.connectors.find(c => c.id === port)?.systemKind).toBe(id);
