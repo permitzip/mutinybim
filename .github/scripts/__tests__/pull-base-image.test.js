@@ -20,7 +20,7 @@ const DOWN = 'Error response from daemon: Get "https://registry-1.docker.io/v2/"
 const MISSING = `Error response from daemon: manifest for ${HUB} not found: manifest unknown: manifest unknown`;
 
 /** Runs the script inside ci-report.cjs, as CI does. `answers`: one per download, "ok" or an error. The last one repeats. */
-function download(answers, dockerfile = `FROM ${ECR} AS build\nRUN true\nFROM ${ECR}\n`) {
+function download(answers, dockerfile = `FROM ${ECR} AS build\nRUN true\nFROM ${ECR}\n`, releaseStep) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pull-base-image-"));
   try {
     const file = (name, text, mode) => fs.writeFileSync(path.join(dir, name), text, { mode });
@@ -36,11 +36,23 @@ n=$(grep -c . calls); [ "$n" -le ${answers.length} ] || n=${answers.length}
 `, 0o755);
     file("sleep", `#!/bin/sh\necho "$1" >> "${dir}/waits"\n`, 0o755);
     file("timeout", '#!/bin/sh\nshift\nexec "$@"\n', 0o755);
-    const r = spawnSync("node", [".github/scripts/ci-report.cjs", "run", "--kind", "lines", "--name", "Download the base image", "--",
-      "bash", ".github/scripts/pull-base-image.sh", path.join(dir, "Dockerfile")], {
-      cwd: REPO, encoding: "utf8",
-      env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, GITHUB_ENV: path.join(dir, "env"), GITHUB_OUTPUT: path.join(dir, "output"), CI_ARTIFACTS: dir, GITHUB_STEP_SUMMARY: path.join(dir, "summary.md") },
-    });
+    const env = { ...process.env, PATH: `${dir}:${process.env.PATH}`, GITHUB_ENV: path.join(dir, "env"), GITHUB_OUTPUT: path.join(dir, "output"), CI_ARTIFACTS: dir, GITHUB_STEP_SUMMARY: path.join(dir, "summary.md") };
+    const helper = ".github/scripts/pull-base-image.sh";
+    let r;
+    if (releaseStep) {
+      // A manual target with the old helper downloads the image but only sets BASE_IMAGE_ARGS.
+      for (const folder of [".github/scripts", "source/.github/scripts", "source/services/bim-authority"]) {
+        fs.mkdirSync(path.join(dir, folder), { recursive: true });
+      }
+      file(helper, fs.readFileSync(path.join(REPO, helper)));
+      file(`source/${helper}`, `unset GITHUB_OUTPUT\nexec bash "${dir}/${helper}" "$@"\n`);
+      file("source/services/bim-authority/Dockerfile", dockerfile);
+      const cwd = releaseStep.separate ? dir : path.join(dir, "source");
+      r = spawnSync("bash", releaseStep.args, { cwd, encoding: "utf8", env });
+    } else {
+      r = spawnSync("node", [".github/scripts/ci-report.cjs", "run", "--kind", "lines", "--name", "Download the base image", "--",
+        "bash", helper, path.join(dir, "Dockerfile")], { cwd: REPO, encoding: "utf8", env });
+    }
     const read = (name) => (fs.existsSync(path.join(dir, name)) ? fs.readFileSync(path.join(dir, name), "utf8").trim() : null);
     const messages = r.stdout.split("\n").filter((l) => l.startsWith("::error")).map((l) => l.replace(/^::error .*?::/, ""));
     // How the report on main reads this step.
@@ -99,12 +111,17 @@ describe("downloading the base image", () => {
     expect(download(["ok"], "FROM public.ecr.aws/docker/library/node:22-slim\n")).toMatchObject({ ok: true, calls: [], env: "BASE_IMAGE_ARGS=", output: null });
   });
 
-  it("passes the fallback contexts to the model server release build", () => {
+  it("uses the workflow helper and the selected Dockerfile even when the target helper only sets BASE_IMAGE_ARGS", () => {
     const release = fs.readFileSync(path.join(REPO, ".github/workflows/release.yml"), "utf8");
     const image = release.split("\n  image:")[1].split("\n  tag:")[0];
     const [before, build] = image.split("uses: docker/build-push-action");
-    expect(before).toContain("id: base\n        run: bash .github/scripts/pull-base-image.sh services/bim-authority/Dockerfile");
-    expect(build).toContain("file: services/bim-authority/Dockerfile");
+    const step = before.match(/id: base\s+run: bash (\S+) (\S+)/);
+    expect(step).toBeTruthy();
+    const r = download([LIMITED_29, "ok"], `FROM ${ECR}\n`, { args: step.slice(1), separate: before.includes("path: source") });
+    expect(r).toMatchObject({ ok: true, calls: [ECR, HUB], output: `contexts<<EOF\n${ECR}=docker-image://${HUB}\nEOF` });
+    expect(before).toContain("ref: ${{ github.workflow_sha }}");
+    expect(before).toContain("ref: ${{ needs.version.outputs.sha }}\n          path: source");
+    expect(build).toContain("context: source\n          file: source/services/bim-authority/Dockerfile");
     expect(build).toContain("build-contexts: ${{ steps.base.outputs.contexts }}");
   });
 
