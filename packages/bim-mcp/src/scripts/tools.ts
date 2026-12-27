@@ -1994,14 +1994,14 @@ function mergePreviewHash(outputHash: string, merge: Extract<AgentBranchResult, 
   return hashApprovalPreview({
     outputHash,
     source: merge.source.modelId, sourceHead: merge.sourceHead, sourceStart: branchStartOf(merge.source, [merge.source]),
-    target: merge.target.modelId, targetHead: merge.targetHead, targetStart: branchStartOf(merge.target, [merge.target]),
+    target: merge.target.modelId, targetHead: merge.targetHead, targetStart: merge.targetStart ?? branchStartOf(merge.target, [merge.target]),
   });
 }
 
 /** Plain words for a branch-to-branch merge preview: what lands and what stops it. */
 function mergeIntoWords(r: Extract<AgentBranchResult, { status: "merge_into" }>["result"]): string {
   const connections = r.connectionCounts ? `, connections added ${r.connectionCounts.added}, connections removed ${r.connectionCounts.removed}` : "";
-  return `${r.creates.length} new, ${r.edits.length} changed, ${r.deletes.length} removed${connections}${r.conflicts.length > 0 ? `, ${r.conflicts.length} conflict${r.conflicts.length === 1 ? "" : "s"}` : ""} (from ${r.base.kind === "fork" ? "the fork point" : "the last merge"}, source Rev ${r.sourceHead}, target Rev ${r.targetHead})`;
+  return `${r.creates.length} new, ${r.edits.length} changed, ${r.deletes.length} removed${connections}${r.conflicts.length > 0 ? `, ${r.conflicts.length} conflict${r.conflicts.length === 1 ? "" : "s"}` : ""}${r.notDeleted?.length ? `, ${r.notDeleted.length} deleted on the source but left on the target` : ""} (from ${r.base.kind === "fork" ? "the fork point" : "the last merge"}, source Rev ${r.sourceHead}, target Rev ${r.targetHead})`;
 }
 
 /** Ids a merge answer lists per list (creates, edits, deletes, auto-merged) before it counts the rest (#1402). */
@@ -2048,6 +2048,7 @@ export function mergeIntoFields(r: Extract<AgentBranchResult, { status: "merge_i
     : "Inspect the affected records on the source and target branches.";
   const truncated = r.creates.length > MERGE_INTO_IDS_SHOWN || r.edits.length > MERGE_INTO_IDS_SHOWN ||
     r.deletes.length > MERGE_INTO_IDS_SHOWN || r.autoMergedIds.length > MERGE_INTO_IDS_SHOWN || (r.resolutions?.length ?? 0) > MERGE_INTO_IDS_SHOWN ||
+    (r.notDeleted?.length ?? 0) > MERGE_INTO_IDS_SHOWN ||
     conflicts.length < r.conflicts.length || conflicts.some((c) => (c.dependentIds?.length ?? 0) > MERGE_INTO_IDS_SHOWN);
   return {
     merge_into: {
@@ -2063,6 +2064,9 @@ export function mergeIntoFields(r: Extract<AgentBranchResult, { status: "merge_i
       ...cut("auto_merged_ids", r.autoMergedIds, MERGE_INTO_IDS_SHOWN),
       ...(r.connectionCounts ? { connection_counts: r.connectionCounts } : {}),
       ...mergeConflictFields(r.conflicts),
+      // Records the source deleted that the target keeps, because its history can't show where it got them.
+      ...(r.notDeleted?.length ? cut("not_deleted", r.notDeleted, MERGE_INTO_IDS_SHOWN) : {}),
+      ...(r.checkCutShort ? { check_cut_short: true } : {}),
       // What each supplied resolution did: applied, not_applied (words say why) or unmatched (no such id in this merge).
       ...(r.resolutions && r.resolutions.length > 0 ? cut("resolutions", r.resolutions, MERGE_INTO_IDS_SHOWN) : {}),
       ...(truncated ? { ids_truncated: true, ids_hint: `Showing up to ${MERGE_INTO_IDS_SHOWN} ids per list and ${MERGE_INTO_CONFLICTS_SHOWN} conflicts. See <list>_count or dependentIdCount for totals. ${hint}` } : {}),

@@ -96,7 +96,7 @@ export function anchorageOf(elements: Readonly<Record<string, BimElement>>, s: A
   }
   // The calc takes 60. Retain every non-dominated demand, preferring the
   // first of any duplicates.
-  demands = demands.filter((d, k) => !demands.some((o, j) => j !== k && covers(o, d) && (j < k || !covers(d, o))));
+  demands = demands.filter((d, k) => d.off_center || d.earthquake || d.sustained_lb !== undefined || !demands.some((o, j) => j !== k && covers(o, d) && (j < k || !covers(d, o))));
   const base = { id: s.id, connection: "connection" in s.at ? s.at.connection : null, segments: "sill" in s.at ? s.at.sill : [], signature, state: !s.checkedFor ? "unrecorded" : s.checkedFor === signature ? "current" : "stale" } as const;
   if (open.length || !code.ok) return { ...base, status: "incomplete", result: null, open, input: null };
   const input = { ...s.anchorage, mark: s.id, aci: { edition: code.record.edition, source_reference: code.record.source }, load_level: "strength", demands } as WoodAnchorageInput;

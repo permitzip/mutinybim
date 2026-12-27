@@ -131,6 +131,7 @@ export {
   type LoadPathResult,
   type MemberSupport,
 } from "./load-path";
+export type { ColumnShare } from "./plate-shares";
 export { STRUCTURAL_READS, LOAD_PATH_READ_ID } from "./reads";
 export { beamSectionUnresolved, BEAM_SECTION_UNRESOLVED_RULE_ID, footingUnsupported, footingUnsupportedAll, COLUMN_ON_BEAM_RULE_ID, FOOTING_UNSUPPORTED_RULE_ID, type StructFinding } from "./lint";
 export { STRUCTURAL_MATERIAL, STRUCTURAL_MATERIALS } from "./materials";
@@ -176,6 +177,7 @@ export * from "./wood-order";
 export * from "./lumber-order";
 export * from "./wood-panels";
 export * from "./wood-purchase";
+export * from "./wood-engineering";
 export * from "./wood-house";
 export { ANCHOR_GEOMETRY_RULE, ANCHOR_REVIEW_RULE } from "./pack";
 

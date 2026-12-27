@@ -5,7 +5,7 @@ import { cfsDeckOf } from "../cfs/cfs-deck-from-model";
 import { FLOOR_ZONE_MM } from "../gravity-transfer/transfer-from-model";
 import { BEARING_TOLERANCE_MM, beamSectionBox, floorFramingOf, type FloorFramingRead } from "../wood-floor/floor-framing-from-model";
 import { FLOOR_FRAMING_CATEGORY, FLOOR_FRAMING_CLASS, FLOOR_KEYS, floorSetsByFloor, floorSettingValues, sawnStock, type FloorGirderSetting } from "../wood-floor/floor-framing-settings";
-import { framingSetsByWall } from "../wall-material";
+import { framingSetsByWall, otherWallMaterial } from "../wall-material";
 import { wallFramingOf } from "../wood-framing/wall-framing-from-model";
 import { FRAMING_KEYS, WALL_FRAMING_CATEGORY, WALL_FRAMING_CLASS } from "../wood-framing/wall-framing-settings";
 import { roofFramingOf, type RoofFramingRead } from "../wood-roof/roof-framing-from-model";
@@ -559,6 +559,12 @@ function wallItems(
       continue;
     }
     const base = { key: `wall:${w.id}`, kind: "wall" as const, elementIds: [w.id], framingId: null, supports: [] };
+    const other = otherWallMaterial(elements, w.id, "wood");
+    const existing = other?.setIds[0];
+    if (other && existing) {
+      out.push({ ...base, action: "keep", framingId: existing, because: [`Already framed by ${existing} (${other.material}): left as it is.`], findings: [], members: 0, values: null });
+      continue;
+    }
     const wrong = nonWood(w);
     if (wrong) { out.push({ ...base, action: "leave", because: [`Left alone: ${wrong}.`], findings: [], members: 0, values: null }); continue; }
     const said = stock.bearing?.includes(w.id) === true;
@@ -584,7 +590,7 @@ export function houseFramingCommands(elements: Elements, items: readonly HouseFr
   for (const item of items) {
     if (!item.values || (item.action !== "frame" && !include.includes(item.key))) continue;
     // Framed since the proposal was made: the framing that is there wins.
-    if (item.elementIds.some((id) => sets[item.kind].get(id)?.length || steel.has(id))) continue;
+    if (item.elementIds.some((id) => sets[item.kind].get(id)?.length || (item.kind === "wall" ? otherWallMaterial(elements, id, "wood") !== null : steel.has(id)))) continue;
     const el = elements[item.elementIds[0] as string];
     const levelId = el ? levelIdOf(elements, el) : null;
     if (!el || !levelId) continue;
