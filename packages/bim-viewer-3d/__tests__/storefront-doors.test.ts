@@ -72,6 +72,41 @@ describe("a door in a storefront", () => {
     }
   });
 
+  it.each([["SINGLE_SWING_LEFT", 845], ["DOUBLE_DOOR_SINGLE_SWING", 420], ["SWING_FIXED_RIGHT", 495], ["SLIDING_TO_LEFT", 430]] as const)("%s draws its stiles and top rail at the door's width, else its type's, else 60 mm", (operation, tooWide) => {
+    const STILE = "architecture.door_stile_mm";
+    const m = model(CURTAIN, op(operation));
+    const span = (p: ClassSolidPart) => (p.shape.form === "prism" ? { a: Math.min(...p.shape.outline.map((q) => q.x)), b: Math.max(...p.shape.outline.map((q) => q.x)), z0: p.shape.z0, z1: p.shape.z1 } : null)!;
+    // A fixed side's glass, on its own 80 mm base, isn't a leaf's. Each leaf's glass, and the uprights and the rail that touch it.
+    const leaves = () => panes(m).map(span).filter((g) => g.z0 !== 80).map((g) => {
+      const solid = parts(m).filter((p) => p.look !== "glazing").map(span);
+      const near = (x: number, y: number) => Math.abs(x - y) < 0.01;
+      const left = solid.find((s) => near(s.b, g.a) && s.z0 < g.z0)!, right = solid.find((s) => near(s.a, g.b) && s.z0 < g.z0)!, over = solid.find((s) => near(s.z0, g.z1) && near(s.a, g.a))!;
+      return [left.b - left.a, right.b - right.a, over.z1 - over.z0].map((n) => Math.round(n * 10) / 10);
+    });
+    const each = (mm: number) => leaves().map(() => [mm, mm, mm]);
+    const usual = JSON.stringify(parts(m));
+    expect(leaves().length).toBeGreaterThan(0);
+    expect(leaves()).toEqual(each(60));
+    m.ok({ type: "create_element_type", typeId: "dt", name: "Medium stile", forKinds: ["opening"], values: { [STILE]: 90 } });
+    m.ok({ type: "set_element_type", elementIds: ["d"], typeId: "dt" });
+    expect(leaves()).toEqual(each(90));
+    m.ok({ type: "set_element_values", elementIds: ["d"], values: { [STILE]: 125 } });
+    expect(leaves()).toEqual(each(125));
+    // A width the leaf can't hold leaves the usual stiles.
+    for (const bad of [tooWide, 5, -20]) {
+      m.ok({ type: "set_element_values", elementIds: ["d"], values: { [STILE]: bad } });
+      expect(JSON.stringify(parts(m))).toBe(usual);
+    }
+  });
+
+  it("draws the leaf's stiles at their set width in plan", () => {
+    const bars = (m: Log) => plan(m, "d").flatMap((g) => (g.form === "polyline" && g.pen === "medium" ? [Math.round(Math.max(...g.points.map((p) => p.y)) - Math.min(...g.points.map((p) => p.y)))] : []));
+    expect(bars(model(CURTAIN, op("SINGLE_SWING_LEFT")))).toEqual(expect.arrayContaining([60, 60]));
+    const wide = bars(model(CURTAIN, op("SINGLE_SWING_LEFT", { "architecture.door_stile_mm": 125 })));
+    expect(wide.filter((n) => n === 125)).toHaveLength(2);
+    expect(wide).not.toContain(60);
+  });
+
   it("measures glazing dividers in the glass a taller bottom rail leaves", () => {
     const m = model(CURTAIN, op("SINGLE_SWING_LEFT", { "architecture.glazed_leaf": true, "architecture.glazing_dividers": '{"horizontal":[0.5]}', "architecture.door_bottom_rail_mm": 255 }));
     const heights = panes(m).map((p) => (p.shape.form === "prism" ? Math.round((p.shape.z1 - p.shape.z0) * 10) / 10 : NaN));

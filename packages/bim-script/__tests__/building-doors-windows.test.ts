@@ -155,6 +155,25 @@ describe("building.door, building.flipDoor, and building.window script ergonomic
         // The type is 2100 mm high and could hold it. The low door that follows it can't.
         expect(() => building.setBottomRail(ctx, "t", units.mm(900))).toThrow(/no room for glass/);
         expect(() => building.setBottomRail(ctx, wall, units.mm(300))).toThrow(/bottom rail to set/);
+
+        // The same for its stiles, which the rail over the glass matches.
+        const leaf = { wall: front, width: units.mm(900), height: units.mm(2100), along: units.mm(6000) };
+        expect(() => building.door(ctx, { ...leaf, wall, along: units.mm(1000), stile: units.mm(90) })).toThrow(/Use stile on a door with a glazed leaf/);
+        expect(() => building.door(ctx, { ...leaf, stile: units.mm(390) })).toThrow(/no room for glass in a door .* wide/);
+        expect(() => building.door(ctx, { ...leaf, stile: units.mm(200), operation: "double" })).toThrow(/no room for glass/);
+        expect(() => building.door(ctx, { ...leaf, stile: units.mm(5) })).toThrow(/at least/);
+        expect(() => building.door(ctx, { ...leaf, values: { "architecture.door_stile_mm": 90 } })).toThrow(/Set stile directly/);
+        // The rail over the glass is a stile high too, so the two are checked together.
+        expect(() => building.door(ctx, { ...leaf, stile: units.mm(125), bottomRail: units.mm(1910) })).toThrow(/no room for glass in a door .* high/);
+        const medium = building.door(ctx, { ...leaf, stile: units.mm(90), glazedLeaf: true, glazingDividers: { vertical: [0.1] } });
+        expect([building.stile(ctx, medium), building.stile(ctx, inFront), building.bottomRail(ctx, medium)]).toEqual([90, 60, 120]);
+        expect(() => building.setStile(ctx, medium, units.mm(250))).toThrow(/dividers don't fit between/);
+        building.setStile(ctx, medium, null);
+        expect(building.stile(ctx, medium)).toBe(60);
+        building.setStile(ctx, "t", units.mm(125));
+        expect([typed, low].map((id) => building.stile(ctx, id))).toEqual([125, 125]);
+        expect(() => building.setStile(ctx, "t", units.mm(500))).toThrow(/no room for glass/);
+        expect(() => building.stile(ctx, wall)).toThrow(/not a door with a glazed leaf/);
       },
     });
     const empty: ModelState = { modelId: "rail", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS };
