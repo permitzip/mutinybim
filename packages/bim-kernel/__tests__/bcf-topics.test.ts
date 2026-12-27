@@ -47,13 +47,14 @@ describe("#2273 BCF topic plans", () => {
   });
 
   it("names the asker by display name, gives a point-pinned question no subjects, and lists a plan view as a drawing, not a viewpoint", () => {
-    const [b, , a] = bcfTopicPlans(model());
+    const m = model();
+    const [b, , a] = bcfTopicPlans({ ...m, settings: { ...m.settings, unitSystem: "imperial" } });
     expect(a).toMatchObject({ title: "Q-10 Is office 101 an office?", creationAuthor: "J. Rao", assignedTo: "Architect", elementIds: ["S101"], viewpoint: null });
     // A plan is a drawing the question names, not a camera: it is listed, and no viewpoint is claimed.
     expect(a!.viewpointProblem).toBeNull();
     expect(a!.documents.join(" ")).toContain("Level 1 plan");
     expect(JSON.stringify(a)).not.toContain("user-rao");
-    expect(b?.description).toContain("Pin on Level 1 at model X 1000 mm, Y 1000 mm.");
+    expect(b?.description).toContain('Pin on Level 1 at model X 39.37", Y 39.37".');
     expect(b).toMatchObject({ elementIds: [], missingElementIds: [], viewpoint: null, viewpointProblem: null, topicStatus: "Open" });
   });
 

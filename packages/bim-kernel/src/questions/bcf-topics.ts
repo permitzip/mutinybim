@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { z } from "zod";
+import { fineLengthText, unitSystemOf } from "../display-units";
 import { authorWords } from "../authorship/author";
 import type { AuthorRef } from "../authorship/types";
 import { projectModelForAudience } from "../graph/audience-projection";
@@ -202,7 +203,9 @@ function documentWords(model: Pick<ModelState, "elements">, refs: Question["anch
   });
 }
 
-function topicOf(shared: Pick<ModelState, "elements">, original: Pick<ModelState, "elements">, q: Question): BcfTopicPlan {
+type TopicModel = Pick<ModelState, "elements"> & Partial<Pick<ModelState, "settings">>;
+
+function topicOf(shared: Pick<ModelState, "elements">, original: TopicModel, q: Question): BcfTopicPlan {
   const problems: string[] = [];
   const thread = questionThread(shared.elements, q.id);
   const comments = (thread?.entries ?? []).map((entry) => commentOf(entry, problems));
@@ -234,7 +237,8 @@ function topicOf(shared: Pick<ModelState, "elements">, original: Pick<ModelState
   const asker = displayNameOf(q.askedByAuthor);
   const pin = q.anchor.point;
   const level = pin && shared.elements[pin.levelId];
-  const location = pin ? `Pin on ${level?.kind === "level" ? level.name : pin.levelId} at model X ${pin.position.x} mm, Y ${pin.position.y} mm.` : "";
+  const units = unitSystemOf(original);
+  const location = pin ? `Pin on ${level?.kind === "level" ? level.name : pin.levelId} at model X ${fineLengthText(pin.position.x, units)}, Y ${fineLengthText(pin.position.y, units)}.` : "";
   const description = [
     q.text.trim(),
     location,
@@ -273,7 +277,7 @@ const byNumber = (a: Question, b: Question): number => a.number.localeCompare(b.
  * list, a name that matches no question or one that matches two, and more
  * than `MAX_BCF_TOPICS`.
  */
-export function bcfTopicPlans(model: Pick<ModelState, "elements">, options: BcfTopicsOptions = {}): readonly BcfTopicPlan[] {
+export function bcfTopicPlans(model: TopicModel, options: BcfTopicsOptions = {}): readonly BcfTopicPlan[] {
   const shared = projectModelForAudience(model as ModelState);
   let chosen: Question[];
   if (options.questions === undefined) {
