@@ -1,7 +1,7 @@
 # Script kit public shape. Written by packages/bim-script/__tests__/public-shape.test.ts;
 # rewrite with UPDATE_GOLDEN=1 and commit the result. See docs/COMPATIBILITY.md.
 
-## Kit functions (1061: name :: signature)
+## Kit functions (1065: name :: signature)
 PartBuilder.airPressureDrop :: airPressureDrop(spec: AirPressureDrop): PartBuilder
 PartBuilder.avatar :: avatar(spec?: PartAvatarSpec): PartBuilder
 PartBuilder.behavior :: behavior(spec: PartBehavior): PartBuilder
@@ -852,6 +852,7 @@ rendering.visualAssets :: visualAssets(ctx: ScriptContext, filter?: VisualAssetF
 rendering.walkthroughPreset :: walkthroughPreset(ctx: ScriptContext, spec: RenderingWalkthroughPresetSpec): string
 routes.align :: align(ctx: ScriptContext, opts: AlignElementsOptions): void
 routes.along :: along(ctx: ScriptContext, spec: RouteSpec): RouteHandle
+routes.anchorPoints :: anchorPoints(ctx: ScriptContext, options?: AnchorPointsOptions): AnchorPointSet
 routes.assignServiceRuns :: assignServiceRuns(ctx: ScriptContext, linkId: string, segmentIds: readonly string[]): void
 routes.atConnector :: atConnector(partId: string, connectorId: string): RouteEnd
 routes.atRunEnd :: atRunEnd(elementId: string, port: "start" | "end" | string): RouteEnd
@@ -873,6 +874,7 @@ routes.moveRiser :: moveRiser(ctx: ScriptContext, spec: MoveRiserSpec): MovedRis
 routes.openRect :: openRect(width: Measure, height: Measure, wall: Measure): RunSize
 routes.oval :: oval(width: Measure, height: Measure): RunSize
 routes.pipe :: pipe(nominal: Measure, material: PipeMaterial): RunSize
+routes.placeAnchorPoints :: placeAnchorPoints(ctx: ScriptContext, spec: PlaceAnchorPointsSpec): string
 routes.planLRoute :: planLRoute(from: { x: Measure; y: Measure }, to: { x: Measure; y: Measure }, opts?: { startDir?: { x: number; y: number }; endDir?: { x: number; y: number }; workFrameDeg?: number; minLeg?: Measure }): readonly { x: Measure; y: Measure }[] | null
 routes.reachableFrom :: reachableFrom(ctx: ScriptContext, options: ReachableFromOptions): RunReachability
 routes.rect :: rect(width: Measure, height: Measure): RunSize
@@ -953,6 +955,7 @@ structural.fireBlocking :: fireBlocking(ctx: ScriptContext, spec: FireBlockingSp
 structural.fireBlockingOf :: fireBlockingOf(ctx: ScriptContext, id: string): FireBlockingInfo
 structural.fireBlockingSets :: fireBlockingSets(ctx: ScriptContext): FireBlockingInfo[]
 structural.floorFraming :: floorFraming(ctx: ScriptContext, idOrFloor: string): FloorFramingInfo
+structural.foundationPlan :: foundationPlan(ctx: ScriptContext, spec: FoundationSpec): FoundationInfo
 structural.frameFloor :: frameFloor(ctx: ScriptContext, spec: FrameFloorSpec): string
 structural.frameRoof :: frameRoof(ctx: ScriptContext, spec: FrameRoofSpec): string
 structural.frameWall :: frameWall(ctx: ScriptContext, spec: FrameWallSpec): string
@@ -963,6 +966,7 @@ structural.gravityTransfers :: gravityTransfers(ctx: ScriptContext): GravityTran
 structural.lateralSystem :: lateralSystem(ctx: ScriptContext, spec: LateralSystemSpec): string
 structural.lateralSystemOf :: lateralSystemOf(ctx: ScriptContext, id: string): LateralSystemInfo
 structural.lateralSystems :: lateralSystems(ctx: ScriptContext): LateralSystemInfo[]
+structural.layFoundation :: layFoundation(ctx: ScriptContext, spec: FoundationSpec): LaidFoundation
 structural.liveLoadReduction :: liveLoadReduction(ctx: ScriptContext, spec: { readonly kind: "floor"; readonly psf: number; readonly kll: number; readonly tributaryFt2: number; readonly floors: number; readonly allowed: boolean } | { readonly kind: "roof"; readonly psf: number; readonly tributaryFt2: number; readonly risePerFoot: number }): { readonly psf: number; readonly reason: string }
 structural.loadCombinations :: loadCombinations(ctx: ScriptContext, spec: { readonly method: "ASD" | "LRFD"; readonly cases: readonly WoodLoadCase[] }): readonly WoodLoadCombination[]
 structural.loadCriteria :: loadCriteria(ctx: ScriptContext, input?: { readonly levelId?: string }): StructuralLoadCriteriaReadResult
