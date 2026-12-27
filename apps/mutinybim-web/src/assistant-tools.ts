@@ -459,6 +459,10 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
     ...(options.applyAnswerMs !== undefined ? { answerMs: options.applyAnswerMs } : {}),
     ended: settleApply,
   });
+  const pendingProposals = createApplyLedger({
+    tool: "bim_run_script",
+    ...(options.applyAnswerMs !== undefined ? { answerMs: options.applyAnswerMs } : {}),
+  });
   const prepareSession = keyedQueue();
   /** One forwarded script run (or landing) at a time per person, like their runs here. */
   const inTurn = keyedQueue();
@@ -1010,7 +1014,16 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
       canReadApplyResult: () => db.assistantGrantExists(grant.grantId),
       applyEnded: settleApply,
       callerLeft: () => connectionClosed.getStore(),
-      ...(!cli ? { applyResume: { ledger: pendingApplies, scopeId: grant.grantId } } : {}),
+      ...(!cli ? { applyResume: {
+        ledger: pendingApplies, scopeId: grant.grantId,
+        proposals: {
+          ledger: pendingProposals,
+          async current(modelId, plan) {
+            const store = await proposalStore(modelId);
+            return !!store && store.merges.planCurrentForAgent(store.login, plan);
+          },
+        },
+      } } : {}),
       reviewScriptPlan: buildScriptApprovalPlan,
       includePrivateNotes,
       reads: { includePrivateNotes },
