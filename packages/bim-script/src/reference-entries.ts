@@ -174,6 +174,34 @@ const SAMPLE_COST_BOOK = `const ownerParty = { kind: "owner", id: "owner-1", lab
 
 const KIT_ENTRIES_ALL: readonly KitEntry[] = [
   {
+    name: "schedule.assetRegister",
+    summary: "Asset register for handover: one row per placed part the filter takes (categories, families, spaces; omitted takes all, an empty list none) with its stable id, type, level, the space found by location, the systems of joined runs, manufacturer, model, warranty end, expected life and maintenance tasks. Each value has a basis: type, instance, inferred or missing. missing counts each field; summary says what share of rows lacks it; problems lists stored values it can't read and parts whose type is gone. Nothing is guessed. Reads part, part_type, level, space, room, run_segment, run_fitting and mep_system.",
+    signature: "assetRegister(ctx: ScriptContext, options?: AssetRegisterReadOptions): AssetRegister",
+    topics: ["asset register", "handover", "closeout", "cobie", "warranty", "maintenance", "expected life", "equipment list", "o&m", "basis", "missing"],
+    example: kitExampleSource("asset-register"),
+  },
+  {
+    name: "parts.setAssetCare",
+    summary: "Store handover care on a part type in the model: warrantyStart (YYYY-MM-DD), warrantyYears (whole months), expectedLifeYears and maintenance tasks ({ task, intervalMonths, reference }). Fields left out keep what is stored; an empty task list clears them. warrantyStartPerUnit: true keeps the start on each unit (parts.setWarrantyStart). Plain type values; geometry and every other value are kept.",
+    signature: "setAssetCare(ctx: ScriptContext, partTypeRef: string, input: AssetCareInput): { readonly typeId: string }",
+    topics: ["warranty", "maintenance", "expected life", "asset register", "handover", "part type"],
+    example: kitExampleSource("asset-register"),
+  },
+  {
+    name: "parts.setWarrantyStart",
+    summary: "Set one placed unit's own warranty start (YYYY-MM-DD), by part id or mark. Its type must keep the start per unit (parts.setAssetCare with warrantyStartPerUnit: true); the register reads it as an instance value. null clears it.",
+    signature: "setWarrantyStart(ctx: ScriptContext, partRef: string, date: string | null): { readonly partId: string }",
+    topics: ["warranty", "warranty start", "asset register", "handover", "instance value"],
+    example: kitExampleSource("asset-register"),
+  },
+  {
+    name: "documents.assetRegisterSchedule",
+    summary: "Create a live asset register schedule view: one row per placed part the filter takes, with mark, equipment, level, space by location, system, manufacturer, model, warranty end, life, maintenance and what each row lacks. A value the model doesn't hold prints MISSING; the grand total counts the gaps. Prints the same rows as schedule.assetRegister and reads back with documents.scheduleRows. Returns the view id.",
+    signature: "assetRegisterSchedule(ctx: ScriptContext, input?: AssetRegisterReadOptions & { name?: string; id?: string }): string",
+    topics: ["asset register", "schedule", "handover", "cobie", "warranty", "maintenance", "equipment list"],
+    example: kitExampleSource("asset-register"),
+  },
+  {
     name: "schedule.billOfMaterials",
     summary: "Bill of materials by product type: one row per part type with placed parts, with its count, product (or \"Generic, not selected\"), cut sheet, selection basis, linked submittals and the lead time stored with parts.setLeadTime. longLeadOver flags a type whose stored lead time, with its source, is over it. Nothing is guessed; reads part, part_type and submittal.",
     signature: "billOfMaterials(ctx: ScriptContext, options?: BillOfMaterialsReadOptions): BillOfMaterials",
@@ -874,7 +902,7 @@ export default defineScript({
   },
   {
     name: "ctx.edit",
-    summary: "One kernel command, applied at once to the script's working copy (later steps see it). Every command a person or the agent can send is accepted; bim_script_reference({ command }) shows a command's fields. In `set_element_placement`, `holes` replaces the whole list, so a script that sends only its own hole closes the others: add one with building.roofOpening or building.floorOpening.",
+    summary: "One kernel command, applied at once to the script's working copy (later steps see it). Every command a person or the agent can send is accepted; bim_script_reference({ command }) shows a command's fields. In `set_element_placement`, `holes` replaces the whole list, so a script that sends only its own hole closes the others: add one with building.roofOpening or building.floorOpening, close one with building.removeOpening.",
     signature: "edit(command: EditCommand): void",
     example: layout(`    ctx.edit({ type: "create_level", levelId: "L9", name: "Level 9", elevationMm: 32000 });`),
     topics: ["edit", "command", "change the model", "any command", "verify saved edit", "post-apply verification", "readback"],
@@ -1431,7 +1459,7 @@ export default defineScript({
   },
   {
     name: "PartBuilder.drive",
-    summary: "Lets a person get on the part and drive it while walking through the model in 3D: a forklift, a scissor lift, a cart, a digger. E gets on and off, W A S D drives it, Space brakes, and it stops at walls, columns, racking and edges. seat is the top of the seat, and its body names the moving body it is on, so the driver goes up with a platform and round with a cab. standing: true for someone who drives on their feet, with seat where the feet are: up high they get off onto a floor beside them at that height, or stay on the platform. onFoot: true for someone who walks with it, as with a pallet jack or a mower: their feet are on the floor at the seat's x and y (z is 0), and it goes only where their body fits too. topSpeed and acceleration are distances per second, turnDegPerSec is full lock, turnsInPlace is for tracks, and reverses: false goes only forward. controls move up to 8 instance parameters with keys (R and F, then T and G, or your own), each between that parameter's min and max: forks, a mast, a boom. A control's stroke is what goes round as it is raised, such as a handle that is pumped: param goes from its min to its max, where it looks the same, for each per the control rises, and rests at its min. Lowering leaves it still. rolled and steered name a length and an angle that the drive itself sets as it goes, for wheels that turn and steer: rolled goes round between its min and max, a whole number of turns apart, and steered runs from its min at full right to its max at full left. grips says what each of the driver's hands closes round until they get off, such as the two sides of a wheel ({ left, right }, each as an interaction's grip, in fixed sizes; its body names what that hand is on, so hands turn with a wheel whose joint follows steered). Call mechanism first, and give each control's parameter a min and a max. Each body meets the building as a box around it, so forks need a body apart from the carriage behind them. One person at a time drives it, and everyone else in the walk sees it move with them in the seat. Driving never edits the model, and leaving the walk puts the part back. See drivable-forklift.",
+    summary: "Lets a person get on the part and drive it while walking through the model in 3D: a forklift, a scissor lift, a cart, a digger. E gets on and off, W A S D drives it, Space brakes, and it stops at walls, columns, racking and edges. seat is the top of the seat, and its body names the moving body it is on, so the driver goes up with a platform and round with a cab. standing: true for someone who drives on their feet, with seat where the feet are: up high they get off onto a floor beside them at that height, or stay on the platform. onFoot: true for someone who walks with it, as with a pallet jack or a mower: their feet are on the floor at the seat's x and y (z is 0), and it goes only where their body fits too. topSpeed and acceleration are distances per second, turnDegPerSec is full lock, turnsInPlace is for tracks, and reverses: false goes only forward. For stationary cab controls, set topSpeed and acceleration to units.mm(0), turnDegPerSec to 0 and give at least one control. Only the joints move. A stationary base has no wheel followers. The controls move up to 8 instance parameters with keys (R and F, then T and G, or your own), each between that parameter's min and max: forks, a mast, a boom. A control's stroke is what goes round as it is raised, such as a handle that is pumped: param goes from its min to its max, where it looks the same, for each per the control rises, and rests at its min. Lowering leaves it still. rolled and steered name a length and an angle that the drive itself sets as it goes, for wheels that turn and steer: rolled goes round between its min and max, a whole number of turns apart, and steered runs from its min at full right to its max at full left. grips says what each of the driver's hands closes round until they get off, such as the two sides of a wheel ({ left, right }, each as an interaction's grip, in fixed sizes; its body names what that hand is on, so hands turn with a wheel whose joint follows steered). Call mechanism first, and give each control's parameter a min and a max. Each body meets the building as a box around it, so forks need a body apart from the carriage behind them. One person at a time drives it, and everyone else in the walk sees it move with them in the seat. Driving never edits the model, and leaving the walk puts the part back. See drivable-forklift.",
     signature: "drive(spec: PartDriveSpec): PartBuilder",
     example: part(`const b = parts.part("Lift table", { type: "1500 raised", category: "generic" });
     b.instanceParam("raise", { label: "Height raised", kind: "length", min: 0, max: 1500, default: 0 });
@@ -1442,9 +1470,9 @@ export default defineScript({
       joints: [{ kind: "prismatic", id: "lift", name: "Lift", parent: "ground", child: "deck", axis: { at: { x: 0, y: 0, z: 0 }, along: "z" }, value: { param: "raise" } }],
       closures: [],
     });
-    b.drive({ name: "Lift table", seat: { y: units.mm(-500), z: units.mm(730), body: "deck" }, standing: true, topSpeed: units.mm(1500), acceleration: units.mm(1200), turnDegPerSec: 60, turnsInPlace: true, controls: [{ name: "Deck", param: "raise", perSecond: units.mm(300) }] });
+    b.drive({ name: "Lift table", seat: { y: units.mm(-500), z: units.mm(730), body: "deck" }, standing: true, topSpeed: units.mm(0), acceleration: units.mm(0), turnDegPerSec: 0, controls: [{ name: "Deck", param: "raise", perSecond: units.mm(300) }] });
     ctx.parts.define("example.lift-table", b.build());`),
-    topics: ["drive", "drivable", "vehicle", "forklift", "truck", "scissor lift", "excavator", "crane", "cart", "forks", "boom", "platform", "seat", "standing", "wheels", "wheels turn", "steering", "tires", "game", "racing", "play", "walk", "interactive parts", "controls", "keys", "WASD", "pallet jack", "hand truck", "push", "pull", "tow", "walk behind", "on foot", "pump", "stroke", "crank"],
+    topics: ["drive", "stationary controls", "fixed base", "gantry crane", "cab controls", "drivable", "vehicle", "forklift", "truck", "scissor lift", "excavator", "crane", "cart", "forks", "boom", "platform", "seat", "standing", "wheels", "wheels turn", "steering", "tires", "game", "racing", "play", "walk", "interactive parts", "controls", "keys", "WASD", "pallet jack", "hand truck", "push", "pull", "tow", "walk behind", "on foot", "pump", "stroke", "crank"],
   },
   {
     name: "use.set",
@@ -1861,7 +1889,7 @@ export default defineScript({
   {
     name: "building.walls",
     summary:
-      'Walls along the points, one per leg; `closed` joins the last point to the first. A fixed `height`, or a `top`: `{ level, offset }` (up to a level; `topLevel` / `topOffset` say the same), "structure above" (the underside of the slab or deck over it), "ceiling", "roof" (sloped under a pitched roof), or `{ to, offset }`. To attach the wall to a particular slab, use `top: { to: "structure above", elementId: slabId, offset }`. The height then follows it. `base`: "slab below" (the top of the floor under it) or `{ offset }` off the level. Returns the chain (element(1) is the first wall).',
+      'Walls along the points, one per leg; `closed` joins the last point to the first. A fixed `height`, or a `top`: `{ level, offset }` (up to a level; `topLevel` / `topOffset` say the same), "structure above" (the underside of the slab or deck over it), "ceiling", "roof" (sloped under a pitched roof), or `{ to, offset }`. To attach the wall to a particular slab, use `top: { to: "structure above", elementId: slabId, offset }`. The height then follows it. `base`: "slab below" (the top of the floor under it) or `{ offset }` off the level. Every wall gets the same `label` as its mark (`values.mark`). Returns the chain (element(1) is the first wall).',
     signature: "walls(ctx: ScriptContext, spec: ChainSpec): ChainHandle",
     example: layout(
       `${WALLS}\n    // Exterior walls on Level 1 that run up to Level 2 and follow it if its elevation changes.\n    building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(30) }, { x: units.ft(30), y: units.ft(30) }], thickness: units.in(8), topLevel: "L2" });\n    // A floor on Level 2, partitions run to its underside, and one 6 in under Level 2 standing on the slab below.\n    building.floor(ctx, { level: "L2", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], thickness: units.in(8) });\n    building.walls(ctx, { level: "L1", points: [{ x: units.ft(10), y: units.ft(0) }, { x: units.ft(10), y: units.ft(20) }], thickness: units.in(5), top: "structure above" });\n    building.walls(ctx, { level: "L1", points: [{ x: units.ft(20), y: units.ft(0) }, { x: units.ft(20), y: units.ft(20) }], thickness: units.in(5), top: { level: "L2", offset: units.in(-6) }, base: "slab below" });`,
@@ -1870,10 +1898,10 @@ export default defineScript({
   },
   {
     name: "building.wall",
-    summary: "One wall from `from` to `to`; returns its id. `height`, `top` and `base` as for building.walls: a partition run to the ceiling, an exterior wall up to the structure above.",
+    summary: "One wall from `from` to `to`; returns its id. `height`, `top` and `base` as for building.walls: a partition run to the ceiling, an exterior wall up to the structure above. Tags and schedules print `label` as the wall's mark (`values.mark`). A conflicting mark is refused. See `wall-marks`.",
     signature: "wall(ctx: ScriptContext, spec: WallSpec): string",
     example: layout(`    building.floor(ctx, { level: "L2", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], thickness: units.in(8) });\n    building.wall(ctx, { level: "L1", from: { x: units.ft(5), y: units.ft(2) }, to: { x: units.ft(5), y: units.ft(18) }, thickness: units.in(5), top: { to: "structure above", offset: units.in(-1) } });`),
-    topics: ["wall", "partition", "one wall", "top", "structure above", "ceiling", "roof"],
+    topics: ["wall", "partition", "one wall", "wall label", "wall mark", "name a wall", "top", "structure above", "ceiling", "roof"],
   },
   {
     name: "building.setWallTop",
@@ -2440,7 +2468,7 @@ export default defineScript({
   },
   {
     name: "building.curtainWall",
-    summary: "A glazed architectural storefront / curtain wall from `from` to `to` with its own mullions and glass in plan, elevation, section, 3D and stills, and optional `mullionMaterial` and `glazingMaterial`; returns its id. A view at coarse detail draws the wall as one block. Host doors and windows in it: mullions land at each jamb, a bar at each head and raised sill, and no mullion, track or glass crosses them. A swinging door in it has a glazed leaf in the mullions' finish; `glazedLeaf: false` keeps it solid. `mullions` sets the spacing, positions, face width and transoms (see `building.setMullions`). Set in a `building.wallOpening` of another wall, it counts as that wall's glass in the envelope and load tools, with `architecture.thermal_transmittance` (W/(m²·K)) and `architecture.shgc` from its `values` (example `storefront-in-wall-opening`).",
+    summary: "A glazed architectural storefront / curtain wall from `from` to `to` with its own mullions and glass in plan, elevation, section, 3D and stills, and optional `mullionMaterial` and `glazingMaterial`; returns its id. A `label` sets its mark as for `building.wall`. A view at coarse detail draws the wall as one block. Host doors and windows in it: mullions land at each jamb, a bar at each head and raised sill, and no mullion, track or glass crosses them. A swinging door in it has a glazed leaf in the mullions' finish; `glazedLeaf: false` keeps it solid. `mullions` sets the spacing, positions, face width and transoms (see `building.setMullions`). Set in a `building.wallOpening` of another wall, it counts as that wall's glass in the envelope and load tools, with `architecture.thermal_transmittance` (W/(m²·K)) and `architecture.shgc` from its `values` (example `storefront-in-wall-opening`).",
     signature: "curtainWall(ctx: ScriptContext, spec: WallSpec & { readonly mullionMaterial?: string; readonly glazingMaterial?: string; readonly mullions?: MullionSpec }): string",
     example: layout(`    building.curtainWall(ctx, { level: "L1", from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(20), y: units.ft(0) }, thickness: units.in(5), height: units.ft(11), mullionMaterial: "architecture.bronze_mullion", glazingMaterial: "architecture.clear_glazing" });`),
     topics: ["curtain wall", "storefront", "storefront door", "glazing", "facade", "mullion", "glass material", "architecture"],
@@ -2647,7 +2675,7 @@ export default defineScript({
   },
   {
     name: "building.floorOpening",
-    summary: "Cut a through-hole in an existing floor slab. Supply a plan center and either a clear diameter (circumscribed 64-sided bore) or axis-aligned width and depth. Include sleeve outside diameter and installation allowance. Preserves prior cuts and returns the slab id.",
+    summary: "Cut a through-hole in an existing floor slab. Supply a plan center and either a clear diameter (circumscribed 64-sided bore) or axis-aligned width and depth, or give `points`, the corners in order, for any other shape. Include sleeve outside diameter and installation allowance. Preserves prior cuts and returns the slab id.",
     signature: "floorOpening(ctx: ScriptContext, spec: FloorOpeningSpec): string",
     example: layout(`const p = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });
     const floor = building.floor(ctx, { level: "L1", points: [p(0,0), p(10,0), p(10,10), p(0,10)], thickness: units.in(8) });
@@ -2656,7 +2684,7 @@ export default defineScript({
   },
   {
     name: "building.roofOpening",
-    summary: "Cut a through-hole in an existing roof (flat, shed, gable or hip) for a duct, curb, hatch or skylight. The sides are plumb and the size is level, as a curb is measured, not along the slope: give a center in plan and either a clear diameter or axis-aligned width and depth. It may cross a ridge. Preserves the slope and prior cuts and returns the roof id. The roof and the deck slab under it are separate: cut the slab with `building.floorOpening`. A move carries the openings. In the energy model an opening is a skylight when the part in it states an SHGC (`shgc`), an opaque hatch when it states only a U-value (`u_value`), and roof otherwise, with a warning when nothing is in it (example `skylight-energy`). To move or close one, send `set_element_placement` with the roof's outline and the `holes` to keep. The clash check reports a run, or a curb that starts below the roof, where no opening clears it.",
+    summary: "Cut a through-hole in an existing roof (flat, shed, gable or hip) for a duct, curb, hatch or skylight. The sides are plumb and the size is level, as a curb is measured, not along the slope: give a center in plan and either a clear diameter or axis-aligned width and depth, or `points`, the corners in order, for any other shape. It may cross a ridge. Preserves the slope and prior cuts and returns the roof id. The roof and the deck slab under it are separate: cut the slab with `building.floorOpening`. A move carries the openings. In the energy model an opening is a skylight when the part in it states an SHGC (`shgc`), an opaque hatch when it states only a U-value (`u_value`), and roof otherwise, with a warning when nothing is in it (example `skylight-energy`). Close one with `building.removeOpening`; to move one, close it and cut it again. The clash check reports a run, or a curb that starts below the roof, where no opening clears it.",
     signature: "roofOpening(ctx: ScriptContext, spec: RoofOpeningSpec): string",
     example: kitExampleSource("roof-opening"),
     topics: ["set_element_placement", "holes", "roof opening", "roof penetration", "duct through roof", "pipe through roof", "vent through roof", "roof curb", "skylight opening", "roof hatch", "cut roof", "gable opening", "hip opening"],
@@ -2667,6 +2695,20 @@ export default defineScript({
     signature: "opening(ctx: ScriptContext, spec: CasedOpeningSpec): string",
     example: kitExampleSource("pocket-and-casing"),
     topics: ["cased opening", "passage", "no leaf", "trim", "doorway", "pocket door", "architecture"],
+  },
+  {
+    name: "building.removeOpening",
+    summary: "Close one opening in a floor slab or a roof: the one the plan point `at` is in. The others stay, and so do the slab or roof's id, slope and thickness. Returns its id. `building.planArea(ctx, id).holes` lists the corners of every opening. Refused where no opening is, or more than one, with a list of what is there. An opening that belongs to an element of its own, such as a door in a wall, isn't closed here: the refusal names the element to delete or move. To move an opening, close it and cut it again with `building.floorOpening` or `building.roofOpening`.",
+    signature: "removeOpening(ctx: ScriptContext, spec: RemoveOpeningSpec): string",
+    example: layout(`const p = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });
+    const floor = building.floor(ctx, { level: "L1", points: [p(0,0), p(20,0), p(20,10), p(0,10)], thickness: units.in(8) });
+    building.floorOpening(ctx, { floor, center: p(4,5), diameter: units.in(6) });
+    // An L-shaped chase, by its corners.
+    building.floorOpening(ctx, { floor, points: [p(10,2), p(14,2), p(14,4), p(12,4), p(12,7), p(10,7)] });
+    // Close the round one. The chase stays.
+    building.removeOpening(ctx, { host: floor, at: p(4,5) });
+    ctx.report("Openings left", building.planArea(ctx, floor).holes.length);`),
+    topics: ["remove opening", "close opening", "delete hole", "fill hole", "patch slab", "infill opening", "holes", "floor opening", "roof opening", "move opening", "undo opening"],
   },
   {
     name: "building.planArea",
@@ -2752,10 +2794,10 @@ export default defineScript({
   },
   {
     name: "building.space",
-    summary: "A space (room) with its number, name, optional `use` (catalog id like `\"office_space\"` / `\"conference_meeting\"` or explicit `PinnedSpaceUse`), and explicit `occupants` override on a level, with `occupantsBasis` saying why it differs from the use's table count; returns its id. Loads, schedules and `{occupants}` space tags read spaces.",
+    summary: "A space (room) with its number, name, optional `use` (catalog id like `\"office_space\"` / `\"conference_meeting\"` or explicit `PinnedSpaceUse`), and explicit `occupants` override on a level, with `occupantsBasis` saying why it differs from the use's table count; returns its id. Give one ring for `outline`. Unknown options such as `holes` are refused. Loads, schedules and `{occupants}` space tags read spaces.",
     signature: "space(ctx: ScriptContext, spec: { level: string; number: string; name: string; outline?: PlanPoint[]; ceilingHeight?: Measure; occupants?: number; occupantsBasis?: OccupantsBasis; use?: SpaceUseInput; id?: string }): string",
     example: layout(`    building.space(ctx, { level: "L1", number: "101", name: "Conference", use: "conference_meeting", outline: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(18), y: units.ft(0) }, { x: units.ft(18), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], ceilingHeight: units.ft(9) });`),
-    topics: ["room", "space", "number", "occupancy", "occupants", "space use"],
+    topics: ["room", "space", "space outline", "space options", "room holes", "number", "occupancy", "occupants", "space use"],
   },
   {
     name: "building.zoneCeilingAssembly",
@@ -2810,7 +2852,7 @@ export default defineScript({
   },
   {
     name: "building.editSpace",
-    summary: "With reads.all, `{ retrace: true }` repairs an unsplit room from its saved seed and current walls. Keeps the same space id and wall-following behavior. Refuses open rooms, unchanged boundaries and simultaneous redraw or level changes. Also edits an existing space's `number`, `name`, `level`, `outline`, `use` (catalog id such as `\"art_classroom\"` from `building.spaceUses`, `PinnedSpaceUse`, or `null` to clear; on a use from your own library, `builtinUseId` names the built-in use whose people, lights and equipment heat it takes), `occupants` (integer override or `null` to revert to the use's default density), `occupantsBasis` (why the count stands: `source`, `justification`, `reference`, `approval`; a new count without one drops the old reason), `ceilingHeight`, `slabToSlab`, or `note`.",
+    summary: "With reads.all, `{ retrace: true }` repairs an unsplit room from its saved seed and current walls. Keeps the same space id and wall-following behavior. Refuses open rooms, unchanged boundaries and simultaneous redraw or level changes. Also edits an existing space's `number`, `name`, `level`, `outline`, `use` (catalog id such as `\"art_classroom\"` from `building.spaceUses`, `PinnedSpaceUse`, or `null` to clear; on a use from your own library, `builtinUseId` names the built-in use whose people, lights and equipment heat it takes), `occupants` (integer override or `null` to revert to the use's default density), `occupantsBasis` (why the count stands: `source`, `justification`, `reference`, `approval`; a new count without one drops the old reason), `ceilingHeight`, `slabToSlab`, or `note`. Unknown options such as `holes` are refused.",
     signature: "editSpace(ctx: ScriptContext, spaceId: string, changes: SpaceEditSpec): void",
     example: layout(`    const conf = building.space(ctx, { level: "L1", number: "101", name: "Conference", outline: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(18), y: units.ft(0) }, { x: units.ft(18), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }] });\n    building.editSpace(ctx, conf, { use: "conference_meeting", occupants: 16, occupantsBasis: { source: "fixed_seats", justification: "Table seats 16, no standing room", reference: "Furniture plan" } });`),
     topics: ["occupant count", "override occupants", "justification", "approval", "owner count", "retrace room", "repair space boundary", "refresh room from walls", "edit space", "space", "occupants", "occupancy", "space use", "room", "change use", "change the use of a room", "builtinUseId", "link a use", "own space use library", "assign a space use", "set room use"],
@@ -3801,6 +3843,13 @@ export default defineScript({
     topics: ["lighting", "IES", "LM-63", "fixture", "source", "aiming", "evidence"],
   },
   {
+    name: "electrical.deviceLoadVa",
+    summary: "Read a device's effective circuit load as a power_apparent Measure, including its connection type. Convert with units.in_ to VA or kVA. Uses the first power connector as Properties does, falling back to connector VA when uncircuited. Returns null when no load is known. For motor table loads under a specific code edition, use the electrical.loads read. Read part, part_type, service_link and service_catalog.",
+    signature: "deviceLoadVa(ctx: ScriptContext, partId: string): Measure | null",
+    example: kitExampleSource("effective-device-load"),
+    topics: ["device load", "circuit load", "effective load", "power connector load", "connection type", "receptacle", "VA", "Needs"],
+  },
+  {
     name: "electrical.setLuminaireIes",
     summary: "Attaches a built-in IES profile id (troffer_2x4_led, downlight_6_led, linear_pendant_led, exit_combo_wall_pack, exterior_wall_pack_led) or custom IES LM-63 text (optionally saved once in the photometric_profile catalog), plus emergency driver/battery and LLF metadata and the emergency role (emergencyRole: \"luminaire\", \"emergency_heads\" or \"exit_sign\", which wins over a guess from the fixture's name), to one or more placed luminaires or all instances of a luminaire part type. For a checked result, supply emergencyMode, emergencyLumens or emergencyBallastFactor, emergencyRuntimeMin at connected load and emergencyEndFactor (minimum fraction maintained). Inferred sources and typical output are previews only.",
     signature: "setLuminaireIes(ctx: ScriptContext, target: string | PlacedPart | readonly (string | PlacedPart)[], spec: LuminaireIesSpec): void",
@@ -3895,6 +3944,14 @@ export default defineScript({
     signature: "enablePhotometricOverlay(ctx: ScriptContext, viewRef: string, spec: PhotometricOverlaySpec): void",
     example: layout(`${WALLS}\n${PLAN}\n    electrical.enablePhotometricOverlay(ctx, plan, { mode: "egress", showContours: true, showGridValues: true });`),
     topics: ["photometric overlay", "iso-contours", "footcandle grid", "egress plan", "life safety plan"],
+  },
+  {
+    name: "electrical.supplyFromHost",
+    summary: "Say that parts mounted on another part (`equipment.place({ onPart })`: heads on a powered track rail, a fixture on a busway plug) take their supply from it (`electrical.supply_from_host`). They are then on the circuit feeding the part they hang on, appear as supplied when the head has one power input and the host has a single branch circuit, and their load counts on that circuit and panel (`ctx.read(\"electrical.loads\")` lists them with `throughHost`). A head with a circuit of its own counts there instead. Circuit multi-input devices directly. For a passive rail, declare load_va as zero to distinguish it from a missing load. `on: false` clears it.",
+    signature: "supplyFromHost(ctx: ScriptContext, parts: string | PlacedPart | readonly (string | PlacedPart)[], on?: boolean): readonly string[]",
+    example: kitExampleSource("track-supply"),
+    topics: ["track lighting", "track head", "powered rail", "busway", "supply from host", "fixture on a rail", "circuit through host", "part on part", "uncircuited"],
+    searchPhrases: ["busway plug"],
   },
   {
     name: "electrical.insertDisconnect",
@@ -4741,6 +4798,13 @@ export default defineScript({
     signature: "floorFinishCoverage(ctx: ScriptContext, spec: FloorFinishCoverageSpec): FloorFinishCoverage",
     example: kitExampleSource("floor-finish-coverage"),
     topics: ["floor finish coverage", "flooring gaps", "finish zone", "uncovered area", "room finish", "stair opening", "exclusions", "missing flooring", "floor_finish"],
+  },
+  {
+    name: "checks.servicesIn",
+    summary: "What is inside or behind a wall before anyone cuts or cores it. Give { wall, face?, region?, behind? } for a stretch of a wall (region: from and to along it from its start, bottom and top up from its base; face \"left\" or \"right\" of its start-to-end line, default left), { opening } for a wall opening saved or planned earlier in the same script (lists what it would cut), or { box: { min, max } } in model coordinates. Lists every pipe, duct, conduit, cable tray, fitting and service part (not generic parts) whose body passes through the zone or comes within margin (default 1 in.), nearest the face first: kind, system, what it carries, size, depthFromFace (measured on the part of its body inside the zone), gap, and the panel circuits it is on (panel, circuit name such as LP-1-3, slot positions). A sloped or stepped wall is read over its whole height along the stretch; a round opening by its circle. A service whose body can't be read, and that may be near, is listed in notChecked with the reason, never left out of both lists. Reads the model as the script has it, its own edits included. Needs reads: { all: true }, so a run left out of the slice never reads as nothing there. Read only. It never says a circuit is off; confirm on site. Structure, linked models and slab or ceiling openings are not read yet.",
+    signature: "servicesIn(ctx: ScriptContext, spec: ServicesInSpec): ServicesInResult",
+    example: kitExampleSource("services-in-wall"),
+    topics: ["hidden services", "what is inside the wall", "behind the wall", "before cutting", "before coring", "cut a wall", "core drill", "wall opening", "planned opening", "pipes in wall", "ducts in wall", "conduit in wall", "live cable", "circuit", "panel", "depth from face", "services in zone", "zone read", "penetration", "chase wall"],
   },
   {
     name: "checks.insulationPenetration",
