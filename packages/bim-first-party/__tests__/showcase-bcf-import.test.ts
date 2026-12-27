@@ -30,6 +30,9 @@ describe("G-982 questions from BCF files", () => {
 
   it("the first file made one question on D104 that keeps its topic GUID, names the duct Showcase lacks and carries the comment as a reply", () => {
     const q = model.elements[BCF_IMPORT_SHOWCASE_QUESTION];
+    expect(model.elements[`${BCF_IMPORT_SHOWCASE_QUESTION}.reply.1`]).toMatchObject({
+      kind: "question_reply", reply: { at: "2026-12-20T13:30:00.000Z" },
+    });
     expect(q).toMatchObject({ kind: "question", status: "open", askOf: "Architect", anchor: { elementIds: ["d-104"] }, externalRefs: [{ provider: BCF_TOPIC_PROVIDER, ref: BCF_IMPORT_SHOWCASE_TOPIC }] });
     expect(String(Reflect.get(q!, "text"))).toContain(`IFC objects not matched in this model: ${BCF_IMPORT_SHOWCASE_FOREIGN_GLOBAL_ID}.`);
     const { grid, problem } = table(model);

@@ -64,7 +64,9 @@ export function showcaseBcfImportSheet(m: ModelState): Command[] {
   const kind = "architecture.bcf_imported";
   const SHEET = BCF_IMPORT_SHOWCASE_SHEET;
   return [
-    ...bcfImportCommands(plan, () => BCF_IMPORT_SHOWCASE_QUESTION),
+    // Replay the example comment at its stated 14:30 +01:00 on every build. Live imports use the server clock.
+    ...bcfImportCommands(plan, () => BCF_IMPORT_SHOWCASE_QUESTION).map((command) =>
+      command.type === "reply_question" ? { ...command, at: "2026-12-20T13:30:00.000Z" } : command),
     {
       type: "create_view", viewId: BCF_IMPORT_SHOWCASE_VIEW, name: "Questions from BCF files", viewType: "schedule",
       props: { discipline: "architecture", formSchedule: { kind, template: builtinFormTemplate(kind), textSizeMm: 1.8 } },
