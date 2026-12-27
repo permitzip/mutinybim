@@ -29,7 +29,7 @@ it("proofs every Showcase sheet the same without hidden-line work as from the fu
     const shortScene = buildSheetSceneFor(model, sheet.id, { ...PROJECT, includeMarkups: true, [withoutHiddenLines]: true });
     const spies = [
       jest.spyOn(views, "buildSheetSceneFor").mockImplementation((m, id, opts) => scene(m, id, { ...opts, [withoutHiddenLines]: false })),
-      jest.spyOn(views, "drawView").mockImplementation((...a) => drawView(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], false)),
+      jest.spyOn(views, "drawView").mockImplementation((...a) => drawView(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], a[10], false)),
     ];
     const full = sheetProof(model, sheet.id, PROJECT);
     for (const s of spies) s.mockRestore();

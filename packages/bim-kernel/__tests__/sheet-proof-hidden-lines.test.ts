@@ -42,6 +42,10 @@ function busySheet(): ModelState {
   add({ type: "place_viewport", viewportId: "vp-plan", sheetId: SHEET, viewId: "v-plan", center: { x: 250, y: 250 } });
   add({ type: "place_viewport", viewportId: "vp-cut", sheetId: SHEET, viewId: "v-cut", center: { x: 300, y: 320 } });
   add({ type: "place_viewport", viewportId: "vp-3d", sheetId: SHEET, viewId: "v-3d", center: { x: 700, y: 60 }, scale: 96 });
+  // A plan cropped so close around one drain that its mark fits nowhere.
+  add({ type: "place_part", partId: "fd-long", typeId: "test.drain", levelId: "lvl-1", discipline: "plumbing", position: { x: 40 * FT, y: 16 * FT }, mark: "FLOOR DRAIN 101" });
+  add({ type: "create_view", viewId: "v-tight", name: "One drain", viewType: "floor_plan", props: { level: "Level 1", scale: 96 }, crop: { min: { x: 40 * FT - 500, y: 16 * FT - 500 }, max: { x: 40 * FT + 500, y: 16 * FT + 500 } } });
+  add({ type: "place_viewport", viewportId: "vp-tight", sheetId: SHEET, viewId: "v-tight", center: { x: 100, y: 480 } });
   // Two tags on top of each other, two that only touch, one off its space and one with nothing to print.
   add(tag("over-1", "v-plan", "fd-0", { x: 6 * FT, y: -14 * FT }));
   add(tag("over-2", "v-plan", "fd-1", { x: 6 * FT + 200, y: -14 * FT }));
@@ -77,7 +81,7 @@ function mainUnderDuct(covered: boolean): ModelState {
   return m;
 }
 
-const EVERY_KIND: readonly SheetProofKind[] = ["collision", "tight", "label_off_host", "value_mismatch", "unit_leak", "title_block_overflow", "viewport_overhang", "viewport_overlap", "note_overhang"];
+const EVERY_KIND: readonly SheetProofKind[] = ["collision", "tight", "label_off_host", "value_mismatch", "part_mark_omitted", "unit_leak", "title_block_overflow", "viewport_overhang", "viewport_overlap", "note_overhang"];
 /** The same model with nothing drawn yet: a sheet's drawing is kept per element record. */
 const fresh = (m: ModelState): ModelState => ({ ...m, elements: { ...m.elements } });
 const but = (s: SheetScene) => ({ ...s, primitives: s.primitives.filter((p) => p.kind !== "line") });
@@ -89,7 +93,7 @@ function proofOfFullDrawing(m: ModelState): SheetProofResult {
   const { buildSheetSceneFor: scene, drawView: view } = { ...views };
   const spies = [
     jest.spyOn(views, "buildSheetSceneFor").mockImplementation((model, id, opts) => scene(model, id, { ...opts, [withoutHiddenLines]: false })),
-    jest.spyOn(views, "drawView").mockImplementation((...a) => view(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], false)),
+    jest.spyOn(views, "drawView").mockImplementation((...a) => view(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], a[10], false)),
   ];
   try {
     return sheetProof(m, SHEET);
