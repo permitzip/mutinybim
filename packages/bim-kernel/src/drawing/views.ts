@@ -52,7 +52,7 @@ import { chartReadsChange, chartViewPrimitives } from "../charts/view";
 import { figureFrame, figurePrimitives, type SheetImage } from "../annotation/figures";
 import { layoutMarkupLabels, markupBounds, markupToPrimitives, type MarkupLabel } from "../annotation/markups";
 import { DOCUMENT_ZONE, partitionOf } from "../partition";
-import { displayContextOf, resolveTextStyle, type DisplayResolver } from "../organization/model";
+import { organizationOf, displayContextOf, resolveTextStyle, type DisplayResolver } from "../organization/model";
 import type { PhaseStanding } from "../organization/standing";
 import { clipSegment } from "../reference";
 import { applyReferenceDisplayForView, resolveReferenceDisplay } from "../reference-display";
@@ -137,10 +137,14 @@ import { GRID_LINE_DASH, gridArcMarks } from "../annotation/grid-arc-marks";
 import { gridArcLineCrossings, gridArcOf } from "../datums/grid-curve";
 import { inkGreyTextOnFills } from "./text-ground";
 import { typicalCopiesOf } from "../organization/typicals";
-import { fieldBlockTextBlock, type FrozenBlocks } from "../blocks/sheet-block";
+import { fieldBlockTextBlockWithRecords, type FrozenBlocks } from "../blocks/sheet-block";
 import { BLOCK_DEPENDENCY_POINT } from "../blocks/dependency-point";
 import { calcSheetTemplate } from "../calc-sheets/point";
-import { renderFieldBlock } from "../blocks/render";
+import { renderFieldBlockWithRecords } from "../blocks/render";
+import { renderTableBlockWithRecords } from "../blocks/table-block";
+import { recordSetPlanWithHash, recordSetChangesWithHash, renderRecordSetTableWithHash } from "./record-set";
+import { printSceneHash } from "./print-hash";
+import type { ContentDigest } from "../authorship/canonical";
 import { hostIdOf } from "../qto/hosted";
 import type { PartInstance } from "../types";
 import type { Ceiling } from "../ceilings/types";
@@ -5729,3 +5733,20 @@ function drawTitleBlockFor(prims: Primitive[], sheet: Sheet, paper: Vec2, opts: 
   return fits;
 }
 
+
+/** The print hash of a sheet drawn from `model`, in colour or black only as its project prints. */
+export function sheetPrintHash(model: ModelState, sheetId: string, projectName = ""): ContentDigest {
+  // Proof can inspect review markups, but they are excluded from the native print.
+  const scene = buildSheetSceneFor(model, sheetId, { projectName });
+  return printSceneHash(scene, organizationOf(model).printBlackOnly);
+}
+
+// Bind the live sheet dependency here. Neither block rendering nor stored
+// record validation imports the scene builder. Check sheets are excluded
+// from the reference set before any recursive drawing can occur.
+export const recordSetPlan = recordSetPlanWithHash.bind(undefined, sheetPrintHash);
+export const recordSetChanges = recordSetChangesWithHash.bind(undefined, sheetPrintHash);
+export const renderRecordSetTable = renderRecordSetTableWithHash.bind(undefined, sheetPrintHash);
+export const renderTableBlock = renderTableBlockWithRecords.bind(undefined, renderRecordSetTable);
+export const renderFieldBlock = renderFieldBlockWithRecords.bind(undefined, renderRecordSetTable);
+export const fieldBlockTextBlock = fieldBlockTextBlockWithRecords.bind(undefined, renderRecordSetTable);

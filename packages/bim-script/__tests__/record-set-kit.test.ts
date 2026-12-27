@@ -7,6 +7,7 @@
  * A script never holds a key: the test signs as the host would, with a
  * throwaway key generated per run.
  */
+import { withMlDsa } from "../../bim-kernel/__tests__/ml-dsa-runtime";
 import {
   DEFAULT_SETTINGS,
   executeCommand,
@@ -96,7 +97,7 @@ describe("record sets in the kit (#2294)", () => {
     }, { kinds: ["sheet"] }, withLevel())).rejects.toThrow(/reads the whole model\. Set reads: \{ all: true \}/);
   });
 
-  it("verifies an issued set signed on the host, and names a changed page", async () => {
+  withMlDsa("verifies an issued set signed on the host, and names a changed page", async () => {
     const key = await generateMlDsa87Key();
     const trusted = { subject: "pe-1", displayName: "R. Engineer", keyId: key.keyId, publicKey: base64UrlEncode(key.publicKey) };
     let plan: RecordSetPlan | undefined;

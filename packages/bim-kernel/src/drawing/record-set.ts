@@ -20,7 +20,7 @@ import { documentIndex, sheetReferenceMatches } from "../commands/views";
 import { sheetFieldBlocks } from "../blocks/render";
 import { DEFAULT_SETTINGS, asElementId, asRevision, type ElementId, type ModelState, type Sheet } from "../types";
 import { setOrder } from "./set-order";
-import { sheetPrintHash } from "./print-hash";
+
 import {
   RECORD_SET_DRAFT_KIND,
   RECORD_SET_FORMAT,
@@ -38,6 +38,8 @@ import {
 } from "./record-set-format";
 
 export * from "./record-set-format";
+
+type SheetHash = (model: ModelState, sheetId: string, projectName: string) => ContentDigest;
 
 /**
  * A record set (#2294): the sheets as built, issued at closeout and signed
@@ -119,7 +121,7 @@ function asModel(model: Pick<ModelState, "elements"> & Partial<ModelState>): Mod
  * Plan a record set: the sheets it would hold, each page's fingerprint as it
  * prints now, and what stops it being issued. Reads only; signs nothing.
  */
-export function recordSetPlan(model: ModelState, options: RecordSetPlanOptions): RecordSetPlan {
+export function recordSetPlanWithHash(sheetPrintHash: SheetHash, model: ModelState, options: RecordSetPlanOptions): RecordSetPlan {
   if (options === null || typeof options !== "object" || Array.isArray(options)) throw new RecordSetError("Give the record set options as an object ({ from, sheets, projectName }).");
   const unknown = Object.keys(options).filter((k) => !PLAN_KEYS.has(k));
   if (unknown.length > 0) throw new RecordSetError(`${unknown.join(", ")} isn't a record set option; use from, sheets or projectName.`);
@@ -178,6 +180,11 @@ function strongDigest(digest: unknown): digest is string {
   return typeof digest === "string" && CONTENT_DIGEST_RE.test(digest) && !digest.startsWith("sha256:");
 }
 
+function issuedPageDigest(digest: unknown, number: string): string {
+  if (!strongDigest(digest)) throw new RecordSetError(`Sheet ${number}'s PDF digest must be a complete sha512 (or sha384) digest in lowercase hex; sha256, md5 and sha1 aren't taken for new record sets.`);
+  return digest;
+}
+
 export interface RecordSetManifestInput {
   readonly name: string;
   readonly modelId: string;
@@ -201,8 +208,7 @@ export function recordSetManifest(plan: RecordSetPlan, input: RecordSetManifestI
   const sheets = plan.sheets.map((s): RecordSetIssuedSheet => {
     const digest = Object.hasOwn(digests, s.sheetId) ? digests[s.sheetId] : undefined;
     if (digest === undefined) throw new RecordSetError(`Sheet ${s.number} has no PDF digest.`);
-    if (!strongDigest(digest)) throw new RecordSetError(`Sheet ${s.number}'s PDF digest must be a complete sha512 (or sha384) digest in lowercase hex; sha256, md5 and sha1 aren't taken for new record sets.`);
-    return { ...s, pdfDigest: digest };
+    return { ...s, pdfDigest: issuedPageDigest(digest, s.number) };
   });
   return {
     kind: RECORD_SET_KIND,
@@ -255,6 +261,7 @@ export async function signRecordSet(manifest: RecordSetManifest, input: RecordSe
   if (input.signer.kind !== "person") throw new RecordSetError("Only people sign a record set. An agent can prepare it; the responsible person signs it on the host.");
   const read = readRecordSetManifest(manifest);
   if (!read.ok) throw new RecordSetError(read.reason);
+  for (const sheet of read.value.sheets) issuedPageDigest(sheet.pdfDigest, sheet.number);
   try {
     return await signWithMlDsa87({ payload: recordSetPayload(read.value), privateKey: input.privateKey, publicKey: input.publicKey, signer: input.signer, ...(input.signedAt ? { signedAt: input.signedAt } : {}) }, subtle);
   } catch (err) {
@@ -345,8 +352,7 @@ export async function verifyRecordSet(manifest: unknown, pdfDigests: unknown, en
   const env = readSignatureEnvelope(envelope);
   if (!env.ok) return { status: "broken", alg: null, signer: null, keyId: null, signedAt: null, ...base, reasons: [...reasons, `The signature can't be read: ${env.reason}`] };
   const e = env.value;
-  const who = { subject: e.signer.subject, ...(e.signer.displayName ? { displayName: e.signer.displayName } : {}) };
-  const signed = { alg: e.alg, signer: who, keyId: e.keyId, signedAt: e.signedAt ?? null, ...base };
+  const signed = { alg: e.alg, signer: null, keyId: e.keyId, signedAt: e.signedAt ?? null, ...base };
   if (e.alg.trim().toLowerCase() !== ML_DSA_87_ALG) return { status: "broken", ...signed, reasons: [...reasons, recordSetAlgorithmWords(e.alg)] };
   if (e.signer.kind !== "person") return { status: "broken", ...signed, reasons: [...reasons, "Only people sign a record set; this signature names someone who isn't a person."] };
   if (e.payloadDigest !== payloadDigest(payload)) return { status: "broken", ...signed, reasons: [...reasons, "The record set changed since it was signed: the signature is over other bytes."] };
@@ -362,7 +368,9 @@ export async function verifyRecordSet(manifest: unknown, pdfDigests: unknown, en
   if (outcome.status === "invalid") return { status: "broken", ...signed, reasons: [...reasons, outcome.reason] };
   if (outcome.status === "unverifiable") return { status: pagesBroken ? "broken" : "unverifiable", ...signed, reasons: [...reasons, outcome.reason] };
   if (outcome.status !== "valid") return { status: "broken", ...signed, reasons: [...reasons, "The signature didn't check."] };
-  return { status: pagesBroken ? "broken" : "signed", ...signed, reasons };
+  const { subject, displayName } = outcome.signer;
+  const signer = { subject, ...(displayName ? { displayName } : {}) };
+  return { status: pagesBroken ? "broken" : "signed", ...signed, signer, reasons };
 }
 
 export type RecordSetLiveStatus = "matches" | "changed" | "deleted" | "not_fingerprintable";
@@ -382,7 +390,7 @@ export interface RecordSetLiveSheet {
  * check isn't drawn here (it reads other sheets), so it reads
  * not_fingerprintable. Fingerprints of another algorithm aren't compared.
  */
-export function recordSetChanges(model: Pick<ModelState, "elements"> & Partial<ModelState>, record: Pick<RecordSetDraft, "projectName" | "sheets">): readonly RecordSetLiveSheet[] {
+export function recordSetChangesWithHash(sheetPrintHash: SheetHash, model: Pick<ModelState, "elements"> & Partial<ModelState>, record: Pick<RecordSetDraft, "projectName" | "sheets">): readonly RecordSetLiveSheet[] {
   const full = asModel(model);
   const live = new Set(documentIndex(full).sheets.map((s) => s.id as string));
   return record.sheets.map((s): RecordSetLiveSheet => {
@@ -414,10 +422,10 @@ const LIVE_WORDS: Readonly<Record<RecordSetLiveStatus, string>> = {
  * changes this table. The sheet never claims a signature is valid; only
  * `verifyRecordSet`, with trusted keys, says that.
  */
-export function renderRecordSetTable(model: Pick<ModelState, "elements"> & Partial<ModelState>, spec: { readonly record: RecordSetDraft | RecordSetManifest; readonly signature?: unknown }): { readonly text: string; readonly unresolved: readonly string[]; readonly dependsOn: readonly ElementId[] } {
+export function renderRecordSetTableWithHash(sheetPrintHash: SheetHash, model: Pick<ModelState, "elements"> & Partial<ModelState>, spec: { readonly record: RecordSetDraft | RecordSetManifest; readonly signature?: unknown }): { readonly text: string; readonly unresolved: readonly string[]; readonly dependsOn: readonly ElementId[] } {
   const record = spec.record;
   const issued = record.kind === RECORD_SET_KIND ? record : null;
-  const live = recordSetChanges(model, record);
+  const live = recordSetChangesWithHash(sheetPrintHash, model, record);
   const lines: string[] = [];
   lines.push(issued ? "Sheet | Title | Rev | Page fingerprint (recorded) | Now | Issued PDF" : "Sheet | Title | Rev | Page fingerprint (planned) | Now");
   record.sheets.forEach((s, i) => {
@@ -428,7 +436,7 @@ export function renderRecordSetTable(model: Pick<ModelState, "elements"> & Parti
   });
   const changed = live.filter((l) => l.status !== "matches");
   lines.push("Section: Record and signature");
-  lines.push("Record | Source | Model Rev | Record digest | Signature | Signer | Key");
+  lines.push("Record | Source | Model Rev | Record digest | Signature | Claimed signer (unverified) | Key");
   const env = spec.signature === undefined ? null : readSignatureEnvelope(spec.signature);
   const e = env && env.ok ? env.value : null;
   const recordName = issued ? issued.name : "Planned, not issued";

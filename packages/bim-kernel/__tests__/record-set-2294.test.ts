@@ -1,5 +1,6 @@
 /** @jest-environment node */
 import { readFileSync, readdirSync } from "node:fs";
+import { withMlDsa } from "./ml-dsa-runtime";
 import { join } from "node:path";
 import {
   ML_DSA_87_ALG,
@@ -127,7 +128,14 @@ describe("record set manifest", () => {
 });
 
 describe("record set signing (ML-DSA-87)", () => {
-  it("verifies a good envelope, through the wire format", async () => {
+  it("refuses unavailable signing rather than changing algorithms", async () => {
+    const { manifest } = issued();
+    await expect(signRecordSet(manifest, {
+      signer: person, privateKey: new Uint8Array(), publicKey: new Uint8Array(),
+    }, null)).rejects.toThrow(/Web Crypto|ML-DSA-87/i);
+  });
+
+  withMlDsa("verifies a good envelope, through the wire format", async () => {
     const key = await keyFor();
     const { manifest, digests } = issued();
     const env = await signRecordSet(manifest, { signer: person, privateKey: key.privateKey, publicKey: key.publicKey, signedAt: "2026-12-27T10:05:00Z" });
@@ -137,7 +145,34 @@ describe("record set signing (ML-DSA-87)", () => {
     expect(check.manifestDigest).toBe(recordSetDigest(manifest));
   });
 
-  it("a changed PDF byte breaks it and names the page", async () => {
+  withMlDsa("keeps stored fields byte-stable and attributes a valid envelope only to the trusted key", async () => {
+    const key = await keyFor();
+    const { manifest, digests } = issued();
+    const full = {
+      ...manifest, name: " Record set ", note: "issuer extension",
+      source: { kind: "version" as const, name: " v2 ", project: "East" },
+      sheets: manifest.sheets.map((sheet) => ({ ...sheet, revisionTag: "first issue" })),
+    };
+    const env = await signRecordSet(full, { signer: person, privateKey: key.privateKey, publicKey: key.publicKey });
+    const wire = { ...writeSignatureEnvelope(env), signer: { ...env.signer, displayName: "Untrusted name" } };
+    const options = { trustedKeys: [key.trusted] };
+    expect(await verifyRecordSet(full, digests, wire, options)).toMatchObject({
+      status: "signed", signer: { displayName: key.trusted.displayName }, manifestDigest: recordSetDigest(full),
+    });
+    for (const edit of [
+      { name: full.name.trim() }, { note: "changed" }, { sheets: manifest.sheets },
+      { source: { ...full.source, name: "v2" } }, { source: { ...full.source, project: "West" } },
+    ]) expect(await verifyRecordSet({ ...full, ...edit }, digests, wire, options)).toMatchObject({ status: "broken", signer: null });
+  });
+
+  it("requires strong page digests even for a stored manifest", async () => {
+    const key = { privateKey: new Uint8Array(), publicKey: new Uint8Array() };
+    const { manifest } = issued();
+    const sheets = manifest.sheets.map((sheet) => ({ ...sheet, pdfDigest: "sha256:" + "1".repeat(64) }));
+    await expect(signRecordSet({ ...manifest, sheets }, { signer: person, privateKey: key.privateKey, publicKey: key.publicKey })).rejects.toThrow(/sha512/);
+  });
+
+  withMlDsa("a changed PDF byte breaks it and names the page", async () => {
     const key = await keyFor();
     const { manifest, digests } = issued();
     const env = await signRecordSet(manifest, { signer: person, privateKey: key.privateKey, publicKey: key.publicKey });
@@ -147,7 +182,7 @@ describe("record set signing (ML-DSA-87)", () => {
     expect(check.pages.find((p) => p.number === "A-102")?.status).toBe("changed");
   });
 
-  it("a changed manifest, another key and an untrusted key all read broken", async () => {
+  withMlDsa("a changed manifest, another key and an untrusted key all read broken", async () => {
     const key = await keyFor();
     const other = await keyFor();
     const { manifest, digests } = issued();
@@ -160,7 +195,7 @@ describe("record set signing (ML-DSA-87)", () => {
   });
 
   it("refuses a forbidden or other algorithm for new signatures, and an agent signer", async () => {
-    const key = await keyFor();
+    const key = { privateKey: new Uint8Array(), publicKey: new Uint8Array() };
     const { manifest } = issued();
     for (const alg of ["ed25519", "es256", "rsa-2048", "EdDSA"]) {
       await expect(signRecordSet(manifest, { signer: person, privateKey: key.privateKey, publicKey: key.publicKey, alg })).rejects.toThrow(/neither CNSA 2.0 nor CNSA 1.0/);
@@ -169,7 +204,7 @@ describe("record set signing (ML-DSA-87)", () => {
     await expect(signRecordSet(manifest, { signer: agent, privateKey: key.privateKey, publicKey: key.publicKey })).rejects.toThrow(/Only people sign/);
   });
 
-  it("reads an envelope with a forbidden algorithm as broken, saying why", async () => {
+  withMlDsa("reads an envelope with a forbidden algorithm as broken, saying why", async () => {
     const key = await keyFor();
     const { manifest, digests } = issued();
     const env = await signRecordSet(manifest, { signer: person, privateKey: key.privateKey, publicKey: key.publicKey });
@@ -178,11 +213,15 @@ describe("record set signing (ML-DSA-87)", () => {
     expect(check.reasons.join(" ")).toMatch(/neither CNSA 2.0 nor CNSA 1.0/);
   });
 
-  it("unsigned, unverifiable without keys, missing and unlike digests, and extra pages", async () => {
-    const key = await keyFor();
+  it("detects unsigned sets and missing pages without needing a signing provider", async () => {
     const { manifest, digests } = issued();
     expect((await verifyRecordSet(manifest, digests, null)).status).toBe("unsigned");
     expect((await verifyRecordSet(manifest, { "sheet-a": digests["sheet-a"] }, null)).status).toBe("broken");
+  });
+
+  withMlDsa("unverifiable without keys, unlike digests and extra pages", async () => {
+    const key = await keyFor();
+    const { manifest, digests } = issued();
     const env = await signRecordSet(manifest, { signer: person, privateKey: key.privateKey, publicKey: key.publicKey });
     expect((await verifyRecordSet(manifest, digests, env)).status).toBe("unverifiable");
     expect((await verifyRecordSet(manifest, digests, env, { trustedKeys: [] })).status).toBe("unverifiable");
@@ -231,7 +270,7 @@ describe("record set check table (live)", () => {
     expect(block(gone)).toMatch(/A-102 .*SHEET DELETED/);
   });
 
-  it("shows an attached ML-DSA-87 signature without claiming it valid, and a tampered record as broken", async () => {
+  withMlDsa("shows an attached ML-DSA-87 signature without claiming it valid, and a tampered record as broken", async () => {
     const key = await keyFor();
     const { manifest } = issued();
     const env = writeSignatureEnvelope(await signRecordSet(manifest, { signer: person, privateKey: key.privateKey, publicKey: key.publicKey }));

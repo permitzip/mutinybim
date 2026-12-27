@@ -73,7 +73,12 @@ export const RECORD_SET_ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.
 
 const id = z.string().min(1).max(200);
 const digestText = z.string().regex(CONTENT_DIGEST_RE);
-const sourceSchema = z.discriminatedUnion("kind", [z.object({ kind: z.literal("as_built") }).strict(), z.object({ kind: z.literal("version"), name: z.string().trim().min(1).max(200) }).strict()]);
+// Stored names are part of the signed bytes. Validate without normalizing.
+const storedName = z.string().max(200).refine((name) => name.trim().length > 0);
+const sourceSchema = z.discriminatedUnion("kind", [
+  z.looseObject({ kind: z.literal("as_built") }),
+  z.looseObject({ kind: z.literal("version"), name: storedName }),
+]);
 const sheetSchema = z
   .object({ sheetId: id, number: z.string().min(1).max(40), title: z.string().max(400), revision: z.string().max(40).nullable(), pageFingerprint: digestText })
   .strict();
@@ -89,20 +94,21 @@ export const recordSetDraftSchema = z
   })
   .strict();
 
+// Retain additions at every level so canonical signing and verification
+// include fields introduced by a newer producer of this manifest version.
 export const recordSetManifestSchema = z
-  .object({
+  .looseObject({
     kind: z.literal(RECORD_SET_KIND),
     v: z.literal(RECORD_SET_FORMAT),
     purpose: z.literal("record"),
-    name: z.string().trim().min(1).max(200),
+    name: storedName,
     source: sourceSchema,
     modelId: id,
     modelRevision: z.number().int().min(0),
     projectName: z.string().max(200),
     issuedAt: z.string().regex(RECORD_SET_ISO_TIME),
-    sheets: z.array(sheetSchema.extend({ pdfDigest: digestText }).strict()).min(1).max(RECORD_SET_MAX_SHEETS).readonly(),
-  })
-  .strict();
+    sheets: z.array(z.looseObject({ ...sheetSchema.shape, pdfDigest: digestText })).min(1).max(RECORD_SET_MAX_SHEETS).readonly(),
+  });
 
 function duplicateSheet(sheets: readonly { readonly sheetId: string; readonly number: string }[]): string | null {
   const seen = new Set<string>();
