@@ -7,7 +7,8 @@ import { roofFramingOf } from "../wood-roof/roof-framing-from-model";
 import { isRoofFraming } from "../wood-roof/roof-framing-settings";
 import { wallFramingOf } from "../wood-framing/wall-framing-from-model";
 import { isWallFraming } from "../wood-framing/wall-framing-settings";
-import { cutsTooClose, judgeCut, SHIELD_EDGE_IN, type CutMember, type CutMemberKind, type CutStatus, type MemberCut } from "./cutting-rules";
+import { parseCfsDesignation } from "../cfs/cfs-section";
+import { cutClause, cutsTooClose, judgeCut, SHIELD_EDGE_IN, type CutMember, type CutMemberKind, type CutStatus, type MemberCut } from "./cutting-rules";
 
 /**
  * What the pipes, ducts and conduits cut out of a wood framing set: each run
@@ -132,7 +133,7 @@ export function cutBoxesOf(elements: Elements, el: BimElement, units?: UnitSyste
       const made = m.role === "post" ? null : boxOf(m.outline, base + m.zBottom, base + m.zTop, null);
       if (!made) continue;
       const stock = kinds.get(m.size);
-      boxes.push({ key: m.key, role: m.role, size: m.size, kind: m.role === "bridging" ? "other" : (stock ? ENGINEERED.has(stock) : !SAWN.test(m.size)) ? "engineered" : "joist", bearing: null, ...made });
+      boxes.push({ key: m.key, role: m.role, size: m.size, kind: isSteel(m.size) ? "steel" : m.role === "bridging" ? "other" : (stock ? ENGINEERED.has(stock) : !SAWN.test(m.size)) ? "engineered" : "joist", bearing: null, ...made });
     }
     return { boxes, dependsOn: read.dependsOn, wallId: null };
   }
@@ -148,12 +149,14 @@ export function cutBoxesOf(elements: Elements, el: BimElement, units?: UnitSyste
     const dUp = d.z < 0 ? { x: -d.x, y: -d.y, z: -d.z } : d;
     const topA = m.top.z + (m.a.x - m.top.at.x) * m.top.rise.x + (m.a.y - m.top.at.y) * m.top.rise.y;
     const foot: P3 = { x: m.a.x - (t.x * m.widthMm) / 2 - dUp.x * m.depthMm, y: m.a.y - (t.y * m.widthMm) / 2 - dUp.y * m.depthMm, z: topA - dUp.z * m.depthMm };
-    boxes.push({ key: m.key, role: m.role, size: m.size, kind: SAWN.test(m.size) ? "joist" : "engineered", bearing: null, corner: foot, l, d: dUp, t, length: m.lengthMm, depth: m.depthMm, thickness: m.widthMm });
+    boxes.push({ key: m.key, role: m.role, size: m.size, kind: isSteel(m.size) ? "steel" : SAWN.test(m.size) ? "joist" : "engineered", bearing: null, corner: foot, l, d: dUp, t, length: m.lengthMm, depth: m.depthMm, thickness: m.widthMm });
   }
   return { boxes, dependsOn: read.dependsOn, wallId: null };
 }
 /** "2x10", "3-2x12", "6x6": sawn sizes. Anything else is a product's own label. */
 const SAWN = /^(\d+-)?\d+x\d+$/;
+/** A cold-formed steel section's designation (1000S162-54). */
+const isSteel = (size: string): boolean => parseCfsDesignation(size).ok;
 
 interface RunLine { readonly a: P3; readonly b: P3; readonly dir: P3; readonly round: boolean; readonly w: number; readonly h: number }
 function lineOf(elements: Elements, run: Run): RunLine | null {
@@ -251,7 +254,7 @@ export function framingCutsOf(elements: Elements, set: BimElement, units: UnitSy
       const deep = lengthwise && cut.alongTo - cut.alongFrom < cut.to - cut.from + 1;
       const edgeIn = Math.min(cut.from, member.depthIn - cut.to);
       const judged = lengthwise
-        ? { status: "over" as const, clause: box.kind === "stud" ? "R602.6" : "R502.8.1", why: deep ? "it runs down through the member's depth, not across it" : "it runs along inside the member" }
+        ? { status: "over" as const, clause: cutClause(box.kind), why: deep ? "it runs down through the member's depth, not across it" : "it runs along inside the member" }
         : !record.ok ? { status: hit.shape === "severed" && box.kind !== "bottom_plate" && box.kind !== "top_plate" ? "over" as const : "not_checked" as const, clause: "", why: hit.shape === "severed" ? "it cuts the member right through" : `not judged: ${record.reason}` }
         : near ? { status: "over" as const, clause: verdict.clause, why: near } : verdict;
       return {
