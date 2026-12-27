@@ -76,6 +76,28 @@ describe("proofSheet and inspectSheetLayout use the drawing area an edit is warn
 
   describe("a sheet's own lists and tables", () => {
     const keynotes = Array.from({ length: 6 }, (_, i) => ({ key: String(i + 1), text: `KEYNOTE ${i + 1}` }));
+
+    it.each([false, true])("checks a note against printed table words, leaving blank paper usable (labelsOnly=%s)", async labelsOnly => {
+      const at = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
+      const check = (x: number, y: number) => layoutAndProof(ctx => {
+        const sheet = documents.sheet(ctx, { number: "A-302", name: "FINISHES" });
+        documents.keynoteList(ctx, sheet, at(120, 160), { title: "FINISH KEYNOTES", keynotes, keyScope: "all_defined" });
+        drafting.note(ctx, { view: sheet, at: at(x, y), width: units.mm(90), text: "VERIFY" });
+        ctx.report("out", { layout: documents.inspectSheetLayout(ctx, sheet), proof: documents.proofSheet(ctx, sheet, { labelsOnly }) });
+      });
+      for (const [x, y, words] of [[121, 161, "FINISH KEYNOTES"], [134, 171, "KEYNOTE 1"]] as const) {
+        const { layout, proof } = await check(x, y);
+        expect(layout.overlaps).toHaveLength(1);
+        expect(proof.findings).toEqual([expect.objectContaining({
+          kind: "collision", ids: expect.arrayContaining(layout.items.map(item => item.id)), message: expect.stringContaining(words),
+        })]);
+      }
+      // The same row still occupies this paper, but its text ends left of the note.
+      const clear = await check(222, 171);
+      expect(clear.layout.overlaps).toHaveLength(1);
+      expect(clear.proof.findings).toEqual([]);
+    });
+
     /** An ARCH D sheet's border runs from 12.7 to 596.9 mm down the paper. */
     const listAt = (y: number) =>
       layoutAndProof((ctx) => {

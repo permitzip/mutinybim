@@ -8,7 +8,8 @@
  *
  * - `collision`: two printed labels (tags, marks, space labels, dimension
  *   text, notes) land on top of each other (#718), or a sheet note covers
- *   a viewport title, north arrow or schedule text. Their boxes cross by at least 1 mm both ways,
+ *   a viewport title, north arrow, schedule text or words in a sheet table.
+ *   Their boxes cross by at least 1 mm both ways,
  *   or one is at least half covered. `tight`: they
  *   cross by 0.3 to 1 mm, touching rather than illegible. Text boxes are
  *   estimated from the kernel's glyph widths, not measured from a font, so a
@@ -123,7 +124,7 @@ export interface SheetProofOptions extends Partial<Pick<SheetDrawOptions, "proje
 
 type TextPrim = Extract<Primitive, { kind: "text" }>;
 
-type OwnerKind = "tag" | "space_label" | "part_mark" | "dimension" | "note" | "grid" | "element_tag" | "view";
+type OwnerKind = "tag" | "space_label" | "part_mark" | "dimension" | "note" | "grid" | "element_tag" | "view" | "sheet_block";
 
 type LabelBox = Pick<PrintedText, "poly" | "box">;
 
@@ -434,6 +435,7 @@ export function sheetProof(model: ModelState, sheetId: string, opts: SheetProofO
     });
   }
   coveredDimensions(model, scene, findings);
+  const bySheetItem = new Map<string, PrintedSheetItem>(sheetItems.map(item => [item.item.id, item]));
   for (const p of scene.primitives) {
     if (p.kind !== "text") continue;
     if (hasSheetNotes && p.text.trim()) {
@@ -443,16 +445,21 @@ export function sheetProof(model: ModelState, sheetId: string, opts: SheetProofO
         const poly = noteBox(min, max.x - min.x, max.y - min.y, 0);
         sheetInk.push({ text: "north arrow", poly, center: centerOf(poly), box: bboxOf(poly), owner: null, ownerKind: "view", viewId: annotation.viewId, vp: -1 });
       } else if (annotation) sheetInk.push(printed(p, null, "view", annotation.viewId, -1));
+      else if (p.noteId) {
+        // A ruled table prints its words as individual primitives. A regular
+        // note already contributes its lines below, and blank cells have no ink.
+        const block = bySheetItem.get(p.noteId);
+        if (block && !block.text) sheetInk.push(printed(p, p.noteId, "sheet_block", null, -1));
+      }
     }
     if (viewTextKeys.has(key(p.text, p.at))) continue;
     allTexts.push(printed(p, null, "view", null, -1));
   }
-  const sheetNotes = new Map<string, PrintedSheetItem>(sheetItems.map(item => [item.item.id, item]));
   const viewNotes = new Map<string | null, PrintedText>();
   for (const l of labels) if (l.ownerKind === "note") viewNotes.set(l.owner, l);
   for (const b of scene.textBlocks ?? []) {
     const inView = viewNotes.get(b.itemId);
-    if (!inView) labels.push(noteLabel(b, null, -1, sheetNotes.get(b.itemId)));
+    if (!inView) labels.push(noteLabel(b, null, -1, bySheetItem.get(b.itemId)));
     // Units read every text box the finished sheet prints, a view's and the sheet's own. A note the sheet turned into a table is not among them: its cells are text primitives, read above.
     if (!opts.labelsOnly) allTexts.push(...blockLines(model, b, inView?.viewId ?? null, inView?.vp ?? -1));
   }
@@ -704,7 +711,7 @@ function overlaps(labels: readonly PrintedText[], sheetInk: PrintedText[], noteL
     }
   }
   // A sheet note may use blank space. Compare its printed lines only to nearby
-  // schedule cells and viewport annotations, never those objects to each other.
+  // cells and viewport annotations, never those objects to each other.
   if (sheetInk.length) {
     const byTop = (a: PrintedText, b: PrintedText) => a.box.minY - b.box.minY;
     const notes = noteLines.sort(byTop);

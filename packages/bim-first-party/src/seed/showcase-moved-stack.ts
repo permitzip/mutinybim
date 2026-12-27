@@ -212,7 +212,7 @@ export function showcaseMovedStackIsometrics(model: ModelState): readonly Comman
       width: 200,
       paragraphs: [
         { runs: [{ text: "FLOORS ON AN ISOMETRIC", bold: true }] },
-        { runs: [{ text: "Each floor is marked where a stack passes it, with its name and height. The drawing from the southeast marks the Level 1 ceiling too. All three are settings of the diagram." }] },
+        { runs: [{ text: "Each floor is marked where a stack passes it, with its name and height. The drawing from the southeast marks the Level 1 ceiling too. All three are settings of the diagram. Seen from any corner, names and sizes keep off the pipes." }] },
       ],
     },
   ];
