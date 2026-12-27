@@ -66,8 +66,8 @@ export const WOOD_PANELS_SHEET_ID = "struct.wood_panel_schedule";
 const CUT_ROWS = 40;
 const area = (mm2: number, units: UnitSystem) => (units === "metric" ? `${(mm2 / 1e6).toFixed(1)} m2` : `${(mm2 / 92903.04).toFixed(0)} sq ft`);
 /** The nailing alone: what is stated for each use, and the count on each panel, beside a fine-detail view that draws it. */
-function fastenerSheet(r: WoodPanelsRead): CalcSheetSpec {
-  const inches = (n: number | undefined) => (n === undefined ? "as edges" : `${n} in.`);
+function fastenerSheet(r: WoodPanelsRead, units: UnitSystem): CalcSheetSpec {
+  const spacing = (n: number | undefined) => (n === undefined ? "as edges" : lengthText(n * 25.4, units));
   const panels = r.faces.flatMap((f) => f.layout.panels.map((p) => ({ f, p })));
   const all = r.nails.reduce((n, x) => n + x.edge + x.boundary + x.field, 0);
   const open = r.findings.filter((x) => x.severity !== "info");
@@ -76,7 +76,7 @@ function fastenerSheet(r: WoodPanelsRead): CalcSheetSpec {
     inputs: [{ key: "nails", label: "Fasteners through panels", unit: "1", bind: { from: "typed", value: all }, basis: "each one drawn and counted where its line is on framing" }], lookups: [], steps: [], checks: [],
     citations: [{ section: "Fasteners", note: "Sizes and spacings are the ones stated. Whether they are enough is the shear wall's or diaphragm's own check." }],
     sections: [
-      { title: "Stated", headers: ["For", "Fastener", "Panel edges", "Round the face", "Between"], rows: (r.settings?.applications ?? []).map((a) => [print(a.id), a.nailing ? print(a.nailing.fastener) : "NOT STATED", a.nailing ? inches(a.nailing.edgeIn) : "-", a.nailing ? inches(a.nailing.boundaryIn) : "-", a.nailing ? inches(a.nailing.fieldIn) : "-"]) },
+      { title: "Stated", headers: ["For", "Fastener", "Panel edges", "Round the face", "Between"], rows: (r.settings?.applications ?? []).map((a) => [print(a.id), a.nailing ? print(a.nailing.fastener) : "NOT STATED", a.nailing ? spacing(a.nailing.edgeIn) : "-", a.nailing ? spacing(a.nailing.boundaryIn) : "-", a.nailing ? spacing(a.nailing.fieldIn) : "-"]) },
       { title: "On each panel", headers: ["Panel", "Edges", "Round the face", "Between", "All"], rows: [...panels.slice(0, CUT_ROWS).map(({ f, p }) => [print(`${f.host}: ${p.key}`), String(p.nails.edge.length), String(p.nails.boundary.length), String(p.nails.field.length), String(p.nails.edge.length + p.nails.boundary.length + p.nails.field.length)]), ...(panels.length > CUT_ROWS ? [["...", "", "", `${panels.length - CUT_ROWS} more panels`, ""]] : [])] },
       { title: "Open items", headers: ["Severity", "Item"], rows: open.length ? open.slice(0, 12).map((x) => [x.severity, print(x.message)]) : [["-", "none"]] },
     ],
@@ -90,7 +90,7 @@ export function woodPanelsSheet(model: ModelState, request: CalcSheetBuildReques
   if (!r) return { refused: "Pick a panel layout for this block." };
   const len = (mm: number) => lengthText(mm, units);
   const sheets = r.buy.flatMap((b, k) => b.cut.map((c, i) => ({ b, c, n: `${r.buy.length > 1 ? `${k + 1}-` : ""}${i + 1}` }))).filter((x) => x.c.pieces.length > 1 || x.c.offcuts.length > 0);
-  if (request.options?.show === "fasteners") return fastenerSheet(r);
+  if (request.options?.show === "fasteners") return fastenerSheet(r, units);
   return {
     template: WOOD_PANELS_SHEET_ID, title: `Panel layout and cutting plan: ${r.complete ? "every face stated" : "INCOMPLETE"}`,
     inputs: [{ key: "panels", label: "Panels to buy", unit: "1", bind: { from: "typed", value: r.buy.reduce((n, b) => n + b.sheets + b.spare, 0) }, basis: "layout below, spare included" }], lookups: [], steps: [], checks: [],
