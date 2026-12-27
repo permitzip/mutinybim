@@ -69,6 +69,11 @@ export interface FindingTraceDecision {
   readonly sourceVersion: string;
 }
 
+interface LinkedOccurrence {
+  readonly linked: readonly { readonly modelId: string; readonly globalId: string }[];
+  readonly words: string;
+}
+
 export interface FindingTraceEntry {
   readonly findingId: string;
   /** `lint_rule`, `question`, `requirement`, an add-on's row id. */
@@ -77,6 +82,8 @@ export interface FindingTraceEntry {
   readonly rule: string | null;
   readonly severity: string | null;
   readonly words: string | null;
+  /** When linked files reuse a GlobalId, all clashes sharing this decision id, in check order. */
+  readonly linkedOccurrences?: readonly LinkedOccurrence[];
   /** What it is about: the finding's subjects, or the model ids its id names when only a decision is on file. */
   readonly subjects: readonly string[];
   /** True: reported on this read. False: its source was read and no longer reports it. Null: its source wasn't read. */
@@ -97,7 +104,7 @@ export interface FindingTraceSpec {
   /** Source rows of the set in force to read, by id. Absent: all of them. */
   readonly sources?: readonly string[];
   /** Findings a host producer already computed (the script's clash check). */
-  readonly findings?: readonly FindingRef[];
+  readonly findings?: readonly (FindingRef & { readonly linked?: LinkedOccurrence["linked"] })[];
   /** The source kinds `findings` covers in full for these elements (["lint_rule"]), so a decision on one they don't hold reads `found: false`. */
   readonly givenSources?: readonly string[];
   /** A host may have checked only part of a source. Attempted checks still appear in sourcesRead. */
@@ -309,7 +316,16 @@ export function findingTrace(model: ModelState, spec: FindingTraceSpec = {}): Fi
     }
     for (const f of found) refs.set(f.id, f);
   }
-  for (const f of spec.findings ?? []) refs.set(f.id, f);
+  // The check distinguishes linked files, but the saved decision id only names
+  // their GlobalIds. Keep one standing and one set of links for that id.
+  const occurrences = new Map<string, LinkedOccurrence[]>();
+  for (const f of spec.findings ?? []) {
+    refs.set(f.id, f);
+    if (!f.linked?.length) continue;
+    const group = occurrences.get(f.id) ?? [];
+    group.push({ linked: f.linked.map(({ modelId, globalId }) => ({ modelId, globalId })), words: f.words });
+    occurrences.set(f.id, group);
+  }
 
   const about = (subjects: readonly string[]) => askedSet === null || subjects.some((s) => askedSet.has(s));
   const index = dispositionIndex(model.elements);
@@ -319,7 +335,11 @@ export function findingTrace(model: ModelState, spec: FindingTraceSpec = {}): Fi
   for (const f of refs.values()) {
     if (!about(f.subjects)) continue;
     seen.add(f.id);
-    entries.push(entryFor(f.id, f, true, f.subjects, index, view, options, links));
+    const entry = entryFor(f.id, f, true, f.subjects, index, view, options, links);
+    const group = occurrences.get(f.id);
+    entries.push(group && group.length > 1
+      ? { ...entry, words: `${group.length} linked clashes share this finding ID. See linkedOccurrences for each source.`, linkedOccurrences: group }
+      : entry);
   }
   for (const findingId of index.byFinding.keys()) {
     if (seen.has(findingId)) continue;

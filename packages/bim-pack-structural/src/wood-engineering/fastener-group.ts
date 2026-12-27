@@ -2,7 +2,7 @@
 import { defineCalc, type CalcOutput } from "@permitzip/bim-pack/runtime";
 import { z } from "zod";
 import type { CalcStep, CalcValue } from "../aci-concrete";
-import { measure, say } from "../calc-words";
+import { measure, say, type WordSystem } from "../calc-words";
 import { ndsBasisSchema } from "../wood-design/nds-edition";
 import { WOOD_CONNECTION_EXAMPLE, woodConnection, woodConnectionInputSchema, type WoodConnectionInput } from "../wood-connection/connection-calc";
 import { combinedValue } from "../wood-connection/dowel";
@@ -197,7 +197,7 @@ export function woodFastenerGroup(i: WoodFastenerGroupParsed): Worked<WoodFasten
       const add = (key: string, label: string, demand: number, limit: number, clause: string, what: string, tail = "") => {
         const u = demand / limit;
         top = Math.max(top, u);
-        checks.add({ key: `${key}_${n + 1}`, label: `${load.name}: ${label}`, utilisation: u, cite: [nds(clause, what), statics("each fastener's share of the load and of its twist")], ...say((w) => w`${name}: ${lb(demand)} lb vs ${lb(limit)} lb${tail}`) });
+        checks.add({ key: `${key}_${n + 1}`, label: `${load.name}: ${label}`, utilisation: u, cite: [nds(clause, what), statics("each fastener's share of the load and of its twist")], ...say((w, metric) => w`${metric ? w`${load.name}: fastener ${k + 1} at ${measure(p.x, "in")}, ${measure(p.y, "in")}` : name}: ${lb(demand)} lb vs ${lb(limit)} lb${tail}`) });
       };
       if (lateral >= 0.5) add("lateral", "worst fastener sideways", lateral, z0, "12.3.1", "yield limit equations", `, at ${n0(angle(i.main.grain_deg))}° to the main member's grain`);
       if (pull >= 0.5) {
@@ -249,7 +249,7 @@ export function woodFastenerGroup(i: WoodFastenerGroupParsed): Worked<WoodFasten
 
 export const WOOD_FASTENER_GROUP_NOTICE = "A design aid, not a finding of NDS compliance. Compare the loads, the layout, every stated value and each result with the project's own calculations before relying on it.";
 export const WOOD_FASTENER_GROUP_NOT_CHECKED = "Not checked: net section, row and group tear-out along the grain (struct.wood_connected_member), the steel of a side plate, prying, slip and fire.";
-export const runWoodFastenerGroup = (raw: unknown): CalcOutput<WoodFastenerGroupResult | null> => runToNds(woodFastenerGroupInputSchema, raw, WOOD_FASTENER_GROUP_CALC_ID, WOOD_FASTENER_GROUP_NOTICE, WOOD_FASTENER_GROUP_NOT_CHECKED, woodFastenerGroup);
+export const runWoodFastenerGroup = (raw: unknown, units: WordSystem = "imperial"): CalcOutput<WoodFastenerGroupResult | null> => runToNds(woodFastenerGroupInputSchema, raw, WOOD_FASTENER_GROUP_CALC_ID, WOOD_FASTENER_GROUP_NOTICE, WOOD_FASTENER_GROUP_NOT_CHECKED, woodFastenerGroup, units);
 
 export const WOOD_FASTENER_GROUP_EXAMPLE: WoodFastenerGroupInput = {
   mark: "Strut to post", nds: WOOD_CONNECTION_EXAMPLE.nds,

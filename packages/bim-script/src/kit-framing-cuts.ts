@@ -136,7 +136,7 @@ export interface LinkedServiceContactsOptions {
   readonly since?: LinkedContactsBasis;
 }
 /** What an answer was read from: each link's revision (its file version and its placement here) and each host's own members. */
-export interface LinkedContactsBasis { readonly links: Readonly<Record<string, string>>; readonly hosts: Readonly<Record<string, string>> }
+export interface LinkedContactsBasis { readonly links: Readonly<Record<string, string>>; readonly hosts: Readonly<Record<string, string>>; readonly findings?: string }
 export interface LinkedServiceContactsInfo {
   readonly contacts: readonly LinkedServiceContactInfo[];
   /** Each link read: its revision, its pipes, ducts, conduits, fittings and units, and how many of them were measured by their own shape. */
@@ -208,6 +208,9 @@ export const framingCuts = {
     const read = linkedServiceContactsOf(elements, hosts, sources, units, { ...(options.clearance ? { clearanceMm: lengthMm(options.clearance) } : {}), ...(options.holeRules ? { holeRules: holeRuleRows(helper, options.holeRules) } : {}) });
     const digest = (v: unknown) => sha256HexOf(canonicalJson(v)).slice(0, 20);
     const basis: LinkedContactsBasis = {
+      // The shared cut check already accounts for nearby native holes. Compare
+      // its answer without scanning the model again or invalidating distant edits.
+      findings: digest([read.contacts.map((c) => canonicalJson(c)).sort(), [...read.notChecked].sort()]),
       // A host that names no revision is read by its services' own bodies.
       links: Object.fromEntries(sources.map((s) => [s.modelId, s.revision ?? digest(s.elements.map((e) => [e.globalId, e.box, e.straight ?? null]))])),
       hosts: Object.fromEntries(hosts.map((id) => [id, digest(contactHostState(elements, id, units))])),
@@ -219,6 +222,9 @@ export const framingCuts = {
       ...Object.entries(since.hosts).flatMap(([id, was]) => (basis.hosts[id] === undefined ? [`${id} is gone, or wasn't read`] : basis.hosts[id] !== was ? [`the framing ${id} has changed`] : [])),
       ...Object.keys(basis.hosts).filter((id) => since.hosts[id] === undefined).map((id) => `the framing ${id} is new`),
     ] : [];
+    if (since && !stale.length && since.findings !== basis.findings) {
+      stale.push(since.findings ? "the service checks have changed; review the nearby cuts" : "the earlier check did not record the service findings");
+    }
     const info = (c: LinkedServiceContact): LinkedServiceContactInfo => {
       const { service: _service, system: _system, ...rest } = contactInfo({ ...c, serviceId: "", systemId: "" });
       return { ...rest, linkedModel: c.linked.modelId, globalId: c.linked.globalId, name: c.linked.name, ifcClass: c.linked.ifcClass };
