@@ -278,6 +278,24 @@ describe("sheetProof", () => {
     );
   });
 
+  it("checks sheet notes against the printed viewport title in full proof and lint", () => {
+    const m = sheetWithPlan();
+    const heading = buildSheetSceneFor(m, "s-1", { projectName: "Test" }).primitives.find((p) => p.kind === "text" && p.text.toUpperCase().includes("LEVEL 1"));
+    if (heading?.kind !== "text") throw new Error("Missing plan title");
+    const covered = run(m, { type: "add_drawing_item", itemId: "check", ownerId: "s-1", shape: "text", points: [heading.at], text: "VERIFY", textSize: 2.5 });
+    const shifted = run(covered, { type: "set_viewport_title", viewportId: "vp-1", titleOffsetMm: { x: 70, y: 0 } });
+    const hidden = withUpgradePolicy(() => true, () => run(covered, { type: "set_viewport_title", viewportId: "vp-1", title: "none" }));
+    for (const labelsOnly of [true, false]) {
+      const hits = (model: ModelState) => sheetProof(model, "s-1", { labelsOnly }).findings.filter((f) => f.kind === "collision");
+      expect(hits(m)).toEqual([]);
+      const expected = [expect.objectContaining({ ids: expect.arrayContaining(["check", "v-plan"]), message: expect.stringContaining(heading.text) })];
+      expect(hits(covered)).toEqual(expected);
+      expect(hits(covered)).toEqual(expected);
+      expect(hits(shifted)).toEqual([]);
+      expect(hits(hidden)).toEqual([]);
+    }
+  });
+
   it("checks a sheet note against printed schedule text in full proof and lint", () => {
     let m = withDrains(sheetWithPlan());
     const schedule: ScheduleDefinition = { category: "plumbing_fixture", columns: [{ field: "mark" }] };

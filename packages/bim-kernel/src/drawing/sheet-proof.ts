@@ -8,7 +8,7 @@
  *
  * - `collision`: two printed labels (tags, marks, space labels, dimension
  *   text, notes) land on top of each other (#718), or a sheet note covers
- *   text in a schedule. Their boxes cross by at least 1 mm both ways,
+ *   a viewport title, north arrow text or schedule text. Their boxes cross by at least 1 mm both ways,
  *   or one is at least half covered. `tight`: they
  *   cross by 0.3 to 1 mm, touching rather than illegible. Text boxes are
  *   estimated from the kernel's glyph widths, not measured from a font, so a
@@ -65,7 +65,7 @@ import { spaceOutlines } from "../spaces/space-geometry";
 import { spacesOnLevel } from "../spaces/space-index";
 import type { BimElement, ModelState, Vec2, ViewElement } from "../types";
 import { pointInPolygon } from "./polygon-clip";
-import { proofViewports, ProofViewports, withoutHiddenLines, type ProofViewport } from "./proof-viewports";
+import { proofViewports, ProofViewports, viewportTextView, withoutHiddenLines, type ProofViewport } from "./proof-viewports";
 import { sheetPaintOrder, type Primitive, type SheetScene } from "./sheet";
 import { estimatedTextBox } from "./printed-text";
 export { estimatedTextBox } from "./printed-text";
@@ -335,7 +335,7 @@ export function sheetProof(model: ModelState, sheetId: string, opts: SheetProofO
   const findings: SheetProofFinding[] = [];
   const labels: PrintedText[] = [];
   const allTexts: PrintedText[] = [];
-  const scheduleCells: PrintedText[] = [];
+  const sheetNoteTargets: PrintedText[] = [];
   const viewTextKeys = new Set<string>();
   const index = documentIndex(model);
   const hasSheetNotes = index.itemsByOwner.get(sheet.id)?.some((item) => item.shape === "text");
@@ -378,7 +378,7 @@ export function sheetProof(model: ModelState, sheetId: string, opts: SheetProofO
       const rows = opts.labelsOnly ? [] : scheduleProof(model, view, frame, texts, findings);
       texts.forEach((t, i) => {
         const cell = { ...printed(t, null, "view", view.id, vp), ...(rows[i] ? { rowIds: rows[i]! } : {}) };
-        if (hasSheetNotes && t.text.trim()) scheduleCells.push(cell);
+        if (hasSheetNotes && t.text.trim()) sheetNoteTargets.push(cell);
         if (!opts.labelsOnly) allTexts.push(cell);
       });
       continue;
@@ -415,7 +415,11 @@ export function sheetProof(model: ModelState, sheetId: string, opts: SheetProofO
   }
   coveredDimensions(model, scene, findings);
   for (const p of scene.primitives) {
-    if (p.kind !== "text" || viewTextKeys.has(key(p.text, p.at))) continue;
+    if (p.kind !== "text") continue;
+    if (hasSheetNotes && viewportTextView in p && typeof p[viewportTextView] === "string" && p.text.trim()) {
+      sheetNoteTargets.push(printed(p, null, "view", p[viewportTextView], -1));
+    }
+    if (viewTextKeys.has(key(p.text, p.at))) continue;
     allTexts.push(printed(p, null, "view", null, -1));
   }
   const viewNotes = new Map<string | null, PrintedText>();
@@ -430,7 +434,7 @@ export function sheetProof(model: ModelState, sheetId: string, opts: SheetProofO
     if (!opts.labelsOnly) allTexts.push(...blockLines(model, b, inView?.viewId ?? null, inView?.vp ?? -1));
   }
 
-  const crowded = overlaps(labels, scheduleCells, tol, findings);
+  const crowded = overlaps(labels, sheetNoteTargets, tol, findings);
   const views: SheetProofView[] = [];
   viewIds.forEach((viewId, vp) => {
     if (!viewId) return;
@@ -625,7 +629,7 @@ function safeMarks(model: ModelState, view: ViewElement, frame: ViewFrame) {
 }
 
 /** Text boxes that cross by more than the tolerance, as collisions or tight pairs; returns the labels in a collision. A label's own lines and a note's own text never count. */
-function overlaps(labels: readonly PrintedText[], scheduleCells: PrintedText[], tol: number, findings: SheetProofFinding[]): Set<PrintedText> {
+function overlaps(labels: readonly PrintedText[], sheetNoteTargets: PrintedText[], tol: number, findings: SheetProofFinding[]): Set<PrintedText> {
   const crowded = new Set<PrintedText>();
   const sorted = [...labels].sort((a, b) => a.box.minX - b.box.minX);
   for (let i = 0; i < sorted.length; i++) {
@@ -636,23 +640,23 @@ function overlaps(labels: readonly PrintedText[], scheduleCells: PrintedText[], 
       compare(a, b);
     }
   }
-  // A note can use blank table space. Sweep down the paper, comparing
-  // each printed cell only with nearby sheet notes, never with other cells.
-  if (scheduleCells.length) {
+  // A sheet note can use blank space in a table or beside a title.
+  // Compare just the printed text with nearby notes, never with itself.
+  if (sheetNoteTargets.length) {
     const byTop = (a: PrintedText, b: PrintedText) => a.box.minY - b.box.minY;
     const notes = labels.filter((l) => l.vp === -1 && l.ownerKind === "note").sort(byTop);
     const active = new Set<PrintedText>();
     let next = 0;
-    for (const cell of scheduleCells.sort(byTop)) {
+    for (const target of sheetNoteTargets.sort(byTop)) {
       while (next < notes.length) {
         const note = notes[next];
-        if (!note || note.box.minY > cell.box.maxY - tol) break;
+        if (!note || note.box.minY > target.box.maxY - tol) break;
         active.add(note);
         next++;
       }
       for (const note of active) {
-        if (note.box.maxY < cell.box.minY + tol) active.delete(note);
-        else if (note.box.minX <= cell.box.maxX - tol && cell.box.minX <= note.box.maxX - tol) compare(note, cell);
+        if (note.box.maxY < target.box.minY + tol) active.delete(note);
+        else if (note.box.minX <= target.box.maxX - tol && target.box.minX <= note.box.maxX - tol) compare(note, target);
       }
     }
   }

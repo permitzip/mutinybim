@@ -7,6 +7,10 @@ import type { DrawnView, ViewFrame } from "./views";
 /** Private to a single proof call. Neither the scene nor its cache retains these inputs. */
 export const proofViewports = Symbol("proofViewports");
 
+/** Keep the owner of printed title and north arrow text through scene caching
+ * and style copies, without adding anything to the serialized drawing. */
+export const viewportTextView = Symbol("viewportTextView");
+
 /**
  * Draw the sheet without hidden-line work: its text, notes, tags and filled
  * areas come out exactly as printed, but the lines that have to be tested

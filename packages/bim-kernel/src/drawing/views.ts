@@ -128,7 +128,7 @@ import { drawViewGraphics } from "../layout/view-graphics-point";
 import { GRID_HEAD_STUB_MM, gridHeadKey, layoutGridHeads, type GridHeadLayout, type GridHeadInput } from "../annotation/grid-heads";
 import { drawCallout, drawElevationMark, drawSectionMark, GRID_BUBBLE_RADIUS_MM, gridBubbleEndpoints, planReferenceClip, planReferenceViews, referencingSheet, viewTitleInk } from "../annotation/callouts";
 import { clipPolygonToConvex, clipPolygonToPieces, clipSegmentToPolygon, pointInPolygon } from "./polygon-clip";
-import { proofViewports, withoutHiddenLines, type ProofViewports, type ProofViewport } from "./proof-viewports";
+import { proofViewports, viewportTextView, withoutHiddenLines, type ProofViewports, type ProofViewport } from "./proof-viewports";
 import { cutHatchLines, cutRegionsOf, type CutRegion } from "./cut-materials";
 import { GRID_LINE_DASH, gridArcMarks } from "../annotation/grid-arc-marks";
 import { gridArcLineCrossings, gridArcOf } from "../datums/grid-curve";
@@ -4551,8 +4551,13 @@ function buildPrintableSheetSceneUncached(model: ModelState, sheetId: string, op
       }
       if (!texts.some(t => t.clipId)) collect.set(viewport, { ...drawn, frame, texts, tags: tags.slice(firstTag), blocks: blocks.slice(firstBlock) });
     }
+    const firstAnnotation = prims.length;
     for (const { min, max } of viewportPrintBoxes(model, viewport, view, number, frame, prims)) {
       viewportObstacles.push({ minX: min.x, minY: min.y, maxX: max.x, maxY: max.y });
+    }
+    for (let i = firstAnnotation; i < prims.length; i++) {
+      const p = prims[i];
+      if (p?.kind === "text") Object.assign(p, { [viewportTextView]: view.id });
     }
   }
 
