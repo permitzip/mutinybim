@@ -73,6 +73,8 @@ describe("Showcase P-109: pipes and fixtures in front of doors", () => {
   const KNOWN: readonly (readonly [string, string])[] = [
     ["d-102", "sd-1e"], ["d-102", "sd-2d"], ["d-103", "vanity-l1"], ["d-106", "tbl-studio-4"],
     ["d-203", "vanity-l2"], ["d-dh-103", "site-bol-4"], ["d-dh-106", "dc-rack-dh2-F1"],
+    // S-623's closet under the stair is 3 ft deep, and the 2021 IBC landing the Showcase records is 44 in.
+    ["s623-closet-door", "s623-framing-north"],
   ];
   it("reports nothing else on the Showcase beyond the known obstructions", () => {
     const others = found.filter((f) => !/P109-/.test(f.message)).map((f) => [...f.elementIds].sort().join(" + "));
