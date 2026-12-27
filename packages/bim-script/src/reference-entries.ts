@@ -179,6 +179,34 @@ const KIT_ENTRIES_ALL: readonly KitEntry[] = [
     example: kitExampleSource("asset-register"),
   },
   {
+    name: "schedule.setInstallStatus",
+    summary: "Record elements installed or inspected on a day (status, on YYYY-MM-DD, by: who recorded it), through the normal edit spine: synced, merged, in history, one undo step per 500 elements. Each step keeps its own day, so recording the inspection keeps the install. A step already recorded with another day or name is refused unless replace: true; an inspection needs the install and can't predate it; status not_started (no on, no by) is a correction and needs replace: true. Refused while a peer doesn't read installed status. Not a design value: no geometry or quantity changes.",
+    signature: "setInstallStatus(ctx: ScriptContext, elementIds: readonly string[], spec: SetInstallStatusSpec): void",
+    topics: ["installed", "install status", "progress", "4d", "site", "inspected", "construction", "percent complete", "schedule"],
+    example: kitExampleSource("install-progress"),
+  },
+  {
+    name: "schedule.installStatus",
+    summary: "Each element's recorded installed status (not_started, installed, inspected) with each step's day and recorder, as of on (YYYY-MM-DD) when given: a step recorded after that day doesn't count. Ids not in the model are listed in missing; a stored record it can't read is named in problem.",
+    signature: "installStatus(ctx: ScriptContext, elementIds: readonly string[], options?: { on?: string }): InstallStatusRead",
+    topics: ["installed", "install status", "inspected", "site", "read back"],
+    example: kitExampleSource("install-progress"),
+  },
+  {
+    name: "schedule.progress",
+    summary: "Progress against the 4D plan on a day (on, YYYY-MM-DD; never the clock): per construction stage the plan's state and share of its span, elements installed and inspected by then, % by count and by the stage's measured quantity (the takeoff's measure rules; null with mixed measures, see quantities), the stage's hand-entered percent beside it with disagreement when more than disagreeOver points apart (default 10; exactly that agrees), late elements (due done, not installed) and those recorded after the day. stages omitted reads all, empty none; unknown ids are refused. Unmeasured elements and unreadable records are named, never dropped. Needs reads: { all: true }.",
+    signature: "progress(ctx: ScriptContext, options: ScheduleProgressOptions): InstallProgress",
+    topics: ["progress", "installed", "4d", "earned", "behind schedule", "late", "percent complete", "construction stage", "plan vs actual", "site"],
+    example: kitExampleSource("install-progress"),
+  },
+  {
+    name: "schedule.progressBlock",
+    summary: "A live installed-progress block for a sheet: pass template and options to documents.placeCalcBlock. It stores only the day (and stages, disagreeOver when given) and reads the stages and records again on every draw, so a status edit or its undo reprints it. Same table as schedule.progress.",
+    signature: "progressBlock(options: ScheduleProgressOptions): ProgressBlock",
+    topics: ["progress", "installed", "live block", "calc block", "sheet", "4d"],
+    example: kitExampleSource("install-progress"),
+  },
+  {
     name: "parts.setAssetCare",
     summary: "Store handover care on a part type in the model: warrantyStart (YYYY-MM-DD), warrantyYears (whole months), expectedLifeYears and maintenance tasks ({ task, intervalMonths, reference }). Fields left out keep what is stored; an empty task list clears them. warrantyStartPerUnit: true keeps the start on each unit (parts.setWarrantyStart). Plain type values; geometry and every other value are kept.",
     signature: "setAssetCare(ctx: ScriptContext, partTypeRef: string, input: AssetCareInput): { readonly typeId: string }",
@@ -7089,10 +7117,10 @@ export default defineScript({
   },
   {
     name: "ifc.fittings",
-    summary: "The fittings on a pipe or duct run: an elbow, transition or cap at its `start` or `end`, and its branches (tap, tee, wye) along it, each with `fittingType`, `label`, the IFC file's `ifcGlobalId` (null: drawn here) and where it is (`at`, mm). For a measured cap, `at` gives the closing face. The run end stays at the joint. A branch also gives `branch.s` along the run from its start, the `face` it leaves through (`left`, `right`, `top`, `bottom`, or `level` off a riser with `dir`) and `t` across that face from its centre line (0: on it). For a measured tap, `tapDepthMm` gives the distance from that face to the straight branch, otherwise null. Include `run_fitting` in `reads.kinds`. Read-only.",
+    summary: "The fittings on a pipe or duct run: an elbow, transition or cap at its `start` or `end`, and its branches (tap, tee, wye) along it, each with `fittingType`, `label`, the IFC file's `ifcGlobalId` (null: drawn here) and where it is (`at`, mm). For a measured cap, `at` gives the closing face. The run end stays at the joint. A branch also gives `branch.s` along the run from its start, the `face` it leaves through (`left`, `right`, `top`, `bottom`, or `level` off a riser with `dir`) and `t` across that face from its centre line (0: on it). For a measured tap, `tapDepthMm` gives the distance from that face to the straight branch, otherwise null. An elbow, transition or cap on the start or end also gives `pitchInPerFt`: rise per foot of plan of its steepest non-plumb opening (a reducer laid along a draining run reports the run's fall; see ifc-pitched-reducer, G-938). Include `run_fitting` in `reads.kinds`. Read-only.",
     signature: "fittings(ctx: ScriptContext, runId: string): IfcRunFittingsRead",
     example: kitExampleSource("ifc-fittings"),
-    searchPhrases: ["fittings on an imported duct", "end cap from the IFC file", "takeoff off the centre of a duct", "where does the tap sit on the run", "imported pipe fittings and their GlobalIds"],
+    searchPhrases: ["fittings on an imported duct", "end cap from the IFC file", "takeoff off the centre of a duct", "where does the tap sit on the run", "imported pipe fittings and their GlobalIds", "pitched reducer into a manhole from IFC"],
     topics: ["ifc", "import", "imported", "fitting", "IfcDuctFitting", "IfcPipeFitting", "end cap", "cap", "tap", "takeoff", "branch", "tap offset", "elbow", "transition"],
   },
   {
