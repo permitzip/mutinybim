@@ -10,7 +10,7 @@
  * reported but never applied.
  *
  * On Showcase this file is the tool's second one: a new comment on the D104
- * closer question sheet G-981 lists (and a Closed status, reported), a reply
+ * closer question sheet G-982 lists (and a Closed status, reported), a reply
  * on RFI-104, a new topic on door D105 that names a sprinkler main Showcase
  * doesn't have, a topic only about the consultant's own duct (left out, with
  * why), and an entry with an unsafe path (named in problems, not read).

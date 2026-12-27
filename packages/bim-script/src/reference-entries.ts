@@ -4336,12 +4336,12 @@ export default defineScript({
   },
   {
     name: "documents.previewBcfImport",
-    summary: "Read a BCF 3.0 file back and preview what it would do, changing nothing. Pass the file's bytes, its base64 or a data: URI with base64 (at most 8 MB). Each topic maps to an existing question by GUID (the one an earlier import stored, or the one the bcf export gave it) or becomes a new question on the elements its IFC GlobalIds match, by the IFC export's GlobalId rules. GlobalIds no element has are named in unmatchedGlobalIds; one two elements claim is named and used for neither. Comments already in a thread are named, not repeated. A status the file changed is reported in differences, never applied. A topic with no matched element can't become a question and says why. Damaged entries, unsafe paths, DTDs, bad GUIDs and dates are listed in problems. projectId names the project the exports used (default: the model id). Read all. Apply with documents.applyBcfImport. See bcf-import and G-981.",
+    summary: "Read a BCF 3.0 file back and preview what it would do, changing nothing. Pass the file's bytes, its base64 or a data: URI with base64 (at most 8 MB). Each topic maps to an existing question by GUID (the one an earlier import stored, or the one the bcf export gave it) or becomes a new question on the elements its IFC GlobalIds match, by the IFC export's GlobalId rules. GlobalIds no element has are named in unmatchedGlobalIds; one two elements claim is named and used for neither. Comments already in a thread are named, not repeated. A status the file changed is reported in differences, never applied. A topic with no matched element can't become a question and says why. Damaged entries, unsafe paths, DTDs, bad GUIDs and dates are listed in problems. projectId names the project the exports used (default: the model id). Read all. Apply with documents.applyBcfImport. See bcf-import and G-982.",
     signature: "previewBcfImport(ctx: ScriptContext, file: Uint8Array | string, opts?: { projectId?: string }): BcfImportPlan",
     example: layout(`    const bcf = "UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA=="; // the .bcf file's base64 (this one is an empty ZIP)
     const plan = documents.previewBcfImport(ctx, bcf);
     ctx.report("BCF import", plan.topics.map((t) => ({ topic: t.title, action: t.action, question: t.question?.number ?? "new", unmatched: t.unmatchedGlobalIds, why: t.why })));`, '{ all: true }'),
-    topics: ["bcf import", "import bcf", "read bcf", "bcf 3.0", "bcfzip", "coordination issues", "issues back", "topic guid", "unmatched globalids", "ifc globalid", "solibri", "navisworks", "bimcollab", "revizto", "documents.previewBcfImport", "G-981"],
+    topics: ["bcf import", "import bcf", "read bcf", "bcf 3.0", "bcfzip", "coordination issues", "issues back", "topic guid", "unmatched globalids", "ifc globalid", "solibri", "navisworks", "bimcollab", "revizto", "documents.previewBcfImport", "G-982"],
   },
   {
     name: "documents.applyBcfImport",
@@ -4350,7 +4350,7 @@ export default defineScript({
     example: layout(`    const bcf = "UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA=="; // the .bcf file's base64 (this one is an empty ZIP)
     const applied = documents.applyBcfImport(ctx, bcf);
     ctx.report("BCF import", { created: applied.created, replies: applied.replies, left: applied.left });`, '{ all: true }'),
-    topics: ["bcf import", "apply bcf", "import bcf topics", "bcf replies", "bcf comments", "new questions from bcf", "documents.applyBcfImport", "G-981"],
+    topics: ["bcf import", "apply bcf", "import bcf topics", "bcf replies", "bcf comments", "new questions from bcf", "documents.applyBcfImport", "G-982"],
   },
   {
     name: "documents.underlays",

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import { bcfImportCommands, bcfImportPlan, builtinFormTemplate, derivedIfcGuid, ifcProjectGlobalId, projectNamespace, readBcfEntries, type Command, type ModelState } from "@permitzip/bim-kernel";
 
-export const BCF_IMPORT_SHOWCASE_SHEET = "sheet-g981-bcf-import";
-export const BCF_IMPORT_SHOWCASE_VIEW = "view-g981-bcf-import";
+export const BCF_IMPORT_SHOWCASE_SHEET = "sheet-g982-bcf-import";
+export const BCF_IMPORT_SHOWCASE_VIEW = "view-g982-bcf-import";
 /** The question the first BCF file from the coordination tool made. */
-export const BCF_IMPORT_SHOWCASE_QUESTION = "q-g981-bcf-closer";
+export const BCF_IMPORT_SHOWCASE_QUESTION = "q-g982-bcf-closer";
 /** The project id Showcase's IFC and BCF exports are made with in the bcf-import example. */
 export const BCF_IMPORT_SHOWCASE_PROJECT = "showcase";
 /** The topic the coordination tool raised on D104 (its own GUID). */
@@ -52,7 +52,7 @@ export function showcaseFirstBcfFile(): ReadonlyMap<string, Uint8Array> {
 }
 
 /**
- * G-981 lists the questions that came in from BCF files, read from the
+ * G-982 lists the questions that came in from BCF files, read from the
  * questions each time it prints. The first file from the coordination tool is
  * imported here through the same plan and commands documents.applyBcfImport
  * uses: a new question on D104 that keeps its topic GUID, names the duct
@@ -60,7 +60,7 @@ export function showcaseFirstBcfFile(): ReadonlyMap<string, Uint8Array> {
  */
 export function showcaseBcfImportSheet(m: ModelState): Command[] {
   const plan = bcfImportPlan(m, readBcfEntries(showcaseFirstBcfFile()), { projectId: BCF_IMPORT_SHOWCASE_PROJECT });
-  if (plan.topics.length !== 1 || plan.topics[0]?.action !== "create") throw new Error(`Showcase G-981: the first BCF file should make one question; it plans ${plan.topics.map((t) => `${t.action} (${t.why})`).join("; ")}`);
+  if (plan.topics.length !== 1 || plan.topics[0]?.action !== "create") throw new Error(`Showcase G-982: the first BCF file should make one question; it plans ${plan.topics.map((t) => `${t.action} (${t.why})`).join("; ")}`);
   const kind = "architecture.bcf_imported";
   const SHEET = BCF_IMPORT_SHOWCASE_SHEET;
   return [
@@ -69,14 +69,14 @@ export function showcaseBcfImportSheet(m: ModelState): Command[] {
       type: "create_view", viewId: BCF_IMPORT_SHOWCASE_VIEW, name: "Questions from BCF files", viewType: "schedule",
       props: { discipline: "architecture", formSchedule: { kind, template: builtinFormTemplate(kind), textSizeMm: 1.8 } },
     },
-    { type: "create_sheet", sheetId: SHEET, number: "G-981", name: "BCF IMPORT", discipline: "general", group: "General", sortOrder: 981, titleBlock: "ansi_b_mutinybim" },
+    { type: "create_sheet", sheetId: SHEET, number: "G-982", name: "BCF IMPORT", discipline: "general", group: "General", sortOrder: 982, titleBlock: "ansi_b_mutinybim" },
     {
-      type: "create_text_note", itemId: "note-g981-bcf-import", ownerId: SHEET, at: { x: 19, y: 21 }, width: 320, textSize: 2.5,
+      type: "create_text_note", itemId: "note-g982-bcf-import", ownerId: SHEET, at: { x: 19, y: 21 }, width: 320, textSize: 2.5,
       paragraphs: [
         { runs: [{ text: "QUESTIONS THAT CAME BACK IN A BCF 3.0 FILE.", bold: true }] },
         { runs: [{ text: "A file is read first into a preview that changes nothing: each topic maps to a question by its GUID (stored here by an earlier import, or the one the bcf export gave the question) or becomes a new question on the elements its IFC GlobalIds match. GlobalIds this model doesn't have are named, comments already in a thread are not added again, and a status the file changed is reported, never applied. The coordination tool's first file made the D104 closer question below; the bcf-import example reads its second file with documents.previewBcfImport and applies it with documents.applyBcfImport after approval." }] },
       ],
     },
-    { type: "place_viewport", viewportId: "vp-g981-bcf-import", sheetId: SHEET, viewId: BCF_IMPORT_SHOWCASE_VIEW, center: { x: 210, y: 140 }, title: "none" },
+    { type: "place_viewport", viewportId: "vp-g982-bcf-import", sheetId: SHEET, viewId: BCF_IMPORT_SHOWCASE_VIEW, center: { x: 210, y: 140 }, title: "none" },
   ];
 }

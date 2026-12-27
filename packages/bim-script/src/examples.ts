@@ -2080,8 +2080,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     name: "bcf-import",
     title: "A BCF file back into questions",
     fixture: "showcase",
-    builds: "Reads a BCF 3.0 file from a coordination tool into a preview that changes nothing: each topic matched to its question by GUID or made a new question on the elements its IFC GlobalIds match, GlobalIds the model doesn't have named, comments already in a thread left out and a changed status reported, not applied (G-981 on Showcase). Applying it queues the new questions and replies for approval.",
-    topics: ["bcf import", "import bcf", "read bcf", "bcf 3.0", "coordination issues", "issues back", "topic guid", "unmatched globalids", "ifc globalid", "rfi", "questions", "solibri", "navisworks", "bimcollab", "documents.previewBcfImport", "documents.applyBcfImport", "G-981"],
+    builds: "Reads a BCF 3.0 file from a coordination tool into a preview that changes nothing: each topic matched to its question by GUID or made a new question on the elements its IFC GlobalIds match, GlobalIds the model doesn't have named, comments already in a thread left out and a changed status reported, not applied (G-982 on Showcase). Applying it queues the new questions and replies for approval.",
+    topics: ["bcf import", "import bcf", "read bcf", "bcf 3.0", "coordination issues", "issues back", "topic guid", "unmatched globalids", "ifc globalid", "rfi", "questions", "solibri", "navisworks", "bimcollab", "documents.previewBcfImport", "documents.applyBcfImport", "G-982"],
   },
   {
     name: "similar-spaces",

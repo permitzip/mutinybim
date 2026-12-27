@@ -4066,7 +4066,7 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(String(report?.find((r) => r.label === "BCF file")?.value)).toMatch(/no questions yet/);
   }, 120_000);
 
-  it("bcf-import reads the coordination tool's second file into Showcase: a reply on G-981's question and RFI-104, a new question on D105 naming the GlobalId it lacks, and what it leaves out, with why", async () => {
+  it("bcf-import reads the coordination tool's second file into Showcase: a reply on G-982's question and RFI-104, a new question on D105 naming the GlobalId it lacks, and what it leaves out, with why", async () => {
     const start = freshShowcase();
     const { model, report } = await runExample(KIT_EXAMPLE_SOURCES["bcf-import"] ?? "", { repoRoot: REPO_ROOT, start });
     const file = report?.find((r) => r.label === "BCF file")?.value as { version: string; project: string; topics: number; problems: string[] };
@@ -4088,7 +4088,7 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(fresh).toHaveLength(1);
     expect(fresh[0]).toMatchObject({ anchor: { elementIds: ["d-105"] }, externalRefs: [{ provider: "bcf-topic", ref: "c4e2a8b6-1d3f-4e5a-8b7c-9d0e1f2a3b4c" }] });
     expect(String((fresh[0] as { text: string }).text)).toContain("0ConsultantDuct0000002");
-    for (const id of ["q-g981-bcf-closer", "q-a103-d104-width"]) {
+    for (const id of ["q-g982-bcf-closer", "q-a103-d104-width"]) {
       expect((model.elements[id] as { status: string; text: string }).status).toBe((start.elements[id] as { status: string }).status);
       expect((model.elements[id] as { text: string }).text).toBe((start.elements[id] as { text: string }).text);
     }

@@ -35398,7 +35398,7 @@ export default defineScript({
 
 ## A BCF file back into questions
 
-Reads a BCF 3.0 file from a coordination tool into a preview that changes nothing: each topic matched to its question by GUID or made a new question on the elements its IFC GlobalIds match, GlobalIds the model doesn't have named, comments already in a thread left out and a changed status reported, not applied (G-981 on Showcase). Applying it queues the new questions and replies for approval.
+Reads a BCF 3.0 file from a coordination tool into a preview that changes nothing: each topic matched to its question by GUID or made a new question on the elements its IFC GlobalIds match, GlobalIds the model doesn't have named, comments already in a thread left out and a changed status reported, not applied (G-982 on Showcase). Applying it queues the new questions and replies for approval.
 
 Run it: `npm run example -- bcf-import --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/bcf-import.ts`](../../packages/bim-script/examples/bcf-import.ts).
 
@@ -35415,7 +35415,7 @@ Run it: `npm run example -- bcf-import --showcase`, or paste it to an assistant 
  * reported but never applied.
  *
  * On Showcase this file is the tool's second one: a new comment on the D104
- * closer question sheet G-981 lists (and a Closed status, reported), a reply
+ * closer question sheet G-982 lists (and a Closed status, reported), a reply
  * on RFI-104, a new topic on door D105 that names a sprinkler main Showcase
  * doesn't have, a topic only about the consultant's own duct (left out, with
  * why), and an entry with an unsafe path (named in problems, not read).
