@@ -131,6 +131,25 @@ describe("what the energy export reads a part as", () => {
     expect(compile(...part("RTU-1", "Model 60"), zone("RTU-1")).units).toEqual(["RTU-1 rtu"]);
   });
 
+  it.each(["VAV-1", "AHU-1 VAV-1", "RTU-1 VAV-1"])("keeps the inline reheat box marked %s on its parent loop", (mark) => {
+    const link = {
+      ...core, id: id("link"), kind: "service_link", trade: "mechanical", adapter: "mechanical", role: "branch",
+      source: { elementId: id("AHU-1"), positions: [] }, members: [{ elementId: id("box") }], description: "Supply air",
+    } as unknown as BimElement;
+    const box = part("box", "VAV terminal unit, single duct", { connectors: THROUGH, typeValues: { heater_kw: 3 } }, 4);
+    const result = compile(
+      ...part("AHU-1", "Air handler", UNIT),
+      ...box.map((e) => e.kind === "part" ? { ...e, mark } : e),
+      link,
+    );
+    expect(result.units).toEqual(["AHU-1 ahu"]);
+    expect(Object.keys(result.epJson["AirTerminal:SingleDuct:VAV:Reheat"] ?? {})).toHaveLength(1);
+  });
+
+  it("keeps a VAV air handler with a return inlet and a supply outlet", () => {
+    expect(compile(...part("AHU-1", "VAV air handling unit", UNIT)).units).toEqual(["AHU-1 ahu"]);
+  });
+
   it("keeps an inline pump and a VAV box, which pass the same stream in and out", () => {
     const pump = part("P-1", "Inline pump", { connectors: [port("in", "chilled_water", "in", "pipe"), port("out", "chilled_water", "out", "pipe")], typeValues: { motor_efficiency: 0.5 } });
     const plant = compile(...part("CH-1", "Air-cooled chiller"), ...part("FC", "Fan coil unit", {}, 4), ...pump);

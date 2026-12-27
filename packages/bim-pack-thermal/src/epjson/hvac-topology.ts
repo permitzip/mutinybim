@@ -733,8 +733,14 @@ function equipmentKind(part: PartInstance, def: PartTypeDefinition, isEquipment:
   }
   // "Packaged terminal unit" is more specific than "terminal unit". Its heating comes from its data, not this class.
   if (named(PACKAGED_TERMINAL)) return "ptu";
-  if (named(/\bvav\b|\bvariable[ _-]?air[ _-]?volume\b|\bterminal[ _-]?unit\b/) && !/\bahu\b|\brtu\b/.test(sig)) {
-    return "vav_box";
+  if (named(/\bvav\b|\bvariable[ _-]?air[ _-]?volume\b|\bterminal[ _-]?unit\b/)) {
+    if (!/\bahu\b|\brtu\b/.test(sig)) return "vav_box";
+    // A box can carry its parent unit's mark. Primary supply air enters
+    // and leaves the terminal, unlike the return inlet on a VAV air handler.
+    if (/\b(?:terminal|box)\b/i.test(def.familyName)) {
+      const supply = def.connectors.filter((c) => c.domain === "duct" && c.systemKind === "supply_air");
+      if (supply.some((c) => c.flowDirection === "in") && supply.some((c) => c.flowDirection === "out")) return "vav_box";
+    }
   }
   if (named(/\bfcu\b|\bfan[ _-]?coil\b|\bfour[ _-]?pipe\b/)) {
     return "fcu";
