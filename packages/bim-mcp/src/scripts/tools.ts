@@ -95,10 +95,11 @@ import {
   type ScriptRunResult,
   type ScriptUndoHistory,
   type ScriptVersionDelta,
+  type ScriptStageAt,
   type SelfClashReport,
   MAX_SLICE_VERSION_DELTA_LINES,
 } from "@permitzip/bim-script";
-import { PROTOCOL_FEATURES, readSavedVersionDelta, type AgentSession } from "@permitzip/bim-sync";
+import { PROTOCOL_FEATURES, readSavedStageAt, readSavedVersionDelta, type AgentSession } from "@permitzip/bim-sync";
 import { CHANGING_TOOL, READ_ONLY_TOOL } from "../annotations";
 import { interestOf, NO_AREA, withoutElements } from "../area";
 import { BRANCH_RULE_NOTE, MAX_TOUCHED_IDS, approvalAsks, APPROVAL_ANSWER_MS, APPROVAL_IN_CALL_MS, boxAnswer, gateFor, type ApprovalIo, type ApprovalProposal, type BranchRuleGrant } from "../approvals";
@@ -1292,6 +1293,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
     if (asked) pinApplyLines(quotedLines(asked.read.questions, session.branch?.()?.branchId ?? MAIN_LINE_ID));
     const undo = script.reads.undo !== undefined ? await readUndoHistory(session, script.reads.undo, head.revision, branchRef?.baseRevision) : undefined;
     const versionDelta = script.reads.versionDelta ? await readVersionDelta(session, script.reads.versionDelta, branchesAvailable) : undefined;
+    const stageAt = script.reads.stageAt ? await readStageAt(session, script.reads.stageAt, branchesAvailable) : undefined;
     // A branch's open merge proposal and its automated checks ride on `branches.list` / `branches.current`.
     const proposals = branchesAvailable && PROPOSALS_SCRIPT_USAGE_RE.test(script.source)
       ? await waitingProposals(helpers, extra, args.project_id, session, liveBranches)
@@ -1302,6 +1304,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
         includePrivateNotes, arrivalLevelReaders, areaOnly: args.level !== undefined || args.zone !== undefined,
         ...(undo ? { undo } : {}),
         ...(versionDelta ? { versionDelta } : {}),
+        ...(stageAt ? { stageAt } : {}),
         ...(pullRequests ? { pullRequests } : {}),
         ...(orderedVariants ? { orderedVariants } : {}),
         ...(asked ? { branchQuestions: asked.read } : {}),
@@ -1368,6 +1371,20 @@ async function readVersionDelta(session: AgentSession, spec: NonNullable<ScriptR
     return await readSavedVersionDelta(session, spec, { maxLines: MAX_SLICE_VERSION_DELTA_LINES });
   } catch (err) {
     return { refused: `The model server didn't answer the saved-version read (${err instanceof Error ? err.message : String(err)}). Try again.` };
+  }
+}
+
+/**
+ * `reads.stageAt` (#2350): the construction stage of the named elements at saved
+ * revisions of this session's model, read through its `version_list` and
+ * `state_at` reads, or the server's reason in words. Never restores a version.
+ */
+async function readStageAt(session: AgentSession, spec: NonNullable<ScriptReads["stageAt"]>, branchesAvailable: boolean): Promise<ScriptStageAt> {
+  if (!branchesAvailable || typeof session.request !== "function") return { refused: "This model server doesn't keep saved versions, so there is no earlier revision to read. Save versions on a model server with the Versions panel." };
+  try {
+    return await readSavedStageAt(session, spec);
+  } catch (err) {
+    return { refused: `The model server didn't answer the saved-revision read (${err instanceof Error ? err.message : String(err)}). Try again.` };
   }
 }
 
@@ -2141,7 +2158,7 @@ function proposalPlanWords(p: BranchProposalPlan): string {
 
 type PlannedProposal = Extract<BranchProposalPlanResult, { status: "planned" }>;
 
-function proposalPlanFields({ plan: p, checkResults }: PlannedProposal) {
+function proposalPlanFields({ plan: p, checkResults, left }: PlannedProposal) {
   return {
     proposal: {
       branch: { id: p.branchId, name: p.branchName },
@@ -2153,6 +2170,9 @@ function proposalPlanFields({ plan: p, checkResults }: PlannedProposal) {
       ...(p.parts.length > PROPOSAL_ITEMS_SHOWN ? { parts_count: p.parts.length } : {}),
       conflicts: p.conflicts.slice(0, PROPOSAL_ITEMS_SHOWN),
       ...(p.conflicts.length > PROPOSAL_ITEMS_SHOWN ? { conflicts_count: p.conflicts.length } : {}),
+      // Records the branch deleted that merging leaves, because the history can't show where the target got them.
+      ...(left?.notDeleted?.length ? { not_deleted: left.notDeleted, ...(left.notDeletedCount ? { not_deleted_count: left.notDeletedCount } : {}) } : {}),
+      ...(left?.checkCutShort ? { check_cut_short: true } : {}),
       ...(p.refreshes ? { refreshes: p.refreshes } : {}),
       ...(p.pull ? { pull_version: p.pull.version } : {}),
       ...(p.checksWords ? { checks: p.checksWords } : {}),
@@ -4655,6 +4675,12 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
               main_head: branchResult.mainHead,
               auto_merged_ids: branchResult.autoMergedIds,
               ...(branchResult.warnings ? { warnings: branchResult.warnings.map((w) => ({ element_ids: w.elementIds, words: w.words })) } : {}),
+              // Records this branch had deleted that the update brought back.
+              ...(branchResult.notDeleted ? {
+                not_deleted: branchResult.notDeleted.slice(0, MERGE_INTO_IDS_SHOWN),
+                ...(branchResult.notDeleted.length > MERGE_INTO_IDS_SHOWN ? { not_deleted_count: branchResult.notDeleted.length } : {}),
+              } : {}),
+              ...(branchResult.checkCutShort ? { check_cut_short: true } : {}),
               message: branchResult.message,
               ...(rebasedFrom !== undefined ? { rebased_from_revision: rebasedFrom } : {}),
             });

@@ -51,7 +51,7 @@ describe("Showcase A-202: partition heads under the structure above", () => {
     // The steel floors' walls stop at the joists they carry, 10 in. under the deck, and none is reported.
     const floors = Object.entries(STEEL_DECK_SETTINGS).flatMap(([key, d]) => (d.kind === "floor" ? [STEEL_DECKS[key as keyof typeof STEEL_DECKS]] : []));
     const bearing = floors.flatMap((d) => d.supports).map((id) => model.elements[id]).filter((el): el is Wall => el?.kind === "wall");
-    expect(bearing).toHaveLength(4);
+    expect(bearing).toHaveLength(6);
     for (const w of bearing) expect(withModelStatePacks(model, () => wallHeadStations(model, w)).some((at) => Math.abs(at.gapMm - 10 * IN) < 1)).toBe(true);
     expect(others).toHaveLength(2);
     for (const [wallId, slabId, gap] of [
