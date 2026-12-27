@@ -196,6 +196,42 @@ describe("sheetProof", () => {
     expect(sheetProof(m, "s-1").findings).toEqual([]);
   });
 
+  it.each([0, 90])("checks the printed lines of wide notes at %i degrees, once per pair", (rotation) => {
+    const note = (m: ModelState, itemId: string, offset: number, words: string[]) => run(m, {
+      type: "create_text_note", itemId, ownerId: "s-1", rotation, width: 110, textSize: 3,
+      at: rotation ? { x: 60, y: 60 + offset } : { x: 60 + offset, y: 60 },
+      paragraphs: words.map(text => ({ runs: [{ text }] })),
+    });
+    const first = note(sheetWithPlan(), "a", 0, ["SUPPLY", "VERIFY IN FIELD BEFORE INSTALLING"]);
+    // The second note sits over the short line's empty width, clear of the long line below it.
+    const clear = note(first, "b", 60, ["RETURN"]);
+    const crossing = note(first, "b", 3, ["RETURN", "VERIFY"]);
+    for (const labelsOnly of [true, false]) {
+      const proof = sheetProof(clear, "s-1", { labelsOnly });
+      expect(proof.counts.collision + proof.counts.tight).toBe(0);
+      const hit = sheetProof(crossing, "s-1", { labelsOnly });
+      expect(hit.findings.filter(f => f.kind === "collision" || f.kind === "tight")).toEqual([
+        expect.objectContaining({ kind: "collision", ids: expect.arrayContaining(["a", "b"]) }),
+      ]);
+      expect(hit.crowdedLabels).toBe(2);
+    }
+  });
+
+  it("keeps a view note's white mask over the gap beside a short line", () => {
+    const first = run(sheetWithPlan(), {
+      type: "create_text_note", itemId: "short", ownerId: "v-plan", at: { x: 48 * 30, y: 0 },
+      width: 30, textSize: 3, paragraphs: [{ runs: [{ text: "SEE PLAN" }] }],
+    });
+    const cover = (mask: boolean) => withUpgradePolicy(() => true, () => run(first, {
+      type: "create_text_note", itemId: "cover", ownerId: "v-plan", at: { x: 0, y: 0 }, mask,
+      width: 110, textSize: 3, paragraphs: ["CHECK", "VERIFY IN FIELD BEFORE INSTALLING"].map(text => ({ runs: [{ text }] })),
+    }));
+    expect(kinds(cover(false), "collision")).toEqual([]);
+    expect(kinds(cover(true), "collision")).toEqual([
+      expect.objectContaining({ viewId: "v-plan", ids: expect.arrayContaining(["cover", "short"]) }),
+    ]);
+  });
+
   it("flags two different notes with the same words at the exact same spot; one such note alone prints clear", () => {
     let m = sheetWithPlan();
     m = run(m, { type: "add_drawing_item", itemId: "note-a", ownerId: "s-1", shape: "text", points: [{ x: 60, y: 60 }], text: "VERIFY IN FIELD", textSize: 2.5 });

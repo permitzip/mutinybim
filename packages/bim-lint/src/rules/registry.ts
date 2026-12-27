@@ -1,4 +1,4 @@
-import { recordsOfKinds, type BimElement, type Component, type ElementKind, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
+import { recordsOfKinds, type BimElement, type Component, type ADDON_HOSTED_ELEMENT_KINDS, type ElementKind, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
 import type { PackReadScope } from "@permitzip/bim-kernel/packs";
 import type { Aabb, PairMeasure } from "../geometry/convex";
 import { isKnownRulePack, type ConstructabilityCategory, type Finding, type LintConfig, type LinkedModelIndex, type LinkedRef, type RulePack, type Ruleset, type Severity } from "../types";
@@ -103,7 +103,7 @@ export interface AvailabilityContext {
 }
 
 /** Built-in kernel element kind or add-on-owned kind (`pack.kind`). */
-export type LintElementKind = ElementKind | `${string}.${string}`;
+export type LintElementKind = ElementKind | (typeof ADDON_HOSTED_ELEMENT_KINDS)[number] | `${string}.${string}`;
 
 export interface RuleDef {
   readonly id: string;

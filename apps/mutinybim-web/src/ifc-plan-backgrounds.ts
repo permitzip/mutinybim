@@ -10,6 +10,7 @@ import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { planRequest, type CutInput } from "./ifc-plan-input";
+import { z } from "zod";
 import { BRANCH_SEPARATOR, isReferencePlan, modelLevels, type ModelState, type ReferencePlan, type SheetReference, type ViewElement } from "@permitzip/bim-kernel";
 import { backgroundCutFor, sheetReferenceOf } from "@permitzip/bim-editor/contracts/building-model/view-background-request";
 import type { IfcReference } from "@permitzip/bim-script/model-files";
@@ -20,6 +21,16 @@ import type { HostedUploads } from "./uploads";
 type Skipped = { referenceId: string; label: string; reason: string; levelChoice?: { linkId: string; level: string; options: string[] } };
 type Drawn = { label: string; plan: ReferencePlan };
 type WorkerFailure = { failure: "frame" | "cut" };
+/** The one answer a plan worker prints: the drawn plan, why it drew none, or which step failed. */
+const workerAnswerSchema: z.ZodType<Drawn | Skipped | WorkerFailure> = z.union([
+  z.looseObject({ failure: z.enum(["frame", "cut"]) }),
+  // `failure` and `plan` say which answer it is, so neither may ride along on another kind.
+  z.looseObject({ label: z.string(), plan: z.custom<ReferencePlan>(isReferencePlan), failure: z.never().exactOptional() }),
+  z.looseObject({
+    referenceId: z.string(), label: z.string(), reason: z.string(), plan: z.never().exactOptional(), failure: z.never().exactOptional(),
+    levelChoice: z.looseObject({ linkId: z.string(), level: z.string(), options: z.array(z.string()) }).exactOptional(),
+  }),
+]);
 // Only these fixed strings may cross the worker boundary. Never forward subprocess errors.
 const planMessages = {
   frame: "Could not verify the linked IFC placement. Check its units, levels and placed geometry.",
@@ -96,10 +107,12 @@ export function hostedPlans(list: (model: string) => Promise<readonly IfcReferen
               throw error;
             });
           if (typeof output === "string") { failure = output; break; }
-          const result = JSON.parse(output.stdout) as Drawn | Skipped | WorkerFailure;
+          const answer = workerAnswerSchema.safeParse(JSON.parse(output.stdout));
+          if (!answer.success) throw new Error("Invalid drawing.");
+          const result = answer.data;
           if ("failure" in result) { failure = result.failure; break; }
           if ("plan" in result) {
-            if (!isReferencePlan(result.plan) || result.plan.id !== ref.id) throw new Error("Invalid drawing.");
+            if (result.plan.id !== ref.id) throw new Error("Invalid drawing.");
             backgrounds.push(result);
           } else skipped.push(result);
         } finally { await rm(folder, { recursive: true, force: true }); }
