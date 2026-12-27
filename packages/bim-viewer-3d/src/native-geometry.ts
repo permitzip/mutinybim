@@ -32,6 +32,7 @@ import {
   insulationEnvelope,
   nextStoryLevel,
   partGeometryReady,
+  partShapeSources,
   partModelReady,
   importedBodiesEpoch,
   fileShapesLoaded,
@@ -75,7 +76,7 @@ import {
   type RunFitting,
   type RunPoint,
   type RunSegment,
-  elementEntries, elementsOfKind,
+  elementEntries, elementsOfKind, elementValues,
   levelOf as kernelLevelOf,
   asCeiling,
   ceilingBody,
@@ -1411,6 +1412,11 @@ interface SolidMemo {
  */
 const elementSolidsMemo = new WeakMap<BimElement, SolidMemo>();
 
+/** The kinds `cachedElementSolids` remembers. The rest are read with what stands beside them, each time. */
+const REMEMBERED_KINDS: ReadonlySet<string> = new Set([
+  "run_segment", "run_fitting", "part", "duct_segment", "elbow", "tap", "terminal", "equipment", "slab", "beam", "riser_segment", "component", "mounting_plane",
+]);
+
 function fastFloorOf(
   el: BimElement,
   rules: ElevationRules,
@@ -1527,7 +1533,7 @@ function cachedElementSolids(
     if (typeEl?.kind !== "part_type") return [];
     const floor = fastFloorOf(el, rules, model, levelElevByKey, hasLevels);
     const matId = fastMaterialId(model, el);
-    const ready = `${partGeometryReady()}:${importedBodiesEpoch()}`;
+    const ready = partShapeSources(typeEl.definition.model);
     const hit = elementSolidsMemo.get(el);
     if (
       hit &&
@@ -1868,13 +1874,7 @@ function modelSolidsInScope(model: ModelState, rules: ElevationRules, levels: Re
   // Full pass (cold model, level/wall/type/system edit, or whole-model swap).
   const out: Solid[] = [];
   const byId = new Map<string, readonly Solid[]>();
-  const levelElevByKey = new Map<string, number>();
-  let hasLevels = false;
-  for (const lvl of elementsOfKind(elements, "level")) {
-    hasLevels = true;
-    levelElevByKey.set(lvl.id, lvl.elevationMm);
-    levelElevByKey.set(lvl.name, lvl.elevationMm);
-  }
+  const { levelElevByKey, hasLevels } = floorsOf(elements);
   const fullClassReg = hasClass ? classRegistry : null;
   let elementCount = 0;
   for (const id in elements) {
@@ -1904,6 +1904,44 @@ function modelSolidsInScope(model: ModelState, rules: ElevationRules, levels: Re
     byId,
   };
   return out;
+}
+
+/** Each level's elevation, by its id and by its name. */
+function floorsOf(elements: ModelState["elements"]): { readonly levelElevByKey: Map<string, number>; readonly hasLevels: boolean } {
+  const levelElevByKey = new Map<string, number>();
+  let hasLevels = false;
+  for (const lvl of elementsOfKind(elements, "level")) {
+    hasLevels = true;
+    levelElevByKey.set(lvl.id, lvl.elevationMm);
+    levelElevByKey.set(lvl.name, lvl.elevationMm);
+  }
+  return { levelElevByKey, hasLevels };
+}
+
+/**
+ * Work out the solids `modelSolids` remembers for each element, some at a time, so the drawing that needs them all
+ * finds them. Call the result until it says it is done; it goes on while `more` says so, by one element at least.
+ */
+export function solidsAhead(model: ModelState, rules: ElevationRules = DEFAULT_ELEVATIONS, levels?: ReadonlySet<string>): (more: () => boolean) => boolean {
+  const { elements } = model;
+  const left = elementValues(elements).filter((el) => REMEMBERED_KINDS.has(el.kind) && (!levels || levels.has(levelOf(el.partition))));
+  const { levelElevByKey, hasLevels } = floorsOf(elements);
+  // Shapes made before the part engine or an imported file came are no use after it.
+  const readyWith = () => `${partGeometryReady()}:${importedBodiesEpoch()}`;
+  let at = 0, ready = readyWith();
+  return (more) => withModelPacks(model.modelId, () => {
+    const classes = hasClassSolids() ? activeClassRegistry() : null;
+    const families = activePackSet().packItems(FITTING_FAMILY_POINT);
+    do {
+      const el = left[at++];
+      if (el) cachedElementSolids(el, rules, model, levelElevByKey, hasLevels, classes, families, undefined);
+    } while (at < left.length && more());
+    if (ready !== readyWith()) {
+      ready = readyWith();
+      at = 0;
+    }
+    return at >= left.length;
+  });
 }
 
 /** Element ids whose shape must be rebuilt going from `before` to `after` (id + version identity). */
