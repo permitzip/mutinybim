@@ -29,10 +29,10 @@ const ROOF_BASE_FT = 13;
 const ROOF_THICKNESS_MM = 200;
 /** Each vent: its id, its station along the drain, the height it ends at, whether it is capped, and its label on the sheet. */
 const VENTS: readonly { readonly id: string; readonly x: number; readonly topFt: number; readonly capped?: true; readonly label: string }[] = [
-  { id: VENT_END_THROUGH, x: 2, topFt: 15, label: "A" },
-  { id: VENT_END_ATTIC, x: 6, topFt: 11, label: "B" },
-  { id: VENT_END_ROOM, x: 10, topFt: 8, label: "C" },
-  { id: VENT_END_CAPPED, x: 14, topFt: 11, capped: true, label: "D" },
+  { id: VENT_END_THROUGH, x: 2, topFt: 15, label: "A: THROUGH ROOF" },
+  { id: VENT_END_ATTIC, x: 6, topFt: 11, label: "B: OPEN IN ATTIC" },
+  { id: VENT_END_ROOM, x: 10, topFt: 8, label: "C: OPEN IN ROOM" },
+  { id: VENT_END_CAPPED, x: 14, topFt: 11, capped: true, label: "D: CAPPED" },
 ];
 const cover = [pt(X0, Y0 - 3 * FT), pt(X0 + 16 * FT, Y0 - 3 * FT), pt(X0 + 16 * FT, Y0 + 3 * FT), pt(X0, Y0 + 3 * FT)];
 
@@ -75,16 +75,21 @@ export function showcaseVentOpenEndSheet(model: ModelState): readonly Command[] 
       viewId: VENT_OPEN_ENDS_ELEVATION,
       name: "Vents under a ceiling and a roof, looking north",
       viewType: "elevation",
-      crop: { min: pt(FT, base - 3 * FT), max: pt(21 * FT, base + 17 * FT) },
+      crop: { min: pt(FT, base - 3 * FT), max: pt(28 * FT, base + 17 * FT) },
       props: {
-        scale: 48,
+        scale: 24,
         discipline: "plumbing",
         groupDisplay: { [groupId]: "show" },
-        section: { start: pt(X0 - 3 * FT, Y0 - 4 * FT), end: pt(X0 + 19 * FT, Y0 - 4 * FT), depthMm: Math.round(8 * FT), direction: 1 },
+        section: { start: pt(X0 - 3 * FT, Y0 - 4 * FT), end: pt(X0 + 26 * FT, Y0 - 4 * FT), depthMm: Math.round(8 * FT), direction: 1 },
       },
     },
+    // Beside each vent's top. The section starts 3 ft west of the drain.
+    ...VENTS.map((v): Command => ({
+      type: "add_drawing_item", itemId: `tag-${v.id}`, ownerId: VENT_OPEN_ENDS_ELEVATION, shape: "text",
+      points: [pt((v.x + 3.3) * FT, base + (v.topFt - 0.7) * FT)], text: v.label, textSize: 2.4,
+    })),
     { type: "create_sheet", sheetId: VENT_OPEN_ENDS_SHEET, number: "P-117", name: "VENTS THAT END OPEN BELOW THE ROOF", discipline: "plumbing", group: "Plumbing", sortOrder: 617 },
-    { type: "place_viewport", viewportId: "vp-p117-vent-ends", sheetId: VENT_OPEN_ENDS_SHEET, viewId: VENT_OPEN_ENDS_ELEVATION, center: { x: 330, y: 360 }, scale: 48 },
+    { type: "place_viewport", viewportId: "vp-p117-vent-ends", sheetId: VENT_OPEN_ENDS_SHEET, viewId: VENT_OPEN_ENDS_ELEVATION, center: { x: 330, y: 260 }, scale: 24 },
     {
       type: "create_text_note",
       itemId: "note-p117-vent-ends",
