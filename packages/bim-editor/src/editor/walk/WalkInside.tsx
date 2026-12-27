@@ -19,8 +19,9 @@ export function WalkInside({ viewer, units }: { readonly viewer: ModelViewer3D; 
   }), [viewer, units])
   if (!shown) return null
   const { by, name, size, within, behind, layers, notes } = shown
+  // Beside the window. On a phone, over the buttons: the games and the walk's settings fill the top.
   return (
-    <div role="status" data-testid="walk-inside" className="pointer-events-none absolute left-1/2 top-[max(calc(50%-2.5rem),15.5rem)] z-20 ml-44 w-64 max-w-[calc(50%-11.5rem)] rounded-lg border bg-background/95 px-3 py-2 text-xs text-foreground shadow-md max-sm:left-2 max-sm:right-2 max-sm:top-14 max-sm:ml-0 max-sm:w-auto max-sm:max-w-none">
+    <div role="status" data-testid="walk-inside" className="pointer-events-none absolute left-1/2 top-[max(calc(50%-2.5rem),15.5rem)] z-20 ml-44 w-64 max-w-[calc(50%-11.5rem)] rounded-lg border bg-background/95 px-3 py-2 text-xs text-foreground shadow-md max-sm:left-2 max-sm:right-2 max-sm:top-auto max-sm:bottom-36 max-sm:ml-0 max-sm:w-auto max-sm:max-w-none">
       {by !== null && <p className="text-muted-foreground">{by} is looking at</p>}
       <p className="text-sm font-semibold">{name}</p>
       {size && <p className="tabular-nums">{size}</p>}
