@@ -101,6 +101,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "clash-pages", title: "Read every clash of a large model", fixture: "showcase",
     builds: "Reads every hard clash 100 at a time with offset, lists the elements named most, then reads only the rows that name S-604's elements by id prefix. It changes nothing.",
     topics: ["next page of findings", "all findings", "more than 100 findings", "offset", "next_offset", "id prefix", "idPrefix", "max_findings", "clash report", "checks.clashReport", "S-604"] },
+  { name: "equipment-interface-registration", title: "Does the plug line up? Equipment fit by connector position and direction", fixture: "showcase",
+    builds: "Checks named connectors on a placed part against their places in its enclosure: how far off each one lands, and how far it is turned from the way it should face. By default it checks the two circuit boards on Showcase sheet G-457, where one went in turned around and its power plug lands 72 mm from its opening. What fails comes first. Changes nothing. It doesn't check the wiring, how deep a plug goes in, tolerances or room under the lid.",
+    topics: ["connector position", "connector direction", "plug", "socket", "port", "opening", "cutout", "circuit board", "PCB", "KiCad", "enclosure", "equipment fit", "turned around", "backwards", "alignment", "parts.connectorFit", "G-457", "does the plug line up with its opening", "connector alignment", "plug alignment"] },
   { name: "hollow-part-clash", title: "Check a pipe through a part's opening", fixture: "showcase",
     builds: "On G-909 a pipe runs through the opening cut in block HB-1 and is clear of it. A trial pipe through the block's side is a hard clash. Preview it and discard the trial pipe.",
     topics: ["hollow part", "opening in a part", "cut", "modeled parts", "solid", "mesh hulls", "feature boxes", "clash report", "checks.clashReport", "G-909"] },
@@ -656,6 +659,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Preview audience-specific issue blockers",
     builds: "An unissued synthetic sheet with exact blocker locations, without exposing matched text or reading a file.",
     topics: ["sheets", "audience", "issue", "preflight", "workbook", "privacy"],
+  },
+  {
+    name: "duct-dogleg",
+    title: "VAV duct connection on a drawn path",
+    builds: "A VAV box sits 400 mm clear of a supply trunk. Two waypoints steer a 45-degree dogleg into the trunk's side.",
+    topics: ["duct dogleg", "waypoints", "drawn path", "connect into", "VAV inlet", "duct connection", "equipment connection", "route points"],
   },
   {
     name: "typed-detail-lengths",
@@ -2012,6 +2021,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Wall head below a named slab",
     builds: "Lowers a slab until the wall top cannot follow, checks the 120 mm difference from its intended height, then restores the slab with the designed 20 mm clearance.",
     topics: ["wall", "wall top", "structure above", "slab underside", "junctions", "clearance", "offset"],
+  },
+  {
+    name: "ceiling-crossings",
+    title: "Cut the ceiling opening a roof ladder needs",
+    builds: "Draws a 24 x 12 ft room with a 9 ft lay-in ceiling and a 14 ft ladder that goes straight through the tiles. The hard clash check reports it (ceiling-no-opening) with the smallest opening that fits, 1'-8\" x 0'-2 1/2\", and leaves a 4 in. post alone because a cover plate hides that joint. Cutting the opening with 2 in. to spare all round clears it.",
+    topics: ["ceiling opening", "through the ceiling", "ladder through ceiling", "roof ladder", "ceiling-no-opening", "ceiling hatch", "part through ceiling", "ceiling penetration", "ceiling cutout", "lay-in ceiling", "hard clash", "clash", "checks.clashReport", "edit_ceiling", "cover_up_to_in"],
   },
   {
     name: "shell-crossings",

@@ -208,6 +208,7 @@ import { EXCLUDE_PLAYABLE_PARTS, showcasePlayablePartsSheet } from "./showcase-p
 import { showcaseAvatarsSheet } from "./showcase-avatars";
 import { showcaseChaseGameSheet } from "./showcase-chase-game";
 import { showcasePaintedPartsSheet } from "./showcase-painted-trampoline";
+import { showcasePlugCheckParts, showcasePlugCheckSheet } from "./showcase-plug-check";
 import { showcaseSiteVehiclesSheet } from "./showcase-site-vehicles";
 import { showcaseSkinsSheet } from "./showcase-skins";
 import { EXCLUDE_WALK_GAME, showcaseWalkGameSheet } from "./showcase-walk-game";
@@ -247,6 +248,7 @@ import { showcaseShellCrossings } from "./showcase-shell-crossings";
 import { showcaseStudSpace } from "./showcase-stud-space";
 import { EXCLUDE_INDOOR_DECKS, showcaseIndoorDecks } from "./showcase-indoor-decks";
 import { CEILING_CLEARANCE_SYSTEM, showcaseCeilingClearance } from "./showcase-ceiling-clearance";
+import { showcaseCeilingCrossings } from "./showcase-ceiling-crossings";
 import { EQUIPMENT_AIR_UNITS, showcaseEquipmentAir } from "./showcase-equipment-air";
 import { HUNG_PANELS_SYSTEM, showcaseHungPanels } from "./showcase-hung-panels";
 import { showcaseWallHeadGap } from "./showcase-wall-head-gap";
@@ -429,11 +431,14 @@ const EXCLUDE_CONTROLS_STUDY = { path: "group_id", op: "not_equals", value: CONT
 const EXCLUDE_SEQUENCE_STUDY = { path: "group_id", op: "not_equals", value: SEQUENCE_GROUP } as const;
 
 const OVERHEAD_DOOR_SUPPLY_SYSTEM = "showcase-ohdoor-supply";
+// M-101 VAV inlet dogleg detail: a trunk and one VAV with no unit.
+const VAV_DETAIL_SYSTEM = "detail-air";
 
 // These detail sheets illustrate isolated runs without equipment. Keep them out of
 // the building air schematics while preserving normal disconnected-unit checks.
 const STANDALONE_AIR_SYSTEMS = [
   OVERHEAD_DOOR_SUPPLY_SYSTEM,
+  VAV_DETAIL_SYSTEM,
   RISER_TAKEOFF_SYSTEM,
   RISER_DATUM_SYSTEM,
   RISER_CAP_SYSTEM,
@@ -2154,6 +2159,23 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseRtuBranches(H1, PLENUM_Z));
   m = runCmds(m, showcaseRtuDamper(m));
   m = runCmds(m, showcaseReturnDucts(H1, rg));
+
+  // M-101 connection detail, isolated from the building's air systems.
+  // Leave 400 mm between the 12-inch supply duct and the 500 mm wide VAV.
+  const detailPoint = (x: number, y: number) => ({ x: x - 25000, y: y - 30000 });
+  const vav = mustBuiltin("builtin:vav-8@2");
+  m = runCmds(m, [
+    // Bare sheet metal throughout this clearance detail, independent of the building's supply-air liner.
+    { type: "route_run", idPrefix: "detail-trunk", levelId: "L1", domain: "duct", insulation: null,
+      size: { shape: "round", diameter: 304.8 }, elevationMm: 3200,
+      system: { id: VAV_DETAIL_SYSTEM, kind: "supply_air", name: "VAV detail supply" },
+      points: [detailPoint(0, 0), detailPoint(6000, 0)] },
+    { type: "place_part", partId: "detail-vav", typeId: vav.id, partType: vav.definition, levelId: "L1",
+      position: detailPoint(4000, 802.4), offsetMm: 3200, mark: "VAV-D" },
+    { type: "connect_into", from: [{ elementId: "detail-vav", port: "inlet" }],
+      into: "detail-trunk-s1", idPrefix: "detail-path",
+      points: [detailPoint(2950, 802.4), detailPoint(2550, 402.4)] },
+  ]);
 
   // =========================================================================
   // 5. PLUMBING — Exterior Water Meter MTR-1 → RPZ-1 → WH-1 + ET-1 + RP-1 (DHWR) → Stacked L1/L2 Wet Wall
@@ -4683,6 +4705,12 @@ function buildShowcase(modelId: string): ModelState {
     { type: "place_viewport", viewportId: "vp-sched-air", sheetId: "sheet-m101", viewId: "view-sched-air", center: { x: 635, y: 185 } },
     { type: "place_viewport", viewportId: "vp-sched-rtu", sheetId: "sheet-m101", viewId: "view-sched-rtu", center: { x: 410, y: 395 } },
     { type: "place_viewport", viewportId: "vp-sched-ef", sheetId: "sheet-m101", viewId: "view-sched-ef", center: { x: 410, y: 515 } },
+    {
+      type: "create_view", viewId: "view-vav-detail", name: "VAV inlet dogleg - 400 mm clearance",
+      viewType: "floor_plan", crop: { min: detailPoint(-300, -600), max: detailPoint(6300, 1400) },
+      props: { level: "Level 1", scale: 25, viewTemplateId: "vt-mech-hvac" },
+    },
+    { type: "place_viewport", viewportId: "vp-vav-detail", sheetId: "sheet-m101", viewId: "view-vav-detail", center: { x: 630, y: 85 } },
     // Plan Reference Notes (Keynotes) on placed mechanical parts in view-mech-l1 + live Keynotes table on M-101
     { type: "set_element_values", elementIds: ["sd-1"], values: { keynote: "M1" } },
     { type: "set_element_values", elementIds: ["rg-1"], values: { keynote: "M2" } },
@@ -8695,6 +8723,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseYardSheet());
   // G-456: crates to lift with a forklift, and a gate it passes empty and not with the long one on.
   m = runCmds(m, showcaseCarrySheet());
+  // G-457: two circuit boards in their boxes, one turned around, and how far each plug lands from its opening.
+  m = runCmds(m, showcasePlugCheckParts());
+  m = runCmds(m, showcasePlugCheckSheet());
   // G-061: sheet edits a script makes with the kit: a viewport moved down the sheet, a static table's rows edited, a sheet note on the frame, a custom title block.
   m = runCmds(m, showcaseSheetScripting());
   // Every view title on the set prints in this text type: edit it once (Annotate › Text styles) and all of them follow.
@@ -8766,6 +8797,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseIndoorDecks());
   // M-316: ducts under a sloped ceiling, one with an opening in it and a stepped one, checked along their whole length.
   m = runCmds(m, showcaseCeilingClearance());
+  // A-206: roof ladders and a post through a lay-in ceiling, for the check that says which opening each one needs.
+  m = runCmds(m, showcaseCeilingCrossings());
   // M-318: ceiling panels on their own wires, the space above them measured from the housing.
   m = runCmds(m, showcaseHungPanels());
   m = runCmds(m, showcaseBuildingCodeGarage());

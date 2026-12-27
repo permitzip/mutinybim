@@ -22,7 +22,9 @@ import { EXCLUDE_PLAYABLE_PARTS } from "./showcase-playable-parts";
 import { EXCLUDE_CHASE_GAME } from "./showcase-chase-game";
 import { EXCLUDE_WALK_GAME } from "./showcase-walk-game";
 import { POWERED_ROOM_GROUP } from "./showcase-powered-room";
+import { PLUG_CHECK_GROUP } from "./showcase-plug-check";
 import { CEILING_CLEARANCE_GROUP } from "./showcase-ceiling-clearance";
+import { CEILING_CROSSINGS_GROUP } from "./showcase-ceiling-crossings";
 import { EQUIPMENT_AIR_GROUP } from "./showcase-equipment-air";
 import { HUNG_PANELS_GROUP } from "./showcase-hung-panels";
 import { EXCLUDE_PAD_STUDIES } from "./showcase-pad-footing";
@@ -61,9 +63,11 @@ export const EXCLUDE_SHOWCASE_STUDIES = {
     FURNITURE_PLANS_GROUP,
     CEILING_PLAN_HEADERS_GROUP,
     CEILING_CLEARANCE_GROUP,
+    CEILING_CROSSINGS_GROUP,
     EQUIPMENT_AIR_GROUP,
     HUNG_PANELS_GROUP,
     POWERED_ROOM_GROUP,
+    PLUG_CHECK_GROUP,
     ...EXCLUDE_PAD_STUDIES.map((filter) => filter.value),
     STEM_WALLS_GROUP,
     EXCLUDE_RISER_DATUM.value,
