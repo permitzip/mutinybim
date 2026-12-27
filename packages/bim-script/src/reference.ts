@@ -6400,7 +6400,7 @@ export interface GhostPlacement { readonly key: string; readonly roomId: string;
 export interface ProposerRequest { readonly typeId: string; readonly roomIds: readonly string[]; readonly options?: Readonly<Record<string, unknown>> }
 export interface ProposerAnswer { readonly ghosts: readonly GhostPlacement[]; readonly summary: string; readonly passes: boolean; readonly notes: readonly string[] }
 /** A schedule column beyond a plain field path: a formula, an aggregate over a relationship, a part parameter. */
-export interface ScheduleColumn { readonly id: string; readonly kind: "field" | "parameter" | "formula" | "aggregate"; readonly path?: string; readonly expression?: string; readonly unit?: string; readonly fn?: string; readonly relationship?: string; readonly heading?: string; readonly total?: boolean }
+export interface ScheduleColumn { readonly id: string; readonly kind: "field" | "parameter" | "formula" | "aggregate"; readonly path?: string; readonly expression?: string; readonly unit?: string; readonly fn?: string; readonly relationship?: string; readonly heading?: string; readonly total?: boolean; /** Where its text sits in the cells on paper. Absent: centered. */ readonly align?: "left" | "center" | "right" }
 /** One condition on a row. in and not_in take a list of 1 to 100 values; the others take one, and present / absent none. A blank field passes not_in, as it does not_equals. */
 export type ScheduleFilter =
   | { readonly path: string; readonly op: "equals" | "not_equals" | "contains" | "greater_than" | "less_than" | "present" | "absent"; readonly value?: string }
@@ -11041,8 +11041,10 @@ export interface UnitSelectionSpec {
   readonly room: {
     readonly dryBulb: Measure;
     readonly relativeHumidityPct: number;
-    /** The highest room humidity the design accepts. Without it, too little moisture removal fails. */
+    /** The limit on room humidity. Without it, too little moisture removal fails. */
     readonly maxRelativeHumidityPct?: number;
+    /** Where that limit comes from, printed beside it: "owner's questionnaire", or "assumed". */
+    readonly maxRelativeHumiditySource?: string;
     /** Humidity that calls for the unit's subcooling or hot gas reheat. Default: \`maxRelativeHumidityPct\`, else \`relativeHumidityPct\`. */
     readonly humiditySetpointPct?: number;
     /** Change in the room's own sensible load per °F it warms, Btu/h per °F. It only sizes the temperature drift (default 0). */
@@ -13728,7 +13730,7 @@ export type UnitValue =
   | { readonly value: null; readonly source: null; readonly from: string };
 export type UnitModeKind = "fan_only" | "cooling" | "subcooling" | "hot_gas_reheat" | "heating" | "supplemental_heating";
 export type UnitModeCapacity =
-  | { readonly kind: "table"; readonly source: string; readonly basis: "gross" | "net"; readonly curves: { readonly total: string; readonly sensible: string; readonly power: string | null; readonly fan: string | null }; readonly atRating: Measure | null }
+  | { readonly kind: "table"; readonly source: string; readonly basis: "gross" | "net"; readonly curves: { readonly total: string; readonly sensible: string; readonly power: string | null; readonly fan: string | null }; readonly atRating: Measure | null; /** Why atRating is null. */ readonly outside?: string; readonly notes?: readonly string[] }
   | { readonly kind: "rating"; readonly total: Measure; readonly from: string }
   | { readonly kind: "missing"; readonly reason: string };
 export interface UnitOperatingMode {
