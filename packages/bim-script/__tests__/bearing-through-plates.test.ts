@@ -272,6 +272,16 @@ describe.each(ENDS)("what carries the plate under a rafter end %s", (_, y, gap, 
     expect(says("RF-1")).toEqual([]);
   });
 
+  it.each([1, 2])("warns for two studs to one side even when one misses centre by only 0.1 mm through %i plate(s)", async (plates) => {
+    const offset = 0.1 / 25.4;
+    const { says, carriedBy, shared } = await frame((ctx, l) => { plateOn(ctx, l, [[33], [36 - offset]], plates); rafter(ctx, l); });
+    expect([carriedBy("RF-1"), shared("RF-1")]).toEqual([null, []]);
+    expect(says("RF-1")).toEqual([expect.stringContaining("multiple studs could carry it")]);
+    const exact = await frame((ctx, l) => { plateOn(ctx, l, [[33], [36]], plates); rafter(ctx, l); });
+    expect(exact.carriedBy("RF-1")).toBe("ST-36");
+    expect(exact.says("RF-1")).toEqual([]);
+  });
+
   it("keeps the warning, and shares nothing, when both nearby studs are on one side", async () => {
     const { says, carriedBy, shared } = await frame((ctx, l) => { plateOn(ctx, l, [[33], [34.4]]); rafter(ctx, l); });
     expect([carriedBy("RF-1"), shared("RF-1")]).toEqual([null, []]);

@@ -7,7 +7,9 @@ import {
   oneLineCirclePoints,
   layoutOneLine,
   measureOneLineText,
+  ONE_LINE_MASK_PAD_MM,
   ONE_LINE_TEXT_MM,
+  oneLineMaskWidth,
   oneLineItemsExtent,
   oneLineTextHeight,
   oneLineTextWidth,
@@ -874,9 +876,8 @@ function toDrawingItems(viewId: string, items: readonly OneLineItem[], nodeVisua
       case "text": {
         if (item.mask) {
           const h = oneLineTextHeight(item.lines, item.widthMm, item.textSizeMm);
-          const maxChars = item.lines.reduce((m, l) => Math.max(m, l.text.length), 0);
-          const tightW = Math.min(item.widthMm, Math.max(4, maxChars * (item.textSizeMm ?? ONE_LINE_TEXT_MM) * 0.62));
-          const pad = 0.6;
+          const tightW = oneLineMaskWidth(item.lines, item.widthMm, item.textSizeMm);
+          const pad = ONE_LINE_MASK_PAD_MM;
           const x0 = item.align === "center" ? item.at.x + (item.widthMm - tightW) / 2 - pad : item.at.x - pad;
           const x1 = x0 + tightW + pad * 2;
           const yTop = item.at.y + pad * 0.5;
