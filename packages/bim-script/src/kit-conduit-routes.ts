@@ -66,6 +66,9 @@ export type ConduitRouteStatus = "clear" | "too_close" | "blocked" | "unknown" |
 
 export interface ConduitRouteNeighbour {
   readonly id: string;
+  /** A linked obstacle keeps its source and its placement, even if its IFC ID matches a local element. */
+  readonly linkedModelId?: string;
+  readonly linkedPlacementId?: string;
   readonly name: string;
   /** Clear distance to the conduit's outside. Null when they overlap. */
   readonly gap: Measure | null;
@@ -227,13 +230,15 @@ function outlinesInBand(body: NearbyBody, lo: number, hi: number): Vec2[][] {
   return groups.map((pts) => convexHull2D(pts)).filter((o) => o.length >= 3);
 }
 
+type RouteObstacle = NearbyBody & Pick<ConduitRouteNeighbour, "linkedModelId" | "linkedPlacementId">;
+
 /** Linked elements that reach the box, each as the box round it. */
-function linkedBoxes(linked: readonly LinkedModelElement[], near: Aabb): NearbyBody[] {
-  return linked.flatMap((el): NearbyBody[] => {
+function linkedBoxes(linked: readonly LinkedModelElement[], near: Aabb): RouteObstacle[] {
+  return linked.flatMap((el): RouteObstacle[] => {
     const [x0, y0, z0, x1, y1, z1] = el.box;
     if (!aabbOverlap({ min: { x: x0, y: y0, z: z0 }, max: { x: x1, y: y1, z: z1 } }, near)) return [];
     const plan = [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
-    return [{ id: el.globalId, name: `${el.name || el.ifcClass} (linked, ${el.linkedModelLabel})`, pieces: [prismConvex(plan, z0, z1)], outer: true }];
+    return [{ id: el.globalId, linkedModelId: el.linkedModelId, linkedPlacementId: el.linkedPlacementId ?? el.linkedModelId, name: `${el.name || el.ifcClass} (linked, ${el.linkedModelLabel})`, pieces: [prismConvex(plan, z0, z1)], outer: true }];
   });
 }
 
@@ -290,9 +295,10 @@ export function suggestConduitRoutes(ctx: ScriptContext, spec: ConduitRouteSugge
     const z = level.elevationMm + heightMm, reach = od / 2 + clearMm;
     const around = { min: { x: box.min.x - clearMm, y: box.min.y - clearMm, z: z - reach }, max: { x: box.max.x + clearMm, y: box.max.y + clearMm, z: z + reach } };
     const found = bodiesNear(model, around);
-    const near = { ...found, bodies: [...found.bodies, ...linkedBoxes(linked, around)] };
-    const joins = (id: string) => (id === start.ownerId ? "start" as const : id === end.ownerId ? "end" as const : undefined);
-    const outlines = near.bodies.flatMap((b) => outlinesInBand(b, z - reach, z + reach).map((outline) => ({ body: b, outline })));
+    const bodies: RouteObstacle[] = [...found.bodies, ...linkedBoxes(linked, around)];
+    const joins = (body: RouteObstacle) => body.linkedModelId !== undefined ? undefined
+      : body.id === start.ownerId ? "start" as const : body.id === end.ownerId ? "end" as const : undefined;
+    const outlines = bodies.flatMap((b) => outlinesInBand(b, z - reach, z + reach).map((outline) => ({ body: b, outline })));
     const search = {
       start: start.at, end: end.at, ...(start.out ? { leave: start.out } : {}), ...(end.out ? { endFaces: end.out } : {}),
       region, keepMm: reach, bendRadiusMm: radius, minLegMm: model.settings.minStraightMm, maxBends,
@@ -301,7 +307,7 @@ export function suggestConduitRoutes(ctx: ScriptContext, spec: ConduitRouteSugge
     const plain = orthogonalPaths({ ...search, obstacles: [], maxPaths: 1 });
     const round = orthogonalPaths({
       ...search, maxPaths: maxRoutes,
-      obstacles: outlines.map(({ body, outline }) => { const j = joins(body.id); return { outline, ...(j ? { joins: j } : {}) }; }),
+      obstacles: outlines.map(({ body, outline }) => { const j = joins(body); return { outline, ...(j ? { joins: j } : {}) }; }),
     });
     const key = (p: OrthogonalPath) => p.points.map((q) => `${Math.round(q.x * 10)},${Math.round(q.y * 10)}`).join(";");
     const paths = [...new Map([...plain.paths, ...round.paths].map((p) => [key(p), p])).values()];
@@ -319,7 +325,7 @@ export function suggestConduitRoutes(ctx: ScriptContext, spec: ConduitRouteSugge
       const ids = new Set<string>(trial.pieces.map((p) => p.id));
       const segments = trial.pieces.filter((p) => p.kind === "run_segment").map((p) => p.id);
       const blocked: string[] = [], close: string[] = [], unknown: string[] = [];
-      const neighbours: { id: string; name: string; gapMm: number | null }[] = [];
+      const neighbours: (Omit<ConduitRouteNeighbour, "gap"> & { gapMm: number | null })[] = [];
 
       const systemId = trial.pieces[0]?.systemId;
       const review = systemId ? reviewRouteSelection(trial.model, { system: systemId, members: [...ids] }) : null;
@@ -329,25 +335,27 @@ export function suggestConduitRoutes(ctx: ScriptContext, spec: ConduitRouteSugge
 
       const shapes = trial.pieces.map((p) => ({ piece: p, joined: new Set<string>(linksOf(p).map(([, ref]) => ref.elementId)), pieces: elementShape(trial.model.elements, p, () => null)?.pieces() ?? [] }));
       if (shapes.some((s) => s.pieces.length === 0 && !isTangentJoint(trial.model.elements, s.piece))) unknown.push("Part of the conduit has no shape that can be measured.");
-      for (const body of near.bodies) {
-        if (ids.has(body.id)) continue;
+      for (const body of bodies) {
+        if (body.linkedModelId === undefined && ids.has(body.id)) continue;
         let gapMm: number | null = Infinity;
         for (const s of shapes) {
           // A joint touches what it joins. Every other piece keeps its distance from it.
-          if (s.joined.has(body.id)) continue;
+          if (body.linkedModelId === undefined && s.joined.has(body.id)) continue;
           const m = measurePair(s.pieces, body.pieces, clearMm + 1, "intersection", 0);
           if (m.kind === "overlap") { gapMm = null; break; }
           gapMm = Math.min(gapMm, m.gapMm);
         }
         if (gapMm !== null && gapMm >= clearMm - ROUND_OFF_MM) continue;
-        neighbours.push({ id: body.id, name: body.name, gapMm });
+        neighbours.push({ id: body.id, name: body.name, gapMm,
+          ...(body.linkedModelId === undefined ? {} : { linkedModelId: body.linkedModelId, linkedPlacementId: body.linkedPlacementId ?? body.linkedModelId }),
+        });
         if (body.outer) unknown.push(`Only a shape round ${body.name} is known, and the conduit ${gapMm === null ? "meets it" : `is ${fineLengthText(gapMm, units)} from it`}.`);
         else if (gapMm === null) blocked.push(`Runs into ${body.name}.`);
         else close.push(`${fineLengthText(gapMm, units)} from ${body.name}. ${fineLengthText(clearMm, units)} was asked for.`);
       }
       const hull = aabbOfPoints(shapes.flatMap((s) => s.pieces.flatMap((p) => p.points)));
       const spot = { min: { x: hull.min.x - clearMm, y: hull.min.y - clearMm, z: hull.min.z - clearMm }, max: { x: hull.max.x + clearMm, y: hull.max.y + clearMm, z: hull.max.z + clearMm } };
-      if (near.unread.length) for (const u of bodiesNear(model, spot).unread) if (!ids.has(u.id)) unknown.push(`${u.name} is near and can't be measured: ${u.why}.`);
+      if (found.unread.length) for (const u of bodiesNear(model, spot).unread) if (!ids.has(u.id)) unknown.push(`${u.name} is near and can't be measured: ${u.why}.`);
 
       for (const leg of checkRouteLegs(trial.model, segments)) {
         if (leg.refused) unknown.push(leg.refused);
@@ -362,7 +370,7 @@ export function suggestConduitRoutes(ctx: ScriptContext, spec: ConduitRouteSugge
       const status = blocked.length ? "blocked" : close.length ? "too_close" : unknown.length ? "unknown" : "clear";
       return {
         status, reasons: [...new Set([...blocked, ...close, ...unknown])],
-        near: neighbours.sort((a, b) => (a.gapMm ?? -1) - (b.gapMm ?? -1)).map(({ id, name, gapMm }) => ({ id, name, gap: gapMm === null ? null : len(gapMm) })),
+        near: neighbours.sort((a, b) => (a.gapMm ?? -1) - (b.gapMm ?? -1)).map(({ gapMm, ...identity }) => ({ ...identity, gap: gapMm === null ? null : len(gapMm) })),
       };
     }
 
@@ -378,20 +386,20 @@ export function suggestConduitRoutes(ctx: ScriptContext, spec: ConduitRouteSugge
 
     const notChecked = [
       "Routes at another height, off square, with a rise or drop, or through a wall or floor weren't tried.",
-      ...(near.unplaced.length ? [`${near.unplaced.length} planned part${near.unplaced.length === 1 ? " has" : "s have"} no place yet, so ${near.unplaced.length === 1 ? "it wasn't" : "they weren't"} measured.`] : []),
+      ...(found.unplaced.length ? [`${found.unplaced.length} planned part${found.unplaced.length === 1 ? " has" : "s have"} no place yet, so ${found.unplaced.length === 1 ? "it wasn't" : "they weren't"} measured.`] : []),
       ...(unreadLinks.length ? [`Linked models weren't read: ${unreadLinks.join(", ")}.`] : []),
       ...(linked.length ? ["Linked models were measured by the box round each element, so a route near one can't be shown to be clear."] : []),
     ];
     const more = {
       ...known, suggestions, rejected, notChecked, fewestBends: few && few.bends < (suggestions[0]?.bends ?? 0) ? few : null,
-      unread: near.unread, searchedAll: plain.exhausted && round.exhausted,
+      unread: found.unread, searchedAll: plain.exhausted && round.exhausted,
     };
     const best = suggestions[0];
     if (best) return stop("found", `${suggestions.length} clear route${suggestions.length === 1 ? "" : "s"}. The shortest is ${say(measureIn(best.length, "mm"))} with ${best.bends} bend${best.bends === 1 ? "" : "s"}. Nothing was drawn.`, more);
     const unsure = rejected.filter((r) => r.status === "unknown").length;
     if (unsure) return stop("unknown", `No route is shown to be clear. ${unsure} may be: see each one's reasons. Nothing was drawn.`, more);
     const shut = ([["start", start.at], ["end", end.at]] as const).flatMap(([name, p]) =>
-      outlines.filter((o) => !joins(o.body.id) && pointOutlineDistance(p, o.outline) < reach - ROUND_OFF_MM).slice(0, 1).map((o) => `The ${name} itself is too near ${o.body.name}.`));
+      outlines.filter((o) => !joins(o.body) && pointOutlineDistance(p, o.outline) < reach - ROUND_OFF_MM).slice(0, 1).map((o) => `The ${name} itself is too near ${o.body.name}.`));
     const why = shut.length ? shut.join(" ")
       : plain.paths.length === 0 ? `Even with nothing in the way, no route of up to ${maxBends} bends fits the region, the way the ends face, the ${say(radius)} bend radius and the ${say(model.settings.minStraightMm)} shortest straight.`
         : `No clear route of up to ${maxBends} bends was found in the region at this height.`;
