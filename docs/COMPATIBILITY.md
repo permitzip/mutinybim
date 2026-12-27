@@ -1,8 +1,6 @@
 # Compatibility
 
-What can change under a script, an add-on or a downstream build, and how a
-change is announced. Lines marked **To agree with the maintainer** are open
-choices, not policy yet.
+This guide covers changes to scripts, add-ons and downstream builds.
 
 ## What is public
 
@@ -35,8 +33,8 @@ release ([Releasing](RELEASING.md)).
   function, a command, an optional parameter or a result field is not
   breaking.
 
-**To agree with the maintainer:** when the kit reaches 1.0, and whether the
-kit gets its own version line apart from the shared package version.
+The kit currently follows the shared package version. There is no scheduled
+1.0 release or separate version line.
 
 ## The sync protocol
 
@@ -50,16 +48,16 @@ kit gets its own version line apart from the shared package version.
 - **Withdrawing a feature** is deploying a server that no longer advertises
   it. The feature moves to `RETIRED_SERVER_FEATURES`, with the reason and its
   replacement, in the same change.
-- A served feature stays served for at least **N releases** after its
-  replacement ships. **To agree with the maintainer:** N, and whether it
-  counts patch releases or minor releases.
+- Publishing a replacement does not retire a feature. Describe the migration
+  path and the proposed retirement release in the pull request. There is
+  currently no fixed number of releases after which removal is automatic.
 
 ## Deprecation
 
-A deprecated kit function keeps working and warns for at least **N minor
-releases**, and the reference marks it as deprecated. **To agree with the
-maintainer:** N. The reference has no deprecated mark yet; adding one is a
-later step.
+Keep a deprecated kit function callable while scripts migrate. Name the
+replacement and any planned removal in the release notes. The reference
+currently has no deprecation marker and the kit has no published minimum
+deprecation period. A removal is still a breaking change.
 
 The legacy MCP tool families are deprecated in favour of the kit and stay
 opt-in ([AGENTS.md](../AGENTS.md)). They have no removal date.
