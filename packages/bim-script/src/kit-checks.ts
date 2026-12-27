@@ -88,6 +88,8 @@ import { assertFallHazardsSpec, readFallHazards, type FallHazardsSpec } from "./
 import { disciplinesInUseRead } from "./kit-disciplines";
 import type { FallHazardReport } from "@permitzip/bim-pack-architecture";
 import { evaluateGroupedLint, type GroupedLintOptions, type GroupedLintReport } from "./grouped-lint";
+import { partialApplyPlan, type PartialApplyPlanReport, type PartialApplyPlanSpec } from "./kit-partial-apply";
+export type { PartialApplyChange, PartialApplyPlanReport, PartialApplyPlanSpec } from "./kit-partial-apply";
 import { RISK_BUCKETS, RISK_SOURCES, evaluateRiskReport, openQuestionsOf, type RiskFindingInput, type RiskReport, type RiskReportOptions, type RiskSource } from "./risk-report";
 export type { GroupedLintOptions, GroupedLintReport, LintFindingGroup, LintFindingSample, LintRuleCheck } from "./grouped-lint";
 export { evaluateRiskReport, RISK_SOURCES } from "./risk-report";
@@ -1795,6 +1797,16 @@ export const checks = {
           "checks.rebaseCommands needs a complete working model when head is omitted. Set reads: { all: true } or supply the full head snapshot.",
         )
       : onWorkingWithTouched(ctx, "checks.rebaseCommands", runRebase);
+  },
+  /**
+   * Keep some of a proposal's changes and drop the rest (#2267): runs the
+   * commands in memory, then checks the kept changes alone the way the review
+   * queue does (what each stands on, and the kernel's validation of the
+   * reduced change). `missingDependencies` names each kept change that needs a
+   * dropped one. Reads only.
+   */
+  partialApplyPlan(ctx: ScriptContext, spec: PartialApplyPlanSpec): PartialApplyPlanReport {
+    return partialApplyPlan(ctx, spec);
   },
   /**
    * Per missing input, how many of a run's results it holds back, and the

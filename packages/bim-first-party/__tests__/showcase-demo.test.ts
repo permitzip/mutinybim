@@ -1348,6 +1348,7 @@ describe("createShowcaseDemoModel", () => {
       "A-204",
       "A-205",
       "A-206",
+      "A-207",
       "A-301",
       "A-302",
       "A-501",
@@ -1440,6 +1441,7 @@ describe("createShowcaseDemoModel", () => {
       "G-712",
       "G-713",
       "G-721",
+      "G-731",
       "G-901",
       "G-902",
       "G-903",
@@ -1460,6 +1462,7 @@ describe("createShowcaseDemoModel", () => {
       "G-922",
       "G-923",
       "G-924",
+      "G-925",
       "G-928",
       "G-931",
       "G-940",
@@ -1671,7 +1674,7 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "G-026" || sh.number === "G-721" || sh.number === "G-901" || sh.number === "G-902") {
         // Expanded into bordered CAD table primitives (plus live graphical plan viewports on G-721 and G-901)
         expect(scene.primitives.length).toBeGreaterThan(60);
-      } else if (sh.number === "G-705" || sh.number === "G-706" || sh.number === "G-707" || sh.number === "G-708" || sh.number === "G-709" || sh.number === "G-710" || sh.number === "G-711" || sh.number === "G-712" || sh.number === "G-713") {
+      } else if (sh.number === "G-705" || sh.number === "G-706" || sh.number === "G-707" || sh.number === "G-708" || sh.number === "G-709" || sh.number === "G-710" || sh.number === "G-711" || sh.number === "G-712" || sh.number === "G-713" || sh.number === "G-731") {
         expect(scene.textBlocks).toHaveLength(1);
         if (sh.number === "G-711") {
           const guide = sceneToSvg(scene).replace(/\u00a0/g, " ");
@@ -2016,6 +2019,10 @@ describe("createShowcaseDemoModel", () => {
         const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
         expect(text.match(/PASS: Stair landing 1/g)).toHaveLength(2);
         expect(text.match(/UNVERIFIED: 2 linked stair/g)).toHaveLength(2);
+      } else if (sh.number === "G-925") {
+        // A frame and one note quoting what a shared-only script reads: no drawn views.
+        expect(scene.primitives.length).toBeGreaterThan(5);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("DRAFT FROM THE SHARED VIEW ONLY");
       } else if (sh.number === "G-928") {
         // Two tables read from the linked scan (its wall candidates, then their deviation), plus the note: no drawn views.
         expect(scene.primitives.length).toBeGreaterThan(50);
@@ -2450,6 +2457,12 @@ describe("createShowcaseDemoModel", () => {
         expect(plainSvg).toContain("READ THE CONSEQUENCES, NOT THE LABEL");
         expect(plainSvg).toContain("apply-consequences example");
         expect(plainSvg).toContain("ctx.consequences()");
+      }
+      if (sh.number === "G-731") {
+        const plainSvg = svg.replace(/\u00a0/g, " ");
+        expect(plainSvg).toContain("KEEP OR DROP EACH CHANGE BEFORE IT IS APPLIED");
+        expect(plainSvg).toContain("Studio phone room and glazing pass");
+        expect(plainSvg).toContain("keep-some-changes example");
       }
       if (sh.number === "G-706") {
         const plainSvg = svg.replace(/\u00a0/g, " ");
