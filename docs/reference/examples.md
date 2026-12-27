@@ -13835,6 +13835,32 @@ export default defineScript({
 });
 ```
 
+## Compare a room to the client layout
+
+A draft review for a synthetic print room, with an optional save on Showcase.
+
+Run it: `npm run example -- reviewed-layout`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/reviewed-layout.ts`](../../packages/bim-script/examples/reviewed-layout.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["space", "part_type"] },
+  parameters: { record: { type: "boolean", label: "Record on the sample model", default: false } },
+  run(ctx, values) {
+    const draft = documents.reviewedLayout({
+      spaceId: "sp-105", label: "Print room quads", source: "E-101 • review B",
+      typeIds: ["builtin:quad-receptacle@1"], count: 1, decidedBy: "Sample coordinator",
+      targets: [{ use: "Plotter", x: 14400, y: 7468, toleranceMm: 250, wallId: "w-l1-print-w" }],
+    });
+    ctx.report("Review before design", draft);
+    if (values.record) ctx.decisions.record(draft);
+  },
+});
+```
+
 ## Source-pinned discipline brief
 
 A synthetic incoming-evidence board and portable brief, with an optional notes sheet showing confirmed and missing inputs.
@@ -15265,6 +15291,41 @@ export default defineScript({
       ],
     });
     ctx.report("Review supplied observations only", blocked);
+  },
+});
+```
+
+## VAV duct connection on a drawn path
+
+A VAV box sits 400 mm clear of a supply trunk. Two waypoints steer a 45-degree dogleg into the trunk's side.
+
+Run it: `npm run example -- duct-dogleg`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/duct-dogleg.ts`](../../packages/bim-script/examples/duct-dogleg.ts).
+
+```ts
+/** Route a VAV inlet around a 45-degree jog into a supply trunk. See Showcase M-101. */
+import { building, defineScript, equipment, routes, units } from "@permitzip/bim-script";
+
+const point = (x: number, y: number) => ({ x: units.mm(x - 35000), y: units.mm(y - 30000) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["run_segment", "run_fitting", "mep_system", "part", "part_type"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Follow the drawn path from the VAV inlet into the side of the supply trunk." });
+    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const height = units.mm(3200);
+    const trunk = routes.along(ctx, {
+      level, domain: "duct", size: routes.round(units.in(12)), height,
+      system: { id: "sample-air", kind: "supply_air", name: "Sample supply air" },
+      points: [point(0, 0), point(6000, 0)], id: "sample-trunk",
+    });
+    // 152.4 mm duct radius + 400 mm clear + 250 mm half-width of the box.
+    const vav = equipment.place(ctx, { level, type: "builtin:vav-8@2", at: point(4000, 802.4), height, mark: "VAV-S", id: "sample-vav" });
+    routes.connectInto(ctx, {
+      from: [{ elementId: vav.id, port: "inlet" }], into: trunk.segment(1), id: "sample-path",
+      points: [point(2950, 802.4), point(2550, 402.4)],
+    });
   },
 });
 ```
@@ -24811,6 +24872,41 @@ export default defineScript({
 });
 ```
 
+## Storm network
+
+Routes a catch basin through a two-invert manhole to an outfall with a straight off-axis pipe at 0.5% fall.
+
+Run it: `npm run example -- storm-layout`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/storm-layout.ts`](../../packages/bim-script/examples/storm-layout.ts).
+
+```ts
+/** Run with npm run example -- storm-layout. All dimensions in mm. */
+import { civil, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Station 0 storm network");
+    ctx.note({ publicNote: "Keep both surveyed pipe grades at 0.5% with a 35 mm drop at Station 0." });
+    // A clear staging area east of the Showcase buildings.
+    const station = 150000;
+    civil.layoutStorm(ctx, {
+      name: "Station 0",
+      structures: [
+        { name: "CB1", kind: "catchBasin", x: station - 12000, y: 5000, width: 1200, rim: 1800, sump: 500, orificeDiameter: 150 },
+        { name: "MH0", kind: "manhole", x: station, y: 0, width: 1500, rim: 1800 },
+        { name: "OF1", kind: "outfall", x: station + 8000, y: 0, width: 1200, rim: 1600 },
+      ],
+      pipes: [
+        { name: "P1", from: "CB1", to: "MH0", diameter: 300, startInvert: 1000, endInvert: 935 },
+        { name: "P2", from: "MH0", to: "OF1", diameter: 400, startInvert: 900, endInvert: 860 },
+      ],
+    });
+  },
+});
+```
+
 ## Civil site grading, CRS & storm profile
 
 Sets projected NAD83/NAVD88 CRS (US survey feet), imports existing and proposed LandXML 1.2 TIN surfaces onto a Site level, samples terrain elevation, computes prismoidal cut/fill earthwork, and lays out a Site Grading Plan (C-101, 1" = 20') and 10x vertically exaggerated Storm Sewer Profile (C-301, 1" = 50' H, 1" = 5' V).
@@ -28163,6 +28259,72 @@ export default defineScript({
       splitRooms: compiled.summary.splitRooms,
     });
     ctx.label("Split an office and check its energy zones");
+  },
+});
+```
+
+## Canopy shade in the energy model
+
+An office with a window under a 6 ft canopy, then a walled trash enclosure in the yard. Compiles epJSON before and after and checks the canopy shades the window the same both times, and that the warnings say the enclosure walls are left out. Showcase M-305 counts its own.
+
+Run it: `npm run example -- canopy-shade-with-site-walls`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/canopy-shade-with-site-walls.ts`](../../packages/bim-script/examples/canopy-shade-with-site-walls.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A canopy keeps shading its window in the energy model, whatever else stands
+ * on the site.
+ *
+ * The epJSON export writes the parts of roofs, slabs and canopies that lie
+ * past the rooms as `Shading:Building:Detailed`. The script draws a 40 x 20 ft
+ * office with a window under a 6 ft canopy and reads its shade, then draws a
+ * walled trash enclosure in the yard and reads it again. The shade is the
+ * same. The enclosure walls bound no room, so the export leaves them out and
+ * says so: `building.spaceBoundaries` lists them in `shadingOmissions` and
+ * `thermal.compileEpJson` says so first in `warnings`.
+ *
+ * Run it: `npm run example -- canopy-shade-with-site-walls`.
+ */
+import { building, defineScript, thermal, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+// An isolated area, away from the building and other Showcase demos.
+const at = (x: number, y: number) => ({ x: ft(3200 + x), y: ft(1400 + y) });
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Check that a canopy shades its window the same in the energy model before and after a trash enclosure is drawn on the site." },
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const outline = [at(0, 0), at(40, 0), at(40, 20), at(0, 20)];
+    const walls = building.walls(ctx, { level, points: outline, closed: true, thickness: units.in(8), height: ft(12) });
+    building.window(ctx, { wall: walls.element(1), along: ft(20), width: ft(16), height: ft(7) });
+    building.spaceInWalls(ctx, { level, inside: at(20, 10), number: "301", name: "Office", use: "office_space" });
+    building.roof(ctx, { level, points: outline, form: "flat", baseOffset: ft(12) });
+    const canopy = building.roof(ctx, { level, points: [at(10, -6), at(30, -6), at(30, 0), at(10, 0)], form: "flat", baseOffset: ft(10) });
+
+    const shade = () => {
+      const bounds = building.spaceBoundaries(ctx);
+      const overWindow = bounds.shadingSurfaces.filter((s) => s.sourceElementId === canopy);
+      const compiled = thermal.compileEpJson(ctx, { includeEpJson: false });
+      return {
+        canopyFt2: Math.round(units.in_(units.of("area", overWindow.reduce((sum, s) => sum + s.grossAreaM2, 0), "m2"), "ft2")),
+        surfacesInExport: compiled.summary.counts.shadings,
+        wallsLeftOut: bounds.shadingOmissions.filter((o) => o.reason === "freestanding_wall").length,
+        warned: compiled.warnings.some((w) => w.includes("Walls that bound no room")),
+      };
+    };
+    const before = shade();
+    building.walls(ctx, { level, points: [at(60, -30), at(72, -30), at(72, -20), at(60, -20)], closed: true, thickness: units.in(8), height: ft(6) });
+    const after = shade();
+    if (before.canopyFt2 === 0) throw new Error("The canopy should shade the window.");
+    if (after.canopyFt2 !== before.canopyFt2 || after.surfacesInExport !== before.surfacesInExport) throw new Error("A trash enclosure changed the building's shade.");
+    if (after.wallsLeftOut !== before.wallsLeftOut + 4) throw new Error("The four enclosure walls should be listed as left out.");
+    if (!after.warned) throw new Error("The export should warn that walls are left out.");
+    ctx.report("Canopy shade in the energy model", { beforeTheEnclosure: before, afterTheEnclosure: after });
+    ctx.label("Check canopy shade with a trash enclosure on the site");
   },
 });
 ```
@@ -33406,6 +33568,82 @@ export default defineScript({
       warning: report.shown < report.total ? "Partial list. Narrow the check to the runs at the opening with ids and involving." : report.warning,
       findings: report.findings?.filter(f => f.linked?.some(link => ["IFCROOF", "IFCSLAB", "IFCSLABSTANDARDCASE", "IFCSLABELEMENTEDCASE"].includes(link.ifcClass.toUpperCase()))),
     });
+  },
+});
+```
+
+## Find rooftop equipment with no room kept for its air
+
+Places a rooftop unit with one service zone inside a closed screen 2 in. off its outdoor air hood. The clearance check has nothing to measure there, so `equipment-air-clearance-missing` names the faces with no zone. Adds `mechanical.airflow` zones to the type and checks again: now the screen is a `clearance-intrusion`.
+
+Run it: `npm run example -- equipment-air-clearance`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/equipment-air-clearance.ts`](../../packages/bim-script/examples/equipment-air-clearance.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Find rooftop equipment that keeps no space clear for its air, then check it
+ * against the screen round it.
+ *
+ * The clearance check measures only the zones a part type declares. This unit
+ * declares one service zone, so a closed screen 2 in. off its outdoor air hood
+ * passes. `equipment-air-clearance-missing` names the faces with no zone. Once
+ * the type declares them, the same screen is a clearance finding.
+ *
+ * Zone depths here are samples: use the manufacturer's.
+ *
+ * Run it: `npm run example -- equipment-air-clearance`.
+ */
+import { building, checks, defineScript, equipment, parts, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const at = (x: number, y: number) => ({ x: ft(2600 + x), y: ft(1800 + y) });
+const TYPE = "example.equipment-air-unit";
+const RULES = ["equipment-air-clearance-missing", "clearance-intrusion"];
+
+function rooftopUnit(withAirZones: boolean) {
+  const unit = parts.part("Packaged rooftop unit", {
+    type: "Economizer, downflow", category: "mechanical_equipment",
+    // The air path says there is a DX coil. With an open hood and no refrigerant pipe, the unit rejects its own heat.
+    assembly: parts.unitAirPath({ fan: "draw_through", economizer: true, connectors: { supply: "sa", return: "ra", outdoor: "oa" } }),
+  });
+  unit.box({ length: inch(75), width: inch(47), height: inch(42) });
+  unit.box({ length: inch(12), width: inch(36), height: inch(18) }, { x: inch(43.5), base: inch(18) });
+  const opening = { domain: "duct", shape: "rect", width: inch(26), height: inch(8), widthAxis: [1, 0, 0], facing: "bottom", endType: "mechanical.flanged" } as const;
+  unit.connectorAt({ ...opening, id: "sa", label: "Supply", systemKind: "supply_air", flowDirection: "out", at: [inch(-18), inch(0), inch(0)] });
+  unit.connectorAt({ ...opening, id: "ra", label: "Return", systemKind: "return_air", flowDirection: "in", at: [inch(15), inch(0), inch(0)] });
+  // The hood opens downward past the front of the cabinet: open as designed, so nothing is ducted to it.
+  unit.connectorAt({ ...opening, id: "oa", label: "Outdoor air hood", systemKind: "outside_air", flowDirection: "in", width: inch(10), height: inch(34), at: [inch(43.5), inch(0), inch(18)], openAsDesigned: true, endType: "mechanical.atmosphere" });
+  unit.clearance({ id: "service", name: "Service side", purpose: "service_access", face: "right", depth: inch(36) });
+  if (withAirZones) {
+    unit.clearance({ id: "hood", name: "Outdoor air hood", purpose: "mechanical.airflow", face: "front", depth: inch(36) });
+    unit.clearance({ id: "coil", name: "Condenser coil", purpose: "mechanical.airflow", face: "back", depth: inch(36) });
+    unit.clearance({ id: "fan", name: "Condenser fan", purpose: "mechanical.airflow", face: "top", depth: inch(72) });
+  }
+  return unit.build();
+}
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  notes: { publicNote: "Check whether a screened rooftop unit keeps space clear for its air." },
+  run(ctx) {
+    const level = building.level(ctx, { id: "equipment-air-roof", name: "Equipment air roof", elevation: ft(14) });
+    const save = (withAirZones: boolean) => ctx.edit({ type: "save_part_types", label: "Rooftop unit", types: [{ typeId: TYPE, definition: rooftopUnit(withAirZones) }] });
+    save(false);
+    const unit = equipment.place(ctx, { level, type: TYPE, at: at(0, 0), mark: "AIR-1" });
+    // A closed ring: its east side stands 2 in. from the hood's outer face.
+    const east = 52.5 / 12;
+    building.walls(ctx, { level, points: [at(-10, -8), at(east, -8), at(east, 8), at(-10, 8)], closed: true, thickness: inch(2), height: ft(6) });
+
+    const check = () => {
+      const report = checks.clashReport(ctx, { scope: "all", ids: [unit.id], onlyRules: RULES, detail: "compact" });
+      return { findings: report.findings?.map((f) => `${f.rule}: ${f.message}`) ?? [], notChecked: report.not_checked ?? [] };
+    };
+    ctx.report("One service zone", check());
+    save(true);
+    ctx.report("Air zones declared", check());
+    ctx.label("Check a screened rooftop unit's air");
   },
 });
 ```
