@@ -3,7 +3,7 @@ import { pathPieces, type Command, type ModelState } from "@permitzip/bim-kernel
 import { checkFoundation, checkJunctions, checkStems, foundationInputs, junctionOf, stemPieces, FOOTING_CHECK_SCHEDULE, STEM_WALL_CHECK_SCHEDULE, FOOTING_OUTLINE_KEY, footingInItsFrame, FOUNDATION_ALSO_KEY, FOUNDATION_PART_KEY, FOUNDATION_WITH_KEY, foundationCheckValues, foundationDesignSchema, outlineCornersText, buttsText, CONCRETE_QUANTITY_SUMMARY, FOOTING_BUTTS_KEY, FOOTING_SCHEDULE, FOUNDATION_FOR_KEY, planFoundation, STRUCT_STEM_WALL_CLASS, WALL_MARK_KEY, WALL_MATERIAL_ID, WALL_SUPPORT_KEY, WALL_SUPPORT_MODE_KEY, type FoundationPlanInputs } from "@permitzip/bim-pack-structural";
 
 /**
- * S-624: a house's foundation laid out from the walls and posts named as
+ * S-629: a house's foundation laid out from the walls and posts named as
  * bearing (structural.layFoundation), and checked under synthetic soil and
  * loads. Strips that butt at corners and tees, 8 in stem walls, a wing wall at
  * 34 degrees, a curved bay, a step down in a garden wall's straight run, a
@@ -62,8 +62,8 @@ export const FOUNDATION_LAYOUT_IDS = {
 } as const;
 const ids = FOUNDATION_LAYOUT_IDS;
 
-const columnOf = (key: string) => { const p = POSTS.find((x) => x.key === key); if (!p) throw new Error(`S-624: no ${key} post`); return { column: { id: postId(key), label: `${key} post`, at: at(...p.at), rotationDeg: 0, baseMm: 0 }, pedestal: { widthMm: 12 * IN, depthMm: 12 * IN } }; };
-const arcOf = (from: P, to: P, bulge: number) => { const piece = pathPieces({ start: at(...from), segments: [{ kind: "arc", to: at(...to), bulge }] })[0]; if (piece?.kind !== "arc") throw new Error("S-624: the bay isn't an arc"); return { center: piece.center, radiusMm: piece.radiusMm, a0: piece.startAngle, sweep: piece.sweep }; };
+const columnOf = (key: string) => { const p = POSTS.find((x) => x.key === key); if (!p) throw new Error(`S-629: no ${key} post`); return { column: { id: postId(key), label: `${key} post`, at: at(...p.at), rotationDeg: 0, baseMm: 0 }, pedestal: { widthMm: 12 * IN, depthMm: 12 * IN } }; };
+const arcOf = (from: P, to: P, bulge: number) => { const piece = pathPieces({ start: at(...from), segments: [{ kind: "arc", to: at(...to), bulge }] })[0]; if (piece?.kind !== "arc") throw new Error("S-629: the bay isn't an arc"); return { center: piece.center, radiusMm: piece.radiusMm, a0: piece.startAngle, sweep: piece.sweep }; };
 /** What the layout is asked for: every size and elevation stated. */
 export const FOUNDATION_LAYOUT_INPUTS: FoundationPlanInputs = {
   walls: BEARING.map((w) => ({
@@ -96,13 +96,13 @@ export const FOUNDATION_LAYOUT_DESIGN = foundationDesignSchema.parse({
   },
 });
 
-const PLAN = () => { const plan = planFoundation(FOUNDATION_LAYOUT_INPUTS); if (!plan.complete) throw new Error(`S-624: ${plan.findings.map((f) => f.message).join(" ")}`); return plan; };
+const PLAN = () => { const plan = planFoundation(FOUNDATION_LAYOUT_INPUTS); if (!plan.complete) throw new Error(`S-629: ${plan.findings.map((f) => f.message).join(" ")}`); return plan; };
 const made = (host: string) => host.replace(/^s617-[wp]-/, "s617-f-");
 
 /** The walls and posts, and the foundation planned under them, as ordinary elements. */
 export function showcaseFoundationLayout(): readonly Command[] {
   const plan = PLAN();
-  const mark = (host: string, letter: string, hosts: readonly string[]) => `S624-${letter}${hosts.indexOf(host) + 1}`;
+  const mark = (host: string, letter: string, hosts: readonly string[]) => `S629-${letter}${hosts.indexOf(host) + 1}`;
   const bend = (elementId: string, a: { x: number; y: number }, b: { x: number; y: number }, bulge: number, offsetMm: number): Command => ({ type: "set_element_placement", elementId, placement: { kind: "path", levelId: "L1", start: a, segments: [{ kind: "arc", to: b, bulge }], offsetMm, lateral: "center" } } as Command);
   const wall = (elementId: string, a: P, b: P, bulge = 0): Command[] => [{ type: "create_element", elementId, levelId: "L1", kind: "wall", placement: { kind: "line", start: at(...a), end: at(...b) }, size: { thicknessMm: 5.5 * IN, heightMm: 9 * FT } } as Command, ...(bulge ? [bend(elementId, at(...a), at(...b), bulge, 0)] : [])];
   const component = (elementId: string, category: string, classId: string, position: { x: number; y: number }, rotationDeg: number, widthMm: number, depthMm: number, baseOffsetMm: number, values: Record<string, string | number>): Command =>
@@ -164,7 +164,7 @@ export function showcaseFoundationLayoutSheet(): readonly Command[] {
   const only = { path: "group_id", op: "equals", value: FOUNDATION_LAYOUT_GROUP } as const;
   const vp = (id: string, viewId: string, x: number, y: number): Command => ({ type: "place_viewport", viewportId: `vp-s617-${id}`, sheetId: FOUNDATION_LAYOUT_SHEET, viewId, center: { x, y } });
   return [
-    { type: "create_group", groupId: FOUNDATION_LAYOUT_GROUP, name: "S-624 House Foundation", description: "A synthetic house and the foundation laid out under its named bearing walls and posts; shown only on S-624.", defaultVisibility: "hide" },
+    { type: "create_group", groupId: FOUNDATION_LAYOUT_GROUP, name: "S-629 House Foundation", description: "A synthetic house and the foundation laid out under its named bearing walls and posts; shown only on S-629.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", groupId: FOUNDATION_LAYOUT_GROUP, ids: [...above, ...ids.footings, ...ids.stems, ...ids.bayStems, ...ids.pedestals] },
     { type: "create_view", viewId: V.plan, name: "House Foundation Plan", viewType: "floor_plan", crop: { min: at(-12, -13), max: at(49, 35) }, props: { ...show, hiddenElementIds: above.filter((id) => id !== ids.partition), discipline: "structure", level: "Level 1", scale: 48, detailLevel: "medium" } } as Command,
     { type: "create_tag_style", styleId: "tag-s617-mark", name: "Footing mark, plain", lines: ["{mark}"], textSizeMm: 1.9, leader: false, box: "none", appliesTo: [] } as Command,
@@ -179,7 +179,7 @@ export function showcaseFoundationLayoutSheet(): readonly Command[] {
     { type: "create_view", viewId: V.concrete, name: "House Foundation Concrete", viewType: "schedule", props: { discipline: "structure", scheduleV2: { ...CONCRETE_QUANTITY_SUMMARY, filters: [...CONCRETE_QUANTITY_SUMMARY.filters, only] } } } as Command,
     { type: "create_view", viewId: V.checks, name: "House Footing Checks", viewType: "schedule", props: { discipline: "structure", scheduleV2: { ...FOOTING_CHECK_SCHEDULE, name: "HOUSE FOOTING CHECKS", filters: [only] } } } as Command,
     { type: "create_view", viewId: V.stemChecks, name: "House Stem Wall Checks", viewType: "schedule", props: { discipline: "structure", scheduleV2: { ...STEM_WALL_CHECK_SCHEDULE, name: "HOUSE STEM WALL CHECKS", filters: [only, { path: "struct.foundation_governs", op: "present" }] } } } as Command,
-    { type: "create_sheet", sheetId: FOUNDATION_LAYOUT_SHEET, number: "S-624", name: "HOUSE FOUNDATION LAYOUT", discipline: "structure", group: "Structural", sortOrder: 367.998046875 },
+    { type: "create_sheet", sheetId: FOUNDATION_LAYOUT_SHEET, number: "S-629", name: "HOUSE FOUNDATION LAYOUT", discipline: "structure", group: "Structural", sortOrder: 367.998046875 },
     vp("plan", V.plan, 215, 185), vp("section", V.section, 185, 440), vp("3d", V.threeD, 540, 450), vp("footings", V.footings, 515, 95), vp("concrete", V.concrete, 503, 230), vp("checks", V.checks, 678, 270), vp("stem-checks", V.stemChecks, 745, 400),
     {
       type: "create_text_note", itemId: "note-s617-basis", ownerId: FOUNDATION_LAYOUT_SHEET, at: { x: 620, y: 24 }, width: 160, textSize: 2.1,

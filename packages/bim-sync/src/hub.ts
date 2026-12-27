@@ -10,6 +10,7 @@ import {
   KINDS_ADDON_OWNED_FEATURE,
   lowerForOlderPeer,
   lowerPipeJointForOlderPeer,
+  lowerWalkBehindForOlderPeer,
   partTypeProtocolFeatures,
   PIPES_ADDON_PRODUCTS_FEATURE,
   serverOnlyCommandRefusal,
@@ -28,6 +29,7 @@ import {
   type PlayLeftOut,
   type Revision,
   timedWork,
+  writeModelSettings,
 } from "@permitzip/bim-kernel";
 import { activePackSet, modelPackSet, modelStatePackSet, withPackSet, type PackSet } from "@permitzip/bim-kernel/packs";
 import { agentOnBehalfOf } from "./agent-principal";
@@ -43,7 +45,7 @@ import { actorColor, type ActorRef, type ScheduleServerMessage } from "./schedul
 import { ScheduleSubscriptions, type ScheduleMetrics } from "./schedules/subscriptions";
 import type { Sequencer } from "./sequencer";
 import { StaleLeaseError, type CommitOutcome } from "./store";
-import { BRANCHES_DISCARD_CHANGES_FEATURE, BRANCHES_MERGE_INTO_FEATURE, BRANCHES_SESSIONS_FEATURE, BRANCHES_STATE_BROADCAST_FEATURE, BRANCHES_UNAVAILABLE, HISTORY_REVISION_READS_FEATURE, HISTORY_UNDO_READS_FEATURE, isBranchClientMessage } from "./branches/protocol";
+import { BRANCHES_DISCARD_CHANGES_FEATURE, BRANCHES_MERGE_INTO_FEATURE, MERGE_SELECTION_FEATURE, BRANCHES_SESSIONS_FEATURE, BRANCHES_STATE_BROADCAST_FEATURE, BRANCHES_UNAVAILABLE, HISTORY_REVISION_READS_FEATURE, HISTORY_UNDO_READS_FEATURE, isBranchClientMessage } from "./branches/protocol";
 import { BranchRefusal } from "./branches/registry";
 import { answerUndoHistory } from "./branches/undo-history";
 import type { PrincipalLineage } from "./authorization";
@@ -325,7 +327,7 @@ export class SyncHub {
       ASKS_FEATURE,
       ...(options.branches ? [BRANCHES_SESSIONS_FEATURE, HISTORY_REVISION_READS_FEATURE, BRANCHES_STATE_BROADCAST_FEATURE, BRANCHES_DISCARD_CHANGES_FEATURE] : []),
       ...(options.branches?.servesCoverage() ? [HISTORY_COVERAGE_READ_FEATURE] : []),
-      ...(options.branches?.servesMergeInto() ? [BRANCHES_MERGE_INTO_FEATURE] : []),
+      ...(options.branches?.servesMergeInto() ? [BRANCHES_MERGE_INTO_FEATURE, MERGE_SELECTION_FEATURE] : []),
       ...(options.merge ? [MERGE_FEATURE] : []),
       ...(options.quantityDelta ? [QUANTITY_DELTA_FEATURE] : []),
       ...(options.lineages ? options.lineages.features() : []),
@@ -754,7 +756,7 @@ export class SyncHub {
         throw err;
       });
       const why = reply.type === "undo_history_result" ? this.unreadableHistory(conn.id, reply.changesets) : null;
-      this.sendTo(conn, why ? { type: "request_refused", requestId: msg.requestId, reason: why } : reply);
+      this.sendTo(conn, why ? { type: "request_refused", requestId: msg.requestId, reason: why } : this.historyFor(conn.id, reply));
       return;
     }
     if (isBranchClientMessage(msg)) {
@@ -774,7 +776,7 @@ export class SyncHub {
           : reply.type === "branch_base_result"
             ? this.unreadableRecords(conn.id, Object.values(reply.base.elements).filter((el) => el !== null)) // full-scan-ok: bounded to the ids asked for
             : null;
-      this.sendTo(conn, why ? { type: "request_refused", requestId: msg.requestId, reason: why } : reply);
+      this.sendTo(conn, why ? { type: "request_refused", requestId: msg.requestId, reason: why } : this.historyFor(conn.id, reply));
       return;
     }
     if (isLineageClientMessage(msg)) {
@@ -960,11 +962,12 @@ export class SyncHub {
         const prev = this.interests.get(conn.id);
         this.interests.set(conn.id, msg.interest);
         const added = prev ? addedInterest(prev, msg.interest) : null;
-        if (!added) return; // narrowing (or from the whole model): the client drops what it no longer needs
+        if (!added) return this.asks.refreshDrawings(conn.id); // The client already dropped what it no longer needs.
         const head = await this.sequencer.head();
         if (this.interests.get(conn.id) !== msg.interest || !this.principals.has(conn.id)) return;
         if (head.revision < this.observedHead || this.visibleRevision(conn.id, head.revision) < head.revision) {
           await this.sendWelcome(conn, performance.now());
+          if (this.interests.get(conn.id) === msg.interest) this.asks.refreshDrawings(conn.id);
           return;
         }
         const slice = this.lowerModelFor(conn.id, sliceModel(head, added));
@@ -977,6 +980,7 @@ export class SyncHub {
           elements: elementValues(slice.elements),
           connections: slice.connections,
         });
+        this.asks.refreshDrawings(conn.id);
         return;
       }
       case "presence": {
@@ -1013,9 +1017,8 @@ export class SyncHub {
         const run = this.assistantRun(conn.id, principal);
         if (!run) this.sendTo(conn, { type: "request_refused", requestId: msg.requestId, reason: "Only a person's own assistant can hear what they ask for." });
         else {
-          this.asks.handle(conn.id, run.id, run.hearer, msg, (answer) => this.sendTo(conn, answer));
-          const actor = principal.canonicalActor ?? this.actors.get(conn.id);
-          if (msg.type === "ask_report" && msg.id && msg.command && actor && principal.canWrite && this.asks.wants(run.hearer, msg.id)) this.asks.propose(msg.id, msg.command, actor);
+          const editor = principal.canWrite ? principal.canonicalActor ?? this.actors.get(conn.id) : undefined;
+          this.asks.handle(conn.id, run.id, run.hearer, msg, (answer) => this.sendTo(conn, answer), editor);
         }
         return;
       }
@@ -1051,9 +1054,13 @@ export class SyncHub {
     const peer = this.peers.get(connectionId);
     const readsBorders = peerHas(peer, PROTOCOL_FEATURES.documentsTitleBlockBorders);
     const unread = (def: PartTypeDefinition): string | null => (partTypeProtocolFeatures(def).some((f) => !peerHas(peer, f)) ? `This model has a part type (${def.typeName}) that this version of the app can't read. Reload the page to update the app, then open the model again` : null);
+    const readsFixedUnits = peerHas(peer, PROTOCOL_FEATURES.annotationDimensionFixedUnits);
     const readsCount = peerHas(peer, PROTOCOL_FEATURES.scheduleAutoCount);
     const readsLists = peerHas(peer, PROTOCOL_FEATURES.schedulesListFilters);
     for (const el of elements) {
+      if (!readsFixedUnits && el.kind === "drawing_item" && !el.deleted && el.dim?.style?.fixedUnits !== undefined) {
+        return "This model has a dimension that keeps its own units. Reload the page to update the app, then open the model again";
+      }
       if (!readsCount && el.kind === "view" && !el.deleted && el.props?.scheduleV2?.showAutoCount !== undefined) {
         return "This model sets the automatic Count column on a schedule. Reload the page to update the app, then open the model again";
       }
@@ -1149,10 +1156,13 @@ export class SyncHub {
     const principal = this.principals.get(conn.id);
     const protocol = this.wantsSavedSnapshot(conn)
       ? { ...this.protocol, features: [...this.protocol.features, PROTOCOL_FEATURES.savedSnapshotReceipts] } : this.protocol;
-    const data = timedWork("write a whole model", records, () => JSON.stringify({ type: "welcome", model, ...(interest ? { interest } : {}), durableRevision, protocol,
+    const welcome = { type: "welcome", model, ...(interest ? { interest } : {}), durableRevision, protocol,
       ...(principal?.canonicalActor ? { actor: principal.canonicalActor } : {}),
       ...visibleAccess(principal, this.peers.get(conn.id)),
-      ...(branch ? { branch } : {}) } satisfies ServerMessage));
+      ...(branch ? { branch } : {}) } satisfies ServerMessage;
+    const data = timedWork("write a whole model", records, () => JSON.stringify({
+      ...welcome, model: { ...model, settings: writeModelSettings(model.settings) },
+    }));
     const sent = performance.now();
     let sentLength = data.length;
     if (data.length > WELCOME_PART_CHARS && peerHas(this.peers.get(conn.id), PROTOCOL_FEATURES.welcomeParts)) {
@@ -1384,6 +1394,25 @@ export class SyncHub {
     }
   }
 
+  /** History returns whole records. Match the walk profile seen on join and live,
+   * without changing the stored history or the commands used for replay. */
+  private historyFor(connectionId: string, reply: ServerMessage): ServerMessage {
+    if (peerHas(this.peers.get(connectionId), PROTOCOL_FEATURES.viewsWalkBehind)) return reply;
+    const lower = lowerWalkBehindForOlderPeer;
+    const records = (elements: BranchBase["elements"]) => Object.fromEntries(
+      Object.entries(elements).map(([id, el]) => [id, el && lower(el)]),
+    );
+    if (reply.type === "state_at_result") return { ...reply, elements: records(reply.elements) };
+    if (reply.type === "branch_base_result") return { ...reply, base: { ...reply.base, elements: records(reply.base.elements) } };
+    if (reply.type !== "undo_history_result") return reply;
+    const changesets = reply.changesets.map((cs) => ({
+      ...cs,
+      elements: cs.elements.map(lower),
+      ...(cs.before ? { before: records(cs.before) } : {}),
+    }));
+    return { ...reply, changesets };
+  }
+
   /** Why this connection can't be sent these whole changesets (an `undo_history` answer), records and before-images both, or null. */
   private unreadableHistory(connectionId: string, changesets: readonly Changeset[]): string | null {
     for (const cs of changesets) {
@@ -1447,18 +1476,21 @@ export class SyncHub {
    * How one record is lowered for this connection, or null when it gets
    * records as stored: add-on kinds into their stored form (A9) and, for a
    * peer without `pipes:addon_products`, a pipe fitting's joint kept by end
-   * type back to its stored joint name (P10).
+   * type back to its stored joint name (P10). A page before the saved walk camera
+   * preference reads the body without startBehind; the authoritative record is untouched.
    */
   private olderPeerLowering(connectionId: string): { readonly set: PackSet; readonly lower: (el: BimElement) => BimElement } | null {
     const set = (this.modelId ? modelPackSet(this.modelId) : null) ?? activePackSet();
     const table = this.olderPeerTable(connectionId, set);
     const pipes = !peerHas(this.peers.get(connectionId), PIPES_ADDON_PRODUCTS_FEATURE);
-    if (!table && !pipes) return null;
+    const behind = !peerHas(this.peers.get(connectionId), PROTOCOL_FEATURES.viewsWalkBehind);
+    if (!table && !pipes && !behind) return null;
     return {
       set,
       lower: (el) => {
         const kinds = table ? lowerForOlderPeer(el, table) : el;
-        return pipes ? lowerPipeJointForOlderPeer(kinds) : kinds;
+        const joints = pipes ? lowerPipeJointForOlderPeer(kinds) : kinds;
+        return behind ? lowerWalkBehindForOlderPeer(joints) : joints;
       },
     };
   }

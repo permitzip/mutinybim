@@ -93,6 +93,18 @@ describe("a pad that isn't rigid", () => {
     expect(Number(/Mu = ([\d,]+)/.exec(item(c, "c:along_top")!.words)![1]!.replace(/,/g, "")) / ((-1.4 * Math.min(...runs.map((r) => r.hog.moment))) / 12)).toBeCloseTo(1, 3);
     expect(c.bearingPsf!).toBeGreaterThan(at(1).bearingPsf!);
   });
+  it("applies the factored resistance to the peak spring pressure for single and shared pads", () => {
+    const bearingStrength = { nominalPsf: 2200, phi: 0.5, source: "Synthetic" };
+    const single = run({ columns: [pad("c", 0, 96, 10)] }, { bearingStrength, subgrade: { pci: 200, source: "Synthetic" }, loads: { c: { dead: 40000 } } }).checks[0]!;
+    const shared = run(two(144, 18), { ...bars, loads, bearingStrength, subgrade: { pci: 150, source: "Synthetic" } }).checks[0]!;
+    // Only D acts. The peak under 1.4D must be 1.4 times that under D,
+    // including the weight and the extra demand from bending on the soil.
+    for (const c of [single, shared]) {
+      const factored = item(c, "bearing_strength")!;
+      expect(factored.status).toBe("over");
+      expect(factored.ratio! * 1100 / 1.4).toBeCloseTo(item(c, "bearing")!.ratio! * 2000, 4);
+    }
+  });
   it("raises a thin single pad's pressure under its column", () => {
     const thin = (pci: number) => run({ columns: [pad("c", 0, 96, 10)] }, { subgrade: { pci, source: "Synthetic" }, loads: { c: { dead: 40000 } } }).checks[0]!;
     expect(thin(1).bearingPsf).toBe(Math.round(40000 / 64 + 125));
