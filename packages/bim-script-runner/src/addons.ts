@@ -8,7 +8,7 @@
  *
  * It carries the first-party trades (`@permitzip/bim-first-party`) plus the
  * opt-in add-ons the build lists (`opt-in.ts`, #447). An opt-in add-on's code
- * loads only when a run pins it.
+ * loads only when a run pins it, or when the build asks for the lookup catalog.
  */
 import { FIRST_PARTY_ADDONS, registerCuratedVisualAssets } from "@permitzip/bim-first-party";
 import type { Pack, PackSet } from "@permitzip/bim-kernel/packs";
