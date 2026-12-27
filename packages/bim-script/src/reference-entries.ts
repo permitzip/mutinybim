@@ -6550,10 +6550,10 @@ export default defineScript({
   },
   {
     name: "civil.plant",
-    summary: "Places a built-in planting part: royal, sabal (cabbage), foxtail or Medjool date palm (trunkHeight, frondLength), clipped hedge (length, width, plantHeight), clumping ornamental grass or tropical broadleaf shrub (plantHeight). True-size plan symbol; on grade or onSlab. Example landscape-amenity-deck.",
+    summary: "Places a built-in planting part: royal, sabal (cabbage), foxtail or Medjool date palm (trunkHeight, frondLength), clipped hedge (length, width, plantHeight), clumping ornamental grass or tropical broadleaf shrub (plantHeight). True-size plan symbol; on grade or onSlab. A Realistic view covers anything that wears a Civil foliage material with leaves, your own part types and glTF files (`extras.finish`) too: draw the crown in civil.foliage_deciduous, _evergreen, _shrub, _palm, _olive or _tropical, and a long upright body in it gets bark and branches. Example landscape-amenity-deck.",
     signature: "plant(ctx: ScriptContext, spec: CivilPlantSpec): PlacedPart",
     example: layout(`    const palm = civil.plant(ctx, { species: "royal_palm", level: "L1", at: { x: units.ft(0), y: units.ft(0) }, trunkHeight: units.ft(20) });\n    civil.plant(ctx, { species: "clipped_hedge", level: "L1", at: { x: units.ft(12), y: units.ft(0) }, length: units.ft(10), plantHeight: units.ft(3) });\n    ctx.report("Planting", { palm: palm.id });`),
-    topics: ["civil", "landscape", "planting", "palm", "royal palm", "sabal", "cabbage palm", "foxtail", "date palm", "medjool", "shrub", "hedge", "ornamental grass", "tropical", "tree"],
+    topics: ["civil", "landscape", "planting", "palm", "royal palm", "sabal", "cabbage palm", "foxtail", "date palm", "medjool", "shrub", "hedge", "ornamental grass", "tropical", "tree", "own species", "realistic", "leaves"],
   },
   {
     name: "civil.plantingLayout",

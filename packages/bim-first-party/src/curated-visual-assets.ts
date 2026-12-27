@@ -216,6 +216,7 @@ const MAT_BARK_HARDWOOD: GlbPbrMaterial = {
   baseColorFactor: hexToLinearRgba("#5c4330"),
   metallicFactor: 0,
   roughnessFactor: 0.92,
+  finish: "civil.tree_bark",
 };
 
 const MAT_BARK_PALM: GlbPbrMaterial = {
@@ -230,6 +231,7 @@ const MAT_FOLIAGE_DECIDUOUS_DEEP: GlbPbrMaterial = {
   baseColorFactor: hexToLinearRgba("#356632"),
   metallicFactor: 0,
   roughnessFactor: 0.86,
+  finish: "civil.foliage_deciduous",
 };
 
 const MAT_FOLIAGE_DECIDUOUS_SUN: GlbPbrMaterial = {
@@ -237,6 +239,7 @@ const MAT_FOLIAGE_DECIDUOUS_SUN: GlbPbrMaterial = {
   baseColorFactor: hexToLinearRgba("#518742"),
   metallicFactor: 0,
   roughnessFactor: 0.82,
+  finish: "civil.foliage_deciduous",
 };
 
 const MAT_FOLIAGE_PALM_DEEP: GlbPbrMaterial = {
@@ -244,6 +247,7 @@ const MAT_FOLIAGE_PALM_DEEP: GlbPbrMaterial = {
   baseColorFactor: hexToLinearRgba("#2f6e37"),
   metallicFactor: 0,
   roughnessFactor: 0.78,
+  finish: "civil.foliage_palm",
 };
 
 const MAT_FOLIAGE_PALM_LIGHT: GlbPbrMaterial = {
@@ -251,6 +255,7 @@ const MAT_FOLIAGE_PALM_LIGHT: GlbPbrMaterial = {
   baseColorFactor: hexToLinearRgba("#4d8c46"),
   metallicFactor: 0,
   roughnessFactor: 0.74,
+  finish: "civil.foliage_palm",
 };
 
 const MAT_FOLIAGE_EVERGREEN_DEEP: GlbPbrMaterial = {
@@ -258,6 +263,7 @@ const MAT_FOLIAGE_EVERGREEN_DEEP: GlbPbrMaterial = {
   baseColorFactor: hexToLinearRgba("#204930"),
   metallicFactor: 0,
   roughnessFactor: 0.88,
+  finish: "civil.foliage_evergreen",
 };
 
 const MAT_FOLIAGE_EVERGREEN_PINE: GlbPbrMaterial = {
@@ -265,6 +271,7 @@ const MAT_FOLIAGE_EVERGREEN_PINE: GlbPbrMaterial = {
   baseColorFactor: hexToLinearRgba("#306142"),
   metallicFactor: 0,
   roughnessFactor: 0.85,
+  finish: "civil.foliage_evergreen",
 };
 
 const MAT_FOLIAGE_WINTER_PINE: GlbPbrMaterial = {
@@ -272,6 +279,7 @@ const MAT_FOLIAGE_WINTER_PINE: GlbPbrMaterial = {
   baseColorFactor: hexToLinearRgba("#36473c"),
   metallicFactor: 0,
   roughnessFactor: 0.95,
+  finish: "civil.foliage_evergreen",
 };
 
 const MAT_SNOW_ON_BOUGHS: GlbPbrMaterial = {
@@ -279,6 +287,7 @@ const MAT_SNOW_ON_BOUGHS: GlbPbrMaterial = {
   baseColorFactor: hexToLinearRgba("#cdd8e3"),
   metallicFactor: 0,
   roughnessFactor: 0.9,
+  finish: "civil.foliage_evergreen_snow",
 };
 
 function buildGlbDataUri(assetName: string, populate: (m: ProceduralMeshBuilder) => void): string {
@@ -1474,7 +1483,7 @@ export const CURATED_VISUAL_ASSETS: readonly VisualAssetDef[] = [
       tags: ["civil", "site", "landscape", "pine", "spruce", "evergreen", "conifer", "snow", "winter", "vegetation"],
       boundsMm: { widthMm: 4500, depthMm: 4500, heightMm: 8600 },
       previewColor: "#26352b",
-      materialIds: ["civil.foliage_evergreen", "civil.tree_bark"],
+      materialIds: ["civil.foliage_evergreen", "civil.foliage_evergreen_snow", "civil.tree_bark"],
       featured: false,
     },
     buildSnowyPineUri,
