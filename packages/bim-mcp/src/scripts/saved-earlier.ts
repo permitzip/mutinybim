@@ -8,8 +8,9 @@ import type { ToolResult } from "../host";
  * The answer to an apply whose save is already in the model's history, or null.
  *
  * The ledger that answers a repeated apply lives in memory. After a restart the
- * same call runs again, and is refused because the model now holds its own
- * change. That refusal says nothing changed, which leads people to save twice.
+ * same call would run again, for as long as the first one took, and then be
+ * refused because the model now holds its own change. That refusal says nothing
+ * changed, which leads people to save twice.
  */
 export async function savedEarlier(session: AgentSession, saveKey: string, baseRevision: number): Promise<ToolResult | null> {
   if (session.revision() <= baseRevision || typeof session.undoHistory !== "function") return null;

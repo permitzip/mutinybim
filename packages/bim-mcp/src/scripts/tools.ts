@@ -3265,19 +3265,28 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         : canReplayLanding(helpers, extra, validateBranchModelArgs({ ...args, model_id: modelId }), access),
     });
   }
-  const applyOnce = (args: { project_id: string; model_id: string; branch?: string; base_revision: number }, extra: unknown, work: () => Promise<ToolResult>) => onceThrough("apply", args, extra, async () => {
-    const result = await work();
+  /** What an earlier try of the apply now running saved, read from the model's own history. */
+  async function savedByEarlierTry(args: { project_id: string; model_id: string; branch?: string; base_revision: number }, extra: unknown): Promise<ToolResult | null> {
     const saveKey = applySaveKey();
-    if (saveKey === undefined || isSavedToolResult(result) || wasDeclined(result)) return result;
+    if (saveKey === undefined) return null;
     try {
       return await helpers.withModel(extra, validateBranchModelArgs(args), async (session) => {
         const earlier = await savedEarlier(session, saveKey, args.base_revision);
         return earlier && withLandedOn(earlier, { head: session.model(), branchRef: session.branch?.() ?? null });
-      }) ?? result;
+      });
     } catch (err) {
       console.warn("[mcp:bim_apply_output] looking for an earlier save of this apply failed", err);
-      return result;
+      return null;
     }
+  }
+  const applyOnce = (args: { project_id: string; model_id: string; branch?: string; base_revision: number }, extra: unknown, work: () => Promise<ToolResult>) => onceThrough("apply", args, extra, async () => {
+    // Look before running: after a restart, running and checking the script again would only find that it had saved.
+    const before = await savedByEarlierTry(args, extra);
+    if (before) return before;
+    const result = await work();
+    if (isSavedToolResult(result) || wasDeclined(result)) return result;
+    // The save can also land while this try runs.
+    return await savedByEarlierTry(args, extra) ?? result;
   });
   const pendingWritebacks = new Map<string, Promise<void>>();
   const target = { project_id: (options.schemas ?? PROJECT_SCHEMAS).scripts.project_id, model_id: MODEL_ID };
