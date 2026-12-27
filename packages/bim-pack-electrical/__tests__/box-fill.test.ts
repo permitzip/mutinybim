@@ -122,6 +122,25 @@ describe("never passes a box it doesn't know enough about", () => {
     expect(fill({ ...known, terminal_blocks: [{ label: "TB-1" }] }).status).toBe("unverified");
   });
 
+  it("shows a part it couldn't size as unknown, not 0, and an empty list as 0", () => {
+    // A sized duplex (2 x 2.25 = 4.5 in³) and a dimmer with no wire size: the devices' total isn't known.
+    const mixed = run({ box_volume_in3: 100, ...known, devices: [{ label: "Duplex", largest_conductor: "12", gangs: 1 }, { label: "Dimmer", gangs: 1 }] });
+    expect(value(mixed, "devices_in3")).toBeNull();
+    expect(value(mixed, "required_in3")).toBeNull();
+    expect((mixed.detail as BoxFillResult).unknownParts).toEqual(["devices"]);
+    // Only the dimmer: still unknown, never 0.
+    expect(value(run({ box_volume_in3: 100, ...known, devices: [{ label: "Dimmer", gangs: 1 }] }), "devices_in3")).toBeNull();
+    // A terminal block under 2020, which has no rule for it: unknown, though its wire size is given.
+    const r2020 = run({ box_volume_in3: 100, ...known, terminal_blocks: [{ label: "TB-1", largest_conductor: "14" }] }, "2020");
+    expect(value(r2020, "terminal_blocks_in3")).toBeNull();
+    // Clamps with no conductor anywhere to size them by.
+    expect(value(run({ box_volume_in3: 100, ...EMPTY, internal_clamps: 1 }), "clamps_in3")).toBeNull();
+    // Stated and empty, the parts are 0; the sized parts keep their volumes.
+    const plain = run({ box_volume_in3: 100, ...known });
+    expect([value(plain, "devices_in3"), value(plain, "terminal_blocks_in3"), value(plain, "conductors_in3")]).toEqual([0, 0, 4.5]);
+    expect((plain.detail as BoxFillResult).unknownParts).toEqual([]);
+  });
+
   it("an empty box, or clamps with no wire to size them by", () => {
     expect(fill({}).status).toBe("unverified");
     expect(fill({ internal_clamps: 1 }).status).toBe("unverified");

@@ -101,6 +101,8 @@ export interface BoxFillResult {
   readonly utilization: number | null;
   readonly missing: readonly string[];
   readonly unsupported: readonly string[];
+  /** Parts holding something that couldn't be given a volume: their total isn't known, even where some of it was counted. */
+  readonly unknownParts: readonly BoxFillPart[];
 }
 
 const PARTS: readonly { readonly part: BoxFillPart; readonly label: string; readonly clause: NecClause; readonly fields: readonly (keyof BoxFillInput)[] }[] = [
@@ -119,6 +121,7 @@ export function boxFill(nec: NecEdition, input: BoxFillInput): BoxFillResult {
   const missing: string[] = [];
   const unsupported: string[] = [];
   const contributions: BoxFillContribution[] = [];
+  const unknown = new Set<BoxFillPart>();
 
   const sized = (raw: string, where: string): BoxFillSize | null => {
     const size = boxFillSize(raw);
@@ -150,7 +153,10 @@ export function boxFill(nec: NecEdition, input: BoxFillInput): BoxFillResult {
   }
   const byLargest = (part: BoxFillPart, clause: NecClause, label: string): void => {
     if (largest) add(part, clause, `${label}, by the largest conductor in the box (${largest} AWG)`, largest, 1);
-    else missing.push(`a conductor to size the ${label} by`);
+    else {
+      missing.push(`a conductor to size the ${label} by`);
+      unknown.add(part);
+    }
   };
   if (input.internal_clamps) byLargest("clamps", "box_fill_clamp", "internal clamps");
   if (input.luminaire_studs) byLargest("support_fittings", "box_fill_support", "luminaire studs");
@@ -170,6 +176,11 @@ export function boxFill(nec: NecEdition, input: BoxFillInput): BoxFillResult {
     for (const b of blocks) if (b.size) add("terminal_blocks", "box_fill_terminal_block", `${b.label}, by its largest conductor (${b.size} AWG)`, b.size, 1);
   }
   if (input.conductors?.length === 0 && input.equipment_grounds?.length === 0) missing.push("at least one conductor");
+  // A row with no size, or a size 314.16 doesn't cover, leaves its part's volume unknown, not zero.
+  if (conductors.some((c) => !c.size)) unknown.add("conductors");
+  if (grounds.some((g) => !g.size)) unknown.add("equipment_grounds");
+  if (devices.some((d) => !d.size)) unknown.add("devices");
+  if (blocks.length && (nec.edition === "2020" || blocks.some((b) => !b.size))) unknown.add("terminal_blocks");
 
   const countedIn3 = contributions.reduce((sum, c) => sum + c.volumeIn3, 0);
   const availableIn3 = input.box_volume_in3 ?? null;
@@ -185,6 +196,7 @@ export function boxFill(nec: NecEdition, input: BoxFillInput): BoxFillResult {
     utilization: requiredIn3 === null || availableIn3 === null ? null : requiredIn3 / availableIn3,
     missing,
     unsupported,
+    unknownParts: PARTS.map((p) => p.part).filter((p) => unknown.has(p)),
   };
 }
 
@@ -199,7 +211,7 @@ export function boxFillOutput(nec: NecEdition, input: BoxFillInput): CalcOutput<
   const values: CalcValue[] = PARTS.map(({ part, label, clause, fields }) => {
     const rows = r.contributions.filter((c) => c.part === part);
     const stated = fields.every((f) => input[f] !== undefined);
-    return { key: `${part}_in3`, label, value: stated || rows.length ? round(rows.reduce((sum, c) => sum + c.volumeIn3, 0), 4) : null, unit: "in3" as const, cite: [necCite(nec, clause), table] };
+    return { key: `${part}_in3`, label, value: r.unknownParts.includes(part) ? null : stated || rows.length ? round(rows.reduce((sum, c) => sum + c.volumeIn3, 0), 4) : null, unit: "in3" as const, cite: [necCite(nec, clause), table] };
   });
   values.push(
     { key: "required_in3", label: "Volume required", value: r.requiredIn3 === null ? null : round(r.requiredIn3, 4), unit: "in3", cite: [rule, table] },

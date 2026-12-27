@@ -226,7 +226,7 @@ export const conduitFillCalc = defineCalc({
 
 export const boxFillCalc = defineCalc({
   id: "nec.box_fill",
-  version: "1.0.0",
+  version: "1.1.0",
   domain: "electrical",
   title: "Box fill (NEC 314.16)",
   summary:
