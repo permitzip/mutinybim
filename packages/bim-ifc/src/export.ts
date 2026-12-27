@@ -144,7 +144,7 @@ import {
 } from "./alignment-export";
 import { facilityLevelWriter, inferFacility, writeFacilityRoot, type IfcFacilityExportSpec } from "./facility-tree";
 import { sortGridAxes } from "./grid-axes";
-import { derivedIfcGuid, ifcGuidToUuid, isIfcGuid, isUuid, projectNamespace, relationshipIfcGuid, uuidToIfcGuid, uuidV5 } from "./guid";
+import { derivedIfcGuid, ifcGuidToUuid, importedIfcGlobalId, isUuid, projectNamespace, relationshipIfcGuid, uuidToIfcGuid, uuidV5 } from "./guid";
 import { PROXY, primaryClass, resolveIfcClass, type ResolvedIfcClass } from "./mapping";
 import { putFittingMake } from "./fitting-params";
 import { putParameterKey } from "./parameter-keys";
@@ -581,14 +581,8 @@ function namedElementType(els: ModelState["elements"], el: BimElement): Extract<
   return type?.kind === "element_type" ? type : null;
 }
 
-/** The GlobalId an element was imported with (`provenance.ifcGlobalId`; levels: their storey's). */
-function importedGlobalId(el: BimElement): string | null {
-  const prov: unknown = Reflect.get(el, "provenance");
-  const fromProv: unknown = typeof prov === "object" && prov !== null ? Reflect.get(prov, "ifcGlobalId") : undefined;
-  if (isIfcGuid(fromProv)) return fromProv;
-  if (el.kind === "level" && isIfcGuid(el.source?.storeyId)) return el.source.storeyId;
-  return null;
-}
+/** The GlobalId an element was imported with (`provenance.ifcGlobalId`; levels: their storey's): the kernel's rule, shared with the BCF import preview. */
+const importedGlobalId = (el: BimElement): string | null => importedIfcGlobalId(el);
 
 /** What a record is called in a message: its kind in words and, when it has one, its mark, name, label or number. */
 function recordWords(el: { readonly kind: string }): string {

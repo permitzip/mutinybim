@@ -4066,6 +4066,37 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(String(report?.find((r) => r.label === "BCF file")?.value)).toMatch(/no questions yet/);
   }, 120_000);
 
+  it("bcf-import reads the coordination tool's second file into Showcase: a reply on G-981's question and RFI-104, a new question on D105 naming the GlobalId it lacks, and what it leaves out, with why", async () => {
+    const start = freshShowcase();
+    const { model, report } = await runExample(KIT_EXAMPLE_SOURCES["bcf-import"] ?? "", { repoRoot: REPO_ROOT, start });
+    const file = report?.find((r) => r.label === "BCF file")?.value as { version: string; project: string; topics: number; problems: string[] };
+    expect(file).toMatchObject({ version: "3.0", project: "same", topics: 4 });
+    expect(file.problems.join(" ")).toContain('Entry "../readme.txt" was not read');
+    const topics = report?.find((r) => r.label === "BCF topics")?.value as { topic: string; question: string; action: string; why: string; newComments: number; subjects: string[]; unmatchedGlobalIds: string[]; differences: string[] }[];
+    const byTitle = (t: string) => topics.find((x) => x.topic.startsWith(t))!;
+    expect(byTitle("Closer bracket").question).toMatch(/^Q-\d+ \(by stored topic GUID\)$/);
+    expect(byTitle("Closer bracket")).toMatchObject({ action: "reply", newComments: 1, subjects: [], unmatchedGlobalIds: [] });
+    expect(byTitle("Closer bracket").differences.join(" ")).toContain("The file says Closed");
+    expect(byTitle("RFI-104")).toMatchObject({ question: "RFI-104 (by export topic GUID)", action: "reply", newComments: 1 });
+    expect(byTitle("Sprinkler main")).toMatchObject({ question: "new", action: "create", subjects: ["d-105"], unmatchedGlobalIds: ["0ConsultantDuct0000002"] });
+    expect(byTitle("Duct only")).toMatchObject({ action: "refused", unmatchedGlobalIds: ["0ConsultantDuct0000003"] });
+    const applied = report?.find((r) => r.label === "BCF import")?.value as { created: string[]; replies: number; left: { why: string }[] };
+    expect(applied).toMatchObject({ replies: 3 });
+    expect(applied.created).toHaveLength(1);
+    // Applied: one new question on D105, keeping the topic GUID and naming the duct; the old questions keep their text and status.
+    const fresh = Object.values(model.elements).filter((e) => e.kind === "question" && !start.elements[e.id]);
+    expect(fresh).toHaveLength(1);
+    expect(fresh[0]).toMatchObject({ anchor: { elementIds: ["d-105"] }, externalRefs: [{ provider: "bcf-topic", ref: "c4e2a8b6-1d3f-4e5a-8b7c-9d0e1f2a3b4c" }] });
+    expect(String((fresh[0] as { text: string }).text)).toContain("0ConsultantDuct0000002");
+    for (const id of ["q-g981-bcf-closer", "q-a103-d104-width"]) {
+      expect((model.elements[id] as { status: string; text: string }).status).toBe((start.elements[id] as { status: string }).status);
+      expect((model.elements[id] as { text: string }).text).toBe((start.elements[id] as { text: string }).text);
+    }
+    // Run again on the result: nothing new.
+    const again = await runExample(KIT_EXAMPLE_SOURCES["bcf-import"] ?? "", { repoRoot: REPO_ROOT, start: model });
+    expect(String(again.report?.find((r) => r.label === "BCF import")?.value)).toContain("Nothing in this file is new");
+  }, 300_000);
+
   it("layout-points writes Showcase's Level 1 grid intersections and sleeves as a CSV point file in site coordinates", async () => {
     const { exported, report } = await runExample(KIT_EXAMPLE_SOURCES["layout-points"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
     const [file] = exported ?? [];
