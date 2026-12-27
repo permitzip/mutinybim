@@ -38,6 +38,9 @@ export interface WebModels extends Pick<ModelStore,
 >, NotePublicationModels {
   /** A custom model authority may omit hosted branch review. */
   mergesFor?: ModelStore["mergesFor"];
+  /** Facts about a model without handing over all of it. Absent: they are read from its head. */
+  summaryOf?: ModelStore["summaryOf"];
+  revisionOf?: ModelStore["revisionOf"];
   hubFor(baseModelId: string, requested: string | null): Promise<WebModelHub | null>;
   /** The hub people may be on now, without opening one. Absent, or null: a meeting there isn't told how an approval ended. */
   openHub?(modelId: string): Promise<Pick<SyncHub, "approvalAnswered"> | null>;
