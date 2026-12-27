@@ -2078,6 +2078,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["ifc", "export ifc", "ifc 4.3", "ifc4x3", "openbim", "revit", "navisworks", "coordination", "skipped", "left out", "download"],
   },
   {
+    name: "ifc-record-evidence",
+    title: "Check records made it into an IFC file",
+    builds: "Export the saved model as IFC 4.3 and get, for a wall, a grid line and a sheet, each one's GlobalId in the file or why it has none, in metadata.record_evidence.",
+    topics: ["ifc", "export ifc", "record evidence", "recordEvidenceIds", "globalid", "ifc globalid", "which records exported", "coordination"],
+  },
+  {
     name: "fixture-symbols",
     title: "Plumbing fixtures and lockers on a staff room plan",
     builds: "Recognise a double sink, lavatory, WC, shower and floor drain from calibrated vectors. Connect five fixtures to a sanitary branch and report six lockers separately.",
@@ -2585,8 +2591,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "facade-bracket-placement",
     title: "Eave bracket row bearing on a facade",
-    builds: "A building turned 0.4 degrees off the grid and an eave bracket row placed free (no host) against its facade's outside face. The coordination check reads a part whose body touches the outside face of a wall, within tolerance_in, as held up by the wall: not outside the building, not floating, no soft clash. The same row 300 mm off the face and a bench in the parking lot are still outside the building.",
-    topics: ["eave bracket", "bracket row", "corbel", "cornice", "pergola", "eyebrow pergola", "ledger", "sunshade", "canopy", "facade", "outside face", "wall-supported", "bears on wall", "free part", "rotated building", "off the grid", "outside-building", "floating-equipment", "placement", "tolerance_in"],
+    builds: "A building turned 0.4 degrees off the grid and an eave bracket row placed free (no host) against its facade's outside face. The coordination check reads a part whose body touches the outside face of a wall, within tolerance_in, as held up by the wall: not outside the building, not floating, no soft clash. A fascia that touches the roof's edge is held up by the roof, and a site light whose type has a `site` parameter set to true belongs outdoors. The same row 300 mm off the face and a bench in the parking lot are still outside the building.",
+    topics: ["site light", "parking light", "downspout", "gutter", "rake trim", "fascia", "end closure", "roof edge", "belongs outdoors", "exterior part", "site parameter", "eave bracket", "bracket row", "corbel", "cornice", "pergola", "eyebrow pergola", "ledger", "sunshade", "canopy", "facade", "outside face", "wall-supported", "bears on wall", "free part", "rotated building", "off the grid", "outside-building", "floating-equipment", "placement", "tolerance_in"],
   },
   {
     name: "open-face-check",

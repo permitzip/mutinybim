@@ -9,10 +9,10 @@ import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { HOLE_RULES, serviceContactsOf } from "@permitzip/bim-pack-structural";
 import { defineScript, runScript, sliceModel, structural, units, type ServiceRouteSuggestions } from "@permitzip/bim-script";
 import { measureIn } from "@permitzip/bim-units";
-import { createShowcaseDemoModel } from "../src/seed/showcase";
-import { SERVICE_COORDINATION_IDS as ids, SERVICE_COORDINATION_SHEET, S627_CLEARANCE_IN } from "../src/seed/showcase-service-coordination";
+import { GUEST_STUDY, guestStudy } from "../testing/showcase";
+import { SERVICE_COORDINATION_GROUP, SERVICE_COORDINATION_IDS as ids, SERVICE_COORDINATION_SHEET, S627_CLEARANCE_IN } from "../src/seed/showcase-service-coordination";
 
-const model = createShowcaseDemoModel("showcase-s627");
+const model = guestStudy("showcase-s627", SERVICE_COORDINATION_GROUP);
 const hosts = [...ids.floors, ids.truss];
 const byRun = (units: "imperial" | "metric" = "imperial") => withModelStatePacks(model, () => serviceContactsOf(model.elements, hosts, units, { clearanceMm: S627_CLEARANCE_IN * 25.4 }));
 
@@ -56,6 +56,8 @@ describe("Showcase S-627: services through wood framing", () => {
     expect(sheetProof(model, SERVICE_COORDINATION_SHEET, { projectName: "Showcase" }).findings.map((f) => f.message)).toEqual([]);
     expect(byRun("metric").contacts.map((c) => c.why).join(" ")).not.toMatch(/\d in\b|"/);
     expect(JSON.stringify(model.elements[ids.floors[1]])).toContain(HOLE_RULES.key);
-    expect(JSON.stringify(playCopy(model).model.elements[ids.floors[1]])).not.toContain(HOLE_RULES.key);
+    const floor = playCopy(model, GUEST_STUDY).model.elements[ids.floors[1]];
+    expect(floor).toBeDefined();
+    expect(JSON.stringify(floor)).not.toContain(HOLE_RULES.key);
   });
 });

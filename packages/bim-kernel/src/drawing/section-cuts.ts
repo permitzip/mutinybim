@@ -15,7 +15,7 @@ import { nextStoryLevel } from "../routing/levels-across";
 import { structureAboveAt } from "../surfaces/surfaces-at";
 import type { BimElement, ModelState, Vec2, ViewElement } from "../types";
 import { ceilingBody, SOFFIT_SKIRT_MM, soffitSkirtBody, type LayerBody } from "./layer-bodies";
-import { projectSolid, sectionProjector, type ProjectedSolid } from "./projection";
+import { atDrawingScale, projectSolid, sectionProjector, type ProjectedSolid } from "./projection";
 import { layerSolid } from "./solids";
 
 /** The cut in drawing order and the strip it sees. Fitting and drawing use the same axes, reach and add-on graphics. */
@@ -31,7 +31,7 @@ export function sectionFrame(stored: CutLine, marginMm: number, model: ModelStat
     maxX: Math.max(...strip.map(q => q.x)) + marginMm,
     maxY: Math.max(...strip.map(q => q.y)) + marginMm,
   };
-  const projector = sectionProjector(cut.start, cut.end, cut.direction, cut.depthMm);
+  const projector = atDrawingScale(sectionProjector(cut.start, cut.end, cut.direction, cut.depthMm), viewScale, detail);
   const elements = model.elements;
   const unitSystem = unitSystemOf(model);
   const registry = activeClassRegistry();
