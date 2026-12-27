@@ -97,7 +97,7 @@ import { PATTERN_DASH, categoryOf, drawDetailItem, inkDrawingLines } from "../an
 import type { SheetRevision } from "../documents";
 import type { RunFitting } from "../routing/types";
 import { resolvePartPlan } from "./part-outline";
-import { PartLabelIndex, drawPartClearancesBatch, drawPartSymbol, drawRunFitting, drawRunSegment, drawsCentreline, isSingleLineRun, partPlanOutline, systemLine, type BatchedClearanceZone, type PartLabelBox, type TextDrawStyle } from "./runs";
+import { PartLabelIndex, drawPartClearancesBatch, drawPartSymbol, drawRunFitting, drawRunSegment, drawsCentreline, isSingleLineRun, partPlanOutline, systemLine, type BatchedClearanceZone, type PartLabelBox, type TextDrawStyle, type UnresolvedPartMark } from "./runs";
 import { partClearances } from "../spatial";
 import { clearanceLabel, type PlacedClearance } from "../part-model/clearance";
 import { importedBodiesEpoch } from "../part-model/bodies";
@@ -1100,6 +1100,17 @@ function drawVectorUnderlays(
   }
 }
 
+function compareCodeUnits(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function sortUnresolvedPartMarks(marks: UnresolvedPartMark[]): UnresolvedPartMark[] {
+  return marks.sort((a, b) =>
+    compareCodeUnits(a.partId, b.partId)
+    || compareCodeUnits(a.viewId ?? "", b.viewId ?? "")
+    || compareCodeUnits(a.text, b.text));
+}
+
 function drawPlan(
   model: ModelState,
   view: ViewElement,
@@ -1110,6 +1121,7 @@ function drawPlan(
   takenPartBoxes: PartLabelIndex,
   planJunctions?: Vec2[],
   assumeTagged?: ReadonlySet<string>,
+  unresolvedMarks?: UnresolvedPartMark[],
 ): number {
   const ceiling = view.viewType === "ceiling_plan";
   const tagsShown = generatedTagsShown(view);
@@ -1169,6 +1181,9 @@ function drawPlan(
     }
     return !wallHost && (el.offsetMm ?? 0) < 2000 && (topZ === undefined || topZ < floor + 2200);
   };
+  const onMarkUnresolved = unresolvedMarks
+    ? (m: UnresolvedPartMark) => { unresolvedMarks.push({ ...m, viewId: view.id }); }
+    : undefined;
   const drawPartList = (list: typeof deferredParts, occlude?: { readonly index: FaceIndex; readonly top: ReadonlyMap<string, number> }): number => {
     const startIdx = list.length > 0 ? p.prims.length : -1;
     const batchedClearances: BatchedClearanceZone[] = [];
@@ -1218,6 +1233,7 @@ function drawPlan(
           resolvedPlan: dp.resolved,
           showMark: showPartMark,
           markFits: (at, text, size, width) => textFits(p, at, text, size, "middle", width),
+          onMarkUnresolved,
           fill: (pts, grey) => {
             for (const piece of clipFillToPainter(p, pts)) {
               p.prims.push({ kind: "fill", points: piece.map(p.toPaper), grey, ...(dp.tone !== "ink" ? { tone: dp.tone } : {}) });
@@ -1252,7 +1268,7 @@ function drawPlan(
   const pushLayered = (list: readonly BimElement[]) => {
     for (const el of list) {
       // Looking down, what is above the cut isn't there: no lines, no mark, and nothing hidden under it.
-      if (!near(el) || (!ceiling && aboveCut?.(el))) continue;
+      if (!near(el) || (!ceiling && aboveCut?.(el)) || runOutsideRange(el, reached, outsideRange)) continue;
       const k = el.kind;
       const bucket = k === "slab" || k === "ceiling" ? 0 : k === "wall" || k === "column" ? 1 : k === "opening" ? 2 : k === "grid" ? 4 : 3;
       layerBuckets[bucket].push(el);
@@ -1296,7 +1312,8 @@ function drawPlan(
     if (leftOutOfDisciplineView(view, el)) continue;
     const look = elementLook(model, view, el);
     if (!look.visible) continue;
-    let excluded = !reached.has(el.id) && outsideRange?.(el) === true;
+    // Runs passed this test before layout. Parts and openings can still appear as underlays.
+    let excluded = el.kind !== "run_segment" && !reached.has(el.id) && outsideRange?.(el) === true;
     let isUnderlayBelow = false;
     if (ceiling && !reached.has(el.id) && el.kind === "opening") {
       const sill = openingSillMm(el, model.elements);
@@ -3722,11 +3739,12 @@ export function drawView(
   clipRegions?: Record<string, SheetClipRegion>,
   linked3d: readonly LinkedSurfaceSource[] = [],
   images?: SheetImage[],
+  unresolvedMarks?: UnresolvedPartMark[],
   traceSources = false,
 ): void {
   const view = resolveViewElement(model.elements, rawView);
   // A print carries the linked elements its dimensions name: they resolve from those, not only the page's loaded links.
-  withLinkedReferenceModels(linkedAnchorModelsOf(backgrounds), () => drawViewBody(prims, tags, model, view, frame, backgrounds, blocks, clipRegions, linked3d, images, traceSources));
+  withLinkedReferenceModels(linkedAnchorModelsOf(backgrounds), () => drawViewBody(prims, tags, model, view, frame, backgrounds, blocks, clipRegions, linked3d, images, unresolvedMarks, traceSources));
 }
 
 /** Paper mm the site imagery credit line sits in from the crop's lower-left corner. */
@@ -3806,6 +3824,7 @@ function drawViewBody(
   clipRegions?: Record<string, SheetClipRegion>,
   linked3d: readonly LinkedSurfaceSource[] = [],
   images?: SheetImage[],
+  unresolvedMarks?: UnresolvedPartMark[],
   traceSources = false,
 ): void {
   const trace: SourceTrace | undefined = traceSources ? {} : undefined;
@@ -3839,7 +3858,7 @@ function drawViewBody(
       if (images && view.viewType === "floor_plan") drawSiteImagery(model, view, p, frame, images);
       const shownParts = new Map<string, PartInstance>();
       const takenPartBoxes = new PartLabelIndex(frame.scale);
-      const firstPartIdx = drawPlan(model, view, p, frame, display, shownParts, takenPartBoxes, planJunctions);
+      const firstPartIdx = drawPlan(model, view, p, frame, display, shownParts, takenPartBoxes, planJunctions, undefined, unresolvedMarks);
       drawPlanConnections(model, view, p, display, shownParts, takenPartBoxes, firstPartIdx);
       modelBodyEnd = body.length;
       const { bounds: clipBounds, annotationPad } = planReferenceClip(view, p, frame.scale);
@@ -4448,13 +4467,14 @@ function buildPrintableSheetSceneUncached(model: ModelState, sheetId: string, op
   const collect = opts[proofViewports]?.packs === activePackSet() ? opts[proofViewports] : undefined;
   const viewportObstacles: SheetObstacleRect[] = [];
   const clipRegions: Record<string, SheetClipRegion> = {};
+  const unresolvedPartMarks: UnresolvedPartMark[] = [];
   for (const { viewport, view, number } of sheetViewports(model, sheet)) {
     const frame = frameForViewport(model, viewport, view);
     const firstPrim = prims.length;
     const firstTag = tags.length;
     const firstBlock = blocks.length;
     const firstImage = images.length;
-    drawView(prims, tags, model, view, frame, opts.backgrounds?.[view.id] ?? [], blocks, clipRegions, opts.linked3d ?? [], images, opts.traceSources);
+    drawView(prims, tags, model, view, frame, opts.backgrounds?.[view.id] ?? [], blocks, clipRegions, opts.linked3d ?? [], images, unresolvedPartMarks, opts.traceSources);
     if (opts.traceSources) {
       addSource(prims, firstPrim, { viewportId: viewport.id });
       blocks.push(...blocks.splice(firstBlock).map((b) => ({ ...b, viewportId: viewport.id })));
@@ -4512,6 +4532,7 @@ function buildPrintableSheetSceneUncached(model: ModelState, sheetId: string, op
   const finalBlocks: readonly TextBlock[] = expanded.textBlocks ?? [];
   const finalBounds = expanded.itemBounds;
 
+  if (unresolvedPartMarks.length > 0) sortUnresolvedPartMarks(unresolvedPartMarks);
   if (row) {
     const drawn = drawTitleBlock(model, sheet, row.definition, opts);
     finalPrims.push(...drawn.primitives);
@@ -4529,6 +4550,7 @@ function buildPrintableSheetSceneUncached(model: ModelState, sheetId: string, op
       fonts: drawn.fonts,
       ...(drawn.codeSlot ? { codeSlot: drawn.codeSlot } : {}),
       ...(drawn.fits.length > 0 ? { titleBlockFits: drawn.fits } : {}),
+      ...(unresolvedPartMarks.length > 0 ? { unresolvedPartMarks } : {}),
       ...(finalBounds && Object.keys(finalBounds).length > 0 ? { itemBounds: finalBounds } : {}),
       ...(Object.keys(clipRegions).length > 0 ? { clipRegions } : {}),
       crossingsBroken: true,
@@ -4546,6 +4568,7 @@ function buildPrintableSheetSceneUncached(model: ModelState, sheetId: string, op
     textBlocks: finalBlocks,
     ...(images.length > 0 ? { images } : {}),
     ...(titleBlockFits.length > 0 ? { titleBlockFits } : {}),
+    ...(unresolvedPartMarks.length > 0 ? { unresolvedPartMarks } : {}),
     ...(finalBounds && Object.keys(finalBounds).length > 0 ? { itemBounds: finalBounds } : {}),
     ...(Object.keys(clipRegions).length > 0 ? { clipRegions } : {}),
     crossingsBroken: true,
@@ -4769,7 +4792,9 @@ export function buildViewScene(model: ModelState, viewId: string, backgrounds: r
   const blocks: TextBlock[] = [];
   const clipRegions: Record<string, SheetClipRegion> = {};
   const images: SheetImage[] = [];
-  drawView(prims, tags, model, view, frame, backgrounds, blocks, clipRegions, opts.linked3d ?? [], images, opts.traceSources);
+  const unresolvedPartMarks: UnresolvedPartMark[] = [];
+  drawView(prims, tags, model, view, frame, backgrounds, blocks, clipRegions, opts.linked3d ?? [], images, unresolvedPartMarks, opts.traceSources);
+  if (unresolvedPartMarks.length > 0) sortUnresolvedPartMarks(unresolvedPartMarks);
   const broken = view.viewType === "floor_plan" || view.viewType === "ceiling_plan";
   return {
     scene: {
@@ -4782,6 +4807,7 @@ export function buildViewScene(model: ModelState, viewId: string, backgrounds: r
       schedule: [],
       textBlocks: blocks,
       ...(images.length > 0 ? { images } : {}),
+      ...(unresolvedPartMarks.length > 0 ? { unresolvedPartMarks } : {}),
       ...(Object.keys(clipRegions).length > 0 ? { clipRegions } : {}),
       ...(broken ? { crossingsBroken: true } : {}),
     },
@@ -5032,6 +5058,12 @@ export interface AutoPartMarkHit {
   readonly allowLeader?: boolean;
 }
 
+/** Exclude runs before stacking and mark placement. Other levels' runs already
+ * passed the range test using their own floor in otherLevelReach. */
+function runOutsideRange(el: BimElement, reached: ReadonlyMap<string, number>, outsideRange: ReturnType<typeof planHeightRangeExcludes>): boolean {
+  return el.kind === "run_segment" && outsideRange !== null && !reached.has(el.id) && outsideRange(el);
+}
+
 /** Display translation in model mm for a selected tag grip outside the drawing pass. */
 export function planTagRunOffset(model: ModelState, rawView: ViewElement, id: string): Vec2 | null {
   const host = model.elements[id];
@@ -5046,7 +5078,8 @@ export function planTagRunOffset(model: ModelState, rawView: ViewElement, id: st
   const reached = new Map(others.map(({ el, floorMm }) => [el.id, floorMm]));
   const listed = levelElements(model, view);
   const all = others.length ? [...listed, ...others.map(x => x.el)] : listed;
-  const candidates = all.filter(el => near(el) && !aboveCut?.(el));
+  const outsideRange = planHeightRangeExcludes(model, view);
+  const candidates = all.filter(el => near(el) && !aboveCut?.(el) && !runOutsideRange(el, reached, outsideRange));
   const layout = computeViewRunLayout(model, view, { scale: viewScale(view) }, displayOf(model, view), organizationDisplay(model, view), candidates, ceiling, viewFloor(model, view), reached);
   return layout.offsets.get(id) ?? layout.fittingOffsets.get(id) ?? null;
 }
@@ -5249,7 +5282,8 @@ export function planAutoPartMarks(model: ModelState, rawView: ViewElement, frame
   const others = reachedList.map((x) => x.el);
   const aboveCut = needCandidates ? planCutLeavesOut(model, view) : null;
   const listed = others.length === 0 ? own : [...own, ...others];
-  const candidates = aboveCut ? listed.filter((el) => !aboveCut(el)) : listed;
+  const outsideRange = needCandidates ? planHeightRangeExcludes(model, view) : null;
+  const candidates = aboveCut || outsideRange ? listed.filter((el) => !aboveCut?.(el) && !runOutsideRange(el, reached, outsideRange)) : listed;
   const display = displayOf(model, view);
   const shownAs = organizationDisplay(model, view);
   const symScale = view.props?.symbolScale ?? 1;
