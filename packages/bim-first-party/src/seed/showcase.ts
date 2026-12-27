@@ -321,6 +321,7 @@ import { showcaseLinkedStairsSheet } from "./showcase-linked-stairs";
 import { IFC_FITTINGS_SYSTEM_ID, showcaseIfcFittings, showcaseIfcFittingsSheet } from "./showcase-ifc-fittings";
 import { showcaseIfcChosenSheet } from "./showcase-ifc-chosen";
 import { showcaseIfcMeshParts, showcaseIfcMeshSheet } from "./showcase-ifc-mesh";
+import { showcaseIfcProfiles, showcaseIfcProfilesSheet } from "./showcase-ifc-profiles";
 import { showcaseAnchorPointsSheet } from "./showcase-anchor-points";
 import { showcasePathOfTravel, showcaseStudioBase } from "./showcase-path-of-travel";
 import { showcaseTurningSpace } from "./showcase-turning-space";
@@ -10186,6 +10187,9 @@ function buildShowcase(modelId: string): ModelState {
   // the wall's openings are its own, the slab's are holes in it.
   m = showcaseIfcHoles(m);
   m = runCmds(m, showcaseIfcHolesSheet());
+  // Sheet G-941 (#2332): a data tray and a busway envelope written as IFC4.3 profile runs come back as native runs and bends.
+  m = showcaseIfcProfiles(m);
+  m = runCmds(m, showcaseIfcProfilesSheet(m));
   // Sheet G-916: rooms brought in from an IFC file keep their height and their floor's offset from the storey, and a
   // room drawn with more corners than a room keeps comes in cut to fewer within tolerance.
   const ifcRooms = showcaseIfcRooms(m);

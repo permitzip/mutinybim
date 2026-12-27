@@ -12,6 +12,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`ifc.mesh`](#ifcmesh): The mesh file a part (or part type) takes its shape from, when it came in from an IFC file as a free-form mesh (a triangulated or polygonal face set, a faceted brep): `digest` (sha384, the file is kept beside the model under it, never inline), `fileId` (its `mesh_file` record), `vertices`, `triangles`, `bounds` in the part's own frame (mm), `volumeMm3` and `areaMm2` measured from the mesh, `bytes`, and `loaded` (whether this host has the file, so the part draws).
 - [`ifc.holes`](#ifcholes): The holes in a wall or slab, each with where it came from: a wall's doors, windows and openings (an imported IFC opening nothing fills is a plain `opening` with the file's GlobalId), `from`/`to` along the wall and `bottom`/`top` above its base; a slab's holes as `corners` and `areaM2`.
 - [`ifc.fittings`](#ifcfittings): The fittings on a pipe or duct run: an elbow, transition or cap at its `start` or `end`, and its branches (tap, tee, wye) along it, each with `fittingType`, `label`, the IFC file's `ifcGlobalId` (null: drawn here) and where it is (`at`, mm).
+- [`ifc.profileRun`](#ifcprofilerun): Read a native tray or busway straight after IFC import.
 - [`ifc.roomBody`](#ifcroombody): A room's floor offset from its level and its height (`{ roomId, floorOffsetMm, heightMm }`, mm): the body an IFC export sweeps its IfcSpace to.
 
 ## ifc.importChoices
@@ -357,6 +358,52 @@ export default defineScript({
     if (ctx.model.find(RISER)) {
       const { size, plumb, widthAxis } = routes.section(ctx, RISER);
       ctx.report("Upright duct", { size, plumb, widthAxis });
+    }
+  },
+});
+```
+
+</details>
+
+## ifc.profileRun
+
+Read a native tray or busway straight after IFC import. Returns its system, file GlobalId (null if drawn here), width, height, open wall thickness (null for a closed envelope) and full axis in mm, with z relative to the level. Returns null for a different element kind or domain.
+
+```ts
+profileRun(ctx: ScriptContext, runId: string): IfcProfileRunRead | null
+```
+
+Topics: ifc, tray, busway, profile, cable tray, busbar, BUSBARSEGMENT, CABLETRAYSEGMENT, import
+
+Search phrases: imported cable tray profile, busway from IFC, tray and busway round trip, tray wall thickness, busbar segment dimensions
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Run with npm run example -- ifc-profiles --showcase. Read the two imported paths on G-941. */
+import { defineScript, ifc, routes } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["run_segment", "run_fitting", "mep_system"] },
+  parameters: {},
+  run(ctx) {
+    for (const [label, first, bend, last] of [
+      ["Tray", "2pRoFiLeTrAyStRaIgHtA41", "2pRoFiLeTrAyBeNd0dQX941", "2pRoFiLeTrAyStRaIgHtB41"],
+      ["Busway", "2pRoFiLeBuSwAyStRaIgHtA", "2pRoFiLeBuSwAyBeNd0d941", "2pRoFiLeBuSwAyStRaIgHtB"],
+    ] as const) {
+      const id = (key: string) => "imp.showcase-ifc-profiles." + key;
+      const run = ctx.model.find(id(first)) && ifc.profileRun(ctx, id(first));
+      if (!run) {
+        ctx.report(label, "No native profile found. Run on Showcase with G-941.");
+        continue;
+      }
+      const review = routes.reviewSelection(ctx, {
+        system: run.systemId, members: [run.runId, id(bend), id(last)],
+        expectedOpen: [{ elementId: run.runId, port: "start" }, { elementId: id(last), port: "end" }],
+      });
+      ctx.report(label, { ...run, standing: review.standing });
     }
   },
 });

@@ -7074,6 +7074,14 @@ export default defineScript({
     topics: ["ifc", "import", "imported", "fitting", "IfcDuctFitting", "IfcPipeFitting", "end cap", "cap", "tap", "takeoff", "branch", "tap offset", "elbow", "transition"],
   },
   {
+    name: "ifc.profileRun",
+    summary: "Read a native tray or busway straight after IFC import. Returns its system, file GlobalId (null if drawn here), width, height, open wall thickness (null for a closed envelope) and full axis in mm, with z relative to the level. Returns null for a different element kind or domain.",
+    signature: "profileRun(ctx: ScriptContext, runId: string): IfcProfileRunRead | null",
+    example: kitExampleSource("ifc-profiles"),
+    searchPhrases: ["imported cable tray profile", "busway from IFC", "tray and busway round trip", "tray wall thickness", "busbar segment dimensions"],
+    topics: ["ifc", "tray", "busway", "profile", "cable tray", "busbar", "BUSBARSEGMENT", "CABLETRAYSEGMENT", "import"],
+  },
+  {
     name: "ifc.roomBody",
     summary: "A room's floor offset from its level and its height (`{ roomId, floorOffsetMm, heightMm }`, mm): the body an IFC export sweeps its IfcSpace to. A room brought in from an IFC file keeps both from its space's body (extrusion depth, and where it sits relative to its storey); `heightMm` is null for a room that states none, which an export sweeps to the next storey.",
     signature: "roomBody(ctx: ScriptContext, roomId: string): IfcRoomBodyRead",

@@ -1905,6 +1905,14 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(report["Slab holes"]).toEqual(expect.arrayContaining([{ corners: 4, areaM2: 1.5 }, { corners: 6, areaM2: 3.69 }]));
   }, 120_000);
 
+  it("ifc-profiles reads both sections and checks continuity on G-941 without edits", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["ifc-profiles"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(result.steps).toBe(0);
+    const report = Object.fromEntries((result.report ?? []).map((r) => [r.label, r.value]));
+    expect(report.Tray).toMatchObject({ widthMm: 450, heightMm: 100, openWallMm: 2, standing: "continuous_selection" });
+    expect(report.Busway).toMatchObject({ widthMm: 200, heightMm: 120, openWallMm: null, standing: "continuous_selection" });
+  }, 120_000);
+
   it("ifc-fittings lists the end cap and off-centre takeoffs the imported supply duct on Showcase G-937 came in with, without edits", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["ifc-fittings"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),

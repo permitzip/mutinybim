@@ -14353,6 +14353,17 @@ export interface IfcImportChoicesRead { readonly elementId: string; readonly ifc
 /** A room's floor offset from its level and its stated height, mm: the body an IFC export sweeps it to. heightMm null: not stated (an export sweeps it to the next storey). */
 export interface IfcRoomBodyRead { readonly roomId: string; readonly floorOffsetMm: number; readonly heightMm: number | null }
 /** A fitting on a run: its kind, file GlobalId, where it is, on the run's start, end or as a branch; a branch's s along the run, the face it leaves through and t across it, mm. */
+export interface IfcProfileRunRead {
+  readonly runId: string;
+  readonly ifcGlobalId: string | null;
+  readonly systemId: string;
+  readonly widthMm: number;
+  readonly heightMm: number;
+  readonly openWallMm: number | null;
+  readonly start: { readonly x: number; readonly y: number; readonly z: number };
+  readonly end: { readonly x: number; readonly y: number; readonly z: number };
+}
+
 export interface IfcRunFitting {
   readonly tapDepthMm: number | null;
   readonly elementId: string; readonly fittingType: string; readonly label: string; readonly ifcGlobalId: string | null;

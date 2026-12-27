@@ -31,7 +31,7 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Diagram graphs | 3 |
 | Diagram layouts | 2 |
 | Disciplines | 1 |
-| Element classes | 3 |
+| Element classes | 6 |
 | Field providers | 1 |
 | Field resolvers | 1 |
 | Fitting families | 5 |

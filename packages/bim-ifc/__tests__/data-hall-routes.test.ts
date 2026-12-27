@@ -225,8 +225,8 @@ it("restores every real Showcase tray and busway path with its native cutback fa
     }
   }
   expect(totals).toEqual({
-    "electrical.data_tray/run_segment": 10, "electrical.data_tray/run_fitting": 2,
-    "electrical.busway_path/run_segment": 56, "electrical.busway_path/run_fitting": 40,
+    "electrical.data_tray/run_segment": 12, "electrical.data_tray/run_fitting": 3,
+    "electrical.busway_path/run_segment": 58, "electrical.busway_path/run_fitting": 41,
   });
   // Each join between two profile pieces is one port connection, counted once from each side.
   const linkedEnds = records.reduce((n, row) => n + (row.kind === "run_segment" ? Object.values(row.links).filter(Boolean).length

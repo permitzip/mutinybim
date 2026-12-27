@@ -54,7 +54,10 @@ const same2 = (a: Point2, b: Point2) => close(a[0], b[0]) && close(a[1], b[1]);
 function sameLoop(actual: readonly Point2[], wanted: readonly Point2[]): boolean {
   if (actual.length !== wanted.length) return false;
   return wanted.some((_, offset) => [1, -1].some((d) =>
-    actual.every((p, i) => same2(p, wanted[(offset + d * i + wanted.length) % wanted.length]!))));
+    actual.every((p, i) => {
+      const expected = wanted[(offset + d * i + wanted.length) % wanted.length];
+      return !!expected && same2(p, expected);
+    })));
 }
 
 type ProfilePort = ImportPort & { readonly position: ImportPoint; readonly direction: ImportPoint };
@@ -78,7 +81,8 @@ function profileStraight(p: ImportProduct, row: ServiceDef): ProfileStraight | n
   const first = body.base[0];
   if (!first) return null;
   const points = body.base.map((q): Point2 => [dot3(sub3(q, first), across), q.z - first.z]);
-  if (points.length > 1 && same2(points[0]!, points.at(-1)!)) points.pop();
+  const last = points.at(-1);
+  if (points.length > 1 && points[0] && last && same2(points[0], last)) points.pop();
   if (points.length !== (row.routeProfile === "open" ? 8 : 4) || body.base.some((q) => Math.abs(dot3(sub3(q, first), axis)) > PROFILE_MATE_MM)) return null;
   const us = points.map((q) => q[0]), vs = points.map((q) => q[1]);
   const minU = Math.min(...us), minV = Math.min(...vs);
@@ -180,7 +184,8 @@ export function profileAxis(p: ImportProduct, ctx: ImportRuleContext, row: Servi
 // longer unsupported straight. A disconnected component of the same service is independent.
 const checkedPaths = new WeakMap<ImportRuleContext["joinedTo"], Map<string, boolean>>();
 export function profileComponentFits(p: ImportProduct, ctx: ImportRuleContext, row: ServiceDef, group: ImportGroup): boolean {
-  const { segment, elbow } = row.ifc.routeProfile!;
+  if (!row.ifc.routeProfile) return false;
+  const { segment, elbow } = row.ifc.routeProfile;
   const cache = checkedPaths.get(ctx.joinedTo) ?? new Map<string, boolean>();
   checkedPaths.set(ctx.joinedTo, cache);
   const key = (product: ImportProduct) => `${row.id}:${group.sourceId}:${product.sourceId}`;
@@ -190,8 +195,7 @@ export function profileComponentFits(p: ImportProduct, ctx: ImportRuleContext, r
   const seen = new Set([key(p)]);
   const level = ctx.level(p)?.id;
   let valid = !!level;
-  for (let i = 0; i < queue.length; i++) {
-    const candidate = queue[i]!;
+  for (const candidate of queue) {
     if (ctx.level(candidate)?.id !== level || (profileHint(candidate, segment) ? !profileAxis(candidate, ctx, row)
       : !profileHint(candidate, elbow) || !profileBend(candidate, ctx, row))) valid = false;
     for (const port of candidate.ports) for (const { product } of ctx.joinedTo(port)) {
