@@ -64,6 +64,7 @@ export interface AcceptBackSides {
   /** The records picked to go back, and every record the copy changed. */
   readonly chosen: ReadonlySet<string>;
   readonly changedOnChild: ReadonlySet<ElementId>;
+  readonly releases?: ReadonlySet<ElementId>;
   /** The name of the copy they go back to. */
   readonly targetName: string;
 }
@@ -94,7 +95,7 @@ export function acceptBackRefusal(conflicts: readonly MergeConflict[], sides: Ac
       const pick: ElementId[] = [];
       const change: ElementId[] = [];
       for (const id of others) {
-        if (sides.changedOnChild.has(id) && !sides.chosen.has(id)) pick.push(id);
+        if ((sides.releases ?? sides.changedOnChild).has(id) && !sides.chosen.has(id)) pick.push(id);
         else change.push(id);
       }
       const why = `${name} can't be deleted on ${targetName} yet: ${names(others)} still ${others.length === 1 ? "uses" : "use"} it there.`;

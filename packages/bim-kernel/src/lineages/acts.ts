@@ -241,13 +241,29 @@ export function acceptBack(input: AcceptBackInput): AcceptBackResult {
     // compare it to the target's live switches and legacy settings.
     if (turnsOnSetup(record) || (!current && record?.kind === "service_catalog" && !baseAt(id))) dependencyRecords.set(id, record);
   }
-  const merge = withModelStatePacks(target.head, () => threeWayMerge(baseAt, targetAt, childRecord, ids, onTarget, {
-    branch: touching(netConnectionChanges(child.changes, anchor.revision, child.head.revision), chosen),
-    main: netConnectionChanges(target.changes, anchor.revision, target.head.revision),
-  }));
+  const branchChanges = netConnectionChanges(child.changes, anchor.revision, child.head.revision);
+  const mainChanges = netConnectionChanges(target.changes, anchor.revision, target.head.revision);
+  const preview = (selection: ElementId[], selected: ReadonlySet<string>, original: ElementAt) =>
+    withModelStatePacks(target.head, () => threeWayMerge(original, targetAt, childRecord, selection, onTarget, {
+      branch: touching(branchChanges, selected), main: mainChanges,
+    }));
+  const merge = preview(ids, chosen, baseAt);
   if (merge.conflicts.length > 0) {
+    // A note edit can coexist with a new catalog reference on the target.
+    // Check all suggested additions in one dry merge before promising a retry.
+    const additions = new Set(merge.conflicts.flatMap((conflict) =>
+      conflict.kind === "deleted_on_branch" ? (conflict.dependentIds ?? []).filter((id) => onChild.has(id) && !chosen.has(id)) : []));
+    if (additions.size) {
+      const selection = [...ids, ...additions].sort();
+      const original = stateAt(child.head, anchor.revision, child.changes, [...selection, ...onTarget]);
+      const retry = preview(selection, new Set(selection), (id) => original[id] ?? null);
+      for (const conflict of retry.conflicts) {
+        additions.delete(conflict.elementId);
+        for (const id of conflict.dependentIds ?? []) additions.delete(id);
+      }
+    }
     const targetName = lookup(target.lineageId)?.name ?? target.lineageId;
-    const words = acceptBackRefusal(merge.conflicts, { base: baseAt, target: targetAt, child: childRecord, chosen, changedOnChild: onChild, targetName });
+    const words = acceptBackRefusal(merge.conflicts, { base: baseAt, target: targetAt, child: childRecord, chosen, changedOnChild: onChild, releases: additions, targetName });
     return { ok: false, conflicts: merge.conflicts, words, anchor };
   }
   // A chosen write needs any new catalog or setup record it relies on.

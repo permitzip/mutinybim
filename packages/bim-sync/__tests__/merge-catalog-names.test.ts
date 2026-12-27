@@ -196,3 +196,18 @@ it("names a record both sides changed", async () => {
     ok: false, words: "wall w-1 also changed on Design after this copy was made. Compare the two, then leave it out.",
   });
 });
+
+it("does not recommend picking a note edit that leaves the target color in use", async () => {
+  const note = (value: string): Command => ({ type: "set_element_values", elementIds: [WALL], values: { note: value } });
+  const p = await project(1, [note("base")]);
+  const [copy] = p.lines;
+  if (!copy) throw new Error("no branch");
+  await p.send(copy.at, note("copy"));
+  await p.send(copy.at, remove);
+  await p.send(p.main, paint);
+  for (const ids of [[RED], [RED, WALL]]) {
+    expect(await acceptFromCopy(p, ids)).toMatchObject({
+      ok: false, words: "Red can't be deleted on Design yet: wall w-1 still uses it there. Change wall w-1 on Design first, or leave Red out.",
+    });
+  }
+});
