@@ -130,7 +130,10 @@ const CONTROL_OPTIONS = knownOptionKeys<NonNullable<CivilYieldStudySpec["control
 const FIT_OPTIONS = knownOptionKeys<MassingFitSpec>({ group: true, controls: true, buildableZone: true, display: true, target: true });
 
 const MAX_STOREYS = 200;
-const ROOF_USE = "struct.roof_ordinary";
+// Keep the kit independent of the optional Civil pack. Its massing_fit
+// read reserves this prefix for slabs that set height but add no floor area.
+const ROOF_USE_PREFIX = "struct.roof";
+const ROOF_USE = `${ROOF_USE_PREFIX}_ordinary`;
 const FN = "building.stackFloors";
 
 function lengthMm(value: Measure | undefined, what: string, fn: string): number {
@@ -253,6 +256,8 @@ export const massing = {
       if (!Number.isInteger(band.storeys) || band.storeys < 1) throw new ScriptRunError(`${FN}: ${what} storeys must be a whole number, 1 or more.`);
       total += band.storeys;
       if (typeof band.use !== "string" || band.use.trim() === "" || band.use.length > 120) throw new ScriptRunError(`${FN}: ${what} needs its use as text ("residential"), at most 120 characters.`);
+      const use = band.use.trim();
+      if (use.startsWith(ROOF_USE_PREFIX)) throw new ScriptRunError(`${FN}: ${what} needs a floor use. Uses starting with "${ROOF_USE_PREFIX}" are reserved for roofs, which add no floor area. The roof slab is added automatically unless roof is false.`);
       const floorToFloorMm = lengthMm(band.floorToFloor, `${what} floorToFloor`, FN);
       if (floorToFloorMm <= thicknessMm) throw new ScriptRunError(`${FN}: ${what} floorToFloor must be more than the slab thickness.`);
       const insetMm = band.inset === undefined ? 0 : lengthMm(band.inset, `${what} inset`, FN);
@@ -260,7 +265,7 @@ export const massing = {
       const inset = insetPlanOutline(outline, insetMm, onWorkingIfAny(ctx, unitSystemOf));
       if (!inset.ok) throw new ScriptRunError(`${FN}: ${what}: ${inset.message}`);
       const floorAreaMm2 = Math.abs(polygonAreaAndCentroid(inset.points).areaMm2);
-      return { use: band.use.trim(), storeys: band.storeys, floorToFloorMm, insetMm, outline: inset.points, floorAreaMm2 };
+      return { use, storeys: band.storeys, floorToFloorMm, insetMm, outline: inset.points, floorAreaMm2 };
     });
     if (total > MAX_STOREYS) throw new ScriptRunError(`${FN}: ${total} storeys is more than the ${MAX_STOREYS} one stack takes.`);
     const level = levelOf(ctx, spec.level, `${FN}: the level`);

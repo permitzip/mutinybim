@@ -102,6 +102,30 @@ describe("massing options in the kit (#2290)", () => {
     expect(slabs.map((s) => Math.round((s.baseOffsetMm ?? 0) / FT))).toEqual([0, 16, 32, 43, 54, 65, 76, 87]);
   });
 
+  it("rejects roof uses before writing floors and counts only the two real storeys against FAR", async () => {
+    await run((ctx) => {
+      const level = lot(ctx);
+      const spec = {
+        level, group: "two-storeys", outline: rect(20, 20, 20 + 10_000 / FT, 20 + 10_000 / FT),
+        envelope: { parcel: "lot", controls: {
+          ...controls, maxFar: { value: 150e6 / (200 * 120 * FT * FT), source: "150 m² allowance", verified: true },
+        } },
+      };
+      const floor = { use: "office", storeys: 1, floorToFloor: ft(12) };
+      for (const use of ["struct.roof_ordinary", "  struct.roof_custom  "]) {
+        expect(() => building.stackFloors(ctx, { ...spec, bands: [floor, { ...floor, use }] })).toThrow(/band 2.*reserved for roofs/);
+      }
+      // Reusing the group proves that no earlier floor was left behind.
+      const option = building.stackFloors(ctx, { ...spec, bands: [floor, floor] });
+      expect(option.roofId).not.toBeNull();
+      expect(option.fit?.roofIds).toEqual([option.roofId]);
+      expect(units.in_(option.grossArea, "m2")).toBeCloseTo(200);
+      expect(units.in_(option.fit!.grossArea!, "m2")).toBeCloseTo(200);
+      expect(option.breaches.map(b => b.control)).toEqual(["far"]);
+      expect(units.in_(option.breaches[0]!.over!, "m2")).toBeCloseTo(50);
+    });
+  });
+
   it("reports an L inside the envelope, and a bar without an envelope as unknown", async () => {
     const got: StackedOption[] = [];
     await run((ctx) => {
