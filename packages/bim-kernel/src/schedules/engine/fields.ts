@@ -29,6 +29,8 @@ export type Elements = ModelState["elements"];
 
 export interface FieldType {
   readonly valueType: ValueType;
+  /** Element references display as text but compare as exact, case-sensitive IDs. */
+  readonly elementReference?: boolean;
   readonly kind?: Kind;
   /** The unit the model stores (and the default display unit). */
   readonly unit?: UnitCode;
@@ -80,6 +82,7 @@ function registryType(field: FieldDef): FieldType {
   const valueType: ValueType = field.valueType === "quantity" ? "quantity" : field.valueType === "boolean" ? "boolean" : field.valueType === "choice" ? "choice" : "text";
   return {
     valueType,
+    ...(field.valueType === "element" ? { elementReference: true } : {}),
     ...(field.kind === undefined ? {} : { kind: field.kind as Kind }),
     ...(field.unit === undefined ? {} : { unit: field.unit as UnitCode }),
     ...(field.choices === undefined ? {} : { choices: field.choices }),

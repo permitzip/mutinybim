@@ -178,7 +178,7 @@ export function coordinationRecordsForSheet(model: ModelState, sheetId: string):
       const el = model.elements[id];
       if (!el || (el as { deleted?: boolean }).deleted) continue;
       for (const view of views) {
-        if (viewMatchReason(view, el, levels)) return true;
+        if (viewMatchReason(view, el, levels, model)) return true;
       }
     }
     return false;

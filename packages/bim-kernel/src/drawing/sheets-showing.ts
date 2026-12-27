@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { elementLook } from "../categories/element";
 import { compareSheetNumbers } from "./set-order";
 import { disciplineCovers } from "../disciplines/registry";
 import { elementsOfKind, isFrozenElements } from "../store";
@@ -167,8 +168,10 @@ function sheetTable(elements: ModelState["elements"]): SheetTable {
 }
 
 /** Check if a given view displays a specific element, returning the match reason or null. */
-export function viewMatchReason(view: ViewElement, el: BimElement, levels: readonly Level[]): SheetMatchReason | null {
+export function viewMatchReason(view: ViewElement, el: BimElement, levels: readonly Level[], model: Pick<ModelState, "elements">): SheetMatchReason | null {
   if (view.deleted) return null;
+  // A placed view only locates an item it actually shows, including visibility overrides.
+  if (!elementLook(model, view, el).visible) return null;
   // 1. Explicit detail/drafting linkage (highest precision)
   const linkedEls = view.props?.linkedElementIds;
   if (Array.isArray(linkedEls) && linkedEls.includes(String(el.id))) return "linked_detail";
@@ -239,7 +242,7 @@ export function sheetsShowingElements(model: ModelState, elementIds: readonly st
     for (const view of views) {
       const vid = String(view.id);
       for (const el of liveEls) {
-        const reason = viewMatchReason(view, el, levels);
+        const reason = viewMatchReason(view, el, levels, model);
         if (reason) {
           matchedViews.add(vid);
           matchedElements.add(String(el.id));

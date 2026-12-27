@@ -41,18 +41,19 @@ export function checklistScheduleDefinition(
   const refused = checklistTemplateProblem(template, elements, registry);
   if (refused) throw new Error(refused);
   const { filter } = template;
-  // Planned parts get no rows; every other element reads no placement and passes.
-  const filters: ScheduleFilter[] = [{ path: "placement", op: "not_equals", value: PLACEMENT_PLANNED }];
+  const classes = filter.classes.map((c) => c.trim());
+  const filters: ScheduleFilter[] = [];
+  // A mixed source may include parts. Pure non-part schedules have no placement reader.
+  if (classes.some((c) => registry.field(c, "placement"))) filters.push({ path: "placement", op: "not_equals", value: PLACEMENT_PLANNED });
   if (filter.families !== undefined) filters.push(filter.families.length ? { path: "family", op: "in", value: filter.families.map((f) => f.trim()) } : NONE);
-  let levelNames: readonly string[] | undefined;
   if (filter.levels !== undefined) {
-    if (filter.levels.length === 0) filters.push(NONE);
-    else levelNames = (checklistLevels(elements, filter.levels) as readonly Level[]).map((l) => l.name);
+    const ids = (checklistLevels(elements, filter.levels) as readonly Level[]).map((l) => l.id);
+    filters.push(ids.length ? { path: "level_id", op: "in", value: ids } : NONE);
   }
   const items = template.items.map((i) => i.trim());
   return {
     name: template.name.trim(),
-    source: { kind: "classes", classes: filter.classes.map((c) => c.trim()), includeSubclasses: true, ...(levelNames ? { scope: { levels: levelNames } } : {}) },
+    source: { kind: "classes", classes, includeSubclasses: true },
     columns: [
       or("tag", "TAG", "mark", CHECKLIST_NO_TAG, 18),
       or("family", "ELEMENT", "family", "—", 30),

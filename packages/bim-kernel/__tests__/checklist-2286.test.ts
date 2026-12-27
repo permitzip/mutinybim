@@ -189,7 +189,50 @@ describe("checklist schedule (#2286)", () => {
     expect(at(checklistItemColumnId(3), "fd-2")).toBe(CHECKLIST_BOX);
     const def = checklistScheduleDefinition(els, DAMPERS);
     expect(def.columns.map((c) => c.heading)).toEqual(["TAG", "ELEMENT", "TYPE", "LEVEL", "ROOM", "SHEET", "INSTALLED AS SHOWN", "ACCESS DOOR WITHIN REACH", "BLADE MOVES FREELY", "INITIALS / DATE"]);
-    expect(def.source).toEqual({ kind: "classes", classes: ["mep.duct_accessory"], includeSubclasses: true, scope: { levels: ["Level 1"] } });
+    expect(def.source).toEqual({ kind: "classes", classes: ["mep.duct_accessory"], includeSubclasses: true });
+    expect(def.filters).toContainEqual({ path: "level_id", op: "in", value: ["L1"] });
+  });
+
+  it("locates only on visible plans and preserves model order for tied rows", () => {
+    const els = model([
+      part("z", "t.fd", { x: 2200, y: 2200 }, { mark: "" }),
+      part("a", "t.fd", { x: 2200, y: 2300 }, { mark: "" }),
+      ...["v-m101", "v-a101"].map((id) => el({ ...plan(id, "Level 1", "general"), props: { level: "Level 1", hiddenElementIds: ["fd-1"] } })),
+    ]);
+    const list = checklist(els, DAMPERS);
+    const grid = rows(els, DAMPERS);
+    expect(grid.elementIds).toEqual(list.elements.map((e) => e.elementId));
+    expect(grid.elementIds.indexOf("z")).toBeLessThan(grid.elementIds.indexOf("a"));
+    expect(list.elements.find((e) => e.elementId === "fd-1")?.sheet).toBeNull();
+    const sheets = grid.values.get("sheet");
+    expect(sheets?.type === "text" && sheets.values[grid.elementIds.indexOf("fd-1")]).toBe(CHECKLIST_NO_SHEET);
+  });
+
+  it("keeps a level by exact id across renames, duplicate names and case-distinct ids", () => {
+    const els = model([
+      el({ id: "l1", kind: "level", name: "Level 1", elevationMm: 500 }),
+      part("lower", "t.fd", { x: 2200, y: 2200 }, { levelId: "l1" }),
+    ]);
+    const spec = { ...DAMPERS, filter: { ...DAMPERS.filter, levels: ["L1"] } };
+    const def = checklistScheduleDefinition(els, spec);
+    const renamed = { ...els, L1: el({ ...els.L1, name: "Ground" }) };
+    for (const current of [els, renamed]) {
+      const grid = openScheduleWithFallback(state(current), def, { viewId: "v", revision: 1 as Revision }).rows();
+      expect(grid.elementIds).toEqual(["vd-1", "fd-1", "fd-2"]);
+    }
+  });
+
+  it("opens a non-part source, then a mixed source excluding planned parts", () => {
+    const els = model([el({ id: "run", kind: "run_segment", domain: "duct", systemId: "sa", levelId: "L1",
+      size: { shape: "rect", width: 400, height: 200 }, links: {}, branches: [],
+      start: { x: 0, y: 0, z: 0 }, end: { x: 3000, y: 0, z: 0 } })]);
+    for (const classes of [["mep.duct"], ["mep.duct", "mep.duct_accessory"]]) {
+      const spec = { ...DAMPERS, filter: { classes } };
+      const grid = rows(els, spec);
+      expect(grid.elementIds).toContain("run");
+      expect(grid.elementIds).not.toContain("fd-9");
+      expect(grid.elementIds).toEqual(checklist(els, spec).elements.map((e) => e.elementId));
+    }
   });
 
   it("follows families and levels like the read, and an empty list prints nothing", () => {

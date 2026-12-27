@@ -4,7 +4,7 @@ import { fieldProviderRegistry } from "../fields/providers";
 import { familyOf, levelOf, markOf, roomOf, roomText, typeNameOf } from "../fields/providers/spatial";
 import { buildClassIndex } from "../registry/recognition";
 import type { Registry } from "../registry/types";
-import { elementsOfKind } from "../store";
+import { elementOrder, elementsOfKind } from "../store";
 import type { BimElement, Level } from "../types";
 
 /**
@@ -169,7 +169,7 @@ export interface ChecklistProblem {
 export interface Checklist {
   readonly name: string;
   readonly items: readonly string[];
-  /** The elements covered, in print order: level, room, tag, id. */
+  /** The elements covered, in print order: level, room, tag, model order. */
   readonly elements: readonly ChecklistElement[];
   /** One row per element per check, in print order then check order. */
   readonly rows: readonly ChecklistRow[];
@@ -243,15 +243,16 @@ export function checklist(elements: Elements, template: ChecklistTemplate, regis
       sheets,
     });
   }
-  // The order the live schedule prints: level, room, mark (blanks first), then id.
-  const key = (e: ChecklistElement) => [e.level?.name ?? "", e.room?.label ?? "", e.tag ?? "", e.elementId];
+  // Match the live schedule even when two untagged items occupy the same room.
+  const slots = elementOrder(elements);
+  const key = (e: ChecklistElement) => [e.level?.name ?? "", e.room?.label ?? "", e.tag ?? ""];
   covered.sort((a, b) => {
     const ka = key(a), kb = key(b);
     for (let i = 0; i < ka.length; i++) {
       const c = COLLATOR.compare(ka[i] as string, kb[i] as string);
       if (c !== 0) return c;
     }
-    return 0;
+    return (slots.get(a.elementId) ?? Number.MAX_SAFE_INTEGER) - (slots.get(b.elementId) ?? Number.MAX_SAFE_INTEGER);
   });
   const items = template.items.map((i) => i.trim());
   const rows: ChecklistRow[] = covered.flatMap((e) => items.map((item, i) => ({

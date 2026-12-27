@@ -208,6 +208,17 @@ function baseFields(registry: Registry, roots: readonly ClassId[]): ProviderFiel
       { path: "type_mark", label: "Type Mark", classes, valueType: "text", writer: locked("Edit the part type to change its Type Mark."), deps: { elementKinds: ["part_type"] }, group: "Identity", read: read(typeMarkOf) },
       { path: "type_name", label: "Type", classes, valueType: "text", writer: locked("Change its type to change this."), deps: { elementKinds: ["part_type"] }, group: "Identity", read: read(typeNameOf) },
       { path: "family", label: "Family", classes, valueType: "text", writer: locked("Change its type to change this."), deps: { elementKinds: ["part_type"] }, group: "Identity", read: read(familyOf) },
+      {
+        path: "level_id",
+        label: "Level ID",
+        classes,
+        valueType: "element",
+        writer: locked(MOVE_LEVEL),
+        deps: { elementKinds: ["level", "wall", "run_segment", "run_fitting"] },
+        group: "Location",
+        description: "The level’s stable ID. A schedule filtered by this field follows a level rename.",
+        read: read((els, el) => levelOf(els, el)?.id ?? null),
+      },
       { path: "level", label: "Level", classes, valueType: "text", writer: locked(MOVE_LEVEL), deps: { elementKinds: ["level"] }, group: "Location", read: read((els, el) => textOrNull(levelOf(els, el)?.name)) },
       {
         path: "room",
