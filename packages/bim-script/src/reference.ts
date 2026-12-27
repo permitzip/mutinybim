@@ -102,8 +102,8 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.frameWall",
-    summary: "Frame a straight wall in wood, or change its framing: one framing set per wall, created or updated in place (never a second). Stores only the engineer's stud size, spacing, top plates, bearing classification, header size, jacks and per-opening overrides (headerSize, jacksPerSide, kingsPerSide, sillPlies, skip). The studs, plates, kings, jacks, headers, sills and cripples are derived from the wall on every read and follow its edits. Nothing is sized or checked for strength. Read wall, opening, component and part.",
-    topics: ["structural", "wood", "wall framing", "stud", "studs", "top plate", "bottom plate", "header", "king stud", "jack stud", "trimmer", "sill", "cripple", "corner", "tee", "opening", "door", "window", "residential", "light frame", "2x4", "2x6", "derived", "regenerate"],
+    summary: "Frame a straight wall in wood, or change its framing: one framing set per wall, created or updated in place (never a second). Stores only the engineer's stud size, spacing, top plates, bearing classification, header size, jacks and per-opening overrides (headerSize, jacksPerSide, kingsPerSide, sillPlies, skip), and where wanted cornerDetail and teeDetail (with ladderSpacing), plateSplices with their least lap, backing behind fixtures, and beamPockets. The studs, plates, kings, jacks, headers, sills and cripples are derived from the wall on every read and follow its edits. Nothing is sized or checked for strength. Read wall, opening, component and part.",
+    topics: ["structural", "wood", "wall framing", "stud", "studs", "top plate", "bottom plate", "header", "king stud", "jack stud", "trimmer", "sill", "cripple", "corner", "tee", "california corner", "ladder blocking", "plate splice", "lap", "backing", "blocking", "grab bar", "beam pocket", "opening", "door", "window", "residential", "light frame", "2x4", "2x6", "derived", "regenerate"],
     signature: "frameWall(ctx: ScriptContext, spec: FrameWallSpec): string",
     example: kitExampleSource("wood-wall-framing"),
   },
@@ -130,8 +130,8 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.frameFloor",
-    summary: "Frame a floor (a slab: the deck) in wood, or change its framing: one framing set per floor, updated in place. Stores only the engineer's inputs: sawn joistSize or an engineered joistProduct (drawn to its maker's stated size; structural.designFloorMember checks it against capacities you state from the maker's report), rimSize, spacing, direction in degrees, layoutFrom, the walls and beams the joists bear on (supports, never inferred), girders (id, a point it passes through, built-up size, post positions, postSize, postBaseBelowJoists), headerPlies and trimmerPlies for the holes drawn in the floor (an opening hosted on it is not framed: draw it as a hole), per-hole plies, blocking at supports, blocking and bridging rows, and per-joist double or skip. Rims, bands, joists, headers, trimmers, tail joists, girder plies, posts, blocking and bridging are derived on every read. Refused or reported, never guessed: a joist end over no support, a support whose top is not at the joists, a hole that is not a rectangle square to the joists or reaches an edge or a girder, an angled floor edge, a sloped or thickened slab. Nothing is sized. Read slab, wall, beam, component and part.",
-    topics: ["structural", "wood", "floor framing", "joist", "joists", "rim joist", "band joist", "header", "trimmer", "tail joist", "girder", "post", "blocking", "bridging", "opening", "stair opening", "floor opening", "I-joist", "engineered wood", "residential", "derived", "regenerate"],
+    summary: "Frame a floor (a slab: the deck) in wood, or change its framing: one framing set per floor, updated in place. Stores only the engineer's inputs: sawn joistSize or an engineered joistProduct (drawn to its maker's stated size; structural.designFloorMember checks it against capacities you state from the maker's report), rimSize, spacing, direction in degrees, layoutFrom, the walls and beams the joists bear on (supports, never inferred), girders (id, a point it passes through, built-up size, post positions, postSize, postBaseBelowJoists), headerPlies and trimmerPlies for the floor's holes (drawn, or cut by what it hosts), per-hole plies, blocking at supports, blocking and bridging rows, cantilevers (each support the joists run over to a free end, with their backspan), and per-joist double or skip. Rims, bands, joists, headers, trimmers, tail joists, girder plies, posts, blocking and bridging are derived on every read. Refused or reported, never guessed: a joist end over no support, a support whose top is not at the joists, a cantilever nobody stated or without its backspan, a hole that reaches an edge, a girder or another hole, an edge in short facets (a curve) or nearly along the joists, a sloped or thickened slab. A hole that is not a rectangle square to the joists is framed as the smallest one around it, and says so. Along an angled edge the rim follows the edge and the joists are cut to it. Nothing is sized. Read slab, wall, beam, component and part.",
+    topics: ["structural", "wood", "floor framing", "joist", "joists", "rim joist", "band joist", "header", "trimmer", "tail joist", "girder", "post", "blocking", "bridging", "opening", "stair opening", "floor opening", "cantilever", "backspan", "overhang", "angled edge", "I-joist", "engineered wood", "residential", "derived", "regenerate"],
     signature: "frameFloor(ctx: ScriptContext, spec: FrameFloorSpec): string",
     example: kitExampleSource("wood-floor-framing"),
   },
@@ -164,8 +164,8 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("wood-floor-framing"),
   },  {
     name: "structural.frameRoof",
-    summary: "Frame a roof in wood, or change its framing: one framing set per roof, updated in place. Stores only the engineer's inputs: rafterSize (sawn), spacing, layoutFrom, the walls the rafters bear on (supports, never inferred), the ridge (kind board or beam, size, and for a beam its posts along the ridge with postSize and postBase), hipSize, headerPlies and trimmerPlies for a shed or flat roof's holes, per-hole plies, blocking at supports and per-rafter double or skip; or system \"trusses\" with the placed truss parts, which are checked for fit (bearing on a listed wall, span with the slope, peak at the roof's underside, spacing) and never designed. Common rafters, jack rafters, hips, the ridge, its posts, trimmers, headers and tail rafters are derived from the roof's planes on every read, with stable keys. Refused or reported, never guessed: valleys and non-convex roofs, a plane with no eave, an angled edge, a rafter end over no support, a wall top that leaves no seat, a ridge beam with an end on nothing, a hip with no stock, an opening that is not a rectangle square to the rafters. Nothing is sized. Read architecture.roof, wall, component and part.",
-    topics: ["structural", "wood", "roof framing", "rafter", "rafters", "common rafter", "jack rafter", "hip rafter", "ridge board", "ridge beam", "post", "birdsmouth", "seat cut", "heel", "skylight", "roof opening", "header", "trimmer", "tail rafter", "blocking", "trusses", "truss fit", "residential", "derived", "regenerate"],
+    summary: "Frame a roof in wood, or change its framing: one framing set per roof, updated in place. Stores only the engineer's inputs: rafterSize (sawn), spacing, layoutFrom, the walls the rafters bear on (supports, never inferred), the ridge (kind board or beam, size, and for a beam its posts along the ridge with postSize and postBase), hipSize, headerPlies and trimmerPlies for a shed or flat roof's holes, per-hole plies, blocking at supports and per-rafter double or skip; or system \"trusses\" with the placed truss parts, which are checked for fit (bearing on a listed wall, span with the slope, peak at the roof's underside, spacing) and never designed. Common rafters, jack rafters, hips, the ridge, its posts, trimmers, headers and tail rafters are derived from the roof's planes on every read, with stable keys. Roofs that cross are framed together: joined gives the other roofs and how they meet, \"rafters\" (a valley rafter up each valley carries the jacks of both roofs) or \"overbuilt\" (the joined roof built over this one on plates laid along the valleys); postsByRidge gives each ridge its posts. rafterTies (above the plate) hold the thrust of a ridge board, collarTies (below the ridge) do not, and purlins run level under one plane on posts. Refused or reported, never guessed: a non-convex roof drawn as one (draw one roof per ridge and join them), valleys whose top meets no ridge, a plane with no eave, an angled edge, a rafter end over no support, a wall top that leaves no seat, a ridge beam with an end on nothing, a hip with no stock, an opening that is not a rectangle square to the rafters. Nothing is sized. Read architecture.roof, wall, component and part.",
+    topics: ["structural", "wood", "roof framing", "rafter", "rafters", "common rafter", "jack rafter", "hip rafter", "ridge board", "ridge beam", "post", "birdsmouth", "seat cut", "heel", "skylight", "roof opening", "header", "trimmer", "tail rafter", "blocking", "valley", "valley rafter", "intersecting roofs", "cross gable", "dormer", "overbuilt", "rafter tie", "collar tie", "purlin", "trusses", "truss fit", "residential", "derived", "regenerate"],
     signature: "frameRoof(ctx: ScriptContext, spec: FrameRoofSpec): string",
     example: kitExampleSource("wood-roof-framing"),
   },
@@ -175,6 +175,27 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
     topics: ["structural", "wood", "roof framing", "schedule", "cut list", "pitch", "seat", "heel", "members", "trusses", "findings", "complete", "stale"],
     signature: "roofFraming(ctx: ScriptContext, idOrRoof: string): RoofFramingInfo",
     example: kitExampleSource("wood-roof-framing"),
+  },
+  {
+    name: "structural.designRafterTies",
+    summary: "Check the rafter ties of a roof on a ridge board with struct.rafter_ties: statics of one rafter pair, a tie across it and, under net uplift, the pull at the ridge. The framing gives the runs, rise, tie height and spacing (leave them out); give down_psf for each side ([low, high] of the pair, on plan), net_uplift_psf where wind lifts, load_source, and the capacities you have with their sources: tie_capacity_lb, heel_connection_capacity_lb, collar_connection_capacity_lb. A capacity left out leaves the result incomplete, never passing. Reports the tie force, the ridge pull, the bending the raised tie puts in the rafter below it and the notes. Refused in words: a ridge beam (its rafters do not push), no ties, a rafter that bears between its ends. The thrust leaves out the eave overhang's relief, so it is on the high side. Nothing is saved; no capacity is looked up.",
+    topics: ["structural", "wood", "roof framing", "rafter tie", "ceiling joist", "collar tie", "thrust", "ridge board", "uplift", "heel joint", "design", "check", "struct.rafter_ties"],
+    signature: "designRafterTies(ctx: ScriptContext, spec: RafterTieDesignSpec): RafterTieDesignInfo",
+    example: kitExampleSource("residential-cross-gable-roof"),
+  },
+  {
+    name: "structural.proposeHouseFraming",
+    summary: "Propose wood framing for a whole house from the lumber you state; changes nothing. floors: joistSize, spacing, maxSpan (the longest joist to accept, your own number), plies at openings and a girder to use where walls are too far apart. roofs: rafterSize, spacing, ridge (a beam with postSize and maxPostSpacing, or a board with ties), hipSize, valleySize or valleyPlateSize where roofs cross. walls: studSize, studSpacing, plates, headers, and others: how to class the walls nothing is found to stand on. It finds the walls and beams whose tops meet the framing, tries the arrangements with the same readers that draw and check framing, and returns an item per floor, group of crossing roofs and wall: action (frame: complete and ready; keep: framed already, left alone; manual: the closest attempt and what it lacks; leave: not wood framing), because (joist direction and the ones not chosen, interior walls taken as bearing, where posts go and which need a footing, what stands on each wall), findings and supports. only, except and levels narrow it. Nothing is sized and no span table is read: carry the loads with structural.gravityTransfer, then design the members.",
+    topics: ["structural", "wood", "house", "whole house", "setup", "automatic framing", "propose", "bearing wall", "joist direction", "girder", "ridge", "valley", "residential", "idempotent"],
+    signature: "proposeHouseFraming(ctx: ScriptContext, spec: ProposeHouseFramingSpec): readonly HouseFramingItem[]",
+    example: kitExampleSource("residential-house-setup"),
+  },
+  {
+    name: "structural.applyHouseFraming",
+    summary: "Store a house framing proposal: each \"frame\" item becomes an ordinary framing set, which frameFloor, frameRoof and frameWall then change. include also stores named \"manual\" items, to finish by hand; skip leaves items out. A floor, roof or wall framed since the proposal is left as it is, so applying twice adds nothing. Returns the new sets' ids by item key.",
+    topics: ["structural", "wood", "house", "whole house", "setup", "apply", "framing", "residential", "idempotent"],
+    signature: "applyHouseFraming(ctx: ScriptContext, items: readonly HouseFramingItem[], options?: ApplyHouseFramingOptions): Readonly<Record<string, string>>",
+    example: kitExampleSource("residential-house-setup"),
   },
   {
     name: "structural.saveRoofFraming",
@@ -229,7 +250,7 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
 
   {
     name: "structural.lateralSystem",
-    summary: "Lay out a house's lateral system: shear walls, braced wall lines and diaphragms. State basis ({ basis: \"asd\" | \"strength\", source }); each diaphragm (a floor slab or roof) with distribution (flexible: simple spans by the lever rule, area past an outer line an overhang of its end span, one line in a direction refused unless the load is centred on it; rigid: line springs as stiff as their counted length, with torsion), forces.x / .y each { wind?, seismic? } as { lb, source } (the story force at that level, never computed), an optional eccentricity { ratio, source } for accidental torsion (rigid only, applied both ways) and allowable { wind?, seismic? } as { plf, source }; the engineer's lines, each { id, direction, supports (the diaphragm it holds up), walls: [{ wall, type, method? }] } (method takes a wall with openings whole, alone in its line, by SDPWS 2021: \"perforated\", 4.3.5.6, or \"ftao\", force transfer around windows of one head and sill height; left out, each full-height piece stands on its own); and wallTypes, each with optional unitShear { wind?, seismic? } as { plf, source }, maxAspect { ratio, source }, holdDown { lb, source, product? }, sillAnchorage { plf, source }, wallDead { psf, source }, plateUplift { plf, source } (a perforated wall's bottom plate), openingStrap { lb, source } (force transfer) and toeNailed. options: deadFactor (on the resisting dead load), holdDownOffsetIn, collectorFactor, gravityTransfer (the set whose wall dead loads resist overturning). Nothing is defaulted or looked up. Every read works out the full-height segments between openings (a segment steeper than maxAspect is not counted), each line's force, collectors, diaphragm chord forces and unit shears, each segment's unit shear, overturning (about the chords' centroids, inset by holdDownOffsetIn), hold-down tension and chord compression (the factored dead load where it acts, plus the overturning: the condition that governs uplift, not the greatest compression with full gravity load; each dead load is counted once, in the highest counted segment it passes through), the chords stacked down through the storeys (to a segment end below, through a wall needing a post and tie, to a footing, or to nothing), and the footing reactions: every chord on a footing summed with its sign, as the case is stated and reversed, then the envelope. A line holds up its diaphragm, or stands on the one below, only where its segments are under it in plan: a segment with none of it under the diaphragm is not counted, and one partly past the edge is counted whole and reported. Diaphragm chord forces are checked at supports, point loads and changes in depth. Capacities are compared only where stated and only under a confirmed ASCE 7 Code of Record. In place of unitShear (a wall type) or allowable (a diaphragm), give sdpws: the wood structural panel assembly and the nominal unit shear vn the engineer reads from the SDPWS 2021 tables, each with its source. Under a confirmed SDPWS 2021 Code of Record the capacity is worked out from it (4.1.4 ASD or LRFD factors for wind and seismic, the specific gravity and aspect ratio adjustments), with the aspect ratio limits, deflection (Eq. 4.3-1 and 4.2-1) and, with options.drift, story drift; no table value is built in. Diaphragms take chordCapacity and collectorCapacity { lb, source }. Give id to rewrite a system (its review goes stale). Read component, wall, opening, slab, architecture.roof and determination.",
+    summary: "Lay out a house's lateral system: shear walls, braced wall lines and diaphragms. State basis ({ basis: \"asd\" | \"strength\", source }); each diaphragm (a floor slab or roof) with distribution (flexible: simple spans by the lever rule, area past an outer line an overhang of its end span, one line in a direction refused unless the load is centred on it; rigid: line springs as stiff as their counted length, with torsion), forces.x / .y each { wind?, seismic? } as { lb, source } (the story force at that level, never computed), an optional eccentricity { ratio, source } for accidental torsion (rigid only, applied both ways) and allowable { wind?, seismic? } as { plf, source }; the engineer's lines, each { id, direction, supports (the diaphragm it holds up), walls: [{ wall, type, method? }] } (method takes a wall with openings whole, alone in its line, by SDPWS 2021: \"perforated\", 4.3.5.6, or \"ftao\", force transfer around windows of one head and sill height; left out, each full-height piece stands on its own); and wallTypes, each with optional unitShear { wind?, seismic? } as { plf, source }, maxAspect { ratio, source }, holdDown { lb, source, product? }, sillAnchorage { plf, source }, wallDead { psf, source }, plateUplift { plf, source } (a perforated wall's bottom plate), openingStrap { lb, source } (force transfer) and toeNailed. options: deadFactor (on the resisting dead load), holdDownOffsetIn, collectorFactor, gravityTransfer (the set whose wall dead loads resist overturning). Nothing is defaulted or looked up. Every read works out the full-height segments between openings (a segment steeper than maxAspect is not counted), each line's force, collectors, diaphragm chord forces and unit shears, each segment's unit shear, overturning (about the chords' centroids, inset by holdDownOffsetIn), hold-down tension and chord compression (the factored dead load where it acts, plus the overturning: the condition that governs uplift, not the greatest compression with full gravity load; each dead load is counted once, in the highest counted segment it passes through), the chords stacked down through the storeys (to a segment end below, through a wall needing a post and tie, to a footing, or to nothing), and the footing reactions: every chord on a footing summed with its sign, as the case is stated and reversed, then the envelope. A line holds up its diaphragm, or stands on the one below, only where its segments are under it in plan: a segment with none of it under the diaphragm is not counted, and one partly past the edge is counted whole and reported. Diaphragm chord forces are checked at supports, point loads and changes in depth. Capacities are compared only where stated and only under a confirmed ASCE 7 Code of Record. In place of unitShear (a wall type) or allowable (a diaphragm), give sdpws: the wood structural panel assembly and the nominal unit shear vn the engineer reads from the SDPWS 2021 tables, each with its source. Under a confirmed SDPWS 2021 Code of Record the capacity is worked out from it (4.1.4 ASD or LRFD factors for wind and seismic, the specific gravity and aspect ratio adjustments), with the aspect ratio limits, deflection (Eq. 4.3-1 and 4.2-1) and, with options.drift, story drift; no table value is built in. A wall sheathed on both faces states otherFace (wood structural panels, or gypsum wallboard) with its own vn and ga: the two are combined by 4.3.5.4, and gypsum adds only in wind. A wall type's anchorBolts have their washers checked by 4.3.6.4.3. Diaphragms take chordCapacity and collectorCapacity { lb, source }. Give id to rewrite a system (its review goes stale). Read component, wall, opening, slab, architecture.roof and determination.",
     topics: ["structural", "wood", "lateral", "shear wall", "braced wall line", "braced wall panel", "diaphragm", "flexible diaphragm", "rigid diaphragm", "torsion", "accidental torsion", "collector", "drag strut", "chord", "overturning", "hold-down", "uplift", "anchor bolt", "sill anchorage", "perforated shear wall", "force transfer around openings", "FTAO", "open front", "cantilevered diaphragm", "story drift", "torsional irregularity", "soft story", "toe-nail", "wind", "seismic", "story force", "base shear", "discontinuity", "segment", "aspect ratio", "foundation reactions", "multi-story", "residential", "ASCE 7", "SDPWS"],
     signature: "lateralSystem(ctx: ScriptContext, spec: LateralSystemSpec): string",
     example: kitExampleSource("residential-lateral-system"),
@@ -2681,13 +2702,18 @@ export interface PadFootingStaleResult {
   readonly stored: { readonly designId: string | null; readonly revision: string | null; readonly status: string | null; readonly fingerprint: string | null; readonly calcVersion: string | null; readonly geometryDigest: string | null };
   readonly currentGeometryDigest: string | null;
 }
-export type FramingRole = "bottom_plate" | "top_plate" | "stud" | "end_stud" | "corner_stud" | "tee_backing" | "king_stud" | "jack_stud" | "header" | "sill" | "cripple" | "pack_stud";
+export type FramingRole = "bottom_plate" | "top_plate" | "stud" | "end_stud" | "corner_stud" | "tee_backing" | "king_stud" | "jack_stud" | "header" | "sill" | "cripple" | "pack_stud" | "backing" | "pocket_stud";
 export interface WallFramingOpeningOverride { readonly headerSize?: string; readonly jacksPerSide?: number; readonly kingsPerSide?: number; readonly sillPlies?: number; readonly skip?: boolean }
 export interface FrameWallSpec {
   readonly wall: string; readonly studSize?: string; readonly studSpacing?: Measure; readonly topPlates?: 1 | 2; readonly bearing?: "bearing" | "non_bearing";
   readonly headerSize?: string; readonly jacksPerSide?: number; readonly kingsPerSide?: number; readonly sillPlies?: number; readonly layoutFrom?: "start" | "end";
-  readonly openings?: Readonly<Record<string, WallFramingOpeningOverride>> | null; readonly id?: string;
+  readonly openings?: Readonly<Record<string, WallFramingOpeningOverride>> | null;
+  readonly cornerDetail?: "doubled" | "three_stud" | "california"; readonly teeDetail?: "two_stud" | "flat_stud" | "ladder"; readonly ladderSpacing?: Measure;
+  readonly plateSplices?: WallPlateSplices | null; readonly backing?: readonly WallBackingSpec[] | null; readonly beamPockets?: readonly WallBeamPocketSpec[] | null; readonly id?: string;
 }
+export interface WallPlateSplices { readonly lap?: Measure; readonly lower?: readonly Measure[]; readonly upper?: readonly Measure[]; readonly bottom?: readonly Measure[] }
+export interface WallBackingSpec { readonly id: string; readonly from: Measure; readonly to: Measure; readonly height: Measure; readonly size: string; readonly side: "left" | "right" }
+export interface WallBeamPocketSpec { readonly id: string; readonly at: Measure; readonly beamWidth: Measure; readonly beamDepth: Measure; readonly bearing: Measure; readonly plies: number }
 export interface WallFramingMemberInfo { readonly id: string; readonly key: string; readonly role: FramingRole; readonly size: string; readonly length: Measure; readonly openingId?: string; readonly assembly?: string }
 export interface WallFramingCutRow { readonly size: string; readonly role: FramingRole; readonly length: Measure; readonly count: number }
 export interface WallFramingHeaderInfo {
@@ -2731,9 +2757,11 @@ export interface FrameFloorSpec {
   readonly joistProduct?: { readonly kind: "i_joist" | "lvl" | "lsl" | "psl" | "glulam"; readonly label: string; readonly manufacturer: string; readonly series?: string; readonly width: Measure; readonly depth: Measure };
   readonly rimSize?: string; readonly spacing: Measure; readonly direction: number; readonly layoutFrom?: "min" | "max"; readonly supports: readonly string[]; readonly girders?: readonly FloorGirderSpec[];
   readonly headerPlies?: number; readonly trimmerPlies?: number; readonly openings?: Readonly<Record<string, { readonly headerPlies?: number; readonly trimmerPlies?: number }>>;
-  readonly blockingAtSupports?: boolean; readonly blockingRows?: readonly Measure[]; readonly bridgingRows?: readonly Measure[]; readonly joists?: Readonly<Record<string, { readonly double?: boolean; readonly skip?: boolean }>>; readonly id?: string;
+  readonly blockingAtSupports?: boolean; readonly blockingRows?: readonly Measure[]; readonly bridgingRows?: readonly Measure[]; readonly joists?: Readonly<Record<string, { readonly double?: boolean; readonly skip?: boolean }>>;
+  readonly cantilevers?: readonly FloorCantileverSpec[]; readonly id?: string;
 }
-export interface FloorMemberInfo { readonly id: string; readonly key: string; readonly role: FloorRole; readonly size: string; readonly assembly?: string; readonly length: Measure; readonly openingId?: string; readonly girderId?: string; readonly bearsOn?: readonly [string, string]; readonly span?: Measure }
+export interface FloorCantileverSpec { readonly over: string; readonly backspan: Measure }
+export interface FloorMemberInfo { readonly id: string; readonly key: string; readonly role: FloorRole; readonly size: string; readonly assembly?: string; readonly length: Measure; readonly openingId?: string; readonly girderId?: string; readonly bearsOn?: readonly [string, string]; readonly span?: Measure; readonly overhang?: readonly [Measure, Measure]; readonly runsOver?: readonly string[] }
 export interface FloorFramingInfo {
   readonly id: string; readonly floor: string | null; readonly complete: boolean; readonly saved: boolean; readonly stale: boolean; readonly duplicateOf: string | null; readonly members: readonly FloorMemberInfo[];
   readonly schedule: readonly { readonly role: FloorRole; readonly size: string; readonly count: number; readonly totalLength: Measure }[];
@@ -2746,16 +2774,19 @@ export interface FloorMemberDesignInfo {
   readonly framing: string; readonly memberKey: string; readonly status: "passes" | "fails" | "incomplete"; readonly governing: string | null; readonly maxUtilisation: number | null;
   readonly missing: readonly string[]; readonly values: Readonly<Record<string, string | number | boolean | null>>; readonly input: Readonly<Record<string, unknown>>;
 }
-export type RoofRole = "rafter" | "jack_rafter" | "tail_rafter" | "trimmer" | "header" | "hip_rafter" | "ridge_board" | "ridge_beam" | "post" | "blocking";
+export type RoofRole = "rafter" | "jack_rafter" | "tail_rafter" | "trimmer" | "header" | "hip_rafter" | "valley_rafter" | "valley_plate" | "purlin" | "rafter_tie" | "collar_tie" | "ridge_board" | "ridge_beam" | "post" | "blocking";
 export interface FrameRoofSpec {
   readonly roof: string; readonly system?: "rafters" | "trusses"; readonly rafterSize?: string; readonly spacing?: Measure; readonly layoutFrom?: "min" | "max"; readonly supports: readonly string[];
-  readonly ridge?: { readonly kind: "board" | "beam"; readonly size: string; readonly posts?: readonly Measure[]; readonly postSize?: string; readonly postBase?: Measure };
+  readonly ridge?: { readonly kind: "board" | "beam"; readonly size: string; readonly posts?: readonly Measure[]; readonly postsByRidge?: Readonly<Record<string, readonly Measure[]>>; readonly postSize?: string; readonly postBase?: Measure };
+  readonly joined?: { readonly roofs: readonly string[]; readonly valley: "rafters" | "overbuilt"; readonly valleySize: string };
+  readonly rafterTies?: { readonly size: string; readonly abovePlate: Measure; readonly every?: number }; readonly collarTies?: { readonly size: string; readonly belowRidge: Measure; readonly every?: number };
+  readonly purlins?: readonly { readonly plane: string; readonly up: Measure; readonly size: string; readonly posts?: readonly Measure[]; readonly postSize?: string; readonly postBase?: Measure }[];
   readonly hipSize?: string; readonly headerPlies?: number; readonly trimmerPlies?: number; readonly openings?: Readonly<Record<string, { readonly headerPlies?: number; readonly trimmerPlies?: number }>>;
   readonly blockingAtSupports?: boolean; readonly rafters?: Readonly<Record<string, { readonly double?: boolean; readonly skip?: boolean }>>; readonly trusses?: readonly string[]; readonly id?: string;
 }
 export interface RoofMemberInfo {
   readonly id: string; readonly key: string; readonly role: RoofRole; readonly size: string; readonly assembly?: string; readonly length: Measure; readonly slope: number; readonly facet?: string; readonly openingId?: string;
-  readonly bearsOn?: readonly [string, string]; readonly span?: Measure; readonly seats?: readonly [Measure, Measure]; readonly heel?: Measure; readonly overhang?: Measure;
+  readonly bearsOn?: readonly [string, string]; readonly span?: Measure; readonly seats?: readonly [Measure, Measure]; readonly heel?: Measure; readonly overhang?: Measure; readonly between?: readonly { readonly on: string; readonly at: Measure }[];
 }
 export interface RoofFramingInfo {
   readonly id: string; readonly roof: string | null; readonly system: "rafters" | "trusses"; readonly complete: boolean; readonly saved: boolean; readonly stale: boolean; readonly duplicateOf: string | null;
@@ -2781,6 +2812,34 @@ export type StudPackDesignSpec = PathDesignInputs & { readonly counts?: readonly
 export type PathDesignInputs = {
   readonly side_pressure?: readonly { readonly case: WoodLoadCase; readonly psf: number }[]; readonly bearing_length_in?: number | readonly number[];
 } & Readonly<Record<string, unknown>>;
+export type RafterTieDesignSpec = { readonly framing: string; readonly tie?: string } & Readonly<Record<string, unknown>>;
+export interface RafterTieDesignInfo {
+  readonly status: "passes" | "fails" | "incomplete"; readonly tieForceLb: number | null; readonly ridgePullLb: number | null; readonly rafterMomentLbFt: number | null;
+  readonly checks: readonly { readonly key: string; readonly words: string; readonly utilisation: number }[]; readonly missing: readonly string[]; readonly notes: readonly string[];
+  readonly steps: readonly { readonly label: string; readonly words: string }[]; readonly input: Readonly<Record<string, unknown>>;
+}
+export interface ProposeHouseFramingSpec {
+  readonly floors?: {
+    readonly joistSize: string; readonly spacing: Measure; readonly maxSpan: Measure; readonly rimSize?: string; readonly headerPlies?: number; readonly trimmerPlies?: number;
+    readonly girder?: { readonly size: string; readonly postSize: string; readonly maxPostSpacing: Measure; readonly postBaseBelowJoists: Measure };
+  };
+  readonly roofs?: {
+    readonly rafterSize: string; readonly spacing: Measure; readonly ridge: { readonly kind: "board" | "beam"; readonly size: string; readonly postSize?: string; readonly maxPostSpacing?: Measure; readonly postBase?: Measure };
+    readonly hipSize?: string; readonly valleySize?: string; readonly valleyPlateSize?: string; readonly headerPlies?: number; readonly trimmerPlies?: number;
+    readonly rafterTies?: { readonly size: string; readonly abovePlate: Measure; readonly every?: number }; readonly collarTies?: { readonly size: string; readonly belowRidge: Measure; readonly every?: number };
+  };
+  readonly walls?: {
+    readonly studSize: string; readonly studSpacing: Measure; readonly topPlates?: 1 | 2; readonly headerSize?: string; readonly jacksPerSide?: number; readonly kingsPerSide?: number;
+    readonly bearing?: readonly string[]; readonly others?: "bearing" | "non_bearing";
+  };
+  readonly only?: readonly string[]; readonly except?: readonly string[]; readonly levels?: readonly string[];
+}
+export interface ApplyHouseFramingOptions { readonly include?: readonly string[]; readonly skip?: readonly string[] }
+export interface HouseFramingItem {
+  readonly key: string; readonly kind: "floor" | "roof" | "wall"; readonly elementIds: readonly string[]; readonly action: "frame" | "keep" | "manual" | "leave"; readonly framingId: string | null;
+  readonly because: readonly string[]; readonly findings: readonly { readonly severity: "error" | "warning" | "info"; readonly code: string; readonly message: string }[];
+  readonly supports: readonly string[]; readonly members: number; readonly values: Readonly<Record<string, string | number>> | null;
+}
 export interface PathMemberDesignInfo extends WoodMemberCheckInfo { readonly framing: string; readonly memberKey: string; readonly path: true; readonly missing: readonly string[]; readonly notes: readonly string[] }
 export interface StudPackProposal {
   readonly wall: string; readonly framing: string | null; readonly id: string; readonly at: Measure; readonly from: readonly string[]; readonly load: readonly { readonly case: WoodLoadCase; readonly lb: number }[];
@@ -2866,12 +2925,22 @@ export interface LateralSystemSpec {
     readonly openingStrap?: LateralStatedForce;
     /** The wall takes its shear through toe-nails (4.1.10). */
     readonly toeNailed?: boolean;
+    /** The bolts to the foundation, for the washers of 4.3.6.4.3. toEdgeIn: from a plate washer to the bottom plate's edge at the first face, and the other. */
+    readonly anchorBolts?: {
+      readonly diameterIn: number; readonly source: string;
+      readonly washer: { readonly kind: "plate"; readonly thicknessIn: number; readonly widthIn: number; readonly lengthIn: number; readonly toEdgeIn: { readonly first: number; readonly other?: number }; readonly slot?: { readonly widthIn: number; readonly lengthIn: number; readonly cutWasher: boolean } }
+        | { readonly kind: "cut"; readonly shearOnly: boolean; readonly upliftIgnoresDead: boolean };
+    };
     /** In place of unitShear: the panel assembly, SDPWS 2021. nominal: vn as the engineer reads it from Table 4.3A; for an unblocked wall, the blocked wall's vn for studs at 24 in and edge nails at 6 in (Eq. 4.3-2). */
     readonly sdpws?: SdpwsAssembly & {
       readonly studSpacingIn: number; readonly edgeFramingIn: number;
       readonly nominal: { readonly plf: number; readonly source: string };
       readonly holdDownFace?: "inside" | "outside" | "centered";
       readonly ga?: { readonly kipsPerIn: number; readonly source: string };
+      /** Sheathing on the other face, with its own vn and Ga (Table 4.3A, or 4.3C for gypsum): the two add up by 4.3.5.4. */
+      readonly otherFace?:
+        | { readonly kind: "wood_structural_panel"; readonly panel: string; readonly thicknessIn: number; readonly nail: SdpwsAssembly["nail"]; readonly blocked: boolean; readonly nominal: LateralStatedShear; readonly ga?: { readonly kipsPerIn: number; readonly source: string }; readonly jointsOffset?: boolean }
+        | { readonly kind: "gypsum_wallboard"; readonly panel: string; readonly blocked: boolean; readonly nominal: LateralStatedShear; readonly ga?: { readonly kipsPerIn: number; readonly source: string } };
       readonly chord?: { readonly areaIn2: number; readonly ePsi: number; readonly source: string };
       /** Eq. 4.3-1's anchorage term: slip, elongation and shrinkage at the lifting end plus compression deformation at the other. */
       readonly anchorSlip?: { readonly in: number; readonly source: string };
@@ -3033,7 +3102,7 @@ export interface WallBracingSpec {
     /** CS-WSP: Table R602.10.5's least length for the opening beside the panel. */
     readonly minPanelIn?: { readonly in: number; readonly source: string };
     readonly gypsumInside: boolean; readonly blocked: boolean; readonly holdDown800?: boolean; readonly gypsumAt4In?: boolean;
-    readonly ends?: { readonly as: "panel_each_side" | "hold_down"; readonly source: string };
+    readonly ends?: { readonly as: "panel_each_side" | "hold_down"; readonly holdDownLb?: number; readonly source: string };
   }[];
   /** How panels are built. A portal frame or alternate panel counts only with every item its figure asks for. */
   readonly constructions?: readonly {
@@ -3788,6 +3857,22 @@ export interface WoodTrussRecord extends WoodTrussInfo { readonly data: WoodTrus
 export interface PlaceWoodTrussesSpec {
   readonly truss: string; readonly level: string; readonly at: PlanPoint; readonly rotationDeg?: number; readonly height: Measure;
   readonly count?: number; readonly spacing?: Measure; readonly side?: "left" | "right"; readonly id?: string;
+}
+export interface HollowMetalFrameSpec {
+  readonly mark: string; readonly hand?: "LH" | "RH" | "LHR" | "RHR"; readonly wall?: Measure; readonly wallKind?: "steel_stud" | "masonry" | "existing";
+  readonly leafWidth?: Measure; readonly leafHeight?: Measure;
+  readonly face?: Measure; readonly steel?: Measure; readonly depth?: Measure; readonly throat?: Measure; readonly closer?: boolean; readonly id?: string;
+}
+export interface HollowMetalFramePiece { readonly mark: string; readonly name: string; readonly qty: number; readonly type: string; readonly length: Measure; readonly width: Measure }
+export interface HollowMetalFramePrep {
+  readonly id: string; readonly on: "hinge_jamb" | "strike_jamb" | "head" | "leaf"; readonly what: string;
+  readonly fromFloor: Measure; readonly height: Measure; readonly flat?: readonly [Measure, Measure];
+}
+export interface HollowMetalFrameInfo {
+  readonly opening: string; readonly apart: string; readonly pieces: readonly HollowMetalFramePiece[];
+  readonly profile: readonly { readonly name: string; readonly size: Measure }[]; readonly preps: readonly HollowMetalFramePrep[];
+  readonly blankWidth: Measure; readonly depth: Measure; readonly throat: Measure; readonly holeWidth: Measure; readonly holeHeight: Measure;
+  readonly wallCenter: Measure; readonly notes: readonly string[];
 }
 export interface StemWallSpec {
   readonly footing: string;
@@ -4854,8 +4939,10 @@ export interface SkinFileRead {
   readonly source: { readonly title: string; readonly author: string; readonly license: string; readonly url?: string };
   /** What its points follow: each one's name, the one it hangs from and where it turns. */
   readonly bones: readonly { readonly name: string; readonly parent: string | null; readonly at: readonly [x: number, y: number, z: number] }[];
-  /** \`picture\`: its colors are in a picture, which comes with it. */
-  readonly materials: readonly { readonly name: string; readonly color: string; readonly roughness: number; readonly metalness: number; readonly picture: boolean }[];
+  /** \`picture\`: its colors are in a picture, which comes with it. \`normal\` and \`shine\`: so are its fine bumps, and what shines. */
+  readonly materials: readonly { readonly name: string; readonly color: string; readonly roughness: number; readonly metalness: number; readonly picture: boolean; readonly normal: boolean; readonly shine: boolean }[];
+  /** Its own movements, for \`PartBuilder.skinFigure\`: how long one time round takes, and the ground it covers (0 when it stays), millimetres. */
+  readonly moves: readonly { readonly name: string; readonly seconds: number; readonly travel: number }[];
   readonly bounds: { readonly min: readonly [number, number, number]; readonly max: readonly [number, number, number] };
   readonly vertices: number;
   readonly triangles: number;
@@ -4869,6 +4956,17 @@ export interface PartSkinFileSpec extends Omit<BodyOptions, "cut" | "material"> 
   readonly materials?: Readonly<Record<string, string>>;
   /** Drawn from inside too. */
   readonly bothSides?: boolean;
+}
+/** How a part becomes a whole figure from a file (\`PartBuilder.skinFigure\`). */
+export interface PartSkinFigureSpec extends Omit<PartSkinFileSpec, "bodies">, Omit<PartAvatarSpec, "motions" | "look" | "turn"> {
+  /** Which of the file's movements it does when: \`{ still: "Idle", walk: "Walk" }\`. The names are in \`file.moves\`. */
+  readonly motions?: Readonly<Partial<Record<"still" | "walk" | "crouch" | "air" | "climb" | "sit" | "use", string>>>;
+  /** The ground one time round \`walk\` covers, where the file doesn't say well. */
+  readonly stride?: Length;
+  /** The bone of its head, which then follows where its wearer looks. */
+  readonly head?: string;
+  /** Bones to make bodies of though no movement turns them, for joints or things of your own. */
+  readonly bones?: readonly string[];
 }
 /** How a part moves when a person wears it while walking (\`PartBuilder.avatar\`). */
 export interface PartAvatarSpec {
@@ -4954,6 +5052,38 @@ export interface SpaceOccupancy {
   readonly needsApproval: boolean;
   readonly approvalClause: OccupancyCite | null;
   readonly statement: string;
+}
+/** \`building.similarSpaces\`: what to compare. Weights 0 or above, at least one above 0; none ship as the right ones. */
+export type SimilarSpaceProperty = "use" | "area" | "aspect" | "ceilingHeight" | "exteriorWallLength" | "doors";
+export interface SimilarSpacesSpec { readonly to: string; readonly by: Readonly<Partial<Record<SimilarSpaceProperty, number>>>; readonly limit?: number }
+/** One property of one room: its value (use id, m2, long/short ratio, mm, m, count), or why it has none. */
+export type SpaceTrait = { readonly value: number | string; readonly missing?: undefined } | { readonly value: null; readonly missing: string };
+export interface SimilarSpaceQuestion { readonly id: string; readonly number: string; readonly text: string }
+export interface SpaceTraits {
+  readonly spaceId: string; readonly number: string; readonly name: string; readonly levelId: string | null;
+  readonly traits: Readonly<Record<SimilarSpaceProperty, SpaceTrait>>;
+  readonly wallTypes: readonly string[]; readonly partTypes: readonly string[]; readonly openQuestions: readonly SimilarSpaceQuestion[];
+}
+/** One property of a match beside the query: close 0 to 1 (1 the same), null with \`missing\` when either room can't give it. */
+export interface SimilarSpaceComparison {
+  readonly name: SimilarSpaceProperty; readonly unit: string; readonly weight: number;
+  readonly query: number | string | null; readonly match: number | string | null; readonly close: number | null;
+  readonly missing?: { readonly side: "query" | "match" | "both"; readonly reason: string };
+}
+export interface SimilarSpaceMatch {
+  readonly spaceId: string; readonly number: string; readonly name: string; readonly levelId: string | null;
+  /** Weighted mean of the closeness figures, a missing property counting 0. The order. */
+  readonly weighted: number;
+  readonly properties: readonly SimilarSpaceComparison[];
+  readonly missing: readonly SimilarSpaceProperty[];
+  readonly extra: { readonly wallTypes: readonly string[]; readonly partTypes: readonly string[]; readonly openQuestions: readonly SimilarSpaceQuestion[] };
+}
+export interface SimilarSpaces {
+  readonly query: SpaceTraits;
+  readonly weights: Readonly<Partial<Record<SimilarSpaceProperty, number>>>;
+  readonly results: readonly SimilarSpaceMatch[];
+  readonly compared: number;
+  readonly excluded: readonly { readonly spaceId: string; readonly number: string; readonly name: string; readonly reason: string }[];
 }
 export interface SpaceUseSummary { readonly id: string; readonly name: string; readonly category: string; readonly occupantsPer1000Ft2?: number; readonly lpdWPerFt2?: number; readonly plugLoadWPerFt2?: number; readonly outdoorAirCfmPerPerson?: number; readonly outdoorAirCfmPerFt2?: number; readonly exhaustCfmPerFt2?: number; readonly recirculation?: { readonly maxSupplyFraction: number; readonly why: string; readonly cite: string }; readonly ventilationCite?: string; readonly note?: string }
 export interface ScheduleMatchSpec { readonly elementIds?: readonly string[]; readonly rows: readonly Readonly<Record<string, string | number | null | undefined>>[]; readonly key: string; readonly to: "room" | "space" | "opening" }
@@ -5635,6 +5765,8 @@ export interface PlanViewSpec {
   browserGroup?: string; sortOrder?: number; viewTemplate?: string;
   detailLevel?: "coarse" | "medium" | "fine";
   visualStyle?: "wireframe" | "hidden_line" | "shaded" | "shaded_edges" | "realistic";
+  /** Shaded styles: the materials' own colors (default) or gray. */
+  surfaceColors?: "material" | "gray";
   showLineCodes?: boolean;
   offsetStackedRuns?: boolean;
   stackedRunSpacingMm?: number;
@@ -5674,6 +5806,8 @@ export interface ViewChanges {
   siteImagery?: boolean | { opacityPct?: number; halftone?: boolean } | null;
   detailLevel?: "coarse" | "medium" | "fine";
   visualStyle?: "wireframe" | "hidden_line" | "shaded" | "shaded_edges" | "realistic";
+  /** Shaded styles: the materials' own colors (default) or gray. */
+  surfaceColors?: "material" | "gray";
   showLineCodes?: boolean;
   offsetStackedRuns?: boolean;
   stackedRunSpacingMm?: number;
@@ -5735,6 +5869,8 @@ export interface ViewTemplateSpec {
   viewBottom?: Measure; viewDepth?: Measure; showFloorUnderlay?: boolean;
   detailLevel?: "coarse" | "medium" | "fine";
   visualStyle?: "wireframe" | "hidden_line" | "shaded" | "shaded_edges" | "realistic";
+  /** Shaded styles: the materials' own colors (default) or gray. */
+  surfaceColors?: "material" | "gray";
   showHiddenLines?: boolean; hiddenLineCategories?: readonly string[];
   cutPattern?: "cross" | "solid" | "hatch"; cutFill?: "solid" | "material";
   lineWeights?: Readonly<Record<string, { readonly cut?: SystemLineWeight; readonly projection?: SystemLineWeight }>>;
@@ -6567,8 +6703,8 @@ export type PaintMark = PaintSimpleMark
   | { readonly kind: "ring"; readonly marks: readonly PaintSimpleMark[]; readonly x: number; readonly y: number; readonly count: number; readonly sweepDeg?: number };
 /** 8 to 2048 pixels a side. */
 export interface Painting { readonly width: number; readonly height: number; readonly marks: readonly PaintMark[] }
-/** What is drawn on a material. relief is height (#808080 is flat), roughness is black for polished and white for matt, glow is light on black. */
-export interface MaterialPaint { readonly color?: Painting; readonly relief?: Painting; readonly roughness?: Painting; readonly glow?: Painting }
+/** What is drawn on a material. relief is height (#808080 is flat), roughness is black for polished and white for matt, glow is light on black. normal and shine hold what other programs export, in place of relief and roughness: normal is which way the surface faces (#8080ff straight out, green up), shine is roughness in green and metal in blue, each times the material's own. */
+export interface MaterialPaint { readonly color?: Painting; readonly relief?: Painting; readonly roughness?: Painting; readonly glow?: Painting; readonly normal?: Painting; readonly shine?: Painting }
 /** A finish a part type brings with it (\`PartBuilder.material\`, \`parts.paint\`). */
 export interface PartMaterialSpec extends Omit<RenderingProjectMaterialSpec, "id" | "name" | "provenance"> {
   /** Lower case letters, digits or underscores: "seat". Solids name it as "part.seat". */
@@ -8041,6 +8177,15 @@ export interface DrawingTagRead {
   readonly underlayId: string; readonly underlayName: string; readonly levelId: string; readonly sourceUnit: string;
   readonly tags: readonly DrawingTag[]; readonly counts: readonly { readonly mark: string; readonly count: number }[]; readonly notes: readonly string[];
 }
+export interface ReadFixtureSymbolsSpec { readonly layers?: readonly string[] }
+export interface FixtureSymbol {
+  readonly kind: "sink" | "locker_bank" | "water_closet" | "lavatory" | "shower" | "floor_drain"; readonly at: PlanPoint; readonly rotationDeg: number; readonly width: Measure; readonly depth: Measure;
+  readonly bowls?: number; readonly leaves?: number; readonly evidence: string;
+}
+export interface FixtureSymbolRead {
+  readonly underlayId: string; readonly underlayName: string; readonly levelId: string; readonly sourceUnit: string;
+  readonly symbols: readonly FixtureSymbol[]; readonly notes: readonly string[];
+}
 export interface UnderlayAlignmentReport {
   readonly underlayId: string;
   readonly underlayName: string;
@@ -8298,7 +8443,7 @@ export interface ViewSettingsReport {
     readonly cutHeightMm: number | null; readonly viewBottomMm: number | null; readonly viewDepthMm: number | null; readonly showFloorUnderlay: boolean;
     readonly effectiveLowMm: number | null; readonly effectiveHighMm: number | null; readonly autoTopDescription: string | null;
   };
-  readonly detailLevel: DetailLevel | null; readonly visualStyle: "wireframe" | "hidden_line" | "shaded" | "shaded_edges" | "realistic" | null; readonly cutFill: "solid" | "material";
+  readonly detailLevel: DetailLevel | null; readonly visualStyle: "wireframe" | "hidden_line" | "shaded" | "shaded_edges" | "realistic" | null; readonly surfaceColors: "material" | "gray"; readonly cutFill: "solid" | "material";
   readonly offsetStackedRuns: boolean; readonly stackedRunSpacingMm: number; readonly stackedRunCallout: boolean;
   readonly hiddenCategories: readonly ViewCategory[]; readonly hiddenElementIds: readonly string[];
   readonly categoryOverrides: Readonly<Record<string, ViewCategoryOverride>>;
@@ -10037,6 +10182,31 @@ export type SoundRoomSpec =
   | { readonly distance: Measure; readonly surfaces: readonly SoundSurfaceSpec[] }
   | { readonly distance: Measure; readonly roomConstantFt2: OctaveBandLevels };
 
+export type DwellingVentilationAdjustment =
+  | "infiltration_credit"
+  | "filtration_credit"
+  | "intermittent_or_variable_operation"
+  | "energy_recovery_adjustment"
+  | "indoor_air_quality_procedure"
+  | "existing_building_path";
+
+/** One dwelling unit, for mechanical.dwellingVentilation. */
+export interface DwellingVentilationSpec {
+  readonly edition: "2022";
+  /** Which of the standard's two equations to use. ip: ft² and cfm. si: m² and L/s. */
+  readonly unitSystem: "ip" | "si";
+  /** 0 for a studio. Leave it out only if unknown: the airflow is then not calculated. */
+  readonly bedrooms?: number;
+  /** The dwelling's floor area as 62.2 defines it. Give this or spaces. */
+  readonly floorArea?: Measure;
+  /** The ids of the spaces that make up this one dwelling. */
+  readonly spaces?: readonly string[];
+  /** People known to live there. More than bedrooms + 1 raises the airflow. */
+  readonly occupants?: number;
+  /** Credits or methods wanted. None is supported: naming one stops the calculation and says why. */
+  readonly adjustments?: readonly DwellingVentilationAdjustment[];
+}
+
 export interface DuctAcousticsSpec {
   readonly title?: string;
   /** One path on its own, for its attenuation. */
@@ -10564,6 +10734,13 @@ export interface CivilSpotElevationSpec {
   readonly x: Measure | number; readonly y: Measure | number; readonly elevation: Measure | number;
   readonly basis: "survey" | "design"; readonly label?: string; readonly level?: string;
 }
+export interface CivilBucketReplay {
+  readonly surfaceId: string;
+  /** Length unit for all returned coordinates. Face corners index points from zero. */
+  readonly linearUnit: string;
+  readonly points: readonly { readonly id: string; readonly easting: number; readonly northing: number; readonly elevation: number }[];
+  readonly faces: readonly { readonly a: number; readonly b: number; readonly c: number }[];
+}
 export interface CivilBucketCutSpec {
   /** A grading surface with the role \`proposed\`. */
   readonly surfaceId: string;
@@ -10802,6 +10979,63 @@ export interface CivilGroundcoverSpec {
   readonly level?: string; readonly points: readonly PlanPoint[]; readonly holes?: readonly (readonly PlanPoint[])[];
   readonly depth?: Measure; readonly top?: Measure; readonly species?: string; readonly mark?: string; readonly id?: string;
 }
+export interface CivilClearVisionFinding {
+  readonly id: string;
+  readonly kind: string;
+  readonly mark: string | null;
+  /** intrudes: its modeled body is in the band inside the triangle. may_intrude: a plant's stored size is. */
+  readonly status: "intrudes" | "may_intrude";
+  readonly from: "body" | "plant_size" | "ground";
+  /** The lowest and highest of it found in the band, mm above the ground there. */
+  readonly inBandMm: { readonly bottom: number; readonly top: number };
+  /** True when it also stands partly outside the triangle. */
+  readonly crossesEdge: boolean;
+  /** A place inside the triangle where it is in the band, or the nearest one looked at. */
+  readonly at: { readonly xMm: number; readonly yMm: number };
+  /** A phase in the model takes it out. */
+  readonly demolished: boolean;
+}
+
+export type CivilClearVisionGap =
+  /** Its height isn't modeled or stored. */
+  | "no_height"
+  /** A plant tall enough to reach the band with no stored mature spread. */
+  | "no_spread"
+  /** One element stands for several plants tall enough to reach the band, and where each stands isn't known. */
+  | "several_plants"
+  /** The surface doesn't cover all of the ground under it. */
+  | "no_ground";
+
+export interface CivilClearVisionReview {
+  /** clear only when nothing was found in the band and nothing over the triangle was left undecided. */
+  readonly status: "clear" | "intrusions" | "unresolved";
+  readonly basis: string;
+  readonly triangleMm: readonly { readonly xMm: number; readonly yMm: number }[];
+  readonly bandMm: { readonly bottom: number; readonly top: number };
+  readonly findings: readonly CivilClearVisionFinding[];
+  readonly unassessed: readonly { readonly id: string; readonly kind: string; readonly mark: string | null; readonly reason: CivilClearVisionGap }[];
+  /** Elements whose body couldn't be read, wherever they stand. */
+  readonly unread: readonly string[];
+  /** Standard trees and shrubs standing outside the triangle with no stored spread, so whether they reach in isn't known. They don't change the status. */
+  readonly outsideNoSpread: readonly string[];
+  readonly ignored: readonly string[];
+}
+
+export interface CivilClearVisionSpec {
+  /** The corner the triangle is measured from. */
+  readonly corner: PlanPoint;
+  /** The far ends of its two legs. */
+  readonly ends: readonly [PlanPoint, PlanPoint];
+  /** Heights above the ground that must stay clear. */
+  readonly band: { readonly bottom: Measure; readonly top: Measure };
+  /** What heights are measured from: a grading surface's id, or one elevation above project zero. */
+  readonly above: { readonly surface: string } | { readonly elevation: Measure };
+  /** Where the triangle and the band come from: the ordinance section, the standard drawing, the engineer's note. */
+  readonly basis: string;
+  /** Element ids to leave out. They are listed in the result. */
+  readonly ignore?: readonly string[];
+}
+
 export type CivilPlantSpreadGap =
   /** No "Mature spread" value. */
   | "no_spread"
@@ -11426,6 +11660,32 @@ export interface PinnedCurrencyRate {
 }
 export interface PinnedCurrencyView {
   readonly approvedNative: Money; readonly converted: Money; readonly fx: PinnedCurrencyRate; readonly viewDigest: string;
+}
+/** One product for cost.coatingQuantities. No field but containerVolume has a default. */
+export interface CoatingProduct {
+  readonly product: string;
+  /** Measured areas before waste, each with a label such as a room number. */
+  readonly areas: readonly { readonly label: string; readonly area: Measure }[];
+  /** A whole number, 1 or more. */
+  readonly coats: number;
+  /** One coat of this volume covers this area. */
+  readonly coverage: { readonly area: Measure; readonly volume: Measure };
+  /** A ratio, such as units.of("ratio", 10, "%"). 0 for none. */
+  readonly waste: Measure;
+  readonly containerVolume?: Measure;
+}
+export interface CoatingVolumes {
+  readonly area: Measure;
+  readonly appliedVolume: Measure;
+  readonly wasteVolume: Measure;
+  /** Applied plus waste, not rounded. */
+  readonly requiredVolume: Measure;
+}
+export interface CoatingQuantity extends CoatingVolumes {
+  readonly input: CoatingProduct;
+  readonly areas: readonly (CoatingVolumes & { readonly label: string })[];
+  /** Rounded up once for the product. Absent without a containerVolume. */
+  readonly containers?: { readonly count: number; readonly purchaseVolume: Measure; readonly leftoverVolume: Measure };
 }
 export interface CurrencyEvidenceReceipt {
   readonly schema: "mutiny-currency-evidence/v1"; readonly scenario: string; readonly asOf: string;
@@ -12363,10 +12623,12 @@ export interface RenderingProjectMaterialSpec {
   readonly clearcoat?: number; readonly clearcoatRoughness?: number;
   readonly planCutFill?: string | number; readonly planCutHatch?: string; readonly surfaceHatch?: string;
   readonly paint?: MaterialPaint;
-  /** "repeat": the painting at its real size (tile), again and again. "once": fitted to each side of a body. */
-  readonly fit?: "repeat" | "once";
+  /** "repeat": the painting at its real size (tile), again and again. "once": fitted to each side of a body. "wrap": by a file's own picture coordinates (skinFile). */
+  readonly fit?: "repeat" | "once" | "wrap";
   /** With fit "once", only these sides: "front" (+x), "back", "left" (+y), "right", "top", "bottom". */
   readonly faces?: readonly ("front" | "back" | "left" | "right" | "top" | "bottom")[];
+  /** Not there where paint.color covers less than this, 0 to 1: hair, leaves, netting. */
+  readonly cutout?: number;
   readonly provenance?: RenderingAssetProvenance;
 }
 /** One layer, exterior (or top) first: an add-on's or a project material, a thickness, and a function. */
@@ -12548,6 +12810,12 @@ export interface IfcHole {
   readonly corners?: readonly { readonly x: number; readonly y: number }[]; readonly areaM2?: number;
 }
 export interface IfcHolesRead { readonly hostId: string; readonly kind: "wall" | "slab"; readonly ifcGlobalId: string | null; readonly holes: readonly IfcHole[] }
+/** One thing a person chose at import: a product for a material the file doesn't settle (fileMaterial null: it names none), or a listed size for a pipe drawn at its nominal size (drawnMm across in the file, outsideMm now). */
+export type ImportDecision =
+  | { readonly kind: "pipe_material"; readonly fileMaterial: string | null; readonly productId: string; readonly product: string }
+  | { readonly kind: "pipe_size"; readonly product: string; readonly nominalMm: number; readonly outsideMm: number; readonly drawnMm: number };
+/** What a person chose for an imported element, as ifc.importChoices reads it. Empty choices: it came in as the file says. */
+export interface IfcImportChoicesRead { readonly elementId: string; readonly ifcGlobalId: string | null; readonly choices: readonly ImportDecision[] }
 /** A room's floor offset from its level and its stated height, mm: the body an IFC export sweeps it to. heightMm null: not stated (an export sweeps it to the next storey). */
 export interface IfcRoomBodyRead { readonly roomId: string; readonly floorOffsetMm: number; readonly heightMm: number | null }
 export interface SightlineTableSpec { readonly study: SightlineStudyResult; readonly name?: string; readonly discipline?: string; readonly id?: string }
@@ -12612,6 +12880,8 @@ export interface RenderingRealisticViewSpec {
 }
 /** The body people walk a view with. Speeds are distances per second. What is left out is a standing adult's. */
 export interface WalkerBodySpec {
+  /** True starts the walk seen from behind the walker, false from their eyes. Default: the way that person last chose. They can switch with 2. */
+  readonly startBehind?: boolean;
   /** Up to 16 probe heights above the floor. Obstacles between samples may be missed. Default: tested near the eyes. */
   readonly bands?: readonly Measure[];
   /** The highest riser or threshold it steps over. Default 450 mm. */
