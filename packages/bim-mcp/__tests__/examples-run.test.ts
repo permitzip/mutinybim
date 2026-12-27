@@ -2669,6 +2669,18 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(Object.keys(roof.values ?? {}).filter((k) => k.startsWith("architecture.slope_zone_"))).toEqual([]);
   }, 120_000);
 
+  it("wall-marks keeps each wall's label as its mark, and the plan tags print it", async () => {
+    const { model, report } = await run("wall-marks");
+    const marks = ["CW-1", "GW-1", "GW-1", "GW-2"];
+    expect(report?.find((r) => r.label === "Walls tagged by mark")?.value).toBe(4);
+    const sheet = ofKind(model, "sheet").find((s) => s.kind === "sheet" && s.number === "A-111");
+    if (!sheet) throw new Error("The wall marks sheet is missing");
+    const scene = buildSheetSceneFor(model, sheet.id, { projectName: "Sample" });
+    // One occurrence per wall on the plan and one in its schedule row.
+    const printed = scene.primitives.flatMap((p) => p.kind === "text" && marks.includes(p.text) ? [p.text] : []);
+    expect(printed.sort()).toEqual([...marks, ...marks].sort());
+  });
+
   it("wall-type-swap retypes a partition to the 8 in CMU and the saved wall is 194 mm thick", async () => {
     const { model, report } = await run("wall-type-swap");
     expect(report).toEqual([{ label: "Wall type swap", value: {
