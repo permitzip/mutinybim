@@ -1,5 +1,6 @@
-import { areaConvexPieces, asElementId, elementsOfKind, isConvexRing, nextStoryLevel, planHostHoles, planRings, pointInOutline, segmentSpansInOutline, signedPolygonArea, type TrackKindRead, type BimElement, type ElementKindItem, type FacePair, type KindSolidContext, type KindSolidShape, type ParamValue, type PlanGraphic, type SectionGraphic, type StoredAddOnElement, type SurfaceFaceRow, type Vec2 } from "@permitzip/bim-kernel";
+import { recordsOfKinds, type PlanGraphicsContext, areaConvexPieces, asElementId, elementsOfKind, isConvexRing, nextStoryLevel, planHostHoles, planRings, pointInOutline, segmentSpansInOutline, signedPolygonArea, type TrackKindRead, type BimElement, type ElementKindItem, type FacePair, type KindSolidContext, type KindSolidShape, type ParamValue, type PlanGraphic, type SectionGraphic, type StoredAddOnElement, type SurfaceFaceRow, type Vec2 } from "@permitzip/bim-kernel";
 import { creationOnlyValueRefusal } from "./creation-only";
+import { slopeMark } from "./roof-slope-mark";
 import { SLOPE_ZONE_KEY_PREFIX, isSlopeZoneKey, parseSlopeZones, slopeZoneValues, storedZones, translatedZones, zoneBlocks, zonedRiseAt, zonePlane, type RoofSlopeZone } from "./roof-zones";
 
 /**
@@ -548,25 +549,29 @@ function calloutPoint(outline: readonly Vec2[], holes: readonly (readonly Vec2[]
   return pieces.length ? centroid(pieces.reduce((largest, piece) => (area(piece) > area(largest) ? piece : largest))) : middle;
 }
 
-/** Where a gable or hip roof's pitch is written: on its largest slope, clear of the ridge and hip lines and of the openings. */
-function pitchPoint(r: RoofRecord, holes: readonly (readonly Vec2[])[]): Vec2 {
-  return calloutPoint(roofFacets(r).reduce<readonly Vec2[]>((largest, { outline }) => (area(outline) > area(largest) ? outline : largest), []), holes);
+/** A single-slope surface's mark: the pitch, then an arrow from the middle of the slope up it. */
+function slopeArrow(c: Vec2, directionDeg: number, text: string, outline: readonly Vec2[], covered: readonly (readonly Vec2[])[], scale: number, arrowMm?: number): PlanGraphic[] {
+  const a = (directionDeg * Math.PI) / 180;
+  return slopeMark({ text, heightMm: 2.2, at: { x: c.x - Math.cos(a) * 380, y: c.y - Math.sin(a) * 380 }, directionDeg, ...(arrowMm !== undefined ? { arrowMm } : {}), cramped: "as asked" }, outline, covered, scale);
 }
 
-/** A slope arrow from `c` pointing up the slope, with its pitch callout offset behind it (never on the shaft). */
-function slopeArrow(c: Vec2, directionDeg: number, text: string, length = 1200): PlanGraphic[] {
-  const a = (directionDeg * Math.PI) / 180;
-  const dx = Math.cos(a);
-  const dy = Math.sin(a);
-  const tip = { x: c.x + dx * length, y: c.y + dy * length };
-  const nx = -dy;
-  const ny = dx;
-  return [
-    { form: "line", a: c, b: tip, pen: "thin" },
-    { form: "line", a: { x: tip.x - dx * 220 + nx * 130, y: tip.y - dy * 220 + ny * 130 }, b: tip, pen: "thin" },
-    { form: "line", a: { x: tip.x - dx * 220 - nx * 130, y: tip.y - dy * 220 - ny * 130 }, b: tip, pen: "thin" },
-    { form: "text", at: { x: c.x - dx * 380, y: c.y - dy * 380 }, text, heightMm: 2.2, rotationDeg: 0, anchor: "middle" },
-  ];
+/** The higher roofs filed on the same level: a plan looks down on them, so what lies under them isn't seen. */
+function roofsOver(r: RoofRecord, ctx: Pick<PlanGraphicsContext, "elements" | "standing">): (readonly Vec2[])[] {
+  return recordsOfKinds(ctx.elements, [ROOF_KIND]).flatMap((el) => {
+    const over = el.id === r.id || ctx.standing?.of(el) === "absent" ? null : asRoof(el);
+    return over && over.levelId === r.levelId && over.baseOffsetMm > r.baseOffsetMm ? [over.outline] : [];
+  });
+}
+
+const pitchText = (rise: number): string => `${Math.round(rise * 12 * 10) / 10} in 12`;
+
+/** A gable or hip roof's mark: on its largest slope, clear of the ridge and hip lines and of the openings. */
+function pitchMark(r: RoofRecord, rise: number, holes: readonly (readonly Vec2[])[], covered: readonly (readonly Vec2[])[], scale: number): PlanGraphic[] {
+  const [first, ...rest] = roofFacets(r);
+  if (!first) return [];
+  const largest = rest.reduce((best, facet) => (area(facet.outline) > area(best.outline) ? facet : best), first);
+  const directionDeg = (Math.atan2(largest.rise.y, largest.rise.x) * 180) / Math.PI;
+  return slopeMark({ text: pitchText(rise), heightMm: 2, at: calloutPoint(largest.outline, holes), directionDeg, cramped: "text only" }, largest.outline, covered, scale);
 }
 
 // ── rows ────────────────────────────────────────────────────────────────────
@@ -659,6 +664,8 @@ export const ROOF_KIND_ROW: ElementKindItem = {
     for (const points of holes) out.push({ form: "polyline", points, closed: true, pen: "thin" });
     // A line between two planes stops at an opening and carries on past it: there is no roof in between.
     const seam = (a: Vec2, b: Vec2, pen: "medium" | "thin"): PlanGraphic[] => outsideRings(a, b, holes).map(([from, to]) => ({ form: "line", a: from, b: to, pen }));
+    // Where a slope's mark can't go: over an opening, or under a higher roof.
+    const covered = [...holes, ...roofsOver(r, ctx)];
     if (r.zones) {
       for (const zone of r.zones) {
         out.push(...(holes.length ? zone.outline.flatMap((p, i) => seam(p, zone.outline[(i + 1) % zone.outline.length] ?? p, "thin")) : [{ form: "polyline", points: zone.outline, closed: true, pen: "thin" } as const]));
@@ -670,7 +677,7 @@ export const ROOF_KIND_ROW: ElementKindItem = {
         // Leave the horizontal centreline free for grid lines and the low point.
         const y = c.y + Math.abs(Math.cos(zone.directionDeg * Math.PI / 180)) * Math.min(300, depth / 16);
         const length = Math.min(1200, width / 5, depth / 5);
-        out.push(...slopeArrow({ x: c.x, y }, zone.directionDeg, `${Math.round(zone.rise * 10000) / 100}%`, length));
+        out.push(...slopeArrow({ x: c.x, y }, zone.directionDeg, `${Math.round(zone.rise * 10000) / 100}%`, zone.outline, covered, ctx.scale, length));
       }
       return out;
     }
@@ -679,16 +686,16 @@ export const ROOF_KIND_ROW: ElementKindItem = {
       const g = gableSpec(r);
       if (g) {
         out.push(...seam(g.ridgeA, g.ridgeB, "medium"));
-        out.push({ form: "text", at: pitchPoint(r, holes), text: `${Math.round(r.slope.rise * 12 * 10) / 10} in 12`, heightMm: 2, rotationDeg: 0, anchor: "middle" });
+        out.push(...pitchMark(r, r.slope.rise, holes, covered, ctx.scale));
       }
     } else if (form === "hip" && r.slope) {
       const hp = hipPlanes(r);
       if (hp) {
         for (const edge of hp.ridges) out.push(...seam(edge[0], edge[1], "medium"));
-        out.push({ form: "text", at: pitchPoint(r, holes), text: `${Math.round(r.slope.rise * 12 * 10) / 10} in 12`, heightMm: 2, rotationDeg: 0, anchor: "middle" });
+        out.push(...pitchMark(r, r.slope.rise, holes, covered, ctx.scale));
       }
     } else if (r.slope) {
-      out.push(...slopeArrow(calloutPoint(r.outline, holes), r.slope.directionDeg, `${Math.round(r.slope.rise * 12 * 10) / 10} in 12`));
+      out.push(...slopeArrow(calloutPoint(r.outline, holes), r.slope.directionDeg, pitchText(r.slope.rise), r.outline, covered, ctx.scale));
     }
     return out;
   },
