@@ -107,6 +107,11 @@ export function disciplineLabel(id: string, set?: PackSet): string {
   return table(set).byId.get(id)?.label ?? rawRegistryWords(id);
 }
 
+/** What people read for this discipline's drawings ("Architectural"): its `drawingsLabel`, else its label. */
+export function disciplineOnDrawings(id: string, set?: PackSet): string {
+  return table(set).byId.get(id)?.drawingsLabel ?? disciplineLabel(id, set);
+}
+
 /** The disciplines a stored id is part of, nearest first (`fire_alarm` → [`fire_protection`]). Empty for an unknown id. */
 export function disciplineAncestors(id: string, set?: PackSet): readonly string[] {
   return table(set).ancestors.get(id) ?? [];
