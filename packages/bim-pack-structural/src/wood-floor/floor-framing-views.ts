@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { ClassPlanGraphicsRow, ClassSolidPart, ClassSolidsRow, PlanGraphic, Vec2 } from "@permitzip/bim-kernel";
 import { drawnIJoistOutline } from "../framing-cuts/hole-rules";
+import { STRUCTURAL_MATERIAL } from "../materials";
 import { floorFramingOf } from "./floor-framing-from-model";
 import { FLOOR_FRAMING_CLASS } from "./floor-framing-settings";
 
@@ -35,11 +36,12 @@ export const FLOOR_FRAMING_BODY: ClassSolidsRow = {
     const joist = read.settings.settings.joist, block = joist?.kind === "i_joist" ? joist.label : null;
     // Its maker's rows can give the flanges and the web; then it is drawn as those three.
     const cut = block === null ? null : drawnIJoistOutline(block, el);
-    const at = (z0: number, z1: number, outline: readonly Vec2[]): ClassSolidPart => ({ shape: { form: "prism", category: "structure", role: "architecture", outline, z0: ctx.floorMm + z0, z1: ctx.floorMm + z1 }, resolvedSection: true });
+    const at = (z0: number, z1: number, outline: readonly Vec2[]): ClassSolidPart => ({ shape: { form: "prism", category: "structure", role: "architecture", outline, z0: ctx.floorMm + z0, z1: ctx.floorMm + z1 }, materialId: STRUCTURAL_MATERIAL.framingLumber, resolvedSection: true });
     return read.members.flatMap((m): ClassSolidPart[] => (m.size === block && cut && m.zTop - m.zBottom > 2 * cut.flangeMm && m.outline.length === 4
       ? [at(m.zBottom, m.zBottom + cut.flangeMm, m.outline), at(m.zTop - cut.flangeMm, m.zTop, m.outline), at(m.zBottom + cut.flangeMm, m.zTop - cut.flangeMm, webOf(m.outline, cut.webMm))]
       : [{
       shape: { form: "prism", category: "structure", role: "architecture", outline: m.outline, z0: ctx.floorMm + m.zBottom, z1: ctx.floorMm + m.zTop },
+      materialId: STRUCTURAL_MATERIAL.framingLumber,
       ...(m.size === block ? {} : { resolvedSection: true as const }),
     }]));
   },
