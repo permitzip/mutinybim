@@ -7067,10 +7067,10 @@ export default defineScript({
   },
   {
     name: "ifc.fittings",
-    summary: "The fittings on a pipe or duct run: an elbow, transition or cap at its `start` or `end`, and its branches (tap, tee, wye) along it, each with `fittingType`, `label`, the IFC file's `ifcGlobalId` (null: drawn here) and where it is (`at`, mm). For a measured cap, `at` gives the closing face. The run end stays at the joint. A branch also gives `branch.s` along the run from its start, the `face` it leaves through (`left`, `right`, `top`, `bottom`, or `level` off a riser with `dir`) and `t` across that face from its centre line (0: on it). For a measured tap, `tapDepthMm` gives the distance from that face to the straight branch, otherwise null. Include `run_fitting` in `reads.kinds`. Read-only.",
+    summary: "The fittings on a pipe or duct run: an elbow, transition or cap at its `start` or `end`, and its branches (tap, tee, wye) along it, each with `fittingType`, `label`, the IFC file's `ifcGlobalId` (null: drawn here) and where it is (`at`, mm). For a measured cap, `at` gives the closing face. The run end stays at the joint. A branch also gives `branch.s` along the run from its start, the `face` it leaves through (`left`, `right`, `top`, `bottom`, or `level` off a riser with `dir`) and `t` across that face from its centre line (0: on it). For a measured tap, `tapDepthMm` gives the distance from that face to the straight branch, otherwise null. An elbow, transition or cap on the start or end also gives `pitchInPerFt`: rise per foot of plan of its steepest non-plumb opening (a reducer laid along a draining run reports the run's fall; see ifc-pitched-reducer, G-938). Include `run_fitting` in `reads.kinds`. Read-only.",
     signature: "fittings(ctx: ScriptContext, runId: string): IfcRunFittingsRead",
     example: kitExampleSource("ifc-fittings"),
-    searchPhrases: ["fittings on an imported duct", "end cap from the IFC file", "takeoff off the centre of a duct", "where does the tap sit on the run", "imported pipe fittings and their GlobalIds"],
+    searchPhrases: ["fittings on an imported duct", "end cap from the IFC file", "takeoff off the centre of a duct", "where does the tap sit on the run", "imported pipe fittings and their GlobalIds", "pitched reducer into a manhole from IFC"],
     topics: ["ifc", "import", "imported", "fitting", "IfcDuctFitting", "IfcPipeFitting", "end cap", "cap", "tap", "takeoff", "branch", "tap offset", "elbow", "transition"],
   },
   {
