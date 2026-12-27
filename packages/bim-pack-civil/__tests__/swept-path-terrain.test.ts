@@ -215,7 +215,12 @@ test("the WB-50 cites the 2001 edition its dimensions come from, the other vehic
   const editions = (vehicle: string) => {
     const r = runPackCalc(set, { calc: "civil.swept_path", inputs: { vehicle, centerlineFt: [{ xFt: 0, yFt: 0 }, { xFt: 60, yFt: 0 }], checkModelObstacles: false } });
     if (!r.ok) throw new Error(r.reason);
-    return new Set([...r.run.values, ...r.run.steps, ...r.run.issues].flatMap(x => x.cite ?? []).map(c => c.edition));
+    const citations = [...r.run.values, ...r.run.steps, ...r.run.issues].flatMap(x => x.cite ?? []);
+    if (vehicle === "wb_50") {
+      expect(citations[0]?.clause).toContain("NCHRP Report 505, Tables 19 and 20");
+      expect(citations[0]?.detail).toContain("41 ft front axle centerline");
+    }
+    return new Set(citations.map(c => c.edition));
   };
   expect(editions("wb_50")).toEqual(new Set(["2001"]));
   expect(editions("su_30")).toEqual(new Set(["7th Ed. (2018)"]));
@@ -227,13 +232,13 @@ test("the same WB-50 request has a new receipt key since its dimensions changed"
     if (!r.ok) throw new Error(r.reason);
     return r.run;
   };
-  // Version 1.3.0 had the old dimensions. The key has the version in it, not the vehicle's numbers.
+  // Version 1.4.0 had the old dimensions. The key has the version in it, not the vehicle's numbers.
   const before = PackSet.create([{
     ...CIVIL_PACK,
     contributions: CIVIL_PACK.contributions.map(c => c.pointId !== CALC_POINT.id ? c
-      : contribute(CALC_POINT, [{ ...SWEPT_PATH_CALC, info: { ...SWEPT_PATH_CALC.info, version: "1.3.0" } }])),
+      : contribute(CALC_POINT, [{ ...SWEPT_PATH_CALC, info: { ...SWEPT_PATH_CALC.info, version: "1.4.0" } }])),
   }]);
-  expect(run(before).calc.version).toBe("1.3.0");
+  expect(run(before).calc.version).toBe("1.4.0");
   expect(run(set).runKey).not.toBe(run(before).runKey);
   expect(run(set).runKey).toBe(run(set).runKey);
 });
@@ -445,6 +450,36 @@ test("a short custom wheelbase subdivides a turn without losing the requested st
   expect(r.pass).toBe(false);
 });
 
+describe("four-wheel support on a rigid plane", () => {
+  const vehicle = { ...su, widthFt: 2000 / (304.8 * 0.88), wheelbaseFt: 4000 / 304.8 };
+  // The rear axle is level. The front track rises 140 mm over 2 m.
+  const twisted = (sign: number) => tin((x, y) => x >= 0 ? sign * y * 0.07 : 0, [-4000, 0]);
+
+  test.each([1, -1])("reports the fourth corner discrepancy on either side (%i)", sign => {
+    const model: ModelState = {
+      modelId: "wheel-support", revision: 0 as ModelState["revision"], settings: DEFAULT_SETTINGS,
+      connections: [], elements: { drive: twisted(sign) },
+    };
+    const result = runPackCalc(set, { calc: "civil.swept_path", model, inputs: {
+      vehicle, terrain: { surfaceId, maxGradePct: 8 },
+      centerlineFt: [{ xFt: 0, yFt: 0 }, { xFt: 2, yFt: 0 }],
+    } });
+    if (!result.ok) throw new Error(result.reason);
+    expect(result.run.values.find(v => v.key === "status")?.value).toBe("PASS");
+    expect(result.run.issues.filter(i => i.severity === "warning" && i.message.includes("wheel heights")))
+      .toEqual([expect.objectContaining({ elementIds: [surfaceId] })]);
+    expect(result.run.detail).toMatchObject({ terrain: { peakWheelMismatch: {
+      gapMm: expect.closeTo(140, 5), stationMm: 0,
+    } } });
+  });
+
+  test("constant banking and missing terrain do not invent a wheel gap", () => {
+    const spec = { ...vehicle, maxGradePct: 8 };
+    expect(check(tin((x, y) => x * 0.02 + y * 0.07), spec).peakWheelMismatch).toBeNull();
+    expect(check(tin(() => 0, [-4500, 1000], 1), spec).peakWheelMismatch).toBeNull();
+  });
+});
+
 test("a coarse plan step cannot skip a trench caught at the default terrain spacing", () => {
   // The front axle crosses the 880 mm trench between the 10 ft and 15 ft stations.
   const drive = tin(x => x === 3530 || x === 4406 ? -470 : 0, [3528, 3530, 4406, 4408]);
@@ -456,7 +491,7 @@ test("a coarse plan step cannot skip a trench caught at the default terrain spac
     const inputs = { vehicle: "su_30", centerlineFt: [{ xFt: 0, yFt: 0 }, { xFt: 20, yFt: 0 }], ...extra };
     const r = runPackCalc(set, { calc: "civil.swept_path", model, inputs });
     if (!r.ok) throw new Error(r.reason);
-    expect(r.run.calc.version).toBe("1.3.1");
+    expect(r.run.calc.version).toBe("1.4.1");
     return r.run.detail;
   };
   const terrain = { surfaceId, maxGradePct: 6 };

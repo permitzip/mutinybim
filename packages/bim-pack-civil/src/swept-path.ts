@@ -68,10 +68,11 @@ const CITE_AASHTO_GDHS: Citation = {
 /** The WB-50's dimensions are the 2001 edition's, not those of the 7th edition cited for the other vehicles. */
 const CITE_WB_50: Citation = {
   source: "method",
-  code: "AASHTO Green Book (GDHS) / TRB CTBSSP Synthesis 3",
+  code: "AASHTO Green Book (GDHS) / NCHRP Report 505",
   edition: "2001",
-  clause: "CTBSSP Synthesis 3, Table 2 (WB-50)",
-  text: "WB-50 dimensions from the AASHTO Policy on Geometric Design of Highways and Streets (2001), as tabulated in TRB CTBSSP Synthesis 3, Table 2 — kinematic turning template (check against the project's vehicle)",
+  clause: "NCHRP Report 505, Tables 19 and 20 (WB-50), pp. 24, 26",
+  detail: "Table 19 gives 8.5 ft width and 55 ft length. The model uses WB1 and WB2 with a centered kingpin, a 2 ft tractor tail, a 3 ft trailer nose and a 34° steering limit. Table 20 lists 45 ft design, 41 ft front axle centerline and 17 ft inside radii. Simulated body clearance can differ.",
+  text: "WB-50 dimensions from the 2001 AASHTO Green Book, NCHRP Report 505, Tables 19 and 20. Verify the vehicle and steering assumptions for this project.",
 };
 
 export const DESIGN_VEHICLE_IDS = ["fire_apparatus", "su_30", "refuse_truck", "wb_50", "wb_67"] as const;
@@ -158,8 +159,10 @@ export const DESIGN_VEHICLES: Readonly<Record<DesignVehicleId, DesignVehicleSpec
     rearOverhangFt: 8.0,
     maxSteerAngleDeg: 35,
   },
-  // 2001 Green Book, as tabulated in TRB CTBSSP Synthesis 3, Table 2:
-  // front overhang 3.0 + WB1 14.6 + WB2 35.4 + rear overhang 2.0 = 55.0 ft.
+  // 2001 Green Book, NCHRP Report 505, Table 19, US customary (p. 24):
+  // 3.0 front + 14.6 WB1 + 35.4 WB2 + 2.0 rear = 55.0 ft. Use the published
+  // wheelbases for the single-axle model. The separate 37.5 ft typical kingpin
+  // dimension and the tandem rear axle in note e are not additional lengths.
   wb_50: {
     id: "wb_50",
     name: "AASHTO WB-50 Intermediate Semitrailer",
@@ -895,7 +898,7 @@ export const sweptPathInput = z
 
 export const SWEPT_PATH_CALC = defineCalc({
   id: "civil.swept_path",
-  version: "1.3.1",
+  version: "1.4.1",
   domain: "civil",
   title: "Vehicle swept-path turning envelope & obstacle clearance (AASHTO / NFPA 1901)",
   summary:
@@ -944,6 +947,15 @@ export const SWEPT_PATH_CALC = defineCalc({
     const pass = res.pass && (!terrain || terrain.pass);
     const issues: CalcIssue[] = [];
     if (terrain) {
+      const mismatch = terrain.peakWheelMismatch;
+      if (mismatch) {
+        const units = unitSystemOf(ctx.model);
+        issues.push({
+          severity: "warning",
+          message: `At ${civilStationText(mismatch.stationMm, units)}, the tractor wheel heights differ from a rigid plane by ${fineLengthText(mismatch.gapMm, units)} at the fourth corner. Check suspension travel and wheel support separately.`,
+          elementIds: [terrain.surfaceId], cite: [TERRAIN_CRITERIA],
+        });
+      }
       for (const c of terrainSummary(terrain.conflicts)) {
         issues.push({ severity: "error", message: terrainMessage(c, unitSystemOf(ctx.model)), elementIds: [c.surfaceId], cite: [TERRAIN_CRITERIA] });
       }

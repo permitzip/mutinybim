@@ -136,6 +136,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "live-charts", title: "Charts that follow the model",
     builds: "Four rooms on two levels, a room schedule, a stacked bar chart of room area by level that reads the schedule (charts.create with charts.schedule), and a cooling load line with a capacity reference typed with charts.table, which prints TYPED VALUES. Places all three on G-101 and reads the drawn values back with charts.values.",
     topics: ["chart", "charts", "graph", "plot", "bar chart", "stacked bar", "line chart", "load profile", "reference line", "schedule chart", "typed table", "charts.create", "charts.schedule", "charts.table", "charts.values", "live chart"] },
+  { name: "psychrometric-chart", title: "Psychrometric charts",
+    builds: "An air handler's process (return, outdoor, mixed, off the coil, supply) placed from dry bulb and wet bulb, and a day of room and supply air placed from relative humidity and dew point, both with charts.create on the mechanical add-on's psychrometric axes with a 60% relative humidity limit that follows its curve. Places both on M-601 and reads the humidity ratios back with charts.values. The states are typed, so both print TYPED VALUES.",
+    topics: ["psychrometric chart", "psychrometrics", "air states", "humidity", "relative humidity", "wet bulb", "dew point", "humidity ratio", "coil process", "mixed air", "supply air", "comfort limit", "charts.create", "charts.spaces", "charts.table", "charts.values"] },
   { name: "air-terminal-design-airflow", title: "Air terminal design airflow",
     builds: "Saves a 6x6 ceiling exhaust grille drawn without an airflow parameter, connects three with mechanical.connectDiffusers, then uses mechanical.setTerminalAirflow to give each already connected grille 50 CFM and sizes the ERV exhaust run from their combined 150 CFM.",
     topics: ["air terminal", "grille", "exhaust grille", "diffuser", "design airflow", "cfm", "mechanical.airflow", "connectDiffusers", "setTerminalAirflow", "already connected", "bath exhaust", "ERV", "airflow parameter", "flow propagation", "sizeDucts", "mep.air_terminal"] },
@@ -1368,6 +1371,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["landscape", "planting", "palm", "royal palm", "sabal palm", "foxtail palm", "date palm", "hedge", "shrub", "ornamental grass", "groundcover", "pool deck", "amenity deck", "chaise lounge", "umbrella", "cabana", "fire pit", "scale figure", "people", "uplight", "string lights", "pool light", "emissive", "dusk", "civil.plant", "civil.amenity", "civil.siteLight"],
   },
   {
+    name: "planting-layout",
+    title: "Fill a planting bed at a set spacing",
+    builds: "An L-shaped groundcover bed with a hole and a palm, a preview of ornamental grass at 3 ft triangular spacing with an 18 in. edge setback and a path kept clear, then the plants themselves with their plant schedule values, and a second run that places nothing.",
+    topics: ["landscape", "planting", "planting layout", "plant spacing", "planting bed", "triangular spacing", "square spacing", "exclusion", "plant schedule", "preview", "civil.plantingLayout", "civil.plant"],
+  },
+  {
     name: "water-features",
     title: "Pool, fountain and pond with water materials",
     builds: "A pool (a recessed tiled floor under a slab of civil.water_pool at its water line), a raised fountain basin (civil.water_fountain) and a pond (civil.water_pond over a gravel bottom, banked by a lawn), a plan deep enough to show the pool floor and the water symbol, and a realistic view that sees through the pool to its tile.",
@@ -1430,6 +1439,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Spot elevations that build a TIN",
     builds: "Places a top of curb, a finished-grade and a meet-existing spot elevation, builds a proposed TIN from the three, reads its elevation at their centroid, and prints their project elevations on a civil plan (C-111).",
     topics: ["civil", "spot elevation", "grading", "tin", "top of curb", "survey", "site plan"],
+  },
+  {
+    name: "civil-bucket-cut",
+    title: "Bucket cuts in a pad, with truck loads",
+    builds: "Builds a proposed pad, cuts four bucket bites out of it, totals the in-place and loose volume and the truck loads, and prints the pad's contours on a civil plan (C-112).",
+    topics: ["civil", "excavation", "bucket", "earthwork", "haul", "truck loads", "grading", "tin"],
   },
   {
     name: "concrete-foundation-design",
@@ -1502,6 +1517,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Cold-formed steel walls and joists",
     builds: "A small room framed in cold-formed steel, with one wall in wood: studs, track, headers, jacks, kings, cripples and channel bridging worked out from each wall and its door and window, steel floor joists and their gravity path, member checks to AISI S100-16 from stated SAMPLE loads, sections compared, and an acceptance recorded for those loads.",
     topics: ["structural", "cold-formed steel", "light gauge", "steel stud", "track", "CFS", "AISI S100", "AISI S240", "framing", "header", "bridging", "punchout", "cut list", "joist", "screw"],
+  },
+  {
+    name: "reinforced-masonry-walls",
+    title: "Reinforced masonry walls on footings",
+    builds: "A small masonry garage on strip footings: concrete block in running bond with interlocked corners, grouted lintels and one precast, bond beams carried round the corners by bent bars, grouted cells, bars and dowels, a low wall with a wood-framed wall bolted on top, and a wall with a movement joint, joint reinforcement, brick veneer and a short wall tied to it. Reads units, mortar, grout and bar quantities, checks the walls, the strips beside openings, a shear wall segment, the lintels, the bolts, the dowels in their footing and the junction to TMS 402-16, by strength and by allowable stress, from stated SAMPLE loads, and records an acceptance with the reason it was given while something was open.",
+    topics: ["structural", "masonry", "CMU", "concrete block", "TMS 402", "running bond", "lintel", "bond beam", "rebar", "footing", "shear wall", "anchor bolt", "movement joint", "brick veneer", "joint reinforcement", "takeoff", "residential", "commercial"],
   },
   {
     name: "steel-stud-systems",

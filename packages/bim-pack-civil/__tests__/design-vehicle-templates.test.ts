@@ -1,8 +1,8 @@
 /**
  * Design vehicle dimensions checked against published figures: the 2001 Green
- * Book as tabulated in TRB CTBSSP Synthesis 3 (Table 2) and NCHRP Report 505.
+ * Book as tabulated in NCHRP Report 505, Tables 19 and 20 (US customary).
  */
-import type { Vec2 } from "@permitzip/bim-kernel";
+import { pointSegmentDistanceMm, type Vec2 } from "@permitzip/bim-kernel";
 import { DESIGN_VEHICLES, solveVehicleSweptPath, type DesignVehicleSpec } from "../src";
 
 const MM_PER_FT = 304.8;
@@ -32,11 +32,7 @@ function insideRadiusFt(vehicle: DesignVehicleSpec, centerlineRadiusFt: number):
     for (const corners of [pose.tractorCorners, pose.trailerCorners]) {
       if (!corners) continue;
       const [frontLeft, , , rearLeft] = corners;
-      for (let i = 0; i <= 50; i++) {
-        const x = rearLeft.x + ((frontLeft.x - rearLeft.x) * i) / 50;
-        const y = rearLeft.y + ((frontLeft.y - rearLeft.y) * i) / 50;
-        closest = Math.min(closest, Math.hypot(x, y - r));
-      }
+      closest = Math.min(closest, pointSegmentDistanceMm({ x: 0, y: r }, rearLeft, frontLeft));
     }
   }
   return closest / MM_PER_FT;
@@ -44,14 +40,15 @@ function insideRadiusFt(vehicle: DesignVehicleSpec, centerlineRadiusFt: number):
 
 test("the WB-50 has its published wheelbase and 55 ft overall length", () => {
   const wb50 = DESIGN_VEHICLES.wb_50;
-  expect(wb50.wheelbaseFt).toBe(14.6);
-  expect(wb50.trailer).toMatchObject({ kingpinOffsetFt: 0, wheelbaseFt: 35.4, rearOverhangFt: 2 });
+  expect(wb50).toMatchObject({ widthFt: 8.5, frontOverhangFt: 3, wheelbaseFt: 14.6 });
+  expect(wb50.trailer).toMatchObject({ widthFt: 8.5, kingpinOffsetFt: 0, wheelbaseFt: 35.4, rearOverhangFt: 2 });
   expect(overallLengthFt(wb50)).toBeCloseTo(55, 6);
 });
 
-test("the WB-50 follows its turning template through 180 degrees", () => {
-  // 41 ft centreline radius. A separate tractrix of the published dimensions
-  // gives 16.23 ft (#1549). The published inside radius is 17.0 ft.
+test("the WB-50 body cuts inside the published radius during the runout from a 180 degree turn", () => {
+  // Table 20 gives 41 ft at the front axle centerline and 17 ft inside.
+  // Integrating the two wheelbases independently (#1549) gives 16.229 ft
+  // to the body side about 23.44 ft past the end of the arc.
   const inside = insideRadiusFt(DESIGN_VEHICLES.wb_50, 41);
   expect(Math.abs(inside - 16.23)).toBeLessThan(0.05);
   expect(Math.abs(inside - 17.0)).toBeLessThan(1);
