@@ -8,6 +8,7 @@
  * keys, empty lists and area-only slices are refused in words.
  */
 import { DEFAULT_SETTINGS, gatedRecordFeatures, type BimElement, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { wallRecord } from "../../bim-kernel/__tests__/q7-fixtures";
 import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
 import { building, defineScript, kitDeclarations, runScript, schedule, searchReference, sliceModel, units, type InstallProgress, type InstallStatusRead } from "../src";
 
@@ -63,6 +64,22 @@ describe("installed status in the kit (#2291)", () => {
     // The repeated id is sent once; the inspection is its own step.
     const sent = JSON.stringify(out.batches).match(/"set_install_status"/g) ?? [];
     expect(sent).toHaveLength(2);
+  });
+
+  it("rolls back all 500 earlier edits when a caught second batch fails", async () => {
+    const ids = Array.from({ length: 500 }, (_, i) => "wall-" + i);
+    const base = baseModel();
+    const elements = Object.fromEntries(ids.map((id, i) => [id, wallRecord(id, { x: i * 1000, y: 0 }, { x: i * 1000, y: 4000 })]));
+    const script = defineScript({ kind: "layout", reads: { all: true }, parameters: {}, run(ctx) {
+      expect(() => schedule.setInstallStatus(ctx, [...ids, "missing"], { status: "installed", on: "2027-01-10" })).toThrow(/missing/);
+      expect(schedule.installStatus(ctx, ids).rows.filter(row => row.status !== "not_started")).toEqual([]);
+      schedule.setInstallStatus(ctx, ["wall-0"], { status: "installed", on: "2027-01-11" });
+    } });
+    const slice = sliceModel({ ...base, elements: { ...base.elements, ...elements } }, { all: true }, [], FEATURES);
+    const out = await runScript(script, { slice, values: {}, scriptHash: "sha256:install-rollback" });
+    if (out.kind !== "edits") throw new Error("expected the later successful edit");
+    expect(JSON.stringify(out.batches)).not.toContain("2027-01-10");
+    expect(JSON.stringify(out.batches)).toContain("2027-01-11");
   });
 
   it("places a live block that stores only the day and the stages", async () => {

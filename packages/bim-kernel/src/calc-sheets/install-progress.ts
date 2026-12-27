@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
+import { z } from "zod";
+import { CALC_OPTION_LENGTH, optionPieces, readOptionPieces } from "../blocks/option-text";
 import { convert, unitCandidates, type UnitCode } from "@permitzip/bim-units";
 import { unitSystemOf } from "../display-units";
 import { DEFAULT_DISAGREE_OVER, installProgress, installProgressOptionsProblem, type InstallProgressOptions, type InstallQuantity } from "../construction/install-progress";
@@ -37,9 +39,10 @@ export function installProgressSheetOptions(input: InstallProgressBlockInput): R
   const ids = input.stageIds;
   // One id such as "west,east" must never turn into two other stages on paper.
   const stages = ids?.some(id => id.includes(",") || id.startsWith("[")) ? JSON.stringify(ids) : ids?.join(",");
+  const filter = stages === undefined ? {} : stages.length <= CALC_OPTION_LENGTH ? { stages } : optionPieces("s", JSON.stringify(ids));
   return {
     on: input.on,
-    ...(stages !== undefined ? { stages } : {}),
+    ...filter,
     ...(input.disagreeOver !== undefined ? { disagreeOver: input.disagreeOver } : {}),
   };
 }
@@ -47,19 +50,24 @@ export function installProgressSheetOptions(input: InstallProgressBlockInput): R
 /** The input back from a block's options, or the reason in words. An empty stages string reads no stage, as an empty list does. */
 export function installProgressInputFromOptions(options: Readonly<Record<string, unknown>> | undefined): InstallProgressBlockInput | PackRefusal {
   const o = options ?? {};
-  const unknown = Object.keys(o).filter((k) => !["on", "stages", "disagreeOver"].includes(k));
+  const unknown = Object.keys(o).filter((k) => !["on", "stages", "disagreeOver"].includes(k) && !/^s\d+$/.test(k));
   if (unknown.length > 0) return { refused: `An installed progress block takes on, stages and disagreeOver; ${unknown.join(", ")} is not one of them.` };
   if (typeof o.on !== "string" || o.on.trim() === "") return { refused: "An installed progress block names the day it reads (option on, YYYY-MM-DD)." };
   if (o.stages !== undefined && typeof o.stages !== "string") return { refused: "An installed progress block's stages are stage ids separated by commas." };
   if (o.disagreeOver !== undefined && typeof o.disagreeOver !== "number") return { refused: "disagreeOver is a number of percentage points." };
+  const chunks = readOptionPieces(o, "s");
+  if (chunks !== null && typeof chunks !== "string") return chunks;
+  if (chunks !== null && o.stages !== undefined) return { refused: "The block has two stage filters." };
   let stageIds: string[] | undefined;
-  if (o.stages !== undefined) {
-    const text = o.stages.trim();
-    if (text.startsWith("[")) {
+  const encoded = chunks ?? o.stages;
+  if (encoded !== undefined) {
+    const text = encoded.trim();
+    if (chunks !== null || text.startsWith("[")) {
       let ids: unknown;
       try { ids = JSON.parse(text); } catch { ids = null; }
-      if (!Array.isArray(ids) || !ids.every((id: unknown): id is string => typeof id === "string" && !!id.trim())) return { refused: "Use a JSON list of stage ids when a stage id contains a comma." };
-      stageIds = [...new Set(ids)];
+      const list = z.array(z.string().trim().min(1)).safeParse(ids);
+      if (!list.success) return { refused: "The block's stored stage list is incomplete or unreadable." };
+      stageIds = [...new Set(list.data)];
     } else {
       stageIds = [...new Set(text.split(",").map(s => s.trim()).filter(Boolean))];
     }

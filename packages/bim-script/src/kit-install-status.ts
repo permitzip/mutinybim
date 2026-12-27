@@ -13,7 +13,7 @@ import {
 import { INSTALL_PROGRESS_SHEET_ID, installProgressInputFromOptions, installProgressSheetOptions } from "@permitzip/bim-kernel/calc-sheets";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
-import { onCompleteWorking, onWorking } from "./working";
+import { onCompleteWorking, onWorking, withWorkingEdits } from "./working";
 
 /**
  * Installed status per element and progress against the 4D plan (#2291).
@@ -99,16 +99,18 @@ export const installStatusKit = {
     if (!INSTALL_STATUSES.includes(spec.status)) throw new ScriptRunError(`${helper}: status is ${INSTALL_STATUSES.join(", ")}.`);
     if (spec.replace !== undefined && typeof spec.replace !== "boolean") throw new ScriptRunError(`${helper}: replace is true or false.`);
     const list = ids(helper, elementIds);
-    for (let i = 0; i < list.length; i += BATCH) {
-      ctx.edit({
-        type: "set_install_status",
-        elementIds: list.slice(i, i + BATCH),
-        status: spec.status,
-        ...(spec.on !== undefined ? { on: spec.on } : {}),
-        ...(spec.by !== undefined ? { by: spec.by } : {}),
-        ...(spec.replace !== undefined ? { replace: spec.replace } : {}),
-      });
-    }
+    withWorkingEdits(ctx, helper, () => {
+      for (let i = 0; i < list.length; i += BATCH) {
+        ctx.edit({
+          type: "set_install_status",
+          elementIds: list.slice(i, i + BATCH),
+          status: spec.status,
+          ...(spec.on !== undefined ? { on: spec.on } : {}),
+          ...(spec.by !== undefined ? { by: spec.by } : {}),
+          ...(spec.replace !== undefined ? { replace: spec.replace } : {}),
+        });
+      }
+    });
   },
 
   /** Each element's recorded installed status, as of `on` when given. Ids not in the model are listed in `missing`. */

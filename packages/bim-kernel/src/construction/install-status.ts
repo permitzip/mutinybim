@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { z } from "zod";
 import type { BimElement, InstallStatusRecord, InstallStepRecord } from "../types";
 import { isPlannedDate } from "./stage-dates";
 
@@ -36,33 +37,27 @@ export interface InstallStatusWrite {
 /** A stored record read back: the record when it reads, else why it does not. */
 export type InstallRecordRead = { readonly record: InstallStatusRecord | null } | { readonly problem: string };
 
-function stepOf(raw: unknown, name: string): InstallStepRecord | string | undefined {
-  if (raw === undefined) return undefined;
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return `its ${name} step is not a record`;
-  const extra = Object.keys(raw).filter((k) => k !== "on" && k !== "by");
-  if (extra.length > 0) return `its ${name} step has ${extra.join(", ")}, which this version does not read`;
-  const on: unknown = (raw as { on?: unknown }).on;
-  const by: unknown = (raw as { by?: unknown }).by;
-  if (typeof on !== "string" || !isPlannedDate(on)) return `its ${name} day is not a date`;
-  if (by !== undefined && (typeof by !== "string" || by.trim() === "" || by.length > INSTALL_BY_MAX_LENGTH)) return `its ${name} "recorded by" is not a name`;
-  return by === undefined ? { on } : { on, by };
-}
+const stepSchema = z.looseObject({
+  on: z.string().refine(isPlannedDate),
+  by: z.string().max(INSTALL_BY_MAX_LENGTH).refine(value => value.trim() !== "").optional(),
+});
+const recordSchema: z.ZodType<InstallStatusRecord> = z.looseObject({ installed: stepSchema.optional(), inspected: stepSchema.optional() });
 
-/** The element's stored installed status. A record this version cannot read is reported, never read as not started. */
+/** Keep additional fields from newer records, including when the other step changes. */
 export function readInstallRecord(el: BimElement): InstallRecordRead {
   if (!("installStatus" in el) || el.installStatus === undefined) return { record: null };
-  const raw: unknown = el.installStatus;
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return { problem: "its installed status is not a record" };
-  const extra = Object.keys(raw).filter((k) => k !== "installed" && k !== "inspected");
-  if (extra.length > 0) return { problem: `its installed status has ${extra.join(", ")}, which this version does not read` };
-  const installed = stepOf((raw as { installed?: unknown }).installed, "installed");
-  const inspected = stepOf((raw as { inspected?: unknown }).inspected, "inspected");
-  if (typeof installed === "string") return { problem: installed };
-  if (typeof inspected === "string") return { problem: inspected };
+  const result = recordSchema.safeParse(el.installStatus);
+  if (!result.success) {
+    const [step, field] = result.error.issues[0]?.path ?? [];
+    if (step !== "installed" && step !== "inspected") return { problem: "its installed status is not a record" };
+    if (field === "on") return { problem: `its ${step} day is not a date` };
+    if (field === "by") return { problem: `its ${step} "recorded by" is not a name` };
+    return { problem: `its ${step} step is not a record` };
+  }
+  const { installed, inspected } = result.data;
   if (inspected && !installed) return { problem: "it is recorded inspected but not installed" };
   if (installed && inspected && inspected.on < installed.on) return { problem: "its inspection is dated before its install" };
-  if (!installed && !inspected) return { record: null };
-  return { record: { ...(installed ? { installed } : {}), ...(inspected ? { inspected } : {}) } };
+  return { record: Object.keys(result.data).length ? result.data : null };
 }
 
 /** The status a record gives on a day: steps recorded after it don't count yet. Without a day: every step. */
@@ -97,7 +92,8 @@ export function nextInstallRecord(prior: InstallStatusRecord | null, write: Inst
     return { record: null, changed: true };
   }
   if (write.on === undefined || !isPlannedDate(write.on)) return { refused: `${write.status === "installed" ? "Installed" : "Inspected"} needs the day, written YYYY-MM-DD` };
-  const step: InstallStepRecord = write.by === undefined ? { on: write.on } : { on: write.on, by: write.by.trim() };
+  const { by: _previousRecorder, ...kept } = prior?.[write.status] ?? {};
+  const step: InstallStepRecord = { ...kept, on: write.on, ...(write.by !== undefined ? { by: write.by.trim() } : {}) };
   if (write.status === "installed") {
     const held = prior?.installed;
     if (held && sameStep(held, step)) return { record: prior, changed: false };
@@ -111,7 +107,7 @@ export function nextInstallRecord(prior: InstallStatusRecord | null, write: Inst
   const held = prior?.inspected;
   if (held && sameStep(held, step)) return { record: prior, changed: false };
   if (held && !replace) return { refused: `it is already recorded ${stepWords("inspected", held)}. Pass replace: true to change that record` };
-  return { record: { installed, inspected: step }, changed: true };
+  return { record: { ...prior, installed, inspected: step }, changed: true };
 }
 
 /** The same record with only `installStatus` changed (null removes it). */

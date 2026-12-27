@@ -26,6 +26,7 @@ import {
   type Wall,
 } from "../src";
 import { INSTALL_PROGRESS_SHEET_ID, calcSheetTemplate, evaluateCalcSheet, installProgressInputFromOptions, installProgressSheetOptions, installProgressSheetSpec } from "../src/calc-sheets";
+import { calcBlockInputSchema } from "../src/blocks/schema";
 import { commit, threeOffices, tryCommit } from "./q7-fixtures";
 
 /** Stage A (W-11..W-13 and door D-12) runs 2027-01-04 to 2027-01-29, 20% recorded; stage B (W-14, W-15) runs through February. */
@@ -62,6 +63,35 @@ describe("#2291 set_install_status", () => {
     const { installStatus: _s, version: _v, authoredRev: _r, ...rest } = b.elements["W-11"] as Wall & { installStatus?: unknown };
     const { version: _v0, authoredRev: _r0, ...restBefore } = before.elements["W-11"] as Wall;
     expect(canonicalJson(rest)).toBe(canonicalJson(restBefore));
+  });
+
+  it("reads additive metadata and preserves it on inspection and correction", () => {
+    const m = planned();
+    const record = { installed: { on: "2027-01-10", evidence: ["photo-a"] }, crewLog: { number: 42 } };
+    const newer = { ...m, elements: { ...m.elements, "W-11": { ...m.elements["W-11"]!, installStatus: record } as BimElement } };
+    expect(readInstallRecord(newer.elements["W-11"]!)).toEqual({ record });
+    const report = installProgress(newer.elements, "2027-01-31", { stageIds: ["st-a"] });
+    expect(report.totals.installed).toBe(1);
+    expect(report.problems).toEqual([]);
+    const inspected = commit(newer, set(["W-11"], { status: "inspected", on: "2027-01-12" }));
+    const corrected = commit(inspected, set(["W-11"], { status: "installed", on: "2027-01-11", replace: true }));
+    expect(status(corrected, "W-11")).toEqual({ ...record, installed: { ...record.installed, on: "2027-01-11" }, inspected: { on: "2027-01-12" } });
+  });
+
+  it("an undo that clears status conflicts with an older session trying to reinstate it", () => {
+    const saved = tryCommit(planned(), set(["W-11"], { status: "installed", on: "2027-01-10" }));
+    if (!saved.ok) throw new Error(saved.message);
+    const undone = withUpgradePolicy(() => true, () => planCommit(saved.model, [], {
+      actor: saved.changeset.actor, baseRevision: saved.model.revision, idempotencyKey: "undo-status",
+      command: { type: "undo", revision: saved.changeset.revision },
+    }, undefined, [saved.changeset]));
+    if (!undone.ok) throw new Error(undone.error.message);
+    expect(undone.changeset.authored).toContainEqual({ elementId: "W-11", field: "installStatus", value: "" });
+    const stale = withUpgradePolicy(() => true, () => planCommit(undone.model, [undone.changeset], {
+      actor: { id: "other", name: "Other crew", kind: "human" }, baseRevision: saved.model.revision, idempotencyKey: "stale-install",
+      command: { type: "set_install_status", elementIds: ["W-11"], status: "installed", on: "2027-01-11", replace: true },
+    }));
+    expect(stale).toMatchObject({ ok: false, error: { code: "conflict" } });
   });
 
   it("refuses a stale correction when another crew recorded an inspection", () => {
@@ -254,6 +284,16 @@ describe("#2291 live progress block (kernel.install_progress)", () => {
     expect(installProgressInputFromOptions({ on: "2027-01-31" })).toEqual({ on: "2027-01-31" });
     expect(installProgressInputFromOptions({})).toMatchObject({ refused: expect.stringMatching(/names the day/) });
     expect(installProgressInputFromOptions({ on: "2027-01-31", rows: 3 })).toMatchObject({ refused: expect.stringMatching(/rows is not one of them/) });
+  });
+
+  it("round-trips long filters through the real block schema and refuses a lost chunk", () => {
+    const input = { on: "2027-01-31", stageIds: Array.from({ length: 70 }, (_, i) => "construction-stage-" + i) };
+    const options = installProgressSheetOptions(input);
+    expect(calcBlockInputSchema.safeParse({ template: INSTALL_PROGRESS_SHEET_ID, options }).success).toBe(true);
+    expect(installProgressInputFromOptions(options)).toEqual(input);
+    const { s1: _lost, ...incomplete } = options;
+    expect(installProgressInputFromOptions(incomplete)).toHaveProperty("refused");
+    expect(installProgressInputFromOptions({ ...options, stages: "other" })).toHaveProperty("refused");
   });
 
   it("builds a sheet that evaluates, with the late elements and what it did not count", () => {

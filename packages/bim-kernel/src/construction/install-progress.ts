@@ -139,7 +139,7 @@ export function installProgress(elements: Elements, on: string, options: Install
       return { now: "not_started" as const, later: false };
     }
     const now = installStatusOn(read.record, on);
-    return { now, later: now === "not_started" && read.record !== null };
+    return { now, later: now === "not_started" && read.record?.installed !== undefined };
   };
 
   const stages: StageInstallProgress[] = [];

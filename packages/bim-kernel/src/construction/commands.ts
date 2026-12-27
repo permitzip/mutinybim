@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { canonicalJson } from "../canonical";
 import { finish, guard, refuse, type AuthoredWrite, type ExecuteResult } from "../command-core";
 import { elementName, isClassifiedElement, isCoreElement, peerReads } from "../elements/feature";
 import { TrackedReader } from "../model";
@@ -303,7 +304,7 @@ function setInstallStatus(e: Edit, command: Extract<ConstructionCommand, { type:
     if (!next.changed) continue;
     e.working[key] = withInstallRecord(el, next.record);
     e.touched.push(key);
-    e.authored.push({ elementId: key, field: "installStatus", value: next.record === null ? "" : JSON.stringify(next.record) });
+    e.authored.push({ elementId: key, field: "installStatus", value: next.record === null ? "" : canonicalJson(next.record) });
     changed++;
   }
   if (changed > 0) {
