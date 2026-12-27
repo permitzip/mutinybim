@@ -285,6 +285,9 @@
   "packages/bim-pack-electrical/__tests__/modeled-fill.test.ts": [
     "conduit-fill"
   ],
+  "packages/bim-pack-electrical/__tests__/photometric-sheet.test.ts": [
+    "photometric-sheet-incomplete"
+  ],
   "packages/bim-pack-electrical/__tests__/photometrics.test.ts": [
     "photometrics-egress-compliance",
     "photometrics-normal-illuminance"

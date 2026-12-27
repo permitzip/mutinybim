@@ -7,7 +7,7 @@
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { DEFAULT_SETTINGS, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, executeCommand, playCopy, GEOMETRY_SOLID_PROGRAM_2_FEATURE, KINDS_ADDON_OWNED_FEATURE, PARTS_PACK_VALUES_FEATURE, WALLS_SURFACE_BINDING_FEATURE, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { building, defineScript, runScript, sliceModel, structural, units, type FrameFloorSpec, type FrameWallSpec, type GravityTransferSpec, type ScriptContext } from "@permitzip/bim-script";
-import { floorFramingOf, gravityTransferOf, roofFramingOf, STRUCTURAL_MATERIAL, WALL_FRAMING_BODY, wallFramingOf } from "../src";
+import { floorFramingOf, gravityTransferOf, lateralSystemOf, roofFramingOf, savedRoofPartIds, STRUCTURAL_MATERIAL, WALL_FRAMING_BODY, wallFramingOf } from "../src";
 
 installFirstPartyAddOns();
 const FEATURES: string[] = [ELEMENTS_CREATE_FEATURE, ELEMENTS_CORE_FEATURE, GEOMETRY_SOLID_PROGRAM_2_FEATURE, PARTS_PACK_VALUES_FEATURE, KINDS_ADDON_OWNED_FEATURE, WALLS_SURFACE_BINDING_FEATURE, "kinds:addon_shapes", "parts:unit_codes", "parts:long_text"];
@@ -153,6 +153,42 @@ describe("a sloped floor", () => {
     expect(lb(p.result.equilibrium.applied.roof_live)).toBe(0);
   });
 
+  it.each(["shed", "ramp"])("keeps live and snow on their own joined planes with %s first", async (first) => {
+    const model = await run((ctx) => {
+      const level = building.level(ctx, { id: "L1", name: "Level 1", elevation: ft(0) });
+      const points = (y: number) => [at(0, y), at(192, y), at(192, y + 156), at(0, y + 156)];
+      building.wall(ctx, { id: "wLo", level, from: at(0, 1.75), to: at(192, 1.75), thickness: inch(3.5), height: inch(96) });
+      building.wall(ctx, { id: "wHi", level, from: at(0, 286.25), to: at(192, 286.25), thickness: inch(3.5), height: inch(96) });
+      building.roof(ctx, { id: "shed", level, points: points(-12), form: "shed", slopeRise: 0.25, slopeDirectionDeg: 90, thickness: inch(0.5), baseOffset: inch(BASE) });
+      building.floor(ctx, { id: "ramp", level, points: points(144), thickness: inch(0.75), baseOffset: inch(BASE + 0.75), slope: { directionDeg: 270, pitch: 0.25 } });
+      structural.frameRoof(ctx, { roof: first, ridge: { kind: "board", size: "2x10" }, joined: { roofs: [first === "shed" ? "ramp" : "shed"], valley: "rafters", valleySize: "2-2x10" }, rafterSize: "2x10", spacing: inch(16), supports: ["wLo-1", "wHi-1"], id: "RFF" });
+      structural.saveRoofFraming(ctx, "RFF");
+      transfer(ctx, { framing: ["RFF"], floorLoads: { live: { psf: 40, source: "test" } }, roofLoads: { snow: { psf: 25, source: "test" } } });
+    });
+    const path = pathOf(model);
+    const framing = roofFramingOf(model.elements, model.elements.RFF!)!;
+    expect(bad(framing.findings)).toEqual([]);
+    expect(path.findings.filter(f => f.code === "no-loads")).toEqual([]);
+    // Each surface has 16 x 13 square feet. Check the saved model, not the input specification.
+    expect(lb(path.result.equilibrium.applied.floor_live)).toBeCloseTo(8320, -1);
+    expect(lb(path.result.equilibrium.applied.snow)).toBeCloseTo(5200, -1);
+    expect(framing.saved).toBe(true);
+    for (const member of path.nodes) {
+      if (member.kind !== "span" || !(member.ownLoad.snow || member.ownLoad.floor_live)) continue;
+      const ramp = (member.a.y + member.b.y) / 2 > 144 * IN;
+      expect(member.loadIds).toEqual([ramp ? "floor.floor_live" : "roof.snow"]);
+      expect(ramp ? member.ownLoad.snow : member.ownLoad.floor_live).toBe(0);
+    }
+    const reopened = JSON.parse(JSON.stringify(model)) as ModelState;
+    expect(pathOf(reopened).result.equilibrium.applied).toEqual(path.result.equilibrium.applied);
+    const guest = playCopy(model).model;
+    // Once saved, guests see the individual parts, never a second set of live rafters.
+    const parts = savedRoofPartIds(model.elements, "RFF");
+    expect(parts).toHaveLength(framing.members.length);
+    for (const id of parts) expect(guest.elements[id]?.kind).toEqual(model.elements[id]!.kind);
+    expect(roofFramingOf(guest.elements, guest.elements.RFF!)?.members).toHaveLength(0);
+  });
+
   it("is refused by the level floor framing, which says how to frame it", async () => {
     const m = await plane("floor", { floorLoads: { live: { psf: 40, source: "test: stated" } } }, (ctx) => structural.frameFloor(ctx, { floor: "RF", joistSize: "2x10", spacing: inch(16), direction: 90, supports: ["wLo-1", "wHi-1"], id: "FF" }));
     expect(bad(floorOf(m).findings).join(" ")).toContain("structural.frameRoof");
@@ -216,6 +252,29 @@ const wallOf = (m: ModelState) => wallFramingOf(m.elements, m.elements.WF!, "imp
 const plateUnder = (u: number) => 96 + 0.5 * Math.min(u, 288 - u) - 3 * Math.sqrt(1.25);
 
 describe("a wall with a raked top", () => {
+  it("weighs the gable above the common panel and deducts the opening only once", async () => {
+    const build = (opening: boolean) => gable({}, (ctx) => {
+      if (opening) building.wallOpening(ctx, { wall: "G-1", along: inch(144), sill: inch(0), width: ft(3), height: ft(7), mark: "D1" });
+      structural.lateralSystem(ctx, {
+        id: "LS", basis: { basis: "asd", source: "Synthetic" },
+        diaphragms: [{ id: "RF", distribution: "flexible", forces: {} }],
+        lines: [{ id: "A", direction: "y", supports: "RF", walls: [{ wall: "G-1", type: "T" }] }],
+        wallTypes: { T: {} },
+        options: { loads: { seismic: { cs: 0.1, k: 1, floorPsf: 20, roofPsf: 15, wallPsf: 10, source: "Synthetic" } } },
+      });
+    });
+    const model = await build(false);
+    const wall = model.elements["G-1"];
+    if (wall?.kind !== "wall") throw new Error("missing wall");
+    const { bodyProfile: _profile, ...flat } = wall;
+    const read = (model: ModelState) => lateralSystemOf(model.elements, model.elements.LS!, "imperial")!;
+    const force = (model: ModelState) => read(model).settings.diaphragms[0]!.forces.x?.seismic?.lb;
+    const base = force({ ...model, elements: { ...model.elements, "G-1": { ...flat, height: 96 * IN } } });
+    // 480 sf roof at 15 psf. Only the upper half of the wall weight goes to the roof.
+    expect(base).toBeCloseTo((480 * 15 + 192 * 10 / 2) * 0.1, 0);
+    expect(force(model)).toBeCloseTo((480 * 15 + 264 * 10 / 2) * 0.1, 0);
+    expect(force(await build(true))).toBeCloseTo((480 * 15 + (264 - 21) * 10 / 2) * 0.1, 1);
+  });
   it("slopes its plates, mitred at the peak, and bevels each stud to them", async () => {
     const model = await gable();
     const r = wallOf(model);

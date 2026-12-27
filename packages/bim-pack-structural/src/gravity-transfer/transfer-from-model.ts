@@ -6,7 +6,8 @@ import { foundationPad, foundationsUnder } from "../load-path";
 import { beamSectionBox, floorFramingOf, type PlacedFloorMember } from "../wood-floor/floor-framing-from-model";
 import { isFloorFraming, readFloorSettings } from "../wood-floor/floor-framing-settings";
 import { openingsOf } from "../wood-framing/wall-framing-from-model";
-import { roofFramingOf, type PlacedRoofMember, type RoofLoadedArea, type RoofTrussFit } from "../wood-roof/roof-framing-from-model";
+import { roofFramingOf, type PlacedRoofMember, type RoofLoadedArea } from "../wood-roof/roof-framing-from-model";
+import type { RoofTrussFit } from "../truss-fit";
 import { framedSurfaceOf } from "../wood-roof/framed-surface";
 import { planeZ, type RoofPlane } from "../wood-roof/roof-framing-members";
 import { isRoofFraming, readRoofSettings } from "../wood-roof/roof-framing-settings";
@@ -506,7 +507,11 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
 
   /** Framing sets of a sloped floor, framed as rafters: they carry the floor's loads. */
   const slopedFloors = new Set<string>();
-  const loadsOn = (setId: string, set: "floor" | "roof") => (slopedFloors.has(setId) ? "floor" : set);
+  // A joined set can have both load families. Each visible facet belongs to
+  // one physical host, regardless of which was picked as the primary surface.
+  const mixed = new Set<string>();
+  const facetHoles = new Map<string, readonly (readonly Vec2[])[]>();
+  const floorFacets: [string, string, string][] = [];
   // The framing it carries, each counted once.
   const seen = new Set<string>();
   const framing: { id: string; kind: "floor" | "roof"; levelId: string | null; members: number; carried: boolean }[] = [];
@@ -585,7 +590,18 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
       }
       if (!read.complete) findings.push({ code: "framing-incomplete", severity: "warning", ids: [el.id, id], message: `Roof framing ${id} is incomplete: the part of the roof it could not frame carries no load here, so the path is incomplete. Fix the framing's own findings first.` });
       outlines.set(id, { outline, holes, ...(areas ? { areas } : {}) });
-      if (roof?.kind === "slab") slopedFloors.add(id);
+      if (areas?.size) {
+        const kinds = new Set<string>();
+        for (const area of areas.values()) {
+          const host = elements[area.hostId];
+          if (!host) continue;
+          if (!facetHoles.has(area.hostId)) facetHoles.set(area.hostId, planHostHoles(elements, host));
+          kinds.add(host.kind === "slab" ? "floor" : "roof");
+          if (host.kind === "slab") floorFacets.push([id, area.facetId, area.hostId]);
+        }
+        if (kinds.size > 1) mixed.add(id);
+        else if (kinds.has("floor")) slopedFloors.add(id);
+      } else if (roof?.kind === "slab") slopedFloors.add(id);
       const plies = roofPlies(read.members);
       groups.push(...groupPlies(id, "roof", plies));
       for (const m of read.members) {
@@ -600,13 +616,13 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
         if (runs.length && Math.max(...runs) > 1.1 * Math.min(...runs)) findings.push({ code: "ridge-board-uneven", severity: "warning", ids: [el.id, id], message: `The rafters each side of ridge board ${board.key} have different runs, so they share their load through it and each wall's reaction is not just its own side's, as taken here. structural.designRafterTies gives the reactions of a pair.` });
       }
       if (read.members.some((m) => m.role === "ridge_board")) findings.push({ code: "ridge-board-ties", severity: "warning", ids: [el.id, id], message: `Roof framing ${id} has a ridge board: each rafter's load is put on its low wall, which holds only if ties (ceiling joists or rafter ties) take the thrust. ${read.members.some((m) => m.role === "rafter_tie") ? "It has rafter ties: structural.designRafterTies gives their force." : "None are framed here."} The ties are not checked here.` });
-      framing.push({ id, kind: loadsOn(id, "roof"), levelId: levelOf(elements, set)?.id ?? null, members: read.members.length, carried: true });
+      framing.push({ id, kind: slopedFloors.has(id) ? "floor" : "roof", levelId: levelOf(elements, set)?.id ?? null, members: read.members.length, carried: true });
     } else {
       findings.push({ code: "not-framing", severity: "error", ids: [el.id, id], message: `${id} is not a floor or roof framing set in the model, so it carries nothing. Remove it from the transfer, or frame it first.` });
     }
   }
   for (const applies of ["floor", "roof"] as const) {
-    if (!framing.some((f) => f.kind === applies && f.carried && !trussSets.some((t) => t.id === f.id))) {
+    if (!framing.some((f) => (f.kind === applies || mixed.has(f.id)) && f.carried && !trussSets.some((t) => t.id === f.id))) {
       if (applies === "roof" && trussSets.length && loads.some((l) => l.applies === "roof")) findings.push({ code: "roof-loads-not-used", severity: "info", ids: [el.id], message: "The stated roof loads are carried by nothing here: the roof is trusses, which carry the reactions their supplier states." });
       continue;
     }
@@ -755,6 +771,8 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
     let ownAt = (sb - sa) / 2;
     const pieces: { from: number; to: number; load: CaseForces }[] = [];
     const shape = outlines.get(g.setId);
+    const mine = shape?.areas?.get(g.facetId ?? "");
+    const family = mine ? (elements[mine.hostId]?.kind === "slab" ? "floor" : "roof") : slopedFloors.has(g.setId) ? "floor" : g.set;
     if (areaMember(pre) && shape && shape.outline.length >= 3) {
       // Piecewise along the member: on each stretch, half way to the nearest parallel member each side whose own strip
       // covers that stretch (a trimmer beside a hole reaches the tails beyond it, not the far trimmer).
@@ -767,9 +785,9 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
       }).filter((o) => o.s1 > lo0 && o.s0 < hi0);
       const cuts = [...new Set([lo0, hi0, ...[...others.flatMap((o) => [o.s0, o.s1]), ...(g.overhang ? [sa, sb, ...(g.between ?? []).map((x) => x.atMm)].map((s) => sMin + s) : [])].filter((v) => v > lo0 && v < hi0)])].sort((x, y) => x - y);
       // The plane's own part of a roof framed with others, and what of it lies under another roof: that keeps its dead load only.
-      const qa = q(loadsOn(g.setId, g.set));
-      const mine = shape.areas?.get(g.facetId ?? "");
-      const cutBy = (ring: readonly Vec2[]) => shape.holes.flatMap((h) => { const c = clipPolygonToConvex(ring, signedPolygonArea(h) < 0 ? [...h].reverse() : h); return c.length > 2 ? [c] : []; });
+      const qa = q(family);
+      const holes = mine ? facetHoles.get(mine.hostId) ?? [] : shape.holes;
+      const cutBy = (ring: readonly Vec2[]) => holes.flatMap((h) => { const c = clipPolygonToConvex(ring, signedPolygonArea(h) < 0 ? [...h].reverse() : h); return c.length > 2 ? [c] : []; });
       const parts = mine
         ? [...mine.loaded.map((ring) => ({ ring, holes: cutBy(ring), q: qa, counts: true, weight: 1 })), ...mine.covered.map((ring) => ({ ring, holes: cutBy(ring), q: { ...NO_FORCE, dead: qa.dead }, counts: false, weight: coveredWeight(qa) }))]
         : [{ ring: shape.outline, holes: shape.holes, q: qa, counts: true, weight: 1 }];
@@ -841,7 +859,7 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
     }
     spans.push({
       kind: "span", id: g.id, label: g.label, setId: g.setId, role: g.role, a, b, baseZ: g.baseZ, topZ: g.topZ,
-      supports: [t0.target, ridgeBoard ? t0.target : t1.target], vias: [t0.via, t1.via], ownLoad: own, ownAt, loadIds: TRANSFER_CASES.some((k) => own[k] !== 0) ? loadIds(loadsOn(g.setId, g.set)) : [],
+      supports: [t0.target, ridgeBoard ? t0.target : t1.target], vias: [t0.via, t1.via], ownLoad: own, ownAt, loadIds: TRANSFER_CASES.some((k) => own[k] !== 0) ? loadIds(family) : [],
       ...(ridgeBoard ? { allToA: true } : {}), ...(CONCENTRATED_ROLES.has(g.role) ? { concentrated: true } : {}),
       keys: g.keys, widthMm: g.widthMm, ...(pieces.length ? { ownPieces: pieces } : {}),
       ...(g.overhang ? { overhang: [g.overhang[0] ? sa : 0, g.overhang[1] ? s1 - sb : 0] as const } : {}),
@@ -1022,7 +1040,7 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
     // Older reviews lack this evidence. Only paths with terminals need it.
     ...(terminals.length ? [terminals] : []),
   ]));
-  const loadSig = digest(JSON.stringify([...loads, ...settings.added, ...trussSets.flatMap((t) => t.fits.map((x) => [x.partId, x.data.supplier, x.data.source, x.data.bearings.map((b) => b.cases)]))]));
+  const loadSig = digest(JSON.stringify([...loads, ...settings.added, ...floorFacets, ...trussSets.flatMap((t) => t.fits.map((x) => [x.partId, x.data.supplier, x.data.source, x.data.bearings.map((b) => b.cases)]))]));
   const supportSig = digest(JSON.stringify([...new Set(result.edges.map((e) => `${e.from}>${e.to}`))].sort()));
   const rv = settings.review;
   const changed = rv ? ([["geometry", rv.geometry !== geometry], ["loads", rv.loads !== loadSig], ["supports", rv.supports !== supportSig]] as const).filter(([, c]) => c).map(([k]) => k) : [];

@@ -147,6 +147,8 @@ export interface Solid {
     /** Exclusive index limits of closed prisms. Arbitrary meshes (terrain, sheet metal) may be open. */
     readonly prismEnds?: readonly number[];
     readonly travel?: readonly TravelRange[];
+    /** A rounded body, none of whose creases is an edge to draw a line along. */
+    readonly soft?: true;
   };
   /** 0xRRGGBB: the run's system colour, over the group's (pipe and duct runs on a system). */
   readonly tint?: number;

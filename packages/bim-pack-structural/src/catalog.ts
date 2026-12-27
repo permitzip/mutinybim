@@ -4,8 +4,8 @@ import { FOOTING_JOINED_KEY, FOOTING_OUTLINE_KEY, FOOTING_STEPS_KEY, OUTLINE_MAX
 import { ANCHOR_ASSEMBLY_CLASS, PATTERN_MAX_LENGTH, RODS_MAX_LENGTH } from "./anchorage";
 import { BLOCKOUTS_MAX_LENGTH } from "./blockouts";
 import { WIDE_FLANGE_SECTIONS } from "./sections";
-import { WOOD_TRUSS_CLASS } from "./wood-truss";
-import { WOOD_TRUSS_DATA_PARAM } from "./wood-truss-part";
+import { CFS_TRUSS_CLASS, WOOD_TRUSS_CLASS } from "./wood-truss";
+import { CFS_TRUSS_DATA_PARAM, WOOD_TRUSS_DATA_PARAM } from "./wood-truss-part";
 import { PRECAST_SECTIONS } from "./sections-precast";
 import { SECTION_DEFINITION_KEY, SECTION_DEFINITION_MAX_LENGTH } from "./sections-stated";
 import { framingPartParameters, WALL_FRAMING_CLASS, wallFramingParameters } from "./wood-framing/wall-framing-settings";
@@ -85,6 +85,7 @@ export const STRUCT_CLASSES: readonly PackClass[] = [
   { id: MASONRY_WALL_CLASS, label: "Masonry wall", discipline: "structure", parent: "arch.component", ifc: { entity: "IfcElementAssembly", predefinedType: "USERDEFINED", typeEntity: "IfcElementAssemblyType", exportOnly: true }, drawsUnder: "structure", description: "The concrete masonry of one straight wall: units in running or stack bond with cut, half and half-high units, movement joints, joint reinforcement, a veneer, lintels, bond beams, grouted cells, bars, dowels and anchor bolts, worked out from the wall and its openings on every read. Units, bars, support and loads are stated by the engineer, and bearing is stated, never assumed. Strength is checked to the edition of TMS 402 the project records." },
   { id: FOUNDATION_DEPTH_CLASS, label: "Foundation depth review", discipline: "structure", parent: "arch.component", ifc: { entity: "IfcElementAssembly", predefinedType: "USERDEFINED", typeEntity: "IfcElementAssemblyType", exportOnly: true }, drawsUnder: "structure", description: "How deep the listed footings bear below the ground beside them, against the frost depth and least depth an engineer states with a source, and the anchor bolts through the sill plates of listed framed walls. Depths and bolts are worked out from the model on every read. A frost depth marked informational checks nothing, and an exception is stated, never assumed." },
   { id: WOOD_TRUSS_CLASS, label: "Wood trusses", discipline: "structure", parent: FRAMING_PART_CLASS_ID, ifc: { entity: "IfcElementAssembly", predefinedType: "TRUSS", typeEntity: "IfcElementAssemblyType", exportOnly: true }, recognize: { elementKinds: ["part"], where: [{ path: `type.param.${WOOD_TRUSS_DATA_PARAM}`, op: "present" }] }, drawsUnder: "structure", drawsJoints: true, description: "A prefabricated wood truss with metal connector plates, made from its shop drawing with building.woodTruss: its chords, webs, plates and bearings, and the reactions and loads its supplier states." },
+  { id: CFS_TRUSS_CLASS, label: "Steel trusses", discipline: "structure", parent: FRAMING_PART_CLASS_ID, ifc: { entity: "IfcElementAssembly", predefinedType: "TRUSS", typeEntity: "IfcElementAssemblyType", exportOnly: true }, recognize: { elementKinds: ["part"], where: [{ path: `type.param.${CFS_TRUSS_DATA_PARAM}`, op: "present" }] }, drawsUnder: "structure", drawsJoints: true, description: "A prefabricated cold-formed steel truss, made from its shop drawing with building.steelTruss: its chords, webs and bearings, and the reactions and loads its supplier states." },
 ];
 
 const MEMBERS = ["struct.beam_steel", "struct.column_steel"];
