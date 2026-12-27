@@ -134,7 +134,7 @@ describe("what the energy export reads a part as", () => {
   it.each(
     ["VAV terminal unit, single duct", "VAV_terminal_unit", "VAV_reheat_box"].flatMap((family) =>
       [
-        ...["VAV-1", "AHU-1 VAV-1", "RTU-1 VAV-1"].map((mark) => ({ family, mark, parent: "AHU-1" })),
+        ...["VAV-1", "AHU-1 VAV-1", "RTU-1 VAV-1", "AHU-1_VAV-1", "RTU-1_VAV-1"].map((mark) => ({ family, mark, parent: "AHU-1" })),
         { family, mark: "RTU-1 VAV-1", parent: "RTU-1" },
       ],
     ),
