@@ -8,7 +8,7 @@ import { effectiveLintConfig, ruleSettingSources, severitySetBy } from "./settin
 import { activeLintRules } from "./rules";
 import { clashSize, elementName, elementShape, isSweptElbow, openingVoidBox } from "./shapes";
 import { finish, inPacksOf, packsOf, type Steps } from "./turns";
-import type { Finding, LintConfig, LinkedModelIndex, LinkedRef } from "./types";
+import type { Finding, LintConfig, LinkedGap, LinkedModelIndex, LinkedRef } from "./types";
 
 /** Keep the common no-demolition fast path shared by clash pairs and placement queries.
  * A linked surface has no native phase history. */
@@ -95,6 +95,8 @@ export interface LintRunOptions {
   /** The model itself is incomplete, independently of the requested check scope. */
   readonly partial?: boolean;
   readonly config: LintConfig;
+  /** What the host knows of linked models it didn't give `build`: it couldn't read them whole, or the caller left them out. */
+  readonly linkedGap?: LinkedGap;
   /** A scoped caller can flag dependencies it could not load for a subject. */
   readonly readIssue?: (element: BimElement) => string | undefined;
   /** The model before the edit, for edit-scope rules (crop jumps, a person's view changed). */
@@ -250,6 +252,11 @@ export class LintEngine {
   // Filter each read without mutating or rebuilding the shared index.
   private linkedFor(config: LintConfig): readonly LinkedModelIndex[] {
     return config.include_linked ? this.linkedModels : [];
+  }
+
+  private linkedGapFor({ config, linkedGap }: LintRunOptions): LinkedGap {
+    if (!config.include_linked && this.linkedModels.length > 0) return "left_out";
+    return linkedGap ?? (this.linkedModels.some((m) => m.partlyRead) ? "not_read" : null);
   }
 
   /** Index every element (cold). */
@@ -882,6 +889,7 @@ export class LintEngine {
       config: opts.config,
       readIssue: opts.readIssue,
       linked: this.linkedFor(opts.config),
+      linkedGap: this.linkedGapFor(opts),
       previous: opts.previous ?? null,
       changed,
       ...(changedKinds ? { changedKinds } : {}),

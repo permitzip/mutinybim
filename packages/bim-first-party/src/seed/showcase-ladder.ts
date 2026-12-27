@@ -18,7 +18,7 @@ const long = { lengthMm: 20 * FT }, short = { lengthMm: 10 * FT };
 
 /** What lies by the truck. */
 export const SHOWCASE_LADDER = {
-  view: "view-g462-walk", riseMm: topMm, long, short, origin, work: WORK,
+  view: "view-g462-walk", riseMm: topMm, long, short, origin, from: TRUCK, work: WORK,
   things: [
     { id: id("long"), name: "Long ladder", hands: 2, kg: 18 }, { id: id("short"), name: "Short ladder", hands: 2, kg: 9 },
     { id: id("bag"), name: "Tool bag", hands: 1, kg: 8 }, { id: id("motor"), name: "Fan motor", hands: 1, kg: 12 }, { id: id("compressor"), name: "Compressor", hands: 2, kg: 45 },

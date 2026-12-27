@@ -23,6 +23,8 @@ const LIFTED_M = 0.45;
 const OUTSTRETCHED = 0.3;
 /** How much further down an outstretched arm starts, which keeps its elbow low (m). */
 const DROP_M = 0.4;
+/** How far behind the eye a shoulder is (m). */
+const BEHIND_EYE_M = 0.08;
 /** An arm's reach: the furthest a wrist goes from its shoulder, with a lean of the body (m). Anything used is held only within it. */
 export const ARM_REACH_M = 1.25;
 /** The highest over the eye a wrist goes for anything used (m). A lean takes an arm further out and no further up. */
@@ -258,7 +260,7 @@ class Hand {
 
   /** The way the arm comes from the shoulder to the grip. */
   private toward(): void {
-    shoulder.set(this.side * 0.21, -0.33, 0.08);
+    this.shoulderAt(0.21, -0.33);
     forearm.subVectors(now.at, shoulder).normalize();
   }
 
@@ -285,7 +287,19 @@ class Hand {
     const lifted = this.hold && !this.keeps() ? LIFTED_M * smoothstep(wrist.length(), 0.55, 0.7) : 0;
     const high = this.hold?.hanging ? wrist.y : Math.min(wrist.y, wrist.dot(up) + lifted);
     const out = OUTSTRETCHED * (1 - smoothstep(this.has, 0, 1)) * this.reach;
-    shoulder.set(this.side * lerp(0.21, RAISED_M, Math.max(smoothstep(high, -0.2, 0.1), out)), -0.33 - DROP_M * out, 0.08);
+    this.shoulderAt(lerp(0.21, RAISED_M, Math.max(smoothstep(high, -0.2, 0.1), out)), -0.33 - DROP_M * out);
+  }
+
+  /**
+   * An arm out for one use, at rest or up a ladder goes with the head, so it
+   * comes in from below the picture. One that holds on hangs from the body:
+   * someone who looks down at what they carry has their shoulders beside
+   * their head, not between it and their hands, where a sleeve would fill
+   * the picture.
+   */
+  private shoulderAt(aside: number, height: number): void {
+    const body = this.hold && this.keeps() && !this.hold.hanging ? this.reach : 0;
+    shoulder.set(this.side * aside, lerp(height, up.y * height - up.z * BEHIND_EYE_M, body), lerp(BEHIND_EYE_M, up.z * height + up.y * BEHIND_EYE_M, body));
   }
 
   /** A joint of the closed hand, for the slant it has now. */
