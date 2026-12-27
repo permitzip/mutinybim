@@ -3754,6 +3754,9 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
                 signal: extra.signal,
                 onNote: (words) => { renderNote = [renderNote, words].filter(Boolean).join(" "); },
               });
+              if (renderedImages.some(im => im.pdfPlaceholderCount)) {
+                renderNote = [renderNote, "PNGs with pdf_placeholder_count show placed PDF pages as labeled frames. Open the sheet in the editor or inspect the exported PDF to check the page content."].filter(Boolean).join(" ");
+              }
             } catch (err) {
               renderNote = `Sheet/view image rendering failed: ${err instanceof Error ? err.message : String(err)}`;
             }
@@ -3865,6 +3868,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
                     height_px: im.heightPx,
                     dpi: im.dpi,
                     region_mm: im.regionMm,
+                    ...(im.pdfPlaceholderCount ? { pdf_placeholder_count: im.pdfPlaceholderCount } : {}),
                   })),
                 }
               : {}),
