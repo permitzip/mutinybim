@@ -24,6 +24,7 @@ import {
   ELEMENT_TYPES_FEATURE,
   ELEMENTS_CREATE_LONG_VALUES_FEATURE,
   ELEMENTS_CREATE_POLYLINE_FEATURE,
+  GRIDS_ARC_FEATURE,
   HOST_VOID_POINT,
   LOCKABLE_CATEGORIES,
   MATERIAL_ID_KEY,
@@ -409,6 +410,24 @@ function mm(m: Measure, what: string): number {
   if (m.kind !== "length") throw new Error(`${what} is a length; the value given is a ${m.kind}.`);
   return Math.round(measureIn(m, "mm") * 1000) / 1000;
 }
+
+/** The circular arc a ring grid line is drawn on: degrees counter-clockwise from east (+x). */
+export interface GridArcSpec {
+  readonly center: PlanPoint;
+  readonly radius: Measure;
+  /** Where it starts, and where a full ring's bubble sits. Default 0, due east. */
+  readonly startDeg?: number;
+  /** How far round it runs, from 1 to 360 either way (negative: clockwise). Default 360, a full circle. */
+  readonly sweepDeg?: number;
+}
+
+/** One grid line: straight (`from`, `to`) or on an `arc`. */
+export type GridSpec = {
+  readonly level: string;
+  /** Absent: the next of its series. Lines up the plan take numbers; lines across it, and arcs, take letters. */
+  readonly label?: string;
+  readonly id?: string;
+} & ({ readonly from: PlanPoint; readonly to: PlanPoint; readonly arc?: undefined } | { readonly arc: GridArcSpec; readonly from?: undefined; readonly to?: undefined });
 
 function ksi(m: Measure, what: string): number {
   if (m.kind !== "stress") throw new Error(`${what} is a stress; the value given is a ${m.kind}.`);
@@ -1664,7 +1683,8 @@ const CHAIN_OPTIONS = knownOptionKeys<ChainSpec>({ level: true, points: true, cl
 const SPACE_EDIT_OPTIONS = knownOptionKeys<SpaceEditSpec>({ retrace: true, number: true, name: true, level: true, outline: true, use: true, occupants: true, occupantsBasis: true, ceilingHeight: true, slabToSlab: true, note: true });
 const WALL_OPTIONS = knownOptionKeys<WallSpec>({ level: true, from: true, to: true, typeId: true, thickness: true, height: true, top: true, base: true, topLevel: true, topOffset: true, material: true, classId: true, values: true, label: true, id: true });
 const STRUCTURAL_WALL_OPTIONS = knownOptionKeys<StructuralWallSpec>({ level: true, from: true, to: true, typeId: true, thickness: true, height: true, top: true, base: true, topLevel: true, topOffset: true, material: true, values: true, label: true, id: true, kind: true, mark: true, fc: true, reinforcementNotes: true });
-const GRID_OPTIONS = knownOptionKeys<Parameters<typeof building.grid>[1]>({ level: true, from: true, to: true, label: true, id: true });
+const GRID_OPTIONS = knownOptionKeys<Parameters<typeof building.grid>[1]>({ level: true, from: true, to: true, label: true, id: true, arc: true });
+const GRID_ARC_OPTIONS = knownOptionKeys<GridArcSpec>({ center: true, radius: true, startDeg: true, sweepDeg: true });
 const STAIR_OPTIONS = knownOptionKeys<Parameters<typeof building.stair>[1]>({
   level: true, from: true, to: true, width: true, topLevel: true, arrivalSlabId: true, risers: true,
   flightRisers: true, flight1Risers: true, form: true, turn: true,
@@ -2929,24 +2949,28 @@ export const building = {
       ...(spec.id ? { id: spec.id } : {}),
     });
   },
-  /** A structural column grid line (`grid`, e.g. `1`, `A`) shown as a vertical 3D datum across every plan, RCP, and building section; returns its id. */
-  grid(
-    ctx: ScriptContext,
-    spec: {
-      readonly level: string;
-      readonly from: PlanPoint;
-      readonly to: PlanPoint;
-      readonly label?: string;
-      readonly id?: string;
-    },
-  ): string {
+  /**
+   * A structural column grid line (`grid`, e.g. `1`, `A`) shown as a vertical 3D datum across every plan, RCP, and building section; returns its id.
+   * Straight `from` one point `to` another, or on a circular `arc`: a ring grid line of a round building, a full circle unless `sweepDeg` is given.
+   */
+  grid(ctx: ScriptContext, spec: GridSpec): string {
     assertKnownOptions(spec, GRID_OPTIONS, "grid");
+    if (spec.arc) assertKnownOptions(spec.arc, GRID_ARC_OPTIONS, "grid arc");
+    const { arc, from, to } = spec;
+    const placement = arc && !from && !to
+      ? { kind: "arc" as const, center: planMm(arc.center, "Grid arc centre"), radiusMm: mm(arc.radius, "Grid arc radius"), startAngleDeg: arc.startDeg ?? 0, sweepDeg: arc.sweepDeg ?? 360 }
+      : from && to && !arc
+        ? { kind: "line" as const, start: planMm(from, "Grid start"), end: planMm(to, "Grid end") }
+        : null;
+    if (!placement) throw new ScriptRunError("building.grid: give a straight grid line's `from` and `to`, or a ring's `arc`, not both.");
+    // An older server would keep the straight line between the arc's ends, so it is never sent one.
+    if (arc && onWorkingIfAny(ctx, () => true) && !hasSliceFeature(ctx, GRIDS_ARC_FEATURE)) throw new ScriptRunError("building.grid: a grid line can't be drawn on an arc yet, because the model server this model is open on is an older version. Try again once the server is updated.");
     const command: CreateElement = {
       type: "create_element",
       elementId: spec.id ?? ctx.id("grid"),
       levelId: levelOf(ctx, spec.level),
       kind: "grid",
-      placement: { kind: "line", start: planMm(spec.from, "Grid start"), end: planMm(spec.to, "Grid end") },
+      placement,
       ...(spec.label ? { label: spec.label } : {}),
     };
     ctx.edit(command);

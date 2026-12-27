@@ -126,8 +126,8 @@ function detail(): DetailBuilder {
   thin(P(262, 382), P(484, 382));
   vdim(1062, 346, 454, 1012, 1);
   label(196, 262, "T", "center");
-  label(176, 358, "2'-0\" MAX", "center");
-  label(176, 378, "STEP", "center");
+  label(158, 340, "2'-0\" MAX", "center");
+  label(158, 372, "STEP", "center");
   label(1080, 405, "T", "center");
   // The thickness square to the diagonal bar, and the 3 in. of cover from each layer of bars to the concrete.
   thin(P(542, 325), P(615, 215));
