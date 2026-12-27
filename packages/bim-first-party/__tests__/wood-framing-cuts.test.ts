@@ -8,7 +8,7 @@
  */
 import { DEFAULT_SETTINGS, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, executeCommand, GEOMETRY_SOLID_PROGRAM_2_FEATURE, KINDS_ADDON_OWNED_FEATURE, PARTS_PACK_VALUES_FEATURE, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
-import { cutBoxesOf, cutOf, cutsTooClose, framingCutsOf, framingCutsSheetSpec, judgeCut, woodOrderOf, woodOrderSheetSpec, type CutBox, type CutMember, type MemberCut } from "@permitzip/bim-pack-structural";
+import { cutBoxesOf, cutOf, cutsTooClose, framingCutsOf, framingCutsSheetSpec, judgeCut, judgeEngineered, woodOrderOf, woodOrderSheetSpec, type CutBox, type CutMember, type MemberCut } from "@permitzip/bim-pack-structural";
 import { building, defineScript, routes, runScript, sliceModel, structural, units, type ScriptContext } from "@permitzip/bim-script";
 import { installFirstPartyAddOns } from "../src";
 
@@ -82,6 +82,19 @@ describe("a run in a member's box", () => {
     // 1.414 in each side of the axis, which itself drifts by the thickness.
     expect(skew.alongTo - skew.alongFrom).toBeCloseTo(2 * Math.SQRT2 + 1.5 - 2 / 25.4, 1);
     expect(skew.to - skew.from).toBeCloseTo(2, 5);
+  });
+  it("checks clear wood between round bores and reports a skew face outside a round-only chart", () => {
+    const a = cutOf(box, line([-20, 60, 3.75], [20, 60, 3.75], 4))!.cut;
+    const b = cutOf(box, line([-20, 63.75, 5.75], [20, 63.75, 5.75], 4))!.cut;
+    expect(cutsTooClose("joist", a, b)).toMatch(/0\.25 in from another hole/);
+    const judge = (cut: MemberCut) => judgeEngineered(
+      { label: "TJ", product: "i_joist", maker: "Sample", depthMm: box.depth, lengthMm: box.length, bearingMm: [50, 50] },
+      cut, [], [{ members: ["TJ"], shape: "round", max_mm: 60, from_support_mm: 300, spacing_mm: 200, flange_mm: 35, source: "Sample", revision: "A" }],
+      (mm) => mm.toFixed(1) + " mm",
+    );
+    const skew = cutOf(box, line([-20, 40, 4.625], [20, 80, 4.625], 50 / 25.4))!.cut;
+    expect(judge(skew)).toMatchObject({ status: "insufficient", why: expect.stringContaining("70.7 mm") });
+    expect(judge(cutOf(box, line([-20, 60, 4.625], [20, 60, 4.625], 50 / 25.4))!.cut).status).toBe("ok");
   });
   it("a notch, a severed joist, contact and a miss", () => {
     expect(cut(line([-20, 60, 0], [20, 60, 0], 2))).toEqual(["notch", 0, 1, 59, 61]);

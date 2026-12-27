@@ -23,6 +23,8 @@ export interface MemberCut {
   readonly alongTo: number;
   /** False for a duct or an oval: the code gives a diameter for holes only. */
   readonly round: boolean;
+  /** True face of a straight round penetration. A skew crossing leaves an ellipse. */
+  readonly bore?: { readonly diameterIn: number; readonly faceSpanIn: number };
   /** For a joist: which edge a notch is open at. */
   readonly edge?: "bottom" | "top";
 }
@@ -126,12 +128,24 @@ export function judgeCut(m: CutMember, c: MemberCut, say: SayLength = SAY_INCHES
   }
 }
 
+/** Clear wood between two normal round bores, including vertical staggering.
+ * Other shapes keep their conservative projected envelopes. */
+export function cutClearanceIn(a: MemberCut, b: MemberCut): number {
+  if (a.bore && b.bore && a.bore.diameterIn === a.bore.faceSpanIn && b.bore.diameterIn === b.bore.faceSpanIn) {
+    const along = (a.alongFrom + a.alongTo - b.alongFrom - b.alongTo) / 2;
+    const across = (a.from + a.to - b.from - b.to) / 2;
+    return Math.max(0, Math.hypot(along, across) - (a.bore.diameterIn + b.bore.diameterIn) / 2);
+  }
+  const along = Math.max(a.alongFrom, b.alongFrom) - Math.min(a.alongTo, b.alongTo);
+  const across = Math.max(a.from, b.from) - Math.min(a.to, b.to);
+  return Math.hypot(Math.max(0, along), Math.max(0, across));
+}
+
 /** Two cuts in one member: a stud's hole isn't at a notch's section (R602.6); a joist's hole is 2 in from any other hole or notch (R502.8.1). */
 export function cutsTooClose(kind: CutMemberKind, a: MemberCut, b: MemberCut, say: SayLength = SAY_INCHES): string | null {
   const gap = Math.max(a.alongFrom, b.alongFrom) - Math.min(a.alongTo, b.alongTo);
   if (kind === "stud") return a.shape !== b.shape && gap < -EPS ? "a hole at the same section as a notch (R602.6)" : null;
   if (kind !== "joist" || (a.shape === "notch" && b.shape === "notch")) return null;
-  const across = Math.max(a.from, b.from) - Math.min(a.to, b.to);
-  const apart = Math.hypot(Math.max(0, gap), Math.max(0, across));
+  const apart = cutClearanceIn(a, b);
   return apart < JOIST_EDGE_IN - EPS ? `a hole ${say(apart)} from another hole or notch: ${say(JOIST_EDGE_IN)} is the least (R502.8.1)` : null;
 }

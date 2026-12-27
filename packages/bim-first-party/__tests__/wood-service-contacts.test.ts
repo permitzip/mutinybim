@@ -193,6 +193,21 @@ describe("in the model", () => {
     expect(picked.options.every((o) => o.serviceId === ids.a1)).toBe(true);
   });
 
+  it("keeps separate bores on the same system when only their bounds overlap", async () => {
+    const m = await run(house, (ctx) => {
+      ids.first = pipe(ctx, "First", 4, 46, 98 + 3.75);
+      ids.second = pipe(ctx, "Second", 4, 46 + 3.75 / 12, 98 + 5.75);
+      structural.holeRules(ctx, ids.ijoist!, rows);
+    });
+    const first = m.elements[ids.first!], second = m.elements[ids.second!];
+    if (first?.kind !== "run_segment" || second?.kind !== "run_segment") throw new Error("Missing services");
+    const same = { ...m, elements: { ...m.elements, [second.id]: { ...second, systemId: first.systemId } } };
+    // The centers are 4.25 in apart. Two 4 in bores leave 0.25 in of wood.
+    const read = (model: ModelState) => contacts(model, [ids.ijoist!], { services: [first] }).contacts;
+    expect(read(same)).toEqual(read(m));
+    expect(read(same)[0]).toMatchObject({ class: "prohibited_cut", why: expect.stringMatching(/another hole/) });
+  });
+
   it("an I-joist's web asks for the hole chart until its row is stated; a flange is never cut", async () => {
     const m = await run(house, (ctx) => { ids.w = pipe(ctx, "W", 4, 46, 98 + 4.75); });
     expect(contacts(m, [ids.ijoist!]).contacts[0]).toMatchObject({ class: "insufficient", clause: "R502.8.2", missing: `Example Wood Co. SAMPLE: hole chart for ${JOIST}, with its revision` });

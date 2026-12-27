@@ -6,7 +6,7 @@ import { jsonParameters, readJson, writeJson, type JsonField } from "../json-par
 import { FLOOR_FRAMING_CLASS } from "../wood-floor/floor-framing-settings";
 import { WALL_FRAMING_CLASS } from "../wood-framing/wall-framing-settings";
 import { ROOF_FRAMING_CLASS } from "../wood-roof/roof-framing-settings";
-import type { MemberCut } from "./cutting-rules";
+import { cutClearanceIn, type MemberCut } from "./cutting-rules";
 
 /**
  * Holes in engineered wood (I-joists, LVL, PSL, LSL, glulam), by the rows the
@@ -98,14 +98,16 @@ export function judgeEngineered(m: EngineeredMember, c: MemberCut, others: reado
   const flange = mine.find((r) => r.flange_mm !== undefined)?.flange_mm;
   if (joist && flange === undefined) return { status: "insufficient", why: `the flange depth of ${m.label} isn't stated, so a hole in its web can't be told from one in its flange`, missing: `${chart} and flange depth` };
   if (joist && flange !== undefined && (from < flange - EPS || to > m.depthMm - flange + EPS)) return { status: "over", why: `it cuts into the I-joist's flange (${words(flange)} deep), which is never cut` };
+  if (c.bore && c.bore.faceSpanIn > c.bore.diameterIn) {
+    return { status: "insufficient", why: `a skew crossing leaves an elliptical opening ${words(c.bore.faceSpanIn * IN)} across the face. A round hole row cannot authorize it`, missing: `${chart} for a skew crossing` };
+  }
   const shape = c.round ? "round" : "rectangular";
   const rows = mine.filter((r) => r.shape === shape);
   if (rows.length === 0) return { status: "insufficient", why: `the rules stated for ${m.label} have no ${shape} hole`, missing: chart };
   if (m.pastSupport) return { status: "insufficient", why: "it reaches past a support, or runs over one between its ends, and a hole's distance from that one isn't worked out here", missing: `${m.maker ?? `the maker of ${m.label}`}: its rule for a hole in a continuous or cantilevered ${m.label}` };
   const size = to - from;
   const fromSupport = m.bearingMm === null ? null : Math.min(a - m.bearingMm[0], m.lengthMm - m.bearingMm[1] - b);
-  // Two cuts that meet along the member are one hole here, and it is judged as big as both by its own reader.
-  const gap = others.reduce((least, o) => Math.min(least, Math.max(a, o.alongFrom * IN) - Math.min(b, o.alongTo * IN)), Infinity);
+  const gap = others.reduce((least, o) => Math.min(least, cutClearanceIn(c, o) * IN), Infinity);
   const fails = (r: HoleRule): string[] => {
     const zone = r.zone;
     const within = (lo: number | undefined, hi: number | undefined, p: number, q: number, whole: number) => p >= (lo ?? 0) * whole - EPS && q <= (hi ?? 1) * whole + EPS;
