@@ -95,6 +95,7 @@ export * from "./legend-block";
 export * from "./table-graphics";
 export * from "./keynote-block";
 import { loadPointPosition, loadPointsOnHost } from "../load-points/model";
+import { scheduleReadKinds } from "../schedules/rows";
 import { drawScheduleView } from "../schedules/view";
 import { defaultTagStyleFor, dimensionPoints, paperTextWidth, drawDimension, drawTag, tagColumns, tagItemBox, tagLines, type AnnotationDrawContext } from "../annotation/annotations";
 import { annotation3dState, noteIn3dView } from "../annotation/view3d-anchors";
@@ -4297,6 +4298,7 @@ export function sheetDependsOn(
   const drawnPlanViews: ViewElement[] = [];
   let allLevels = false;
   let allDisciplines = false;
+  /** A schedule here lists the sheets (a drawing index): any sheet's number or name reprints this one. */
   let sheetList = false;
   let offLevel: ((el: BimElement) => boolean) | undefined;
   /** Whether a block on this sheet would read an element it did not list (it was not in the model when it was drawn). */
@@ -4347,6 +4349,8 @@ export function sheetDependsOn(
       else {
         allLevels = true;
         allDisciplines = true;
+        const def = view.props?.scheduleV2;
+        if (def?.presentation.kind === "list" && withDefaultModelStatePacks(model, () => scheduleReadKinds(model, def, view.props)).includes("sheet")) sheetList = true;
       }
       continue;
     }
