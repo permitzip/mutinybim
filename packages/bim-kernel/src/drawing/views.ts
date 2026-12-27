@@ -102,6 +102,7 @@ import { PartLabelIndex, drawPartClearancesBatch, drawPartSymbol, drawRunFitting
 import { boxAround, boxCorners, halfInModel, pageAxes, pageBoxInWindow, pageCornersInModel, pageIsSquare, UNTURNED, type PageAxes } from "./page-axes";
 import { partClearances } from "../spatial";
 import { clearanceLabel, type PlacedClearance } from "../part-model/clearance";
+import { partMeshProviderGeneration } from "../part-model/mesh-provider";
 import { importedBodiesEpoch } from "../part-model/bodies";
 import { marksSupports } from "../parts";
 import { textUnderColour } from "./text-over-colour";
@@ -4635,7 +4636,7 @@ function buildSheetBaseSceneInScope(
   if (!stored || stored.kind !== "sheet" || stored.deleted) throw new Error(`Sheet ${sheetId} does not exist`);
   const categories = activeCategoryRegistry();
   const packs = activePackSet();
-  const importedBodies = importedBodiesEpoch();
+  const importedBodies = `${partMeshProviderGeneration}|${importedBodiesEpoch()}`;
   const sourceKey = linked3dKey(opts.linked3d);
   let perSheet = sheetBaseCache.get(model.elements);
   const existing = perSheet?.get(sheetId);

@@ -1,5 +1,5 @@
 import { facesInSight, paintOrder } from "../drawing/paint-order";
-import { FaceIndex, planProjector, projectSolid, splitHidden, type Projector } from "../drawing/projection";
+import { FaceIndex, isoProjector, planProjector, projectSolid, splitHidden, type Projector } from "../drawing/projection";
 import { meshEdges } from "../drawing/mesh-projection";
 import type { ElementSolid } from "../drawing/solids";
 import { p3 } from "../routing/geometry";
@@ -9,7 +9,7 @@ import { partMesh } from "./engine";
 import type { DetailLevel } from "./schema";
 
 /**
- * A part definition seen from above, the front or the side: shaded faces,
+ * A part definition in plan, front, side or isometric view. Shaded faces,
  * visible and hidden edges and its connectors, in drawing millimetres. The
  * part editor's views and the agents' previews both draw from this.
  *
@@ -25,8 +25,9 @@ export interface Seg {
   readonly b: { readonly u: number; readonly v: number };
 }
 
-export interface PartViewLinework {
-  readonly view: PartView;
+type Projection = PartView | "isometric";
+export interface PartViewLinework<V extends Projection = PartView> {
+  readonly view: V;
   readonly faces: ReadonlyArray<{ readonly poly: ReadonlyArray<{ readonly u: number; readonly v: number }>; readonly light: number }>;
   readonly visible: readonly Seg[];
   readonly hidden: readonly Seg[];
@@ -35,8 +36,10 @@ export interface PartViewLinework {
   readonly max: { readonly u: number; readonly v: number };
 }
 
-export function partViewProjector(view: PartView): Projector {
+export function partViewProjector(view: Projection): Projector {
   switch (view) {
+    case "isometric":
+      return isoProjector();
     case "plan":
       return planProjector(false);
     case "front":
@@ -47,7 +50,7 @@ export function partViewProjector(view: PartView): Projector {
 }
 
 /** Linework of a modeled part in one view. Needs the geometry engine (throws PartGeometryUnavailableError otherwise). */
-export function partViewLinework(def: PartTypeDefinition, view: PartView, values: Readonly<Record<string, ParamValue>> = {}, detail: DetailLevel = "fine"): PartViewLinework {
+export function partViewLinework<V extends Projection>(def: PartTypeDefinition, view: V, values: Readonly<Record<string, ParamValue>> = {}, detail: DetailLevel = "fine"): PartViewLinework<V> {
   const local = partMesh(def, values, detail);
   const solid: ElementSolid = {
     owner: "part",
@@ -99,7 +102,7 @@ export function partViewLinework(def: PartTypeDefinition, view: PartView, values
 const fmt = (n: number) => (Math.round(n * 10) / 10).toString();
 
 /** One view as a standalone SVG (y up flipped to SVG's y down), sized to `widthPx`. */
-export function partViewSvg(lw: PartViewLinework, widthPx = 360): string {
+export function partViewSvg(lw: PartViewLinework<Projection>, widthPx = 360): string {
   const pad = 0.08 * Math.max(lw.max.u - lw.min.u, lw.max.v - lw.min.v, 1);
   const x0 = lw.min.u - pad;
   const y0 = lw.min.v - pad;
