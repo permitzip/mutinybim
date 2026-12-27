@@ -5,7 +5,7 @@
  * with its own pitch on each edge, an arched roof in facets and a flat roof. Heights and spans are worked by hand.
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { DEFAULT_SETTINGS, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, executeCommand, KINDS_ADDON_OWNED_FEATURE, kindRowOf, signedPolygonArea, surfaceFaceRow, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, executeCommand, playCopy, KINDS_ADDON_OWNED_FEATURE, kindRowOf, signedPolygonArea, surfaceFaceRow, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { building, defineScript, runScript, sliceModel, structural, units, type FrameRoofSpec, type RoofShapeSpec, type ScriptContext } from "@permitzip/bim-script";
 import { roofFramingOf } from "../src";
 
@@ -127,6 +127,7 @@ describe("a mansard", () => {
     const asked = await house({ shape, baseIn: base, framing: { hipSize: "2-2x10", breaks } });
     expect(errors(asked).join(" ")).toMatch(/is flat: state which way its joists run/);
     const m = await house({ shape, baseIn: base, framing: { hipSize: "2-2x10", breaks, flatDirectionDeg: 90 } });
+    expect(read(playCopy(m).model).members).toEqual(read(m).members);
     expect(errors(m)).toEqual([]);
     const flat = read(m).members.filter((x) => x.role === "rafter" && x.slope === 0);
     expect(flat.length).toBeGreaterThan(20);

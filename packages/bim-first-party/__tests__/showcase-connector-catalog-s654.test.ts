@@ -4,14 +4,15 @@
  * Showcase S-654: a made-up maker's catalog, its hangers compared on S-613's
  * floor, and the two copied and chosen. The sheet prints clean.
  */
-import { createShowcaseDemoModel } from "../src/seed/showcase";
-import { CONNECTOR_CATALOG_IDS as IDS, CONNECTOR_CATALOG_SHOWCASE_SHEET } from "../src/seed/showcase-connector-catalog";
+import { GUEST_STUDY, guestStudy } from "../testing/showcase";
+import { RESIDENTIAL_DESIGN_GROUP } from "../src/seed/showcase-residential-design";
+import { CONNECTOR_CATALOG_GROUP, CONNECTOR_CATALOG_IDS as IDS, CONNECTOR_CATALOG_SHOWCASE_SHEET } from "../src/seed/showcase-connector-catalog";
 import { playCopy, sheetProof, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { compareConnectors, connectorCatalogValues, connectorSetOf, readConnectorCatalog } from "@permitzip/bim-pack-structural";
 
-const model = createShowcaseDemoModel("showcase-s654");
+const model = guestStudy("showcase-s654", RESIDENTIAL_DESIGN_GROUP, CONNECTOR_CATALOG_GROUP);
 const inPack = <T>(f: () => T): T => withModelStatePacks(model, f);
 const set = (m: ModelState) => inPack(() => connectorSetOf(m.elements, m.elements[IDS.set]!)!);
 const withCatalog = (patch: (c: NonNullable<ReturnType<typeof readConnectorCatalog>["catalog"]>) => Parameters<typeof connectorCatalogValues>[0]): ModelState => {
@@ -59,7 +60,7 @@ describe("Showcase S-654", () => {
     expect(lint(broken).map((f) => f.rule).sort()).toEqual(["struct.wood_connector_check", "struct.wood_connector_review", "struct.wood_connector_review"]);
   });
   it("gives a guest none of the maker's values", () => {
-    const guest = inPack(() => playCopy(model)).model.elements;
+    const guest = inPack(() => playCopy(model, GUEST_STUDY)).model.elements;
     expect(JSON.stringify([guest[IDS.catalog] ?? null, guest[IDS.set] ?? null])).not.toMatch(/SYN-|Synthetic|capacit|catalog_records/);
   });
 });
