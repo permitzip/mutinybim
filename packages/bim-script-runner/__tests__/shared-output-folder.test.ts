@@ -31,6 +31,18 @@ jest.mock("node:child_process", () => {
   return { ...actual, execFile };
 });
 
+/** Files whose next move into place, or back, fails: the end of each one's path. */
+let mockStuck: string[] = [];
+jest.mock("node:fs", () => {
+  const actual = jest.requireActual<typeof import("node:fs")>("node:fs");
+  const renameSync: typeof actual.renameSync = (from, to) => {
+    const stuck = mockStuck.findIndex((end) => String(from).endsWith(end));
+    if (stuck >= 0) throw new Error(`can't move ${mockStuck.splice(stuck, 1)[0]}`);
+    actual.renameSync(from, to);
+  };
+  return { ...actual, renameSync };
+});
+
 const ROOT = resolve(__dirname, "../../..");
 const FIXTURES = "./packages/bim-script-runner/__tests__/fixtures";
 const ONE = { module: `${FIXTURES}/opt-in-addon.ts`, pin: { id: "optintest", version: "0.1.0" }, read: "optintest.answer" };
@@ -44,6 +56,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   mockBeforeAsk = () => Promise.resolve();
+  mockStuck = [];
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -140,6 +153,27 @@ it("gives a reader the old program or the new one, never part of one, and cleans
     await closed;
   }
   expect(JSON.parse(printed.slice(printed.indexOf("\n")))).toEqual([old, digest("script-child.cjs.bundle")]);
+  expectOneBuild(OTHER, ONE);
+}, 240_000);
+
+it("puts the previous files back when a new one can't be moved into place", async () => {
+  // A first build that fails leaves nothing.
+  mockStuck = ["/opt-in-addons.json"];
+  await expect(buildWith(ONE)).rejects.toThrow("can't move /opt-in-addons.json");
+  expect(readdirSync(dir)).toEqual([]);
+
+  await buildWith(ONE);
+  const before = FILES.map(digest);
+  // The new loader, bundle and cache are in place when the add-on list's move fails.
+  mockStuck = ["/opt-in-addons.json"];
+  await expect(buildWith(OTHER)).rejects.toThrow("can't move /opt-in-addons.json");
+  expect(mockStuck).toEqual([]);
+  expect(FILES.map(digest)).toEqual(before);
+  expectOneBuild(ONE, OTHER);
+
+  mockStuck = ["/opt-in-addons.json", "/previous/script-child.cjs.bundle"];
+  await expect(buildWith(OTHER)).rejects.toThrow("its previous ones couldn't be put back. Build it again before you use that folder.");
+  await buildWith(OTHER);
   expectOneBuild(OTHER, ONE);
 }, 240_000);
 

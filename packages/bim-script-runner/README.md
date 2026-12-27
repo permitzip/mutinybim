@@ -207,5 +207,10 @@ kit, the kernel or an add-on, rebuild the image before you trust its result.
 You can build into a folder that is in use, even with two builds at once. Each build works in its own
 `.script-runner-build-…` folder inside the output folder and then moves all its files into place, one
 build at a time. The last build to finish wins, and its scripts, lookup catalog and add-on list belong
-together. A failed build leaves the files that were there. The next build deletes what a killed one
-left once it is an hour old, and nothing else. Deploy the full folder after the build returns successfully.
+together. Deploy the full folder after the build returns successfully.
+
+A failed build leaves the files that were there. If one of the new files can't be moved, the ones
+already moved are put back. Build again before you use the folder if a build says it couldn't put the
+old files back, or was killed while it moved files, which takes milliseconds: the folder may then hold
+files from two builds. The next build deletes the working folder a killed one left once it is an hour
+old, and nothing else.

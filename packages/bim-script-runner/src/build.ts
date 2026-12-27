@@ -12,7 +12,7 @@
  */
 import { build, type Plugin } from "esbuild";
 import { execFile, execFileSync } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
+import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
@@ -192,8 +192,36 @@ async function withPublishLock(output: string, publish: () => void): Promise<voi
     try {
       rmdirSync(lock);
     } catch {
-      // Something was put in it, or it is gone. The files are in place either way.
+      // Something was put in it, or it is gone. Neither changes what was published.
     }
+  }
+}
+
+/**
+ * Moves a build's files from its staging directory into `output`. If one can't be moved, the ones already
+ * moved are put back, so a failed build leaves a bundle and an add-on list that still belong together.
+ */
+function publishFiles(staging: string, output: string, files: readonly string[]): void {
+  const previous = join(staging, "previous");
+  mkdirSync(previous);
+  // Copies, so the output is never without a file.
+  for (const file of files) if (existsSync(join(output, file))) copyFileSync(join(output, file), join(previous, file), constants.COPYFILE_FICLONE);
+  const moved: string[] = [];
+  try {
+    for (const file of files) {
+      renameSync(join(staging, file), join(output, file));
+      moved.unshift(file);
+    }
+  } catch (cause) {
+    try {
+      for (const file of moved) {
+        if (existsSync(join(previous, file))) renameSync(join(previous, file), join(output, file));
+        else rmSync(join(output, file));
+      }
+    } catch (restoring) {
+      throw new Error(`The script runner's new files couldn't be moved into ${output}, and its previous ones couldn't be put back. Build it again before you use that folder.`, { cause: new AggregateError([cause, restoring]) });
+    }
+    throw cause;
   }
 }
 
@@ -254,11 +282,8 @@ export async function buildScriptRunner(outDir: string, repoRoot = process.cwd()
     // Publish only complete files. The scripts and catalog change in a single
     // rename. Readers ignore a cache whose key doesn't match that bundle. The loader
     // goes first: a new one refuses an old bundle, but an old one could misread a new bundle.
-    await withPublishLock(output, () => {
-      for (const file of [SCRIPT_CHILD_FILE, SCRIPT_CHILD_FILE + ".bundle", SCRIPT_CHILD_FILE + ".cache", OPT_IN_INVENTORY_FILE, SCRIPT_RUNNER_FILE]) {
-        renameSync(join(dir, file), join(output, file));
-      }
-    });
+    await withPublishLock(output, () =>
+      publishFiles(dir, output, [SCRIPT_CHILD_FILE, SCRIPT_CHILD_FILE + ".bundle", SCRIPT_CHILD_FILE + ".cache", OPT_IN_INVENTORY_FILE, SCRIPT_RUNNER_FILE]));
     return { runner: join(output, SCRIPT_RUNNER_FILE), child: join(output, SCRIPT_CHILD_FILE), inventory: join(output, OPT_IN_INVENTORY_FILE), optInAddOns };
   } finally {
     rmSync(dir, { recursive: true, force: true });
