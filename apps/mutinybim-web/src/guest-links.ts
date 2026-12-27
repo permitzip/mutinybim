@@ -48,7 +48,8 @@ interface Link {
   readonly model: string;
   readonly owner: string;
   readonly hub: GuestHub;
-  readonly startViewId: string | null;
+  /** The view they start in: the one the owner shared, or, once the building is made, the one the model has for guests. */
+  startViewId: string | null;
   /** Null once it lets nobody else in. Whoever is in stays. */
   key: string | null;
   expires: number;
@@ -132,8 +133,14 @@ export class GuestLinks {
     if (before && (before.owner !== owner || before.hub !== hub)) this.end(before, "ended");
     const startViewId = asked.data.startViewId ?? null;
     let link = this.links.get(model);
-    // A link and the guests already on it belong to the view the owner shared. With no 3D view open, the owner asks for that link again.
-    if (link && startViewId !== null && link.startViewId !== startViewId) {
+    // A link and the guests already on it belong to one view. With no 3D view open, the owner asks for that link again.
+    while (link && startViewId !== null) {
+      const asIs = link;
+      // Which view it is may only be known once the building is made. One that can't be made has ended.
+      await asIs.ready.catch(() => undefined);
+      link = this.links.get(model);
+      if (link !== asIs) continue;
+      if (link.startViewId === startViewId) break;
       return { status: 409, error: "The current guest link opens a different view. End it before sharing this view." };
     }
     if (!link) {
@@ -151,7 +158,7 @@ export class GuestLinks {
         removed: (connectionId) => this.removed(open, connectionId),
         closed: () => this.end(open, "ended"),
         endsInMs: () => Math.max(0, open.expires - this.now()),
-      });
+      }).then((opens) => { open.startViewId = opens; });
     }
     if (open.expires === 0 || hub.membersHere()) this.keep(open);
     try { await open.ready; }

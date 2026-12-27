@@ -283,9 +283,11 @@ test("a guest who floods the line before it is read is cut off, deleting the mod
 
 test("copying again with no 3D view open gives the same link, which never opens on more than it did", async () => {
   const opened: { startViewId: string | null; removed(id: string): void }[] = [];
+  /** The view the model has for guests when the owner has none open. */
+  const arrival = "arrival";
   const hub = {
     join: jest.fn(), handle: jest.fn(async () => {}), leave: jest.fn(async () => {}), putOut: jest.fn(), inMeeting: () => true, closeToGuests: jest.fn(),
-    openToGuests: jest.fn(async (guests: (typeof opened)[number]) => { opened.push(guests); }),
+    openToGuests: jest.fn(async (guests: (typeof opened)[number]) => { opened.push(guests); return guests.startViewId ?? arrival; }),
     leftOutForGuests: async () => ({ kinds: {}, fileParts: 0, pictures: 0, sounds: 0, lamps: 0 }), guestsKept: jest.fn(), membersHere: () => true,
   };
   const links = new GuestLinks({ modelById: async () => ({ owner_id: "host" }) as never }, { hubFor: async () => hub as never });
@@ -306,6 +308,16 @@ test("copying again with no 3D view open gives the same link, which never opens 
     expect(next).toBeTruthy();
     expect(next).not.toBe(key);
     expect(opened.map(({ startViewId }) => startViewId)).toEqual(["narrow", "narrow"]);
+    // Copied from a plan first: it opens in the model's own view for guests, and is the same link from there.
+    links.finish("m", "host");
+    const [fromPlan, atOnce] = await Promise.all([copy(), copy("arrival")]);
+    expect(keyOf(fromPlan)).toBeTruthy();
+    expect(keyOf(atOnce)).toBe(keyOf(fromPlan));
+    const early = await links.join({ key: keyOf(fromPlan) ?? "", name: "Sam" });
+    expect(keyOf(await copy("arrival"))).toBe(keyOf(fromPlan));
+    expect(await copy("narrow")).toMatchObject({ status: 409 });
+    expect("session" in early && early.session && await links.admit(early.session)).toMatchObject({ name: "Sam" });
+    expect(opened).toHaveLength(3);
   } finally {
     links.close();
   }
@@ -318,7 +330,7 @@ test("a link ends when its owner no longer has the model, holds so many people, 
     const out: string[] = [];
     const hub = {
       join: jest.fn(), handle: jest.fn(async () => {}), leave: jest.fn(async () => {}), putOut: jest.fn((id: string, why: string) => { out.push(`${id} ${why}`); }),
-      inMeeting: () => true, closeToGuests: jest.fn(), openToGuests: jest.fn(async () => {}), leftOutForGuests: async () => ({ kinds: { "pack.thing": 2 }, fileParts: 1, pictures: 3, sounds: 0, lamps: 0 }), guestsKept: jest.fn(), membersHere: () => here,
+      inMeeting: () => true, closeToGuests: jest.fn(), openToGuests: jest.fn(async () => null), leftOutForGuests: async () => ({ kinds: { "pack.thing": 2 }, fileParts: 1, pictures: 3, sounds: 0, lamps: 0 }), guestsKept: jest.fn(), membersHere: () => here,
     };
     let here = true;
     let served: unknown = hub;

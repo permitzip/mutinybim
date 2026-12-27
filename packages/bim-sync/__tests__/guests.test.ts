@@ -750,7 +750,8 @@ test("losing the saved arrival view on a branch replacement cannot expose a defa
   expect(a.of("outcome").at(-1)?.outcome.status).toBe("committed");
   let model = await head();
   const copies = new PlayCopies({ head: () => Promise.resolve(model), changed: () => {}, replaced: () => {} });
-  await copies.open(null);
+  // The one the model has for guests, which the link is then for.
+  expect(await copies.open(null)).toBe("guest-start");
   expect(copies.has("guest-start")).toBe(true);
   model = original;
   copies.restart();

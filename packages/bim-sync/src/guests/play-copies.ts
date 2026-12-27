@@ -122,14 +122,14 @@ export class PlayCopies {
 
   constructor(private readonly port: PlayCopiesPort) {}
 
-  /** Guests may come in, and start in this view (or the one the model has for them). Done once their copy is made. */
-  async open(startViewId: string | null): Promise<void> {
+  /** Guests may come in, and start in this view (or the one the model has for them). Answers which, once their copy is made. */
+  async open(startViewId: string | null): Promise<string | null> {
     this.opened = true;
     if (startViewId !== this.view) {
       this.view = startViewId;
       this.restart();
     }
-    await this.made();
+    return (await this.made()).startViewId;
   }
 
   /** Whether guests have this record. Nothing said about one they don't have reaches them. */
