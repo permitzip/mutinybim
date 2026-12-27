@@ -552,6 +552,13 @@ export default defineScript({
     example: kitExampleSource("room-wall-finishes"),
   },
   {
+    name: "cost.wallFinishBands",
+    summary: "Measure finishes that cover only some heights of a wall, such as a tile wainscot, a splashback or a shower surround, and check them against a height you state. bands: [{ id, materialId, from?, to, spaceIds?, faces? }], heights above the room's floor. Returns rows (band, room, wall side, gross, openings, net), totals per band, and remainders: the area left on those faces for the wall's own finish. Openings come out only where they reach into the band. required: [{ id, source, to, materialIds?, spaceIds?, faces? }] gives cover rows: covered, short (uncovered lists the bare heights and area), face_too_low (the wall or ceiling stops first) or not_known. The height and its source are yours: no code height is built in, and covered doesn't say the backing or waterproofing is right. Bands may meet but not overlap. A face that isn't found or measured makes complete false. Keep digest with a copy to see later whether it is out of date. Set reads: { all: true }. Edits nothing.",
+    signature: "wallFinishBands(ctx: ScriptContext, spec: WallFinishBandOptions): WallFinishBandTakeoff",
+    topics: ["wainscot", "splashback", "backsplash", "tile to height", "partial height finish", "shower surround", "wall protection", "finish band", "required finish height", "washable finish height", "wall tile area", "A-1131"],
+    example: kitExampleSource("wall-finish-bands"),
+  },
+  {
     name: "cost.takeoff",
     summary: "Compute native QTO totals from the working model grouped by classification code, stage, type/class, sizeGroup, and MEP system (`classId`, `systemId`, `systemKind` — separating e.g. domestic water vs refrigerant copper and sanitary vs condensate PVC). Electrical branch circuits also emit 3D Manhattan `qto.conductor_length` / `qto.ground_length` when explicit `lengthFt` is unset. Quantities only — never prices.",
     signature: "takeoff(ctx: ScriptContext, options?: TakeoffOptions): readonly TakeoffTotal[]",

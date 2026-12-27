@@ -394,6 +394,7 @@ cost.roomTrim :: roomTrim(ctx: ScriptContext, spec: RoomTrimSpec): RoomTrimTakeo
 cost.roomWallFinishes :: roomWallFinishes(ctx: ScriptContext, spec?: RoomWallFinishesSpec): RoomWallFinishTakeoff
 cost.takeoff :: takeoff(ctx: ScriptContext, options?: TakeoffOptions): readonly TakeoffTotal[]
 cost.versionDelta :: versionDelta(ctx: ScriptContext, spec?: VersionDeltaSpec): VersionDelta
+cost.wallFinishBands :: wallFinishBands(ctx: ScriptContext, spec: WallFinishBandOptions): WallFinishBandTakeoff
 ctx.acceptGhosts :: acceptGhosts(ghosts: readonly GhostPlacement[], label: string): void
 ctx.analyze :: analyze(request: ScriptAnalysisRequest): void
 ctx.calc :: calc(request: { calc: string; inputs: unknown; necEdition?: "2020" | "2023"; nec_edition?: "2020" | "2023"; plumbingEdition?: string; plumbing_edition?: string; fuelGasEdition?: string; fuel_gas_edition?: string; editions?: Record<string, string>; jurisdiction?: string; state?: string }): { ok: true; run: CalcRun } | { ok: false; reason: string }

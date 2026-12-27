@@ -4,6 +4,7 @@ export * from "./repeating-assembly";
 export * from "./layer-takeoff";
 export * from "./room-trim";
 export * from "./room-wall-finishes";
+export * from "./wall-finish-bands";
 export * from "./casework-runs";
 export * from "./group";
 export * from "./hosted";

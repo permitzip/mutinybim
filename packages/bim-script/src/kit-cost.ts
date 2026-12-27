@@ -51,6 +51,12 @@ import {
   type QuantityDeltaEvidence,
   deltaDigest,
   roomWallFinishes,
+  wallFinishBands,
+  type WallBandFace,
+  type WallCoverRequirement,
+  type WallFinishBand,
+  type WallFinishBandOptions,
+  type WallFinishBandTakeoff,
   type ReaderParty,
   type RoomWallFinishTakeoff,
   type TakeoffTotal,
@@ -147,6 +153,18 @@ export type {
   RoomNotRead,
   RoomWallFace,
   RoomWallFinishes,
+  WallBandFace,
+  WallBandPlace,
+  WallBandRemainder,
+  WallBandRow,
+  WallCoverRequirement,
+  WallCoverRow,
+  WallCoverStatus,
+  WallFinishBand,
+  WallFinishBandOptions,
+  WallFinishBandTakeoff,
+  WallFinishBandTotal,
+  WallUncovered,
   RoomWallFinishTakeoff,
   TakeoffTotal,
 } from "@permitzip/bim-kernel";
@@ -246,6 +264,12 @@ const CROWN_OPTIONS = knownOptionKeys<NonNullable<RoomTrimSpec["crown"]>>({ top:
 const AREA_ALLOWANCE_OPTIONS = knownOptionKeys<Parameters<typeof cost.areaAllowance>[1]>({ waste: true, packageArea: true, rows: true });
 
 const CASEWORK_RUN_OPTIONS = knownOptionKeys<CaseworkRunsSpec>({ elementIds: true, gapsUpTo: true });
+/** The list given, or an empty one for anything else: the takeoff itself refuses what isn't a list. */
+const givenList = <T>(value: readonly T[] | undefined): readonly T[] => (Array.isArray(value as unknown) ? (value ?? []) : []);
+const WALL_FINISH_BANDS_OPTIONS = knownOptionKeys<WallFinishBandOptions>({ bands: true, required: true });
+const WALL_FINISH_BAND = knownOptionKeys<WallFinishBand>({ id: true, materialId: true, from: true, to: true, spaceIds: true, faces: true });
+const WALL_COVER_REQUIREMENT = knownOptionKeys<WallCoverRequirement>({ id: true, source: true, from: true, to: true, materialIds: true, spaceIds: true, faces: true });
+const WALL_BAND_FACE = knownOptionKeys<WallBandFace>({ wallId: true, side: true, spaceId: true });
 const ROOM_WALL_FINISHES_OPTIONS = knownOptionKeys<RoomWallFinishesSpec>({ spaceIds: true });
 
 /**
@@ -303,6 +327,31 @@ export const cost = {
     assertKnownOptions(spec, ROOM_WALL_FINISHES_OPTIONS, "cost.roomWallFinishes");
     if (spec.spaceIds !== undefined && !Array.isArray(spec.spaceIds)) throw new ScriptRunError("cost.roomWallFinishes: spaceIds must be a list of space ids.");
     return onCompleteWorking(ctx, "cost.roomWallFinishes", (model) => roomWallFinishes(model, spec));
+  },
+  /**
+   * Finishes that cover only some heights of a wall face, such as tile to 1.2 m: each band's area, what it leaves to the
+   * wall's own finish, and whether a height you require is covered. The required heights are yours, each with its source.
+   * No code height is built in. Reads only. Needs the complete model.
+   */
+  wallFinishBands(ctx: ScriptContext, spec: WallFinishBandOptions): WallFinishBandTakeoff {
+    const helper = "cost.wallFinishBands";
+    if (spec === null || typeof spec !== "object") throw new ScriptRunError(`${helper}(ctx, { bands }) takes the bands of finish to measure.`);
+    assertKnownOptions(spec, WALL_FINISH_BANDS_OPTIONS, helper);
+    // A misspelt height or place must not read as one left out.
+    const check = (item: WallFinishBand | WallCoverRequirement | null, keys: ReadonlySet<string>, what: string): void => {
+      if (!item || typeof item !== "object") return;
+      assertKnownOptions(item, keys, `${helper} ${what}`);
+      for (const face of givenList(item.faces)) if (face && typeof face === "object") assertKnownOptions(face, WALL_BAND_FACE, `${helper} faces`);
+    };
+    for (const band of givenList(spec.bands)) check(band, WALL_FINISH_BAND, "bands");
+    for (const rule of givenList(spec.required)) check(rule, WALL_COVER_REQUIREMENT, "required");
+    return onCompleteWorking(ctx, helper, (model) => {
+      try {
+        return wallFinishBands(model, spec);
+      } catch (error) {
+        throw new ScriptRunError(`${helper}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    });
   },
   /** Compute native QTO rollups on the working model (quantities only; never writes money). */
   takeoff(ctx: ScriptContext, options?: Parameters<typeof takeoffTotals>[1]): readonly TakeoffTotal[] {

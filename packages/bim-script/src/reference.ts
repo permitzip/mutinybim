@@ -13061,6 +13061,46 @@ export interface RoomWallFinishTakeoff {
   }[];
   readonly notRead: readonly { readonly spaceId: string; readonly reason: "not_found" | "no_wall_edges" | "walls_open" }[];
 }
+/** One wall face. Without a side, every face of the wall the room shows. Without a room, in every room. */
+export interface WallBandFace { readonly wallId: string; readonly side?: "left" | "right" | "end"; readonly spaceId?: string }
+/** All the wall faces of some rooms, some faces, or both. Give at least one of the two. */
+export interface WallBandPlace { readonly spaceIds?: readonly string[]; readonly faces?: readonly WallBandFace[] }
+/** Heights are above the room's level. from is the floor when left out. */
+export interface WallFinishBand extends WallBandPlace { readonly id: string; readonly materialId: string; readonly from?: Measure; readonly to: Measure }
+export interface WallCoverRequirement extends WallBandPlace {
+  readonly id: string;
+  /** Who sets the height, such as a specification section or the project's own standard. */
+  readonly source: string;
+  readonly from?: Measure;
+  readonly to: Measure;
+  /** Only these count, in a band or as the wall's own finish. Absent: any band counts, and the wall's own finish doesn't. */
+  readonly materialIds?: readonly string[];
+}
+export interface WallFinishBandOptions { readonly bands: readonly WallFinishBand[]; readonly required?: readonly WallCoverRequirement[] }
+interface WallBandOnFace { readonly spaceId: string; readonly roomNumber: string; readonly roomName: string; readonly wallId: string; readonly side: "left" | "right" | "end" }
+/** openingsArea and netArea are null when an opening on the wall can't be placed. */
+interface WallBandArea { readonly grossArea: Measure; readonly openingsArea: Measure | null; readonly netArea: Measure | null }
+export interface WallBandRow extends WallBandOnFace, WallBandArea {
+  readonly bandId: string; readonly materialId: string; readonly length: Measure; readonly bottom: Measure; readonly top: Measure;
+  /** The wall or a ceiling ends before the band does. */
+  readonly cutByFace: boolean;
+}
+/** What the bands leave to the wall's own finish on a face that has one. materialId is null when that finish can't be told. */
+export interface WallBandRemainder extends WallBandOnFace, WallBandArea { readonly materialId: string | null }
+export interface WallUncovered { readonly from: Measure; readonly to: Measure; readonly area: Measure | null }
+export type WallCoverStatus = "covered" | "short" | "face_too_low" | "not_known";
+export interface WallCoverRow extends WallBandOnFace { readonly requirementId: string; readonly source: string; readonly status: WallCoverStatus; readonly uncovered: readonly WallUncovered[] }
+export interface WallFinishBandTotal { readonly bandId: string; readonly materialId: string; readonly faces: number; readonly grossArea: Measure; readonly netArea: Measure | null }
+export interface WallFinishBandTakeoff {
+  readonly rows: readonly WallBandRow[]; readonly totals: readonly WallFinishBandTotal[]; readonly remainders: readonly WallBandRemainder[]; readonly cover: readonly WallCoverRow[];
+  readonly notMeasured: readonly { readonly spaceId: string; readonly elementId: string; readonly lengthMm: number; readonly reason: "missing_element" | "not_a_wall" | "no_wall_height" | "outside_room_height" | "sloped_ceiling" | "ceiling_varies" }[];
+  readonly notRead: readonly { readonly spaceId: string; readonly reason: "not_found" | "no_wall_edges" | "walls_open" }[];
+  readonly facesNotFound: readonly (WallBandFace & { readonly usedBy: string })[];
+  /** Every named face was found and measured. It says nothing of cover: read each status. */
+  readonly complete: boolean;
+  /** Keep it with a copy. A new one that differs means the copy is out of date. */
+  readonly digest: string;
+}
 export interface AssemblyPattern {
   /** Axis across the repeats. Each member runs along the other axis. */
   readonly across: "x" | "y";
