@@ -78,7 +78,7 @@ export function showcaseIfcTapInsulationSheet(model: ModelState): readonly Comma
       type: "create_text_note", itemId: "note-g939-ifc-tap-insulation", ownerId: IFC_TAP_INSULATION_SHEET, at: { x: 450, y: 60 }, width: 170, textSize: 2.8,
       paragraphs: [
         { runs: [{ text: "INSULATION ON A CONICAL TAP IN THE IFC FILE", bold: true }] },
-        { runs: [{ text: "Both takeoffs carry a 1 1/2 in wrap. The file writes a tap's insulation as a closed shell when it seats on a flat face of a bare rectangular trunk: the cone and its collar offset square to their own surfaces, between the tap's own trim planes." }] },
+        { runs: [{ text: "Both takeoffs carry duct wrap. The live blocks give its thickness. The file writes a tap's insulation as a closed shell when it seats on a flat face of a bare rectangular trunk: the cone and its collar offset square to their own surfaces, between the tap's own trim planes." }] },
         { runs: [{ text: "Otherwise the covering keeps its thickness and material with no shape, and the export says why for that tap. The blocks below read the same answer from the model at each print. A script reads it with ifc.fittingInsulation." }] },
       ],
     },

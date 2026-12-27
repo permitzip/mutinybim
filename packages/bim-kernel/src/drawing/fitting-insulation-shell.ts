@@ -3,7 +3,7 @@ import { elbowFrame, fittingBody, ringPoint, type FittingBody, type FittingMesh,
 import { add3, dot3, hostedPoints, len3, scale3, sub3, unit3 } from "../routing/geometry";
 import { AIR_RUN_DOMAIN, TAP_FITTING, ELBOW_FITTING, type RunFitting, type RunPoint, type RunSegment } from "../routing/types";
 import type { FieldResolverDef } from "../fields/resolver";
-import { formatLengthImperial } from "../parts";
+import { stockSizeText, type UnitSystem } from "../display-units";
 import { asElementId, type BimElement } from "../types";
 import { insulationEnvelope } from "./insulation";
 
@@ -255,11 +255,11 @@ export const IFC_INSULATION_SHELL_FIELD = "ifc_insulation_shell";
 const SHAPE_WORDS = { radius_elbow: "smooth radius elbow", conical_tap: "conical tap" } as const;
 
 /** One line: what the IFC file writes for a fitting's insulation, and why when it writes no shape. Empty for a fitting with none. */
-export function fittingInsulationShellText(elements: Elements, fitting: RunFitting): string {
+export function fittingInsulationShellText(elements: Elements, fitting: RunFitting, units?: UnitSystem): string {
   const shell = fittingInsulationShell(elements, fitting);
   const layer = fitting.insulation;
   if (!shell || !layer) return "";
-  const what = `${fitting.id}: ${formatLengthImperial(layer.thicknessMm)} ${layer.kind}`;
+  const what = `${fitting.id}: ${stockSizeText(layer.thicknessMm, units)} ${layer.kind}`;
   return shell.shape
     ? `${what}. The IFC file writes it as a closed shell around the ${SHAPE_WORDS[shell.shape]}.`
     : `${what}. The IFC file keeps its thickness with no shape: ${shell.reason}.`;
@@ -274,10 +274,10 @@ export const IFC_INSULATION_SHELL_FIELD_RESOLVER: FieldResolverDef = {
   paths: [],
   resolvable: (path) => path === IFC_INSULATION_SHELL_FIELD,
   computedBare: new Set([IFC_INSULATION_SHELL_FIELD]),
-  resolve(elements, elementId, path) {
+  resolve(elements, elementId, path, opts) {
     if (path !== IFC_INSULATION_SHELL_FIELD) return null;
     const fitting = elements[elementId];
-    const text = fitting?.kind === "run_fitting" ? fittingInsulationShellText(elements, fitting) : "";
+    const text = fitting?.kind === "run_fitting" ? fittingInsulationShellText(elements, fitting, opts.unitSystem) : "";
     return { value: text || null, text };
   },
   // A tap's shell depends on its trunk: a wrap put on or taken off the trunk changes the answer.

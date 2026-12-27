@@ -68,6 +68,23 @@ describe("Showcase G-939: conical tap insulation in the IFC file", () => {
     expect(model.elements[IFC_TAP_INSULATION_REASON_BLOCK]).toMatchObject({ block: { subjectId: wrapped.id, template: "{ifc_insulation_shell}" } });
   });
 
+  it("prints the same 25.4 mm wrap in project units with or without a shell, including after reload", () => {
+    const { bare, wrapped } = taps(model);
+    const elements = { ...model.elements };
+    for (const tap of [bare, wrapped]) {
+      elements[tap.id] = { ...tap, insulation: { kind: "wrap", thicknessMm: 25.4 } };
+    }
+    for (const unitSystem of ["metric", "imperial"] as const) {
+      const edited = { ...model, elements, settings: { ...model.settings, unitSystem } };
+      for (const view of [edited, JSON.parse(JSON.stringify(edited)) as ModelState]) {
+        const expected = unitSystem === "metric" ? /25\.4\s*mm wrap/ : /1" wrap/;
+        expect(blockText(view, IFC_TAP_INSULATION_SHELL_BLOCK)).toMatch(expected);
+        expect(blockText(view, IFC_TAP_INSULATION_REASON_BLOCK)).toMatch(expected);
+        expect(blockText(view, IFC_TAP_INSULATION_REASON_BLOCK)).toContain(TAP_ON_WRAPPED_TRUNK_REASON);
+      }
+    }
+  }, 300_000);
+
   it("prints what the export writes: a shell on the bare trunk's tap, the reason on the wrapped trunk's", () => {
     const { bare, wrapped } = taps(model);
     expect(fittingInsulationShell(model.elements, bare)?.shape).toBe("conical_tap");
