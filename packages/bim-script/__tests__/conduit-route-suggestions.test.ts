@@ -67,13 +67,12 @@ describe("routes.suggestConduit", () => {
     expect(r.rejected).toHaveLength(1);
     expect(r.rejected[0]).toMatchObject({ status: "blocked", rank: null, bends: 0, near: [{ id: "C1", gap: null }] });
     expect(r.rejected[0]?.reasons[0]).toMatch(/^Runs into /);
-    // North the column ends at 100, so two 6 in. bends (304.8) set the offset. South it ends at -300: 300 + 100 + half the outside diameter, and the 1.3 mm a bend's chord cuts.
-    const south = 400 + OD / 2 + RADIUS * (1 - Math.cos(Math.PI / 24));
-    expect(r.suggestions.map((s) => [s.rank, s.bends, s.bendDeg])).toEqual([[1, 4, 360], [2, 4, 360]]);
+    // Both offsets must fit the model's straight between the two 6-inch bends.
+    const offset = 2 * RADIUS + blocked.settings.minStraightMm;
+    expect(r.suggestions.map((s) => [s.rank, s.bends, s.bendDeg])).toEqual([[1, 4, 360], [1, 4, 360]]);
     // It leaves the straight line beside the column, not back at the start.
     for (const s of r.suggestions) expect(inMm(s.points[1]?.x)).toBeGreaterThan(2600);
-    expect(inMm(r.suggestions[0]?.length)).toBeCloseTo(6000 + 2 * 2 * RADIUS - 4 * BEND_SAVES, 0);
-    expect(inMm(r.suggestions[1]?.length)).toBeCloseTo(6000 + 2 * south - 4 * BEND_SAVES, 0);
+    for (const s of r.suggestions) expect(inMm(s.length)).toBeCloseTo(6000 + 2 * offset - 4 * BEND_SAVES, 0);
   });
 
   it("needs a path none of the fixed connection shapes has", async () => {
@@ -178,6 +177,16 @@ describe("routes.suggestConduit", () => {
     expect(r.rejected.filter((x) => x.status === "refused").map((x) => x.reasons.join(" "))).toEqual(expect.arrayContaining([expect.stringMatching(/360°/)]));
   });
 
+  it("still understands an existing offset with two tangent joints", () => {
+    const m = build([{ type: "route_run", idPrefix: "old", levelId: "L1", domain: "conduit", size: EMT1,
+      system: { id: "pw", kind: "power" }, elevationMm: Z,
+      points: [[0, 0], [2500, 0], [2500, 2 * RADIUS], [3500, 2 * RADIUS], [3500, 0], [6000, 0]].map(([x, y]) => ({ x: x!, y: y! })) }]);
+    expect(Object.values(m.elements).filter((e) => isTangentJoint(m.elements, e))).toHaveLength(2);
+    const near = bodiesNear(m, { min: { x: -100, y: -500, z: 0 }, max: { x: 6100, y: 500, z: 3500 } });
+    expect(near.unread).toEqual([]);
+    expect(near.bodies.filter((b) => b.id.startsWith("old-"))).toHaveLength(7);
+  });
+
   it("gives the same answer each time, and the picked route draws as measured", async () => {
     const first = await suggest(blocked);
     expect(await suggest(blocked)).toEqual(first);
@@ -190,11 +199,11 @@ describe("routes.suggestConduit", () => {
     const gaps = Object.keys(r.model.elements).filter((id) => id.startsWith("picked-")).map((id) => measurePair(shape(id), shape("C1"), 10_000));
     expect(gaps.length).toBe(9);
     const tangents = Object.values(r.model.elements).filter((e) => isTangentJoint(r.model.elements, e));
-    expect(tangents).toHaveLength(2);
+    expect(tangents).toHaveLength(0);
     const region = { min: { x: -100, y: -500, z: 0 }, max: { x: 6100, y: 500, z: 3500 } };
     const near = bodiesNear(r.model, region);
     expect(near.unread).toEqual([]);
-    expect(near.bodies.filter((b) => b.id.startsWith("picked-"))).toHaveLength(7); // 3 straights + 4 measured bends
+    expect(near.bodies.filter((b) => b.id.startsWith("picked-"))).toHaveLength(9); // 5 straights + 4 measured bends
     for (const g of gaps) expect(g.kind === "gap" && g.gapMm >= 100 - 1e-6).toBe(true);
   });
 });

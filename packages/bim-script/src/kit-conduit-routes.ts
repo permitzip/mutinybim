@@ -301,7 +301,7 @@ export function suggestConduitRoutes(ctx: ScriptContext, spec: ConduitRouteSugge
     const outlines = bodies.flatMap((b) => outlinesInBand(b, z - reach, z + reach).map((outline) => ({ body: b, outline })));
     const search = {
       start: start.at, end: end.at, ...(start.out ? { leave: start.out } : {}), ...(end.out ? { endFaces: end.out } : {}),
-      region, keepMm: reach, bendRadiusMm: radius, minLegMm: model.settings.minStraightMm, maxBends,
+      region, keepMm: reach, bendRadiusMm: radius, minLegMm: model.settings.minStraightMm, minStraightMm: model.settings.minStraightMm, maxBends,
     };
     // The plain routes first, so what stops them can be said; then the ways round.
     const plain = orthogonalPaths({ ...search, obstacles: [], maxPaths: 1 });

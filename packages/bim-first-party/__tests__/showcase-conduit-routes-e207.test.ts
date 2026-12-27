@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /** @jest-environment node */
-import { executeCommand, sheetProof, summarizeLinkedModels, withUpgradePolicy, type LinkedSurfaceSource, type ModelState, type RunFitting, type RunSegment } from "@permitzip/bim-kernel";
+import { executeCommand, straightPiece, sheetProof, summarizeLinkedModels, withUpgradePolicy, type LinkedSurfaceSource, type ModelState, type RunFitting, type RunSegment } from "@permitzip/bim-kernel";
 import { defineScript, routes, runScript, sliceModel, units, type ConduitRouteSuggestions } from "@permitzip/bim-script";
 import { createShowcaseDemoModel } from "../src/seed/showcase";
 import { CONDUIT_ROUTES_ASK, CONDUIT_ROUTES_COLUMN, CONDUIT_ROUTES_NOTE, CONDUIT_ROUTES_ROWS, CONDUIT_ROUTES_RUN, CONDUIT_ROUTES_SHEET } from "../src/seed/showcase-conduit-routes";
@@ -43,6 +43,9 @@ describe("Showcase E-207 conduit routes", () => {
     // Five straights, and a bend on each corner between the two ends.
     const places = drawn.flatMap((el) => (el.kind === "run_segment" ? [el.start, el.end] : [el.position]));
     expect(drawn).toHaveLength(2 * corners.length - 3);
+    for (const el of drawn) {
+      if (el.kind === "run_segment") expect(straightPiece(model.elements, el).lengthMm).toBeGreaterThanOrEqual(model.settings.minStraightMm - 1e-6);
+    }
     for (const [x, y] of corners) expect(Math.min(...places.map((p) => Math.hypot(p.x - x, p.y - y)))).toBeLessThan(0.5);
   }, 60_000);
 
