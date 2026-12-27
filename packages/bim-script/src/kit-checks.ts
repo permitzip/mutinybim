@@ -77,7 +77,7 @@ import type { ScriptContext } from "./context";
 import { assertKnownOptions, knownOptionKeys, nearestOf } from "./option-keys";
 import { move } from "./kit-move";
 import { ScriptReadError, sliceAsModel, sliceHoldsAll, type ModelSlice } from "./slice";
-import { ScriptBuildError, comparingResults, onCompleteWorking, onWorking, onWorkingWithTouched, reportKeys, sliceOf } from "./working";
+import { ScriptBuildError, comparingResults, onCompleteWorking, onUneditedInput, onWorking, onWorkingWithTouched, reportKeys, sliceOf } from "./working";
 import { floorFinishCoverage } from "./floor-finish-coverage";
 import { orphanRuns, type OrphanRunsOptions, type OrphanRunsReport } from "./kit-reachability";
 import { whichChanged, type WhichChangedReport, type WhichChangedSpec } from "./which-changed";

@@ -195,6 +195,7 @@ function passage({ start, end }: Edge, a: Region, b: Region, evidence: Evidence)
     try {
       pieces = solid.pieces();
     } catch {
+      // not skipped: the entire review returns not_verified with the unread obstacle ID.
       return `Cannot resolve the geometry of ${solid.id} beside the shared edge.`;
     }
     // The index sees the entire body. A low end outside this crossing must
