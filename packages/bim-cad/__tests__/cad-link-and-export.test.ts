@@ -573,6 +573,7 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
       ["group-s613-residential-design", 5],
       ["group-s615-house", 5],
       ["group-s631-steel-framing", 4],
+      ["group-s632-masonry", 6],
     ] as const) {
       // The Level 1 plan is checked against Level 1 walls: a two-story study's upper walls aren't compared with it.
       const studyWalls = Object.values(showcase.elements).filter((el) => el.kind === "wall" && el.groupId === groupId && levelOf(showcase.elements, el)?.id === "L1");
@@ -616,6 +617,13 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
     for (const id of ["hinge", "strike", "hinge-stopped", "strike-stopped"].map((name) => `showcase-moves-wall-${name}`)) {
       const wall = showcase.elements[id];
       if (wall?.kind !== "wall") throw new Error(`Missing G-451 wall ${id}`);
+      expect(Math.min(wall.start.y, wall.end.y) - wall.thickness / 2).toBeGreaterThan(extents.max.y + searchRadiusMm);
+      offCampus.push(wall.id);
+    }
+    // G-459's roof stands on four walls of its own, farther north still.
+    for (const id of ["south", "east", "north", "west"].map((side) => `showcase-service-wall-${side}`)) {
+      const wall = showcase.elements[id];
+      if (wall?.kind !== "wall") throw new Error(`Missing G-459 wall ${id}`);
       expect(Math.min(wall.start.y, wall.end.y) - wall.thickness / 2).toBeGreaterThan(extents.max.y + searchRadiusMm);
       offCampus.push(wall.id);
     }
