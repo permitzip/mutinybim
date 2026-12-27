@@ -274,6 +274,7 @@ import { showcaseResidentialChoices, showcaseResidentialConnectors, showcaseResi
 import { showcaseConcealedSpaces } from "./showcase-concealed-spaces";
 import { showcaseLumberOrder } from "./showcase-lumber-order";
 import { showcaseWoodHouseStatus } from "./showcase-wood-house-status";
+import { showcaseWoodEngineering, showcaseWoodEngineeringChecks, showcaseWoodEngineeringSheets } from "./showcase-wood-engineering";
 import { showcaseWoodPanels, showcaseWoodPanelsSheets } from "./showcase-wood-panels";
 import { showcaseHouseSetup, showcaseHouseSetupFraming, showcaseHouseSetupSheet } from "./showcase-house-setup";
 import { showcaseFloorOpenings } from "./showcase-floor-openings";
@@ -9097,6 +9098,10 @@ function buildShowcase(modelId: string): ModelState {
   // S-641 and S-642: S-613's house sheathed, its nails counted, and what to buy for it with prices.
   m = runCmds(m, showcaseWoodPanels());
   m = runCmds(m, showcaseWoodPanelsSheets(m));
+  // S-643 to S-645: a joist at its pipes, a bolt group, a truss analysis, and a floor with a stair opening.
+  m = runCmds(m, showcaseWoodEngineering());
+  m = runCmds(m, showcaseWoodEngineeringChecks(m));
+  m = runCmds(m, showcaseWoodEngineeringSheets(m));
   // S-631: a room framed in cold-formed steel, with one wood wall, checked to AISI S100-16 from stated synthetic loads.
   m = runCmds(m, showcaseSteelFraming());
   m = runCmds(m, showcaseSteelFramingSheet());

@@ -1,7 +1,7 @@
 # Script kit public shape. Written by packages/bim-script/__tests__/public-shape.test.ts;
 # rewrite with UPDATE_GOLDEN=1 and commit the result. See docs/COMPATIBILITY.md.
 
-## Kit functions (1114: name :: signature)
+## Kit functions (1120: name :: signature)
 PartBuilder.airPressureDrop :: airPressureDrop(spec: AirPressureDrop): PartBuilder
 PartBuilder.avatar :: avatar(spec?: PartAvatarSpec): PartBuilder
 PartBuilder.behavior :: behavior(spec: PartBehavior): PartBuilder
@@ -953,7 +953,9 @@ structural.checkWoodBearing :: checkWoodBearing(ctx: ScriptContext, spec: Readon
 structural.checkWoodColumn :: checkWoodColumn(ctx: ScriptContext, spec: Readonly<Record<string, unknown>>): WoodMemberCheckInfo
 structural.checkWoodConnectedMember :: checkWoodConnectedMember(ctx: ScriptContext, spec: Readonly<Record<string, unknown>>): WoodCheckInfo
 structural.checkWoodConnection :: checkWoodConnection(ctx: ScriptContext, spec: Readonly<Record<string, unknown>>): WoodCheckInfo
+structural.checkWoodEngineering :: checkWoodEngineering(ctx: ScriptContext, spec: WoodEngineeringSpec): WoodCheckInfo
 structural.checkWoodMember :: checkWoodMember(ctx: ScriptContext, spec: Readonly<Record<string, unknown>>): WoodMemberCheckInfo
+structural.checkWoodSlopedMember :: checkWoodSlopedMember(ctx: ScriptContext, spec: Readonly<Record<string, unknown>>): WoodCheckInfo
 structural.chooseConnector :: chooseConnector(ctx: ScriptContext, id: string, choice: { readonly connection: string; readonly product: string; readonly despite?: string }): void
 structural.compareWoodProducts :: compareWoodProducts(ctx: ScriptContext, records: readonly { readonly catalog: string; readonly record: string; readonly with?: Readonly<Record<string, unknown>> }[], options?: { readonly member?: PathMemberDesignSpec }): WoodProductComparisonInfo[]
 structural.connectionMember :: connectionMember(ctx: ScriptContext, id: string, spec: { readonly connection: string; readonly direction: "down" | "up" | "along" | "across"; readonly member: ConnectedMemberSpec | null }): ConnectionMemberInfo | null
@@ -1049,6 +1051,7 @@ structural.steelWallOptions :: steelWallOptions(ctx: ScriptContext, id: string, 
 structural.steelWalls :: steelWalls(ctx: ScriptContext): SteelWallInfo[]
 structural.suggestServiceRoutes :: suggestServiceRoutes(ctx: ScriptContext, spec: ServiceRoutesSpec): ServiceRouteSuggestions
 structural.tagMasonryLintels :: tagMasonryLintels(ctx: ScriptContext, id: string, options: { readonly view: string; readonly styleId?: string }): string[]
+structural.trussReactions :: trussReactions(ctx: ScriptContext, spec: TrussReactionsSpec): Readonly<Record<string, readonly { readonly case: string; readonly verticalN: number; readonly horizontalN?: number }[]>>
 structural.unsaveFireBlocking :: unsaveFireBlocking(ctx: ScriptContext, id: string): void
 structural.unsaveFloorFraming :: unsaveFloorFraming(ctx: ScriptContext, idOrFloor: string): { readonly deleted: number }
 structural.unsaveRoofFraming :: unsaveRoofFraming(ctx: ScriptContext, idOrRoof: string): { readonly deleted: number }
@@ -1062,6 +1065,9 @@ structural.wallBracings :: wallBracings(ctx: ScriptContext): WallBracingInfo[]
 structural.wallFraming :: wallFraming(ctx: ScriptContext, idOrWall: string): WallFramingInfo
 structural.woodCutList :: woodCutList(ctx: ScriptContext, options: WoodCutListOptions): WoodCutListInfo
 structural.woodDesigns :: woodDesigns(ctx: ScriptContext, framing?: string): readonly WoodDesignRecordInfo[]
+structural.woodEngineering :: woodEngineering(ctx: ScriptContext, spec: WoodEngineeringSpec & { readonly revision: string; readonly level?: string; readonly id?: string }): string
+structural.woodEngineeringOf :: woodEngineeringOf(ctx: ScriptContext, id: string): WoodEngineeringInfo
+structural.woodEngineerings :: woodEngineerings(ctx: ScriptContext): WoodEngineeringInfo[]
 structural.woodHoleRules :: woodHoleRules(ctx: ScriptContext, values: unknown, member: { readonly depthIn: number; readonly spanFt?: number }): WoodHoleRules
 structural.woodHouseStatus :: woodHouseStatus(ctx: ScriptContext, options: WoodHouseOptions): WoodHouseStatusInfo
 structural.woodPanels :: woodPanels(ctx: ScriptContext, spec: WoodPanelsSpec): string

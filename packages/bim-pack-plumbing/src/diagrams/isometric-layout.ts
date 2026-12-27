@@ -1,4 +1,4 @@
-import { ONE_LINE_TEXT_MM, diagramNodes, drainSystemKinds, elevationText, layoutNote, oneLineItemsExtent, oneLineTextHeight, oneLineTextWidth } from "@permitzip/bim-kernel";
+import { ONE_LINE_MASK_PAD_MM as LABEL_PAD_MM, ONE_LINE_TEXT_MM, clipSegment, oneLineMaskWidth, diagramNodes, drainSystemKinds, elevationText, layoutNote, oneLineItemsExtent, oneLineTextHeight, oneLineTextWidth } from "@permitzip/bim-kernel";
 import type { UnitSystem, DiagramNode, DiagramPipe, ElementId, IsometricAzimuth, OneLineItem, OneLineTextLine, PipeLabel, RiserLevel, Vec2 } from "@permitzip/bim-kernel";
 // Keep the original plumbing package imports working after moving the shared orientation to the kernel.
 export { ISOMETRIC_AZIMUTHS, type IsometricAzimuth } from "@permitzip/bim-kernel";
@@ -128,8 +128,6 @@ interface LabelSpot {
   readonly from?: Vec2;
 }
 
-/** Clear space kept around a label. */
-const LABEL_PAD_MM = 0.6;
 /** A label on another label is worse than one on any length of pipe (paper mm). */
 const ON_A_LABEL = 1e6;
 
@@ -146,20 +144,10 @@ function boxesOverlap(a: LabelBox, b: LabelBox): boolean {
 
 /** How much of the segment p->q lies inside the box, mm. */
 function lengthInBox(p: Vec2, q: Vec2, box: LabelBox): number {
-  // Most segments are nowhere near: a drawing has thousands of pipes and labels.
-  if ((p.x < box.x0 && q.x < box.x0) || (p.x > box.x1 && q.x > box.x1) || (p.y < box.y0 && q.y < box.y0) || (p.y > box.y1 && q.y > box.y1)) return 0;
-  let lo = 0;
-  let hi = 1;
-  for (const [from, by, min, max] of [[p.x, q.x - p.x, box.x0, box.x1], [p.y, q.y - p.y, box.y0, box.y1]] as const) {
-    if (Math.abs(by) < 1e-9) {
-      if (from <= min || from >= max) return 0;
-      continue;
-    }
-    const [enter, leave] = by > 0 ? [(min - from) / by, (max - from) / by] : [(max - from) / by, (min - from) / by];
-    lo = Math.max(lo, enter);
-    hi = Math.min(hi, leave);
-  }
-  return Math.max(0, hi - lo) * Math.hypot(q.x - p.x, q.y - p.y);
+  // Reject distant pipes before clipping. A line along a border stays outside the label's interior.
+  if ((p.x <= box.x0 && q.x <= box.x0) || (p.x >= box.x1 && q.x >= box.x1) || (p.y <= box.y0 && q.y <= box.y0) || (p.y >= box.y1 && q.y >= box.y1)) return 0;
+  const inside = clipSegment(p, q, { x: box.x0, y: box.y0 }, { x: box.x1, y: box.y1 });
+  return inside ? Math.hypot(inside[1].x - inside[0].x, inside[1].y - inside[0].y) : 0;
 }
 
 /** Parameter (t, u) where segment p0->p1 strictly crosses q0->q1 away from endpoints, or null. */
@@ -366,7 +354,7 @@ export function layoutPipingIsometric(roots: readonly DiagramNode[], pipes: read
   /** Where a label's leader meets it: the middle of the side facing the pipe or symbol it names. */
   const leaderEnd = ({ at, from }: LabelSpot, w: number, h: number): Vec2 => ({ x: from && at.x > from.x ? at.x - 0.5 : at.x + w + 0.5, y: at.y - h / 2 });
   /** Prints a label at the first spot clear of other labels, pipes and symbols, or the one that covers least, with its leader. */
-  const printLabel = (spots: readonly LabelSpot[], w: number, h: number, text: Omit<Extract<OneLineItem, { shape: "text" }>, "shape" | "at" | "mask">): void => {
+  const printLabel = (spots: readonly LabelSpot[], w: number, h: number, text: Omit<Extract<OneLineItem, { shape: "text" }>, "shape" | "at" | "mask">, more?: () => Iterable<LabelSpot>): void => {
     const boxAt = (at: Vec2): LabelBox => ({ x0: at.x - LABEL_PAD_MM, y0: at.y - h - LABEL_PAD_MM, x1: at.x + w + LABEL_PAD_MM, y1: at.y + LABEL_PAD_MM });
     const xs = spots.map(({ at }) => at.x);
     const ys = spots.map(({ at }) => at.y);
@@ -374,7 +362,11 @@ export function layoutPipingIsometric(roots: readonly DiagramNode[], pipes: read
     const lines = drawn.filter(({ a, b }) => lengthInBox(a, b, reach) > 0);
     const labels = placedBoxes.filter((b) => boxesOverlap(reach, b));
     let best: { readonly spot: LabelSpot; readonly covers: number } | null = null;
-    for (const spot of spots) {
+    function* candidates() {
+      yield* spots;
+      if (more) yield* more();
+    }
+    for (const spot of candidates()) {
       const box = boxAt(spot.at);
       const { from } = spot;
       const covers = lines.reduce((sum, { a, b }) => sum + lengthInBox(a, b, box), 0)
@@ -397,7 +389,7 @@ export function layoutPipingIsometric(roots: readonly DiagramNode[], pipes: read
   /** How wide a label prints in a box this wide, its backing included; a wrapped one is as wide as its longest line. */
   const labelWidth = (lines: readonly OneLineTextLine[], w: number): number => {
     if (oneLineTextWidth(lines, Infinity, ONE_LINE_TEXT_MM) > w) return Math.min(w, Math.max(...layoutNote(lines.map((l) => ({ runs: [l] })), { width: w, height: null, size: ONE_LINE_TEXT_MM }).lines.map((l) => l.right)) + 0.5);
-    return Math.min(w, Math.max(oneLineTextWidth(lines, w, ONE_LINE_TEXT_MM), 4, ...lines.map((l) => l.text.length * ONE_LINE_TEXT_MM * 0.62)));
+    return Math.max(oneLineTextWidth(lines, w, ONE_LINE_TEXT_MM), oneLineMaskWidth(lines, w));
   };
 
   // Fixtures, inline devices (meters, RPZs, gas regulators, shutoff valves, cleanouts), and sources: labelled before the pipes, so pipe callouts route cleanly around them.
@@ -513,7 +505,8 @@ export function layoutPipingIsometric(roots: readonly DiagramNode[], pipes: read
     labelled.add(best.id);
     const w = 13;
     const h = oneLineTextHeight(lines, w);
-    const printed = labelWidth(lines, w);
+    // Pipe labels keep a fixed text box when wrapping. Reserve its whole backing.
+    const printed = Math.max(labelWidth(lines, w), oneLineMaskWidth(lines, w));
     // Beside the pipe's middle, on whichever side its slant leaves clear; then further along it; then off it, on a leader.
     const { a, b } = best;
     const beside = [0.5, 0.35, 0.65, 0.2, 0.8].flatMap((t): LabelSpot[] => {
@@ -521,8 +514,21 @@ export function layoutPipingIsometric(roots: readonly DiagramNode[], pipes: read
       return [on.y + h + 0.6, on.y - 0.8].flatMap((y) => [{ at: { x: on.x + 1.0, y } }, { at: { x: on.x - 1.0 - printed, y } }]);
     });
     const from = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-    const off = [6, 9, 12, 15, 18, 24].flatMap((d) => [from.y + d + h, from.y + h / 2, from.y - d].flatMap((y): LabelSpot[] => [{ at: { x: from.x + d, y }, from }, { at: { x: from.x - d - printed, y }, from }]));
-    printLabel([...beside, ...off], printed, h, { widthMm: w, lines, nodeId: `pipe:${best.id}`, role: "device" });
+    const sides = (dx: number, y: number): LabelSpot[] => [{ at: { x: from.x + dx, y }, from }, { at: { x: from.x - dx - printed, y }, from }];
+    const off = [6, 9, 12, 15, 18, 24].flatMap((d) => [from.y + d + h, from.y + h / 2, from.y - d].flatMap((y) => sides(d, y)));
+    // If the diagonals all run under other labels, search the same 24 mm range on
+    // shallower and steeper leaders. Try the closest first, only on a crowded sheet.
+    function* between(): Generator<LabelSpot> {
+      for (let reach = 6; reach <= 24; reach += 3) {
+        for (let near = 3; near < reach; near += 3) {
+          for (const [dx, dy] of [[near, reach], [reach, near]] as const) {
+            yield* sides(dx, from.y + dy + h);
+            yield* sides(dx, from.y - dy);
+          }
+        }
+      }
+    }
+    printLabel([...beside, ...off], printed, h, { widthMm: w, lines, nodeId: `pipe:${best.id}`, role: "device" }, between);
   }
 
   const raw: PipingLayout & { readonly scale: number } = { items, extent: oneLineItemsExtent(items), nodes: nodesOut, pipes: refs, scale };
