@@ -15,7 +15,7 @@ function face(owner: string, poly: ProjPoint[]): Face {
   const vs = poly.map((q) => q.v);
   const plane = planeOf(poly);
   if (!plane) throw new Error("The outline has no plane");
-  return { owner, piece: 0, poly, ...plane, minU: Math.min(...us), maxU: Math.max(...us), minV: Math.min(...vs), maxV: Math.max(...vs), light: 1, meanNear: poly.reduce((s, q) => s + q.near, 0) / poly.length };
+  return { owner, piece: 0, poly, ...plane, minU: Math.min(...us), maxU: Math.max(...us), minV: Math.min(...vs), maxV: Math.max(...vs), light: 1 };
 }
 
 const board = (owner: string, u: number, v: number, near: number, tilt = 0): Face =>
