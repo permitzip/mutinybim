@@ -6,7 +6,7 @@ import {
 } from "@permitzip/bim-pack-structural";
 
 /**
- * S-634 to S-640: floors and roofs framed in cold-formed steel, each member worked out from a native floor or roof.
+ * S-634 to S-638, S-640 and S-656: floors and roofs framed in cold-formed steel, each member worked out from a native floor or roof.
  *
  * S-635 a 28 ft x 16 ft floor with a stair hole, over a girder on posts. S-636 an L-shaped floor turned 30 degrees, its
  * joists hung on a flush W10x33. S-637 a 6 in 12 gable on a ridge beam. S-638 a 6 in 12 hip, and a 3 in 12 shed with a
@@ -271,7 +271,7 @@ export function showcaseSteelDeckSheets(): readonly Command[] {
   const S = STEEL_DECK_SHEETS;
   const ellBox = [ELL(-24, -24), ELL(312, -24), ELL(312, 144), ELL(174, 240), ELL(-24, 240)];
   return [
-    { type: "create_group", groupId: STEEL_DECKS_GROUP, name: "S-634 to S-640 Steel Floors and Roofs", description: "Synthetic floors and roofs framed in cold-formed steel, their walls and a beam; shown only on S-634 to S-640.", defaultVisibility: "hide" },
+    { type: "create_group", groupId: STEEL_DECKS_GROUP, name: "S-634 to S-638, S-640, S-656 Steel Floors and Roofs", description: "Synthetic floors and roofs framed in cold-formed steel, their walls and a beam; shown only on S-634 to S-640.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", groupId: STEEL_DECKS_GROUP, ids: every },
 
     plan(r0, "Steel Floor Framing Plan", "Level 2", four(RECT, -24, -24, 360, 216), 48),
