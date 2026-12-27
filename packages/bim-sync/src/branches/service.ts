@@ -16,6 +16,7 @@ import {
   mergeIntoPlanHasWrites,
   parseBranchModelId,
   sha256HexOf,
+  startStillNamed,
   summarizeChangeset,
   type BranchApprovals,
   type BranchBase,
@@ -87,6 +88,17 @@ const REQUEST_FAILED = "The model server couldn't do that just now; see its log.
 const startIn = (rows: readonly LineageRow[], id: string): string | undefined => {
   const parent = rows.find((r) => r.lineage.id === id)?.lineage.parent;
   return parent ? `${parent.lineageId}@${parent.revision}` : undefined;
+};
+/** Where every branch on a line starts, nearest first. A closed branch keeps its own start when the one it came from is rebased. */
+const lineStartIn = (rows: readonly LineageRow[], id: string): string => {
+  const starts: string[] = [];
+  for (let at: string | undefined = id; at !== undefined && starts.length < rows.length;) {
+    const start = startIn(rows, at);
+    if (start === undefined) break;
+    starts.push(start);
+    at = rows.find((r) => r.lineage.id === at)?.lineage.parent?.lineageId;
+  }
+  return starts.join(" ");
 };
 const NO_SUCH_COPY = "That copy no longer exists. Pick another from the list.";
 /** #1339 words. */
@@ -548,9 +560,10 @@ export class BranchService {
     const [sourceLine, targetLine, upgradePolicy] = await Promise.all([host.line(source.branchId), host.line(target.branchId), host.upgradePolicy?.(target.branchId)]);
     // Branches that brought work to the target are read for what they had of the source. Their names never reach the answer: the caller may not be able to open them.
     const followed: string[] = [];
+    const named = (id: string) => startStillNamed(lineageChain(lookup, id));
     const carrying = async (modelId: string): Promise<CarryingBranch | null> => {
       const row = rows.find((r) => lineageModelId(this.baseModelId, r.lineage) === modelId);
-      if (!row?.lineage.parent) return null;
+      if (!row?.lineage.parent || !named(row.lineage.id)) return null;
       const { id, parent } = row.lineage;
       await host.decided(id);
       const line = await host.line(id);
@@ -561,11 +574,11 @@ export class BranchService {
         history: line.history,
       };
     };
-    const computed = await computeBranchMergeInto({ source, target, ancestorRevision: ancestor.revision, sourceLine, targetLine, upgradePolicy, carrying, ...(msg.includeIds ? { includeIds: msg.includeIds.map(asElementId) } : {}), ...(msg.resolutions && msg.resolutions.length > 0 ? { resolutions: msg.resolutions } : {}) });
+    const computed = await computeBranchMergeInto({ source, target, ancestorRevision: ancestor.revision, sourceLine, targetLine, upgradePolicy, ...(named(source.branchId) && named(target.branchId) ? { carrying } : {}), ...(msg.includeIds ? { includeIds: msg.includeIds.map(asElementId) } : {}), ...(msg.resolutions && msg.resolutions.length > 0 ? { resolutions: msg.resolutions } : {}) });
     // The ancestor came from `rows`. A rebase since then would pair it, or a record, with other work.
     const rebased = async (...ids: readonly string[]) => {
       const now = await registry.rows(this.baseModelId);
-      return ids.some((id) => startIn(now, id) !== startIn(rows, id));
+      return ids.some((id) => lineStartIn(now, id) !== lineStartIn(rows, id));
     };
     await Promise.all([decided(), ...followed.map((id) => host.decided(id))]);
     if (await rebased(source.branchId, target.branchId, ...followed)) throw new BranchRefusal(msg.preview ? MERGE_INTO_REBASED : MERGE_INTO_STALE);
@@ -575,7 +588,7 @@ export class BranchService {
     const targetStart = startIn(rows, target.branchId);
     const starts = {
       sourceStart: startIn(rows, source.branchId),
-      targetStart: followed.length === 0 ? targetStart : sha256HexOf(JSON.stringify([targetStart, followed.slice().sort().map((id) => [id, startIn(rows, id)])])),
+      targetStart: followed.length === 0 ? targetStart : sha256HexOf(JSON.stringify([targetStart, followed.slice().sort().map((id) => [id, lineStartIn(rows, id)])])),
     };
     const { expect } = msg;
     if (!msg.preview && expect && (expect.sourceHead !== computed.sourceHead || expect.targetHead !== computed.targetHead ||

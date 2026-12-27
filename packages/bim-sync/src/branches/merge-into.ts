@@ -5,6 +5,7 @@ import {
   lastMergeInto,
   mergeIntoBase,
   planBranchMergeInto,
+  NOTHING_RECEIVED,
   receivedThrough,
   settingsAt,
   stateAt,
@@ -91,7 +92,7 @@ export interface ComputeBranchMergeIntoInput {
   readonly includeIds?: readonly ElementId[];
   /** What the target's peers can store: a selection tries its landing under it. Absent: what this server reads. */
   readonly upgradePolicy?: UpgradePolicy | undefined;
-  /** A branch named by a landing on the target's line, by model id. Null: it is gone or can't be read. Asked once for each, and only when a record needs it. */
+  /** A branch named by a landing on the target's line, by model id. Null: it is gone or can't be read. Asked once for each, and only when a record needs it. Absent: a branch these two started from may have been renumbered since, so nothing on their lines is taken as proof. */
   readonly carrying?: (modelId: string) => Promise<CarryingBranch | null>;
 }
 
@@ -134,6 +135,7 @@ async function settingsOn(model: ModelState, history: HistoryReader, revision: n
 
 /** What the target already received from the source through other branches. Reads each branch's history once, and none when no record needs it. */
 async function receivedByTarget(input: ComputeBranchMergeIntoInput, sides: Pick<Parameters<typeof receivedThrough>[0], "source" | "target">): Promise<{ readonly received: ReceivedThrough; readonly cutShort: boolean }> {
+  if (!input.carrying) return { received: NOTHING_RECEIVED, cutShort: false };
   const lines = new Map<string, CarryingLine | null>();
   let followed = 0;
   let cutShort = false;
@@ -142,7 +144,7 @@ async function receivedByTarget(input: ComputeBranchMergeIntoInput, sides: Pick<
     if (received.missing.length === 0) return { received, cutShort };
     for (const modelId of received.missing) {
       if (followed === MAX_CARRYING_BRANCHES) cutShort = true;
-      const carrying = cutShort ? null : await input.carrying?.(modelId);
+      const carrying = cutShort ? null : await input.carrying(modelId);
       if (!carrying) {
         lines.set(modelId, null);
         continue;

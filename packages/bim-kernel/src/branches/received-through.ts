@@ -10,17 +10,21 @@
  * the landings prove reached B. The proof is the chain of landings alone: B's
  * landing names A and the A revision it carried, and A's history up to that
  * revision holds a landing that names X. Lines that split from each other hold
- * the same records up to there without one. A landing that doesn't record
- * the revision (picked records), was undone, or came from a branch that has
- * moved to a new start since proves nothing. Landings on Main, and older ones,
- * don't say where the branch started: those count only for a record the
- * branch's line still holds, at that revision, exactly as it landed.
+ * the same records up to there without one, except what the branch in between
+ * took back since. A landing counts only up to the revision it carried. One
+ * that doesn't record the revision (picked records), was undone, or came from a
+ * branch that has moved to a new start since proves nothing. Neither does one
+ * older than the changes its revision names now: the numbers were used again
+ * after a rebase. Landings on Main, and older ones, don't say where the branch
+ * started: those count only for a record the branch's line still holds, at that
+ * revision, exactly as it landed.
  *
  * The histories in between are the host's to read. `missing` names the ones
  * needed next, so it reads each once, and none when no record needs it.
  */
 import type { Changeset } from "../changeset";
 import { netConnectionChanges } from "../lineages/acts";
+import type { LineageChainLink } from "../lineages/chain";
 import { undoneRevisions } from "../part-commands";
 import type { BimElement, ElementId } from "../types";
 import { sameMergeContent } from "./merge";
@@ -68,6 +72,8 @@ export interface ReceivedThroughInput {
 export interface ReceivedThrough {
   /** The source's version of each record the target proved to have received, newer than the merge's own base. */
   readonly records: ReadonlyMap<ElementId, BimElement | null>;
+  /** The source revision each of those was read at. */
+  readonly revisions: ReadonlyMap<ElementId, number>;
   /** Those the source hasn't changed since: whatever the target holds now, it already had the source's last word. */
   readonly settled: ReadonlySet<ElementId>;
   /** Connections the source had made and cut by the revisions the target received. */
@@ -76,7 +82,19 @@ export interface ReceivedThrough {
   readonly missing: readonly string[];
 }
 
-const NOTHING: ReceivedThrough = { records: new Map(), settled: new Set(), connections: { added: [], removed: [] }, missing: [] };
+/** No proof of anything. */
+export const NOTHING_RECEIVED: ReceivedThrough = { records: new Map(), revisions: new Map(), settled: new Set(), connections: { added: [], removed: [] }, missing: [] };
+
+/**
+ * Whether every revision a branch's chain starts at still names the work it started from. An open branch keeps its
+ * parent from being rebased. Once it closes, the parent can be, and then uses its revision numbers again.
+ */
+export function startStillNamed(chain: readonly LineageChainLink[]): boolean {
+  return chain.every(({ lineage: parent }, i) => {
+    const child = chain[i - 1]?.lineage;
+    return !child || parent.parent === null || child.state === "open";
+  });
+}
 
 interface Landing {
   readonly changeset: Changeset;
@@ -116,6 +134,23 @@ function byRevision(changes: readonly Changeset[]): readonly Changeset[] {
   return [...changes].sort((a, b) => a.revision - b.revision);
 }
 
+/** When the newest of the changesets up to a revision was saved, or null when one doesn't say. */
+function savedBy(changes: readonly Changeset[]): (revision: number) => number | null {
+  const upTo: { readonly revision: number; readonly at: number }[] = [];
+  for (const cs of byRevision(changes)) upTo.push({ revision: cs.revision, at: Math.max(upTo.at(-1)?.at ?? Number.NEGATIVE_INFINITY, Date.parse(cs.committedAt)) });
+  return (revision) => {
+    const at = upTo.findLast((v) => v.revision <= revision)?.at ?? Number.NEGATIVE_INFINITY;
+    return Number.isNaN(at) ? null : at;
+  };
+}
+
+/** What a line's standing undos took back of the work from before it split off at `shared`. */
+function tookBack(changes: readonly Changeset[], shared: number, upTo: number): ReturnType<typeof touchedIn> {
+  const reached = changes.filter((cs) => cs.revision <= upTo);
+  const undone = undoneRevisions(reached);
+  return touchedIn(reached.filter((cs) => cs.command.type === "undo" && cs.command.revision <= shared && !undone.has(cs.revision)));
+}
+
 /** Every version of the given records and connections on one line, oldest first. */
 function versionsOn(changes: readonly Changeset[], ids: ReadonlySet<ElementId>, connectionIds: ReadonlySet<string>) {
   const records = new Map<ElementId, { readonly revision: number; readonly record: BimElement | null }[]>();
@@ -144,7 +179,7 @@ function versionsOn(changes: readonly Changeset[], ids: ReadonlySet<ElementId>, 
 export function receivedThrough(input: ReceivedThroughInput): ReceivedThrough {
   const { source, target } = input;
   const arrivals = target.changes.filter((cs) => cs.revision > target.after && cs.command.type === "merge_branch_part");
-  if (arrivals.length === 0 || source.changes.length === 0) return NOTHING;
+  if (arrivals.length === 0 || source.changes.length === 0) return NOTHING_RECEIVED;
   // Only what the source changed, a landing brought to the target and the two hold differently can be misread.
   const onSource = touchedIn(source.changes);
   const landed = touchedIn(arrivals);
@@ -153,7 +188,7 @@ export function receivedThrough(input: ReceivedThroughInput): ReceivedThrough {
   const heldOn = (changes: readonly Changeset[]) => versionsOn(changes, new Set(), bothTouched);
   const [onTheSource, onTheTarget] = bothTouched.size > 0 ? [heldOn(source.changes), heldOn(target.changes)] : [null, null];
   const connectionIds = new Set([...bothTouched].filter((id) => onTheSource?.held(id, Number.POSITIVE_INFINITY) !== onTheTarget?.held(id, Number.POSITIVE_INFINITY)));
-  if (ids.size === 0 && connectionIds.size === 0) return NOTHING;
+  if (ids.size === 0 && connectionIds.size === 0) return NOTHING_RECEIVED;
 
   /** The landings on one line, oldest first, of each branch that brought it something in question. */
   const landingsOn = (changes: readonly Changeset[]): ReadonlyMap<string, readonly Landing[]> => {
@@ -179,13 +214,22 @@ export function receivedThrough(input: ReceivedThroughInput): ReceivedThrough {
   };
 
   const sourceVersions = versionsOn(source.changes, ids, connectionIds);
-  const read = new Map<string, { readonly landings: ReturnType<typeof landingsOn>; readonly versions: ReturnType<typeof versionsOn> }>();
+  const sourceSaved = savedBy(source.changes);
+  const read = new Map<string, { readonly landings: ReturnType<typeof landingsOn>; readonly versions: ReturnType<typeof versionsOn>; readonly saved: ReturnType<typeof savedBy> }>();
   const lineOf = (modelId: string, line: CarryingLine) => {
     const known = read.get(modelId);
     if (known) return known;
-    const held = { landings: landingsOn(line.changes), versions: versionsOn(line.changes, ids, connectionIds) };
+    const held = { landings: landingsOn(line.changes), versions: versionsOn(line.changes, ids, connectionIds), saved: savedBy(line.changes) };
     read.set(modelId, held);
     return held;
+  };
+
+  /** A landing can't have carried work saved after it: its revision then names something else now. */
+  const couldCarry = (landing: Landing, line: CarryingLine | null): boolean => {
+    const landedAt = Date.parse(landing.changeset.committedAt);
+    const own = line ? lineOf(landing.from, line).saved(landing.revision) : Number.NEGATIVE_INFINITY;
+    const shared = sourceSaved(line ? Math.min(landing.revision, line.sharedRevision) : landing.revision);
+    return own !== null && shared !== null && own <= landedAt && shared <= landedAt;
   };
 
   const missing = new Set<string>();
@@ -200,8 +244,6 @@ export function receivedThrough(input: ReceivedThroughInput): ReceivedThrough {
       if (reached.length === 0) continue;
       undone ??= undoneRevisions(changes.filter((cs) => cs.revision <= upTo));
       const cancelled = undone;
-      const standing = reached.filter((l) => !cancelled.has(l.changeset.revision));
-      if (standing.length === 0) continue;
       const direct = from === source.modelId;
       const line = direct ? null : input.lines.get(from);
       if (line === undefined) {
@@ -210,6 +252,7 @@ export function receivedThrough(input: ReceivedThroughInput): ReceivedThrough {
       }
       if (!direct && line === null) continue;
       const start = line ? line.start : source.start;
+      const standing = reached.filter((l) => !cancelled.has(l.changeset.revision) && couldCarry(l, line));
       // The newest landing of the whole branch replaces what the ones before it brought.
       const whole = standing.findLastIndex((l) => l.start !== undefined && sameStart(l.start, start));
       const own = provenFrom(whole < 0 ? standing : standing.slice(whole), start, line);
@@ -230,8 +273,8 @@ export function receivedThrough(input: ReceivedThroughInput): ReceivedThrough {
       return there === undefined ? sourceVersions.record(id, split(revision)) : there;
     };
     const connectedAt = (id: string, revision: number) => own?.held(id, revision) ?? sourceVersions.held(id, split(revision));
-    /** The source revision this branch held at the landing. */
-    const heldAt = (revision: number): { readonly record: (id: ElementId) => number; readonly connection: (id: string) => number } => {
+    /** The source revision this branch held at the landing. Undefined: not proven. */
+    const heldAt = (revision: number): { readonly record: (id: ElementId) => number | undefined; readonly connection: (id: string) => number | undefined } => {
       if (!line) return { record: () => revision, connection: () => revision };
       const key = `${from}@${revision}`;
       let carried = memo.get(key);
@@ -244,23 +287,32 @@ export function receivedThrough(input: ReceivedThroughInput): ReceivedThrough {
       const { records, connections } = carried;
       // A landing from before the two lines split carried only what they shared by then.
       const shared = Math.min(revision, line.sharedRevision);
-      return { record: (id) => Math.max(records.get(id) ?? shared, shared), connection: (id) => Math.max(connections.get(id) ?? shared, shared) };
+      const back = tookBack(line.changes, line.sharedRevision, revision);
+      return {
+        record: (id) => (back.records.has(id) ? records.get(id) : Math.max(records.get(id) ?? shared, shared)),
+        connection: (id) => (back.connections.has(id) ? connections.get(id) : Math.max(connections.get(id) ?? shared, shared)),
+      };
+    };
+    /** The newest landing has the last word, also when it proves nothing. */
+    const put = <K>(map: Map<K, number>, key: K, revision: number | undefined) => {
+      if (revision === undefined) map.delete(key);
+      else map.set(key, revision);
     };
     for (const landing of landings) {
       if (landing.start && !sameStart(landing.start, start)) continue;
       if (!line && landing.revision > source.head) continue;
       const held = heldAt(landing.revision);
       if (landing.start) {
-        for (const id of ids) out.records.set(id, held.record(id));
-        for (const id of connectionIds) out.connections.set(id, held.connection(id));
+        for (const id of ids) put(out.records, id, held.record(id));
+        for (const id of connectionIds) put(out.connections, id, held.connection(id));
         continue;
       }
       for (const [id, record] of landing.records) {
         const there = recordAt(id, landing.revision);
-        if (there !== undefined && sameMergeContent(there, record)) out.records.set(id, held.record(id));
+        if (there !== undefined && sameMergeContent(there, record)) put(out.records, id, held.record(id));
       }
       for (const [id, made] of landing.connections) {
-        if (connectedAt(id, landing.revision) === made) out.connections.set(id, held.connection(id));
+        if (connectedAt(id, landing.revision) === made) put(out.connections, id, held.connection(id));
       }
     }
     return out;
@@ -268,11 +320,13 @@ export function receivedThrough(input: ReceivedThroughInput): ReceivedThrough {
   const proven = provenBy(landingsOn(arrivals), target.changes, Number.POSITIVE_INFINITY);
 
   const records = new Map<ElementId, BimElement | null>();
+  const revisions = new Map<ElementId, number>();
   const settled = new Set<ElementId>();
   for (const [id, revision] of proven.records) {
     if (revision <= source.from) continue;
     const then = sourceVersions.record(id, revision);
     records.set(id, then === undefined ? source.base(id) : then);
+    revisions.set(id, revision);
     if (revision >= sourceVersions.changedAt(id)) settled.add(id);
   }
   // The connections the source had made and cut by the revision that arrived, one revision at a time.
@@ -285,5 +339,5 @@ export function receivedThrough(input: ReceivedThroughInput): ReceivedThrough {
     added.push(...net.added.filter(arrived));
     removed.push(...net.removed.filter(arrived));
   }
-  return { records, settled, connections: { added, removed }, missing: [...missing] };
+  return { records, revisions, settled, connections: { added, removed }, missing: [...missing] };
 }
