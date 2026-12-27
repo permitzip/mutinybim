@@ -2,6 +2,7 @@ import {
   BOX_EDGE_ANCHORS,
   PLACEMENT_ANCHORS_FEATURE,
   anchorInView,
+  dimensionPaperAxis,
   dimensionParts,
   dimensionPoints,
   defaultTagStyleFor,
@@ -339,14 +340,14 @@ export function tagPreviewText(model: ModelState, spec: TagSpec): string | null 
 /**
  * A dimension from two paper points, snapped where they land on something: a
  * horizontal or vertical linear dimension when the drag is nearly square to
- * the paper, otherwise aligned. Points it snapped follow their element.
+ * the view axes, otherwise aligned. Snapped points follow their element.
  */
-export function dimensionFromDrag(a: { at: Vec2; snap: SnapPoint | null }, b: { at: Vec2; snap: SnapPoint | null }): { dim: DimSpec; paper: [Vec2, Vec2] } {
+export function dimensionFromDrag(a: { at: Vec2; snap: SnapPoint | null }, b: { at: Vec2; snap: SnapPoint | null }, toStored: (p: Vec2) => Vec2 = p => p): { dim: DimSpec; paper: [Vec2, Vec2] } {
   const pa = a.snap?.at ?? a.at
   const pb = b.snap?.at ?? b.at
-  const dx = pb.x - pa.x
-  const dy = pb.y - pa.y
-  const angle = Math.abs((Math.atan2(dy, dx) * 180) / Math.PI) % 180
+  const start = toStored(pa)
+  const end = toStored(pb)
+  const angle = Math.abs((Math.atan2(end.y - start.y, end.x - start.x) * 180) / Math.PI) % 180
   const square = angle < 4 || angle > 176 ? 'horizontal' : Math.abs(angle - 90) < 4 ? 'vertical' : null
   const refs = [a.snap?.ref ?? null, b.snap?.ref ?? null]
   const dim: DimSpec = {
@@ -690,8 +691,19 @@ export function snapToGraphics(
   return null
 }
 
+/** The preview and the saved move use the same offset, perpendicular to the printed line. */
+export function movedDimension(model: ModelState, view: ViewElement | null, item: DrawingItem, toPaper: (p: Vec2) => Vec2, from: Vec2, to: Vec2): DimSpec | null {
+  const spec = item.dim
+  if (!spec || (spec.kind !== 'linear' && spec.kind !== 'aligned')) return null
+  const [a, b] = dimensionPoints(model, view, item).points
+  if (!a || !b) return null
+  const axis = dimensionPaperAxis(spec, toPaper(a), toPaper(b), toPaper)
+  const delta = (to.y - from.y) * axis.x - (to.x - from.x) * axis.y
+  return { ...spec, offsetMm: Math.round((spec.offsetMm + delta) * 10) / 10 }
+}
+
 /** Paper box for selecting a tag or a dimension. */
-export function annotationBox(model: ModelState, view: ViewElement | null, item: DrawingItem, toPaper: (p: Vec2) => Vec2): { x: number; y: number; w: number; h: number } | null {
+export function annotationBox(model: ModelState, view: ViewElement | null, item: DrawingItem, toPaper: (p: Vec2) => Vec2, scale = 1): { x: number; y: number; w: number; h: number } | null {
   if (item.tag && item.points[0]) {
     const b = tagItemBox(model, view, item, toPaper)
     return b ? { x: b.min.x, y: b.min.y, w: b.max.x - b.min.x, h: b.max.y - b.min.y } : null
@@ -703,7 +715,7 @@ export function annotationBox(model: ModelState, view: ViewElement | null, item:
     const straight = spec.kind === 'linear' || spec.kind === 'aligned'
     // A straight dimension is a tight band round its lines and text where they print, so picking it doesn't cover
     // the geometry it measures. Any other kind takes in its measured points too.
-    const parts = dimensionParts({ model, view, toPaper, scale: 1 }, item)
+    const parts = dimensionParts({ model, view, toPaper, scale }, item)
     const drawn = parts.flatMap((part) => [part.text.min, part.text.max, ...(part.line ?? [])])
     const around = straight && drawn.length > 0 ? drawn : [...pts, ...drawn]
     const pad = straight ? 2 : Math.max(4, Math.abs(spec.offsetMm) + 3)

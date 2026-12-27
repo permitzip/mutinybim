@@ -662,8 +662,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "wireway",
     title: "Draw a wireway on an electrical one-line",
-    builds: "A CT cabinet feeds a native wire trough with separate leads to two disconnects. The live E-601 one-line follows the trough name and dimensions.",
-    topics: ["wireway", "wire trough", "tap box", "one-line", "service conductors", "disconnects"],
+    builds: "A CT cabinet feeds a native wire trough. Model the shared feeder to the trough, then create separate feeders to two disconnects. The live E-601 one-line follows the trough name and dimensions.",
+    topics: ["wireway", "wire trough", "tap box", "one-line", "service conductors", "disconnects", "two disconnects", "shared feeder", "feeder tap", "multiple panels", "separate feeders"],
   },
   {
     name: "schematic-sheet-fit",
@@ -1321,6 +1321,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["code_of_record.electrical", "recorded code", "Canadian Electrical Code", "CSA C22.1", "CEC", "I.S. 10101", "BS 7671", "IEC 60364", "not the NEC", "no tables", "connected loads only", "electrical.loads", "nec_edition", "panel schedule"],
   },
   {
+    name: "switchgear-voltage",
+    title: "Medium voltage switchgear one-line",
+    builds: "Two 4160 V three-phase, three-wire sections share a service link. Read the connected load inventory and draw the live one-line. This example records the voltage without sizing a circuit.",
+    topics: ["4160 V", "medium voltage", "switchgear", "three-wire", "3P 3W", "voltage_system", "one-line", "create_service_link", "electrical.load_inventory"],
+  },
+  {
     name: "dual-rated-voltage",
     title: "Dual-rated (208/230 V) equipment",
     builds: "A 208/230 V air handler whose power connector lists both ratings (`voltage: [208, 230]`), circuited with create_service_link from a 120/208 V single-phase unit panel that refuses 230 V-only equipment. electrical.loads reads its 20 A MCA at the 208 V the panel supplies: 4,160 VA, 20 A on the circuit.",
@@ -1960,6 +1966,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Print a sheet to PDF",
     builds: "Save a native paper-size review PDF from Showcase M-101 or a saved sheet in your own model.",
     topics: ["pdf", "print pdf", "sheet pdf", "print sheet", "review print", "export pdf", "vector pdf"],
+  },
+  {
+    name: "export-sheet-dwg",
+    title: "Export a sheet to DWG or DXF",
+    builds: "Save Showcase P-501, or the first saved sheet of your own model, as a DWG: a layout with a page setup and a viewport to scale for each view, full-size views in model space, live dimensions, notes that wrap, hatches, lineweights and layers. Use format dxf for the same drawing as DXF. Turn on zip to try G-075 with its logo, title block picture and cropped PDF page. Extract the files together.",
+    topics: ["DWG sheet", "DXF sheet", "export DWG", "export DXF", "export sheet to CAD", "CAD ZIP", "CAD sheet", "layout", "paper space", "viewport", "editable dimensions", "live dimensions", "MTEXT", "hatch", "CAD layers", "PDF attachments", "images", "consultant background", "P-501", "G-075"],
   },
   {
     name: "layout-points",

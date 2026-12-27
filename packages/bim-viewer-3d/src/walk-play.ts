@@ -90,6 +90,16 @@ const FOLLOW_RATE = 16;
 /** Closer than this share of a control's travel is there. */
 const THERE = 1e-3;
 
+/** A local machine-control snapshot for touch input, never sent as shared state. */
+export interface WalkDriving {
+  readonly partId: string;
+  readonly name: string;
+  readonly travels: boolean;
+  /** Each pair increases/decreases a joint parameter, not necessarily a vertical movement. */
+  readonly controls: readonly { readonly name: string; readonly keys: readonly [string, string] }[];
+  readonly stopped: string | null;
+}
+
 /** What a person walking could do now: "Open" the "Panel door". */
 export interface WalkPrompt {
   readonly partId: string;
@@ -104,6 +114,7 @@ export interface WalkPrompt {
   readonly contributed?: boolean;
   /** It only says how things are: the key does nothing now. */
   readonly idle?: boolean;
+  readonly driving?: WalkDriving;
 }
 
 /** A part someone used, and the state they sent it to. */
@@ -1471,7 +1482,7 @@ export class WalkPlay implements SharedDriving {
       const keys = controls.map((c) => ` · ${c.keys.join(" / ")} ${c.name}`).join("");
       const stopped = contactStop ?? this.loads.note ?? this.stoppedBy(this.ride.driven);
       const load = this.loads.on(id);
-      this.prompt = { partId: id, interactionId: DRIVE_USE_ID, name: `${drive.name}${load === null ? "" : ` with ${this.host.nameOf?.(load) || load}`}${keys}${drive.topSpeedMmPerSec === 0 ? "" : " · Space Brake"}`, action: "Get off", at: eye.clone(), ...(stopped ? { text: `Get off · ${stopped}` } : {}) };
+      this.prompt = { partId: id, interactionId: DRIVE_USE_ID, name: `${drive.name}${load === null ? "" : ` with ${this.host.nameOf?.(load) || load}`}${keys}${drive.topSpeedMmPerSec === 0 ? "" : " · Space Brake"}`, action: "Get off", at: eye.clone(), driving: { partId: id, name: drive.name, travels: drive.topSpeedMmPerSec !== 0, controls: controls.map(({ name, keys }) => ({ name, keys })), stopped }, ...(stopped ? { text: `Get off · ${stopped}` } : {}) };
       return;
     }
     this.ray.set(eye, camera.getWorldDirection(this.direction));
