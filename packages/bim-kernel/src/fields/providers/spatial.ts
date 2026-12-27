@@ -1,3 +1,4 @@
+import { partDisplayName } from "../../part-display-name";
 import { shownOnSheets } from "../../drawing/sheets-showing";
 import { ALLOCATION_POLICY_LABELS, allocationPolicyOf } from "../../requirements/policy";
 import { groupIdOf, isOrganized, organizationOf } from "../../organization/model";
@@ -137,10 +138,10 @@ export const markOf = (el: BimElement): string | null => {
   return null;
 };
 
-export function typeNameOf(elements: Elements, el: BimElement): string | null {
+export function typeNameOf(elements: Elements, el: BimElement, units?: "imperial" | "metric"): string | null {
   if (el.kind === "part") {
     const t = elements[el.typeId];
-    return t?.kind === "part_type" ? textOrNull(t.definition.typeName) : null;
+    return t?.kind === "part_type" ? textOrNull(partDisplayName(t.definition, units)) : null;
   }
   if (el.kind === "wall") return textOrNull(el.wallType);
   if (el.kind === "beam") return textOrNull(el.sectionName);
@@ -206,7 +207,7 @@ function baseFields(registry: Registry, roots: readonly ClassId[]): ProviderFiel
         read: read((elements, el) => isOrganized(el) ? groupIdOf(organizationOf({ elements, connections: [] }), el) : null),
       },
       { path: "type_mark", label: "Type Mark", classes, valueType: "text", writer: locked("Edit the part type to change its Type Mark."), deps: { elementKinds: ["part_type"] }, group: "Identity", read: read(typeMarkOf) },
-      { path: "type_name", label: "Type", classes, valueType: "text", writer: locked("Change its type to change this."), deps: { elementKinds: ["part_type"] }, group: "Identity", read: read(typeNameOf) },
+      { path: "type_name", label: "Type", classes, valueType: "text", writer: locked("Change its type to change this."), deps: { elementKinds: ["part_type"] }, group: "Identity", read: (el, ctx) => typeNameOf(ctx.elements, el, ctx.unitSystem) },
       { path: "family", label: "Family", classes, valueType: "text", writer: locked("Change its type to change this."), deps: { elementKinds: ["part_type"] }, group: "Identity", read: read(familyOf) },
       {
         path: "level_id",

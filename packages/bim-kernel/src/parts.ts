@@ -598,6 +598,12 @@ export const PARTS_SUPPORT_SOLIDS_FEATURE = "parts:support_solids_1";
 export const partTypeDefinitionSchema = z.object({
   familyName: z.string().min(1).max(200),
   typeName: z.string().min(1).max(200),
+  /** An opt-in dimension in a generated type label. A custom name always wins. */
+  dimensionLabel: z.object({
+    originalName: z.string().min(1).max(200),
+    parameter: z.string().min(1).max(100),
+    suffix: z.string().max(100),
+  }).optional(),
   /** Optional standard AEC Type Mark shared by every instance of this type (e.g. "SD-1", "RG-1", "F1", "WC-1"). */
   typeMark: z.string().trim().max(48).optional(),
   category: z.enum(PART_CATEGORIES),

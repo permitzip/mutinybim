@@ -3,6 +3,7 @@ import {
   checklist,
   checklistScheduleDefinition,
   checklistTemplateProblem,
+  checklistKeysProblem,
   type Checklist,
   type ChecklistTemplate,
 } from "@permitzip/bim-kernel";
@@ -45,6 +46,8 @@ export function checklistSchedule(ctx: ScriptContext, input: ChecklistScheduleIn
   const helper = "documents.checklistSchedule";
   if (input === null || typeof input !== "object") throw new ScriptRunError(`${helper}: give the checklist as { name, filter, items }.`);
   const { id, ...template } = input;
+  const problem = checklistKeysProblem(template);
+  if (problem) throw new ScriptRunError(`${helper}: ${problem}.`);
   if (id !== undefined && (typeof id !== "string" || id.trim() === "")) throw new ScriptRunError(`${helper}: id must be words.`);
   const slice = sliceOf(ctx);
   if (slice && template.filter?.levels !== undefined && !sliceHoldsAll(slice, "level")) {

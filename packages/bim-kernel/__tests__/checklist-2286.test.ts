@@ -7,6 +7,7 @@
  * locates it. Elements it can't place are reported, never dropped; the live
  * schedule template prints the same elements in the same order.
  */
+import { partDisplayName } from "../src/part-display-name";
 import {
   CHECKLIST_BOX,
   CHECKLIST_NO_ROOM,
@@ -244,4 +245,19 @@ describe("checklist schedule (#2286)", () => {
     expect(rows(els, { ...DAMPERS, filter: { classes: ["mep.duct_accessory"], levels: [] } }).rowCount).toBe(0);
     expect(() => checklistScheduleDefinition(els, { ...DAMPERS, filter: { classes: ["mep.nope"] } })).toThrow(/isn't a class/);
   });
+});
+
+it("displays measured type labels in model units without rewriting the catalog or an author's name", () => {
+  const part = typeOf("Example", '8" round', "duct_accessory");
+  const def: PartTypeDefinition = {
+    ...part,
+    dimensionLabel: { originalName: part.typeName, parameter: "diameter", suffix: " round" },
+    typeParams: [{ name: "diameter", label: "Diameter", kind: "length", unit: "mm" }],
+    typeValues: { diameter: 203.2 },
+  };
+  expect(partDisplayName(def, "imperial")).toBe(part.typeName);
+  expect(partDisplayName(def, "metric")).toMatch(/^203\s*mm round$/);
+  expect(partDisplayName({ ...def, typeValues: { diameter: 250 } }, "metric")).toMatch(/^250\s*mm round$/);
+  expect(partDisplayName({ ...def, typeName: "Model 8" }, "metric")).toBe("Model 8");
+  expect(partDisplayName(part, "metric")).toBe(part.typeName);
 });

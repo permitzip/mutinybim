@@ -54,7 +54,7 @@ const quoted = (xs: readonly string[]) => xs.map((x) => `"${x}"`).join(", ");
 
 function wordsProblem(name: string, v: unknown, required: boolean): string | null {
   if (v === undefined) return required ? `give filter.${name} as a list` : null;
-  if (!Array.isArray(v) || [...v].some((x) => typeof x !== "string")) return `filter.${name} must be a list of words`;
+  if (!Array.isArray(v) || Array.from<unknown>(v).some((x) => typeof x !== "string")) return `filter.${name} must be a list of words`;
   if (v.some((x: string) => x.trim() === "")) return `filter.${name} can't hold a blank entry`;
   if (v.length > CHECKLIST_FILTER_LIST_MAX) return `filter.${name} can hold at most ${CHECKLIST_FILTER_LIST_MAX} entries`;
   return null;
@@ -84,15 +84,21 @@ export function checklistLevels(elements: Elements, names: readonly string[]): r
   return out;
 }
 
+/** Reject misspelled template options before reading a model or starting an edit. */
+export function checklistKeysProblem(template: object): string | null {
+  const unknown = Object.keys(template).filter((k) => !(CHECKLIST_TEMPLATE_KEYS as readonly string[]).includes(k));
+  return unknown.length ? `${unknown.join(", ")} isn't part of a checklist; use ${CHECKLIST_TEMPLATE_KEYS.join(", ")}` : null;
+}
+
 /** Check a template against the model's classes and levels. Returns the reason it is refused, or null. */
 export function checklistTemplateProblem(template: unknown, elements: Elements, registry: Pick<Registry, "getClass" | "listClasses"> = fieldProviderRegistry()): string | null {
   if (!isObject(template)) return "give the checklist as { name, filter, items }";
-  const unknown = Object.keys(template).filter((k) => !(CHECKLIST_TEMPLATE_KEYS as readonly string[]).includes(k));
-  if (unknown.length) return `${unknown.join(", ")} isn't part of a checklist; use ${CHECKLIST_TEMPLATE_KEYS.join(", ")}`;
+  const keysProblem = checklistKeysProblem(template);
+  if (keysProblem) return keysProblem;
   const { name, filter, items } = template;
   if (typeof name !== "string" || name.trim() === "") return "give the checklist a name";
   if (name.trim().length > CHECKLIST_NAME_MAX) return `a checklist name is at most ${CHECKLIST_NAME_MAX} characters`;
-  if (!Array.isArray(items) || [...items].some((x) => typeof x !== "string")) return "items must be a list of checks in words";
+  if (!Array.isArray(items) || Array.from<unknown>(items).some((x) => typeof x !== "string")) return "items must be a list of checks in words";
   if (items.length === 0) return "give at least one check in items";
   if (items.length > CHECKLIST_ITEMS_MAX) return `at most ${CHECKLIST_ITEMS_MAX} checks in one checklist`;
   const seen = new Set<string>();
