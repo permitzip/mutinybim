@@ -7051,6 +7051,27 @@ export interface OpeningHole { readonly reach: { readonly start: number; readonl
 export interface CasedOpeningSpec extends OpeningSpec { width: Measure; height: Measure }
 export interface WallOpeningSpec extends OpeningSpec { diameter?: Measure }
 export interface MullionSpec { readonly spacing?: Measure | null; readonly width?: Measure | null; readonly positions?: readonly Measure[] | null; readonly transoms?: readonly Measure[] | null }
+export interface CurtainWallPanelsSpec {
+  /** How far the glass runs into the frame at each edge, from the frame's maker. Left out, only clear sizes are given. */
+  readonly glassBite?: Measure;
+}
+/** One storefront's panes and bars. Lengths are mm, areas m². */
+export interface CurtainWallPanels {
+  readonly wallId: string;
+  /** at is the bay from the wall's start, then the pane up from the bottom: "3.1". */
+  readonly panels: readonly { readonly at: string; readonly mark: string; readonly alongMm: number; readonly bottomMm: number; readonly widthMm: number; readonly heightMm: number }[];
+  /** widthMm and heightMm are clear between the bars. The glass sizes are there only with a glassBite. */
+  readonly sizes: readonly { readonly mark: string; readonly count: number; readonly widthMm: number; readonly heightMm: number; readonly areaM2: number; readonly glassWidthMm?: number; readonly glassHeightMm?: number }[];
+  readonly clearAreaM2: number;
+  /** Null when neither the wall nor its type names a glass. */
+  readonly glazing: { readonly materialId: string; readonly name: string } | null;
+  readonly mullionMaterialId: string;
+  readonly uprights: { readonly count: number; readonly lengthMm: number };
+  /** One per bay. Bars that touch count as one. */
+  readonly rails: { readonly count: number; readonly lengthMm: number };
+  /** Its doors and windows, whose own frames and glass are not listed. */
+  readonly openingIds: readonly string[];
+}
 export interface GlazingDividers { readonly horizontal?: readonly number[]; readonly vertical?: readonly number[] }
 export interface WideFlangeSpec { readonly name: string; readonly depth: Measure; readonly flangeWidth: Measure; readonly webThickness: Measure; readonly flangeThickness: Measure; readonly weight: Measure; readonly area?: Measure; readonly ix?: Measure; readonly sx?: Measure; readonly source: string }
 export interface BeamBlockout { readonly along: Measure; readonly side: "left" | "right"; readonly length: Measure; readonly depth: Measure }

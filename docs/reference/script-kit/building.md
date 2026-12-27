@@ -86,6 +86,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.pathOfTravel`](#buildingpathoftravel): Routes a person can take across one level, for a body `width` wide (36 in. for a wheelchair's route), from each `from` (a plan point, or a space by id or number, started from its most open spot) to the nearest `to` it can reach (a door by id or mark, reached in its doorway, or a plan point).
 - [`building.curtainWall`](#buildingcurtainwall): A glazed architectural storefront / curtain wall from `from` to `to` with its own mullions and glass in plan, elevation, section, 3D and stills, and optional `mullionMaterial` and `glazingMaterial`; returns its id.
 - [`building.setMullions`](#buildingsetmullions): Set how storefronts are framed, by wall id or wall type id; a wall's own setting beats its type's. `spacing` is the widest a bay may be (the bays between openings stay even), or give `positions`: each mullion's centre from the wall's start.
+- [`building.curtainWallPanels`](#buildingcurtainwallpanels): List the panes of one storefront or curtain wall by size: a mark for each size, how many, the clear width and height between the bars, and each pane's place (bay from the wall's start, then up from the bottom: 3.1).
 - [`building.moveWall`](#buildingmovewall): Move a wall by a plan delta, carrying joined walls and collinear slab/ceiling/roof edges unless `disjoin: true`.
 - [`building.storeyWallFacePartCopy`](#buildingstoreywallfacepartcopy): Review one type-default native wall-face part, optionally with its dedicated single-device electrical branch, on a selected wall on another storey.
 - [`building.compareWallAlternatives`](#buildingcomparewallalternatives): Read-only comparison of selected wall centreline lengths after two proposed native edits (move_line_end, move_wall, create_elements or delete_elements).
@@ -3492,6 +3493,63 @@ export default defineScript({
   run(ctx) {
     const front = building.curtainWall(ctx, { level: "L1", from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(20), y: units.ft(0) }, thickness: units.in(5), height: units.ft(11) });
     building.setMullions(ctx, front, { positions: [units.ft(5), units.ft(10), units.ft(15)], width: units.in(2), transoms: [units.ft(8)] });
+  },
+});
+```
+
+</details>
+
+## building.curtainWallPanels
+
+List the panes of one storefront or curtain wall by size: a mark for each size, how many, the clear width and height between the bars, and each pane's place (bay from the wall's start, then up from the bottom: 3.1). Also the total clear area, the named glass, and the length of uprights and rails. Pass glassBite, how far the glass runs into the frame at each edge from the frame's maker, to get the glass sizes to order; none is assumed. Doors and windows in it are listed by id and their own frames and glass left out. A wall whose base or top slopes or steps is refused, since its panes aren't rectangles. To print it on a sheet and have it follow the wall, place the live block: documents.placeCalcBlock(ctx, sheet, "architecture.curtain_wall_panels", at, { subjectId: wallId, options: { glassBiteMm: 12 } }). It checks no strength, safety glazing or energy rule. Set reads: { all: true }. Edits nothing.
+
+```ts
+curtainWallPanels(ctx: ScriptContext, wallId: string, spec?: CurtainWallPanelsSpec): CurtainWallPanels
+```
+
+Topics: curtain wall panel schedule, glass schedule, glass sizes, pane, lite, glazing takeoff, daylight opening, mullion length, storefront, A-1132
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- storefront-panels
+ * Lists a storefront's panes by size, puts the same list on a sheet as a live block, then moves a mullion.
+ * The 12 mm the glass runs into the frame is an example input. Take the real figure from the frame's maker.
+ */
+import { building, defineScript, documents, units, type CurtainWallPanels } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "A-1133", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Add a storefront with a door and schedule its panes on a new sheet." });
+    const level = building.level(ctx, { name: "Storefront level", elevation: units.mm(0) });
+    // Clear of the Showcase's own storefronts, so a preview there adds one more beside them.
+    const at = (x: number) => ({ x: units.mm(265_000 + x), y: units.mm(310_000) });
+    const bars = (positions: readonly number[]) => ({ positions: positions.map((x) => units.mm(x)), width: units.mm(50), transoms: [units.mm(2400)] });
+    const front = building.curtainWall(ctx, { level, height: units.mm(3300), thickness: units.mm(127), from: at(0), to: at(7200), mullions: bars([1800, 5400]) });
+    building.door(ctx, { wall: front, along: units.mm(3600), width: units.mm(1000), height: units.mm(2100), mark: "SF-3" });
+
+    const glassBite = units.mm(12);
+    const tell = (title: string, t: CurtainWallPanels) => ctx.report(title, {
+      sizes: t.sizes.map((s) => `${s.mark}: ${s.count} at ${s.widthMm} x ${s.heightMm}, glass ${s.glassWidthMm} x ${s.glassHeightMm} mm`),
+      panes: t.panels.map((p) => `${p.at} ${p.mark}`),
+      clearAreaM2: t.clearAreaM2,
+      uprightsM: t.uprights.lengthMm / 1000,
+      railsM: t.rails.lengthMm / 1000,
+    });
+    tell("As drawn", building.curtainWallPanels(ctx, front, { glassBite }));
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "STOREFRONT PANES" });
+    documents.placeCalcBlock(ctx, sheet, "architecture.curtain_wall_panels", { x: units.mm(20), y: units.mm(20) }, { subjectId: front, title: "STOREFRONT PANES BY SIZE", options: { glassBiteMm: 12 } });
+
+    // The block on the sheet follows this. Nothing on it is typed again.
+    building.setMullions(ctx, front, bars([1500, 5400]));
+    tell("After the first mullion moves 300 mm", building.curtainWallPanels(ctx, front, { glassBite }));
+    ctx.label("Storefront with its panes scheduled");
   },
 });
 ```

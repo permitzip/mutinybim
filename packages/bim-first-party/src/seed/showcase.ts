@@ -250,6 +250,7 @@ import { showcaseCeilingPlanHeaders } from "./showcase-ceiling-plan-headers";
 import { showcaseDoorHoles } from "./showcase-door-holes";
 import { showcasePlanReadSetup, showcasePlanReadSheet } from "./showcase-plan-read";
 import { EXCLUDE_STOREFRONT, showcaseMullionSettings, showcaseStorefront, showcaseWindowGlass } from "./showcase-storefront";
+import { showcaseCurtainWallPanels } from "./showcase-curtain-wall-panels";
 import { showcaseStorefrontInWall } from "./showcase-storefront-in-wall";
 import { showcaseWallTypeThickness, showcaseWallTypeThicknessSheet } from "./showcase-wall-type-thickness";
 import { EXCLUDE_RENOVATION_PHASES, showcaseRenovationPhases, showcaseRenovationPrice } from "./showcase-renovation-phases";
@@ -9048,6 +9049,8 @@ function buildShowcase(modelId: string): ModelState {
   // A-1111: a storefront whose mullions, bars and glass stop at its double door and window.
   m = runCmds(m, showcaseStorefront());
   m = runCmds(m, showcaseMullionSettings());
+  // A-1132: the panes of the A-1112 storefront by size, as a live block.
+  m = runCmds(m, showcaseCurtainWallPanels());
   // A-1113: windows and a door whose glass has a material of its own.
   m = runCmds(m, showcaseWindowGlass());
   // A-1114: a storefront set in an opening of a masonry wall, counted as that wall's glass, beside an opening with nothing in it.

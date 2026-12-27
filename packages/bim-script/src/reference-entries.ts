@@ -2692,6 +2692,13 @@ export default defineScript({
     topics: ["curtain wall", "storefront", "mullion", "mullion spacing", "mullion width", "mullion positions", "transom", "glazing", "architecture"],
   },
   {
+    name: "building.curtainWallPanels",
+    summary: "List the panes of one storefront or curtain wall by size: a mark for each size, how many, the clear width and height between the bars, and each pane's place (bay from the wall's start, then up from the bottom: 3.1). Also the total clear area, the named glass, and the length of uprights and rails. Pass glassBite, how far the glass runs into the frame at each edge from the frame's maker, to get the glass sizes to order; none is assumed. Doors and windows in it are listed by id and their own frames and glass left out. A wall whose base or top slopes or steps is refused, since its panes aren't rectangles. To print it on a sheet and have it follow the wall, place the live block: documents.placeCalcBlock(ctx, sheet, \"architecture.curtain_wall_panels\", at, { subjectId: wallId, options: { glassBiteMm: 12 } }). It checks no strength, safety glazing or energy rule. Set reads: { all: true }. Edits nothing.",
+    signature: "curtainWallPanels(ctx: ScriptContext, wallId: string, spec?: CurtainWallPanelsSpec): CurtainWallPanels",
+    topics: ["curtain wall panel schedule", "glass schedule", "glass sizes", "pane", "lite", "glazing takeoff", "daylight opening", "mullion length", "storefront", "A-1132"],
+    example: kitExampleSource("storefront-panels"),
+  },
+  {
     name: "building.moveWall",
     summary: "Move a wall by a plan delta, carrying joined walls and collinear slab/ceiling/roof edges unless `disjoin: true`.",
     signature: "moveWall(ctx: ScriptContext, wallId: string, delta: PlanPoint, opts?: { readonly disjoin?: boolean }): void",

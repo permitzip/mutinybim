@@ -1,0 +1,110 @@
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * @jest-environment node
+ *
+ * Panes of a storefront, worked by hand: 7200 long, 3300 high, 50 mm bars at 1800, 3600 and 5400, one transom at 2400.
+ */
+import { asElementId, findImpactedSheets, framedBlocksOf, type BimElement, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
+import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
+import { curtainWallPanels, curtainWallPanelSheetSpec, CURTAIN_WALL_PANELS_SHEET_ID, mullionValues, type CurtainWallPanels } from "../src";
+import { mullionFraming } from "../src/mullions";
+
+beforeAll(() => installFirstPartyAddOns());
+
+const FRAMING = Object.fromEntries(Object.entries(mullionValues({ positionsMm: [1800, 3600, 5400], widthMm: 50, transomsMm: [2400] })).flatMap(([k, v]) => (v === null ? [] : [[k, v] as const])));
+const DOOR: Command = { type: "create_hosted", elementId: "d", kind: "opening", openingType: "door", hostId: "w", s: 3600, side: 1, size: { widthMm: 1000, heightMm: 2100 } };
+
+function front(...more: Command[]): ModelState {
+  const m = twoLevels("curtain-wall-panels");
+  m.ok({ type: "create_element", elementId: "w", kind: "wall", levelId: "L1", placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 7200, y: 0 } }, size: { heightMm: 3300, thicknessMm: 127 }, values: { "architecture.wall_function": "CURTAIN", ...FRAMING } });
+  for (const c of more) m.ok(c);
+  return m.head;
+}
+function panes(model: ModelState, options?: { glassBiteMm: number }): CurtainWallPanels {
+  const t = curtainWallPanels(model.elements, model.elements.w as BimElement, options);
+  if ("problem" in t) throw new Error(t.problem);
+  return t;
+}
+const size = (s: CurtainWallPanels["sizes"][number]) => [s.mark, s.count, s.widthMm, s.heightMm];
+
+describe("curtainWallPanels", () => {
+  it("lists the clear panes by size, bay and height", () => {
+    const t = panes(front());
+    // End bays: 1775 − 50. Middle bays: 1800 − 50. Below the transom: 2375 − 50. Above it: 3250 − 2425.
+    expect(t.sizes.map(size)).toEqual([["G1", 2, 1725, 2325], ["G2", 2, 1725, 825], ["G3", 2, 1750, 2325], ["G4", 2, 1750, 825]]);
+    expect(t.panels.map((p) => `${p.at} ${p.mark}`)).toEqual(["1.1 G1", "1.2 G2", "2.1 G3", "2.2 G4", "3.1 G3", "3.2 G4", "4.1 G1", "4.2 G2"]);
+    // 6.95 m of glass in four bays × 3.15 m in two rows.
+    expect(t.clearAreaM2).toBeCloseTo(21.8925, 9);
+  });
+
+  it("measures the bars: five full-height uprights, and three rails in each bay", () => {
+    expect(panes(front())).toMatchObject({ uprights: { count: 5, lengthMm: 16500 }, rails: { count: 12, lengthMm: 20850 } });
+  });
+
+  it("adds the bite on all four edges only when one is given", () => {
+    expect(panes(front()).sizes[0]).not.toHaveProperty("glassWidthMm");
+    expect(panes(front(), { glassBiteMm: 12 }).sizes[0]).toMatchObject({ widthMm: 1725, heightMm: 2325, glassWidthMm: 1749, glassHeightMm: 2349 });
+    expect(() => panes(front(), { glassBiteMm: -1 })).toThrow(/bite/);
+  });
+
+  it("leaves a door out, puts a pane over it, and re-sizes the panes beside it", () => {
+    const t = panes(front(DOOR));
+    expect(t.openingIds).toEqual(["d"]);
+    // Jambs at 3050–3100 and 4100–4150. Beside the door: 3050 − 1825. Over it: 2150 to 2375, then 2425 to 3250.
+    expect(t.panels.filter((p) => p.alongMm > 1800 && p.alongMm < 4100).map((p) => [p.widthMm, p.heightMm])).toEqual([[1225, 2325], [1225, 825], [1000, 225], [1000, 825]]);
+  });
+
+  it("matches the glass the 3D view draws", () => {
+    const model = front(DOOR);
+    const wall = model.elements.w as BimElement;
+    const drawn = framedBlocksOf(model.elements, wall, 3300, null, mullionFraming(wall, model.elements));
+    const areaM2 = (drawn?.glass ?? []).reduce((sum, b) => sum + ((Math.max(...b.outline.map((p) => p.x)) - Math.min(...b.outline.map((p) => p.x))) * (b.z1 - b.z0)) / 1e6, 0);
+    expect(panes(model).clearAreaM2).toBeCloseTo(areaM2, 9);
+    expect(panes(model).panels).toHaveLength(drawn?.glass.length ?? 0);
+  });
+
+  it("refuses what it can't list as rectangles", () => {
+    const model = front(DOOR);
+    const problem = (values: Record<string, unknown>, id = "w") => curtainWallPanels({ ...model.elements, [id]: { ...model.elements[id], ...values } as BimElement }, { ...(model.elements.w as BimElement), ...(id === "w" ? values : {}) } as BimElement);
+    expect(problem({ values: {} })).toEqual({ problem: "not_a_curtain_wall" });
+    expect(problem({ bodyProfile: [{ atMm: 0, baseMm: 0, topMm: 3000 }, { atMm: 7200, baseMm: 0, topMm: 3600 }] })).toEqual({ problem: "sloped_or_stepped" });
+    expect(problem({ width: Number.NaN }, "d")).toEqual({ problem: "opening_not_known" });
+  });
+});
+
+describe("the live block", () => {
+  const spec = (model: ModelState, options: Record<string, unknown> = {}, subjectId = "w") => curtainWallPanelSheetSpec(model, { subjectId: asElementId(subjectId), options });
+
+  it("prints the sizes, where they go and the bars", () => {
+    const s = spec(front(), { glassBiteMm: 12 });
+    if ("refused" in s) throw new Error(s.refused);
+    expect(s.title).toBe("w: 8 panes in 4 sizes");
+    expect(s.sections?.[0]?.rows[0]?.[0]).toBe("G1");
+    expect(s.sections?.[0]?.rows[0]?.at(-1)).toBe("1.1, 4.1");
+    expect(s.sections?.[0]?.rows[0]).toHaveLength(8);
+    expect(s.sections?.[1]?.rows.map((r) => r.slice(0, 2))).toEqual([["Glass, clear area", "8"], ["Uprights", "5"], ["Rails, by bay", "12"]]);
+  });
+
+  it("redraws its sheet when a door goes in, a mullion moves or the wall grows", () => {
+    const sheet: Command[] = [
+      { type: "create_sheet", sheetId: "s", number: "A-1", name: "PANES", discipline: "architecture" },
+      { type: "add_field_block", itemId: "b", sheetId: "s", at: { x: 20, y: 20 }, block: { template: "Panes", subjectId: "w", calc: { template: CURTAIN_WALL_PANELS_SHEET_ID } } },
+    ];
+    const before = front(...sheet);
+    const after = [
+      front(...sheet, DOOR),
+      front(...sheet, { type: "set_element_values", elementIds: ["w"], values: { "architecture.mullion_width": 60 } } as unknown as Command),
+    ];
+    for (const model of after) expect(findImpactedSheets(before, model).map((s) => s.sheetId)).toContain("s");
+    expect(findImpactedSheets(after[0]!, before).map((s) => s.sheetId)).toContain("s");
+  });
+
+  it("refuses in words", () => {
+    const refused = (...args: Parameters<typeof spec>) => { const s = spec(...args); return "refused" in s ? s.refused : ""; };
+    expect(refused(front(), { bite: 1 })).toMatch(/glassBiteMm only; bite/);
+    expect(refused(front(), { glassBiteMm: "1" })).toMatch(/0 to 100/);
+    expect(refused(front(), {}, "gone")).toMatch(/not in the model/);
+    expect(refused(front(DOOR), {}, "d")).toMatch(/is not a storefront/);
+  });
+});
