@@ -9067,6 +9067,7 @@ export interface PlaceSpecSheetOptions {
 export interface PlaceLegendOptions {
   readonly id?: string; readonly title?: string; readonly discipline?: string;
   readonly includeSystems?: boolean | readonly string[];
+  readonly excludeSystemIds?: readonly string[];
   readonly includeRiseDrop?: boolean | readonly ("elbow_up" | "elbow_down" | "tee_up" | "tee_down" | "up_and_down")[];
   readonly riseDropDetail?: "auto" | "single_line" | "double_line";
   readonly includeParts?: boolean; readonly includeCategories?: readonly string[]; readonly excludeCategories?: readonly string[];
