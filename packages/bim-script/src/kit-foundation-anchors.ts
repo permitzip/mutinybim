@@ -1,6 +1,7 @@
 import { anchorStatus, anchoredTo, foundationsOf, gridIntersection, supportedBy, unitSystemOf, type AnchorStatus, type ElementId, type PlacementAnchor } from "@permitzip/bim-kernel";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import type { ScriptContext } from "./context";
+import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { onCompleteWorking, onWorking } from "./working";
 
 /**
@@ -15,6 +16,8 @@ const mmOf = (m: Measure, what: string): number => {
   return Math.round(measureIn(m, "mm") * 1000) / 1000;
 };
 const len = (mm: number): Measure => measure("length", mm, "mm");
+
+const GRID_INTERSECTION_OPTIONS = knownOptionKeys<NonNullable<Parameters<typeof foundationAnchors.gridIntersection>[3]>>({ near: true });
 
 /** Eccentric offset from the anchor point, in the model's x and y (east and north in plan). */
 interface Eccentric {
@@ -124,6 +127,7 @@ export const foundationAnchors = {
    * don't cross, cross twice with no `near`, or one isn't a grid line.
    */
   gridIntersection(ctx: ScriptContext, a: string, b: string, options: { readonly near?: { readonly x: Measure; readonly y: Measure } } = {}): { readonly x: Measure; readonly y: Measure } {
+    assertKnownOptions(options, GRID_INTERSECTION_OPTIONS, "gridIntersection");
     const near = options.near ? { near: { x: mmOf(options.near.x, "Near x"), y: mmOf(options.near.y, "Near y") } } : {};
     return onWorking(ctx, "building.gridIntersection", (model) => {
       const hit = gridIntersection(model.elements, a as ElementId, b as ElementId, { ...near, units: unitSystemOf(model) });

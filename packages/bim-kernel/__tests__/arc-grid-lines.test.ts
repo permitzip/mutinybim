@@ -237,6 +237,23 @@ describe("an arc grid line on a plan", () => {
     expect(at).toHaveLength(2);
     expect(Math.abs(at[0]!.x - at[1]!.x) * 96).toBeCloseTo(24_000, 0);
   });
+
+  it("only prints a hidden group's ring and straight grid when the section shows that group", () => {
+    const m = twoLevels();
+    m.ok(ring("ring", 12_000, 0, 360, { label: "HX" }));
+    m.ok({ ...radial("axis", 90, -5000, 5000), label: "HY" });
+    m.ok({ type: "create_group", groupId: "study", name: "Study", defaultVisibility: "hide" });
+    m.ok({ type: "assign_elements_to_group", groupId: "study", ids: ["ring", "axis"] });
+    const section = { start: polar(20_000, 180), end: polar(20_000, 0), direction: 1, depthMm: 6000 };
+    m.ok({ type: "create_view", viewId: "sec", name: "Section", viewType: "section", props: { scale: 96, section } });
+    const heads = () => {
+      const prims = buildViewScene(m.head, "sec").scene.primitives;
+      return ["HX", "HY"].map(label => textAt(prims, label).length);
+    };
+    expect(heads()).toEqual([0, 0]);
+    m.ok({ type: "set_view_properties", viewId: "sec", props: { groupDisplay: { study: "show" } } });
+    expect(heads()).toEqual([2, 1]);
+  });
 });
 
 describe("where an arc grid line crosses another", () => {

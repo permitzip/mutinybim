@@ -73,6 +73,11 @@ describe("building.grid on an arc", () => {
     expect(found.gap).toMatch(/building\.gridIntersection: /);
   });
 
+  it("catches a misspelt near option before looking up either grid", async () => {
+    await expect(run((ctx) => void building.gridIntersection(ctx, "missing-a", "missing-b", { naer: center } as never)))
+      .rejects.toThrow(/"naer".*did you mean "near"/);
+  });
+
   it("refuses a mix of straight and arc, a bad arc, and an older model server, each in words", async () => {
     await expect(run((ctx, level) => void building.grid(ctx, { level, from: center, to: pt(0, 0), arc: { center, radius: mm(6000) } } as never))).rejects.toThrow(/not both/);
     await expect(run((ctx, level) => void building.grid(ctx, { level, arc: { center, radius: mm(6000), sweepDeg: 400 } }))).rejects.toThrow(/360/);

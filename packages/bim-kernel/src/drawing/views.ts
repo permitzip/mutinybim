@@ -134,6 +134,7 @@ import { inkGreyTextOnFills } from "./text-ground";
 import { typicalCopiesOf } from "../organization/typicals";
 import { fieldBlockTextBlock, type FrozenBlocks } from "../blocks/sheet-block";
 import { BLOCK_DEPENDENCY_POINT } from "../blocks/dependency-point";
+import { calcSheetTemplate } from "../calc-sheets/point";
 import { renderFieldBlock } from "../blocks/render";
 import { hostIdOf } from "../qto/hosted";
 import type { PartInstance } from "../types";
@@ -2622,8 +2623,9 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
   });
   const cutLen = length(sub(cut.end, cut.start));
 
+  const shownAs = organizationDisplay(model, view);
   const levelHeads = drawLevelLines(model, view, p, floor);
-  drawSectionGridLines(model, view, p, cut.start, cut.end, cutLen);
+  drawSectionGridLines(model, view, p, cut.start, cut.end, cutLen, shownAs);
   const matchesSectionUnderlay = (u: Extract<BimElement, { kind: "drawing_underlay" }>) =>
     !hidden(model, view, u) && underlayMatchesSectionView(model.elements, u, view, cut.start, cut.end, cut.direction, cut.depthMm);
   const sectionPt = (pt: { readonly x: number; readonly y: number; readonly z: number }): Vec2 => {
@@ -2656,7 +2658,6 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
     }
     return marked;
   };
-  const shownAs = organizationDisplay(model, view);
   const standing = organizationStanding(model, view);
   const cutMaterials = new Map<string, readonly CutRegion[]>();
   const cutLine = { start: cut.start, axis, from: p.min.x, to: p.max.x };
@@ -3200,14 +3201,14 @@ function drawLevelLines(model: ModelState, view: ViewElement, p: Painter, floor:
 }
 
 /** Structural column grids crossing a building section cut plane, drawn with vertical centerlines & circular Revit bubbles above the roofline. */
-function drawSectionGridLines(model: ModelState, view: ViewElement, p: Painter, cutStart: Vec2, cutEnd: Vec2, cutLen: number): void {
+function drawSectionGridLines(model: ModelState, view: ViewElement, p: Painter, cutStart: Vec2, cutEnd: Vec2, cutLen: number, shownAs: DisplayResolver): void {
   const grids = elementsOfKind(model.elements, "grid");
   if (grids.length === 0) return;
   const r = 3.8;
   const yBot = p.min.y + 1.5 * p.scale;
   const yTop = p.max.y - (r * 2 + 1.2) * p.scale;
   for (const g of grids) {
-    if (hidden(model, view, g)) continue;
+    if (hidden(model, view, g) || !shownAs(g).visible) continue;
     const arc = gridArcOf(g);
     // An arc can meet the cut twice; each crossing has its own line and bubble.
     const straight = arc ? null : crossing(cutStart, cutEnd, g.start, g.end);
@@ -4238,6 +4239,8 @@ export function sheetDependsOn(
         allLevels = true;
         allDisciplines = true;
       }
+      // A calculation that reads the whole model (it says so) can change with any element.
+      if (item.block.calc && calcSheetTemplate(item.block.calc.template)?.readsWholeModel === true) charts.push(() => true);
       for (const id of renderFieldBlock(model, item.block).dependsOn) {
         owned.add(id);
         blockReads.add(id);

@@ -1,4 +1,4 @@
-# MutinyBIM pack contract, version 1.38.0
+# MutinyBIM pack contract, version 1.39.0
 
 **Internal, versioned, enforced. Not a public promise** until MutinyBIM is
 open-sourced (product decision, Oct 29 2026). Pack authors import `@permitzip/bim-pack`
@@ -1256,6 +1256,15 @@ own words. Every name is trade-neutral.
   says which parts are put on an element, and a mover may call the optional `riders` in place of `take`
   to get what goes along piece by piece (`WalkRider`: `mesh`, `ride`). A readout's optional `key` says where the
   use key shows so it doesn't cover the value. `viewer.walk_mover` and `kernel.usable_source` stay v1.
+- 1.39.0, additive. Class solids may use swept disks and a translucent finish.
+  An element kind can use `ifcAttributes(el, entity)` to map its own
+  fields to IFC occurrence attributes for the resolved entity. For `IfcReinforcingBar`,
+  the writer accepts positive `NominalDiameter` and `BarLength` in mm, `SteelGrade` as
+  text and `BarSurface` as `PLAIN` or `TEXTURED`. It writes the circular area in the
+  project's area unit. Return `null` to withhold attributes or omit individual fields
+  such as `BarLength` when bars in one occurrence differ. A kind with no callback
+  can provide `nominal_diameter_mm`, `bar_length_mm`, `steel_grade` and `bar_surface`.
+
 - 1.38.0 (Dec 26 2026), additive: `kernel.lamp_source` (`LAMP_SOURCE_POINT`), so any add-on's lamps
   light a 3D view and a walk. `LampIndex` keeps them across edits. The first-party row reads lighting
   fixtures. A guest gets the answers of `kernel.lamp_source` and `kernel.effect_source` that the
@@ -1326,6 +1335,7 @@ own words. Every name is trade-neutral.
 - 1.13.0: round 15.
 - 1.14.0: IFC occurrence subtypes and synthetic-object placement.
 - 1.18.0: joints and IFC pieces of an assembled part.
+- 1.39.0: swept disks, translucent solids and IFC occurrence attributes.
 - 1.38.0: the lamps a 3D view is lit by.
 - 1.37.0: how far apart two people in a game are, and who can see whom.
 - 1.36.0: what moves to close an opening has a look of its own.
