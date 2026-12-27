@@ -13492,7 +13492,12 @@ export default defineScript({
     const part = equipment.place(ctx, { level, type: "builtin:rtu-5-ton@3", at: at(8, 8), mark: "KEYNOTE-DEMO" });
     const tableId = "synthetic-cross-sheet-keynotes";
     const key = "KS1";
-    const sheetIds = ["G-946", "G-947"].map((number, i) => {
+    // Keep the example independent of the host's numbering, including Showcase G-940.
+    const used = new Set(ctx.model.ofKind("sheet").map(sheet => typeof sheet.number === "string" ? sheet.number.trim().toLowerCase() : ""));
+    let next = 940;
+    const sheetIds = [0, 1].map(i => {
+      while (used.has("g-" + next)) next++;
+      const number = "G-" + next++;
       const plan = documents.planView(ctx, { level, name: number + " Keynote Review", scale: 48, discipline: "mechanical" });
       const sheet = documents.sheet(ctx, { number, name: "Synthetic Keynote Review " + (i + 1), discipline: "mechanical" });
       documents.keynoteTag(ctx, { view: plan, element: part.id, key, at: at(11, 10) });
@@ -13826,6 +13831,32 @@ export default defineScript({
     });
     drafting.note(ctx, { view: sheet, at: { x: units.mm(90), y: units.mm(100) }, width: units.mm(445), textHeight: units.mm(4),
       text: ["SYNTHETIC CONSULTANT DATES  /  REVIEW ONLY", ...lines].join("\n") });
+  },
+});
+```
+
+## Compare a room to the client layout
+
+A draft review for a synthetic print room, with an optional save on Showcase.
+
+Run it: `npm run example -- reviewed-layout`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/reviewed-layout.ts`](../../packages/bim-script/examples/reviewed-layout.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["space", "part_type"] },
+  parameters: { record: { type: "boolean", label: "Record on the sample model", default: false } },
+  run(ctx, values) {
+    const draft = documents.reviewedLayout({
+      spaceId: "sp-105", label: "Print room quads", source: "E-101 • review B",
+      typeIds: ["builtin:quad-receptacle@1"], count: 1, decidedBy: "Sample coordinator",
+      targets: [{ use: "Plotter", x: 14400, y: 7468, toleranceMm: 250, wallId: "w-l1-print-w" }],
+    });
+    ctx.report("Review before design", draft);
+    if (values.record) ctx.decisions.record(draft);
   },
 });
 ```
@@ -28158,6 +28189,72 @@ export default defineScript({
       splitRooms: compiled.summary.splitRooms,
     });
     ctx.label("Split an office and check its energy zones");
+  },
+});
+```
+
+## Canopy shade in the energy model
+
+An office with a window under a 6 ft canopy, then a walled trash enclosure in the yard. Compiles epJSON before and after and checks the canopy shades the window the same both times, and that the warnings say the enclosure walls are left out. Showcase M-305 counts its own.
+
+Run it: `npm run example -- canopy-shade-with-site-walls`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/canopy-shade-with-site-walls.ts`](../../packages/bim-script/examples/canopy-shade-with-site-walls.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A canopy keeps shading its window in the energy model, whatever else stands
+ * on the site.
+ *
+ * The epJSON export writes the parts of roofs, slabs and canopies that lie
+ * past the rooms as `Shading:Building:Detailed`. The script draws a 40 x 20 ft
+ * office with a window under a 6 ft canopy and reads its shade, then draws a
+ * walled trash enclosure in the yard and reads it again. The shade is the
+ * same. The enclosure walls bound no room, so the export leaves them out and
+ * says so: `building.spaceBoundaries` lists them in `shadingOmissions` and
+ * `thermal.compileEpJson` says so first in `warnings`.
+ *
+ * Run it: `npm run example -- canopy-shade-with-site-walls`.
+ */
+import { building, defineScript, thermal, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+// An isolated area, away from the building and other Showcase demos.
+const at = (x: number, y: number) => ({ x: ft(3200 + x), y: ft(1400 + y) });
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Check that a canopy shades its window the same in the energy model before and after a trash enclosure is drawn on the site." },
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const outline = [at(0, 0), at(40, 0), at(40, 20), at(0, 20)];
+    const walls = building.walls(ctx, { level, points: outline, closed: true, thickness: units.in(8), height: ft(12) });
+    building.window(ctx, { wall: walls.element(1), along: ft(20), width: ft(16), height: ft(7) });
+    building.spaceInWalls(ctx, { level, inside: at(20, 10), number: "301", name: "Office", use: "office_space" });
+    building.roof(ctx, { level, points: outline, form: "flat", baseOffset: ft(12) });
+    const canopy = building.roof(ctx, { level, points: [at(10, -6), at(30, -6), at(30, 0), at(10, 0)], form: "flat", baseOffset: ft(10) });
+
+    const shade = () => {
+      const bounds = building.spaceBoundaries(ctx);
+      const overWindow = bounds.shadingSurfaces.filter((s) => s.sourceElementId === canopy);
+      const compiled = thermal.compileEpJson(ctx, { includeEpJson: false });
+      return {
+        canopyFt2: Math.round(units.in_(units.of("area", overWindow.reduce((sum, s) => sum + s.grossAreaM2, 0), "m2"), "ft2")),
+        surfacesInExport: compiled.summary.counts.shadings,
+        wallsLeftOut: bounds.shadingOmissions.filter((o) => o.reason === "freestanding_wall").length,
+        warned: compiled.warnings.some((w) => w.includes("Walls that bound no room")),
+      };
+    };
+    const before = shade();
+    building.walls(ctx, { level, points: [at(60, -30), at(72, -30), at(72, -20), at(60, -20)], closed: true, thickness: units.in(8), height: ft(6) });
+    const after = shade();
+    if (before.canopyFt2 === 0) throw new Error("The canopy should shade the window.");
+    if (after.canopyFt2 !== before.canopyFt2 || after.surfacesInExport !== before.surfacesInExport) throw new Error("A trash enclosure changed the building's shade.");
+    if (after.wallsLeftOut !== before.wallsLeftOut + 4) throw new Error("The four enclosure walls should be listed as left out.");
+    if (!after.warned) throw new Error("The export should warn that walls are left out.");
+    ctx.report("Canopy shade in the energy model", { beforeTheEnclosure: before, afterTheEnclosure: after });
+    ctx.label("Check canopy shade with a trash enclosure on the site");
   },
 });
 ```
