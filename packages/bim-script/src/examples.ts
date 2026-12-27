@@ -42,6 +42,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "document-conflicts", title: "Record a drawing discrepancy",
     builds: "Pin the conflicting plan and schedule widths to a door and print both statements in the RFI table.",
     topics: ["conflict", "discrepancy", "request for information", "question", "rfi", "door schedule"] },
+  { name: "enlarged-plan-callout", title: "An enlarged plan with a numbered callout",
+    builds: "Places a window detail and its parent plan on A-957. The callout shows the detail and sheet numbers without the view name.",
+    topics: ["enlarged plan", "plan callout", "callout bubble", "hide callout label", "hide view name", "showLabel"] },
   { name: "drawing-offsets", title: "Drawing offsets",
     builds: "Check a wall against DWG and PDF backgrounds or review existing Showcase links.",
     topics: ["drawings", "off-linked-drawing", "PDF", "DWG", "DXF", "wall alignment", "compare model walls and columns", "linked architectural background"] },
@@ -59,6 +62,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "wood-trusses", title: "Prefabricated wood trusses from their shop drawings",
     builds: "Enters two synthetic truss shop drawings: a 28 ft fink as a named configuration and a two-ply flat girder point by point. Members are cut where they meet on every ply, connector plates sit on both faces, and the supplier's reactions, uplift and loads are stored with their source. Places nine fink trusses at 24 in. on two walls, changes one web with setWoodTrussData so all nine follow, and lists both marks in the Wood Truss Schedule.",
     topics: ["wood truss", "roof truss", "floor truss", "prefabricated truss", "metal plate connected", "truss shop drawing", "connector plate", "gusset plate", "girder truss", "fink", "howe", "king post", "scissor truss", "attic truss", "mono truss", "parallel chord", "heel height", "bearing reaction", "uplift", "building.woodTruss", "building.placeWoodTrusses", "building.woodTrussData", "building.setWoodTrussData", "wood_truss_schedule", "struct.wood_truss"] },
+  { name: "hollow-metal-opening", title: "A hollow metal door frame, from door hand to bend lines and cut list",
+    builds: "Works out a synthetic pressed-steel door frame from a wall thickness, a hand, a face and a steel thickness, places it with its swinging door and again drawn apart, then changes the wall from 124 to 190 mm once so both follow. Cuts the wall to suit, lays every piece of steel out flat with its holes and bend lines, lists them in a cut list, and reports the profile, throat, blank and every prep. Sizes are typical, to check with the shop.",
+    topics: ["hollow metal", "G-460", "door hand", "bend lines", "pressed steel frame", "steel door frame", "door frame", "door shop drawing", "frame shop drawing", "throat", "jamb depth", "rabbet", "flat blank", "flat pattern", "bend allowance", "k-factor", "cut list", "hinge prep", "strike prep", "hardware prep", "sheet metal", "building.hollowMetalFrame", "building.wallOpening", "equipment.place", "documents.schedule"] },
   { name: "stem-wall", title: "Concrete stem walls on continuous footings",
     builds: "Draws four synthetic continuous footings in a rectangle and stands a concrete stem wall on each with building.stemWallRun: base at the footing top, narrower than the footing, joined at shared corners so corner concrete is counted once. One wall is then fixed with setWallSupport and its status read with wallSupport. The script enters no f'c and no reinforcement.",
     topics: ["stem wall", "structural wall", "concrete wall", "continuous footing", "wall footing", "footing top", "perimeter", "building.stemWall", "building.stemWallRun", "building.structuralWall", "building.setWallSupport", "building.wallSupport", "struct.stem_wall", "struct.wall", "IfcWall"] },
@@ -743,7 +749,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "bollard-reader",
     title: "Mount a reader on a site bollard",
-    builds: "Move the post and carry its reader at a fixed offset with equipment.place and onPart.",
+    builds: "File a generic post under civil, then move it and carry its electrical reader at a fixed offset with equipment.place and onPart.",
     topics: ["onPart", "part host", "hosted device", "card reader", "bollard", "mount on part", "equipment.place", "move host"],
   },
   {
@@ -1184,8 +1190,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "insert-disconnect",
     title: "Insert a local disconnect on a 120/208 V panel",
-    builds: "Feeds a three-phase connection through a 30 A switch and reports the selected starter type.",
-    topics: ["208 V disconnect", "electrical.insertDisconnect", "local disconnect", "safety switch", "sourceId"],
+    builds: "Feeds a three-phase load through a 30 A starter and a 120 V load through a one-pole fused disconnect.",
+    topics: ["208 V disconnect", "120 V disconnect", "one-pole disconnect", "electrical.insertDisconnect", "local disconnect", "safety switch", "sourceId"],
   },
   {
     name: "disconnect-protection",
@@ -1465,6 +1471,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["landscape", "planting", "palm", "royal palm", "sabal palm", "foxtail palm", "date palm", "hedge", "shrub", "ornamental grass", "groundcover", "pool deck", "amenity deck", "chaise lounge", "umbrella", "cabana", "fire pit", "scale figure", "people", "uplight", "string lights", "pool light", "emissive", "dusk", "civil.plant", "civil.amenity", "civil.siteLight"],
   },
   {
+    name: "clear-vision-triangle",
+    title: "Check what stands in a clear-vision triangle at a street corner",
+    builds: "A corner with a low hedge under the band, a tall wall that crosses the triangle's edge, a palm outside whose stored spread may reach in, and a hedge that is clear of it.",
+    topics: ["clear vision", "sight triangle", "vision clearance", "corner", "driveway", "fence", "hedge", "tree", "civil.clearVision"],
+  },
+  {
     name: "plant-spread",
     title: "Find plants whose mature spreads overlap or cross the parcel line",
     builds: "A parcel with five trees: two whose spreads overlap, two that just touch, one that reaches over the property line, and a palm with no stored spread, reported as unassessed.",
@@ -1577,11 +1589,23 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural", "wood", "floor framing", "joist", "joists", "rim joist", "band joist", "header", "trimmer", "tail joist", "girder", "post", "blocking", "bridging", "stair opening", "floor opening", "cut list", "schedule", "NDS", "residential", "struct.wood_floor_member"],
   },
   {
+    name: "residential-floor-openings",
+    title: "A cantilevered wood floor with a stair opening and an angled edge, and detailed walls",
+    builds: "Frames a 19 ft x 12 ft floor in 2x10s round an 8 ft x 3 ft stair opening, cantilevered over an exterior wall with a stated 6 ft backspan to an angled edge the rim follows. Frames the 2x6 walls under it with a california corner, a flat stud at a tee, lapped plate splices, grab bar backing and a beam pocket. Carries sample loads with a wall near the free end and reports which joists lift at the back. Then asks for a longer backspan than the joists behind the stair have and a plate joint over the window, and reads why each is refused. Sample loads; nothing is sized.",
+    topics: ["structural", "wood", "floor framing", "cantilever", "backspan", "overhang", "uplift", "stair opening", "angled edge", "bridging", "blocking", "wall framing", "corner", "tee", "california corner", "plate splice", "lap", "backing", "blocking", "grab bar", "beam pocket", "gravity", "residential"],
+  },
+  {
     name: "wood-roof-framing",
     title: "Wood roof framing: a gable on a ridge beam and a rafter design (NDS 2018)",
     builds: "Frames a 30 ft x 24 ft gable at 6/12 in 2x8 rafters at 16 in. from the engineer's inputs: two eave walls with a 2 in. heel (4 in. seats) and a 3-2x12 ridge beam on three 6x6 posts. Reports the planes, schedule, cut list with pitch, seats and findings; designs rafter R5-f0 with struct.wood_roof_member under the NDS 2018 Code of Record (horizontal span, slope and seat from the framing, loads on plan and sample design values stated, converted to the equivalent beam along the slope); saves the design and the framing as parts and reads both back.",
     topics: ["structural", "wood", "roof framing", "rafter", "rafters", "common rafter", "ridge beam", "ridge board", "hip", "jack rafter", "birdsmouth", "seat cut", "heel", "pitch", "skylight", "cut list", "schedule", "trusses", "NDS", "residential", "struct.wood_roof_member"],
   },
+  { name: "residential-house-setup", title: "Frame a whole house from stated lumber",
+    builds: "A two-story house framed from the lumber and span limits you state. structural.proposeHouseFraming finds which way the joists run, the one interior wall they need, the ridge beam's posts and the bearing walls, and says why; applyHouseFraming stores what is complete; proposing again keeps what is framed. Sample sizes, not a design.",
+    topics: ["structural", "wood", "house", "setup", "whole house", "propose", "framing", "bearing wall", "joist direction", "girder", "residential"] },
+  { name: "residential-cross-gable-roof", title: "Cross gables, valleys and rafter ties",
+    builds: "Builds a 40 ft x 24 ft house with a wing whose gable roof crosses the main one, and frames the two roofs together with structural.frameRoof: valley rafters, jacks of both roofs, ridge beams on posts. Carries SAMPLE roof loads to the footings. Then a garage on a ridge board with rafter ties, collar ties and a small gable built over the main roof on valley plates, with the ties' force from structural.designRafterTies.",
+    topics: ["roof framing", "valley", "valley rafter", "cross gable", "intersecting roofs", "dormer", "overbuilt", "California framing", "rafter tie", "collar tie", "purlin", "ridge beam", "thrust", "structural.frameRoof", "structural.designRafterTies"] },
   {
     name: "residential-gravity-transfer",
     title: "Residential gravity load transfer: a two-story wood house from roof to footings",
@@ -1918,10 +1942,23 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["layout points", "point file", "total station", "robotic total station", "layout tool", "stakeout", "set out", "field layout", "northing easting", "site coordinates", "state plane", "grid intersections", "sleeves", "csv", "layout-points-csv", "survey basis", "documents.layoutPoints", "G-945"],
   },
   {
+    name: "similar-spaces",
+    title: "Rooms like this one",
+    fixture: "showcase",
+    builds: "Ranks the model's other rooms by how like office 219A they are on use, area, aspect, ceiling height, exterior wall length and doors, with weights the script chooses (G-965 on Showcase). Each match lists every property's closeness, names a property a room can't give as missing with the reason, and lists the wall types, part types and open questions it has that 219A hasn't.",
+    topics: ["similar rooms", "similar spaces", "rooms like this one", "find similar rooms", "precedent", "compare rooms", "room comparison", "same use", "like this room", "reuse what worked", "building.similarSpaces", "G-965"],
+  },
+  {
     name: "export-ifc",
     title: "Export the model as IFC 4.3",
     builds: "Write the saved model as one IFC 4.3 file, with what it holds and each kind of record it left out, and why, in metadata.skipped.",
     topics: ["ifc", "export ifc", "ifc 4.3", "ifc4x3", "openbim", "revit", "navisworks", "coordination", "skipped", "left out", "download"],
+  },
+  {
+    name: "fixture-symbols",
+    title: "Plumbing fixtures and lockers on a staff room plan",
+    builds: "Recognise a double sink, lavatory, WC, shower and floor drain from calibrated vectors. Connect five fixtures to a sanitary branch and report six lockers separately.",
+    topics: ["plumbing", "fixtures", "sink", "lockers", "furniture", "symbols", "pdf", "plan read", "ifc", "shower", "floor drain"],
   },
   {
     name: "ifc-connector-flow-units",
@@ -2143,6 +2180,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["wall symbol", "hidden receptacle", "overhead mask", "paper symbol", "wall-mounted symbol", "wall annotation", "missing outlet", "duct masking", "annotation visibility", "wall symbol under run"],
   },
   {
+    name: "sweep-wall-alignment",
+    title: "Find trim left behind when a wall moves",
+    builds: "Creates a wall and bound trim, then moves the wall. The named check reports the trim that no longer follows its wall.",
+    topics: ["wall sweep", "trim", "cornice", "stale", "wall alignment", "architecture.sweep_wall_alignment"],
+  },
+  {
     name: "layer-thickness-check",
     title: "Check wall, roof and slab layers against their thickness",
     builds: "Saves a 118 mm partition build-up and gives it to walls 118, 128 and 150 mm thick. The check flags only the 150 mm wall, because 128 mm is exactly at the 10 mm tolerance.",
@@ -2270,6 +2313,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Measures a 287 mm gap between two saved gutter pieces on Showcase A-106. Checks again with the break excluded. Makes no edits.",
     fixture: "showcase",
     topics: ["gutter coverage", "gutter gap", "roof eave", "roof drainage", "uncovered edge", "exclusions"],
+  },
+  {
+    name: "ifc-pipe-choices",
+    title: "Compare the IFC file material with the selected product for pipes on G-919",
+    builds: "Reads the pipes on Showcase G-919: two drains whose file said only \"Plastic\", which came in as the PVC DWV product the person chose, and a copper pipe drawn at its nominal size, which came in at its reviewed size. Lists each choice next to what the file said. Makes no edits.",
+    fixture: "showcase",
+    topics: ["ifc", "import", "imported", "pipe material", "plastic pipe", "unknown material", "pipe size", "nominal size", "chosen at import", "import choice", "review", "revit pipes", "file material", "selected product", "G-919"],
   },
   {
     name: "ifc-kept",

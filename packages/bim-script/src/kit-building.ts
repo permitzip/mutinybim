@@ -1,14 +1,15 @@
 import { moistAirInputKJPerKg } from "./moist-air-input";
-import { sectionalDoorCommands, sprinkleredDecision, type SprinkleredSpec } from "@permitzip/bim-pack-architecture";
+import { SWEEP_WALL_BINDING_KEY, encodeSweepWallBinding, sweepWallFrame, type SweepWallBinding, sectionalDoorCommands, sprinkleredDecision, type SprinkleredSpec } from "@permitzip/bim-pack-architecture";
 import { readSprinklered } from "./sprinklered";
 export type { SprinklerEvidenceState, SprinkleredReport, SprinkleredSpec } from "@permitzip/bim-pack-architecture";
 import { asRoof, roofHolesCommand, encodeRailingPath, INSULATION_THICKNESS, TRIM_PROFILE_SHAPES, trimProfileSection, type TrimProfileShape, RAFTER_INSULATION_KIND, RAILING_PATH_KEY, RAILING_PATH_MAX_POINTS, railingPathClosed, railingPathForDrawing, railingPlacementEnd, SWEEP_SECTION_MAX_LENGTH } from "@permitzip/bim-pack-architecture";
-import { isReadonlyArray, componentBaseMm, distanceToOutline, pointInOutline, segmentSpansInOutline, outlineCcw, readSlabEdgeThickenings, PARAM_TEXT_DEFAULT_MAX, SWEEP_PATH_MAX_POINTS, SWEEP_SECTION_MAX_CORNERS, signedPolygonArea, memberSectionOutline, elementPlacementOf, isBuildingStoryLevel, measuredPlanRings, polygonAreaAndCentroid, roundBore, storedComponentHeightMm, toBinding, withLineBase, withLineTop, type LineBase, type LinePlacement, type LineTop, withMovedLineEnd } from "@permitzip/bim-kernel";
+import { isReadonlyArray, componentBaseMm, distanceToOutline, pointInOutline, segmentSpansInOutline, outlineCcw, readSlabEdgeThickenings, PARAM_TEXT_DEFAULT_MAX, SWEEP_PATH_MAX_POINTS, SWEEP_SECTION_MAX_CORNERS, signedPolygonArea, memberSectionOutline, elementPlacementOf, isBuildingStoryLevel, measuredPlanRings, polygonAreaAndCentroid, roundBore, storedComponentHeightMm, toBinding, withLineBase, withLineTop, type LineBase, type LinePlacement, type LineTop, withMovedLineEnd, type SimilarSpaces } from "@permitzip/bim-kernel";
 import { storeyWallFacePartCopy } from "./storey-wall-face-part-copy";
 import { buttFooting as buttFootingImpl, unbuttFooting as unbuttFootingImpl, type ButtFootingResult, type ButtFootingSpec, type UnbuttFootingResult, type UnbuttFootingSpec } from "./kit-footing-butt";
 import { assignFoundationType as assignFoundationTypeImpl, duplicateFoundationType as duplicateFoundationTypeImpl, foundationType as foundationTypeImpl, previewFoundationTypes as previewFoundationTypesImpl, renameFoundationType as renameFoundationTypeImpl, type FoundationTypeSpec } from "./kit-foundation-types";
 import { placeWoodTrusses as placeWoodTrussesImpl, setWoodTrussData as setWoodTrussDataImpl, woodTruss as woodTrussImpl, woodTrussData as woodTrussDataImpl, type PlaceWoodTrussesSpec, type WoodTrussInfo, type WoodTrussRecord, type WoodTrussSpec } from "./kit-wood-truss";
 import type { WoodTrussData } from "@permitzip/bim-pack-structural";
+import { hollowMetalFrame as hollowMetalFrameImpl, type HollowMetalFrameInfo, type HollowMetalFrameSpec } from "./kit-hollow-metal";
 import { alignWall as alignWallImpl, type AlignWallSpec, stemWall as stemWallImpl, stemWallRun as stemWallRunImpl, setWallSupport as setWallSupportImpl, wallSupport as wallSupportImpl, type SetWallSupportSpec, type StemWallRunSpec, type StemWallSpec } from "./kit-stem-walls";
 import { fitWalls as fitWallsImpl, scanDeviation as scanDeviationImpl, scanLinks as scanLinksImpl, scanSlice as scanSliceImpl, type FitWallsSpec, type ScanDeviationReport, type ScanDeviationSpec, type ScanLinkRead, type ScanSlice, type WallCandidate } from "./kit-scan";
 import { joinFootings as joinFootingsImpl, type JoinFootingsResult, type JoinFootingsSpec } from "./kit-footing-join";
@@ -182,6 +183,8 @@ import { spaceUseCatalog, spaceUseRateTargets } from "@permitzip/bim-library";
 import { convert, measure, measureIn, qty, to as qtyIn, unitAllowed, type Measure, type UnitCode, type UnitFor } from "@permitzip/bim-units";
 import { placeAssetMembers, regenerateAssetMembers } from "./asset-basis-placement";
 import { ScriptRunError, type ScriptContext } from "./context";
+import { similarSpaces, type SimilarSpacesSpec } from "./kit-similar-spaces";
+export type { SimilarSpacesSpec } from "./kit-similar-spaces";
 import { chunkElementIds, editElementValues } from "./output";
 import { glazingMaterialValue } from "./kit-material-spec";
 import { reviewSpaceRegionEditCarry, spaceRegionEditBasis, type SpaceRegionEditBasis, type SpaceRegionEditCarry } from "./kit-space-edit-carry";
@@ -1826,7 +1829,7 @@ function placedPartIds(parts: SetPartHostSpec["parts"]): string[] {
 const SET_HOST_OPTIONS = knownOptionKeys<SetPartHostSpec>({ parts: true, onSlab: true, curb: true });
 const PLACE_OPTIONS = knownOptionKeys<PlaceSpec>({
   level: true, type: true, definition: true, at: true, height: true, rotationDeg: true, mark: true,
-  values: true, onSlab: true, curb: true, onWall: true, onPart: true, onPointComponent: true, mount: true, zone: true, id: true,
+  values: true, onSlab: true, curb: true, onWall: true, onPart: true, onPointComponent: true, mount: true, zone: true, discipline: true, id: true,
 });
 
 /** `equipment.setClass`: the parts (or the part type whose placed parts) take the class; null clears it. */
@@ -2389,6 +2392,14 @@ export const building = {
   /** Saves a changed copy of `woodTrussData(…).data`: the type and every placed truss are cut again. */
   setWoodTrussData(ctx: ScriptContext, id: string, data: WoodTrussData): WoodTrussInfo {
     return setWoodTrussDataImpl(ctx, id, data);
+  },
+  /**
+   * A pressed-steel door frame and its leaf, worked from the wall's thickness and the hand: the opening that swings, the
+   * same frame drawn apart, and each piece of steel flat with its holes and bend lines. Place them with `equipment.place`.
+   * Call it again with the same `id` to change every one placed. Sizes are typical, to check with the shop.
+   */
+  hollowMetalFrame(ctx: ScriptContext, spec: HollowMetalFrameSpec): HollowMetalFrameInfo {
+    return hollowMetalFrameImpl(ctx, spec);
   },
   /**
    * A concrete stem wall over a continuous footing: it runs along the footing, its base at the footing's top, `thickness`
@@ -2987,40 +2998,26 @@ export const building = {
     },
   ): string {
     assertKnownOptions(spec, SWEEP_ALONG_WALL_OPTIONS, "sweepAlongWall");
-    const wall = ctx.model.get(wallId);
-    if (!wall || wall.kind !== "wall") throw new ScriptRunError(`building.sweepAlongWall: ${wallId} is not a wall.`);
-    const view = onWorking(ctx, "building.sweepAlongWall", (model) => elementPlacementOf(model.elements, wall));
-    const placement = view?.placement;
-    if (!view?.levelKnown || placement?.kind !== "line") throw new ScriptRunError(`building.sweepAlongWall: ${wallId} isn't a straight wall on a level the script can read; bring levels into the script (reads.levels).`);
-    if (Math.abs(placement.startOffsetMm - placement.endOffsetMm) > 0.5) throw new ScriptRunError(`building.sweepAlongWall: ${wallId}'s base slopes; draw the sweep with building.sweep at the height you want.`);
-    const stated = (wall.values as Readonly<Record<string, unknown>> | undefined)?.["material.exterior_side"];
-    const side = spec.side === "exterior" ? stated : spec.side;
-    if (side !== "left" && side !== "right") {
-      throw new ScriptRunError(spec.side === "exterior"
-        ? `building.sweepAlongWall: ${wallId} doesn't say which face is exterior (material.exterior_side); pass side: "left" or "right" of its start → end.`
-        : `building.sweepAlongWall: side is "left", "right" or "exterior", not "${String(spec.side)}".`);
-    }
-    const dx = wall.end.x - wall.start.x;
-    const dy = wall.end.y - wall.start.y;
-    const len = Math.hypot(dx, dy);
-    if (len < 1) throw new ScriptRunError(`building.sweepAlongWall: ${wallId} has no length.`);
-    const ux = dx / len;
-    const uy = dy / len;
-    const sign = side === "left" ? 1 : -1;
-    const half = (wall.thickness / 2) * sign;
-    const ext = spec.extend !== undefined ? mm(spec.extend, "Sweep extension") : 0;
-    const at = (p: { x: number; y: number }, along: number) => ({ x: measure("length", p.x + ux * along - uy * half, "mm"), y: measure("length", p.y + uy * along + ux * half, "mm") });
-    const heightMm = spec.height !== undefined ? mm(spec.height, "Sweep height") : wall.height;
-    return building.sweep(ctx, {
-      level: placement.levelId,
-      points: [at(wall.start, -ext), at(wall.end, ext)],
-      section: spec.section,
-      side,
-      base: measure("length", placement.startOffsetMm + heightMm, "mm"),
+    const binding: SweepWallBinding = {
+      wallId, side: spec.side,
+      heightMm: spec.height === undefined ? null : mm(spec.height, "Sweep height"),
+      extendMm: spec.extend === undefined ? 0 : mm(spec.extend, "Sweep extension"),
+    };
+    const encoded = encodeSweepWallBinding(binding);
+    if (encoded.length > PARAM_TEXT_DEFAULT_MAX) throw new ScriptRunError("building.sweepAlongWall: the wall reference is too long to store.");
+    const frame = onWorking(ctx, "building.sweepAlongWall", (model) => sweepWallFrame(model.elements, binding));
+    if (frame.status !== "ready") throw new ScriptRunError(`building.sweepAlongWall: ${frame.reason}`);
+    const id = building.sweep(ctx, {
+      level: frame.levelId,
+      points: frame.points.map(p => ({ x: measure("length", p.x, "mm"), y: measure("length", p.y, "mm") })),
+      section: spec.section, side: frame.side, base: measure("length", frame.baseMm, "mm"),
       ...(spec.material ? { material: spec.material } : {}),
       ...(spec.mark ? { mark: spec.mark } : {}),
       ...(spec.id ? { id: spec.id } : {}),
     });
+    // Keep the placement instructions with the sweep so the check can compare them with the wall later.
+    ctx.edit({ type: "set_element_values", elementIds: [id], values: { [SWEEP_WALL_BINDING_KEY]: encoded } });
+    return id;
   },
   /**
    * A structural column grid line (`grid`, e.g. `1`, `A`) shown as a vertical 3D datum across every plan, RCP, and building section; returns its id.
@@ -4379,6 +4376,15 @@ export const building = {
     return opening(ctx, "window", spec, extra);
   },
   /**
+   * The model's other rooms ranked by how like one room they are, on the properties and weights you state:
+   * each match lists every property beside the query's with its closeness (0 to 1), names a property either room
+   * can't give as missing with the reason (it counts as no match), and lists the wall types, part types and open
+   * questions it has that the query hasn't. Needs reads: { all: true }. Saves nothing.
+   */
+  similarSpaces(ctx: ScriptContext, spec: SimilarSpacesSpec): SimilarSpaces {
+    return similarSpaces(ctx, spec);
+  },
+  /**
    * Joins schedule rows (a finish or door schedule read from a specification)
    * to rooms or spaces by number or openings by mark, and reconciles the counts both
    * ways: rows that name nothing, elements no row names, and repeated marks.
@@ -5406,6 +5412,8 @@ export interface PlaceSpec {
   readonly onPart?: string;
   /** Mount relative to the base of a native component with point placement. */
   readonly onPointComponent?: string;
+  /** Registered discipline for this instance. Omit to use the part category’s discipline. */
+  readonly discipline?: PlacePart["discipline"];
   readonly zone?: string;
   readonly id?: string;
 }
@@ -5576,6 +5584,7 @@ export const equipment = {
       ...(spec.mount ? { mount: spec.mount } : {}),
       ...(spec.values ? { values: spec.values } : {}),
       ...(host ? { host } : {}),
+      ...(spec.discipline !== undefined ? { discipline: spec.discipline } : {}),
       ...(spec.zone ? { zone: spec.zone } : {}),
     };
     ctx.edit(command);
