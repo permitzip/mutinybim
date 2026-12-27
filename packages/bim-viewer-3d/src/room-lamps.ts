@@ -79,6 +79,8 @@ const ROOM_SPAN_MAX_M = 30;
 const GIVEN_BACK = 0.07;
 /** However many lamps there are, a room gives back less than this. The exposure is fixed, where an eye would adapt. */
 const GIVEN_BACK_MOST = 2;
+/** How much of all tint goes from what is given back outdoors, where eyes aren't used to the lamps. */
+const PLAIN_OUTDOORS = 0.6;
 /** What a room gives back, as a share of all the light on its floor. */
 const OF_ALL = 0.25;
 
@@ -120,12 +122,17 @@ export class LampsNear {
     return out.multiplyScalar(1 / OF_ALL);
   }
 
-  /** The light the room gives back of them, written to `out`: each group lit as far as `levelOf` says, white ones as `seen` by eyes used to them. */
-  givenBack(levelOf: (group: number) => number, seen: Color, out: Color): Color {
+  /**
+   * The light the room gives back of them, written to `out`: each group lit as far as `levelOf` says, white ones as `seen`
+   * by eyes used to them. `outdoors` from 0 to 1: there it is nearer to grey, so warm lamps don't turn the ground orange.
+   */
+  givenBack(levelOf: (group: number) => number, seen: Color, outdoors: number, out: Color): Color {
     out.setRGB(0, 0, 0);
     for (const [i, { white, colored }] of this.groups.entries()) {
       out.add(this.scratch.copy(white).multiply(seen).add(colored).multiplyScalar(levelOf(i)));
     }
+    const grey = 0.2126 * out.r + 0.7152 * out.g + 0.0722 * out.b;
+    out.lerp(this.scratch.setRGB(grey, grey, grey), PLAIN_OUTDOORS * outdoors);
     return out.multiplyScalar(1 / (1 + Math.max(out.r, out.g, out.b) / GIVEN_BACK_MOST));
   }
 }

@@ -1082,6 +1082,12 @@ export class SceneLightingController {
     this.setLampLevels(this.lampLevels);
   }
 
+  /** How far the camera is in a room that its lamps light, 1 in the middle of it to 0 outdoors. */
+  private amongLamps(lit: ScenePresetConfig): number {
+    if (!lit.lightsRooms || !this.roomLamps || Number.isNaN(this.litFrom.x)) return 0;
+    return this.walking ? 1 - this.openSky : lit.indoors ? 1 : 0;
+  }
+
   /**
    * Find out which color of lamps eyes get used to where the camera is: the
    * white ones round it, less the more daylight there is, and none outdoors.
@@ -1089,7 +1095,7 @@ export class SceneLightingController {
   private seeLamps(): void {
     const { lit } = this;
     if (!lit) return;
-    const inside = !lit.lightsRooms || !this.roomLamps || Number.isNaN(this.litFrom.x) ? 0 : this.walking ? 1 - this.openSky : lit.indoors ? 1 : 0;
+    const inside = this.amongLamps(lit);
     const dark = DARK_KEEPS * Math.min(1, ((lit.eyesOpen ?? 1) - 1) / EYES_OPEN);
     const day = luminance(this.dayColor.setHex(lit.hemiSkyHex)) * lit.hemiIntensity + luminance(environmentLight(lit.mood).up) * lit.envIntensity;
     usedToLamps(this.lampsNear.whites(this.scratchColor), day, inside * (1 - dark), this.seenLamps);
@@ -1109,7 +1115,7 @@ export class SceneLightingController {
     const lamps = this.roomGivesBack && roomLamps && !Number.isNaN(this.litFrom.x);
     if (!lit?.lightsRooms || (!lamps && inside === 0)) return;
     roomColor.setRGB(0, 0, 0);
-    if (lamps) this.lampsNear.givenBack((group) => this.lampLevel(group), this.eyes.lamps, roomColor);
+    if (lamps) this.lampsNear.givenBack((group) => this.lampLevel(group), this.eyes.lamps, 1 - this.amongLamps(lit), roomColor);
     if (this.scene.fog && lit.fog) this.scene.fog.color.setHex(lit.fog.colorHex).add(this.scratchColor.copy(roomColor).multiplyScalar(HAZE));
     const { sky, ground } = this.daylight(lit, inside);
     this.fillLight.color.setHex(lit.fillColorHex);

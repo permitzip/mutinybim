@@ -175,7 +175,7 @@ export function constantsFor(set: HardwareSetEntry, detailing: DetailingEntry): 
   }
   if (id !== "MAG-1" && detailing.exitSwitchInput === "lock_power") return `${id} models the inside switch on a controller input, not in the lock's power`;
   const c = id === "STR-1" ? str1ConstantsFor(set, detailing) : id === "MAG-1" ? mag1ConstantsFor(set, detailing) : mortiseConstantsFor(id, set, detailing);
-  return typeof c === "string" ? c : { opening: id, constants: c as unknown as ModelConstants };
+  return typeof c === "string" ? c : { opening: id, constants: { ...c } };
 }
 
 const CACHE_LIMIT = 64;
@@ -198,7 +198,7 @@ export function modelVerdict(opening: OpeningId, c: ModelConstants): ModelVerdic
 
 /** STR-1 explored under `c`, every design.cfg property checked. */
 export function str1Verdict(c: Str1Constants): ModelVerdict {
-  return modelVerdict("STR-1", c as unknown as ModelConstants);
+  return modelVerdict("STR-1", { ...c });
 }
 
 /** A detailing filed under the set's key but spelled another way ("hw-1" for set "HW-1"): present, never attached. */

@@ -23,8 +23,9 @@ const lamp = (id: string, xMm: number, colorHex: number): SceneLightEmitter => (
 
 function place(emitters: readonly SceneLightEmitter[], cfg: ScenePresetConfig = EVENING) {
   const hemi = new THREE.HemisphereLight();
+  const scene = new THREE.Scene();
   const lamps = new THREE.Group();
-  const controller = new SceneLightingController({ toneMappingExposure: 1 } as THREE.WebGLRenderer, new THREE.Scene(), hemi, new THREE.DirectionalLight(), new THREE.DirectionalLight(), lamps, new THREE.Texture(), new THREE.Color(0xffffff));
+  const controller = new SceneLightingController({ toneMappingExposure: 1 } as THREE.WebGLRenderer, scene, hemi, new THREE.DirectionalLight(), new THREE.DirectionalLight(), lamps, new THREE.Texture(), new THREE.Color(0xffffff));
   controller.setEmitters(emitters, true, "standard");
   controller.applyCustomConfig(cfg, AS);
   const camera = new THREE.PerspectiveCamera(75, 1.6, 0.05, 500);
@@ -40,7 +41,7 @@ function place(emitters: readonly SceneLightEmitter[], cfg: ScenePresetConfig = 
     lamps.traverse((o) => { if (o instanceof THREE.SpotLight && o.name === "direct-emitter" && Math.abs(o.position.x - x) < 0.01) found = o; });
     return found!.color.clone().multiplyScalar(found!.intensity);
   };
-  return { hemi, lamps, controller, standAt, light };
+  return { hemi, scene, lamps, controller, standAt, light };
 }
 
 const tint = (c: THREE.Color) => c.r / c.b;
@@ -108,6 +109,25 @@ describe("where eyes don't get used to lamps", () => {
     walk.controller.setWalking(true);
     frame(walk, 0, 1);
     expect(tint(walk.light(0))).toBeCloseTo(tint(own(hex)), 5);
+  });
+
+  it("keeps the ground under a lamp outdoors, and the fog round it, as plain as they were", () => {
+    const [bare, outdoors] = [{ ...EVENING, hemiIntensity: 0, fog: { colorHex: 0x203040, density: 0.05 } }, { indoors: false }];
+    // Six tenths of the tint goes, whatever its color is.
+    const plain = (color: THREE.Color) => { const grey = luminance(color); return tint(color.clone().lerp(new THREE.Color().setRGB(grey, grey, grey), 0.6)); };
+    const view = place([lamp("a", 0, hex)], { ...bare, ...outdoors });
+    const walk = place([lamp("a", 0, hex)], bare);
+    walk.controller.setWalking(true);
+    for (const sky of [0, 0.5]) frame(walk, 0, sky);
+    // Out of the door, until eyes have let go of the room.
+    for (let i = 0; i < 1200; i++) frame(walk, 0, 1);
+    for (const { hemi, scene } of [view, walk]) {
+      expect(tint(hemi.groundColor)).toBeCloseTo(plain(own(hex)), 5);
+      const { fog } = scene;
+      if (!fog) throw new Error("no fog");
+      const added = fog.color.clone().sub(own(0x203040));
+      expect(tint(added)).toBeCloseTo(plain(own(hex)), 5);
+    }
   });
 
   it("leaves more of the tint the more daylight there is", () => {
