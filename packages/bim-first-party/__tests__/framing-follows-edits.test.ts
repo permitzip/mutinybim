@@ -113,3 +113,25 @@ it("knows what is drawn from a wall and from an opening in it", () => {
   expect(drawnFrom("door")).toContain("WF");
   expect(drawnFrom("wW-1")).toContain("FF");
 });
+
+it.each([100, 1000])("shares framing indexes across %i sets without mixing up their bodies", (count) => {
+  const wall = through.elements[WALL], framing = through.elements["WF"], door = through.elements["door"];
+  if (wall?.kind !== "wall" || framing?.kind !== "component" || door?.kind !== "opening") throw new Error("missing framing");
+  let visits = 0;
+  const elements = { ...through.elements };
+  for (let i = 1; i < count; i++) {
+    const host = `wall-${i}`, set = `frame-${i}`, opening = `opening-${i}`;
+    const dx = i * 10_000;
+    elements[host] = { ...wall, id: host as typeof wall.id, start: { ...wall.start, x: wall.start.x + dx }, end: { ...wall.end, x: wall.end.x + dx } };
+    elements[set] = { ...framing, id: set as typeof framing.id, values: { ...framing.values, get "struct.framing_wall_id"() { visits++; return host; } } };
+    elements[opening] = { ...door, offset: door.offset + 10, id: opening as typeof door.id, get hostId() { visits++; return host as typeof wall.id; } };
+  }
+  const engine = new LintEngine();
+  engine.build({ ...through, elements });
+  const sources = (id: string) => [...finish(engine.drawnFromSteps(new Set([id])))].filter(x => x === "WF" || x.startsWith("frame-"));
+  visits = 0;
+  expect(sources(WALL)).toEqual(["WF"]);
+  expect(visits).toBeLessThan(50 * count);
+  expect(sources("wE-1")).toEqual([]);
+  expect(sources(`opening-${count - 1}`)).toEqual([`frame-${count - 1}`]);
+});
