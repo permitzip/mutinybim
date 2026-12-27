@@ -15,7 +15,7 @@ import { INSET_MM, selectNth, type Face } from "./projection";
  *
  * Neighbouring triangles in one plane are first joined into one outline, so a
  * flat face prints as one fill with no seams. Faces in the same plane (a mat's
- * underside on the floor, two panels edge to edge) have no nearer one: the
+ * underside on the floor, two faces edge to edge) have no nearer one: the
  * smaller paints over the larger, then by owner id, so a drawing prints the
  * same every time.
  */
@@ -24,7 +24,7 @@ import { INSET_MM, selectNth, type Face } from "./projection";
 const SAME_DEPTH_MM = 1;
 /** How far neighbouring triangles may lie off one another's plane and still be one flat face (mm). */
 const FLAT_MM = 0.05;
-/** Overlaps thinner than this on paper can't be seen (mm). */
+/** Paper tolerance for the total overlap of two flats (mm). */
 const SEEN_MM = 0.05;
 /** Most cells along each side of the grid that finds faces wholly behind others. */
 const COVER_CELLS = 1024;
@@ -121,23 +121,18 @@ function clip(ring: Ring, gu: number, gv: number, gc: number): Pt[] {
   return out;
 }
 
-/** Whether convex rings overlap by no more than `gap`: some side of one has the whole other beyond it, or within `gap` of it. */
-function apart(x: Ring, y: Ring, gap: number): boolean {
-  return beyondASide(x, y, gap) || beyondASide(y, x, gap);
-}
-
-function beyondASide(ring: Ring, other: Ring, gap: number): boolean {
+/** A separating side rejects disjoint or just touching rings. A thin triangle
+ * can be part of a visible flat, so there is no per-ring paper tolerance. */
+function beyondASide(ring: Ring, other: Ring): boolean {
   let s = ring[ring.length - 1] as Pt;
   for (const e of ring) {
     const du = e.u - s.u;
     const dv = e.v - s.v;
-    const long = Math.sqrt(du * du + dv * dv);
     // A doubled corner makes a side with no direction, which nothing is beyond.
-    if (long < 1e-6) continue;
-    const limit = gap * long;
+    if (du === 0 && dv === 0) continue;
     let beyond = true;
     for (const q of other) {
-      if (du * (q.v - s.v) - dv * (q.u - s.u) > limit) {
+      if (du * (q.v - s.v) - dv * (q.u - s.u) > 0) {
         beyond = false;
         break;
       }
@@ -456,12 +451,13 @@ class Unpainted {
 }
 
 /** Whether `q` has to be painted before `p`: "tie" when they share a plane and `q` goes under, "crosses" when each is in front of the other somewhere. */
-function mustGoUnder(p: Flat, q: Flat, gap: number): "no" | "yes" | "tie" | "crosses" {
+function mustGoUnder(p: Flat, q: Flat, gap: number, charge: (count: number) => boolean): "no" | "yes" | "tie" | "crosses" {
   const [da, db, dc] = [p.a - q.a, p.b - q.b, p.c - q.c];
   // Nearly every pair is settled here: one face lies wholly on one side of the other's plane.
   if (!reaches(p.rings, da, db, dc) || !reaches(q.rings, da, db, dc)) return "no";
-  // What can be seen on paper, and for a face smaller than that, a share of the face.
-  const thin = Math.min(gap, 0.1 * Math.min(p.maxU - p.minU, p.maxV - p.minV, q.maxU - q.minU, q.maxV - q.minV));
+  // Charge all ring pairs before entering the nested loops, even pairs
+  // rejected by a separating side. Compare the accumulated area on paper.
+  if (!charge(p.rings.length * q.rings.length)) return "no";
   const visible = 4 * gap * gap;
   const least = Math.min(visible, 0.25 * p.area, 0.25 * q.area);
   let inFront = 0;
@@ -469,7 +465,7 @@ function mustGoUnder(p: Flat, q: Flat, gap: number): "no" | "yes" | "tie" | "cro
   let level = 0;
   for (const x of p.rings) {
     for (const y of q.rings) {
-      if (apart(x, y, thin)) continue;
+      if (beyondASide(x, y) || beyondASide(y, x)) continue;
       const both = overlapOf(x, y);
       if (both.length < 3) continue;
       let lo = Infinity;
@@ -557,6 +553,11 @@ export function paintOrder(faces: readonly Face[], scale: number, limits: PaintL
   let comparisons = 0;
   let cuts = 0;
   let limited = false;
+  const charge = (count: number) => {
+    comparisons += count;
+    if (comparisons + unpainted.read > mostComparisons) limited = true;
+    return !limited;
+  };
   let rank = flats.length;
   const steps: Step[] = [];
   /** What is left to start on, farthest last. */
@@ -576,7 +577,7 @@ export function paintOrder(faces: readonly Face[], scale: number, limits: PaintL
   };
   /** Cut `flat` by `plane`, if that is allowed and does anything. The caller has already left its step. */
   const pieceOut = (flat: Flat, plane: Plane, leave: () => void): boolean => {
-    comparisons++;
+    if (!charge(1)) return false;
     const pieces = cutAt(flat, plane, gap, () => rank++);
     if (!pieces) return false;
     if (cuts >= mostCuts) {
@@ -614,11 +615,8 @@ export function paintOrder(faces: readonly Face[], scale: number, limits: PaintL
       if (q.pieces) addNext(q.pieces);
       continue;
     }
-    if (++comparisons + unpainted.read > mostComparisons) {
-      limited = true;
-      break;
-    }
-    const under = mustGoUnder(p, q, gap);
+    if (!charge(1)) break;
+    const under = mustGoUnder(p, q, gap, charge);
     if (under === "no") continue;
     const at = q.state === "open" ? steps.findIndex((s) => s.flat === q) : -1;
     if (under === "crosses") {
