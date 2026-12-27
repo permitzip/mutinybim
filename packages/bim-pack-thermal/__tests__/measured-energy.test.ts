@@ -177,6 +177,16 @@ describe("the analytical estimate by fuel", () => {
 });
 
 describe("block options", () => {
+  it("preserves the calendar year when all twelve readings are missing", () => {
+    const series = elec({ months: year(() => null) });
+    const read = readMeasuredEnergyBlockOptions(measuredEnergyBlockOptions(series));
+    const cmp = compareMeasuredEnergy({ predicted: run(), measured: [read] });
+    expect(cmp.measuredYear).toBe(2026);
+    expect(cmp.skippedMonths).toHaveLength(12);
+    expect(cmp.months).toEqual([]);
+    expect(() => measuredEnergyBlockOptions(elec({ months: { "2025-01": null, "2026-02": 10 } }))).toThrow("one calendar year");
+  });
+
   it("round-trips a series through block options, leaving null months out", () => {
     const series: MeasuredSeries = {
       meter: { element: "gm-1" },

@@ -29,7 +29,7 @@ import {
  */
 
 export const MEASURED_ENERGY_SHEET_ID = "mech.measured_energy_comparison";
-const SERIES_KEYS = ["meter", "meterElement", "fuel", "unit", "scope", "source", "digest"] as const;
+const SERIES_KEYS = ["meter", "meterElement", "fuel", "unit", "scope", "source", "digest", "measuredYear"] as const;
 const MONTH_OPTION = /^(\d{4}-\d{2})(?: (source|digest))?$/;
 const BAR_WIDTH = 12;
 const NOT_COMPARED = "not compared";
@@ -71,6 +71,12 @@ export function readMeasuredEnergyBlockOptions(options: Readonly<Record<string, 
     const m = MONTH_OPTION.exec(key);
     if (m && m[2] !== undefined && o[m[1] as string] === undefined) throw new Error(`"${key}" has no reading: give "${m[1]}" too.`);
   }
+  if (o.measuredYear !== undefined) {
+    if (typeof o.measuredYear !== "string" || !/^\d{4}$/.test(o.measuredYear)) throw new Error("measuredYear must be a four-digit calendar year.");
+    if (Object.keys(months).some((month) => !month.startsWith(o.measuredYear + "-"))) throw new Error("Compare one calendar year at a time.");
+    // Keep an explicit missing month as the date anchor for a year without readings.
+    if (!Object.keys(months).length) months[`${o.measuredYear}-01`] = null;
+  }
   return {
     meter: element === undefined ? meterId : { element: meterId },
     fuel: measuredFuelOf("meter", o.fuel),
@@ -100,19 +106,26 @@ export function measuredEnergyBlockOptions(series: MeasuredSeries): Record<strin
     if (s.digest) out.digest = s.digest;
   }
   if (!series.months || typeof series.months !== "object") throw new Error("months is an object of \"YYYY-MM\" readings.");
+  let measuredYear: string | undefined;
+  let hasReading = false;
   for (const [month, reading] of Object.entries(series.months)) {
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new Error(`month "${month}" is not a calendar month; write it as YYYY-MM.`);
+    const year = month.slice(0, 4);
+    if (measuredYear !== undefined && measuredYear !== year) throw new Error("Compare one calendar year at a time.");
+    measuredYear = year;
     const value = reading !== null && typeof reading === "object" ? reading.value : reading;
     // A block holds only readings; a month with no reading is left out and printed as skipped.
     if (value === null || value === undefined) continue;
     if (typeof value !== "number" || !Number.isFinite(value)) throw new Error(`month ${month} must be a finite number or null.`);
     out[month] = value;
+    hasReading = true;
     if (reading !== null && typeof reading === "object" && reading.source !== undefined) {
       const s = readReadingSource(`month ${month}`, reading.source);
       out[`${month} source`] = s.ref;
       if (s.digest) out[`${month} digest`] = s.digest;
     }
   }
+  if (!hasReading && measuredYear) out.measuredYear = measuredYear;
   return out;
 }
 

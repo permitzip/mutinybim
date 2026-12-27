@@ -82,7 +82,7 @@ export function compareMeasured(ctx: ScriptContext, spec: CompareMeasuredSpec): 
   // A meter left out of a partial read is not a deleted meter.
   const slice = sliceOf(ctx);
   if (missing.length > 0 && slice && slice.complete !== true) {
-    throw new ScriptReadError(`${helper}: the script's reads don't include the meter element ${missing.map((id) => `"${id}"`).join(", ")}. Add ${missing.length === 1 ? "it" : "them"} to reads.elementIds and run the script again.`);
+    throw new ScriptReadError(`${helper}: the script's reads don't include the meter element ${missing.map((id) => `"${id}"`).join(", ")}. Add ${missing.length === 1 ? "it" : "them"} to reads.ids and run the script again.`);
   }
   return cmp;
 }
