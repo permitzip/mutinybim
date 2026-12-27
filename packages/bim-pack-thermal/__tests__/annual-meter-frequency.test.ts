@@ -284,6 +284,9 @@ describe("annual facility meters with more than one reporting frequency", () => 
       expect(restored.totalSiteKwh).toBe(1800);
       expect(restored.incompleteYear).toBeUndefined();
     }
+    // A missing steam cell leaves all twelve electricity readings intact.
+    expect(report("").endUses.electricityTotalKwh).toBe(1200);
+    expect(report("").warnings.join(" ")).toContain("DistrictHeatingSteam");
     expect(report("0").totalSiteKwh).toBe(1750);
     expect(report("0").incompleteYear).toBeUndefined();
   });
