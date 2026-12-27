@@ -1,4 +1,4 @@
-import { meshFileBodies, meshFileDigestsOf, type ModelState } from "@permitzip/bim-kernel";
+import { meshFileBodies, meshFileDigestsOf, modelEnvelopeSchema, type ModelState } from "@permitzip/bim-kernel";
 import { installFirstPartyAddOns } from "../index";
 import { createShowcaseDemoModel } from "./showcase";
 
@@ -16,6 +16,9 @@ export interface ShowcaseTemplate {
   readonly meshFiles: ReadonlyArray<readonly [digest: string, bytes: Uint8Array]>;
 }
 
+/** Whether a parsed copy has a model's envelope. The copy itself is returned, with its keys in the order they were built. */
+const isModel = (value: unknown): value is ModelState => modelEnvelopeSchema.safeParse(value).success;
+
 /**
  * A fresh, independent `createShowcaseDemoModel()` under `modelId`. The first
  * call builds the Showcase (several seconds, growing with every Showcase
@@ -28,7 +31,10 @@ export interface ShowcaseTemplate {
 export function copyOfShowcase(modelId = "showcase-demo"): ModelState {
   const text = showcaseTemplate();
   if (text === null) return createShowcaseDemoModel(modelId);
-  return { ...(JSON.parse(text) as Omit<ModelState, "modelId">), modelId };
+  const contents: unknown = JSON.parse(text);
+  const copy: unknown = typeof contents === "object" ? { ...contents, modelId } : contents;
+  if (!isModel(copy)) throw new Error("The Showcase template isn't a model. Build it again.");
+  return copy;
 }
 
 /** Build the Showcase that copies are made from, if this process hasn't yet, without making a copy. */
