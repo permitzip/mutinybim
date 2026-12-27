@@ -43,7 +43,8 @@ function readCache() {
 const cachedData = warming ? undefined : readCache();
 // On cachedDataRejected, Script has already compiled the source normally.
 // Node keeps a large Latin-1 string once, outside V8's heap, so the program's own text doesn't use up the script's memory cap. The build writes ASCII.
-const script = new Script(source.toString(isAscii(source) ? "latin1" : "utf8"), { filename: __filename, ...(cachedData && { cachedData }) });
+// Its name carries no folder: V8 keeps it in the cache, which is made in another folder than the one it runs from.
+const script = new Script(source.toString(isAscii(source) ? "latin1" : "utf8"), { filename: "script-child.cjs.bundle", ...(cachedData && { cachedData }) });
 if (process.argv.includes("--cache-status")) process.stderr.write(!cachedData ? "miss" : script.cachedDataRejected ? "rejected" : "hit");
 // The CommonJS wrapper emitted by buildScriptRunner, before reading stdin.
 type Initialize = (exports: unknown, require: NodeRequire, module: NodeModule, filename: string, dirname: string) => void;

@@ -12,9 +12,10 @@
  */
 import { build, type Plugin } from "esbuild";
 import { execFile, execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
+import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { dirname, join, resolve } from "node:path";
 import { OPT_IN_INVENTORY_FILE, checkOptInProbe, optInAddOnNames, optInPacksModule, optInProbeModule, type OptInAddOn, type OptInProbe } from "./opt-in";
@@ -148,6 +149,31 @@ function entrypoints(repoRoot: string) {
   };
 }
 
+const STAGING_PREFIX = ".script-runner-build-";
+
+function olderThan(path: string, ms: number): boolean {
+  const made = statSync(path, { throwIfNoEntry: false })?.mtimeMs;
+  return made !== undefined && Date.now() - made > ms;
+}
+
+/**
+ * Lets one build at a time move its files into `output`. The model server checks its opt-in list against
+ * the inventory there, so that file must come from the same build as the bundle. `publish` takes
+ * milliseconds and waits for nothing, so a lock 10 seconds old was left by a killed build.
+ */
+async function withPublishLock(output: string, publish: () => void): Promise<void> {
+  const lock = join(output, ".script-runner-publish");
+  while (mkdirSync(lock, { recursive: true }) === undefined) {
+    if (olderThan(lock, 10_000)) rmSync(lock, { recursive: true, force: true });
+    else await delay(20);
+  }
+  try {
+    publish();
+  } finally {
+    rmSync(lock, { recursive: true, force: true });
+  }
+}
+
 /** `repoRoot`: a source checkout holding `packages/`, or an installed workspace/package root (the kit resolves through its path map, else its node_modules links). */
 export async function buildScriptRunner(outDir: string, repoRoot = process.cwd(), options: BuildScriptRunnerOptions = {}): Promise<BuiltScriptRunner> {
   const entries = entrypoints(repoRoot);
@@ -161,17 +187,10 @@ export async function buildScriptRunner(outDir: string, repoRoot = process.cwd()
   const optInAddOns = await probeOptInAddOns(listed, childCommon, repoRoot);
   mkdirSync(outDir, { recursive: true });
   const output = realpathSync(outDir);
-  // Taking the staging directory exclusively also covers two paths to the same output.
-  // Never let --catalog or --warm-cache read another builder's intermediate program.
-  const dir = join(output, ".script-runner-build");
-  try {
-    mkdirSync(dir, { mode: 0o700 });
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "EEXIST") {
-      throw new Error(`A script runner build already owns ${dir}. Use a separate output directory for concurrent builds.`);
-    }
-    throw error;
-  }
+  // What killed builds left behind. No build goes an hour without writing a file.
+  for (const name of readdirSync(output)) if (name.startsWith(STAGING_PREFIX) && olderThan(join(output, name), 3_600_000)) rmSync(join(output, name), { recursive: true, force: true });
+  // Each build has its own staging directory, so --catalog and --warm-cache never read another builder's intermediate program.
+  const dir = mkdtempSync(join(output, STAGING_PREFIX));
   try {
     const runner = join(dir, SCRIPT_RUNNER_FILE);
     const child = join(dir, SCRIPT_CHILD_FILE);
@@ -209,10 +228,13 @@ export async function buildScriptRunner(outDir: string, repoRoot = process.cwd()
     writeFileSync(child + ".cache", Buffer.concat([await ask(SCRIPT_RUNNER_CAPS.memoryMb, "--warm-cache"), await ask(LOOKUP_MEMORY_MB, "--warm-cache", "--discovery")]));
     writeFileSync(inventory, `${JSON.stringify(optInAddOns, null, 2)}\n`);
     // Publish only complete files. The scripts and catalog change in a single
-    // rename. Readers ignore a cache whose key doesn't match that bundle.
-    for (const file of [SCRIPT_CHILD_FILE + ".bundle", SCRIPT_CHILD_FILE + ".cache", SCRIPT_CHILD_FILE, OPT_IN_INVENTORY_FILE, SCRIPT_RUNNER_FILE]) {
-      renameSync(join(dir, file), join(output, file));
-    }
+    // rename. Readers ignore a cache whose key doesn't match that bundle. The loader
+    // goes first: a new one refuses an old bundle, but an old one could misread a new bundle.
+    await withPublishLock(output, () => {
+      for (const file of [SCRIPT_CHILD_FILE, SCRIPT_CHILD_FILE + ".bundle", SCRIPT_CHILD_FILE + ".cache", OPT_IN_INVENTORY_FILE, SCRIPT_RUNNER_FILE]) {
+        renameSync(join(dir, file), join(output, file));
+      }
+    });
     return { runner: join(output, SCRIPT_RUNNER_FILE), child: join(output, SCRIPT_CHILD_FILE), inventory: join(output, OPT_IN_INVENTORY_FILE), optInAddOns };
   } finally {
     rmSync(dir, { recursive: true, force: true });

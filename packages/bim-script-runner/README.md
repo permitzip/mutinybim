@@ -204,8 +204,8 @@ kit, the kernel or an add-on, rebuild the image before you trust its result.
 
 ### Rebuilding a runner
 
-Use a separate output directory for each concurrent build. The builder takes exclusive use of
-`.script-runner-build` inside the resolved output directory while compiling. It publishes the
-scripts and their lookup catalog as one complete bundle. A failed compilation leaves the previous
-bundle in place. If a process was killed, confirm it has stopped before removing its staging
-directory. Deploy the full directory after the build returns successfully.
+You can build into a folder that is in use, even with two builds at once. Each build works in its own
+`.script-runner-build-…` folder inside the output folder and then moves all its files into place, one
+build at a time. The last build to finish wins, and its scripts, lookup catalog and add-on list belong
+together. A failed build leaves the files that were there. The next build deletes what a killed one
+left once it is an hour old. Deploy the full folder after the build returns successfully.

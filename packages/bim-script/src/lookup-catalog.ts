@@ -133,9 +133,9 @@ function isPack(value: unknown): value is Pack {
   return typeof value === "object" && value !== null && "manifest" in value && "contributions" in value && Array.isArray(value.contributions);
 }
 
-/** The reference's facts, read back from a catalog. */
 export type StoredReferenceSource = ReferenceSource<StoredSchema, StoredCommand>;
 
+/** The reference's facts, read back from a catalog. */
 export function catalogSource(catalog: LookupCatalog): StoredReferenceSource {
   return {
     ...catalog,
