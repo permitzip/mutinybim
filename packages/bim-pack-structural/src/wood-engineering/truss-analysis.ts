@@ -220,6 +220,12 @@ export const WOOD_TRUSS_ANALYSIS_CALC = defineCalc({
   id: WOOD_TRUSS_ANALYSIS_CALC_ID, version: WOOD_TRUSS_ANALYSIS_VERSION, domain: "struct",
   title: "Wood truss forces, lumber and reactions (NDS 2018 or 2024)",
   summary: "A plane wood truss under load sets you state: force along every member, bending in the chords, the lumber checked through struct.wood_beam_column, and reactions by load case with sideways force and uplift. Plates are compared only with the plate maker's values you state. Without them the truss is incomplete, never a pass.",
-  codeFamily: null, needsModel: false, input: woodTrussAnalysisInputSchema, example: WOOD_TRUSS_ANALYSIS_EXAMPLE,
+  codeFamily: null, needsModel: false, input: woodTrussAnalysisInputSchema, example: {
+    ...WOOD_TRUSS_ANALYSIS_EXAMPLE,
+    // Only the catalogue demonstration supplies this sample schedule. Real runs need a project source.
+    plates: WOOD_TRUSS_ANALYSIS_EXAMPLE.members.flatMap((m) => m.joints.map((joint) => ({
+      joint, member: m.id, capacity_lb: 3000, source: "Synthetic plate schedule for the T1 worked example only",
+    }))),
+  },
   run: (input) => runWoodTrussAnalysis(input),
 });
