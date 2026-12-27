@@ -62,6 +62,9 @@ export function isStarterKind(value: string): value is StarterKind {
   return Object.hasOwn(STARTERS, value);
 }
 
+/** A "Start from" choice naming one of the person's own templates: this, then its model id. */
+export const TEMPLATE_START = "template:";
+
 export function starterModel(modelId: string, kind: StarterKind): ModelState {
   if (!isStarterKind(kind)) throw new Error("[mutinybim-web] that model starter is not registered");
   return STARTERS[kind].build(modelId);

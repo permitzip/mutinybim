@@ -618,6 +618,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["sheets", "title block", "long project name", "text fit", "wrap", "shrink", "overflow", "print proof", "drawing area", "viewport overhang", "issuable"],
   },
   {
+    name: "sheet-matching-set",
+    title: "Add a sheet that matches the set",
+    builds: "One sheet with the title block most of the model's sheets already print with, or the built-in ARCH D when there are none.",
+    topics: ["documents.titleBlocksInUse", "sheets", "title block", "office template", "firm standard", "match the set"],
+  },
+  {
     name: "sheet-guides",
     title: "Use a four-column title block grid",
     builds: "Places a two-column note using nonprinting alignment guides.",
@@ -1362,7 +1368,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     name: "civil-swept-terrain",
     title: "Truck terrain on C-107 and C-108",
     fixture: "showcase",
-    builds: "Reads seven SU-30 paths, compares default and requested 5 ft terrain sampling across a trench, and checks a custom yard truck on ramp B. Reports first conflicts for grade, cross slope, crest and overhangs.",
+    builds: "Reads nine SU-30 paths, compares default and requested 5 ft sampling over a trench, and checks a custom yard truck on ramp B. Reports grade and clearance conflicts alongside missing ground.",
     topics: ["civil.sweptPath", "vehicle swept path", "ramp grade", "terrain", "C-107", "C-108", "custom vehicle"],
   },
   {
@@ -2346,10 +2352,22 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["line of sight", "sightline", "sight line", "visibility", "screening", "rooftop equipment", "rooftop unit", "parapet", "screen wall", "hidden from the street", "viewpoint", "eye level", "eye height", "zoning", "planning review", "exhaust discharge", "sightline section", "perspective view"],
   },
   {
+    name: "scan-to-walls",
+    title: "Scan to walls",
+    builds: "Six walls fitted to the Showcase's synthetic room scan, a linked point cloud cut at 1.2 m: the four outer walls and the two halves of a partition split by its door, each with its deviation from the scan against a 10 mm tolerance.",
+    topics: ["point cloud", "scan to model", "fit walls", "deviation", "LAS", "existing conditions", "renovation"],
+  },
+  {
     name: "roof-opening",
     title: "Typed roof with a courtyard and a curb opening",
     builds: "Draws a sloping roof with a courtyard through it, cuts an opening for a rooftop curb with building.roofOpening, and changes the roof's assembly from R1 to R2. Both openings stay.",
     topics: ["roof opening", "roof holes", "roof penetration", "duct through roof", "pipe through roof", "curb through roof", "skylight", "roof hatch", "gable roof", "sloped roof", "cut roof", "roof type", "assembly", "courtyard", "retype a roof", "architecture", "building.roofOpening", "building.roofType", "building.setType"],
+  },
+  {
+    name: "skylight-energy",
+    title: "Skylight, hatch, duct and empty roof opening in the energy model",
+    builds: "A room under a flat roof with four openings, read back as the energy model reads them (building.spaceBoundaries): a skylight whose type states an SHGC is glass, a hatch that states only a U-value is opaque, and an opening with an exhaust duct or nothing in it counts as roof. Lists the envelope schedule's roof and skylight rows (mechanical.envelopeSchedule).",
+    topics: ["skylight", "SHGC", "solar heat gain", "U-value", "roof hatch", "roof opening", "energy model", "EnergyPlus", "cooling load", "envelope", "duct through roof", "net roof area", "building.spaceBoundaries", "building.roofOpening", "mechanical.envelopeSchedule"],
   },
   {
     name: "roof-drains",
