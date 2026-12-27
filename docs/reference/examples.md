@@ -119,7 +119,7 @@ export default defineScript({
 
 ## Czech, Polish and Hungarian text on a sheet
 
-Three small rooms named in Czech, Polish and Hungarian on a plan, and a note below it on sheet G-920. The names and the note keep every letter in the printed PDF.
+Three small rooms named in Czech, Polish and Hungarian on a plan, and a note below it on sheet G-981. The names and the note keep every letter in the printed PDF.
 
 Run it: `npm run example -- central-european-letters`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/central-european-letters.ts`](../../packages/bim-script/examples/central-european-letters.ts).
 
@@ -131,7 +131,7 @@ Run it: `npm run example -- central-european-letters`, or paste it to an assista
  * prints too.
  *
  * Run it on the demo with `npm run example -- central-european-letters --showcase`,
- * then print sheet G-920.
+ * then print sheet G-981.
  */
 import { building, defineScript, documents, units } from "@permitzip/bim-script";
 
@@ -157,12 +157,12 @@ export default defineScript({
     });
 
     const plan = documents.planView(ctx, { level, name: "Room names", scale: 50, discipline: "architecture", crop: { from: at(-1, -1), to: at(13, 4) } });
-    const sheet = documents.sheet(ctx, { number: "G-920", name: "Central European letters" });
+    const sheet = documents.sheet(ctx, { number: "G-981", name: "Central European letters" });
     documents.place(ctx, sheet, plan, { x: units.mm(300), y: units.mm(300) });
     ctx.edit({ type: "create_text_note", ownerId: sheet, itemId: "letters-note", at: { x: 160, y: 380 }, width: 160, paragraphs: [{ runs: [{ text: NOTE }] }] });
 
-    ctx.report("Text to find on the print", { sheet: "G-920", rooms: ROOMS, note: NOTE });
-    ctx.label("Three rooms and a note in Czech, Polish and Hungarian on sheet G-920");
+    ctx.report("Text to find on the print", { sheet: "G-981", rooms: ROOMS, note: NOTE });
+    ctx.label("Three rooms and a note in Czech, Polish and Hungarian on sheet G-981");
   },
 });
 ```
@@ -22831,7 +22831,7 @@ export default defineScript({
   kind: "layout",
   // The load path reads every level, member, deck, footing (a component) and equipment part, and the types
   // (element_type, part_type) members take their section, E and weight from.
-  reads: { levels: true, kinds: ["level", "beam", "column", "slab", "component", "part", "part_type", "element_type"] },
+  reads: { levels: true, kinds: ["level", "beam", "column", "slab", "component", "part", "part_type", "element_type", "organization"] },
   parameters: { showcase: { type: "boolean", label: "Read the Showcase frame (S-301) instead of building a bay", default: false } },
   run(ctx, { showcase }) {
     ctx.note({ publicNote: showcase ? "Read the gravity load path of the existing frame. Nothing changes." : "Build a sample office bay to trace the floor load through its beams and columns to the footings." });
@@ -24284,7 +24284,7 @@ const inches = (mm: number | undefined) => (mm === undefined ? null : Math.round
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["level", "beam", "column", "slab", "component", "part", "part_type", "element_type"] },
+  reads: { levels: true, kinds: ["level", "beam", "column", "slab", "component", "part", "part_type", "element_type", "organization"] },
   run(ctx) {
     const named = (name: string) => ctx.model.levels().find((l) => l.kind === "level" && l.name === name)?.id;
     const l1 = named("Level 1") ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
@@ -36975,6 +36975,61 @@ export default defineScript({
     }
     ctx.report("Room bodies", bodies.map((b) => ({ room: b.roomId, floorOffsetMm: b.floorOffsetMm, heightMm: b.heightMm })));
     ctx.report("Rooms below their level", bodies.filter((b) => b.floorOffsetMm < 0).map((b) => b.roomId));
+  },
+});
+```
+
+## Work out paint volume and containers from measured areas
+
+Works out a wall paint for two rooms, 100 m² in two coats at 10 m² a litre with 10 % waste, as 22 L in five 5 L containers, and a primer in square feet and US gallons with no container size. Coverage and waste are example inputs. Makes no edits.
+
+Run it: `npm run example -- coating-quantities`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/coating-quantities.ts`](../../packages/bim-script/examples/coating-quantities.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- coating-quantities
+ * Coverage, waste and container size below are example inputs. Take the real ones from the product's data sheet.
+ * Give measured net areas, before waste: this adds the waste, so an area that already has it would count it twice.
+ */
+import { cost, defineScript, units } from "@permitzip/bim-script";
+
+const m2 = (value: number) => units.of("area", value, "m2");
+const litres = (value: number) => units.of("volume", value, "L");
+const percent = (value: number) => units.of("ratio", value, "%");
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const quantities = cost.coatingQuantities([
+      {
+        product: "Wall paint, eggshell",
+        areas: [{ label: "101", area: m2(62) }, { label: "102", area: m2(38) }],
+        coats: 2,
+        coverage: { area: m2(10), volume: litres(1) },
+        waste: percent(10),
+        containerVolume: litres(5),
+      },
+      {
+        // US units: one coat, 350 sq ft a gallon, and no container size, so none are counted.
+        product: "Primer",
+        areas: [{ label: "102", area: units.of("area", 409, "ft2") }],
+        coats: 1,
+        coverage: { area: units.of("area", 350, "ft2"), volume: units.of("volume", 1, "gal") },
+        waste: percent(5),
+      },
+    ]);
+    for (const q of quantities) {
+      const unit = q.input.product === "Primer" ? "gal" : "L";
+      const volume = (m: typeof q.requiredVolume) => Number(units.in_(m, unit).toFixed(3));
+      ctx.report(`${q.input.product}, ${unit}`, {
+        applied: volume(q.appliedVolume), waste: volume(q.wasteVolume), required: volume(q.requiredVolume),
+        byArea: q.areas.map((a) => ({ where: a.label, required: volume(a.requiredVolume) })),
+        ...(q.containers ? { containers: q.containers.count, purchase: volume(q.containers.purchaseVolume), leftover: volume(q.containers.leftoverVolume) } : {}),
+      });
+    }
   },
 });
 ```

@@ -11618,6 +11618,32 @@ export interface PinnedCurrencyRate {
 export interface PinnedCurrencyView {
   readonly approvedNative: Money; readonly converted: Money; readonly fx: PinnedCurrencyRate; readonly viewDigest: string;
 }
+/** One product for cost.coatingQuantities. No field but containerVolume has a default. */
+export interface CoatingProduct {
+  readonly product: string;
+  /** Measured areas before waste, each with a label such as a room number. */
+  readonly areas: readonly { readonly label: string; readonly area: Measure }[];
+  /** A whole number, 1 or more. */
+  readonly coats: number;
+  /** One coat of this volume covers this area. */
+  readonly coverage: { readonly area: Measure; readonly volume: Measure };
+  /** A ratio, such as units.of("ratio", 10, "%"). 0 for none. */
+  readonly waste: Measure;
+  readonly containerVolume?: Measure;
+}
+export interface CoatingVolumes {
+  readonly area: Measure;
+  readonly appliedVolume: Measure;
+  readonly wasteVolume: Measure;
+  /** Applied plus waste, not rounded. */
+  readonly requiredVolume: Measure;
+}
+export interface CoatingQuantity extends CoatingVolumes {
+  readonly input: CoatingProduct;
+  readonly areas: readonly (CoatingVolumes & { readonly label: string })[];
+  /** Rounded up once for the product. Absent without a containerVolume. */
+  readonly containers?: { readonly count: number; readonly purchaseVolume: Measure; readonly leftoverVolume: Measure };
+}
 export interface CurrencyEvidenceReceipt {
   readonly schema: "mutiny-currency-evidence/v1"; readonly scenario: string; readonly asOf: string;
   readonly rounding: "half-away-from-zero" | "half-even";

@@ -135,7 +135,7 @@ export function playShown(model: ModelState, views: readonly PlayView[], kept: K
   for (const { view, look, crop } of views) {
     if (drawings.has(look)) continue;
     let known = kept.get(crop);
-    if (!known) kept.set(crop, (known = new Map()));
+    if (!known) kept.set(crop, (known = new Map<string, boolean>()));
     drawings.set(look, drawingOf(model, view, known));
   }
   const each = [...drawings.values()];
