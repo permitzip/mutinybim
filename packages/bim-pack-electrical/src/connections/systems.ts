@@ -143,9 +143,15 @@ function phasesOf(v: number | null): 1 | 3 | null {
 /** "120/208Y 3PH 4W", "277/480 V 1Ø 3W", "480V 3PH 3W" written in a voltage-system parameter. */
 export function parseVoltageSystem(text: string): VoltageSystem | null {
   const t = text.toUpperCase();
-  const volts = [...t.matchAll(/\d{3}/g)].map((m) => Number(m[0]));
-  const ll = volts.length > 0 ? Math.max(...volts) : null;
-  if (ll === null) return null;
+  // A partial number can fall into a supported band (12470 → 124 → 120).
+  // Reject grouped voltages and kV labels before reading whole volt tokens.
+  if (/\d[.,\s]\d{3}|KV\b/.test(t)) return null;
+  let ll = 0;
+  for (const [token] of t.matchAll(/\d{3,}/g)) {
+    if (token.length > 3) return null;
+    ll = Math.max(ll, Number(token));
+  }
+  if (!ll) return null;
   const phases = /(^|[^0-9])1\s*(PH|Ø|PHASE)/.test(t) ? 1 : /(^|[^0-9])3\s*(PH|Ø|PHASE)|Y/.test(t) ? 3 : null;
   const wires = /([234])\s*W/.exec(t)?.[1];
   if (phases === null) return null;
@@ -229,7 +235,8 @@ export function distributionOf(elements: Elements, part: PartInstance): Distribu
   if (!type || type.definition.category !== "electrical_equipment") return null;
   const kva = ratingKva(type, part);
   const kind = kindOf(type, kva);
-  const phases = phasesOf(num(type, part, "phases"));
+  const phaseCount = num(type, part, "phases");
+  const phases = phasesOf(phaseCount);
   const wires = num(type, part, "wires") ?? undefined;
   const connectors = resolveConnectors(type.definition, part.values);
   const input = kind === "generator" ? null : inputConnector(connectors);
@@ -260,7 +267,16 @@ export function distributionOf(elements: Elements, part: PartInstance): Distribu
   }
   const text = str(type, part, "voltage_system");
   const v = num(type, part, "voltage");
-  const system = text ? parseVoltageSystem(text) : v !== null && phases !== null ? voltageSystemFrom(v, phases, wires) : null;
+  // Only an explicit system enables a 4160 V distribution bus. A numeric
+  // nameplate by itself does not authorize links, loads or circuit sizing.
+  let system: VoltageSystem | null;
+  if (text && /^4160(?:\s*V)?\s*3[- ]?(?:P|PH(?:ASE)?|Ø)\s*3[- ]?W(?:IRE)?$/i.test(text)) {
+    if (!hasPositions(kind) || (v ?? 4160) !== 4160 || (phaseCount ?? 3) !== 3 || (wires ?? 3) !== 3) return null;
+    system = { lineToLine: 4160, lineToNeutral: null, phases: 3, wires: 3 };
+  } else {
+    if (v !== null && v > 1000) return null;
+    system = text ? parseVoltageSystem(text) : v !== null && phases !== null ? voltageSystemFrom(v, phases, wires) : null;
+  }
   if (!system) return null;
   if (!hasPositions(kind)) {
     if (kind === "disconnect") {
