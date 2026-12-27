@@ -36,6 +36,12 @@ function play<K extends Kernel>(
   }];
 }
 
+/** A curved wall's path with only the points and bends that draw it, piece by piece. */
+function curveOnly(placement: KindOf<"wall">["placement"]): Partial<KindOf<"wall">> {
+  if (placement?.kind !== "path") return {};
+  return { placement: { ...placement, segments: placement.segments.map((s) => (s.kind === "arc" ? { kind: s.kind, to: s.to, bulge: s.bulge } : { kind: s.kind, to: s.to })) } };
+}
+
 /** How the view looks. What it hides one by one is gone through (`playView`). */
 const VIEW_LOOK: readonly (keyof ViewProps)[] = ["projection", "visualStyle", "detailLevel", "phaseId", "phaseFilterId", "groupDisplay", "hiddenCategories", "categoryOverrides"];
 /** Where a walk starts and what there is to play in it. Never what it is called, or whose view it is. A game goes word by word (`playGame`). */
@@ -141,7 +147,7 @@ const RUN = ["domain", "systemId", "levelId", "insulation"] as const;
 export const KERNEL_PLAY: Readonly<Partial<Record<Kernel, KindPlayFace | false>>> = {
   ...Object.fromEntries([
     play("level", ["elevationMm", "buildingStory"], { shape: (level) => ({ name: level.id }) }),
-    play("wall", ["start", "end", "thickness", "height", "endAttachments", "bodyProfile", "placement"], { shape: (wall) => ({ wallType: wordsOnly(wall.wallType, WALL_WORDS) || "Wall" }) }),
+    play("wall", ["start", "end", "thickness", "height", "endAttachments", "bodyProfile", "placement"], { shape: (wall) => ({ wallType: wordsOnly(wall.wallType, WALL_WORDS) || "Wall", ...curveOnly(wall.placement) }) }),
     play("slab", ["outline", "thickness", "edgeThickenings", "placement"]),
     play("column", ["material", "position", "size", "height", "sectionOutline", "sectionHole", "placement"]),
     play("beam", ["start", "end", "widthMm", "depthMm", "sectionOutline", "sectionHole", "placement"], { shape: (beam) => ({ sectionName: beam.sectionName ? SECTION_NAME.exec(beam.sectionName)?.[0] ?? "" : "" }) }),

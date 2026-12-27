@@ -246,7 +246,7 @@ export function acceptBack(input: AcceptBackInput): AcceptBackResult {
   // A chosen write needs any new catalog record it names. Existing records can be edited separately.
   if (dependencyRecords.size && merge.writes.length) {
     for (const w of merge.writes) dependencyRecords.set(w.elementId, w.record);
-    const needs = withModelStatePacks(target.head, () => mergeDependencies(dependencyRecords, { targetOf: targetAt, connectionsOf: () => [] }));
+    const needs = withModelStatePacks(target.head, () => mergeDependencies(dependencyRecords, { targetOf: targetAt, targetSettings: target.head.settings, connectionsOf: () => [] }));
     for (const w of merge.writes) {
       const missing = needs.get(w.elementId)?.find((id) => !chosen.has(id));
       if (missing) throw new LineageError(`${w.elementId} needs ${missing}. Select both records and try again.`);

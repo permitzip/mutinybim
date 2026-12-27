@@ -17,6 +17,7 @@ import { MEMBER_CATALOG_CLASS, memberCatalogParameters } from "./wood-products/m
 import { WALL_BRACING_CLASS, wallBracingParameters } from "./wall-bracing/wall-bracing-settings";
 import { FIRE_BLOCKING_CLASS, fireBlockingParameters } from "./fire-blocking/fire-blocking-settings";
 import { CFS_WALL_CLASS, cfsWallParameters } from "./cfs/cfs-wall-settings";
+import { foundationParameters } from "./foundation-layout/foundation-parameters";
 import { MASONRY_WALL_CLASS, masonryWallParameters } from "./masonry/masonry-wall-settings";
 import { LATERAL_SYSTEM_CLASS, lateralSystemParameters } from "./lateral/lateral-settings";
 
@@ -199,6 +200,7 @@ export const STRUCT_PARAMETER_SET: PackParameterSet = {
     ...wallBracingParameters(),
     ...cfsWallParameters(),
     ...masonryWallParameters(),
+    ...foundationParameters(),
     { key: "struct.footing_thickness_mm", label: "Footing thickness", classes: ["struct.footing"], valueType: "quantity", kind: "length", unit: "mm", group: "Structural", description: "Thickness of a concrete footing below its top of footing elevation (a pad footing without one is 18 in.).", ifc: { pset: "MutinyBIM_Structural", property: "FootingThickness" } },
     ...padDesignParameters(),
     { key: FOOTING_OUTLINE_KEY, label: "Footing outline", classes: ["struct.footing"], valueType: "text", maxLength: OUTLINE_MAX_VERTICES * 40, group: "Structural", description: "A footing's own polygon footprint as compact JSON: a list of [x, y] corners in mm in the footing's frame (relative to its position, before its rotation), a simple polygon, concave allowed. Absent: the footing is its width by depth rectangle. Set by building.footing's outline and building.joinFootings. A footing drawn with an outline has the outline's bounding box as its size; a joined footing's size field keeps the survivor's original rectangle, and every reader (plan, 3D, schedule, takeoff, IFC, load path) takes the extent from the outline instead.", ifc: { pset: "MutinyBIM_Structural", property: "FootingOutline" } },
