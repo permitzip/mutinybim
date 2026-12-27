@@ -50,7 +50,8 @@ export interface BranchMergeIntoHost {
     readonly source: BranchRef;
     readonly actor: Actor;
     readonly plan: BranchMergeIntoPlan;
-    readonly sourceRevision: number;
+    /** Partial landings leave the whole-branch merge base at its previous revision. */
+    readonly sourceRevision?: number;
     readonly targetHead: number;
     readonly label: string;
     /** Ask this in the target's commit queue, just before the write. A reason means nothing is written. */
@@ -66,6 +67,7 @@ export interface ComputeBranchMergeIntoInput {
   readonly sourceLine: BranchLine;
   readonly targetLine: BranchLine;
   readonly resolutions?: readonly MergeIntoResolutionInput[];
+  readonly includeIds?: readonly ElementId[];
 }
 
 export interface ComputedBranchMergeInto {
@@ -126,6 +128,7 @@ export async function computeBranchMergeInto(input: ComputeBranchMergeIntoInput)
     target: (id) => targetModel.elements[id] ?? null,
     source: (id) => sourceModel.elements[id] ?? null,
     changedOnSource: onSource,
+    ...(input.includeIds !== undefined ? { includeIds: input.includeIds } : {}),
     changedOnTarget: onTarget,
     reviewReverts,
     ...(reviewReverts ? { targetSettingsTouched: new Set(targetChanges.flatMap(cs =>

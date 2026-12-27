@@ -234,23 +234,33 @@ export function mergeDependencies(records: ReadonlyMap<ElementId, BimElement | n
   }
   if (ctx.targetOf) {
     placementDependencies(records, ctx.targetOf, add);
-    catalogRemovalDependencies(records, ctx.targetOf, add);
+    catalogDependencies(records, ctx.targetOf, add);
   }
   return new Map([...deps].map(([id, on]) => [id, [...on]]));
 }
 
-/** A removed catalog record waits for the changes that stop naming it (a load's connection type, a door's hardware set). */
-function catalogRemovalDependencies(records: ReadonlyMap<ElementId, BimElement | null>, targetOf: (id: ElementId) => BimElement | null | undefined, add: (from: ElementId, to: ElementId) => void): void {
-  const removed = [...records].flatMap(([id, written]) => {
-    const target = liveOrNull(written) ? null : liveOrNull(targetOf(id));
-    return target?.kind === "service_catalog" ? [target] : [];
-  });
-  if (removed.length === 0) return;
-  const before: Record<string, BimElement> = {};
-  for (const id of records.keys()) {
+/** Follow the catalog row's own name matching in both directions. A use needs its new
+ * record first. A removal needs the changes that release the old name first. */
+function catalogDependencies(records: ReadonlyMap<ElementId, BimElement | null>, targetOf: (id: ElementId) => BimElement | null | undefined, add: (from: ElementId, to: ElementId) => void): void {
+  const added: BimElement[] = [];
+  const removed: BimElement[] = [];
+  for (const [id, written] of records) {
+    const next = liveOrNull(written);
+    if (next && next.kind !== "service_catalog") continue;
     const target = liveOrNull(targetOf(id));
-    if (target) before[id] = target;
+    if (next && !target) added.push(next);
+    if (!next && target?.kind === "service_catalog") removed.push(target);
   }
+  if (!added.length && !removed.length) return;
+  const before: Record<string, BimElement> = {};
+  const after: Record<string, BimElement> = {};
+  for (const [id, written] of records) {
+    const target = removed.length ? liveOrNull(targetOf(id)) : null;
+    if (target) before[id] = target;
+    const next = added.length ? liveOrNull(written) : null;
+    if (next) after[id] = next;
+  }
+  for (const record of added) for (const user of catalogRecordUses(record, after)) add(user, record.id);
   for (const record of removed) for (const user of catalogRecordUses(record, before)) add(record.id, user);
 }
 

@@ -73,6 +73,17 @@ describe.each(CASES)("a merge and %s", (_what, make) => {
     expect(merged.conflicts).toEqual([]);
   });
 
+  it("lands a newly named record with its user, but lets an existing record be edited separately", () => {
+    const { of, user } = make();
+    const next = user(true, 2);
+    const changes = new Map<ElementId, BimElement | null>([[next.id, next], [of.id, of]]);
+    const deps = (targetOf: ElementAt) => mergeDependencies(changes, { connectionsOf: () => [], targetOf });
+    expect(deps(at(user(false))).get(next.id)).toContain(of.id);
+    expect(deps(at(user(false), of)).has(next.id)).toBe(false);
+    changes.set(next.id, user(false, 2));
+    expect(deps(at()).has(next.id)).toBe(false);
+  });
+
   it("removes the record only once what used it has let go", () => {
     const { of, user } = make();
     const deps = (branch: BimElement) => Object.fromEntries(mergeDependencies(new Map<ElementId, BimElement | null>([[branch.id, branch], [of.id, null]]), { connectionsOf: () => [], targetOf: at(of, user(true)) }));

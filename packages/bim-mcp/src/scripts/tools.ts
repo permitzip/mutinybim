@@ -136,6 +136,7 @@ import { SCRIPT_EXPIRED_WORDS, applyReplacements, keepScript, keptScriptId, note
 import { compactGovernance } from "./governance-summary";
 import { buildLineExcerpt, buildReplaceFailedExcerpt, extractErrorLineNumber, grepScriptSource, sliceScriptSource, type ScriptSourceRange } from "./source-inspect";
 import { savedEarlier } from "./saved-earlier";
+import { withNextAfterBranchSave } from "./model-pull-nudge";
 import { SCRIPT_APPLY_TOOL, SCRIPT_SAVE_PART_TYPE_TOOL, scriptRunAllowed } from "./tier";
 import { canStillReadLines, quotedLines, readBranchQuestions, SCRIPT_BRANCH_QUESTION_LIMITS } from "../branch-questions";
 import { abandonedRunSignal, applyApprovalHooks, applySaveKey, createApplyLedger, duringBranchChecks, pinApplyAccess, pinApplyLines, pinRunFreshness, refusedReplay, setApplyPhase, type ApplyAccess } from "./apply-ledger";
@@ -1869,7 +1870,9 @@ function branchActionApprovalSummary(modelId: string, action: ScriptBranchAction
     const group = action.resolutions?.find(r => "elementIds" in r);
     const count = group?.elementIds.length ?? 0;
     const keep = group ? `. Keep ${count} listed target ${count === 1 ? "record" : "records"} and accept the whole source revision. Omitted changes will not return in the next merge` : "";
-    return `merge branch ${action.source ? `"${action.source}"` : current ? `"${current.name}" (${current.branchId})` : "(current)"} into branch "${action.target}" on model ${modelId} as one revision on that branch${action.closeSource ? " and close the source branch, keeping its history" : ""} (Main is not changed)${keep}${extra ? `: ${extra}` : ""}${action.summary ? `. Note: ${action.summary}` : ""}`;
+    const ids = action.includeIds;
+    const selection = ids ? `${ids.length} selected ${ids.length === 1 ? "element" : "elements"} (${ids.slice(0, 5).map(id => JSON.stringify(id)).join(", ")}${ids.length > 5 ? ", …" : ""}) from ` : "";
+    return `merge ${selection}branch ${action.source ? `"${action.source}"` : current ? `"${current.name}" (${current.branchId})` : "(current)"} into branch "${action.target}" on model ${modelId} as one revision on that branch${action.closeSource ? " and close the source branch, keeping its history" : ""} (Main is not changed)${keep}${extra ? `: ${extra}` : ""}${action.summary ? `. Note: ${action.summary}` : ""}`;
   }
   if (action.action === "create") {
     return `create hosted branch "${action.name}" on model ${modelId}${action.from !== undefined ? ` from ${action.from.toLowerCase() === "main" ? "Main" : `branch "${action.from}"`}` : ""}${action.fromRevision !== undefined ? ` at Rev ${action.fromRevision}` : ""}`;
@@ -1909,7 +1912,8 @@ function mergePreviewHash(outputHash: string, merge: Extract<AgentBranchResult, 
 
 /** Plain words for a branch-to-branch merge preview: what lands and what stops it. */
 function mergeIntoWords(r: Extract<AgentBranchResult, { status: "merge_into" }>["result"]): string {
-  return `${r.creates.length} new, ${r.edits.length} changed, ${r.deletes.length} removed${r.conflicts.length > 0 ? `, ${r.conflicts.length} conflict${r.conflicts.length === 1 ? "" : "s"}` : ""} (from ${r.base.kind === "fork" ? "the fork point" : "the last merge"}, source Rev ${r.sourceHead}, target Rev ${r.targetHead})`;
+  const connections = r.connectionCounts ? `, connections added ${r.connectionCounts.added}, connections removed ${r.connectionCounts.removed}` : "";
+  return `${r.creates.length} new, ${r.edits.length} changed, ${r.deletes.length} removed${connections}${r.conflicts.length > 0 ? `, ${r.conflicts.length} conflict${r.conflicts.length === 1 ? "" : "s"}` : ""} (from ${r.base.kind === "fork" ? "the fork point" : "the last merge"}, source Rev ${r.sourceHead}, target Rev ${r.targetHead})`;
 }
 
 /** Ids a merge answer lists per list (creates, edits, deletes, auto-merged) before it counts the rest (#1402). */
@@ -1969,6 +1973,7 @@ export function mergeIntoFields(r: Extract<AgentBranchResult, { status: "merge_i
       ...cut("edits", r.edits, MERGE_INTO_IDS_SHOWN),
       ...cut("deletes", r.deletes, MERGE_INTO_IDS_SHOWN),
       ...cut("auto_merged_ids", r.autoMergedIds, MERGE_INTO_IDS_SHOWN),
+      ...(r.connectionCounts ? { connection_counts: r.connectionCounts } : {}),
       ...mergeConflictFields(r.conflicts),
       // What each supplied resolution did: applied, not_applied (words say why) or unmatched (no such id in this merge).
       ...(r.resolutions && r.resolutions.length > 0 ? cut("resolutions", r.resolutions, MERGE_INTO_IDS_SHOWN) : {}),
@@ -2443,7 +2448,7 @@ function indexAnswer(index: ReturnType<typeof optInHint> & {
 const referenceIndex = (keepsScripts: boolean, kit: string[], recipes: ReturnType<typeof allKitRecipes>, reads = scriptAddOnReads()) => ({
   start_here: '{example:"<name>"}',
   examples: exampleIndex(KIT_EXAMPLES),
-  workflow: "bim_check_output->bim_run_script->bim_apply_output",
+  workflow: "bim_check_output->bim_run_script->bim_apply_output. Model branch work finished: stop, run branches.proposeMerge so the person can review it; don't keep adding to the branch",
   ...(keepsScripts ? { send_once: `script_id:{id}|{id,replace:[{old,new}]}; topic:"${SENDING_SCRIPTS.name}"` } : {}),
   read_more: "stage|namespace(+search)|search|topic|command",
   module: `@permitzip/bim-script: ${scriptExport}`,
@@ -4203,7 +4208,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
     async (args, extra) => applyOnce(args, extra, async () => {
       // The line the apply ran on, so a saved answer says where it landed (`landed_on`).
       let ranOn: LandingLine | undefined;
-      return withLandedOn(await (async (): Promise<ToolResult> => {
+      return withNextAfterBranchSave(helpers, extra, args.project_id, withLandedOn(await (async (): Promise<ToolResult> => {
       const unattempted = args.action_receipt_id ? { action_receipt: { id: args.action_receipt_id, status: "unattempted", actual: { model: "unattempted", file_writes: [] } } } : {};
       let sendingReviewedAction = false;
       let finishWriteback: (() => void) | undefined;
@@ -4388,7 +4393,11 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
                 });
               }
               if (branchAction.action === "merge_into") {
+                // A custom handler written for whole merges may ignore a new option.
                 const mergeFn = branchActions.mergeInto ?? mergeIntoBranchSession;
+                if (branchAction.includeIds && mergeFn !== mergeIntoBranchSession) {
+                  return { status: "refused", message: "The configured branch handler cannot apply selections safely." } as const;
+                }
                 return mergeFn({
                   session,
                   target: approvedMerge?.target.branchId ?? branchAction.target,
@@ -4397,6 +4406,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
                   ...(approvedMerge ? { expect: { sourceHead: approvedMerge.sourceHead, targetHead: approvedMerge.targetHead, sourceStart: approvedMerge.sourceStart, targetStart: approvedMerge.targetStart } } : {}),
                   ...(branchAction.summary ? { summary: branchAction.summary } : {}),
                   ...(branchAction.resolutions && branchAction.resolutions.length > 0 ? { resolutions: branchAction.resolutions } : {}),
+                  ...(branchAction.includeIds ? { includeIds: branchAction.includeIds } : {}),
                   ...(branchAction.closeSource ? { closeSource: true } : {}),
                 });
               }
@@ -4899,7 +4909,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
       } finally {
         finishWriteback?.();
       }
-      })(), ranOn);
+      })(), ranOn));
     }),
   );
 

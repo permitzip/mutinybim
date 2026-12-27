@@ -11,5 +11,7 @@ export function catalogRecordUses(record: BimElement | null | undefined, among: 
   if (record?.kind !== "service_catalog") return [];
   const references = catalogEntryRow(record.entry.type)?.references;
   // A row may look the record up to read a use of it.
-  return references ? references.find({ ...among, [record.id]: record }, catalogKey(catalogEntryName(record.entry))).map((use) => use.id) : [];
+  if (!references) return [];
+  const elements = among[record.id] === record ? among : { ...among, [record.id]: record };
+  return references.find(elements, catalogKey(catalogEntryName(record.entry))).map((use) => use.id);
 }
