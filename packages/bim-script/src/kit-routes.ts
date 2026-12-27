@@ -10,6 +10,7 @@ import {
   collectRunElements,
   fittingFamilies,
   isDoubleBranch,
+  isPlaced,
   isPlumbLeg,
   legalRunAngles,
   lengthText,
@@ -612,7 +613,7 @@ export const routes = {
     assertKnownOptions(spec, PLACE_ANCHOR_OPTIONS, "routes.placeAnchorPoints");
     const { sheetId, mark, hints } = onWorking(ctx, "routes.placeAnchorPoints", (m) => {
       const part = m.elements[spec.support];
-      if (part?.kind !== "part") throw new ScriptRunError(`routes.placeAnchorPoints: ${spec.support} is not a placed part. Name a support's id, such as one routes.anchorPoints lists.`);
+      if (part?.kind !== "part" || !isPlaced(part)) throw new ScriptRunError(`routes.placeAnchorPoints: ${spec.support} is not a placed part. Name a support's id, such as one routes.anchorPoints lists.`);
       let viewHints: { viewId: string; supportIds: string[] } | null = null;
       if (spec.view !== undefined) {
         const view = m.elements[spec.view];
@@ -620,7 +621,14 @@ export const routes = {
           throw new ScriptRunError(`routes.placeAnchorPoints: ${spec.view} is not a floor or ceiling plan view. Rings draw on plans only.`);
         }
         const prior = (view.props as Readonly<Record<string, unknown>> | undefined)?.[ANCHOR_POINTS_HINTS_KEY] as { readonly supportIds?: readonly string[] } | undefined;
-        viewHints = { viewId: view.id, supportIds: [...new Set([...(prior?.supportIds ?? []), part.id])].sort() };
+        // An empty setting follows all visible run supports, including future ones.
+        if (prior && prior.supportIds === undefined) {
+          if (part.supportedRunId === undefined) {
+            throw new ScriptRunError(`routes.placeAnchorPoints: ${view.id} shows all run supports. Link ${part.id} to its run with routes.setSupport first, or omit view to add only the block.`);
+          }
+        } else {
+          viewHints = { viewId: view.id, supportIds: [...new Set([...(prior?.supportIds ?? []), part.id])].sort() };
+        }
       }
       return { sheetId: resolveSheetElement(ctx, m, spec.sheet).id, mark: part.mark || part.id, hints: viewHints };
     });
@@ -724,9 +732,10 @@ export const routes = {
    * Which way a straight piece's cross-section lies, as every view draws it
    * (3D, plan, sections, clash checks, exports): its size and the unit
    * directions of its width and height. A level or sloped piece carries its
-   * width level and square to travel. A plumb piece (a riser, a drop) takes
-   * its width from the run it continues or the elbow that turns into it;
-   * where neither decides, from the rectangular opening of the part it
+   * width level and square to travel. A plumb piece (a riser, a drop) lies the
+   * way its record says when it keeps one (an imported duct keeps the file's);
+   * else it takes its width from the run it continues or the elbow that turns
+   * into it; where neither decides, from the rectangular opening of the part it
    * reaches (a drop straight out of a unit into the piece below lies on the
    * openings: `parts.connectorAt(...).widthAxis`); else north-south. Reads
    * `run_segment`, `run_fitting`, `part` and `part_type`, and sees the
