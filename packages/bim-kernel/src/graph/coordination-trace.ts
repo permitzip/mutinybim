@@ -1,5 +1,7 @@
 import { compareSheetNumbers } from "../drawing/set-order";
 import { elementsDrawnInView } from "../drawing/element-in-crop";
+import { view3dShows } from "../drawing/views";
+import { resolveViewElement } from "../documents";
 import type { Question } from "../questions/types";
 import { disciplineCovers } from "../disciplines/registry";
 import { elementsOfKind, elementValues } from "../store";
@@ -141,7 +143,8 @@ function linkedToView(view: ViewElement, el: BimElement): boolean {
  * Which of `els` a placed view shows, and why. A view that links an element (or its system) shows it. Otherwise a
  * plan, section, elevation or 3D view shows an element of its own discipline (or one its discipline covers) only
  * when it would draw it: on its levels and in its range, not hidden by a group, phase, category or one-by-one
- * setting, and inside its crop or cut (`elementsDrawnInView`, the test the printed view's keynotes use).
+ * setting, and inside its crop or cut. A saved camera clips the solid in three dimensions (`view3dShows`);
+ * plans and sections use the same crop test as printed keynotes (`elementsDrawnInView`).
  * Schedules, charts, profiles, diagrams and unlinked detail views show none.
  */
 function viewShows(model: ModelState, view: ViewElement, els: readonly BimElement[]): Map<string, SheetMatchReason> {
@@ -154,7 +157,13 @@ function viewShows(model: ModelState, view: ViewElement, els: readonly BimElemen
   }
   const reason = geometricReason(view);
   if (!reason || asked.size === 0) return out;
-  for (const el of elementsDrawnInView(model, view, asked)) out.set(String(el.id), reason);
+  if (view.viewType === "three_d" && view.props?.camera3d) {
+    // A plan footprint can be inside the window even when the solid lies above the camera's box.
+    const shows = view3dShows(model, resolveViewElement(model.elements, view));
+    for (const el of els) if (asked.has(el.id) && shows(el)) out.set(el.id, reason);
+  } else {
+    for (const el of elementsDrawnInView(model, view, asked)) out.set(String(el.id), reason);
+  }
   return out;
 }
 

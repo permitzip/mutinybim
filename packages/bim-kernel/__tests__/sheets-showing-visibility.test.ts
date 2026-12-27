@@ -47,6 +47,28 @@ const numbers = (model: ModelState, ids: readonly string[]) => sheetsShowingElem
 describe("sheets that show an element", () => {
   const model = build().head;
 
+  it("links only the column and question inside a saved camera's height range", () => {
+    const m = build();
+    // Both columns share a plan footprint. The upper column starts at 4000 mm.
+    const cropBox = { center: { x: 0, y: 0, z: 1500 }, halfSize: { x: 500, y: 500, z: 1600 }, rotationDeg: 30 };
+    m.ok({ type: "create_3d_view", viewId: "camera", name: "Lower column", cropBox, lookFrom: "south_east", projection: "orthographic" });
+    m.ok({ type: "set_view_properties", viewId: "camera", props: { locked: true } });
+    m.ok({ type: "create_sheet", sheetId: "sh-camera", number: "A-401", name: "Lower column" });
+    m.ok({ type: "place_viewport", viewportId: "vp-camera", sheetId: "sh-camera", viewId: "camera", center: { x: 200, y: 140 }, scale: 48 });
+    const command = commandSchema.parse({ type: "add_question", questions: [
+      { questionId: "q-lower", number: "RFI-1", askOf: "Structural", text: "Lower column?", anchor: { elementIds: ["col-a"] } },
+      { questionId: "q-upper", number: "RFI-2", askOf: "Structural", text: "Upper column?", anchor: { elementIds: ["col-up"] } },
+    ] });
+    const asked = withUpgradePolicy(() => true, () => planCommit(m.head, [], {
+      idempotencyKey: "q-camera", baseRevision: m.head.revision, actor: { id: "qa", name: "Tester", kind: "human" }, command,
+    }, () => "2026-12-27T00:00:00.000Z"));
+    if (!asked.ok) throw new Error(asked.error.message);
+    expect(buildViewScene(asked.model, "camera").scene.primitives.length).toBeGreaterThan(0);
+    expect(numbers(asked.model, ["col-a"])).toContain("A-401");
+    expect(numbers(asked.model, ["col-up"])).not.toContain("A-401");
+    expect(coordinationRecordsForSheet(asked.model, "sh-camera")?.questions.map(q => q.id)).toEqual(["q-lower"]);
+  });
+
   it("links only grids actually crossing the printed section, including their pinned questions", () => {
     const m = build();
     for (const [id, x, label] of [["g-cut", 0, "G1"], ["g-far", 15000, "G2"]] as const) {
