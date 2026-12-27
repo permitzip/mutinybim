@@ -613,7 +613,11 @@ export interface CivilSitePlanGraphicsSpec {
    * `"photometrics"` (halftoned civil context), or `"off"`. Absent: keeps the view's current mode.
    */
   readonly mode?: CivilSitePlanMode;
-  /** Mask the building interior with a white fill and bold footprint, titled with the selected finished floor when given. Default true. */
+  /**
+   * Mask the building interior with a white fill and bold footprint, titled with the selected finished floor when given. Default true.
+   * On a site plan the title prints the gross floor area, as `civil.site_statistics` counts it: the floors in use, not a roof
+   * deck over them or a pad at a door. A slab with a room, a space or a storey of wall on it is always a floor.
+   */
   readonly maskBuildingInterior?: boolean;
   /** Draw parcel boundary bearing/distance labels (`L1..Ln`) on the plan (site_plan). Default true. */
   readonly showMetesAndBounds?: boolean;
@@ -787,7 +791,7 @@ export const civil = {
     return ctx.read("civil.terrain_wall_findings", { id, toleranceMm: lengthMm(tolerance, "Wall contact tolerance") });
   },
 
-  /** Triangulates feature lines and spot elevations into a Constrained Delaunay TIN (`civil.grading_surface`) with optional pad exclusions and surface compositing; returns its element id. An existing-ground surface (`role: "existing"`) is created in the first phase. */
+  /** Triangulates feature lines and spot elevations into a Constrained Delaunay TIN (`civil.grading_surface`) with optional pad exclusions and surface compositing; returns its element id. An existing-ground surface (`role: "existing"`) is created in the first phase. What is built flush with a surface shows over it in 3D views and stills. */
   buildGradingSurface(ctx: ScriptContext, spec: CivilBuildGradingSurfaceSpec): string {
     const id = spec.id ?? slugId("gs", spec.name);
     const levelId = spec.level !== undefined ? levelOf(ctx, spec.level) : undefined;
