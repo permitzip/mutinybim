@@ -310,7 +310,9 @@ function isPendingAnswer(result: unknown): boolean {
   try {
     // Losing access hides the link, but the original request still needs to
     // settle against the actual outcome, not the refusal to show its status.
-    const body = JSON.parse(first.text) as { status?: unknown; apply_pending?: unknown };
+    const parsed: unknown = JSON.parse(first.text);
+    if (typeof parsed !== "object" || parsed === null) return false;
+    const body: { readonly status?: unknown; readonly apply_pending?: unknown } = parsed;
     return body.status === "pending" || (body.status === "refused" && body.apply_pending === true);
   } catch {
     return false;
@@ -1105,7 +1107,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
                 // In a process of its own, as pictures are: a long sheet set must never hold up everyone else on this server.
                 pdfPrinter: printPdfsApart,
                 ...(context?.signal ? { signal: context.signal } : {}),
-                ...(requests.some(r => r.target === "pdf") ? { project: { id: modelId, name: modelName } } : {}),
+                ...(requests.some(r => r.target === "pdf" || r.target === "dwg" || r.target === "dxf") ? { project: { id: modelId, name: modelName } } : {}),
                 ...(options.renderer ? { renderer: options.renderer } : {}),
                 async loadBackgrounds(views, signal) {
                   if (!options.ifcPlans) return {};

@@ -89,14 +89,15 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !isReadonlyArray(value)
 }
 
-function cloneValue<T>(value: T): T {
-  if (isReadonlyArray(value)) return value.map((item) => cloneValue(item)) as unknown as T
-  if (isPlainRecord(value)) {
-    const out: Record<string, unknown> = {}
-    for (const [k, v] of Object.entries(value)) out[k] = cloneValue(v)
-    return out as unknown as T
-  }
-  return value
+function cloneRecord(value: object): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(value)) out[k] = cloneValue(v)
+  return out
+}
+
+function cloneValue(value: unknown): unknown {
+  if (isReadonlyArray(value)) return value.map(cloneValue)
+  return isPlainRecord(value) ? cloneRecord(value) : value
 }
 
 function sameTemplateValue(a: unknown, b: unknown): boolean {
@@ -169,7 +170,7 @@ export function defaultLocksForView(view: ViewElement, resolvedProps: ViewProps)
 }
 
 function applyDraftPropsPatch(current: ViewProps, patch: ViewPropsPatch): ViewProps {
-  const next: Record<string, unknown> = { ...(cloneValue(current) as Record<string, unknown>) }
+  const next: Record<string, unknown> = cloneRecord(current)
   for (const [key, value] of Object.entries(patch as Readonly<Record<string, unknown>>)) {
     if (value === undefined) continue
     if (value === null) {
@@ -859,7 +860,7 @@ function ManageViewTemplatesDialog({
   const [draftName, setDraftName] = useState(selected?.name ?? '')
   const [draftDescription, setDraftDescription] = useState(selected?.description ?? '')
   const [draftLocks, setDraftLocks] = useState<readonly ViewTemplateLockKey[]>(selected?.locks ?? [])
-  const [draftProps, setDraftProps] = useState<ViewProps>(() => cloneValue((selected?.props ?? {}) as ViewProps))
+  const [draftProps, setDraftProps] = useState<ViewProps>(() => cloneRecord(selected?.props ?? {}))
   const [openGroups, setOpenGroups] = useState<ReadonlySet<ViewTemplateLockKey>>(() => {
     if (initialFocusGroup) return new Set<ViewTemplateLockKey>([initialFocusGroup])
     const first = selected?.locks[0] ?? 'detail_level'
@@ -874,7 +875,7 @@ function ManageViewTemplatesDialog({
     setDraftName(selected?.name ?? '')
     setDraftDescription(selected?.description ?? '')
     setDraftLocks(selected?.locks ?? [])
-    setDraftProps(cloneValue((selected?.props ?? {}) as ViewProps))
+    setDraftProps(cloneRecord(selected?.props ?? {}))
   }, [selected?.id, selected?.name, selected?.description, selected?.locks, selected?.props])
 
   useEffect(() => {

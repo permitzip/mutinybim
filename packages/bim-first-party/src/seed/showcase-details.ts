@@ -20,6 +20,8 @@ import {
 import { dischargeProjection } from "@permitzip/bim-pack-plumbing";
 import { measure, measureIn } from "@permitzip/bim-units";
 
+import { SERVICE_COORDINATION_WATER } from "./showcase-service-coordination";
+
 const IN = 25.4;
 const pt = (xIn: number, yIn: number): Vec2 => ({
   x: Math.round(xIn * IN * 1000) / 1000,
@@ -744,7 +746,8 @@ export function appendShowcasePlumbingDetails(model: ModelState): ModelState {
           block: {
             template: "Legend",
             title: "PLUMBING LEGEND",
-            table: { kind: "legend", discipline: "plumbing" },
+            // The S-627 test bays are outside the building, as on its plumbing riser.
+            table: { kind: "legend", discipline: "plumbing", excludeSystemIds: [...SERVICE_COORDINATION_WATER] },
           },
         },
       ]
@@ -789,6 +792,18 @@ export function appendShowcasePlumbingDetails(model: ModelState): ModelState {
       sheetId: "sheet-p501",
       viewId: vtr.viewId,
       center: { x: 605, y: 165 },
+    },
+    {
+      type: "create_text_note",
+      itemId: "note-p501-dwg",
+      ownerId: "sheet-p501",
+      at: { x: 60, y: 40 },
+      width: 250,
+      textSize: 3,
+      paragraphs: [
+        { runs: [{ text: "EXPORT THIS SHEET TO DWG", bold: true }] },
+        { runs: [{ text: "Run export-sheet-dwg to save it as a DWG. The details open full size behind viewports to scale, and their dimensions still measure." }] },
+      ],
     },
   ]);
 
