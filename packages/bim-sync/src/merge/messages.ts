@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { MergeConflict, MergePart, ResponsibilityScope } from "@permitzip/bim-kernel";
+import type { MergeConflict, MergePart, RecordNotDeleted, ResponsibilityScope } from "@permitzip/bim-kernel";
 
 /**
  * Merge messages (round 8 step 8b, lane M), feature `branches:merge`. Sent on
@@ -57,6 +57,11 @@ export interface MergePreview {
   readonly conflicts: readonly MergeConflict[];
   /** Branch changes Main already has the same way (nothing to do). */
   readonly alreadyOnMain: number;
+  /**
+   * Records the branch made and deleted that Main (or the parent it merges into) still has, with no landing of the
+   * branch's own to explain them. The merge leaves them. Absent when there are none, and from older servers.
+   */
+  readonly notDeleted?: readonly RecordNotDeleted[];
   /** Summary of changed `ModelSettings` keys on the branch (present when the branch changes model settings). */
   readonly settingsChange?: {
     readonly changedKeys: readonly string[];
