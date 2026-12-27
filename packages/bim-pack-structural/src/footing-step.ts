@@ -316,6 +316,16 @@ export function findFootingSteps(elements: Elements): FootingStepFound[] {
   if (alternate.size) {
     const matches = matchingEnds(alternate.values());
     const queue = strips.filter(strip => !alternate.has(strip.id));
+    // A stepped underside ending at only one local X face establishes the
+    // run even if every piece is shorter than its width. Two plain strips
+    // touching along their sides still provide no directional evidence.
+    for (const candidate of alternate.values()) {
+      const start = depthsAtEnd(elements, candidate, 0);
+      const finish = depthsAtEnd(elements, candidate, 1);
+      if (!start || !finish || start.capped === finish.capped) continue;
+      continued.set(candidate.id, candidate);
+      queue.push(candidate);
+    }
     for (const strip of queue) {
       for (const end of [0, 1] as const) {
         for (const { strip: next } of matches(strip, end)) {

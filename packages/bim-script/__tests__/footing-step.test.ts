@@ -144,6 +144,18 @@ describe("building.footingStep", () => {
     expect(stepFindings(m)).toEqual([]);
   });
 
+  it.each([0, 37])("uses the stepped bottom when both runs are short at %d degrees", async (towardLowDeg) => {
+    const m = await kitStep(8, { width: units.ft(3), highLength: units.in(16), lowLength: units.in(16), towardLowDeg });
+    const joints = findFootingSteps(m.elements);
+    expect(joints).toHaveLength(1);
+    expect(stepFindings(m)).toEqual([]);
+    const low = m.elements[joints[0]!.lowId];
+    if (low?.kind !== "component" || low.placement?.kind !== "point") throw new Error("Missing low run");
+    const edited = { ...low, placement: { ...low.placement, offsetMm: low.placement.offsetMm + IN } };
+    const changed = { ...m, elements: { ...m.elements, [low.id]: edited } };
+    expect(stepFindings(changed).some(f => /not a whole number of/.test(f.message))).toBe(true);
+  });
+
   it.each([0, 37])("checks both joints through a 16-inch run in a 36-inch footing turned %d degrees", async (towardLowDeg) => {
     const m = await kitStep(16, { width: units.ft(3), towardLowDeg });
     const joints = findFootingSteps(m.elements);
