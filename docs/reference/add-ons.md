@@ -225,22 +225,22 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 
 | What it contributes | Items |
 | --- | --- |
-| Add-on library rows | 16 |
-| Block dependencies | 13 |
-| Bodies by class | 18 |
-| Calculation sheets | 15 |
-| Calculations | 28 |
+| Add-on library rows | 17 |
+| Block dependencies | 14 |
+| Bodies by class | 19 |
+| Calculation sheets | 16 |
+| Calculations | 38 |
 | Catalog record types | 1 |
 | Commands | 6 |
 | Derived-zone rules | 1 |
-| Element classes | 30 |
+| Element classes | 31 |
 | Element kinds | 3 |
-| Field providers | 2 |
-| Field resolvers | 3 |
+| Field providers | 3 |
+| Field resolvers | 4 |
 | IFC relationships | 1 |
 | Linked model categories in plans | 1 |
 | Linked model elements as reference geometry | 2 |
-| Lint rules | 41 |
+| Lint rules | 43 |
 | Materials | 8 |
 | Measure rules | 8 |
 | Network adapters | 1 |
@@ -248,7 +248,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Parameter sets | 1 |
 | Parametric detail components | 17 |
 | Part behaviours | 1 |
-| Plan graphics by class | 21 |
+| Plan graphics by class | 22 |
 | Section parameters | 1 |
 | Services | 1 |
 | Space uses | 1 |
@@ -256,8 +256,8 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Space-use rates | 1 |
 | Surface faces | 1 |
 | Symbols | 17 |
-| Tag style presets | 4 |
-| Values a guest's walk reads | 7 |
+| Tag style presets | 6 |
+| Values a guest's walk reads | 8 |
 | View graphics | 1 |
 | Zone purposes | 1 |
 
@@ -274,7 +274,7 @@ Storm catchments, inlets, manholes, outfalls and alignments; rational-method run
 | Built-in part types | 17 |
 | Calculation sheets | 1 |
 | Calculations | 17 |
-| Commands | 7 |
+| Commands | 8 |
 | Element classes | 48 |
 | Element kinds | 4 |
 | Existing conditions | 2 |
