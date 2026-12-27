@@ -503,8 +503,10 @@ export function planFoundation(input: FoundationPlanInputs): FoundationPlan {
     const outline = stemBand(stem);
     const z0 = stem.baseMm, z1 = z0 + stem.heightMm;
     const levels = [z0, ...new Set(cuts.flatMap(c => [c.top, c.bottom]).filter(z => z > z0 && z < z1)), z1].sort((a, b) => a - b);
-    for (let i = 1; i < levels.length; i++) {
-      const bot = levels[i - 1]!, top = levels[i]!;
+    let previous = z0;
+    for (const top of levels.slice(1)) {
+      const bot = previous;
+      previous = top;
       const active = cuts.filter(c => c.top > bot && c.bottom < top);
       if (!active.length) continue;
       const area = planAreaCoverage({ outline }, [], active);
