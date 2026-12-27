@@ -2274,6 +2274,72 @@ export default defineScript({
 });
 ```
 
+## Cooling load by hour
+
+Finds a unit's rooms in charts.sources and draws their cooling load through the design day they peak on: sensible and latent stacked with the peak marked, then one line per room. Both read mech.cooling_hours, the built-in quick estimate, so they follow the walls, windows and schedules. Places both on M-602 and reads the peaks back with charts.values.
+
+Run it: `npm run example -- cooling-load-chart --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/cooling-load-chart.ts`](../../packages/bim-script/examples/cooling-load-chart.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * The cooling load through a design day, for the rooms on one unit: added at
+ * the same hour, and each room on its own line.
+ *
+ * Both charts read the source `mech.cooling_hours`, which works the load out
+ * from the walls, windows, people, lights and schedules each time the sheet is
+ * drawn. It is the built-in quick estimate, without outdoor air or fan heat,
+ * and the chart prints that. Give `rooms` a list of room ids instead of `unit`
+ * for any other set of rooms.
+ *
+ * Run it: `npm run example -- cooling-load-chart --showcase`.
+ */
+import { charts, defineScript, documents, units } from "@permitzip/bim-script";
+
+const SOURCE = "mech.cooling_hours";
+
+export default defineScript({
+  kind: "layout",
+  // The estimate reads walls, windows, roofs, rooms, zones and schedules, so it needs the whole model.
+  reads: { all: true },
+  notes: { publicNote: "Added two charts of the cooling load by hour for the rooms on one unit, live from the model." },
+  parameters: {},
+  run(ctx) {
+    const unit = charts.sources(ctx).find((s) => s.id === SOURCE)?.choices.find((c) => c.group === "Units");
+    if (!unit) return ctx.report("charts", "No unit serves a thermal zone with rooms in it. Set what a unit serves first.");
+    const axes = { x: { unit: "h", min: 0, max: 24, step: 4 } };
+
+    const together = charts.create(ctx, {
+      name: `${unit.label}, together`,
+      data: { source: SOURCE, params: unit.params },
+      layers: [
+        { mark: "area", stacked: true, fields: { x: "hour", y: "sensible" } },
+        { mark: "area", stacked: true, fields: { x: "hour", y: "latent" } },
+      ],
+      ...axes,
+      y: { label: "Cooling load" },
+      references: [{ axis: "y", at: { source: "data", field: "total", aggregate: "max" }, label: "PEAK" }],
+    });
+    const rooms = charts.create(ctx, {
+      name: `${unit.label}, one by one`,
+      data: { source: SOURCE, params: { ...unit.params, by: "room" } },
+      layers: [{ mark: "line", fields: { x: "hour", y: "total", series: "room" } }],
+      ...axes,
+    });
+
+    const sheet = documents.sheet(ctx, { number: "M-602", name: "Cooling load by hour" });
+    documents.place(ctx, sheet, together, { x: units.mm(180), y: units.mm(330) });
+    documents.place(ctx, sheet, rooms, { x: units.mm(420), y: units.mm(330) });
+
+    const drawn = charts.values(ctx, together);
+    ctx.report("Peak together", { at: drawn.references[0]?.at, unit: drawn.y.unit });
+    ctx.report("Rooms", charts.values(ctx, rooms).series.map((s) => ({ room: s.label, peak: Math.max(...s.points.map((p) => p?.y ?? 0)) })));
+    ctx.report("What prints under it", [...drawn.statuses, ...drawn.notes]);
+    ctx.label("Two charts of the cooling load by hour on M-602");
+  },
+});
+```
+
 ## Air terminal design airflow
 
 Saves a 6x6 ceiling exhaust grille drawn without an airflow parameter, connects three with mechanical.connectDiffusers, then uses mechanical.setTerminalAirflow to give each already connected grille 50 CFM and sizes the ERV exhaust run from their combined 150 CFM.
@@ -26048,7 +26114,7 @@ export default defineScript({
       kind: "under_stair", stair, space: "accessed", outline: box(closetFrom, 9.5, 12, 12.5), source: SAMPLE,
       linings: sideLined ? [{ covers: ["walls", "underside"], material: "gypsum_board", thicknessIn: 0.5, side: sideLined, source: SAMPLE, ...lining }] : [],
     });
-    const base = { framing: [...walls, floor, roof], dwelling: { kind: "two_family", source: SAMPLE }, material: { kind: "lumber_2x", source: SAMPLE }, amendments: { text: "none", source: SAMPLE } } as const;
+    const base = { framing: [...walls, floor, roof], dwelling: { kind: "two_family", source: SAMPLE }, material: { kind: "lumber_2x", source: SAMPLE }, amendments: { text: "none", source: SAMPLE } } satisfies FireBlockingSpec;
     const id = structural.fireBlocking(ctx, { ...base, spaces: [...spaces(24), underStair()] });
     const asked = structural.fireBlockingOf(ctx, id);
     const openPlaces = asked.places.filter((p) => p.status === "input" && p.kind !== "under_stair" && p.kind !== "under_stair_enclosure");
@@ -38711,7 +38777,7 @@ export default defineScript({
 
 ## Typed roof with a courtyard and a curb opening
 
-Draws a sloping roof with a courtyard through it, cuts an opening for a rooftop curb with building.roofOpening, and changes the roof's assembly from R1 to R2. Both openings stay.
+Draws a sloping roof with a courtyard through it, cuts an opening for a rooftop curb and an L-shaped chase with building.roofOpening, closes a wrong cut with building.removeOpening, and changes the roof's assembly from R1 to R2. The three openings stay.
 
 Run it: `npm run example -- roof-opening`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/roof-opening.ts`](../../packages/bim-script/examples/roof-opening.ts).
 
@@ -38727,7 +38793,7 @@ export default defineScript({
   reads: { levels: true, kinds: ["architecture.roof", "element_type"] },
   parameters: {},
   run(ctx) {
-    ctx.note({ publicNote: "Cut a curb opening, and keep it and the courtyard open as the roof changes from assembly R1 to R2." });
+    ctx.note({ publicNote: "Cut a curb opening and an L-shaped chase, close a wrong cut, and keep the rest open as the roof changes from assembly R1 to R2." });
     const level = building.level(ctx, { name: "Courtyard roof", elevation: mm(5000), buildingStory: false });
     const r1 = building.roofType(ctx, { id: "courtyard-r1", name: "R1", thickness: mm(180) });
     const r2 = building.roofType(ctx, { id: "courtyard-r2", name: "R2", thickness: mm(240), values: { "architecture.assembly_name": "R2 insulated deck" } });
@@ -38738,9 +38804,14 @@ export default defineScript({
     });
     // An opening for a rooftop curb, 1 in clear all round. Its sides are plumb and its size is level, as the curb is.
     building.roofOpening(ctx, { roof, center: at(8000, 1500), width: units.in(50), depth: units.in(38) });
+    // Any other shape goes in by its corners: an L-shaped chase for two risers.
+    building.roofOpening(ctx, { roof, points: [at(1000, 5000), at(2500, 5000), at(2500, 5600), at(1600, 5600), at(1600, 6500), at(1000, 6500)] });
+    // One cut in the wrong place closes by a point in it. The others stay.
+    building.roofOpening(ctx, { roof, center: at(8000, 6500), diameter: units.in(14) });
+    building.removeOpening(ctx, { host: roof, at: at(8000, 6500) });
     building.setType(ctx, roof, r2);
     const covered = (x: number) => building.surfacesAt(ctx, { level, at: at(x, 4000) }).roof !== null;
-    ctx.report("Roof coverage", { courtyardOpen: !covered(5000), deckPresent: covered(2000) });
+    ctx.report("Roof coverage", { courtyardOpen: !covered(5000), deckPresent: covered(2000), openings: building.planArea(ctx, roof).holes.length });
   },
 });
 ```
