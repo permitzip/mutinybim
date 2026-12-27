@@ -115,6 +115,21 @@ it("names the route and point to fix when a path has a gap", async () => {
   await expect(review(head, { ...plan, routes: [{ id: "r1", from: "receive", to: "storage", path }] })).rejects.toThrow('Route "r1" has no point 2.');
 });
 
+it("rejects missing routes, paths and service rows before creating a receipt", async () => {
+  const head = await fixture();
+  const routes = [...plan.routes];
+  delete routes[1];
+  await expect(review(head, { ...plan, routes })).rejects.toThrow(/distinct ID/);
+  // An array-like object from an untyped caller cannot stand in for a list of measured points.
+  const route = { id: "r1", from: "receive", to: "storage", path: [at(1, 2), at(4, 2)] };
+  const arrayLike = { ...route, path: { 0: at(1, 2), 1: at(4, 2), length: 2 } };
+  // @ts-expect-error A plain object has no array methods.
+  await expect(review(head, { ...plan, routes: [arrayLike] })).rejects.toThrow(/plan points/);
+  const expectedConnections = [{ connector: "power", kind: "service" as const, elementId: "circuit" }];
+  delete expectedConnections[0];
+  await expect(review(head, { ...plan, equipment: [{ partId: "equipment-1", zoneId: "process", expectedConnections }] })).rejects.toThrow(/service connections/);
+});
+
 it("reports the leg and the outline or hole edge each alternative passes closest to", async () => {
   const saved = await fixture();
   const outline = rectangle(0, 0, 12, 4);

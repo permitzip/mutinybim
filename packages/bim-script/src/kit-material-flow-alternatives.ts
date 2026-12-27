@@ -2,7 +2,7 @@ import { outlineGeometry, pointInPolygon, segmentsCross, type Vec2 } from "@perm
 import { type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { handoffValue, type HandoffSnapshot, type HandoffValue } from "./handoff-evidence";
-import { materialFlow, type MaterialFlowRoute, type MaterialFlowZone } from "./kit-material-flow";
+import { hasFlowRows, materialFlow, MAX_ZONES, type MaterialFlowRoute, type MaterialFlowZone } from "./kit-material-flow";
 
 interface Candidate {
   readonly id: string;
@@ -44,9 +44,9 @@ const mm = (value: number): HandoffValue<"length"> => ({ kind: "length", unit: "
 /** Review directed route alternatives against one saved native outline, without proposing edits. */
 export function compareMaterialFlowAlternatives(ctx: ScriptContext, input: MaterialFlowAlternativesSpec): MaterialFlowAlternativesReview {
   const minimum = handoffValue(input.minimumEdgeMargin, "length", "mm");
-  if (!minimum || minimum.value <= 0 || !input.assumption.trim() || input.assumption.length > 240 ||
-    input.alternatives.length !== 2 || new Set(input.alternatives.map((row) => row.id)).size !== 2 ||
-    !input.zones.some((zone) => zone.id === input.corridorZoneId)) {
+  if (!minimum || minimum.value <= 0 || typeof input.assumption !== "string" || !input.assumption.trim() || input.assumption.length > 240 ||
+    !hasFlowRows(input.alternatives, 2) || input.alternatives.length !== 2 || new Set(input.alternatives.map((row) => row.id)).size !== 2 ||
+    !hasFlowRows(input.zones, MAX_ZONES) || !input.zones.some((zone) => zone.id === input.corridorZoneId)) {
     throw new ScriptRunError("Name two alternatives, one corridor zone, a positive plan edge margin and a short assumption stating what the outline represents.");
   }
   const native = materialFlow(ctx, { expected: input.expected, zones: input.zones, equipment: [],
@@ -72,10 +72,11 @@ export function compareMaterialFlowAlternatives(ctx: ScriptContext, input: Mater
     let closest: Boundary | null = null;
     // In a plane, disjoint segments attain their minimum at an endpoint of one
     // of the two, including parallel segments. Proper intersections have zero margin.
+    const loops = [outline, ...holes];
     for (const [leg, b] of path.entries()) {
       const a = path[leg - 1];
       if (!a) continue;
-      for (const [ring, boundary] of [outline, ...holes].entries()) for (const [edge, c] of boundary.entries()) {
+      for (const [ring, boundary] of loops.entries()) for (const [edge, c] of boundary.entries()) {
         const d = boundary[(edge + 1) % boundary.length];
         if (!d) continue;
         const here = segmentsCross(a, b, c, d) ? 0 : Math.min(
