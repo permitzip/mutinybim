@@ -222,6 +222,7 @@ export function reviewClearVision(model: ModelState, query: ClearVisionQuery): C
       const over = pointsOver(triangle).filter((p) => elevationOn(el.id, p) !== null);
       const seen = spans(over, () => -Infinity, (p) => elevationOn(el.id, p) ?? -Infinity);
       if (seen.hit) found("intrudes", "ground", seen.hit, true);
+      if (seen.noGround) gap("no_ground");
       continue;
     }
 

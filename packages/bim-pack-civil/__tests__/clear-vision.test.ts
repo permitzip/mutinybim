@@ -45,9 +45,9 @@ const hedge = (id: string, position: Vec2, height: number): Command => ({
   type: "place_part", partId: id, typeId: LANDSCAPE_PART_TYPE_ID.clippedHedge, partType: landscapePartType("clippedHedge"), levelId: "L1", position, values: { plant_height: height },
 } as Command);
 /** Ground that rises 1 in 10 to the east, from project zero at x = 0. */
-const slope = (name: string, z: (x: number) => number): Command => ({
+const slope = (name: string, z: (x: number) => number, east = 15): Command => ({
   type: IMPORT_LANDXML_SURFACES, levelId: "L1",
-  landXml: `<LandXML version="1.2"><Units><Metric linearUnit="meter"/></Units><Surfaces><Surface name="${name}"><Definition surfType="TIN"><Pnts>${[[-5, -5], [-5, 15], [15, -5], [15, 15]].map(([x, y], i) => `<P id="${i + 1}">${y} ${x} ${z(x ?? 0)}</P>`).join("")}</Pnts><Faces><F>1 2 3</F><F>2 4 3</F></Faces></Definition></Surface></Surfaces></LandXML>`,
+  landXml: `<LandXML version="1.2"><Units><Metric linearUnit="meter"/></Units><Surfaces><Surface name="${name}"><Definition surfType="TIN"><Pnts>${[[-5, -5], [-5, 15], [east, -5], [east, 15]].map(([x, y], i) => `<P id="${i + 1}">${y} ${x} ${z(x ?? 0)}</P>`).join("")}</Pnts><Faces><F>1 2 3</F><F>2 4 3</F></Faces></Definition></Surface></Surfaces></LandXML>`,
 } as unknown as Command);
 
 describe("clear-vision triangle", () => {
@@ -122,6 +122,21 @@ describe("clear-vision triangle", () => {
     const surfaceId = Object.values(build([ground]).elements).find((el) => String(el.kind) === "civil.grading_surface")?.id ?? "";
     const away = { corner: { xMm: 20000, yMm: 0 }, ends: [{ xMm: 30000, yMm: 0 }, { xMm: 20000, yMm: 10000 }] } satisfies Partial<ClearVisionQuery>;
     expect(review([ground, wall("w", p(21000, 1000), p(23000, 1000), 3000)], { ...away, above: { surfaceId } })).toMatchObject({ status: "unresolved", unassessed: [{ id: "w-1", reason: "no_ground" }] });
+  });
+
+  it("reports a terrain coverage gap instead of clearing a second grading surface", () => {
+    const away = { corner: { xMm: 20000, yMm: 0 }, ends: [{ xMm: 30000, yMm: 0 }, { xMm: 20000, yMm: 10000 }] } satisfies Partial<ClearVisionQuery>;
+    const raised = slope("Raised", () => 2, 35);
+    const check = (east: number, base: number) => {
+      const ground = slope("Reference", () => base, east);
+      const surfaceId = Object.values(build([ground]).elements).find((el) => String(el.kind) === "civil.grading_surface")?.id ?? "";
+      return review([ground, raised], { ...away, above: { surfaceId } });
+    };
+    expect(check(15, 0)).toMatchObject({ status: "unresolved", findings: [], unassessed: [{ kind: "civil.grading_surface", reason: "no_ground" }] });
+    expect(check(25, 2)).toMatchObject({ status: "unresolved", findings: [], unassessed: [{ reason: "no_ground" }] });
+    expect(check(25, 0)).toMatchObject({ status: "intrusions", findings: [{ from: "ground" }], unassessed: [{ reason: "no_ground" }] });
+    expect(check(35, 0)).toMatchObject({ status: "intrusions", findings: [{ from: "ground", inBandMm: { bottom: 800, top: 2000 } }], unassessed: [] });
+    expect(check(35, 2)).toMatchObject({ status: "clear", findings: [], unassessed: [] });
   });
 
   it("leaves out what the caller names, and lists it", () => {
