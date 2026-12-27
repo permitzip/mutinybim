@@ -715,6 +715,14 @@ export function parseAnnualEnergyResults(
       // available daily subtotals, but never promote them to an annual result.
       for (const i of candidates) {
         if (!meters.includes(i) || intervals?.complete.has(i)) continue;
+        // Without a monthly column, one complete series for this meter is
+        // enough. Use it for the whole year so intervals are never counted twice.
+        const column = candidates.find((j) => names[j] === names[i] && intervals?.complete.has(j));
+        if (column !== undefined) {
+          fallback.set(i, { column, months: new Set(MONTH_ENDS.keys()) });
+          warnings.push(`Used ${headers[column]} because ${headers[i]} has missing readings.`);
+          continue;
+        }
         for (let month = 0; month < 12; month++) partialMeterMonths.add(month);
         warnings.push(intervals
           ? `Skipped ${headers[i]} because readings are missing. Check the full weather year.`

@@ -99,6 +99,34 @@ describe("annual facility meters with more than one reporting frequency", () => 
     expect(separate.endUses.fuelTotalKwh).toBe(8760);
   });
 
+  it.each(["Daily", "Hourly"])("recovers an incomplete %s meter from the same meter at the other frequency", (first) => {
+    const dailyFirst = first === "Daily";
+    const row = (stamp: string, daily: string, hourly: string) =>
+      dailyFirst ? [stamp, daily, hourly].join(",") : [stamp, hourly, daily].join(",");
+    const rows = [
+      row("Date/Time", "Electricity:Facility [kWh](Daily)", "Electricity:Facility [J](Hourly)"),
+      row("07/21 24:00:00", "999", "999"),
+    ];
+    [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31].forEach((days, month) => {
+      for (let day = 1; day <= days; day++) {
+        for (let hour = 1; hour <= 24; hour++) {
+          rows.push(row(`${month + 1}/${day} ${hour}:00:00`, hour === 24 ? "24" : "", "3600000"));
+        }
+      }
+    });
+    const firstMidnight = rows.findIndex((line) => line.startsWith("1/1 24:00:00,"));
+    const read = (value: string) => {
+      rows[firstMidnight] = row("1/1 24:00:00", dailyFirst ? value : "24", dailyFirst ? "3600000" : value);
+      return parseAnnualEnergyResults({ meterCsv: rows.join("\n") }, 100);
+    };
+    const recovered = read("");
+    expect(recovered.totalSiteKwh).toBe(8760);
+    expect(recovered.endUses.electricityTotalKwh).toBe(8760);
+    expect(recovered.incompleteYear).toBeUndefined();
+    expect(recovered.warnings.join(" ")).toContain(`Used Electricity:Facility ${dailyFirst ? "[J](Hourly)" : "[kWh](Daily)"}`);
+    expect(read("0").totalSiteKwh).toBe(8760 - (dailyFirst ? 24 : 1));
+  });
+
   it.each([28, 29])("skips sizing days in complete daily and hourly weather years with %i February days", (february) => {
     const days = [31, february, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
     const daily = ["Date/Time,Electricity:Facility [J](Daily)", "12/21,86400000", "07/21,86400000"];
