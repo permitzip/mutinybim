@@ -30,6 +30,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "generic-import-category", title: "Generic imported geometry visibility",
     builds: "Places synthetic generic IFC-proxy geometry beside explicitly categorized equipment. A Structural 3D view hides Equipment while keeping the generic proxy; a second view hides it through the gen.generic_model category override. No structural member is inferred.",
     topics: ["generic models", "imported geometry", "IFC", "category visibility", "equipment", "structural 3D", "categoryOverrides"] },
+  { name: "central-european-letters", title: "Czech, Polish and Hungarian text on a sheet",
+    builds: "Three small rooms named in Czech, Polish and Hungarian on a plan, and a note below it on sheet G-920. The names and the note keep every letter in the printed PDF.",
+    topics: ["letters", "Central European letters", "diacritics", "accented letters", "special characters", "Latin Extended-A", "language", "Czech letters", "Polish letters", "Hungarian letters", "letters on a sheet", "text note", "sheet note", "Czech sheet note", "room name", "print", "pdf", "G-920"] },
   { name: "walk-doors", title: "Open and close doors in Walk",
     builds: "Reports both hinge pivots and rotations of the D101 pair in Showcase, or creates a sample pair on an empty model.",
     topics: ["doorTravel", "open door", "close door", "walk mode", "walkthrough", "D101"] },
@@ -319,6 +322,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "railing-pieces", title: "A railing of many pieces keeps each piece's shape",
     builds: "Saves a stair railing that climbs 30 degrees over 3 m as one part type of six solids built with parts.pieceAlong (two posts, a 50 mm rail on the slope, three balusters), places it, and runs two 2 in. pipes across it: one under the rail between a post and a baluster (inside the railing's box, clear of every piece: no clash) and one through the rail (a hard clash). A solid pushed along its own direction is an oriented_extrusion; 3D, sections, clash, mesh and IFC export read each piece where it is. An IFC railing drawn as separate solids comes in the same way, or stays linked saying which piece isn't exact.",
     topics: ["railing", "stair railing", "handrail", "guardrail", "balustrade", "baluster", "post", "rail", "sloped rail", "raked", "pieces", "several solids", "many solids", "oriented_extrusion", "parts.pieceAlong", "pushed along", "part type", "equipment.place", "clash", "checks.clashes", "bounding box", "IfcRailing", "IFC railing"] },
+  { name: "room-area-totals", title: "Room area totals", builds: "Schedules two 20 square metre rooms and reads their combined area using string columns.",
+    topics: ["schedule", "area", "totals", "room", "quantity"] },
   { name: "effective-device-load", title: "Effective device load", fixture: "showcase",
     builds: "Report R-01 on Showcase E-001 beside the connected load its circuit counts, including any connection type override.",
     topics: ["device load", "circuit load", "connection type", "receptacle"] },
@@ -447,10 +452,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "skins", title: "Hoses that bend and a fox to wear", builds: "A lifting arm whose two hydraulic hoses bend at its pivot when you use it, and a fox to wear while walking. Both are drawn with surfaces that follow several bodies of a part at once.", topics: ["skin", "hose", "flexible", "bend", "smooth surface", "animal", "avatar", "character", "npc", "joints", "interactive parts", "game"] },
   { name: "rigged-character", title: "Make a rigged character from a file walk", fixture: "showcase", builds: "The Showcase's newt, a character kept as a rigged file with 20 bones and a picture of its markings, becomes a part that sways, looks about and walks, to wear or to place. Lists the characters the model has files of, with who made them. Says so if the newt isn't there.", topics: ["glb", "gltf", "rigged", "bones", "skeleton", "import", "character", "animal", "npc", "avatar", "skin", "joints", "game"] },
   { name: "person", title: "A person in work clothes", builds: "A made-up site worker to wear while walking or to stand in a model: a simple, friendly face whose eyes blink, gloved hands that grip what they hold, cloth with folds, a hi-vis vest and a hard hat. Change a table to make someone else.", topics: ["skin", "person", "character", "npc", "avatar", "face", "eyes", "hand", "clothes", "cloth", "folds", "hard hat", "hi-vis", "gloves", "game", "drive", "walk", "wear"] },
+  { name: "meeting-lobby", title: "A personal meeting lobby", builds: "A walkable room with three windows and a plan sheet in a blank model. Its owner chooses who can join. For a live project review, use Meet directly in the project.", topics: ["meeting lobby", "personal lobby", "conference room", "meet", "walk", "OAC", "project review"] },
   { name: "play-in-a-room", title: "Make a room something people can play with", builds: "A bare room gets a door, a caretaker with a look of its own who walks a round through it, and a toy chest that opens when anyone comes close. The plan and its sheet show the same door and chest. All in one script, tried out without a viewer.", topics: ["game", "play", "character", "npc", "avatar", "toy", "react", "door", "walk", "meeting", "sheet", "make a game", "bring to life"] },
   { name: "walk-game", title: "A game to play in the building", builds: "A small kitchen and dining room with a dinner service to play in it: a chef roasts and plates a turkey, a server takes it to the table, and both race a clock. Also plays it through with NPCs and reports how far each one walked.", topics: ["game", "play", "npc", "role", "score", "timer", "kitchen", "restaurant", "chef", "server", "training", "simulation", "walk", "soft opening"] },
   { name: "haunted-gym", title: "Haunted gym: chasers, hiding places and a floor that gives way", builds: "An old trampoline hall and a spooky game in it: find a key, get the power back on and get out before the mascots tag you. The chasers see you, chase you and lose you; two trampolines creak and let go; wardrobes hide you; a music box makes them stop. Never gory, with a gentle setting. Name another gym's parts and places to play it there, and other avatars to change who chases you. Plays itself through to prove it can be won.", topics: ["game", "haunted", "spooky", "scary", "horror", "jump scare", "chase", "hide", "npc", "monster", "mascot", "ghost", "trampoline", "gym", "falling", "key", "locked door", "lights", "dark", "flashlight", "escape", "walk", "avatar"] },
   { name: "hide-and-seek", title: "Hide and seek", builds: "A small garden of hedges and a seeker that counts to ten, walks round and runs after whoever it sees. Get back to the tree unseen to win. Made of the same words as the haunted gym, with nothing scary in it.", topics: ["game", "hide and seek", "tag", "chase", "npc", "guard", "patrol", "sight", "line of sight", "garden", "hedge", "maze", "walk", "play"] },
+  { name: "find-the-mistakes", title: "Find the mistakes: a game from the model's own findings", builds: "Stands beside things the clash and clearance check finds, and beside a few it doesn't. Walk round, call the ones that are wrong, and a right call says what the matter is. Name a level to play it in your own building, or start with a small plant room full of mistakes. Run it again when the design has changed: what was fixed drops out and new findings come in.", topics: ["game", "clash", "clearance", "coordination", "findings", "mistakes", "design review", "walk", "training", "qc", "hunt", "play"] },
+  { name: "find-the-mistakes-questions", title: "Ask about what people found on a walk", builds: "Takes the numbers called in Find the mistakes and asks one question for each, pinned to the elements. It asks nothing twice, and says which have been fixed since.", topics: ["game", "question", "rfi", "findings", "clash", "coordination", "walk", "field walk", "punch list"] },
   { name: "wired-room", title: "A room that works as it is wired", builds: "A panel with a circuit for two switched lights and one for a power door. In a walk the switch works the lights and the door needs its circuit, and effects reports the same without a viewer.", topics: ["effects", "power", "breaker", "circuit", "switch", "switch leg", "lights", "power door", "walk", "interactive parts"] },
   { name: "saved-straight-slider", title: "Saved straight slider and travel",
     builds: "A synthetic shuttle saves its named Rail and Shoe alignment, Home and Transfer poses, and checks a post that blocks only mid-travel.",
@@ -525,6 +533,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "A synthetic incoming-evidence board and portable brief, with an optional notes sheet showing confirmed and missing inputs.",
     topics: ["discipline", "intake board", "portable brief", "evidence", "missing items"],
   },
+  { name: "keep-some-changes", title: "Keep some of a proposal's changes", fixture: "showcase",
+    builds: "Stages the Showcase phone room proposal in memory: keeping door D108 without its new partition is refused, naming the partition; keeping three independent edits passes; keeping all is the same as applying it. Saves nothing.",
+    topics: ["review", "proposal", "keep", "drop", "partial apply", "partialApplyPlan", "dependency", "hosted door", "assistant changes"] },
   {
     name: "blocking-input",
     title: "Ask for the input every option waits on",
@@ -605,6 +616,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["documents.siteSummarySheet", "site summary", "go no-go", "zoning fit", "site yield", "pro forma", "embodied carbon", "print proof", "G-011"],
   },
   {
+    name: "view-default-crops",
+    title: "A plan and a section framed to what they draw",
+    builds: "A plan of an empty Level 6 fits the grid lines and columns passing through it. The section reaches the roof of the six-storey frame. After adding a penthouse, the script fits the section again with documents.setCrop(ctx, view, { fit: true }).",
+    topics: ["crop", "default crop", "fit crop to content", "blank plan", "grid lines cut off", "tall building section", "section cut off at the top", "building section", "column plan", "setCrop"],
+  },
+  {
     name: "print-proof",
     title: "Proof a printed sheet against the model",
     builds: "Print Proof locates two overlapping room labels and a sheet note printed across the left border (note_overhang).",
@@ -678,6 +695,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["local trial", "discard trial", "local history", "wall face", "inline definition", "pull station", "equipment.place"],
   },
   {
+    name: "one-short-elbow",
+    title: "Point elbows",
+    builds: "Report both elbows on a 400 mm duct where only the 300 mm drop needs a compact elbow.",
+    topics: ["point fitting", "short elbow", "diffuser drop", "per point elbow"],
+  },
+  {
     name: "reviewed-title-block",
     title: "Bind reviewed project and contract identifiers",
     builds: "A synthetic native cover and index title block, with separate identifiers and an explicit administrative signature-field exception that never names a signer.",
@@ -718,6 +741,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Mount a reader on a site bollard",
     builds: "Move the post and carry its reader at a fixed offset with equipment.place and onPart.",
     topics: ["onPart", "part host", "hosted device", "card reader", "bollard", "mount on part", "equipment.place", "move host"],
+  },
+  {
+    name: "shared-only-draft",
+    title: "Draft from the shared view only",
+    builds: "A report-only draft for an outside reader: public-note excerpts by page, and a count of the private notes it could not see. Showcase G-925 shows it for RPZ-1.",
+    topics: ["sharedOnly", "shared view", "private notes", "outside reader", "owner", "permit reviewer", "draft", "privacy"],
   },
   {
     name: "duct-dogleg",
@@ -1419,6 +1448,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["landscape", "planting", "palm", "royal palm", "sabal palm", "foxtail palm", "date palm", "hedge", "shrub", "ornamental grass", "groundcover", "pool deck", "amenity deck", "chaise lounge", "umbrella", "cabana", "fire pit", "scale figure", "people", "uplight", "string lights", "pool light", "emissive", "dusk", "civil.plant", "civil.amenity", "civil.siteLight"],
   },
   {
+    name: "plant-spread",
+    title: "Find plants whose mature spreads overlap or cross the parcel line",
+    builds: "A parcel with five trees: two whose spreads overlap, two that just touch, one that reaches over the property line, and a palm with no stored spread, reported as unassessed.",
+    topics: ["landscape", "planting", "plant spread", "canopy", "mature spread", "overlap", "parcel boundary", "property line", "civil.plantSpread"],
+  },
+  {
     name: "planting-layout",
     title: "Fill a planting bed at a set spacing",
     builds: "An L-shaped groundcover bed with a hole and a palm, a preview of ornamental grass at 3 ft triangular spacing with an 18 in. edge setback and a path kept clear, then the plants themselves with their plant schedule values, and a second run that places nothing.",
@@ -1537,6 +1572,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural", "wood", "gravity", "load path", "load transfer", "reactions", "foundation reactions", "equilibrium", "bearing wall", "header", "girder", "post", "concentrated load", "missing support", "multi-story", "review", "stale", "residential"],
   },
   {
+    name: "residential-wood-load-path",
+    title: "Supplier trusses to footings: stud packs and members designed from the load path (NDS 2024)",
+    builds: "Builds a 24 ft x 24 ft two-story wood house under supplier trusses and a two-ply girder truss, each with its reactions by load case, wind uplift included. Carries them down with structural.gravityTransfer, proposes and sets a stud pack under each concentrated load, then designs the packs, common studs, jacks, kings, the post and the floor girder under what the path gives each (struct.wood_beam_column, struct.wood_member; NDS 2024 with ASCE 7-22). Revises the girder truss and shows which designs go stale. Reactions and design values are SAMPLE numbers.",
+    topics: ["structural", "wood", "gravity", "load path", "truss", "girder truss", "supplier reactions", "wind uplift", "stud pack", "concentrated load", "beam-column", "combined axial and bending", "built-up column", "continuous beam", "cantilever", "overhang", "NDS 2024", "ASCE 7-22", "load combinations", "stale", "residential"],
+  },
+  {
     name: "residential-wood-house",
     title: "A two-story wood house, from framing to lumber list",
     builds: "Builds a 32 ft x 24 ft two-story wood house and takes it all the way: framing, an NDS joist check, the gravity path to the footings, shear walls by SDPWS 2021 (one perforated, one with force transfer round its window), connectors chosen from an engineer's own library, fire blocking, services judged against the IRC's cutting limits, and one lumber list. Then widens a door, raises the floor load, tries deeper joists and closes their spacing, and reads each answer again.",
@@ -1553,6 +1594,18 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Prescriptive wall bracing of a two-story house (IRC 2021 R602.10)",
     builds: "Builds a 30 ft x 24 ft two-story wood house with doors and windows and checks its braced wall lines with structural.wallBracing: four lines a story, WSP panels between the openings, table lengths stated with their source. Reads back each line's spacing, factors, length needed and provided; then cuts in a 12 ft garage door that leaves the last panel too far from the corner, and shows the finding with its clause. Table lengths are SAMPLE numbers; read your own.",
     topics: ["structural", "wood", "wall bracing", "braced wall line", "braced wall panel", "prescriptive", "WSP", "wind", "seismic", "IRC 2021", "R602.10", "multi-story", "residential"],
+  },
+  {
+    name: "residential-concealed-spaces",
+    title: "Soffits, stringers, chimneys, chases and cornices (IRC 2021 R302.11)",
+    builds: "Builds a small two-family wood house and states the concealed spaces its model doesn't draw with structural.fireBlocking's spaces: blocks behind a soffit and between stair stringers, sheet steel round a masonry chimney, material over a chase and the two cornices on the units' line. Then draws the chimney 26 in. square in the same opening, and reports the framing inside its 2 in. clearance. Statements are SAMPLE.",
+    topics: ["structural", "wood", "fire blocking", "fireblocking", "concealed space", "soffit", "dropped ceiling", "stair stringer", "chimney", "chase", "cornice", "two-family", "draftstopping", "firestop", "noncombustible", "clearance", "IRC 2021", "R302.11", "R1003.18", "R1003.19", "residential"],
+  },
+  {
+    name: "residential-portal-frames",
+    title: "Portal frames beside a garage door (IRC 2021 R602.10.6)",
+    builds: "Builds a 20 ft x 22 ft wood garage whose 16 ft door leaves 24 in. piers, and braces its front line with structural.wallBracing as WSP, PFG, CS-PF and PFH: the ordinary panel doesn't count and each portal frame counts by its own rule. Then widens the door past the opening its strap was read for, and the piers stop counting. Lengths and forces are SAMPLE numbers; read your own.",
+    topics: ["structural", "wood", "wall bracing", "portal frame", "garage door", "PFH", "PFG", "CS-PF", "CS-G", "ABW", "alternate braced wall panel", "hold-down", "strap", "narrow wall", "IRC 2021", "R602.10.6", "residential"],
   },
   {
     name: "residential-lateral-system",
@@ -1914,6 +1967,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["duplicate footprint", "coincident elements", "slab overlap", "duplicate pipe", "double counting", "nearby family", "duplicate review", "same category"],
   },
   {
+    name: "delete-open-ends",
+    title: "Remove a pipe extension and settle the end it opens",
+    builds: "Draws a cold-water main with an extension, removes the extension, and caps, leaves or refuses to open the main's end (routes.deleteRun openEnds). Reports the main's open ends.",
+    topics: ["open end", "delete run", "remove branch", "cap end", "leave open", "refuse delete", "openEnds", "teardown"],
+  },
+  {
     name: "passage-widths",
     title: "Compare a passage section with a door opening",
     builds: "Report the limiting modeled width of a 1200 mm corridor and a 900 mm door. The Showcase option reads the existing print room on A-103.",
@@ -2027,6 +2086,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Foundation pedestals on pad footings",
     builds: "Two pad footings, each with a 30 in. concrete pedestal (one 24 in. square, one 24 in. round) standing on its top, and a steel column on each pedestal. Pedestals stay out of the footing schedule, report their own concrete volume, and pass the column load to the footing below.",
     topics: ["pedestal", "pier", "foundation pedestal", "concrete pier", "footing", "foundation", "round pier", "structure", "concrete volume"],
+  },
+  {
+    name: "perpendicular-tag",
+    title: "Snap a straight tag leader perpendicular to a cabinet face",
+    builds: "Move a cabinet tag onto the normal through the middle of its right face, removing a 6 mm offset without drawing a guide.",
+    topics: ["perpendicular tag", "straight leader", "equipment tag", "face normal", "documents.moveTag"],
   },
   {
     name: "structural-tag-styles",
@@ -2208,6 +2273,18 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Reads the three imported rooms on Showcase G-916: each room's floor offset from its level (450 mm above, 400 mm below, on it) and its height as its IFC space's body drew it, the body an IFC export writes back. Makes no edits.",
     fixture: "showcase",
     topics: ["ifc", "import", "imported", "room", "space", "IfcSpace", "room height", "ceiling height", "floor offset", "sunken room", "mezzanine", "round trip"],
+  },
+  {
+    name: "roof-edges",
+    title: "Measure ridge, hip, eave and rake lengths",
+    builds: "Draws a gable, a hip and a shed roof and reports the length of each kind of edge along the slope. With showcase set to true, measures the gable on Showcase A-1109 with its skylight taken out of the ridge.",
+    topics: ["roof", "ridge", "hip", "valley", "eave", "rake", "roof edges", "quantity takeoff"],
+  },
+  {
+    name: "room-trim",
+    title: "Measure baseboard and crown by room",
+    builds: "Draws a 6 × 4 m office with a door, a window and a full-height opening, and reports the baseboard and crown lengths with the openings taken out. With showcase set to true, measures office 219 on Showcase A-103.",
+    topics: ["baseboard", "skirting", "crown molding", "trim", "room perimeter", "quantity takeoff", "millwork"],
   },
   {
     name: "floor-finish-coverage",
@@ -2421,10 +2498,22 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["fall hazard", "unguarded edge", "slab edge", "roof edge", "parapet", "guard", "railing", "floor opening", "roof hatch", "rooftop unit", "safety review"],
   },
   {
+    name: "disciplines-in-use",
+    title: "Which disciplines the model draws",
+    builds: "Reads the disciplines a blank model draws (none yet), draws one wall (and a level if there is none) and reads again: Architecture joins the list. Counts come from each element's class; elements no class covers are counted by kind. The editor's Focused layout reads the same thing to choose its trade tabs.",
+    topics: ["disciplines", "trades", "disciplines in use", "which trades", "element classes", "focused layout", "trade tabs", "model summary"],
+  },
+  {
     name: "prestressed-double-tee",
     title: "Prestressed double tee check",
     builds: "A field-topped 12DT34-like double tee over a 60 ft parking bay, checked with struct.prestressed_member to ACI 318-19: strand stresses, concrete stresses at transfer and service (Class U / T / C), φMn against Mu, 1.2 Mcr, shear at h/2, camber with the PCI long-time multipliers and live-load deflection. The same check goes on sheet S-502 as a live calculation block that reads the span from the tee.",
     topics: ["structural", "precast", "prestressed", "pretensioned", "double tee", "12DT34", "inverted tee", "parking garage", "strand", "camber", "transfer stress", "ACI 318", "PCI", "flexural strength", "phi Mn", "calc block", "struct.prestressed_member"],
+  },
+  {
+    name: "barrier-laps",
+    title: "Window flashing laps",
+    builds: "Flashes a sample window with real sill, jamb and head pieces, says which goes over which, measures every lap, works out the install order and names a lap that would lead water in.",
+    topics: ["barriers", "waterproofing", "flashing", "window flashing", "air barrier", "water-resistive barrier", "vapor retarder", "control layer", "lap", "reverse lap", "sill pan", "head flashing", "membrane", "installation sequence", "building enclosure"],
   },
   {
     name: "control-points",
@@ -2449,6 +2538,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "A rooftop unit's cooling tables as the maker prints them, with estimated cells marked",
     builds: "Two classrooms on a made-up two-stage rooftop unit. Its catalog tables are blank where the wet bulb would be above the dry bulb, print subcooling at 80 °F and hot gas reheat at 75 °F entering dry bulb with the coil's bypass factors, and have many reheat rows with sensible below zero. One impossible row is left out and estimated. Reports what isn't the maker's own (PartBuilder.coolingTableReport), what the unit selection and the load report say about it, and the reheat EnergyPlus runs from a humidity setpoint stated only in the sequence. Sheet M-615 prints the tables live with the cells marked.",
     topics: ["capacity table", "catalog table", "blank cell", "missing cell", "extrapolate", "estimate", "bypass factor", "dry bulb correction", "wet bulb above dry bulb", "negative sensible", "hot gas reheat", "subcooling", "rooftop unit", "product data", "submittal", "coolingTableReport", "extrapolateMissing", "dryBulbCorrection", "EnergyPlus", "M-615", "M-317"],
+  },
+  {
+    name: "turning-space",
+    title: "Find the largest turning circle in a room",
+    builds: "A 4 m by 3 m room with a table and a column, checked for a 1,500 mm circle in a sample band of heights before and after they are placed, then for a 2,000 mm one that can't fit.",
+    topics: ["turning space", "turning circle", "wheelchair", "clear floor space", "room clearance", "furniture", "column", "building.turningSpace"],
   },
   {
     name: "staged-unit-run",
@@ -2479,6 +2574,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Typed roof with a courtyard and a curb opening",
     builds: "Draws a sloping roof with a courtyard through it, cuts an opening for a rooftop curb and an L-shaped chase with building.roofOpening, closes a wrong cut with building.removeOpening, and changes the roof's assembly from R1 to R2. The three openings stay.",
     topics: ["roof opening", "roof holes", "roof penetration", "duct through roof", "pipe through roof", "curb through roof", "skylight", "roof hatch", "gable roof", "sloped roof", "cut roof", "roof type", "assembly", "courtyard", "retype a roof", "architecture", "building.roofOpening", "building.removeOpening", "building.roofType", "building.setType", "close opening", "L-shaped opening"],
+  },
+  {
+    name: "valley-flashing",
+    title: "Valley flashing in a roof's thickness",
+    builds: "Two sloped roofs that meet in a valley, a bent flashing that runs up it inside their thickness, and a square tube whose low end comes out of their underside. The clash check clears the flashing and reports the tube with both roofs.",
+    topics: ["valley flashing", "roof flashing", "flashing clash", "roof finish", "rake flashing", "ridge cap", "drip edge", "sloped part", "part along a slope", "through the roof", "cut a roof opening", "arch.roof_part", "roof trim", "checks.clashes", "parts.pieceAlong"],
   },
   {
     name: "skylight-energy",

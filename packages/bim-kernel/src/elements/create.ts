@@ -1,4 +1,5 @@
 import { useSettingsProblem } from "../use/settings";
+import { geometryAt } from "../math/geometry-index";
 import { glazingMaterialProblem } from "../materials";
 import { z } from "zod";
 import { finish, refuse, type ExecuteResult } from "../command-core";
@@ -457,8 +458,8 @@ export function checkedKindPlacement(p: DrawPlacement, id: ElementId): KindCreat
   if (p.kind === "polyline") {
     const points = p.points.map(roundVec);
     const closed = p.closed === true;
-    if (closed && points.length > 1 && sameVec(points[0]!, points[points.length - 1]!)) refuse("invalid_value", "The last point is the first one again; leave it out and pass closed: true", [id]);
-    const repeat = points.findIndex((q, i) => i > 0 && sameVec(q, points[i - 1]!));
+    if (closed && points.length > 1 && sameVec(geometryAt(points, 0), geometryAt(points, points.length - 1))) refuse("invalid_value", "The last point is the first one again; leave it out and pass closed: true", [id]);
+    const repeat = points.findIndex((q, i) => i > 0 && sameVec(q, geometryAt(points, i - 1)));
     if (repeat > 0) refuse("invalid_value", `Points ${repeat} and ${repeat + 1} are the same point; remove the repeated one`, [id]);
     if (closed && points.length < 3) refuse("invalid_value", "A closed path needs at least three corners", [id]);
     return { kind: "polyline", points, closed };
