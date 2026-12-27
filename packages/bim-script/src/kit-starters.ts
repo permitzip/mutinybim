@@ -139,7 +139,7 @@ export const starters = {
    */
   rules(list: readonly StarterRuleSpec[]): StarterRules {
     if (!Array.isArray(list)) throw new ScriptRunError("starters.rules takes a list of rules: [{ id, value, source }].");
-    const rules = list.map((spec, i): StarterRule => {
+    const rules = list.map((spec: StarterRuleSpec, i): StarterRule => {
       if (spec === null || typeof spec !== "object") throw new ScriptRunError(`starters.rules: rule ${i + 1} isn't { id, value, source }.`);
       assertKnownOptions(spec, RULE_KEYS, "starters.rules rule");
       const where = typeof spec.id === "string" && spec.id ? spec.id : `Rule ${i + 1}`;
