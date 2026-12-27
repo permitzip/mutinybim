@@ -886,7 +886,13 @@ export class PostgresCommitStore implements PipelinedCommitStore {
       // the replaced branch's saved-version pointers and their history pins.
       await tx`
         with replaced as (
-          delete from bim.saved_versions where model_id = ${id} returning version_id
+          delete from bim.saved_versions
+          where model_id = ${id} and (revision > ${this.branchBaseRevision ?? -1}
+            or not exists (
+              select 1 from bim.models m join bim.models parent on parent.id = m.base_model_id
+              where m.id = ${id} and parent.id = ${parentModelId} and parent.base_model_id is null
+            ))
+          returning version_id
         )
         delete from bim.history_pins where model_id = ${id}
           and pinned_by in (select 'version:' || version_id::text from replaced)`;
