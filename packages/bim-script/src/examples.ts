@@ -357,6 +357,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "plan-read-rooms", title: "Walls and rooms from a linked vector PDF plan",
     builds: "Links a synthetic four-room vector PDF plan, reads it with documents.readPlan inside a window checked on three grid points, places only paired and gap_closed walls, traces a room at each label with building.spaceInWalls, and reports each wall, room and note with its confidence reason, source segment ids and whether it was placed. The one-line wall and the hatch stay in the report; the open room is refused, not forced.",
     topics: ["vector PDF", "PDF plan", "readPlan", "read walls from PDF", "rooms from labels", "confidence", "paired", "single_face", "gap_closed", "layer_only", "hatch", "source segments", "grid controls", "underlay", "linked drawing", "spaceInWalls", "takeoff from drawing", "redraw walls"] },
+  { name: "pcf-linework", title: "Straight pipes read from a PCF piping file, nothing placed",
+    builds: "Reads a short synthetic PCF (pipeline CW-101, millimetre coordinates, bore in inches) with documents.pcfLinework: three straight pipes with their source lines, end points in model millimetres and nominal bore as written and in mm, the units the file declared, and what was not read (one elbow, one pipe with a malformed end point), each with its line. On Showcase, reads it again through the frame of the linked P-118 DXF on Level 1, so the same pipes land in the drawing's frame. Places no pipes.",
+    topics: ["PCF", "piping component file", "Isogen", "pcfLinework", "pipe", "piping", "reference linework", "centreline", "nominal bore", "units", "elbow skipped", "not read", "linked drawing", "underlay frame", "coordination"] },
   {
     name: "view-annotations",
     title: "View annotations",

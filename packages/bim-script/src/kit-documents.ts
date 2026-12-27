@@ -340,6 +340,8 @@ import { DESIGN_OPTION_SHEET_ID, placeOptionComparisonSpec, type PlaceOptionComp
 import { SITE_SUMMARY_CONTROLS, siteSummary, siteSummaryNoteCommands, type ProFormaInput, type SiteSummary, type SiteSummaryControl, type SiteSummarySource, type SiteSummaryZoningRead } from "@permitzip/bim-pack-development";
 import { cost } from "./kit-cost";
 import { bcfQuestionsForExport, readBcfTopics } from "./kit-bcf";
+import { pcfLinework, pcfLineworkBlock, type PcfLineworkRead, type PcfLineworkSpec, type PlacePcfLineworkOptions } from "./pcf-reads";
+export type { PcfLineworkRead, PcfLineworkSpec, PlacePcfLineworkOptions } from "./pcf-reads";
 import { layoutPoints, layoutPointsForExport, type LayoutPointRow, type LayoutPointSet, type LayoutPointsSpec } from "./kit-layout-points";
 
 export type { KeynoteConsistencyOptions, KeynoteConsistencyReport, SheetKeynoteLocation } from "./keynote-consistency";
@@ -7301,6 +7303,25 @@ export const documents = {
   /** Read the body of a linked vector schedule by source column boundaries. */
   readDrawingSchedule(ctx: ScriptContext, drawingRef: string, spec: ReadDrawingScheduleSpec): DrawingScheduleRead {
     return onWorking(ctx, "documents.readDrawingSchedule", model => readDrawingSchedule(model, drawingRef, spec));
+  },
+  /**
+   * Reads the straight pipes in a PCF (piping component file) the script
+   * supplies as text, as reference linework in model millimetres (#2388).
+   * Places nothing. Elbows, tees, valves and other records are counted in
+   * `skipped` and listed with their line in `notRead`, never guessed. The
+   * file's coordinate and bore units are reported separately. With `underlay`,
+   * the pipes are placed through that calibrated linked drawing's frame.
+   */
+  pcfLinework(ctx: ScriptContext, spec: PcfLineworkSpec): PcfLineworkRead {
+    return pcfLinework(ctx, spec);
+  },
+  /** Places a live sheet table of a PCF's straight pipes (`table: { kind: "pcf_linework" }`); it reads the stored text again each time the sheet draws. `at` is paper mm from the sheet's top-left corner. */
+  placePcfLinework(ctx: ScriptContext, sheetRef: string, at: { readonly x: Measure; readonly y: Measure }, opts: PlacePcfLineworkOptions): string {
+    const sheetId = onWorking(ctx, "documents.placePcfLinework", (m) => resolveSheetElement(ctx, m, sheetRef).id);
+    const block = pcfLineworkBlock(ctx, opts);
+    const itemId = opts.id ?? ctx.id("pcf-linework");
+    ctx.edit({ type: "add_field_block", itemId, sheetId, at: { x: measureIn(at.x, "mm"), y: measureIn(at.y, "mm") }, textSize: 2.0, block });
+    return itemId;
   },
   /**
    * Reads tags such as `WC-1` or `LAV-2` from a linked drawing's text (a vector

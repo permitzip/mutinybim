@@ -1,7 +1,7 @@
 # Script kit public shape. Written by packages/bim-script/__tests__/public-shape.test.ts;
 # rewrite with UPDATE_GOLDEN=1 and commit the result. See docs/COMPATIBILITY.md.
 
-## Kit functions (1111: name :: signature)
+## Kit functions (1113: name :: signature)
 PartBuilder.airPressureDrop :: airPressureDrop(spec: AirPressureDrop): PartBuilder
 PartBuilder.avatar :: avatar(spec?: PartAvatarSpec): PartBuilder
 PartBuilder.behavior :: behavior(spec: PartBehavior): PartBuilder
@@ -515,6 +515,7 @@ documents.moveViewport :: moveViewport(ctx: ScriptContext, viewportId: string, t
 documents.oneLine :: oneLine(ctx: ScriptContext, spec: { name: string; diagram: { demolition?: boolean; title?: string; roots: readonly OneLineNode[]; notes?: readonly string[] }; id?: string } | ({ name: string; live: string; hints?: DiagramHints; id?: string } & DiagramPaginationHints)): string
 documents.packSheet :: packSheet(ctx: ScriptContext, sheet: string, spec?: { mode?: "pack" | "grid"; columns?: number; fitScales?: boolean; minScale?: number; order?: readonly string[]; gap?: Measure }): { moved: number }
 documents.pageRevisionSet :: pageRevisionSet(previous: readonly PageProof[], reviewed: readonly PageProof[]): PageRevisionSet
+documents.pcfLinework :: pcfLinework(ctx: ScriptContext, spec: PcfLineworkSpec): PcfLineworkRead
 documents.phaseReadiness :: phaseReadiness(ctx: ScriptContext, args: { readonly template: DeliverableTemplate; readonly plan: PhaseReadinessPlan; readonly deliveries?: DeliverableEvidence; readonly readiness?: PhaseReadinessEvidence }): PhaseReadinessReport
 documents.pictureInfo :: pictureInfo(ctx: ScriptContext, uri: string): PictureInfo
 documents.pinApprovedSchedule :: pinApprovedSchedule(snapshot: unknown): ScheduleBaselinePin
@@ -525,6 +526,7 @@ documents.placeDetailAssembly :: placeDetailAssembly(ctx: ScriptContext, ownerRe
 documents.placeImage :: placeImage(ctx: ScriptContext, sheet: string, spec: SheetImageSpec): PlacedSheetImage
 documents.placeLegend :: placeLegend(ctx: ScriptContext, sheetRef: string, at: { x: Measure; y: Measure }, opts?: PlaceLegendOptions & { readonly graphics?: { readonly border?: "box" | "header_only" | "none"; readonly rowDivider?: "solid" | "hairline" | "none"; readonly columnDivider?: "solid" | "hairline" | "none"; readonly headerFill?: "none" | "light" | "solid"; readonly zebraStripe?: boolean; readonly titleAlign?: "left" | "center"; readonly textSizeMm?: number; readonly maxWidthMm?: number; readonly columns?: 1 | 2; readonly cellPaddingMm?: number } }): string
 documents.placeOptionComparison :: placeOptionComparison(ctx: ScriptContext, sheetRef: string, spec: PlaceOptionComparisonSpec): string
+documents.placePcfLinework :: placePcfLinework(ctx: ScriptContext, sheetRef: string, at: { readonly x: Measure; readonly y: Measure }, opts: PlacePcfLineworkOptions): string
 documents.placePdf :: placePdf(ctx: ScriptContext, sheet: string, spec: SheetPdfSpec): string
 documents.placeSpecSheet :: placeSpecSheet(ctx: ScriptContext, sheetRef: string, at: { x: Measure; y: Measure }, opts: PlaceSpecSheetOptions): string
 documents.placeStandardNotes :: placeStandardNotes(ctx: ScriptContext, ownerRef: string, setId: string, at: { x: Measure; y: Measure }, opts?: FormatStandardNoteOptions & { id?: string; width?: Measure }): string

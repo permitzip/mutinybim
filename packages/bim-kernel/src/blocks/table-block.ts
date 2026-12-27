@@ -9,6 +9,7 @@ import type { RenderedBlock } from "./types";
 import { renderKeynotesTable } from "../annotation/keynotes";
 import { renderLegendTable } from "../drawing/legend-block";
 import { renderSpecSheetBlock } from "../drawing/spec-sheet";
+import { renderPcfLineworkBlock } from "../coordination/pcf-reference";
 
 /**
  * Optional metadata linking a computed sheet table block to the editable
@@ -55,6 +56,7 @@ export function renderTableBlock(model: BlockTableModel, table: BlockTableSpec):
   if (table.kind === "keynotes") return renderKeynotesTable(model, table);
   if (table.kind === "legend") return renderLegendTable(model, table);
   if (table.kind === "spec_sheet") return renderSpecSheetBlock(table);
+  if (table.kind === "pcf_linework") return renderPcfLineworkBlock(model, table);
   const def = tableDef(table.kind);
   if (def) return def.render(model, table);
   const owner = firstPartyStoredOwner("table", table.kind);
@@ -67,6 +69,7 @@ export function blockTableTitle(kind: BlockTableKind): string {
   if (kind === "keynotes") return "KEYNOTES";
   if (kind === "legend") return "LEGEND";
   if (kind === "spec_sheet") return "SPECIFICATIONS";
+  if (kind === "pcf_linework") return "PCF REFERENCE LINEWORK";
   return tableDef(kind)?.title ?? kind.toUpperCase();
 }
 

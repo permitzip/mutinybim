@@ -123,6 +123,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.editUnderlay`](#documentseditunderlay): Updates a linked CAD or vector PDF underlay's 3D host plane, view-only binding, display order (`background`/`foreground`), color mode (`preserve`/`halftone`/`monochrome`), hidden layers, visibility, opacity, lock, offset, or rotation.
 - [`documents.checkUnderlayAlignment`](#documentscheckunderlayalignment): Verifies whether native 3D modeled elements (walls, columns, beams, slabs, equipment, duct/pipe runs) align with a linked CAD or vector PDF underlay in its 3D plane (floor plan, reference plane, or section/elevation).
 - [`documents.readPlan`](#documentsreadplan): Reads wall candidates, doors and room labels from a window on a level-hosted vector PDF or CAD underlay, checked on three grid points.
+- [`documents.pcfLinework`](#documentspcflinework): Reads the straight PIPE records in a PCF (piping component file) the script supplies as text: end points as reference linework in model millimetres, nominal bore as written and in mm, pipeline reference and source line.
+- [`documents.placePcfLinework`](#documentsplacepcflinework): Places a live sheet table of a PCF's straight pipes (the documents.pcfLinework read, stored text up to 64 KiB).
 - [`documents.compareUnderlayLinework`](#documentscompareunderlaylinework): Compares stored segments from two placed vector underlays on the same plane.
 - [`documents.reviewUnderlayOpeningImpacts`](#documentsreviewunderlayopeningimpacts): Check named saved wall openings on the level shared by two saved CAD or vector PDF underlays.
 - [`documents.reviewUnderlayControls`](#documentsreviewunderlaycontrols): Check stored endpoints on a level-hosted CAD or vector PDF underlay against saved site benchmarks.
@@ -4354,6 +4356,73 @@ export default defineScript({
     for (const w of plan.walls.filter((w) => w.confidence === "paired"))
       building.wall(ctx, { level, from: { x: units.mm(w.start.x), y: units.mm(w.start.y) }, to: { x: units.mm(w.end.x), y: units.mm(w.end.y) }, thickness: units.mm(w.thicknessMm), height: units.ft(9) });
     ctx.report("Plan read", { walls: plan.walls.map((w) => [w.id, w.confidence, w.segmentIds.join(" ")]), notes: plan.notes });
+  },
+});
+```
+
+</details>
+
+## documents.pcfLinework
+
+Reads the straight PIPE records in a PCF (piping component file) the script supplies as text: end points as reference linework in model millimetres, nominal bore as written and in mm, pipeline reference and source line. Places nothing. The file's coordinate and bore units are reported separately and never assumed. Elbows, tees, valves, supports and straight pipes it can't read are counted in skipped by keyword and listed in notRead with their line and reason. A file it can't trust (no units, units after the pipeline, a control character, past the size, line or pipe limits) is refused with the line. With underlay, the pipes are placed through that calibrated linked drawing's frame (its calibration source origin, in mm, lands on its model origin; elevation follows its normal). documents.placePcfLinework puts the same read on a sheet as a live table.
+
+```ts
+pcfLinework(ctx: ScriptContext, spec: PcfLineworkSpec): PcfLineworkRead
+```
+
+Topics: PCF, piping component file, Isogen, pipe, piping, reference linework, centreline, centerline, plant, fabricator, end point, nominal bore, units, import source, coordination, linked drawing, underlay frame
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const text = [
+      "ISOGEN-FILES ISOGEN.FLS",
+      "UNITS-CO-ORDS MM",
+      "UNITS-BORE INCH",
+      "PIPELINE-REFERENCE P-01",
+      "PIPE",
+      "    END-POINT 0 0 3000 2",
+      "    END-POINT 4000 0 3000 2",
+      "ELBOW",
+      "    END-POINT 4000 0 3000 2",
+      "    END-POINT 4152 152 3000 2",
+    ].join("\n");
+    const pcf = documents.pcfLinework(ctx, { text });
+    ctx.report("PCF", { units: pcf.units, pipes: pcf.pipes.map((p) => [p.sourceLine, p.start, p.end, p.bore]), skipped: pcf.skipped });
+  },
+});
+```
+
+</details>
+
+## documents.placePcfLinework
+
+Places a live sheet table of a PCF's straight pipes (the documents.pcfLinework read, stored text up to 64 KiB). It reads again each time the sheet draws, so moving or recalibrating the linked drawing named in underlay reprints the model coordinates, and a deleted drawing prints why. The file is read first, so a bad one is refused before anything is placed. Returns the block id.
+
+```ts
+placePcfLinework(ctx: ScriptContext, sheetRef: string, at: { readonly x: Measure; readonly y: Measure }, opts: PlacePcfLineworkOptions): string
+```
+
+Topics: PCF, piping component file, sheet table, live block, reference linework, pipe, coordination sheet
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const sheet = documents.sheet(ctx, { number: "P-900", name: "PIPING REFERENCE" });
+    const text = "ISOGEN-FILES ISOGEN.FLS\nUNITS-CO-ORDS MM\nUNITS-BORE MM\nPIPELINE-REFERENCE P-02\nPIPE\n    END-POINT 0 0 0 50\n    END-POINT 0 3000 0 50";
+    documents.placePcfLinework(ctx, sheet, { x: units.mm(20), y: units.mm(30) }, { title: "P-02 PCF REFERENCE", text });
   },
 });
 ```

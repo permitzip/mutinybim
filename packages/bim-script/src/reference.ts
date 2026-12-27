@@ -9454,6 +9454,33 @@ export interface DrawingScheduleRead {
   readonly rows: readonly { readonly y: number; readonly cells: readonly string[] }[];
   readonly notes: readonly string[];
 }
+/** \`documents.pcfLinework\`: the PCF's text, and optionally a calibrated linked drawing whose frame places the pipes (absent: model mm equal the file's mm). */
+export interface PcfLineworkSpec { readonly text: string; readonly underlay?: string }
+export interface PlacePcfLineworkOptions extends PcfLineworkSpec { readonly title: string; readonly id?: string }
+/** A point in millimetres. */
+export interface PcfPointMm { readonly x: number; readonly y: number; readonly z: number }
+export interface PcfPipe {
+  readonly pipeline: string; readonly sourceLine: number;
+  /** Model millimetres (through the underlay's frame when one is given). */
+  readonly start: PcfPointMm; readonly end: PcfPointMm;
+  /** The file's own axes, in millimetres. */
+  readonly sourceMm: { readonly start: PcfPointMm; readonly end: PcfPointMm };
+  /** Nominal bore as written, in units.bore. */
+  readonly bore: number; readonly boreMm: number; readonly lengthMm: number;
+}
+export interface PcfNotRead { readonly kind: string; readonly pipeline: string; readonly line: number; readonly reason: "not-supported" | "malformed-end-point" | "end-point-count" | "zero-length" | "bore-mismatch" }
+export interface PcfLineworkRead {
+  /** sha384: of the text, to tell whether two reads read the same file. */
+  readonly digest: string;
+  readonly units: { readonly coordinates: "MM" | "INCH" | "MM-HUNDREDTHS"; readonly bore: "MM" | "INCH" | "INCH-SIXTEENTH" };
+  readonly frame: "source" | "underlay"; readonly underlayId?: string;
+  readonly pipelines: readonly string[]; readonly pipes: readonly PcfPipe[];
+  /** Records not read, counted by keyword ({ ELBOW: 4, TEE: 1 }), including straight pipes that couldn't be read. */
+  readonly skipped: Readonly<Record<string, number>>;
+  /** The first 300 records not read, each with its line and reason; the rest are counted in notReadOmitted. */
+  readonly notRead: readonly PcfNotRead[]; readonly notReadOmitted: number;
+  readonly opaqueLines: number;
+}
 export interface ReadDrawingTagsSpec { readonly prefixes: readonly string[]; readonly layers?: readonly string[] }
 export interface DrawingTag {
   readonly mark: string; readonly prefix: string; readonly text: string; readonly at: PlanPoint; readonly locatedBy: "tag_text";

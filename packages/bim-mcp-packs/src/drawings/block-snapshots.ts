@@ -130,6 +130,7 @@ function tableInput(spec: FieldBlockSpec): BlockTableInput | null {
     };
   }
   if (t.kind === "spec_sheet") return null;
+  if (t.kind === "pcf_linework") return { kind: "pcf_linework", title: t.title, text: t.text, ...(t.underlayId !== undefined ? { underlayId: t.underlayId } : {}) };
   const scope = t.scope.kind === "model" ? { kind: "model" as const } : t.scope.kind === "level" ? { kind: "level" as const, levelId: t.scope.levelId } : { kind: "zone" as const, zoneId: t.scope.zoneId };
   if (t.kind === "mech.load_report_table") return { kind: t.kind, scope, section: t.section, ...(t.page !== undefined ? { page: t.page } : {}) };
   return { kind: t.kind, scope };
