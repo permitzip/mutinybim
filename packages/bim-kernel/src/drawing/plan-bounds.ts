@@ -1,3 +1,4 @@
+import { gridArcOf, gridCurveExtremes } from "../datums/grid-curve";
 import { kindRowOf } from "../kinds/rows";
 import { importedBodyGeometryKey } from "../part-model/bodies";
 import type { ImportedBodyRef } from "../part-model/schema-2";
@@ -45,7 +46,15 @@ const nothing = (): Growing => ({ minX: Infinity, minY: Infinity, maxX: -Infinit
 export function reachesPlanBox(model: ModelState, el: BimElement, box: PlanBox): boolean | null {
   if ("start" in el && "end" in el) {
     const between = !(Math.max(el.start.x, el.end.x) < box.minX || Math.min(el.start.x, el.end.x) > box.maxX || Math.max(el.start.y, el.end.y) < box.minY || Math.min(el.start.y, el.end.y) > box.maxY);
-    return between || addOnReaches(model, el, box);
+    if (between) return true;
+    if (el.kind === "grid") {
+      const arc = gridArcOf(el);
+      if (!arc) return false;
+      const area = nothing();
+      for (const q of gridCurveExtremes(arc)) growBox(area, q);
+      return overlap(area, box);
+    }
+    return addOnReaches(model, el, box);
   }
   if ("position" in el) return within(el.position, 0, box) || bodyReaches(model, el, box);
   if ("outline" in el) {

@@ -3731,6 +3731,11 @@ export interface SupportStatus {
   readonly wallBaseMm: number | null;
   readonly footingTopMm: number | null;
 }
+export interface GridArcSpec { readonly center: PlanPoint; readonly radius: Measure; readonly startDeg?: number; readonly sweepDeg?: number }
+export type GridSpec = { readonly level: string; readonly label?: string; readonly id?: string } & (
+  | { readonly from: PlanPoint; readonly to: PlanPoint; readonly arc?: undefined }
+  | { readonly arc: GridArcSpec; readonly from?: undefined; readonly to?: undefined }
+);
 export interface GridHeadsSpec {
   readonly auto?: boolean;
   readonly place?: readonly { readonly grid: string; readonly end: "start" | "end"; readonly offset: Measure }[];

@@ -19,7 +19,7 @@ import { IFC_MESH_PART_IDS } from "../../bim-first-party/src/seed/showcase-ifc-m
 import { withShowcaseFixture } from "../../bim-first-party/testing/showcase";
 import { parseCadFile } from "@permitzip/bim-cad";
 import { danglingReferences, entityCounts, exportIfc, importIfc, readStep, type StepToken } from "@permitzip/bim-ifc";
-import { buildSheetSceneFor, buildViewScene, builtinPartType, dimensionLabels, elementsAabb, executeCommand, fieldText, landImport, lengthText, measureElement, meshFileBodyOf, partConnector, ringPoint, runNeighbours, sceneToSvg, segmentRings, sheetDrawingArea, withUpgradePolicy, type BimElement, type DrawingItem, type ModelState } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, buildViewScene, builtinPartType, dimensionLabels, elementsAabb, executeCommand, fieldText, gridArcOf, landImport, lengthText, measureElement, meshFileBodyOf, partConnector, ringPoint, runNeighbours, sceneToSvg, segmentRings, sheetDrawingArea, withUpgradePolicy, type BimElement, type DrawingItem, type ModelState } from "@permitzip/bim-kernel";
 import { openScheduleWithFallback } from "@permitzip/bim-kernel/schedules";
 import { renderLoadReportTable } from "@permitzip/bim-pack-mechanical";
 import { structuralLoadPath } from "../../bim-pack-structural/src/load-path";
@@ -2474,6 +2474,18 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(dimensions).toContainEqual(expect.objectContaining({
       dim: expect.objectContaining({ refs: [expect.objectContaining({ anchor: "edge_minx" }), expect.objectContaining({ anchor: "edge_maxx" })] }),
     }));
+  }, 120_000);
+
+  it("ring-grid draws true arcs and stands a column where each radial crosses the middle ring", async () => {
+    const { model, report } = await run("ring-grid");
+    const arcs = ofKind(model, "grid").flatMap((g) => (g.kind === "grid" ? [gridArcOf(g)] : [])).flatMap((arc) => (arc ? [[Math.round(arc.radiusMm / 304.8), arc.full]] : []));
+    expect(arcs).toEqual([[20, true], [40, false], [55, false]]);
+    expect(ofKind(model, "column")).toHaveLength(8);
+    expect(report).toEqual(expect.arrayContaining([
+      { label: "Columns", value: { count: 8, "feet from the centre": Array.from({ length: 8 }, () => 40) } },
+      { label: "Footing", value: "attached" },
+      { label: "West crossing, feet from the centre", value: -18.478 },
+    ]));
   }, 120_000);
 
   it("annotated-3d-detail tags, notes and dimensions a locked isometric, and the annotation follows the view to another scale", async () => {
