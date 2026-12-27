@@ -136,6 +136,11 @@ function finiteNum(v: unknown, fallback = 0): number {
   return fallback;
 }
 
+// The selected facility meters report consumption. Signed net export is a different meter.
+function isConsumption(value: number): boolean {
+  return Number.isFinite(value) && value >= 0;
+}
+
 function reportedPower(value: unknown): number | null {
   const power = finiteNum(value, Number.NaN);
   return power >= 0 ? power : null;
@@ -275,7 +280,7 @@ function calendarIntervals(lines: readonly string[], hourlyMeters: readonly numb
         row--;
         for (const i of complete) {
           if (hourly && hour !== 24 && dailyMeters.includes(i)) continue;
-          if (!Number.isFinite(finiteNum(cells[i], Number.NaN))) complete.delete(i);
+          if (!isConsumption(finiteNum(cells[i], Number.NaN))) complete.delete(i);
         }
       }
     }
@@ -756,7 +761,7 @@ export function parseAnnualEnergyResults(
           const months = new Set<number>();
           for (const row of intervals.monthEnds) {
             const cells = splitCsvLine(lines[row] ?? "");
-            if (Number.isFinite(finiteNum(cells[i], Number.NaN))) continue;
+            if (isConsumption(finiteNum(cells[i], Number.NaN))) continue;
             const month = parseMonthIndexFromLabel(cells[0] ?? "");
             if (month !== null) months.add(month);
           }
@@ -800,7 +805,8 @@ export function parseAnnualEnergyResults(
             use = intervalRow && intervals.complete.has(i) && intervals.dayEnds.has(r);
           }
           if (!use) continue;
-          const value = kwh(cells, i);
+          const reading = kwh(cells, i);
+          const value = isConsumption(reading) ? reading : Number.NaN;
           // Missing readings in a verified interval year have already been
           // flagged. Keep independent fuels. Partial CSV rows still need all cells.
           if (intervals && !Number.isFinite(value)) continue;
