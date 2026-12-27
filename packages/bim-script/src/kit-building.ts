@@ -140,6 +140,7 @@ import {
   type LoadTemplateItem,
   type LockableCategory,
   type ModelState,
+  type Opening,
   type PhaseStatus,
   type MaterialLayerSet,
   type NativeSubsystemReceipt,
