@@ -94,6 +94,8 @@ export interface RouteSpec {
   readonly zone?: string;
   /**
    * A family per slot over the system's defaults: `{ elbow_round: { family: "duct.elbow.round_smooth", params: { r_over_w: 1 } } }`.
+   * For a continuous PEX water bend, use `{ pipe_elbow_90: { family: "pipe.water.pex_bend_90", params: { r_over_d: 8 } } }`
+   * or the corresponding 45° slot and family. The ratio uses the tubing's outside diameter. Verify it for the product.
    * A family's id alone is shorthand for `{ family }` (its parameters at their defaults): `{ elbow_round: "duct.elbow.round_smooth" }`.
    * `{ transition: { family: "duct.transition.eccentric", params: { flat: "top" } } }` where a duct continues at a new size keeps
    * that side flat (read looking from the duct already there into the new one) and puts the new run on the shifted centreline.
@@ -1050,7 +1052,10 @@ export const routes = {
    * Connects open ends (fixture connectors, run ends) into a run: `into` a
    * segment's id (including a riser spanning the end on another level),
    * or "nearest" on the same level. The kernel picks the fittings from the
-   * system's preferences and slopes drains by its rule.
+   * system's preferences and slopes drains by its rule. With `points`, one
+   * end follows the path a drawing shows into the named run: through the
+   * points in order, then square onto the run from the last one (or ending
+   * on it); size, system and slope still come from the end and the run.
    */
   connectInto(
     ctx: ScriptContext,
@@ -1060,12 +1065,19 @@ export const routes = {
       readonly id?: string;
       /** Pressurized / lifted connection on a gravity system (`flow.pumped: true`). Absent: auto-detected from pumped endpoints. */
       readonly pumped?: boolean;
+      /** The drawn path from the end towards the run, in plan (one end, a named run). A `height` sets the run's height there. */
+      readonly points?: readonly RoutePoint[];
     },
   ): string {
     const idPrefix = spec.id ?? ctx.id("into");
     ctx.edit({
       type: "connect_into",
       from: spec.from.map((f) => ({ elementId: f.elementId, port: f.port })),
+      ...(spec.points ? { points: spec.points.map((p, i) => ({
+        x: mm(p.x, `Point ${i + 1} x`),
+        y: mm(p.y, `Point ${i + 1} y`),
+        ...(p.height !== undefined ? { elevationMm: mm(p.height, `Point ${i + 1} height`) } : {}),
+      })) } : {}),
       into: spec.into,
       idPrefix,
       ...(spec.pumped !== undefined ? { pumped: spec.pumped } : {}),
