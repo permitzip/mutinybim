@@ -6988,6 +6988,19 @@ function defineRecipes<const Name extends string>(rows: readonly (KitRecipe & { 
 
 const authoredRecipes = defineRecipes([
   {
+    name: "Meet in a project or make a personal meeting lobby",
+    task: "meeting lobby",
+    summary: "For a design review, open the project and press Meet. To host a separate gathering, build a lobby in a blank model belonging to the host.",
+    steps: [
+      "A project meeting needs no script. Open the right model and branch and press Meet. The people in the call can walk to the work together.",
+      "For a personal lobby, preview the meeting-lobby example in a new blank model. It adds a room and a plan sheet. It never grants access.",
+      "After applying the preview, the owner shares that model with the intended participants. Press Meet in it. Each owner's model has its own invitations and meeting.",
+    ],
+    uses: ["building.floor", "building.walls", "building.spaceInWalls", "documents.planView"],
+    topics: ["meeting lobby", "personal lobby", "conference room", "OAC meeting", "project review", "walk together"],
+    example: kitExampleSource("meeting-lobby"),
+  },
+  {
     name: "Make something people can play with",
     task: "games and characters",
     summary: "Turn what a person says while walking in the model (a character here, a trampoline there, a door that opens by itself) into one script. The building, what people can use, who walks around in it and the sheets that show it are edits of the same model, so they go in the same script and are kept or dropped together.",
