@@ -62,6 +62,8 @@ import { FaceIndex, isoProjector, planProjector, projectSolid, projectSolidFaces
 import { dashOf, fillHexToGrey, graphicSegments, penOf, planGraphicsContext, planGraphicsOf } from "./plan-graphics";
 import { isProjectAssetRecord, resolveElementFaceMaterials, resolveElementMaterial } from "../materials";
 import { kindRowOf, storedField } from "../kinds";
+import { activeClassRegistry } from "../registry";
+import { classSectionGraphicsFace } from "../registry/class-plan-graphics-point";
 import { isKernelElementKind } from "../registry/element-kinds";
 import type { PlanGraphic, PlanGraphicsContext, SectionGraphic, SectionGraphicsContext } from "../registry/kind-row-faces";
 import {
@@ -2688,6 +2690,14 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
       }
       continue;
     }
+    const secCtx = (): SectionGraphicsContext => ({
+      elements: model.elements, scale: p.scale, detail: display.detail, floorMm: ownFloor(model, el, floor), cutStart: cut.start, axis, look, depthMm: cut.depthMm, unitSystem: unitSystemOf(model),
+    });
+    const added = classSectionGraphicsFace(el, model.elements, activeClassRegistry())?.(el, secCtx());
+    if (added?.length) {
+      customSections.push({ el, items: added, tone: shown.halftone ? "halftone" : toneFor(model, view, el) });
+      display.note(el);
+    }
     // Before the reach test: a zone can stand in the strip when its part doesn't.
     if (el.kind === "part" && marksSupportsCached(el.typeId)) {
       for (const zone of partClearances(model, el)) {
@@ -2699,17 +2709,7 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
     // Pack-extensible section/elevation graphics face (`KindRow.sectionGraphics`) — e.g. stepped-flight profiles, custom structural/MEP elevation details.
     const row = kindRowOf(el.kind);
     if (row?.sectionGraphics) {
-      const secCtx: SectionGraphicsContext = {
-        elements: model.elements,
-        scale: p.scale,
-        detail: display.detail,
-        floorMm: ownFloor(model, el, floor),
-        cutStart: cut.start,
-        axis,
-        look,
-        depthMm: cut.depthMm,
-      };
-      const items = row.sectionGraphics(el, secCtx);
+      const items = row.sectionGraphics(el, secCtx());
       if (items !== null) {
         customSections.push({ el, items, tone: shown.halftone ? "halftone" : toneFor(model, view, el) });
         display.note(el);

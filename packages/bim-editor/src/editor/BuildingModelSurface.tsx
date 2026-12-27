@@ -1525,6 +1525,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     view: live3dOpen && openView?.viewType === 'three_d' ? openView : null,
     views: index?.views,
     ready: live3dOpen && model !== null,
+    whenPlaced: useCallback((enter: () => void) => cameraPlacing.current.whenPlaced(enter), []),
     showModel: useCallback(() => openItem({ kind: 'model', mode: '3d' }), [openItem]),
     session: live?.walks ?? null,
     asker: live,

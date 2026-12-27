@@ -442,6 +442,20 @@ export default defineScript({
 `,
   },
   {
+    name: "cost.roofEdges",
+    summary: "Measure ridge, hip, valley, eave and rake lengths of roofs, in mm along the slope, less the roof's own openings. For ridge cap, valley metal, eave drip edge and rake trim. Works on flat, shed, gable, hip and slope-zone roofs. totalsMm adds each kind; edges gives every one with its plan ends, plan length and the length openings took out. A shed's high side is high_edge and a face with no slope has flat_edge. Edges that fit none have kind null with a reason: pitch_change, step or skew_edge, and add up in unclassifiedMm. A step is where two faces part in height. They can slope differently along it, so it has a plan length only: lengthMm is null, and steps add up in stepPlanMm instead. Each roof is measured alone: where two roofs meet no valley is invented, and roofsNearby names the other roofs over the same plan to check by hand. notMeasured names a roof whose faces don't match its outline, such as a hip on an L shape. Opening perimeters, flashing laps and waste are not included. Needs reads: { all: true }. Reads only.",
+    signature: "roofEdges(ctx: ScriptContext, spec?: { readonly roofIds?: readonly string[] }): RoofEdgeTakeoff",
+    topics: ["roof takeoff", "ridge length", "hip length", "valley length", "eave length", "rake length", "ridge cap", "drip edge", "roof trim", "roof edge", "fascia length", "shed roof", "gable roof", "hip roof", "quantity takeoff"],
+    example: kitExampleSource("roof-edges"),
+  },
+  {
+    name: "cost.roomTrim",
+    summary: "Measure baseboard and crown molding lengths by room, in mm, along the inside wall faces. Each run gives grossMm, deductedMm and netMm with its wall sourceIds and openings. Heights are above the room's level: baseboardHeight, and crown { top, height? }. An opening is deducted where it reaches the trim's height, by the width its outline has there, so a door breaks the baseboard, a window above it doesn't, and overlapping openings count once. Separation lines have no wall and are reported as virtualMm. netMm is null, with an unknown_opening or unsupported_host issue, when an opening can't be placed. A wall that doesn't cover the trim's height is left out and listed as wall_misses_trim. Only rooms found from their walls (building.spaceInWalls) have wall edges; notMeasured names the others. A room split by separation lines overlaps its parts, so don't add them. No waste, mitres, casework or free-standing columns. Needs reads: { all: true }. Reads only: it draws no trim.",
+    signature: "roomTrim(ctx: ScriptContext, spec: RoomTrimSpec): RoomTrimTakeoff",
+    topics: ["baseboard", "skirting", "crown molding", "cornice", "room trim", "trim length", "millwork takeoff", "wall base", "linear feet", "room perimeter", "quantity takeoff", "door deduction"],
+    example: kitExampleSource("room-trim"),
+  },
+  {
     name: "cost.repeatingAssembly",
     summary: "Count slats, boards or baffles at regular spacing on a flat, axis-aligned ceiling or slab without openings. Declare one member per full pitch across X or Y and one unspliced stock piece per run. Set allowancePct to 10 for 10% waste. The report separates face area, installed length, allowance, required length and whole pieces to order. Missing pitch or convention and partial modules return not_assessed.",
     signature: "repeatingAssembly(ctx: ScriptContext, faceId: string, pattern: AssemblyPattern): AssemblyTakeoff",
@@ -2457,6 +2471,13 @@ export default defineScript({
     signature: "materialFlow(ctx: ScriptContext, spec: MaterialFlowSpec): MaterialFlowReport",
     example: layout(`    const report = building.materialFlow(ctx, { zones: [{ id: "receiving", role: "receiving", spaceId: "receiving-room", label: "Receiving" }], routes: [], equipment: [] });\n    ctx.report("Handling layout", report);`, '{ ids: ["receiving-room"], levels: true }'),
     topics: ["material flow", "production", "storage", "room", "receiving", "dispatch", "layout"],
+  },
+  {
+    name: "building.turningSpace",
+    summary: "The largest unobstructed circle in a room at a band of heights, and whether the diameter you ask for fits (a wheelchair turning circle, a cart, a service clearance). Uses the room's outline and the bodies standing in the band: walls, columns, furniture, casework, equipment. Gives centre, diameterMm { found, atMost }, tolerance and what limits it, in mm. result is fits, too_small (proven), uncertain (the bounds fall either side, or a body wasn't read) or no_outline. You supply the diameter and the band: it isn't an accessibility check and knows no code. Door swings aren't read. Needs reads: { all: true }. Changes nothing.",
+    signature: "turningSpace(ctx: ScriptContext, spec: TurningSpaceSpec): TurningSpace",
+    topics: ["turning space", "turning circle", "wheelchair turning", "clear floor space", "largest circle", "room clearance", "restroom layout", "obstruction", "furniture", "column", "circulation"],
+    example: kitExampleSource("turning-space"),
   },
   {
     name: "building.pathOfTravel",
@@ -7002,6 +7023,19 @@ function defineRecipes<const Name extends string>(rows: readonly (KitRecipe & { 
 }
 
 const authoredRecipes = defineRecipes([
+  {
+    name: "Meet in a project or make a personal meeting lobby",
+    task: "meeting lobby",
+    summary: "For a design review, open the project and press Meet. To host a separate gathering, build a lobby in a blank model belonging to the host.",
+    steps: [
+      "A project meeting needs no script. Open the right model and branch and press Meet. The people in the call can walk to the work together.",
+      "For a personal lobby, preview the meeting-lobby example in a new blank model. It adds a room and a plan sheet. It never grants access.",
+      "After applying the preview, the owner shares that model with the intended participants. Press Meet in it. Each owner's model has its own invitations and meeting.",
+    ],
+    uses: ["building.floor", "building.walls", "building.spaceInWalls", "documents.planView"],
+    topics: ["meeting lobby", "personal lobby", "conference room", "OAC meeting", "project review", "walk together"],
+    example: kitExampleSource("meeting-lobby"),
+  },
   {
     name: "Make something people can play with",
     task: "games and characters",
