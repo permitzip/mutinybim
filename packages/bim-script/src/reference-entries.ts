@@ -6428,6 +6428,25 @@ export default defineScript({
     topics: ["civil", "landxml", "tin", "grading", "surface", "topography"],
   },
   {
+    name: "civil.safetyZones",
+    summary: "Site safety zones for a worker or equipment tracking system: every zone, space or slab marked with the value `site_safety.zone` (restricted, hazard, muster or level_boundary; civil.markSafetyZone), with its outlines in model millimetres, its level, its floor range (a zone outline's own bottom and top, otherwise the level's floor up to the next storey level, null when there is none) and its time window (`site_safety.from` / `site_safety.to`, ISO 8601). A zone of spaces on several levels is one zone per level; every boundary slab on a level is one level boundary. `site` gives each centre and the floor range in the saved survey system and its unit; without a survey basis it is null and `basisProblem` says what to set. Marked elements that can't be read are named in `skipped`, never dropped. `include` and `levels` filter (omitted: all; an empty or unknown entry is refused). Write the file with documents.exportModel(ctx, { format: \"site-zones-geojson\", zones }): GeoJSON in the saved projected CRS (easting, northing; never WGS 84), muster points as points, refused without a survey basis; the file names the model revision and its metadata records the SHA-256. Reads every level, site, zone, space, room and slab; a level or zone filtered run is refused. See site-safety-zones.",
+    signature: "safetyZones(ctx: ScriptContext, spec?: { include?: readonly (\"restricted\" | \"hazard\" | \"muster\" | \"level_boundary\")[]; levels?: readonly string[] }): SafetyZoneSet",
+    example: layout(`    const zones = civil.safetyZones(ctx, { include: ["restricted", "muster"] });
+    ctx.report("Site safety zones", zones.items.map((z) => ({ zone: z.name, kind: z.kind, level: z.levelName, ...(z.site?.centre ?? {}) })));
+    if (zones.items.length && !zones.basisProblem) documents.exportModel(ctx, { format: "site-zones-geojson", zones, fileName: "site-zones.geojson" });`, '{ levels: true, kinds: ["site", "zone", "space", "room", "slab"] }'),
+    topics: ["site safety", "safety zones", "restricted area", "exclusion zone", "hazard zone", "muster point", "assembly point", "level boundary", "floor boundary", "worker tracking", "equipment tracking", "geofence", "geojson", "site-zones-geojson", "site logistics", "crane swing", "survey basis", "C-120"],
+  },
+  {
+    name: "civil.markSafetyZone",
+    summary: "Marks zones, spaces or slabs as site safety zones for civil.safetyZones: sets `site_safety.zone` to restricted, hazard, muster or level_boundary (a slab only marks a level boundary), and an optional time window `from` / `to` (ISO 8601 date or date-time, from before to). A different kind or window already stored is refused unless `replace: true`; a window left out keeps the one stored. Returns the ids it marked.",
+    signature: "markSafetyZone(ctx: ScriptContext, spec: { ids: readonly string[]; kind: \"restricted\" | \"hazard\" | \"muster\" | \"level_boundary\"; from?: string; to?: string; replace?: boolean }): readonly string[]",
+    example: layout(`    const level = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.ft(0) });
+    const p = (x: number, y: number) => ({ x: x * 304.8, y: y * 304.8 });
+    ctx.edit({ type: "create_zone", zoneId: "crane-tc1", name: "Crane swing TC-1", purpose: "firm:site_logistics", outline: { levelId: level, outline: [p(0, 0), p(30, 0), p(30, 30), p(0, 30)] } });
+    civil.markSafetyZone(ctx, { ids: ["crane-tc1"], kind: "restricted", from: "2027-03-01", to: "2027-09-30" });`),
+    topics: ["site safety", "mark safety zone", "restricted area", "hazard zone", "muster point", "level boundary", "time window", "site_safety.zone", "site logistics"],
+  },
+  {
     name: "civil.featureLine",
     summary: "Authors a 3D grading feature line (`civil.feature_line`) with absolute elevations, grade-from-previous vertices, or surface-relative offsets. Use sweptPathTerrain on a swept_path line to enable terrain lint. Returns its element id.",
     signature: "featureLine(ctx: ScriptContext, spec: CivilFeatureLineSpec): string",
