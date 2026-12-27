@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { caseworkRuns, lengthText, unitSystemOf, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { caseworkRuns, measuredRuns, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { FURNITURE_PLANS_GROUP, FURNITURE_PLANS_IDS, FURNITURE_PLANS_SHEET } from "./showcase-furniture-plans";
 
 const FT = 304.8;
@@ -35,14 +35,16 @@ export function showcaseCaseworkRun(): readonly Command[] {
 /** A-1104: the room's casework runs, read as `cost.caseworkRuns` reads them. */
 export function showcaseCaseworkNote(model: ModelState): Command {
   const review = caseworkRuns(model.elements, { elementIds: SHOWCASE_CASEWORK_IDS });
-  const text = (mm: number): string => lengthText(mm, unitSystemOf(model)).toUpperCase();
+  const floorRuns = review.runs.filter((r) => r.baseMm <= 1).length;
   const lines = [
-    `ON THE FLOOR: ${text(review.totals.onFloorMm)} IN ${review.runs.filter((r) => r.baseMm <= 1).length} RUNS. ABOVE IT: ${text(review.totals.aboveFloorMm)}.`,
-    ...review.runs.filter((r) => r.elementIds.length > 1).map((r) => `SOUTH WALL: ${r.elementIds.length} CABINETS MAKE ONE ${text(r.lengthMm)} RUN.`),
-    ...review.gaps.map((g) => `A ${text(g.gapMm)} GAP STARTS A NEW RUN. SCRIPT: cost.caseworkRuns.`),
+    [...measuredRuns`ON THE FLOOR: ${review.totals.onFloorMm}`, { text: ` IN ${floorRuns} RUNS. ` }, ...measuredRuns`ABOVE IT: ${review.totals.aboveFloorMm}.`],
+    ...review.runs.filter((r) => r.elementIds.length > 1).map((r) => [
+      { text: `SOUTH WALL: ${r.elementIds.length} CABINETS MAKE ONE ` }, ...measuredRuns`${r.lengthMm} RUN.`,
+    ]),
+    ...review.gaps.map((g) => measuredRuns`A ${g.gapMm} GAP STARTS A NEW RUN. SCRIPT: cost.caseworkRuns.`),
   ];
   return {
     type: "create_text_note", itemId: "note-a1104-casework-runs", ownerId: FURNITURE_PLANS_SHEET, at: { x: 100, y: 440 }, width: 400, textSize: 2.7,
-    paragraphs: [{ runs: [{ text: "CASEWORK RUNS", bold: true }] }, ...lines.map((line) => ({ runs: [{ text: line }] }))],
+    paragraphs: [{ runs: [{ text: "CASEWORK RUNS", bold: true }] }, ...lines.map((runs) => ({ runs }))],
   };
 }
