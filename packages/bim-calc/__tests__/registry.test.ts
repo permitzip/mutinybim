@@ -99,7 +99,7 @@ describe("determinism and versioning", () => {
 describe("the catalogue", () => {
   const list = registry.list();
 
-  it("lists electrical, mechanical, plumbing and structural calcs with a version, a JSON schema and an example", () => {
+  it("lists all first-party calcs with a version, a JSON schema and an example", () => {
     expect(list.map((c) => c.id)).toEqual([
       "civil.detention_routing",
       "civil.earthwork_balance",
@@ -193,8 +193,14 @@ describe("the catalogue", () => {
       "struct.rc_column",
       "struct.simple_beam",
       "struct.spread_footing",
+      "struct.w_beam_design",
+      "struct.w_beam_strength",
+      "struct.w_beam_strength_model",
       "struct.wall_footing",
       "struct.wood_beam",
+      // Bearing and dowel-type connections, NDS 2018 only.
+      "struct.wood_bearing",
+      "struct.wood_connection",
       // Wood floor members, from the floor framing, NDS 2018 only.
       "struct.wood_floor_member",
       // Wood header selection and stud compression, NDS 2018 only, from the project's NDS Code of Record.
