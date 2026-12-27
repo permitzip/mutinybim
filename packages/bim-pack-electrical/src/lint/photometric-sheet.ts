@@ -84,7 +84,8 @@ export function photometricSheetReport(model: ModelState, sheet: Sheet): Photome
     const opts = { projectName: model.modelId || "Building Model", includeMarkups: false };
     const printed = buildSheetSceneFor(model, sheet.id, opts).primitives;
     const plans = found.map(({ viewport, view }): PhotometricSheetPlan => {
-      const resolved = normalPhotometrics(model, view)!;
+      const resolved = normalPhotometrics(model, view);
+      if (!resolved) throw new Error(`${view.name} lost its normal photometrics while the sheet was drawn`);
       // Detached copy: the same resolved plan with only its overlay switched off. Nothing is written to the model.
       const off = { ...view, props: { ...resolved.props, viewTemplateId: undefined, photometrics: { ...resolved.lighting, photometricsMode: "off" } } } as ViewElement;
       const control = buildSheetSceneFor({ ...model, elements: { ...model.elements, [view.id]: off } }, sheet.id, opts).primitives;
@@ -191,7 +192,7 @@ export const photometricSheetRule: RuleDef = {
       return;
     }
     if (!report) return;
-    for (const issue of photometricSheetIssues(report, el.number || el.name || el.id)) {
+    for (const issue of photometricSheetIssues(report, el.number || el.title || el.id)) {
       ctx.emit({ rule: PHOTOMETRIC_SHEET_RULE_ID, severity: "warning", elementIds: issue.elementIds, at: noAt, message: issue.message, fix: { tool: "bim_run_script", hint: issue.hint } });
     }
   },

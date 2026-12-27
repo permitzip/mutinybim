@@ -38,7 +38,7 @@ export function lightingSheetCheckSpec(model: ModelState, request: CalcSheetBuil
     for (const p of report.plans) plans.push([number, printable(p.name), p.overlayDrawn ? "drawn" : "nothing drawn"]);
     if (report.summaries.length === 0) summaries.push([number, "(none on this sheet)", "-"]);
     for (const s of report.summaries) summaries.push([number, printable(s.name), s.problem ? `0 (${printable(s.problem)})` : String(s.rows)]);
-    for (const issue of photometricSheetIssues(report, sheet.number || sheet.name || sheet.id)) findings.push([number, printable(issue.message)]);
+    for (const issue of photometricSheetIssues(report, sheet.number || sheet.title || sheet.id)) findings.push([number, printable(issue.message)]);
   }
   return {
     template: LIGHTING_SHEET_CHECK_ID,
