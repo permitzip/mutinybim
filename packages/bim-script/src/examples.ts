@@ -977,6 +977,18 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["cost", "price", "price book", "demolition", "demolition rate", "renovation", "existing", "phase", "phasing", "no price", "5d"],
   },
   {
+    name: "quantity-change-block",
+    title: "Live quantity change table on a sheet",
+    builds: "Reads the quantity change some elements make to the model as it stands with cost.quantityChange (the Showcase storm network by default), then places the same table on a new sheet G-936 as a live block with cost.quantityChangeBlock and documents.placeCalcBlock. The block stores only the issue names and the element ids and measures them again each time the sheet draws or prints. Quantities only.",
+    topics: ["quantity change", "what changed", "change summary", "issue", "live block", "calc block", "sheet", "cost.quantityChange", "cost.quantityChangeBlock"],
+  },
+  {
+    name: "version-delta",
+    title: "Quantity change between two saved versions",
+    builds: "Reads the quantity change between the saved versions named Issue 1 and Issue 2 with cost.versionDelta: the versions it resolved, how many elements changed, and one line per measure and group with the elements behind it. Quantities only; pass the lines to cost.priceDelta with your own book. Reports why when the model server keeps no saved versions. Saves nothing.",
+    topics: ["saved version", "versions", "what changed", "change summary", "quantity delta", "issue", "revision", "compare versions", "cost.versionDelta"],
+  },
+  {
     name: "source-intake-review",
     title: "Source intake and alias review",
     builds: "Reviews synthetic mount witnesses, ambiguous sources and per-row copy/link destination collisions. Run report-only or preview an unissued review sheet. No source filesystem access.",
@@ -1992,6 +2004,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Export the model as IFC 4.3",
     builds: "Write the saved model as one IFC 4.3 file, with what it holds and each kind of record it left out, and why, in metadata.skipped.",
     topics: ["ifc", "export ifc", "ifc 4.3", "ifc4x3", "openbim", "revit", "navisworks", "coordination", "skipped", "left out", "download"],
+  },
+  {
+    name: "ifc-record-evidence",
+    title: "Check records made it into an IFC file",
+    builds: "Export the saved model as IFC 4.3 and get, for a wall, a grid line and a sheet, each one's GlobalId in the file or why it has none, in metadata.record_evidence.",
+    topics: ["ifc", "export ifc", "record evidence", "recordEvidenceIds", "globalid", "ifc globalid", "which records exported", "coordination"],
   },
   {
     name: "fixture-symbols",

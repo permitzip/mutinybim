@@ -1,7 +1,7 @@
 import { isFirstPartyPackId } from '@permitzip/bim-kernel/packs'
 import { isStaleChunkError } from './chunk-error'
 import { FIRST_PARTY_CONTRIBUTIONS } from './first-party'
-import type { AddonAvailability, AddonContributions, AddonId, ComponentContribution, ComponentSlot, RibbonContribution } from './types'
+import type { AnyComponentContribution, AddonAvailability, AddonContributions, AddonId, ComponentContribution, ComponentSlot, RibbonContribution } from './types'
 
 export { isStaleChunkError }
 
@@ -32,10 +32,13 @@ export function addonTabsWith(field: 'plan' | 'scheduleStart' | 'discipline'): r
   return out
 }
 
+/** A slot is one object, and `componentContribution` built `c` for it: the same slot means the same props. */
+const isInSlot = <P,>(c: AnyComponentContribution, slot: ComponentSlot<P>): c is ComponentContribution<P> => c.slot === slot
+
 /** The components contributed to one slot, typed by the slot. */
 export function componentContributions<P>(slot: ComponentSlot<P>): readonly ComponentContribution<P>[] {
   const out: ComponentContribution<P>[] = []
-  for (const a of registered) for (const c of a.components) if (c.slot === slot) out.push(c as unknown as ComponentContribution<P>)
+  for (const a of registered) for (const c of a.components) if (isInSlot(c, slot)) out.push(c)
   return out
 }
 

@@ -3,7 +3,7 @@ import { spaceAreaM2 } from "../spaces/space-geometry";
 import { spaceAt } from "../spaces/space-index";
 import { elementsOfKind } from "../store";
 import { gridCurveMiddle, gridCurveOf } from "../datums/grid-curve";
-import type { BimElement, ElementId, Vec2 } from "../types";
+import { asElementId, type BimElement, type ElementId, type Vec2 } from "../types";
 import { listWords, nameOf } from "./names";
 
 type Elements = Readonly<Record<string, BimElement>>;
@@ -37,7 +37,7 @@ const levelsByName = new WeakMap<Elements, ReadonlyMap<string, ElementId>>();
 
 /** A wall's or beam's level, from its partition's level name (or a level id written there). */
 function levelOf(elements: Elements, el: BimElement): ElementId | null {
-  if ("levelId" in el && typeof el.levelId === "string") return el.levelId;
+  if ("levelId" in el && typeof el.levelId === "string") return asElementId(el.levelId);
   const name = el.partition?.level;
   if (!name) return null;
   if (elements[name]?.kind === "level") return name as ElementId;

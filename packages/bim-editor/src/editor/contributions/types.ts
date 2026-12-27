@@ -1,4 +1,4 @@
-import type { ComponentType, ReactNode } from 'react'
+import type { Component, ComponentType, FunctionComponent, ReactNode } from 'react'
 import type { Command, ElementId, IntakeChoice, ModelState, PartInstance, PartMount, PartTypeDefinition, RunFitting, RunSegment, RunSize, Sheet, StoredDiagramKind, Vec2, ViewElement } from '@permitzip/bim-kernel'
 import type { ModelViewer3D, ScalarHeatmapOverlay, SceneLightingPreset } from '@permitzip/bim-viewer-3d'
 import type { BuildingModelRibbonContext } from '../building-model-ribbon'
@@ -98,6 +98,14 @@ export interface ComponentContribution<P> extends ContributionBase {
   readonly order?: number
   /** Workflow hosts: the word in "The … tools are loading". */
   readonly subject?: string
+}
+
+/**
+ * A contribution whose slot isn't known yet; `componentContributions` finds one slot's, with their props. React's own
+ * `ComponentType` can't stand for "some slot's props", because a class's statics use them both ways.
+ */
+export type AnyComponentContribution = Omit<ComponentContribution<never>, 'load'> & {
+  readonly load: () => Promise<FunctionComponent<never> | (new (props: never) => Component<unknown, unknown>)>
 }
 
 /**
@@ -305,7 +313,7 @@ export type RibbonContribution = RibbonTabContribution | RibbonCommandContributi
 export interface AddonContributions {
   readonly ribbon: readonly RibbonContribution[]
   /** Component contributions of any slot; read back typed through `componentContributions(slot)`. */
-  readonly components: readonly ComponentContribution<never>[]
+  readonly components: readonly AnyComponentContribution[]
 }
 
 /** Which add-ons the open model has, as the screens need it. */
