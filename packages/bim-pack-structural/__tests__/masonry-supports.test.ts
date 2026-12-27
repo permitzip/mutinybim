@@ -63,6 +63,19 @@ describe("the strip footing under the wall", () => {
     expect(x.result!.checks.filter((c) => c.status !== "ok").map((c) => `${c.key} ${c.demand} of ${c.capacity}: ${c.how}`)).toEqual([]);
     expect(x.status).toBe("ok");
   });
+  it("finds a bar crossing the dowels even when its midpoint is outside this footing", async () => {
+    const s = await site({ design: { base: BASE } });
+    const bar = (elementId: string, x: number, y: number, length: number) => ({
+      type: "create_element", elementId, levelId: s.level, kind: "component", category: "rebar", classId: "struct.rebar",
+      placement: { kind: "point", position: { x: x * 25.4, y: y * 25.4 }, rotationDeg: 0 },
+      size: { widthMm: length * 25.4, depthMm: 0.625 * 25.4 }, baseOffsetMm: -5 * 25.4, values: { mark: elementId },
+    } as Edit);
+    const clear = await run(s.model, (ctx) => { ctx.edit(bar("clear", 80, 20, 120)); });
+    expect(check(read(clear.model, s.set), "Dowels in the footing", "footing_clash")?.status).toBe("ok");
+    const clash = await run(clear.model, (ctx) => { ctx.edit(bar("crossing", -30, 0, 300)); });
+    expect(check(read(clash.model, s.set), "Dowels in the footing", "footing_clash")).toMatchObject({ status: "over", how: expect.stringContaining("crossing") });
+  });
+
   it("closes the base only when the dowels and the footing both pass", async () => {
     const run2 = async (o: Parameters<typeof site>[0]) => { const s = await site(o); return read(s.model, s.set); };
     const good = await run2({ design: { base: { ...BASE, footing: STRIP } } });

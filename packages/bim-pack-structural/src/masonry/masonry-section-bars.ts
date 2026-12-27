@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { PlanGraphic, SectionGraphic, SectionGraphicsContext, Vec2 } from "@permitzip/bim-kernel";
-import type { ClassSectionGraphicsRow } from "@permitzip/bim-pack/runtime";
+import type { BimElement, PlanGraphic, SectionGraphic, SectionGraphicsContext, Vec2 } from "@permitzip/bim-kernel";
 import { masonryWallOf } from "./masonry-wall-from-model";
-import { MASONRY_WALL_CLASS } from "./masonry-wall-settings";
 import type { MasonryBar, MasonryBox } from "./masonry-wall-layout";
 
 /**
@@ -28,7 +26,7 @@ const strip = (x0: number, x1: number, y0: number, y1: number, hidden: boolean):
 interface Seen { readonly along: readonly [number, number]; readonly deep: readonly [number, number]; readonly up: readonly [number, number] }
 const long = (r: readonly [number, number]) => r[1] - r[0];
 
-export function masonrySectionBars(ctx: SectionGraphicsContext, el: Parameters<ClassSectionGraphicsRow["sectionGraphics"]>[0]): SectionGraphic[] {
+export function masonrySectionBars(ctx: SectionGraphicsContext, el: BimElement): SectionGraphic[] {
   if (ctx.detail === "coarse" || ctx.scale > BARS_TO_SCALE) return [];
   const read = masonryWallOf(ctx.elements, el);
   const l = read?.settings.layout;
@@ -77,5 +75,3 @@ export function masonrySectionBars(ctx: SectionGraphicsContext, el: Parameters<C
   }
   return out;
 }
-
-export const MASONRY_WALL_SECTION_GRAPHICS: ClassSectionGraphicsRow = { classId: MASONRY_WALL_CLASS, label: "Bars in cut masonry", sectionGraphics: (el, ctx) => masonrySectionBars(ctx, el) };

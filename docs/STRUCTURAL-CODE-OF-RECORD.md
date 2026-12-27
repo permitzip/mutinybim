@@ -15,6 +15,7 @@ Model settings record the Structural code basis in the existing model-wide
 | AISI S100 | `code_of_record.structural.aisi_s100` | `structural.aisi_s100` |
 | AISI S240 | `code_of_record.structural.aisi_s240` | `structural.aisi_s240` |
 | AISI S400 | `code_of_record.structural.aisi_s400` | `structural.aisi_s400` |
+| TMS 402 | `code_of_record.structural.tms402` | `structural.tms402` |
 
 An edition in the list is one a project can record. The steel checks are written
 for AISI S100-16, S240-15 and S400-15, and each needs its own record. S400 is
@@ -24,7 +25,6 @@ so: no edition stands in for another. Which one a building code adopts is the
 project's to record with its source; it is never inferred from the IBC edition.
 AISI S230-19 (`structural.steelPrescriptive`) compares a house with typed-in
 limits and is no part of a wall's or floor's design, so it asks for no record.
-| TMS 402 | `code_of_record.structural.tms402` | `structural.tms402` |
 
 Each record uses the kernel's existing `CodeOfRecord` fields and determination
 history. The source or project reference is saved in the determination's

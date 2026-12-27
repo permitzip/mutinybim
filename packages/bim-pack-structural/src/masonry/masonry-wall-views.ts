@@ -4,6 +4,7 @@ import type { CalcSheetBuildRequest, CalcSheetSpec, CalcSheetTemplateRow } from 
 import type { BlockDependencyDef, PlayValuesRow } from "@permitzip/bim-pack/runtime";
 import { measure, metricText, printableCalcText as print, stockThickness } from "../calc-words";
 import { MASONRY_NOT_CHECKED } from "./masonry-calcs";
+import { masonrySectionBars } from "./masonry-section-bars";
 import { masonrySolids, masonryWallOf } from "./masonry-wall-from-model";
 import { isMasonryWall, MASONRY_GUEST_KEYS, MASONRY_WALL_CLASS, masonryGuestValues } from "./masonry-wall-settings";
 
@@ -32,6 +33,7 @@ export const MASONRY_WALL_BODY: ClassSolidsRow = {
 /** The course a plan cuts, about 4 ft up: its units, its grouted cells and its bars. */
 export const MASONRY_WALL_PLAN_GRAPHICS: ClassPlanGraphicsRow = {
   classId: MASONRY_WALL_CLASS, label: "Masonry wall",
+  cutGraphics: (el, ctx) => masonrySectionBars(ctx, el),
   planGraphics(el, ctx) {
     const read = ctx.detail === "coarse" ? null : masonryWallOf(ctx.elements, el);
     if (!read?.units.length) return [];

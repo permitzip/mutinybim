@@ -26,6 +26,7 @@ import {
   derivedZoneRuleOwner,
   fieldProviderRegistry,
   networkAdapterOwner,
+  networkSurfaceProblems,
   packClassRegistry,
   serviceRowOwner,
   symbolOwner,
@@ -57,7 +58,7 @@ import { LOAD_SECTION_POINT, loadSectionRowProblems } from "@permitzip/bim-kerne
 import { CATALOG_ENTRY_POINT, DIAGRAM_LAYOUT_POINT, FITTING_FAMILY_POINT, VIEW_GRAPHICS_POINT, catalogEntryRowProblems, diagramLayoutRowProblems, fittingFamilyRowProblems, viewGraphicsRowProblems } from "@permitzip/bim-kernel";
 import { RATING_KIND_POINT, ROUTE_CONSTRAINT_POINT, ratingKindRowProblems, routeConstraintRowProblems } from "@permitzip/bim-kernel/rated-routes";
 import { CALC_SHEET_POINT, calcSheetRowProblems } from "@permitzip/bim-kernel/calc-sheets";
-import { CLASS_PLAN_GRAPHICS_POINT, CLASS_SECTION_GRAPHICS_POINT, PART_BEHAVIOR_POINT, classPlanGraphicsRowProblems, classSectionGraphicsRowProblems, partBehaviorRowProblems } from "@permitzip/bim-kernel";
+import { CLASS_PLAN_GRAPHICS_POINT, PART_BEHAVIOR_POINT, classPlanGraphicsRowProblems, partBehaviorRowProblems } from "@permitzip/bim-kernel";
 import { SECTION_PARAMETER_POINT, sectionParameterRowProblems } from "@permitzip/bim-kernel";
 import { LIBRARY_ROWS_POINT, libraryRowProblems } from "@permitzip/bim-kernel";
 import { CLASS_SOLIDS_POINT, classSolidsRowProblems } from "@permitzip/bim-kernel";
@@ -108,13 +109,17 @@ export const KNOWN_POINTS: readonly KnownPoint[] = [
   known(SERVICE_POINT, (_items, set) => caught("Services", () => withPackServices(BUILTIN_SERVICE_REGISTRY, set)), (row) => serviceRowOwner(row)),
   known(
     NETWORK_ADAPTER_POINT,
-    (items) =>
+    (items, set) =>
       items.flatMap((item) => {
         const out: string[] = [];
-        if (!item.adapter && !item.aggregation && !item.tree && !item.sourcesFor && !item.translate) out.push(`network adapter ${item.id} has neither link rules (adapter), a network to total (aggregation), a connected-element tree (tree), source candidates (sourcesFor) nor a move rule (translate)`);
+        if (!item.adapter && !item.aggregation && !item.tree && !item.sourcesFor && !item.translate && !item.surfaces) out.push(`network adapter ${item.id} has neither link rules (adapter), a network to total (aggregation), a connected-element tree (tree), source candidates (sourcesFor), a move rule (translate) nor default finishes (surfaces)`);
         if (item.sourcesFor !== undefined && !isFunction(item.sourcesFor)) out.push(`network adapter ${item.id}: sourcesFor must be a function`);
         if (item.translate !== undefined && !isFunction(item.translate)) out.push(`network adapter ${item.id}: translate must be a function`);
         if (item.connect !== undefined && !isFunction(item.connect)) out.push(`network adapter ${item.id}: connect must be a function`);
+        if (item.surfaces) {
+          const groups = new Set(set.items(NETWORK_ADAPTER_POINT).flatMap((other) => Object.keys(other.surfaces?.groups ?? {})));
+          out.push(...networkSurfaceProblems(item.surfaces, groups).map((problem) => `network adapter ${item.id}: ${problem}`));
+        }
         if (item.adapter) {
           const missing = ADAPTER_FUNCTIONS.filter((name) => !isFunction(item.adapter?.[name]));
           if (missing.length > 0) out.push(`network adapter ${item.id} is missing ${missing.join(", ")}`);
@@ -429,7 +434,6 @@ export const KNOWN_POINTS: readonly KnownPoint[] = [
   known(CONNECTION_FIELD_POINT, (items) => connectionFieldRowProblems(items), null),
   known(GRAVITY_OUTFALL_POINT, (items) => gravityOutfallRowProblems(items), null),
   known(CLASS_PLAN_GRAPHICS_POINT, (items) => classPlanGraphicsRowProblems(items), null),
-  known(CLASS_SECTION_GRAPHICS_POINT, (items) => classSectionGraphicsRowProblems(items), null),
   known(SECTION_PARAMETER_POINT, (items) => sectionParameterRowProblems(items), null),
   // Contract 1.12.0 (round 14 wave 0): add-on library rows.
   known(LIBRARY_ROWS_POINT, (items) => libraryRowProblems(items), null),

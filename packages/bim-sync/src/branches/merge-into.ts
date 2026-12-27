@@ -18,6 +18,7 @@ import {
   type ModelSettings,
   type ModelState,
 } from "@permitzip/bim-kernel";
+import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { netConnectionChanges } from "@permitzip/bim-kernel/lineages";
 import type { LineageRow } from "../lineages/rights";
 import type { HistoryReader } from "./history";
@@ -49,7 +50,8 @@ export interface BranchMergeIntoHost {
     readonly source: BranchRef;
     readonly actor: Actor;
     readonly plan: BranchMergeIntoPlan;
-    readonly sourceRevision: number;
+    /** Partial landings leave the whole-branch merge base at its previous revision. */
+    readonly sourceRevision?: number;
     readonly targetHead: number;
     readonly label: string;
     /** Ask this in the target's commit queue, just before the write. A reason means nothing is written. */
@@ -65,6 +67,7 @@ export interface ComputeBranchMergeIntoInput {
   readonly sourceLine: BranchLine;
   readonly targetLine: BranchLine;
   readonly resolutions?: readonly MergeIntoResolutionInput[];
+  readonly includeIds?: readonly ElementId[];
 }
 
 export interface ComputedBranchMergeInto {
@@ -119,11 +122,13 @@ export async function computeBranchMergeInto(input: ComputeBranchMergeIntoInput)
   const atBase = await readAt(sourceModel, input.sourceLine.history, base.sourceRevision, sourceChanges, all);
   const baseSettings = await settingsOn(sourceModel, input.sourceLine.history, base.sourceRevision, sourceChanges);
   const reviewReverts = last !== null && base.kind === "fork";
-  const plan = planBranchMergeInto({
+  // The model's own add-ons say what its catalog records are named by.
+  const plan = withModelStatePacks(targetModel, () => planBranchMergeInto({
     base: (id) => atBase[id] ?? null,
     target: (id) => targetModel.elements[id] ?? null,
     source: (id) => sourceModel.elements[id] ?? null,
     changedOnSource: onSource,
+    ...(input.includeIds !== undefined ? { includeIds: input.includeIds } : {}),
     changedOnTarget: onTarget,
     reviewReverts,
     ...(reviewReverts ? { targetSettingsTouched: new Set(targetChanges.flatMap(cs =>
@@ -140,6 +145,6 @@ export async function computeBranchMergeInto(input: ComputeBranchMergeIntoInput)
     targetModel,
     // Conflict words name both branches, never Main (a branch-to-branch merge never touches Main).
     sides: { receiving: `"${input.target.name}"`, incoming: `"${input.source.name}"` },
-  });
+  }));
   return { base, sourceHead, targetHead, plan };
 }

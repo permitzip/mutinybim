@@ -1,5 +1,7 @@
 import { chooseStudPack, runWoodBeamColumn, WOOD_BEAM_COLUMN_EXAMPLE } from "../src/wood-member/beam-column-calc";
 import type { WoodBeamColumnInput } from "../src/wood-member/beam-column";
+import { axialWindows, studLoads } from "../src/gravity-transfer/path-members";
+import { NO_FORCE } from "../src/gravity-transfer/transfer-engine";
 import { runWoodStud, WOOD_STUD_EXAMPLE } from "../src/wood-design/wood-design-calc";
 import { woodStudInputSchema } from "../src/wood-design/stud-design";
 
@@ -26,6 +28,22 @@ const status = (i: WoodBeamColumnInput) => runWoodBeamColumn(i).values.find((v) 
 const messages = (i: WoodBeamColumnInput) => runWoodBeamColumn(i).issues.map((x) => x.message).join("\n");
 
 describe("a wall stud under gravity and wind", () => {
+  test("a lighter stud governs uplift independently of the most compressed stud", () => {
+    const lb = 4.4482216152605;
+    const loaded = (uplift: number) => axialWindows(studLoads({ packs: [], pointLoads: [
+      { from: "A", via: "bearing", station: 0, load: { ...NO_FORCE, dead: 200 * lb } },
+      { from: "B", via: "bearing", station: 600, load: { ...NO_FORCE, dead: 100 * lb, wind_up: -uplift * lb } },
+    ] }, 406.4));
+    const design = (uplift: number) => run({ ...base, ...loaded(uplift), method: "ASD", side_load: [], ft_psi: 500 });
+    const first = design(1100), revised = design(1400);
+    expect(loaded(1100).axial).toEqual(loaded(1400).axial);
+    expect(loaded(1100).axial_windows).not.toEqual(loaded(1400).axial_windows);
+    expect(Math.max(...first.d.cases.map((c) => c.axialLb))).toBe(200);
+    expect(Math.min(...first.d.cases.map((c) => c.axialLb))).toBeCloseTo(-600);
+    expect(Math.min(...revised.d.cases.map((c) => c.axialLb))).toBeCloseTo(-780);
+    expect(revised.check("tension")).toBeGreaterThan(first.check("tension"));
+  });
+
   test("Eq. 3.9-3 for D + 0.75L + 0.45W", () => {
     const { of } = run(base);
     const c = of("D + 0.75L + 0.45W");

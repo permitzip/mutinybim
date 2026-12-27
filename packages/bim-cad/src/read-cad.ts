@@ -1,5 +1,6 @@
 import {
   ACadVersion,
+  AttachmentPointType,
   BlockTypeFlags,
   Arc,
   Circle,
@@ -37,6 +38,8 @@ import {
   UNDERLAY_MAX_LAYERS,
   UNDERLAY_MAX_SEGMENTS,
   UNDERLAY_MAX_TEXTS,
+  baselineDropMm,
+  paperTextWidth,
   type CadUnit,
   type UnderlayLayer,
   type UnderlayVectorData,
@@ -117,7 +120,7 @@ function composeTransform(parent: Transform3, child: Transform3): Transform3 {
 function detectFormat(bytes: Uint8Array, opts: ReadCadOptions): "dwg" | "dxf" {
   if (opts.format) return opts.format;
   if (bytes.byteLength >= 6) {
-    const head = String.fromCharCode(bytes[0]!, bytes[1]!, bytes[2]!, bytes[3]!, bytes[4]!, bytes[5]!);
+    const head = String.fromCharCode(...bytes.subarray(0, 6));
     if (/^(AC10|MC0\.|AC1\.|AC2\.)/.test(head)) return "dwg";
   }
   if (opts.fileName && /\.dwg$/i.test(opts.fileName)) return "dwg";
@@ -164,15 +167,25 @@ function colorToHex(color: Color | undefined | null): string | undefined {
 
 function cleanMText(raw: string): string {
   return raw
-    .replace(/\\P/gi, " ")
-    .replace(/\\~/g, " ")
-    .replace(/\\[A-Za-z][^;]*;/g, "")
-    .replace(/[{}]/g, "")
+    // A backslash before a brace or another backslash prints that character. Any other brace only groups formatting.
+    // \P starts a new line, and \L, \O and \K with their small letters turn a line under, over or through the words on and off. Every other code runs to its semicolon.
+    .replace(/\\([\\{}])|\\[PLlOoKk~]|\\[A-Za-z][^;]*;|[{}]/g, (code, printed?: string) => printed ?? (code === "\\P" || code === "\\~" ? " " : ""))
     .replace(/%%c/gi, "Ø")
     .replace(/%%d/gi, "°")
     .replace(/%%p/gi, "±")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+/** Where an MTEXT's words start on their baseline. The file gives the point they are attached to: a corner, a side or the middle. */
+function mtextStart(ent: MText): { x: number; y: number; z: number } {
+  const at = xyzOf(ent.insertPoint);
+  const height = Math.abs(Number(ent.height ?? 100));
+  const place = (ent.attachmentPoint ?? AttachmentPointType.TopLeft) - 1;
+  const back = paperTextWidth(cleanMText(ent.value ?? ""), height) * (place % 3) / 2;
+  const down = place < 3 ? height : place < 6 ? baselineDropMm({ size: height, vAlign: "middle" }) : 0;
+  const turn = Number(ent.rotation ?? 0);
+  return { x: at.x - Math.cos(turn) * back + Math.sin(turn) * down, y: at.y - Math.sin(turn) * back - Math.cos(turn) * down, z: at.z };
 }
 
 function roundCoord(n: number): number {
@@ -381,16 +394,19 @@ export function parseCadFile(bytes: Uint8Array, opts: ReadCadOptions = {}): Read
       const closed = Boolean(ent.isClosed);
       const limit = closed ? count : count - 1;
       for (let i = 0; i < limit; i++) {
-        const v1 = verts[i]!;
-        const v2 = verts[(i + 1) % count]!;
-        const p1 = { x: Number(v1.location?.x ?? 0), y: Number(v1.location?.y ?? 0) };
-        const p2 = { x: Number(v2.location?.x ?? 0), y: Number(v2.location?.y ?? 0) };
+        const v1 = verts[i];
+        const v2 = verts[(i + 1) % count];
+        const p1 = v1?.location;
+        const p2 = v2?.location;
+        if (!v1 || !p1 || !p2 || !Number.isFinite(p1.x) || !Number.isFinite(p1.y) || !Number.isFinite(p2.x) || !Number.isFinite(p2.y)) {
+          throw new Error("A polyline in this CAD file has a missing corner. Save the drawing again and retry.");
+        }
         const bulge = Number(v1.bulge ?? 0);
         const pts = Math.abs(bulge) > 1e-4 ? bulgeArcPoints(p1, p2, bulge) : [p1, p2];
-        for (let k = 0; k + 1 < pts.length; k++) {
-          const a = pts[k]!;
-          const b = pts[k + 1]!;
-          addSeg({ x: a.x, y: a.y, z }, { x: b.x, y: b.y, z }, layerIdx, xform);
+        let a: (typeof pts)[number] | undefined;
+        for (const b of pts) {
+          if (a) addSeg({ x: a.x, y: a.y, z }, { x: b.x, y: b.y, z }, layerIdx, xform);
+          a = b;
         }
       }
       return;
@@ -507,7 +523,7 @@ export function parseCadFile(bytes: Uint8Array, opts: ReadCadOptions = {}): Read
 
     if (ent instanceof TextEntity || ent instanceof MText) {
       const before = texts.length;
-      addText(xyzOf(ent.insertPoint), ent.value ?? "", Number(ent.height ?? 100), Number(ent.rotation ?? 0), layerIdx, xform);
+      addText(ent instanceof MText ? mtextStart(ent) : xyzOf(ent.insertPoint), ent.value ?? "", Number(ent.height ?? 100), Number(ent.rotation ?? 0), layerIdx, xform);
       noteCoverage(ent, "label", texts.length > before ? "label-only" : "not-read");
       return;
     }

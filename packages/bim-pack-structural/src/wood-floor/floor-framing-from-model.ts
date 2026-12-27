@@ -119,6 +119,16 @@ export function floorSupportOf(elements: Elements, id: string, frame: Frame, und
   return { error: `support ${id} is a ${el.kind}: only walls and beams carry floor joists here` };
 }
 
+/** The common slab footprint used by wood and cold-formed steel layouts. */
+export function floorFramingOpenings(elements: Elements, slab: Extract<BimElement, { kind: "slab" }>) {
+  // Every hole in the floor: drawn, or cut by something it hosts (a stair opening, a shaft), as the kernel resolves them.
+  const holes = planHostHoles(elements, slab);
+  const hosted = hostVoidsOf(elements, slab.id).map((v) => v.elementId);
+  const ringsProblem = hosted.length > 0 ? areaRingsProblem(slab.outline, holes) : null;
+  const problem = ringsProblem ? `Floor ${slab.id}'s openings can't be framed as drawn (its holes and the voids of ${hosted.join(", ")}): ${ringsProblem}.` : null;
+  return { holes, hosted, problem };
+}
+
 /** A hole's extents in the floor's frame, and whether it is a rectangle square to the joists, the only kind framed. */
 export function floorHoleBox(ring: readonly Vec2[], frame: FloorFrame): { readonly u0: number; readonly u1: number; readonly v0: number; readonly v1: number; readonly square: boolean } {
   const pts = ring.map((p) => toFloorFrame(frame, p));
@@ -133,7 +143,7 @@ export function floorHoleBox(ring: readonly Vec2[], frame: FloorFrame): { readon
 
 /** Why a floor can't be framed as a flat deck on joists, or null. */
 export function floorNotFramed(slab: Extract<BimElement, { kind: "slab" }>, material: "wood" | "steel"): string | null {
-  if (slabIsSloped(slab)) return `Floor ${slab.id} slopes: its joists would not be level, and every bearing here is read as level. Frame it by hand.`;
+  if (slabIsSloped(slab)) return `Floor ${slab.id} slopes: a sloped ${material} floor is not framed here. Frame it by hand.`;
   if (slab.edgeThickenings?.length) return `Floor ${slab.id} has thickened edges, which a ${material} floor does not: not framed.`;
   return null;
 }
@@ -180,12 +190,9 @@ function compute(elements: Elements, el: BimElement, units: UnitSystem | undefin
   if (inSteel) return fail("framed-in-steel", `Not framed: ${inSteel.words}.`, [slab.id, ...inSteel.setIds]);
   const cant = floorNotFramed(slab, "wood");
   if (cant) return fail("unsupported-floor", cant);
-  // Every hole in the floor: drawn, or cut by something it hosts (a stair opening, a shaft), as the kernel resolves them.
-  const holes = planHostHoles(elements, slab);
-  const hosted = hostVoidsOf(elements, slab.id).map((v) => v.elementId);
+  const { holes, hosted, problem } = floorFramingOpenings(elements, slab);
   const findings: FramingFinding[] = settings.problems.map((p) => ({ code: "bad-setting", severity: "error" as const, message: `A stored floor framing setting can't be read: ${p}.`, incomplete: true }));
-  const ringsProblem = hosted.length > 0 ? areaRingsProblem(slab.outline, holes) : null;
-  if (ringsProblem) findings.push({ code: "openings-overlap", severity: "error", message: `Floor ${slab.id}'s openings can't be framed as drawn (its holes and the voids of ${hosted.join(", ")}): ${ringsProblem}.`, incomplete: true });
+  if (problem) findings.push({ code: "openings-overlap", severity: "error", message: problem, incomplete: true });
   const missing = missingFloorSettings(s, holes.length > 0);
   if (missing.length) findings.push({ code: "missing-settings", severity: "error", message: `State ${missing.join("; ")}. Nothing is assumed.`, incomplete: true });
   const joist = s.joist;

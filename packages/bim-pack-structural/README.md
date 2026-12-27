@@ -101,6 +101,14 @@ contract only, with **no kernel edits**. It imports `@permitzip/bim-pack`,
   their source, and the calc refuses if one is missing. The same check is a
   live calculation sheet block that reads the span, size and mark from a beam.
   A design aid.
+- **A jointed arm's stress** (`struct.arm`, `struct.arm_stress`): a part type
+  with bodies says which of them are an arm, where its pins and rams are, what
+  its boxes are made of and what hangs from it. `solveArm` takes the bodies
+  where the part's joints have them and gives each ram's push or pull, its oil
+  pressure, and the forces and stress anywhere in each box. The calc gives a
+  script the same numbers from the arm's data and how far each link is turned.
+  `ArmLink`'s comment has the rule for a cut, so the sum can be done another
+  way.
 
 ## Secondary beams framing into girders
 
@@ -400,9 +408,21 @@ and criteria records.
   unavailable`: that one couldn't be calculated. `Unavailable`: neither could,
   or no load was counted. `Modeled` does not mean the loads are complete: deck
   self-weight is never counted.
-- A beam end bears on a column whose top, with its offsets, is within 600 mm of
-  the beam end's height (or the beam's depth below it, where that is more), or a
-  column that runs on past it. The column's base also has to be at least 100 mm
+- A beam end bears on a column whose top, with its offsets, comes up to the
+  beam's underside or within 50 mm below it, or a column that runs on past it.
+  Only a beam that states no depth is given more: 600 mm below its height.
+- Where other beams fill the gap, the column carries the end through them. A
+  rafter on a stud wall's double top plate comes down on the stud under it. A
+  sloped rafter need only meet the plate somewhere across its width. The stud
+  must still be under the end in plan: an end on a plate between two studs is
+  not shared between them, and is reported in `unsupportedBeamEnds`.
+- Every member on the way down must stand on the next: up to 3 mm apart counts
+  as touching, because stored sizes are rounded. A wider gap, such as a missing
+  plate, ends the path. Each must also be one structure with the beam and the
+  members between: no two different `struct.separation_group` names, and phases
+  that stand at the same time. The load path and the bearing checks share this
+  test. It stops at the first column: what that column stands on isn't tested.
+- The column's base also has to be at least 100 mm
   below the beam end's height (exactly 100 mm counts), so a post standing on the
   beam doesn't carry it. The 100 mm is a modelling guard, not a code requirement,
   and passing it says nothing of the connection's capacity. A shared level alone
@@ -424,6 +444,11 @@ and criteria records.
   sections inside the development length, ledges, bearing, connections or
   handling. Section properties are typed until precast sections are in the
   catalogue (#1209); load factors are plain numbers (no combination engine).
+- `struct.arm_stress`: elastic beam stress in welded steel boxes, held still,
+  one ram to a link, in one upright plane. It leaves out the weight of the rams
+  and hangers, hydraulic limits, brackets, welds, pins, shock, slewing,
+  buckling, fatigue and tipping. A box's weight is taken as steel. The peak is
+  sampled every 50 mm and at each place a force enters. Not a rating.
 - `struct.wood_beam`: dead plus one live load, and dead load alone at a load
   duration factor of 0.9; no other combinations. The full shear at the support
   is used. No posts or axial load, uplift, notches, holes, connections, ply

@@ -37,13 +37,16 @@ const coating = z.string().trim().max(40).optional();
 const pairs = z.enum(["back_to_back", "box"]).default("back_to_back");
 const opening = z.strictObject({ headerPlies: plies.optional(), trimmerPlies: plies.optional() });
 const override = z.strictObject({ double: z.boolean().optional(), skip: z.boolean().optional() });
+// Each station lays out physical steel. Reject duplicates on both writes and stored-model reads.
+const distinctStations = (stations: readonly number[]) => new Set(stations).size === stations.length;
+const postStations = z.array(z.number().finite().nonnegative().max(100_000)).max(12).refine(distinctStations, "Post positions must be distinct.").default([]);
 /** Flat strap across the top and bottom of the members, in rows this far from the layout's low edge. */
-const bridging = z.strictObject({ widthIn: z.number().finite().min(0.5).max(12), mils: z.number().int().min(27).max(118), rowsMm: z.array(mm).min(1).max(12) });
+const bridging = z.strictObject({ widthIn: z.number().finite().min(0.5).max(12), mils: z.number().int().min(27).max(118), rowsMm: z.array(mm).min(1).max(12).refine(distinctStations, "Bridging rows must be distinct.") });
 
 const girder = z.strictObject({
   id: z.string().regex(/^[A-Za-z][A-Za-z0-9]{0,11}$/, "is a short name such as G1"), x: height, y: height, size: code, plies,
   /** Post centres from the girder's start. */
-  postsMm: z.array(z.number().finite().nonnegative().max(100_000)).max(12).default([]), post: code.optional(), postPlies: plies.default(1),
+  postsMm: postStations, post: code.optional(), postPlies: plies.default(1),
   /** World height the posts stand at. */
   postBaseMm: height.optional(),
 });
@@ -58,7 +61,7 @@ const floorLayout = z.strictObject({
   header: code.optional(), trimmer: code.optional(), headerPlies: plies.optional(), trimmerPlies: plies.optional(), pairs,
   openings: z.record(z.string(), opening).default({}),
   girders: z.array(girder).max(8).default([]),
-  blockingAtSupports: z.boolean().default(false), blockingRowsMm: z.array(mm).max(12).default([]), bridging: bridging.optional(),
+  blockingAtSupports: z.boolean().default(false), blockingRowsMm: z.array(mm).max(12).refine(distinctStations, "Blocking rows must be distinct.").default([]), bridging: bridging.optional(),
   /** Holes the mill punches at mid-depth in every joist and tail joist, from its start. One closer than this to an end, or to the edge of a bearing, is left out. */
   punchouts: z.strictObject({ widthIn: inches.max(2.5), lengthIn: inches.max(4.5), spacingIn: inches.min(24), firstIn: inches, endClearIn: inches.min(10), bearingClearIn: inches }).optional(),
   joists: z.record(layoutNumber, override).default({}), coating,
@@ -77,7 +80,7 @@ const roofLayout = z.strictObject({
   /** A tie across every pair of rafters, on the walls. The ridge then carries nothing: the rafters lean on each other, and the ties hold their feet. */
   ties: z.strictObject({ size: code, /** Left of its section across the screws at its ends. */ netAreaIn2: z.number().finite().positive().max(50).optional() }).optional(),
   /** A ridge that carries the rafters to posts and walls, or with ties one that only closes their ends. */
-  ridge: z.strictObject({ size: code, plies, postsMm: z.array(z.number().finite().nonnegative().max(100_000)).max(12).default([]), /** Posts of one ridge by its key, where joined roofs give more than one: { RB2: [...] }. */ postsBy: z.record(z.string().regex(/^RB\d{1,2}$/, "is a ridge such as RB2"), z.array(z.number().finite().nonnegative().max(100_000)).max(12)).optional(), post: code.optional(), postPlies: plies.default(1), postBaseMm: height.optional() }).optional(),
+  ridge: z.strictObject({ size: code, plies, postsMm: postStations, /** Posts of one ridge by its key, where joined roofs give more than one: { RB2: [...] }. */ postsBy: z.record(z.string().regex(/^RB\d{1,2}$/, "is a ridge such as RB2"), z.array(z.number().finite().nonnegative().max(100_000)).max(12).refine(distinctStations, "Post positions must be distinct.")).optional(), post: code.optional(), postPlies: plies.default(1), postBaseMm: height.optional() }).optional(),
   blockingAtSupports: z.boolean().default(false), bridging: bridging.optional(),
   rafters: z.record(layoutNumber, override).default({}), coating,
 });

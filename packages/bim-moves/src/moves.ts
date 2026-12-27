@@ -13,20 +13,27 @@ import { moveParkedModeledPart } from "./move-parked-part";
 import { moveFittingEnvelope, moveRouteGeometry, moveRunEnvelope, moveSlopedDuctOuter } from "./move-run-envelope";
 import { classSolidConvexes, elementShape, partPieces, partPrimitives, placedFloor } from "@permitzip/bim-lint";
 import { bodilessRecord } from "./bodiless-record";
+import { missesNumber, recordMissesNumber } from "./missing-number";
 
-/** Complete native model, one placed body; displacements from its parked pose in its own frame. */
+/** Complete native model, one placed body; displacements from its parked pose in its own frame.
+ * A move that starts away from that pose reads clear only if the straight way from there to the start is clear too.
+ * To ask about a part that got there some other way, place it at the start and ask from 0. */
 export interface StraightMove {
   partId: string; kind: "slide" | "unsupported"; localAxis: Vec3; fromMm: number; toMm: number;
   /** Ids of what the part stands on. One is excused from a level slide only when all of it lies at or below the part's
    * lowest point, so touching it is standing on it. Any other stays in the way. This doesn't check that it holds the part up. */
   restsOn?: readonly string[];
 }
+/** Why a move that starts away from the parked pose isn't proven: the part may meet this obstacle on the way there. */
+export const WAY_NOT_CLEAR = "way-to-the-start-not-clear";
+/** Whether a move from one travel or angle to another leaves out the parked pose, at 0. */
+export const startsAway = (from: number, to: number) => Math.min(from, to) > 0 || Math.max(from, to) < 0;
 /** Host-independent order: the basis hash must not depend on the runtime's locale collation. */
 export const byCodePoint = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 export interface MoveUncertainty {
   readonly obstacleId: string;
   readonly reason: string;
-  /** The earliest the obstacle could matter. 0 if no spatial enclosure is known. */
+  /** The earliest the obstacle could matter. 0 if no spatial enclosure is known, or if it may be met before the move starts. */
   readonly earliestPossibleMm: number;
   /** One unbroken span of possible contact, not a contact interval. An obstacle has a row for each of its spans. */
   readonly possibleSpanMm: readonly [number, number] | null;
@@ -70,6 +77,8 @@ function translate(c: Convex, direction: P3, s: number): Convex {
   return {...c, points:c.points.map(p => p3(p.x + s*direction.x, p.y + s*direction.y, p.z + s*direction.z))};
 }
 export function axisOf(part: PartInstance, local: Vec3): P3 | null {
+  // Requests can come from code that isn't type-checked. A null here would count as 0 and point along another line.
+  if (!Array.isArray(local) || local.length !== 3 || !local.every(Number.isFinite)) return null;
   const [a,b,c] = mountPoint(part.mount,local), n = Math.hypot(a,b,c);
   if (!Number.isFinite(n) || n === 0) return null;
   const xy = partToWorld({position:{x:0,y:0}, rotationDeg:part.rotationDeg},{x:a/n,y:b/n});
@@ -100,7 +109,8 @@ function roundBottom(p: Convex): number {
 }
 /** A regular INSCRIBED ring from the analytic drawing is not an outer bound. Move its vertices
  * to the circumscribed ring in the same plane (any circle at this radius is then contained). */
-function outerCylinder(p: Convex): Convex {
+/** Its corners moved out until its flats touch the true round. */
+export function outerCylinder(p: Convex): Convex {
   const n = p.points.length/2;
   const points: P3[] = [];
   for (let k=0; k<2; k++) {
@@ -292,6 +302,7 @@ function body(m: ModelState, e: BimElement, byName: (name:string)=>number|null, 
  * normals. Replacing only the part yaw loses handedness and hosted geometry. */
 function copiedBody(source: Body, spec: TypicalSpec, copy: TypicalCopy): Body {
   if (!source.pieces.length) return source;
+  if (missesNumber(copy) || missesNumber(spec.basePoint)) return unknown("typical-copy-number-missing");
   const point = (p: P3) => ({ ...copyPoint(spec, copy, p), z: p.z });
   const vector = (p: P3) => ({ ...copyVector(copy, p), z: p.z });
   const pieces = source.pieces.map(c => ({
@@ -325,36 +336,70 @@ export function bodyReader(model: ModelState, native: readonly BimElement[]): (e
   const elevations = new Map<string, number | null>();
   for (const level of levels) elevations.set(level.name, elevations.has(level.name) ? null : level.elevationMm);
   const byName = (name: string) => elevations.get(name) ?? null;
-  return (e, obstacle) => { try { return body(model,e,byName,obstacle,levels); } catch { return unknown("geometry-unavailable"); } };
+  const types = new Map<string, boolean>();
+  const typeMissesNumber = (id: string) => {
+    let known = types.get(id);
+    if (known === undefined) { const type = model.elements[id]; types.set(id, known = type !== undefined && recordMissesNumber(type)); }
+    return known;
+  };
+  return (e, obstacle) => {
+    try {
+      const read = body(model,e,byName,obstacle,levels);
+      // A null read as 0 would put the solid somewhere else. An empty opening has none, but its numbers place the hole in its wall.
+      const placed = read.pieces.length > 0 || e.kind === "opening" && read.grade === "reference";
+      return placed && (recordMissesNumber(e) || "typeId" in e && e.typeId && typeMissesNumber(e.typeId)) ? unknown("stored-number-missing") : read;
+    } catch { return unknown("geometry-unavailable"); }
+  };
+}
+
+/** Everything solid in the model by id, its typical copies and its links too. `moverId` itself is left out, its copies are not. */
+function bodiesOf(model: ModelState, native: readonly BimElement[], links: readonly MoveLink[], read: ReturnType<typeof bodyReader>, moverId?: string): [string, Body][] {
+  const bodies: [string, Body][]=[];
+  for (const e of native) {
+    // Anything may stand on this level, by its id or its name, so its height is a doubt of its own.
+    if (e.kind === "level" && !Number.isFinite(e.elevationMm)) bodies.push([e.id, unknown("level-height-missing")]);
+    if (nonphysical.has(e.kind)) continue;
+    const typical = typicalOf(model.elements, e);
+    if (e.id === moverId && !typical?.spec.copies.length) continue;
+    const original = read(e, true);
+    if (e.id !== moverId) bodies.push([e.id, original]);
+    if (!typical) continue;
+    for (const copy of typical.spec.copies) {
+      const id = virtualCopyId(typical.groupId, { mark: copy.mark, copy }, e.id);
+      bodies.push([id, copiedBody(original, typical.spec, copy)]);
+    }
+  }
+  for(const l of links) {
+    if (l.emptySource && !l.bound) continue; // Still included in the basis of a move.
+    const b=l.bound;
+    const ok=b && finite(b.min) && finite(b.max) && b.max.x>b.min.x && b.max.y>b.min.y && b.max.z>b.min.z;
+    bodies.push([l.id,ok?parts([boxConvex(b)],"outer","host-world-outer-bound"):unknown("no-trusted-link-bound")]);
+  }
+  return bodies;
+}
+
+/** Everything that could be in the way of anything, read once for any number of questions about one model.
+ * A part of several bodies stands as its joints hold it, not only as the outline a drive is limited by. */
+export function openScene(model: ModelState, links: readonly MoveLink[]): readonly [string, Body][] {
+  const native = elementValues(model.elements).sort((a,b)=>byCodePoint(a.id,b.id)), read = bodyReader(model, native);
+  const held = (e: BimElement): Body => {
+    const parked = read(e, true);
+    if (e.kind !== "part" || parked.grade === "exact" || parked.grade === "reference") return parked;
+    const as = read(e, false);
+    return as.grade === "unknown" ? parked : as;
+  };
+  return bodiesOf(model, native, !links.length && modelNamesLink(model, native) ? linkedMoveBounds([]) : links, held);
 }
 
 /** Only the moving instance is projected. All stationary copies and indexes
  * continue to use the saved model, including when parked at the other end. */
 export function moveScene(model: ModelState, spec: { readonly partId: string }, links: readonly MoveLink[], movers: BimElement | undefined) {
-  const obstacleBodies: [string, Body][]=[];
   const native = elementValues(model.elements).sort((a,b)=>byCodePoint(a.id,b.id));
   // Check the same snapshot as the geometry, including changes made since the host read its registry.
   if (!links.length && modelNamesLink(model, native)) links = linkedMoveBounds([]);
   const read = bodyReader(model, native);
   const moving = movers?.kind==="part" ? read(movers,false) : unknown("missing-moving-part");
-  for (const e of native) {
-    if (nonphysical.has(e.kind)) continue;
-    const typical = typicalOf(model.elements, e);
-    if (e.id === spec.partId && !typical?.spec.copies.length) continue;
-    const original = read(e, true);
-    if (e.id !== spec.partId) obstacleBodies.push([e.id, original]);
-    if (!typical) continue;
-    for (const copy of typical.spec.copies) {
-      const id = virtualCopyId(typical.groupId, { mark: copy.mark, copy }, e.id);
-      obstacleBodies.push([id, copiedBody(original, typical.spec, copy)]);
-    }
-  }
-  for(const l of links) {
-    if (l.emptySource && !l.bound) continue; // Still included in the basis below.
-    const b=l.bound;
-    const ok=b && finite(b.min) && finite(b.max) && b.max.x>b.min.x && b.max.y>b.min.y && b.max.z>b.min.z;
-    obstacleBodies.push([l.id,ok?parts([boxConvex(b)],"outer","host-world-outer-bound"):unknown("no-trusted-link-bound")]);
-  }
+  const obstacleBodies = bodiesOf(model, native, links, read, spec.partId);
   const hash=(v:unknown)=>sha256HexOf(canonicalJson(v));
   const basis:MoveAnswer["basis"]={modelId:model.modelId, revision:Number(model.revision),moveKey:hash(spec),
     geometryKey:hash([moving,obstacleBodies,links]),contact:"closed",toleranceMm:0};
@@ -381,23 +426,31 @@ function checkTravel(model: ModelState, spec: StraightMove, links: readonly Move
   if(spec.kind!=="slide") return fail("unsupported-path");
   const dir=movers?.kind==="part" ? axisOf(movers,spec.localAxis) : null;
   const length=Math.abs(spec.toMm-spec.fromMm);
-  if(!dir || !finite(dir) || !Number.isFinite(length) || moving.grade==="unknown") return fail("invalid-or-unresolved-move");
+  // A null would subtract as 0, and text would compare letter by letter.
+  const measured=[spec.fromMm,spec.toMm,length].every(Number.isFinite);
+  if(!dir || !finite(dir) || !measured || moving.grade==="unknown") return fail("invalid-or-unresolved-move");
   const delta=spec.toMm>=spec.fromMm?dir:p3(-dir.x,-dir.y,-dir.z);
   const start=moving.pieces.map((c,i)=>({solid:translate(c,dir,spec.fromMm),exact:moving.grade==="exact" || moving.exactPieces?.[i]===true}));
   // A swept AABB only excludes distant convex pairs. It cannot suppress
   // unknown records or turn an enclosing box into a contact.
-  const swept = aabbOfPoints(start.flatMap(({solid}) => [...solid.points, ...translate(solid, delta, length).points]));
-  const slack = slideRoundoff(start.map(({solid}) => solid), length);
+  // A slide that starts away from the parked pose is also looked at from its start back to there.
+  const wayMm = startsAway(spec.fromMm, spec.toMm) ? Math.abs(spec.fromMm) : 0;
+  const back = spec.fromMm > 0 ? p3(-dir.x,-dir.y,-dir.z) : dir;
+  const swept = aabbOfPoints(start.flatMap(({solid}) => [...solid.points, ...translate(solid, delta, length).points,
+    ...(wayMm ? translate(solid, back, wayMm).points : [])]));
+  // All the travel the answer speaks for, the way to the start included.
+  const reachMm = Math.max(length, Math.abs(spec.fromMm), Math.abs(spec.toMm));
+  const slack = slideRoundoff(start.map(({solid}) => solid), reachMm);
   // Two pieces with faces in one plane can reach an obstacle this far apart, by rounding alone.
   let rounding = slack;
   // A script can pass a single id. Treating it as an iterable would excuse each character as a floor.
   if (spec.restsOn !== undefined && (!Array.isArray(spec.restsOn) ||
     Array.from(spec.restsOn).some(id => typeof id !== "string" || !id.trim()))) return fail("invalid-rests-on");
   const standsOn = new Set(spec.restsOn);
-  const isLevel = Math.abs(delta.z)*length <= slack;
+  const isLevel = Math.abs(delta.z)*reachMm <= slack;
   const lowestMm = (moving.lowestMm ?? Math.min(...moving.pieces.map(bottomOf))) + spec.fromMm*dir.z;
   const isUnderfoot = (o: Body) => isLevel && o.pieces.length>0 &&
-    o.pieces.every(b => aabbOfPoints(b.points).max.z <= lowestMm + Math.max(slack, slideRoundoff([b], length)));
+    o.pieces.every(b => aabbOfPoints(b.points).max.z <= lowestMm + Math.max(slack, slideRoundoff([b], reachMm)));
   const contacts:MoveAnswer["contacts"]=[], unresolved:string[]=[];
   const unresolvedEvidence:MoveUncertainty[]=[];
   for(const [id,o] of obstacleBodies) {
@@ -411,21 +464,29 @@ function checkTravel(model: ModelState, spec: StraightMove, links: readonly Move
     }
     // Only an exact piece meeting an exact obstacle is a contact. Any other meeting is a doubt.
     const spans:[number,number][]=[], doubts:[number,number][]=[];
+    let onTheWay=false;
     for (const b of o.pieces) {
       const box = aabbOfPoints(b.points);
-      const near = Math.max(slack, slideRoundoff([b], length));
+      const near = Math.max(slack, slideRoundoff([b], reachMm));
       if (!aabbOverlap(growAabb(box, near), swept)) continue;
       rounding = Math.max(rounding, near);
       for (const a of start) {
         const span = slideContactInterval(a.solid, b, delta, length);
         if (span) (o.grade==="exact" && a.exact ? spans : doubts).push(span);
+        // What the part only touches where it's parked comes at the very end of the way back. It isn't in the way of leaving.
+        const met = wayMm && !onTheWay ? slideContactInterval(a.solid, b, back, wayMm) : null;
+        // The requested stroke's broadphase rounding is not proof that a
+        // nonzero contact interval only touches the parked endpoint. An
+        // interval extending before that endpoint must withhold clearance.
+        if (met && met[0] < wayMm) onTheWay = true;
       }
     }
     const touching=unbroken(spans);
     for(const [enterMm,exitMm] of touching) contacts.push({obstacleId:id,enterMm,exitMm});
     // A doubt inside a contact changes nothing. Any other is reported, even after a contact.
     const open=unbroken(doubts.filter(([lo,hi])=>!touching.some(([enter,exit])=>enter-rounding<=lo && hi<=exit+rounding)));
-    if(open.length) unresolved.push(id);
+    if(open.length || onTheWay) unresolved.push(id);
+    if(onTheWay) unresolvedEvidence.push({obstacleId:id,reason:WAY_NOT_CLEAR,earliestPossibleMm:0,possibleSpanMm:null});
     for(const span of open) unresolvedEvidence.push({obstacleId:id,reason:o.grade!=="exact"?o.reason:"moving-body-is-outer",
       earliestPossibleMm:span[0],possibleSpanMm:span});
   }
@@ -456,6 +517,8 @@ export function checkResolvedSliderTravel(model: ModelState, result: ResolvedSli
   const projected = child?.kind !== "part" ? child : {
     ...child, position: { x, y }, offsetMm: z - result.childLevelElevationMm, rotationDeg: result.from.yawDeg,
   };
+  // A null would count as 0 here, and the slide would be checked from another place or over no distance at all.
+  const known = [x, y, z, result.childLevelElevationMm, result.from.yawDeg, result.from.travelMm, result.to.travelMm].every(Number.isFinite);
   return checkTravel(model, { partId, kind: "slide", localAxis: result.childAxis,
-    fromMm: 0, toMm: result.to.travelMm - result.from.travelMm }, links, projected);
+    fromMm: 0, toMm: known ? result.to.travelMm - result.from.travelMm : NaN }, links, projected);
 }

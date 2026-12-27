@@ -68,8 +68,15 @@
     "open-run-end",
     "outside-building"
   ],
+  "packages/bim-lint/__tests__/ceiling-crossings.test.ts": [
+    "ceiling-no-opening",
+    "ceiling-riser-opening"
+  ],
   "packages/bim-lint/__tests__/ceiling-devices.test.ts": [
     "no-host"
+  ],
+  "packages/bim-lint/__tests__/client-layout.test.ts": [
+    "client-layout-drift"
   ],
   "packages/bim-lint/__tests__/duplicate-footprint.test.ts": [
     "duplicate-footprint"
@@ -111,6 +118,9 @@
   ],
   "packages/bim-lint/__tests__/part-sweep-clearance.test.ts": [
     "dedicated-space-intrusion"
+  ],
+  "packages/bim-lint/__tests__/part-solids-on-demand.test.ts": [
+    "clash-outline"
   ],
   "packages/bim-lint/__tests__/penetrations-847.test.ts": [
     "penetration"
@@ -191,6 +201,9 @@
     "architecture.stair_riser_tread",
     "architecture.stair_width"
   ],
+  "packages/bim-pack-architecture/__tests__/continuous-surface-split.test.ts": [
+    "architecture.continuous_surface_split"
+  ],
   "packages/bim-pack-civil/__tests__/c5v-grading-authoring.test.ts": [
     "civil.ada_slope_violation",
     "civil.daylight_outside_parcel",
@@ -198,6 +211,9 @@
     "civil.paved_slope_too_flat",
     "civil.slope_too_steep",
     "civil.turf_slope_too_flat"
+  ],
+  "packages/bim-pack-civil/__tests__/ponding-model.test.ts": [
+    "civil.water_trapped"
   ],
   "packages/bim-pack-civil/__tests__/c5v-pack.test.ts": [
     "civil.hgl_surcharge",
@@ -291,6 +307,9 @@
     "sequence-exhaust-over-outdoor",
     "sequence-step-no-value",
     "sequence-step-reference-gone"
+  ],
+  "packages/bim-pack-mechanical/__tests__/service-space.test.ts": [
+    "equipment-service-space"
   ],
   "packages/bim-pack-mechanical/__tests__/tap-rim.test.ts": [
     "duct-tap-overhang"
@@ -423,5 +442,17 @@
   ],
   "packages/bim-script/__tests__/wall-rating-metadata.test.ts": [
     "architecture.wall_rating_metadata"
+  ],
+  "packages/bim-script/__tests__/kit-barriers.test.ts": [
+    "barrier-drawn-other-way",
+    "barrier-edge-no-end",
+    "barrier-gap",
+    "barrier-install-loop",
+    "barrier-lap-not-sealed",
+    "barrier-not-compatible",
+    "barrier-open-edge-uphill",
+    "barrier-piece-missing",
+    "barrier-reversed-lap",
+    "barrier-short-lap"
   ]
 }

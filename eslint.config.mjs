@@ -189,11 +189,29 @@ export default [
     },
   },
   {
+    // The editor's contracts package stays thin, so hosts and add-ons can use it without the editor.
+    // It imports no editor code (bim-editor depends on it), no screen and no add-on.
+    // After the public-entry block above, which also matches these files; repeats its pattern.
+    files: ["packages/bim-editor-contracts/**/*.{ts,tsx}"],
+    plugins: { "@typescript-eslint": tseslint },
+    rules: {
+      "@typescript-eslint/no-restricted-imports": ["error", { patterns: [{ group: ["**/bim-kernel/src/**"], message: "Import @permitzip/bim-kernel or a subpath in its package.json exports, never its src." }, { group: ["@permitzip/bim-editor", "@permitzip/bim-editor/*", "**/bim-editor/**", "@permitzip/bim-ui", "@permitzip/bim-ui/*", "@permitzip/bim-viewer", "@permitzip/bim-viewer/*", "@permitzip/bim-viewer-3d", "@permitzip/bim-viewer-3d/*", "@permitzip/bim-grid", "@permitzip/bim-schedules-ui", "@permitzip/bim-first-party", "@permitzip/bim-pack-*", "**/bim-pack-*/**", "**/bim-first-party/**"], message: "The editor contracts import no editor code, screen or add-on: bim-editor depends on them, and hosts and add-ons use them without the editor." }] }],
+    },
+  },
+  {
     // Last: the public-entry block above also matches these files and would replace this rule.
     files: ["packages/bim-units/src/**/*.ts", "packages/bim-formula/src/**/*.ts", "packages/bim-geometry/src/**/*.ts"],
     plugins: { "@typescript-eslint": tseslint },
     rules: {
       "@typescript-eslint/no-restricted-imports": ["error", { patterns: [{ group: ["@permitzip/bim-kernel", "@permitzip/bim-kernel/*", "@permitzip/bim-calc", "@permitzip/bim-lint", "@permitzip/bim-sync", "@permitzip/bim-sheets", "@permitzip/bim-library", "**/bim-kernel/**"], allowTypeImports: true, message: "L0 primitives (bim-units, bim-formula, bim-geometry) import nothing above them." }] }],
+    },
+  },
+  {
+    // bim-authorship sits under the kernel, which re-exports it: an import back up (even a type) would make a cycle.
+    files: ["packages/bim-authorship/src/**/*.ts"],
+    plugins: { "@typescript-eslint": tseslint },
+    rules: {
+      "@typescript-eslint/no-restricted-imports": ["error", { patterns: [{ group: ["@permitzip/*", "!@permitzip/bim-authorship", "**/bim-kernel/**", "../../*"], message: "bim-authorship imports nothing from the kernel or other MutinyBIM packages; the kernel re-exports it." }] }],
     },
   },
 ];

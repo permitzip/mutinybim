@@ -28,7 +28,7 @@ import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
-import { prepareStarterTemplates } from "../src/models";
+import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
 import { outputHash, toolFamily } from "@permitzip/bim-mcp";
 import { KIT_EXAMPLE_SOURCES, parseScriptOutput, starterScriptItems } from "@permitzip/bim-script";
 import { LocalScriptRunner } from "@permitzip/bim-script-runner/local";
@@ -49,6 +49,7 @@ import { ifcReferences } from "../src/ifc-references";
 import { managedFiles } from "../src/managed-files";
 import { createUploads, type Upload } from "../src/uploads";
 import { createLocalWebStorage } from "../src/web-storage";
+import { roomyStorage } from "./support/roomy-storage";
 import { hostedPlans } from "../src/ifc-plan-backgrounds";
 import { hostedSurfaces, registeredRevisions } from "@permitzip/bim-mcp/linked-ifc";
 import type { IfcReference } from "@permitzip/bim-script/model-files";
@@ -81,7 +82,7 @@ async function start(approvalWaitMs = 1_500, applyAnswerMs?: number): Promise<vo
     port = address.port;
     await probe.close();
   }
-  app = createApp(config(port), { editor: false, approvalWaitMs, scripts, ...(applyAnswerMs !== undefined ? { applyAnswerMs } : {}) });
+  app = createApp(config(port), { editor: false, approvalWaitMs, scripts, storage: roomyStorage, ...(applyAnswerMs !== undefined ? { applyAnswerMs } : {}) });
   await app.listen();
   base = `http://127.0.0.1:${port}`;
 }
@@ -2312,7 +2313,7 @@ test.each([
       expect(landed?.revision).toBe(branchBefore.revision + 1);
       expect(landed?.elements["approved-level"]).toMatchObject({ kind: "level", name: "Approved Level", elevationMm: 4200 });
       const finished = await fetch(base + approvalUrl, { headers: { cookie: sam } });
-      expect(await finished.text()).toContain("Approved and sent again by your assistant.");
+      expect(await finished.text()).toContain("Approved and applied by your assistant.");
     }
   } finally {
     await retry.close();
@@ -2479,6 +2480,71 @@ test("a hosted merge preview shows the editor's findings before submission and d
     expect(await run(client, "propose")).toMatchObject({ status: "previewed", nothing_changed: true,
       proposal: { refreshes: id, check_results: { revision: branchHead + 1, complete: true, total: 0, top: [] } } });
     expect((await merges({ action: "pullGet", id })).pull).toMatchObject({ branchHead });
+  } finally { branch.close(); await Promise.all([client.close(), viewerClient.close()]); }
+}, 180_000);
+
+test("a proposal whose checks outlast the call answers pending, and the same call reads the one run or checks a newer save", async () => {
+  await app?.close();
+  await start(60_000, 1);
+  const { modelId, branch, listed, client, viewerClient } = await proposalFixture();
+  const level = (elevationMm: number, key: string) => branch.edit({ type: "create_level", levelId: key, name: `Level ${key}`, elevationMm }, { idempotencyKey: key });
+  const propose = () => call(client, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id: modelId, script: { reads: {}, source:
+    'import { defineScript, branches } from "@permitzip/bim-script"; export default defineScript({ kind: "layout", reads: {}, parameters: {}, run(ctx) { branches.proposeMerge(ctx, { summary: "Ready" }); } });' } });
+  const ended = async () => {
+    for (;;) {
+      const answer = await propose();
+      if (answer.status !== "pending") return answer;
+      await new Promise((later) => setTimeout(later, 200));
+    }
+  };
+  try {
+    expect(await level(3600, "annex-level")).toMatchObject({ status: "saved" });
+    const pending = await propose();
+    expect(pending).toMatchObject({ status: "pending", waiting_for: "branch_checks", run_id: expect.any(String) });
+    expect(pending).not.toHaveProperty("apply_with");
+    expect(await ended()).toMatchObject({ status: "previewed", run_id: pending.run_id, proposal: { check_results: { complete: true } } });
+
+    // Saved after the checks were asked for: the answer is about the newer revision.
+    expect(await propose()).toMatchObject({ status: "pending" });
+    await new Promise((later) => setTimeout(later, 1_000));
+    const saved = await level(7200, "attic-level");
+    if (saved.status !== "saved") throw new Error("Not saved");
+    expect(await ended()).toMatchObject({ status: "previewed", proposal: { branch_head: saved.revision, check_results: { revision: saved.revision, complete: true } } });
+    expect(await listed()).toEqual([]);
+  } finally { branch.close(); await Promise.all([client.close(), viewerClient.close()]); }
+}, 180_000);
+
+test("a review read by id answers pending while its checks run, and a poll after a newer save gives that revision's findings", async () => {
+  await app?.close();
+  await start(60_000, 1);
+  const { baseId, branchId, branch, merges, client, viewerClient } = await proposalFixture();
+  const level = (elevationMm: number, key: string) => branch.edit({ type: "create_level", levelId: key, name: `Level ${key}`, elevationMm }, { idempotencyKey: key });
+  try {
+    expect(await level(3600, "annex-level")).toMatchObject({ status: "saved" });
+    const { id } = (await merges({ action: "pullCreate", branchId, title: "Add a level", body: "", draft: true, reviewerIds: [],
+      branchHead: (await app!.models.headFor(baseId, branch.model().modelId))!.revision, mainHead: (await app!.models.head(baseId)).revision })).pull as { id: string };
+    const read = () => call(client, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id: baseId, script: { source:
+      `import { defineScript, pullRequests } from "@permitzip/bim-script"; export default defineScript({ kind: "layout", reads: { pullRequests: "${id}" }, parameters: {}, run(ctx) {
+        ctx.report("Checked", pullRequests.get(ctx)?.checks?.revision); } });` } });
+    const ended = async () => {
+      for (;;) {
+        const answer = await read();
+        if (answer.status !== "pending") return answer;
+        await new Promise((later) => setTimeout(later, 200));
+      }
+    };
+    let saved = await level(7200, "attic-level");
+    if (saved.status !== "saved") throw new Error("Not saved");
+    const pending = await read();
+    expect(pending).toMatchObject({ status: "pending", waiting_for: "branch_checks", run_id: expect.any(String) });
+    expect(await ended()).toMatchObject({ status: "reported", run_id: pending.run_id, report: [{ value: saved.revision }] });
+
+    expect(await read()).toMatchObject({ status: "pending" });
+    // Long enough for this small branch's run to end unread.
+    await new Promise((later) => setTimeout(later, 5_000));
+    saved = await level(10_800, "roof-level");
+    if (saved.status !== "saved") throw new Error("Not saved");
+    expect(await ended()).toMatchObject({ status: "reported", report: [{ value: saved.revision }] });
   } finally { branch.close(); await Promise.all([client.close(), viewerClient.close()]); }
 }, 180_000);
 
@@ -2738,8 +2804,8 @@ test("CLI saves only to the approved copy or explicitly authorized Main", async 
       const reason = stderr.includes("timed out") ? "timeout"
         : stderr.includes("Cannot read the CLI account") ? "account request failed"
         : stderr.includes("Unexpected response") ? "unexpected response"
-        // The CLI writes this line from safe facts only: a code or an HTTP status, never a message or address.
-        : /^Remote command failed.*$/m.exec(stderr)?.[0] ?? "no JSON output";
+        // The CLI writes these lines from safe facts only: a code or an HTTP status, never a message or address.
+        : /^(?:Remote command failed|File operation failed|Could not parse the input).*$/m.exec(stderr)?.[0] ?? "no JSON output";
       throw new Error(`CLI on ${onMain ? "Main" : "the copy"} failed ${step}: ${reason}`);
     }
     expect(failure).toMatchObject({ code: 1, stdout: expect.stringContaining("not_approved") });
@@ -2758,9 +2824,9 @@ async function cli(access: string | undefined, ...argv: string[]) {
   return JSON.parse(stdout);
 }
 
-describe("CLI sample export", () => {
-  // Follow server startup so the test uses the same ready-to-copy sample template.
-  beforeAll(() => { prepareStarterTemplates(); });
+describe("with the sample project", () => {
+  // A run builds the Showcase once, for whichever file asks first. That takes longer than the exports, so it isn't on their clock.
+  beforeAll(() => { createShowcaseDemoModel(); }, 180_000);
 
   test("a read grant exports Showcase IFC and a sheet from the selected model", async () => {
     const owner = await signUp("exports@example.test", "Exporter");

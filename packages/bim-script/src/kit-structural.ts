@@ -10,15 +10,15 @@ import { gravityTransfer } from "./kit-gravity-transfer";
 import { lateralSystem } from "./kit-lateral";
 import { connectors } from "./kit-connectors";
 import { fireBlocking } from "./kit-fire-blocking";
-import { masonry } from "./kit-masonry";
-import { steelFraming } from "./kit-steel-framing";
-import { steelDecks } from "./kit-steel-deck";
 import { wallBracing } from "./kit-wall-bracing";
 import { framingCuts } from "./kit-framing-cuts";
 import { serviceRoutes } from "./kit-service-routes";
 import { woodOrder } from "./kit-wood-order";
 import { lumberOrder } from "./kit-lumber-order";
 import { woodHouse } from "./kit-wood-house";
+import { masonry } from "./kit-masonry";
+import { steelFraming } from "./kit-steel-framing";
+import { steelDecks } from "./kit-steel-deck";
 import { woodDesign } from "./kit-wood-design";
 import { woodMembers } from "./kit-wood-member";
 import { woodProducts } from "./kit-wood-products";
@@ -230,4 +230,4 @@ function equipmentMass(ctx: ScriptContext, partId: string): Measure | null {
 }
 
 /** Structural script kit. Reads are subject to the script's declared model slice. */
-export const structural = Object.freeze({ loadCriteria, simpleBeamFromCriteria, equipmentMass, equipmentWeight, ...padFooting, ...woodHouse, ...wallFraming, ...woodDesign, ...woodMembers, ...woodProducts, ...floorFraming, ...roofFraming, ...gravityTransfer, ...lateralSystem, ...connectors, ...fireBlocking, ...steelFraming, ...steelDecks, ...lumberOrder, ...wallBracing, ...framingCuts, ...serviceRoutes, ...woodOrder, ...houseFraming, ...masonry });
+export const structural = Object.freeze({ loadCriteria, simpleBeamFromCriteria, equipmentMass, equipmentWeight, ...padFooting, ...wallFraming, ...woodDesign, ...woodMembers, ...woodProducts, ...floorFraming, ...roofFraming, ...gravityTransfer, ...lateralSystem, ...connectors, ...fireBlocking, ...lumberOrder, ...wallBracing, ...framingCuts, ...serviceRoutes, ...woodOrder, ...woodHouse, ...houseFraming, ...steelFraming, ...steelDecks, ...masonry });

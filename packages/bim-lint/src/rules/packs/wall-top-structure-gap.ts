@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  elementMarkText, lengthText, organizationOf, phaseCoversOverlap, slabCutKinds, surfaceFaceKinds, surfaceFaceRow, unitSystemOf, wallHeadStations,
-  type BimElement, type UnitSystem, type Wall, type WallHeadStation,
+  clipPolygonToConvex, elementMarkText, lengthText, organizationOf, phaseCoversOverlap, slabCutKinds, surfaceFaceKinds, surfaceFaceRow, uncoveredStretches, unitSystemOf, wallHeadMaterial, wallHeadStations,
+  type BimElement, type Stretch, type UnitSystem, type Wall, type WallHeadStation,
 } from "@permitzip/bim-kernel";
 import { activePackSet } from "@permitzip/bim-kernel/packs";
-import { penetration, prismConvex, verticalSpan, type Aabb } from "../../geometry/convex";
+import { penetration, planarHull, pointsInBand, prismConvex, verticalSpan, type Aabb } from "../../geometry/convex";
 import { clip, feet } from "../format";
 import type { LintElementKind, RuleContext, RuleDef } from "../registry";
 import { finePositiveLength, ROUND_OFF_MM } from "./junction-measurements";
@@ -12,7 +12,7 @@ import { finePositiveLength, ROUND_OFF_MM } from "./junction-measurements";
 export const WALL_TOP_STRUCTURE_GAP = "wall-top-structure-gap";
 
 const MM_PER_IN = 25.4;
-/** Half a station's stretch of wall (`wallHeadStations` reads about every 1.2 m): joists up to 4 ft apart leave none of them out. */
+/** A gap between joists up to 4 ft apart is expected. This is a coordination check, not a span rating. */
 const REST_REACH_MM = 610;
 
 function reads(): readonly LintElementKind[] {
@@ -76,14 +76,17 @@ function underMember(ctx: RuleContext, wall: Wall, station: WallHeadStation): bo
  * two joists is not a gap, and a joist that only passes over, or stops short of
  * the slab, holds nothing up. Any structural body counts, whichever add-on draws it.
  */
-function carriesFraming(ctx: RuleContext, wall: Wall, station: WallHeadStation, fitMm: number): boolean {
+function gapBesideFraming(ctx: RuleContext, wall: Wall, station: WallHeadStation, fitMm: number): WallHeadStation | null {
   const low = station.wallTopMm;
   const high = station.structure.elevationMm;
   const length = Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y);
   const ux = (wall.end.x - wall.start.x) / length;
   const uy = (wall.end.y - wall.start.y) / length;
-  const from = Math.max(0, station.stationMm - REST_REACH_MM);
-  const to = Math.min(length, station.stationMm + REST_REACH_MM);
+  // A joist near the middle doesn't prove that the ends of this interval are covered.
+  const [start, end] = station.intervalMm;
+  const from = Math.max(0, start - REST_REACH_MM);
+  const to = Math.min(length, end + REST_REACH_MM);
+  const covered: Stretch[] = [];
   const side = wall.thickness / 2;
   const at = (along: number, across: number) => ({ x: wall.start.x + ux * along - uy * across, y: wall.start.y + uy * along + ux * across });
   const stretch = [at(from, -side), at(to, -side), at(to, side), at(from, side)];
@@ -101,12 +104,28 @@ function carriesFraming(ctx: RuleContext, wall: Wall, station: WallHeadStation, 
     const member = body.elementId === null ? null : ctx.model.elements[body.elementId];
     if (member === undefined || (member && !phaseCoversOverlap(organizationOf(ctx.model), member, wall, station.structure.element))) continue;
     for (const piece of body.pieces()) {
-      // A stud or a column that runs on down past the wall top stands beside the wall.
-      if (piece.points.some((p) => p.z < low - fitMm - ROUND_OFF_MM)) continue;
-      if (penetration(piece, seat) > ROUND_OFF_MM && penetration(piece, underside) > ROUND_OFF_MM) return true;
+      if (!(penetration(piece, seat) > ROUND_OFF_MM && penetration(piece, underside) > ROUND_OFF_MM)) continue;
+      // A column running below the wall top stands beside it. Judge an inclined
+      // joist where it crosses the wall, regardless of its remote end heights.
+      const bearing = pointsInBand(piece, (p) => (p.y - wall.start.y) * ux - (p.x - wall.start.x) * uy, side, ROUND_OFF_MM);
+      if (bearing.some((p) => p.z < low - fitMm - ROUND_OFF_MM)) continue;
+      // Clip before projecting: a skew joist may extend far beyond its actual bearing on the wall.
+      const contact = clipPolygonToConvex(planarHull(bearing), stretch);
+      if (contact.length < 3) continue;
+      const along = contact.map((p) => (p.x - wall.start.x) * ux + (p.y - wall.start.y) * uy);
+      covered.push([Math.min(...along) - REST_REACH_MM, Math.max(...along) + REST_REACH_MM]);
     }
   }
-  return false;
+  if (!covered.length) return station;
+  for (const [a, b] of uncoveredStretches([[start, end]], covered, ROUND_OFF_MM)) {
+    if (a <= station.stationMm && station.stationMm <= b) return station;
+    for (const [lo, hi] of wallHeadMaterial(ctx.model.elements, wall, station.structure.element, station, [a, b])) {
+      const [atGap] = wallHeadStations(ctx.model, wall, (lo + hi) / 2);
+      if (atGap && atGap.structure.element.id === station.structure.element.id &&
+          Math.abs(atGap.wallTopMm - low) <= ROUND_OFF_MM && !underMember(ctx, wall, atGap)) return atGap;
+    }
+  }
+  return null;
 }
 
 /** An unbound wall top short of the structure over it. A top attached to a surface is wall-top-slab-clearance's and wall-junction-clearance's. */
@@ -115,6 +134,7 @@ export const wallTopStructureGapRule: RuleDef = {
   title: "A wall top stops short of the slab or flat roof over it",
   version: 1,
   pack: "coordination",
+  constructability: "gap at structure",
   severity: "warning",
   scope: "element",
   kinds: ["wall"],
@@ -140,8 +160,9 @@ export const wallTopStructureGapRule: RuleDef = {
     for (const station of wallHeadStations(ctx.model, wall)) {
       if (!station.structureFlat || station.gapMm <= minMm + ROUND_OFF_MM || station.gapMm > maxMm + ROUND_OFF_MM) continue;
       if (worst && station.gapMm <= worst.gapMm) continue;
-      if (underMember(ctx, wall, station) || carriesFraming(ctx, wall, station, minMm)) continue;
-      worst = station;
+      if (underMember(ctx, wall, station)) continue;
+      const gap = gapBesideFraming(ctx, wall, station, minMm);
+      if (gap) worst = gap;
     }
     if (!worst) return;
     const units = unitSystemOf(ctx.model);

@@ -82,8 +82,8 @@ export type Primitive =
   | ({ readonly kind: "rect"; readonly at: Vec2; readonly size: Vec2; readonly pen: Pen; readonly tone?: Tone } & PrimitiveStyle & PrimitiveOwner)
   /** A true vector circle outline on paper (center `at`, radius `r` paper mm) so circular plan symbols stay crisp at any zoom or print DPI. */
   | ({ readonly kind: "circle"; readonly at: Vec2; readonly r: number; readonly pen: Pen; readonly dash?: readonly number[]; readonly tone?: Tone } & PrimitiveStyle & PrimitiveOwner)
-  /** A filled polygon with no outline (section poche, shaded surfaces). `grey`: 0 black, 1 white; a tone lightens it. `color` replaces the grey in colour; a monochrome print uses the grey. */
-  | ({ readonly kind: "fill"; readonly points: readonly Vec2[]; readonly grey: number; readonly tone?: Tone } & Pick<PrimitiveStyle, "color"> & PrimitiveOwner)
+  /** A filled polygon with no outline (section poche, shaded surfaces). `grey`: 0 black, 1 white; a tone lightens it. `color` replaces the grey in colour, as it prints (no tone lightens it again); a monochrome print uses the grey. `opacity`: below 1, what is under it shows through. */
+  | ({ readonly kind: "fill"; readonly points: readonly Vec2[]; readonly grey: number; readonly tone?: Tone; readonly opacity?: number } & Pick<PrimitiveStyle, "color"> & PrimitiveOwner)
   /** A freehand marker or highlighter stroke in paper mm with smooth rounded caps/joins and optional translucency. */
   | ({
       readonly kind: "stroke";
@@ -118,6 +118,8 @@ export type Primitive =
       readonly fontFamily?: string;
       /** Opaque paper-white background mask behind the text so crossing linework stays broken and readable. */
       readonly mask?: boolean;
+      /** A masked dimension number paints above rich-text notes as well as linework. */
+      readonly aboveNotes?: boolean;
       /** Vertical alignment of `at.y`: `"baseline"` (default) or `"middle"` (vertically centered on `at.y`, ideal for inline run codes). */
       readonly vAlign?: "baseline" | "middle";
       /** Optional clickable http(s) URL (e.g. a manufacturer cut sheet link in a schedule cell). */
@@ -278,6 +280,16 @@ export interface SheetScene {
   readonly unresolvedPartMarks?: readonly UnresolvedPartMark[];
   /** True when 2D plan line crossing breaks have already been applied to this scene (prevents redundant work in PDF export). */
   readonly crossingsBroken?: boolean;
+}
+
+/** SVG and PDF paint notes in one pass. Only masked dimension text belongs above that pass. */
+export function sheetPaintOrder({ primitives, textBlocks }: SheetScene) {
+  const raised = (p: Primitive) => p.kind === "text" && p.aboveNotes;
+  if (!textBlocks?.length || !primitives.some(raised)) return { primitives, notesAt: primitives.length };
+  const ordered = primitives.filter((p) => !raised(p));
+  const notesAt = ordered.length;
+  for (const p of primitives) if (raised(p)) ordered.push(p);
+  return { primitives: ordered, notesAt };
 }
 
 const INCH = 25.4;

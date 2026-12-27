@@ -47,9 +47,9 @@ that package's `__tests__`, and `showcase-*` ones in `bim-first-party`.
 
 | Capability | What there is, and its tests | Status | Limits |
 | --- | --- | --- | --- |
-| Floors | `structural.steelFloor`; `cfs-floor-framing`, `cfs-floor-angled`, S-635, S-636, S-639 | Complete | Skewed edges, L-shapes, cantilevers. A skewed hole is framed by the rectangle around it. No curved edges or sloped floors |
+| Floors | `structural.steelFloor`; `cfs-floor-framing`, `cfs-floor-angled`, S-635, S-636, S-656 | Complete | Skewed edges, L-shapes, cantilevers. A skewed hole is framed by the rectangle around it. No curved edges or sloped floors |
 | Gable, hip and shed roofs, openings | `structural.steelRoof`; `cfs-roof-framing`, S-637, S-638 | Complete | Rafters are never notched |
-| Valleys, dormers, joined and overbuilt roofs | `cfs-roof-joined`, S-639 | Complete | Each roof is one gable, hip or shed. Dormer walls are not framed. An outline its planes don't fill is not framed |
+| Valleys, dormers, joined and overbuilt roofs | `cfs-roof-joined`, S-656 | Complete | Each roof is one gable, hip or shed. Dormer walls are not framed. An outline its planes don't fill is not framed |
 | Rafter ties | `cfs-roof-ties`, S-640 | Complete | A plain gable. No wind along the slope |
 | Loads | Areas, lines, points, tapers and cases; `cfs-deck-loads` | Complete | Unbalanced snow, drift and ponding are stated, not worked out from a site |
 | Trusses | Fit, loads and reactions of a supplier's truss; `cfs-deck-trusses`, S-634 | Complete | The truss's own strength and joints are the supplier's. A truss is never swapped for rafters |

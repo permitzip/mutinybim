@@ -8,7 +8,7 @@ import type { ModelState } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { structural, units, type ScriptContext } from "@permitzip/bim-script";
-import { edit, floor, wall, WALL_TOP } from "../../bim-pack-structural/__tests__/fixtures/steel-deck";
+import { apply, edit, floor, IN, read, wall, WALL_TOP } from "../../bim-pack-structural/__tests__/fixtures/steel-deck";
 
 const { in: inch } = units;
 const short = (model: ModelState, minGapIn?: number) => withModelStatePacks(model, () => {
@@ -30,6 +30,22 @@ describe("wall tops under a framed floor", () => {
   it("leaves walls that carry steel joists alone, and reports them once the framing is gone", async () => {
     expect(short(await floor({ holes: [] }))).toEqual([]);
     expect(short(await floor({ holes: [], skipFrame: true }))).toEqual(["wE-1", "wW-1"]);
+  });
+
+  it.each([
+    { name: "reports 32 inches past the last joist", removeAtIn: [128], expected: ["wE-1", "wW-1"] },
+    { name: "reports 32 inches before the first joist", removeAtIn: [16], expected: ["wE-1", "wW-1"] },
+    { name: "reports joists 64 inches apart between stations", removeAtIn: [48, 64, 80], expected: ["wE-1", "wW-1"] },
+    { name: "allows joists 48 inches apart", removeAtIn: [48, 64], expected: [] },
+  ])("$name after editing saved steel framing", async ({ removeAtIn, expected }) => {
+    const saved = await edit(await floor({ holes: [] }), (ctx) => void structural.saveSteelFloor(ctx, "SF"));
+    // Strip the perimeter tracks so only the joists bear. The stations at 18, 54, 90 and 126 inches
+    // all have a joist within two feet, even when part of the wall between them or at an end does not.
+    const members = read(saved, "SF").members;
+    const ids = members.filter((m) => m.role !== "joist" || removeAtIn.includes(Math.round(m.a.y / IN))).map((m) => m.id);
+    expect(ids).toHaveLength(4 + removeAtIn.length);
+    const edited = apply(saved, [{ type: "delete_elements", ids, policy: "disconnect" }]);
+    expect(short(edited)).toEqual(expected);
   });
 
   it("does the same for wood joists", async () => {

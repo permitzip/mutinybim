@@ -32,6 +32,7 @@ import {
   type MainLander,
   parseClientMessage,
   percentiles,
+  presenceSender,
   type BranchRegistry,
   type ConnectionPrincipal,
   type MergeApprovalSource,
@@ -45,7 +46,7 @@ import {
   type LineageStore,
 } from "@permitzip/bim-sync/lineages";
 import { LineageError, lineageModelId } from "@permitzip/bim-kernel/lineages";
-import { ForkHistoryError, branchAcceptsEdits, branchClosedMessage, branchModelId, hostedIds, parseBranchModelId, warmModel, type Actor, type BranchRef, type Changeset, type ModelState, type WarmTimings } from "@permitzip/bim-kernel";
+import { ForkHistoryError, branchAcceptsEdits, branchClosedMessage, branchModelId, parseBranchModelId, warmModel, type Actor, type BranchRef, type Changeset, type ModelState, type WarmTimings } from "@permitzip/bim-kernel";
 import { unbindModelPacks, withModelPacks } from "@permitzip/bim-kernel/packs";
 import { authorityProtocol } from "./authority-protocol";
 import { bindServedModelState, ensureFirstPartyAddOns, setInstalledPacks, touchesModelSetup } from "./packs";
@@ -236,7 +237,7 @@ async function storedChangesSince(modelId: string, revision: number, db: QuerySq
  * it (shared element objects, copy on write), otherwise one consistent read of
  * the base's stored head. Never leases the base.
  */
-function baseSourceFor(baseModelId: string): BaseSource {
+function baseSourceFor(baseModelId: string): BaseSource & Required<Pick<BaseSource, "snapshotSince">> {
   return {
     async head(): Promise<ModelState> {
       const live = models.get(baseModelId);
@@ -298,7 +299,7 @@ function lineageSourceFor(modelId: string): BaseSource {
     async snapshotSince(revision: number, callerTx?: QuerySql): Promise<{ readonly head: ModelState; readonly changes: readonly Changeset[] }> {
       const live = models.get(modelId);
       const ref = live || !parseBranchModelId(modelId) ? null : await pgBranches.get(modelId);
-      if (!ref) return plain.snapshotSince!(revision, callerTx);
+      if (!ref) return plain.snapshotSince(revision, callerTx);
       const parent = lineageSourceFor(await pgLineages.parentModelIdOf(ref));
       if (callerTx) {
         const head = (await loadBranchHead(callerTx, modelId, ref.baseRevision, parent)).model;
@@ -592,7 +593,7 @@ async function createRuntime(modelId: string): Promise<ModelRuntime> {
   const warm = config.prewarm ? withModelPacks(modelId, () => warmModel(head)) : null;
   const conns = new Map<string, LiveConn>();
   const storage = store.storageFeatures();
-  // The head as last committed, for what a host holds now (quantity deltas read openings through it).
+  // The head as last committed, for what a comparison left unchanged (quantity deltas measure it from here).
   let headNow: ModelState = head;
   onRebased = (next) => {
     headNow = next;
@@ -674,7 +675,7 @@ async function createRuntime(modelId: string): Promise<ModelRuntime> {
     lineages,
     ...(merge ? { merge } : {}),
     quantityDelta: async (msg) =>
-      (await handleQuantityDeltaMessage(msg, { history: ownHistory, ...(mainHistory ? { main: mainHistory } : {}), branch: service.current() ?? branchRef, hostedNow: (hostId) => hostedIds(headNow.elements, hostId) }, modelId)) ?? {
+      (await handleQuantityDeltaMessage(msg, { history: ownHistory, ...(mainHistory ? { main: mainHistory } : {}), branch: service.current() ?? branchRef, headNow: headNow.elements }, modelId)) ?? {
         type: "quantity_delta_refused",
         requestId: msg.requestId,
         reason: "That comparison request wasn't understood. Reload and try again.",
@@ -824,6 +825,7 @@ function onConnection(socket: WebSocket, req: IncomingMessage, urlModel: string 
     clearTimeout(authTimer);
     authTimer = null;
   };
+  const send = presenceSender(socket, req.socket);
   const hubConn = {
     id,
     send: (data: string) => {
@@ -831,7 +833,7 @@ function onConnection(socket: WebSocket, req: IncomingMessage, urlModel: string 
         welcomed = true;
         sample(cold ? timings.joinColdMs : timings.joinWarmMs, performance.now() - helloAt);
       }
-      socket.send(data);
+      send(data);
     },
   };
   let queue: Promise<void> = Promise.resolve();

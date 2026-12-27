@@ -13,7 +13,7 @@ import { spaceAt } from "../spaces/space-index";
 import { hostSupport, partBaseMm, standsOnRow, standsOnWord } from "../spatial";
 import { recordsOfKinds } from "../store";
 import type { BimElement, ElementId, Level, ModelState, Vec2 } from "../types";
-import { faceHoldsUp, surfaceFaceKinds, surfaceFaceRow, type FacePair, type SurfaceFaceRole, type SurfaceFaceRow } from "./faces";
+import { faceHoldsUp, isRoofSlab, surfaceFaceKinds, surfaceFaceRow, type FacePair, type SurfaceFaceRole, type SurfaceFaceRow } from "./faces";
 
 /**
  * What is under and over a point (ROADMAP S3, NEXT-BATCH 5b-4): the floor or
@@ -276,12 +276,12 @@ const ROOF_STRIP_MM = 1;
 
 /**
  * Where to ask for the roof over a room outline: `middle`, a point of the
- * room, unless one of our roofs has an opening there. One opening doesn't
+ * room, unless one of our roofs or roof slabs has an opening there. One opening doesn't
  * unroof the whole room, so then it is the middle of the largest piece the room
  * shares with what is left of that roof. `middle` when nothing is left of it.
  */
 export function roofedPointIn(model: Pick<ModelState, "elements">, outline: readonly Vec2[], middle: Vec2): Vec2 {
-  const openedAt = (p: Vec2) => nativeFaceGrid(model).at(p).filter((f) => f.row.role === "roof" && inDrawnHole(f.el, p));
+  const openedAt = (p: Vec2) => nativeFaceGrid(model).at(p).filter((f) => (f.row.role === "roof" || isRoofSlab(model.elements, f.el)) && inDrawnHole(f.el, p));
   const opened = openedAt(middle);
   if (opened.length === 0) return middle;
   const room = areaConvexPieces(outline);
@@ -300,11 +300,12 @@ export function roofedPointIn(model: Pick<ModelState, "elements">, outline: read
 }
 
 /** Our faced elements over a plan point with their faces there, leaving out a slab or a roof where the point is in one of its drawn holes. */
-function* nativeFacesAt(model: Pick<ModelState, "elements">, point: Vec2): Generator<{ readonly f: NativeFace; readonly face: FacePair }> {
+function* nativeFacesAt(model: Pick<ModelState, "elements">, point: Vec2, includeOpenings = false): Generator<{ readonly f: NativeFace; readonly face: FacePair; readonly opening: boolean }> {
   for (const f of nativeFaceGrid(model).at(point)) {
-    if (f.el.kind === "slab" ? inSlabOpening(f.el, point) : inDrawnHole(f.el, point)) continue;
+    const opening = f.el.kind === "slab" ? inSlabOpening(f.el, point) : inDrawnHole(f.el, point);
+    if (opening && !includeOpenings) continue;
     const face = f.row.faceAt(f.el, model.elements, point);
-    if (face) yield { f, face };
+    if (face) yield { f, face, opening };
   }
 }
 
@@ -324,18 +325,24 @@ export interface StructureAbove {
  * the face a top bound to `structure` runs to (`placement/surface-bind.ts`),
  * and `surfacesAt`'s `structureAbove` when no linked model is read.
  * Filter candidate faces before choosing the lowest, so an excluded surface
- * cannot hide another one over the same point.
+ * cannot hide another one over the same point. A caller measuring an interval
+ * can also observe the planes skipped at openings, to check either side.
  */
 export function structureAboveAt(
   model: Pick<ModelState, "elements">,
   point: Vec2,
   probeMm: number,
   include?: (element: BimElement) => boolean,
+  onOpening?: (element: BimElement, undersideMm: number) => void,
 ): StructureAbove | null {
   let best: StructureAbove | null = null;
-  for (const { f, face } of nativeFacesAt(model, point)) {
+  for (const { f, face, opening } of nativeFacesAt(model, point, !!onOpening)) {
     if (include && !include(f.el)) continue;
     if (faceHoldsUp(f.row.role, face, probeMm, STAND_TOLERANCE_MM)) continue;
+    if (opening) {
+      onOpening?.(f.el, face.underside);
+      continue;
+    }
     if (!best || face.underside < best.elevationMm) best = { elevationMm: face.underside, source: faceOrigin(f), element: f.el, role: f.row.role };
   }
   return best;

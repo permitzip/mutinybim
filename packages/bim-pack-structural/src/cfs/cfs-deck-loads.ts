@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { Vec2 } from "@permitzip/bim-kernel";
+import { areaConvexPieces, areaRingsProblem, clipConvexHalfPlane, signedPolygonArea, type Vec2 } from "@permitzip/bim-kernel";
 import { z } from "zod";
 
 /**
@@ -32,6 +32,8 @@ export const cfsPlacedLoadSchema = z.strictObject({
   cases: z.array(name).min(1).max(6).optional(),
   source: words,
 }).refine((l) => [l.area, l.line, l.point].filter((x) => x !== undefined).length === 1, "is one of an area, a line or a point").refine((l) => !l.taper || l.area !== undefined, "tapers only over an area")
+  .refine((l) => !l.line || l.line[0].x !== l.line[1].x || l.line[0].y !== l.line[1].y, "needs a line of nonzero length")
+  .refine((l) => !l.area || areaRingsProblem(l.area) === null, "needs a simple outline enclosing nonzero area")
   .refine((l) => !l.taper || Math.hypot(l.taper.to.x - l.taper.from.x, l.taper.to.y - l.taper.from.y) > 1, "tapers between two different places").refine((l) => l.steady + l.pattern > 0, "has no load");
 export type CfsPlacedLoad = z.output<typeof cfsPlacedLoadSchema>;
 
@@ -85,9 +87,55 @@ export function chords(ring: readonly Vec2[], d: Vec2, c: Vec2, t: number): [num
   return xs.flatMap((x, i): [number, number][] => { const y = xs[i + 1]; return i % 2 === 0 && y !== undefined ? [[x, y]] : []; });
 }
 
-/** The same, less what another roof covers. */
-const open = (ring: readonly Vec2[], r: LoadedRegion, t: number): [number, number][] => (r.covered ?? []).reduce<[number, number][]>((all, cover) => chords(cover, r.d, r.c, t).reduce((left, [c0, c1]) =>
-  left.flatMap(([x0, x1]): [number, number][] => (c1 <= x0 || c0 >= x1 ? [[x0, x1]] : [...(c0 > x0 ? [[x0, c0] as [number, number]] : []), ...(c1 < x1 ? [[c1, x1] as [number, number]] : [])])), all), chords(ring, r.d, r.c, t));
+/** Divide at both ends of the taper. On each piece the pressure is affine. */
+function patches(area: readonly Vec2[], taper: CfsPlacedLoad["taper"]): Vec2[][] {
+  const all = areaConvexPieces(area);
+  if (!taper) return all;
+  const run = { x: taper.to.x - taper.from.x, y: taper.to.y - taper.from.y };
+  const station = (p: Vec2) => dot({ x: p.x - taper.from.x, y: p.y - taper.from.y }, run);
+  const end = dot(run, run);
+  return all.flatMap((piece) => [
+    clipConvexHalfPlane(piece, (p) => -station(p)),
+    clipConvexHalfPlane(clipConvexHalfPlane(piece, station), (p) => end - station(p)),
+    ...(taper.fraction > 0 ? [clipConvexHalfPlane(piece, (p) => station(p) - end)] : []),
+  ]).filter((piece) => piece.length >= 3 && Math.abs(signedPolygonArea(piece)) > 1e-9);
+}
+
+/** Integrate the intensity and its first moment over a convex patch. On a
+ * triangle the mean of a linear pressure is its three corner values averaged.
+ * For its moment the diagonal barycentric products weigh twice the cross terms. */
+function integrate(piece: readonly Vec2[], factor: (p: Vec2) => number, axis?: Vec2) {
+  let total = 0, moment = 0;
+  const a = piece[0];
+  if (a) for (let i = 2; i < piece.length; i++) {
+    const b = piece[i - 1], c = piece[i];
+    if (!b || !c) continue;
+    const area = Math.abs(signedPolygonArea([a, b, c]));
+    const u = factor(a), v = factor(b), w = factor(c);
+    total += area * (u + v + w) / 3;
+    if (axis) {
+      const x = dot(a, axis), y = dot(b, axis), z = dot(c, axis);
+      moment += area * ((u + v + w) * (x + y + z) + u * x + v * y + w * z) / 12;
+    }
+  }
+  return { total, moment };
+}
+
+/** The patches less what another roof covers, still convex, so the pressure stays affine on each. */
+function uncovered(parts: readonly Vec2[][], covered: LoadedRegion["covered"]): readonly Vec2[][] {
+  return (covered ?? []).flatMap((ring) => areaConvexPieces(ring)).reduce<readonly Vec2[][]>((left, cover) => left.flatMap((part) => {
+    const way = Math.sign(signedPolygonArea(cover));
+    const out: Vec2[][] = [];
+    let rest = part;
+    for (const [k, a] of cover.entries()) {
+      const b = cover[(k + 1) % cover.length] ?? a;
+      const within = (p: Vec2) => way * ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x));
+      out.push(clipConvexHalfPlane(rest, (p) => -within(p)));
+      rest = clipConvexHalfPlane(rest, within);
+    }
+    return out.filter((piece) => piece.length >= 3 && Math.abs(signedPolygonArea(piece)) > 1e-9);
+  }), parts);
+}
 
 /**
  * Puts a load on the members under it, and says how much of it, in lb, found none.
@@ -107,32 +155,52 @@ export function placeOnMembers(load: CfsPlacedLoad, regions: readonly LoadedRegi
     const { area, taper } = load;
     const run = taper ? { x: taper.to.x - taper.from.x, y: taper.to.y - taper.from.y } : null;
     const partAt = (p: Vec2): number => (!taper || !run ? 1 : 1 + (taper.fraction - 1) * Math.max(0, Math.min(1, ((p.x - taper.from.x) * run.x + (p.y - taper.from.y) * run.y) / (run.x ** 2 + run.y ** 2))));
-    /** Loaded width of a member's own deck at one place, each length of it times how much of the load is there. */
-    const width = (r: LoadedRegion, l: LoadedLine, t: number, reach = t): number => {
-      const [lo, hi] = [l.at - r.side(l, t, -1), l.at + r.side(l, t, 1)];
-      return open(area, r, reach).reduce((sum, [x0, x1]) => {
-        const [a, b] = [Math.max(lo, x0), Math.min(hi, x1)];
-        // Thirds, so a load that stops falling part of the way over is still read closely.
-        return b - a < 0.01 ? sum : sum + [1, 3, 5].reduce((s, n) => { const x = a + ((b - a) * n) / 6; return s + (partAt({ x: r.c.x * x + r.d.x * reach, y: r.c.y * x + r.d.y * reach }) * (b - a)) / 3; }, 0);
-      }, 0);
+    const parts = patches(area, taper);
+    // Clip the actual pressure patches to each tributary strip. An average at one sample
+    // can lose an entire drift shorter than the spacing between samples.
+    const portion = (r: LoadedRegion, open: readonly Vec2[][], l: LoadedLine, from: number, to: number, t = (from + to) / 2) => {
+      const lo = l.at - r.side(l, t, -1), hi = l.at + r.side(l, t, 1);
+      let total = 0, moment = 0;
+      for (const piece of open) {
+        const cross = clipConvexHalfPlane(clipConvexHalfPlane(piece, (p) => dot(p, r.c) - lo), (p) => hi - dot(p, r.c));
+        const strip = clipConvexHalfPlane(clipConvexHalfPlane(cross, (p) => dot(p, r.d) - from), (p) => to - dot(p, r.d));
+        const v = integrate(strip, partAt, r.d);
+        total += v.total;
+        moment += v.moment;
+      }
+      return { total, moment };
     };
     for (const r of regions) {
-      const marks = [...area, ...r.outline, ...(r.covered ?? []).flat()].map((p) => dot(p, r.d));
+      const open = uncovered(parts, r.covered);
+      const marks = [...open.flat(), ...r.outline].map((p) => dot(p, r.d));
       for (const l of r.lines) {
-        const cuts = [...new Set([l.t0, l.t1, ...marks.filter((t) => t > l.t0 + 1 && t < l.t1 - 1)])].sort((a, b) => a - b);
+        const cuts = [...new Set([l.t0, l.t1, ...marks.filter((t) => t > l.t0 && t < l.t1)])].sort((a, b) => a - b);
         for (const [i, t1] of cuts.slice(1).entries()) {
           const t0 = cuts[i] ?? t1;
           const n = Math.max(1, Math.ceil((t1 - t0) / PIECE));
           for (let k = 0; k < n; k++) {
             const [from, to] = [t0 + ((t1 - t0) * k) / n, t0 + ((t1 - t0) * (k + 1)) / n];
-            const w = width(r, l, (from + to) / 2);
-            if (w < 0.01) continue;
+            const { total, moment } = portion(r, open, l, from, to);
+            if (total <= 1e-9) continue;
+            placed += both * total / FT ** 2;
+            // Two uniform strips preserve both force and the centre of pressure. Very short
+            // strips go on as their resultant so snapping to the solver stations loses no load.
+            const centre = Math.max(from, Math.min(to, moment / total));
+            const half = (to - from) / 2;
+            const right = (centre - from) / half - 0.5;
+            if (half < 3 || right < 0 || right > 1) {
+              share(l.key).points.push({ atMm: centre - l.t0, lb: times(four, total / FT ** 2) });
+              continue;
+            }
             const strips = share(l.key).strips;
-            const last = strips[strips.length - 1];
-            const plf = times(four, w / FT);
-            if (last && Math.abs(last.to - (from - l.t0)) < 0.01 && last.plf.every((v, j) => Math.abs(v - (plf[j] ?? 0)) < 1e-6)) strips[strips.length - 1] = { ...last, to: to - l.t0 };
-            else strips.push({ from: from - l.t0, to: to - l.t0, plf });
-            placed += (both * w * (to - from)) / FT ** 2;
+            for (const [offset, ratio] of [[0, 1 - right], [half, right]] as const) {
+              if (!ratio) continue;
+              const a = from + offset - l.t0, b = a + half;
+              const last = strips[strips.length - 1];
+              const plf = times(four, total * ratio / half / FT);
+              if (last && Math.abs(last.to - a) < 1e-6 && last.plf.every((v, j) => Math.abs(v - (plf[j] ?? 0)) < 1e-6)) strips[strips.length - 1] = { ...last, to: b };
+              else strips.push({ from: a, to: b, plf });
+            }
           }
         }
         // Deck past a member's end that is still its own: over a header, a rim or half a ridge.
@@ -143,16 +211,17 @@ export function placeOnMembers(load: CfsPlacedLoad, regions: readonly LoadedRegi
           // Between two members end to end, half each.
           const met = r.lines.some((o) => o !== l && Math.abs(o.at - l.at) < 5 && Math.abs((way > 0 ? o.t0 : o.t1) - end) < REACH);
           const reach = met ? gap / 2 : gap;
-          const w = width(r, l, end - way * 2, end + (way * reach) / 2);
-          if (w < 0.01) continue;
-          const lb = (w * reach) / FT ** 2;
+          const far = end + way * reach;
+          const lb = portion(r, open, l, Math.min(end, far), Math.max(end, far), end - way * 2).total / FT ** 2;
+          if (!lb) continue;
           share(l.key).points.push({ atMm: end - l.t0, lb: times(four, lb) });
           placed += both * lb;
         }
       }
     }
-    // What the whole of it weighs, by the same reading: square pieces of its own box.
-    return { on, placedLb: placed, missedLb: Math.max(0, both * weigh(area, partAt) - placed) };
+    // Weigh the complete footprint independently, including portions outside every region.
+    const weight = both * parts.reduce((sum, piece) => sum + integrate(piece, partAt).total, 0) / FT ** 2;
+    return { on, placedLb: placed, missedLb: Math.max(0, weight - placed) };
   }
 
   /** A little of a line, or a point, to the members either side. False when no deck is there. */
@@ -163,7 +232,7 @@ export function placeOnMembers(load: CfsPlacedLoad, regions: readonly LoadedRegi
       const near = r.lines.map((l) => ({ l, off: l.at - x, past: Math.max(0, l.t0 - t, t - l.t1) })).filter((n) => n.past < REACH);
       const left = near.filter((n) => n.off <= 0.5).sort((a, b) => b.off - a.off || a.past - b.past)[0];
       const right = near.filter((n) => n.off > 0.5).sort((a, b) => a.off - b.off || a.past - b.past)[0];
-      const give = (n: NonNullable<typeof left>, f: number) => { if (f > 1e-9) put(n.l, Math.max(n.l.t0, Math.min(n.l.t1, t)) - n.l.t0, times(amountOf, f), spread); };
+      const give = (n: NonNullable<typeof left>, f: number) => { if (Math.abs(f) > 1e-9) put(n.l, Math.max(n.l.t0, Math.min(n.l.t1, t)) - n.l.t0, times(amountOf, f), spread); };
       if (left && right) {
         if (left.off > -0.5) give(left, 1);
         else { const gap = right.off - left.off; give(left, right.off / gap); give(right, -left.off / gap); }
@@ -173,7 +242,10 @@ export function placeOnMembers(load: CfsPlacedLoad, regions: readonly LoadedRegi
       if (!last) continue;
       // Past the last member the deck levers on it from the one before.
       const before = near.filter((n) => Math.abs(n.l.at - last.l.at) > 1).sort((a, b) => Math.abs(a.l.at - last.l.at) - Math.abs(b.l.at - last.l.at))[0];
-      give(last, 1 + (before ? Math.abs(last.off) / Math.abs(before.l.at - last.l.at) : 0));
+      // The extra reaction on the outside member needs the opposite reaction one span in.
+      const lever = before ? Math.abs(last.off) / Math.abs(before.l.at - last.l.at) : 0;
+      give(last, 1 + lever);
+      if (before) give(before, -lever);
       return true;
     }
     return false;
@@ -183,7 +255,8 @@ export function placeOnMembers(load: CfsPlacedLoad, regions: readonly LoadedRegi
     if (!spread) { share(l.key).points.push({ atMm, lb }); return; }
     const own = pieces.get(l.key) ?? new Map<number, { at: number; lb: Four; lo: number; hi: number }>();
     pieces.set(l.key, own);
-    const bin = Math.floor(atMm / PIECE);
+    // Keep opposite signs separate so their resultant retains the moment even when their sum is zero.
+    const bin = 2 * Math.floor(atMm / PIECE) + (lb[0] + lb[1] < 0 ? 1 : 0);
     const had = own.get(bin);
     const sum = (a: Four, b: Four): Four => [a[0] + b[0], a[1] + b[1], a[2] + b[2], a[3] + b[3]];
     const weight = (v: Four) => v[0] + v[1] + v[2] + v[3];
@@ -202,20 +275,4 @@ export function placeOnMembers(load: CfsPlacedLoad, regions: readonly LoadedRegi
   // A line along a member is many small loads: they are gathered a foot at a time, each at its own middle.
   for (const [key, own] of pieces) for (const p of own.values()) share(key).points.push({ atMm: p.at, lb: p.lb });
   return { on, placedLb: placed, missedLb: Math.max(0, (both * L) / FT - placed) };
-}
-
-/** The area of a ring in square feet, each part times how much of the load is on it. */
-function weigh(ring: readonly Vec2[], part: (p: Vec2) => number): number {
-  const [d, c] = [{ x: 0, y: 1 }, { x: 1, y: 0 }];
-  const ys = [...new Set(ring.map((p) => p.y))].sort((a, b) => a - b);
-  let sum = 0;
-  ys.slice(1).forEach((y1, i) => {
-    const y0 = ys[i] ?? y1;
-    const n = Math.max(1, Math.ceil((y1 - y0) / 50));
-    for (let k = 0; k < n; k++) {
-      const y = y0 + ((y1 - y0) * (k + 0.5)) / n;
-      for (const [x0, x1] of chords(ring, d, c, y)) for (const m of [1, 3, 5, 7, 9]) sum += (part({ x: x0 + ((x1 - x0) * m) / 10, y }) * (x1 - x0) * (y1 - y0)) / 5 / n;
-    }
-  });
-  return sum / FT ** 2;
 }
