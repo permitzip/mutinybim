@@ -21,7 +21,7 @@ export function LeafSizeField({ which, model, el, submit, blocked }: { readonly 
   const source = elementValueSource(model.elements, el, key)
   const sizes = doorLeafSizes(el, model.elements)
   const drawn = sizes[which]
-  const shown = feetInches(drawn, units)
+  const shown = feetInches(drawn, units, 8)
   const [draft, setDraft] = useState(shown)
   const [error, setError] = useState<string | null>(null)
   const unused = source.value !== undefined && source.value !== drawn

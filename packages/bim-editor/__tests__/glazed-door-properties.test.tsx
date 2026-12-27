@@ -96,6 +96,16 @@ it('sets, refuses and resets a bottom rail height, and hides it on a solid leaf'
   expect(screen.queryByLabelText('Bottom rail')).toBeNull()
 })
 
+it('shows a stile typed in eighths of an inch as it was typed', () => {
+  const { m, ui, panel } = glazedDoor()
+  const box = () => screen.getByLabelText('Stile width')
+  fireEvent.change(box(), { target: { value: '2.125"' } })
+  fireEvent.keyDown(box(), { key: 'Enter' })
+  ui.rerender(panel())
+  expect((m.head.elements.d as { values?: Record<string, unknown> }).values?.['architecture.door_stile_mm']).toBe(54)
+  expect(box()).toHaveValue(`0'-2.125"`)
+})
+
 it('sets, refuses and resets a stile width beside its bottom rail', () => {
   const stile = 'architecture.door_stile_mm'
   const { m, ui, panel } = glazedDoor()
