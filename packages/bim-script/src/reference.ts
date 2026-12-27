@@ -6988,6 +6988,31 @@ export interface BuildingCodeItem { readonly rule: string; readonly section: str
 /** One building-code rule as it ran: its section, whether a setting turned it off, and every limit in force. */
 export interface BuildingCodeRuleState { readonly id: string; readonly section: string; readonly enabled: boolean; readonly severity: "error" | "warning" | "info"; readonly parameters: readonly { readonly name: string; readonly value: number | string | boolean | readonly string[]; readonly default: number | string | boolean | readonly string[]; readonly unit?: string; readonly overridden: boolean }[]; }
 export interface BuildingCodeReport { readonly code: string; readonly summary: { readonly fail: number; readonly pass: number; readonly unverified: number }; readonly by_rule: Readonly<Record<string, { readonly fail: number; readonly pass: number; readonly unverified: number }>>; readonly rules: readonly BuildingCodeRuleState[]; readonly shown: number; readonly items: readonly BuildingCodeItem[]; readonly note: string; }
+/** starters: where a rule's value comes from. */
+export type StarterRuleSource = "firm" | "code" | "rule_of_thumb";
+/** starters: a field a starter traces, read back from the element as it is now. length (wall), height (wall, column, opening), thickness (wall), width (opening; column across), depth (column), use (space use id). */
+export type StarterField = "length" | "height" | "thickness" | "width" | "depth" | "use";
+/** starters: the value basis a traced value would carry (not stored until every peer reads value bases). */
+export interface StarterValueBasis { readonly maturity: string; readonly source?: { readonly kind: string; readonly ref?: string } }
+/** starters.rules: one rule. A length as a measure (units.ft(32)); other values as plain numbers or words. A code rule needs cite. */
+export interface StarterRuleSpec { readonly id: string; readonly value: Measure | number | string; readonly source: StarterRuleSource; readonly cite?: string; readonly label?: string; }
+/** starters.rules: the checked table (lengths in mm). */
+export interface StarterRules { readonly kind: "starter_rules"; readonly rules: readonly { readonly id: string; readonly value: number | string; readonly kind: "length" | "number" | "text"; readonly source: StarterRuleSource; readonly cite?: string; readonly label?: string }[]; }
+/** starters.begin: given values by rule id (or an id of the person's own). Leave an id out, or pass undefined, to use the rule; an empty text or a zero length is refused. */
+export interface StarterBeginSpec { readonly starter: string; readonly rules: StarterRules; readonly given?: Readonly<Record<string, Measure | number | string | undefined>>; }
+/** starters: one value the starter wrote. from is "given" or the rule id; text is the value in the model's units. */
+export interface StarterTraceLine { readonly elementId: string; readonly field: StarterField; readonly value: Measure | number | string; readonly text: string; readonly from: string; readonly key: string; readonly source: StarterRuleSource | "given"; readonly cite?: string; readonly basis: StarterValueBasis; }
+/** starters: one rule or given value and how many fields it set; overridden is the rule's own value where the person gave one. */
+export interface StarterRuleUse { readonly id: string; readonly from: "given" | "rule"; readonly source: StarterRuleSource | "given"; readonly cite?: string; readonly value: Measure | number | string; readonly text: string; readonly overridden?: Measure | number | string; readonly set: number; }
+export interface StarterFinish { readonly starter: string; readonly trace: readonly StarterTraceLine[]; readonly rules: readonly StarterRuleUse[]; }
+/** starters.begin: the running starter. value(id) gives the person's value if given, else the rule's; set records what it set; finish checks each value against the model and stamps each element. */
+export interface StarterSession { value(id: string): Measure | number | string; from(id: string): "given" | "rule"; set(elementId: string, field: StarterField, id: string): void; trace(): readonly StarterTraceLine[]; finish(): StarterFinish; }
+/** starters.read: one traced field, written and now (null when unreadable). Lengths in mm. */
+export interface StarterTraceEntry { readonly starter: string; readonly elementId: string; readonly elementKind: string; readonly field: StarterField; readonly from: string; readonly key: string; readonly source: StarterRuleSource | "given"; readonly cite?: string; readonly written: number | string; readonly now: number | string | null; readonly status: "as_written" | "changed" | "unreadable"; readonly basis: StarterValueBasis; }
+/** starters.read: one rule or given value, what it set and how many of those values the model still holds. */
+export interface StarterTraceRow { readonly starter: string; readonly key: string; readonly from: "given" | "rule"; readonly source: StarterRuleSource | "given"; readonly cite?: string; readonly value: number | string; readonly kind: "length" | "number" | "text"; readonly fields: readonly string[]; readonly set: number; readonly asWritten: number; readonly changed: number; readonly unreadable: number; readonly elementIds: readonly string[]; readonly basis: StarterValueBasis; }
+/** starters.read: the stamped traces; problems lists stamps that can't be read (never dropped). */
+export interface StarterRead { readonly entries: readonly StarterTraceEntry[]; readonly rows: readonly StarterTraceRow[]; readonly problems: readonly { readonly elementId: string; readonly problem: string }[]; readonly totals: { readonly elements: number; readonly fields: number; readonly asWritten: number; readonly changed: number; readonly unreadable: number }; }
 /** checks.fallHazards: the guard height and the drop are the person's to supply; no height is assumed. Lengths as units.in(42), units.ft(10). */
 export interface FallHazardsSpec { readonly guardHeight: Measure; readonly minDrop: Measure; readonly levels?: readonly string[]; readonly ids?: readonly string[]; readonly nearEquipment?: Measure; readonly minOpening?: Measure; readonly reach?: Measure; readonly band?: Measure; readonly maxGap?: Measure; readonly maxItems?: number; }
 /** A part, or another opening of the same surface, near an unguarded run. */
@@ -9146,6 +9171,24 @@ export interface TitleBlockDefinitionSpec {
   readonly slots: readonly (TitleBlockGraphicSlotSpec | Record<string, unknown>)[];
 }
 export type TitleBlockDefinitionRef = Record<string, unknown>;
+/** What is in one outlet, device or junction box, for electrical.boxFill. Give 0 or an empty list for a part that isn't there. */
+export interface BoxFillSpec {
+  readonly box?: string;
+  /** The volume of this one space, as marked on the box or listed for a standard one. */
+  readonly boxVolume?: Measure;
+  readonly volumeSource?: string;
+  /** Insulated conductors that enter, end in or pass through. longLoop marks an uncut loop at least twice the free length 300.14 asks for. */
+  readonly conductors?: readonly { readonly size: string; readonly count: number; readonly longLoop?: boolean }[];
+  /** One for each yoke or strap, with the largest conductor connected to it. */
+  readonly devices?: readonly { readonly label: string; readonly largestConductor?: string; readonly gangs: number }[];
+  readonly internalClamps?: number;
+  readonly luminaireStuds?: number;
+  readonly luminaireHickeys?: number;
+  readonly equipmentGrounds?: readonly { readonly size: string; readonly count: number }[];
+  readonly terminalBlocks?: readonly { readonly label: string; readonly largestConductor?: string }[];
+  /** Left out, the project's recorded electrical code decides. */
+  readonly necEdition?: "2020" | "2023";
+}
 /** Defaults: id disc-<equipment id>, mark SD-<equipment mark>, a non-fused NEMA 3R/1 switch for ratingA (30 A), 900 mm to the side of the equipment at its height. */
 export interface InsertDisconnectSpec {
   readonly disconnectId?: string; readonly mark?: string; readonly typeId?: string; readonly fused?: boolean;
@@ -12414,6 +12457,8 @@ export interface FindingTraceDecision {
   readonly lineageId: string; readonly inherited: boolean; readonly sourceVersion: string;
 }
 export interface FindingTraceEntry {
+  /** When linked files reuse a GlobalId, all clashes sharing this decision id, in check order. */
+  readonly linkedOccurrences?: readonly { readonly linked: readonly { readonly modelId: string; readonly globalId: string }[]; readonly words: string }[];
   readonly findingId: string; readonly sourceKind: string; readonly rule: string | null;
   readonly severity: "blocking" | "warning" | "info" | null; readonly words: string | null; readonly subjects: readonly string[];
   /** True: reported on this run. False: its source was read and didn't report it. Null: its source wasn't read. */
@@ -13579,7 +13624,9 @@ export interface ViewAtmosphere {
   readonly hdriMode?: ViewHdriMode; readonly hdriUri?: string | null;
   readonly hdriIntensity?: number; readonly hdriRotationDeg?: number; readonly hdriAsBackground?: boolean;
   readonly exposureOffset?: number;
-  readonly emitterDimmer?: number; readonly emitterColorTempK?: number | null;
+  readonly emitterDimmer?: number;
+  /** The color of every lamp, 1800 to 12,000 K. In a realistic room eyes get used to 2500 to 8000 K: warm or cool, not orange or blue. Outside that range the color stays strong. */
+  readonly emitterColorTempK?: number | null;
   readonly interiorSpotShadows?: boolean;
   readonly siteContext?: ViewSiteContextVisibility;
   /** How much daylight, sky and fill light is taken away, 0 to 1. Lamps and the flashlight stay. */
