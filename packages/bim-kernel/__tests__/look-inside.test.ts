@@ -134,6 +134,18 @@ describe("lookInside", () => {
     expect(seen?.steps).toMatchObject([{ layer: false, materialId: null }]);
   });
 
+  it.each<[number, boolean]>([[1200, false], [2150, true], [2250, true]])("clips a diagonal pipe crossing the wall at x=%i to the actual window depth", (crossingX, included) => {
+    const m = start();
+    wall(m, 120);
+    m.ok({
+      type: "route_run", idPrefix: "p", levelId: "L1", domain: "pipe",
+      size: { shape: "pipe", nominalMm: 25, material: "copper" }, elevationMm: 1500,
+      system: { id: "sys", kind: "domestic_cold_water", name: "Water" },
+      points: [500, 3500].map((x) => ({ x, y: x - crossingX })),
+    });
+    expect(lookInside(m.head, AIM)?.inside).toEqual(included ? ["p-s1"] : []);
+  });
+
   it("leaves out a pipe that passes beside the window, and one behind the wall's far face", () => {
     const m = start();
     wall(m, 120);

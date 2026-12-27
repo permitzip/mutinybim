@@ -1,7 +1,7 @@
 import { elementViewCategory } from "../categories/element";
 import type { BimElement, ModelState } from "../types";
 import type { Point3 } from "../view3d";
-import { bodyPieces, bodySpans, entryNormal, type LineBody } from "./body-line";
+import { bodyMeetsCylinder, bodySpans, entryNormal, type LineBody } from "./body-line";
 import { bodiesNear, crossedAlong, lineEnds, THROUGH_REACH_MM, type CrossedElement, type LayersMissing, type ThroughLine } from "./through-model";
 
 /**
@@ -90,7 +90,7 @@ const unit = (p: Point3): Point3 => {
 
 /** Two directions square to `axis` and each other. The first is level, so an upright window's frame stands straight. */
 export function windowFrame(axis: Point3): { readonly u: Point3; readonly v: Point3 } {
-  const u = unit(Math.abs(axis.z) > 0.999 ? { x: 1, y: 0, z: 0 } : { x: -axis.y, y: axis.x, z: 0 });
+  const u = unit(axis.x === 0 && axis.y === 0 ? { x: 1, y: 0, z: 0 } : { x: -axis.y, y: axis.x, z: 0 });
   return { u, v: cross(axis, u) };
 }
 
@@ -110,32 +110,6 @@ function covers(body: LineBody, at: Point3, axis: Point3, radiusMm: number, dept
     if (bodySpans(body, rim, plus(rim, axis, reach)).some((span) => Math.abs(span.from * reach - 2 * UNEVEN_MM) <= UNEVEN_MM)) under++;
   }
   return 2 * under >= RIM;
-}
-
-/** Whether any piece of the body stands in the window between two depths. Long pieces are read by their own width, so one that passes beside it doesn't count. */
-function standsIn(body: LineBody, at: Point3, axis: Point3, radiusMm: number, fromMm: number, toMm: number): boolean {
-  const { u, v } = windowFrame(axis);
-  const ways = [u, v, axis] as const;
-  const low = [0, 0, 0], high = [0, 0, 0];
-  const meets = (corners: readonly Point3[]): boolean => {
-    low.fill(Infinity);
-    high.fill(-Infinity);
-    for (const p of corners) {
-      for (let k = 0; k < 3; k++) {
-        const d = ways[k as 0 | 1 | 2];
-        const along = (p.x - at.x) * d.x + (p.y - at.y) * d.y + (p.z - at.z) * d.z;
-        if (along < (low[k] ?? 0)) low[k] = along;
-        if (along > (high[k] ?? 0)) high[k] = along;
-      }
-    }
-    const [lu = 0, lv = 0, ld = 0] = low, [hu = 0, hv = 0, hd = 0] = high;
-    return hd > fromMm + 1 && ld < toMm - 1 && Math.hypot(Math.max(lu, -hu, 0), Math.max(lv, -hv, 0)) < radiusMm;
-  };
-  // Its box first: most of what stands near doesn't reach the window, and an elbow has hundreds of pieces.
-  const { min, max } = body;
-  if (!meets([min.x, max.x].flatMap((x) => [min.y, max.y].flatMap((y) => [min.z, max.z].map((z) => ({ x, y, z })))))) return false;
-  for (const corners of bodyPieces(body)) if (meets(corners)) return true;
-  return false;
 }
 
 /** One body's layers as steps, or the body itself when its layers aren't placed. */
@@ -199,10 +173,11 @@ export function lookInside(model: ModelState, look: LookInside): InsideWindow | 
   const beyond = straight.find((one) => !ids.has(one.elementId) && one.fromMm >= depth);
   const through = depth < LOOK_INSIDE_DEPTH_MM && (Math.abs(axis.z) > FLAT || (beyond !== undefined && beyond.fromMm - depth <= CAVITY_MM));
 
+  const frame = windowFrame(axis);
   const inside: string[] = [];
   const members: string[] = [];
   for (const { el, body } of all) {
-    if (ids.has(el.id) || !standsIn(body, at, axis, radiusMm, 0, depth)) continue;
+    if (ids.has(el.id) || !bodyMeetsCylinder(body, at, axis, frame, radiusMm, 0, depth)) continue;
     inside.push(el.id);
     if (elementViewCategory(model.elements, el) === "structure") members.push(el.id);
   }

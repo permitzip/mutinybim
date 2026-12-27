@@ -8019,6 +8019,7 @@ export interface ScriptExportRequest {
     | { readonly kind: "sheets"; readonly sheetIds: readonly string[] };
   readonly label: string;
   readonly fileName?: string;
+  readonly recordEvidenceIds?: readonly string[];
   readonly detail?: "fine" | "medium" | "coarse";
   readonly centerAtOrigin?: boolean;
   readonly unit?: "m" | "mm" | "in" | "ft";
@@ -8057,6 +8058,7 @@ export interface ExportModelSpec {
   readonly centerAtOrigin?: boolean;
   readonly unit?: "m" | "mm" | "in" | "ft";
   readonly upAxis?: "y" | "z";
+  readonly recordEvidenceIds?: readonly string[];
   readonly version?: "AC1015" | "AC1018" | "AC1024" | "AC1032";
   readonly mode?: "3d" | "2d";
   /** Package a DWG or DXF sheet or view with its embedded pictures and PDF pages. Defaults to R2018. Extract together before opening. */
@@ -10876,7 +10878,8 @@ export type CivilFeatureLineRole =
   | "diversion_dike" | "swept_path" | "fire_lane" | "parking_striping" | "site_fence";
 export interface CivilImportLandXmlSpec {
   readonly landXml: string; readonly level?: string;
-  readonly roles?: Readonly<Record<string, "existing" | "proposed" | "unassigned">>;
+  /** A surface's role by its name. Leave one out and its role is read from its name. */
+  readonly roles?: Readonly<Record<string, "existing" | "proposed">>;
 }
 export interface CivilFeatureLineVertexSpec {
   readonly x: Measure | number; readonly y: Measure | number;

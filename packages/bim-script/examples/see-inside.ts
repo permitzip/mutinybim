@@ -3,7 +3,7 @@
  * What is inside this wall here? Two partitions with the same layers, one with
  * its 2x6 framing and a pipe modeled and one without, and the answer for each.
  *
- * building.lookInside gives what a person sees holding 2 in a walk: the layers
+ * building.lookInside gives what a person sees holding 3 in a walk: the layers
  * with their thicknesses, what stands in the round window, and what is under
  * its middle. It says only what the model holds. An empty `members` means no
  * framing is modeled there, not that the wall has none, and the words say so.

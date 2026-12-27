@@ -1,9 +1,10 @@
 /** @jest-environment node */
 // `building.lookInside` on Showcase G-461's walls and in its own example, whose framing is the wood framing add-on's: what the sheet says is what a script reads.
 import { SHOWCASE_INSIDE } from "@permitzip/bim-first-party/seed";
-import { elementValues, insideWords, lookInside, playCopy } from "@permitzip/bim-kernel";
+import { WALK_INSIDE_KEY, elementValues, insideWords, lookInside, playCopy } from "@permitzip/bim-kernel";
 import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
 import { withShowcaseFixture } from "../../bim-first-party/testing/showcase";
+import { KIT_ENTRIES } from "../src/reference-entries";
 import example from "../examples/see-inside";
 import { building, defineScript, runScript, searchReference, sliceModel, units, type LookInsideResult, type LookInsideSpec } from "../src";
 
@@ -23,6 +24,13 @@ async function look(spec: LookInsideSpec, reads: { all: true } | { kinds: string
 }
 const here = { along: mm(studX), height: mm(windowZ) };
 const LAYERS = [{ name: expect.stringMatching(/gypsum/i), size: '5/8"' }, { name: expect.stringMatching(/batt/i), size: '5 1/2"' }, { name: expect.stringMatching(/gypsum/i), size: '5/8"' }];
+
+it("names the actual walk control in both the lookup and its runnable example", () => {
+  const entry = KIT_ENTRIES.find((e) => e.name === "building.lookInside");
+  const instruction = `holding ${WALK_INSIDE_KEY.label} in a walk`;
+  expect(entry?.summary).toContain(instruction);
+  expect(entry?.example).toContain(instruction);
+});
 
 it.each(["what is inside this wall here", "is there a stud here", "see inside"])("is found for %s", (query) => {
   expect(searchReference(query, 4).map((hit) => hit.name)).toEqual(expect.arrayContaining([expect.stringMatching(/lookInside|see-inside/)]));

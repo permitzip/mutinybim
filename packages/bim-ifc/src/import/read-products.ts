@@ -259,7 +259,7 @@ function dimensionsOf(file: StepFile, u: ReadEntity | undefined, depth = 0): Dim
     return measure ? dimensionsOf(file, file.entities.get(refs(measure.args[1])[0] ?? -1), depth + 1) : null;
   }
   if (u.type === "IFCDERIVEDUNIT") {
-    const out = [0, 0, 0, 0, 0, 0, 0];
+    const out: { -readonly [K in keyof Dimensions]: Dimensions[K] } = [0, 0, 0, 0, 0, 0, 0];
     for (const id of refs(u.args[0])) {
       const element = file.entities.get(id);
       const base = dimensionsOf(file, file.entities.get(refs(element?.args[0])[0] ?? -1), depth + 1);
@@ -267,7 +267,7 @@ function dimensionsOf(file: StepFile, u: ReadEntity | undefined, depth = 0): Dim
       if (base === null || typeof exponent !== "number") return null;
       base.forEach((power, i) => { out[i]! += power * exponent; });
     }
-    return out as unknown as Dimensions;
+    return out;
   }
   return null;
 }

@@ -2,9 +2,10 @@ import { asCeiling } from "../ceilings/read";
 import { ceilingBody } from "../drawing/layer-bodies";
 import { elementSolid, type Piece } from "../drawing/solids";
 import { levelOf } from "../fields/providers/level-room";
-import { segmentSpansInOutline } from "../geometry";
+import { convexHullCcw, distanceToOutline, pointInOutline, segmentSpansInOutline } from "../geometry";
 import { viewFloorMm } from "../levels";
 import { phaseStandingOf } from "../organization/standing";
+import { areaConvexPieces, isConvexRing } from "../placement/area-pieces";
 import { slabTop } from "../placement/slab-top";
 import type { RunPoint } from "../routing/types";
 import { rayIntersectsAabb } from "../spatial-occlusion";
@@ -468,11 +469,65 @@ export function longPieceAcross(body: LineBody, p: Point3): readonly [number, nu
   return null;
 }
 
-/** The corners of each of the body's pieces: a prism's, or a triangle's. */
-export function* bodyPieces(body: LineBody): Generator<readonly Point3[], void> {
-  for (const pr of body.prisms) yield pr.outline.flatMap((q) => [pr.bottom, pr.top].map((face) => ({ x: q.x, y: q.y, z: planeZ(face, q.x, q.y) })));
+/** Convex pieces only. Prism corners come in bottom/top pairs around the rim. */
+function* bodyPieces(body: LineBody): Generator<readonly Point3[], void> {
+  for (const pr of body.prisms) {
+    const parts = !pr.holes.length && isConvexRing(pr.outline) ? [pr.outline] : areaConvexPieces(pr.outline, pr.holes);
+    for (const ring of parts) yield ring.flatMap((q) => [pr.bottom, pr.top].map((face) => ({ x: q.x, y: q.y, z: planeZ(face, q.x, q.y) })));
+  }
   const t = body.tris;
   for (let i = 0; i + 8 < t.length; i += 9) yield [0, 3, 6].map((k) => ({ x: t[i + k] ?? 0, y: t[i + k + 1] ?? 0, z: t[i + k + 2] ?? 0 }));
+}
+
+/** A finite cylinder in world coordinates. The bounds can meet the disc and
+ * the depth range at different points, so they only reject candidates. */
+export function bodyMeetsCylinder(body: LineBody, at: Point3, axis: Point3, frame: { readonly u: Point3; readonly v: Point3 }, radiusMm: number, fromMm: number, toMm: number): boolean {
+  const { u, v } = frame;
+  const ways = [u, v, axis] as const;
+  const low = [0, 0, 0], high = [0, 0, 0];
+  const meets = (corners: readonly Point3[]): boolean => {
+    low.fill(Infinity);
+    high.fill(-Infinity);
+    for (const p of corners) {
+      for (let k = 0; k < 3; k++) {
+        const d = ways[k as 0 | 1 | 2];
+        const along = (p.x - at.x) * d.x + (p.y - at.y) * d.y + (p.z - at.z) * d.z;
+        if (along < (low[k] ?? 0)) low[k] = along;
+        if (along > (high[k] ?? 0)) high[k] = along;
+      }
+    }
+    const [lu = 0, lv = 0, ld = 0] = low, [hu = 0, hv = 0, hd = 0] = high;
+    return hd > fromMm + 1 && ld < toMm - 1 && Math.hypot(Math.max(lu, -hu, 0), Math.max(lv, -hv, 0)) < radiusMm;
+  };
+  // Its box first: most of what stands near doesn't reach the window, and an elbow has hundreds of pieces.
+  const { min, max } = body;
+  if (!meets([min.x, max.x].flatMap((x) => [min.y, max.y].flatMap((y) => [min.z, max.z].map((z) => ({ x, y, z })))))) return false;
+  const center = { x: 0, y: 0 };
+  const along = (p: Point3, d: Point3) => (p.x - at.x) * d.x + (p.y - at.y) * d.y + (p.z - at.z) * d.z;
+  for (const corners of bodyPieces(body)) {
+    if (!meets(corners)) continue;
+    // Clip to the two end planes before projecting. For a convex solid every
+    // new vertex is where an original edge crosses one of these parallel planes.
+    const local = corners.map((p) => ({ x: along(p, u), y: along(p, v), z: along(p, axis) }));
+    const points: Vec2[] = local.filter((p) => p.z >= fromMm && p.z <= toMm);
+    const edge = (a: Point3, b: Point3) => {
+      for (const z of [fromMm, toMm]) {
+        if ((a.z < z) === (b.z < z)) continue;
+        const t = (z - a.z) / (b.z - a.z);
+        points.push({ x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) });
+      }
+    };
+    const triangle = local.length === 3;
+    for (const [i, a] of local.entries()) {
+      const next = local[(i + (triangle ? 1 : 2)) % local.length];
+      if (next) edge(a, next);
+      const top = local[i + 1];
+      if (!triangle && i % 2 === 0 && top) edge(a, top);
+    }
+    const outline = convexHullCcw(points);
+    if (pointInOutline(center, outline) || distanceToOutline(center, outline) < radiusMm) return true;
+  }
+  return false;
 }
 
 /** First parameter on (0, 1) where segment a→b meets the body, `tolMm` inside its flat faces, or null. */
