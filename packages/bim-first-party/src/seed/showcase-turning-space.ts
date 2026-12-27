@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { spaceOutlines, turningSpace, type Command, type ModelState, type TurningSpace } from "@permitzip/bim-kernel";
+import { polygonBounds, spaceOutlines, turningSpace, type Command, type ModelState, type TurningSpace } from "@permitzip/bim-kernel";
 
 /**
  * A-1099, second plan: the largest clear circle in two Level 2 rooms, against a sample diameter. The circles and the
@@ -29,13 +29,12 @@ export function showcaseTurningSpace(model: ModelState): Command[] {
     const space = model.elements[id];
     return space?.kind === "space" ? spaceOutlines(model.elements, space).flat() : [];
   });
-  if (found.length === 0 || outlines.length === 0) return [];
-  const xs = outlines.map((p) => p.x);
-  const ys = outlines.map((p) => p.y);
+  const bounds = polygonBounds(outlines);
+  if (found.length === 0 || !bounds) return [];
   return [
     {
       type: "create_view", viewId: TURNING_SPACE_PLAN, name: "Turning space", viewType: "floor_plan",
-      crop: { min: { x: Math.min(...xs) - 600, y: Math.min(...ys) - 600 }, max: { x: Math.max(...xs) + 600, y: Math.max(...ys) + 600 } },
+      crop: { min: { x: bounds.min.x - 600, y: bounds.min.y - 600 }, max: { x: bounds.max.x + 600, y: bounds.max.y + 600 } },
       props: { level: "Level 2", discipline: "architecture", scale: 128, showReferenceDisciplines: [], hiddenCategories: ["grids", "run_labels", "part_marks", "opening_tags"], showClearanceLabels: false },
     },
     ...found.flatMap((r): Command[] => r.centre ? [{

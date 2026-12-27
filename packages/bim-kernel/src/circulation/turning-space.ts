@@ -5,6 +5,7 @@
  * drawings and the 3D view use. The search halves cells and drops one only when nothing in it can beat the best
  * circle found, so it ends with two proven bounds. It knows no code and no standard diameter.
  */
+import { polygonBounds } from "../drawing/polygon-clip";
 import { areaRingsProblem } from "../placement/area-holes";
 import { pointInOutline, pointSegmentDistanceMm } from "../geometry";
 import { spaceOutlines } from "../spaces/space-geometry";
@@ -26,23 +27,22 @@ export interface ClearCircle {
 }
 
 const sidesOf = (ring: readonly Vec2[]): (readonly [Vec2, Vec2])[] => ring.map((a, i) => [a, ring[(i + 1) % ring.length] ?? a] as const);
-const edgeDistance = (p: Vec2, ring: readonly Vec2[]): number => sidesOf(ring).reduce((d, [a, b]) => Math.min(d, pointSegmentDistanceMm(p, a, b)), Infinity);
-
 function boxOf(ring: readonly Vec2[]): { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number } {
-  const xs = ring.map((p) => p.x);
-  const ys = ring.map((p) => p.y);
-  return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+  const box = polygonBounds(ring);
+  return box ? { x0: box.min.x, y0: box.min.y, x1: box.max.x, y1: box.max.y } : { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
 }
 
 /** The largest circle inside a simple outline and clear of convex obstacles, to `toleranceMm` of radius. Null when the outline has no width. */
 export function largestClearCircle(outline: readonly Vec2[], obstacles: readonly PlanObstacle[], toleranceMm: number): ClearCircle | null {
   const room = boxOf(outline);
+  const edges = sidesOf(outline);
   const near = obstacles.map((o) => ({ outline: o.outline, box: boxOf(o.outline) }))
     .filter(({ box }) => box.x0 <= room.x1 && box.x1 >= room.x0 && box.y0 <= room.y1 && box.y1 >= room.y0);
   /** Clear radius at a point: 0 outside the room or in a body. It never changes by more than the distance moved. */
   const clearAt = (p: Vec2): number => {
     if (!pointInOutline(p, outline)) return 0;
-    let d = edgeDistance(p, outline);
+    let d = Infinity;
+    for (const [a, b] of edges) d = Math.min(d, pointSegmentDistanceMm(p, a, b));
     for (const n of near) {
       const dx = Math.max(n.box.x0 - p.x, 0, p.x - n.box.x1);
       const dy = Math.max(n.box.y0 - p.y, 0, p.y - n.box.y1);
@@ -62,10 +62,14 @@ export function largestClearCircle(outline: readonly Vec2[], obstacles: readonly
   };
   const width = room.x1 - room.x0;
   const depth = room.y1 - room.y0;
-  const half = Math.min(width, depth) / 2;
-  if (!(half > 0)) return null;
+  const upper = Math.min(width, depth) / 2;
+  if (!(upper > 0) || !Number.isFinite(width) || !Number.isFinite(depth)) return null;
+  // A sliver must not allocate millions of starting cells before the budget
+  // check. Larger initial squares cover the same room, including its ends.
+  const half = Math.max(upper, Math.max(width, depth) / (MAX_CELLS - 1));
   // Try the room's middle first, so a plain rectangle is found exactly.
   cellAt(best.at, 0);
+  if (best.radiusMm >= upper) return { ...best, atMostMm: best.radiusMm };
   let cells: Cell[] = [];
   const nx = Math.ceil(width / (2 * half));
   const ny = Math.ceil(depth / (2 * half));
@@ -79,7 +83,7 @@ export function largestClearCircle(outline: readonly Vec2[], obstacles: readonly
       if (c.most > best.radiusMm + toleranceMm) open.push(c);
       else dropped = Math.max(dropped, c.most);
     }
-    if (seen > MAX_CELLS) return { ...best, atMostMm: open.reduce((m, c) => Math.max(m, c.most), Math.max(dropped, best.radiusMm)) };
+    if (seen + 4 * open.length > MAX_CELLS) return { ...best, atMostMm: Math.min(upper, open.reduce((m, c) => Math.max(m, c.most), Math.max(dropped, best.radiusMm))) };
     cells = open.flatMap((c) => {
       const h = c.half / 2;
       return [[-h, -h], [h, -h], [-h, h], [h, h]].map(([dx = 0, dy = 0]) => cellAt({ x: c.p.x + dx, y: c.p.y + dy }, h));

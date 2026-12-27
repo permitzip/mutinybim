@@ -30,6 +30,12 @@ const bounds = (r: TurningSpace, exact: number): void => {
 };
 
 describe("turning space", () => {
+  it("limits cells before covering a very narrow outline", () => {
+    const slit = [p(0, 0), p(1e8, 0), p(1e8, 10), p(0, 10)];
+    const c = largestClearCircle(slit, [], 0.5);
+    expect(c).toMatchObject({ radiusMm: 5, atMostMm: 5 });
+  });
+
   it("fills an empty rectangle between its long sides", () => {
     const r = look(room(RECT));
     expect(r).toMatchObject({ result: "fits", requiredMm: 1500, diameterMm: { found: 3000 }, unread: [], outerOnly: [] });
