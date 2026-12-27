@@ -1,5 +1,6 @@
 import { canonicalJson } from "../canonical";
 import { filterPrivateNotesFor } from "../graph/record-bedrock";
+import { isLiveElement } from "../store";
 import type { BimElement } from "../types";
 
 /**
@@ -69,7 +70,7 @@ const GROUP_OF: ReadonlyMap<string, CompareToBaseCategory> = new Map(
   (Object.entries(GROUPS) as [CompareToBaseCategory, readonly string[]][]).flatMap(([group, names]) => names.map((name): [string, CompareToBaseCategory] => [name, group])),
 );
 /** Bookkeeping and notes: never compared. */
-const SKIPPED = new Set(["id", "kind", "version", "authoredRev", "schemaVersion", "privateNote", "privateNotes", "privateNoteOrigin", "sourceNotice"]);
+const SKIPPED = new Set(["id", "kind", "version", "authoredRev", "schemaVersion", "privateNote", "privateNotes", "privateNoteOrigin", "sourceNotice", "deleted"]);
 
 /** The field groups that differ between two records of the same element, in `COMPARE_TO_BASE_CATEGORIES` order. */
 export function changedCategories(before: BimElement, after: BimElement): CompareToBaseCategory[] {
@@ -106,12 +107,17 @@ export function compareElementsToBase(
   const unchanged: string[] = [];
   const unresolved: { id: string; reason: CompareToBaseUnresolved }[] = [];
   const state = new Map<string, "changed" | "unchanged" | "unresolved">();
-  const read = (side: CompareToBaseSide, id: string) => (Object.hasOwn(side, id) ? side[id] : undefined);
+  const read = (side: CompareToBaseSide, id: string) => {
+    const record = Object.hasOwn(side, id) ? side[id] : undefined;
+    // A tombstone establishes absence only for the requested element.
+    if (record === undefined || (record !== null && record.id !== id)) return undefined;
+    return isLiveElement(record) ? record : null;
+  };
   for (const id of elementIds) {
     const a = read(base, id);
     const b = read(option, id);
     const unresolve = (reason: CompareToBaseUnresolved) => { unresolved.push({ id, reason }); state.set(id, "unresolved"); };
-    if (a === undefined || b === undefined || (a !== null && a.id !== id) || (b !== null && b.id !== id)) unresolve("unread");
+    if (a === undefined || b === undefined) unresolve("unread");
     else if (a === null && b === null) unresolve("absent_both");
     else if (a === null) { added.push(id); state.set(id, "changed"); }
     else if (b === null) { removed.push(id); state.set(id, "changed"); }
