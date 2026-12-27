@@ -473,6 +473,8 @@ function movementKeyFromCode(code: string): WalkKey | null {
 
 /** How much of a line of sight is tested at once. */
 const LOOK_STRETCH_M = 16;
+/** As far away as a walker can point at something. */
+export const POINT_REACH_M = 200;
 
 /**
  * First-person game-style architectural walkthrough controller.
@@ -686,6 +688,12 @@ export class GameWalkController {
     return undefined;
   }
 
+  /** The spot the walker's eyes look straight at, as far as pointing reaches. */
+  aimedAt(planes: readonly THREE.Plane[]): THREE.Vector3 | undefined {
+    const { camera } = this;
+    return camera ? this.firstHit(camera.getWorldDirection(new THREE.Vector3()), POINT_REACH_M, { near: camera.near, planes })?.point : undefined;
+  }
+
   /** Changes each time the collider index is built. */
   colliderBuild(): number {
     return this.spatialIndex.builds;
@@ -694,6 +702,8 @@ export class GameWalkController {
   /** Mark static collider geometry stale so the 2D spatial hash rebuilds lazily on the next step. */
   invalidateColliders(): void {
     this.collidersDirty = true;
+    // Pointing can rebuild the index before the next step checks a climber's hold.
+    this.holdChecked = false;
     this.groundSettled = false;
   }
 
@@ -1306,7 +1316,6 @@ export class GameWalkController {
     if (this.collidersDirty) {
       this.spatialIndex.rebuild(colliders);
       this.collidersDirty = false;
-      this.holdChecked = false;
     }
 
     if (this.modelChanged) this.keepClear(camera.position);
