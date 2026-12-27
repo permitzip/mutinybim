@@ -1,10 +1,11 @@
 /** @jest-environment node */
 // SPDX-License-Identifier: Apache-2.0
-/** Showcase S-535: R-1 comes down through the plates on the stud under each end, R-2 rests between two studs, and nothing is reported until something moves. */
+/** Showcase S-535: R-1 comes down through the plates on the stud under each end, R-2 rests between two studs that share its load, and nothing is reported until something moves. */
 import { buildSheetSceneFor, sceneToSvg, sheetProof, type ModelState } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { structuralLoadPath } from "@permitzip/bim-pack-structural";
+import { to } from "@permitzip/bim-units";
 import { createShowcaseDemoModel } from "../src/seed";
 import { RAFTER_PLATES_IDS, RAFTER_PLATES_SHEET } from "../src/seed/showcase-rafter-plates";
 
@@ -25,7 +26,18 @@ it("gives each rafter end to the stud the note names", () => {
     ["s535-rafter-1", "s535-stud-low-1", "s535-stud-high-1"],
     ["s535-rafter-2", null, null],
   ]);
-  expect(path.unsupportedBeamEnds.filter((u) => mine.has(u.beamId)).map((u) => [u.beamId, u.end])).toEqual([["s535-rafter-2", "start"], ["s535-rafter-2", "end"]]);
+  expect(path.unsupportedBeamEnds.filter((u) => mine.has(u.beamId))).toEqual([]);
+});
+
+it("shares each end of R-2 between its two studs, as the note says", () => {
+  const path = structuralLoadPath(model);
+  const lb = (rows: typeof path.columns | typeof path.footings, id: string) => Number(to(rows.find((r) => r.id === id)!.load.total, "lbf").toFixed(3));
+  const rafter = path.beams.find((b) => b.id === "s535-rafter-2")!;
+  for (const [wall, reaction] of [["low", rafter.startReaction], ["high", rafter.endReaction]] as const) {
+    expect([0, 1, 2, 3].map((x) => lb(path.columns, `s535-stud-${wall}-${x}`))).toEqual([0, 0, 80, 40]);
+    expect(Number(to(reaction.total, "lbf").toFixed(3))).toBe(120);
+    expect(lb(path.footings, `s535-ftg-${wall}`)).toBe(120);
+  }
 });
 
 it("reports nothing as drawn, and both ends of a rafter raised off the plates", () => {
@@ -55,6 +67,7 @@ it("names the plate and the stud where a stud is short, and the plate where one 
 
 it("prints S-535 with its marks and no layout finding", () => {
   const page = sceneToSvg(buildSheetSceneFor(model, RAFTER_PLATES_SHEET, { projectName: "Showcase" }));
-  for (const text of ["R-1", "R-2", "SL-2", "SH-2", "PL-2", "PH-2", "SECTION ALONG RAFTER R-1", "R-1 ON THE HIGH PLATES"]) expect(page).toContain(text);
+  for (const text of ["R-1", "R-2", "U-1", "SL-2", "SH-2", "PL-2", "PH-2", "SECTION ALONG RAFTER R-1", "R-1 ON THE HIGH PLATES"]) expect(page).toContain(text);
+  expect(page.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ")).toContain("ASSUMED TO WEIGH 240 LB");
   expect(sheetProof(model, RAFTER_PLATES_SHEET, { projectName: "Showcase" }).findings).toEqual([]);
 });

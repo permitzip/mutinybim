@@ -1,7 +1,22 @@
-import { organizationOf, phasesCoexist, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { organizationOf, phasesCoexist, phaseStatusAt, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { elementTypeValue } from "@permitzip/bim-pack/runtime";
 
 export const SEPARATION_GROUP_KEY = "struct.separation_group";
+/**
+ * A column that stops no further than this below a beam's underside, mm, was meant to carry it, and is named when it
+ * doesn't. One further down (the stud of a low wall under a truss brace) says nothing about the beam. No code sets it.
+ */
+export const NEAR_MISS_MM = 300;
+/**
+ * Members stacked under a beam end, plate on plate and plate on stud, touch when they are no further apart than this,
+ * mm. Stored sizes and heights are rounded (a 1 1/2 in. plate is 38.1 mm or 38), so contact is rarely exact. It is far
+ * less than the thinnest plate and measured afresh between each two members, so small gaps can't add up to a missing one.
+ */
+export const CONTACT_MM = 3;
+/** A plate lies flat and is no thicker than this, mm. */
+export const PLATE_THICKEST_MM = 4 * 25.4;
+/** How far to each side of an end a plate's support is looked for, mm: as far as the bearing rules look again after an edit. */
+export const PLATE_REACH_MM = 48 * 25.4;
 export type StructureModel = Pick<ModelState, "elements"> & Partial<Pick<ModelState, "connections">>;
 
 function groupOf(model: StructureModel, member: BimElement): string {
@@ -36,6 +51,18 @@ export function chainsCoexist(model: StructureModel, a: SupportChain, b: Support
   if (a === b) return true;
   if (a.group && b.group && a.group !== b.group) return false;
   return a.phases.every((p) => b.phases.every((q) => overlap(model, p, q)));
+}
+
+/**
+ * One test for each phase `root` stands in: which other chains stand then. A chain lists each distinct lifetime in it, so
+ * where none is longer than the root's nothing is built or taken away meanwhile, and one test answers for them all.
+ */
+export function momentsOf(model: StructureModel, root: SupportChain, chains: readonly SupportChain[]): readonly ((chain: SupportChain) => boolean)[] {
+  if (chains.every((c) => c.phases.length === root.phases.length)) return [() => true];
+  const org = organizationOf({ elements: model.elements, connections: model.connections ?? [] });
+  return org.phases
+    .map((_phase, i) => (chain: SupportChain) => chain.phases.every((el) => ["new", "existing", "temporary"].includes(phaseStatusAt(org, el, i))))
+    .filter((stands) => stands(root));
 }
 
 /**
