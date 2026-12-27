@@ -1068,24 +1068,9 @@
       "count": 1
     }
   },
-  "packages/bim-kernel/src/diagrams/evaluate.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 8
-    }
-  },
-  "packages/bim-kernel/src/diagrams/schematic-glyphs.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 3
-    }
-  },
   "packages/bim-kernel/src/discard-branch-changes.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
-    }
-  },
-  "packages/bim-kernel/src/documents/component-catalog.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 2
     }
   },
   "packages/bim-kernel/src/drawing/deliverable-matrix.ts": {
@@ -1243,26 +1228,6 @@
       "count": 3
     }
   },
-  "packages/bim-kernel/src/elements/create.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 3
-    }
-  },
-  "packages/bim-kernel/src/elements/member-section.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 35
-    }
-  },
-  "packages/bim-kernel/src/elements/section-sweep.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 37
-    }
-  },
-  "packages/bim-kernel/src/export/mesh-scene.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 27
-    }
-  },
   "packages/bim-kernel/src/export/mesh-writers.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 2
@@ -1278,74 +1243,9 @@
       "count": 1
     }
   },
-  "packages/bim-kernel/src/graph/design-variance.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 5
-    }
-  },
-  "packages/bim-kernel/src/graph/document-evidence.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    }
-  },
-  "packages/bim-kernel/src/graph/model-diff.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 2
-    }
-  },
-  "packages/bim-kernel/src/hosting/voids.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 7
-    }
-  },
-  "packages/bim-kernel/src/import/box-evidence.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 18
-    }
-  },
-  "packages/bim-kernel/src/import/material-layers.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    }
-  },
-  "packages/bim-kernel/src/import/member-outline.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 4
-    }
-  },
-  "packages/bim-kernel/src/import/piece-evidence.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 10
-    }
-  },
-  "packages/bim-kernel/src/import/pipe-size.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    }
-  },
-  "packages/bim-kernel/src/import/prism-evidence.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 34
-    }
-  },
   "packages/bim-kernel/src/import/rules.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 7
-    }
-  },
-  "packages/bim-kernel/src/joins/carry.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 2
-    }
-  },
-  "packages/bim-kernel/src/lineages/chain.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    }
-  },
-  "packages/bim-kernel/src/math/table-lookup.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 14
     }
   },
   "packages/bim-kernel/src/organization/model.ts": {
