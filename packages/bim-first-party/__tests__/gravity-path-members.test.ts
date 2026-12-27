@@ -9,9 +9,9 @@ import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { DEFAULT_SETTINGS, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, executeCommand, GEOMETRY_SOLID_PROGRAM_2_FEATURE, KINDS_ADDON_OWNED_FEATURE, PARTS_PACK_VALUES_FEATURE, playCopy, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
-import { defineScript, runScript, sliceModel, structural, units, type ScriptContext, type ScriptOutput } from "@permitzip/bim-script";
+import { building, defineScript, runScript, sliceModel, structural, units, type ScriptContext, type ScriptOutput } from "@permitzip/bim-script";
 import house from "../../bim-script/examples/residential-wood-load-path";
-import { gravityTransferOf, gravityTransferSets, isWallFraming, WOOD_DESIGN_BLOCK_DEPENDENCY, woodDesignRecords, woodDesignSheetSpec, woodDesignState } from "@permitzip/bim-pack-structural";
+import { gravityTransferOf, gravityTransferSets, isWallFraming, readWoodTruss, WOOD_DESIGN_BLOCK_DEPENDENCY, woodDesignRecords, woodDesignSheetSpec, woodDesignState } from "@permitzip/bim-pack-structural";
 
 installFirstPartyAddOns();
 const FEATURES: string[] = [ELEMENTS_CREATE_FEATURE, ELEMENTS_CORE_FEATURE, GEOMETRY_SOLID_PROGRAM_2_FEATURE, PARTS_PACK_VALUES_FEATURE, KINDS_ADDON_OWNED_FEATURE, "kinds:addon_shapes", "parts:unit_codes", "parts:long_text_values", "graph:determinations"];
@@ -72,6 +72,31 @@ describe("the load path of a trussed house", () => {
     // The floor girder's end: 12 psf and 40 psf over a quarter of the middle 12 ft x 24 ft strip and the joists' share.
     expect(axial.filter((a) => a.some((x) => x.case === "L")).length).toBe(2);
     expect(axial.filter((a) => a.some((x) => x.case === "Wu" && x.lb === -1700)).length).toBe(4);
+  });
+
+  it("invalidates stored stud designs when the supplier changes only their wind uplift", async () => {
+    const type = Object.values(built.elements).find((e) => {
+      if (e.kind !== "part_type") return false;
+      const record = readWoodTruss(e.definition);
+      return record.ok && record.data.mark === "T1";
+    })!;
+    const revised = await run(built, (ctx) => {
+      const { data } = building.woodTrussData(ctx, type.id);
+      building.setWoodTrussData(ctx, type.id, {
+        ...data,
+        bearings: data.bearings.map((b) => ({ ...b, cases: b.cases!.map((c) => c.case === "wind_up" ? { ...c, verticalN: -1100 * LB } : c) })),
+      });
+    });
+    // Only one of the twelve common trusses gets the revised bearing data.
+    // The remaining eleven still give the old controlling downward loads.
+    const truss = Object.values(built.elements).filter((e) => e.kind === "part" && e.typeId === type.id)[3]!;
+    if (truss.kind !== "part") throw new Error("Expected a T1 instance");
+    const updated = revised.elements[type.id]!;
+    const revision = "supplier-revision" as typeof type.id;
+    const changed: ModelState = { ...built, elements: { ...built.elements, [revision]: { ...updated, id: revision }, [truss.id]: { ...truss, typeId: revision } } };
+    const studs = records(built).filter((r) => r.memberKey?.startsWith("stud:"));
+    expect(studs.some((r) => woodDesignState(changed.elements, r, "imperial").reasons.some((reason) => reason.includes("axial_windows")))).toBe(true);
+    expect(studs.every((r) => !woodDesignState(built.elements, r, "imperial").stale)).toBe(true);
   });
 
   it("a wider stud spacing makes the studs' and packs' wind stale, though no axial load on a pack changed", async () => {

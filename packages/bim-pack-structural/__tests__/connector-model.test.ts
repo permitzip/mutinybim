@@ -5,6 +5,7 @@
  * load transfer and the lateral system. Demands come from their reactions; an
  * edit to the framing, loads, records or library shows on the next read.
  */
+import { anchorageOf } from "../src/connectors/anchorage-side";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { DEFAULT_SETTINGS, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, executeCommand, GEOMETRY_SOLID_PROGRAM_2_FEATURE, KINDS_ADDON_OWNED_FEATURE, PARTS_PACK_VALUES_FEATURE, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { defineScript, runScript, sliceModel, structural, type ConnectorSetSpec, type ScriptContext } from "@permitzip/bim-script";
@@ -295,9 +296,20 @@ describe("the anchors under a connection or a sill", () => {
   it("won't turn an ASD uplift into a strength one, and takes stated loads instead", async () => {
     m = await basis("asd");
     expect(a1(await anchor(m, {}))).toMatchObject({ status: "incomplete", result: null, open: [expect.stringMatching(/ASD.*None is converted/)] });
-    expect(a1(await anchor(m, { demands: [{ name: "0.9D + W", kind: "wind", tension_lb: 9000, source: "test" }] }))).toMatchObject({ status: "passes", state: "current" });
+    expect(a1(await anchor(m, { demands: [{ name: "0.9D + W", kind: "wind", tension_lb: 9000, source: "test" }, { name: "0.9D + E", kind: "seismic", tension_lb: 9000, source: "test" }] }))).toMatchObject({ status: "passes", state: "current" });
     // A stated load can't leave out what the model has.
     expect(a1(await anchor(m, { demands: [{ name: "W", kind: "wind", along_lb: 900, source: "test" }] }))).toMatchObject({ status: "incomplete", result: null, open: [expect.stringMatching(/0 lb of uplift, less than/)] });
+  });
+  it("requires the same simultaneous strength demand and load kind on the stated anchorage", () => {
+    const base = { name: "E", combination: "E", basis: "lrfd", duration: null, source: "test" } as const;
+    const points = [{ id: "HD", to: { kind: "foundation" }, demands: [{ ...base, direction: "up", lb: 1000 }, { ...base, direction: "along", lb: 800 }] }] as const;
+    const both = { name: "E", kind: "seismic", tension_lb: 1000, along_lb: 800, across_lb: 0, source: "test" } as const;
+    const check = (demands: NonNullable<Parameters<typeof anchorageOf>[1]["demands"]>) => anchorageOf(m.elements, { id: "A", at: { connection: "HD" }, anchorage: spec(), kind: "seismic", demands }, points, null);
+    expect(check([{ ...both, along_lb: 0 }, { ...both, tension_lb: 0 }])).toMatchObject({ status: "incomplete", result: null });
+    expect(check([{ ...both, kind: "wind" }])).toMatchObject({ status: "incomplete", result: null });
+    expect(check([{ ...both, tension_lb: 999.9 }])).toMatchObject({ status: "incomplete", result: null });
+    expect(check([both]).input?.demands).toEqual([both]);
+    expect(check([both]).status).toBe("passes");
   });
   it("reads the chord's own strength-level uplift, stands for the anchorage, and goes stale with it", async () => {
     m = await basis("strength");

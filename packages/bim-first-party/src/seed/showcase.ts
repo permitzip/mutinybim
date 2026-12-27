@@ -72,6 +72,7 @@ import { PACK_READ_POINT, PackSet, WHOLE_MODEL_READ_SCOPE, isPackRefusal, withMo
 import { gasPressurePair, partInventoryOf, requiredFixturesOf, densityLoads, noTablesForCode, pinSpaceUse, pinnedUseForCommand, recordedCodeOutsideNec } from "@permitzip/bim-calc";
 import { assignDataHallMepStageCommands, showcaseDataHall } from "./showcase-data-hall";
 import { showcaseBillOfMaterials } from "./showcase-bill-of-materials";
+import { showcaseAssetRegister } from "./showcase-asset-register";
 import { activityMapShowcaseCommands } from "./activity-map-showcase";
 import { showcaseBudgetReview } from "./showcase-budget-review";
 import { sourceIntakeShowcaseCommands } from "./source-intake-showcase";
@@ -206,14 +207,16 @@ import { showcaseAcoustics } from "./showcase-acoustics";
 import { showcaseReceivingHall } from "./showcase-receiving-hall";
 import { showcaseSavedSliderSheet } from "./showcase-saved-slider";
 import { showcaseDrivablePartsSheet } from "./showcase-drivable-parts";
+import { showcaseBigMoversSheet } from "./showcase-big-movers";
 import { showcasePlaceLookSheet } from "./showcase-place-look";
 import { EXCLUDE_PLAYABLE_PARTS, showcasePlayablePartsSheet } from "./showcase-playable-parts";
 import { showcaseAvatarsSheet } from "./showcase-avatars";
 import { showcaseChaseGameSheet } from "./showcase-chase-game";
 import { showcasePaintedPartsSheet } from "./showcase-painted-trampoline";
 import { showcasePlugCheckParts, showcasePlugCheckSheet } from "./showcase-plug-check";
+import { showcaseWinterSheet, showcaseWinterViews } from "./showcase-winter-site";
 import { showcaseSiteVehiclesSheet } from "./showcase-site-vehicles";
-import { showcaseSkinsSheet } from "./showcase-skins";
+import { showcaseSkinsSheet, withSkinFiles } from "./showcase-skins";
 import { EXCLUDE_WALK_GAME, showcaseWalkGameSheet } from "./showcase-walk-game";
 import { showcaseMovesSheet } from "./showcase-moves";
 import { showcaseCarrySheet } from "./showcase-carry";
@@ -224,6 +227,7 @@ import { POWERED_ROOM, POWERED_ROOM_GROUP, showcasePoweredRoomSheet } from "./sh
 import { showcasePlenumRooftopSheet } from "./showcase-plenum-rooftop";
 import { showcaseSchoolVentilationSheet } from "./showcase-school-ventilation";
 import { showcaseIndoorAirQualitySheet } from "./showcase-indoor-air-quality";
+import { roomTrimNote } from "./showcase-room-trim";
 import { showcaseInverseTrigAngleSheet } from "./showcase-inverse-trig";
 import { showcaseSheetScripting } from "./showcase-sheet-scripting";
 import { showcaseOpeningSills } from "./showcase-opening-sills";
@@ -264,6 +268,7 @@ import { HOUSE_IDS, showcaseHouse, showcaseHouseChoices, showcaseHouseConnectors
 import { STRUCTURAL_FRAME_PARTS_SYSTEMS, showcaseStructuralFrameParts } from "./showcase-structural-frame-parts";
 import { showcaseSecondaryGirder } from "./showcase-secondary-girder";
 import { showcaseShellCrossings } from "./showcase-shell-crossings";
+import { showcaseServiceSpace } from "./showcase-service-space";
 import { showcaseStudSpace } from "./showcase-stud-space";
 import { EXCLUDE_INDOOR_DECKS, showcaseIndoorDecks } from "./showcase-indoor-decks";
 import { CEILING_CLEARANCE_SYSTEM, showcaseCeilingClearance } from "./showcase-ceiling-clearance";
@@ -295,6 +300,7 @@ import { showcaseLayoutPointsSheet } from "./showcase-layout-points";
 import { showcaseLinkedStairsSheet } from "./showcase-linked-stairs";
 import { showcaseIfcMeshParts, showcaseIfcMeshSheet } from "./showcase-ifc-mesh";
 import { showcasePathOfTravel, showcaseStudioBase } from "./showcase-path-of-travel";
+import { showcaseTurningSpace } from "./showcase-turning-space";
 import { showcaseEnvelopeCodeSheet } from "./showcase-envelope-code";
 import { showcaseSheetImagesSheet } from "./showcase-sheet-images";
 import { showcasePresentationRenderSheet } from "./showcase-presentation-render";
@@ -304,6 +310,7 @@ import { showcaseHeatingDutyNote } from "./showcase-heating-duty";
 import { showcaseTypeChangeImpactNote } from "./showcase-type-change-impact";
 import { showcaseHvacZonesSheet } from "./showcase-hvac-zones";
 import { showcaseEnergyCodeEdits, showcaseEnergyCodeSheet } from "./showcase-energy-code";
+import { showcaseHiddenServicesSheet } from "./showcase-hidden-services";
 import { showcaseUnitEnergy } from "./showcase-unit-energy";
 import { showcaseCo2Control, showcaseCo2ControlSheet } from "./showcase-co2-control";
 import { showcaseStagedUnit, showcaseStagedUnitSheet } from "./showcase-staged-unit";
@@ -314,6 +321,7 @@ import { showcaseUnitSelectionSheet } from "./showcase-unit-selection";
 import { showcaseReturnPlenum, showcaseReturnPlenumSheet } from "./showcase-return-plenum";
 import { NECK_SWAP_GROUP, NECK_SWAP_SYSTEM, showcaseTerminalNeckSwap, showcaseTerminalNeckSwapRuns, showcaseTerminalNeckSwapSheet } from "./showcase-terminal-neck-swap";
 import { showcaseLiveCharts } from "./showcase-live-charts";
+import { showcaseCoolingHours } from "./showcase-cooling-hours";
 import { showcasePsychrometric } from "./showcase-psychrometric";
 import { AIRFLOW_GROUP, AIRFLOW_SYSTEM, showcaseAirTerminalAirflowRuns, showcaseAirTerminalAirflowSheet } from "./showcase-air-terminal-airflow";
 import {
@@ -345,6 +353,8 @@ import { showcaseBeamConcreteSheet, showcaseConcreteTieBeams, showcaseTieBeamChe
 import { EXCLUDE_FOOTING_BODIES, showcaseFootingBodies, showcaseFootingBodiesSheet } from "./showcase-footing-bodies";
 import { showcaseSlabEdges, showcaseSlabEdgesSheet } from "./showcase-slab-edges";
 import { EXCLUDE_FOUNDATION_ANCHORS, showcaseFoundationAnchors, showcaseFoundationAnchorsSheet } from "./showcase-foundation-anchors";
+import { showcaseDimensionText } from "./showcase-dimension-text";
+import { RING_GRID_GROUP, showcaseRingGrid, showcaseRingGridSheet } from "./showcase-ring-grid";
 import { showcaseSectionOutlines, showcaseSectionOutlinesSheet } from "./showcase-section-outlines";
 import { showcaseHssTubes, showcaseHssTubesSheet } from "./showcase-hss-tubes";
 import { showcaseTypicalDetailSheet, showcaseTypicalDetailSource } from "./showcase-typical-details";
@@ -376,6 +386,7 @@ import { showcaseKeynoteConsistencySheet } from "./showcase-keynote-consistency"
 import { FLAT_REDUCER_SYSTEM, showcaseFlatReducerRuns, showcaseFlatReducerSheet, showcaseFlatReducerSwaps } from "./showcase-flat-reducers";
 import { FITTING_FINISH_DUCT_SYSTEM, showcaseFittingFinishRuns, showcaseFittingFinishSheet } from "./showcase-fitting-finish";
 import { SHORT_LEG_OA_SYSTEM, SHORT_LEG_SA_SYSTEM, showcaseShortLegRuns, showcaseShortLegSheet } from "./showcase-short-leg-elbows";
+import { showcaseConduitRoutes, showcaseConduitRoutesSheet } from "./showcase-conduit-routes";
 import { SMALL_AIR_TERMINALS_GROUP, SMALL_AIR_TERMINALS_PART_IDS, SMALL_AIR_TERMINALS_SYSTEMS, showcaseSmallAirTerminals, showcaseSmallAirTerminalsSheet, showcaseSmallAirTerminalsTags } from "./showcase-small-air-terminals";
 import { DWV_MATERIAL_SYSTEM, DWV_RULES_SYSTEM, showcaseDwvFittingRuleRuns, showcaseDwvFittingRuleSheet } from "./showcase-dwv-fitting-rules";
 import { showcaseIndirectOpenEndRuns, showcaseIndirectOpenEndSheet } from "./showcase-indirect-open-end";
@@ -390,7 +401,7 @@ import { showcaseFixtureTagsSheet } from "./showcase-fixture-tags";
 import { showcasePipeIsoSheet } from "./showcase-pipe-iso";
 import { DOOR_CLEARANCE_SYSTEM, showcaseDoorClearance, showcaseDoorClearanceSheet } from "./showcase-door-clearance";
 import { showcaseRooftopFootprint, showcaseRooftopFootprintSheet } from "./showcase-rooftop-footprint";
-import { ROOF_OPENINGS_SYSTEMS, showcaseRoofOpenings, showcaseRoofOpeningsSheet } from "./showcase-roof-openings";
+import { ROOF_OPENINGS_SYSTEMS, showcaseRoofEdgesNote, showcaseRoofOpenings, showcaseRoofOpeningsSheet } from "./showcase-roof-openings";
 import { RISK_REPORT_SYSTEMS, showcaseRiskReport, showcaseRiskReportSheet } from "./showcase-risk-report";
 import { showcaseDesignOptionsSheet } from "./showcase-design-options";
 import { showcaseWindowTrim, showcaseWindowTrimSheet } from "./showcase-window-trim";
@@ -1854,6 +1865,15 @@ function buildShowcase(modelId: string): ModelState {
       role: "passthrough", openAsDesigned: true, shape: "round", diameter: 19.05,
     });
   }
+  const trackType = (rail: boolean): PartTypeDefinition => ({
+    familyName: "Gallery track", typeName: rail ? "Powered rail" : "Spot head", category: rail ? "electrical_device" : "lighting_fixture",
+    geometry: [{ kind: "box", center: [0, 0, rail ? 20 : 60], size: rail ? [1800, 40, 40] : [100, 100, 120] }],
+    symbol: [{ kind: "rect", center: [0, 0], size: rail ? [1800, 40] : [100, 100] }],
+    connectors: [{ id: "power", label: "Power", domain: "electrical", systemKind: "power", position: [0, 0, rail ? 40 : 120],
+      direction: [0, 0, 1], shape: "none", voltage: 120, poles: 1, flow: rail ? 0 : 50 }],
+    typeParams: rail ? [{ name: "load_va", label: "Rail load", kind: "number", unit: "va", min: 0 }] : [],
+    instanceParams: [], typeValues: rail ? { load_va: 0 } : {}, tagFields: ["mark"], source: { kind: "builtin", libraryVersion: "1.0.0" },
+  });
   const xfmr = mustBuiltin("builtin:transformer-75kva@1");
   const lpnl = mustBuiltin("builtin:panelboard-225@1");
   const discFused = mustBuiltin("builtin:disconnect-fused-100-480@1");
@@ -1989,6 +2009,8 @@ function buildShowcase(modelId: string): ModelState {
             : t.definition,
         })),
         ...civilTypes,
+        { typeId: "gallery-rail", definition: trackType(true) },
+        { typeId: "gallery-head", definition: trackType(false) },
         {
           typeId: "site-reader-type",
           definition: {
@@ -3497,6 +3519,17 @@ function buildShowcase(modelId: string): ModelState {
     { type: "create_service_link", linkId: "ckt-hp-ltg3", sourceId: "hp-1", positions: [13], electrical: { ratingA: 20 }, description: "L2 Conference, Restroom, Mezzanine & Roof Mechanical 277V Lighting + Emergency", members: [{ elementId: "lt-201", connector: "power" }, { elementId: "lt-202", connector: "power" }, { elementId: "lt-203", connector: "power" }, { elementId: "lt-204", connector: "power" }, { elementId: "lt-205", connector: "power" }, { elementId: "lt-206", connector: "power" }, { elementId: "lt-207", connector: "power" }, { elementId: "lt-208", connector: "power" }, { elementId: "lt-209", connector: "power" }, { elementId: "lt-210", connector: "power" }, { elementId: "lt-211", connector: "power" }, { elementId: "lt-212", connector: "power" }, { elementId: "lt-213", connector: "power" }, { elementId: "lt-214", connector: "power" }, { elementId: "lt-215", connector: "power" }, { elementId: "lt-r1", connector: "power" }, { elementId: "lt-r2", connector: "power" }] },
     { type: "create_service_link", linkId: "ckt-hp-ext", sourceId: "hp-1", positions: [11], electrical: { ratingA: 20 }, description: "Exterior Wall Sconces & Entry Light VIA TIME CLOCK", members: [{ elementId: "wp-1", connector: "power" }, { elementId: "wp-2", connector: "power" }, { elementId: "wp-3", connector: "power" }, { elementId: "wp-4", connector: "power" }, { elementId: "lt-25", connector: "power" }] },
 
+    // Only the rail appears on the branch. Its two 50 VA heads inherit the connection.
+    { type: "place_part", partId: "gallery-track", typeId: "gallery-rail", levelId: "L1", position: pt(23 * FT, 1.5 * FT), offsetMm: 2500, mark: "TR-1" },
+    ...[-600, 600].map((x, i) => ({
+      type: "place_part" as const, partId: `gallery-head-${i + 1}`, typeId: "gallery-head", levelId: "L1",
+      position: pt(23 * FT + x, 1.5 * FT), mark: `TH-${i + 1}`,
+      // The heads light the gallery from a declared distribution; the rail only carries power to them.
+      values: { "electrical.supply_from_host": true, "electrical.photometric_profile": "downlight_6_led", "electrical.emergency_mode": "none", "electrical.lld": 0.9, "electrical.ldd": 0.92 },
+      host: { kind: "part" as const, elementId: "gallery-track", at: { x, y: 0 }, heightMm: -120 },
+    })),
+    // Leave 19 free for the E-101 copy from 17, and 21 for a different target during review.
+    { type: "create_service_link", linkId: "ckt-lp-track", sourceId: "lp-1", positions: [23], description: "Gallery track TR-1", members: [{ elementId: "gallery-track" }] },
     // Panel LP-1 (208Y/120V) Branch Circuits — Receptacles, GFCIs, Studio Quads, Plotter, NEMA 240V/TL & Exhaust Fan EF-1!
     { type: "create_service_link", linkId: "ckt-lp-remap", sourceId: "lp-1", positions: [17], description: "Dedicated receptacle R-17", members: [{ elementId: "rec-remap" }] },
     { type: "create_service_link", linkId: "ckt-lp-gfci", sourceId: "lp-1", positions: [1], electrical: { ratingA: 20 }, description: "Kitchenette, Restroom & MEP GFCI Receptacles", members: [{ elementId: "rec-101" }, { elementId: "rec-102" }, { elementId: "rec-103" }, { elementId: "rec-104" }] },
@@ -4372,6 +4405,7 @@ function buildShowcase(modelId: string): ModelState {
                 ...EXCLUDE_FRAMING_STUDIES.value,
                 DOUBLE_TEE_TROUGH_GROUP,
                 EXCLUDE_FOUNDATION_ANCHORS.value,
+                RING_GRID_GROUP,
                 EXCLUDE_ANCHORAGE.value,
                 FOUNDATION_TYPES_GROUP,
                 MEMBER_MOVE_GROUP,
@@ -5224,6 +5258,8 @@ function buildShowcase(modelId: string): ModelState {
     { type: "place_viewport", viewportId: "vp-sched-lp1", sheetId: "sheet-e101", viewId: "view-sched-lp1", center: { x: 615, y: 425 } },
 
     { type: "create_sheet", sheetId: "sheet-e102", number: "E-102", name: "LIGHTING & CONTROLS PLANS", discipline: "electrical", group: "Electrical", sortOrder: 502 },
+    { type: "create_text_note", itemId: "gallery-note", ownerId: "sheet-e102", at: { x: 45, y: 55 }, width: 370, textSize: 4,
+      paragraphs: [{ runs: [{ text: "GALLERY TRACK   LP-1 circuit 23 feeds TR-1. Heads TH-1 and TH-2 each contribute 50 VA through the rail. See the panel schedule on E-101." }] }] },
     { type: "place_viewport", viewportId: "vp-elec-ltg", sheetId: "sheet-e102", viewId: "view-elec-ltg", center: { x: 230, y: 305 } },
     { type: "place_viewport", viewportId: "vp-elec-ctrl", sheetId: "sheet-e102", viewId: "view-elec-ctrl", center: { x: 600, y: 305 } },
 
@@ -5870,6 +5906,36 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: "42\" MIN CLEAR FRONT OF MDP & HP-1" }] },
       ],
       leaders: [{ to: pt(3.2 * FT, 6.2 * FT), elbow: pt(-1.2 * FT, 13.5 * FT) }],
+    },
+    // The R-01 exercise starts at the device rating. Select a connection type in Properties to update this row.
+    ...[600, 720].map((loadVa): Command => ({
+      type: "save_catalog_entry",
+      entry: { type: "connection_type", designator: "E." + loadVa, description: "Demo receptacle " + loadVa + " VA",
+        connection: "Receptacle", loadVa, voltage: 120, poles: 1, loadClass: "receptacle", continuous: false, comments: "" },
+    })),
+    {
+      type: "create_view", viewId: "view-device-load", name: "R-01 circuit load", viewType: "schedule",
+      props: { discipline: "electrical", scheduleV2: {
+        name: "RECEPTACLE LOAD CHECK",
+        source: { kind: "classes", classes: ["mep.electrical_device"], includeSubclasses: true },
+        columns: [
+          { kind: "field", id: "mark", path: "mark", heading: "DEVICE" },
+          { kind: "field", id: "circuit", path: "circuit", heading: "CIRCUIT" },
+          { kind: "field", id: "load", path: "load", heading: "LOAD" },
+        ],
+        filters: [{ path: "mark", op: "equals", value: "R-01" }],
+        sort: [], groups: [], grandTotals: false, itemize: true, presentation: { kind: "list" },
+        display: { textSizeMm: 3, emptyText: "NONE" },
+      } },
+    },
+    { type: "place_viewport", viewportId: "vp-device-load", sheetId: "sheet-e001", viewId: "view-device-load", center: { x: 150, y: 370 } },
+    {
+      type: "create_text_note", itemId: "note-device-load", ownerId: "sheet-e001", at: { x: 410, y: 360 }, width: 290,
+      paragraphs: [
+        { runs: [{ text: "SHOWCASE   /   DEVICE LOAD", bold: true }] },
+        { runs: [{ text: "Select R-01 on the Level 1 power plan. In Electrical properties, choose connection type E.600, then E.720, then None." }] },
+        { runs: [{ text: "Compare Needs with the live row at left and the effective-device-load script. The load returns to 180 VA when cleared." }] },
+      ],
     },
     // Standard Electrical General Notes & Demolition Notes from the shared @permitzip/bim-library catalog placed on Sheet E-001
     {
@@ -6733,6 +6799,15 @@ function buildShowcase(modelId: string): ModelState {
       shape: "tag",
       points: [pt(27 * FT, -22 * FT)],
       tag: { elementId: "st-101-s1", template: "pipe_size", leader: true, mask: true, textSizeMm: 2 },
+    },
+    // The lawn wall's label, printed as its mark.
+    {
+      type: "add_drawing_item",
+      itemId: "tag-north-lawn-wall",
+      ownerId: "view-civil-site",
+      shape: "tag",
+      points: [pt(14 * FT, 56 * FT)],
+      tag: { elementId: "w-north-lawn", template: "mark", leader: true, mask: true, textSizeMm: 2 },
     },
     // Movable kernel spot-elevation annotations on the Civil Site plan — live-sampled from the proposed TIN surface via querySurfaceElevation.
     ...([
@@ -8757,6 +8832,7 @@ function buildShowcase(modelId: string): ModelState {
     ],
   }]);
 
+  m = runCmds(m, [roomTrimNote(m)]);
   m = runCmds(m, showcaseInverseTrigAngleSheet());
   m = runCmds(m, showcaseSavedSliderSheet());
   // G-441: parts people use while walking: a trampoline, a panelboard, and a button that opens a gate.
@@ -8776,7 +8852,7 @@ function buildShowcase(modelId: string): ModelState {
   // G-447: a room whose switch, breakers, power door and fan work the way its circuits and control link say.
   m = runCmds(m, showcasePoweredRoomSheet());
   // G-449: hoses that bend with an arm, and a fox to wear, each one surface that follows several bodies.
-  m = runCmds(m, showcaseSkinsSheet());
+  m = runCmds(withSkinFiles(m), showcaseSkinsSheet());
   // G-450: one spot walked on a June afternoon, and after hours in the dark with fog, warm lamps and a flashlight.
   m = runCmds(m, showcasePlaceLookSheet());
   // G-451: what Moves finds when a forklift drives ahead, a door swings and a truck turns, checked by the check-showcase-moves script.
@@ -8785,6 +8861,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseYardSheet());
   // G-453: a digger to drive in a walk: boom, stick, bucket and slew on keys, rams that stay on their pins, and a test weight that hangs plumb.
   m = runCmds(m, showcaseDiggerSheet());
+  // G-454: a hangar door, a counterweight bridge, a gantry crane and a jib crane to walk up to and work.
+  m = runCmds(m, showcaseBigMoversSheet());
   // G-456: crates to lift with a forklift, and a gate it passes empty and not with the long one on.
   m = runCmds(m, showcaseCarrySheet());
   // G-457: two circuit boards in their boxes, one turned around, and how far each plug lands from its opening.
@@ -8914,6 +8992,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseCeilingCrossings());
   // M-318: ceiling panels on their own wires, the space above them measured from the housing.
   m = runCmds(m, showcaseHungPanels());
+  // M-321: air handlers between trusses and over a closed ceiling with no room to service them, each beside a clear one.
+  m = runCmds(m, showcaseServiceSpace());
   m = runCmds(m, showcaseBuildingCodeGarage());
   m = runCmds(m, showcaseBuildingCodeSheet(m));
   // A-1081: unguarded edges and openings of the Level 2 floor, terrace and east roof, against a supplied guard height and drop.
@@ -9013,6 +9093,10 @@ function buildShowcase(modelId: string): ModelState {
   ]);
   // E-206: the campus service as a riser no wider than asked, its loads named in their boxes and its breakers clear of the lines.
   m = runCmds(m, showcaseElectricalRiserFit());
+
+  // E-207: a conduit taken round a column by the shortest route the script kit suggests.
+  m = runCmds(m, showcaseConduitRoutes());
+  m = runCmds(m, showcaseConduitRoutesSheet(m));
   // E-205: a 208/230 V air handler on a 120/208 V single-phase unit panel (dual-rated voltage).
   m = runCmds(m, showcaseDualRatedUnit());
   // S-501: a precast parking bay from the Structural pack's precast catalogue (#1209).
@@ -9035,6 +9119,11 @@ function buildShowcase(modelId: string): ModelState {
   // S-520: footings anchored to a column and a grid intersection (a combined footing left free), with dimensions that follow them.
   m = runCmds(m, showcaseFoundationAnchors());
   m = runCmds(m, showcaseFoundationAnchorsSheet(m));
+  // S-534: the same grids and footings, with dimension text moved off a grid line, masking it, and extension lines that stop at a detail's crop.
+  m = runCmds(m, showcaseDimensionText());
+  // S-539: ring and radial grid lines (building.grid with an arc), with a footing anchored to each crossing.
+  m = runCmds(m, showcaseRingGrid());
+  m = runCmds(m, showcaseRingGridSheet(m));
   m = runCmds(m, showcaseSectionOutlines());
   m = runCmds(m, showcaseSectionOutlinesSheet(m));
   // S-510: square and rectangular steel tubes drawn hollow (a void inside the section outline).
@@ -9210,6 +9299,7 @@ function buildShowcase(modelId: string): ModelState {
     const before = m.elements;
     m = runCmds(m, showcaseRoofOpenings());
     m = runCmds(m, showcaseRoofOpeningsSheet(m, runCmds, Object.values(m.elements).filter((el) => !before[el.id] && ["architecture.roof", "part", "run_segment", "run_fitting"].includes(String(el.kind))).map((el) => el.id)));
+    m = runCmds(m, [showcaseRoofEdgesNote(m)]);
   }
   m = runCmds(m, showcasePlantingLayout(m));
   // G-940: open clashes and open questions counted by room and shaded on a plan by density.
@@ -9419,6 +9509,9 @@ function buildShowcase(modelId: string): ModelState {
       ],
     },
   ]);
+  // G-463 adds winter pines to the existing site context, leaving the campus trees in place.
+  m = runCmds(m, showcaseWinterViews());
+  m = runCmds(m, showcaseWinterSheet(m));
   // U3 hinge acceptance: one rectangular door leaf rotating about its left
   // vertical edge, with a native rectangular stop in its swept path.
   const hingeDoor = exampleFoldingLeaves();
@@ -9899,6 +9992,7 @@ function buildShowcase(modelId: string): ModelState {
   // Sheet A-1099: path of travel from each Level 1 room to its exterior doors, past every wall, desk and table placed above.
   m = runCmds(m, showcaseStudioBase(m));
   m = runCmds(m, showcasePathOfTravel(m));
+  m = runCmds(m, showcaseTurningSpace(m));
   // E-203: compare a one-door scenario against the schedule without narrowing the building-wide check.
   const egressGrid = { gridSpacingFt: 2, workplaneHeightIn: 0 };
   const allDoors = evaluateEgressPhotometrics(m, egressGrid);
@@ -9943,6 +10037,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseUnitSchematicView());
   m = runCmds(m, showcaseUnitSchematicSheet(m));
   m = runCmds(m, showcasePsychrometric());
+  // M-322: the cooling load of RTU-1's rooms by hour, live from the quick estimate.
+  m = runCmds(m, showcaseCoolingHours());
   // M-317: a rooftop unit's capacity tables typed in as a maker prints them, with every cell that isn't the maker's own marked.
   m = runCmds(m, showcaseCapacityTableSheet());
   // M-407: a supply duct laid flat for the shop, with its cut list and what it can't lay out.
@@ -9953,6 +10049,8 @@ function buildShowcase(modelId: string): ModelState {
   // M-313: four rooftop unit types checked against IECC 2021 C403, one of them a size over the economizer limit. The types are saved, not placed.
   m = runCmds(m, showcaseEnergyCodeEdits());
   m = runCmds(m, showcaseEnergyCodeSheet(m));
+  // G-950: the services a planned cut in the Level 1 wet wall would hit (checks.servicesIn), read from the finished campus.
+  m = runCmds(m, showcaseHiddenServicesSheet());
   // Read the finished campus so all placed fixtures participate, including later studies.
   const inventory = partInventoryOf(m, { by: "mark", rows: [
     { key: "L-1", quantity: 1, services: ["domestic_cold_water", "domestic_hot_water", "sanitary"] },
@@ -10048,6 +10146,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseCo2ControlSheet());
   // M-319: RTU-81 in whole compressor stages, charted from a recorded EnergyPlus run.
   m = runCmds(m, showcaseStagedUnitSheet());
+  // G-970 (#2263): room 101's equipment as a live asset register, with illustrative warranty and maintenance on three types.
+  m = runCmds(m, showcaseAssetRegister(m));
   // BA-105: RTU-1's recorded EnergyPlus run. The recorded runs come last, so they are of the finished campus.
   m = runCmds(m, showcaseUnitEnergy(m));
   // Sheet G-945: Level 1 grid intersections and sleeves named and in site coordinates, as the layout point file has them.

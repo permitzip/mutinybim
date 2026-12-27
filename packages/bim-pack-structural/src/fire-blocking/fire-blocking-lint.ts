@@ -143,7 +143,9 @@ function runServices(ctx: RuleContext, el: BimElement): void {
 /** A service through a block is this rule's to say (or it is noted as sealed), so the shared clash rules leave the pair. */
 function settlesService(ctx: RuleContext, el: BimElement, service: BimElement, measure: PairMeasure): boolean {
   const read = measure.kind === "overlap" && isFireBlocking(el) ? fireBlockingOf(ctx.model.elements, el) : null;
-  const pieces = read?.record.ok ? ctx.body(service.id)?.pieces() ?? [] : [];
+  const body = read?.record.ok ? ctx.body(service.id) : undefined;
+  if (!body || !SERVICES.has(body.kind) || !ctx.coexists(el.id, service.id)) return false;
+  const pieces = body.pieces();
   return pieces.length > 0 && (read?.blocks.some((b) => { const { piece } = prism(b.outline, b.z0, b.z1); return pieces.some((p) => penetration(piece, p) > 1); }) ?? false);
 }
 
