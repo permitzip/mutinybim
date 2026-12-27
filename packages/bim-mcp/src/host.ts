@@ -360,6 +360,14 @@ export interface ScriptToolHost {
    * The apply carries on; the same call again reads its result.
    */
   readonly applyAnswerMs?: number;
+  /**
+   * How long the check after a save may look for findings: `findingsMs` in
+   * all (default `LANDED_FINDINGS_MS`), `clashStepMs` for the clash check of
+   * one side (default `LANDED_CLASH_STEP_MS`). Past either, the answer says in
+   * `findings.note` what was left out. A test of what the check finds passes
+   * wide ones, so it doesn't depend on how fast the machine is.
+   */
+  readonly landedCheckLimits?: { readonly findingsMs?: number; readonly clashStepMs?: number };
   /** Optional host-owned pending applies across transport reconnects. Bind the
    * scope to the authenticated grant. The ledger owns timing and settlement.
    * This does not share conversation history, approvals or branch checkouts. */

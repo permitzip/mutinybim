@@ -412,6 +412,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "schedule-stored-values", title: "Schedule of stored values",
     builds: "Three beams, each with a source, a lead time and a release flag stored in `values` under the script's own names, and a schedule that shows, filters and sorts by them. Changing a stored value on a beam changes its row.",
     topics: ["schedule", "values", "stored value", "custom field", "custom parameter", "own field", "namespaced value", "custom column", "set_element_values", "follows the model", "static table", "beam schedule", "isn't a field"] },
+  { name: "steam-service-kinds", title: "Steam supply and steam condensate return",
+    builds: "Connects two sample steel pipes to equipment with separate steam and condensate return ports. The service names identify the pipes only. Check sizes, materials and operating conditions separately.",
+    topics: ["steam", "steam supply", "steam condensate return", "mechanical.steam_supply", "mechanical.steam_condensate_return", "parts.systemKinds", "routes.along"] },
   { name: "connector-square-route", title: "Pipe square to a turned unit",
     builds: "Places a synthetic fan coil unit on a 7 ft stand, turned 6° off the model's axes, reads its condensate connector with parts.connectorAt (plan x and y, z above the level, elevation, facing and heading, size and the unit's base height) and routes the drain out along the facing and 90° square to the unit with points from ahead(), every leg on the unit's own frame.",
     topics: ["connector position", "connector world position", "connectorAt", "connector direction", "connector facing", "connector heading", "base height", "part placement", "offset above level", "rotated part", "rotated equipment", "turned unit", "skewed building", "square to the unit", "condensate", "pipe angle", "22.5", "leg runs at", "off 0°", "working angle", "ahead"] },
@@ -1751,6 +1754,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Reinforced masonry walls on footings",
     builds: "A small masonry garage on strip footings: concrete block in running bond with interlocked corners, grouted lintels and one precast, bond beams carried round the corners by bent bars, grouted cells, bars and dowels, a low wall with a wood-framed wall bolted on top, and a wall with a movement joint, joint reinforcement, brick veneer and a short wall tied to it. Reads units, mortar, grout and bar quantities, checks the walls, the strips beside openings, a shear wall segment, the lintels, the bolts, the dowels in their footing and the junction to TMS 402-16, by strength and by allowable stress, from stated SAMPLE loads, and records an acceptance with the reason it was given while something was open.",
     topics: ["structural", "masonry", "CMU", "concrete block", "TMS 402", "running bond", "lintel", "bond beam", "rebar", "footing", "shear wall", "anchor bolt", "movement joint", "brick veneer", "joint reinforcement", "takeoff", "residential", "commercial"],
+  },
+  {
+    name: "masonry-wall-supports",
+    title: "What masonry walls stand on and what holds their tops",
+    builds: "A concrete block wall whose base steps up 16 in on two strip footings, and a block wall standing on another with brick outside. Each length is checked at its own height, its dowels in its own footing, and the strips' bending and soil bearing by the wall footing calculation. The upper wall's dowels are developed and lapped in the lower one, which is checked against the load it receives. Anchor bolts, the plate and the top connection are compared with the strengths their sources state. A plain opening has a lintel with stirrups, the brick has edge ties, flashing, end dams and weeps, and each wall's seismic design category and possible arching are reported. Every value is a sample.",
+    topics: ["structural", "masonry", "CMU", "TMS 402", "stepped footing", "strip footing", "dowel", "stacked wall", "anchor bolt", "plate", "diaphragm", "connection", "stirrup", "lintel", "brick veneer", "flashing", "weep", "tie", "seismic", "arching"],
   },
   {
     name: "steel-stud-systems",
