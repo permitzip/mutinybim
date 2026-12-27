@@ -791,7 +791,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - textSize?: number
 - lineSpacing?: number
 - mask?: boolean
-- paragraphs: { runs: { text: string; lengthLabel?: {…}; bold?: boolean; italic?: boolean; underline?: boolean; size?: number; font?: "sans"; color?: string }[]; align?: "left"|"center"|"right"|"justify"; list?: { kind: "bullet"|"numbered"; level: number; start?: number } }[]
+- paragraphs: { runs: { text: string; lengthLabel?: {…}; quantityLabel?: {…}; bold?: boolean; italic?: boolean; underline?: boolean; size?: number; font?: "sans"; color?: string }[]; align?: "left"|"center"|"right"|"justify"; list?: { kind: "bullet"|"numbered"; level: number; start?: number } }[]
 - leader?: { x: number; y: number } | null
 - leaders?: { to: { x: number; y: number }; elbow?: { x: number; y: number }; arrow?: "arrow"|"filled_arrow"|"dot"|"filled_dot"|"tick"|"none"; anchor?: { point: {…}; elementId?: string } }[]
 - detailGroup?: string
@@ -1107,11 +1107,11 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 
 - itemId: string
 - expectedContent: string
-- paragraphs?: { runs: { text: string; lengthLabel?: {…}; bold?: boolean; italic?: boolean; underline?: boolean; size?: number; font?: "sans"; color?: string }[]; align?: "left"|"center"|"right"|"justify"; list?: { kind: "bullet"|"numbered"; level: number; start?: number } }[]
+- paragraphs?: { runs: { text: string; lengthLabel?: {…}; quantityLabel?: {…}; bold?: boolean; italic?: boolean; underline?: boolean; size?: number; font?: "sans"; color?: string }[]; align?: "left"|"center"|"right"|"justify"; list?: { kind: "bullet"|"numbered"; level: number; start?: number } }[]
 - replace?: { old: string; new: string; all?: boolean }[]
 - insertParagraphs?: { at: number; paragraphs: { runs: {…}[]; align?: "left"|"center"|"right"|"justify"; list?: {…} }[] }[]
 - removeParagraphs?: number[]
-- appendParagraphs?: { runs: { text: string; lengthLabel?: {…}; bold?: boolean; italic?: boolean; underline?: boolean; size?: number; font?: "sans"; color?: string }[]; align?: "left"|"center"|"right"|"justify"; list?: { kind: "bullet"|"numbered"; level: number; start?: number } }[]
+- appendParagraphs?: { runs: { text: string; lengthLabel?: {…}; quantityLabel?: {…}; bold?: boolean; italic?: boolean; underline?: boolean; size?: number; font?: "sans"; color?: string }[]; align?: "left"|"center"|"right"|"justify"; list?: { kind: "bullet"|"numbered"; level: number; start?: number } }[]
 - textSize?: number
 - lineSpacing?: number
 - mask?: boolean

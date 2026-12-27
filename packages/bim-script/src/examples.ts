@@ -2355,6 +2355,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["ifc", "import", "imported", "room", "space", "IfcSpace", "room height", "ceiling height", "floor offset", "sunken room", "mezzanine", "round trip"],
   },
   {
+    name: "coating-quantities",
+    title: "Work out paint volume and containers from measured areas",
+    builds: "Works out a wall paint for two rooms, 100 m² in two coats at 10 m² a litre with 10 % waste, as 22 L in five 5 L containers, and a primer in square feet and US gallons with no container size. Coverage and waste are example inputs. Makes no edits.",
+    topics: ["paint", "coating", "primer", "coverage", "coats", "gallons", "litres", "containers", "waste", "quantity takeoff"],
+  },
+  {
     name: "roof-edges",
     title: "Measure ridge, hip, eave and rake lengths",
     builds: "Draws a gable, a hip and a shed roof and reports the length of each kind of edge along the slope. With showcase set to true, measures the gable on Showcase A-1109 with its skylight taken out of the ridge.",
