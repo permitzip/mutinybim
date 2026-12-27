@@ -55,7 +55,7 @@ describe("G-962 feedback log", () => {
   it("reads the clash as accepted, citing the RFI, with the determination that answers it", () => {
     const trace = findingTrace(model, { elementIds: ids, findings: clashes(model), givenSources: ["lint_rule"] });
     expect(trace.missingElementIds).toEqual([]);
-    expect(trace.entries.map((e) => e.findingId)).toEqual([FEEDBACK_LOG_FINDING]);
+    expect(trace.entries.map((e) => [e.findingId, e.standing])).toEqual([[FEEDBACK_LOG_FINDING, "accepted_known"]]);
     const [clash] = trace.entries;
     expect(clash).toMatchObject({
       found: true, rule: "clash-hard", severity: "blocking", standing: "accepted_known", standingWords: "Accepted", subjects: [FEEDBACK_LOG_BEAM, FEEDBACK_LOG_DUCT],
@@ -89,7 +89,7 @@ describe("G-962 feedback log", () => {
     const after = print(taken);
     expect(after).not.toBe(before);
     expect(after).toContain("Taken back 2026-12-27");
-    const reopened = findingTrace(taken, { elementIds: ids, findings: clashes(taken), givenSources: ["lint_rule"] }).entries[0];
+    const reopened = findingTrace(taken, { elementIds: ids, findings: clashes(taken), givenSources: ["lint_rule"] }).entries.find((e) => e.findingId === FEEDBACK_LOG_FINDING);
     expect(reopened).toMatchObject({ standing: "open", standingWords: "Open: the decision was taken back", decision: null, retracted: { by: "Campus EOR", at: "2026-12-27T12:00:00.000Z" } });
     const { model: restored } = commit(taken, { type: "undo", revision: changeset.revision } as Command, [changeset]);
     expect(print(restored)).toBe(before);

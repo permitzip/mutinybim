@@ -56,7 +56,7 @@ function text(v: unknown): string {
 }
 
 function questionField(elements: Elements, el: BimElement, field: string): string {
-  const q = el as unknown as Readonly<Record<string, unknown>>;
+  const q = { number: Reflect.get(el, "number"), status: Reflect.get(el, "status"), text: Reflect.get(el, "text"), answer: Reflect.get(el, "answer"), askedBy: Reflect.get(el, "askedBy") };
   switch (field) {
     case "label":
       return text(q.number) || el.id;

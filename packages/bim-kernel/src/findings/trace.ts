@@ -7,7 +7,7 @@ import { activePackSet, withModelStatePacks } from "../packs/scope";
 import { allQuestions } from "../questions/question-index";
 import type { Question } from "../questions/types";
 import { isLiveElement, recordsOfKinds } from "../store";
-import type { BimElement, ModelState } from "../types";
+import type { ModelState } from "../types";
 import { RETRACTED_ACTION, type FindingDisposition } from "./disposition";
 import { dispositionIndex, type DispositionIndex } from "./record";
 import { findingSourceKindOf, type FindingRef } from "./ref";
@@ -176,7 +176,9 @@ function linkIndex(model: Pick<ModelState, "elements">): LinkIndex {
     else map.set(key, [value]);
   };
   for (const q of questions) {
-    for (const l of linksOfRecord(q as unknown as BimElement)) if (l.target.kind === FINDING_LINK_TARGET_KIND) push(toFinding, l.target.id, { kind: "question", id: q.id });
+    const el = model.elements[q.id];
+    if (!el) continue;
+    for (const l of linksOfRecord(el)) if (l.target.kind === FINDING_LINK_TARGET_KIND) push(toFinding, l.target.id, { kind: "question", id: q.id });
   }
   for (const d of determinations) {
     for (const l of linksOfRecord(d)) {

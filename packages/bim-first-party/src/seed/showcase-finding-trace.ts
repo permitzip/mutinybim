@@ -46,8 +46,9 @@ const GROUP = "group-g962-feedback-log";
 /** The beam, its columns, the duct through it, the RFI, the determination that answers it, and the decision on the clash. */
 export function showcaseFindingTrace(): readonly Command[] {
   const column = (id: string, y: number): Command => ({
-    type: "create_element", elementId: id, levelId: FEEDBACK_LOG_LEVEL, kind: "column", classId: "struct.column", material: "steel",
-    placement: { kind: "point", position: at(0, y) }, size: { widthMm: mm(1), depthMm: mm(1), heightMm: mm(10) }, values: { mark: id.endsWith("c1") ? "C-1" : "C-2" },
+    type: "create_element", elementId: id, levelId: FEEDBACK_LOG_LEVEL, kind: "column", classId: "struct.column_steel", material: "steel",
+    placement: { kind: "point", position: at(0, y) }, size: { widthMm: Math.round(8 * IN), depthMm: Math.round(8 * IN), heightMm: mm(10) },
+    values: { mark: id.endsWith("c1") ? "C-1" : "C-2", "struct.section": "W8X31", "struct.grade": "A992" },
   });
   return [
     { type: "create_group", groupId: GROUP, name: "G-962 Feedback Log", description: "A duct through a beam, its RFI, determination and clash decision; shown only on G-962.", defaultVisibility: "hide" },
@@ -55,6 +56,7 @@ export function showcaseFindingTrace(): readonly Command[] {
     column(FEEDBACK_LOG_COLUMNS[1], 10),
     {
       type: "create_element", elementId: FEEDBACK_LOG_BEAM, levelId: FEEDBACK_LOG_LEVEL, kind: "beam", classId: "struct.beam", material: "steel",
+      // A plain 8 x 18 in. member: the clash check reads a W shape's crossing as a clearance (soft) clash, this one as hard.
       placement: { kind: "line", start: at(0, -10), end: at(0, 10) }, size: { widthMm: Math.round(8 * IN), depthMm: Math.round(18 * IN) }, baseOffsetMm: mm(10), values: { mark: "B-1" },
     },
     {
@@ -94,20 +96,20 @@ export function showcaseFindingTrace(): readonly Command[] {
 }
 
 const block = (itemId: string, subjectId: string, title: string, y: number, template: readonly string[]): Command => ({
-  type: "add_field_block", itemId, sheetId: FEEDBACK_LOG_SHEET, at: { x: 222, y }, textSize: 2.5,
-  block: { title, subjectId, template: template.join("\n"), graphics: { maxWidthMm: 170 } },
+  type: "add_field_block", itemId, sheetId: FEEDBACK_LOG_SHEET, at: { x: 150, y }, textSize: 2.5,
+  block: { title, subjectId, template: template.join("\n"), graphics: { maxWidthMm: 180 } },
 });
 
 /** G-962's plan, the three live log blocks, the note and the sheet. Run after `showcaseFindingTrace`. */
 export function showcaseFindingTraceSheet(): readonly Command[] {
   return [
     {
-      type: "create_view", viewId: FEEDBACK_LOG_PLAN, name: "Feedback log: duct D-1 and beam B-1", viewType: "floor_plan",
+      type: "create_view", viewId: FEEDBACK_LOG_PLAN, name: "Duct D-1 and beam B-1", viewType: "floor_plan",
       crop: { min: at(-14, -14), max: at(14, 14) },
-      props: { level: "Level 1", discipline: "mechanical", scale: 48, showLineCodes: false, groupDisplay: { [GROUP]: "show" }, hiddenCategories: ["run_labels"] },
+      props: { level: "Level 1", discipline: "mechanical", scale: 96, showLineCodes: false, groupDisplay: { [GROUP]: "show" }, hiddenCategories: ["run_labels"], showReferenceDisciplines: ["all"] },
     },
     { type: "create_sheet", sheetId: FEEDBACK_LOG_SHEET, number: "G-962", name: "FEEDBACK LOG", discipline: "general", group: "General", sortOrder: 962, titleBlock: "ansi_b_mutinybim" },
-    { type: "place_viewport", viewportId: "vp-g962-plan", sheetId: FEEDBACK_LOG_SHEET, viewId: FEEDBACK_LOG_PLAN, center: { x: 110, y: 150 } },
+    { type: "place_viewport", viewportId: "vp-g962-plan", sheetId: FEEDBACK_LOG_SHEET, viewId: FEEDBACK_LOG_PLAN, center: { x: 80, y: 140 } },
     block(FEEDBACK_LOG_BLOCKS.rfi, FEEDBACK_LOG_RFI, "RFI", 40, [
       "{record.label}: {record.status}",
       "{record.text}",
@@ -122,7 +124,7 @@ export function showcaseFindingTraceSheet(): readonly Command[] {
       "{record.text}",
     ]),
     {
-      type: "create_text_note", itemId: "note-g962-feedback-log", ownerId: FEEDBACK_LOG_SHEET, at: { x: 222, y: 190 }, width: 170, textSize: 2.2,
+      type: "create_text_note", itemId: "note-g962-feedback-log", ownerId: FEEDBACK_LOG_SHEET, at: { x: 150, y: 190 }, width: 180, textSize: 2.2,
       paragraphs: [
         { runs: [{ text: "SHOWCASE: WHY IS THIS DUCT HERE?", bold: true }] },
         { runs: [{ text: "The three blocks above read their records from the model each time the sheet is drawn: the RFI on the duct and the beam, the determination that answers it, and the decision on the clash between them. Answer the RFI again or take the decision back and the sheet changes." }] },
