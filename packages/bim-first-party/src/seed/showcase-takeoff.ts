@@ -10,14 +10,17 @@ import { GRAVITY_TRANSFER_GROUP } from "./showcase-gravity-transfer";
 import { LATERAL_SHOWCASE_GROUP } from "./showcase-lateral";
 import { RESIDENTIAL_DESIGN_GROUP } from "./showcase-residential-design";
 import { HOUSE_GROUP } from "./showcase-residential-house";
+import { MASONRY_GROUP } from "./showcase-masonry";
 import { STEEL_FRAMING_GROUP } from "./showcase-steel-framing";
 import { SHELL_CROSSINGS_GROUP } from "./showcase-shell-crossings";
 import { STUD_SPACE_GROUP } from "./showcase-stud-space";
 import { INDOOR_DECKS_GROUP } from "./showcase-indoor-decks";
 import { EXCLUDE_AVATARS } from "./showcase-avatars";
 import { EXCLUDE_DRIVABLE_PARTS } from "./showcase-drivable-parts";
+import { BIG_MOVERS_GROUP } from "./showcase-big-movers";
 import { MOVES_GROUP } from "./showcase-moves";
 import { CARRY_GROUP } from "./showcase-carry";
+import { SERVICE_GROUP } from "./showcase-service";
 import { YARD_GROUP } from "./showcase-yard";
 import { DIGGER_GROUP } from "./showcase-digger";
 import { EXCLUDE_PLAYABLE_PARTS } from "./showcase-playable-parts";
@@ -45,6 +48,7 @@ import { OWN_SECTION_GROUP } from "./showcase-own-sections";
 import { SHOWCASE_STEEL_GROUP } from "./showcase-steel-connectivity";
 import { EXCLUDE_SECONDARY_GIRDER } from "./showcase-secondary-girder";
 import { EXCLUDE_GENERIC_IMPORT_STUDY } from "./showcase-generic-import-category";
+import { PLAN_READ_GROUP } from "./showcase-plan-read";
 
 export const WALL_DEVICE_TRIAL_GROUP = "group-g058-trial";
 
@@ -52,7 +56,7 @@ export const WALL_DEVICE_TRIAL_GROUP = "group-g058-trial";
 export const EXCLUDE_FRAMING_STUDIES = {
   path: "group_id",
   op: "not_in",
-  value: [WOOD_TRUSS_GROUP, WALL_FRAMING_GROUP, WOOD_DESIGN_GROUP, FLOOR_FRAMING_GROUP, ROOF_FRAMING_GROUP, GRAVITY_TRANSFER_GROUP, LATERAL_SHOWCASE_GROUP, RESIDENTIAL_DESIGN_GROUP, HOUSE_GROUP, STEEL_FRAMING_GROUP, SHELL_CROSSINGS_GROUP, STUD_SPACE_GROUP, INDOOR_DECKS_GROUP, EXCLUDE_STRUCTURAL_ANNOTATION.value, OWN_SECTION_GROUP, SHOWCASE_STEEL_GROUP, EXCLUDE_SECONDARY_GIRDER.value],
+  value: [WOOD_TRUSS_GROUP, WALL_FRAMING_GROUP, WOOD_DESIGN_GROUP, FLOOR_FRAMING_GROUP, ROOF_FRAMING_GROUP, GRAVITY_TRANSFER_GROUP, LATERAL_SHOWCASE_GROUP, RESIDENTIAL_DESIGN_GROUP, HOUSE_GROUP, STEEL_FRAMING_GROUP, MASONRY_GROUP, SHELL_CROSSINGS_GROUP, STUD_SPACE_GROUP, INDOOR_DECKS_GROUP, EXCLUDE_STRUCTURAL_ANNOTATION.value, OWN_SECTION_GROUP, SHOWCASE_STEEL_GROUP, EXCLUDE_SECONDARY_GIRDER.value],
 } as const;
 
 /** The same isolated examples stay out of CAD, wall inventory and both quantity schedules.
@@ -81,16 +85,19 @@ export const EXCLUDE_SHOWCASE_STUDIES = {
     EXCLUDE_GENERIC_IMPORT_STUDY.value,
     EXCLUDE_RENOVATION_PHASES.value,
     EXCLUDE_STOREFRONT.value,
+    PLAN_READ_GROUP,
     WALL_TYPE_THICKNESS_GROUP,
     EXCLUDE_PLAYABLE_PARTS.value,
     EXCLUDE_AVATARS.value,
     EXCLUDE_WALK_GAME.value,
     EXCLUDE_CHASE_GAME.value,
     EXCLUDE_DRIVABLE_PARTS.value,
+    BIG_MOVERS_GROUP,
     MOVES_GROUP,
     YARD_GROUP,
     CARRY_GROUP,
     DIGGER_GROUP,
+    SERVICE_GROUP,
   ],
 } as const;
 
