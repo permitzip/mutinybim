@@ -2,7 +2,7 @@
 import { defineCalc, type CalcOutput } from "@permitzip/bim-pack/runtime";
 import { z } from "zod";
 import type { CalcStep, CalcValue, Check } from "../aci-concrete";
-import { measure, say } from "../calc-words";
+import { measure, say, type WordSystem } from "../calc-words";
 import { ndsBasisSchema } from "../wood-design/nds-edition";
 import { combine, type LoadCase } from "../wood-member/load-combinations";
 import { SAMPLE_MEMBER_VALUES } from "../wood-member/wood-member-calc";
@@ -194,7 +194,7 @@ export function woodTrussAnalysis(i: WoodTrussAnalysisParsed): Worked<WoodTrussA
 
 export const WOOD_TRUSS_ANALYSIS_NOTICE = "A design aid, not a truss design. A metal-plate-connected truss is designed by its maker. Compare the geometry, the loads, every stated value and each result with that design before relying on it.";
 export const WOOD_TRUSS_ANALYSIS_NOT_CHECKED = "Not checked: plate sizes and teeth, bearing at the supports, joints off the members' centrelines, slip at the joints, deflection limits, permanent bracing, and handling and erection.";
-export const runWoodTrussAnalysis = (raw: unknown): CalcOutput<WoodTrussAnalysisResult | null> => runToNds(woodTrussAnalysisInputSchema, raw, WOOD_TRUSS_ANALYSIS_CALC_ID, WOOD_TRUSS_ANALYSIS_NOTICE, WOOD_TRUSS_ANALYSIS_NOT_CHECKED, woodTrussAnalysis);
+export const runWoodTrussAnalysis = (raw: unknown, units: WordSystem = "imperial"): CalcOutput<WoodTrussAnalysisResult | null> => runToNds(woodTrussAnalysisInputSchema, raw, WOOD_TRUSS_ANALYSIS_CALC_ID, WOOD_TRUSS_ANALYSIS_NOTICE, WOOD_TRUSS_ANALYSIS_NOT_CHECKED, woodTrussAnalysis, units);
 
 const wood = (nominal: string, o: Partial<FrameMemberInput> = {}): FrameMemberInput => ({ values: SAMPLE_MEMBER_VALUES, nominal, ft_psi: 600, ft_source: "SAMPLE, not a real grade", ke: 1, weak_axis: "braced_by_sheathing", top_edge: "continuously_braced", bottom_edge: { unbraced_length_in: 24 }, ...o });
 /** A 24 ft king-post truss at 6/12, sample values. */

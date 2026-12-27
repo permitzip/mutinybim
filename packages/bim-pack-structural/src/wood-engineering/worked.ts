@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { inUnitSystem, type WordSystem } from "../calc-words";
 import type { CalcOutput } from "@permitzip/bim-pack/runtime";
 import { z } from "zod";
 import { passes, ratio, type CalcIssue, type CalcStep, type CalcValue, type Check } from "../aci-concrete";
@@ -57,7 +58,8 @@ export class WorstChecks {
   list(): Check[] { return [...this.rows.values()]; }
 }
 
-export function workedOutput<T>(w: Worked<T>, notice: string, notChecked: string): CalcOutput<T> {
+export function workedOutput<T>(w: Worked<T>, notice: string, notChecked: string, units: WordSystem = "imperial"): CalcOutput<T> {
+  const detailOf = (c: Check) => units === "metric" ? c.wordsMetric ?? inUnitSystem(c.words, units) : c.words;
   const status = statusOf(w);
   const worst = governingOf(w.checks);
   const every = [...new Map(w.checks.flatMap((c) => c.cite).map((c) => [c.text, c] as const)).values()];
@@ -72,20 +74,20 @@ export function workedOutput<T>(w: Worked<T>, notice: string, notChecked: string
       ...w.checks.map((c) => v(`utilisation_${c.key}`, `${c.label}: demand ÷ limit`, ratio(c.utilisation), "1", c.cite)),
       ...(worst && status !== "incomplete" ? [v("governing", "Governing check", worst.label, null, worst.cite), v("max_utilisation", "Largest demand ÷ limit", ratio(worst.utilisation), "1", worst.cite)] : []),
     ],
-    steps: [...(w.steps ?? []), ...w.checks.map((c): CalcStep => ({ label: c.label, detail: c.words, cite: c.cite }))],
+    steps: [...(w.steps ?? []), ...w.checks.map((c): CalcStep => ({ label: c.label, detail: detailOf(c), cite: c.cite }))],
     issues: [
       { severity: "info", message: notice, cite: [] }, { severity: "info", message: notChecked, cite: [] },
       ...(w.notes ?? []).map((message): CalcIssue => ({ severity: "warning", message: `${w.name}: ${message}`, cite: [] })),
       ...(w.barred ?? []).map((b): CalcIssue => ({ severity: "error", message: `${w.name}: ${b.message}`, cite: b.cite })),
       ...w.open.map((m): CalcIssue => ({ severity: "error", message: `${w.name}: not checked. ${m}`, cite: [] })),
-      ...w.checks.filter((c) => !passes(c)).map((c): CalcIssue => ({ severity: "error", message: `${w.name}: ${c.label} is over its limit, ${c.words}`, cite: c.cite })),
+      ...w.checks.filter((c) => !passes(c)).map((c): CalcIssue => ({ severity: "error", message: `${w.name}: ${c.label} is over its limit, ${detailOf(c)}`, cite: c.cite })),
     ],
     detail: w.detail,
   };
 }
 
 /** Parses, holds the design to an edition this calc implements, and cites that edition. */
-export function runToNds<S extends z.ZodType<{ readonly nds: NdsBasis }>, T>(schema: S, raw: unknown, calcId: string, notice: string, notChecked: string, work: (i: z.output<S>) => Worked<T> | string): CalcOutput<T | null> {
+export function runToNds<S extends z.ZodType<{ readonly nds: NdsBasis }>, T>(schema: S, raw: unknown, calcId: string, notice: string, notChecked: string, work: (i: z.output<S>) => Worked<T> | string, units: WordSystem = "imperial"): CalcOutput<T | null> {
   const p = schema.safeParse(raw);
   if (!p.success) return refusedOutput(notice, "incomplete", p.error.issues.map((x) => ({ message: `${x.path.join(".") || "input"}: ${x.message}` })));
   const rule = ndsRuleFor(p.data.nds, calcId);
@@ -93,7 +95,7 @@ export function runToNds<S extends z.ZodType<{ readonly nds: NdsBasis }>, T>(sch
   const w = work(p.data);
   if (typeof w === "string") return refusedOutput(notice, "refused", [{ message: w }]);
   const edition: CalcValue = { key: "nds_edition", label: "NDS edition (the project's Code of Record)", value: rule.edition, unit: null, cite: [stated("NDS Code of Record", rule.source)] };
-  return citedTo<CalcOutput<T | null>>(rule.edition as NdsEdition, workedOutput({ ...w, values: [edition, ...(w.values ?? [])] }, notice, notChecked));
+  return citedTo<CalcOutput<T | null>>(rule.edition as NdsEdition, workedOutput({ ...w, values: [edition, ...(w.values ?? [])] }, notice, notChecked, units));
 }
 
 export interface CaseLoad { readonly case: LoadCase }
