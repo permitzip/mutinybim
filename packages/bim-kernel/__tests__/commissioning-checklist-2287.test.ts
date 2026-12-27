@@ -245,3 +245,13 @@ describe("commissioning checklist block (#2287)", () => {
     expect(gone.reads).toContain("deleted-1");
   });
 });
+
+it("keeps whitespace in equipment ids through selection and deduplication", () => {
+  const options = { templates: [FAN, PUMPS], elements: ["fan ", "fan "] };
+  const fan = partEl("fan", "ty.fan1", "EF-10");
+  const pump = partEl("fan ", "ty.pump", "P-10");
+  const selected = commissioningChecklist(model([fan, pump]), options);
+  expect([...new Set(selected.rows.map(row => row.elementId))]).toEqual(["fan "]);
+  expect([...new Set(selected.rows.map(row => row.template))]).toEqual([PUMPS.id]);
+  expect(commissioningChecklist(model([fan]), options).unknownElements).toEqual(["fan "]);
+});

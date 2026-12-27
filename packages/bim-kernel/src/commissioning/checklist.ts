@@ -355,7 +355,7 @@ export function commissioningChecklist(elements: Elements, options: Commissionin
 
 /** @internal Called after validating either a saved block or a new request. */
 export function checklistForValidatedOptions(elements: Elements, options: CommissioningChecklistOptions): CommissioningChecklist {
-  const named = options.elements ? [...new Set(options.elements.map((e) => e.trim()))] : null;
+  const named = options.elements ? [...new Set(options.elements)] : null;
   const only = named ? new Set(named) : null;
   const unknownElements = named ? named.filter((id) => !Object.hasOwn(elements, id) || elements[id] === undefined).sort() : [];
   const missing = new Set(unknownElements);
