@@ -33,6 +33,8 @@ const TICK_OFFSET_MM = 1.1;
 /** How far a floor's mark runs past the pipe on each side, and the gap to its label (paper mm). */
 const FLOOR_MARK_MM = 5;
 const FLOOR_LABEL_GAP_MM = 1;
+/** A longer floor name wraps, so it doesn't take the drawing's room (paper mm). */
+const FLOOR_LABEL_MAX_MM = 45;
 /** A pipe that ends on a floor passes it: how far off it may stop (model mm). */
 const FLOOR_TOUCH_MM = 1;
 
@@ -233,12 +235,12 @@ export function layoutPipingIsometric(roots: readonly DiagramNode[], pipes: read
     else floors.push({ z: level.elevationMm, names: [level.name.toUpperCase()] });
   }
   const floorLabel = ({ z, names }: (typeof floors)[number]): OneLineTextLine[] => names.map((name, i) => ({ text: i === names.length - 1 ? `${name} (${elevationText(z, opts.units)})` : name, bold: true }));
-  // As printed, and a little over so each name stays on one line.
-  const floorLabelWidth = (floor: (typeof floors)[number]): number => oneLineTextWidth(floorLabel(floor), Infinity, ONE_LINE_TEXT_MM) + 0.5;
+  // As printed, and a little over so a name that fits stays on one line.
+  const floorLabelWidth = (floor: (typeof floors)[number]): number => oneLineTextWidth(floorLabel(floor), FLOOR_LABEL_MAX_MM, ONE_LINE_TEXT_MM) + 0.5;
   const maxW = opts.maxWidthMm !== undefined && Number.isFinite(opts.maxWidthMm) && opts.maxWidthMm > 0 ? opts.maxWidthMm : MAX_W;
   // The floor names stand beside the outermost pipes: the pipes are drawn to leave them room.
   const floorRoom = Math.max(0, ...floors.map((floor) => floorLabelWidth(floor) + FLOOR_LABEL_GAP_MM + FLOOR_MARK_MM));
-  const targetMaxW = Math.max(maxW / 2, maxW - 2 * floorRoom);
+  const targetMaxW = Math.max(maxW / 3, maxW - 2 * floorRoom);
   const scale = SCALES.find((k) => (maxX - minX) * k <= targetMaxW && (maxY - minY) * k <= MAX_H) ?? SMALLEST;
   const P = (p: { readonly x: number; readonly y: number; readonly z: number }): Vec2 => {
     const q = project(p);

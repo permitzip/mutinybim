@@ -5,7 +5,7 @@
  * the same level is drawn higher for a pipe further back. Each floor is marked
  * on every standing pipe at that pipe's own place, never as one line across.
  */
-import { ISOMETRIC_AZIMUTHS, asElementId, type DiagramNode, type DiagramPipe, type OneLineItem, type RiserLevel } from "@permitzip/bim-kernel";
+import { ISOMETRIC_AZIMUTHS, ONE_LINE_TEXT_MM, asElementId, oneLineTextHeight, type DiagramNode, type DiagramPipe, type OneLineItem, type RiserLevel } from "@permitzip/bim-kernel";
 import { layoutPipingIsometric, projectIsometric } from "../src/diagrams/isometric-layout";
 
 const FT = 304.8;
@@ -89,8 +89,11 @@ describe("floors marked on a piping isometric", () => {
   });
 
   it("leaves the names room inside the width asked for", () => {
-    const { items, extent } = layoutPipingIsometric(NONE, [near, stack("east", 26, 0)], { levels: LEVELS, showFloorDatums: true, maxWidthMm: 200 });
+    const long = { id: asElementId("m"), name: "Mezzanine over the workshop and the loading bay", elevationMm: 6 * FT };
+    const { items, extent } = layoutPipingIsometric(NONE, [near, stack("east", 26, 0)], { levels: [...LEVELS, long], showFloorDatums: true, maxWidthMm: 200 });
     expect(extent.max.x - extent.min.x).toBeLessThanOrEqual(200.01);
+    // A long name wraps, and the short ones keep to one line.
+    for (const t of namesOf(items)) expect(oneLineTextHeight(t.lines, t.widthMm, ONE_LINE_TEXT_MM) > 5).toBe(t.lines[0]!.text.startsWith("MEZZ"));
     // Not squeezed: the two stacks are still 30° apart on the sheet.
     const [a, b] = ["near", "east"].map((id) => drawn(items, id).reduce((p, q) => (q.y < p.y ? q : p)));
     expect((b!.y - a!.y) / (b!.x - a!.x)).toBeCloseTo(Math.tan(Math.PI / 6), 2);
