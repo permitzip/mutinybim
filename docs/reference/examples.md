@@ -21874,7 +21874,9 @@ Run it: `npm run example -- plumbing-riser`, or paste it to an assistant connect
  * plumbing code tables), and the water demand with the Hunter curve. Then it
  * routes the piping with its fall, connects the fixtures, vents every fixture
  * into a 2 in. vent stack, and tags the building drain with its size,
- * slope and the fixture units it carries towards the outfall.
+ * slope and the fixture units it carries towards the outfall. A second sheet
+ * draws the same piping as a live isometric, seen from the southeast, with
+ * each floor marked where a stack passes it.
  *
  * Reading the numbers: each row in FIXTURES carries two figures that never
  * cross over. `dfu` is the drainage fixture unit count, and the drain sizing
@@ -21979,6 +21981,11 @@ export default defineScript({
     documents.tag(ctx, { view: plan, element: lastPiece(drain), at: at(40, -3), fields: ["pipe.size", "pipe.slope", "pipe.carries.dfu"] });
     const sheet = documents.sheet(ctx, { number: "P-101", name: "Level 1 plumbing plan" });
     documents.place(ctx, sheet, plan, { x: units.mm(300), y: units.mm(280) });
+
+    // The drains and vents as an isometric, drawn from the pipes: it follows them when they move.
+    const isometric = documents.diagram(ctx, { name: "Sanitary and Vent Isometric", kind: "plumbing_isometric", maxWidthMm: 500, hints: { systemKinds: ["sanitary", "vent"], azimuth: "se", showFloorDatums: true } });
+    const isoSheet = documents.sheet(ctx, { number: "P-601", name: "Sanitary and vent isometric" });
+    documents.place(ctx, isoSheet, isometric, { x: units.mm(320), y: units.mm(280) }, 1);
 
     ctx.label(`Riser: ${floorDfu * floors.length} DFU, ${branchIn} in branches, ${stackIn} in stack, ${drainIn} in building drain at 1/4 in per ft${gpm ? `, ${Math.round(gpm)} gpm water demand` : ""}`);
   },
@@ -23755,6 +23762,66 @@ export default defineScript({
     }
     ctx.report("Saddle", { segment: routes.supportedRun(ctx, support),
       findings: checks.clashes(ctx, { ids: [support], involving: true }).map(f => [f.rule, f.elementIds]) });
+  },
+});
+```
+
+## Ceiling anchor drill points
+
+List where to drill for the run supports on Level 1: RS-1's two rods on E-104 projected up to the Level 2 slab underside, in model and site coordinates, with slab edge, beam and opening distances and flags. Changes nothing unless onSheet is on: then each support's holes go on a new sheet as a live list (routes.placeAnchorPoints).
+
+Run it: `npm run example -- anchor-drill-points --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/anchor-drill-points.ts`](../../packages/bim-script/examples/anchor-drill-points.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Where to drill the ceiling anchors for the run supports on Level 1: each
+ * support's rods projected up to the underside of the slab above, in model
+ * and site coordinates, with the distance to the slab edge, beams and
+ * openings. On the Showcase, RS-1 (the HP-1 feeder saddle on E-104) hangs
+ * from two rods; E-105 rings the two holes on a reflected ceiling plan and
+ * lists them in a live block, both read from the model at every print.
+ * Nothing in the model changes. Layout data, not anchor design.
+ *
+ * Run it: `npm run example -- anchor-drill-points --showcase`, or paste it to
+ * an assistant connected to the MutinyBIM tool server ("run this script").
+ */
+import { defineScript, documents, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    zoneIn: { type: "number", default: 6, min: 0, max: 48, label: "Flag holes closer than this to an edge, opening or beam, in." },
+    onSheet: { type: "boolean", default: false, label: "Also list each support's holes live on a new sheet (an edit to preview and approve)" },
+  },
+  run(ctx, { zoneIn, onSheet }) {
+    const zone = units.in(zoneIn);
+    const anchors = routes.anchorPoints(ctx, { levels: ["Level 1"], edgeZone: zone, beamZone: zone });
+    ctx.report("Anchor points", anchors.points.length ? anchors.points.map((p) => ({
+      point: p.id,
+      support: p.mark,
+      run: p.runId,
+      slab: p.hostSlabId,
+      beam: p.beamId,
+      drill: { x_mm: p.at.x, y_mm: p.at.y, elevation_mm: p.at.z },
+      site: { east_mm: p.site.eastWest, north_mm: p.site.northSouth, elevation_mm: p.site.elevation },
+      drop_mm: p.dropMm,
+      edge_mm: p.edgeDistanceMm,
+      beam_mm: p.beamDistanceMm,
+      opening_mm: p.openingDistanceMm,
+      flags: p.flags.length ? p.flags : ["clear"],
+    })) : "No support on Level 1 declares the run it carries. Use routes.setSupport first.");
+    ctx.report("No structure above", anchors.unhosted.length ? anchors.unhosted.map((u) => `${u.mark || u.supportId}: ${u.reason}`) : "none");
+    if (!anchors.siteDefined) ctx.report("Site", "This model has no site, so the site coordinates equal model coordinates.");
+    const supports = [...new Set(anchors.points.map((p) => p.supportId))].slice(0, 6);
+    if (onSheet && supports.length > 0) {
+      // Live blocks, not typed rows: each re-reads its support's holes from the model at every print.
+      ctx.note({ publicNote: "Listed the run supports' anchor drill points live on sheet E-ANCHOR." });
+      const sheet = documents.sheet(ctx, { number: "E-ANCHOR", name: "ANCHOR DRILL POINTS" });
+      const blocks = supports.map((support, i) => routes.placeAnchorPoints(ctx, { support, sheet, edgeZone: zone, beamZone: zone, at: { x: units.mm(40), y: units.mm(40 + 70 * i) } }));
+      ctx.report("Live anchor lists", { sheet, blocks });
+    }
   },
 });
 ```
