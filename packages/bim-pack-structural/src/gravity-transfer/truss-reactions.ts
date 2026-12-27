@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { quantityText, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
-import type { RoofTrussFit } from "../wood-roof/roof-framing-from-model";
+import type { RoofTrussFit } from "../truss-fit";
 import type { TrussReactionCase, WoodTrussData } from "../wood-truss";
 import { byCase, type CaseForces, type Target, type TransferCase, type TrussNode } from "./transfer-engine";
 
