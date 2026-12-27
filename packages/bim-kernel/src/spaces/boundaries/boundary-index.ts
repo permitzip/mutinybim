@@ -5,6 +5,7 @@ import { ratingOf } from "../../registry/rating-kind-point";
 import { registerRevisionCarry } from "../../revision-carry";
 import { recordsOfKinds } from "../../store";
 import type { BimElement, ElementId, Vec2 } from "../../types";
+import { cellRange, type CellRange } from "../cell-range";
 import { boxOf, type Box } from "../space-geometry";
 import { BOUNDING_ELEMENT_POINT, boundingElementRow, boundsRooms, type BoundarySegment } from "./rows";
 
@@ -84,28 +85,8 @@ function cellKey(ix: number, iy: number): string {
   return `${ix},${iy}`;
 }
 
-interface CellRange {
-  readonly x0: number;
-  readonly x1: number;
-  readonly y0: number;
-  readonly y1: number;
-  /** How many cells it covers, or Infinity when they can't be gone through one by one. */
-  readonly count: number;
-}
-
-/** The grid cells within `marginMm` of a box. Every read and write of the grid takes its cells from here. */
-function cellRange(box: Box, marginMm = 0): CellRange {
-  const x0 = Math.floor((box.minX - marginMm) / BOUNDARY_GRID_MM);
-  const x1 = Math.floor((box.maxX + marginMm) / BOUNDARY_GRID_MM);
-  const y0 = Math.floor((box.minY - marginMm) / BOUNDARY_GRID_MM);
-  const y1 = Math.floor((box.maxY + marginMm) / BOUNDARY_GRID_MM);
-  // Past the safe integers, adding 1 changes nothing: a loop over cells that far off never ends.
-  const countable = [x0, x1, y0, y1].every(Number.isSafeInteger);
-  return { x0, x1, y0, y1, count: countable ? (x1 - x0 + 1) * (y1 - y0 + 1) : Infinity };
-}
-
 function cellsOfBox(box: Box): string[] | null {
-  const { x0, x1, y0, y1, count } = cellRange(box);
+  const { x0, x1, y0, y1, count } = cellRange(box, BOUNDARY_GRID_MM);
   if (count > MAX_CELLS) return null;
   const out: string[] = [];
   for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) out.push(cellKey(x, y));
@@ -275,7 +256,7 @@ function advance(state: BoundaryIndexState, to: Elements, changedIds: readonly s
         noteType(state, el);
         place(state, level, levelId, to, el);
       } else unplace(level, id);
-      for (const box of [before, placeBox(state, level, levelId, to, id)]) if (box) for (const n of idsIn(level, cellRange(box, NEIGHBOUR_MM))) near.add(n);
+      for (const box of [before, placeBox(state, level, levelId, to, id)]) if (box) for (const n of idsIn(level, cellRange(box, BOUNDARY_GRID_MM, NEIGHBOUR_MM))) near.add(n);
     }
     for (const id of near) {
       if (touched.has(id)) continue;
@@ -324,7 +305,7 @@ function byElementId(a: BoundarySegment, b: BoundarySegment): number {
 }
 
 function segmentsNear(level: LevelBoundary, box: Box): BoundarySegment[] {
-  return [...idsIn(level, cellRange(box))].flatMap((id) => level.segs.get(id) ?? []).sort(byElementId);
+  return [...idsIn(level, cellRange(box, BOUNDARY_GRID_MM))].flatMap((id) => level.segs.get(id) ?? []).sort(byElementId);
 }
 
 /** Every room-bounding segment on a level, by element id. */
