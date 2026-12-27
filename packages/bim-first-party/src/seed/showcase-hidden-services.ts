@@ -52,7 +52,8 @@ export function showcaseHiddenServicesSheet(): Command[] {
       props: {
         scale: 48, discipline: "plumbing",
         hiddenCategories: ["walls", "doors_windows", "rooms", "grids"],
-        section: { start: { x: WALL_END_X + 2 * FT, y: WALL_Y + 2 * FT }, end: { x: WALL_START_X - 2 * FT, y: WALL_Y + 2 * FT }, direction: 1, depthMm: Math.round(3 * FT) },
+        // G-950 explains one planned cut. Reference it on general plans, away from trade annotations.
+        section: { start: { x: WALL_END_X + 2 * FT, y: WALL_Y + 2 * FT }, end: { x: WALL_START_X - 2 * FT, y: WALL_Y + 2 * FT }, direction: 1, depthMm: Math.round(3 * FT), showInDisciplines: ["general"] },
       },
     },
     {

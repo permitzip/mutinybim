@@ -8,7 +8,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { createShowcaseDemoModel, HIDDEN_SERVICES_REGION, HIDDEN_SERVICES_WALL, RECORDED_HIDDEN_SERVICES, RECORDED_HIDDEN_SERVICES_NOT_CHECKED, type HiddenServiceRow } from "@permitzip/bim-first-party/seed";
-import { DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { asElementId, DEFAULT_SETTINGS, executeCommand, planReferenceViews, withUpgradePolicy, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { building, checks, defineScript, equipment, routes, runScript, sliceModel, units, type ScriptContext, type ServiceInZone } from "@permitzip/bim-script";
 import { SERVER_FEATURES } from "@permitzip/bim-sync";
 import { measureIn } from "@permitzip/bim-units";
@@ -62,6 +62,15 @@ it("lists a pipe through the wall with its system, what it carries, its size and
   });
 });
 
+it("uses the model units for the service size", async () => {
+  const base = empty();
+  await run({ ...base, settings: { ...base.settings, unitSystem: "metric" } }, (ctx) => {
+    const s = sample(ctx);
+    const duct = checks.servicesIn(ctx, { wall: s.wall, margin: inch(4) }).items.find((i) => i.id === s.duct);
+    expect(duct?.size).toBe("152Ø");
+  });
+});
+
 it("leaves out a duct just past the margin and lists it once the margin reaches it", async () => {
   await run(empty(), (ctx) => {
     const s = sample(ctx);
@@ -86,6 +95,15 @@ it("says which panel circuit an electrical item is on, never whether it is off",
     expect(ids(found.items)).toEqual([s.switchId]);
     expect(found.items[0]).toMatchObject({ element: "part", kind: "electrical_device", circuits: [{ linkId: "ckt-3", panel: "LP-1", panelId: "lp-1", positions: [3], circuit: "LP-1-3" }] });
     expect(JSON.stringify(found.items)).not.toMatch(/de-?energi[sz]ed|is off\b/i);
+  });
+});
+
+it("reports an unclassified part at the cut when its type was lost", async () => {
+  const model = empty();
+  const part = { kind: "part", id: asElementId("sw"), version: 1, authoredRev: {}, levelId: asElementId("L1"), typeId: asElementId("missing"), position: { x: 0, y: 0 }, offsetMm: 0, rotationDeg: 0, mark: "SW", values: {} } as const;
+  await run({ ...model, elements: { sw: part } }, (ctx) => {
+    const found = checks.servicesIn(ctx, { box: { min: { x: ft(-1), y: ft(-1), z: ft(-1) }, max: { x: ft(1), y: ft(1), z: ft(1) } } });
+    expect(found.notChecked).toEqual([{ id: "sw", element: "part", reason: expect.stringContaining("part type is missing") }]);
   });
 });
 
@@ -207,6 +225,11 @@ function sheetRows(items: readonly ServiceInZone[]): HiddenServiceRow[] {
 
 it("matches the Showcase G-950 table: the read on the finished Showcase", async () => {
   const model = createShowcaseDemoModel("services-in-showcase");
+  for (const id of ["view-plumb-dwv-l1", "view-mech-l1-cooling"]) {
+    const plan = model.elements[id];
+    if (plan?.kind !== "view") throw new Error("Expected plan " + id);
+    expect(planReferenceViews(model, plan).map((v) => v.id)).not.toContain("view-g950-wet-wall");
+  }
   let rows: HiddenServiceRow[] = [];
   let notChecked: { id: string; reason: string }[] = [];
   await run(model, (ctx) => {

@@ -53,7 +53,7 @@ function sample(ctx: ScriptContext) {
     system: { id: "sa", kind: "supply_air", name: "Supply air" },
     points: [{ x: ft(3), y: inch(10) }, { x: ft(7), y: inch(10) }],
   }).segment(1);
-  return { wall, near, far, duct };
+  return { wall, near, far, duct, level };
 }
 
 const REGION = { from: ft(3), to: ft(7), bottom: ft(2), top: ft(6) };
@@ -83,5 +83,18 @@ it("leaves out a readable run outside the margin and an unreadable one far from 
     // The pipe through the wall is found; the duct 3 in. off the face is past the 1 in. margin; the far pipe is clear.
     expect(found.items.map((i) => i.id)).toEqual([s.near]);
     expect(found.notChecked).toEqual([]);
+  });
+});
+
+it("keeps an unreadable large duct whose body can extend to the cut past the usual one-metre allowance", async () => {
+  await run((ctx) => {
+    const s = sample(ctx);
+    const big = routes.along(ctx, {
+      level: s.level, domain: "duct", size: routes.rect(ft(8), ft(2)), height: ft(4), insulation: null,
+      system: { id: "large-sa", kind: "supply_air", name: "Large supply" },
+      points: [{ x: ft(3), y: ft(4) }, { x: ft(7), y: ft(4) }],
+    }).segment(1);
+    mockFaults.set(big, "throw");
+    expect(checks.servicesIn(ctx, { wall: s.wall, region: REGION }).notChecked).toContainEqual(expect.objectContaining({ id: big }));
   });
 });

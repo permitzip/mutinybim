@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  connectionPartName, elementsOfKind, hostVoidsOf, isConvexRing, isLiveElement, signedPolygonArea, serviceLinkName, sizeLabel, systemKindLabel,
+  connectionPartName, elementsOfKind, hostVoidsOf, isConvexRing, isLiveElement, signedPolygonArea, serviceLinkName, sizeLabel, sizeHeight, sizeWidth, runOuterSize, systemKindLabel, unitSystemOf,
   type BimElement, type ModelState, type ServiceLink, type Vec2,
 } from "@permitzip/bim-kernel";
 import { aabbOfPoints, aabbOverlap, growAabb, visitConvexEdges, boxConvex, distance, elementShape, elementName, loftConvex, wallHeightsAt, type Aabb, type Convex, type P3 } from "@permitzip/bim-lint";
@@ -263,12 +263,13 @@ function circuitIndex(elements: Elements): ReadonlyMap<string, readonly ServiceC
   return out;
 }
 
-function describe(elements: Elements, el: BimElement): Pick<ServiceInZone, "kind" | "system" | "systemId" | "carries" | "size"> {
+function describe(model: ModelState, el: BimElement): Pick<ServiceInZone, "kind" | "system" | "systemId" | "carries" | "size"> {
+  const { elements } = model;
   if (el.kind === "run_segment" || el.kind === "run_fitting") {
     const system = saved(elements, el.systemId);
     const sys = system?.kind === "mep_system" ? system : null;
     const size = el.kind === "run_segment" ? el.size : el.ports[0]?.size;
-    return { kind: el.domain, system: sys?.name ?? null, systemId: sys?.id ?? null, carries: sys ? systemKindLabel(sys) : null, size: size ? sizeLabel(size) : null };
+    return { kind: el.domain, system: sys?.name ?? null, systemId: sys?.id ?? null, carries: sys ? systemKindLabel(sys) : null, size: size ? sizeLabel(size, unitSystemOf(model)) : null };
   }
   return { kind: partCategory(elements, el) ?? el.kind, system: null, systemId: null, carries: null, size: null };
 }
@@ -283,8 +284,8 @@ function partCategory(elements: Elements, el: BimElement): string | null {
 /** Runs, fittings and service parts. A generic part (a sleeve, a facade panel) is not a service. */
 function isService(elements: Elements, el: BimElement): boolean {
   if (el.kind === "run_segment" || el.kind === "run_fitting") return true;
-  const category = partCategory(elements, el);
-  return category !== null && category !== "generic";
+  // A missing type cannot establish that a placed part is a non-service. Report that gap.
+  return el.kind === "part" && partCategory(elements, el) !== "generic";
 }
 
 /**
@@ -340,6 +341,10 @@ type ShapeRead =
   | { readonly kind: "unread"; readonly reason: string };
 
 function readShape(elements: Elements, el: BimElement, levels: (name: string) => number | null): ShapeRead {
+  if (el.kind === "part") {
+    if (el.planned !== undefined) return { kind: "skip" };
+    if (!partCategory(elements, el)) return { kind: "unread", reason: "its part type is missing, so it has no body to read" };
+  }
   let unread: unknown = undefined;
   let shape: ReturnType<typeof elementShape>;
   try {
@@ -349,9 +354,8 @@ function readShape(elements: Elements, el: BimElement, levels: (name: string) =>
   }
   if (unread !== undefined) return { kind: "unread", reason: `its shape couldn't be read${unread instanceof Error && unread.message ? `: ${unread.message}` : ""}` };
   if (shape) return { kind: "shape", shape };
-  if (el.kind === "part" && el.planned !== undefined) return { kind: "skip" };
   if (el.kind === "run_segment" && Math.hypot(el.end.x - el.start.x, el.end.y - el.start.y, el.end.z - el.start.z) < 1e-6) return { kind: "skip" };
-  return { kind: "unread", reason: el.kind === "part" && elements[el.typeId]?.kind !== "part_type" ? "its part type is missing, so it has no body to read" : "it has no body to read" };
+  return { kind: "unread", reason: "it has no body to read" };
 }
 
 /** Where an element's own stored points put it, without its body: null when even those can't be read. */
@@ -364,6 +368,8 @@ function roughBox(elements: Elements, el: BimElement): Aabb | null {
   if (el.kind === "run_segment") {
     const z = level(el.levelId);
     if (z === null) return null;
+    // A flex bend may leave its end-to-end box. A large duct can reach beyond the fallback margin too.
+    if (el.flex) return null;
     pts.push({ x: el.start.x, y: el.start.y, z: el.start.z + z }, { x: el.end.x, y: el.end.y, z: el.end.z + z });
   } else if (el.kind === "run_fitting") {
     const z = level(el.levelId);
@@ -375,7 +381,15 @@ function roughBox(elements: Elements, el: BimElement): Aabb | null {
     pts.push({ x: el.position.x, y: el.position.y, z: z + (el.offsetMm ?? 0) });
   }
   if (pts.length === 0 || pts.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(p.z))) return null;
-  return aabbOfPoints(pts);
+  const box = aabbOfPoints(pts);
+  if (el.kind !== "run_segment") return box;
+  try {
+    const outer = runOuterSize(el.size, el.insulation);
+    const reach = Math.hypot(sizeWidth(outer), sizeHeight(outer)) / 2;
+    return Number.isFinite(reach) ? growAabb(box, reach) : null;
+  } catch {
+    return null; // Invalid dimensions cannot show that the unreadable run is clear.
+  }
 }
 
 /** The services in a zone of the model as it is now, the script's own edits included. */
@@ -422,7 +436,7 @@ export function servicesIn(ctx: ScriptContext, spec: ServicesInSpec): ServicesIn
       }
       if (!Number.isFinite(gap)) continue;
       items.push({
-        id, element: el.kind, name: elementName(elements, el), ...describe(elements, el),
+        id, element: el.kind, name: elementName(elements, el), ...describe(model, el),
         depthFromFace: zone.depth && Number.isFinite(depth) ? mmOut(depth) : null,
         gap: mmOut(gap), circuits: circuits.get(id) ?? [],
       });
