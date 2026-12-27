@@ -8,7 +8,7 @@
 import { GuestLinks, guestClosing, type Admission } from "./guest-links";
 import { GUEST_CLOSED, GUEST_LINE, shapeAsked } from "./walk-contract";
 import { byteRange, mediaType, uploadInput } from "./uploads";
-import { GUEST_FILE_READS, hasMeshFile, MESH_FILE_READS, MeshFileReads, namedMeshFile, type ModelMeshFiles } from "./model-mesh-files";
+import { copyMeshFiles, GUEST_FILE_READS, hasMeshFile, MESH_FILE_READS, meshFilesToCopy, MeshFileReads, namedMeshFile, type ModelMeshFiles } from "./model-mesh-files";
 import { showcaseMeshFile } from "@permitzip/bim-first-party/seed";
 import { promisify } from "node:util";
 import { gzip } from "node:zlib";
@@ -467,9 +467,9 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     const done = () => { inFlight.delete(work); };
     void work.then(done, done);
   }
-  const { models, creator, files: fileStore, library: libraryAssetStore, uploads, ifc } = storage;
-  // Only the sample's own files so far: the same in every copy, so none is kept per model.
-  const meshFiles: ModelMeshFiles = async (_modelId, digest) => showcaseMeshFile(digest);
+  const { models, creator, files: fileStore, library: libraryAssetStore, uploads, content, ifc } = storage;
+  // The sample's own files are the same in every copy, so none is kept per model. Any other is this model's own upload.
+  const meshFiles: ModelMeshFiles = async (modelId, digest) => showcaseMeshFile(digest) ?? await content?.read(modelId, digest) ?? null;
   const meshFileAsks = new Throttle(MESH_FILE_READS.perMinute, 60_000), meshFileReads = new MeshFileReads();
   const guestFileAsks = new Throttle(GUEST_FILE_READS.guest.perMinute, 60_000), guestFileReads = new MeshFileReads(GUEST_FILE_READS.guest.atOnce);
   const linkFileAsks = new Throttle(GUEST_FILE_READS.link.perMinute, 60_000), linkFileReads = new MeshFileReads(GUEST_FILE_READS.link.atOnce);
@@ -647,6 +647,12 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
 
   const NOT_YOURS = "That model isn't in your account or shared with you. It may have been deleted, or its owner stopped sharing it.";
   // The same words whether the file never existed or its model isn't the person's to see.
+  const FORK_FILES_DONT_FIT = uploads
+    ? "The imported shapes in this model don't fit in your storage, so no copy was made. Settings, Storage shows what is using it."
+    : "This server has no room for the imported shapes in this model, so no copy was made. Ask whoever runs it to free some space.";
+  /** A deleted model stays deleted when what it kept can't be removed. */
+  const freeContent = async (modelId: string) => content?.remove(modelId)
+    .catch((err: unknown) => console.error("[mutinybim-web] a deleted model's imported shapes are still in storage", { modelId, err }));
   const NO_FILE = "That file isn't here. It may have been deleted with its model, or the model is no longer shared with you.";
   /** A model the person owns or that was shared with them. */
   async function copyExportAccess(personId: string, modelId: string) {
@@ -1893,16 +1899,45 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         throw new Refusal(400, "Open the fork form again, name the copy and confirm the source revision.");
       }
       const prior = await creator.forkReceipt(user.id, nonce, source.id, revision);
-      if (prior?.state === "ready" && prior.name === name) return redirect(res, `/m/${prior.model_id}?view=plan`);
+      // Its files come after its record, because they belong to it. If they can't all be stored, a copy made just now goes
+      // again. One from an earlier request, or one somebody already edited, is never removed: it may hold their work.
+      const finish = async (copyId: string, madeNow: boolean) => {
+        const row = await db.modelById(copyId);
+        if (!row) throw new Refusal(410, "That copy is gone. Open the original and use a fresh form.");
+        const files = content && row.owner_id === user.id
+          ? meshFilesToCopy(await models.head(copyId), (digest) => showcaseMeshFile(digest) !== null) : [];
+        const copied = !content || files.length === 0 ? "kept"
+          : await copyMeshFiles(content, user.id, source.id, copyId, files).catch((err: unknown) => {
+            console.error("[mutinybim-web] a copy's imported shapes weren't stored", { modelId: copyId, err });
+            return "failed" as const;
+          });
+        if (copied === "kept") return redirect(res, `/m/${copyId}?view=plan`);
+        if (copied === "busy") throw new Refusal(503, "This copy's imported shapes are still being stored. Submit the same form again in a moment.");
+        if (!madeNow || (await models.head(copyId)).revision !== 0) {
+          throw new Refusal(copied === "full" ? 409 : 503, "This copy was made earlier, but some of its imported shapes could not be stored. Open it from My models: everything else is there. Free storage if it is full, then submit this form again.");
+        }
+        if (await db.deleteModel(copyId, user.id)) {
+          disconnect(copyId, null);
+          await freeContent(copyId);
+          await models.remove(copyId);
+        }
+        throw copied === "full" ? new Refusal(409, FORK_FILES_DONT_FIT)
+          : new Refusal(503, "The copy's imported shapes could not be stored, so no copy was made. Open the original and try again with a fresh form.");
+      };
+      if (prior?.state === "ready" && prior.name === name) return finish(prior.model_id, false);
       const model = await models.head(source.id);
       if (model.revision !== revision) throw new Refusal(409, "The original changed. Open the fork form again to review the saved revision.");
       await ownModel(user, source.id);
+      if (content) {
+        const needed = meshFilesToCopy(model, (digest) => showcaseMeshFile(digest) !== null).reduce((sum, file) => sum + file.bytes, 0);
+        if (needed > 0 && !await content.hasRoom(user.id, needed)) throw new Refusal(409, FORK_FILES_DONT_FIT);
+      }
       const result = await creator.fork(user.id, nonce, name, model, config.modelLimit);
       if (result === "quota") throw new Refusal(409, "Your account has no free model slot for this fork.");
       if (result === "conflict") throw new Refusal(409, "This form already requested a different model. Use a fresh fork form.");
       if (result === "busy") throw new Refusal(503, "This fork is still being created. Reopen My models or submit the same form again.");
       if (result.state === "abandoned") throw new Refusal(410, "The fork could not be saved. Reopen the original and use a fresh form.");
-      return redirect(res, `/m/${result.model_id}?view=plan`);
+      return finish(result.model_id, true);
     }
     const modelAction = pathname.match(/^\/models\/([a-z0-9-]+)\/(rename|delete)$/);
     if (user && method === "POST" && modelAction?.[1]) {
@@ -1923,6 +1958,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       guestLinks.modelGone(model.id);
       // Before the model's own file is set aside: this never throws, so the files go even if that fails.
       await fileStore.removeStored(model.id, stored);
+      await freeContent(model.id);
       await models.remove(model.id);
       console.log("[mutinybim-web] model deleted", { modelId: model.id, userId: user.id, files: stored.length });
       return redirect(res, `/models?deleted=${encodeURIComponent(model.name)}`);
