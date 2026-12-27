@@ -9,7 +9,7 @@ import { openingsOf, wallFramingOf } from "../wood-framing/wall-framing-from-mod
 import { headerOf, type FramingOpeningInput } from "../wood-framing/wall-framing-members";
 import { alternatePanel, isAlternate, isContinuous, type AlternatePanel } from "./alternate-panels";
 import { CORNER_HOLD_DOWN_LB, CORNER_PANEL_IN, crippleFactors, isSdcD, isTownhouseC, MAX_BETWEEN_PANELS_FT, MAX_FROM_END_FT, MAX_OFFSET_FT, MAX_WIND_MPH, MIN_TOTAL_IN, panelCredit, seismicFactors, seismicTableApplies, spacingLimit, veneerRule, windFactors, type Factor } from "./bracing-rules";
-import { needsConstruction, notVerified, panelConstruction, type FramedBeside, type PanelCheck, isPortal } from "./panel-construction";
+import { isPortal, needsConstruction, notVerified, panelConstruction, type FramedBeside, type PanelCheck } from "./panel-construction";
 import { panelDetails, type FootingUnder } from "./panel-details";
 import { anchorRead, footingFinder, headerDesignOf, NO_ANCHOR, wallBelow } from "./panel-model";
 import { BRACING_METHODS, isWallBracing, readWallBracingSettings, type AlternatePanelBasis, type BracingMethod, type WallBracingBasis, type WallBracingLine, type WallBracingSettings, type WallBracingStory } from "./wall-bracing-settings";

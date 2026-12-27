@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { areaConvexPieces, ceilingHeightAtPoint, derivedId, elementsOfKind, recordsOfKinds, lengthText, levelOf, planHostHoles, pointInPolygon, type BimElement, type Command, type PartTypeDefinition, type Vec2, layerBandsMm, materialIn, sampleWallProfileMm, convexIntersectionArea } from "@permitzip/bim-kernel";
+import { areaConvexPieces, ceilingHeightAtPoint, derivedId, elementsOfKind, recordsOfKinds, lengthText, layerBandsMm, levelOf, materialIn, planHostHoles, pointInPolygon, sampleWallProfileMm, convexIntersectionArea, type BimElement, type Command, type PartTypeDefinition, type Vec2 } from "@permitzip/bim-kernel";
 import { codeRecordFor, codeRecordIds, type CodeRecordRead } from "../code-record";
 import { inputDigest } from "../json-parts";
 import { STRUCTURAL_MATERIAL } from "../materials";

@@ -1,6 +1,7 @@
 /** Lane Q (round 7): quantities, classification, construction stages and the reserved cost engine. Shapes are in `./types` (exported by the kernel index). */
 export * from "./measure";
 export * from "./repeating-assembly";
+export * from "./room-trim";
 export * from "./room-wall-finishes";
 export * from "./group";
 export * from "./hosted";
@@ -28,5 +29,7 @@ export { prepareCurrencyEvidence, reopenCurrencyEvidence, type CurrencyEvidenceR
 export * from "../schedules/templates/takeoff";
 export * from "./bill-of-materials";
 export * from "../schedules/templates/bill-of-materials";
+export * from "./asset-register";
+export * from "../schedules/templates/asset-register";
 export { fundingMapDigest, reviewFundingScope, type FundingMap, type FundingReview, type PinnedFundingMap } from "../cost/funding";
 export { procurementPlanDigest, reviewProcurementLedger, reviewProcurementScopeSet, type PinnedProcurementPlan, type ProcurementLedger, type ProcurementPlan, type ProcurementScopeSet } from "../cost/procurement";
