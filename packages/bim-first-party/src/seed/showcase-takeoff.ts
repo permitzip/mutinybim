@@ -20,6 +20,7 @@ import { PORTAL_FRAMES_GROUP } from "./showcase-portal-frames";
 import { FOUNDATION_LAYOUT_GROUP } from "./showcase-foundation-layout";
 import { MASONRY_GROUP } from "./showcase-masonry";
 import { STEEL_FRAMING_GROUP } from "./showcase-steel-framing";
+import { FEEDBACK_LOG_GROUP } from "./showcase-finding-trace";
 import { SHELL_CROSSINGS_GROUP } from "./showcase-shell-crossings";
 import { BARRIER_GROUP } from "./showcase-barrier-laps";
 import { GIVEN_STAIR_GROUP } from "./showcase-stair-given-sizes";
@@ -89,6 +90,7 @@ export const EXCLUDE_FRAMING_STUDIES = {
     HOUSE_SETUP_GROUP,
     HOUSE_SETUP_LOADS_GROUP,
     FLOOR_OPENINGS_GROUP,
+    FEEDBACK_LOG_GROUP,
     STEEL_FRAMING_GROUP,
     MASONRY_GROUP,
     FOUNDATION_LAYOUT_GROUP,

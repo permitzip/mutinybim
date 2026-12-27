@@ -1,3 +1,4 @@
+import { riserBandOf, RISER_GAS_TOLERANCE_MM } from "./riser-bands";
 import { highPressureCfh, lowPressureCfh, usesHighPressure } from "@permitzip/bim-calc";
 import { nominalInOf, oneLineItemsExtent, oneLineTextHeight, pipeSegmentOf, pipeSpec, specOfSize } from "@permitzip/bim-kernel";
 import type { DiagramEdge, DiagramNode, OneLineItem, OneLineTextLine, RiserLevel, Vec2 } from "@permitzip/bim-kernel";
@@ -43,8 +44,6 @@ const ROOT_LEAD = 34;
 const BOX_W = 22;
 const BOX_H = 10;
 const METER_R = 3.8;
-/** Small floor-slab tolerance (6 in.) for pressurized supply piping when levelId is unavailable. */
-const SUPPLY_Z_TOLERANCE_MM = 150;
 
 const round = (p: Vec2): Vec2 => ({ x: Math.round(p.x * 100) / 100, y: Math.round(p.y * 100) / 100 });
 
@@ -58,11 +57,7 @@ function bandOf(levels: readonly RiserLevel[], z: number | undefined, levelId: s
     const byId = levels.findIndex((l) => l.id === levelId);
     if (byId >= 0) return byId;
   }
-  if (z === undefined) return levels.length;
-  for (let i = 0; i < levels.length; i++) {
-    if ((levels[i] as RiserLevel).elevationMm <= z + SUPPLY_Z_TOLERANCE_MM) return i;
-  }
-  return Math.max(0, levels.length - 1);
+  return riserBandOf(levels, z, levelId, RISER_GAS_TOLERANCE_MM);
 }
 
 function parseNumber(text: string | undefined): number {
