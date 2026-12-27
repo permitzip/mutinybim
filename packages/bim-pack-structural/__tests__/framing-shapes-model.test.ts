@@ -5,7 +5,7 @@
  * raked top, and what stands on a roof (a dormer's face and cheek, a point load). Every number is worked by hand.
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { DEFAULT_SETTINGS, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, executeCommand, GEOMETRY_SOLID_PROGRAM_2_FEATURE, KINDS_ADDON_OWNED_FEATURE, PARTS_PACK_VALUES_FEATURE, WALLS_SURFACE_BINDING_FEATURE, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, executeCommand, playCopy, GEOMETRY_SOLID_PROGRAM_2_FEATURE, KINDS_ADDON_OWNED_FEATURE, PARTS_PACK_VALUES_FEATURE, WALLS_SURFACE_BINDING_FEATURE, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { building, defineScript, runScript, sliceModel, structural, units, type FrameFloorSpec, type FrameWallSpec, type GravityTransferSpec, type ScriptContext } from "@permitzip/bim-script";
 import { floorFramingOf, gravityTransferOf, roofFramingOf, wallFramingOf } from "../src";
 
@@ -59,7 +59,9 @@ describe("a floor with a curved edge", () => {
   });
 
   it("cuts the rim in the edge's straight pieces and each joist to the piece in front of it", async () => {
-    const r = floorOf(await floor(points, { ...over, curvedRim: "segments" }));
+    const m = await floor(points, { ...over, curvedRim: "segments" });
+    const r = floorOf(m);
+    expect(floorOf(playCopy(m).model).members).toEqual(r.members);
     expect(bad(r.findings)).toEqual([]);
     expect(r.findings.map((f) => f.code)).toContain("curved-rim");
     const chord = 2 * 120 * Math.sin(HALF / 12);
@@ -142,6 +144,8 @@ describe("a sloped floor", () => {
     const r = roofFramingOf(m.elements, m.elements.RFF!)!;
     expect(bad(r.findings)).toEqual([]);
     expect(r.members.filter((x) => x.role === "rafter")).toHaveLength(13);
+    const guest = playCopy(m).model;
+    expect(roofFramingOf(guest.elements, guest.elements.RFF!)?.members).toEqual(r.members);
     const p = pathOf(m);
     expect(p.framing).toEqual([expect.objectContaining({ id: "RFF", kind: "floor" })]);
     // 16 ft x 13 ft x 40 psf.

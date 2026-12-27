@@ -125,6 +125,17 @@ describe("panels on the framing", () => {
 });
 
 describe("the purchase list", () => {
+  it("prints metric stock sizes without changing supplier identities, counts or prices", () => {
+    const rows = woodPurchaseOf(house.elements, house.elements[listId]!, "metric")!.lines;
+    const order = (r: typeof rows) => r.map((l) => [l.key, l.buy, l.price]);
+    expect(order(rows)).toEqual(order(list(house).lines));
+    for (const group of ["panels", "lumber"]) {
+      const items = rows.filter((l) => l.group === group).map((l) => l.item);
+      expect(items.length).toBeGreaterThan(0);
+      for (const item of items) expect(item).toMatch(/mm$/);
+    }
+  });
+
   it("has one line for each thing, from the plans that own it", () => {
     const r = list(house);
     expect(new Set(r.lines.map((l) => l.key)).size).toBe(r.lines.length);
