@@ -127,8 +127,8 @@ export interface ResolvedSurfaceThermalAssembly {
   readonly layerSetMissing?: readonly AssemblyMissingLayer[];
   /** Why the declared layer set could not be used, in words. */
   readonly layerSetIssue?: string;
-  /** Why the declared layer set could not be used, as a code: not registered, a layer incomplete, or no layer thicker than 0 mm. */
-  readonly layerSetStatus?: "not-registered" | "incomplete" | "no-usable-layers";
+  /** Why the declared layer set was discarded, including an explicit thermal override. */
+  readonly layerSetStatus?: "not-registered" | "incomplete" | "no-usable-layers" | "authored-value-wins";
   /** Conductivity-only material below the EnergyPlus resistance minimum. */
   readonly resistanceLimited?: true;
   /** Inclusive, one-based range replaced by an equivalent resistance in a reduced construction. */
@@ -525,7 +525,7 @@ export function resolveSurfaceThermalAssembly(
       return { ...layeredAssembly(sanitizeEpName(`Const_LayerSet_${set.id}_R${String(roundN(target, 3)).replace(".", "_")}`), layers, warnings, setId), authoredTarget: true };
     }
     warnings.push(`Thermal: authored U ${targetU} W/m²·K is higher than layer set ${setId} (U ${layersU} W/m²·K); the authored value wins as a no-mass construction. Remove the authored value to use the layers.`);
-    return { ...noMassAssembly(target, warnings), layerSetId: setId, authoredTarget: true };
+    return { ...noMassAssembly(target, warnings), layerSetId: setId, layerSetStatus: "authored-value-wins", authoredTarget: true };
   }
 
 
