@@ -71,18 +71,20 @@ export interface StagedUnitState {
   /** The outdoor air damper is fully open for free cooling. */
   readonly freeCooling: boolean;
   readonly fanOff: boolean;
+  /** The unit's own operating schedule runs it. Always, for a unit with none. */
+  readonly occupied: boolean;
   /** The conditions the table was read past, and held at. */
   readonly heldAt: { readonly wetBulb: boolean; readonly dryBulb: boolean; readonly outdoor: boolean };
   /** The table's capacity would take the air past saturation, so it leaves saturated with the same total. */
   readonly saturated: boolean;
 }
-const STATE = { mode: 10, heating: 100, freeCooling: 1_000, fanOff: 10_000, heldAt: 100_000, saturated: 1_000_000 } as const;
+const STATE = { mode: 10, heating: 100, freeCooling: 1_000, fanOff: 10_000, heldAt: 100_000, saturated: 1_000_000, unoccupied: 10_000_000 } as const;
 
 export function readStagedState(code: number): StagedUnitState {
   const digit = (place: number): number => Math.floor(Math.round(code) / place) % 10;
   const held = digit(STATE.heldAt);
   return {
-    stage: digit(1), mode: STAGED_COOLING_MODES[digit(STATE.mode)] ?? "cooling", heating: digit(STATE.heating) === 1, freeCooling: digit(STATE.freeCooling) === 1, fanOff: digit(STATE.fanOff) === 1,
+    stage: digit(1), mode: STAGED_COOLING_MODES[digit(STATE.mode)] ?? "cooling", heating: digit(STATE.heating) === 1, freeCooling: digit(STATE.freeCooling) === 1, fanOff: digit(STATE.fanOff) === 1, occupied: digit(STATE.unoccupied) !== 1,
     heldAt: { wetBulb: held % 2 === 1, dryBulb: Math.floor(held / 2) % 2 === 1, outdoor: held >= 4 }, saturated: digit(STATE.saturated) === 1,
   };
 }
@@ -114,6 +116,8 @@ export interface CompiledStagedUnit {
   readonly controls: readonly StagedControlUsed[];
   /** What its rooms hold against bare air, and where each number is from. `rooms` lists its rooms that state their own. */
   readonly roomCapacitance: CompiledRoomCapacitance;
+  /** False: the unit has no operating schedule, so its occupied hours are the whole day. */
+  readonly scheduled: boolean;
   /** The least time a compressor runs and stays off, in the run's minutes. */
   readonly minimumOnMinutes: number;
   readonly minimumOffMinutes: number;
@@ -337,6 +341,9 @@ function planUnit(doc: Doc, input: StagedUnitExportInput, equipment: HvacTopolog
   if (!always && nightHeat === null && loop.heatingCoilType) gaps.push("No night heating setpoint is stated, so the unit doesn't heat outside its schedule.");
 
   // ---- What a reader must know of the result.
+  limits.push(always
+    ? "The unit has no operating schedule, so its occupied hours are the whole day."
+    : "Occupied hours are those the unit's own operating schedule runs it. Whole-day values also count the hours it is off.");
   if (!always) limits.push("Outside its schedule the damper is closed, with no free cooling and no drying. The run has no warm-up or cool-down before occupancy.");
   if (loop.heatingCoilType) {
     const coil = heatingCoil(doc, unitary);
@@ -461,6 +468,11 @@ function writeUnit(doc: Doc, input: StagedUnitExportInput, plan: Plan, index: nu
     if (kept.length > 0) doc[cls] = Object.fromEntries(kept);
     else delete doc[cls];
   };
+  /**
+   * The unit's fan, heating coil or air terminal, free of the unit's own schedule: the control below decides when it runs,
+   * on a night call too, and on that schedule EnergyPlus would let no air through. A section's own schedule stays.
+   */
+  const atAnyHour = (body: Obj): Obj => (plan.schedule !== null && body.availability_schedule_name === plan.schedule ? { ...body, availability_schedule_name: "AlwaysOn" } : body);
   const kgPerS = (m3PerS: number): number => round(m3PerS * standardAirDensity(input.elevationM), 8);
 
   // ---- The unit's own objects, in place of its unitary system's.
@@ -474,12 +486,12 @@ function writeUnit(doc: Doc, input: StagedUnitExportInput, plan: Plan, index: nu
   const supplyNode = text(unitary.air_outlet_node_name);
   const coilName = n("Coil");
   const top = Math.max(plan.fanOnly, plan.heatFlow, ...plan.stageFlows);
-  put("Fan:ConstantVolume", fanName, { ...fan, maximum_flow_rate: round(top, 6) });
+  put("Fan:ConstantVolume", fanName, { ...atAnyHour(fan), maximum_flow_rate: round(top, 6) });
   put("Coil:UserDefined", coilName, {
     overall_model_simulation_program_calling_manager_name: n("CoilModel_Call"), model_setup_and_sizing_program_calling_manager_name: n("CoilSetup_Call"),
     number_of_air_connections: 1, air_connection_1_inlet_node_name: dx.evaporator_inlet_node_name, air_connection_1_outlet_node_name: dx.evaporator_outlet_node_name, plant_connection_is_used: "No",
   });
-  if (heater) put(heater.type, heater.name, { ...heater.body, temperature_setpoint_node_name: heater.body.air_outlet_node_name });
+  if (heater) put(heater.type, heater.name, { ...atAnyHour(heater.body), temperature_setpoint_node_name: heater.body.air_outlet_node_name });
   const pieces = [
     { type: "Fan:ConstantVolume", name: fanName, inlet: text(fan.air_inlet_node_name), outlet: text(fan.air_outlet_node_name) },
     { type: "Coil:UserDefined", name: coilName, inlet: text(dx.evaporator_inlet_node_name), outlet: text(dx.evaporator_outlet_node_name) },
@@ -558,6 +570,9 @@ function writeUnit(doc: Doc, input: StagedUnitExportInput, plan: Plan, index: nu
   const stageCount = stages.length;
   const [cool, heat, dry, mode, stage, heatOn, open, openAge, off, total, sensible, state, ready] = ["Cool", "Heat", "Dry", "Mode", "Stage", "HeatOn", "Open", "OpenAge", "FanOff", "Total", "SensibleHeat", "State", "Ready"].map(global) as [string, string, string, string, string, string, string, string, string, string, string, string, string];
 
+  // A unit with no schedule reports the same state as before.
+  const unoccupied = plan.schedule === null ? null : global("Unoccupied");
+
   // ---- Start of a design day: every compressor may start at once.
   program("Start", "BeginNewEnvironment", [
     ...globals.filter((g) => g !== ready && !stages.some((s) => s.age === g)).map((g) => `SET ${g} = 0`),
@@ -576,7 +591,7 @@ function writeUnit(doc: Doc, input: StagedUnitExportInput, plan: Plan, index: nu
   if (plan.schedule !== null) {
     // Out of reach, so nothing calls: a night setpoint nobody states keeps the unit off.
     const night = [`SET ${occupied} = 0`, `SET ${coolAt} = ${plan.night.coolC === null ? 1000 : round(plan.night.coolC, 4)}`, ...(heats ? [`SET ${heatAt} = ${plan.night.heatC === null ? -1000 : round(plan.night.heatC, 4)}`] : [])];
-    lines.push(...when(`${sensor("Schedule", plan.schedule, "Schedule Value")} <= 0`, ...night));
+    lines.push(...when(`${sensor("Schedule", plan.schedule, "Schedule Value")} <= 0`, ...night), `SET ${unoccupied} = 1 - ${occupied}`);
   }
   lines.push(`IF ${room} > ${coolAt}`, `SET ${cool} = 1`, `ELSEIF ${room} <= (${coolAt} - ${round(plan.coolDiffK, 5)})`, `SET ${cool} = 0`, "ENDIF");
   if (heats) lines.push(`IF ${room} < ${heatAt}`, `SET ${heat} = 1`, `ELSEIF ${room} >= (${heatAt} + ${round(plan.heatDiffK ?? 0, 5)})`, `SET ${heat} = 0`, "ENDIF", ...when(`${cool} == 1`, `SET ${heat} = 0`));
@@ -657,7 +672,7 @@ function writeUnit(doc: Doc, input: StagedUnitExportInput, plan: Plan, index: nu
   const terminalSum = terminals.reduce((a, t) => a + t.m3PerS, 0);
   terminals.forEach((t, i) => {
     const share = t.m3PerS / terminalSum;
-    put(t.object, t.name, { ...doc[t.object]?.[t.name], maximum_air_flow_rate: round(top * share, 6) });
+    put(t.object, t.name, { ...atAnyHour(doc[t.object]?.[t.name] ?? {}), maximum_air_flow_rate: round(top * share, 6) });
     lines.push(`SET ${actuator(`Supply${i + 1}`, t.name, t.object, "Mass Flow Rate")} = ${flow} * ${round(share, 8)}`);
   });
   const controllerName = `${loop.name}_OAController`;
@@ -697,7 +712,7 @@ function writeUnit(doc: Doc, input: StagedUnitExportInput, plan: Plan, index: nu
     `SET ${dewT} = @TsatFnHPb ${hout} ${pressure}`,
     ...when(`${outT} < ${dewT}`, `SET ${outT} = ${dewT}`, `SET ${outW} = @WFnTdbH ${dewT} ${hout}`, `SET ${soaked} = 1`),
   ));
-  coil.push(`SET ${state} = ${stage} + (${STATE.mode} * ${mode}) + (${STATE.heating} * ${heatOn}) + (${STATE.freeCooling} * ${open}) + (${STATE.fanOff} * ${off}) + (${STATE.heldAt} * ${held}) + (${STATE.saturated} * ${soaked})`);
+  coil.push(`SET ${state} = ${stage} + (${STATE.mode} * ${mode}) + (${STATE.heating} * ${heatOn}) + (${STATE.freeCooling} * ${open}) + (${STATE.fanOff} * ${off}) + (${STATE.heldAt} * ${held}) + (${STATE.saturated} * ${soaked})${unoccupied === null ? "" : ` + (${STATE.unoccupied} * ${unoccupied})`}`);
   program("CoilSetup", "UserDefinedComponentModel", [`SET ${local("Unused")} = 0`]);
   program("CoilModel", "UserDefinedComponentModel", coil);
 
@@ -730,7 +745,7 @@ function writeUnit(doc: Doc, input: StagedUnitExportInput, plan: Plan, index: nu
       const c = unitControl(operation.model, id);
       return c?.text ? [{ id, label: c.label, text: c.text, from: c.from }] : [];
     }),
-    minimumOnMinutes: plan.minutesOn, minimumOffMinutes: plan.minutesOff, humiditySetpointPct: plan.humidity?.on ?? null,
+    scheduled: plan.schedule !== null, minimumOnMinutes: plan.minutesOn, minimumOffMinutes: plan.minutesOff, humiditySetpointPct: plan.humidity?.on ?? null,
     outdoorAirNeedM3PerS: controller && needs.every((v) => v !== null) ? round(needs.reduce((a, v) => a + (v ?? 0), 0), 6) : null,
     airflowHeld: plan.grids.filter((g) => g.airflowHeld).map(({ stage: s, mode: m }) => ({ stage: s, mode: m })),
     series: names, gaps: plan.gaps, limits: [capacitanceLimit(controlRoom, controlHeat), ...plan.limits, ...conflictWarnings(operation.model, plan.used, true)],
