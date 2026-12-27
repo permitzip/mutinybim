@@ -2119,6 +2119,19 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(ofKind(model, "sheet").map((s) => field<string>(s, "number"))).toEqual(["G-994"]);
   }, 120_000);
 
+  it("finding-trace reads the duct-through-beam clash open, linked to its RFI and the determination answering it, and the RFI reaches the clash (#2261)", async () => {
+    const { report, model } = await run("finding-trace");
+    const ledger = report?.find((r) => r.label === "Finding ledger")?.value as { finding: string; rule: string; standing: string; decidedBy: string | null; questions: string[]; determinations: string[] }[];
+    expect(ledger).toHaveLength(1);
+    expect(ledger[0]).toMatchObject({ rule: "clash-hard", standing: "Open", decidedBy: null, questions: ["TRACE-RFI-1 (linked)"], determinations: ["Duct drops 300 mm under beam B-1 (answers)"] });
+    const reach = report?.find((r) => r.label === "What the RFI reached")?.value as { elements: string[]; findings: string[]; determinations: string[] };
+    expect(reach.findings).toEqual([ledger[0]?.finding]);
+    expect(reach.elements.map((id) => ofKind(model, "beam").some((b) => b.id === id) ? "beam" : ofKind(model, "run_segment").some((r) => r.id === id) ? "duct" : id)).toEqual(["beam", "duct"]);
+    expect(reach.determinations).toEqual(["Duct drops 300 mm under beam B-1"]);
+    // Nobody decided it: a script never records a decision on a finding.
+    expect(ofKind(model, "finding_disposition")).toEqual([]);
+  }, 120_000);
+
   it("duct-through-wall-opening: ducts in openings made for them are penetrations; a duct at a too-small opening is still a hard clash", async () => {
     const { report, label } = await run("duct-through-wall-opening");
     const ducts = report?.find((r) => r.label === "Ducts")?.value as { outsideAir: string; exhaust: string; tooBig: string };

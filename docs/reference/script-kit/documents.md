@@ -149,7 +149,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.conflictTable`](#documentsconflicttable): Recorded document conflicts as a table.
 - [`documents.addSubmittal`](#documentsaddsubmittal): Record a vendor submittal package offered for model elements and requirement references.
 - [`documents.recordDivergence`](#documentsrecorddivergence): Record a divergence between an approved submittal product / cut sheet and the contract design basis.
-- [`documents.coordinationTrace`](#documentscoordinationtrace): Trace every drawing sheet, RFI/question, submittal, divergence, and Storybook determination linked to `elementIds`.
+- [`documents.coordinationTrace`](#documentscoordinationtrace): Trace every drawing sheet, RFI/question, submittal, divergence, and Storybook determination linked to `elementIds`, and the findings about them (#2261): each with its standing on this copy (`open`, `accepted_known`, `waived`, `deferred_to_stage`, `override`, `earlier_version`, `lapsed`), who decided, when and why, a `retracted` field when the decision was taken back, and the questions and determinations it links to (as `checks.findingLedger` gives them).
+- [`documents.decisionReach`](#documentsdecisionreach): What else one decision touched, read-only (#2261): from a question (by id or number) or a determination, the elements it and the records linked to it point at, every finding whose decision cites it (or that it links to by a typed link to `{ kind: "finding", id }`) with that finding's standing, the determinations answering a question (or the questions a determination answers), and the sheets showing those elements.
 - [`documents.sheetsForElements`](#documentssheetsforelements): Find every drawing sheet depicting any of `elementIds` via plan/section/3D viewports, linked details, or direct anchors.
 - [`documents.coordinationForSheet`](#documentscoordinationforsheet): Reverse lookup for a sheet: list all RFIs, submittals, divergences, and Storybook decisions linked to elements on `sheetId`.
 - [`documents.coordinationImpacts`](#documentscoordinationimpacts): Check which RFIs, submittals, or divergences would be modified or orphaned if `touchedIds` are edited or `removedIds` deleted.
@@ -5381,13 +5382,13 @@ export default defineScript({
 
 ## documents.coordinationTrace
 
-Trace every drawing sheet, RFI/question, submittal, divergence, and Storybook determination linked to `elementIds`.
+Trace every drawing sheet, RFI/question, submittal, divergence, and Storybook determination linked to `elementIds`, and the findings about them (#2261): each with its standing on this copy (`open`, `accepted_known`, `waived`, `deferred_to_stage`, `override`, `earlier_version`, `lapsed`), who decided, when and why, a `retracted` field when the decision was taken back, and the questions and determinations it links to (as `checks.findingLedger` gives them). Decisions on clashes are listed always; `{ clashes: true }` also runs the clash check near the elements so open clashes join. On a partial read the findings are empty and `findingsNotRead` says why.
 
 ```ts
-coordinationTrace(ctx: ScriptContext, elementIds: readonly string[]): ElementCoordinationTrace
+coordinationTrace(ctx: ScriptContext, elementIds: readonly string[], options?: CoordinationTraceOptions): CoordinationTraceWithFindings
 ```
 
-Topics: coordination, rfi, submittal, divergence, storybook, sheets, traceability
+Topics: coordination, rfi, submittal, divergence, storybook, sheets, traceability, findings, clash decisions, why is this here
 
 <details><summary>Example script</summary>
 
@@ -5395,12 +5396,42 @@ Topics: coordination, rfi, submittal, divergence, storybook, sheets, traceabilit
 import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["part", "sheet", "view", "question"] },
+  reads: { all: true },
   parameters: {},
   run(ctx) {
     const ids = ctx.model.ofKind("part").slice(0, 2).map((p) => p.id);
     const trace = documents.coordinationTrace(ctx, ids);
-    ctx.report("Trace", { sheets: trace.sheets.length, questions: trace.questions.length, submittals: trace.submittals.length });
+    ctx.report("Trace", { sheets: trace.sheets.length, questions: trace.questions.length, submittals: trace.submittals.length, findings: trace.findings.map((f) => [f.findingId, f.standingWords]) });
+  },
+});
+```
+
+</details>
+
+## documents.decisionReach
+
+What else one decision touched, read-only (#2261): from a question (by id or number) or a determination, the elements it and the records linked to it point at, every finding whose decision cites it (or that it links to by a typed link to `{ kind: "finding", id }`) with that finding's standing, the determinations answering a question (or the questions a determination answers), and the sheets showing those elements. One hop, never a chain. An unknown question or determination is refused. Needs the whole model (`reads: { all: true }`). See the finding-trace example.
+
+```ts
+decisionReach(ctx: ScriptContext, spec: DecisionReachSpec): DecisionReach
+```
+
+Topics: decision reach, reverse lookup, what did this rfi touch, rfi impact, determination impact, feedback log, clash decisions, traceability, findings
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const q = ctx.model.ofKind("question")[0];
+    if (q) {
+      const reach = documents.decisionReach(ctx, { questionId: q.id });
+      ctx.report("What the RFI reached", { elements: reach.elements, findings: reach.findings.map((f) => [f.findingId, f.standingWords]), sheets: reach.sheets.map((s) => s.sheetNumber) });
+    }
   },
 });
 ```

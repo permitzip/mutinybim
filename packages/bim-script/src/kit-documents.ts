@@ -2,6 +2,9 @@ import { withCircuitChamferRadius } from "@permitzip/bim-pack-electrical";
 import { componentFootprintsOf } from "@permitzip/bim-pack-architecture";
 import { projectIntake } from "./kit-project-intake";
 import { projectTemplates } from "./kit-project-template";
+import { readDecisionReach, traceFindings, type CoordinationTraceOptions, type DecisionReachSpec } from "./finding-trace";
+import type { DecisionReach } from "@permitzip/bim-kernel/findings";
+import type { ElementCoordinationTrace } from "@permitzip/bim-kernel";
 import { isReadonlyArray, explainPlanVisibility, type PlanVisibilityReport } from "@permitzip/bim-kernel";
 import {
   censusSpecReferences,
@@ -4545,9 +4548,25 @@ export const documents = {
     });
     return divergenceId;
   },
-  /** Trace every drawing sheet, RFI/question, vendor submittal, approved divergence, and Storybook determination linked to `elementIds`. */
-  coordinationTrace(ctx: ScriptContext, elementIds: readonly string[]) {
-    return onWorking(ctx, "documents.coordinationTrace", (model) => elementCoordinationTrace(model, elementIds));
+  /**
+   * Trace every drawing sheet, RFI/question, vendor submittal, approved divergence, and Storybook determination linked to
+   * `elementIds`, and the findings about them (#2261): each with its standing on this copy, who decided, when and why, and
+   * the questions and determinations it links to (as `checks.findingLedger` gives them). Decisions on clashes are listed
+   * always; `{ clashes: true }` also runs the clash check near the elements so open clashes join. On a partial slice the
+   * findings are empty and `findingsNotRead` says why.
+   */
+  coordinationTrace(ctx: ScriptContext, elementIds: readonly string[], options?: CoordinationTraceOptions): ElementCoordinationTrace & ReturnType<typeof traceFindings> {
+    const trace = onWorking(ctx, "documents.coordinationTrace", (model) => elementCoordinationTrace(model, elementIds));
+    return { ...trace, ...traceFindings(ctx, elementIds, options, "documents.coordinationTrace") };
+  },
+  /**
+   * Everything one question or determination reached (#2261): "what else did that decision touch?" The elements it and
+   * the records linked to it point at, every finding whose decision cites it (or that it links to), the determinations
+   * answering a question (or the questions a determination answers), and the sheets showing those elements. Name a
+   * question by its id or its number. One hop, never a chain. Needs the whole model (`reads: { all: true }`).
+   */
+  decisionReach(ctx: ScriptContext, spec: DecisionReachSpec): DecisionReach {
+    return readDecisionReach(ctx, spec);
   },
   /** Find every drawing sheet depicting any of `elementIds` (via plan/3D/section viewports, linked details, or direct anchors). */
   sheetsForElements(ctx: ScriptContext, elementIds: readonly string[]) {

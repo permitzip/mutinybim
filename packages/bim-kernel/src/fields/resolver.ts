@@ -7,6 +7,7 @@ import { OCCUPANCY_COLUMNS, occupancyColumnValue } from "../spaces/occupancy-fie
 import type { BimElement, ElementId } from "../types";
 import { isParamFieldPath, resolveParamField } from "./params";
 import { PIPE_FIELD_PATHS, resolvePipingField } from "./piping";
+import { RECORD_FIELDS } from "./records";
 import { fillTemplate, parseFieldTemplate } from "./template";
 
 /**
@@ -127,8 +128,8 @@ const PARAMS: FieldResolverDef = {
   resolvable: isParamFieldPath,
 };
 
-/** Field resolvers (v1). The built-in rows answer pipe paths, a space's people and `param.<name>`; each trade's are its pack's. */
-export const FIELD_RESOLVER_POINT = defineExtensionPoint<FieldResolverDef>({ id: "kernel.field_resolver", version: 1, label: "Field resolvers", idOf: (r) => r.id, builtins: () => [PIPING, OCCUPANCY, PARAMS] });
+/** Field resolvers (v1). The built-in rows answer pipe paths, a space's people, `param.<name>` and what a log prints of a question, determination or decision (`record.*`); each trade's are its pack's. */
+export const FIELD_RESOLVER_POINT = defineExtensionPoint<FieldResolverDef>({ id: "kernel.field_resolver", version: 1, label: "Field resolvers", idOf: (r) => r.id, builtins: () => [PIPING, OCCUPANCY, RECORD_FIELDS, PARAMS] });
 
 interface ResolverTable {
   readonly byResolve: readonly FieldResolverDef[];

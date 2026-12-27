@@ -77,6 +77,8 @@ import { move } from "./kit-move";
 import { ScriptReadError, sliceAsModel, sliceHoldsAll, type ModelSlice } from "./slice";
 import { ScriptBuildError, comparingResults, onCompleteWorking, onWorking, onWorkingWithTouched, reportKeys, sliceOf } from "./working";
 import { floorFinishCoverage } from "./floor-finish-coverage";
+import { readFindingLedger, type FindingLedgerSpec } from "./finding-trace";
+import type { FindingTrace } from "@permitzip/bim-kernel/findings";
 import { orphanRuns, type OrphanRunsOptions, type OrphanRunsReport } from "./kit-reachability";
 import { whichChanged, type WhichChangedReport, type WhichChangedSpec } from "./which-changed";
 import { evaluateBuildingCode, type BuildingCodeReport, type BuildingCodeSpec } from "./kit-building-code";
@@ -1588,6 +1590,17 @@ export const checks = {
     if (spec.compare !== undefined && typeof spec.compare !== "boolean") throw new ScriptBuildError("Set compare to true or false.");
     const raw = { ...toRawOptions(spec), ...(spec.compare ? { compare: true } : {}) };
     return onWorkingWithTouched(ctx, "checks.clashReport", (model, touchedIds) => evaluateClashReport(model, raw, touchedIds, sliceOf(ctx)));
+  },
+  /**
+   * The finding ledger for some elements (#2261): each finding about them (clashes checked near them, the model's own
+   * sources, and every decision on file that names them), where it stands on this copy (`open`, `accepted_known`,
+   * `waived`, `deferred_to_stage`, `override`, `earlier_version`, `lapsed`), who decided, when and why, and the
+   * questions and determinations it links to (cited in the reason, linked by a typed link, or answering a cited
+   * question). `found` says whether a source reported it on this run (null: its source wasn't read). Reads only;
+   * a person records a decision (`record_finding_disposition`). Needs the whole model (`reads: { all: true }`).
+   */
+  findingLedger(ctx: ScriptContext, spec: FindingLedgerSpec = {}): FindingTrace {
+    return readFindingLedger(ctx, spec);
   },
   /** Compare scheduled quantities with placed parts and check every part's required service ports. */
   partInventory(ctx: ScriptContext, spec: PartInventorySpec): PartInventoryReport {
