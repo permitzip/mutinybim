@@ -31,8 +31,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Places synthetic generic IFC-proxy geometry beside explicitly categorized equipment. A Structural 3D view hides Equipment while keeping the generic proxy; a second view hides it through the gen.generic_model category override. No structural member is inferred.",
     topics: ["generic models", "imported geometry", "IFC", "category visibility", "equipment", "structural 3D", "categoryOverrides"] },
   { name: "central-european-letters", title: "Czech, Polish and Hungarian text on a sheet",
-    builds: "Three small rooms named in Czech, Polish and Hungarian on a plan, and a note below it on sheet G-920. The names and the note keep every letter in the printed PDF.",
-    topics: ["letters", "Central European letters", "diacritics", "accented letters", "special characters", "Latin Extended-A", "language", "Czech letters", "Polish letters", "Hungarian letters", "letters on a sheet", "text note", "sheet note", "Czech sheet note", "room name", "print", "pdf", "G-920"] },
+    builds: "Three small rooms named in Czech, Polish and Hungarian on a plan, and a note below it on sheet G-981. The names and the note keep every letter in the printed PDF.",
+    topics: ["letters", "Central European letters", "diacritics", "accented letters", "special characters", "Latin Extended-A", "language", "Czech letters", "Polish letters", "Hungarian letters", "letters on a sheet", "text note", "sheet note", "Czech sheet note", "room name", "print", "pdf", "G-981"] },
   { name: "walk-doors", title: "Open and close doors in Walk",
     builds: "Reports both hinge pivots and rotations of the D101 pair in Showcase, or creates a sample pair on an empty model.",
     topics: ["doorTravel", "open door", "close door", "walk mode", "walkthrough", "D101"] },
@@ -166,6 +166,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "fabric-duct-airflow", title: "Fabric duct: outlets, airflow, static pressure and throw",
     builds: "Draws a 20 in. x 40 ft fabric duct as an air terminal and runs a rooftop unit to it. Finds how many 2 in. orifices at 5 and 7 o'clock pass 1,600 CFM at 0.5 in. w.g. with mechanical.fabricDuctOutlets, then solves every outlet, the static pressure along the duct, throw and the air speed at head height with mechanical.fabricDuct, which puts the airflow on the duct run and the static pressure in the unit's external static. Lists the duct on a fabric duct schedule that names the assumed coefficients.",
     topics: ["fabric duct", "textile duct", "duct sock", "air sock", "cloth duct", "air dispersion", "perforated duct", "perforated", "nozzle", "orifice", "permeable", "static regain", "static pressure", "throw", "terminal velocity", "outlet velocity", "cfm", "fan esp", "fabric duct schedule", "mechanical.fabricDuct", "mechanical.fabricDuctOutlets", "M-406"] },
+  { name: "dwelling-ventilation", title: "Whole-dwelling ventilation airflow for an apartment",
+    builds: "Draws a two-bedroom apartment as one space split into two rooms and works out its continuous outdoor airflow by ASHRAE 62.2-2022 Section 4.1.1 with mechanical.dwellingVentilation. Listing the rooms beside the apartment gives the same answer, because the floor counts once. Also a studio, the metric equation, a missing bedroom count and an unsupported credit. One airflow, not a compliance check.",
+    topics: ["dwelling ventilation", "whole-house ventilation", "apartment", "studio", "bedrooms", "residential ventilation", "outdoor air", "fresh air", "ASHRAE 62.2", "nested spaces", "split_space", "mechanical.dwellingVentilation", "M-408"] },
   { name: "duct-flat-patterns", title: "Duct flat patterns for the sheet metal shop: cut list and DXF",
     builds: "Draws a 24x12 supply duct that drops to 16x12, with a tap on it. Lays it flat with mechanical.ductCutList from the shop's own gauge, joint length, seam and connector sizes: a blank for each full joint, the short joint and the sides of the transition, with bend lines, area and weight. Reports the joint with the tap's opening and the tap itself, which it doesn't lay out. Keeps the list with mechanical.saveDuctCutList, puts it on a sheet, and exports a ZIP with a true-size DXF for each mark and the cut list with mechanical.exportDuctBlanks.",
     topics: ["fabrication", "sheet metal", "flat pattern", "unfold", "duct blank", "cut list", "DXF", "plasma", "nesting", "MAJ", "CAMduct", "shop drawing", "LOD 400", "gauge", "weight", "transition", "seam", "Pittsburgh", "TDC", "mechanical.ductCutList", "mechanical.saveDuctCutList", "mechanical.exportDuctBlanks", "M-407"] },
@@ -455,7 +458,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "check-showcase-moves", title: "Check a forklift, a door and a truck in the Showcase", fixture: "showcase", builds: "On Showcase sheet G-451, a forklift drives ahead under a rail, a door swings into a column and a truck turns left beside pallets. Reports a confirmed contact and how far each move is proven clear. Earlier obstacles may be unresolved. Changes nothing.", topics: ["forklift", "door swing", "tail swing", "clearance", "travel", "blocked", "what does it hit", "will it get there", "checks.move", "G-451"] },
   { name: "yard-race", title: "Race forklifts and dumpers round a yard in the Showcase", fixture: "showcase", builds: "On Showcase sheet G-452, a forklift with its forks up drives at a low beam and a dumper at a barrier. Reports what each one meets and how far it had moved, then plays the three-lap race through on foot. Changes nothing.", topics: ["forklift", "dumper", "site dumper", "race", "racing", "laps", "gates", "game", "multiplayer", "clearance", "headroom", "low beam", "will it fit under", "checks.move", "games.simulate", "G-452"] },
   { name: "forklift-and-pallets", title: "Forklift that carries loads, with pallets, on any level", builds: "A forklift whose forks lift and carry loads while people walk, and up to nine pallets of cartons for it, on the level you name and facing the way you say. Drive in under a pallet, hold R to lift it, take it anywhere and stack it. Says so if there is no floor there.", topics: ["forklift", "forks", "pallet", "load", "carry", "lift", "pick up", "stack", "drive", "vehicle", "walk", "play", "game", "warehouse", "store room", "cartons", "interactive parts", "place on a level"] },
-  { name: "carry-a-load", title: "Lift a crate and check a forklift at a gate with empty and loaded forks", fixture: "showcase", builds: "On Showcase sheet G-456, the same forklift backs out through the same gate twice: with its forks empty, and with the long crate on them as one more piece of the vehicle. Reports what each one meets and how far the truck had gone. Changes nothing.", topics: ["forklift", "load", "pallet", "crate", "carry", "wide load", "gate", "low beam", "clearance", "will it fit", "vehicle", "checks.move", "PartBuilder.load", "G-456", "lift a crate", "crate on forks", "empty truck", "load a truck", "carry a load"] },
+  { name: "carry-a-load", title: "Lift a crate and check a forklift at a gate with empty and loaded forks", fixture: "showcase", builds: "On Showcase sheet G-456, the same forklift backs out through the same gate twice: with its forks empty, and with the long crate on them as one more piece of the vehicle. Reports what each one meets and how far the truck had gone. Changes nothing.", topics: ["forklift", "load", "pallet", "crate", "carry", "wide load", "gate", "low beam", "clearance", "will it fit", "vehicle", "checks.move", "PartBuilder.load", "G-456", "lift a crate", "crate on forks", "empty truck", "load a truck", "carry a load", "loaded truck", "forklift load", "carry a pallet", "crate through gate", "with and without load"] },
   { name: "room-to-open", title: "Can anyone open the panels behind the screen", builds: "Two of the same rooftop unit behind one screen, each with an access panel on hinges and a filter rack that slides out. Tries both where they stand and reports the room each needs, the room there is and what is in the way. One unit opens and the other can't.", topics: ["rooftop unit", "service", "serviceable", "access panel", "filter", "screen", "clearance", "hinge", "slide", "in the way", "how much room", "checks.uses"] },
   { name: "forklift-turn", title: "Check a forklift's tail swing in a tight turn", builds: "A forklift that steers with its rear wheels turns left beside a pallet rack. From one line its counterweight swings into the rack; from 400 mm farther away it doesn't. Reports which piece meets what, the distance proven clear and the distance by which they surely touch.", topics: ["forklift", "steering", "rear steer", "turning", "tail swing", "swept path", "turning radius", "aisle width", "rack", "vehicle", "truck", "clearance", "checks.move"] },
   { name: "avatars", title: "Avatars to wear while walking", builds: "A site worker in a hi-vis vest and hard hat, a robot with a jet pack and a dragon that flaps its wings, each a part with bodies, joints and an avatar that says how it stands, walks, crouches and flies. Press W in 3D and choose one under Avatar.", topics: ["avatar", "character", "person", "robot", "dragon", "animal", "costume", "wear", "walk together", "multiplayer", "game", "gait", "animation", "joints", "loft", "sculpt", "plain colour"] },
@@ -749,7 +752,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "bollard-reader",
     title: "Mount a reader on a site bollard",
-    builds: "Move the post and carry its reader at a fixed offset with equipment.place and onPart.",
+    builds: "File a generic post under civil, then move it and carry its electrical reader at a fixed offset with equipment.place and onPart.",
     topics: ["onPart", "part host", "hosted device", "card reader", "bollard", "mount on part", "equipment.place", "move host"],
   },
   {
@@ -1190,8 +1193,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "insert-disconnect",
     title: "Insert a local disconnect on a 120/208 V panel",
-    builds: "Feeds a three-phase connection through a 30 A switch and reports the selected starter type.",
-    topics: ["208 V disconnect", "electrical.insertDisconnect", "local disconnect", "safety switch", "sourceId"],
+    builds: "Feeds a three-phase load through a 30 A starter and a 120 V load through a one-pole fused disconnect.",
+    topics: ["208 V disconnect", "120 V disconnect", "one-pole disconnect", "electrical.insertDisconnect", "local disconnect", "safety switch", "sourceId"],
   },
   {
     name: "disconnect-protection",
@@ -1469,6 +1472,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Landscape amenity deck at dusk",
     builds: "A pool deck with royal, sabal, foxtail and Medjool date palms in a groundcover bed, a clipped hedge, ornamental grass and a tropical shrub, chaise lounges, a market umbrella open and one furled, a cabana, a fire pit in a curved bench, standing and seated scale figures, 2700K and 3000K uplights, string lights and a pool light glowing with emissive materials, a plan and a dusk view.",
     topics: ["landscape", "planting", "palm", "royal palm", "sabal palm", "foxtail palm", "date palm", "hedge", "shrub", "ornamental grass", "groundcover", "pool deck", "amenity deck", "chaise lounge", "umbrella", "cabana", "fire pit", "scale figure", "people", "uplight", "string lights", "pool light", "emissive", "dusk", "civil.plant", "civil.amenity", "civil.siteLight"],
+  },
+  {
+    name: "clear-vision-triangle",
+    title: "Check what stands in a clear-vision triangle at a street corner",
+    builds: "A corner with a low hedge under the band, a tall wall that crosses the triangle's edge, a palm outside whose stored spread may reach in, and a hedge that is clear of it.",
+    topics: ["clear vision", "sight triangle", "vision clearance", "corner", "driveway", "fence", "hedge", "tree", "civil.clearVision"],
   },
   {
     name: "plant-spread",
@@ -2090,8 +2099,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "wall-stud-space",
     title: "Posts and pipes inside a stud wall",
-    builds: "A 2x6 wall whose layer set marks its stud layer with studSpace: true. The hard clash check leaves a post and a pipe that fit between the studs' faces alone, and says how far a deeper post and an off-centre pipe stand into which layer. A smaller post and a pipe moved 1 in. clear both.",
-    topics: ["stud wall", "stud space", "studSpace", "pipe in wall", "pipe inside a stud wall", "post in wall", "header in wall", "built-up post", "recessed box", "washer box", "in-wall piping", "clash with its own wall", "false clash", "clash-hard", "struct.member_clash", "layer set", "framing"],
+    builds: "A 2x6 wall whose layer set marks its stud layer with studSpace: true. The hard clash check leaves a post and a pipe that fit between the studs' faces alone, and a drain arm that comes in through one face and turns down between them. It says how far a deeper post and an off-centre pipe stand into which layer. A smaller post and a pipe moved 1 in. clear both.",
+    topics: ["stud wall", "stud space", "studSpace", "pipe in wall", "pipe inside a stud wall", "post in wall", "header in wall", "built-up post", "recessed box", "washer box", "in-wall piping", "trap arm", "drain arm", "supply stub", "stub-out", "pipe ends in wall", "hose bibb", "clash with its own wall", "false clash", "clash-hard", "struct.member_clash", "layer set", "framing"],
   },
   {
     name: "raise-walls-to-slab",
@@ -2172,6 +2181,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     fixture: "showcase",
     builds: "Two hidden-line plans of Showcase R-01 with the same wall symbol. Only the second includes the overhead duct in its view range.",
     topics: ["wall symbol", "hidden receptacle", "overhead mask", "paper symbol", "wall-mounted symbol", "wall annotation", "missing outlet", "duct masking", "annotation visibility", "wall symbol under run"],
+  },
+  {
+    name: "sweep-wall-alignment",
+    title: "Find trim left behind when a wall moves",
+    builds: "Creates a wall and bound trim, then moves the wall. The named check reports the trim that no longer follows its wall.",
+    topics: ["wall sweep", "trim", "cornice", "stale", "wall alignment", "architecture.sweep_wall_alignment"],
   },
   {
     name: "layer-thickness-check",
@@ -2296,6 +2311,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["gutter coverage", "gutter gap", "roof eave", "roof drainage", "uncovered edge", "exclusions"],
   },
   {
+    name: "ifc-pipe-choices",
+    title: "Compare the IFC file material with the selected product for pipes on G-919",
+    builds: "Reads the pipes on Showcase G-919: two drains whose file said only \"Plastic\", which came in as the PVC DWV product the person chose, and a copper pipe drawn at its nominal size, which came in at its reviewed size. Lists each choice next to what the file said. Makes no edits.",
+    fixture: "showcase",
+    topics: ["ifc", "import", "imported", "pipe material", "plastic pipe", "unknown material", "pipe size", "nominal size", "chosen at import", "import choice", "review", "revit pipes", "file material", "selected product", "G-919"],
+  },
+  {
     name: "ifc-kept",
     title: "Read what an imported element kept from its IFC file",
     builds: "Reads the imported partition on Showcase G-912: every property and quantity set its IFC file gave it (a list, a range, a choice, a table, a group and its base quantities, its type's sets merged under its own), one value by set and name, and whether its kept quantities still describe it. Makes no edits.",
@@ -2328,6 +2350,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Reads the three imported rooms on Showcase G-916: each room's floor offset from its level (450 mm above, 400 mm below, on it) and its height as its IFC space's body drew it, the body an IFC export writes back. Makes no edits.",
     fixture: "showcase",
     topics: ["ifc", "import", "imported", "room", "space", "IfcSpace", "room height", "ceiling height", "floor offset", "sunken room", "mezzanine", "round trip"],
+  },
+  {
+    name: "coating-quantities",
+    title: "Work out paint volume and containers from measured areas",
+    builds: "Works out a wall paint for two rooms, 100 m² in two coats at 10 m² a litre with 10 % waste, as 22 L in five 5 L containers, and a primer in square feet and US gallons with no container size. Coverage and waste are example inputs. Makes no edits.",
+    topics: ["paint", "coating", "primer", "coverage", "coats", "gallons", "litres", "containers", "waste", "quantity takeoff"],
   },
   {
     name: "roof-edges",
@@ -2479,6 +2507,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Read what an apply would really do",
     builds: "Draws two sample walls on Level 1. Run again with `rework` on, it moves the first wall 2 ft and deletes the second, then reports `ctx.consequences()`: added, changed and deleted counts, the families (DELETES first, then the move as geometry) and each changed element's sample, the move along y in the model’s units. The same reading comes from the staged steps and the model, not the run's label, and is what the preview's `consequences` and the person's approval show. With `showcase` on, it stages a rework of Showcase Level 1 under the label \"Tidy Level 1\" (G-705): the preview still lists DELETES for wall w-l1-n-main and its door, and the move of w-l1-print-w along x; decline it and nothing changes.",
     topics: ["consequences", "what an apply does", "approval", "showcase", "review before apply", "delete", "bulk change", "export", "before and after", "preview", "staged edits", "diff"],
+  },
+  {
+    name: "surface-colors",
+    title: "Print a 3D view in color or in gray",
+    builds: "A red wall and a blue wall on a floor, in two shaded 3D views on one sheet: one in the materials' own colors, one with `surfaceColors: \"gray\"`, where each wall is as light or dark as its color.",
+    topics: ["3d view", "shaded", "realistic", "surface colors", "material color on sheets", "print 3d in color", "print 3d in gray", "black and white", "visual style"],
   },
   {
     name: "shaded-3d-order",

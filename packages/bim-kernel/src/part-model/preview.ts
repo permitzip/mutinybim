@@ -51,6 +51,19 @@ export function partViewProjector(view: Projection): Projector {
 
 /** Linework of a modeled part in one view. Needs the geometry engine (throws PartGeometryUnavailableError otherwise). */
 export function partViewLinework<V extends Projection>(def: PartTypeDefinition, view: V, values: Readonly<Record<string, ParamValue>> = {}, detail: DetailLevel = "fine"): PartViewLinework<V> {
+  return projectPart(preparedPart(def, values, detail), view, true);
+}
+
+/** Visible edges for a set of type projections. Prepare the mesh, topology and ports once.
+ * Sheet linework needs occlusion but no shaded-face paint order or hidden segments. */
+export function partViewEdges<V extends Projection>(
+  def: PartTypeDefinition, views: readonly V[], values: Readonly<Record<string, ParamValue>> = {}, detail: DetailLevel = "fine",
+): readonly Pick<PartViewLinework<V>, "view" | "visible" | "min" | "max">[] {
+  const part = preparedPart(def, values, detail);
+  return views.map(view => projectPart(part, view, false));
+}
+
+function preparedPart(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>, detail: DetailLevel) {
   const local = partMesh(def, values, detail);
   const solid: ElementSolid = {
     owner: "part",
@@ -59,6 +72,10 @@ export function partViewLinework<V extends Projection>(def: PartTypeDefinition, 
     pieces: [],
     mesh: { positions: Float64Array.from(local.positions), indices: local.indices, edges: meshEdges(local.positions, local.indices) },
   };
+  return { solid, ports: resolveConnectors(def, values) };
+}
+
+function projectPart<V extends Projection>({ solid, ports }: ReturnType<typeof preparedPart>, view: V, full: boolean): PartViewLinework<V> {
   const proj = partViewProjector(view);
   const projected = projectSolid(solid, proj);
   let minU = Infinity;
@@ -71,7 +88,7 @@ export function partViewLinework<V extends Projection>(def: PartTypeDefinition, 
     maxU = Math.max(maxU, f.maxU);
     maxV = Math.max(maxV, f.maxV);
   }
-  const connectors = resolveConnectors(def, values).map((c) => {
+  const connectors = ports.map((c) => {
     const at = proj.project(p3(c.position[0], c.position[1], c.position[2]));
     const tip = proj.project(p3(c.position[0] + c.direction[0], c.position[1] + c.direction[1], c.position[2] + c.direction[2]));
     minU = Math.min(minU, at.u);
@@ -93,9 +110,9 @@ export function partViewLinework<V extends Projection>(def: PartTypeDefinition, 
   for (const e of projected.edges) {
     const split = splitHidden(e.a, e.b, index);
     for (const [a, b] of split.visible) visible.push({ a: { u: a.u, v: a.v }, b: { u: b.u, v: b.v } });
-    for (const [a, b] of split.hidden) hidden.push({ a: { u: a.u, v: a.v }, b: { u: b.u, v: b.v } });
+    if (full) for (const [a, b] of split.hidden) hidden.push({ a: { u: a.u, v: a.v }, b: { u: b.u, v: b.v } });
   }
-  const faces = paintOrder(facesInSight(projected.faces), 1).painted.map(({ face, outline }) => ({ poly: outline.map((q) => ({ u: q.x, v: q.y })), light: face.light }));
+  const faces = full ? paintOrder(facesInSight(projected.faces), 1).painted.map(({ face, outline }) => ({ poly: outline.map((q) => ({ u: q.x, v: q.y })), light: face.light })) : [];
   return { view, faces, visible, hidden, connectors, min: { u: minU, v: minV }, max: { u: maxU, v: maxV } };
 }
 

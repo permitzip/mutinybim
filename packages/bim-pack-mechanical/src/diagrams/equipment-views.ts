@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  meshFileIdsOf, oneLineItemsExtent, partModelReady, partViewLinework,
+  meshFileIdsOf, oneLineItemsExtent, partModelReady, partViewEdges,
   type DiagramGraphDef, type DiagramLayoutRow, type PartTypeDefinition,
 } from "@permitzip/bim-kernel";
 import { Drawing } from "../automation/drawing-paper";
@@ -31,7 +31,7 @@ const views = ["plan", "isometric", "side", "front"] as const;
 function draw(paper: Drawing, def: PartTypeDefinition, width: number): void {
   const half = width / 2;
   const height = half * 0.75;
-  const projections = views.map((view) => partViewLinework(def, view, def.typeValues));
+  const projections = partViewEdges(def, views, def.typeValues);
   if (projections.every((projection) => !projection.visible.length)) {
     paper.text(3, 22, "No edges are visible. Check the type’s solid model.", 3, "left", width - 6);
     return;

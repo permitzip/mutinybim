@@ -2,7 +2,7 @@
 /** @jest-environment node */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { MeshCache } from "@permitzip/bim-geometry";
-import { asElementId, asRevision, buildSheetSceneFor, DEFAULT_SETTINGS, DIAGRAM_OPEN_KINDS_FEATURE, evaluateDiagram, executeCommand, sceneToSvg, setPartMeshProvider, sheetProof, withUpgradePolicy, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { asElementId, asRevision, buildSheetSceneFor, DEFAULT_SETTINGS, DIAGRAM_OPEN_KINDS_FEATURE, evaluateDiagram, executeCommand, partViewEdges, partViewLinework, sceneToSvg, setPartMeshProvider, sheetProof, withUpgradePolicy, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
 import { defineScript, documents, parts, runScript, sliceModel, units } from "../src";
 
@@ -67,5 +67,24 @@ it("keeps a missing type or ambiguous list from drawing another cabinet", () => 
   for (const roots of [["missing"], ["cabinet", "missing"]]) {
     const picture = evaluateDiagram(model.elements, { id: asElementId("v"), props: { diagram: { kind, hints: { roots } } } }, "imperial");
     expect(picture?.items).toEqual([]);
+  }
+});
+
+it("prepares a generic part once and matches all four editor projections", async () => {
+  const cache = new MeshCache(await nodeManifoldEngine());
+  let reads = 0;
+  setPartMeshProvider({
+    get(key, program) { reads++; return cache.get(key, program); },
+    pieces(key, program, options) { return cache.pieces(key, program, options); },
+  });
+  const part = parts.part("Bench", { type: "B", category: "generic" });
+  part.box({ length: mm(1800), width: mm(400), height: mm(460) });
+  const def = part.build();
+  const drawings = partViewEdges(def, ["plan", "front", "side", "isometric"]);
+  expect(reads).toBe(1);
+  expect(drawings).toHaveLength(4);
+  for (const { view, visible, min, max } of drawings) {
+    expect(visible.length).toBeGreaterThan(0);
+    expect(partViewLinework(def, view)).toMatchObject({ visible, min, max });
   }
 });
