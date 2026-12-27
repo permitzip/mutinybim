@@ -1,7 +1,8 @@
-import { riserLevels } from "@permitzip/bim-kernel";
+import { riserLevels, visitDiagramNodes } from "@permitzip/bim-kernel";
 import type { DiagramGraphLayoutInput, DiagramGraphLayoutResult, DiagramLayoutRow, RiserLevel } from "@permitzip/bim-kernel";
 import type { PackRefusal } from "@permitzip/bim-kernel/packs";
-import { riserBandOf } from "./riser-bands";
+import { riserBandOf, RISER_GAS_TOLERANCE_MM, RISER_PIPE_TOLERANCE_MM } from "./riser-bands";
+import { isFuelGasKind } from "./gas-riser-layout";
 import { filterRiserLevels } from "./crossing-breaks";
 import { ISOMETRIC_AZIMUTHS, layoutPipingIsometric, type IsometricAzimuth, type IsometricOptions } from "./isometric-layout";
 import { layoutPipingRiser, type PipingLayout } from "./piping-layout";
@@ -61,14 +62,15 @@ function isometricOptionsOf(input: DiagramGraphLayoutInput): IsometricOptions {
 function filteredRiserLevelsOf(input: DiagramGraphLayoutInput): RiserLevel[] {
   const all = riserLevels(input.elements);
   const hints = input.hints as DiagramGraphLayoutInput["hints"] & { readonly showCeilingLevels?: boolean };
-  if (hints.showCeilingLevels === true) return all;
-  const nonStoryIds = new Set<string>();
-  for (const el of Object.values(input.elements)) {
-    if (el.kind === "level" && el.buildingStory === false && !/\broof\b/i.test(el.name)) {
-      nonStoryIds.add(el.id);
+  let levels = all;
+  if (!hints.showCeilingLevels) {
+    const nonStoryIds = new Set<string>();
+    for (const level of all) {
+      const el = input.elements[level.id];
+      if (el?.kind === "level" && el.buildingStory === false) nonStoryIds.add(el.id);
     }
+    levels = filterRiserLevels(all, input.roots, nonStoryIds);
   }
-  const levels = filterRiserLevels(all, input.roots, nonStoryIds);
   const hidden = new Set(input.hints.hidden);
   if (!hidden.size || !levels.some(l => hidden.has(l.id))) return levels;
 
@@ -78,23 +80,24 @@ function filteredRiserLevelsOf(input: DiagramGraphLayoutInput): RiserLevel[] {
   const occupied = new Set<string>();
   let low = Infinity;
   let high = -Infinity;
-  const visit = (node: DiagramGraphLayoutInput["roots"][number]) => {
+  visitDiagramNodes({ roots: input.roots }, node => {
     if (node.levelId) occupied.add(node.levelId);
     if (node.at) {
       low = Math.min(low, node.at.z);
       high = Math.max(high, node.at.z);
     }
-    node.children.forEach(visit);
-  };
-  input.roots.forEach(visit);
+  });
   for (const pipe of input.graph.pipes ?? []) {
     low = Math.min(low, pipe.a.z, pipe.b.z);
     high = Math.max(high, pipe.a.z, pipe.b.z);
   }
   let first = levels.length, last = -1;
   if (low <= high) {
-    first = riserBandOf(levels, high, null);
-    last = riserBandOf(levels, low, null);
+    // A gas main hung in the ceiling belongs to the supply floor. Reusing
+    // the drain allowance would keep the next storey even when it is empty.
+    const tolerance = input.roots.every(r => isFuelGasKind(r.service)) ? RISER_GAS_TOLERANCE_MM : RISER_PIPE_TOLERANCE_MM;
+    first = riserBandOf(levels, high, null, tolerance);
+    last = riserBandOf(levels, low, null, tolerance);
   }
   levels.forEach((l, i) => {
     if (occupied.has(l.id)) {

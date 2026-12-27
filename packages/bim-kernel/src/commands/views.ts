@@ -17,7 +17,7 @@ import { peersReadStoredFeature } from "../schema-version/registry";
 import { parseLinkedElementKey } from "../reference-geometry/index-geometry";
 import { ANNOTATION_LINKED_ANCHORS_FEATURE } from "../reference-geometry/linked-anchors";
 import { TAGS_MASK_LEADER_FEATURE } from "../organization/model";
-import { DIMENSION_TEXT_FEATURE, PLACEMENT_ANCHORS_FEATURE } from "../contract-features";
+import { DIMENSION_FIXED_UNITS_FEATURE, DIMENSION_TEXT_FEATURE, PLACEMENT_ANCHORS_FEATURE } from "../contract-features";
 import { DIAGRAM_FAULT_CURRENT_FEATURE, DIAGRAM_FILTERS_FEATURE, DIAGRAM_LINK_LOADS_FEATURE, DIAGRAM_SCHEMATIC_HINTS_FEATURE } from "../diagrams/definition";
 import { newViewGraphicsHints, viewGraphicsHintsRefusal, viewGraphicsRowByKey, type ViewGraphicsHints } from "../layout/view-graphics-point";
 import { SCHEDULE_LIST_FILTER_OPS, SCHEDULE_VALUE_FILTER_OPS, normalizeScheduleDefinitionV2, staticScheduleSourceSchema } from "../schedules/definition";
@@ -51,6 +51,8 @@ import {
   VIEW_CATEGORIES,
   VIEW_FLOOR_UNDERLAY_FEATURE,
   VIEW_SITE_IMAGERY_FEATURE,
+  VIEW_SURFACE_COLORS_FEATURE,
+  SURFACE_COLORS,
   VIEW_3D_ANNOTATIONS_FEATURE,
   VIEW_CUT_FILL_FEATURE,
   VIEW_GRID_HEADS_FEATURE,
@@ -78,11 +80,11 @@ import { ALIGNMENT_GUIDES_FEATURE, TITLE_BLOCK_BORDERS_FEATURE, titleBlockNeedsI
 import { viewAtmosphereSchema } from "../view-atmosphere";
 import { VIEW_FLYTHROUGH_FEATURE, flythroughSchema } from "../flythrough";
 import { VIEW_WALK_GAME_FEATURE, walkGameSchema } from "../walk/game";
-import { cropForWindow, effectiveCrop, fitCrop, rectCenter, sectionDefaultCrop, viewCrop, viewWindow, windowPaperSize, type Rect } from "../crop";
+import { cropForWindow, effectiveCrop, fitCrop, rectCenter, viewCrop, viewWindow, windowPaperSize, type Rect } from "../crop";
 import { distance, round, roundVec } from "../geometry";
 import { KernelError, TrackedReader, isKind } from "../model";
 import { markKnownIssues } from "../network";
-import { disciplineSchema, isStoredDiscipline, partitionMembers, sharePartitionIndex } from "../partition";
+import { DOCUMENT_ZONE, disciplineSchema, isStoredDiscipline, partitionMembers, sharePartitionIndex } from "../partition";
 import { checkStoredDisciplines } from "../elements/discipline-gate";
 import { disciplineWriteProblem } from "../disciplines/registry";
 import { draftElements } from "../store";
@@ -146,8 +148,6 @@ import { derivedId } from "../derived-id";
  * everything that pointed at it.
  */
 
-/** Zone every view, sheet and sheet item lives in, so an area load can include or skip documents. */
-export const DOCUMENT_ZONE = "documents";
 /** Level for documents not tied to a level (sheets, 3D and detail views). */
 export const PROJECT_DOCUMENT_LEVEL = "project";
 /** Shortest section cut, and the smallest viewport frame. */
@@ -467,6 +467,7 @@ const viewPropsPatchObject = z
     /** Plans: multiplier for annotative paper-space symbols and `minPaperMm` floors (0.5–3.0). */
     symbolScale: z.number().finite().min(0.5).max(3),
     visualStyle: z.enum(VISUAL_STYLES),
+    surfaceColors: z.enum(SURFACE_COLORS),
     showHiddenLines: z.boolean(),
     hiddenLineCategories: z.array(z.enum(VIEW_CATEGORIES)).max(VIEW_CATEGORIES.length),
     lineWeights: z.partialRecord(z.enum(VIEW_CATEGORIES), z.object({ cut: z.enum(LINE_WEIGHTS), projection: z.enum(LINE_WEIGHTS) }).partial().strict()),
@@ -546,6 +547,8 @@ function checkGridHeadsPatch(gridHeads: unknown, viewId: string): void {
 
 const CUT_FILL_UNREAD = "Cut fills by material can't be saved yet: the model server, or another page open on this model, is an older version. Try again once it is updated.";
 
+const SURFACE_COLORS_UNREAD = "Color or gray surfaces can't be saved yet: the model server, or another page open on this model, is an older version. Try again once it is updated.";
+
 const LIST_FILTERS_UNREAD = "Schedule filters with several values can't be saved yet: the model server, or another page open on this model, is an older version. Try again once it is updated.";
 
 const DIMENSION_TEXT_UNREAD = "This dimension's moved or opaque text can't be saved yet: the model server or another open page is an older version. Update it and try again.";
@@ -556,6 +559,10 @@ const WALK_SETTINGS = [["walkCourse", VIEW_WALK_COURSE_FEATURE, "walk course"], 
 /** Shared by writes, document restore and collaborative undo. Preserve settings
  * when only an unrelated field changes, even with an older peer connected. */
 export function documentRestoreRefusal(restored: BimElement, current: BimElement | undefined): string | null {
+  if (restored.kind === "drawing_item" && !restored.deleted && restored.dim?.style?.fixedUnits !== undefined && !peersReadStoredFeature(DIMENSION_FIXED_UNITS_FEATURE)) {
+    const previous = current?.kind === "drawing_item" && !current.deleted ? current.dim?.style?.fixedUnits : undefined;
+    if (previous !== restored.dim.style.fixedUnits) return "Update the model server and all open pages before restoring a dimension that keeps its own units.";
+  }
   // Copies and undo can write a dimension without an explicit dimension edit.
   if (restored.kind === "drawing_item" && !restored.deleted && restored.dim && dimSpecNeedsTextPeers(restored.dim) && !peersReadStoredFeature(DIMENSION_TEXT_FEATURE)) {
     const prior = current?.kind === "drawing_item" && !current.deleted ? current.dim : undefined;
@@ -574,6 +581,10 @@ export function documentRestoreRefusal(restored: BimElement, current: BimElement
   }
   if ((restored.kind !== "view" && restored.kind !== "view_template") || restored.deleted) return null;
   const existing = current?.kind === restored.kind && !current.deleted ? current.props : undefined;
+  // Restore and collaborative undo accept document records, including template add-on fields.
+  if ((restored.props as ViewProps | undefined)?.walkProfile != null && (restored.kind !== "view" || restored.viewType !== "three_d")) {
+    return "Only a 3D view can carry a walk profile.";
+  }
   for (const [key, feature, noun] of WALK_SETTINGS) {
     const wanted = restored.props && (restored.props as ViewProps)[key];
     if (wanted === undefined) continue;
@@ -582,14 +593,15 @@ export function documentRestoreRefusal(restored: BimElement, current: BimElement
     const prior = current?.kind === "view" && !current.deleted ? current.props?.[key] : undefined;
     if (!prior || canonicalJson(prior) !== canonicalJson(wanted)) return `Update the model server and all open pages before saving a ${noun}.`;
   }
-  if (restored.kind === "view" && restored.props) {
-    const unread = walkerWriteRefusal(restored.props, current?.kind === "view" && !current.deleted ? current.props : undefined, peersReadStoredFeature);
+  if (restored.kind === "view") {
+    const unread = walkerWriteRefusal({ ...restored.props, walkProfile: restored.props?.walkProfile ?? null }, current?.kind === "view" && !current.deleted ? current.props : undefined, peersReadStoredFeature);
     if (unread) return unread;
   }
   if (restored.props?.gridHeads && !peersReadStoredFeature(VIEW_GRID_HEADS_FEATURE)) {
     if (!existing?.gridHeads || canonicalJson(existing.gridHeads) !== canonicalJson(restored.props.gridHeads)) return GRID_HEADS_UNREAD;
   }
   if (restored.props?.cutFill !== undefined && restored.props.cutFill !== existing?.cutFill && !peersReadStoredFeature(VIEW_CUT_FILL_FEATURE)) return CUT_FILL_UNREAD;
+  if (restored.props?.surfaceColors !== undefined && restored.props.surfaceColors !== existing?.surfaceColors && !peersReadStoredFeature(VIEW_SURFACE_COLORS_FEATURE)) return SURFACE_COLORS_UNREAD;
   if (restored.kind === "view" && restored.viewType === "chart" && !peersReadStoredFeature(VIEW_CHART_FEATURE)) {
     const previous = current?.kind === "view" && !current.deleted ? current.props?.chart : undefined;
     if (!previous || canonicalJson(previous) !== canonicalJson(restored.props?.chart)) return CHARTS_UNREAD;
@@ -609,6 +621,7 @@ export function documentRestoreRefusal(restored: BimElement, current: BimElement
 function checkViewGraphicsPatch(viewType: ViewElement["viewType"], patch: Readonly<Record<string, unknown>> | undefined, viewId: string): void {
   checkGridHeadsPatch(patch?.gridHeads, viewId);
   if (patch?.cutFill !== undefined && !peerReads(VIEW_CUT_FILL_FEATURE)) fail(CUT_FILL_UNREAD, [viewId]);
+  if (patch?.surfaceColors !== undefined && !peerReads(VIEW_SURFACE_COLORS_FEATURE)) fail(SURFACE_COLORS_UNREAD, [viewId]);
   for (const [key, value] of Object.entries(patch ?? {})) {
     if (KERNEL_VIEW_PROP_KEYS.has(key) || value === undefined) continue;
     const refusal = viewGraphicsHintsRefusal(key, value, viewType);
@@ -1927,8 +1940,11 @@ function checkTagStored(itemId: string, tag: TagSpec | undefined): void {
   }
 }
 
-/** Moved or opaque dimension text, and a dimension to the middle of a side of an element's plan box, are stored only by peers that read them. */
+/** Moved or opaque dimension text, and a dimension to the middle of a side of an element's plan box, are stored only by peers that read them. So are units it keeps on any model. */
 function checkDimStored(itemId: string, dim: DimSpec | undefined): void {
+  if (dim?.style?.fixedUnits !== undefined && !peerReads(DIMENSION_FIXED_UNITS_FEATURE)) {
+    fail("A dimension that keeps its own units can't be saved yet: the model server this model is open on is an older version. Leave out `fixedUnits`, or try again once it is updated.", [itemId]);
+  }
   if (dim && dimSpecNeedsTextPeers(dim) && !peerReads(DIMENSION_TEXT_FEATURE)) {
     fail(DIMENSION_TEXT_UNREAD, [itemId]);
   }
@@ -2305,10 +2321,9 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
           cropMax = roundVec(command.crop.max);
           authored.push({ elementId: view.id, field: F.crop, value: canonicalJson({ min: cropMin, max: cropMax }) });
         } else if ((view.viewType === "section" || view.viewType === "elevation") && command.props.section) {
-          // A moved cut line re-crops along its new length.
-          const c = sectionDefaultCrop({ props });
-          cropMin = c.min;
-          cropMax = { x: c.max.x, y: view.cropMax.y };
+          // A moved cut line re-crops along its new length and keeps its heights.
+          cropMin = { x: 0, y: view.cropMin.y };
+          cropMax = { x: round(distance(command.props.section.start, command.props.section.end)), y: view.cropMax.y };
         }
         const level = props.level ?? view.partition?.level;
         const cropped: ViewElement = { ...view, props, cropMin, cropMax, partition: documentPartition(level === PROJECT_DOCUMENT_LEVEL ? undefined : level, props.discipline) };
@@ -2341,7 +2356,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         const view = live(reader, command.viewId, "view", "The view");
         if (view.viewType === "schedule") fail("A schedule is always as big as its rows; it has no crop box. Change its columns or filters instead.", [view.id]);
         if (view.viewType === "chart") fail(CHART_NO_CROP, [view.id]);
-        if (command.crop && command.fit) fail("Send a crop box or ask to fit it to the content, not both.", [view.id]);
+        if ((command.crop || command.cropPolygon) && command.fit) fail("Send a crop box or ask to fit it to the content, not both.", [view.id]);
         if (command.farClipMm !== undefined && view.viewType !== "section" && view.viewType !== "elevation") fail("Only sections and elevations have a far clip depth.", [view.id]);
         if (command.crop || command.fit || command.cropPolygon !== undefined || (command.cropView !== undefined && command.cropView !== (view.props?.cropView !== false))) refuseLockedView(docs(), view, "crop box");
         const items = viewContentItems(model, view);
@@ -2383,7 +2398,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
             if (command.cropView === undefined && props.cropView === false) setProp("cropView", true);
           }
         }
-        const wanted = command.crop ?? polyBounds ?? (command.fit ? fitCrop(model, view, items) : null);
+        const wanted = command.crop ?? polyBounds ?? (command.fit ? fitCrop(model, { viewType: view.viewType, props }, items) : null);
         let cropMin = view.cropMin;
         let cropMax = view.cropMax;
         if (wanted) {

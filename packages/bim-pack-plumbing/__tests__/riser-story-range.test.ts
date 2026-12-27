@@ -42,3 +42,16 @@ it("keeps intermediate floors crossed by a vertical pipe", () => {
   expect(drawing.labels).toEqual(expect.arrayContaining(["LEVEL 1", "LEVEL 2", "LEVEL 3", "LEVEL 13"]));
   expect(drawing.labels).not.toContain("LEVEL 14");
 });
+
+it("uses gas floor bands for high mains and ignores a hidden system on another floor", () => {
+  const m = tower();
+  m.ok({ type: "route_run", idPrefix: "gas", levelId: "lvl-3", domain: "pipe",
+    size: { shape: "pipe", nominalMm: 31.75, material: "black_steel", spec: "sch40" },
+    system: { id: "sys-gas", kind: "natural_gas", name: "Gas" },
+    elevationMm: 3100, points: [{ x: 0, y: 0 }, { x: 4000, y: 0 }] });
+  m.ok({ type: "route_run", idPrefix: "other", levelId: "lvl-8", domain: "pipe", size: COPPER(1), system: CW,
+    elevationMm: 400, points: [{ x: 0, y: 0 }, { x: 4000, y: 0 }] });
+  const hidden = Array.from({ length: 14 }, (_, i) => "lvl-" + (i + 1));
+  expect(riser(m, "Gas only", [...hidden, CW.id]).labels).toEqual(["LEVEL 3"]);
+  expect(riser(m, "Both systems", hidden).labels).toEqual(expect.arrayContaining(["LEVEL 3", "LEVEL 8"]));
+});

@@ -118,6 +118,7 @@ describe("civil pack contract", () => {
       "civil.terrain_wall_findings",
       "civil.storm_network",
       "civil.grading_surfaces",
+      "civil.replay_bucket_cuts",
       "civil.site_diagnostics",
       "civil.site_constraints",
       "civil.site_evidence_pins",
@@ -128,6 +129,8 @@ describe("civil pack contract", () => {
       "civil.export_landxml",
       "civil.site_compliance",
       "civil.esc_summary",
+      "civil.clear_vision",
+      "civil.plant_spread",
     ]);
     expect(inside.charts).toEqual(["civil.inlet_capacity_curve"]);
 

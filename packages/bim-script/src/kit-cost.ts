@@ -2,6 +2,7 @@
 import {
   auditPricingIntegrity,
   capturePricingBaseline,
+  coatingQuantities,
   compareCostSources,
   convertPinnedAmount,
   costReportDigest,
@@ -25,11 +26,17 @@ import {
   quantityHandoff,
   type HandoffAreaBasis,
   repeatingAssemblyTakeoff,
+  layerTakeoff,
+  isMaterialLayerFunction,
+  type LayerTakeoff,
+  type LayerTakeoffOptions,
   roomTrimTakeoff,
   type RoomTrimTakeoff,
   type AssemblyPattern,
   type AssemblyTakeoff,
   type AuditPricingIntegrityOptions,
+  type CoatingProduct,
+  type CoatingQuantity,
   type BidLevelingComparison,
   type CompareCostSourcesOptions,
   type PricedDelta,
@@ -54,6 +61,12 @@ import { onCompleteWorking, onWorking, onWorkingWithTouched, sliceOf } from "./w
 
 export type { RoofEdge, RoofEdgeKind, RoofEdgeSet, RoofEdgeTakeoff, RoofEdgeUnclassifiedReason, RoofNotMeasuredReason } from "@permitzip/bim-pack-architecture";
 export type {
+  LayerNotMeasuredReason,
+  LayerSpace,
+  LayerTakeoff,
+  LayerTakeoffLine,
+  LayerTakeoffOptions,
+  LayerThicknessMismatch,
   RoomNotMeasuredReason,
   RoomTrim,
   RoomTrimTakeoff,
@@ -69,6 +82,10 @@ export type {
   BidLevelingLine,
   BidLevelingSourceCell,
   BidLevelingSourceColumn,
+  CoatingArea,
+  CoatingProduct,
+  CoatingQuantity,
+  CoatingVolumes,
   CompareCostSourcesOptions,
   CostBasisLevel,
   CostComparisonStatus,
@@ -143,6 +160,7 @@ export interface RoomWallFinishesSpec {
   /** Space ids. Default: every room in the model. */
   readonly spaceIds?: readonly string[];
 }
+const LAYER_OPTIONS = knownOptionKeys<LayerTakeoffOptions>({ elementIds: true, functions: true });
 const ROOF_EDGE_OPTIONS = knownOptionKeys<NonNullable<Parameters<typeof cost.roofEdges>[1]>>({ roofIds: true });
 const ROOM_TRIM_OPTIONS = knownOptionKeys<RoomTrimSpec>({ spaceIds: true, baseboardHeight: true, crown: true });
 const CROWN_OPTIONS = knownOptionKeys<NonNullable<RoomTrimSpec["crown"]>>({ top: true, height: true });
@@ -194,6 +212,21 @@ export const cost = {
   /** Compute native QTO rollups on the working model (quantities only; never writes money). */
   takeoff(ctx: ScriptContext, options?: Parameters<typeof takeoffTotals>[1]): readonly TakeoffTotal[] {
     return onWorking(ctx, "cost.takeoff", (model) => takeoffTotals(model.elements, options));
+  },
+  /**
+   * Each material layer of the walls, slabs and roofs: area and volume by material, function, thickness and kind,
+   * with the elements behind each line. Reads only. Needs the complete model, or a wall whose door was not read
+   * would measure too large. It overlaps `takeoff`: never add the two.
+   */
+  layerTakeoff(ctx: ScriptContext, options?: LayerTakeoffOptions): LayerTakeoff {
+    if (options !== undefined) assertKnownOptions(options, LAYER_OPTIONS, "cost.layerTakeoff");
+    if (options?.elementIds !== undefined && (!Array.isArray(options.elementIds) || !Array.from(options.elementIds).every((id) => typeof id === "string" && id.trim() !== ""))) {
+      throw new ScriptRunError("cost.layerTakeoff: elementIds must be a list of element ids.");
+    }
+    if (options?.functions !== undefined && (!Array.isArray(options.functions) || !Array.from(options.functions).every((f) => typeof f === "string" && isMaterialLayerFunction(f)))) {
+      throw new ScriptRunError("cost.layerTakeoff: functions must be a list of material layer functions, such as insulation or an add-on's <pack>.<word>.");
+    }
+    return onCompleteWorking(ctx, "cost.layerTakeoff", (model) => layerTakeoff(model.elements, options));
   },
   /**
    * Ridge, hip, valley, eave and rake lengths of the given roofs (default: every roof), along the slope, in mm, less
@@ -327,6 +360,18 @@ export const cost = {
       return onWorking(ctx, "cost.auditIntegrity", (model) => auditPricingIntegrity(model, baseline, options));
     } catch (err) {
       throw new ScriptRunError(err instanceof Error ? err.message : String(err));
+    }
+  },
+  /**
+   * How much of each paint or coating covers a set of measured areas: area × coats ÷ coverage, plus waste, unrounded,
+   * and the whole containers that takes, rounded once for each product. Every assumption is the caller's; there are no
+   * defaults. Give areas before waste. Needs no model.
+   */
+  coatingQuantities(products: readonly CoatingProduct[]): readonly CoatingQuantity[] {
+    try {
+      return coatingQuantities(products);
+    } catch (err) {
+      throw new ScriptRunError(`cost.coatingQuantities: ${err instanceof Error ? err.message : String(err)}`);
     }
   },
   /** Preserve an approved native currency amount beside an explicitly pinned FX conversion view. */

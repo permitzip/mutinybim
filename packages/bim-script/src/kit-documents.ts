@@ -137,9 +137,11 @@ import {
   sheetLayoutCommand,
   sheetViewports,
   sheetDrawingArea,
-  OVERHANG_TOLERANCE_MM,
+  printedSheetItems,
+  sidePast,
   sheetsShowingElements,
   boundSnapshots,
+  perpendicularTagMove,
   tagFieldNames,
   tagStylePreset,
   tagStylePresets,
@@ -253,6 +255,7 @@ import {
   type ViewTopRef,
   type ViewType,
   type ViewportTitle,
+  type SurfaceColors,
   type VisualStyle,
   type DocumentEvidenceAnchor,
   type DesignFactKey,
@@ -297,6 +300,7 @@ import {
   scheduleProfile,
   scheduleV1ToV2,
   ScheduleDefinitionError,
+  scheduleAggregation,
   storedScheduleFields,
   type ActivityStageMap,
   type ColumnValues,
@@ -1603,8 +1607,10 @@ export interface PlanViewSpec {
   readonly viewDepth?: Measure;
   /** Coarse: all runs single-line schematic. Medium: duct double-line, pipe/conduit single-line schematic. Fine: all double-line, and at 1:50 or larger the joints between a cut wall's material layers. */
   readonly detailLevel?: DetailLevel;
-  /** Visual style: wireframe, hidden_line, shaded, shaded_edges. */
+  /** Visual style: wireframe, hidden_line, shaded, shaded_edges, realistic. */
   readonly visualStyle?: VisualStyle;
+  /** Shaded styles: surfaces in their materials' colors (`material`, the default) or gray (`gray`). */
+  readonly surfaceColors?: SurfaceColors;
   /** Print repeating inline service codes (CW, SAN, G…) inside single-line runs. Absent: on. */
   readonly showLineCodes?: boolean;
   /** Automatically offset vertically stacked single-line runs laterally on plan (clear of enclosing walls) without moving 3D geometry. Default on for floor plans, opt-in (`true`) for ceiling plans. */
@@ -1641,7 +1647,11 @@ export interface PlanViewSpec {
   readonly hideDrafting?: readonly HideDrafting[];
   /** Per-category or per-service overrides (`pipe`, `service:sanitary`, `duct`…): detailLevel, singleLineBelow, lineWeights, pattern, halftone, visible. */
   readonly categoryOverrides?: Readonly<Record<string, CategoryOverrideSpec>>;
-  /** Optional crop box corners on plan (model coordinates). */
+  /**
+   * Optional crop box corners in model coordinates. A plan without a crop matches another plan of its level.
+   * The first plan fits the visible work and nearby grids, columns and stairs passing through the level,
+   * with a 10 ft margin. Use `documents.setCrop(ctx, view, { fit: true })` to fit it again after modeling.
+   */
   readonly crop?: { readonly from: { readonly x: Measure; readonly y: Measure }; readonly to: { readonly x: Measure; readonly y: Measure } };
   /** Optional custom closed polygon crop boundary (L-shape / P-line in model coordinates, >= 3 corners). */
   readonly cropPolygon?: readonly { readonly x: Measure; readonly y: Measure }[];
@@ -1689,6 +1699,8 @@ export interface ViewChanges {
   readonly siteImagery?: boolean | { readonly opacityPct?: number; readonly halftone?: boolean } | null;
   readonly detailLevel?: DetailLevel;
   readonly visualStyle?: VisualStyle;
+  /** Shaded styles: surfaces in their materials' colors (`material`, the default) or gray (`gray`). */
+  readonly surfaceColors?: SurfaceColors;
   readonly showLineCodes?: boolean;
   readonly offsetStackedRuns?: boolean;
   readonly stackedRunSpacingMm?: number;
@@ -1736,7 +1748,7 @@ export interface ViewChanges {
 const VIEW_CHANGE_OPTIONS = knownOptionKeys<ViewChanges>({
   gridHeadOffsets: true,
   viewTemplate: true, discipline: true, scale: true, cutHeight: true, viewTop: true, viewTopRef: true, browserGroup: true, sortOrder: true,
-  viewBottom: true, viewDepth: true, showFloorUnderlay: true, cutFill: true, siteImagery: true, detailLevel: true, visualStyle: true, showLineCodes: true,
+  viewBottom: true, viewDepth: true, showFloorUnderlay: true, cutFill: true, siteImagery: true, detailLevel: true, visualStyle: true, surfaceColors: true, showLineCodes: true,
   offsetStackedRuns: true, stackedRunSpacingMm: true, stackedRunCallout: true, showReferenceDisciplines: true, symbolScale: true, hide: true,
   hideElements: true, showClearanceLabels: true, hideDeviceMarks: true, hideDrafting: true, categoryOverrides: true, cropPolygon: true,
   diagramHints: true, locked: true, references: true,
@@ -1861,6 +1873,8 @@ export interface VerticalViewSpec {
    * Optional explicit crop, in the section's own frame: x is the distance along the cut from
    * the end at the drawing's left (0 at `from`, or at `to` when `direction` is -1), y is the elevation above project zero (model z). Either
    * corner order: `{ from: { x: ft(-2), y: ft(-1) }, to: { x: ft(32), y: ft(14) } }`.
+   * Without a crop, the view fits the full cut length and grows vertically for tall or deep work.
+   * Use `documents.setCrop(ctx, view, { fit: true })` to fit it again after modeling.
    */
   readonly crop?: { readonly from: { readonly x: Measure; readonly y: Measure }; readonly to: { readonly x: Measure; readonly y: Measure } };
   /** Extra annotative extension of the section head past `from` (independent of cut range). */
@@ -1908,6 +1922,8 @@ export interface EnlargedPlanSpec {
   readonly scale?: number;
   /** Optional callout head label (e.g. "EEP"); absent: live detail number on its sheet. */
   readonly label?: string;
+  /** Print the enlarged view name beside the bubble (default true). */
+  readonly showLabel?: boolean;
   /** Optional head bubble position on plan; absent: just outside the upper-left corner. */
   readonly head?: { readonly x: Measure; readonly y: Measure };
   readonly discipline?: string;
@@ -1952,6 +1968,8 @@ export interface CalloutBoundarySpec {
 
 /** Changes a view's crop box or custom polygonal crop region (and optionally far clip depth, level datum extensions, or annotative section head/tail/split). */
 export interface CropBoxSpec {
+  /** Fit to the visible work. Omit `from`, `to` and any polygon outline. Pass `cropPolygon: null` to clear an existing polygon. */
+  readonly fit?: true;
   readonly from?: { readonly x: Measure; readonly y: Measure };
   readonly to?: { readonly x: Measure; readonly y: Measure };
   /** Optional custom closed polygon crop boundary (L-shape / P-line, >= 3 corners); pass `null` to reset to a plain rectangle. */
@@ -2054,6 +2072,8 @@ export interface ViewTemplateSpec {
   readonly showFloorUnderlay?: boolean;
   readonly detailLevel?: DetailLevel;
   readonly visualStyle?: VisualStyle;
+  /** Shaded styles: surfaces in their materials' colors (`material`, the default) or gray (`gray`). */
+  readonly surfaceColors?: SurfaceColors;
   readonly showHiddenLines?: boolean;
   readonly hiddenLineCategories?: ViewProps["hiddenLineCategories"];
   readonly cutPattern?: CutPattern;
@@ -2102,6 +2122,7 @@ function toTemplateProps(spec: Omit<ViewTemplateSpec, "id" | "name" | "descripti
     ...(spec.showFloorUnderlay !== undefined ? { showFloorUnderlay: spec.showFloorUnderlay } : {}),
     ...(spec.detailLevel !== undefined ? { detailLevel: spec.detailLevel } : {}),
     ...(spec.visualStyle !== undefined ? { visualStyle: spec.visualStyle } : {}),
+    ...(spec.surfaceColors !== undefined ? { surfaceColors: spec.surfaceColors } : {}),
     ...(spec.showHiddenLines !== undefined ? { showHiddenLines: spec.showHiddenLines } : {}),
     ...(spec.hiddenLineCategories !== undefined ? { hiddenLineCategories: [...spec.hiddenLineCategories] } : {}),
     ...(spec.cutPattern !== undefined ? { cutPattern: spec.cutPattern } : {}),
@@ -2144,6 +2165,7 @@ function view(ctx: ScriptContext, viewType: CreateView["viewType"], spec: Ceilin
     ...(spec.showFloorUnderlay !== undefined ? { showFloorUnderlay: spec.showFloorUnderlay } : {}),
     ...(spec.detailLevel ? { detailLevel: spec.detailLevel } : {}),
     ...(spec.visualStyle ? { visualStyle: spec.visualStyle } : {}),
+    ...(spec.surfaceColors !== undefined ? { surfaceColors: spec.surfaceColors } : {}),
     ...(spec.showLineCodes !== undefined ? { showLineCodes: spec.showLineCodes } : {}),
     ...(spec.offsetStackedRuns !== undefined ? { offsetStackedRuns: spec.offsetStackedRuns } : {}),
     ...(spec.stackedRunSpacingMm !== undefined ? { stackedRunSpacingMm: spec.stackedRunSpacingMm } : {}),
@@ -2337,9 +2359,15 @@ function templateDefinition(spec: TemplateScheduleSpec): ScheduleDefinitionV2 {
 
 const columnId = (path: string) => path.replace(/[^A-Za-z0-9_]+/g, "_").slice(0, 80) || "column";
 
+function fieldTotalRule(field: ReturnType<ReturnType<typeof fieldProviderRegistry>["field"]>) {
+  if (!field) return undefined;
+  const rule = scheduleAggregation(field.valueType, field.kind, field.aggregation);
+  return rule === "none" ? undefined : rule;
+}
+
 function classDefinition(spec: ClassScheduleSpec, title: string): ScheduleDefinitionV2 {
   const registry = fieldProviderRegistry();
-  const adds = (path: string) => spec.classes.some((c) => { const a = registry.field(c, path)?.aggregation; return a !== undefined && a !== "none"; });
+  const adds = (path: string) => spec.classes.some((c) => fieldTotalRule(registry.field(c, path)) !== undefined);
   const known = (path: string) => spec.classes.some((c) => registry.field(c, path) !== undefined || registry.describePath(c, path).ok);
   const used = new Set<string>();
   const columns = spec.columns.map((c): ScheduleColumnDef => {
@@ -2787,6 +2815,8 @@ export interface ViewSettingsReport {
   readonly visualStyle: VisualStyle | null;
   /** How a section or elevation fills cut walls, slabs and roofs. */
   readonly cutFill: CutFill;
+  /** What a shaded style fills surfaces with. */
+  readonly surfaceColors: SurfaceColors;
   readonly offsetStackedRuns: boolean;
   readonly stackedRunSpacingMm: number;
   readonly stackedRunCallout: boolean;
@@ -3148,8 +3178,8 @@ export const documents = {
    * a finding) and `viewport_overhang` (a viewport whose printed frame runs past the drawing area, inside the border
    * and left of the title block: the same rule and words as the warning an edit gets, and as
    * `documents.inspectSheetLayout`'s `outOfBounds`) and `viewport_overlap` (two viewports whose printed frames
-   * overlap, a schedule's frame taking in its group and grand totals and footer notes). `note_overhang` flags sheet
-   * notes printing across the border or into the title strip. `faces_unordered` is a shaded 3D view with too many
+   * overlap, a schedule's frame taking in its group and grand totals and footer notes). `note_overhang` flags a sheet's
+   * own notes, keynote lists, tables and blocks printing across the border or into the title strip. `faces_unordered` is a shaded 3D view with too many
    * surfaces passing through each other to put in order, so some may print over nearer ones. `labelsOnly` skips these
    * layout checks.
    * `printHash` names the sheet's native drawing as it prints now (not the model revision, nor linked backgrounds).
@@ -3712,6 +3742,7 @@ export const documents = {
         ...(polygon ? { polygon } : {}),
         ...(spec.scale ? { scale: spec.scale } : {}),
         ...(spec.label ? { label: spec.label } : {}),
+        ...(spec.showLabel !== undefined ? { showLabel: spec.showLabel } : {}),
         ...(head ? { head } : {}),
         ...(spec.discipline ? { discipline: spec.discipline } : {}),
         ...(cutHeightMm !== undefined ? { cutHeightMm } : {}),
@@ -3794,8 +3825,9 @@ export const documents = {
     if (typeof commands === "string") throw new ScriptRunError(commands);
     for (const step of commands) ctx.edit(step);
   },
-  /** Sets a view's crop box or custom polygonal crop region (and optionally crop on/off, far clip depth, level datum extensions, or section head/tail/split). */
+  /** Sets a view's crop box, fits it to what the view draws (`fit: true`), or sets a custom polygonal crop region (and optionally crop on/off, far clip depth, level datum extensions, or section head/tail/split). */
   setCrop(ctx: ScriptContext, viewRef: string, spec: CropBoxSpec): void {
+    if (spec.fit && (spec.from || spec.to || spec.cropPolygon)) throw new ScriptRunError("documents.setCrop takes fit: true or a crop box (from/to, cropPolygon), not both.");
     const { viewId, existingSection } = onWorking(ctx, "documents.setCrop", (model) => {
       const v = viewIn(model, viewRef, "view");
       return { viewId: v.id, existingSection: v.props?.section };
@@ -3822,6 +3854,7 @@ export const documents = {
       type: "set_view_crop",
       viewId,
       ...(crop ? { crop } : {}),
+      ...(spec.fit ? { fit: true } : {}),
       ...(cropPolygon !== undefined ? { cropPolygon } : {}),
       ...(spec.cropView !== undefined ? { cropView: spec.cropView } : {}),
       ...(spec.showCropBox !== undefined ? { showCropBox: spec.showCropBox } : {}),
@@ -3862,6 +3895,7 @@ export const documents = {
         ...(changes.cutFill !== undefined ? { cutFill: changes.cutFill } : {}),
         ...(changes.detailLevel !== undefined ? { detailLevel: changes.detailLevel } : {}),
         ...(changes.visualStyle !== undefined ? { visualStyle: changes.visualStyle } : {}),
+        ...(changes.surfaceColors !== undefined ? { surfaceColors: changes.surfaceColors } : {}),
         ...(changes.showLineCodes !== undefined ? { showLineCodes: changes.showLineCodes } : {}),
         ...(changes.offsetStackedRuns !== undefined ? { offsetStackedRuns: changes.offsetStackedRuns } : {}),
         ...(changes.stackedRunSpacingMm !== undefined ? { stackedRunSpacingMm: changes.stackedRunSpacingMm } : {}),
@@ -4075,6 +4109,7 @@ export const documents = {
         detailLevel: props.detailLevel ?? null,
         visualStyle: props.visualStyle ?? null,
         cutFill: props.cutFill ?? "solid",
+        surfaceColors: props.surfaceColors ?? "material",
         offsetStackedRuns: v.viewType === "ceiling_plan" ? props.offsetStackedRuns === true : props.offsetStackedRuns !== false,
         stackedRunSpacingMm: props.stackedRunSpacingMm ?? 1.6,
         stackedRunCallout: props.stackedRunCallout === true,
@@ -4965,7 +5000,10 @@ export const documents = {
           id,
           label: cls.label,
           fields: [
-            ...registry.fieldsFor(id).map((f) => ({ path: f.path, label: f.label, valueType: String(f.valueType), ...(f.kind ? { kind: String(f.kind) } : {}), ...(f.unit ? { unit: String(f.unit) } : {}), ...(f.aggregation && f.aggregation !== "none" ? { totals: String(f.aggregation) } : {}) })),
+            ...registry.fieldsFor(id).map((f) => {
+              const totals = fieldTotalRule(f);
+              return { path: f.path, label: f.label, valueType: String(f.valueType), ...(f.kind ? { kind: String(f.kind) } : {}), ...(f.unit ? { unit: String(f.unit) } : {}), ...(totals ? { totals } : {}) };
+            }),
             ...stored([id]).map(({ path, label, valueType, kind, unit }) => ({ path, label, valueType, ...(kind ? { kind } : {}), ...(unit ? { unit } : {}) })),
           ],
           relationships: registry.relationshipsFor(id).map((r) => ({ id: r.id, label: r.label, to: String(r.to) })),
@@ -5850,15 +5888,23 @@ export const documents = {
     }
     return ids.length;
   },
-  /** Moves an existing tag in a plan view to `at` (and optionally toggles its leader). */
-  moveTag(ctx: ScriptContext, tagId: string, at: { readonly x: Measure; readonly y: Measure }, opts?: { readonly leader?: boolean }): void {
-    const existing = onWorking(ctx, "documents.moveTag", (m) => {
-      const el = m.elements[tagId];
-      if (!el || el.kind !== "drawing_item" || el.shape !== "tag") throw new ScriptRunError(`No tag "${tagId}" on this model.`);
-      return el;
-    });
+  /** With perpendicular, move the head onto a rectangular part's face normal and draw a single straight leader. */
+  moveTag(ctx: ScriptContext, tagId: string, at: { readonly x: Measure; readonly y: Measure }, opts?: { readonly leader?: boolean; readonly perpendicular?: boolean }): void {
     const nx = mm(at.x, "Tag x");
     const ny = mm(at.y, "Tag y");
+    const { existing, snap } = onWorking(ctx, "documents.moveTag", (m) => {
+      const el = m.elements[tagId];
+      if (!el || el.kind !== "drawing_item" || el.shape !== "tag") throw new ScriptRunError(`No tag "${tagId}" on this model.`);
+      if (!opts?.perpendicular) return { existing: el, snap: null };
+      if (opts.leader === false) throw new ScriptRunError("A perpendicular tag needs a leader. Omit leader: false.");
+      const move = perpendicularTagMove(m, el, { x: nx, y: ny });
+      if (!move) throw new ScriptRunError("Choose a plan tag on a rectangular part and move it outside the face to draw a perpendicular leader.");
+      return { existing: el, snap: move };
+    });
+    if (snap) {
+      ctx.edit({ type: "update_drawing_item", itemId: tagId, ...snap });
+      return;
+    }
     const oldHead = existing.points[0];
     const translatedElbow =
       existing.tag?.elbow && existing.tag.elbow !== "auto" && oldHead
@@ -6515,7 +6561,6 @@ export const documents = {
       const scene = buildSheetSceneFor(model, sheet.id, { projectName: "" });
       const r2 = (n: number) => Math.round(n * 100) / 100;
       const items: SheetLayoutItemBox[] = [];
-      const seenIds = new Set<string>();
 
       const footprints = new Map<string, ReturnType<typeof viewportPrintBoxes>>();
       for (const { viewport, view, number } of sheetViewports(model, sheet)) {
@@ -6523,55 +6568,18 @@ export const documents = {
         const boxes = viewportPrintBoxes(model, viewport, view, number, frame);
         footprints.set(viewport.id, boxes);
         items.push({ id: viewport.id, kind: "viewport", label: view.name, box: paperBox(boxes[0]) });
-        seenIds.add(viewport.id);
       }
 
-      for (const [itemId, b] of Object.entries(scene.itemBounds ?? {})) {
-        const el = model.elements[itemId];
-        const blockSpec = el && el.kind === "drawing_item" ? el.block : undefined;
-        const kind: SheetLayoutItemBox["kind"] =
-          blockSpec?.table?.kind === "legend"
-            ? "legend"
-            : blockSpec?.calc
-              ? "calc"
-              : blockSpec !== undefined
-                ? "block"
-                : "note";
-        const label = blockSpec?.title ?? blockSpec?.template ?? itemId;
+      for (const { item, box, text } of printedSheetItems(model, sheet, scene)) {
+        const spec = item.block;
+        const kind: SheetLayoutItemBox["kind"] = !spec ? "note" : spec.table?.kind === "legend" ? "legend" : spec.calc ? "calc" : "block";
+        const words = text?.layout.lines[0]?.pieces.map((p) => p.text).join("").trim();
         items.push({
-          id: itemId,
+          id: item.id,
           kind,
-          label,
-          box: { xMm: r2(b.x), yMm: r2(b.y), widthMm: r2(b.w), heightMm: r2(b.h) },
+          label: spec ? spec.title ?? spec.template ?? item.id : words ?? item.id,
+          box: { xMm: r2(box.min.x), yMm: r2(box.min.y), widthMm: r2(box.max.x - box.min.x), heightMm: r2(box.max.y - box.min.y) },
         });
-        seenIds.add(itemId);
-      }
-
-      for (const tb of scene.textBlocks ?? []) {
-        const id = tb.itemId ?? "";
-        if (!id || seenIds.has(id)) continue;
-        // Only treat top-level sheet drawing items as sheet layout boxes; skip text blocks inside viewports (e.g. riser diagram labels).
-        const ownerEl = model.elements[id];
-        if (!ownerEl || ownerEl.kind !== "drawing_item" || ownerEl.ownerId !== sheet.id) continue;
-        let minX = Infinity;
-        let minY = Infinity;
-        let maxX = -Infinity;
-        let maxY = -Infinity;
-        for (const line of tb.layout.lines) {
-          minX = Math.min(minX, tb.origin.x + line.left);
-          minY = Math.min(minY, tb.origin.y + line.top);
-          maxX = Math.max(maxX, tb.origin.x + line.right);
-          maxY = Math.max(maxY, tb.origin.y + line.top + line.height);
-        }
-        if (!Number.isFinite(minX)) continue;
-        const firstText = tb.layout.lines[0]?.pieces.map((p) => p.text).join("").trim() ?? id;
-        items.push({
-          id,
-          kind: "note",
-          label: firstText,
-          box: { xMm: r2(minX), yMm: r2(minY), widthMm: r2(maxX - minX), heightMm: r2(maxY - minY) },
-        });
-        seenIds.add(id);
       }
 
       const overlaps: { readonly a: string; readonly b: string; readonly overlapAreaMm2: number }[] = [];
@@ -6593,35 +6601,26 @@ export const documents = {
       const tbRow = sheet.props?.titleBlockRow;
       // The same drawing area and tolerance as the warning an edit gets and Print Proof's viewport_overhang (`frameOverhang`).
       const drawingArea = sheetDrawingArea(sheet);
-      const t = OVERHANG_TOLERANCE_MM;
       const orientation = tbRow ? titleBlockOrientationOf(tbRow.definition) : "right";
       const paper = (mmVal: number): string => paperLengthText(mmVal, unitSystemOf(model));
       const outOfBounds: { readonly id: string; readonly reason: string }[] = [];
       for (const item of occupied) {
-        const right = Math.max(...item.boxes.map(b => b.max.x));
-        const bottom = Math.max(...item.boxes.map(b => b.max.y));
-        const left = Math.min(...item.boxes.map(b => b.min.x));
-        const top = Math.min(...item.boxes.map(b => b.min.y));
-        if (left < drawingArea.min.x - t)
-          outOfBounds.push({ id: item.id, reason: `left edge ${paper(left)} < ${paper(drawingArea.min.x)} margin` });
-        else if (top < drawingArea.min.y - t)
-          outOfBounds.push({ id: item.id, reason: `top edge ${paper(top)} < ${paper(drawingArea.min.y)} margin` });
-        else if (right > drawingArea.max.x + t)
-          outOfBounds.push({
-            id: item.id,
-            reason:
-              orientation === "right"
-                ? `right edge ${paper(right)} encroaches on title block (${paper(drawingArea.max.x)})`
-                : `right edge ${paper(right)} exceeds drawing area (${paper(drawingArea.max.x)})`,
-          });
-        else if (bottom > drawingArea.max.y + t)
-          outOfBounds.push({
-            id: item.id,
-            reason:
-              orientation === "bottom"
-                ? `bottom edge ${paper(bottom)} encroaches on title block (${paper(drawingArea.max.y)})`
-                : `bottom edge ${paper(bottom)} exceeds drawing area (${paper(drawingArea.max.y)})`,
-          });
+        const box = {
+          min: { x: Math.min(...item.boxes.map((b) => b.min.x)), y: Math.min(...item.boxes.map((b) => b.min.y)) },
+          max: { x: Math.max(...item.boxes.map((b) => b.max.x)), y: Math.max(...item.boxes.map((b) => b.max.y)) },
+        };
+        const side = sidePast(box, drawingArea);
+        if (!side) continue;
+        const near = side === "left" || side === "top";
+        const axis = side === "left" || side === "right" ? "x" : "y";
+        const edge = paper((near ? box.min : box.max)[axis]);
+        const limit = paper((near ? drawingArea.min : drawingArea.max)[axis]);
+        const reason = near
+          ? `${side} edge ${edge} < ${limit} margin`
+          : side === orientation
+            ? `${side} edge ${edge} encroaches on title block (${limit})`
+            : `${side} edge ${edge} exceeds drawing area (${limit})`;
+        outOfBounds.push({ id: item.id, reason });
       }
 
       return {
@@ -6736,6 +6735,7 @@ export const documents = {
    * Queues a 3D mesh, BIM, CAD or sheet export (`glb`, `obj`, `stl`, `ifc`, `dwg`,
    * `dxf`, `pdf`, or an add-on export target) to be written by the host and returned
    * with a download URL or file path in `bim_run_script`'s answer.
+   * IFC writes the whole model, or only chosen slabs and run segments with `scope: { elements }`.
    */
   exportModel(ctx: ScriptContext, spec: ExportModelSpec = {}): ScriptExportRequest {
     const target = (spec.format ?? "glb").trim().toLowerCase();

@@ -8,6 +8,9 @@ import {
   STAIR_FLIGHT_RISE_RULE, STAIR_HEADROOM_RULE, STAIR_RISER_TREAD_RULE, STAIR_WIDTH_RULE, reviewBuildingCode, type CodeCheckItem, type CodeParams,
 } from "../src";
 
+import { vehicleDeckGroups } from "../src/building-code";
+import { modelScene } from "../src/building-code-geometry";
+
 const IN = 25.4;
 const FT = 304.8;
 const packs = PackSet.create([ARCHITECTURE_PACK]);
@@ -168,6 +171,14 @@ describe("IBC 2021 406 parking garages and 1015 guards", () => {
     const open = review(garage(26, 42, 42), [GARAGE_OPENNESS_RULE]).find((i) => i.subject === "tier P1")!;
     expect(open).toMatchObject({ status: "pass" });
     expect(open.values!.open_area_pct).toBeGreaterThan(20);
+  });
+
+  it("joins parking slabs transitively at exactly one metre and preserves id order", () => {
+    const deck = (id: string, x: number) => slab(id, "P1", rect(0, 0, 10, 10).map((p) => ({ ...p, x: p.x + x })), 6, "PARKING");
+    const model = build([level("P1", 0), deck("c", 0), deck("a", 8096), deck("b", 4048), deck("d", 12145)]);
+    withPackSet(packs, () => {
+      expect(vehicleDeckGroups(modelScene(model).scene, "P1", ["parking"])).toEqual([["a", "b", "c"], ["d"]]);
+    });
   });
 
   it("measures a second garage on the same level apart, and leaves a sloped ramp unverified", () => {
