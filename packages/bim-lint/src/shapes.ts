@@ -918,7 +918,8 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
           if (piece && (trimStart ? piece.cutStart : 0) + (trimEnd ? piece.cutEnd : 0) >= len3(along) - 1e-6) return [];
           const from = trimStart && piece ? p3(piece.start.x, piece.start.y, piece.start.z + z) : a;
           const to = trimEnd && piece ? p3(piece.end.x, piece.end.y, piece.end.z + z) : b;
-          return [loftConvex(ring(from, along, outer, across), ring(to, along, outer, across))];
+          const solid = loftConvex(ring(from, along, outer, across), ring(to, along, outer, across));
+          return [outer.shape === "round" ? { ...solid, cylinder: { from, to, radiusMm: outer.diameter / 2 } } : solid];
         },
       };
     }
