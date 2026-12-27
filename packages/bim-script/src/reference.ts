@@ -667,9 +667,9 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "thermal.runEnergyPlus",
-    searchPhrases: ["infiltration", "air changes per hour", "ACH", "run energyplus", "energyplus worker", "energyplus simulation", "energyplus infiltration", "envelope infiltration", "latent load from energyplus", "native loads zone or coil", "outdoor air in energyplus loads", "writeback skipped"],
-    summary: "Pass infiltrationAch (0–50) to replace space rates for this run, with zero for interior zones. Ventilation stays separate. Use `designDayOnly: true` for sizing even with an EPW. For a weather-file run supply EPW data or use `annual: true` for the site’s reference weather. The worker must confirm the requested mode when weather is involved. Queue a host-executed native EnergyPlus 26.1 simulation (`engine: \"energyplus_native\"`) with optional `hvacMode` (`\"ideal_loads\" | \"auto\" | \"detailed\"`), `annual: true`, design-day or weather-file run periods, and approval-gated per-space load writeback (`calculationMethod: \"energyplus_native\"`). The result's summary says what each space's loads cover: `loadBasis: \"coil_with_ventilation\"` (a design-day run in `ideal_loads` mode: sensible, latent and `outdoorAirM3PerS` read from EnergyPlus at the cooling peak, outdoor-air load included) or `\"zone\"` (the room's sensible load only). A value EnergyPlus did not report is `null` with the reason in `unavailable`, never estimated. Writeback writes coil-side loads only; other spaces are listed in `writebackSkipped` with the reason. Run the energyplus-coil-loads example. With real HVAC (`hvacMode: \"auto\"`) a design-day run also returns `hvacSystems`, one per air loop: total, sensible and latent coil load at the peak against the published capacity at the same entering air, stage and runtime, air states at each node, outdoor air delivered, hours in each reheat mode, and unmet hours per zone. Example rtu-real-performance. With `ventilation` it simulates CO2, one other contaminant and each unit's outdoor airflow control.",
-    topics: ["thermal", "energyplus", "run", "simulate", "hvac", "hvacMode", "annual", "loads", "cooling", "heating", "writeback", "design day", "epw", "weather", "latent", "outdoor air", "loadBasis", "coil load", "unavailable"],
+    searchPhrases: ["infiltration", "air changes per hour", "ACH", "run energyplus", "energyplus worker", "energyplus simulation", "energyplus infiltration", "envelope infiltration", "latent load from energyplus", "native loads zone or coil", "outdoor air in energyplus loads", "writeback skipped", "zone capacitance multiplier", "room heat capacity", "furniture thermal mass"],
+    summary: "Pass infiltrationAch (0–50) to replace space rates for this run, with zero for interior zones. Ventilation stays separate. Use `designDayOnly: true` for sizing even with an EPW. For a weather-file run supply EPW data or use `annual: true` for the site’s reference weather. The worker must confirm the requested mode when weather is involved. Queue a host-executed native EnergyPlus 26.1 simulation (`engine: \"energyplus_native\"`) with optional `hvacMode` (`\"ideal_loads\" | \"auto\" | \"detailed\"`), `annual: true`, design-day or weather-file run periods, and approval-gated per-space load writeback (`calculationMethod: \"energyplus_native\"`). The result's summary says what each space's loads cover: `loadBasis: \"coil_with_ventilation\"` (a design-day run in `ideal_loads` mode: sensible, latent and `outdoorAirM3PerS` read from EnergyPlus at the cooling peak, outdoor-air load included) or `\"zone\"` (the room's sensible load only). A value EnergyPlus did not report is `null` with the reason in `unavailable`, never estimated. Writeback writes coil-side loads only; other spaces are listed in `writebackSkipped` with the reason. Run the energyplus-coil-loads example. With real HVAC (`hvacMode: \"auto\"`) a design-day run also returns `hvacSystems`, one per air loop: total, sensible and latent coil load at the peak against the published capacity at the same entering air, stage and runtime, air states at each node, outdoor air delivered, hours in each reheat mode, and unmet hours per zone. Example rtu-real-performance. With `ventilation` it simulates CO2, one other contaminant and each unit's outdoor airflow control. `roomCapacitance: { heat, moisture, source, rooms }` says how much heat and moisture rooms hold, as multiples of what their air alone holds (furniture, books and finishes store both); `summary.roomCapacitance` repeats what was used and where it is from.",
+    topics: ["thermal", "energyplus", "run", "simulate", "hvac", "hvacMode", "annual", "loads", "cooling", "heating", "writeback", "design day", "epw", "weather", "latent", "outdoor air", "loadBasis", "coil load", "unavailable", "roomCapacitance", "furniture", "thermal mass"],
     signature: "runEnergyPlus(ctx: ScriptContext, spec?: RunEnergyPlusSpec): ScriptAnalysisRequest",
     example: `import { defineScript, thermal } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "route",\n  reads: { all: true },\n  parameters: {},\n  run(ctx) {\n    thermal.runEnergyPlus(ctx, { label: "Zero infiltration trial", infiltrationAch: 0, hvacMode: "auto", annual: true, writeback: false });\n  },\n});\n`,
   },
@@ -707,9 +707,9 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "thermal.stagedRunResult",
-    summary: "Read how a packaged unit ran in whole stages, from an EnergyPlus run with `hvacMode: \"auto\"`, `stagedUnits: [mark or id]` and `writeback: true`. The run follows the unit's operating model (`thermal.unitOperatingModel`): each compressor stage is on or off at its own airflow, with minimum run and off times and the stage-up delay; free cooling comes before compressors; a humid room gets subcooling on a cooling call and hot gas reheat without one; outdoor air stays at its stated minimum. Capacity is read from the published tables, so sensible can be below zero. Each design day has `values` (hours in each mode as `hours_<mode>`, starts per hour, the shortest run and off time, supply air, outdoor air against the need, hours held at a table's edge), `rooms` (least and most temperature and humidity, unmet hours) and `hours` (minutes in each mode). A missing differential, minimum time, stage delay, humidity release or economizer limit refuses the run and is named; other gaps and what the simulation leaves out are in `notes`. Takes a unit with published tables and electric or gas heat, on design days. In one-minute steps a small building takes under a second a day, a large one a few seconds, and the results grow about 0.4 MB a day, so a longer run is refused. Not with `ventilation`. A screening check: compare it with the manufacturer's selection or the unit's trend data.",
-    topics: ["thermal", "energyplus", "staged run", "compressor stages", "minimum run time", "minimum off time", "short cycling", "starts per hour", "hot gas reheat", "subcooling", "dehumidification", "economizer", "part load", "unmet hours", "stagedUnits", "runEnergyPlus"],
-    searchPhrases: ["run a rooftop unit in whole stages", "does the compressor short cycle", "hours in reheat", "simulate the unit's controls", "part load humidity with a two stage unit"],
+    summary: "Read how a packaged unit ran in whole stages, from an EnergyPlus run with `hvacMode: \"auto\"`, `stagedUnits: [mark or id]` and `writeback: true`. The run follows the unit's operating model (`thermal.unitOperatingModel`): each compressor stage is on or off at its own airflow, with minimum run and off times and the stage-up delay; free cooling comes before compressors; a humid room gets subcooling on a cooling call and hot gas reheat without one; outdoor air stays at its stated minimum. Capacity is read from the published tables, so sensible can be below zero. Each design day has `values` (hours in each mode as `hours_<mode>`, starts per hour, the shortest run and off time, supply air, outdoor air against the need, hours held at a table's edge), `rooms` (least and most temperature and humidity, unmet hours) and `hours` (minutes in each mode). A missing differential, minimum time, stage delay, humidity release or economizer limit refuses the run and is named; other gaps and what the simulation leaves out are in `notes`. A room's furniture and finishes slow its swings, and compressor starts depend on them most: `roomCapacitance` states how much heat and moisture a room holds, as multiples of its air's. Left out, a staged run assumes 3 for heat and 10 for moisture, the least published for furnished rooms, and `notes` say so with the source. Compare two values before relying on starts. Takes a unit with published tables and electric or gas heat, on design days. In one-minute steps a small building takes under a second a day, a large one a few seconds, and the results grow about 0.4 MB a day, so a longer run is refused. Not with `ventilation`. A screening check: compare it with the manufacturer's selection or the unit's trend data.",
+    topics: ["thermal", "energyplus", "staged run", "compressor stages", "minimum run time", "minimum off time", "short cycling", "starts per hour", "hot gas reheat", "subcooling", "dehumidification", "economizer", "part load", "unmet hours", "stagedUnits", "roomCapacitance", "zone capacitance multiplier", "runEnergyPlus"],
+    searchPhrases: ["run a rooftop unit in whole stages", "does the compressor short cycle", "hours in reheat", "simulate the unit's controls", "part load humidity with a two stage unit", "room heat and moisture capacity", "furniture in the energy model"],
     signature: "stagedRunResult(ctx: ScriptContext, unit: string | { id: string }): SavedStagedRun",
     example: kitExampleSource("staged-unit-run"),
   },
@@ -10601,6 +10601,25 @@ export interface VentilationChartSpec {
 }
 /** Marks or ids of the units to run in whole stages. */
 export type StagedUnitRunOptions = readonly string[];
+export interface RoomCapacitanceMultiples {
+  /** Heat a room holds at once, as a multiple of what its air alone holds: 1 (bare air) to 100. */
+  readonly heat?: number;
+  /** Moisture it holds, the same way. */
+  readonly moisture?: number;
+  /** Where the numbers are from. The result repeats it. */
+  readonly source?: string;
+}
+export interface RoomCapacitanceRunOptions extends RoomCapacitanceMultiples {
+  /** Rooms that differ, by id or room number. A value left out follows the run's. */
+  readonly rooms?: Readonly<Record<string, RoomCapacitanceMultiples>>;
+}
+/** \`assumed\`: nobody stated it, and \`from\` names the publication. \`air_alone\`: nobody stated it, and an ordinary run uses bare air. */
+export interface RoomCapacitanceValue { readonly multiple: number; readonly source: "stated" | "assumed" | "air_alone"; readonly from: string }
+export interface CompiledRoomCapacitance {
+  readonly heat: RoomCapacitanceValue; readonly moisture: RoomCapacitanceValue;
+  /** Only the rooms that state their own. */
+  readonly rooms: readonly { readonly spaceId: string; readonly label: string; readonly heat: RoomCapacitanceValue; readonly moisture: RoomCapacitanceValue }[];
+}
 export interface StagedControlUsed { readonly id: UnitControlId; readonly label: string; readonly text: string; readonly from: string }
 export interface CompiledStagedUnit {
   readonly equipmentId: string; readonly equipmentMark: string; readonly airLoopName: string;
@@ -10610,6 +10629,8 @@ export interface CompiledStagedUnit {
   readonly stages: number;
   readonly rooms: readonly { readonly spaceId: string; readonly zoneName: string; readonly label: string }[];
   readonly controls: readonly StagedControlUsed[];
+  /** What its rooms hold against bare air, and where each number is from. */
+  readonly roomCapacitance: CompiledRoomCapacitance;
   readonly minimumOnMinutes: number; readonly minimumOffMinutes: number;
   readonly humiditySetpointPct: number | null;
   readonly outdoorAirNeedM3PerS: number | null;
@@ -10623,7 +10644,7 @@ export interface SavedStagedDay {
   readonly designDay: string;
   /** For the day, such as \`hours_cooling_stage_1\` (h), \`stage_1_shortest_run\` (min), \`supply_air_least\` (°C), \`outdoor_air_least\` (m³/s), \`hours_held_at_table_edge\` (h). */
   readonly values: Readonly<Record<string, number | null>>;
-  /** By room id: \`temperature_least\` and \`_most\` (°C), \`relative_humidity_least\` and \`_most\` (%), \`cooling_unmet\`, \`heating_unmet\` (h). */
+  /** By room id: \`temperature_least\` and \`_most\` (°C), \`relative_humidity_least\` and \`_most\` (%), \`cooling_unmet\`, \`heating_unmet\` (h), \`heat_capacitance\` and \`moisture_capacitance\` (multiples of its air's). */
   readonly rooms: Readonly<Record<string, Readonly<Record<string, number | null>>>>;
   /** \`minutes_<mode>\`, \`temperature\`, \`relative_humidity\`, \`outdoor_air\`. */
   readonly hours: readonly (Readonly<Record<string, number>> & { readonly hour: number })[];
@@ -10661,6 +10682,8 @@ export interface CompileEpJsonSpec {
   readonly ventilation?: VentilationRunOptions;
   /** Units to run in whole stages the way their controls do, by mark or id, with \`hvacMode: "auto"\`. Design days only. A missing control setting refuses the run and is named. */
   readonly stagedUnits?: StagedUnitRunOptions;
+  /** Heat and moisture a room holds, as multiples of its air's. Left out: bare air, or 3 and 10 (assumed, and reported) with \`stagedUnits\`. */
+  readonly roomCapacitance?: RoomCapacitanceRunOptions;
   readonly includeEpJson?: boolean;
   readonly maxAssemblies?: number;
   readonly maxWarnings?: number;
@@ -10733,6 +10756,8 @@ export interface CompileEpJsonSummary {
   /** Each unit's outdoor airflow control as compiled, when \`ventilation\` was given. */
   readonly ventilation?: CompiledVentilation;
   readonly stagedUnits?: CompiledStagedUnits;
+  /** What each room holds against bare air, when the run stated it or has \`stagedUnits\`. */
+  readonly roomCapacitance?: CompiledRoomCapacitance;
   readonly annualRunPeriod?: {
     readonly name: string;
     readonly beginMonth: number;
@@ -10813,6 +10838,8 @@ export interface RunEnergyPlusSpec {
   readonly ventilation?: VentilationRunOptions;
   /** Units to run in whole stages the way their controls do, by mark or id, with \`hvacMode: "auto"\`. Design days only. A missing control setting refuses the run and is named. */
   readonly stagedUnits?: StagedUnitRunOptions;
+  /** Heat and moisture a room holds, as multiples of its air's. Left out: bare air, or 3 and 10 (assumed, and reported) with \`stagedUnits\`. */
+  readonly roomCapacitance?: RoomCapacitanceRunOptions;
   readonly timeoutMs?: number;
   /** Writes coil loads with outdoor air only; a room-only or partly solved space is left alone (summary.writebackSkipped). */
   readonly writeback?: boolean;
