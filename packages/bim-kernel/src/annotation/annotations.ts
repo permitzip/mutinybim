@@ -1916,7 +1916,7 @@ export function tagItemBox(model: Pick<ModelState, "elements">, view: ViewElemen
 
 /**
  * What the words of a view's tags and the ends of its dimensions are worked out from. A tag names one element, but can
- * print its panel, its sheet of details or the direction of its riser: records that stand anywhere.
+ * print what feeds it, the sheet with its detail or the way its run goes on: records that stand anywhere.
  */
 export function annotationReads(model: Pick<ModelState, "elements">, view: ViewElement, items: readonly DrawingItem[]): ElementReads {
   const { elements, reads } = notingReads(model.elements);
