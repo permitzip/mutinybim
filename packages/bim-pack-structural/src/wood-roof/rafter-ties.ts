@@ -23,7 +23,7 @@ import type { CalcIssue, CalcValue } from "../aci-concrete";
  */
 
 export const RAFTER_TIES_CALC_ID = "struct.rafter_ties";
-export const RAFTER_TIES_VERSION = "1.0.0";
+export const RAFTER_TIES_VERSION = "1.1.0";
 export const RAFTER_TIES_REVIEW = "A design aid. It works the forces of one rafter pair by statics from the loads you state. Compare the loads, the capacities and the result with the project's own calculation before relying on it.";
 export const RAFTER_TIES_NOT_CHECKED = "Not checked: the rafters themselves under this moment and thrust, splices in the ties, the plates between tied pairs, wind across the building, and unbalanced loads other than those stated for each side.";
 
@@ -71,6 +71,7 @@ export interface RafterTieForces {
   readonly rafterMomentLbFt: number;
   readonly momentAtFt: number;
   /** Pull at the ridge under net uplift, per collar tie or strap, lb. */
+  /** Null without net uplift, or with a raised tie, which the pull isn't worked for. */
   readonly ridgePullLb: number | null;
   readonly inLowerThird: boolean;
 }
@@ -97,7 +98,9 @@ export function rafterTieForces(v: z.output<typeof rafterTiesSchema>): RafterTie
   const up = v.net_uplift_psf === undefined ? null : v.net_uplift_psf * width;
   // Uniform reversing load: each seat takes up * (a + b) / 2.
   // Taking moments about the ridge leaves up * a * b / 2 on either side.
-  const pull = up === null ? null : (up * a * b) / (2 * ridge);
+  // Ties at the plate only. A tie raised t above the plate is pushed under uplift: moments about a seat then give
+  // H (h - t) = up * a * b / 2, more than the pull above, and the push in the tie isn't checked. So it isn't worked.
+  const pull = up === null || v.tie_above_plate_in > 0 ? null : (up * a * b) / (2 * ridge);
   return { tieLb: push * v.every, reactionsLb: [va, vb], rafterMomentLbFt: worst.m, momentAtFt: worst.x, ridgePullLb: pull === null ? null : pull * (v.collar_every ?? 1), inLowerThird: v.tie_above_plate_in <= v.ridge_above_plate_in * LOWER_THIRD + 1e-9 };
 }
 
@@ -123,6 +126,7 @@ export function runRafterTies(raw: unknown): CalcOutput<RafterTieForces | null> 
   };
   check("tie", "Tie in tension", f.tieLb, v.tie_capacity_lb, v.tie_capacity_source, "tie_capacity_lb");
   check("heel", "Tie to rafter connection", f.tieLb, v.heel_connection_capacity_lb, v.heel_connection_source, "heel_connection_capacity_lb");
+  if (v.net_uplift_psf !== undefined && v.tie_above_plate_in > 0) open.push("Uplift at the ridge with a raised tie: the tie is pushed under uplift and the pull at the ridge is more than for a tie at the plate, so neither is worked here. Work them for this framing, or put the tie at the plate.");
   if (f.ridgePullLb !== null) {
     if (v.collar_every === undefined) open.push("Uplift at the ridge: state collar ties or ridge straps (collar_every): the rafters pull apart there.");
     else check("collar", "Collar tie or ridge strap connection", f.ridgePullLb, v.collar_connection_capacity_lb, v.collar_connection_source, "collar_connection_capacity_lb");
