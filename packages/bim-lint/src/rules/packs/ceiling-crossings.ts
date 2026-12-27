@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
   ceilingHeightAtPoint, ceilingPlanPieces, ceilingsAlong, ceilingThicknessMm, clipPolygonToConvex, elementMarkText,
-  elementsOfKind, elevationText, isAnalyticalStandIn, isOpenToStructure, lengthText, signedPolygonArea, unitSystemOf,
+  elementsOfKind, elevationText, isAnalyticalStandIn, isOpenToStructure, lengthText, partHosting, signedPolygonArea, unitSystemOf,
   type BimElement, type Ceiling, type Vec2,
 } from "@permitzip/bim-kernel";
 import { aabbOfPoints, aabbOverlap, p3, pointsInBand, verticalSpan, type Convex } from "../../geometry/convex";
@@ -22,9 +22,9 @@ import type { RuleContext, RuleDef } from "../registry";
  * A part is a warning: it can't be built as drawn, but a ceiling is cut on
  * site. A pipe or duct riser is only listed (info, under its own rule id), as
  * `penetration` lists one through a floor. Left alone, because the ceiling is built round or for them:
- * - what sits in or hangs from the ceiling: a type whose hosting is
- *   "ceiling", or an air terminal, light or electrical device whose type
- *   doesn't say it goes on a wall or a floor;
+ * - what sits in or hangs from the ceiling: a part `partHosting` puts on
+ *   the ceiling, or an air terminal, light or electrical device it doesn't put
+ *   on a wall or a floor;
  * - structure, walls, and whatever stands inside a wall that runs up past the
  *   ceiling (a pipe drop, a stud);
  * - hardware that holds up a run (`supportedRunId`);
@@ -54,8 +54,8 @@ function needsOpening(ctx: RuleContext, el: BimElement, body: BodyRecord): boole
   if (el.kind !== "part" || el.supportedRunId !== undefined) return false;
   const type = ctx.model.elements[el.typeId];
   if (type?.kind !== "part_type") return false;
-  const { category, hosting } = type.definition;
-  return hosting !== "ceiling" && !(CEILING_DEVICES.has(category) && hosting !== "wall_face" && hosting !== "floor");
+  const mode = partHosting(type.id, type.definition, el.mount)?.mode;
+  return mode !== "ceiling" && !(CEILING_DEVICES.has(type.definition.category) && mode !== "wall_face" && mode !== "floor");
 }
 
 /** The diameter of a round outline, or null. A body draws a circle as a polygon inside it, whose flats are closer together than the real thing is wide. */
@@ -111,14 +111,20 @@ function meetsBoard(ceiling: Ceiling, ring: readonly Vec2[], tolMm: number): boo
 }
 
 /** Whether a wall that runs up past the board holds the whole section: a pipe drop in its partition. */
-function insideWall(ctx: RuleContext, el: BimElement, outline: readonly Vec2[], under: number, top: number): boolean {
-  const near = aabbOfPoints(outline.flatMap((p) => [p3(p.x, p.y, under), p3(p.x, p.y, top)]));
+function insideWall(ctx: RuleContext, el: BimElement, outline: readonly Vec2[], undersideAt: (p: Vec2) => number, thickness: number): boolean {
+  // Clip against the same sloping faces used to section the crossing. A flat
+  // partition can clear the center while leaving a corner exposed.
+  const edges = outline.map(({ x, y }) => {
+    const under = undersideAt({ x, y });
+    return { x, y, under, top: under + thickness };
+  });
+  const near = aabbOfPoints(edges.flatMap(({ x, y, under, top }) => [p3(x, y, under), p3(x, y, top)]));
   return ctx.obstaclesNear(near).some((b) => {
     const wall = b.elementId === null ? undefined : ctx.model.elements[b.elementId];
     if (b.linkedKind !== "wall" && wall?.kind !== "wall") return false;
     if (wall && !ctx.coexists(el.id, wall.id)) return false;
-    return b.pieces().some((piece) => outline.every((p) => {
-      const span = verticalSpan(piece, p.x, p.y, 1);
+    return b.pieces().some((piece) => edges.every(({ x, y, under, top }) => {
+      const span = verticalSpan(piece, x, y, 1);
       return span !== null && span.lo <= under && span.hi >= top - CONTACT_MM;
     }));
   });
@@ -147,7 +153,7 @@ function crossings(ctx: RuleContext, el: BimElement): void {
       if (length <= cover + CONTACT_MM) continue;
       const at = { x: (Math.min(...outline.map((p) => p.x)) + Math.max(...outline.map((p) => p.x))) / 2, y: (Math.min(...outline.map((p) => p.y)) + Math.max(...outline.map((p) => p.y))) / 2 };
       const under = undersideAt(at);
-      if (insideWall(ctx, el, outline, under, under + thickness)) continue;
+      if (insideWall(ctx, el, outline, undersideAt, thickness)) continue;
       report(ctx, el, ceiling, outline, [length, width], { ...at, z: under }, under - level.elevationMm);
     }
   }
@@ -176,7 +182,7 @@ function report(ctx: RuleContext, el: BimElement, ceiling: Ceiling, outline: rea
 function crossingRule(rule: Pick<RuleDef, "id" | "severity" | "title" | "kinds">): RuleDef {
   return {
     ...rule,
-    version: 1,
+    version: 2,
     pack: "coordination",
     hardClash: true,
     scope: "element",
