@@ -1,5 +1,5 @@
 import { partDisplayName } from "../../part-display-name";
-import { shownOnSheets } from "../../drawing/sheets-showing";
+import { locatingSheets as shownOnSheets } from "../../drawing/sheet-lookup";
 import { ALLOCATION_POLICY_LABELS, allocationPolicyOf } from "../../requirements/policy";
 import { groupIdOf, isOrganized, organizationOf } from "../../organization/model";
 import { BUILTIN_CLASSES } from "../../registry/builtin";

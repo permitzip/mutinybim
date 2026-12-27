@@ -1,9 +1,10 @@
+import { sheetsShowingElements, sheetViewIds, viewShows, type SheetElementMatch } from "../drawing/sheets-showing";
+export { sheetsShowingElements, type SheetElementMatch, type SheetMatchReason } from "../drawing/sheets-showing";
 import type { Question } from "../questions/types";
-import { sheetsShowingElements, sheetViewIds, viewMatchReason, type SheetElementMatch } from "../drawing/sheets-showing";
 import { elementsOfKind, elementValues } from "../store";
 import { divergencesIn, submittalsIn } from "../submittals/records";
 import type { DivergenceElement, SubmittalElement } from "../submittals/types";
-import type { Level, ModelState, ViewElement } from "../types";
+import type { BimElement, ModelState, ViewElement } from "../types";
 import { anchorOfRequirementId } from "./engine";
 import { drawingRefsOfRecord } from "./record-bedrock";
 import { isDeterminationRecord, isRequirementStateRecord } from "./records";
@@ -20,8 +21,6 @@ import type { DeterminationBody } from "./types";
  * - `previewEdit` / `bim_run_script` -> warn humans and agents when an edit or delete touches
  *   or orphans an anchored RFI, Submittal, or Divergence.
  */
-
-export { sheetsShowingElements, type SheetElementMatch, type SheetMatchReason } from "../drawing/sheets-showing";
 
 export interface SheetCoordinationItem {
   readonly id: string;
@@ -164,7 +163,6 @@ export function coordinationRecordsForSheet(model: ModelState, sheetId: string):
   const raw = model.elements[sheetId];
   if (!raw || raw.kind !== "sheet" || raw.deleted) return null;
   const sheet = raw;
-  const levels = elementsOfKind(model.elements, "level") as readonly Level[];
   const viewIds = sheetViewIds(model, sheet);
   const views: ViewElement[] = [];
   for (const vid of viewIds) {
@@ -172,14 +170,23 @@ export function coordinationRecordsForSheet(model: ModelState, sheetId: string):
     if (v && v.kind === "view" && !v.deleted) views.push(v);
   }
 
+  // Each element is asked of the sheet's views once, however many records anchor to it.
+  const shownById = new Map<string, boolean>();
+  const shown = (el: BimElement): boolean => {
+    const id = String(el.id);
+    let hit = shownById.get(id);
+    if (hit === undefined) {
+      hit = views.some((view) => viewShows(model, view, [el]).size > 0);
+      shownById.set(id, hit);
+    }
+    return hit;
+  };
   const anyElementShown = (ids: readonly string[]): boolean => {
     for (const id of ids) {
       if (id === sheetId) return true;
       const el = model.elements[id];
       if (!el || (el as { deleted?: boolean }).deleted) continue;
-      for (const view of views) {
-        if (viewMatchReason(view, el, levels, model)) return true;
-      }
+      if (shown(el)) return true;
     }
     return false;
   };

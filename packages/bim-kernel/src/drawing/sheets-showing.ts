@@ -1,17 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-import { elementLook } from "../categories/element";
+import { registerSheetLookup } from "./sheet-lookup";
 import { compareSheetNumbers } from "./set-order";
+import { elementsDrawnInView } from "./element-in-crop";
+import { view3dShows } from "./views";
+import { resolveViewElement } from "../documents";
 import { disciplineCovers } from "../disciplines/registry";
-import { elementsOfKind, isFrozenElements } from "../store";
-import { gridCurveMiddle, gridCurveOf } from "../datums/grid-curve";
-import type { BimElement, Level, ModelState, Sheet, Vec2, ViewElement } from "../types";
-
-/**
- * Which drawing sheets show an element: through a plan, section or 3D
- * viewport, a detail view linked to it, or the sheet itself. A leaf (no
- * field, graph or schedule module), so a field reader can ask without a
- * cycle. Coordination traces (`graph/coordination-trace.ts`) build on it.
- */
+import { elementsOfKind } from "../store";
+import { DEFAULT_SETTINGS, type BimElement, type ModelState, type Revision, type Sheet, type ViewElement } from "../types";
 
 export type SheetMatchReason = "linked_detail" | "viewport_plan" | "viewport_3d" | "viewport_section" | "direct_anchor";
 
@@ -22,67 +17,6 @@ export interface SheetElementMatch {
   readonly viewIds: readonly string[];
   readonly matchedElementIds: readonly string[];
   readonly reasons: readonly SheetMatchReason[];
-}
-
-
-/** Resolve a level name or level id on a view to the model's canonical Level id (when present). */
-function resolveViewLevelId(levels: readonly Level[], view: ViewElement): string | null {
-  const raw = view.props?.level;
-  if (!raw) return null;
-  const lower = raw.trim().toLowerCase();
-  for (const lvl of levels) {
-    if (String(lvl.id).toLowerCase() === lower || lvl.name.trim().toLowerCase() === lower) {
-      return String(lvl.id);
-    }
-  }
-  return null;
-}
-
-/** Extract a representative 2D plan point (in mm) for an element, if it has plan geometry. */
-function elementPlanPoint(el: BimElement): Vec2 | null {
-  if ("position" in el && el.position && typeof el.position.x === "number" && typeof el.position.y === "number") {
-    return el.position;
-  }
-  if (el.kind === "grid") return gridCurveMiddle(gridCurveOf(el));
-  if ("start" in el && "end" in el && el.start && el.end) {
-    return { x: (el.start.x + el.end.x) / 2, y: (el.start.y + el.end.y) / 2 };
-  }
-  if ("placement" in el && el.placement) {
-    const p = el.placement as {
-      readonly kind?: string;
-      readonly position?: Vec2;
-      readonly start?: Vec2;
-      readonly end?: Vec2;
-      readonly outline?: readonly Vec2[];
-    };
-    if (p.position) return p.position;
-    if (p.start && p.end) return { x: (p.start.x + p.end.x) / 2, y: (p.start.y + p.end.y) / 2 };
-    if (p.outline && p.outline.length > 0) {
-      let sx = 0;
-      let sy = 0;
-      for (const pt of p.outline) {
-        sx += pt.x;
-        sy += pt.y;
-      }
-      return { x: sx / p.outline.length, y: sy / p.outline.length };
-    }
-  }
-  return null;
-}
-
-/** Best-effort level id for an element. */
-function elementLevelId(levels: readonly Level[], el: BimElement): string | null {
-  if ("levelId" in el && typeof el.levelId === "string" && el.levelId) return el.levelId;
-  if ("placement" in el && el.placement && typeof (el.placement as { levelId?: string }).levelId === "string") {
-    return (el.placement as { levelId?: string }).levelId ?? null;
-  }
-  const partLevel = el.partition?.level;
-  if (partLevel) {
-    const lower = partLevel.trim().toLowerCase();
-    const hit = levels.find((l) => l.name.trim().toLowerCase() === lower || String(l.id).toLowerCase() === lower);
-    if (hit) return String(hit.id);
-  }
-  return null;
 }
 
 /** Best-effort discipline of an element from its partition metadata (trade-agnostic). */
@@ -107,112 +41,77 @@ function disciplineMatches(viewDisc: string | undefined, elDisc: string | null):
   return disciplineCovers(v, e);
 }
 
-/** Check whether a 2D point falls inside a view's crop rectangle (when non-degenerate). */
-function pointInCrop(pt: Vec2 | null, min: Vec2, max: Vec2): boolean {
-  if (!pt) return true;
-  const dx = Math.abs(max.x - min.x);
-  const dy = Math.abs(max.y - min.y);
-  if (dx < 1 || dy < 1) return true;
-  const loX = Math.min(min.x, max.x) - 1000;
-  const hiX = Math.max(min.x, max.x) + 1000;
-  const loY = Math.min(min.y, max.y) - 1000;
-  const hiY = Math.max(min.y, max.y) + 1000;
-  return pt.x >= loX && pt.x <= hiX && pt.y >= loY && pt.y <= hiY;
+/** View ids placed by live `viewport` elements, by sheet id: read once for a pass over many sheets. */
+function viewportViewIdsBySheet(model: ModelState): ReadonlyMap<string, readonly string[]> {
+  const out = new Map<string, string[]>();
+  for (const vp of elementsOfKind(model.elements, "viewport")) {
+    if (vp.deleted) continue;
+    const list = out.get(String(vp.sheetId));
+    if (list) list.push(String(vp.viewId));
+    else out.set(String(vp.sheetId), [String(vp.viewId)]);
+  }
+  return out;
 }
 
 /** Collect every view id placed on a sheet (from `sheet.viewIds` and placed `viewport` elements). */
-export function sheetViewIds(model: ModelState, sheet: Sheet): string[] {
+export function sheetViewIds(model: ModelState, sheet: Sheet, viewports: ReadonlyMap<string, readonly string[]> = viewportViewIdsBySheet(model)): string[] {
   const ids = new Set<string>();
   for (const vid of sheet.viewIds ?? []) ids.add(String(vid));
-  for (const vp of elementsOfKind(model.elements, "viewport")) {
-    if (!vp.deleted && String(vp.sheetId) === String(sheet.id)) ids.add(String(vp.viewId));
-  }
+  for (const vid of viewports.get(String(sheet.id)) ?? []) ids.add(vid);
   return [...ids];
 }
 
-interface SheetTable {
-  readonly levels: readonly Level[];
-  /** Live sheets with their live views, in model order. */
-  readonly sheets: readonly { readonly sheet: Sheet; readonly views: readonly ViewElement[] }[];
-}
-
-const tables = new WeakMap<ModelState["elements"], SheetTable>();
-
-/**
- * The live sheets and the views placed on each, once per frozen model state
- * (a committed state is never edited in place; an edit makes a new record,
- * so the table can't go stale). A state still being built is read fresh.
- */
-function sheetTable(elements: ModelState["elements"]): SheetTable {
-  const hit = tables.get(elements);
-  if (hit) return hit;
-  const viewsById = new Map<string, ViewElement>();
-  for (const v of elementsOfKind(elements, "view") as readonly ViewElement[]) {
-    if (!v.deleted) viewsById.set(String(v.id), v);
-  }
-  const placed = new Map<string, Set<string>>();
-  for (const vp of elementsOfKind(elements, "viewport")) {
-    if (vp.deleted) continue;
-    const at = placed.get(String(vp.sheetId)) ?? new Set<string>();
-    at.add(String(vp.viewId));
-    placed.set(String(vp.sheetId), at);
-  }
-  const sheets = (elementsOfKind(elements, "sheet") as readonly Sheet[]).filter((s) => !s.deleted).map((sheet) => {
-    const ids = new Set<string>((sheet.viewIds ?? []).map(String));
-    for (const id of placed.get(String(sheet.id)) ?? []) ids.add(id);
-    return { sheet, views: [...ids].flatMap((id) => viewsById.get(id) ?? []) };
-  });
-  const table = { levels: elementsOfKind(elements, "level") as readonly Level[], sheets };
-  if (isFrozenElements(elements)) tables.set(elements, table);
-  return table;
-}
-
-/** Check if a given view displays a specific element, returning the match reason or null. */
-export function viewMatchReason(view: ViewElement, el: BimElement, levels: readonly Level[], model: Pick<ModelState, "elements">): SheetMatchReason | null {
-  if (view.deleted) return null;
-  // A placed view only locates an item it actually shows, including visibility overrides.
-  if (!elementLook(model, view, el).visible) return null;
-  // 1. Explicit detail/drafting linkage (highest precision)
-  const linkedEls = view.props?.linkedElementIds;
-  if (Array.isArray(linkedEls) && linkedEls.includes(String(el.id))) return "linked_detail";
-  const sysId = elementSystemId(el);
-  const linkedSys = view.props?.linkedSystemIds;
-  if (sysId && Array.isArray(linkedSys) && linkedSys.includes(sysId)) return "linked_detail";
-
-  // Schedules, diagrams, and pure detail views without explicit links are not geometric element views.
-  if (view.viewType === "schedule" || view.viewType === "detail" || view.viewType === "profile" || view.viewType === "chart" || view.props?.diagram) {
-    return null;
-  }
-
-  // 2. Floor plan & ceiling plan views: match level + crop box + discipline
-  if (view.viewType === "floor_plan" || view.viewType === "ceiling_plan") {
-    const viewLevelId = resolveViewLevelId(levels, view);
-    const elLvl = elementLevelId(levels, el);
-    if (viewLevelId && elLvl && viewLevelId !== elLvl) return null;
-    if (!disciplineMatches(view.props?.discipline, elementDiscipline(el))) return null;
-    if (!pointInCrop(elementPlanPoint(el), view.cropMin, view.cropMax)) return null;
-    return "viewport_plan";
-  }
-
-  // 3. Section & elevation views: discipline match
-  if (view.viewType === "section" || view.viewType === "elevation") {
-    if (!disciplineMatches(view.props?.discipline, elementDiscipline(el))) return null;
-    return "viewport_section";
-  }
-
-  // 4. 3D views: discipline match
-  if (view.viewType === "three_d") {
-    if (!disciplineMatches(view.props?.discipline, elementDiscipline(el))) return null;
-    return "viewport_3d";
-  }
-
+/** The reason a view of this type gives for an element it draws; null for views that draw no model geometry. */
+function geometricReason(view: ViewElement): SheetMatchReason | null {
+  if (view.props?.diagram) return null;
+  if (view.viewType === "floor_plan" || view.viewType === "ceiling_plan") return "viewport_plan";
+  if (view.viewType === "section" || view.viewType === "elevation") return "viewport_section";
+  if (view.viewType === "three_d") return "viewport_3d";
   return null;
 }
 
+/** Explicit detail/drafting linkage: the view names the element, or its system. */
+function linkedToView(view: ViewElement, el: BimElement): boolean {
+  const linkedEls = view.props?.linkedElementIds;
+  if (Array.isArray(linkedEls) && linkedEls.includes(String(el.id))) return true;
+  const sysId = elementSystemId(el);
+  const linkedSys = view.props?.linkedSystemIds;
+  return !!sysId && Array.isArray(linkedSys) && linkedSys.includes(sysId);
+}
+
 /**
- * Find every drawing sheet in `model` that depicts any of `elementIds` (via
- * plan/3D/section viewports, explicitly linked detail views, or direct sheet
- * anchors), ordered cleanly by sheet number.
+ * Which of `els` a placed view shows, and why. A view that links an element (or its system) shows it. Otherwise a
+ * plan, section, elevation or 3D view shows an element of its own discipline (or one its discipline covers) only
+ * when it would draw it: on its levels and in its range, not hidden by a group, phase, category or one-by-one
+ * setting, and inside its crop or cut. A saved camera clips the solid in three dimensions (`view3dShows`);
+ * plans and sections use the same crop test as printed keynotes (`elementsDrawnInView`).
+ * Schedules, charts, profiles, diagrams and unlinked detail views show none.
+ */
+export function viewShows(model: ModelState, view: ViewElement, els: readonly BimElement[]): Map<string, SheetMatchReason> {
+  const out = new Map<string, SheetMatchReason>();
+  if (view.deleted) return out;
+  const asked = new Set<string>();
+  for (const el of els) {
+    if (linkedToView(view, el)) out.set(String(el.id), "linked_detail");
+    else if (disciplineMatches(view.props?.discipline, elementDiscipline(el))) asked.add(String(el.id));
+  }
+  const reason = geometricReason(view);
+  if (!reason || asked.size === 0) return out;
+  if (view.viewType === "three_d" && view.props?.camera3d) {
+    // A plan footprint can be inside the window even when the solid lies above the camera's box.
+    const shows = view3dShows(model, resolveViewElement(model.elements, view));
+    for (const el of els) if (asked.has(el.id) && shows(el)) out.set(el.id, reason);
+  } else {
+    for (const el of elementsDrawnInView(model, view, asked)) out.set(String(el.id), reason);
+  }
+  return out;
+}
+
+/**
+ * Find every drawing sheet in `model` that shows any of `elementIds`: one of its
+ * placed views would draw it (`viewShows`), a detail on it links it, or the id
+ * is the sheet itself. Ordered by how directly the sheet shows it, then by
+ * sheet number.
  */
 export function sheetsShowingElements(model: ModelState, elementIds: readonly string[]): readonly SheetElementMatch[] {
   const uniqueIds = [...new Set(elementIds.filter(Boolean))];
@@ -225,10 +124,15 @@ export function sheetsShowingElements(model: ModelState, elementIds: readonly st
   }
   if (liveEls.length === 0) return [];
 
-  const { levels, sheets } = sheetTable(model.elements);
+  const sheets = (elementsOfKind(model.elements, "sheet") as readonly Sheet[]).filter((s) => !s.deleted);
+  const viewsById = new Map<string, ViewElement>();
+  for (const v of elementsOfKind(model.elements, "view") as readonly ViewElement[]) {
+    if (!v.deleted) viewsById.set(String(v.id), v);
+  }
 
+  const viewports = viewportViewIdsBySheet(model);
   const matches: SheetElementMatch[] = [];
-  for (const { sheet, views } of sheets) {
+  for (const sheet of sheets) {
     const matchedViews = new Set<string>();
     const matchedElements = new Set<string>();
     const reasons = new Set<SheetMatchReason>();
@@ -239,15 +143,13 @@ export function sheetsShowingElements(model: ModelState, elementIds: readonly st
       reasons.add("direct_anchor");
     }
 
-    for (const view of views) {
-      const vid = String(view.id);
-      for (const el of liveEls) {
-        const reason = viewMatchReason(view, el, levels, model);
-        if (reason) {
-          matchedViews.add(vid);
-          matchedElements.add(String(el.id));
-          reasons.add(reason);
-        }
+    for (const vid of sheetViewIds(model, sheet, viewports)) {
+      const view = viewsById.get(vid);
+      if (!view) continue;
+      for (const [id, reason] of viewShows(model, view, liveEls)) {
+        matchedViews.add(vid);
+        matchedElements.add(id);
+        reasons.add(reason);
       }
     }
 
@@ -270,7 +172,6 @@ export function sheetsShowingElements(model: ModelState, elementIds: readonly st
     compareSheetNumbers({ number: a.sheetNumber, id: a.sheetId }, { number: b.sheetNumber, id: b.sheetId }));
 }
 
-
 /** A sheet that shows an element on a plan, a detail linked to it, or as itself. */
 export interface ShownOnSheet {
   readonly sheetId: string;
@@ -289,7 +190,8 @@ const LOCATING: readonly SheetMatchReason[] = ["direct_anchor", "linked_detail",
  * or the element is gone.
  */
 export function shownOnSheets(elements: ModelState["elements"], el: BimElement, discipline?: string | null): readonly ShownOnSheet[] {
-  const matches = sheetsShowingElements({ elements } as ModelState, [el.id]).filter((m) => m.reasons.some((r) => LOCATING.includes(r)));
+  const model: ModelState = { modelId: "sheet-lookup", revision: 0 as Revision, elements, connections: [], settings: DEFAULT_SETTINGS };
+  const matches = sheetsShowingElements(model, [el.id]).filter((m) => m.reasons.some((r) => LOCATING.includes(r)));
   const own = (elementDiscipline(el) ?? discipline ?? "").trim().toLowerCase();
   const disciplineOf = (id: string) => {
     const s = elements[id];
@@ -298,3 +200,5 @@ export function shownOnSheets(elements: ModelState["elements"], el: BimElement, 
   const ranked = own ? [...matches.filter((m) => disciplineOf(m.sheetId) === own), ...matches.filter((m) => disciplineOf(m.sheetId) !== own)] : matches;
   return ranked.map((m) => ({ sheetId: m.sheetId, number: m.sheetNumber, title: m.sheetTitle }));
 }
+
+registerSheetLookup(shownOnSheets);
