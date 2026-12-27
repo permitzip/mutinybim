@@ -866,7 +866,6 @@ export function showcaseDataHall(): readonly Command[] {
       elementId: "roof-dh-flat",
       levelId: "L2",
       kind: "architecture.roof",
-      name: "Building B Data Center Flat TPO Roof",
       placement: {
         kind: "area",
         outline: [
@@ -883,7 +882,7 @@ export function showcaseDataHall(): readonly Command[] {
         "architecture.roof_thickness_mm": 220,
         "architecture.roof_base_offset_mm": 0,
       },
-    } as unknown as Command,
+    },
 
     // Grids, Columns, Foundations & Structural Steel Framing
     ...gridCmds,

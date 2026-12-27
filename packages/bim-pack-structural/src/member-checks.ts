@@ -179,8 +179,8 @@ function jointAtEnd(m: Member, other: Member, endZoneMm: number): boolean {
     if (olo > lo + endZoneMm && ohi < hi - endZoneMm) continue;
     // Two separating-axis tests, not the whole interval: does the overlap reach into each end's zone?
     const zone = Math.max(endZoneMm, EPS_MM);
-    const atLo = olo <= lo + endZoneMm && deepestOverlap(frameBox(m.frame, withRange(m.frame, axis, lo, lo + zone)), other.pieces) > EPS_MM;
-    const atHi = ohi >= hi - endZoneMm && deepestOverlap(frameBox(m.frame, withRange(m.frame, axis, hi - zone, hi)), other.pieces) > EPS_MM;
+    const atLo = olo <= lo + endZoneMm && deepestOverlap(frameBox(m.frame, withRange(m.frame.ranges, axis, lo, lo + zone)), other.pieces) > EPS_MM;
+    const atHi = ohi >= hi - endZoneMm && deepestOverlap(frameBox(m.frame, withRange(m.frame.ranges, axis, hi - zone, hi)), other.pieces) > EPS_MM;
     if (atLo !== atHi) return true;
   }
   return false;
@@ -347,23 +347,24 @@ function seatReview(ctx: RuleContext, el: Extract<BimElement, { kind: "beam" }>,
   return material === "steel" ? "steel" : null;
 }
 
-/** Ranges of `f` with axis `k` set to [a, b]. */
-function withRange(f: MemberFrame, k: MemberAxis, a: number, b: number): MemberRanges {
-  return f.ranges.map((r, i) => (i === k ? [a, b] : r)) as unknown as MemberRanges;
+/** `ranges` with one axis set to [a, b]. */
+function withRange(ranges: MemberRanges, axis: MemberAxis, a: number, b: number): MemberRanges {
+  return [axis === 0 ? [a, b] : ranges[0], axis === 1 ? [a, b] : ranges[1], axis === 2 ? [a, b] : ranges[2]];
 }
 
 /** Each support's station range on the probe under the beam's bottom face, when it reaches that end. */
 function seatAt(f: MemberFrame, end: "start" | "end", support: Member, seatGapMm: number, endZoneMm: number): { lengthMm: number; reachMm: number } | null {
   const [lo0, hi0] = f.ranges[0];
+  const [lo1, hi1] = f.ranges[1];
   const [lo2] = f.ranges[2];
   const [olo, ohi] = stationRange(f, 0, support.pieces);
   if (end === "start" ? olo > lo0 + endZoneMm : ohi < hi0 - endZoneMm) return null;
   // A thin box just under the bottom face, the whole length, a hair inside the end faces and the sides.
-  const probe = f.ranges.map((r, i) => (i === 0 ? [lo0 + END_INSET_MM, hi0 - END_INSET_MM] : i === 1 ? [r[0] + END_INSET_MM, r[1] - END_INSET_MM] : [lo2 - seatGapMm, lo2 + END_INSET_MM])) as unknown as MemberRanges;
+  const probe: MemberRanges = [[lo0 + END_INSET_MM, hi0 - END_INSET_MM], [lo1 + END_INSET_MM, hi1 - END_INSET_MM], [lo2 - seatGapMm, lo2 + END_INSET_MM]];
   // Keep the inset when testing for a seat. A flush face alone must never count.
   const zone = Math.max(endZoneMm, 2 * END_INSET_MM);
   const [p0, p1] = probe[0];
-  const zoneRanges = probe.map((r, i) => (i === 0 ? (end === "start" ? [p0, lo0 + zone] : [hi0 - zone, p1]) : r)) as unknown as MemberRanges;
+  const zoneRanges = end === "start" ? withRange(probe, 0, p0, lo0 + zone) : withRange(probe, 0, hi0 - zone, p1);
   if (deepestOverlap(frameBox(f, zoneRanges), support.pieces) <= EPS_MM) return null;
   // End-zone tolerance allows a setback. Only measured contact counts as bearing,
   // while the support's inner edge (including any setback) sets the clear span.
@@ -380,8 +381,8 @@ function seatAt(f: MemberFrame, end: "start" | "end", support: Member, seatGapMm
 function framedInto(f: MemberFrame, end: "start" | "end", support: Member, tolMm: number, endZoneMm: number): boolean {
   const [lo0, hi0] = f.ranges[0];
   const [lo1, hi1] = f.ranges[1];
-  const along = end === "start" ? withRange(f, 0, lo0 - tolMm, lo0 + endZoneMm) : withRange(f, 0, hi0 - endZoneMm, hi0 + tolMm);
-  const region = hi1 - lo1 > 2 * END_INSET_MM ? along.map((r, i) => (i === 1 ? [lo1 + END_INSET_MM, hi1 - END_INSET_MM] : r)) as unknown as MemberRanges : along;
+  const along = end === "start" ? withRange(f.ranges, 0, lo0 - tolMm, lo0 + endZoneMm) : withRange(f.ranges, 0, hi0 - endZoneMm, hi0 + tolMm);
+  const region = hi1 - lo1 > 2 * END_INSET_MM ? withRange(along, 1, lo1 + END_INSET_MM, hi1 - END_INSET_MM) : along;
   // The support must reach the bottom here. A distant corner on the far
   // side of a girder has a different station height under a sloping beam.
   const [bottom, top] = region[2];
@@ -391,7 +392,7 @@ function framedInto(f: MemberFrame, end: "start" | "end", support: Member, tolMm
 
 function gapTo(f: MemberFrame, end: "start" | "end", pieces: readonly Convex[], endZoneMm: number): number {
   const [lo0, hi0] = f.ranges[0];
-  const box = frameBox(f, end === "start" ? withRange(f, 0, lo0, lo0 + endZoneMm) : withRange(f, 0, hi0 - endZoneMm, hi0));
+  const box = frameBox(f, end === "start" ? withRange(f.ranges, 0, lo0, lo0 + endZoneMm) : withRange(f.ranges, 0, hi0 - endZoneMm, hi0));
   let best = Infinity;
   for (const p of pieces) best = Math.min(best, penetration(box, p) > 0 ? 0 : distance(box, p));
   return best;
