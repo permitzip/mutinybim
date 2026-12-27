@@ -11,6 +11,7 @@ import { QUANTITY_CHANGE_SHEET_ID } from "../src/calc-sheets";
 import { LOAD_SUMMARY_TEMPLATE, LOAD_SUMMARY_TITLE } from "../src/blocks/render";
 import type { DrawingItem } from "../src/documents";
 import type { ElementId } from "../src/types";
+import { typeRecord, wallRecord } from "./q7-fixtures";
 import { referenceBuilding } from "./fixtures/electrical-building";
 
 const BLOCK_ID = "blk-1";
@@ -71,6 +72,20 @@ describe("field blocks in the sheet scene", () => {
     const reads = sheetDependsOn(before, "s1", { includeMarkups: false });
     expect(reads(room.id, room)).toBe(true);
     expect(reads("other", { ...room, id: asElementId("other") })).toBe(false);
+  });
+
+  it("redraws a quantity change block when an instance of a named type changes", () => {
+    const model = sheetWithBlock();
+    const item = model.elements[BLOCK_ID];
+    if (item?.kind !== "drawing_item") throw new Error("Missing sheet block");
+    const type = typeRecord("partition", "Partition", { classification: [{ system: "firm:cost_codes", code: "W1" }] });
+    const wall = wallRecord("wall", { x: 0, y: 0 }, { x: 4000, y: 0 }, { typeId: type.id });
+    const calc = { template: QUANTITY_CHANGE_SHEET_ID, options: { from: "First", to: "Second", added: type.id } };
+    const block = { ...item, block: { template: "Quantity change", calc } };
+    const before = { ...model, elements: { ...model.elements, [BLOCK_ID]: block, partition: type, wall } };
+    const reads = sheetDependsOn(before, "s1", { includeMarkups: false });
+    expect(reads(wall.id, wall)).toBe(true);
+    expect(reads("other", { ...wall, id: asElementId("other") })).toBe(false);
   });
 
   it("the sheet depends on the distribution the block summarises, not on unrelated elements", () => {

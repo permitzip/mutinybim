@@ -2,8 +2,9 @@ import { unitSystemOf } from "../display-units";
 import { activePackSet } from "../packs/scope";
 import { draftElements } from "../store";
 import type { PackRefusal } from "../packs/points";
-import { carryHostedIndex, hostIdOf } from "../qto/hosted";
-import { measureElement } from "../qto/measure";
+import { carryHostedIndex } from "../qto/hosted";
+import { measureReadIds } from "../qto/measure";
+import { carryReaders, elementsToRemeasure, warmReaders } from "../qto/readers";
 import { quantityDeltasBetween, type QuantityDeltaEvidence } from "../qto/delta";
 import type { BimElement, ElementId, ModelState } from "../types";
 import type { CalcSheetBuildRequest, CalcSheetTemplateRow } from "./point";
@@ -85,8 +86,7 @@ function answersForPackSet() {
 
 /**
  * What `added` contributes to the model: the model without them against the
- * model as it is, measured through the measure rules in force. Reads only the
- * named elements and the hosts they name.
+ * model as it is, measured through the active rules and their dependencies.
  */
 export function quantityChangeOf(model: Pick<ModelState, "elements" | "settings">, added: readonly string[]): QuantityChange {
   const elements = model.elements;
@@ -100,8 +100,10 @@ export function quantityChangeOf(model: Pick<ModelState, "elements" | "settings"
   const missing = ids.filter((id) => !Object.hasOwn(elements, id) || elements[id] === undefined);
   const before = draftElements(elements);
   for (const id of present) delete before[id];
-  // The earlier side differs from the model only at the named ids: carry the model's hosted index instead of building one.
+  // Derive both indexes so a redraw on a changed model needn't rescan every record.
   carryHostedIndex(elements, before, present);
+  warmReaders(elements);
+  carryReaders(elements, before, present);
   const lines = quantityDeltasBetween(before, elements, present, { explain: true, display });
   const answer: QuantityChange = { present, missing, lines };
   let byKey = answers.get(elements);
@@ -127,17 +129,13 @@ function markOf(elements: Elements, id: string): string {
   return el && typeof el.mark === "string" && el.mark !== "" ? el.mark : id;
 }
 
-/** The delta measures each named record and its host. Their rules can read other records, such as a space's rooms. */
+/** Follow the same readers as a delta, including instances of a named type, then the records their rules read. */
 function quantityChangeReads(elements: Elements, added: readonly string[]): readonly ElementId[] {
-  const measured = new Set(added);
-  for (const id of added) {
-    const host = hostIdOf(Object.hasOwn(elements, id) ? elements[id] : undefined);
-    if (host !== null) measured.add(host);
-  }
+  const measured = elementsToRemeasure(elements, elements, added);
   const reads = new Set(measured);
   for (const id of measured) {
     const el = Object.hasOwn(elements, id) ? elements[id] : undefined;
-    if (el) for (const dep of measureElement(elements, el)?.reads ?? []) reads.add(dep);
+    if (el) for (const dep of measureReadIds(elements, el)) reads.add(dep);
   }
   return [...reads] as ElementId[];
 }

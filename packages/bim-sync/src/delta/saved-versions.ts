@@ -1,5 +1,5 @@
 import {
-  deltaDigest, hostedIds, quantityDeltaFromReads, readForQuantityDelta,
+  deltaDigest, quantityDeltaFromReads, readForQuantityDelta,
   type BimElement, type QuantityDeltaEvidence, type SavedVersion,
 } from "@permitzip/bim-kernel";
 import { withModelStatePacks, type ModelPackState } from "@permitzip/bim-kernel/packs";
@@ -141,7 +141,8 @@ export async function readSavedVersionDelta(reader: SavedVersionDeltaReader, spe
   // A level or zone session misses unchanged openings on hosts outside it; a host would be measured without them.
   if (reader.wholeModel && !reader.wholeModel()) return { refused: SAVED_VERSION_DELTA_WORDS.partModel };
   const maxLines = options.maxLines ?? SAVED_VERSION_DELTA_MAX_LINES;
-  const { modelId, elements } = reader.model();
+  const model = reader.model();
+  const { modelId, elements } = model;
   const reply = await reader.request({ type: "version_list" });
   const parsed = versionsReplySchema.safeParse(reply);
   if (!parsed.success) return { refused: refusedWords(reply, "a valid list of saved versions") };
@@ -163,7 +164,8 @@ export async function readSavedVersionDelta(reader: SavedVersionDeltaReader, spe
   const changed = await changedIn(a.revision, b.revision);
   if (typeof changed === "string") return { refused: changed };
   if (changed.length > QUANTITY_DELTA_MAX_CHANGED) return { refused: SAVED_VERSION_DELTA_WORDS.tooMany(changed.length) };
-  // Hosts read what they hold from the head this session has; anything changed since `to` is read at both ends too.
+  // Keep unchanged readers (like a type's instances) from the captured model.
+  // Restore anything edited after the later version at both ends.
   const later = b.revision < listed.head ? await changedIn(b.revision, "head") : [];
   if (typeof later === "string") return { refused: later };
 
@@ -177,12 +179,12 @@ export async function readSavedVersionDelta(reader: SavedVersionDeltaReader, spe
   };
   try {
     const reads = await readForQuantityDelta(changed, (side, ids) => stateAt(side === "from" ? a.revision : b.revision, ids), {
-      hostedNow: (host) => hostedIds(elements, host),
+      headNow: elements,
       laterChanged: later,
     });
     const measure = { ...(spec.all ? { all: true } : {}), ...(spec.system ? { system: spec.system } : {}) };
     // Measured with the model's add-ons in force (their measure rules and classifications); the scope is gone after each await.
-    const lines = withModelStatePacks(reader.model(), () => quantityDeltaFromReads(reads, changed, { ...measure, explain: true }));
+    const lines = withModelStatePacks(model, () => quantityDeltaFromReads(reads, changed, { ...measure, explain: true }));
     if (lines.length > maxLines) return { refused: SAVED_VERSION_DELTA_WORDS.tooManyLines(lines.length, maxLines) };
     return { modelId, from: end(a), to: end(b), changedCount: changed.length, lines, digest: deltaDigest(lines) };
   } catch (err) {

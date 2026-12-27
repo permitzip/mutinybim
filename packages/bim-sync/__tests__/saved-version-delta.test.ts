@@ -1,11 +1,12 @@
 /** @jest-environment node */
-import { DEFAULT_SETTINGS, MEASURE_RULE_POINT, asRevision, deltaDigest, quantityDeltasBetween, type BimElement, type Command, type MeasureRuleDef, type ModelState, type SavedVersion } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, MEASURE_RULE_POINT, asElementId, asRevision, deltaDigest, quantityDeltasBetween, type BimElement, type Command, type MeasureRuleDef, type ModelState, type SavedVersion } from "@permitzip/bim-kernel";
 import { PackSet, bindModelPacks, contribute, definePack, unbindModelPacks } from "@permitzip/bim-kernel/packs";
 import { CLASS_POINT } from "@permitzip/bim-kernel/registry";
 import {
   InMemoryBranchHost, QUANTITY_DELTA_MAX_CHANGED, SAVED_VERSION_DELTA_MAX_LINES, SAVED_VERSION_DELTA_WORDS, readSavedVersionDelta,
   type BranchRequest, type BranchServerMessage, type SavedVersionDeltaReader, type SyncClient,
 } from "../src";
+import { FT, modelOf, typeRecord, wallRecord } from "../../bim-kernel/__tests__/q7-fixtures";
 import { attach, avery, expectAnswer, jordan, settle } from "./support/b8-branch-host";
 
 /**
@@ -213,4 +214,32 @@ describe("review cases", () => {
     expect(read).toEqual({ refused: expect.stringContaining("more than a script can be handed (1)") });
     expect(SAVED_VERSION_DELTA_MAX_LINES).toBe(5000);
   });
+});
+
+it("includes unchanged walls under both codes after a type edit, even when a wall changes later", async () => {
+  const system = "firm:cost_codes";
+  const partition = (code: string) => typeRecord("t", "Partition", { classification: [{ system, code }] });
+  const instance = (id: string, y: number) => wallRecord(id, { x: 0, y }, { x: 10 * FT, y }, { typeId: asElementId("t") });
+  const before = modelOf([partition("W1"), instance("w1", 0), instance("w2", 4000)]).elements;
+  const after = { ...before, t: partition("W2") };
+  const head = Object.fromEntries(Object.entries(after).filter(([id]) => id !== "w2"));
+  const versions = [version("v1", "First", 1), version("v2", "Second", 2)];
+  const read = await readSavedVersionDelta({
+    model: () => ({ ...START, elements: head }),
+    request: async (m) => {
+      if (m.type === "version_list") return { type: "versions", requestId: "r", head: 3, versions };
+      if (m.type === "changed_between") return { type: "changed_between_result", requestId: "r", ids: m.from === 1 ? ["t"] : ["w2"], truncated: false };
+      if (m.type === "state_at") {
+        if (m.revision === "head") throw new Error("Expected a saved revision");
+        const snapshot: ModelState["elements"] = m.revision === 1 ? before : after;
+        return { type: "state_at_result", requestId: "r", revision: m.revision, elements: Object.fromEntries(m.ids.map(id => [id, snapshot[id] ?? null])) };
+      }
+      throw new Error(`unexpected ${m.type}`);
+    },
+  }, { from: "v1", to: "v2" });
+  if ("refused" in read) throw new Error(read.refused);
+  const expected = quantityDeltasBetween(before, after, ["t"], { explain: true });
+  expect(read.lines.map((line) => line.delta)).toEqual([-6.096, 6.096]);
+  expect(read.lines).toEqual(expected);
+  expect(read.digest).toBe(deltaDigest(expected));
 });
