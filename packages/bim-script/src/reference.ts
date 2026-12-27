@@ -663,8 +663,85 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("wood-header-stud-design"),
   },
   {
+    name: "structural.lumberOrder",
+    summary: "State a lumber order for wood wall, floor and roof framing and fire blocking sets: the species, grade, treatment and lengths sold for each size, with a source, any spare percent, and the saw cut. A later material goes over an earlier one, by size, role or set. Members longer than any length are left out unless joined names their role. It assumes no wood or length, and never changes framing. Read the cutting plan with structural.lumberOrderOf.",
+    topics: ["structural", "wood", "lumber", "lumber order", "cut list", "cutting plan", "stock length", "purchasing", "offcut", "waste", "kerf", "board feet", "takeoff", "residential"],
+    signature: "lumberOrder(ctx: ScriptContext, spec: LumberOrderSpec): string",
+    example: kitExampleSource("lumber-order"),
+  },
+  {
+    name: "structural.lumberOrderOf",
+    summary: "Read a lumber order: the lengths to buy of each size and wood, how each stick is cut and which members come from it, net against bought with saw cuts and offcuts, board feet, the least any plan could buy and whether this plan reaches it, the members left out and why, and findings. Inches.",
+    topics: ["structural", "wood", "lumber", "lumber order", "cut list", "cutting plan", "stock length", "purchasing", "offcut", "waste", "kerf", "board feet", "takeoff", "residential"],
+    signature: "lumberOrderOf(ctx: ScriptContext, id: string): LumberOrderInfo",
+    example: kitExampleSource("lumber-order"),
+  },
+  {
+    name: "structural.lumberOrders",
+    summary: "Every lumber order in the model, read as structural.lumberOrderOf reads one.",
+    topics: ["structural", "wood", "lumber", "lumber order", "cut list", "cutting plan", "stock length", "purchasing", "offcut", "waste", "kerf", "board feet", "takeoff", "residential"],
+    signature: "lumberOrders(ctx: ScriptContext): LumberOrderInfo[]",
+    example: kitExampleSource("lumber-order"),
+  },
+  {
+    name: "structural.woodPanels",
+    summary: "State how panels are laid on wood framing: the panel, its strength axis, stagger, start, gap, saw cut and fasteners, for the outside or inside of walls, both sides, or the top of floors and roofs. Panels, cuts, joints and nails are worked out on every read from the framing's own members and openings. Nothing about the panel or its nailing is assumed.",
+    topics: ["structural", "wood", "sheathing", "panel", "plywood", "OSB", "gypsum", "subfloor", "roof deck", "panel layout", "nailing", "nails", "screws", "fasteners", "cutting plan", "offcut", "waste", "takeoff", "residential"],
+    signature: "woodPanels(ctx: ScriptContext, spec: WoodPanelsSpec): string",
+    example: kitExampleSource("wood-panels-and-purchase"),
+  },
+  {
+    name: "structural.woodPanelsOf",
+    summary: "Read a panel layout: every panel with a stable id, its size, place and cuts; gross and net area of each face; panels to buy with a cutting plan and offcuts, beside the least any plan could use; fasteners at edges, boundary and field counted one by one; and the joints and edges with no framing behind them.",
+    topics: ["structural", "wood", "sheathing", "panel", "plywood", "OSB", "gypsum", "subfloor", "roof deck", "panel layout", "nailing", "nails", "screws", "fasteners", "cutting plan", "offcut", "waste", "takeoff", "residential"],
+    signature: "woodPanelsOf(ctx: ScriptContext, id: string): WoodPanelsInfo",
+    example: kitExampleSource("wood-panels-and-purchase"),
+  },
+  {
+    name: "structural.woodPurchase",
+    summary: "State a purchase list for a wood house: its framing, lumber orders and panel layouts, the fastening schedule between members (by piece, end, seat, length or ply seam), what goes with an anchor or connector, and an allowance on fasteners, each with its source. An end a hanger holds takes no nails here, so nothing is counted twice.",
+    topics: ["structural", "wood", "purchase", "purchasing", "price", "cost", "quote", "supplier", "nails", "fasteners", "fastening schedule", "takeoff", "CSV", "procurement", "lumber order", "residential"],
+    signature: "woodPurchase(ctx: ScriptContext, spec: WoodPurchaseSpec): string",
+    example: kitExampleSource("wood-panels-and-purchase"),
+  },
+  {
+    name: "structural.woodPrices",
+    summary: "Store prices on a purchase list: item key, supplier, product id, unit (each, pack, foot, board foot, square foot), currency, source and date, and whether each is a list price, an estimate or a quotation for a quantity. A quotation for another quantity, or past its last day, reads as out of date. No price is built in.",
+    topics: ["structural", "wood", "purchase", "purchasing", "price", "cost", "quote", "supplier", "nails", "fasteners", "fastening schedule", "takeoff", "CSV", "procurement", "lumber order", "residential"],
+    signature: "woodPrices(ctx: ScriptContext, id: string, prices: WoodPricesSpec): void",
+    example: kitExampleSource("wood-panels-and-purchase"),
+  },
+  {
+    name: "structural.woodPricesFromCsv",
+    summary: "Read prices from a CSV with the columns woodPurchaseOf writes, for example a list a supplier filled in. A row that can't be read is returned with its reason; an unknown column refuses the file.",
+    topics: ["structural", "wood", "purchase", "purchasing", "price", "cost", "quote", "supplier", "nails", "fasteners", "fastening schedule", "takeoff", "CSV", "procurement", "lumber order", "residential"],
+    signature: "woodPricesFromCsv(ctx: ScriptContext, csv: string): { readonly rows: WoodPricesSpec[\"rows\"]; readonly refused: readonly { readonly row: number; readonly why: string }[] }",
+    example: kitExampleSource("wood-panels-and-purchase"),
+  },
+  {
+    name: "structural.woodPurchaseOf",
+    summary: "Read a purchase list: a line for each thing to buy with a stable key, what the model measures, what to buy and the allowance in it, its price or why it has none, totals by currency and kind of price, what is missing, and the list as CSV.",
+    topics: ["structural", "wood", "purchase", "purchasing", "price", "cost", "quote", "supplier", "nails", "fasteners", "fastening schedule", "takeoff", "CSV", "procurement", "lumber order", "residential"],
+    signature: "woodPurchaseOf(ctx: ScriptContext, id: string): WoodPurchaseInfo",
+    example: kitExampleSource("wood-panels-and-purchase"),
+  },
+  {
+    name: "structural.woodHouseStatus",
+    summary: "Where a wood house stands, stage by stage: framing, member design, gravity load path, wind and seismic, connections, anchors in concrete, fire blocking, services through the framing, lumber order, panel layout and purchase list. Each row is pass, fail, stale, incomplete, unsupported, not_started or review_required, with why; the house takes the worst. framing: its framing sets, or a lumber order, gravity load transfer or fire blocking set that lists them. Every state is read from the set or check that owns it as the model is now. A stage with no set reads not_started, and a member with no saved design is named. A pass means the checks made are within their limits, never an approval.",
+    topics: ["structural", "wood", "house", "status", "stage", "stale", "complete", "takeoff", "quantities", "schedule", "sheathing", "connectors", "anchors", "residential"],
+    signature: "woodHouseStatus(ctx: ScriptContext, options: WoodHouseOptions): WoodHouseStatusInfo",
+    example: kitExampleSource("wood-house-status"),
+  },
+  {
+    name: "structural.woodTakeoff",
+    summary: "What a wood house is built from, counted from its sets: lumber (its lumber order's own plan, or net lengths when there is none), engineered wood, trusses, wall, floor and roof faces to sheathe, connectors by model, anchors, fire blocks, draftstopping and gypsum board under stairs. missing lists what could not be counted and what would supply it: nothing is written as zero for want of knowing. No waste, prices, panel layout or nails.",
+    topics: ["structural", "wood", "house", "status", "stage", "stale", "complete", "takeoff", "quantities", "schedule", "sheathing", "connectors", "anchors", "residential"],
+    signature: "woodTakeoff(ctx: ScriptContext, options: WoodHouseOptions): WoodTakeoffInfo",
+    example: kitExampleSource("wood-house-status"),
+  },
+  {
     name: "structural.woodCutList",
-    summary: "One lumber list from the wood framing as it is now: every cut by size and length with its uses, the stock lengths to order (8 to 24 ft unless you state your own), nominal board feet, the share left over, sawn pieces longer than any stock, and engineered wood listed for its maker. Give wall, floor and roof framing sets and fire blocking sets; a fire blocking set stands for the whole house it lists. No waste allowance is added, and sheathing, connectors and fasteners aren't in it. Read only. The sheet block struct.wood_cut_list prints the same list.",
+    summary: "One lumber list from the wood framing as it is now: every cut by size and length with its uses, the stock lengths to order (8 to 24 ft unless you state your own), nominal board feet, the share left over, sawn pieces longer than any stock, and engineered wood listed for its maker. Give wall, floor and roof framing sets and fire blocking sets; a fire blocking set stands for the whole house it lists. No waste allowance is added, and sheathing, connectors and fasteners aren't in it. The boards come from the same planner as structural.lumberOrder, which is the one to buy from: it keeps species, grade and treatment apart. Read only. The sheet block struct.wood_cut_list prints the same list.",
     topics: ["structural", "wood", "lumber", "cut list", "takeoff", "quantities", "board feet", "stock length", "stud", "plate", "joist", "rafter", "fire block", "schedule", "residential"],
     signature: "woodCutList(ctx: ScriptContext, options: WoodCutListOptions): WoodCutListInfo",
     example: kitExampleSource("residential-wood-house"),
@@ -3091,6 +3168,109 @@ export type StudPackDesignSpec = PathDesignInputs & { readonly counts?: readonly
 export type PathDesignInputs = {
   readonly side_pressure?: readonly { readonly case: WoodLoadCase; readonly psf: number }[]; readonly bearing_length_in?: number | readonly number[];
 } & Readonly<Record<string, unknown>>;
+export interface LumberOrderSpec {
+  /** Wall, floor and roof framing sets and fire blocking sets. */
+  readonly sets: readonly string[];
+  /** One saw cut, inches. */
+  readonly kerfIn: number;
+  /** By size as the framing lists it (2x6). roles (bottom_plate) and sets narrow one; a later entry goes over an earlier one. stockIn: lengths sold, inches. */
+  readonly materials: readonly { readonly id: string; readonly sizes: readonly string[]; readonly roles?: readonly string[]; readonly sets?: readonly string[]; readonly species: string; readonly grade: string; readonly treatment?: string; readonly stockIn: readonly number[]; readonly source: string; readonly spare?: { readonly percent: number; readonly source: string } }[];
+  /** Members that may be made of shorter pieces end to end when no length reaches. */
+  readonly joined?: { readonly roles: readonly string[]; readonly minPieceIn: number; readonly source: string };
+  readonly level?: string;
+  readonly id?: string;
+}
+export interface WoodPanelsSpec {
+  readonly applications: readonly {
+    readonly id: string;
+    /** Wall, floor or roof framing sets. List every outside wall together, so outside and inside are known. */
+    readonly sets: readonly string[];
+    readonly face: "outside" | "inside" | "left" | "right" | "both" | "top";
+    readonly panel: { readonly name: string; readonly grade?: string; readonly thicknessIn: number; readonly lengthIn: number; readonly widthIn: number; readonly treatment?: string; readonly source: string };
+    /** The panel's length across the supports, or along them. */
+    readonly strength: "across" | "along";
+    readonly staggerIn?: number;
+    /** corner: from the face's own corner. framing: moved so the fewest joints miss a support. */
+    readonly start: "corner" | "framing";
+    readonly originIn?: readonly [number, number];
+    readonly lapIn?: { readonly below?: number; readonly above?: number };
+    readonly edges: "on_framing" | "blocked" | "tongue_and_groove" | "clips" | "unblocked";
+    readonly nailing?: { readonly fastener: string; readonly edgeIn: number; readonly fieldIn: number; readonly boundaryIn?: number; readonly edgeDistanceIn: number; readonly everyPly?: boolean; readonly source: string };
+    readonly kerfIn: number; readonly gapIn?: number; readonly spare?: { readonly percent: number; readonly source: string };
+    /** Pieces narrower than this are reported. */
+    readonly leastIn?: number;
+  }[];
+  readonly level?: string; readonly id?: string;
+}
+export interface WoodPanelsInfo {
+  readonly id: string; readonly complete: boolean;
+  readonly faces: readonly {
+    readonly key: string; readonly application: string; readonly host: string; readonly side: string; readonly grossSqFt: number; readonly netSqFt: number; readonly openJointsIn: number; readonly openEdgesIn: number;
+    /** at: the middle of the piece in the model, feet, z above the project's zero. */
+    readonly panels: readonly { readonly id: string; readonly lengthIn: number; readonly widthIn: number; readonly areaSqFt: number; readonly whole: boolean; readonly at: { readonly xFt: number; readonly yFt: number; readonly zFt: number }; readonly nails: { readonly edge: number; readonly boundary: number; readonly field: number } }[];
+  }[];
+  readonly buy: readonly { readonly panel: string; readonly thicknessIn: number; readonly lengthIn: number; readonly widthIn: number; readonly pieces: number; readonly whole: number; readonly netSqFt: number; readonly sheets: number; readonly spare: number; readonly leastSheets: number;
+    readonly cuts: readonly { readonly pieces: readonly { readonly id: string; readonly lengthIn: number; readonly widthIn: number; readonly atIn: readonly [number, number] }[]; readonly offcutsIn: readonly (readonly [number, number])[] }[] }[];
+  readonly fasteners: readonly { readonly application: string; readonly fastener: string; readonly edge: number; readonly boundary: number; readonly field: number; readonly source: string }[];
+  readonly findings: readonly { readonly severity: "error" | "warning" | "info"; readonly code: string; readonly message: string; readonly ids: readonly string[] }[];
+}
+export interface WoodPurchaseSpec {
+  readonly framing: readonly string[]; readonly lumberOrders?: readonly string[]; readonly panels?: readonly string[];
+  /** per piece, end or seat: count. per length or seam (between plies): everyIn, and rows. Ends in a hanger are left to the hanger. */
+  readonly fastening?: readonly { readonly id: string; readonly joint: string; readonly roles: readonly string[]; readonly sets?: readonly string[]; readonly fastener: string; readonly per: "piece" | "end" | "seat" | "length" | "seam"; readonly count?: number; readonly everyIn?: number; readonly rows?: number; readonly source: string }[];
+  readonly fastenedElsewhere?: readonly { readonly roles: readonly string[]; readonly source: string }[];
+  /** with: the key or name of a line in the list. */
+  readonly hardware?: readonly { readonly item: string; readonly with: string; readonly count: number; readonly source: string }[];
+  readonly fastenerAllowance?: { readonly percent: number; readonly source: string };
+  readonly level?: string; readonly id?: string;
+}
+export interface WoodPricesSpec {
+  /** The day the prices are judged on, YYYY-MM-DD. */
+  readonly asOf: string;
+  /** item: a line's key. quoted: how many a quotation is for. */
+  readonly rows: readonly { readonly item: string; readonly supplier: string; readonly productId?: string; readonly unit: "ea" | "pack" | "ft" | "bd_ft" | "sq_ft"; readonly perPack?: number; readonly price: number; readonly currency: string; readonly kind: "list" | "estimate" | "quote"; readonly quoted?: number; readonly source: string; readonly date: string; readonly revision?: string; readonly validUntil?: string; readonly availability?: string }[];
+}
+export interface WoodPurchaseInfo {
+  readonly id: string;
+  /** complete: every quantity is counted. priced: every line has a price that stands. */
+  readonly complete: boolean; readonly priced: boolean;
+  readonly lines: readonly {
+    readonly key: string; readonly group: string; readonly item: string; readonly measured: { readonly quantity: number; readonly unit: "ft" | "sq ft" | "ea" }; readonly buy: number; readonly allowance: number; readonly unit: "ea" | "ft" | "sq ft"; readonly basis: string; readonly from: readonly string[];
+    readonly price: { readonly status: "priced" | "missing" | "stale" | "wrong_unit"; readonly supplier?: string; readonly kind?: "list" | "estimate" | "quote"; readonly amount?: number; readonly currency?: string; readonly why?: string };
+  }[];
+  readonly totals: readonly { readonly currency: string; readonly kind: "list" | "estimate" | "quote"; readonly amount: number; readonly lines: number }[];
+  readonly findings: readonly { readonly severity: "error" | "warning" | "info"; readonly code: string; readonly message: string; readonly ids: readonly string[] }[];
+  readonly csv: string;
+}
+export interface WoodHouseOptions { readonly framing: readonly string[] }
+export type WoodHouseState = "fail" | "stale" | "incomplete" | "unsupported" | "not_started" | "review_required" | "pass";
+export type WoodHouseStage = "framing" | "member_design" | "gravity" | "lateral" | "connections" | "anchors" | "concealed_spaces" | "services" | "lumber" | "panels" | "purchase";
+export interface WoodHouseStatusInfo {
+  /** The worst state of any row. A pass is not an approval. */
+  readonly state: WoodHouseState;
+  readonly rows: readonly { readonly stage: WoodHouseStage; readonly id: string | null; readonly state: WoodHouseState; readonly reasons: readonly string[] }[];
+}
+export interface WoodTakeoffInfo {
+  readonly lines: readonly { readonly group: string; readonly item: string; readonly quantity: Measure | number; readonly unit: "ea" | "bd ft" | "length" | "area"; readonly from: readonly string[]; readonly basis: string }[];
+  readonly missing: readonly { readonly group: string; readonly why: string }[];
+}
+export interface LumberOrderInfo {
+  readonly id: string; readonly complete: boolean; readonly groups: readonly LumberGroupInfo[];
+  readonly leftOut: readonly { readonly why: "no_material" | "too_long" | "not_sawn"; readonly set: string; readonly member: string; readonly role: string; readonly size: string; readonly lengthIn: number }[];
+  readonly count: { readonly framing: number; readonly whole: number; readonly joined: number; readonly leftOut: number };
+  readonly findings: readonly { readonly severity: "error" | "warning" | "info"; readonly code: string; readonly message: string; readonly ids: readonly string[] }[];
+}
+export interface LumberGroupInfo {
+  readonly material: string; readonly size: string; readonly species: string; readonly grade: string; readonly treatment: string | null; readonly source: string; readonly pieces: number;
+  /** spare: sticks over the plan's count, from the stated percent of each length, rounded up. Only orderedBoardFeet counts them. */
+  readonly buy: readonly { readonly lengthIn: number; readonly count: number; readonly spare: number }[];
+  readonly netIn: number; readonly sawCutsIn: number; readonly offcutsIn: number; readonly boughtIn: number;
+  /** Null for engineered wood: planned in the lengths its maker sells once a material names its size. */
+  readonly boardFeet: number | null; readonly orderedBoardFeet: number | null;
+  /** No plan from these lengths buys less than leastIn. */
+  readonly leastIn: number; readonly least: boolean;
+  readonly cuts: readonly { readonly sticks: number; readonly lengthIn: number; readonly each: readonly { readonly lengthIn: number; readonly count: number }[]; readonly offcutIn: number; readonly pieces: readonly string[] }[];
+}
 export type RafterTieDesignSpec = { readonly framing: string; readonly tie?: string } & Readonly<Record<string, unknown>>;
 export interface RafterTieDesignInfo {
   readonly status: "passes" | "fails" | "incomplete"; readonly tieForceLb: number | null; readonly ridgePullLb: number | null; readonly rafterMomentLbFt: number | null;
@@ -3384,6 +3564,8 @@ export interface WoodCutListInfo {
   readonly boardFeet: number;
   /** Share of the stock's length left over, 0 to 1. No waste allowance is added. */
   readonly leftOver: number;
+  /** Sizes whose boards are a good plan, not proved the least that could be bought. */
+  readonly notLeast: readonly string[];
   /** Sawn pieces longer than any stock, and engineered wood, which its maker cuts. */
   readonly tooLong: readonly WoodCutInfo[];
   readonly engineered: readonly WoodCutInfo[];
