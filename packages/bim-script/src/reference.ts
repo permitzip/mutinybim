@@ -8283,6 +8283,8 @@ export interface LegalRunAngles {
 /** Compact summary of one linked IFC/architectural reference model available on this slice. */
 export interface LinkedModelSummary {
   readonly id: string;
+  /** The placement in this project when it differs from the shared source model id. */
+  readonly linkedPlacementId?: string;
   readonly name: string;
   readonly format: "ifc" | "linked";
   readonly source: "host" | "model_reference";
