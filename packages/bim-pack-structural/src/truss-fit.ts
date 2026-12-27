@@ -112,7 +112,7 @@ type PlacedTruss = { id: string; at: Vec2; dir: Vec2; spacing: number | null; th
  * neighbours where its own span is present. A joint between bays has no
  * length, so it cannot create an extra support or a gap across that joint.
  */
-function neighbouringGaps(run: readonly PlacedTruss[], axis: Vec2, footprint?: readonly Vec2[]) {
+function neighbouringGaps(run: readonly PlacedTruss[], axis: Vec2, footprint?: readonly Vec2[], holes: readonly (readonly Vec2[])[] = []) {
   const edges = new Map<string, { t: PlacedTruss; gap: number }>();
   const alongAxis = (p: Vec2) => p.x * axis.x + p.y * axis.y;
   const offsetAt = (p: Vec2) => p.y * axis.x - p.x * axis.y;
@@ -127,27 +127,44 @@ function neighbouringGaps(run: readonly PlacedTruss[], axis: Vec2, footprint?: r
     const slope = (t.dir.y * axis.x - t.dir.x * axis.y) / along;
     return { t, low: Math.min(start, end), high: Math.max(start, end), at: (s: number) => offset + slope * (s - start) };
   });
-  const events = spans.flatMap((span) => [{ s: span.low, span, add: true }, { s: span.high, span, add: false }]).sort((a, b) => a.s - b.s);
+  // Include both ends of the deck in the sweep. A strip beyond the last
+  // truss, or between disjoint runs, has no local edge truss to measure from.
+  const events: { s: number; span?: typeof spans[number]; add?: boolean }[] =
+    spans.flatMap((span) => [{ s: span.low, span, add: true }, { s: span.high, span, add: false }]);
+  const unsupported: number[] = [];
+  if (footprint?.length) {
+    const limits = footprint.map(alongAxis);
+    events.push({ s: Math.min(...limits) }, { s: Math.max(...limits) });
+  }
+  events.sort((a, b) => a.s - b.s);
   const active = new Set<typeof spans[number]>();
   const widest = new Map<string, { a: PlacedTruss; b: PlacedTruss; gap: number }>();
   for (const [i, event] of events.entries()) {
-    if (event.add) active.add(event.span);
-    else active.delete(event.span);
+    if (event.span) {
+      if (event.add) active.add(event.span);
+      else active.delete(event.span);
+    }
     const from = event.s, to = events[i + 1]?.s;
-    if (to === undefined || to - from < 1e-6 || active.size === 0) continue;
+    if (to === undefined || to - from < 1e-6) continue;
+    const clip = (ring: readonly Vec2[]) => clipConvexHalfPlane(clipConvexHalfPlane(ring, p => alongAxis(p) - from), p => to - alongAxis(p));
+    const strip = footprint && clip(footprint);
+    const area = strip && strip.length >= 3 ? Math.abs(signedPolygonArea(strip)) : 0;
+    if (!active.size) {
+      if (area > 1e-6 && area - holes.reduce((sum, hole) => sum + Math.abs(signedPolygonArea(clip(hole))), 0) > 1e-6) {
+        unsupported.push(to - from);
+      }
+      continue;
+    }
     const mid = (from + to) / 2;
     const ordered = [...active].sort((a, b) => a.at(mid) - b.at(mid));
     const low = ordered[0], high = ordered[ordered.length - 1];
-    if (footprint && low && high) {
+    if (strip && area > 1e-6 && low && high) {
       // Only a truss spanning this strip can support its edge. Overhang is
       // linear along each clipped edge, even for a skew truss or a taper.
-      const strip = clipConvexHalfPlane(clipConvexHalfPlane(footprint, p => alongAxis(p) - from), p => to - alongAxis(p));
-      if (strip.length >= 3 && Math.abs(signedPolygonArea(strip)) > 1e-6) {
-        for (const point of strip) {
-          const s = alongAxis(point), offset = offsetAt(point);
-          recordEdge(low.t, low.at(s) - offset);
-          recordEdge(high.t, offset - high.at(s));
-        }
+      for (const point of strip) {
+        const s = alongAxis(point), offset = offsetAt(point);
+        recordEdge(low.t, low.at(s) - offset);
+        recordEdge(high.t, offset - high.at(s));
       }
     }
     for (let j = 1; j < ordered.length; j++) {
@@ -159,7 +176,7 @@ function neighbouringGaps(run: readonly PlacedTruss[], axis: Vec2, footprint?: r
       if (gap > (widest.get(key)?.gap ?? -1)) widest.set(key, { a: a.t, b: b.t, gap });
     }
   }
-  return { pairs: widest.values(), edges: edges.values() };
+  return { pairs: widest.values(), edges: edges.values(), unsupported };
 }
 
 export function fitTrusses(elements: Elements, input: TrussFitInput): TrussFits {
@@ -251,7 +268,7 @@ export function fitTrusses(elements: Elements, input: TrussFitInput): TrussFits 
         reach = Math.max(reach, b.high);
       }
     }
-    const { pairs, edges } = neighbouringGaps(run, first.dir, strict && runs.length === 1 ? input.footprint : undefined);
+    const { pairs, edges, unsupported } = neighbouringGaps(run, first.dir, strict && runs.length === 1 ? input.footprint : undefined, strict?.holes);
     for (const { a, b, gap } of pairs) {
       const limit = Math.min(a.spacing ?? Infinity, b.spacing ?? Infinity);
       if (strict) {
@@ -260,6 +277,9 @@ export function fitTrusses(elements: Elements, input: TrussFitInput): TrussFits 
       if (Number.isFinite(limit) && gap > limit + TRUSS_SEAT_TOLERANCE_MM) warn("truss-spacing", `${a.id}:${b.id}`, `Trusses ${a.id} and ${b.id} are ${say(gap)} apart, more than the ${say(limit)} the supplier designed them for.`);
     }
     if (!strict) continue;
+    for (const [i, length] of unsupported.entries()) {
+      warn("truss-edge", `unspanned:${i}`, `No listed truss spans a ${say(length)} strip of the ${strict.host}. Check how that strip is supported.`);
+    }
     for (const { t, gap } of edges) {
       if (t.spacing !== null && gap > t.spacing + TRUSS_SEAT_TOLERANCE_MM) warn("truss-edge", t.id, `The ${strict.host} runs ${say(gap)} past its last truss, ${t.id}, more than one spacing. Nothing listed here carries it.`);
     }
