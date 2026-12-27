@@ -2186,17 +2186,11 @@
   "packages/bim-pack-civil/src/site-plan-overlay.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 14
-    },
-    "no-restricted-syntax": {
-      "count": 1
     }
   },
   "packages/bim-pack-civil/src/site-zoning.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 13
-    },
-    "no-restricted-syntax": {
-      "count": 1
     }
   },
   "packages/bim-pack-civil/src/spot-elevations.ts": {
@@ -2686,7 +2680,7 @@
   },
   "packages/bim-pack-thermal/src/epjson/annual-and-scenarios.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 8
+      "count": 7
     },
     "no-restricted-syntax": {
       "count": 1
