@@ -5,7 +5,7 @@ import {
 } from "@permitzip/bim-kernel";
 import { SIMILAR_SPACES_FORM_WEIGHTS } from "@permitzip/bim-pack-architecture";
 import { createShowcaseDemoModel } from "../src/seed";
-import { SIMILAR_SPACES_SHOWCASE_QUERY, SIMILAR_SPACES_SHOWCASE_SHEET, SIMILAR_SPACES_SHOWCASE_VIEW } from "../src/seed/showcase-similar-spaces";
+import { SIMILAR_SPACES_LAYER_SETS, SIMILAR_SPACES_SHOWCASE_QUERY, SIMILAR_SPACES_SHOWCASE_SHEET, SIMILAR_SPACES_SHOWCASE_VIEW } from "../src/seed/showcase-similar-spaces";
 
 let model: ModelState;
 beforeAll(() => {
@@ -71,6 +71,48 @@ describe("G-965 rooms like this one", () => {
     const { model: edited, changeset } = commit(model, { type: "edit_space", spaceId: "sp-219b", ceilingHeightMm: 2438 });
     const after = rowsOf(edited);
     expect(after.find((r) => r.ids[0] === "sp-219b")?.CEILING).not.toBe(first?.CEILING);
+    expect(print(edited)).not.toBe(before);
+    const { model: restored } = commit(edited, { type: "undo", revision: changeset.revision }, [changeset]);
+    expect(print(restored)).toBe(before);
+  });
+
+  it("compares the assemblies: the deck over 219A against the loft's deck, with missing parts named", () => {
+    const rows = rowsOf(model);
+    expect(rows[0]?.ASSEMBLIES).toBe("walls MISSING; floor MISSING; above Concrete roof deck");
+    expect(rows[0]?.MISSING).toBe("walls assembly, floor assembly");
+    // Under the same data hall deck: the part both give is the same build-up.
+    const noc = rows.find((r) => r.ids[0] === "sp-218");
+    expect(noc?.ASSEMBLIES).toBe("0.33: walls MISSING, floor MISSING, above 1.00");
+    expect(noc?.MISSING).toContain("walls assembly (both)");
+    // Under the concrete on metal deck: the same order of concrete first, other materials.
+    const loft = rows.find((r) => r.ids[0] === "sp-203");
+    expect(loft?.ASSEMBLIES).toMatch(/^0\.\d\d: walls MISSING, floor MISSING, above 0\.\d\d$/);
+    // 219B reaches past the deck: nothing over it, said so.
+    const b = rows.find((r) => r.ids[0] === "sp-219b");
+    expect(b?.ASSEMBLIES).toBe("MISSING (walls MISSING, floor MISSING, above MISSING)");
+    const read = similarSpaces(model.elements, asElementId(SIMILAR_SPACES_SHOWCASE_QUERY), { weights: SIMILAR_SPACES_FORM_WEIGHTS, limit: 5 });
+    if ("refused" in read) throw new Error(read.refused);
+    expect(read.query.assemblies.walls.missing).toMatch(/^wall w-dh-s-noc names no layer set; wall w-dh-e-noc names no layer set; and \d more$/);
+    expect(read.query.assemblies.floor.missing).toBe("slab slab-dh-l1 names no layer set");
+    expect(read.query.assemblies.above.assemblies?.map((x) => x.layerSetId)).toEqual([SIMILAR_SPACES_LAYER_SETS.roofDeck.id]);
+    const loftPart = read.results.find((r) => r.spaceId === "sp-203")?.properties.find((c) => c.name === "assemblies")?.parts?.find((p) => p.part === "above");
+    expect(loftPart?.close).toBeGreaterThan(0.5);
+    expect(loftPart?.close).toBeLessThan(1);
+    expect(table(model).footer).toContain("assemblies 1");
+  });
+
+  it("moves when one build-up's layers change, and undo restores the identical print", () => {
+    const before = print(model);
+    const loft = (m: ModelState) => rowsOf(m).find((r) => r.ids[0] === "sp-203");
+    const was = loft(model);
+    // Give the loft's metal deck build-up the data hall deck's layers.
+    const { roofDeck, metalDeck } = SIMILAR_SPACES_LAYER_SETS;
+    const { model: edited, changeset } = commit(model, { type: "save_catalog_entry", entry: { type: "material_layer_set", id: metalDeck.id, name: metalDeck.name, layers: roofDeck.layers.map((l) => ({ ...l })) } } as Command);
+    const now = loft(edited);
+    expect(now?.ASSEMBLIES).toMatch(/above 1\.00$/);
+    expect(now?.ASSEMBLIES).not.toBe(was?.ASSEMBLIES);
+    const weighted = (m: ModelState) => { const r = similarSpaces(m.elements, asElementId(SIMILAR_SPACES_SHOWCASE_QUERY), { weights: SIMILAR_SPACES_FORM_WEIGHTS, limit: 5 }); return "refused" in r ? NaN : r.results.find((x) => x.spaceId === "sp-203")?.weighted ?? NaN; };
+    expect(weighted(edited)).toBeGreaterThan(weighted(model));
     expect(print(edited)).not.toBe(before);
     const { model: restored } = commit(edited, { type: "undo", revision: changeset.revision }, [changeset]);
     expect(print(restored)).toBe(before);
