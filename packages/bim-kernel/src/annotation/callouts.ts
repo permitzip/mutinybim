@@ -7,7 +7,7 @@ import { cleanPolygon, isAxisAlignedRectPolygon, polygonBounds } from "../drawin
 import { NORTH_ARROW_RADIUS_MM, drawNorthArrow, viewportNorthArrow } from "../drawing/north";
 import { STANDARD_SHEET_CAP_RATIO, printedTextBox, textMaskReach, usesCourier } from "../drawing/printed-text";
 import type { Primitive } from "../drawing/sheet";
-import { normalizeLevelName, viewLevelNames } from "../levels";
+import { modelLevels, normalizeLevelName, viewLevelNamesIn } from "../levels";
 import { resolveTextStyle, type ResolvedTextLook } from "../organization/model";
 import { unitSystemOf } from "../display-units";
 import { paperTextWidth } from "./text-layout";
@@ -592,21 +592,59 @@ export function drawElevationMark(
   return true;
 }
 
-function sameViewFloor(model: Pick<ModelState, "elements">, planView: ViewElement, verticalView: ViewElement): boolean {
-  const planLevel = planView.props?.level;
-  const vertLevel = verticalView.props?.level;
-  if (!planLevel || !vertLevel) return true;
-  const planNames = viewLevelNames(model, planLevel, planView.props?.levelElevationMm);
-  const vertNames = viewLevelNames(model, vertLevel, verticalView.props?.levelElevationMm);
-  if (!planNames || !vertNames) return true;
-  for (const n of planNames) {
-    if (vertNames.has(n)) return true;
-  }
-  const planNorm = new Set([...planNames].map(normalizeLevelName));
-  for (const n of vertNames) {
-    if (planNorm.has(normalizeLevelName(n))) return true;
-  }
+/** A view's floor: the plain names of the levels on it, or null when the view shows every level. */
+type ViewFloor = (view: ViewElement) => ReadonlySet<string> | null;
+
+/** Reads the model's levels once, however many views are asked about: comparing plans with sections asks for every pair. */
+function viewFloors(model: Pick<ModelState, "elements" | "connections">): ViewFloor {
+  let levels: ReturnType<typeof modelLevels> | null = null;
+  const held = new Map<string, ReadonlySet<string>>();
+  return (view) => {
+    const level = view.props?.level;
+    if (!level) return null;
+    const elevationMm = view.props?.levelElevationMm;
+    const key = `${elevationMm ?? ""}|${level}`;
+    let floor = held.get(key);
+    if (!floor) {
+      levels ??= modelLevels(model);
+      floor = new Set([...viewLevelNamesIn(levels, level, elevationMm)].map(normalizeLevelName));
+      held.set(key, floor);
+    }
+    return floor;
+  };
+}
+
+function sameViewFloor(a: ReadonlySet<string> | null, b: ReadonlySet<string> | null): boolean {
+  if (!a || !b) return true;
+  for (const name of a) if (b.has(name)) return true;
   return false;
+}
+
+/** Whether a plan shows a view's reference mark. Null when `rawPlanView` isn't a plan, so it shows none. */
+function planReferenceTest(model: Pick<ModelState, "elements">, rawPlanView: ViewElement, floorOf: ViewFloor): ((v: ViewElement) => boolean) | null {
+  const planView = resolveViewElement(model.elements, rawPlanView);
+  if (planView.viewType !== "floor_plan" && planView.viewType !== "ceiling_plan") return null;
+  const cropOn = planView.props?.cropView !== false;
+  const bounds: ModelClipBounds = { min: planView.cropMin, max: planView.cropMax };
+  const defaultDisc = BUILDING_VIEW_DISCIPLINE;
+  const planDisc = planView.props?.discipline ?? defaultDisc;
+  const allowedByPlan = planView.props?.showReferenceDisciplines;
+  return (v) => {
+    if (v.deleted || (v.viewType !== "section" && v.viewType !== "elevation")) return false;
+    const cut = v.props?.section;
+    if (!cut) return false;
+    if (!sameViewFloor(floorOf(planView), floorOf(v))) return false;
+    // Discipline reference filtering: a vertical view can scope which plan disciplines show its callout,
+    // and a plan can scope which vertical view disciplines it displays.
+    if (cut.showInDisciplines && cut.showInDisciplines.length > 0 && !disciplineListCovers(cut.showInDisciplines, planDisc)) return false;
+    if (allowedByPlan) {
+      const viewDisc = resolveViewElement(model.elements, v).props?.discipline ?? defaultDisc;
+      if (!disciplineListCovers(allowedByPlan, viewDisc)) return false;
+    }
+    if (!cropOn) return true;
+    if (v.viewType === "elevation") return pointInRect({ x: (cut.start.x + cut.end.x) / 2, y: (cut.start.y + cut.end.y) / 2 }, bounds);
+    return clipSegmentToRect(cut.start, cut.end, bounds) !== null;
+  };
 }
 
 /**
@@ -616,37 +654,8 @@ function sameViewFloor(model: Pick<ModelState, "elements">, planView: ViewElemen
  * two views' lists take in. Printing, picking and the live plan all ask here.
  */
 export function planReferenceViews(model: Pick<ModelState, "elements" | "connections">, rawPlanView: ViewElement): ViewElement[] {
-  const planView = resolveViewElement(model.elements, rawPlanView);
-  if (planView.viewType !== "floor_plan" && planView.viewType !== "ceiling_plan") return [];
-  const cropOn = planView.props?.cropView !== false;
-  const bounds: ModelClipBounds = { min: planView.cropMin, max: planView.cropMax };
-  const defaultDisc = BUILDING_VIEW_DISCIPLINE;
-  const planDisc = planView.props?.discipline ?? defaultDisc;
-  const allowedByPlan = planView.props?.showReferenceDisciplines;
-  const out: ViewElement[] = [];
-  for (const v of documentIndex(model).views) {
-    if (v.deleted || (v.viewType !== "section" && v.viewType !== "elevation")) continue;
-    const cut = v.props?.section;
-    if (!cut) continue;
-    if (!sameViewFloor(model, planView, v)) continue;
-    // Discipline reference filtering: a vertical view can scope which plan disciplines show its callout,
-    // and a plan can scope which vertical view disciplines it displays.
-    if (cut.showInDisciplines && cut.showInDisciplines.length > 0 && !disciplineListCovers(cut.showInDisciplines, planDisc)) continue;
-    if (allowedByPlan) {
-      const viewDisc = resolveViewElement(model.elements, v).props?.discipline ?? defaultDisc;
-      if (!disciplineListCovers(allowedByPlan, viewDisc)) continue;
-    }
-    if (cropOn) {
-      if (v.viewType === "elevation") {
-        const mid = { x: (cut.start.x + cut.end.x) / 2, y: (cut.start.y + cut.end.y) / 2 };
-        if (!pointInRect(mid, bounds)) continue;
-      } else if (!clipSegmentToRect(cut.start, cut.end, bounds)) {
-        continue;
-      }
-    }
-    out.push(v);
-  }
-  return out;
+  const shows = planReferenceTest(model, rawPlanView, viewFloors(model));
+  return shows ? documentIndex(model).views.filter(shows) : [];
 }
 
 export interface ReferencingSheet {
@@ -693,12 +702,15 @@ export function referencingSheet(model: Pick<ModelState, "elements" | "connectio
   }
 
   // 2. Plan reference marks (sections and elevations shown on a placed plan).
-  if (view.viewType === "section" || view.viewType === "elevation") {
+  const shown = view.viewType === "section" || view.viewType === "elevation" ? index.views.find((v) => v.id === view.id) : undefined;
+  if (shown) {
+    // Ask each plan about this one view. Listing every plan's marks here made a sheet cost plans x sections.
+    const floorOf = viewFloors(model);
     for (const candidate of index.views) {
       if (candidate.deleted || (candidate.viewType !== "floor_plan" && candidate.viewType !== "ceiling_plan")) continue;
       const hit = sheetOf(candidate.id);
       if (!hit) continue;
-      if (planReferenceViews(model, candidate).some((v) => v.id === view.id)) {
+      if (planReferenceTest(model, candidate, floorOf)?.(shown)) {
         if (hit.sheetId !== ownSheetId) return hit;
         if (!fallback) fallback = hit;
       }
@@ -1074,6 +1086,7 @@ export function enlargedPlanCommands(model: Pick<ModelState, "elements">, input:
     ...(parentProps.viewTopMm !== undefined ? { viewTopMm: parentProps.viewTopMm } : {}),
     ...(parentProps.detailLevel ? { detailLevel: parentProps.detailLevel } : {}),
     ...(parentProps.visualStyle ? { visualStyle: parentProps.visualStyle } : {}),
+    ...(parentProps.surfaceColors ? { surfaceColors: parentProps.surfaceColors } : {}),
     ...(parentProps.showLineCodes !== undefined ? { showLineCodes: parentProps.showLineCodes } : {}),
     ...(parentProps.symbolScale !== undefined ? { symbolScale: parentProps.symbolScale } : {}),
     ...(parentProps.hiddenCategories ? { hiddenCategories: [...parentProps.hiddenCategories] } : {}),
