@@ -70,42 +70,68 @@ const POINT_LOOKS = [true, false].flatMap((solid) => SYMBOL_ORDER.map((symbol) =
 const chosen = (style: ChartStyle | undefined) => style?.dash !== undefined || style?.symbol !== undefined || style?.grey !== undefined;
 const greyOnly = (grey: number): FillInk => ({ grey });
 
+type Look = { readonly dash: ChartDash; readonly symbol: ChartSymbol | null } | { readonly symbol: ChartSymbol; readonly solid: boolean } | FillInk;
+
+/** Every look a series can have with what a person set on it, the ones it would rather have first. */
+function looksFor({ mark, style }: Styled): readonly Look[] {
+  if (mark === "line" || mark === "step") return LINE_LOOKS.filter((l) => (style?.dash === undefined || l.dash === style.dash) && (style?.symbol === undefined || l.symbol === style.symbol));
+  if (mark === "scatter") return POINT_LOOKS.filter((l) => style?.symbol === undefined || l.symbol === style.symbol);
+  return style?.grey === undefined ? FILL_ORDER : [greyOnly(style.grey)];
+}
+
 /**
  * An ink for each series that no other series of its kind has, in black and
- * white. What a person set is kept, and those series choose first; the rest of
- * the look is filled in from what is left. Two in the legend that a person set
- * to the same dash get different symbols; one named at its own end, or not at
- * all, keeps just what was set. Two set the same in full stay alike.
+ * white, whatever order they are listed in. What a person set is kept, and
+ * those series choose first; the rest of the look is filled in from what is
+ * left. When nothing is left for one, an earlier series moves to another look
+ * that suits it. So two in the legend that a person set to the same dash get
+ * different symbols; one named at its own end, or not at all, keeps just what
+ * was set. Two set the same in full stay alike: that was asked for.
  */
 export function seriesInks(series: readonly Styled[]): readonly SeriesInk[] {
-  const out: SeriesInk[] = [];
-  const taken = new Set<string>();
-  const pick = <T extends object>(kind: string, asSet: boolean, looks: readonly T[], fits: (look: T) => boolean): T | undefined => {
-    const own = looks.filter(fits);
-    const look = (asSet ? undefined : own.find((l) => !taken.has(kind + JSON.stringify(l)))) ?? own[0];
-    if (look) taken.add(kind + JSON.stringify(look));
-    return look;
-  };
-  const inkOf = ({ mark, style, named }: Styled): SeriesInk => {
-    const asSet = chosen(style) && named !== undefined && named !== "legend";
-    if (mark === "line" || mark === "step") {
-      const look = pick("line", asSet, LINE_LOOKS, (l) => (style?.dash === undefined || l.dash === style.dash) && (style?.symbol === undefined || l.symbol === style.symbol));
-      return { kind: "line", ink: lineInk({ ...style, dash: look?.dash ?? "solid", ...(look?.symbol ? { symbol: look.symbol } : {}) }) };
+  const looks: Look[] = [];
+  /** Which series has a look. Null: one that keeps what was set, so it never moves. */
+  const holders = new Map<string, number | null>();
+  const choices = series.map((s) => looksFor(s).map((look) => ({ look, key: `${s.mark === "step" ? "line" : s.mark === "line" || s.mark === "scatter" ? s.mark : "fill"} ${JSON.stringify(look)}` })));
+  const give = (i: number, asked: Set<string>): boolean => {
+    const own = choices[i] ?? [];
+    const take = ({ look, key }: (typeof own)[number]) => {
+      looks[i] = look;
+      holders.set(key, i);
+      return true;
+    };
+    const free = own.find((c) => !holders.has(c.key));
+    if (free) return take(free);
+    for (const c of own) {
+      const holder = holders.get(c.key);
+      if (asked.has(c.key) || holder === undefined || holder === null) continue;
+      asked.add(c.key);
+      if (give(holder, asked)) return take(c);
     }
-    if (mark === "scatter") {
-      const look = pick("point", asSet, POINT_LOOKS, (l) => style?.symbol === undefined || l.symbol === style.symbol);
-      return { kind: "point", ink: { symbol: look?.symbol ?? "circle", solid: look?.solid ?? true, ...colorOf(style) } };
-    }
-    const grey = style?.grey;
-    const look = pick("fill", asSet, grey === undefined ? FILL_ORDER : [greyOnly(grey)], () => true);
-    return { kind: "fill", ink: { ...(look ?? greyOnly(0.86)), pen: style?.pen ?? "medium", ...colorOf(style) } };
+    return false;
   };
   for (const first of [true, false]) {
-    series.forEach((s, i) => {
-      if (chosen(s.style) === first) out[i] = inkOf(s);
+    series.forEach(({ style, named }, i) => {
+      if (chosen(style) !== first) return;
+      const plain = choices[i]?.[0];
+      const asSet = first && named !== undefined && named !== "legend";
+      if (!plain || (!asSet && give(i, new Set()))) return;
+      looks[i] = plain.look;
+      if (!holders.has(plain.key)) holders.set(plain.key, null);
     });
   }
-  return out;
+  return series.map(({ mark, style }, i): SeriesInk => {
+    const look = looks[i];
+    if (mark === "line" || mark === "step") {
+      const { dash, symbol } = look && "dash" in look ? look : { dash: "solid" as const, symbol: null };
+      return { kind: "line", ink: lineInk({ ...style, dash, ...(symbol ? { symbol } : {}) }) };
+    }
+    if (mark === "scatter") {
+      const { symbol, solid } = look && "solid" in look ? look : { symbol: "circle" as const, solid: true };
+      return { kind: "point", ink: { symbol, solid, ...colorOf(style) } };
+    }
+    return { kind: "fill", ink: { ...(look && "grey" in look ? look : greyOnly(0.86)), pen: style?.pen ?? "medium", ...colorOf(style) } };
+  });
 }
 
 /** A closed shape in an area's ink: paper, hatch, outline. */

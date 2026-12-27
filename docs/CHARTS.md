@@ -50,8 +50,8 @@ A layer's `named` says where its name prints:
 | `end` | Beside the line's far end | A few lines a reader would otherwise look up |
 | `none` | Nowhere | The dashed part that carries on a line already named |
 
-No two legend entries look alike. Two lines set to the same dash get different
-symbols. The names of lines and reference lines go where no line or point is,
+No two legend entries look alike, unless you set both the dash and the symbol of
+two lines the same. Two lines set to the same dash get different symbols. The names of lines and reference lines go where no line or point is,
 as near the far end as there is room.
 
 ## Psychrometric charts
