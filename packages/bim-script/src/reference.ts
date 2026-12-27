@@ -8247,6 +8247,7 @@ export interface ClashCheckSpec {
   /** Only findings that name an element whose id starts with this. */
   readonly idPrefix?: string;
   readonly includeLinked?: boolean;
+  /** How deep something may stand in the building before it is a hard clash (default 1/2 in.). It doesn't apply between services and equipment (two pipes, two parts): those are a hard clash from 0.1 mm deep. */
   readonly tolerance?: Measure;
   readonly softClearance?: Measure;
   readonly structureClearance?: Measure;
