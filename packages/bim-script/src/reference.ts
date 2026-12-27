@@ -14270,6 +14270,8 @@ export interface IfcRunFitting {
   readonly elementId: string; readonly fittingType: string; readonly label: string; readonly ifcGlobalId: string | null;
   readonly at: { readonly x: number; readonly y: number; readonly z: number }; readonly on: "start" | "end" | "branch";
   readonly branch?: { readonly s: number; readonly face: string; readonly t: number; readonly dir?: { readonly x: number; readonly y: number } };
+  /** An elbow, transition or cap on the start or end: rise per foot of plan of its steepest non-plumb opening, inches (0: level). Absent on a branch or when every opening is plumb. */
+  readonly pitchInPerFt?: number;
 }
 export interface IfcRunFittingsRead { readonly runId: string; readonly ifcGlobalId: string | null; readonly fittings: readonly IfcRunFitting[] }
 export interface SightlineTableSpec { readonly study: SightlineStudyResult; readonly name?: string; readonly discipline?: string; readonly id?: string }

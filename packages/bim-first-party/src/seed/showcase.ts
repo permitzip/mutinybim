@@ -318,6 +318,7 @@ import { showcaseBcfTopicsSheet } from "./showcase-bcf-topics";
 import { showcaseFocusedLayout } from "./showcase-focused-layout";
 import { showcaseLinkedStairsSheet } from "./showcase-linked-stairs";
 import { IFC_FITTINGS_SYSTEM_ID, showcaseIfcFittings, showcaseIfcFittingsSheet } from "./showcase-ifc-fittings";
+import { showcaseIfcPitchedReducer, showcaseIfcPitchedReducerSheet } from "./showcase-ifc-pitched-reducer";
 import { showcaseIfcChosenSheet } from "./showcase-ifc-chosen";
 import { showcaseIfcMeshParts, showcaseIfcMeshSheet } from "./showcase-ifc-mesh";
 import { showcaseAnchorPointsSheet } from "./showcase-anchor-points";
@@ -10176,6 +10177,9 @@ function buildShowcase(modelId: string): ModelState {
   // Sheet G-937: duct end caps and off-centre takeoffs from a synthetic IFC file that leaves their kind unsaid come in as caps and taps.
   m = showcaseIfcFittings(m);
   m = runCmds(m, showcaseIfcFittingsSheet(m));
+  // Sheet G-938 (#2332): a straight reducer laid along a pitched drain into a manhole's level inlet comes back from IFC as a native reducer.
+  m = showcaseIfcPitchedReducer(m);
+  m = runCmds(m, showcaseIfcPitchedReducerSheet(m));
   // Sheet G-914: a wall and a slab from an IFC file whose openings nothing fills, landed as the importer lands them:
   // the wall's openings are its own, the slab's are holes in it.
   m = showcaseIfcHoles(m);

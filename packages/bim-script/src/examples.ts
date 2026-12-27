@@ -2518,6 +2518,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["ifc", "import", "imported", "fitting", "end cap", "takeoff", "tap", "tap offset", "IfcDuctFitting", "duct", "duct branches", "G-937", "upright duct", "which way is the riser turned"],
   },
   {
+    name: "ifc-pitched-reducer",
+    title: "Read the pitched drain reducer an imported drain came in with on sheet G-938",
+    builds: "Reads the imported 100 PVC drain on Showcase G-938, which falls 1/4\" per ft into a manhole's level inlet through a straight reducer laid along the drain: the transition on the drain's end, with the IFC file's GlobalId and its pitch in inches per foot. Makes no edits.",
+    fixture: "showcase",
+    topics: ["ifc", "import", "imported", "fitting", "reducer", "transition", "pitched", "drain", "sanitary", "manhole", "IfcPipeFitting", "round trip", "G-938", "pitched reducer", "reducer into a manhole"],
+  },
+  {
     name: "room-wall-finishes",
     title: "Measure net wall area by room finish",
     builds: "Draws a washroom and an office either side of one wall, tiled on one face and painted on the other, with a window across the division and a lower ceiling in the washroom, and reports each room's finishes with gross and net areas. With showcase set to true, measures office 219 on Showcase A-1106.",
