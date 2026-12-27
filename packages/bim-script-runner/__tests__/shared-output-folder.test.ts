@@ -7,7 +7,7 @@
  */
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, cpSync, existsSync, lutimesSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, lstatSync, lutimesSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -177,6 +177,19 @@ it("puts the previous files back when a new one can't be moved into place", asyn
   expectOneBuild(OTHER, ONE);
 }, 240_000);
 
+it("leaves a linked output and its target alone, even when the target is missing", async () => {
+  const target = join(dir, "notes.txt");
+  const bundle = join(dir, "script-child.cjs.bundle");
+  symlinkSync(target, bundle);
+  for (const present of [false, true]) {
+    if (present) writeFileSync(target, "my notes");
+    await expect(buildScriptRunner(dir, ROOT, { optInAddOns: [] })).rejects.toThrow("needs a regular file");
+    expect(lstatSync(bundle).isSymbolicLink()).toBe(true);
+    expect(existsSync(target)).toBe(present);
+    if (present) expect(readFileSync(target, "utf8")).toBe("my notes");
+  }
+});
+
 /** Dates a path in the output folder back by this many hours. */
 function backdate(name: string, hours: number) {
   const at = new Date(Date.now() - hours * 3_600_000);
@@ -202,7 +215,10 @@ it("deletes only what a killed build left, whatever else has a name like it", as
   mkdirSync(join(dir, ".script-runner-build-other"));
   writeFileSync(join(dir, ".script-runner-build-other", marker), "not what a build writes");
   symlinkSync(join(dir, killed[1]!), join(dir, ".script-runner-build-link"));
-  const notOurs = [".script-runner-build-link", ".script-runner-build-notes", ".script-runner-build-other", ".script-runner-build-photos"];
+  const indirect = ".script-runner-build-indirect";
+  mkdirSync(join(dir, indirect));
+  symlinkSync(join(dir, killed[1]!, marker), join(dir, indirect, marker));
+  const notOurs = [indirect, ".script-runner-build-link", ".script-runner-build-notes", ".script-runner-build-other", ".script-runner-build-photos"];
   for (const name of [killed[0]!, ...notOurs]) backdate(name, 2);
   backdate(killed[1]!, 0.5);
 

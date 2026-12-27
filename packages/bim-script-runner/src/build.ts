@@ -160,7 +160,10 @@ function olderThan(path: string, ms: number): boolean {
 
 function isStaging(path: string): boolean {
   try {
-    return lstatSync(path).isDirectory() && readFileSync(join(path, STAGING_MARKER.file), "utf8") === STAGING_MARKER.text;
+    if (!lstatSync(path).isDirectory()) return false;
+    const marker = join(path, STAGING_MARKER.file);
+    const info = lstatSync(marker);
+    return info.isFile() && info.size === Buffer.byteLength(STAGING_MARKER.text) && readFileSync(marker, "utf8") === STAGING_MARKER.text;
   } catch {
     return false; // Not a directory, or no marker.
   }
@@ -197,6 +200,16 @@ async function withPublishLock(output: string, publish: () => void): Promise<voi
   }
 }
 
+/** Never follow a link into a backup, lose a dangling link, or try to read a pipe as a runner. */
+function existingRunnerFiles(output: string, files: readonly string[]): string[] {
+  return files.filter((file) => {
+    const path = join(output, file);
+    const info = lstatSync(path, { throwIfNoEntry: false });
+    if (info && !info.isFile()) throw new Error(`The script runner needs a regular file at ${path}. Move it elsewhere and build again.`);
+    return info !== undefined;
+  });
+}
+
 /**
  * Moves a build's files from its staging directory into `output`. If one can't be moved, the ones already
  * moved are put back, so a failed build leaves a bundle and an add-on list that still belong together.
@@ -205,7 +218,9 @@ function publishFiles(staging: string, output: string, files: readonly string[])
   const previous = join(staging, "previous");
   mkdirSync(previous);
   // Copies, so the output is never without a file.
-  for (const file of files) if (existsSync(join(output, file))) copyFileSync(join(output, file), join(previous, file), constants.COPYFILE_FICLONE);
+  for (const file of existingRunnerFiles(output, files)) {
+    copyFileSync(join(output, file), join(previous, file), constants.COPYFILE_FICLONE);
+  }
   const moved: string[] = [];
   try {
     for (const file of files) {
@@ -238,6 +253,9 @@ export async function buildScriptRunner(outDir: string, repoRoot = process.cwd()
   const optInAddOns = await probeOptInAddOns(listed, childCommon, repoRoot);
   mkdirSync(outDir, { recursive: true });
   const output = realpathSync(outDir);
+  const files = [SCRIPT_CHILD_FILE, SCRIPT_CHILD_FILE + ".bundle", SCRIPT_CHILD_FILE + ".cache", OPT_IN_INVENTORY_FILE, SCRIPT_RUNNER_FILE];
+  // Refuse before bundling, then recheck under the lock in case another writer changed an output.
+  existingRunnerFiles(output, files);
   // What killed builds left behind. No build goes an hour without writing a file.
   for (const name of readdirSync(output)) if (name.startsWith(STAGING_PREFIX) && olderThan(join(output, name), 3_600_000) && isStaging(join(output, name))) rmSync(join(output, name), { recursive: true, force: true });
   // Each build has its own staging directory, so --catalog and --warm-cache never read another builder's intermediate program.
@@ -282,8 +300,7 @@ export async function buildScriptRunner(outDir: string, repoRoot = process.cwd()
     // Publish only complete files. The scripts and catalog change in a single
     // rename. Readers ignore a cache whose key doesn't match that bundle. The loader
     // goes first: a new one refuses an old bundle, but an old one could misread a new bundle.
-    await withPublishLock(output, () =>
-      publishFiles(dir, output, [SCRIPT_CHILD_FILE, SCRIPT_CHILD_FILE + ".bundle", SCRIPT_CHILD_FILE + ".cache", OPT_IN_INVENTORY_FILE, SCRIPT_RUNNER_FILE]));
+    await withPublishLock(output, () => publishFiles(dir, output, files));
     return { runner: join(output, SCRIPT_RUNNER_FILE), child: join(output, SCRIPT_CHILD_FILE), inventory: join(output, OPT_IN_INVENTORY_FILE), optInAddOns };
   } finally {
     rmSync(dir, { recursive: true, force: true });
