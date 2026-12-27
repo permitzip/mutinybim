@@ -1936,6 +1936,18 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(report["Upright duct"]).toEqual({ size: { shape: "rect", width: 300, height: 600 }, plumb: true, widthAxis: { x: 0, y: 1, z: 0 } });
   }, 120_000);
 
+  it("ifc-pitched-reducer reads the native reducer the imported drain on Showcase G-938 came in with, pitched along its fall, without edits", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["ifc-pitched-reducer"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.steps).toBe(0);
+    const report = Object.fromEntries((result.report ?? []).map((r) => [r.label, r.value]));
+    expect(report["Drain fittings"]).toEqual([
+      { kind: "transition", on: "end", globalId: "2pItChDReDuCeR0dQX3x8v", at: { x: 760_600, y: 450_000, z: -940 }, pitchInPerFt: 0.25 },
+    ]);
+    expect(report["Reducer"]).toMatch(/^A native .+ on the drain's end, pitched 0\.25" per ft along the drain \(GlobalId 2pItChDReDuCeR0dQX3x8v\)\.$/);
+  }, 120_000);
+
   it("room-body reads the height and floor offset of the imported rooms on Showcase G-916, without edits", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["room-body"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),

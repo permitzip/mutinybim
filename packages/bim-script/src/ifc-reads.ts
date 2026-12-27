@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { flexLengthMm, flexPoints, measuredTapDepth, type ModelState, type RunSegment } from "@permitzip/bim-kernel";
+import { flexLengthMm, flexPoints, measuredTapDepth, type ModelState, type RunFitting, type RunSegment } from "@permitzip/bim-kernel";
 
 /** One fitting on a pipe or duct run, as `ifc.fittings` reads it. */
 export interface IfcRunFitting {
@@ -20,6 +20,12 @@ export interface IfcRunFitting {
    * `bottom`, or a riser's level direction as `dir`); `t` across that face from its centre line, mm (0: on it).
    */
   readonly branch?: { readonly s: number; readonly face: string; readonly t: number; readonly dir?: { readonly x: number; readonly y: number } };
+  /**
+   * An elbow, transition or cap on the run's start or end: how steeply its openings point, inches of rise per foot of
+   * plan, from the steepest opening that isn't plumb (0: level). A reducer laid along a draining run reports the run's
+   * fall. Absent on a branch and when every opening is plumb.
+   */
+  readonly pitchInPerFt?: number;
 }
 
 /** The fittings on a pipe or duct run, as `ifc.fittings` reads them. */
@@ -36,6 +42,15 @@ export const globalIdOf = (el: object): string | null => {
   return typeof id === "string" ? id : null;
 };
 
+/** The steepest non-plumb opening's rise per foot of plan, inches, to 0.001; the fitting unchanged when every opening is plumb. */
+function withPitch(base: IfcRunFitting, f: RunFitting): IfcRunFitting {
+  const pitches = f.ports.flatMap((p) => {
+    const plan = Math.hypot(p.direction.x, p.direction.y);
+    return plan > 1e-6 ? [(Math.abs(p.direction.z) / plan) * 12] : [];
+  });
+  return pitches.length > 0 ? { ...base, pitchInPerFt: Math.round(Math.max(...pitches) * 1000) / 1000 } : base;
+}
+
 /** Project the authorized run and its fittings into detached script values. */
 export function readRunFittings(model: ModelState, run: RunSegment): IfcRunFittingsRead {
   const r = (n: number) => Math.round(n * 10) / 10;
@@ -44,7 +59,7 @@ export function readRunFittings(model: ModelState, run: RunSegment): IfcRunFitti
     if (!f || f.kind !== "run_fitting" || ("deleted" in f && f.deleted)) return [];
     const base = { elementId: f.id, fittingType: f.fittingType, tapDepthMm: measuredTapDepth(f), label: f.label, ifcGlobalId: globalIdOf(f), at: { x: r(f.position.x), y: r(f.position.y), z: r(f.position.z) }, on };
     const h = on === "branch" ? f.host : undefined;
-    if (!h || h.segmentId !== run.id) return on === "branch" ? [] : [base];
+    if (!h || h.segmentId !== run.id) return on === "branch" ? [] : [withPitch(base, f)];
     const face = h.dir ? "level" : h.face ?? (h.side > 0 ? "left" : "right");
     return [{ ...base, branch: { s: r(h.s), face, t: r(h.t ?? 0), ...(h.dir ? { dir: { x: h.dir.x, y: h.dir.y } } : {}) } }];
   };

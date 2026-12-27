@@ -29,6 +29,7 @@ import {
   type PlayLeftOut,
   type Revision,
   timedWork,
+  withInstallRecord,
   writeModelSettings,
 } from "@permitzip/bim-kernel";
 import { activePackSet, modelPackSet, modelStatePackSet, withPackSet, type PackSet } from "@permitzip/bim-kernel/packs";
@@ -1414,11 +1415,24 @@ export class SyncHub {
     }
   }
 
-  /** History returns whole records. Match the walk profile seen on join and live,
+  /** A late joiner may lack optional fields that every peer read at save time.
+   * Use the same projection for welcome, changes, before-images and history. */
+  private optionalFieldLowering(connectionId: string): ((el: BimElement) => BimElement) | null {
+    const peer = this.peers.get(connectionId);
+    const behind = !peerHas(peer, PROTOCOL_FEATURES.viewsWalkBehind);
+    const status = !peerHas(peer, PROTOCOL_FEATURES.constructionInstallStatus);
+    if (!behind && !status) return null;
+    return (el) => {
+      const view = behind ? lowerWalkBehindForOlderPeer(el) : el;
+      return status ? withInstallRecord(view, null) : view;
+    };
+  }
+
+  /** History returns whole records. Match the optional fields seen on join and live,
    * without changing the stored history or the commands used for replay. */
   private historyFor(connectionId: string, reply: ServerMessage): ServerMessage {
-    if (peerHas(this.peers.get(connectionId), PROTOCOL_FEATURES.viewsWalkBehind)) return reply;
-    const lower = lowerWalkBehindForOlderPeer;
+    const lower = this.optionalFieldLowering(connectionId);
+    if (!lower) return reply;
     const records = (elements: BranchBase["elements"]) => Object.fromEntries(
       Object.entries(elements).map(([id, el]) => [id, el && lower(el)]),
     );
@@ -1503,14 +1517,14 @@ export class SyncHub {
     const set = (this.modelId ? modelPackSet(this.modelId) : null) ?? activePackSet();
     const table = this.olderPeerTable(connectionId, set);
     const pipes = !peerHas(this.peers.get(connectionId), PIPES_ADDON_PRODUCTS_FEATURE);
-    const behind = !peerHas(this.peers.get(connectionId), PROTOCOL_FEATURES.viewsWalkBehind);
-    if (!table && !pipes && !behind) return null;
+    const optional = this.optionalFieldLowering(connectionId);
+    if (!table && !pipes && !optional) return null;
     return {
       set,
       lower: (el) => {
         const kinds = table ? lowerForOlderPeer(el, table) : el;
         const joints = pipes ? lowerPipeJointForOlderPeer(kinds) : kinds;
-        return behind ? lowerWalkBehindForOlderPeer(joints) : joints;
+        return optional ? optional(joints) : joints;
       },
     };
   }
