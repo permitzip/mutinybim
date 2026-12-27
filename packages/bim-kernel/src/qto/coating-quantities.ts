@@ -5,6 +5,7 @@
  * defaults, because they belong to a product and a surface nobody here has seen.
  */
 import { measure, type Kind, type Measure } from "@permitzip/bim-units";
+import { wholePackages } from "./whole-packages";
 
 export interface CoatingArea {
   /** Where it is, such as a room number. */
@@ -49,9 +50,6 @@ export interface CoatingQuantity extends CoatingVolumes {
   };
 }
 
-/** Totals closer than this to a whole number of containers are that number: unit conversion leaves such differences. */
-const SAME_COUNT = 1e-9;
-
 /** Array.isArray without its narrowing to any[]. */
 const isList = (value: unknown): boolean => Array.isArray(value);
 
@@ -82,9 +80,7 @@ function quantityOf(input: CoatingProduct): CoatingQuantity {
 
   const size = valueOf(input.containerVolume, "volume", `${name}: containerVolume`, 'a volume, like units.of("volume", 5, "L")', "positive");
   const required = total.requiredVolume.value;
-  const exact = required / size;
-  const nearest = Math.round(exact);
-  const count = nearest > 0 && Math.abs(exact - nearest) <= SAME_COUNT * exact ? nearest : Math.ceil(exact);
+  const count = wholePackages(required / size);
   if (!Number.isSafeInteger(count)) throw new RangeError(`${name}: that is too many containers to count.`);
   return {
     input, ...total, areas,

@@ -64,6 +64,8 @@ describe("whole containers", () => {
     expect(one({ containerVolume: L(2.2) }).containers?.count).toBe(10);
     expect(one({ containerVolume: L(1.1) }).containers?.count).toBe(20);
     expect(one({ containerVolume: measure("volume", 22 / 3.785411784, "gal") }).containers).toMatchObject({ count: 1, leftoverVolume: { value: expect.closeTo(0, 12) } });
+    // A real 0.25-container excess on a large order must not round down.
+    expect(one({ containerVolume: L(22 / 500000000.25) }).containers?.count).toBe(500000001);
     expect(one({ containerVolume: L(21.999) }).containers?.count).toBe(2);
     expect(one({ areas: [{ label: "spot", area: m2(1e-9) }], containerVolume: L(5) }).containers?.count).toBe(1);
   });
