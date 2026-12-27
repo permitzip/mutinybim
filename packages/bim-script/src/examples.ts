@@ -295,6 +295,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "foundation-anchors", title: "Footings that follow their columns and grid lines",
     builds: "Draws four grid lines, two columns at 1/A and 2/A found with building.gridIntersection, and three footings: F1 under C1 anchored to the column with an 18 in. eccentric offset, F3 anchored to the 2/B grid intersection, and a combined footing CF that supports both columns and is anchored free. Moves C1 and then grid B: F1 and F3 follow in the same edit, CF stays. Dimensions grid 1 to F1's centre and F1's own width on a foundation plan with refs, so the dimensions follow the footing. Reports each anchor's status, the footings recorded under each column and what follows C1. An anchor is placement; supports are a recorded relationship that moves nothing and derives no load.",
     topics: ["anchor", "building.anchor", "footing follows column", "footing at grid intersection", "grid intersection", "eccentric footing", "combined footing", "associative placement", "supports", "building.supports", "foundationsOf", "supportedBy", "anchoredTo", "anchorStatus", "gridIntersection", "associative dimension", "footing dimension", "edge_minx", "foundation plan", "detached", "imported column"] },
+  { name: "ring-grid", title: "Ring and radial grid lines of a round building",
+    builds: "Draws three concentric ring grid lines (a full circle, a nearly closed ring and a half ring, each a true arc) crossed by eight radial lines, stands a column where each radial crosses the middle ring (building.gridIntersection), anchors a footing to one crossing so it follows the ring, picks one of the two crossings of a diameter with `near`, and shows them on a structural plan. Reports each column's distance from the centre.",
+    topics: ["ring grid", "radial grid", "arc grid", "curved grid", "circular grid", "concentric grid", "round building", "rotunda", "grid", "building.grid", "building.gridIntersection", "grid intersection", "column at grid", "near", "sweepDeg"] },
   { name: "part-on-its-side", title: "A part on its side keeps its shape",
     builds: "Saves an L-shaped precast unit (an extrusion: a 600 mm foot and upstand, 150 mm thick, 2 m long), lays it on its side with mount: \"on_side\", and runs two 2 in. pipes along it: one in the L's open corner (inside its box, clear of it: no clash) and one through its foot (a hard clash). A part's extrusion on its side lies along its x, its outline the cross-section; 3D, sections, clash, mesh and IFC export keep that shape, not its box. An IFC prism lying level comes in the same way.",
     topics: ["on its side", "on_side", "mount", "lying", "lying prism", "laid flat", "extrusion", "cross-section", "part type", "equipment.place", "clash", "checks.clashes", "box", "bounding box", "IFC prism", "sleeper", "kerb", "timber"] },
@@ -338,6 +341,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "part-inventory", title: "Check scheduled parts and service ports", fixture: "showcase",
     builds: "Checks a lavatory, a water closet and an absent water-only outlet against a sample schedule on Showcase P-001. Reports quantity differences and missing connectors before routing.",
     topics: ["part inventory", "fixture inventory", "scheduled fixtures", "missing connectors", "service ports", "before routing"] },
+  { name: "services-in-wall", title: "What is inside a wall before cutting it",
+    builds: "An 8 in. wall with a pipe through it, a conduit and a receptacle on panel circuit LP-1-3 in it, and a duct 3 in. off its face. Plans a 12 in. opening and lists what it would cut, then reads the whole wall from one face with depths and circuits. Showcase G-950 reads the Level 1 wet wall the same way.",
+    topics: ["hidden services", "before cutting", "core drill", "wall opening", "what is inside the wall", "circuit", "panel", "depth from face", "servicesIn"] },
   { name: "fixture-count-review", title: "Fixture count review",
     builds: "One water closet and one lavatory against a synthetic fixture table for an occupant load of 20: the table needs two water closets, so one finding. The table and the load each carry their source.",
     topics: ["plumbing", "fixture count", "occupant load", "required fixtures"] },
@@ -700,6 +706,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Mount a reader on a native point component",
     builds: "Move a point component with its card reader using equipment.place and onPointComponent.",
     topics: ["onPointComponent", "point component", "hosted device", "card reader", "equipment.place", "move host"],
+  },
+  {
+    name: "track-supply",
+    title: "Supply two track heads through their rail",
+    builds: "Circuit one powered rail and report the 100 VA contributed by two mounted heads.",
+    topics: ["supply from host", "powered rail", "track lighting", "track head", "inherited circuit", "host supply", "supplyFromHost", "uncircuited"],
   },
   {
     name: "bollard-reader",
@@ -2471,8 +2483,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "staged-unit-run",
     title: "A rooftop unit run in whole compressor stages in EnergyPlus",
-    builds: "A meeting room and an office on one made-up two-stage rooftop unit with an economizer, subcooling and hot gas reheat. Compiles it to run the way its controls do (thermal.compileEpJson with stagedUnits): whole stages at each stage's airflow, minimum run and off times, free cooling first, and reheat called by the room's humidity, all from its operating model and published tables. Reports the settings used and where each is stated, queues that run and an ordinary one to compare, and places charts that fill in when a run is saved: minutes in each mode, room temperature and humidity.",
-    topics: ["staged run", "whole stages", "compressor stages", "short cycling", "minimum run time", "minimum off time", "part load", "hot gas reheat", "subcooling", "dehumidification", "economizer", "rooftop unit", "EnergyPlus", "stagedUnits", "stagedRunResult", "placeStagedRunChart", "M-616", "M-319"],
+    builds: "A meeting room, an office and a restroom on one made-up two-stage rooftop unit with an economizer, subcooling and hot gas reheat. The restroom has only an exhaust grille, so the simulation gives it no supply air and says so. Compiles it to run the way its controls do (thermal.compileEpJson with stagedUnits): whole stages at each stage's airflow, minimum run and off times, free cooling first, and reheat called by the room's humidity, all from its operating model and published tables. Reports the settings used and where each is stated, queues that run and an ordinary one to compare, and places charts that fill in when a run is saved: minutes in each mode, room temperature and humidity.",
+    topics: ["staged run", "whole stages", "compressor stages", "short cycling", "minimum run time", "minimum off time", "part load", "hot gas reheat", "subcooling", "dehumidification", "economizer", "rooftop unit", "EnergyPlus", "stagedUnits", "stagedRunResult", "placeStagedRunChart", "restroom", "exhaust only room", "transfer air", "M-616", "M-319"],
   },
   {
     name: "path-of-travel",

@@ -184,7 +184,7 @@ export type KindSolidShape =
    * `convex` (1.14.0, optional): the same body as convex pieces that fill it once, for clash and clearance checks. A mesh without them
    * has no exact body for those checks: a concave mesh's hull would fill its hollows (a double tee's troughs), so a check leaves it to the record's own box.
    */
-  | { readonly form: "mesh"; readonly positionsMm: readonly number[]; readonly indices: readonly number[]; readonly uvs?: readonly number[]; readonly materialId?: string; readonly convex?: readonly ConvexLoft[]; readonly category: ViewCategory; readonly role: KindSolidRole }
+  | { readonly form: "mesh"; readonly positionsMm: ArrayLike<number>; readonly indices: ArrayLike<number>; readonly uvs?: readonly number[]; readonly materialId?: string; readonly convex?: readonly ConvexLoft[]; readonly category: ViewCategory; readonly role: KindSolidRole }
   /** One or more circular-section 3D paths with optional corner fillets, in world millimetres. */
   | { readonly form: "swept_disk"; readonly paths: readonly SweptDiskPath[]; readonly radialSegments?: number; readonly category: ViewCategory; readonly role: KindSolidRole };
 
@@ -353,7 +353,7 @@ export type KindMoveObstacleFace = (el: BimElement, elements: Elements) =>
 const CALLBACK_FACES = [
   "symbol", "tagText", "pickShape", "planGraphics", "sectionGraphics", "solid",
   "displaySupplement", "moveObstacle", "surfaceQuery",
-  "ifcPredefinedType", "ifcAttributes",
+  "ifcPredefinedType", "ifcParameters", "ifcAttributes", "ifcAlignment",
 ] as const;
 
 type UncheckedFaces = { readonly [K in (typeof CALLBACK_FACES)[number] | "create"]?: unknown };
