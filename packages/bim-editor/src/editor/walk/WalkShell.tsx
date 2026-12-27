@@ -49,7 +49,7 @@ export function WalkShell({ walk, shown, units, link, invite, assistant, alone =
   }, [viewer, walking, shown, walk.me.id])
   return (
     <>
-      {walking && viewer && shown && <OnFoot viewer={viewer} walk={walk} units={units} hint={hint} />}
+      {walking && viewer && shown && <OnFoot viewer={viewer} walk={walk} hint={hint} />}
       {/* The keys take the height they need, more lines in a narrow window, and the panels end above them. */}
       <div className={cn('pointer-events-none absolute inset-x-0 bottom-3 top-12 z-30 flex flex-col', alone && 'max-[32rem]:top-32')} data-testid="walk-stack">
         {/* One column, so the meeting never lies over the game. In a short window the meeting shrinks and scrolls first. */}
@@ -58,6 +58,7 @@ export function WalkShell({ walk, shown, units, link, invite, assistant, alone =
           {walking && viewer && shown && <WalkStressPanel viewer={viewer} />}
           {meet.room && <MeetPanel meet={meet} room={meet.room} link={link} invite={invite} assistant={assistant} open={walk.panelOpen} onOpen={walk.openPanel} onClose={walk.closePanel} />}
         </div>
+        {walking && viewer && shown && <WalkInside viewer={viewer} units={units} />}
         {walking && viewer && shown && <Keys viewer={viewer} walk={walk} hint={hint} />}
       </div>
       {alone && viewer && (
@@ -74,7 +75,7 @@ export function WalkShell({ walk, shown, units, link, invite, assistant, alone =
   )
 }
 
-function OnFoot({ viewer, units, hint, walk: { me, view } }: Pick<Props, 'walk' | 'units'> & { readonly viewer: ModelViewer3D; readonly hint: WalkHint }) {
+function OnFoot({ viewer, hint, walk: { me, view } }: Pick<Props, 'walk'> & { readonly viewer: ModelViewer3D; readonly hint: WalkHint }) {
   useEffect(() => viewer.nameWalker?.(me), [viewer, me])
 
   // Moved by hand: it can change every frame.
@@ -118,7 +119,6 @@ function OnFoot({ viewer, units, hint, walk: { me, view } }: Pick<Props, 'walk' 
           )}
         </div>
       </div>
-      <WalkInside viewer={viewer} units={units} />
       {course && (
         <div
           className="pointer-events-none absolute left-3 top-3 z-20 flex max-w-[60%] items-center gap-2 rounded-lg border bg-background/95 px-3 py-2 text-sm text-foreground shadow-md"
