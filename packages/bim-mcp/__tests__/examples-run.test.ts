@@ -2171,6 +2171,14 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   }, 120_000);
 
+  it("equipment-air-clearance: a unit with one service zone is reported for its air, and its declared zones find the screen", async () => {
+    const { report } = await run("equipment-air-clearance");
+    const [before, after] = (report ?? []).map((r) => r.value as { findings: string[]; notChecked: unknown[] });
+    expect(before).toEqual({ findings: ["equipment-air-clearance-missing: AIR-1 declares no clearance at its outdoor air intake (front) or where its condenser air enters and leaves, so that space isn't checked"], notChecked: [] });
+    expect(after?.findings).toHaveLength(1);
+    expect(after?.findings[0]).toMatch(/^clearance-intrusion: .* into AIR-1's outdoor air hood \(3'-0" front\)$/);
+  }, 120_000);
+
   it("design-risk-report puts each clash and open question once in its room, else its level, and hatches the plan by density (#2282)", async () => {
     const { report, model } = await run("design-risk-report");
     const risk = report?.find((r) => r.label === "Where findings cluster")?.value as { totals: Record<string, number>; buckets: { roomNumber?: string; levelName: string; total: number; area: number | null; counts: Record<string, number>; density: Record<string, number> | null }[]; unlocated: { total: number } };

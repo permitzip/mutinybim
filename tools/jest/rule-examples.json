@@ -251,6 +251,9 @@
   "packages/bim-pack-mechanical/__tests__/energy-code.test.ts": [
     "energy-code-option-missing"
   ],
+  "packages/bim-pack-mechanical/__tests__/equipment-air-clearance-lint.test.ts": [
+    "equipment-air-clearance-missing"
+  ],
   "packages/bim-pack-mechanical/__tests__/m1-balance-rules.test.ts": [
     "building-pressure-off-target",
     "makeup-air-tempering-unknown",

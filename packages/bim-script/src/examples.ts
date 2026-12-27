@@ -2144,6 +2144,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["linked roof penetration", "linked slab crossing", "vertical duct", "mesh face", "riser", "IFC clash", "checks.clashReport"],
   },
   {
+    name: "equipment-air-clearance",
+    title: "Find rooftop equipment with no room kept for its air",
+    builds: "Places a rooftop unit with one service zone inside a closed screen 2 in. off its outdoor air hood. The clearance check has nothing to measure there, so `equipment-air-clearance-missing` names the faces with no zone. Adds `mechanical.airflow` zones to the type and checks again: now the screen is a `clearance-intrusion`.",
+    topics: ["equipment screen", "rooftop screen", "condenser clearance", "condensing unit", "outdoor air hood", "coil airflow", "service access", "serviceable equipment", "missing clearance", "mechanical.airflow", "clearance", "rooftop unit"],
+  },
+  {
     name: "clashes-near-ids",
     title: "Check clashes near new pipes",
     builds: "Draws a pipe across an existing one, a clear pipe 60 m away and an unrelated crossing between them. `checks.clashes({ ids })` at the default scope finds the crossing near the new pipes only.",
