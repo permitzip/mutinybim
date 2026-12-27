@@ -547,19 +547,22 @@ export function layoutPipingIsometric(roots: readonly DiagramNode[], pipes: read
       const to = (some: readonly Seg2D[]): number => some.reduce((d, s) => Math.min(d, segmentOutlineDistance(s.a, s.b, box)), Infinity);
       return to(others) < to(own) + CLEARLY_NEARER_MM;
     };
-    // A leader that starts where another pipe crosses would point at both.
+    // A leader starts at the pipe's middle. Where another pipe crosses there it would point at both, so the clearest places to start come first.
     const clearance = (p: Vec2): number => others.reduce((d, s) => Math.min(d, pointSegmentDistanceMm(p, s.a, s.b)), LEADER_CLEAR_MM);
-    const from = along.reduce((best, p) => (clearance(p) > clearance(best) + 0.01 ? p : best));
-    const sides = (dx: number, y: number): LabelSpot[] => [{ at: { x: from.x + dx, y }, from }, { at: { x: from.x - dx - printed, y }, from }];
-    const off = [6, 9, 12, 15, 18, 24].flatMap((d) => [from.y + d + h, from.y + h / 2, from.y - d].flatMap((y) => sides(d, y)));
+    const middle = along.slice(0, 1);
+    const starts = middle.every((p) => clearance(p) === LEADER_CLEAR_MM) ? middle : along.map((at) => ({ at, clear: clearance(at) })).sort((p, q) => q.clear - p.clear).map(({ at }) => at);
+    const sides = (dx: number, y: number, from: Vec2): LabelSpot[] => [{ at: { x: from.x + dx, y }, from }, { at: { x: from.x - dx - printed, y }, from }];
+    const off = starts.flatMap((start) => [6, 9, 12, 15, 18, 24].flatMap((d) => [start.y + d + h, start.y + h / 2, start.y - d].flatMap((y) => sides(d, y, start))));
     // If the diagonals all run under other labels, search the same 24 mm range on
     // shallower and steeper leaders. Try the closest first, only on a crowded sheet.
     function* between(): Generator<LabelSpot> {
       for (let reach = 6; reach <= 24; reach += 3) {
         for (let near = 3; near < reach; near += 3) {
           for (const [dx, dy] of [[near, reach], [reach, near]] as const) {
-            yield* sides(dx, from.y + dy + h);
-            yield* sides(dx, from.y - dy);
+            for (const start of starts) {
+              yield* sides(dx, start.y + dy + h, start);
+              yield* sides(dx, start.y - dy, start);
+            }
           }
         }
       }
