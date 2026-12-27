@@ -16147,7 +16147,7 @@ export default defineScript({
 
 ## Draw a wireway on an electrical one-line
 
-A CT cabinet feeds a native wire trough with separate leads to two disconnects. The live E-601 one-line follows the trough name and dimensions.
+A CT cabinet feeds a native wire trough. Model the shared feeder to the trough, then create separate feeders to two disconnects. The live E-601 one-line follows the trough name and dimensions.
 
 Run it: `npm run example -- wireway`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wireway.ts`](../../packages/bim-script/examples/wireway.ts).
 
