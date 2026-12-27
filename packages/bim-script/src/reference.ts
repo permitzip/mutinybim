@@ -608,10 +608,10 @@ const UPDATED_ENTRY_OVERRIDES: ReadonlyMap<string, KitEntry> = new Map<string, K
     "building.spaceBoundaries",
     {
       name: "building.spaceBoundaries",
-      summary: "Extracts deterministic 3D analytical space boundaries (walls, floors, roofs/ceilings, virtual air-walls / adiabatic overrides via `boundaryOverride` & `adjacency.kind === \"air_boundary\"`, Open-to-Below voids via `spaceRole === \"void_open_to_below\"` + `verticalVoidLinks` + `excludedVoidAreaM2` / `occupiedFloorAreaM2`, hosted window/door sub-surfaces, outward normals, net/gross areas, WWR, watertight closure, reflex corners, and shading overhangs) for one space or the whole model.",
+      summary: "Extracts deterministic 3D analytical space boundaries (walls, floors, roofs/ceilings, virtual air-walls / adiabatic overrides via `boundaryOverride` & `adjacency.kind === \"air_boundary\"`, Open-to-Below voids via `spaceRole === \"void_open_to_below\"` + `verticalVoidLinks` + `excludedVoidAreaM2` / `occupiedFloorAreaM2`, hosted window/door sub-surfaces, outward normals, net/gross areas, WWR, watertight closure, reflex corners, and shading overhangs) for one space or the whole model. `shadingSurfaces` holds the parts of roofs, slabs and canopies past the rooms, whatever else stands on the site; `shadingOmissions` lists the freestanding walls that are left out.",
       signature: "spaceBoundaries<T extends string | undefined = undefined>(ctx: ScriptContext, spaceId?: T): T extends string ? SpaceAnalyticalBoundaries : BuildingSpaceBoundariesReport",
       example: `import { defineScript, building } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: { levels: true, kinds: ["space", "wall", "slab", "opening"] },\n  parameters: {},\n  run(ctx) {\n    const bounds = building.spaceBoundaries(ctx);\n    ctx.report("Envelope totals", { totals: bounds.totals, verticalVoidLinks: bounds.verticalVoidLinks.length });\n  },\n});\n`,
-      topics: ["space", "boundaries", "3d surfaces", "envelope", "wwr", "window to wall ratio", "watertight", "convexity", "shading", "energyplus", "thermal", "air wall", "air_boundary", "adiabatic", "open to below", "void_open_to_below", "boundaryOverride"],
+      topics: ["space", "boundaries", "3d surfaces", "envelope", "wwr", "window to wall ratio", "watertight", "convexity", "shading", "canopy shade", "overhang", "energyplus", "thermal", "air wall", "air_boundary", "adiabatic", "open to below", "void_open_to_below", "boundaryOverride"],
     },
   ],
   [
@@ -8458,6 +8458,7 @@ export interface SpaceAnalyticalBoundaries {
 export interface BuildingSpaceBoundariesReport {
   readonly spaces: readonly SpaceAnalyticalBoundaries[];
   readonly shadingSurfaces: readonly AnalyticalSurface[];
+  readonly shadingOmissions: readonly { readonly elementId: string; readonly reason: "freestanding_wall" | "unreadable_height" }[];
   readonly verticalVoidLinks: readonly VerticalVoidLink[];
   readonly totals: {
     readonly spaceCount: number;

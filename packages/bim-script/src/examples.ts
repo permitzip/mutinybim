@@ -1642,6 +1642,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["EnergyPlus", "epJSON", "split room", "sub-rooms", "split_space", "thermal zone", "zone count", "splitRooms", "counted twice", "M-305"],
   },
   {
+    name: "canopy-shade-with-site-walls",
+    title: "Canopy shade in the energy model",
+    builds: "An office with a window under a 6 ft canopy, then a walled trash enclosure in the yard. Compiles epJSON before and after and checks the canopy shades the window the same both times, and that the warnings say the enclosure walls are left out. Showcase M-305 counts its own.",
+    topics: ["EnergyPlus", "epJSON", "canopy", "overhang", "shading", "Shading:Building:Detailed", "trash enclosure", "freestanding wall", "site wall", "shadingOmissions", "cooling load", "M-305"],
+  },
+  {
     name: "hvac-zone-map",
     title: "HVAC systems in epJSON",
     builds: "One apartment with a ducted split heat pump air handler serving two rooms, a PTAC with electric heat and a heat-pump VPAK, each type carrying its ratings (PartBuilder.hvacRatings). Compiles epJSON with hvacMode auto and checks the split is one AirLoopHVAC with one UnitarySystem and a terminal per room, the PTAC is a PackagedTerminalAirConditioner and the VPAK a PackagedTerminalHeatPump, and reports what is hard-sized from product data or autosized. A room temperature sensor linked with controls.link picks the split's control zone; a thermostat that runs a radiant panel doesn't.",

@@ -2730,11 +2730,6 @@
       "count": 2
     }
   },
-  "packages/bim-pack-thermal/src/solver/analytical-design-day.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 2
-    }
-  },
   "packages/bim-pack-thermal/src/solver/ideal-loads-eso.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 11
