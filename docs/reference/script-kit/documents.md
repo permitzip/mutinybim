@@ -5869,7 +5869,7 @@ export default defineScript({
 
 ## documents.coordinationTrace
 
-Trace every drawing sheet, RFI/question, submittal, divergence, and Storybook determination linked to `elementIds`, and the findings about them (#2261): each with its standing on this copy (`open`, `accepted_known`, `waived`, `deferred_to_stage`, `override`, `earlier_version`, `lapsed`), who decided, when and why, a `retracted` field when the decision was taken back, and the questions and determinations it links to (as `checks.findingLedger` gives them). Decisions on clashes are listed always; `{ clashes: true }` also runs the clash check near the elements so open clashes join. On a partial read the findings are empty and `findingsNotRead` says why.
+Trace every drawing sheet, RFI/question, submittal, divergence, and Storybook determination linked to `elementIds`, and the findings about them (#2261): each with its standing on this copy (`open`, `accepted_known`, `waived`, `deferred_to_stage`, `override`, `earlier_version`, `lapsed`), who decided, when and why, a `retracted` field when the decision was taken back, and the questions and determinations it links to (as `checks.findingLedger` gives them). Decisions on clashes are listed always; `{ clashes: true }` also runs the clash check near the elements so open clashes join. On a partial read the findings are empty and `findingsNotRead` says why. With linked reads, clashes sharing a finding ID across files appear on one row. Its `linkedOccurrences` lists each message and its model and GlobalId.
 
 ```ts
 coordinationTrace(ctx: ScriptContext, elementIds: readonly string[], options?: CoordinationTraceOptions): CoordinationTraceWithFindings
