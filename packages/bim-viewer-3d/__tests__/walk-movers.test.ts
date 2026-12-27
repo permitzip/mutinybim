@@ -5,13 +5,16 @@
  */
 import * as THREE from "three";
 import { asElementId, DEFAULT_SETTINGS, executeCommand, UsableIndex, withUpgradePolicy, type ModelState, type Usable, type UseEvent } from "@permitzip/bim-kernel";
+import { bindModelPacks, unbindModelPacks } from "@permitzip/bim-kernel/packs";
 import { PackSet, runPackConformance, withPackSet } from "@permitzip/bim-pack";
 import { ARCHITECTURE_PACK } from "@permitzip/bim-pack-architecture";
 import { contribute, declaredPoint, definePack, PACK_CONTRACT_VERSION, USABLE_SOURCE_POINT } from "@permitzip/bim-pack/runtime";
 import { WALK_MOVER_POINT, walkMoverRowProblems, type WalkMover } from "@permitzip/bim-viewer-3d/walk-mover-point";
 import { DEFAULT_ELEVATIONS, elementSolids, type Solid } from "../src/native-geometry";
+import { ModelViewer3D } from "../src/viewer";
 import { WalkPlay } from "../src/walk-play";
 import { walkMover } from "../src/walk-movers";
+import { WalkEffects } from "../src/walk-effects";
 import { WalkUse, walkTargets } from "../src/walk-use";
 
 const heights: number[] = [];
@@ -33,9 +36,9 @@ const wall = (patch: Partial<Usable>): Usable => ({
   id: "wall", name: "Wall", trigger: "use", seconds: 0.2, aim: { missMm: 900 }, mover: "hoist.lift", how: { riseMm: 3000 },
   states: [{ name: "Down", action: "Lower", values: { up: 0 } }, { name: "Up", action: "Raise", values: { up: 1 } }], ...patch,
 });
-const outside = (patch: Partial<Usable> = {}, mover: WalkMover = hoist) => definePack(
+const outside = (patch: Partial<Usable> = {}, mover: WalkMover = hoist, point = WALK_MOVER_POINT) => definePack(
   { id: "hoist", name: "Hoists (test)", version: "1.0.0", kernel: `^${PACK_CONTRACT_VERSION}` },
-  [contribute(USABLE_SOURCE_POINT, [{ id: "hoist.walls", label: "Walls that lift", kinds: ["wall"], ofElement: () => [wall(patch)] }]), contribute(WALK_MOVER_POINT, [mover])],
+  [contribute(USABLE_SOURCE_POINT, [{ id: "hoist.walls", label: "Walls that lift", kinds: ["wall"], ofElement: () => [wall(patch)] }]), contribute(point, [mover])],
 );
 
 const model = (() => {
@@ -129,6 +132,30 @@ it("uses and moves something only an outside add-on knows about, and another wal
   });
 });
 
+it("puts the walker's hand on what the mover says, and tells it how long until it goes", () => {
+  const leads: number[] = [];
+  const frame = new THREE.Object3D();
+  const grip = { kind: "bar", at: new THREE.Vector3(0, 1, -1), out: new THREE.Vector3(0, 0, 1), along: new THREE.Vector3(1, 0, 0), radius: 0.02 } as const;
+  const barred: WalkMover = { ...hoist, start: () => ({ step(_fraction, _values, lead) { leads.push(lead); }, hold: (_eye, seconds) => ({ grip, frame, seconds }), dispose: disposed }) };
+  withPackSet(PackSet.create([ARCHITECTURE_PACK, outside({ delaySeconds: 0.2 }, barred)]), () => {
+    const a = walker();
+    const take = jest.spyOn(a.use.hands, "take");
+    try {
+      a.tick(0.1);
+      press();
+      expect(take).toHaveBeenCalledWith(expect.objectContaining({ grip, frame }), expect.anything());
+      expect(take.mock.calls[0]?.[0].seconds).toBeGreaterThan(0.4);
+      a.tick(1);
+      // It is drawn through its wait too, so something can turn before the rest moves.
+      expect(leads[0]).toBeCloseTo(0.25);
+      expect(leads).toContain(1);
+      expect([...leads].sort((x, y) => x - y)).toEqual(leads);
+    } finally {
+      a.use.dispose();
+    }
+  });
+});
+
 it.each<[string, Partial<Usable>, WalkMover, RegExp]>([
   ["a mover nobody has", { mover: "hoist.gone" }, hoist, /nothing here draws "hoist\.gone"/],
   ["a description it can't read", { how: { riseMm: "tall" } }, hoist, /needs riseMm/],
@@ -154,8 +181,25 @@ it.each<[string, Partial<Usable>, WalkMover, RegExp]>([
   });
 });
 
+it("refuses a mover written for version 1 of the point, says which versions, and leaves the thing standing", () => {
+  const v1 = { ...WALK_MOVER_POINT, version: 1 };
+  const other = definePack({ id: "lifts", name: "Lifts (test)", version: "1.0.0", kernel: `^${PACK_CONTRACT_VERSION}` }, [contribute(WALK_MOVER_POINT, [{ ...hoist, id: "lifts.up" }])]);
+  expect(() => PackSet.create([outside({}, hoist, v1), other])).toThrow(/different versions of How things move in a walk \(v1, v2\)/);
+  withPackSet(PackSet.create([ARCHITECTURE_PACK, outside({ how: { riseMm: 3000, case: "v1" } }, hoist, v1)]), () => {
+    const a = walker();
+    try {
+      a.tick(0.1);
+      expect(a.hints.at(-1)).toMatch(/W-1 can't move here: .*v1; this release reads v2/);
+      press();
+      expect(a.opened).not.toHaveBeenCalled();
+    } finally {
+      a.use.dispose();
+    }
+  });
+});
+
 it("clamps a level someone else sends to this thing's own limits, and ignores a value that isn't one", () => {
-  const readout: WalkMover = { id: "hoist.lift", label: "Dial", readout: () => ({ show() {}, aim: () => 1, button: () => new THREE.Vector3(), hide() {}, dispose() {} }) };
+  const readout: WalkMover = { id: "hoist.lift", label: "Dial", readout: () => ({ show() {}, aim: () => 1, press: (_delta, seconds) => ({ grip: { kind: "press", at: new THREE.Vector3(), out: new THREE.Vector3(0, 0, 1), along: new THREE.Vector3(1, 0, 0), radius: 0.01 }, frame: new THREE.Object3D(), seconds }), hide() {}, dispose() {} }) };
   withPackSet(PackSet.create([ARCHITECTURE_PACK, outside({ states: undefined, how: undefined, level: { param: "set", min: 60, max: 85, step: 1, start: 72 } }, readout)]), () => {
     const a = walker();
     try {
@@ -167,4 +211,54 @@ it("clamps a level someone else sends to this thing's own limits, and ignores a 
       a.use.dispose();
     }
   });
+});
+
+/** The parts of the real viewer a walk's targets come from, with nothing drawn on a screen. */
+function viewerOf(state: ModelState) {
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(60, 1.6, 0.01, 100);
+  camera.position.y = 1.4;
+  camera.updateMatrixWorld();
+  const hints: string[] = [];
+  const use = new WalkUse(scene, camera, document.createElement("canvas"), () => true, (hint) => hints.push(hint));
+  const el = state.elements[asElementId("w")];
+  if (!el) throw new Error("no wall");
+  const noop = () => undefined;
+  const viewer = Object.assign(Object.create(ModelViewer3D.prototype) as { refreshWalkTargets(): void; usablesNow(): UsableIndex }, {
+    pace: { changed: noop }, lastAuthored: { accepted: state, view: state }, usables: new UsableIndex(), walkUse: use, scene, walkDoorColliders: new THREE.Group(),
+    solidsById: new Map([["w", elementSolids(el, DEFAULT_ELEVATIONS, state)]]), nativeEntriesByElement: new Map([["w", [{ object: new THREE.Object3D() }]]]), instanceSlotsByElement: new Map(),
+    walkEffects: new WalkEffects({ changed: noop, linked: noop, near: () => [], nameOf: String }), walkPlay: { connect: noop, linksChanged: noop },
+    hidePartForPreview: () => [noop], material: () => new THREE.MeshBasicMaterial(), invalidateShadows: noop,
+    gameWalk: { colliderBuild: () => 0, setDoorMovers: noop, invalidateColliders: noop },
+  });
+  viewer.refreshWalkTargets();
+  return { viewer, use, hints, tick: (seconds: number) => { for (let left = seconds; left > 0; left -= 0.05) use.step(0.05); } };
+}
+
+it("uses the add-ons of the model being walked, and no others", () => {
+  bindModelPacks("movers", PackSet.create([ARCHITECTURE_PACK, outside()]));
+  try {
+    const here = viewerOf(model);
+    here.tick(0.1);
+    expect(here.hints.at(-1)).toBe("Raise · Wall");
+    press();
+    here.tick(1);
+    expect(heights.at(-1)).toBeCloseTo(3);
+    here.use.dispose();
+    heights.length = 0;
+
+    const elsewhere = viewerOf({ ...model, modelId: "movers-without" });
+    elsewhere.tick(0.1);
+    press();
+    elsewhere.tick(1);
+    expect([elsewhere.hints, heights]).toEqual([[], []]);
+    elsewhere.use.dispose();
+
+    // Switched off for this model, with nothing in it edited.
+    expect(here.viewer.usablesNow().usesOf("w")).toHaveLength(1);
+    bindModelPacks("movers", PackSet.create([ARCHITECTURE_PACK]));
+    expect(here.viewer.usablesNow().usesOf("w")).toEqual([]);
+  } finally {
+    unbindModelPacks("movers");
+  }
 });

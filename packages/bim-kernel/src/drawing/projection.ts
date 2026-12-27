@@ -1,5 +1,6 @@
 import { p3 } from "../routing/geometry";
 import type { RunPoint } from "../routing/types";
+import { seenCut } from "../section-cut";
 import type { Vec2 } from "../types";
 import { evenOddStrips, meshCutLoops, vertex, worldTriNormal, type WorldMesh } from "./mesh-projection";
 import { pieceEdgeStretches } from "./piece-seams";
@@ -45,12 +46,13 @@ export function planProjector(ceiling: boolean, cutZMm?: number): Projector {
   return { toViewer: p3(0, 0, k), nearMin: -Infinity, nearMax: cutZMm === undefined ? Infinity : k * cutZMm, project: (p) => ({ u: p.x, v: p.y, near: k * p.z }) };
 }
 
-/** Section frame: u along the cut from its start, v elevation, near = minus the distance beyond the cut plane. */
-export function sectionProjector(start: Vec2, end: Vec2, direction: 1 | -1, depthMm: number): Projector {
+/** Section frame: u along the cut from the end at the viewer's left (`seenCut`), v elevation, near = minus the distance beyond the cut plane. */
+export function sectionProjector(from: Vec2, to: Vec2, direction: 1 | -1, depthMm: number): Projector {
+  const { start, end } = seenCut({ start: from, end: to, direction, depthMm });
   const len = Math.hypot(end.x - start.x, end.y - start.y) || 1;
   const ax = { x: (end.x - start.x) / len, y: (end.y - start.y) / len };
-  // perp(axis) = (-y, x); the section looks along direction * perp.
-  const look = { x: -ax.y * direction, y: ax.x * direction };
+  // The section looks along perp(axis) = (-y, x).
+  const look = { x: -ax.y, y: ax.x };
   return {
     toViewer: p3(-look.x, -look.y, 0),
     nearMin: -depthMm,
@@ -726,6 +728,28 @@ export class FaceIndex {
       for (let k = from; k < from + (nodes[at + 6] as number); k++) {
         const f = this.faces[this.slots[k] as number] as Face;
         if (f.maxU < minU || f.minU > maxU || f.maxV < minV || f.minV > maxV || passes(f.minU, f.minV, f.maxU, f.maxV)) continue;
+        if (visit(f)) return;
+      }
+    }
+  }
+
+  /** Calls `visit` with each face whose box overlaps `box` and that comes nearer than `behind`. Stops when `visit` returns true. */
+  over(box: Pick<Face, "minU" | "minV" | "maxU" | "maxV">, behind: number, visit: (f: Face) => boolean): void {
+    if (this.faces.length === 0) return;
+    const nodes = this.nodes ?? this.build();
+    const stack = [0];
+    while (stack.length > 0) {
+      const at = (stack.pop() as number) * NODE;
+      if ((nodes[at + 4] as number) <= behind || (nodes[at + 2] as number) <= box.minU || (nodes[at] as number) >= box.maxU || (nodes[at + 3] as number) <= box.minV || (nodes[at + 1] as number) >= box.maxV) continue;
+      const child = nodes[at + 5] as number;
+      if (child >= 0) {
+        stack.push(child, child + 1);
+        continue;
+      }
+      const from = -child - 1;
+      for (let k = from; k < from + (nodes[at + 6] as number); k++) {
+        const f = this.faces[this.slots[k] as number] as Face;
+        if (f.maxU <= box.minU || f.minU >= box.maxU || f.maxV <= box.minV || f.minV >= box.maxV) continue;
         if (visit(f)) return;
       }
     }
