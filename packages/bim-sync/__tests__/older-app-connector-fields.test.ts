@@ -3,16 +3,18 @@
  *
  * An older app or script server saves a part type as a whole, after its own
  * command schema has dropped the connector fields it doesn't know. Such a save
- * must not take a connector's role, end type or open-as-designed mark off the
- * stored type. Fails before: the save was committed and the value was gone.
+ * must not take a connector's role, end type, open-as-designed mark or values
+ * off the stored type. Fails before: the save was committed and the value was gone.
  */
 import {
   CONNECTOR_END_TYPES_FEATURE,
   CONNECTOR_ROLE_FEATURE,
   PARTS_CONNECTOR_DISPOSITIONS_FEATURE,
+  PARTS_CONNECTOR_VALUES_FEATURE,
   connectorSchema,
   exampleFloorDrain,
   partTypeDefinitionSchema,
+  type PartConnector,
   type PartTypeDefinition,
 } from "@permitzip/bim-kernel";
 import { z } from "zod";
@@ -22,11 +24,12 @@ import { avery, settle } from "./support/b8-branch-host";
 
 const TYPE_ID = "floor-drain";
 const plain = exampleFloorDrain();
-const RICH = { role: "passthrough", endType: "mechanical.flanged", openAsDesigned: true } as const;
+const RICH = { role: "passthrough", endType: "mechanical.flanged", openAsDesigned: true, values: { "plumb.bowl_length": 533, "param.air_gap": 25 } } as const;
+const ALL_FIELDS = ["role", "endType", "openAsDesigned", "values"] as const;
 type Field = keyof typeof RICH;
 
 /** The floor drain with `fields` set on its first connector. */
-function drainWith(fields: Partial<typeof RICH>): PartTypeDefinition {
+function drainWith(fields: Partial<Pick<PartConnector, Field>>): PartTypeDefinition {
   return { ...plain, connectors: plain.connectors.map((c, i) => (i === 0 ? { ...c, ...fields } : c)) };
 }
 
@@ -37,6 +40,7 @@ function olderSchema(fields: readonly Field[]) {
       ...(fields.includes("role") ? { role: true as const } : {}),
       ...(fields.includes("endType") ? { endType: true as const } : {}),
       ...(fields.includes("openAsDesigned") ? { openAsDesigned: true as const } : {}),
+      ...(fields.includes("values") ? { values: true as const } : {}),
     })),
   });
 }
@@ -96,6 +100,7 @@ describe("an older app's save of a whole part type", () => {
     { field: "role", feature: CONNECTOR_ROLE_FEATURE, words: "role (passthrough)" },
     { field: "endType", feature: CONNECTOR_END_TYPES_FEATURE, words: "end type (mechanical.flanged)" },
     { field: "openAsDesigned", feature: PARTS_CONNECTOR_DISPOSITIONS_FEATURE, words: "open-as-designed mark" },
+    { field: "values", feature: PARTS_CONNECTOR_VALUES_FEATURE, words: "values (plumb.bowl_length, param.air_gap)" },
   ] as const)("can't drop a connector's $field: the save is refused and names it", async ({ field, feature, words }) => {
     const stored = drainWith({ [field]: RICH[field] });
     const app = await open(stored, [feature]);
@@ -108,14 +113,28 @@ describe("an older app's save of a whole part type", () => {
     app.leave();
   });
 
-  it("names every value it would lose, in one message", async () => {
-    const app = await open(drainWith(RICH), [CONNECTOR_ROLE_FEATURE, CONNECTOR_END_TYPES_FEATURE, PARTS_CONNECTOR_DISPOSITIONS_FEATURE]);
-    const outcome = await app.save((definition) => olderSchema(["role", "endType", "openAsDesigned"]).parse(renamed(definition)));
-    expect(outcome.status === "rejected" && outcome.error.message).toContain(`${label}: role (passthrough), end type (mechanical.flanged), open-as-designed mark`);
+  const all = [CONNECTOR_ROLE_FEATURE, CONNECTOR_END_TYPES_FEATURE, PARTS_CONNECTOR_DISPOSITIONS_FEATURE, PARTS_CONNECTOR_VALUES_FEATURE];
+
+  it("names every setting it would lose, in one message", async () => {
+    const app = await open(drainWith(RICH), all);
+    const outcome = await app.save((definition) => olderSchema(ALL_FIELDS).parse(renamed(definition)));
+    expect(outcome.status === "rejected" && outcome.error.message).toContain(`${label}: role (passthrough), end type (mechanical.flanged), open-as-designed mark, values (plumb.bowl_length, param.air_gap)`);
     app.leave();
   });
 
-  const all = [CONNECTOR_ROLE_FEATURE, CONNECTOR_END_TYPES_FEATURE, PARTS_CONNECTOR_DISPOSITIONS_FEATURE];
+  it("names the first four of a connector's values and counts the rest", async () => {
+    const values = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`param.size_${i + 1}`, i]));
+    const app = await open(drainWith({ values }), [PARTS_CONNECTOR_VALUES_FEATURE]);
+    const outcome = await app.save((definition) => olderSchema(["values"]).parse(renamed(definition)));
+    expect(outcome.status === "rejected" && outcome.error.message).toContain(`${label}: values (param.size_1, param.size_2, param.size_3, param.size_4 and 36 more). Nothing`);
+    app.leave();
+  });
+
+  it("goes through when the stored values are an empty list", async () => {
+    const app = await open(drainWith({ values: {} }), [PARTS_CONNECTOR_VALUES_FEATURE]);
+    expect(await app.save((definition) => olderSchema(["values"]).parse(renamed(definition)))).toMatchObject({ status: "committed" });
+    app.leave();
+  });
 
   it("goes through when it sends the values back as they were", async () => {
     const app = await open(drainWith(RICH), all);
@@ -126,7 +145,7 @@ describe("an older app's save of a whole part type", () => {
 
   it("goes through on a type that has none of these values, and can still be undone", async () => {
     const app = await open(plain, all);
-    expect(await app.save((definition) => olderSchema(["role", "endType", "openAsDesigned"]).parse(renamed(definition)))).toMatchObject({ status: "committed" });
+    expect(await app.save((definition) => olderSchema(ALL_FIELDS).parse(renamed(definition)))).toMatchObject({ status: "committed" });
     expect((await app.type()).description).toBe("Renamed");
     expect(await app.undo()).toMatchObject({ status: "committed" });
     expect(await app.type()).toEqual(plain);
@@ -135,7 +154,7 @@ describe("an older app's save of a whole part type", () => {
 
   it("goes through when the person removes the connector itself", async () => {
     const app = await open(drainWith(RICH), all);
-    const without = (definition: PartTypeDefinition) => olderSchema(["role", "endType", "openAsDesigned"]).parse({ ...definition, connectors: definition.connectors.slice(1) });
+    const without = (definition: PartTypeDefinition) => olderSchema(ALL_FIELDS).parse({ ...definition, connectors: definition.connectors.slice(1) });
     expect(await app.save(without)).toMatchObject({ status: "committed" });
     app.leave();
   });

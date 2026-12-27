@@ -200,6 +200,15 @@ export function memberPortRefusal(
 
 /** Connectors named in full by one refusal; the rest are counted. */
 const LOST_CONNECTORS_NAMED = 6;
+/** Connector values named for one connector; it can hold 40. */
+const LOST_VALUES_NAMED = 4;
+
+/** `values (plumb.bowl_length, param.air_gap)`, with the rest counted. */
+function lostValuesText(values: NonNullable<PartConnector["values"]>): string {
+  const keys = Object.keys(values);
+  const more = keys.length - LOST_VALUES_NAMED;
+  return `values (${keys.slice(0, LOST_VALUES_NAMED).join(", ")}${more > 0 ? ` and ${more} more` : ""})`;
+}
 
 /**
  * What this save would take off the stored connectors without anyone asking. An app or script server from before a
@@ -210,7 +219,8 @@ function lostConnectorValues(next: readonly PartConnector[], before: ReadonlyMap
   const readsRole = peerReads(CONNECTOR_ROLE_FEATURE);
   const readsEndType = peerReads(CONNECTOR_END_TYPES_FEATURE);
   const readsOpen = peerReads(PARTS_CONNECTOR_DISPOSITIONS_FEATURE);
-  if (readsRole && readsEndType && readsOpen) return null;
+  const readsValues = peerReads(PARTS_CONNECTOR_VALUES_FEATURE);
+  if (readsRole && readsEndType && readsOpen && readsValues) return null;
   const lost = next.flatMap((c) => {
     const was = before.get(c.id);
     if (!was) return [];
@@ -218,6 +228,7 @@ function lostConnectorValues(next: readonly PartConnector[], before: ReadonlyMap
       ...(!readsRole && was.role !== undefined && c.role === undefined ? [`role (${was.role})`] : []),
       ...(!readsEndType && was.endType !== undefined && c.endType === undefined ? [`end type (${was.endType})`] : []),
       ...(!readsOpen && was.openAsDesigned === true && c.openAsDesigned === undefined ? ["open-as-designed mark"] : []),
+      ...(!readsValues && was.values !== undefined && Object.keys(was.values).length > 0 && c.values === undefined ? [lostValuesText(was.values)] : []),
     ];
     return values.length > 0 ? [`${was.label}: ${values.join(", ")}`] : [];
   });
@@ -226,7 +237,7 @@ function lostConnectorValues(next: readonly PartConnector[], before: ReadonlyMap
   return lost.slice(0, LOST_CONNECTORS_NAMED).join("; ") + (more > 0 ? `; and ${more} more connector${more === 1 ? "" : "s"}` : "");
 }
 
-/** A part type's connectors this command added or changed: their domain must be drawable, and new `values` / `endType` / `role` / `openAsDesigned` need the peer to read them, and so does leaving out a stored `endType`, `role` or `openAsDesigned`. Shipped starter/showcase types downgrade cleanly for older peers, matching `linkForPeer`. */
+/** A part type's connectors this command added or changed: their domain must be drawable, and new `values` / `endType` / `role` / `openAsDesigned` need the peer to read them, and so does leaving out a stored one. Shipped starter/showcase types downgrade cleanly for older peers, matching `linkForPeer`. */
 function checkConnectors(working: Record<string, BimElement>, next: Extract<BimElement, { kind: "part_type" }>, prior: BimElement | undefined): void {
   const before = new Map<string, PartConnector>(prior?.kind === "part_type" ? prior.definition.connectors.map((c) => [c.id, c]) : []);
   // The kernel's own connector domains draw whichever add-ons are on; a row may add a domain of its own.
