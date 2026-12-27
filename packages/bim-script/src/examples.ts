@@ -445,6 +445,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "type-change-impact", title: "What a part type change reaches",
     builds: "Two unit heaters share a type whose airflow drives their discharge flow. Before the type's airflow is raised, it lists both heaters and what each would read differently.",
     topics: ["part type", "type parameter", "instance impact", "shared type", "every instance", "typeChangeImpact", "airflow", "unit heater"] },
+  { name: "eave-drain", title: "Gutter and downpipe on one roof eave",
+    builds: "Places a rectangular gutter on a selected shed roof edge and connects its round outlet to a named storm inlet with a vertical gravity downpipe.",
+    topics: ["roof drainage", "eave", "gutter", "downpipe", "downspout", "storm inlet", "rain gutter", "plumbing.drainEave"] },
   { name: "folding-door-mechanism", title: "Folding door mechanism", builds: "Two rigid leaves with a driven jamb pivot and a fold hinge solved by a head track.", topics: ["folding door", "rigid bodies", "joints", "closures"] },
   { name: "folding-door-positions", title: "Folding door positions and travel", builds: "A folding door with flat and folded positions and a travel sweep; places it and sets it to Folded.", topics: ["folding door", "position", "travel", "sweep"] },
   { name: "playable-parts", title: "Parts to use while walking", builds: "A trampoline that throws you 2.4 m up, a panelboard whose door opens and whose six breakers switch, a push button and a lever that open a lift gate, and a pole to climb. Walk up to one in 3D and press E.", topics: ["interactive parts", "interaction", "game", "walk", "play", "trampoline", "panelboard", "breaker", "switch", "button", "gate", "lever", "grip", "hand", "signal", "bounce", "joints"] },
@@ -831,6 +834,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["xlsx", "excel", "gantt", "schedule", "construction", "cell evidence", "planned bands"],
   },
   {
+    name: "conduit-route-suggestions",
+    title: "Conduit routes round a column, suggested and measured",
+    builds: "Draws a 24 in. column in the way of a straight 1 in. EMT run and asks routes.suggestConduit for level routes that stay 3 in. clear. Reports each route's length, bends and total bend angle, and why the straight one fails. Draws no conduit until a person gives the number of the route to draw.",
+    topics: ["conduit", "raceway", "emt", "route suggestions", "autoroute", "obstacle", "detour", "column", "clearance", "clash avoidance", "bends", "routes.suggestConduit", "E-207"],
+  },
+  {
     name: "duct-bank",
     title: "Duct bank and conduit",
     builds: "A 2 x 3 duct bank of 4 in. PVC buried 3 ft below grade, bending at each way's minimum radius from the add-on's conduit table, with a 90° stub-up into the building. Inside, a 3/4 in. EMT run with one-shot bends and a 30° kick. A site power plan on sheet E-105.",
@@ -1062,6 +1071,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Which branches have a pending merge",
     builds: "Lists visible branches, pending proposals and partial merges. An approved proposal can still be open. Check Merges in the editor for decisions. Changes nothing.",
     topics: ["branch", "branches", "merge proposal", "awaiting approval", "pending merge", "did it merge", "lost branch", "branch status", "merged branch", "closed branch", "hosted branch"],
+  },
+  {
+    name: "ordered-variants",
+    title: "Verify saved variants in tender order",
+    builds: "Checks the selected sequence of saved copies against the declared order and named heads. Replace the sample pins with your saved versions. Returns only a review report.",
+    topics: ["ordered variants", "saved options", "tender deductions", "branch", "verified prefix", "G-975"],
   },
   {
     name: "branch-messages",

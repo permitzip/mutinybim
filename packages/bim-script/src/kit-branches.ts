@@ -3,7 +3,7 @@ import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import type { ScriptBranchMergeIntoResolution, ScriptBranchRebaseResolution } from "./output";
 import { isReadonlyArray, branchApprovalsOf, hasMergeResolutionValue, mergeIncludeIdsSchema, mergeIntoResolutionsInputSchema, MAX_MERGE_RESOLUTIONS, undoneRevisions, type BranchApprovals } from "@permitzip/bim-kernel";
 import type { SliceBranchQuestions } from "./branch-questions";
-import type { ScriptUndoHistory, SliceBranchInfo } from "./slice";
+import type { ScriptUndoHistory, SliceBranchInfo, SliceVariantReview } from "./slice";
 import { ScriptBuildError, onWorkingIfAny, recordBranchAction, workingSlice } from "./working";
 
 /**
@@ -199,6 +199,13 @@ export const branches = {
   list(ctx: ScriptContext): readonly SliceBranchInfo[] {
     const known = workingSlice(ctx, "branches.list")?.branches;
     return known ? [...known] : [];
+  },
+
+  /** Check the declared selection only. Never open another model from the sandbox. */
+  orderedVariants(ctx: ScriptContext): SliceVariantReview {
+    const slice = workingSlice(ctx, "branches.orderedVariants");
+    if (!slice?.reads.orderedVariants) throw new ScriptBuildError("branches.orderedVariants: declare the base, order and selected ids in reads.orderedVariants.");
+    return slice.orderedVariants ?? { state: "not_reviewed", reason: "unavailable" };
   },
 
   /**
