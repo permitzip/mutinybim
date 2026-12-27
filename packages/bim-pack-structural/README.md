@@ -421,9 +421,16 @@ and criteria records.
 - Where other beams fill the gap, the column carries the end through them. A
   rafter on a stud wall's double top plate comes down on the stud under it. A
   sloped rafter need only meet the plate somewhere across its width. The stud
-  must still be under the end in plan: an end on a plate between two studs is
-  not shared between them, and is reported in `unsupportedBeamEnds`. The bearing
-  checks accept that position when both studs carry the plate.
+  must still be under the end in plan, within its own size and 50 mm. It then
+  takes the whole reaction.
+- An end on a wood plate with no single stud under it is shared between the
+  nearest stud on each side by distance, with the plate as a simple span: 4 in.
+  from one stud and 8 in. from the other gives them two thirds and one third.
+  `startSupport` or `endSupport` is then `{ kind: "plate", id, columns }`, whose
+  shares add up to 1. Both studs must carry the plate, be within 4 ft of the end
+  and stand together with it. If different phases or separation groups have
+  different pairs, nothing is shared and `problems` says so. The plate's bending
+  and strength are not checked: check that it can carry the load to the studs.
 - Every member on the way down must stand on the next: up to 3 mm apart counts
   as touching, because stored sizes are rounded. A wider gap, such as a missing
   plate, ends the path. Each must also be one structure with the beam and the
