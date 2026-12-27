@@ -246,7 +246,11 @@ export interface InsertDisconnectSpec {
   readonly sourceId?: string;
   /** Optional breaker positions on `sourceId` when creating a new upstream link. */
   readonly positions?: readonly number[];
-  /** Downstream circuit rating in amps (defaults to existing circuit rating or 30 A). The switch must also cover any retained upstream breaker. */
+  /**
+   * Amps the switch must carry (defaults to the existing circuit's rating or 30 A). An existing
+   * circuit keeps its own breaker rating, and the switch covers that too. With `sourceId` and no
+   * circuit yet, this is also the new circuit's breaker.
+   */
   readonly ratingA?: number;
   /** Optional downstream link ID (defaults to `ckt-<disconnectId>-to-<equipmentId>`). */
   readonly downstreamLinkId?: string;
@@ -258,6 +262,8 @@ export interface InsertDisconnectResult {
   readonly typeId: string;
   readonly upstreamLinkId: string | null;
   readonly downstreamLinkId: string;
+  /** What to check: the unit moved off a shared circuit, or the switch's fuses or breaker differ from the rating. */
+  readonly notes: readonly string[];
 }
 
 function asFt(value: Measure | number | undefined): number | undefined {
@@ -415,6 +421,11 @@ export const electrical = {
     }
     ctx.edit({ type: "set_element_values", elementIds: [id], values });
   },
+  /** Apparent power on the first device connector, as shown in Properties and schedules. */
+  deviceLoadVa(ctx: ScriptContext, partId: string): Measure | null {
+    return ctx.read<Measure | null>("electrical.device_load", { partId });
+  },
+
   /**
    * Attaches a built-in IES profile id or custom IES LM-63 text (optionally saved as a
    * deduplicated model `photometric_profile` catalog entry) and emergency/LLF metadata to
@@ -648,7 +659,8 @@ export const electrical = {
   /**
    * Places a local disconnect switch within sight of a piece of HVAC/motor equipment
    * (NEC 440.14 / 430.102) and routes power inline (`panel -> disconnect -> equipment`),
-   * preserving the existing upstream circuit's breaker positions and ratings.
+   * preserving the existing upstream circuit's breaker positions and ratings. A unit on a shared
+   * circuit moves to its own circuit with the same breaker rating.
    */
   insertDisconnect(ctx: ScriptContext, equipmentRef: PlacedPart | string, spec: InsertDisconnectSpec = {}): InsertDisconnectResult {
     const { offset, height, ...options } = spec;
