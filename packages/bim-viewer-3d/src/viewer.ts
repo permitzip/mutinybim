@@ -1228,8 +1228,12 @@ export class ModelViewer3D {
       renderer.render(scene, camera);
     };
     // In first person the walker's own hands are drawn right behind the camera's own near limit.
-    if (this.gameWalkOn) draw();
-    else drawWithNearLimit(scene, camera, draw);
+    if (!this.gameWalkOn) return drawWithNearLimit(scene, camera, draw);
+    // A shadow update, XR or a backend may draw from additional cameras.
+    // Reflections have already drawn with the full site.
+    const shadow = renderer.shadowMap;
+    if (realistic || !this.siteContextRenderer || renderer.xr?.enabled || (shadow?.enabled && (shadow.autoUpdate || shadow.needsUpdate))) return draw();
+    this.siteContextRenderer.drawInView(camera, draw);
   }
 
   /** For what draws into `scene` itself: it changed, so draw it. */
