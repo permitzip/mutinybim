@@ -36,12 +36,16 @@ function optionsOf(raw: Readonly<Record<string, unknown>> | undefined): { readon
   const known = new Set(["levels", "categories", "minSeverity", "rows"]);
   const unknown = Object.keys(o).filter((k) => !known.has(k));
   if (unknown.length > 0) return { refused: `The constructability review takes levels, categories, minSeverity and rows; ${unknown.join(", ")} is not one of them.` };
+  // A saved calculation block carries scalar options. The in-memory sheet
+  // builder also accepts the full lists used by the lint and script readers.
+  const levels = typeof o.levels === "string" ? [o.levels] : o.levels;
+  const categories = typeof o.categories === "string" ? [o.categories] : o.categories;
   const rows = o.rows === undefined ? ROWS : o.rows;
   if (typeof rows !== "number" || !Number.isInteger(rows) || rows < 0 || rows > MAX_ROWS) return { refused: `rows is a whole number from 0 to ${MAX_ROWS}.` };
   return {
     options: {
-      ...(o.levels !== undefined ? { levels: o.levels as readonly string[] } : {}),
-      ...(o.categories !== undefined ? { categories: o.categories as readonly ConstructabilityCategory[] } : {}),
+      ...(levels !== undefined ? { levels: levels as readonly string[] } : {}),
+      ...(categories !== undefined ? { categories: categories as readonly ConstructabilityCategory[] } : {}),
       ...(o.minSeverity !== undefined ? { minSeverity: o.minSeverity as NonNullable<ConstructabilityOptions["minSeverity"]> } : {}),
       maxFindings: rows,
     },

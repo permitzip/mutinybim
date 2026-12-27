@@ -65,7 +65,7 @@ describe("Showcase G-955: constructability review", () => {
       const empty = commit(model, { type: "create_sheet", sheetId, number: "G-955-A", name: "Scoped review" });
       const placed = commit(empty.model, {
         type: "add_field_block", sheetId, itemId: "review", at: { x: 30, y: 30 }, textSize: 1.4,
-        block: { template: "Constructability review", title: "Scope", calc: { template: CONSTRUCTABILITY_SHEET_ID, options } },
+        block: { template: "Constructability review", title: "Scope", calc: { template: CONSTRUCTABILITY_SHEET_ID, options: { levels: "Level 2", categories: "open end", minSeverity } } },
       });
       const printed = textOf(sceneToSvg(buildSheetSceneFor(placed.model, sheetId, { projectName: "Showcase" }))).replace(/\s+/g, " ");
       expect(printed).toContain(`ELSEWHERE FINDINGS OUTSIDE THESE LEVELS TREATMENT ${outside} not counted above`);
