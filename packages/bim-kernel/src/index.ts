@@ -342,6 +342,7 @@ export * from "./spaces/nesting";
 export * from "./spaces/separators";
 export * from "./spaces/boundary-facts";
 export * from "./spaces/similar-spaces";
+export * from "./spaces/space-assemblies";
 export * from "./export/ifc-relation-point";
 export * from "./connections/connector-faces";
 export * from "./catalog/connection-field-point";

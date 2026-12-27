@@ -114,12 +114,18 @@ type PlacedTruss = { id: string; at: Vec2; dir: Vec2; spacing: number | null; th
  * neighbours where its own span is present. A joint between bays has no
  * length, so it cannot create an extra support or a gap across that joint.
  */
-function neighbouringGaps(run: readonly PlacedTruss[], axis: Vec2) {
+function neighbouringGaps(run: readonly PlacedTruss[], axis: Vec2, footprint?: readonly Vec2[]) {
+  const edges = new Map<string, { t: PlacedTruss; gap: number }>();
+  const alongAxis = (p: Vec2) => p.x * axis.x + p.y * axis.y;
+  const offsetAt = (p: Vec2) => p.y * axis.x - p.x * axis.y;
+  const recordEdge = (t: PlacedTruss, gap: number) => {
+    if (gap > (edges.get(t.id)?.gap ?? 0)) edges.set(t.id, { t, gap });
+  };
   const spans = run.map((t) => {
-    const start = t.at.x * axis.x + t.at.y * axis.y;
+    const start = alongAxis(t.at);
     const along = t.dir.x * axis.x + t.dir.y * axis.y;
     const end = start + along * t.span;
-    const offset = t.at.y * axis.x - t.at.x * axis.y;
+    const offset = offsetAt(t.at);
     const slope = (t.dir.y * axis.x - t.dir.x * axis.y) / along;
     return { t, low: Math.min(start, end), high: Math.max(start, end), at: (s: number) => offset + slope * (s - start) };
   });
@@ -130,9 +136,22 @@ function neighbouringGaps(run: readonly PlacedTruss[], axis: Vec2) {
     if (event.add) active.add(event.span);
     else active.delete(event.span);
     const from = event.s, to = events[i + 1]?.s;
-    if (to === undefined || to - from < 1e-6 || active.size < 2) continue;
+    if (to === undefined || to - from < 1e-6 || active.size === 0) continue;
     const mid = (from + to) / 2;
     const ordered = [...active].sort((a, b) => a.at(mid) - b.at(mid));
+    const low = ordered[0], high = ordered[ordered.length - 1];
+    if (footprint && low && high) {
+      // Only a truss spanning this strip can support its edge. Overhang is
+      // linear along each clipped edge, even for a skew truss or a taper.
+      const strip = clipConvexHalfPlane(clipConvexHalfPlane(footprint, p => alongAxis(p) - from), p => to - alongAxis(p));
+      if (strip.length >= 3 && Math.abs(signedPolygonArea(strip)) > 1e-6) {
+        for (const point of strip) {
+          const s = alongAxis(point), offset = offsetAt(point);
+          recordEdge(low.t, low.at(s) - offset);
+          recordEdge(high.t, offset - high.at(s));
+        }
+      }
+    }
     for (let j = 1; j < ordered.length; j++) {
       const a = ordered[j - 1], b = ordered[j];
       if (!a || !b) continue;
@@ -142,7 +161,7 @@ function neighbouringGaps(run: readonly PlacedTruss[], axis: Vec2) {
       if (gap > (widest.get(key)?.gap ?? -1)) widest.set(key, { a: a.t, b: b.t, gap });
     }
   }
-  return widest.values();
+  return { pairs: widest.values(), edges: edges.values() };
 }
 
 export function fitTrusses(elements: Elements, input: TrussFitInput): TrussFits {
@@ -234,22 +253,18 @@ export function fitTrusses(elements: Elements, input: TrussFitInput): TrussFits 
         reach = Math.max(reach, b.high);
       }
     }
-    for (const { a, b, gap } of neighbouringGaps(run, first.dir)) {
+    const { pairs, edges } = neighbouringGaps(run, first.dir, strict && runs.length === 1 ? input.footprint : undefined);
+    for (const { a, b, gap } of pairs) {
       const limit = Math.min(a.spacing ?? Infinity, b.spacing ?? Infinity);
       if (strict) {
         for (const t of [a, b]) gaps.set(t.id, Math.max(gaps.get(t.id) ?? 0, gap));
       }
       if (Number.isFinite(limit) && gap > limit + TRUSS_SEAT_TOLERANCE_MM) warn("truss-spacing", `${a.id}:${b.id}`, `Trusses ${a.id} and ${b.id} are ${say(gap)} apart, more than the ${say(limit)} the supplier designed them for.`);
     }
-    if (!strict || runs.length > 1) continue;
-    const sorted = [...run].sort((a, b) => off(a.at) - off(b.at));
-    const edge = input.footprint.map(off);
-    const [low, high] = [sorted[0], sorted[sorted.length - 1]];
-    const past = (t: typeof low, gap: number) => {
-      if (t && t.spacing !== null && gap > t.spacing + TRUSS_SEAT_TOLERANCE_MM) warn("truss-edge", t.id, `The ${strict.host} runs ${say(gap)} past its last truss, ${t.id}, more than one spacing. Nothing listed here carries it.`);
-    };
-    if (low) past(low, off(low.at) - Math.min(...edge));
-    if (high) past(high, Math.max(...edge) - off(high.at));
+    if (!strict) continue;
+    for (const { t, gap } of edges) {
+      if (t.spacing !== null && gap > t.spacing + TRUSS_SEAT_TOLERANCE_MM) warn("truss-edge", t.id, `The ${strict.host} runs ${say(gap)} past its last truss, ${t.id}, more than one spacing. Nothing listed here carries it.`);
+    }
   }
   return { fits, findings, gaps };
 }
