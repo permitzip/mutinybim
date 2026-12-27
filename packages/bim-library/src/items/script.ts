@@ -124,6 +124,19 @@ export const scriptReadsSchema = z
      */
     undo: z.union([z.number().int().min(1), z.literal(true)]).optional(),
     /**
+     * The quantity change between two saved versions of this model (`cost.versionDelta`, #2274): each a
+     * version id or its exact name from the Versions panel, earlier first. The host reads it before the
+     * script runs, from the model's history; quantities only, never a price.
+     */
+    versionDelta: z.object({
+      from: text(100),
+      to: text(100),
+      /** Every measure, not only each class's primary one. */
+      all: z.boolean().optional(),
+      /** Group by this classification system's codes. */
+      system: text(100).optional(),
+    }).strict().optional(),
+    /**
      * Draft from the shared view only: the host leaves every private note out
      * of what the script reads, as an outside reader would see the model, even
      * when the person running it may read them.
