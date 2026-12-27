@@ -1598,7 +1598,8 @@ export const checks = {
   },
   /**
    * Beams, pipes, ducts, fittings, accessories, parts and floor-standing components in a door's clear floor: its leaf swing
-   * (native doors) and the landing on each side (native and linked IFC doors), below the door head. The
+   * (native doors) and the landing on each side (native and linked IFC doors), below the door head. A component counts
+   * where it stands: a footing, its bars or a pile under the floor doesn't, and one that rises through the floor does. The
    * `architecture.door_clearance` (warning) and `architecture.exterior_door_landing` (error) rules, run alone with these
    * parameters for this check only.
    */

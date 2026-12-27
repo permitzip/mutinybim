@@ -103,6 +103,18 @@ describe("Showcase P-109: pipes and fixtures in front of doors", () => {
     expect(hits).toEqual([expect.objectContaining({ rule: EXTERIOR_DOOR_LANDING_RULE, elementIds: expect.arrayContaining([DOOR_CLEARANCE_ENTRY]) })]);
   });
 
+  it("leaves the footing and bars under the entry door alone, and names a bar that stands up through the floor", () => {
+    const { bars, footing } = DOOR_CLEARANCE_IDS;
+    expect([footing, ...bars].flatMap(on)).toEqual([]);
+    expect(all.filter((f) => f.rule.startsWith("clash") && f.elementIds.some((id) => id === footing || bars.includes(id as never)))).toEqual([]);
+    const bar = m.elements[bars[0]];
+    if (bar?.kind !== "component" || bar.placement?.kind !== "point") throw new Error("Missing a P-109 bar");
+    const engine = new LintEngine();
+    engine.build({ ...m, elements: { ...m.elements, [bar.id]: { ...bar, placement: { ...bar.placement, offsetMm: 150 } } } });
+    const hits = engine.check({ config: { ...DEFAULT_LINT_CONFIG, ruleset: "coordination" }, onlyRules: DOOR_CLEARANCE_RULES }).filter((f) => f.elementIds.includes(bar.id));
+    expect(hits).toEqual([expect.objectContaining({ rule: EXTERIOR_DOOR_LANDING_RULE, message: expect.stringContaining('"Rebar P109-F1-X1" is in its') })]);
+  });
+
   it("draws both checked cabinets on the plan and tags them by mark", () => {
     const { scene } = buildViewScene(m, DOOR_CLEARANCE_VIEW);
     const texts = scene.primitives.flatMap((p) => (p.kind === "text" ? [p.text] : []));
