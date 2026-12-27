@@ -1,5 +1,5 @@
-import { elementLevel, elementsOfKind, type ModelState } from "@permitzip/bim-kernel";
-import { activePackSet, type PackSet } from "@permitzip/bim-kernel/packs";
+import { elementLevel, elementsOfKind, importedBodiesEpoch, registerRevisionCarry, type ModelState } from "@permitzip/bim-kernel";
+import { activePackSet, withDefaultModelStatePacks, type PackSet } from "@permitzip/bim-kernel/packs";
 import { findingOnLevel, LintEngine } from "./engine";
 import { activeLintRules } from "./rules";
 import { isNotChecked } from "./rules/not-checked";
@@ -143,8 +143,27 @@ function levelMatch<L extends { readonly id: string; readonly name: string }>(le
   return levels.find((l) => l.id.toLowerCase() === q) ?? levels.find((l) => l.name.trim().toLowerCase() === q);
 }
 
-// One review per model revision, options and pack set: a sheet asks twice per drawing (what it reads, then the drawing).
-const memo = new WeakMap<ModelState["elements"], Map<string, { readonly packs: PackSet; readonly review: ConstructabilityReview }>>();
+// Move a warm index only along a known edit, never by matching a model id.
+// A fork can consume the old index once. Reading the other fork rebuilds it.
+interface Index {
+  readonly engine: LintEngine;
+  readonly model: ModelState;
+  readonly packs: PackSet;
+  readonly epoch: string;
+  readonly changed: readonly string[];
+}
+
+const indexes = new WeakMap<ModelState["elements"], Index>();
+registerRevisionCarry("lint.constructability", (from, to, changed) => {
+  const current = indexes.get(from);
+  if (!current || indexes.has(to)) return;
+  indexes.delete(from);
+  // Rebuild after a large edit burst instead of retaining all intermediate changes.
+  if (current.changed.length + changed.length > 4096) return;
+  indexes.set(to, { ...current, changed: [...current.changed, ...changed] });
+});
+
+const memo = new WeakMap<ModelState, Map<string, { readonly packs: PackSet; readonly epoch: string; readonly review: ConstructabilityReview }>>();
 
 /**
  * Run the constructability rule set over `model` and group its findings.
@@ -152,31 +171,47 @@ const memo = new WeakMap<ModelState["elements"], Map<string, { readonly packs: P
  * (`constructabilityOptionsProblem`).
  */
 export function constructabilityReview(model: ModelState, options: ConstructabilityOptions = {}): ConstructabilityReview {
+  return withDefaultModelStatePacks(model, () => scopedReview(model, options));
+}
+
+function scopedReview(model: ModelState, options: ConstructabilityOptions): ConstructabilityReview {
+  const epoch = importedBodiesEpoch();
   const problem = constructabilityOptionsProblem(model, options);
   if (problem) throw new Error(problem);
   const packs = activePackSet();
   const key = options.linked && options.linked.length > 0 ? null : JSON.stringify([options.levels ?? null, options.categories ?? null, options.minSeverity ?? null, options.maxFindings ?? null]);
   if (key !== null) {
-    const hit = memo.get(model.elements)?.get(key);
-    if (hit && hit.packs === packs) return hit.review;
+    const hit = memo.get(model)?.get(key);
+    if (hit && hit.packs === packs && hit.epoch === epoch) return hit.review;
   }
-  const review = reviewOf(model, options);
+  const prior = key !== null ? indexes.get(model.elements) : undefined;
+  const engine = prior?.engine ?? new LintEngine();
+  if (prior) indexes.delete(model.elements);
+  if (prior && prior.packs === packs && prior.epoch === epoch && prior.model.settings === model.settings &&
+      prior.model.connections === model.connections && prior.model.modelId === model.modelId) {
+    const ids = engine.withTypedInstances(prior.changed, prior.model, model);
+    engine.advance(model, ids);
+  } else {
+    engine.build(model, options.linked ?? []);
+  }
+  const review = reviewOf(model, options, engine);
   if (key !== null) {
-    let byKey = memo.get(model.elements);
-    if (!byKey) memo.set(model.elements, (byKey = new Map()));
-    byKey.set(key, { packs, review });
+    let byKey = memo.get(model);
+    if (!byKey) memo.set(model, (byKey = new Map()));
+    const oldest = byKey.size >= 8 ? byKey.keys().next().value : undefined;
+    if (oldest !== undefined) byKey.delete(oldest);
+    byKey.set(key, { packs, epoch, review });
+    indexes.set(model.elements, { engine, packs, epoch, model, changed: [] });
   }
   return review;
 }
 
-function reviewOf(model: ModelState, options: ConstructabilityOptions): ConstructabilityReview {
+function reviewOf(model: ModelState, options: ConstructabilityOptions, engine: LintEngine): ConstructabilityReview {
   const linked = options.linked ?? [];
   const config = readLintConfig({ ruleset: "constructability", include_linked: linked.length > 0 });
   const effective = effectiveLintConfig(model, config);
   const set = constructabilityRules();
   const categoryOf = new Map<string, ConstructabilityCategory>(set.map((r) => [r.id, r.constructability]));
-  const engine = new LintEngine();
-  engine.build(model, linked);
   const raw = engine.check({ config });
   const availability = new Map(engine.availability(config).map((a) => [a.rule, a]));
   const running = new Set(rulesFor(set, effective).map((r) => r.id));
@@ -205,12 +240,12 @@ function reviewOf(model: ModelState, options: ConstructabilityOptions): Construc
       failed.set(f.rule, entry);
       continue;
     }
+    if (wantCategory && !wantCategory.has(category)) continue;
+    if (SEVERITY_RANK[f.severity] > minRank) continue;
     if (levelName === undefined) {
       outside += 1;
       continue;
     }
-    if (wantCategory && !wantCategory.has(category)) continue;
-    if (SEVERITY_RANK[f.severity] > minRank) continue;
     kept.push(asReviewFinding(f, category, levelName));
   }
   kept.sort((a, b) => (CATEGORY_RANK.get(a.category) ?? 99) - (CATEGORY_RANK.get(b.category) ?? 99)

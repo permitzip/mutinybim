@@ -4,6 +4,7 @@
  * floors, ceilings, roofs, columns and stairs with their types, built only
  * through the add-on contract; the kernel imports nothing from it.
  */
+export { checkOpenSpaceBoundaries, type OpenSpaceBoundariesSpec, type OpenSpaceBoundary, type OpenSpaceBoundariesResult } from "./open-space-boundaries";
 export { sprinkleredDecision, sprinkleredEvidence, type SprinklerEvidenceState, type SprinkleredReport, type SprinkleredSpec } from "./sprinklered";
 export { evaluateExitWidth, type ExitMeasurement, type ExitWidthSpec, type ExitWidthRow, type ExitWidthReport } from "./exit-width";
 export { checkInsulationPenetration, checkInsulationFit, type InsulationPenetrationSpec, type InsulationPenetrationResult, type InsulationFitSpec, type InsulationFitResult } from "./insulation";
@@ -17,6 +18,7 @@ export {
   STAIR_FLIGHT_RISE_RULE, STAIR_HEADROOM_RULE, STAIR_LANDING_RULE, STAIR_RISER_TREAD_RULE, STAIR_WIDTH_RULE, isVehicleSlab, scanEdge, scanEdgeStations, tierOpenness, vehicleDeckGroups,
   type BuildingCodeCheck, type CodeCheckItem, type CodeMarker, type CodeParams, type CodeStatus, type EdgeScan, type EdgeSpec, type EdgeStation, type TierOpenness,
 } from "./building-code";
+export { LAYER_THICKNESS_RULE, layerThicknessRule } from "./layer-thickness-rule";
 export { fallHazards, FALL_HAZARD_NOTE, type FallHazardEdge, type FallHazardNearby, type FallHazardOpening, type FallHazardReport, type FallHazardSpec, type FallHazardSurface } from "./fall-hazards";
 export { BUILDING_CODE_RULES, BUILDING_CODE_UNVERIFIED_RULE, reviewBuildingCode, type BuildingCodeReviewOptions } from "./building-code-rules";
 export { lintScene, modelScene, spansAt, type CodeScene, type CodeSolid } from "./building-code-geometry";

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 /** @jest-environment node */
-import { asElementId, ELEMENT_KIND_POINT, type BimElement, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
+import { asElementId, importedBodiesChanged, carryRevision, ELEMENT_KIND_POINT, type BimElement, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
 import { contribute, definePack, PACK_CONTRACT_VERSION, PackSet, withPackSet } from "@permitzip/bim-kernel/packs";
 import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
 import {
-  ALL_RULES, CONSTRUCTABILITY_CATEGORIES, LINT_RULE_POINT, constructabilityOptionsProblem, constructabilityReview, constructabilityRules,
+  LintEngine, ALL_RULES, CONSTRUCTABILITY_CATEGORIES, LINT_RULE_POINT, constructabilityOptionsProblem, constructabilityReview, constructabilityRules,
   readLintConfig, rulesFor, RULESETS, type RuleDef,
 } from "../src";
 
@@ -84,6 +84,9 @@ describe("constructabilityReview", () => {
     const upper = constructabilityReview(model, { levels: ["Level 2"] });
     expect(upper.total).toBe(0);
     expect(upper.outside).toBe(1);
+    expect(constructabilityReview(model, { levels: ["Level 2"], categories: ["open end"] }).outside).toBe(0);
+    expect(constructabilityReview(model, { levels: ["Level 2"], categories: ["gap at structure"] }).outside).toBe(1);
+    expect(constructabilityReview(model, { levels: ["Level 2"], minSeverity: "error" }).outside).toBe(0);
     expect(upper.byLevel).toEqual([{ level: "Level 2", total: 0, byCategory: Object.fromEntries(CONSTRUCTABILITY_CATEGORIES.map((c) => [c, 0])) }]);
     // A level by its id, in any case, is the same level.
     expect(constructabilityReview(model, { levels: ["l1"] })).toMatchObject({ total: 1, outside: 0 });
@@ -112,6 +115,23 @@ describe("constructabilityReview", () => {
     expect(constructabilityReview(model, { categories: ["open end"] })).toMatchObject({ total: 0, findings: [] });
     expect(constructabilityReview(model, { categories: ["gap at structure"] }).total).toBe(1);
     expect(constructabilityReview(model, { minSeverity: "error" }).total).toBe(0);
+  });
+
+  it("advances on an edit and reindexes after an imported body changes", () => {
+    const before = partitionUnderSlab();
+    const after = { ...before, elements: { ...before.elements } };
+    const build = jest.spyOn(LintEngine.prototype, "build");
+    const advance = jest.spyOn(LintEngine.prototype, "advance");
+    const first = constructabilityReview(before);
+    expect(constructabilityReview(before)).toBe(first);
+    carryRevision(before.elements, after.elements, ["wall"]);
+    const revised = constructabilityReview(after);
+    expect(revised).toEqual(first);
+    expect(advance).toHaveBeenCalledTimes(1);
+    expect(build).toHaveBeenCalledTimes(1);
+    importedBodiesChanged();
+    expect(constructabilityReview(after)).not.toBe(revised);
+    expect(build).toHaveBeenCalledTimes(2);
   });
 
   it("follows the model: a fixed wall top leaves nothing to count", () => {

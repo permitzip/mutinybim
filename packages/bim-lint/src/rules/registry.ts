@@ -119,6 +119,12 @@ export interface RuleDef {
   readonly constructability?: ConstructabilityCategory;
   /** The rule reports solids that overlap, so a check for hard clashes (`types: ["hard"]`) runs it too. */
   readonly hardClash?: boolean;
+  /**
+   * The rule whose softer claims these are. They have an id of their own, so accepting one never hides the harder claim
+   * about the same elements. It runs whenever that rule does, or is named in `onlyRules`: a check for the harder claim
+   * never reads as clear because only a softer one was found.
+   */
+  readonly softens?: string;
   /** A cheap element rule to run on touched parts during script preview, even without a requested clash report. */
   readonly previewOnPlacement?: boolean;
   readonly severity: Severity;

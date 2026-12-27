@@ -8,7 +8,7 @@
  */
 import { buildSheetSceneFor, elementsOfKind, planCommit, sceneToSvg, sheetDependsOn, withUpgradePolicy, type Changeset, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { constructabilityReview } from "@permitzip/bim-lint";
-import { CONSTRUCTABILITY_SHEET_ID } from "@permitzip/bim-pack-architecture";
+import { CONSTRUCTABILITY_SHEET_ID, constructabilitySheetSpec } from "@permitzip/bim-pack-architecture";
 import { CONSTRUCTABILITY_BLOCK, CONSTRUCTABILITY_SHEET } from "../src/seed/showcase-constructability";
 import { withShowcaseFixture } from "../testing/showcase";
 
@@ -48,6 +48,15 @@ describe("Showcase G-955: constructability review", () => {
     expect(text).toContain("a202-p1, a202-slab");
     expect(text).toContain("COULD NOT JUDGE");
     expect(text).not.toMatch(/NaN|undefined/);
+  });
+
+  it("counts only selected categories in the Elsewhere section", () => {
+    const model = freshShowcase("showcase-g955-filtered");
+    const all = constructabilityReview(model, { categories: ["open end"] });
+    const selected = constructabilityReview(model, { levels: ["Level 2"], categories: ["open end"] });
+    const spec = constructabilitySheetSpec(model, { options: { levels: ["Level 2"], categories: ["open end"] } });
+    if ("refused" in spec) throw new Error(spec.refused);
+    expect(spec.sections?.find((section) => section.title === "Elsewhere")?.rows[0]?.[0]).toBe(String(all.total - selected.total));
   });
 
   it("redraws for an edit on a level its plan does not show, and undo restores the identical print", () => {
