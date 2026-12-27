@@ -346,6 +346,7 @@ import {
 import { FABRIC_DUCT_GROUP, FABRIC_DUCT_SYSTEM, showcaseFabricDuctRuns, showcaseFabricDuctSheet } from "./showcase-fabric-duct";
 import { LINED_RETURN_GROUP, LINED_RETURN_SYSTEMS, showcaseLinedReturnRuns, showcaseLinedReturnSheet } from "./showcase-lined-return-sound";
 import { SHORT_TAKEOFF_SYSTEM, showcaseShortTakeoffRuns, showcaseShortTakeoffSheet } from "./showcase-short-takeoff";
+import { showcaseBoxFillSheet } from "./showcase-box-fill";
 import { showcaseCrossBusLineup, showcaseSwitchgearVoltage } from "./showcase-cross-bus";
 import { showcaseDualRatedUnit } from "./showcase-dual-rated";
 import { TYPICAL_FLOOR_GROUP, TYPICAL_FLOOR_SYSTEM, showcaseTypicalFloorCopy, showcaseTypicalFloorSheet, showcaseTypicalFloorUnit } from "./showcase-typical-floors";
@@ -411,7 +412,7 @@ import { AAV_SYSTEMS, showcaseAavTrapArmRuns, showcaseAavTrapArmSheet } from "./
 import { DOUBLE_FITTINGS_SYSTEM, showcaseDoubleFittingRuns, showcaseDoubleFittingSheet } from "./showcase-double-fittings";
 import { showcaseCoatingSheet } from "./showcase-coating-quantities";
 import { CLOSET_BEND_SYSTEM, CLOSET_BEND_VENT_SYSTEM, showcaseClosetBendRuns, showcaseClosetBendSheet, showcaseClosetBendVents } from "./showcase-closet-bend";
-import { MOVED_STACK_SYSTEM, showcaseMovedStackBranches, showcaseMovedStackMove, showcaseMovedStackRuns, showcaseMovedStackSheet } from "./showcase-moved-stack";
+import { MOVED_STACK_SYSTEM, showcaseMovedStackBranches, showcaseMovedStackIsometrics, showcaseMovedStackMove, showcaseMovedStackRuns, showcaseMovedStackSheet } from "./showcase-moved-stack";
 import { VENT_DEAD_LEG_DRAIN_SYSTEM, VENT_DEAD_LEG_SYSTEM, showcaseVentDeadLegRuns, showcaseVentDeadLegSheet, showcaseVentDeadLegTrim } from "./showcase-vent-dead-leg";
 import { CLEANOUT_SYSTEMS, CLEANOUT_VENT_SYSTEM, showcaseCleanoutProposal, showcaseCleanoutRuns, showcaseCleanoutSheet, showcaseCleanoutTubVent } from "./showcase-cleanouts";
 import { showcaseUtilityDemandSheet, showcaseUtilityDemandTemplates } from "./showcase-utility-demand";
@@ -423,6 +424,7 @@ import { ROOFTOP_FOOTPRINT_IDS, showcaseRooftopFootprint, showcaseRooftopFootpri
 import { ROOF_OPENINGS_SYSTEMS, showcaseRoofEdgesNote, showcaseRoofOpenings, showcaseRoofOpeningsSheet } from "./showcase-roof-openings";
 import { RISK_REPORT_SYSTEMS, showcaseRiskReport, showcaseRiskReportSheet } from "./showcase-risk-report";
 import { FEEDBACK_LOG_SYSTEM, showcaseFindingTrace, showcaseFindingTraceSheet } from "./showcase-finding-trace";
+import { showcaseBuildingStarter, showcaseBuildingStarterSheet } from "./showcase-building-starter";
 import { showcaseDesignOptionsSheet } from "./showcase-design-options";
 import { showcaseWindowTrim, showcaseWindowTrimSheet } from "./showcase-window-trim";
 import { showcaseClearVisionNote } from "./showcase-clear-vision";
@@ -9151,6 +9153,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseShortTakeoffRuns());
   m = runCmds(m, showcaseShortTakeoffSheet(m));
   m = runCmds(m, showcaseCrossBusLineup());
+  // E-208: NEC 314.16 box fill at receptacles R-02 and Q-01, from example wires and boxes.
+  m = runCmds(m, showcaseBoxFillSheet());
   m = runCmds(m, showcaseSwitchgearVoltage());
   // E-205 compares a passive wireway with the buses in the two boards it serves.
   const trough = mustBuiltin("builtin:wire-trough-480@1");
@@ -9417,6 +9421,12 @@ function buildShowcase(modelId: string): ModelState {
   // G-962 (#2261): a duct through a beam, the RFI on both, the determination answering it and the clash accepted citing the RFI, printed as live log blocks.
   m = runCmds(m, showcaseFindingTrace());
   m = runCmds(m, showcaseFindingTraceSheet());
+  // A-1120: a four-bay warehouse from the warehouse starter, and the live trace of which rule or given value set each value.
+  {
+    const before = m.elements;
+    m = runCmds(m, showcaseBuildingStarter());
+    m = runCmds(m, showcaseBuildingStarterSheet(Object.keys(m.elements).filter((id) => !before[id])));
+  }
   // G-975: design options side by side, a live block that compares the model with two options each time it is drawn.
   m = runCmds(m, showcaseDesignOptionsSheet());
   m = runCmds(m, showcaseCaseworkRun());
@@ -10277,6 +10287,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseSharedOnlySheet(m));
   // G-931: waste and full boards on the acoustic partitions' net face area. Late, so every partition is in it.
   m = runCmds(m, showcaseQuantityAllowanceSheet(m));
+  // P-104: the stacks in two isometrics with their floors marked. Late, so every other sanitary system is named and left off.
+  m = runCmds(m, showcaseMovedStackIsometrics(m));
   // M-315: RTU-1 and RTU-81 on their own CO2 controls, charted from a recorded EnergyPlus run.
   m = runCmds(m, showcaseCo2ControlSheet());
   // M-319: RTU-81 in whole compressor stages, charted from a recorded EnergyPlus run.

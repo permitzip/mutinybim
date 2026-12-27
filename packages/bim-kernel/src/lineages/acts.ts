@@ -11,6 +11,7 @@ import { asElementId, type Connection, type ElementId } from "../types";
 import { ancestorAnchor, assertActAllowed, lineageChain, type LineageLookup } from "./chain";
 import { lineageDelta, lineageDeltaDigest, type LineageSide } from "./compare";
 import { LINEAGE_WORDS, LineageError, type LineageAct, type LineageAnchor, type ReviewOutcomeId } from "./types";
+import { turnsOnSetup } from "../organization/setup";
 import { withModelStatePacks } from "../packs/scope";
 import { acceptBackRefusal, newRecordsNeeded } from "./record-words";
 
@@ -233,11 +234,12 @@ export function acceptBack(input: AcceptBackInput): AcceptBackResult {
   const dependencyRecords = new Map<ElementId, ReturnType<ElementAt>>();
   for (const id of onChild) {
     if (chosen.has(id)) continue;
-    if (targetAt(id)) onTarget.add(id);
-    else {
-      const record = childRecord(id);
-      if (record?.kind === "service_catalog" && !baseAt(id)) dependencyRecords.set(id, record);
-    }
+    const current = targetAt(id);
+    if (current) onTarget.add(id);
+    const record = childRecord(id);
+    // A switch can already exist but be off. Let the shared dependency check
+    // compare it to the target's live switches and legacy settings.
+    if (turnsOnSetup(record) || (!current && record?.kind === "service_catalog" && !baseAt(id))) dependencyRecords.set(id, record);
   }
   const merge = withModelStatePacks(target.head, () => threeWayMerge(baseAt, targetAt, childRecord, ids, onTarget, {
     branch: touching(netConnectionChanges(child.changes, anchor.revision, child.head.revision), chosen),
@@ -248,10 +250,10 @@ export function acceptBack(input: AcceptBackInput): AcceptBackResult {
     const words = acceptBackRefusal(merge.conflicts, { base: baseAt, target: targetAt, child: childRecord, chosen, changedOnChild: onChild, targetName });
     return { ok: false, conflicts: merge.conflicts, words, anchor };
   }
-  // A chosen write needs any new catalog record it names. Existing records can be edited separately.
+  // A chosen write needs any new catalog or setup record it relies on.
   if (dependencyRecords.size && merge.writes.length) {
     for (const w of merge.writes) dependencyRecords.set(w.elementId, w.record);
-    const needs = withModelStatePacks(target.head, () => mergeDependencies(dependencyRecords, { targetOf: targetAt, connectionsOf: () => [] }));
+    const needs = withModelStatePacks(target.head, () => mergeDependencies(dependencyRecords, { targetOf: targetAt, targetSettings: target.head.settings, connectionsOf: () => [] }));
     for (const w of merge.writes) {
       const missing = needs.get(w.elementId)?.filter((id) => !chosen.has(id)) ?? [];
       if (missing.length > 0) throw new LineageError(newRecordsNeeded(w.elementId, missing, childRecord, onChild));
