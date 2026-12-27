@@ -28,7 +28,7 @@ import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
-import { prepareStarterTemplates } from "../src/models";
+import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
 import { outputHash, toolFamily } from "@permitzip/bim-mcp";
 import { KIT_EXAMPLE_SOURCES, parseScriptOutput, starterScriptItems } from "@permitzip/bim-script";
 import { LocalScriptRunner } from "@permitzip/bim-script-runner/local";
@@ -2758,9 +2758,9 @@ async function cli(access: string | undefined, ...argv: string[]) {
   return JSON.parse(stdout);
 }
 
-describe("CLI sample export", () => {
-  // Follow server startup so the test uses the same ready-to-copy sample template.
-  beforeAll(() => { prepareStarterTemplates(); });
+describe("with the sample project", () => {
+  // A run builds the Showcase once, for whichever file asks first. That takes longer than the exports, so it isn't on their clock.
+  beforeAll(() => { createShowcaseDemoModel(); }, 180_000);
 
   test("a read grant exports Showcase IFC and a sheet from the selected model", async () => {
     const owner = await signUp("exports@example.test", "Exporter");
