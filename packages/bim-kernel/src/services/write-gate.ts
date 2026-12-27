@@ -18,7 +18,7 @@ import { MATERIALS_PAINT_2_FEATURE } from "../materials/painting";
 import { materialsNeedPaint2, PARTS_MATERIALS_FEATURE } from "../materials/part-materials";
 import { PARTS_INTERACTION_GRIPS_FEATURE } from "../part-model/grips";
 import { PARTS_BEHAVIORS_FEATURE } from "../part-model/behaviors";
-import { interactionNeedsFeature2, PARTS_INTERACTIONS_2_FEATURE, PARTS_INTERACTIONS_FEATURE } from "../part-model/interactions";
+import { interactionNeedsFeature2, interactionNeedsFeature3, PARTS_INTERACTIONS_2_FEATURE, PARTS_INTERACTIONS_3_FEATURE, PARTS_INTERACTIONS_FEATURE } from "../part-model/interactions";
 
 /**
  * Writers validate services at command time (MIGRATION-PLAN §3, §6
@@ -313,6 +313,12 @@ const PART_FEATURE_GATES: readonly PartFeatureGate[] = [
     needed: (d) => Boolean(d.interactions?.some(interactionNeedsFeature2)),
     unchanged: (n, p) => sameJson(p.interactions, n.interactions),
     cant: "doesn't store parts with a level to turn, a wait or a mover",
+  },
+  {
+    feature: PARTS_INTERACTIONS_3_FEATURE,
+    needed: (d) => Boolean(d.interactions?.some(interactionNeedsFeature3)),
+    unchanged: (n, p) => sameJson(p.interactions, n.interactions),
+    cant: "doesn't store parts where using one thing moves another on the same part",
   },
   {
     feature: PARTS_BEHAVIORS_FEATURE,
