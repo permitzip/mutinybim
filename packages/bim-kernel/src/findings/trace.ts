@@ -9,7 +9,7 @@ import type { Question } from "../questions/types";
 import { isLiveElement, recordsOfKinds } from "../store";
 import type { ModelState } from "../types";
 import { RETRACTED_ACTION, type FindingDisposition } from "./disposition";
-import { dispositionIndex, type DispositionIndex } from "./record";
+import { dispositionIndex, type DispositionIndex, type HeldDisposition } from "./record";
 import { findingSourceKindOf, type FindingRef } from "./ref";
 import "./sources/builtin";
 import { FINDING_SOURCE_POINT, type FindingSourceRow } from "./sources/point";
@@ -146,11 +146,20 @@ export function findingIdSubjects(findingId: string, model: Pick<ModelState, "el
   // Long lint IDs have a truncated suffix and hash. Even a valid prefix
   // could be the start of a longer id, so never infer local references.
   if (lint && (rule < 1 || /^.{150}#[0-9a-f]{1,8}$/.test(local))) return [];
+  // An empty first place: what the finding is about didn't fit, so the ids that follow would name the wrong thing.
+  if (lint && local[rule + 1] === "|") return [];
   const out = new Set<string>();
   for (const part of lint ? local.slice(rule + 1).split("|") : [local]) {
     if (!part || (lint && (part.startsWith("linked:") || part.startsWith("subject:")))) continue;
     if (Object.hasOwn(model.elements, part) || alsoIds.has(part)) out.add(part);
   }
+  return [...out].sort();
+}
+
+/** What a decision is about: the ids its finding id names, and the elements stored with it, that are in the model or in `alsoIds`. */
+function decisionSubjects(findingId: string, held: readonly HeldDisposition[], model: Pick<ModelState, "elements">, alsoIds: ReadonlySet<string>): string[] {
+  const out = new Set(findingIdSubjects(findingId, model, alsoIds));
+  for (const h of held) for (const id of h.disposition.elementIds ?? []) if (Object.hasOwn(model.elements, id) || alsoIds.has(id)) out.add(id);
   return [...out].sort();
 }
 
@@ -341,9 +350,9 @@ export function findingTrace(model: ModelState, spec: FindingTraceSpec = {}): Fi
       ? { ...entry, words: `${group.length} linked clashes share this finding ID. See linkedOccurrences for each source.`, linkedOccurrences: group }
       : entry);
   }
-  for (const findingId of index.byFinding.keys()) {
+  for (const [findingId, held] of index.byFinding) {
     if (seen.has(findingId)) continue;
-    const subjects = findingIdSubjects(findingId, model, askedSet ?? new Set());
+    const subjects = decisionSubjects(findingId, held, model, askedSet ?? new Set());
     if (!about(subjects)) continue;
     seen.add(findingId);
     entries.push(entryFor(findingId, null, absent(spec, read, findingId, subjects), subjects, index, view, options, links));

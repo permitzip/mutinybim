@@ -324,7 +324,7 @@ export function registerBimLintTools(server: McpServer, caller: ResolveBimCaller
         if (args.check_only === true) {
           return text({ status: "checked", message: `${finding.id} is a current finding (${finding.message}); it can be accepted. Nothing saved.` });
         }
-        const saved = await stores.accept(extra, args.project_id, args.model_id, { findingId: finding.id, rule: finding.rule, reason: args.reason });
+        const saved = await stores.accept(extra, args.project_id, args.model_id, { findingId: finding.id, rule: finding.rule, reason: args.reason, elementIds: finding.elementIds });
         return text({ status: "saved", message: `Accepted ${finding.id} (${finding.message}): ${saved.reason}`, acceptance: saved });
       } catch (err) {
         return explain(err, "bim_lint_accept_finding");

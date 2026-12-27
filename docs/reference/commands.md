@@ -1476,6 +1476,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - untilGate?: string
 - untilStage?: string
 - at?: string
+- elementIds?: string[]
 
 ## record_issued_artifact
 

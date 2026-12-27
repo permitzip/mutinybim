@@ -12,6 +12,7 @@
  */
 import { asElementId, blockFieldChoices, asRevision, DEFAULT_SETTINGS, executeCommand, renderFieldBlock, withUpgradePolicy, type BimElement, type Command, type FindingRef, type ModelState } from "../src";
 import { coordinationTraceWithFindings, decisionReach, findingIdSubjects, findingTrace, namesWord } from "../src/findings/api";
+import { readSignedDispositions, signedDispositionsSection } from "../src/findings/signed";
 import { RECORD_FIELD_PATHS } from "../src/fields/records";
 
 const actor = { actorId: "k-example", actor: { id: "k-example", name: "K. Example", kind: "human" as const } };
@@ -229,5 +230,33 @@ describe("record links and saved finding identity", () => {
     ]);
     expect(decisionReach(m, { questionId: "q-1" })).toMatchObject({ findings: [], determinations: [] });
     expect(decisionReach(m, { determinationId: "det-1" })?.questions.map((q) => q.id)).toEqual(["q-12"]);
+  });
+});
+
+describe("the elements stored with a decision", () => {
+  const GROUP = `lint_rule:labels-collide-on-sheet:|a0|a1|#group:13:${"0".repeat(64)}`;
+  const decide = (elementIds?: readonly string[]): Command => ({
+    type: "record_finding_disposition", findingId: GROUP, sourceVersion: "1", action: "accepted_known", reason: "The notes are to be moved", ...(elementIds ? { elementIds } : {}),
+  } as Command);
+
+  it("say what it is about when its finding id doesn't", () => {
+    const m = run(base(), [decide(["col-b", "col-a", "col-b", "gone"])]);
+    expect(findingTrace(m, { elementIds: ["col-a"] }).entries).toMatchObject([{ findingId: GROUP, standing: "accepted_known", subjects: ["col-a", "col-b"] }]);
+    // An element that is gone is named only to someone who asks about it.
+    expect(findingTrace(m, { elementIds: ["gone"] }).entries).toMatchObject([{ findingId: GROUP, subjects: ["col-a", "col-b", "gone"] }]);
+  });
+
+  it("are missing from an older decision, which then names nothing rather than part of the group", () => {
+    const m = run(base(), [decide()]);
+    expect(findingTrace(m, { elementIds: ["col-a"] }).entries).toEqual([]);
+    expect(findingTrace(m).entries).toMatchObject([{ findingId: GROUP, subjects: [] }]);
+  });
+
+  it("are signed with it and read back", () => {
+    const by = { provider: "unsigned", subject: "k-example", kind: "person" as const };
+    const d = { findingId: GROUP, sourceVersion: "1", action: "accepted_known", reason: "The notes are to be moved", by, at: "2026-11-04T15:00:00.000Z", scope: { lineageId: "main" }, elementIds: ["col-a", "col-b"] };
+    const signed = signedDispositionsSection([d]);
+    if (!signed.ok) throw new Error(signed.reason);
+    expect(readSignedDispositions(signed.section).dispositions).toEqual([d]);
   });
 });

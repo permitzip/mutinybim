@@ -622,16 +622,24 @@ const GROUP_TAIL = /#group:\d+:[0-9a-f]{64}$/;
  * The id of a finding on a group too long to list: `<rule>:<a>|<b>|#group:<count>:<digest>`. The digest is of the
  * members as JSON, so ids that hold a `|` can't read as other ids. An element id may be any text, so what keeps this
  * apart from every `findingId` is its length: always over `MAX_ID`. The ids in front are whole ones, `lead` first, so a
- * lookup can check the finding from its sheet or valve instead of reading the whole model.
+ * lookup can check the finding from its sheet or valve instead of reading the whole model. A lead too long to go in
+ * leaves an empty first place (`<rule>:|<a>|…`): what follows is only some of the group, and the finding's own
+ * `elementIds` say what it is about.
  */
 export function groupFindingId(rule: string, group: FindingGroup, linked: readonly LinkedRef[] = [], subject?: string): string {
   const ids = [...new Set([...group.lead, ...group.ids])].sort();
   const members = JSON.stringify([ids, linked.map((l) => l.globalId).sort(), (subject ?? "").trim()]);
   const tail = `#group:${ids.length}:${sha384Digest(new TextEncoder().encode(members)).slice("sha384:".length).slice(0, 64)}`;
   let head = `${rule}:`;
-  for (const id of new Set([...group.lead, ...ids])) {
-    if (!id.includes("|") && head.length + id.length + 1 + tail.length <= MAX_GROUP_ID) head += `${id}|`;
+  const fits = (id: string) => !id.includes("|") && head.length + id.length + 1 + tail.length <= MAX_GROUP_ID;
+  for (const id of new Set(group.lead)) {
+    if (fits(id)) head += `${id}|`;
+    else {
+      head = `${rule}:|`;
+      break;
+    }
   }
+  for (const id of ids) if (!group.lead.includes(id) && fits(id)) head += `${id}|`;
   return head.padEnd(MAX_ID + 1 - tail.length, "|") + tail;
 }
 
