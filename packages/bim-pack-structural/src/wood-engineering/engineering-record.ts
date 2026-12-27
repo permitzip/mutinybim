@@ -138,7 +138,9 @@ export function trussBearingCases(result: Pick<WoodTrussAnalysisResult, "reactio
   if (lost.length) return { refused: `the load path has no case for ${lost.join(", ")}: rain and seismic reactions are carried by hand` };
   // A wind case that lifts the truss as a whole is the load path's uplift case, whatever it was called.
   const lifts = !mine.some((r) => r.case === "Wu") && mine.filter((r) => r.case === "W").reduce((t, r) => t + r.downLb, 0) < 0;
-  const out: Record<string, { case: TrussReactionCase; verticalN: number; horizontalN?: number }[]> = Object.create(null);
+  const out: Record<string, { case: TrussReactionCase; verticalN: number; horizontalN?: number }[]> = {};
+  // Joint labels are model data, including labels such as "constructor".
+  Object.setPrototypeOf(out, null);
   for (const r of mine) (out[r.joint] ??= []).push({ case: r.case === "W" && lifts ? "wind_up" : (CASES[r.case] as TrussReactionCase), verticalN: Math.round(r.downLb * LB * 10) / 10, ...(Math.abs(r.rightLb) > 0.5 ? { horizontalN: Math.round(r.rightLb * LB * 10) / 10 } : {}) });
   return out;
 }
