@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import { canonicalJson, isPlaced, organizationOf, phaseCoversOverlap, type BimElement, type PartTypeDefinition, type Vec2 } from "@permitzip/bim-kernel";
-import { FRAMING_PART_CLASS_ID } from "../classes";
 import { STRUCTURAL_MATERIAL } from "../materials";
 import { planeZ } from "../wood-roof/roof-framing-members";
 import { unit, type CfsDeckMember, type CfsPiece } from "./cfs-deck-members";
 import { CFS_DECK_PART_KEYS } from "./cfs-deck-settings";
+import { cfsMemberClassOf } from "./cfs-member-classes";
 
 // Steel is thin: a tenth of a millimetre would lose a twentieth of a flange.
 const r = (v: number) => Math.round(v * 1000) / 1000;
@@ -75,7 +75,7 @@ export function savedDeckStatus(elements: Readonly<Record<string, BimElement>>, 
   for (const member of members) {
     reads.add(member.id);
     const part = elements[member.id];
-    if (part?.kind !== "part" || part.classId !== FRAMING_PART_CLASS_ID || !isPlaced(part) || !phaseCoversOverlap(org, part, set, host)) {
+    if (part?.kind !== "part" || part.classId !== cfsMemberClassOf(member.role) || !isPlaced(part) || !phaseCoversOverlap(org, part, set, host)) {
       changed = true;
       continue;
     }

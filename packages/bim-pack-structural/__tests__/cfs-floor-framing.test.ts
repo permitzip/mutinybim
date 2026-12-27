@@ -56,10 +56,14 @@ describe("layout", () => {
     const drawn = await floor(), plain = await floor({ holes: [] });
     withShafts(() => {
       const shaft = (id: string, x: number) => shaftCommand(id, "FL2", "L2", { x: x * IN, y: 66 * IN }, 48 * IN, 36 * IN);
+      const before = read(plain, "SF");
       const host = apply(plain, [shaft("SH1", 144)]);
       const result = read(host, "SF");
       expect(result.members).toEqual(read(drawn, "SF").members);
       expect(result.dependsOn).toContain("SH1");
+      expect(result.rows).not.toBe(before.rows);
+      expect(result.rows).toEqual(read(drawn, "SF").rows);
+      expect(read(plain, "SF").rows).toEqual(before.rows);
       const both = read(apply(host, [shaft("SH2", 150)]), "SF");
       expect(codes(both)).toContain("openings-overlap");
       expect(both.members).toEqual([]);
@@ -403,6 +407,7 @@ describe("the model around it", () => {
     for (const cmd of [
       { type: "delete_elements", ids: [id], policy: "disconnect" },
       { type: "set_element_class", elementIds: [id], classId: null },
+      { type: "set_element_class", elementIds: [id], classId: "struct.cfs_post" },
       { type: "move_elements", ids: [id], delta: { x: 0, y: IN } },
       { type: "move_elements", ids: [id], delta: { x: 0, y: 0 }, dzMm: IN },
     ] as Command[]) {

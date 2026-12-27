@@ -26,15 +26,3 @@ export const STRUCTURAL_CLASSES: readonly PackClass[] = [
   { id: "struct.stem_wall", label: "Concrete stem walls", discipline: "structure", parent: "struct.wall", ifc: { exportOnly: true, entity: "IfcWall", predefinedType: "USERDEFINED", objectType: "STEM_WALL", typeEntity: "IfcWallType" }, recognize: { elementKinds: ["wall"], where: [{ path: "explicitClassId", op: "equals", value: "struct.stem_wall" }] }, description: "A short concrete wall that stands on a continuous footing and carries the wall or floor above it." },
   { id: "struct.pedestal", label: "Foundation pedestals", discipline: "structure", ifc: { entity: "IfcFooting", predefinedType: "USERDEFINED", objectType: "PEDESTAL", typeEntity: "IfcFootingType", import: { rule: "kernel.component", options: { heightField: "struct.pedestal_height_mm", shapeField: "struct.pedestal_shape", boxValue: "rectangular", cylinderValue: "round" } } }, recognize: { elementKinds: ["component"], where: [{ path: "category", op: "equals", value: "pedestal" }] }, drawsUnder: "structure" },
 ];
-
-/**
- * The class of a frame piece drawn as a part: a column, rafter, base or cap
- * plate, brace rod, purlin or girt of a supplier's frame brought in as part
- * types. A part takes it explicitly (`set_element_class`); nothing is
- * recognised by guessing, so a `generic` part nobody classed stays what it
- * was. It draws under Structure, and the coordination check reads the same
- * answer: such a part is an obstacle to services, as a column or beam is,
- * and starts a clash of its own only where it runs out through a roof or an
- * exterior wall.
- */
-export const FRAMING_PART_CLASS_ID = "struct.framing_part";
