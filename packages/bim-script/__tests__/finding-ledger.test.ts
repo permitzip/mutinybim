@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import { DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type ModelState, type Revision } from "@permitzip/bim-kernel";
-import { SERVER_FEATURES } from "@permitzip/bim-sync";
+import { serverProtocol } from "@permitzip/bim-sync";
 import { building, checkScriptOutput, checks, defineScript, documents, routes, runScript, sliceModel, units, type ScriptContext, type ScriptDefinition } from "../src";
 
 /**
@@ -11,7 +11,7 @@ import { building, checkScriptOutput, checks, defineScript, documents, routes, r
  * read refused (ledger, reach) or reported (trace), both or neither reach target.
  */
 const execute = (model: ModelState, script: ScriptDefinition) =>
-  runScript(script, { slice: sliceModel(model, script.manifest.reads, [], SERVER_FEATURES), values: {}, scriptHash: "sample" });
+  runScript(script, { slice: sliceModel(model, script.manifest.reads, [], serverProtocol().features), values: {}, scriptHash: "sample" });
 
 let model: ModelState;
 let beam = "";
@@ -35,7 +35,7 @@ beforeAll(async () => {
     },
   });
   let built: ModelState | undefined;
-  const checked = checkScriptOutput(empty, await execute(empty, script), { features: SERVER_FEATURES, pictures: false, onAfterEdits(m) { built = m; } });
+  const checked = checkScriptOutput(empty, await execute(empty, script), { features: serverProtocol().features, pictures: false, onAfterEdits(m) { built = m; } });
   if (!checked.ok || !built) throw new Error("The ledger fixture did not build.");
   model = built;
 }, 120_000);
