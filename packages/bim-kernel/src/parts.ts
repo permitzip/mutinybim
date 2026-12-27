@@ -1714,13 +1714,6 @@ export interface ResolvedConnector {
   readonly endType?: string;
 }
 
-/**
- * The type's 3D primitives with every parameter resolved, in the local frame.
- * A modeled part answers with one box per solid feature (its bounds), in that
- * feature's material, so footprints, snapping, picking and a stand-in drawing
- * work without the geometry engine; drawing and rendering use the real mesh
- * (part-model/engine.ts).
- */
 /** What one modeled type's boxes hang on besides its record, and the boxes worked out so far. */
 interface TypeBoxes {
   /** What of it is shaped by a file: one that loads later makes new boxes. */
@@ -1759,6 +1752,13 @@ function modelBoxes(def: PartTypeDefinition, model: NonNullable<PartTypeDefiniti
   return boxes;
 }
 
+/**
+ * The type's 3D primitives with every parameter resolved, in the local frame.
+ * A modeled part answers with one box per solid feature (its bounds), in that
+ * feature's material, so footprints, snapping, picking and a stand-in drawing
+ * work without the geometry engine; drawing and rendering use the real mesh
+ * (part-model/engine.ts).
+ */
 export function resolveGeometry(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>> = {}): ResolvedPrimitive[] {
   if (def.model) return [...modelBoxes(def, def.model, values)];
   const r = (d: Dim) => resolveDim(def, values, d);
