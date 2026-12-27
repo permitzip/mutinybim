@@ -120,6 +120,11 @@ export class WaitingDraws {
     for (const standIn of this.byElement.get(id) ?? []) standIn.arrive();
   }
 
+  /** Have `come` try again what couldn't be drawn. */
+  retry(): void {
+    this.order = null;
+  }
+
   /** Make them, nearest to `eye` first, while `more` gives time. */
   come(eye: THREE.Vector3, more: () => boolean): void {
     if (!this.order || this.from.distanceToSquared(eye) > MOVED_M ** 2) {
@@ -128,10 +133,10 @@ export class WaitingDraws {
     }
     const { order } = this;
     for (let next = order.at(-1); next && more(); next = order.at(-1)) {
-      // A failed draw must still be queued when the next frame or export retries
-      // without moving the camera. Some draws were already needed sooner.
-      if (this.all.has(next)) next.arrive();
+      // Out of the row first: one that can't be drawn mustn't stop every frame after it.
       order.pop();
+      // Some were needed sooner.
+      if (this.all.has(next)) next.arrive();
     }
   }
 }

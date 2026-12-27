@@ -1209,6 +1209,7 @@ export class ModelViewer3D {
 
   /** For whoever needs the whole drawing now: a still, a video, a file. */
   private finishDrawing(): void {
+    this.waiting?.retry();
     this.makeDraws();
     this.outlineDraws();
   }

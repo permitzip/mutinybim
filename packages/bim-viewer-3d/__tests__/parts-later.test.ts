@@ -171,6 +171,17 @@ it("retries an interrupted draw at the same camera position before exporting", a
   expect(inside.nativeRoot.children).toEqual(inside.nativeEntries.map(({ object }) => object));
 });
 
+it("goes on with the rest when one can't be drawn", () => {
+  page.viewer.setAuthored(building());
+  const [broken] = waiting();
+  if (!broken) throw new Error("Expected deferred geometry");
+  jest.spyOn(broken, "arrive").mockImplementation(() => { throw new Error("Can't be drawn"); });
+  expect(() => inside.makeDraws()).toThrow("Can't be drawn");
+  // The frames after it have the others, and a picture.
+  for (let frame = 0; frame < 3; frame++) inside.makeDraws();
+  expect(waiting()).toEqual([broken]);
+});
+
 it("shows what came a few times a second, not each by itself", () => {
   page.viewer.setAuthored(building());
   const before = waiting().length;
