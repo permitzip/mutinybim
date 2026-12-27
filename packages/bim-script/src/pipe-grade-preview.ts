@@ -1,4 +1,4 @@
-import { commandSchema, executeCommand, pipeDims, pipeSlopeDownstream, runHeightMm, withUpgradePolicy, type ModelState, type RunSegment } from "@permitzip/bim-kernel";
+import { commandSchema, executeCommand, pipeInvertMm, pipeSlopeDownstream, runHeightMm, withUpgradePolicy, type ModelState, type RunSegment } from "@permitzip/bim-kernel";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { slopeInPerFt, type SlopeRunOptions } from "./kit-routes";
@@ -69,23 +69,18 @@ const opposite = (end: End): End => end === "start" ? "end" : "start";
 const plan = (seg: RunSegment) => Math.hypot(seg.start.x - seg.end.x, seg.start.y - seg.end.y);
 const stop = (status: "refused" | "not_checked", reason: string, elementIds: readonly string[] = []): PipeGradePreview => ({ status, reason, elementIds });
 
-function boreRadius(seg: RunSegment): number | null {
-  if (seg.size.shape !== "pipe") return null;
-  const dims = pipeDims(seg.size);
-  return dims.listed && Number.isFinite(dims.idMm) && dims.idMm > 0 ? dims.idMm / 2 : null;
-}
-
 function heightMm(model: ModelState, seg: RunSegment, end: End): number {
   return runHeightMm(model.elements, seg.levelId, seg[end].z);
 }
 
 function frame(model: ModelState, seg: RunSegment, downstream: End): PipeGradeFrame {
-  const r = boreRadius(seg);
+  const invertStart = pipeInvertMm(model.elements, seg, "start");
+  const invertEnd = pipeInvertMm(model.elements, seg, "end");
   const start = heightMm(model, seg, "start"), end = heightMm(model, seg, "end");
   const fall = heightMm(model, seg, opposite(downstream)) - heightMm(model, seg, downstream);
   return {
     centreline: { start: length(start), end: length(end) },
-    invert: r === null ? null : { start: length(start - r), end: length(end - r) },
+    invert: invertStart === null || invertEnd === null ? null : { start: length(invertStart), end: length(invertEnd) },
     fall: length(fall),
     slope: measure("slope", Math.round((fall / plan(seg)) * 12 * 1e4) / 1e4, "in/ft"),
   };
@@ -168,12 +163,13 @@ export function previewPipeGrade(ctx: ScriptContext, opts: SlopeRunOptions): Pip
 
     let candidate = model;
     const changed = new Set<string>();
-    const graded = new Set<string>();
-    const drains = new Map<string, End>();
+    const gradedIds: string[] = [];
+    const steps: { segmentId: string; downstream: End; graded: boolean }[] = [];
     for (const step of order) {
       const segment = candidate.elements[step.id] as RunSegment;
-      drains.set(step.id, step.toward ?? pipeSlopeDownstream(candidate.elements, segment));
+      const downstream = step.toward ?? pipeSlopeDownstream(candidate.elements, segment);
       const command = slopeCommand(segment, step, inPerFt, keep);
+      steps.push({ segmentId: step.id, downstream, graded: command !== null });
       if (!command) continue;
       const parsed = commandSchema.safeParse(command);
       if (!parsed.success) return stop("refused", parsed.error.issues.map((issue) => issue.message).join(" "), [step.id]);
@@ -181,25 +177,21 @@ export function previewPipeGrade(ctx: ScriptContext, opts: SlopeRunOptions): Pip
       if (!result.ok) return stop("refused", result.error.message, result.error.elementIds ?? [step.id]);
       for (const id of result.changedIds) changed.add(id);
       candidate = result.model;
-      graded.add(step.id);
+      gradedIds.push(step.id);
     }
 
-    const pieces: PipeGradePiece[] = level.map((step) => {
-      const downstream = drains.get(step.id)!;
-      return {
-        segmentId: step.id, downstream, held: keep === "downstream" ? downstream : opposite(downstream), graded: graded.has(step.id),
-        before: frame(model, read(step.id), downstream), after: frame(candidate, candidate.elements[step.id] as RunSegment, downstream),
-      };
-    });
+    if (keep === "upstream") steps.reverse();
+    const pieces: PipeGradePiece[] = steps.map(({ segmentId, downstream, graded }) => ({
+      segmentId, downstream, held: keep === "downstream" ? downstream : opposite(downstream), graded,
+      before: frame(model, read(segmentId), downstream), after: frame(candidate, candidate.elements[segmentId] as RunSegment, downstream),
+    }));
 
     const first = pieces[0], last = pieces[pieces.length - 1];
     if (!first || !last) return stop("refused", "Give at least one level pipe piece.", opts.segments);
     const outer = (piece: PipeGradePiece, end: End): PipeGradeChainEnd => {
-      const r = boreRadius(read(piece.segmentId));
-      const before = heightMm(model, read(piece.segmentId), end);
-      const after = heightMm(candidate, candidate.elements[piece.segmentId] as RunSegment, end);
-      return { segmentId: piece.segmentId, end, centreline: { before: length(before), after: length(after) },
-        invert: r === null ? null : { before: length(before - r), after: length(after - r) } };
+      return { segmentId: piece.segmentId, end,
+        centreline: { before: piece.before.centreline[end], after: piece.after.centreline[end] },
+        invert: piece.before.invert && piece.after.invert ? { before: piece.before.invert[end], after: piece.after.invert[end] } : null };
     };
     const drain = outer(first, first.downstream);
     const far = outer(last, opposite(last.downstream));
@@ -220,7 +212,7 @@ export function previewPipeGrade(ctx: ScriptContext, opts: SlopeRunOptions): Pip
         fixed, free: keep === "downstream" ? far : drain,
         fall: { before: length(mmOf(far.centreline.before) - mmOf(drain.centreline.before)), after: length(mmOf(far.centreline.after) - mmOf(drain.centreline.after)) },
       },
-      pieces, gradedIds: [...graded], changedIds: [...changed].sort(),
+      pieces, gradedIds, changedIds: [...changed].sort(),
       ...(unknown.length ? { note: `No listed bore for ${unknown.join(", ")}, so ${unknown.length === 1 ? "its invert is" : "their inverts are"} not given (no wall thickness is assumed).` } : {}),
     };
   });

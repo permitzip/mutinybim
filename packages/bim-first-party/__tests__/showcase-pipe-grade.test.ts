@@ -7,7 +7,7 @@
  * restores it. bim-script's pipe-grade-showcase test checks plumbing.previewPipeGrade gives the note's numbers.
  */
 import {
-  buildSheetSceneFor, planCommit, sceneToSvg, validateModel, withUpgradePolicy, type Changeset, type Command, type ModelState, type RunSegment,
+  buildSheetSceneFor, planCommit, sheetProof, sceneToSvg, validateModel, withUpgradePolicy, type Changeset, type Command, type ModelState, type RunSegment,
 } from "@permitzip/bim-kernel";
 import { createShowcaseDemoModel } from "../src/seed";
 import {
@@ -58,6 +58,13 @@ describe("Showcase P-117: pipe grade with a fixed end", () => {
     expect(printed).toContain(`(free): invert ${free.beforeFt.toFixed(2)}' before, ${free.afterFt.toFixed(2)}' after`);
     expect(buildSheetSceneFor(model, PIPE_GRADE_SHEET, { projectName: "Showcase" }).textBlocks?.some((b) => b.itemId === PIPE_GRADE_NOTE)).toBe(true);
     expect(words(model)).toEqual(expect.arrayContaining([`${fixed.beforeFt.toFixed(2)}'`, `${free.beforeFt.toFixed(2)}'`]));
+  });
+
+  it("prints metric invert tags after a model unit change", () => {
+    const metric = commit(model, { type: "set_model_unit_system", unitSystem: "metric", expected: "imperial" }).model;
+    const proof = sheetProof(metric, PIPE_GRADE_SHEET, { projectName: "Showcase" });
+    expect(proof.findings.filter((f) => f.kind === "unit_leak" && f.source === "generated")).toEqual([]);
+    expect(words(metric).some((text) => /^-.*mm$/.test(text))).toBe(true);
   });
 
   it("the tags read the pipe as it stands: grading changes the print to the previewed inverts, undo restores it", () => {

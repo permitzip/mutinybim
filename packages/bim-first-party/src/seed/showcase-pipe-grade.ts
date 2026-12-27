@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { executeCommand, pipeDims, runHeightMm, type Command, type ModelState, type RunSegment } from "@permitzip/bim-kernel";
+import { executeCommand, heightText, pipeInvertMm, type Command, type ModelState, type RunSegment } from "@permitzip/bim-kernel";
 
 const pt = (x: number, y: number) => ({ x, y });
 const FT = 304.8;
@@ -35,6 +35,9 @@ export function showcasePipeGradeRuns(): readonly Command[] {
   return [{
     type: "route_run", idPrefix: PIPE_GRADE_RUN, levelId: "L1", domain: "pipe", size: { shape: "pipe", nominalMm: 4 * IN, material: "pvc" },
     system: SANITARY, elevationMm: SEWER_MM, slopeInPerFt: PIPE_GRADE_FOUND_IN_PER_FT, flow: "against_points", points: [sewer, corner, far], capEnd: true,
+  }, {
+    // Just upstream of the horizontal change of direction, measured from the elbow.
+    type: "place_run_accessory", accessoryId: "p117-cleanout", segmentId: PIPE_GRADE_PIECES[1], atMm: 600, family: "dwv.cleanout_wye",
   }];
 }
 
@@ -46,7 +49,7 @@ export function pipeGradeCommands(): readonly Command[] {
   return PIPE_GRADE_PIECES.map((segmentId): Command => ({ type: "set_slope", segmentId, inPerFt: PIPE_GRADE_IN_PER_FT, keep: "downstream", flow: "toward_start" }));
 }
 
-export interface PipeGradeRow { readonly segmentId: string; readonly end: "start" | "end"; readonly beforeFt: number; readonly afterFt: number }
+export interface PipeGradeRow { readonly segmentId: string; readonly end: "start" | "end"; readonly beforeMm: number; readonly afterMm: number; readonly beforeFt: number; readonly afterFt: number }
 
 /** The invert at each end of each piece, before and after the grade, on a copy of the model (nothing is applied). */
 export function pipeGradeInverts(model: ModelState): readonly PipeGradeRow[] {
@@ -59,9 +62,15 @@ export function pipeGradeInverts(model: ModelState): readonly PipeGradeRow[] {
   const invert = (m: ModelState, id: string, end: "start" | "end") => {
     const seg = m.elements[id] as RunSegment;
     if (seg?.kind !== "run_segment" || seg.size.shape !== "pipe") throw new Error(`showcase: ${id} should be a pipe`);
-    return Math.round(((runHeightMm(m.elements, seg.levelId, seg[end].z) - pipeDims(seg.size).idMm / 2) / FT) * 100) / 100;
+    const mm = pipeInvertMm(m.elements, seg, end);
+    if (mm === null) throw new Error(`showcase: ${id} has no listed bore`);
+    return mm;
   };
-  return PIPE_GRADE_PIECES.flatMap((id) => (["start", "end"] as const).map((end) => ({ segmentId: id, end, beforeFt: invert(model, id, end), afterFt: invert(after, id, end) })));
+  const feet = (mm: number) => Math.round((mm / FT) * 100) / 100;
+  return PIPE_GRADE_PIECES.flatMap((id) => (["start", "end"] as const).map((end) => {
+    const beforeMm = invert(model, id, end), afterMm = invert(after, id, end);
+    return { segmentId: id, end, beforeMm, afterMm, beforeFt: feet(beforeMm), afterFt: feet(afterMm) };
+  }));
 }
 
 const ft = (v: number) => `${v.toFixed(2)}'`;
@@ -81,7 +90,7 @@ export function showcasePipeGradeSheet(model: ModelState): readonly Command[] {
   const [s1, s2] = PIPE_GRADE_PIECES;
   const fixed = row(s1, "start");
   const free = row(s2, "end");
-  const line = (label: string, r: PipeGradeRow, mark: string) => ({ runs: [{ text: `${label}: invert ${ft(r.beforeFt)} before, ${ft(r.afterFt)} after${mark}` }] });
+  const line = (label: string, r: PipeGradeRow, mark: string) => ({ runs: [{ text: `${label}: invert ${ft(r.beforeFt)} before, ${ft(r.afterFt)} after${mark} (${heightText(r.beforeMm, "metric")} to ${heightText(r.afterMm, "metric")})` }] });
   return [
     { type: "create_group", groupId, name: "P-117 Pipe Grade With A Fixed End", description: "A sanitary branch whose grade is previewed with its sewer end held; shown only on P-117.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", ids, groupId },
@@ -91,7 +100,7 @@ export function showcasePipeGradeSheet(model: ModelState): readonly Command[] {
       name: "Sanitary branch to the sewer connection",
       viewType: "floor_plan",
       crop: { min: pt(X0 - 6 * FT, Y0 - 3 * FT), max: pt(X0 + 12 * FT, Y0 + 10 * FT) },
-      props: { level: "Level 1", discipline: "plumbing", scale: 24, viewBottomMm: Math.round(-4 * FT), viewDepthMm: Math.round(1 * FT), showLineCodes: false, groupDisplay: { [groupId]: "show" } },
+      props: { level: "Level 1", discipline: "plumbing", scale: 12, viewBottomMm: Math.round(-4 * FT), viewDepthMm: Math.round(1 * FT), showLineCodes: false, groupDisplay: { [groupId]: "show" } },
     },
     // Live: size, slope and the invert at both ends, read from each piece as it stands.
     ...[
@@ -102,7 +111,7 @@ export function showcasePipeGradeSheet(model: ModelState): readonly Command[] {
       tag: { elementId: element, template: "fields", fields: ["pipe.size", "pipe.slope", "pipe.invert_start", "pipe.invert_end"], leader: true, anchorT: 0.5, mask: true },
     })),
     { type: "create_sheet", sheetId: PIPE_GRADE_SHEET, number: "P-117", name: "PIPE GRADE WITH A FIXED END", discipline: "plumbing", group: "Plumbing", sortOrder: 617 },
-    { type: "place_viewport", viewportId: "vp-p117-pipe-grade", sheetId: PIPE_GRADE_SHEET, viewId: PIPE_GRADE_PLAN, center: { x: 330, y: 400 }, scale: 24 },
+    { type: "place_viewport", viewportId: "vp-p117-pipe-grade", sheetId: PIPE_GRADE_SHEET, viewId: PIPE_GRADE_PLAN, center: { x: 380, y: 327 }, scale: 12 },
     {
       type: "create_text_note",
       itemId: PIPE_GRADE_NOTE,
@@ -111,8 +120,8 @@ export function showcasePipeGradeSheet(model: ModelState): readonly Command[] {
       width: 520,
       paragraphs: [
         { runs: [{ text: "SHOWCASE: INVERTS BEFORE AND AFTER A GRADE WITH ONE END HELD (PLAN BELOW)", bold: true }] },
-        { runs: [{ text: "A 4\" PVC sanitary branch below Level 1 runs 6 ft north from the sewer connection, then 8 ft east to a capped fixture stub. It is laid as found at 1/8 in. per ft. The tags read the size, slope and invert at both ends of each piece as it stands. The fixed end is the open end at the sewer connection (south); the free end is the cap (east)." }] },
-        { runs: [{ text: "Preview of a 1/4 in. per ft grade with the sewer end held (plumbing.previewPipeGrade, the same options as routes.slope). Elevations are above the project's zero, the invert half the listed bore below the centreline:" }] },
+        { runs: [{ text: "A 4\" (DN100) PVC sanitary branch below Level 1 runs 6 ft (1.83 m) north from the sewer connection, then 8 ft (2.44 m) east to a capped fixture stub. It is laid as found at 1/8 in. per ft (1.04%). The tags read the size, slope and invert at both ends of each piece as it stands. The fixed end is the open end at the sewer connection (south); the free end is the cap (east)." }] },
+        { runs: [{ text: "Preview of a 1/4 in. per ft (2.08%) grade with the sewer end held (plumbing.previewPipeGrade, the same options as routes.slope). Elevations are above the project's zero, the invert half the listed bore below the centreline:" }] },
         line(`Sewer end of ${s1} (FIXED)`, fixed, ", held"),
         line(`Corner, ${s1} end`, row(s1, "end"), ""),
         line(`Corner, ${s2} start`, row(s2, "start"), ""),

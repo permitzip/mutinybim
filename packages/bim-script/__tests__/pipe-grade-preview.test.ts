@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { DEFAULT_SETTINGS, runHeightMm, type ModelState, type Revision, type RunSegment } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, resolvePipingField, runHeightMm, type ModelState, type Revision, type RunSegment } from "@permitzip/bim-kernel";
 import { serverProtocol } from "@permitzip/bim-sync";
 import { measureIn } from "@permitzip/bim-units";
 import { building, checkScriptOutput, defineScript, plumbing, routes, runScript, sliceModel, units, type PipeGradePreview, type ScriptDefinition, type SlopeRunOptions } from "../src";
@@ -110,6 +110,7 @@ it("gives a null invert and says so when the bore isn't listed, never assuming a
   expect(report.pieces[0]!.after.invert).toBeNull();
   expect(report.chain.fixed.invert).toBeNull();
   expect(report.note).toMatch(/No listed bore/);
+  expect(resolvePipingField(odd.elements, f.far, "pipe.invert_end", "metric")).toEqual({ value: null, text: "" });
 });
 
 it("refuses a gap in the chain and a fixed end held against another straight pipe", async () => {
