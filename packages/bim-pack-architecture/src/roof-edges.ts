@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { isConvexRing, planHostHoles, recordsOfKinds, signedPolygonArea, type BimElement, type Vec2 } from "@permitzip/bim-kernel";
+import { isConvexRing, planHostHoles, polygonBounds, recordsOfKinds, signedPolygonArea, type BimElement, type Vec2 } from "@permitzip/bim-kernel";
 import { asRoof, outsideRings, ROOF_KIND, roofFacets, type RoofFacet, type RoofRecord } from "./kinds";
 
 /**
@@ -188,10 +188,6 @@ function edgesOf(facets: readonly RoofFacet[], holes: readonly (readonly Vec2[])
   return out;
 }
 
-const boxOf = (ring: readonly Vec2[]): readonly [number, number, number, number] => [
-  Math.min(...ring.map((p) => p.x)), Math.min(...ring.map((p) => p.y)), Math.max(...ring.map((p) => p.x)), Math.max(...ring.map((p) => p.y)),
-];
-
 /** The faces of a roof, or why they can't stand for it. */
 function facesOf(roof: RoofRecord): readonly RoofFacet[] | RoofNotMeasuredReason {
   if (!roof.zones && (roof.form === "gable" || roof.form === "hip")) {
@@ -211,8 +207,10 @@ export function roofEdgeTakeoff(elements: Elements, roofIds?: readonly string[])
   const records = recordsOfKinds(elements, [ROOF_KIND]);
   const everyRoof = records.flatMap((el) => {
     const roof = asRoof(el);
-    return roof && roof.outline.length >= 3 ? [{ id: String(el.id), box: boxOf(roof.outline) }] : [];
+    const box = roof && roof.outline.length >= 3 ? polygonBounds(roof.outline) : null;
+    return roof && box ? [{ id: String(el.id), roof, box }] : [];
   });
+  const byId = new Map(everyRoof.map((r) => [r.id, r]));
   const ids = roofIds ? [...new Set(roofIds)] : records.map((el) => String(el.id));
   const roofs: RoofEdgeSet[] = [];
   const notMeasured: { roofId: string; reason: RoofNotMeasuredReason }[] = [];
@@ -222,9 +220,9 @@ export function roofEdgeTakeoff(elements: Elements, roofIds?: readonly string[])
       notMeasured.push({ roofId, reason: el ? "not_a_roof" : "not_found" });
       continue;
     }
-    const roof = asRoof(el);
-    const faces = roof && roof.outline.length >= 3 ? facesOf(roof) : "unreadable";
-    if (!roof || typeof faces === "string") {
+    const entry = byId.get(roofId);
+    const faces = entry ? facesOf(entry.roof) : "unreadable";
+    if (!entry || typeof faces === "string") {
       notMeasured.push({ roofId, reason: typeof faces === "string" ? faces : "unreadable" });
       continue;
     }
@@ -237,8 +235,8 @@ export function roofEdgeTakeoff(elements: Elements, roofIds?: readonly string[])
       else if (edge.kind) totalsMm[edge.kind] += edge.lengthMm;
       else unclassifiedMm += edge.lengthMm;
     }
-    const [x0, y0, x1, y1] = boxOf(roof.outline);
-    const roofsNearby = everyRoof.filter(({ id, box }) => id !== roofId && box[0] <= x1 && box[2] >= x0 && box[1] <= y1 && box[3] >= y0).map((r) => r.id).sort();
+    const { min, max } = entry.box;
+    const roofsNearby = everyRoof.filter(({ id, box }) => id !== roofId && box.min.x <= max.x && box.max.x >= min.x && box.min.y <= max.y && box.max.y >= min.y).map((r) => r.id).sort();
     roofs.push({ roofId, edges, totalsMm, unclassifiedMm, stepPlanMm, roofsNearby });
   }
   return { roofs, notMeasured };
