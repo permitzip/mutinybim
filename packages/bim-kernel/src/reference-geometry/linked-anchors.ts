@@ -215,7 +215,7 @@ const NO_ONE_HEIGHT = /^IFC(ROOF|STAIR|RAMP|RAILING|BEAM|MEMBER|PLATE|.*FITTING$
 /**
  * The height (host mm) a linked element is at, or null when its box can't say.
  * A linked element is known by its lowest and highest point, already moved,
- * turned and scaled into the host: a floor is at its top, a level pipe or duct
+ * turned and scaled into the host: a floor is at its top, a level run
  * at its centre line, and a wall, column, ceiling or unit at its underside.
  */
 export function linkedHeightMm(item: ReferenceItem): number | null {
