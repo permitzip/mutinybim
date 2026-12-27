@@ -1,8 +1,8 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Copy, Plus, UserMinus } from 'lucide-react'
-import { REVIEW_OUTCOMES, REVIEW_OUTCOME_LABELS, lineageRoleWords, type Lineage } from '@permitzip/bim-kernel/lineages'
+import { REVIEW_OUTCOMES, REVIEW_OUTCOME_LABELS, lineageRoleWords, recordLabels, type Lineage } from '@permitzip/bim-kernel/lineages'
 import type { LineageRequest } from '@permitzip/bim-sync'
 import type { LineageServerMessage } from '@permitzip/bim-sync/lineages'
 import { useEditorHost } from '@permitzip/bim-editor/host'
@@ -298,14 +298,6 @@ function PeopleTab({ projectId, copyId }: { readonly projectId: string; readonly
 
 type Delta = Extract<LineageServerMessage, { type: 'lineage_delta_result' }>
 
-/** What each changed record is called. Two with the same name also show their ids, so they can be told apart. */
-function recordLabels(d: Delta): ReadonlyMap<string, string> {
-  const named = d.changedIds.map((id) => [id, d.names?.[id] ?? id] as const)
-  const count = new Map<string, number>()
-  for (const [, name] of named) count.set(name, (count.get(name) ?? 0) + 1)
-  return new Map(named.map(([id, name]) => [id, (count.get(name) ?? 0) > 1 ? `${name} · ${id}` : name]))
-}
-
 function useCopyDelta(ask: CopiesDialogProps['ask'], copyId: string) {
   const [delta, setDelta] = useState<{ readonly state: 'loading' } | { readonly state: 'error'; readonly text: string } | { readonly state: 'ready'; readonly value: Delta }>({ state: 'loading' })
   const [attempt, setAttempt] = useState(0)
@@ -387,10 +379,10 @@ function AcceptBackTab({ ask, copy, parentName }: { readonly ask: CopiesDialogPr
   const [picked, setPicked] = useState<readonly string[]>([])
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<Notice>(null)
+  const names = useMemo(() => delta.state === 'ready' ? recordLabels(delta.value.changedIds, (id) => delta.value.names?.[id]) : null, [delta])
   if (delta.state === 'loading') return <p className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner /> Loading what the copy changed…</p>
   if (delta.state === 'error') return <NoticeLine notice={{ tone: 'error', text: delta.text }} />
   const ids = delta.value.changedIds
-  const names = recordLabels(delta.value)
   async function accept(d: Delta) {
     setBusy(true)
     setNotice(null)
@@ -417,7 +409,7 @@ function AcceptBackTab({ ask, copy, parentName }: { readonly ask: CopiesDialogPr
           <li key={id} className="flex items-center gap-2">
             <Checkbox id={`copies-rec-${id}`} checked={picked.includes(id)} onCheckedChange={(on) => setPicked((p) => (on === true ? [...p, id] : p.filter((x) => x !== id)))} data-testid="copies-record" />
             <label htmlFor={`copies-rec-${id}`} className="text-sm">
-              {names.get(id) ?? id}
+              {names?.get(id) ?? id}
             </label>
           </li>
         ))}

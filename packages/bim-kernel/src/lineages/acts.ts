@@ -254,7 +254,7 @@ export function acceptBack(input: AcceptBackInput): AcceptBackResult {
     const needs = withModelStatePacks(target.head, () => mergeDependencies(dependencyRecords, { targetOf: targetAt, connectionsOf: () => [] }));
     for (const w of merge.writes) {
       const missing = needs.get(w.elementId)?.filter((id) => !chosen.has(id)) ?? [];
-      if (missing.length > 0) throw new LineageError(newRecordsNeeded(w.elementId, missing, childRecord));
+      if (missing.length > 0) throw new LineageError(newRecordsNeeded(w.elementId, missing, childRecord, onChild));
     }
   }
   const landing = landMergePart(target.head, merge.writes, { add: merge.addConnections, remove: merge.removeConnections });
