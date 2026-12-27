@@ -182,6 +182,8 @@ export const partCommandSchemas = [
      * on purpose.
      */
     openEnds: z.enum(["refuse", "cap", "leave"]).optional(),
+    /** Refuse collateral tag removal when replacing a target without a unique successor. */
+    preserveTags: z.boolean().optional(),
   }),
   z.object({
     type: z.literal("set_parameters"),
@@ -1034,6 +1036,21 @@ function zonesNaming(model: ModelState, removed: ReadonlySet<ElementId>): Zone[]
   );
 }
 
+/** A marker references a level by id. Losing that level silently removes a
+ * section reference from printed plans. Never cascade into the section. */
+function refuseLostMarkerLevel(model: ModelState, removed: ReadonlySet<ElementId>, undo?: ModelState["elements"]): void {
+  if (![...removed].some((id) => model.elements[id]?.kind === "level")) return;
+  for (const prior of documentIndex(model).views) {
+    // An undo can remove the view or clear its marker in the same revision.
+    const view = undo ? undo[prior.id] : prior;
+    if (view?.kind !== "view" || view.deleted) continue;
+    const level = view.props?.markerLevelId;
+    if (level && removed.has(asElementId(level)) && !removed.has(view.id)) {
+      refuse(undo ? "undo_refused" : "has_dependents", `View "${view.name}" still uses this marker level. Move or clear its marker first.`, [view.id, asElementId(level)]);
+    }
+  }
+}
+
 /**
  * A shared imported IFC set (`ifc_set`) goes only once no element that stays names it: deleting it would take the
  * set off every element that does, and out of their IFC export, without a word. Whatever the policy: cascading to
@@ -1077,6 +1094,7 @@ function deleteElements(model: ModelState, command: Extract<PartCommand, { type:
       refuse("invalid_value", `${el.name} is the model's only level, and everything is drawn on a level. Add another level first, then delete this one (or rename it)`, [el.id]);
     }
   }
+  refuseLostMarkerLevel(model, plan.removed);
   refuseNamedKeptSets(model, plan.removed);
   refuseNamedMeshFiles(model, plan.removed);
   let runPlan = planRunDelete(reader, plan.removed);
@@ -1137,6 +1155,16 @@ function deleteElements(model: ModelState, command: Extract<PartCommand, { type:
       }
     }
     runPlan = planRunDelete(reader, plan.removed);
+  }
+  // Recheck in the command, including tags added since preview and tags on
+  // fittings pruned by the disconnect. Explicitly requested tags may still go.
+  if (command.preserveTags) {
+    const requested = new Set(ids);
+    const tags = [...plan.removed].filter((id) => {
+      const item = model.elements[id];
+      return item?.kind === "drawing_item" && item.shape === "tag" && !requested.has(id);
+    });
+    if (tags.length) refuse("has_dependents", `Nothing deleted: this would remove ${plural(tags.length, "drawing tag")} (${tags.slice(0, 5).join(", ")}). Reassign or remove the tags before replacing their targets.`, tags);
   }
   const working = draftElements(model.elements);
   for (const id of plan.removed) delete working[id];
@@ -1695,6 +1723,14 @@ function undo(model: ModelState, command: Extract<PartCommand, { type: "undo" }>
     working[id] = prior;
     restored.push(id);
   }
+  for (const id of restored) {
+    const view = working[id];
+    if (view?.kind !== "view" || view.deleted || !view.props?.markerLevelId) continue;
+    const current = model.elements[id];
+    if (current?.kind === "view" && !current.deleted && current.props?.markerLevelId === view.props.markerLevelId) continue;
+    const markerLevel = asElementId(view.props.markerLevelId);
+    if (working[markerLevel]?.kind !== "level") refuse("undo_refused", "The marker level no longer exists. Restore the level first.", [id, markerLevel]);
+  }
   const stay = new Set(fileRecordsStillNamed(model.elements, working, removed));
   for (const id of stay) working[id] = reader.get(id);
   removed = removed.filter((id) => !stay.has(id));
@@ -1706,6 +1742,7 @@ function undo(model: ModelState, command: Extract<PartCommand, { type: "undo" }>
     return k === "level" || k === "part_type" || k === "mep_system";
   }));
   if (holders.size > 0) {
+    refuseLostMarkerLevel(model, holders, working);
     // Test the restored model: a part may stop using the type as part of this undo.
     const users = membersOf({ ...model, elements: working }, holders);
     if (users.length > 0) {
