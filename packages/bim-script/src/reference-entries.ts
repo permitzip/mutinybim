@@ -6497,6 +6497,13 @@ export default defineScript({
     topics: ["mechanical", "hvac", "load calculation report", "load report", "sheet", "schedule", "table", "submittal"],
   },
   {
+    name: "mechanical.compareNativeDesignDayRuns",
+    summary: "Check two saved EnergyPlus receipts against the exact epJSON, sizing CSV and successful log. Compare grouped inputs and candidate minus baseline room loads (W) and flows (m3/s). Incompatible runs give reasons and no numbers. No solver call or causal attribution.",
+    signature: "compareNativeDesignDayRuns(baseline: SavedNativeDesignDayRun, candidate: SavedNativeDesignDayRun): DesignDayComparison",
+    example: kitExampleSource("compare-design-day-runs"),
+    topics: ["energyplus", "thermal", "design day", "compare saved runs", "native solver receipt", "room loads", "airflow"],
+  },
+  {
     name: "mechanical.thermalDesignDayBasis",
     summary: "Review the prepared EnergyPlus design-day inputs for the script's model slice, with exact epJSON checksum, units, and missing authored facts. Does not launch a solve.",
     signature: "thermalDesignDayBasis(ctx: ScriptContext): MechanicalDesignDayBasis",

@@ -35,6 +35,7 @@ export * from "./solver/ventilation-readback";
 export * from "./solver/staged-unit-readback";
 export * from "./solver/http-worker";
 export * from "./solver/native-design-day";
+export * from "./solver/design-day-comparison";
 export * from "./solver/analytical-design-day";
 export * from "./solver/room-airflow";
 export * from "./solver/unit-peak";

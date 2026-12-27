@@ -1965,6 +1965,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["thermal shell", "linked ifc", "linked architecture", "analytical stand-in", "thermalShellFromLink", "energy model", "loads", "thermal zones", "rooms from linked walls", "clash", "EnergyPlus", "building.thermalShellFromLink"],
   },
   {
+    name: "compare-design-day-runs",
+    title: "Compare saved design-day runs",
+    builds: "Reports input changes and room load and airflow deltas for two synthetic EnergyPlus fixtures. Missing or incompatible evidence blocks the numbers.",
+    topics: ["EnergyPlus", "thermal", "design days", "native solver receipt", "room loads", "airflow"],
+  },
+  {
     name: "thermal-design-day-receipt",
     title: "Thermal design day receipt",
     builds: "Authors one synthetic conditioned zone and two explicit typed Fahrenheit design days. Reports the EnergyPlus input digest, zone map, converted SI values and missing authored facts without running a solver.",
