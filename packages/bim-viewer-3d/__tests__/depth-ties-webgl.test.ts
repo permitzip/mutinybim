@@ -23,8 +23,11 @@ import { FT, gradedSite, lowered } from "./fixtures/graded-site";
 
 const chrome = [process.env.CHROME_PATH, "/usr/bin/google-chrome", "/usr/bin/chromium", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"].find((path) => path && existsSync(path));
 
-/** All views usually take 20 to 40 seconds together, and one a fraction of a second. If one never comes back, the test fails with its name. */
-const DRAWING_MS = 240_000, ONE_VIEW_MS = 45_000;
+/**
+ * One view takes a fraction of a second, and up to 4 on a busy 4-core machine. All of them take 45 to 70 there, and
+ * once over 2 minutes. A view that never comes back fails the test with its name, long before the limit for them all.
+ */
+const DRAWING_MS = 480_000, ONE_VIEW_MS = 45_000;
 
 /** A shot, and what to call it if it never comes back. */
 interface Named { readonly name: string; readonly shot: Shot }
@@ -130,7 +133,7 @@ const threeWays = (name: string, shots: readonly [Shot, Shot, Shot]): Named[] =>
         return threeWays(`a slab on ${grade} ground, ${from(look)}`, [{ first: slab, second: drawn(lowered(site.ground)), look }, { first: slab, second: ground, look }, { first: ground, second: slab, look }]);
       }),
     ]);
-  }, DRAWING_MS + 20_000);
+  }, DRAWING_MS + 60_000);
 
   it("draws with the renderer that rounds corners coarsely, and with both near limits", () => {
     expect(seen.renderer).toMatch(/swiftshader/i);
