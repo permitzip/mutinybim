@@ -806,6 +806,9 @@ export class ModelViewer3D {
   private categoryView: CategoryView | null = null;
   /** Elements the open view's groups or phase filter hide (not drawn, not picked, not box-selected). */
   private hiddenElements: ReadonlySet<string> = new Set();
+  /** Someone walks, or is about to: the model is drawn as they stand in it (`liveDisplayOf`), and it was when last drawn. */
+  private drawsWalk = false;
+  private drewWalk = false;
   private readonly toneMaterials = new Map<string, { group: RenderGroup; tint?: number; tone: "halftone" | "dashed"; material: THREE.MeshStandardMaterial }>();
   private dashedEdge: THREE.LineDashedMaterial | null = null;
   private readonly raycaster = new THREE.Raycaster();
@@ -1975,7 +1978,8 @@ export class ModelViewer3D {
     const tones = new Map<string, "halftone" | "dashed">();
     const hidden = new Set<string>();
     const shown = this.worn?.view ?? this.categoryView;
-    const resolve = liveDisplayOf(view, this.worn?.context ?? this.displayContext, shown);
+    const resolve = liveDisplayOf(view, this.worn?.context ?? this.displayContext, shown, this.drawsWalk);
+    this.drewWalk = this.drawsWalk;
     // The plan shows what its sheet shows: the same view range test.
     const outsideRange = liveViewRangeExcludes(view, shown, this.mode === "plan");
     if (outsideRange) {
@@ -1996,6 +2000,18 @@ export class ModelViewer3D {
     }
     this.hiddenElements = hidden;
     return tones;
+  }
+
+  /**
+   * Draw the model as whoever starts or stops walking sees it: once, like an
+   * edit, and not at all when the view fades no discipline or something else
+   * has drawn it since.
+   */
+  private drawForWalk(): void {
+    const { lastAuthored } = this;
+    const shown = this.worn?.view ?? this.categoryView;
+    if (this.disposed || !lastAuthored || !shown?.props?.discipline || this.drewWalk === this.drawsWalk) return;
+    this.setAuthored(lastAuthored.accepted, lastAuthored.view);
   }
 
   private toneMaterial(group: RenderGroup, tone: "halftone" | "dashed", tint?: number): THREE.MeshStandardMaterial {
@@ -4776,7 +4792,7 @@ export class ModelViewer3D {
 
   private finishGameWalk(): void {
     if (!this.gameWalkOn) return;
-    this.gameWalkOn = false;
+    this.gameWalkOn = this.drawsWalk = false;
     this.behind.stop();
     this.shadersAhead?.expect();
     this.walkUse?.dispose();
@@ -4807,6 +4823,7 @@ export class ModelViewer3D {
     this.controls.enabled = true;
     void this.controls.setLookAt(eye.x, eye.y, eye.z, target.x, target.y, target.z, false);
     if (this.styleBeforeWalk) this.setVisualStyle(this.styleBeforeWalk);
+    this.drawForWalk();
     for (const listener of this.gameWalkListeners) listener(false);
   }
 
@@ -4904,7 +4921,9 @@ export class ModelViewer3D {
         }
       }
       this.releaseCameraMode();
+      this.drawsWalk = true;
       this.styleForWalk();
+      this.drawForWalk();
       this.walkDetail?.begin();
       this.releaseGameWalkMode = this.claimCameraMode("game-walk", () => this.finishGameWalk());
       this.gameWalkOn = true;
