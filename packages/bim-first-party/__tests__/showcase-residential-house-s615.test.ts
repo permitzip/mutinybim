@@ -131,6 +131,24 @@ describe("the sheets", () => {
     const metric = run(model, { type: "set_model_unit_system", unitSystem: "metric", expected: "imperial" } as Command);
     expect(sheetProof(metric, sheet, { projectName: "Showcase" }).findings.filter((f) => f.kind === "unit_leak" && f.source === "generated").map((f) => f.message)).toEqual([]);
   });
+  it("keeps every governing check and all its details in the two columns on S-618", () => {
+    const sections = (show: string) => withModelStatePacks(model, () => {
+      const spec = lateralSheetSpec(model, { subjectId: ids.lateral, options: { show } } as never);
+      if ("refused" in spec) throw new Error(spec.refused);
+      return spec.sections!;
+    });
+    expect([...sections("governing_capacity"), ...sections("check_details")]).toEqual(sections("governing"));
+    const metric = run(model, { type: "set_model_unit_system", unitSystem: "metric", expected: "imperial" } as Command);
+    for (const m of [model, metric]) {
+      const { itemBounds } = buildSheetBaseScene(m, HOUSE_SHEETS.lists, { projectName: "Showcase" });
+      const columns = ["bracing", "lumber", "checks", "details"].map((key) => itemBounds![`calc-s615-${key}`]!);
+      for (const [i, box] of columns.entries()) {
+        expect(box.h).toBeGreaterThan(0);
+        expect(box.y + box.h).toBeLessThan(597);
+        expect(box.x + box.w).toBeLessThan(columns[i + 1]?.x ?? 800);
+      }
+    }
+  });
   it("list every check that isn't a pass first, claim no number for one not worked out, and say how many more pass", () => {
     const section = (show: string) => withModelStatePacks(model, () => { const r = lateralSheetSpec(model, { subjectId: ids.lateral, options: { show } } as never); if ("refused" in r) throw new Error(r.refused); return r.sections!.find((x) => x.title.startsWith("Capacity checks"))!; });
     const total = lateral(model).capacity.length;

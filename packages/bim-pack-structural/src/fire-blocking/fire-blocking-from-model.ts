@@ -39,7 +39,7 @@ export const IRC_RULE_EDITION = "2021";
 const IRC_RULE = "R302.11 fireblocking and R302.12 draftstopping";
 export const IRC_RULES = [{ family: "irc", edition: IRC_RULE_EDITION, rule: IRC_RULE }] as const;
 /** R302.12: the concealed space is divided so no area is over this. */
-const DRAFTSTOP_FT2 = 1000;
+export const DRAFTSTOP_FT2 = 1000;
 const FT2 = 304.8 * 304.8;
 const LUMBER_MM = 38.1;
 
