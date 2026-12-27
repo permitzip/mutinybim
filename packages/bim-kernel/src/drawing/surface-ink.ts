@@ -66,14 +66,14 @@ const hex2 = (c: number) => Math.round(Math.min(255, Math.max(0, c))).toString(1
 /** Context nobody models here (a linked building). */
 const CONTEXT: SurfacePiece = { group: "wall" };
 
-/** The surfaces of one drawing's elements. `gray`: the view shows no color. */
+/** The surfaces of one drawing's elements. `gray`: the view shows no color. `realistic`: it shows what things are made of, not their systems' colors. */
 export class SurfaceInks {
   private readonly surfaceOf = new Map<string, (piece: SurfacePiece) => Surface>();
   private readonly looks = new Map<string, SurfaceLook>();
   /** What an element's solid is, for the faces that don't say. */
   private readonly own = new Map<string, SurfacePiece>();
 
-  constructor(private readonly model: ModelState, private readonly gray: boolean) {}
+  constructor(private readonly model: ModelState, private readonly gray: boolean, private readonly realistic = false) {}
 
   /** The look of a face of `solid`; `normal` decides only for a wall or floor finished differently on each side. */
   private look(face: Face, solid: ElementSolid | undefined, normal: () => RunPoint): SurfaceLook {
@@ -86,7 +86,7 @@ export class SurfaceInks {
       let of = this.surfaceOf.get(face.owner);
       if (!of && el) this.surfaceOf.set(face.owner, (of = elementSurfaces(this.model, el)));
       const piece: SurfacePiece = side ? { ...says, side } : says;
-      this.looks.set(key, (look = lookOfSurface(this.model, of ? of(piece) : piece)));
+      this.looks.set(key, (look = lookOfSurface(this.model, of ? of(piece) : piece, this.realistic)));
     }
     return look;
   }

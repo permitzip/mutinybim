@@ -125,10 +125,11 @@ describe("c5p conformance covers the new points", () => {
     const gear = { label: "Gear", color: 0x123456, roughness: 0.5, metalness: 0, opacity: 0.4 };
     const runs = { pipe: { segment: "yy_gear", material: () => undefined } };
     expect(problemsWith({ groups: { yy_gear: gear }, parts: { generic: "wall" }, runs })).toEqual([]);
-    expect(problemsWith({ groups: { yy_gear: { ...gear, label: " ", color: 0x1000000, opacity: 1.5 }, wall: gear }, runs: { pipe: { ...runs.pipe, fitting: "yy_missing" } } })).toEqual([
+    expect(problemsWith({ groups: { yy_gear: { ...gear, label: " ", color: 0x1000000, opacity: 1.5, realistic: { color: 0, roughness: 2, metalness: 0 } }, wall: gear }, runs: { pipe: { ...runs.pipe, fitting: "yy_missing" } } })).toEqual([
       expect.stringContaining('surface group "yy_gear" has no label'),
       expect.stringContaining('"yy_gear": color must be a number from 0 to 0xFFFFFF'),
       expect.stringContaining('"yy_gear": roughness, metalness and opacity must be from 0 to 1'),
+      expect.stringContaining('"yy_gear": realistic roughness, metalness and opacity must be from 0 to 1'),
       expect.stringContaining('surface group "wall" is the kernel\'s own'),
       expect.stringContaining('no installed adapter brings the surface group "yy_missing"'),
     ]);

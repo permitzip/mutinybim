@@ -52,6 +52,18 @@ export const SURFACE_GROUP_LOOK = {
   glazing: { color: 0x7ba9c4, roughness: 0.06, metalness: 0.28, opacity: 0.36 },
 } as const satisfies Readonly<Record<string, SurfaceLook>>;
 
+/** What a group is made of where the picture is meant to look real. The colors above tell systems apart in a drawing. Absent: the same in both. */
+const REALISTIC_LOOK: Readonly<Partial<Record<string, SurfaceLook>>> = {
+  pipe: { color: 0xe6e8e6, roughness: 0.28, metalness: 0 },
+  riser: { color: 0xb4babd, roughness: 0.42, metalness: 0.85 },
+};
+
+/** A finish group an adapter brings. `realistic`: its look in a realistic view, where that differs. */
+export interface NetworkSurfaceGroup extends SurfaceLook {
+  readonly label: string;
+  readonly realistic?: SurfaceLook;
+}
+
 /** A network owns the rendering of its routes; an unregistered route still has a body. */
 interface RouteSurface {
   readonly segment: SurfaceGroup;
@@ -61,7 +73,7 @@ interface RouteSurface {
 }
 
 export interface NetworkSurfaces {
-  readonly groups?: Readonly<Record<string, SurfaceLook & { readonly label: string }>>;
+  readonly groups?: Readonly<Record<string, NetworkSurfaceGroup>>;
   readonly roles?: Readonly<Record<string, SurfaceGroup>>;
   readonly parts?: Partial<Record<PartCategory, SurfaceGroup>>;
   readonly runs?: Readonly<Record<string, RouteSurface>>;
@@ -72,11 +84,14 @@ export interface NetworkSurfaces {
 export function networkSurfaceProblems(surfaces: NetworkSurfaces, groups: ReadonlySet<string>): string[] {
   const out: string[] = [];
   const share = (n: unknown) => typeof n === "number" && n >= 0 && n <= 1;
-  for (const [name, { label, color, roughness, metalness, opacity }] of Object.entries(surfaces.groups ?? {})) {
+  for (const [name, group] of Object.entries(surfaces.groups ?? {})) {
     if (Object.hasOwn(SURFACE_GROUP_LOOK, name)) out.push(`surface group "${name}" is the kernel's own; choose another name`);
-    if (typeof label !== "string" || !label.trim()) out.push(`surface group "${name}" has no label`);
-    if (!Number.isInteger(color) || color < 0 || color > 0xffffff) out.push(`surface group "${name}": color must be a number from 0 to 0xFFFFFF`);
-    if (!share(roughness) || !share(metalness) || !share(opacity ?? 1)) out.push(`surface group "${name}": roughness, metalness and opacity must be from 0 to 1`);
+    if (typeof group.label !== "string" || !group.label.trim()) out.push(`surface group "${name}" has no label`);
+    const looks: readonly (readonly [string, SurfaceLook])[] = [["", group], ...(group.realistic ? [["realistic ", group.realistic] as const] : [])];
+    for (const [which, { color, roughness, metalness, opacity }] of looks) {
+      if (!Number.isInteger(color) || color < 0 || color > 0xffffff) out.push(`surface group "${name}": ${which}color must be a number from 0 to 0xFFFFFF`);
+      if (!share(roughness) || !share(metalness) || !share(opacity ?? 1)) out.push(`surface group "${name}": ${which}roughness, metalness and opacity must be from 0 to 1`);
+    }
   }
   const named = [...Object.values(surfaces.roles ?? {}), ...Object.values(surfaces.parts ?? {}), ...Object.values(surfaces.runs ?? {}).flatMap((run) => [run.segment, run.fitting ?? run.segment])];
   for (const name of new Set(named)) if (!Object.hasOwn(SURFACE_GROUP_LOOK, name) && !groups.has(name)) out.push(`no installed adapter brings the surface group "${name}"`);
@@ -88,7 +103,7 @@ export function networkSurfaceProblems(surfaces: NetworkSurfaces, groups: Readon
 function palette() {
   const set = activePackSet();
   return set.memo("kernel.surface.palette", () => {
-    const groups = new Map<string, SurfaceLook & { readonly label: string }>();
+    const groups = new Map<string, NetworkSurfaceGroup>();
     const roles = new Map<string, SurfaceGroup>();
     const parts = new Map<string, SurfaceGroup>();
     const runs = new Map<string, RouteSurface>();
@@ -106,10 +121,11 @@ function palette() {
   });
 }
 
-export function surfaceGroupLook(group: SurfaceGroup): SurfaceLook {
-  return Object.hasOwn(SURFACE_GROUP_LOOK, group)
-    ? SURFACE_GROUP_LOOK[group as keyof typeof SURFACE_GROUP_LOOK]
-    : palette().groups.get(group) ?? SURFACE_GROUP_LOOK.furnishing;
+/** How a group looks with no material. `realistic`: in a view meant to look real. */
+export function surfaceGroupLook(group: SurfaceGroup, realistic = false): SurfaceLook {
+  if (Object.hasOwn(SURFACE_GROUP_LOOK, group)) return (realistic ? REALISTIC_LOOK[group] : undefined) ?? SURFACE_GROUP_LOOK[group as keyof typeof SURFACE_GROUP_LOOK];
+  const brought = palette().groups.get(group);
+  return (realistic ? brought?.realistic : undefined) ?? brought ?? SURFACE_GROUP_LOOK.furnishing;
 }
 
 export function networkSurfaceName(group: SurfaceGroup): string | undefined {
@@ -253,12 +269,16 @@ export function elementSurfaces(model: Pick<ModelState, "elements">, el: BimElem
   };
 }
 
-/** What a surface looks like. `material`: its definition, when it names one the model has. */
-export function surfaceLook(surface: Pick<Surface, "group" | "tint">, material: MaterialDef | null): SurfaceLook {
-  const base = surfaceGroupLook(surface.group);
+/**
+ * What a surface looks like. `material`: its definition, when it names one the
+ * model has. `realistic`: in a view meant to look real, where a system's pipe
+ * is copper and not the color that tells it apart in a drawing.
+ */
+export function surfaceLook(surface: Pick<Surface, "group" | "tint">, material: MaterialDef | null, realistic = false): SurfaceLook {
+  const base = surfaceGroupLook(surface.group, realistic);
   const opacity = material?.opacity ?? base.opacity;
   return {
-    color: surface.tint ?? (material ? parseHexColor(material.color) : null) ?? base.color,
+    color: (realistic ? undefined : surface.tint) ?? (material ? parseHexColor(material.color) : null) ?? base.color,
     roughness: material?.roughness ?? base.roughness,
     metalness: material?.metalness ?? base.metalness,
     ...(opacity !== undefined ? { opacity } : {}),
@@ -266,6 +286,6 @@ export function surfaceLook(surface: Pick<Surface, "group" | "tint">, material: 
 }
 
 /** `surfaceLook`, with the material read from the model. */
-export function lookOfSurface(model: Pick<ModelState, "elements">, surface: Surface): SurfaceLook {
-  return surfaceLook(surface, surface.finish ?? (surface.materialId ? materialIn(model.elements, surface.materialId) : null));
+export function lookOfSurface(model: Pick<ModelState, "elements">, surface: Surface, realistic = false): SurfaceLook {
+  return surfaceLook(surface, surface.finish ?? (surface.materialId ? materialIn(model.elements, surface.materialId) : null), realistic);
 }

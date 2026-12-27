@@ -149,10 +149,10 @@ import { executeDuctDesignCommand } from "./routing/duct-design-commands";
 
 const SURFACES: NetworkAdapterItem["surfaces"] = {
   groups: {
-    duct: { label: "Duct default", color: 0x2f7fd8, roughness: 0.45, metalness: 0.35 },
-    duct_fitting: { label: "Duct fitting default", color: 0x2569b8, roughness: 0.45, metalness: 0.35 },
-    terminal: { label: "Air terminal default", color: 0xe9eef5, roughness: 0.6, metalness: 0.1 },
-    equipment: { label: "Equipment default", color: 0xb8c2cc, roughness: 0.24, metalness: 0.82 },
+    duct: { label: "Duct default", color: 0x2f7fd8, roughness: 0.45, metalness: 0.35, realistic: { color: 0xb4babd, roughness: 0.42, metalness: 0.85 } },
+    duct_fitting: { label: "Duct fitting default", color: 0x2569b8, roughness: 0.45, metalness: 0.35, realistic: { color: 0xaeb4b7, roughness: 0.45, metalness: 0.85 } },
+    terminal: { label: "Air terminal default", color: 0xe9eef5, roughness: 0.6, metalness: 0.1, realistic: { color: 0xeceeec, roughness: 0.5, metalness: 0 } },
+    equipment: { label: "Equipment default", color: 0xb8c2cc, roughness: 0.24, metalness: 0.82, realistic: { color: 0xc3c8cb, roughness: 0.42, metalness: 0.35 } },
   },
   roles: { equipment: "equipment" },
   parts: { mechanical_equipment: "equipment", air_terminal: "terminal", duct_accessory: "duct_fitting" },

@@ -17,6 +17,7 @@ import { contribute, definePack, PACK_CONTRACT_VERSION, PackSet, withModelPacks,
 import { twoLevels, type Log } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { rack, RACK_COLORS } from "../../bim-kernel/__tests__/surface-color-fixture";
 import { elementSolids } from "../src/native-geometry";
+import { ModelViewer3D } from "../src/viewer";
 
 installFirstPartyAddOns();
 const OAK = "architecture.wood_oak";
@@ -47,10 +48,10 @@ function inFile(model: ModelState, id: string) {
   return (node.materialGroups ?? [{ materialIndex: node.materialIndex }]).map((g) => scene.materials[g.materialIndex]!);
 }
 /** The colors one element prints in, as shaded, in a view of its own discipline (another would print it paler). */
-function printed(m: Log, id: string, lookFrom: string): readonly (readonly number[])[] {
+function printed(m: Log, id: string, lookFrom: string, visualStyle: "shaded" | "realistic" = "shaded"): readonly (readonly number[])[] {
   m.ok({ type: "create_3d_view", viewId: `v-${id}-${lookFrom}`, name: `${id} ${lookFrom}`, lookFrom, projection: "orthographic", cropBox: { center: { x: 3000, y: 4500, z: 1500 }, halfSize: { x: 4000, y: 6000, z: 2000 }, rotationDeg: 0 } });
   const others = Object.values(m.head.elements).filter((e) => e.id !== id && e.kind !== "view" && e.kind !== "level" && (id !== "window" || e.id !== "plain")).map((e) => e.id);
-  m.ok({ type: "set_view_properties", viewId: `v-${id}-${lookFrom}`, props: { visualStyle: "shaded", discipline: ["wall", "plain", "slab", "window"].includes(id) ? "architecture" : null, hiddenElementIds: others } });
+  m.ok({ type: "set_view_properties", viewId: `v-${id}-${lookFrom}`, props: { visualStyle, discipline: ["wall", "plain", "slab", "window"].includes(id) ? "architecture" : null, hiddenElementIds: others } });
   return buildViewScene(m.head, `v-${id}-${lookFrom}`).scene.primitives.flatMap((p) => (p.kind === "fill" && p.color ? [[1, 3, 5].map((i) => parseInt(p.color!.slice(i, i + 2), 16))] : []));
 }
 /** Whether a printed color is `own`, only darker. */
@@ -73,6 +74,24 @@ describe("a surface's color in the editor, on a sheet and in a 3D file", () => {
     expect(fills.length).toBeGreaterThan(0);
     const allowed = id === "window" ? [...looks, ...inEditor(m.head, "plain").map((x) => x.color)] : looks;
     expect({ fills: fills.filter((fill) => !allowed.some((own) => shadeOf(fill, own))), missing: looks.filter((own) => !fills.some((fill) => shadeOf(fill, own))) }).toEqual({ fills: [], missing: [] });
+  });
+
+  test("a realistic view shows what an unfinished duct and light are made of, on screen and on the sheet, not their system or drawing colors", () => {
+    const real = building();
+    const { materials: _own, ...bare } = rack;
+    real.ok({ type: "place_part", partId: "light", typeId: "t.light", partType: { ...bare, category: "lighting_fixture", geometry: [{ kind: "box", center: [0, 0, 0], size: [600, 600, 100] }] }, levelId: "L1", position: { x: 3000, y: 2000 } });
+    // The 3D editor's own material for a solid, as `drawSolid` asks for it.
+    const screen = Object.assign(Object.create(ModelViewer3D.prototype) as { material(group: string, tint?: number, of?: { materialId?: string }): { color: { getHex(): number }; userData: Record<string, unknown> } }, { visualStyle: "realistic", materials: new Map(), coarseCorners: false, authoredDraw: 1, lastAuthored: null });
+    for (const id of ["D-s1", "light"]) {
+      const [solid] = withModelPacks(real.head.modelId, () => elementSolids(real.head.elements[id]!, undefined, real.head));
+      const shown = screen.material(solid!.group, solid!.tint, solid!.materialId ? { materialId: solid!.materialId } : {});
+      const own = typeof shown.userData.surfaceColor === "number" ? shown.userData.surfaceColor : shown.color.getHex();
+      expect(own).toBe(lookOfSurface(real.head, solid!, true).color);
+      expect(own).not.toBe(lookOfSurface(real.head, solid!).color);
+      const fills = printed(real, id, "south_west", "realistic");
+      expect(fills.length).toBeGreaterThan(0);
+      expect(fills.filter((fill) => !shadeOf(fill, own))).toEqual([]);
+    }
   });
 
   test("the rack keeps the four materials it brings, glass see-through in all three", () => {

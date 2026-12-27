@@ -64,7 +64,7 @@ import { SEWER_CONNECTION_OUTFALL } from "./drainage/outfall";
 
 const SURFACES: NetworkAdapterItem["surfaces"] = {
   groups: {
-    sprinkler: { label: "Sprinkler default", color: 0xd8463b, roughness: 0.45, metalness: 0.3 },
+    sprinkler: { label: "Sprinkler default", color: 0xd8463b, roughness: 0.45, metalness: 0.3, realistic: { color: 0xb23a30, roughness: 0.45, metalness: 0.1 } },
   },
   parts: { pipe_accessory: "pipe", plumbing_fixture: "pipe" },
   runs: {

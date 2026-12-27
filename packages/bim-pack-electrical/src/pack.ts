@@ -188,7 +188,7 @@ const DEDICATED_SPACE: DerivedZoneRuleDef = { id: DEDICATED_SPACE_RULE, label: "
 
 const SURFACES: NetworkAdapterItem["surfaces"] = {
   groups: {
-    electrical: { label: "Electrical default", color: 0xd9a21b, roughness: 0.5, metalness: 0.2 },
+    electrical: { label: "Electrical default", color: 0xd9a21b, roughness: 0.5, metalness: 0.2, realistic: { color: 0xe3e4e1, roughness: 0.42, metalness: 0.05 } },
   },
   parts: { electrical_equipment: "electrical", electrical_device: "electrical", lighting_fixture: "electrical" },
   runs: {
