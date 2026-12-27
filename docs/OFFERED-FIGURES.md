@@ -10,12 +10,12 @@ equipment.place(ctx, { level, type: "people.office-man", at, rotationDeg: 90 });
 
 Try it with `npm run example -- people-by-name`.
 
-MutinyBIM lists four people. Their files are about 3 MB each, and aren't in
-this repository or in the app. A host keeps them in its own private store and
-reads one only when somebody is placed. The file then belongs to the project:
-it counts toward the owner's storage once, however many of that person stand
-in it. It goes along with a copy, is given to guests who may see the person,
-and is freed with the project. These are the rules for imported shapes.
+MutinyBIM comes with four people. Their files, about 3 MB each, are in
+`packages/bim-library/figures`, so every server has them and nobody uploads
+anything. A file is read only when somebody is placed. It then belongs to the
+project: it counts toward the owner's storage once, however many of that person
+stand in it. It goes along with a copy, is given to guests who may see the
+person, and is freed with the project. These are the rules for imported shapes.
 
 | Name | Who |
 | --- | --- |
@@ -27,40 +27,9 @@ and is freed with the project. These are the rules for imported shapes.
 They come from the Microsoft Rocketbox Avatar Library (MIT, Copyright (c) 2020
 Microsoft). The credit is in each file and stays with it.
 
-## Add the files to a server, once
-
-1. Get a folder with the four files. [Make it](../tools/characters/README.md),
-   or use one somebody made: the next step checks every file.
-2. On the server, or on any computer that has the app's storage settings, run:
-
-   ```bash
-   npm run web:offer-files -- /path/to/people
-   ```
-
-   It checks each file's size and digest against the list, stores the ones that
-   aren't there, and reads them back. Run again, it changes nothing.
-   `npm run web:offer-files -- --check` only says what is there. Its first
-   line says where the files go: "a folder on this computer" means the settings
-   of an app that runs elsewhere are missing.
-
-The app doesn't need a restart. The files go where the app keeps its other
-private files: the hosted storage, your bucket, or the data folder. There is no
-database change. For projects to keep the files, the app must be able to store
-imported shapes, which on hosted uploads needs that feature's migration.
-
-Until the files are there, placing one of the four is refused with the reason,
-and nothing changes.
-
-## On your own computer
-
-Point the dev server and the local tool server at the folder:
-
-```bash
-MUTINYBIM_FIGURES_DIR=/path/to/people npm run demo
-```
-
-Set the same variable for the local tool server. A `figures.json` in the folder
-is read as a list of your own.
+For projects to keep the files, the app must be able to store imported shapes,
+which on hosted uploads needs that feature's migration. Until then, placing one
+of the four is refused with the reason, and nothing changes.
 
 ## Offer your own
 
@@ -91,9 +60,35 @@ mascots without a change to the code:
   where the figure looks.
 - `tools/characters` writes this list with the files.
 
-Name the lists in `MUTINYBIM_WEB_FIGURE_LISTS` (JSON files, by commas), then run
-`npm run web:offer-files` with their files. The app reads the lists when it
-starts, and one that can't be read stops the start with the reason.
+### On a server
+
+1. Get a folder with your files. [Make it](../tools/characters/README.md), or
+   use one somebody made: the next step checks every file.
+2. Name the lists in `MUTINYBIM_WEB_FIGURE_LISTS` (JSON files, by commas).
+3. On the server, or on any computer that has the app's settings, run:
+
+   ```bash
+   npm run web:offer-files -- /path/to/figures
+   ```
+
+   It checks each file's size and digest against the lists, stores the ones that
+   aren't there, and reads them back. Run again, it changes nothing.
+   `npm run web:offer-files -- --check` only says what is there. Its first
+   line says where the files go: "a folder on this computer" means the settings
+   of an app that runs elsewhere are missing.
+
+The files go where the app keeps its other private files: the hosted storage,
+your bucket, or the data folder. The app reads the lists when it starts, and one
+that can't be read stops the start with the reason.
+
+### On your own computer
+
+Point the dev server and the local tool server at the folder, with its list in
+`figures.json`:
+
+```bash
+MUTINYBIM_FIGURES_DIR=/path/to/figures npm run demo
+```
 
 A list holds for everyone on that server. The hosted app has no verified
 organizations yet, so it can't offer one list to one organization only. Someone
