@@ -301,7 +301,7 @@ export function showcaseHouseSheets(m: ModelState): readonly Command[] {
     block("lumber", lists, 205, 24, "Wood cut list", ids.fireBlocking, "LUMBER FOR THE WHOLE HOUSE", WOOD_ORDER_SHEET_ID),
     block("checks", lists, 380, 24, "Lateral system schedule", ids.lateral, "CAPACITY CHECKS BY SDPWS 2021 (SYNTHETIC)", LATERAL_SHEET_ID, { show: "governing_capacity" }),
     block("details", lists, 555, 24, "Lateral system schedule", ids.lateral, "ASSEMBLIES, DESIGN FACTORS AND DRIFT (SYNTHETIC)", LATERAL_SHEET_ID, { show: "check_details" }),
-    note("lists", lists, 30, 395, 300, "TWO WAYS TO BRACE, ONE LUMBER LIST", [
+    note("lists", lists, 30, 425, 300, "TWO WAYS TO BRACE, ONE LUMBER LIST", [
       "1. THE PRESCRIPTIVE BRACING IS AN ALTERNATIVE TO THE DESIGNED SHEAR WALLS OF S-616, NOT AN ADDITION. THE LENGTHS IN PLACE OF TABLE R602.10.3 ARE SYNTHETIC.",
       "2. THE LUMBER LIST TAKES EVERY MEMBER OF THE HOUSE'S WALL, FLOOR AND ROOF FRAMING AND ITS FIRE BLOCKS. SHEATHING, CONNECTORS AND FASTENERS ARE NOT IN IT, AND NO WASTE IS ADDED.",
       "SYNTHETIC. NOT FOR CONSTRUCTION.",

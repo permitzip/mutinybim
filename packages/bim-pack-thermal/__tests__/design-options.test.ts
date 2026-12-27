@@ -154,6 +154,33 @@ describe("design options on the Showcase", () => {
     expect(result.rankedBy.cost).toEqual(["baseline", "rated"]);
   });
 
+  it("cannot replace missing monthly steam with a table of electricity alone", () => {
+    const months = "January February March April May June July August September October November December".split(" ");
+    const meterCsv = [
+      "Date/Time,Electricity:Facility [kWh](Monthly),DistrictHeatingSteam:Facility [kWh](Monthly)",
+      ...months.map((month) => month === "February" ? "February,100," : month + ",100,50"),
+    ].join("\n");
+    const tabularCsv = "Monthly Electricity\n,Month,Electricity [kWh]\n,February,100";
+    const partial = parseAnnualEnergyResults({ meterCsv, tabularCsv }, 100);
+    const energy = {
+      annualReportsByScenarioId: { baseline: parseAnnualEnergyResults({ totalSiteKwh: 1800 }, 100), "heat-pump-b": partial },
+      scenarioCapexUsd: { "heat-pump-b": 14 },
+    };
+    expect(partial.totalSiteKwh).toBe(1750);
+    expect(partial.incompleteYear).toBe(true);
+    expect(partial.endUses.electricityTotalKwh).toBe(1200);
+    const report = compareScenarios(showcase, [heatPump], energy);
+    expect(report.scenarios[0]).toMatchObject({ annualEnergyCostSavingsUsd: null, simplePaybackYears: null });
+    expect(report.rankedByAnnualCost).toEqual(["baseline"]);
+    expect(compareDesignOptions(showcase, { options: [heatPump], metrics: ["energy"], energy }).rankedBy.energy).toEqual(["baseline"]);
+    const measured = parseAnnualEnergyResults({ meterCsv: meterCsv.replace("February,100,\n", "February,100,0\n"), tabularCsv }, 100);
+    expect(measured.totalSiteKwh).toBe(1750);
+    expect(measured.incompleteYear).toBeUndefined();
+    const site = parseAnnualEnergyResults({ meterCsv, tabularCsv, summaryJson: { monthlyKwh: [150, 150] } }, 100);
+    expect(site.totalSiteKwh).toBe(1800);
+    expect(site.incompleteYear).toBeUndefined();
+  });
+
   it("does not turn a missing fuel into savings when another meter covers all twelve months", () => {
     // One kW of district water heating and half a kW of steam, reported daily.
     const days = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];

@@ -3,7 +3,7 @@ import {
   canonicalJson, convexHull2D, elementsOfKind, evaluateRoutingZones, executeCommand, fineLengthText, fittingBody, isGravity, isPumpedSegment, levelOf, linksOf, orthogonalPaths, reachesPlanBox, sha256HexOf, unitSystemOf,
   type BimElement, type Command, type ModelState, type Vec2,
 } from "@permitzip/bim-kernel";
-import { aabbOfPoints, aabbOverlap, bodiesNear, elementShape, isNotChecked, isTangentJoint, measurePair, pointsInBand, type Aabb, type Convex, type NearbyBody } from "@permitzip/bim-lint";
+import { aabbOfPoints, aabbOverlap, bodiesNear, elementShape, growAabb, isNotChecked, isTangentJoint, measurePair, pointsInBand, type Aabb, type Convex, type NearbyBody } from "@permitzip/bim-lint";
 import { boxSolid, CONTACT_LABELS, cutBoxesOf, isContactHost, isWoodFramingSet, isWoodTruss, savedFramingMember, serviceBodyOf, serviceContactsOf, trussPiecesOf, type FramingService, type HoleRule } from "@permitzip/bim-pack-structural";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
@@ -159,12 +159,16 @@ export interface Around {
   /** What the run goes through now that isn't a service: any other way between the same ends may have to as well. */
   readonly through: ReadonlySet<string>;
   readonly unreadLinks: readonly string[];
+  /** Services that stand clear of all this framing. Each try is a copy of the model that shares them, so they are measured once, not once a try. */
+  readonly clear: ReadonlySet<BimElement>;
 }
+/** Past any clearance or trimmed joint: a service this far from the framing can't meet it. */
+const WELL_CLEAR_MM = 600;
 export const isService = (e: BimElement | undefined): e is FramingService => e?.kind === "run_segment" || e?.kind === "run_fitting" || e?.kind === "part";
 const hosted = (e: BimElement | undefined) => e?.kind === "run_fitting" && e.host !== undefined;
 const PASSED_THROUGH: ReadonlySet<string> = new Set(["wall", "slab", "ceiling", "roof"]);
 
-export function aroundOf(ctx: ScriptContext, model: ModelState, runs: readonly BimElement[], near: Aabb): Around {
+export function aroundOf(ctx: ScriptContext, model: ModelState, runs: readonly BimElement[], near: Aabb, clearMm: number): Around {
   const { elements } = model;
   const boxOf = (e: BimElement) => elementShape(elements, e, () => null)?.box;
   const within = (e: BimElement) => { const b = boxOf(e); return b !== undefined && aabbOverlap(b, near); };
@@ -179,9 +183,13 @@ export function aroundOf(ctx: ScriptContext, model: ModelState, runs: readonly B
   const found = bodiesNear(model, near, skip);
   const own = runs.flatMap((run) => { const shape = elementShape(elements, run, () => null); return shape ? [{ box: shape.box, pieces: shape.pieces }] : []; });
   const meets = (b: NearbyBody) => own.some((o) => aabbOverlap(o.box, aabbOfPoints(b.pieces.flatMap((p) => p.points))) && measurePair(o.pieces(), b.pieces, 1).kind === "overlap");
+  const framing = hosts.filter(isWoodFramingSet).flatMap((h) => { const points = cutBoxesOf(elements, h).boxes.flatMap((b) => boxSolid(b).points); return points.length ? [growAabb(aabbOfPoints(points), WELL_CLEAR_MM + clearMm)] : []; });
+  const services = [...elementsOfKind(elements, "run_segment"), ...elementsOfKind(elements, "run_fitting"), ...elementsOfKind(elements, "part")];
   const loaded = new Set(ctx.model.linkedElements().map((e) => e.linkedModelId));
   return {
     hosts: hosts.map((h) => h.id), bodies: found.bodies,
+    // One with no box, or one being moved, is always read.
+    clear: new Set(services.filter((s) => { const box = mine.has(s.id) ? undefined : boxOf(s); return box !== undefined && !framing.some((f) => aabbOverlap(f, box)); })),
     // A tee or tap on a pipe is drawn with its pipe, which is measured.
     unread: found.unread.filter((u) => !hosted(elements[u.id])),
     through: new Set(found.bodies.filter((b) => PASSED_THROUGH.has(elements[b.id]?.kind ?? "") && meets(b)).map((b) => b.id)),
@@ -196,7 +204,7 @@ export function readBuilt(built: { readonly model: ModelState; readonly ids: rea
   const { model, ids } = built;
   const units = unitSystemOf(model);
   const pieces = ids.flatMap((id) => { const e = model.elements[id]; return isService(e) ? [e] : []; });
-  const read = serviceContactsOf(model.elements, around.hosts, units, { services: pieces, clearanceMm: clearMm, ...(rules ? { holeRules: rules } : {}) });
+  const read = serviceContactsOf(model.elements, around.hosts, units, { services: pieces, knownClear: around.clear, clearanceMm: clearMm, ...(rules ? { holeRules: rules } : {}) });
   const contacts = read.contacts;
   const found: BuiltConflict[] = contacts.filter((c) => c.class !== "permitted" && c.class !== "intended").map((c) => ({ ids: [c.serviceId], key: `${c.hostId}|${c.member}`, framing: true, text: `${CONTACT_LABELS[c.class]}, ${c.role.replace(/_/g, " ")}: ${c.why}` }));
   const notes = new Set<string>();
@@ -281,7 +289,7 @@ export function searchRun(ctx: ScriptContext, model: ModelState, { spec, clearMm
   // What stands within reach: members one by one, everything else as its own solids.
   const corners = [{ x: -reach, y: -reach }, { x: L + reach, y: -reach }, { x: L + reach, y: reach }, { x: -reach, y: reach }].map(world);
   const near: Aabb = aabbOfPoints([-reach, reach].flatMap((d) => corners.map((p) => ({ ...p, z: base + (d < 0 ? Math.min(z0, z1) : Math.max(z0, z1)) + d }))));
-  const around = aroundOf(ctx, model, [run], near);
+  const around = aroundOf(ctx, model, [run], near, clearMm);
   const now = readBuilt({ model, ids: [run.id] }, around, clearMm, rules).reasons;
   if (now.length === 0) return stop("not_needed", "This run is clear where it is.");
   const members: { readonly solid: Convex; readonly box: ReturnType<typeof cutBoxesOf>["boxes"][number] }[] = [];
@@ -411,7 +419,7 @@ export const serviceRoutes = {
         const slope = route.slopeInPerFt === undefined ? null : ((el.start.z - el.end.z) / shapeOf(points.map((p) => ({ ...p, z: 0 }))).length) * 12;
         const xs = [el.start, ...points.map((p) => ({ x: p.x, y: p.y, z: 0 }))], pad = 600;
         const box: Aabb = { min: { x: Math.min(...xs.map((p) => p.x)) - pad, y: Math.min(...xs.map((p) => p.y)) - pad, z: base + Math.min(...points.map((p) => p.z)) - pad }, max: { x: Math.max(...xs.map((p) => p.x)) + pad, y: Math.max(...xs.map((p) => p.y)) + pad, z: base + Math.max(...points.map((p) => p.z)) + pad } };
-        return { before: model, around: aroundOf(ctx, model, [el], box), commands: commandsFor(model, el, points, id, slope) };
+        return { before: model, around: aroundOf(ctx, model, [el], box, measureIn(from.clearance, "mm")), commands: commandsFor(model, el, points, id, slope) };
       });
       applyRouteEdits(ctx, commands);
       return onCompleteWorking(ctx, helper, (model) => {
