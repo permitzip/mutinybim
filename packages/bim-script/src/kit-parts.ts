@@ -2,6 +2,7 @@ import {
   builtinPartType,
   withLeadTime,
   type LeadTimeInput,
+  ASSET_CARE_KEYS,
   withAssetCare,
   warrantyStartProblem,
   WARRANTY_START_PARAM,
@@ -674,6 +675,7 @@ const slug = (s: string) => {
   return /^[a-z]/.test(out) ? out : `p_${out}`.slice(0, 40);
 };
 
+const ASSET_CARE_OPTIONS = new Set<string>(ASSET_CARE_KEYS);
 const PART_BODY_OPTIONS = knownOptionKeys<BodyOptions>({
   cut: true,
   show: true,
@@ -688,7 +690,6 @@ const SKIN_PATCH_OPTIONS = knownOptionKeys<PartSkinPatch>({ rings: true, around:
 const SKIN_RING_OPTIONS = knownOptionKeys<{ [K in "points" | "at" | "radius" | "across" | "facing" | "toward" | keyof SkinRingFollow]: unknown }>({ points: true, at: true, radius: true, across: true, facing: true, toward: true, follow: true, sharp: true });
 const SKIN_REGION_OPTIONS = knownOptionKeys<PartSkinRegion>({ body: true, at: true, radius: true, strength: true });
 const SKIN_RING_PLACE_OPTIONS = knownOptionKeys<SkinRingPlace>({ at: true, facing: true, toward: true, follow: true, sharp: true });
-const ASSET_CARE_OPTIONS = knownOptionKeys<AssetCareInput>({ warrantyStart: true, warrantyYears: true, expectedLifeYears: true, maintenance: true, warrantyStartPerUnit: true });
 const SKIN_MIRROR_OPTIONS = knownOptionKeys<SkinMirror>({ across: true, at: true, bodies: true });
 
 type SkinRingPlace = SkinRingFollow & { readonly at: SkinPoint; readonly facing?: readonly [number, number, number]; readonly toward?: readonly [number, number, number] };
