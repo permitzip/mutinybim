@@ -831,6 +831,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["xlsx", "excel", "gantt", "schedule", "construction", "cell evidence", "planned bands"],
   },
   {
+    name: "conduit-route-suggestions",
+    title: "Conduit routes round a column, suggested and measured",
+    builds: "Draws a 24 in. column in the way of a straight 1 in. EMT run and asks routes.suggestConduit for level routes that stay 3 in. clear. Reports each route's length, bends and total bend angle, and why the straight one fails. Draws no conduit until a person gives the number of the route to draw.",
+    topics: ["conduit", "raceway", "emt", "route suggestions", "autoroute", "obstacle", "detour", "column", "clearance", "clash avoidance", "bends", "routes.suggestConduit", "E-207"],
+  },
+  {
     name: "duct-bank",
     title: "Duct bank and conduit",
     builds: "A 2 x 3 duct bank of 4 in. PVC buried 3 ft below grade, bending at each way's minimum radius from the add-on's conduit table, with a 90° stub-up into the building. Inside, a 3/4 in. EMT run with one-shot bends and a 30° kick. A site power plan on sheet E-105.",
@@ -2358,6 +2364,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Reads the imported wall and floor slab on Showcase G-914, whose IFC openings nothing fills: the wall's own openings (each with the file's GlobalId) along it and above its base, and the slab's holes as corners and area. Makes no edits.",
     fixture: "showcase",
     topics: ["ifc", "import", "imported", "opening", "empty opening", "IfcOpeningElement", "hole", "slab hole", "shaft", "pass-through"],
+  },
+  {
+    name: "ifc-fittings",
+    title: "Read the end cap and duct branches on imported IFC fittings sheet G-937",
+    builds: "Reads the imported supply duct on Showcase G-937: the end cap on its start, read from a one-opening fitting the file left the kind of unsaid, and its two takeoffs, each set off the centre of the face it leaves through, with how far along the duct and across the face. Then reads which way an upright duct beside it is turned. Makes no edits.",
+    fixture: "showcase",
+    topics: ["ifc", "import", "imported", "fitting", "end cap", "takeoff", "tap", "tap offset", "IfcDuctFitting", "duct", "duct branches", "G-937", "upright duct", "which way is the riser turned"],
   },
   {
     name: "room-wall-finishes",

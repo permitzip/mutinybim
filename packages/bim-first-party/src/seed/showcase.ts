@@ -301,6 +301,7 @@ import { showcaseLayoutPointsSheet } from "./showcase-layout-points";
 import { showcaseSimilarSpacesSheet } from "./showcase-similar-spaces";
 import { showcaseFocusedLayout } from "./showcase-focused-layout";
 import { showcaseLinkedStairsSheet } from "./showcase-linked-stairs";
+import { IFC_FITTINGS_SYSTEM_ID, showcaseIfcFittings, showcaseIfcFittingsSheet } from "./showcase-ifc-fittings";
 import { showcaseIfcChosenSheet } from "./showcase-ifc-chosen";
 import { showcaseIfcMeshParts, showcaseIfcMeshSheet } from "./showcase-ifc-mesh";
 import { showcasePathOfTravel, showcaseStudioBase } from "./showcase-path-of-travel";
@@ -396,6 +397,7 @@ import { showcaseKeynoteConsistencySheet } from "./showcase-keynote-consistency"
 import { FLAT_REDUCER_SYSTEM, showcaseFlatReducerRuns, showcaseFlatReducerSheet, showcaseFlatReducerSwaps } from "./showcase-flat-reducers";
 import { FITTING_FINISH_DUCT_SYSTEM, showcaseFittingFinishRuns, showcaseFittingFinishSheet } from "./showcase-fitting-finish";
 import { SHORT_LEG_OA_SYSTEM, SHORT_LEG_SA_SYSTEM, showcaseShortLegRuns, showcaseShortLegSheet } from "./showcase-short-leg-elbows";
+import { showcaseConduitRoutes, showcaseConduitRoutesSheet } from "./showcase-conduit-routes";
 import { showcaseDwellingVentilationSheet } from "./showcase-dwelling-ventilation";
 import { SMALL_AIR_TERMINALS_GROUP, SMALL_AIR_TERMINALS_PART_IDS, SMALL_AIR_TERMINALS_SYSTEMS, showcaseSmallAirTerminals, showcaseSmallAirTerminalsSheet, showcaseSmallAirTerminalsTags } from "./showcase-small-air-terminals";
 import { DWV_MATERIAL_SYSTEM, DWV_RULES_SYSTEM, showcaseDwvFittingRuleRuns, showcaseDwvFittingRuleSheet } from "./showcase-dwv-fitting-rules";
@@ -511,6 +513,7 @@ const STANDALONE_AIR_SYSTEMS = [
   ...CURB_DROP_SCHEMATIC_HIDDEN,
   SHORT_LEG_OA_SYSTEM,
   SHORT_LEG_SA_SYSTEM,
+  IFC_FITTINGS_SYSTEM_ID,
   FITTING_FINISH_DUCT_SYSTEM,
   ...PART_LEVEL_SCHEMATIC_HIDDEN,
   ...REGISTER_DETAIL_IDS,
@@ -9141,6 +9144,10 @@ function buildShowcase(modelId: string): ModelState {
   ]);
   // E-206: the campus service as a riser no wider than asked, its loads named in their boxes and its breakers clear of the lines.
   m = runCmds(m, showcaseElectricalRiserFit());
+
+  // E-207: a conduit taken round a column by the shortest route the script kit suggests.
+  m = runCmds(m, showcaseConduitRoutes());
+  m = runCmds(m, showcaseConduitRoutesSheet(m));
   // E-205: a 208/230 V air handler on a 120/208 V single-phase unit panel (dual-rated voltage).
   m = runCmds(m, showcaseDualRatedUnit());
   // S-501: a precast parking bay from the Structural pack's precast catalogue (#1209).
@@ -10058,6 +10065,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseLinkedStairsSheet(m));
   // Sheet G-926: an IFC file of chosen slabs and run segments, one per campus building, written by the campus-ifc example.
   m = runCmds(m, showcaseIfcChosenSheet());
+  // Sheet G-937: duct end caps and off-centre takeoffs from a synthetic IFC file that leaves their kind unsaid come in as caps and taps.
+  m = showcaseIfcFittings(m);
+  m = runCmds(m, showcaseIfcFittingsSheet(m));
   // Sheet G-914: a wall and a slab from an IFC file whose openings nothing fills, landed as the importer lands them:
   // the wall's openings are its own, the slab's are holes in it.
   m = showcaseIfcHoles(m);
