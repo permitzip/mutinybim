@@ -251,7 +251,7 @@ const BASIS = "Example assumption, not an engineer's review.";
 export default defineScript({
   kind: "layout",
   // A total needs every part, part type, circuit and catalog record: a partial read is refused.
-  reads: { levels: true, kinds: ["part", "part_type", "service_link", "service_catalog", "sheet"] },
+  reads: { levels: true, kinds: ["part", "part_type", "service_link", "service_catalog", "organization", "load_point", "sheet"] },
   parameters: {},
   notes: { publicNote: "Declared load scenarios on a sample panel, placed as a live block on sheet E-171." },
   run(ctx) {
@@ -336,7 +336,7 @@ const BASIS = "Example assumption, not an engineer's review.";
 export default defineScript({
   kind: "layout",
   // A total needs every part, part type, circuit and catalog record: a partial read is refused.
-  reads: { levels: true, kinds: ["part", "part_type", "service_link", "service_catalog", "sheet"] },
+  reads: { levels: true, kinds: ["part", "part_type", "service_link", "service_catalog", "organization", "load_point", "sheet"] },
   parameters: {},
   notes: { publicNote: "Declared load scenarios on a sample panel, placed as a live block on sheet E-171." },
   run(ctx) {
