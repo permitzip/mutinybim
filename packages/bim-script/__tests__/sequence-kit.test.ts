@@ -78,6 +78,24 @@ describe("sequence kit", () => {
     expect((await review(gone)).steps.find((s) => s.title === "Morning purge")!.problems).not.toEqual([]);
   });
 
+  it("adds an outdoor enthalpy limit only when one is given, and prints it with the dry bulb limit", async () => {
+    const economizer = async (m: ModelState) => (await review(m)).steps.find((s) => s.starter === "economizer")!.text;
+    const purposes = (m: ModelState) => Object.values(m.elements).flatMap((e) => (String(e.kind) === "mechanical.control_point" ? [String((e as unknown as { values: Record<string, unknown> }).values["mechanical.point_purpose"])] : []));
+    expect(purposes(base)).not.toContain("economizer.high_limit_enthalpy");
+    expect(await economizer(base)).toContain("at or below 65 °F, open");
+    // A sequence that is already there: add the point.
+    const later = await run(base, (ctx) => void controls.addPoints(ctx, { device: unitId, points: [{ purpose: "economizer.high_limit_enthalpy", name: "Economizer high limit, outdoor enthalpy", tag: "ECON-HH", type: "AV", units: "Btu/lb", setpoint: "28" }] }));
+    expect(await economizer(later)).toContain("at or below 65 °F and 28 Btu/lb, open");
+    // A new one: `ehh` is offered, and added when it has a value.
+    const bare = await run(base, (ctx) => sequence.removeSteps(ctx, sequence.review(ctx, unitId).steps.map((s) => s.id)));
+    await run(bare, (ctx) => void ctx.report("Offered", expect(sequence.starter(ctx, unitId).optional.map((s) => [s.name_in_text, s.units])).toEqual([["ehh", "Btu/lb"]])));
+    const [without, given] = [await run(bare, (ctx) => void sequence.addStarter(ctx, unitId)), await run(bare, (ctx) => void sequence.addStarter(ctx, unitId, { setpoints: { ehh: "26" } }))];
+    expect(purposes(without)).not.toContain("economizer.high_limit_enthalpy");
+    expect(await economizer(given)).toContain("at or below 65 °F and 26 Btu/lb, open");
+    // With no economizer step there is nothing for it to limit.
+    expect(await refused(bare, (ctx) => void sequence.addStarter(ctx, unitId, { skip: ["economizer"], setpoints: { ehh: "26" } }))).toMatch(/no new setting "ehh"/);
+  });
+
   it("edits and removes a step, and prints the change on BA-102", async () => {
     const id = (await review(base)).steps.find((s) => s.title === "Morning purge")!.id;
     const edited = await run(base, (ctx) => sequence.setStep(ctx, id, { title: "Night purge", text: "Flush with {unit.outdoor_air} for {purge.setpoint}." }));
