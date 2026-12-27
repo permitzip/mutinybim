@@ -18,6 +18,9 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.stagePublicationMetadata`](#documentsstagepublicationmetadata): Stage the exact reviewed registry and an optional fresh native paper draft for ordinary model approval.
 - [`documents.reviewAudienceDates`](#documentsreviewaudiencedates): Preview dates explicitly scoped for one receiving audience.
 - [`documents.issueVariantPlan`](#documentsissuevariantplan): Preview the named inclusion list of native plan walls and static paper notes on the working model.
+- [`documents.recordSetPlan`](#documentsrecordsetplan): Plan an as-built record set (closeout record drawings): from "as_built" or { version: "<saved version name>" }, the sheets (ids or numbers in issue order; omitted takes every sheet, an empty list none), each with its title, last revision and sha384 page fingerprint as it prints now. missing names references that match no single sheet; problems says, in words, what stops the issue (no sheets, a sheet listed twice, a sheet that holds a record set check).
+- [`documents.recordSetCheck`](#documentsrecordsetcheck): Place a live record set check table on a sheet (not one the record set holds): each recorded sheet against how it prints now (MATCHES RECORD, CHANGED SINCE RECORD, SHEET DELETED), the page fingerprints, the issued PDF digests, the record digest (sha512) and the attached signature's algorithm, signer and key. record: a ready plan from documents.recordSetPlan or an issued manifest; signature only with a manifest.
+- [`documents.verifyRecordSet`](#documentsverifyrecordset): Check an issued record set: each PDF digest measured now (sheet id to sha512) against the manifest, and its signature envelope over the manifest's canonical bytes against the ML-DSA-87 public keys you trust. status is signed, unsigned, broken (changedPages names each page that changed, is missing, or was measured with another algorithm) or unverifiable (no trusted keys, or no ML-DSA-87 in this runtime).
 - [`documents.deliverableMatrix`](#documentsdeliverablematrix): Expand the declared deliveries by phase and discipline.
 - [`documents.designFactEvidence`](#documentsdesignfactevidence): Read one saved native design fact's value, version and public evidence pins.
 - [`documents.phaseReadiness`](#documentsphasereadiness): Review declared phase dependencies and exact deliverable inputs.
@@ -773,6 +776,195 @@ export default defineScript({
     ctx.report("Selections to review with the saved snapshot", variants);
     ctx.note({ publicNote: "Draft a synthetic source plan for two review variants. No PDF is issued or approved." });
     ctx.label("Build a synthetic source for two issue variants");
+  },
+});
+```
+
+</details>
+
+## documents.recordSetPlan
+
+Plan an as-built record set (closeout record drawings): from "as_built" or { version: "<saved version name>" }, the sheets (ids or numbers in issue order; omitted takes every sheet, an empty list none), each with its title, last revision and sha384 page fingerprint as it prints now. missing names references that match no single sheet; problems says, in words, what stops the issue (no sheets, a sheet listed twice, a sheet that holds a record set check). Reads the whole model. Signs nothing: the responsible person's host signs the issued set with ML-DSA-87.
+
+```ts
+recordSetPlan(ctx: ScriptContext, options: RecordSetPlanOptions): RecordSetPlan
+```
+
+Topics: record set, record drawings, as built, as-built, closeout, issue, sign, seal, ml-dsa-87, fingerprint, drawing set
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Plan an as-built record set and put a live check of it on a sheet.
+ *
+ * At closeout the design team issues the record drawings: the sheets as
+ * built, signed by the responsible person. This script draws two record
+ * sheets, plans the record set from the as-built copy (each page's sha384
+ * fingerprint as it prints now), and places a record set check on a third
+ * sheet. Change either record sheet afterwards and the check says
+ * CHANGED SINCE RECORD for that sheet.
+ *
+ * A script never holds a key and never signs. The person's host issues the
+ * set, measures each PDF (sha512) and signs the manifest with ML-DSA-87.
+ * Anyone can then check it, with no model:
+ *
+ *   const check = await documents.verifyRecordSet(manifest, pdfDigests, envelope, { trustedKeys });
+ *   // check.status: "signed" | "unsigned" | "broken" | "unverifiable"; check.changedPages
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- record-set`.
+ */
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Worked example: plan an as-built record set and place a live record set check on a sheet." },
+  run(ctx) {
+    const plan1 = ctx.id("record-plan");
+    const plan2 = ctx.id("record-details");
+    const check = ctx.id("record-check");
+    ctx.edit({ type: "create_sheet", sheetId: plan1, number: "R-901", name: "RECORD PLAN" });
+    ctx.edit({ type: "create_sheet", sheetId: plan2, number: "R-902", name: "RECORD DETAILS" });
+    ctx.edit({ type: "create_sheet", sheetId: check, number: "R-900", name: "RECORD SET CHECK" });
+    ctx.edit({ type: "add_field_block", itemId: ctx.id("note"), sheetId: plan1, at: { x: 40, y: 40 }, block: { template: "As built: wall W1 moved 200 mm east." } });
+    ctx.edit({ type: "add_field_block", itemId: ctx.id("note"), sheetId: plan2, at: { x: 40, y: 40 }, block: { template: "As built: footing F2 deepened to 900 mm." } });
+
+    const plan = documents.recordSetPlan(ctx, { from: "as_built", sheets: ["R-901", "R-902"] });
+    ctx.report("Record set plan", { ready: plan.ready, problems: plan.problems, sheets: plan.sheets.map((s) => ({ sheet: s.number, title: s.title, fingerprint: s.pageFingerprint })) });
+    if (!plan.ready) return;
+
+    const block = documents.recordSetCheck(ctx, { sheet: "R-900", record: plan });
+    ctx.report("Record set check", { sheet: "R-900", block });
+  },
+});
+```
+
+</details>
+
+## documents.recordSetCheck
+
+Place a live record set check table on a sheet (not one the record set holds): each recorded sheet against how it prints now (MATCHES RECORD, CHANGED SINCE RECORD, SHEET DELETED), the page fingerprints, the issued PDF digests, the record digest (sha512) and the attached signature's algorithm, signer and key. record: a ready plan from documents.recordSetPlan or an issued manifest; signature only with a manifest. The sheet never says a signature is valid; documents.verifyRecordSet does. Returns the block id.
+
+```ts
+recordSetCheck(ctx: ScriptContext, input: RecordSetCheckInput): string
+```
+
+Topics: record set, record drawings, as built, closeout, live table, sheet, verification report, signature
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Plan an as-built record set and put a live check of it on a sheet.
+ *
+ * At closeout the design team issues the record drawings: the sheets as
+ * built, signed by the responsible person. This script draws two record
+ * sheets, plans the record set from the as-built copy (each page's sha384
+ * fingerprint as it prints now), and places a record set check on a third
+ * sheet. Change either record sheet afterwards and the check says
+ * CHANGED SINCE RECORD for that sheet.
+ *
+ * A script never holds a key and never signs. The person's host issues the
+ * set, measures each PDF (sha512) and signs the manifest with ML-DSA-87.
+ * Anyone can then check it, with no model:
+ *
+ *   const check = await documents.verifyRecordSet(manifest, pdfDigests, envelope, { trustedKeys });
+ *   // check.status: "signed" | "unsigned" | "broken" | "unverifiable"; check.changedPages
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- record-set`.
+ */
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Worked example: plan an as-built record set and place a live record set check on a sheet." },
+  run(ctx) {
+    const plan1 = ctx.id("record-plan");
+    const plan2 = ctx.id("record-details");
+    const check = ctx.id("record-check");
+    ctx.edit({ type: "create_sheet", sheetId: plan1, number: "R-901", name: "RECORD PLAN" });
+    ctx.edit({ type: "create_sheet", sheetId: plan2, number: "R-902", name: "RECORD DETAILS" });
+    ctx.edit({ type: "create_sheet", sheetId: check, number: "R-900", name: "RECORD SET CHECK" });
+    ctx.edit({ type: "add_field_block", itemId: ctx.id("note"), sheetId: plan1, at: { x: 40, y: 40 }, block: { template: "As built: wall W1 moved 200 mm east." } });
+    ctx.edit({ type: "add_field_block", itemId: ctx.id("note"), sheetId: plan2, at: { x: 40, y: 40 }, block: { template: "As built: footing F2 deepened to 900 mm." } });
+
+    const plan = documents.recordSetPlan(ctx, { from: "as_built", sheets: ["R-901", "R-902"] });
+    ctx.report("Record set plan", { ready: plan.ready, problems: plan.problems, sheets: plan.sheets.map((s) => ({ sheet: s.number, title: s.title, fingerprint: s.pageFingerprint })) });
+    if (!plan.ready) return;
+
+    const block = documents.recordSetCheck(ctx, { sheet: "R-900", record: plan });
+    ctx.report("Record set check", { sheet: "R-900", block });
+  },
+});
+```
+
+</details>
+
+## documents.verifyRecordSet
+
+Check an issued record set: each PDF digest measured now (sheet id to sha512) against the manifest, and its signature envelope over the manifest's canonical bytes against the ML-DSA-87 public keys you trust. status is signed, unsigned, broken (changedPages names each page that changed, is missing, or was measured with another algorithm) or unverifiable (no trusted keys, or no ML-DSA-87 in this runtime). Ed25519, P-256, RSA-2048 and every algorithm other than ml-dsa-87 read broken, with the reason. Needs no model; await it.
+
+```ts
+verifyRecordSet(manifest: unknown, pdfDigests: Record<string, string>, envelope: unknown, options?: RecordSetVerifyInput): Promise<RecordSetCheck>
+```
+
+Topics: record set, verify, signature, ml-dsa-87, post-quantum, pqc, sha512, record drawings, tamper, changed page
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Plan an as-built record set and put a live check of it on a sheet.
+ *
+ * At closeout the design team issues the record drawings: the sheets as
+ * built, signed by the responsible person. This script draws two record
+ * sheets, plans the record set from the as-built copy (each page's sha384
+ * fingerprint as it prints now), and places a record set check on a third
+ * sheet. Change either record sheet afterwards and the check says
+ * CHANGED SINCE RECORD for that sheet.
+ *
+ * A script never holds a key and never signs. The person's host issues the
+ * set, measures each PDF (sha512) and signs the manifest with ML-DSA-87.
+ * Anyone can then check it, with no model:
+ *
+ *   const check = await documents.verifyRecordSet(manifest, pdfDigests, envelope, { trustedKeys });
+ *   // check.status: "signed" | "unsigned" | "broken" | "unverifiable"; check.changedPages
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- record-set`.
+ */
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Worked example: plan an as-built record set and place a live record set check on a sheet." },
+  run(ctx) {
+    const plan1 = ctx.id("record-plan");
+    const plan2 = ctx.id("record-details");
+    const check = ctx.id("record-check");
+    ctx.edit({ type: "create_sheet", sheetId: plan1, number: "R-901", name: "RECORD PLAN" });
+    ctx.edit({ type: "create_sheet", sheetId: plan2, number: "R-902", name: "RECORD DETAILS" });
+    ctx.edit({ type: "create_sheet", sheetId: check, number: "R-900", name: "RECORD SET CHECK" });
+    ctx.edit({ type: "add_field_block", itemId: ctx.id("note"), sheetId: plan1, at: { x: 40, y: 40 }, block: { template: "As built: wall W1 moved 200 mm east." } });
+    ctx.edit({ type: "add_field_block", itemId: ctx.id("note"), sheetId: plan2, at: { x: 40, y: 40 }, block: { template: "As built: footing F2 deepened to 900 mm." } });
+
+    const plan = documents.recordSetPlan(ctx, { from: "as_built", sheets: ["R-901", "R-902"] });
+    ctx.report("Record set plan", { ready: plan.ready, problems: plan.problems, sheets: plan.sheets.map((s) => ({ sheet: s.number, title: s.title, fingerprint: s.pageFingerprint })) });
+    if (!plan.ready) return;
+
+    const block = documents.recordSetCheck(ctx, { sheet: "R-900", record: plan });
+    ctx.report("Record set check", { sheet: "R-900", block });
   },
 });
 ```

@@ -4907,6 +4907,37 @@ export interface DesignFactPin {
   readonly value: string | number | boolean; readonly unit?: string;
   readonly evidence: readonly Pick<DocumentEvidenceAnchor, "digest" | "locator" | "reading">[];
 }
+/** Where a record set comes from (documents.recordSetPlan from): "as_built", or { version: "<saved version name>" }. */
+export type RecordSetSourceInput = "as_built" | { readonly version: string };
+export type RecordSetSource = { readonly kind: "as_built" } | { readonly kind: "version"; readonly name: string };
+/** documents.recordSetPlan options. sheets: ids or numbers in issue order; omitted takes every sheet, an empty list none (not ready). projectName is part of each page's fingerprint. */
+export interface RecordSetPlanOptions { readonly from: RecordSetSourceInput; readonly sheets?: readonly string[]; readonly projectName?: string }
+/** One record set sheet. pageFingerprint: sha384 of what the sheet prints. */
+export interface RecordSetSheet { readonly sheetId: string; readonly number: string; readonly title: string; readonly revision: string | null; readonly pageFingerprint: string }
+/** missing: references that match no single sheet. problems: why it can't be issued, in words. ready: no problems and at least one sheet. */
+export interface RecordSetPlan { readonly source: RecordSetSource; readonly projectName: string; readonly modelRevision: number; readonly sheets: readonly RecordSetSheet[]; readonly missing: readonly string[]; readonly problems: readonly string[]; readonly ready: boolean }
+/** A plan as a check table stores it. */
+export interface RecordSetDraft { readonly kind: "mutiny.record_set_draft"; readonly v: 1; readonly source: RecordSetSource; readonly projectName: string; readonly modelRevision: number; readonly sheets: readonly RecordSetSheet[] }
+/** An issued record set, as the host signed it. Each sheet's pdfDigest is sha512 (or sha384). */
+export interface RecordSetManifest {
+  readonly kind: "mutiny.record_set"; readonly v: 1; readonly purpose: "record"; readonly name: string; readonly source: RecordSetSource;
+  readonly modelId: string; readonly modelRevision: number; readonly projectName: string; readonly issuedAt: string;
+  readonly sheets: readonly (RecordSetSheet & { readonly pdfDigest: string })[];
+}
+/** documents.recordSetCheck input. record: a ready plan, or an issued manifest; signature only with a manifest. */
+export interface RecordSetCheckInput { readonly sheet: string; readonly record: RecordSetPlan | RecordSetDraft | RecordSetManifest; readonly signature?: unknown; readonly at?: { readonly x: number; readonly y: number }; readonly id?: string }
+/** A trusted ML-DSA-87 public key: whose it is, its key id (sha512 of the key) and its SPKI bytes as base64url. */
+export interface MlDsa87PublicKey { readonly subject: string; readonly displayName?: string; readonly keyId: string; readonly publicKey: string }
+/** documents.verifyRecordSet options. Omitted or empty trustedKeys: the signature reads unverifiable. */
+export interface RecordSetVerifyInput { readonly trustedKeys?: readonly MlDsa87PublicKey[] }
+/** One page against the manifest. now: the digest given, null when none. not_comparable: malformed, or another algorithm than recorded. */
+export interface RecordSetPageCheck { readonly sheetId: string; readonly number: string; readonly recorded: string; readonly now: string | null; readonly status: "matches" | "changed" | "missing" | "not_comparable" }
+/** Broken wins over unverifiable, which wins over unsigned. changedPages: sheet numbers not matching. extraPages: sheet ids given but not held. */
+export interface RecordSetCheck {
+  readonly status: "signed" | "unsigned" | "broken" | "unverifiable"; readonly alg: string | null;
+  readonly signer: { readonly subject: string; readonly displayName?: string } | null; readonly keyId: string | null; readonly signedAt: string | null;
+  readonly manifestDigest: string | null; readonly pages: readonly RecordSetPageCheck[]; readonly changedPages: readonly string[]; readonly extraPages: readonly string[]; readonly reasons: readonly string[];
+}
 export interface DeliverableMatrix {
   readonly modelId: string; readonly modelRevision: number; readonly template: { readonly id: string; readonly version: string; readonly digest: string };
   readonly rows: readonly DeliverableRow[]; readonly counts: Readonly<Record<DeliverableStatus, number>>;

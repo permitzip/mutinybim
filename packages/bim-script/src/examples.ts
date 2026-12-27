@@ -820,6 +820,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["asset register", "handover", "closeout", "cobie", "warranty", "maintenance", "expected life", "equipment list", "o&m", "facilities", "schedule"],
   },
   {
+    name: "record-set",
+    title: "As-built record set and its live check",
+    builds: "Draws two record sheets, plans an as-built record set (each page's sha384 fingerprint as it prints now) and places a live record set check on a third sheet. Signing is the host's step with ML-DSA-87; documents.verifyRecordSet checks an issued set.",
+    topics: ["record set", "record drawings", "as built", "closeout", "issue", "signature", "ml-dsa-87", "verification"],
+  },
+  {
     name: "bill-of-materials",
     title: "Bill of materials by product type",
     builds: "Places two switchboards with a product and a cut sheet reference and one generic fan, stores the switchboard's lead time with its source, then reads the bill and creates a live schedule that flags it long-lead and says the fan is generic, not selected.",

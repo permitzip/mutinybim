@@ -4379,6 +4379,8 @@ export function sheetDependsOn(
         allDisciplines = true;
       }
       if (template?.readsWholeModel === true) charts.push(() => true);
+      // A record set check prints how other sheets print now, which can read any record.
+      if (item.block.table?.kind === "record_set") charts.push(() => true);
       for (const id of renderFieldBlock(model, item.block).dependsOn) {
         owned.add(id);
         blockReads.add(id);

@@ -3311,6 +3311,27 @@ export default defineScript({
     topics: ["issue variants", "owner", "submission", "drawing set", "scope", "preflight"],
   },
   {
+    name: "documents.recordSetPlan",
+    summary: "Plan an as-built record set (closeout record drawings): from \"as_built\" or { version: \"<saved version name>\" }, the sheets (ids or numbers in issue order; omitted takes every sheet, an empty list none), each with its title, last revision and sha384 page fingerprint as it prints now. missing names references that match no single sheet; problems says, in words, what stops the issue (no sheets, a sheet listed twice, a sheet that holds a record set check). Reads the whole model. Signs nothing: the responsible person's host signs the issued set with ML-DSA-87.",
+    signature: "recordSetPlan(ctx: ScriptContext, options: RecordSetPlanOptions): RecordSetPlan",
+    example: kitExampleSource("record-set"),
+    topics: ["record set", "record drawings", "as built", "as-built", "closeout", "issue", "sign", "seal", "ml-dsa-87", "fingerprint", "drawing set"],
+  },
+  {
+    name: "documents.recordSetCheck",
+    summary: "Place a live record set check table on a sheet (not one the record set holds): each recorded sheet against how it prints now (MATCHES RECORD, CHANGED SINCE RECORD, SHEET DELETED), the page fingerprints, the issued PDF digests, the record digest (sha512) and the attached signature's algorithm, signer and key. record: a ready plan from documents.recordSetPlan or an issued manifest; signature only with a manifest. The sheet never says a signature is valid; documents.verifyRecordSet does. Returns the block id.",
+    signature: "recordSetCheck(ctx: ScriptContext, input: RecordSetCheckInput): string",
+    example: kitExampleSource("record-set"),
+    topics: ["record set", "record drawings", "as built", "closeout", "live table", "sheet", "verification report", "signature"],
+  },
+  {
+    name: "documents.verifyRecordSet",
+    summary: "Check an issued record set: each PDF digest measured now (sheet id to sha512) against the manifest, and its signature envelope over the manifest's canonical bytes against the ML-DSA-87 public keys you trust. status is signed, unsigned, broken (changedPages names each page that changed, is missing, or was measured with another algorithm) or unverifiable (no trusted keys, or no ML-DSA-87 in this runtime). Ed25519, P-256, RSA-2048 and every algorithm other than ml-dsa-87 read broken, with the reason. Needs no model; await it.",
+    signature: "verifyRecordSet(manifest: unknown, pdfDigests: Record<string, string>, envelope: unknown, options?: RecordSetVerifyInput): Promise<RecordSetCheck>",
+    example: kitExampleSource("record-set"),
+    topics: ["record set", "verify", "signature", "ml-dsa-87", "post-quantum", "pqc", "sha512", "record drawings", "tamper", "changed page"],
+  },
+  {
     name: "documents.deliverableMatrix",
     summary: "Expand the declared deliveries by phase and discipline. Distinguish missing, waived, received and reviewed against exact artifact pins (with optional verified document evidence anchors). Signed standing is reserved for the trusted host and cannot be supplied by a script.",
     signature: "deliverableMatrix(ctx: ScriptContext, template: DeliverableTemplate, evidence?: DeliverableEvidence): DeliverableMatrix",
