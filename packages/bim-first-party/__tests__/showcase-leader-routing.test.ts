@@ -31,6 +31,32 @@ describe("Showcase S-537", () => {
     expect(last).toEqual(tip);
   });
 
+  it("never keeps a route that runs along another leader to the same point", () => {
+    const before = route(m0, V.architectural, I.straightNote);
+    const path = before?.path ?? [];
+    const [start, tip] = [path[0], path.at(-1)];
+    if (!before || before.bends !== 0 || before.status !== "valid" || !start || !tip) throw new Error("expected the clear straight route");
+    // Paper to view: 1:24, and paper y runs down when the start (above the head in the view) has the smaller y.
+    const flip = start.y < tip.y ? -1 : 1;
+    const along = Math.hypot(start.x - tip.x, start.y - tip.y);
+    const k = ((along + 4) / along) * 24;
+    const elbow = { x: 300 + (start.x - tip.x) * k, y: 1200 + flip * (start.y - tip.y) * k };
+    // A note placed by hand whose leader comes in 4 paper mm past the straight route's start and runs down the whole of
+    // it to the same point. (View coordinates at 1:24 put it within a hair of the route, never exactly on it: the
+    // router's own tests hold the exact cases.)
+    const out = executeCommand(m0, {
+      type: "create_text_note", itemId: "note-s537-along", ownerId: V.architectural, at: { x: 1900, y: 1300 }, width: 24, textSize: 2.381,
+      paragraphs: [{ runs: [{ text: "ALONG" }] }], leaders: [{ to: { x: 300, y: 1200 }, elbow }],
+    });
+    if (!out.ok) throw new Error(out.error.message);
+    const after = route(out.model, V.architectural, I.straightNote);
+    // The straight route lies on the other leader for its whole length: it is no longer drawn as a clear route.
+    expect(after).toMatchObject({ target: "ok" });
+    expect(after?.status === "valid" && after.bends === 0).toBe(false);
+    // Whatever is drawn says what it touches: it is clear of that leader, or reports it.
+    if (after?.status === "valid") expect(after.path).not.toEqual(before.path);
+  });
+
   it("leaves the leader placed by hand as stored", () => {
     const manual = item(m0, V.architectural, I.manualNote)?.note?.leader;
     expect(manual?.route).toBeUndefined();

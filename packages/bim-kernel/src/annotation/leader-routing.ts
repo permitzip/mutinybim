@@ -26,8 +26,9 @@ import { boxToPaper, paperToBox, type TextBlock } from "./text-note";
  * (doubling back) is dropped: it is not a drafted leader.
  *
  * Scoring, compared in order, lower is better (`scoreOf`):
- *   1. prohibited collisions: crossing another leader (not at a shared tip), any text, a dimension line or its text, or
- *      running back through its own note's words;
+ *   1. prohibited collisions: crossing another leader (not at a shared tip), lying along one (exactly or at a hair's
+ *      angle) for more than the 3 mm arrowhead at a shared tip or the note's own shared start, any text, a dimension
+ *      line or its text, or running back through its own note's words;
  *   2. clearance shortfalls: passing within `clearanceMm` of another leader, text or dimension without touching it;
  *   3. misleading crossings: crossing linework within 3 mm of the tip, where it reads as pointing at that line instead;
  *   4. length, in 5 mm steps;
@@ -36,7 +37,7 @@ import { boxToPaper, paperToBox, type TextBlock } from "./text-note";
  *   7. awkwardness: a last leg within 15 degrees of horizontal, a last leg under 3 mm, or a turn sharper than 60 degrees;
  *   8. the candidate's place in the fixed order.
  * Not counted, by design: hatch and fills (a leader may cross them), the tip touching what it points at (the last 0.6 mm),
- * leaders that end at one shared tip, and the path's own start on its note.
+ * leaders that only meet at one shared tip, and the path's own start on its note.
  *
  * Status: `valid` when nothing in 1 to 3 is left; `compromised` when only 2 or 3 is; `unresolved` when every candidate
  * collides (the least bad one is drawn, and the collisions are reported, never hidden).
@@ -281,12 +282,26 @@ function scoreCandidate(path: Vec2[], index: number, obstacles: RouteObstacles, 
     for (const o of obstacles.segmentsNear(reach)) {
       const hit = intersect(seg, o.seg);
       if (hit) {
-        const at = hit.kind === "cross" ? hit.at : hit.from;
-        if (nearTip(at, TIP_CONTACT_MM)) continue; // touching what it points at, or a shared tip
-        if (nearStart(at) && o.owner === self) continue; // its own other leaders leave from the same place
+        let at: Vec2;
+        if (hit.kind === "cross") {
+          at = hit.at;
+          // Touching what it points at or a shared tip, or (its own other leaders) leaving from the same place: excused
+          // only as a touch. Two lines that meet there at a hair's angle lie on each other beyond it, and that counts.
+          if (nearTip(at, TIP_CONTACT_MM) || (nearStart(at) && o.owner === self)) {
+            // Beyond the arrowhead's reach, as the clearance rule measures: within it, lines meeting at a tip merge anyway.
+            const graze = grazeBeyond(seg, o.seg, at, MISLEADING_ZONE_MM);
+            if (!graze) continue;
+            at = graze;
+          }
+        } else {
+          // Running along it: the whole overlap counts, less the arrowhead's reach at the tip (the clearance rule's
+          // figure) and, for its own leaders, the same at the start. A shared tip or start excuses only that part,
+          // never the run up to it.
+          const left = outsideZones(hit.from, hit.to, [[tip, MISLEADING_ZONE_MM], ...(o.owner === self ? [[start, MISLEADING_ZONE_MM] as const] : [])]);
+          if (!left) continue;
+          at = left;
+        }
         if (o.kind === "leader") {
-          const shared = dist(o.seg.a, tip) <= SHARED_TIP_MM || dist(o.seg.b, tip) <= SHARED_TIP_MM;
-          if (shared) continue;
           prohibited += 1;
           issues.push({ kind: "crosses_leader", with: o.owner, at: pr(at) });
         } else if (o.kind === "dimension") {
@@ -336,6 +351,65 @@ function scoreCandidate(path: Vec2[], index: number, obstacles: RouteObstacles, 
   return { path, score, issues, prohibited, lineworkCrossings: crossings };
 }
 
+/**
+ * The middle of what is left of the overlap from `from` to `to` outside the given discs, or null when that is no longer
+ * than a shared tip's allowance (`SHARED_TIP_MM`): a touch, not a run along another line.
+ */
+function outsideZones(from: Vec2, to: Vec2, zones: readonly (readonly [Vec2, number])[]): Vec2 | null {
+  const length = dist(from, to);
+  if (length <= SHARED_TIP_MM) return null;
+  const d = { x: (to.x - from.x) / length, y: (to.y - from.y) / length };
+  // Each disc covers an interval of the overlap's length.
+  const covered = zones.flatMap(([c, r]): [number, number][] => {
+    const along = (c.x - from.x) * d.x + (c.y - from.y) * d.y;
+    const off = Math.abs((c.x - from.x) * d.y - (c.y - from.y) * d.x);
+    if (off > r) return [];
+    const half = Math.sqrt(r * r - off * off);
+    const lo = Math.max(0, along - half);
+    const hi = Math.min(length, along + half);
+    return hi > lo ? [[lo, hi]] : [];
+  }).sort((p, q) => p[0] - q[0]);
+  const free: [number, number][] = [];
+  let at = 0;
+  for (const [lo, hi] of covered) {
+    if (lo > at) free.push([at, lo]);
+    at = Math.max(at, hi);
+  }
+  if (at < length) free.push([at, length]);
+  const longest = free.reduce<[number, number] | null>((m, f) => (!m || f[1] - f[0] > m[1] - m[0] ? f : m), null);
+  const total = free.reduce((sum, f) => sum + f[1] - f[0], 0);
+  if (!longest || total <= SHARED_TIP_MM) return null;
+  const mid = (longest[0] + longest[1]) / 2;
+  return { x: from.x + d.x * mid, y: from.y + d.y * mid };
+}
+
+/**
+ * Where two segments that cross at `at` lie within a touch (`SHARED_TIP_MM`) of each other for more than a touch beyond
+ * `zone` mm of it, the middle of that stretch; otherwise null. Lines meeting at an angle part at once; lines meeting at a
+ * hair's angle run on together and read as one.
+ */
+function grazeBeyond(p: Seg, q: Seg, at: Vec2, zone: number): Vec2 | null {
+  const arms = (s: Seg) => [s.a, s.b].map((end) => ({ end, length: dist(at, end) })).filter((a) => a.length > zone + SHARED_TIP_MM);
+  let best: { length: number; mid: Vec2 } | null = null;
+  for (const u of arms(p)) {
+    for (const v of arms(q)) {
+      const du = { x: (u.end.x - at.x) / u.length, y: (u.end.y - at.y) / u.length };
+      const dv = { x: (v.end.x - at.x) / v.length, y: (v.end.y - at.y) / v.length };
+      const cos = du.x * dv.x + du.y * dv.y;
+      if (cos <= 0) continue;
+      const sin = Math.abs(du.x * dv.y - du.y * dv.x);
+      // Along u, the other line is `s · sin` away at `s` from the crossing: within a touch out to SHARED_TIP_MM / sin.
+      const reach = Math.min(u.length, v.length * cos, sin > 1e-12 ? SHARED_TIP_MM / sin : Infinity);
+      const length = reach - zone;
+      if (length > SHARED_TIP_MM && (!best || length > best.length)) {
+        const m = (zone + reach) / 2;
+        best = { length, mid: { x: at.x + du.x * m, y: at.y + du.y * m } };
+      }
+    }
+  }
+  return best?.mid ?? null;
+}
+
 /** True when the segment passes through the polygon (both ends outside), which `segPolyNear` reports as touching too. */
 function crossesPoly(s: Seg, poly: Poly): boolean {
   for (let i = 0; i < poly.length; i++) if (intersect(s, { a: poly[i] as Vec2, b: poly[(i + 1) % poly.length] as Vec2 })) return true;
@@ -367,6 +441,12 @@ function sharpestTurn(path: readonly Vec2[]): number {
     worst = Math.max(worst, (Math.acos(Math.max(-1, Math.min(1, (u.x * v.x + u.y * v.y) / (lu * lv)))) * 180) / Math.PI);
   }
   return worst;
+}
+
+/** How the router judges one given path from the note to its last point: the issues it has and the status they give. */
+export function judgeLeaderPath(block: TextBlock, path: readonly Vec2[], obstacles: RouteObstacles, clearanceMm = ROUTE_CLEARANCE_MM): { readonly status: LeaderRouteStatus; readonly issues: readonly LeaderRouteIssue[] } {
+  const s = scoreCandidate([...path], 0, obstacles, block, clearanceMm);
+  return { status: s.prohibited > 0 ? "unresolved" : s.issues.length > 0 ? "compromised" : "valid", issues: s.issues };
 }
 
 export function routeLeader(block: TextBlock, tip: Vec2, obstacles: RouteObstacles, clearanceMm = ROUTE_CLEARANCE_MM): LeaderRoute {

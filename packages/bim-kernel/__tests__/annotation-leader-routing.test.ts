@@ -11,6 +11,7 @@ import {
   checkDetailView,
   commandSchema,
   gatedRecordFeatures,
+  judgeLeaderPath,
   leaderRoutes,
   leadersOf,
   modifyCommand,
@@ -225,6 +226,65 @@ describe("the router on its own", () => {
       return { rel, bends: r.bends, status: r.status };
     };
     expect(at(5)).toEqual(at(20));
+  });
+});
+
+describe("a path that runs along another leader", () => {
+  // The note is far from these paths (about 300, -50 on paper), so its own text plays no part.
+  const block = (): TextBlock => {
+    const m = detail();
+    m.ok(NOTE("N", P(2000, 1500), []));
+    return textBlockFor(item(m.head, "N"), (p) => ({ x: 100 + p.x / 10, y: 100 - p.y / 10 })) as TextBlock;
+  };
+  const leader = (a: Vec2, b: Vec2, owner: string | null = "Y") => { const o = new RouteObstacles(); o.addSegment({ seg: { a, b }, kind: "leader", owner }); return o; };
+  const straight = [P(11, 2), P(40, 2)];
+
+  it("counts the whole 15 mm it shares with a leader that ends at the same tip", () => {
+    const r = judgeLeaderPath(block(), straight, leader(P(25, 2), P(40, 2)));
+    expect(r.status).toBe("unresolved");
+    expect(r.issues).toEqual([expect.objectContaining({ kind: "crosses_leader", with: "Y" })]);
+    // Reported in the part that is shared, clear of the tip.
+    expect(r.issues[0]!.at.x).toBeGreaterThan(25);
+    expect(r.issues[0]!.at.x).toBeLessThan(40 - 0.6);
+    // Pointed the other way, the same overlap counts the same.
+    expect(judgeLeaderPath(block(), straight, leader(P(40, 2), P(25, 2))).status).toBe("unresolved");
+  });
+
+  it("still lets leaders meet at one tip, touch it end to end, or share no more than the arrowhead", () => {
+    expect(judgeLeaderPath(block(), straight, leader(P(40, 2), P(60, 30))).status).toBe("valid");
+    expect(judgeLeaderPath(block(), straight, leader(P(40, 2), P(70, 2))).status).toBe("valid");
+    // 3 mm at the tip is the arrowhead's reach, as the clearance rule has it; 0.1 mm more is within a touch.
+    expect(judgeLeaderPath(block(), straight, leader(P(36.9, 2), P(40, 2))).status).toBe("valid");
+    expect(judgeLeaderPath(block(), straight, leader(P(36.5, 2), P(40, 2))).status).toBe("unresolved");
+  });
+
+  it("counts a leader that meets it at the tip at a hair's angle, and lies on it for 15 mm", () => {
+    // 0.001 mm off at 15 mm from the tip: a crossing at the tip, never a collinear overlap, and drawn as one line.
+    const r = judgeLeaderPath(block(), straight, leader(P(25, 2.001), P(40, 2)));
+    expect(r.status).toBe("unresolved");
+    expect(r.issues).toEqual([expect.objectContaining({ kind: "crosses_leader", with: "Y" })]);
+    // Meeting at the tip at a plain angle, it parts at once: a shared tip.
+    expect(judgeLeaderPath(block(), straight, leader(P(25, 4), P(40, 2))).status).not.toBe("unresolved");
+    // The note's own leader leaving its start at a hair's angle along the path counts the same way.
+    expect(judgeLeaderPath(block(), straight, leader(P(11, 2), P(30, 2.001), "N")).status).toBe("unresolved");
+  });
+
+  it("a crossing away from the tip counts, though the other leader ends at the same tip", () => {
+    const bent = [P(11, 2), P(25, 2), P(40, 20)];
+    // From (15, -5) to the tip: it crosses the first leg at (22, 2), 25 mm from the tip.
+    const r = judgeLeaderPath(block(), bent, leader(P(15, -5), P(40, 20)));
+    expect(r.issues).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "crosses_leader", with: "Y", at: { x: 22, y: 2 } })]));
+    expect(r.status).toBe("unresolved");
+  });
+
+  it("the note's own leaders may leave from its start, but not run along each other from there", () => {
+    expect(judgeLeaderPath(block(), straight, leader(P(11, 2), P(11, 30), "N")).status).toBe("valid");
+    const r = judgeLeaderPath(block(), straight, leader(P(11, 2), P(30, 2), "N"));
+    expect(r.status).toBe("unresolved");
+    expect(r.issues).toEqual([expect.objectContaining({ kind: "crosses_leader", with: "N" })]);
+    // Another note's leader from the same point is no part of this note: its first 2 mm count too.
+    expect(judgeLeaderPath(block(), straight, leader(P(11, 2), P(13, 2), "Z")).status).toBe("unresolved");
+    expect(judgeLeaderPath(block(), straight, leader(P(11, 2), P(13, 2), "N")).status).toBe("valid");
   });
 });
 
