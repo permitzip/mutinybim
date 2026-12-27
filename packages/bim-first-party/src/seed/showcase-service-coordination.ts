@@ -33,7 +33,9 @@ export const SERVICE_COORDINATION_IDS = {
 /** Its two loose ducts, which the building's air schematics leave out. */
 export const SERVICE_COORDINATION_AIR = [`sys-${SERVICE_COORDINATION_IDS.runs.vent}`, `sys-${SERVICE_COORDINATION_IDS.runs.square}`] as const;
 /** Its loose water pipes, which the building's riser diagram leaves out. */
-export const SERVICE_COORDINATION_WATER = (({ hole, low, around, flange, open, post }) => [hole, low, around, flange, open, post].map((id) => `sys-${id}`))(SERVICE_COORDINATION_IDS.runs);
+/** The six water runs share one system, so the plumbing legend lists it once. */
+const WATER_SYSTEM = { id: "sys-s627-water", name: "S627 W" };
+export const SERVICE_COORDINATION_WATER: string[] = [WATER_SYSTEM.id];
 const ids = SERVICE_COORDINATION_IDS;
 export const I_JOIST = "SAMPLE 9-1/2 I-JOIST";
 /** The truss's seat above Level 1. */
@@ -75,7 +77,7 @@ export function showcaseServiceCoordination(): readonly Command[] {
     ];
   };
   const run = (idPrefix: string, name: string, domain: "pipe" | "duct", size: object, x: number, points: readonly (readonly [number, number, number])[], kind = "domestic_cold_water"): Command =>
-    ({ type: "route_run", idPrefix, levelId: "L1", domain, size, elevationMm: mm(points[0]?.[2] ?? 0), system: { id: `sys-${idPrefix}`, kind, name: name }, points: points.map(([px, py, z]) => ({ ...at(x + px, py), elevationMm: mm(z) })) } as Command);
+    ({ type: "route_run", idPrefix, levelId: "L1", domain, size, elevationMm: mm(points[0]?.[2] ?? 0), system: domain === "pipe" ? { ...WATER_SYSTEM, kind } : { id: `sys-${idPrefix}`, kind, name }, points: points.map(([px, py, z]) => ({ ...at(x + px, py), elevationMm: mm(z) })) } as Command);
   const copper = (nominalIn: number) => ({ shape: "pipe", nominalMm: nominalIn * IN, material: "copper" });
   const rules = holeRuleValues([{ members: [I_JOIST], shape: "round", max_mm: 6 * IN, from_support_mm: 12 * IN, spacing_mm: 8 * IN, flange_mm: 1.5 * IN, source: "Synthetic hole chart", revision: "A" }]);
   // 2x10 joists run from 134 to 143.25 in. above Level 1, the I-joists from 133.75: the deck's underside is at 143.25.
