@@ -208,7 +208,7 @@ import { turningSpace } from "./kit-turning-space";
 import { compareMaterialFlowAlternatives } from "./kit-material-flow-alternatives";
 export type { CopyTargetSpec, CopyToLevelsResult, CopyToLevelsSpec, LevelCopyResult } from "./kit-level-copy";
 export type { MaterialFlowAlternativesSpec, MaterialFlowAlternativesReview } from "./kit-material-flow-alternatives";
-import { ScriptReadError, sliceHoldsAll } from "./slice";
+import { ScriptReadError, sliceHoldsAll, unreadLinksWords } from "./slice";
 import { zoneCeilingAssembly, type ZoneCeilingAssemblyReport, type ZoneCeilingAssemblySpec } from "./zone-ceiling-assembly";
 import { compareWallAlternatives, type WallAlternativesResult, type WallAlternativesSpec } from "./wall-alternatives";
 import { previewSpaceDelete, type SpaceDeletePreview } from "./space-delete-preview";
@@ -1841,7 +1841,7 @@ export interface SetPartClassSpec {
   readonly parts?: string | PlacedPart | readonly (string | PlacedPart)[];
   /** A part type: every part of it placed so far takes the class. */
   readonly type?: string;
-  /** A class id the model knows (`"struct.framing_part"`: building structure; `"arch.roof_part"`: goes with the roof), or null to clear the part's own class. */
+  /** A class id the model knows (`"struct.framing_part"`: building structure; `"struct.cast_in_part"`: steel cast in concrete, shown in a section that cuts it; `"arch.roof_part"`: goes with the roof), or null to clear the part's own class. */
   readonly classId: string | null;
 }
 const SET_PART_CLASS_OPTIONS = knownOptionKeys<SetPartClassSpec>({ parts: true, type: true, classId: true });
@@ -2200,7 +2200,8 @@ export const building = {
       ),
     );
     if (!result.ok) throw new ScriptRunError(result.reason);
-    return result;
+    const unread = unreadLinksWords(sliceOf(ctx)?.linkedUnread);
+    return unread ? { ...result, notes: [...result.notes, unread] } : result;
   },
   /** What syncing levels to these storeys would do (add, update, match, unchanged), without changing anything. */
   levelSyncPlan(ctx: ScriptContext, spec: LevelSyncSpec): LevelSyncPlan {
