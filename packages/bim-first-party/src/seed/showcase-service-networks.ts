@@ -49,7 +49,7 @@ export const S650_JOIST = "SAMPLE 9-1/2 I-JOIST";
 
 /** The steps of the way used, as the search gives them (the test compares): the water main with its fittings and branch down to clear the joists, its risers shortening, and the drain up to holes in their middles. */
 export const S649_STEPS = [
-  { type: "move_elements", ids: [`${ids.moved.water}-s2`, `${ids.moved.water}-f1`, `${ids.moved.water}-f2`, `${ids.moved.branch}-f1`, `${ids.moved.branch}-s1`], delta: { x: 0, y: 0 }, dzMm: -40.3 },
+  { type: "move_elements", ids: [`${ids.moved.water}-s2`, `${ids.moved.water}-f1`, `${ids.moved.water}-f2`, `${ids.moved.branch}-f1`, `${ids.moved.branch}-s1`], delta: { x: 0, y: 0 }, dzMm: -41.7 },
   { type: "move_elements", ids: [`${ids.moved.drain}-s1`], delta: { x: 0, y: 0 }, dzMm: 86.1 },
 ] as const;
 

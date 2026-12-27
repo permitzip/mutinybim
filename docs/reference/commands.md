@@ -312,14 +312,14 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 
 ## add_drawing_item
 
-- lengthLabel?: { kind: "length"; mm: number; prefix: string; suffix: string; units: "imperial"|"metric" }
+- lengthLabel?: { kind: "length"; format?: "size"; mm: number; prefix: string; suffix: string; units: "imperial"|"metric" }
 - itemId: string
 - ownerId: string
 - shape: "text"|"line"|"rect"|"cloud"|"dimension"|"tag"|"arc"|"circle"|"polyline"|"spline"|"region"|"component"|"repeat"|"batt"|"callout"|"figure"|"field_block"|"markup"
 - points: { x: number; y: number }[]
 - text?: string
 - textSize?: number
-- dim?: { kind: "linear"|"aligned"|"angular"|"radial"|"diameter"|"arc_length"|"spot_elevation"|"spot_coordinate"; direction?: "horizontal"|"vertical"; chain?: "continuous"|"baseline"; refs?: { elementId: string; anchor: "start"|"end"|"mid"|"center"|"insertion"|"edge_left"|"edge_right"|"edge_minx"|"edge_maxx"|"edge_miny"|"edge_maxy"; index?: number } | null[]; offsetMm: number; textOverride?: string; prefix?: string; suffix?: string; style?: { units?: "ft_in"|"ft"|"in"|"mm"|"m"; roundTo?: number; terminator?: "tick"|"arrow"|"dot"; textSizeMm?: number }; anchors3d?: { point: {…}; elementId?: string }[]; axis3d?: "x"|"y"|"z" }
+- dim?: { kind: "linear"|"aligned"|"angular"|"radial"|"diameter"|"arc_length"|"spot_elevation"|"spot_coordinate"; direction?: "horizontal"|"vertical"; chain?: "continuous"|"baseline"; refs?: { elementId: string; anchor: "start"|"end"|"mid"|"center"|"insertion"|"edge_left"|"edge_right"|"edge_minx"|"edge_maxx"|"edge_miny"|"edge_maxy"; index?: number } | null[]; offsetMm: number; textOverride?: string; prefix?: string; suffix?: string; style?: { units?: "ft_in"|"ft"|"in"|"mm"|"m"; roundTo?: number; terminator?: "tick"|"arrow"|"dot"; textSizeMm?: number }; anchors3d?: { point: {…}; elementId?: string }[]; axis3d?: "x"|"y"|"z"; textMoves?: { along?: number; off?: number } | null[]; mask?: boolean }
 - tag?: { elementId: string; template: "auto"|"duct_size"|"duct_size_insulation"|"pipe_size"|"pipe_size_insulation"|"mark"|"air_terminal"|"equipment"|"fixture"|"fields"|"gas_pipe"|"name_number"; fields?: string[]; leader: boolean; leaderOverride?: boolean; mask?: boolean; textSizeMm?: number; styleId?: string; elbow?: "auto" | { x: number; y: number }; anchorT?: number; anchorPoint?: { x: number; y: number }; showDetailRef?: boolean; detailViewId?: string; anchor3d?: { x: number; y: number; z: number } }
 - callout?: { viewId: string; label?: string; boundary?: { x: number; y: number }[]; showLabel?: boolean }
 - lineStyle?: { weight?: "thin"|"medium"|"wide"|"heavy"; pattern?: "solid"|"dashed"|"hidden"|"center"|"phantom"|"dotted"; tone?: "ink"|"halftone"|"screened"; colour?: string }
@@ -615,7 +615,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 
 - elementId: string
 - levelId: string
-- placement: { kind: "point"; position: { x: number; y: number }; rotationDeg?: number } | { kind: "line"; start: { x: number; y: number }; end: { x: number; y: number } } | { kind: "polyline"; points: { x: number; y: number }[]; closed?: boolean } | { kind: "area"; outline: { x: number; y: number }[]; holes?: { x: number; y: number }[][]; spanDirectionDeg?: number; slope?: { directionDeg: number; rise: number } }
+- placement: { kind: "point"; position: { x: number; y: number }; rotationDeg?: number } | { kind: "line"; start: { x: number; y: number }; end: { x: number; y: number } } | { kind: "arc"; center: { x: number; y: number }; radiusMm: number; startAngleDeg: number; sweepDeg: number } | { kind: "polyline"; points: { x: number; y: number }[]; closed?: boolean } | { kind: "area"; outline: { x: number; y: number }[]; holes?: { x: number; y: number }[][]; spanDirectionDeg?: number; slope?: { directionDeg: number; rise: number } }
 - kind: string
 - classId?: string
 - typeId?: string
@@ -784,7 +784,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - textSize?: number
 - lineSpacing?: number
 - mask?: boolean
-- paragraphs: { runs: { text: string; bold?: boolean; italic?: boolean; underline?: boolean; size?: number; font?: "sans"; color?: string }[]; align?: "left"|"center"|"right"|"justify"; list?: { kind: "bullet"|"numbered"; level: number; start?: number } }[]
+- paragraphs: { runs: { text: string; lengthLabel?: {…}; bold?: boolean; italic?: boolean; underline?: boolean; size?: number; font?: "sans"; color?: string }[]; align?: "left"|"center"|"right"|"justify"; list?: { kind: "bullet"|"numbered"; level: number; start?: number } }[]
 - leader?: { x: number; y: number } | null
 - leaders?: { to: { x: number; y: number }; elbow?: { x: number; y: number }; arrow?: "arrow"|"filled_arrow"|"dot"|"filled_dot"|"tick"|"none"; anchor?: { point: {…}; elementId?: string } }[]
 - detailGroup?: string
@@ -1099,11 +1099,11 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 
 - itemId: string
 - expectedContent: string
-- paragraphs?: { runs: { text: string; bold?: boolean; italic?: boolean; underline?: boolean; size?: number; font?: "sans"; color?: string }[]; align?: "left"|"center"|"right"|"justify"; list?: { kind: "bullet"|"numbered"; level: number; start?: number } }[]
+- paragraphs?: { runs: { text: string; lengthLabel?: {…}; bold?: boolean; italic?: boolean; underline?: boolean; size?: number; font?: "sans"; color?: string }[]; align?: "left"|"center"|"right"|"justify"; list?: { kind: "bullet"|"numbered"; level: number; start?: number } }[]
 - replace?: { old: string; new: string; all?: boolean }[]
 - insertParagraphs?: { at: number; paragraphs: { runs: {…}[]; align?: "left"|"center"|"right"|"justify"; list?: {…} }[] }[]
 - removeParagraphs?: number[]
-- appendParagraphs?: { runs: { text: string; bold?: boolean; italic?: boolean; underline?: boolean; size?: number; font?: "sans"; color?: string }[]; align?: "left"|"center"|"right"|"justify"; list?: { kind: "bullet"|"numbered"; level: number; start?: number } }[]
+- appendParagraphs?: { runs: { text: string; lengthLabel?: {…}; bold?: boolean; italic?: boolean; underline?: boolean; size?: number; font?: "sans"; color?: string }[]; align?: "left"|"center"|"right"|"justify"; list?: { kind: "bullet"|"numbered"; level: number; start?: number } }[]
 - textSize?: number
 - lineSpacing?: number
 - mask?: boolean
@@ -2269,7 +2269,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - points?: { x: number; y: number }[]
 - text?: string
 - textReplace?: { old: string; new: string; all?: boolean }[]
-- dim?: { kind: "linear"|"aligned"|"angular"|"radial"|"diameter"|"arc_length"|"spot_elevation"|"spot_coordinate"; direction?: "horizontal"|"vertical"; chain?: "continuous"|"baseline"; refs?: { elementId: string; anchor: "start"|"end"|"mid"|"center"|"insertion"|"edge_left"|"edge_right"|"edge_minx"|"edge_maxx"|"edge_miny"|"edge_maxy"; index?: number } | null[]; offsetMm: number; textOverride?: string; prefix?: string; suffix?: string; style?: { units?: "ft_in"|"ft"|"in"|"mm"|"m"; roundTo?: number; terminator?: "tick"|"arrow"|"dot"; textSizeMm?: number }; anchors3d?: { point: {…}; elementId?: string }[]; axis3d?: "x"|"y"|"z" }
+- dim?: { kind: "linear"|"aligned"|"angular"|"radial"|"diameter"|"arc_length"|"spot_elevation"|"spot_coordinate"; direction?: "horizontal"|"vertical"; chain?: "continuous"|"baseline"; refs?: { elementId: string; anchor: "start"|"end"|"mid"|"center"|"insertion"|"edge_left"|"edge_right"|"edge_minx"|"edge_maxx"|"edge_miny"|"edge_maxy"; index?: number } | null[]; offsetMm: number; textOverride?: string; prefix?: string; suffix?: string; style?: { units?: "ft_in"|"ft"|"in"|"mm"|"m"; roundTo?: number; terminator?: "tick"|"arrow"|"dot"; textSizeMm?: number }; anchors3d?: { point: {…}; elementId?: string }[]; axis3d?: "x"|"y"|"z"; textMoves?: { along?: number; off?: number } | null[]; mask?: boolean }
 - tag?: { elementId: string; template: "auto"|"duct_size"|"duct_size_insulation"|"pipe_size"|"pipe_size_insulation"|"mark"|"air_terminal"|"equipment"|"fixture"|"fields"|"gas_pipe"|"name_number"; fields?: string[]; leader: boolean; leaderOverride?: boolean; mask?: boolean; textSizeMm?: number; styleId?: string; elbow?: "auto" | { x: number; y: number }; anchorT?: number; anchorPoint?: { x: number; y: number }; showDetailRef?: boolean; detailViewId?: string; anchor3d?: { x: number; y: number; z: number } }
 - callout?: { viewId: string; label?: string; boundary?: { x: number; y: number }[]; showLabel?: boolean }
 - lineStyle?: { weight?: "thin"|"medium"|"wide"|"heavy"; pattern?: "solid"|"dashed"|"hidden"|"center"|"phantom"|"dotted"; tone?: "ink"|"halftone"|"screened"; colour?: string }

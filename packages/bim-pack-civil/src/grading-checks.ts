@@ -1,6 +1,8 @@
 import { formatSlopeRatio, qty, to } from "@permitzip/bim-units";
 import {
   lengthText,
+  surfaceProfileAlong,
+  type SurfaceProfilePiece,
   unitSystemOf,
   type BimElement,
   type ModelState,
@@ -175,22 +177,22 @@ function pointToSegmentDist2d(px: number, py: number, ax: number, ay: number, bx
 
 function distanceToPolygonBoundary2d(px: number, py: number, poly: readonly Vec2[]): number {
   let minDist = Infinity;
-  const n = poly.length;
-  for (let i = 0; i < n; i++) {
-    const a = poly[i]!;
-    const b = poly[(i + 1) % n]!;
+  let a = poly.at(-1);
+  if (!a) return minDist;
+  for (const b of poly) {
     const d = pointToSegmentDist2d(px, py, a.x, a.y, b.x, b.y);
     if (d < minDist) minDist = d;
+    a = b;
   }
   return minDist;
 }
 
 function polygonSignedArea2d(poly: readonly Vec2[]): number {
   let area2 = 0;
-  const n = poly.length;
-  for (let i = 0; i < n; i++) {
-    const a = poly[i]!;
-    const b = poly[(i + 1) % n]!;
+  const [first] = poly;
+  if (!first) return area2;
+  for (const [i, a] of poly.entries()) {
+    const b = poly[i + 1] ?? first;
     area2 += a.x * b.y - b.x * a.y;
   }
   return area2 * 0.5;
@@ -209,10 +211,9 @@ function lineSegmentsOf(line: FeatureLine, pts: readonly ResolvedFeatureLinePoin
     readonly slopePct: number;
   }[] = [];
   if (pts.length < 2) return out;
-  const segCount = line.closed ? pts.length : pts.length - 1;
-  for (let i = 0; i < segCount; i++) {
-    const a = pts[i]!;
-    const b = pts[(i + 1) % pts.length]!;
+  for (const [i, a] of pts.entries()) {
+    const b = pts[i + 1] ?? (line.closed ? pts[0] : undefined);
+    if (!b) break;
     const lenMm = Math.hypot(b.xMm - a.xMm, b.yMm - a.yMm);
     if (lenMm < 10) continue;
     const slopePct = (Math.abs(b.elevationMm - a.elevationMm) / lenMm) * 100;
@@ -326,10 +327,9 @@ export function steepSlopeFindings(elements: Elements, options?: GradingCheckOpt
     const pts = resolveFeatureLinePoints(line, elements);
     resolvedById.set(line.id, { line, pts });
     if (RETAINING_OR_CURB_ROLES.has(line.role) && pts.length >= 2) {
-      const segCount = line.closed ? pts.length : pts.length - 1;
-      for (let i = 0; i < segCount; i++) {
-        const a = pts[i]!;
-        const b = pts[(i + 1) % pts.length]!;
+      for (const [i, a] of pts.entries()) {
+        const b = pts[i + 1] ?? (line.closed ? pts[0] : undefined);
+        if (!b) break;
         wallOrCurbSegs.push([{ x: a.xMm, y: a.yMm }, { x: b.xMm, y: b.yMm }]);
       }
     }
@@ -345,11 +345,11 @@ export function steepSlopeFindings(elements: Elements, options?: GradingCheckOpt
 
     if (line.role === "daylight" && line.parentFeatureLineId) {
       const parent = resolvedById.get(line.parentFeatureLineId);
-      if (parent && parent.pts.length > 0) {
-        for (let i = 0; i < pts.length; i++) {
-          const dl = pts[i]!;
-          const pIdx = Math.min(i, parent.pts.length - 1);
-          const src = parent.pts[pIdx]!;
+      const parentEnd = parent?.pts.at(-1);
+      if (parent && parentEnd) {
+        for (const [i, dl] of pts.entries()) {
+          // A daylight line can run past its parent. The rest measures from the parent's last point.
+          const src = parent.pts[i] ?? parentEnd;
           const horizMm = Math.hypot(dl.xMm - src.xMm, dl.yMm - src.yMm);
           const dzMm = Math.abs(dl.elevationMm - src.elevationMm);
           if (horizMm < 10) continue;
@@ -577,6 +577,35 @@ export function adaSlopeFindings(elements: Elements, options?: GradingCheckOptio
   return out;
 }
 
+/** How far out from the wall still counts as beside it, so a slab edge or curb doesn't hide the ground at its foot. */
+const WALLSIDE_MM = 300;
+const PROFILE_TOLERANCE_MM = 1e-6;
+
+interface GradePoint {
+  readonly distanceMm: number;
+  readonly elevationMm: number;
+}
+
+/** The lowest ground beside the wall, or null when lower ground farther out (a swale, or a plain fall) carries water off. */
+function wallsideLow(profile: readonly SurfaceProfilePiece[] | null, distMm: number): GradePoint | null {
+  // The minimum of each linear stretch is at an endpoint. Reuse the indexed
+  // terrain section so a narrow swale between fixed samples is still seen.
+  let beside: GradePoint | null = null;
+  let beyond = Infinity;
+  let coveredTo = 0;
+  for (const segment of profile ?? []) {
+    if (segment.conflicting || segment.fromMm > coveredTo + PROFILE_TOLERANCE_MM) return null;
+    coveredTo = segment.toMm;
+    for (const [distance, z] of [[segment.fromMm, segment.fromElevationMm], [segment.toMm, segment.toElevationMm]] as const) {
+      if (distance <= WALLSIDE_MM + PROFILE_TOLERANCE_MM) {
+        // Endpoints are ordered. Keep the nearest point on a level stretch.
+        if (!beside || z < beside.elevationMm - PROFILE_TOLERANCE_MM) beside = { distanceMm: distance, elevationMm: z };
+      } else beyond = Math.min(beyond, z);
+    }
+  }
+  return coveredTo >= distMm - PROFILE_TOLERANCE_MM && beside && beyond >= beside.elevationMm - 1 ? beside : null;
+}
+
 /** 5. Positive drainage check around every `building_pad` feature line against proposed grading TINs. */
 export function padDrainageFindings(elements: Elements, options?: GradingCheckOptions): GradingFinding[] {
   const units: UnitSystem = options?.units ?? "imperial";
@@ -611,9 +640,9 @@ export function padDrainageFindings(elements: Elements, options?: GradingCheckOp
       let worstDistMm = checkOffsetMm;
       let worstAt: { readonly x: number; readonly y: number; readonly z: number } | null = null;
 
-      for (let i = 0; i < pts.length; i++) {
-        const a = pts[i]!;
-        const b = pts[(i + 1) % pts.length]!;
+      for (const [i, a] of pts.entries()) {
+        const b = pts[i + 1] ?? pts[0];
+        if (!b) break;
         const dx = b.xMm - a.xMm;
         const dy = b.yMm - a.yMm;
         const segLen = Math.hypot(dx, dy);
@@ -637,10 +666,14 @@ export function padDrainageFindings(elements: Elements, options?: GradingCheckOp
             zOut = evaluator.elevationAt(ex + nx * dist, ey + ny * dist);
           }
           if (zOut === null) continue;
-          const riseTowardPadMm = zOut - zPad;
-          if (riseTowardPadMm > 1 && riseTowardPadMm > worstRiseMm) {
+          const low = wallsideLow(surfaceProfileAlong([evaluator], { x: ex, y: ey }, { x: ex + nx * dist, y: ey + ny * dist }), dist);
+          // Rise and run must start at the same point. A tie keeps the pad as the origin.
+          const start = low && low.elevationMm < zPad - PROFILE_TOLERANCE_MM ? low : { elevationMm: zPad, distanceMm: 0 };
+          const riseTowardPadMm = zOut - start.elevationMm;
+          const runMm = dist - start.distanceMm;
+          if (runMm > PROFILE_TOLERANCE_MM && riseTowardPadMm > 1 && riseTowardPadMm > worstRiseMm) {
             worstRiseMm = riseTowardPadMm;
-            worstDistMm = dist;
+            worstDistMm = runMm;
             worstAt = { x: ex, y: ey, z: zPad };
           }
         }
@@ -654,7 +687,7 @@ export function padDrainageFindings(elements: Elements, options?: GradingCheckOp
           elementIds: [pad.id, surface.id],
           atMm: worstAt,
           message: clipMessage(
-            `${surface.name} rises ${lengthText(worstRiseMm, units)} (${slopePct.toFixed(1)}%) outside ${pad.name}, draining runoff toward the building`,
+            `${surface.name} rises ${lengthText(worstRiseMm, units)} over ${lengthText(worstDistMm, units)} (${slopePct.toFixed(1)}%) outside ${pad.name}, draining runoff toward the building`,
           ),
           fix: `Lower proposed grade outside ${pad.name} or add a perimeter swale to achieve positive drainage away from the pad`,
           citations: [BUILDING_POSITIVE_DRAINAGE_CITATION],
@@ -967,7 +1000,7 @@ export const ADA_SLOPE_VIOLATION: RuleDef = {
 
 export const PAD_DRAINAGE_TOWARD_BUILDING: RuleDef = {
   id: PAD_DRAINAGE_TOWARD_BUILDING_RULE,
-  version: 1,
+  version: 2,
   pack: CIVIL_PACK_ID,
   severity: "error",
   title: "Proposed grade slopes toward building pad instead of away",

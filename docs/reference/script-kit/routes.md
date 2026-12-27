@@ -21,6 +21,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`routes.supportedRun`](#routessupportedrun): Read the declared segment id on a support part, or null.
 - [`routes.serviceRuns`](#routesserviceruns): Read the run segment IDs assigned to a service link, including edits in this script.
 - [`routes.reviewSelection`](#routesreviewselection): Review native route connections.
+- [`routes.suggestConduit`](#routessuggestconduit): Level, square routes for one conduit between two known ends, for a person to choose from.
 - [`routes.along`](#routesalong): A duct, pipe or conduit run through the points in order; the kernel places elbows (conduit: bends at the trade size's minimum radius), and `slope` makes a drain fall along it (site drains too, level without one: `site-drain-slope`).
 - [`routes.conduit`](#routesconduit): A conduit size: trade size and type (`"emt" | "rmc" | "imc" | "pvc" | "fmc"`).
 - [`routes.ductBank`](#routesductbank): A duct bank: `rows` x `columns` conduits of one size at `spacing` centre to centre, routed side by side along a level centreline at `height` (negative: below grade).
@@ -644,6 +645,68 @@ export default defineScript({
         { runs: [{ text: "Continuity does not establish clearance, performance, manufacturability, or readback." }] },
       ],
     });
+  },
+});
+```
+
+</details>
+
+## routes.suggestConduit
+
+Level, square routes for one conduit between two known ends, for a person to choose from. Draws nothing. Give the height, the region the conduit must stay in and the clearance to keep: none has a default. Each end is a point, with the way it faces, or a connector or open run end. The search goes round what stands in the region at that height, then the kernel builds each path on a copy with its own bends, and the conduit's outside is measured against every body near it. `suggestions` are the clear ones, shortest first, then fewest bends, with length, bend count and total bend angle. `fewestBends` names the simplest one when it isn't the shortest. `rejected` says why each of the others failed, the plain route included: `blocked`, `too_close`, `unknown` or `refused`. Anything near that can't be measured makes a route `unknown`, never `clear`. The search is limited: `none_found` doesn't show that no route exists. It doesn't try rises, drops, 45° offsets or openings, and it isn't a code check. Pass the chosen one's `route` to `routes.along`. Set reads: { all: true }, and linked: true when the model has links: linked elements count as the box round each, and a link that wasn't read makes every route `unknown`.
+
+```ts
+suggestConduit(ctx: ScriptContext, spec: ConduitRouteSuggestionSpec): ConduitRouteSuggestions
+```
+
+Topics: routes, conduit, electrical, raceway, emt, route suggestions, autoroute, obstacle, detour, avoid, clearance, clash, column, bends, shortest route, preview
+
+Search phrases: route a conduit around a column, find a clear path for conduit, suggest conduit routes
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Suggest routes for one conduit round a column.
+ *
+ * Draws a synthetic 24 in. column in the way of a straight 1 in. EMT run, then
+ * asks for level routes between the run's two ends that stay 3 in. clear. Each
+ * suggestion was built on a copy and measured. Look at them, then run again
+ * with route set to the one you want: only then is a conduit drawn.
+ */
+import { building, defineScript, routes, units, type ConduitRouteCandidate } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "route",
+  notes: { publicNote: "Draw a column in the way of a conduit and find the routes that clear it." },
+  reads: { all: true, linked: true },
+  parameters: {
+    route: { type: "number", label: "Suggestion to draw (0 draws none)", default: 0 },
+  },
+  run(ctx, { route }) {
+    if (ctx.model.find("example-route-column")) throw new Error("This model already has the example's column. Use a fresh model.");
+    const at = (x: number, y: number) => ({ x: units.ft(-120 + x), y: units.ft(-120 + y) });
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    building.column(ctx, { id: "example-route-column", level, at: at(10, 9.5), width: units.ft(2), depth: units.ft(2), height: units.ft(12) });
+
+    const found = routes.suggestConduit(ctx, {
+      level, size: routes.conduit(units.in(1), "emt"), system: { id: "example-route-power", kind: "power", name: "Power (route example)" },
+      height: units.ft(9),
+      start: { at: at(0, 10), facingDeg: 0 },
+      end: { at: at(20, 10), facingDeg: 180 },
+      region: { min: at(-1, 4), max: at(21, 16) },
+      clearance: units.in(3), // The project's own figure goes here. The kit has no default.
+    });
+    const row = (c: ConduitRouteCandidate) => ({
+      rank: c.rank, status: c.status, lengthFt: Math.round(units.in_(c.length, "ft") * 100) / 100, bends: c.bends, bendDeg: c.bendDeg, reasons: c.reasons,
+    });
+    ctx.report("Conduit routes", { status: found.status, message: found.message, suggested: found.suggestions.map(row), rejected: found.rejected.map(row), notChecked: found.notChecked });
+
+    if (route === 0) return;
+    const pick = found.suggestions[route - 1];
+    if (!pick) throw new Error(`There are ${found.suggestions.length} clear routes. Give route a number from 1 to ${found.suggestions.length}, or 0.`);
+    routes.along(ctx, { ...pick.route, id: "example-route-conduit" });
   },
 });
 ```

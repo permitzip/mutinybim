@@ -71,6 +71,8 @@ const endBearing = z.union([
   }),
 ], needed("what each end bears on: { fc_perp_psi, source, clear_of_end } or \"designed_elsewhere\""));
 
+const axialLoads = z.array(z.strictObject({ case: caseSchema, lb: z.number(needed("the axial load in pounds")).finite().min(-1_000_000).max(1_000_000), label: z.string().trim().max(120).optional() })).min(1, "Give the member some axial load").max(60);
+
 export const woodBeamColumnInputSchema = z.strictObject({
   mark: z.string().trim().min(1).max(80).optional(),
   nds: ndsBasisSchema,
@@ -88,7 +90,9 @@ export const woodBeamColumnInputSchema = z.strictObject({
   /** Needed for a pack that is free to buckle on its weak axis. */
   fastening: fasteningSchema.optional(),
   /** Down is positive. A load that lifts is negative. */
-  axial: z.array(z.strictObject({ case: caseSchema, lb: z.number(needed("the axial load in pounds")).finite().min(-1_000_000).max(1_000_000), label: z.string().trim().max(120).optional() })).min(1, "Give the member some axial load").max(60),
+  axial: axialLoads,
+  /** Other stud-width load sets, checked independently under the same side load. */
+  axial_windows: z.array(axialLoads).optional(),
   /** Uniform load across the member, bending it on its strong axis: tributary width times pressure. */
   side_load: z.array(z.strictObject({ case: caseSchema, plf: z.number(needed("the side load in plf")).finite().min(-10_000).max(10_000) })).max(20).default([]),
   load_source: z.string(needed("where the loads come from")).trim().min(3).max(300),
@@ -234,9 +238,11 @@ export function woodBeamColumn(i: WoodBeamColumnParsed, edition: NdsEdition): { 
     for (const r of rows) out[r.case] = (out[r.case] ?? 0) + r.value;
     return out;
   };
-  const axialByCase = sum(i.axial.map((l) => ({ case: l.case, value: l.lb })));
+  const axialAt = (rows: typeof i.axial) => sum(rows.map((l) => ({ case: l.case, value: l.lb })));
+  const axialByCase = axialAt(i.axial);
+  const windows = [axialByCase, ...(i.axial_windows ?? []).map(axialAt)];
   const sideByCase = sum(i.side_load.map((l) => ({ case: l.case, value: l.plf })));
-  const present = [...new Set([...(Object.keys(axialByCase) as LoadCase[]), ...(Object.keys(sideByCase) as LoadCase[])])];
+  const present = [...new Set([...windows.flatMap((w) => Object.keys(w) as LoadCase[]), ...(Object.keys(sideByCase) as LoadCase[])])];
   const combinations = loadCombinations({ method: i.method, edition: i.asce7.edition, present });
 
   const open: string[] = [];
@@ -244,8 +250,7 @@ export function woodBeamColumn(i: WoodBeamColumnParsed, edition: NdsEdition): { 
   const netArea = i.net_area_in2 ?? area;
   // Bending values take the wood's own factors, but not CV with axial tension or compression beyond 5.3.6's rule: the smaller of CL and CV.
   const negative = adj.fbNeg;
-  const cases = combinations.map((k): BeamColumnCase => {
-    const axialLb = combine(k.factors, axialByCase);
+  const check = (k: LoadCombination, axialLb: number): BeamColumnCase => {
     const w = combine(k.factors, sideByCase) / 12;
     const momentLbIn = Math.abs((w * L ** 2) / 8);
     const shearLb = Math.abs((w * L) / 2);
@@ -285,6 +290,22 @@ export function woodBeamColumn(i: WoodBeamColumnParsed, edition: NdsEdition): { 
       }
     }
     return { name: k.name, clause: k.clause, axialLb, momentLbIn, fc, fcAllow, cp, fb1, fb1Allow, interaction, stability: r2 + twist, shearLb };
+  };
+  // Combine the loads in each physical stud-width window first. Highest
+  // compression governs buckling, highest tension governs net stress, and
+  // least tension can govern compression-edge stability under bending.
+  const cases = combinations.flatMap((k) => {
+    let push = -Infinity, pull = Infinity, lightPull = -Infinity;
+    for (const loads of windows) {
+      const force = combine(k.factors, loads);
+      if (force >= 0) push = Math.max(push, force);
+      else {
+        pull = Math.min(pull, force);
+        lightPull = Math.max(lightPull, force);
+      }
+    }
+    const demands = new Set([push, pull, lightPull]);
+    return [...demands].filter(Number.isFinite).map((force) => check(k, force));
   });
 
   const psi = (v: number) => measure(v, "psi", 0);

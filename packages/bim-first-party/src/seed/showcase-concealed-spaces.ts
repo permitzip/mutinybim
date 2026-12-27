@@ -41,8 +41,10 @@ export const CONCEALED_SPACES_IDS = {
   fireBlocking: "s623-fire-blocking", wrong: "s623-fire-blocking-wrong", plan: "view-s623-plan", wrongPlan: "view-s623-wrong", section: "view-s623-section",
 } as const;
 const ids = CONCEALED_SPACES_IDS;
-/** The stair along the north wall: 21 risers from Level 1 to Level 2, 20 treads of 11 in. Its closet is under the high end. */
-const STAIR = { from: 3, to: 3 + (20 * 11) / 12, y0: 12.5, y1: 15.5, closet: 14 } as const;
+/** The stair along the north wall: 21 risers from Level 1 to Level 2, 20 treads of 11 in. Its closet is under the high end.
+ * Leave 48 in. inside the closet for the Showcase's 44 in. door landing.
+ * Four stringers keep their spacing below 16 in. across the wider flight. */
+const STAIR = { from: 3, to: 3 + (20 * 11) / 12, y0: 11.5, y1: 15.5, closet: 14, stringers: 4 } as const;
 /** A 2x4 wall with 1/2 in. board on both faces. */
 const CLOSET_WALL = 4.5 / 12;
 /** The chimney's opening is 28 in. square, so a 24 in. chimney is 2 in. clear. */
@@ -55,7 +57,7 @@ export const concealedSpaces = (chimneyIn = 24, lined = true): ConcealedSpace[] 
     closure: { material: "26 gauge sheet steel", noncombustible: true, fastened: true, support: "metal_strips", source: SYN },
   },
   { kind: "chase", id: "V1", level: "L1", outline: stated(16, 2, 18, 4), source: SYN },
-  { kind: "stringers", stair: ids.stair, count: 3, size: "2x12", underside: "closed", source: SYN },
+  { kind: "stringers", stair: ids.stair, count: STAIR.stringers, size: "2x12", underside: "closed", source: SYN },
   {
     kind: "under_stair", stair: ids.stair, space: "accessed", outline: stated(STAIR.closet + CLOSET_WALL / 2, STAIR.y0, STAIR.to, STAIR.y1), source: SYN,
     linings: lined ? [{ covers: ["walls", "underside"], material: "gypsum_board", thicknessIn: 0.5, side: "enclosed", attachment: { fastener: "screw", spacingIn: 12, framingIn: 16, joints: "taped", source: SYN }, source: SYN }] : [],
@@ -80,7 +82,7 @@ export const wrongSpacesValues = (): Record<string, string> => {
   const r = fireBlockingValues({
     scope: { framing: [...ids.wallFraming, ids.floorFraming], dwelling: { kind: "one_family", source: SYN }, material: { kind: "gypsum_1_2", source: "Synthetic specification: R302.11.1 item 5" }, amendments: { text: "none", source: "Synthetic: no local amendment" }, asOf: "2026-12-26" },
     spaces: [
-      { kind: "stringers", stair: ids.stair, count: 3, size: "2x12", underside: "open", source: SYN },
+      { kind: "stringers", stair: ids.stair, count: STAIR.stringers, size: "2x12", underside: "open", source: SYN },
       {
         kind: "under_stair", stair: ids.stair, space: "accessed", outline: stated(10, STAIR.y0, STAIR.to, STAIR.y1), source: SYN,
         linings: [{
@@ -121,7 +123,7 @@ export function showcaseConcealedSpaces(): readonly Command[] {
     wall(south, wallY), wall(north, D - wallY),
     framing(ids.wallFraming[0], south, wallY), framing(ids.wallFraming[1], north, D - wallY),
     record(ids.floorFraming, "L2", FLOOR_FRAMING_CATEGORY, FLOOR_FRAMING_CLASS, W / 2, D / 2, Object.fromEntries(Object.entries(floor.values).flatMap(([k, v]) => (v === null ? [] : [[k, v]]))), { widthMm: Math.round(W * FT), depthMm: Math.round(D * FT) }),
-    { type: "create_element", elementId: ids.stair, levelId: "L1", kind: "architecture.stair", placement: { kind: "line", start: at(STAIR.from, (STAIR.y0 + STAIR.y1) / 2), end: at(STAIR.to, (STAIR.y0 + STAIR.y1) / 2) }, size: { widthMm: 3 * FT }, values: { "architecture.top_level": "L2", "architecture.risers": 21, "architecture.arrival_slab": ids.floor } } as Command,
+    { type: "create_element", elementId: ids.stair, levelId: "L1", kind: "architecture.stair", placement: { kind: "line", start: at(STAIR.from, (STAIR.y0 + STAIR.y1) / 2), end: at(STAIR.to, (STAIR.y0 + STAIR.y1) / 2) }, size: { widthMm: (STAIR.y1 - STAIR.y0) * FT }, values: { "architecture.top_level": "L2", "architecture.risers": 21, "architecture.arrival_slab": ids.floor } } as Command,
     closet(ids.closet.side, at(STAIR.closet, STAIR.y0 - CLOSET_WALL / 2), at(STAIR.to + CLOSET_WALL, STAIR.y0 - CLOSET_WALL / 2)),
     closet(ids.closet.end, at(STAIR.to + CLOSET_WALL / 2, STAIR.y0), at(STAIR.to + CLOSET_WALL / 2, D - 5.5 / 12)),
     // Up to the stair, which is 6 ft 1 1/2 in. clear at this wall's low face: 6 ft left a gap over it.
@@ -139,12 +141,12 @@ export function showcaseConcealedSpaces(): readonly Command[] {
     { type: "create_group", groupId: CONCEALED_SPACES_GROUP, name: "S-623 Concealed Spaces", description: "One synthetic framed bay with a soffit, a chimney, a chase and a stair with a closet under it; shown only on S-623.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", groupId: CONCEALED_SPACES_GROUP, ids: [ids.floor, south, north, ...ids.wallFraming, ids.floorFraming, ids.fireBlocking, ids.wrong, ids.stair, ids.closet.side, ids.closet.end, "s623-closet-foot", ids.closet.door, ...ids.lights] },
     { type: "create_view", viewId: ids.plan, name: "Concealed Spaces, Level 1", viewType: "floor_plan", crop: { min: at(-3, -3), max: at(W + 3, D + 3) }, props: { ...show, level: "Level 1", scale: 32, detailLevel: "medium", hiddenElementIds: [ids.wrong] } } as Command,
-    { type: "create_view", viewId: ids.wrongPlan, name: "The Same Stair, Stated Wrong", viewType: "floor_plan", crop: { min: at(6, 10), max: at(25, D + 1) }, props: { ...show, level: "Level 1", scale: 32, detailLevel: "medium", hiddenElementIds: [ids.fireBlocking] } } as Command,
+    { type: "create_view", viewId: ids.wrongPlan, name: "The Same Stair, Stated Wrong", viewType: "floor_plan", crop: { min: at(6, 8), max: at(25, D + 1) }, props: { ...show, level: "Level 1", scale: 32, detailLevel: "medium", hiddenElementIds: [ids.fireBlocking] } } as Command,
     { type: "create_view", viewId: ids.section, name: "South Wall, Blocks Behind the Soffit", viewType: "section", crop: { min: { x: -2 * FT, y: -2 * FT }, max: { x: (W + 4) * FT, y: 15 * FT } }, props: { ...show, scale: 32, section: { start: at(-2, 1.2), end: at(W + 2, 1.2), depthMm: 2 * FT, direction: -1, referencingViewId: ids.plan } } } as Command,
     { type: "create_sheet", sheetId, number: "S-623", name: "CONCEALED SPACES", discipline: "structure", group: "Structural", sortOrder: 367.99995 },
     { type: "place_viewport", viewportId: "vp-s623-plan", sheetId, viewId: ids.plan, center: { x: 195, y: 160 } },
     { type: "place_viewport", viewportId: "vp-s623-section", sheetId, viewId: ids.section, center: { x: 195, y: 420 } },
-    { type: "place_viewport", viewportId: "vp-s623-wrong", sheetId, viewId: ids.wrongPlan, center: { x: 520, y: 400 } },
+    { type: "place_viewport", viewportId: "vp-s623-wrong", sheetId, viewId: ids.wrongPlan, center: { x: 520, y: 406 } },
     { type: "add_field_block", itemId: "calc-s623-fire", sheetId, at: { x: 420, y: 24 }, textSize: 1.6, block: { template: "Fire blocking: places, blocks and what is left to decide", subjectId: ids.fireBlocking, title: "CONCEALED SPACES BY IRC 2021 R302.11 (SYNTHETIC)", calc: { template: FIRE_BLOCKING_SHEET_ID } } } as Command,
     { type: "add_field_block", itemId: "calc-s623-wrong", sheetId, at: { x: 590, y: 24 }, textSize: 1.6, block: { template: "Fire blocking: places, blocks and what is left to decide", subjectId: ids.wrong, title: "THE SAME BAY, STATED WRONG ON PURPOSE (SYNTHETIC)", calc: { template: FIRE_BLOCKING_SHEET_ID } } } as Command,
     {
