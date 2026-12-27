@@ -240,9 +240,16 @@ describe("the branch approval rule: unattended work only after owner opt-in", ()
 
     const closing = await preview(script('branches.mergeInto(ctx, { source: "Engineer B", target: "Architect A", closeSource: true });'), { branch: "Architect A" });
     expect(closing).not.toHaveProperty("lands_without_approval");
+    expect(closing.approval_reasons).toContainEqual(expect.stringContaining("approval each time"));
+    expect(closing.next).not.toContain("without another prompt");
     const review = () => preview(script('branches.mergeInto(ctx, { source: "Engineer B", target: "Architect A", summary: "Bring B in" });'), { branch: "Architect A" });
     const first = await review();
     expect(first).toMatchObject({ kind: "branch_action", lands_without_approval: true, merge_into: { creates: expect.arrayContaining(["lvl-b-0"]) } });
+    expect(first.message).not.toContain("until a person approves");
+    expect(first.message).toContain("Nothing was saved");
+    expect(first.next).toContain("may save without another prompt");
+    expect(first.approval_reasons).toEqual([expect.stringContaining("unless the branch rule allows")]);
+    expect((first.apply_with as { args: Body }).args.approval).toBe("ask_every_time");
     const targetBefore = (await models.head(onA))!.revision;
     // Another writer adds to the source. The target and the script itself are unchanged.
     expect(await apply(await preview(levels("later", 1, 41000), { branch: "Engineer B" }))).toMatchObject({ status: "saved" });
