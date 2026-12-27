@@ -78,6 +78,38 @@ it("is the same for whoever follows the round", () => {
   expect(held(other)).toEqual(["spare"]);
 });
 
+it("sets down the same thing first on every page, whatever order they were taken in", () => {
+  const one = start(job()), other = start(job());
+  for (const part of ["meter", "spare", "bag"]) one.pickUp("me", part);
+  other.restore(one.save(), one.secondsPlayed());
+  expect(held(other)).toEqual(["meter", "spare", "bag"]);
+  // One that has it goes on from what changed, and whoever takes the round over tells it on.
+  const before = one.save();
+  one.putDown("me");
+  one.putDown("me", undefined, "meter");
+  one.pickUp("me", "meter");
+  const now = one.save();
+  other.apply({ set: now, gone: Object.keys(before).filter((key) => !Object.hasOwn(now, key)) }, one.secondsPlayed());
+  expect(held(other)).toEqual(["spare", "meter"]);
+  const third = start(job());
+  third.restore(other.save(), other.secondsPlayed());
+  expect(held(third)).toEqual(["spare", "meter"]);
+  // With nothing named, away from where any of it is wanted.
+  for (const play of [one, other, third]) expect([play.putDown("me"), held(play)]).toEqual([true, ["spare"]]);
+});
+
+it("leaves what the computer's people couldn't carry, and has them do what they can", () => {
+  const bring = (part: string) => ({ id: part, label: part, role: "me", kind: "bring" as const, part, at: "site" });
+  const play = start(job({ objectives: [bring("block"), bring("bag")] }), {});
+  const walked = () => play.status().roles.map((r) => r.walkedMm);
+  for (let i = 0; i < 600; i++) play.step(0.05);
+  const then = walked();
+  for (let i = 0; i < 600; i++) play.step(0.05);
+  // They don't go back and forth for it either.
+  expect([walked(), play.status().carrying]).toEqual([then, {}]);
+  expect(play.status().objectives.map(({ id, state }) => [id, state])).toEqual([["block", "open"], ["bag", "done"]]);
+});
+
 it("leans a thing on its foot for every page, until someone takes it", () => {
   const game = job({ objectives: [{ id: "up", label: "Stand it up", role: "me", kind: "bring", part: "rungs", at: "site" }, { id: "bag", label: "bag", role: "me", kind: "bring", part: "bag", at: "site" }] });
   const elements = Object.fromEntries([["L1", { kind: "level", id: "L1", elevationMm: 0 }], ...names.map((id) => [id, { kind: "part", id, levelId: "L1", position: { x: 0, y: 0 }, rotationDeg: 0 }])]) as unknown as Record<string, BimElement>;

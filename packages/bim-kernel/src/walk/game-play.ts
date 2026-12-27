@@ -710,6 +710,12 @@ export class WalkGamePlay {
     return carryRefusal(this.game.carries, this.loadsOf(role), item);
   }
 
+  /** Whether this goes with what they have. People and the computer's people carry the same. */
+  private canCarry(role: Role, part: string): boolean {
+    const item = this.items.get(part);
+    return item !== undefined && this.refuses(role, item) === null;
+  }
+
   /** The nearest item they reach that is `wanted`, by whether they can take it with what they have. */
   private nearestItem(role: Role | undefined, wanted: (item: ReachedItem) => boolean = () => true, takes = true): Item & { readonly part: string } | null {
     if (!this.playing() || !role?.at || role.npc) return null;
@@ -963,8 +969,10 @@ export class WalkGamePlay {
   }
 
   private saveRole(role: Role, say: <K extends WalkStateKind>(value: WalkStateOf<K>, kind: K, ...names: readonly string[]) => void): void {
-    const { id, npc, inside, at, doing, put } = role;
+    const { id, npc, inside, at, doing, put, carrying } = role;
     say([npc ? 1 : 0, ...inside], "seat", id);
+    // Who has each thing is its own entry. Of several, which they took later is told too: it is what they set down first.
+    carrying.forEach((part, n) => { if (n > 0) say(n, "nth", part); });
     if (put && !npc) say(put, "put", id);
     if (npc && (at === null) !== (role.cast.spec.away === true)) say(at === null ? 1 : 0, "away", id);
     if (!npc || !at) return;
@@ -1053,8 +1061,14 @@ export class WalkGamePlay {
     if (gone.length === 0 && Object.keys(set).length === 0) return;
     // Who there is comes first, and who is away before where anyone stands: other entries name them.
     const entries: [string, WalkStateValue | undefined][] = [...gone.map((key): [string, undefined] => [key, undefined]), ...Object.entries(set)];
+    const order = new Map([...this.roles.values()].flatMap(({ carrying }) => carrying.map((part, n) => [part, n] as const)));
+    for (const [key, value] of entries) {
+      const { kind, name = "" } = readWalkStateKey(key) ?? {};
+      if (kind === "nth") order.set(name, readWalkEntry("nth", value) ?? 0);
+    }
     const first = (key: string) => ({ seat: 0, away: 1 } as Readonly<Record<string, number>>)[readWalkStateKey(key)?.kind ?? ""] ?? 2;
     for (const [key, value] of entries.sort((a, b) => first(a[0]) - first(b[0]))) this.standAt(key, value);
+    for (const { carrying } of this.roles.values()) carrying.sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0));
     this.version++;
     this.left = 0;
     for (const cast of this.casts.values()) {
@@ -1106,6 +1120,9 @@ export class WalkGamePlay {
       }
       case "item":
         this.takeItem(name, read("item"));
+        return;
+      case "nth":
+        // `apply` puts what each person has in order once it knows who has what.
         return;
       case "leans": {
         const item = this.items.get(name);
@@ -1749,7 +1766,7 @@ export class WalkGamePlay {
       // Hands full: that thing goes where it was fetched for before anything else.
       if (role.carrying.length > 0 && (spec.kind !== "bring" || !role.carrying.includes(spec.part))) continue;
       if (spec.kind !== "bring" || role.carrying.includes(spec.part)) return this.goalAt(role.at, i, area.at, false, spec.kind === "use" || spec.kind === "bring");
-      const at = this.itemAt(spec.part);
+      const at = this.canCarry(role, spec.part) ? this.itemAt(spec.part) : null;
       if (at) return this.goalAt(role.at, i, at, true, true);
     }
     return null;
@@ -1873,7 +1890,7 @@ export class WalkGamePlay {
     if (goal.fetching) {
       const at = spec.kind === "bring" ? this.itemAt(spec.part) : null;
       // Someone moved it on the way: go after it.
-      if (spec.kind === "bring" && at && walkDistanceMm(at, goal.target) < 1) this.take(role, spec.part, now);
+      if (spec.kind === "bring" && at && walkDistanceMm(at, goal.target) < 1 && this.canCarry(role, spec.part)) this.take(role, spec.part, now);
       return 0;
     }
     if (spec.kind === "stay") {
@@ -2004,7 +2021,7 @@ export class WalkGamePlay {
         return { took: 0, over: true };
       }
       case "pick": {
-        const item = this.items.get(b.part), target = item && this.refuses(role, item) === null ? this.itemAt(b.part) : null;
+        const target = this.canCarry(role, b.part) ? this.itemAt(b.part) : null;
         const took = target ? this.walkTo(role, at, target, true, left) : null;
         if (took !== null) return { took, over: false };
         if (target) this.take(role, b.part, now);
