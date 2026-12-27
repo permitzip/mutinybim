@@ -233,7 +233,7 @@ describe("roof framing from the model", () => {
     const set = read(m);
     const rafters = set.members.filter((x) => x.role === "rafter");
     const mixed = roofCutList(rafters.map((x, i) => (i === 0 ? { ...x, slope: 0.1666 } : x)));
-    expect(mixed.map((r) => [r.slope, r.count])).toEqual([[0.1666, 1], [0.1667, rafters.length - 1]]);
+    expect(mixed.map((r) => [r.slope, r.count])).toEqual([[0.1666, 1], [0.166667, rafters.length - 1]]);
     const cells = (unitSystem: "imperial" | "metric") => roofCutRows(mixed, unitSystem).map((r) => r.slice(3));
     expect(cells("metric")).toEqual([["16.66%", "1"], ["9.5°", String(rafters.length - 1)]]);
     expect(cells("imperial")).toEqual([["2/12", String(rafters.length)]]);
