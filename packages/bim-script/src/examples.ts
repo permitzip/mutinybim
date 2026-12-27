@@ -826,6 +826,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["asset register", "handover", "closeout", "cobie", "warranty", "maintenance", "expected life", "equipment list", "o&m", "facilities", "schedule"],
   },
   {
+    name: "install-sheet",
+    title: "Install sheet for one assembly",
+    builds: "Places a rooftop unit on its curb with a supply duct, a disconnect and a condensate trap, writes three install steps (each naming its elements and an instruction), reads them with documents.installSequence (each step's parts list; the trap is reported as in no step) and puts them on a new sheet M-731 with documents.installSheet: a live block and one isometric per step.",
+    topics: ["install sheet", "install sequence", "installation steps", "assembly", "parts list", "staged view", "rooftop unit", "crew", "unassigned", "live block"],
+  },
+  {
     name: "bill-of-materials",
     title: "Bill of materials by product type",
     builds: "Places two switchboards with a product and a cut sheet reference and one generic fan, stores the switchboard's lead time with its source, then reads the bill and creates a live schedule that flags it long-lead and says the fan is generic, not selected.",
@@ -2110,8 +2116,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     name: "similar-spaces",
     title: "Rooms like this one",
     fixture: "showcase",
-    builds: "Ranks the model's other rooms by how like office 219A they are on use, area, aspect, ceiling height, exterior wall length and doors, with weights the script chooses (G-965 on Showcase). Each match lists every property's closeness, names a property a room can't give as missing with the reason, and lists the wall types, part types and open questions it has that 219A hasn't.",
-    topics: ["similar rooms", "similar spaces", "rooms like this one", "find similar rooms", "precedent", "compare rooms", "room comparison", "same use", "like this room", "reuse what worked", "building.similarSpaces", "G-965"],
+    builds: "Ranks the model's other rooms by how like office 219A they are on use, area, aspect, ceiling height, exterior wall length, doors and assemblies (the layer sets of the walls, the slab under and the slab or roof over each room), with weights the script chooses (G-965 on Showcase). Each match lists every property's closeness, names a property a room can't give as missing with the reason, and lists the wall types, part types and open questions it has that 219A hasn't.",
+    topics: ["similar rooms", "similar spaces", "rooms like this one", "find similar rooms", "precedent", "compare rooms", "room comparison", "same use", "like this room", "reuse what worked", "building.similarSpaces", "G-965", "same wall assemblies", "layer sets", "compare assemblies"],
   },
   {
     name: "export-ifc",

@@ -130,8 +130,8 @@ export class OfferedFigures {
   }
 }
 
-/** The people here and those of a folder's own list (`figureFolder` in bim-library/node). `files` finds a file of either (`withPeople` there). */
-export async function figuresFrom(folder: { list(): Promise<FigureList | null> } | null, files: FigureFiles): Promise<OfferedFigures> {
+/** The people here and those of a folder's own list (`figureFolder` in bim-library/node). `files` finds a file of either (`withPeople` there). Default: the folder's files alone, and none without a folder. */
+export async function figuresFrom(folder: (FigureFiles & { list(): Promise<FigureList | null> }) | null, files: FigureFiles = folder ?? { get: async () => null }): Promise<OfferedFigures> {
   const own = await folder?.list();
   return new OfferedFigures(own ? [PEOPLE, own] : [PEOPLE], files);
 }
