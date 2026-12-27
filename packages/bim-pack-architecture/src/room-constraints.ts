@@ -147,12 +147,13 @@ const ON_EDGE_MM = 50;
 const ARC_STEPS = 12;
 
 const add = (a: Vec2, b: Vec2): Vec2 => ({ x: a.x + b.x, y: a.y + b.y });
+const ORIGIN: Vec2 = { x: 0, y: 0 };
 const mul = (a: Vec2, k: number): Vec2 => ({ x: a.x * k, y: a.y * k });
 const ccw = (ring: readonly Vec2[]): Vec2[] => (outlineSigned(ring) < 0 ? [...ring].reverse() : [...ring]);
 function outlineSigned(ring: readonly Vec2[]): number {
   let s = 0;
   for (let i = 0; i < ring.length; i++) {
-    const a = ring[i]!, b = ring[(i + 1) % ring.length]!;
+    const a = ring[i] ?? ORIGIN, b = ring[(i + 1) % ring.length] ?? ORIGIN;
     s += a.x * b.y - b.x * a.y;
   }
   return s / 2;
@@ -187,7 +188,7 @@ function inRoom(rings: readonly (readonly Vec2[])[], p: Vec2): boolean {
 
 function edgeDistance(rings: readonly (readonly Vec2[])[], p: Vec2): number {
   let d = Infinity;
-  for (const r of rings) for (let i = 0; i < r.length; i++) d = Math.min(d, pointSegmentDistanceMm(p, r[i]!, r[(i + 1) % r.length]!));
+  for (const r of rings) for (let i = 0; i < r.length; i++) d = Math.min(d, pointSegmentDistanceMm(p, r[i] ?? ORIGIN, r[(i + 1) % r.length] ?? ORIGIN));
   return d;
 }
 

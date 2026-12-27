@@ -61,7 +61,7 @@ describe("Showcase A-1130: room constraints for a layout", () => {
     const c = swing.outline.reduce((s, p) => ({ x: s.x + p.x / swing.outline.length, y: s.y + p.y / swing.outline.length }), { x: 0, y: 0 });
     const { model: edited, changeset } = commit(model, {
       type: "create_element", elementId: "case-a1130-test", levelId: "L1", kind: "component", category: "casework",
-      placement: { kind: "point", position: c }, label: "Test cabinet", size: { width: 300, depth: 300, height: 900 },
+      placement: { kind: "point", position: c }, label: "Test cabinet", size: { widthMm: 300, depthMm: 300, heightMm: 900 },
     });
     expect(rows(edited).map((row) => row.join(" | "))).toContain("KEEP CLEAR | D104 swing | leaf swing | Test cabinet");
     const after = print(edited);

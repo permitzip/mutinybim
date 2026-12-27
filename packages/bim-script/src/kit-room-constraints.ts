@@ -190,7 +190,7 @@ export function roomConstraints(ctx: ScriptContext, spec: RoomConstraintsSpec): 
 function area(r: readonly Vec2[]): number {
   let s = 0;
   for (let i = 0; i < r.length; i++) {
-    const a = r[i]!, b = r[(i + 1) % r.length]!;
+    const a = r[i] ?? { x: 0, y: 0 }, b = r[(i + 1) % r.length] ?? { x: 0, y: 0 };
     s += a.x * b.y - b.x * a.y;
   }
   return Math.abs(s / 2);
