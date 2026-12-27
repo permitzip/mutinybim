@@ -1,7 +1,7 @@
 /** @jest-environment node */
 /** A sheet or view keeps its structure in a DWG or DXF: a layout, viewports to scale, notes, dimensions, fills, dashes and layers. */
 import {
-  asElementId, asRevision, buildSheetSceneFor, buildViewScene, DEFAULT_SETTINGS, executeCommand, textWidth, withUpgradePolicy,
+  asElementId, asRevision, buildSheetSceneFor, buildViewScene, commandSchema, DEFAULT_SETTINGS, executeCommand, textWidth, withUpgradePolicy,
   type Command, type DimensionSpan, type ModelState, type Primitive, type SceneFont, type Vec2,
 } from "@permitzip/bim-kernel";
 import {
@@ -294,6 +294,30 @@ it.each(FORMATS)("a %s aligned dimension still measures between its endpoints af
   expect(aligned.measurement).toBeCloseTo(5000);
   aligned.secondPoint = new XYZ(3000, 0, 0);
   expect(aligned.measurement).toBeCloseTo(3000);
+});
+
+it.each(FORMATS)("keeps a section's material fills and hatching on the cut element's own layers in %s", (format) => {
+  const save = (entry: object): Command => commandSchema.parse({ type: "save_catalog_entry", entry });
+  const section = (cutFill: "solid" | "material") => {
+    const m = build([
+      { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 },
+      save({ type: "material", id: "project.plaster", name: "Plaster", category: "sample", color: "#999999", planCutFill: 0.7 }),
+      save({ type: "material", id: "project.board", name: "Board", category: "sample", color: "#999999", planCutFill: 0.6, planCutHatch: "diagonal" }),
+      save({ type: "material_layer_set", id: "project.set", name: "Set", layers: [{ materialId: "project.plaster", thicknessMm: 80 }, { materialId: "project.board", thicknessMm: 120 }] }),
+      wall("w", { x: 0, y: 0 }, { x: 6000, y: 0 }),
+      { type: "set_element_values", elementIds: ["w"], values: { "material.layer_set": "project.set", "material.exterior_side": "left" } },
+      { type: "create_view", viewId: "v-sec", name: "Section", viewType: "section", props: { scale: 10, detailLevel: "fine", cutFill, section: { start: { x: 3000, y: -1000 }, end: { x: 3000, y: 1000 }, direction: 1, depthMm: 100 } } },
+    ]);
+    const { bytes } = (format === "dwg" ? exportDwg : exportDxf)(m, { kind: "view", viewId: asElementId("v-sec") }, {}, STAMP);
+    const entities = [...(read(bytes, format).modelSpace?.entities ?? [])];
+    const on = (name: string) => entities.filter((e) => e.layer.name === name).length;
+    return { fills: on("A-WALL-PATT"), lines: on("A-WALL"), looseFills: on("G-LINE-PATT"), looseLines: on("G-LINE") };
+  };
+  const plain = section("solid"), material = section("material");
+  // One more shade for each layer, and the board's strokes.
+  expect(material.fills).toBe(plain.fills + 2);
+  expect(material.lines).toBeGreaterThan(plain.lines + 5);
+  expect([material.looseFills, material.looseLines]).toEqual([plain.looseFills, plain.looseLines]);
 });
 
 it("keeps every word and break of a note, at each word's own size", () => {

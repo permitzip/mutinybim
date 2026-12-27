@@ -837,6 +837,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["source mount", "relink", "intake", "immutable originals", "alias", "copy", "link", "collision"],
   },
   {
+    name: "quantity-allowance",
+    title: "Waste and full boxes on a wall's face area",
+    builds: "A 5 m wall with a door, then cost.areaAllowance: 15 m² gross, 2 m² deducted, 13 m² net, 14.3 m² after 10 % waste and 5 boxes of 2.88 m².",
+    topics: ["waste", "waste factor", "allowance", "packages", "boxes", "order quantity", "wall area", "net area", "openings deducted", "takeoff"],
+  },
+  {
     name: "quantity-handoff",
     title: "Quantity handoff with PDF reference evidence",
     builds: "A model wall, a takeoff schedule and count, length and area from a synthetic calibrated PDF page. The length is reviewed and the other measurements stay pending.",
@@ -1340,6 +1346,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["civil.sweptPath", "vehicle swept path", "ramp grade", "terrain", "C-107", "C-108", "custom vehicle"],
   },
   {
+    name: "civil-swept-solids",
+    title: "Curbs on a vehicle path on C-111",
+    fixture: "showcase",
+    builds: "Checks two fire apparatus paths against everything modelled there. One crosses a curb drawn as a sweep and conflicts, the other crosses the same band set flush and passes. Reports what each was compared with, by kind and count.",
+    topics: ["civil.sweptPath", "vehicle swept path", "curb", "building.sweep", "site wall", "raised walk", "C-111"],
+  },
+  {
     name: "zoning-limit-sources",
     title: "See which zoning limits are set and which are built-in",
     builds: "Draws a lot and a shop, then runs the site statistics twice: first with no limits set, when built-in values stand in and a warning names them, then with two on the parcel and one given for that run.",
@@ -1805,6 +1818,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Wall layers in an enlarged plan and section",
     builds: "A cavity wall corner with a window whose brick, cavity, insulation and block print as separate layers in a 1:20 plan and wall section at fine detail, with the exterior side that says which way the layers run.",
     topics: ["wall layers", "layer lines", "layer joints", "wall assembly drawing", "wall section", "enlarged plan", "detail level", "fine detail", "cavity wall", "exterior side", "rendering.setLayerSet"],
+  },
+  {
+    name: "section-material-fills",
+    title: "Wall section filled by material",
+    builds: "One cut through a stud wall, a slab on grade and a sloped roof, printed in one grey and again with each layer filled by its own material (documents.setView with cutFill), at 1 1/2 in. and 3 in. to the foot.",
+    topics: ["cutFill", "cut fill", "section material", "layer hatch", "wall section", "detail", "poche", "wall layers", "slab layers", "roof layers", "insulation hatch", "concrete hatch"],
   },
   {
     name: "hide-levels",
