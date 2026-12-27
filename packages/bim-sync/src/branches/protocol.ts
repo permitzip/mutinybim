@@ -173,7 +173,7 @@ export interface BranchMergeIntoResult {
   readonly base: BranchMergeIntoBaseWire;
   readonly sourceHead: number;
   readonly targetHead: number;
-  /** Where each branch's revision numbers start. An apply sends them back in `expect`. Absent from older servers, which refuse them. */
+  /** Opaque revision start tokens. The target token includes any lines used to trace inherited changes. An apply sends them back in `expect`. Absent from older servers, which refuse them. */
   readonly sourceStart?: string;
   readonly targetStart?: string;
   readonly creates: readonly string[];

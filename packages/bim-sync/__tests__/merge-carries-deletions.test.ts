@@ -49,7 +49,7 @@ async function project() {
   const ask = async (from: Branch, to: Branch, extra: object = {}) => expectAnswer(await main.client.request({ type: "branch_merge_into", source: from.id, target: to.id, ...extra }), "branch_merge_into_result");
   const merge = async (from: Branch, to: Branch) => {
     const preview = await ask(from, to, { preview: true });
-    return ask(from, to, { expect: { sourceHead: preview.sourceHead, targetHead: preview.targetHead } });
+    return ask(from, to, { expect: { sourceHead: preview.sourceHead, targetHead: preview.targetHead, sourceStart: preview.sourceStart, targetStart: preview.targetStart } });
   };
   const toMain = async (from: Branch) => {
     const proposal = "11111111-1111-4111-8111-111111111111";
@@ -126,6 +126,22 @@ describe.each(["a branch", "Main"] as const)("X's work came to B through %s", (v
     await p.send(p.x.at, remove("101"), room("101"), rename("101", "Lab"));
     expect(await preview(p, p.x, p.b)).toMatchObject({ status: "preview", creates: [], edits: ["101"], deletes: [], conflicts: [] });
   });
+});
+
+it("refuses to restore a deleted room after a carrying branch rebased between preview and apply", async () => {
+  const p = await through("a branch");
+  await p.send(p.b.at, remove("101"));
+  await p.send(p.x.at, room("301"));
+  const seen = await preview(p, p.x, p.b);
+  expect(seen).toMatchObject({ status: "preview", creates: ["301"], edits: [], deletes: [] });
+  await p.send(p.main, room("201"));
+  expect(expectAnswer(await p.a.at.client.request({ type: "branch_rebase" }), "branch_rebase_result").status).toBe("rebased");
+  expect(JSON.stringify(seen)).not.toContain(p.a.id);
+  const { sourceHead, targetHead, sourceStart, targetStart } = seen;
+  const reply = await p.main.client.request({ type: "branch_merge_into", source: p.x.id, target: p.b.id, expect: { sourceHead, targetHead, sourceStart, targetStart } });
+  expect(reply).toMatchObject({ type: "request_refused", reason: expect.stringContaining("Preview") });
+  expect(await p.b.record("101")).toBeUndefined();
+  expect(await p.b.record("301")).toBeUndefined();
 });
 
 it("follows work through two branches in a row", async () => {

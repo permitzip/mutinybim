@@ -1976,7 +1976,7 @@ function mergePreviewHash(outputHash: string, merge: Extract<AgentBranchResult, 
   return hashApprovalPreview({
     outputHash,
     source: merge.source.modelId, sourceHead: merge.sourceHead, sourceStart: branchStartOf(merge.source, [merge.source]),
-    target: merge.target.modelId, targetHead: merge.targetHead, targetStart: branchStartOf(merge.target, [merge.target]),
+    target: merge.target.modelId, targetHead: merge.targetHead, targetStart: merge.targetStart ?? branchStartOf(merge.target, [merge.target]),
   });
 }
 
@@ -2073,16 +2073,55 @@ async function carriedBranchNames(session: { request: AgentSession["request"]; b
 }
 
 /** The host's plan for a proposal from the target's branch (nothing saved), or null for a host that plans none. */
-async function planBranchProposal(helpers: ScriptToolHelpers, extra: unknown, projectId: string, target: ModelArgs): Promise<BranchProposalPlanResult | null> {
+async function planBranchProposal(helpers: ScriptToolHelpers, extra: unknown, projectId: string, target: ModelArgs, pinSessionRevision = true): Promise<BranchProposalPlanResult | null> {
   const actions = await helpers.branches?.(extra as never, projectId);
   const plan = actions?.planProposal?.bind(actions);
   if (!plan) return null;
   const planned = await duringBranchChecks(() => helpers.withModel(extra, target, (session) => plan({ session })));
-  if (planned.status === "planned") {
+  if (pinSessionRevision && planned.status === "planned") {
     const { branchHead } = planned.plan;
     pinRunFreshness((reader) => helpers.withModel(reader, target, async (session) => session.model().revision === branchHead), "revision");
   }
   return planned;
+}
+
+// Only the ledger sees this value. A pending reply sent over the transport carries no comparison.
+const comparison = Symbol("branch comparison");
+
+/** A grant may reconnect for the comparison of a concrete branch. Keep the script, its report, images and
+ * apply instructions on the calling session. Every poll ran the script and resolved its branch again. */
+async function checkedBranchPreview(
+  helpers: ScriptToolHelpers, extra: unknown, target: ModelArgs, run: RunOnModel, callerId: string,
+  retry: { args: unknown; hash: string; startedAt: number } | null,
+): Promise<{ planned: BranchProposalPlanResult | null; runId?: string } | { answer: ToolResult }> {
+  const resume = helpers.applyResume;
+  if (!retry || !resume?.scopeId || !resume.proposals) {
+    return { planned: await planBranchProposal(helpers, extra, target.project_id, target) };
+  }
+  const access = scriptLandingAccess(run, callerId);
+  const key = createHash("sha384").update(canonicalJson({
+    kind: "proposal", grant: resume.scopeId, access, args: retry.args, output: retry.hash,
+    revision: run.slice.revision, branchName: run.branchRef?.name, baseRevision: run.branchRef?.baseRevision,
+  })).digest("hex");
+  const answer = await resume.proposals.ledger.answer({
+    key, callerId, extra, modelId: target.model_id, left: callerLeft(helpers, extra), elapsedMs: Date.now() - retry.startedAt,
+    stillAllowed: async original => !!original && await canReplayLanding(helpers, extra, target, original) === true,
+    work: async () => {
+      pinApplyAccess(access);
+      const planned = await planBranchProposal(helpers, extra, target.project_id, target, false);
+      return { ...json({ status: "checked" }), [comparison]: planned };
+    },
+  });
+  if (!(comparison in answer)) return { answer };
+  const planned = answer[comparison] as BranchProposalPlanResult | null;
+  const first = answer.content[0];
+  const runId = first?.type === "text" && answerFields(first.text)?.run_id;
+  if (typeof runId !== "string") return { planned };
+  // The caller may have lost edit access, or the destination or discussion moved after the checks ended.
+  if (planned?.status !== "planned" || !await resume.proposals.current(access.modelId, planned.plan).catch(() => false)) {
+    return { runId, planned: { status: "refused", message: "The comparison could not be verified. Check branch access and preview the proposal again." } };
+  }
+  return { planned, runId };
 }
 
 /** Parts and conflicts a proposal preview lists before it counts the rest. */
@@ -3598,6 +3637,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         request: z.string().min(1).max(100).optional().describe("The id of the request this is for (wait_for_requests).") },
     },
     async (args, extra) => onceThrough("run", args, extra, async () => {
+      const startedAt = Date.now();
       try {
         const blocked = await machineWords(helpers, extra);
         if (blocked) return json({ status: "refused", message: blocked, nothing_changed: true });
@@ -4042,8 +4082,16 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           }
           // The proposal as the host's review store would save it. Nothing is submitted until the person approves.
           let proposalPlan: PlannedProposal | null = null;
+          let checkRunId: string | undefined;
           if (got.check.ok && liveProblem === null && effectiveModelId && got.output.branchAction.action === "propose_merge") {
-            const planned = await planBranchProposal(helpers, extra, args.project_id, { project_id: args.project_id, model_id: effectiveModelId, ...(effectiveBranch ? { branch: effectiveBranch } : {}) });
+            const target = { project_id: args.project_id, model_id: effectiveModelId, ...(effectiveBranch ? { branch: effectiveBranch } : {}) };
+            const explicit = args.model_id && (effectiveBranch || parseBranchModelId(args.model_id)) && !pin && !args.request && !args.selection && sid &&
+              typeof args.script === "object" && args.script && "id" in args.script && args.script.id === sid && !("replace" in args.script);
+            const result = await checkedBranchPreview(helpers, extra, target, run, lib.callerId,
+              explicit ? { args, hash: boundHash, startedAt } : null);
+            if ("answer" in result) return result.answer;
+            const { planned, runId } = result;
+            checkRunId = runId;
             if (planned?.status === "planned") {
               if (planned.plan.branchId !== run.branchRef?.branchId || planned.plan.branchHead !== run.slice.revision) {
                 mergeProblem = "The source branch changed while preparing the checks. Preview the proposal again.";
@@ -4069,6 +4117,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             ...(got.closeTarget?.ok ? { close_target: { id: got.closeTarget.branch.branchId, name: got.closeTarget.branch.name, model_id: got.closeTarget.branch.modelId } } : {}),
             ...(ownerWarning ? { markup_warning: ownerWarning } : {}),
             ...(mergePreview ? mergeIntoFields(mergePreview.result) : {}),
+            ...(checkRunId ? { run_id: checkRunId } : {}),
             ...(proposalPlan ? proposalPlanFields(proposalPlan) : {}),
             ...branchMeta,
             checks: checkLines(got.check, liveProblem),

@@ -15,6 +15,7 @@ import {
   forkSteps,
   mergeIntoPlanHasWrites,
   parseBranchModelId,
+  sha256HexOf,
   summarizeChangeset,
   type BranchApprovals,
   type BranchBase,
@@ -566,9 +567,16 @@ export class BranchService {
       const now = await registry.rows(this.baseModelId);
       return ids.some((id) => startIn(now, id) !== startIn(rows, id));
     };
-    await decided();
+    await Promise.all([decided(), ...followed.map((id) => host.decided(id))]);
     if (await rebased(source.branchId, target.branchId, ...followed)) throw new BranchRefusal(msg.preview ? MERGE_INTO_REBASED : MERGE_INTO_STALE);
-    const starts = { sourceStart: startIn(rows, source.branchId), targetStart: startIn(rows, target.branchId) };
+    // A rebase between preview and apply can change which deletions the target inherited
+    // without moving either endpoint. Bind its start token to the lines actually read.
+    // A caller with access to both endpoints needn't have access to the branches between.
+    const targetStart = startIn(rows, target.branchId);
+    const starts = {
+      sourceStart: startIn(rows, source.branchId),
+      targetStart: followed.length === 0 ? targetStart : sha256HexOf(JSON.stringify([targetStart, followed.slice().sort().map((id) => [id, startIn(rows, id)])])),
+    };
     const { expect } = msg;
     if (!msg.preview && expect && (expect.sourceHead !== computed.sourceHead || expect.targetHead !== computed.targetHead ||
         (expect.sourceStart ?? starts.sourceStart) !== starts.sourceStart || (expect.targetStart ?? starts.targetStart) !== starts.targetStart)) {
@@ -622,7 +630,7 @@ export class BranchService {
     }
     const actor = { id: who.actorId, name: who.actorId, kind: who.actorId.startsWith("agent:") ? ("agent" as const) : ("human" as const) };
     const label = `Merge ${msg.includeIds ? "selection from Rev " + computed.sourceHead + " of " : ""}"${source.name}" into "${target.name}"${msg.summary ? `: ${msg.summary}` : ""}`.slice(0, 160);
-    const landed = await host.land({ target, source, actor, plan, ...(msg.includeIds ? {} : { sourceRevision: computed.sourceHead }), targetHead: computed.targetHead, label, recheck: async () => ((await rebased(target.branchId)) ? MERGE_INTO_STALE : null) });
+    const landed = await host.land({ target, source, actor, plan, ...(msg.includeIds ? {} : { sourceRevision: computed.sourceHead }), targetHead: computed.targetHead, label, recheck: async () => ((await rebased(target.branchId, ...followed)) ? MERGE_INTO_STALE : null) });
     if (!landed.ok) throw new BranchRefusal(landed.message);
     // The target is already durable. Never report a refused merge if only the optional close failed.
     let sourceClosed = false;
