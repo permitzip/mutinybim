@@ -32,6 +32,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`mechanical.fabricDuct`](#mechanicalfabricduct): Fabric (textile) duct airflow: the CFM and velocity of every outlet (orifices, nozzles, micro-perforation, porous cloth) and the static pressure along the duct, with friction and static regain, so the outlets add up to the inlet airflow.
 - [`mechanical.fabricDuctOutlets`](#mechanicalfabricductoutlets): The reverse of `mechanical.fabricDuct`: how many equal outlets of `outletDiameter`, or what size for `outletsPerRow`, pass the airflow at the static pressure available, with one row at each clock position in `clocks` (6 is straight down).
 - [`mechanical.dwellingVentilation`](#mechanicaldwellingventilation): The continuous outdoor airflow for one dwelling unit by ASHRAE 62.2-2022 Section 4.1.1, before any credit: 0.03 cfm per ft² of floor plus 7.5 cfm for each bedroom plus one, or 0.15 L/s per m² and 3.5 L/s.
+- [`mechanical.dryerExhaustLength`](#mechanicaldryerexhaustlength): Checks one clothes dryer exhaust duct's developed length against the length your basis allows: the dryer maker's instructions, the adopted code or a power ventilator maker's instructions.
 - [`mechanical.ductAcoustics`](#mechanicalductacoustics): What a duct path takes off a sound per octave band (63 to 8000 Hz): duct, lined duct, 90° elbows, branch splits, end reflection, a plenum, or a manufacturer's insertion loss.
 - [`mechanical.roomCrosstalk`](#mechanicalroomcrosstalk): How much sound passes from one room to another by a return opening, its duct and the ceiling plenum: the level difference per octave band and its mean over 500 to 4000 Hz.
 - [`mechanical.outdoorAirDelivery`](#mechanicaloutdoorairdelivery): One modeled room on one site summer day, 08–17 solar time.
@@ -2215,6 +2216,86 @@ export default defineScript({
     check("Bedrooms not given", { edition: "2022", unitSystem: "ip", spaces: [home] });
     check("Infiltration credit asked for", { ...twoBedroom, spaces: [home], adjustments: ["infiltration_credit"] });
     ctx.label("Apartment ventilation airflow");
+  },
+});
+```
+
+</details>
+
+## mechanical.dryerExhaustLength
+
+Checks one clothes dryer exhaust duct's developed length against the length your basis allows: the dryer maker's instructions, the adopted code or a power ventilator maker's instructions. Name the route's two ends, the dryer (or the first duct after its transition duct) and the outlet terminal, or give the duct as `pieces`. You give the allowed length, the diameter it is for and each elbow's allowance with their source: none is built in, because they differ. Straight duct is measured between fitting faces, and an elbow's allowance stands for the whole elbow. On ok, run.values has straight_ft, elbows, fitting_allowance_ft, transition_duct_ft, developed_ft, allowable_ft, utilization_pct and result: `Within the limit`, `Over the limit` or `Not verified`. An open joint, a branch, a size change, a fan the basis isn't for, an elbow with no allowance or anything left unsaid gives `Not verified` with the reason in run.issues. Say 0 for no transition duct and no duct inside the terminal. Compared before rounding. Edits nothing, never looks for dryers, and doesn't check material, joints, where the duct ends, makeup air or airflow. Put `mech.dryer_exhaust_length` in reads.calc.
+
+```ts
+dryerExhaustLength(ctx: ScriptContext, spec: DryerExhaustSpec): RunResult
+```
+
+Topics: mechanical, hvac, clothes dryer, dryer vent, dryer duct, dryer exhaust length, developed length, equivalent length, elbow allowance, transition duct, power ventilator, laundry, mech.dryer_exhaust_length
+
+Search phrases: is the dryer vent too long, how long can a dryer duct be
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- dryer-exhaust-length
+ * Checks one dryer exhaust duct against two length rules. The limits and allowances here are example inputs: take the real
+ * ones from the dryer's installation instructions, the code your jurisdiction adopted, or the power ventilator's instructions.
+ */
+import { building, defineScript, equipment, mechanical, parts, routes, units, type DryerExhaustSpec } from "@permitzip/bim-script";
+
+const { ft } = units;
+const inch = units.in;
+const ductHeight = ft(8);
+
+const bases: readonly DryerExhaustSpec["basis"][] = [
+  {
+    kind: "dryer_manufacturer", source: "Example only: installation instructions, exhaust length table", maxLength: ft(40), ductDiameter: inch(4), transitionCounts: false, maxTransition: ft(8),
+    fittingSource: "Example only: the same table", fittings: [{ angleDeg: 90, construction: "smooth", allowance: ft(4) }],
+  },
+  {
+    kind: "adopted_code", source: "Example only: a shorter adopted length", maxLength: ft(20), ductDiameter: inch(4), transitionCounts: false, maxTransition: ft(8),
+    fittingSource: "Example only: a table by radius", fittings: [{ angleDeg: 90, construction: "smooth", radius: inch(6), allowance: ft(2) }],
+  },
+];
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Duct a clothes dryer to a wall cap and check the duct's length." },
+  reads: { levels: true, kinds: ["wall", "opening", "mep_system", "run_segment", "run_fitting", "part", "part_type"], calc: ["mech.dryer_exhaust_length"] },
+  parameters: {},
+  run(ctx) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const wall = building.wall(ctx, { level, from: { x: ft(0), y: ft(0) }, to: { x: ft(20), y: ft(0) }, thickness: inch(6), height: ft(10) });
+    building.wallOpening(ctx, { wall, along: ft(4), diameter: inch(4.5), sill: units.mm(8 * 304.8 - 2.25 * 25.4), mark: "WO-1" });
+
+    const drawn = parts.part("Clothes dryer", { type: "Example, 4 in. exhaust", category: "mechanical_equipment" });
+    drawn.box({ length: inch(27), width: inch(28), height: inch(36) });
+    drawn.connector("top", { id: "exhaust", label: "Exhaust", domain: "duct", systemKind: "exhaust_air", shape: "round", diameter: inch(4), flowDirection: "out" });
+    ctx.edit({ type: "save_part_types", label: "Clothes dryer", types: [{ typeId: "example.clothes-dryer", definition: drawn.build() }] });
+    const dryer = equipment.place(ctx, { level, type: "example.clothes-dryer", at: { x: ft(14), y: ft(4) }, mark: "CD-1" });
+    // The cap's collar is half its 7 in. hood above its height, and its sleeve runs 8 in. back through the wall.
+    const cap = equipment.place(ctx, { level, type: "builtin:dryer-wall-cap-4@1", onWall: { wall, along: ft(4), side: -1 }, height: units.mm(8 * 304.8 - 3.5 * 25.4), mark: "WC-1", values: { room: "Laundry" } });
+    routes.along(ctx, {
+      level, domain: "duct", size: routes.round(inch(4)), system: { id: ctx.id("dryer-exhaust"), kind: "exhaust_air", name: "Dryer exhaust" }, height: ductHeight,
+      from: routes.atConnector(dryer.id, "exhaust"), points: [{ x: ft(4), y: ft(4) }], to: routes.atConnector(cap.id, "inlet"),
+      fittings: { elbow_round: { family: "duct.elbow.round_smooth", params: { r_over_w: 1.5 } } },
+    });
+
+    const route = { start: dryer.id, terminal: cap.id, terminalDuct: inch(8) };
+    const check = (label: string, spec: DryerExhaustSpec) => {
+      const answer = mechanical.dryerExhaustLength(ctx, spec);
+      if (!answer.ok) throw new Error(answer.reason);
+      ctx.report(label, { ...Object.fromEntries(answer.run.values.map((v) => [v.key, v.value])), issues: answer.run.issues.map((i) => i.message) });
+    };
+    const [maker, code] = bases;
+    if (!maker || !code) return;
+    check("Dryer maker's length", { basis: maker, route, transitionDuct: ft(5) });
+    check("Adopted length", { basis: code, route, transitionDuct: ft(5) });
+    // Nobody has said whether there is a transition duct.
+    check("Transition duct not stated", { basis: maker, route });
+    ctx.label("Dryer exhaust duct");
   },
 });
 ```

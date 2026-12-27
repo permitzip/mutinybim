@@ -20,6 +20,7 @@ import { asElementId, type BimElement, type Connection, type ElementId, type Mod
 import { landMergePart } from "./merge";
 import { mergeDependencies, topologyConnections } from "./merge-deps";
 import type { MergeWrite } from "./merge-types";
+import { withModelStatePacks } from "../packs/scope";
 
 /** A malformed selection must never silently turn into a smaller set of changes. */
 export function isPartialApplySelection(value: unknown): value is readonly string[] {
@@ -107,13 +108,13 @@ export function partialApplyPlan(input: PartialApplyInput): PartialApplyPlan {
     const el = after.elements[id];
     records.set(asElementId(id), el && isLiveElement(el) ? el : null);
   }
-  const deps = mergeDependencies(records, {
+  const deps = withModelStatePacks(after, () => mergeDependencies(records, {
     connectionsOf: topologyConnections(after),
     targetOf: (id) => {
       const el = before.elements[id];
       return el && isLiveElement(el) ? el : null;
     },
-  });
+  }));
   const missing: PartialApplyDependency[] = [];
   for (const id of kept) {
     for (const need of deps.get(asElementId(id)) ?? []) {
