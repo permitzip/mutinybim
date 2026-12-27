@@ -1920,6 +1920,18 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(report["Upright duct"]).toEqual({ size: { shape: "rect", width: 300, height: 600 }, plumb: true, widthAxis: { x: 0, y: 1, z: 0 } });
   }, 120_000);
 
+  it("ifc-pitched-reducer reads the native reducer the imported drain on Showcase G-938 came in with, pitched along its fall, without edits", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["ifc-pitched-reducer"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.steps).toBe(0);
+    const report = Object.fromEntries((result.report ?? []).map((r) => [r.label, r.value]));
+    expect(report["Drain fittings"]).toEqual([
+      { kind: "transition", on: "end", globalId: "2pItChDReDuCeR0dQX3x8v", at: { x: 760_600, y: 450_000, z: -940 }, pitchInPerFt: 0.25 },
+    ]);
+    expect(report["Reducer"]).toMatch(/^A native .+ on the drain's end, pitched 0\.25" per ft along the drain \(GlobalId 2pItChDReDuCeR0dQX3x8v\)\.$/);
+  }, 120_000);
+
   it("room-body reads the height and floor offset of the imported rooms on Showcase G-916, without edits", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["room-body"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),
@@ -3497,6 +3509,20 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(r.model.elements["sched-stack-dfu"]).toMatchObject({ kind: "view", viewType: "schedule" });
   }, 120_000);
 
+  it("grouped-row-locked-item on Showcase: the G-466 row edit changes the unlocked markers and leaves ZM-2 (#2317)", async () => {
+    const r = await runExample(KIT_EXAMPLE_SOURCES["grouped-row-locked-item"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(r.report?.find((x) => x.label === "Changed")?.value).toEqual(["zm-1", "zm-3"]);
+    expect(r.report?.find((x) => x.label === "Asks first")?.value).toEqual(["Changes 2 of 3 items on this row. 1 is locked and stays as it is."]);
+    const zone = (id: string) => { const el = r.model.elements[id]; return el?.kind === "part" ? el.values.zone_note : undefined; };
+    expect(["zm-1", "zm-2", "zm-3"].map(zone)).toEqual(["West", "South", "West"]);
+  }, 120_000);
+
+  it("grouped-row-locked-item on a new model: builds the markers, locks one and leaves it out", async () => {
+    const r = await run("grouped-row-locked-item");
+    expect(r.report?.find((x) => x.label === "Changed")?.value).toEqual(["zm-1", "zm-3"]);
+    expect(r.report?.find((x) => x.label === "Asks first")?.value).toEqual(["Changes 2 of 3 items on this row. 1 is locked and stays as it is."]);
+  }, 120_000);
+
   it("schedule-pick-values on Showcase: in keeps the picked stacks, not_in the others (#1296)", async () => {
     const r = await runExample(KIT_EXAMPLE_SOURCES["schedule-pick-values"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
     expect(r.report?.find((x) => x.label === "Picked stacks")?.value).toEqual(["1", "3"]);
@@ -3572,6 +3598,11 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(far.label).toBe("Bathroom group on a wet vent: 2 venting finding(s)");
     expect(value(far).byRule).toEqual({ "trap-arm-length": 1, "trap-arm-fall": 1 });
     expect(value(far).messages?.join(" | ")).toMatch(/VC-FD1 .*2 in\. trap allows 8 ft \(IPC Table 909\.1\)/);
+
+    // The same script with the lavatory's vent left open at 9 ft, under the roof that starts at 10 ft.
+    const low = await runExample((KIT_EXAMPLE_SOURCES["plumbing-venting-check"] ?? "").replace("default: ft(12)", "default: ft(9)"), { repoRoot: REPO_ROOT, modelId: "plumbing-venting-check-low" });
+    expect(value(low).byRule).toEqual({ "vent-roof-terminal": 1 });
+    expect(value(low).messages?.join(" | ")).toMatch(/ends open .* below the top of the roof modeled over it/);
   }, 120_000);
 
   it("door-clearance-mep: a drain stack in front of an exterior door is an error; a pipe above the head and a sink beside it are clear", async () => {
@@ -4101,6 +4132,42 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(exported).toBeUndefined();
     expect(String(report?.find((r) => r.label === "Point file")?.value)).toMatch(/no saved survey basis/);
   }, 120_000);
+
+  it("site-safety-zones writes Showcase's marked zones as GeoJSON in the saved survey system, as C-120 lists them", async () => {
+    const { exported, report } = await runExample(KIT_EXAMPLE_SOURCES["site-safety-zones"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    const [file] = exported ?? [];
+    expect([file?.target, file?.mime, file?.fileName]).toEqual(["site-zones-geojson", "application/geo+json", "site-safety-zones.geojson"]);
+    const listed = report?.find((r) => r.label === "Site safety zones")?.value as { zone: string; kind: string }[];
+    expect(listed.map((z) => z.kind)).toEqual(["restricted", "restricted", "hazard", "muster", "level_boundary", "level_boundary"]);
+    expect(file?.metadata).toMatchObject({ counts: { zones: 6, restricted: 2, hazard: 1, muster: 1, level_boundary: 2 } });
+    expect(String(file?.metadata?.summary)).toContain("EPSG:2283");
+    const geo = JSON.parse(await readFile(file!.filePath!, "utf8")) as { type: string; crs: { properties: { name: string } }; mutinybim: { model_revision: number }; features: { geometry: { type: string }; properties: { name: string } }[] };
+    expect(geo.type).toBe("FeatureCollection");
+    expect(geo.crs.properties.name).toBe("urn:ogc:def:crs:EPSG::2283");
+    expect(geo.mutinybim.model_revision).toBe(freshShowcase().revision);
+    expect(geo.features.map((f) => f.properties.name)).toEqual(listed.map((z) => z.zone));
+    expect(geo.features.find((f) => f.properties.name === "Muster point M-1")?.geometry.type).toBe("Point");
+    expect(geo.features.find((f) => f.properties.name === "Energised electrical rooms")?.geometry.type).toBe("MultiPolygon");
+  }, 120_000);
+
+  it("site-safety-zones on a model with no survey basis says what to set and writes no file; bad filters are refused in words", async () => {
+    const { exported, report } = await runExample(KIT_EXAMPLE_SOURCES["site-safety-zones"] ?? "", { repoRoot: REPO_ROOT, modelId: "zones-no-basis", start: "starter" });
+    expect(exported).toBeUndefined();
+    expect(String(report?.find((r) => r.label === "Zone file")?.value)).toMatch(/survey basis|Nothing is marked/);
+    const script = (reads: string, call: string) => `import { civil, defineScript } from "@permitzip/bim-script";
+      export default defineScript({ kind: "layout", reads: ${reads}, parameters: {}, run(ctx) { ctx.report("r", ${call}); } });`;
+    const all = `{ levels: true, kinds: ["site", "zone", "space", "room", "slab"] }`;
+    await expect(runExample(script(all, `civil.safetyZones(ctx, { include: [] })`), { repoRoot: REPO_ROOT, start: freshShowcase() })).rejects.toThrow(/at least one kind/);
+    await expect(runExample(script(all, `civil.safetyZones(ctx, { include: ["exclusion"] })`), { repoRoot: REPO_ROOT, start: freshShowcase() })).rejects.toThrow(/can't include .{0,4}exclusion/);
+    await expect(runExample(script(all, `civil.safetyZones(ctx, { levels: ["Level 9"] })`), { repoRoot: REPO_ROOT, start: freshShowcase() })).rejects.toThrow(/Level 9.{0,4} was not found/);
+    await expect(runExample(script(all, `civil.safetyZones(ctx, { kind: "muster" })`), { repoRoot: REPO_ROOT, start: freshShowcase() })).rejects.toThrow(/kind/);
+    await expect(runExample(script(`{ levels: true, kinds: ["zone"] }`, `civil.safetyZones(ctx)`), { repoRoot: REPO_ROOT, start: freshShowcase() })).rejects.toThrow(/Add reads/);
+    // A different kind already stored is refused unless replace: true.
+    await expect(runExample(script(all, `civil.markSafetyZone(ctx, { ids: ["esc-stockpile-1"], kind: "restricted" })`), { repoRoot: REPO_ROOT, start: freshShowcase() })).rejects.toThrow(/already marked .{0,4}hazard.*replace: true/);
+    await expect(runExample(script(all, `civil.markSafetyZone(ctx, { ids: ["slab-l1-main"], kind: "hazard" })`), { repoRoot: REPO_ROOT, start: freshShowcase() })).rejects.toThrow(/only mark a level boundary/);
+    const { model } = await runExample(script(all, `(ctx.note({ publicNote: "Make the stockpile a restricted zone." }), civil.markSafetyZone(ctx, { ids: ["esc-stockpile-1"], kind: "restricted", replace: true }))`), { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect((model.elements["esc-stockpile-1"] as unknown as { values: Record<string, unknown> }).values["site_safety.zone"]).toBe("restricted");
+  }, 240_000);
 
   it("similar-spaces ranks Showcase's rooms like 219A, explains each property and names what a room can't give", async () => {
     const { report, model } = await runExample(KIT_EXAMPLE_SOURCES["similar-spaces"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });

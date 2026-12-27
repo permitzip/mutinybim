@@ -169,6 +169,8 @@ export type FieldWriter =
 export type FieldValue = number | string | boolean | null | readonly ElementId[];
 
 export interface FieldReadContext {
+  /** Record one ID read by a field with trackedKinds, including absent records. */
+  readonly trackRead?: (id: string) => void;
   readonly elements: Readonly<Record<string, BimElement>>;
   /**
    * The model's display units (`settings.unitSystem`), for text a field
@@ -189,6 +191,8 @@ export type FieldReader = (element: BimElement, ctx: FieldReadContext) => FieldV
 
 /** What invalidates a cached value (incremental row engine, SCHEDULES-PLAN §6). */
 export interface DependencySignature {
+  /** Needed in partial model reads, but invalidated by the exact IDs reported through trackRead. */
+  readonly trackedKinds?: readonly ElementKind[];
   /** Edits to elements of these kinds. */
   readonly elementKinds?: readonly ElementKind[];
   /** Edits to records of the kinds that start a tree (their row's `connectorEnds.root`): a source's mark, read by what it serves. */

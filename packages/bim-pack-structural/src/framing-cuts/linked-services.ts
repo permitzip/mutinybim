@@ -36,21 +36,32 @@ export interface LinkedServiceContactsRead {
   readonly notChecked: readonly string[];
 }
 
+/** Only profiles our native service reader can measure, even for services outside the host search. */
+function linkedSection(body: LinkedStraightBody): Pick<Run, "size" | "widthAxis"> | null {
+  if (body.shape === "round") return { size: { shape: "round", diameter: body.widthMm } };
+  const [x, y, z] = body.side ?? [0, 0, 1];
+  const dx = body.to[0] - body.from[0], dy = body.to[1] - body.from[1], dz = body.to[2] - body.from[2];
+  const plumb = Math.hypot(dx, dy) < 1e-3 * Math.abs(dz);
+  const width = body.widthMm, height = body.heightMm;
+  if (plumb) {
+    // The linked file already supplies the width axis in project coordinates.
+    if (Math.abs(z) > 0.01 || Math.hypot(x, y) < 0.99) return null;
+    return { size: { shape: "rect", width, height }, widthAxis: { x, y, z: 0 } };
+  }
+  if (Math.abs(z) < 0.01) return { size: { shape: "rect", width, height } };
+  return Math.abs(Math.hypot(x, y) * Math.hypot(dx, dy) - Math.abs(x * dx + y * dy)) < 1 ? { size: { shape: "rect", width: height, height: width } } : null;
+}
+
 /** A linked run as one of ours, for the readers that take ours; null when its section is turned a way a run here can't be. It is in no model, and stands at project zero. */
 export function linkedRun(id: string, body: LinkedStraightBody): Run | null {
+  return runWithSection(id, body, linkedSection(body));
+}
+function runWithSection(id: string, body: LinkedStraightBody, section: ReturnType<typeof linkedSection>): Run | null {
   const point = ([x, y, z]: readonly [number, number, number]) => ({ x, y, z });
   const [start, end] = [point(body.from), point(body.to)];
-  const size: Run["size"] | null = body.shape === "round" ? { shape: "round", diameter: body.widthMm } : (() => {
-    const [x, y, z] = body.side ?? [0, 0, 1];
-    const plumb = Math.hypot(end.x - start.x, end.y - start.y) < 1e-3 * Math.abs(end.z - start.z);
-    // Our runs lie flat, or stand with their width along X.
-    if (plumb) return Math.abs(y) < 0.01 ? { shape: "rect", width: body.widthMm, height: body.heightMm } : Math.abs(x) < 0.01 ? { shape: "rect", width: body.heightMm, height: body.widthMm } : null;
-    if (Math.abs(z) < 0.01) return { shape: "rect", width: body.widthMm, height: body.heightMm };
-    return Math.abs(Math.hypot(x, y) * Math.hypot(end.x - start.x, end.y - start.y) - Math.abs(x * (end.x - start.x) + y * (end.y - start.y))) < 1 ? { shape: "rect", width: body.heightMm, height: body.widthMm } : null;
-  })();
-  return size && {
+  return section && {
     id: asElementId(id), version: 1, authoredRev: {}, kind: "run_segment", domain: "duct", systemId: asElementId(id), levelId: asElementId("linked"),
-    start, end, size, links: {}, branches: [], flow: 0,
+    start, end, ...section, links: {}, branches: [], flow: 0,
   } as Run;
 }
 
@@ -83,10 +94,17 @@ export function contactHostState(elements: Elements, hostId: string, units: Unit
 
 /** Every meeting of the linked files' services with these framing sets and trusses, worst first. */
 export function linkedServiceContactsOf(elements: Elements, hostIds: readonly string[], sources: readonly LinkedSurfaceSource[], units: UnitSystem = "imperial", options: Omit<ServiceContactOptions, "services"> = {}): LinkedServiceContactsRead {
-  const far = Math.max(1, options.clearanceMm ?? 0);
+  const clearance = Math.max(0, options.clearanceMm ?? 0);
+  const far = Math.max(1, clearance);
   // A roof framed with trusses brings them.
   const ids = [...new Set(hostIds.flatMap((id) => { const el = elements[id]; return [id, ...(el && isRoofFraming(el) ? roofFramingOf(elements, el, units)?.trusses.map((t) => t.partId) ?? [] : [])]; }))];
-  const hosts = ids.flatMap((id) => { const el = elements[id]; if (!el) return []; const members = reach(elements, el, units), box = around(members.map((m) => m.box)); return box ? [{ id, members, box: growAabb(box, far) }] : []; });
+  const hosts = ids.flatMap((id) => {
+    const el = elements[id];
+    if (!el) return [];
+    const members = reach(elements, el, units).map((m) => ({ ...m, search: clearance ? growAabb(m.box, clearance) : m.box }));
+    const box = around(members.map((m) => m.box));
+    return box ? [{ id, members, box: growAabb(box, far) }] : [];
+  });
   const whole = around(hosts.map((h) => h.box));
   const contacts: LinkedServiceContact[] = [], notChecked = new Set<string>();
   const runs = new Map<string, { readonly ref: LinkedServiceRef; readonly run: FramingService }>();
@@ -96,19 +114,20 @@ export function linkedServiceContactsOf(elements: Elements, hostIds: readonly st
       const service = linkedServiceKind(el.ifcClass);
       if (!service) return;
       services++;
-      if (el.straight) measured++;
+      const section = el.straight ? linkedSection(el.straight) : null;
+      if (section) measured++;
       const [x0, y0, z0, x1, y1, z1] = el.box, box: Aabb = { min: { x: x0, y: y0, z: z0 }, max: { x: x1, y: y1, z: z1 } };
       if (!whole || !aabbOverlap(whole, box)) return;
       near++;
       const ref: LinkedServiceRef = { modelId: source.modelId, globalId: el.globalId, name: el.name || el.ifcClass, ifcClass: el.ifcClass };
       let id = `linked:${source.modelId}:${i}:${el.globalId}`;
       while (elements[id] || runs.has(id)) id += ":";
-      const run = el.straight ? linkedRun(id, el.straight) : null;
+      const run = el.straight && section ? runWithSection(id, el.straight, section) : null;
       if (run) { runs.set(run.id, { ref, run }); return; }
-      const why = service === "run" ? "only the box round it could be read, and that box reaches this member" : `a linked ${service === "fitting" ? "fitting" : "unit"} is read by the box round it, and that box reaches this member`;
+      const why = service === "run" ? "only the box round it could be read, and that box reaches this member or its required clearance" : `a linked ${service === "fitting" ? "fitting" : "unit"} is read by the box round it, and that box reaches this member or its required clearance`;
       for (const h of hosts) {
         if (!aabbOverlap(h.box, box)) continue;
-        for (const m of h.members) if (aabbOverlap(m.box, box)) contacts.push({
+        for (const m of h.members) if (aabbOverlap(m.search, box)) contacts.push({
           linked: ref, service, hostId: h.id, member: m.key, role: m.role, size: m.size, class: "insufficient", clause: "", why, missing: `the shape of ${ref.name} (${ref.globalId}): open the linked file, or ask its author`,
           approximation: "its box, not its shape", at: { x: (Math.max(m.box.min.x, x0) + Math.min(m.box.max.x, x1)) / 2, y: (Math.max(m.box.min.y, y0) + Math.min(m.box.max.y, y1)) / 2, z: (Math.max(m.box.min.z, z0) + Math.min(m.box.max.z, z1)) / 2 },
         });

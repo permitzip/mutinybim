@@ -235,9 +235,16 @@ const MONTH_ENDS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] as const;
 // ReadVarsESO puts sizing periods first. Verify every interval backwards
 // from Dec 31 so a design day, duplicate hour or partial run cannot stand
 // in for a full weather year. Hour 24 belongs to the date printed beside it.
-function calendarIntervals(lines: readonly string[], hourlyMeters: readonly number[], dailyMeters: readonly number[]) {
+function calendarIntervals(
+  lines: readonly string[], hourlyMeters: readonly number[], dailyMeters: readonly number[],
+  stepMeters: readonly number[] | undefined,
+) {
   const hourly = /:/.test(splitCsvLine(lines[lines.length - 1] ?? "")[0] ?? "");
-  const complete = new Set(hourly ? [...hourlyMeters, ...dailyMeters] : dailyMeters);
+  const complete = new Set(hourly ? [...hourlyMeters, ...dailyMeters, ...(stepMeters ?? [])] : dailyMeters);
+  let stepMinutes: number | undefined;
+  const invalidateSteps = () => {
+    for (const i of stepMeters ?? []) complete.delete(i);
+  };
   if (complete.size === 0) return null;
   const monthEnds = new Set<number>();
   const dayEnds = new Set<number>();
@@ -265,6 +272,7 @@ function calendarIntervals(lines: readonly string[], hourlyMeters: readonly numb
           // and check its date normally. A missing or repeated day fails.
           if (!hourly || hour === 24 || !dailyMeters.length) return null;
           for (const i of hourlyMeters) complete.delete(i);
+          invalidateSteps();
           while (row > 0) {
             const previous = stampOf(splitCsvLine(lines[row] ?? "")[0] ?? "");
             if (previous?.[3] === "24") {
@@ -280,6 +288,28 @@ function calendarIntervals(lines: readonly string[], hourlyMeters: readonly numb
         for (const i of complete) {
           if (hourly && hour !== 24 && dailyMeters.includes(i)) continue;
           if (!isConsumption(finiteNum(cells[i], Number.NaN))) complete.delete(i);
+        }
+        // ReadVarsESO shares the whole-hour row across frequencies. Walk
+        // backwards through just this hour's remaining timestep readings.
+        // A gap in those readings does not invalidate the hourly total.
+        if (hourly && stepMeters) {
+          let minute = 60;
+          while (row > 0) {
+            const step = splitCsvLine(lines[row] ?? "");
+            const time = /^(\d{1,2})\/(\d{1,2})\s+(\d{1,2}):([0-5]\d):00$/.exec(step[0] ?? "");
+            if (!time || time[4] === "00") break;
+            const previous = Number(time[4]);
+            stepMinutes ??= minute - previous;
+            if (Number(time[1]) !== month || Number(time[2]) !== day || Number(time[3]) !== hour - 1 ||
+                minute - previous !== stepMinutes) invalidateSteps();
+            for (const i of stepMeters) {
+              if (!isConsumption(finiteNum(step[i], Number.NaN))) complete.delete(i);
+            }
+            minute = previous;
+            row--;
+          }
+          stepMinutes ??= minute;
+          if (minute !== stepMinutes) invalidateSteps();
         }
       }
     }
@@ -297,10 +327,16 @@ function calendarMeterRows(lines: readonly string[], meters: readonly number[]):
   let format: "name" | "date" | "clock" | undefined;
   for (let r = lines.length - 1; r > 0; r -= 1) {
     const cells = splitCsvLine(lines[r] ?? "");
-    if (meters.every((i) => !cells[i])) continue;
     const label = cells[0] ?? "";
+    const named = /^[a-z]+$/i.test(label);
+    if (!named && meters.every((i) => !cells[i])) continue;
     const month = 11 - rows.size;
-    if (parseMonthIndexFromLabel(label) !== month) return null;
+    const reported = parseMonthIndexFromLabel(label);
+    // EnergyPlus native CSV groups sizing days by month, before the weather
+    // reading. The last row of each named month is the weather run, even
+    // when blank. Still require the whole ordered year before using it.
+    if (format === "name" && named && reported === month + 1) continue;
+    if (reported !== month) return null;
     const stamp = /^\d{1,2}\/(\d{1,2})(\s+24:00:00)?$/.exec(label);
     const kind = !stamp ? "name" : stamp[2] ? "clock" : "date";
     format ??= kind;
@@ -308,7 +344,7 @@ function calendarMeterRows(lines: readonly string[], meters: readonly number[]):
     if (stamp) {
       const day = Number(stamp[1]);
       if (day !== MONTH_ENDS[month] && !(month === 1 && day === 29)) return null;
-    } else if (!/^[a-z]+$/i.test(label) || isDesignDayOrSizingTimestamp(label)) {
+    } else if (!named || isDesignDayOrSizingTimestamp(label)) {
       return null;
     }
     rows.add(r);
@@ -427,6 +463,7 @@ export function parseAnnualEnergyResults(
   let electricityTotalKwh: number | undefined;
   const tabularElectricity = new Map<number, number>();
   let fuelTotalKwh = 0;
+  let gasOnlySummary = false;
 
   let source: AnnualEnergyReport["source"] = tabularCsv || meterCsv ? "energyplus_csv" : "energyplus_json";
 
@@ -467,7 +504,9 @@ export function parseAnnualEnergyResults(
       otherKwh = finiteNum(eu.otherKwh ?? eu.other, 0);
       const electricity = finiteNum(eu.electricityTotalKwh ?? eu.electricity, NaN);
       if (Number.isFinite(electricity)) electricityTotalKwh = electricity;
-      fuelTotalKwh = finiteNum(eu.fuelTotalKwh ?? eu.naturalGasKwh ?? eu.fuel, 0);
+      const combinedFuel = eu.fuelTotalKwh ?? eu.fuel;
+      fuelTotalKwh = finiteNum(combinedFuel ?? eu.naturalGasKwh, 0);
+      gasOnlySummary = (combinedFuel === undefined || combinedFuel === null) && fuelTotalKwh > 0;
     }
   }
 
@@ -710,6 +749,7 @@ export function parseAnnualEnergyResults(
       });
       const elecIdx = monthlyMeterIndex(headers, /^electricity:facility\b/i);
       const gasIdx = monthlyMeterIndex(headers, /^(?:natural)?gas:facility\b/i);
+      const propaneIdx = monthlyMeterIndex(headers, /^propane:facility\b/i);
       const distCoolIdx = monthlyMeterIndex(headers, /^districtcooling:facility\b/i);
       // Water and steam are independent facility meters. Use the older
       // combined meter only when neither split meter is present.
@@ -724,21 +764,25 @@ export function parseAnnualEnergyResults(
         if (header === undefined) throw new Error(`The EnergyPlus meter file has no heading for column ${i + 1}.`);
         return finiteNum(cells[i], Number.NaN) * unitScaleToKwh(header);
       };
-      const meters = [elecIdx, gasIdx, distCoolIdx, ...splitHeat].filter((i) => i >= 0);
+      const meters = [elecIdx, gasIdx, propaneIdx, distCoolIdx, ...splitHeat].filter((i) => i >= 0);
       const monthlyMeters = meters.filter((i) => /\(monthly\)$/i.test(headers[i] ?? ""));
       // A monthly column can have a blank even when the same meter has a full
-      // daily or hourly series. Keep those alternatives separate by facility meter.
+      // interval series. Keep those alternatives separate by facility meter.
       const names = headers.map((header) => header.replace(/\s*\[.*/, "").toLowerCase());
       const selected = new Set(meters.map((i) => names[i]));
       const candidates = headers.flatMap((header, i) => {
         // Keep calendar checks for existing daily imports without a unit label.
         if (meters.includes(i) && /\(daily\)$/i.test(header)) return [i];
-        const energy = /\[(?:J|Joules?|kWh|MJ|GJ|kBtu|MWh)\]\s*\((?:hourly|daily)\)$/i.test(header);
+        const energy = /\[(?:J|Joules?|kWh|MJ|GJ|kBtu|MWh)\]\s*\((?:hourly|daily|timestep)\)$/i.test(header);
         return energy && selected.has(names[i]) ? [i] : [];
       });
       const hourlyMeters = candidates.filter((i) => /\(hourly\)$/i.test(headers[i] ?? ""));
       const dailyMeters = candidates.filter((i) => /\(daily\)$/i.test(headers[i] ?? ""));
-      const intervals = calendarIntervals(lines, hourlyMeters, dailyMeters);
+      // An unselected timestep column also changes the spacing of the rows.
+      const stepMeters = /\(timestep\)/i.test(headerLine)
+        ? candidates.filter((i) => /\(timestep\)$/i.test(headers[i] ?? ""))
+        : undefined;
+      const intervals = calendarIntervals(lines, hourlyMeters, dailyMeters, stepMeters);
       // Verified interval dates identify month ends even if every monthly cell
       // on one of those rows is empty. Earlier sizing rows must stay excluded.
       const year = intervals?.monthEnds ?? calendarMeterRows(lines, monthlyMeters);
@@ -789,7 +833,8 @@ export function parseAnnualEnergyResults(
       }
       let mtrElec = 0;
       let hasMeterElectricity = false;
-      let mtrGas = 0;
+      let meterGasKwh = 0;
+      let meterPropaneKwh = 0;
 
       for (let r = 1; meters.length && r < lines.length; r += 1) {
         if (year && !fallback.size && monthlyMeters.length === meters.length && !year.has(r)) continue;
@@ -807,13 +852,15 @@ export function parseAnnualEnergyResults(
         // does not establish that an hourly column spans the year.
         let mTotal: number | undefined;
         let eVal: number | undefined;
-        let gVal = 0;
+        let gasKwh = 0;
+        let propaneKwh = 0;
         for (const meter of meters) {
           const substitute = fallback.get(meter);
           const i = substitute?.months.has(mIdx) ? substitute.column : meter;
           let use = ordinaryRow;
           if (monthlyMeters.includes(i)) use = monthlyRow;
-          else if (hourlyMeters.includes(i)) use = intervalRow && intervals.complete.has(i);
+          else if (stepMeters?.includes(i)) use = intervalRow && intervals.complete.has(i);
+          else if (hourlyMeters.includes(i)) use = intervalRow && intervals.complete.has(i) && dateCell.endsWith(":00:00");
           else if (dailyMeters.includes(i) && intervals) {
             use = intervalRow && intervals.complete.has(i) && intervals.dayEnds.has(r);
           }
@@ -826,13 +873,16 @@ export function parseAnnualEnergyResults(
           if (year && !Number.isFinite(value)) continue;
           mTotal = (mTotal ?? 0) + value;
           if (meter === elecIdx) eVal = value;
-          if (meter === gasIdx) gVal = value;
+          // Match the fuel total in the annual End Uses table.
+          if (meter === gasIdx) gasKwh = value;
+          if (meter === propaneIdx) propaneKwh = value;
         }
         if (mTotal === undefined || !Number.isFinite(mTotal)) continue;
         meterMonthly.set(mIdx, (meterMonthly.get(mIdx) ?? 0) + mTotal);
         if (eVal !== undefined) hasMeterElectricity = true;
         mtrElec += eVal ?? 0;
-        mtrGas += gVal;
+        meterGasKwh += gasKwh;
+        meterPropaneKwh += propaneKwh;
       }
 
       // A tabular electricity bill can fill an electricity gap, but it cannot
@@ -867,7 +917,9 @@ export function parseAnnualEnergyResults(
         }
         electricityTotalKwh = mtrElec;
       }
-      if (fuelTotalKwh === 0 && mtrGas > 0) fuelTotalKwh = mtrGas;
+      // A natural-gas reading covers only that meter. A combined fuel total already includes propane.
+      if (fuelTotalKwh === 0) fuelTotalKwh = meterGasKwh + meterPropaneKwh;
+      else if (gasOnlySummary) fuelTotalKwh += meterPropaneKwh;
     }
   }
 
