@@ -10,6 +10,7 @@ import {
   elementViewCategory,
   fittingBody,
   measuredTapDepth,
+  TAP_FITTING,
   insulationEnvelope,
   kindRowOf,
   slabTop,
@@ -25,6 +26,7 @@ import {
   inspectPlanRings,
   ringPoint,
   ringBoxRadius,
+  saddleChordErrorMm,
   runOuterSize,
   segmentWidthAxis,
   straightPiece,
@@ -320,9 +322,11 @@ function tubePieces(rings: readonly Ring[], z: number): Convex[] {
   return pieces;
 }
 
-/** A crude, safe facet depth for any curved kernel section, a saddle included: its widest half axis on a circle. */
+/** Projection onto the host removes the planar error along its normal.
+ * The saddle's own normal error is perpendicular to what remains. */
 function curvedRingFacetMm(section: Ring): number {
-  return section.shape === "rect" ? 0 : Math.max(len3(section.a), len3(section.b)) * ROUND_FACET;
+  const planar = section.shape === "rect" ? 0 : Math.max(len3(section.a), len3(section.b)) * ROUND_FACET;
+  return section.saddle ? Math.hypot(planar, saddleChordErrorMm(section, ROUND_SIDES)) : planar;
 }
 
 /** A section with flat sides: turning it about its travel changes what it hits. A round one reads the same either way. */
@@ -1021,9 +1025,12 @@ export function isSweptElbow(el: RunFitting): boolean {
   return el.fittingType === "elbow" && !!el.family && el.ports.every(port => len3(sub3(el.position, port.position)) < 1);
 }
 
-/** These fittings own part of the straight run. Check their rings and trim the adjoining segment together. */
+/** A hosted accessory can have a real body without an open port. A round
+ * collar's saddle also extends past its connection point. Check both on
+ * their authored rings and trim any adjoining leg at that same body. */
 export function usesFittingRings(el: RunFitting): boolean {
-  return isSweptElbow(el) || measuredTapDepth(el) !== null;
+  return isSweptElbow(el) || measuredTapDepth(el) !== null ||
+    (el.family !== undefined && (el.ports.length === 0 || (el.fittingType === TAP_FITTING && el.ports[0]?.size.shape === "round")));
 }
 
 /**
@@ -1105,7 +1112,6 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
       const z = levelElevation(elements, el.levelId);
       const center = { x: el.position.x, y: el.position.y, z: el.position.z + z };
       const ports = el.ports.map((port) => ({ at: { x: port.position.x, y: port.position.y, z: port.position.z + z }, own: port.position, size: clashSize(port.size, el.insulation) }));
-      if (ports.length === 0) return null;
       // A bend's port legs can have zero length. A measured tap collar extends
       // out from the trunk face, while its port leg points back into the trunk.
       if (usesFittingRings(el)) {
@@ -1126,6 +1132,7 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
           };
         }
       }
+      if (ports.length === 0) return null;
       let box: Aabb | null = null;
       for (const port of ports) {
         const leg = sub3(center, port.at);

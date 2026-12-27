@@ -19,7 +19,7 @@ export const CLEARANCE_FIELD_PROVIDER: FieldProvider = {
     group: "Coordination",
     description: "The nearest thing within the duct's clearance, at the clash check's default clearances. A round section near the clearance reads as a range: the least the real gap can be, to the gap on its 12 corners.",
     writer: locked("Measured from the model."),
-    deps: { elementKinds: ["run_segment", "run_fitting", "part", "part_type", "slab", "wall", "beam", "column", "architecture.roof", "component", "duct_segment", "equipment", "level"] },
+    deps: { elementKinds: ["run_segment", "run_fitting", "part", "part_type", "slab", "wall", "beam", "column", "architecture.roof", "component", "duct_segment", "equipment", "level", "organization", "opening"] },
     read: (el, { elements, unitSystem }) => {
       if (el.kind !== "run_segment") return null;
       const units = unitSystem ?? "imperial";

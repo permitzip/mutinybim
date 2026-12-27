@@ -5,9 +5,13 @@
  * section is measured on corners that sit on its curve, so a gap is a range:
  * the least the real gap can be, and the gap measured on the corners.
  */
-import { elementValues, isLiveElement, linksOf, modelLevels, normalizeLevelName, resolveField, type BimElement, type ModelState } from "@permitzip/bim-kernel";
-import { aabbOverlap, clearanceGap, facetDepthMm, growAabb, type Aabb } from "./geometry/convex";
-import { elementName, elementShape, type BodyRole, type ElementShape } from "./shapes";
+import { componentPlanOutline, elementValues, isLiveElement, kindBodyBox, levelOf, modelLevels, partGeometryEpoch, normalizeLevelName, resolveField, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { aabbOfPoints, clearanceGap, facetDepthMm, growAabb, type Aabb } from "./geometry/convex";
+import { elementName, elementShape, isTangentJoint, partShapeBasis, type BodyRole, type ElementShape } from "./shapes";
+import { activePackSet } from "@permitzip/bim-kernel/packs";
+import { bodyJoint, coexist } from "./body-pairs";
+import { expectsBody } from "./nearby-bodies";
+import { UniformGrid } from "./spatial/grid";
 
 type Elements = ModelState["elements"];
 
@@ -42,12 +46,17 @@ export interface ClearanceReadingOptions {
 
 interface Placed {
   readonly el: BimElement;
-  readonly shape: ElementShape;
+  readonly shape: ElementShape | null;
 }
 
 const STRUCTURE: ReadonlySet<BodyRole> = new Set(["architecture", "structure", "roof"]);
 interface PlacedIndex {
   readonly placed: readonly Placed[];
+  readonly grid: UniformGrid;
+  readonly byId: ReadonlyMap<string, Placed>;
+  readonly joined: ReturnType<typeof bodyJoint>;
+  readonly packs: ReturnType<typeof activePackSet>;
+  readonly epoch: string;
   /** Elements whose shape couldn't be worked out, so where they stand isn't known. */
   readonly unplaced: readonly string[];
 }
@@ -57,26 +66,50 @@ const indexes = new WeakMap<Elements, PlacedIndex>();
 /** Every element's broad box, once per version of the elements. */
 function placedOf(elements: Elements): PlacedIndex {
   const known = indexes.get(elements);
-  if (known) return known;
+  const packs = activePackSet(), epoch = partGeometryEpoch();
+  if (known && known.packs === packs && known.epoch === epoch) return known;
   const heights = new Map<string, number>();
   for (const l of modelLevels({ elements })) {
     heights.set(l.name, l.elevationMm);
     heights.set(`~${normalizeLevelName(l.name)}`, l.elevationMm);
   }
   const heightOf = (name: string) => heights.get(name) ?? heights.get(`~${normalizeLevelName(name)}`) ?? null;
+  const byId = new Map<string, Placed>();
   const placed: Placed[] = [];
+  const grid = new UniformGrid();
+  grid.beginBulk();
   const unplaced: string[] = [];
   for (const el of elementValues(elements)) {
     if (!isLiveElement(el)) continue;
     try {
       const shape = elementShape(elements, el, heightOf);
-      if (shape && shape.layer === undefined) placed.push({ el, shape });
+      // Missing floor elevations still leave a usable plan position.
+      // Keep these in the same XY grid, with an unrestricted height.
+      let box = shape?.box;
+      if (!shape) {
+        if (!expectsBody(el)) continue;
+        const outline = el.kind === "component" ? componentPlanOutline(el) : [];
+        const level = levelOf(elements, el);
+        box = outline.length ? aabbOfPoints(outline.map(p => ({ ...p, z: 0 }))) :
+          (level ? kindBodyBox(elements, el, level.elevationMm) ?? undefined : undefined);
+        if (!box) { unplaced.push(el.id); continue; }
+      }
+      if (!box) continue;
+      const unread = shape?.layer !== undefined || !shape;
+      const entry = { el, shape: unread ? null : shape };
+      grid.insert(placed.length, unread ? {
+        min: { ...box.min, z: -Number.MAX_VALUE }, max: { ...box.max, z: Number.MAX_VALUE },
+      } : box);
+      placed.push(entry);
+      byId.set(el.id, entry);
     } catch {
       // not skipped: listed in `unread`, which a reader must not take as clear
       unplaced.push(el.id);
     }
   }
-  const index = { placed, unplaced };
+  grid.endBulk();
+  const joined = bodyJoint({ elements }, id => byId.get(id)?.shape ?? undefined);
+  const index = { placed, unplaced, byId, grid, joined, packs, epoch };
   indexes.set(elements, index);
   return index;
 }
@@ -100,28 +133,37 @@ function nameOf(elements: Elements, el: BimElement): string {
 export function clearanceReadings(elements: Elements, id: string, options: ClearanceReadingOptions = {}): ClearanceReadings {
   const soft = options.softClearanceMm ?? 25.4;
   const structure = options.structureClearanceMm ?? 50.8;
-  const { placed, unplaced } = placedOf(elements);
-  const unread = unplaced.filter((u) => u !== id);
-  const own = placed.find((p) => p.el.id === id);
-  if (!own) return { readings: [], unread };
-  const joined = new Set<string>(linksOf(own.el).map(([, ref]) => ref.elementId as string));
-  const pieces = own.shape.pieces();
-  if (!pieces.length) return { readings: [], unread };
+  const { placed, unplaced, byId, grid, joined } = placedOf(elements);
+  const own = byId.get(id);
+  if (!own?.shape) return { readings: [], unread: own || unplaced.includes(id) ? [id] : [] };
+  const model = { elements, connections: [] };
+  const unread = unplaced.filter(u => coexist(model, id, u));
+  let pieces;
+  try {
+    pieces = own.shape.pieces();
+    if (!pieces.length || partShapeBasis(pieces) === "features") return { readings: [], unread: isTangentJoint(elements, own.el) ? [] : [id] };
+  } catch {
+    return { readings: [], unread: [id] };
+  }
   const reach: Aabb = growAabb(own.shape.box, Math.max(soft, structure) + facetDepthMm(pieces));
   const out: ClearanceReading[] = [];
-  for (const other of placed) {
-    if (other === own || joined.has(other.el.id) || linksOf(other.el).some(([, ref]) => ref.elementId === id)) continue;
-    if (!aabbOverlap(other.shape.box, reach)) continue;
+  for (const slot of grid.query(reach)) {
+    const other = placed[slot];
+    if (!other || other === own || !coexist(model, id, other.el.id)) continue;
+    if (!other.shape) { unread.push(other.el.id); continue; }
     const clearanceMm = STRUCTURE.has(other.shape.role) ? structure : soft;
     let theirs;
     try {
+      if (joined(id, other.el.id)) continue;
       theirs = other.shape.pieces();
+      if (!theirs.length || partShapeBasis(theirs) === "features") {
+        if (!isTangentJoint(elements, other.el)) unread.push(other.el.id);
+        continue;
+      }
     } catch {
-      // not skipped: listed in `unread`, which a reader must not take as clear
       unread.push(other.el.id);
       continue;
     }
-    if (!theirs.length) continue;
     const g = clearanceGap(pieces, theirs, clearanceMm);
     const gapMm = g.kind === "overlap" ? 0 : g.gapMm, leastMm = g.kind === "overlap" ? 0 : g.leastMm;
     if (leastMm >= clearanceMm) continue;

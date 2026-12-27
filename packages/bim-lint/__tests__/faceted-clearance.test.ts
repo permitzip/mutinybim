@@ -2,7 +2,7 @@
 // Round and oval sections are measured as 12-sided rings whose corners sit on the curve, so the
 // flats fall short of the real surface by up to r(1 - cos 15°). A measured gap is then only the
 // most the real gap can be. Near the clearance the check must say so rather than pass the pair.
-import type { RunSize } from "@permitzip/bim-kernel";
+import { withUpgradePolicy, type RunSize } from "@permitzip/bim-kernel";
 import { clearanceGap, clearanceReadings, elementShape, prismConvex } from "../src";
 import { FT, IN, Model, RETURN, SUPPLY, rulesFired } from "./fixtures";
 
@@ -166,4 +166,53 @@ describe("clearanceReadings: what a sheet prints for one element", () => {
     expect(clearanceReadings(m.head.elements, "ra-s1", { softClearanceMm: 10 }).readings).toEqual([]);
     expect(clearanceReadings(m.head.elements, "ra-s1", { softClearanceMm: 50 }).readings[0]).toMatchObject({ clearanceMm: 50 });
   });
+});
+
+describe("clearance schedule and clash pairs", () => {
+  it("excludes legs sharing a fitting, and their own fitting", () => {
+    const m = new Model();
+    m.duct("loop", SUPPLY, [[0, 10], [20, 10], [20, 30]], 9, RECT);
+    expect(m.head.elements["loop-s2"]?.kind).toBe("run_segment");
+    expect(clearanceReadings(m.head.elements, "loop-s1")).toEqual({ readings: [], unread: [] });
+  });
+
+  it("does not compare a replacement with a run removed in that phase", () => {
+    const m = sidePair(5);
+    expect(clearanceReadings(m.head.elements, "ra-s1").readings).toHaveLength(1);
+    m.ok({ type: "set_element_phases", ids: ["sa-s1"], phaseCreated: "phase-existing", phaseDemolished: "phase-new" });
+    expect(clearanceReadings(m.head.elements, "ra-s1")).toEqual({ readings: [], unread: [] });
+  });
+
+  it("does not report a missing part type or a nearby unknown elevation as clear", () => {
+    const m = new Model();
+    m.duct("sa", SUPPLY, [[0, 0], [20, 0]], 9, ROUND);
+    m.placeDiffuser("outlet", { x: 1000, y: 0 });
+    const el = m.head.elements.outlet;
+    if (el?.kind !== "part") throw new Error("Missing outlet");
+    const elements = { ...m.head.elements };
+    delete elements[el.typeId];
+    expect(clearanceReadings(elements, "sa-s1").unread).toEqual(["outlet"]);
+    withUpgradePolicy(() => true, () => m.ok({ type: "create_element", elementId: "post", kind: "column", levelId: "lvl-1", placement: { kind: "point", position: { x: 1000, y: 0 } }, size: { widthMm: 300, depthMm: 300, heightMm: 3000 } }));
+    const post = m.head.elements.post;
+    if (post?.kind !== "column" || !post.partition) throw new Error("Missing post");
+    const lost = { ...post, partition: { ...post.partition, level: "gone" } };
+    expect(clearanceReadings({ ...elements, post: lost }, "sa-s1").unread).toEqual(["outlet", "post"]);
+  });
+});
+
+it("reads the projected 10-inch collar as part of the 12-inch host's branch", () => {
+  const m = new Model();
+  const duct = { type: "route_run", domain: "duct", levelId: "lvl-1", elevationMm: 3150, system: SUPPLY } as const;
+  withUpgradePolicy(() => true, () => {
+    m.ok({ ...duct, idPrefix: "main", size: { shape: "round", diameter: 12 * IN }, points: [{ x: 0, y: 0 }, { x: 4000, y: 0 }] });
+    m.ok({ ...duct, idPrefix: "branch", from: { kind: "run_branch", segmentId: "main-s1" },
+      size: { shape: "round", diameter: 10 * IN }, points: [{ x: 2000, y: 0 }, { x: 2000, y: 1500 }] });
+  });
+  const tap = m.head.elements["branch-f1"];
+  if (tap?.kind !== "run_fitting") throw new Error("Missing collar");
+  const collar = { ...tap, family: "duct.tap.straight" };
+  const shape = elementShape({ ...m.head.elements, [tap.id]: collar }, collar, () => 0);
+  if (!shape) throw new Error("Missing collar body");
+  expect(shape.box.min.y).toBeLessThanOrEqual(Math.sqrt(6 ** 2 - 5 ** 2) * IN + 1e-5);
+  expect(shape.pieces()[0]?.facetMm).toBeGreaterThan(6.06);
 });

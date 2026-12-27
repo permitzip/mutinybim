@@ -33,6 +33,13 @@ export interface NearbyBodies {
 /** Kinds that stand somewhere even when no body could be made for them. */
 const SOLID_KINDS: ReadonlySet<string> = new Set(["wall", "column", "beam", "slab", "duct_segment", "equipment"]);
 
+/** A missing shape for a physical record is uncertainty. A drawing or an
+ * unplaced part, on the other hand, cannot yet obstruct the work. */
+export function expectsBody(el: BimElement): boolean {
+  return !(el.kind === "part" && el.planned !== undefined) &&
+    (SOLID_KINDS.has(el.kind) || el.kind === "component" || kindHasBody(el.kind));
+}
+
 /** `box` is in world millimetres: plan, and height above project zero. */
 export function bodiesNear(model: ModelState, box: Aabb, skip: ReadonlySet<string> = new Set()): NearbyBodies {
   const { elements } = model;
@@ -81,7 +88,7 @@ export function bodiesNear(model: ModelState, box: Aabb, skip: ReadonlySet<strin
       missing(`only the faces of this ${face.label.toLowerCase()} are known, not its body`);
     } else if (clearOfBody(model, el, box)) {
       continue;
-    } else if (pieces || SOLID_KINDS.has(el.kind) || el.kind === "component" || kindHasBody(el.kind)) {
+    } else if (pieces || expectsBody(el)) {
       missing("it has no shape that can be measured");
     }
   }
