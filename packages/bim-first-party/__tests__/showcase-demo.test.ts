@@ -41,8 +41,10 @@ import { FOUNDATION_ANCHORS_IDS } from "../src/seed/showcase-foundation-anchors"
 import { STEM_WALLS_FOOTINGS, STEM_WALLS_GROUP } from "../src/seed/showcase-stem-walls";
 import { GRAVITY_TRANSFER_IDS } from "../src/seed/showcase-gravity-transfer";
 import { LATERAL_SHOWCASE_IDS } from "../src/seed/showcase-lateral";
+import { PORTAL_FRAMES_IDS } from "../src/seed/showcase-portal-frames";
 import { RESIDENTIAL_DESIGN_IDS } from "../src/seed/showcase-residential-design";
 import { HOUSE_IDS } from "../src/seed/showcase-residential-house";
+import { LOAD_PATH_IDS } from "../src/seed/showcase-load-path";
 import { MASONRY_IDS } from "../src/seed/showcase-masonry";
 import { PAD_DESIGN_COLUMN, PAD_DESIGN_FOOTING, PAD_DESIGN_GROUP, PAD_HSS_COLUMN, PAD_HSS_FOOTING, PAD_HSS_GROUP } from "../src/seed/showcase-pad-footing";
 import { RING_GRID_GROUP, RING_GRID_IDS } from "../src/seed/showcase-ring-grid";
@@ -937,9 +939,10 @@ describe("createShowcaseDemoModel", () => {
     // Three building roofs plus the P-001 vent detail, M-212 wing, A-202 partition,
     // A-501 cool roof, A-1097 gable roof, A-1110 clay barrel tile gable, the M-307 stand-in roof, A-203's five bays, the one A-204's
     // sloped wall follows, A-205's three, the A-1109 gable roof with openings
-    // S-610's framed gable, S-611's two-story house, S-612's, S-613's and S-615's.
-    expect(count("architecture.roof")).toBe(24);
-    expect(count("architecture.stair")).toBe(1);
+    // S-610's framed gable, S-611's two-story house, S-612's, S-613's, S-615's and S-624's.
+    expect(count("architecture.roof")).toBe(25);
+    // The building's own, and the one in S-623's framed bay.
+    expect(count("architecture.stair")).toBe(2);
     expect(count("part")).toBeGreaterThanOrEqual(70);
     expect(count("run_segment")).toBeGreaterThanOrEqual(45);
     expect(count("service_link")).toBeGreaterThanOrEqual(12);
@@ -1590,6 +1593,9 @@ describe("createShowcaseDemoModel", () => {
       "S-616",
       "S-617",
       "S-618",
+      "S-622",
+      "S-623",
+      "S-624",
       "S-631",
       "S-632",
       doorHoleSheet,
@@ -2869,7 +2875,8 @@ describe("createShowcaseDemoModel", () => {
     // The S-528 and S-529 pads are designed from typed reactions, not the frame: its column carries nothing modelled above it.
     // S-527 is a construction-type and quantity study. Its pads and strip carry no columns.
     // S-611's, S-612's and S-613's wood houses carry their loads by walls and wood posts, not columns.
-    const studySupports: string[] = [...FOUNDATION_TYPES_ELEMENTS.pads, FOUNDATION_TYPES_ELEMENTS.alternate, FOUNDATION_TYPES_ELEMENTS.strip, ...STEM_WALLS_FOOTINGS.map((f) => f.id), ...GRAVITY_TRANSFER_IDS.footings, ...LATERAL_SHOWCASE_IDS.footings, ...RESIDENTIAL_DESIGN_IDS.footings, ...HOUSE_IDS.footings, ...MASONRY_IDS.footings];
+    // S-622's garage footings carry walls.
+    const studySupports: string[] = [...FOUNDATION_TYPES_ELEMENTS.pads, FOUNDATION_TYPES_ELEMENTS.alternate, FOUNDATION_TYPES_ELEMENTS.strip, ...STEM_WALLS_FOOTINGS.map((f) => f.id), ...GRAVITY_TRANSFER_IDS.footings, ...LATERAL_SHOWCASE_IDS.footings, ...Object.values(PORTAL_FRAMES_IDS.footings), ...RESIDENTIAL_DESIGN_IDS.footings, ...HOUSE_IDS.footings, ...LOAD_PATH_IDS.footings, ...MASONRY_IDS.footings];
     const studyFootings = lp.footings.filter((f) => studySupports.includes(f.id));
     expect(studyFootings.map((f) => f.id).sort()).toEqual(studySupports.slice().sort());
     expect(studyFootings.map((f) => f.load.total)).toEqual(studySupports.map(() => 0));
