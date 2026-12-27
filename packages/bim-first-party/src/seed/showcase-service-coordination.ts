@@ -32,8 +32,7 @@ export const SERVICE_COORDINATION_IDS = {
 } as const;
 /** Its two loose ducts, which the building's air schematics leave out. */
 export const SERVICE_COORDINATION_AIR = [`sys-${SERVICE_COORDINATION_IDS.runs.vent}`, `sys-${SERVICE_COORDINATION_IDS.runs.square}`] as const;
-/** Its loose water pipes, which the building's riser diagram leaves out. */
-/** The six water runs share one system, so the plumbing legend lists it once. */
+/** The six water runs share one system, kept outside the building's riser and legend. */
 const WATER_SYSTEM = { id: "sys-s627-water", name: "S627 W" };
 export const SERVICE_COORDINATION_WATER: string[] = [WATER_SYSTEM.id];
 const ids = SERVICE_COORDINATION_IDS;

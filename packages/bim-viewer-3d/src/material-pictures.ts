@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { MaterialDef, MaterialTextureMaps } from "@permitzip/bim-kernel";
 import { getDeviceBudgets } from "./device-profile";
+import { TUFT_LIGHT, TuftMaterial, coverWith, topWith } from "./tufts";
 
 /**
  * The pictures a material names by address (`MaterialTextureMaps`). A file is
@@ -73,12 +74,15 @@ function meanOf(source: THREE.Source<HTMLImageElement>): Mean | null {
     ctx.drawImage(source.data, 0, 0, size, size);
     const { data } = ctx.getImageData(0, 0, size, size);
     const sum = new THREE.Color(0), pixel = new THREE.Color();
-    let level = 0;
+    let level = 0, all = 0;
     for (let i = 0; i < data.length; i += 4) {
-      sum.add(pixel.setRGB((data[i] ?? 0) / 255, (data[i + 1] ?? 0) / 255, (data[i + 2] ?? 0) / 255, THREE.SRGBColorSpace));
-      level += (data[i + 1] ?? 0) / 255;
+      // What is cut out of a picture gives off no light.
+      const part = (data[i + 3] ?? 255) / 255;
+      sum.add(pixel.setRGB((data[i] ?? 0) / 255, (data[i + 1] ?? 0) / 255, (data[i + 2] ?? 0) / 255, THREE.SRGBColorSpace).multiplyScalar(part));
+      level += ((data[i + 1] ?? 0) / 255) * part;
+      all += part;
     }
-    mean = { color: sum.multiplyScalar(1 / size ** 2), level: level / size ** 2 };
+    mean = { color: sum.multiplyScalar(1 / Math.max(all, 1)), level: level / Math.max(all, 1) };
   }
   means.set(source, mean);
   return mean;
@@ -124,6 +128,8 @@ function tintOf(source: THREE.Source<HTMLImageElement>, color: THREE.Color): THR
   return new THREE.Color(color.r / Math.max(seen.r, 1e-3), color.g / Math.max(seen.g, 1e-3), color.b / Math.max(seen.b, 1e-3));
 }
 
+const scanColor = (textures: MaterialTextureMaps, look: PictureLook): THREE.Color => new THREE.Color(textures.scanColor ?? look.color);
+
 function putOn(mat: THREE.MeshStandardMaterial, matDef: MaterialDef, textures: MaterialTextureMaps, sources: ReadonlyMap<Slot, THREE.Source<HTMLImageElement>>, look: PictureLook): THREE.Texture[] {
   const own: Partial<Record<Slot, THREE.Texture>> = {};
   for (const [slot, source] of sources) own[slot] = textureOf(source, slot, textures);
@@ -142,7 +148,7 @@ function putOn(mat: THREE.MeshStandardMaterial, matDef: MaterialDef, textures: M
   if (albedo && own.albedo) {
     mat.map = own.albedo;
     mat.color.set(0xffffff);
-    if (textures.scan) mat.userData.mapTint = mat.color.copy(tintOf(albedo, new THREE.Color(look.color))).toArray();
+    if (textures.scan) mat.userData.mapTint = mat.color.copy(tintOf(albedo, scanColor(textures, look))).toArray();
   }
   if (own.normal) {
     mat.normalMap = own.normal;
@@ -167,6 +173,18 @@ function putOn(mat: THREE.MeshStandardMaterial, matDef: MaterialDef, textures: M
   return Object.values(own);
 }
 
+/** The bodies `mat` is on are covered with the picture. `mat` itself stays as it is, for whatever draws a body bare. */
+function cover(mat: THREE.MeshStandardMaterial, matDef: MaterialDef, textures: MaterialTextureMaps, source: THREE.Source<HTMLImageElement>, look: PictureLook): THREE.Texture[] {
+  const map = textureOf(source, "albedo", {});
+  map.wrapS = map.wrapT = THREE.ClampToEdgeWrapping;
+  const material = new TuftMaterial({ map, color: tintOf(source, scanColor(textures, look)).multiplyScalar(TUFT_LIGHT), roughness: look.roughness });
+  material.name = matDef.id;
+  mat.addEventListener("dispose", () => { material.dispose(); });
+  const stem = textures.tufts?.stem;
+  coverWith(mat, { material, width: sizeMm(textures.tileWidthMm) / 1000, height: sizeMm(textures.tileHeightMm) / 1000, ...(stem !== undefined ? { stem } : {}) });
+  return [map];
+}
+
 /** What the material looks like without its pictures. */
 export interface PictureLook {
   readonly color: number;
@@ -183,6 +201,7 @@ export function wearPictures(mat: THREE.MeshStandardMaterial, matDef: MaterialDe
   const { textures } = matDef;
   if (!textures || typeof document === "undefined" || typeof Image === "undefined") return;
   if (textures.scan && (!look.realistic || !getDeviceBudgets().realPictures)) return;
+  if (textures.scan && textures.topped !== undefined) topWith(mat, textures.topped);
   const pictures = named(textures).map(([slot, uri]) => ({ slot, uri, picture: hold(uri) }));
   if (pictures.length === 0) return;
   mat.userData.wearsPictures = true;
@@ -208,7 +227,8 @@ export function wearPictures(mat: THREE.MeshStandardMaterial, matDef: MaterialDe
     if (own === null) return;
     const sources = new Map(all.filter((one) => one !== null));
     if (sources.size < all.length) return;
-    own = putOn(mat, matDef, textures, sources, look);
+    const albedo = sources.get("albedo");
+    own = textures.tufts && albedo ? cover(mat, matDef, textures, albedo, look) : putOn(mat, matDef, textures, sources, look);
     changed?.();
   }).finally(() => { coming.delete(come); });
   coming.add(come);

@@ -1,4 +1,4 @@
-import { recordsOfKinds, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
+import { recordsOfKinds, storedFields, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
 import { asStair, stairGeometry, stairLayout, STAIR_KIND, type StairFlightLayout, type StairLandingLayout } from "@permitzip/bim-pack-architecture";
 
 export interface ResolvedStairFlight {
@@ -98,7 +98,7 @@ export function extractStairs3D(model: ModelState): readonly ResolvedStair3D[] {
 
   const stairs: ResolvedStair3D[] = [];
   for (const el of recordsOfKinds(model.elements, [STAIR_KIND])) {
-    const raw = el as { readonly deleted?: boolean; readonly name?: string };
+    const raw = storedFields(el);
     if (raw.deleted) continue;
     const stair = asStair(el);
     if (!stair) continue;
@@ -118,7 +118,7 @@ export function extractStairs3D(model: ModelState): readonly ResolvedStair3D[] {
 
     stairs.push({
       stairId: stair.id,
-      name: raw.name?.trim() || `Stair (${stair.id})`,
+      name: (typeof raw.name === "string" && raw.name.trim()) || `Stair (${stair.id})`,
       form,
       levelId: lvl.id,
       levelName: lvl.name,
