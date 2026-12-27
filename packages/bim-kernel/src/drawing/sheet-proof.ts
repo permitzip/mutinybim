@@ -49,7 +49,6 @@
  * Pure: it builds scenes and reads the model, and changes nothing.
  */
 import { drawTag, tagHasLeader } from "../annotation/annotations";
-import { textWidth } from "../annotation/text-layout";
 import { sheetDrawingBounds, sidePast, type SheetSide } from "../layout/sheet-layout";
 import { boxToPaper, type TextBlock } from "../annotation/text-note";
 import type { Rect } from "../crop";
