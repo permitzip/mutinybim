@@ -10,6 +10,7 @@ import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { builtinPartType, withUpgradePolicy, type LinkedSurfaceSource, type ModelState } from "@permitzip/bim-kernel";
 import { LINT_RULE_POINT, LintEngine, linkedIndexesFromSources, readLintConfig, type RuleDef } from "@permitzip/bim-lint";
 import { PACK_CONTRACT_VERSION, PackSet, contribute, definePack, withPackSet } from "@permitzip/bim-pack";
+import { LAYER_THICKNESS_RULE } from "@permitzip/bim-pack-architecture";
 import { checks, defineScript, runScript, sliceModel } from "@permitzip/bim-script";
 import { Model } from "../../bim-lint/__tests__/fixtures";
 import { evaluateClashReport, type ClashType } from "../src/kit-checks";
@@ -129,10 +130,12 @@ describe("a rule asked for by name that can't run", () => {
     expect(compared(["placement"]).changes).toMatchObject({ introduced: 0, resolved: 0 });
   });
 
-  it("lists a proximity review named without its type", () => {
-    const only = ["duplicate-run"];
-    expect(evaluateClashReport(bare().head, { onlyRules: only, types: ["hard"] }).not_run).toEqual([{ rule: only[0], title: expect.any(String), reason: "The types asked for (hard) leave it out" }]);
-    expect(evaluateClashReport(bare().head, { onlyRules: only }).not_run).toBeUndefined();
+  it.each(["duplicate-run", LAYER_THICKNESS_RULE])("lists a review that runs only on request, named without its type (%s)", (rule) => {
+    expect(evaluateClashReport(bare().head, { onlyRules: [rule], types: ["hard"] }).not_run).toEqual([{ rule, title: expect.any(String), reason: "The types asked for (hard) leave it out" }]);
+  });
+
+  it("runs a proximity review named alone", () => {
+    expect(evaluateClashReport(bare().head, { onlyRules: ["duplicate-run"] }).not_run).toBeUndefined();
   });
 
   it("files what a rule skipped under that rule's own type, or under none", () => {
