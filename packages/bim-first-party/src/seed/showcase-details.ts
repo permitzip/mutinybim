@@ -21,6 +21,7 @@ import { dischargeProjection } from "@permitzip/bim-pack-plumbing";
 import { measure, measureIn } from "@permitzip/bim-units";
 
 import { SERVICE_COORDINATION_WATER } from "./showcase-service-coordination";
+import { SERVICE_NETWORKS_WATER, SERVICE_NETWORKS_DRAINS } from "./showcase-service-networks";
 
 const IN = 25.4;
 const pt = (xIn: number, yIn: number): Vec2 => ({
@@ -746,8 +747,8 @@ export function appendShowcasePlumbingDetails(model: ModelState): ModelState {
           block: {
             template: "Legend",
             title: "PLUMBING LEGEND",
-            // The S-627 test bays are outside the building, as on its plumbing riser.
-            table: { kind: "legend", discipline: "plumbing", excludeSystemIds: [...SERVICE_COORDINATION_WATER] },
+            // Keep the same S-627 and S-649/650 test systems off the legend as the building risers.
+            table: { kind: "legend", discipline: "plumbing", excludeSystemIds: [...SERVICE_COORDINATION_WATER, ...SERVICE_NETWORKS_WATER, ...SERVICE_NETWORKS_DRAINS] },
           },
         },
       ]
