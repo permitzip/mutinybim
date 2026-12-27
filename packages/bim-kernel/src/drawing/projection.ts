@@ -636,27 +636,30 @@ export class FaceIndex<F extends IndexedFace = Face> {
    * face hides, its twin in front hides too: one lookup then reads one face of
    * each stack, not all of them.
    */
-  private fronts(): F[] {
+  private fronts(): readonly F[] {
+    this.behind = new Map();
     const stacks = new Map<string, F[]>();
-    for (const f of this.faces) {
+    for (const f of sharedBoxes(this.faces)) {
       let key = "";
-      for (const q of f.poly) key += `${Math.round(q.u * OUTLINE_STEPS)},${Math.round(q.v * OUTLINE_STEPS)};`;
+      for (const q of f.poly) key += `${outlineStep(q.u)},${outlineStep(q.v)};`;
       const stack = stacks.get(key);
       if (stack) stack.push(f);
       else stacks.set(key, [f]);
     }
-    this.behind = new Map();
-    const out: F[] = [];
+    const covered = new Set<F>();
     for (const stack of stacks.values()) {
-      if (stack.length > 1) stack.sort((x, y) => nearSum(y) - nearSum(x));
+      if (stack.length === 1) continue;
+      stack.sort((x, y) => nearSum(y) - nearSum(x));
       let front: F | null = null;
       for (const f of stack) {
-        if (front && inFront(front, f)) this.behind.set(front, f);
-        else out.push(f);
+        if (front && inFront(front, f)) {
+          this.behind.set(front, f);
+          covered.add(f);
+        }
         front = f;
       }
     }
-    return out;
+    return covered.size > 0 ? this.faces.filter((f) => !covered.has(f)) : this.faces;
   }
 
   private build(): Float64Array {
@@ -797,7 +800,23 @@ export class FaceIndex<F extends IndexedFace = Face> {
 }
 
 /** Outlines are compared to a millionth of a millimetre: turning a model leaves less noise than that. */
-const OUTLINE_STEPS = 1e6;
+const outlineStep = (mm: number): number => Math.round(mm * 1e6);
+
+/**
+ * The faces whose box may be another's too: every face of a stack, and a few by chance. Most views stack nothing, so
+ * this counts numbers and leaves writing outlines out to the faces it can't tell apart.
+ */
+function sharedBoxes<F extends IndexedFace>(faces: readonly F[]): F[] {
+  const size = 2 ** Math.ceil(Math.log2(faces.length * 4 + 1));
+  const seen = new Uint8Array(size);
+  const slots = Uint32Array.from(faces, (f) => {
+    let hash = 0;
+    for (const edge of [f.minU, f.minV, f.maxU, f.maxV]) hash = Math.imul(hash ^ outlineStep(edge) ^ Math.floor(outlineStep(edge) / 2 ** 32), 0x9e3779b1);
+    return (hash ^ (hash >>> 15)) & (size - 1);
+  });
+  for (const slot of slots) seen[slot] = Math.min(2, (seen[slot] as number) + 1);
+  return faces.filter((_, i) => seen[slots[i] as number] === 2);
+}
 
 const nearAtCorner = (f: IndexedFace, q: IndexedFace["poly"][number]) => f.a * q.u + f.b * q.v + f.c;
 const nearSum = (f: IndexedFace) => f.poly.reduce((sum, q) => sum + nearAtCorner(f, q), 0) / f.poly.length;
