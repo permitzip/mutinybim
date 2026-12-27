@@ -41,7 +41,12 @@ const typeOf = (familyName: string, typeName: string, category: PartTypeDefiniti
 
 const el = (e: Record<string, unknown>) => ({ version: 0, authoredRev: {}, ...e }) as unknown as BimElement;
 const part = (id: string, typeId: string, at: { x: number; y: number }, extra: Record<string, unknown> = {}) =>
-  el({ id, kind: "part", typeId, levelId: "L1", position: at, offsetMm: 0, rotationDeg: 0, mark: id.toUpperCase(), values: {}, ...extra });
+  el({
+    id, kind: "part", typeId, levelId: "L1", position: at, offsetMm: 0, rotationDeg: 0, mark: id.toUpperCase(), values: {},
+    // Plans draw by the partition's level name. The checklist filters by levelId.
+    partition: { level: extra.levelId === "L2" ? "Level 2" : "Level 1", zone: "Z1", discipline: "mechanical" },
+    ...extra,
+  });
 const square = (x0: number, y0: number, size: number) => [{ x: x0, y: y0 }, { x: x0 + size, y: y0 }, { x: x0 + size, y: y0 + size }, { x: x0, y: y0 + size }];
 const plan = (id: string, level: string, discipline: string) =>
   el({ id, kind: "view", name: id, viewType: "floor_plan", cropMin: { x: 0, y: 0 }, cropMax: { x: 20_000, y: 20_000 }, props: { level, discipline } });
@@ -63,7 +68,8 @@ function model(extra: BimElement[] = []): Record<string, BimElement> {
     part("ahu-1", "t.ahu", { x: 1000, y: 1000 }),
     // Not placed yet.
     part("fd-9", "t.fd", { x: 0, y: 0 }, { planned: { by: "test" } }),
-    plan("v-a101", "Level 1", "architectural"),
+    // The architectural sheet carries a shared plan that also shows mechanical work.
+    plan("v-a101", "Level 1", "general"),
     plan("v-m101", "Level 1", "mechanical"),
     sheet("sh-a101", "A-101", ["v-a101"], "architectural"),
     sheet("sh-m101", "M-101", ["v-m101"], "mechanical"),
@@ -128,7 +134,7 @@ describe("checklist read (#2286)", () => {
   });
 
   it("names an element on no level when the filter names levels, and lists it when it doesn't", () => {
-    const lost = model([part("fd-x", "t.fd", { x: 2500, y: 2500 }, { levelId: "gone" })]);
+    const lost = model([part("fd-x", "t.fd", { x: 2500, y: 2500 }, { levelId: "gone", partition: undefined })]);
     const byLevel = checklist(lost, DAMPERS);
     expect(byLevel.elements.map((e) => e.elementId)).not.toContain("fd-x");
     expect(byLevel.problems).toEqual([{ elementId: "fd-x", message: "FD-X: it is on no level, so the level filter can't take or leave it" }]);
@@ -162,7 +168,14 @@ describe("checklist read (#2286)", () => {
   });
 
   it("locates an element only by plan, linked detail or the sheet itself", () => {
-    const els = model();
+    // An unpartitioned part draws on the default floor (L1) and takes its ranking
+    // discipline from the caller. Give that legacy floor its actual name here.
+    const els = model([
+      el({ id: "L1", kind: "level", name: "L1", elevationMm: 0 }),
+      part("fd-1", "t.fd", { x: 2000, y: 2000 }, { partition: undefined }),
+      plan("v-a101", "L1", "architectural"),
+      plan("v-m101", "L1", "mechanical"),
+    ]);
     expect(shownOnSheets(els, els["fd-1"]!).map((s) => s.number)).toEqual(["A-101", "M-101"]);
     expect(shownOnSheets(els, els["fd-1"]!, "mechanical").map((s) => s.number)).toEqual(["M-101", "A-101"]);
     expect(shownOnSheets(els, els["fd-3"]!)).toEqual([]);
@@ -205,6 +218,7 @@ describe("checklist schedule (#2286)", () => {
     expect(grid.elementIds).toEqual(list.elements.map((e) => e.elementId));
     expect(grid.elementIds.indexOf("z")).toBeLessThan(grid.elementIds.indexOf("a"));
     expect(list.elements.find((e) => e.elementId === "fd-1")?.sheet).toBeNull();
+    expect(list.elements.find((e) => e.elementId === "fd-2")?.sheet?.number).toBe("M-101");
     const sheets = grid.values.get("sheet");
     expect(sheets?.type === "text" && sheets.values[grid.elementIds.indexOf("fd-1")]).toBe(CHECKLIST_NO_SHEET);
   });
