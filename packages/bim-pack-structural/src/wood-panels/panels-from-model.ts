@@ -8,7 +8,7 @@ import { roofFramingOf } from "../wood-roof/roof-framing-from-model";
 import { isRoofFraming } from "../wood-roof/roof-framing-settings";
 import { planeZ, type RoofRole } from "../wood-roof/roof-framing-members";
 import { cutPanels, layPanels, type CutPiece, type CutSheet, type FaceSupport, type LaidPanel, type PanelFace, type PanelLayout } from "./panel-layout";
-import { isWoodPanels, readWoodPanelsSettings, woodPanelSets, type PanelApplication, type WoodPanelsSettings } from "./panel-settings";
+import { panelStockKey, isWoodPanels, readWoodPanelsSettings, woodPanelSets, type PanelApplication, type WoodPanelsSettings } from "./panel-settings";
 
 /**
  * Panels on the framing as it is now. A wall's face is what its plates and
@@ -279,8 +279,7 @@ function compute(elements: Elements, el: BimElement, units: UnitSystem): WoodPan
   // Panels alike are bought and cut together, whichever application they are for.
   const pools = new Map<string, { panel: PanelApplication["panel"]; kerfIn: number; faces: PanelledFace[] }>();
   for (const f of faces) {
-    const { source: _source, ...alike } = f.application.panel;
-    const k = JSON.stringify([alike, f.application.kerfIn, f.application.spare?.percent ?? 0]);
+    const k = JSON.stringify([panelStockKey(f.application.panel), f.application.kerfIn, f.application.spare?.percent ?? 0]);
     const pool = pools.get(k) ?? { panel: f.application.panel, kerfIn: f.application.kerfIn, faces: [] };
     pool.faces.push(f); pools.set(k, pool);
   }
