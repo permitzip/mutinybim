@@ -83,6 +83,12 @@ describe("asset register in the kit (#2263)", () => {
     });
   });
 
+  it("checks the warranty options before reading a type or applying other changes", async () => {
+    const typo = { warrantyYears: 2, expectedLifeYear: 15 };
+    await expect(run((ctx) => { parts.setAssetCare(ctx, "missing", typo); }))
+      .rejects.toThrow(/parts\.setAssetCare option "expectedLifeYear" .*did you mean "expectedLifeYears"/);
+  });
+
   it("refuses bad input in words", async () => {
     await expect(run((ctx) => { place(ctx); parts.setAssetCare(ctx, "t.pump", { warrantyStart: "soon" }); })).rejects.toThrow(/parts\.setAssetCare: Pump Inline: "soon" isn't a date written YYYY-MM-DD/);
     await expect(run((ctx) => { place(ctx); parts.setWarrantyStart(ctx, "P-1", "2027-01-01"); })).rejects.toThrow(/keeps one warranty start for every unit/);

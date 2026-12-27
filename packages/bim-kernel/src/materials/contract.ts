@@ -158,12 +158,20 @@ export interface MaterialTextureMaps {
   readonly rotationDeg?: number;
   /** Normal-map strength multiplier in [0, 4] (default 1). */
   readonly normalScale?: number;
+  /**
+   * `true`: the maps are a scan of the finish, not artwork. Only a Realistic view shows them, moved so their average
+   * is the material's own `color` and `roughness`, so one scan can serve several colors. Other views, and computers
+   * without room for them, keep `pattern`.
+   */
+  readonly scan?: true;
   /** What is painted on it (`painting.ts`), over its color. Used in place of the maps and pattern it covers. */
   readonly paint?: MaterialPaint;
   /** How `paint` is laid: `repeat` at its real tile size (the default), or `once`, fitted to each side it is on. */
   readonly fit?: PaintFit;
   /** The sides `paint` is on, in the object's own frame, with `fit: "once"`. Absent: all of them. */
   readonly faces?: readonly ClearanceFace[];
+  /** The surface isn't there where the `color` painting covers less than this much of it, 0 to 1: hair, leaves, netting. */
+  readonly cutout?: number;
 }
 
 export const MATERIAL_CUT_HATCHES = ["solid", "diagonal", "cross", "none"] as const;
@@ -348,6 +356,9 @@ export function materialRowProblems(items: readonly MaterialDef[]): string[] {
         if (uri !== undefined && (typeof uri !== "string" || !SAFE_TEXTURE_URI_RE.test(uri))) {
           out.push(`material ${item.id} textures.${slot} must be an https://, relative /..., or base64 data:image URI`);
         }
+      }
+      if (item.textures.scan !== undefined && (item.textures.scan !== true || item.textures.albedo === undefined)) {
+        out.push(`material ${item.id} textures.scan must be true, with an albedo map`);
       }
       if (item.textures.paint !== undefined) {
         const read = materialPaintSchema.safeParse(item.textures.paint);

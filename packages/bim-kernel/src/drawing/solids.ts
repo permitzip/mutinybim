@@ -1,4 +1,5 @@
 import type { DetailLevel, ViewCategory } from "../documents";
+import { gridCurveExtremes, gridCurveOf } from "../datums/grid-curve";
 import { statedBeamDimensions } from "../elements/read";
 import { rectangularBeamPrism, rolledBeamMesh } from "../elements/beam-prism";
 import { perp, sub, tiltedZ, unit, type Tilt } from "../geometry";
@@ -7,11 +8,11 @@ import { sampleSweptDiskCenterline, tessellateSweptDisk } from "../math/swept-di
 import type { KindSolidContext, KindSolidShape } from "../registry/kind-row-faces";
 import type { PhaseStanding } from "../organization/standing";
 import { activeClassRegistry } from "../registry";
-import { classSolidsOf, hasClassSolids, type ClassSolidPart, type ClassSolidPurpose } from "../kinds/class-solids-point";
+import { classSolidsFace, classSolidsOf, hasClassSolids, type ClassSolidPart, type ClassSolidPurpose } from "../kinds/class-solids-point";
 import { localBounds, partToWorld, resolveGeometry, type Vec3 } from "../parts";
 import { lyingConvexPieces, lyingIsConvex, lyingMesh } from "../part-lying";
 import { placedGeometry, placedIntakePrimitives } from "../part-placed";
-import { mountedPositions } from "../part-mount";
+import { mountBox, mountedPositions } from "../part-mount";
 import { isFaceConnection } from "../routing/topology";
 import { flexRings } from "../routing/flex-path";
 import { faceOpeningMesh } from "../routing/fittings/face-openings";
@@ -22,7 +23,7 @@ import { elementDrawsJoints, elementViewCategory } from "../categories/element";
 import { sizeHeight, sizeWidth } from "../routing/rules";
 import type { RunPoint, RunSize } from "../routing/types";
 import type { BimElement, ModelState, Vec2 } from "../types";
-import { partMesh, partModelReady, singleDrawingPrism } from "../part-model/engine";
+import { partMesh, partModelReady, partRoughSize, singleDrawingPrism } from "../part-model/engine";
 import { fileShapesLoaded } from "../part-model/bodies";
 import { meshEdges, type WorldMesh } from "./mesh-projection";
 import { areaConvexPieces, isConvexRing } from "../placement/area-pieces";
@@ -143,6 +144,41 @@ export function hull2(points: readonly Vec2[]): Vec2[] {
 }
 
 
+/** Allow for rounding in the mesh engine and its stored coordinates. */
+const ROUGH_HEIGHT_MM = 0.05;
+
+/** Where a modeled part stands (absolute mm), as far as it can be told without its solid. */
+export interface RoughHeights {
+  /** All of it is between these. */
+  readonly bottomMm: number;
+  readonly topMm: number;
+  /** Its top is no lower than `topOverMm`, and its bottom no higher than `bottomUnderMm`. */
+  readonly topOverMm: number;
+  readonly bottomUnderMm: number;
+}
+
+/**
+ * A modeled part's rough heights, read without building its solid. Null when only the solid can say: any other element,
+ * or a part drawn with more than its model (a curb, a hood, a class's own body).
+ */
+export function roughPartHeights(model: ModelState, el: BimElement): RoughHeights | null {
+  if (el.kind !== "part" || el.planned !== undefined || el.curbMm || el.intakes) return null;
+  const type = model.elements[el.typeId];
+  if (type?.kind !== "part_type") return null;
+  if (model.modelId && model.modelId !== modelInForce()) return withModelInForce(model.modelId, () => roughPartHeights(model, el));
+  if (hasClassSolids() && classSolidsFace(el, model.elements, activeClassRegistry())) return null;
+  const size = partRoughSize(type.definition, el.values);
+  if (!size) return null;
+  const box = mountBox(el.mount, size.outer);
+  const z = levelElevation(model, el.levelId) + el.offsetMm;
+  // Its own point too: a part whose voids leave nothing of it is read as standing there.
+  const bottomMm = z + Math.min(0, box.min[2]) - ROUGH_HEIGHT_MM;
+  const topMm = z + Math.max(0, box.max[2]) + ROUGH_HEIGHT_MM;
+  // What is sure is told along the part's own height, so it says nothing of one stood on its side.
+  if (el.mount || !size.sure) return { bottomMm, topMm, topOverMm: bottomMm, bottomUnderMm: topMm };
+  return { bottomMm, topMm, topOverMm: z + size.sure.topOver - ROUGH_HEIGHT_MM, bottomUnderMm: z + size.sure.bottomUnder + ROUGH_HEIGHT_MM };
+}
+
 /**
  * The element as a solid, or null when it has no body (annotations,
  * documents, systems). `floorMm` places legacy elements that carry no level
@@ -156,10 +192,11 @@ export function elementSolid(model: ModelState, el: BimElement, floorMm: number,
   const ctx: KindSolidContext = { elements: model.elements, floorMm, ...(standing ? { standing } : {}), ...(detail ? { detail } : {}) };
   const byClass = hasClassSolids() ? classSolidsOf(el, ctx, activeClassRegistry(), purpose) : null;
   if (byClass) return solidOfParts(el.id, byClass);
-  const face = kindRowOf(el.kind)?.solid;
-  if (face) {
-    const shape = face(el, ctx);
-    return shape ? solidOfShape(el.id, shape) : null;
+  const row = kindRowOf(el.kind);
+  if (row?.solid) {
+    const shape = row.solid(el, ctx);
+    const solid = shape ? solidOfShape(el.id, shape) : null;
+    return row.surfaceQuery && solid?.mesh ? { ...solid, mesh: { ...solid.mesh, surface: true } } : solid;
   }
   switch (el.kind) {
     case "run_segment": {
@@ -284,7 +321,7 @@ export function elementSolid(model: ModelState, el: BimElement, floorMm: number,
           if (shape?.exact) {
             const positions: Float64Array = new Float64Array(shape.positions.length);
             for (let i = 0; i + 2 < positions.length; i += 3) {
-              const q = at([shape.positions[i]!, shape.positions[i + 1]!, shape.positions[i + 2]!]);
+              const q = at([coordinate(shape.positions, i), coordinate(shape.positions, i + 1), coordinate(shape.positions, i + 2)]);
               positions.set([q.x, q.y, q.z], i);
             }
             mesh = { positions, indices: shape.indices };
@@ -636,6 +673,7 @@ const KERNEL_BODY_KINDS: ReadonlySet<string> = new Set(["run_segment", "run_fitt
 
 /** The points an element was placed by. How far it reaches from them is `reachesPlanBox` (plan-bounds.ts). */
 export function planPointsOf(el: BimElement): Vec2[] {
+  if (el.kind === "grid") return gridCurveExtremes(gridCurveOf(el));
   if ("start" in el && "end" in el) return [el.start, el.end];
   if (el.kind === "run_fitting") return [el.position, ...el.ports.map((p) => p.position)];
   if ("position" in el) return [el.position];
@@ -647,6 +685,13 @@ export function planPointsOf(el: BimElement): Vec2[] {
   return anchor ? [anchor] : [];
 }
 
+/** One number of a mesh's position list, at a place the caller's loop has already bounded. */
+function coordinate(positions: ArrayLike<number>, at: number): number {
+  const value = positions[at];
+  if (value === undefined) throw new RangeError(`The mesh has no coordinate at ${at}.`);
+  return value;
+}
+
 /** Eight corners of a mesh's axis-aligned world box for 2D and 3D views. */
 export function meshAabbCorners(positions: ArrayLike<number>): RunPoint[] {
   let minX = Infinity;
@@ -656,15 +701,15 @@ export function meshAabbCorners(positions: ArrayLike<number>): RunPoint[] {
   let maxY = -Infinity;
   let maxZ = -Infinity;
   for (let i = 0; i + 2 < positions.length; i += 3) {
-    const x = positions[i]!;
-    const y = positions[i + 1]!;
-    const z = positions[i + 2]!;
-    if (x < minX) minX = x;
-    if (y < minY) minY = y;
-    if (z < minZ) minZ = z;
-    if (x > maxX) maxX = x;
-    if (y > maxY) maxY = y;
-    if (z > maxZ) maxZ = z;
+    const x = positions[i];
+    const y = positions[i + 1];
+    const z = positions[i + 2];
+    if (x !== undefined && x < minX) minX = x;
+    if (y !== undefined && y < minY) minY = y;
+    if (z !== undefined && z < minZ) minZ = z;
+    if (x !== undefined && x > maxX) maxX = x;
+    if (y !== undefined && y > maxY) maxY = y;
+    if (z !== undefined && z > maxZ) maxZ = z;
   }
   if (!Number.isFinite(minX)) return [];
   const out: RunPoint[] = [];

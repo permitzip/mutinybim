@@ -2,7 +2,7 @@ export * from "./types";
 export * from "./store";
 export * from "./geometry";
 export * from "./display-units";
-export { lengthLabelText, type LengthLabel } from "./length-label";
+export { lengthLabelSchema, lengthLabelText, type LengthLabel } from "./length-label";
 export * from "./model";
 export { modelEnvelopeSchema, readModelSnapshot } from "./model-snapshot";
 export type { StoryRead } from "./story-reads";
@@ -60,6 +60,7 @@ export * from "./warm";
 export * from "./reference";
 export * from "./reference-display";
 export * from "./drawing/sheet";
+export { rectangleLinework, type LineworkRectangle, type FlatLineworkSegment } from "./drawing/rectangle-linework";
 export * from "./drawing/svg";
 export * from "./documents";
 export * from "./section-cut";
@@ -82,8 +83,9 @@ export { hasPartPlanSymbol } from "./drawing/part-outline";
 export { reachesPlanBox, type PlanBox } from "./drawing/plan-bounds";
 export { liftTextOverColour, overlayLabelWriter } from "./drawing/text-over-colour";
 export * from "./drawing/sheet-proof";
+export * from "./drawing/printed-items";
 export * from "./drawing/print-hash";
-export { STANDARD_SHEET_CAP_RATIO, usesCourier } from "./drawing/printed-text";
+export { STANDARD_SHEET_CAP_RATIO, sheetTextFamily, usesCourier } from "./drawing/printed-text";
 export * from "./drawing/title-block-definition";
 export * from "./drawing/inline-picture";
 export * from "./drawing/title-block";
@@ -151,7 +153,7 @@ export * from "./routing/route-angles";
 export * from "./routing/pipe/turn-angles";
 export * from "./routing/fitting-follow";
 export * from "./routing/pipe/specs";
-export { inchesOfDn, nominalDn, nominalDnText } from "./routing/pipe/nominal-size";
+export { inchesOfDn, nominalDn, nominalDnText, nominalPipeInches } from "./routing/pipe/nominal-size";
 export { BUILTIN_PIPE_MATERIAL_CODES, pipeMaterialOf, pipeMaterialShortCode } from "./routing/pipe/material-rows";
 export * from "./routing/pipe/design";
 export * from "./routing/pipe/sizing-core";
@@ -174,6 +176,7 @@ export * from "./annotation/auto-tag";
 export * from "./annotation/auto-dimension";
 export * from "./annotation/elbow-leader";
 export * from "./annotation/elbow-layout";
+export * from "./annotation/perpendicular-tag";
 export * from "./organization/typicals-totals";
 export * from "./organization/typical-copies";
 export * from "./annotation/tag-types";
@@ -192,7 +195,7 @@ export * from "./schema-version";
 export * from "./annotation/detail-snaps";
 export * from "./drawing/detail-check";
 export * from "./drawing/detail-staleness";
-export { NOTE_FONT_FACES, NOTE_FONT_FILES } from "./annotation/font-metrics.generated";
+export { NOTE_FONT_CODEPOINTS, NOTE_FONT_FACES, NOTE_FONT_FILES } from "./annotation/font-metrics.generated";
 export * from "./organization/model";
 export { phaseStandingOf, type PhaseStanding, type Standing } from "./organization/standing";
 export { explicitGroupMemberIds } from "./organization/members";
@@ -329,6 +332,7 @@ export * from "./spaces/boundaries/point";
 export * from "./spaces/nesting";
 export * from "./spaces/separators";
 export * from "./spaces/boundary-facts";
+export * from "./spaces/similar-spaces";
 export * from "./export/ifc-relation-point";
 export * from "./connections/connector-faces";
 export * from "./catalog/connection-field-point";
@@ -348,6 +352,7 @@ export * from "./datums/rows";
 export { REFERENCE_PLANE_KIND, isReferencePlane, referencePlaneLabel, type ReferencePlane as DatumReferencePlane } from "./datums/reference-plane";
 export * from "./datums/grid-labels";
 export * from "./datums/layout-points";
+export * from "./datums/grid-curve";
 export { createCommandSchemas, CREATE_COMMAND_TYPES, isCreateCommand, type CreateCommand } from "./elements/create";
 export { wallEndAttachmentContact, lineJoinsOf, lineMeetingsOf, type EndMeeting, type FaceMeeting, joinsChangeNothing, joinLinesNear, JOIN_TOLERANCE_MM, type LineJoins, type WallEndAttachmentContact } from "./joins/solve";
 export { WALL_JOIN_ROW, JOIN_PRIORITY_KEY } from "./joins/rows";
@@ -399,6 +404,11 @@ export * from "./annotation/markup-owners";
 export * from "./annotation/markup-commands";
 // Station-elevation profile views (`views:profile`), graphic scale bars, and survey/plan annotation primitives.
 export * from "./drawing/profile-view";
+export {
+  type CorridorMeshInput, type CorridorSectionSegment, type CorridorCrossSectionStrip,
+  type DevelopedElevationEnvelope, type ChainageFilterableElement, sliceCorridorCrossSections,
+  projectDevelopedElevation, buildAlignmentProfileBands, filterElementsByChainage,
+} from "./drawing/corridor-sections";
 export * from "./drawing/scale-bar";
 export * from "./annotation/survey-primitives";
 // Async analysis-run metadata, deterministic fingerprinting, and O(touched) staleness (#306).
@@ -419,6 +429,21 @@ export {
   type SweptDiskTessellationOptions, sweptDiskArcs, sweptDiskBends, sampleSweptDiskCenterline,
   sweptDiskPathLengthMm, sweptDiskBoundsMm, tessellateSweptDisk,
 } from "./math/swept-disk";
+// Generic 3D infrastructure alignment geometry (clothoids, vertical curves, cant, linear placements).
+export {
+  type Vec3Mm, type HorizontalCurveKind, type HorizontalAlignmentSegment, type VerticalCurveKind,
+  type VerticalAlignmentSegment, type CantCurveKind, type CantAlignmentSegment, type StationEquation,
+  type Alignment3dSpec, type CantReferenceMode, type LinearPlacement, type EvaluatedHorizontal2d,
+  type EvaluatedVertical, type EvaluatedCant, type AlignmentFrame3d, evaluateHorizontalSegment,
+  alignment3dLengthMm, evaluateHorizontal2d, evaluateVertical, evaluateCant, stationAtDistanceMm,
+  evaluateAlignmentFrame, alignmentSampleDistances, sampleAlignment3d,
+} from "./math/alignment-3d";
+// Multi-loop variable-section loft & alignment sweep solids (hollow box girders, decks, parapets).
+export {
+  type SectionFrame3d, type SectionedStation, type SectionedSolidMesh, type AlignmentProfileStation,
+  correspondingSectionProfiles, interpolateSectionProfile, triangulateProfileLoops, closedTriangleMeshVolumeM3,
+  computeTriangleMeshVolumeM3, signedTriangleMeshVolumeM3, tessellateSectionedSolid, sweepSectionAlongAlignment,
+} from "./math/sectioned-solid";
 export * from "./drawing/reviewed-title-block";
 export * from "./drawing/audience-issue";
 export * from "./drawing/external-plot";

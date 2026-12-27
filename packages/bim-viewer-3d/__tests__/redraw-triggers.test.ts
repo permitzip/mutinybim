@@ -79,6 +79,11 @@ test("changes nobody touched the page for are drawn in the next frame", () => {
   // Reading does not wake it.
   view.getMode();
   view.hasReference("ref");
+  // Audio placement and every incoming pose used to wake a whole building,
+  // even for an editor that has not joined Walk.
+  Object.assign(view, { gameWalk: { pose: () => null } });
+  view.hearWalker("peer");
+  view.updateWalker("peer", { id: "b", name: "Bea", pose: { x: 0, y: 0, z: 8, yaw: 0, pitch: 0, eyeHeight: 1.65 } });
   expect(frame()).toBe(0);
 });
 
@@ -115,7 +120,8 @@ test("a walker's flashlight is in the reflections as well as the frame, so the n
   const pass = () => { lights.push(scene.children.filter((o) => o instanceof THREE.SpotLight && o.visible).length); };
   Object.assign(view, {
     scene, camera: () => camera, gameWalkOn: true, walkUse: undefined,
-    company: { step: noop }, gameWalk: { step: noop, pose: noop }, walkEffects: { reading: false }, walkPlay: { step: noop }, avatars: { step: noop, group: {} }, marks: { step: noop, group: {} },
+    company: { step: noop }, gameWalk: { step: noop, pose: noop }, walkEffects: { reading: false }, walkPlay: { step: noop, riding: () => null }, avatars: { step: noop, group: {} }, marks: { step: noop, group: {} },
+    behind: { step: noop, place: noop, restore: noop, shown: () => false, eyesOf: (from: THREE.Camera) => from },
     walkLighting: { step: noop, show: (on: boolean, from?: THREE.Camera) => flashlight.show(on, from) },
     planarReflectionController: { activePlaneCount: () => 1, render: pass }, renderer: { render: pass, info: { reset: noop } },
   });
