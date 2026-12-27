@@ -128,9 +128,10 @@ export class WaitingDraws {
     }
     const { order } = this;
     for (let next = order.at(-1); next && more(); next = order.at(-1)) {
-      order.pop();
-      // Some were needed sooner.
+      // A failed draw must still be queued when the next frame or export retries
+      // without moving the camera. Some draws were already needed sooner.
       if (this.all.has(next)) next.arrive();
+      order.pop();
     }
   }
 }

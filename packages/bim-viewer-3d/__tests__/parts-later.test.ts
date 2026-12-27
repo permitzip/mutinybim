@@ -160,6 +160,17 @@ it("has an edit at once, and what still waits goes on waiting", () => {
   expect(waiting()).toHaveLength(0);
 });
 
+it("retries an interrupted draw at the same camera position before exporting", async () => {
+  page.viewer.setAuthored(building());
+  const [pending] = waiting();
+  if (!pending) throw new Error("Expected deferred geometry");
+  jest.spyOn(pending, "arrive").mockImplementationOnce(() => { throw new Error("Interrupted draw"); });
+  expect(() => inside.makeDraws()).toThrow("Interrupted draw");
+  expect(waiting()).toContain(pending);
+  expect(await inside.withFlythroughHost(() => Promise.resolve(waiting().length))).toBe(0);
+  expect(inside.nativeRoot.children).toEqual(inside.nativeEntries.map(({ object }) => object));
+});
+
 it("shows what came a few times a second, not each by itself", () => {
   page.viewer.setAuthored(building());
   const before = waiting().length;

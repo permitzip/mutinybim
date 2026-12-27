@@ -348,6 +348,8 @@ function planTextTexture(text: string, color: string): { texture: THREE.CanvasTe
 interface NativeEntry {
   /** A `StandIn` until it is made. */
   object: THREE.Object3D;
+  /** A deferred draw replaces its own child in place, without a scan of the building. */
+  slot?: number;
   solids: readonly Solid[];
   elementId: ElementId;
   /** One mesh for many elements (walls per level): `elementId` is only its first; picks read the triangle's owner. */
@@ -3347,8 +3349,10 @@ export class ModelViewer3D {
     this.piecesByElement.clear();
     for (const entry of entries) {
       this.nativeRoot.add(entry.object);
-      if (entry.object instanceof StandIn) this.waiting.add(entry.object, entry.solids);
-      else this.listDraw(entry);
+      if (entry.object instanceof StandIn) {
+        entry.slot = this.nativeRoot.children.length - 1;
+        this.waiting.add(entry.object, entry.solids);
+      } else this.listDraw(entry);
     }
   }
 
@@ -3401,9 +3405,9 @@ export class ModelViewer3D {
     const { object } = Object.assign(entry, draw.make());
     this.waiting.arrived(standIn);
     const { children } = this.nativeRoot;
-    const at = children.indexOf(standIn);
+    const at = entry.slot;
     // One that has gone meanwhile leaves nothing to stand for.
-    if (at < 0) return object;
+    if (at === undefined || children[at] !== standIn) return object;
     children[at] = object;
     object.parent = this.nativeRoot;
     standIn.parent = null;
