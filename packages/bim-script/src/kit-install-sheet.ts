@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-import { documentIndex } from "@permitzip/bim-kernel";
+import { documentIndex, PAPER_SIZES, sheetDrawingArea, type TitleBlockType } from "@permitzip/bim-kernel";
 import {
-  INSTALL_PICTURE_CELL,
+  installPictureGrid,
   INSTALL_SEQUENCE_MAX_STEPS,
   INSTALL_SEQUENCE_SHEET_ID,
   installStepPictures,
@@ -14,7 +14,7 @@ import {
 } from "@permitzip/bim-kernel/calc-sheets";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
-import { onCompleteWorking } from "./working";
+import { onCompleteWorking, withWorkingEdits } from "./working";
 
 /**
  * Install sheets per assembly (#2288). A person (or an assistant) writes the
@@ -79,9 +79,6 @@ export function installSequenceRead(ctx: ScriptContext, spec: InstallSequenceSpe
   return onCompleteWorking(ctx, helper, (model) => installSequenceOf(model, input));
 }
 
-/** Where the pictures sit: three across, to the right of the block, paper mm. */
-const CELLS = { x0: 330, y0: 45, columns: 3 } as const;
-
 /**
  * `documents.installSheet`: one new sheet for the assembly with the live install sequence block and, unless
  * `pictures` is false, one isometric per step. Step N's picture hides what isn't in yet after step N (later steps'
@@ -102,47 +99,51 @@ export function installSheet(ctx: ScriptContext, spec: InstallSheetSpec): Instal
   const read = onCompleteWorking(ctx, helper, (model) => {
     const taken = documentIndex(model).sheets.find((sh) => sh.number.trim().toLowerCase() === number.toLowerCase());
     if (taken) throw new ScriptRunError(`${helper}: sheet ${number} is already in the model (${taken.title}). Choose another number; an existing sheet is never overwritten.`);
-    const plan = pictures ? installStepPictures(model, input, number) : null;
+    const block = spec.titleBlock ?? "arch_d_mutinybim";
+    if (!Object.hasOwn(PAPER_SIZES, block)) throw new ScriptRunError(`${helper}: unknown title block ${block}.`);
+    const area = sheetDrawingArea({ props: { titleBlock: block as TitleBlockType } });
+    const grid = pictures ? installPictureGrid(input.steps.length, area.max) : null;
+    if (pictures && !grid) throw new ScriptRunError(`${helper}: ${block} has too little drawing space for these pictures beside the table. Use a larger sheet or pass pictures: false.`);
+    const plan = grid ? installStepPictures(model, input, number, grid) : null;
     if (pictures && !plan) throw new ScriptRunError(`${helper}: none of ${input.assembly.trim()}'s elements has a body to draw, so no picture can be cropped. Pass pictures: false for the live block alone.`);
     return { sequence: installSequenceOf(model, input), plan };
   });
   const { sequence, plan } = read;
   const assembly = sequence.assembly;
 
-  const sheetId = ctx.id("install-sheet");
-  ctx.edit({
-    type: "create_sheet",
-    sheetId,
-    number,
-    name: spec.name?.trim() ?? `INSTALL SEQUENCE: ${assembly.toUpperCase()}`,
-    ...(spec.titleBlock !== undefined ? { titleBlock: spec.titleBlock } : {}),
-  });
-  const blockId = ctx.id("install-sequence");
-  ctx.edit({
-    type: "add_field_block",
-    itemId: blockId,
-    sheetId,
-    at: { x: 19, y: 30 },
-    textSize: 2.2,
-    block: { template: "Install sequence", title: `INSTALL SEQUENCE: ${assembly.toUpperCase()} (LIVE FROM THE MODEL)`, calc: { template: INSTALL_SEQUENCE_SHEET_ID, options: { ...options } } },
-  });
+  return withWorkingEdits(ctx, helper, () => {
+    const sheetId = ctx.id("install-sheet");
+    ctx.edit({
+      type: "create_sheet",
+      sheetId,
+      number,
+      name: spec.name?.trim() ?? `INSTALL SEQUENCE: ${assembly.toUpperCase()}`,
+      ...(spec.titleBlock !== undefined ? { titleBlock: spec.titleBlock } : {}),
+    });
+    const blockId = ctx.id("install-sequence");
+    ctx.edit({
+      type: "add_field_block",
+      itemId: blockId,
+      sheetId,
+      at: { x: 19, y: 30 },
+      textSize: 2.2,
+      block: { template: "Install sequence", title: `INSTALL SEQUENCE: ${assembly.toUpperCase()} (LIVE FROM THE MODEL)`, calc: { template: INSTALL_SEQUENCE_SHEET_ID, options: { ...options } } },
+    });
 
-  const viewIds: string[] = [];
-  const viewportIds: string[] = [];
-  if (plan) for (const step of plan.steps) {
-    const i = step.number - 1;
-    const viewId = ctx.id(`install-step-${step.number}`);
-    ctx.edit({ type: "create_3d_view", viewId, name: step.name, cropBox: plan.cropBox, lookFrom: "south_west", projection: "orthographic", showCropBox: false });
-    ctx.edit({ type: "set_view_properties", viewId, props: { detailLevel: "fine", scale: plan.scale, ...(step.hidden.length > 0 ? { hiddenElementIds: [...step.hidden] } : {}) } });
-    const viewportId = ctx.id(`vp-install-step-${step.number}`);
-    const col = i % CELLS.columns;
-    const row = Math.floor(i / CELLS.columns);
-    const center = { x: CELLS.x0 + INSTALL_PICTURE_CELL.width * (col + 0.5), y: CELLS.y0 + INSTALL_PICTURE_CELL.height * (row + 0.5) };
-    ctx.edit({ type: "place_viewport", viewportId, sheetId, viewId, center, scale: plan.scale });
-    viewIds.push(viewId);
-    viewportIds.push(viewportId);
-  }
-  return { sheetId, blockId, viewIds, viewportIds, sequence, unassigned: sequence.unassigned, unknown: sequence.unknown.map((u) => u.id) };
+    const viewIds: string[] = [];
+    const viewportIds: string[] = [];
+    if (plan) for (const step of plan.steps) {
+      const viewId = ctx.id(`install-step-${step.number}`);
+      ctx.edit({ type: "create_3d_view", viewId, name: step.name, cropBox: plan.cropBox, lookFrom: "south_west", projection: "orthographic", showCropBox: false });
+      ctx.edit({ type: "set_view_properties", viewId, props: { detailLevel: "fine", scale: plan.scale, ...(step.hidden.length > 0 ? { hiddenElementIds: [...step.hidden] } : {}) } });
+      const viewportId = ctx.id(`vp-install-step-${step.number}`);
+      const { center } = step;
+      ctx.edit({ type: "place_viewport", viewportId, sheetId, viewId, center, scale: plan.scale });
+      viewIds.push(viewId);
+      viewportIds.push(viewportId);
+    }
+    return { sheetId, blockId, viewIds, viewportIds, sequence, unassigned: sequence.unassigned, unknown: sequence.unknown.map((u) => u.id) };
+  });
 }
 
 export type { InstallPartLine, InstallSequence, InstallSequenceInput, InstallStep, InstallStepInput, InstallUnreadable } from "@permitzip/bim-kernel/calc-sheets";

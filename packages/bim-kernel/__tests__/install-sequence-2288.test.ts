@@ -23,8 +23,8 @@ function model(extra: BimElement[] = [], drop: string[] = []): ModelState {
     el({ id: "t.curb", kind: "part_type", definition: { familyName: "Roof curb", typeName: "14 in" } }),
     el({ id: "unit", kind: "part", typeId: "t.unit", mark: "RTU-1" }),
     el({ id: "curb", kind: "part", typeId: "t.curb", mark: "" }),
-    el({ id: "d1", kind: "run_segment", domain: "duct", systemId: "sys", start: { x: 0, y: 0, z: 3000 }, end: { x: 0, y: 0, z: 2000 }, size: { shape: "rect", width: 20 * IN, height: 10 * IN } }),
-    el({ id: "d2", kind: "run_segment", domain: "duct", systemId: "sys", start: { x: 0, y: 0, z: 2000 }, end: { x: 1048, y: 0, z: 2000 }, size: { shape: "rect", width: 20 * IN, height: 10 * IN } }),
+    el({ id: "d1", kind: "run_segment", links: {}, domain: "duct", systemId: "sys", start: { x: 0, y: 0, z: 3000 }, end: { x: 0, y: 0, z: 2000 }, size: { shape: "rect", width: 20 * IN, height: 10 * IN } }),
+    el({ id: "d2", kind: "run_segment", links: {}, domain: "duct", systemId: "sys", start: { x: 0, y: 0, z: 2000 }, end: { x: 1048, y: 0, z: 2000 }, size: { shape: "rect", width: 20 * IN, height: 10 * IN } }),
     el({ id: "f1", kind: "run_fitting", domain: "duct", systemId: "sys", fittingType: "elbow", label: "90° elbow", position: { x: 0, y: 0, z: 2000 }, ports: [{ id: "a", size: { shape: "rect", width: 20 * IN, height: 10 * IN } }] }),
     ...extra,
   ]) if (!drop.includes(e.id)) elements[e.id] = e;
@@ -48,7 +48,7 @@ describe("install sequence (#2288)", () => {
       [["Roof curb — 14 in", "", "1 ea", ["curb"]]],
       [
         ["Rooftop unit — 6 ton", "", "1 ea", ["RTU-1"]],
-        ["Duct", "20\"x10\"", "6'-8.75\" (2 pc)", ["d1", "d2"]],
+        ["Duct", "20\"x10\"", "6'-8 5/8\" (2 pc)", ["d1", "d2"]],
         ["90° elbow", "20\"x10\"", "1 ea", ["f1"]],
       ],
     ]);
@@ -57,9 +57,57 @@ describe("install sequence (#2288)", () => {
     expect(seq.steps[1]!.note).toBe("");
   });
 
+  it("keeps different specifications and reducing branches separate even when their first ports match", () => {
+    const trunk = { shape: "pipe", nominalMm: 2 * IN, material: "copper" };
+    const seg = model().elements.d1;
+    const segments = ["type_l", "type_k"].map((spec) => el({ ...seg, id: spec, domain: "pipe", size: { ...trunk, spec } }));
+    const fittings = [1, 1.5].map((inches) => el({
+      ...model().elements.f1, id: `tee-${inches}`, domain: "pipe", fittingType: "tee", label: "Reducing tee",
+      ports: [{ id: "a", size: trunk }, { id: "b", size: trunk }, { id: "c", size: { ...trunk, nominalMm: inches * IN } }],
+    }));
+    const rows = [...segments, ...fittings];
+    const members = rows.map((e) => e.id);
+    for (const unitSystem of ["metric", "imperial"] as const) {
+      const m = { ...model(rows), settings: { ...DEFAULT_SETTINGS, unitSystem } };
+      const seq = installSequenceOf(m, { assembly: "Branches", members, steps: [{ title: "Install", elements: members }] });
+      const parts = seq.steps[0]!.parts;
+      expect(parts.map((p) => p.count)).toEqual([1, 1, 1, 1]);
+      expect(new Set(parts.map((p) => p.size)).size).toBe(4);
+    }
+  });
+
+  it("does not combine unequal runs just because the display rounds to the same size", () => {
+    const row = el({ ...model().elements.d2, size: { shape: "rect", width: 508.3, height: 254 } });
+    const m = { ...model([row]), settings: { ...DEFAULT_SETTINGS, unitSystem: "metric" as const } };
+    const runs = installSequenceOf(m, GOOD).steps[1]!.parts.filter((p) => p.lengthMm !== undefined);
+    expect(runs.map((p) => [p.size, p.lengthMm])).toEqual([["508x254", 1000], ["508x254", 1048]]);
+  });
+
+  it("reports zero-length members rather than certifying all quantities", () => {
+    const start = { x: 0, y: 0, z: 0 };
+    const seq = installSequenceOf(model([el({ ...model().elements.d1, start, end: start })]), GOOD);
+    expect(seq.complete).toBe(false);
+    expect(seq.unreadable).toMatchObject([{ id: "d1", step: 2 }]);
+  });
+
+  it("follows the measured takeoff rather than counting the collar twice", () => {
+    const start = { x: 500, y: 127, z: 2000 };
+    const size = { shape: "round", diameter: 150 };
+    const branch = el({ ...model().elements.d2, id: "branch", size, start, end: { ...start, y: 1327 }, links: { start: { elementId: "tap", port: "side" } } });
+    const system = el({ kind: "mep_system", domain: "duct", id: "sys", systemKind: "supply_air" });
+    const input = { assembly: "Branch", members: ["branch"], steps: [{ title: "Branch", elements: ["branch"] }] };
+    for (const tapDepthMm of [50, 100]) {
+      const tap = el({ ...model().elements.f1, id: "tap", fittingType: "tap", tapDepthMm, position: start, host: { segmentId: "d2", s: 500, side: 1 },
+        ports: [{ id: "side", position: start, direction: { x: 0, y: 1, z: 0 }, size }] });
+      const m = model([system, branch, tap]);
+      expect(installSequenceOf(m, input).steps[0]!.parts[0]!.lengthMm).toBe(1200 - tapDepthMm);
+      expect(installSequenceSheetSpec(m, input).reads).toEqual(expect.arrayContaining(["branch", "tap", "d2"]));
+    }
+  });
+
   it("prints metric lengths in a metric model", () => {
     const m = { ...model(), settings: { ...DEFAULT_SETTINGS, unitSystem: "metric" as const } };
-    expect(installSequenceOf(m, GOOD).steps[1]!.parts[1]).toMatchObject({ size: "508x254", quantity: "2048 mm (2 pc)" });
+    expect(installSequenceOf(m, GOOD).steps[1]!.parts[1]).toMatchObject({ size: "508x254", quantity: "2 048 mm (2 pc)" });
   });
 
   it("reports unknown, unassigned, repeated, missing and unreadable elements, each with where it is named", () => {
@@ -95,6 +143,8 @@ describe("install sequence (#2288)", () => {
     expect(installSequenceProblem({ ...GOOD, assembly: " " })).toMatch(/name the assembly/);
     expect(installSequenceProblem({ ...GOOD, members: [] })).toMatch(/members is empty/);
     expect(installSequenceProblem({ ...GOOD, members: [" ", ""] })).toMatch(/members is empty/);
+    expect(installSequenceProblem({ ...GOOD, members: ["curb,unit"] })).toMatch(/comma/);
+    expect(installSequenceProblem({ ...GOOD, steps: [{ title: "A", elements: ["curb,unit"] }] })).toMatch(/comma/);
     expect(installSequenceProblem({ ...GOOD, steps: [] })).toMatch(/steps is empty/);
     expect(installSequenceProblem({ ...GOOD, steps: [{ title: "", elements: ["unit"] }] })).toMatch(/step 1 has no title/);
     expect(installSequenceProblem({ ...GOOD, steps: [{ title: "A", elements: [] }] })).toMatch(/names no elements/);

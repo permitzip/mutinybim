@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { Command, ModelState } from "@permitzip/bim-kernel";
 import {
-  INSTALL_PICTURE_CELL,
   INSTALL_SEQUENCE_SHEET_ID,
   installSequenceSheetOptions,
   installStepPictures,
@@ -28,11 +27,9 @@ export const INSTALL_SHEET_INPUT: InstallSequenceInput = {
   steps: [
     { title: "Set the unit on its curb", elements: ["rtu-1"], note: "Lift onto the curb and check the gasket all round. Level the unit before fixing it." },
     { title: "Connect supply and return", elements: ["sa-main-s1", "sa-main-f1", "ra-curb-s1", "ra-curb-f1"], note: "Seal both curb joints. Support each drop at its elbow." },
-    { title: "Mount the disconnect", elements: ["disc-rtu-1"], note: "On the east parapet, within sight of the unit. Keep 3 ft clear in front." },
+    { title: "Mount the disconnect", elements: ["disc-rtu-1"], note: "On the east parapet, within sight of the unit. Verify the working space for the voltage and facing surface. Keep it clear." },
   ],
 };
-
-const CELLS = { x0: 330, y0: 45, columns: 3 } as const;
 
 /** Sheet M-730: the live install sequence block and one picture per step. Run after RTU-1, its ducts and its disconnect are placed. */
 export function showcaseInstallSheet(model: ModelState): readonly Command[] {
@@ -41,9 +38,8 @@ export function showcaseInstallSheet(model: ModelState): readonly Command[] {
   const plan = installStepPictures(model, INSTALL_SHEET_INPUT, "M-730");
   if (!plan) throw new Error("showcase: M-730 needs RTU-1's elements in the model");
   const pictures = plan.steps.flatMap((step): Command[] => {
-    const i = step.number - 1;
     const viewId = `${INSTALL_SHEET_VIEW_PREFIX}${step.number}`;
-    const center = { x: CELLS.x0 + INSTALL_PICTURE_CELL.width * ((i % CELLS.columns) + 0.5), y: CELLS.y0 + INSTALL_PICTURE_CELL.height * (Math.floor(i / CELLS.columns) + 0.5) };
+    const { center } = step;
     return [
       { type: "create_3d_view", viewId, name: step.name, cropBox: plan.cropBox, lookFrom: "south_west", projection: "orthographic", showCropBox: false },
       { type: "set_view_properties", viewId, props: { discipline: "mechanical", detailLevel: "fine", scale: plan.scale, ...(step.hidden.length > 0 ? { hiddenElementIds: [...step.hidden] } : {}) } },

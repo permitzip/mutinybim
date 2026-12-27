@@ -1,7 +1,8 @@
 import { elementBodyBox } from "../annotation/view3d-anchors";
-import { unitSystemOf } from "../display-units";
-import { formatLengthImperial } from "../parts";
+import { canonicalJson } from "../canonical";
+import { lengthText, unitSystemOf, type UnitSystem } from "../display-units";
 import type { PackRefusal } from "../packs/points";
+import { measuredRunPiece } from "../routing/fittings/geometry";
 import { segmentAxisLengthMm } from "../routing/geometry";
 import { sizeLabel } from "../routing/rules";
 import type { RunFitting, RunSegment } from "../routing/types";
@@ -17,8 +18,8 @@ import type { CalcSheetSpec, CalcSheetTableSection } from "./types";
  * The block stores only what a person (or an assistant) wrote: the
  * assembly's name, its members and the steps. Each time the sheet draws or
  * prints, every step's parts list is read again from the model: parts by
- * type with a count, duct and pipe by size with their length, fittings by
- * name. So a resized duct or a retyped unit changes the print, and its undo
+ * type with a count, runs by size with their length, fittings by
+ * name. So a resized run or a retyped unit changes the print, and its undo
  * restores it. The block also says what doesn't add up, in its own rows:
  *
  * - `unknown`: a step names an element that isn't a member of the assembly;
@@ -70,6 +71,7 @@ export function installSequenceProblem(input: InstallSequenceInput): string | nu
   if (!Array.isArray(input.members) || (input.members as readonly unknown[]).some((m) => typeof m !== "string")) return "list the assembly's members as element ids (members)";
   const members = idsOf(input.members);
   if (members.length === 0) return "an assembly has at least one member (members is empty)";
+  if (members.some((id) => id.includes(","))) return "a member id cannot contain a comma (the separator between members)";
   if (members.join(",").length > INSTALL_SEQUENCE_OPTION_CHARS) return `the members list is ${members.join(",").length} characters; a block stores at most ${INSTALL_SEQUENCE_OPTION_CHARS} (split the assembly)`;
   if (!Array.isArray(input.steps) || input.steps.length === 0) return "an install sequence has at least one step (steps is empty)";
   if (input.steps.length > INSTALL_SEQUENCE_MAX_STEPS) return `one sheet holds at most ${INSTALL_SEQUENCE_MAX_STEPS} steps; this sequence has ${input.steps.length}`;
@@ -83,6 +85,7 @@ export function installSequenceProblem(input: InstallSequenceInput): string | nu
     if (!Array.isArray(step.elements) || (step.elements as readonly unknown[]).some((e) => typeof e !== "string")) return `step ${n}: list its elements as element ids`;
     const elements = idsOf(step.elements);
     if (elements.length === 0) return `step ${n} (${step.title.trim()}) names no elements`;
+    if (elements.some((id) => id.includes(","))) return `step ${n}: an element id cannot contain a comma (the separator between elements)`;
     if (elements.join(",").length > INSTALL_SEQUENCE_OPTION_CHARS) return `step ${n}'s elements are ${elements.join(",").length} characters; a block stores at most ${INSTALL_SEQUENCE_OPTION_CHARS} (split the step)`;
     if (step.note !== undefined && typeof step.note !== "string") return `step ${n}'s note must be words`;
     if ((step.note ?? "").trim().length > INSTALL_SEQUENCE_OPTION_CHARS) return `step ${n}'s note is at most ${INSTALL_SEQUENCE_OPTION_CHARS} characters`;
@@ -140,13 +143,13 @@ export function installSequenceInputFromOptions(options: Readonly<Record<string,
 
 /** One line of a step's parts list. */
 export interface InstallPartLine {
-  /** What it is ("Rooftop unit, packaged DX — Precedent YHK072", "Duct", "Mitred elbow"). */
+  /** What it is ("Rooftop unit, packaged DX — Precedent YHK072", "Run", "Mitred elbow"). */
   readonly item: string;
   /** Its size where it has one ("18\"x12\""); "" otherwise. */
   readonly size: string;
   /** How many pieces. */
   readonly count: number;
-  /** Total length of the pieces, mm, for duct and pipe; absent for counted items. */
+  /** Total length of the pieces, mm, for runs; absent for counted items. */
   readonly lengthMm?: number;
   /** The quantity as printed ("1 ea", "12'-6\""). */
   readonly quantity: string;
@@ -210,8 +213,7 @@ const kindWords = (kind: string) => {
 type Read = { readonly key: string; readonly item: string; readonly size: string; readonly lengthMm?: number } | { readonly unreadable: string };
 
 /** What an element is for a parts list, or why that can't be read. */
-function readElement(elements: Elements, el: BimElement, metric: boolean): Read {
-  const units = metric ? "metric" : "imperial";
+function readElement(elements: Elements, el: BimElement, units: UnitSystem): Read {
   if (el.kind === "part") {
     const type = Object.hasOwn(elements, el.typeId) ? elements[el.typeId] : undefined;
     if (type?.kind !== "part_type") return { unreadable: `its type ${el.typeId} isn't in the model` };
@@ -222,22 +224,21 @@ function readElement(elements: Elements, el: BimElement, metric: boolean): Read 
   }
   if (el.kind === "run_segment") {
     const seg = el as RunSegment;
-    const length = segmentAxisLengthMm(seg);
-    if (!Number.isFinite(length)) return { unreadable: "its length can't be read" };
+    const length = segmentAxisLengthMm({ ...seg, ...measuredRunPiece(elements, seg) });
+    if (!Number.isFinite(length) || length <= 0) return { unreadable: "its length can't be read" };
+    // Printed sizes round. Group by the model data, including the specification.
     const size = sizeLabel(seg.size, units);
-    return { key: `seg:${seg.domain}:${size}`, item: kindWords(seg.domain), size, lengthMm: length };
+    return { key: canonicalJson(["seg", seg.domain, seg.size, seg.insulation, !!seg.flex]), item: kindWords(seg.domain), size, lengthMm: length };
   }
   if (el.kind === "run_fitting") {
     const f = el as RunFitting;
-    const port = f.ports[0];
-    const size = port ? sizeLabel(port.size, units) : "";
+    const ports = f.ports.map((port) => port.size);
+    const size = [...new Set(ports.map((end) => sizeLabel(end, units)))].join(" × ");
     const item = f.label.trim() !== "" ? f.label.trim() : kindWords(f.fittingType);
-    return { key: `fit:${f.domain}:${item}:${size}`, item, size };
+    return { key: canonicalJson(["fit", f.domain, f.fittingType, item, ports, f.angleDeg, f.family, f.params, f.insulation]), item, size };
   }
   return { key: `kind:${el.kind}`, item: kindWords(el.kind), size: "" };
 }
-
-const lengthText = (mm: number, metric: boolean) => (metric ? `${Math.round(mm)} mm` : formatLengthImperial(mm));
 
 /** The sequence as the model stands: each step's parts list, and what doesn't add up. */
 export function installSequenceOf(model: Pick<ModelState, "elements" | "settings">, raw: InstallSequenceInput): InstallSequence {
@@ -245,7 +246,7 @@ export function installSequenceOf(model: Pick<ModelState, "elements" | "settings
   if (problem) throw new Error(`Install sequence: ${problem}.`);
   const input = normalized(raw);
   const elements = model.elements;
-  const metric = unitSystemOf(model) === "metric";
+  const units = unitSystemOf(model);
   const members = new Set(input.members);
   const stepsOf = new Map<string, number[]>();
   input.steps.forEach((s, i) => s.elements.forEach((id) => stepsOf.set(id, [...(stepsOf.get(id) ?? []), i + 1])));
@@ -261,7 +262,7 @@ export function installSequenceOf(model: Pick<ModelState, "elements" | "settings
       const el = present(elements, id);
       if (!el) continue;
       here.push(id);
-      const read = readElement(elements, el, metric);
+      const read = readElement(elements, el, units);
       if ("unreadable" in read) {
         unreadable.push({ id, step: number, reason: read.unreadable });
         continue;
@@ -278,7 +279,7 @@ export function installSequenceOf(model: Pick<ModelState, "elements" | "settings
       size: l.size,
       count: l.count,
       ...(l.lengthMm !== undefined ? { lengthMm: l.lengthMm } : {}),
-      quantity: l.lengthMm !== undefined ? `${lengthText(l.lengthMm, metric)} (${l.count} pc)` : `${l.count} ea`,
+      quantity: l.lengthMm !== undefined ? `${lengthText(l.lengthMm, units)} (${l.count} pc)` : `${l.count} ea`,
       elementIds: l.ids,
       marks: l.marks,
     }));
@@ -307,6 +308,15 @@ function installSequenceReads(elements: Elements, input: InstallSequenceInput): 
   for (const id of [...reads]) {
     const el = present(elements, id);
     if (el?.kind === "part") reads.add(el.typeId);
+    // A measured end can change the material quantity even when the fitting is not an assembly member.
+    if (el?.kind === "run_segment") {
+      for (const link of [el.links.start, el.links.end]) {
+        if (!link) continue;
+        reads.add(link.elementId);
+        const fitting = present(elements, link.elementId);
+        if (fitting?.kind === "run_fitting" && fitting.host) reads.add(fitting.host.segmentId);
+      }
+    }
     if (el && (el.kind === "run_segment" || el.kind === "run_fitting")) reads.add(el.systemId);
   }
   return [...reads] as ElementId[];
@@ -392,11 +402,21 @@ export interface InstallStepPictures {
   /** Model units per paper unit: the largest of the usual scales at which the isometric fits `cell`. */
   readonly scale: number;
   /** Per step, in order: what isn't in yet once the step is done (later steps' elements, members no step names). */
-  readonly steps: readonly { readonly number: number; readonly name: string; readonly hidden: readonly string[] }[];
+  readonly steps: readonly { readonly number: number; readonly name: string; readonly center: { x: number; y: number }; readonly hidden: readonly string[] }[];
 }
 
 /** Paper size of one picture's cell, mm. */
-export const INSTALL_PICTURE_CELL = { width: 150, height: 170 } as const;
+const CELLS = { x: 330, y: 45, width: 150, height: 170, columns: 3 };
+
+/** Keep the live table on the left. Fit fewer columns or scale pictures down on narrower sheets. */
+export function installPictureGrid(steps: number, drawingMax: { readonly x: number; readonly y: number }): typeof CELLS | null {
+  const available = drawingMax.x - CELLS.x;
+  const columns = Math.min(CELLS.columns, steps, Math.floor(available / 90));
+  if (columns < 1) return null;
+  const width = Math.min(CELLS.width, available / columns);
+  const height = Math.min(CELLS.height, (drawingMax.y - CELLS.y) / Math.ceil(steps / columns));
+  return height >= 90 ? { ...CELLS, columns, width, height } : null;
+}
 const PICTURE_SCALES = [12, 16, 24, 32, 48, 64, 96, 128, 192] as const;
 const FT_MM = 304.8;
 
@@ -406,7 +426,7 @@ const FT_MM = 304.8;
  * model are hidden (a view's hidden list names elements). Views are named by `sheetNumber` and step, so a second sheet
  * for the same assembly does not collide with the first (view names are unique; sheet numbers are refused when taken).
  */
-export function installStepPictures(model: ModelState, raw: InstallSequenceInput, sheetNumber: string): InstallStepPictures | null {
+export function installStepPictures(model: ModelState, raw: InstallSequenceInput, sheetNumber: string, grid = CELLS): InstallStepPictures | null {
   const problem = installSequenceProblem(raw);
   if (problem) throw new Error(`Install sequence: ${problem}.`);
   const input = normalized(raw);
@@ -433,11 +453,12 @@ export function installStepPictures(model: ModelState, raw: InstallSequenceInput
   const across = 2 * (cropBox.halfSize.x + cropBox.halfSize.y);
   const width = across * Math.cos(Math.PI / 6);
   const height = across * Math.sin(Math.PI / 6) + 2 * cropBox.halfSize.z;
-  const scale = PICTURE_SCALES.find((s) => width / s <= INSTALL_PICTURE_CELL.width * 0.85 && height / s <= INSTALL_PICTURE_CELL.height * 0.75) ?? 192;
+  const scale = PICTURE_SCALES.find((s) => width / s <= grid.width * 0.85 && height / s <= grid.height * 0.75) ?? 192;
   const installed = new Set<string>();
   const steps = input.steps.map((s, i) => {
     for (const id of s.elements) installed.add(id);
-    return { number: i + 1, name: `${sheetNumber.trim()} step ${i + 1}: ${s.title}`.slice(0, 120), hidden: everything.filter((id) => !installed.has(id)) };
+    const center = { x: grid.x + grid.width * ((i % grid.columns) + 0.5), y: grid.y + grid.height * (Math.floor(i / grid.columns) + 0.5) };
+    return { number: i + 1, center, name: `${sheetNumber.trim()} step ${i + 1}: ${s.title}`.slice(0, 120), hidden: everything.filter((id) => !installed.has(id)) };
   });
   return { cropBox, scale, steps };
 }

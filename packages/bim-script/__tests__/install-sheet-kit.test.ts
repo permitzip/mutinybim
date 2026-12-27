@@ -81,6 +81,32 @@ describe("install sheets in the kit (#2288)", () => {
     expect(names).toEqual(["M-905 step 1: Set curb", "M-905 step 2: Set unit", "M-906 step 1: Set curb", "M-906 step 2: Set unit"]);
   });
 
+  it("fits a smaller drawing area and refuses an incompatible one before editing", async () => {
+    const out = await run((ctx) => {
+      const spec = { ...sequence(place(ctx)), number: "M-920" };
+      expect(() => documents.installSheet(ctx, { ...spec, titleBlock: "iso_a4_mutinybim" })).toThrow(/drawing space/);
+      documents.installSheet(ctx, { ...spec, titleBlock: "iso_a2_mutinybim" });
+    });
+    const centers = (out.kind === "edits" ? out.batches.flatMap((b) => b.commands) : []).flatMap((c) => c.type === "place_viewport" ? [c.center] : []);
+    expect(centers).toHaveLength(2);
+    expect(centers[0]!.x).toBe(centers[1]!.x);
+    expect(centers[0]!.y).toBeLessThan(centers[1]!.y);
+  });
+
+  it("rolls back a caught collision on a later view, preserving earlier edits and permitting a retry", async () => {
+    const out = await run((ctx) => {
+      const spec = { ...sequence(place(ctx)), number: "M-921" };
+      ctx.edit({ type: "create_3d_view", viewId: "existing", name: "M-921 step 2: Set unit" });
+      expect(() => documents.installSheet(ctx, spec)).toThrow();
+      documents.installSheet(ctx, { ...spec, pictures: false });
+    });
+    const cmds = (out.kind === "edits" ? out.batches.flatMap((b) => b.commands) : []);
+    expect(cmds.filter((c) => c.type === "create_sheet")).toHaveLength(1);
+    expect(cmds.filter((c) => c.type === "add_field_block")).toHaveLength(1);
+    expect(cmds.filter((c) => c.type === "create_3d_view").map((c) => c.viewId)).toEqual(["existing"]);
+    expect(cmds.some((c) => c.type === "place_viewport")).toBe(false);
+  });
+
   it("pictures: false places the live block alone", async () => {
     let sheet: InstallSheetResult | undefined;
     const out = await run((ctx) => {
