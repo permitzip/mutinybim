@@ -172,6 +172,25 @@ describe("#2298 metrics package", () => {
     expect(() => metricsPackage(m, { id: "s", metrics: [] })).toThrow("The metric set names at least one metric.");
   });
 
+  it("keeps analysis freshness across export redaction without exposing a private note", () => {
+    const notes = [{ partyId: "owner", text: "private test note" }];
+    const elements = { ...m.elements, "q-1": { ...m.elements["q-1"]!, privateNotes: notes } } as ModelState["elements"];
+    const watched = commit({ ...m, elements }, {
+      ...saveEnergy([{ key: "building", mode: "annual", quantity: "site_eui", value: 140, unit: "kWh/m2" }]),
+      watchedIds: [SUBJECT, "q-1"],
+    });
+    const check = (model: ModelState, state: string) => {
+      const expected = metricsPackage(model, SET);
+      expect(byId(expected.values, "eui").state).toBe(state);
+      const file = exportTo("metrics-json", { model, project: { id: "p", name: "Test" }, timeStamp: "2026-12-27T00:00:00.000Z", scope: { kind: "model" }, options: { metrics: SET } });
+      const json = new TextDecoder().decode(file.bytes);
+      expect(json).not.toContain("private test note");
+      expect(JSON.parse(json)).toEqual(expected);
+    };
+    check(watched, "computed");
+    check(commit(watched, { type: "answer_question", questionId: "q-1", answer: "Yes." }), "not_available");
+  });
+
   it("writes the package as a JSON file through the metrics-json export target, the same package the read gives", () => {
     const out = exportTo("metrics-json", { model: m, project: { id: "p", name: "Test" }, timeStamp: "2026-12-27T00:00:00Z", scope: { kind: "model" }, options: { metrics: SET } });
     const text = new TextDecoder().decode(out.bytes);

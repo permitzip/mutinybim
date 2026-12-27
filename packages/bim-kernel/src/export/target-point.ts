@@ -1,3 +1,4 @@
+import { carryAnalysisStatusForProjection } from "../analysis/result-record";
 import { payloadDigest } from "../authorship/canonical";
 import { projectModelForAudience } from "../graph/audience-projection";
 import { defineExtensionPoint } from "../packs/contract";
@@ -165,6 +166,7 @@ export function exportTo(target: string, input: ExportTargetInput): ExportedArti
     // A file can leave the model's audience. Apply the projection before any
     // registered writer sees the model, including writers added by other packs.
     const model = projectModelForAudience(input.model);
+    carryAnalysisStatusForProjection(input.model, model);
     const out = def.write(model === input.model ? input : { ...input, model });
     return describeExport(def, input, out);
   });
