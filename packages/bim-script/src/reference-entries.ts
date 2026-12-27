@@ -746,6 +746,27 @@ export default defineScript({
 `,
   },
   {
+    name: "schedule.stageAt",
+    summary: "Which construction stage some elements were in at one saved revision of this model, without restoring it. Declare reads: { stageAt: { ids, at } } with the element ids and each revision as a saved version's id or exact name from the Versions panel, or a revision number (at most 10); the host reads only those elements, and the stages they store, from the model's history before the script runs. Pass at (one declared revision) and optionally ids (some declared ids). Each row is assigned (stageId, and stage: its name, order and planned start and finish as saved then, or null when that stage record can't be read), unassigned, absent (the element didn't exist then) or unread. The first 40 ids are read; the rest come back in notAssessed. Refuses an undeclared revision or id, an unknown or ambiguous version name, another model's version and a revision not saved yet, in words. Compare two calls to list elements that changed stage.",
+    signature: "stageAt(ctx: ScriptContext, spec: StageAtSpec): StageAtResult",
+    topics: ["schedule", "4d", "construction stage", "saved version", "versions", "revision", "stage history", "stage changed", "playback", "what changed", "as saved"],
+    example: kitExampleSource("stage-at"),
+  },
+  {
+    name: "schedule.stageNow",
+    summary: "The same rows as schedule.stageAt for the model as it stands: the stage each named element stores now, with the stage's name, order and planned dates from its record. The first 40 ids are read; the rest come back in notAssessed. An element the model doesn't hold reads absent when the run read the whole model, otherwise unread. Reads only.",
+    signature: "stageNow(ctx: ScriptContext, ids: readonly string[]): StageNowResult",
+    topics: ["schedule", "4d", "construction stage", "stage of element", "which stage", "stage membership"],
+    example: kitExampleSource("stage-at"),
+  },
+  {
+    name: "schedule.stageBlock",
+    summary: "A live construction stage table for a sheet: pass template and options to documents.placeCalcBlock. The block stores only the element ids (at most 40, no commas in an id); each time the sheet draws or prints it reads their stage again (schedule.stageNow), so moving an element to another stage, renaming or rescheduling the stage, or the undo of either changes the print. It shows the model as it stands, not a saved revision, and says so in its own rows.",
+    signature: "stageBlock(ids: readonly string[]): { template: string; options: Record<string, string> }",
+    topics: ["schedule", "4d", "construction stage", "live block", "calc block", "sheet", "stage table"],
+    example: kitExampleSource("stage-at"),
+  },
+  {
     name: "cost.fundingBasis",
     summary: "Read the saved model ID and revision to retain alongside exact quantity evidence. Do not mix with unsaved edits.",
     signature: "fundingBasis(ctx: ScriptContext): { readonly id: string; readonly revision: number }",
@@ -1572,6 +1593,17 @@ export default defineScript({
     topics: ["interactive parts", "interaction", "game", "play", "walk", "use key", "open a door", "switch", "breaker", "button", "trampoline", "bounce", "signal", "moves", "gate", "elevator", "climb", "ladder", "power door", "motor", "fan", "needsSupply", "turns", "follow", "hand", "grip", "handle", "lever", "knob"],
   },
   {
+    name: "PartBuilder.leans",
+    summary: "Lets people stand the part against a wall or an edge and climb it, once they carry it there as an item of a game (`games.save`). Draw it standing straight up on its base, as long as length says, to be climbed facing its +y; a ladder needs no rungs drawn to be climbed. In a walk someone who carries it looks up at the wall and presses E: it leans at tiltDeg from the floor (75.5, a quarter as far out as up), and says if it is too short or if something is where its foot goes. past is how far its top should come past an edge (0.9 m). `games.lean` answers the same without a walk. It never edits the model.",
+    signature: "leans(spec: { length: Length; tiltDeg?: number; past?: Length }): PartBuilder",
+    example: part(`const b = parts.part("Extension ladder", { type: "20 ft", category: "generic" });
+    for (const [i, x] of [-210, 210].entries()) b.box({ length: units.mm(30), width: units.mm(75), height: units.ft(20) }, { x: units.mm(x), id: "rail_" + i });
+    b.leans({ length: units.ft(20) });
+    b.load({ massKg: 18 });
+    ctx.parts.define("example.ladder", b.build());`),
+    topics: ["ladder", "lean", "climb", "carry", "stand up", "roof access", "walk", "interactive parts", "game"],
+  },
+  {
     name: "PartBuilder.load",
     summary: "Lets a forklift pick the part up while people walk the model in 3D. The truck names the body that lifts in PartBuilder.drive's forks. There is no button: its driver puts the forks at least two thirds of the way under the load, square to it to within 5 degrees, level to within 1 and within 150 mm of its middle, and raises them. It rides on them, counts as part of the truck in the exact check of what the truck meets, and stands where the forks lower it until the walk ends, as an obstacle like any other. massKg is what it weighs, and a truck whose forks say a smaller capacityKg leaves it. Give it straight sides and room under it for the forks: a shape the check can't read exactly is never lifted, and neither is one with something on top. Nothing is said of whether a truck would tip. checks.move reads placed parts where they stand, so give a carried load as one more piece of a vehicle.",
     signature: "load(spec?: { massKg?: number }): PartBuilder",
@@ -2291,15 +2323,22 @@ export default defineScript({
     topics: ["wood truss", "roof truss", "floor truss", "truss", "prefabricated truss", "metal plate connected", "truss shop drawing", "connector plate", "gusset plate", "girder truss", "plies", "fink", "howe", "king post", "scissor", "attic truss", "mono truss", "parallel chord", "heel height", "truss reaction", "uplift", "struct.wood_truss", "IfcElementAssembly", "structure"],
   },
   {
+    name: "building.steelTruss",
+    summary: "A prefabricated cold-formed steel truss from its shop drawing, one part type per mark. As `building.woodTruss`, with `sections` (lipped C-sections by designation, `350S162-54`) in place of lumber, `members` and explicit `chords` and `webs` taking a `section` each, and no connector plates. Each member is drawn as its web and flanges, without lips or screws. Reactions, uplift and `designLoads` are the supplier's, stored with their `source`: nothing is designed. Place it with `building.placeWoodTrusses` (class `struct.cfs_truss`), then check its fit and stated loads with `structural.steelRoof` or `structural.steelFloor` (`trusses`).",
+    signature: "steelTruss(ctx: ScriptContext, spec: SteelTrussSpec): WoodTrussInfo",
+    example: kitExampleSource("steel-trusses"),
+    topics: ["steel truss", "cold-formed steel truss", "light gauge truss", "CFS", "truss", "prefabricated truss", "truss shop drawing", "roof truss", "floor truss", "supplier", "truss reaction", "uplift", "struct.cfs_truss", "IfcElementAssembly", "structure"],
+  },
+  {
     name: "building.placeWoodTrusses",
-    summary: "Places a run of one wood truss: `at` is the first truss's left end on the middle of its thickness, `rotationDeg` the way its span runs, `height` its seat (the top of the plate) over the level. `count` trusses stand at `spacing` (default the truss's own), to the `left` or `right` of the first looking along the span. Returns the ids; each is an ordinary part to move, copy or delete. Plans draw a line with a tick at each bearing; list them with the schedule template `struct:schedule_template:wood_truss_schedule`.",
+    summary: "Places a run of one truss, wood or steel: `at` is the first truss's left end on the middle of its thickness, `rotationDeg` the way its span runs, `height` its seat (the top of the plate) over the level. `count` trusses stand at `spacing` (default the truss's own), to the `left` or `right` of the first looking along the span. Returns the ids; each is an ordinary part to move, copy or delete. Plans draw a line with a tick at each bearing; list them with the schedule template `struct:schedule_template:wood_truss_schedule`.",
     signature: "placeWoodTrusses(ctx: ScriptContext, spec: PlaceWoodTrussesSpec): readonly string[]",
     example: layout(`    const t = building.woodTruss(ctx, {\n      mark: "T1", configuration: "fink", span: units.ft(28), pitch: 6, heel: units.in(9), overhang: units.in(16), spacing: units.in(24),\n      lumber: { topChord: { size: "2x6", grade: "SP No.2" }, bottomChord: "2x4", webs: "2x4" },\n      bearings: [{ from: units.in(0), width: units.in(3.5), down: units.of("force", 1240, "lbf") }, { from: units.in(332.5), width: units.in(3.5), down: units.of("force", 1240, "lbf") }],\n      source: "Truss drawing T1",\n    });\n    building.placeWoodTrusses(ctx, { truss: t.type, level: "L1", at: { x: units.ft(28), y: units.ft(0) }, rotationDeg: 180, side: "right", height: units.ft(9), count: 8 });\n    documents.schedule(ctx, { template: "struct:schedule_template:wood_truss_schedule", name: "Wood truss schedule" });`, "{ levels: true, kinds: [\"part\", \"part_type\"] }"),
     topics: ["place trusses", "truss layout", "truss framing plan", "truss spacing", "wood truss", "roof framing", "truss schedule", "wood_truss_schedule", "structure"],
   },
   {
     name: "building.woodTrussData",
-    summary: "What is stored for a wood truss, by its type or a placed truss: `data` (points, chords, webs, plates, bearings, reactions, loads, supplier; millimetres, newtons, pascals), cut `members`, and `warnings`, which name any figure changed by hand on the type. `data` is a copy: change it and pass it to `building.setWoodTrussData`.",
+    summary: "What is stored for a wood or steel truss, by its type or a placed truss: `data` (points, chords, webs, plates, bearings, reactions, loads, supplier; millimetres, newtons, pascals), cut `members`, and `warnings`, which name any figure changed by hand on the type. `data` is a copy: change it and pass it to `building.setWoodTrussData`.",
     signature: "woodTrussData(ctx: ScriptContext, id: string): WoodTrussRecord",
     example: layout(`    const t = building.woodTruss(ctx, {\n      mark: "T1", configuration: "fink", span: units.ft(28), pitch: 6, heel: units.in(9), overhang: units.in(16), spacing: units.in(24),\n      lumber: { topChord: { size: "2x6", grade: "SP No.2" }, bottomChord: "2x4", webs: "2x4" },\n      bearings: [{ from: units.in(0), width: units.in(3.5), down: units.of("force", 1240, "lbf") }, { from: units.in(332.5), width: units.in(3.5), down: units.of("force", 1240, "lbf") }],\n      source: "Truss drawing T1",\n    });\n    ctx.report("Bearings", building.woodTrussData(ctx, t.type).data.bearings);`, "{ levels: true, kinds: [\"part\", \"part_type\"] }"),
     topics: ["read a truss", "wood truss", "truss members", "cut length", "truss reaction", "structure"],
@@ -2730,6 +2769,18 @@ export default defineScript({
     signature: "setType(ctx: ScriptContext, elementIds: string | readonly string[], typeId: string | null): void",
     example: layout(`    const wall = building.wall(ctx, { level: "L1", from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(20), y: units.ft(0) }, typeId: "architecture.type.interior_partition" });\n    building.setType(ctx, wall, "architecture.type.exterior_cmu_8");\n    const after = ctx.model.get(wall);\n    ctx.report("Retyped wall", { thicknessMm: after.kind === "wall" ? after.thickness : null });`),
     topics: ["type", "wall type", "roof type", "retype", "swap", "thickness", "cmu", "partition", "architecture"],
+  },
+  {
+    name: "building.ratings",
+    summary: "Every assembly rating an element carries (fire resistance, smoke barrier, sound class STC, and any rating an add-on registers), read from the element, then its type. Pass `typeId` to see each rating after a retype and the ones it would lose or lower, before you call `building.setType`: a door swapped for a type with the same fire rating can still drop its STC. A type the swap could not take (wrong kind, a window type on a door) is refused, and an element whose type is outside the read is refused rather than read as unrated (add \"element_type\" to reads.kinds). The A-1140 Showcase sheet prints the same rows live. Changes nothing.",
+    signature: "ratings(ctx: ScriptContext, elementId: string, opts?: { typeId?: string | null }): ElementRatingsReport",
+    example: layout(`    ctx.edit({ type: "create_element_type", typeId: "dt-45-stc46", name: "HM door 45 min STC 46", forKinds: ["opening"], values: { "arch.fire_rating": "45 min", "architecture.acoustic_rating": "STC 46" } });
+    ctx.edit({ type: "create_element_type", typeId: "dt-45", name: "HM door 45 min", forKinds: ["opening"], values: { "arch.fire_rating": "45 min" } });
+    const wall = building.wall(ctx, { level: "L1", from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(20), y: units.ft(0) } });
+    const door = building.door(ctx, { wall, along: units.ft(6), width: units.in(36), height: units.in(84), typeId: "dt-45-stc46" });
+    const swap = building.ratings(ctx, door, { typeId: "dt-45" });
+    ctx.report("Fire-only door swap", { now: swap.ratings.map((r) => r.label + ": " + (r.text ?? "none")), losses: swap.losses });`, '{ levels: true, kinds: ["wall", "opening", "element_type"] }'),
+    topics: ["rating", "fire rating", "sound", "acoustic", "stc", "smoke barrier", "door type", "retype", "swap", "barrier", "architecture"],
   },
   {
     name: "building.lock",
@@ -3905,7 +3956,7 @@ export default defineScript({
   },
   {
     name: "games.save",
-    summary: "Saves a game people play while walking through the model in 3D. Rules make any game: when something happens (a part, door or thermostat is used or changes, someone enters a place, a timer, a counter), if something holds, do something (move a part, count, say, make a sound, move a person, end the game). Locks keep a part or a door shut until something holds. `hearing`, on the game or on one of its places, says how far meeting voices and the game's sounds carry. `use.list` gives everything people can use here and each interaction's id and states: a door's is `door`, Closed or Open; a dial's is turned with `to` and waited for with `reading`. A breaker, a wall switch and a thermostat are parts to use too, wherever the model's circuits, switch legs and control links lead from them: \"lights out\" is a rule that sets that circuit Off, and what it feeds goes off in the walk. Trying a part that has no power counts as `used`, with the state it stays in, and does no objective. Objectives and penalties are the common case written shorter. An NPC plays every role nobody takes, and `does` on a role says what it does with nothing to work on. `chases` makes an NPC go after whoever it sees, `near` is a rule's word for being caught or found, `hides` are places nobody sees into, and `look` changes the light for the play. Each person chooses a gentle game for themselves, so a rule that asks `gentle` may only say, sound, look, or move an NPC that starts away. For a crowd, `many` on a role lets that many people play it; `scoreEach`, and `each` on a counter, give each their own, and `team` on an item lets one person carry it for everybody. (`PartBuilder.behavior` is something else: what a part type is made for in any walk, such as being driven or worn.) Everyone in the walk is in the same round: whoever is there or comes in later gets a free role, and it goes on when someone leaves or when you save the game again or edit the building while they play. It is data: no script runs while someone plays, and playing never edits the model. Returns the 3D view's id; saving to the same id replaces the game. Whoever walks in any 3D view of the model is offered it by its title, guests too. Playing it shows the model as its own view does (what it hides, its crop and its light) until they leave the game.",
+    summary: "Saves a game people play while walking through the model in 3D. Rules make any game: when something happens (a part, door or thermostat is used or changes, someone enters a place, a timer, a counter), if something holds, do something (move a part, count, say, make a sound, move a person, end the game). Locks keep a part or a door shut until something holds. `hearing`, on the game or on one of its places, says how far meeting voices and the game's sounds carry. `use.list` gives everything people can use here and each interaction's id and states: a door's is `door`, Closed or Open; a dial's is turned with `to` and waited for with `reading`. A breaker, a wall switch and a thermostat are parts to use too, wherever the model's circuits, switch legs and control links lead from them: \"lights out\" is a rule that sets that circuit Off, and what it feeds goes off in the walk. Trying a part that has no power counts as `used`, with the state it stays in, and does no objective. Objectives and penalties are the common case written shorter. An NPC plays every role nobody takes, and `does` on a role says what it does with nothing to work on. `chases` makes an NPC go after whoever it sees, `near` is a rule's word for being caught or found, `hides` are places nobody sees into, and `look` changes the light for the play. Each person chooses a gentle game for themselves, so a rule that asks `gentle` may only say, sound, look, or move an NPC that starts away. For a crowd, `many` on a role lets that many people play it; `scoreEach`, and `each` on a counter, give each their own, and `team` on an item lets one person carry it for everybody. `carries` lets each person hold several items, as far as two hands and 23 kg go or what you say, and the rest takes another trip. (`PartBuilder.behavior` is something else: what a part type is made for in any walk, such as being driven or worn.) Everyone in the walk is in the same round: whoever is there or comes in later gets a free role, and it goes on when someone leaves or when you save the game again or edit the building while they play. It is data: no script runs while someone plays, and playing never edits the model. Returns the 3D view's id; saving to the same id replaces the game. Whoever walks in any 3D view of the model is offered it by its title, guests too. Playing it shows the model as its own view does (what it hides, its crop and its light) until they leave the game.",
     signature: "save(ctx: ScriptContext, spec: GameSpec): string",
     example: gameLayout(`    games.save(ctx, {
       name: "Night watch", level: "L1", timeLimitSeconds: 120, pointsPerSecondLeft: 1,
@@ -3983,6 +4034,34 @@ export default defineScript({
     example: gameLayout(`    const { view } = games.fromFindings(ctx, { name: "Find the mistakes", level: "L1" });
     if (view) ctx.report("Still wrong", games.finds(ctx, view).filter((f) => f.wrong).map((f) => [f.number, f.says]));`).replace("{ levels: true }", "{ all: true }").replace(/ {4}const at = .*\n/, ""),
     topics: ["game", "findings", "question", "rfi", "called", "fixed", "clash", "status"],
+  },
+  {
+    name: "games.trips",
+    summary: "The fewest trips one person needs to bring some things, from what each weighs and how many hands it takes, without a walk. A placed part's type may say both. What one person can't carry at all is named with both numbers, in the project's units. `games.save` with `carries` holds whoever plays to the same limits.",
+    signature: "trips(ctx: ScriptContext, spec: GameTripsSpec): GameTripsAnswer",
+    example: gameLayout(`    const { trips, never } = games.trips(ctx, { things: [
+      { name: "Tool bag", kg: 8 }, { name: "Spare motor", kg: 12 }, { name: "Folding ladder", hands: 2, kg: 16 }, { name: "Meter", hands: 0, kg: 1 }, { name: "Compressor", hands: 2, kg: 45 },
+    ] });
+    ctx.report("Trips", trips);
+    ctx.report("Needs two people or a hoist", never.map((n) => n.says));`).replace(/ {4}const at = .*\n/, ""),
+    topics: ["carry", "trips", "weight", "tools", "lift", "two hands", "how many trips", "service", "maintenance"],
+    searchPhrases: ["how many trips to carry the tools", "is it too heavy for one person", "what can one person carry"],
+  },
+  {
+    name: "games.lean",
+    summary: "Whether a long part, such as a ladder, gets someone up to an edge: how far out its foot stands, how far its top comes past the edge, and what is wrong in one sentence with both numbers, in the project's units. The part's type says that it leans (`PartBuilder.leans`). In a game with that part as an item, people carry it there, look up at the wall to stand it, and climb it.",
+    signature: "lean(ctx: ScriptContext, spec: GameLeanSpec): GameLeanAnswer",
+    example: layout(`    const ladder = parts.part("Extension ladder", { type: "20 ft", category: "generic" });
+    for (const [i, x] of [-210, 210].entries()) ladder.box({ length: units.mm(30), width: units.mm(75), height: units.ft(20) }, { x: units.mm(x), id: "rail_" + i });
+    ladder.leans({ length: units.ft(20) });
+    ladder.load({ massKg: 18 });
+    ctx.edit({ type: "save_part_types", types: [{ typeId: "example.ladder-20", definition: ladder.build() }] });
+    const L1 = building.level(ctx, { name: "Yard", elevation: units.ft(0) });
+    const placed = equipment.place(ctx, { level: L1, type: "example.ladder-20", at: { x: units.ft(0), y: units.ft(0) }, mark: "Ladder" });
+    ctx.report("To a 14 ft roof", games.lean(ctx, { part: placed, rise: units.ft(14) }).reaches);
+    ctx.report("To an 18 ft roof", games.lean(ctx, { part: placed, rise: units.ft(18) }).problems.map((p) => p.says));`).replace("branches }", "branches, games }"),
+    topics: ["ladder", "climb", "roof access", "reach", "edge", "how long a ladder", "carry", "service", "game"],
+    searchPhrases: ["does the ladder reach the roof", "is the ladder long enough", "stand a ladder against a wall"],
   },
   {
     name: "games.list",
@@ -6418,6 +6497,25 @@ export default defineScript({
     signature: "importLandXml(ctx: ScriptContext, spec: CivilImportLandXmlSpec): void",
     example: layout(`    const landXml = \`<?xml version="1.0"?><LandXML version="1.2"><Units><Imperial linearUnit="foot"/></Units><Surfaces><Surface name="Existing"><Definition surfType="TIN"><Pnts><P id="1">0 0 100</P><P id="2">0 60 100</P><P id="3">60 60 100</P><P id="4">60 0 100</P></Pnts><Faces><F>1 2 3</F><F>1 3 4</F></Faces></Definition></Surface></Surfaces></LandXML>\`;\n    civil.importLandXml(ctx, { landXml, level: "L1", roles: { Existing: "existing" } });`),
     topics: ["civil", "landxml", "tin", "grading", "surface", "topography"],
+  },
+  {
+    name: "civil.safetyZones",
+    summary: "Site safety zones for a worker or equipment tracking system: every zone, space or slab marked with the value `site_safety.zone` (restricted, hazard, muster or level_boundary; civil.markSafetyZone), with its outlines in model millimetres, its level, its floor range (a zone outline's own bottom and top, otherwise the level's floor up to the next storey level, null when there is none) and its time window (`site_safety.from` / `site_safety.to`, ISO 8601). A zone of spaces on several levels is one zone per level; every boundary slab on a level is one level boundary. `site` gives each centre and the floor range in the saved survey system and its unit; without a survey basis it is null and `basisProblem` says what to set. Marked elements that can't be read are named in `skipped`, never dropped. `include` and `levels` filter (omitted: all; an empty or unknown entry is refused). Write the file with documents.exportModel(ctx, { format: \"site-zones-geojson\", zones }): GeoJSON in the saved projected CRS (easting, northing; never WGS 84), muster points as points, refused without a survey basis; the file names the model revision and its metadata records the SHA-256. Reads every level, site, zone, space, room and slab; a level or zone filtered run is refused. See site-safety-zones.",
+    signature: "safetyZones(ctx: ScriptContext, spec?: { include?: readonly (\"restricted\" | \"hazard\" | \"muster\" | \"level_boundary\")[]; levels?: readonly string[] }): SafetyZoneSet",
+    example: layout(`    const zones = civil.safetyZones(ctx, { include: ["restricted", "muster"] });
+    ctx.report("Site safety zones", zones.items.map((z) => ({ zone: z.name, kind: z.kind, level: z.levelName, ...(z.site?.centre ?? {}) })));
+    if (zones.items.length && !zones.basisProblem) documents.exportModel(ctx, { format: "site-zones-geojson", zones, fileName: "site-zones.geojson" });`, '{ levels: true, kinds: ["site", "zone", "space", "room", "slab"] }'),
+    topics: ["site safety", "safety zones", "restricted area", "exclusion zone", "hazard zone", "muster point", "assembly point", "level boundary", "floor boundary", "worker tracking", "equipment tracking", "geofence", "geojson", "site-zones-geojson", "site logistics", "crane swing", "survey basis", "C-120"],
+  },
+  {
+    name: "civil.markSafetyZone",
+    summary: "Marks zones, spaces or slabs as site safety zones for civil.safetyZones: sets `site_safety.zone` to restricted, hazard, muster or level_boundary (a slab only marks a level boundary), and an optional time window `from` / `to` (ISO 8601 date or date-time, from before to). A different kind or window already stored is refused unless `replace: true`; a window left out keeps the one stored. Returns the ids it marked.",
+    signature: "markSafetyZone(ctx: ScriptContext, spec: { ids: readonly string[]; kind: \"restricted\" | \"hazard\" | \"muster\" | \"level_boundary\"; from?: string; to?: string; replace?: boolean }): readonly string[]",
+    example: layout(`    const level = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.ft(0) });
+    const p = (x: number, y: number) => ({ x: x * 304.8, y: y * 304.8 });
+    ctx.edit({ type: "create_zone", zoneId: "crane-tc1", name: "Crane swing TC-1", purpose: "firm:site_logistics", outline: { levelId: level, outline: [p(0, 0), p(30, 0), p(30, 30), p(0, 30)] } });
+    civil.markSafetyZone(ctx, { ids: ["crane-tc1"], kind: "restricted", from: "2027-03-01", to: "2027-09-30" });`),
+    topics: ["site safety", "mark safety zone", "restricted area", "hazard zone", "muster point", "level boundary", "time window", "site_safety.zone", "site logistics"],
   },
   {
     name: "civil.featureLine",
