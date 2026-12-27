@@ -1987,16 +1987,6 @@ function buildShowcase(modelId: string): ModelState {
           },
         },
         {
-          typeId: "site-reader-type",
-          definition: {
-            familyName: "Site card reader", typeName: "Pedestal mount", typeMark: "RDR", category: "electrical_device",
-            geometry: [{ kind: "box", center: [0, 20, 0], size: [80, 40, 120] }],
-            symbol: [{ kind: "rect", center: [0, 20], size: [80, 40] }],
-            connectors: [], typeParams: [], instanceParams: [], typeValues: {}, tagFields: ["mark"],
-            source: { kind: "builtin", libraryVersion: "1.0.0" },
-          },
-        },
-        {
           typeId: "elec-site-pole-20ft-led",
           definition: siteLight("pole", CIVIL_MATERIAL.darkBronzeMetal),
         },
