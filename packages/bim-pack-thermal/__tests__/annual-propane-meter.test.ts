@@ -36,3 +36,18 @@ it.each(["", "-1", "0"])("checks propane coverage separately from electricity (%
   expect(result.endUses).toMatchObject({ fuelTotalKwh: 550, electricityTotalKwh: 1200 });
   expect(result.incompleteYear).toBe(february === "0" ? undefined : true);
 });
+
+it("adds metered propane to a gas-only summary without counting either fuel twice", () => {
+  const meterCsv = [
+    "Date/Time,NaturalGas:Facility [kWh](Monthly),Propane:Facility [kWh](Monthly),Heating:Propane [kWh](Monthly)",
+    ...days.map((d, i) => `${month(i)},${d * 24},${d * 12},${d * 12}`),
+  ].join("\n");
+  // 1 kW gas and 0.5 kW propane for 8760 hours at $0.05/kWh of fuel. No electricity.
+  const rates = { electricityRateUsdPerKwh: 0.2, gasRateUsdPerTherm: 29.300111 * 0.05 };
+  for (const endUses of [{ naturalGasKwh: 8760 }, { fuelTotalKwh: 13140 }, { naturalGasKwh: 8760, fuelTotalKwh: 13140 }]) {
+    const result = parseAnnualEnergyResults({ meterCsv, summaryJson: { endUses } }, 100, rates);
+    expect(result.totalSiteKwh).toBe(13140);
+    expect(result.endUses).toMatchObject({ fuelTotalKwh: 13140, electricityTotalKwh: 0 });
+    expect(result.estimatedAnnualEnergyCostUsd).toBe(657);
+  }
+});

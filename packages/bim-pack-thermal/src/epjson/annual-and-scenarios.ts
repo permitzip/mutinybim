@@ -457,6 +457,7 @@ export function parseAnnualEnergyResults(
   let electricityTotalKwh: number | undefined;
   const tabularElectricity = new Map<number, number>();
   let fuelTotalKwh = 0;
+  let gasOnlySummary = false;
 
   let source: AnnualEnergyReport["source"] = tabularCsv || meterCsv ? "energyplus_csv" : "energyplus_json";
 
@@ -497,7 +498,9 @@ export function parseAnnualEnergyResults(
       otherKwh = finiteNum(eu.otherKwh ?? eu.other, 0);
       const electricity = finiteNum(eu.electricityTotalKwh ?? eu.electricity, NaN);
       if (Number.isFinite(electricity)) electricityTotalKwh = electricity;
-      fuelTotalKwh = finiteNum(eu.fuelTotalKwh ?? eu.naturalGasKwh ?? eu.fuel, 0);
+      const combinedFuel = eu.fuelTotalKwh ?? eu.fuel;
+      fuelTotalKwh = finiteNum(combinedFuel ?? eu.naturalGasKwh, 0);
+      gasOnlySummary = (combinedFuel === undefined || combinedFuel === null) && fuelTotalKwh > 0;
     }
   }
 
@@ -824,7 +827,8 @@ export function parseAnnualEnergyResults(
       }
       let mtrElec = 0;
       let hasMeterElectricity = false;
-      let meterFuelKwh = 0;
+      let meterGasKwh = 0;
+      let meterPropaneKwh = 0;
 
       for (let r = 1; meters.length && r < lines.length; r += 1) {
         if (year && !fallback.size && monthlyMeters.length === meters.length && !year.has(r)) continue;
@@ -842,7 +846,8 @@ export function parseAnnualEnergyResults(
         // does not establish that an hourly column spans the year.
         let mTotal: number | undefined;
         let eVal: number | undefined;
-        let fuelKwh = 0;
+        let gasKwh = 0;
+        let propaneKwh = 0;
         for (const meter of meters) {
           const substitute = fallback.get(meter);
           const i = substitute?.months.has(mIdx) ? substitute.column : meter;
@@ -863,13 +868,15 @@ export function parseAnnualEnergyResults(
           mTotal = (mTotal ?? 0) + value;
           if (meter === elecIdx) eVal = value;
           // Match the fuel total in the annual End Uses table.
-          if (meter === gasIdx || meter === propaneIdx) fuelKwh += value;
+          if (meter === gasIdx) gasKwh = value;
+          if (meter === propaneIdx) propaneKwh = value;
         }
         if (mTotal === undefined || !Number.isFinite(mTotal)) continue;
         meterMonthly.set(mIdx, (meterMonthly.get(mIdx) ?? 0) + mTotal);
         if (eVal !== undefined) hasMeterElectricity = true;
         mtrElec += eVal ?? 0;
-        meterFuelKwh += fuelKwh;
+        meterGasKwh += gasKwh;
+        meterPropaneKwh += propaneKwh;
       }
 
       // A tabular electricity bill can fill an electricity gap, but it cannot
@@ -904,7 +911,9 @@ export function parseAnnualEnergyResults(
         }
         electricityTotalKwh = mtrElec;
       }
-      if (fuelTotalKwh === 0 && meterFuelKwh > 0) fuelTotalKwh = meterFuelKwh;
+      // A natural-gas reading covers only that meter. A combined fuel total already includes propane.
+      if (fuelTotalKwh === 0) fuelTotalKwh = meterGasKwh + meterPropaneKwh;
+      else if (gasOnlySummary) fuelTotalKwh += meterPropaneKwh;
     }
   }
 
