@@ -130,11 +130,14 @@ const LOW_SLOPE = 2 / 12;
  * How steep a roof or ceiling is, from its rise over run: `6 in 12`, or in a
  * metric model `26.6°`. A metric slope under 2 in 12 is a fall, printed in
  * percent (`2%`) as floors, drains and roofs that fall to drains print theirs.
+ * Metric reads the slope to 0.01%, as the percent prints, so a plane and a
+ * member that rounds its slope that far get the same words at the limit.
  */
 export function pitchText(rise: number, units: UnitSystem = DEFAULT_UNIT_SYSTEM): string {
   if (units !== "metric") return `${Math.round(rise * 12 * 10) / 10} in 12`;
-  if (Math.abs(rise) < LOW_SLOPE - 1e-9) return METRIC_SLOPE(rise);
-  return `${Math.round((Math.atan(rise) * 180 * 10) / Math.PI) / 10}°`;
+  const slope = Math.round(rise * 10000) / 10000;
+  if (Math.abs(slope) < LOW_SLOPE) return METRIC_SLOPE(slope);
+  return `${Math.round((Math.atan(slope) * 180 * 10) / Math.PI) / 10}°`;
 }
 
 const METRIC_NUMBER = formatter("length", PROFILE_METRIC_MM, { label: "none" });

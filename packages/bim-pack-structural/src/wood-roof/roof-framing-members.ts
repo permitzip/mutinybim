@@ -982,14 +982,14 @@ export function roofSchedule(members: readonly RoofMember[]): RoofScheduleRow[] 
   return [...map.values()].sort((a, b) => order.indexOf(a.role) - order.indexOf(b.role) || (a.size < b.size ? -1 : 1));
 }
 
-/** Pieces by size and cut length (to the nearest 1/8 in.), with the plumb-cut slope of sloped pieces. */
+/** Pieces by size and cut length (to the nearest 1/8 in.), with the plumb-cut slope of sloped pieces, as each member gives it: rounding it again would part it from its plane's. */
 export interface RoofCutRow { readonly size: string; readonly role: RoofRole; readonly lengthMm: number; readonly count: number; readonly slope: number }
 export function roofCutList(members: readonly RoofMember[]): RoofCutRow[] {
   const eighth = 25.4 / 8;
   const map = new Map<string, RoofCutRow>();
   for (const m of members) {
     const l = Math.round(m.lengthMm / eighth) * eighth;
-    const s = Math.round(Math.abs(m.slope) * 1000) / 1000;
+    const s = Math.abs(m.slope);
     const k = `${m.size}|${m.role}|${l.toFixed(3)}|${s}`;
     const row = map.get(k);
     map.set(k, { size: m.size, role: m.role, lengthMm: l, count: (row?.count ?? 0) + 1, slope: s });
