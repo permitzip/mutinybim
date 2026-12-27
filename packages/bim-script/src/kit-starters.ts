@@ -159,6 +159,7 @@ export const starters = {
     if (spec.rules?.kind !== "starter_rules") throw new ScriptRunError("starters.begin: pass the table starters.rules([...]) returned as rules.");
     const starter = spec.starter;
     const rules = new Map(spec.rules.rules.map((r) => [r.id, r] as const));
+    const units = onWorkingIfAny(ctx, (model) => unitSystemOf(model)) ?? "imperial";
     const given = new Map<string, { value: number | string; kind: StarterValueKind }>();
     for (const [id, raw] of Object.entries(spec.given ?? {})) {
       if (raw === undefined) continue;
@@ -168,7 +169,7 @@ export const starters = {
       const rule = rules.get(id);
       if (v.kind === "text" && v.value.toString().trim() === "") throw new ScriptRunError(`starters.begin: given value ${id} is empty. Leave it out (or pass undefined) to use ${rule ? "the rule" : "no value"}.`);
       if (v.kind !== "text" && !Number.isFinite(v.value as number)) throw new ScriptRunError(`starters.begin: given value ${id} isn't a finite number.`);
-      if (v.kind === "length" && (v.value as number) <= 0) throw new ScriptRunError(`starters.begin: given value ${id} is a length of ${v.value} mm; a given length must be more than zero. Leave it out to use ${rule ? "the rule" : "no value"}.`);
+      if (v.kind === "length" && (v.value as number) <= 0) throw new ScriptRunError(`starters.begin: given value ${id} is ${starterValueText(v.value, v.kind, units)}. A given length must be more than zero. Leave it out to use ${rule ? "the rule" : "no value"}.`);
       if (rule && rule.kind !== v.kind) throw new ScriptRunError(`starters.begin: given value ${id} is ${v.kind === "text" ? "words" : `a ${v.kind}`}, and the rule it overrides is ${rule.kind === "text" ? "words" : `a ${rule.kind}`}.`);
       given.set(id, v);
     }
@@ -176,7 +177,6 @@ export const starters = {
     const stamps = new Map<string, StarterStampField[]>();
     const uses = new Map<string, number>();
     let finished = false;
-    const units = onWorkingIfAny(ctx, (model) => unitSystemOf(model)) ?? "imperial";
     const known = () => [...new Set([...given.keys(), ...rules.keys()])].sort().join(", ");
     const lookup = (id: string) => {
       const g = given.get(id);

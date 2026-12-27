@@ -135,6 +135,7 @@ describe("starters.begin", () => {
     await expect(run(addThickness("another"), first)).rejects.toThrow(/already has a trace/);
     const second = await run(addThickness("test_starter"), first);
     expect(second.report("fields")).toEqual(["height", "thickness"]);
+    if (!STARTER_TRACE_FORM.template) throw new Error("The starter trace needs its schedule template");
     const form = evaluateFormSchedule(second.model, { kind: STARTER_TRACE_FORM.kind, template: STARTER_TRACE_FORM.template });
     expect(form.grid.rows.map((row) => row.slice(0, 2))).toEqual([["given", "FIRM"], ["wall.height", "FIRM"]]);
   });
