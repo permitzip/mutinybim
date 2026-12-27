@@ -16,7 +16,7 @@ export function drawSolids(view: ModelViewer3D) {
   };
   return {
     solid: (s: Solid, material: THREE.Material, outline: boolean, modeled = s.visualAsset !== undefined) => { add(view["soloDraw"](s, material, outline, false, new DrawMeshes(), modeled)); },
-    joined: (solids: readonly Solid[]) => { add(...[...groupMeshSolids(solids, () => "one").groups].map(([key, list]) => view["joinedDraw"](key, list, true))); },
+    joined: (solids: readonly Solid[]) => { add(...[...groupMeshSolids(solids, () => "one").groups].map(([key, list]) => view["joinedDraw"](key, list, true, new DrawMeshes()))); },
     grouped: (solids: readonly Solid[], material: THREE.Material) => { add(...view["groupedDraws"](solids.map((s) => ({ s, material })), new DrawMeshes())); },
     /** Take everything away again. */
     clear: () => { draws = []; add(); },
