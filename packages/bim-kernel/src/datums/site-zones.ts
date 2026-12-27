@@ -96,11 +96,10 @@ export function siteZoneWindowProblems(w: { readonly from?: unknown; readonly to
 /** Twice the signed area (positive: counter-clockwise). */
 function area2(ring: readonly Vec2[]): number {
   let s = 0;
-  for (let i = 0; i < ring.length; i++) {
-    const a = ring[i]!;
-    const b = ring[(i + 1) % ring.length]!;
+  ring.forEach((a, i) => {
+    const b = ring[(i + 1) % ring.length] ?? a;
     s += a.x * b.y - b.x * a.y;
-  }
+  });
   return s;
 }
 
@@ -124,9 +123,8 @@ export function siteZoneCentroid(ring: readonly Vec2[]): Vec2 {
   const a = area2(ring);
   let cx = 0;
   let cy = 0;
-  for (let i = 0; i < ring.length; i++) {
-    const p = ring[i]!;
-    const q = ring[(i + 1) % ring.length]!;
+  for (const [i, p] of ring.entries()) {
+    const q = ring[(i + 1) % ring.length] ?? p;
     const f = p.x * q.y - q.x * p.y;
     cx += (p.x + q.x) * f;
     cy += (p.y + q.y) * f;
@@ -300,7 +298,7 @@ export function readSiteZones(model: Pick<ModelState, "elements">, sel: SiteZone
 
   const ordered = [...boundaries.values()].sort((a, b) => a.level.elevationMm - b.level.elevationMm || (a.level.id < b.level.id ? -1 : 1));
   for (const b of ordered) {
-    const sameWindow = b.windows.length === b.sourceIds.length && b.windows.every((w) => w.from === b.windows[0]!.from && w.to === b.windows[0]!.to);
+    const sameWindow = b.windows.length === b.sourceIds.length && b.windows.every((w) => w.from === b.windows[0]?.from && w.to === b.windows[0]?.to);
     if (b.windows.length > 0 && !sameWindow) skipped.push(`${b.level.name} boundary: its elements carry different time windows, so the boundary was exported with none.`);
     features.push({
       id: `level-boundary:${b.level.id}`,

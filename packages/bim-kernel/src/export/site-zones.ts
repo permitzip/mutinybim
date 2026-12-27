@@ -3,6 +3,7 @@ import { registerBuiltinExportTarget, ExportTargetError, type ExportTargetDef, t
 import { describeLayoutBasis, layoutBasisOf, layoutCoordinateText, layoutPointToSite, type LayoutBasis } from "../datums/layout-points";
 import { SITE_ZONE_KINDS, siteZoneCentroid, siteZoneProblems, siteZoneRing, sortSiteZones, type SiteZoneFeature, type SiteZoneKind } from "../datums/site-zones";
 import type { Vec2 } from "../types";
+import { z } from "zod";
 export * from "../datums/site-zones";
 
 /** A GeoJSON position in the saved projected CRS: [easting, northing]. */
@@ -51,7 +52,7 @@ function elevation(basis: LayoutBasis, zMm: number): number {
 /** A closed GeoJSON ring, counter-clockwise (true north and a positive scale keep the model's turning). */
 function ringPositions(basis: LayoutBasis, ring: readonly Vec2[]): Position[] {
   const pts = ring.map((p) => position(basis, p));
-  return [...pts, pts[0]!];
+  return pts.length ? [...pts, pts[0] as Position] : pts;
 }
 
 /** The feature's geometry: a muster zone is the point people gather at, every other kind its outline. */
@@ -59,10 +60,12 @@ export function siteZoneGeometry(basis: LayoutBasis, f: Pick<SiteZoneFeature, "k
   const rings = f.polygons.map((r) => siteZoneRing(r)).filter((r): r is Vec2[] => r !== null);
   if (f.kind === "muster") {
     const pts = rings.map((r) => position(basis, siteZoneCentroid(r)));
-    return pts.length === 1 ? { type: "Point", coordinates: pts[0]! } : { type: "MultiPoint", coordinates: pts };
+    const [only, ...more] = pts;
+    return only && more.length === 0 ? { type: "Point", coordinates: only } : { type: "MultiPoint", coordinates: pts };
   }
   const polys = rings.map((r) => [ringPositions(basis, r)]);
-  return polys.length === 1 ? { type: "Polygon", coordinates: polys[0]! } : { type: "MultiPolygon", coordinates: polys };
+  const [one, ...rest] = polys;
+  return one && rest.length === 0 ? { type: "Polygon", coordinates: one } : { type: "MultiPolygon", coordinates: polys };
 }
 
 /** The `crs` member old readers look for, from an `EPSG:<n>` code; absent for any other name. */
@@ -114,10 +117,34 @@ export function writeSiteZonesGeoJson(basis: LayoutBasis, features: readonly Sit
   return { text: JSON.stringify(doc, null, 1) + "\n", features: out };
 }
 
+const positionSchema = z.tuple([z.number(), z.number()]);
+const zoneFileSchema = z.object({
+  type: z.literal("FeatureCollection"),
+  crs: z.object({ properties: z.object({ name: z.string() }) }).optional(),
+  mutinybim: z.object({ model_revision: z.number() }).optional(),
+  features: z.array(z.object({
+    type: z.literal("Feature"),
+    id: z.string(),
+    geometry: z.union([
+      z.object({ type: z.literal("Point"), coordinates: positionSchema }),
+      z.object({ type: z.literal("MultiPoint"), coordinates: z.array(positionSchema) }),
+      z.object({ type: z.literal("Polygon"), coordinates: z.array(z.array(positionSchema)) }),
+      z.object({ type: z.literal("MultiPolygon"), coordinates: z.array(z.array(z.array(positionSchema))) }),
+    ]),
+    properties: z.object({
+      name: z.string(), kind: z.enum(SITE_ZONE_KINDS), level: z.string(), bottom: z.number(), top: z.number().nullable(),
+      from: z.string().optional(), to: z.string().optional(), source_ids: z.array(z.string()),
+    }),
+  })),
+});
+
 /** Read a zone file `writeSiteZonesGeoJson` wrote back into its features. */
 export function readSiteZonesGeoJson(text: string): { readonly crs: string | null; readonly revision: number | null; readonly features: readonly SiteZoneFileFeature[] } {
-  const doc = JSON.parse(text) as { crs?: { properties?: { name?: string } }; mutinybim?: { model_revision?: number }; features?: SiteZoneFileFeature[] };
-  return { crs: doc.crs?.properties?.name ?? null, revision: doc.mutinybim?.model_revision ?? null, features: doc.features ?? [] };
+  const raw: unknown = JSON.parse(text);
+  const parsed = zoneFileSchema.safeParse(raw);
+  if (!parsed.success) throw new ExportTargetError(`Not a site zone file: ${parsed.error.issues.map((i) => `${i.path.join(".") || "file"}: ${i.message}`).join("; ")}.`);
+  const doc = parsed.data;
+  return { crs: doc.crs?.properties.name ?? null, revision: doc.mutinybim?.model_revision ?? null, features: doc.features as readonly SiteZoneFileFeature[] };
 }
 
 

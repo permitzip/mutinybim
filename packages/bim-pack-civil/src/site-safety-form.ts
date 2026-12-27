@@ -31,11 +31,11 @@ const KIND_WORDS: Readonly<Record<SiteZoneFeature["kind"], string>> = { restrict
 
 /** The centre the row prints: of the largest outline, so it is the muster point the file writes for a one-outline zone. */
 function centreOf(f: SiteZoneFeature): Vec2 {
-  let best = f.polygons[0]!;
+  let best: readonly Vec2[] = [];
   let bestArea = -1;
   for (const ring of f.polygons) {
     let a = 0;
-    for (let i = 0; i < ring.length; i++) { const p = ring[i]!; const q = ring[(i + 1) % ring.length]!; a += p.x * q.y - q.x * p.y; }
+    ring.forEach((p, i) => { const q = ring[(i + 1) % ring.length] ?? p; a += p.x * q.y - q.x * p.y; });
     if (Math.abs(a) > bestArea) { bestArea = Math.abs(a); best = ring; }
   }
   return siteZoneCentroid(best);

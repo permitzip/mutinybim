@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
   SITE_ZONE_FROM_KEY, SITE_ZONE_KEY, SITE_ZONE_KINDS, SITE_ZONE_TO_KEY, elementsOfKind, isReadonlyArray, isSiteZoneKind,
-  layoutCoordinateText, readSiteZones, siteZoneCentroid, siteZoneMarkOf, siteZoneWindowProblems, type Command, type SiteZoneKind,
+  layoutCoordinateText, readSiteZones, siteZoneCentroid, siteZoneMarkOf, siteZoneWindowProblems, type SiteZoneKind,
 } from "@permitzip/bim-kernel";
 import { describeLayoutBasis, layoutBasisOf, layoutPointToSite } from "@permitzip/bim-kernel/formats";
 import { ScriptRunError, type ScriptContext } from "./context";
@@ -88,7 +88,7 @@ export function safetyZones(ctx: ScriptContext, spec: SafetyZonesSpec = {}): Saf
       items: read.features.map((f): SafetyZone => {
         const zone = scriptSiteZoneCopy(f);
         if (!basis) return { ...zone, site: null };
-        const c = layoutPointToSite(basis, { ...siteZoneCentroid(f.polygons[0]!), z: 0 });
+        const c = layoutPointToSite(basis, { ...siteZoneCentroid(f.polygons[0] ?? []), z: 0 });
         const elev = (mm: number) => r4(layoutPointToSite(basis, { x: 0, y: 0, z: mm }).elevation);
         return { ...zone, site: { centre: { easting: r4(c.easting), northing: r4(c.northing) }, bottom: elev(f.bottomMm), top: f.topMm === null ? null : elev(f.topMm) } };
       }),
@@ -156,6 +156,6 @@ export function markSafetyZone(ctx: ScriptContext, spec: MarkSafetyZoneSpec): re
     if (merged.length) throw new ScriptRunError(`civil.markSafetyZone: with what ${id} already stores, ${merged.join("; ")}.`);
     return { id, values: { [SITE_ZONE_KEY]: spec.kind, ...(spec.from !== undefined ? { [SITE_ZONE_FROM_KEY]: spec.from } : {}), ...(spec.to !== undefined ? { [SITE_ZONE_TO_KEY]: spec.to } : {}) } };
   }));
-  for (const e of edits) ctx.edit({ type: "set_element_values", elementIds: [e.id], values: e.values } as unknown as Command);
+  for (const e of edits) ctx.edit({ type: "set_element_values", elementIds: [e.id], values: e.values });
   return edits.map((e) => e.id);
 }
