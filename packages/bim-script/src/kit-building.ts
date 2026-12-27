@@ -19,7 +19,7 @@ import { isReadonlyArray, componentBaseMm, outlineCcw, readSlabEdgeThickenings, 
 import { storeyWallFacePartCopy } from "./storey-wall-face-part-copy";
 import { buttFooting as buttFootingImpl, unbuttFooting as unbuttFootingImpl, type ButtFootingResult, type ButtFootingSpec, type UnbuttFootingResult, type UnbuttFootingSpec } from "./kit-footing-butt";
 import { assignFoundationType as assignFoundationTypeImpl, duplicateFoundationType as duplicateFoundationTypeImpl, foundationType as foundationTypeImpl, previewFoundationTypes as previewFoundationTypesImpl, renameFoundationType as renameFoundationTypeImpl, type FoundationTypeSpec } from "./kit-foundation-types";
-import { placeWoodTrusses as placeWoodTrussesImpl, setWoodTrussData as setWoodTrussDataImpl, woodTruss as woodTrussImpl, woodTrussData as woodTrussDataImpl, type PlaceWoodTrussesSpec, type WoodTrussInfo, type WoodTrussRecord, type WoodTrussSpec } from "./kit-wood-truss";
+import { placeWoodTrusses as placeWoodTrussesImpl, setWoodTrussData as setWoodTrussDataImpl, steelTruss as steelTrussImpl, type SteelTrussSpec, woodTruss as woodTrussImpl, woodTrussData as woodTrussDataImpl, type PlaceWoodTrussesSpec, type WoodTrussInfo, type WoodTrussRecord, type WoodTrussSpec } from "./kit-wood-truss";
 import type { WoodTrussData } from "@permitzip/bim-pack-structural";
 import { lookInside as lookInsideImpl, type LookInsideResult, type LookInsideSpec } from "./kit-look-inside";
 import { changeHollowMetalWall, hollowMetalFrame as hollowMetalFrameImpl, type HollowMetalFrameInfo, type HollowMetalFrameSpec, type HollowMetalWallFrameInfo } from "./kit-hollow-metal";
@@ -190,6 +190,7 @@ import {
   hasLeafSizes, isCurtainWall, mullionValues, readGlazingDividers, resolveDoorOperation, type GlazingDividers, type LeafSize, type LeafSizes, type MullionSettings,
 } from "@permitzip/bim-pack-architecture";
 import { STRUCT_STEM_WALL_CLASS, STRUCT_WALL_CLASS, WALL_FC_KEY, WALL_MARK_KEY, WALL_MATERIAL_ID, WALL_REINF_NOTES_KEY, type SupportStatus, N_PER_KIP, straightBarMat, type RebarMatSpec, FOOTING_OUTLINE_KEY, outlineChords, outlineCornersText, outlineProblem, BLOCKOUTS_KEY, blockoutsProblem, doubleTeeOfWidth, encodeBlockouts, isPrecastSection, memberSectionById, parseBlockouts, parseHssDesignation, precastSectionOf, SECTION_DEFINITION_KEY, sectionDefinitionText, sectionProblem, statedSectionNamed, STRUCTURAL_MATERIAL, type Blockout, type MemberSection, type PrecastSection, type WideFlangeDefinition } from "@permitzip/bim-pack-structural";
+import { elementRatings } from "@permitzip/bim-kernel/rated-routes";
 import { pinSpaceUse, pinnedUseForCommand } from "@permitzip/bim-calc";
 import { resolveSurfaceThermalAssembly, type AssemblySurface } from "@permitzip/bim-pack-thermal";
 import { emergencyModeOnEnable } from "@permitzip/bim-pack-electrical";
@@ -2397,11 +2398,19 @@ export const building = {
   woodTruss(ctx: ScriptContext, spec: WoodTrussSpec): WoodTrussInfo {
     return woodTrussImpl(ctx, spec);
   },
-  /** Places a run of one wood truss at a spacing, its seat `height` over the level. Returns the ids in order; each truss is an ordinary part to move, copy or delete. */
+  /**
+   * A prefabricated cold-formed steel truss from its shop drawing: as `woodTruss`, with `sections` (C-section designations)
+   * in place of lumber and no connector plates. Place it with `building.placeWoodTrusses`, then check its fit and stated
+   * loads with `structural.steelRoof` or `structural.steelFloor`.
+   */
+  steelTruss(ctx: ScriptContext, spec: SteelTrussSpec): WoodTrussInfo {
+    return steelTrussImpl(ctx, spec);
+  },
+  /** Places a run of one truss, wood or steel, at a spacing, its seat `height` over the level. Returns the ids in order; each truss is an ordinary part to move, copy or delete. */
   placeWoodTrusses(ctx: ScriptContext, spec: PlaceWoodTrussesSpec): readonly string[] {
     return placeWoodTrussesImpl(ctx, spec);
   },
-  /** Everything stored for a wood truss, by its type or a placed truss. */
+  /** Everything stored for a wood or steel truss, by its type or a placed truss. */
   woodTrussData(ctx: ScriptContext, id: string): WoodTrussRecord {
     return woodTrussDataImpl(ctx, id);
   },
@@ -4149,6 +4158,45 @@ export const building = {
     const ids = typeof elementIds === "string" ? [elementIds] : [...elementIds];
     ctx.edit({ type: "set_element_type", elementIds: ids, typeId });
   },
+  /**
+   * Every assembly rating an element carries (fire resistance, smoke barrier,
+   * sound class, and any kind an add-on registers), read from the element,
+   * then its type. With `typeId` (a model type, a starter type, or null for no
+   * type), also each rating after that retype, and the ones it would lose or
+   * lower: a door swapped for a type that keeps its fire rating can still drop
+   * its sound class. Nothing is changed.
+   */
+  ratings(ctx: ScriptContext, elementId: string, opts: ElementRatingsOptions = {}): ElementRatingsReport {
+    assertKnownOptions(opts, RATINGS_OPTION_KEYS, "building.ratings");
+    if ("typeId" in opts && opts.typeId !== null && (typeof opts.typeId !== "string" || opts.typeId.trim() === "")) {
+      throw new ScriptRunError(`building.ratings typeId is a type id, or null for no type; got ${JSON.stringify(opts.typeId)}.`);
+    }
+    return onWorking(ctx, "building.ratings", (model) => {
+      const el = model.elements[elementId];
+      if (!el) throw new ScriptReadError(`No element "${elementId}" in this read. Pass the id of a wall, door, window, slab or other typed element, and include its kind in reads.kinds.`);
+      if (el.kind === "element_type") throw new ScriptRunError(`"${elementId}" is a type, not an element. Pass a wall, door or other element that takes it.`);
+      const now = elementRatings(model.elements, el);
+      if (now.unreadType !== undefined) {
+        throw new ScriptReadError(`${elementId}'s type "${now.unreadType}" is outside this read, so its ratings through the type can't be read. Add "element_type" to reads.kinds (or the type's id to reads.ids).`);
+      }
+      if (!("typeId" in opts)) return { elementId, ratings: now.ratings, losses: [] };
+      const typeId = opts.typeId ?? null;
+      if (typeId === null) return { elementId, typeId, ...elementRatings(model.elements, el, { type: null }) };
+      const own = model.elements[typeId];
+      if (own && own.kind !== "element_type") throw new ScriptRunError(`"${typeId}" is a ${own.kind.replace(/_/g, " ")}, not an element type.`);
+      const starter = own ? null : starterElementType(typeId);
+      const slice = sliceOf(ctx);
+      if (starter && slice && !sliceHoldsAll(slice, "element_type") && !slice.reads.ids?.includes(typeId)) {
+        throw new ScriptReadError(`Cannot distinguish starter defaults from a saved type "${typeId}" outside this read. Include "element_type" in reads.kinds or the proposed type in reads.ids.`);
+      }
+      const type = own?.kind === "element_type" ? own : starter ? starterTypeRecord(starter) : null;
+      if (!type) throw new ScriptRunError(`No element type "${typeId}" in the model or the add-ons' starter types. Pass a type id the model has (include "element_type" in reads.kinds), a starter type id, or null for no type.`);
+      // The same lines set_element_type holds, so a swap read here is one building.setType can make.
+      if (type.forKinds && !type.forKinds.includes(el.kind)) throw new ScriptRunError(`${type.name} is a type for ${type.forKinds.map((k) => `${k}s`).join(" and ")}; ${elementId} is a ${el.kind.replace(/_/g, " ")}.`);
+      if (starter?.variant !== undefined && el.kind === "opening" && el.openingType !== starter.variant) throw new ScriptRunError(`${type.name} is a ${starter.variant.replace(/_/g, " ")} type; ${elementId} is a ${el.openingType.replace(/_/g, " ")}.`);
+      return { elementId, typeId, ...elementRatings(model.elements, el, { type, name: type.name }) };
+    });
+  },
   /** Pin / lock elements (building, structure, parts, or MEP runs) so edits leave them alone. */
   lock(ctx: ScriptContext, elementIds: string | readonly string[], reason = "Pinned by script"): void {
     const ids = typeof elementIds === "string" ? [elementIds] : [...elementIds];
@@ -5127,6 +5175,39 @@ export const building = {
   /** Associative placement for footings: `anchor`, `unanchor`, `supports` and their reads (`supportedBy`, `foundationsOf`, `anchoredTo`, `anchorStatus`, `gridIntersection`). */
   ...foundationAnchors,
 };
+
+export interface ElementRatingsOptions {
+  /** Also read each rating as it would be with this type: a model type id, a starter type id, or null for no type. */
+  readonly typeId?: string | null;
+}
+
+const RATINGS_OPTION_KEYS = knownOptionKeys<ElementRatingsOptions>({ typeId: true });
+
+export interface ElementRating {
+  /** The rating kind's id (`fire_resistance`, `smoke_barrier`, `acoustic`, or an add-on's). */
+  readonly kind: string;
+  readonly label: string;
+  /** In force now; null when not rated of this kind. Fire resistance in hours, sound as the STC number, a yes / no rating as 1 or 0. */
+  readonly value: number | null;
+  /** The value in words ("1-hour", "STC 46"); null when not rated. */
+  readonly text: string | null;
+  /** With `typeId`: the rating after the retype. */
+  readonly after?: number | null;
+  readonly afterText?: string | null;
+  /** With `typeId`: rated now and not with the new type. */
+  readonly lost?: boolean;
+  /** With `typeId`: still rated with the new type, but lower. */
+  readonly lowered?: boolean;
+}
+
+export interface ElementRatingsReport {
+  readonly elementId: string;
+  /** The type it was compared with, when `typeId` was passed. */
+  readonly typeId?: string | null;
+  readonly ratings: readonly ElementRating[];
+  /** With `typeId`: each rating the retype loses or lowers, in words. Empty when it keeps them all. */
+  readonly losses: readonly string[];
+}
 
 export interface LoadTemplateItemSpec {
   readonly connectionType?: string;
