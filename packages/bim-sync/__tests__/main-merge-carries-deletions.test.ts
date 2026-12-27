@@ -27,6 +27,18 @@ async function throughA(responsibilities: readonly Responsibility[] = []) {
   return { ...p, x, a, update };
 }
 
+/** While set, the host reads as a server from before this rule did. */
+let mockOlderServer = false;
+jest.mock("../src/branches/received", () => {
+  const actual = jest.requireActual<typeof import("../src/branches/received")>("../src/branches/received");
+  const { NOTHING_RECEIVED } = jest.requireActual<typeof import("@permitzip/bim-kernel")>("@permitzip/bim-kernel");
+  const receivedReader: typeof actual.receivedReader = (...args) => {
+    const read = actual.receivedReader(...args);
+    return async (sides) => (mockOlderServer ? { received: NOTHING_RECEIVED, cutShort: false } : read(sides));
+  };
+  return { ...actual, receivedReader };
+});
+
 describe("merging X into Main", () => {
   it("deletes what X deleted, shown before anyone approves, and one undo brings it back", async () => {
     const p = await throughA();
@@ -94,15 +106,18 @@ describe("merging X into Main", () => {
 
   it("an approval given on a preview that didn't show the deletion lands nothing", async () => {
     const p = await throughA();
-    await p.send(p.x.at, room("301"));
-    // An older server previews the same after X deletes 101: it doesn't see the deletion.
+    await p.send(p.x.at, room("301"), remove("101"));
+    mockOlderServer = true;
     const old = await p.shown(p.x);
-    expect(old.parts).toMatchObject([{ elementIds: ["301"] }]);
+    mockOlderServer = false;
+    // The same revisions, and it lists the deletion as left on Main.
+    expect(old).toMatchObject({ parts: [{ elementIds: ["301"] }], notDeleted: [{ elementId: "101" }] });
+    const now = await p.shown(p.x);
+    expect([now.branchHead, now.mainHead]).toEqual([old.branchHead, old.mainHead]);
+    expect(now.parts.flatMap((part) => part.elementIds).sort()).toEqual(["101", "301"]);
     p.approve(old.parts[0]?.deltaDigest ?? "", old.branchHead);
-    await p.send(p.x.at, remove("101"));
     expect(await p.apply(p.x)).toMatchObject({ landed: [], allLanded: false });
-    expect(await p.onMain("101")).toBeDefined();
-    expect(await p.onMain("301")).toBeUndefined();
+    expect([await p.onMain("101"), await p.onMain("301")].map(Boolean)).toEqual([true, false]);
   });
 
   it("lists what the history can't prove, and deletes nothing", async () => {
@@ -112,7 +127,8 @@ describe("merging X into Main", () => {
     await p.ask(x, a, { includeIds: ["101"] });
     await p.toMain(a);
     await p.send(x.at, remove("101", "102"));
-    expect(await p.shown(x)).toMatchObject({ parts: [], conflicts: [], alreadyOnMain: 0, notDeleted: [{ elementId: "101", name: "Office" }] });
+    // Neither side has 102. Main still has 101, so it isn't "already there".
+    expect(await p.shown(x)).toMatchObject({ parts: [], conflicts: [], alreadyOnMain: 1, notDeleted: [{ elementId: "101", name: "Office" }] });
   });
 
   it("follows eight branches, then says the check was cut short", async () => {
