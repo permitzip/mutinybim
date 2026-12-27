@@ -8,6 +8,7 @@
  * leave an answer, a reply or a saved view out of a topic unseen. Numbers are
  * sent as question ids, so renumbering after approval can't change the file.
  */
+import { readStoredZip, writeBcf } from "@permitzip/bim-ifc";
 import { DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { defineScript, documents, runScript, sliceModel, type ScriptContext } from "../src/index";
 
@@ -116,5 +117,40 @@ it("rejects both preview and export when sheets or the rest of the model are out
   ]) {
     await expect(run(body, { model, kinds: ["question", "question_answer", "question_reply", "view", "level"] })).rejects.toThrow('Add "sheet"');
     await expect(run(body, { model, areaOnly: true })).rejects.toThrow("without a level or zone");
+  }
+});
+
+it("requires a pin's level and all geometry for a legacy 3D crop, matching the archived pin and camera", async () => {
+  let saved = runCmd(makeModel(false), { type: "create_level", levelId: "roof", name: "High roof", elevationMm: 30_000 });
+  saved = runCmd(saved, { type: "create_element", elementId: "wall", kind: "wall", levelId: "roof",
+    placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 6000, y: 0 } }, size: { heightMm: 8000, thicknessMm: 200 } } as Command);
+  saved = runCmd(saved, { type: "create_view", viewId: "v", name: "Look", viewType: "three_d",
+    crop: { min: { x: 0, y: 0 }, max: { x: 10_000, y: 8000 } } } as Command);
+  saved = runCmd(saved, { type: "add_question", questions: [{ questionId: "pin", number: "Q-3", text: "Review this?", askOf: "Team",
+    anchor: { point: { levelId: "lvl-1", position: { x: 120, y: 390 } }, documentRefs: [{ kind: "view", id: "v" }] } }] } as Command);
+  const view = saved.elements.v;
+  if (view?.kind !== "view") throw new Error("Expected the saved 3D view");
+  const model = { ...saved, elements: { ...saved.elements, v: { ...view, props: {} } } };
+  const preview = (ctx: ScriptContext) => {
+    const topic = documents.bcfTopics(ctx)[0]!;
+    ctx.report("pin", topic.description);
+    ctx.report("eye", topic.viewpoint?.camera.point ?? []);
+  };
+  const complete = await run(preview, { model });
+  const archive = writeBcf({ model, project: { id: "site", name: "Test" }, timeStamp: "2026-12-26T12:34:56Z" });
+  const files = readStoredZip(archive.bytes);
+  const text = (file: string) => new TextDecoder().decode(files.get(archive.topics[0]!.topicGuid + "/" + file));
+  const description = complete.report?.[0]?.value;
+  expect(description).toContain("Pin on Level 1");
+  expect(text("markup.bcf").replaceAll("&quot;", '"')).toContain(description);
+  const eye = complete.report?.[1]?.value;
+  if (!Array.isArray(eye) || eye.length !== 3) throw new Error("Expected a camera");
+  expect(text("viewpoint.bcfv")).toContain(`<CameraViewPoint><X>${eye[0]}</X><Y>${eye[1]}</Y><Z>${eye[2]}</Z></CameraViewPoint>`);
+  const withLevels = [...ALL_KINDS, "level"];
+  for (const body of [preview, (ctx: ScriptContext) => { documents.exportModel(ctx, { format: "bcf" }); },
+    (ctx: ScriptContext) => { ctx.export({ target: "bcf", scope: { kind: "model" }, label: "Topics" }); }]) {
+    await expect(run(body, { model, kinds: ALL_KINDS })).rejects.toThrow(/pin.*level/i);
+    await expect(run(body, { model, kinds: withLevels })).rejects.toThrow(/3D.*read all/i);
+    await expect(run(body, { model: saved, kinds: withLevels })).resolves.toBeDefined();
   }
 });

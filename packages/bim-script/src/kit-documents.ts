@@ -125,7 +125,6 @@ import {
   planAutoTopDescription,
   planReachRange,
   prepareQuestionExchangePacket,
-  bcfTopicPlans,
   type BcfTopicPlan,
   prepareQuestionExchangeResponse,
   polygonBounds,
@@ -340,7 +339,7 @@ import { onCompleteWorking, onUneditedInput, onWorking, onWorkingWithTouched, sl
 import { DESIGN_OPTION_SHEET_ID, placeOptionComparisonSpec, type PlaceOptionComparisonSpec } from "./kit-design-options";
 import { SITE_SUMMARY_CONTROLS, siteSummary, siteSummaryNoteCommands, type ProFormaInput, type SiteSummary, type SiteSummaryControl, type SiteSummarySource, type SiteSummaryZoningRead } from "@permitzip/bim-pack-development";
 import { cost } from "./kit-cost";
-import { bcfQuestionsForExport, requireBcfReads, requireReadSubjects } from "./kit-bcf";
+import { bcfQuestionsForExport, readBcfTopics } from "./kit-bcf";
 import { layoutPoints, layoutPointsForExport, type LayoutPointRow, type LayoutPointSet, type LayoutPointsSpec } from "./kit-layout-points";
 
 export type { KeynoteConsistencyOptions, KeynoteConsistencyReport, SheetKeynoteLocation } from "./keynote-consistency";
@@ -4759,15 +4758,7 @@ export const documents = {
    */
   bcfTopics(ctx: ScriptContext, opts: { readonly questions?: readonly string[] } = {}): readonly BcfTopicPlan[] {
     assertKnownOptions(opts, BCF_TOPIC_OPTIONS, "documents.bcfTopics");
-    requireBcfReads(ctx, "documents.bcfTopics");
-    const plans = onWorking(ctx, "documents.bcfTopics", (model) => {
-      try {
-        return bcfTopicPlans(model, opts.questions === undefined ? {} : { questions: opts.questions });
-      } catch (err) {
-        throw new ScriptRunError(err instanceof Error ? err.message : String(err));
-      }
-    });
-    return requireReadSubjects(ctx, plans, "documents.bcfTopics");
+    return readBcfTopics(ctx, opts.questions, "documents.bcfTopics");
   },
   /** Draft a portable answer from a verified packet, without reading or editing a model. */
   prepareQuestionExchangeResponse(packet: unknown, claimedResponder: string, message: string): QuestionExchangeResponse {
