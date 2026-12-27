@@ -15,6 +15,8 @@ import { z } from "zod";
  */
 
 export const WOOD_TRUSS_CLASS = "struct.wood_truss";
+/** A truss of cold-formed steel C-sections, entered from its shop drawing the same way. */
+export const CFS_TRUSS_CLASS = "struct.cfs_truss";
 export const WOOD_TRUSS_MAX_PLIES = 6;
 
 const finite = z.number().finite();
@@ -32,6 +34,8 @@ const memberSchema = {
   depthMm: positive,
   /** Species and grade as the drawing gives them ("SP No.2"). */
   grade: z.string().trim().min(1).max(80).optional(),
+  /** Steel trusses: the C-section's flange across the truss, its steel and its lip. */
+  steel: z.strictObject({ flangeMm: positive, thicknessMm: positive, lipMm: finite.nonnegative() }).optional(),
 };
 const endCut = z.enum(["plumb", "square"]);
 
@@ -42,6 +46,8 @@ export type TrussReactionCase = (typeof TRUSS_REACTION_CASES)[number];
 export const woodTrussDataSchema = z.looseObject({
   schema: z.literal(1),
   mark: z.string().trim().min(1).max(48),
+  /** Left out for wood. */
+  material: z.literal("steel").optional(),
   /** The named shape it was made from, or "explicit". */
   configuration: z.string().trim().min(1).max(40),
   plies: z.number().int().min(1).max(WOOD_TRUSS_MAX_PLIES),

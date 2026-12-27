@@ -82,6 +82,36 @@ describe("labels on a piping isometric", () => {
     expect(leaders(items)).toEqual([]);
   });
 
+  it.each(ISOMETRIC_AZIMUTHS)("leads a valve label clear of parallel risers seen from the %s", (azimuth) => {
+    // The inner pair blocks both sides on every row. The outer pair is beyond the original label's reach.
+    const risers = [-2, -0.6, 0, 0.6, 2].map((y) => ({
+      ...pipe(`rise${y}`, [0, y, 0], [0, y, 12]),
+      systemKind: y === 0 ? "domestic_hot_water" : "domestic_cold_water",
+    }));
+    const valve = { ...station("valve", "device", "SOV", [0, 0, 6]), service: "domestic_hot_water" };
+    const { items, nodes } = layoutPipingIsometric([valve], risers, { azimuth });
+    expect(pipes(items)).toHaveLength(risers.length);
+    expect(labels(items).map((l) => l.name)).toEqual(["SOV"]);
+    expect(covered(items)).toEqual([]);
+    const [leader] = leaders(items);
+    const tip = leader?.points[1];
+    const center = nodes[0]?.center;
+    if (!leader || !tip || !center) throw new Error("The valve has no leader");
+    expect(leader.nodeId).toBe(valve.id);
+    expect(Math.hypot(tip.x - center.x, tip.y - center.y)).toBeLessThan(1.5);
+  });
+
+  it("keeps a wrapped pipe tag's full backing off the pipe beside another stack", () => {
+    const first = pipe("named", [0, 0, 0], [0, 0, 20]);
+    const second = pipe("parallel", [8 / 12, -8 / 12, 0], [8 / 12, -8 / 12, 20]);
+    const wc = station("wc", "terminal", "WC-1", [0, 0, 20], "named");
+    if (!wc.feed) throw new Error("Missing connection");
+    const label = '3" PVC SAN';
+    const { items } = layoutPipingIsometric([{ ...wc, feed: { ...wc.feed, label } }], [first, second]);
+    expect(labels(items).map((l) => l.name)).toContain(label);
+    expect(covered(items)).toEqual([]);
+  });
+
   it("joins a label moved up or down to what it names with a leader", () => {
     // A pipe passes on through the cleanout, level across the sheet: there is no room on either side.
     const level = pipe("level", [-10, 10, 0], [10, -10, 0]);

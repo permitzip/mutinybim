@@ -285,6 +285,7 @@ export async function exportScriptRequests(
       ...(req.indoorRelativeHumidity !== undefined ? { indoorRelativeHumidity: req.indoorRelativeHumidity } : {}),
       ...(req.points !== undefined ? { points: req.points } : {}),
       ...(req.columns !== undefined ? { columns: req.columns } : {}),
+      ...(req.zones !== undefined ? { zones: req.zones } : {}),
       ...(req.questions !== undefined ? { questions: req.questions } : {}),
     },
   });

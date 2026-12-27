@@ -65,6 +65,8 @@ import { CLASS_POINT } from "@permitzip/bim-pack/runtime";
 import { ELECTRICAL_KEYNOTE_TABLES } from "./keynotes";
 import { LIBRARY_ROWS_POINT, PARAMETER_SET_POINT, type PackParameterSet } from "@permitzip/bim-kernel";
 import { ELECTRICAL_LAMPS, ELECTRICAL_PHOTOMETRICS_PARAMETER_SET, PHOTOMETRIC_GRID_ROW } from "./photometrics";
+import { LIGHTING_SHEET_CHECK } from "./photometrics/sheet-check";
+import { CALC_SHEET_POINT } from "@permitzip/bim-kernel/calc-sheets";
 import { STANDBY_ROLE_PARAMETERS } from "./connections/standby-role";
 import { ELECTRICAL_CONTROL_ZONE_PARAMETER_SET } from "./controls/values";
 import { ELECTRICAL_SUPPLY_PARAMETER_SET } from "./connections/host-supply";
@@ -213,7 +215,10 @@ const SURFACES: NetworkAdapterItem["surfaces"] = {
   },
 };
 
-const ADAPTER: NetworkAdapterItem = { surfaces: SURFACES, id: "electrical", adapter: electricalAdapter, sourcesFor: electricalSourcesFor, connect: electricalConnect };
+const ADAPTER: NetworkAdapterItem = {
+  surfaces: SURFACES, id: "electrical", adapter: electricalAdapter, sourcesFor: electricalSourcesFor, connect: electricalConnect,
+  assetSupply: { serviceId: "power", basis: "the served-from circuit and feeders that power it" },
+};
 
 const ELECTRICAL_DIAGRAM_UI = {
   treeOrdering: true,
@@ -379,6 +384,7 @@ export const ELECTRICAL_CONTRIBUTIONS: readonly ErasedContribution[] = [
   contribute(CONNECTION_FIELD_POINT, ELECTRICAL_CONNECTION_FIELDS),
   contribute(DIAGRAM_LAYOUT_POINT, [ONE_LINE_LAYOUT_ROW, CONTROLS_DIAGRAM_LAYOUT_ROW]),
   contribute(VIEW_GRAPHICS_POINT, [CIRCUIT_GRAPHICS_ROW, PHOTOMETRIC_GRID_ROW]),
+  contribute(CALC_SHEET_POINT, [LIGHTING_SHEET_CHECK]),
   contribute(LOAD_SECTION_POINT, [ELECTRICAL_LOAD_SECTION]),
   contribute(SERVICE_POINT, [...ELECTRICAL_SERVICE_ROWS, ...ELECTRICAL_PROFILE_SERVICE_ROWS, CONTROL_SERVICE, BATTERY_DC_SERVICE]),
   contribute(FITTING_FAMILY_POINT, [...ELECTRICAL_PROFILE_FITTINGS, ...CONDUIT_FITTINGS]),

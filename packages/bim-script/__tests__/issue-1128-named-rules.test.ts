@@ -47,7 +47,7 @@ const report = <T>(output: ScriptOutput, label: string): T => {
 /** The example's bathroom group with the floor drain 10 ft from the wet-vented branch (a 2 in. trap is allowed 8 ft). */
 async function longTrapArmModel(): Promise<ModelState> {
   const empty: ModelState = { modelId: "issue-1128-kit", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS };
-  const { model } = await exec(empty, ventingCheckExample, { floorDrainArm: 10 * 0.3048 });
+  const { model } = await exec(empty, ventingCheckExample, { floorDrainArm: 10 * 0.3048, ventTop: 12 * 0.3048 });
   return model;
 }
 
@@ -76,7 +76,7 @@ describe("checks.rules: the rule ids a script can name", () => {
     expect(layout.map((r) => r.id)).toEqual([...VENT_LAYOUT_RULES]);
     for (const r of layout) {
       expect(r.title).toMatch(/IPC/);
-      expect(r.version).toBe(1);
+      expect(r.version).toBe(r.id === "vent-roof-terminal" ? 2 : 1);
       expect(r.rulesets).toEqual(["default", "issue"]);
     }
   });
