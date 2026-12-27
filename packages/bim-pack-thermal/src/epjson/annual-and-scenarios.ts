@@ -136,6 +136,11 @@ function finiteNum(v: unknown, fallback = 0): number {
   return fallback;
 }
 
+// The selected facility meters report consumption. Signed net export is a different meter.
+function isConsumption(value: number): boolean {
+  return Number.isFinite(value) && value >= 0;
+}
+
 function reportedPower(value: unknown): number | null {
   const power = finiteNum(value, Number.NaN);
   return power >= 0 ? power : null;
@@ -169,7 +174,7 @@ function splitCsvLine(line: string): string[] {
   let cur = "";
   let inQuotes = false;
   for (let i = 0; i < line.length; i += 1) {
-    const ch = line[i]!;
+    const ch = line.charAt(i);
     if (ch === '"') {
       if (inQuotes && line[i + 1] === '"') {
         cur += '"';
@@ -207,9 +212,8 @@ function unitScaleToKwh(headerOrUnit: string): number {
 function parseMonthIndexFromLabel(raw: string): number | null {
   const s = raw.trim().toLowerCase();
   const names = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
-  for (let i = 0; i < 12; i += 1) {
-    if (s.startsWith(names[i]!)) return i;
-  }
+  const named = names.findIndex((name) => s.startsWith(name));
+  if (named >= 0) return named;
   const mSlash = s.match(/^(\d{1,2})\//);
   if (mSlash) {
     const m = Number(mSlash[1]);
@@ -236,6 +240,8 @@ function calendarIntervals(lines: readonly string[], hourlyMeters: readonly numb
   const complete = new Set(hourly ? [...hourlyMeters, ...dailyMeters] : dailyMeters);
   if (complete.size === 0) return null;
   const monthEnds = new Set<number>();
+  const dayEnds = new Set<number>();
+  const stampOf = (label: string) => /^(\d{1,2})\/(\d{1,2})(?:\s+(\d{1,2}):00:00)?$/.exec(label);
   let row = lines.length - 1;
   for (let month = 12; month >= 1; month--) {
     monthEnds.add(row);
@@ -244,20 +250,41 @@ function calendarIntervals(lines: readonly string[], hourlyMeters: readonly numb
     if (last === undefined) return null;
     for (let day = last; day >= 1; day--) {
       for (let hour = hourly ? 24 : 1; hour >= 1; hour--) {
-        if (row === 0) return null;
-        const cells = splitCsvLine(lines[row--] ?? "");
-        const label = cells[0] ?? "";
-        const stamp = /^(\d{1,2})\/(\d{1,2})(?:\s+(\d{1,2}):00:00)?$/.exec(label);
-        if (!stamp || Number(stamp[1]) !== month || Number(stamp[2]) !== day) return null;
-        if (hourly ? Number(stamp[3]) !== hour : stamp[3] !== undefined) return null;
+        const cells = splitCsvLine(lines[row] ?? "");
+        const stamp = stampOf(cells[0] ?? "");
+        // Catch a repeated first hour before stepping back to the previous
+        // day's 24:00. Otherwise the extra row looks like a missing daily total.
+        const prior = hourly && hour === 1 && dailyMeters.length
+          ? stampOf(splitCsvLine(lines[row - 1] ?? "")[0] ?? "")
+          : null;
+        const repeatedFirst = prior && Number(prior[1]) === month && Number(prior[2]) === day && Number(prior[3]) === 1;
+        if (repeatedFirst || !stamp || Number(stamp[1]) !== month || Number(stamp[2]) !== day ||
+          (hourly ? Number(stamp[3]) !== hour : stamp[3] !== undefined)) {
+          // A missing hour invalidates every hourly series, but a verified
+          // day-end still accounts for that day. Resume at the previous 24:00
+          // and check its date normally. A missing or repeated day fails.
+          if (!hourly || hour === 24 || !dailyMeters.length) return null;
+          for (const i of hourlyMeters) complete.delete(i);
+          while (row > 0) {
+            const previous = stampOf(splitCsvLine(lines[row] ?? "")[0] ?? "");
+            if (previous?.[3] === "24") {
+              if (Number(previous[1]) === month && Number(previous[2]) === day) return null;
+              break;
+            }
+            row--;
+          }
+          break;
+        }
+        if (!hourly || hour === 24) dayEnds.add(row);
+        row--;
         for (const i of complete) {
           if (hourly && hour !== 24 && dailyMeters.includes(i)) continue;
-          if (!Number.isFinite(finiteNum(cells[i], Number.NaN))) complete.delete(i);
+          if (!isConsumption(finiteNum(cells[i], Number.NaN))) complete.delete(i);
         }
       }
     }
   }
-  return { start: row + 1, hourly, complete, monthEnds };
+  return { start: row + 1, complete, monthEnds, dayEnds };
 }
 
 // ReadVarsESO writes sizing periods before the weather run. With only monthly
@@ -646,7 +673,7 @@ export function parseAnnualEnergyResults(
             const kwh = finiteNum(cells[c], NaN) * unitScaleToKwh(h);
             if (!Number.isFinite(kwh)) continue;
             if (/^electricity(?::facility)?\s*\[(?:J|Joules?|MJ|GJ|kWh|MWh|kBtu)\]$/i.test(h)) {
-              if (tabularElectricity.has(mIdx)) continue;
+              if (!isConsumption(kwh) || tabularElectricity.has(mIdx)) continue;
               tabularElectricity.set(mIdx, kwh);
             }
             sumMonth = (sumMonth ?? 0) + kwh;
@@ -672,10 +699,11 @@ export function parseAnnualEnergyResults(
   const partialMeterMonths = new Set<number>();
   if (meterCsv) {
     const lines = meterCsv.split(/\r?\n/).filter((l) => l.trim().length > 0);
-    if (lines.length >= 2) {
+    const [headerLine] = lines;
+    if (headerLine !== undefined && lines.length >= 2) {
       // Exclude power before selecting a column so a later energy reading
       // for the same facility stays eligible and keeps its original CSV index.
-      const headers = splitCsvLine(lines[0]!).map((header) => {
+      const headers = splitCsvLine(headerLine).map((header) => {
         if (!/:facility\s*\[\s*(?:k|m|g)?w\s*\]/i.test(header)) return header;
         warnings.push(`Skipped ${header} because it reports power. Supply meter energy in J or kWh.`);
         return "";
@@ -690,8 +718,12 @@ export function parseAnnualEnergyResults(
         monthlyMeterIndex(headers, /^districtheatingsteam:facility\b/i),
       ].filter((i) => i >= 0);
       if (!splitHeat.length) splitHeat.push(monthlyMeterIndex(headers, /^districtheating:facility\b/i));
-      const kwh = (cells: readonly string[], i: number) =>
-        i < 0 ? 0 : finiteNum(cells[i], Number.NaN) * unitScaleToKwh(headers[i]!);
+      const kwh = (cells: readonly string[], i: number) => {
+        if (i < 0) return 0;
+        const header = headers[i];
+        if (header === undefined) throw new Error(`The EnergyPlus meter file has no heading for column ${i + 1}.`);
+        return finiteNum(cells[i], Number.NaN) * unitScaleToKwh(header);
+      };
       const meters = [elecIdx, gasIdx, distCoolIdx, ...splitHeat].filter((i) => i >= 0);
       const monthlyMeters = meters.filter((i) => /\(monthly\)$/i.test(headers[i] ?? ""));
       // A monthly column can have a blank even when the same meter has a full
@@ -715,24 +747,39 @@ export function parseAnnualEnergyResults(
       // available daily subtotals, but never promote them to an annual result.
       for (const i of candidates) {
         if (!meters.includes(i) || intervals?.complete.has(i)) continue;
+        // Without a monthly column, one complete series for this meter is
+        // enough. Use it for the whole year so intervals are never counted twice.
+        const column = candidates.find((j) => names[j] === names[i] && intervals?.complete.has(j));
+        if (column !== undefined) {
+          fallback.set(i, { column, months: new Set(MONTH_ENDS.keys()) });
+          warnings.push(`Used ${headers[column]} because ${headers[i]} has missing readings.`);
+          continue;
+        }
         for (let month = 0; month < 12; month++) partialMeterMonths.add(month);
         warnings.push(intervals
           ? `Skipped ${headers[i]} because readings are missing. Check the full weather year.`
           : `Could not verify a full weather year for ${headers[i]}. Check for missing or repeated dates.`);
       }
-      if (intervals) {
+      // Monthly-only files also identify the twelve reporting rows. A table
+      // for one fuel must not conceal a blank in another facility meter.
+      if (year) {
         for (const i of monthlyMeters) {
           const months = new Set<number>();
-          for (const row of intervals.monthEnds) {
+          for (const row of year) {
             const cells = splitCsvLine(lines[row] ?? "");
-            if (Number.isFinite(finiteNum(cells[i], Number.NaN))) continue;
+            if (isConsumption(finiteNum(cells[i], Number.NaN))) continue;
             const month = parseMonthIndexFromLabel(cells[0] ?? "");
             if (month !== null) months.add(month);
           }
           if (!months.size) continue;
-          const column = candidates.find((j) => names[j] === names[i] && intervals.complete.has(j));
+          const column = candidates.find((j) => names[j] === names[i] && intervals?.complete.has(j));
           if (column === undefined) {
-            for (const month of months) partialMeterMonths.add(month);
+            for (const month of months) {
+              // A validated electricity bill already fills this gap in an all-electric
+              // profile. It cannot establish the total for a multi-fuel month.
+              if (meters.length === 1 && i === elecIdx && tabularMonths.has(month) && tabularElectricity.has(month)) continue;
+              partialMeterMonths.add(month);
+            }
             warnings.push(`Missing readings in ${headers[i]}. Supply a complete monthly, daily or hourly series for this meter.`);
           } else {
             fallback.set(i, { column, months });
@@ -746,7 +793,9 @@ export function parseAnnualEnergyResults(
 
       for (let r = 1; meters.length && r < lines.length; r += 1) {
         if (year && !fallback.size && monthlyMeters.length === meters.length && !year.has(r)) continue;
-        const cells = splitCsvLine(lines[r]!);
+        const line = lines[r];
+        if (line === undefined) throw new Error(`The EnergyPlus meter file is missing row ${r + 1}.`);
+        const cells = splitCsvLine(line);
         const dateCell = cells[0] ?? "";
         const ordinaryRow = !isDesignDayOrSizingTimestamp(dateCell);
         const monthlyRow = year?.has(r) ?? ordinaryRow;
@@ -766,13 +815,15 @@ export function parseAnnualEnergyResults(
           if (monthlyMeters.includes(i)) use = monthlyRow;
           else if (hourlyMeters.includes(i)) use = intervalRow && intervals.complete.has(i);
           else if (dailyMeters.includes(i) && intervals) {
-            use = intervalRow && intervals.complete.has(i) && (!intervals.hourly || /24:00:00$/.test(dateCell));
+            use = intervalRow && intervals.complete.has(i) && intervals.dayEnds.has(r);
           }
           if (!use) continue;
-          const value = kwh(cells, i);
+          const reading = kwh(cells, i);
+          const value = isConsumption(reading) ? reading : Number.NaN;
           // Missing readings in a verified interval year have already been
-          // flagged. Keep independent fuels. Partial CSV rows still need all cells.
-          if (intervals && !Number.isFinite(value)) continue;
+          // flagged, as have blanks in a verified monthly file. Keep the
+          // other fuels in those rows. Partial CSV rows still need all cells.
+          if (year && !Number.isFinite(value)) continue;
           mTotal = (mTotal ?? 0) + value;
           if (meter === elecIdx) eVal = value;
           if (meter === gasIdx) gVal = value;
@@ -801,7 +852,21 @@ export function parseAnnualEnergyResults(
       if (meterMonthly.size < 12) {
         warnings.push(`Incomplete facility meter data (${meterMonthly.size} of 12 months). Check the missing months before using this profile.`);
       }
-      if (hasMeterElectricity) electricityTotalKwh ??= mtrElec;
+      if (hasMeterElectricity && electricityTotalKwh === undefined) {
+        // A complete all-electric year may include replacement bills. Count
+        // only months that actually supplied the profile from the table.
+        if (meters.length === 1 && monthlyMeters.includes(elecIdx) && meterMonthly.size < 12) {
+          let replacements = 0;
+          let count = meterMonthly.size;
+          for (const [month, kwh] of tabularElectricity) {
+            if (meterMonthly.has(month) || !tabularMonths.has(month)) continue;
+            replacements += kwh;
+            count++;
+          }
+          if (count === 12) mtrElec += replacements;
+        }
+        electricityTotalKwh = mtrElec;
+      }
       if (fuelTotalKwh === 0 && mtrGas > 0) fuelTotalKwh = mtrGas;
     }
   }
@@ -1274,8 +1339,9 @@ function estimateScenarioCapex(
     } else {
       for (const sel of overlay.selectors ?? []) {
         const key = sel.typeId ?? sel.materialLayerSetId;
-        if (key && unitCosts[key] !== undefined && Number.isFinite(unitCosts[key])) {
-          sum += unitCosts[key]! * changedIds.length;
+        const rate = key ? unitCosts[key] : undefined;
+        if (rate !== undefined && Number.isFinite(rate)) {
+          sum += rate * changedIds.length;
           matched = true;
           break;
         }
@@ -1283,8 +1349,9 @@ function estimateScenarioCapex(
       if (!matched) {
         for (const ov of overlay.overrides ?? []) {
           const key = ov.typeId ?? ov.materialLayerSetId;
-          if (key && unitCosts[key] !== undefined && Number.isFinite(unitCosts[key])) {
-            sum += unitCosts[key]!;
+          const rate = key ? unitCosts[key] : undefined;
+          if (rate !== undefined && Number.isFinite(rate)) {
+            sum += rate;
             matched = true;
           }
         }

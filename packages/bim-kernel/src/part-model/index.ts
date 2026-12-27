@@ -3,6 +3,7 @@ export { FormulaError, PARTS_FORMULA_INVERSE_TRIG_FEATURE, evaluateFormula, form
 export { solveSketch, sketchProfile, expandedEntities, type SketchInputs, type SketchSolution, type SolveStatus, type Uv } from "./sketch";
 export { DEFAULT_CIRCULAR_SEGMENTS, allPlanes, featureShows, modelDims, planeFrame, planeLineIn, resolvePartModel, resolveSketchSet, type ModelIssue, type ResolvedBody, type ResolvedClosure, type ResolvedJoint, type ResolvedPartModel, type ResolvedSketch } from "./resolve";
 export { PartGeometryUnavailableError, PartModelError, partBodyMeshes, partBodyPieces, partBodyPoses, partConvexPieces, partPoser, partSkinSteps, partClashCells, partClashGeometry, partClashPrisms, partHollowPrisms, partJoinedPrisms, partThroughRings, type HollowPrism, type JoinedPrisms, partGeometryReady, partModelReady, partDrawnMeshes, partDrawnSkins, partFeatureMeshes, partMaterialMeshes, partMesh, partMeshKey, partPieces, setPartMeshProvider, type DrawnSurface, type PartBodyMesh, type PartBodyPieces, type PartDrawnMesh, type PartDrawnSkin, type PartFeatureMesh, type PartMaterialMesh, type PartMeshProvider, type PartPiece } from "./engine";
+export { partShapeSources } from "./mesh-provider";
 export { type ConvexCell, type CutBlock } from "./convex-cells";
 export { DEFAULT_SWEEP_STEPS, MAX_TURN_PER_STEP_DEG, sweepStates, sweepSteps, sweepValue, sweepWitnessPrisms, sweptBounds, type SweepRefusal, type SweepState, type SweptBounds } from "./motion";
 export { ImportedBodyStore, addImportedBodyFallback, fileShapesLoaded, importedBodiesChanged, importedBodiesEpoch, importedBody, importedBodyGeometryKey, setImportedBodySource, type ImportedBodySource } from "./bodies";
@@ -11,6 +12,7 @@ export { SKIN_INFLUENCES, SKIN_UV_UNIT_MM, type ResolvedSkin, type SkinMesh, typ
 export { mechanismDims, modelDims3, resolvePartModel3 } from "./resolve-3";
 export { float32Ulp, inFrame } from "./resolve-common";
 export { applyMat4, IDENTITY_MAT4, mat4Of, mulMat4 } from "./mat4";
+export { partGeometryEpoch } from "./mesh-provider";
 export * from "./commands";
 export { previewPartReloadImpact, type PartReloadImpact } from "./reload-impact";
 export { previewTypeChangeImpact, type TypeChangeImpact, type TypeChangeImpactSpec, type TypeChangeInstance, type TypeChangeValue } from "./type-change-impact";
