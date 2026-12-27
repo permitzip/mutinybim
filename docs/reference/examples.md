@@ -40250,9 +40250,9 @@ export default defineScript({
       return;
     }
     for (const [name, trunk] of [["North takeoff, bare trunk", bare], ["South takeoff, wrapped trunk", wrapped]] as const) {
-      const tap = trunk.branches.map((id) => ctx.model.find(id)).find((el) => el?.kind === "run_fitting" && el.fittingType === "tap");
+      const tap = ifc.fittings(ctx, trunk.id).fittings.find((f) => f.fittingType === "tap");
       if (!tap) continue;
-      const [read] = ifc.fittingInsulation(ctx, tap.id);
+      const [read] = ifc.fittingInsulation(ctx, tap.elementId);
       ctx.report(name, read ? { tap: read.elementId, family: read.family, insulation: read.insulation, shell: read.shell, reason: read.reason } : "no insulation");
     }
     const all = ifc.fittingInsulation(ctx);
