@@ -795,6 +795,66 @@ describe("Track A1: Composable HVAC & hydronic schematics, glyphs, and couplings
     });
   });
 
+  it.each(["bank", "split", "stacked"])("separates the six branches of a compact manifold (%s)", (layout) => {
+    const split = layout === "split";
+    const elements: Record<string, BimElement> = {};
+    const supply = "heating_water_supply";
+    const ret = "heating_water_return";
+    const rows = [0, 1, 2, 3, 4, 5];
+    const base = boilerDef();
+    type Connector = PartTypeDefinition["connectors"][number];
+    function port(row: number, flowDirection: "in" | "out", systemKind: typeof supply | typeof ret): Connector {
+      const id = (flowDirection === "out" ? "S" : "R") + row;
+      return { ...base.connectors[0]!, id, label: id, flowDirection, systemKind };
+    }
+    function device(id: string, connectors: Connector[]) {
+      const category = layout === "stacked" ? "pipe_accessory" : "mechanical_equipment";
+      const type = makePartType("type-" + id, { ...base, category, connectors, sections: [], typeValues: {}, typeParams: [] });
+      elements[type.id] = type;
+      elements[id] = { ...makePart(id, type.id, id), planned: {} };
+    }
+    device("Supply", rows.map(i => port(i, "out", supply)));
+    device("Return", rows.map(i => port(i, "in", ret)));
+    const coilPorts = (i: number) => [port(i, "in", supply), port(i, "out", ret)];
+    if (!split) device("Coils", rows.flatMap(coilPorts));
+    for (const i of rows) {
+      const coil = split ? "Coil" + i : "Coils";
+      if (split) device(coil, coilPorts(i));
+      for (const [from, to, service, kind] of [["Supply", coil, supply, "flow"], [coil, "Return", ret, "return"]] as const) {
+        const link = makeMechLink(kind + i, from, "S" + i, to, "R" + i, "Line", { service, kind, label: "L" + i });
+        elements[link.id] = link;
+      }
+    }
+    withPackSet(testPackSet(), () => {
+      const graph = hydronicSchematicGraph(elements);
+      const { items } = layoutHydronicSchematic({ elements, graph, roots: graph.roots, hints: { showInternalSections: false } });
+      expect(graph.edges).toHaveLength(12);
+      const tags = items.flatMap(item => item.shape === "text" ? [{ ...oneLineItemsExtent([item]), text: item.lines[0]!.text }] : []);
+      expect(tags.filter(t => /^[SR]\d/.test(t.text))).toHaveLength(24);
+      const titles = tags.filter(t => /^(Supply|Return|Coil)/.test(t.text));
+      expect(titles).toHaveLength(split ? 8 : 3);
+      const collisions: string[] = [];
+      for (const item of items) {
+        if (item.shape !== "polyline" || !item.nodeId?.startsWith("piece:")) continue;
+        for (const [i, a] of item.points.slice(1).entries()) {
+          const b = item.points[i]!;
+          for (const title of titles) {
+            if (Math.max(a.x, b.x) <= title.min.x || Math.min(a.x, b.x) >= title.max.x) continue;
+            if (Math.max(a.y, b.y) <= title.min.y || Math.min(a.y, b.y) >= title.max.y) continue;
+            collisions.push(item.nodeId + " crosses " + title.text);
+          }
+        }
+      }
+      for (const [i, a] of tags.entries()) {
+        for (const b of tags.slice(i + 1)) {
+          if (a.max.x <= b.min.x || b.max.x <= a.min.x || a.max.y <= b.min.y || b.max.y <= a.min.y) continue;
+          collisions.push(a.text + " overlaps " + b.text);
+        }
+      }
+      expect(collisions).toEqual([]);
+    });
+  });
+
   it.each([
     { pumpWidth: 36, strainerWidth: 80, above: "p" },
     { pumpWidth: 36, strainerWidth: 132, above: "p" },
@@ -969,6 +1029,38 @@ describe("Track A1: Composable HVAC & hydronic schematics, glyphs, and couplings
       const updatedGraph = hvacSystemSchematicGraph(updatedElements);
       const updatedAhu = updatedGraph.roots.find((r) => r.elementId === ahu.id);
       expect(updatedAhu?.lines.some((l) => l.text.includes("8,500 CFM"))).toBe(true);
+    });
+  });
+
+  it("keeps unmatched HVAC scopes empty when other equipment could be drawn", () => {
+    const elements: Record<string, BimElement> = {};
+    const base = pumpDef();
+    const drain = makePartType("drain-type", {
+      ...base, category: "mechanical_equipment", sections: [], sectionLinks: [],
+      connectors: base.connectors.map((c) => ({ ...c, systemKind: "condensate" })),
+    });
+    for (const el of [
+      drain,
+      { ...makePart("drain-source", drain.id, "CD-1"), planned: {} },
+      { ...makePart("drain-target", drain.id, "CD-2"), planned: {} },
+      makeMechLink("drain-link", "drain-source", "discharge", "drain-target", "suction", "Drain", { kind: "flow", service: "condensate" }),
+      makePartType("unit", modularAhuDef()), makePart("air-unit", "unit", "AHU-1"),
+    ]) elements[el.id] = el;
+
+    withPackSet(testPackSet(), () => {
+      const draw = (systemScope?: string) => evaluateDiagram(elements, {
+        id: asElementId("view-hvac"),
+        props: { diagram: { kind: HVAC_SYSTEM_SCHEMATIC_KIND, hints: { systemScope } } },
+      }, "imperial");
+      for (const scope of ["drain-source", "CD-1", "deleted-unit"]) {
+        const diagram = draw(scope);
+        expect(diagram?.equipment).toEqual([]);
+        expect(diagram?.boxes).toEqual([]);
+        expect(diagram?.items).toEqual([]);
+      }
+      for (const scope of [undefined, "air", "AHU-1", "air-unit"]) {
+        expect(draw(scope)?.boxes.some((box) => box.elementId === "air-unit")).toBe(true);
+      }
     });
   });
 
