@@ -139,6 +139,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "psychrometric-chart", title: "Psychrometric charts",
     builds: "An air handler's process (return, outdoor, mixed, off the coil, supply) placed from dry bulb and wet bulb, and a day of room and supply air placed from relative humidity and dew point, both with charts.create on the mechanical add-on's psychrometric axes with a 60% relative humidity limit that follows its curve. Places both on M-601 and reads the humidity ratios back with charts.values. The states are typed, so both print TYPED VALUES.",
     topics: ["psychrometric chart", "psychrometrics", "air states", "humidity", "relative humidity", "wet bulb", "dew point", "humidity ratio", "coil process", "mixed air", "supply air", "comfort limit", "charts.create", "charts.spaces", "charts.table", "charts.values"] },
+  { name: "cooling-load-chart", title: "Cooling load by hour", fixture: "showcase",
+    builds: "Finds a unit's rooms in charts.sources and draws their cooling load through the design day they peak on: sensible and latent stacked with the peak marked, then one line per room. Both read mech.cooling_hours, the built-in quick estimate, so they follow the walls, windows and schedules. Places both on M-602 and reads the peaks back with charts.values.",
+    topics: ["cooling load", "hourly load", "load profile", "design day", "peak hour", "block load", "coincident peak", "room loads", "chart", "graph", "stacked area", "charts.create", "charts.sources", "charts.values", "mech.cooling_hours"] },
   { name: "air-terminal-design-airflow", title: "Air terminal design airflow",
     builds: "Saves a 6x6 ceiling exhaust grille drawn without an airflow parameter, connects three with mechanical.connectDiffusers, then uses mechanical.setTerminalAirflow to give each already connected grille 50 CFM and sizes the ERV exhaust run from their combined 150 CFM.",
     topics: ["air terminal", "grille", "exhaust grille", "diffuser", "design airflow", "cfm", "mechanical.airflow", "connectDiffusers", "setTerminalAirflow", "already connected", "bath exhaust", "ERV", "airflow parameter", "flow propagation", "sizeDucts", "mep.air_terminal"] },
@@ -335,6 +338,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "part-inventory", title: "Check scheduled parts and service ports", fixture: "showcase",
     builds: "Checks a lavatory, a water closet and an absent water-only outlet against a sample schedule on Showcase P-001. Reports quantity differences and missing connectors before routing.",
     topics: ["part inventory", "fixture inventory", "scheduled fixtures", "missing connectors", "service ports", "before routing"] },
+  { name: "services-in-wall", title: "What is inside a wall before cutting it",
+    builds: "An 8 in. wall with a pipe through it, a conduit and a receptacle on panel circuit LP-1-3 in it, and a duct 3 in. off its face. Plans a 12 in. opening and lists what it would cut, then reads the whole wall from one face with depths and circuits. Showcase G-950 reads the Level 1 wet wall the same way.",
+    topics: ["hidden services", "before cutting", "core drill", "wall opening", "what is inside the wall", "circuit", "panel", "depth from face", "servicesIn"] },
   { name: "fixture-count-review", title: "Fixture count review",
     builds: "One water closet and one lavatory against a synthetic fixture table for an occupant load of 20: the table needs two water closets, so one finding. The table and the load each carry their source.",
     topics: ["plumbing", "fixture count", "occupant load", "required fixtures"] },
@@ -697,6 +703,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Mount a reader on a native point component",
     builds: "Move a point component with its card reader using equipment.place and onPointComponent.",
     topics: ["onPointComponent", "point component", "hosted device", "card reader", "equipment.place", "move host"],
+  },
+  {
+    name: "track-supply",
+    title: "Supply two track heads through their rail",
+    builds: "Circuit one powered rail and report the 100 VA contributed by two mounted heads.",
+    topics: ["supply from host", "powered rail", "track lighting", "track head", "inherited circuit", "host supply", "supplyFromHost", "uncircuited"],
   },
   {
     name: "bollard-reader",
@@ -2438,8 +2450,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "staged-unit-run",
     title: "A rooftop unit run in whole compressor stages in EnergyPlus",
-    builds: "A meeting room and an office on one made-up two-stage rooftop unit with an economizer, subcooling and hot gas reheat. Compiles it to run the way its controls do (thermal.compileEpJson with stagedUnits): whole stages at each stage's airflow, minimum run and off times, free cooling first, and reheat called by the room's humidity, all from its operating model and published tables. Reports the settings used and where each is stated, queues that run and an ordinary one to compare, and places charts that fill in when a run is saved: minutes in each mode, room temperature and humidity.",
-    topics: ["staged run", "whole stages", "compressor stages", "short cycling", "minimum run time", "minimum off time", "part load", "hot gas reheat", "subcooling", "dehumidification", "economizer", "rooftop unit", "EnergyPlus", "stagedUnits", "stagedRunResult", "placeStagedRunChart", "M-616", "M-319"],
+    builds: "A meeting room, an office and a restroom on one made-up two-stage rooftop unit with an economizer, subcooling and hot gas reheat. The restroom has only an exhaust grille, so the simulation gives it no supply air and says so. Compiles it to run the way its controls do (thermal.compileEpJson with stagedUnits): whole stages at each stage's airflow, minimum run and off times, free cooling first, and reheat called by the room's humidity, all from its operating model and published tables. Reports the settings used and where each is stated, queues that run and an ordinary one to compare, and places charts that fill in when a run is saved: minutes in each mode, room temperature and humidity.",
+    topics: ["staged run", "whole stages", "compressor stages", "short cycling", "minimum run time", "minimum off time", "part load", "hot gas reheat", "subcooling", "dehumidification", "economizer", "rooftop unit", "EnergyPlus", "stagedUnits", "stagedRunResult", "placeStagedRunChart", "restroom", "exhaust only room", "transfer air", "M-616", "M-319"],
   },
   {
     name: "path-of-travel",

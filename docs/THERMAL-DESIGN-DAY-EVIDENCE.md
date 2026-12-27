@@ -140,6 +140,11 @@ thermal.runEnergyPlus(ctx, { hvacMode: "auto", stagedUnits: ["RTU-1"], writeback
   per hour, room temperature and humidity, unmet hours, outdoor air against the
   need, and hours a table was held at its edge. Its `notes` say what the
   simulation leaves out.
+- A room on the unit's zone with an exhaust grille, and no supply diffuser while
+  the unit's diffusers are in other rooms, gets no supply air here or in an
+  ordinary `hvacMode: "auto"` run. It keeps its own loads, with no thermostat and
+  no design load. The exhaust and the transfer air into it are not modelled, and
+  a warning says so.
 - It runs design days in one-minute steps. A two-room building takes about 0.7 s
   and 0.4 MB of results for each day, and a 21-zone one about 4.5 s. The thermal
   worker stops at 60 s (300 s at most) and returns up to 4 MB, so a weather-file

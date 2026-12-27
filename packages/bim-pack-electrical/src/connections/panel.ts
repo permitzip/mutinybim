@@ -2,6 +2,7 @@ import { spaceOf } from "@permitzip/bim-kernel/spaces";
 import { roomOf, paramValue, resolveConnectors, elementsOfKind, type BimElement, type ModelState, type PartInstance, type PartTypeElement, linkServing, linksFedFrom, occupiedPositions, serviceLinkName, type ServiceLink, type ServiceRole, typicalMultiplier, organizationOf, phaseCreatedOf } from "@permitzip/bim-kernel";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { electricalLinkDesign } from "../catalog/feeder-types";
+import { deviceSupplyLink } from "./host-supply";
 import { electricalLoadOf } from "./loads";
 import { electricalAdapter } from "./adapter";
 import { distributionOf, electricalConnectorIds, electricalConnectorOf, electricalName, feedsDistribution, phaseOfSlot, voltageSystemLabel, PHASE_NAMES, type DistributionKind } from "./systems";
@@ -108,7 +109,7 @@ export function connectorLoadVa(elements: Elements, part: PartInstance, connecto
 }
 
 /** Use the circuit's member load once linked, otherwise the connector's declared VA. */
-export function deviceLoad(elements: Elements, part: PartInstance, connector: string, link: ServiceLink | null = linkServing(elements, part.id, connector)): Measure | null {
+export function deviceLoad(elements: Elements, part: PartInstance, connector: string, link: ServiceLink | null = deviceSupplyLink(elements, part, connector)): Measure | null {
   if (link) {
     const load = electricalLoadOf(elements, link, { elementId: part.id, connector }, memberName(elements, part));
     // A recorded zero is a known load. Only an unresolved member has no value.
@@ -304,7 +305,8 @@ export function electricalConnections(elements: Elements, partId: string): Elect
     const demand = electricalConnectorOf(elements, part, connector);
     const link = linkServing(elements, part.id, connector);
     const src = link ? partOf(elements, link.source.elementId) : null;
-    const load = d ? null : deviceLoad(elements, part, connector, link);
+    // Direct membership controls link edits. An inherited supply still determines operating voltage.
+    const load = d ? null : deviceLoad(elements, part, connector, link ?? undefined);
     return {
       connector,
       role: d ? "input" : "load",
