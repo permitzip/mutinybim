@@ -1,5 +1,5 @@
 import { copyOfShowcase } from "@permitzip/bim-first-party/seed";
-import type { ModelState } from "@permitzip/bim-kernel";
+import { commandSchema, executeCommand, withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
 
 /** Construct the full campus once per suite, in a hook rather than inside a
  * test's timeout. Each call is a detached copy (copyOfShowcase), so every host
@@ -28,4 +28,17 @@ export function cutTo(model: ModelState, ids: readonly string[]): ModelState {
     elements: Object.fromEntries(Object.entries(model.elements).filter(([id]) => kept.has(id))),
     connections: model.connections.filter((c) => kept.has(c.a.elementId) && kept.has(c.b.elementId)),
   };
+}
+
+/** Showcase groups reserved for a sheet are hidden in the default walk.
+ * Exercise their real guest projection through a saved view showing the selected study groups. */
+export const GUEST_STUDY = "guest-study";
+export function guestStudy(modelId: string, groupId: string, ...alsoShow: string[]): ModelState {
+  const model = copyOfShowcase(modelId);
+  const result = withUpgradePolicy(() => true, () => executeCommand(model, commandSchema.parse({
+    type: "create_view", viewId: GUEST_STUDY, viewType: "three_d", name: "Shared study",
+    props: { cropView: false, groupDisplay: Object.fromEntries([groupId, ...alsoShow].map((id) => [id, "show"])) },
+  })));
+  if (!result.ok) throw new Error(result.error.message);
+  return result.model;
 }

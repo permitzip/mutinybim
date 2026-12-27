@@ -15,6 +15,7 @@
  * three-way merge). Reads only the records either side changed and what
  * they reference; never a model scan.
  */
+import { catalogRecordUses } from "../catalog/record-uses";
 import { linksOf } from "../routing/geometry";
 import type { PortRef } from "../routing/types";
 import type { BimElement, ElementId } from "../types";
@@ -49,6 +50,8 @@ function textField(el: BimElement | null, key: "mark" | "name" | "label"): strin
 export function mergeElementName(el: BimElement | null, id: ElementId): string {
   if (el?.kind === "part_type") return `${el.definition.familyName} ${el.definition.typeName}`.trim() || id;
   if (el?.kind === "service_catalog" && "name" in el.entry && typeof el.entry.name === "string" && el.entry.name.trim()) return el.entry.name.trim();
+  if (el?.kind === "organization" && el.entry.type === "discipline") return `${el.entry.discipline.label} discipline`;
+  if (el?.kind === "organization" && el.entry.type === "addon") return `${el.entry.packId} add-on`;
   const named = textField(el, "mark") ?? textField(el, "name") ?? textField(el, "label");
   if (named) return named;
   return el ? `${el.kind.replace(/_/g, " ")} ${id}` : id;
@@ -145,13 +148,16 @@ export function danglingReferenceConflicts(input: ReferenceCheckInput): Referenc
     if (!list) usersOf.set(on, [by]);
     else list.push(by); // One visit per kept record and each reference is unique.
   };
+  // Records both sides' changes leave in the model, for catalog names only a catalog row can read.
+  const kept: Record<string, BimElement> = {};
   const strandedWrites = new Map<ElementId, ElementId[]>();
   // Records ours keeps after the merge: its own changes the merge doesn't overwrite, and live writes.
   for (const id of new Set(oursChanged)) {
     if (written.has(id)) continue;
-    const kept = input.ours(id);
-    if (!live(kept)) continue;
-    for (const ref of requiredMergeIds(kept)) if (removing.has(ref)) use(ref, id);
+    const own = input.ours(id);
+    if (!live(own)) continue;
+    kept[id] = own;
+    for (const ref of requiredMergeIds(own)) if (removing.has(ref)) use(ref, id);
   }
   // The receiving side's own copy can already name a catalog record it lost, and the edit gate lets that stand.
   const alreadyNames = (id: ElementId, ref: ElementId) => {
@@ -167,6 +173,22 @@ export function danglingReferenceConflicts(input: ReferenceCheckInput): Referenc
         list.push(ref);
         strandedWrites.set(id, list);
       }
+    }
+    kept[id] = record;
+  }
+  // The same two cases for a catalog record that others name rather than point at: a connection type, a hardware set.
+  for (const [removed, record] of removing) {
+    const known = new Set(usersOf.get(removed));
+    for (const id of catalogRecordUses(record, kept)) if (!known.has(id) && id !== removed) use(removed, id);
+  }
+  for (const gone of goneOnOurs) {
+    if (live(written.get(gone) ?? null)) continue;
+    const record = input.base(gone);
+    for (const id of catalogRecordUses(record, kept)) {
+      if (!written.has(id) || strandedWrites.get(id)?.includes(gone)) continue;
+      const own = input.ours(id);
+      if (live(own) && catalogRecordUses(record, { [id]: own }).includes(id)) continue; // It already named it.
+      strandedWrites.set(id, [...(strandedWrites.get(id) ?? []), gone]);
     }
   }
   // Blocking a removal retains the target record and therefore its own

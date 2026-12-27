@@ -17,10 +17,11 @@ export { previewTypeChangeImpact, type TypeChangeImpact, type TypeChangeImpactSp
 export * from "./types-table";
 export { connectorPlacementWarnings, partConnectorWarnings, type PlacedConnectorFrame, type PlacementBox } from "./connector-placement";
 export { exampleFloorDrain, exampleFoldingLeaves, exampleRooftopUnit, rectangleOnPlanes } from "./examples";
-export { PART_VIEWS, partViewLinework, partViewProjector, partViewSvg, type PartView, type PartViewLinework, type Seg } from "./preview";
+export { PART_VIEWS, partViewEdges, partViewLinework, partViewProjector, partViewSvg, type PartView, type PartViewLinework, type Seg } from "./preview";
 export { partSymbolLines } from "./symbols";
 export { firstRigidContact, type RigidContactMotion, type RigidContactObstacle, type RigidContactResult } from "./rigid-contact";
 export { unloadedMeshBoundsMm } from "./travel-obstacles";
 export { MESH_FILE_FORMAT, MESH_FILE_KIND, MESH_FILE_LIMITS, MESH_FILE_MAX_BYTES, MESH_SEVERAL_PIECES, MeshFileBodies, checkMesh, decodeMeshFile, encodeMeshFile, faceTriangles, loadMeshFiles, memoryMeshFileStore, meshFileBodies, meshFileBodyOf, meshFileDigestsIn, meshFileDigestsOf, meshFileExact, meshFileId, meshFileKey, meshFileIdsOf, meshFileInfoOf, meshFileLoaded, meshFileNamed, meshFileOf, meshFilePartModel, meshFileRecord, skinFileInfoOf, storedFileInfoOf, type CheckedMesh, type MeshFileBounds, type MeshFileInfo, type MeshFileMesh, type MeshFileRecord, type MeshFileStore, type MeshFilesLoaded, type StoredFileInfo } from "./mesh-file";
-export { SKIN_FILE_FORMAT, SKIN_FILE_LIMITS, isSkinFile, readSkinFile, skinFileSourceSchema, skinPicture, writeSkinFile, type SkinFile, type SkinFileBone, type SkinFileInfo, type SkinFileMove, type SkinFileMaterial, type SkinFileSource } from "./skin-file";
+export { filesNamedIn, filesToBring } from "./brought-files";
+export { SKIN_FILE_FORMAT, SKIN_FILE_LIMITS, isSkinFile, readSkinFile, skinFileSourceSchema, skinPicture, skinPictureDigests, writeSkinFile, type SkinFile, type SkinFileBone, type SkinFileInfo, type SkinFileMove, type SkinFileMaterial, type SkinFileSource } from "./skin-file";
 export { modelInForce, setOpenModel, withModelInForce } from "../packs/scope";

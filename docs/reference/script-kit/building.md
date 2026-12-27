@@ -24,7 +24,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.roof`](#buildingroof): A flat, single-slope shed, two-slope gable, or four-slope hip roof (`architecture.roof`) returns its id.
 - [`building.rafterInsulation`](#buildingrafterinsulation): Place insulation between two straight parallel beams, flush with their undersides.
 - [`building.setRafterInsulationThickness`](#buildingsetrafterinsulationthickness): Change the thickness of one rafter insulation field perpendicular to its roof plane.
-- [`building.stair`](#buildingstair): A stair (`architecture.stair`) supporting straight runs, 90° L-shape, and 180° U-shape switchbacks with landings.
+- [`building.stair`](#buildingstair): A stair (`architecture.stair`) supporting straight runs, 90° L-shape, and 180° U-shape switchbacks with landings, two flights equal or unequal (`flightRisers: [9, 15]`).
 - [`building.setStairArrival`](#buildingsetstairarrival): Set or replace the native slab whose top should meet the upper stair exit.
 - [`building.railing`](#buildingrailing): A guardrail or handrail (`architecture.railing` → `IfcRailing`) along a straight run or multi-segment polyline (`glass`, `picket`, `cable`, `horizontal_bar`, or `solid`, default 42" IBC commercial height); returns its id.
 - [`building.sweep`](#buildingsweep): A profile swept along a plan path (`architecture.sweep` → `IfcCovering` MOLDING): a cornice or band course round a building, a sill, a drip, a ridge cap; returns its id. `section` is one closed outline, `x` out from the path and `y` up from it (`building.trimProfile` makes the usual ones). `side` says where `x` points: `"left"` of travel (default) or `"right"`, or for a closed loop `"outside"` / `"inside"` of it. `base` is the path's height above the level.
@@ -42,6 +42,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.woodTrussData`](#buildingwoodtrussdata): What is stored for a wood truss, by its type or a placed truss: `data` (points, chords, webs, plates, bearings, reactions, loads, supplier; millimetres, newtons, pascals), cut `members`, and `warnings`, which name any figure changed by hand on the type. `data` is a copy: change it and pass it to `building.setWoodTrussData`.
 - [`building.setWoodTrussData`](#buildingsetwoodtrussdata): Saves changed truss data to its type: every placed truss of that mark is cut again, checked as `building.woodTruss` checks it.
 - [`building.hollowMetalFrame`](#buildinghollowmetalframe): A pressed-steel (hollow metal) door frame and its leaf from one set of inputs: `wall` thickness and `hand` (from the pull side, hinges are left for `LHR` and `RH`, right for `RHR` and `LH`; the key is on the pull side for `LHR` and `RHR`, else the push side).
+- [`building.hollowMetalWallChange`](#buildinghollowmetalwallchange): Change the thickness of a straight, center-placed wall together with its hollow metal frames, flat steel, cut list and generated shop drawing.
 - [`building.stemWall`](#buildingstemwall): A concrete stem wall along one continuous footing; returns its id.
 - [`building.stemWallRun`](#buildingstemwallrun): Stem walls around several continuous footings in order, one wall per footing; returns their ids.
 - [`building.structuralWall`](#buildingstructuralwall): A structural concrete wall (class `struct.wall`; `kind: "stem"` makes it a stem wall) not tied to a footing.
@@ -961,13 +962,13 @@ export default defineScript({
 
 ## building.stair
 
-A stair (`architecture.stair`) supporting straight runs, 90° L-shape, and 180° U-shape switchbacks with landings. Returns its id. Set arrivalSlabId to check the last flight against a specific native slab. For L/U stairs, to sets the first flight direction. The level controls rise even when the arrival is bound. To move one later on its own level, give `set_element_placement` a line on that level (start, end, zero offsets): the stair keeps its id, width, values, risers, zone, group and phases, and its run is checked for the risers it has (example stair-move). To put it on another level, draw it again.
+A stair (`architecture.stair`) supporting straight runs, 90° L-shape, and 180° U-shape switchbacks with landings, two flights equal or unequal (`flightRisers: [9, 15]`). Returns its id. Drawn at the sizes given: `width`, `tread`, `landingDepth` and `wellGap` (a U: the width between walls less both flights) are never stretched to a code minimum; `checks.buildingCode` reports what falls short (example stair-given-sizes). `from` to `to` is the run, Flight 1 of an L or U or the whole run of a straight stair, and sets the tread; with `tread`, `to` sets only the direction. Set arrivalSlabId to check the last flight against a specific native slab. The level controls rise even when the arrival is bound. To move one later on its own level, give `set_element_placement` a line on that level (start, end, zero offsets): the stair keeps its id, width, tread on a run of the same length, values, risers, zone, group and phases, and its run is checked for the risers it has (example stair-move). To put it on another level, draw it again.
 
 ```ts
-stair(ctx: ScriptContext, spec: { readonly level: string; readonly from: PlanPoint; readonly to: PlanPoint; readonly width?: Measure; readonly topLevel?: string; readonly arrivalSlabId?: string; readonly risers?: number; readonly flightRisers?: readonly [number, number]; readonly flight1Risers?: number; readonly form?: 'straight' | 'l_shape' | 'u_shape'; readonly turn?: 'left' | 'right'; readonly landingDepth?: Measure; readonly wellGap?: Measure; readonly material?: string; readonly id?: string }): string
+stair(ctx: ScriptContext, spec: { readonly level: string; readonly from: PlanPoint; readonly to: PlanPoint; readonly width?: Measure; readonly topLevel?: string; readonly arrivalSlabId?: string; readonly risers?: number; readonly flightRisers?: readonly [number, number]; readonly flight1Risers?: number; readonly tread?: Measure; readonly form?: 'straight' | 'l_shape' | 'u_shape'; readonly turn?: 'left' | 'right'; readonly landingDepth?: Measure; readonly wellGap?: Measure; readonly material?: string; readonly id?: string }): string
 ```
 
-Topics: stair, stairs, staircase, circulation, architecture
+Topics: stair, stairs, staircase, circulation, architecture, tread, tread depth, unequal flights, existing stair, landing depth, well gap
 
 <details><summary>Example script</summary>
 
@@ -978,7 +979,7 @@ export default defineScript({
   reads: { levels: true },
   parameters: {},
   run(ctx) {
-    building.stair(ctx, { level: "L1", topLevel: "L2", form: "u_shape", turn: "right", flightRisers: [14, 9], from: { x: units.ft(4), y: units.ft(4) }, to: { x: units.ft(14), y: units.ft(4) }, width: units.in(44), landingDepth: units.ft(4) });
+    building.stair(ctx, { level: "L1", topLevel: "L2", form: "u_shape", turn: "right", flightRisers: [14, 9], tread: units.in(11), from: { x: units.ft(4), y: units.ft(4) }, to: { x: units.ft(14), y: units.ft(4) }, width: units.in(44), landingDepth: units.ft(4) });
   },
 });
 ```
@@ -1728,6 +1729,38 @@ export default defineScript({
     building.wallOpening(ctx, { wall, along: units.mm(1500), width: frame.holeWidth, height: frame.holeHeight, sill: units.mm(0) });
     equipment.place(ctx, { level: "L1", type: frame.opening, mark: "HM-1", at: { x: units.mm(0), y: units.mm(0) } });
     ctx.report("Cut list", frame.pieces.map((p) => p.qty + " x " + p.mark + " " + p.name));
+  },
+});
+```
+
+</details>
+
+## building.hollowMetalWallChange
+
+Change the thickness of a straight, center-placed wall together with its hollow metal frames, flat steel, cut list and generated shop drawing. Use `reads: { all: true }` so the planner can see all placements and drawings. Pass the wall id and a length. Returns each affected frame’s part id, mark and blank widths before and after. A wall with no frame changes on its own. Type-controlled and layered walls, shared openings placed elsewhere and conflicting hand edits are refused. Check hand-added dimensions separately and verify sizes with the shop.
+
+```ts
+hollowMetalWallChange(ctx: ScriptContext, wallId: string, thickness: Measure): readonly HollowMetalWallFrameInfo[]
+```
+
+Topics: change wall thickness, hollow metal, door frame, shop drawing, cut list, blank width, resize frame, jamb depth
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const frame = building.hollowMetalFrame(ctx, { mark: "HM-CHANGE", wall: units.mm(124) });
+    const wall = building.wall(ctx, { level, from: { x: units.mm(-1500), y: frame.wallCenter }, to: { x: units.mm(1500), y: frame.wallCenter }, thickness: units.mm(124), height: units.mm(2700) });
+    building.wallOpening(ctx, { wall, along: units.mm(1500), width: frame.holeWidth, height: frame.holeHeight, sill: units.mm(0) });
+    equipment.place(ctx, { level, type: frame.opening, mark: "HM-CHANGE", at: { x: units.mm(0), y: units.mm(0) } });
+    const changed = building.hollowMetalWallChange(ctx, wall, units.mm(190));
+    ctx.report("New blank widths in mm", changed.map((f) => units.in_(f.afterBlankWidth, "mm")));
   },
 });
 ```

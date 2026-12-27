@@ -22,6 +22,15 @@ sheet S-624):
 npm run example -- residential-wood-load-path
 ```
 
+Wood products and connections have two of their own (Showcase sheet S-626): a
+catalog of design values and what a new revision does to a design, and the
+anchors in concrete under sills, hold-downs and posts:
+
+```bash
+npm run example -- wood-product-catalog
+npm run example -- wood-anchors
+```
+
 ## The order of work
 
 1. Record the codes: NDS 2018 or 2024, SDPWS 2021, IRC 2021 and ASCE 7, each with its
@@ -33,7 +42,8 @@ npm run example -- residential-wood-load-path
    `structural.frameWall`, `frameFloor`, `frameRoof`. Openings get headers, jacks, trimmers and cripples.
 3. Check members: `structural.designWallStud`, `designWallHeader`,
    `designFloorMember`, `designRoofMember`, and `designRafterTies` where rafters
-   push on a ridge board.
+   push on a ridge board. Keep the design values in a
+   `structural.woodProductCatalog`, and take a copy with `woodProductValues`.
 4. Carry loads down: `structural.gravityTransfer`. Put packs under the
    concentrated loads with `proposeStudPacks` and `setStudPacks`, and design
    what the path loads with `designPathMember`. Then
@@ -41,7 +51,9 @@ npm run example -- residential-wood-load-path
 5. Brace by rule where the house allows it: `structural.wallBracing`. It is an
    alternative to designed shear walls, not an addition.
 6. Connect it: `structural.connectors`, `checkWoodConnection`,
-   `checkWoodBearing`.
+   `checkWoodBearing`. Then the wood it fastens to,
+   `structural.connectionMember`, and the anchors in the concrete,
+   `structural.connectorAnchorage`.
 7. Coordinate it: `structural.fireBlocking`, `structural.framingCuts` and
    `checks.clashes`.
 8. Order it: `structural.woodCutList`, and the schedules on sheets.
@@ -59,7 +71,7 @@ npm run example -- residential-wood-load-path
 | Diaphragms | Unit shear, chords, sloped chords, open fronts, deflection of a solid rectangle | Deflection with an opening or another shape; high-load diaphragms |
 | Stories | Drift of walls and diaphragm together, story-to-story strength, torsional irregularity | Forces: the engineer states them. Drift where either part above is refused |
 | Prescriptive bracing | R602.10.1 to R602.10.5: lines, spacing, panels, partial credit, adjustments, ends, mixed methods, walls at an angle. R602.10.6: portal frames, alternate panels and veneer above the first story, on stated hold-down and strap forces, with each panel's construction compared with its figure. R602.9 and R602.10.10: cripple walls. A line designed as a shear wall instead | Panel connections (R602.10.8) and supports (R602.10.9), SDC E, wind of 140 mph or more, a townhouse in SDC D with veneer above the first story |
-| Connections | Nails, screws, lag screws and bolts by NDS Chapters 11 and 12; bearing by 3.10; stated product capacities against the reaction at the real end | Any manufacturer's catalog; anchors in concrete; the wood member at a connector |
+| Connections | Nails, screws, lag screws and bolts by NDS Chapters 11 and 12; bearing by 3.10; stated product capacities against the reaction at the real end; the wood member there (net section, tear-out, shear near the end); cast-in anchors in concrete by ACI 318-19 at strength level | Any manufacturer's catalog; load across the grain at a connection; anchors under seismic load in Seismic Design Category C to F, post-installed anchors and a hooked bolt's pullout |
 | Services | Each straight run against the member it cuts, by R602.6, R502.8, R802.7 and P2603.2.1 | Flexible runs, device boxes, truss members, engineered wood |
 | Fire blocking | R302.11 places and blocks, R302.12 draftstops on request, services through a block. Stated by the engineer and measured against the framing: soffits, blocks placed between stair stringers, chimneys (R1003.18, R1003.19), chases, two-family cornices, the lining of a space under a stair (R302.7). A listed assembly you supply is checked against the rated shaft or wall it is for | Finding a chimney, chase or soffit nobody stated; working out any fire rating; reading a listing for you; the lining's joints, fasteners and finish |
 | Lumber | Cuts by size, stock to buy, pieces too long for stock | Waste, sheathing, fasteners, trusses |

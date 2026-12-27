@@ -2,14 +2,14 @@ import { moistAirInputKJPerKg } from "./moist-air-input";
 import { SWEEP_WALL_BINDING_KEY, encodeSweepWallBinding, sweepWallFrame, type SweepWallBinding, sectionalDoorCommands, sprinkleredDecision, type SprinkleredSpec } from "@permitzip/bim-pack-architecture";
 import { readSprinklered } from "./sprinklered";
 export type { SprinklerEvidenceState, SprinkleredReport, SprinkleredSpec } from "@permitzip/bim-pack-architecture";
-import { asRoof, roofHolesCommand, encodeRailingPath, INSULATION_THICKNESS, TRIM_PROFILE_SHAPES, trimProfileSection, type TrimProfileShape, RAFTER_INSULATION_KIND, RAILING_PATH_KEY, RAILING_PATH_MAX_POINTS, railingPathClosed, railingPathForDrawing, railingPlacementEnd, SWEEP_SECTION_MAX_LENGTH } from "@permitzip/bim-pack-architecture";
+import { STAIR_TREAD_KEY, STAIR_TREAD_FROM_RUN_KEY, asRoof, roofHolesCommand, encodeRailingPath, INSULATION_THICKNESS, TRIM_PROFILE_SHAPES, trimProfileSection, type TrimProfileShape, RAFTER_INSULATION_KIND, RAILING_PATH_KEY, RAILING_PATH_MAX_POINTS, railingPathClosed, railingPathForDrawing, railingPlacementEnd, SWEEP_SECTION_MAX_LENGTH } from "@permitzip/bim-pack-architecture";
 import { isReadonlyArray, componentBaseMm, distanceToOutline, pointInOutline, segmentSpansInOutline, outlineCcw, readSlabEdgeThickenings, PARAM_TEXT_DEFAULT_MAX, SWEEP_PATH_MAX_POINTS, SWEEP_SECTION_MAX_CORNERS, signedPolygonArea, memberSectionOutline, elementPlacementOf, isBuildingStoryLevel, measuredPlanRings, polygonAreaAndCentroid, roundBore, storedComponentHeightMm, toBinding, withLineBase, withLineTop, type LineBase, type LinePlacement, type LineTop, withMovedLineEnd, type SimilarSpaces } from "@permitzip/bim-kernel";
 import { storeyWallFacePartCopy } from "./storey-wall-face-part-copy";
 import { buttFooting as buttFootingImpl, unbuttFooting as unbuttFootingImpl, type ButtFootingResult, type ButtFootingSpec, type UnbuttFootingResult, type UnbuttFootingSpec } from "./kit-footing-butt";
 import { assignFoundationType as assignFoundationTypeImpl, duplicateFoundationType as duplicateFoundationTypeImpl, foundationType as foundationTypeImpl, previewFoundationTypes as previewFoundationTypesImpl, renameFoundationType as renameFoundationTypeImpl, type FoundationTypeSpec } from "./kit-foundation-types";
 import { placeWoodTrusses as placeWoodTrussesImpl, setWoodTrussData as setWoodTrussDataImpl, woodTruss as woodTrussImpl, woodTrussData as woodTrussDataImpl, type PlaceWoodTrussesSpec, type WoodTrussInfo, type WoodTrussRecord, type WoodTrussSpec } from "./kit-wood-truss";
 import type { WoodTrussData } from "@permitzip/bim-pack-structural";
-import { hollowMetalFrame as hollowMetalFrameImpl, type HollowMetalFrameInfo, type HollowMetalFrameSpec } from "./kit-hollow-metal";
+import { changeHollowMetalWall, hollowMetalFrame as hollowMetalFrameImpl, type HollowMetalFrameInfo, type HollowMetalFrameSpec, type HollowMetalWallFrameInfo } from "./kit-hollow-metal";
 import { alignWall as alignWallImpl, type AlignWallSpec, stemWall as stemWallImpl, stemWallRun as stemWallRunImpl, setWallSupport as setWallSupportImpl, wallSupport as wallSupportImpl, type SetWallSupportSpec, type StemWallRunSpec, type StemWallSpec } from "./kit-stem-walls";
 import { fitWalls as fitWallsImpl, scanDeviation as scanDeviationImpl, scanLinks as scanLinksImpl, scanSlice as scanSliceImpl, type FitWallsSpec, type ScanDeviationReport, type ScanDeviationSpec, type ScanLinkRead, type ScanSlice, type WallCandidate } from "./kit-scan";
 import { joinFootings as joinFootingsImpl, type JoinFootingsResult, type JoinFootingsSpec } from "./kit-footing-join";
@@ -175,12 +175,12 @@ import {
   BOTTOM_RAIL_KEY, doorLeafSizeProblem, doorLeafSizes, encodeGlazingDividers, LEAF_SIZE_KEYS, leafDoorOf, leafSizeProblem, STILE_KEY,
   hasLeafSizes, isCurtainWall, mullionValues, readGlazingDividers, resolveDoorOperation, type GlazingDividers, type LeafSize, type LeafSizes, type MullionSettings,
 } from "@permitzip/bim-pack-architecture";
-import { STRUCT_STEM_WALL_CLASS, STRUCT_WALL_CLASS, WALL_FC_KEY, WALL_MARK_KEY, WALL_MATERIAL_ID, WALL_REINF_NOTES_KEY, type SupportStatus, N_PER_KIP, straightBarMat, type RebarMatSpec, FOOTING_OUTLINE_KEY, outlineProblem, outlineText, BLOCKOUTS_KEY, blockoutsProblem, doubleTeeOfWidth, encodeBlockouts, isPrecastSection, memberSectionById, parseBlockouts, parseHssDesignation, precastSectionOf, SECTION_DEFINITION_KEY, sectionDefinitionText, sectionProblem, statedSectionNamed, STRUCTURAL_MATERIAL, type Blockout, type MemberSection, type PrecastSection, type WideFlangeDefinition } from "@permitzip/bim-pack-structural";
+import { STRUCT_STEM_WALL_CLASS, STRUCT_WALL_CLASS, WALL_FC_KEY, WALL_MARK_KEY, WALL_MATERIAL_ID, WALL_REINF_NOTES_KEY, type SupportStatus, N_PER_KIP, straightBarMat, type RebarMatSpec, FOOTING_OUTLINE_KEY, outlineChords, outlineCornersText, outlineProblem, BLOCKOUTS_KEY, blockoutsProblem, doubleTeeOfWidth, encodeBlockouts, isPrecastSection, memberSectionById, parseBlockouts, parseHssDesignation, precastSectionOf, SECTION_DEFINITION_KEY, sectionDefinitionText, sectionProblem, statedSectionNamed, STRUCTURAL_MATERIAL, type Blockout, type MemberSection, type PrecastSection, type WideFlangeDefinition } from "@permitzip/bim-pack-structural";
 import { pinSpaceUse, pinnedUseForCommand } from "@permitzip/bim-calc";
-import { resolveSurfaceThermalAssembly } from "@permitzip/bim-pack-thermal";
+import { resolveSurfaceThermalAssembly, type AssemblySurface } from "@permitzip/bim-pack-thermal";
 import { emergencyModeOnEnable } from "@permitzip/bim-pack-electrical";
 import { spaceUseCatalog, spaceUseRateTargets } from "@permitzip/bim-library";
-import { convert, measure, measureIn, qty, to as qtyIn, unitAllowed, type Measure, type UnitCode, type UnitFor } from "@permitzip/bim-units";
+import { convert, isKind, measure, measureIn, qty, to as qtyIn, unitAllowed, type Measure, type UnitCode, type UnitFor } from "@permitzip/bim-units";
 import { placeAssetMembers, regenerateAssetMembers } from "./asset-basis-placement";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { similarSpaces, type SimilarSpacesSpec } from "./kit-similar-spaces";
@@ -700,8 +700,8 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 /** An optional offset as mm; refused in words when it isn't a length. */
 function offsetMmOf(given: unknown, what: string): number | undefined {
   if (given === undefined) return undefined;
-  if (!isRecord(given) || typeof given.kind !== "string" || typeof given.value !== "number") throw new ScriptRunError(`${what} is a length (units.in(-2), units.mm(150)); ${said(given)} isn't one.`);
-  return mm(given as unknown as Measure, what);
+  if (!isRecord(given) || typeof given.kind !== "string" || !isKind(given.kind) || typeof given.value !== "number") throw new ScriptRunError(`${what} is a length (units.in(-2), units.mm(150)); ${said(given)} isn't one.`);
+  return mm({ kind: given.kind, value: given.value }, what);
 }
 
 function surfaceTo(given: unknown): SurfaceBindingFields["to"] | null {
@@ -1763,7 +1763,7 @@ const GRID_ARC_OPTIONS = knownOptionKeys<GridArcSpec>({ center: true, radius: tr
 const STAIR_OPTIONS = knownOptionKeys<Parameters<typeof building.stair>[1]>({
   level: true, from: true, to: true, width: true, topLevel: true, arrivalSlabId: true, risers: true,
   flightRisers: true, flight1Risers: true, form: true, turn: true,
-  landingDepth: true, wellGap: true, material: true, id: true,
+  tread: true, landingDepth: true, wellGap: true, material: true, id: true,
 });
 const ROOF_TYPE_OPTIONS = knownOptionKeys<RoofTypeSpec>({ id: true, name: true, thickness: true, values: true });
 const ROOM_OPTIONS = knownOptionKeys<RoomSpec>({ level: true, number: true, name: true, outline: true, id: true });
@@ -2401,6 +2401,10 @@ export const building = {
   hollowMetalFrame(ctx: ScriptContext, spec: HollowMetalFrameSpec): HollowMetalFrameInfo {
     return hollowMetalFrameImpl(ctx, spec);
   },
+  /** Change the wall, the hollow metal frames in it and their shop drawing. Requires a complete model. */
+  hollowMetalWallChange(ctx: ScriptContext, wallId: string, thickness: Measure): readonly HollowMetalWallFrameInfo[] {
+    return changeHollowMetalWall(ctx, wallId, thickness);
+  },
   /**
    * A concrete stem wall over a continuous footing: it runs along the footing, its base at the footing's top, `thickness`
    * and `height` (or `topElevation`) as you give them, `align` center, left or right across the footing. Associative by
@@ -2736,7 +2740,7 @@ export const building = {
     if (kind !== RAFTER_INSULATION_KIND) throw new Error(`${elementId} is not a rafter insulation field.`);
     ctx.edit({ type: "set_element_values", elementIds: [elementId], values: insulationThickness(ctx, thickness) });
   },
-  /** A stair (`architecture.stair`) rising to `topLevel` or the next level. For L/U stairs `to` sets the first flight's direction. Use `arrivalSlabId` to check the actual exit against a floor. Returns the stair id. */
+  /** A stair (`architecture.stair`) rising to `topLevel` or the next level, drawn at the sizes given: nothing is stretched to a code minimum (`checks.buildingCode` reports what falls short). `from` to `to` is the run: Flight 1 of an L or U, the whole run of a straight stair. With `tread`, `to` sets only the direction. Use `arrivalSlabId` to check the actual exit against a floor. Returns the stair id. */
   stair(
     ctx: ScriptContext,
     spec: {
@@ -2752,9 +2756,13 @@ export const building = {
       readonly flightRisers?: readonly [number, number];
       /** Risers in Flight 1 for a two-flight stair; Flight 2 takes the remainder. */
       readonly flight1Risers?: number;
+      /** Tread depth of every flight. Left out: what the run from `from` to `to` leaves each tread. */
+      readonly tread?: Measure;
       readonly form?: "straight" | "l_shape" | "u_shape";
       readonly turn?: "left" | "right";
+      /** Depth of the landing between two flights, along Flight 1. Left out: the stair's width, at least 1,120 mm. */
       readonly landingDepth?: Measure;
+      /** Clear gap between the two flights of a U: the width between walls less both flights. Left out: 150 mm. */
       readonly wellGap?: Measure;
       readonly material?: string;
       readonly id?: string;
@@ -2764,6 +2772,7 @@ export const building = {
     const size = sizeMm({ width: spec.width });
     const landingDepthMm = spec.landingDepth !== undefined ? mm(spec.landingDepth, "Stair landing depth") : undefined;
     const wellGapMm = spec.wellGap !== undefined ? mm(spec.wellGap, "Stair well gap") : undefined;
+    const treadMm = spec.tread !== undefined ? mm(spec.tread, "Stair tread") : undefined;
     let totalRisers = spec.risers;
     let flight1Risers = spec.flight1Risers;
     if (spec.flightRisers !== undefined) {
@@ -2780,20 +2789,19 @@ export const building = {
       totalRisers = r1 + r2;
       flight1Risers = r1;
     }
-    const mergedValues =
-      spec.topLevel || spec.arrivalSlabId !== undefined || totalRisers !== undefined || flight1Risers !== undefined || spec.form || spec.turn || landingDepthMm !== undefined || wellGapMm !== undefined || spec.material
-        ? {
-            ...(spec.topLevel ? { "architecture.top_level": levelOf(ctx, spec.topLevel) } : {}),
-            ...(spec.arrivalSlabId !== undefined ? arrivalSlabValue(ctx, spec.arrivalSlabId) : {}),
-            ...(totalRisers !== undefined ? { "architecture.risers": totalRisers } : {}),
-            ...(flight1Risers !== undefined ? { "architecture.flight1_risers": flight1Risers } : {}),
-            ...(spec.form ? { "architecture.stair_form": spec.form.toLowerCase() } : {}),
-            ...(spec.turn ? { "architecture.stair_turn": spec.turn.toLowerCase() } : {}),
-            ...(landingDepthMm !== undefined ? { "architecture.landing_depth_mm": landingDepthMm } : {}),
-            ...(wellGapMm !== undefined ? { "architecture.well_gap_mm": wellGapMm } : {}),
-            ...(spec.material ? { [MATERIAL_ID_KEY]: spec.material } : {}),
-          }
-        : undefined;
+    const values = {
+      // A script gives sizes, so its stair is drawn at them: the tread named, or the one the run leaves.
+      ...(treadMm !== undefined ? { [STAIR_TREAD_KEY]: treadMm } : { [STAIR_TREAD_FROM_RUN_KEY]: true }),
+      ...(spec.topLevel ? { "architecture.top_level": levelOf(ctx, spec.topLevel) } : {}),
+      ...(spec.arrivalSlabId !== undefined ? arrivalSlabValue(ctx, spec.arrivalSlabId) : {}),
+      ...(totalRisers !== undefined ? { "architecture.risers": totalRisers } : {}),
+      ...(flight1Risers !== undefined ? { "architecture.flight1_risers": flight1Risers } : {}),
+      ...(spec.form ? { "architecture.stair_form": spec.form.toLowerCase() } : {}),
+      ...(spec.turn ? { "architecture.stair_turn": spec.turn.toLowerCase() } : {}),
+      ...(landingDepthMm !== undefined ? { "architecture.landing_depth_mm": landingDepthMm } : {}),
+      ...(wellGapMm !== undefined ? { "architecture.well_gap_mm": wellGapMm } : {}),
+      ...(spec.material ? { [MATERIAL_ID_KEY]: spec.material } : {}),
+    };
     const command: CreateElement = {
       type: "create_element",
       elementId: spec.id ?? ctx.id("stair"),
@@ -2801,7 +2809,7 @@ export const building = {
       kind: "architecture.stair",
       placement: { kind: "line", start: planMm(spec.from, "Stair foot"), end: planMm(spec.to, "Stair top") },
       ...(size ? { size } : {}),
-      ...(mergedValues ? { values: mergedValues } : {}),
+      values,
     };
     ctx.edit(command);
     return command.elementId;
@@ -3159,7 +3167,7 @@ export const building = {
     ctx.edit({
       type: "struct.create_column_head_contact", id, columnId: spec.columnId, targetId: spec.targetId,
       ...(spec.clearance !== undefined && { clearanceMm: mm(spec.clearance, "Column head clearance") }),
-    } as unknown as Command);
+    } satisfies Command);
     return id;
   },
   /** A structural beam from `from` to `to` (top aligned to `level` + optional `baseOffset`), with optional rectangular `width`/`depth`, AISC `section` or precast concrete `section` (`12DT30`, field-topped `12DT34+3`, `IT32/20`, `L32/20`, `RB36/24`, `SP72/8`; a double tee's `width` is its flange width), `grade`, `elasticModulus` (E), `camber`, and `mark`; returns its id. An unknown section is refused; a wide flange the catalogue lacks is given with its own dimensions (`WideFlangeSpec`). A sloped beam (a parking ramp's double tee): `startOffset` and `endOffset`, each end's top above the level (ends plumb, depth vertical, at most 45°). Its own section (an angle, a lintel, an I from a file): `outline`, across its line (x to its left looking from `from` to `to`, y up, its top placed on the line); it sets the width and depth. */
@@ -3415,7 +3423,7 @@ export const building = {
       readonly width?: Measure;
       readonly depth?: Measure;
       /** A simple polygon footprint (concave allowed) as corners relative to `at`, in the footing's frame, before `rotationDeg`. */
-      readonly outline?: readonly PlanPoint[];
+      readonly outline?: readonly (PlanPoint & { /** The edge from this corner to the next is an arc: the tangent of a quarter of its angle, positive turning left. */ readonly bulge?: number })[];
       readonly thickness?: Measure;
       readonly rotationDeg?: number;
       readonly baseOffset?: Measure;
@@ -3433,12 +3441,13 @@ export const building = {
     let size: ElementSize | undefined;
     if (spec.outline) {
       if (spec.width !== undefined || spec.depth !== undefined) throw new Error("A footing with an outline takes its size from the outline. Leave width and depth out.");
-      const corners = spec.outline.map((p, i) => ({ x: mm(p.x, `Footing outline corner ${i + 1} x`), y: mm(p.y, `Footing outline corner ${i + 1} y`) }));
-      const problem = outlineProblem(corners);
+      const corners = spec.outline.map((p, i) => ({ x: mm(p.x, `Footing outline corner ${i + 1} x`), y: mm(p.y, `Footing outline corner ${i + 1} y`), ...(p.bulge ? { bulge: p.bulge } : {}) }));
+      if (corners.some((c) => "bulge" in c && !(Math.abs(c.bulge ?? 0) <= 1))) throw new Error("A footing outline's bulge is at most 1 either way, a half circle.");
+      const chords = outlineChords(corners), problem = outlineProblem(chords);
       if (problem) throw new Error(`This footing outline can't be used: ${problem}. Give 3 or more corners of a simple polygon (no crossing edges, no repeated corners, some area).`);
-      outlineValue = outlineText(corners);
-      const xs = corners.map((c) => c.x);
-      const ys = corners.map((c) => c.y);
+      outlineValue = outlineCornersText(corners);
+      const xs = chords.map((c) => c.x);
+      const ys = chords.map((c) => c.y);
       size = { widthMm: Math.max(...xs) - Math.min(...xs), depthMm: Math.max(...ys) - Math.min(...ys) };
     } else {
       if (spec.width === undefined) throw new Error("A footing needs a width, or an outline of corners.");
@@ -3975,14 +3984,14 @@ export const building = {
         const classId = "classId" in el && typeof el.classId === "string" ? el.classId : "";
         const category: AnalyticalSurface["category"] =
           forKind === "wall" ? "exterior_wall" : forKind === "ceiling" ? "ceiling" : forKind === "slab" && !classId.includes("roof") ? "floor_ground" : "roof";
-        const probe = {
+        const probe: AssemblySurface = {
           id: `inspect:${el.id}`,
           category,
           sourceElementId: el.id,
           ...(materialLayerSetId ? { materialLayerSetId } : {}),
           ...(uValue.parsedNumericSi !== undefined ? { uValue } : {}),
           ...(rValue.parsedNumericSi !== undefined ? { rValue } : {}),
-        } as unknown as AnalyticalSurface;
+        };
         const resolved = resolveSurfaceThermalAssembly(model, probe);
         if (resolved.layerSetIssue && !resolved.layerSetMissing) incompleteFields.push(resolved.layerSetIssue);
         const source: NonNullable<AssemblyThermalInspection["effective"]>["source"] =

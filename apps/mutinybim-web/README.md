@@ -204,6 +204,7 @@ All optional; read once at start.
 | `MUTINYBIM_WEB_MAIL_URL` | none | The SMTP server, with its sign-in: `smtps://user:password@smtp.example.com:465`, or `smtp://…:587`, which must upgrade with STARTTLS unless the server is this computer. It holds a password, so set it as a secret (for example `fly secrets set`), never in a file. Required when mail is on. |
 | `MUTINYBIM_WEB_MAIL_FROM` | none | The sender, such as `MutinyBIM <no-reply@app.example.com>`. Required when mail is on. The startup log shows only its domain. |
 | `MUTINYBIM_WEB_UPLOAD_BACKEND` | unset | Stable backend ID for [optional hosted uploads](#optional-hosted-uploads). |
+| `MUTINYBIM_WEB_FIGURE_LISTS` | none | Your own lists of people and other figures scripts may place by name: JSON files, by commas. See [Offer figures by name](../../docs/OFFERED-FIGURES.md). |
 | `MUTINYBIM_WEB_STORAGE` | `disk` | Set to `s3` for a [private bucket](#private-bucket). |
 | `MUTINYBIM_WEB_RENDER_URL` | none (renders on this machine) | A [render machine](#render-machine) for presentation renders, such as `http://mutinybim-render.flycast`. |
 | `MUTINYBIM_WEB_RENDER_SECRET` | none | The secret this app and its render machine share: 32+ random characters, set as a secret on both. With only one of the two set, every render is refused in words that say which is missing; the server still starts. |
@@ -705,9 +706,9 @@ retention and removal in its own backend.
 #### Managed storage and IFC references
 
 The hosted Fly configuration sets `MUTINYBIM_WEB_UPLOAD_BACKEND=managed-v1`.
-Apply every web migration, through `20261227000000_model_mesh_files.sql`, before
-deploying. Without the last one everything works except storing imported 3D
-shapes, and the log says so at startup. Configure Supabase Postgres and Auth as
+Apply every web migration, through `20261227000001_model_files_together.sql`,
+before deploying. Without the last two everything works except storing imported
+3D shapes, and the log says so. Configure Supabase Postgres and Auth as
 above. The server uses its
 existing Supabase secret to provision and verify a private `mutinybim-files`
 bucket at startup and retry on first write. No client receives this secret. Do not grant direct
@@ -1480,6 +1481,7 @@ four uploads can be in flight per process. Busy clients receive 429.
 | --- | --- |
 | `src/server.ts` | Starts the app. |
 | `src/app.ts` | Routes, forms, sessions, sharing, the editor routes and the model server socket. |
+| `src/offer-files.ts` | Operator command that stores the files of the people offered by name (`npm run web:offer-files`). |
 | `src/admin.ts` | Operator commands (`npm run web:reset-password`, `npm run web:confirm-email`). |
 | `src/mailer.ts` | The `Mailer` interface, the fixed plain-text email templates and the SMTP transport (Nodemailer). |
 | `src/config.ts` | The settings above. |
@@ -1566,9 +1568,9 @@ file and does not use this route.
 
 The owner can let people without an account walk, play and talk in a building. In the editor, choose **Meet**, then **Invite guests** in the meeting panel, and send the link. It opens the session you are in, Main or a branch. A guest types a name and lands in the same 3D model and the same walk as everyone else, in the project's meeting.
 
-- **What a guest gets.** A copy of the building made for walking: its 3D shapes and parts, hidden ones too, how they move, and the names shown while walking (on doors and other things people can use, and on avatars). If the view they start in has a game, they get that too, with its rules, roles and words, but no sound at a web address: they hear nothing there, and the panel says how many. It has no sheets, notes, schedules, costs, people or addresses. The only files a guest can have are the exact shapes of imported objects in that copy. Their page asks for each one at `/api/walk/shape` after the building is on screen, and only while they are in it. A painted surface shows without any picture file laid on it. Whatever nobody has said how to share is left out and counted, and the panel tells the owner. A guest can keep their copy. Ending the link can't take it back.
-- **What a guest can do.** Walk, use doors and other things, drive, play the view's game in the same round as everyone else, talk, chat and follow. The model server refuses everything else in one place, `packages/bim-sync/src/guests/protocol.ts`. An edit you make while they walk reaches them.
+- **What a guest gets.** A copy of the building made for walking: the 3D shapes and parts that the view they start in shows, and those that the view of each game shows, how they move, and the names shown while walking (on doors and other things people can use, and on avatars). What every one of those views hides stays in the project, whether it is hidden by itself, or by its category, group, phase, level or crop box. When you hide something or show it, guests lose it or get it right then. Something hidden still goes when what they see needs it: the wall a door is in, a door that makes a hole in a wall, and whatever a game names. A lamp that is hidden still lights the building, as it does for members: a guest gets where its light is, how it shines and whether it is on, and nothing else of the lamp. What only one game's view shows is drawn only while they play that game, but it is in their copy all the time. They get every game saved on a 3D view, except on somebody's own working view, with its rules, roles and words, but no sound at a web address: they hear nothing there, and the panel says how many. It has no sheets, notes, schedules, costs, people or addresses. The only files a guest can have are the exact shapes of imported objects in that copy. Their page asks for each one at `/api/walk/shape` after the building is on screen, and only while they are in it. A painted surface shows without any picture file laid on it. Whatever nobody has said how to share is left out and counted, and the panel tells the owner. A guest may keep what they've been sent. Hiding it later or ending the link can't take that back.
+- **What a guest can do.** Walk, use doors and other things, drive, play any of the games in the same round as everyone else, talk, chat and follow. The model server refuses everything else in one place, `packages/bim-sync/src/guests/protocol.ts`. An edit you make while they walk reaches them.
 - **How long.** Two hours, or two more each time the owner presses **Keep open** or copies the link again while someone who can edit or view the model has it open. Guests stay where they are. **End link** ends it at once, and so does merging or closing the branch, deleting the model or restarting the server. Links are held in memory, so keep one host process for each model. A link holds 32 guests, and up to 6 of them get a place in the meeting at once. The others walk and play without voice until a place is free.
 - **Taking someone out.** Removing a guest from the meeting puts them out of the building too, and the link lets nobody else in. Copy a new one to invite more people. Guests type their own names and nobody checks them, so they always say "guest". Never use one to approve anything.
 - **Voice.** It is encrypted as it is for members ([CRYPTOGRAPHY.md](../../docs/CRYPTOGRAPHY.md#exception-project-meeting-voice)). With a relay ([Meetings](#meetings)), a guest and the people they talk to never learn each other's internet address. Without one, voice connects browsers directly, and the pages say so.
-- **Where they start.** The 3D view the owner has open, else a view with the ID `guest-start` (`rendering.walkthroughPreset` can make one), else the 3D model as everyone opens it.
+- **Where they start.** The 3D view the owner has open, else a view with the ID `guest-start` (`rendering.walkthroughPreset` can make one), else the 3D model as everyone opens it. A link tied to a view stops sending copies if the view disappears, becomes private or loses its template. Choose a shared 3D view and open a new link. While a link is open, copying it from a plan or a sheet gives the same link. Copying it from another 3D view is refused, so nobody shares one view and sends another: end the link first.

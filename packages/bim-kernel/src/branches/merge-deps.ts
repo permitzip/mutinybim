@@ -11,9 +11,12 @@
  * receiving side still stands on (`targetOf`). Cost: the changed set, what it
  * names and its connections; never a model scan.
  */
+import { catalogRecordUses } from "../catalog/record-uses";
 import { serviceNeighbours } from "../connections/links";
 import { projectAssetRecordRefs } from "../materials/record-refs";
 import { networkOf } from "../network";
+import { addonSetupId, setupIdsNeeded, turnsOnSetup } from "../organization/setup";
+import { meshFileIdsOf } from "../part-model/mesh-file";
 import { linksOf } from "../routing/geometry";
 import { routingNeighbours } from "../routing/validate";
 import { isLiveElement } from "../store";
@@ -21,7 +24,7 @@ import { storedSliderParentRef } from "../straight-slider";
 import type { BimElement, Connection, ElementId, ModelState } from "../types";
 import { asElementId } from "../types";
 import type { Viewport } from "../documents";
-import { MODEL_SETTINGS_DISCIPLINE, type LandingGroup, type LandingPlan, type MergeConflict, type MergePart, type PartVerdict, type PartWait } from "./merge-types";
+import { MODEL_SETTINGS_DISCIPLINE, MODEL_SETTINGS_MERGE_ID, type LandingGroup, type LandingPlan, type MergeConflict, type MergePart, type PartVerdict, type PartWait } from "./merge-types";
 
 export interface DependencyContext {
   /** Connections of an element on the branch head (the topology index). */
@@ -31,6 +34,10 @@ export interface DependencyContext {
    * Absent: only what the branch's records need is ordered, not what a removal would strand.
    */
   targetOf?(id: ElementId): BimElement | null;
+  /** Legacy add-on pins on the receiving side, before incoming setup edits. */
+  readonly targetSettings?: Pick<ModelState["settings"], "packs"> | undefined;
+  /** Add-ons the merge's model settings turn on, by the id their switch would have (`addonsPinnedBy`). */
+  readonly addonsInSettings?: readonly string[];
   /** A pack's own references, beyond the generic ones. */
   extraRefsOf?(el: BimElement): readonly ElementId[];
 }
@@ -87,7 +94,7 @@ function namedElements(el: BimElement): ElementId[] {
 /**
  * What a record stands on: its host, type, system and level, what it tags,
  * measures or is planned for, the guide its saved slider travels on, the
- * level its placement, anchor or partition names, and the project materials and layer sets it names. Paper references (a markup's sheet, a tag's view) are left out: the
+ * level its placement, anchor or partition names, the project materials and layer sets it names, and the stored files a type is drawn from. Paper references (a markup's sheet, a tag's view) are left out: the
  * kernel keeps such a record and reports it as orphaned (#1180), so a merge
  * does the same.
  */
@@ -118,6 +125,7 @@ export function mergeReferencedIds(el: BimElement): ElementId[] {
   // A partition names its level by id (or, on older records, by name: a name never matches a removed id).
   if (el.partition?.level) out.add(asElementId(el.partition.level));
   for (const id of projectAssetRecordRefs(el)) out.add(id);
+  if (el.kind === "part_type") for (const id of meshFileIdsOf(el.definition)) out.add(id);
   out.delete(el.id);
   return [...out];
 }
@@ -206,6 +214,7 @@ const liveOrNull = (el: BimElement | null | undefined): BimElement | null => (el
  */
 export function mergeDependencies(records: ReadonlyMap<ElementId, BimElement | null>, ctx: DependencyContext): Map<ElementId, ElementId[]> {
   const deps = new Map<ElementId, Set<ElementId>>();
+  const pinned = new Set(ctx.targetSettings?.packs?.map((p) => addonSetupId(p.id)));
   const add = (from: ElementId, to: ElementId) => {
     if (from === to || !records.has(to)) return;
     const on = deps.get(from);
@@ -219,6 +228,18 @@ export function mergeDependencies(records: ReadonlyMap<ElementId, BimElement | n
     // Require the same physical supports that a removal would otherwise strand.
     const needs = new Set(record ? [...recordRefs(record), ...mergeReferencedIds(record), ...(ctx.extraRefsOf?.(record) ?? [])] : []);
     for (const ref of needs) if (!inPlace(ref)) add(id, ref);
+    // A discipline or an add-on the same merge turns on goes first: the receiving side refuses what it doesn't know yet.
+    for (const name of record ? setupIdsNeeded(record) : []) {
+      const setup = asElementId(name);
+      const activated = turnsOnSetup(records.get(setup));
+      const newlyPinned = ctx.addonsInSettings?.includes(name);
+      if (!activated && !newlyPinned) continue;
+      // A live switch takes precedence over an older settings pin, even when off.
+      const target = liveOrNull(ctx.targetOf?.(setup));
+      if (target ? turnsOnSetup(target) : pinned.has(name)) continue;
+      if (newlyPinned) deps.set(id, (deps.get(id) ?? new Set()).add(MODEL_SETTINGS_MERGE_ID));
+      if (activated) add(id, setup);
+    }
     for (const c of ctx.connectionsOf(id)) {
       const other = c.a.elementId === id ? c.b.elementId : c.a.elementId;
       add(id, other);
@@ -242,8 +263,36 @@ export function mergeDependencies(records: ReadonlyMap<ElementId, BimElement | n
     for (const other of now) if (!was.has(other)) bind(other);
     if (target && record && was.size && now.size) changedPorts(target, record, bind);
   }
-  if (ctx.targetOf) placementDependencies(records, ctx.targetOf, add);
+  if (ctx.targetOf) {
+    placementDependencies(records, ctx.targetOf, add);
+    catalogDependencies(records, ctx.targetOf, add);
+  }
   return new Map([...deps].map(([id, on]) => [id, [...on]]));
+}
+
+/** Follow the catalog row's own name matching in both directions. A use needs its new
+ * record first. A removal needs the changes that release the old name first. */
+function catalogDependencies(records: ReadonlyMap<ElementId, BimElement | null>, targetOf: (id: ElementId) => BimElement | null | undefined, add: (from: ElementId, to: ElementId) => void): void {
+  const added: BimElement[] = [];
+  const removed: BimElement[] = [];
+  for (const [id, written] of records) {
+    const next = liveOrNull(written);
+    if (next && next.kind !== "service_catalog") continue;
+    const target = liveOrNull(targetOf(id));
+    if (next && !target) added.push(next);
+    if (!next && target?.kind === "service_catalog") removed.push(target);
+  }
+  if (!added.length && !removed.length) return;
+  const before: Record<string, BimElement> = {};
+  const after: Record<string, BimElement> = {};
+  for (const [id, written] of records) {
+    const target = removed.length ? liveOrNull(targetOf(id)) : null;
+    if (target) before[id] = target;
+    const next = added.length ? liveOrNull(written) : null;
+    if (next) after[id] = next;
+  }
+  for (const record of added) for (const user of catalogRecordUses(record, after)) add(user, record.id);
+  for (const record of removed) for (const user of catalogRecordUses(record, before)) add(record.id, user);
 }
 
 /**

@@ -1716,6 +1716,36 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   }, 120_000);
 
+  it("anchor-drill-points lists RS-1's two rod holes at the Level 2 slab underside without saving", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["anchor-drill-points"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(result.steps).toBe(0);
+    expect(result.report).toEqual([
+      { label: "Anchor points", value: [
+        expect.objectContaining({ point: "hp1-saddle#1", support: "RS-1", run: "hp1-raceway-s1", slab: "slab-l2-main", beam: null, drill: { x_mm: 261, y_mm: 1722, elevation_mm: 3455 }, flags: ["clear"] }),
+        expect.objectContaining({ point: "hp1-saddle#2", drill: { x_mm: 349, y_mm: 1722, elevation_mm: 3455 }, flags: ["clear"] }),
+      ] },
+      { label: "No structure above", value: "none" },
+    ]);
+    const wide = await runScriptThroughCoreTools(freshShowcase(), KIT_EXAMPLE_SOURCES["anchor-drill-points"] ?? "", { repoRoot: REPO_ROOT, apply: false, acceptReports: true, values: { zoneIn: 12 } });
+    const rows = (wide.preview?.report as { value: { point: string; flags: string[] }[] }[] | undefined)?.[0]?.value ?? [];
+    expect(rows.map((p) => [p.point, p.flags])).toEqual([
+      ["hp1-saddle#1", ["near_beam", "slab_edge"]], ["hp1-saddle#2", ["near_beam"]],
+    ]);
+  }, 120_000);
+
+  it("anchor-drill-points with onSheet puts RS-1's holes on a new sheet as a live block, not typed rows", async () => {
+    const run = await runScriptThroughCoreTools(freshShowcase(), KIT_EXAMPLE_SOURCES["anchor-drill-points"] ?? "", { repoRoot: REPO_ROOT, apply: true, values: { onSheet: true, zoneIn: 12 } });
+    expect(run.preview?.status).toBe("previewed");
+    const sheet = ofKind(run.model, "sheet").find((s) => field(s, "number") === "E-ANCHOR");
+    if (!sheet) throw new Error("No E-ANCHOR sheet");
+    const blocks = Object.values(run.model.elements).filter((e) => e.kind === "drawing_item" && e.shape === "field_block" && e.ownerId === sheet.id);
+    expect(blocks).toEqual([expect.objectContaining({ block: expect.objectContaining({ template: expect.stringContaining("{anchor_points.edgeMm"), subjectId: "hp1-saddle", title: "RS-1 ANCHOR POINTS" }) })]);
+    const scene = buildSheetSceneFor(run.model, sheet.id, { projectName: "Showcase" });
+    const text = (scene.textBlocks ?? []).flatMap((b) => b.layout.lines.map((l) => l.pieces.map((p) => p.text).join(""))).join(" ");
+    expect(text.replace(/\s+/g, " ")).toContain("NEAR BEAM, SLAB EDGE");
+    expect(text).toContain("hp1-saddle#1: drill 11'-4\" el. into slab-l2-main");
+  }, 120_000);
+
   it("undo-delete-keeps-phase inspects the untouched Showcase fixture without saving", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["undo-delete-keeps-phase"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),
@@ -1740,6 +1770,27 @@ describe("examples: every showcase script runs through the core tools", () => {
     });
     expect(result.steps).toBe(0);
     expect(result.report).toEqual([{ label: "Undo exercise", value: expect.objectContaining({ wallPresent: true, mine: [] }) }]);
+  }, 120_000);
+
+  it("reviews the matching wall segments on Showcase A-103 without edits", async () => {
+    const model = freshShowcase();
+    const result = await runExample(KIT_EXAMPLE_SOURCES["seam-review"] ?? "", {
+      repoRoot: REPO_ROOT, start: model,
+    });
+    expect(result.steps).toBe(0);
+    expect(result.report).toMatchObject([{ value: {
+      total: 1, by_severity: { info: 1, warning: 0, error: 0 },
+      findings: [{ rule: "architecture.continuous_surface_split", elementIds: ["split-wall-a", "split-wall-b"] }],
+    } }]);
+    // Both endpoints can be present in a slice while an opening is absent.
+    const onlyRules = ["architecture.continuous_surface_split"];
+    for (const scope of ["all", "touched"] as const) {
+      const touched = ["split-wall-a"];
+      expect(evaluateClashReport(model, { onlyRules, scope }, touched).total).toBe(1);
+      expect(evaluateClashReport(model, { onlyRules, scope, partialModel: true }, touched)).toMatchObject({
+        total: 0, warning: expect.stringContaining("limited to a level or zone"),
+      });
+    }
   }, 120_000);
 
   it("gutter-coverage finds the break on Showcase A-106 without edits", async () => {
@@ -1824,6 +1875,21 @@ describe("examples: every showcase script runs through the core tools", () => {
       { kind: "opening", globalId: "3hOlEsArCh0dQX3x8vUa1L", from: 4900, to: 6000, bottom: 0, top: 2100 },
     ]);
     expect(report["Slab holes"]).toEqual(expect.arrayContaining([{ corners: 4, areaM2: 1.5 }, { corners: 6, areaM2: 3.69 }]));
+  }, 120_000);
+
+  it("ifc-fittings lists the end cap and off-centre takeoffs the imported supply duct on Showcase G-937 came in with, without edits", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["ifc-fittings"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.steps).toBe(0);
+    const report = Object.fromEntries((result.report ?? []).map((r) => [r.label, r.value]));
+    expect(report["Supply trunk fittings"]).toEqual([
+      { kind: "cap", on: "start", globalId: "3fItTiNgEnDcAp0dQX3x8v", at: { x: 760_975, y: 420_000, z: 3150 } },
+      { kind: "tap", on: "branch", globalId: "3fItTiNgSiDeTaP0dQX3x8", along: 2000, face: "left", across: -60, tapDepthMm: 50 },
+      { kind: "tap", on: "branch", globalId: "3fItTiNgToPtAp0dQX3x8v", along: 4000, face: "top", across: -150, tapDepthMm: 50 },
+    ]);
+    // 600 east-west and 300 north-south, as the file draws it.
+    expect(report["Upright duct"]).toEqual({ size: { shape: "rect", width: 300, height: 600 }, plumb: true, widthAxis: { x: 0, y: 1, z: 0 } });
   }, 120_000);
 
   it("room-body reads the height and floor offset of the imported rooms on Showcase G-916, without edits", async () => {
@@ -2133,6 +2199,24 @@ describe("examples: every showcase script runs through the core tools", () => {
       { label: "Owner estimate", value: expect.objectContaining({ coverage: "partial", total: { minor: 21_328_000, currency: "USD" }, noPrice: ["+140 ft of 23 21 13 (CHW header piping)"] }) },
       { label: "GC bid", value: expect.objectContaining({ coverage: "complete", total: { minor: 23_440_000, currency: "USD" }, noPrice: [] }) },
     ]);
+  }, 120_000);
+
+  it("version-delta says why it can't compare on a model server without saved versions, without applying anything (#2274)", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["version-delta"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(result.steps).toBe(0);
+    expect(result.report).toEqual([{ label: "Version change", value: { compared: false, reason: expect.stringContaining("doesn't keep saved versions") } }]);
+  }, 120_000);
+
+  it("quantity-change-block with showcase reads the storm network's quantity change and places it as a live block on G-936 (version-delta, #2274)", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["quantity-change-block"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    const [read] = result.report as unknown as [{ label: string; value: { notInModel: string[]; lines: { change: string; elements: string[] }[] } }];
+    expect(read.label).toBe("Quantity change");
+    expect(read.value.notInModel).toEqual([]);
+    expect(read.value.lines.map((l) => l.change)).toEqual(["+1 manhole", "+1 outfall", "+2 storm inlet", '+106 ft of 15" reinforced concrete pipe', '+18 ft of 18" reinforced concrete pipe']);
+    const sheet = Object.values(result.model.elements).find((e) => e.kind === "sheet" && (e as { number?: string }).number === "G-936");
+    expect(sheet).toBeDefined();
+    const placed = Object.values(result.model.elements).find((e) => e.kind === "drawing_item" && (e as { block?: { calc?: { template?: string } } }).block?.calc?.template === "kernel.quantity_change" && e.id !== "block-g935-version-change");
+    expect((placed as { block: { calc: { options: Record<string, string> } } }).block.calc.options).toEqual({ from: "Issue 1", to: "Issue 2", added: "ci-1,ci-2,smh-1,of-1,st-101-s1,st-102-s1,st-103-s1" });
   }, 120_000);
 
   it("blocking-input asks for the pad height every option waits on and ranks none, without applying anything", async () => {
@@ -2619,6 +2703,19 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(ofKind(model, "sheet").map((s) => field<string>(s, "number"))).toEqual(["G-994"]);
   }, 120_000);
 
+  it("finding-trace reads the duct-through-beam clash open, linked to its RFI and the determination answering it, and the RFI reaches the clash (#2261)", async () => {
+    const { report, model } = await run("finding-trace");
+    const ledger = report?.find((r) => r.label === "Finding ledger")?.value as { finding: string; rule: string; standing: string; decidedBy: string | null; questions: string[]; determinations: string[] }[];
+    expect(ledger).toHaveLength(1);
+    expect(ledger[0]).toMatchObject({ rule: "clash-hard", standing: "Open", decidedBy: null, questions: ["TRACE-RFI-1 (linked)"], determinations: ["Duct drops 300 mm under beam B-1 (answers)"] });
+    const reach = report?.find((r) => r.label === "What the RFI reached")?.value as { elements: string[]; findings: string[]; determinations: string[] };
+    expect(reach.findings).toEqual([ledger[0]?.finding]);
+    expect(reach.elements.map((id) => ofKind(model, "beam").some((b) => b.id === id) ? "beam" : ofKind(model, "run_segment").some((r) => r.id === id) ? "duct" : id)).toEqual(["beam", "duct"]);
+    expect(reach.determinations).toEqual(["Duct drops 300 mm under beam B-1"]);
+    // Nobody decided it: a script never records a decision on a finding.
+    expect(ofKind(model, "finding_disposition")).toEqual([]);
+  }, 120_000);
+
   it("duct-through-wall-opening: ducts in openings made for them are penetrations; a duct at a too-small opening is still a hard clash", async () => {
     const { report, label } = await run("duct-through-wall-opening");
     const ducts = report?.find((r) => r.label === "Ducts")?.value as { outsideAir: string; exhaust: string; tooBig: string };
@@ -2668,10 +2765,11 @@ describe("examples: every showcase script runs through the core tools", () => {
 
   it("facade-bracket-placement: a free bracket row bearing on a turned facade's outside face is in the building; 300 mm off, it is not", async () => {
     const { report, label } = await run("facade-bracket-placement");
-    const parts = report?.find((r) => r.label === "Parts")?.value as { onFace: string; offWall: string; bench: string };
+    const parts = report?.find((r) => r.label === "Parts")?.value as { onFace: string; offWall: string; bench: string; fascia: string; siteLight: string };
     const found = report?.find((r) => r.label === "Findings")?.value as { rule: string; elements: string[]; message: string }[];
     const of = (id: string) => found.filter((f) => f.elements.includes(id)).map((f) => f.rule);
     expect(of(parts.onFace)).toEqual([]);
+    expect([...of(parts.fascia), ...of(parts.siteLight)]).toEqual([]);
     expect(of(parts.offWall)).toEqual(["outside-building"]);
     expect(found.find((f) => f.elements.includes(parts.offWall))?.message).toMatch(/^EB-2 is outside the modeled footprint/);
     expect(of(parts.bench)).toEqual(["outside-building"]);
@@ -2808,6 +2906,20 @@ describe("examples: every showcase script runs through the core tools", () => {
     });
     const slab = model.elements["arrival-slab"];
     expect(slab?.kind === "slab" && slab.placement?.kind === "area" && slab.placement.holes?.[0]?.[1]?.x).toBe(4760);
+  }, 120_000);
+
+  it("stair-given-sizes draws 9 + 15 risers at the sizes measured and reports the treads", async () => {
+    const { model, report } = await run("stair-given-sizes");
+    // Flight 1's 8 treads of 10 in. set the run, whatever length `to` gave the direction.
+    const saved = model.elements["existing-stair"] as unknown as { start: { x: number }; end: { x: number } };
+    expect(saved.end.x - saved.start.x).toBeCloseTo(8 * 254, 1);
+    expect(saved).toMatchObject({
+      widthMm: 1219.2, landingDepthMm: 1219.2, wellGapMm: 101.6, risers: 24, flight1Risers: 9,
+      values: { "architecture.tread_depth_mm": 254 },
+    });
+    expect(report?.find((r) => r.label === "Under today's code")?.value).toEqual([
+      "Stair flight 1: treads 10 in. are under 11 in. (IBC 2021 1011.5.2).", "Stair flight 2: treads 10 in. are under 11 in. (IBC 2021 1011.5.2).",
+    ]);
   }, 120_000);
 
   it("project-materials-assemblies saves project materials and assemblies, assigns them, and reports R/U against its declared targets", async () => {

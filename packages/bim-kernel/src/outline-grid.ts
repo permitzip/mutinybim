@@ -28,22 +28,32 @@ export class OutlineGrid<T extends { readonly outline: readonly Vec2[] }> {
     if (items) for (const item of items) this.add(item);
   }
 
-  add(item: T): void {
+  private cellsFor(outline: readonly Vec2[], pad: number) {
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    for (const p of item.outline) {
+    for (const p of outline) {
       x0 = Math.min(x0, p.x);
       y0 = Math.min(y0, p.y);
       x1 = Math.max(x1, p.x);
       y1 = Math.max(y1, p.y);
     }
     if (!Number.isFinite(x0)) return;
-    const i0 = Math.floor(x0 / this.cellSize), i1 = Math.floor(x1 / this.cellSize);
-    const j0 = Math.floor(y0 / this.cellSize), j1 = Math.floor(y1 / this.cellSize);
-    const entry: Entry<T> = { id: this.count++, item };
+    const i0 = Math.floor((x0 - pad) / this.cellSize), i1 = Math.floor((x1 + pad) / this.cellSize);
+    const j0 = Math.floor((y0 - pad) / this.cellSize), j1 = Math.floor((y1 + pad) / this.cellSize);
     if ((i1 - i0 + 1) * (j1 - j0 + 1) > MAX_CELLS || ![i0, i1, j0, j1].every(Number.isSafeInteger)) {
+      return null;
+    }
+    return { i0, i1, j0, j1 };
+  }
+
+  add(item: T): void {
+    const span = this.cellsFor(item.outline, 0);
+    if (span === undefined) return;
+    const entry: Entry<T> = { id: this.count++, item };
+    if (span === null) {
       this.wide.push(entry);
       return;
     }
+    const { i0, i1, j0, j1 } = span;
     for (let i = i0; i <= i1; i++) {
       for (let j = j0; j <= j1; j++) {
         const k = cellKey(i, j);
@@ -52,6 +62,25 @@ export class OutlineGrid<T extends { readonly outline: readonly Vec2[] }> {
         else this.cells.set(k, [entry]);
       }
     }
+  }
+
+  /** Candidates sharing cells with a padded outline, once per insertion and in
+   * insertion order. The caller still checks exact geometry. A very broad query
+   * scans the occupied cells instead of iterating an unbounded rectangle. */
+  candidates(outline: readonly Vec2[], pad = 0): T[] {
+    const span = this.cellsFor(outline, pad);
+    if (span === undefined) return [];
+    const hits = new Set(this.wide);
+    if (span === null) {
+      for (const list of this.cells.values()) for (const entry of list) hits.add(entry);
+    } else {
+      for (let i = span.i0; i <= span.i1; i++) {
+        for (let j = span.j0; j <= span.j1; j++) {
+          for (const entry of this.cells.get(cellKey(i, j)) ?? []) hits.add(entry);
+        }
+      }
+    }
+    return [...hits].sort((a, b) => a.id - b.id).map((entry) => entry.item);
   }
 
   private bucket(p: Vec2): readonly Entry<T>[] {
@@ -86,6 +115,22 @@ export class OutlineGrid<T extends { readonly outline: readonly Vec2[] }> {
       for (const { item } of list) {
         if (this.contains(item.outline, p)) out.push(item);
       }
+    }
+    return out;
+  }
+
+  /** For geometric ties, preserve insertion order across local and broad outlines. */
+  inOrderAt(p: Vec2): T[] {
+    const local = this.bucket(p);
+    const out: T[] = [];
+    let i = 0, j = 0;
+    while (i < local.length || j < this.wide.length) {
+      const near = local[i], broad = this.wide[j];
+      const next = near && (!broad || near.id < broad.id) ? near : broad;
+      if (!next) break;
+      if (next === near) i++;
+      else j++;
+      if (this.contains(next.item.outline, p)) out.push(next.item);
     }
     return out;
   }

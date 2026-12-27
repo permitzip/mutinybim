@@ -146,8 +146,8 @@ const WALLS = [
 export function showcaseProjectMaterials(): readonly Command[] {
   const ids: string[] = [];
   const cmds: Command[] = [
-    ...MATERIALS.map((entry): Command => ({ type: "save_catalog_entry", entry: { type: "material", ...entry } }) as unknown as Command),
-    ...LAYER_SETS.map((s): Command => ({ type: "save_catalog_entry", entry: { type: "material_layer_set", ...s, provenance: CREDIT } }) as unknown as Command),
+    ...MATERIALS.map((entry): Command => ({ type: "save_catalog_entry", entry: { type: "material", ...entry } })),
+    ...LAYER_SETS.map((s): Command => ({ type: "save_catalog_entry", entry: { type: "material_layer_set", ...s, layers: [...s.layers], provenance: CREDIT } })),
     { type: "create_group", groupId: GROUP, name: "A-501 Material Sample Pavilion", description: "A sample pavilion built from the model's own materials and assemblies, shown only on A-501.", defaultVisibility: "hide" },
   ];
   for (const w of WALLS) {

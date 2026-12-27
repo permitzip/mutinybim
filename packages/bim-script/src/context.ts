@@ -49,6 +49,7 @@ import {
   type StorybookIndex,
   type StorybookIndexOptions,
 } from "@permitzip/bim-kernel";
+import { exportRecordEvidenceIds } from "@permitzip/bim-kernel/formats";
 import { FIRST_PARTY_PACK_IDS, PACK_READ_POINT, activePackSet, firstPartyPackName, withPackSet, type PackSet } from "@permitzip/bim-kernel/packs";
 import { scriptSourceIssues, type ScriptKind, type ScriptValue } from "@permitzip/bim-library";
 import { activeLintRules, ruleSettingsEntryProblem } from "@permitzip/bim-lint";
@@ -59,6 +60,9 @@ import { deterministicId, seededRandom, type RunSeed } from "./determinism";
 import {
   MAX_SCRIPT_ANALYSES,
   MAX_SCRIPT_EXPORTS,
+  acceptsRecordEvidence,
+  RECORD_EVIDENCE_SCOPE_ERROR,
+  cadZipIssue,
   MAX_SCRIPT_LAYOUT_POINTS,
   pdfExportIssue,
   MAX_SCRIPT_RENDERS,
@@ -902,6 +906,8 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       const render = parsed?.data;
       const issue = renderExportIssue({ target, scope: cleanScope, ...(render ? { render } : {}) }, exportsList.filter((r) => r.render).length);
       if (issue) throw new ScriptRunError(issue);
+      const zipIssue = cadZipIssue({ ...request, target });
+      if (zipIssue) throw new ScriptRunError(zipIssue.message);
       if (request.points !== undefined) {
         const pts = request.points;
         if (!isReadonlyArray(pts) || pts.length === 0 || pts.length > MAX_SCRIPT_LAYOUT_POINTS) {
@@ -915,17 +921,28 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         throw new ScriptRunError('ctx.export columns is "northing_easting" or "easting_northing".');
       }
       const cleanLabel = (request.label ?? "").trim().slice(0, 160) || `Export ${target.toUpperCase()}`;
+      let recordEvidenceIds: readonly string[] | undefined;
+      if (request.recordEvidenceIds !== undefined) {
+        if (!acceptsRecordEvidence(target, cleanScope.kind)) throw new ScriptRunError(RECORD_EVIDENCE_SCOPE_ERROR);
+        try {
+          recordEvidenceIds = exportRecordEvidenceIds(request.recordEvidenceIds);
+        } catch {
+          throw new ScriptRunError("IFC record evidence needs 1 to 32 exact record IDs, at most 200 characters each.");
+        }
+      }
       exportsList.push({
         target,
         scope: cleanScope,
         label: cleanLabel,
         ...(request.fileName?.trim() ? { fileName: request.fileName.trim().slice(0, 160) } : {}),
+        ...(recordEvidenceIds ? { recordEvidenceIds } : {}),
         ...(request.detail !== undefined ? { detail: request.detail } : {}),
         ...(request.centerAtOrigin !== undefined ? { centerAtOrigin: request.centerAtOrigin } : {}),
         ...(request.unit !== undefined ? { unit: request.unit } : {}),
         ...(request.upAxis !== undefined ? { upAxis: request.upAxis } : {}),
         ...(request.version !== undefined ? { version: request.version } : {}),
         ...(request.mode !== undefined ? { mode: request.mode } : {}),
+        ...(request.zip === true ? { zip: true } : {}),
         ...(request.indoorRelativeHumidity !== undefined ? { indoorRelativeHumidity: request.indoorRelativeHumidity } : {}),
         ...(request.points !== undefined ? { points: request.points.map(({ name, code, x, y, z }) => ({ name, code, x, y, z })) } : {}),
         ...(request.columns !== undefined ? { columns: request.columns } : {}),
@@ -968,13 +985,14 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         fuel_gas: "IFGC",
       });
       const jurisdiction = request.jurisdiction ?? adoptions.jurisdiction ?? undefined;
-      const toAdoption = (a: (typeof adoptions.byDomain)[string] | undefined) =>
-        a ? { codeName: a.codeName, edition: a.edition, status: a.status, ...(a.instrument ? { instrument: a.instrument } : {}) } : undefined;
+      const adoptionOf = (a: (typeof adoptions.byDomain)[string]) =>
+        ({ codeName: a.codeName, edition: a.edition, status: a.status, ...(a.instrument ? { instrument: a.instrument } : {}) });
+      const toAdoption = (a: (typeof adoptions.byDomain)[string] | undefined) => (a ? adoptionOf(a) : undefined);
       const plumbingAdopt = toAdoption(adoptions.byDomain.plumbing);
       const fuelGasAdopt = toAdoption(adoptions.byDomain.fuel_gas);
       const electrical = adoptions.byDomain.electrical;
       const electricalAdopt = electrical
-        ? { ...toAdoption(electrical)!, ...(adoptions.jurisdiction ? { jurisdiction: adoptions.jurisdiction } : {}) }
+        ? { ...adoptionOf(electrical), ...(adoptions.jurisdiction ? { jurisdiction: adoptions.jurisdiction } : {}) }
         : undefined;
       let modelKey: string | undefined;
       if (readsModel) {
@@ -1218,7 +1236,8 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         if (steps.length === queuedAt) return;
         const regionMm = crop();
         // If the target disappeared, keep the requested extent instead of exposing the full sheet.
-        if (regionMm) renders[index] = { ...renders[index]!, regionMm };
+        const queued = renders[index];
+        if (regionMm && queued) renders[index] = { ...queued, regionMm };
       });
     },
     recordBranchAction(action) {

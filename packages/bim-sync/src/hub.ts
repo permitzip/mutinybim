@@ -67,6 +67,8 @@ export interface HubConnection {
   readonly confirmSavedSnapshot?: (revision: number) => Promise<boolean>;
   /** Bytes written and not yet taken by the network, where the host's socket can say. */
   readonly waitingBytes?: () => number;
+  /** Give other sockets a turn on walk entry. Only for hosts that queue leave after all accepted messages. */
+  readonly yieldAfterWalkJoin?: boolean;
 }
 
 export interface HubMetrics {
@@ -142,6 +144,8 @@ export interface ConnectionPrincipal {
   readonly canManage?: boolean;
   /** Only a host that verified this person's account may establish private-note origin. */
   readonly verifiedNoteAccountId?: string;
+  /** Authenticated storage principal, including for an agent acting on this person's behalf. */
+  readonly fileAccountId?: string;
   /** Set by a host that withholds private record notes from this connection. */
   readonly privateNotesHidden?: true;
   /** Tell the editor its effective permissions for this copy. Defaults to on for role-aware hosts. */
@@ -426,8 +430,9 @@ export class SyncHub {
   /**
    * The owner opened a link on this model: make the building guests get.
    * Kept, and following the edits, until `closeToGuests`, which ends this with an error if it wasn't made yet.
+   * Answers the view they start in: the one asked for, or else the one the model has for them.
    */
-  openToGuests(link: GuestLink): Promise<void> {
+  openToGuests(link: GuestLink): Promise<string | null> {
     this.link = link;
     return this.guests.copies.open(link.startViewId);
   }
@@ -570,14 +575,15 @@ export class SyncHub {
   }
 
   /** Where someone in the walk is, and what they do there. Everyone walking hears it; nobody else does, and nothing is written to the model. */
-  private walk(id: string, presence: Presence): void {
+  private walk(id: string, presence: Presence): void | Promise<void> {
     const { activity, actor } = presence;
     if (activity.kind !== "idle" || !activity.walk) return this.stopWalking(id);
     const guest = this.guests.has(id);
     if (actor.kind !== "human") return;
     // A hub serves one model copy. Never replay a stale location in the
     // welcome roster or send positions to ordinary editors and scripts.
-    if (!this.walkers.has(id)) {
+    const joining = !this.walkers.has(id);
+    if (joining) {
       if (!guest) {
         const idle: Presence = { actor, activity: { kind: "idle" } };
         this.presence.set(id, idle);
@@ -592,6 +598,15 @@ export class SyncHub {
     const message = { type: "presence" as const, presence: this.pointsWithin(id, this.roundWithin(id, passed)), connectionId: id, ...(guest ? { guest: true as const } : {}) };
     this.broadcast(message, id, this.walkers);
     for (const to of this.guests.ids()) if (to !== id && this.walkers.has(to)) this.guests.pass(to, message);
+    // The first pose has gone out. Before the host drains this socket's
+    // remaining messages, let other ready sockets register too. Two Node
+    // check phases give I/O one poll even if this read ended the last poll.
+    if (!joining) return;
+    const conn = guest ? this.guests.connection(id) : this.connections.get(id);
+    if (conn?.yieldAfterWalkJoin && typeof setImmediate === "function") {
+      return new Promise<void>(resolve => { setImmediate(() => setImmediate(resolve)); });
+    }
+    return;
   }
 
   /** The same presence, without the spot it points at when this person points too often. Their walk goes on. */
@@ -847,7 +862,8 @@ export class SyncHub {
         const readOnlyReason = principal.canWrite ? undefined : principal.lineage
           ? readOnlyWords(principal.lineage.rights, principal.lineage.lineageId)
           : "You can view this model but not edit it. Ask a project admin for model editing access.";
-        if (wrongActor || (readOnlyReason && !this.options.readSaveReceipt)) {
+        const refusal = wrongActor ? "You can only edit as yourself" : this.options.readSaveReceipt ? undefined : readOnlyReason;
+        if (refusal) {
           this.sendTo(conn, {
             type: "outcome",
             idempotencyKey: msg.request.idempotencyKey,
@@ -855,7 +871,7 @@ export class SyncHub {
               status: "rejected",
               error: {
                 code: "forbidden",
-                message: wrongActor ? "You can only edit as yourself" : readOnlyReason!,
+                message: refusal,
                 elementIds: [],
               },
             },
@@ -881,6 +897,7 @@ export class SyncHub {
           const discard = request.command.type === "discard_branch_changes" ? await this.discardBase(request.command.ids) : {};
           const context = {
             ...restrictions, ...discard,
+            ...(principal.fileAccountId ? { fileAccountId: principal.fileAccountId } : {}),
             ...(readOnlyReason ? { readOnlyReason } : principal.verifiedNoteAccountId ? { verifiedNoteAccountId: principal.verifiedNoteAccountId } : {}),
           };
           outcome = await this.sequencer.submit(request, Object.keys(context).length ? context : undefined);
@@ -993,8 +1010,8 @@ export class SyncHub {
             return;
           }
         }
-        this.walk(conn.id, presence);
-        if (presence.activity.kind === "idle" && presence.activity.walk) return;
+        const turn = this.walk(conn.id, presence);
+        if (presence.activity.kind === "idle" && presence.activity.walk) return turn;
         this.presence.set(conn.id, presence);
         this.broadcast({ type: "presence", presence, connectionId: conn.id }, conn.id);
         return;

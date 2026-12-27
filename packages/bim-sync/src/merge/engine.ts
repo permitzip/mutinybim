@@ -1,5 +1,6 @@
 import {
   ForkHistoryError,
+  addonsPinnedBy,
   MODEL_SETTINGS_DISCIPLINE,
   MODEL_SETTINGS_MERGE_ID,
   approvalEvaluator,
@@ -35,6 +36,7 @@ import {
   type ProjectLead,
   type Responsibility,
 } from "@permitzip/bim-kernel";
+import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import {
   netConnectionChanges,
 } from "@permitzip/bim-kernel/lineages";
@@ -244,7 +246,8 @@ function mergeOf(sides: MergeSides, snapshot: ApprovalSnapshot, held: {
     branchModelId: sides.branch.modelId, baseRevision: base, base: read(atBase), baseSettings, targetChanges: mainChanges, branchChanges,
     connections: { branch: netConnectionChanges(branchChanges, base, branchHead), main: fork ? fork.connections : netConnectionChanges(mainChanges, base, mainHead) },
   });
-  const merged = threeWayMerge(since.base, read(atMain), read(atBranch), onBranch, onMain, since.connections, docs);
+  // The model's own add-ons say what its catalog records are named by.
+  const merged = withModelStatePacks(sides.branchHead, () => threeWayMerge(since.base, read(atMain), read(atBranch), onBranch, onMain, since.connections, docs));
   const branchSettings = sides.branchHead.settings;
   const settingsMerged = threeWayMergeSettings(since.settings, mainSettings, branchSettings);
   const allConflicts = settingsMerged.conflict ? [...merged.conflicts, settingsMerged.conflict] : merged.conflicts;
@@ -305,7 +308,11 @@ function mergeOf(sides: MergeSides, snapshot: ApprovalSnapshot, held: {
     }
   }
   const records = new Map<ElementId, BimElement | null>(merged.writes.map((w) => [w.elementId, w.record]));
-  const deps = mergeDependencies(records, { connectionsOf: topologyConnections(sides.branchHead), targetOf: read(atMain) });
+  const deps = withModelStatePacks(sides.branchHead, () => mergeDependencies(records, {
+    connectionsOf: topologyConnections(sides.branchHead), targetOf: read(atMain),
+    targetSettings: mainSettings,
+    addonsInSettings: settingsMerged.nextSettings ? addonsPinnedBy(mainSettings, settingsMerged.nextSettings) : [],
+  }));
   return {
     preview: {
       branchId: sides.branch.branchId,

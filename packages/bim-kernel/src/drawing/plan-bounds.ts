@@ -1,4 +1,5 @@
 import { gridArcOf, gridCurveExtremes } from "../datums/grid-curve";
+import { beamDimensions } from "../elements/read";
 import { kindRowOf } from "../kinds/rows";
 import { fileShapeKeys, shapesFromFiles } from "../part-model/bodies";
 import { isSolidProgramModel } from "../part-model/schema-3";
@@ -8,6 +9,8 @@ import { drawnShapeParams, localBounds, partToWorld, type PartTypeDefinition, ty
 import { activePackSet, withModelInForce } from "../packs/scope";
 import type { PackSet } from "../packs/set";
 import { convexIntersectionArea } from "../placement/area-pieces";
+import { drawnWidth } from "../routing/pipe/geometry";
+import type { RunSize } from "../routing/types";
 import { elementsOfKind } from "../store";
 import type { BimElement, Component, ModelState, PartInstance, PartTypeElement, Vec2 } from "../types";
 import { growBox } from "./part-outline";
@@ -46,12 +49,23 @@ export function reachesPlanBox(model: ModelState, el: BimElement, box: PlanBox):
   if ("start" in el && "end" in el) {
     const between = !(Math.max(el.start.x, el.end.x) < box.minX || Math.min(el.start.x, el.end.x) > box.maxX || Math.max(el.start.y, el.end.y) < box.minY || Math.min(el.start.y, el.end.y) > box.maxY);
     if (between) return true;
+    // The line can miss entirely while the cross section reaches the crop.
+    // Bound each direction of a rolled section, including a plumb riser.
+    if (el.kind === "run_segment" || el.kind === "wall" || el.kind === "beam") {
+      const extent = el.kind === "run_segment" ? runReach(el.size) :
+        el.kind === "wall" ? el.thickness / 2 : beamDimensions(model.elements, el).widthMm / 2;
+      const area = nothing();
+      growBox(area, el.start);
+      growBox(area, el.end);
+      if (el.kind === "run_segment" && el.flex) for (const point of el.flex.path) growBox(area, point);
+      if (planBoxesMeet(area, box, extent)) return true;
+    }
     if (el.kind === "grid") {
       const arc = gridArcOf(el);
       if (!arc) return false;
       const area = nothing();
       for (const q of gridCurveExtremes(arc)) growBox(area, q);
-      return overlap(area, box);
+      return planBoxesMeet(area, box);
     }
     return addOnReaches(model, el, box);
   }
@@ -59,17 +73,28 @@ export function reachesPlanBox(model: ModelState, el: BimElement, box: PlanBox):
   if ("outline" in el) {
     const area = nothing();
     for (const q of el.outline) growBox(area, q);
-    return overlap(area, box);
+    return planBoxesMeet(area, box);
   }
   // A queryable surface can have neither an outline nor a placement point.
   // Its centroid may be far beyond a close-up that still cuts the surface.
   const surface = kindRowOf(el.kind)?.surfaceQuery?.(el, model.elements);
-  return surface ? overlap(surface.boundsMm(), box) : null;
+  return surface ? planBoxesMeet(surface.boundsMm(), box) : null;
+}
+
+/** The box round these points. One with none meets nothing. */
+export function planBoxOf(points: readonly Vec2[]): PlanBox {
+  const box = nothing();
+  for (const q of points) growBox(box, q);
+  return box;
 }
 
 /** False for a box with nothing in it, or one that isn't finite. */
-function overlap(a: PlanBox, b: PlanBox): boolean {
-  return a.maxX >= b.minX && a.minX <= b.maxX && a.maxY >= b.minY && a.minY <= b.maxY;
+export function planBoxesMeet(a: PlanBox, b: PlanBox, reach = 0): boolean {
+  return a.maxX + reach >= b.minX && a.minX - reach <= b.maxX && a.maxY + reach >= b.minY && a.minY - reach <= b.maxY;
+}
+
+function runReach(size: RunSize): number {
+  return (size.shape === "rect" || size.shape === "oval" ? Math.hypot(size.width, size.height) : drawnWidth(size)) / 2;
 }
 
 /** Could something this far from `c`, any way round, touch the box? */
@@ -88,12 +113,16 @@ function bodyReaches(model: ModelState, el: Extract<BimElement, { readonly posit
     case "column":
       return within(el.position, Math.hypot(el.size.x, el.size.y) / 2, box);
     case "component":
-      return overlap(componentBox(model, el), box);
+      return planBoxesMeet(componentBox(model, el), box);
     case "run_fitting": {
       const ports = nothing();
-      for (const port of el.ports) growBox(ports, port.position);
+      let reach = 0;
+      for (const port of el.ports) {
+        growBox(ports, port.position);
+        reach = Math.max(reach, runReach(port.size));
+      }
       growBox(ports, el.position);
-      return overlap(ports, box);
+      return planBoxesMeet(ports, box, reach);
     }
     default:
       return addOnReaches(model, el, box);
@@ -104,7 +133,7 @@ function bodyReaches(model: ModelState, el: Extract<BimElement, { readonly posit
 function addOnReaches(model: ModelState, el: BimElement, box: PlanBox): boolean {
   const row = kindRowOf(el.kind);
   if (!row?.solid && !row?.shape?.points) return false;
-  return overlap(measuredBody(model, el, (own) => {
+  return planBoxesMeet(measuredBody(model, el, (own) => {
     for (const q of row.shape?.points?.(el) ?? []) growBox(own, q);
   }), box);
 }
@@ -224,7 +253,7 @@ function partReaches(model: ModelState, part: PartInstance, box: PlanBox): boole
   if (!within(part.position, reach, box)) return false;
   const placed = nothing();
   for (const x of [local.minX, local.maxX]) for (const y of [local.minY, local.maxY]) growBox(placed, partToWorld(part, { x, y }));
-  return overlap(placed, box);
+  return planBoxesMeet(placed, box);
 }
 
 /** The body's feature bounds and the plan symbol at model size. Paper-size symbols are left to the drawing's margin. */

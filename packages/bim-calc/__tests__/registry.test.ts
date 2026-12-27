@@ -122,6 +122,7 @@ describe("the catalogue", () => {
       "electrical.photometrics_normal",
       "electrical.photometrics_site",
       "mech.building_envelope_summary",
+      "mech.dryer_exhaust_length",
       "mech.duct_acoustics",
       "mech.duct_friction",
       "mech.duct_system_pressure",
@@ -144,6 +145,7 @@ describe("the catalogue", () => {
       "mech.unit_selection",
       "mech.ventilation_multi_zone",
       "mech.ventilation_outdoor_air",
+      "nec.box_fill",
       "nec.conductor_ampacity",
       "nec.conduit_fill",
       "nec.demand_load",
@@ -201,11 +203,13 @@ describe("the catalogue", () => {
       "struct.w_beam_strength",
       "struct.w_beam_strength_model",
       "struct.wall_footing",
+      "struct.wood_anchorage",
       "struct.wood_beam",
       // Studs, posts and packs with bending.
       "struct.wood_beam_column",
       // Bearing and dowel-type connections.
       "struct.wood_bearing",
+      "struct.wood_connected_member",
       "struct.wood_connection",
       // Wood floor members, from the floor framing.
       "struct.wood_floor_member",

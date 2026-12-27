@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import type { ViewElement } from '@permitzip/bim-kernel'
-import type { ModelViewer3D } from '@permitzip/bim-viewer-3d'
+import type { ModelViewer3D, WalkDriving } from '@permitzip/bim-viewer-3d'
 import { TooltipProvider } from '../src/ui/tooltip'
 import { useWalk, type Walk, type WalkInput } from '../src/editor/walk/use-walk'
 import { CameraPlacement } from '../src/editor/views-sheets/view-camera-memory'
@@ -14,7 +14,7 @@ globalThis.ResizeObserver ??= class {
   disconnect() {}
 }
 
-type Hint = (text: string, usable: boolean) => void
+type Hint = (text: string, usable: boolean, driving?: WalkDriving) => void
 
 function viewerWith() {
   const listeners = new Set<(on: boolean) => void>()
@@ -44,7 +44,7 @@ function viewerWith() {
     avatarChoices: () => [],
     wearAvatar: jest.fn(),
   }
-  return { viewer, as3d: viewer as unknown as ModelViewer3D, set, say: (text: string) => hint(text, true), reach: (n: number) => reached(n) }
+  return { viewer, as3d: viewer as unknown as ModelViewer3D, set, say: (text: string, driving?: WalkDriving) => hint(text, true, driving), reach: (n: number) => reached(n) }
 }
 
 const VIEW = { id: 'v1', viewType: 'three_d', props: { walkProfile: { eyeHeightMm: 1200 }, walkCourse: { checkpoints: [{ x: 0, y: 0, z: 0, label: 'Lobby' }] } } } as unknown as ViewElement
@@ -148,6 +148,12 @@ test('the game and the meeting share one column, the game first, so neither lies
   expect(second).toBe(meeting)
   // Only the column says where they go.
   for (const el of [first, second]) expect(el?.className).not.toMatch(/\b(absolute|fixed)\b/)
+  // The keys come under it in the same stack and take the height they need, so however many lines they are the column ends above them.
+  const keys = screen.getByTestId('walk-controls-hud')
+  expect(keys.parentElement).toBe(column.parentElement)
+  expect(keys.parentElement?.lastElementChild).toBe(keys)
+  expect(keys.className).not.toMatch(/\b(absolute|fixed)\b/)
+  expect(column.className).toMatch(/\bmin-h-0\b/)
   // A meeting that draws nothing (over, or put away) takes no room.
   now = null
   act(() => { for (const listen of listeners) listen() })
@@ -212,9 +218,10 @@ test.each(['none', 'off'] as const)('the view key stays within two touch rows be
   render(<Page viewer={as3d} alone />)
   act(() => set(true))
   const pad = screen.getByTestId('walk-touch-keys')
-  // The pad needs 20 + 2 × 14 + 1.5 spacing units below the game and meeting panels.
-  expect(screen.getByTestId('walk-panels')).toHaveClass('pointer-coarse:bottom-52')
-  expect(pad).toHaveClass('grid-cols-4', 'bottom-20', 'gap-1.5')
+  // The pad takes its own room under the game and meeting panels, in the same column.
+  expect(screen.getByTestId('walk-stack')).toHaveClass('flex-col')
+  expect(screen.getByTestId('walk-panels').nextElementSibling).toBe(pad)
+  expect(pad).toHaveClass('grid-cols-4', 'shrink-0', 'gap-1.5')
   expect(pad.children).toHaveLength(light === 'none' ? 7 : 8)
   for (const button of Array.from(pad.children)) expect(button.className).toMatch(/\brow-start-[12]\b/)
   const view = screen.getByRole('button', { name: 'View', hidden: true })
@@ -286,4 +293,24 @@ test('Meet from plan enters Walk once the 3D camera has actually been placed', (
   act(() => move.finish())
   expect(viewer.enterWalk).toHaveBeenCalledTimes(1)
   expect(viewer.enterWalk).toHaveBeenCalledWith(2)
+})
+
+test('the viewer reports machine controls through the walk shell and clears them on leaving', () => {
+  const { as3d, set, say } = viewerWith()
+  render(<Page viewer={as3d} />)
+  act(() => set(true))
+  act(() => say('Get off · Crane', { partId: 'crane', name: 'Crane', travels: false, controls: [{ name: 'Hook', keys: ['R', 'F'] }], stopped: null }))
+  expect(screen.getByRole('button', { name: 'Hook increase (R)' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Forward' })).toBeNull()
+  act(() => say('Open door'))
+  expect(screen.queryByTestId('walk-touch-drive')).toBeNull()
+  expect(screen.getByRole('button', { name: 'Forward' })).toBeTruthy()
+})
+
+test('on a touch screen the keyboard hints make way for the buttons, on foot as well as driving', () => {
+  const { as3d, set } = viewerWith()
+  render(<Page viewer={as3d} />)
+  act(() => set(true))
+  expect(screen.getByTestId('walk-controls-hud')).toHaveClass('pointer-coarse:hidden')
+  expect(screen.getByRole('button', { name: 'Forward' })).toBeTruthy()
 })

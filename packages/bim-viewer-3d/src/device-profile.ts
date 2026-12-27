@@ -155,7 +155,7 @@ interface PerformanceMemoryLike {
 
 function readPerformanceMemory(): PerformanceMemoryLike | null {
   if (typeof performance === "undefined") return null;
-  const mem = (performance as unknown as { memory?: PerformanceMemoryLike }).memory;
+  const mem = "memory" in performance ? performance.memory : null;
   if (!mem || typeof mem !== "object") return null;
   return mem;
 }

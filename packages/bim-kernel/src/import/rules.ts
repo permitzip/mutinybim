@@ -10,7 +10,7 @@ import { GLOBAL_PARTITION } from "../partition";
 import type { Beam, BimElement, Column, Component, ElementId, Level, MepSystem, Opening, ParamValue, PartInstance, PartTypeElement, Room, RunDomain, RunFitting, RunSegment, RunSize, Slab, Vec2, Wall } from "../types";
 import { checkCeilingHole, checkCeilingOutline, type HoleFault } from "../ceilings/outline";
 import { CEILING_HEIGHT_MAX_MM, CEILING_HOLES_MAX, CEILING_OUTLINE_MAX_POINTS, CEILING_THICKNESS_MAX_MM, type Ceiling } from "../ceilings/types";
-import { FITTING_TYPES, RUN_DOMAINS, type FittingType, type HostedOn, type RunPoint, type RunPort } from "../routing/types";
+import { AIR_RUN_DOMAIN, FITTING_TYPES, RUN_DOMAINS, type FittingType, type HostedOn, type RunPoint, type RunPort } from "../routing/types";
 import { angleBetween, dir3, dist3, dot3, hostedPoints, segmentAxis, segmentLength3, sub3 } from "../routing/geometry";
 import { hasSides, onItsSide } from "../routing/orientation";
 import { matchesBranchHeading, OPPOSITE_BRANCH_PORT, oppositeHostedOn } from "../routing/hosted-double";
@@ -50,6 +50,7 @@ import { boxFromEvidence, matchesPartBox } from "./box-evidence";
 import { DEPTH_FIELD_OPTION, OUTLINE_PROPERTY_OPTION, footingBlock, statedOutlineBlock } from "./footing-block";
 import { LINKED_CURTAIN_WALL, LINKED_HOST, NO_HOST_IN_FILE, NO_WALL_HOLDS_IT, besideWall, openingMeshSpan, placeInWall } from "./host-from-shape";
 import { beamOutline, columnOutline, matchesCatalogueOutline, withNamedSectionChecked } from "./member-outline";
+import { capFace } from "./fitting-kinds";
 import { holedPrism, type HoledPrism, lyingSweep, outlineArea, outlineCentre, rectangleAxis, roundPlan, runSweep, shortPiece, straightPieceAxis, straightSweep, verticalPrism, pieceRun, type PieceRun, type PlanAxis, layerStack } from "./shape";
 import { LYING_FRAMING, prismFromEvidence } from "./prism-evidence";
 import { joinedBoxes, solidFromPiece } from "./piece-evidence";
@@ -950,7 +951,8 @@ const column: ImportRuleDef = {
     // A section that is one closed outline (an I or H) comes in with it, around the file's own point (#923).
     const own = turn ? null : columnOutline(p, uprightTurn(p)?.rotationDeg ?? 0);
     if (own && "reason" in own) return fail(own.reason);
-    if (!turn && !own) return fail("its section isn't a rectangle");
+    const section = own ?? turn;
+    if (!section) return fail("its section isn't a rectangle");
     const material = p.material?.trim().slice(0, 80);
     const position = own ? own.position : roundPlan(outlineCentre(prism.outline));
     const top = p.topStoreyId ? ctx.levelForStorey?.(p.topStoreyId) : null;
@@ -959,11 +961,11 @@ const column: ImportRuleDef = {
       kind: "column",
       material: material || "unspecified",
       position,
-      size: own ? own.size : turn!.size,
+      size: section.size,
       ...(own && !p.catalogueProfile ? { sectionOutline: own.outline, ...(own.holes?.[0] ? { sectionHole: own.holes[0] } : {}) } : {}),
       height: round(prism.top - prism.bottom),
       placement: {
-        kind: "point", levelId: level.id, position, offsetMm: pointOffset(prism.bottom, level), rotationDeg: own ? own.rotationDeg : turn!.rotationDeg,
+        kind: "point", levelId: level.id, position, offsetMm: pointOffset(prism.bottom, level), rotationDeg: section.rotationDeg,
         ...(top ? { topLevelId: top.id, topOffsetMm: pointOffset(prism.top, top) } : {}),
       },
     };
@@ -1663,8 +1665,9 @@ function statedSystemClass(group: ImportGroup): { readonly classId: string; read
  */
 function trimmedRunEnd(ctx: ImportRuleContext, p: ImportProduct, face: ImportPoint, other: ImportPoint): ImportPoint {
   const ports = p.ports.filter((port) => port.position && dist3(port.position, face) <= MEET_MM);
-  if (ports.length !== 1) return face;
-  const joins = ctx.joinedTo(ports[0]!);
+  const [port] = ports;
+  if (ports.length !== 1 || !port) return face;
+  const joins = ctx.joinedTo(port);
   const far = joins[0];
   if (joins.length !== 1 || !far?.port.position || dist3(far.port.position, face) > MEET_MM) return face;
   const bend = far.product;
@@ -1980,11 +1983,21 @@ function pointFitting(p: ImportProduct, ctx: ImportRuleContext, level: Level, sh
   const ids = openingIds(p.ports);
   const ports: RunPort[] = sizedEnds.map((e, i) => ({ id: ids[i] ?? String(i), position: e.at, direction: e.away, size: e.size, link: e.link }));
   const make = fileMake(p, { fittingType: shape, domain, sizes: sizedEnds.map((e) => e.size), systemKind: system.systemKind, ...(angleDeg !== undefined ? { angleDeg } : {}) });
+  // A finite cap has two useful points. The connection remains at the end of the measured
+  // straight run. The fitting owns the material from there to its closing face.
+  let position = a.at;
+  if (shape === CAP_SHAPE && !make) {
+    const sweep = runSweep(run.product.geometry, run.product.runLength);
+    const out = { x: -a.away.x, y: -a.away.y, z: -a.away.z };
+    const joint = { ...a.at, z: a.at.z + level.elevationMm };
+    const face = sweep && typeof sweep !== "string" && capFace(p, run.product, joint, out, sweep);
+    if (face) position = importedRunPoint(face, level.elevationMm, runSize);
+  }
   const record: RunFitting = {
     ...fittingBase(ctx, p, level, run.segment, system),
     fittingType: shape,
     label: (p.name?.trim() || fittingLabel(shape, systemRules(system.systemKind), null, angleDeg)).slice(0, 120),
-    position: a.at,
+    position,
     ...(angleDeg !== undefined ? { angleDeg } : {}),
     ports,
     ...(make ? { family: make.family.id, ...(make.params ? { params: make.params } : {}) } : {}),
@@ -2065,7 +2078,8 @@ function branchFitting(p: ImportProduct, ctx: ImportRuleContext, level: Level): 
   if (!on) return fail(ends.length > 1 ? RUN_SPLIT_AT_IT : NO_PLACE_ON_RUN);
   if (sides.length > 1) return fail("the file puts it on the side of more than one run");
   // One branch; or two from opposite sides at one point, a double fitting (`hosted-double.ts`), the second named `branch_2` when the file names it.
-  const ordered = ends.length === 2 && ends[0]?.port.name?.trim() === OPPOSITE_BRANCH_PORT ? [ends[1]!, ends[0]!] : ends;
+  const [end1, end2] = ends;
+  const ordered = ends.length === 2 && end1 && end2 && end1.port.name?.trim() === OPPOSITE_BRANCH_PORT ? [end2, end1] : ends;
   const [out, out2] = ordered;
   if (!out) return fail("the file joins nothing to its branch");
   if (ends.length > 2) return fail("it has more than two branches, and a branch fitting here has one, or two from opposite sides");
@@ -2124,6 +2138,7 @@ function branchFitting(p: ImportProduct, ctx: ImportRuleContext, level: Level): 
       ...(branch2 && second ? [{ id: OPPOSITE_BRANCH_PORT, position: second.branch, direction: second.outward, size: branch2.segment.size, link: { elementId: branch2.segment.id, port: branch2.end } }] : []),
     ],
     ...angle,
+    ...(!make && shape === SIDE_BRANCH && host.domain === AIR_RUN_DOMAIN && ctx.tapDepthMm !== undefined && { tapDepthMm: ctx.tapDepthMm }),
     host: hosted.angleDeg === undefined ? hosted : { ...hosted, dir: { x: at.outward.x, y: at.outward.y } },
     ...(make ? { family: make.family.id, ...(make.params ? { params: make.params } : {}) } : {}),
   };
@@ -2343,7 +2358,11 @@ const HOST_AXES: PartSeat["axes"] = { x: { x: 1, y: 0, z: 0 }, y: { x: 0, y: 1, 
 function hasShape(type: PartTypeElement, solids: readonly PartPrimitive[], connectors: readonly PartConnector[], meshDigest?: string): boolean {
   const own = type.definition.geometry;
   if ((meshFileBodyOf(type.definition)?.contentHash) !== meshDigest) return false;
-  return own.length === solids.length && own.every((g, i) => shapeKey(g) === shapeKey(solids[i]!)) && connectorsKey(type.definition.connectors) === connectorsKey(connectors);
+  const sameSolid = (g: PartPrimitive, i: number): boolean => {
+    const solid = solids[i];
+    return solid !== undefined && shapeKey(g) === shapeKey(solid);
+  };
+  return own.length === solids.length && own.every(sameSolid) && connectorsKey(type.definition.connectors) === connectorsKey(connectors);
 }
 
 /** A solid as text, every number as stored: two part types match only when theirs are the same. */
@@ -3017,7 +3036,7 @@ function meshSeat(p: ImportProduct, ctx: ImportRuleContext): MeshSeat | string |
   const positions = upright ? tris : tris.map((_, i) => {
     const k = i - (i % 3);
     const [u, v, w] = [tris[k] as number, tris[k + 1] as number, tris[k + 2] as number];
-    const axis = (["x", "y", "z"] as const)[i % 3]!;
+    const axis = i % 3 === 0 ? "x" : i % 3 === 1 ? "y" : "z";
     return u * x[axis] + v * y[axis] + w * z[axis];
   });
   const indices = Array.from({ length: positions.length / 3 }, (_, i) => i);
@@ -3151,7 +3170,8 @@ function footingRecord(p: ImportProduct, ctx: ImportRuleContext, level: Level, b
       const xs = outline.map((c) => c.x);
       const ys = outline.map((c) => c.y);
       const position = roundPlan(o);
-      const rotation = Math.round(turned * 1000) / 1000;
+      // Its corners were checked at the file's exact turn, so that turn is kept, less only the arithmetic's noise.
+      const rotation = Math.round(turned * 1e6) / 1e6;
       const field = ctx.options[DEPTH_FIELD_OPTION];
       const record = memberBase(ctx, p, level);
       const polygonal: Component = {

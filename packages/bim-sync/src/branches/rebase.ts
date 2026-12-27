@@ -32,6 +32,7 @@ import {
   type ModelState,
   type UpgradePolicy,
 } from "@permitzip/bim-kernel";
+import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { netConnectionChanges } from "@permitzip/bim-kernel/lineages";
 import { peerHas, serverProtocol } from "../protocol-version";
 import { targetSinceFork, type HistoryReader, type MergeFork } from "./history";
@@ -269,10 +270,11 @@ export async function computeBranchRebase(input: ComputeBranchRebaseInput): Prom
     },
   });
   const mainDocElements = elementsOfKind(mainHeadModel.elements, "view", "viewport", "drawing_item");
-  const merged =
+  // The model's own add-ons say what its catalog records are named by.
+  const merged = withModelStatePacks(mainHeadModel, () =>
     input.resolutions && input.resolutions.length > 0
       ? resolveThreeWayMerge(since.base, readMain, readBranch, onBranch, onMain, input.resolutions, since.connections, mainDocElements)
-      : threeWayMerge(since.base, readMain, readBranch, onBranch, onMain, since.connections, mainDocElements);
+      : threeWayMerge(since.base, readMain, readBranch, onBranch, onMain, since.connections, mainDocElements));
 
   const branchSettings: ModelSettings =
     branchHeadModel?.settings ??
@@ -367,7 +369,11 @@ export async function computeBranchRebase(input: ComputeBranchRebaseInput): Prom
     const own = carried;
     if (ids.length === 0 || ids.some((id) => !own.has(id) || kept.includes(id))) break;
     const words = decision.error.message;
-    if (!ids.every((id) => storedProblem(branchHeadModel, id, own.get(id)!, policy, words))) break;
+    const refusedAsStored = (id: ElementId): boolean => {
+      const record = own.get(id);
+      return record !== undefined && storedProblem(branchHeadModel, id, record, policy, words);
+    };
+    if (!ids.every(refusedAsStored)) break;
     warnings.push({ elementIds: ids, words });
     kept.push(...ids);
     decision = land(kept);

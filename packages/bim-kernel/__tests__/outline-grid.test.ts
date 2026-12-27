@@ -19,12 +19,23 @@ const within = (outline: readonly Vec2[], at: Vec2) => {
 const names = (patches: readonly Patch[]) => patches.map((p) => p.name);
 
 describe("OutlineGrid", () => {
+  it("returns broad and multi-cell candidates once, in insertion order, across a padded boundary", () => {
+    const items = [square("far", 500, 500, 10), square("wide", -500, -500, 2000), square("next", 10, 0, 25)];
+    const grid = new OutlineGrid(10, within, items);
+    expect(names(grid.candidates(square("query", 0, 0, 9).outline))).toEqual(["wide"]);
+    expect(names(grid.candidates(square("query", 0, 0, 9).outline, 2))).toEqual(["wide", "next"]);
+    expect(names(grid.candidates(square("query", 0, 0, 10000).outline))).toEqual(["far", "wide", "next"]);
+    expect(grid.candidates([])).toEqual([]);
+  });
+
   // One cell is 10 wide, so 1,000 spans far more cells than a bucket list holds: those two are kept apart as broad.
   const roof = square("roof", 0, 0, 1000), room = square("room", 0, 0, 20), paper = square("paper", 0, 0, 1000), tag = square("tag", 5, 5, 5);
 
   it("lists nearby outlines first, then broad ones, each in the order they were added", () => {
     const grid = new OutlineGrid<Patch>(10, within, [roof, room, paper, tag]);
     expect(names(grid.at({ x: 7, y: 7 }))).toEqual(["room", "tag", "roof", "paper"]);
+    expect(names(grid.inOrderAt({ x: 7, y: 7 }))).toEqual(["roof", "room", "paper", "tag"]);
+    expect(names(grid.inOrderAt({ x: 500, y: 500 }))).toEqual(["roof", "paper"]);
     expect(names(grid.at({ x: 500, y: 500 }))).toEqual(["roof", "paper"]);
     expect(grid.at({ x: -5, y: -5 })).toEqual([]);
   });

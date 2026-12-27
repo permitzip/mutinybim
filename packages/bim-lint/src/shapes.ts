@@ -9,6 +9,7 @@ import {
   columnVerticalSpan,
   elementViewCategory,
   fittingBody,
+  measuredTapDepth,
   insulationEnvelope,
   kindRowOf,
   slabTop,
@@ -72,6 +73,7 @@ import {
   type Vec3,
 } from "@permitzip/bim-kernel";
 import { areaConvexPieces, isConvexRing } from "./geometry/area-pieces";
+import { storedDuct, storedEquipment, storedMark } from "./stored-mechanical";
 import { profiledWallPieces } from "./geometry/wall-pieces";
 import { aabbOfPoints, boxConvex, growAabb, hullConvex, lessCut, loftConvex, p3, planarHull, prismConvex, type Aabb, type Convex, type ConvexCorners, type P3 } from "./geometry/convex";
 
@@ -328,18 +330,23 @@ function placedCells(blocks: readonly CutBlock[], part: PartInstance, baseMm: nu
 }
 
 /** Mark only a fallback actually used by the narrow phase, for reporting. */
-const approximations = new WeakMap<readonly Convex[], "mesh" | "features" | "loft envelopes">();
+type PartApproximation = "mesh" | "features" | "loft envelopes";
+const approximations = new WeakMap<readonly Convex[], PartApproximation>();
+/** The fallback used for these pieces, independent of how a finding describes it. */
+export function partShapeBasis(pieces: readonly Convex[]): PartApproximation | undefined {
+  return approximations.get(pieces);
+}
 export function usesMeshHulls(pieces: readonly Convex[]): boolean {
-  return approximations.get(pieces) === "mesh";
+  return partShapeBasis(pieces) === "mesh";
 }
 function partApproximation(pieces: readonly Convex[]): string | undefined {
-  const source = approximations.get(pieces);
+  const source = partShapeBasis(pieces);
   return source === "mesh" ? "mesh hulls" : source === "features" ? "feature boxes" : source;
 }
 
 /** Whether a part was measured on boxes round its features, holes filled, and not on its own shape. */
 export function measuredOnOutline(pieces: readonly Convex[]): boolean {
-  const source = approximations.get(pieces);
+  const source = partShapeBasis(pieces);
   return source === "features" || source === "loft envelopes";
 }
 
@@ -864,8 +871,47 @@ export function isSweptElbow(el: RunFitting): boolean {
   return el.fittingType === "elbow" && !!el.family && el.ports.every(port => len3(sub3(el.position, port.position)) < 1);
 }
 
+/** These fittings own part of the straight run. Check their rings and trim the adjoining segment together. */
+export function usesFittingRings(el: RunFitting): boolean {
+  return isSweptElbow(el) || measuredTapDepth(el) !== null;
+}
+
+/**
+ * Back-to-back swept bends meet at one tangent point. The straight between
+ * their axes has no body of its own. Overlapping takeoffs and malformed
+ * segments stay unread, so an empty shape alone never proves clearance.
+ */
+export function isTangentJoint(elements: Elements, el: BimElement): boolean {
+  if (el.kind !== "run_segment" || el.flex || !el.links.start || !el.links.end) return false;
+  const a = elements[el.links.start.elementId], b = elements[el.links.end.elementId];
+  if (a?.kind !== "run_fitting" || b?.kind !== "run_fitting" || !isSweptElbow(a) || !isSweptElbow(b)) return false;
+  const piece = straightPiece(elements, el);
+  return piece.cutStart > 0 && piece.cutEnd > 0 && Math.abs(piece.lengthMm) <= 1e-6;
+}
+
 /** The element as a body, or null when it has no body the lint tests (annotations, documents, systems). */
 export function elementShape(elements: Elements, el: BimElement, levelElevationByName: (name: string) => number | null, onUnread?: (err: unknown) => void): ElementShape | null {
+  const duct = storedDuct(el);
+  if (duct) {
+    const named = levelElevationByName(duct.partition?.level ?? "");
+    const layer = named === null ? { layer: duct.partition?.level ?? "" } : {};
+    const z = (named ?? 0) + LEGACY_ELEVATION_MM;
+    const a = { x: duct.start.x, y: duct.start.y, z };
+    const b = { x: duct.end.x, y: duct.end.y, z };
+    const size: RunSize = duct.profile.shape === "rect" ? { shape: "rect", width: duct.profile.width, height: duct.profile.height } : { shape: "round", diameter: duct.profile.diameter };
+    const along = sub3(b, a);
+    if (len3(along) < 1e-6) return null;
+    return { role: "mep", ...layer, box: lineBox(a, b, halfExtent(size)), pieces: () => [loftConvex(ring(a, along, size), ring(b, along, size))] };
+  }
+  const unit = storedEquipment(el);
+  if (unit) {
+    const named = levelElevationByName(unit.partition?.level ?? "");
+    const layer = named === null ? { layer: unit.partition?.level ?? "" } : {};
+    const floor = named ?? 0;
+    const top = floor + LEGACY_ELEVATION_MM + 2 * 304.8;
+    const box: Aabb = { min: p3(unit.position.x - unit.size.x / 2, unit.position.y - unit.size.y / 2, top - 3 * 304.8), max: p3(unit.position.x + unit.size.x / 2, unit.position.y + unit.size.y / 2, top) };
+    return { role: "equipment", ...layer, box, pieces: () => [boxConvex(box)] };
+  }
   switch (el.kind) {
     case "run_segment": {
       const z = levelElevation(elements, el.levelId);
@@ -890,17 +936,18 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
         pieces: () => {
           // A riser with flat sides is tested the way it is drawn (the kernel's width axis), not always square to plan.
           const across = outer.shape === "rect" || outer.shape === "oval" ? segmentWidthAxis(elements, el) : undefined;
-          // Keep the full box for the broad phase. The bend owns the arc between
-          // tangent points. Other fitting shapes can still rely on their pipe legs.
+          // Keep the full box for the broad phase. Only trim ends whose fitting
+          // is checked separately using the same kernel geometry.
           const start = el.links.start && elements[el.links.start.elementId];
           const end = el.links.end && elements[el.links.end.elementId];
-          const trimStart = start?.kind === "run_fitting" && isSweptElbow(start);
-          const trimEnd = end?.kind === "run_fitting" && isSweptElbow(end);
+          const trimStart = start?.kind === "run_fitting" && usesFittingRings(start);
+          const trimEnd = end?.kind === "run_fitting" && usesFittingRings(end);
           const piece = trimStart || trimEnd ? straightPiece(elements, el) : null;
           if (piece && (trimStart ? piece.cutStart : 0) + (trimEnd ? piece.cutEnd : 0) >= len3(along) - 1e-6) return [];
           const from = trimStart && piece ? p3(piece.start.x, piece.start.y, piece.start.z + z) : a;
           const to = trimEnd && piece ? p3(piece.end.x, piece.end.y, piece.end.z + z) : b;
-          return [loftConvex(ring(from, along, outer, across), ring(to, along, outer, across))];
+          const solid = loftConvex(ring(from, along, outer, across), ring(to, along, outer, across));
+          return [outer.shape === "round" ? { ...solid, cylinder: { from, to, radiusMm: outer.diameter / 2 } } : solid];
         },
       };
     }
@@ -909,10 +956,9 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
       const center = { x: el.position.x, y: el.position.y, z: el.position.z + z };
       const ports = el.ports.map((port) => ({ at: { x: port.position.x, y: port.position.y, z: port.position.z + z }, own: port.position, size: clashSize(port.size, el.insulation) }));
       if (ports.length === 0) return null;
-      // A modelled bend often has both ports at the centreline intersection.
-      // Its port legs have zero length. The actual fitting follows the kernel's
-      // section rings, including the outer wrap but excluding internal lining.
-      if (isSweptElbow(el)) {
+      // A bend's port legs can have zero length. A measured tap collar extends
+      // out from the trunk face, while its port leg points back into the trunk.
+      if (usesFittingRings(el)) {
         const tubes = el.insulation?.kind === "wrap" ? insulationEnvelope({ elements }, el) : fittingBody(elements, el).tubes;
         if (tubes.some(t => t.rings.length > 1)) {
           const bounds: P3[] = [];
@@ -991,25 +1037,6 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
         }
         return partPieces(el, prims, z);
       } };
-    }
-    case "duct_segment": {
-      const named = levelElevationByName(el.partition?.level ?? "");
-      const layer = named === null ? { layer: el.partition?.level ?? "" } : {};
-      const z = (named ?? 0) + LEGACY_ELEVATION_MM;
-      const a = { x: el.start.x, y: el.start.y, z };
-      const b = { x: el.end.x, y: el.end.y, z };
-      const size: RunSize = el.profile.shape === "rect" ? { shape: "rect", width: el.profile.width, height: el.profile.height } : { shape: "round", diameter: el.profile.diameter };
-      const along = sub3(b, a);
-      if (len3(along) < 1e-6) return null;
-      return { role: "mep", ...layer, box: lineBox(a, b, halfExtent(size)), pieces: () => [loftConvex(ring(a, along, size), ring(b, along, size))] };
-    }
-    case "equipment": {
-      const named = levelElevationByName(el.partition?.level ?? "");
-      const layer = named === null ? { layer: el.partition?.level ?? "" } : {};
-      const floor = named ?? 0;
-      const top = floor + LEGACY_ELEVATION_MM + 2 * 304.8;
-      const box: Aabb = { min: p3(el.position.x - el.size.x / 2, el.position.y - el.size.y / 2, top - 3 * 304.8), max: p3(el.position.x + el.size.x / 2, el.position.y + el.size.y / 2, top) };
-      return { role: "equipment", ...layer, box, pieces: () => [boxConvex(box)] };
     }
     case "wall": {
       const w = wallBody(elements, el, levelElevationByName);
@@ -1212,6 +1239,8 @@ function addOnKindShape(elements: Elements, el: BimElement, levelElevationByName
 
 /** What people call an element, short. */
 export function elementName(elements: Elements, el: BimElement): string {
+  const marked = storedMark(el);
+  if (marked) return marked.mark || marked.typeName;
   switch (el.kind) {
     case "part":
       return partLabelOf(elements, el);
@@ -1221,9 +1250,6 @@ export function elementName(elements: Elements, el: BimElement): string {
       const sys = system?.kind === "mep_system" ? `${system.name} ` : "";
       return `${sys}${runLabel(elements, el)}`.trim();
     }
-    case "equipment":
-    case "terminal":
-      return el.mark || el.typeName;
     case "wall":
       return `wall ${el.wallType}`.trim();
     case "opening":
