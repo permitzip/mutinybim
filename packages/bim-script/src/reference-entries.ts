@@ -5795,7 +5795,7 @@ export default defineScript({
   },
   {
     name: "drafting.calloutStack",
-    summary: "Places a vertically aligned left or right margin column of callout notes auto-spaced by exact wrapped line height (zero text overlaps) with horizontal-shoulder leaders to each target.",
+    summary: "Places a vertically aligned left or right margin column of callout notes auto-spaced by wrapped line height with horizontal-shoulder leaders to each target. Give text as a string, or mix words with measured sizes like [\"COVER \", units.in(3)] so the size follows the model display units.",
     signature: "calloutStack(ctx: ScriptContext, spec: DraftCalloutStackSpec): string[]",
     example: layout(`    const detail = drafting.view(ctx, { name: "RTU Detail", scale: 16 });\n    drafting.rect(ctx, { view: detail, at: { x: units.in(0), y: units.in(0) }, width: units.in(48), height: units.in(30), lineStyle: "wide" });\n    drafting.calloutStack(ctx, { view: detail, side: "right", x: units.in(58), topY: units.in(28), notes: [{ text: "ROOFTOP UNIT (RTU-1)", to: { x: units.in(48), y: units.in(24) } }, { text: "14\\" INSULATED ROOF CURB", to: { x: units.in(48), y: units.in(8) } }] });`),
     topics: ["callout stack", "aligned callouts", "leader column", "detail notes", "no overlap", "clean detail"],

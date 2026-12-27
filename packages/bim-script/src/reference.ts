@@ -7801,7 +7801,7 @@ export interface DraftEditNoteSpec {
   removeParagraphs?: readonly number[];
   textHeight?: Measure; align?: NoteAlign; bold?: boolean; italic?: boolean; underline?: boolean; mask?: boolean;
 }
-export interface CalloutStackEntry { text: string; to?: PlanPoint | readonly PlanPoint[]; arrow?: NoteLeaderArrow; bold?: boolean; id?: string }
+export interface CalloutStackEntry { text: string | readonly (string | Measure)[]; to?: PlanPoint | readonly PlanPoint[]; arrow?: NoteLeaderArrow; bold?: boolean; id?: string }
 export interface DraftCalloutStackSpec {
   view: string; side: "left" | "right"; x: Measure; topY: Measure;
   width?: Measure; textHeight?: Measure; gap?: Measure; mask?: boolean; arrow?: NoteLeaderArrow;

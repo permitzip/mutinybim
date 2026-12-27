@@ -1,6 +1,7 @@
 import { fineLengthText, unitSystemOf } from "@permitzip/bim-kernel";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
+import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { onWorking } from "./working";
 
 /**
@@ -22,12 +23,15 @@ export interface RebarLabelSpec {
   readonly onCenter?: string;
 }
 
+const LABEL_KEYS = knownOptionKeys<RebarLabelSpec>({ count: true, bar: true, spacing: true, note: true, at: true, onCenter: true });
+
 export const reinforcement = {
   /**
    * The text of a bar callout from what the drawing states: `(4) #5 @ 12" O.C. TOP`. The bar's name is yours; nothing is
    * looked up. Spacing prints in the project's units. Pass the result to `drafting.calloutStack` or `drafting.note`.
    */
   label(ctx: ScriptContext, spec: RebarLabelSpec): string {
+    assertKnownOptions(spec, LABEL_KEYS, "reinforcement.label");
     if (!spec.bar || !spec.bar.trim()) throw new ScriptRunError("reinforcement.label: `bar` is the bar's name as the drawing writes it (for example #5).");
     const parts: string[] = [];
     if (spec.count !== undefined) {

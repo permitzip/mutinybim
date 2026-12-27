@@ -29,6 +29,9 @@ import {
   dimensionChainLimitProblem,
   documentIndex,
   layoutNote,
+  lengthLabelText,
+  type LengthLabel,
+  type NoteRun,
   lineStyleFor,
   modifyCommand,
   noteContentFingerprint,
@@ -485,7 +488,8 @@ export interface DraftEditNoteSpec {
 }
 
 export interface CalloutStackEntry {
-  readonly text: string;
+  /** A literal note, or words interleaved with sizes that follow the model display units. */
+  readonly text: string | readonly (string | Measure)[];
   /** One target point or multiple target points for a multi-leader callout. */
   readonly to?: DraftPoint | readonly DraftPoint[];
   readonly arrow?: NoteLeaderArrow;
@@ -727,6 +731,30 @@ function rectCorners(geom: DraftRectGeometry, what: string): readonly [Vec2, Vec
   return [ptMm(geom.corner, `${what}.corner`), ptMm(geom.opposite, `${what}.opposite`)];
 }
 
+function calloutParagraphs(entry: CalloutStackEntry, align: NoteAlign, units: LengthLabel["units"]): NoteParagraph[] {
+  if (typeof entry.text === "string") return paragraphsFromSpec({ text: entry.text, align, bold: entry.bold });
+  const style = entry.bold ? { bold: true } : {};
+  let runs: NoteRun[] = [];
+  const paragraphs: NoteParagraph[] = [{ align, runs }];
+  for (const part of entry.text) {
+    if (typeof part === "string") {
+      for (const [i, text] of part.split(/\r?\n/).entries()) {
+        if (i) {
+          runs = [];
+          paragraphs.push({ align, runs });
+        }
+        if (text) runs.push({ text, ...style });
+      }
+    } else {
+      if (!isMeasure(part)) throw new ScriptRunError("drafting.calloutStack: give text or a length for each part of the note.");
+      const lengthLabel: LengthLabel = { kind: "length", format: "size", mm: mm(part, "calloutStack.text"), units, prefix: "", suffix: "" };
+      runs.push({ text: lengthLabelText(lengthLabel), lengthLabel, ...style });
+    }
+  }
+  if (!paragraphs.some((p) => p.runs.length)) throw new ScriptRunError("drafting.calloutStack requires non-empty text.");
+  return paragraphs;
+}
+
 function paragraphsFromSpec(spec: Pick<DraftNoteSpec, "text" | "paragraphs" | "align" | "bold" | "italic" | "underline">, caller = "drafting.note"): NoteParagraph[] {
   if (spec.paragraphs && spec.paragraphs.length > 0) {
     return spec.paragraphs.map((p) => ({
@@ -833,6 +861,29 @@ function convertModifyOp(op: DraftModifyOp): ModifyOp {
   }
 }
 
+const STYLE_KEYS = knownOptionKeys<DraftGraphicStyleSpec>({
+  name: true, fill: true, hatch: true, spacing: true, grey: true, tone: true, cutPen: true, projectionPen: true, linePattern: true, id: true,
+});
+const CALLOUT_KEYS = knownOptionKeys<DraftCalloutStackSpec>({
+  view: true, side: true, x: true, topY: true, width: true, textHeight: true, gap: true, mask: true, arrow: true, notes: true,
+});
+const ENTRY_KEYS = knownOptionKeys<CalloutStackEntry>({ text: true, to: true, arrow: true, bold: true, id: true });
+const CONFLICT_KEYS = knownOptionKeys<AnnotationConflictOptions>({
+  includeHatch: true, textClearanceMm: true, endToleranceMm: true, minOverlapAreaMm2: true, minSeverity: true, includeInventory: true,
+  sheetId: true, extended: true, clearance: true, includePermitted: true,
+});
+type Clearance = NonNullable<AnnotationConflictOptions["clearance"]>;
+const CLEARANCE_KEYS = knownOptionKeys<Clearance>({ defaultMm: true, rules: true });
+const RULE_KEYS = knownOptionKeys<NonNullable<Clearance["rules"]>>({
+  leader_leader: true, leader_text: true, text_text: true, text_linework: true, annotation_dimension: true, annotation_symbol: true, dimension_dimension: true,
+});
+
+function checkConflictOptions(options: AnnotationConflictOptions, caller: string): void {
+  assertKnownOptions(options, CONFLICT_KEYS, caller);
+  if (options.clearance) assertKnownOptions(options.clearance, CLEARANCE_KEYS, `${caller}.clearance`);
+  if (options.clearance?.rules) assertKnownOptions(options.clearance.rules, RULE_KEYS, `${caller}.clearance.rules`);
+}
+
 export const drafting = {
   /**
    * Stores a graphic style (an organization entry) that detail items and structural section sets can name, and
@@ -840,6 +891,7 @@ export const drafting = {
    * on `drafting.region`, `line`, `rect`, `polyline`, `spline`, `circle` or `arc`.
    */
   graphicStyle(ctx: ScriptContext, spec: DraftGraphicStyleSpec): string {
+    assertKnownOptions(spec, STYLE_KEYS, "drafting.graphicStyle");
     const styleId = spec.id ?? ctx.id("gs");
     ctx.edit({
       type: "create_graphic_style",
@@ -1466,7 +1518,10 @@ export const drafting = {
    * cleanly to each target point.
    */
   calloutStack(ctx: ScriptContext, spec: DraftCalloutStackSpec): string[] {
-    const owner = ownerOf(ctx, spec.view, "drafting.calloutStack");
+    assertKnownOptions(spec, CALLOUT_KEYS, "drafting.calloutStack");
+    for (const [index, entry] of spec.notes.entries()) assertKnownOptions(entry, ENTRY_KEYS, `drafting.calloutStack.notes[${index}]`);
+    const caller = "drafting.calloutStack";
+    const { owner, system } = onWorking(ctx, caller, (m) => ({ owner: resolveOwner(ctx, m, spec.view, caller), system: unitSystemOf(m) }));
     const widthMm = spec.width ? mm(spec.width, "calloutStack.width") : 2.4 * IN_MM;
     const textSizeMm = spec.textHeight ? mm(spec.textHeight, "calloutStack.textHeight") : DEFAULT_NOTE_SIZE_MM;
     const gapPaperMm = spec.gap ? mm(spec.gap, "calloutStack.gap") : 0.11 * IN_MM;
@@ -1482,7 +1537,7 @@ export const drafting = {
     const ids: string[] = [];
 
     for (const [idx, entry] of spec.notes.entries()) {
-      const paragraphs = paragraphsFromSpec({ text: entry.text, align, bold: entry.bold });
+      const paragraphs = calloutParagraphs(entry, align, system);
       const measured = layoutNote(paragraphs, { width: widthMm, height: null, size: textSizeMm });
       const firstMidPaperMm = measured.lines[0] ? measured.lines[0].top + measured.lines[0].height / 2 : measured.height / 2;
       const at: Vec2 = { x: Math.round(noteX * 1000) / 1000, y: Math.round(cursorY * 1000) / 1000 };
@@ -1702,6 +1757,8 @@ export const drafting = {
     viewRef: string,
     options?: { readonly annotations?: boolean | AnnotationConflictOptions },
   ): DetailCheckReport & { readonly ok: boolean; readonly dimCount: number; readonly issues: readonly string[]; readonly annotationConflicts?: AnnotationConflictReport } {
+    if (options) assertKnownOptions(options, knownOptionKeys<typeof options>({ annotations: true }), "drafting.check");
+    if (typeof options?.annotations === "object") checkConflictOptions(options.annotations, "drafting.check.annotations");
     return onWorking(ctx, "drafting.check", (m) => {
       const owner = resolveOwner(ctx, m, viewRef, "drafting.check");
       if (!owner.view) throw new ScriptRunError("drafting.check operates on a view, not a sheet.");
@@ -1744,6 +1801,7 @@ export const drafting = {
    * without a target, and how a copy that must not follow the original is made fixed.
    */
   detachReferences(ctx: ScriptContext, spec: { readonly view: string; readonly items: readonly string[] }): void {
+    assertKnownOptions(spec, knownOptionKeys<typeof spec>({ view: true, items: true }), "drafting.detachReferences");
     ownerOf(ctx, spec.view, "drafting.detachReferences");
     ctx.edit({ type: "detach_drawing_item_references", itemIds: [...spec.items] });
   },
@@ -1754,6 +1812,7 @@ export const drafting = {
    * tip (or through `elbow` if you give one). The tip, and what the leader follows, are kept either way.
    */
   leaderRouting(ctx: ScriptContext, spec: { readonly view: string; readonly note: string; readonly route: "auto" | "manual"; readonly leaders?: readonly number[]; readonly elbow?: DraftPoint }): void {
+    assertKnownOptions(spec, knownOptionKeys<typeof spec>({ view: true, note: true, route: true, leaders: true, elbow: true }), "drafting.leaderRouting");
     const leaders = onWorking(ctx, "drafting.leaderRouting", (m) => {
       const owner = resolveOwner(ctx, m, spec.view, "drafting.leaderRouting");
       if (!owner.view || owner.view.viewType === "three_d") throw new ScriptRunError("drafting.leaderRouting works on a plan, section, elevation or detail.");
@@ -1800,6 +1859,7 @@ export const drafting = {
    * `after` count the view's routes and definite annotation conflicts as the drawing shows them.
    */
   composeNotes(ctx: ScriptContext, spec: { readonly view: string; readonly lock?: readonly string[]; readonly only?: readonly string[]; readonly maxMoveMm?: number }): ViewComposition {
+    assertKnownOptions(spec, knownOptionKeys<typeof spec>({ view: true, lock: true, only: true, maxMoveMm: true }), "drafting.composeNotes");
     return onWorking(ctx, "drafting.composeNotes", (m) => {
       const owner = resolveOwner(ctx, m, spec.view, "drafting.composeNotes");
       if (!owner.view || owner.view.viewType === "three_d") throw new ScriptRunError("drafting.composeNotes works on a plan, section, elevation or detail.");
@@ -1832,6 +1892,7 @@ export const drafting = {
    * whole drawing (`reads: { all: true }`) unless the script creates the detail in this run.
    */
   annotationConflicts(ctx: ScriptContext, viewRef: string, options: AnnotationConflictOptions = {}): AnnotationConflictReport {
+    checkConflictOptions(options, "drafting.annotationConflicts");
     return onWorking(ctx, "drafting.annotationConflicts", (m) => {
       const owner = resolveOwner(ctx, m, viewRef, "drafting.annotationConflicts");
       if (!owner.view) throw new ScriptRunError("drafting.annotationConflicts operates on a view, not a sheet.");

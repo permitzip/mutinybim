@@ -80,9 +80,9 @@ export default defineScript({
       topY: inch(PAD.pedHeight + 4),
       width: inch(2.2),
       notes: [
-        { text: `${reinforcement.label(ctx, { count: 2, bar: "L-BAR DOWELS" })}\nW/ ${BAR.toe}" TOE`, to: pt(-dowelX, dowelBase + dowelUp / 2) },
+        { text: [reinforcement.label(ctx, { count: 2, bar: "L-BAR DOWELS" }), "\nW/ ", inch(BAR.toe), " TOE"], to: pt(-dowelX, dowelBase + dowelUp / 2) },
         { text: "CAST-IN-PLACE CONCRETE\nPEDESTAL", to: pt(-PAD.pedWidth / 2, PAD.pedHeight * 0.7) },
-        { text: reinforcement.label(ctx, { bar: "BOTTOM BARS", spacing: inch(BAR.spacing), note: "E.W." }), to: pt(-hw + 6, padBar) },
+        { text: ["BOTTOM BARS @ ", inch(BAR.spacing), " O.C. E.W."], to: pt(-hw + 6, padBar) },
       ],
     });
 
@@ -133,8 +133,8 @@ export default defineScript({
       topY: inch(SLAB.thick + 8),
       width: inch(2.2),
       notes: [
-        { text: reinforcement.label(ctx, { bar: "MESH BARS", spacing: inch(BAR.spacing), note: "E.W." }), to: pt(sl * 0.6, slabBar) },
-        { text: `${SLAB.thick}" CONCRETE SLAB ON GRADE`, to: pt(sl * 0.2, SLAB.thick / 2) },
+        { text: ["MESH BARS @ ", inch(BAR.spacing), " O.C. E.W."], to: pt(sl * 0.6, slabBar) },
+        { text: [inch(SLAB.thick), " CONCRETE SLAB ON GRADE"], to: pt(sl * 0.2, SLAB.thick / 2) },
       ],
     });
 
@@ -159,7 +159,7 @@ export default defineScript({
       notes: [
         { text: reinforcement.label(ctx, { count: 10, bar: "LONG. BARS" }), to: pt(cw - inset, cd - inset) },
         { text: `CLOSED TIE W/ ${BAR.tieHookDeg}° HOOK`, to: pt(cw - BAR.cover, cd / 2) },
-        { text: `${BAR.cover}" CLR. COVER`, to: pt(cw, cd / 4) },
+        { text: [inch(BAR.cover), " CLR. COVER"], to: pt(cw, cd / 4) },
       ],
     });
 

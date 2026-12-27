@@ -1,4 +1,4 @@
-import { elementsOfKind, lengthText, unitSystemOf, type ModelState } from "@permitzip/bim-kernel";
+import { elementsOfKind, lengthLabelText, paperTextWidth, unitSystemOf, type LengthLabel, type ModelState } from "@permitzip/bim-kernel";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import type { DraftArcSpec, DraftCircleSpec, DraftGroupSpec, DraftLineSpec, DraftNoteSpec, DraftPoint, DraftRegionSpec, DraftStyleSpec } from "./kit-drafting";
@@ -15,6 +15,7 @@ import {
   type V2,
 } from "./path-geometry";
 import { resolveDrawingOwner } from "./sheet-reference";
+import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { onWorking } from "./working";
 
 /**
@@ -126,6 +127,21 @@ export interface DraftElevationMarkerSpec extends Appearance {
   readonly id?: string;
 }
 
+const ITEM_KEYS = {
+  view: true, id: true, group: true, style: true, lineStyle: true, weight: true, pattern: true, tone: true, colour: true, category: true,
+} as const;
+const PATH_KEYS = knownOptionKeys<DraftPathSpec>({
+  ...ITEM_KEYS, points: true, closed: true, bendRadius: true, width: true, startTurn: true, endTurn: true, cornerTails: true, repeat: true,
+});
+const TURN_KEYS = knownOptionKeys<DraftTurnSpec>({ angleDeg: true, bendRadius: true, extension: true, side: true });
+const TAIL_KEYS = knownOptionKeys<NonNullable<DraftPathSpec["cornerTails"]>>({ vertex: true, angleDeg: true, extension: true, separation: true });
+const REPEAT_KEYS = knownOptionKeys<DraftRepeatSpec>({ count: true, spacing: true, directionDeg: true });
+const DISTRIBUTE_KEYS = knownOptionKeys<DraftDistributeSpec>({ ...ITEM_KEYS, path: true, diameter: true, sides: true, count: true, spacing: true, align: true });
+const BELOW_KEYS = knownOptionKeys<DraftRegionBelowSpec>({ ...ITEM_KEYS, path: true, depth: true, hatch: true, boundary: true });
+const MARKER_KEYS = knownOptionKeys<DraftElevationMarkerSpec>({
+  ...ITEM_KEYS, at: true, elevation: true, level: true, label: true, glyph: true, side: true, lineLength: true, size: true, textHeight: true,
+});
+
 export interface DraftPlaced {
   readonly group: string;
   readonly items: readonly string[];
@@ -152,7 +168,7 @@ const refuse = (caller: string, e: unknown): never => {
 };
 
 function appearance(spec: Appearance): Appearance {
-  return { ...(spec.style ? { style: spec.style } : {}), ...(spec.lineStyle ? { lineStyle: spec.lineStyle } : {}), ...(spec.weight ? { weight: spec.weight } : {}), ...(spec.pattern ? { pattern: spec.pattern } : {}), ...(spec.tone ? { tone: spec.tone } : {}), ...(spec.category ? { category: spec.category } : {}) };
+  return { ...(spec.style ? { style: spec.style } : {}), ...(spec.lineStyle ? { lineStyle: spec.lineStyle } : {}), ...(spec.weight ? { weight: spec.weight } : {}), ...(spec.pattern ? { pattern: spec.pattern } : {}), ...(spec.tone ? { tone: spec.tone } : {}), ...(spec.colour ? { colour: spec.colour } : {}), ...(spec.category ? { category: spec.category } : {}) };
 }
 
 function emitSegments(d: DraftingEmit, ctx: ScriptContext, view: string, segs: readonly Seg[], look: Appearance, group: string, base: string, items: string[], offset: V2): void {
@@ -191,6 +207,11 @@ const signedArea = (p: readonly V2[]): number => p.reduce((a, q, i) => a + (q.x 
  * width, closed, repeated. Returns the group and its item ids.
  */
 export function drawPath(d: DraftingEmit, ctx: ScriptContext, spec: DraftPathSpec, caller = "drafting.path"): DraftPlaced {
+  assertKnownOptions(spec, PATH_KEYS, caller);
+  if (spec.startTurn) assertKnownOptions(spec.startTurn, TURN_KEYS, `${caller}.startTurn`);
+  if (spec.endTurn) assertKnownOptions(spec.endTurn, TURN_KEYS, `${caller}.endTurn`);
+  if (spec.cornerTails) assertKnownOptions(spec.cornerTails, TAIL_KEYS, `${caller}.cornerTails`);
+  if (spec.repeat) assertKnownOptions(spec.repeat, REPEAT_KEYS, `${caller}.repeat`);
   const closed = spec.closed === true;
   const pts = spec.points.map((p, i) => pointMm(p, `${caller} points[${i}]`));
   if (pts.length < (closed ? 3 : 2)) throw new ScriptRunError(`${caller}: ${closed ? "a closed path needs at least three points" : "a path needs at least two points"}.`);
@@ -239,6 +260,7 @@ export function drawPath(d: DraftingEmit, ctx: ScriptContext, spec: DraftPathSpe
 
 /** Round dots along a path by count or by spacing (measured along the path), as filled polygon regions that take the style's fill. */
 export function distribute(d: DraftingEmit, ctx: ScriptContext, spec: DraftDistributeSpec, caller = "drafting.distribute"): DraftPlaced {
+  assertKnownOptions(spec, DISTRIBUTE_KEYS, caller);
   const path = spec.path.map((p, i) => pointMm(p, `${caller} path[${i}]`));
   const group = spec.group ?? ctx.id("dots");
   const items: string[] = [];
@@ -258,6 +280,7 @@ export function distribute(d: DraftingEmit, ctx: ScriptContext, spec: DraftDistr
 
 /** A region from a line down `depth` below its lowest point: the earth under a grade, the fill under a slab. */
 export function regionBelow(d: DraftingEmit, ctx: ScriptContext, spec: DraftRegionBelowSpec, caller = "drafting.regionBelow"): DraftPlaced {
+  assertKnownOptions(spec, BELOW_KEYS, caller);
   if (spec.path.length < 2) throw new ScriptRunError(`${caller}: the path needs at least two points.`);
   const g = spec.path.map((p, i) => pointMm(p, `${caller} path[${i}]`));
   const depth = toMm(spec.depth, `${caller} depth`);
@@ -285,6 +308,7 @@ function levelElevation(model: ModelState, ref: string, caller: string): number 
  * the stated length or a named model level's, never read from where the marker sits.
  */
 export function elevationMarker(d: DraftingEmit, ctx: ScriptContext, spec: DraftElevationMarkerSpec, caller = "drafting.elevationMarker"): DraftPlaced {
+  assertKnownOptions(spec, MARKER_KEYS, caller);
   if ((spec.elevation === undefined) === (spec.level === undefined)) throw new ScriptRunError(`${caller}: state the elevation (elevation: units.ft(…)) or name a level (level: "Level 1"), not both and not neither. It is never read from the marker's position.`);
   if (spec.glyph !== "triangle" && spec.glyph !== "target") throw new ScriptRunError(`${caller}: glyph is "triangle" or "target".`);
   const side = spec.side ?? "right";
@@ -320,11 +344,19 @@ export function elevationMarker(d: DraftingEmit, ctx: ScriptContext, spec: Draft
     for (let i = 0; i < 3; i++) items.push(d.line(ctx, { view: spec.view, from: pt(tri[i] as V2), to: pt(tri[i + 1] as V2), ...look, group, id: `${base}-tri${i}` }));
     items.push(d.line(ctx, { view: spec.view, from: pt({ x: at.x - s * 0.9, y: at.y }), to: pt({ x: at.x + s * 0.9, y: at.y }), ...look, group, id: `${base}-tick` }));
   }
-  const text = `${spec.label ? `${spec.label} ` : ""}EL. ${elevationMm < 0 ? "-" : ""}${lengthText(Math.abs(elevationMm), system)}`;
-  const noteWidth = Math.max(text.length * textPaper * 0.75, 12);
+  const lengthLabel: LengthLabel = {
+    kind: "length", units: system, mm: Math.abs(elevationMm),
+    prefix: `${spec.label ? `${spec.label} ` : ""}EL. ${elevationMm < 0 ? "-" : ""}`, suffix: "",
+  };
+  const text = lengthLabelText(lengthLabel);
+  const other = lengthLabelText(lengthLabel, system === "metric" ? "imperial" : "metric");
+  const noteWidth = Math.max(paperTextWidth(text, textPaper), paperTextWidth(other, textPaper), 12);
   const gap = s * 0.9 + textPaper * scale * 0.6;
   const left = side === "right" ? at.x + gap : at.x - gap - noteWidth * scale;
-  const noteId = d.note(ctx, { view: spec.view, at: pt({ x: left, y: at.y + textPaper * scale * 0.9 }), text, width: mm(noteWidth), textHeight: mm(textPaper), align: side === "right" ? "left" : "right" });
+  const noteId = d.note(ctx, {
+    view: spec.view, at: pt({ x: left, y: at.y + textPaper * scale * 0.9 }), width: mm(noteWidth), textHeight: mm(textPaper),
+    paragraphs: [{ runs: [{ text, lengthLabel }], align: side === "right" ? "left" : "right" }],
+  });
   d.group(ctx, { view: spec.view, items: [noteId], group });
   items.push(noteId);
   return { group, items };

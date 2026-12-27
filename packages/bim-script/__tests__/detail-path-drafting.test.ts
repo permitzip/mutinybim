@@ -12,6 +12,8 @@ import {
   canonicalJson,
   commandSchema,
   executeCommand,
+  lengthText,
+  resolveNote,
   planCommit,
   withUpgradePolicy,
   type Changeset,
@@ -186,6 +188,37 @@ describe("drafting.distribute, drafting.regionBelow and drafting.elevationMarker
     expect(await refused((ctx, view) => void marker(ctx, view, {}))).toMatch(msg);
     expect(await refused((ctx, view) => void marker(ctx, view, { elevation: units.ft(1), level: "Level 1" }))).toMatch(msg);
     expect(await refused((ctx, view) => void marker(ctx, view, { level: "Nope" }))).toMatch(/no level "Nope"/);
+  });
+  it("keeps measured callouts and elevations live while typed sizes stay literal", async () => {
+    const m = await build((ctx, view) => {
+      marker(ctx, view, { label: "GRADE", elevation: units.ft(-2) });
+      drafting.calloutStack(ctx, {
+        view, side: "left", x: units.in(48), topY: units.in(72),
+        notes: [{ text: ['TYPE 3"\nCOVER ', units.in(3), " MIN."], bold: true }],
+      });
+    });
+    const notes = itemsIn(m).filter((i) => i.note);
+    const text = (system: "metric" | "imperial") => notes.flatMap((i) =>
+      resolveNote(i, system)!.note.paragraphs.map((p) => p.runs.map((r) => r.text).join("")));
+    expect(text("metric")).toEqual([`GRADE EL. -${lengthText(609.6, "metric")}`, 'TYPE 3"', "COVER 76 mm MIN."]);
+    expect(text("imperial")).toEqual([`GRADE EL. -${lengthText(609.6)}`, 'TYPE 3"', 'COVER 3" MIN.']);
+    const line = notes[1]!.note!.paragraphs[1]!;
+    expect(line.align).toBe("right");
+    expect(line.runs.every((run) => run.bold)).toBe(true);
+    expect(line.runs[1]?.lengthLabel?.mm).toBeCloseTo(76.2);
+  });
+  it("refuses misspelt nested drawing options before reading the model", () => {
+    const ctx = { edit: () => undefined, id: () => "x", report: () => undefined } as unknown as ScriptContext;
+    const turn = { angleDeg: 90, bendRadius: units.in(3), extension: units.in(10), side: "left" as const, extensoin: units.in(8) };
+    const rules = { text_text: 1, leader_txet: 2 };
+    const annotations = { includeHatch: true, textClearenceMm: 1 };
+    const entry = { text: "TEST", boldd: true };
+    const rebar = { bar: "#4", spcaing: units.in(6) };
+    expect(() => drafting.path(ctx, { view: "v", points: [], endTurn: turn })).toThrow(/extensoin.*extension/);
+    expect(() => drafting.annotationConflicts(ctx, "v", { clearance: { rules } })).toThrow(/leader_txet.*leader_text/);
+    expect(() => drafting.check(ctx, "v", { annotations })).toThrow(/textClearenceMm.*textClearanceMm/);
+    expect(() => drafting.calloutStack(ctx, { view: "v", side: "left", x: units.in(0), topY: units.in(0), notes: [entry] })).toThrow(/boldd.*bold/);
+    expect(() => reinforcement.label(ctx, rebar)).toThrow(/spcaing.*spacing/);
   });
   it("the glyph, its level line and its note are one group", async () => {
     const m = await build((ctx, view) => void marker(ctx, view, { elevation: units.ft(0), lineLength: units.in(30), id: "d" }));
