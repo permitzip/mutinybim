@@ -421,6 +421,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "grouped-row-locked-item", title: "Grouped schedule row with a locked item",
     builds: "Sets the zone note on a grouped (itemize: false) schedule row of three markers, one of them locked. documents.editScheduleCells changes the two unlocked markers, leaves the locked one as it is, and returns the confirm text \"Changes 2 of 3 items on this row. 1 is locked and stays as it is.\" On Showcase it edits sheet G-466's schedule; on a new model it builds the markers first.",
     topics: ["grouped schedule", "itemize false", "schedule edit", "editScheduleCells", "locked", "lock", "locked item", "skip locked", "set_element_locks", "partial edit", "confirm"] },
+  { name: "drawing-index", title: "Live drawing index with left-aligned titles",
+    builds: "A cover sheet with a live list of the model's sheets. The titles and numbers line up on the left (`align` on a column, or the `align_column` step on a schedule that exists); a column without it prints centered. The setting works on every schedule.",
+    topics: ["drawing index", "sheet index", "sheet list", "list of drawings", "cover sheet", "doc.sheet", "align", "alignment", "left align", "right align", "centered", "align_column", "schedule column"] },
   { name: "schedule-pick-values", title: "Schedule of picked values",
     builds: "Two schedules from one filter each: the stacks whose number is in a list, and the stacks whose number is not in it. The same `in` and `not_in` conditions work on any schedule field, in place of a formula, several schedules or a stack of not_equals filters.",
     topics: ["schedule filter", "filter", "in", "not_in", "not in", "one of", "any of", "several values", "list of values", "pick rows", "exclude rows", "exclude groups", "selected stacks"] },
@@ -2907,7 +2910,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "published-cooling-tables",
     title: "A rooftop unit's cooling tables as the maker prints them, with estimated cells marked",
-    builds: "Two classrooms on a made-up two-stage rooftop unit. Its catalog tables are blank where the wet bulb would be above the dry bulb, print subcooling at 80 °F and hot gas reheat at 75 °F entering dry bulb with the coil's bypass factors, and have many reheat rows with sensible below zero. One impossible row is left out and estimated. Reports what isn't the maker's own (PartBuilder.coolingTableReport), what the unit selection and the load report say about it, and the reheat EnergyPlus runs from a humidity setpoint stated only in the sequence. Sheet M-615 prints the tables live with the cells marked.",
+    builds: "Two classrooms on a made-up two-stage rooftop unit. Its catalog tables are blank where the wet bulb would be above the dry bulb, print subcooling at 80 °F and hot gas reheat at 75 °F entering dry bulb with the coil's bypass factors, and have many reheat rows with sensible below zero. One impossible row is left out and estimated. Stage 1 runs 1.8% under its table's lowest airflow, so the table is held there and marked not verified. Reports what isn't the maker's own (PartBuilder.coolingTableReport), what the unit selection and the load report say about it, and the reheat EnergyPlus runs from a humidity setpoint stated only in the sequence. Sheet M-615 prints the tables live with the cells marked.",
     topics: ["capacity table", "catalog table", "blank cell", "missing cell", "extrapolate", "estimate", "bypass factor", "dry bulb correction", "wet bulb above dry bulb", "negative sensible", "hot gas reheat", "subcooling", "rooftop unit", "product data", "submittal", "coolingTableReport", "extrapolateMissing", "dryBulbCorrection", "EnergyPlus", "M-615", "M-317"],
   },
   {
