@@ -2034,7 +2034,7 @@
   },
   "packages/bim-pack-civil/src/swept-path.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 35
+      "count": 31
     },
     "no-restricted-syntax": {
       "count": 1
