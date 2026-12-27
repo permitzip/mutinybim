@@ -92,6 +92,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.keynote`](#documentskeynote): Gives elements (parts, ducts, pipes, walls, spaces) a keynote by its key ("P1", "M1"); pair with `documents.keynoteTag` on a view and `documents.keynoteList` on the sheet so the sheet lists only keys present on its placed views.
 - [`documents.keynoteTag`](#documentskeynotetag): Places a keynote (Plan Reference Note) tag on an element in a view — optionally assigning `key` first — stored as `kind: "drawing_item"` (`shape: "tag"`, `fields: ["keynote"]`) and automatically removed if its target element is deleted.
 - [`documents.keynoteList`](#documentskeynotelist): Places a live sheet Keynote List (Plan Reference Notes table) onto a sheet; by default prints the keys carried by elements visible on that sheet's placed views, worded from `opts.keynotes`.
+- [`documents.checkKeynoteConsistency`](#documentscheckkeynoteconsistency): Compares exact descriptions rendered for the same keynote key and stored table ID on two or more explicitly selected live sheets.
 - [`documents.updateKeynoteList`](#documentsupdatekeynotelist): Updates an existing live sheet Keynote List's `title`, `tableName`, `keynotes`, `keyScope`, `keyBadge` (`"box" | "hex" | "circle" | "plain"`), `showGroups`, `showColumnHeaders`, or shared `graphics` (`SheetTableGraphics`, or `null` to reset) in place.
 - [`documents.listStandardNoteSets`](#documentsliststandardnotesets): Lists reusable discipline general-notes and specification sets (electrical-general, electrical-demolition, mechanical-general, plumbing-general, fire-protection-general, architectural-general, structural-steel-concrete) so scripts pull standard notes instead of regenerating boilerplate.
 - [`documents.placeStandardNotes`](#documentsplacestandardnotes): Places a formatted, numbered standard general-notes block from the reusable library onto a sheet or view, with optional custom title, extra project-specific notes, or excluded starter note numbers. `at` is the block's top-left corner; on a sheet, paper mm from the sheet's top-left corner (y down).
@@ -3109,6 +3110,59 @@ export default defineScript({
   run(ctx) {
     const sh = documents.sheet(ctx, { number: "M-101", name: "Mechanical Plan" });
     documents.keynoteList(ctx, sh, { x: units.mm(45), y: units.mm(375) }, { title: "PLAN REFERENCE NOTES (KEYNOTES)", keyScope: "all_defined", keyBadge: "hex", showGroups: true, showColumnHeaders: true, graphics: { border: "box", rowDivider: "hairline", headerFill: "light", zebraStripe: true }, keynotes: [{ key: "M1", text: "Provide isolation damper and balancing test port.", group: "Ductwork" }] });
+  },
+});
+```
+
+</details>
+
+## documents.checkKeynoteConsistency
+
+Compares exact descriptions rendered for the same keynote key and stored table ID on two or more explicitly selected live sheets. Reports sheet and drawing-block IDs, table revisions and missing coverage. Uses a complete working model; it does not check issued PDFs or choose corrected text. On Showcase, M-101 and M-153 word keynote M1 differently.
+
+```ts
+checkKeynoteConsistency(ctx: ScriptContext, input: KeynoteConsistencyOptions): KeynoteConsistencyReport
+```
+
+Topics: cross-sheet, keynote, drawing review, coordination, contradictions, conflicting notes, sheet consistency
+
+Search phrases: two sheets say different things for the same keynote, find contradictions between sheets, keynote text differs between drawings, lint the drawing set for conflicting notes
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * Two synthetic plan sheets print different descriptions for the same key.
+ * Run on a scratch model: npm run example -- cross-sheet-keynotes.
+ */
+import { building, defineScript, documents, equipment, units } from "@permitzip/bim-script";
+
+const at = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });
+const paper = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Set up an intentionally conflicting keynote example on scratch sheets for drawing review." });
+    const level = building.level(ctx, { name: "Synthetic Keynote Review", elevation: units.ft(220) });
+    const part = equipment.place(ctx, { level, type: "builtin:rtu-5-ton@3", at: at(8, 8), mark: "KEYNOTE-DEMO" });
+    const tableId = "synthetic-cross-sheet-keynotes";
+    const key = "KS1";
+    const sheetIds = ["G-940", "G-941"].map((number, i) => {
+      const plan = documents.planView(ctx, { level, name: number + " Keynote Review", scale: 48, discipline: "mechanical" });
+      const sheet = documents.sheet(ctx, { number, name: "Synthetic Keynote Review " + (i + 1), discipline: "mechanical" });
+      documents.keynoteTag(ctx, { view: plan, element: part.id, key, at: at(11, 10) });
+      documents.place(ctx, sheet, plan, paper(190, 130));
+      documents.keynoteList(ctx, sheet, paper(35, 205), {
+        tableId,
+        keynotes: [{ key, text: i === 0 ? "Keep the existing curb." : "Replace the existing curb." }],
+      });
+      return sheet;
+    });
+    ctx.report("Exact cross-sheet keynote disagreements", documents.checkKeynoteConsistency(ctx, { sheetIds, tableId }));
+    ctx.label("Two synthetic plans carrying competing keynote instructions");
   },
 });
 ```
@@ -6188,7 +6242,7 @@ export default defineScript({
 
 ## documents.diagram
 
-Creates a live diagram view derived from the model by any active pack (`"one_line"`, `"electrical_riser"`, `"controls_diagram"`, `"air_schematic"`, `"plumbing_riser"`, `"plumbing_isometric"`, …; `documents.diagramKinds(ctx)` lists all available kinds). Supports `compact`, `maxWidthMm`, `sheetIndex`, `sheetCount`, and `sheetNumbers` (top-level or inside `hints`), plus `faultCurrent`, `lengthMode`, `showLoads`, `minLoadRatingA`, `phaseScope`, `systemKinds`, and `pipeLabels`. On a domestic water riser, `hints: { detail: "schematic", pipeLabels: [] }` keeps fixture marks while hiding fixture units and pipe labels. Set `showLoads` in the hints to show or hide fixture loads independently. Full detail shows them by default. `maxWidthMm` is the widest the drawing may be; `documents.printedSize` reports the fitted frame, 8 mm wider on each side. An `"air_schematic"` fits by tightening its stations (size over airflow, as `compact: true`), then wraps onto rows joined by lettered marks; `sheetIndex` / `sheetCount` draw one sheet of it with CONT. ON SHEET / CONT. FROM SHEET marks; `hints.title` prints over it and `hints.notes` under it as a numbered block; `hints.roots` (unit or duct system ids) draws only those trees, so a system added later stays off it (the `air-schematic-fit` example). Routed air schematics print airflow in L/s on metric models and CFM on imperial models. Returns the view id.
+Creates a live diagram view derived from the model by any active pack (`"one_line"`, `"electrical_riser"`, `"controls_diagram"`, `"air_schematic"`, `"plumbing_riser"`, `"plumbing_isometric"`, …; `documents.diagramKinds(ctx)` lists all available kinds). Supports `compact`, `maxWidthMm`, `sheetIndex`, `sheetCount`, and `sheetNumbers` (top-level or inside `hints`), plus `faultCurrent`, `lengthMode`, `showLoads`, `minLoadRatingA`, `phaseScope`, `systemKinds`, and `pipeLabels`. On a domestic water riser, `hints: { detail: "schematic", pipeLabels: [] }` keeps fixture marks while hiding fixture units and pipe labels. Set `showLoads` in the hints to show or hide fixture loads independently. Full detail shows them by default. `maxWidthMm` is the widest the drawing may be; `documents.printedSize` reports the fitted frame, 8 mm wider on each side. An `"air_schematic"` fits by tightening its stations (size over airflow, as `compact: true`), then wraps onto rows joined by lettered marks; `sheetIndex` / `sheetCount` draw one sheet of it with CONT. ON SHEET / CONT. FROM SHEET marks; `hints.title` prints over it and `hints.notes` under it as a numbered block; `hints.roots` (unit or duct system ids) draws only those trees, so a system added later stays off it (the `air-schematic-fit` example). An `"electrical_riser"` fits by tightening its columns, then wraps onto rows joined by lettered marks that name the source (the `electrical-riser-fit` example). Routed air schematics print airflow in L/s on metric models and CFM on imperial models. Returns the view id.
 
 ```ts
 diagram(ctx: ScriptContext, spec: { name: string; kind: string; hints?: DiagramHints; id?: string } & DiagramPaginationHints): string

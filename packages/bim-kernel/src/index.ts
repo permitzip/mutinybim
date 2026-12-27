@@ -89,6 +89,7 @@ export * from "./project-parameters";
 export * from "./project-publication";
 export * from "./construction/calendar-review";
 export * from "./annotation/keynotes";
+export * from "./annotation/keynote-consistency";
 export * from "./drawing/insulation";
 export { FaceIndex, planeOf, signedArea, splitHidden, type Face, type ProjPoint } from "./drawing/projection";
 export * from "./crop";
