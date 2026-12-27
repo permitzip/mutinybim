@@ -9,7 +9,7 @@
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { asRevision, DEFAULT_SETTINGS, evaluateDiagram, executeCommand, withUpgradePolicy, type Command, type ModelState, type ViewElement } from "@permitzip/bim-kernel";
 import { SERVER_FEATURES } from "@permitzip/bim-sync";
-import { controls, defineScript, runScript, sequence, sliceModel, type ScriptContext, type SequenceReview } from "../src";
+import { controls, defineScript, runScript, sequence, sliceModel, thermal, type ScriptContext, type SequenceReview } from "../src";
 import example from "../examples/sequence-of-operation";
 
 installFirstPartyAddOns();
@@ -95,6 +95,26 @@ describe("sequence kit", () => {
     // With no economizer step there is nothing for it to limit.
     expect(await refused(bare, (ctx) => void sequence.addStarter(ctx, unitId, { skip: ["economizer"], setpoints: { ehh: "26" } }))).toMatch(/no new setting "ehh"/);
   });
+
+  it("asks for no dry bulb limit when the enthalpy limit given is the only one, and still asks when neither is", async () => {
+    const limitless = { ...base, elements: Object.fromEntries(Object.entries(base.elements).map(([id, e]) => [id, e.kind === "part_type" ? { ...e, definition: { ...e.definition, sections: (e.definition.sections ?? []).map((s) => ({ ...s, params: Object.fromEntries(Object.entries(s.params ?? {}).filter(([k]) => k !== "economizer_high_limit_f")) })) } } : e])) } as ModelState;
+    const bare = await run(limitless, (ctx) => sequence.removeSteps(ctx, sequence.review(ctx, unitId).steps.map((s) => s.id)));
+    const started = async (setpoints: Readonly<Record<string, string>>) => {
+      const m = await run(bare, (ctx) => void sequence.addStarter(ctx, unitId, { setpoints }));
+      let gaps: readonly string[] = [];
+      await run(m, (ctx) => void (gaps = thermal.unitOperatingModel(ctx, unitId).gaps.map((g) => g.id)));
+      return {
+        limits: Object.values(m.elements).flatMap((e) => (String(e.kind) === "mechanical.control_point" ? [String((e as unknown as { values: Record<string, unknown> }).values["mechanical.point_purpose"])] : [])).filter((p) => p.startsWith("economizer.high_limit")).sort(),
+        says: /at or below (.*?), open/.exec((await review(m)).steps.find((s) => s.starter === "economizer")!.text)?.[1],
+        gaps: gaps.filter((g) => g.startsWith("economizer.high_limit")),
+      };
+    };
+    const [dryBulb, enthalpy] = ["economizer.high_limit", "economizer.high_limit_enthalpy"];
+    expect(await started({ ehh: "28" })).toEqual({ limits: [enthalpy], says: "28 Btu/lb", gaps: [] });
+    expect(await started({ ehi: "65", ehh: "28" })).toEqual({ limits: [dryBulb, enthalpy], says: "65 °F and 28 Btu/lb", gaps: [] });
+    // Neither, or one with no value in it.
+    for (const none of [{}, { ehh: " " }]) expect(await started(none)).toEqual({ limits: [dryBulb], says: "MISSING", gaps: [dryBulb] });
+  }, 60_000);
 
   it("edits and removes a step, and prints the change on BA-102", async () => {
     const id = (await review(base)).steps.find((s) => s.title === "Morning purge")!.id;

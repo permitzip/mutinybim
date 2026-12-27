@@ -173,10 +173,15 @@ export const sequence = {
     const used = new Set(steps.flatMap((s) => [...text(s).matchAll(/\{([a-z][a-z0-9_]*)/g)].map((m) => m[1] ?? "")));
     const given = options.setpoints ?? {};
     // A step prints its own points by name, and the economizer's limits as one value of the unit.
-    const prints = (s: SequenceSetting): boolean => used.has(s.name_in_text) || (s.purpose.startsWith("economizer.high_limit") && steps.some((step) => text(step).includes("{unit.economizer_limit}")));
+    const isLimit = (s: SequenceSetting): boolean => s.purpose.startsWith("economizer.high_limit");
+    const prints = (s: SequenceSetting): boolean => used.has(s.name_in_text) || (isLimit(s) && steps.some((step) => text(step).includes("{unit.economizer_limit}")));
+    const hasValue = (s: SequenceSetting): boolean => Boolean(given[s.name_in_text]?.trim());
     const optional = plan.optional.filter(prints);
     const could = [...plan.settings.filter(prints), ...optional];
-    const wanted = could.filter((s) => !optional.includes(s) || given[s.name_in_text]?.trim());
+    // One limit is enough: with the other one given, a limit the text doesn't name isn't asked for.
+    const limited = could.some((s) => isLimit(s) && hasValue(s));
+    const asked = (s: SequenceSetting): boolean => used.has(s.name_in_text) || !(optional.includes(s) || (isLimit(s) && limited));
+    const wanted = could.filter((s) => hasValue(s) || asked(s));
     for (const k of Object.keys(given)) {
       if (!could.some((s) => s.name_in_text === k)) throw new ScriptRunError(`sequence.addStarter: no new setting "${k}" on ${plan.mark}; it adds ${could.map((s) => `${s.name_in_text} (${s.name})`).join(", ") || "none"}. Change a point it already has with controls.setPoint.`);
     }
