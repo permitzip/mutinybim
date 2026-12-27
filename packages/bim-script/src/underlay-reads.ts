@@ -1,7 +1,7 @@
 import {
   allUnderlays,
   rectangleLinework,
-  type LineworkSegment as Seg,
+  type FlatLineworkSegment as Seg,
   type LineworkRectangle as Outline,
   lengthText,
   resolveUnderlayFrame,

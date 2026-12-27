@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { OutlineGrid } from "../outline-grid";
 
-export interface LineworkSegment {
+export interface FlatLineworkSegment {
   readonly ax: number;
   readonly ay: number;
   readonly bx: number;
@@ -15,21 +15,21 @@ function itemAt<T>(list: readonly T[], i: number): T {
   return item;
 }
 
-const segLen = (s: LineworkSegment) => Math.hypot(s.bx - s.ax, s.by - s.ay);
+const segLen = (s: FlatLineworkSegment) => Math.hypot(s.bx - s.ax, s.by - s.ay);
 
 /** Restore junction spans and closed rectangles in calibrated plan linework, in mm.
  * Rectangle sides index the returned lines, including merged or split spans. */
-export function rectangleLinework(segments: readonly LineworkSegment[], options: {
+export function rectangleLinework(segments: readonly FlatLineworkSegment[], options: {
   readonly toleranceMm: number;
   readonly minSideMm: number;
   readonly maxSideMm: number;
-}): { lines: readonly LineworkSegment[]; rectangles: readonly LineworkRectangle[] } {
+}): { lines: readonly FlatLineworkSegment[]; rectangles: readonly LineworkRectangle[] } {
   const { toleranceMm: tol, minSideMm: minSide, maxSideMm: maxSide } = options;
   const lines = withJunctionSpans(mergeCollinear(segments.filter((line) => segLen(line) > 0), tol), tol, maxSide);
   return { lines, rectangles: rectangles(lines, tol, minSide, maxSide) };
 }
 
-function nearbyLines(lines: readonly LineworkSegment[], tol: number) {
+function nearbyLines(lines: readonly FlatLineworkSegment[], tol: number) {
   const grid = new OutlineGrid(250, () => false, lines.map(({ ax, ay, bx, by }, index) => ({
     outline: [{ x: ax, y: ay }, { x: bx, y: by }], index,
   })));
@@ -40,8 +40,8 @@ function nearbyLines(lines: readonly LineworkSegment[], tol: number) {
 }
 
 /** Merge collinear lines that touch or overlap into one. */
-function mergeCollinear(lines: readonly LineworkSegment[], tol: number): LineworkSegment[] {
-  const out: LineworkSegment[] = [];
+function mergeCollinear(lines: readonly FlatLineworkSegment[], tol: number): FlatLineworkSegment[] {
+  const out: FlatLineworkSegment[] = [];
   const nearby = nearbyLines(lines, tol);
   const used = new Array<boolean>(lines.length).fill(false);
   for (let i = 0; i < lines.length; i++) {
@@ -85,9 +85,9 @@ function mergeCollinear(lines: readonly LineworkSegment[], tol: number): Linewor
  * wall line on the same layer keeps its own back edge: the span between its two corners. Spans longer than
  * `maxSpan` are left out, as no outline read uses them.
  */
-function withJunctionSpans(lines: readonly LineworkSegment[], tol: number, maxSpan: number): LineworkSegment[] {
+function withJunctionSpans(lines: readonly FlatLineworkSegment[], tol: number, maxSpan: number): FlatLineworkSegment[] {
   const nearby = nearbyLines(lines, tol);
-  const out: LineworkSegment[] = [...lines];
+  const out: FlatLineworkSegment[] = [...lines];
   lines.forEach((l, k) => {
     const len = segLen(l);
     if (len <= tol) return;
@@ -131,7 +131,7 @@ export interface LineworkRectangle {
 }
 
 /** Line ends bucketed on a grid, so the lines meeting a point are found without scanning every line. */
-function endIndex(lines: readonly LineworkSegment[], cellSize: number): (x: number, y: number) => readonly number[] {
+function endIndex(lines: readonly FlatLineworkSegment[], cellSize: number): (x: number, y: number) => readonly number[] {
   const cell = Math.max(cellSize, 1e-6);
   const key = (gx: number, gy: number) => `${gx},${gy}`;
   const grid = new Map<string, number[]>();
@@ -157,7 +157,7 @@ function endIndex(lines: readonly LineworkSegment[], cellSize: number): (x: numb
  * `minSide` to `maxSide` are tried, each line is paired only with lines of about its own length, and the lines
  * across are looked up by their ends rather than by scanning every line.
  */
-function rectangles(lines: readonly LineworkSegment[], tol: number, minSide: number, maxSide: number): LineworkRectangle[] {
+function rectangles(lines: readonly FlatLineworkSegment[], tol: number, minSide: number, maxSide: number): LineworkRectangle[] {
   const found: LineworkRectangle[] = [];
   const near = (x: number, y: number, px: number, py: number) => Math.hypot(x - px, y - py) <= tol;
   const joins = (k: number, p: readonly [number, number], q: readonly [number, number]) => {
