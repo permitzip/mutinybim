@@ -180,7 +180,7 @@ describe("a hip with its own pitch on each edge", () => {
     await expect(at([[0, 0], [20, 0], [20, 10], [10, 10], [10, 20], [0, 20]], { form: "hip", rises: [1, 1, 1, 1, 1, 1] })).rejects.toThrow(/no inside corner/);
     await expect(at([[0, 0], [20, 0], [20, 10], [0, 10]], { form: "hip", rises: [1, 1] })).rejects.toThrow(/one rise for each of the outline's 4 edges/);
     await expect(at([[0, 0], [20, 0], [20, 10], [0, 10]], { form: "gambrel", directionDeg: 90, lowerRise: 0.2, upperRise: 0.5, breakIn: ft(2) })).rejects.toThrow(/lower rise is above/);
-    await expect(at([[0, 0], [20, 0], [20, 10], [0, 10]], { form: "gambrel", directionDeg: 90, lowerRise: 2, upperRise: 0.5, breakIn: ft(6) })).rejects.toThrow(/less than 1524 mm/);
+    await expect(at([[0, 0], [20, 0], [20, 10], [0, 10]], { form: "gambrel", directionDeg: 90, lowerRise: 2, upperRise: 0.5, breakIn: ft(6) })).rejects.toThrow(/less than 5'-0" from the eave/);
   });
 });
 

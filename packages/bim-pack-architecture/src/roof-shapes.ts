@@ -94,7 +94,7 @@ export function roofShapeZones(outline: readonly Vec2[], shape: RoofShape, units
   const at = (k: number): Vec2 => ({ x: u.x * k, y: u.y * k });
   if (shape.form === "gambrel") {
     if (!positive(shape.upperRise) || !(shape.lowerRise > shape.upperRise)) return { refused: "A gambrel's lower rise is above its upper rise, and both are above 0." };
-    if (!positive(shape.breakMm) || shape.breakMm >= run) return { refused: `The break is between the eave and the ridge: less than ${lengthText(run, units)} in.` };
+    if (!positive(shape.breakMm) || shape.breakMm >= run) return { refused: `The break must be between the eave and the ridge, less than ${lengthText(run, units)} from the eave.` };
     const base = (shape.lowerRise - shape.upperRise) * shape.breakMm;
     return { zones: lowest(outline, [through(u, shape.lowerRise, at(s0), 0), through(u, shape.upperRise, at(s0), base), through(back, shape.upperRise, at(s1), base), through(back, shape.lowerRise, at(s1), 0)]) };
   }
@@ -117,7 +117,7 @@ export function roofShapeZones(outline: readonly Vec2[], shape: RoofShape, units
   const t = outline.map((p) => p.x * n.x + p.y * n.y);
   const [t0, t1] = [Math.min(...t), Math.max(...t)];
   const g = shape.gabletMm;
-  if (!positive(g) || g >= run || 2 * g >= t1 - t0) return { refused: `The gablet is between the end eave and the ridge: less than ${lengthText(Math.min(run, (t1 - t0) / 2), units)} in.` };
+  if (!positive(g) || g >= run || 2 * g >= t1 - t0) return { refused: `The gablet must be between the end eave and the ridge, less than ${lengthText(Math.min(run, (t1 - t0) / 2), units)} from the end eave.` };
   const pt = (x: number, y: number): Vec2 => ({ x: u.x * x + n.x * y, y: u.y * x + n.y * y });
   const mid = (s0 + s1) / 2;
   const side = (e: number, k: number) => [pt(e, t0), pt(e + k * g, t0 + g), pt(mid, t0 + g), pt(mid, t1 - g), pt(e + k * g, t1 - g), pt(e, t1)];
