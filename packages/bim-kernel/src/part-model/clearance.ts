@@ -625,10 +625,19 @@ export function staysOverhead(zone: Pick<ResolvedClearance, "face" | "excludes">
  * Null when no stored face puts it there: a dedicated zone can't take the side
  * its part's drawn top turned to.
  */
-export function drawnFace(mount: PartMount | undefined, side: ClearanceFace, excludes?: ClearanceExcludes): ClearanceFace | null {
+export function drawnFace(mount: PartMount | undefined, side: ClearanceFace, excludes?: ClearanceExcludes, current?: ClearanceFace): ClearanceFace | null {
+  // Two faces can point up: the anchored top and a rotated part face.
+  // Keep the original anchor when editing another dimension of the zone.
+  if (current && (staysOverhead({ face: current, excludes }) ? current : mountFace(mount, current)) === side) return current;
   if (staysOverhead({ face: side, excludes })) return side;
   const face = CLEARANCE_FACES.find((f) => mountFace(mount, f) === side) ?? side;
   return staysOverhead({ face, excludes }) ? null : face;
+}
+
+/** Convert a stored slide to the placed direction or back. Turning over
+ * reverses the local Y axis used by front and back faces. */
+export function clearanceSlideSign(mount: PartMount | undefined, side: ClearanceFace): -1 | 1 {
+  return mount === "turned_over" && (side === "front" || side === "back") ? -1 : 1;
 }
 
 /**

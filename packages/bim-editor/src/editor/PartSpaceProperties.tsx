@@ -5,6 +5,7 @@ import {
   CLEARANCE_FACES,
   CLEARANCE_PURPOSE_LABELS,
   clearanceDepth,
+  clearanceSlideSign,
   drawnFace,
   hostState,
   linkedReferenceItem,
@@ -172,8 +173,8 @@ function ClearanceList({
   send: (command: Command) => void
 }) {
   const [editing, setEditing] = useState<string | null>(null)
-  const typeIds = new Set((type?.clearances ?? []).map((z) => z.id))
-  const offZones = Object.entries(part.clearances ?? {}).filter(([id, o]) => o.off && typeIds.has(id))
+  const typeFaces = new Map((type?.clearances ?? []).map((z) => [z.id, z.face] as const))
+  const offZones = Object.entries(part.clearances ?? {}).filter(([id, o]) => o.off && typeFaces.has(id))
   return (
     <FieldSet>
       <FieldLegend variant="label">Clearances</FieldLegend>
@@ -187,7 +188,7 @@ function ClearanceList({
           const partSpan = alongX ? (typeof part.values.width === 'number' ? part.values.width : typeof type?.typeValues?.width === 'number' ? type.typeValues.width : zoneSpan) : alongY ? (typeof part.values.depth === 'number' ? part.values.depth : typeof type?.typeValues?.depth === 'number' ? type.typeValues.depth : zoneSpan) : zoneSpan
           // On its side, a part's offsets run up and down, so there is no left or right to pick. Turned over, front and back offsets run the other way.
           const maxShiftMm = part.mount === 'on_side' ? 0 : Math.max(0, Math.round((zoneSpan - partSpan) / 2))
-          const along = part.mount === 'turned_over' && alongY ? -1 : 1
+          const along = clearanceSlideSign(part.mount, z.face)
           const savedOffset = part.clearances?.[z.id]?.offset
           const manualOffset = savedOffset === undefined ? undefined : savedOffset * along
           const activeAlign = manualOffset === undefined ? 'auto' : manualOffset < -10 ? 'left' : manualOffset > 10 ? 'right' : 'center'
@@ -252,29 +253,31 @@ function ClearanceList({
           </Item>
         ))}
       </ItemGroup>
-      {editing && <ZoneEditor key={editing} part={part} zone={zones.find((z) => z.id === editing) ?? null} fromType={typeIds.has(editing)} send={send} onDone={() => setEditing(null)} />}
+      {editing && <ZoneEditor key={editing} part={part} zone={zones.find((z) => z.id === editing) ?? null} typeFace={typeFaces.get(editing)} send={send} onDone={() => setEditing(null)} />}
       {type && offersWorkingSpace(type) && <WorkingSpaceForm projectId={projectId} model={model} part={part} type={type} disabledReason={canEdit ? null : NO_EDIT} send={send} />}
     </FieldSet>
   )
 }
 
-function ZoneEditor({ part, zone, fromType, send, onDone }: { part: PartInstance; zone: ReturnType<typeof partClearances>[number] | null; fromType: boolean; send: (command: Command) => void; onDone: () => void }) {
+function ZoneEditor({ part, zone, typeFace, send, onDone }: { part: PartInstance; zone: ReturnType<typeof partClearances>[number] | null; typeFace: ClearanceFace | undefined; send: (command: Command) => void; onDone: () => void }) {
   const [depthFt, setDepthFt] = useState(zone ? String(round(clearanceDepth(zone) / MM_PER_FT, 3)) : '')
   // Null until it is typed in: a saved slide of 0 turns off the automatic shift away from walls.
   const [slideFt, setSlideFt] = useState<string | null>(null)
   const savedOffset = part.clearances?.[zone?.id ?? '']?.offset
-  const offsetFt = slideFt ?? String(round((savedOffset ?? 0) / MM_PER_FT, 3))
   // The side as the part is placed; the override stores the face as the type is drawn.
   const [face, setFace] = useState<ClearanceFace>(zone?.face ?? 'front')
   if (!zone) return null
+  const fromType = typeFace !== undefined
+  const along = clearanceSlideSign(part.mount, face)
+  const offsetFt = slideFt ?? String(round((savedOffset ?? 0) * along / MM_PER_FT, 3))
   const save = (e: React.FormEvent) => {
     e.preventDefault()
     const d = Number(depthFt)
     const o = Number(offsetFt)
     if (!Number.isFinite(d) || d <= 0 || !Number.isFinite(o)) return
-    const stored = drawnFace(part.mount, face, zone.excludes)
+    const stored = drawnFace(part.mount, face, zone.excludes, part.clearances?.[zone.id]?.face ?? typeFace)
     if (!stored) return
-    const override: ClearanceOverride = { ...(part.clearances?.[zone.id] ?? {}), depth: round(d * MM_PER_FT, 1), ...(slideFt !== null ? { offset: round(o * MM_PER_FT, 1) } : {}), face: stored }
+    const override: ClearanceOverride = { ...(part.clearances?.[zone.id] ?? {}), depth: round(d * MM_PER_FT, 1), ...(slideFt !== null ? { offset: round(o * MM_PER_FT * along, 1) } : {}), face: stored }
     send({ type: 'set_part_clearances', id: part.id, scope: 'instance', overrides: { [zone.id]: override } })
     onDone()
   }

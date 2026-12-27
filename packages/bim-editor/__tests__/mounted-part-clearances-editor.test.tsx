@@ -134,3 +134,27 @@ describe('a zone that slid clear of a wall', () => {
     expect(span()).toEqual([-450, 450])
   })
 })
+
+it('a depth edit preserves a side-mounted front zone that now faces up', () => {
+  const p = placed('on_side', { ...TOP, face: 'front', height: 150, excludes: 'foreign_systems' })
+  expect(p.zone()).toMatchObject({ face: 'top', min: [-150, -300, 600], max: [0, 300, 904.8] })
+  render(properties(p))
+  fireEvent.click(screen.getByRole('button', { name: 'Change' }))
+  fireEvent.change(screen.getByLabelText('Depth (ft)'), { target: { value: '2' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save for this part' }))
+  expect(p.zone()).toMatchObject({ face: 'top', min: [-150, -300, 600], max: [0, 300, 1209.6] })
+})
+
+it('the slide field and the alignment buttons use the same direction on a turned part', () => {
+  const p = placed('turned_over', { ...TOP, face: 'front', width: 1000 })
+  p.m.ok({ type: 'set_parameters', id: 'p', scope: 'instance', values: { depth: 600 } })
+  const view = render(properties(p))
+  fireEvent.click(screen.getByRole('button', { name: 'right' }))
+  view.unmount()
+  render(properties(p))
+  fireEvent.click(screen.getByRole('button', { name: 'Change' }))
+  expect(screen.getByLabelText('Slide (ft)')).toHaveValue('0.656')
+  fireEvent.change(screen.getByLabelText('Slide (ft)'), { target: { value: '0.5' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save for this part' }))
+  expect(p.zone()?.min[1]).toBeCloseTo(-500 + 152.4)
+})
