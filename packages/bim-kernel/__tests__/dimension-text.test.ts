@@ -148,6 +148,22 @@ describe("extension lines in a cropped view", () => {
     expect(grid.map((l) => Math.round(l.a.y * 1000))).toEqual([Math.round(paper({ x: 0, y: 5800 }).y * 1000)]);
   });
 
+  // Where the grid line's extension line starts, in model mm up the grid (x = 0), for each crop outline.
+  const at = (x: number, y: number): Vec2 => ({ x, y });
+  it.each<[string, Vec2[], number]>([
+    ["the first edge of a notched outline it crosses twice", [at(-300, 5700), at(300, 5700), at(300, 6300), at(-300, 6300), at(-300, 6100), at(200, 6100), at(200, 5900), at(-300, 5900)], 5700],
+    ["the inside of a notch open towards the point", [at(-300, 5000), at(-100, 5000), at(-100, 5900), at(100, 5900), at(100, 5000), at(600, 5000), at(600, 6300), at(-300, 6300)], 5900],
+    ["the near end of an edge it runs along", [at(0, 5750), at(600, 5700), at(600, 6300), at(0, 6300)], 5750],
+    ["the outline's near side, level with it, when it passes beside the outline", [at(100, 5700), at(600, 5800), at(600, 6300), at(100, 6300)], 5700],
+  ])("start at %s", (_name, cropPolygon, y) => {
+    const m = grids(CROP);
+    m.ok({ type: "set_view_properties", viewId: "v", props: { cropPolygon } });
+    m.ok(toGrid);
+    const { lines, paper } = dimLines(m);
+    const grid = lines.filter((l) => upright(l) && Math.abs(l.a.x - paper(at(0, 0)).x) < 1e-6);
+    expect(grid.map((l) => Math.round((paper(at(0, 0)).y - l.a.y) * 10))).toEqual([y]);
+  });
+
   it.each(["the crop is off", "the point is inside the crop"])("start at the point when %s", (why) => {
     const m = grids(CROP);
     if (why === "the crop is off") {
@@ -260,6 +276,22 @@ describe("a masked number and what it covers", () => {
     const before = svg.slice(0, svg.indexOf(">19'-8 1/4&quot;<"));
     expect(before.length).toBeLessThan(svg.length - 1);
     expect(before.lastIndexOf('fill="#fff"')).toBeGreaterThan(before.lastIndexOf("<line"));
+  });
+
+  it.each(["before", "after"])("prints over an opaque note in a plan, when the dimension was added %s it", (order) => {
+    const NOTE = { type: "create_text_note", itemId: "note", ownerId: "v", at: { x: 2000, y: 6200 }, width: 80, paragraphs: [{ runs: [{ text: "GROUT SOLID" }] }], mask: true } as const;
+    const print = (mask: boolean) => {
+      const { m } = order === "before" ? sheet(dim(mask), NOTE) : sheet(NOTE, dim(mask));
+      return sceneToSvg(buildSheetSceneFor(m.head, "s", { projectName: "" }));
+    };
+    const place = (svg: string) => ({ number: svg.indexOf(">19'-8 1/4&quot;<"), note: svg.indexOf('data-note-id="note"') });
+    const masked = place(print(true));
+    expect(masked.note).toBeGreaterThan(0);
+    expect(masked.number).toBeGreaterThan(masked.note);
+    // Without a background of its own the dimension stays under notes.
+    const plain = place(print(false));
+    expect(plain.number).toBeGreaterThan(0);
+    expect(plain.number).toBeLessThan(plain.note);
   });
 
   it("is reported by Print Proof when the patch covers a dimension that has no background of its own", () => {
