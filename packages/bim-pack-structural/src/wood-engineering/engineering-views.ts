@@ -2,7 +2,7 @@
 import { unitSystemOf, type ClassSolidsRow, type ModelState } from "@permitzip/bim-kernel";
 import type { CalcSheetBuildRequest, CalcSheetSpec, CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
 import type { BlockDependencyDef, RuleContext, RuleDef } from "@permitzip/bim-pack/runtime";
-import { printableCalcText as print } from "../calc-words";
+import { metricText, measure, printableCalcText as print } from "../calc-words";
 import { ENGINEERING_CALCS, ENGINEERING_KINDS, isWoodEngineering, trussResultOf, WOOD_ENGINEERING_CLASS, woodEngineeringOf, type WoodEngineeringRead } from "./engineering-record";
 
 export const WOOD_ENGINEERING_SHEET_ID = "struct.wood_engineering_check";
@@ -11,7 +11,7 @@ export const WOOD_ENGINEERING_BODY: ClassSolidsRow = { classId: WOOD_ENGINEERING
 
 const STANDING = { passes: "EVERY CHECK WITHIN ITS LIMIT", fails: "FAILS", incomplete: "INCOMPLETE", refused: "NOT WORKED OUT" } as const;
 const percent = (v: unknown) => (typeof v === "number" ? `${Math.round(v * 100)}%` : "-");
-const lb = (v: number) => `${Math.round(v).toLocaleString("en-US")} lb`;
+
 
 const clauses = (r: WoodEngineeringRead, key: string) => [...new Set((r.output?.values.find((v) => v.key === key)?.cite ?? []).map((c) => `${c.code} ${c.clause}`))].join("; ");
 
@@ -27,6 +27,10 @@ export function woodEngineeringSheet(model: ModelState, request: CalcSheetBuildR
   const el = request.subjectId ? model.elements[request.subjectId] : undefined;
   const r = el ? woodEngineeringOf(model.elements, el, unitSystemOf(model)) : null;
   if (!r) return { refused: "Pick a wood engineering check for this block." };
+  const metric = unitSystemOf(model) === "metric";
+  const lb = (v: number) => metric ? metricText(measure(v, "lb")) : `${Math.round(v).toLocaleString("en-US")} lb`;
+  const length = (v: unknown) => typeof v !== "number" ? "-" : metric ? metricText(measure(v, "in")) : `${v} in`;
+  const cut = (v: unknown) => metric ? length(v) : String(v);
   const kind = r.record?.kind;
   const truss = trussResultOf(r);
   const checks = checkRows(r);
@@ -44,14 +48,14 @@ export function woodEngineeringSheet(model: ModelState, request: CalcSheetBuildR
     ],
     sections: [
       { title: "Basis", headers: ["Item", "Value"], rows: [
-        ["Subject", print(r.record?.member ? `${r.record.member.key} in ${r.record.member.framing}, ${r.input.plies && r.input.plies !== 1 ? `${String(r.input.plies)}-` : ""}${String(r.input.nominal ?? "-")}, ${String(r.input.length_in ?? "-")} in long` : r.record?.name ?? "-")],
+        ["Subject", print(r.record?.member ? `${r.record.member.key} in ${r.record.member.framing}, ${r.input.plies && r.input.plies !== 1 ? `${String(r.input.plies)}-` : ""}${String(r.input.nominal ?? "-")}, ${length(r.input.length_in)} long` : r.record?.name ?? "-")],
         ["Revision saved", print(r.record?.revision ?? "-")], ["Result", STANDING[r.status]], ["Standing", r.stale ? "CHANGED SINCE SAVED: the answer here is today's" : "as saved"],
         ["Loads", print(typeof r.stated.load_source === "string" ? r.stated.load_source : Array.isArray(r.stated.loads) ? [...new Set((r.stated.loads as { source?: string }[]).map((l) => l.source).filter(Boolean))].join("; ") || "-" : "-")],
       ] },
-      ...(cuts.length ? [{ title: "Cuts", headers: ["Cut", "Kind", "At, in", "Takes, in", "Along, in", "IRC limit"], rows: cuts.slice(0, 20).map((c) => [print(String(c.id)), c.kind === "hole" ? "hole" : `${String(c.edge)} notch, ${String(c.place)}`, String(c.at_in), String(c.height_in ?? c.depth_in), String(c.length_in), String(c.prescriptive ?? "-").replace("_", " ")]) }] : []),
+      ...(cuts.length ? [{ title: "Cuts", headers: ["Cut", "Kind", metric ? "At" : "At, in", metric ? "Takes" : "Takes, in", metric ? "Along" : "Along, in", "IRC limit"], rows: cuts.slice(0, 20).map((c) => [print(String(c.id)), c.kind === "hole" ? "hole" : `${String(c.edge)} notch, ${String(c.place)}`, cut(c.at_in), cut(c.height_in ?? c.depth_in), cut(c.length_in), String(c.prescriptive ?? "-").replace("_", " ")]) }] : []),
       { title: checks.length > shown.length ? `Checks, the ${shown.length} greatest of ${checks.length}` : "Checks", headers: ["Check", "Worked out", "Share of limit", "Status", "By"], rows: barred ? [["What may be cut", print(barred), "-", "BARRED", print(clauses(r, "not_permitted"))], ...shown] : shown.length ? shown : [["-", "nothing was worked out", "-", "-", "-"]] },
       ...(truss ? [
-        { title: "Truss members", headers: ["Member", "Size", "Pull", "Push", "Moment, lb-ft"], rows: truss.members.slice(0, 40).map((m) => [print(m.label), print(m.size), lb(m.tensionLb), lb(m.compressionLb), String(Math.round(m.momentLbIn / 12))]) },
+        { title: "Truss members", headers: ["Member", "Size", "Pull", "Push", metric ? "Moment" : "Moment, lb-ft"], rows: truss.members.slice(0, 40).map((m) => [print(m.label), print(m.size), lb(m.tensionLb), lb(m.compressionLb), metric ? metricText(measure(m.momentLbIn / 12_000, "kip·ft")) : String(Math.round(m.momentLbIn / 12))]) },
         { title: "Reactions by load case, unfactored (down positive)", headers: ["Load set", "Joint", "Case", "Down", "Sideways"], rows: truss.reactions.slice(0, 40).map((x) => [print(x.set), x.joint, x.case, lb(x.downLb), Math.abs(x.rightLb) > 0.5 ? lb(x.rightLb) : "-"]) },
         { title: "Greatest at each support, combined", headers: ["Joint", "Down", "Up", "Sideways"], rows: truss.supports.map((x) => [x.joint, lb(x.downLb), lb(x.upLb), lb(x.sidewaysLb)]) },
       ] : []),
