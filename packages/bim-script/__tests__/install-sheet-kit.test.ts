@@ -71,6 +71,16 @@ describe("install sheets in the kit (#2288)", () => {
     expect(cmds.filter((c) => c.type === "place_viewport")).toHaveLength(2);
   });
 
+  it("makes a second sheet for the same assembly: views are named by sheet number, so they don't collide", async () => {
+    const out = await run((ctx) => {
+      const ids = place(ctx);
+      documents.installSheet(ctx, { ...sequence(ids), number: "M-905" });
+      documents.installSheet(ctx, { ...sequence(ids), number: "M-906" });
+    });
+    const names = (out.kind === "edits" ? out.batches.flatMap((b) => b.commands) : []).flatMap((c) => (c.type === "create_3d_view" ? [c.name] : []));
+    expect(names).toEqual(["M-905 step 1: Set curb", "M-905 step 2: Set unit", "M-906 step 1: Set curb", "M-906 step 2: Set unit"]);
+  });
+
   it("pictures: false places the live block alone", async () => {
     let sheet: InstallSheetResult | undefined;
     const out = await run((ctx) => {

@@ -38,7 +38,7 @@ const CELLS = { x0: 330, y0: 45, columns: 3 } as const;
 export function showcaseInstallSheet(model: ModelState): readonly Command[] {
   const options = installSequenceSheetOptions(INSTALL_SHEET_INPUT);
   if ("refused" in options) throw new Error(`showcase: M-730 ${options.refused}`);
-  const plan = installStepPictures(model, INSTALL_SHEET_INPUT);
+  const plan = installStepPictures(model, INSTALL_SHEET_INPUT, "M-730");
   if (!plan) throw new Error("showcase: M-730 needs RTU-1's elements in the model");
   const pictures = plan.steps.flatMap((step): Command[] => {
     const i = step.number - 1;

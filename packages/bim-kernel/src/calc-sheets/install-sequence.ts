@@ -403,9 +403,10 @@ const FT_MM = 304.8;
 /**
  * The per-step pictures for `input`, or null when no member has a body to crop round. Step N hides every member and
  * step element that isn't in once step N is done, so its picture shows what the crew has put in so far. Only ids in the
- * model are hidden (a view's hidden list names elements).
+ * model are hidden (a view's hidden list names elements). Views are named by `sheetNumber` and step, so a second sheet
+ * for the same assembly does not collide with the first (view names are unique; sheet numbers are refused when taken).
  */
-export function installStepPictures(model: ModelState, raw: InstallSequenceInput): InstallStepPictures | null {
+export function installStepPictures(model: ModelState, raw: InstallSequenceInput, sheetNumber: string): InstallStepPictures | null {
   const problem = installSequenceProblem(raw);
   if (problem) throw new Error(`Install sequence: ${problem}.`);
   const input = normalized(raw);
@@ -436,7 +437,7 @@ export function installStepPictures(model: ModelState, raw: InstallSequenceInput
   const installed = new Set<string>();
   const steps = input.steps.map((s, i) => {
     for (const id of s.elements) installed.add(id);
-    return { number: i + 1, name: `${input.assembly} step ${i + 1}: ${s.title}`.slice(0, 120), hidden: everything.filter((id) => !installed.has(id)) };
+    return { number: i + 1, name: `${sheetNumber.trim()} step ${i + 1}: ${s.title}`.slice(0, 120), hidden: everything.filter((id) => !installed.has(id)) };
   });
   return { cropBox, scale, steps };
 }

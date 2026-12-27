@@ -102,7 +102,7 @@ export function installSheet(ctx: ScriptContext, spec: InstallSheetSpec): Instal
   const read = onCompleteWorking(ctx, helper, (model) => {
     const taken = documentIndex(model).sheets.find((sh) => sh.number.trim().toLowerCase() === number.toLowerCase());
     if (taken) throw new ScriptRunError(`${helper}: sheet ${number} is already in the model (${taken.title}). Choose another number; an existing sheet is never overwritten.`);
-    const plan = pictures ? installStepPictures(model, input) : null;
+    const plan = pictures ? installStepPictures(model, input, number) : null;
     if (pictures && !plan) throw new ScriptRunError(`${helper}: none of ${input.assembly.trim()}'s elements has a body to draw, so no picture can be cropped. Pass pictures: false for the live block alone.`);
     return { sequence: installSequenceOf(model, input), plan };
   });
