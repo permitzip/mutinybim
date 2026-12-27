@@ -41,8 +41,10 @@ export const CONCEALED_SPACES_IDS = {
   fireBlocking: "s623-fire-blocking", wrong: "s623-fire-blocking-wrong", plan: "view-s623-plan", wrongPlan: "view-s623-wrong", section: "view-s623-section",
 } as const;
 const ids = CONCEALED_SPACES_IDS;
-/** The stair along the north wall: 21 risers from Level 1 to Level 2, 20 treads of 11 in. Its closet is under the high end. */
-const STAIR = { from: 3, to: 3 + (20 * 11) / 12, y0: 12.5, y1: 15.5, closet: 14 } as const;
+/** The stair along the north wall: 21 risers from Level 1 to Level 2, 20 treads of 11 in. Its closet is under the high end.
+ * Leave 48 in. inside the closet for the Showcase's 44 in. door landing.
+ * Four stringers keep their spacing below 16 in. across the wider flight. */
+const STAIR = { from: 3, to: 3 + (20 * 11) / 12, y0: 11.5, y1: 15.5, closet: 14, stringers: 4 } as const;
 /** A 2x4 wall with 1/2 in. board on both faces. */
 const CLOSET_WALL = 4.5 / 12;
 /** The chimney's opening is 28 in. square, so a 24 in. chimney is 2 in. clear. */
@@ -55,7 +57,7 @@ export const concealedSpaces = (chimneyIn = 24, lined = true): ConcealedSpace[] 
     closure: { material: "26 gauge sheet steel", noncombustible: true, fastened: true, support: "metal_strips", source: SYN },
   },
   { kind: "chase", id: "V1", level: "L1", outline: stated(16, 2, 18, 4), source: SYN },
-  { kind: "stringers", stair: ids.stair, count: 3, size: "2x12", underside: "closed", source: SYN },
+  { kind: "stringers", stair: ids.stair, count: STAIR.stringers, size: "2x12", underside: "closed", source: SYN },
   {
     kind: "under_stair", stair: ids.stair, space: "accessed", outline: stated(STAIR.closet + CLOSET_WALL / 2, STAIR.y0, STAIR.to, STAIR.y1), source: SYN,
     linings: lined ? [{ covers: ["walls", "underside"], material: "gypsum_board", thicknessIn: 0.5, side: "enclosed", source: SYN }] : [],
@@ -80,7 +82,7 @@ export const wrongSpacesValues = (): Record<string, string> => {
   const r = fireBlockingValues({
     scope: { framing: [...ids.wallFraming, ids.floorFraming], dwelling: { kind: "one_family", source: SYN }, material: { kind: "gypsum_1_2", source: "Synthetic specification: R302.11.1 item 5" }, amendments: { text: "none", source: "Synthetic: no local amendment" }, asOf: "2026-12-26" },
     spaces: [
-      { kind: "stringers", stair: ids.stair, count: 3, size: "2x12", underside: "open", source: SYN },
+      { kind: "stringers", stair: ids.stair, count: STAIR.stringers, size: "2x12", underside: "open", source: SYN },
       {
         kind: "under_stair", stair: ids.stair, space: "accessed", outline: stated(10, STAIR.y0, STAIR.to, STAIR.y1), source: SYN,
         linings: [{
@@ -121,7 +123,7 @@ export function showcaseConcealedSpaces(): readonly Command[] {
     wall(south, wallY), wall(north, D - wallY),
     framing(ids.wallFraming[0], south, wallY), framing(ids.wallFraming[1], north, D - wallY),
     record(ids.floorFraming, "L2", FLOOR_FRAMING_CATEGORY, FLOOR_FRAMING_CLASS, W / 2, D / 2, Object.fromEntries(Object.entries(floor.values).flatMap(([k, v]) => (v === null ? [] : [[k, v]]))), { widthMm: Math.round(W * FT), depthMm: Math.round(D * FT) }),
-    { type: "create_element", elementId: ids.stair, levelId: "L1", kind: "architecture.stair", placement: { kind: "line", start: at(STAIR.from, (STAIR.y0 + STAIR.y1) / 2), end: at(STAIR.to, (STAIR.y0 + STAIR.y1) / 2) }, size: { widthMm: 3 * FT }, values: { "architecture.top_level": "L2", "architecture.risers": 21, "architecture.arrival_slab": ids.floor } } as Command,
+    { type: "create_element", elementId: ids.stair, levelId: "L1", kind: "architecture.stair", placement: { kind: "line", start: at(STAIR.from, (STAIR.y0 + STAIR.y1) / 2), end: at(STAIR.to, (STAIR.y0 + STAIR.y1) / 2) }, size: { widthMm: (STAIR.y1 - STAIR.y0) * FT }, values: { "architecture.top_level": "L2", "architecture.risers": 21, "architecture.arrival_slab": ids.floor } } as Command,
     closet(ids.closet.side, at(STAIR.closet, STAIR.y0 - CLOSET_WALL / 2), at(STAIR.to + CLOSET_WALL, STAIR.y0 - CLOSET_WALL / 2)),
     closet(ids.closet.end, at(STAIR.to + CLOSET_WALL / 2, STAIR.y0), at(STAIR.to + CLOSET_WALL / 2, D - 5.5 / 12)),
     // Up to the stair, which is 6 ft 1 1/2 in. clear at this wall's low face: 6 ft left a gap over it.
