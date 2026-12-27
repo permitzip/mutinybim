@@ -1171,7 +1171,7 @@ function readLinked(helpers: Pick<ScriptToolHelpers, "linkedSurfaces">, ...input
 }
 
 /** Read the identical allowed slice for a preview, re-run and a post-approval freshness check. */
-async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: { project_id: string; model_id?: string; branch?: string; level?: string; zone?: string; selection?: string[]; selection_context?: AssistantSelectionContext; seedRevision?: number; baseRevision?: number }, script: ResolvedScript): Promise<ScriptInput> {
+async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: { project_id: string; model_id?: string; branch?: string; level?: string; zone?: string; selection?: string[]; selection_context?: AssistantSelectionContext; seedRevision?: number; baseRevision?: number; private_notes?: boolean | undefined }, script: ResolvedScript): Promise<ScriptInput> {
   const pin = args.selection_context;
   if (pin && (args.project_id !== pin.project_id || args.model_id !== pin.model_id ||
       (args.selection !== undefined && canonicalJson(args.selection) !== canonicalJson(pin.element_ids)))) {
@@ -1202,7 +1202,11 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
     if (offered && "refused" in offered) throw new ScriptToolRefusal(offered.refused);
     const library = { ...offered?.partTypes, ...own };
     // A shared-only script asks for less: the host never builds its slice with private notes, whoever runs it.
-    const includePrivateNotes = script.reads.sharedOnly !== true && (await helpers.includePrivateNotes?.(extra, args.project_id, head.modelId)) === true;
+    // An apply reads the notes exactly when its preview did, so its arguments say what its saved answer needs (`needsPrivateNotes`).
+    const includePrivateNotes = args.private_notes !== false && script.reads.sharedOnly !== true && (await helpers.includePrivateNotes?.(extra, args.project_id, head.modelId)) === true;
+    if (args.private_notes === true && !includePrivateNotes) {
+      throw new ScriptToolRefusal("The preview read this model's internal notes, and you can't read them now. Run bim_run_script again with your current access.");
+    }
     const branchesAvailable = typeof session.branchesAvailable === "function" && session.branchesAvailable();
     const branchRef = branchesAvailable ? (session.branch?.() ?? null) : null;
     const liveBranches = branchesAvailable ? await listSessionBranches(session) : [];
@@ -1409,7 +1413,7 @@ function withDiscardReport(output: Extract<ScriptOutput, { kind: "edits" }>, hea
 }
 
 /** Runs against the model (or, with no model, an empty slice: part scripts read nothing). */
-async function runScriptFor(helpers: ScriptToolHelpers, extra: unknown, args: { project_id: string; model_id?: string; branch?: string; level?: string; zone?: string; selection?: string[]; selection_context?: AssistantSelectionContext; seedRevision?: number; baseRevision?: number }, script: ResolvedScript, values: RunValues, skip?: Skip): Promise<RunOnModel> {
+async function runScriptFor(helpers: ScriptToolHelpers, extra: unknown, args: { project_id: string; model_id?: string; branch?: string; level?: string; zone?: string; selection?: string[]; selection_context?: AssistantSelectionContext; seedRevision?: number; baseRevision?: number; private_notes?: boolean | undefined }, script: ResolvedScript, values: RunValues, skip?: Skip): Promise<RunOnModel> {
   const input = await stage("read the model", () => scriptInputFor(helpers, extra, args, script));
   const skipped = skip?.(input.slice);
   if (skipped) return { ...input, result: skipped };
@@ -3247,6 +3251,7 @@ interface RetriedApply {
   readonly branch?: string;
   readonly base_revision: number;
   readonly script?: ScriptArg | undefined;
+  readonly private_notes?: boolean | undefined;
 }
 
 export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptToolHelpers, options: ScriptToolOptions = {}): void {
@@ -3301,27 +3306,41 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
   async function savedByEarlierTry(args: RetriedApply, extra: unknown): Promise<ToolResult | null> {
     const saveKey = applySaveKey();
     if (saveKey === undefined) return null;
+    let found: { readonly model: ModelArgs; readonly result: ToolResult; readonly line: Pick<ApplyAccess, "modelId" | "branch" | "branchStart"> } | null;
     try {
       const model: ModelArgs = validateBranchModelArgs(args);
-      const found = await helpers.withModel(extra, withoutElements(model), async (session) => {
+      found = await helpers.withModel(extra, withoutElements(model), async (session) => {
         const earlier = await savedEarlier(session, saveKey, args.base_revision);
         return earlier && {
+          model,
           result: withLandedOn(earlier.result, { head: session.model(), branchRef: session.branch?.() ?? null }),
           line: { modelId: session.model().modelId, branch: session.branch?.()?.branchId ?? null, branchStart: earlier.branchStart },
         };
       });
-      if (!found) return null;
-      const access = { ...found.line, script: args.script !== undefined, privateNotes: await readsPrivateNotes(args, extra, found.line.modelId) };
-      pinApplyAccess(access);
-      return replayedResult(found.result, await canReplayLanding(helpers, extra, model, access));
     } catch (err) {
       console.warn("[mcp:bim_apply_output] looking for an earlier save of this apply failed", err);
       return null;
     }
+    if (!found) return null;
+    // It saved: from here it answers or is withheld, and never runs again.
+    try {
+      const access = { ...found.line, script: args.script !== undefined, privateNotes: await needsPrivateNotes(args, extra) };
+      pinApplyAccess(access);
+      const allowed = await canReplayLanding(helpers, extra, found.model, access);
+      return allowed === false ? refusedReplay("unknown") : replayedResult(found.result, allowed);
+    } catch (err) {
+      console.warn("[mcp:bim_apply_output] checking who may read an earlier save failed", err);
+      return refusedReplay("unknown");
+    }
   }
-  /** Whether a run of this apply would read private notes, as `scriptInputFor` decides it. A script that can't be read any more counts as one that asks for them. */
-  async function readsPrivateNotes(args: RetriedApply, extra: unknown, modelId: string): Promise<boolean> {
-    if (args.script === undefined || (await helpers.includePrivateNotes?.(extra, args.project_id, modelId)) !== true) return false;
+  /**
+   * Whether the saved apply read private notes. Its arguments say so (`private_notes`), and they are part of the key its
+   * save was found by, so they are the ones it saved with. Never the caller's access now, which can have changed since.
+   * An apply previewed before the arguments said it counts as one that did, unless its script reads shared notes only.
+   */
+  async function needsPrivateNotes(args: RetriedApply, extra: unknown): Promise<boolean> {
+    if (args.script === undefined || !helpers.includePrivateNotes) return false;
+    if (args.private_notes !== undefined) return args.private_notes;
     const resolved = await resolveScript(helpers, extra, await helpers.library(extra), args.script);
     return !(resolved.ok && resolved.script.reads.sharedOnly === true);
   }
@@ -4039,9 +4058,11 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         // What the approved call carries back, so a changed registration is named instead of a bare hash mismatch.
         // An edit also carries where its branch's numbers start: after a rebase the same script can make the same output on
         // the same number again, and that preview is new work, never a retry of the one saved before.
+        // Whether it read private notes too: the saved answer needs that access for as long as it can be read again.
         const lineArgs = {
           ...(run.linkedRevisions ? { linked_revisions: run.linkedRevisions } : {}),
           ...(got.output.kind === "edits" && run.branchStart ? { branch_start: run.branchStart } : {}),
+          ...(got.output.kind === "edits" && helpers.includePrivateNotes ? { private_notes: run.slice.includePrivateNotes === true } : {}),
         };
         // A branch name or a thread bookmark can change between preview and approval,
         // even when both models have the same revision. Pin both the kept preview
@@ -4383,6 +4404,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         branch_creation_id: z.string().uuid().optional(),
         linked_revisions: z.array(z.string().max(160)).max(MAX_SLICE_LINKED_SOURCES).optional(),
         branch_start: z.string().max(100).optional(),
+        private_notes: z.boolean().optional(),
         label: z.string().min(1).max(160),
         steps: z.number().int().min(0),
         changes: z.object({ creates: z.number().int().min(0), edits: z.number().int().min(0), deletes: z.number().int().min(0) }),
@@ -4446,7 +4468,8 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         const alreadyLanded = allowReplay ? landedPreviews.get(landingKey) : undefined;
         if (alreadyLanded) return await replayLanding(helpers, extra, normArgs, lib.callerId, alreadyLanded);
         const overflowAtStart = landedPreviews.analysisOverflow;
-        const target = { ...pinnedArgs, selection: bound.selection, baseRevision: args.base_revision, ...(!strictRevision ? { seedRevision: args.base_revision } : {}) };
+        // An action receipt already holds the whole allowed slice, private notes included, and says the preview is stale when it changes.
+        const target = { ...pinnedArgs, ...(args.action_receipt_id ? { private_notes: undefined } : {}), selection: bound.selection, baseRevision: args.base_revision, ...(!strictRevision ? { seedRevision: args.base_revision } : {}) };
         const run = await runScriptFor(helpers, extra, target, resolved.script, bound.values);
         ranOn = run;
         const offLine = applyLineProblem(normArgs, pin, run, resolved.script.kept, args.output_hash);

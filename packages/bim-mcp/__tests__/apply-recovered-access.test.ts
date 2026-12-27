@@ -46,15 +46,20 @@ describe("an apply recovered from the branch's history after a restart", () => {
       return text.trimStart().startsWith("{") ? JSON.parse(text) as Body : { message: text };
     };
     const apply = (args: Body) => call("bim_apply_output", args);
-    const save = async (target: Body, source: string) => {
-      const preview = await call("bim_run_script", { ...target, script: { source } });
-      expect(preview).toMatchObject({ status: "previewed" });
-      const { args } = preview.apply_with as { args: Body };
+    const preview = async (target: Body, source: string) => {
+      const made = await call("bim_run_script", { ...target, script: { source } });
+      expect(made).toMatchObject({ status: "previewed" });
+      return (made.apply_with as { args: Body }).args;
+    };
+    /** `older`: the arguments an earlier version gave, which didn't say whether the preview read private notes. */
+    const save = async (target: Body, source: string, older = false) => {
+      const { private_notes, ...rest } = await preview(target, source);
+      const args: Body = older ? rest : { ...rest, private_notes };
       const saved = await apply(args);
       expect(saved).toMatchObject({ status: "saved" });
       return { args, saved };
     };
-    return { apply, save };
+    return { apply, preview, save };
   }
 
   beforeAll(() => {
@@ -70,14 +75,14 @@ describe("an apply recovered from the branch's history after a restart", () => {
   });
 
   /** One edit saved on a branch, then a restart. */
-  async function savedThenRestarted(source = level("attic", 9000)) {
+  async function savedThenRestarted(source = level("attic", 9000), older = false) {
     const model_id = `recovered-${++nextModel}`;
     await models.seed(starterModel(model_id));
     const first = await start();
     const main = { model_id, branch: "main" };
     const { saved: made } = await first.save(main, script('branches.create(ctx, { name: "Study" });'));
     const branch = { model_id, branch: (made.branch as { id: string }).id };
-    const { args, saved } = await first.save(branch, source);
+    const { args, saved } = await first.save(branch, source, older);
     const restarted = await start();
     runs = 0;
     return { main, branch, args, saved, restarted };
@@ -138,6 +143,75 @@ describe("an apply recovered from the branch's history after a restart", () => {
     expect(await restarted.apply(args)).toMatchObject(recovered(saved));
     expect(runs).toBe(0);
   }, 120_000);
+
+  /** The same apply sent twice after a restart, with the notes closed before the first of them or after it. */
+  async function readAroundALoss(at: { args: Body; restarted: Awaited<ReturnType<typeof start>> }) {
+    allowed.privateNotes = false;
+    const lostBefore = await at.restarted.apply(at.args);
+    allowed.privateNotes = true;
+    const readable = await at.restarted.apply(at.args);
+    allowed.privateNotes = false;
+    const lostAfter = await at.restarted.apply(at.args);
+    return { lostBefore, readable, lostAfter };
+  }
+
+  it("withholds the answer whether private notes closed before the recovery or after it", async () => {
+    const at = await savedThenRestarted();
+    expect(at.args.private_notes).toBe(true);
+    const { lostBefore, readable, lostAfter } = await readAroundALoss(at);
+    await withheld(Promise.resolve(lostBefore));
+    await withheld(Promise.resolve(lostAfter));
+    expect([lostBefore.status, lostBefore.message]).toEqual([lostAfter.status, lostAfter.message]);
+    // It is in the history, so the answer that found it there doesn't say nothing changed.
+    expect(lostBefore).not.toHaveProperty("nothing_changed");
+    expect(readable).toMatchObject(recovered(at.saved));
+    expect(runs).toBe(0);
+  }, 120_000);
+
+  it("answers for a shared-only script whenever private notes close", async () => {
+    const at = await savedThenRestarted(level("attic", 9000, "levels: true, sharedOnly: true"));
+    expect(at.args.private_notes).toBe(false);
+    for (const answer of Object.values(await readAroundALoss(at))) expect(answer).toMatchObject(recovered(at.saved));
+    expect(runs).toBe(0);
+  }, 120_000);
+
+  it("answers someone who never had private notes, and keeps answering once they do", async () => {
+    allowed.privateNotes = false;
+    const at = await savedThenRestarted();
+    expect(at.args.private_notes).toBe(false);
+    for (const answer of Object.values(await readAroundALoss(at))) expect(answer).toMatchObject(recovered(at.saved));
+    expect(runs).toBe(0);
+  }, 120_000);
+
+  it("still finds a save whose arguments didn't say, and counts it as one that read private notes", async () => {
+    const at = await savedThenRestarted(undefined, true);
+    expect(at.args).not.toHaveProperty("private_notes");
+    const { lostBefore, readable, lostAfter } = await readAroundALoss(at);
+    await withheld(Promise.resolve(lostBefore));
+    await withheld(Promise.resolve(lostAfter));
+    expect(readable).toMatchObject(recovered(at.saved));
+
+    const shared = await savedThenRestarted(level("attic", 9000, "levels: true, sharedOnly: true"), true);
+    for (const answer of Object.values(await readAroundALoss(shared))) expect(answer).toMatchObject(recovered(shared.saved));
+    expect(runs).toBe(0);
+  }, 180_000);
+
+  it("saves once however the access changes between tries, and never saves on notes the caller can't read", async () => {
+    const at = await savedThenRestarted();
+    for (const open of [false, true, false, true]) {
+      allowed.privateNotes = open;
+      const again = await start();
+      await again.apply(at.args);
+    }
+    expect(runs).toBe(0);
+
+    allowed.privateNotes = true;
+    const session = await start();
+    const unsaved = await session.preview(at.branch, level("loft", 15_000));
+    expect(unsaved).toMatchObject({ private_notes: true, base_revision: at.saved.revision });
+    allowed.privateNotes = false;
+    expect(await session.apply(unsaved)).toMatchObject({ status: "refused", nothing_changed: true, message: expect.stringContaining("internal notes") });
+  }, 180_000);
 
   it("asks only for what the call read: no notes for a shared-only script, no script permission for an outside output", async () => {
     const shared = await savedThenRestarted(level("attic", 9000, "levels: true, sharedOnly: true"));
