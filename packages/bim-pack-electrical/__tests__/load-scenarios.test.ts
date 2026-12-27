@@ -101,6 +101,10 @@ describe("electrical.loads: declared simultaneous-load scenarios", () => {
   });
 
   it("refuses scenarios from a partial or area-only read; an ordinary read is unaffected", () => {
+    for (const missing of ["organization", "load_point"]) {
+      const scope = { holdsAll: (kind: string) => kind !== missing };
+      expect(loads(b.head, { panel: "H1", scenarios: [SUMMER] }, scope).refused).toContain(`missing: ${missing}`);
+    }
     const partial: PackReadScope = { holdsAll: (kind: string) => kind !== "part_type" };
     expect(loads(b.head, { panel: "H1", scenarios: [SUMMER] }, partial).refused).toMatch(/partial inventory.*|missing: part_type/);
     expect(loads(b.head, { panel: "H1" }, partial).refused).toBeUndefined();

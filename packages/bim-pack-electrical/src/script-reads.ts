@@ -361,9 +361,11 @@ function loadsRead(model: ModelState, input: unknown, scope?: PackReadScope) {
   const scenarios = asked ? loadScenarios(model, panelId, asked) : null;
   if (scenarios && "refused" in scenarios) return scenarios;
   const answer = panelLoads(model, panelId, parsed);
-  // A report that refuses as a whole (incomplete loads) still carries the rows, each resolved or not on its own.
-  if (!scenarios || !("nodeId" in answer)) return answer;
-  return { ...answer, scenarios: { ...scenarios, reviewedModel: { id: model.modelId, revision: model.revision } } };
+  if (!scenarios) return answer;
+  // A top-level refusal rejects ctx.read entirely. Keep a refused panel
+  // calculation separate from totals for individually evidenced circuits.
+  const panel = "refused" in answer && answer.refused ? { nodeId: panelId, panelRefusal: answer.refused } : answer;
+  return { ...panel, scenarios: { ...scenarios, reviewedModel: { id: model.modelId, revision: model.revision } } };
 }
 
 /** The panel's load report under the asked rules, with any notes and refusal it carries. */

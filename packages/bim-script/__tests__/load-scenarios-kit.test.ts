@@ -12,7 +12,7 @@ import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
 import { referenceBuilding } from "../../bim-kernel/__tests__/fixtures/electrical-building";
 import { defineScript, documents, electrical, runScript, searchReference, sliceModel, units, type LoadScenarioSpec, type LoadScenariosResult, type ScriptContext } from "../src";
 
-const ALL_KINDS = ["part", "part_type", "service_link", "service_catalog", "sheet"];
+const ALL_KINDS = ["part", "part_type", "service_link", "service_catalog", "organization", "load_point", "sheet"];
 
 function apply(m: ModelState, cmds: readonly Command[]): ModelState {
   return withUpgradePolicy(() => true, () => cmds.reduce((cur, c) => {
@@ -46,6 +46,20 @@ describe("electrical.loadScenarios and placeLoadScenarios (#2323)", () => {
     expect(result?.rows[0]?.simultaneousA).toBe(51.2);
     expect(result).toMatchObject({ largest: "Summer peak", panelId: "h1", purpose: "declared_assumptions" });
     expect(viaNumber?.rows).toEqual(result?.rows);
+  });
+
+  it("reads and places known scenarios even if a different panel circuit lacks a load", async () => {
+    const b = referenceBuilding();
+    b.place("rtu9", "mech3", { voltage: 460 }, "RTU-9");
+    b.ok({ type: "create_service_link", linkId: "c-rtu9", sourceId: "h1", positions: [25, 27, 29], members: [{ elementId: "rtu9" }] });
+    let result: LoadScenariosResult | undefined;
+    const out = await preview(b.head, (ctx) => {
+      result = electrical.loadScenarios(ctx, "H1", [SUMMER, { ...KITCHEN, circuits: ["c-rtu9"] }]);
+      const sheet = documents.sheet(ctx, { number: "E-701", name: "Summer" });
+      electrical.placeLoadScenarios(ctx, sheet, "H1", [SUMMER], { x: units.mm(20), y: units.mm(30) });
+    });
+    expect(result?.rows.map(row => row.simultaneousVa)).toEqual([42_540, null]);
+    expect(out.kind).toBe("edits");
   });
 
   it("refuses a partial read, a misspelled key and an unknown panel in words", async () => {

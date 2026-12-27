@@ -547,8 +547,8 @@ export const electrical = {
    * line current at the panel's voltage; then which is largest. A circuit that
    * is missing, listed twice, ambiguous by name or serving something with no
    * load to count leaves its scenario unresolved (null totals, with the
-   * reasons). Read only. Needs every part, part_type, service_link and
-   * service_catalog record in the script's reads. Totals of declared
+   * reasons). Read only. Needs every part, part_type, service_link,
+   * service_catalog, organization and load_point record in the script's reads. Totals of declared
    * assumptions, not a code demand calculation: no rating is chosen and no
    * on-site source is subtracted.
    */

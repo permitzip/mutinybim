@@ -24,7 +24,7 @@ import { distributionOf } from "./connections/systems";
 export const LOAD_SCENARIO_LIMITS = { scenarios: 6, circuits: 84 } as const;
 
 /** Records a scenario total needs whole: a partial inventory would give a wrong sum. */
-export const LOAD_SCENARIO_KINDS = ["part", "part_type", "service_link", "service_catalog"] as const;
+export const LOAD_SCENARIO_KINDS = ["part", "part_type", "service_link", "service_catalog", "organization", "load_point"] as const;
 
 export const loadScenarioSchema = z
   .object({
@@ -143,8 +143,9 @@ export function loadScenarios(model: ModelState, panelId: string, scenarios: rea
         continue;
       }
       const why: string[] = [];
-      if (link.inventory.unloaded > 0) why.push(`${link.name} serves ${link.inventory.unloaded} item(s) with no load to count.`);
-      if (link.incomplete) why.push(`${link.name} lacks load evidence for a member or a downstream feeder.`);
+      // Inventory.unloaded also counts documented zeros (e.g. a passive track).
+      // Only the engine's evidence check distinguishes them from missing loads.
+      if (link.incomplete) why.push(`${link.name} has no load to count for a member or a downstream feeder with missing evidence.`);
       if (link.refusals.length > 0) why.push(`${link.name} has members this panel can't serve.`);
       if (!Number.isFinite(link.inventory.va) || link.inventory.va < 0) why.push(`${link.name} has an unreadable connected load.`);
       unresolved.push(...why);
