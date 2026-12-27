@@ -44,6 +44,8 @@ import { EXCLUDE_PLAYABLE_PARTS } from "./showcase-playable-parts";
 import { EXCLUDE_CHASE_GAME } from "./showcase-chase-game";
 import { EXCLUDE_FINDING_GAME } from "./showcase-finding-game";
 import { EXCLUDE_WALK_GAME } from "./showcase-walk-game";
+import { DOOR_HARDWARE_GROUP } from "./showcase-door-hardware";
+import { HOLLOW_METAL_GROUP, HOLLOW_METAL_HOLE_GROUP } from "./showcase-hollow-metal";
 import { POWERED_ROOM_GROUP } from "./showcase-powered-room";
 import { PLUG_CHECK_GROUP } from "./showcase-plug-check";
 import { CEILING_CLEARANCE_GROUP } from "./showcase-ceiling-clearance";
@@ -68,6 +70,7 @@ import { SHOWCASE_STEEL_GROUP } from "./showcase-steel-connectivity";
 import { EXCLUDE_SECONDARY_GIRDER } from "./showcase-secondary-girder";
 import { EXCLUDE_GENERIC_IMPORT_STUDY } from "./showcase-generic-import-category";
 import { PLAN_READ_GROUP } from "./showcase-plan-read";
+import { DOOR_CLEARANCE_GROUP } from "./showcase-door-clearance";
 
 export const WALL_DEVICE_TRIAL_GROUP = "group-g058-trial";
 
@@ -97,6 +100,7 @@ export const EXCLUDE_SHOWCASE_STUDIES = {
     PLUG_CHECK_GROUP,
     ...EXCLUDE_PAD_STUDIES.map((filter) => filter.value),
     STEM_WALLS_GROUP,
+    DOOR_CLEARANCE_GROUP,
     EXCLUDE_RISER_DATUM.value,
     EXCLUDE_FOOTING_BODIES.value,
     ...EXCLUDE_FRAMING_STUDIES.value,
@@ -114,12 +118,15 @@ export const EXCLUDE_SHOWCASE_STUDIES = {
     EXCLUDE_CHASE_GAME.value,
     EXCLUDE_FINDING_GAME.value,
     EXCLUDE_DRIVABLE_PARTS.value,
+    DOOR_HARDWARE_GROUP,
     BIG_MOVERS_GROUP,
     MOVES_GROUP,
     YARD_GROUP,
     CARRY_GROUP,
     DIGGER_GROUP,
     SERVICE_GROUP,
+    HOLLOW_METAL_GROUP,
+    HOLLOW_METAL_HOLE_GROUP,
   ],
 } as const;
 

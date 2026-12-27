@@ -59,6 +59,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "wood-trusses", title: "Prefabricated wood trusses from their shop drawings",
     builds: "Enters two synthetic truss shop drawings: a 28 ft fink as a named configuration and a two-ply flat girder point by point. Members are cut where they meet on every ply, connector plates sit on both faces, and the supplier's reactions, uplift and loads are stored with their source. Places nine fink trusses at 24 in. on two walls, changes one web with setWoodTrussData so all nine follow, and lists both marks in the Wood Truss Schedule.",
     topics: ["wood truss", "roof truss", "floor truss", "prefabricated truss", "metal plate connected", "truss shop drawing", "connector plate", "gusset plate", "girder truss", "fink", "howe", "king post", "scissor truss", "attic truss", "mono truss", "parallel chord", "heel height", "bearing reaction", "uplift", "building.woodTruss", "building.placeWoodTrusses", "building.woodTrussData", "building.setWoodTrussData", "wood_truss_schedule", "struct.wood_truss"] },
+  { name: "hollow-metal-opening", title: "A hollow metal door frame, from door hand to bend lines and cut list",
+    builds: "Works out a synthetic pressed-steel door frame from a wall thickness, a hand, a face and a steel thickness, places it with its swinging door and again drawn apart, then changes the wall from 124 to 190 mm once so both follow. Cuts the wall to suit, lays every piece of steel out flat with its holes and bend lines, lists them in a cut list, and reports the profile, throat, blank and every prep. Sizes are typical, to check with the shop.",
+    topics: ["hollow metal", "G-460", "door hand", "bend lines", "pressed steel frame", "steel door frame", "door frame", "door shop drawing", "frame shop drawing", "throat", "jamb depth", "rabbet", "flat blank", "flat pattern", "bend allowance", "k-factor", "cut list", "hinge prep", "strike prep", "hardware prep", "sheet metal", "building.hollowMetalFrame", "building.wallOpening", "equipment.place", "documents.schedule"] },
   { name: "stem-wall", title: "Concrete stem walls on continuous footings",
     builds: "Draws four synthetic continuous footings in a rectangle and stands a concrete stem wall on each with building.stemWallRun: base at the footing top, narrower than the footing, joined at shared corners so corner concrete is counted once. One wall is then fixed with setWallSupport and its status read with wallSupport. The script enters no f'c and no reinforcement.",
     topics: ["stem wall", "structural wall", "concrete wall", "continuous footing", "wall footing", "footing top", "perimeter", "building.stemWall", "building.stemWallRun", "building.structuralWall", "building.setWallSupport", "building.wallSupport", "struct.stem_wall", "struct.wall", "IfcWall"] },
@@ -121,6 +124,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["rectangular transition", "duct transition", "reducer", "taper", "offset transition", "flat faces", "flat sides", "creased faces", "twisted faces", "sheet metal", "rectangle to rectangle", "PartBuilder.transition", "PartBuilder.loft", "loft", "G-909"] },
   { name: "check-door-travel", title: "Check the Showcase hinge door", fixture: "showcase",
     builds: "Reports the first contact bracket for HD-1 from its saved angle to the end of its swing.", topics: ["hinge", "travel", "first contact"] },
+  { name: "work-door-hardware", title: "Work the door hardware with the inside lever, outside lever, thumbturn and key", fixture: "showcase",
+    builds: "Works each control on DOOR-1 on G-455, latched and bolted, and reports how far its latch and bolt drew and how far the leaf opened. It uses the door by the walk's own rules, reads the values its formulas give, and changes nothing.",
+    topics: ["door hardware", "door lever", "inside lever", "outside lever", "mortise lock", "deadbolt", "latch", "lever", "thumbturn", "key", "closer", "interaction", "moves", "part formula", "use.play", "G-455"] },
   { name: "rtu-drawings", title: "Generate Building Automation drawings", fixture: "showcase",
     builds: "Create five coordinated RTU-1 sheets with a controls schematic, sequence, alarms, commissioning, BACnet objects, trends and state points.",
     topics: ["automation.drawings", "RTU", "controls flow diagram", "BAS", "Building Automation", "HVAC controls", "BA-101", "sheet generator"] },
@@ -227,7 +233,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Vents an island sink with an air admittance valve (AAV) joined to its trap arm: a vent riser branches off the top of the sanitary trap arm and ends on the valve's vent inlet, so the valve is connected and vent sizing reads the fixture units it vents. A second, 1½ in. valve sits straight above the open top of a 2 in. lavatory drain riser: one routes.along from the riser's open end to the valve's inlet, with no height or points, rises straight up through a reducer. A third sits over a riser whose top is an elbow into its trap arm: routes.branch face top on the riser makes that elbow a sanitary tee and rises straight into the valve.",
     topics: ["air admittance valve", "AAV", "trap arm", "vent riser", "riser top", "riser top elbow", "elbow to tee", "sanitary tee", "open top", "lavatory riser", "straight up", "vertically aligned", "reducer", "VPC 918", "give the run a height", "has to be below it", "vent", "island sink", "vent takeoff", "branch off sanitary", "vent_in", "open vent connector", "open vent_in connector", "vent off sanitary pipe", "connect AAV", "NO SOURCE CONNECTED", "branch it on that system", "IPC 918", "studor"] },
   { name: "door-clearance-mep", title: "Door clearance for beams, pipes and fixtures",
-    builds: "Draws an exterior entry door with a low beam across one landing, a 2 in. drain stack 12 in. in front of it, a pipe above the door head, a sink beside the door and the door's own frame and levers as a mounted part, then runs the door clearance check (architecture.door_clearance: the leaf swing and a 36 in. IRC R311.3 / 44 in. IBC 1010.1.5 landing on each side) with checks.clashes types and onlyRules, a ruleParams IBC re-check, and linked IFC doors when a link is attached.",
+    builds: "Draws an exterior entry door with a low beam across one landing, a 2 in. drain stack 12 in. in front of it, a pipe above the door head, a sink beside the door, the door's own frame and levers as a mounted part and a reinforced footing under it, then runs the door clearance check (architecture.door_clearance: the leaf swing and a 36 in. IRC R311.3 / 44 in. IBC 1010.1.5 landing on each side) with checks.clashes types and onlyRules, a ruleParams IBC re-check, and linked IFC doors when a link is attached.",
     topics: ["door clearance", "beam across door", "girt blocking door", "low beam", "door landing beam", "door", "doorway", "landing", "clear floor", "door swing", "leaf swing", "blocked door", "in front of a door", "egress", "exterior door", "entry door", "IRC R311.3", "IBC 1010.1.5", "VRC", "VCC", "linked door", "IFC door", "linkedOpenings", "pipe in front of door", "drain stack", "washer box", "P-trap", "standpipe", "door hardware", "door frame", "lever", "panic bar", "opening_accessory", "MEP", "checks.clashes", "door_clearance", "onlyRules", "ruleParams", "checks.rules"] },
   { name: "riser-trap-arm", title: "Riser trap arm",
     builds: "Routes a wall lavatory's 1¼ in. trap arm as a side branch off a vertical 2 in. riser with no height: the arm takes the waste connector's height and falls 1/4 in. per ft back to the riser, where the sanitary tee lands below the waste by that fall.",
@@ -442,6 +448,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "site-vehicles", title: "Scissor lift, pickup and pallet jack to drive, and a dock leveler", builds: "A scissor lift whose driver rides the platform up with their hands on its controls and steps off onto a mezzanine, buttons that call it, a crew-cab pickup truck with a seat, a steering wheel, front wheels that steer and a tailgate, a hand pallet jack that is walked with, pumped up by its handle and lifts a loaded pallet, and a loading dock whose leveler rises, folds its lip out and settles on a truck. All of it stops short of people. Press W in 3D, walk up to the lift or the pickup and press E.", topics: ["vehicle", "drive", "pickup truck", "car", "steering wheel", "tailgate", "pallet jack", "hand truck", "pallet", "pump", "scissor lift", "aerial lift", "platform", "mezzanine", "dock leveler", "loading dock", "call button", "signal", "wheels", "steering", "hydraulic ram", "grips", "hands", "game", "walk", "play", "interactive parts", "joints", "closures", "loft", "pattern"] },
   { name: "work-big-machines", title: "Read how far four big machines go in the Showcase", fixture: "showcase", builds: "On Showcase sheet G-454, reads both ends of every control on a hangar door, a counterweight bridge, a gantry crane and a luffing jib crane, and works out where each end puts the machine. Then opens and shuts the door, raises and lowers the bridge and pulls the gantry crane's levers, as a person walking would. Changes nothing.", topics: ["machine", "hangar door", "bascule bridge", "drawbridge", "counterweight", "gantry crane", "stationary controls", "jib crane", "crane", "hoist", "winch", "rope", "sheave", "reach", "luffing", "slew", "lever", "interactive parts", "game", "walk", "use.play", "G-454"] },
   { name: "after-hours-walk", title: "Look of a place: time of day, dark, fog, lamps, flashlight", builds: "One room with four lamps and two walks: an afternoon, and after hours with nearly no daylight, fog, warm dim lamps that dip now and then, and a flashlight the walker switches with 1. Each setting is a number to change.", topics: ["walk", "mood", "look", "darkness", "fog", "time of day", "lamp color", "exposure", "flicker", "flashlight", "atmosphere", "night", "game", "lighting"] },
+  { name: "check-joint-path", title: "Move two arm joints together", fixture: "showcase", builds: "On Showcase sheet G-451, the boom and stick on ARM-A turn in opposite directions. Reports a proven collision with PEG-A and any gaps in model coverage. Changes nothing.", topics: ["joint path", "boom", "stick", "articulated arm", "self collision", "checks.move", "G-451"] },
   { name: "check-showcase-moves", title: "Check a forklift, a door and a truck in the Showcase", fixture: "showcase", builds: "On Showcase sheet G-451, a forklift drives ahead under a rail, a door swings into a column and a truck turns left beside pallets. Reports a confirmed contact and how far each move is proven clear. Earlier obstacles may be unresolved. Changes nothing.", topics: ["forklift", "door swing", "tail swing", "clearance", "travel", "blocked", "what does it hit", "will it get there", "checks.move", "G-451"] },
   { name: "yard-race", title: "Race forklifts and dumpers round a yard in the Showcase", fixture: "showcase", builds: "On Showcase sheet G-452, a forklift with its forks up drives at a low beam and a dumper at a barrier. Reports what each one meets and how far it had moved, then plays the three-lap race through on foot. Changes nothing.", topics: ["forklift", "dumper", "site dumper", "race", "racing", "laps", "gates", "game", "multiplayer", "clearance", "headroom", "low beam", "will it fit under", "checks.move", "games.simulate", "G-452"] },
   { name: "forklift-and-pallets", title: "Forklift that carries loads, with pallets, on any level", builds: "A forklift whose forks lift and carry loads while people walk, and up to nine pallets of cartons for it, on the level you name and facing the way you say. Drive in under a pallet, hold R to lift it, take it anywhere and stack it. Says so if there is no floor there.", topics: ["forklift", "forks", "pallet", "load", "carry", "lift", "pick up", "stack", "drive", "vehicle", "walk", "play", "game", "warehouse", "store room", "cartons", "interactive parts", "place on a level"] },
@@ -624,7 +631,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "print-proof",
     title: "Proof a printed sheet against the model",
-    builds: "Print Proof locates two overlapping room labels and a sheet note printed across the left border (note_overhang).",
+    builds: "Print Proof locates two overlapping room labels, and a sheet note and a keynote list that print across the border (note_overhang).",
     topics: ["sheets", "print proof", "labels", "collisions", "checks", "review"],
   },
   {
@@ -869,6 +876,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Funding scope and procurement-only evidence",
     builds: "Reviews a synthetic procurement-only estimate row beside an unmatched row and the exact approved budget. Reports declared estimate subtotals without allocating approved amounts or editing the model.",
     topics: ["funding", "eligibility", "quantity", "procurement", "report", "cost"],
+  },
+  {
+    name: "layer-takeoff",
+    title: "Material quantities by layer",
+    builds: "Draws four 6 × 4 m walls with a four-layer cedar assembly and one door, then reports the area and volume of each layer. A fifth wall 60 mm too thick for its layers keeps its areas and loses its volumes, and one with no layers is listed as not measured.",
+    topics: ["layer takeoff", "material layers", "quantity takeoff", "insulation area", "layer set", "thickness mismatch", "cost.layerTakeoff"],
   },
   {
     name: "repeating-assembly",
@@ -1347,6 +1360,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Inspect the shared coffee table on Showcase A-101 or attach a replacement GLB while retaining its fallback geometry and plan symbol.",
     fixture: "showcase",
     topics: ["coffee table", "draco", "glb", "visual asset", "rendering", "furniture", "showcase"],
+  },
+  {
+    name: "campus-ifc",
+    title: "IFC of chosen slabs and run segments",
+    builds: "Checks the two Showcase G-926 samples, one slab and one run segment per campus building. Set write_files to export each as its own IFC file holding only those pieces, their storey and the site.",
+    fixture: "showcase",
+    topics: ["campus", "selected IFC", "scoped IFC", "ifc subset", "export chosen elements", "data hall", "slab", "run segment", "cable tray", "documents.exportModel", "G-926"],
   },
   {
     name: "finish-schedule-join",
@@ -1997,10 +2017,23 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["layout points", "point file", "total station", "robotic total station", "layout tool", "stakeout", "set out", "field layout", "northing easting", "site coordinates", "state plane", "grid intersections", "sleeves", "csv", "layout-points-csv", "survey basis", "documents.layoutPoints", "G-945"],
   },
   {
+    name: "similar-spaces",
+    title: "Rooms like this one",
+    fixture: "showcase",
+    builds: "Ranks the model's other rooms by how like office 219A they are on use, area, aspect, ceiling height, exterior wall length and doors, with weights the script chooses (G-965 on Showcase). Each match lists every property's closeness, names a property a room can't give as missing with the reason, and lists the wall types, part types and open questions it has that 219A hasn't.",
+    topics: ["similar rooms", "similar spaces", "rooms like this one", "find similar rooms", "precedent", "compare rooms", "room comparison", "same use", "like this room", "reuse what worked", "building.similarSpaces", "G-965"],
+  },
+  {
     name: "export-ifc",
     title: "Export the model as IFC 4.3",
     builds: "Write the saved model as one IFC 4.3 file, with what it holds and each kind of record it left out, and why, in metadata.skipped.",
     topics: ["ifc", "export ifc", "ifc 4.3", "ifc4x3", "openbim", "revit", "navisworks", "coordination", "skipped", "left out", "download"],
+  },
+  {
+    name: "fixture-symbols",
+    title: "Plumbing fixtures and lockers on a staff room plan",
+    builds: "Recognise a double sink, lavatory, WC, shower and floor drain from calibrated vectors. Connect five fixtures to a sanitary branch and report six lockers separately.",
+    topics: ["plumbing", "fixtures", "sink", "lockers", "furniture", "symbols", "pdf", "plan read", "ifc", "shower", "floor drain"],
   },
   {
     name: "ifc-connector-flow-units",
@@ -2061,6 +2094,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Check for coincident elements and duplicate pipes",
     builds: "Review overlapping slabs, two diffusers and parallel pipes. The clear option separates the placements.",
     topics: ["duplicate footprint", "coincident elements", "slab overlap", "duplicate pipe", "double counting", "nearby family", "duplicate review", "same category"],
+  },
+  {
+    name: "delete-open-ends",
+    title: "Remove a pipe extension and settle the end it opens",
+    builds: "Draws a cold-water main with an extension, removes the extension, and caps, leaves or refuses to open the main's end (routes.deleteRun openEnds). Reports the main's open ends.",
+    topics: ["open end", "delete run", "remove branch", "cap end", "leave open", "refuse delete", "openEnds", "teardown"],
   },
   {
     name: "passage-widths",
@@ -2329,6 +2368,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Walls whose top stops short of the slab or roof over them",
     builds: "Ties three partitions to Level 2, 10 in. under it: reports the 2 in. slot under an 8 in. slab and the 10 in. slot under a flat roof, leaves the wall under a double tee alone, then attaches both tops to the structure above.",
     topics: ["wall stops short of slab", "gap between wall top and ceiling slab", "walls don't meet the floor above", "wall top", "wall head gap", "structure above", "slab underside", "flat roof", "double tee", "junctions", "wall-top-structure-gap"],
+  },
+  {
+    name: "gutter-coverage",
+    title: "Check gutter coverage along one roof eave",
+    builds: "Measures a 287 mm gap between two saved gutter pieces on Showcase A-106. Checks again with the break excluded. Makes no edits.",
+    fixture: "showcase",
+    topics: ["gutter coverage", "gutter gap", "roof eave", "roof drainage", "uncovered edge", "exclusions"],
   },
   {
     name: "ifc-kept",

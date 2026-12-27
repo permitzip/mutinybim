@@ -466,13 +466,14 @@ function textsOf(schema: unknown, at: string, out: Map<string, string>, seen: re
 const PART_TEXTS = {
   "datumFrames[]": "name",
   "geometry[]": "material",
-  "interactions[]": "body how{} (anything) id mover name signal trigger",
+  // moves contains local interaction IDs. Guests need them to work linked controls.
+  "interactions[]": "body how{} (anything) id mover moves[] name signal trigger",
   "interactions[].grip": "kind",
   "interactions[].level": "unit",
   "interactions[].states[]": "action name values{}",
   "interactions[].turns": "off",
   "materials[]": "category color id name planCutFill",
-  ...Object.fromEntries(["color", "relief", "roughness", "glow"].flatMap((layer) => ["marks[]", "marks[].marks[]"].flatMap((marks) => {
+  ...Object.fromEntries(["color", "relief", "roughness", "glow", "normal", "shine"].flatMap((layer) => ["marks[]", "marks[].marks[]"].flatMap((marks) => {
     const at = `materials[].textures.paint.${layer}.${marks}`;
     return [[at, "colors[] fill stroke text"], [`${at}.fill`, "from to"], [`${at}.picture`, "contentHash fileId"]];
   }))),
@@ -506,6 +507,15 @@ const PART_TEXTS = {
   "model.types[]": "name values{}",
   "visualAsset": "digest uri",
 };
+
+test("a guest's lever moves the closer and swing of that same door", () => {
+  const door = copy.model.elements["showcase-hardware-door-type"];
+  if (door?.kind !== "part_type") throw new Error("The guest is missing the working door type");
+  const controls = door.definition.interactions ?? [];
+  const targets = controls.find((i) => i.id === "inside_lever")?.moves;
+  expect(targets).toEqual(["closer", "swing"]);
+  expect(controls.map((i) => i.id)).toEqual(expect.arrayContaining(["closer", "swing"]));
+});
 
 test("a guest keeps a skin's body and material references without its private feature name", () => {
   const truck = model.elements["showcase-drive-truck"];
@@ -563,7 +573,7 @@ test("the project's words about its own site, groups, levels and pictures stay b
   expect(own("painted-type")).toMatchObject({ definition: { materials: [{ id: "part.seat", name: "Material", color: "#223344", textures: PAINT_FOR_GUESTS }] } });
   expect(own("unplaced-type")).toBeUndefined();
   // Two on the first finish, three on each of the others, and what the newt's file brings: a guest can't fetch that yet.
-  expect(copy.leftOut.pictures).toBe(9);
+  expect(copy.leftOut.pictures).toBe(12);
   expect(JSON.stringify(copy.model)).not.toMatch(/pictures\.example|tiles\.example|\/api\/files|file-of-the-project|sha384:a{96}|Behind the bar|Vinyl/);
 });
 

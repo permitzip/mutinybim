@@ -257,8 +257,17 @@ export function suggestConduitRoutes(ctx: ScriptContext, spec: ConduitRouteSugge
   const maxBends = whole(spec.maxBends, 4, 0, 8, "maxBends"), maxRoutes = whole(spec.maxRoutes, 6, 1, 12, "maxRoutes");
   // A linked model that was read gives a box round each of its elements. One that wasn't read could be anywhere.
   const linked = ctx.model.linkedElements().filter((el) => !NOT_SOLID_LINKED.has(el.kind.toLowerCase()));
-  const loaded = new Set(linked.flatMap((el) => [el.linkedModelId, ...(el.linkedPlacementId ? [el.linkedPlacementId] : [])]));
-  const unreadLinks = ctx.model.linkedModels().filter((l) => !loaded.has(l.id)).map((l) => l.name);
+  // One IFC can be placed more than once. Geometry at one transform says
+  // nothing about another placement, even if their element IDs are identical.
+  const loaded = new Map<string, Set<string>>();
+  for (const { linkedModelId, linkedPlacementId } of linked) {
+    let placements = loaded.get(linkedModelId);
+    if (!placements) loaded.set(linkedModelId, placements = new Set<string>());
+    placements.add(linkedPlacementId ?? linkedModelId);
+  }
+  const unreadLinks = ctx.model.linkedModels()
+    .filter((l) => l.source !== "host" || !l.elementCount || !loaded.get(l.id)?.has(l.linkedPlacementId ?? l.id))
+    .map((l) => l.linkedPlacementId ? `${l.name} (${l.linkedPlacementId})` : l.name);
 
   return onCompleteWorking(ctx, "routes.suggestConduit", (model) => {
     const units = unitSystemOf(model);
