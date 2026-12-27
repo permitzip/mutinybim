@@ -100,7 +100,8 @@ function roundBottom(p: Convex): number {
 }
 /** A regular INSCRIBED ring from the analytic drawing is not an outer bound. Move its vertices
  * to the circumscribed ring in the same plane (any circle at this radius is then contained). */
-function outerCylinder(p: Convex): Convex {
+/** Its corners moved out until its flats touch the true round. */
+export function outerCylinder(p: Convex): Convex {
   const n = p.points.length/2;
   const points: P3[] = [];
   for (let k=0; k<2; k++) {

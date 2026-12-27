@@ -1,7 +1,7 @@
 import {
-  applyMat4, canonicalJson, CARRY_TRIGGER, clearanceFaceElevation, DEFAULT_WALKER_BODY, elementBodyBox, INTERACTION_REACH_MM, interactionStateIndex, isPartModel3, lengthText, levelValue, paramValue, partClearances, partFloorMm,
+  applyMat4, canonicalJson, CARRY_TRIGGER, clearanceFaceElevation, DEFAULT_WALKER_BODY, elementBodyBox, GROUND_BODY, INTERACTION_REACH_MM, interactionStateIndex, isPartModel3, lengthText, levelValue, paramValue, partClearances, partFloorMm,
   partInteractions, reachesPlanBox, resolveDim, resolvePartModel, rideOn, unitSystemOf, usablesOf,
-  type ModelState, type ParamValue, type PartInstance, type PartInteraction, type PartTypeDefinition, type UnitSystem,
+  type ModelState, type ParamValue, type PartInstance, type PartInteraction, type PartTypeDefinition, type RideOf, type UnitSystem,
 } from "@permitzip/bim-kernel";
 import { aabbOfPoints, aabbOverlap, boxConvex, closestVector, elementName, growAabb, loftConvex, p3, type Aabb, type Convex, type P3 } from "@permitzip/bim-lint";
 import { namesNoBody } from "./bodiless-record";
@@ -9,7 +9,7 @@ import { depthOf, goesDeeper, goesIn, INSIDE_MM } from "./goes-deeper";
 import type { MoveLink } from "./linked-bounds";
 import { moveHeldPieces } from "./move-held-part";
 import { moved, placeOf } from "./move-load";
-import { byCodePoint, openScene } from "./moves";
+import { byCodePoint, openScene, outerCylinder } from "./moves";
 import { slideContactInterval } from "./slide-contact";
 import { sweepTurn } from "./turn-contact";
 
@@ -85,10 +85,18 @@ export interface UseCheck { check(move: Omit<UseMove, "kind">): UseMoveAnswer }
 interface Going {
   readonly solid: Convex;
   readonly exact: boolean;
+  /** The joint that carries it. */
+  readonly joint?: string;
   readonly by: { readonly kind: "turn"; readonly pivot: P3; readonly axis: P3; readonly deg: number } | { readonly kind: "slide"; readonly along: P3; readonly mm: number };
 }
 type Turn = Extract<Going["by"], { kind: "turn" }>;
-interface Plan { readonly id: string; readonly name: string; readonly needs: string; readonly pieces: readonly Going[]; readonly rides: (id: string) => boolean }
+/** One solid of something in the model, and the joint of the part that takes it along: null when it stays where it is. */
+interface Loose { readonly solid: Convex; readonly box: Aabb; readonly exact: boolean; readonly goes: string | null }
+interface Plan {
+  readonly id: string; readonly name: string; readonly needs: string; readonly pieces: readonly Going[];
+  /** What a thing put on the part does as it moves, solid by solid. Null for anything that isn't put on it. */
+  readonly riding: (thing: Standing) => readonly Loose[] | "unread" | null;
+}
 interface Reach { readonly piece: Going; readonly box: Aabb; readonly along: P3; readonly needsMm: number }
 
 /** One thing in the model, as far as it could be read. */
@@ -211,7 +219,7 @@ function planUse(model: ModelState, part: PartInstance, def: PartTypeDefinition,
   }
 
   const place = placeOf(model, part), held = moveHeldPieces(model, { ...part, values: { ...part.values, ...from } }, def, new Set(going.keys()));
-  const solids = held ? held.map(({ body, solid, round }) => ({ body, solid, exact: !round }))
+  const solids = held ? held.map(({ body, solid, round }) => ({ body, solid: round ? outerCylinder(solid) : solid, exact: !round }))
     // A piece with a shape of its own: the box round it can only rule things out.
     : [...going.values()].flatMap(({ body }) => body.program.steps.map(({ id }) => {
       const box = start.featureBounds.find((b) => b.id === id);
@@ -223,9 +231,54 @@ function planUse(model: ModelState, part: PartInstance, def: PartTypeDefinition,
     if (!joint?.axis || by === undefined) throw new Error("a joint's axis couldn't be read");
     const { at, along } = joint.axis, pivot = p3(...applyMat4(place, at));
     const axis = unit(less(p3(...applyMat4(place, [at[0] + along[0], at[1] + along[1], at[2] + along[2]])), pivot));
-    return { solid, exact, by: joint.kind === "revolute" ? { kind: "turn", pivot, axis, deg: by } : { kind: "slide", along: times(axis, Math.sign(by)), mm: Math.abs(by) } };
+    return { solid, exact, joint: joint.id, by: joint.kind === "revolute" ? { kind: "turn", pivot, axis, deg: by } : { kind: "slide", along: times(axis, Math.sign(by)), mm: Math.abs(by) } };
   });
-  return { id: use.id, name: use.name, needs: `to ${action}`, pieces, rides: (id) => rideOn(model.elements, part.id, id) !== null };
+  return { id: use.id, name: use.name, needs: `to ${action}`, pieces, riding: ridingOn(model, part, def, (body) => carrierOf(body)?.id ?? null) };
+}
+
+/**
+ * Follows a walk's rule for what is put on a part (`ride.ts`): each of its bodies goes with the piece it names, stays
+ * where it says so, and otherwise goes with the piece it is nearest.
+ */
+function ridingOn(model: ModelState, part: PartInstance, def: PartTypeDefinition, jointOf: (body: string) => string | null): Plan["riding"] {
+  let read: readonly { readonly id: string; readonly boxes: readonly Convex[] }[] | undefined;
+  // As saved, which is where what is put on it was placed.
+  const bodies = () => (read ??= (() => {
+    const { model: mechanism } = def, place = placeOf(model, part);
+    if (!mechanism || !isPartModel3(mechanism)) return [];
+    const pose = resolvePartModel(mechanism, (d) => resolveDim(def, part.values, d), { detail: "fine" });
+    const boxOf = new Map(pose.featureBounds.map((b) => [b.id, moved(boxConvex({ min: p3(...b.min), max: p3(...b.max) }), place)]));
+    return (pose.bodies ?? []).map(({ id, program }) => ({ id, boxes: program.steps.flatMap((step) => boxOf.get(step.id) ?? []) }));
+  })());
+  const goesWith = (ride: RideOf, { min, max }: Aabb): string | null => {
+    if (ride === "stays") return null;
+    if (ride && bodies().some((b) => b.id === ride.piece)) return jointOf(ride.piece);
+    const middle: Convex = { points: [p3((min.x + max.x) / 2, (min.y + max.y) / 2, (min.z + max.z) / 2)], normals: [], edges: [] };
+    let nearest = Infinity, on: string | null = null;
+    for (const { id, boxes } of bodies()) for (const box of boxes) {
+      const away = size(closestVector(box, middle));
+      if (away < nearest) { nearest = away; on = id; }
+    }
+    return on === null ? null : jointOf(on);
+  };
+  return ({ id, grade, solids }) => {
+    const ride = rideOn(model.elements, part.id, id), thing = model.elements[id];
+    if (!ride || thing?.kind !== "part") return null;
+    const type = model.elements[thing.typeId], its = type?.kind === "part_type" ? type.definition : undefined;
+    const held = its?.model ? moveHeldPieces(model, thing, its) : null;
+    if (held) {
+      return held.map(({ solid: drawn, round, body, feature }) => {
+        const solid = round ? outerCylinder(drawn) : drawn, box = aabbOfPoints(solid.points);
+        return { solid, box, exact: !round, goes: goesWith(ride.of(body, feature), box) };
+      });
+    }
+    // Its solids can't be told apart by body, so they have to all do the same.
+    const owner = new Map(its?.model && isPartModel3(its.model) ? its.model.bodies.flatMap((b) => b.features.map((f) => [f, b.id] as const)) : []);
+    const features = its?.model?.features.map((f) => ride.of(owner.get(f.id) ?? GROUND_BODY, f.id)) ?? [];
+    const [first = null, ...others] = features.length > 0 ? features : [ride.of(GROUND_BODY)];
+    if (others.some((o) => canonicalJson(o) !== canonicalJson(first)) || solids.length === 0) return "unread";
+    return solids.map(({ solid, box }) => ({ solid, box, exact: grade === "exact", goes: goesWith(first, box) }));
+  };
 }
 
 /** A clear space, as a sheet the size of its face pushed out through it. */
@@ -242,7 +295,7 @@ function planClearance(model: ModelState, part: PartInstance, id: string): Plan 
   const ring = (k: number) => ([[0, 0], [1, 0], [1, 1], [0, 1]] as const).map(([i, j]) => p3(origin.x + u.x * i + v.x * j + along.x * k, origin.y + u.y * i + v.y * j + along.y * k, origin.z + u.z * i + v.z * j + along.z * k));
   // It starts a hair thick just behind the face, inside the part.
   const front = back ? -mm : 0, solid = loftConvex(ring(front - 1), ring(front));
-  return { id, name, needs: "clear", pieces: [{ solid, exact: true, by: { kind: "slide", along, mm } }], rides: () => false };
+  return { id, name, needs: "clear", pieces: [{ solid, exact: true, by: { kind: "slide", along, mm } }], riding: () => null };
 }
 
 /** How far a corner gets the way `along` on its turn, at the farthest, from the pivot. */
@@ -332,7 +385,7 @@ function sentence(name: string, needs: string, units: UnitSystem, { state, inThe
 
 /**
  * Reads what stands in a model once, then answers for any of its uses, each at the cost of what is near it. In the way
- * is everything solid but the part itself and what goes along with it.
+ * is everything solid but the part itself and what goes along with the piece that moves.
  */
 export function openUses(model: ModelState, links: readonly MoveLink[]): UseCheck {
   const units = unitSystemOf(model), basis = { modelId: model.modelId, revision: Number(model.revision) };
@@ -399,13 +452,17 @@ export function openUses(model: ModelState, links: readonly MoveLink[]): UseChec
         if (id === partId || !body || (body.box && !aabbOverlap(body.box, all))) continue;
         const { grade, solids } = body;
         if (grade === "unknown") { notChecked.push({ id, reason: wordsFor(id, body.reason) }); continue; }
-        let best: { readonly share: number; readonly sure: boolean } | null = null, hasMm: number | null = null, why: string | null = null, rides: boolean | null = null;
-        for (const { piece, box, along, needsMm } of reaches) for (const s of solids) {
-          if (rides || !aabbOverlap(s.box, box)) continue;
-          if ((rides ??= plan.rides(id))) continue;
+        const riding = plan.riding(body);
+        if (riding === "unread") { notChecked.push({ id, reason: "which of its pieces go along couldn't be read" }); continue; }
+        const loose: readonly Loose[] = riding ?? solids.map((s) => ({ ...s, exact: grade === "exact", goes: null }));
+        let best: { readonly share: number; readonly sure: boolean } | null = null, hasMm: number | null = null, why: string | null = null;
+        for (const { piece, box, along, needsMm } of reaches) for (const s of loose) {
+          if ((s.goes !== null && s.goes === piece.joint) || !aabbOverlap(s.box, box)) continue;
           const share = meets(piece, s.solid, (r) => { why ??= r; });
           if (share === null) continue;
-          const sure = grade === "exact" && piece.exact, span = slideContactInterval(piece.solid, s.solid, along, needsMm);
+          // Where it is by then depends on how fast each of them goes.
+          if (s.goes !== null) { why ??= "it moves at the same time"; continue; }
+          const sure = s.exact && piece.exact, span = slideContactInterval(piece.solid, s.solid, along, needsMm);
           if (span) hasMm = Math.min(hasMm ?? Infinity, Math.max(0, span[0]));
           // The nearest that is sure, else the nearest.
           if (!best || (sure === best.sure ? share < best.share : sure)) best = { share, sure };

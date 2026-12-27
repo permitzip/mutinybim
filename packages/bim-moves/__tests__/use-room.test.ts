@@ -93,6 +93,20 @@ it("slides a tray out and measures along its track", () => {
   expect(ask(beam).state).toBe("blocked");
 });
 
+it("never calls it clear on the drawn corners of a round piece", () => {
+  // A round table top 2 m across that slides 700 out, drawn with 48 corners. A rail square to the middle of one of its flats is 2 mm inside the round and just clear of the flat.
+  const def = cabinet(), model = def.model as PartModel3, t = Math.PI / 48;
+  const sketch = { id: "tray", name: "tray", plane: "base", points: [{ id: "c", u: 0, v: 700 }], entities: [{ kind: "circle", id: "tray_e", center: "c", radius: 1000 }], constraints: [{ kind: "fix", point: "c", u: 0, v: 700 }] };
+  const round = { ...def, model: { ...model, sketches: model.sketches.map((s) => (s.id === "tray" ? sketch : s)) } } as unknown as PartTypeDefinition;
+  const rail = (inside: number) => {
+    const from = scene({ RAIL: [[-1500, 1500], [-50, 50], [500, 800]] }, { def: round }), away = 1000 - inside + 50;
+    const turned = { ...from.elements.RAIL, rotationDeg: 180 / 48, position: { x: 41_000 + away * Math.sin(t), y: -7_000 - away * Math.cos(t) } } as unknown as BimElement;
+    return ask({ ...from, elements: { ...from.elements, RAIL: turned } }, { use: "tray" });
+  };
+  expect(rail(2)).toMatchObject({ state: "not-proven", inTheWay: [{ obstacleId: "RAIL", sure: false }] });
+  expect(rail(-20)).toMatchObject({ state: "clear" });
+});
+
 it("isn't stopped by what it only touches, and never guesses about what it starts inside", () => {
   const model = scene({ PAD: [WIDE, [-3000, 3000], [-200, 0]], NEIGHBOUR: [[-900, -500], [-300, 300], TALL] });
   expect(ask(model)).toMatchObject({ state: "clear", inTheWay: [], notChecked: [] });
@@ -167,6 +181,58 @@ it("meets another part's own pieces, where its joints hold them", () => {
   const facing = (swing: number) => ask({ ...model, elements: { ...model.elements, other: { ...one, id: "other", mark: "C-2", rotationDeg: 180, position: { x: 40_200, y: -9_100 }, values: { swing } } as unknown as BimElement } });
   expect(facing(0)).toMatchObject({ state: "clear", needsMm: expect.closeTo(1000, 6) });
   expect(facing(90)).toMatchObject({ state: "blocked", inTheWay: [{ obstacleId: "other", sure: true }] });
+});
+
+/** Something put on the cabinet, its two blocks drawn in the cabinet's own frame. */
+function hardware(rides: readonly Data[] | null, extra: Data = {}, blocks: Readonly<Record<string, readonly [Pair, Pair, Pair]>> = { grip: [[300, 340], [-340, -300], [700, 900]], plate: [[-400, -300], [-700, -600], [700, 900]] }): BimElement[] {
+  const all = Object.entries(blocks).map(([id, [xs, ys, zs]]) => block(id, xs, ys, zs));
+  const definition = partDefinition("Test", {
+    typeName: "Hardware", category: "generic", typeParams: [], typeValues: {}, instanceParams: [], connectors: [], geometry: [], symbol: [], tagFields: ["mark"], source: { kind: "builtin", libraryVersion: "test" },
+    ...(rides ? { behaviors: [{ kind: "rides", bodies: rides }] } : {}),
+    model: { schema: 3, id: "hardware", referencePlanes: [], symbols: [], planDisplay: "model", types: [], closures: [], joints: [], sketches: all.map((p) => p.sketch), profiles: all.map((p) => p.profile), features: all.map((p) => p.feature),
+      bodies: Object.keys(blocks).map((id) => ({ id, name: id, features: [id] })) },
+  } as unknown as Parameters<typeof partDefinition>[1]);
+  return [rec("hw-type", "part_type", { definition }), rec("HW", "part", { typeId: "hw-type", levelId: "roof", position: { x: 41_000, y: -7_000 }, offsetMm: 0, rotationDeg: 0, values: { "use.rides_on": "cabinet", ...extra }, mark: "HW" })];
+}
+const withHardware = (parts: readonly BimElement[], model = scene()): ModelState => ({ ...model, elements: { ...model.elements, ...Object.fromEntries(parts.map((e) => [e.id, e])) } });
+
+describe("with something put on it", () => {
+  it("is stopped by the body that stays, not by the one that goes along", () => {
+    const stop = ask(withHardware(hardware([{ body: "plate", stays: true }, { piece: "cover" }])));
+    expect(stop).toMatchObject({ state: "blocked", inTheWay: [{ obstacleId: "HW", sure: true }] });
+    expect(stop.hasMm).toBeCloseTo(300, 6);
+    // Both go along: nothing is left to meet.
+    expect(ask(withHardware(hardware([{ piece: "cover" }])))).toMatchObject({ state: "clear", inTheWay: [], notChecked: [] });
+    // Nothing goes along.
+    expect(ask(withHardware(hardware([{ stays: true }]))).state).toBe("blocked");
+  });
+
+  it("is stopped by what rides on another piece, which this use leaves where it is", () => {
+    const parts = hardware([{ body: "plate", piece: "tray" }, { body: "grip", piece: "cover" }]);
+    expect(ask(withHardware(parts))).toMatchObject({ state: "blocked", inTheWay: [{ obstacleId: "HW", sure: true }] });
+    // The tray takes the plate along, and the grip is above its way.
+    expect(ask(withHardware(parts), { use: "tray" }).inTheWay).toEqual([]);
+  });
+
+  it("goes with the piece it is nearest where nothing says otherwise", () => {
+    const nearest = (blocks: Parameters<typeof hardware>[2]) => ask(withHardware(hardware(null, {}, blocks), scene({}, { def: cabinet({ uses: [use("cover", "The cover", "cover", "swing", 175)] }) })));
+    // On the front of the cover.
+    expect(nearest({ grip: [[300, 340], [-340, -300], [700, 900]] })).toMatchObject({ state: "clear", notChecked: [] });
+    // On the side of the case, and long enough to stand in the way of a cover that swings right round.
+    expect(nearest({ hook: [[-700, -540], [-600, 200], [700, 900]] })).toMatchObject({ state: "blocked", inTheWay: [{ obstacleId: "HW", sure: true }] });
+  });
+
+  it("can't tell when its pieces do different things and its shape can't be read", () => {
+    const parts = hardware([{ body: "plate", stays: true }, { piece: "cover" }]).map((e) => (e.kind !== "part_type" || !e.definition.model ? e
+      : ({ ...e, definition: { ...e.definition, model: { ...e.definition.model, features: e.definition.model.features.map((f) => ({ ...f, visibility: ["fine"] })) } } }) as unknown as BimElement));
+    expect(ask(withHardware(parts)).state).not.toBe("clear");
+  });
+
+  it("can't tell when it moves another way at the same time", () => {
+    const both = use("cover", "The cover", "cover", "swing", 90, { states: [{ name: "Shut", values: { swing: 0, pull: 0 } }, { name: "Open", values: { swing: 90, pull: 300 } }] });
+    const answer = ask(withHardware(hardware([{ body: "plate", piece: "tray" }, { body: "grip", piece: "cover" }]), scene({}, { def: cabinet({ uses: [both] }) })));
+    expect(answer).toMatchObject({ state: "not-proven", inTheWay: [], notChecked: [{ id: "HW", reason: "it moves at the same time" }] });
+  });
 });
 
 it("knows whether someone can stand there and reach, and whether it opens onto them", () => {
