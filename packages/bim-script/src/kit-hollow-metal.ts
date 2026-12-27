@@ -1,19 +1,41 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  HOLLOW_METAL_DEFAULT, HOLLOW_METAL_OPTIONAL_PIECES, hollowMetalApartType, hollowMetalDetail, hollowMetalForLeaf, hollowMetalOpeningType, hollowMetalPieceTypes, hollowMetalTypeIs, readHollowMetal,
+  HOLLOW_METAL_DEFAULT, HOLLOW_METAL_OPTIONAL_PIECES, hollowMetalApartType, hollowMetalDetail, hollowMetalForLeaf, hollowMetalOpeningType, hollowMetalPieceTypes, hollowMetalTypeIs, hollowMetalWallChange, readHollowMetal,
   type FaceId, type HollowMetalHand, type HollowMetalOpening, type HollowMetalPrep,
 } from "@permitzip/bim-pack-architecture";
 import { canonicalJson, unitSystemOf, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
-import { onWorkingIfAny, withWorkingEdits } from "./working";
+import { onCompleteWorking, onWorkingIfAny, withWorkingEdits } from "./working";
 
 /**
  * building.hollowMetalFrame: one pressed-steel door frame and its leaf from one set of inputs, as part types: the
  * opening that swings, the same frame drawn apart, and each piece of steel flat. The Architecture add-on does the
  * sheet-metal maths (`hollow-metal.ts`); this file reads the script's measures.
  */
+
+export interface HollowMetalWallFrameInfo {
+  readonly partId: string;
+  readonly mark: string;
+  readonly beforeBlankWidth: Measure;
+  readonly afterBlankWidth: Measure;
+}
+
+/** Reuse the Architecture planner. A partial model can hide the drawing or another placement of this type. */
+export function changeHollowMetalWall(ctx: ScriptContext, wallId: string, thickness: Measure): readonly HollowMetalWallFrameInfo[] {
+  const helper = "building.hollowMetalWallChange";
+  if (typeof wallId !== "string" || !wallId.trim()) throw new ScriptRunError(`${helper}: give a wall id.`);
+  if (typeof thickness !== "object" || thickness === null || thickness.kind !== "length" || !Number.isFinite(thickness.value)) {
+    throw new ScriptRunError(`${helper}: give a thickness with a length unit, such as units.mm(190).`);
+  }
+  const made = onCompleteWorking(ctx, helper, (model) => hollowMetalWallChange(model, wallId, measureIn(thickness, "mm")));
+  if (!made.ok) throw new ScriptRunError(`${helper}: ${made.problems.join(" ")}`);
+  withWorkingEdits(ctx, helper, () => ctx.editSteps(made.command));
+  return made.frames.map(({ partId, mark, before, after }) => ({
+    partId, mark, beforeBlankWidth: length(before.profile.blankWidth), afterBlankWidth: length(after.profile.blankWidth),
+  }));
+}
 
 export interface HollowMetalFrameSpec {
   readonly mark: string;
