@@ -6,8 +6,10 @@
  */
 import * as THREE from "three";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
+import { asElementId, type MaterialDef } from "@permitzip/bim-kernel";
 import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { KeptDraws } from "../src/kept-draws";
+import { picturesSettled } from "../src/material-pictures";
 import { DEFAULT_ELEVATIONS } from "../src/native-geometry";
 import { clearPbrTextureCache } from "../src/pbr-textures";
 import { clearProceduralTextureCache, layPrimitiveAtRealSize } from "../src/procedural-textures";
@@ -49,8 +51,8 @@ function metersPerTile(geometry: THREE.BufferGeometry, matrix = new THREE.Matrix
   return tile;
 }
 
-/** The real authored draw of one 12 × 9 m floor, without a WebGL context. */
-function floor(visualStyle: "realistic" | "shaded", groupSolids: boolean): number {
+/** The real authored draw of `count` 12 × 9 m floors in one place, without a WebGL context. More than 4,000 are drawn together. */
+function floor(visualStyle: "realistic" | "shaded", count: number, finish?: MaterialDef): number {
   const m = twoLevels("floor");
   m.ok({
     type: "create_element", elementId: "floor", kind: "slab", levelId: "L1", size: { thicknessMm: 200 }, values: { "material.id": "architecture.terrazzo" },
@@ -60,20 +62,33 @@ function floor(visualStyle: "realistic" | "shaded", groupSolids: boolean): numbe
   const nativeRoot = new THREE.Group();
   const noop = () => undefined;
   Object.assign(view, {
-    options: { groupSolids }, nativeRoot, materials: new Map(), authoredDraw: 0, selectedRoot: new THREE.Group(), groupRoot: new THREE.Group(), travelGhostRoot: new THREE.Group(), mode: "3d", visualStyle,
+    options: {}, nativeRoot, materials: new Map(), authoredDraw: 0, selectedRoot: new THREE.Group(), groupRoot: new THREE.Group(), travelGhostRoot: new THREE.Group(), mode: "3d", visualStyle,
     nativeEntries: [], nativeEntriesByElement: new Map(), piecesByElement: new Map(), keptDraws: new KeptDraws(), solidsById: new Map(),
     palette: new ViewerPalette(), referencePickRoot: new THREE.Group(), elevations: DEFAULT_ELEVATIONS, hiddenGroups: new Set(), hiddenElements: new Set(), fragments: { update: noop },
     markPlanFootprintsStale: noop, drawHighlight: noop, drawPlanSymbols: noop, drawCadUnderlays: noop, invalidateShadows: noop, refreshOrbitFallback: noop,
   });
-  view.setAuthored(m.head);
+  if (finish) Object.assign(view, { finishOf: () => finish });
+  const elements = { ...m.head.elements };
+  for (let i = 1; i < count; i++) elements[`floor${i}`] = { ...m.head.elements.floor!, id: asElementId(`floor${i}`) };
+  view.setAuthored({ ...m.head, elements });
   const [drawn] = nativeRoot.children;
+  expect(drawn instanceof SolidBatch).toBe(count > 4000);
   if (drawn instanceof SolidBatch) return metersPerTile(drawn.geometry, drawn.getMatrixAt(0, new THREE.Matrix4()));
   return metersPerTile((drawn as THREE.Mesh).geometry);
 }
 
-it.each([true, false])("has a Realistic floor's finish at its real size (drawn together: %s), and leaves the Shaded one as it was", (together) => {
-  expect(floor("realistic", together)).toBeCloseTo(1.5, 2);
-  expect(floor("shaded", together)).toBeGreaterThan(10);
+it.each([1, 4000, 4001])("has a Realistic floor's finish at its real size, and leaves the Shaded one as it was: %s of them", (count) => {
+  expect(floor("realistic", count)).toBeCloseTo(1.5, 2);
+  expect(floor("shaded", count)).toBeGreaterThan(10);
+});
+
+it.each([
+  ["albedo", 4000], ["albedo", 4001], ["normal", 4001],
+] as const)("lays a finish at its real size before its %s picture has come, with no pattern to show meanwhile: %s of them", async (slot, count) => {
+  jest.spyOn(console, "warn").mockImplementation(() => undefined);
+  const etched: MaterialDef = { id: "test.etched", name: "Etched", color: "#ffffff", opacity: 0.5, textures: { [slot]: "/etched.webp", tileWidthMm: 1500, tileHeightMm: 1500 } };
+  expect(floor("realistic", count, etched)).toBeCloseTo(1.5, 2);
+  await picturesSettled();
 });
 
 it("lays pipes at real size too", () => {

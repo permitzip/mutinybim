@@ -2323,6 +2323,7 @@ interface TemplateScheduleSpec {
 const SITE_SUMMARY_SHEET_OPTIONS = knownOptionKeys<SiteSummarySheetSpec>({ number: true, name: true, id: true, parcelId: true, sources: true, proForma: true, showAmounts: true });
 const SPOT_ELEVATION_OPTIONS = knownOptionKeys<SpotElevationSpec>({ elementId: true, anchor: true, label: true });
 const SPOT_LABEL_OPTIONS = knownOptionKeys<NonNullable<SpotElevationSpec["label"]>>({ view: true, head: true, id: true });
+const DIMENSION_TEXT_CHANGES = knownOptionKeys<{ textMove?: unknown; mask?: unknown }>({ textMove: true, mask: true });
 const TEMPLATE_OPTIONS = knownOptionKeys<TemplateScheduleSpec>({ template: true, name: true, filters: true, id: true });
 
 function templateDefinition(spec: TemplateScheduleSpec): ScheduleDefinitionV2 {
@@ -5491,6 +5492,7 @@ export const documents = {
    * dimension stores, and null puts all its text back where it prints by itself; `mask: null` makes it see-through.
    */
   updateDimensionText(ctx: ScriptContext, dimensionId: string, changes: { readonly textMove?: DimensionTextSpec["textMove"] | null; readonly mask?: boolean | null }): void {
+    assertKnownOptions(changes, DIMENSION_TEXT_CHANGES, "documents.updateDimensionText");
     const dim = onWorking(ctx, "documents.updateDimensionText", (m) => {
       const el = m.elements[dimensionId];
       if (el?.kind !== "drawing_item" || el.deleted || !el.dim) throw new ScriptRunError(`No dimension "${dimensionId}" on this model. Give its id, and add "drawing_item" to reads.kinds.`);

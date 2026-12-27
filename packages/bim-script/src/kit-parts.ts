@@ -688,6 +688,7 @@ const SKIN_PATCH_OPTIONS = knownOptionKeys<PartSkinPatch>({ rings: true, around:
 const SKIN_RING_OPTIONS = knownOptionKeys<{ [K in "points" | "at" | "radius" | "across" | "facing" | "toward" | keyof SkinRingFollow]: unknown }>({ points: true, at: true, radius: true, across: true, facing: true, toward: true, follow: true, sharp: true });
 const SKIN_REGION_OPTIONS = knownOptionKeys<PartSkinRegion>({ body: true, at: true, radius: true, strength: true });
 const SKIN_RING_PLACE_OPTIONS = knownOptionKeys<SkinRingPlace>({ at: true, facing: true, toward: true, follow: true, sharp: true });
+const ASSET_CARE_OPTIONS = knownOptionKeys<AssetCareInput>({ warrantyStart: true, warrantyYears: true, expectedLifeYears: true, maintenance: true, warrantyStartPerUnit: true });
 const SKIN_MIRROR_OPTIONS = knownOptionKeys<SkinMirror>({ across: true, at: true, bodies: true });
 
 type SkinRingPlace = SkinRingFollow & { readonly at: SkinPoint; readonly facing?: readonly [number, number, number]; readonly toward?: readonly [number, number, number] };
@@ -3082,6 +3083,7 @@ export const parts = {
    * `schedule.assetRegister` and the asset register schedule read them back. One undo step.
    */
   setAssetCare(ctx: ScriptContext, partTypeRef: string, input: AssetCareInput): { readonly typeId: string } {
+    assertKnownOptions(input, ASSET_CARE_OPTIONS, "parts.setAssetCare");
     const resolved = onWorking(ctx, "parts.setAssetCare", (model) => {
       let pt;
       try {

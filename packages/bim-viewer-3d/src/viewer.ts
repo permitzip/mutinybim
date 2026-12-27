@@ -43,7 +43,7 @@ import { livePlanSymbols, symbolPositions, type LivePlanText } from "./live-plan
 import { buildVectorUnderlayBatches, mountVectorUnderlays } from "./vector-underlays";
 import { buildScalarHeatmapGroup, type ScalarHeatmapOverlay } from "./scalar-heatmap";
 import { SceneLightingController, SCENE_LIGHTING_PRESETS, type SceneLightEmitter, type SceneLightingPreset } from "./scene-lighting";
-import { picturesSettled } from "./material-pictures";
+import { picturesSettled, wearsPictures } from "./material-pictures";
 import { patternsPainted } from "./pattern-painter";
 import { buildPbrMaterial } from "./pbr-textures";
 import { gameWalkConfig, GameWalkController, resolveGroundHeight } from "./game-walk";
@@ -3360,7 +3360,7 @@ export class ModelViewer3D {
         ensureBoxUVs(shape);
         edges = () => meshes.outline(body, mesh);
       } else {
-        const sized = textures?.paint !== undefined || (this.visualStyle === "realistic" && material instanceof THREE.MeshStandardMaterial && material.map !== null);
+        const sized = textures?.paint !== undefined || (this.visualStyle === "realistic" && material instanceof THREE.MeshStandardMaterial && (material.map !== null || wearsPictures(material)));
         shape = unitOf(s, sized);
         const [x, y, z] = s.size;
         if (!sized) dummy.scale.set(...(s.shape === "box" ? [x, y, z] as const : [y, x, y] as const));

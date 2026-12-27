@@ -9,6 +9,7 @@ import * as THREE from "three";
 import { materialRowProblems, type MaterialDef, type MaterialTextureMaps } from "@permitzip/bim-kernel";
 import { setDeviceTierOverrideForTests } from "../src/device-profile";
 import { picturesSettled } from "../src/material-pictures";
+import { PaintTextures } from "../src/paint-textures";
 import { buildPbrMaterial, clearPbrTextureCache } from "../src/pbr-textures";
 import { clearProceduralTextureCache } from "../src/procedural-textures";
 
@@ -48,9 +49,9 @@ function context(): unknown {
 
 const SCAN: MaterialTextureMaps = { albedo: "/a-color.webp", normal: "/a-normal.webp", roughness: "/a-rough.webp", tileWidthMm: 3000, tileHeightMm: 750, scan: true };
 const made: THREE.MeshStandardMaterial[] = [];
-function build(textures: MaterialTextureMaps, { physical = true, color = 0x336699, changed }: { physical?: boolean; color?: number; changed?: () => void } = {}): THREE.MeshStandardMaterial {
+function build(textures: MaterialTextureMaps, { physical = true, color = 0x336699, changed, paintings }: { physical?: boolean; color?: number; changed?: () => void; paintings?: PaintTextures } = {}): THREE.MeshStandardMaterial {
   const matDef: MaterialDef = { id: "test.stone", name: "Stone", color: `#${color.toString(16).padStart(6, "0")}`, pattern: "stone", textures };
-  const mat = buildPbrMaterial({ group: "wall", color, roughness: 0.6, metalness: 0, physical, matDef, ...(changed ? { onTextureLoaded: changed } : {}) });
+  const mat = buildPbrMaterial({ group: "wall", color, roughness: 0.6, metalness: 0, physical, matDef, ...(changed ? { onTextureLoaded: changed } : {}), ...(paintings ? { paintings } : {}) });
   made.push(mat);
   return mat;
 }
@@ -82,6 +83,28 @@ it("shows the drawn pattern until every picture has come, then the scan at its r
   expect([src(mat.map), src(mat.normalMap), src(mat.roughnessMap)]).toEqual(["/a-color.webp", "/a-normal.webp", "/a-rough.webp"]);
   expect(mat.map?.repeat.toArray()).toEqual([0.5, 2]);
   expect(changed).toHaveBeenCalledTimes(1);
+});
+
+it.each(["color", "relief", "roughness"] as const)("leaves a painted %s on when the scan under it comes, and when it can't be had", async (layer) => {
+  jest.spyOn(console, "warn").mockImplementation(() => undefined);
+  const paintings = new PaintTextures(undefined, jest.fn(), jest.fn());
+  const paint = { [layer]: { width: 64, height: 64, marks: [{ kind: "rect", x: 0, y: 0, width: 32, height: 32, fill: "#ff0000" }] } };
+  const on = { color: "map", relief: "normalMap", roughness: "roughnessMap" } as const;
+  for (const gone of [false, true]) {
+    const mat = build({ ...SCAN, ...(gone ? { [layer === "relief" ? "albedo" : "normal"]: "/unpainted.webp" } : {}), paint }, { paintings });
+    const painted = mat[on[layer]], [shine, tint] = [mat.roughness, mat.color.getHex()], lost = jest.fn();
+    expect(painted?.image).toBeInstanceOf(HTMLCanvasElement);
+    painted?.addEventListener("dispose", lost);
+    await picturesSettled();
+    expect(mat[on[layer]]).toBe(painted);
+    expect(lost).not.toHaveBeenCalled();
+    if (layer === "color") expect(mat.color.getHex()).toBe(tint);
+    if (layer === "roughness") expect(mat.roughness).toBe(shine);
+    // The rest of the scan is on, or none of it.
+    const other = layer === "relief" ? mat.map : mat.normalMap;
+    expect(src(other)).toBe(gone ? undefined : layer === "relief" ? "/a-color.webp" : "/a-normal.webp");
+  }
+  paintings.dispose();
 });
 
 it("keeps the whole drawn pattern when one picture is missing", async () => {

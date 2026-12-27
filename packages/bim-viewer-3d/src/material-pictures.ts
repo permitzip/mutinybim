@@ -102,10 +102,15 @@ function textureOf(source: THREE.Source<HTMLImageElement>, slot: Slot, textures:
   return texture;
 }
 
+/** What `textures`' painting has in place of each picture. */
+function coveredBy(textures: MaterialTextureMaps): Partial<Record<Slot, unknown>> {
+  const { paint } = textures;
+  return { albedo: paint?.color, normal: paint?.relief, bump: paint?.relief ?? textures.normal, roughness: paint?.roughness, emissive: paint?.glow };
+}
+
 /** The pictures `textures` names, but for the ones its painting covers. */
 function named(textures: MaterialTextureMaps): (readonly [Slot, string])[] {
-  const { paint } = textures;
-  const covered: Partial<Record<Slot, unknown>> = { albedo: paint?.color, normal: paint?.relief, bump: paint?.relief ?? textures.normal, roughness: paint?.roughness, emissive: paint?.glow };
+  const covered = coveredBy(textures);
   return PICTURE_SLOTS.flatMap((slot) => {
     const uri = textures[slot];
     return uri !== undefined && !covered[slot] && SAFE_TEXTURE_URI_RE.test(uri) ? [[slot, uri] as const] : [];
@@ -124,11 +129,15 @@ function putOn(mat: THREE.MeshStandardMaterial, matDef: MaterialDef, textures: M
   for (const [slot, source] of sources) own[slot] = textureOf(source, slot, textures);
   const albedo = sources.get("albedo");
   if (textures.scan) {
-    // A scan is the whole surface: nothing of the drawn one shows through it, or stays on the graphics card behind it.
-    for (const drawn of [mat.map, mat.normalMap, mat.roughnessMap, mat.bumpMap]) drawn?.dispose();
-    mat.map = mat.normalMap = mat.roughnessMap = mat.bumpMap = null;
+    // A scan is the whole surface but for what is painted on it: nothing of the drawn one shows through, or stays on the graphics card behind it.
+    const painted = coveredBy(textures);
+    for (const [map, slot] of [["map", "albedo"], ["normalMap", "normal"], ["bumpMap", "normal"], ["roughnessMap", "roughness"]] as const) {
+      if (painted[slot]) continue;
+      mat[map]?.dispose();
+      mat[map] = null;
+    }
     const rough = sources.get("roughness");
-    mat.roughness = look.roughness / Math.max((rough && meanOf(rough)?.level) ?? 1, 0.05);
+    if (!painted.roughness) mat.roughness = look.roughness / Math.max((rough && meanOf(rough)?.level) ?? 1, 0.05);
   }
   if (albedo && own.albedo) {
     mat.map = own.albedo;
@@ -176,6 +185,7 @@ export function wearPictures(mat: THREE.MeshStandardMaterial, matDef: MaterialDe
   if (textures.scan && (!look.realistic || !getDeviceBudgets().realPictures)) return;
   const pictures = named(textures).map(([slot, uri]) => ({ slot, uri, picture: hold(uri) }));
   if (pictures.length === 0) return;
+  mat.userData.wearsPictures = true;
 
   let own: THREE.Texture[] | null = [];
   const letGo = () => {
@@ -203,6 +213,9 @@ export function wearPictures(mat: THREE.MeshStandardMaterial, matDef: MaterialDe
   }).finally(() => { coming.delete(come); });
   coming.add(come);
 }
+
+/** Whether `mat` wears pictures or is waiting for them, so what it is on must be laid at real size from the start. */
+export const wearsPictures = (mat: THREE.Material): boolean => mat.userData.wearsPictures === true;
 
 /** Resolves once no picture is on its way, so an exported image has them, or after ten seconds. */
 export async function picturesSettled(): Promise<void> {
