@@ -716,9 +716,9 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "thermal.runEnergyPlus",
-    searchPhrases: ["infiltration", "air changes per hour", "ACH", "run energyplus", "energyplus worker", "energyplus simulation", "energyplus infiltration", "envelope infiltration", "latent load from energyplus", "native loads zone or coil", "outdoor air in energyplus loads", "writeback skipped"],
-    summary: "Pass infiltrationAch (0–50) to replace space rates for this run, with zero for interior zones. Ventilation stays separate. Use `designDayOnly: true` for sizing even with an EPW. For a weather-file run supply EPW data or use `annual: true` for the site’s reference weather. The worker must confirm the requested mode when weather is involved. Queue a host-executed native EnergyPlus 26.1 simulation (`engine: \"energyplus_native\"`) with optional `hvacMode` (`\"ideal_loads\" | \"auto\" | \"detailed\"`), `annual: true`, design-day or weather-file run periods, and approval-gated per-space load writeback (`calculationMethod: \"energyplus_native\"`). The result's summary says what each space's loads cover: `loadBasis: \"coil_with_ventilation\"` (a design-day run in `ideal_loads` mode: sensible, latent and `outdoorAirM3PerS` read from EnergyPlus at the cooling peak, outdoor-air load included) or `\"zone\"` (the room's sensible load only). A value EnergyPlus did not report is `null` with the reason in `unavailable`, never estimated. Writeback writes coil-side loads only; other spaces are listed in `writebackSkipped` with the reason. Run the energyplus-coil-loads example. With real HVAC (`hvacMode: \"auto\"`) a design-day run also returns `hvacSystems`, one per air loop: total, sensible and latent coil load at the peak against the published capacity at the same entering air, stage and runtime, air states at each node, outdoor air delivered, hours in each reheat mode, and unmet hours per zone. Example rtu-real-performance. With `ventilation` it simulates CO2, one other contaminant and each unit's outdoor airflow control.",
-    topics: ["thermal", "energyplus", "run", "simulate", "hvac", "hvacMode", "annual", "loads", "cooling", "heating", "writeback", "design day", "epw", "weather", "latent", "outdoor air", "loadBasis", "coil load", "unavailable"],
+    searchPhrases: ["infiltration", "air changes per hour", "ACH", "run energyplus", "energyplus worker", "energyplus simulation", "energyplus infiltration", "envelope infiltration", "latent load from energyplus", "native loads zone or coil", "outdoor air in energyplus loads", "writeback skipped", "zone capacitance multiplier", "room heat capacity", "furniture thermal mass"],
+    summary: "Pass infiltrationAch (0–50) to replace space rates for this run, with zero for interior zones. Ventilation stays separate. Use `designDayOnly: true` for sizing even with an EPW. For a weather-file run supply EPW data or use `annual: true` for the site’s reference weather. The worker must confirm the requested mode when weather is involved. Queue a host-executed native EnergyPlus 26.1 simulation (`engine: \"energyplus_native\"`) with optional `hvacMode` (`\"ideal_loads\" | \"auto\" | \"detailed\"`), `annual: true`, design-day or weather-file run periods, and approval-gated per-space load writeback (`calculationMethod: \"energyplus_native\"`). The result's summary says what each space's loads cover: `loadBasis: \"coil_with_ventilation\"` (a design-day run in `ideal_loads` mode: sensible, latent and `outdoorAirM3PerS` read from EnergyPlus at the cooling peak, outdoor-air load included) or `\"zone\"` (the room's sensible load only). A value EnergyPlus did not report is `null` with the reason in `unavailable`, never estimated. Writeback writes coil-side loads only; other spaces are listed in `writebackSkipped` with the reason. Run the energyplus-coil-loads example. With real HVAC (`hvacMode: \"auto\"`) a design-day run also returns `hvacSystems`, one per air loop: total, sensible and latent coil load at the peak against the published capacity at the same entering air, stage and runtime, air states at each node, outdoor air delivered, hours in each reheat mode, and unmet hours per zone. Example rtu-real-performance. With `ventilation` it simulates CO2, one other contaminant and each unit's outdoor airflow control. `roomCapacitance: { heat, moisture, source, rooms }` says how much heat and moisture rooms hold, as multiples of what their air alone holds (furniture, books and finishes store both); `summary.roomCapacitance` repeats what was used and where it is from.",
+    topics: ["thermal", "energyplus", "run", "simulate", "hvac", "hvacMode", "annual", "loads", "cooling", "heating", "writeback", "design day", "epw", "weather", "latent", "outdoor air", "loadBasis", "coil load", "unavailable", "roomCapacitance", "furniture", "thermal mass"],
     signature: "runEnergyPlus(ctx: ScriptContext, spec?: RunEnergyPlusSpec): ScriptAnalysisRequest",
     example: `import { defineScript, thermal } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "route",\n  reads: { all: true },\n  parameters: {},\n  run(ctx) {\n    thermal.runEnergyPlus(ctx, { label: "Zero infiltration trial", infiltrationAch: 0, hvacMode: "auto", annual: true, writeback: false });\n  },\n});\n`,
   },
@@ -756,9 +756,9 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "thermal.stagedRunResult",
-    summary: "Read how a packaged unit ran in whole stages, from an EnergyPlus run with `hvacMode: \"auto\"`, `stagedUnits: [mark or id]` and `writeback: true`. The run follows the unit's operating model (`thermal.unitOperatingModel`): each compressor stage is on or off at its own airflow, with minimum run and off times and the stage-up delay; free cooling comes before compressors; a humid room gets subcooling on a cooling call and hot gas reheat without one; outdoor air stays at its stated minimum. Capacity is read from the published tables, so sensible can be below zero. Each design day has `values` (hours in each mode as `hours_<mode>`, starts per hour, the shortest run and off time, supply air, outdoor air against the need, hours held at a table's edge), `rooms` (least and most temperature and humidity, unmet hours) and `hours` (minutes in each mode). A missing differential, minimum time, stage delay, humidity release or economizer limit refuses the run and is named; other gaps and what the simulation leaves out are in `notes`. Takes a unit with published tables and electric or gas heat, on design days. In one-minute steps a small building takes under a second a day, a large one a few seconds, and the results grow about 0.4 MB a day, so a longer run is refused. Not with `ventilation`. A screening check: compare it with the manufacturer's selection or the unit's trend data.",
-    topics: ["thermal", "energyplus", "staged run", "compressor stages", "minimum run time", "minimum off time", "short cycling", "starts per hour", "hot gas reheat", "subcooling", "dehumidification", "economizer", "part load", "unmet hours", "stagedUnits", "runEnergyPlus"],
-    searchPhrases: ["run a rooftop unit in whole stages", "does the compressor short cycle", "hours in reheat", "simulate the unit's controls", "part load humidity with a two stage unit"],
+    summary: "Read how a packaged unit ran in whole stages, from an EnergyPlus run with `hvacMode: \"auto\"`, `stagedUnits: [mark or id]` and `writeback: true`. The run follows the unit's operating model (`thermal.unitOperatingModel`): each compressor stage is on or off at its own airflow, with minimum run and off times and the stage-up delay; free cooling comes before compressors; a humid room gets subcooling on a cooling call and hot gas reheat without one; outdoor air stays at its stated minimum. Capacity is read from the published tables, so sensible can be below zero. Each design day has `values` (hours in each mode as `hours_<mode>`, starts per hour, the shortest run and off time, supply air, outdoor air against the need, hours held at a table's edge), `rooms` (least and most temperature and humidity, unmet hours) and `hours` (minutes in each mode). A missing differential, minimum time, stage delay, humidity release or economizer limit refuses the run and is named; other gaps and what the simulation leaves out are in `notes`. A room's furniture and finishes slow its swings, and compressor starts depend on them most: `roomCapacitance` states how much heat and moisture a room holds, as multiples of its air's. Left out, a staged run assumes 3 for heat and 10 for moisture, the least published for furnished rooms, and `notes` say so with the source. Compare two values before relying on starts. Takes a unit with published tables and electric or gas heat, on design days. In one-minute steps a small building takes under a second a day, a large one a few seconds, and the results grow about 0.4 MB a day, so a longer run is refused. Not with `ventilation`. A screening check: compare it with the manufacturer's selection or the unit's trend data.",
+    topics: ["thermal", "energyplus", "staged run", "compressor stages", "minimum run time", "minimum off time", "short cycling", "starts per hour", "hot gas reheat", "subcooling", "dehumidification", "economizer", "part load", "unmet hours", "stagedUnits", "roomCapacitance", "zone capacitance multiplier", "runEnergyPlus"],
+    searchPhrases: ["run a rooftop unit in whole stages", "does the compressor short cycle", "hours in reheat", "simulate the unit's controls", "part load humidity with a two stage unit", "room heat and moisture capacity", "furniture in the energy model"],
     signature: "stagedRunResult(ctx: ScriptContext, unit: string | { id: string }): SavedStagedRun",
     example: kitExampleSource("staged-unit-run"),
   },
@@ -2424,7 +2424,7 @@ export interface PlanVisibilityReport {
   readonly findings: readonly PlanVisibilityFinding[];
 }
 
-export type SheetProofKind = "collision" | "tight" | "label_off_host" | "value_mismatch" | "part_mark_omitted" | "unit_leak" | "title_block_overflow" | "viewport_overhang" | "viewport_overlap" | "note_overhang";
+export type SheetProofKind = "collision" | "tight" | "label_off_host" | "value_mismatch" | "part_mark_omitted" | "unit_leak" | "title_block_overflow" | "viewport_overhang" | "viewport_overlap" | "note_overhang" | "faces_unordered";
 export interface SheetProofFinding {
   readonly kind: SheetProofKind; readonly ids: readonly string[]; readonly at: { readonly x: number; readonly y: number }; readonly message: string;
   readonly source?: "generated" | "typed" | "nominal"; readonly viewId?: string; readonly dense?: boolean;
@@ -4357,6 +4357,8 @@ export type ConnectorDispositionStatus = "open_as_designed" | "capped" | "future
 export interface ConnectorDisposition { readonly status: ConnectorDispositionStatus; readonly reason?: string }
 /** A placed part's placement (parts.placement): insertion point, base height above its level, rotation. */
 export interface PartPlacementRead { readonly id: string; readonly typeId: string; readonly mark: string; readonly levelId: string; readonly levelElevation: Measure; readonly x: Measure; readonly y: Measure; readonly base: Measure; readonly baseElevation: Measure; readonly rotationDeg: number }
+/** parts.hosting reads the type as drawn. An unfamiliar value stays in saved while mode falls back to the library, category or null. */
+export interface PartHostingRead { readonly mode: "free" | "wall_face" | "ceiling" | "floor" | null; readonly from: "type" | "library" | "category" | null; readonly saved: string | null }
 /** One connector of a placed part in model terms (parts.connectorAt): z is above the part's level, elevation above project zero. */
 export interface PartConnectorRead {
   readonly partId: string; readonly connectorId: string; readonly label: string; readonly domain: string; readonly systemKind: string; readonly levelId: string;
@@ -4616,6 +4618,30 @@ export interface PartSkinSpec extends Omit<BodyOptions, "cut" | "support"> {
   readonly regions?: readonly PartSkinRegion[];
   /** Times each face is cut in four, 0 (flat faces) to 3 (2). */
   readonly smooth?: number;
+  /** Drawn from inside too. */
+  readonly bothSides?: boolean;
+}
+/** A character or other surface that bends, drawn in another program and kept in a file beside the model (\`parts.skinFiles\`). Millimetres, z up, facing +x. */
+export interface SkinFileRead {
+  readonly fileId: string;
+  readonly digest: string;
+  /** Who made it and what they allow. */
+  readonly source: { readonly title: string; readonly author: string; readonly license: string; readonly url?: string };
+  /** What its points follow: each one's name, the one it hangs from and where it turns. */
+  readonly bones: readonly { readonly name: string; readonly parent: string | null; readonly at: readonly [x: number, y: number, z: number] }[];
+  /** \`picture\`: its colors are in a picture, which comes with it. */
+  readonly materials: readonly { readonly name: string; readonly color: string; readonly roughness: number; readonly metalness: number; readonly picture: boolean }[];
+  readonly bounds: { readonly min: readonly [number, number, number]; readonly max: readonly [number, number, number] };
+  readonly vertices: number;
+  readonly triangles: number;
+}
+
+/** How a part wears a surface from a file (\`PartBuilder.skinFile\`). */
+export interface PartSkinFileSpec extends Omit<BodyOptions, "cut" | "material"> {
+  /** The body each bone goes with, by the bone's name. One left out goes with the nearest it hangs from that is named, so fingers can go with a hand. */
+  readonly bodies: Readonly<Record<string, string>>;
+  /** Another material for one of the file's, by its name there. The others come as the file has them, as materials of the part's own. */
+  readonly materials?: Readonly<Record<string, string>>;
   /** Drawn from inside too. */
   readonly bothSides?: boolean;
 }
@@ -5528,11 +5554,14 @@ export interface ModelPoint3 { readonly x: Measure; readonly y: Measure; readonl
 export type BodySpot = "center" | "top" | "bottom";
 /** A place in the model for a locked 3D view's note, tag or dimension: a free point, or a point on an element (at absent: the middle of its body), which follows the element. */
 export type Model3dTarget = ModelPoint3 | { readonly element: string; readonly at?: ModelPoint3 | BodySpot };
+/** How far a dimension's text is moved from where it prints by itself, on paper: along the line (right, or up for a vertical one), and off it (away, on the side the text sits; negative crosses the line). */
+export interface DimensionTextMove { readonly along?: Measure; readonly off?: Measure }
 /** A dimension on a locked, orthographic saved 3D view; it prints the true distance in the model. Give from and to, or along (one edge of an element's body). offset: paper distance of the dimension line, default 8 mm. */
 export interface Dimension3dSpec {
   view: string; from?: Model3dTarget; to?: Model3dTarget;
   along?: { element: string; edge: "length" | "width" | "height" };
   axis?: "x" | "y" | "z"; offset?: Measure; id?: string;
+  textMove?: DimensionTextMove | readonly (DimensionTextMove | null)[]; mask?: boolean;
 }
 export type LookFrom3d = "south_west" | "south_east" | "north_west" | "north_east" | "south" | "north" | "east" | "west" | "top";
 export interface Camera3dSpec {
@@ -6904,6 +6933,36 @@ export interface MoveAnswer {
   coverage: {id:string;grade:"exact"|"outer"|"unknown"|"reference";reason:string}[];
   basis: {modelId:string;revision:number;moveKey:string;geometryKey:string;contact:"closed";toleranceMm:0};
 }
+/** One thing people can use on a placed part, or one of its clear spaces, to be tried where the part stands. */
+export interface UseCheckSpec {
+  /** A placed part, or its id. */
+  part: string | { readonly id: string };
+  /** Which of its uses, by id (use.list has them). Left out: the only one a person works. */
+  use?: string;
+  /** States by name, or a level's values. Left out: from the state it is in, to the last one (or the first, when it is in the last). */
+  from?: string | number; to?: string | number;
+  /** In place of a use: one of the part's clear spaces, by id. */
+  clearance?: string;
+  /** Someone standing there to work it. Without z, on what the part stands on. */
+  person?: { at: { x: Measure; y: Measure; z?: Measure } };
+}
+export interface UseMoveAnswer {
+  kind: "use"; partId: string; use: string;
+  /** blocked and clear are both proven. not-proven is neither: notChecked, or an obstacle that isn't sure, says why. */
+  state: "clear" | "blocked" | "not-proven";
+  /** How far it goes in all, and the share of that proven free. */
+  opens: { share: number; of: number; unit: "mm" | "deg" } | null;
+  /** The room it takes to go all the way, and the room there is, both measured the way the piece sets off. hasMm is null when nothing straight ahead stops it. */
+  needsMm: number | null; hasMm: number | null;
+  /** Nearest first. share is how much of the way is free of it. sure is false when only its outline is known. */
+  inTheWay: readonly { obstacleId: string; share: number; hasMm: number | null; sure: boolean }[];
+  notChecked: readonly { id: string; reason: string }[];
+  /** reachMm is from their eyes. standsIn is what they would be standing in. meetsAt is the share of the way after which it meets them. */
+  person: { reachMm: number; reaches: boolean; standsIn: readonly string[]; meetsAt: number | null } | null;
+  /** The answer in a sentence or two, in the project's units. */
+  says: string;
+  basis: { modelId: string; revision: number };
+}
 /** One rigid vehicle, stopping to turn its wheels. The origin is the middle of the axle that doesn't steer (a forklift's front axle): x ahead, y left, z above the level's floor. */
 export interface VehicleCheckSpec {
   kind: "vehicle";
@@ -6964,7 +7023,7 @@ export interface ClashReport {
   /** Rules named in onlyRules that did not run, with why (nothing for them in this model, or types leaves them out), so a 0 there is not a pass. */
   readonly not_run?: readonly { readonly rule: string; readonly title: string; readonly reason: string }[];
   /** Check types that could not run on part of the scope (walls with no named junction), so a 0 there is not a pass. */
-  readonly not_checked?: readonly { readonly type: string; readonly count: number; readonly message: string; readonly elementIds: readonly string[] }[];
+  readonly not_checked?: readonly { readonly type?: string; readonly rule?: string; readonly count: number; readonly message: string; readonly elementIds: readonly string[] }[];
   readonly findings?: readonly (CompactClashFinding | Finding)[];
 }
 export interface GroupedLintOptions {
@@ -7562,6 +7621,80 @@ export interface UnderlayAlignmentReport {
   readonly alignmentPct: number;
   readonly items: readonly UnderlayAlignmentItem[];
   readonly summary: string;
+}
+export interface PlanReadPoint {
+  readonly x: number;
+  readonly y: number;
+}
+/** Why a wall candidate was read: both faces found, a short break bridged, one line meeting walls at both ends (thickness assumed), or one line on a named wall layer (thickness assumed). */
+export type PlanWallConfidence = "paired" | "single_face" | "gap_closed" | "layer_only";
+export interface PlanReadWall {
+  /** W1, W2... in reading order. */
+  readonly id: string;
+  /** Centreline start in the registered model frame, mm. */
+  readonly start: PlanReadPoint;
+  readonly end: PlanReadPoint;
+  readonly thicknessMm: number;
+  readonly confidence: PlanWallConfidence;
+  /** For gap_closed: the length of drawing bridged, mm. */
+  readonly gapMm?: number;
+  /** Source segments: s<index> into the underlay's stored segments. */
+  readonly segmentIds: readonly string[];
+}
+export interface PlanReadDoor {
+  /** Arc centre: where the leaf turns. */
+  readonly hinge: PlanReadPoint;
+  /** The far side of the opening: the end of the swing arc the leaf does not reach. */
+  readonly strike: PlanReadPoint;
+  /** The free end of the leaf as drawn. */
+  readonly leafTip: PlanReadPoint;
+  /** Leaf length (the arc's radius). */
+  readonly widthMm: number;
+  /** How far the drawn leaf stands open, in degrees. */
+  readonly swingDeg: number;
+  /** Index into walls of the wall the opening is in, or null when it is on none. */
+  readonly wallIndex: number | null;
+  /** Distance from the wall's start to the middle of the opening, or null when it is on no wall. */
+  readonly centerAlongWallMm: number | null;
+  /** The swing arc's and the leaf's source segments. */
+  readonly segmentIds: readonly string[];
+}
+/** Something seen but not read, with its source segments (empty when it is only a count). */
+export interface PlanReadNote {
+  readonly reason: string;
+  readonly segmentIds: readonly string[];
+}
+export interface PlanRead {
+  readonly walls: readonly PlanReadWall[];
+  readonly doors: readonly PlanReadDoor[];
+  /** What was seen but not read, in plain words. */
+  readonly notes: readonly PlanReadNote[];
+}
+export interface PlanFrame {
+  /** The plan window, in sheet units (PDF points). Only linework fully inside is read. */
+  readonly crop: { readonly minX: number; readonly minY: number; readonly maxX: number; readonly maxY: number };
+  /** At least three: the first two set scale and bearing, one off their baseline checks them. */
+  readonly controls: readonly { readonly sheet: PlanReadPoint; readonly modelMm: PlanReadPoint }[];
+  /** A control that misses by more than this stops the read. */
+  readonly toleranceMm: number;
+  /** Layer names whose lines may be walls. Absent: every layer. */
+  readonly layers?: readonly string[];
+  /** Thinnest and thickest wall to read, mm. Default 50 to 600. */
+  readonly wallThicknessMm?: readonly [number, number];
+  /** Longest break with no door bridged as gap_closed, mm. Default 300; 0 bridges none. */
+  readonly maxGapMm?: number;
+  /** Thickness given to a single_face or layer_only wall, mm. Default the middle paired thickness. */
+  readonly assumedThicknessMm?: number;
+}
+export interface RegisteredPlan extends PlanRead {
+  readonly mmPerPoint: number;
+  readonly residualsMm: readonly number[];
+  readonly excludedSegments: number;
+  /** Text inside the window, at its model point: where to trace a room. */
+  readonly labels: readonly { readonly text: string; readonly at: PlanReadPoint }[];
+  readonly underlayId: string;
+  /** The level the drawing is linked to: place accepted walls and rooms here. */
+  readonly levelId: string;
 }
 export interface UnderlayLineworkComparison {
   readonly modelId: string;
@@ -8680,7 +8813,7 @@ export interface AnalyticalSurface {
   readonly rValue?: ParsedThermalValue;
   readonly subSurfaces: readonly AnalyticalSubSurface[];
   /** Openings in the roof over the room that are counted as roof. Empty: nothing is in it, and the element is the roof. Unstated: what is in it states no SHGC or U-value. Partly: this much is beside the part that does. Ceiling: a ceiling closes the room off from it. */
-  readonly roofedOpenings?: readonly { readonly hostElementId: string; readonly elementId: string; readonly reason: "empty" | "unstated" | "partly" | "ceiling"; readonly areaM2: number }[];
+  readonly roofedOpenings?: readonly { readonly hostElementId: string; readonly elementId: string; readonly reason: "empty" | "unstated" | "partly" | "ceiling" | "unresolved"; readonly areaM2: number }[];
 }
 export interface SpaceAnalyticalBoundaries {
   readonly spaceId: string;
@@ -10985,6 +11118,25 @@ export interface VentilationChartSpec {
 }
 /** Marks or ids of the units to run in whole stages. */
 export type StagedUnitRunOptions = readonly string[];
+export interface RoomCapacitanceMultiples {
+  /** Heat a room holds at once, as a multiple of what its air alone holds: 1 (bare air) to 100. */
+  readonly heat?: number;
+  /** Moisture it holds, the same way. */
+  readonly moisture?: number;
+  /** Where the numbers are from. The result repeats it. */
+  readonly source?: string;
+}
+export interface RoomCapacitanceRunOptions extends RoomCapacitanceMultiples {
+  /** Rooms that differ, by id or room number. A value left out follows the run's. */
+  readonly rooms?: Readonly<Record<string, RoomCapacitanceMultiples>>;
+}
+/** \`assumed\`: nobody stated it, and \`from\` names the publication. \`air_alone\`: nobody stated it, and an ordinary run uses bare air. */
+export interface RoomCapacitanceValue { readonly multiple: number; readonly source: "stated" | "assumed" | "air_alone"; readonly from: string }
+export interface CompiledRoomCapacitance {
+  readonly heat: RoomCapacitanceValue; readonly moisture: RoomCapacitanceValue;
+  /** Only the rooms that state their own. */
+  readonly rooms: readonly { readonly spaceId: string; readonly label: string; readonly heat: RoomCapacitanceValue; readonly moisture: RoomCapacitanceValue }[];
+}
 export interface StagedControlUsed { readonly id: UnitControlId; readonly label: string; readonly text: string; readonly from: string }
 export interface CompiledStagedUnit {
   readonly equipmentId: string; readonly equipmentMark: string; readonly airLoopName: string;
@@ -10994,6 +11146,8 @@ export interface CompiledStagedUnit {
   readonly stages: number;
   readonly rooms: readonly { readonly spaceId: string; readonly zoneName: string; readonly label: string }[];
   readonly controls: readonly StagedControlUsed[];
+  /** What its rooms hold against bare air, and where each number is from. */
+  readonly roomCapacitance: CompiledRoomCapacitance;
   readonly minimumOnMinutes: number; readonly minimumOffMinutes: number;
   readonly humiditySetpointPct: number | null;
   readonly outdoorAirNeedM3PerS: number | null;
@@ -11007,7 +11161,7 @@ export interface SavedStagedDay {
   readonly designDay: string;
   /** For the day, such as \`hours_cooling_stage_1\` (h), \`stage_1_shortest_run\` (min), \`supply_air_least\` (°C), \`outdoor_air_least\` (m³/s), \`hours_held_at_table_edge\` (h). */
   readonly values: Readonly<Record<string, number | null>>;
-  /** By room id: \`temperature_least\` and \`_most\` (°C), \`relative_humidity_least\` and \`_most\` (%), \`cooling_unmet\`, \`heating_unmet\` (h). */
+  /** By room id: \`temperature_least\` and \`_most\` (°C), \`relative_humidity_least\` and \`_most\` (%), \`cooling_unmet\`, \`heating_unmet\` (h), \`heat_capacitance\` and \`moisture_capacitance\` (multiples of its air's). */
   readonly rooms: Readonly<Record<string, Readonly<Record<string, number | null>>>>;
   /** \`minutes_<mode>\`, \`temperature\`, \`relative_humidity\`, \`outdoor_air\`. */
   readonly hours: readonly (Readonly<Record<string, number>> & { readonly hour: number })[];
@@ -11045,6 +11199,8 @@ export interface CompileEpJsonSpec {
   readonly ventilation?: VentilationRunOptions;
   /** Units to run in whole stages the way their controls do, by mark or id, with \`hvacMode: "auto"\`. Design days only. A missing control setting refuses the run and is named. */
   readonly stagedUnits?: StagedUnitRunOptions;
+  /** Heat and moisture a room holds, as multiples of its air's. Left out: bare air, or 3 and 10 (assumed, and reported) with \`stagedUnits\`. */
+  readonly roomCapacitance?: RoomCapacitanceRunOptions;
   readonly includeEpJson?: boolean;
   readonly maxAssemblies?: number;
   readonly maxWarnings?: number;
@@ -11117,6 +11273,8 @@ export interface CompileEpJsonSummary {
   /** Each unit's outdoor airflow control as compiled, when \`ventilation\` was given. */
   readonly ventilation?: CompiledVentilation;
   readonly stagedUnits?: CompiledStagedUnits;
+  /** What each room holds against bare air, when the run stated it or has \`stagedUnits\`. */
+  readonly roomCapacitance?: CompiledRoomCapacitance;
   readonly annualRunPeriod?: {
     readonly name: string;
     readonly beginMonth: number;
@@ -11197,6 +11355,8 @@ export interface RunEnergyPlusSpec {
   readonly ventilation?: VentilationRunOptions;
   /** Units to run in whole stages the way their controls do, by mark or id, with \`hvacMode: "auto"\`. Design days only. A missing control setting refuses the run and is named. */
   readonly stagedUnits?: StagedUnitRunOptions;
+  /** Heat and moisture a room holds, as multiples of its air's. Left out: bare air, or 3 and 10 (assumed, and reported) with \`stagedUnits\`. */
+  readonly roomCapacitance?: RoomCapacitanceRunOptions;
   readonly timeoutMs?: number;
   /** Writes coil loads with outdoor air only; a room-only or partly solved space is left alone (summary.writebackSkipped). */
   readonly writeback?: boolean;
@@ -11317,6 +11477,67 @@ export interface ScenarioComparisonReport {
   readonly rankedByEui: readonly string[];
   readonly rankedByAnnualCost: readonly string[];
   readonly warnings: readonly string[];
+}
+export type DesignOptionMetric = "energy" | "quantities" | "cost" | "carbon" | "maintenance";
+export interface CompareOptionsSpec {
+  /** One to four options, each with its own scenario.id (not "baseline"). */
+  readonly options: readonly ScenarioOverlay[];
+  /** Default ["energy", "quantities", "cost"]. An empty list is refused. */
+  readonly metrics?: readonly DesignOptionMetric[];
+  /** Your own price book, read in memory only. Without it cost is "not compared". */
+  readonly cost?: { readonly source: CostSourceDef; readonly reader?: ReaderParty };
+  /** Passed to thermal.compareScenarios as is. */
+  readonly energy?: CompareScenariosOptions;
+}
+export interface DesignOptionNotCompared { readonly metric: DesignOptionMetric; readonly reason: string }
+export interface DesignOptionEnergy {
+  readonly siteEuiKbtuPerFt2Yr: number;
+  readonly siteEuiKwhPerM2Yr: number;
+  readonly annualSiteKwh: number;
+  readonly annualEnergyCostUsd: number;
+  readonly peakCoolingW: number;
+  readonly peakHeatingW: number;
+  readonly envelopeUaWPerK: number;
+  readonly conditionedAreaM2: number;
+  readonly source: string;
+}
+export interface DesignOptionCost {
+  readonly sourceId: string;
+  readonly currency: string;
+  /** Minor units (cents). */
+  readonly totalMinor: number;
+  /** This row less the baseline, minor units. */
+  readonly deltaMinor: number;
+  /** Lines the book can't price; the same on the option as on the baseline, or cost is not compared. */
+  readonly unpriced: readonly string[];
+}
+export interface DesignOptionRow {
+  /** "baseline", or the option's scenario id. */
+  readonly option: string;
+  readonly label: string;
+  readonly changedIds: readonly string[];
+  /** Ids the option names that aren't in the model. */
+  readonly skippedIds: readonly string[];
+  readonly energy?: DesignOptionEnergy;
+  readonly quantities?: readonly QuantityDelta[];
+  readonly cost?: DesignOptionCost;
+  readonly notCompared: readonly DesignOptionNotCompared[];
+}
+export interface DesignOptionComparison {
+  readonly basis: { readonly modelId: string; readonly revision: number; readonly overlayDigests: Readonly<Record<string, string>> };
+  readonly metrics: readonly DesignOptionMetric[];
+  readonly baseline: DesignOptionRow;
+  readonly rows: readonly DesignOptionRow[];
+  /** Per metric, lowest first; rows not compared on a metric are left out. No blended score. */
+  readonly rankedBy: { readonly energy?: readonly string[]; readonly cost?: readonly string[] };
+  readonly warnings: readonly string[];
+}
+export interface PlaceOptionComparisonSpec {
+  /** One to four options, stored on the block as JSON (at most 400 characters each). */
+  readonly options: readonly ScenarioOverlay[];
+  readonly at: { readonly x: Measure; readonly y: Measure };
+  readonly title?: string;
+  readonly id?: string;
 }
 export interface ApplyScenarioResult {
   readonly scenarioId: string;
@@ -11758,8 +11979,8 @@ export interface ViewAtmosphere {
   readonly siteContext?: ViewSiteContextVisibility;
   /** How much daylight, sky and fill light is taken away, 0 to 1. Lamps and the flashlight stay. */
   readonly darkness?: number;
-  /** How far you can see, mm (500 to 1,000,000). null: clear air. */
-  readonly fog?: { readonly visibilityMm: number; readonly color?: string } | null;
+  /** How far you can see, mm (500 to 1,000,000). sky: true is haze that lies low, with the sky still above it. null: clear air. */
+  readonly fog?: { readonly visibilityMm: number; readonly color?: string; readonly sky?: boolean } | null;
   /** How far lamps dip as they flicker, 0 to 1. Never more than three flashes a second. */
   readonly flicker?: number;
   /** What a person may carry while walking (1 switches it). {} is an ordinary one, off. null: none. */

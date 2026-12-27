@@ -12,6 +12,7 @@ import { resolveTextStyle, type ResolvedTextLook } from "../organization/model";
 import { unitSystemOf } from "../display-units";
 import { paperTextWidth } from "./text-layout";
 import type { ModelState, Vec2, ViewElement } from "../types";
+import { GRID_MARGIN_MM } from "../view-extents";
 
 /**
  * Callouts and view references (G14): a box drawn around part of a plan,
@@ -965,7 +966,7 @@ export function gridBubbleEndpoints(
   const ux = gdx / glen;
   const uy = gdy / glen;
   const ext = 7 * scale;
-  const pad = 22 * scale;
+  const pad = GRID_MARGIN_MM * scale;
   const gA = { x: start.x - ux * ext, y: start.y - uy * ext };
   const gB = { x: end.x + ux * ext, y: end.y + uy * ext };
   const clipped = clipSegmentToRect(gA, gB, {
