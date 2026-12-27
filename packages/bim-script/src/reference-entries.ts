@@ -4555,8 +4555,8 @@ export default defineScript({
   },
   {
     name: "ctx.decisions.storybook",
-    summary: "Progressive, token-bounded reader for the model's Provenance Storybook (omits `privateNote` by default unless the host authorizes it; capped at 25 chapters). `includeEvidence` gives up to four exact project-visible source locators per chapter and their total count. `pendingEvidenceOnly` lists drafts with unchecked OCR. Filter by subject, element ids or key. Read `\"determination\"` in `reads.kinds` for a whole-model key, the review queue, or superseded versions.",
-    signature: "decisions.storybook(filter?: { subjectId?: string; elementIds?: readonly string[]; key?: string; includeSuperseded?: boolean; includePublicNotes?: boolean; includePrivateNotes?: boolean; includeEvidence?: boolean; pendingEvidenceOnly?: boolean; limit?: number }): StorybookIndex",
+    summary: "Progressive, token-bounded reader for the model's Provenance Storybook (omits `privateNote` by default unless the host authorizes it; capped at 25 chapters). `includeEvidence` gives up to four exact project-visible source locators per chapter and their total count. `pendingEvidenceOnly` lists drafts with unchecked OCR. Filter by subject, element ids or key. Use `offset` to skip earlier matches in the same revision. Read `\"determination\"` in `reads.kinds` for a whole-model key, the review queue, or superseded versions.",
+    signature: "decisions.storybook(filter?: { subjectId?: string; elementIds?: readonly string[]; key?: string; includeSuperseded?: boolean; includePublicNotes?: boolean; includePrivateNotes?: boolean; includeEvidence?: boolean; pendingEvidenceOnly?: boolean; offset?: number; limit?: number }): StorybookIndex",
     example: layout(`    const story = ctx.decisions.storybook({ includeEvidence: true, limit: 8 });\n    ctx.report("storybook", { active: story.activeCount, more: story.more, entries: story.entries });`),
     topics: ["storybook", "provenance", "decisions", "page evidence", "spreadsheet range", "OCR review", "incremental context", "design basis", "history"],
   },
@@ -5326,10 +5326,10 @@ export default defineScript({
   },
   {
     name: "documents.audienceWithheld",
-    summary: "Before sharing, issuing or exporting, counts the private notes a reader would not see: every legacy `privateNote` and every other firm's `privateNotes`, across all record kinds. Counts only, never the text. Omit the party for an outside audience (owner, permit reviewer). Hosts apply the same rule to shared copies, live traffic, issued snapshots, exports and forks.",
+    summary: "Before sharing, issuing or exporting, counts the private notes a reader would not see: every legacy `privateNote` and every other firm's `privateNotes`, across all record kinds. Counts only, never the text. Omit the party for an outside audience (owner, permit reviewer). Hosts apply the same rule to shared copies, live traffic, issued snapshots, exports and forks. To draft from that outside view, declare `reads: { sharedOnly: true }`: the host then leaves every private note out of what the script reads, even for someone allowed to see them.",
     signature: "audienceWithheld(ctx: ScriptContext, readerPartyId?: string | null): { readonly records: number; readonly notes: number }",
-    example: layout(`    const outside = documents.audienceWithheld(ctx);\n    const gc = documents.audienceWithheld(ctx, "firm:gc");\n    ctx.report("Notes an outside reader would not see", outside.notes);\n    ctx.report("Notes the contractor would not see", gc.notes);`, '{ kinds: ["determination", "question", "submittal", "rule"] }'),
-    topics: ["privacy", "private notes", "audience", "share", "issue", "export", "fork", "multi-firm", "preflight"],
+    example: kitExampleSource("shared-only-draft"),
+    topics: ["privacy", "private notes", "audience", "share", "issue", "export", "fork", "multi-firm", "preflight", "shared-only", "sharedOnly", "drafting", "outside reader"],
   },
   {
     name: "documents.impactedSheets",

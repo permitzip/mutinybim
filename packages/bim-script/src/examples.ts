@@ -724,6 +724,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["onPart", "part host", "hosted device", "card reader", "bollard", "mount on part", "equipment.place", "move host"],
   },
   {
+    name: "shared-only-draft",
+    title: "Draft from the shared view only",
+    builds: "A report-only draft for an outside reader: public-note excerpts by page, and a count of the private notes it could not see. Showcase G-925 shows it for RPZ-1.",
+    topics: ["sharedOnly", "shared view", "private notes", "outside reader", "owner", "permit reviewer", "draft", "privacy"],
+  },
+  {
     name: "duct-dogleg",
     title: "VAV duct connection on a drawn path",
     builds: "A VAV box sits 400 mm clear of a supply trunk. Two waypoints steer a 45-degree dogleg into the trunk's side.",
