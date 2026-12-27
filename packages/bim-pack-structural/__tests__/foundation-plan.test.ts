@@ -65,6 +65,28 @@ describe("strips", () => {
     expect(r.concreteMm3.stems / IN3).toBeCloseTo((200 + 100 - 8) * 8 * 24, 3);
   });
 
+  it("counts a lower stem through a higher strip and stem just once, in either order", () => {
+    const a = wall("A", [-100, 0], [100, 0], { end: 0 });
+    const b = wall("B", [0, -50], [0, 50], { end: 0, top: -12 });
+    for (const r of [plan([a, b]), plan([b, a])]) {
+      expect(r.complete).toBe(true);
+      expect(r.joints[0]?.kind).toBe("over");
+      expect(codes(r, "warning")).toContain("passes-over");
+      expect(r.concreteMm3.strips / IN3).toBeCloseTo(300 * 16 * 8, 3);
+      const shared = 8 * 16 * 8 + 8 * 8 * 12;
+      expect(r.concreteMm3.stems / IN3).toBeCloseTo((200 * 24 + 100 * 12) * 8 - shared, 3);
+      expect(r.concreteMm3.total / IN3).toBeCloseTo(84608, 3);
+    }
+  });
+
+  it("clips a crossing to the actual stem height even without an upper stem", () => {
+    const a = wall("A", [-100, 0], [100, 0], { end: 0, base: -18 });
+    const b = wall("B", [0, -50], [0, 50], { end: 0, top: -12, base: -12, stem: false });
+    const r = plan([a, b]);
+    expect(r.complete).toBe(true);
+    expect(r.concreteMm3.stems / IN3).toBeCloseTo(200 * 8 * 6 - 8 * 16 * 2, 3);
+  });
+
   it("keeps the deeper strip's concrete below the one it butts to", () => {
     const r = plan([wall("A", [-100, 0], [100, 0]), wall("B", [0, 0], [0, 50], { thick: 12, end: 0 })]);
     // 50 in long, 8 in of it under A: only the 4 in below A's bottom is B's there.
