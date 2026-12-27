@@ -1,4 +1,4 @@
-import { ONE_LINE_TEXT_MM, diagramNodes, drainSystemKinds, elevationText, oneLineItemsExtent, oneLineTextHeight, oneLineTextWidth } from "@permitzip/bim-kernel";
+import { ONE_LINE_TEXT_MM, diagramNodes, drainSystemKinds, elevationText, layoutNote, oneLineItemsExtent, oneLineTextHeight, oneLineTextWidth } from "@permitzip/bim-kernel";
 import type { UnitSystem, DiagramNode, DiagramPipe, ElementId, IsometricAzimuth, OneLineItem, OneLineTextLine, PipeLabel, RiserLevel, Vec2 } from "@permitzip/bim-kernel";
 // Keep the original plumbing package imports working after moving the shared orientation to the kernel.
 export { ISOMETRIC_AZIMUTHS, type IsometricAzimuth } from "@permitzip/bim-kernel";
@@ -122,6 +122,11 @@ interface Seg2D {
   readonly gaps: Array<readonly [number, number]>;
 }
 
+/** Clear space kept around a label. */
+const LABEL_PAD_MM = 0.6;
+/** A label on another label is worse than one on any length of pipe (paper mm). */
+const ON_A_LABEL = 1e6;
+
 interface LabelBox {
   readonly x0: number;
   readonly y0: number;
@@ -133,20 +138,20 @@ function boxesOverlap(a: LabelBox, b: LabelBox): boolean {
   return a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
 }
 
-/** Whether the segment p->q enters the box. */
-function segmentInBox(p: Vec2, q: Vec2, box: LabelBox): boolean {
+/** How much of the segment p->q lies inside the box, mm. */
+function lengthInBox(p: Vec2, q: Vec2, box: LabelBox): number {
   let lo = 0;
   let hi = 1;
   for (const [from, by, min, max] of [[p.x, q.x - p.x, box.x0, box.x1], [p.y, q.y - p.y, box.y0, box.y1]] as const) {
     if (Math.abs(by) < 1e-9) {
-      if (from <= min || from >= max) return false;
+      if (from <= min || from >= max) return 0;
       continue;
     }
     const [enter, leave] = by > 0 ? [(min - from) / by, (max - from) / by] : [(max - from) / by, (min - from) / by];
     lo = Math.max(lo, enter);
     hi = Math.min(hi, leave);
   }
-  return lo < hi;
+  return Math.max(0, hi - lo) * Math.hypot(q.x - p.x, q.y - p.y);
 }
 
 /** Parameter (t, u) where segment p0->p1 strictly crosses q0->q1 away from endpoints, or null. */
@@ -348,34 +353,36 @@ export function layoutPipingIsometric(roots: readonly DiagramNode[], pipes: read
 
   // Non-overlapping label placement tracker (paper mm).
   const placedBoxes: LabelBox[] = [];
-  const placeLabel = (base: Vec2, w: number, h: number): Vec2 => {
-    const offsets: ReadonlyArray<readonly [number, number]> = [
-      [0, 0],
-      [0, h + 1.4],
-      [0, -(h + 1.4)],
-      [w * 0.75, h * 0.5],
-      [-(w * 0.85), h * 0.5],
-      [0, (h + 1.4) * 2],
-      [0, -(h + 1.4) * 2],
-      [w * 0.9, -(h + 1.4)],
-      [-(w * 0.9), h + 1.4],
-    ];
-    for (const [ox, oy] of offsets) {
-      const cand = { x: base.x + ox, y: base.y + oy };
-      const box: LabelBox = { x0: cand.x - 0.6, y0: cand.y - h - 0.6, x1: cand.x + w + 0.6, y1: cand.y + 0.6 };
-      if (!placedBoxes.some((b) => boxesOverlap(box, b))) {
-        placedBoxes.push(box);
-        return round(cand);
-      }
+  // What a label must stay off: its backing hides what it covers, so a pipe under one reads as broken.
+  const drawn: Array<{ readonly a: Vec2; readonly b: Vec2 }> = segs.map(({ a, b }) => ({ a, b }));
+  /** The first spot clear of other labels, pipes and symbols; where every spot covers some, the one that covers least. */
+  const placeLabel = (spots: readonly Vec2[], w: number, h: number): Vec2 => {
+    const boxAt = (at: Vec2): LabelBox => ({ x0: at.x - LABEL_PAD_MM, y0: at.y - h - LABEL_PAD_MM, x1: at.x + w + LABEL_PAD_MM, y1: at.y + LABEL_PAD_MM });
+    const xs = spots.map((at) => at.x);
+    const ys = spots.map((at) => at.y);
+    const reach: LabelBox = { x0: Math.min(...xs) - LABEL_PAD_MM, y0: Math.min(...ys) - h - LABEL_PAD_MM, x1: Math.max(...xs) + w + LABEL_PAD_MM, y1: Math.max(...ys) + LABEL_PAD_MM };
+    const near = drawn.filter(({ a, b }) => lengthInBox(a, b, reach) > 0);
+    let best: { readonly at: Vec2; readonly covers: number } | null = null;
+    for (const at of spots) {
+      const box = boxAt(at);
+      const covers = near.reduce((sum, { a, b }) => sum + lengthInBox(a, b, box), 0) + (placedBoxes.some((b) => boxesOverlap(box, b)) ? ON_A_LABEL : 0);
+      if (!best || covers < best.covers - 0.01) best = { at, covers };
+      if (covers === 0) break;
     }
-    const fallback = round({ x: base.x, y: base.y + (h + 1.4) * 2 });
-    placedBoxes.push({ x0: fallback.x, y0: fallback.y - h, x1: fallback.x + w, y1: fallback.y });
-    return fallback;
+    const at = round(best?.at ?? { x: 0, y: 0 });
+    placedBoxes.push(boxAt(at));
+    return at;
+  };
+  /** How wide a label prints in a box this wide, its backing included; a wrapped one is as wide as its longest line. */
+  const labelWidth = (lines: readonly OneLineTextLine[], w: number): number => {
+    if (oneLineTextWidth(lines, Infinity, ONE_LINE_TEXT_MM) > w) return Math.min(w, Math.max(...layoutNote(lines.map((l) => ({ runs: [l] })), { width: w, height: null, size: ONE_LINE_TEXT_MM }).lines.map((l) => l.right)) + 0.5);
+    return Math.min(w, Math.max(oneLineTextWidth(lines, w, ONE_LINE_TEXT_MM), 4, ...lines.map((l) => l.text.length * ONE_LINE_TEXT_MM * 0.62)));
   };
 
   // Fixtures, inline devices (meters, RPZs, gas regulators, shutoff valves, cleanouts), and sources placed first so pipe callouts route cleanly around them.
   // Deduplicate shared physical fixtures & inline devices (`elementId`) across systems so each is labeled ONCE on the isometric.
   const seenIsoElements = new Set<string>();
+  const stations: Array<{ readonly n: DiagramNode; readonly c: Vec2; readonly r: number }> = [];
   for (const n of all) {
     if (!n.at || n.role === "branch" || n.elementId === null) continue;
     const upperName = n.name.toUpperCase();
@@ -386,6 +393,10 @@ export function layoutPipingIsometric(roots: readonly DiagramNode[], pipes: read
     }
     const c = P(n.at);
     const r = n.role === "device" ? 1.1 : 1.5;
+    stations.push({ n, c, r });
+    drawn.push({ a: { x: c.x - r, y: c.y }, b: { x: c.x + r, y: c.y } }, { a: { x: c.x, y: c.y - r }, b: { x: c.x, y: c.y + r } });
+  }
+  for (const { n, c, r } of stations) {
     items.push({ shape: "polyline", points: [round({ x: c.x - r, y: c.y }), round({ x: c.x, y: c.y + r }), round({ x: c.x + r, y: c.y }), round({ x: c.x, y: c.y - r })], closed: true, weight: "medium", nodeId: n.id });
 
     // Label sources, fixtures, AND named inline devices (meters, RPZs, regulators, SOVs, cleanouts). Anonymous reducers (lines.length === 0) stay unlabeled.
@@ -396,12 +407,22 @@ export function layoutPipingIsometric(roots: readonly DiagramNode[], pipes: read
           : []
         : [...n.lines.slice(0, 1)];
     if (lines.length > 0) {
-      const w = n.role === "source" ? 36 : n.role === "device" ? Math.max(10, Math.min(24, (lines[0]?.text.length ?? 4) * 2.1 + 2)) : 14;
+      const room = n.role === "source" ? 36 : n.role === "device" ? Math.max(10, Math.min(24, (lines[0]?.text.length ?? 4) * 2.1 + 2)) : 14;
+      const printed = labelWidth(lines, room);
+      // A name that wraps takes only its longest line, so its backing doesn't reach the symbol from the left.
+      const w = oneLineTextWidth(lines, Infinity, ONE_LINE_TEXT_MM) > room ? printed : room;
       const h = oneLineTextHeight(lines, w);
-      const base = { x: c.x + r + 1.0, y: c.y + h / 2 };
-      const at = placeLabel(base, w, h);
-      if (Math.hypot(at.x - base.x, at.y - base.y) > 3.0) {
-        items.push({ shape: "line", points: [round({ x: c.x + r, y: c.y }), round({ x: at.x - 0.5, y: at.y - h / 2 })], weight: "thin", nodeId: n.id });
+      // Beside the symbol, on its right or its left; then a line or more up or down, on a leader.
+      const right = c.x + r + 1.0;
+      const left = c.x - r - 1.0 - printed;
+      const beside = c.y + h / 2;
+      const row = h + 1.4;
+      const at = placeLabel([0, row, -row, 2 * row, -2 * row, 3 * row, -3 * row].flatMap((up) => [{ x: right, y: beside + up }, { x: left, y: beside + up }]), printed, h);
+      if (Math.abs(at.y - beside) > 0.1) {
+        const from = at.x > c.x ? { x: c.x + r, y: c.y } : { x: c.x - r, y: c.y };
+        const to = { x: at.x > c.x ? at.x - 0.5 : at.x + printed + 0.5, y: at.y - h / 2 };
+        items.push({ shape: "line", points: [round(from), round(to)], weight: "thin", nodeId: n.id });
+        drawn.push({ a: from, b: to });
       }
       items.push({ shape: "text", at, widthMm: w, lines, nodeId: n.id, role: n.role === "device" ? "device" : "equipment", mask: true });
     }
@@ -432,7 +453,7 @@ export function layoutPipingIsometric(roots: readonly DiagramNode[], pipes: read
     const name = (mark: (typeof marks)[number], up: number): boolean => {
       for (const [end, x] of [[mark.x0, mark.x0 - FLOOR_LABEL_GAP_MM - w], [mark.x1, mark.x1 + FLOOR_LABEL_GAP_MM]] as const) {
         const box: LabelBox = { x0: x, x1: x + w, y0: mark.y + up - h / 2, y1: mark.y + up + h / 2 };
-        if (placedBoxes.some((b) => boxesOverlap(box, b)) || segs.some((s) => segmentInBox(s.a, s.b, box))) continue;
+        if (placedBoxes.some((b) => boxesOverlap(box, b)) || segs.some((s) => lengthInBox(s.a, s.b, box) > 0)) continue;
         // The pipe sizes placed next stay off the mark too.
         placedBoxes.push(box, { x0: mark.x0, x1: mark.x1, y0: mark.y - 0.3, y1: mark.y + 0.3 });
         items.push({ shape: "line", points: [round({ x: mark.x0, y: mark.y }), round({ x: mark.x1, y: mark.y })], weight: "thin", dashed: true, nodeId: "floors" });
@@ -473,10 +494,23 @@ export function layoutPipingIsometric(roots: readonly DiagramNode[], pipes: read
     }
     if (lines.length === 0) continue;
     labelled.add(best.id);
-    const mid = { x: (best.a.x + best.b.x) / 2, y: (best.a.y + best.b.y) / 2 };
     const w = 13;
     const h = oneLineTextHeight(lines, w);
-    const at = placeLabel({ x: mid.x + 1.0, y: mid.y + h + 0.6 }, w, h);
+    const printed = labelWidth(lines, w);
+    // Beside the pipe's middle, on whichever side its slant leaves clear; then further along it; then off it, on a leader.
+    const { a, b } = best;
+    const beside = [0.5, 0.35, 0.65, 0.2, 0.8].flatMap((t) => {
+      const on = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+      return [on.y + h + 0.6, on.y - 0.8].flatMap((y) => [{ x: on.x + 1.0, y }, { x: on.x - 1.0 - printed, y }]);
+    });
+    const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    const off = [6, 12, 18].flatMap((d) => [mid.y + d + h, mid.y - d].flatMap((y) => [{ x: mid.x + d, y }, { x: mid.x - d - printed, y }]));
+    const at = placeLabel([...beside, ...off], printed, h);
+    if (off.some((spot) => Math.hypot(spot.x - at.x, spot.y - at.y) < 0.02)) {
+      const to = { x: at.x > mid.x ? at.x - 0.5 : at.x + printed + 0.5, y: at.y - h / 2 };
+      items.push({ shape: "line", points: [round(mid), round(to)], weight: "thin", nodeId: `pipe:${best.id}` });
+      drawn.push({ a: mid, b: to });
+    }
     items.push({ shape: "text", at, widthMm: w, lines, nodeId: `pipe:${best.id}`, role: "device", mask: true });
   }
 
