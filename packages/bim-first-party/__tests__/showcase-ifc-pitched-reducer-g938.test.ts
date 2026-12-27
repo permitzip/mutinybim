@@ -36,7 +36,7 @@ const commit = (head: ModelState, command: Command, history: readonly Changeset[
 
 it("lands the reducer as a native transition along the drain's fall, joined to the manhole and the drain", () => {
   const reducer = model.elements[IFC_PITCHED_REDUCER_ID] as RunFitting | undefined;
-  expect(reducer).toMatchObject({ kind: "run_fitting", fittingType: "transition" });
+  expect(reducer).toMatchObject({ kind: "run_fitting", fittingType: "transition", family: "dwv.reducer", params: { takeout_mm: 120 } });
   const [toManhole, toDrain] = reducer!.ports;
   expect(toManhole?.link?.elementId).toBe(IFC_PITCHED_REDUCER_MANHOLE_ID);
   expect(toDrain?.link?.elementId).toBe(IFC_PITCHED_REDUCER_DRAIN_ID);
@@ -104,8 +104,14 @@ it("rules out the distant point reducer for travel but retains uncertainty near 
   const sweep = type?.kind === "part_type" && type.definition.positions?.find(p => p.id === "swing")?.sweep;
   if (!sweep) throw new Error("Missing door swing");
   expect(partTravelContact(model, door, sweep, 1)).toMatchObject({ kind: "contact-bracket", obstacleId: "showcase-hinge-stop" });
+  // Files without a declared make still land as point transitions.
+  const point = { ...reducer };
+  Reflect.deleteProperty(point, "family");
+  Reflect.deleteProperty(point, "params");
+  const distant = { ...model, elements: { ...model.elements, [point.id]: point } };
+  expect(partTravelContact(distant, door, sweep, 1)).toMatchObject({ kind: "contact-bracket", obstacleId: "showcase-hinge-stop" });
   const position = { ...door.position, z: door.offsetMm + 300 };
-  const nearby = { ...reducer, position, levelId: door.levelId, ports: reducer.ports.map(port => ({ ...port, position })) };
+  const nearby = { ...point, position, levelId: door.levelId, ports: reducer.ports.map(port => ({ ...port, position })) };
   const moved = { ...model, elements: { ...model.elements, [reducer.id]: nearby } };
   expect(partTravelContact(moved, door, sweep, 1)).toMatchObject({ kind: "not-checked", reason: expect.stringContaining(reducer.id) });
 });

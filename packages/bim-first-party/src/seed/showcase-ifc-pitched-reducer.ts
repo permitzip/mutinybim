@@ -120,11 +120,18 @@ export function ifcPitchedReducerSource(): ImportSource {
     ports: [port(p(G.manhole, "in"), "Inlet", INLET, { x: 1, y: 0, z: 0 }, INLET_MM, p(G.reducer, "a"), "SINK")],
   };
   // The reducer: both openings at the inlet, each pointing along the drain's fall, not the manhole's level inlet.
-  const reducerBody = tube(INLET, { x: 120 * UP.x, y: 0, z: 120 * UP.z }, INLET_MM / 2);
+  const takeout = 120;
+  const reducerBody = tube(INLET, { x: takeout * UP.x, y: 0, z: takeout * UP.z }, INLET_MM / 2);
   const reducerBounds = bodyBounds(reducerBody);
   const reducer: ImportProduct = {
     ...base(G.reducer, "IfcPipeFitting", "Reducer / increaser", reducerBounds),
     generalEntities: ["IfcFlowFitting"], predefinedType: "TRANSITION",
+    // The two connection points coincide. Carry the example's physical length
+    // in its fitting data so the native reducer has faces for visibility checks.
+    fittingMake: {
+      family: "dwv.reducer",
+      values: [{ set: "Fitting", property: "Take-out", value: takeout, unit: "mm", parameter: { name: "takeout_mm", kind: "number", unit: "mm" } }],
+    },
     geometry: { extrusions: [reducerBody], bounds: reducerBounds, unread: null },
     properties: ORGANIZATION, material: null,
     ports: [
