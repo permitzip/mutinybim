@@ -226,7 +226,7 @@ export function showcaseHouseSheets(m: ModelState): readonly Command[] {
   const code = ndsCodeOfRecord(m.elements);
   if (!floor || !joist || !code.ok) throw new Error("S-615: no floor framing or NDS record");
   const input = {
-    material: "sawn_lumber", dead_plf: 13.33, live_plf: 53.33, load_source: "Synthetic: 10 psf dead, 40 psf live, 16 in. tributary width",
+    material: "sawn_lumber", dead_plf: 13.33, live_plf: 53.33, load_source: "Synthetic: 10 psf (0.479 kPa) dead, 40 psf (1.915 kPa) live, 16 in (406.4 mm) tributary width",
     fb_psi: SAMPLE_SAWN_VALUES.fb_psi, fv_psi: SAMPLE_SAWN_VALUES.fv_psi, fc_perp_psi: SAMPLE_SAWN_VALUES.fc_perp_psi, e_psi: SAMPLE_SAWN_VALUES.e_psi, emin_psi: SAMPLE_SAWN_VALUES.emin_psi,
     design_value_source: "SAMPLE numbers, not a real species or grade", size_factor: 1.1, repetitive_member: true, compression_edge: "continuously_braced", live_deflection_limit: 360, total_deflection_limit: 240,
   };
@@ -241,7 +241,7 @@ export function showcaseHouseSheets(m: ModelState): readonly Command[] {
   } as Command);
   const port = (sheetId: string, viewId: string, x: number, y: number): Command => ({ type: "place_viewport", viewportId: `vp-${viewId.slice(5)}`, sheetId, viewId, center: { x, y } } as Command);
   const block = (key: string, sheetId: string, x: number, y: number, template: string, subjectId: string, title: string, calc: string, options?: Readonly<Record<string, unknown>>): Command =>
-    ({ type: "add_field_block", itemId: `calc-s615-${key}`, sheetId, at: { x, y }, textSize: sheetId === lists && key !== "checks" ? 2 : 1.4, block: { template, subjectId, title, calc: { template: calc, ...(options ? { options } : {}) } } } as Command);
+    ({ type: "add_field_block", itemId: `calc-s615-${key}`, sheetId, at: { x, y }, textSize: sheetId === lists && key !== "checks" && key !== "details" ? 2 : 1.4, block: { template, subjectId, title, calc: { template: calc, ...(options ? { options } : {}) } } } as Command);
   const note = (key: string, ownerId: string, x: number, y: number, width: number, title: string, lines: readonly string[]): Command => ({
     type: "create_text_note", itemId: `note-s615-${key}`, ownerId, at: { x, y }, width, textSize: 2.1, paragraphs: [{ runs: [{ text: title, bold: true }] }, ...lines.map((text) => ({ runs: [{ text }] }))],
   } as Command);
@@ -285,7 +285,7 @@ export function showcaseHouseSheets(m: ModelState): readonly Command[] {
     block("connectors", coordination, 290, 270, "Wood connector schedule and checks", ids.connectors, "WOOD CONNECTORS (SYNTHETIC PRODUCTS)", CONNECTOR_SHEET_ID),
     block("fire", coordination, 480, 24, "Fire blocking: places, blocks and what is left to decide", ids.fireBlocking, "FIRE BLOCKING BY IRC 2021 R302.11", FIRE_BLOCKING_SHEET_ID),
     note("coordination", coordination, 480, 260, 230, "WHAT THIS HOUSE LEAVES TO SETTLE", [
-      "1. PLUMBING: THE 4 IN. DRAIN TAKES TOO MUCH OF THE NORTH WALL'S STUDS. MECHANICAL: THE 8 IN. DUCT TAKES TOO MUCH OF NINE JOISTS. EACH TABLE ROW SAYS WHAT EITHER SIDE CAN DO; NOTHING IS CUT OR MOVED FOR THEM.",
+      "1. PLUMBING: THE 4 IN (102 MM) DRAIN TAKES TOO MUCH OF THE NORTH WALL'S STUDS. MECHANICAL: THE 8 IN (203 MM) DUCT TAKES TOO MUCH OF NINE JOISTS. EACH TABLE ROW SAYS WHAT EITHER SIDE CAN DO; NOTHING IS CUT OR MOVED FOR THEM.",
       "2. STRUCTURAL: THE GIRDER'S ENDS AND THE RIDGE'S END POSTS STAND IN THE END WALLS. OPEN THE STUDS AND PLATES FOR THEM, WITH A POST OR STUD PACK UNDER AND A TIE ACROSS THE PLATES.",
       "3. RAFTERS SEATED ON PLATES, HANGERS ON HEADERS AND PIPES IN HOLES WITHIN THE LIMITS ARE MEANT TO TOUCH AND ARE NOT LISTED.",
     ]),
@@ -293,8 +293,9 @@ export function showcaseHouseSheets(m: ModelState): readonly Command[] {
     sheet(lists, "S-618", "TWO-STORY WOOD HOUSE: SCHEDULES", 367.996),
     block("bracing", lists, 30, 24, "Braced wall lines (IRC 2021 R602.10)", ids.bracing, "PRESCRIPTIVE WALL BRACING, AS AN ALTERNATIVE (SYNTHETIC LENGTHS)", WALL_BRACING_SHEET_ID),
     block("lumber", lists, 205, 24, "Wood cut list", ids.fireBlocking, "LUMBER FOR THE WHOLE HOUSE", WOOD_ORDER_SHEET_ID),
-    block("checks", lists, 380, 24, "Lateral system schedule", ids.lateral, "CAPACITY AND DRIFT CHECKS BY SDPWS 2021 (SYNTHETIC)", LATERAL_SHEET_ID, { show: "governing" }),
-    note("lists", lists, 555, 24, 180, "TWO WAYS TO BRACE, ONE LUMBER LIST", [
+    block("checks", lists, 380, 24, "Lateral system schedule", ids.lateral, "CAPACITY CHECKS BY SDPWS 2021 (SYNTHETIC)", LATERAL_SHEET_ID, { show: "governing_capacity" }),
+    block("details", lists, 555, 24, "Lateral system schedule", ids.lateral, "ASSEMBLIES, DESIGN FACTORS AND DRIFT (SYNTHETIC)", LATERAL_SHEET_ID, { show: "check_details" }),
+    note("lists", lists, 30, 395, 300, "TWO WAYS TO BRACE, ONE LUMBER LIST", [
       "1. THE PRESCRIPTIVE BRACING IS AN ALTERNATIVE TO THE DESIGNED SHEAR WALLS OF S-616, NOT AN ADDITION. THE LENGTHS IN PLACE OF TABLE R602.10.3 ARE SYNTHETIC.",
       "2. THE LUMBER LIST TAKES EVERY MEMBER OF THE HOUSE'S WALL, FLOOR AND ROOF FRAMING AND ITS FIRE BLOCKS. SHEATHING, CONNECTORS AND FASTENERS ARE NOT IN IT, AND NO WASTE IS ADDED.",
       "SYNTHETIC. NOT FOR CONSTRUCTION.",

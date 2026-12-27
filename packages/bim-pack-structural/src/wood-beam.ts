@@ -35,7 +35,7 @@ export const nds = (clause: string, detail: string): Citation => ({ source: "cod
 /** Net thickness from which sawn lumber counts as a timber: 5 in. nominal, dressed to 4 1/2 in. */
 const TIMBER_MIN_IN = 4.5;
 /** The permanent load duration factor, Table 2.3.2, for dead load acting alone. */
-const CD_PERMANENT = 0.9;
+export const CD_PERMANENT = 0.9;
 const RB_MAX = 50;
 
 const needed = (what: string) => ({ error: `State ${what}` });

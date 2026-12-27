@@ -140,6 +140,8 @@ export interface ConnectionPrincipal {
   readonly canManage?: boolean;
   /** Only a host that verified this person's account may establish private-note origin. */
   readonly verifiedNoteAccountId?: string;
+  /** Set by a host that withholds private record notes from this connection. */
+  readonly privateNotesHidden?: true;
   /** Tell the editor its effective permissions for this copy. Defaults to on for role-aware hosts. */
   readonly reportWriteAccess?: boolean;
   /** Round 11 (W11): what the person holds on the copy this hub serves and every copy above it. Absent: a host that decides per model only. */
@@ -650,6 +652,11 @@ export class SyncHub {
     }
   }
 
+  /** The app's own approval was answered: a request in the meeting that waited for it goes with it. */
+  approvalAnswered(approvalId: string, saved: boolean): void {
+    this.asks.answered(approvalId, saved);
+  }
+
   /** The run of a person's assistant this connection is, and whose requests it hears: null for someone the server can't name. */
   private assistantRun(connectionId: string, principal: ConnectionPrincipal): { readonly id: string; readonly hearer: string | null } | null {
     const verified = principal.actorId !== "*";
@@ -747,7 +754,7 @@ export class SyncHub {
     }
     if (isBranchClientMessage(msg)) {
       const branches = this.options.branches;
-      const reply = branches ? await branches.handle(msg, principal, (head) => this.visibleRevision(conn.id, head)) : { type: "request_refused" as const, requestId: msg.requestId, reason: BRANCHES_UNAVAILABLE };
+      const reply = branches ? await branches.handle(msg, { ...principal, current: () => this.principalOf(conn.id) }, (head) => this.visibleRevision(conn.id, head)) : { type: "request_refused" as const, requestId: msg.requestId, reason: BRANCHES_UNAVAILABLE };
       if (reply.type === "branch_rebase_result" && reply.status === "rebased") {
         await this.broadcastWelcome();
       }
@@ -859,12 +866,17 @@ export class SyncHub {
         this.origin.set(key, conn.id);
         let outcome;
         try {
-          const notManager = principal.canManage === false ? { managerRequired: true as const } : {};
+          const restrictions = {
+            ...(principal.canManage === false ? { managerRequired: true as const } : {}),
+            ...(principal.privateNotesHidden ? { privateNotesHidden: true as const } : {}),
+          };
           // A discard is decided on Main at this branch's start, read here, never sent by the client (#1335).
           const discard = request.command.type === "discard_branch_changes" ? await this.discardBase(request.command.ids) : {};
-          outcome = readOnlyReason
-            ? await this.sequencer.submit(request, { readOnlyReason, ...notManager, ...discard })
-            : await this.sequencer.submit(request, principal.verifiedNoteAccountId || principal.canManage === false || "branchBase" in discard ? { ...(principal.verifiedNoteAccountId ? { verifiedNoteAccountId: principal.verifiedNoteAccountId } : {}), ...notManager, ...discard } : undefined);
+          const context = {
+            ...restrictions, ...discard,
+            ...(readOnlyReason ? { readOnlyReason } : principal.verifiedNoteAccountId ? { verifiedNoteAccountId: principal.verifiedNoteAccountId } : {}),
+          };
+          outcome = await this.sequencer.submit(request, Object.keys(context).length ? context : undefined);
         } catch (err) {
           if (this.origin.get(key) === conn.id) this.origin.delete(key);
           // Not decided, not saved: say so plainly and let the client retry with the same key.
@@ -991,6 +1003,7 @@ export class SyncHub {
         return;
       }
       case "asks_listen":
+      case "ask_approval":
       case "ask_report": {
         const run = this.assistantRun(conn.id, principal);
         if (!run) this.sendTo(conn, { type: "request_refused", requestId: msg.requestId, reason: "Only a person's own assistant can hear what they ask for." });

@@ -72,7 +72,7 @@ export interface SharedDriving {
   /** They stopped walking or went quiet: what they drove stays where it is. */
   left(connection: string): void;
   /** Where the eyes of someone at the wheel are, and the height of the top of what they drive, as it is drawn. */
-  seatOf(connection: string): { readonly eyes: THREE.Vector3; readonly topM: number; /** They drive it on their feet. */ readonly standing: boolean; /** What each of their hands is on. */ readonly hands: Held } | null;
+  seatOf(connection: string): { readonly eyes: THREE.Vector3; readonly topM: number; /** They drive it on their feet. */ readonly standing: boolean; /** They walk with it, so they stride, and their feet are at the height they say. */ readonly onFoot?: boolean; /** What each of their hands is on. */ readonly hands: Held } | null;
 }
 
 const MAX_UNSAID = 8;
@@ -169,11 +169,13 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
   let paceMPerS = 0;
   // How far they still are from the seat they are getting onto.
   const aside = new THREE.Vector3();
+  const walkedAt = new THREE.Vector3();
   const seat = new THREE.Vector3();
   // What they said they climb by, and what they hold of what they drive.
   let climbed: [left: FigureHold | null, right: FigureHold | null] | null = null;
   const driven: [left: FigureHold | null, right: FigureHold | null] = [null, null];
   let sinceHeld = 0;
+  const shadow = wardrobe?.shadows.add();
   /** Put on what they want once it is made. */
   const dressed = (dt: number, avatar: string | undefined) => {
     sinceDressed += dt;
@@ -227,6 +229,13 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
         // They ride with the part as it is drawn, so neither slides about on the other.
         seat.set(driver.eyes.x, driver.eyes.y - eye, driver.eyes.z);
         if (!aboard) aside.subVectors(root.position, seat);
+        if (driver.onFoot) {
+          seat.y = THREE.MathUtils.lerp(root.position.y, p.y, alpha);
+          aside.y = 0;
+          // Once they are at the handle, not while they are still being drawn up to it.
+          if (aboard && walkedAt.distanceTo(seat) < 4) stride = Math.hypot(seat.x - walkedAt.x, seat.z - walkedAt.z);
+          walkedAt.copy(seat);
+        }
         if (aside.length() > 4) aside.set(0, 0, 0);
         root.position.addVectors(seat, aside.multiplyScalar(1 - alpha));
         for (const side of [0, 1] as const) {
@@ -276,6 +285,10 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
       }
       // Never fill the screen when two people drop at exactly the same spot.
       root.visible = Math.hypot(root.position.x - camera.position.x, root.position.z - camera.position.z) > .48 || distance > 2.3;
+      // On whatever they stand on. Someone off the ground is looked under, and one aboard something stands on that.
+      const off = p.stance === "air" || climbed !== null;
+      if (!root.visible || driver) shadow?.hide();
+      else shadow?.lay(root.position, off ? wardrobe?.floorUnder(root.position) ?? null : root.position.y, root.rotation.y, figure.spread, figure.touches);
       if (tag) {
         const h = THREE.MathUtils.clamp(distance * .032, .12, .68);
         // Over the roof of what they drive, where it can be read.
@@ -283,9 +296,15 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
         tag.sprite.scale.set(h * tag.aspect, h, 1);
       }
     },
+    /** Nobody sees them until they step again. */
+    hide() {
+      root.visible = false;
+      shadow?.hide();
+    },
     dispose() {
       root.removeFromParent();
       stopWaiting();
+      shadow?.dispose();
       figure.dispose();
       tag?.sprite.material.map?.dispose();
       tag?.sprite.material.dispose();
