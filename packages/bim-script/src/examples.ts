@@ -142,6 +142,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "fabric-duct-airflow", title: "Fabric duct: outlets, airflow, static pressure and throw",
     builds: "Draws a 20 in. x 40 ft fabric duct as an air terminal and runs a rooftop unit to it. Finds how many 2 in. orifices at 5 and 7 o'clock pass 1,600 CFM at 0.5 in. w.g. with mechanical.fabricDuctOutlets, then solves every outlet, the static pressure along the duct, throw and the air speed at head height with mechanical.fabricDuct, which puts the airflow on the duct run and the static pressure in the unit's external static. Lists the duct on a fabric duct schedule that names the assumed coefficients.",
     topics: ["fabric duct", "textile duct", "duct sock", "air sock", "cloth duct", "air dispersion", "perforated duct", "perforated", "nozzle", "orifice", "permeable", "static regain", "static pressure", "throw", "terminal velocity", "outlet velocity", "cfm", "fan esp", "fabric duct schedule", "mechanical.fabricDuct", "mechanical.fabricDuctOutlets", "M-406"] },
+  { name: "duct-flat-patterns", title: "Duct flat patterns for the sheet metal shop: cut list and DXF",
+    builds: "Draws a 24x12 supply duct that drops to 16x12, with a tap on it. Lays it flat with mechanical.ductCutList from the shop's own gauge, joint length, seam and connector sizes: a blank for each full joint, the short joint and the sides of the transition, with bend lines, area and weight. Reports the joint with the tap's opening and the tap itself, which it doesn't lay out. Keeps the list with mechanical.saveDuctCutList, puts it on a sheet, and exports a ZIP with a true-size DXF for each mark and the cut list with mechanical.exportDuctBlanks.",
+    topics: ["fabrication", "sheet metal", "flat pattern", "unfold", "duct blank", "cut list", "DXF", "plasma", "nesting", "MAJ", "CAMduct", "shop drawing", "LOD 400", "gauge", "weight", "transition", "seam", "Pittsburgh", "TDC", "mechanical.ductCutList", "mechanical.saveDuctCutList", "mechanical.exportDuctBlanks", "M-407"] },
   { name: "lined-return-elbow-sound", title: "Lined return elbow: sound taken off, room noise and speech between offices",
     builds: "Draws two shop-built return elbows, each up from a ceiling grille, through a 90° turn and over, with a 1 in. liner. Reads one elbow's attenuation per octave band and the noise a ceiling unit leaves in the office (NC, with a limit on dBA) with mechanical.ductAcoustics, from entered sound power, then the speech carried to the next office up one elbow, across the ceiling space and down the other with mechanical.roomCrosstalk. Bands with no published value are withheld in words.",
     topics: ["acoustics", "sound", "noise", "duct noise", "sound attenuation", "attenuation", "octave band", "lined duct", "duct liner", "acoustic liner", "return elbow", "lined elbow", "sound boot", "transfer duct", "return air", "plenum return", "crosstalk", "speech privacy", "NC", "noise criteria", "dBA", "insertion loss", "sound power", "STC", "CAC", "silencer", "mechanical.ductAcoustics", "mechanical.roomCrosstalk", "M-405"] },
@@ -1195,6 +1198,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["coffee table", "draco", "glb", "visual asset", "rendering", "furniture", "showcase"],
   },
   {
+    name: "finish-schedule-join",
+    title: "Finish schedule joined to rooms",
+    builds: "Three rooms (101, 102, 103), then a four-row finish schedule read from a linked synthetic vector PDF and joined to them by room number with building.matchSchedule: three rows match, row 105 names no room, and the report reconciles the counts both ways.",
+    topics: ["schedule", "finish schedule", "specification", "join", "reconcile", "room number", "matchSchedule", "unmatched"],
+  },
+  {
     name: "undo-delete-keeps-phase",
     title: "Undo a deletion in a different group and phase",
     builds: "On Showcase E-001, prepare and inspect an isolated review wall, delete it in another active group and phase, then undo your own delete. Check the implicit defaults and explicitly authored membership.",
@@ -1355,6 +1364,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural", "wood", "header", "stud", "design", "member selection", "NDS", "allowable stress design", "column stability", "residential", "wall framing", "struct.wood_header_design", "struct.wood_stud"],
   },
   {
+    name: "wood-connections",
+    title: "Wood connections and bearing: ledger bolts, a toe-nail and a post on a beam (NDS 2018)",
+    builds: "Checks a 2x ledger's 1/2 in. bolts on a rim with struct.wood_connection (yield limits, geometry and group action factors), shows the same bolts refused when they are too close to the loaded edge, checks a toe-nailed block, and checks a post on a beam with struct.wood_bearing on both sides of the joint: the beam across its grain and the post's end. Report only. Sample properties and loads; not for construction.",
+    topics: ["structural", "wood", "connection", "ledger", "deck ledger", "bolt", "nail", "toe-nail", "lag screw", "bearing", "post", "beam", "NDS", "allowable stress design", "residential", "struct.wood_connection", "struct.wood_bearing"],
+  },
+  {
     name: "wood-floor-framing",
     title: "Wood floor framing with a stair hole, a girder and a joist design (NDS 2018)",
     builds: "Frames a 16 ft x 12 ft upper floor in 2x10s at 16 in. from the engineer's inputs: two bearing walls, a 3-2x10 girder on 4x4 posts, doubled headers and trimmers round a 4 ft x 3 ft stair hole, tail joists, rims, bands and blocking over the girder. Reports the schedule, cut list and findings; designs joist J1 with struct.wood_floor_member under the NDS 2018 Code of Record (span and bearing from the framing, loads and sample design values stated); saves the design and the framing as parts and reads both back.",
@@ -1371,6 +1386,24 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Residential gravity load transfer: a two-story wood house from roof to footings",
     builds: "Builds a 24 ft x 24 ft two-story wood house (2x6 walls on strip footings and a pad, a door and a window, 2x10 joists on a 3-2x10 girder and 4x4 posts around a stair hole, a 6/12 gable on a 3-2x12 ridge beam and 6x6 posts) and carries its gravity loads down with structural.gravityTransfer under area loads stated with their sources. Reads back the reactions by case, foundation reactions, the equilibrium check (applied = foundations + handed off + no support), the posts the gable needs as proposals (none added), the findings and the review state; records a review, changes a stated load and shows the review going stale. Loads are carried, not designed.",
     topics: ["structural", "wood", "gravity", "load path", "load transfer", "reactions", "foundation reactions", "equilibrium", "bearing wall", "header", "girder", "post", "concentrated load", "missing support", "multi-story", "review", "stale", "residential"],
+  },
+  {
+    name: "residential-wood-house",
+    title: "A two-story wood house, from framing to lumber list",
+    builds: "Builds a 32 ft x 24 ft two-story wood house and takes it all the way: framing, an NDS joist check, the gravity path to the footings, shear walls by SDPWS 2021 (one perforated, one with force transfer round its window), connectors chosen from an engineer's own library, fire blocking, services judged against the IRC's cutting limits, and one lumber list. Then widens a door, raises the floor load, tries deeper joists and closes their spacing, and reads each answer again.",
+    topics: ["structural", "wood", "house", "residential", "framing", "gravity", "lateral", "shear wall", "connector", "fire blocking", "coordination", "cut list", "end to end", "NDS", "SDPWS", "IRC 2021"],
+  },
+  {
+    name: "wood-framing-cuts",
+    title: "Pipes and ducts through wood studs and joists (IRC 2021)",
+    builds: "Frames a 2x6 bearing wall and a 2x10 floor, runs a water pipe, a drain, a second pipe and a duct through them, and reads what each cuts with structural.framingCuts: members, hole or notch, share of the depth, verdict and clause, shield plates, and what the trade or the engineer can do. Then adds a pipe too near the joists' bottom edge. Nothing is moved or cut.",
+    topics: ["structural", "wood", "framing", "coordination", "clash", "penetration", "notch", "bore", "stud", "joist", "pipe", "duct", "IRC 2021", "R602.6", "R502.8"],
+  },
+  {
+    name: "residential-wall-bracing",
+    title: "Prescriptive wall bracing of a two-story house (IRC 2021 R602.10)",
+    builds: "Builds a 30 ft x 24 ft two-story wood house with doors and windows and checks its braced wall lines with structural.wallBracing: four lines a story, WSP panels between the openings, table lengths stated with their source. Reads back each line's spacing, factors, length needed and provided; then cuts in a 12 ft garage door that leaves the last panel too far from the corner, and shows the finding with its clause. Table lengths are SAMPLE numbers; read your own.",
+    topics: ["structural", "wood", "wall bracing", "braced wall line", "braced wall panel", "prescriptive", "WSP", "wind", "seismic", "IRC 2021", "R602.10", "multi-story", "residential"],
   },
   {
     name: "residential-lateral-system",
@@ -2095,7 +2128,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "printed-3d-floors",
     title: "Printed 3D views of floors, roofs and ceilings",
-    builds: "Draws a two-storey building with a Level 2 floor that overhangs the walls and has a stair hole, a gable roof, a Level 1 ceiling and two partitions, then saves and renders two 3D views: from the south-west, and Level 2 cut 4 ft above its floor from above. The floor, roof and ceiling print as solids: their edges print and they hide what is behind them, so the partition under the floor is hidden and the one under the stair hole shows through it. The Level 2 walls run up to the roof and the south wall has a door and a window: each wall face prints as one, with no line over or under an opening or down from the ridge.",
+    builds: "Draws a two-storey building with a Level 2 floor that overhangs the walls and has a stair hole and a pipe chase in line with it, a gable roof, a Level 1 ceiling and two partitions, then saves and renders two 3D views: from the south-west, and Level 2 cut 4 ft above its floor from above. The floor, roof and ceiling print as solids: their edges print and they hide what is behind them, so the partition under the floor is hidden and the one under the stair hole shows through it. The floor prints as one body, with no line between its two openings. The Level 2 walls run up to the roof and the south wall has a door and a window: each wall face prints as one, with no line over or under an opening or down from the ridge.",
     topics: ["3d view", "printed 3d view", "wall seam", "line above door", "gable wall", "hidden line", "hidden lines", "floor", "slab", "floor opening", "stair hole", "roof", "gable roof", "ceiling", "section box", "cut from above", "render view", "construction documents"],
   },
   {
@@ -2167,7 +2200,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "control-points",
     title: "Control points: tags on the schematic and a points list, from the same records",
-    builds: "Two rooftop units with their own controllers, a relay panel, a shared exhaust fan that starts on either supply fan's proof and a toilet fan started by a ceiling occupancy sensor. Each unit gets starter points from the sections it has (controls.starterPoints, controls.addPoints), the devices are wired with controls.link, and sheet M-701 shows the tagged HVAC system schematic beside the live points list (controls.pointsList).",
+    builds: "Two rooftop units with their own controllers, a relay panel, a shared exhaust fan that starts on either supply fan's proof and a toilet fan started by a ceiling occupancy sensor. Each unit gets starter points from the sections it has (controls.starterPoints, controls.addPoints), the devices are wired with controls.link, and sheet M-702 shows the tagged HVAC system schematic beside a live points list of only its own points (controls.pointsList with a group).",
     topics: ["controls", "control points", "points list", "point schedule", "BAS", "BMS", "DDC", "sequence of operations", "economizer", "CO2 sensor", "demand control ventilation", "exhaust interlock", "occupancy sensor", "relay panel", "rooftop unit", "controls schematic", "signal lines"],
   },
   {

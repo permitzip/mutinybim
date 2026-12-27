@@ -2660,6 +2660,15 @@ export default defineScript({
     topics: ["window", "opening", "glazing", "architecture", "sill", "sill height", "partitioning", "glass material", "window glass", "clear glass", "tinted glass"],
   },
   {
+    name: "building.matchSchedule",
+    summary: "Joins schedule rows (a finish or door schedule read from a specification, one object per row) to rooms or spaces by number, or openings by mark, and reconciles the counts both ways: rows that name nothing in the model, rows with no mark, rooms, spaces or openings no row names, and marks repeated on rows or on elements. Marks match without case or surrounding spaces. Supply elementIds to compare a selection. Use documents.readDrawingSchedule for a linked vector specification. Include the target kind in reads.kinds.",
+    signature: "matchSchedule(ctx: ScriptContext, spec: ScheduleMatchSpec): ScheduleMatch",
+    example: layout(`    const finishes = [{ room: "101", floor: "Sealed concrete" }, { room: "102", floor: "Resilient sheet" }, { room: "105", floor: "Ceramic tile" }];
+    const join = building.matchSchedule(ctx, { rows: finishes, key: "room", to: "room" });
+    ctx.report("Finish schedule against the rooms", { summary: join.summary, unmatchedRows: join.unmatchedRows, unscheduled: join.unscheduled });`, '{ kinds: ["room"] }'),
+    topics: ["schedule", "finish schedule", "door schedule", "specification", "join", "reconcile", "room number", "mark", "unmatched"],
+  },
+  {
     name: "building.spaceUses",
     summary: "Lists the built-in and add-on space uses with what each sets: occupant density per 1,000 ft², outdoor air per person and per ft², exhaust per ft², a recirculation limit where the room must be exhausted, and `ventilationCite`, the table row to cite. Covers the Education (`classroom_5_8`, `classroom_9_plus`, `art_classroom`, `science_laboratory`, `media_center`, `multiuse_assembly`, `locker_dressing_room`, …), Offices and Sports and amusement (`gym_play_area`, `spectator_area`, `swimming_pool_deck`, …) groups of IMC 2021 Table 403.3.1.1, plus `office_space`, `corridor`, `toilet_public`, `restaurant_dining` and others. Filter by `category`. Rates are engineering defaults, not verified against a code library record. Example `school-ventilation`.",
     signature: "spaceUses(ctx: ScriptContext): readonly SpaceUseSummary[]",
@@ -5072,10 +5081,10 @@ export default defineScript({
   },
   {
     name: "documents.autoDimension",
-    summary: "Dimensions runs, walls or grid lines in a plan or section as one edit: each (one dimension along every element) or chain (one string across them). Every dimension follows its elements. A chain of grid lines in a plan sits just inside the grid bubbles, outside the structure: along the top (horizontal) or down the left (vertical) unless `side` picks \"bottom\" or \"right\", or `at` names a plan point the string passes through; each line is measured at its end nearer the string. `overall: true` adds the first-to-last dimension as a second string further out. `overallSpacing` sets the paper distance between strings (default 3/8 inch). On a side, `offset` is the paper gap in from the bubbles (default 1/4\"); other chains run through the centrelines, `offset` from them (default 3/8\").",
-    signature: "autoDimension(ctx: ScriptContext, spec: { view: string; elements: readonly string[]; mode: \"each\" | \"chain\"; direction?: \"horizontal\" | \"vertical\"; offset?: Measure; side?: \"top\" | \"bottom\" | \"left\" | \"right\"; at?: PlanPoint; overall?: boolean; overallSpacing?: Measure }): void",
+    summary: "Dimensions runs, walls or grid lines in a plan or section as one edit: each (one dimension along every element) or chain (one string across them). Every dimension follows its elements. A chain of grid lines in a plan sits just inside the grid bubbles, outside the structure: along the top (horizontal) or down the left (vertical) unless `side` picks \"bottom\" or \"right\", or `at` names a plan point the string passes through; each line is measured at its end nearer the string. `overall: true` adds the first-to-last dimension as a second string further out. `overallSpacing` sets the paper distance between strings (default 3/8 inch). On a side, `offset` is the paper gap in from the bubbles (default 1/4\"); other chains run through the centrelines, `offset` from them (default 3/8\"). `skipExisting: true` leaves out what the view already dimensions the same way (declare drawing_item in reads.kinds), so a rerun adds nothing; returns { added, skipped }.",
+    signature: "autoDimension(ctx: ScriptContext, spec: { view: string; elements: readonly string[]; mode: \"each\" | \"chain\"; direction?: \"horizontal\" | \"vertical\"; offset?: Measure; side?: \"top\" | \"bottom\" | \"left\" | \"right\"; at?: PlanPoint; overall?: boolean; overallSpacing?: Measure; skipExisting?: boolean }): { added: number; skipped: readonly string[] }",
     example: layout(`${WALLS}\n${PLAN}\n    documents.autoDimension(ctx, { view: plan, elements: [walls.element(1), walls.element(2)], mode: "each" });\n    const g1 = building.grid(ctx, { level: "L1", label: "1", from: { x: units.ft(0), y: units.ft(-6) }, to: { x: units.ft(0), y: units.ft(26) } });\n    const g2 = building.grid(ctx, { level: "L1", label: "2", from: { x: units.ft(15), y: units.ft(-6) }, to: { x: units.ft(15), y: units.ft(26) } });\n    const g3 = building.grid(ctx, { level: "L1", label: "3", from: { x: units.ft(30), y: units.ft(-6) }, to: { x: units.ft(30), y: units.ft(26) } });\n    documents.autoDimension(ctx, { view: plan, elements: [g1, g2, g3], mode: "chain", side: "top", overall: true });`),
-    topics: ["auto dimension", "dimension walls", "dimension string", "chain dimension", "dimensions", "grid dimensions", "dimension grid lines", "grid bubbles", "overall dimension", "framing plan", "bay dimensions", "side", "string position"],
+    topics: ["auto dimension", "dimension walls", "dimension string", "chain dimension", "dimensions", "grid dimensions", "dimension grid lines", "grid bubbles", "overall dimension", "framing plan", "bay dimensions", "side", "string position", "rerun", "no duplicates"],
   },
   {
     name: "documents.packSheet",
@@ -5735,6 +5744,29 @@ export default defineScript({
     signature: "saveIndoorAirQualityDesign(ctx: ScriptContext, name: string, design: IndoorAirQualitySpec): string",
     example: kitExampleSource("indoor-air-quality"),
     topics: ["indoor air quality", "IAQ", "save", "design record", "engineered ventilation", "air cleaner", "sources"],
+  },
+  {
+    name: "mechanical.ductCutList",
+    summary: "Lays modeled rectangular duct flat for a sheet metal shop: straight duct split into joints of `jointLength`, each one wrap with the seam at a corner, and flat-sided transitions as four sides. Each row is a mark with its quantity, size, finished length, gauge, blank size, area and weight. Identical pieces share a mark. Gauge, thickness, density, joint length, seam pocket and flange, connector allowance and corner notch are the shop's own: give each one, since none has a default, and check them against the shop's standard. Round, flat oval and flexible duct, elbows, taps, and any joint with a tap's opening in it aren't laid out: each is in `notLaidOut` with the reason, so read that before calling a list complete. Measured at the modeled metal size with no bend deduction. Pass settings to try them, or `{ saved: name }`. In a script that doesn't read everything, include `run_segment`, `run_fitting`, `mep_system` and `service_catalog` in reads.kinds.",
+    signature: "ductCutList(ctx: ScriptContext, list: DuctCutListSettings | { readonly saved: string }): DuctCutListReport",
+    example: kitExampleSource("duct-flat-patterns"),
+    searchPhrases: ["duct fabrication cut list", "unfold rectangular duct into flat blanks", "sheet metal shop drawing for duct", "how much sheet metal is in this duct"],
+    topics: ["mechanical", "hvac", "fabrication", "sheet metal", "flat pattern", "unfold", "blank", "cut list", "duct joint", "transition", "Pittsburgh seam", "TDC", "gauge", "weight", "spool", "shop drawing", "LOD 400"],
+  },
+  {
+    name: "mechanical.saveDuctCutList",
+    summary: "Keeps a duct cut list's settings in the project under `name` (up to 40 characters) and returns its `id` and the `report`. The blanks aren't stored: the list, its sheet and its export are worked out from the duct each time, so they follow a resize. For a live sheet, make a view with `diagram: { kind: \"mechanical.duct_cut_list\", hints: { roots: [id] } }`; eight blanks fit a page, and `sheetIndex` picks the page. Saving the same name again replaces it. Refuses a list with nothing to cut. Only a model manager can apply it.",
+    signature: "saveDuctCutList(ctx: ScriptContext, name: string, list: DuctCutListSettings): SavedDuctCutList",
+    example: kitExampleSource("duct-flat-patterns"),
+    topics: ["mechanical", "fabrication", "sheet metal", "cut list", "flat pattern", "save", "mechanical.duct_cut_list", "live view", "shop drawing"],
+  },
+  {
+    name: "mechanical.exportDuctBlanks",
+    summary: "Queues a saved duct cut list as one ZIP: a true-size DXF for each mark, `cut-list.csv`, `settings.txt`, and `no-blank.csv` when something couldn't be laid flat. Each DXF is AutoCAD R12 with layers `CUT` (closed outline and slits), `BEND` and `MARK` (the piece mark as text), in inches or millimeters. These are flat shapes, not machine code: the shop's own machine software nests them and makes the cutting code. MAJ files (Autodesk Fabrication) are a proprietary format and aren't written.",
+    signature: "exportDuctBlanks(ctx: ScriptContext, spec: ExportDuctBlanksSpec): ScriptExportRequest",
+    example: kitExampleSource("duct-flat-patterns"),
+    searchPhrases: ["export duct for plasma cutter", "DXF for duct fabrication machine", "MAJ file for CAMduct", "send ductwork to the sheet metal shop"],
+    topics: ["mechanical", "fabrication", "sheet metal", "export", "DXF", "plasma", "laser", "coil line", "CNC", "nesting", "MAJ", "CAMduct", "Autodesk Fabrication", "flat pattern", "ZIP", "cut list"],
   },
   {
     name: "mechanical.fabricDuct",
@@ -7045,6 +7077,15 @@ const authoredRecipes = defineRecipes([
     uses: ["documents.planView", "documents.autoTag", "documents.tag"],
     topics: ["tag", "tags", "label elements", "annotate", "tag structural members", "piece marks", "framing plan"],
     example: layout(`${WALLS}\n${PLAN}\n    for (const n of [1, 2]) documents.tag(ctx, { view: plan, element: walls.element(n), at: { x: units.ft(5 * n), y: units.ft(-3) } });`),
+  },
+  {
+    name: "Dimension a grid and its envelope, safe to rerun",
+    task: "dimensions",
+    summary: "One named set of dimensions: a chain across the grid lines and one along each wall, all tied to the elements they measure. Run it again and it leaves equivalent saved dimensions alone, adding only what now needs a dimension. Declare drawing_item in reads.kinds to check the saved view.",
+    steps: ["Find the plan by name (make it only when absent); documents.autoDimension with mode chain for the grid lines and mode each for the walls, both with skipExisting: true; report what it added and what was already there, so a rerun that adds nothing still says so."],
+    uses: ["building.grid", "documents.planView", "documents.autoDimension"],
+    topics: ["dimension", "dimensions", "grid", "envelope", "rerun", "no duplicates"],
+    example: layout(`    const plan = ctx.model.ofKind("view").find((v) => v.name === "Level 1 - Plan")?.id ?? documents.planView(ctx, { level: "L1", name: "Level 1 - Plan", scale: 48 });\n    if (ctx.model.ofKind("grid").length === 0) for (const [label, x] of [["1", 0], ["2", 15], ["3", 30]] as const) building.grid(ctx, { level: "L1", label, from: { x: units.ft(x), y: units.ft(-4) }, to: { x: units.ft(x), y: units.ft(24) } });\n    if (ctx.model.ofKind("wall").length === 0) building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], closed: true, thickness: units.in(8), height: units.ft(10) });\n    const chain = documents.autoDimension(ctx, { view: plan, elements: ctx.model.ofKind("grid").map((g) => g.id), mode: "chain", skipExisting: true });\n    const each = documents.autoDimension(ctx, { view: plan, elements: ctx.model.ofKind("wall").map((w) => w.id), mode: "each", skipExisting: true });\n    ctx.report("Dimensions", { added: chain.added + each.added, alreadyDimensioned: [...chain.skipped, ...each.skipped] });\n    ctx.label(\`\${chain.added + each.added} dimensions added, \${chain.skipped.length + each.skipped.length} elements already dimensioned\`);`, '{ levels: true, kinds: ["grid", "wall", "view", "drawing_item"] }'),
   },
   {
     name: "Dimensions",
