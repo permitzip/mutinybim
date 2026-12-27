@@ -63,8 +63,8 @@ shows only what this model uses:
 
 **Find a tool** (`/`) still searches every tool on every tab. `F9` still
 hides the panels and tools in either layout. Your choice is saved with the
-rest of your layout. The Showcase project uses every trade, so all its tabs
-stay in view. A script can read the same thing with
+rest of your layout. Showcase sheet **G-946** shows which disciplines the model
+uses and how to reveal a hidden tab. A script can read the current counts with
 `checks.disciplinesInUse(ctx)`.
 
 Every trade tab has the same sections in the same order, after Select:
