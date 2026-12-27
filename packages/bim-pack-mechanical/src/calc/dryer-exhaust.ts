@@ -168,8 +168,11 @@ function readRoute(model: ModelState, input: DryerExhaustInput, out: Findings): 
         }
         continue;
       }
+      const pastStart = i === 0 && el?.kind === "run_segment" && !el.branches.some((b) => b === next);
+      // Starting partway along the duct can leave a power ventilator out of the path.
+      if (pastStart) equipmentConfirmed = false;
       out.unsupported.push(
-        i === 0 && el?.kind === "run_segment" && !el.branches.some((b) => b === next)
+        pastStart
           ? `The duct goes on past the start to ${named(other, next)}. Start the route at the dryer, or at the first duct after its transition duct.`
           : `${named(other, next)} also joins this duct at ${named(el, node)}. This check covers one duct from one dryer that joins nothing else. The branch isn't counted.`,
       );
@@ -368,7 +371,7 @@ export const dryerExhaustCalc = defineCalc({
     steps.push({ label: "Developed length", detail: `${length(r.countedFt)} ${r.developedFt === null ? "counted so far" : "developed"}, ${r.allowableFt === null ? "allowed length not given" : `${length(r.allowableFt)} allowed`}: ${RESULT_WORDS[r.status].toLowerCase()}`, cite: [basis] });
     const issues: CalcIssue[] = [];
     const maxTransition = input.basis.max_transition_ft;
-    if (r.transitionFt && maxTransition !== undefined && r.transitionFt > maxTransition * (1 + 1e-9)) {
+    if (r.status === "over_limit" && r.transitionFt && maxTransition !== undefined && r.transitionFt > maxTransition * (1 + 1e-9)) {
       issues.push({ severity: "error", message: `The transition duct is ${length(r.transitionFt, "up")} and its limit is ${length(maxTransition, "down")}. Move the dryer closer to the exhaust duct.`, cite: [basis] });
     }
     if (r.status === "over_limit" && r.allowableFt !== null && r.countedFt > r.allowableFt * (1 + 1e-9)) {

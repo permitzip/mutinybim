@@ -170,6 +170,26 @@ describe("a fan in the duct", () => {
     expect(ask({ basis: short }).status).toBe("over_limit");
   });
 
+  it("withholds the dryer limit when the route starts on the far side of the fan", () => {
+    const partial = ask({ route: { ...route, start_id: "b-s1" }, basis: { ...basis, max_length_ft: 5 } }, boosted);
+    expect(partial.countedFt).toBeCloseTo(6, 4);
+    expect(partial.unsupported).toContainEqual(expect.stringContaining("goes on past the start"));
+    expect(partial).toMatchObject({ status: "unverified", allowableFt: null, developedFt: null });
+  });
+
+  it("only prescribes a shorter transition when its limit applies", () => {
+    const registry = new CalcRegistry();
+    registry.register(dryerExhaustCalc);
+    const instructions = (m: ModelState) => {
+      const inputs = { route, basis: { ...basis, max_transition_ft: 1, transition_counts: false }, transition_duct_ft: 2 };
+      const r = registry.run({ calc: "mech.dryer_exhaust_length", inputs, model: m });
+      if (!r.ok) throw new Error(r.reason);
+      return r.run.issues.map((issue) => issue.message);
+    };
+    expect(instructions(boosted)).not.toContainEqual(expect.stringContaining("Move the dryer"));
+    expect(instructions(model)).toContainEqual(expect.stringContaining("Move the dryer"));
+  });
+
   it("needs its maker's basis and its name, and then counts the distance through it", () => {
     expect(ask({}, boosted)).toMatchObject({ status: "unverified", unsupported: [expect.stringContaining("power_ventilator_id")] });
     expect(ask({ route: { ...route, power_ventilator_id: "fan" } }, boosted)).toMatchObject({ status: "unverified", unsupported: [expect.stringContaining("ventilator maker's instructions")] });
