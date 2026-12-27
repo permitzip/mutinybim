@@ -6,7 +6,7 @@ import { carryHostedIndex } from "./qto/hosted";
 import { planGapsOf, planHostHoles } from "./hosting/voids";
 import { viewFloorMm } from "./levels";
 import { footprintOverHoles, footprintOverOpening, inSlabOpening, slabTop, type FootprintOverOpening } from "./placement/slab-top";
-import { localBounds, paramValue, partFootprint, partSweep, resolveDim, resolveGeometry, resolveSymbol, type LocalBox, type PartTypeDefinition } from "./parts";
+import { clearanceBounds, localBounds, paramValue, partFootprint, partSweep, resolveDim, resolveGeometry, resolveSymbol, type LocalBox, type PartTypeDefinition } from "./parts";
 import { mountClearance, placeClearance, resolveClearances, resolvePositionEnvelopes, staysOverhead, type ClearanceFace, type PlacedClearance, type ResolvedClearance, type ResolvedEnvelope } from "./part-model/clearance";
 import type { Dim } from "./part-dim";
 import { mountBox } from "./part-mount";
@@ -981,11 +981,11 @@ function sweptEnvelopes(def: PartTypeDefinition, part: PartInstance, drawnBox: L
 /**
  * A placed part's own zones as local boxes where its mount puts them, before
  * any wall shift: its clearances, and the envelopes drawn for its current and
- * travel positions. `drawnBox` is the part's box as its type is drawn. The
- * zones and the clash check's reach index both start here, so the index can't
- * miss a zone that turned with its part. A dedicated zone on top is measured
- * from the part as it stands instead of turning (`staysOverhead`). Swept space
- * is apart (`sweptEnvelopes`).
+ * travel positions. `drawnBox` is the part's body as its type is drawn, without
+ * its supports (`clearanceBounds`). The zones and the clash check's reach index
+ * both start here, so the index can't miss a zone that turned with its part. A
+ * dedicated zone on top is measured from the part as it stands instead of
+ * turning (`staysOverhead`). Swept space is apart (`sweptEnvelopes`).
  */
 export function mountedClearances(def: PartTypeDefinition, part: PartInstance, drawnBox: LocalBox): { readonly clearances: ResolvedClearance[]; readonly envelopes: ResolvedEnvelope[] } {
   const dim = (d: Dim) => resolveDim(def, part.values, d);
@@ -998,14 +998,15 @@ export function mountedClearances(def: PartTypeDefinition, part: PartInstance, d
   };
 }
 
-/** A placed part's clearance zones in the world (type zones with its overrides, then the envelopes of its current and travel positions, drawn or swept). Obstacle lint can request only the swept envelopes. */
+/** A placed part's clearance zones in the world (type zones with its overrides, then the envelopes of its current and travel positions, drawn or swept), measured from the part's body without its supports (`clearanceBounds`). Obstacle lint can request only the swept envelopes. */
 export function partClearances(model: ModelState, part: PartInstance, scope: "all" | "swept" = "all"): PlacedClearance[] {
   if (part.planned !== undefined) return [];
   const type = model.elements[part.typeId];
   if (type?.kind !== "part_type") return [];
   const def = type.definition;
   if (!def.clearances?.length && !part.clearances && !def.positions?.length) return [];
-  const box = localBounds(resolveGeometry(def, part.values));
+  const solids = resolveGeometry(def, part.values);
+  const box = clearanceBounds(solids);
   const zones: ResolvedClearance[] = [];
   if (scope === "all") {
     const { clearances, envelopes } = mountedClearances(def, part, box);
@@ -1013,7 +1014,8 @@ export function partClearances(model: ModelState, part: PartInstance, scope: "al
     const mounted = mountBox(part.mount, box);
     zones.push(...clearances.map((z) => autoShiftClearanceForWalls(model, part, mounted, z)), ...envelopes);
   }
-  zones.push(...sweptEnvelopes(def, part, box));
+  // A travel's sweep covers every solid, supports too, so its face is told against the whole part.
+  zones.push(...sweptEnvelopes(def, part, localBounds(solids)));
   if (zones.length === 0) return [];
   const base = partBaseMm(model, part);
   const floor = scope === "swept" ? base : partFloorMm(model, part);

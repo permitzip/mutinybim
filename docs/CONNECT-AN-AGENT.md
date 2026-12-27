@@ -228,7 +228,9 @@ models, so use the script there.
 
 Every change asks you before it lands. The server asks through your
 assistant (MCP elicitation): you see what will land and approve or decline;
-the assistant cannot answer for you. If your assistant cannot ask (it does
+the assistant cannot answer for you. If the box closes before you answer,
+nothing lands and nothing is declined: ask your assistant to send the same
+request again. If your assistant cannot ask (it does
 not support elicitation), changes are refused in words and nothing lands.
 `--approve auto` lands changes without asking; use it only for a local demo
 on your own computer.

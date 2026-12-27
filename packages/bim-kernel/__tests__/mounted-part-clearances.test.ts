@@ -69,6 +69,17 @@ describe("where a zone goes", () => {
     });
   });
 
+  it.each([["turned_over", { face: "bottom", bottomMm: BASE - 230, topMm: BASE - 80 }], ["on_side", { face: "back", bottomMm: BASE - 600, topMm: BASE + 600 }]] as const)(
+    "a part that marks its wires as supports, %s, has its zone at the housing and not at the wire tops", (mount, expected) => {
+      const wired = (support: boolean): PartTypeDefinition => ({
+        ...housing(TOP), geometry: [...housing().geometry, { kind: "cylinder", axis: "z", center: [550, 0, 1580], radius: 3, height: 3000, ...(support ? { support: true } : {}) }],
+      });
+      const zone = zoneOf(wired(true), mount);
+      expect(zone).toMatchObject(expected);
+      expect(zone).toEqual(zoneOf(housing(TOP), mount));
+      expect(zone).not.toEqual(zoneOf(wired(false), mount));
+    });
+
   it("every face, under each mount, sits against the turned housing on the side it names", () => {
     for (const mount of PART_MOUNTS) {
       const solids = resolveGeometry(housing());

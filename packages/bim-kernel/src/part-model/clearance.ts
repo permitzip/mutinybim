@@ -19,7 +19,9 @@ import { CLEARANCE_FACES, type ClearanceFace } from "./faces";
  * frame (x along its facing, y to its left, z up from its insertion point;
  * millimetres), so "front" is the side the part faces. A zone is centred on
  * its face unless `offset` slides it (positive: toward the part's left for
- * front/back, toward its front for left/right and top/bottom).
+ * front/back, toward its front for left/right and top/bottom). The box leaves
+ * out solids marked `support` (hanger wires, rods; parts.ts `clearanceBounds`),
+ * so a zone over a hung part starts at its housing.
  *
  * All of that is the part as its type is drawn. A placed part turned over or
  * stood on its side (`mount`) takes its zones with it: `mountClearance`. Only a

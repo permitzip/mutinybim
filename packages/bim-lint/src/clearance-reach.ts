@@ -1,4 +1,4 @@
-import { localBounds, mountedClearances, partClearances, partSweep, placeClearance, resolveGeometry, type ModelState, type PartInstance, type PlacedClearance } from "@permitzip/bim-kernel";
+import { clearanceBounds, mountedClearances, partClearances, partSweep, placeClearance, resolveGeometry, type ModelState, type PartInstance, type PlacedClearance } from "@permitzip/bim-kernel";
 import { unionAabb, type Aabb } from "./geometry/convex";
 import { openingKeepOutZones, type Opening } from "@permitzip/bim-kernel";
 
@@ -86,7 +86,7 @@ function unshiftedZones(model: ModelState, part: PartInstance, sweeps: boolean):
   const type = model.elements[part.typeId];
   if (type?.kind !== "part_type") return { clearances: [], fixed: [] };
   const def = type.definition;
-  const box = localBounds(resolveGeometry(def, part.values));
+  const box = clearanceBounds(resolveGeometry(def, part.values));
   const { clearances, envelopes } = mountedClearances(def, part, box);
   const place = (z: Parameters<typeof placeClearance>[0]) => placeClearance(z, part, 0, 0);
   return { clearances: clearances.map(place), fixed: [...envelopes.map(place), ...(sweeps ? partClearances(model, part, "swept") : [])] };
