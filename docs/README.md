@@ -23,6 +23,7 @@ your browser. The hosted app is at [app.mutinybim.com](https://app.mutinybim.com
 - [Residential wood structures](RESIDENTIAL-WOOD.md): a wood house from framing to
   lumber list, and what is refused
 - [Decisions: residential foundation layout](structural-decisions/foundation-layout.md)
+- [Decisions: frost depth, slopes and sill anchorage](structural-decisions/frost-and-anchorage.md)
 - [Writing an add-on](ADD-ON-CONTRACT.md) and [your first add-on](YOUR-FIRST-ADD-ON.md)
 - [Charts](CHARTS.md): how a chart follows the model, and adding a source or an axis system
 - [Performance](PERFORMANCE.md): the budgets and how they are measured
