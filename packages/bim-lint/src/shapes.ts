@@ -331,6 +331,12 @@ function partApproximation(pieces: readonly Convex[]): string | undefined {
   return source === "mesh" ? "mesh hulls" : source === "features" ? "feature boxes" : source;
 }
 
+/** Whether a part was measured on boxes round its features, holes filled, and not on its own shape. */
+export function measuredOnOutline(pieces: readonly Convex[]): boolean {
+  const source = approximations.get(pieces);
+  return source === "features" || source === "loft envelopes";
+}
+
 /**
  * A clash finding as far as the measured shapes bear it out. Without the solid
  * engine, a part whose shape can't be split exactly is measured on boxes round
@@ -338,9 +344,8 @@ function partApproximation(pieces: readonly Convex[]): string | undefined {
  * says so, and is a warning at most.
  */
 export function measuredFinding<S extends "error" | "warning" | "info">(severity: S, message: string, bodies: readonly (readonly Convex[])[], nominal?: string): { readonly severity: S | "warning"; readonly message: string } {
-  const outline = bodies.map((pieces) => approximations.get(pieces)).find((source) => source === "features" || source === "loft envelopes");
   const basis = [...new Set(bodies.map(partApproximation).filter(Boolean).sort()), nominal].filter(Boolean).join(", ");
-  if (outline) return { severity: severity === "error" ? "warning" : severity, message: `Measured on an outline box (${basis}): ${message}` };
+  if (bodies.some(measuredOnOutline)) return { severity: severity === "error" ? "warning" : severity, message: `Measured on an outline box (${basis}): ${message}` };
   return { severity, message: basis ? `Approximate (${basis}): ${message}` : message };
 }
 

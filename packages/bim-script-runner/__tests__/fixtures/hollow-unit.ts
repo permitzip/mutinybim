@@ -60,10 +60,10 @@ export interface ReadClash {
 export function hardClashes(report: unknown): string[] {
   const findings = (report as { readonly findings?: readonly ReadClash[] } | undefined)?.findings;
   if (!findings) throw new Error(`No findings in ${JSON.stringify(report)?.slice(0, 500)}`);
-  return findings.filter((f) => f.rule === "clash-hard")
+  return findings.filter((f) => f.rule === "clash-hard" || f.rule === "clash-outline")
     .map((f) => `${f.rule}: ${[...f.elementIds].sort().join(" ")} (${/^(?:Approximate|Measured on an outline box) \(([^)]*)\)/.exec(f.message)?.[1] ?? "exact"})`).sort();
 }
 
 export const ONE_ANSWER = ["clash-hard: in-casing-s1 rtu (mesh hulls)"];
-/** What a process without the engine says: more, and marked as measured on boxes. */
-export const WITHOUT_ENGINE = ["clash-hard: in-casing-s1 rtu (feature boxes)", "clash-hard: in-curb-s1 rtu (feature boxes)"];
+/** What a process without the engine says when asked for `clash-hard`: more, marked as measured on boxes, under a rule of its own. */
+export const WITHOUT_ENGINE = ["clash-outline: in-casing-s1 rtu (feature boxes)", "clash-outline: in-curb-s1 rtu (feature boxes)"];

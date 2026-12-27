@@ -22,8 +22,8 @@ const ADDED_STRUCTURE_1226 = ["struct.member_clash", "struct.bearing_length", "s
 
 /** Structural's base plate and anchor rod assembly checks: an error rule and a warning rule under their own ids, unranked, after the column head contact check. */
 const ADDED_ANCHOR_ASSEMBLY = ["struct.anchor_assembly_geometry", "struct.anchor_assembly_review"];
-// Wood framing: the Structural pack's wall, floor and roof framing checks, then its load path, connector and fire blocking checks, after the anchor assembly ones.
-const ADDED_WALL_FRAMING = ["struct.wall_framing_inputs", "struct.wall_framing_review", "struct.wood_design_review", "struct.floor_framing_inputs", "struct.floor_framing_review", "struct.floor_framing_clash", "struct.roof_framing_inputs", "struct.roof_framing_review", "struct.roof_framing_clash", "struct.gravity_transfer_path", "struct.gravity_transfer_review", "struct.gravity_transfer_coordination", "struct.lateral_load_path", "struct.lateral_review", "struct.lateral_coordination", "struct.wood_connector_check", "struct.wood_connector_review", "struct.fire_blocking_inputs", "struct.fire_blocking_review", "struct.fire_blocking_services"];
+// Wood framing: the Structural pack's wall, floor and roof framing checks, then its load path, connector, fire blocking, wall bracing, framing cut and steel wall framing checks, after the anchor assembly ones.
+const ADDED_WALL_FRAMING = ["struct.wall_framing_inputs", "struct.wall_framing_review", "struct.wood_design_review", "struct.floor_framing_inputs", "struct.floor_framing_review", "struct.floor_framing_clash", "struct.roof_framing_inputs", "struct.roof_framing_review", "struct.roof_framing_clash", "struct.gravity_transfer_path", "struct.gravity_transfer_review", "struct.gravity_transfer_coordination", "struct.lateral_load_path", "struct.lateral_review", "struct.lateral_coordination", "struct.wood_connector_check", "struct.wood_connector_review", "struct.fire_blocking_inputs", "struct.fire_blocking_review", "struct.fire_blocking_services", "struct.wall_bracing_inputs", "struct.wall_bracing_length", "struct.framing_cut_limits", "struct.framing_cut_review", "struct.cfs_wall_inputs", "struct.cfs_wall_review", "struct.cfs_wall_clash"];
 
 /** Plumbing WS-2 (#206) clear-water, backflow taxonomy and code lint rules (IPC 604.8 / 607.3 / 608 / 803.2 / 903.5 / 1003.3, IFGC 402.4 / 408.4 / 501.2). */
 const ADDED_PLUMBING_WS2 = [
@@ -82,6 +82,8 @@ const ORPHANED_FITTING = "orphaned-fitting";
 const PENETRATION = "penetration";
 /** Two slabs, or two parts of one category, built on one footprint (Mike's idea bank #256): runs after the clash rules. */
 const DUPLICATE_FOOTPRINT = "duplicate-footprint";
+/** What clash-hard says of a part measured on its outline box: a warning with an id of its own, straight after it. */
+const CLASH_OUTLINE = "clash-outline";
 /** #81: stored slabs whose openings the writers would now refuse; last of the placement rules. */
 const SLAB_OPENING_INVALID = "slab-opening-invalid";
 
@@ -168,7 +170,7 @@ describe("c6x-lint-order", () => {
       .filter((r) => r.id !== "feeder-raceway" && r.id !== "fire-alarm-connectivity") // Project modeling threshold, after the load group (#1158); the fire-alarm model-integrity rule, after it.
       .filter((r) => r.id !== BEAM_SECTION)
       .filter((r) => !ADDED_AFTER_5C.includes(r.id) && !ADDED_ROUND_14.includes(r.id) && !ADDED_DRAWINGS.includes(r.id) && !ADDED_OPPOSED_TAKEOFFS.includes(r.id) && !ADDED_STRUCTURE_1226.includes(r.id) && !ADDED_ANCHOR_ASSEMBLY.includes(r.id) && !ADDED_WALL_FRAMING.includes(r.id) && !ADDED_PLUMBING_WS2.includes(r.id) && !ADDED_PLUMBING_DWV_VENTS.includes(r.id) && !ADDED_PLUMBING_VENT_LAYOUT.includes(r.id) && !ADDED_PHOTOMETRICS.includes(r.id) && r.id !== "electrical.demand_area_review" && r.id !== "electrical.load_evidence" && !ADDED_CIVIL.includes(r.id) && !ADDED_WS6.includes(r.id) && !ADDED_PRINT_PROOF.includes(r.id) && r.id !== OPEN_RUN_END && r.id !== OPEN_PART_CONNECTOR && r.id !== ORPHANED_FITTING && r.id !== PENETRATION && !ADDED_ENVELOPE.includes(r.id) && !ADDED_JUNCTIONS.includes(r.id) && !ADDED_BUILDING_CODE.includes(r.id))
-      .filter((r) => r.id !== DUPLICATE_FOOTPRINT)
+      .filter((r) => r.id !== DUPLICATE_FOOTPRINT && r.id !== CLASH_OUTLINE)
       .filter((r) => !ADDED_DOOR_CLEARANCE.includes(r.id))
       .filter((r) => !ADDED_TYPE_SIZES.includes(r.id))
       .map((r): Row => [r.id, r.severity, r.pack, r.version, r.reads, r.title]);
@@ -243,7 +245,7 @@ describe("c6x-lint-order", () => {
     const anchor = ALL_RULES.findIndex((r) => r.id === LOST_ANCHOR[0]);
     expect(ALL_RULES[anchor - 1]?.id).toBe("linked-detail-stale");
     expect(ALL_RULES.filter((r) => r.id === LOST_ANCHOR[0]).map(lintRuleRank)).toEqual([500]);
-    expect(ALL_RULES.map((r) => r.id).filter((id) => !ADDED_AFTER_5C.includes(id) && !ADDED_WS6.includes(id) && !ADDED_PRINT_PROOF.includes(id) && id !== OPEN_RUN_END && id !== OPEN_PART_CONNECTOR && id !== ORPHANED_FITTING && id !== PENETRATION && id !== DUPLICATE_FOOTPRINT && id !== SLAB_OPENING_INVALID && !ADDED_ENVELOPE.includes(id) && !ADDED_JUNCTIONS.includes(id) && !ADDED_DRAWINGS.includes(id) && !ADDED_TYPE_SIZES.includes(id))).toEqual(WITH_LOST_ANCHOR.map(([id]) => id).filter((id) => builtin.has(id)));
+    expect(ALL_RULES.map((r) => r.id).filter((id) => !ADDED_AFTER_5C.includes(id) && !ADDED_WS6.includes(id) && !ADDED_PRINT_PROOF.includes(id) && id !== OPEN_RUN_END && id !== OPEN_PART_CONNECTOR && id !== ORPHANED_FITTING && id !== PENETRATION && id !== DUPLICATE_FOOTPRINT && id !== CLASH_OUTLINE && id !== SLAB_OPENING_INVALID && !ADDED_ENVELOPE.includes(id) && !ADDED_JUNCTIONS.includes(id) && !ADDED_DRAWINGS.includes(id) && !ADDED_TYPE_SIZES.includes(id))).toEqual(WITH_LOST_ANCHOR.map(([id]) => id).filter((id) => builtin.has(id)));
     expect(ALL_RULES.map((r) => r.id)).not.toContain("not-fed");
     expect(ALL_RULES.map((r) => r.id)).not.toContain("sewer-floor-needs-pump");
     expect(ALL_RULES.map((r) => r.id)).not.toContain("zone-pressure-off-target");

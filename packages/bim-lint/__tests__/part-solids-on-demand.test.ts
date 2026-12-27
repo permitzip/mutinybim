@@ -48,10 +48,10 @@ function onFloor(heightFt: number, partType: PartTypeDefinition = trimmedUnit())
   });
 }
 
-function hard(m: Model): string[] {
+function hard(m: Model, rule = "clash-hard"): string[] {
   const lint = new LintEngine();
   lint.build(m.head);
-  return lint.check({ config: config() }).filter((f) => f.rule === "clash-hard").map((f) => `${[...f.elementIds].sort().join(" ")}: ${f.message}`);
+  return lint.check({ config: config() }).filter((f) => f.rule === rule).map((f) => `${[...f.elementIds].sort().join(" ")}: ${f.message}`);
 }
 
 it("a part standing on a floor clear of everything else needs no solid", () => {
@@ -86,7 +86,8 @@ it("a part with an imported body that isn't loaded here is read as its boxes, an
     },
   };
   const model = onFloor((34 * IN) / FT, mixed);
-  expect(hard(model)).toEqual([expect.stringMatching(/^near .*Measured on an outline box \(feature boxes\)/)]);
+  expect(hard(model, "clash-outline")).toEqual([expect.stringMatching(/^near .*Measured on an outline box \(feature boxes\)/)]);
+  expect(hard(model)).toEqual([]);
 
   const { elements } = model.head;
   const pieces = (id: string) => elementShape(elements, elements[id]!, () => 0)!.pieces();
@@ -97,4 +98,24 @@ it("a part with an imported body that isn't loaded here is read as its boxes, an
       message: "Measured on an outline box (feature boxes, mesh hulls): Check clearance",
     });
   }
+});
+
+it("accepting a clash measured on an outline box doesn't hide the same clash once the real shape is read", () => {
+  const model = onFloor((34 * IN) / FT).head;
+  const check = (options: Partial<Parameters<LintEngine["check"]>[0]> = {}) => {
+    const lint = new LintEngine();
+    lint.build(model);
+    return lint.check({ config: config(), ...options }).filter((f) => f.rule === "clash-hard" || f.rule === "clash-outline");
+  };
+  setPartMeshProvider(null);
+  const boxed = check();
+  expect(boxed.map((f) => [f.rule, f.severity])).toEqual([["clash-outline", "warning"]]);
+  // Asking for hard clashes alone never reads as clear because the shape couldn't be measured. Turning them off turns both off.
+  expect(check({ onlyRules: ["clash-hard"] })).toEqual(boxed);
+  expect(check({ onlyRules: ["clash-soft"] })).toEqual([]);
+  expect(check({ config: config({ disabled_rules: ["clash-hard"] }) })).toEqual([]);
+
+  setPartMeshProvider(new MeshCache(engine));
+  const accepted = new Set(boxed.map((f) => f.id));
+  expect(check({ accepted }).map((f) => [f.rule, f.severity])).toEqual([["clash-hard", "error"]]);
 });

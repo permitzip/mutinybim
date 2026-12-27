@@ -6,7 +6,7 @@ import { measureSlabPair, slabOpeningPieces, standsInOpening } from "../../geome
 import { middleBase, voidBase, voidBox } from "../../geometry/wall-cuts";
 import { boxGap, depthText, enoughDepthMm, measureBodyPair, moveOutText } from "../../measure-bodies";
 import type { BodyRecord } from "../../index-state";
-import { clashSize, boreEntries, convexHull2, isHollowBody, isHollowPart, measuredFinding, levelElevation, roofOpeningPieces, wallHeightsAt } from "../../shapes";
+import { clashSize, boreEntries, convexHull2, isHollowBody, isHollowPart, measuredFinding, measuredOnOutline, levelElevation, roofOpeningPieces, wallHeightsAt } from "../../shapes";
 import { linkedMountOf, type LinkedMount } from "../../linked-mount";
 import { FIT_SLACK_MM, fitInStudSpace, studOverrunWords, withinWallHeights, type StudOverrun } from "../../stud-space";
 import { clip, feet } from "../format";
@@ -16,7 +16,7 @@ import { finish, type Steps } from "../../turns";
 import { linkedDrawingRules } from "./linked-drawings";
 import { bearsOnThisWall } from "./footprint";
 import { bearingContact } from "./bearing-contact";
-import { framingThroughShell } from "./shell-crossings";
+import { CLASH_OUTLINE, framingThroughShell } from "./shell-crossings";
 
 /**
  * Clashes between solids: ours against ours, ours against linked models.
@@ -756,26 +756,31 @@ function compoundSectionHint(p: PairResult): string | null {
     : null;
 }
 
-function hardOrSelf(ctx: RuleContext, el: BimElement, wantSelf: boolean): void {
+/** Whether either part of a pair was measured on its outline box. Runs only cross runs of their own system, so a part is never in clash-self. */
+function onOutline(ctx: RuleContext, el: BimElement, p: PairResult): boolean {
+  return measuredOnOutline(ctx.body(el.id)?.pieces() ?? []) || measuredOnOutline(p.other.pieces());
+}
+
+function hardOrSelf(ctx: RuleContext, el: BimElement, rule: "clash-hard" | "clash-self" | typeof CLASH_OUTLINE): void {
+  const wantSelf = rule === "clash-self";
   const tol = ctx.config.tolerance_in * MM_PER_IN;
   const mySystem = systemOf(el);
   const units = unitSystemOf(ctx.model);
   for (const p of pairsOf(ctx, el)) {
     if (p.linkedFace !== undefined) {
-      if (p.linkedFace && !wantSelf) {
-        emitPair(ctx, "clash-hard", "error", el, p, `${ctx.name(el.id)} crosses a mesh face of ${otherName(ctx, p.other)}`,
+      if (p.linkedFace && rule === "clash-hard") {
+        emitPair(ctx, rule, "error", el, p, `${ctx.name(el.id)} crosses a mesh face of ${otherName(ctx, p.other)}`,
           "Check the opening and sleeve in section before cutting or moving the run", "bim_run_script", p.linkedFace);
       }
       continue;
     }
     if (p.measure.kind !== "overlap" || !isHardOverlap(p, tol) || otherSideSpeaks(ctx, el, p)) continue;
     const same = mySystem !== null && p.other.elementId !== null && systemOf(ctx.model.elements[p.other.elementId]) === mySystem;
-    if (same !== wantSelf) continue;
+    if (same !== wantSelf || onOutline(ctx, el, p) !== (rule === CLASH_OUTLINE)) continue;
     if (!wantSelf && p.crossing) continue;
     const depth = depthText(p.measure, units, p.measure.depthMm < MM_PER_IN ? fineLengthText : lengthText);
     const a = ctx.name(el.id);
     const b = otherName(ctx, p.other);
-    const rule = wantSelf ? "clash-self" : "clash-hard";
     if (p.other.linkedKind === "wall" && el.kind === "part" && el.host?.kind === "wall_face") {
       const host = ctx.model.elements[el.host.elementId];
       const wall = ctx.body(el.host.elementId), part = ctx.body(el.id);
@@ -1075,8 +1080,28 @@ export const coordinationRules: readonly RuleDef[] = [
     prepare: pairSteps,
     onUnreadBody: unreadClash("clash-hard"),
     run: (ctx, el) => {
-      hardOrSelf(ctx, el, false);
-      framingThroughShell(ctx, el, solidInWallOpening);
+      hardOrSelf(ctx, el, "clash-hard");
+      framingThroughShell(ctx, el, solidInWallOpening, "clash-hard");
+    },
+  },
+  {
+    // Without the solid engine, a part whose shape can't be split exactly is read as boxes round its features. An
+    // overlap with those may be with a hole. It is a place to look, with an id of its own: accepted here, the same
+    // pair still comes up under clash-hard once its real shape is measured.
+    id: CLASH_OUTLINE,
+    version: 1,
+    pack: "coordination",
+    hardClash: true,
+    softens: "clash-hard",
+    pairsOnly: true,
+    severity: "warning",
+    title: "Something overlaps the outline box of a part whose real shape couldn't be measured",
+    scope: "element",
+    kinds: ["run_segment", "run_fitting", "part", "duct_segment", "equipment"],
+    prepare: pairSteps,
+    run: (ctx, el) => {
+      hardOrSelf(ctx, el, CLASH_OUTLINE);
+      framingThroughShell(ctx, el, solidInWallOpening, CLASH_OUTLINE);
     },
   },
   {
@@ -1121,7 +1146,7 @@ export const coordinationRules: readonly RuleDef[] = [
     scope: "element",
     kinds: ["run_segment", "run_fitting"],
     prepare: pairSteps,
-    run: (ctx, el) => hardOrSelf(ctx, el, true),
+    run: (ctx, el) => hardOrSelf(ctx, el, "clash-self"),
   },
   {
     id: "clash-soft",

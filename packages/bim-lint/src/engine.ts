@@ -368,7 +368,9 @@ export class LintEngine {
       const unknown = [...only].filter((id) => !known.has(id)).sort();
       if (unknown.length > 0) throw new Error(`No lint rule is named ${unknown.map((id) => `"${id}"`).join(", ")}. Check the rule id.`);
     }
-    const rules = rulesFor(this.rules, opts.config).filter((r) => (!only || only.has(r.id)) && (!r.available || r.available(avail) === null));
+    const on = rulesFor(this.rules, opts.config);
+    const softened = new Set(on.map((r) => r.id).filter((id) => !only || only.has(id)));
+    const rules = on.filter((r) => (r.softens ? softened.has(r.softens) || only?.has(r.id) : !only || only.has(r.id)) && (!r.available || r.available(avail) === null));
     const found = new Map<string, Finding>();
     const ctx = this.context(model, state, opts, found, new Set(scope.all ? [] : scope.changed), scope.pairsFrom ? new Set(scope.pairsFrom) : null, scope.changedKinds);
     const tick = () => {

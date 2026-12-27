@@ -150,7 +150,7 @@ it("says a shape it can't split was measured on an outline box, and never as an 
 
   const outline = await mergeProposalChecksAsync(model, ids);
   const found = outline.top.filter((f) => f.check === "clash");
-  expect(found.map((f) => [f.rule, f.severity])).toEqual([["clash-hard", "warning"], ["clash-hard", "warning"]]);
+  expect(found.map((f) => [f.rule, f.severity])).toEqual([["clash-outline", "warning"], ["clash-outline", "warning"]]);
   for (const f of found) expect(f.message).toMatch(/^Measured on an outline box \(feature boxes\): /);
   expect(outline.counts.error).toBe(0);
 
