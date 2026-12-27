@@ -1,4 +1,6 @@
 import { parameterUnit, fromSI, isLegacyParamUnit, isUnitCode, kindsOfUnit, unitAllowed, LEGACY_PARAM_UNIT_SUFFIXES, LEGACY_PARAM_UNITS, PARAM_UNIT_BINDINGS, toSI, UNITS, type Kind, type UnitBinding, type UnitCode } from "@permitzip/bim-units";
+import { PART_HOSTING_MODES, type PartHostingMode } from "./part-hosting-modes";
+export { PART_HOSTING_MODES, PARTS_HUNG_HOSTING_FEATURE, isHungHosting, knownHostingMode, type PartHostingMode } from "./part-hosting-modes";
 import { rotatePlanVector } from "./geometry";
 import { z } from "zod";
 import type { ClassId, ParameterDef } from "./registry/types";
@@ -568,24 +570,6 @@ export function openingWrapOf(def: PartTypeDefinition) {
   const [widthMm, heightMm, throatMm] = OPENING_WRAP_PARAMS.map(p => statedLength(def, p));
   const offsetMm = statedOffset(def, OPENING_WRAP_OFFSET);
   return widthMm && heightMm && throatMm && offsetMm !== null ? { widthMm, heightMm, throatMm, offsetMm } : null;
-}
-
-/**
- * What a part type mounts on (discipline-neutral). `ceiling`: in or on a ceiling. `suspended`: hung on rods, cables or a
- * stem at any height, with or without a ceiling (a pendant, a unit heater). `ceiling_space`: hung or set above the
- * ceiling, out of sight (a VAV box, an inline fan).
- */
-export const PART_HOSTING_MODES = ["free", "wall_face", "ceiling", "floor", "suspended", "ceiling_space"] as const;
-/** The modes added after the first four. A peer without the feature refuses to save them, though it reads them as blank. */
-export const PARTS_HUNG_HOSTING_FEATURE = "parts:hung_hosting_1";
-const HUNG_HOSTING_MODES: ReadonlySet<string> = new Set(["suspended", "ceiling_space"]);
-/** Whether this mode needs `PARTS_HUNG_HOSTING_FEATURE` to be saved. */
-export const isHungHosting = (mode: string | undefined): boolean => mode !== undefined && HUNG_HOSTING_MODES.has(mode);
-export type PartHostingMode = (typeof PART_HOSTING_MODES)[number];
-
-/** A stored mounting this version knows. One a newer version wrote reads as blank; it stays saved as it is. */
-export function knownHostingMode(raw: unknown): PartHostingMode | undefined {
-  return PART_HOSTING_MODES.find((mode) => mode === raw);
 }
 
 export const PARTS_DATUM_FRAMES_FEATURE = "parts:datum_frames";
