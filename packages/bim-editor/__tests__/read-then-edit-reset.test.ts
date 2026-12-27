@@ -37,11 +37,15 @@ async function page() {
     revision: () => inside.client.confirmedRevision(),
     level: (id: string) => session.element(id),
     hold: () => { held = true },
-    reset: async () => {
+    reset: async (reconnect: boolean) => {
+      expect(inside.client.savedThrough()).toBe(1)
       hub.leave(conn)
       hub = await serve()
       hub.join(conn)
-      inside.client.checkHead()
+      if (reconnect) {
+        inside.client.closed()
+        inside.client.opened()
+      } else inside.client.checkHead()
       await settle()
     },
   }
@@ -50,12 +54,12 @@ let open: Awaited<ReturnType<typeof page>>
 beforeEach(async () => { open = await page() })
 afterEach(() => { open.session.dispose() })
 
-test('a reset while the file is read: nothing is changed in the model that came instead', async () => {
+test.each([false, true])('reconnect %s, a reset while the file is read: nothing is changed in the model that came instead', async (reconnect) => {
   let arrive = () => {}
   const edit = jest.fn(() => ({ command: level('second'), label: 'Add' }))
   const done = readThenEdit({ session: () => open.session, read: () => new Promise<void>((resolve) => { arrive = resolve }), edit })
   expect(open.revision()).toBe(1)
-  await open.reset()
+  await open.reset(reconnect)
   expect(open.revision()).toBe(0)
   arrive()
   expect(await done).toMatch(/this one was reloaded/)
@@ -64,12 +68,12 @@ test('a reset while the file is read: nothing is changed in the model that came 
   expect(open.revision()).toBe(0)
 })
 
-test('a reset while the edit is being saved: whoever waits hears that it was not', async () => {
+test.each([false, true])('reconnect %s, a reset while the edit is being saved: whoever waits hears that it was not', async (reconnect) => {
   open.hold()
   const done = readThenEdit({ session: () => open.session, read: async () => {}, edit: () => ({ command: level('second'), label: 'Add' }) })
   await new Promise((r) => setTimeout(r, 0))
   expect(open.level('second')).not.toBeNull()
-  await open.reset()
+  await open.reset(reconnect)
   expect(open.level('second')).toBeNull()
   const late = new Promise((r) => setTimeout(() => r('still waiting'), 50))
   expect(await Promise.race([done, late])).toBe('The model was reloaded before this was saved. Try again.')
