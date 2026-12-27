@@ -2948,14 +2948,15 @@ function analysesAfterSave(
     }
     try {
       const savedModel = await confirmedExportModel(helpers, extra, args, { modelId: basis.modelId, revision: saved.revision });
-      const rawResults = await helpers.runAnalyses({
+      const { runAnalyses } = helpers;
+      const rawResults = await duringAnalyses(() => runAnalyses({
         extra,
         projectId: args.project_id,
         modelId: args.model_id,
         model: savedModel,
         requests,
         dryRun: false,
-      });
+      }));
       const { results } = await applyAnalysisWritebacks({
         helpers,
         server,

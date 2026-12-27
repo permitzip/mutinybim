@@ -441,6 +441,20 @@ describe("A unit run in whole stages", () => {
       expect(heater).toEqual([expect.stringMatching(/winter/i)]);
     });
 
+    it("keeps a section's schedule when it is the unit's own schedule, stated again", () => {
+      const stating = (role: string) => {
+        const made = compile(withType(model, (d) => ({ ...d, scheduleKey: "unit_hours", sections: d.sections?.map((s) => (s.role === role ? { ...s, scheduleKey: "unit_hours" } : s)) ?? [] })), { hvacOptions: { scheduleLibrary: SCHEDULE } });
+        const doc = made.epJson as unknown as Doc;
+        const [fan, heater] = ["Fan:ConstantVolume", "Coil:Heating:Electric"].map((cls) => Object.values(doc[cls] ?? {}).map((o) => o.availability_schedule_name));
+        return { fan, heater, limits: made.stagedUnits!.units[0]!.limits.join(" ") };
+      };
+      const unitHours = [expect.stringMatching(/unit.hours/i)];
+      expect(stating("heating_coil")).toEqual({ fan: ["AlwaysOn"], heater: unitHours, limits: expect.stringMatching(/heating coil keeps its own schedule/) });
+      expect(stating("fan")).toEqual({ fan: unitHours, heater: ["AlwaysOn"], limits: expect.stringMatching(/fan keeps its own schedule/) });
+      expect(stating("cooling_coil").limits).toMatch(/cooling coil's own schedule isn't in the run/);
+      expect(stating("no_such_section").limits).not.toMatch(/keeps its own schedule/);
+    });
+
     it("is the whole day for a unit with no schedule, whose program is as it was", () => {
       const { stagedUnits, epJson } = compile();
       expect(stagedUnits!.units[0]).toMatchObject({ scheduled: false, limits: expect.arrayContaining([expect.stringMatching(/no operating schedule, so its occupied hours are the whole day/)]) });

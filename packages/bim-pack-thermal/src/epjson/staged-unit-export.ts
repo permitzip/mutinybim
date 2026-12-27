@@ -345,6 +345,9 @@ function planUnit(doc: Doc, input: StagedUnitExportInput, equipment: HvacTopolog
     ? "The unit has no operating schedule, so its occupied hours are the whole day."
     : "Occupied hours are those the unit's own operating schedule runs it. Whole-day values also count the hours it is off.");
   if (!always) limits.push("Outside its schedule the damper is closed, with no free cooling and no drying. The run has no warm-up or cool-down before occupancy.");
+  if (loop.ownSchedules?.includes("fan")) limits.push("Its fan keeps its own schedule. A call outside that schedule is counted in its mode's hours, and moves no air.");
+  if (loop.ownSchedules?.includes("heating_coil")) limits.push("Its heating coil keeps its own schedule. A call for heat outside that schedule is counted as heating, and adds no heat.");
+  if (loop.ownSchedules?.includes("cooling_coil")) limits.push("Its cooling coil's own schedule isn't in the run. The compressors follow the unit's schedule and its night setpoint.");
   if (loop.heatingCoilType) {
     const coil = heatingCoil(doc, unitary);
     if (number(coil?.body.nominal_capacity) === null) gaps.push("No heating capacity is stated. EnergyPlus sizes the heating coil, and the hours of heating depend on that size.");
@@ -470,9 +473,11 @@ function writeUnit(doc: Doc, input: StagedUnitExportInput, plan: Plan, index: nu
   };
   /**
    * The unit's fan, heating coil or air terminal, free of the unit's own schedule: the control below decides when it runs,
-   * on a night call too, and on that schedule EnergyPlus would let no air through. A section's own schedule stays.
+   * on a night call too, and on that schedule EnergyPlus would let no air through. A section that states a schedule keeps
+   * it, even when it is the same one as the unit's.
    */
-  const atAnyHour = (body: Obj): Obj => (plan.schedule !== null && body.availability_schedule_name === plan.schedule ? { ...body, availability_schedule_name: "AlwaysOn" } : body);
+  const atAnyHour = (body: Obj, section?: "fan" | "heating_coil"): Obj =>
+    (plan.schedule === null || (section && loop.ownSchedules?.includes(section)) ? body : { ...body, availability_schedule_name: "AlwaysOn" });
   const kgPerS = (m3PerS: number): number => round(m3PerS * standardAirDensity(input.elevationM), 8);
 
   // ---- The unit's own objects, in place of its unitary system's.
@@ -486,12 +491,12 @@ function writeUnit(doc: Doc, input: StagedUnitExportInput, plan: Plan, index: nu
   const supplyNode = text(unitary.air_outlet_node_name);
   const coilName = n("Coil");
   const top = Math.max(plan.fanOnly, plan.heatFlow, ...plan.stageFlows);
-  put("Fan:ConstantVolume", fanName, { ...atAnyHour(fan), maximum_flow_rate: round(top, 6) });
+  put("Fan:ConstantVolume", fanName, { ...atAnyHour(fan, "fan"), maximum_flow_rate: round(top, 6) });
   put("Coil:UserDefined", coilName, {
     overall_model_simulation_program_calling_manager_name: n("CoilModel_Call"), model_setup_and_sizing_program_calling_manager_name: n("CoilSetup_Call"),
     number_of_air_connections: 1, air_connection_1_inlet_node_name: dx.evaporator_inlet_node_name, air_connection_1_outlet_node_name: dx.evaporator_outlet_node_name, plant_connection_is_used: "No",
   });
-  if (heater) put(heater.type, heater.name, { ...atAnyHour(heater.body), temperature_setpoint_node_name: heater.body.air_outlet_node_name });
+  if (heater) put(heater.type, heater.name, { ...atAnyHour(heater.body, "heating_coil"), temperature_setpoint_node_name: heater.body.air_outlet_node_name });
   const pieces = [
     { type: "Fan:ConstantVolume", name: fanName, inlet: text(fan.air_inlet_node_name), outlet: text(fan.air_outlet_node_name) },
     { type: "Coil:UserDefined", name: coilName, inlet: text(dx.evaporator_inlet_node_name), outlet: text(dx.evaporator_outlet_node_name) },

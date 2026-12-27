@@ -96,6 +96,28 @@ describe("bim_run_script answers pending while a simulation runs", () => {
     expect(dryRuns).toEqual([true, false]);
   });
 
+  it("says a save with edits waits for the simulation after it, and saves once", async () => {
+    await connect(ANSWER_MS);
+    const args = { model_id: "demo", script: { source: source('ctx.edit({ type: "update_level", levelId: "level-1", name: "Edited" }); thermal.runEnergyPlus(ctx, { label: "After the edit", writeback: false });') } };
+    const until = async (tool: string, sent: Body, ready: (body: Body) => boolean): Promise<Body> => {
+      for (let n = 0; n < 100; n += 1) { const body = await call(sent, tool); if (ready(body)) return body; }
+      throw new Error("still pending");
+    };
+    const done: readonly ScriptAnalysisResult[] = [{ engine: "energyplus_native", status: "completed", summary: {} }];
+    let preview = await until("bim_run_script", args, (b) => b.waiting_for === "simulating" || b.status !== "pending");
+    if (preview.status === "pending") { ends[0]!(done); preview = await until("bim_run_script", args, (b) => b.status !== "pending"); }
+    const before = ends.length;
+    const apply = (preview.apply_with as { args: Body }).args;
+    const pending = await until("bim_apply_output", apply, (b) => b.waiting_for === "simulating" || b.status !== "pending");
+    expect(pending).toMatchObject({ status: "pending", waiting_for: "simulating", apply_id: expect.any(String) });
+    ends[before]!(done);
+    const saved = await until("bim_apply_output", apply, (b) => b.status !== "pending");
+    expect(saved).toMatchObject({ status: "saved", analyses: [{ status: "completed" }] });
+    // The same call again reads that save: nothing is saved or simulated twice.
+    expect((await until("bim_apply_output", apply, (b) => b.status !== "pending")).revision).toBe(saved.revision);
+    expect(ends.length).toBe(before + 1);
+  });
+
   it("answers in one call when the simulation ends in time", async () => {
     await connect(30_000);
     const answer = call({ model_id: "demo", script: { source: source('thermal.runEnergyPlus(ctx, { label: "Quick run", writeback: false });') } });

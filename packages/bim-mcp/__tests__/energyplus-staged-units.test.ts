@@ -505,6 +505,22 @@ describe("energyplus-staged-units", () => {
         }
       }
       expect(differ).toBeGreaterThan(0);
+
+      // A heating coil that states the unit's schedule for itself stays off at night, though the unit still calls for heat.
+      const COIL = "Coil:Heating:Electric";
+      const watchCoil = (doc: Doc) => Object.keys(doc[COIL] ?? {}).map((k) => [k, "Heating Coil Heating Rate"] as const);
+      const kept = withType(scheduled, (d) => ({ ...d, sections: d.sections?.map((s) => (s.role === "heating_coil" ? { ...s, scheduleKey: "unit_hours" } : s)) ?? [] }));
+      const heat = (from: ModelState) => {
+        const run = simulate(from, { hvacOptions: { scheduleLibrary }, roomCapacitance: FURNISHED }, watchCoil, true);
+        const coil = Object.keys(run.doc[COIL] ?? {})[0]!;
+        const heating = run.steps("WINTER").filter((i, m) => (m < 7 * 60 || m >= 12 * 60) && run.mode(i) === "heating");
+        return { calls: heating.length, most: Math.max(...heating.map((i) => run.at(coil, "Heating Coil Heating Rate", i))) };
+      };
+      const [free, held] = [heat(scheduled), heat(kept)];
+      expect(free.calls).toBeGreaterThan(10);
+      expect(free.most).toBeGreaterThan(1000);
+      expect(held.calls).toBeGreaterThan(10);
+      expect(held.most).toBe(0);
     });
 
     it("dries with both compressors on a cooling call when only stage 2 has a subcooling table", () => {
