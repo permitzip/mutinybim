@@ -2,7 +2,11 @@
 
 import { useCallback, useMemo, useState } from 'react'
 import type { RibbonTab } from '../ribbon/types'
-import { focusedTabs, type FocusedTabs } from './focused-layout'
+import { useModelSelector } from '../use-model-selector'
+import type { ModelStore } from '../model-store'
+import { addonTabDisciplines } from '../contributions/registry'
+import { useContributionsVersion } from '../contributions/AddonComponent'
+import { createUsedDisciplinesSelector, sameDisciplines, focusedTabs, type FocusedTabs } from './focused-layout'
 import { useLayoutPrefs } from './LayoutPrefsProvider'
 
 /** What the Building Model tells its ribbon for the Focused layout. A ribbon given none shows every tab. */
@@ -11,6 +15,16 @@ export interface RibbonFocus {
   readonly used: readonly string[] | null
   /** Each add-on tab's discipline, from its UI data (`addonTabsWith('discipline')`). */
   readonly tabDiscipline: ReadonlyMap<string, string>
+}
+
+// A new tab can arrive without a model edit. Full needs no model scan.
+export function useRibbonFocus(store: ModelStore): RibbonFocus {
+  const { layout } = useLayoutPrefs()
+  useContributionsVersion()
+  const [selector] = useState(createUsedDisciplinesSelector)
+  const used = useModelSelector(layout === 'focused' ? store : null, selector, sameDisciplines)
+  const tabDiscipline = addonTabDisciplines()
+  return useMemo(() => ({ used, tabDiscipline }), [used, tabDiscipline])
 }
 
 const NO_DISCIPLINES: ReadonlyMap<string, string> = new Map()

@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react'
-import { disciplinesInUse, elementDiscipline, type BimElement, type ModelState } from '@permitzip/bim-kernel'
+import { withModelStatePacks } from '@permitzip/bim-kernel/packs'
+import { activeCategoryRegistry, type CategoryRegistry, disciplinesInUse, elementDiscipline, type BimElement, type ModelState } from '@permitzip/bim-kernel'
 import { shallowArrayEqual, type ModelSelector } from '../model-store'
 import { isTradeTab } from '../ribbon/trade-tab'
 import type { RibbonTab } from '../ribbon/types'
@@ -84,6 +85,10 @@ export function focusedHubItems<T extends { readonly id: string; readonly count:
   return { shown, more }
 }
 
+function affectsOtherClasses(el: BimElement | undefined): boolean {
+  return el?.kind === 'part_type' || el?.kind === 'element_type' || el?.kind === 'mep_system'
+}
+
 /** The element when it is in the model and not removed. */
 function present(el: BimElement | undefined): BimElement | null {
   return el === undefined || ('deleted' in el && el.deleted === true) ? null : el
@@ -92,13 +97,14 @@ function present(el: BimElement | undefined): BimElement | null {
 /**
  * The model's disciplines (`disciplinesInUse`), sorted, as a selector: the
  * first snapshot counts every element; after that only the elements an edit
- * changed are recounted. A changed part type can move every part of it to
- * another class, so an edit to one counts again from scratch.
+ * changed are recounted. A new registry or a system or type edit can
+ * reclassify placements even when their records are unchanged.
  */
 export function createUsedDisciplinesSelector(): ModelSelector<readonly string[] | null> {
   let counts: Map<string, number> | null = null
   let last: ModelState | null = null
   let lastVersion = -1
+  let lastRegistry: CategoryRegistry | null = null
   const add = (discipline: string | null, by: number) => {
     if (discipline === null || counts === null) return
     const n = (counts.get(discipline) ?? 0) + by
@@ -114,21 +120,27 @@ export function createUsedDisciplinesSelector(): ModelSelector<readonly string[]
       last = null
       return null
     }
-    const incremental = counts !== null && last !== null && s.changedIds !== null && follows && model.modelId === last.modelId && model.settings === last.settings
-    const before = last
-    if (incremental && before && s.changedIds && ![...s.changedIds].some((id) => before.elements[id]?.kind === 'part_type' || model.elements[id]?.kind === 'part_type')) {
-      for (const id of s.changedIds) {
+    withModelStatePacks(model, () => {
+      const registry = activeCategoryRegistry()
+      const before = last
+      const changed = s.changedIds
+      const incremental = counts !== null && before !== null && changed !== null && follows &&
+        model.modelId === before.modelId && model.settings === before.settings && registry === lastRegistry
+      lastRegistry = registry
+      if (!incremental || [...changed].some(id => affectsOtherClasses(before.elements[id]) || affectsOtherClasses(model.elements[id]))) {
+        counts = new Map(disciplinesInUse(model.elements, registry).disciplines.map(d => [d.discipline, d.elements] as const))
+        return
+      }
+      for (const id of changed) {
         const was = before.elements[id]
         const now = model.elements[id]
         if (was === now) continue
         const gone = present(was)
         const added = present(now)
-        if (gone) add(elementDiscipline(before.elements, gone), -1)
-        if (added) add(elementDiscipline(model.elements, added), 1)
+        if (gone) add(elementDiscipline(before.elements, gone, registry), -1)
+        if (added) add(elementDiscipline(model.elements, added, registry), 1)
       }
-    } else {
-      counts = new Map(disciplinesInUse(model.elements).disciplines.map((d) => [d.discipline, d.elements] as const))
-    }
+    })
     last = model
     const list = [...(counts ?? new Map<string, number>()).keys()].sort()
     return prev && shallowArrayEqual(prev, list) ? prev : list

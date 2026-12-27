@@ -54,6 +54,13 @@ it("refuses a partial read rather than reporting fewer trades", async () => {
   await expect(run(m.head, (ctx) => { checks.disciplinesInUse(ctx); }, { levels: true })).rejects.toThrow(/checks.disciplinesInUse needs a complete working model. Set reads: \{ all: true \}/);
 });
 
+it("refuses a complete read of a host-scoped area", async () => {
+  const script = defineScript({ kind: "layout", reads: { all: true }, parameters: {}, run(ctx) { checks.disciplinesInUse(ctx); } });
+  const slice = sliceModel(twoLevels().head, script.manifest.reads, [], FEATURES, {}, { areaOnly: true });
+  expect(slice).toMatchObject({ complete: true, areaOnly: true });
+  await expect(runScript(script, { slice, values: {}, scriptHash: "sha256:area-only" })).rejects.toThrow(/checks.disciplinesInUse .*without a level or zone/);
+});
+
 it("takes no options, so a misplaced spec is an error and not silently ignored", async () => {
   await expect(run(empty(), (ctx) => { (checks.disciplinesInUse as (ctx: ScriptContext, spec: unknown) => unknown)(ctx, {}); })).rejects.toThrow(/takes no options/);
   await expect(run(empty(), (ctx) => { (checks.disciplinesInUse as (ctx: ScriptContext, spec: unknown) => unknown)(ctx, undefined); })).rejects.toThrow(/takes no options/);

@@ -8,7 +8,10 @@
 import '@testing-library/jest-dom'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import Pencil from 'lucide-react/icons/pencil'
-import { DEFAULT_SETTINGS, asRevision, disciplinesInUse, executeCommand, withUpgradePolicy, type ModelState } from '@permitzip/bim-kernel'
+import { bindModelPacks, contribute, definePack, PackSet, unbindModelPacks } from '@permitzip/bim-kernel/packs'
+import { registerAddonContributions } from '../src/editor/contributions/registry'
+import { useRibbonFocus } from '../src/editor/layout/use-focused-ribbon'
+import { CLASS_POINT, DEFAULT_SETTINGS, asRevision, disciplinesInUse, executeCommand, withUpgradePolicy, type ModelState } from '@permitzip/bim-kernel'
 import { Ribbon } from '../src/editor/ribbon/Ribbon'
 import { Appearance } from '../src/editor/ribbon/Appearance'
 import { TooltipProvider } from '../src/ui/tooltip'
@@ -330,4 +333,61 @@ describe('the Project hub in Focused', () => {
     expect(screen.queryByTestId('rail-hub-more')).not.toBeInTheDocument()
     expect(screen.getByTestId('rail-hub-storybook')).toBeVisible()
   })
+})
+
+it('responds to a trade registration and removal without a model edit', async () => {
+  const store = new ModelStore()
+  store.publish({ modelId: 'blank', revision: asRevision(0), elements: {}, connections: [], settings: DEFAULT_SETTINGS }, null)
+  const tabs = [trade('late')]
+  function LateTab() {
+    const { layout } = useLayoutPrefs()
+    const split = focusedTabs({ ...useRibbonFocus(store), layout, tabs, active: 'model', revealed: new Set() })
+    return <output data-testid="late">{layout}:{split.more.length ? 'more' : 'shown'}</output>
+  }
+  const { port } = memoryPort([{ surface: WORKSPACE_SURFACE, collapsed: { focused: true }, widthPx: null }])
+  render(<LayoutPrefsProviderFrom port={port}><LateTab /></LayoutPrefsProviderFrom>)
+  await waitFor(() => expect(screen.getByTestId('late')).toHaveTextContent('focused:shown'))
+  let remove = () => {}
+  act(() => {
+    remove = registerAddonContributions({
+      ribbon: [{ kind: 'ribbon-tab', id: 'late', addon: 'late', label: 'Late', discipline: 'mechanical', applies: () => true, load: async () => ({ build: () => null }) }],
+      components: [],
+    })
+  })
+  try {
+    expect(screen.getByTestId('late')).toHaveTextContent('focused:more')
+  } finally {
+    act(() => remove())
+  }
+  expect(screen.getByTestId('late')).toHaveTextContent('focused:shown')
+})
+
+it('uses model packs and recounts unchanged placements after type, system or registry edits', () => {
+  const pack = definePack({ id: 'xy', name: 'Drainage', kernel: '^1.2.0', version: '1.0.0' }, [
+    contribute(CLASS_POINT, [
+      { id: 'xy.pad', label: 'Pump base', parent: 'arch.slab', discipline: 'mechanical', recognize: { elementKinds: ['slab'], where: [{ path: 'param.xy.base', op: 'equals', value: 'pump' }] } },
+      { id: 'xy.pipe', label: 'Storm pipe', parent: 'mep.pipe', discipline: 'civil', recognize: { elementKinds: ['run_segment'], where: [{ path: 'system.systemKind', op: 'equals', value: 'xy.storm' }] } },
+    ]),
+  ])
+  const select = createUsedDisciplinesSelector()
+  const modelId = 'focus-pinned-model'
+  const pad = { id: 'pad', kind: 'slab', typeId: 'type' }
+  const pipe = { id: 'pipe', kind: 'run_segment', systemId: 'sys', domain: 'pipe' }
+  function step(version: number, changed: string[], base: string, systemKind: string) {
+    const elements = { pad, pipe, type: { id: 'type', kind: 'element_type', values: { 'xy.base': base } }, sys: { id: 'sys', kind: 'mep_system', systemKind } } as unknown as ModelState['elements']
+    const model = { modelId, elements, revision: asRevision(version), connections: [], settings: DEFAULT_SETTINGS }
+    return select({ model, changedIds: new Set(changed), shapes: '', version }, undefined)
+  }
+  const baseline = step(1, [], 'pump', 'xy.storm')
+  expect(baseline).not.toContain('civil')
+  bindModelPacks(modelId, PackSet.create([pack]))
+  try {
+    expect(step(2, [], 'pump', 'xy.storm')).toEqual(expect.arrayContaining(['mechanical', 'civil']))
+    expect(step(3, ['type'], 'empty', 'xy.storm')).not.toContain('mechanical')
+    expect(step(4, ['sys'], 'empty', 'sanitary')).not.toContain('civil')
+    expect(step(5, ['type', 'sys'], 'pump', 'xy.storm')).toEqual(expect.arrayContaining(['mechanical', 'civil']))
+  } finally {
+    unbindModelPacks(modelId)
+  }
+  expect(step(6, [], 'pump', 'xy.storm')).toEqual(baseline)
 })

@@ -12,6 +12,16 @@ export function ribbonContributions(): readonly RibbonContribution[] {
   return registered.flatMap((a) => a.ribbon)
 }
 
+// Tab assignments change only when a contribution joins or leaves.
+// Completing a lazy import also notifies subscribers, but keeps these rows.
+let tabDisciplines: { source: readonly AddonContributions[]; values: ReadonlyMap<string, string> } | undefined
+export function addonTabDisciplines(): ReadonlyMap<string, string> {
+  if (tabDisciplines?.source !== registered) {
+    tabDisciplines = { source: registered, values: new Map(addonTabsWith('discipline').map(t => [t.id, t.value] as const)) }
+  }
+  return tabDisciplines.values
+}
+
 /** The add-on tabs that carry `field` in their UI data, with its value, in registration order. */
 export function addonTabsWith(field: 'plan' | 'scheduleStart' | 'discipline'): readonly { readonly id: string; readonly value: string }[] {
   const out: { readonly id: string; readonly value: string }[] = []

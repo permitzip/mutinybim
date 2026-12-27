@@ -70,9 +70,7 @@ import { RunEndMeasurement, type RunEndPins } from './RunEndMeasurement'
 import { createModelForIdsSelector, createSurfaceChromeSelector } from './surface-selectors-chrome'
 import { createCatalogSelector, createSystemsSelector, sameCounts, selectAddons, selectModelLevelNames, selectPlannedCounts, selectSite } from './state/surface-selectors'
 import { useModelSelector } from './use-model-selector'
-import { addonTabsWith } from './contributions/registry'
-import { createUsedDisciplinesSelector, sameDisciplines } from './layout/focused-layout'
-import type { RibbonFocus } from './layout/use-focused-ribbon'
+import { useRibbonFocus } from './layout/use-focused-ribbon'
 import { ModelFromStore } from './state/model-from-store'
 import { reloadPage, STALE_CHUNK_RELOAD_ACTION } from './contributions/chunk-error'
 import { useDocumentIndex, useDocumentsModel } from './state/use-canvas-model'
@@ -296,7 +294,6 @@ import { TopDownPlanMemory, openWholeModel } from './open-whole-model'
 import { groupSelectionKeys } from './selection-keys'
 import { deleteKeyTarget } from './delete-key'
 import { heightAfterChoosingPart, type TypedPlaceHeight } from './place-height'
-import { useContributionsVersion } from './contributions/AddonComponent'
 import { sharedValue, useAddonWorkflows } from './contributions/host-slots'
 import type { WorkflowServices } from './contributions/types'
 import { useAutoSize, useRoutePipeTypes } from './plumbing/surface'
@@ -564,7 +561,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const [sessionChromeStore] = useState(() => new SessionChromeStore<SurfaceSyncChannel, BranchRef>())
   const sessionChrome = useSessionChrome(sessionChromeStore)
   // An add-on's workflow code arriving (or failing) changes what its ribbon commands say.
-  useContributionsVersion()
+  const ribbonFocus = useRibbonFocus(modelStore)
   /**
    * The model for the surface's own chrome (levels, part types, systems, the site, documents,
    * organization), refreshed only by an edit to those: an ordinary edit doesn't re-render the surface.
@@ -4060,10 +4057,6 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     routeKind: routeChoices.kind,
   }
   const ribbonTabs = useStableRibbonTabs(buildingModelRibbon(ribbonInput))
-  // The Focused layout (#2275) shows a trade's tab only when the model holds an element of its discipline.
-  const [usedDisciplinesSelector] = useState(createUsedDisciplinesSelector)
-  const usedDisciplines = useModelSelector(modelStore, usedDisciplinesSelector, sameDisciplines)
-  const ribbonFocus = useMemo<RibbonFocus>(() => ({ used: usedDisciplines, tabDiscipline: new Map(addonTabsWith('discipline').map((t) => [t.id, t.value] as const)) }), [usedDisciplines])
   const ribbonQuick = useStableCommands(buildingModelQuickCommands({ undoLabel: undoState.undo, redoLabel: undoState.redo, undo, redo: () => runUndo('redo'), editBlocked }))
   const studio = useStudioAppearance()
   const ribbonTrailingId = useId()
