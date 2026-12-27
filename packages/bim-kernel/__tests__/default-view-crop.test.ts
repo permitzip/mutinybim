@@ -15,6 +15,7 @@
  */
 import { applyChangeset, buildViewScene, canonicalJson, DEFAULT_PLAN_CROP, DEFAULT_SETTINGS, fitCrop, levelContentExtent, viewWindowIn, type ModelState, type Vec2, type ViewElement } from "../src";
 import { Log } from "./a13a-fixtures";
+import { sectionFrame } from "../src/drawing/section-cuts";
 
 const FT = 304.8;
 const ft = (n: number) => Math.round(n * FT);
@@ -152,6 +153,17 @@ function tower(storeys: number, baseFt = 0): Log {
 }
 
 describe("a section created without a crop", () => {
+  it("passes the seen cut, scale, floor and project units to add-on graphics in either direction", () => {
+    const model = site(1).head;
+    for (const unitSystem of ["metric", "imperial"] as const) for (const direction of [-1, 1] as const) {
+      const frame = sectionFrame({ ...CUT, direction }, 0, { ...model, settings: { ...model.settings, unitSystem } }, 48, "fine");
+      expect(frame.context(3400)).toMatchObject({
+        unitSystem, scale: 48, detail: "fine", floorMm: 3400, depthMm: CUT.depthMm,
+        cutStart: direction === 1 ? CUT.start : CUT.end, axis: { x: direction }, look: { y: direction },
+      });
+    }
+  });
+
   it("control: a building that fits keeps the band from 6 in. below its level to 30 ft above it", () => {
     const m = tower(2);
     const v = section(m);

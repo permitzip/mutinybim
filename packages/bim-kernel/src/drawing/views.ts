@@ -62,8 +62,6 @@ import { FaceIndex, isoProjector, planProjector, projectSolid, projectSolidFaces
 import { dashOf, fillHexToGrey, graphicSegments, penOf, planGraphicsContext, planGraphicsOf } from "./plan-graphics";
 import { isProjectAssetRecord, resolveElementFaceMaterials, resolveElementMaterial } from "../materials";
 import { kindRowOf, storedField } from "../kinds";
-import { activeClassRegistry } from "../registry";
-import { classSectionGraphicsFace } from "../registry/class-plan-graphics-point";
 import { isKernelElementKind } from "../registry/element-kinds";
 import type { PlanGraphic, PlanGraphicsContext, SectionGraphic } from "../registry/kind-row-faces";
 import {
@@ -2620,7 +2618,7 @@ function drawLinearDimension(p: Painter, a: Vec2, b: Vec2, offset: number, tone:
 function drawSection(model: ModelState, view: ViewElement, p: Painter, display: Display): void {
   const stored = view.props?.section;
   if (!stored) return;
-  const { cut, axis, reach, projector, graphics, cutLen } = sectionFrame(stored, REJECT_MARGIN_MM);
+  const { cut, axis, reach, projector, overlay, context, graphics, cutLen } = sectionFrame(stored, REJECT_MARGIN_MM, model, p.scale, display.detail);
   const floor = viewFloor(model, view);
 
   const shownAs = organizationDisplay(model, view);
@@ -2688,10 +2686,7 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
       }
       continue;
     }
-    const secCtx = (): SectionGraphicsContext => ({
-      elements: model.elements, scale: p.scale, detail: display.detail, floorMm: ownFloor(model, el, floor), cutStart: cut.start, axis, look, depthMm: cut.depthMm, unitSystem: unitSystemOf(model),
-    });
-    const added = classSectionGraphicsFace(el, model.elements, activeClassRegistry())?.(el, secCtx());
+    const added = overlay(el)?.(el, context(ownFloor(model, el, floor)));
     if (added?.length) {
       customSections.push({ el, items: added, tone: shown.halftone ? "halftone" : toneFor(model, view, el) });
       display.note(el);
@@ -2705,7 +2700,7 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
     }
     if (!reachesPlanBox(model, el, reach)) continue;
     const floorMm = ownFloor(model, el, floor);
-    const items = graphics(el, model.elements, floorMm, p.scale, display.detail);
+    const items = graphics(el, floorMm);
     if (items) {
       customSections.push({ el, items, tone: shown.halftone ? "halftone" : toneFor(model, view, el) });
       display.note(el);

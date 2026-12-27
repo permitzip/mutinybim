@@ -1465,6 +1465,7 @@ describe("createShowcaseDemoModel", () => {
       "G-931",
       "G-940",
       "G-945",
+      "G-946",
       "G-950",
       "G-970",
       "G-975",
@@ -2199,6 +2200,18 @@ describe("createShowcaseDemoModel", () => {
         // One live schedule: the bill of materials, with two long-lead rows (showcase-bill-of-materials.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-e153-bill-of-materials")).toBe(true);
+      } else if (sh.number === "G-946") {
+        // A guide and a bar chart with a printed count for every discipline.
+        const ids = new Set(scene.textBlocks?.map(block => block.itemId));
+        for (const id of ["heading", "legend", "graph", "basis", "try", "switch", "keep", "find", "reveal", "return", "unchanged", "script"]) {
+          expect(ids.has("g946-" + id)).toBe(true);
+        }
+        const labels = [...ids].filter(id => id?.startsWith("g946-label-"));
+        expect(labels.length).toBeGreaterThan(1);
+        for (const id of labels) expect(ids.has(id?.replace("-label-", "-count-"))).toBe(true);
+        const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        for (const text of ["Architecture", "Unclassified", "More tabs", "checks.disciplinesInUse(ctx)"]) expect(printed).toContain(text);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-970") {
         // One live schedule: room 101's asset register (showcase-asset-register.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);

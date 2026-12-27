@@ -91,11 +91,11 @@ export function levelElevationsMm(model: ModelState, view: View): number[] {
 export function sectionContentHeights(model: ModelState, view: View): { lowMm: number; highMm: number } | null {
   const stored = view.props?.section;
   if (!stored) return null;
-  const { cut, reach, projector, graphics, cutLen } = sectionFrame(stored, MARGIN_MM);
+  const detail = view.props?.detailLevel ?? "medium";
+  const { cut, reach, projector, overlay, context, graphics, cutLen } = sectionFrame(stored, MARGIN_MM, model, view.props?.scale ?? DEFAULT_PLAN_SCALE, detail);
   const floor = viewFloor(model, view);
   const shown = organizationDisplay(model, view);
   const standing = organizationStanding(model, view);
-  const detail = view.props?.detailLevel ?? "medium";
   let lowMm = Infinity;
   let highMm = -Infinity;
   const take = (q: Vec2) => {
@@ -117,7 +117,11 @@ export function sectionContentHeights(model: ModelState, view: View): { lowMm: n
     }
   };
   for (const el of levelElements(model, view)) {
-    if (!reachesPlanBox(model, el, reach)) continue;
+    const reaches = reachesPlanBox(model, el, reach);
+    // Like drawSection, allow the class's graphics to cross the cut even when
+    // the owning element is outside it.
+    const extra = el.kind === "slab" || el.kind === "ceiling" ? null : overlay(el);
+    if (!reaches && !extra) continue;
     const appearance = elementLook(model, view, el);
     if (!appearance.visible || !shown(el).visible) continue;
     const floorMm = ownFloor(model, el, floor);
@@ -131,7 +135,10 @@ export function sectionContentHeights(model: ModelState, view: View): { lowMm: n
       seen.bodies.forEach(measure);
       continue;
     }
-    const items = graphics(el, model.elements, floorMm, view.props?.scale ?? DEFAULT_PLAN_SCALE, detail);
+    const added = extra?.(el, context(floorMm));
+    if (added) for (const { graphic } of added) for (const [a, b] of graphicSegments(graphic)) line(a, b);
+    if (!reaches) continue;
+    const items = graphics(el, floorMm);
     if (items) {
       for (const { graphic } of items) for (const [a, b] of graphicSegments(graphic)) line(a, b);
       continue;

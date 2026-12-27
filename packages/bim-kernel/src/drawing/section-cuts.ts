@@ -4,6 +4,9 @@ import type { Ceiling } from "../ceilings/types";
 import { seenCut, type CutLine } from "../section-cut";
 import { add, distance, perp, scale, segmentSpansInOutline, sub, tiltedZ, unit } from "../geometry";
 import { kindRowOf } from "../kinds/rows";
+import { unitSystemOf } from "../display-units";
+import { activeClassRegistry } from "../registry";
+import { classSectionGraphicsFace } from "../registry/class-plan-graphics-point";
 import type { SectionGraphicsContext } from "../registry/kind-row-faces";
 import { modelLevels } from "../levels";
 import { readSlabEdgeThickenings } from "../placement/slab-edge-thickening";
@@ -16,7 +19,7 @@ import { projectSolid, sectionProjector, type ProjectedSolid } from "./projectio
 import { layerSolid } from "./solids";
 
 /** The cut in drawing order and the strip it sees. Fitting and drawing use the same axes, reach and add-on graphics. */
-export function sectionFrame(stored: CutLine, marginMm: number) {
+export function sectionFrame(stored: CutLine, marginMm: number, model: ModelState, viewScale: number, detail: SectionGraphicsContext["detail"]) {
   const cut = seenCut(stored);
   const axis = unit(sub(cut.end, cut.start));
   const look = scale(perp(axis), cut.direction);
@@ -29,9 +32,17 @@ export function sectionFrame(stored: CutLine, marginMm: number) {
     maxY: Math.max(...strip.map(q => q.y)) + marginMm,
   };
   const projector = sectionProjector(cut.start, cut.end, cut.direction, cut.depthMm);
-  const graphics = (el: BimElement, elements: ModelState["elements"], floorMm: number, scale: number, detail: SectionGraphicsContext["detail"]) =>
-    kindRowOf(el.kind)?.sectionGraphics?.(el, { elements, scale, detail, floorMm, cutStart: cut.start, axis, look, depthMm: cut.depthMm });
-  return { cut, axis, reach, projector, graphics, cutLen: distance(cut.start, cut.end) };
+  const elements = model.elements;
+  const unitSystem = unitSystemOf(model);
+  const registry = activeClassRegistry();
+  const context = (floorMm: number): SectionGraphicsContext => ({
+    elements, scale: viewScale, detail, floorMm, cutStart: cut.start, axis, look, depthMm: cut.depthMm, unitSystem,
+  });
+  // A class adds to the body. A kind can replace it, or return null to project
+  // the solid. Fitting and drawing must use the same frame for both.
+  const overlay = (el: BimElement) => classSectionGraphicsFace(el, elements, registry);
+  const graphics = (el: BimElement, floorMm: number) => kindRowOf(el.kind)?.sectionGraphics?.(el, context(floorMm));
+  return { cut, axis, reach, projector, overlay, context, graphics, cutLen: distance(cut.start, cut.end) };
 }
 
 /**
