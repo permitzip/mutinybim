@@ -818,6 +818,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["sheets", "external plot", "PDF", "scale", "title block", "receipt"],
   },
   {
+    name: "ifc-interchange-services-site",
+    title: "Native service and site IFC exchange witness",
+    builds: "An authored duct offset, a copper pipe bend, a buried storm pipe, and a sloping terrain TIN on an explicitly surveyed synthetic site.",
+    topics: ["IFC4", "interchange", "duct offset", "fittings", "storm pipe", "site datum", "terrain"],
+  },
+  {
     name: "ifc-interchange-architecture",
     title: "Native and IFC interchange witness",
     builds: "One elevated wall with a hosted door and window, an authored shared frame, and explicit sizes and opening metadata for independent IFC readback.",

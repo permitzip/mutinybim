@@ -110,6 +110,7 @@ export class GeometryWriter {
   constructor(
     private readonly g: StepGraph,
     private readonly body: StepRef,
+    private readonly pointListHasTags = true,
   ) {}
 
   point(p: Vec3): StepRef {
@@ -243,7 +244,7 @@ export class GeometryWriter {
     for (let t = 0; t + 2 < indices.length; t += 3) {
       triParts.push(`(${(geometryAt(indices, t)) + 1},${(geometryAt(indices, t + 1)) + 1},${(geometryAt(indices, t + 2)) + 1})`);
     }
-    const pts = this.g.add("IFCCARTESIANPOINTLIST3D", [raw(`(${coordParts.join(",")})`), $]);
+    const pts = this.g.add("IFCCARTESIANPOINTLIST3D", [raw(`(${coordParts.join(",")})`), ...(this.pointListHasTags ? [$] : [])]);
     return this.g.add("IFCTRIANGULATEDFACESET", [pts, $, bool(closed), raw(`(${triParts.join(",")})`), $]);
   }
 

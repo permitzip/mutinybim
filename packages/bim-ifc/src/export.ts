@@ -1070,7 +1070,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
   const north = northKnown ? statedNorth : { x: 0, y: 1 };
   const context = g.add("IFCGEOMETRICREPRESENTATIONCONTEXT", [$, str("Model"), { int: 3 }, real(1e-5), world, g.add("IFCDIRECTION", [list([real(north.x), real(north.y)])])]);
   const bodyContext = g.add("IFCGEOMETRICREPRESENTATIONSUBCONTEXT", [str("Body"), str("Model"), { derived: true }, { derived: true }, { derived: true }, { derived: true }, context, $, en("MODEL_VIEW"), $]);
-  const geo = new GeometryWriter(g, bodyContext);
+  const geo = new GeometryWriter(g, bodyContext, schema !== IFC4_ARCHITECTURE_SCHEMA);
   const siteRecord = els["site"];
   if (siteRecord?.kind === "site") {
     if (!northKnown) warn(`${siteRecord.id}: the site's true north is not a number, so the file is written with plan north as true north. Set true north again, then export again.`);
@@ -1079,9 +1079,17 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       () => {
         const mc = siteMapConversion(site);
         const metre = g.add("IFCSIUNIT", [{ derived: true }, en("LENGTHUNIT"), $, en("METRE")]);
-        const crs = g.add("IFCPROJECTEDCRS", [str("MutinyBIM shared site"), str("The project's shared coordinates (survey point and true north as set in MutinyBIM)"), $, $, $, $, metre]);
-        // Eastings and northings are in the CRS unit (metres); Scale takes the file's millimetres to metres.
-        g.add("IFCMAPCONVERSION", [context, crs, real(mc.eastings), real(mc.northings), real(mc.orthogonalHeight), real(mc.xAxisAbscissa), real(mc.xAxisOrdinate), real(0.001)]);
+        const stated = schema === IFC4_ARCHITECTURE_SCHEMA ? site.crs : undefined;
+        const crs = g.add("IFCPROJECTEDCRS", [str(stated?.crsCode ?? "MutinyBIM shared site"), str(stated?.crsLabel ?? "The project's shared coordinates (survey point and true north as set in MutinyBIM)"),
+          opt(stated?.horizontalDatum), opt(stated?.verticalDatum), $, $, metre]);
+        const factor = stated ? mc.scale : 1;
+        // The declared combined scale acts on offsets from the authored base point, not the shared coordinate values themselves.
+        // With the legacy default (factor = 1) this is exactly the existing transform.
+        const shift = (1 - factor) / 1000;
+        const e = stated ? mc.eastings + shift * (mc.xAxisAbscissa * site.basePoint.x - mc.xAxisOrdinate * site.basePoint.y) : mc.eastings;
+        const n = stated ? mc.northings + shift * (mc.xAxisOrdinate * site.basePoint.x + mc.xAxisAbscissa * site.basePoint.y) : mc.northings;
+        const z = stated ? mc.orthogonalHeight + shift * site.basePoint.z : mc.orthogonalHeight;
+        g.add("IFCMAPCONVERSION", [context, crs, real(e), real(n), real(z), real(mc.xAxisAbscissa), real(mc.xAxisOrdinate), real(factor / 1000)]);
       },
       "has its shared coordinates",
     );
@@ -3269,7 +3277,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
   }
   if (shapeless > 0) warn(`Insulation on ${shapeless} fitting${shapeless === 1 ? " is" : "s is"} in the file with its thickness and material but no shape: a shape around a fitting isn't written yet.`);
   const header = {
-    description: [schema === IFC4_ARCHITECTURE_SCHEMA ? "MutinyBIM IFC4 architectural subset" : "ViewDefinition [ReferenceView]"],
+    description: [schema === IFC4_ARCHITECTURE_SCHEMA ? "MutinyBIM bounded IFC4 subset" : "ViewDefinition [ReferenceView]"],
     implementationLevel: "2;1",
     fileName: opts.fileName ?? `${model.modelId}.ifc`,
     timeStamp: opts.timeStamp,

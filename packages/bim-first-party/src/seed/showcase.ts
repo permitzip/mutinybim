@@ -10200,6 +10200,15 @@ function buildShowcase(modelId: string): ModelState {
   // Sheet G-938 (#2332): a straight reducer laid along a pitched drain into a manhole's level inlet comes back from IFC as a native reducer.
   m = showcaseIfcPitchedReducer(m);
   m = runCmds(m, showcaseIfcPitchedReducerSheet(m));
+  // G-938 also points to the small, separately authored IFC4 handoff (#2333).
+  m = runCmds(m, [{
+    type: "create_text_note", itemId: "note-g938-ifc4-services", ownerId: "sheet-g938-ifc-pitched-reducer",
+    at: { x: 19, y: 207 }, width: 290, textSize: 2.6,
+    paragraphs: [
+      { runs: [{ text: "A SEPARATE IFC4 HANDOFF", bold: true }] },
+      { runs: [{ text: "Run ifc-interchange-services-site in a blank model. It places a supply duct, a copper heating line and a storm pipe on a surveyed slope. Export that model twice with mutiny export ifc, first with --schema IFC4 and then with the IFC4.3 default. The reducer above needs IFC4.3." }] },
+    ],
+  }]);
   // Sheet G-914: a wall and a slab from an IFC file whose openings nothing fills, landed as the importer lands them:
   // the wall's openings are its own, the slab's are holes in it.
   m = showcaseIfcHoles(m);
