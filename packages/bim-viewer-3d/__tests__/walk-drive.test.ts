@@ -253,10 +253,11 @@ describe("driving a part while walking", () => {
     const { play, camera, still, tick, where, use, model } = yard();
     const before = JSON.stringify(model());
     expect(play.current()).toMatchObject({ partId: "truck", name: "Truck", action: "Drive" });
+    expect(play.current()?.driving).toBeUndefined();
     expect(use()).toMatchObject({ local: true });
     expect(play.driving()).toBe("Truck");
     tick(0.6);
-    expect(play.current()).toMatchObject({ name: "Truck · R / F Forks · Space Brake", action: "Get off" });
+    expect(play.current()).toMatchObject({ name: "Truck · R / F Forks · Space Brake", action: "Get off", driving: { partId: "truck", name: "Truck", travels: true, controls: [{ name: "Forks", keys: ["R", "F"] }], stopped: null } });
     expect(still.children.some((o) => o.visible)).toBe(false);
     // The seat is 200 mm behind its middle, and eyes are 780 mm above it.
     expect(camera.position.x).toBeCloseTo(0);

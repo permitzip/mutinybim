@@ -30,7 +30,7 @@ export function printedSheetItems(model: Pick<ModelState, "elements">, sheet: Pi
     const text = texts.get(id);
     const b = bounds[id];
     if (text) {
-      const ink = inkOf(text);
+      const ink = printedNoteInk(text);
       if (ink) out.push({ item, text, ...ink });
     } else if (b) out.push({ item, box: { min: { x: b.x, y: b.y }, max: { x: b.x + b.w, y: b.y + b.h } } });
   }
@@ -38,7 +38,7 @@ export function printedSheetItems(model: Pick<ModelState, "elements">, sheet: Pi
 }
 
 /** The paper a text box's printed lines cover. Null: it prints nothing. */
-function inkOf(block: TextBlock) {
+export function printedNoteInk(block: TextBlock) {
   const lines: Vec2[][] = [];
   const min = { x: Infinity, y: Infinity };
   const max = { x: -Infinity, y: -Infinity };
