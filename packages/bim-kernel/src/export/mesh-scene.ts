@@ -326,7 +326,10 @@ class MeshBuilder {
     // or a material that doesn't resolve) share one group: one primitive per material.
     const byMaterial = new Map<number, MeshBuilder[]>();
     let positionCount = 0, totalIndices = 0;
-    for (const { ref, builder: part } of [{ ref: this.splitMaterials ? {} : { group: this.group }, builder: this }, ...this.surfaces.values()]) {
+    const named = [...this.surfaces.values()];
+    const isEnvelope = ({ ref }: { readonly ref: PieceRef }) => ref.group === "translucent";
+    // An envelope comes after what is embedded in it.
+    for (const { ref, builder: part } of [{ ref: this.splitMaterials ? {} : { group: this.group }, builder: this }, ...named.filter((s) => !isEnvelope(s)), ...named.filter(isEnvelope)]) {
       if (!part.idx.length) continue;
       const key = material(ref);
       const group = byMaterial.get(key);
