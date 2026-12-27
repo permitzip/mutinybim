@@ -210,10 +210,14 @@ describe("x8 perf: kernel.packs.lookup is unchanged by setup entries", () => {
     const pinned = commit(commit(model("x8-perf"), { type: "pin_firm_discipline", discipline: LOW_VOLTAGE }).model, { type: "set_model_addon", packId: "vt", version: "1.0.0", on: true }).model;
     const binder = createModelStateBinder(() => host);
     binder(pinned);
-    const n = 20000;
-    const t0 = process.hrtime.bigint();
-    for (let i = 0; i < n; i++) binder(pinned);
-    const perCall = Number(process.hrtime.bigint() - t0) / n;
+    // The fastest of five rounds: a pause on a busy machine slows one round, a slow lookup slows them all.
+    const n = 4000;
+    const rounds = Array.from({ length: 5 }, () => {
+      const t0 = process.hrtime.bigint();
+      for (let i = 0; i < n; i++) binder(pinned);
+      return Number(process.hrtime.bigint() - t0) / n;
+    });
+    const perCall = Math.min(...rounds);
     process.stdout.write(`[x8] kernel.packs.state_lookup ${perCall.toFixed(0)} ns\n`);
     expect(perCall).toBeLessThan(2000);
   });
