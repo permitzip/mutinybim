@@ -110,6 +110,7 @@ describe("Showcase C-118: site yield study", () => {
   it("prints without collisions, overhangs or overlaps", () => {
     const proof = sheetProof(model, SITE_YIELD_SHEET, { projectName: "Showcase" });
     expect(proof.counts.collision).toBe(0);
+    expect(proof.counts.tight).toBe(0);
     expect(proof.counts.viewport_overhang).toBe(0);
     expect(proof.counts.viewport_overlap).toBe(0);
     expect(proof.counts.title_block_overflow).toBe(0);

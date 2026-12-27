@@ -52,15 +52,15 @@ export function showcaseSiteYield(model: ModelState, categoryOverrides: NonNulla
       type: "create_view", viewId: SITE_YIELD_VIEW, name: "Parcel B-1 buildable footprint", viewType: "floor_plan",
       crop: { min: { x: -52 * FT, y: -44 * FT }, max: { x: 264 * FT, y: 112 * FT } },
       props: {
-        level: "Level 1", discipline: "civil", scale: 300, visualStyle: "wireframe", phaseId: "phase-new", phaseFilterId: "pf-complete",
+        level: "Level 1", discipline: "civil", scale: 200, showReferenceDisciplines: [], visualStyle: "wireframe", phaseId: "phase-new", phaseFilterId: "pf-complete",
         viewBottomMm: Math.round(-6 * FT), viewDepthMm: 0, showClearanceLabels: false,
         // Only the parcel, its setback envelope and the building outlines: no grids, equipment or marks.
-        categoryOverrides: { ...categoryOverrides, grids: { visible: false }, equipment: { visible: false }, part_marks: { visible: false } },
+        categoryOverrides: { ...categoryOverrides, "arch.stair": { visible: false }, grids: { visible: false }, equipment: { visible: false }, part_marks: { visible: false } },
         civilSite: { mode: "site_plan", maskBuildingInterior: true, showParkingStriping: false, showMetesAndBounds: false, showSweptPath: false, showLegend: false },
       },
     },
     { type: "create_sheet", sheetId, number: "C-118", name: "SITE YIELD STUDY", discipline: "civil", group: "Civil", sortOrder: 59 },
-    { type: "place_viewport", viewportId: "vp-c118", sheetId, viewId: SITE_YIELD_VIEW, center: { x: 385, y: 378 }, scale: 300, title: "none" },
+    { type: "place_viewport", viewportId: "vp-c118", sheetId, viewId: SITE_YIELD_VIEW, center: { x: 485, y: 216 }, scale: 200, title: "none" },
     note("title", 42, 6, [{ text: "PARCEL B-1   /   How much can this lot hold?", bold: true }]),
     note("scope", 62, 3.5, [{ text: "The most floor area, homes and stalls the zoning envelope allows, before any massing. The buildable footprint is the C-100 setback envelope. Existing buildings are not counted. Nothing is assumed: each control below is stated with its source." }]),
     {
