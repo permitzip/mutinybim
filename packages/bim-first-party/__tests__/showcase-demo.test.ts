@@ -48,6 +48,7 @@ import { LOAD_PATH_IDS } from "../src/seed/showcase-load-path";
 import { MASONRY_IDS } from "../src/seed/showcase-masonry";
 import { PAD_DESIGN_COLUMN, PAD_DESIGN_FOOTING, PAD_DESIGN_GROUP, PAD_HSS_COLUMN, PAD_HSS_FOOTING, PAD_HSS_GROUP } from "../src/seed/showcase-pad-footing";
 import { RING_GRID_GROUP, RING_GRID_IDS } from "../src/seed/showcase-ring-grid";
+import { DEFAULT_CROP_GRIDS } from "../src/seed/showcase-default-crops";
 import { SECTION_OUTLINE_IDS } from "../src/seed/showcase-section-outlines";
 import { HSS_TUBE_IDS } from "../src/seed/showcase-hss-tubes";
 import { DOUBLE_TEE_TROUGH_IDS } from "../src/seed/showcase-double-tee-trough";
@@ -934,7 +935,7 @@ describe("createShowcaseDemoModel", () => {
     for (const axis of hallAxes) {
       expect(model.elements[`propagation-hall-axis-${axis}`]).toMatchObject({ kind: "grid", label: `H-${axis.slice(2).toUpperCase()}` });
     }
-    expect(count("grid")).toBe(30 + hallAxes.length + RING_GRID_IDS.rings.length + RING_GRID_IDS.radials.length);
+    expect(count("grid")).toBe(30 + hallAxes.length + DEFAULT_CROP_GRIDS.length + RING_GRID_IDS.rings.length + RING_GRID_IDS.radials.length);
     // Three building roofs plus the P-001 vent detail, M-212 wing, A-202 partition,
     // A-501 cool roof, A-1097 gable roof, A-1110 clay barrel tile gable, the M-307 stand-in roof, A-203's five bays, the one A-204's
     // sloped wall follows, A-205's three, the A-1109 gable roof with openings
@@ -1348,6 +1349,7 @@ describe("createShowcaseDemoModel", () => {
       "A-204",
       "A-205",
       "A-206",
+      "A-207",
       "A-301",
       "A-302",
       "A-501",
@@ -1426,6 +1428,7 @@ describe("createShowcaseDemoModel", () => {
       "G-454",
       "G-456",
       "G-457",
+      "G-458",
       "G-459",
       "G-463",
       "G-700",
@@ -1461,6 +1464,7 @@ describe("createShowcaseDemoModel", () => {
       "G-922",
       "G-923",
       "G-924",
+      "G-925",
       "G-928",
       "G-931",
       "G-940",
@@ -1539,6 +1543,7 @@ describe("createShowcaseDemoModel", () => {
       "P-113",
       "P-114",
       "P-115",
+      "P-116",
       "P-501",
       "Q-001",
       "Q-005",
@@ -1605,6 +1610,7 @@ describe("createShowcaseDemoModel", () => {
       mullionSheet,
       glassSheet,
       storefrontInWallSheet,
+      "A-1117",
       wallOpeningSheet,
       regionSheet,
       connectorSheet,
@@ -2017,6 +2023,10 @@ describe("createShowcaseDemoModel", () => {
         const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
         expect(text.match(/PASS: Stair landing 1/g)).toHaveLength(2);
         expect(text.match(/UNVERIFIED: 2 linked stair/g)).toHaveLength(2);
+      } else if (sh.number === "G-925") {
+        // A frame and one note quoting what a shared-only script reads: no drawn views.
+        expect(scene.primitives.length).toBeGreaterThan(5);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("DRAFT FROM THE SHARED VIEW ONLY");
       } else if (sh.number === "G-928") {
         // Two tables read from the linked scan (its wall candidates, then their deviation), plus the note: no drawn views.
         expect(scene.primitives.length).toBeGreaterThan(50);
@@ -2154,6 +2164,10 @@ describe("createShowcaseDemoModel", () => {
         expect(labels.filter((label) => label === `20'-0"`)).toHaveLength(2);
         expect(labels).toEqual(expect.arrayContaining(["MV-C1", "MV-C2", "MV-C3", "MV-C4", "GRAND TOTAL", `40'-0"`]));
         expect(scene.textBlocks?.some((block) => block.itemId === "note-s532-basis")).toBe(true);
+      } else if (sh.number === "P-116") {
+        // Three short mains and their note: a sparse sheet on purpose.
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-p116-open-ends")).toBe(true);
+        expect(scene.primitives.length).toBeGreaterThan(50);
       } else if (sh.number === "A-1108") {
         // Two walls and their labels: a sparse plan. The note quotes the wall type thickness finding.
         const printed = sceneToSvg(scene).replace(/<[^>]*>/g, " ").replace(/[\s\u00a0]+/g, " ").replace(/&quot;/g, "\"");

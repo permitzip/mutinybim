@@ -7,6 +7,7 @@
 import { DEFAULT_SETTINGS, UNDERLAYS_CAD_3D_FEATURE, asRevision, type ModelState } from "@permitzip/bim-kernel";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { building, defineScript, documents, equipment, plumbing, runScript, sliceModel, units, type FixtureSymbolRead, type ScriptContext } from "../src";
+import { searchReference } from "../src/reference";
 
 const MM_PER_PT = (25.4 / 72) * 50;
 type Seg = { x1: number; y1: number; x2: number; y2: number; layer: string };
@@ -160,3 +161,10 @@ describe("plumbing.readFixtureSymbols", () => {
     await expect(read(SINK, { layers: ["P-FIXT"] })).rejects.toThrow(/has no layer "P-FIXT"/);
   });
 });
+
+it.each(["recognise plumbing fixtures", "recognize plumbing fixtures", "count lockers", "locker bank"])(
+  "finds the symbol reader for %s",
+  (query) => {
+    expect(searchReference(query, 3).map((hit) => hit.name)).toContain("plumbing.readFixtureSymbols");
+  },
+);

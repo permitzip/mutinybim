@@ -158,6 +158,17 @@ describe("examples: every showcase script runs through the core tools", () => {
     });
   });
 
+  it("delete-open-ends caps, leaves or refuses the end a removed extension opens on the main", async () => {
+    const source = KIT_EXAMPLE_SOURCES["delete-open-ends"] ?? "";
+    const capped = await run("delete-open-ends");
+    expect(capped.report?.[0]?.value).toMatchObject({ total: 1, runEnds: [{ port: "start" }] });
+    expect(ofKind(capped.model, "run_fitting").map((f) => field<string>(f, "fittingType"))).toContain("cap");
+    const left = await runScriptThroughCoreTools(starterModel("open-ends-leave"), source, { repoRoot: REPO_ROOT, apply: false, values: { openEnds: "leave" } });
+    expect((left.preview?.report as { value: unknown }[] | undefined)?.[0]?.value).toMatchObject({ total: 2 });
+    const refused = await runScriptThroughCoreTools(starterModel("open-ends-refuse"), source, { repoRoot: REPO_ROOT, apply: false, values: { openEnds: "refuse" } });
+    expect(refused.preview).toMatchObject({ status: "stopped", nothing_changed: true, message: expect.stringContaining("Nothing deleted: this would leave 1 open end") });
+  });
+
   it("duct-dogleg follows both specified bends to the side of the trunk", async () => {
     const { model } = await run("duct-dogleg");
     const path = Object.values(model.elements).filter((e) => e.kind === "run_segment" && e.id.startsWith("sample-path-"));
@@ -254,6 +265,16 @@ describe("examples: every showcase script runs through the core tools", () => {
   // which the kernel refuses ("There is already a level named Level 1").
   it.each(KIT_EXAMPLES.map((x) => x.name))("%s also runs on a new model, using the Level 1 it starts with", async (name) => {
     const { model: m, savedPartIds } = await runExample(KIT_EXAMPLE_SOURCES[name] ?? "", { repoRoot: REPO_ROOT, modelId: name, start: "starter" });
+    if (name === "view-default-crops") {
+      const views = ofKind(m, "view");
+      const plan = views.find(v => v.kind === "view" && v.viewType === "floor_plan");
+      const section = views.find(v => v.kind === "view" && v.viewType === "section");
+      if (plan?.kind !== "view" || section?.kind !== "view") throw new Error("Expected a plan and section");
+      // Level 6 has no slab. The 100 ft grid plus the margins should fill the plan.
+      expect((plan.cropMax.x - plan.cropMin.x) / 304.8).toBeCloseTo(120, 2);
+      // Six 13 ft storeys, the 12 ft penthouse added after creation and 10 ft of headroom.
+      expect(section.cropMax.y / 304.8).toBeCloseTo(100, 2);
+    }
     if (name === "equipment-assembly") {
       expect(savedPartIds).toEqual(["example.supply-cabinet"]);
       expect(ofKind(m, "part_type")).toHaveLength(0);
@@ -295,13 +316,6 @@ describe("examples: every showcase script runs through the core tools", () => {
     "live-charts": "New model only: it builds its own room 101, which the Showcase has.",
     "pipe-iso-in-context": "New model only: it draws its own grid line 1, which the Showcase has.",
     "register-crosswalk": "New model only: it names its view \"Door Schedule\", a Showcase view name.",
-    // Follow-ups: no ctx.note yet, so the Showcase's strict provenance stops it before any edit.
-    "resize-door": "No ctx.note yet: refused by the Showcase's strict provenance.",
-    "schematic-sheet-fit": "No ctx.note yet: refused by the Showcase's strict provenance.",
-    "demand-profile": "No ctx.note yet: refused by the Showcase's strict provenance.",
-    "structural-load-path": "No ctx.note yet: refused by the Showcase's strict provenance.",
-    "duct-through-wall-opening": "No ctx.note yet: refused by the Showcase's strict provenance.",
-    "wall-top-structure-gap": "No ctx.note yet: refused by the Showcase's strict provenance.",
   };
   /** Examples a Showcase sheet's notes name. One-word names (`phasing`, `avatars`) read as ordinary words there, so only hyphenated names count. */
   function examplesNamedOnShowcaseSheets(model: ModelState): string[] {
@@ -318,11 +332,16 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(Object.keys(SHOWCASE_SKIPS).filter((name) => !names.has(name))).toEqual([]);
   });
 
-  it.each(NAMED_ON_SHOWCASE.filter((name) => !(name in SHOWCASE_SKIPS)))("%s, named on a Showcase sheet, previews on the Showcase", async (name) => {
+  // Keep testing these public notes even if a sheet stops naming the example.
+  // A script named by both lists only needs one preview.
+  const publicNotes = new Set(["resize-door", "schematic-sheet-fit", "demand-profile", "structural-load-path", "duct-through-wall-opening", "wall-top-structure-gap"]);
+  const previews = new Set([...NAMED_ON_SHOWCASE.filter((name) => !(name in SHOWCASE_SKIPS)), ...publicNotes]);
+  it.each([...previews])("%s, named on a Showcase sheet, previews on the Showcase", async (name) => {
     const { checked, preview } = await runScriptThroughCoreTools(freshShowcase(), KIT_EXAMPLE_SOURCES[name] ?? "", { repoRoot: REPO_ROOT, apply: false });
     expect(checked.findings ?? []).toEqual([]);
     // A report may quote a refusal on purpose (follow-next-step, refusal-repair-hints); the run itself is not refused.
-    expect(preview?.kernel_code).not.toBe("already_exists");
+    if (publicNotes.has(name)) expect(preview?.kernel_code).toBeUndefined();
+    else expect(preview?.kernel_code).not.toBe("already_exists");
     expect(["previewed", "reported"]).toContain(preview?.status);
   }, 120_000);
 
@@ -2703,6 +2722,11 @@ describe("examples: every showcase script runs through the core tools", () => {
     const { model, report } = await run("roof-opening");
     expect(model.elements["courtyard-roof"]).toMatchObject({ typeId: "courtyard-r2", thicknessMm: 240 });
     expect(report).toEqual([{ label: "Roof coverage", value: { courtyardOpen: true, deckPresent: true, openings: 3 } }]);
+  }, 120_000);
+
+  it("valley-flashing clears the flashing in the roofs' thickness and reports the tube that dips out of it", async () => {
+    const { report } = await run("valley-flashing");
+    expect(report?.find((r) => r.label === "Hard clashes")?.value).toEqual({ "VF-1 in the roofs' thickness": [], "ST-9 out of the underside at its low end": ["valley-east", "valley-north"] });
   }, 120_000);
 
   it("skylight-energy reads a skylight, a hatch, a duct and an empty opening in the energy model", async () => {

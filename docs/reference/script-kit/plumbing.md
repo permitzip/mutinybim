@@ -37,6 +37,8 @@ readFixtureSymbols(ctx: ScriptContext, drawingRef: string, spec?: ReadFixtureSym
 
 Topics: sink, shower, water closet, lavatory, floor drain, lockers, fixture symbols, pdf, plan read, furniture, import
 
+Search phrases: recognise plumbing fixtures, recognize plumbing fixtures, count lockers, locker bank
+
 <details><summary>Example script</summary>
 
 ```ts
