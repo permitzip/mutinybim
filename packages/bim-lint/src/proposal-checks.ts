@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { z } from "zod";
 import { MODEL_SETTINGS_MERGE_ID, elementEntries, elementsOfKind, evaluateRoutingZones, isLiveElement, kindRowOf, sheetProof, validateModelSteps, type BimElement, type ModelState, type SheetProofKind } from "@permitzip/bim-kernel";
-import { withDefaultModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { LintEngine } from "./engine";
-import { shapeSourceOf } from "./index-state";
 import { activeLintRules } from "./rules";
 import { rulesFor } from "./rules/registry";
 import { effectiveLintConfig } from "./settings";
@@ -232,28 +230,12 @@ function changedRecords(before: ModelState, after: ModelState): string[] {
 }
 
 /**
- * What a model's checks read beside the model: the add-ons in force, and the solid engine and shape files its parts are
- * drawn from. A file can become available to one model with nothing in the model to say so.
- */
-interface ReadWith {
-  readonly packs: unknown;
-  readonly shapes: string;
-}
-
-function readWithNow(model: ModelState): ReadWith {
-  const shapes = withDefaultModelStatePacks(model, () => elementsOfKind(model.elements, "part_type").map((type) => shapeSourceOf(type) ?? "").join("\n"));
-  return { packs: packsOf(model), shapes };
-}
-
-const sameReadWith = (a: ReadWith | undefined, b: ReadWith): boolean => a !== undefined && a.packs === b.packs && a.shapes === b.shapes;
-
-/**
  * What a host keeps between proposal checks of one model and its branches.
  *
  * The checks read only the branch head and the ids it changed, so an answer
- * holds until one of those, the add-ons or a shape file differs. It is kept by
- * the head's own (immutable) state object: an edit to the branch makes a new
- * one. Whatever depends on the target, such as the revisions named in the summary, is never kept.
+ * holds until one of those differs. It is kept by the head's own (immutable)
+ * state object: an edit to the branch makes a new one. Whatever depends on
+ * the target, such as the revisions named in the summary, is never kept.
  *
  * The clash index of the last model checked is moved to the next one by the
  * records that differ, instead of indexing the whole model again.
@@ -263,7 +245,7 @@ const sameReadWith = (a: ReadWith | undefined, b: ReadWith): boolean => a !== un
  * private notes removed.
  */
 export class ProposalCheckReuse {
-  private readonly answers = new WeakMap<ModelState, ReadWith & { readonly byChanges: Map<string, MergeProposalChecks> }>();
+  private readonly answers = new WeakMap<ModelState, { readonly packs: unknown; readonly byChanges: Map<string, MergeProposalChecks> }>();
   private held: { readonly engine: LintEngine; readonly model: ModelState; readonly packs: unknown } | null = null;
   /** Work done so far, for tests and measurements. */
   readonly work = { checked: 0, reused: 0, indexed: 0, advanced: 0, advancedRecords: 0 };
@@ -280,22 +262,20 @@ export class ProposalCheckReuse {
   /** @internal */
   answer(model: ModelState, key: string): MergeProposalChecks | undefined {
     const kept = this.answers.get(model);
-    const found = kept?.byChanges.get(key);
-    if (!found || !sameReadWith(kept, readWithNow(model))) return undefined;
-    this.work.reused += 1;
+    const found = kept?.packs === packsOf(model) ? kept?.byChanges.get(key) : undefined;
+    if (found) this.work.reused += 1;
     return found;
   }
 
-  /** @internal `began`: `readWithNow` from before the checks started. */
-  keep(model: ModelState, key: string, checks: MergeProposalChecks, began: ReadWith): void {
+  /** @internal */
+  keep(model: ModelState, key: string, checks: MergeProposalChecks): void {
     this.work.checked += 1;
     // A check that failed is tried again.
     if (!MERGE_CHECK_KINDS.every(kind => checks.checks[kind].ran)) return;
-    // A file that loaded on the way may be in one part of the answer and not in another.
-    if (!sameReadWith(began, readWithNow(model))) return;
+    const packs = packsOf(model);
     let kept = this.answers.get(model);
-    if (!kept || !sameReadWith(kept, began)) {
-      kept = { ...began, byChanges: new Map<string, MergeProposalChecks>() };
+    if (!kept || kept.packs !== packs) {
+      kept = { packs, byChanges: new Map<string, MergeProposalChecks>() };
       this.answers.set(model, kept);
     }
     const oldest = kept.byChanges.size >= KEPT_PER_HEAD ? kept.byChanges.keys().next().value : undefined;
@@ -470,11 +450,10 @@ export async function mergeProposalChecksAsync(model: ModelState, changedIds: re
     const kept = keptProposalChecks(model, changedIds, options);
     if (kept) return kept;
     const { removedOpeningHostIds, top, maxSheets, maxClashIds, projectName } = options;
-    const began = readWithNow(model);
     const checks = await run(model, { changedIds, removedOpeningHostIds, top, maxSheets, maxClashIds, projectName }, signal);
     signal?.throwIfAborted();
     const key = answerKey(changedIds, options);
-    if (key !== null) options.reuse?.keep(model, key, checks, began);
+    if (key !== null) options.reuse?.keep(model, key, checks);
     return withScope(model, changedIds, checks, options);
   });
 }
@@ -515,9 +494,8 @@ function* proposalSteps(model: ModelState, changedIds: readonly string[] | null,
   const key = answerKey(changedIds, options);
   let checks = key === null ? undefined : options.reuse?.answer(model, key);
   if (!checks) {
-    const began = readWithNow(model);
     checks = yield* sourceSteps(model, changedIds, options);
-    if (key !== null) options.reuse?.keep(model, key, checks, began);
+    if (key !== null) options.reuse?.keep(model, key, checks);
   }
   return withScope(model, changedIds, checks, options);
 }

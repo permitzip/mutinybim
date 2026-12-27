@@ -205,17 +205,6 @@ const ELEMENTS_PER_STEP = 32;
 const elevationIn = (levels: ReadonlyMap<string, number>, name: string): number | null =>
   levels.get(name) ?? levels.get(`~${normalizeLevelName(name)}`) ?? null;
 
-/** `partShapeSources` of a part type now. Undefined: not a modeled part type. Null: its model can't be read. */
-export function shapeSourceOf(type: BimElement | undefined): string | null | undefined {
-  if (type?.kind !== "part_type" || !type.definition?.model) return undefined;
-  try {
-    return partShapeSources(type.definition.model);
-  } catch {
-    // not skipped: the ordinary shape reader reports the invalid body.
-    return null;
-  }
-}
-
 /** An index just built on a model, and every record the next model changes, adds or drops against it. */
 export interface IndexedBefore {
   readonly state: IndexState;
@@ -650,7 +639,7 @@ export class IndexState {
    */
   readNewShapes(): void {
     for (const [typeId, instances] of this.byTypeId) {
-      const source = shapeSourceOf(this.elements[typeId]);
+      const source = this.shapeSourceOf(typeId);
       if (source === undefined || this.shapeSources.get(typeId) === source) continue;
       this.shapeSources.set(typeId, source);
       for (const id of [...instances]) {
@@ -659,6 +648,18 @@ export class IndexState {
         this.forgetPairs(id);
         this.put(el);
       }
+    }
+  }
+
+  /** `partShapeSources` of a part type now. Undefined: not a modeled part type. Null: its model can't be read. */
+  private shapeSourceOf(typeId: string): string | null | undefined {
+    const type = this.elements[typeId];
+    if (type?.kind !== "part_type" || !type.definition?.model) return undefined;
+    try {
+      return partShapeSources(type.definition.model);
+    } catch {
+      // not skipped: the ordinary shape reader reports the invalid body.
+      return null;
     }
   }
 
@@ -845,7 +846,7 @@ export class IndexState {
     if (el.kind === "part") {
       // A vendor file can become available to this model alone without advancing the global epoch.
       // Record the source when we read the box. A type seen with two sources cannot be reused.
-      const source = shapeSourceOf(this.elements[el.typeId]);
+      const source = this.shapeSourceOf(el.typeId);
       if (source !== undefined) {
         const seen = this.shapeSources.get(el.typeId);
         this.shapeSources.set(el.typeId, seen === undefined || seen === source ? source : null);
