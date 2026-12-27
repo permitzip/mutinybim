@@ -1,4 +1,5 @@
 /** Opt-in verification tiers. Replaying a receipt never executes a command from it. */
+import { isSha384 } from "./evidence-format.mjs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
@@ -70,7 +71,7 @@ async function checkOldLogs(file, jobs) {
   const folder = await realpath(dirname(resolve(file)));
   for (const job of jobs) {
     const name = job.id + ".log";
-    insist(job.log?.path === name && /^sha384:[0-9a-f]{96}$/.test(job.log?.digest), "Invalid recorded job log.");
+    insist(job.log?.path === name && isSha384(job.log?.digest), "Invalid recorded job log.");
     const log = await realpath(join(folder, name));
     insist(relative(folder, log) === name && sha384(await readFile(log)) === job.log.digest, "Recorded job log does not match: " + name);
   }
@@ -129,6 +130,9 @@ export function outcomeSignature(jobs) {
 }
 
 async function main(args) {
+  // The tier promises a fixed suite. File-level TAP can still look green when
+  // inherited Node test filters select no test bodies.
+  insist(!process.env.NODE_OPTIONS?.trim(), "Unset NODE_OPTIONS before recording or replaying a verification tier.");
   const options = parse(args);
   const replayFile = options.get("--replay");
   const priorBytes = replayFile ? await readFile(replayFile) : undefined;

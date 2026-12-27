@@ -48,3 +48,12 @@ test("invalid CLI options fail as setup errors", () => {
     assert(result.stderr.trim().length > 0);
   }
 });
+
+test("inherited filters cannot record a successful tier with no tests", () => {
+  const cli = fileURLToPath(new URL("./run-tier.mjs", import.meta.url));
+  const result = spawnSync(process.execPath, [cli, "--tier", "quick", "--out", "need-not-exist"], {
+    encoding: "utf8", windowsHide: true, env: { ...process.env, NODE_OPTIONS: "--test-name-pattern=matches-no-verification-test" },
+  });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /NODE_OPTIONS/);
+});

@@ -49,6 +49,9 @@ test("an unsigned attestation pins the exact packet bytes by SHA-384", async (t)
   const pinned = await pinPacket(f.file);
   assert.match(pinned.packetDigest, /^sha384:[0-9a-f]{96}$/);
   assert.equal(pinned.signature, null);
+  for (const signature of [undefined, false, {}, "unreadable"]) {
+    await assert.rejects(checkAttestation(f.file, { ...pinned, signature }), /Malformed attestation signature/);
+  }
   assert.deepEqual(await checkAttestation(f.file, pinned), {
     sourceRevision: f.model.sourceRevision, packetDigest: pinned.packetDigest, artifactCount: 1, signed: false, authenticity: "digest-only",
   });
@@ -103,22 +106,24 @@ test("signing accepts only ML-DSA-87 and verifies with a separately trusted key"
     return;
   }
   const signed = await signPacket(f.file, asPrivate(keys.privateKey));
-  assert.equal(signed.signature.algorithm, "ml-dsa-87");
-  assert.match(signed.signature.keyDigest, /^sha384:[0-9a-f]{96}$/);
+  await assert.rejects(checkAttestation(f.file, { ...signed, signature: { ...signed.signature, signature: "bad" } }), /signature encoding/);
+  await assert.rejects(checkAttestation(f.file, { ...signed, signature: { ...signed.signature, payloadDigest: signed.packetDigest } }), /signature metadata/);
+  assert.equal(signed.signature.alg, "ml-dsa-87");
+  assert.match(signed.signature.keyId, /^sha384:[0-9a-f]{96}$/);
   assert.deepEqual(await checkAttestation(f.file, signed, asPublic(keys.publicKey)), {
     sourceRevision: f.model.sourceRevision, packetDigest: signed.packetDigest, artifactCount: 1,
-    signed: true, keyDigest: signed.signature.keyDigest, authenticity: "verified-with-provided-key",
+    signed: true, keyDigest: signed.signature.keyId, authenticity: "verified-with-provided-key",
   });
   assert.equal((await checkAttestation(f.file, signed)).authenticity, "digest-only");
   await assert.rejects(checkAttestation(f.file, signed, asPublic(generateKeyPairSync("ml-dsa-87").publicKey)), /trusted key/);
   await assert.rejects(checkAttestation(f.file, await pinPacket(f.file), asPublic(keys.publicKey)), /not signed/);
   await assert.rejects(signPacket(f.file, asPrivate(p384.privateKey)), /ML-DSA-87 key is required/);
   await assert.rejects(checkAttestation(f.file, signed, asPublic(p384.publicKey)), /ML-DSA-87 key is required/);
-  await assert.rejects(checkAttestation(f.file, { ...signed, signature: { ...signed.signature, algorithm: "other" } }, asPublic(keys.publicKey)),
+  await assert.rejects(checkAttestation(f.file, { ...signed, signature: { ...signed.signature, alg: "other" } }, asPublic(keys.publicKey)),
     /Unsupported signature algorithm/);
-  const flipped = Buffer.from(signed.signature.value, "base64url");
+  const flipped = Buffer.from(signed.signature.signature, "base64url");
   flipped[0] ^= 1;
-  await assert.rejects(checkAttestation(f.file, { ...signed, signature: { ...signed.signature, value: flipped.toString("base64url") } },
+  await assert.rejects(checkAttestation(f.file, { ...signed, signature: { ...signed.signature, signature: flipped.toString("base64url") } },
     asPublic(keys.publicKey)), /signature did not match/);
 });
 

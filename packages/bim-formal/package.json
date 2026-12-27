@@ -36,6 +36,7 @@
     "test": "node --test report.test.mjs attest.test.mjs run-tier.test.mjs geometry/room-coverage.test.mjs geometry/segment-reference.test.mjs"
   },
   "peerDependencies": {
+    "@permitzip/bim-authorship": "*",
     "@permitzip/bim-first-party": "*",
     "@permitzip/bim-ifc": "*",
     "@permitzip/bim-kernel": "*",

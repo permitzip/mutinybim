@@ -66,7 +66,7 @@ node packages/bim-formal/attest.mjs check evidence.json evidence.attestation.jso
 
 An attestation pins the exact packet bytes by SHA-384, with the recorded source revision. That covers the tool versions, input hashes if present and output digests in the packet. Pinning, signing and checking all recheck the packet's output files first. `check` without a key compares the digest only and reports `digest-only`. That tells you the packet is the one that was pinned, not who pinned it.
 
-Signing is optional. It uses FIPS 204 ML-DSA-87 only, as [docs/CRYPTOGRAPHY.md](../../docs/CRYPTOGRAPHY.md) requires, and needs a Node.js runtime built with OpenSSL 3.5 or later. Older runtimes refuse to sign rather than fall back to another algorithm. Verification needs a trusted ML-DSA-87 public key supplied separately from the evidence. Keep private keys outside the repository. A valid signature authenticates the packet as signed by that key. It does not say how the packet was produced, who owns the key, whether it covers all inputs, or whether the claim is true. Run the evidence reporter separately to evaluate registered claim coverage. The CLI will not overwrite an attestation.
+Signing is optional. The shared `SignatureEnvelope` identifies a local key holder by public key fingerprint. The reader checks the signature format even in digest-only mode. Only the separately supplied trusted key enables authentication. It uses FIPS 204 ML-DSA-87 only, as [docs/CRYPTOGRAPHY.md](../../docs/CRYPTOGRAPHY.md) requires, and needs a Node.js runtime built with OpenSSL 3.5 or later. Older runtimes refuse to sign rather than fall back to another algorithm. Verification needs a trusted ML-DSA-87 public key supplied separately from the evidence. Keep private keys outside the repository. A valid signature authenticates the packet as signed by that key. It does not say how the packet was produced, who owns the key, whether it covers all inputs, or whether the claim is true. Run the evidence reporter separately to evaluate registered claim coverage. The CLI will not overwrite an attestation.
 
 ## Reproducible, opt-in runs (#106 and #107)
 
@@ -77,7 +77,7 @@ node packages/bim-formal/run-tier.mjs --tier deep --alloy-jar /path/to/alloy-6.2
 node packages/bim-formal/run-tier.mjs --replay /path/to/review-run/run.json --out /path/to/replayed-run
 ```
 
-- **Quick** runs the Node packet, attestation and runner tests without extra dependencies.
+- **Quick** runs the Node packet, attestation and runner tests with the workspace dependencies installed. Unset `NODE_OPTIONS` before recording or replaying a tier so test selection cannot change.
 - **Review** also creates an evidence packet and reads it back through the report tool. This is the command to run for an optional review check and attach its complete output directory.
 - **Deep** adds the pinned Alloy/SAT4J checks. Supply the matching Alloy release jar for both a new run and a replay. The project does not download tools, schedule jobs or change required checks here.
 

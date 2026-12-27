@@ -9,6 +9,7 @@ import { createHash, createPrivateKey, createPublicKey, sign, verify } from "nod
 import { readFile, realpath, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { isSha384, readSignatureEnvelope, writeSignatureEnvelope } from "./evidence-format.mjs";
 import { safeRelativePath } from "./claim-registry.mjs";
 
 const format = "mutinybim-verification-attestation/v2";
@@ -19,7 +20,7 @@ const sha384 = (bytes) => "sha384:" + createHash("sha384").update(bytes).digest(
 const sha256Hex = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const text = (value) => typeof value === "string" && value.trim().length > 0;
 const isSha256 = (value) => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
-const isSha384 = (value) => typeof value === "string" && /^sha384:[0-9a-f]{96}$/.test(value);
+const provider = "formal.local-key";
 const revision = (value) => typeof value === "string" && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(value);
 
 function require(ok, message) {
@@ -85,9 +86,16 @@ export async function signPacket(file, privatePem) {
   const secret = loadKey(createPrivateKey, privatePem);
   const bytes = await readFile(file);
   const checked = await checkPacket(file, bytes);
-  return { format, packetDigest: checked.packetDigest, sourceRevision: checked.sourceRevision, signature: {
-    algorithm, keyDigest: keyDigest(createPublicKey(secret)), value: sign(null, signedBytes(bytes), secret).toString("base64url"),
-  } };
+  const keyId = keyDigest(createPublicKey(secret));
+  const payload = signedBytes(bytes);
+  const signature = writeSignatureEnvelope({
+    v: 1, provider, alg: algorithm, keyId,
+    // The local key identifies its holder here. It carries no account or licence claim.
+    signer: { kind: "person", provider, subject: keyId },
+    payloadDigest: sha384(payload),
+    signature: sign(null, payload, secret).toString("base64url"),
+  });
+  return { format, packetDigest: checked.packetDigest, sourceRevision: checked.sourceRevision, signature };
 }
 
 /**
@@ -100,19 +108,24 @@ export async function checkAttestation(file, envelope, publicPem) {
   require(sha384(bytes) === envelope.packetDigest, "Packet digest did not match.");
   const checked = await checkPacket(file, bytes);
   require(checked.sourceRevision === envelope.sourceRevision, "Packet revision did not match the attestation.");
-  if (publicPem === undefined) {
-    return { ...checked, signed: envelope.signature !== null, authenticity: "digest-only" };
+  if (envelope.signature === null) {
+    require(publicPem === undefined, "The attestation is not signed.");
+    return { ...checked, signed: false, authenticity: "digest-only" };
   }
+  const parsed = readSignatureEnvelope(envelope.signature);
+  require(parsed.ok, "Malformed attestation signature.");
+  const sig = parsed.value;
+  require(sig.alg === algorithm, "Unsupported signature algorithm.");
+  require(sig.v === 1 && sig.provider === provider && isSha384(sig.keyId) &&
+    sig.signer.kind === "person" && sig.signer.provider === provider && sig.signer.subject === sig.keyId &&
+    sig.payloadDigest === sha384(signedBytes(bytes)), "Malformed attestation signature metadata.");
+  const raw = Buffer.from(sig.signature, "base64url");
+  require(raw.length === signatureBytes && raw.toString("base64url") === sig.signature, "Malformed attestation signature encoding.");
+  if (publicPem === undefined) return { ...checked, signed: true, authenticity: "digest-only" };
   const key = loadKey(createPublicKey, publicPem);
-  const signature = envelope.signature;
-  require(signature !== null && typeof signature === "object", "The attestation is not signed.");
-  require(signature.algorithm === algorithm, "Unsupported signature algorithm.");
-  require(isSha384(signature.keyDigest) && signature.keyDigest === keyDigest(key), "Attestation does not use the reviewer's trusted key.");
-  require(typeof signature.value === "string" && /^[A-Za-z0-9_-]+$/.test(signature.value), "Malformed attestation signature.");
-  const raw = Buffer.from(signature.value, "base64url");
-  require(raw.length === signatureBytes && raw.toString("base64url") === signature.value, "Malformed attestation signature encoding.");
+  require(sig.keyId === keyDigest(key), "Attestation does not use the reviewer's trusted key.");
   require(verify(null, signedBytes(bytes), key, raw), "Packet signature did not match.");
-  return { ...checked, signed: true, keyDigest: signature.keyDigest, authenticity: "verified-with-provided-key" };
+  return { ...checked, signed: true, keyDigest: sig.keyId, authenticity: "verified-with-provided-key" };
 }
 
 const usage = "Usage: node packages/bim-formal/attest.mjs pin <packet.json> <attestation.json>\n" +
