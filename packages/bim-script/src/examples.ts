@@ -1092,6 +1092,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["walls", "wall type", "retype", "type swap", "thickness", "cmu", "partition", "architecture"],
   },
   {
+    name: "door-type-ratings",
+    title: "Check a door type swap against every rating",
+    builds: "Draws a 1-hour STC 50 partition with two 45-minute STC 46 doors. building.ratings shows a fire-only replacement type would drop the STC, so that door is kept; the other is retyped to a 60-minute STC 46 type that keeps both. Reports the wall's ratings, the loss and the retyped door.",
+    topics: ["door type", "retype", "type swap", "rating", "fire rating", "sound", "acoustic", "stc", "barrier", "architecture"],
+  },
+  {
     name: "action-receipt-review",
     title: "Exact model action review",
     builds: "Stages a synthetic notes sheet using an exact action receipt. The file request is listed as excluded, and no model revision changes until ordinary approval. A report-only option avoids edits entirely.",
@@ -2120,6 +2126,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     fixture: "showcase",
     builds: "Lists every grid intersection and wall sleeve on Level 1 by name with its northing, easting and elevation in the saved survey system, and writes them as a CSV point file for a total station or layout tool (G-945 on Showcase). A model with no survey basis gets the points and what to set, with no file.",
     topics: ["layout points", "point file", "total station", "robotic total station", "layout tool", "stakeout", "set out", "field layout", "northing easting", "site coordinates", "state plane", "grid intersections", "sleeves", "csv", "layout-points-csv", "survey basis", "documents.layoutPoints", "G-945"],
+  },
+  {
+    name: "site-safety-zones",
+    title: "Site safety zones as GeoJSON for a tracking system",
+    fixture: "showcase",
+    builds: "Lists every restricted area, hazard, muster point and floor outline marked in the model with its floor range, time window and centre in the saved survey system, and writes them as GeoJSON in that system for a worker or equipment tracking system (C-120 on Showcase). A model with no survey basis gets the zones and what to set, with no file.",
+    topics: ["site safety", "safety zones", "restricted area", "exclusion zone", "hazard", "muster point", "assembly point", "level boundary", "worker tracking", "equipment tracking", "geofence", "geojson", "site-zones-geojson", "survey basis", "civil.safetyZones", "civil.markSafetyZone", "C-120"],
   },
   {
     name: "questions-bcf",
