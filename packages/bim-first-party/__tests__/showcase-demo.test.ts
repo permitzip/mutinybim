@@ -974,7 +974,8 @@ describe("createShowcaseDemoModel", () => {
     // A-501 cool roof, A-1097 gable roof, A-1110 clay barrel tile gable, the M-307 stand-in roof, A-203's five bays, the one A-204's
     // sloped wall follows, A-205's three, the A-1109 gable roof with openings and the lean-to beside it,
     // S-610's framed gable, S-611's two-story house, S-612's, S-613's, S-615's and S-624's, and S-625's four, plus the steel gable, hip and shed of S-637 and S-638.
-    expect(count("architecture.roof")).toBe(33);
+    // S-656 adds the two crossed roofs, S-640 and S-634 one each.
+    expect(count("architecture.roof")).toBe(37);
     // The building's own, S-623's framed bay and A-1118's measured stair.
     expect(count("architecture.stair")).toBe(3);
     expect(count("part")).toBeGreaterThanOrEqual(70);
@@ -1477,6 +1478,7 @@ describe("createShowcaseDemoModel", () => {
       "G-459",
       "G-460",
       "G-461",
+      "G-462",
       "G-463",
       "G-466",
       "G-700",
@@ -1532,6 +1534,7 @@ describe("createShowcaseDemoModel", () => {
       "G-970",
       "G-975",
       "G-980",
+      "G-985",
       "G-988",
       "G-993",
       "G-995",
@@ -1686,10 +1689,13 @@ describe("createShowcaseDemoModel", () => {
       "S-645",
       "S-629",
       "S-630",
+      "S-634",
       "S-635",
       "S-636",
       "S-637",
       "S-638",
+      "S-640",
+      "S-656",
       doorHoleSheet,
       storefrontSheet,
       mullionSheet,
@@ -2422,6 +2428,11 @@ describe("createShowcaseDemoModel", () => {
         // One live schedule: the questions as BCF 3.0 topics (showcase-bcf-topics.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-g980-bcf-topics")).toBe(true);
+      } else if (sh.number === "G-985") {
+        // One live block: the as-built record set check of A-101 and A-106 (showcase-record-set.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(60);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("RECORD SET CHECK — AS-BUILT A-101 AND A-106");
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-011") {
         // Text only: the site summary's title, four blocks and footer, with no drawing behind them.
         expect(scene.textBlocks?.filter((block) => block.itemId?.startsWith("g011-"))).toHaveLength(7);
