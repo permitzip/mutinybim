@@ -254,6 +254,16 @@ describe("examples: every showcase script runs through the core tools", () => {
   // which the kernel refuses ("There is already a level named Level 1").
   it.each(KIT_EXAMPLES.map((x) => x.name))("%s also runs on a new model, using the Level 1 it starts with", async (name) => {
     const { model: m, savedPartIds } = await runExample(KIT_EXAMPLE_SOURCES[name] ?? "", { repoRoot: REPO_ROOT, modelId: name, start: "starter" });
+    if (name === "view-default-crops") {
+      const views = ofKind(m, "view");
+      const plan = views.find(v => v.kind === "view" && v.viewType === "floor_plan");
+      const section = views.find(v => v.kind === "view" && v.viewType === "section");
+      if (plan?.kind !== "view" || section?.kind !== "view") throw new Error("Expected a plan and section");
+      // Level 6 has no slab. The 100 ft grid plus the margins should fill the plan.
+      expect((plan.cropMax.x - plan.cropMin.x) / 304.8).toBeCloseTo(120, 2);
+      // Six 13 ft storeys, the 12 ft penthouse added after creation and 10 ft of headroom.
+      expect(section.cropMax.y / 304.8).toBeCloseTo(100, 2);
+    }
     if (name === "equipment-assembly") {
       expect(savedPartIds).toEqual(["example.supply-cabinet"]);
       expect(ofKind(m, "part_type")).toHaveLength(0);
