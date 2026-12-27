@@ -486,7 +486,6 @@ interface DoorHit {
   readonly singleLanding?: { zone: Extract<Zone, { kind: "landing" }>; outlines: Vec2[][] };
 }
 
-/** Every door whose swing or landing the element stands in, below the head. */
 /** A component no class draws a body for: the box it stands in, for a category that stands on its base. */
 function standingHits(ctx: RuleContext, el: Component): DoorHit[] {
   if (!keepsOwnHeight(el.category)) return [];
@@ -504,6 +503,7 @@ function standingHits(ctx: RuleContext, el: Component): DoorHit[] {
   });
 }
 
+/** Every door whose swing or landing the element stands in, below the head. */
 function doorHits(ctx: RuleContext, el: BimElement): DoorHit[] {
   const body = ctx.body(el.id);
   if (!body) return el.kind === "component" ? standingHits(ctx, el) : [];
