@@ -36,10 +36,10 @@ function fieldZones(path: string) {
   if (path === ANCHOR_POINTS_FIELD) return {};
   if (!path.startsWith("anchor_points.")) return null;
   const match = /^anchor_points\.edgeMm([0-9_emp]+)\.beamMm([0-9_emp]+)$/.exec(path);
-  if (!match) return null;
+  if (!match?.[1] || !match[2]) return null;
   const read = (s: string) => Number(s.replace("_", ".").replace("em", "e-").replace("ep", "e+"));
-  const edgeZoneMm = read(match[1]!);
-  const beamZoneMm = read(match[2]!);
+  const edgeZoneMm = read(match[1]);
+  const beamZoneMm = read(match[2]);
   if (!Number.isFinite(edgeZoneMm) || !Number.isFinite(beamZoneMm) || anchorPointsFieldPath(edgeZoneMm, beamZoneMm) !== path) return null;
   return { edgeZoneMm, beamZoneMm };
 }
