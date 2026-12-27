@@ -14,6 +14,8 @@ import { FragmentsModels, type FragmentsModel } from "@thatopen/fragments";
 import { asElementId, cameraPoseHeightMm, type BimElement, DEFAULT_SITE, elementEntries, elementsOfKind, isIdentityMaterialUvTransform, MATERIAL_ID_KEY, recordsOfKinds, partBaseMm, partClearances, partFloorMm, partSweep, placeClearance, resolveElementMaterialUvTransform, resolveElementPlanarReflection, siteOf, type Aabb3, type CameraPath, type CropBox3d, type CropFace, type Flythrough, type DisplayContext, type ElementId, type ModelState, type ParamValue, type PartInstance, type PartTypeElement, type PlacedClearance, type Point3, type RouteJoin, type SampledCameraPose, type StillRenderSpec, type View3dCamera, type ViewAtmosphere, findLevelByName, walkStart, normalizeLevelName, samePoint } from "@permitzip/bim-kernel";
 import { atmosphereStateFromView, atmosphereWithLook, viewAtmosphereFromState } from "./view-atmosphere-sync";
 import { reflectSkyLight } from "./ambient-reflection";
+import { RoomLight } from "./room-light";
+import { readRoomLight } from "./room-shader";
 import { toneCurve } from "./tone-curve";
 import { exposedBy, moodLight } from "./walk-light";
 import { WalkInside, type InsideLook, type InsideSpot, type InsideView, type OpenedDrawing } from "./walk-inside";
@@ -485,6 +487,7 @@ export class ModelViewer3D {
   private readonly orthoView: THREE.OrthographicCamera;
   private sunLight: THREE.DirectionalLight | null = null;
   private lightingController: SceneLightingController | null = null;
+  private roomLight: RoomLight | null = null;
   private exposed = 0;
   private readonly lightEmitterRoot = new THREE.Group();
   private readonly lightFocusScratch = new THREE.Vector3();
@@ -995,6 +998,10 @@ export class ModelViewer3D {
     container.appendChild(this.renderer.domElement);
 
     reflectSkyLight();
+    readRoomLight();
+    this.roomLight = new RoomLight();
+    // Off, but there from the start: adding it when a walk begins would build every shader again.
+    this.scene.add(this.roomLight.grid);
     this.scene.background = this.palette.background;
     if (!softwareGpu) {
       const env = buildStudioEnvironment(this.renderer);
@@ -1219,7 +1226,9 @@ export class ModelViewer3D {
   /** A walk's own light. Still captures and exports share this scene. */
   private walkLightInFrame(on: boolean, camera: THREE.Camera): void {
     this.walkLighting?.show(on, this.behind.eyesOf(camera));
-    this.lightingController?.showIndoors(on);
+    if (!this.lightingController) return;
+    this.lightingController.showIndoors(on);
+    if (this.roomLight) this.roomLight.grid.keep = this.lightingController.leftInRooms();
   }
 
   /** Only the interactive frame sees people. Still captures and exports share this scene. */
@@ -1944,6 +1953,7 @@ export class ModelViewer3D {
     for (const [id, el] of elementEntries(view.elements)) if (accepted.elements[id] !== el) provisional.add(el.id);
     const tones = this.resolveDisplay(view);
     this.lightingController?.coverAgain();
+    this.roomLight?.setModel(view.elements);
     const skip = (s: Solid) => this.hiddenGroups.has(s.group) || this.hiddenElements.has(s.elementId);
     const materialFor = (s: Solid) => {
       const tone = tones.get(s.elementId);
@@ -3050,7 +3060,7 @@ export class ModelViewer3D {
    */
   private aimLights(cam: THREE.Camera, sunCascades: boolean): void {
     this.dressTufts(cam);
-    if (this.mode !== "3d" || !this.lightingController) return;
+    if (this.mode !== "3d" || !this.lightingController) return this.roomLight?.light(cam.position, null);
     const shaded = sunCascades || this.gameWalkOn;
     if (shaded !== this.batchesShaded) this.shadeAllBatches(shaded);
     if (this.gameWalkOn) cam.getWorldDirection(this.lightFocusScratch).multiplyScalar(4).add(cam.position);
@@ -3058,6 +3068,7 @@ export class ModelViewer3D {
     const lamps = this.lightingController.updateCameraFocus(cam, this.lightFocusScratch, this.gameWalkOn);
     const sun = sunCascades && this.sunCsm?.isActive() === true && this.sunCsm.update();
     if (lamps || sun) this.renderer.shadowMap.needsUpdate = true;
+    this.roomLight?.light(cam.position, this.lightingController.roomsLit());
   }
 
   /** Whether the sun's shadows go with what moves: only where cascades draw them, a few at a time. */
@@ -3305,7 +3316,8 @@ export class ModelViewer3D {
       }
 
       this.lightingController?.setRealisticOptions({
-        maxTextures,
+        // One holds the map of the rooms.
+        maxTextures: maxTextures - 1,
         directionalShadowCount: csmActive ? (this.sunCsm?.cascadeCount() ?? csmCfg.cascades) : 1,
         maxSpotShadows: this.renderQuality === "draft" ? 0 : (style.shadows?.maxSpotShadows ?? (this.renderQuality === "high" ? 3 : 2)),
         iesProjection: style.shadows?.iesProjection ?? true,
@@ -6513,6 +6525,7 @@ export class ModelViewer3D {
     disposeObject(this.cadUnderlayRoot);
     disposeObject(this.scalarHeatmapRoot);
     this.lightingController?.dispose();
+    this.roomLight?.dispose();
     disposeObject(this.selectedRoot);
     disposeObject(this.referencePickRoot);
     disposeObject(this.xrayRoot);

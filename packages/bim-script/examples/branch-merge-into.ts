@@ -21,6 +21,11 @@
  * ] });
  * This keeps the parent's first element and this branch's second element.
  *
+ * The answer can also list `not_deleted`: records the source deleted that the
+ * target still has, where the history can't show the target got them from the
+ * source. The merge leaves those. Look at each one on the target and delete it
+ * there if it should go.
+ *
  * Step "canopy" uses includeIds to bring only the G-708 canopy wall across.
  * A later full merge still considers the pinned storefront. Leave the source
  * open, include any dependencies and review the preview before approving.

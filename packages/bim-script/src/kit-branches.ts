@@ -364,6 +364,8 @@ export const branches = {
    * the lock's kind, reason and who locked it), since landing it would be refused. The branch approval rule
    * applies, and each merge lands as one revision on the target. Resolve conflicts with `resolutions` (`ours` = target, `theirs` =
    * source, `custom` = `value`); `ours` on a whole element also keeps the target's copy of one without a conflict.
+   * A record the source deleted that the target got from it through another branch or Main is removed too. Without
+   * proof of that it stays, and the answer lists it in `not_deleted`.
    */
   mergeInto(ctx: ScriptContext, spec: BranchMergeIntoSpec): void {
     const target = validateBranchText(spec?.target, "Merge target", 80);
