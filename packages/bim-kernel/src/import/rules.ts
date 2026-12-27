@@ -326,7 +326,7 @@ function straightWallFrom(p: ImportProduct, ctx: ImportRuleContext, level: Level
   // A rectangle; or, read from its corners, a rectangle or a piece whose ends are cut at an angle (a mitred corner).
   // An angled end isn't kept on the wall: the model draws it again where the wall meets its neighbour, and the plan
   // says so when that doesn't come out as the file has it.
-  const piece = straightPieceAxis(prism.outline);
+  const piece = straightPieceAxis(prism.outline, layers ? undefined : geometry.extrusions[0]);
   // Layers run along the wall: a piece shorter than its layers are thick would read across them.
   if (!piece || (layers && !alongLayers(piece.axis, layers.along))) {
     // One straight piece but for being shorter than it is thick: when it is also too short for a wall, say that.
@@ -905,7 +905,7 @@ function uprightTurn(p: ImportProduct): { readonly rotationDeg: number; readonly
 /** A rectangular section supplies its own axes. Use the placement's turn when it agrees with those axes. */
 function rectangularTurn(p: ImportProduct, outline: readonly Vec2[]): { readonly rotationDeg: number; readonly size: Vec2 } | null {
   const [a, b, c] = outline;
-  if (!a || !b || !c || !rectangleAxis(outline)) return null;
+  if (p.geometry.extrusions[0]?.skewedRectangle || !a || !b || !c || !rectangleAxis(outline)) return null;
   const sideAngle = Math.atan2(b.y - a.y, b.x - a.x);
   const own = p.placement;
   const ownAngle = own && own.zAxis.z >= UPRIGHT_COS ? Math.atan2(own.xAxis.y, own.xAxis.x) : 0;
@@ -1183,6 +1183,11 @@ const opening: ImportRuleDef = {
     const offset = extent.offset + (into?.along ?? 0);
     const bottom = b.min.z + (into?.up ?? 0);
     if (offset - width / 2 < -1 || offset + width / 2 > length + 1) return fail("it doesn't fit on the wall it is in");
+    // The model takes nothing past a wall's end, and would drop the wall with it. Bring back onto the wall what the
+    // 1 mm above and the rounding below put past it.
+    const wide = Math.min(round(width), length);
+    const onWall = (at: number): number => Math.min(Math.max(at, wide / 2), length - wide / 2);
+    const middle = onWall(offset);
     // One the file turns round in its wall opens toward its own +y, with its left and right as seen from there, and so
     // does one whose file says it does. The wall can have come in running the other way, so the side is read against the
     // wall as it is here. One that only stands along its wall says no side, as before.
@@ -1198,11 +1203,11 @@ const opening: ImportRuleDef = {
       openingType,
       mark: importedMark(ctx, p),
       hostId: host.id,
-      offset: round(offset),
-      width: round(width),
+      offset: onWall(round(middle)),
+      width: wide,
       height: round(height),
       // Derived from the host and offset on the edit.
-      position: roundPlan({ x: host.start.x + (dx / length) * offset, y: host.start.y + (dy / length) * offset }),
+      position: roundPlan({ x: host.start.x + (dx / length) * middle, y: host.start.y + (dy / length) * middle }),
     };
     const sill = sillFromFile(p, ctx, bottom, host, level, plain);
     let placed = sill === null ? plain : { ...plain, values: { ...plain.values, [OPENING_SILL_KEY]: sill } };
