@@ -542,6 +542,11 @@ export function wallRecessOf(def: PartTypeDefinition) {
 export const PART_HOSTING_MODES = ["free", "wall_face", "ceiling", "floor"] as const;
 export type PartHostingMode = (typeof PART_HOSTING_MODES)[number];
 
+/** A stored mounting this version knows. One a newer version wrote reads as blank; it stays saved as it is. */
+export function knownHostingMode(raw: unknown): PartHostingMode | undefined {
+  return PART_HOSTING_MODES.find((mode) => mode === raw);
+}
+
 export const PARTS_DATUM_FRAMES_FEATURE = "parts:datum_frames";
 
 /** A part-owned datum: authored local point plus an upright orientation, never a face index. */
@@ -614,11 +619,17 @@ export const partTypeDefinitionSchema = z.object({
 });
 export type PartTypeDefinition = z.infer<typeof partTypeDefinitionSchema>;
 
-/** For reading a stored definition (a firm part, a model's pinned type): the writer schema with any registry-shaped category kept (`readPartCategory`). */
+/** For reading a stored definition (a firm part, a model's pinned type): the writer schema with any registry-shaped category kept (`readPartCategory`), and any mounting (`knownHostingMode`). */
 export const storedPartTypeDefinitionSchema = partTypeDefinitionSchema.extend({
+  hosting: z.string().optional(),
   category: z.custom<string>(isRegistryIdShape, { message: "a part category is a lower-case registry id (generic, plumbing_fixture, struct.connection_plate, …)" }),
 });
 export type StoredPartTypeDefinition = z.infer<typeof storedPartTypeDefinitionSchema>;
+
+/** For listing a library's parts: the writer schema, except that a part whose mounting a newer version wrote is still read, with that mounting as saved. Ask `knownHostingMode` or `partHosting` what it means. */
+export const readablePartTypeDefinitionSchema = partTypeDefinitionSchema.extend({
+  hosting: z.custom<PartHostingMode>((v) => typeof v === "string").optional(),
+});
 
 export { paramValueSchema };
 
@@ -1045,7 +1056,8 @@ function uncertifiedReach(def: PartTypeDefinition, model: PartModel3, driver: st
     // A point on the axis of each moving joint from this body down to the fixed piece, and each slide's travel. Any point
     // on an axis stays put in the bodies either side of it; the one level with the body's middle keeps the sum small.
     const corners = bodyBounds.flatMap((b) => boxCorners(b)).map((c) => apply(body.transform, c));
-    const mid = [0, 1, 2].map((a) => corners.reduce((t, c) => t + (c[a] ?? 0), 0) / corners.length) as unknown as Vec3;
+    const middle = (a: 0 | 1 | 2) => corners.reduce((t, c) => t + c[a], 0) / corners.length;
+    const mid: Vec3 = [middle(0), middle(1), middle(2)];
     const points: Vec3[] = [];
     let reach = 0;
     for (let j = jointOf.get(body.id), n = 0; j && n <= model.joints.length; j = jointOf.get(j.parent), n++) {
@@ -1762,9 +1774,10 @@ export function resolveSymbol(def: PartTypeDefinition, values: Readonly<Record<s
   return out;
 }
 
-export function resolveConnectors(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>> = {}): ResolvedConnector[] {
+/** Every connector with its sizes worked out, or the one named `only`, so another's formula with no value can't stop it. */
+export function resolveConnectors(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>> = {}, only?: string): ResolvedConnector[] {
   const r = (d: Dim | undefined) => (d === undefined ? undefined : resolveDim(def, values, d));
-  return def.connectors.map((c) => ({
+  return (only === undefined ? def.connectors : def.connectors.filter((c) => c.id === only)).map((c) => ({
     id: c.id,
     label: c.label,
     domain: c.domain,

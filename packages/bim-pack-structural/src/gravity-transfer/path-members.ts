@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { BimElement, UnitSystem } from "@permitzip/bim-kernel";
-import { framingSetsByWall, wallFramingOf } from "../wood-framing/wall-framing-from-model";
+import { framingSetsByWall } from "../wall-material";
+import { wallFramingOf } from "../wood-framing/wall-framing-from-model";
 import { isFloorFraming } from "../wood-floor/floor-framing-settings";
 import { floorFramingOf } from "../wood-floor/floor-framing-from-model";
 import { isRoofFraming } from "../wood-roof/roof-framing-settings";
