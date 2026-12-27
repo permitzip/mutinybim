@@ -2954,26 +2954,40 @@ function nextCopyName(index: DocumentIndex, original: string): string {
   return `${original} Copy ${Date.now()}`;
 }
 
-/** Cross-element rules after the change: a view once on a sheet, and on one sheet unless its type may be on several; viewports and drawing items on live owners. Reads only what changed plus the head's index. */
-function documentIssue(base: ModelState, after: ModelState, touched: readonly ElementId[]): ExecuteResult | null {
+/** Why these placements can't stand together: a view goes once on a sheet, on one sheet unless its type may be on several, and a second placement waits until every open page can read one. Commands and undo both ask. */
+export function placementRefusal(base: ModelState, after: Pick<ModelState, "elements">, touched: readonly ElementId[]): { readonly message: string; readonly ids: readonly ElementId[] } | null {
   // Only a placed viewport can put a view on two sheets; skip the index otherwise.
-  const viewportTouched = touched.some((id) => after.elements[id]?.kind === "viewport");
-  const before = viewportTouched ? documentIndex(base).placementsByView : null;
+  if (!touched.some((id) => after.elements[id]?.kind === "viewport")) return null;
+  const before = documentIndex(base).placementsByView;
+  const live = (id: ElementId) => {
+    const el = after.elements[id];
+    return el?.kind === "viewport" && !el.deleted;
+  };
   const changed = new Set<string>(touched);
   const added = new Map<string, Viewport[]>();
   for (const elementId of touched) {
     const el = after.elements[elementId];
     if (el?.kind !== "viewport" || el.deleted) continue;
-    const others = [...(before?.get(el.viewId) ?? []).filter((vp) => !changed.has(vp.id)), ...(added.get(el.viewId) ?? [])];
+    const placed = before.get(el.viewId) ?? [];
+    const others = [...placed.filter((vp) => !changed.has(vp.id) && live(vp.id)), ...(added.get(el.viewId) ?? [])];
     const view = after.elements[el.viewId];
+    const name = view?.kind === "view" ? view.name : el.viewId;
     const several = view?.kind === "view" && MAY_BE_ON_SEVERAL_SHEETS[view.viewType];
     const clash = others.find((vp) => vp.sheetId === el.sheetId) ?? (several ? undefined : others[0]);
-    if (clash) return refusal(`View "${view?.kind === "view" ? view.name : el.viewId}" is already on ${clash.sheetId === el.sheetId ? "that" : "another"} sheet.`, [el.id], "in_use");
+    if (clash) return { message: `View "${name}" is already on ${clash.sheetId === el.sheetId ? "that" : "another"} sheet.`, ids: [el.id] };
     // Only a new placement waits. One already stored can still be moved while an older page is open.
-    const stored = before?.get(el.viewId)?.some((vp) => vp.id === el.id) ?? false;
-    if (!stored && others.length > 0 && !peersReadStoredFeature(VIEW_PLACEMENTS_FEATURE)) return refusal(`View "${view?.kind === "view" ? view.name : el.viewId}" can't go on a second sheet yet: the model server, or another page open on this model, is an older version. Try again once it is updated.`, [el.id], "in_use");
+    if (others.length > 0 && !placed.some((vp) => vp.id === el.id) && !peersReadStoredFeature(VIEW_PLACEMENTS_FEATURE)) {
+      return { message: `View "${name}" can't go on a second sheet yet: the model server, or another page open on this model, is an older version. Try again once it is updated.`, ids: [el.id] };
+    }
     pushTo(added, el.viewId, el);
   }
+  return null;
+}
+
+/** Cross-element rules after the change: where views are placed; viewports and drawing items on live owners. Reads only what changed plus the head's index. */
+function documentIssue(base: ModelState, after: ModelState, touched: readonly ElementId[]): ExecuteResult | null {
+  const placement = placementRefusal(base, after, touched);
+  if (placement) return refusal(placement.message, placement.ids, "in_use");
   for (const elementId of touched) {
     const el = after.elements[elementId];
     if (!el || ("deleted" in el && el.deleted)) continue;

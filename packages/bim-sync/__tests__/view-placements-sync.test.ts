@@ -83,4 +83,54 @@ describe("a chart on several sheets, with an older page open", () => {
     late.close();
     fresh.close();
   });
+
+  it("won't undo a removal into a second placement the older page can't read", async () => {
+    const seq = await Sequencer.start(new InMemoryCommitStore(seed()));
+    const hub = new SyncHub(seq);
+    const sheets = async () => (documentIndex(await seq.head()).placementsByView.get("chart") ?? []).map((vp) => vp.sheetId);
+    const fresh = open(hub, avery, "fresh");
+    await settle();
+    fresh.client.submit(place(2));
+    await settle();
+    fresh.client.submit({ type: "remove_viewport", viewportId: "vp-2" });
+    await settle();
+    const removal = fresh.outcomes[1];
+    if (removal?.status !== "committed") throw new Error("The removal wasn't saved");
+    expect(await sheets()).toEqual(["s1"]);
+
+    const older = open(hub, priya, "older", PROTOCOL_FEATURES.viewPlacements);
+    await settle();
+    fresh.client.submit({ type: "undo", revision: removal.revision });
+    await settle();
+    const refused = fresh.outcomes[2];
+    expect(refused?.status === "rejected" && refused.error.message).toMatch(/can't go on a second sheet yet: .*older version/);
+    expect(await sheets()).toEqual(["s1"]);
+
+    older.close();
+    await settle();
+    fresh.client.submit({ type: "undo", revision: removal.revision });
+    await settle();
+    expect(fresh.outcomes[3]?.status).toBe("committed");
+    expect(await sheets()).toEqual(["s1", "s2"]);
+    fresh.close();
+  });
+
+  it("still undoes moving a chart to another sheet while an older page is open, since it stays on one", async () => {
+    const seq = await Sequencer.start(new InMemoryCommitStore(seed()));
+    const hub = new SyncHub(seq);
+    const sheets = async () => (documentIndex(await seq.head()).placementsByView.get("chart") ?? []).map((vp) => vp.sheetId);
+    const fresh = open(hub, avery, "fresh");
+    const older = open(hub, priya, "older", PROTOCOL_FEATURES.viewPlacements);
+    await settle();
+    fresh.client.submit({ type: "batch_documents", label: "Move to G-102", commands: [{ type: "remove_viewport", viewportId: "vp-1" }, place(2)] } as Command);
+    await settle();
+    expect(fresh.outcomes[0]).toMatchObject({ status: "committed" });
+    expect(await sheets()).toEqual(["s2"]);
+    fresh.client.submit({ type: "undo", revision: fresh.outcomes[0]?.status === "committed" ? fresh.outcomes[0].revision : -1 });
+    await settle();
+    expect(fresh.outcomes[1]).toMatchObject({ status: "committed" });
+    expect(await sheets()).toEqual(["s1"]);
+    older.close();
+    fresh.close();
+  });
 });
