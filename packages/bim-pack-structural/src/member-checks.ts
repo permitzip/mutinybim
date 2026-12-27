@@ -1,5 +1,5 @@
 import { sameStructureAs } from "./support-chain";
-import { clipPolygonToConvex, convexHullCcw, fineLengthText, isAnalyticalStandIn, lengthText, signedPolygonArea, unitSystemOf, wallSpan, type UnitSystem } from "@permitzip/bim-kernel";
+import { clipPolygonToConvex, convexHullCcw, fineLengthText, isAnalyticalStandIn, lengthText, organizationOf, phaseCoversOverlap, signedPolygonArea, unitSystemOf, wallSpan, type UnitSystem } from "@permitzip/bim-kernel";
 import type { BimElement, Wall } from "@permitzip/bim-kernel/types";
 import { infer, nearly, reaches, reachTo, type AnalyticalSupport, type Reach } from "./analytical";
 import { deepestOverlap, distance, effectiveRuleParams, elementPlacementOf, elementTypeReadIssue, elementTypeValue, engagedInterval, fitInStudSpace, frameBox, framePoint, frameStations, growAabb, memberFrame, penetration, solidInWallOpening, stationRange, studOverrunWords, type BodyRecord, type Convex, type MemberAxis, type MemberFrame, type MemberRanges, type MissedWallOpening, type RuleContext, type RuleDef, type StudOverrun } from "@permitzip/bim-pack/runtime";
@@ -698,8 +698,13 @@ function measureBeamEnds(ctx: RuleContext, el: Extract<BimElement, { kind: "beam
     const plateUnder = (support: Member): NonNullable<BeamEnd["plate"]> | null => {
       const plate = plateOf(ctx.model, ctx.model.elements[support.id], support.body);
       const under = plate && { id: plate.id, support: plateSupportAt(ctx, el.id, plate, tip, { x: (el.end.x - el.start.x) / run, y: (el.end.y - el.start.y) / run }, f.ranges[1][1] - f.ranges[1][0]) };
+      if (under?.support.kind !== "loose" && under?.support.kind !== "incompatible") return under;
       // A stud beside the end but within the load path's reach still takes it.
-      return under?.support.kind === "loose" && beamEndColumnFit(ctx.model, el.id, end)?.fit === "bears" ? null : under;
+      const beside = beamEndColumnFit(ctx.model, el.id, end);
+      const stud = beside?.fit === "bears" ? ctx.model.elements[beside.column.id] : undefined;
+      if (!stud) return under;
+      // Where the pair failed over phases, that stud must stand as long as the beam does.
+      return under.support.kind === "loose" || phaseCoversOverlap(organizationOf(ctx.model), stud, el) ? null : under;
     };
     if (seat) {
       const { supportId } = seat;
