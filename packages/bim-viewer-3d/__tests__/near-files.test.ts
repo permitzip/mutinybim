@@ -264,7 +264,7 @@ describe("where a file stands", () => {
   ])("is where its part would have it alone: %s", async (_name, more, placement, mirror) => {
     const asset: PartVisualAsset = { ...file, ...more };
     const manager = new VisualAssetManager();
-    const prototype = await manager.file(uri);
+    const prototype = await manager.file(asset);
     if (!prototype) throw new Error("no file");
     if (mirror) prototype.children[0]?.applyMatrix4(mirrored);
     const root = new THREE.Group();

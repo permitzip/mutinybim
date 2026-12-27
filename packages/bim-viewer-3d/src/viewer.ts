@@ -56,7 +56,7 @@ import { renderBackendFactory, type RenderBackend, type RenderBackendFrame, type
 import type { RenderStyleDef } from "./render-style-point";
 import { TuftField, growsTufts } from "./tufts";
 import { NearFiles, type FileHost, type FilePart } from "./near-files";
-import type { VisualAssetDecoderConfig, VisualAssetManager } from "./visual-assets";
+import type { VisualAssetDecoderConfig, VisualAssetManager, VisualFiles } from "./visual-assets";
 import type { PhysicalSkyController, SunCsmController } from "./realistic-pipeline";
 import { drawAtTrueDepth, roundsCoarsely, tieOffset } from "./depth-ties";
 import { CLOSEST_NEAR_M, drawWithNearLimit } from "./near-limit";
@@ -233,6 +233,8 @@ export interface ViewerOptions {
   readonly workerUrl: string;
   /** Trusted decoder base URLs for compressed GLB assets, including site scatter. */
   readonly visualAssetDecoderConfig?: VisualAssetDecoderConfig;
+  /** The 3D files kept with the model. Absent, a part's file is only taken from the address its type names. */
+  readonly visualFiles?: VisualFiles;
   readonly elevations?: ElevationRules;
   /** Called after every rendered frame where stats changed meaningfully. */
   readonly onStats?: (stats: ViewerStats) => void;
@@ -3187,10 +3189,10 @@ export class ModelViewer3D {
 
   private fileHost(): FileHost {
     return {
-      load: async ({ uri }) => {
+      load: async (asset) => {
         const mod = await this.loadVisualAssetModule();
         if (this.disposed) return null;
-        const scene = await this.ensureVisualAssetManager(mod).file(uri);
+        const scene = await this.ensureVisualAssetManager(mod).file(asset);
         return scene && mod.meshesOfFile(scene);
       },
       look: (mesh, { id, asset, wears }) => {
@@ -3278,7 +3280,7 @@ export class ModelViewer3D {
 
   private ensureVisualAssetManager(mod: typeof import("./visual-assets")): VisualAssetManager {
     if (!this.visualAssetManager) {
-      this.visualAssetManager = new mod.VisualAssetManager();
+      this.visualAssetManager = new mod.VisualAssetManager(undefined, undefined, this.options.visualFiles);
       this.visualAssetManager.configureDecoders(this.renderer, this.options.visualAssetDecoderConfig);
       this.siteContextRenderer?.setAssetManager(this.visualAssetManager);
     }

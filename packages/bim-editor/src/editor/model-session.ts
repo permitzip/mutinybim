@@ -931,6 +931,7 @@ export class ModelSession {
         this.events.onActivity(`A picture painted in this model can't be shown (${why}), so the color under it shows instead.`)
       },
       walkPeople: this.walkPeople,
+      visualFiles: { read: (digest) => this.keptLook(digest) },
     })
     if (this.waitingForContent || this.canvasCovered) viewer.setPaused(true)
     return viewer
@@ -1859,6 +1860,15 @@ export class ModelSession {
       },
       (err: unknown) => { if (current()) console.error('[model-session] mesh files failed to load', err) },
     )
+  }
+
+  /** The 3D file of a part's detailed look, when the model has a record of it. The viewer asks when somebody comes near. */
+  private async keptLook(digest: string): Promise<Uint8Array | null> {
+    const port = this.references?.meshFile
+    if (!this.kernel || !this.accepted || !port || !this.kernel.visualFileNamed(this.accepted.elements, digest)) return null
+    const answer = await port({ digest })
+    if (!answer.ok) throw new Error(`the server answered ${answer.status}`)
+    return new Uint8Array(await answer.arrayBuffer())
   }
 
   private readonly meshFilesTried = new Set<string>()

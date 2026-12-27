@@ -89,6 +89,7 @@ import type { MergeApplyResult } from './merge/ProposeMergeDialog'
 import type { LineageRequest, MergePreview } from '@permitzip/bim-sync'
 
 const EditCatalogPart = dynamic(() => import('./parts-list/EditCatalogPart').then(m => m.EditCatalogPart), { ssr: false })
+import { assetToWear } from '../contracts/bim/library/definitions-client'
 const PartLibrary = dynamic(() => import('./parts-list/PartLibrary'), { ssr: false })
 const PartEditorWindow = dynamic(() => import('./part-editor/PartEditorWindow'), { ssr: false })
 const PaintOnPart = dynamic(() => import('./part-editor/PaintWindow').then((m) => m.PaintOnPart), { ssr: false })
@@ -4584,27 +4585,20 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                     if (err) toast.error(err)
                     else toast.success(`Applied ${layerSet.name}.`)
                   }}
-                  onAttachVisualAsset={(asset) => {
+                  onAttachVisualAsset={async (asset) => {
                     if (!canEdit || !selectedPartType) return
-                    const label = `Attach visual asset ${asset.name} to ${selectedPartType.definition.typeName}`
-                    const err = submitWithUndo(
-                      {
-                        type: 'save_part_types',
-                        label,
-                        types: [
-                          {
-                            typeId: selectedPartType.id,
-                            definition: {
-                              ...selectedPartType.definition,
-                              visualAsset: { format: asset.format ?? 'glb', uri: asset.uri },
-                            },
-                          },
-                        ],
-                      },
-                      label,
-                    )
-                    if (err) toast.error(err)
-                    else toast.success(`Attached ${asset.name} to ${selectedPartType.definition.typeName}.`)
+                    try {
+                      const visualAsset = await assetToWear('/api/library', asset)
+                      // Reading the file takes a moment, and the type may have changed meanwhile.
+                      const type = sessionRef.current?.element(selectedPartType.id)
+                      if (type?.kind !== 'part_type') return
+                      const label = `Attach visual asset ${asset.name} to ${type.definition.typeName}`
+                      const err = submitWithUndo({ type: 'save_part_types', label, types: [{ typeId: type.id, definition: { ...type.definition, visualAsset } }] }, label)
+                      if (err) toast.error(err)
+                      else toast.success(`Attached ${asset.name} to ${type.definition.typeName}.`)
+                    } catch (err) {
+                      toast.error(err instanceof Error ? err.message : `Couldn't attach ${asset.name}.`)
+                    }
                   }}
                   onScatterAsset={(asset) => {
                     if (!canEdit) return
