@@ -41,6 +41,14 @@ it("C: unequal runs give one tie force from either side", () => {
   expect(f.tieLb).toBeCloseTo(512, 3);
   expect(forces({ runs_ft: [16, 8], ridge_above_plate_in: 60, rafter_spacing_in: 12, down_psf: [40, 40] }).tieLb).toBeCloseTo(512, 3);
 });
+it("C reversed: an unequal pair has the same 512 lb pull under uniform uplift", () => {
+  for (const runs_ft of [[8, 16], [16, 8]] as const) {
+    const input = { ...RAFTER_TIES_EXAMPLE, runs_ft, ridge_above_plate_in: 60, rafter_spacing_in: 12, down_psf: [40, 40], net_uplift_psf: 40, collar_every: 1, collar_connection_source: "Sample strap", collar_connection_capacity_lb: 550 } as const;
+    expect(forces(input).ridgePullLb).toBeCloseTo(512, 3);
+    expect(value(runRafterTies(input), "status")).toBe("passes");
+    expect(value(runRafterTies({ ...input, collar_connection_capacity_lb: 511 }), "status")).toBe("fails");
+  }
+});
 it("D: uplift pulls at the ridge, by each collar tie", () => {
   expect(forces({ ...A, net_uplift_psf: 12, collar_every: 3 }).ridgePullLb).toBeCloseTo(576, 3);
 });
