@@ -2808,6 +2808,7 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
       drawing(over, { elementId: el.id });
       drawCustomSectionGraphics(over, el, items, tone, display);
     }
+    drawing(over);
   }
   for (const w of waterCuts) {
     drawing(p, { elementId: w.owner });
