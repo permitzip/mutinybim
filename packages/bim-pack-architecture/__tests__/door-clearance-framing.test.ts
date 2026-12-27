@@ -38,7 +38,7 @@ describe("door clearance and wood framing settings", () => {
   beforeAll(() => installFirstPartyAddOns());
 
   it("still reports a floor-standing component in the landing", () => {
-    expect(flagged("equipment")).toContain("c1");
+    expect(flagged("furniture")).toContain("c1");
   });
 
   it.each(["wall_framing", "floor_framing", "roof_framing"])("leaves %s settings alone", (category) => {
