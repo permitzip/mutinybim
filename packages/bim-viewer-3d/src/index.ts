@@ -33,6 +33,7 @@ export * from "./game-walk";
 export type { AvatarChoice } from "./walk-avatars";
 export type { WalkGameControls, WalkGameView } from "./walk-game";
 export type { BodyPaint, DrivePaint, DrivePainter } from "./walk-paint";
+export type { WalkDriving } from "./walk-play";
 export * from "./atmosphere-controller";
 export * from "./site-context";
 export * from "./asset-thumbnail";

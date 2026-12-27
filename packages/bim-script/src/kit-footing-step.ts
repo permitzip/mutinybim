@@ -50,7 +50,7 @@ export interface FootingStepSpec {
   readonly rise: Measure;
   /** How many drops the higher footing's bottom takes. Default two, or more when the rise needs them. */
   readonly stages?: number;
-  /** How far the last drop is back from the riser. Uses the configured minimum, 8 in. by default. */
+  /** How far the last drop is back from the riser. Give a positive length. Defaults to the configured minimum, or 8 in. when the minimum is zero. */
   readonly riserOffset?: Measure;
   /** Length of the higher footing from the riser. Default: past the first drop by 24 in. */
   readonly highLength?: Measure;

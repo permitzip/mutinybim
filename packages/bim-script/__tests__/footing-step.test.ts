@@ -170,6 +170,25 @@ describe("building.footingStep", () => {
     expect(stepFindings(offCourse).some((finding) => /not a whole number of/.test(finding.message))).toBe(true);
   });
 
+  it("builds a real last layer even when the project sets no minimum setback", async () => {
+    const build = (offset?: number) => apply(empty(), (ctx) => {
+      checks.configureRules(ctx, { layer: "project", rules: { [FOOTING_STEP_RULE_ID]: {
+        params: { course_in: 0, min_riser_offset_in: 0, max_drop_in: 7 },
+      } }, note: "Cast in place" });
+      const level = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.ft(0) });
+      building.footingStep(ctx, {
+        level, at: p(20, 0), towardLowDeg: 0, width: units.ft(2), thickness: units.in(12), highTop: units.in(-12), rise: units.in(18),
+        ...(offset === undefined ? {} : { riserOffset: units.in(offset) }),
+      });
+    });
+    for (const [offset, expected] of [[undefined, 8], [4, 4]] as const) {
+      const drops = findFootingSteps((await build(offset)).elements).flatMap((s) => s.profile.drops);
+      expect(drops).toHaveLength(3);
+      expect(Math.min(...drops.map((d) => d.stationMm)) / IN).toBeCloseTo(expected);
+    }
+    await expect(build(0)).rejects.toThrow(/positive setback/);
+  });
+
   it("uses the project's course, maximum drop and setback when planning the step", async () => {
     const m = await apply(empty(), (ctx) => {
       checks.configureRules(ctx, { layer: "project", rules: { [FOOTING_STEP_RULE_ID]: {

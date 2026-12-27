@@ -103,7 +103,9 @@ export function planFootingStep(input: { readonly riseMm: number; readonly stage
     if (found === undefined) return { ok: false, reason: `a rise of ${inchesText(riseMm)} cannot be split into ${needed} to ${MAX_STAGES} equal stages that are each a whole number of ${inchesText(limits.courseMm)} courses and at most ${inchesText(limits.maxDropMm)}` };
     stages = found;
   }
-  const offset = input.riserOffsetMm ?? limits.minRiserOffsetMm;
+  // A zero project minimum permits short setbacks. The last layer still needs a footprint.
+  const offset = input.riserOffsetMm ?? (limits.minRiserOffsetMm || FOOTING_STEP_LIMITS.minRiserOffsetMm);
+  if (round3(offset) <= 0) return { ok: false, reason: "give the last drop a positive setback so the bottom layer has a footprint" };
   if (!Number.isFinite(offset) || offset < limits.minRiserOffsetMm - TOL_MM) return { ok: false, reason: `the last drop must be at least ${inchesText(limits.minRiserOffsetMm)} back from the riser` };
   const drop = riseMm / stages;
   const dropsMm = Array.from({ length: stages }, () => round3(drop));
