@@ -3562,7 +3562,7 @@ export interface BranchRebaseFromMainSpec { readonly summary?: string; readonly 
 /** onto: "parent" (default, the branch it was started from) or "main" (a branch started from Main, or one whose parent already merged into Main: it re-parents onto Main). ours = the line rebased onto, theirs = this branch. */
 export interface BranchRebaseSpec { readonly onto?: "parent" | "main"; readonly summary?: string; readonly resolutions?: readonly BranchRebaseResolution[] }
 /** branches.mergeInto: source (default: current branch) into target, by id or exact name. target is never "main" (use branches.proposeMerge). ours = target, theirs = source; ours on a whole element also keeps the target's copy of an element without a conflict (e.g. one locked on the target: a locked_on_target conflict). A single group may keep explicit target ids, up to ${MAX_MERGE_INTO_CHOICES} total choices including ordinary entries. */
-export interface BranchMergeIntoSpec { readonly source?: string; readonly target: string; readonly summary?: string; readonly resolutions?: readonly (BranchRebaseResolution | { readonly choose: "ours"; readonly elementIds: readonly string[] })[]; readonly closeSource?: boolean }
+export interface BranchMergeIntoSpec { readonly source?: string; readonly target: string; readonly summary?: string; readonly resolutions?: readonly (BranchRebaseResolution | { readonly choose: "ours"; readonly elementIds: readonly string[] })[]; readonly includeIds?: readonly string[]; readonly closeSource?: boolean }
 /** branches.approvals / branches.setApprovals: "each_step" (default) asks for approval. "none" allows unattended agent work on verified development branches. Main always asks. */
 export type BranchApprovals = "each_step" | "none";
 export interface BranchApprovalsSpec { readonly approvals: BranchApprovals }
@@ -5417,7 +5417,7 @@ export interface RouteSelectionReview {
 export interface RouteSpec {
   level: string; domain: Extract<EditCommand, { type: "route_run" }>["domain"]; size: RunSize; system: Extract<EditCommand, { type: "route_run" }>["system"];
   insulation?: Extract<EditCommand, { type: "route_run" }>["insulation"] | null;
-  height?: Measure; points: { x: Measure; y: Measure; height?: Measure }[]; from?: RouteEnd; to?: RouteEnd;
+  height?: Measure; points: { x: Measure; y: Measure; height?: Measure; /** This point's elbow: { family, params? }, or the family id alone. */ fitting?: { family: string; params?: Record<string, number | string> } | string }[]; from?: RouteEnd; to?: RouteEnd;
   riseStyle?: "vertical" | "45" | "60" | "22.5"; turnAtStart?: boolean; capEnd?: boolean; zone?: string; /** Per slot { family, params? }, or the family id alone as shorthand for { family }. */ fittings?: { [slot in keyof NonNullable<Extract<EditCommand, { type: "route_run" }>["fittings"]>]?: NonNullable<Extract<EditCommand, { type: "route_run" }>["fittings"]>[slot] | string }; slope?: Slope; flow?: "with_points" | "against_points"; pumped?: boolean; id?: string;
 }
 export interface RouteHandle { readonly prefix: string; segment(n: number): string }
@@ -5619,6 +5619,8 @@ export interface CategoryOverrideSpec {
   singleLineBelow?: Measure;
 }
 export interface CropBoxSpec {
+  /** Fit to the visible work. Omit from, to and any polygon outline. */
+  fit?: true;
   from?: PlanPoint; to?: PlanPoint;
   cropView?: boolean; showCropBox?: boolean;
   annotationCrop?: boolean; annotationCropOffsetMm?: number;
@@ -5646,6 +5648,7 @@ export interface PlanViewSpec {
   /** Drafting categories hidden on this view. tags hides every tag, placed ones included (explicit_tags hides only the placed ones); enlarged-plan callouts stay until callouts is listed. */
   hideDrafting?: readonly ("detail_lines" | "hatching" | "masking" | "components" | "insulation" | "text" | "dimensions" | "tags" | "callouts" | "clouds" | "run_labels" | "run_insulation" | "part_marks" | "space_labels" | "explicit_tags" | "pipe_labels" | "room_labels")[];
   categoryOverrides?: Readonly<Record<string, CategoryOverrideSpec>>;
+  /** Without a crop, match an existing plan of this level or fit the visible work. */
   crop?: { from: PlanPoint; to: PlanPoint };
   cropPolygon?: readonly PlanPoint[];
   id?: string;
@@ -5746,7 +5749,7 @@ export interface ViewTemplateSpec {
 }
 export interface VerticalViewSpec {
   name: string; from: PlanPoint; to: PlanPoint; direction?: 1 | -1; depth?: Measure;
-  /** Section frame, lengths: x along the cut from the drawing's left end (the from point, or the to point when direction is -1), y elevation above project zero. */
+  /** Section frame, lengths: x along the cut from the drawing's left end (the from point, or the to point when direction is -1), y elevation above project zero. Without a crop, the frame expands vertically for tall or deep work. */
   crop?: { from: PlanPoint; to: PlanPoint };
   headExt?: Measure; tailExt?: Measure; splitGap?: boolean;
   levelLeftExtMm?: number; levelRightExtMm?: number;
@@ -6129,6 +6132,43 @@ export interface SheetContentLibrarySummary {
   readonly subtitle: string;
   readonly assemblyId?: string;
 }
+export interface GutterCoverageSpec {
+  readonly roofId: string;
+  /** Zero-based index in the native roof facets. */
+  readonly facetIndex: number;
+  /** Both end points of the low outer edge, in either direction. */
+  readonly eave: { readonly start: PlanPoint; readonly end: PlanPoint };
+  readonly gutterIds: readonly string[];
+  /** Increasing distances along the eave from start. */
+  readonly exclusions?: readonly { readonly from: Measure; readonly to: Measure }[];
+  /** Designed rim centre: distance outside the edge and above the eave underside. Default 0 for both. */
+  readonly rim?: { readonly outward: Measure; readonly above: Measure };
+  /** Maximum lateral offset of each rim centre from its designed line. Default 1 mm. */
+  readonly alignmentTolerance?: Measure;
+  /** Maximum height difference from the designed rim at either end. Default 1 mm. */
+  readonly elevationTolerance?: Measure;
+  /** Maximum length of each uncovered interval. Default 1 mm. */
+  readonly gapTolerance?: Measure;
+}
+
+export type GutterCoverage =
+  | { readonly status: "not_verified"; readonly reason: string }
+  | {
+      readonly status: "pass" | "warning";
+      readonly roofId: string;
+      readonly facetIndex: number;
+      readonly gutterIds: readonly string[];
+      readonly ignoredGutterIds: readonly string[];
+      readonly eaveLength: Measure;
+      readonly excludedLength: Measure;
+      readonly coveredLength: Measure;
+      readonly uncoveredLength: Measure;
+      readonly uncovered: readonly { readonly from: Measure; readonly to: Measure; readonly length: Measure }[];
+      readonly rim: { readonly outward: Measure; readonly above: Measure };
+      readonly alignmentTolerance: Measure;
+      readonly elevationTolerance: Measure;
+      readonly gapTolerance: Measure;
+    };
 export interface OpenSpaceBoundariesSpec {
   readonly slabId: string;
   readonly spaceIds: readonly string[];
@@ -6542,7 +6582,7 @@ export interface PartInteractionSpec {
   readonly id: string;
   /** What the person uses, as the prompt names it: "Panel door". */
   readonly name: string;
-  /** \`use\`: they face it and press E. \`stand\`: their feet come down on it. \`signal\`: a part with the same link value was used. \`climb\`: they walk into it and climb it. \`run\`: it goes round its states while the part runs. \`follow\`: it stands in its last state while the part runs, and in its first while it doesn't. */
+  /** \`use\`: they face it and press E. \`stand\`: their feet come down on it. \`signal\`: a part with the same link value was used, or another interaction on this part moves it. \`climb\`: they walk into it and climb it. \`run\`: it goes round its states while the part runs. \`follow\`: it stands in its last state while the part runs, and in its first while it doesn't. */
   readonly trigger: "use" | "stand" | "signal" | "climb" | "run" | "follow" | (string & {});
   /** The one body this is about. Absent: any of the part. */
   readonly body?: string;
@@ -6565,6 +6605,8 @@ export interface PartInteractionSpec {
   readonly bounce?: Length;
   /** The text parameter whose value links it to other parts. */
   readonly signal?: string;
+  /** Ids of other interactions this one moves on the same part. */
+  readonly moves?: string[];
   /** It moves only while the part's circuit is on (a door with a motor). Absent: it moves by hand. */
   readonly needsSupply?: boolean;
   /**
@@ -6672,6 +6714,8 @@ export interface UseOutcome {
   readonly stopped: readonly { readonly step: number; readonly element: string; readonly use: string; readonly why: string }[];
   /** What no longer stands where the model has it. */
   readonly changed: readonly { readonly element: string; readonly use: string; readonly value: number; readonly state?: string }[];
+  /** Parameters at the end of play for each part that moved, by element id. Includes computed values where defined. */
+  readonly values: Readonly<Record<string, Readonly<Record<string, number | string | boolean>>>>;
 }
 export interface PartHeadroom { readonly limits: readonly { readonly limit: PartLimit; readonly used: number; readonly cap: number; readonly left: number }[]; readonly tightest: PartLimit; readonly summary: string; }
 /** A measured verdict and its display focus have separate provenance. Coordinates are in model millimetres. */
@@ -7107,6 +7151,105 @@ export interface GameReuseSpec {
   readonly parts?: Readonly<Record<string, string | PlacedPart>>;
   readonly places?: Readonly<Record<string, GamePlace>>;
 }
+/** The part people use to make a call. Default: a post with a flag. */
+export interface GameStandSpec {
+  /** A part type's id. */
+  readonly type: string;
+  /** Its interaction, and the state that means it was called. It starts in another. */
+  readonly interaction: string;
+  readonly state: string;
+}
+/** What \`games.fromFindings\` checks with: a \`checks.clashes\` spec without its reach, which is always the game's whole level. */
+export type GameCheckSpec = Omit<ClashCheckSpec, "scope" | "level" | "ids" | "involving" | "idPrefix" | "maxFindings" | "types">;
+/** A mistake of your own for the game: something you saw that no check looks for. */
+export interface OwnFindSpec {
+  /** Stays the same from run to run, and so does its number. Default: made from \`about\`, or else from where it is. */
+  readonly id?: string;
+  /** What it is about: an element's id, or a mark. With several of that name, the one on the game's level. */
+  readonly about?: string;
+  /** Where it is seen from. The stand goes as near there as it can. Default: beside the thing, in sight of it. */
+  readonly at?: PlanPoint;
+  /** One sentence: what is wrong. A right call reads it. At most 160 characters. */
+  readonly why: string;
+}
+export interface FindingGameSpec {
+  /** The 3D view that holds the game. Default: made from the name, so the same name brings the same game up to date. */
+  readonly id?: string;
+  readonly name: string;
+  readonly title?: string;
+  readonly intro?: string;
+  readonly level: string;
+  /** How many mistakes to look for, your own among them. Default 8, at most 20. */
+  readonly finds?: number;
+  /** Mistakes of your own. They come first, and stay in the game until you take them out of the list or what they are about is gone. */
+  readonly own?: readonly OwnFindSpec[];
+  /** How many stands go by things no finding names. Default 4, at most 10. */
+  readonly decoys?: number;
+  /** Which findings to use. Default: hard clashes, clearances, dedicated space and door clearance. */
+  readonly types?: readonly ClashType[];
+  /** Only findings about something of one of these disciplines ("plumbing"). */
+  readonly disciplines?: readonly string[];
+  /** Only the findings this says yes to. */
+  readonly pick?: (finding: Finding) => boolean;
+  /** What a right call reads. Default: the finding's own words. */
+  readonly say?: (finding: Finding) => string;
+  readonly check?: GameCheckSpec;
+  /** Where people begin. Default: the most open place in the level's largest space. */
+  readonly start?: PlanPoint;
+  /** The width that stays open round every stand, and that must reach it. Default 36 in. */
+  readonly passage?: Measure;
+  /** The same through a doorway. Default 32 in. */
+  readonly doorway?: Measure;
+  /** How far apart two finds are. Default 2.5 m. */
+  readonly apart?: Measure;
+  readonly stand?: GameStandSpec;
+  /** Default 10 for a right call. */
+  readonly points?: number;
+  /** What a wrong call costs. Default 5. */
+  readonly wrongPoints?: number;
+  /** Default 600. */
+  readonly timeLimitSeconds?: number;
+}
+export interface GameFind {
+  /** The stand's mark, and first in what a call reads. It stays the same for as long as the finding does. */
+  readonly number: number;
+  readonly stand: string;
+  /** Made from the finding's id, for an id of your own that must come from it. */
+  readonly key: string;
+  /** What is wrong, in the words a right call reads. */
+  readonly says: string;
+  /** What it is about. */
+  readonly elementIds: readonly string[];
+  /** Absent: one of your own. */
+  readonly finding?: Finding;
+}
+export interface FindingGame {
+  /** The 3D view with the game. Null: there was nothing to find, and no game to bring up to date. */
+  readonly view: string | null;
+  readonly finds: readonly GameFind[];
+  readonly decoys: readonly { readonly number: number; readonly stand: string; readonly element: string }[];
+  /** Numbers the game had that nothing stands behind any more. */
+  readonly gone: readonly number[];
+  /** Findings that fit what was asked for. */
+  readonly findings: number;
+  /** Findings looked at and left out, by why. */
+  readonly leftOut: { readonly hidden: number; readonly near_another: number; readonly no_room: number; readonly not_reached: number };
+  /** Your own that got no stand, by their place in the list, and why. \`not_there\`: nothing has that id or mark. \`taken\`: something else has its stand's id. */
+  readonly ownLeftOut: readonly { readonly index: number; readonly why: "hidden" | "near_another" | "no_room" | "not_reached" | "not_there" | "taken" }[];
+  /** Things the game named as stands that weren't made for it, or no longer look it. They were left as they are, and the game no longer names them. */
+  readonly leftAlone: readonly string[];
+}
+export interface GameFindStatus {
+  readonly number: number;
+  readonly stand: string;
+  readonly key: string;
+  /** False: the checks no longer find it, or what one of your own is about is gone. */
+  readonly wrong: boolean;
+  readonly says: string;
+  readonly elementIds: readonly string[];
+  /** Absent: it is fixed, or one of your own. */
+  readonly finding?: Finding;
+}
 export interface GameInfo {
   /** The 3D view's id. */
   readonly id: string;
@@ -7190,6 +7333,21 @@ export type SavedSliderStatus =
       readonly resolution: Extract<SliderResolution, { state: "resolved" }>; readonly expected: SliderPlacement; readonly actual: SliderPlacement };
 export interface SavedSliderRead {
   readonly status: SavedSliderStatus; readonly basis: { readonly modelId: string; readonly revision: number }; readonly check: SliderCheck | null;
+}
+/** Name every direct revolute angle in every frame. Each leg takes equal time. */
+export interface JointPathCheckSpec {
+  kind: "joint-path"; partId: string; frames: readonly Readonly<Record<string, Measure>>[];
+  /** Total interval leaves, up to 4096. */
+  maxPoses?: number;
+}
+export interface JointPathAnswer extends Pick<MoveAnswer, "state" | "coverage" | "unresolved"> {
+  kind: "joint-path"; basis: { modelId: string; revision: number };
+  /** A proven strict overlap at a normalized path position from 0 to 1. Earlier hits may exist. */
+  contacts: { partId: string; bodyId: string; obstacleId: string; obstacleBodyId?: string; atS: number }[];
+  unresolvedEvidence: { obstacleId: string; reason: string }[];
+  minimumClearance: { lowerMm: number } | null;
+  pins: { parent: string; child: string; endLengthMm: number }[];
+  leaves: number;
 }
 /** Angles are in degrees. Each bracket runs between a pose proven free and one that touches, at most 0.001 apart. */
 export interface TurnMoveAnswer extends Pick<MoveAnswer, "state" | "coverage" | "basis" | "unresolved"> {
@@ -7650,7 +7808,7 @@ export interface LayoutPointSet {
   readonly skipped: readonly string[];
 }
 export interface ExportModelSpec {
-  /** Use format "pdf" and scope { sheet: "M-101" } to print one review sheet or { sheets: ["M-101", "A-101"] } for one ordered PDF. Format "ifc" writes the whole model as IFC 4.3; the file's metadata.skipped lists what it left out and why. */
+  /** Use format "pdf" and scope { sheet: "M-101" } to print one review sheet or { sheets: ["M-101", "A-101"] } for one ordered PDF. Format "ifc" writes the whole model as IFC 4.3, or only chosen slabs and run segments with scope { elements: [...] }; the file's metadata.skipped lists what it left out and why. */
   readonly format?: string;
   readonly scope?: "model" | { readonly level: string } | { readonly elements: readonly string[] } | { readonly view: string } | { readonly sheet: string } | { readonly sheets: readonly string[] };
   readonly label?: string;
@@ -11017,6 +11175,51 @@ export interface AssemblyPattern {
   readonly allowancePct: number;
 }
 
+export type LayerSpace = "solid" | "framed" | "cavity";
+export interface LayerTakeoffLine {
+  readonly materialId: string;
+  /** The material's name, or null when the model has no such material. */
+  readonly material: string | null;
+  readonly function: string | null;
+  readonly thicknessMm: number;
+  /** The kind of the elements measured. */
+  readonly kind: string;
+  readonly space: LayerSpace;
+  /** Layers counted: a material a set lists twice counts twice. */
+  readonly layerCount: number;
+  /** Area covered, m²: one net wall face, or a slab's or roof's top surface along its slope, once per layer. */
+  readonly areaM2: number;
+  /** Net face area (walls) or plan area (slabs and roofs) × thickness, m³. For framed and cavity it is the space, never the material in it. Null when layersFit is false. */
+  readonly nominalVolumeM3: number | null;
+  /** The material's own volume, m³: nominalVolumeM3 for a solid layer, else null. */
+  readonly solidVolumeM3: number | null;
+  /** False: these elements' layers do not add up to their thickness, so no volume is given. */
+  readonly layersFit: boolean;
+  readonly elementIds: readonly string[];
+}
+export interface LayerThicknessMismatch {
+  readonly elementId: string;
+  readonly layerSet: string;
+  readonly layersMm: number;
+  readonly bodyMm: number;
+  readonly toleranceMm: number;
+}
+export type LayerNotMeasuredReason = "not_found" | "not_layered" | "no_layer_set" | "unknown_layer_set" | "no_area" | "no_thickness";
+export interface LayerTakeoff {
+  readonly lines: readonly LayerTakeoffLine[];
+  readonly thicknessMismatch: readonly LayerThicknessMismatch[];
+  readonly notMeasured: readonly { readonly elementId: string; readonly reason: LayerNotMeasuredReason }[];
+  /** Slabs with turned-down edges: that concrete, m³, is in no line. */
+  readonly edgeThickening: readonly { readonly elementId: string; readonly volumeM3: number }[];
+  /** How each figure was measured, in words. */
+  readonly basis: readonly string[];
+}
+export interface LayerTakeoffOptions {
+  /** Only these elements. Absent: every wall, slab and roof. */
+  readonly elementIds?: readonly string[];
+  /** Only layers with one of these functions. */
+  readonly functions?: readonly string[];
+}
 /** One roof edge. Null kind: see reason. Lengths are mm, along the slope unless named plan. At a step, lengthMm and openingsMm are null: its two faces can slope differently, so only its plan length is given. */
 export interface RoofEdge {
   readonly kind: "ridge" | "hip" | "valley" | "eave" | "rake" | "high_edge" | "flat_edge" | null;
