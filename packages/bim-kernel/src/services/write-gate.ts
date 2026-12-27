@@ -3,7 +3,7 @@ import { PARTS_SAVED_SLIDER_FEATURE, savedSliderProblem, sliderOwners, storedSli
 import { refuse, registerEditHook } from "../command-core";
 import { stepAllowed, type SchemaStep } from "../schema-version/registry";
 import { legacyLinkShape, type ServiceLink } from "../connections/types";
-import { LEGACY_PART_CONNECTOR_LIMIT, LEGACY_PART_GEOMETRY_LIMIT, PARTS_EXTENDED_CONNECTORS_FEATURE, PARTS_EXTENDED_GEOMETRY_FEATURE, PARTS_DATUM_FRAMES_FEATURE, PARTS_SUPPORT_SOLIDS_FEATURE, marksSupports, storedFormulas, type PartConnector } from "../parts";
+import { isHungHosting, PARTS_HUNG_HOSTING_FEATURE, LEGACY_PART_CONNECTOR_LIMIT, LEGACY_PART_GEOMETRY_LIMIT, PARTS_EXTENDED_CONNECTORS_FEATURE, PARTS_EXTENDED_GEOMETRY_FEATURE, PARTS_DATUM_FRAMES_FEATURE, PARTS_SUPPORT_SOLIDS_FEATURE, marksSupports, storedFormulas, type PartConnector } from "../parts";
 import type { BimElement, ElementId, PartTypeElement } from "../types";
 import { PARTS_FORMULA_INVERSE_TRIG_FEATURE, usesInverseTrig } from "../part-model/formula";
 import { activeServiceRegistry, connectorDomainIds, isBearingPort, isMemberPort, isKnownLoadService, isKnownSystemKind, loadServiceIds, serviceLabel, serviceWriteFeature, systemKindIds, type ServiceRegistry } from "./registry";
@@ -241,6 +241,12 @@ interface PartFeatureGate {
 }
 
 const PART_FEATURE_GATES: readonly PartFeatureGate[] = [
+  {
+    feature: PARTS_HUNG_HOSTING_FEATURE,
+    needed: (d) => isHungHosting(d.hosting),
+    unchanged: (n, p) => n.hosting === p.hosting,
+    cant: "doesn't store parts that hang below a ceiling or go above it",
+  },
   {
     feature: PARTS_SUPPORT_SOLIDS_FEATURE,
     // A whole replacement from an older editor can omit every support mark.

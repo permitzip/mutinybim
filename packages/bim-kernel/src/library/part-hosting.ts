@@ -15,8 +15,8 @@ const CATEGORY_HOSTING: Partial<Record<PartCategory, PartHostingMode>> = { air_t
 
 /** What the library says today about a built-in type. Blank for a type a person, a firm or a script made, even under a library id, and for one that reuses that id for another category. */
 function libraryHosting(typeId: string, definition: PartTypeDefinition): PartHostingMode | undefined {
-  const library = isLibraryCopy(definition) ? builtinPartType(typeId)?.definition : undefined;
-  return library?.category === definition.category ? library.hosting : undefined;
+  const library = isLibraryCopy(definition) ? builtinPartType(typeId) : undefined;
+  return library?.definition.category === definition.category ? library.definition.hosting ?? library.hosting : undefined;
 }
 
 /** Whether its one connector faces within 30 degrees of level, as mounted. With several or none, nothing is said. */
