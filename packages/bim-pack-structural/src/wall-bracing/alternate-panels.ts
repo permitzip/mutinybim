@@ -15,8 +15,8 @@ export const isAlternate = (m: BracingMethod): m is AlternateMethod => (ALTERNAT
 /** Methods that sheathe the whole line. */
 export const isContinuous = (m: BracingMethod): boolean => m === "CS-WSP" || m === "CS-SFB" || m === "CS-G" || m === "CS-PF";
 
-/** Table R602.10.6.4's ends: the widest opening, the tallest wall, the tallest pony wall, the fastest wind. */
-const MAX_OPENING_FT = 18, MAX_HEADER_FT = 10, MAX_PORTAL_WALL_FT = 12, MAX_PONY_FT = 4, MAX_STRAP_MPH = 130;
+/** The portal figures' narrowest opening, and Table R602.10.6.4's ends: the widest opening, the tallest wall, the tallest pony wall, the fastest wind. */
+const MIN_OPENING_FT = 2, MAX_OPENING_FT = 18, MAX_HEADER_FT = 10, MAX_PORTAL_WALL_FT = 12, MAX_PONY_FT = 4, MAX_STRAP_MPH = 130;
 type Row = readonly [heightFt: number, leastIn: number];
 const LEAST = {
   abw: [[8, 28], [9, 32], [10, 34], [11, 38], [12, 42]], abwSdcD: [[8, 32], [9, 32], [10, 34]],
@@ -79,6 +79,8 @@ export function alternatePanel(i: AlternatePanelInput): AlternatePanel {
   if (m !== "ABW" && !i.beside.length) return no(null, `Method ${m} is for a panel beside an opening, and this one isn't`);
   const widest = Math.max(0, ...i.beside.map((o) => o.widthFt));
   const head = Math.max(0, ...i.beside.map((o) => o.headFt));
+  const narrowest = Math.min(...i.beside.map((o) => o.widthFt));
+  if (portal && narrowest < MIN_OPENING_FT - 0.01) return no("limit", `its opening is ${narrowest.toFixed(1)} ft wide, under the 2 ft the portal frame figures start at (R602.10.6.2 to R602.10.6.4)`);
   if (portal && widest > MAX_OPENING_FT + 0.01) return no("limit", `its opening is ${widest.toFixed(1)} ft wide, over the 18 ft of Table R602.10.6.4: design the frame`);
   if ((m === "PFG" || m === "CS-G") && stated?.garageDoor !== true) return no("inputs", `Method ${m} is for a panel beside a garage door: say garageDoor: true if its opening is one`);
   if (m === "CS-G" && head > i.wallHeightFt - 0.1) return no("limit", "a full-height opening isn't allowed beside Method CS-G: it needs a header (Table R602.10.4 note c)");

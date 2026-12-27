@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { areaConvexPieces, ceilingHeightAtPoint, derivedId, elementsOfKind, recordsOfKinds, lengthText, levelOf, pointInPolygon, type BimElement, type Command, type PartTypeDefinition, type Vec2 } from "@permitzip/bim-kernel";
+import { areaConvexPieces, ceilingHeightAtPoint, derivedId, elementsOfKind, recordsOfKinds, lengthText, layerBandsMm, levelOf, materialIn, pointInPolygon, sampleWallProfileMm, convexIntersectionArea, type BimElement, type Command, type PartTypeDefinition, type Vec2 } from "@permitzip/bim-kernel";
 import { codeRecordFor, codeRecordIds, type CodeRecordRead } from "../code-record";
 import { inputDigest } from "../json-parts";
 import { STRUCTURAL_MATERIAL } from "../materials";
@@ -9,13 +9,14 @@ import { openingsOf, wallFramingOf, type PlacedMember, type WallFramingRead } fr
 import { isWallFraming } from "../wood-framing/wall-framing-settings";
 import { roofFramingOf } from "../wood-roof/roof-framing-from-model";
 import { isRoofFraming } from "../wood-roof/roof-framing-settings";
-import { chimneyClearance, corniceCrossings, holeRound, outlineGap, overlaps, ringArea, ringOf } from "./concealed-spaces";
+import { chimneyClearance, corniceCrossings, fireplaceClearance, holeRound, outlineGap, overlaps, ringArea, ringOf, stripOutside } from "./concealed-spaces";
 import { FIRE_BLOCK_PART_KEYS, FIREBLOCK_MATERIALS, isFireBlocking, readFireBlockingSettings, savedValues, type FireBlockingDecision, type FireBlockingSettings } from "./fire-blocking-settings";
 import { draftstopLayout, type Draftstop } from "./draftstops";
-import { assemblyName, assemblyProblems } from "./listed-assemblies";
-import { placeStringerBlocks, stairFootprints, stairShapeOf, TREAD_MM } from "./stair-shape";
+import { assemblyName, assemblyProblems, assemblyStale } from "./listed-assemblies";
+import { footprintsOver, placeStringerBlocks, stairFootprints, stairShapeOf, TREAD_MM } from "./stair-shape";
 import { openPlateLengths, studBays, type StudBay } from "./stud-bays";
-import { boardText, underStairCovers, underStairFaces, type FaceWall, type UnderStairRead } from "./under-stair";
+import { clipTo, GAP_MM, gapText, isPlainOpening, underStairRegions } from "./enclosure";
+import { boardText, underStairCovers, underStairFaces, type DrawnFace, type FaceWall, type UnderStairRead } from "./under-stair";
 
 /**
  * Fire blocking worked out from the framing, by IRC 2021 R302.11 and R302.12.
@@ -55,7 +56,7 @@ export const DRAFTSTOP_FT2 = 1000;
 const FT2 = 304.8 * 304.8;
 const LUMBER_MM = 38.1;
 
-export type FirePlaceKind = "plates" | "wall_at_floor" | "wall_at_ceiling" | "dropped_ceiling" | "parallel_studs" | "stairs" | "cornice" | "draftstop" | "under_stair" | "soffit" | "chimney" | "chase";
+export type FirePlaceKind = "plates" | "wall_at_floor" | "wall_at_ceiling" | "dropped_ceiling" | "parallel_studs" | "stairs" | "cornice" | "draftstop" | "under_stair" | "under_stair_enclosure" | "soffit" | "chimney" | "fireplace" | "chase";
 /** What closes a place. They are not interchangeable: fireblocking and draftstopping are the IRC's own, a chimney's takes noncombustible material, and a rated shaft is a tested assembly nobody works out here. A lining is the gypsum board under a stair (R302.7): neither fireblocking nor a rating. */
 export type FireClosure = "lining" | "fireblocking" | "draftstopping" | "noncombustible" | "rated";
 export interface FirePlace {
@@ -154,6 +155,29 @@ function frameOf(elements: Elements, read: WallFramingRead): Frame | null {
   return { origin: w.start, d, n: { x: -d.y, y: d.x }, length };
 }
 const world = (f: Frame, u: number, v: number): Vec2 => ({ x: f.origin.x + f.d.x * u + f.n.x * v, y: f.origin.y + f.d.y * u + f.n.y * v });
+
+/** Board by its name, for a material with no gypsum category. The reading only ever contradicts what is stated: it passes nothing by itself. */
+const GYPSUM_BOARD = /gypsum(?!\s+plaster)|drywall|plasterboard|\bGWB\b/i;
+/** What a wall's own layers put on each face, where the model says which way they run. Read as a material and a thickness: never as a rating. */
+function drawnFaces(elements: Elements, wall: BimElement & { kind: "wall" }): NonNullable<FaceWall["drawn"]> | null {
+  const read = layerBandsMm(elements, wall, wall.thickness);
+  const [first, last] = [read?.bands[0], read?.bands[read.bands.length - 1]];
+  if (!read || !first || !last) return null;
+  const ids = read.bands.map((b) => b.layer.materialId);
+  const face = (bands: typeof read.bands): DrawnFace => {
+    const gyp = (id: string) => { const m = materialIn(elements, id); return m?.category === "gypsum" || GYPSUM_BOARD.test(m?.name ?? ""); };
+    const [outer] = bands;
+    if (!outer) return { gypsum: false, thicknessMm: 0, name: "nothing" };
+    let t = 0;
+    // Two layers of board on one face are one covering.
+    for (const b of bands) { if (gyp(b.layer.materialId) !== gyp(outer.layer.materialId) || (!gyp(outer.layer.materialId) && b !== outer)) break; t += b.layer.thicknessMm; }
+    return { gypsum: gyp(outer.layer.materialId), thicknessMm: t, name: materialIn(elements, outer.layer.materialId)?.name ?? outer.layer.materialId };
+  };
+  // With no side stated, only layers that read the same from both faces say anything.
+  if (!read.sided && ids.some((id, i) => id !== ids[ids.length - 1 - i])) return null;
+  const [out, inn] = [face(read.bands), face([...read.bands].reverse())];
+  return first.outerMm > last.innerMm ? { left: out, right: inn } : { left: inn, right: out };
+}
 
 /** Whether any of a stud space is behind a shape against either face of its wall, drawn to the face or a little off it. */
 const behind = (f: Frame, b: StudBay, shape: readonly Vec2[], half: number): boolean => [1, -1].some((side) => Array.from({ length: 9 }, (_, i) => b.u0 + 1 + ((b.u1 - b.u0 - 2) * i) / 8).some((u) => pointInPolygon(world(f, u, side * (half + 60)), shape)));
@@ -366,7 +390,7 @@ function readSet(elements: Elements, el: BimElement): FireBlockingRead {
             if (s.rating) {
               const rated: Place = { ...p, closure: "rated", section: "R302.4", text: `${p.text}. The project rates it ${s.rating.text} (${s.rating.source})` };
               const a = settings.assemblies.find((x) => x.covers.includes(p.key) || x.covers.includes(`chase:${s.id}`));
-              const open = a ? assemblyProblems(a, { kind: "shaft", host: "floor", rating: s.rating.text, sizeIn: null }) : ["no listed assembly is stated for it"];
+              const open = a ? assemblyProblems(a, { kind: "shaft", host: "floor", rating: s.rating.text, sizeIn: null, ...(scope.asOf ? { asOf: scope.asOf } : {}) }) : ["no listed assembly is stated for it"];
               decide(p.key);
               if (a) assembliesUsed.add(a.id);
               // A note can't stand in for a listing: only a documented, compared assembly settles a rated shaft.
@@ -378,6 +402,23 @@ function readSet(elements: Elements, el: BimElement): FireBlockingRead {
             put(p, "blocked", 1);
             face += ringArea(shape);
           }
+          continue;
+        }
+        if (s.kind === "fireplace") {
+          const need = fireplaceClearance(s);
+          const by = `${s.build === "masonry" ? "Masonry" : "Factory-built"} fireplace ${s.id}`;
+          const p: Place = { key: `fireplace:${s.id}/clearance`, kind: "fireplace", closure: "noncombustible", section: s.build === "masonry" ? "R1001.11" : "R1004.1", ids: [], at, z: base, text: by };
+          if (!need) { ask({ ...p, text: `${by} has no listing stated` }, "Its clearance to framing is its listing's (IRC R1004.1): state it. Nothing is checked until then."); continue; }
+          const near = combustible.filter((m) => m.z1 > base && m.z0 < top).flatMap((m) => need.byEdgeMm.flatMap((mm, i) => {
+            // The framing's nearest to this face, where it stands before it or at its corner.
+            const gap = outlineGap([shape[i] ?? at, shape[(i + 1) % shape.length] ?? at, shape[(i + 1) % shape.length] ?? at], m.outline);
+            const before = areaConvexPieces(m.outline, []) ?? [];
+            const hit = overlaps(shape, m.outline) || (mm > 0 && gap < mm - 0.5 && before.some((x) => convexIntersectionArea(x, stripOutside(shape, i, mm)) > 1));
+            return hit ? [{ ...m, gap: overlaps(shape, m.outline) ? 0 : gap, mm }] : [];
+          })).sort((x, y) => y.mm - y.gap - (x.mm - x.gap));
+          const [worst] = near;
+          if (worst) ask({ ...p, ids: [...new Set(near.map((m) => m.id))], z: Math.max(base, worst.z0), text: `${by}: ${new Set(near.map((m) => m.outline)).size} framing member${new Set(near.map((m) => m.outline)).size === 1 ? "" : "s"} inside its clearance, a ${worst.role.replace(/_/g, " ")} of ${worst.id} at ${both(worst.gap)} where ${both(worst.mm)} is asked for (${need.section})` }, "Reframe round it. Nothing is moved.");
+          else put({ ...p, text: `${by}: the listed framing is clear of it (${need.section}${s.listing ? `, ${s.listing.text}` : ": 2 in. at its front and sides, 4 in. at its back"})` }, "met");
           continue;
         }
         const need = chimneyClearance(s);
@@ -432,21 +473,49 @@ function readSet(elements: Elements, el: BimElement): FireBlockingRead {
       const faceWalls = elementsOfKind(elements, "wall").flatMap((w): FaceWall[] => {
         if (w.kind !== "wall" || levelOf(elements, w)?.elevationMm !== shape.baseMm) return [];
         if (Math.max(w.start.x, w.end.x) < sx0 || Math.min(w.start.x, w.end.x) > sx1 || Math.max(w.start.y, w.end.y) < sy0 || Math.min(w.start.y, w.end.y) > sy1) return [];
-        return [{ id: w.id, start: w.start, end: w.end, thicknessMm: w.thickness, heightMm: w.height, openings: openingsOf(elements, w) }];
+        const drawn = drawnFaces(elements, w);
+        return [{ id: w.id, start: w.start, end: w.end, thicknessMm: w.thickness, heightMm: w.height, spanAt: (at: number) => sampleWallProfileMm(w, at, w.height), ...(drawn ? { drawn } : {}), openings: openingsOf(elements, w) }];
       });
       const faces = underStairFaces(shape, faceWalls, size, within);
       for (const x of faces) { deps.add(x.wall); for (const o of faceWalls.find((w) => w.id === x.wall)?.openings ?? []) deps.add(o.id); }
       const ways = [...new Set(faces.flatMap((x) => x.access))];
+      const regions = underStairRegions(shape, faceWalls, size, within);
+      for (const r of regions) for (const id of r.walls) deps.add(id);
       const wayText = `${ways.length === 1 ? "opening" : "openings"} ${ways.join(", ")}`;
       const ids = [s.id, ...ways];
       if (said?.kind !== "under_stair") {
         // Nobody spoke of it: asked only where the model shows a way in under the stair.
-        if (ways.length) ask({ ...p, ids, text: `${p.text} has ${wayText} into it` }, "State it in spaces (under_stair): whether it is enclosed, and what lines its walls and underside. Fireblocking alone does not protect it.");
+        const closed = regions.filter((r) => r.gaps.every((g) => g.kind === "opening"));
+        const into = regions.find((r) => r.doors.some((d) => ways.includes(d)) || r.gaps.some((g) => g.ids.some((id) => ways.includes(id))));
+        const shown = !into ? "" : closed.includes(into) ? `. The model closes it in with ${into.walls.join(", ")}${into.gaps.length ? `, but ${into.gaps.map((g) => gapText(g, areaBoth, both)).join("; ")}` : ""}` : `. The model leaves it part open: ${into.gaps.map((g) => gapText(g, areaBoth, both)).join("; ")}`;
+        for (const r of ways.length ? [] : closed) if (!r.gaps.length) find({ code: "under-stair-sealed", severity: "info", ids: [el.id, s.id, ...r.walls], at: p.at, z: p.z, message: `The space under stair ${s.id} is closed in by ${r.walls.join(", ")} with no door or access panel, and nobody has stated it. R302.7 asks for a lining once there is one.` });
+        if (ways.length) ask({ ...p, ids, text: `${p.text} has ${wayText} into it${shown}` }, "State it in spaces (under_stair): whether it is enclosed, and what lines its walls and underside. Fireblocking alone does not protect it.");
         return;
       }
-      const { requiredIn, covers } = underStairCovers(said, shape, faces, size, within);
+      // A ceiling the model hangs under the stair is one of R302.7's soffits.
+      const soffits = said.space !== "accessed" ? [] : elementsOfKind(elements, "ceiling").flatMap((c) => {
+        if (c.kind !== "ceiling") return [];
+        const cz = (levelOf(elements, c)?.elevationMm ?? 0) + Math.min(...c.outline.map((q) => ceilingHeightAtPoint(c, q))) - shape.baseMm;
+        if (cz <= 300) return [];
+        const limits = within ? areaConvexPieces(within, []) ?? [] : null;
+        const over = footprintsOver(shape, cz, size).flatMap((r) => (limits ? limits.map((l) => clipTo(r, l)) : [r])).filter((r) => r.length > 2);
+        const areaMm2 = (areaConvexPieces(c.outline, []) ?? []).reduce((t, piece) => t + over.reduce((u, r) => u + convexIntersectionArea(piece, r), 0), 0);
+        return areaMm2 > 1000 ? [{ id: c.id, areaMm2 }] : [];
+      });
+      for (const c of soffits) deps.add(c.id);
+      const { requiredIn, covers } = underStairCovers(said, shape, faces, size, within, soffits);
       const applies = said.space === "accessed";
-      underStairs.push({ stair: s.id, applies, faces: said.space === "open" ? [] : faces, requiredIn, covers: applies ? covers : [], footprints: within ? [within] : stairFootprints(shape), z: shape.baseMm });
+      const doors = ways.flatMap((id) => { const o = elements[id]; return o?.kind === "opening" && !isPlainOpening(String(o.openingType)) ? [{ id, areaMm2: o.width * o.height }] : []; });
+      // The space spoken of: the one outlined, else the one its door opens into, else all of them.
+      const doored = regions.filter((r) => r.doors.length > 0);
+      const spoken = said.space === "open" ? [] : doored.length ? doored : regions;
+      underStairs.push({ stair: s.id, applies, regions: spoken, doors, faces: said.space === "open" ? [] : faces, requiredIn, covers: applies ? covers : [], footprints: within ? [within] : stairFootprints(shape), z: shape.baseMm });
+      if (said.space !== "open") {
+        const gaps = spoken.flatMap((r) => r.gaps);
+        const e: Place = { ...p, key: `${s.id}/enclosure`, kind: "under_stair_enclosure", ids: [s.id, ...new Set(gaps.flatMap((g) => g.ids))] };
+        if (gaps.length) ask({ ...e, text: `${p.text} is stated as enclosed (${said.source}), and the model leaves ${gaps.length} gap${gaps.length === 1 ? "" : "s"} over ${both(GAP_MM)}: ${gaps.map((g) => gapText(g, areaBoth, both)).join("; ")}` }, "Close it in the model, outline the space where its walls stand, or say as noted what closes it.");
+        else if (spoken.length) put({ ...e, text: `${p.text} is closed in by ${[...new Set(spoken.flatMap((r) => r.walls))].join(", ")}, with no gap over ${both(GAP_MM)}` }, "met");
+      }
       if (!applies) {
         if (ways.length) ask({ ...p, ids, text: `${p.text} is stated ${said.space === "open" ? "open" : "sealed, with no way in"} (${said.source}), and the model has ${wayText} into it` }, "Restate the space, or say what the opening is.");
         else put({ ...p, text: `${p.text}: ${said.space === "open" ? "not enclosed" : "enclosed with no door or access panel"} (${said.source}), so R302.7 asks for no lining` }, "met");
@@ -454,6 +523,9 @@ function readSet(elements: Elements, el: BimElement): FireBlockingRead {
       }
       if (!ways.length) find({ code: "access-lost", severity: "warning", ids: [el.id, s.id], at: p.at, z: p.z, message: `The space under stair ${s.id} is stated to have a door or panel into it, and the model shows none in a wall beside it. Model the opening, or restate the space.` });
       if (!faces.length) find({ code: "under-stair-walls", severity: "warning", ids: [el.id, s.id], at: p.at, z: p.z, message: `The space under stair ${s.id} is stated as enclosed, and no wall on its level faces it. Its walls are not measured.` });
+      if (doors.length) find({ code: "under-stair-door", severity: "info", ids: [el.id, s.id, ...doors.map((d) => d.id)], at: p.at, z: p.z, message: `${doors.map((d) => d.id).join(", ")} into the space under stair ${s.id}: R302.7 names the walls, the stair's underside and soffits, and asks nothing of the door or panel itself. ${areaBoth(doors.reduce((t, d) => t + d.areaMm2, 0))} of it is left out of the lining.` });
+      const bareWays = covers.filter((c) => c.attachment.startsWith("fastening not stated"));
+      if (bareWays.length) find({ code: "lining-fastening", severity: "info", ids: [el.id, s.id], at: p.at, z: p.z, message: `How the gypsum board under stair ${s.id} is fastened is not stated (${bareWays.map((c) => c.surface).join(", ")}). R302.7 doesn't ask; R702.3.5 has its own rule for all interior gypsum board.` });
       const bad = covers.filter((c) => c.problem !== null);
       const what = `${p.text}, enclosed with ${ways.length ? wayText : "a door or panel"} into it`;
       if (bad.length) ask({ ...p, ids, text: `${what}: ${bad.map((c) => `${c.surface}, ${c.problem ?? ""}`).join("; ")}` }, `State ${boardText(requiredIn)} on the enclosed side of each${said.amended ? ` (${said.amended.text})` : ""}, or the approved alternative as noted.`);
@@ -510,18 +582,39 @@ function readSet(elements: Elements, el: BimElement): FireBlockingRead {
         const why = `Floor framing ${fl.set.id}, ${Math.round(area)} sq ft, ${said.ceiling === "suspended" ? "ceiling suspended under it" : "open-web or perforated members"}`;
         const asked = { ...p, text: `${why}: draftstop its concealed space into at least ${Math.ceil(area / DRAFTSTOP_FT2)} about equal areas where there is usable space above and below` };
         if (ask(asked, "Say where they go, or have them laid out (block) beside its joists.", true)?.do !== "block") continue;
+        const made = said.draftstop;
+        const least = made?.material === "gypsum_board" ? 0.5 : made?.material === "wood_structural_panel" ? 0.375 : 0;
+        if (made && made.thicknessIn < least - 1e-6) { put(asked, "input"); find({ code: "input-draftstop", severity: "warning", ids: [el.id, fl.set.id], at: p.at, z: p.z, message: `${why}: its draftstops are ${both(made.thicknessIn * 25.4)} ${made.material.replace(/_/g, " ")}, under the ${both(least * 25.4)} of R302.12.1.` }); continue; }
+        if (!made) find({ code: "draftstop-material", severity: "info", ids: [el.id, fl.set.id], at: p.at, z: p.z, message: `What the draftstops in floor framing ${fl.set.id} are made of is not stated. R302.12.1: 1/2 in. gypsum board, 3/8 in. wood structural panel or another approved material, adequately supported.` });
         const laid = draftstopLayout(fl.outline, fl.holes, fl.read.members.filter((m) => m.role === "joist").map((m) => m.outline), DRAFTSTOP_FT2 * FT2);
         if ("refused" in laid) { put(asked, "input"); find({ code: "input-draftstop", severity: "warning", ids: [el.id, fl.set.id], at: p.at, z: p.z, message: `${why}: draftstops are not laid out, because ${laid.refused}. Say where they go.` }); continue; }
-        put({ ...p, text: `${why}: ${laid.stops.length} draftstop${laid.stops.length === 1 ? "" : "s"} beside its joists, areas of ${laid.areasMm2.map((v) => Math.round(v / FT2)).join(", ")} sq ft` }, "blocked");
+        put({ ...p, text: `${why}: ${laid.stops.length} draftstop${laid.stops.length === 1 ? "" : "s"} beside its joists, areas of ${laid.areasMm2.map((v) => Math.round(v / FT2)).join(", ")} sq ft${made ? `, of ${both(made.thicknessIn * 25.4)} ${made.text ?? made.material.replace(/_/g, " ")} (${made.source})` : ""}` }, "blocked");
         for (const d of laid.stops) draftstops.push({ ...d, place: p.key, under: fl.under, top: fl.top });
       }
       else ask({ ...p, text: `Floor framing ${fl.set.id} is ${Math.round(area)} sq ft` }, "Over 1,000 sq ft, draftstopping turns on its members and its ceiling: state both in floors.");
+    }
+
+    // Floors framed apart at one level, side by side: their joist spaces may be one concealed space.
+    const sizes = floors.map((fl) => ({ fl, ft2: (areaConvexPieces(fl.outline, fl.holes) ?? []).reduce((t, p) => t + ringArea(p), 0) / FT2 }));
+    const joined = new Set<(typeof floors)[number]>();
+    for (const { fl } of sizes) {
+      if (joined.has(fl)) continue;
+      const group = [fl];
+      for (const g of group) for (const o of floors) if (!group.includes(o) && Math.abs(o.top - g.top) < 150 && outlineGap(o.outline, g.outline) <= 150) group.push(o);
+      for (const g of group) joined.add(g);
+      const mine = sizes.filter((x) => group.includes(x.fl));
+      const total = mine.reduce((t, x) => t + x.ft2, 0);
+      if (group.length < 2 || total <= DRAFTSTOP_FT2 || mine.some((x) => x.ft2 > DRAFTSTOP_FT2)) continue;
+      const names = group.map((g) => g.set.id).sort();
+      ask({ key: `${names.join("+")}/draftstop`, kind: "draftstop", closure: "draftstopping", section: "R302.12", ids: names, at: fl.outline[0] ?? { x: 0, y: 0 }, z: fl.top, text: `Floor framings ${names.join(", ")} stand side by side, ${Math.round(total)} sq ft together` }, "Say what divides the joist spaces between them, or why R302.12 doesn't ask for draftstops there.");
     }
 
     for (const s of settings.spaces) if (!stated.has(s)) find({ code: "space-lost", severity: "warning", ids: [el.id], message: s.kind === "stringers" || s.kind === "under_stair" ? `${s.kind === "stringers" ? "Stringers are" : "The space under it is"} stated for stair ${s.stair}, which is not in this house.` : s.kind === "unit_separation" ? "A dwelling units' separation is stated, and the dwelling is not two-family: R302.11 item 6 doesn't apply." : `The ${s.kind === "soffit" ? s.what.replace("_", " ") : s.kind} ${s.id} is stated on ${s.level}, which is not a level in the model.` });
     for (const d of settings.decisions) if (!used.has(d.at) && !d.at.startsWith("service:")) find({ code: "decision-lost", severity: "warning", ids: [el.id], message: `The decision at ${d.at} is about a place the model no longer has. Take it out, or restate it.` });
     // One for a service is matched by the model check, which reads the services' bodies.
     for (const a of settings.assemblies) if (!assembliesUsed.has(a.id) && !a.covers.some((c) => elements[c])) find({ code: "assembly-lost", severity: "warning", ids: [el.id], message: `Listed assembly ${a.id} covers ${a.covers.slice(0, 3).join(", ")}, which is not a rated chase of this set or an element in the model. Restate it.` });
+    // A rated chase says so at its own place. This is for the ones that cover services.
+    for (const a of settings.assemblies) if (!assembliesUsed.has(a.id)) for (const why of assemblyStale(a, scope.asOf)) find({ code: "assembly-stale", severity: "warning", ids: [el.id, ...a.covers.filter((c) => elements[c])], message: `Listed assembly ${a.id} (${a.design}) is out of date: ${why}.` });
     if (!scope.amendments) find({ code: "amendments-unstated", severity: "info", ids: [el.id], message: "Local amendments to IRC R302.7, R302.11 and R302.12 are not stated: only the model code's text is applied." });
     if (!walls.length) find({ code: "no-walls", severity: "warning", ids: [el.id], message: "No wall framing is listed: stud spaces are not checked." });
     // Walls of the same storeys with no framing listed: said, not looked into.
