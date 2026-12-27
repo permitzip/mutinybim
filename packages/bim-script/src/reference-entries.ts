@@ -6886,10 +6886,10 @@ export default defineScript({
   },
   {
     name: "sightlines.section",
-    summary: "A section cut along a target's critical sightline (eye to the target's near top), looking toward the target: the ground, the eye and its height, the dashed sightline to the target's top, the line over the grazed screen's top carried past the target, a SCREENED or EXPOSED dimension between them at the target, and a note with the verdict and samples seen. Picks the largest standard scale that fits about 14 in by 5 in of paper unless scale is given. Returns the section view's id.",
+    summary: "A section cut along a target's critical sightline (eye to the target's near top), looking toward the target: the ground, the eye and its height, the dashed sightline to the target's top, the line over the grazed screen's top carried past the target, a SCREENED or EXPOSED dimension between them at the target, and a note with the verdict and samples seen. Picks the largest standard scale that fits about 14 in by 5 in of paper unless scale is given. Use `showInDisciplines` to limit the section mark to selected plan disciplines, independently of the section's own `discipline`. A parent includes its children. Omitting the list, passing [] or including 'all' leaves plan disciplines unrestricted. Returns the section view's id.",
     signature: "section(ctx: ScriptContext, spec: SightlineSectionKitSpec): string",
     example: kitExampleSource("sightline-study"),
-    searchPhrases: ["sightline section", "section along the line of sight", "parapet sightline diagram"],
+    searchPhrases: ["sightline section", "section along the line of sight", "parapet sightline diagram", "sightline section marks", "sightline plan disciplines"],
     topics: ["sightline section", "line of sight", "section", "parapet", "screen", "clearance dimension", "eye level", "screened", "exposed"],
   },
   {
