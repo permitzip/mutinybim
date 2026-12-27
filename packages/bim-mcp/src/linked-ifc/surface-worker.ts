@@ -8,14 +8,16 @@ import { Box3, Vector3 } from "three";
 import type { LinkedSurfaceElement } from "@permitzip/bim-kernel";
 import { MESH_OUTLINE_MAX_TRIANGLES, meshPlanOutline } from "@permitzip/bim-kernel/mesh-outline";
 import { OccurrenceFaces } from "./faces";
+import { z } from "zod";
 import { Elevations, type Probe } from "./elevations";
 import { readPartClasses, readSlabs, readStated, type ReadItems, type StatedFacts } from "./stated";
 
 type Indexed = Pick<LinkedSurfaceElement, "globalId" | "ifcClass" | "box" | "trianglesMm" | "footprint" | "footprintHoles" | "footprintSource"> & StatedFacts & { roof?: 1 };
 
+const probesSchema: z.ZodType<Probe[]> = z.array(z.object({ xMm: z.number(), yMm: z.number() }));
 const [input, dx, dy, dz, degrees, probes] = process.argv.slice(2);
 if (!input) throw new Error("Expected a hosted reference.");
-const samples = probes ? new Elevations(JSON.parse(await readFile(probes, "utf8")) as Probe[]) : undefined;
+const samples = probes ? new Elevations(probesSchema.parse(JSON.parse(await readFile(probes, "utf8")))) : undefined;
 const angle = Number(degrees) * Math.PI / 180;
 const c = Math.cos(angle), s = Math.sin(angle);
 const model = new SingleThreadedFragmentsModel("reference", await readFile(input));

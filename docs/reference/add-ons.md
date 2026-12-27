@@ -68,13 +68,13 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Add-on library rows | 4 |
 | Agent tools | 3 |
 | Block tables | 1 |
-| Built-in part types | 119 |
+| Built-in part types | 120 |
 | Calculation sheets | 5 |
 | Calculations | 16 |
 | Catalog record types | 2 |
 | Commands | 4 |
 | Connection quantity checks | 1 |
-| Connector end types | 19 |
+| Connector end types | 20 |
 | Design limit defaults | 9 |
 | Design limit measures | 1 |
 | Diagram graphs | 2 |
@@ -89,14 +89,14 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Linked model categories in plans | 2 |
 | Lint rules | 41 |
 | Load sections | 3 |
-| Materials | 17 |
+| Materials | 18 |
 | Measure rules | 1 |
 | Network adapters | 1 |
 | Network couplings | 1 |
 | Pack reads | 2 |
 | Parameter sets | 1 |
-| Pipe products | 15 |
-| Pipe run checks | 1 |
+| Pipe products | 16 |
+| Pipe run checks | 2 |
 | Proposers | 1 |
 | Serves relationships | 1 |
 | Service inline codes | 12 |
@@ -133,8 +133,8 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Connector faces | 1 |
 | Design limit defaults | 1 |
 | Detail assemblies | 6 |
-| Diagram graphs | 11 |
-| Diagram layouts | 11 |
+| Diagram graphs | 12 |
+| Diagram layouts | 12 |
 | Disciplines | 2 |
 | Element classes | 3 |
 | Element kinds | 9 |
@@ -207,7 +207,7 @@ Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and sta
 | IFC import rules | 3 |
 | IFC relationships | 3 |
 | Linked model categories in plans | 5 |
-| Lint rules | 25 |
+| Lint rules | 26 |
 | Material layer sets | 9 |
 | Materials | 42 |
 | Measure rules | 1 |
@@ -229,22 +229,22 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 
 | What it contributes | Items |
 | --- | --- |
-| Add-on library rows | 17 |
-| Block dependencies | 14 |
-| Bodies by class | 19 |
-| Calculation sheets | 16 |
-| Calculations | 41 |
+| Add-on library rows | 19 |
+| Block dependencies | 17 |
+| Bodies by class | 22 |
+| Calculation sheets | 19 |
+| Calculations | 43 |
 | Catalog record types | 1 |
 | Commands | 6 |
 | Derived-zone rules | 1 |
-| Element classes | 31 |
+| Element classes | 41 |
 | Element kinds | 3 |
-| Field providers | 3 |
+| Field providers | 4 |
 | Field resolvers | 4 |
 | IFC relationships | 1 |
 | Linked model categories in plans | 1 |
 | Linked model elements as reference geometry | 2 |
-| Lint rules | 43 |
+| Lint rules | 51 |
 | Materials | 8 |
 | Measure rules | 8 |
 | Network adapters | 1 |
@@ -252,7 +252,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Parameter sets | 1 |
 | Parametric detail components | 17 |
 | Part behaviours | 1 |
-| Plan graphics by class | 22 |
+| Plan graphics by class | 26 |
 | Section parameters | 1 |
 | Services | 1 |
 | Space uses | 1 |
@@ -261,7 +261,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Surface faces | 1 |
 | Symbols | 17 |
 | Tag style presets | 6 |
-| Values a guest's walk reads | 8 |
+| Values a guest's walk reads | 11 |
 | View graphics | 1 |
 | Zone purposes | 1 |
 
@@ -285,7 +285,7 @@ Storm catchments, inlets, manholes, outfalls and alignments; rational-method run
 | Field providers | 1 |
 | Form schedules | 3 |
 | Lint rules | 27 |
-| Materials | 35 |
+| Materials | 38 |
 | Measure rules | 3 |
 | Network adapters | 1 |
 | Pack reads | 16 |

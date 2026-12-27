@@ -10,6 +10,7 @@ import { SolidBatch } from "./solid-batch";
 import { MM } from "./coords";
 import type { Solid } from "./native-geometry";
 import { ensureBoxUVs } from "./procedural-textures";
+import { tuftOf } from "./tufts";
 
 interface Draw {
   readonly object: THREE.Object3D;
@@ -213,6 +214,8 @@ export class CropCaps {
       for (const { mesh, solid, piece, first } of bin.bodies) {
         const material = mesh.material;
         if (!mesh.visible || Array.isArray(material) || !material.visible || material.transparent || material.opacity < 1) continue;
+        // Leaves and blades are cut, and one sees in between them.
+        if (tuftOf(material)) continue;
         const batch = mesh instanceof SolidBatch ? mesh : null;
         if (batch?.getVisibleAt(piece) === false) continue;
         if (batch) batch.worldOf(piece, matrix);

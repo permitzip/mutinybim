@@ -52,6 +52,18 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`structural.steelMember`](#structuralsteelmember): Check one simply supported lipped C-section (stud, joist, rafter or header) to AISI S100-16 by the Effective Width Method: compression or tension, strong-axis bending, shear, their combinations, the web and the axial load at each end, a load at one place, and deflection, with or without punchouts.
 - [`structural.steelSections`](#structuralsteelsections): Try a stated list of sections on one steel member: the lightest that fits first, and why each other one doesn't.
 - [`structural.steelScrews`](#structuralsteelscrews): Check a screwed joint through two steel sheets by AISI S100-16 J4.
+- [`structural.steelFloor`](#structuralsteelfloor): Frame a floor in cold-formed steel from its outline, holes and supports. layout states the joist (1000S162-54), the rim track (1000T200-54), spacingMm, directionDeg (the way the joists run) and supports (ids of walls whose tops are at the joists' underside, and of beams either there or flush with the joists' tops), and optionally layoutFrom, continuous, header, trimmer, headerPlies and trimmerPlies (needed when the floor has a hole), openings by id (hole1), girders (a line of C-sections on posts), blockingAtSupports, blockingRowsMm, bridging (strap rows) and joists by number (double or skip).
+- [`structural.steelFloorOf`](#structuralsteelfloorof): Read a steel floor as the model is now, by its set or its floor. complete says the framing could be laid out; engineering says how far its design is settled (none, open, over, complete), and unresolved lists what is open.
+- [`structural.steelFloors`](#structuralsteelfloors): Every steel floor framing set in the model, read as structural.steelFloorOf reads one.
+- [`structural.acceptSteelFloor`](#structuralacceptsteelfloor): Record that a steel floor's sizes are accepted for its loads and geometry as they are now.
+- [`structural.saveSteelFloor`](#structuralsavesteelfloor): Save a complete steel floor as parts with stable ids: each member's web, flanges and lips.
+- [`structural.unsaveSteelFloor`](#structuralunsavesteelfloor): Delete a steel floor's saved parts and go back to framing worked out from the floor on every read.
+- [`structural.steelRoof`](#structuralsteelroof): Frame a shed, gable or hip roof in cold-formed steel from its planes. layout states the rafter (800S162-54), spacingMm and supports (ids of the walls it bears on), and optionally ridge (size, plies, postsMm, post: a ridge that carries the rafters, needed by gables), hip (size, plies: needed by hip roofs), header, trimmer, headerPlies and trimmerPlies (needed when the roof has an opening), openings by id (opening1), blockingAtSupports, bridging and rafters by number.
+- [`structural.steelRoofOf`](#structuralsteelroofof): Read a steel roof as the model is now, by its set or its roof: rafters, jacks, hips, ridge, posts, headers and trimmers with their slopes and lengths, cut list, takeoff, checks to AISI S100-16 for bending, the load along each rafter and net uplift, connection demands down and up, the load brought to each wall and post, what is unresolved, the acceptance and findings.
+- [`structural.steelRoofs`](#structuralsteelroofs): Every steel roof framing set in the model, read as structural.steelRoofOf reads one.
+- [`structural.acceptSteelRoof`](#structuralacceptsteelroof): Record that a steel roof's sizes are accepted for its loads and geometry as they are now.
+- [`structural.saveSteelRoof`](#structuralsavesteelroof): Save a complete steel roof as parts with stable ids, sloped as they were drawn.
+- [`structural.unsaveSteelRoof`](#structuralunsavesteelroof): Delete a steel roof's saved parts and go back to framing worked out from the roof on every read.
 - [`structural.steelWallOptions`](#structuralsteelwalloptions): Try other studs, tracks, headers, jacks, kings, spacings or products on a steel wall, each framed and checked in full from the wall's own openings and loads: what fits, lightest first, then why each other doesn't, with weight and the governing check. rollFormer limits it to what a machine makes, and verifiedOnly to verified products.
 - [`structural.steelStrapWall`](#structuralsteelstrapwall): Check one story of a steel stud wall braced by flat diagonal tension straps: strap yielding, the strap's ends, chord studs, hold-down, track anchorage and drift. basis seismic follows AISI S400-15 E3, with everything but the strap holding the strap's expected strength; other follows S240-15 B5.3.
 - [`structural.steelSpans`](#structuralsteelspans): Check a lipped C-section joist, girt or stud over up to six spans, with overhangs, to AISI S100-16. patternPlf is placed on every combination of spans.
@@ -64,6 +76,9 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`structural.steelProfiles`](#structuralsteelprofiles): The common cold-formed studs, tracks, channels and furring in the trade's designations, with dimensions, where each dimension comes from, gross area and inertia, and weight.
 - [`structural.steelRollFormers`](#structuralsteelrollformers): Published figures for roll formers by FRAMECAD, Howick, Scottsdale and Pinnacle, with their sources and, in read, the day a row was read from its maker's page. tooling says what one machine is set up to make out of its range, and thicknessBasis whether the thickness counts the coating.
 - [`structural.steelPunchouts`](#structuralsteelpunchouts): A common punchout pattern for a stud, for layout.punchouts: standard (1-1/2 in x 4 in at 24 in) or largest (the most AISI S240-20 lets a mill leave unreinforced).
+- [`structural.foundationDepth`](#structuralfoundationdepth): State a review of how deep footings bear below the ground, and of the anchor bolts through sill plates. frost: { depthIn, status, source }; only status confirmed is a criterion, and an informational depth (a state climate table) checks nothing. minimum: { depthIn, source }, or left out to use IRC 2021 R403.1.4 where that is the confirmed Code of Record. grade: { surfaces } names one or two ground surfaces (finished and undisturbed; the lower counts) or { elevationIn, source }. footings: [{ id, place: exterior or interior, grade?, exception?: { kind, source }, slopeAlternate? }].
+- [`structural.foundationDepthOf`](#structuralfoundationdepthof): Read a foundation depth review as the model is now: for each footing its bottom, the lowest ground beside it, its depth, and the frost and least depths as met, short, excepted, not_applicable or not_checked with the reason; its slope reading and the nearest ground from the side; for each sill plate its bolts, widest gap or why it has none, and byMasonry where they are in block; plateJoints; each bolt's place, the concrete under it, its checks (key, demand, capacity, ratio, clause) and strength; holdDowns with every link, stepped, insulation and drainage; unreviewed footings nearby; and what is missing. complete means every depth and bolt listed was checked, not that it passed; a bolt placed by spacing alone is not.
+- [`structural.foundationDepthReviews`](#structuralfoundationdepthreviews): Every foundation depth review in the model, read as structural.foundationDepthOf reads one.
 - [`structural.masonryWall`](#structuralmasonrywall): Build a straight wall in reinforced concrete masonry (CMU). layout states the unit (nominalThicknessIn, faceShellIn, webIn, source, status), bearing (bearing or non_bearing: never assumed), grout (solid or partial), and optionally vertical bars, jambCells, bondBeams, lintel, openings by id, supportId (the footing or wall under it), dowels, aboveId and anchors (a framed wall on top), lapIn, longestBarFt, densities and wastePct. vertical: "preliminary" lays No. 5 at 48 in, marked as chosen by nobody.
 - [`structural.masonryWallOf`](#structuralmasonrywallof): Read a masonry wall as the model is now. complete says it could be laid; engineering says how far its design is settled (none, open, over, complete), and unresolved lists what is open.
 - [`structural.masonryWalls`](#structuralmasonrywalls): Every masonry wall set in the model, read as structural.masonryWallOf reads one.
@@ -71,6 +86,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`structural.acceptMasonryWall`](#structuralacceptmasonrywall): Record that a masonry wall is accepted for its loads and geometry, and what is under and over it, as they are now.
 - [`structural.masonryModule`](#structuralmasonrymodule): The nearest sizes on the 8 in masonry module, at or under and at or over the one asked for: a wall's height in courses, a length face to face, or an opening between two faces.
 - [`structural.masonryCheck`](#structuralmasonrycheck): Check one part in masonry to TMS 402: wall, shearWall or lintel by strength design; wallAllowable, shearWallAllowable or lintelAllowable by allowable stress design with service loads; plainWall for unreinforced masonry by either method; anchor for a bolt in a grouted top; footingDowels to ACI 318-19; junction for two walls that share load. edition is 2013, 2016 (when left out) or 2022, and what an edition's text doesn't settle here is refused.
+- [`structural.foundationPlan`](#structuralfoundationplan): Work out a house's footings from the walls and columns you name as bearing; changes nothing.
+- [`structural.layFoundation`](#structurallayfoundation): Lay the plan structural.foundationPlan works out, as ordinary footings, stem walls and pedestals that can be edited, tagged and scheduled (mark, typeId).
 - [`structural.fireBlocking`](#structuralfireblocking): Coordinate residential fireblocking from the wall and floor framing, by IRC 2021 R302.11 and R302.12 under a confirmed IRC 2021 Code of Record.
 - [`structural.fireBlockingOf`](#structuralfireblockingof): Read a fire blocking set as the model is now: each place with its IRC item and status (met, blocked, input, noted), the blocks with stable ids, their cut list and material area, whether saved blocks are stale, and findings.
 - [`structural.fireBlockingSets`](#structuralfireblockingsets): Every fire blocking set in the model, read as structural.fireBlockingOf reads one.
@@ -85,11 +102,23 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`structural.designWallHeader`](#structuraldesignwallheader): Design one opening's header from the wall framing (struct.wood_header_design, NDS ASD).
 - [`structural.designWallStud`](#structuraldesignwallstud): Check the wall framing's common studs in axial compression (struct.wood_stud, NDS ASD 3.6 to 3.7 and 3.10): their size and length come from the framing; give the load per stud (dead_lbf, live_lbf), load_duration_factor, ke, weak_axis bracing, bending: "none", plate_values, bearing_clear_of_plate_end and the design value set with its source.
 - [`structural.checkWoodConnection`](#structuralcheckwoodconnection): Check one wood connection with struct.wood_connection (NDS Chapters 11 and 12, ASD): nail, wood_screw, lag_screw or bolt; single or double shear; face, end_grain or toe_nail.
+- [`structural.checkWoodConnectedMember`](#structuralcheckwoodconnectedmember): Check the wood member at a connection with struct.wood_connected_member (NDS 2018 or 2024 11.1.2, ASD or LRFD), beside its fasteners.
+- [`structural.checkWoodAnchorage`](#structuralcheckwoodanchorage): Check the cast-in anchors under wood framing with struct.wood_anchorage (ACI 318-19 Chapter 17): sill bolts, a hold-down's rod or a post base.
+- [`structural.connectorAnchorage`](#structuralconnectoranchorage): State the cast-in anchors under a connection of a wood connector set, or under the sill of its lateral system's shear wall segments, and check them as structural.checkWoodAnchorage does. at is { connection } or { sill: [segment ids] }; anchorage is the anchors and concrete, without aci, load_level or demands.
+- [`structural.connectionMember`](#structuralconnectionmember): State the wood member at one connection of a wood connector set and check it for its loads in one direction, as structural.checkWoodConnectedMember does.
 - [`structural.checkWoodBearing`](#structuralcheckwoodbearing): Check one wood bearing surface with struct.wood_bearing (NDS 3.10, ASD): load_lb, net_area_in2, length_along_grain_in, load_to_grain_deg (90 across the grain, 0 on a member's end), end_distance_in, and fc_perp_psi or fc_psi with load_duration_factor and size_factor, with design_value_source.
 - [`structural.checkWoodMember`](#structuralcheckwoodmember): Design one wood beam with struct.wood_member (NDS 2018 or 2024, ASD or LRFD) over any number of supports, with overhangs: line and point loads by case (D, L, Lr, S, R, W, Wu, Eh, Ev; down positive), ASCE 7-16 or 7-22 combinations, live load on alternate spans, elastic supports by stiffness_lb_in.
 - [`structural.checkWoodColumn`](#structuralcheckwoodcolumn): Design one stud, post or stud pack with struct.wood_beam_column (NDS 2018 or 2024, ASD or LRFD): axial load by case with bending from side_load and eccentricity, combined by NDS 3.9 under every ASCE 7 combination; column stability on both axes, a built-up pack's Kf from its nailing or bolting (15.3), net tension with bending, shear, bearing at each end with Cb, and bow under the side load.
 - [`structural.pathMembers`](#structuralpathmembers): The members of a gravity transfer set that structural.designPathMember can design, by key: pack:<wall>/<pack>, jack: and king:<wall>/<opening>/start or end, stud:<wall> (its most loaded common stud), post:<id> and beam:<id>.
 - [`structural.designPathMember`](#structuraldesignpathmember): Design one member of a gravity path under the load that really reaches it.
+- [`structural.woodProductRecords`](#structuralwoodproductrecords): Read wood member records from a CSV table's text, one row for each grade or product. record, family (sawn_lumber, lvl, psl, lsl, glulam, i_joist) and table are needed; the rest are the family's own design values in psi, or an I-joist's resistances, with lists written as size_factors 2x10 fb 1.1 fc 1; 2x8 fb 1.2, volume_factors 9.5: 1.03; 11.875: 1 and end_reactions 1.75: 1000; 3.5 with stiffeners: 1300. compared_on is the day the values were compared with the document.
+- [`structural.woodProductCatalog`](#structuralwoodproductcatalog): Keep the lumber, LVL, PSL, LSL, glulam and I-joist design values of one document in the model: source (maker, document, revision, and obtained: how the project came by the values and on what terms), and records by name, each with its values, table, verification, limitations and, for I-joists and composite lumber, the maker's hole table.
+- [`structural.woodProductChanges`](#structuralwoodproductchanges): Tell what a new revision would change in a wood member catalog before writing it: records added, removed and changed, each design value that goes down, and the saved designs that used them.
+- [`structural.woodProductCatalogs`](#structuralwoodproductcatalogs): Every wood member catalog in the model, with its document, its records and the saved designs that used them.
+- [`structural.findWoodProducts`](#structuralfindwoodproducts): Search the wood member catalogs: by family, words, depth, nominal lumber size, least values (atLeast: { fb_psi: 2400 }), values compared with their document, or a hole table.
+- [`structural.compareWoodProducts`](#structuralcomparewoodproducts): Put wood member records side by side.
+- [`structural.woodProductValues`](#structuralwoodproductvalues): A catalog record as design values, carrying where it came from.
+- [`structural.woodHoleRules`](#structuralwoodholerules): The maker's hole table rows for a member designed with a record's values, by its depth and span: shape and largest size, distance from a support and how it is measured, spacing, zone, source and limitations. state is stated, none, stale or unsupported, with why.
 - [`structural.proposeStudPacks`](#structuralproposestudpacks): The stud packs a gravity path needs under its concentrated loads (a girder, a girder truss, a post or a jamb above) and doesn't have: where each stands along its wall, what lands on it, its load by case and the fewest plies that pass struct.wood_beam_column, with every count tried.
 - [`structural.setStudPacks`](#structuralsetstudpacks): Put stud packs in a wall's framing, replacing those it has: each with an id, at (its centre along the wall) and plies.
 - [`structural.loadCombinations`](#structuralloadcombinations): The ASCE 7 basic combinations (2.3 LRFD or 2.4 ASD, 7-16 or 7-22 by the project's confirmed Code of Record) of the load cases given, each with its factors, clause and the wood load duration (CD) or time effect factor.
@@ -4039,7 +4068,8 @@ Topics: structural, wood, connector, hardware, joist hanger, hanger, hold-down, 
  * (2x10 joists on the long walls, a stair hole with hung headers) and, beside
  * the hole, a stair hall wall framed in one height past the floor.
  *
- * 1. Records: ASCE 7-22, SDPWS 2021 and IRC 2021, SAMPLE ones where the model
+ * 1. Records: ASCE 7-22, SDPWS 2021, IRC 2021, NDS 2018 and
+ *    ACI 318-19, SAMPLE ones where the model
  *    has none. Without them nothing below is worked out.
  * 2. Shear walls and the floor diaphragm (structural.lateralSystem with
  *    sdpws): the engineer states each assembly and its nominal unit shear
@@ -4048,8 +4078,10 @@ Topics: structural, wood, connector, hardware, joist hanger, hanger, hold-down, 
  * 3. Connectors (structural.connectors): a library of the engineer's own
  *    SAMPLE products, the places that need one (structural.connectorPoints),
  *    the products that pass (structural.connectorOptions), and an explicit
- *    choice (structural.chooseConnector). Then a heavier floor load makes the
- *    choices stale.
+ *    choice (structural.chooseConnector). The wood at the hold-downs is
+ *    checked beside the product (structural.connectionMember), and the anchors
+ *    in the footing under them (structural.connectorAnchorage). Then a heavier
+ *    floor load makes the choices stale.
  * 4. Fire blocking (structural.fireBlocking): the stair hall wall needs
  *    blocks at the ceiling and floor levels; the other walls' plates close
  *    theirs. The blocks are saved as parts.
@@ -4071,6 +4103,10 @@ const T = 2.75;
 /** Level 2 less the 3/4 in. deck and a 2x10. */
 const L1_WALL = 108 - 10;
 const SAMPLE = "SAMPLE: stated by the engineer for this example";
+const HF = {
+  family: "sawn_lumber", id: "sample-post", species: "SAMPLE species", grade: "SAMPLE grade", fb_psi: 850, fv_psi: 150, fc_psi: 1300, fc_perp_psi: 405, e_psi: 1_300_000, emin_psi: 470_000,
+  size_factors: { "2x6": { fb: 1.3, fc: 1.1 } }, source: { document: SAMPLE, edition: "sample", table: "sample" },
+} as const;
 
 export default defineScript({
   kind: "layout",
@@ -4079,7 +4115,7 @@ export default defineScript({
   notes: { publicNote: "Build a small two-level wood house and design its shear walls by SDPWS 2021, choose SAMPLE connectors for its hung headers and hold-downs, and fire block its stair hall wall by IRC 2021." },
   run(ctx) {
     // 1. Codes of Record. Only a model without one gets a SAMPLE.
-    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["sdpws", "SDPWS", "2021", "SDPWS 2021"], ["irc", "IRC", "2021", "IRC 2021"]] as const) {
+    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["sdpws", "SDPWS", "2021", "SDPWS 2021"], ["irc", "IRC", "2021", "IRC 2021"], ["nds", "NDS", "2018", "NDS 2018"], ["aci318", "ACI 318", "2019", "ACI 318-19"]] as const) {
       const has = ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`);
       if (!has) ctx.edit({
         type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
@@ -4163,20 +4199,40 @@ export default defineScript({
     structural.connectors(ctx, { id: set, scope, library, connections: [
       { id: "H1", at: { framing: floorSet, members: headers, end: "both" } },
       ...(["a", "b"] as const).flatMap((end) => { const members = tails.filter((p) => p.end === end).map((p) => p.key); return members.length ? [{ id: `H2${end}`, at: { framing: floorSet, members, end } }] : []; }),
-      { id: "HD1", at: { lateral: system, chords: lifting.map((p) => p.key) }, anchorage: { basis: "asd", up: 4500, source: "SAMPLE anchorage calculation (ACI 318 Chapter 17)" } },
+      { id: "HD1", at: { lateral: system, chords: lifting.map((p) => p.key) } },
     ] });
+    // The anchors under them. The lateral forces are ASD and ACI 318 wants strength level, so those loads are stated.
+    const concrete = { fc_psi: 3000, lambda: 1, cracked: true, thickness_in: 24, cover_in: 1.5, aggregate_in: 0.75, source: "SAMPLE: concrete notes" };
+    const rod = { type: "cast_in_headed", diameter_in: 0.625, stress_area_in2: 0.226, bearing_area_in2: 0.671, fya_psi: 36_000, futa_psi: 58_000, ductile: true, torqued: false, source: "SAMPLE rod" } as const;
+    const seismic = { sdc: "B", source: SAMPLE } as const;
+    const up = Math.max(...lifting.flatMap((p) => p.demands.map((d) => d.lb)));
+    const anchors = [
+      structural.connectorAnchorage(ctx, set, {
+        id: "AB1", at: { connection: "HD1" }, demands: [{ name: "0.9D + 1.0W", kind: "wind", tension_lb: Math.ceil(up / 0.6), source: "SAMPLE: wind uplift at strength level, stated" }],
+        anchorage: { concrete: { ...concrete, edges_in: { along: [12, 120], across: [12, 12] } }, anchors: { ...rod, embedment_in: 10, in_shear: 1 }, seismic, concentric: true },
+      }),
+      structural.connectorAnchorage(ctx, set, {
+        id: "AB2", at: { sill: lateral.segments.filter((x) => x.counted).slice(0, 1).map((x) => x.id) }, demands: [{ name: "1.0W", kind: "wind", along_lb: 3600, source: "SAMPLE: wall shear at strength level, stated" }],
+        anchorage: { concrete: { ...concrete, edges_in: { along: [12, 12], across: [12, 12] } }, anchors: { ...rod, embedment_in: 7, along: { count: 3, spacing_in: 32 }, in_shear: 3 }, seismic, concentric: true },
+      }),
+    ];
     const tried = structural.connectorsOf(ctx, set).connections.map((c) => {
       const options = structural.connectorOptions(ctx, set, c.id);
       const first = options.find((o) => o.fits);
       if (first) structural.chooseConnector(ctx, set, { connection: c.id, product: first.productId });
       return `${c.id}, ${c.places.length} places: ${options.map((o) => (o.fits ? `${o.productId} passes at ${Math.round((o.worst ?? 0) * 100) / 100}` : `${o.productId} no: ${o.why[0] ?? ""}`)).join("; ")}`;
     });
+    // The wood at the hold-down: two 2x6 with three 5/8 in. bolts. The loads and the hold-down's own capacity are the set's.
+    const post = structural.connectionMember(ctx, set, { connection: "HD1", direction: "up", member: {
+      values: HF, nominal: "2x6", plies: 2, across_grain: "none",
+      tension: { ft_psi: 680, ft_source: SAMPLE, hole_in: 0.6875, rows: [3], spacing_in_row_in: 3, end_distance_in: 7, goes_through: true, off_center: { checked_in: "SAMPLE: end post design" } },
+    } });
     const chosen = structural.connectorsOf(ctx, set);
     // What a choice was made for is remembered: a heavier floor makes it stale, and putting the load back makes it current.
     structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(100) });
     const heavier = structural.connectorsOf(ctx, set).connections.map((c) => `${c.id}: ${c.choice}, ${c.status}`);
     structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(40) });
-    ctx.report("3. Connectors", { tried, complete: chosen.complete, chosen: chosen.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), atA100PsfFloor: heavier, findings: chosen.findings.map((f) => `${f.severity}: ${f.message}`) });
+    ctx.report("3. Connectors", { tried, anchors: anchors.map((a) => a && `${a.id}: ${a.status}, ${a.governing} at ${a.worst}${a.open.length ? `; ${a.open.join(" ")}` : ""}`), holdDownPost: post && { product: post.fastenerRatio, wood: post.memberRatio, worse: post.governs, connection: chosen.connections.find((c) => c.id === "HD1")?.overall }, complete: chosen.complete, chosen: chosen.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), atA100PsfFloor: heavier, findings: chosen.findings.map((f) => `${f.severity}: ${f.message}`) });
 
     // 4. Fire blocking.
     const fire = structural.fireBlocking(ctx, {
@@ -4215,7 +4271,8 @@ Topics: structural, wood, connector, hardware, joist hanger, hanger, hold-down, 
  * (2x10 joists on the long walls, a stair hole with hung headers) and, beside
  * the hole, a stair hall wall framed in one height past the floor.
  *
- * 1. Records: ASCE 7-22, SDPWS 2021 and IRC 2021, SAMPLE ones where the model
+ * 1. Records: ASCE 7-22, SDPWS 2021, IRC 2021, NDS 2018 and
+ *    ACI 318-19, SAMPLE ones where the model
  *    has none. Without them nothing below is worked out.
  * 2. Shear walls and the floor diaphragm (structural.lateralSystem with
  *    sdpws): the engineer states each assembly and its nominal unit shear
@@ -4224,8 +4281,10 @@ Topics: structural, wood, connector, hardware, joist hanger, hanger, hold-down, 
  * 3. Connectors (structural.connectors): a library of the engineer's own
  *    SAMPLE products, the places that need one (structural.connectorPoints),
  *    the products that pass (structural.connectorOptions), and an explicit
- *    choice (structural.chooseConnector). Then a heavier floor load makes the
- *    choices stale.
+ *    choice (structural.chooseConnector). The wood at the hold-downs is
+ *    checked beside the product (structural.connectionMember), and the anchors
+ *    in the footing under them (structural.connectorAnchorage). Then a heavier
+ *    floor load makes the choices stale.
  * 4. Fire blocking (structural.fireBlocking): the stair hall wall needs
  *    blocks at the ceiling and floor levels; the other walls' plates close
  *    theirs. The blocks are saved as parts.
@@ -4247,6 +4306,10 @@ const T = 2.75;
 /** Level 2 less the 3/4 in. deck and a 2x10. */
 const L1_WALL = 108 - 10;
 const SAMPLE = "SAMPLE: stated by the engineer for this example";
+const HF = {
+  family: "sawn_lumber", id: "sample-post", species: "SAMPLE species", grade: "SAMPLE grade", fb_psi: 850, fv_psi: 150, fc_psi: 1300, fc_perp_psi: 405, e_psi: 1_300_000, emin_psi: 470_000,
+  size_factors: { "2x6": { fb: 1.3, fc: 1.1 } }, source: { document: SAMPLE, edition: "sample", table: "sample" },
+} as const;
 
 export default defineScript({
   kind: "layout",
@@ -4255,7 +4318,7 @@ export default defineScript({
   notes: { publicNote: "Build a small two-level wood house and design its shear walls by SDPWS 2021, choose SAMPLE connectors for its hung headers and hold-downs, and fire block its stair hall wall by IRC 2021." },
   run(ctx) {
     // 1. Codes of Record. Only a model without one gets a SAMPLE.
-    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["sdpws", "SDPWS", "2021", "SDPWS 2021"], ["irc", "IRC", "2021", "IRC 2021"]] as const) {
+    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["sdpws", "SDPWS", "2021", "SDPWS 2021"], ["irc", "IRC", "2021", "IRC 2021"], ["nds", "NDS", "2018", "NDS 2018"], ["aci318", "ACI 318", "2019", "ACI 318-19"]] as const) {
       const has = ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`);
       if (!has) ctx.edit({
         type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
@@ -4339,20 +4402,40 @@ export default defineScript({
     structural.connectors(ctx, { id: set, scope, library, connections: [
       { id: "H1", at: { framing: floorSet, members: headers, end: "both" } },
       ...(["a", "b"] as const).flatMap((end) => { const members = tails.filter((p) => p.end === end).map((p) => p.key); return members.length ? [{ id: `H2${end}`, at: { framing: floorSet, members, end } }] : []; }),
-      { id: "HD1", at: { lateral: system, chords: lifting.map((p) => p.key) }, anchorage: { basis: "asd", up: 4500, source: "SAMPLE anchorage calculation (ACI 318 Chapter 17)" } },
+      { id: "HD1", at: { lateral: system, chords: lifting.map((p) => p.key) } },
     ] });
+    // The anchors under them. The lateral forces are ASD and ACI 318 wants strength level, so those loads are stated.
+    const concrete = { fc_psi: 3000, lambda: 1, cracked: true, thickness_in: 24, cover_in: 1.5, aggregate_in: 0.75, source: "SAMPLE: concrete notes" };
+    const rod = { type: "cast_in_headed", diameter_in: 0.625, stress_area_in2: 0.226, bearing_area_in2: 0.671, fya_psi: 36_000, futa_psi: 58_000, ductile: true, torqued: false, source: "SAMPLE rod" } as const;
+    const seismic = { sdc: "B", source: SAMPLE } as const;
+    const up = Math.max(...lifting.flatMap((p) => p.demands.map((d) => d.lb)));
+    const anchors = [
+      structural.connectorAnchorage(ctx, set, {
+        id: "AB1", at: { connection: "HD1" }, demands: [{ name: "0.9D + 1.0W", kind: "wind", tension_lb: Math.ceil(up / 0.6), source: "SAMPLE: wind uplift at strength level, stated" }],
+        anchorage: { concrete: { ...concrete, edges_in: { along: [12, 120], across: [12, 12] } }, anchors: { ...rod, embedment_in: 10, in_shear: 1 }, seismic, concentric: true },
+      }),
+      structural.connectorAnchorage(ctx, set, {
+        id: "AB2", at: { sill: lateral.segments.filter((x) => x.counted).slice(0, 1).map((x) => x.id) }, demands: [{ name: "1.0W", kind: "wind", along_lb: 3600, source: "SAMPLE: wall shear at strength level, stated" }],
+        anchorage: { concrete: { ...concrete, edges_in: { along: [12, 12], across: [12, 12] } }, anchors: { ...rod, embedment_in: 7, along: { count: 3, spacing_in: 32 }, in_shear: 3 }, seismic, concentric: true },
+      }),
+    ];
     const tried = structural.connectorsOf(ctx, set).connections.map((c) => {
       const options = structural.connectorOptions(ctx, set, c.id);
       const first = options.find((o) => o.fits);
       if (first) structural.chooseConnector(ctx, set, { connection: c.id, product: first.productId });
       return `${c.id}, ${c.places.length} places: ${options.map((o) => (o.fits ? `${o.productId} passes at ${Math.round((o.worst ?? 0) * 100) / 100}` : `${o.productId} no: ${o.why[0] ?? ""}`)).join("; ")}`;
     });
+    // The wood at the hold-down: two 2x6 with three 5/8 in. bolts. The loads and the hold-down's own capacity are the set's.
+    const post = structural.connectionMember(ctx, set, { connection: "HD1", direction: "up", member: {
+      values: HF, nominal: "2x6", plies: 2, across_grain: "none",
+      tension: { ft_psi: 680, ft_source: SAMPLE, hole_in: 0.6875, rows: [3], spacing_in_row_in: 3, end_distance_in: 7, goes_through: true, off_center: { checked_in: "SAMPLE: end post design" } },
+    } });
     const chosen = structural.connectorsOf(ctx, set);
     // What a choice was made for is remembered: a heavier floor makes it stale, and putting the load back makes it current.
     structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(100) });
     const heavier = structural.connectorsOf(ctx, set).connections.map((c) => `${c.id}: ${c.choice}, ${c.status}`);
     structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(40) });
-    ctx.report("3. Connectors", { tried, complete: chosen.complete, chosen: chosen.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), atA100PsfFloor: heavier, findings: chosen.findings.map((f) => `${f.severity}: ${f.message}`) });
+    ctx.report("3. Connectors", { tried, anchors: anchors.map((a) => a && `${a.id}: ${a.status}, ${a.governing} at ${a.worst}${a.open.length ? `; ${a.open.join(" ")}` : ""}`), holdDownPost: post && { product: post.fastenerRatio, wood: post.memberRatio, worse: post.governs, connection: chosen.connections.find((c) => c.id === "HD1")?.overall }, complete: chosen.complete, chosen: chosen.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), atA100PsfFloor: heavier, findings: chosen.findings.map((f) => `${f.severity}: ${f.message}`) });
 
     // 4. Fire blocking.
     const fire = structural.fireBlocking(ctx, {
@@ -4391,7 +4474,8 @@ Topics: structural, wood, connector, hardware, joist hanger, hanger, hold-down, 
  * (2x10 joists on the long walls, a stair hole with hung headers) and, beside
  * the hole, a stair hall wall framed in one height past the floor.
  *
- * 1. Records: ASCE 7-22, SDPWS 2021 and IRC 2021, SAMPLE ones where the model
+ * 1. Records: ASCE 7-22, SDPWS 2021, IRC 2021, NDS 2018 and
+ *    ACI 318-19, SAMPLE ones where the model
  *    has none. Without them nothing below is worked out.
  * 2. Shear walls and the floor diaphragm (structural.lateralSystem with
  *    sdpws): the engineer states each assembly and its nominal unit shear
@@ -4400,8 +4484,10 @@ Topics: structural, wood, connector, hardware, joist hanger, hanger, hold-down, 
  * 3. Connectors (structural.connectors): a library of the engineer's own
  *    SAMPLE products, the places that need one (structural.connectorPoints),
  *    the products that pass (structural.connectorOptions), and an explicit
- *    choice (structural.chooseConnector). Then a heavier floor load makes the
- *    choices stale.
+ *    choice (structural.chooseConnector). The wood at the hold-downs is
+ *    checked beside the product (structural.connectionMember), and the anchors
+ *    in the footing under them (structural.connectorAnchorage). Then a heavier
+ *    floor load makes the choices stale.
  * 4. Fire blocking (structural.fireBlocking): the stair hall wall needs
  *    blocks at the ceiling and floor levels; the other walls' plates close
  *    theirs. The blocks are saved as parts.
@@ -4423,6 +4509,10 @@ const T = 2.75;
 /** Level 2 less the 3/4 in. deck and a 2x10. */
 const L1_WALL = 108 - 10;
 const SAMPLE = "SAMPLE: stated by the engineer for this example";
+const HF = {
+  family: "sawn_lumber", id: "sample-post", species: "SAMPLE species", grade: "SAMPLE grade", fb_psi: 850, fv_psi: 150, fc_psi: 1300, fc_perp_psi: 405, e_psi: 1_300_000, emin_psi: 470_000,
+  size_factors: { "2x6": { fb: 1.3, fc: 1.1 } }, source: { document: SAMPLE, edition: "sample", table: "sample" },
+} as const;
 
 export default defineScript({
   kind: "layout",
@@ -4431,7 +4521,7 @@ export default defineScript({
   notes: { publicNote: "Build a small two-level wood house and design its shear walls by SDPWS 2021, choose SAMPLE connectors for its hung headers and hold-downs, and fire block its stair hall wall by IRC 2021." },
   run(ctx) {
     // 1. Codes of Record. Only a model without one gets a SAMPLE.
-    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["sdpws", "SDPWS", "2021", "SDPWS 2021"], ["irc", "IRC", "2021", "IRC 2021"]] as const) {
+    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["sdpws", "SDPWS", "2021", "SDPWS 2021"], ["irc", "IRC", "2021", "IRC 2021"], ["nds", "NDS", "2018", "NDS 2018"], ["aci318", "ACI 318", "2019", "ACI 318-19"]] as const) {
       const has = ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`);
       if (!has) ctx.edit({
         type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
@@ -4515,20 +4605,40 @@ export default defineScript({
     structural.connectors(ctx, { id: set, scope, library, connections: [
       { id: "H1", at: { framing: floorSet, members: headers, end: "both" } },
       ...(["a", "b"] as const).flatMap((end) => { const members = tails.filter((p) => p.end === end).map((p) => p.key); return members.length ? [{ id: `H2${end}`, at: { framing: floorSet, members, end } }] : []; }),
-      { id: "HD1", at: { lateral: system, chords: lifting.map((p) => p.key) }, anchorage: { basis: "asd", up: 4500, source: "SAMPLE anchorage calculation (ACI 318 Chapter 17)" } },
+      { id: "HD1", at: { lateral: system, chords: lifting.map((p) => p.key) } },
     ] });
+    // The anchors under them. The lateral forces are ASD and ACI 318 wants strength level, so those loads are stated.
+    const concrete = { fc_psi: 3000, lambda: 1, cracked: true, thickness_in: 24, cover_in: 1.5, aggregate_in: 0.75, source: "SAMPLE: concrete notes" };
+    const rod = { type: "cast_in_headed", diameter_in: 0.625, stress_area_in2: 0.226, bearing_area_in2: 0.671, fya_psi: 36_000, futa_psi: 58_000, ductile: true, torqued: false, source: "SAMPLE rod" } as const;
+    const seismic = { sdc: "B", source: SAMPLE } as const;
+    const up = Math.max(...lifting.flatMap((p) => p.demands.map((d) => d.lb)));
+    const anchors = [
+      structural.connectorAnchorage(ctx, set, {
+        id: "AB1", at: { connection: "HD1" }, demands: [{ name: "0.9D + 1.0W", kind: "wind", tension_lb: Math.ceil(up / 0.6), source: "SAMPLE: wind uplift at strength level, stated" }],
+        anchorage: { concrete: { ...concrete, edges_in: { along: [12, 120], across: [12, 12] } }, anchors: { ...rod, embedment_in: 10, in_shear: 1 }, seismic, concentric: true },
+      }),
+      structural.connectorAnchorage(ctx, set, {
+        id: "AB2", at: { sill: lateral.segments.filter((x) => x.counted).slice(0, 1).map((x) => x.id) }, demands: [{ name: "1.0W", kind: "wind", along_lb: 3600, source: "SAMPLE: wall shear at strength level, stated" }],
+        anchorage: { concrete: { ...concrete, edges_in: { along: [12, 12], across: [12, 12] } }, anchors: { ...rod, embedment_in: 7, along: { count: 3, spacing_in: 32 }, in_shear: 3 }, seismic, concentric: true },
+      }),
+    ];
     const tried = structural.connectorsOf(ctx, set).connections.map((c) => {
       const options = structural.connectorOptions(ctx, set, c.id);
       const first = options.find((o) => o.fits);
       if (first) structural.chooseConnector(ctx, set, { connection: c.id, product: first.productId });
       return `${c.id}, ${c.places.length} places: ${options.map((o) => (o.fits ? `${o.productId} passes at ${Math.round((o.worst ?? 0) * 100) / 100}` : `${o.productId} no: ${o.why[0] ?? ""}`)).join("; ")}`;
     });
+    // The wood at the hold-down: two 2x6 with three 5/8 in. bolts. The loads and the hold-down's own capacity are the set's.
+    const post = structural.connectionMember(ctx, set, { connection: "HD1", direction: "up", member: {
+      values: HF, nominal: "2x6", plies: 2, across_grain: "none",
+      tension: { ft_psi: 680, ft_source: SAMPLE, hole_in: 0.6875, rows: [3], spacing_in_row_in: 3, end_distance_in: 7, goes_through: true, off_center: { checked_in: "SAMPLE: end post design" } },
+    } });
     const chosen = structural.connectorsOf(ctx, set);
     // What a choice was made for is remembered: a heavier floor makes it stale, and putting the load back makes it current.
     structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(100) });
     const heavier = structural.connectorsOf(ctx, set).connections.map((c) => `${c.id}: ${c.choice}, ${c.status}`);
     structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(40) });
-    ctx.report("3. Connectors", { tried, complete: chosen.complete, chosen: chosen.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), atA100PsfFloor: heavier, findings: chosen.findings.map((f) => `${f.severity}: ${f.message}`) });
+    ctx.report("3. Connectors", { tried, anchors: anchors.map((a) => a && `${a.id}: ${a.status}, ${a.governing} at ${a.worst}${a.open.length ? `; ${a.open.join(" ")}` : ""}`), holdDownPost: post && { product: post.fastenerRatio, wood: post.memberRatio, worse: post.governs, connection: chosen.connections.find((c) => c.id === "HD1")?.overall }, complete: chosen.complete, chosen: chosen.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), atA100PsfFloor: heavier, findings: chosen.findings.map((f) => `${f.severity}: ${f.message}`) });
 
     // 4. Fire blocking.
     const fire = structural.fireBlocking(ctx, {
@@ -4567,7 +4677,8 @@ Topics: structural, wood, connector, hardware, joist hanger, hanger, hold-down, 
  * (2x10 joists on the long walls, a stair hole with hung headers) and, beside
  * the hole, a stair hall wall framed in one height past the floor.
  *
- * 1. Records: ASCE 7-22, SDPWS 2021 and IRC 2021, SAMPLE ones where the model
+ * 1. Records: ASCE 7-22, SDPWS 2021, IRC 2021, NDS 2018 and
+ *    ACI 318-19, SAMPLE ones where the model
  *    has none. Without them nothing below is worked out.
  * 2. Shear walls and the floor diaphragm (structural.lateralSystem with
  *    sdpws): the engineer states each assembly and its nominal unit shear
@@ -4576,8 +4687,10 @@ Topics: structural, wood, connector, hardware, joist hanger, hanger, hold-down, 
  * 3. Connectors (structural.connectors): a library of the engineer's own
  *    SAMPLE products, the places that need one (structural.connectorPoints),
  *    the products that pass (structural.connectorOptions), and an explicit
- *    choice (structural.chooseConnector). Then a heavier floor load makes the
- *    choices stale.
+ *    choice (structural.chooseConnector). The wood at the hold-downs is
+ *    checked beside the product (structural.connectionMember), and the anchors
+ *    in the footing under them (structural.connectorAnchorage). Then a heavier
+ *    floor load makes the choices stale.
  * 4. Fire blocking (structural.fireBlocking): the stair hall wall needs
  *    blocks at the ceiling and floor levels; the other walls' plates close
  *    theirs. The blocks are saved as parts.
@@ -4599,6 +4712,10 @@ const T = 2.75;
 /** Level 2 less the 3/4 in. deck and a 2x10. */
 const L1_WALL = 108 - 10;
 const SAMPLE = "SAMPLE: stated by the engineer for this example";
+const HF = {
+  family: "sawn_lumber", id: "sample-post", species: "SAMPLE species", grade: "SAMPLE grade", fb_psi: 850, fv_psi: 150, fc_psi: 1300, fc_perp_psi: 405, e_psi: 1_300_000, emin_psi: 470_000,
+  size_factors: { "2x6": { fb: 1.3, fc: 1.1 } }, source: { document: SAMPLE, edition: "sample", table: "sample" },
+} as const;
 
 export default defineScript({
   kind: "layout",
@@ -4607,7 +4724,7 @@ export default defineScript({
   notes: { publicNote: "Build a small two-level wood house and design its shear walls by SDPWS 2021, choose SAMPLE connectors for its hung headers and hold-downs, and fire block its stair hall wall by IRC 2021." },
   run(ctx) {
     // 1. Codes of Record. Only a model without one gets a SAMPLE.
-    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["sdpws", "SDPWS", "2021", "SDPWS 2021"], ["irc", "IRC", "2021", "IRC 2021"]] as const) {
+    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["sdpws", "SDPWS", "2021", "SDPWS 2021"], ["irc", "IRC", "2021", "IRC 2021"], ["nds", "NDS", "2018", "NDS 2018"], ["aci318", "ACI 318", "2019", "ACI 318-19"]] as const) {
       const has = ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`);
       if (!has) ctx.edit({
         type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
@@ -4691,20 +4808,40 @@ export default defineScript({
     structural.connectors(ctx, { id: set, scope, library, connections: [
       { id: "H1", at: { framing: floorSet, members: headers, end: "both" } },
       ...(["a", "b"] as const).flatMap((end) => { const members = tails.filter((p) => p.end === end).map((p) => p.key); return members.length ? [{ id: `H2${end}`, at: { framing: floorSet, members, end } }] : []; }),
-      { id: "HD1", at: { lateral: system, chords: lifting.map((p) => p.key) }, anchorage: { basis: "asd", up: 4500, source: "SAMPLE anchorage calculation (ACI 318 Chapter 17)" } },
+      { id: "HD1", at: { lateral: system, chords: lifting.map((p) => p.key) } },
     ] });
+    // The anchors under them. The lateral forces are ASD and ACI 318 wants strength level, so those loads are stated.
+    const concrete = { fc_psi: 3000, lambda: 1, cracked: true, thickness_in: 24, cover_in: 1.5, aggregate_in: 0.75, source: "SAMPLE: concrete notes" };
+    const rod = { type: "cast_in_headed", diameter_in: 0.625, stress_area_in2: 0.226, bearing_area_in2: 0.671, fya_psi: 36_000, futa_psi: 58_000, ductile: true, torqued: false, source: "SAMPLE rod" } as const;
+    const seismic = { sdc: "B", source: SAMPLE } as const;
+    const up = Math.max(...lifting.flatMap((p) => p.demands.map((d) => d.lb)));
+    const anchors = [
+      structural.connectorAnchorage(ctx, set, {
+        id: "AB1", at: { connection: "HD1" }, demands: [{ name: "0.9D + 1.0W", kind: "wind", tension_lb: Math.ceil(up / 0.6), source: "SAMPLE: wind uplift at strength level, stated" }],
+        anchorage: { concrete: { ...concrete, edges_in: { along: [12, 120], across: [12, 12] } }, anchors: { ...rod, embedment_in: 10, in_shear: 1 }, seismic, concentric: true },
+      }),
+      structural.connectorAnchorage(ctx, set, {
+        id: "AB2", at: { sill: lateral.segments.filter((x) => x.counted).slice(0, 1).map((x) => x.id) }, demands: [{ name: "1.0W", kind: "wind", along_lb: 3600, source: "SAMPLE: wall shear at strength level, stated" }],
+        anchorage: { concrete: { ...concrete, edges_in: { along: [12, 12], across: [12, 12] } }, anchors: { ...rod, embedment_in: 7, along: { count: 3, spacing_in: 32 }, in_shear: 3 }, seismic, concentric: true },
+      }),
+    ];
     const tried = structural.connectorsOf(ctx, set).connections.map((c) => {
       const options = structural.connectorOptions(ctx, set, c.id);
       const first = options.find((o) => o.fits);
       if (first) structural.chooseConnector(ctx, set, { connection: c.id, product: first.productId });
       return `${c.id}, ${c.places.length} places: ${options.map((o) => (o.fits ? `${o.productId} passes at ${Math.round((o.worst ?? 0) * 100) / 100}` : `${o.productId} no: ${o.why[0] ?? ""}`)).join("; ")}`;
     });
+    // The wood at the hold-down: two 2x6 with three 5/8 in. bolts. The loads and the hold-down's own capacity are the set's.
+    const post = structural.connectionMember(ctx, set, { connection: "HD1", direction: "up", member: {
+      values: HF, nominal: "2x6", plies: 2, across_grain: "none",
+      tension: { ft_psi: 680, ft_source: SAMPLE, hole_in: 0.6875, rows: [3], spacing_in_row_in: 3, end_distance_in: 7, goes_through: true, off_center: { checked_in: "SAMPLE: end post design" } },
+    } });
     const chosen = structural.connectorsOf(ctx, set);
     // What a choice was made for is remembered: a heavier floor makes it stale, and putting the load back makes it current.
     structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(100) });
     const heavier = structural.connectorsOf(ctx, set).connections.map((c) => `${c.id}: ${c.choice}, ${c.status}`);
     structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(40) });
-    ctx.report("3. Connectors", { tried, complete: chosen.complete, chosen: chosen.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), atA100PsfFloor: heavier, findings: chosen.findings.map((f) => `${f.severity}: ${f.message}`) });
+    ctx.report("3. Connectors", { tried, anchors: anchors.map((a) => a && `${a.id}: ${a.status}, ${a.governing} at ${a.worst}${a.open.length ? `; ${a.open.join(" ")}` : ""}`), holdDownPost: post && { product: post.fastenerRatio, wood: post.memberRatio, worse: post.governs, connection: chosen.connections.find((c) => c.id === "HD1")?.overall }, complete: chosen.complete, chosen: chosen.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), atA100PsfFloor: heavier, findings: chosen.findings.map((f) => `${f.severity}: ${f.message}`) });
 
     // 4. Fire blocking.
     const fire = structural.fireBlocking(ctx, {
@@ -4743,7 +4880,8 @@ Topics: structural, wood, connector, hardware, joist hanger, hanger, hold-down, 
  * (2x10 joists on the long walls, a stair hole with hung headers) and, beside
  * the hole, a stair hall wall framed in one height past the floor.
  *
- * 1. Records: ASCE 7-22, SDPWS 2021 and IRC 2021, SAMPLE ones where the model
+ * 1. Records: ASCE 7-22, SDPWS 2021, IRC 2021, NDS 2018 and
+ *    ACI 318-19, SAMPLE ones where the model
  *    has none. Without them nothing below is worked out.
  * 2. Shear walls and the floor diaphragm (structural.lateralSystem with
  *    sdpws): the engineer states each assembly and its nominal unit shear
@@ -4752,8 +4890,10 @@ Topics: structural, wood, connector, hardware, joist hanger, hanger, hold-down, 
  * 3. Connectors (structural.connectors): a library of the engineer's own
  *    SAMPLE products, the places that need one (structural.connectorPoints),
  *    the products that pass (structural.connectorOptions), and an explicit
- *    choice (structural.chooseConnector). Then a heavier floor load makes the
- *    choices stale.
+ *    choice (structural.chooseConnector). The wood at the hold-downs is
+ *    checked beside the product (structural.connectionMember), and the anchors
+ *    in the footing under them (structural.connectorAnchorage). Then a heavier
+ *    floor load makes the choices stale.
  * 4. Fire blocking (structural.fireBlocking): the stair hall wall needs
  *    blocks at the ceiling and floor levels; the other walls' plates close
  *    theirs. The blocks are saved as parts.
@@ -4775,6 +4915,10 @@ const T = 2.75;
 /** Level 2 less the 3/4 in. deck and a 2x10. */
 const L1_WALL = 108 - 10;
 const SAMPLE = "SAMPLE: stated by the engineer for this example";
+const HF = {
+  family: "sawn_lumber", id: "sample-post", species: "SAMPLE species", grade: "SAMPLE grade", fb_psi: 850, fv_psi: 150, fc_psi: 1300, fc_perp_psi: 405, e_psi: 1_300_000, emin_psi: 470_000,
+  size_factors: { "2x6": { fb: 1.3, fc: 1.1 } }, source: { document: SAMPLE, edition: "sample", table: "sample" },
+} as const;
 
 export default defineScript({
   kind: "layout",
@@ -4783,7 +4927,7 @@ export default defineScript({
   notes: { publicNote: "Build a small two-level wood house and design its shear walls by SDPWS 2021, choose SAMPLE connectors for its hung headers and hold-downs, and fire block its stair hall wall by IRC 2021." },
   run(ctx) {
     // 1. Codes of Record. Only a model without one gets a SAMPLE.
-    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["sdpws", "SDPWS", "2021", "SDPWS 2021"], ["irc", "IRC", "2021", "IRC 2021"]] as const) {
+    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["sdpws", "SDPWS", "2021", "SDPWS 2021"], ["irc", "IRC", "2021", "IRC 2021"], ["nds", "NDS", "2018", "NDS 2018"], ["aci318", "ACI 318", "2019", "ACI 318-19"]] as const) {
       const has = ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`);
       if (!has) ctx.edit({
         type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
@@ -4867,20 +5011,40 @@ export default defineScript({
     structural.connectors(ctx, { id: set, scope, library, connections: [
       { id: "H1", at: { framing: floorSet, members: headers, end: "both" } },
       ...(["a", "b"] as const).flatMap((end) => { const members = tails.filter((p) => p.end === end).map((p) => p.key); return members.length ? [{ id: `H2${end}`, at: { framing: floorSet, members, end } }] : []; }),
-      { id: "HD1", at: { lateral: system, chords: lifting.map((p) => p.key) }, anchorage: { basis: "asd", up: 4500, source: "SAMPLE anchorage calculation (ACI 318 Chapter 17)" } },
+      { id: "HD1", at: { lateral: system, chords: lifting.map((p) => p.key) } },
     ] });
+    // The anchors under them. The lateral forces are ASD and ACI 318 wants strength level, so those loads are stated.
+    const concrete = { fc_psi: 3000, lambda: 1, cracked: true, thickness_in: 24, cover_in: 1.5, aggregate_in: 0.75, source: "SAMPLE: concrete notes" };
+    const rod = { type: "cast_in_headed", diameter_in: 0.625, stress_area_in2: 0.226, bearing_area_in2: 0.671, fya_psi: 36_000, futa_psi: 58_000, ductile: true, torqued: false, source: "SAMPLE rod" } as const;
+    const seismic = { sdc: "B", source: SAMPLE } as const;
+    const up = Math.max(...lifting.flatMap((p) => p.demands.map((d) => d.lb)));
+    const anchors = [
+      structural.connectorAnchorage(ctx, set, {
+        id: "AB1", at: { connection: "HD1" }, demands: [{ name: "0.9D + 1.0W", kind: "wind", tension_lb: Math.ceil(up / 0.6), source: "SAMPLE: wind uplift at strength level, stated" }],
+        anchorage: { concrete: { ...concrete, edges_in: { along: [12, 120], across: [12, 12] } }, anchors: { ...rod, embedment_in: 10, in_shear: 1 }, seismic, concentric: true },
+      }),
+      structural.connectorAnchorage(ctx, set, {
+        id: "AB2", at: { sill: lateral.segments.filter((x) => x.counted).slice(0, 1).map((x) => x.id) }, demands: [{ name: "1.0W", kind: "wind", along_lb: 3600, source: "SAMPLE: wall shear at strength level, stated" }],
+        anchorage: { concrete: { ...concrete, edges_in: { along: [12, 12], across: [12, 12] } }, anchors: { ...rod, embedment_in: 7, along: { count: 3, spacing_in: 32 }, in_shear: 3 }, seismic, concentric: true },
+      }),
+    ];
     const tried = structural.connectorsOf(ctx, set).connections.map((c) => {
       const options = structural.connectorOptions(ctx, set, c.id);
       const first = options.find((o) => o.fits);
       if (first) structural.chooseConnector(ctx, set, { connection: c.id, product: first.productId });
       return `${c.id}, ${c.places.length} places: ${options.map((o) => (o.fits ? `${o.productId} passes at ${Math.round((o.worst ?? 0) * 100) / 100}` : `${o.productId} no: ${o.why[0] ?? ""}`)).join("; ")}`;
     });
+    // The wood at the hold-down: two 2x6 with three 5/8 in. bolts. The loads and the hold-down's own capacity are the set's.
+    const post = structural.connectionMember(ctx, set, { connection: "HD1", direction: "up", member: {
+      values: HF, nominal: "2x6", plies: 2, across_grain: "none",
+      tension: { ft_psi: 680, ft_source: SAMPLE, hole_in: 0.6875, rows: [3], spacing_in_row_in: 3, end_distance_in: 7, goes_through: true, off_center: { checked_in: "SAMPLE: end post design" } },
+    } });
     const chosen = structural.connectorsOf(ctx, set);
     // What a choice was made for is remembered: a heavier floor makes it stale, and putting the load back makes it current.
     structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(100) });
     const heavier = structural.connectorsOf(ctx, set).connections.map((c) => `${c.id}: ${c.choice}, ${c.status}`);
     structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(40) });
-    ctx.report("3. Connectors", { tried, complete: chosen.complete, chosen: chosen.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), atA100PsfFloor: heavier, findings: chosen.findings.map((f) => `${f.severity}: ${f.message}`) });
+    ctx.report("3. Connectors", { tried, anchors: anchors.map((a) => a && `${a.id}: ${a.status}, ${a.governing} at ${a.worst}${a.open.length ? `; ${a.open.join(" ")}` : ""}`), holdDownPost: post && { product: post.fastenerRatio, wood: post.memberRatio, worse: post.governs, connection: chosen.connections.find((c) => c.id === "HD1")?.overall }, complete: chosen.complete, chosen: chosen.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), atA100PsfFloor: heavier, findings: chosen.findings.map((f) => `${f.severity}: ${f.message}`) });
 
     // 4. Fire blocking.
     const fire = structural.fireBlocking(ctx, {
@@ -4919,7 +5083,8 @@ Topics: structural, wood, connector, hardware, joist hanger, hanger, hold-down, 
  * (2x10 joists on the long walls, a stair hole with hung headers) and, beside
  * the hole, a stair hall wall framed in one height past the floor.
  *
- * 1. Records: ASCE 7-22, SDPWS 2021 and IRC 2021, SAMPLE ones where the model
+ * 1. Records: ASCE 7-22, SDPWS 2021, IRC 2021, NDS 2018 and
+ *    ACI 318-19, SAMPLE ones where the model
  *    has none. Without them nothing below is worked out.
  * 2. Shear walls and the floor diaphragm (structural.lateralSystem with
  *    sdpws): the engineer states each assembly and its nominal unit shear
@@ -4928,8 +5093,10 @@ Topics: structural, wood, connector, hardware, joist hanger, hanger, hold-down, 
  * 3. Connectors (structural.connectors): a library of the engineer's own
  *    SAMPLE products, the places that need one (structural.connectorPoints),
  *    the products that pass (structural.connectorOptions), and an explicit
- *    choice (structural.chooseConnector). Then a heavier floor load makes the
- *    choices stale.
+ *    choice (structural.chooseConnector). The wood at the hold-downs is
+ *    checked beside the product (structural.connectionMember), and the anchors
+ *    in the footing under them (structural.connectorAnchorage). Then a heavier
+ *    floor load makes the choices stale.
  * 4. Fire blocking (structural.fireBlocking): the stair hall wall needs
  *    blocks at the ceiling and floor levels; the other walls' plates close
  *    theirs. The blocks are saved as parts.
@@ -4951,6 +5118,10 @@ const T = 2.75;
 /** Level 2 less the 3/4 in. deck and a 2x10. */
 const L1_WALL = 108 - 10;
 const SAMPLE = "SAMPLE: stated by the engineer for this example";
+const HF = {
+  family: "sawn_lumber", id: "sample-post", species: "SAMPLE species", grade: "SAMPLE grade", fb_psi: 850, fv_psi: 150, fc_psi: 1300, fc_perp_psi: 405, e_psi: 1_300_000, emin_psi: 470_000,
+  size_factors: { "2x6": { fb: 1.3, fc: 1.1 } }, source: { document: SAMPLE, edition: "sample", table: "sample" },
+} as const;
 
 export default defineScript({
   kind: "layout",
@@ -4959,7 +5130,7 @@ export default defineScript({
   notes: { publicNote: "Build a small two-level wood house and design its shear walls by SDPWS 2021, choose SAMPLE connectors for its hung headers and hold-downs, and fire block its stair hall wall by IRC 2021." },
   run(ctx) {
     // 1. Codes of Record. Only a model without one gets a SAMPLE.
-    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["sdpws", "SDPWS", "2021", "SDPWS 2021"], ["irc", "IRC", "2021", "IRC 2021"]] as const) {
+    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["sdpws", "SDPWS", "2021", "SDPWS 2021"], ["irc", "IRC", "2021", "IRC 2021"], ["nds", "NDS", "2018", "NDS 2018"], ["aci318", "ACI 318", "2019", "ACI 318-19"]] as const) {
       const has = ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`);
       if (!has) ctx.edit({
         type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
@@ -5043,20 +5214,40 @@ export default defineScript({
     structural.connectors(ctx, { id: set, scope, library, connections: [
       { id: "H1", at: { framing: floorSet, members: headers, end: "both" } },
       ...(["a", "b"] as const).flatMap((end) => { const members = tails.filter((p) => p.end === end).map((p) => p.key); return members.length ? [{ id: `H2${end}`, at: { framing: floorSet, members, end } }] : []; }),
-      { id: "HD1", at: { lateral: system, chords: lifting.map((p) => p.key) }, anchorage: { basis: "asd", up: 4500, source: "SAMPLE anchorage calculation (ACI 318 Chapter 17)" } },
+      { id: "HD1", at: { lateral: system, chords: lifting.map((p) => p.key) } },
     ] });
+    // The anchors under them. The lateral forces are ASD and ACI 318 wants strength level, so those loads are stated.
+    const concrete = { fc_psi: 3000, lambda: 1, cracked: true, thickness_in: 24, cover_in: 1.5, aggregate_in: 0.75, source: "SAMPLE: concrete notes" };
+    const rod = { type: "cast_in_headed", diameter_in: 0.625, stress_area_in2: 0.226, bearing_area_in2: 0.671, fya_psi: 36_000, futa_psi: 58_000, ductile: true, torqued: false, source: "SAMPLE rod" } as const;
+    const seismic = { sdc: "B", source: SAMPLE } as const;
+    const up = Math.max(...lifting.flatMap((p) => p.demands.map((d) => d.lb)));
+    const anchors = [
+      structural.connectorAnchorage(ctx, set, {
+        id: "AB1", at: { connection: "HD1" }, demands: [{ name: "0.9D + 1.0W", kind: "wind", tension_lb: Math.ceil(up / 0.6), source: "SAMPLE: wind uplift at strength level, stated" }],
+        anchorage: { concrete: { ...concrete, edges_in: { along: [12, 120], across: [12, 12] } }, anchors: { ...rod, embedment_in: 10, in_shear: 1 }, seismic, concentric: true },
+      }),
+      structural.connectorAnchorage(ctx, set, {
+        id: "AB2", at: { sill: lateral.segments.filter((x) => x.counted).slice(0, 1).map((x) => x.id) }, demands: [{ name: "1.0W", kind: "wind", along_lb: 3600, source: "SAMPLE: wall shear at strength level, stated" }],
+        anchorage: { concrete: { ...concrete, edges_in: { along: [12, 12], across: [12, 12] } }, anchors: { ...rod, embedment_in: 7, along: { count: 3, spacing_in: 32 }, in_shear: 3 }, seismic, concentric: true },
+      }),
+    ];
     const tried = structural.connectorsOf(ctx, set).connections.map((c) => {
       const options = structural.connectorOptions(ctx, set, c.id);
       const first = options.find((o) => o.fits);
       if (first) structural.chooseConnector(ctx, set, { connection: c.id, product: first.productId });
       return `${c.id}, ${c.places.length} places: ${options.map((o) => (o.fits ? `${o.productId} passes at ${Math.round((o.worst ?? 0) * 100) / 100}` : `${o.productId} no: ${o.why[0] ?? ""}`)).join("; ")}`;
     });
+    // The wood at the hold-down: two 2x6 with three 5/8 in. bolts. The loads and the hold-down's own capacity are the set's.
+    const post = structural.connectionMember(ctx, set, { connection: "HD1", direction: "up", member: {
+      values: HF, nominal: "2x6", plies: 2, across_grain: "none",
+      tension: { ft_psi: 680, ft_source: SAMPLE, hole_in: 0.6875, rows: [3], spacing_in_row_in: 3, end_distance_in: 7, goes_through: true, off_center: { checked_in: "SAMPLE: end post design" } },
+    } });
     const chosen = structural.connectorsOf(ctx, set);
     // What a choice was made for is remembered: a heavier floor makes it stale, and putting the load back makes it current.
     structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(100) });
     const heavier = structural.connectorsOf(ctx, set).connections.map((c) => `${c.id}: ${c.choice}, ${c.status}`);
     structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(40) });
-    ctx.report("3. Connectors", { tried, complete: chosen.complete, chosen: chosen.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), atA100PsfFloor: heavier, findings: chosen.findings.map((f) => `${f.severity}: ${f.message}`) });
+    ctx.report("3. Connectors", { tried, anchors: anchors.map((a) => a && `${a.id}: ${a.status}, ${a.governing} at ${a.worst}${a.open.length ? `; ${a.open.join(" ")}` : ""}`), holdDownPost: post && { product: post.fastenerRatio, wood: post.memberRatio, worse: post.governs, connection: chosen.connections.find((c) => c.id === "HD1")?.overall }, complete: chosen.complete, chosen: chosen.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), atA100PsfFloor: heavier, findings: chosen.findings.map((f) => `${f.severity}: ${f.message}`) });
 
     // 4. Fire blocking.
     const fire = structural.fireBlocking(ctx, {
@@ -6215,6 +6406,1896 @@ export default defineScript({
     structural.steelWall(ctx, spec(south, 18, true));
     ctx.report("5. Acceptance", { openBefore: open, accepted, higherWind, putBack: structural.steelWallOf(ctx, framing).choice });
     ctx.label(`Steel framing: ${read.members.length} pieces in the south wall, ${read.design.filter((d) => d.status === "ok").length} of ${read.design.length} member checks pass. SAMPLE values, not for construction.`);
+  },
+});
+```
+
+</details>
+
+## structural.steelFloor
+
+Frame a floor in cold-formed steel from its outline, holes and supports. layout states the joist (1000S162-54), the rim track (1000T200-54), spacingMm, directionDeg (the way the joists run) and supports (ids of walls whose tops are at the joists' underside, and of beams either there or flush with the joists' tops), and optionally layoutFrom, continuous, header, trimmer, headerPlies and trimmerPlies (needed when the floor has a hole), openings by id (hole1), girders (a line of C-sections on posts), blockingAtSupports, blockingRowsMm, bridging (strap rows) and joists by number (double or skip). Outlines need edges square or parallel to the joists: rectangles, L-shapes and turned plans. design states the method, material, steady and pattern psf, bracing and connections (each joint's available strength), each with its source; placed puts loads on part of the floor (an area in psf, even or falling along a line; a line in plf; a point in lb) and cases repeats the checks under other loads, keeping the worst. separately names where the rest is worked out. Without design nothing is checked. products and rollFormer are as on steelWall. A floor framed in wood is refused. Calling it again rewrites that floor's set. Read wall, beam, slab, component and determination.
+
+```ts
+steelFloor(ctx: ScriptContext, spec: SteelFloorSpec): string
+```
+
+Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, steel joist, metal joist, floor framing, joist, rim track, girder, header, trimmer, tail joist, blocking, bridging, stair opening, cut list, takeoff, commercial, residential
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Two floors framed in cold-formed steel from their outlines, holes, walls and
+ * beams, checked from stated loads, then changed.
+ *
+ * 1. Records: AISI S100-16 and S240-15, SAMPLE ones where the model has none.
+ *    Without them the floors are framed and nothing is checked.
+ * 2. A 28 ft x 16 ft floor (structural.steelFloor): joists at 16 in over a
+ *    girder on posts, rim and band track, a stair hole with its headers,
+ *    trimmers and tails, blocking over the walls and strap bridging.
+ * 3. An L-shaped floor turned 30 degrees, its joists hung on a flush steel beam
+ *    that runs past the inside corner.
+ * 4. What is open before the connections are stated, and an acceptance
+ *    (structural.acceptSteelFloor) that a heavier load makes stale.
+ * 5. A wood set on the same floor is refused, and a listed wall that carries
+ *    nothing leaves the framing incomplete.
+ * 6. The first floor saved as parts (structural.saveSteelFloor), and read back.
+ *
+ * Every load, strength and product is a SAMPLE number.
+ *
+ * Run it: `npm run example -- steel-floor-framing`.
+ */
+import { building, defineScript, structural, units, type ScriptContext, type SteelDeckInfo, type SteelFloorSpec } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const IN = 25.4;
+// Away from anything else, so it also runs on a model that already has a building (the Showcase).
+const X0 = 1500 * 12;
+const Y0 = -600 * 12;
+const SAMPLE = "SAMPLE: stated by the engineer for this example";
+/** Joist underside: a floor at 10 ft, less a 3/4 in deck and a 10 in joist. */
+const UNDER = 120 - 10.75;
+
+type Design = NonNullable<SteelFloorSpec["design"]>;
+const design = (livePsf: number, more: Partial<Design> = {}): Design => ({
+  method: "ASD", combination: "SAMPLE: D + L", loadSource: SAMPLE, fyKsi: 50, fuKsi: 65, materialSource: "SAMPLE: ASTM A1003 ST50H",
+  // The steady load is on every span. The other may sit on any of them, so the worst arrangement is found.
+  steadyPsf: 12, patternPsf: livePsf, service: { steadyPsf: 0, patternPsf: livePsf, spanOver: 360, source: "SAMPLE: live load, L/360" },
+  bracing: { topIn: "held", bottomIn: 84, source: "SAMPLE: deck screwed to the top flanges, strap below at the middle of each span" },
+  carrierBracing: { topIn: 16, bottomIn: 16, source: "SAMPLE: a joist and a clip to the bottom flange at 16 in" },
+  ...more,
+});
+const strength = (availableLb: number, upliftLb: number) => ({ availableLb, upliftLb, source: "SAMPLE: connection calculation, by the project" });
+const settled: Partial<Design> = {
+  connections: { joist_beam: strength(1800, 600), tail_header: strength(1500, 500), header_trimmer: strength(2500, 800), girder_seat: strength(9000, 3000), post_ends: strength(12_000, 3000) },
+  separately: Object.fromEntries((["edges", "supports", "diaphragm", "built_up", "other_loads", "vibration"] as const).map((k) => [k, `SAMPLE: calculation ${k}`])),
+};
+
+function records(ctx: ScriptContext): void {
+  for (const [key, instrument, edition, name] of [["aisi_s100", "AISI S100", "2016", "AISI S100-16"], ["aisi_s240", "AISI S240", "2015", "AISI S240-15"]] as const) {
+    const has = ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`);
+    if (!has) ctx.edit({
+      type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
+      inputs: [{ key: "instrument", value: instrument }, { key: "edition", value: edition }, { key: "source_reference", value: "SAMPLE record for this example; replace with the project's adoption record" }],
+      reasoning: "SAMPLE record so the example runs on a model with none. Not an adoption finding.", decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition, confidence: "low",
+    });
+  }
+}
+const story = (r: SteelDeckInfo) => ({
+  framed: r.complete, engineering: r.engineering, members: r.members.length,
+  cutList: r.cutList.map((c) => `${c.count} x ${c.designation} ${c.role} at ${Math.round((c.lengthMm / IN) * 16) / 16} in`),
+  takeoff: r.takeoff.map((t) => `${t.designation}: ${t.pieces} pieces, ${Math.round(t.lengthMm / 304.8)} ft, ${t.weightLb === null ? "-" : Math.round(t.weightLb)} lb`),
+  checks: r.design.map((d) => `${d.target}: ${d.status}${d.worst === null ? "" : ` at ${d.worst.toFixed(2)}`}, ${d.why}`),
+  toSupports: r.supportLoads.map((s) => `${s.id}: ${Math.round(s.mostLb)} lb at most at one place`),
+  open: r.unresolved, findings: r.findings.map((f) => `${f.severity}: ${f.message}`),
+});
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "slab", "beam", "column", "component", "part", "determination"] },
+  parameters: {},
+  notes: { publicNote: "Frame a rectangular floor on a girder and an L-shaped floor on a flush beam in cold-formed steel, check them to AISI S100-16 from stated SAMPLE loads, and save the first as parts." },
+  run(ctx) {
+    records(ctx);
+    const l1 = building.level(ctx, { name: "Steel Floor Level 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "Steel Floor Level 2", elevation: ft(10) });
+
+    // 2. The rectangular floor. Walls carry it at both ends; G1 carries it at the middle.
+    const at = (xIn: number, yIn: number) => ({ x: inch(X0 + xIn), y: inch(Y0 + yIn) });
+    const wall = (from: readonly [number, number], to: readonly [number, number], place = at) => building.wall(ctx, { level: l1, from: place(...from), to: place(...to), thickness: inch(5.5), height: inch(UNDER) });
+    const [west, east] = [wall([2.75, 0], [2.75, 192]), wall([333.25, 0], [333.25, 192])];
+    const hole = [at(200, 64), at(200, 104), at(284, 104), at(284, 64)];
+    const deck = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [at(0, 0), at(336, 0), at(336, 192), at(0, 192)], holes: [hole] });
+    const layout: SteelFloorSpec["layout"] = {
+      joist: "1000S162-54", rim: "1000T200-54", spacingMm: 16 * IN, directionDeg: 0, supports: [west, east], headerPlies: 2, trimmerPlies: 2,
+      girders: [{ id: "G1", x: (X0 + 168) * IN, y: (Y0 + 96) * IN, size: "1000S250-97", plies: 2, postsMm: [2, 64, 128, 190].map((v) => v * IN), post: "600S200-68", postPlies: 2, postBaseMm: 0 }],
+      blockingAtSupports: true, bridging: { widthIn: 1.5, mils: 43, rowsMm: [84 * IN, 252 * IN] }, coating: "G60 (SAMPLE)",
+    };
+    const set = structural.steelFloor(ctx, { floor: deck, layout, design: design(40) });
+    ctx.report("2. Rectangular floor, before its connections are stated", story(structural.steelFloorOf(ctx, set)));
+
+    // 3. The L-shaped floor, turned 30 degrees. W10 beam B1's top is at the joists' top, so they hang on it.
+    const c = Math.cos(Math.PI / 6);
+    const s = Math.sin(Math.PI / 6);
+    const turned = (xIn: number, yIn: number) => at(620 + xIn * c - yIn * s, xIn * s + yIn * c);
+    const [lw, le] = [wall([2.75, 0], [2.75, 216], turned), wall([285.25, 0], [285.25, 120], turned)];
+    const beam = building.beam(ctx, { level: l2, from: turned(146, 0), to: turned(146, 216), section: "W10X33", baseOffset: inch(-0.75), mark: "B1" });
+    const ell = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [turned(0, 0), turned(288, 0), turned(288, 120), turned(150, 120), turned(150, 216), turned(0, 216)] });
+    const second = structural.steelFloor(ctx, { floor: ell, layout: { joist: "1000S162-54", rim: "1000T200-54", spacingMm: 16 * IN, directionDeg: 30, supports: [lw, le, beam], bridging: { widthIn: 1.5, mils: 43, rowsMm: [73 * IN, 218 * IN] } }, design: design(40, settled) });
+    ctx.report("3. L-shaped floor on a flush beam", story(structural.steelFloorOf(ctx, second)));
+
+    // 4. Connections and the rest stated, then accepted for these loads only.
+    structural.steelFloor(ctx, { floor: deck, layout, design: design(40, settled) });
+    structural.acceptSteelFloor(ctx, set);
+    const accepted = structural.steelFloorOf(ctx, set).acceptance;
+    structural.steelFloor(ctx, { floor: deck, layout, design: design(50, settled) });
+    const heavier = structural.steelFloorOf(ctx, set).acceptance;
+    structural.steelFloor(ctx, { floor: deck, layout, design: design(40, settled) });
+    ctx.report("4. Acceptance", { accepted, heavier, putBack: structural.steelFloorOf(ctx, set).acceptance, engineering: structural.steelFloorOf(ctx, set).engineering });
+
+    // 5. One floor is framed once, in one material; and nothing is guessed where a wall is missing.
+    let refused = "";
+    try { structural.frameFloor(ctx, { floor: deck, joistSize: "2x10", rimSize: "2x10", spacing: inch(16), direction: 0, supports: [west, east] }); } catch (e) { refused = String(e).replace(/^\w*Error: /, ""); }
+    structural.steelFloor(ctx, { floor: deck, layout: { ...layout, supports: [west] }, design: design(40, settled) });
+    const missing = structural.steelFloorOf(ctx, set);
+    structural.steelFloor(ctx, { floor: deck, layout, design: design(40, settled) });
+    ctx.report("5. Refused, and reported", { woodOnTheSameFloor: refused, eastWallLeftOut: { framed: missing.complete, why: missing.findings.find((f) => f.severity === "error")?.message } });
+
+    // 6. Saved as parts: each web, flange and lip where the framing was drawn.
+    const parts = structural.saveSteelFloor(ctx, set).parts.length;
+    const read = structural.steelFloorOf(ctx, set);
+    ctx.report("6. Saved", { parts, saved: read.saved, stale: read.stale });
+    ctx.label(`Steel floors: ${read.members.length} pieces in the first, engineering ${read.engineering}. SAMPLE values, not for construction.`);
+  },
+});
+```
+
+</details>
+
+## structural.steelFloorOf
+
+Read a steel floor as the model is now, by its set or its floor. complete says the framing could be laid out; engineering says how far its design is settled (none, open, over, complete), and unresolved lists what is open. Also: members with stable ids, their sections, heights and what each bears on or hangs from, cut list, takeoff with weight, checks of joists, tails, headers, trimmers, girders and posts to AISI S100-16 under a confirmed Code of Record, each connection's demand against its stated strength, the load brought to each wall, beam and post foot, the acceptance, whether saved parts are stale, and findings (a missing support, a wall at the wrong height, a hole it can't frame).
+
+```ts
+steelFloorOf(ctx: ScriptContext, idOrFloor: string): SteelDeckInfo
+```
+
+Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, steel joist, metal joist, floor framing, joist, rim track, girder, header, trimmer, tail joist, blocking, bridging, stair opening, cut list, takeoff, commercial, residential
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Two floors framed in cold-formed steel from their outlines, holes, walls and
+ * beams, checked from stated loads, then changed.
+ *
+ * 1. Records: AISI S100-16 and S240-15, SAMPLE ones where the model has none.
+ *    Without them the floors are framed and nothing is checked.
+ * 2. A 28 ft x 16 ft floor (structural.steelFloor): joists at 16 in over a
+ *    girder on posts, rim and band track, a stair hole with its headers,
+ *    trimmers and tails, blocking over the walls and strap bridging.
+ * 3. An L-shaped floor turned 30 degrees, its joists hung on a flush steel beam
+ *    that runs past the inside corner.
+ * 4. What is open before the connections are stated, and an acceptance
+ *    (structural.acceptSteelFloor) that a heavier load makes stale.
+ * 5. A wood set on the same floor is refused, and a listed wall that carries
+ *    nothing leaves the framing incomplete.
+ * 6. The first floor saved as parts (structural.saveSteelFloor), and read back.
+ *
+ * Every load, strength and product is a SAMPLE number.
+ *
+ * Run it: `npm run example -- steel-floor-framing`.
+ */
+import { building, defineScript, structural, units, type ScriptContext, type SteelDeckInfo, type SteelFloorSpec } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const IN = 25.4;
+// Away from anything else, so it also runs on a model that already has a building (the Showcase).
+const X0 = 1500 * 12;
+const Y0 = -600 * 12;
+const SAMPLE = "SAMPLE: stated by the engineer for this example";
+/** Joist underside: a floor at 10 ft, less a 3/4 in deck and a 10 in joist. */
+const UNDER = 120 - 10.75;
+
+type Design = NonNullable<SteelFloorSpec["design"]>;
+const design = (livePsf: number, more: Partial<Design> = {}): Design => ({
+  method: "ASD", combination: "SAMPLE: D + L", loadSource: SAMPLE, fyKsi: 50, fuKsi: 65, materialSource: "SAMPLE: ASTM A1003 ST50H",
+  // The steady load is on every span. The other may sit on any of them, so the worst arrangement is found.
+  steadyPsf: 12, patternPsf: livePsf, service: { steadyPsf: 0, patternPsf: livePsf, spanOver: 360, source: "SAMPLE: live load, L/360" },
+  bracing: { topIn: "held", bottomIn: 84, source: "SAMPLE: deck screwed to the top flanges, strap below at the middle of each span" },
+  carrierBracing: { topIn: 16, bottomIn: 16, source: "SAMPLE: a joist and a clip to the bottom flange at 16 in" },
+  ...more,
+});
+const strength = (availableLb: number, upliftLb: number) => ({ availableLb, upliftLb, source: "SAMPLE: connection calculation, by the project" });
+const settled: Partial<Design> = {
+  connections: { joist_beam: strength(1800, 600), tail_header: strength(1500, 500), header_trimmer: strength(2500, 800), girder_seat: strength(9000, 3000), post_ends: strength(12_000, 3000) },
+  separately: Object.fromEntries((["edges", "supports", "diaphragm", "built_up", "other_loads", "vibration"] as const).map((k) => [k, `SAMPLE: calculation ${k}`])),
+};
+
+function records(ctx: ScriptContext): void {
+  for (const [key, instrument, edition, name] of [["aisi_s100", "AISI S100", "2016", "AISI S100-16"], ["aisi_s240", "AISI S240", "2015", "AISI S240-15"]] as const) {
+    const has = ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`);
+    if (!has) ctx.edit({
+      type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
+      inputs: [{ key: "instrument", value: instrument }, { key: "edition", value: edition }, { key: "source_reference", value: "SAMPLE record for this example; replace with the project's adoption record" }],
+      reasoning: "SAMPLE record so the example runs on a model with none. Not an adoption finding.", decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition, confidence: "low",
+    });
+  }
+}
+const story = (r: SteelDeckInfo) => ({
+  framed: r.complete, engineering: r.engineering, members: r.members.length,
+  cutList: r.cutList.map((c) => `${c.count} x ${c.designation} ${c.role} at ${Math.round((c.lengthMm / IN) * 16) / 16} in`),
+  takeoff: r.takeoff.map((t) => `${t.designation}: ${t.pieces} pieces, ${Math.round(t.lengthMm / 304.8)} ft, ${t.weightLb === null ? "-" : Math.round(t.weightLb)} lb`),
+  checks: r.design.map((d) => `${d.target}: ${d.status}${d.worst === null ? "" : ` at ${d.worst.toFixed(2)}`}, ${d.why}`),
+  toSupports: r.supportLoads.map((s) => `${s.id}: ${Math.round(s.mostLb)} lb at most at one place`),
+  open: r.unresolved, findings: r.findings.map((f) => `${f.severity}: ${f.message}`),
+});
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "slab", "beam", "column", "component", "part", "determination"] },
+  parameters: {},
+  notes: { publicNote: "Frame a rectangular floor on a girder and an L-shaped floor on a flush beam in cold-formed steel, check them to AISI S100-16 from stated SAMPLE loads, and save the first as parts." },
+  run(ctx) {
+    records(ctx);
+    const l1 = building.level(ctx, { name: "Steel Floor Level 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "Steel Floor Level 2", elevation: ft(10) });
+
+    // 2. The rectangular floor. Walls carry it at both ends; G1 carries it at the middle.
+    const at = (xIn: number, yIn: number) => ({ x: inch(X0 + xIn), y: inch(Y0 + yIn) });
+    const wall = (from: readonly [number, number], to: readonly [number, number], place = at) => building.wall(ctx, { level: l1, from: place(...from), to: place(...to), thickness: inch(5.5), height: inch(UNDER) });
+    const [west, east] = [wall([2.75, 0], [2.75, 192]), wall([333.25, 0], [333.25, 192])];
+    const hole = [at(200, 64), at(200, 104), at(284, 104), at(284, 64)];
+    const deck = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [at(0, 0), at(336, 0), at(336, 192), at(0, 192)], holes: [hole] });
+    const layout: SteelFloorSpec["layout"] = {
+      joist: "1000S162-54", rim: "1000T200-54", spacingMm: 16 * IN, directionDeg: 0, supports: [west, east], headerPlies: 2, trimmerPlies: 2,
+      girders: [{ id: "G1", x: (X0 + 168) * IN, y: (Y0 + 96) * IN, size: "1000S250-97", plies: 2, postsMm: [2, 64, 128, 190].map((v) => v * IN), post: "600S200-68", postPlies: 2, postBaseMm: 0 }],
+      blockingAtSupports: true, bridging: { widthIn: 1.5, mils: 43, rowsMm: [84 * IN, 252 * IN] }, coating: "G60 (SAMPLE)",
+    };
+    const set = structural.steelFloor(ctx, { floor: deck, layout, design: design(40) });
+    ctx.report("2. Rectangular floor, before its connections are stated", story(structural.steelFloorOf(ctx, set)));
+
+    // 3. The L-shaped floor, turned 30 degrees. W10 beam B1's top is at the joists' top, so they hang on it.
+    const c = Math.cos(Math.PI / 6);
+    const s = Math.sin(Math.PI / 6);
+    const turned = (xIn: number, yIn: number) => at(620 + xIn * c - yIn * s, xIn * s + yIn * c);
+    const [lw, le] = [wall([2.75, 0], [2.75, 216], turned), wall([285.25, 0], [285.25, 120], turned)];
+    const beam = building.beam(ctx, { level: l2, from: turned(146, 0), to: turned(146, 216), section: "W10X33", baseOffset: inch(-0.75), mark: "B1" });
+    const ell = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [turned(0, 0), turned(288, 0), turned(288, 120), turned(150, 120), turned(150, 216), turned(0, 216)] });
+    const second = structural.steelFloor(ctx, { floor: ell, layout: { joist: "1000S162-54", rim: "1000T200-54", spacingMm: 16 * IN, directionDeg: 30, supports: [lw, le, beam], bridging: { widthIn: 1.5, mils: 43, rowsMm: [73 * IN, 218 * IN] } }, design: design(40, settled) });
+    ctx.report("3. L-shaped floor on a flush beam", story(structural.steelFloorOf(ctx, second)));
+
+    // 4. Connections and the rest stated, then accepted for these loads only.
+    structural.steelFloor(ctx, { floor: deck, layout, design: design(40, settled) });
+    structural.acceptSteelFloor(ctx, set);
+    const accepted = structural.steelFloorOf(ctx, set).acceptance;
+    structural.steelFloor(ctx, { floor: deck, layout, design: design(50, settled) });
+    const heavier = structural.steelFloorOf(ctx, set).acceptance;
+    structural.steelFloor(ctx, { floor: deck, layout, design: design(40, settled) });
+    ctx.report("4. Acceptance", { accepted, heavier, putBack: structural.steelFloorOf(ctx, set).acceptance, engineering: structural.steelFloorOf(ctx, set).engineering });
+
+    // 5. One floor is framed once, in one material; and nothing is guessed where a wall is missing.
+    let refused = "";
+    try { structural.frameFloor(ctx, { floor: deck, joistSize: "2x10", rimSize: "2x10", spacing: inch(16), direction: 0, supports: [west, east] }); } catch (e) { refused = String(e).replace(/^\w*Error: /, ""); }
+    structural.steelFloor(ctx, { floor: deck, layout: { ...layout, supports: [west] }, design: design(40, settled) });
+    const missing = structural.steelFloorOf(ctx, set);
+    structural.steelFloor(ctx, { floor: deck, layout, design: design(40, settled) });
+    ctx.report("5. Refused, and reported", { woodOnTheSameFloor: refused, eastWallLeftOut: { framed: missing.complete, why: missing.findings.find((f) => f.severity === "error")?.message } });
+
+    // 6. Saved as parts: each web, flange and lip where the framing was drawn.
+    const parts = structural.saveSteelFloor(ctx, set).parts.length;
+    const read = structural.steelFloorOf(ctx, set);
+    ctx.report("6. Saved", { parts, saved: read.saved, stale: read.stale });
+    ctx.label(`Steel floors: ${read.members.length} pieces in the first, engineering ${read.engineering}. SAMPLE values, not for construction.`);
+  },
+});
+```
+
+</details>
+
+## structural.steelFloors
+
+Every steel floor framing set in the model, read as structural.steelFloorOf reads one.
+
+```ts
+steelFloors(ctx: ScriptContext): SteelDeckInfo[]
+```
+
+Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, steel joist, metal joist, floor framing, joist, rim track, girder, header, trimmer, tail joist, blocking, bridging, stair opening, cut list, takeoff, commercial, residential
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Two floors framed in cold-formed steel from their outlines, holes, walls and
+ * beams, checked from stated loads, then changed.
+ *
+ * 1. Records: AISI S100-16 and S240-15, SAMPLE ones where the model has none.
+ *    Without them the floors are framed and nothing is checked.
+ * 2. A 28 ft x 16 ft floor (structural.steelFloor): joists at 16 in over a
+ *    girder on posts, rim and band track, a stair hole with its headers,
+ *    trimmers and tails, blocking over the walls and strap bridging.
+ * 3. An L-shaped floor turned 30 degrees, its joists hung on a flush steel beam
+ *    that runs past the inside corner.
+ * 4. What is open before the connections are stated, and an acceptance
+ *    (structural.acceptSteelFloor) that a heavier load makes stale.
+ * 5. A wood set on the same floor is refused, and a listed wall that carries
+ *    nothing leaves the framing incomplete.
+ * 6. The first floor saved as parts (structural.saveSteelFloor), and read back.
+ *
+ * Every load, strength and product is a SAMPLE number.
+ *
+ * Run it: `npm run example -- steel-floor-framing`.
+ */
+import { building, defineScript, structural, units, type ScriptContext, type SteelDeckInfo, type SteelFloorSpec } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const IN = 25.4;
+// Away from anything else, so it also runs on a model that already has a building (the Showcase).
+const X0 = 1500 * 12;
+const Y0 = -600 * 12;
+const SAMPLE = "SAMPLE: stated by the engineer for this example";
+/** Joist underside: a floor at 10 ft, less a 3/4 in deck and a 10 in joist. */
+const UNDER = 120 - 10.75;
+
+type Design = NonNullable<SteelFloorSpec["design"]>;
+const design = (livePsf: number, more: Partial<Design> = {}): Design => ({
+  method: "ASD", combination: "SAMPLE: D + L", loadSource: SAMPLE, fyKsi: 50, fuKsi: 65, materialSource: "SAMPLE: ASTM A1003 ST50H",
+  // The steady load is on every span. The other may sit on any of them, so the worst arrangement is found.
+  steadyPsf: 12, patternPsf: livePsf, service: { steadyPsf: 0, patternPsf: livePsf, spanOver: 360, source: "SAMPLE: live load, L/360" },
+  bracing: { topIn: "held", bottomIn: 84, source: "SAMPLE: deck screwed to the top flanges, strap below at the middle of each span" },
+  carrierBracing: { topIn: 16, bottomIn: 16, source: "SAMPLE: a joist and a clip to the bottom flange at 16 in" },
+  ...more,
+});
+const strength = (availableLb: number, upliftLb: number) => ({ availableLb, upliftLb, source: "SAMPLE: connection calculation, by the project" });
+const settled: Partial<Design> = {
+  connections: { joist_beam: strength(1800, 600), tail_header: strength(1500, 500), header_trimmer: strength(2500, 800), girder_seat: strength(9000, 3000), post_ends: strength(12_000, 3000) },
+  separately: Object.fromEntries((["edges", "supports", "diaphragm", "built_up", "other_loads", "vibration"] as const).map((k) => [k, `SAMPLE: calculation ${k}`])),
+};
+
+function records(ctx: ScriptContext): void {
+  for (const [key, instrument, edition, name] of [["aisi_s100", "AISI S100", "2016", "AISI S100-16"], ["aisi_s240", "AISI S240", "2015", "AISI S240-15"]] as const) {
+    const has = ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`);
+    if (!has) ctx.edit({
+      type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
+      inputs: [{ key: "instrument", value: instrument }, { key: "edition", value: edition }, { key: "source_reference", value: "SAMPLE record for this example; replace with the project's adoption record" }],
+      reasoning: "SAMPLE record so the example runs on a model with none. Not an adoption finding.", decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition, confidence: "low",
+    });
+  }
+}
+const story = (r: SteelDeckInfo) => ({
+  framed: r.complete, engineering: r.engineering, members: r.members.length,
+  cutList: r.cutList.map((c) => `${c.count} x ${c.designation} ${c.role} at ${Math.round((c.lengthMm / IN) * 16) / 16} in`),
+  takeoff: r.takeoff.map((t) => `${t.designation}: ${t.pieces} pieces, ${Math.round(t.lengthMm / 304.8)} ft, ${t.weightLb === null ? "-" : Math.round(t.weightLb)} lb`),
+  checks: r.design.map((d) => `${d.target}: ${d.status}${d.worst === null ? "" : ` at ${d.worst.toFixed(2)}`}, ${d.why}`),
+  toSupports: r.supportLoads.map((s) => `${s.id}: ${Math.round(s.mostLb)} lb at most at one place`),
+  open: r.unresolved, findings: r.findings.map((f) => `${f.severity}: ${f.message}`),
+});
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "slab", "beam", "column", "component", "part", "determination"] },
+  parameters: {},
+  notes: { publicNote: "Frame a rectangular floor on a girder and an L-shaped floor on a flush beam in cold-formed steel, check them to AISI S100-16 from stated SAMPLE loads, and save the first as parts." },
+  run(ctx) {
+    records(ctx);
+    const l1 = building.level(ctx, { name: "Steel Floor Level 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "Steel Floor Level 2", elevation: ft(10) });
+
+    // 2. The rectangular floor. Walls carry it at both ends; G1 carries it at the middle.
+    const at = (xIn: number, yIn: number) => ({ x: inch(X0 + xIn), y: inch(Y0 + yIn) });
+    const wall = (from: readonly [number, number], to: readonly [number, number], place = at) => building.wall(ctx, { level: l1, from: place(...from), to: place(...to), thickness: inch(5.5), height: inch(UNDER) });
+    const [west, east] = [wall([2.75, 0], [2.75, 192]), wall([333.25, 0], [333.25, 192])];
+    const hole = [at(200, 64), at(200, 104), at(284, 104), at(284, 64)];
+    const deck = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [at(0, 0), at(336, 0), at(336, 192), at(0, 192)], holes: [hole] });
+    const layout: SteelFloorSpec["layout"] = {
+      joist: "1000S162-54", rim: "1000T200-54", spacingMm: 16 * IN, directionDeg: 0, supports: [west, east], headerPlies: 2, trimmerPlies: 2,
+      girders: [{ id: "G1", x: (X0 + 168) * IN, y: (Y0 + 96) * IN, size: "1000S250-97", plies: 2, postsMm: [2, 64, 128, 190].map((v) => v * IN), post: "600S200-68", postPlies: 2, postBaseMm: 0 }],
+      blockingAtSupports: true, bridging: { widthIn: 1.5, mils: 43, rowsMm: [84 * IN, 252 * IN] }, coating: "G60 (SAMPLE)",
+    };
+    const set = structural.steelFloor(ctx, { floor: deck, layout, design: design(40) });
+    ctx.report("2. Rectangular floor, before its connections are stated", story(structural.steelFloorOf(ctx, set)));
+
+    // 3. The L-shaped floor, turned 30 degrees. W10 beam B1's top is at the joists' top, so they hang on it.
+    const c = Math.cos(Math.PI / 6);
+    const s = Math.sin(Math.PI / 6);
+    const turned = (xIn: number, yIn: number) => at(620 + xIn * c - yIn * s, xIn * s + yIn * c);
+    const [lw, le] = [wall([2.75, 0], [2.75, 216], turned), wall([285.25, 0], [285.25, 120], turned)];
+    const beam = building.beam(ctx, { level: l2, from: turned(146, 0), to: turned(146, 216), section: "W10X33", baseOffset: inch(-0.75), mark: "B1" });
+    const ell = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [turned(0, 0), turned(288, 0), turned(288, 120), turned(150, 120), turned(150, 216), turned(0, 216)] });
+    const second = structural.steelFloor(ctx, { floor: ell, layout: { joist: "1000S162-54", rim: "1000T200-54", spacingMm: 16 * IN, directionDeg: 30, supports: [lw, le, beam], bridging: { widthIn: 1.5, mils: 43, rowsMm: [73 * IN, 218 * IN] } }, design: design(40, settled) });
+    ctx.report("3. L-shaped floor on a flush beam", story(structural.steelFloorOf(ctx, second)));
+
+    // 4. Connections and the rest stated, then accepted for these loads only.
+    structural.steelFloor(ctx, { floor: deck, layout, design: design(40, settled) });
+    structural.acceptSteelFloor(ctx, set);
+    const accepted = structural.steelFloorOf(ctx, set).acceptance;
+    structural.steelFloor(ctx, { floor: deck, layout, design: design(50, settled) });
+    const heavier = structural.steelFloorOf(ctx, set).acceptance;
+    structural.steelFloor(ctx, { floor: deck, layout, design: design(40, settled) });
+    ctx.report("4. Acceptance", { accepted, heavier, putBack: structural.steelFloorOf(ctx, set).acceptance, engineering: structural.steelFloorOf(ctx, set).engineering });
+
+    // 5. One floor is framed once, in one material; and nothing is guessed where a wall is missing.
+    let refused = "";
+    try { structural.frameFloor(ctx, { floor: deck, joistSize: "2x10", rimSize: "2x10", spacing: inch(16), direction: 0, supports: [west, east] }); } catch (e) { refused = String(e).replace(/^\w*Error: /, ""); }
+    structural.steelFloor(ctx, { floor: deck, layout: { ...layout, supports: [west] }, design: design(40, settled) });
+    const missing = structural.steelFloorOf(ctx, set);
+    structural.steelFloor(ctx, { floor: deck, layout, design: design(40, settled) });
+    ctx.report("5. Refused, and reported", { woodOnTheSameFloor: refused, eastWallLeftOut: { framed: missing.complete, why: missing.findings.find((f) => f.severity === "error")?.message } });
+
+    // 6. Saved as parts: each web, flange and lip where the framing was drawn.
+    const parts = structural.saveSteelFloor(ctx, set).parts.length;
+    const read = structural.steelFloorOf(ctx, set);
+    ctx.report("6. Saved", { parts, saved: read.saved, stale: read.stale });
+    ctx.label(`Steel floors: ${read.members.length} pieces in the first, engineering ${read.engineering}. SAMPLE values, not for construction.`);
+  },
+});
+```
+
+</details>
+
+## structural.acceptSteelFloor
+
+Record that a steel floor's sizes are accepted for its loads and geometry as they are now. Refused while anything is open unless despite gives the engineer's reason. A later change to the floor, its supports, its sizes or its loads makes the acceptance stale.
+
+```ts
+acceptSteelFloor(ctx: ScriptContext, idOrFloor: string, options?: { despite?: string }): void
+```
+
+Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, steel joist, metal joist, floor framing, joist, rim track, girder, header, trimmer, tail joist, blocking, bridging, stair opening, cut list, takeoff, commercial, residential
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Two floors framed in cold-formed steel from their outlines, holes, walls and
+ * beams, checked from stated loads, then changed.
+ *
+ * 1. Records: AISI S100-16 and S240-15, SAMPLE ones where the model has none.
+ *    Without them the floors are framed and nothing is checked.
+ * 2. A 28 ft x 16 ft floor (structural.steelFloor): joists at 16 in over a
+ *    girder on posts, rim and band track, a stair hole with its headers,
+ *    trimmers and tails, blocking over the walls and strap bridging.
+ * 3. An L-shaped floor turned 30 degrees, its joists hung on a flush steel beam
+ *    that runs past the inside corner.
+ * 4. What is open before the connections are stated, and an acceptance
+ *    (structural.acceptSteelFloor) that a heavier load makes stale.
+ * 5. A wood set on the same floor is refused, and a listed wall that carries
+ *    nothing leaves the framing incomplete.
+ * 6. The first floor saved as parts (structural.saveSteelFloor), and read back.
+ *
+ * Every load, strength and product is a SAMPLE number.
+ *
+ * Run it: `npm run example -- steel-floor-framing`.
+ */
+import { building, defineScript, structural, units, type ScriptContext, type SteelDeckInfo, type SteelFloorSpec } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const IN = 25.4;
+// Away from anything else, so it also runs on a model that already has a building (the Showcase).
+const X0 = 1500 * 12;
+const Y0 = -600 * 12;
+const SAMPLE = "SAMPLE: stated by the engineer for this example";
+/** Joist underside: a floor at 10 ft, less a 3/4 in deck and a 10 in joist. */
+const UNDER = 120 - 10.75;
+
+type Design = NonNullable<SteelFloorSpec["design"]>;
+const design = (livePsf: number, more: Partial<Design> = {}): Design => ({
+  method: "ASD", combination: "SAMPLE: D + L", loadSource: SAMPLE, fyKsi: 50, fuKsi: 65, materialSource: "SAMPLE: ASTM A1003 ST50H",
+  // The steady load is on every span. The other may sit on any of them, so the worst arrangement is found.
+  steadyPsf: 12, patternPsf: livePsf, service: { steadyPsf: 0, patternPsf: livePsf, spanOver: 360, source: "SAMPLE: live load, L/360" },
+  bracing: { topIn: "held", bottomIn: 84, source: "SAMPLE: deck screwed to the top flanges, strap below at the middle of each span" },
+  carrierBracing: { topIn: 16, bottomIn: 16, source: "SAMPLE: a joist and a clip to the bottom flange at 16 in" },
+  ...more,
+});
+const strength = (availableLb: number, upliftLb: number) => ({ availableLb, upliftLb, source: "SAMPLE: connection calculation, by the project" });
+const settled: Partial<Design> = {
+  connections: { joist_beam: strength(1800, 600), tail_header: strength(1500, 500), header_trimmer: strength(2500, 800), girder_seat: strength(9000, 3000), post_ends: strength(12_000, 3000) },
+  separately: Object.fromEntries((["edges", "supports", "diaphragm", "built_up", "other_loads", "vibration"] as const).map((k) => [k, `SAMPLE: calculation ${k}`])),
+};
+
+function records(ctx: ScriptContext): void {
+  for (const [key, instrument, edition, name] of [["aisi_s100", "AISI S100", "2016", "AISI S100-16"], ["aisi_s240", "AISI S240", "2015", "AISI S240-15"]] as const) {
+    const has = ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`);
+    if (!has) ctx.edit({
+      type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
+      inputs: [{ key: "instrument", value: instrument }, { key: "edition", value: edition }, { key: "source_reference", value: "SAMPLE record for this example; replace with the project's adoption record" }],
+      reasoning: "SAMPLE record so the example runs on a model with none. Not an adoption finding.", decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition, confidence: "low",
+    });
+  }
+}
+const story = (r: SteelDeckInfo) => ({
+  framed: r.complete, engineering: r.engineering, members: r.members.length,
+  cutList: r.cutList.map((c) => `${c.count} x ${c.designation} ${c.role} at ${Math.round((c.lengthMm / IN) * 16) / 16} in`),
+  takeoff: r.takeoff.map((t) => `${t.designation}: ${t.pieces} pieces, ${Math.round(t.lengthMm / 304.8)} ft, ${t.weightLb === null ? "-" : Math.round(t.weightLb)} lb`),
+  checks: r.design.map((d) => `${d.target}: ${d.status}${d.worst === null ? "" : ` at ${d.worst.toFixed(2)}`}, ${d.why}`),
+  toSupports: r.supportLoads.map((s) => `${s.id}: ${Math.round(s.mostLb)} lb at most at one place`),
+  open: r.unresolved, findings: r.findings.map((f) => `${f.severity}: ${f.message}`),
+});
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "slab", "beam", "column", "component", "part", "determination"] },
+  parameters: {},
+  notes: { publicNote: "Frame a rectangular floor on a girder and an L-shaped floor on a flush beam in cold-formed steel, check them to AISI S100-16 from stated SAMPLE loads, and save the first as parts." },
+  run(ctx) {
+    records(ctx);
+    const l1 = building.level(ctx, { name: "Steel Floor Level 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "Steel Floor Level 2", elevation: ft(10) });
+
+    // 2. The rectangular floor. Walls carry it at both ends; G1 carries it at the middle.
+    const at = (xIn: number, yIn: number) => ({ x: inch(X0 + xIn), y: inch(Y0 + yIn) });
+    const wall = (from: readonly [number, number], to: readonly [number, number], place = at) => building.wall(ctx, { level: l1, from: place(...from), to: place(...to), thickness: inch(5.5), height: inch(UNDER) });
+    const [west, east] = [wall([2.75, 0], [2.75, 192]), wall([333.25, 0], [333.25, 192])];
+    const hole = [at(200, 64), at(200, 104), at(284, 104), at(284, 64)];
+    const deck = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [at(0, 0), at(336, 0), at(336, 192), at(0, 192)], holes: [hole] });
+    const layout: SteelFloorSpec["layout"] = {
+      joist: "1000S162-54", rim: "1000T200-54", spacingMm: 16 * IN, directionDeg: 0, supports: [west, east], headerPlies: 2, trimmerPlies: 2,
+      girders: [{ id: "G1", x: (X0 + 168) * IN, y: (Y0 + 96) * IN, size: "1000S250-97", plies: 2, postsMm: [2, 64, 128, 190].map((v) => v * IN), post: "600S200-68", postPlies: 2, postBaseMm: 0 }],
+      blockingAtSupports: true, bridging: { widthIn: 1.5, mils: 43, rowsMm: [84 * IN, 252 * IN] }, coating: "G60 (SAMPLE)",
+    };
+    const set = structural.steelFloor(ctx, { floor: deck, layout, design: design(40) });
+    ctx.report("2. Rectangular floor, before its connections are stated", story(structural.steelFloorOf(ctx, set)));
+
+    // 3. The L-shaped floor, turned 30 degrees. W10 beam B1's top is at the joists' top, so they hang on it.
+    const c = Math.cos(Math.PI / 6);
+    const s = Math.sin(Math.PI / 6);
+    const turned = (xIn: number, yIn: number) => at(620 + xIn * c - yIn * s, xIn * s + yIn * c);
+    const [lw, le] = [wall([2.75, 0], [2.75, 216], turned), wall([285.25, 0], [285.25, 120], turned)];
+    const beam = building.beam(ctx, { level: l2, from: turned(146, 0), to: turned(146, 216), section: "W10X33", baseOffset: inch(-0.75), mark: "B1" });
+    const ell = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [turned(0, 0), turned(288, 0), turned(288, 120), turned(150, 120), turned(150, 216), turned(0, 216)] });
+    const second = structural.steelFloor(ctx, { floor: ell, layout: { joist: "1000S162-54", rim: "1000T200-54", spacingMm: 16 * IN, directionDeg: 30, supports: [lw, le, beam], bridging: { widthIn: 1.5, mils: 43, rowsMm: [73 * IN, 218 * IN] } }, design: design(40, settled) });
+    ctx.report("3. L-shaped floor on a flush beam", story(structural.steelFloorOf(ctx, second)));
+
+    // 4. Connections and the rest stated, then accepted for these loads only.
+    structural.steelFloor(ctx, { floor: deck, layout, design: design(40, settled) });
+    structural.acceptSteelFloor(ctx, set);
+    const accepted = structural.steelFloorOf(ctx, set).acceptance;
+    structural.steelFloor(ctx, { floor: deck, layout, design: design(50, settled) });
+    const heavier = structural.steelFloorOf(ctx, set).acceptance;
+    structural.steelFloor(ctx, { floor: deck, layout, design: design(40, settled) });
+    ctx.report("4. Acceptance", { accepted, heavier, putBack: structural.steelFloorOf(ctx, set).acceptance, engineering: structural.steelFloorOf(ctx, set).engineering });
+
+    // 5. One floor is framed once, in one material; and nothing is guessed where a wall is missing.
+    let refused = "";
+    try { structural.frameFloor(ctx, { floor: deck, joistSize: "2x10", rimSize: "2x10", spacing: inch(16), direction: 0, supports: [west, east] }); } catch (e) { refused = String(e).replace(/^\w*Error: /, ""); }
+    structural.steelFloor(ctx, { floor: deck, layout: { ...layout, supports: [west] }, design: design(40, settled) });
+    const missing = structural.steelFloorOf(ctx, set);
+    structural.steelFloor(ctx, { floor: deck, layout, design: design(40, settled) });
+    ctx.report("5. Refused, and reported", { woodOnTheSameFloor: refused, eastWallLeftOut: { framed: missing.complete, why: missing.findings.find((f) => f.severity === "error")?.message } });
+
+    // 6. Saved as parts: each web, flange and lip where the framing was drawn.
+    const parts = structural.saveSteelFloor(ctx, set).parts.length;
+    const read = structural.steelFloorOf(ctx, set);
+    ctx.report("6. Saved", { parts, saved: read.saved, stale: read.stale });
+    ctx.label(`Steel floors: ${read.members.length} pieces in the first, engineering ${read.engineering}. SAMPLE values, not for construction.`);
+  },
+});
+```
+
+</details>
+
+## structural.saveSteelFloor
+
+Save a complete steel floor as parts with stable ids: each member's web, flanges and lips. In IFC they go out as generic framing pieces, and the set as an assembly. Saving again replaces only this set's parts. Incomplete framing is refused.
+
+```ts
+saveSteelFloor(ctx: ScriptContext, idOrFloor: string): { parts: string[]; replaced: number }
+```
+
+Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, steel joist, metal joist, floor framing, joist, rim track, girder, header, trimmer, tail joist, blocking, bridging, stair opening, cut list, takeoff, commercial, residential
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Two floors framed in cold-formed steel from their outlines, holes, walls and
+ * beams, checked from stated loads, then changed.
+ *
+ * 1. Records: AISI S100-16 and S240-15, SAMPLE ones where the model has none.
+ *    Without them the floors are framed and nothing is checked.
+ * 2. A 28 ft x 16 ft floor (structural.steelFloor): joists at 16 in over a
+ *    girder on posts, rim and band track, a stair hole with its headers,
+ *    trimmers and tails, blocking over the walls and strap bridging.
+ * 3. An L-shaped floor turned 30 degrees, its joists hung on a flush steel beam
+ *    that runs past the inside corner.
+ * 4. What is open before the connections are stated, and an acceptance
+ *    (structural.acceptSteelFloor) that a heavier load makes stale.
+ * 5. A wood set on the same floor is refused, and a listed wall that carries
+ *    nothing leaves the framing incomplete.
+ * 6. The first floor saved as parts (structural.saveSteelFloor), and read back.
+ *
+ * Every load, strength and product is a SAMPLE number.
+ *
+ * Run it: `npm run example -- steel-floor-framing`.
+ */
+import { building, defineScript, structural, units, type ScriptContext, type SteelDeckInfo, type SteelFloorSpec } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const IN = 25.4;
+// Away from anything else, so it also runs on a model that already has a building (the Showcase).
+const X0 = 1500 * 12;
+const Y0 = -600 * 12;
+const SAMPLE = "SAMPLE: stated by the engineer for this example";
+/** Joist underside: a floor at 10 ft, less a 3/4 in deck and a 10 in joist. */
+const UNDER = 120 - 10.75;
+
+type Design = NonNullable<SteelFloorSpec["design"]>;
+const design = (livePsf: number, more: Partial<Design> = {}): Design => ({
+  method: "ASD", combination: "SAMPLE: D + L", loadSource: SAMPLE, fyKsi: 50, fuKsi: 65, materialSource: "SAMPLE: ASTM A1003 ST50H",
+  // The steady load is on every span. The other may sit on any of them, so the worst arrangement is found.
+  steadyPsf: 12, patternPsf: livePsf, service: { steadyPsf: 0, patternPsf: livePsf, spanOver: 360, source: "SAMPLE: live load, L/360" },
+  bracing: { topIn: "held", bottomIn: 84, source: "SAMPLE: deck screwed to the top flanges, strap below at the middle of each span" },
+  carrierBracing: { topIn: 16, bottomIn: 16, source: "SAMPLE: a joist and a clip to the bottom flange at 16 in" },
+  ...more,
+});
+const strength = (availableLb: number, upliftLb: number) => ({ availableLb, upliftLb, source: "SAMPLE: connection calculation, by the project" });
+const settled: Partial<Design> = {
+  connections: { joist_beam: strength(1800, 600), tail_header: strength(1500, 500), header_trimmer: strength(2500, 800), girder_seat: strength(9000, 3000), post_ends: strength(12_000, 3000) },
+  separately: Object.fromEntries((["edges", "supports", "diaphragm", "built_up", "other_loads", "vibration"] as const).map((k) => [k, `SAMPLE: calculation ${k}`])),
+};
+
+function records(ctx: ScriptContext): void {
+  for (const [key, instrument, edition, name] of [["aisi_s100", "AISI S100", "2016", "AISI S100-16"], ["aisi_s240", "AISI S240", "2015", "AISI S240-15"]] as const) {
+    const has = ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`);
+    if (!has) ctx.edit({
+      type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
+      inputs: [{ key: "instrument", value: instrument }, { key: "edition", value: edition }, { key: "source_reference", value: "SAMPLE record for this example; replace with the project's adoption record" }],
+      reasoning: "SAMPLE record so the example runs on a model with none. Not an adoption finding.", decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition, confidence: "low",
+    });
+  }
+}
+const story = (r: SteelDeckInfo) => ({
+  framed: r.complete, engineering: r.engineering, members: r.members.length,
+  cutList: r.cutList.map((c) => `${c.count} x ${c.designation} ${c.role} at ${Math.round((c.lengthMm / IN) * 16) / 16} in`),
+  takeoff: r.takeoff.map((t) => `${t.designation}: ${t.pieces} pieces, ${Math.round(t.lengthMm / 304.8)} ft, ${t.weightLb === null ? "-" : Math.round(t.weightLb)} lb`),
+  checks: r.design.map((d) => `${d.target}: ${d.status}${d.worst === null ? "" : ` at ${d.worst.toFixed(2)}`}, ${d.why}`),
+  toSupports: r.supportLoads.map((s) => `${s.id}: ${Math.round(s.mostLb)} lb at most at one place`),
+  open: r.unresolved, findings: r.findings.map((f) => `${f.severity}: ${f.message}`),
+});
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "slab", "beam", "column", "component", "part", "determination"] },
+  parameters: {},
+  notes: { publicNote: "Frame a rectangular floor on a girder and an L-shaped floor on a flush beam in cold-formed steel, check them to AISI S100-16 from stated SAMPLE loads, and save the first as parts." },
+  run(ctx) {
+    records(ctx);
+    const l1 = building.level(ctx, { name: "Steel Floor Level 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "Steel Floor Level 2", elevation: ft(10) });
+
+    // 2. The rectangular floor. Walls carry it at both ends; G1 carries it at the middle.
+    const at = (xIn: number, yIn: number) => ({ x: inch(X0 + xIn), y: inch(Y0 + yIn) });
+    const wall = (from: readonly [number, number], to: readonly [number, number], place = at) => building.wall(ctx, { level: l1, from: place(...from), to: place(...to), thickness: inch(5.5), height: inch(UNDER) });
+    const [west, east] = [wall([2.75, 0], [2.75, 192]), wall([333.25, 0], [333.25, 192])];
+    const hole = [at(200, 64), at(200, 104), at(284, 104), at(284, 64)];
+    const deck = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [at(0, 0), at(336, 0), at(336, 192), at(0, 192)], holes: [hole] });
+    const layout: SteelFloorSpec["layout"] = {
+      joist: "1000S162-54", rim: "1000T200-54", spacingMm: 16 * IN, directionDeg: 0, supports: [west, east], headerPlies: 2, trimmerPlies: 2,
+      girders: [{ id: "G1", x: (X0 + 168) * IN, y: (Y0 + 96) * IN, size: "1000S250-97", plies: 2, postsMm: [2, 64, 128, 190].map((v) => v * IN), post: "600S200-68", postPlies: 2, postBaseMm: 0 }],
+      blockingAtSupports: true, bridging: { widthIn: 1.5, mils: 43, rowsMm: [84 * IN, 252 * IN] }, coating: "G60 (SAMPLE)",
+    };
+    const set = structural.steelFloor(ctx, { floor: deck, layout, design: design(40) });
+    ctx.report("2. Rectangular floor, before its connections are stated", story(structural.steelFloorOf(ctx, set)));
+
+    // 3. The L-shaped floor, turned 30 degrees. W10 beam B1's top is at the joists' top, so they hang on it.
+    const c = Math.cos(Math.PI / 6);
+    const s = Math.sin(Math.PI / 6);
+    const turned = (xIn: number, yIn: number) => at(620 + xIn * c - yIn * s, xIn * s + yIn * c);
+    const [lw, le] = [wall([2.75, 0], [2.75, 216], turned), wall([285.25, 0], [285.25, 120], turned)];
+    const beam = building.beam(ctx, { level: l2, from: turned(146, 0), to: turned(146, 216), section: "W10X33", baseOffset: inch(-0.75), mark: "B1" });
+    const ell = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [turned(0, 0), turned(288, 0), turned(288, 120), turned(150, 120), turned(150, 216), turned(0, 216)] });
+    const second = structural.steelFloor(ctx, { floor: ell, layout: { joist: "1000S162-54", rim: "1000T200-54", spacingMm: 16 * IN, directionDeg: 30, supports: [lw, le, beam], bridging: { widthIn: 1.5, mils: 43, rowsMm: [73 * IN, 218 * IN] } }, design: design(40, settled) });
+    ctx.report("3. L-shaped floor on a flush beam", story(structural.steelFloorOf(ctx, second)));
+
+    // 4. Connections and the rest stated, then accepted for these loads only.
+    structural.steelFloor(ctx, { floor: deck, layout, design: design(40, settled) });
+    structural.acceptSteelFloor(ctx, set);
+    const accepted = structural.steelFloorOf(ctx, set).acceptance;
+    structural.steelFloor(ctx, { floor: deck, layout, design: design(50, settled) });
+    const heavier = structural.steelFloorOf(ctx, set).acceptance;
+    structural.steelFloor(ctx, { floor: deck, layout, design: design(40, settled) });
+    ctx.report("4. Acceptance", { accepted, heavier, putBack: structural.steelFloorOf(ctx, set).acceptance, engineering: structural.steelFloorOf(ctx, set).engineering });
+
+    // 5. One floor is framed once, in one material; and nothing is guessed where a wall is missing.
+    let refused = "";
+    try { structural.frameFloor(ctx, { floor: deck, joistSize: "2x10", rimSize: "2x10", spacing: inch(16), direction: 0, supports: [west, east] }); } catch (e) { refused = String(e).replace(/^\w*Error: /, ""); }
+    structural.steelFloor(ctx, { floor: deck, layout: { ...layout, supports: [west] }, design: design(40, settled) });
+    const missing = structural.steelFloorOf(ctx, set);
+    structural.steelFloor(ctx, { floor: deck, layout, design: design(40, settled) });
+    ctx.report("5. Refused, and reported", { woodOnTheSameFloor: refused, eastWallLeftOut: { framed: missing.complete, why: missing.findings.find((f) => f.severity === "error")?.message } });
+
+    // 6. Saved as parts: each web, flange and lip where the framing was drawn.
+    const parts = structural.saveSteelFloor(ctx, set).parts.length;
+    const read = structural.steelFloorOf(ctx, set);
+    ctx.report("6. Saved", { parts, saved: read.saved, stale: read.stale });
+    ctx.label(`Steel floors: ${read.members.length} pieces in the first, engineering ${read.engineering}. SAMPLE values, not for construction.`);
+  },
+});
+```
+
+</details>
+
+## structural.unsaveSteelFloor
+
+Delete a steel floor's saved parts and go back to framing worked out from the floor on every read.
+
+```ts
+unsaveSteelFloor(ctx: ScriptContext, idOrFloor: string): { deleted: number }
+```
+
+Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, steel joist, metal joist, floor framing, joist, rim track, girder, header, trimmer, tail joist, blocking, bridging, stair opening, cut list, takeoff, commercial, residential
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Two floors framed in cold-formed steel from their outlines, holes, walls and
+ * beams, checked from stated loads, then changed.
+ *
+ * 1. Records: AISI S100-16 and S240-15, SAMPLE ones where the model has none.
+ *    Without them the floors are framed and nothing is checked.
+ * 2. A 28 ft x 16 ft floor (structural.steelFloor): joists at 16 in over a
+ *    girder on posts, rim and band track, a stair hole with its headers,
+ *    trimmers and tails, blocking over the walls and strap bridging.
+ * 3. An L-shaped floor turned 30 degrees, its joists hung on a flush steel beam
+ *    that runs past the inside corner.
+ * 4. What is open before the connections are stated, and an acceptance
+ *    (structural.acceptSteelFloor) that a heavier load makes stale.
+ * 5. A wood set on the same floor is refused, and a listed wall that carries
+ *    nothing leaves the framing incomplete.
+ * 6. The first floor saved as parts (structural.saveSteelFloor), and read back.
+ *
+ * Every load, strength and product is a SAMPLE number.
+ *
+ * Run it: `npm run example -- steel-floor-framing`.
+ */
+import { building, defineScript, structural, units, type ScriptContext, type SteelDeckInfo, type SteelFloorSpec } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const IN = 25.4;
+// Away from anything else, so it also runs on a model that already has a building (the Showcase).
+const X0 = 1500 * 12;
+const Y0 = -600 * 12;
+const SAMPLE = "SAMPLE: stated by the engineer for this example";
+/** Joist underside: a floor at 10 ft, less a 3/4 in deck and a 10 in joist. */
+const UNDER = 120 - 10.75;
+
+type Design = NonNullable<SteelFloorSpec["design"]>;
+const design = (livePsf: number, more: Partial<Design> = {}): Design => ({
+  method: "ASD", combination: "SAMPLE: D + L", loadSource: SAMPLE, fyKsi: 50, fuKsi: 65, materialSource: "SAMPLE: ASTM A1003 ST50H",
+  // The steady load is on every span. The other may sit on any of them, so the worst arrangement is found.
+  steadyPsf: 12, patternPsf: livePsf, service: { steadyPsf: 0, patternPsf: livePsf, spanOver: 360, source: "SAMPLE: live load, L/360" },
+  bracing: { topIn: "held", bottomIn: 84, source: "SAMPLE: deck screwed to the top flanges, strap below at the middle of each span" },
+  carrierBracing: { topIn: 16, bottomIn: 16, source: "SAMPLE: a joist and a clip to the bottom flange at 16 in" },
+  ...more,
+});
+const strength = (availableLb: number, upliftLb: number) => ({ availableLb, upliftLb, source: "SAMPLE: connection calculation, by the project" });
+const settled: Partial<Design> = {
+  connections: { joist_beam: strength(1800, 600), tail_header: strength(1500, 500), header_trimmer: strength(2500, 800), girder_seat: strength(9000, 3000), post_ends: strength(12_000, 3000) },
+  separately: Object.fromEntries((["edges", "supports", "diaphragm", "built_up", "other_loads", "vibration"] as const).map((k) => [k, `SAMPLE: calculation ${k}`])),
+};
+
+function records(ctx: ScriptContext): void {
+  for (const [key, instrument, edition, name] of [["aisi_s100", "AISI S100", "2016", "AISI S100-16"], ["aisi_s240", "AISI S240", "2015", "AISI S240-15"]] as const) {
+    const has = ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`);
+    if (!has) ctx.edit({
+      type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
+      inputs: [{ key: "instrument", value: instrument }, { key: "edition", value: edition }, { key: "source_reference", value: "SAMPLE record for this example; replace with the project's adoption record" }],
+      reasoning: "SAMPLE record so the example runs on a model with none. Not an adoption finding.", decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition, confidence: "low",
+    });
+  }
+}
+const story = (r: SteelDeckInfo) => ({
+  framed: r.complete, engineering: r.engineering, members: r.members.length,
+  cutList: r.cutList.map((c) => `${c.count} x ${c.designation} ${c.role} at ${Math.round((c.lengthMm / IN) * 16) / 16} in`),
+  takeoff: r.takeoff.map((t) => `${t.designation}: ${t.pieces} pieces, ${Math.round(t.lengthMm / 304.8)} ft, ${t.weightLb === null ? "-" : Math.round(t.weightLb)} lb`),
+  checks: r.design.map((d) => `${d.target}: ${d.status}${d.worst === null ? "" : ` at ${d.worst.toFixed(2)}`}, ${d.why}`),
+  toSupports: r.supportLoads.map((s) => `${s.id}: ${Math.round(s.mostLb)} lb at most at one place`),
+  open: r.unresolved, findings: r.findings.map((f) => `${f.severity}: ${f.message}`),
+});
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "slab", "beam", "column", "component", "part", "determination"] },
+  parameters: {},
+  notes: { publicNote: "Frame a rectangular floor on a girder and an L-shaped floor on a flush beam in cold-formed steel, check them to AISI S100-16 from stated SAMPLE loads, and save the first as parts." },
+  run(ctx) {
+    records(ctx);
+    const l1 = building.level(ctx, { name: "Steel Floor Level 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "Steel Floor Level 2", elevation: ft(10) });
+
+    // 2. The rectangular floor. Walls carry it at both ends; G1 carries it at the middle.
+    const at = (xIn: number, yIn: number) => ({ x: inch(X0 + xIn), y: inch(Y0 + yIn) });
+    const wall = (from: readonly [number, number], to: readonly [number, number], place = at) => building.wall(ctx, { level: l1, from: place(...from), to: place(...to), thickness: inch(5.5), height: inch(UNDER) });
+    const [west, east] = [wall([2.75, 0], [2.75, 192]), wall([333.25, 0], [333.25, 192])];
+    const hole = [at(200, 64), at(200, 104), at(284, 104), at(284, 64)];
+    const deck = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [at(0, 0), at(336, 0), at(336, 192), at(0, 192)], holes: [hole] });
+    const layout: SteelFloorSpec["layout"] = {
+      joist: "1000S162-54", rim: "1000T200-54", spacingMm: 16 * IN, directionDeg: 0, supports: [west, east], headerPlies: 2, trimmerPlies: 2,
+      girders: [{ id: "G1", x: (X0 + 168) * IN, y: (Y0 + 96) * IN, size: "1000S250-97", plies: 2, postsMm: [2, 64, 128, 190].map((v) => v * IN), post: "600S200-68", postPlies: 2, postBaseMm: 0 }],
+      blockingAtSupports: true, bridging: { widthIn: 1.5, mils: 43, rowsMm: [84 * IN, 252 * IN] }, coating: "G60 (SAMPLE)",
+    };
+    const set = structural.steelFloor(ctx, { floor: deck, layout, design: design(40) });
+    ctx.report("2. Rectangular floor, before its connections are stated", story(structural.steelFloorOf(ctx, set)));
+
+    // 3. The L-shaped floor, turned 30 degrees. W10 beam B1's top is at the joists' top, so they hang on it.
+    const c = Math.cos(Math.PI / 6);
+    const s = Math.sin(Math.PI / 6);
+    const turned = (xIn: number, yIn: number) => at(620 + xIn * c - yIn * s, xIn * s + yIn * c);
+    const [lw, le] = [wall([2.75, 0], [2.75, 216], turned), wall([285.25, 0], [285.25, 120], turned)];
+    const beam = building.beam(ctx, { level: l2, from: turned(146, 0), to: turned(146, 216), section: "W10X33", baseOffset: inch(-0.75), mark: "B1" });
+    const ell = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [turned(0, 0), turned(288, 0), turned(288, 120), turned(150, 120), turned(150, 216), turned(0, 216)] });
+    const second = structural.steelFloor(ctx, { floor: ell, layout: { joist: "1000S162-54", rim: "1000T200-54", spacingMm: 16 * IN, directionDeg: 30, supports: [lw, le, beam], bridging: { widthIn: 1.5, mils: 43, rowsMm: [73 * IN, 218 * IN] } }, design: design(40, settled) });
+    ctx.report("3. L-shaped floor on a flush beam", story(structural.steelFloorOf(ctx, second)));
+
+    // 4. Connections and the rest stated, then accepted for these loads only.
+    structural.steelFloor(ctx, { floor: deck, layout, design: design(40, settled) });
+    structural.acceptSteelFloor(ctx, set);
+    const accepted = structural.steelFloorOf(ctx, set).acceptance;
+    structural.steelFloor(ctx, { floor: deck, layout, design: design(50, settled) });
+    const heavier = structural.steelFloorOf(ctx, set).acceptance;
+    structural.steelFloor(ctx, { floor: deck, layout, design: design(40, settled) });
+    ctx.report("4. Acceptance", { accepted, heavier, putBack: structural.steelFloorOf(ctx, set).acceptance, engineering: structural.steelFloorOf(ctx, set).engineering });
+
+    // 5. One floor is framed once, in one material; and nothing is guessed where a wall is missing.
+    let refused = "";
+    try { structural.frameFloor(ctx, { floor: deck, joistSize: "2x10", rimSize: "2x10", spacing: inch(16), direction: 0, supports: [west, east] }); } catch (e) { refused = String(e).replace(/^\w*Error: /, ""); }
+    structural.steelFloor(ctx, { floor: deck, layout: { ...layout, supports: [west] }, design: design(40, settled) });
+    const missing = structural.steelFloorOf(ctx, set);
+    structural.steelFloor(ctx, { floor: deck, layout, design: design(40, settled) });
+    ctx.report("5. Refused, and reported", { woodOnTheSameFloor: refused, eastWallLeftOut: { framed: missing.complete, why: missing.findings.find((f) => f.severity === "error")?.message } });
+
+    // 6. Saved as parts: each web, flange and lip where the framing was drawn.
+    const parts = structural.saveSteelFloor(ctx, set).parts.length;
+    const read = structural.steelFloorOf(ctx, set);
+    ctx.report("6. Saved", { parts, saved: read.saved, stale: read.stale });
+    ctx.label(`Steel floors: ${read.members.length} pieces in the first, engineering ${read.engineering}. SAMPLE values, not for construction.`);
+  },
+});
+```
+
+</details>
+
+## structural.steelRoof
+
+Frame a shed, gable or hip roof in cold-formed steel from its planes. layout states the rafter (800S162-54), spacingMm and supports (ids of the walls it bears on), and optionally ridge (size, plies, postsMm, post: a ridge that carries the rafters, needed by gables), hip (size, plies: needed by hip roofs), header, trimmer, headerPlies and trimmerPlies (needed when the roof has an opening), openings by id (opening1), blockingAtSupports, bridging and rafters by number. Rafters stay whole at the wall and a stated connection carries them: nothing is notched. design states loads on plan, uplift square to the roof, material, bracing and connections, each with its source; cases gives other loads by roof plane (snow on one side) and placed puts a drift, pond or unit on part of it, both as the engineer states them. Valleys, non-convex roofs, trusses and rafter ties are reported as not framed. A roof framed in wood is refused. Read wall, component, determination and architecture.roof.
+
+```ts
+steelRoof(ctx: ScriptContext, spec: SteelRoofSpec): string
+```
+
+Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, steel rafter, metal rafter, roof framing, rafter, jack rafter, hip, ridge, gable, shed roof, header, trimmer, skylight, uplift, bridging, cut list, takeoff, commercial, residential
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Three roofs framed in cold-formed steel from their planes, and one that
+ * can't be.
+ *
+ * 1. Records: AISI S100-16 and S240-15, SAMPLE ones where the model has none.
+ *    Without them the roofs are framed and nothing is checked.
+ * 2. A 30 ft x 24 ft gable at 6 in 12 (structural.steelRoof): rafters at 24 in
+ *    clipped to the eave walls and hung on a ridge beam that stands on posts.
+ * 3. A hip roof on four walls: hips of two sections, jacks hung on them, and a
+ *    ridge on posts.
+ * 4. A shed roof at 3 in 12 with a skylight: headers, trimmers and tails, and
+ *    strap bridging along the slope.
+ * 5. Uplift: the wall clips stay open until both their strengths are stated,
+ *    then the roof is accepted (structural.acceptSteelRoof) and a bigger uplift
+ *    makes that stale.
+ * 6. Snow on one side of the gable (cases) and a drift by a wall (placed): each
+ *    check keeps its worst case, and a load off the roof is reported.
+ * 7. An L-shaped hip roof has a valley: it is reported as not framed, and can't
+ *    be saved.
+ *
+ * A steel rafter is never notched over the wall. It stays whole and a clip or a
+ * stiffened seat carries it, which the engineer states.
+ *
+ * Every load, strength and product is a SAMPLE number.
+ *
+ * Run it: `npm run example -- steel-roof-framing`.
+ */
+import { building, defineScript, structural, units, type ScriptContext, type SteelDeckInfo, type SteelRoofSpec } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const IN = 25.4;
+// Away from anything else, so it also runs on a model that already has a building (the Showcase).
+const X0 = 1500 * 12;
+const Y0 = -700 * 12;
+const SAMPLE = "SAMPLE: stated by the engineer for this example";
+const WALL = 96;
+/** An 8 in rafter at 6 in 12, measured plumb. */
+const PLUMB = 8 * Math.sqrt(1.25);
+
+type Design = NonNullable<SteelRoofSpec["design"]>;
+const strength = (availableLb: number, upliftLb: number) => ({ availableLb, upliftLb, source: "SAMPLE: connection calculation, by the project" });
+const connections: Design["connections"] = {
+  rafter_wall: strength(1500, 700), rafter_ridge: strength(1200, 600), rafter_hip: strength(900, 450), hip_wall: strength(2500, 1000), hip_ridge: strength(2500, 1000), girder_seat: strength(9000, 3000), post_ends: strength(12_000, 3000),
+  tail_header: strength(1200, 600), header_trimmer: strength(1800, 800),
+};
+const design = (upliftPsf: number, more: Partial<Design> = {}): Design => ({
+  method: "ASD", combination: "SAMPLE: D + S", loadSource: SAMPLE, fyKsi: 50, fuKsi: 65, materialSource: "SAMPLE: ASTM A1003 ST50H",
+  steadyPsf: 12, patternPsf: 20, service: { steadyPsf: 0, patternPsf: 20, spanOver: 240, source: "SAMPLE: snow, L/240" },
+  // Net load off the roof, in its own combination. It bends the rafters the other way, so the bottom flange is what buckles.
+  uplift: { netPsf: upliftPsf, combination: "SAMPLE: 0.6D + 0.6W", source: SAMPLE },
+  bracing: { topIn: "held", bottomIn: 48, freeEndHeld: true, source: "SAMPLE: deck on the top flanges, strap below, fascia track at the eave" },
+  carrierBracing: { topIn: 24, bottomIn: 24, freeEndHeld: true, source: "SAMPLE: a rafter each side at 24 in, clipped top and bottom" },
+  ...more,
+});
+const settled: Partial<Design> = { connections, separately: Object.fromEntries((["edges", "supports", "diaphragm", "built_up", "uplift", "other_loads"] as const).map((k) => [k, `SAMPLE: calculation ${k}`])) };
+
+function records(ctx: ScriptContext): void {
+  for (const [key, instrument, edition, name] of [["aisi_s100", "AISI S100", "2016", "AISI S100-16"], ["aisi_s240", "AISI S240", "2015", "AISI S240-15"]] as const) {
+    const has = ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`);
+    if (!has) ctx.edit({
+      type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
+      inputs: [{ key: "instrument", value: instrument }, { key: "edition", value: edition }, { key: "source_reference", value: "SAMPLE record for this example; replace with the project's adoption record" }],
+      reasoning: "SAMPLE record so the example runs on a model with none. Not an adoption finding.", decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition, confidence: "low",
+    });
+  }
+}
+const story = (r: SteelDeckInfo) => ({
+  framed: r.complete, engineering: r.engineering, members: r.members.length,
+  cutList: r.cutList.map((c) => `${c.count} x ${c.designation} ${c.role} at ${Math.round((c.lengthMm / IN) * 16) / 16} in${c.slope ? `, ${+(c.slope * 12).toFixed(2)} in 12` : ""}`),
+  checks: r.design.map((d) => `${d.target}: ${d.status}${d.worst === null ? "" : ` at ${d.worst.toFixed(2)}`}, ${d.why}`),
+  toSupports: r.supportLoads.map((s) => `${s.id}: ${Math.round(s.mostLb)} lb down and ${Math.round(s.upliftLb)} lb up at most at one place`),
+  open: r.unresolved, findings: r.findings.map((f) => `${f.severity}: ${f.message}`),
+});
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "slab", "beam", "column", "component", "part", "determination", "architecture.roof"] },
+  parameters: {},
+  notes: { publicNote: "Frame a gable, a hip and a shed roof in cold-formed steel, check them to AISI S100-16 from stated SAMPLE loads and uplift, and show what a valley does." },
+  run(ctx) {
+    records(ctx);
+    const l1 = building.level(ctx, { name: "Steel Roof Level 1", elevation: ft(0) });
+    const at = (dx: number) => (xIn: number, yIn: number) => ({ x: inch(X0 + dx + xIn), y: inch(Y0 + yIn) });
+    const walls = (p: ReturnType<typeof at>, ends: readonly (readonly [number, number, number, number, number])[]) => ends.map(([x0, y0, x1, y1, h]) => building.wall(ctx, { level: l1, from: p(x0, y0), to: p(x1, y1), thickness: inch(5.5), height: inch(h) }));
+    // The roof's underside at the eave edge, 12 in outside the wall, so each rafter's underside meets the wall's outer face at its top.
+    const baseOffset = inch(WALL + PLUMB - 6);
+
+    // 2. The gable.
+    const g = at(0);
+    const eaves = walls(g, [[0, 2.75, 360, 2.75, WALL], [0, 285.25, 360, 285.25, WALL]]);
+    const gable = building.roof(ctx, { level: l1, points: [g(0, -12), g(360, -12), g(360, 300), g(0, 300)], form: "gable", slopeDirectionDeg: 90, slopeRise: 0.5, thickness: inch(1), baseOffset });
+    const gableLayout: SteelRoofSpec["layout"] = {
+      rafter: "800S162-54", spacingMm: 24 * IN, supports: eaves, blockingAtSupports: true, bridging: { widthIn: 1.5, mils: 43, rowsMm: [56 * IN, 98 * IN] },
+      ridge: { size: "1200S250-97", plies: 2, postsMm: [2.75, 120, 240, 357.25].map((v) => v * IN), post: "600S250-97", postPlies: 2, postBaseMm: 0 },
+    };
+    const set = structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12) });
+    ctx.report("2. Gable roof, before its connections are stated", story(structural.steelRoofOf(ctx, set)));
+
+    // 3. The hip roof.
+    const h = at(480);
+    const ring = walls(h, [[0, 2.75, 360, 2.75, WALL], [0, 285.25, 360, 285.25, WALL], [2.75, 0, 2.75, 288, WALL], [357.25, 0, 357.25, 288, WALL]]);
+    const hip = building.roof(ctx, { level: l1, points: [h(-12, -12), h(372, -12), h(372, 300), h(-12, 300)], form: "hip", slopeRise: 0.5, thickness: inch(1), baseOffset });
+    const hipSet = structural.steelRoof(ctx, {
+      roof: hip, design: design(12, settled),
+      layout: { rafter: "800S162-54", spacingMm: 24 * IN, supports: ring, bridging: { widthIn: 1.5, mils: 43, rowsMm: [56 * IN, 98 * IN] }, hip: { size: "800S250-97", plies: 2 }, ridge: { size: "1200S250-97", plies: 2, postsMm: [2 * IN, 70 * IN], post: "600S250-97", postPlies: 2, postBaseMm: 0 } },
+    });
+    ctx.report("3. Hip roof", story(structural.steelRoofOf(ctx, hipSet)));
+
+    // 4. The shed roof, between a low and a high wall.
+    const s = at(960);
+    const plumb = 10 * Math.sqrt(1 + 0.25 ** 2);
+    const base = WALL + plumb - 3;
+    const lowHigh = walls(s, [[0, 2.75, 192, 2.75, WALL], [0, 141.25, 192, 141.25, base + 0.25 * 150.5 - plumb]]);
+    const shed = building.roof(ctx, { level: l1, points: [s(0, -12), s(192, -12), s(192, 144), s(0, 144)], form: "shed", slopeRise: 0.25, slopeDirectionDeg: 90, thickness: inch(1), baseOffset: inch(base), holes: [[s(64, 48), s(96, 48), s(96, 96), s(64, 96)]] });
+    const shedSet = structural.steelRoof(ctx, {
+      roof: shed, design: design(12, settled),
+      layout: { rafter: "1000S162-54", spacingMm: 16 * IN, supports: lowHigh, headerPlies: 2, trimmerPlies: 2, bridging: { widthIn: 1.5, mils: 43, rowsMm: [56 * IN, 102 * IN] } },
+    });
+    ctx.report("4. Shed roof with a skylight", story(structural.steelRoofOf(ctx, shedSet)));
+
+    // 5. The gable's connections stated, then accepted for these loads only.
+    structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12, settled) });
+    structural.acceptSteelRoof(ctx, set);
+    const accepted = structural.steelRoofOf(ctx, set).acceptance;
+    structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(20, settled) });
+    const windier = structural.steelRoofOf(ctx, set).acceptance;
+    structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12, settled) });
+    ctx.report("5. Acceptance", { accepted, windier, putBack: structural.steelRoofOf(ctx, set).acceptance, engineering: structural.steelRoofOf(ctx, set).engineering });
+
+    // 6. Unbalanced snow by roof plane, and a drift that falls away from the west end, in that case only.
+    const plan = (xIn: number, yIn: number) => ({ x: (X0 + xIn) * IN, y: (Y0 + yIn) * IN });
+    const snow: Partial<Design> = {
+      ...settled,
+      cases: [{ id: "UNB", label: "Unbalanced snow", planes: { f0: { steadyPsf: 12, patternPsf: 32, service: { patternPsf: 32 } }, f1: { steadyPsf: 12, patternPsf: 6, service: { patternPsf: 6 } } }, source: SAMPLE }],
+      placed: [{ id: "DRIFT", area: [plan(0, -12), plan(96, -12), plan(96, 300), plan(0, 300)], pattern: 25, taper: { from: plan(0, 0), to: plan(96, 0) }, cases: ["UNB"], source: SAMPLE }],
+    };
+    structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12, snow) });
+    const snowy = structural.steelRoofOf(ctx, set);
+    ctx.report("6. Snow on one side, with a drift", { engineering: snowy.engineering, checks: snowy.design.map((d) => `${d.target}: ${d.status}${d.worst === null ? "" : ` at ${d.worst.toFixed(2)}`}, ${d.why}`), acceptance: snowy.acceptance });
+    structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12, settled) });
+
+    // 7. A roof with a valley.
+    const v = at(1260);
+    const all = walls(v, [[0, 2.75, 360, 2.75, WALL], [2.75, 0, 2.75, 456, WALL]]);
+    const ell = building.roof(ctx, { level: l1, points: [v(-12, -12), v(372, -12), v(372, 300), v(204, 300), v(204, 468), v(-12, 468)], form: "hip", slopeRise: 0.5, thickness: inch(1), baseOffset });
+    const ellSet = structural.steelRoof(ctx, { roof: ell, layout: { rafter: "800S162-54", spacingMm: 24 * IN, supports: all } });
+    const valley = structural.steelRoofOf(ctx, ellSet);
+    let saved = "";
+    try { structural.saveSteelRoof(ctx, ellSet); } catch (e) { saved = String(e).replace(/^\w*Error: /, ""); }
+    ctx.report("7. A roof with a valley", { framed: valley.complete, why: valley.findings.filter((f) => f.severity === "error").map((f) => f.message), saving: saved });
+    // It frames nothing that could be built, so it is not left in the model.
+    ctx.edit({ type: "delete_elements", ids: [ellSet, ell, ...all], policy: "disconnect" });
+    ctx.label(`Steel roofs: ${structural.steelRoofs(ctx).reduce((n, r) => n + r.members.length, 0)} pieces in three roofs. SAMPLE values, not for construction.`);
+  },
+});
+```
+
+</details>
+
+## structural.steelRoofOf
+
+Read a steel roof as the model is now, by its set or its roof: rafters, jacks, hips, ridge, posts, headers and trimmers with their slopes and lengths, cut list, takeoff, checks to AISI S100-16 for bending, the load along each rafter and net uplift, connection demands down and up, the load brought to each wall and post, what is unresolved, the acceptance and findings. The same record as structural.steelFloorOf.
+
+```ts
+steelRoofOf(ctx: ScriptContext, idOrRoof: string): SteelDeckInfo
+```
+
+Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, steel rafter, metal rafter, roof framing, rafter, jack rafter, hip, ridge, gable, shed roof, header, trimmer, skylight, uplift, bridging, cut list, takeoff, commercial, residential
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Three roofs framed in cold-formed steel from their planes, and one that
+ * can't be.
+ *
+ * 1. Records: AISI S100-16 and S240-15, SAMPLE ones where the model has none.
+ *    Without them the roofs are framed and nothing is checked.
+ * 2. A 30 ft x 24 ft gable at 6 in 12 (structural.steelRoof): rafters at 24 in
+ *    clipped to the eave walls and hung on a ridge beam that stands on posts.
+ * 3. A hip roof on four walls: hips of two sections, jacks hung on them, and a
+ *    ridge on posts.
+ * 4. A shed roof at 3 in 12 with a skylight: headers, trimmers and tails, and
+ *    strap bridging along the slope.
+ * 5. Uplift: the wall clips stay open until both their strengths are stated,
+ *    then the roof is accepted (structural.acceptSteelRoof) and a bigger uplift
+ *    makes that stale.
+ * 6. Snow on one side of the gable (cases) and a drift by a wall (placed): each
+ *    check keeps its worst case, and a load off the roof is reported.
+ * 7. An L-shaped hip roof has a valley: it is reported as not framed, and can't
+ *    be saved.
+ *
+ * A steel rafter is never notched over the wall. It stays whole and a clip or a
+ * stiffened seat carries it, which the engineer states.
+ *
+ * Every load, strength and product is a SAMPLE number.
+ *
+ * Run it: `npm run example -- steel-roof-framing`.
+ */
+import { building, defineScript, structural, units, type ScriptContext, type SteelDeckInfo, type SteelRoofSpec } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const IN = 25.4;
+// Away from anything else, so it also runs on a model that already has a building (the Showcase).
+const X0 = 1500 * 12;
+const Y0 = -700 * 12;
+const SAMPLE = "SAMPLE: stated by the engineer for this example";
+const WALL = 96;
+/** An 8 in rafter at 6 in 12, measured plumb. */
+const PLUMB = 8 * Math.sqrt(1.25);
+
+type Design = NonNullable<SteelRoofSpec["design"]>;
+const strength = (availableLb: number, upliftLb: number) => ({ availableLb, upliftLb, source: "SAMPLE: connection calculation, by the project" });
+const connections: Design["connections"] = {
+  rafter_wall: strength(1500, 700), rafter_ridge: strength(1200, 600), rafter_hip: strength(900, 450), hip_wall: strength(2500, 1000), hip_ridge: strength(2500, 1000), girder_seat: strength(9000, 3000), post_ends: strength(12_000, 3000),
+  tail_header: strength(1200, 600), header_trimmer: strength(1800, 800),
+};
+const design = (upliftPsf: number, more: Partial<Design> = {}): Design => ({
+  method: "ASD", combination: "SAMPLE: D + S", loadSource: SAMPLE, fyKsi: 50, fuKsi: 65, materialSource: "SAMPLE: ASTM A1003 ST50H",
+  steadyPsf: 12, patternPsf: 20, service: { steadyPsf: 0, patternPsf: 20, spanOver: 240, source: "SAMPLE: snow, L/240" },
+  // Net load off the roof, in its own combination. It bends the rafters the other way, so the bottom flange is what buckles.
+  uplift: { netPsf: upliftPsf, combination: "SAMPLE: 0.6D + 0.6W", source: SAMPLE },
+  bracing: { topIn: "held", bottomIn: 48, freeEndHeld: true, source: "SAMPLE: deck on the top flanges, strap below, fascia track at the eave" },
+  carrierBracing: { topIn: 24, bottomIn: 24, freeEndHeld: true, source: "SAMPLE: a rafter each side at 24 in, clipped top and bottom" },
+  ...more,
+});
+const settled: Partial<Design> = { connections, separately: Object.fromEntries((["edges", "supports", "diaphragm", "built_up", "uplift", "other_loads"] as const).map((k) => [k, `SAMPLE: calculation ${k}`])) };
+
+function records(ctx: ScriptContext): void {
+  for (const [key, instrument, edition, name] of [["aisi_s100", "AISI S100", "2016", "AISI S100-16"], ["aisi_s240", "AISI S240", "2015", "AISI S240-15"]] as const) {
+    const has = ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`);
+    if (!has) ctx.edit({
+      type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
+      inputs: [{ key: "instrument", value: instrument }, { key: "edition", value: edition }, { key: "source_reference", value: "SAMPLE record for this example; replace with the project's adoption record" }],
+      reasoning: "SAMPLE record so the example runs on a model with none. Not an adoption finding.", decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition, confidence: "low",
+    });
+  }
+}
+const story = (r: SteelDeckInfo) => ({
+  framed: r.complete, engineering: r.engineering, members: r.members.length,
+  cutList: r.cutList.map((c) => `${c.count} x ${c.designation} ${c.role} at ${Math.round((c.lengthMm / IN) * 16) / 16} in${c.slope ? `, ${+(c.slope * 12).toFixed(2)} in 12` : ""}`),
+  checks: r.design.map((d) => `${d.target}: ${d.status}${d.worst === null ? "" : ` at ${d.worst.toFixed(2)}`}, ${d.why}`),
+  toSupports: r.supportLoads.map((s) => `${s.id}: ${Math.round(s.mostLb)} lb down and ${Math.round(s.upliftLb)} lb up at most at one place`),
+  open: r.unresolved, findings: r.findings.map((f) => `${f.severity}: ${f.message}`),
+});
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "slab", "beam", "column", "component", "part", "determination", "architecture.roof"] },
+  parameters: {},
+  notes: { publicNote: "Frame a gable, a hip and a shed roof in cold-formed steel, check them to AISI S100-16 from stated SAMPLE loads and uplift, and show what a valley does." },
+  run(ctx) {
+    records(ctx);
+    const l1 = building.level(ctx, { name: "Steel Roof Level 1", elevation: ft(0) });
+    const at = (dx: number) => (xIn: number, yIn: number) => ({ x: inch(X0 + dx + xIn), y: inch(Y0 + yIn) });
+    const walls = (p: ReturnType<typeof at>, ends: readonly (readonly [number, number, number, number, number])[]) => ends.map(([x0, y0, x1, y1, h]) => building.wall(ctx, { level: l1, from: p(x0, y0), to: p(x1, y1), thickness: inch(5.5), height: inch(h) }));
+    // The roof's underside at the eave edge, 12 in outside the wall, so each rafter's underside meets the wall's outer face at its top.
+    const baseOffset = inch(WALL + PLUMB - 6);
+
+    // 2. The gable.
+    const g = at(0);
+    const eaves = walls(g, [[0, 2.75, 360, 2.75, WALL], [0, 285.25, 360, 285.25, WALL]]);
+    const gable = building.roof(ctx, { level: l1, points: [g(0, -12), g(360, -12), g(360, 300), g(0, 300)], form: "gable", slopeDirectionDeg: 90, slopeRise: 0.5, thickness: inch(1), baseOffset });
+    const gableLayout: SteelRoofSpec["layout"] = {
+      rafter: "800S162-54", spacingMm: 24 * IN, supports: eaves, blockingAtSupports: true, bridging: { widthIn: 1.5, mils: 43, rowsMm: [56 * IN, 98 * IN] },
+      ridge: { size: "1200S250-97", plies: 2, postsMm: [2.75, 120, 240, 357.25].map((v) => v * IN), post: "600S250-97", postPlies: 2, postBaseMm: 0 },
+    };
+    const set = structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12) });
+    ctx.report("2. Gable roof, before its connections are stated", story(structural.steelRoofOf(ctx, set)));
+
+    // 3. The hip roof.
+    const h = at(480);
+    const ring = walls(h, [[0, 2.75, 360, 2.75, WALL], [0, 285.25, 360, 285.25, WALL], [2.75, 0, 2.75, 288, WALL], [357.25, 0, 357.25, 288, WALL]]);
+    const hip = building.roof(ctx, { level: l1, points: [h(-12, -12), h(372, -12), h(372, 300), h(-12, 300)], form: "hip", slopeRise: 0.5, thickness: inch(1), baseOffset });
+    const hipSet = structural.steelRoof(ctx, {
+      roof: hip, design: design(12, settled),
+      layout: { rafter: "800S162-54", spacingMm: 24 * IN, supports: ring, bridging: { widthIn: 1.5, mils: 43, rowsMm: [56 * IN, 98 * IN] }, hip: { size: "800S250-97", plies: 2 }, ridge: { size: "1200S250-97", plies: 2, postsMm: [2 * IN, 70 * IN], post: "600S250-97", postPlies: 2, postBaseMm: 0 } },
+    });
+    ctx.report("3. Hip roof", story(structural.steelRoofOf(ctx, hipSet)));
+
+    // 4. The shed roof, between a low and a high wall.
+    const s = at(960);
+    const plumb = 10 * Math.sqrt(1 + 0.25 ** 2);
+    const base = WALL + plumb - 3;
+    const lowHigh = walls(s, [[0, 2.75, 192, 2.75, WALL], [0, 141.25, 192, 141.25, base + 0.25 * 150.5 - plumb]]);
+    const shed = building.roof(ctx, { level: l1, points: [s(0, -12), s(192, -12), s(192, 144), s(0, 144)], form: "shed", slopeRise: 0.25, slopeDirectionDeg: 90, thickness: inch(1), baseOffset: inch(base), holes: [[s(64, 48), s(96, 48), s(96, 96), s(64, 96)]] });
+    const shedSet = structural.steelRoof(ctx, {
+      roof: shed, design: design(12, settled),
+      layout: { rafter: "1000S162-54", spacingMm: 16 * IN, supports: lowHigh, headerPlies: 2, trimmerPlies: 2, bridging: { widthIn: 1.5, mils: 43, rowsMm: [56 * IN, 102 * IN] } },
+    });
+    ctx.report("4. Shed roof with a skylight", story(structural.steelRoofOf(ctx, shedSet)));
+
+    // 5. The gable's connections stated, then accepted for these loads only.
+    structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12, settled) });
+    structural.acceptSteelRoof(ctx, set);
+    const accepted = structural.steelRoofOf(ctx, set).acceptance;
+    structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(20, settled) });
+    const windier = structural.steelRoofOf(ctx, set).acceptance;
+    structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12, settled) });
+    ctx.report("5. Acceptance", { accepted, windier, putBack: structural.steelRoofOf(ctx, set).acceptance, engineering: structural.steelRoofOf(ctx, set).engineering });
+
+    // 6. Unbalanced snow by roof plane, and a drift that falls away from the west end, in that case only.
+    const plan = (xIn: number, yIn: number) => ({ x: (X0 + xIn) * IN, y: (Y0 + yIn) * IN });
+    const snow: Partial<Design> = {
+      ...settled,
+      cases: [{ id: "UNB", label: "Unbalanced snow", planes: { f0: { steadyPsf: 12, patternPsf: 32, service: { patternPsf: 32 } }, f1: { steadyPsf: 12, patternPsf: 6, service: { patternPsf: 6 } } }, source: SAMPLE }],
+      placed: [{ id: "DRIFT", area: [plan(0, -12), plan(96, -12), plan(96, 300), plan(0, 300)], pattern: 25, taper: { from: plan(0, 0), to: plan(96, 0) }, cases: ["UNB"], source: SAMPLE }],
+    };
+    structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12, snow) });
+    const snowy = structural.steelRoofOf(ctx, set);
+    ctx.report("6. Snow on one side, with a drift", { engineering: snowy.engineering, checks: snowy.design.map((d) => `${d.target}: ${d.status}${d.worst === null ? "" : ` at ${d.worst.toFixed(2)}`}, ${d.why}`), acceptance: snowy.acceptance });
+    structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12, settled) });
+
+    // 7. A roof with a valley.
+    const v = at(1260);
+    const all = walls(v, [[0, 2.75, 360, 2.75, WALL], [2.75, 0, 2.75, 456, WALL]]);
+    const ell = building.roof(ctx, { level: l1, points: [v(-12, -12), v(372, -12), v(372, 300), v(204, 300), v(204, 468), v(-12, 468)], form: "hip", slopeRise: 0.5, thickness: inch(1), baseOffset });
+    const ellSet = structural.steelRoof(ctx, { roof: ell, layout: { rafter: "800S162-54", spacingMm: 24 * IN, supports: all } });
+    const valley = structural.steelRoofOf(ctx, ellSet);
+    let saved = "";
+    try { structural.saveSteelRoof(ctx, ellSet); } catch (e) { saved = String(e).replace(/^\w*Error: /, ""); }
+    ctx.report("7. A roof with a valley", { framed: valley.complete, why: valley.findings.filter((f) => f.severity === "error").map((f) => f.message), saving: saved });
+    // It frames nothing that could be built, so it is not left in the model.
+    ctx.edit({ type: "delete_elements", ids: [ellSet, ell, ...all], policy: "disconnect" });
+    ctx.label(`Steel roofs: ${structural.steelRoofs(ctx).reduce((n, r) => n + r.members.length, 0)} pieces in three roofs. SAMPLE values, not for construction.`);
+  },
+});
+```
+
+</details>
+
+## structural.steelRoofs
+
+Every steel roof framing set in the model, read as structural.steelRoofOf reads one.
+
+```ts
+steelRoofs(ctx: ScriptContext): SteelDeckInfo[]
+```
+
+Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, steel rafter, metal rafter, roof framing, rafter, jack rafter, hip, ridge, gable, shed roof, header, trimmer, skylight, uplift, bridging, cut list, takeoff, commercial, residential
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Three roofs framed in cold-formed steel from their planes, and one that
+ * can't be.
+ *
+ * 1. Records: AISI S100-16 and S240-15, SAMPLE ones where the model has none.
+ *    Without them the roofs are framed and nothing is checked.
+ * 2. A 30 ft x 24 ft gable at 6 in 12 (structural.steelRoof): rafters at 24 in
+ *    clipped to the eave walls and hung on a ridge beam that stands on posts.
+ * 3. A hip roof on four walls: hips of two sections, jacks hung on them, and a
+ *    ridge on posts.
+ * 4. A shed roof at 3 in 12 with a skylight: headers, trimmers and tails, and
+ *    strap bridging along the slope.
+ * 5. Uplift: the wall clips stay open until both their strengths are stated,
+ *    then the roof is accepted (structural.acceptSteelRoof) and a bigger uplift
+ *    makes that stale.
+ * 6. Snow on one side of the gable (cases) and a drift by a wall (placed): each
+ *    check keeps its worst case, and a load off the roof is reported.
+ * 7. An L-shaped hip roof has a valley: it is reported as not framed, and can't
+ *    be saved.
+ *
+ * A steel rafter is never notched over the wall. It stays whole and a clip or a
+ * stiffened seat carries it, which the engineer states.
+ *
+ * Every load, strength and product is a SAMPLE number.
+ *
+ * Run it: `npm run example -- steel-roof-framing`.
+ */
+import { building, defineScript, structural, units, type ScriptContext, type SteelDeckInfo, type SteelRoofSpec } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const IN = 25.4;
+// Away from anything else, so it also runs on a model that already has a building (the Showcase).
+const X0 = 1500 * 12;
+const Y0 = -700 * 12;
+const SAMPLE = "SAMPLE: stated by the engineer for this example";
+const WALL = 96;
+/** An 8 in rafter at 6 in 12, measured plumb. */
+const PLUMB = 8 * Math.sqrt(1.25);
+
+type Design = NonNullable<SteelRoofSpec["design"]>;
+const strength = (availableLb: number, upliftLb: number) => ({ availableLb, upliftLb, source: "SAMPLE: connection calculation, by the project" });
+const connections: Design["connections"] = {
+  rafter_wall: strength(1500, 700), rafter_ridge: strength(1200, 600), rafter_hip: strength(900, 450), hip_wall: strength(2500, 1000), hip_ridge: strength(2500, 1000), girder_seat: strength(9000, 3000), post_ends: strength(12_000, 3000),
+  tail_header: strength(1200, 600), header_trimmer: strength(1800, 800),
+};
+const design = (upliftPsf: number, more: Partial<Design> = {}): Design => ({
+  method: "ASD", combination: "SAMPLE: D + S", loadSource: SAMPLE, fyKsi: 50, fuKsi: 65, materialSource: "SAMPLE: ASTM A1003 ST50H",
+  steadyPsf: 12, patternPsf: 20, service: { steadyPsf: 0, patternPsf: 20, spanOver: 240, source: "SAMPLE: snow, L/240" },
+  // Net load off the roof, in its own combination. It bends the rafters the other way, so the bottom flange is what buckles.
+  uplift: { netPsf: upliftPsf, combination: "SAMPLE: 0.6D + 0.6W", source: SAMPLE },
+  bracing: { topIn: "held", bottomIn: 48, freeEndHeld: true, source: "SAMPLE: deck on the top flanges, strap below, fascia track at the eave" },
+  carrierBracing: { topIn: 24, bottomIn: 24, freeEndHeld: true, source: "SAMPLE: a rafter each side at 24 in, clipped top and bottom" },
+  ...more,
+});
+const settled: Partial<Design> = { connections, separately: Object.fromEntries((["edges", "supports", "diaphragm", "built_up", "uplift", "other_loads"] as const).map((k) => [k, `SAMPLE: calculation ${k}`])) };
+
+function records(ctx: ScriptContext): void {
+  for (const [key, instrument, edition, name] of [["aisi_s100", "AISI S100", "2016", "AISI S100-16"], ["aisi_s240", "AISI S240", "2015", "AISI S240-15"]] as const) {
+    const has = ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`);
+    if (!has) ctx.edit({
+      type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
+      inputs: [{ key: "instrument", value: instrument }, { key: "edition", value: edition }, { key: "source_reference", value: "SAMPLE record for this example; replace with the project's adoption record" }],
+      reasoning: "SAMPLE record so the example runs on a model with none. Not an adoption finding.", decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition, confidence: "low",
+    });
+  }
+}
+const story = (r: SteelDeckInfo) => ({
+  framed: r.complete, engineering: r.engineering, members: r.members.length,
+  cutList: r.cutList.map((c) => `${c.count} x ${c.designation} ${c.role} at ${Math.round((c.lengthMm / IN) * 16) / 16} in${c.slope ? `, ${+(c.slope * 12).toFixed(2)} in 12` : ""}`),
+  checks: r.design.map((d) => `${d.target}: ${d.status}${d.worst === null ? "" : ` at ${d.worst.toFixed(2)}`}, ${d.why}`),
+  toSupports: r.supportLoads.map((s) => `${s.id}: ${Math.round(s.mostLb)} lb down and ${Math.round(s.upliftLb)} lb up at most at one place`),
+  open: r.unresolved, findings: r.findings.map((f) => `${f.severity}: ${f.message}`),
+});
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "slab", "beam", "column", "component", "part", "determination", "architecture.roof"] },
+  parameters: {},
+  notes: { publicNote: "Frame a gable, a hip and a shed roof in cold-formed steel, check them to AISI S100-16 from stated SAMPLE loads and uplift, and show what a valley does." },
+  run(ctx) {
+    records(ctx);
+    const l1 = building.level(ctx, { name: "Steel Roof Level 1", elevation: ft(0) });
+    const at = (dx: number) => (xIn: number, yIn: number) => ({ x: inch(X0 + dx + xIn), y: inch(Y0 + yIn) });
+    const walls = (p: ReturnType<typeof at>, ends: readonly (readonly [number, number, number, number, number])[]) => ends.map(([x0, y0, x1, y1, h]) => building.wall(ctx, { level: l1, from: p(x0, y0), to: p(x1, y1), thickness: inch(5.5), height: inch(h) }));
+    // The roof's underside at the eave edge, 12 in outside the wall, so each rafter's underside meets the wall's outer face at its top.
+    const baseOffset = inch(WALL + PLUMB - 6);
+
+    // 2. The gable.
+    const g = at(0);
+    const eaves = walls(g, [[0, 2.75, 360, 2.75, WALL], [0, 285.25, 360, 285.25, WALL]]);
+    const gable = building.roof(ctx, { level: l1, points: [g(0, -12), g(360, -12), g(360, 300), g(0, 300)], form: "gable", slopeDirectionDeg: 90, slopeRise: 0.5, thickness: inch(1), baseOffset });
+    const gableLayout: SteelRoofSpec["layout"] = {
+      rafter: "800S162-54", spacingMm: 24 * IN, supports: eaves, blockingAtSupports: true, bridging: { widthIn: 1.5, mils: 43, rowsMm: [56 * IN, 98 * IN] },
+      ridge: { size: "1200S250-97", plies: 2, postsMm: [2.75, 120, 240, 357.25].map((v) => v * IN), post: "600S250-97", postPlies: 2, postBaseMm: 0 },
+    };
+    const set = structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12) });
+    ctx.report("2. Gable roof, before its connections are stated", story(structural.steelRoofOf(ctx, set)));
+
+    // 3. The hip roof.
+    const h = at(480);
+    const ring = walls(h, [[0, 2.75, 360, 2.75, WALL], [0, 285.25, 360, 285.25, WALL], [2.75, 0, 2.75, 288, WALL], [357.25, 0, 357.25, 288, WALL]]);
+    const hip = building.roof(ctx, { level: l1, points: [h(-12, -12), h(372, -12), h(372, 300), h(-12, 300)], form: "hip", slopeRise: 0.5, thickness: inch(1), baseOffset });
+    const hipSet = structural.steelRoof(ctx, {
+      roof: hip, design: design(12, settled),
+      layout: { rafter: "800S162-54", spacingMm: 24 * IN, supports: ring, bridging: { widthIn: 1.5, mils: 43, rowsMm: [56 * IN, 98 * IN] }, hip: { size: "800S250-97", plies: 2 }, ridge: { size: "1200S250-97", plies: 2, postsMm: [2 * IN, 70 * IN], post: "600S250-97", postPlies: 2, postBaseMm: 0 } },
+    });
+    ctx.report("3. Hip roof", story(structural.steelRoofOf(ctx, hipSet)));
+
+    // 4. The shed roof, between a low and a high wall.
+    const s = at(960);
+    const plumb = 10 * Math.sqrt(1 + 0.25 ** 2);
+    const base = WALL + plumb - 3;
+    const lowHigh = walls(s, [[0, 2.75, 192, 2.75, WALL], [0, 141.25, 192, 141.25, base + 0.25 * 150.5 - plumb]]);
+    const shed = building.roof(ctx, { level: l1, points: [s(0, -12), s(192, -12), s(192, 144), s(0, 144)], form: "shed", slopeRise: 0.25, slopeDirectionDeg: 90, thickness: inch(1), baseOffset: inch(base), holes: [[s(64, 48), s(96, 48), s(96, 96), s(64, 96)]] });
+    const shedSet = structural.steelRoof(ctx, {
+      roof: shed, design: design(12, settled),
+      layout: { rafter: "1000S162-54", spacingMm: 16 * IN, supports: lowHigh, headerPlies: 2, trimmerPlies: 2, bridging: { widthIn: 1.5, mils: 43, rowsMm: [56 * IN, 102 * IN] } },
+    });
+    ctx.report("4. Shed roof with a skylight", story(structural.steelRoofOf(ctx, shedSet)));
+
+    // 5. The gable's connections stated, then accepted for these loads only.
+    structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12, settled) });
+    structural.acceptSteelRoof(ctx, set);
+    const accepted = structural.steelRoofOf(ctx, set).acceptance;
+    structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(20, settled) });
+    const windier = structural.steelRoofOf(ctx, set).acceptance;
+    structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12, settled) });
+    ctx.report("5. Acceptance", { accepted, windier, putBack: structural.steelRoofOf(ctx, set).acceptance, engineering: structural.steelRoofOf(ctx, set).engineering });
+
+    // 6. Unbalanced snow by roof plane, and a drift that falls away from the west end, in that case only.
+    const plan = (xIn: number, yIn: number) => ({ x: (X0 + xIn) * IN, y: (Y0 + yIn) * IN });
+    const snow: Partial<Design> = {
+      ...settled,
+      cases: [{ id: "UNB", label: "Unbalanced snow", planes: { f0: { steadyPsf: 12, patternPsf: 32, service: { patternPsf: 32 } }, f1: { steadyPsf: 12, patternPsf: 6, service: { patternPsf: 6 } } }, source: SAMPLE }],
+      placed: [{ id: "DRIFT", area: [plan(0, -12), plan(96, -12), plan(96, 300), plan(0, 300)], pattern: 25, taper: { from: plan(0, 0), to: plan(96, 0) }, cases: ["UNB"], source: SAMPLE }],
+    };
+    structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12, snow) });
+    const snowy = structural.steelRoofOf(ctx, set);
+    ctx.report("6. Snow on one side, with a drift", { engineering: snowy.engineering, checks: snowy.design.map((d) => `${d.target}: ${d.status}${d.worst === null ? "" : ` at ${d.worst.toFixed(2)}`}, ${d.why}`), acceptance: snowy.acceptance });
+    structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12, settled) });
+
+    // 7. A roof with a valley.
+    const v = at(1260);
+    const all = walls(v, [[0, 2.75, 360, 2.75, WALL], [2.75, 0, 2.75, 456, WALL]]);
+    const ell = building.roof(ctx, { level: l1, points: [v(-12, -12), v(372, -12), v(372, 300), v(204, 300), v(204, 468), v(-12, 468)], form: "hip", slopeRise: 0.5, thickness: inch(1), baseOffset });
+    const ellSet = structural.steelRoof(ctx, { roof: ell, layout: { rafter: "800S162-54", spacingMm: 24 * IN, supports: all } });
+    const valley = structural.steelRoofOf(ctx, ellSet);
+    let saved = "";
+    try { structural.saveSteelRoof(ctx, ellSet); } catch (e) { saved = String(e).replace(/^\w*Error: /, ""); }
+    ctx.report("7. A roof with a valley", { framed: valley.complete, why: valley.findings.filter((f) => f.severity === "error").map((f) => f.message), saving: saved });
+    // It frames nothing that could be built, so it is not left in the model.
+    ctx.edit({ type: "delete_elements", ids: [ellSet, ell, ...all], policy: "disconnect" });
+    ctx.label(`Steel roofs: ${structural.steelRoofs(ctx).reduce((n, r) => n + r.members.length, 0)} pieces in three roofs. SAMPLE values, not for construction.`);
+  },
+});
+```
+
+</details>
+
+## structural.acceptSteelRoof
+
+Record that a steel roof's sizes are accepted for its loads and geometry as they are now. Refused while anything is open unless despite gives the engineer's reason. A later change makes the acceptance stale.
+
+```ts
+acceptSteelRoof(ctx: ScriptContext, idOrRoof: string, options?: { despite?: string }): void
+```
+
+Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, steel rafter, metal rafter, roof framing, rafter, jack rafter, hip, ridge, gable, shed roof, header, trimmer, skylight, uplift, bridging, cut list, takeoff, commercial, residential
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Three roofs framed in cold-formed steel from their planes, and one that
+ * can't be.
+ *
+ * 1. Records: AISI S100-16 and S240-15, SAMPLE ones where the model has none.
+ *    Without them the roofs are framed and nothing is checked.
+ * 2. A 30 ft x 24 ft gable at 6 in 12 (structural.steelRoof): rafters at 24 in
+ *    clipped to the eave walls and hung on a ridge beam that stands on posts.
+ * 3. A hip roof on four walls: hips of two sections, jacks hung on them, and a
+ *    ridge on posts.
+ * 4. A shed roof at 3 in 12 with a skylight: headers, trimmers and tails, and
+ *    strap bridging along the slope.
+ * 5. Uplift: the wall clips stay open until both their strengths are stated,
+ *    then the roof is accepted (structural.acceptSteelRoof) and a bigger uplift
+ *    makes that stale.
+ * 6. Snow on one side of the gable (cases) and a drift by a wall (placed): each
+ *    check keeps its worst case, and a load off the roof is reported.
+ * 7. An L-shaped hip roof has a valley: it is reported as not framed, and can't
+ *    be saved.
+ *
+ * A steel rafter is never notched over the wall. It stays whole and a clip or a
+ * stiffened seat carries it, which the engineer states.
+ *
+ * Every load, strength and product is a SAMPLE number.
+ *
+ * Run it: `npm run example -- steel-roof-framing`.
+ */
+import { building, defineScript, structural, units, type ScriptContext, type SteelDeckInfo, type SteelRoofSpec } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const IN = 25.4;
+// Away from anything else, so it also runs on a model that already has a building (the Showcase).
+const X0 = 1500 * 12;
+const Y0 = -700 * 12;
+const SAMPLE = "SAMPLE: stated by the engineer for this example";
+const WALL = 96;
+/** An 8 in rafter at 6 in 12, measured plumb. */
+const PLUMB = 8 * Math.sqrt(1.25);
+
+type Design = NonNullable<SteelRoofSpec["design"]>;
+const strength = (availableLb: number, upliftLb: number) => ({ availableLb, upliftLb, source: "SAMPLE: connection calculation, by the project" });
+const connections: Design["connections"] = {
+  rafter_wall: strength(1500, 700), rafter_ridge: strength(1200, 600), rafter_hip: strength(900, 450), hip_wall: strength(2500, 1000), hip_ridge: strength(2500, 1000), girder_seat: strength(9000, 3000), post_ends: strength(12_000, 3000),
+  tail_header: strength(1200, 600), header_trimmer: strength(1800, 800),
+};
+const design = (upliftPsf: number, more: Partial<Design> = {}): Design => ({
+  method: "ASD", combination: "SAMPLE: D + S", loadSource: SAMPLE, fyKsi: 50, fuKsi: 65, materialSource: "SAMPLE: ASTM A1003 ST50H",
+  steadyPsf: 12, patternPsf: 20, service: { steadyPsf: 0, patternPsf: 20, spanOver: 240, source: "SAMPLE: snow, L/240" },
+  // Net load off the roof, in its own combination. It bends the rafters the other way, so the bottom flange is what buckles.
+  uplift: { netPsf: upliftPsf, combination: "SAMPLE: 0.6D + 0.6W", source: SAMPLE },
+  bracing: { topIn: "held", bottomIn: 48, freeEndHeld: true, source: "SAMPLE: deck on the top flanges, strap below, fascia track at the eave" },
+  carrierBracing: { topIn: 24, bottomIn: 24, freeEndHeld: true, source: "SAMPLE: a rafter each side at 24 in, clipped top and bottom" },
+  ...more,
+});
+const settled: Partial<Design> = { connections, separately: Object.fromEntries((["edges", "supports", "diaphragm", "built_up", "uplift", "other_loads"] as const).map((k) => [k, `SAMPLE: calculation ${k}`])) };
+
+function records(ctx: ScriptContext): void {
+  for (const [key, instrument, edition, name] of [["aisi_s100", "AISI S100", "2016", "AISI S100-16"], ["aisi_s240", "AISI S240", "2015", "AISI S240-15"]] as const) {
+    const has = ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`);
+    if (!has) ctx.edit({
+      type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
+      inputs: [{ key: "instrument", value: instrument }, { key: "edition", value: edition }, { key: "source_reference", value: "SAMPLE record for this example; replace with the project's adoption record" }],
+      reasoning: "SAMPLE record so the example runs on a model with none. Not an adoption finding.", decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition, confidence: "low",
+    });
+  }
+}
+const story = (r: SteelDeckInfo) => ({
+  framed: r.complete, engineering: r.engineering, members: r.members.length,
+  cutList: r.cutList.map((c) => `${c.count} x ${c.designation} ${c.role} at ${Math.round((c.lengthMm / IN) * 16) / 16} in${c.slope ? `, ${+(c.slope * 12).toFixed(2)} in 12` : ""}`),
+  checks: r.design.map((d) => `${d.target}: ${d.status}${d.worst === null ? "" : ` at ${d.worst.toFixed(2)}`}, ${d.why}`),
+  toSupports: r.supportLoads.map((s) => `${s.id}: ${Math.round(s.mostLb)} lb down and ${Math.round(s.upliftLb)} lb up at most at one place`),
+  open: r.unresolved, findings: r.findings.map((f) => `${f.severity}: ${f.message}`),
+});
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "slab", "beam", "column", "component", "part", "determination", "architecture.roof"] },
+  parameters: {},
+  notes: { publicNote: "Frame a gable, a hip and a shed roof in cold-formed steel, check them to AISI S100-16 from stated SAMPLE loads and uplift, and show what a valley does." },
+  run(ctx) {
+    records(ctx);
+    const l1 = building.level(ctx, { name: "Steel Roof Level 1", elevation: ft(0) });
+    const at = (dx: number) => (xIn: number, yIn: number) => ({ x: inch(X0 + dx + xIn), y: inch(Y0 + yIn) });
+    const walls = (p: ReturnType<typeof at>, ends: readonly (readonly [number, number, number, number, number])[]) => ends.map(([x0, y0, x1, y1, h]) => building.wall(ctx, { level: l1, from: p(x0, y0), to: p(x1, y1), thickness: inch(5.5), height: inch(h) }));
+    // The roof's underside at the eave edge, 12 in outside the wall, so each rafter's underside meets the wall's outer face at its top.
+    const baseOffset = inch(WALL + PLUMB - 6);
+
+    // 2. The gable.
+    const g = at(0);
+    const eaves = walls(g, [[0, 2.75, 360, 2.75, WALL], [0, 285.25, 360, 285.25, WALL]]);
+    const gable = building.roof(ctx, { level: l1, points: [g(0, -12), g(360, -12), g(360, 300), g(0, 300)], form: "gable", slopeDirectionDeg: 90, slopeRise: 0.5, thickness: inch(1), baseOffset });
+    const gableLayout: SteelRoofSpec["layout"] = {
+      rafter: "800S162-54", spacingMm: 24 * IN, supports: eaves, blockingAtSupports: true, bridging: { widthIn: 1.5, mils: 43, rowsMm: [56 * IN, 98 * IN] },
+      ridge: { size: "1200S250-97", plies: 2, postsMm: [2.75, 120, 240, 357.25].map((v) => v * IN), post: "600S250-97", postPlies: 2, postBaseMm: 0 },
+    };
+    const set = structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12) });
+    ctx.report("2. Gable roof, before its connections are stated", story(structural.steelRoofOf(ctx, set)));
+
+    // 3. The hip roof.
+    const h = at(480);
+    const ring = walls(h, [[0, 2.75, 360, 2.75, WALL], [0, 285.25, 360, 285.25, WALL], [2.75, 0, 2.75, 288, WALL], [357.25, 0, 357.25, 288, WALL]]);
+    const hip = building.roof(ctx, { level: l1, points: [h(-12, -12), h(372, -12), h(372, 300), h(-12, 300)], form: "hip", slopeRise: 0.5, thickness: inch(1), baseOffset });
+    const hipSet = structural.steelRoof(ctx, {
+      roof: hip, design: design(12, settled),
+      layout: { rafter: "800S162-54", spacingMm: 24 * IN, supports: ring, bridging: { widthIn: 1.5, mils: 43, rowsMm: [56 * IN, 98 * IN] }, hip: { size: "800S250-97", plies: 2 }, ridge: { size: "1200S250-97", plies: 2, postsMm: [2 * IN, 70 * IN], post: "600S250-97", postPlies: 2, postBaseMm: 0 } },
+    });
+    ctx.report("3. Hip roof", story(structural.steelRoofOf(ctx, hipSet)));
+
+    // 4. The shed roof, between a low and a high wall.
+    const s = at(960);
+    const plumb = 10 * Math.sqrt(1 + 0.25 ** 2);
+    const base = WALL + plumb - 3;
+    const lowHigh = walls(s, [[0, 2.75, 192, 2.75, WALL], [0, 141.25, 192, 141.25, base + 0.25 * 150.5 - plumb]]);
+    const shed = building.roof(ctx, { level: l1, points: [s(0, -12), s(192, -12), s(192, 144), s(0, 144)], form: "shed", slopeRise: 0.25, slopeDirectionDeg: 90, thickness: inch(1), baseOffset: inch(base), holes: [[s(64, 48), s(96, 48), s(96, 96), s(64, 96)]] });
+    const shedSet = structural.steelRoof(ctx, {
+      roof: shed, design: design(12, settled),
+      layout: { rafter: "1000S162-54", spacingMm: 16 * IN, supports: lowHigh, headerPlies: 2, trimmerPlies: 2, bridging: { widthIn: 1.5, mils: 43, rowsMm: [56 * IN, 102 * IN] } },
+    });
+    ctx.report("4. Shed roof with a skylight", story(structural.steelRoofOf(ctx, shedSet)));
+
+    // 5. The gable's connections stated, then accepted for these loads only.
+    structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12, settled) });
+    structural.acceptSteelRoof(ctx, set);
+    const accepted = structural.steelRoofOf(ctx, set).acceptance;
+    structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(20, settled) });
+    const windier = structural.steelRoofOf(ctx, set).acceptance;
+    structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12, settled) });
+    ctx.report("5. Acceptance", { accepted, windier, putBack: structural.steelRoofOf(ctx, set).acceptance, engineering: structural.steelRoofOf(ctx, set).engineering });
+
+    // 6. Unbalanced snow by roof plane, and a drift that falls away from the west end, in that case only.
+    const plan = (xIn: number, yIn: number) => ({ x: (X0 + xIn) * IN, y: (Y0 + yIn) * IN });
+    const snow: Partial<Design> = {
+      ...settled,
+      cases: [{ id: "UNB", label: "Unbalanced snow", planes: { f0: { steadyPsf: 12, patternPsf: 32, service: { patternPsf: 32 } }, f1: { steadyPsf: 12, patternPsf: 6, service: { patternPsf: 6 } } }, source: SAMPLE }],
+      placed: [{ id: "DRIFT", area: [plan(0, -12), plan(96, -12), plan(96, 300), plan(0, 300)], pattern: 25, taper: { from: plan(0, 0), to: plan(96, 0) }, cases: ["UNB"], source: SAMPLE }],
+    };
+    structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12, snow) });
+    const snowy = structural.steelRoofOf(ctx, set);
+    ctx.report("6. Snow on one side, with a drift", { engineering: snowy.engineering, checks: snowy.design.map((d) => `${d.target}: ${d.status}${d.worst === null ? "" : ` at ${d.worst.toFixed(2)}`}, ${d.why}`), acceptance: snowy.acceptance });
+    structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12, settled) });
+
+    // 7. A roof with a valley.
+    const v = at(1260);
+    const all = walls(v, [[0, 2.75, 360, 2.75, WALL], [2.75, 0, 2.75, 456, WALL]]);
+    const ell = building.roof(ctx, { level: l1, points: [v(-12, -12), v(372, -12), v(372, 300), v(204, 300), v(204, 468), v(-12, 468)], form: "hip", slopeRise: 0.5, thickness: inch(1), baseOffset });
+    const ellSet = structural.steelRoof(ctx, { roof: ell, layout: { rafter: "800S162-54", spacingMm: 24 * IN, supports: all } });
+    const valley = structural.steelRoofOf(ctx, ellSet);
+    let saved = "";
+    try { structural.saveSteelRoof(ctx, ellSet); } catch (e) { saved = String(e).replace(/^\w*Error: /, ""); }
+    ctx.report("7. A roof with a valley", { framed: valley.complete, why: valley.findings.filter((f) => f.severity === "error").map((f) => f.message), saving: saved });
+    // It frames nothing that could be built, so it is not left in the model.
+    ctx.edit({ type: "delete_elements", ids: [ellSet, ell, ...all], policy: "disconnect" });
+    ctx.label(`Steel roofs: ${structural.steelRoofs(ctx).reduce((n, r) => n + r.members.length, 0)} pieces in three roofs. SAMPLE values, not for construction.`);
+  },
+});
+```
+
+</details>
+
+## structural.saveSteelRoof
+
+Save a complete steel roof as parts with stable ids, sloped as they were drawn. Saving again replaces only this set's parts. Incomplete framing, such as a roof with a valley, is refused.
+
+```ts
+saveSteelRoof(ctx: ScriptContext, idOrRoof: string): { parts: string[]; replaced: number }
+```
+
+Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, steel rafter, metal rafter, roof framing, rafter, jack rafter, hip, ridge, gable, shed roof, header, trimmer, skylight, uplift, bridging, cut list, takeoff, commercial, residential
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Three roofs framed in cold-formed steel from their planes, and one that
+ * can't be.
+ *
+ * 1. Records: AISI S100-16 and S240-15, SAMPLE ones where the model has none.
+ *    Without them the roofs are framed and nothing is checked.
+ * 2. A 30 ft x 24 ft gable at 6 in 12 (structural.steelRoof): rafters at 24 in
+ *    clipped to the eave walls and hung on a ridge beam that stands on posts.
+ * 3. A hip roof on four walls: hips of two sections, jacks hung on them, and a
+ *    ridge on posts.
+ * 4. A shed roof at 3 in 12 with a skylight: headers, trimmers and tails, and
+ *    strap bridging along the slope.
+ * 5. Uplift: the wall clips stay open until both their strengths are stated,
+ *    then the roof is accepted (structural.acceptSteelRoof) and a bigger uplift
+ *    makes that stale.
+ * 6. Snow on one side of the gable (cases) and a drift by a wall (placed): each
+ *    check keeps its worst case, and a load off the roof is reported.
+ * 7. An L-shaped hip roof has a valley: it is reported as not framed, and can't
+ *    be saved.
+ *
+ * A steel rafter is never notched over the wall. It stays whole and a clip or a
+ * stiffened seat carries it, which the engineer states.
+ *
+ * Every load, strength and product is a SAMPLE number.
+ *
+ * Run it: `npm run example -- steel-roof-framing`.
+ */
+import { building, defineScript, structural, units, type ScriptContext, type SteelDeckInfo, type SteelRoofSpec } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const IN = 25.4;
+// Away from anything else, so it also runs on a model that already has a building (the Showcase).
+const X0 = 1500 * 12;
+const Y0 = -700 * 12;
+const SAMPLE = "SAMPLE: stated by the engineer for this example";
+const WALL = 96;
+/** An 8 in rafter at 6 in 12, measured plumb. */
+const PLUMB = 8 * Math.sqrt(1.25);
+
+type Design = NonNullable<SteelRoofSpec["design"]>;
+const strength = (availableLb: number, upliftLb: number) => ({ availableLb, upliftLb, source: "SAMPLE: connection calculation, by the project" });
+const connections: Design["connections"] = {
+  rafter_wall: strength(1500, 700), rafter_ridge: strength(1200, 600), rafter_hip: strength(900, 450), hip_wall: strength(2500, 1000), hip_ridge: strength(2500, 1000), girder_seat: strength(9000, 3000), post_ends: strength(12_000, 3000),
+  tail_header: strength(1200, 600), header_trimmer: strength(1800, 800),
+};
+const design = (upliftPsf: number, more: Partial<Design> = {}): Design => ({
+  method: "ASD", combination: "SAMPLE: D + S", loadSource: SAMPLE, fyKsi: 50, fuKsi: 65, materialSource: "SAMPLE: ASTM A1003 ST50H",
+  steadyPsf: 12, patternPsf: 20, service: { steadyPsf: 0, patternPsf: 20, spanOver: 240, source: "SAMPLE: snow, L/240" },
+  // Net load off the roof, in its own combination. It bends the rafters the other way, so the bottom flange is what buckles.
+  uplift: { netPsf: upliftPsf, combination: "SAMPLE: 0.6D + 0.6W", source: SAMPLE },
+  bracing: { topIn: "held", bottomIn: 48, freeEndHeld: true, source: "SAMPLE: deck on the top flanges, strap below, fascia track at the eave" },
+  carrierBracing: { topIn: 24, bottomIn: 24, freeEndHeld: true, source: "SAMPLE: a rafter each side at 24 in, clipped top and bottom" },
+  ...more,
+});
+const settled: Partial<Design> = { connections, separately: Object.fromEntries((["edges", "supports", "diaphragm", "built_up", "uplift", "other_loads"] as const).map((k) => [k, `SAMPLE: calculation ${k}`])) };
+
+function records(ctx: ScriptContext): void {
+  for (const [key, instrument, edition, name] of [["aisi_s100", "AISI S100", "2016", "AISI S100-16"], ["aisi_s240", "AISI S240", "2015", "AISI S240-15"]] as const) {
+    const has = ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`);
+    if (!has) ctx.edit({
+      type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
+      inputs: [{ key: "instrument", value: instrument }, { key: "edition", value: edition }, { key: "source_reference", value: "SAMPLE record for this example; replace with the project's adoption record" }],
+      reasoning: "SAMPLE record so the example runs on a model with none. Not an adoption finding.", decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition, confidence: "low",
+    });
+  }
+}
+const story = (r: SteelDeckInfo) => ({
+  framed: r.complete, engineering: r.engineering, members: r.members.length,
+  cutList: r.cutList.map((c) => `${c.count} x ${c.designation} ${c.role} at ${Math.round((c.lengthMm / IN) * 16) / 16} in${c.slope ? `, ${+(c.slope * 12).toFixed(2)} in 12` : ""}`),
+  checks: r.design.map((d) => `${d.target}: ${d.status}${d.worst === null ? "" : ` at ${d.worst.toFixed(2)}`}, ${d.why}`),
+  toSupports: r.supportLoads.map((s) => `${s.id}: ${Math.round(s.mostLb)} lb down and ${Math.round(s.upliftLb)} lb up at most at one place`),
+  open: r.unresolved, findings: r.findings.map((f) => `${f.severity}: ${f.message}`),
+});
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "slab", "beam", "column", "component", "part", "determination", "architecture.roof"] },
+  parameters: {},
+  notes: { publicNote: "Frame a gable, a hip and a shed roof in cold-formed steel, check them to AISI S100-16 from stated SAMPLE loads and uplift, and show what a valley does." },
+  run(ctx) {
+    records(ctx);
+    const l1 = building.level(ctx, { name: "Steel Roof Level 1", elevation: ft(0) });
+    const at = (dx: number) => (xIn: number, yIn: number) => ({ x: inch(X0 + dx + xIn), y: inch(Y0 + yIn) });
+    const walls = (p: ReturnType<typeof at>, ends: readonly (readonly [number, number, number, number, number])[]) => ends.map(([x0, y0, x1, y1, h]) => building.wall(ctx, { level: l1, from: p(x0, y0), to: p(x1, y1), thickness: inch(5.5), height: inch(h) }));
+    // The roof's underside at the eave edge, 12 in outside the wall, so each rafter's underside meets the wall's outer face at its top.
+    const baseOffset = inch(WALL + PLUMB - 6);
+
+    // 2. The gable.
+    const g = at(0);
+    const eaves = walls(g, [[0, 2.75, 360, 2.75, WALL], [0, 285.25, 360, 285.25, WALL]]);
+    const gable = building.roof(ctx, { level: l1, points: [g(0, -12), g(360, -12), g(360, 300), g(0, 300)], form: "gable", slopeDirectionDeg: 90, slopeRise: 0.5, thickness: inch(1), baseOffset });
+    const gableLayout: SteelRoofSpec["layout"] = {
+      rafter: "800S162-54", spacingMm: 24 * IN, supports: eaves, blockingAtSupports: true, bridging: { widthIn: 1.5, mils: 43, rowsMm: [56 * IN, 98 * IN] },
+      ridge: { size: "1200S250-97", plies: 2, postsMm: [2.75, 120, 240, 357.25].map((v) => v * IN), post: "600S250-97", postPlies: 2, postBaseMm: 0 },
+    };
+    const set = structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12) });
+    ctx.report("2. Gable roof, before its connections are stated", story(structural.steelRoofOf(ctx, set)));
+
+    // 3. The hip roof.
+    const h = at(480);
+    const ring = walls(h, [[0, 2.75, 360, 2.75, WALL], [0, 285.25, 360, 285.25, WALL], [2.75, 0, 2.75, 288, WALL], [357.25, 0, 357.25, 288, WALL]]);
+    const hip = building.roof(ctx, { level: l1, points: [h(-12, -12), h(372, -12), h(372, 300), h(-12, 300)], form: "hip", slopeRise: 0.5, thickness: inch(1), baseOffset });
+    const hipSet = structural.steelRoof(ctx, {
+      roof: hip, design: design(12, settled),
+      layout: { rafter: "800S162-54", spacingMm: 24 * IN, supports: ring, bridging: { widthIn: 1.5, mils: 43, rowsMm: [56 * IN, 98 * IN] }, hip: { size: "800S250-97", plies: 2 }, ridge: { size: "1200S250-97", plies: 2, postsMm: [2 * IN, 70 * IN], post: "600S250-97", postPlies: 2, postBaseMm: 0 } },
+    });
+    ctx.report("3. Hip roof", story(structural.steelRoofOf(ctx, hipSet)));
+
+    // 4. The shed roof, between a low and a high wall.
+    const s = at(960);
+    const plumb = 10 * Math.sqrt(1 + 0.25 ** 2);
+    const base = WALL + plumb - 3;
+    const lowHigh = walls(s, [[0, 2.75, 192, 2.75, WALL], [0, 141.25, 192, 141.25, base + 0.25 * 150.5 - plumb]]);
+    const shed = building.roof(ctx, { level: l1, points: [s(0, -12), s(192, -12), s(192, 144), s(0, 144)], form: "shed", slopeRise: 0.25, slopeDirectionDeg: 90, thickness: inch(1), baseOffset: inch(base), holes: [[s(64, 48), s(96, 48), s(96, 96), s(64, 96)]] });
+    const shedSet = structural.steelRoof(ctx, {
+      roof: shed, design: design(12, settled),
+      layout: { rafter: "1000S162-54", spacingMm: 16 * IN, supports: lowHigh, headerPlies: 2, trimmerPlies: 2, bridging: { widthIn: 1.5, mils: 43, rowsMm: [56 * IN, 102 * IN] } },
+    });
+    ctx.report("4. Shed roof with a skylight", story(structural.steelRoofOf(ctx, shedSet)));
+
+    // 5. The gable's connections stated, then accepted for these loads only.
+    structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12, settled) });
+    structural.acceptSteelRoof(ctx, set);
+    const accepted = structural.steelRoofOf(ctx, set).acceptance;
+    structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(20, settled) });
+    const windier = structural.steelRoofOf(ctx, set).acceptance;
+    structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12, settled) });
+    ctx.report("5. Acceptance", { accepted, windier, putBack: structural.steelRoofOf(ctx, set).acceptance, engineering: structural.steelRoofOf(ctx, set).engineering });
+
+    // 6. Unbalanced snow by roof plane, and a drift that falls away from the west end, in that case only.
+    const plan = (xIn: number, yIn: number) => ({ x: (X0 + xIn) * IN, y: (Y0 + yIn) * IN });
+    const snow: Partial<Design> = {
+      ...settled,
+      cases: [{ id: "UNB", label: "Unbalanced snow", planes: { f0: { steadyPsf: 12, patternPsf: 32, service: { patternPsf: 32 } }, f1: { steadyPsf: 12, patternPsf: 6, service: { patternPsf: 6 } } }, source: SAMPLE }],
+      placed: [{ id: "DRIFT", area: [plan(0, -12), plan(96, -12), plan(96, 300), plan(0, 300)], pattern: 25, taper: { from: plan(0, 0), to: plan(96, 0) }, cases: ["UNB"], source: SAMPLE }],
+    };
+    structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12, snow) });
+    const snowy = structural.steelRoofOf(ctx, set);
+    ctx.report("6. Snow on one side, with a drift", { engineering: snowy.engineering, checks: snowy.design.map((d) => `${d.target}: ${d.status}${d.worst === null ? "" : ` at ${d.worst.toFixed(2)}`}, ${d.why}`), acceptance: snowy.acceptance });
+    structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12, settled) });
+
+    // 7. A roof with a valley.
+    const v = at(1260);
+    const all = walls(v, [[0, 2.75, 360, 2.75, WALL], [2.75, 0, 2.75, 456, WALL]]);
+    const ell = building.roof(ctx, { level: l1, points: [v(-12, -12), v(372, -12), v(372, 300), v(204, 300), v(204, 468), v(-12, 468)], form: "hip", slopeRise: 0.5, thickness: inch(1), baseOffset });
+    const ellSet = structural.steelRoof(ctx, { roof: ell, layout: { rafter: "800S162-54", spacingMm: 24 * IN, supports: all } });
+    const valley = structural.steelRoofOf(ctx, ellSet);
+    let saved = "";
+    try { structural.saveSteelRoof(ctx, ellSet); } catch (e) { saved = String(e).replace(/^\w*Error: /, ""); }
+    ctx.report("7. A roof with a valley", { framed: valley.complete, why: valley.findings.filter((f) => f.severity === "error").map((f) => f.message), saving: saved });
+    // It frames nothing that could be built, so it is not left in the model.
+    ctx.edit({ type: "delete_elements", ids: [ellSet, ell, ...all], policy: "disconnect" });
+    ctx.label(`Steel roofs: ${structural.steelRoofs(ctx).reduce((n, r) => n + r.members.length, 0)} pieces in three roofs. SAMPLE values, not for construction.`);
+  },
+});
+```
+
+</details>
+
+## structural.unsaveSteelRoof
+
+Delete a steel roof's saved parts and go back to framing worked out from the roof on every read.
+
+```ts
+unsaveSteelRoof(ctx: ScriptContext, idOrRoof: string): { deleted: number }
+```
+
+Topics: structural, cold-formed steel, light gauge, CFS, AISI S100, steel rafter, metal rafter, roof framing, rafter, jack rafter, hip, ridge, gable, shed roof, header, trimmer, skylight, uplift, bridging, cut list, takeoff, commercial, residential
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Three roofs framed in cold-formed steel from their planes, and one that
+ * can't be.
+ *
+ * 1. Records: AISI S100-16 and S240-15, SAMPLE ones where the model has none.
+ *    Without them the roofs are framed and nothing is checked.
+ * 2. A 30 ft x 24 ft gable at 6 in 12 (structural.steelRoof): rafters at 24 in
+ *    clipped to the eave walls and hung on a ridge beam that stands on posts.
+ * 3. A hip roof on four walls: hips of two sections, jacks hung on them, and a
+ *    ridge on posts.
+ * 4. A shed roof at 3 in 12 with a skylight: headers, trimmers and tails, and
+ *    strap bridging along the slope.
+ * 5. Uplift: the wall clips stay open until both their strengths are stated,
+ *    then the roof is accepted (structural.acceptSteelRoof) and a bigger uplift
+ *    makes that stale.
+ * 6. Snow on one side of the gable (cases) and a drift by a wall (placed): each
+ *    check keeps its worst case, and a load off the roof is reported.
+ * 7. An L-shaped hip roof has a valley: it is reported as not framed, and can't
+ *    be saved.
+ *
+ * A steel rafter is never notched over the wall. It stays whole and a clip or a
+ * stiffened seat carries it, which the engineer states.
+ *
+ * Every load, strength and product is a SAMPLE number.
+ *
+ * Run it: `npm run example -- steel-roof-framing`.
+ */
+import { building, defineScript, structural, units, type ScriptContext, type SteelDeckInfo, type SteelRoofSpec } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const IN = 25.4;
+// Away from anything else, so it also runs on a model that already has a building (the Showcase).
+const X0 = 1500 * 12;
+const Y0 = -700 * 12;
+const SAMPLE = "SAMPLE: stated by the engineer for this example";
+const WALL = 96;
+/** An 8 in rafter at 6 in 12, measured plumb. */
+const PLUMB = 8 * Math.sqrt(1.25);
+
+type Design = NonNullable<SteelRoofSpec["design"]>;
+const strength = (availableLb: number, upliftLb: number) => ({ availableLb, upliftLb, source: "SAMPLE: connection calculation, by the project" });
+const connections: Design["connections"] = {
+  rafter_wall: strength(1500, 700), rafter_ridge: strength(1200, 600), rafter_hip: strength(900, 450), hip_wall: strength(2500, 1000), hip_ridge: strength(2500, 1000), girder_seat: strength(9000, 3000), post_ends: strength(12_000, 3000),
+  tail_header: strength(1200, 600), header_trimmer: strength(1800, 800),
+};
+const design = (upliftPsf: number, more: Partial<Design> = {}): Design => ({
+  method: "ASD", combination: "SAMPLE: D + S", loadSource: SAMPLE, fyKsi: 50, fuKsi: 65, materialSource: "SAMPLE: ASTM A1003 ST50H",
+  steadyPsf: 12, patternPsf: 20, service: { steadyPsf: 0, patternPsf: 20, spanOver: 240, source: "SAMPLE: snow, L/240" },
+  // Net load off the roof, in its own combination. It bends the rafters the other way, so the bottom flange is what buckles.
+  uplift: { netPsf: upliftPsf, combination: "SAMPLE: 0.6D + 0.6W", source: SAMPLE },
+  bracing: { topIn: "held", bottomIn: 48, freeEndHeld: true, source: "SAMPLE: deck on the top flanges, strap below, fascia track at the eave" },
+  carrierBracing: { topIn: 24, bottomIn: 24, freeEndHeld: true, source: "SAMPLE: a rafter each side at 24 in, clipped top and bottom" },
+  ...more,
+});
+const settled: Partial<Design> = { connections, separately: Object.fromEntries((["edges", "supports", "diaphragm", "built_up", "uplift", "other_loads"] as const).map((k) => [k, `SAMPLE: calculation ${k}`])) };
+
+function records(ctx: ScriptContext): void {
+  for (const [key, instrument, edition, name] of [["aisi_s100", "AISI S100", "2016", "AISI S100-16"], ["aisi_s240", "AISI S240", "2015", "AISI S240-15"]] as const) {
+    const has = ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`);
+    if (!has) ctx.edit({
+      type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
+      inputs: [{ key: "instrument", value: instrument }, { key: "edition", value: edition }, { key: "source_reference", value: "SAMPLE record for this example; replace with the project's adoption record" }],
+      reasoning: "SAMPLE record so the example runs on a model with none. Not an adoption finding.", decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition, confidence: "low",
+    });
+  }
+}
+const story = (r: SteelDeckInfo) => ({
+  framed: r.complete, engineering: r.engineering, members: r.members.length,
+  cutList: r.cutList.map((c) => `${c.count} x ${c.designation} ${c.role} at ${Math.round((c.lengthMm / IN) * 16) / 16} in${c.slope ? `, ${+(c.slope * 12).toFixed(2)} in 12` : ""}`),
+  checks: r.design.map((d) => `${d.target}: ${d.status}${d.worst === null ? "" : ` at ${d.worst.toFixed(2)}`}, ${d.why}`),
+  toSupports: r.supportLoads.map((s) => `${s.id}: ${Math.round(s.mostLb)} lb down and ${Math.round(s.upliftLb)} lb up at most at one place`),
+  open: r.unresolved, findings: r.findings.map((f) => `${f.severity}: ${f.message}`),
+});
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "slab", "beam", "column", "component", "part", "determination", "architecture.roof"] },
+  parameters: {},
+  notes: { publicNote: "Frame a gable, a hip and a shed roof in cold-formed steel, check them to AISI S100-16 from stated SAMPLE loads and uplift, and show what a valley does." },
+  run(ctx) {
+    records(ctx);
+    const l1 = building.level(ctx, { name: "Steel Roof Level 1", elevation: ft(0) });
+    const at = (dx: number) => (xIn: number, yIn: number) => ({ x: inch(X0 + dx + xIn), y: inch(Y0 + yIn) });
+    const walls = (p: ReturnType<typeof at>, ends: readonly (readonly [number, number, number, number, number])[]) => ends.map(([x0, y0, x1, y1, h]) => building.wall(ctx, { level: l1, from: p(x0, y0), to: p(x1, y1), thickness: inch(5.5), height: inch(h) }));
+    // The roof's underside at the eave edge, 12 in outside the wall, so each rafter's underside meets the wall's outer face at its top.
+    const baseOffset = inch(WALL + PLUMB - 6);
+
+    // 2. The gable.
+    const g = at(0);
+    const eaves = walls(g, [[0, 2.75, 360, 2.75, WALL], [0, 285.25, 360, 285.25, WALL]]);
+    const gable = building.roof(ctx, { level: l1, points: [g(0, -12), g(360, -12), g(360, 300), g(0, 300)], form: "gable", slopeDirectionDeg: 90, slopeRise: 0.5, thickness: inch(1), baseOffset });
+    const gableLayout: SteelRoofSpec["layout"] = {
+      rafter: "800S162-54", spacingMm: 24 * IN, supports: eaves, blockingAtSupports: true, bridging: { widthIn: 1.5, mils: 43, rowsMm: [56 * IN, 98 * IN] },
+      ridge: { size: "1200S250-97", plies: 2, postsMm: [2.75, 120, 240, 357.25].map((v) => v * IN), post: "600S250-97", postPlies: 2, postBaseMm: 0 },
+    };
+    const set = structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12) });
+    ctx.report("2. Gable roof, before its connections are stated", story(structural.steelRoofOf(ctx, set)));
+
+    // 3. The hip roof.
+    const h = at(480);
+    const ring = walls(h, [[0, 2.75, 360, 2.75, WALL], [0, 285.25, 360, 285.25, WALL], [2.75, 0, 2.75, 288, WALL], [357.25, 0, 357.25, 288, WALL]]);
+    const hip = building.roof(ctx, { level: l1, points: [h(-12, -12), h(372, -12), h(372, 300), h(-12, 300)], form: "hip", slopeRise: 0.5, thickness: inch(1), baseOffset });
+    const hipSet = structural.steelRoof(ctx, {
+      roof: hip, design: design(12, settled),
+      layout: { rafter: "800S162-54", spacingMm: 24 * IN, supports: ring, bridging: { widthIn: 1.5, mils: 43, rowsMm: [56 * IN, 98 * IN] }, hip: { size: "800S250-97", plies: 2 }, ridge: { size: "1200S250-97", plies: 2, postsMm: [2 * IN, 70 * IN], post: "600S250-97", postPlies: 2, postBaseMm: 0 } },
+    });
+    ctx.report("3. Hip roof", story(structural.steelRoofOf(ctx, hipSet)));
+
+    // 4. The shed roof, between a low and a high wall.
+    const s = at(960);
+    const plumb = 10 * Math.sqrt(1 + 0.25 ** 2);
+    const base = WALL + plumb - 3;
+    const lowHigh = walls(s, [[0, 2.75, 192, 2.75, WALL], [0, 141.25, 192, 141.25, base + 0.25 * 150.5 - plumb]]);
+    const shed = building.roof(ctx, { level: l1, points: [s(0, -12), s(192, -12), s(192, 144), s(0, 144)], form: "shed", slopeRise: 0.25, slopeDirectionDeg: 90, thickness: inch(1), baseOffset: inch(base), holes: [[s(64, 48), s(96, 48), s(96, 96), s(64, 96)]] });
+    const shedSet = structural.steelRoof(ctx, {
+      roof: shed, design: design(12, settled),
+      layout: { rafter: "1000S162-54", spacingMm: 16 * IN, supports: lowHigh, headerPlies: 2, trimmerPlies: 2, bridging: { widthIn: 1.5, mils: 43, rowsMm: [56 * IN, 102 * IN] } },
+    });
+    ctx.report("4. Shed roof with a skylight", story(structural.steelRoofOf(ctx, shedSet)));
+
+    // 5. The gable's connections stated, then accepted for these loads only.
+    structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12, settled) });
+    structural.acceptSteelRoof(ctx, set);
+    const accepted = structural.steelRoofOf(ctx, set).acceptance;
+    structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(20, settled) });
+    const windier = structural.steelRoofOf(ctx, set).acceptance;
+    structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12, settled) });
+    ctx.report("5. Acceptance", { accepted, windier, putBack: structural.steelRoofOf(ctx, set).acceptance, engineering: structural.steelRoofOf(ctx, set).engineering });
+
+    // 6. Unbalanced snow by roof plane, and a drift that falls away from the west end, in that case only.
+    const plan = (xIn: number, yIn: number) => ({ x: (X0 + xIn) * IN, y: (Y0 + yIn) * IN });
+    const snow: Partial<Design> = {
+      ...settled,
+      cases: [{ id: "UNB", label: "Unbalanced snow", planes: { f0: { steadyPsf: 12, patternPsf: 32, service: { patternPsf: 32 } }, f1: { steadyPsf: 12, patternPsf: 6, service: { patternPsf: 6 } } }, source: SAMPLE }],
+      placed: [{ id: "DRIFT", area: [plan(0, -12), plan(96, -12), plan(96, 300), plan(0, 300)], pattern: 25, taper: { from: plan(0, 0), to: plan(96, 0) }, cases: ["UNB"], source: SAMPLE }],
+    };
+    structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12, snow) });
+    const snowy = structural.steelRoofOf(ctx, set);
+    ctx.report("6. Snow on one side, with a drift", { engineering: snowy.engineering, checks: snowy.design.map((d) => `${d.target}: ${d.status}${d.worst === null ? "" : ` at ${d.worst.toFixed(2)}`}, ${d.why}`), acceptance: snowy.acceptance });
+    structural.steelRoof(ctx, { roof: gable, layout: gableLayout, design: design(12, settled) });
+
+    // 7. A roof with a valley.
+    const v = at(1260);
+    const all = walls(v, [[0, 2.75, 360, 2.75, WALL], [2.75, 0, 2.75, 456, WALL]]);
+    const ell = building.roof(ctx, { level: l1, points: [v(-12, -12), v(372, -12), v(372, 300), v(204, 300), v(204, 468), v(-12, 468)], form: "hip", slopeRise: 0.5, thickness: inch(1), baseOffset });
+    const ellSet = structural.steelRoof(ctx, { roof: ell, layout: { rafter: "800S162-54", spacingMm: 24 * IN, supports: all } });
+    const valley = structural.steelRoofOf(ctx, ellSet);
+    let saved = "";
+    try { structural.saveSteelRoof(ctx, ellSet); } catch (e) { saved = String(e).replace(/^\w*Error: /, ""); }
+    ctx.report("7. A roof with a valley", { framed: valley.complete, why: valley.findings.filter((f) => f.severity === "error").map((f) => f.message), saving: saved });
+    // It frames nothing that could be built, so it is not left in the model.
+    ctx.edit({ type: "delete_elements", ids: [ellSet, ell, ...all], policy: "disconnect" });
+    ctx.label(`Steel roofs: ${structural.steelRoofs(ctx).reduce((n, r) => n + r.members.length, 0)} pieces in three roofs. SAMPLE values, not for construction.`);
   },
 });
 ```
@@ -8285,6 +10366,591 @@ export default defineScript({
 
 </details>
 
+## structural.foundationDepth
+
+State a review of how deep footings bear below the ground, and of the anchor bolts through sill plates. frost: { depthIn, status, source }; only status confirmed is a criterion, and an informational depth (a state climate table) checks nothing. minimum: { depthIn, source }, or left out to use IRC 2021 R403.1.4 where that is the confirmed Code of Record. grade: { surfaces } names one or two ground surfaces (finished and undisturbed; the lower counts) or { elevationIn, source }. footings: [{ id, place: exterior or interior, grade?, exception?: { kind, source }, slopeAlternate? }]. An insulated_shallow exception gives depthIn, still checked; accessory_light_frame and accessory_other give areaFt2 and eaveFt, held to IRC 2021 R403.1.4.1. Slopes steeper than 1 in 3 are read from the ground surfaces against R403.1.7. A footing within 20 ft that is neither listed nor in leftOut: [{ id, reason }] is reported. anchors: { rule: "irc" (R403.1.6) or your own spacing and end distances with a source, diameterIn, embedIn, walls: framed wall ids, stockFt?, short?, washer?, seismic?: { category, townhouse, stories, source }, monolithic?, design?, loads? }. design (concrete strength, bolt kind and steel, head or hook, plate species) with loads (factored and service, on each foot of plate, by wall) checks every bolt where it stands to ACI 318-19 chapter 17 and the NDS 2018; post-installed kinds need their evaluation report, typed value by value with its number and expiry. A bolt with no design is only placed: it reads not_checked and the review is not complete. Uplift also needs plateDetail: [{ walls, route }], how the plate is kept from bending across its grain. uses: [{ walls, use: interior_braced, interior_bearing or unbraced_line, fasteners?, source }]. Bolts under a wall that stands on block are read from that wall's masonry design. holdDowns: [{ id, wall, end, offsetIn, strength, service, device, post, anchor, footing, lateral? }] follows each hold-down link by link; lateral: { system, segment } reads its tension from structural.lateralSystem. beside on a footing: spaces against it, heated, unheated or open. insulation: the R403.3 values the engineer read and what is there. drainage: the street gutter or inlet for R403.1.7.3. stepped: braced lines on a stepped foundation (R602.11.2). slopeStability is shown and checks nothing. Its sheet block takes options.show: depths or anchorage, or all of it. It moves no footing. Returns the review's id.
+
+```ts
+foundationDepth(ctx: ScriptContext, spec: FoundationDepthSpec): string
+```
+
+Topics: structural, foundation, frost depth, frost line, embedment, footing depth, depth below grade, terrain, grade, anchor bolt, sill plate, sill anchorage, slope setback, plate washer, hold-down, holdown, adhesive anchor, post-installed anchor, epoxy anchor, frost-protected shallow foundation, FPSF, stepped foundation, concrete breakout, ACI 318, NDS, IRC, residential
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * How deep a house's footings bear below the ground, and the bolts through its
+ * sill plates.
+ *
+ * 1. A 28 ft x 20 ft house on 8 in stem walls, with a post pad inside, laid
+ *    out from its walls.
+ * 2. The ground: the undisturbed surface falls 10 in from west to east, and
+ *    the finished ground is built up level. The lower of the two counts.
+ * 3. A frost depth from a state table is for information only: it checks nothing.
+ * 4. A confirmed 22 in frost depth, to see which footings are too shallow.
+ * 5. The confirmed 18 in frost depth, the least depth in IRC 2021 R403.1.4,
+ *    an exception for the inside pad, and sill bolts by R403.1.6, in plates
+ *    cut to 16 ft, each bolt checked where it stands to ACI 318-19 and the NDS.
+ * 6. What a bank close to the south wall, and twice the shear, would show.
+ * 7. The same bolts with nothing said of their strength: placed is not checked.
+ * 8. A hold-down followed from its strap to the footing, with a cast-in anchor
+ *    and then with an adhesive one too short for the load.
+ * 9. Insulation in place of depth where the frost goes deeper (IRC R403.3),
+ *    and the foundation's height over the street gutter (R403.1.7.3).
+ *
+ * Every depth and source is a SAMPLE, not a design. Nothing is moved.
+ *
+ * Run it: `npm run example -- foundation-frost-depth`.
+ */
+import { building, civil, defineScript, structural, units, type FoundationDepthInfo, type FoundationDepthSpec } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const X0 = 1700;
+const Y0 = -900;
+const at = (x: number, y: number) => ({ x: ft(X0 + x), y: ft(Y0 + y) });
+const inches = (m: { value: number } | null) => (m === null ? "not known" : `${(m.value / 0.0254).toFixed(1)} in`);
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Measure how deep a small house's footings bear below the ground beside them, against SAMPLE frost and least depths, and lay out its sill bolts." },
+  run(ctx) {
+    // The IRC edition the least depth and the bolt rule come from. Only a model without one gets a SAMPLE.
+    if (!ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === "code_of_record.structural.irc")) ctx.edit({
+      type: "record_determination", determinationId: "det-code-structural-irc-sample", subject: { kind: "model" }, key: "code_of_record.structural.irc", title: "Structural Code of Record: IRC 2021 (SAMPLE)", value: "IRC 2021",
+      inputs: [{ key: "instrument", value: "IRC" }, { key: "edition", value: "2021" }, { key: "source_reference", value: "SAMPLE record for this example; replace with the project's adoption record" }],
+      reasoning: "SAMPLE record so the example runs on a model with none. Not an adoption finding.", decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition: "2021", confidence: "low",
+    });
+
+    // 1. The house and its foundation.
+    const level = building.level(ctx, { name: "Frost example", elevation: ft(0) });
+    const wall = (a: [number, number], b: [number, number]) => building.wall(ctx, { level, from: at(...a), to: at(...b), thickness: inch(5.5), height: ft(9) });
+    const walls = [wall([0, 0], [28, 0]), wall([28, 0], [28, 20]), wall([28, 20], [0, 20]), wall([0, 20], [0, 0])];
+    const [south, east, north, west] = walls as [string, string, string, string];
+    building.door(ctx, { wall: south, along: ft(9), width: inch(36), height: inch(80) });
+    const post = building.column(ctx, { level, at: at(14, 10), width: inch(5.5), depth: inch(5.5), height: ft(9), material: "wood", mark: "Inside post" });
+    const strip = { width: inch(16), thickness: inch(8), top: inch(-24) };
+    const laid = structural.layFoundation(ctx, {
+      level,
+      walls: walls.map((w, i) => ({ wall: w, strip: { ...strip, mark: `YF${i + 1}` }, stem: { thickness: inch(8), mark: `YS${i + 1}` } })),
+      columns: [{ column: post, pad: { width: inch(36), thickness: inch(12), top: inch(-12), mark: "YP1" }, pedestal: { width: inch(12), mark: "YD1" } }],
+    });
+    for (const w of walls) structural.frameWall(ctx, { wall: w, studSize: "2x6", studSpacing: inch(16), topPlates: 2, bearing: "bearing", headerSize: "2-2x10", jacksPerSide: 1 });
+
+    // 2. The ground, as two surfaces from their own points alone. Elevations are on the levels' zero.
+    const ground = (id: string, name: string, role: "existing" | "proposed", west: number, east: number) => civil.buildGradingSurface(ctx, {
+      id, name, role, level, featureLineIds: [], spotPoints: ([[-10, -10, west], [38, -10, east], [38, 30, east], [-10, 30, west]] as const).map(([x, y, z]) => ({ ...at(x, y), elevation: inch(z) })),
+    });
+    // The same finished ground falling 12 ft at 1 in 1 from a foot south of the south wall. Used in step 6 alone.
+    const banked = civil.buildGradingSurface(ctx, {
+      id: "gs-frost-banked", name: "Finished ground with a bank", role: "proposed", level, featureLineIds: [],
+      spotPoints: [-60, 90].flatMap((x) => ([[-60, -150], [-13, -150], [-1, -6], [80, -6]] as const).map(([y, z]) => ({ ...at(x, y), elevation: inch(z) }))),
+    });
+    const undisturbed = ground("gs-frost-undisturbed", "Undisturbed ground", "existing", -3, -13);
+    const finished = ground("gs-frost-finished", "Finished ground", "proposed", -6, -6);
+
+    // 3. A depth for information only.
+    const strips = [south, east, north, west].map((w) => laid.made.strips[w] ?? "");
+    const spec: FoundationDepthSpec = {
+      jurisdiction: "SAMPLE County", grade: { surfaces: [undisturbed, finished] },
+      footings: strips.map((id) => ({ id, place: "exterior" as const })),
+      // The pad inside is left out here on purpose. A footing nearby that is neither listed nor left out is reported.
+      leftOut: [{ id: laid.made.pads[post] ?? "", reason: "SAMPLE: reviewed in step 5" }],
+      frost: { depthIn: 24, status: "informational", source: "SAMPLE: a state-wide climate table" },
+    };
+    const review = structural.foundationDepth(ctx, spec);
+    const report = (title: string) => {
+      const r = structural.foundationDepthOf(ctx, review);
+      ctx.report(title, {
+        everythingChecked: r.complete,
+        footings: r.footings.map((f) => `${f.mark}, ${f.place}: ${inches(f.depth)} deep. Frost ${f.frost.status}${f.frost.required ? ` (${inches(f.frost.required)})` : ""}. Least depth ${f.minimum.status}${f.minimum.required ? ` (${inches(f.minimum.required)})` : ""}`),
+        findings: r.findings.map((f) => `${f.severity}: ${f.message}`),
+      });
+      return r;
+    };
+    report("3. A frost depth for information only");
+
+    // 4. A confirmed depth deeper than some footings.
+    structural.foundationDepth(ctx, { ...spec, id: review, frost: { depthIn: 22, status: "confirmed", source: "SAMPLE: a deeper frost depth, to see what falls short" } });
+    report("4. If the confirmed frost depth were 22 in");
+
+    // 5. The review as it stands, with the inside pad and the sill bolts.
+    const sample = { combination: "SAMPLE: 1.2D + 1.0W + L", source: "SAMPLE: the lateral design" }, service = { combination: "SAMPLE: D + 0.6W", source: "SAMPLE: the lateral design" };
+    const anchors = (alongPlf: number): NonNullable<FoundationDepthSpec["anchors"]> => ({
+      rule: "irc", diameterIn: 0.5, embedIn: 7, walls, stockFt: 16,
+      washer: { widthIn: 3, lengthIn: 3, thicknessIn: 0.229, holeIn: 0.5625 }, seismic: { category: "B", stories: 1, source: "SAMPLE: ground motion report" },
+      design: { fcPsi: 3000, kind: "headed", fyPsi: 36_000, fuPsi: 58_000, ductile: true, headAreaIn2: 0.291, plate: { specificGravity: 0.5, fcPerpPsi: 625, source: "SAMPLE: stamped lumber grade", cd: 1.6 } },
+      loads: [{ walls, strength: { alongPlf, acrossPlf: 60, ...sample }, service: { alongPlf: alongPlf * 0.6, acrossPlf: 36, ...service } }],
+    });
+    const final: FoundationDepthSpec = {
+      ...spec, id: review, leftOut: undefined, frost: { depthIn: 18, status: "confirmed", source: "SAMPLE: building official, by letter" }, geotechnical: "SAMPLE: soil report 0000",
+      footings: [...spec.footings, { id: laid.made.pads[post] ?? "", place: "interior", exception: { kind: "heated_space", source: "SAMPLE: the engineer's statement that this space stays heated" } }],
+      anchors: anchors(250),
+    };
+    structural.foundationDepth(ctx, final);
+    const r = report("5. The confirmed frost depth, 18 in");
+    const names: Readonly<Record<string, string>> = { [south]: "south", [east]: "east", [north]: "north", [west]: "west" };
+    ctx.report("5. Sill bolts", { rule: r.boltRule, plates: r.plates.map((p) => `${names[p.wall] ?? p.wall}, ${inches(p.length)} plate: ${p.why ?? `${p.bolts} bolts, widest gap ${inches(p.widestGap)}`}`), inConcrete: `${r.bolts.filter((b) => b.into !== null).length} of ${r.bolts.length}` });
+    const worst = (x: FoundationDepthInfo) => x.bolts.flatMap((bolt) => bolt.checks).filter((c) => c.ratio !== null).sort((c, d) => (d.ratio ?? 0) - (c.ratio ?? 0))[0];
+    const said = (x: FoundationDepthInfo) => { const c = worst(x); return c ? `${c.label}: ${(c.ratio ?? 0).toFixed(2)} of its strength (${c.clause})` : "none checked"; };
+    ctx.report("5. The bolt nearest its limit", said(r));
+
+    // 6. Two things that don't pass, then the review put back.
+    structural.foundationDepth(ctx, { ...final, grade: { surfaces: [banked] }, anchors: anchors(500) });
+    const wrong = structural.foundationDepthOf(ctx, review);
+    ctx.report("6. With a bank by the south wall and twice the shear", {
+      slopes: wrong.footings.filter((f) => f.slope.status !== "not_applicable").map((f) => `${f.mark}: ${f.slope.status}. ${f.slope.why}`), bolt: said(wrong),
+    });
+
+    // 7. Spacing alone. The bolts read "not_checked", and so does the review.
+    const { design: _design, loads: _loads, ...layout } = anchors(250);
+    structural.foundationDepth(ctx, { ...final, anchors: layout });
+    const placed = structural.foundationDepthOf(ctx, review);
+    ctx.report("7. Bolts placed, with no strength stated", { everythingChecked: placed.complete, bolts: `${placed.bolts.filter((b) => b.strength === "not_checked").length} of ${placed.bolts.length} not checked`, findings: placed.findings.filter((f) => f.code === "strength-unchecked").map((f) => f.message) });
+
+    // 8. A hold-down at the south wall's west end. Every strength is typed, at the load level its own source gives.
+    type HoldDown = NonNullable<FoundationDepthSpec["holdDowns"]>[number];
+    const steel = { fcPsi: 3000, fyPsi: 36_000, fuPsi: 58_000, ductile: true };
+    const hold = (anchor: NonNullable<HoldDown["anchor"]>): HoldDown => ({
+      id: "HD1", wall: south, end: "start", offsetIn: 6,
+      strength: { tensionLb: 2500, alongLb: 0, acrossLb: 0, sustainedLb: 0, combination: "SAMPLE: 0.9D + 1.0W", source: "SAMPLE: the lateral design" },
+      service: { tensionLb: 1500, compressionLb: 2800, combination: "SAMPLE: 0.6D + 0.6W", source: "SAMPLE: the lateral design" },
+      device: { product: "SAMPLE strap", capacityLb: 2400, level: "service", source: "SAMPLE: the maker's report" },
+      post: { size: "(2) 2x6", capacityLb: 2300, level: "service", source: "SAMPLE: its nailing", alongIn: 3, acrossIn: 5.5, fcPerpPsi: 625, plateSource: "SAMPLE: stamped lumber grade" },
+      anchor, footing: { capacityLb: 2600, level: "service", source: "SAMPLE: the footing's own uplift check" },
+    });
+    const path = (anchor: NonNullable<HoldDown["anchor"]>) => {
+      structural.foundationDepth(ctx, { ...final, holdDowns: [hold(anchor)] });
+      const h = structural.foundationDepthOf(ctx, review).holdDowns[0];
+      return h ? { result: h.status, links: h.links.map((l) => `${l.label} (${l.name}): ${l.status}${l.ratio === null ? "" : `, ${l.ratio.toFixed(2)} of its strength`}`), liftsFooting: `${h.toFooting.strengthLb ?? "?"} lb factored, ${h.toFooting.serviceLb ?? "?"} lb service` } : "not read";
+    };
+    ctx.report("8. A hold-down on an adhesive anchor 6 in deep", path({
+      diameterIn: 0.625, embedIn: 6,
+      design: {
+        ...steel, kind: "adhesive", aggregateIn: 0.75, installation: { concreteAgeDays: 28, direction: "down", source: "SAMPLE: site record" },
+        report: { name: "SAMPLE adhesive", number: "SAMPLE-0000", standard: "ACI 355.4", expires: "2028-01-31", checkedOn: "2026-12-26", category: "1", seismic: false, cracked: true, criticalEdgeIn: 12, bond: { crackedPsi: 500, uncrackedPsi: 1000, conditions: "SAMPLE: dry hole" }, least: { spacingIn: 3, edgeIn: 2.5, thicknessIn: 8 } },
+      },
+    }));
+    const cast: NonNullable<HoldDown["anchor"]> = { diameterIn: 0.625, embedIn: 14, design: { ...steel, kind: "headed", headAreaIn2: 0.671 } };
+    ctx.report("8. The same on a cast-in bolt 14 in deep", path(cast));
+
+    // 9. Insulation instead of depth, and the gutter.
+    const said9 = "SAMPLE: the engineer's reading";
+    structural.foundationDepth(ctx, {
+      ...final, holdDowns: [hold(cast)], frost: { depthIn: 42, status: "confirmed", source: "SAMPLE: a colder site" },
+      footings: [...strips.map((id) => ({ id, place: "exterior" as const, exception: { kind: "insulated_shallow" as const, source: "SAMPLE: IRC 2021 R403.3" } })), ...final.footings.slice(strips.length)],
+      insulation: {
+        design: "irc", airFreezingIndex: { value: 1500, source: "SAMPLE: climate record" }, heated: { monthlyMeanF: 68, source: "SAMPLE: the owner" }, unheatedSpaces: { any: false, source: "SAMPLE: no garage or porch" },
+        required: { verticalR: 5, wallR: 0, cornerR: 0, aIn: 0, bIn: 0, cIn: 0, depthIn: 14, source: said9 }, provided: { verticalR: 4, wallR: 0, cornerR: 0, aIn: 0, bIn: 0, cIn: 0, material: "XPS", standard: "ASTM C578 Type IV", longTermR: true, source: "SAMPLE: its label" },
+        drainage: { gradeFallsAway: true, groupISoil: true, source: "SAMPLE: soil report 0000" }, termites: { veryHeavy: false, source: "SAMPLE: the building official" },
+      },
+      drainage: { to: "street_gutter", at: { xIn: (X0 + 14) * 12, yIn: (Y0 - 40) * 12 }, elevationIn: -30, source: "SAMPLE: site survey" },
+    });
+    const cold = structural.foundationDepthOf(ctx, review);
+    ctx.report("9. Insulation in place of depth, one R short", { insulation: cold.insulation?.items.filter((i) => i.status !== "met").map((i) => `${i.label}: ${i.status}. ${i.why}`), footings: cold.footings.map((f) => `${f.mark}: frost ${f.frost.status}`), overGutter: `${cold.drainage?.status}: ${cold.drainage?.footings.map((f) => `${inches(f.top)} where ${inches(f.needed)} is asked for`)[0]}` });
+
+    // The review as it stands: step 5, with the hold-down that passes.
+    structural.foundationDepth(ctx, { ...final, holdDowns: [hold(cast)], insulation: undefined, drainage: undefined });
+    ctx.label(`Foundation depth: ${r.footings.length} footings and ${r.bolts.length} sill bolts. SAMPLE depths, not for construction.`);
+  },
+});
+```
+
+</details>
+
+## structural.foundationDepthOf
+
+Read a foundation depth review as the model is now: for each footing its bottom, the lowest ground beside it, its depth, and the frost and least depths as met, short, excepted, not_applicable or not_checked with the reason; its slope reading and the nearest ground from the side; for each sill plate its bolts, widest gap or why it has none, and byMasonry where they are in block; plateJoints; each bolt's place, the concrete under it, its checks (key, demand, capacity, ratio, clause) and strength; holdDowns with every link, stepped, insulation and drainage; unreviewed footings nearby; and what is missing. complete means every depth and bolt listed was checked, not that it passed; a bolt placed by spacing alone is not. A slope past the ground given shows in slope.status.
+
+```ts
+foundationDepthOf(ctx: ScriptContext, id: string): FoundationDepthInfo
+```
+
+Topics: structural, foundation, frost depth, embedment, footing depth, anchor bolt, sill plate
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * How deep a house's footings bear below the ground, and the bolts through its
+ * sill plates.
+ *
+ * 1. A 28 ft x 20 ft house on 8 in stem walls, with a post pad inside, laid
+ *    out from its walls.
+ * 2. The ground: the undisturbed surface falls 10 in from west to east, and
+ *    the finished ground is built up level. The lower of the two counts.
+ * 3. A frost depth from a state table is for information only: it checks nothing.
+ * 4. A confirmed 22 in frost depth, to see which footings are too shallow.
+ * 5. The confirmed 18 in frost depth, the least depth in IRC 2021 R403.1.4,
+ *    an exception for the inside pad, and sill bolts by R403.1.6, in plates
+ *    cut to 16 ft, each bolt checked where it stands to ACI 318-19 and the NDS.
+ * 6. What a bank close to the south wall, and twice the shear, would show.
+ * 7. The same bolts with nothing said of their strength: placed is not checked.
+ * 8. A hold-down followed from its strap to the footing, with a cast-in anchor
+ *    and then with an adhesive one too short for the load.
+ * 9. Insulation in place of depth where the frost goes deeper (IRC R403.3),
+ *    and the foundation's height over the street gutter (R403.1.7.3).
+ *
+ * Every depth and source is a SAMPLE, not a design. Nothing is moved.
+ *
+ * Run it: `npm run example -- foundation-frost-depth`.
+ */
+import { building, civil, defineScript, structural, units, type FoundationDepthInfo, type FoundationDepthSpec } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const X0 = 1700;
+const Y0 = -900;
+const at = (x: number, y: number) => ({ x: ft(X0 + x), y: ft(Y0 + y) });
+const inches = (m: { value: number } | null) => (m === null ? "not known" : `${(m.value / 0.0254).toFixed(1)} in`);
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Measure how deep a small house's footings bear below the ground beside them, against SAMPLE frost and least depths, and lay out its sill bolts." },
+  run(ctx) {
+    // The IRC edition the least depth and the bolt rule come from. Only a model without one gets a SAMPLE.
+    if (!ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === "code_of_record.structural.irc")) ctx.edit({
+      type: "record_determination", determinationId: "det-code-structural-irc-sample", subject: { kind: "model" }, key: "code_of_record.structural.irc", title: "Structural Code of Record: IRC 2021 (SAMPLE)", value: "IRC 2021",
+      inputs: [{ key: "instrument", value: "IRC" }, { key: "edition", value: "2021" }, { key: "source_reference", value: "SAMPLE record for this example; replace with the project's adoption record" }],
+      reasoning: "SAMPLE record so the example runs on a model with none. Not an adoption finding.", decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition: "2021", confidence: "low",
+    });
+
+    // 1. The house and its foundation.
+    const level = building.level(ctx, { name: "Frost example", elevation: ft(0) });
+    const wall = (a: [number, number], b: [number, number]) => building.wall(ctx, { level, from: at(...a), to: at(...b), thickness: inch(5.5), height: ft(9) });
+    const walls = [wall([0, 0], [28, 0]), wall([28, 0], [28, 20]), wall([28, 20], [0, 20]), wall([0, 20], [0, 0])];
+    const [south, east, north, west] = walls as [string, string, string, string];
+    building.door(ctx, { wall: south, along: ft(9), width: inch(36), height: inch(80) });
+    const post = building.column(ctx, { level, at: at(14, 10), width: inch(5.5), depth: inch(5.5), height: ft(9), material: "wood", mark: "Inside post" });
+    const strip = { width: inch(16), thickness: inch(8), top: inch(-24) };
+    const laid = structural.layFoundation(ctx, {
+      level,
+      walls: walls.map((w, i) => ({ wall: w, strip: { ...strip, mark: `YF${i + 1}` }, stem: { thickness: inch(8), mark: `YS${i + 1}` } })),
+      columns: [{ column: post, pad: { width: inch(36), thickness: inch(12), top: inch(-12), mark: "YP1" }, pedestal: { width: inch(12), mark: "YD1" } }],
+    });
+    for (const w of walls) structural.frameWall(ctx, { wall: w, studSize: "2x6", studSpacing: inch(16), topPlates: 2, bearing: "bearing", headerSize: "2-2x10", jacksPerSide: 1 });
+
+    // 2. The ground, as two surfaces from their own points alone. Elevations are on the levels' zero.
+    const ground = (id: string, name: string, role: "existing" | "proposed", west: number, east: number) => civil.buildGradingSurface(ctx, {
+      id, name, role, level, featureLineIds: [], spotPoints: ([[-10, -10, west], [38, -10, east], [38, 30, east], [-10, 30, west]] as const).map(([x, y, z]) => ({ ...at(x, y), elevation: inch(z) })),
+    });
+    // The same finished ground falling 12 ft at 1 in 1 from a foot south of the south wall. Used in step 6 alone.
+    const banked = civil.buildGradingSurface(ctx, {
+      id: "gs-frost-banked", name: "Finished ground with a bank", role: "proposed", level, featureLineIds: [],
+      spotPoints: [-60, 90].flatMap((x) => ([[-60, -150], [-13, -150], [-1, -6], [80, -6]] as const).map(([y, z]) => ({ ...at(x, y), elevation: inch(z) }))),
+    });
+    const undisturbed = ground("gs-frost-undisturbed", "Undisturbed ground", "existing", -3, -13);
+    const finished = ground("gs-frost-finished", "Finished ground", "proposed", -6, -6);
+
+    // 3. A depth for information only.
+    const strips = [south, east, north, west].map((w) => laid.made.strips[w] ?? "");
+    const spec: FoundationDepthSpec = {
+      jurisdiction: "SAMPLE County", grade: { surfaces: [undisturbed, finished] },
+      footings: strips.map((id) => ({ id, place: "exterior" as const })),
+      // The pad inside is left out here on purpose. A footing nearby that is neither listed nor left out is reported.
+      leftOut: [{ id: laid.made.pads[post] ?? "", reason: "SAMPLE: reviewed in step 5" }],
+      frost: { depthIn: 24, status: "informational", source: "SAMPLE: a state-wide climate table" },
+    };
+    const review = structural.foundationDepth(ctx, spec);
+    const report = (title: string) => {
+      const r = structural.foundationDepthOf(ctx, review);
+      ctx.report(title, {
+        everythingChecked: r.complete,
+        footings: r.footings.map((f) => `${f.mark}, ${f.place}: ${inches(f.depth)} deep. Frost ${f.frost.status}${f.frost.required ? ` (${inches(f.frost.required)})` : ""}. Least depth ${f.minimum.status}${f.minimum.required ? ` (${inches(f.minimum.required)})` : ""}`),
+        findings: r.findings.map((f) => `${f.severity}: ${f.message}`),
+      });
+      return r;
+    };
+    report("3. A frost depth for information only");
+
+    // 4. A confirmed depth deeper than some footings.
+    structural.foundationDepth(ctx, { ...spec, id: review, frost: { depthIn: 22, status: "confirmed", source: "SAMPLE: a deeper frost depth, to see what falls short" } });
+    report("4. If the confirmed frost depth were 22 in");
+
+    // 5. The review as it stands, with the inside pad and the sill bolts.
+    const sample = { combination: "SAMPLE: 1.2D + 1.0W + L", source: "SAMPLE: the lateral design" }, service = { combination: "SAMPLE: D + 0.6W", source: "SAMPLE: the lateral design" };
+    const anchors = (alongPlf: number): NonNullable<FoundationDepthSpec["anchors"]> => ({
+      rule: "irc", diameterIn: 0.5, embedIn: 7, walls, stockFt: 16,
+      washer: { widthIn: 3, lengthIn: 3, thicknessIn: 0.229, holeIn: 0.5625 }, seismic: { category: "B", stories: 1, source: "SAMPLE: ground motion report" },
+      design: { fcPsi: 3000, kind: "headed", fyPsi: 36_000, fuPsi: 58_000, ductile: true, headAreaIn2: 0.291, plate: { specificGravity: 0.5, fcPerpPsi: 625, source: "SAMPLE: stamped lumber grade", cd: 1.6 } },
+      loads: [{ walls, strength: { alongPlf, acrossPlf: 60, ...sample }, service: { alongPlf: alongPlf * 0.6, acrossPlf: 36, ...service } }],
+    });
+    const final: FoundationDepthSpec = {
+      ...spec, id: review, leftOut: undefined, frost: { depthIn: 18, status: "confirmed", source: "SAMPLE: building official, by letter" }, geotechnical: "SAMPLE: soil report 0000",
+      footings: [...spec.footings, { id: laid.made.pads[post] ?? "", place: "interior", exception: { kind: "heated_space", source: "SAMPLE: the engineer's statement that this space stays heated" } }],
+      anchors: anchors(250),
+    };
+    structural.foundationDepth(ctx, final);
+    const r = report("5. The confirmed frost depth, 18 in");
+    const names: Readonly<Record<string, string>> = { [south]: "south", [east]: "east", [north]: "north", [west]: "west" };
+    ctx.report("5. Sill bolts", { rule: r.boltRule, plates: r.plates.map((p) => `${names[p.wall] ?? p.wall}, ${inches(p.length)} plate: ${p.why ?? `${p.bolts} bolts, widest gap ${inches(p.widestGap)}`}`), inConcrete: `${r.bolts.filter((b) => b.into !== null).length} of ${r.bolts.length}` });
+    const worst = (x: FoundationDepthInfo) => x.bolts.flatMap((bolt) => bolt.checks).filter((c) => c.ratio !== null).sort((c, d) => (d.ratio ?? 0) - (c.ratio ?? 0))[0];
+    const said = (x: FoundationDepthInfo) => { const c = worst(x); return c ? `${c.label}: ${(c.ratio ?? 0).toFixed(2)} of its strength (${c.clause})` : "none checked"; };
+    ctx.report("5. The bolt nearest its limit", said(r));
+
+    // 6. Two things that don't pass, then the review put back.
+    structural.foundationDepth(ctx, { ...final, grade: { surfaces: [banked] }, anchors: anchors(500) });
+    const wrong = structural.foundationDepthOf(ctx, review);
+    ctx.report("6. With a bank by the south wall and twice the shear", {
+      slopes: wrong.footings.filter((f) => f.slope.status !== "not_applicable").map((f) => `${f.mark}: ${f.slope.status}. ${f.slope.why}`), bolt: said(wrong),
+    });
+
+    // 7. Spacing alone. The bolts read "not_checked", and so does the review.
+    const { design: _design, loads: _loads, ...layout } = anchors(250);
+    structural.foundationDepth(ctx, { ...final, anchors: layout });
+    const placed = structural.foundationDepthOf(ctx, review);
+    ctx.report("7. Bolts placed, with no strength stated", { everythingChecked: placed.complete, bolts: `${placed.bolts.filter((b) => b.strength === "not_checked").length} of ${placed.bolts.length} not checked`, findings: placed.findings.filter((f) => f.code === "strength-unchecked").map((f) => f.message) });
+
+    // 8. A hold-down at the south wall's west end. Every strength is typed, at the load level its own source gives.
+    type HoldDown = NonNullable<FoundationDepthSpec["holdDowns"]>[number];
+    const steel = { fcPsi: 3000, fyPsi: 36_000, fuPsi: 58_000, ductile: true };
+    const hold = (anchor: NonNullable<HoldDown["anchor"]>): HoldDown => ({
+      id: "HD1", wall: south, end: "start", offsetIn: 6,
+      strength: { tensionLb: 2500, alongLb: 0, acrossLb: 0, sustainedLb: 0, combination: "SAMPLE: 0.9D + 1.0W", source: "SAMPLE: the lateral design" },
+      service: { tensionLb: 1500, compressionLb: 2800, combination: "SAMPLE: 0.6D + 0.6W", source: "SAMPLE: the lateral design" },
+      device: { product: "SAMPLE strap", capacityLb: 2400, level: "service", source: "SAMPLE: the maker's report" },
+      post: { size: "(2) 2x6", capacityLb: 2300, level: "service", source: "SAMPLE: its nailing", alongIn: 3, acrossIn: 5.5, fcPerpPsi: 625, plateSource: "SAMPLE: stamped lumber grade" },
+      anchor, footing: { capacityLb: 2600, level: "service", source: "SAMPLE: the footing's own uplift check" },
+    });
+    const path = (anchor: NonNullable<HoldDown["anchor"]>) => {
+      structural.foundationDepth(ctx, { ...final, holdDowns: [hold(anchor)] });
+      const h = structural.foundationDepthOf(ctx, review).holdDowns[0];
+      return h ? { result: h.status, links: h.links.map((l) => `${l.label} (${l.name}): ${l.status}${l.ratio === null ? "" : `, ${l.ratio.toFixed(2)} of its strength`}`), liftsFooting: `${h.toFooting.strengthLb ?? "?"} lb factored, ${h.toFooting.serviceLb ?? "?"} lb service` } : "not read";
+    };
+    ctx.report("8. A hold-down on an adhesive anchor 6 in deep", path({
+      diameterIn: 0.625, embedIn: 6,
+      design: {
+        ...steel, kind: "adhesive", aggregateIn: 0.75, installation: { concreteAgeDays: 28, direction: "down", source: "SAMPLE: site record" },
+        report: { name: "SAMPLE adhesive", number: "SAMPLE-0000", standard: "ACI 355.4", expires: "2028-01-31", checkedOn: "2026-12-26", category: "1", seismic: false, cracked: true, criticalEdgeIn: 12, bond: { crackedPsi: 500, uncrackedPsi: 1000, conditions: "SAMPLE: dry hole" }, least: { spacingIn: 3, edgeIn: 2.5, thicknessIn: 8 } },
+      },
+    }));
+    const cast: NonNullable<HoldDown["anchor"]> = { diameterIn: 0.625, embedIn: 14, design: { ...steel, kind: "headed", headAreaIn2: 0.671 } };
+    ctx.report("8. The same on a cast-in bolt 14 in deep", path(cast));
+
+    // 9. Insulation instead of depth, and the gutter.
+    const said9 = "SAMPLE: the engineer's reading";
+    structural.foundationDepth(ctx, {
+      ...final, holdDowns: [hold(cast)], frost: { depthIn: 42, status: "confirmed", source: "SAMPLE: a colder site" },
+      footings: [...strips.map((id) => ({ id, place: "exterior" as const, exception: { kind: "insulated_shallow" as const, source: "SAMPLE: IRC 2021 R403.3" } })), ...final.footings.slice(strips.length)],
+      insulation: {
+        design: "irc", airFreezingIndex: { value: 1500, source: "SAMPLE: climate record" }, heated: { monthlyMeanF: 68, source: "SAMPLE: the owner" }, unheatedSpaces: { any: false, source: "SAMPLE: no garage or porch" },
+        required: { verticalR: 5, wallR: 0, cornerR: 0, aIn: 0, bIn: 0, cIn: 0, depthIn: 14, source: said9 }, provided: { verticalR: 4, wallR: 0, cornerR: 0, aIn: 0, bIn: 0, cIn: 0, material: "XPS", standard: "ASTM C578 Type IV", longTermR: true, source: "SAMPLE: its label" },
+        drainage: { gradeFallsAway: true, groupISoil: true, source: "SAMPLE: soil report 0000" }, termites: { veryHeavy: false, source: "SAMPLE: the building official" },
+      },
+      drainage: { to: "street_gutter", at: { xIn: (X0 + 14) * 12, yIn: (Y0 - 40) * 12 }, elevationIn: -30, source: "SAMPLE: site survey" },
+    });
+    const cold = structural.foundationDepthOf(ctx, review);
+    ctx.report("9. Insulation in place of depth, one R short", { insulation: cold.insulation?.items.filter((i) => i.status !== "met").map((i) => `${i.label}: ${i.status}. ${i.why}`), footings: cold.footings.map((f) => `${f.mark}: frost ${f.frost.status}`), overGutter: `${cold.drainage?.status}: ${cold.drainage?.footings.map((f) => `${inches(f.top)} where ${inches(f.needed)} is asked for`)[0]}` });
+
+    // The review as it stands: step 5, with the hold-down that passes.
+    structural.foundationDepth(ctx, { ...final, holdDowns: [hold(cast)], insulation: undefined, drainage: undefined });
+    ctx.label(`Foundation depth: ${r.footings.length} footings and ${r.bolts.length} sill bolts. SAMPLE depths, not for construction.`);
+  },
+});
+```
+
+</details>
+
+## structural.foundationDepthReviews
+
+Every foundation depth review in the model, read as structural.foundationDepthOf reads one.
+
+```ts
+foundationDepthReviews(ctx: ScriptContext): FoundationDepthInfo[]
+```
+
+Topics: structural, foundation, frost depth, anchor bolt
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * How deep a house's footings bear below the ground, and the bolts through its
+ * sill plates.
+ *
+ * 1. A 28 ft x 20 ft house on 8 in stem walls, with a post pad inside, laid
+ *    out from its walls.
+ * 2. The ground: the undisturbed surface falls 10 in from west to east, and
+ *    the finished ground is built up level. The lower of the two counts.
+ * 3. A frost depth from a state table is for information only: it checks nothing.
+ * 4. A confirmed 22 in frost depth, to see which footings are too shallow.
+ * 5. The confirmed 18 in frost depth, the least depth in IRC 2021 R403.1.4,
+ *    an exception for the inside pad, and sill bolts by R403.1.6, in plates
+ *    cut to 16 ft, each bolt checked where it stands to ACI 318-19 and the NDS.
+ * 6. What a bank close to the south wall, and twice the shear, would show.
+ * 7. The same bolts with nothing said of their strength: placed is not checked.
+ * 8. A hold-down followed from its strap to the footing, with a cast-in anchor
+ *    and then with an adhesive one too short for the load.
+ * 9. Insulation in place of depth where the frost goes deeper (IRC R403.3),
+ *    and the foundation's height over the street gutter (R403.1.7.3).
+ *
+ * Every depth and source is a SAMPLE, not a design. Nothing is moved.
+ *
+ * Run it: `npm run example -- foundation-frost-depth`.
+ */
+import { building, civil, defineScript, structural, units, type FoundationDepthInfo, type FoundationDepthSpec } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const X0 = 1700;
+const Y0 = -900;
+const at = (x: number, y: number) => ({ x: ft(X0 + x), y: ft(Y0 + y) });
+const inches = (m: { value: number } | null) => (m === null ? "not known" : `${(m.value / 0.0254).toFixed(1)} in`);
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Measure how deep a small house's footings bear below the ground beside them, against SAMPLE frost and least depths, and lay out its sill bolts." },
+  run(ctx) {
+    // The IRC edition the least depth and the bolt rule come from. Only a model without one gets a SAMPLE.
+    if (!ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === "code_of_record.structural.irc")) ctx.edit({
+      type: "record_determination", determinationId: "det-code-structural-irc-sample", subject: { kind: "model" }, key: "code_of_record.structural.irc", title: "Structural Code of Record: IRC 2021 (SAMPLE)", value: "IRC 2021",
+      inputs: [{ key: "instrument", value: "IRC" }, { key: "edition", value: "2021" }, { key: "source_reference", value: "SAMPLE record for this example; replace with the project's adoption record" }],
+      reasoning: "SAMPLE record so the example runs on a model with none. Not an adoption finding.", decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition: "2021", confidence: "low",
+    });
+
+    // 1. The house and its foundation.
+    const level = building.level(ctx, { name: "Frost example", elevation: ft(0) });
+    const wall = (a: [number, number], b: [number, number]) => building.wall(ctx, { level, from: at(...a), to: at(...b), thickness: inch(5.5), height: ft(9) });
+    const walls = [wall([0, 0], [28, 0]), wall([28, 0], [28, 20]), wall([28, 20], [0, 20]), wall([0, 20], [0, 0])];
+    const [south, east, north, west] = walls as [string, string, string, string];
+    building.door(ctx, { wall: south, along: ft(9), width: inch(36), height: inch(80) });
+    const post = building.column(ctx, { level, at: at(14, 10), width: inch(5.5), depth: inch(5.5), height: ft(9), material: "wood", mark: "Inside post" });
+    const strip = { width: inch(16), thickness: inch(8), top: inch(-24) };
+    const laid = structural.layFoundation(ctx, {
+      level,
+      walls: walls.map((w, i) => ({ wall: w, strip: { ...strip, mark: `YF${i + 1}` }, stem: { thickness: inch(8), mark: `YS${i + 1}` } })),
+      columns: [{ column: post, pad: { width: inch(36), thickness: inch(12), top: inch(-12), mark: "YP1" }, pedestal: { width: inch(12), mark: "YD1" } }],
+    });
+    for (const w of walls) structural.frameWall(ctx, { wall: w, studSize: "2x6", studSpacing: inch(16), topPlates: 2, bearing: "bearing", headerSize: "2-2x10", jacksPerSide: 1 });
+
+    // 2. The ground, as two surfaces from their own points alone. Elevations are on the levels' zero.
+    const ground = (id: string, name: string, role: "existing" | "proposed", west: number, east: number) => civil.buildGradingSurface(ctx, {
+      id, name, role, level, featureLineIds: [], spotPoints: ([[-10, -10, west], [38, -10, east], [38, 30, east], [-10, 30, west]] as const).map(([x, y, z]) => ({ ...at(x, y), elevation: inch(z) })),
+    });
+    // The same finished ground falling 12 ft at 1 in 1 from a foot south of the south wall. Used in step 6 alone.
+    const banked = civil.buildGradingSurface(ctx, {
+      id: "gs-frost-banked", name: "Finished ground with a bank", role: "proposed", level, featureLineIds: [],
+      spotPoints: [-60, 90].flatMap((x) => ([[-60, -150], [-13, -150], [-1, -6], [80, -6]] as const).map(([y, z]) => ({ ...at(x, y), elevation: inch(z) }))),
+    });
+    const undisturbed = ground("gs-frost-undisturbed", "Undisturbed ground", "existing", -3, -13);
+    const finished = ground("gs-frost-finished", "Finished ground", "proposed", -6, -6);
+
+    // 3. A depth for information only.
+    const strips = [south, east, north, west].map((w) => laid.made.strips[w] ?? "");
+    const spec: FoundationDepthSpec = {
+      jurisdiction: "SAMPLE County", grade: { surfaces: [undisturbed, finished] },
+      footings: strips.map((id) => ({ id, place: "exterior" as const })),
+      // The pad inside is left out here on purpose. A footing nearby that is neither listed nor left out is reported.
+      leftOut: [{ id: laid.made.pads[post] ?? "", reason: "SAMPLE: reviewed in step 5" }],
+      frost: { depthIn: 24, status: "informational", source: "SAMPLE: a state-wide climate table" },
+    };
+    const review = structural.foundationDepth(ctx, spec);
+    const report = (title: string) => {
+      const r = structural.foundationDepthOf(ctx, review);
+      ctx.report(title, {
+        everythingChecked: r.complete,
+        footings: r.footings.map((f) => `${f.mark}, ${f.place}: ${inches(f.depth)} deep. Frost ${f.frost.status}${f.frost.required ? ` (${inches(f.frost.required)})` : ""}. Least depth ${f.minimum.status}${f.minimum.required ? ` (${inches(f.minimum.required)})` : ""}`),
+        findings: r.findings.map((f) => `${f.severity}: ${f.message}`),
+      });
+      return r;
+    };
+    report("3. A frost depth for information only");
+
+    // 4. A confirmed depth deeper than some footings.
+    structural.foundationDepth(ctx, { ...spec, id: review, frost: { depthIn: 22, status: "confirmed", source: "SAMPLE: a deeper frost depth, to see what falls short" } });
+    report("4. If the confirmed frost depth were 22 in");
+
+    // 5. The review as it stands, with the inside pad and the sill bolts.
+    const sample = { combination: "SAMPLE: 1.2D + 1.0W + L", source: "SAMPLE: the lateral design" }, service = { combination: "SAMPLE: D + 0.6W", source: "SAMPLE: the lateral design" };
+    const anchors = (alongPlf: number): NonNullable<FoundationDepthSpec["anchors"]> => ({
+      rule: "irc", diameterIn: 0.5, embedIn: 7, walls, stockFt: 16,
+      washer: { widthIn: 3, lengthIn: 3, thicknessIn: 0.229, holeIn: 0.5625 }, seismic: { category: "B", stories: 1, source: "SAMPLE: ground motion report" },
+      design: { fcPsi: 3000, kind: "headed", fyPsi: 36_000, fuPsi: 58_000, ductile: true, headAreaIn2: 0.291, plate: { specificGravity: 0.5, fcPerpPsi: 625, source: "SAMPLE: stamped lumber grade", cd: 1.6 } },
+      loads: [{ walls, strength: { alongPlf, acrossPlf: 60, ...sample }, service: { alongPlf: alongPlf * 0.6, acrossPlf: 36, ...service } }],
+    });
+    const final: FoundationDepthSpec = {
+      ...spec, id: review, leftOut: undefined, frost: { depthIn: 18, status: "confirmed", source: "SAMPLE: building official, by letter" }, geotechnical: "SAMPLE: soil report 0000",
+      footings: [...spec.footings, { id: laid.made.pads[post] ?? "", place: "interior", exception: { kind: "heated_space", source: "SAMPLE: the engineer's statement that this space stays heated" } }],
+      anchors: anchors(250),
+    };
+    structural.foundationDepth(ctx, final);
+    const r = report("5. The confirmed frost depth, 18 in");
+    const names: Readonly<Record<string, string>> = { [south]: "south", [east]: "east", [north]: "north", [west]: "west" };
+    ctx.report("5. Sill bolts", { rule: r.boltRule, plates: r.plates.map((p) => `${names[p.wall] ?? p.wall}, ${inches(p.length)} plate: ${p.why ?? `${p.bolts} bolts, widest gap ${inches(p.widestGap)}`}`), inConcrete: `${r.bolts.filter((b) => b.into !== null).length} of ${r.bolts.length}` });
+    const worst = (x: FoundationDepthInfo) => x.bolts.flatMap((bolt) => bolt.checks).filter((c) => c.ratio !== null).sort((c, d) => (d.ratio ?? 0) - (c.ratio ?? 0))[0];
+    const said = (x: FoundationDepthInfo) => { const c = worst(x); return c ? `${c.label}: ${(c.ratio ?? 0).toFixed(2)} of its strength (${c.clause})` : "none checked"; };
+    ctx.report("5. The bolt nearest its limit", said(r));
+
+    // 6. Two things that don't pass, then the review put back.
+    structural.foundationDepth(ctx, { ...final, grade: { surfaces: [banked] }, anchors: anchors(500) });
+    const wrong = structural.foundationDepthOf(ctx, review);
+    ctx.report("6. With a bank by the south wall and twice the shear", {
+      slopes: wrong.footings.filter((f) => f.slope.status !== "not_applicable").map((f) => `${f.mark}: ${f.slope.status}. ${f.slope.why}`), bolt: said(wrong),
+    });
+
+    // 7. Spacing alone. The bolts read "not_checked", and so does the review.
+    const { design: _design, loads: _loads, ...layout } = anchors(250);
+    structural.foundationDepth(ctx, { ...final, anchors: layout });
+    const placed = structural.foundationDepthOf(ctx, review);
+    ctx.report("7. Bolts placed, with no strength stated", { everythingChecked: placed.complete, bolts: `${placed.bolts.filter((b) => b.strength === "not_checked").length} of ${placed.bolts.length} not checked`, findings: placed.findings.filter((f) => f.code === "strength-unchecked").map((f) => f.message) });
+
+    // 8. A hold-down at the south wall's west end. Every strength is typed, at the load level its own source gives.
+    type HoldDown = NonNullable<FoundationDepthSpec["holdDowns"]>[number];
+    const steel = { fcPsi: 3000, fyPsi: 36_000, fuPsi: 58_000, ductile: true };
+    const hold = (anchor: NonNullable<HoldDown["anchor"]>): HoldDown => ({
+      id: "HD1", wall: south, end: "start", offsetIn: 6,
+      strength: { tensionLb: 2500, alongLb: 0, acrossLb: 0, sustainedLb: 0, combination: "SAMPLE: 0.9D + 1.0W", source: "SAMPLE: the lateral design" },
+      service: { tensionLb: 1500, compressionLb: 2800, combination: "SAMPLE: 0.6D + 0.6W", source: "SAMPLE: the lateral design" },
+      device: { product: "SAMPLE strap", capacityLb: 2400, level: "service", source: "SAMPLE: the maker's report" },
+      post: { size: "(2) 2x6", capacityLb: 2300, level: "service", source: "SAMPLE: its nailing", alongIn: 3, acrossIn: 5.5, fcPerpPsi: 625, plateSource: "SAMPLE: stamped lumber grade" },
+      anchor, footing: { capacityLb: 2600, level: "service", source: "SAMPLE: the footing's own uplift check" },
+    });
+    const path = (anchor: NonNullable<HoldDown["anchor"]>) => {
+      structural.foundationDepth(ctx, { ...final, holdDowns: [hold(anchor)] });
+      const h = structural.foundationDepthOf(ctx, review).holdDowns[0];
+      return h ? { result: h.status, links: h.links.map((l) => `${l.label} (${l.name}): ${l.status}${l.ratio === null ? "" : `, ${l.ratio.toFixed(2)} of its strength`}`), liftsFooting: `${h.toFooting.strengthLb ?? "?"} lb factored, ${h.toFooting.serviceLb ?? "?"} lb service` } : "not read";
+    };
+    ctx.report("8. A hold-down on an adhesive anchor 6 in deep", path({
+      diameterIn: 0.625, embedIn: 6,
+      design: {
+        ...steel, kind: "adhesive", aggregateIn: 0.75, installation: { concreteAgeDays: 28, direction: "down", source: "SAMPLE: site record" },
+        report: { name: "SAMPLE adhesive", number: "SAMPLE-0000", standard: "ACI 355.4", expires: "2028-01-31", checkedOn: "2026-12-26", category: "1", seismic: false, cracked: true, criticalEdgeIn: 12, bond: { crackedPsi: 500, uncrackedPsi: 1000, conditions: "SAMPLE: dry hole" }, least: { spacingIn: 3, edgeIn: 2.5, thicknessIn: 8 } },
+      },
+    }));
+    const cast: NonNullable<HoldDown["anchor"]> = { diameterIn: 0.625, embedIn: 14, design: { ...steel, kind: "headed", headAreaIn2: 0.671 } };
+    ctx.report("8. The same on a cast-in bolt 14 in deep", path(cast));
+
+    // 9. Insulation instead of depth, and the gutter.
+    const said9 = "SAMPLE: the engineer's reading";
+    structural.foundationDepth(ctx, {
+      ...final, holdDowns: [hold(cast)], frost: { depthIn: 42, status: "confirmed", source: "SAMPLE: a colder site" },
+      footings: [...strips.map((id) => ({ id, place: "exterior" as const, exception: { kind: "insulated_shallow" as const, source: "SAMPLE: IRC 2021 R403.3" } })), ...final.footings.slice(strips.length)],
+      insulation: {
+        design: "irc", airFreezingIndex: { value: 1500, source: "SAMPLE: climate record" }, heated: { monthlyMeanF: 68, source: "SAMPLE: the owner" }, unheatedSpaces: { any: false, source: "SAMPLE: no garage or porch" },
+        required: { verticalR: 5, wallR: 0, cornerR: 0, aIn: 0, bIn: 0, cIn: 0, depthIn: 14, source: said9 }, provided: { verticalR: 4, wallR: 0, cornerR: 0, aIn: 0, bIn: 0, cIn: 0, material: "XPS", standard: "ASTM C578 Type IV", longTermR: true, source: "SAMPLE: its label" },
+        drainage: { gradeFallsAway: true, groupISoil: true, source: "SAMPLE: soil report 0000" }, termites: { veryHeavy: false, source: "SAMPLE: the building official" },
+      },
+      drainage: { to: "street_gutter", at: { xIn: (X0 + 14) * 12, yIn: (Y0 - 40) * 12 }, elevationIn: -30, source: "SAMPLE: site survey" },
+    });
+    const cold = structural.foundationDepthOf(ctx, review);
+    ctx.report("9. Insulation in place of depth, one R short", { insulation: cold.insulation?.items.filter((i) => i.status !== "met").map((i) => `${i.label}: ${i.status}. ${i.why}`), footings: cold.footings.map((f) => `${f.mark}: frost ${f.frost.status}`), overGutter: `${cold.drainage?.status}: ${cold.drainage?.footings.map((f) => `${inches(f.top)} where ${inches(f.needed)} is asked for`)[0]}` });
+
+    // The review as it stands: step 5, with the hold-down that passes.
+    structural.foundationDepth(ctx, { ...final, holdDowns: [hold(cast)], insulation: undefined, drainage: undefined });
+    ctx.label(`Foundation depth: ${r.footings.length} footings and ${r.bolts.length} sill bolts. SAMPLE depths, not for construction.`);
+  },
+});
+```
+
+</details>
+
 ## structural.masonryWall
 
 Build a straight wall in reinforced concrete masonry (CMU). layout states the unit (nominalThicknessIn, faceShellIn, webIn, source, status), bearing (bearing or non_bearing: never assumed), grout (solid or partial), and optionally vertical bars, jambCells, bondBeams, lintel, openings by id, supportId (the footing or wall under it), dowels, aboveId and anchors (a framed wall on top), lapIn, longestBarFt, densities and wastePct. vertical: "preliminary" lays No. 5 at 48 in, marked as chosen by nobody. A lintel is masonry or precast (product, source, capacityPlf as its maker states it). cornerBars carries bond beams round a corner, beamHooks says shear bars are hooked, junctions says how a wall that meets this one is tied or kept apart. Dowels are laid only over what carries the wall, and anchors only under the wall above. design states strengths and factored loads with sources, strips the width beside an opening that takes its load, and separately where the base, the top, anchors, movement joints and the lateral system are worked out. layout also takes movementJoints, halfHigh courses, bond: "stack", jointReinforcement (never counted for strength), steps in the base and a veneer. A veneer's ties.edges adds ties beside openings, ends and movement joints, and its flashing says where it runs (base, heads, sills, top), how far past openings, and how high its end dams turn up. Where the base steps or the top steps or slopes, a bond beam at the top follows it, bolts stand in each level length, and each length is checked at its own height. Two masonry walls in line, and a third that ends between them, are laid apart where junctions gives each its jointIn. Curved walls and corners that aren't square are refused. design works by strength or allowable stress, takes anchors, base and junctions to work out bolts, dowels in the modeled footing and walls that share load, base.footing for the strip footing's own bending and soil bearing, base: { masonry: true } on a lower masonry wall, top for the connection and plate against their stated strength, seismic for the design category, and unreinforced for a wall with no bars. Units, cuts and bars follow the wall and its openings. A wall framed in wood or steel is refused. Returns the set's id.
@@ -10035,6 +12701,291 @@ export default defineScript({
 
 </details>
 
+## structural.foundationPlan
+
+Work out a house's footings from the walls and columns you name as bearing; changes nothing. Walls can be straight or one arc, meet at any angle from 30 degrees, and step: at a corner or tee the higher strip steps down on a leg (strip.leg). Each states its strip (width, thickness, top as an elevation, optionally end past a free end) and the stem wall on it; a curved stem is straight pieces along the curve. Each column states its pad, or on_strip, and its pedestal; combined puts two or more in a line on one pad. A wall you don't name gets nothing. Returns lengths, which strip runs through and which butts or is cut, concrete counted once, and what stops it: tops that differ with no leg, gaps, overlaps, footings already there. design states soil, bars and service loads by wall or column id, with sources, and checks soil pressure with moments and partial contact, uplift, sliding, overturning, bending, shear, punching, bar development, plain concrete (ACI 318-19 chapter 14), concentrated loads on a strip (needs subgrade), pedestal bearing and bars, and settlement (needs the soil profile). design.transfer takes loads from structural.gravityTransfer; a wall's own weight is still stated. Anything but dead and live load needs the ASCE 7 edition, stated or in the Code of Record. checks lists each item with its combination and clause; what isn't stated is not_checked, and open says what no check covers. A pad can have any outline and be bent both ways with a corner lifted. A combined pad is rigid only on soil its stiffness allows (needs subgrade); past that it is worked out on soil springs. design.retained and design.stems check each stem wall as a wall (stemChecks): stated soil, water and surcharge, standing alone or held at its top, by each length of fill, with its strip checked for the push. design.junctions checks the bars at corners, tees and steps (junctions). outOfDate says which laid footings no longer match. Frost depth is a separate check. Not a review.
+
+```ts
+foundationPlan(ctx: ScriptContext, spec: FoundationSpec): FoundationInfo
+```
+
+Topics: structural, foundation, foundation layout, footing, strip footing, continuous footing, pad footing, isolated footing, stem wall, pedestal, bearing wall, stepped footing, footing step, soil bearing, concrete, takeoff, residential, combined footing, plain concrete, settlement, differential settlement, sliding, overturning, angled wall, curved wall, retaining wall, earth pressure, surcharge, groundwater, backfill, irregular footing, eccentric load, lap splice, corner bars
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A house's footings laid out from the walls and posts you say bear.
+ *
+ * A 36 ft x 24 ft house on 8 in stem walls: four outside walls, a bearing wall
+ * down the middle, a garden wall that carries on from the south wall and steps
+ * its footing down 6 in, two posts and one partition. The partition isn't named, so it gets
+ * nothing.
+ *
+ * 1. The walls and posts, 24 in above the footings.
+ * 2. The plan (structural.foundationPlan): strips, stem walls, pads and
+ *    pedestals, which strip runs through at each junction, the step, concrete
+ *    counted once, and strength from the stated soil, bars and loads.
+ * 3. A plan it refuses, and why.
+ * 4. The stem walls as walls: 18 in of fill outside and 6 in inside, held back
+ *    by the wall standing alone off its strip, and the bars at the corners,
+ *    tees and the step. Then a 12 in strip under 2 ft of fill and a wheel load, which fails.
+ * 5. The porch post near a boundary, on an L-shaped pad with wind both ways:
+ *    pressure with a corner lifted, uneven settlement and lean.
+ * 6. The plan laid (structural.layFoundation): ordinary footings, stem walls
+ *    and pedestals you can edit, tag and schedule like any other.
+ *
+ * Every size, load, bar and soil value is a SAMPLE number, not a design.
+ *
+ * Run it: `npm run example -- residential-foundation-layout`.
+ */
+import { building, defineScript, structural, units, type FoundationSpec } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const X0 = 1500;
+const Y0 = -900;
+const at = (x: number, y: number) => ({ x: ft(X0 + x), y: ft(Y0 + y) });
+const CUBIC_YARD = 914.4 ** 3;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Lay out strip footings, stem walls, pads and pedestals under the walls and posts named as bearing, for a small house on SAMPLE soil and loads." },
+  run(ctx) {
+    // 1. The house. Its walls stand on Level 1; the footings are 24 in below.
+    const level = building.level(ctx, { name: "Foundation example", elevation: ft(0) });
+    const wall = (a: [number, number], b: [number, number]) => building.wall(ctx, { level, from: at(...a), to: at(...b), thickness: inch(5.5), height: ft(9) });
+    const south = wall([0, 0], [36, 0]);
+    const east = wall([36, 0], [36, 24]);
+    const north = wall([36, 24], [0, 24]);
+    const west = wall([0, 24], [0, 0]);
+    const middle = wall([20, 0], [20, 24]);
+    const garden = wall([36, 0], [40, 0]);
+    const lower = wall([40, 0], [46, 0]);
+    wall([0, 10], [8, 10]);
+    const post = (label: string, x: number, y: number) => building.column(ctx, { level, at: at(x, y), width: inch(5.5), depth: inch(5.5), height: ft(9), material: "wood", mark: label });
+    const inner = post("Inside post", 28, 12);
+    const porch = post("Porch post", 10, -8);
+
+    const NAMES: Readonly<Record<string, string>> = { [south]: "south wall", [east]: "east wall", [north]: "north wall", [west]: "west wall", [middle]: "middle wall", [garden]: "garden wall", [lower]: "lower garden wall", [inner]: "inside post", [porch]: "porch post" };
+    const name = (id: string) => NAMES[id] ?? id;
+
+    // 2. What bears, and every size, stated.
+    const strip = { width: inch(16), thickness: inch(8), top: inch(-24) };
+    const stem = { thickness: inch(8), fc: units.of("stress", 3000, "psi") };
+    const pad = { width: inch(48), thickness: inch(12), top: inch(-24) };
+    const pedestal = { width: inch(12) };
+    const spec: FoundationSpec = {
+      level,
+      walls: [
+        ...[south, east, north, west, middle, garden].map((w, i) => ({ wall: w, name: name(w), strip: { ...strip, mark: `XF${i + 1}` }, stem: { ...stem, mark: `XS${i + 1}` } })),
+        { wall: lower, name: name(lower), strip: { ...strip, top: inch(-30), mark: "XF7" }, stem: { ...stem, mark: "XS7" } },
+      ],
+      columns: [{ column: inner, name: name(inner), pad: { ...pad, mark: "XP1" }, pedestal: { ...pedestal, mark: "XD1" } }, { column: porch, name: name(porch), pad: { ...pad, mark: "XP2" }, pedestal: { ...pedestal, mark: "XD2" } }],
+      design: {
+        allowableBearingPsf: 2000, soilSource: "SAMPLE: replace with the soil report", loadSource: "SAMPLE: loads on top of each footing, stem or pedestal included", soilDepthFt: 1, fcPsi: 3000,
+        // No bars are given for the strips and they aren't said to be plain concrete: their soil pressure is checked and their concrete isn't.
+        pad: { size: "#4", count: 6 },
+        // The garden walls' loads aren't known yet, so they aren't given.
+        loads: { [south]: { dead: 900, live: 600 }, [north]: { dead: 900, live: 600 }, [east]: { dead: 700 }, [west]: { dead: 700 }, [middle]: { dead: 800, live: 1100 }, [inner]: { dead: 3000, live: 4000 }, [porch]: { dead: 1200, live: 1800 } },
+      },
+    };
+    const plan = structural.foundationPlan(ctx, spec);
+    const yards = (mm3: number) => `${(mm3 / CUBIC_YARD).toFixed(2)} cu yd`;
+    ctx.report("2. The plan", {
+      canBeLaid: plan.complete,
+      strips: plan.strips.map((s) => `${name(s.wall)}: ${(s.lengthMm / 304.8).toFixed(2)} ft${s.buttsTo.length ? `, butts to ${s.buttsTo.map(name).join(" and ")}` : ", runs through"}`),
+      concrete: { strips: yards(plan.concreteMm3.strips), stemWalls: yards(plan.concreteMm3.stems), pads: yards(plan.concreteMm3.pads), pedestals: yards(plan.concreteMm3.pedestals), total: yards(plan.concreteMm3.total) },
+      strength: plan.checks.map((c) => `${name(c.hostId)}: ${c.status}${c.bearingPsf === null ? "" : `, soil ${c.bearingPsf} psf`}${c.concreteRatio === null ? "" : `, concrete ${c.concreteRatio.toFixed(2)}`}. ${c.why}`),
+      findings: plan.findings.map((f) => `${f.severity}: ${f.message}`),
+    });
+
+    // 3. Footing tops that don't match at a corner are refused, not averaged.
+    const wrong = structural.foundationPlan(ctx, { level, walls: [{ wall: south, name: name(south), strip, stem }, { wall: east, name: name(east), strip: { ...strip, top: inch(-28) }, stem }] });
+    ctx.report("3. A plan it refuses", { canBeLaid: wrong.complete, why: wrong.findings.map((f) => f.message) });
+
+    // 4. The stem walls, with their soil stated. Each wall's high side is outside, on its right going round this way.
+    const given = spec.design;
+    if (!given) return;
+    const lengths: Readonly<Record<string, number>> = { [south]: 36, [east]: 24, [north]: 36, [west]: 24 };
+    const held = (highFt: number, surchargePsf: number): NonNullable<FoundationSpec["design"]> => ({
+      ...given, fyPsi: 60000, stability: { friction: 0.35, factor: 1.5, source: "SAMPLE soil report" },
+      // Two bars along each strip and none across: across its width a strip is plain concrete.
+      plain: { seismicCategory: "B" }, strip: { longitudinal: { size: "#4", count: 2 } },
+      retained: { source: "SAMPLE soil report", unitWeightPcf: 110, pressure: { kind: "fluid", pcf: 45 }, state: "active", justification: "SAMPLE soil report: the wall's top is free to move", surchargePsf, water: "none", seismicCategory: "B" },
+      stems: Object.fromEntries(Object.entries(lengths).map(([w, toFt]) => [w, {
+        side: "right" as const, backfill: [{ fromFt: 0, toFt, highFt, lowFt: 0.5 }], support: { kind: "cantilever" as const },
+        bars: { vertical: { size: "#4" as const, spacingIn: 10 }, face: "soil" as const, coverIn: 2, horizontal: { size: "#4" as const, spacingIn: 12 }, dowels: { size: "#4" as const, spacingIn: 10, lapIn: 18 }, intoFooting: "hook" as const, roughened: true },
+      }])),
+      junctions: { corner: { size: "#4", count: 2, legIn: 32 }, tee: { size: "#4", count: 2, legIn: 32 }, inLine: { lapIn: 18 }, wall: { size: "#4", spacingIn: 12, legIn: 27 } },
+    });
+    // 8 in of footing is 1 in short of a hook's room, so these strips are 10 in thick.
+    const thick = (width: number): FoundationSpec["walls"] => spec.walls?.map((w) => ({ ...w, strip: { ...w.strip, width: inch(width), thickness: inch(10) } }));
+    const retaining: FoundationSpec = { ...spec, walls: thick(16), design: held(1.5, 0) };
+    const walls = structural.foundationPlan(ctx, retaining);
+    const least = (items: (typeof walls.checks)[number]["items"]) => { const i = [...items].filter((x) => x.ratio !== null && x.combination !== "size").sort((a, b) => (b.ratio ?? 0) - (a.ratio ?? 0))[0]; return i ? `${i.words} (${i.combination ?? ""}, ${(i.ratio ?? 0).toFixed(2)})` : "nothing checked"; };
+    ctx.report("4. The stem walls and the bars at junctions", {
+      stems: walls.stemChecks.map((c) => `${name(c.hostId)}: ${c.status}. ${c.items.length ? least(c.items) : c.why}`),
+      strips: walls.checks.filter((c) => lengths[c.hostId]).map((c) => `${name(c.hostId)}: ${c.status}. ${least(c.items)}`),
+      junctions: walls.junctions.map((j) => `${j.kind}, ${j.between.map(name).join(" and ")}: ${j.status}. ${j.why}`),
+    });
+    const narrow = structural.foundationPlan(ctx, { ...retaining, walls: thick(12), design: held(2, 250) });
+    ctx.report("4. A narrow strip under deeper fill", narrow.checks.filter((c) => c.hostId === south).map((c) => `${c.status}. ${c.why}`));
+
+    // 5. An L-shaped pad, its corner cut away for a drain, bent both ways.
+    const cut = structural.foundationPlan(ctx, {
+      level, columns: [{ column: porch, name: name(porch), pedestal, pad: { outline: [[-24, -24], [36, -24], [36, 12], [12, 12], [12, 36], [-24, 36]].map(([x, y]) => ({ x: inch(x ?? 0), y: inch(y ?? 0) })), thickness: inch(12), top: inch(-24) } }],
+      design: { ...given, fyPsi: 60000, pad: { size: "#4", count: 7 }, loading: { edition: "2016", source: "SAMPLE" }, stability: { friction: 0.35, factor: 1.5, source: "SAMPLE soil report" },
+        settlement: { method: "elastic", layers: [{ fromFt: 0, toFt: 5, modulusKsf: 200 }, { fromFt: 5, toFt: 15, modulusKsf: 350 }], source: "SAMPLE soil report", limitIn: 1, tiltLimit: 1 / 300 },
+        loads: { [porch]: { dead: 4000, live: 1800, moment: { dead: 1500, wind: 7500 }, momentAcross: { wind: -7500 } } } },
+    });
+    ctx.report("5. An L-shaped pad", cut.checks.map((c) => ({ status: c.status, why: c.why, soilPsf: c.bearingPsf, inContact: c.contact === null ? null : Number(c.contact.toFixed(2)), settlesIn: c.settlementIn === null ? null : Number(c.settlementIn.toFixed(2)), leans: c.tilt ? `1 in ${Math.round(1 / c.tilt)}` : null, leastRoom: least(c.items), open: c.open })));
+
+    // 6. Laid as ordinary elements.
+    const laid = structural.layFoundation(ctx, retaining);
+    ctx.report("6. Laid", { strips: Object.keys(laid.made.strips).length, stemWalls: Object.keys(laid.made.stems).length, pads: Object.keys(laid.made.pads).length, pedestals: Object.keys(laid.made.pedestals).length, southStem: building.wallSupport(ctx, laid.made.stems[south] ?? "").state });
+    ctx.label(`Foundation: ${plan.strips.length} strips and ${plan.pads.length} pads, ${yards(plan.concreteMm3.total)}. SAMPLE values, not for construction.`);
+  },
+});
+```
+
+</details>
+
+## structural.layFoundation
+
+Lay the plan structural.foundationPlan works out, as ordinary footings, stem walls and pedestals that can be edited, tagged and scheduled (mark, typeId). Strips butt to what runs through, stem walls stand on their strips and follow them. Refused while the plan has an error. replace: true lays a new plan on the footings, stem walls and pedestals already there for these walls and columns, ids kept, and removes what no longer has a place. With a design each footing, and each stem wall with a design of its own, keeps its result and the inputs it was found from (struct.foundation_soil_psf, struct.foundation_governs, struct.foundation_junction, struct.foundation_in_*; schedule them with the Footing Check Schedule). Returns the plan and the ids made, by wall or column. Check struct.foundation_moved says when a wall or column has since moved off its footing, struct.foundation_check_stale when a check is out of date or not met, or a step has no stated bars. Putting the footing or its inputs back clears it.
+
+```ts
+layFoundation(ctx: ScriptContext, spec: FoundationSpec): LaidFoundation
+```
+
+Topics: structural, foundation, foundation layout, footing, strip footing, continuous footing, pad footing, isolated footing, stem wall, pedestal, bearing wall, stepped footing, footing step, soil bearing, concrete, takeoff, residential
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Footings that take their loads from the framing above, then laid again wider.
+ *
+ * A 20 ft x 14 ft floor of 2x10 joists on two walls, one with a 6 ft door; a
+ * wing wall that leaves the north-east corner at an angle, and two porch posts
+ * on one pad.
+ *
+ * 1. The walls, posts and floor framing, and the gravity transfer that brings
+ *    the floor's load down to the walls.
+ * 2. The plan (structural.foundationPlan) with design.transfer: a line load
+ *    under the joists, a point load under each door jamb, each with the members
+ *    it came from. A wall's own weight isn't in the framing, so it is stated.
+ *    Wind on the porch posts is combined to ASCE 7-16.
+ * 3. What it says when a wall's own weight is left out: not checked, never
+ *    zero.
+ * 4. The plan laid, then laid again 4 in wider with replace: true: the same
+ *    footings, ids kept.
+ *
+ * 5. The shared pad on soil stiff enough that it can't be called rigid, and
+ *    with no soil stiffness stated at all.
+ * 6. The wing wall moved: which footings no longer hold, and moved back.
+ *
+ * Every size, load and soil value is a SAMPLE number, not a design.
+ *
+ * Run it: `npm run example -- foundation-under-framing`.
+ */
+import { building, defineScript, structural, units, type FoundationSpec } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const X0 = 1600;
+const Y0 = -900;
+const at = (x: number, y: number) => ({ x: ft(X0 + x), y: ft(Y0 + y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Lay out footings under a small framed floor, taking their loads from the gravity transfer on SAMPLE soil and loads, then lay them again wider." },
+  run(ctx) {
+    // 1. The building and its load path.
+    const l1 = building.level(ctx, { name: "Foundation loads 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "Foundation loads 2", elevation: ft(10) });
+    const wall = (a: [number, number], b: [number, number], height = ft(9)) => building.wall(ctx, { level: l1, from: at(...a), to: at(...b), thickness: inch(5.5), height });
+    // The joists' underside is 10 ft less the 3/4 in deck and the 9-1/4 in 2x10.
+    const top = inch(110);
+    const south = wall([0, 0], [20, 0], top);
+    const north = wall([0, 14], [20, 14], top);
+    const wing = wall([20, 14], [28, 20]);
+    building.door(ctx, { wall: south, along: ft(10), width: inch(72), height: inch(80) });
+    const post = (x: number) => building.column(ctx, { level: l1, at: at(x, -6), width: inch(5.5), depth: inch(5.5), height: ft(9), material: "wood" });
+    const west = post(4), east = post(10);
+    const floor = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [at(0, -0.23), at(20, -0.23), at(20, 14.23), at(0, 14.23)] });
+    const framing = structural.frameFloor(ctx, { floor, joistSize: "2x10", spacing: inch(16), direction: 90, supports: [south, north] });
+    const transfer = structural.gravityTransfer(ctx, { framing: [framing], floorLoads: { dead: { psf: 12, source: "SAMPLE dead load takeoff" }, live: { psf: 40, source: "SAMPLE residential live load" } } });
+
+    const NAMES: Readonly<Record<string, string>> = { [south]: "south wall", [north]: "north wall", [wing]: "wing wall", [west]: "west post", [east]: "east post" };
+    const name = (id: string) => NAMES[id] ?? id;
+
+    // 2. The foundation, with its loads from the framing.
+    const stem = { thickness: inch(8) };
+    const pedestal = { width: inch(12) };
+    const spec = (width: number, wingDead = 90): FoundationSpec => {
+      const strip = { width: inch(width), thickness: inch(10), top: inch(-30) };
+      return {
+        level: l1,
+        walls: [{ wall: south, name: name(south), strip, stem }, { wall: north, name: name(north), strip, stem }, { wall: wing, name: name(wing), strip, stem }],
+        combined: [{ columns: [{ column: west, name: name(west), pedestal }, { column: east, name: name(east), pedestal }], pad: { width: ft(11), depth: ft(4), thickness: inch(14), top: inch(-30) } }],
+        design: {
+          transfer, allowableBearingPsf: 2000, soilSource: "SAMPLE: replace with the soil report", loadSource: "SAMPLE", soilDepthFt: 1, fcPsi: 3000,
+          loading: { edition: "2016", source: "SAMPLE: the project's adopted code" },
+          // Without bars the strips are plain concrete, which ACI 318-19 14.1.4 limits by seismic design category.
+          plain: { seismicCategory: "B" },
+          subgrade: { pci: 100, source: "SAMPLE soil report" }, stability: { friction: 0.35, factor: 1.5, source: "SAMPLE soil report" },
+          combined: { bottom: { size: "#4", count: 5 }, top: { size: "#4", count: 5 }, across: { size: "#4", spacingIn: 8 } },
+          loads: {
+            // The walls' own weight, a foot. The transfer brings the floor, and the stem wall is added from its size.
+            [south]: { dead: 90 }, [north]: { dead: 90 }, [wing]: { dead: wingDead },
+            [west]: { dead: 1200, roofLive: 1500, wind: -600 }, [east]: { dead: 1200, roofLive: 1500, wind: -600 },
+          },
+        },
+      };
+    };
+    const plan = structural.foundationPlan(ctx, spec(20));
+    ctx.report("2. Loads and checks", {
+      canBeLaid: plan.complete,
+      fromTheFraming: plan.demands.map((d) => `${name(d.hostId)}: D ${d.line.dead.toFixed(0)} + L ${d.line.live.toFixed(0)} lb/ft from ${d.from.length} members${d.points.map((p) => `, D ${p.dead.toFixed(0)} + L ${p.live.toFixed(0)} lb at ${p.atFt.toFixed(1)} ft`).join("")}`),
+      checks: plan.checks.map((c) => `${name(c.hostId)}: ${c.status}. ${c.why}`),
+      closest: plan.checks.map((c) => { const i = c.items.filter((x) => x.ratio !== null).sort((a, b) => (b.ratio ?? 0) - (a.ratio ?? 0))[0]; return i ? `${name(c.hostId)}: ${i.words} (${i.combination ?? ""}; ${i.basis})` : ""; }),
+      stillOpen: [...new Set(plan.checks.flatMap((c) => c.open))],
+    });
+
+    // 3. A wall whose own weight isn't stated isn't taken as weighing nothing.
+    const full = spec(20);
+    const short = structural.foundationPlan(ctx, { ...full, combined: [], design: full.design ? { ...full.design, loads: { [wing]: { dead: 90 } } } : undefined });
+    ctx.report("3. A load left out", short.checks.map((c) => `${name(c.hostId)}: ${c.status}. ${c.why}`));
+
+    // 4. Laid, then laid again wider on the same footings.
+    const first = structural.layFoundation(ctx, spec(20));
+    const second = structural.layFoundation(ctx, { ...spec(24), replace: true });
+    ctx.report("4. Laid, then wider", { sameFootings: Object.entries(first.made.strips).every(([w, id]) => second.made.strips[w] === id), soilPsf: { before: first.checks.map((c) => c.bearingPsf), after: second.checks.map((c) => c.bearingPsf) } });
+
+    // 5. When one pad under two posts is rigid.
+    const shared = (pci: number | null) => { const at20 = spec(20), { subgrade: _drop, ...rest } = at20.design ?? { allowableBearingPsf: 2000, soilSource: "SAMPLE", loadSource: "SAMPLE" }, c = structural.foundationPlan(ctx, { ...at20, design: { ...rest, ...(pci ? { subgrade: { pci, source: "SAMPLE soil report" } } : {}) } }).checks.find((x) => x.kind === "combined"); return `${pci ? `${pci} lb/in3` : "Not stated"}: ${c?.status}, ${c?.bearingPsf} psf. ${c?.items.find((i) => i.key === "rigid")?.words ?? c?.open.find((o) => o.includes("springs")) ?? ""}`; };
+    ctx.report("5. The shared pad on softer and stiffer soil", [shared(null), shared(100), shared(400)]);
+
+    // 6. A support that moves takes its footing's check with it, until it is back or the footing is laid again.
+    const outOfDate = () => structural.foundationPlan(ctx, spec(24)).outOfDate.map((o) => `${name(o.host)}: ${o.why}`);
+    const settled = outOfDate();
+    building.moveWall(ctx, wing, { x: ft(0.5), y: ft(0) }, { disjoin: true });
+    const moved = outOfDate();
+    building.moveWall(ctx, wing, { x: ft(-0.5), y: ft(0) }, { disjoin: true });
+    ctx.report("6. The wing wall moved 6 in, and back", { before: settled, moved, back: outOfDate(), otherLoads: structural.foundationPlan(ctx, spec(24, 150)).outOfDate.length });
+    ctx.label(`Foundation from framing loads: ${second.strips.length} strips and ${second.pads.length} pad. SAMPLE values, not for construction.`);
+  },
+});
+```
+
+</details>
+
 ## structural.fireBlocking
 
 Coordinate residential fireblocking from the wall and floor framing, by IRC 2021 R302.11 and R302.12 under a confirmed IRC 2021 Code of Record. State framing (wall and floor framing set ids), dwelling, material (an R302.11.1 item) and local amendments, each with its source. It cuts 2x blocks where a wall's stud spaces run past a floor or ceiling, counts plates that already close a wall, and asks for a decision wherever the model can't settle it (dropped ceilings, parallel rows of studs, stairs, two-family cornices, draftstopping over 1,000 sq ft). Answer with decisions: { at (the place's key), do: block or noted, note, source }, and floors for draftstopping: state each floor's draftstop material and thickness (1/2 in. gypsum board or 3/8 in. wood structural panel at least, R302.12.1). Deciding block at a floor's draftstop place lays the fewest draftstops out beside its joists, in about equal areas of 1,000 sq ft at most. State what the model doesn't draw in spaces: a soffit, a stair's stringers, a chimney, a chase, the line between two dwelling units, the space under a stair. Each is measured against the framing: stud spaces behind a soffit, blocks placed between stringers at the foot and head of each run, framing inside a chimney's clearance (R1003.18, or its listing's), the space round it at each floor, which takes noncombustible material and never lumber (R1003.19), and the cornices the units' line crosses. Nothing is moved or cut. Each place says what closes it: fireblocking, draftstopping, noncombustible, or rated. Under a stair, kind under_stair says whether the space is open, sealed or accessed by a door or panel (then R302.7 asks for 1/2 in. gypsum board on the enclosed side of its walls, the stair's underside and any soffits) and lists its linings; the wall faces and their areas are read from the model, and a door added or removed shows. The walls that close it in are read too: each gap over 1/2 in. (this check's own tolerance) is named with its side, length and area (no wall, a wall short of the stair or raised, a slot, wall ends that don't meet, a cased opening, a window), and an enclosed space with a door that nobody stated is reported. A lining may name its walls, its top, holes left in it, and how it is fastened: each face is checked for itself, bare pieces are named, and fastening is compared only with a specification you state and with R702.3.5. R302.7 asks nothing of the door, fasteners or joints. Kind fireplace checks framing against 2 in. at the front and sides and 4 in. at the back (R1001.11), or its listing. Fireblocking never answers for that lining, and a lining is never read as a rating. A rated shaft, or a pipe or duct through a rated wall, stays unverified until assemblies lists a tested or listed assembly for it: its design, document, standard, hours, what it permits, its limits and who compared it. A listing matches only when every limit is stated and met: the wall or floor construction, and for a penetration its material, size, gap, insulation and sleeve. State in built what the model can't show. One edited since it was compared, or past expires on the set's asOf day, is out of date. A note never settles it. Example: residential-concealed-spaces. Structural blocking is counted apart, and no fire-resistance rating or penetration firestop is claimed. Give id to rewrite a set. Read component, wall, slab, ceiling, architecture.stair, part and determination.
@@ -10057,7 +13008,8 @@ Topics: structural, wood, fire blocking, fireblocking, fire block, draftstopping
  * (2x10 joists on the long walls, a stair hole with hung headers) and, beside
  * the hole, a stair hall wall framed in one height past the floor.
  *
- * 1. Records: ASCE 7-22, SDPWS 2021 and IRC 2021, SAMPLE ones where the model
+ * 1. Records: ASCE 7-22, SDPWS 2021, IRC 2021, NDS 2018 and
+ *    ACI 318-19, SAMPLE ones where the model
  *    has none. Without them nothing below is worked out.
  * 2. Shear walls and the floor diaphragm (structural.lateralSystem with
  *    sdpws): the engineer states each assembly and its nominal unit shear
@@ -10066,8 +13018,10 @@ Topics: structural, wood, fire blocking, fireblocking, fire block, draftstopping
  * 3. Connectors (structural.connectors): a library of the engineer's own
  *    SAMPLE products, the places that need one (structural.connectorPoints),
  *    the products that pass (structural.connectorOptions), and an explicit
- *    choice (structural.chooseConnector). Then a heavier floor load makes the
- *    choices stale.
+ *    choice (structural.chooseConnector). The wood at the hold-downs is
+ *    checked beside the product (structural.connectionMember), and the anchors
+ *    in the footing under them (structural.connectorAnchorage). Then a heavier
+ *    floor load makes the choices stale.
  * 4. Fire blocking (structural.fireBlocking): the stair hall wall needs
  *    blocks at the ceiling and floor levels; the other walls' plates close
  *    theirs. The blocks are saved as parts.
@@ -10089,6 +13043,10 @@ const T = 2.75;
 /** Level 2 less the 3/4 in. deck and a 2x10. */
 const L1_WALL = 108 - 10;
 const SAMPLE = "SAMPLE: stated by the engineer for this example";
+const HF = {
+  family: "sawn_lumber", id: "sample-post", species: "SAMPLE species", grade: "SAMPLE grade", fb_psi: 850, fv_psi: 150, fc_psi: 1300, fc_perp_psi: 405, e_psi: 1_300_000, emin_psi: 470_000,
+  size_factors: { "2x6": { fb: 1.3, fc: 1.1 } }, source: { document: SAMPLE, edition: "sample", table: "sample" },
+} as const;
 
 export default defineScript({
   kind: "layout",
@@ -10097,7 +13055,7 @@ export default defineScript({
   notes: { publicNote: "Build a small two-level wood house and design its shear walls by SDPWS 2021, choose SAMPLE connectors for its hung headers and hold-downs, and fire block its stair hall wall by IRC 2021." },
   run(ctx) {
     // 1. Codes of Record. Only a model without one gets a SAMPLE.
-    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["sdpws", "SDPWS", "2021", "SDPWS 2021"], ["irc", "IRC", "2021", "IRC 2021"]] as const) {
+    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["sdpws", "SDPWS", "2021", "SDPWS 2021"], ["irc", "IRC", "2021", "IRC 2021"], ["nds", "NDS", "2018", "NDS 2018"], ["aci318", "ACI 318", "2019", "ACI 318-19"]] as const) {
       const has = ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`);
       if (!has) ctx.edit({
         type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
@@ -10181,20 +13139,40 @@ export default defineScript({
     structural.connectors(ctx, { id: set, scope, library, connections: [
       { id: "H1", at: { framing: floorSet, members: headers, end: "both" } },
       ...(["a", "b"] as const).flatMap((end) => { const members = tails.filter((p) => p.end === end).map((p) => p.key); return members.length ? [{ id: `H2${end}`, at: { framing: floorSet, members, end } }] : []; }),
-      { id: "HD1", at: { lateral: system, chords: lifting.map((p) => p.key) }, anchorage: { basis: "asd", up: 4500, source: "SAMPLE anchorage calculation (ACI 318 Chapter 17)" } },
+      { id: "HD1", at: { lateral: system, chords: lifting.map((p) => p.key) } },
     ] });
+    // The anchors under them. The lateral forces are ASD and ACI 318 wants strength level, so those loads are stated.
+    const concrete = { fc_psi: 3000, lambda: 1, cracked: true, thickness_in: 24, cover_in: 1.5, aggregate_in: 0.75, source: "SAMPLE: concrete notes" };
+    const rod = { type: "cast_in_headed", diameter_in: 0.625, stress_area_in2: 0.226, bearing_area_in2: 0.671, fya_psi: 36_000, futa_psi: 58_000, ductile: true, torqued: false, source: "SAMPLE rod" } as const;
+    const seismic = { sdc: "B", source: SAMPLE } as const;
+    const up = Math.max(...lifting.flatMap((p) => p.demands.map((d) => d.lb)));
+    const anchors = [
+      structural.connectorAnchorage(ctx, set, {
+        id: "AB1", at: { connection: "HD1" }, demands: [{ name: "0.9D + 1.0W", kind: "wind", tension_lb: Math.ceil(up / 0.6), source: "SAMPLE: wind uplift at strength level, stated" }],
+        anchorage: { concrete: { ...concrete, edges_in: { along: [12, 120], across: [12, 12] } }, anchors: { ...rod, embedment_in: 10, in_shear: 1 }, seismic, concentric: true },
+      }),
+      structural.connectorAnchorage(ctx, set, {
+        id: "AB2", at: { sill: lateral.segments.filter((x) => x.counted).slice(0, 1).map((x) => x.id) }, demands: [{ name: "1.0W", kind: "wind", along_lb: 3600, source: "SAMPLE: wall shear at strength level, stated" }],
+        anchorage: { concrete: { ...concrete, edges_in: { along: [12, 12], across: [12, 12] } }, anchors: { ...rod, embedment_in: 7, along: { count: 3, spacing_in: 32 }, in_shear: 3 }, seismic, concentric: true },
+      }),
+    ];
     const tried = structural.connectorsOf(ctx, set).connections.map((c) => {
       const options = structural.connectorOptions(ctx, set, c.id);
       const first = options.find((o) => o.fits);
       if (first) structural.chooseConnector(ctx, set, { connection: c.id, product: first.productId });
       return `${c.id}, ${c.places.length} places: ${options.map((o) => (o.fits ? `${o.productId} passes at ${Math.round((o.worst ?? 0) * 100) / 100}` : `${o.productId} no: ${o.why[0] ?? ""}`)).join("; ")}`;
     });
+    // The wood at the hold-down: two 2x6 with three 5/8 in. bolts. The loads and the hold-down's own capacity are the set's.
+    const post = structural.connectionMember(ctx, set, { connection: "HD1", direction: "up", member: {
+      values: HF, nominal: "2x6", plies: 2, across_grain: "none",
+      tension: { ft_psi: 680, ft_source: SAMPLE, hole_in: 0.6875, rows: [3], spacing_in_row_in: 3, end_distance_in: 7, goes_through: true, off_center: { checked_in: "SAMPLE: end post design" } },
+    } });
     const chosen = structural.connectorsOf(ctx, set);
     // What a choice was made for is remembered: a heavier floor makes it stale, and putting the load back makes it current.
     structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(100) });
     const heavier = structural.connectorsOf(ctx, set).connections.map((c) => `${c.id}: ${c.choice}, ${c.status}`);
     structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(40) });
-    ctx.report("3. Connectors", { tried, complete: chosen.complete, chosen: chosen.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), atA100PsfFloor: heavier, findings: chosen.findings.map((f) => `${f.severity}: ${f.message}`) });
+    ctx.report("3. Connectors", { tried, anchors: anchors.map((a) => a && `${a.id}: ${a.status}, ${a.governing} at ${a.worst}${a.open.length ? `; ${a.open.join(" ")}` : ""}`), holdDownPost: post && { product: post.fastenerRatio, wood: post.memberRatio, worse: post.governs, connection: chosen.connections.find((c) => c.id === "HD1")?.overall }, complete: chosen.complete, chosen: chosen.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), atA100PsfFloor: heavier, findings: chosen.findings.map((f) => `${f.severity}: ${f.message}`) });
 
     // 4. Fire blocking.
     const fire = structural.fireBlocking(ctx, {
@@ -10233,7 +13211,8 @@ Topics: structural, wood, fire blocking, fireblocking, fire block, draftstopping
  * (2x10 joists on the long walls, a stair hole with hung headers) and, beside
  * the hole, a stair hall wall framed in one height past the floor.
  *
- * 1. Records: ASCE 7-22, SDPWS 2021 and IRC 2021, SAMPLE ones where the model
+ * 1. Records: ASCE 7-22, SDPWS 2021, IRC 2021, NDS 2018 and
+ *    ACI 318-19, SAMPLE ones where the model
  *    has none. Without them nothing below is worked out.
  * 2. Shear walls and the floor diaphragm (structural.lateralSystem with
  *    sdpws): the engineer states each assembly and its nominal unit shear
@@ -10242,8 +13221,10 @@ Topics: structural, wood, fire blocking, fireblocking, fire block, draftstopping
  * 3. Connectors (structural.connectors): a library of the engineer's own
  *    SAMPLE products, the places that need one (structural.connectorPoints),
  *    the products that pass (structural.connectorOptions), and an explicit
- *    choice (structural.chooseConnector). Then a heavier floor load makes the
- *    choices stale.
+ *    choice (structural.chooseConnector). The wood at the hold-downs is
+ *    checked beside the product (structural.connectionMember), and the anchors
+ *    in the footing under them (structural.connectorAnchorage). Then a heavier
+ *    floor load makes the choices stale.
  * 4. Fire blocking (structural.fireBlocking): the stair hall wall needs
  *    blocks at the ceiling and floor levels; the other walls' plates close
  *    theirs. The blocks are saved as parts.
@@ -10265,6 +13246,10 @@ const T = 2.75;
 /** Level 2 less the 3/4 in. deck and a 2x10. */
 const L1_WALL = 108 - 10;
 const SAMPLE = "SAMPLE: stated by the engineer for this example";
+const HF = {
+  family: "sawn_lumber", id: "sample-post", species: "SAMPLE species", grade: "SAMPLE grade", fb_psi: 850, fv_psi: 150, fc_psi: 1300, fc_perp_psi: 405, e_psi: 1_300_000, emin_psi: 470_000,
+  size_factors: { "2x6": { fb: 1.3, fc: 1.1 } }, source: { document: SAMPLE, edition: "sample", table: "sample" },
+} as const;
 
 export default defineScript({
   kind: "layout",
@@ -10273,7 +13258,7 @@ export default defineScript({
   notes: { publicNote: "Build a small two-level wood house and design its shear walls by SDPWS 2021, choose SAMPLE connectors for its hung headers and hold-downs, and fire block its stair hall wall by IRC 2021." },
   run(ctx) {
     // 1. Codes of Record. Only a model without one gets a SAMPLE.
-    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["sdpws", "SDPWS", "2021", "SDPWS 2021"], ["irc", "IRC", "2021", "IRC 2021"]] as const) {
+    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["sdpws", "SDPWS", "2021", "SDPWS 2021"], ["irc", "IRC", "2021", "IRC 2021"], ["nds", "NDS", "2018", "NDS 2018"], ["aci318", "ACI 318", "2019", "ACI 318-19"]] as const) {
       const has = ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`);
       if (!has) ctx.edit({
         type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
@@ -10357,20 +13342,40 @@ export default defineScript({
     structural.connectors(ctx, { id: set, scope, library, connections: [
       { id: "H1", at: { framing: floorSet, members: headers, end: "both" } },
       ...(["a", "b"] as const).flatMap((end) => { const members = tails.filter((p) => p.end === end).map((p) => p.key); return members.length ? [{ id: `H2${end}`, at: { framing: floorSet, members, end } }] : []; }),
-      { id: "HD1", at: { lateral: system, chords: lifting.map((p) => p.key) }, anchorage: { basis: "asd", up: 4500, source: "SAMPLE anchorage calculation (ACI 318 Chapter 17)" } },
+      { id: "HD1", at: { lateral: system, chords: lifting.map((p) => p.key) } },
     ] });
+    // The anchors under them. The lateral forces are ASD and ACI 318 wants strength level, so those loads are stated.
+    const concrete = { fc_psi: 3000, lambda: 1, cracked: true, thickness_in: 24, cover_in: 1.5, aggregate_in: 0.75, source: "SAMPLE: concrete notes" };
+    const rod = { type: "cast_in_headed", diameter_in: 0.625, stress_area_in2: 0.226, bearing_area_in2: 0.671, fya_psi: 36_000, futa_psi: 58_000, ductile: true, torqued: false, source: "SAMPLE rod" } as const;
+    const seismic = { sdc: "B", source: SAMPLE } as const;
+    const up = Math.max(...lifting.flatMap((p) => p.demands.map((d) => d.lb)));
+    const anchors = [
+      structural.connectorAnchorage(ctx, set, {
+        id: "AB1", at: { connection: "HD1" }, demands: [{ name: "0.9D + 1.0W", kind: "wind", tension_lb: Math.ceil(up / 0.6), source: "SAMPLE: wind uplift at strength level, stated" }],
+        anchorage: { concrete: { ...concrete, edges_in: { along: [12, 120], across: [12, 12] } }, anchors: { ...rod, embedment_in: 10, in_shear: 1 }, seismic, concentric: true },
+      }),
+      structural.connectorAnchorage(ctx, set, {
+        id: "AB2", at: { sill: lateral.segments.filter((x) => x.counted).slice(0, 1).map((x) => x.id) }, demands: [{ name: "1.0W", kind: "wind", along_lb: 3600, source: "SAMPLE: wall shear at strength level, stated" }],
+        anchorage: { concrete: { ...concrete, edges_in: { along: [12, 12], across: [12, 12] } }, anchors: { ...rod, embedment_in: 7, along: { count: 3, spacing_in: 32 }, in_shear: 3 }, seismic, concentric: true },
+      }),
+    ];
     const tried = structural.connectorsOf(ctx, set).connections.map((c) => {
       const options = structural.connectorOptions(ctx, set, c.id);
       const first = options.find((o) => o.fits);
       if (first) structural.chooseConnector(ctx, set, { connection: c.id, product: first.productId });
       return `${c.id}, ${c.places.length} places: ${options.map((o) => (o.fits ? `${o.productId} passes at ${Math.round((o.worst ?? 0) * 100) / 100}` : `${o.productId} no: ${o.why[0] ?? ""}`)).join("; ")}`;
     });
+    // The wood at the hold-down: two 2x6 with three 5/8 in. bolts. The loads and the hold-down's own capacity are the set's.
+    const post = structural.connectionMember(ctx, set, { connection: "HD1", direction: "up", member: {
+      values: HF, nominal: "2x6", plies: 2, across_grain: "none",
+      tension: { ft_psi: 680, ft_source: SAMPLE, hole_in: 0.6875, rows: [3], spacing_in_row_in: 3, end_distance_in: 7, goes_through: true, off_center: { checked_in: "SAMPLE: end post design" } },
+    } });
     const chosen = structural.connectorsOf(ctx, set);
     // What a choice was made for is remembered: a heavier floor makes it stale, and putting the load back makes it current.
     structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(100) });
     const heavier = structural.connectorsOf(ctx, set).connections.map((c) => `${c.id}: ${c.choice}, ${c.status}`);
     structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(40) });
-    ctx.report("3. Connectors", { tried, complete: chosen.complete, chosen: chosen.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), atA100PsfFloor: heavier, findings: chosen.findings.map((f) => `${f.severity}: ${f.message}`) });
+    ctx.report("3. Connectors", { tried, anchors: anchors.map((a) => a && `${a.id}: ${a.status}, ${a.governing} at ${a.worst}${a.open.length ? `; ${a.open.join(" ")}` : ""}`), holdDownPost: post && { product: post.fastenerRatio, wood: post.memberRatio, worse: post.governs, connection: chosen.connections.find((c) => c.id === "HD1")?.overall }, complete: chosen.complete, chosen: chosen.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), atA100PsfFloor: heavier, findings: chosen.findings.map((f) => `${f.severity}: ${f.message}`) });
 
     // 4. Fire blocking.
     const fire = structural.fireBlocking(ctx, {
@@ -10409,7 +13414,8 @@ Topics: structural, wood, fire blocking, fireblocking, fire block, draftstopping
  * (2x10 joists on the long walls, a stair hole with hung headers) and, beside
  * the hole, a stair hall wall framed in one height past the floor.
  *
- * 1. Records: ASCE 7-22, SDPWS 2021 and IRC 2021, SAMPLE ones where the model
+ * 1. Records: ASCE 7-22, SDPWS 2021, IRC 2021, NDS 2018 and
+ *    ACI 318-19, SAMPLE ones where the model
  *    has none. Without them nothing below is worked out.
  * 2. Shear walls and the floor diaphragm (structural.lateralSystem with
  *    sdpws): the engineer states each assembly and its nominal unit shear
@@ -10418,8 +13424,10 @@ Topics: structural, wood, fire blocking, fireblocking, fire block, draftstopping
  * 3. Connectors (structural.connectors): a library of the engineer's own
  *    SAMPLE products, the places that need one (structural.connectorPoints),
  *    the products that pass (structural.connectorOptions), and an explicit
- *    choice (structural.chooseConnector). Then a heavier floor load makes the
- *    choices stale.
+ *    choice (structural.chooseConnector). The wood at the hold-downs is
+ *    checked beside the product (structural.connectionMember), and the anchors
+ *    in the footing under them (structural.connectorAnchorage). Then a heavier
+ *    floor load makes the choices stale.
  * 4. Fire blocking (structural.fireBlocking): the stair hall wall needs
  *    blocks at the ceiling and floor levels; the other walls' plates close
  *    theirs. The blocks are saved as parts.
@@ -10441,6 +13449,10 @@ const T = 2.75;
 /** Level 2 less the 3/4 in. deck and a 2x10. */
 const L1_WALL = 108 - 10;
 const SAMPLE = "SAMPLE: stated by the engineer for this example";
+const HF = {
+  family: "sawn_lumber", id: "sample-post", species: "SAMPLE species", grade: "SAMPLE grade", fb_psi: 850, fv_psi: 150, fc_psi: 1300, fc_perp_psi: 405, e_psi: 1_300_000, emin_psi: 470_000,
+  size_factors: { "2x6": { fb: 1.3, fc: 1.1 } }, source: { document: SAMPLE, edition: "sample", table: "sample" },
+} as const;
 
 export default defineScript({
   kind: "layout",
@@ -10449,7 +13461,7 @@ export default defineScript({
   notes: { publicNote: "Build a small two-level wood house and design its shear walls by SDPWS 2021, choose SAMPLE connectors for its hung headers and hold-downs, and fire block its stair hall wall by IRC 2021." },
   run(ctx) {
     // 1. Codes of Record. Only a model without one gets a SAMPLE.
-    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["sdpws", "SDPWS", "2021", "SDPWS 2021"], ["irc", "IRC", "2021", "IRC 2021"]] as const) {
+    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["sdpws", "SDPWS", "2021", "SDPWS 2021"], ["irc", "IRC", "2021", "IRC 2021"], ["nds", "NDS", "2018", "NDS 2018"], ["aci318", "ACI 318", "2019", "ACI 318-19"]] as const) {
       const has = ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`);
       if (!has) ctx.edit({
         type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
@@ -10533,20 +13545,40 @@ export default defineScript({
     structural.connectors(ctx, { id: set, scope, library, connections: [
       { id: "H1", at: { framing: floorSet, members: headers, end: "both" } },
       ...(["a", "b"] as const).flatMap((end) => { const members = tails.filter((p) => p.end === end).map((p) => p.key); return members.length ? [{ id: `H2${end}`, at: { framing: floorSet, members, end } }] : []; }),
-      { id: "HD1", at: { lateral: system, chords: lifting.map((p) => p.key) }, anchorage: { basis: "asd", up: 4500, source: "SAMPLE anchorage calculation (ACI 318 Chapter 17)" } },
+      { id: "HD1", at: { lateral: system, chords: lifting.map((p) => p.key) } },
     ] });
+    // The anchors under them. The lateral forces are ASD and ACI 318 wants strength level, so those loads are stated.
+    const concrete = { fc_psi: 3000, lambda: 1, cracked: true, thickness_in: 24, cover_in: 1.5, aggregate_in: 0.75, source: "SAMPLE: concrete notes" };
+    const rod = { type: "cast_in_headed", diameter_in: 0.625, stress_area_in2: 0.226, bearing_area_in2: 0.671, fya_psi: 36_000, futa_psi: 58_000, ductile: true, torqued: false, source: "SAMPLE rod" } as const;
+    const seismic = { sdc: "B", source: SAMPLE } as const;
+    const up = Math.max(...lifting.flatMap((p) => p.demands.map((d) => d.lb)));
+    const anchors = [
+      structural.connectorAnchorage(ctx, set, {
+        id: "AB1", at: { connection: "HD1" }, demands: [{ name: "0.9D + 1.0W", kind: "wind", tension_lb: Math.ceil(up / 0.6), source: "SAMPLE: wind uplift at strength level, stated" }],
+        anchorage: { concrete: { ...concrete, edges_in: { along: [12, 120], across: [12, 12] } }, anchors: { ...rod, embedment_in: 10, in_shear: 1 }, seismic, concentric: true },
+      }),
+      structural.connectorAnchorage(ctx, set, {
+        id: "AB2", at: { sill: lateral.segments.filter((x) => x.counted).slice(0, 1).map((x) => x.id) }, demands: [{ name: "1.0W", kind: "wind", along_lb: 3600, source: "SAMPLE: wall shear at strength level, stated" }],
+        anchorage: { concrete: { ...concrete, edges_in: { along: [12, 12], across: [12, 12] } }, anchors: { ...rod, embedment_in: 7, along: { count: 3, spacing_in: 32 }, in_shear: 3 }, seismic, concentric: true },
+      }),
+    ];
     const tried = structural.connectorsOf(ctx, set).connections.map((c) => {
       const options = structural.connectorOptions(ctx, set, c.id);
       const first = options.find((o) => o.fits);
       if (first) structural.chooseConnector(ctx, set, { connection: c.id, product: first.productId });
       return `${c.id}, ${c.places.length} places: ${options.map((o) => (o.fits ? `${o.productId} passes at ${Math.round((o.worst ?? 0) * 100) / 100}` : `${o.productId} no: ${o.why[0] ?? ""}`)).join("; ")}`;
     });
+    // The wood at the hold-down: two 2x6 with three 5/8 in. bolts. The loads and the hold-down's own capacity are the set's.
+    const post = structural.connectionMember(ctx, set, { connection: "HD1", direction: "up", member: {
+      values: HF, nominal: "2x6", plies: 2, across_grain: "none",
+      tension: { ft_psi: 680, ft_source: SAMPLE, hole_in: 0.6875, rows: [3], spacing_in_row_in: 3, end_distance_in: 7, goes_through: true, off_center: { checked_in: "SAMPLE: end post design" } },
+    } });
     const chosen = structural.connectorsOf(ctx, set);
     // What a choice was made for is remembered: a heavier floor makes it stale, and putting the load back makes it current.
     structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(100) });
     const heavier = structural.connectorsOf(ctx, set).connections.map((c) => `${c.id}: ${c.choice}, ${c.status}`);
     structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(40) });
-    ctx.report("3. Connectors", { tried, complete: chosen.complete, chosen: chosen.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), atA100PsfFloor: heavier, findings: chosen.findings.map((f) => `${f.severity}: ${f.message}`) });
+    ctx.report("3. Connectors", { tried, anchors: anchors.map((a) => a && `${a.id}: ${a.status}, ${a.governing} at ${a.worst}${a.open.length ? `; ${a.open.join(" ")}` : ""}`), holdDownPost: post && { product: post.fastenerRatio, wood: post.memberRatio, worse: post.governs, connection: chosen.connections.find((c) => c.id === "HD1")?.overall }, complete: chosen.complete, chosen: chosen.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), atA100PsfFloor: heavier, findings: chosen.findings.map((f) => `${f.severity}: ${f.message}`) });
 
     // 4. Fire blocking.
     const fire = structural.fireBlocking(ctx, {
@@ -10585,7 +13617,8 @@ Topics: structural, wood, fire blocking, fireblocking, fire block, draftstopping
  * (2x10 joists on the long walls, a stair hole with hung headers) and, beside
  * the hole, a stair hall wall framed in one height past the floor.
  *
- * 1. Records: ASCE 7-22, SDPWS 2021 and IRC 2021, SAMPLE ones where the model
+ * 1. Records: ASCE 7-22, SDPWS 2021, IRC 2021, NDS 2018 and
+ *    ACI 318-19, SAMPLE ones where the model
  *    has none. Without them nothing below is worked out.
  * 2. Shear walls and the floor diaphragm (structural.lateralSystem with
  *    sdpws): the engineer states each assembly and its nominal unit shear
@@ -10594,8 +13627,10 @@ Topics: structural, wood, fire blocking, fireblocking, fire block, draftstopping
  * 3. Connectors (structural.connectors): a library of the engineer's own
  *    SAMPLE products, the places that need one (structural.connectorPoints),
  *    the products that pass (structural.connectorOptions), and an explicit
- *    choice (structural.chooseConnector). Then a heavier floor load makes the
- *    choices stale.
+ *    choice (structural.chooseConnector). The wood at the hold-downs is
+ *    checked beside the product (structural.connectionMember), and the anchors
+ *    in the footing under them (structural.connectorAnchorage). Then a heavier
+ *    floor load makes the choices stale.
  * 4. Fire blocking (structural.fireBlocking): the stair hall wall needs
  *    blocks at the ceiling and floor levels; the other walls' plates close
  *    theirs. The blocks are saved as parts.
@@ -10617,6 +13652,10 @@ const T = 2.75;
 /** Level 2 less the 3/4 in. deck and a 2x10. */
 const L1_WALL = 108 - 10;
 const SAMPLE = "SAMPLE: stated by the engineer for this example";
+const HF = {
+  family: "sawn_lumber", id: "sample-post", species: "SAMPLE species", grade: "SAMPLE grade", fb_psi: 850, fv_psi: 150, fc_psi: 1300, fc_perp_psi: 405, e_psi: 1_300_000, emin_psi: 470_000,
+  size_factors: { "2x6": { fb: 1.3, fc: 1.1 } }, source: { document: SAMPLE, edition: "sample", table: "sample" },
+} as const;
 
 export default defineScript({
   kind: "layout",
@@ -10625,7 +13664,7 @@ export default defineScript({
   notes: { publicNote: "Build a small two-level wood house and design its shear walls by SDPWS 2021, choose SAMPLE connectors for its hung headers and hold-downs, and fire block its stair hall wall by IRC 2021." },
   run(ctx) {
     // 1. Codes of Record. Only a model without one gets a SAMPLE.
-    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["sdpws", "SDPWS", "2021", "SDPWS 2021"], ["irc", "IRC", "2021", "IRC 2021"]] as const) {
+    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["sdpws", "SDPWS", "2021", "SDPWS 2021"], ["irc", "IRC", "2021", "IRC 2021"], ["nds", "NDS", "2018", "NDS 2018"], ["aci318", "ACI 318", "2019", "ACI 318-19"]] as const) {
       const has = ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`);
       if (!has) ctx.edit({
         type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
@@ -10709,20 +13748,40 @@ export default defineScript({
     structural.connectors(ctx, { id: set, scope, library, connections: [
       { id: "H1", at: { framing: floorSet, members: headers, end: "both" } },
       ...(["a", "b"] as const).flatMap((end) => { const members = tails.filter((p) => p.end === end).map((p) => p.key); return members.length ? [{ id: `H2${end}`, at: { framing: floorSet, members, end } }] : []; }),
-      { id: "HD1", at: { lateral: system, chords: lifting.map((p) => p.key) }, anchorage: { basis: "asd", up: 4500, source: "SAMPLE anchorage calculation (ACI 318 Chapter 17)" } },
+      { id: "HD1", at: { lateral: system, chords: lifting.map((p) => p.key) } },
     ] });
+    // The anchors under them. The lateral forces are ASD and ACI 318 wants strength level, so those loads are stated.
+    const concrete = { fc_psi: 3000, lambda: 1, cracked: true, thickness_in: 24, cover_in: 1.5, aggregate_in: 0.75, source: "SAMPLE: concrete notes" };
+    const rod = { type: "cast_in_headed", diameter_in: 0.625, stress_area_in2: 0.226, bearing_area_in2: 0.671, fya_psi: 36_000, futa_psi: 58_000, ductile: true, torqued: false, source: "SAMPLE rod" } as const;
+    const seismic = { sdc: "B", source: SAMPLE } as const;
+    const up = Math.max(...lifting.flatMap((p) => p.demands.map((d) => d.lb)));
+    const anchors = [
+      structural.connectorAnchorage(ctx, set, {
+        id: "AB1", at: { connection: "HD1" }, demands: [{ name: "0.9D + 1.0W", kind: "wind", tension_lb: Math.ceil(up / 0.6), source: "SAMPLE: wind uplift at strength level, stated" }],
+        anchorage: { concrete: { ...concrete, edges_in: { along: [12, 120], across: [12, 12] } }, anchors: { ...rod, embedment_in: 10, in_shear: 1 }, seismic, concentric: true },
+      }),
+      structural.connectorAnchorage(ctx, set, {
+        id: "AB2", at: { sill: lateral.segments.filter((x) => x.counted).slice(0, 1).map((x) => x.id) }, demands: [{ name: "1.0W", kind: "wind", along_lb: 3600, source: "SAMPLE: wall shear at strength level, stated" }],
+        anchorage: { concrete: { ...concrete, edges_in: { along: [12, 12], across: [12, 12] } }, anchors: { ...rod, embedment_in: 7, along: { count: 3, spacing_in: 32 }, in_shear: 3 }, seismic, concentric: true },
+      }),
+    ];
     const tried = structural.connectorsOf(ctx, set).connections.map((c) => {
       const options = structural.connectorOptions(ctx, set, c.id);
       const first = options.find((o) => o.fits);
       if (first) structural.chooseConnector(ctx, set, { connection: c.id, product: first.productId });
       return `${c.id}, ${c.places.length} places: ${options.map((o) => (o.fits ? `${o.productId} passes at ${Math.round((o.worst ?? 0) * 100) / 100}` : `${o.productId} no: ${o.why[0] ?? ""}`)).join("; ")}`;
     });
+    // The wood at the hold-down: two 2x6 with three 5/8 in. bolts. The loads and the hold-down's own capacity are the set's.
+    const post = structural.connectionMember(ctx, set, { connection: "HD1", direction: "up", member: {
+      values: HF, nominal: "2x6", plies: 2, across_grain: "none",
+      tension: { ft_psi: 680, ft_source: SAMPLE, hole_in: 0.6875, rows: [3], spacing_in_row_in: 3, end_distance_in: 7, goes_through: true, off_center: { checked_in: "SAMPLE: end post design" } },
+    } });
     const chosen = structural.connectorsOf(ctx, set);
     // What a choice was made for is remembered: a heavier floor makes it stale, and putting the load back makes it current.
     structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(100) });
     const heavier = structural.connectorsOf(ctx, set).connections.map((c) => `${c.id}: ${c.choice}, ${c.status}`);
     structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(40) });
-    ctx.report("3. Connectors", { tried, complete: chosen.complete, chosen: chosen.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), atA100PsfFloor: heavier, findings: chosen.findings.map((f) => `${f.severity}: ${f.message}`) });
+    ctx.report("3. Connectors", { tried, anchors: anchors.map((a) => a && `${a.id}: ${a.status}, ${a.governing} at ${a.worst}${a.open.length ? `; ${a.open.join(" ")}` : ""}`), holdDownPost: post && { product: post.fastenerRatio, wood: post.memberRatio, worse: post.governs, connection: chosen.connections.find((c) => c.id === "HD1")?.overall }, complete: chosen.complete, chosen: chosen.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), atA100PsfFloor: heavier, findings: chosen.findings.map((f) => `${f.severity}: ${f.message}`) });
 
     // 4. Fire blocking.
     const fire = structural.fireBlocking(ctx, {
@@ -10761,7 +13820,8 @@ Topics: structural, wood, fire blocking, fireblocking, fire block, draftstopping
  * (2x10 joists on the long walls, a stair hole with hung headers) and, beside
  * the hole, a stair hall wall framed in one height past the floor.
  *
- * 1. Records: ASCE 7-22, SDPWS 2021 and IRC 2021, SAMPLE ones where the model
+ * 1. Records: ASCE 7-22, SDPWS 2021, IRC 2021, NDS 2018 and
+ *    ACI 318-19, SAMPLE ones where the model
  *    has none. Without them nothing below is worked out.
  * 2. Shear walls and the floor diaphragm (structural.lateralSystem with
  *    sdpws): the engineer states each assembly and its nominal unit shear
@@ -10770,8 +13830,10 @@ Topics: structural, wood, fire blocking, fireblocking, fire block, draftstopping
  * 3. Connectors (structural.connectors): a library of the engineer's own
  *    SAMPLE products, the places that need one (structural.connectorPoints),
  *    the products that pass (structural.connectorOptions), and an explicit
- *    choice (structural.chooseConnector). Then a heavier floor load makes the
- *    choices stale.
+ *    choice (structural.chooseConnector). The wood at the hold-downs is
+ *    checked beside the product (structural.connectionMember), and the anchors
+ *    in the footing under them (structural.connectorAnchorage). Then a heavier
+ *    floor load makes the choices stale.
  * 4. Fire blocking (structural.fireBlocking): the stair hall wall needs
  *    blocks at the ceiling and floor levels; the other walls' plates close
  *    theirs. The blocks are saved as parts.
@@ -10793,6 +13855,10 @@ const T = 2.75;
 /** Level 2 less the 3/4 in. deck and a 2x10. */
 const L1_WALL = 108 - 10;
 const SAMPLE = "SAMPLE: stated by the engineer for this example";
+const HF = {
+  family: "sawn_lumber", id: "sample-post", species: "SAMPLE species", grade: "SAMPLE grade", fb_psi: 850, fv_psi: 150, fc_psi: 1300, fc_perp_psi: 405, e_psi: 1_300_000, emin_psi: 470_000,
+  size_factors: { "2x6": { fb: 1.3, fc: 1.1 } }, source: { document: SAMPLE, edition: "sample", table: "sample" },
+} as const;
 
 export default defineScript({
   kind: "layout",
@@ -10801,7 +13867,7 @@ export default defineScript({
   notes: { publicNote: "Build a small two-level wood house and design its shear walls by SDPWS 2021, choose SAMPLE connectors for its hung headers and hold-downs, and fire block its stair hall wall by IRC 2021." },
   run(ctx) {
     // 1. Codes of Record. Only a model without one gets a SAMPLE.
-    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["sdpws", "SDPWS", "2021", "SDPWS 2021"], ["irc", "IRC", "2021", "IRC 2021"]] as const) {
+    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["sdpws", "SDPWS", "2021", "SDPWS 2021"], ["irc", "IRC", "2021", "IRC 2021"], ["nds", "NDS", "2018", "NDS 2018"], ["aci318", "ACI 318", "2019", "ACI 318-19"]] as const) {
       const has = ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`);
       if (!has) ctx.edit({
         type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
@@ -10885,20 +13951,40 @@ export default defineScript({
     structural.connectors(ctx, { id: set, scope, library, connections: [
       { id: "H1", at: { framing: floorSet, members: headers, end: "both" } },
       ...(["a", "b"] as const).flatMap((end) => { const members = tails.filter((p) => p.end === end).map((p) => p.key); return members.length ? [{ id: `H2${end}`, at: { framing: floorSet, members, end } }] : []; }),
-      { id: "HD1", at: { lateral: system, chords: lifting.map((p) => p.key) }, anchorage: { basis: "asd", up: 4500, source: "SAMPLE anchorage calculation (ACI 318 Chapter 17)" } },
+      { id: "HD1", at: { lateral: system, chords: lifting.map((p) => p.key) } },
     ] });
+    // The anchors under them. The lateral forces are ASD and ACI 318 wants strength level, so those loads are stated.
+    const concrete = { fc_psi: 3000, lambda: 1, cracked: true, thickness_in: 24, cover_in: 1.5, aggregate_in: 0.75, source: "SAMPLE: concrete notes" };
+    const rod = { type: "cast_in_headed", diameter_in: 0.625, stress_area_in2: 0.226, bearing_area_in2: 0.671, fya_psi: 36_000, futa_psi: 58_000, ductile: true, torqued: false, source: "SAMPLE rod" } as const;
+    const seismic = { sdc: "B", source: SAMPLE } as const;
+    const up = Math.max(...lifting.flatMap((p) => p.demands.map((d) => d.lb)));
+    const anchors = [
+      structural.connectorAnchorage(ctx, set, {
+        id: "AB1", at: { connection: "HD1" }, demands: [{ name: "0.9D + 1.0W", kind: "wind", tension_lb: Math.ceil(up / 0.6), source: "SAMPLE: wind uplift at strength level, stated" }],
+        anchorage: { concrete: { ...concrete, edges_in: { along: [12, 120], across: [12, 12] } }, anchors: { ...rod, embedment_in: 10, in_shear: 1 }, seismic, concentric: true },
+      }),
+      structural.connectorAnchorage(ctx, set, {
+        id: "AB2", at: { sill: lateral.segments.filter((x) => x.counted).slice(0, 1).map((x) => x.id) }, demands: [{ name: "1.0W", kind: "wind", along_lb: 3600, source: "SAMPLE: wall shear at strength level, stated" }],
+        anchorage: { concrete: { ...concrete, edges_in: { along: [12, 12], across: [12, 12] } }, anchors: { ...rod, embedment_in: 7, along: { count: 3, spacing_in: 32 }, in_shear: 3 }, seismic, concentric: true },
+      }),
+    ];
     const tried = structural.connectorsOf(ctx, set).connections.map((c) => {
       const options = structural.connectorOptions(ctx, set, c.id);
       const first = options.find((o) => o.fits);
       if (first) structural.chooseConnector(ctx, set, { connection: c.id, product: first.productId });
       return `${c.id}, ${c.places.length} places: ${options.map((o) => (o.fits ? `${o.productId} passes at ${Math.round((o.worst ?? 0) * 100) / 100}` : `${o.productId} no: ${o.why[0] ?? ""}`)).join("; ")}`;
     });
+    // The wood at the hold-down: two 2x6 with three 5/8 in. bolts. The loads and the hold-down's own capacity are the set's.
+    const post = structural.connectionMember(ctx, set, { connection: "HD1", direction: "up", member: {
+      values: HF, nominal: "2x6", plies: 2, across_grain: "none",
+      tension: { ft_psi: 680, ft_source: SAMPLE, hole_in: 0.6875, rows: [3], spacing_in_row_in: 3, end_distance_in: 7, goes_through: true, off_center: { checked_in: "SAMPLE: end post design" } },
+    } });
     const chosen = structural.connectorsOf(ctx, set);
     // What a choice was made for is remembered: a heavier floor makes it stale, and putting the load back makes it current.
     structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(100) });
     const heavier = structural.connectorsOf(ctx, set).connections.map((c) => `${c.id}: ${c.choice}, ${c.status}`);
     structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(40) });
-    ctx.report("3. Connectors", { tried, complete: chosen.complete, chosen: chosen.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), atA100PsfFloor: heavier, findings: chosen.findings.map((f) => `${f.severity}: ${f.message}`) });
+    ctx.report("3. Connectors", { tried, anchors: anchors.map((a) => a && `${a.id}: ${a.status}, ${a.governing} at ${a.worst}${a.open.length ? `; ${a.open.join(" ")}` : ""}`), holdDownPost: post && { product: post.fastenerRatio, wood: post.memberRatio, worse: post.governs, connection: chosen.connections.find((c) => c.id === "HD1")?.overall }, complete: chosen.complete, chosen: chosen.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), atA100PsfFloor: heavier, findings: chosen.findings.map((f) => `${f.severity}: ${f.message}`) });
 
     // 4. Fire blocking.
     const fire = structural.fireBlocking(ctx, {
@@ -12072,7 +15158,8 @@ Topics: structural, wood, connection, nail, screw, lag screw, bolt, toe-nail, le
 // SPDX-License-Identifier: Apache-2.0
 /**
  * The connections and bearings of a wood deck ledger and its posts, checked by
- * the 2018 NDS (structural.checkWoodConnection and checkWoodBearing).
+ * the 2018 NDS (structural.checkWoodConnection, checkWoodConnectedMember
+ * and checkWoodBearing).
  *
  * 1. The NDS Code of Record. A model with none gets a SAMPLE NDS 2018 record.
  * 2. A 2x ledger on a 2x rim with 1/2 in. bolts, loaded across the grain: the
@@ -12081,6 +15168,10 @@ Topics: structural, wood, connection, nail, screw, lag screw, bolt, toe-nail, le
  * 4. A blocking piece toe-nailed at its end.
  * 5. A post's end on a beam: the beam in bearing across its grain, and the
  *    post's own end. Both sides of a joint are checked.
+ * 6. Two studs pulled up by three bolts: the net section and row tear-out of
+ *    the wood beside the bolts' own value. Bunched up, the wood governs. With
+ *    no value for the bolts it is incomplete, never a pass.
+ * 7. A joist held by bolts near its end: the shear left above them.
  *
  * Every size, property and load is a SAMPLE number with a stated source. The
  * calc has no built-in table. A design aid: compare it with your own check.
@@ -12104,6 +15195,16 @@ const TOE_NAIL = {
   fastener: { type: "nail", diameter_in: 0.131, length_in: 2.5, head_diameter_in: 0.281, bending_yield_psi: 100_000, source: SAMPLE },
   main: lumber(5.5, 0), side: lumber(1.5, 0), shear: "single", installation: "toe_nail", rows: 1, per_row: 2, splitting_prevented: true,
   lateral_lb: 150, withdrawal_lb: 0, load_source: SAMPLE, load_duration_factor: 1.6, service: "dry",
+};
+
+const STUD_VALUES = {
+  family: "sawn_lumber", id: "sample-stud", species: "SAMPLE species", grade: "SAMPLE grade", fb_psi: 875, fv_psi: 135, fc_psi: 1150, fc_perp_psi: 425, e_psi: 1_400_000, emin_psi: 510_000,
+  size_factors: { "2x6": { fb: 1.3, fc: 1.1 }, "2x10": { fb: 1.1, fc: 1 } }, source: { document: SAMPLE, edition: "sample", table: "sample" },
+};
+const HOLES = { ft_psi: 585, ft_source: SAMPLE, hole_in: 0.6875, rows: [3], spacing_in_row_in: 3, end_distance_in: 7, goes_through: true, off_center: "none" };
+const TIE = {
+  mark: "Studs at the tie", method: "ASD", values: STUD_VALUES, nominal: "2x6", plies: 2, tension: HOLES, across_grain: "none",
+  fastener: { what: "Three 5/8 in. bolts", source: SAMPLE }, demands: [{ name: "Wind uplift", lb: 3000, load_factor: 1.6, fastener_lb: 4200, source: SAMPLE }],
 };
 
 export default defineScript({
@@ -12132,7 +15233,602 @@ export default defineScript({
       beam: show(structural.checkWoodBearing(ctx, { mark: "Beam under post", ...load, load_to_grain_deg: 90, end_distance_in: 24, fc_perp_psi: 625 })),
       post: show(structural.checkWoodBearing(ctx, { mark: "Post end", ...load, load_to_grain_deg: 0, fc_psi: 1350, load_duration_factor: 1, size_factor: 1 })),
     });
-    ctx.label("Ledger bolts, a toe-nailed block and a post's bearing by the 2018 NDS. SAMPLE values, not for construction.");
+
+    ctx.report("6. The wood beside three bolts", {
+      "3 in. apart": show(structural.checkWoodConnectedMember(ctx, TIE)),
+      "1-7/8 in. apart, 4-1/2 in. from the end": show(structural.checkWoodConnectedMember(ctx, { ...TIE, tension: { ...HOLES, spacing_in_row_in: 1.875, end_distance_in: 4.5 } })),
+      "no value for the bolts": structural.checkWoodConnectedMember(ctx, { ...TIE, fastener: undefined, demands: [{ ...TIE.demands[0], fastener_lb: undefined }] }).problems,
+    });
+    ctx.report("7. A joist bolted near its end", show(structural.checkWoodConnectedMember(ctx, {
+      mark: "Joist end", method: "ASD", values: STUD_VALUES, nominal: "2x10", shear: { held_by: "fasteners", effective_depth_in: 6.5, from_end_in: 3 }, across_grain: "none",
+      fastener: { what: "Two 1/2 in. bolts", source: SAMPLE }, demands: [{ name: "D + L", lb: 420, load_factor: 1, fastener_lb: 600, source: SAMPLE }],
+    })));
+    ctx.label("Ledger bolts, a toe-nailed block, a post's bearing and the wood at two connections by the 2018 NDS. SAMPLE values, not for construction.");
+  },
+});
+```
+
+</details>
+
+## structural.checkWoodConnectedMember
+
+Check the wood member at a connection with struct.wood_connected_member (NDS 2018 or 2024 11.1.2, ASD or LRFD), beside its fasteners. State tension for a pull along the grain (ft_psi and ft_source, hole_in, rows as the fasteners in each row, spacing_in_row_in, row_spacing_in, end_distance_in, goes_through, off_center) and it works out the net section, row tear-out and group tear-out of Appendix E; or shear for a bending member held by bolts, lag screws or a concealed hanger (held_by, effective_depth_in, from_end_in). Give method, values, size, plies, across_grain, and demands with load_factor (CD or the time effect factor) and fastener_lb, what the fasteners or product carry under that load, with fastener naming its source. The member's and the fasteners' capacities are shown apart and the worse is the connection's. With either side unchecked, a load across the grain with no reinforcement, or a pull off centre not checked, it is incomplete and gives no single ratio. Fastener distances are checkWoodConnection's. Changes nothing.
+
+```ts
+checkWoodConnectedMember(ctx: ScriptContext, spec: Readonly<Record<string, unknown>>): WoodCheckInfo
+```
+
+Topics: structural, wood, connection, net section, row tear-out, group tear-out, Appendix E, bolt, lag screw, hold-down, hanger, shear, tension, splitting, edge distance, NDS, ASD, LRFD, struct.wood_connected_member, residential
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * The connections and bearings of a wood deck ledger and its posts, checked by
+ * the 2018 NDS (structural.checkWoodConnection, checkWoodConnectedMember
+ * and checkWoodBearing).
+ *
+ * 1. The NDS Code of Record. A model with none gets a SAMPLE NDS 2018 record.
+ * 2. A 2x ledger on a 2x rim with 1/2 in. bolts, loaded across the grain: the
+ *    yield limits, the geometry factor and the group action factor.
+ * 3. The same ledger with the bolts too close to its loaded edge: refused.
+ * 4. A blocking piece toe-nailed at its end.
+ * 5. A post's end on a beam: the beam in bearing across its grain, and the
+ *    post's own end. Both sides of a joint are checked.
+ * 6. Two studs pulled up by three bolts: the net section and row tear-out of
+ *    the wood beside the bolts' own value. Bunched up, the wood governs. With
+ *    no value for the bolts it is incomplete, never a pass.
+ * 7. A joist held by bolts near its end: the shear left above them.
+ *
+ * Every size, property and load is a SAMPLE number with a stated source. The
+ * calc has no built-in table. A design aid: compare it with your own check.
+ *
+ * Run it: `npm run example -- wood-connections`.
+ */
+import { defineScript, structural } from "@permitzip/bim-script";
+
+const SAMPLE = "SAMPLE value for this example, not a species, grade or product";
+const lumber = (thickness: number, angle: number) => ({ material: "sawn_or_glulam", thickness_in: thickness, specific_gravity: 0.5, property_source: SAMPLE, load_to_grain_deg: angle, e_psi: 1_600_000, gross_area_in2: thickness * 9.25 });
+
+const LEDGER = {
+  mark: "Ledger to rim, per 2 bolts",
+  fastener: { type: "bolt", diameter_in: 0.5, length_in: 4, bending_yield_psi: 45_000, source: SAMPLE },
+  main: lumber(1.5, 90), side: lumber(1.5, 90), shear: "single", installation: "face", rows: 1, per_row: 2,
+  layout: { end_distance_in: 4, end_loading: "compression", spacing_in_row_in: 3, loaded_edge_in: 3, unloaded_edge_in: 3.25, softwood: true },
+  lateral_lb: 420, withdrawal_lb: 0, load_source: "SAMPLE: 10 psf dead and 40 psf live on a 12 ft joist span, bolts at 16 in.", load_duration_factor: 1, service: "dry",
+};
+const TOE_NAIL = {
+  mark: "Blocking toe-nail, two 8d",
+  fastener: { type: "nail", diameter_in: 0.131, length_in: 2.5, head_diameter_in: 0.281, bending_yield_psi: 100_000, source: SAMPLE },
+  main: lumber(5.5, 0), side: lumber(1.5, 0), shear: "single", installation: "toe_nail", rows: 1, per_row: 2, splitting_prevented: true,
+  lateral_lb: 150, withdrawal_lb: 0, load_source: SAMPLE, load_duration_factor: 1.6, service: "dry",
+};
+
+const STUD_VALUES = {
+  family: "sawn_lumber", id: "sample-stud", species: "SAMPLE species", grade: "SAMPLE grade", fb_psi: 875, fv_psi: 135, fc_psi: 1150, fc_perp_psi: 425, e_psi: 1_400_000, emin_psi: 510_000,
+  size_factors: { "2x6": { fb: 1.3, fc: 1.1 }, "2x10": { fb: 1.1, fc: 1 } }, source: { document: SAMPLE, edition: "sample", table: "sample" },
+};
+const HOLES = { ft_psi: 585, ft_source: SAMPLE, hole_in: 0.6875, rows: [3], spacing_in_row_in: 3, end_distance_in: 7, goes_through: true, off_center: "none" };
+const TIE = {
+  mark: "Studs at the tie", method: "ASD", values: STUD_VALUES, nominal: "2x6", plies: 2, tension: HOLES, across_grain: "none",
+  fastener: { what: "Three 5/8 in. bolts", source: SAMPLE }, demands: [{ name: "Wind uplift", lb: 3000, load_factor: 1.6, fastener_lb: 4200, source: SAMPLE }],
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["determination"] },
+  parameters: {},
+  notes: { publicNote: "Check a ledger's bolts, a toe-nailed block and a post's bearing by the 2018 NDS, on SAMPLE loads and properties." },
+  run(ctx) {
+    if (!structural.ndsCodeOfRecord(ctx).ok) {
+      ctx.edit({
+        type: "record_determination", determinationId: "det-code-structural-nds-sample", subject: { kind: "model" }, key: "code_of_record.structural.nds",
+        title: "Structural Code of Record: NDS 2018 (SAMPLE)", value: "NDS 2018",
+        inputs: [{ key: "instrument", value: "NDS" }, { key: "edition", value: "2018" }, { key: "source_reference", value: "SAMPLE record for the wood connection example; replace with the project's adoption record" }],
+        reasoning: "SAMPLE record so the example runs on a model with no NDS Code of Record. Not an adoption finding.",
+        decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition: "2018", confidence: "low",
+      });
+    }
+    const show = (r: ReturnType<typeof structural.checkWoodConnection>) => ({ status: r.status, governing: r.governing, demandOverLimit: r.maxUtilisation, checks: r.checks.map((c) => `${c.label}: ${c.words}`), problems: r.problems });
+
+    ctx.report("2. Ledger bolts", show(structural.checkWoodConnection(ctx, LEDGER)));
+    ctx.report("3. The same, 1 in. from the loaded edge", show(structural.checkWoodConnection(ctx, { ...LEDGER, layout: { ...LEDGER.layout, loaded_edge_in: 1 } })));
+    ctx.report("4. Toe-nailed block", show(structural.checkWoodConnection(ctx, TOE_NAIL)));
+
+    const load = { load_lb: 5200, load_source: "SAMPLE post load", net_area_in2: 3.5 * 3.5, length_along_grain_in: 3.5, design_value_source: SAMPLE, service: "dry" };
+    ctx.report("5. Post on beam", {
+      beam: show(structural.checkWoodBearing(ctx, { mark: "Beam under post", ...load, load_to_grain_deg: 90, end_distance_in: 24, fc_perp_psi: 625 })),
+      post: show(structural.checkWoodBearing(ctx, { mark: "Post end", ...load, load_to_grain_deg: 0, fc_psi: 1350, load_duration_factor: 1, size_factor: 1 })),
+    });
+
+    ctx.report("6. The wood beside three bolts", {
+      "3 in. apart": show(structural.checkWoodConnectedMember(ctx, TIE)),
+      "1-7/8 in. apart, 4-1/2 in. from the end": show(structural.checkWoodConnectedMember(ctx, { ...TIE, tension: { ...HOLES, spacing_in_row_in: 1.875, end_distance_in: 4.5 } })),
+      "no value for the bolts": structural.checkWoodConnectedMember(ctx, { ...TIE, fastener: undefined, demands: [{ ...TIE.demands[0], fastener_lb: undefined }] }).problems,
+    });
+    ctx.report("7. A joist bolted near its end", show(structural.checkWoodConnectedMember(ctx, {
+      mark: "Joist end", method: "ASD", values: STUD_VALUES, nominal: "2x10", shear: { held_by: "fasteners", effective_depth_in: 6.5, from_end_in: 3 }, across_grain: "none",
+      fastener: { what: "Two 1/2 in. bolts", source: SAMPLE }, demands: [{ name: "D + L", lb: 420, load_factor: 1, fastener_lb: 600, source: SAMPLE }],
+    })));
+    ctx.label("Ledger bolts, a toe-nailed block, a post's bearing and the wood at two connections by the 2018 NDS. SAMPLE values, not for construction.");
+  },
+});
+```
+
+</details>
+
+## structural.checkWoodAnchorage
+
+Check the cast-in anchors under wood framing with struct.wood_anchorage (ACI 318-19 Chapter 17): sill bolts, a hold-down's rod or a post base. Give concrete (fc_psi, lambda, cracked, thickness_in, edges_in as { along: [a, b], across: [a, b] } from the outermost anchors, cover_in, aggregate_in, source), anchors (type, diameter_in, embedment_in, stress_area_in2, bearing_area_in2, fya_psi, futa_psi, ductile, torqued, along and across as { count, spacing_in }, in_shear, grout_pad, source), seismic ({ sdc, source }), concentric, load_level "strength" and demands (name, kind, tension_lb, along_lb, across_lb on the whole group, source). Checks steel, breakout, pullout and side-face blowout in tension; steel, breakout ahead and beside, and pryout in shear; the two together; spacing and edge distance. Needs the project's ACI 318 Code of Record, 2019. Seismic loads in SDC C to F, a hooked bolt's pullout, post-installed anchors, brittle steel and an eccentric group are named as not checked and the result is incomplete, with no single ratio. ASD loads are refused, never converted. Changes nothing.
+
+```ts
+checkWoodAnchorage(ctx: ScriptContext, spec: Readonly<Record<string, unknown>>): WoodCheckInfo
+```
+
+Topics: structural, wood, anchor, anchor bolt, sill plate, hold-down, post base, concrete, breakout, pullout, pryout, side-face blowout, embedment, edge distance, cracked, ACI 318, strength, residential, struct.wood_anchorage
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Cast-in anchors under wood framing, checked by ACI 318-19 Chapter 17
+ * (structural.checkWoodAnchorage).
+ *
+ * 1. The ACI 318 Code of Record. A model with none gets a SAMPLE one.
+ * 2. Four sill bolts on an 8 in. stem wall, pushed along the wall. The bolts
+ *    stand far enough apart to be checked one at a time.
+ * 3. A hold-down's rod in the end of the same wall, first 10 in. deep, where
+ *    it breaks the concrete out, then in a wider footing.
+ * 4. A post base's rod under uplift and shear at once.
+ * 5. What it can't check says so: a seismic load in Seismic Design Category D,
+ *    a hooked bolt pulled up, and a load given at ASD.
+ *
+ * Loads are strength level. Every size, property and load is a SAMPLE number.
+ *
+ * Run it: `npm run example -- wood-anchors`.
+ */
+import { defineScript, structural } from "@permitzip/bim-script";
+
+const SAMPLE = "SAMPLE value for this example";
+const concrete = (thickness: number, along: [number, number], across: [number, number]) => ({ fc_psi: 3000, lambda: 1, cracked: true, thickness_in: thickness, edges_in: { along, across }, cover_in: 1.5, aggregate_in: 0.75, source: SAMPLE });
+const rod = { type: "cast_in_headed", diameter_in: 0.625, stress_area_in2: 0.226, bearing_area_in2: 0.671, fya_psi: 36_000, futa_psi: 58_000, ductile: true, torqued: false, in_shear: 1, source: SAMPLE };
+const common = { seismic: { sdc: "B", source: SAMPLE }, concentric: true, load_level: "strength" };
+const wind = (loads: object) => [{ name: "0.9D + 1.0W", kind: "wind", source: SAMPLE, ...loads }];
+
+const SILL = { mark: "Sill bolts", ...common, concrete: concrete(24, [12, 12], [2.75, 5.25]), anchors: { ...rod, embedment_in: 7, along: { count: 4, spacing_in: 48 }, in_shear: 4 }, demands: wind({ along_lb: 6000 }) };
+const HOLD_DOWN = { mark: "Hold-down rod", ...common, concrete: concrete(24, [6, 200], [4, 4]), anchors: { ...rod, embedment_in: 10 }, demands: wind({ tension_lb: 5200 }) };
+const POST_BASE = { mark: "Post base", ...common, concrete: concrete(12, [12, 12], [12, 12]), anchors: { ...rod, embedment_in: 8 }, demands: wind({ tension_lb: 2500, across_lb: 900 }) };
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["determination"] },
+  parameters: {},
+  notes: { publicNote: "Check SAMPLE sill bolts, a hold-down's rod and a post base's rod in concrete by ACI 318-19 Chapter 17, and name what is not checked." },
+  run(ctx) {
+    const recorded = ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === "code_of_record.structural.aci318");
+    if (!recorded) ctx.edit({
+      type: "record_determination", determinationId: "det-code-structural-aci318-sample", subject: { kind: "model" }, key: "code_of_record.structural.aci318", title: "Structural Code of Record: ACI 318-19 (SAMPLE)", value: "ACI 318-19",
+      inputs: [{ key: "instrument", value: "ACI 318" }, { key: "edition", value: "2019" }, { key: "source_reference", value: "SAMPLE record for this example; replace with the project's adoption record" }],
+      reasoning: "SAMPLE record so the example runs on a model with none. Not an adoption finding.", decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition: "2019", confidence: "low",
+    });
+    const show = (spec: Readonly<Record<string, unknown>>) => { const r = structural.checkWoodAnchorage(ctx, spec); return { status: r.status, governing: r.governing, demandOverLimit: r.maxUtilisation, checks: r.checks.map((c) => `${c.label}: ${c.words}`), problems: r.problems }; };
+    ctx.report("2. Sill bolts along the wall", show(SILL));
+    ctx.report("3. Hold-down rod", { "in the 8 in. wall's end": show(HOLD_DOWN), "in a 24 in. wide footing": show({ ...HOLD_DOWN, concrete: concrete(24, [12, 200], [12, 12]) }) });
+    ctx.report("4. Post base", show(POST_BASE));
+    ctx.report("5. Not checked", {
+      "seismic, SDC D": show({ ...HOLD_DOWN, concrete: concrete(24, [12, 200], [12, 12]), seismic: { sdc: "D", source: SAMPLE }, demands: [{ ...HOLD_DOWN.demands[0], name: "0.9D + 1.0E", kind: "seismic" }] }).problems,
+      "a hooked bolt pulled up": show({ ...POST_BASE, anchors: { ...POST_BASE.anchors, type: "cast_in_hooked" } }).problems,
+      "ASD loads": show({ ...HOLD_DOWN, load_level: "asd" }).problems,
+    });
+    ctx.label("Anchors in concrete under wood framing by ACI 318-19. SAMPLE values, not for construction.");
+  },
+});
+```
+
+</details>
+
+## structural.connectorAnchorage
+
+State the cast-in anchors under a connection of a wood connector set, or under the sill of its lateral system's shear wall segments, and check them as structural.checkWoodAnchorage does. at is { connection } or { sill: [segment ids] }; anchorage is the anchors and concrete, without aci, load_level or demands. The loads are the set's: uplift and shear at the connection, or each segment's base shear along the sill. ACI 318 takes strength-level loads, so where the model's are ASD give demands at strength level, each with its source and none smaller than the model's own; kind names the kind of a connection's own stated loads. It is recorded with what it was checked for: a changed reaction, anchor, concrete or code edition makes it stale. While it passes and is current it stands for the connection's stated anchorage. anchorage: null takes it off. connectorsOf lists them under anchorages.
+
+```ts
+connectorAnchorage(ctx: ScriptContext, id: string, spec: ConnectorAnchorageSpec): ConnectorAnchorageInfo | null
+```
+
+Topics: structural, wood, anchor, anchor bolt, sill plate, hold-down, post base, concrete, breakout, pullout, pryout, side-face blowout, embedment, edge distance, cracked, ACI 318, strength, residential, struct.wood_anchorage
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Shear walls by SDPWS 2021, wood connectors and fire blocking in one small
+ * house, each under its own Code of Record.
+ *
+ * A 24 ft x 16 ft house: 2x6 walls on strip footings, a framed second floor
+ * (2x10 joists on the long walls, a stair hole with hung headers) and, beside
+ * the hole, a stair hall wall framed in one height past the floor.
+ *
+ * 1. Records: ASCE 7-22, SDPWS 2021, IRC 2021, NDS 2018 and
+ *    ACI 318-19, SAMPLE ones where the model
+ *    has none. Without them nothing below is worked out.
+ * 2. Shear walls and the floor diaphragm (structural.lateralSystem with
+ *    sdpws): the engineer states each assembly and its nominal unit shear
+ *    with the table it is read from; the capacity, aspect ratio, deflection
+ *    and drift follow from SDPWS.
+ * 3. Connectors (structural.connectors): a library of the engineer's own
+ *    SAMPLE products, the places that need one (structural.connectorPoints),
+ *    the products that pass (structural.connectorOptions), and an explicit
+ *    choice (structural.chooseConnector). The wood at the hold-downs is
+ *    checked beside the product (structural.connectionMember), and the anchors
+ *    in the footing under them (structural.connectorAnchorage). Then a heavier
+ *    floor load makes the choices stale.
+ * 4. Fire blocking (structural.fireBlocking): the stair hall wall needs
+ *    blocks at the ceiling and floor levels; the other walls' plates close
+ *    theirs. The blocks are saved as parts.
+ *
+ * Every load, capacity and product is a SAMPLE number, not anyone's rating.
+ *
+ * Run it: `npm run example -- residential-wood-design`.
+ */
+import { building, defineScript, structural, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+// Away from anything else, so it also runs on a model that already has a building (the Showcase).
+const X0 = 1500 * 12;
+const Y0 = -420 * 12;
+const at = (xIn: number, yIn: number) => ({ x: inch(X0 + xIn), y: inch(Y0 + yIn) });
+const W = 288;
+const D = 192;
+const T = 2.75;
+/** Level 2 less the 3/4 in. deck and a 2x10. */
+const L1_WALL = 108 - 10;
+const SAMPLE = "SAMPLE: stated by the engineer for this example";
+const HF = {
+  family: "sawn_lumber", id: "sample-post", species: "SAMPLE species", grade: "SAMPLE grade", fb_psi: 850, fv_psi: 150, fc_psi: 1300, fc_perp_psi: 405, e_psi: 1_300_000, emin_psi: 470_000,
+  size_factors: { "2x6": { fb: 1.3, fc: 1.1 } }, source: { document: SAMPLE, edition: "sample", table: "sample" },
+} as const;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "slab", "ceiling", "architecture.roof", "architecture.stair", "beam", "column", "component", "part", "determination"] },
+  parameters: {},
+  notes: { publicNote: "Build a small two-level wood house and design its shear walls by SDPWS 2021, choose SAMPLE connectors for its hung headers and hold-downs, and fire block its stair hall wall by IRC 2021." },
+  run(ctx) {
+    // 1. Codes of Record. Only a model without one gets a SAMPLE.
+    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["sdpws", "SDPWS", "2021", "SDPWS 2021"], ["irc", "IRC", "2021", "IRC 2021"], ["nds", "NDS", "2018", "NDS 2018"], ["aci318", "ACI 318", "2019", "ACI 318-19"]] as const) {
+      const has = ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`);
+      if (!has) ctx.edit({
+        type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
+        inputs: [{ key: "instrument", value: instrument }, { key: "edition", value: edition }, { key: "source_reference", value: "SAMPLE record for this example; replace with the project's adoption record" }],
+        reasoning: "SAMPLE record so the example runs on a model with none. Not an adoption finding.", decidedBy: "Example script", decidedAt: "2026-12-25T00:00:00Z", edition, confidence: "low",
+      });
+    }
+
+    const l1 = building.level(ctx, { name: "WD Level 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "WD Level 2", elevation: ft(9) });
+    const wall = (from: [number, number], to: [number, number], heightIn: number) => building.wall(ctx, { level: l1, from: at(...from), to: at(...to), thickness: inch(5.5), height: inch(heightIn) });
+    const south = wall([T, T], [W - T, T], L1_WALL);
+    const north = wall([T, D - T], [W - T, D - T], L1_WALL);
+    const west = wall([T, T], [T, D - T], L1_WALL);
+    const east = wall([W - T, T], [W - T, D - T], L1_WALL);
+    building.door(ctx, { wall: south, along: ft(10), width: inch(36), height: inch(80) });
+    // The stair hall wall stands in the stair hole, on its west edge, and runs on up to the storey above.
+    const hall = wall([192 + T, 30], [192 + T, 84], 204);
+    const strip = (cx: number, cy: number, w: number, d: number, mark: string) => building.footing(ctx, { level: l1, at: at(cx, cy), width: inch(w), depth: inch(d), thickness: inch(10), mark });
+    strip(W / 2, T, W + 24, 24, "F1");
+    strip(W / 2, D - T, W + 24, 24, "F2");
+    strip(T, D / 2, 24, D - 24, "F3");
+    strip(W - T, D / 2, 24, D - 24, "F4");
+    const deck = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [at(0, 0), at(W, 0), at(W, D), at(0, D)], holes: [[at(192, 30), at(240, 30), at(240, 84), at(192, 84)]] });
+
+    const wood = { studSize: "2x6", studSpacing: inch(16), topPlates: 2, headerSize: "2-2x10", jacksPerSide: 1 } as const;
+    const wallSets = [south, north, west, east].map((w) => structural.frameWall(ctx, { wall: w, ...wood, bearing: "bearing" }));
+    const hallSet = structural.frameWall(ctx, { wall: hall, ...wood, bearing: "non_bearing" });
+    const floorSet = structural.frameFloor(ctx, {
+      floor: deck, joistSize: "2x10", spacing: inch(16), direction: 90, supports: [south, north], headerPlies: 2, trimmerPlies: 2,
+    });
+
+    // 2. Shear walls and the diaphragm by SDPWS 2021. ASD forces, SAMPLE.
+    const chord = { areaIn2: 16.5, ePsi: 1_400_000, source: "SAMPLE: two 2x6 end studs" };
+    const force = (lb: number) => ({ lb, source: "SAMPLE story force" });
+    const line = (id: string, direction: "x" | "y", w: string) => ({ id, direction, supports: deck, walls: [{ wall: w, type: "SW1" }] });
+    const system = structural.lateralSystem(ctx, {
+      basis: { basis: "asd", source: "SAMPLE: ASD level forces (0.6W, 0.7E)" },
+      diaphragms: [{
+        id: deck, distribution: "flexible", forces: { x: { wind: force(4200), seismic: force(2600) }, y: { wind: force(5200), seismic: force(2600) } },
+        chordCapacity: { lb: 3000, source: SAMPLE },
+        sdpws: {
+          panel: "WSP sheathing", thicknessIn: 23 / 32, nail: { size: "10d common", edgeIn: 6, fieldIn: 12 }, blocked: false, framingSpacingIn: 16, g: { value: 0.42, source: "SAMPLE: SPF, NDS Table 12.3.3A" },
+          nominal: { x: { plf: 600, ga: 9, source: "SAMPLE vn and Ga, to be read from SDPWS-2021 Table 4.2C" }, y: { plf: 600, ga: 9, source: "SAMPLE vn and Ga, to be read from SDPWS-2021 Table 4.2C" } }, chord, splices: [],
+        },
+      }],
+      lines: [line("A", "x", south), line("B", "x", north), line("1", "y", west), line("2", "y", east)],
+      wallTypes: { SW1: {
+        sdpws: {
+          panel: "WSP sheathing", thicknessIn: 15 / 32, nail: { size: "8d common", edgeIn: 6, fieldIn: 12 }, blocked: true, studSpacingIn: 16, edgeFramingIn: 2, g: { value: 0.42, source: "SAMPLE: SPF, NDS Table 12.3.3A" },
+          nominal: { plf: 700, source: "SAMPLE vn, to be read from SDPWS-2021 Table 4.3A" }, ga: { kipsPerIn: 12, source: "SAMPLE Ga, to be read from SDPWS-2021 Table 4.3A" }, chord, anchorSlip: { in: 0.1, source: SAMPLE },
+        },
+        holdDown: { lb: 4000, source: "SAMPLE: the HD5 of the connector library below" },
+        wallDead: { psf: 12, source: SAMPLE },
+      } },
+      options: { deadFactor: { factor: 0.6, source: "SAMPLE: 0.6D" }, holdDownOffsetIn: { in: 3, source: SAMPLE }, seismicDesignCategory: { sdc: "B", source: SAMPLE }, drift: { wind: { maxRatio: 0.0025, source: "SAMPLE: H/400" } } },
+    });
+    const lateral = structural.lateralSystemOf(ctx, system);
+    ctx.report("2. Shear walls and diaphragm by SDPWS", {
+      record: lateral.sdpws?.text,
+      checks: lateral.capacity.filter((c) => c.capacity !== null).map((c) => `${c.check} ${c.at} ${c.kind}: ${c.demand} / ${c.capacity} ${c.unit} = ${c.ratio} ${c.status}`),
+      how: [...new Set(lateral.capacity.flatMap((c) => (c.how ? [c.how] : [])))],
+      findings: lateral.findings.filter((f) => f.severity !== "info").map((f) => `${f.severity}: ${f.message}`),
+    });
+
+    // 3. Connectors. The demands are the gravity path's reactions and the chords' uplift.
+    const loads = (live: number) => ({ dead: { psf: 10, source: "SAMPLE dead load takeoff" }, live: { psf: live, source: "SAMPLE: ASCE 7-22 Table 4.3-1" } });
+    const transfer = structural.gravityTransfer(ctx, { framing: [floorSet], floorLoads: loads(40) });
+    const scope = { gravityTransfer: transfer, lateralSystem: system, duration: { floor_live: 1, roof_live: 1.25, snow: 1.15, lateral: 1.6, source: "NDS Table 2.3.2" } };
+    const engineers = { origin: "engineer", basis: "asd", source: "SAMPLE generic connector, values not from any product" } as const;
+    const library = {
+      "HU210-2": { ...engineers, model: "SAMPLE 2-ply hanger", use: ["joist_hanger" as const], capacities: [{ direction: "down" as const, lb: 1200, duration: 1 }], fasteners: [{ into: "header", type: "16d common", count: 14 }, { into: "joist", type: "16d common", count: 6 }], fits: { width: [3, 3.13] as [number, number], depth: [9.25, 11.25] as [number, number] }, drawn: [2.5, 3.13, 8.5] as [number, number, number] },
+      "HU210": { ...engineers, model: "SAMPLE 1-ply hanger", use: ["joist_hanger" as const], capacities: [{ direction: "down" as const, lb: 700, duration: 1 }], fasteners: [{ into: "header", type: "10d common", count: 8 }, { into: "joist", type: "10d x 1-1/2", count: 4 }], fits: { width: [1.5, 1.6] as [number, number], depth: [7.25, 9.25] as [number, number] }, drawn: [2, 1.6, 7] as [number, number, number] },
+      "HD5": { ...engineers, model: "SAMPLE hold-down", use: ["hold_down" as const], capacities: [{ direction: "up" as const, lb: 4000, duration: 1.6 }], fasteners: [{ into: "post", type: "1/4 x 2-1/2 screw", count: 14 }], drawn: [3, 2.5, 14] as [number, number, number] },
+    };
+    const set = structural.connectors(ctx, { scope, library, connections: [] });
+    const hung = structural.connectorPoints(ctx, set, { hung: true });
+    const headers = [...new Set(hung.filter((p) => p.widthIn === 3).map((p) => p.key))];
+    const tails = hung.filter((p) => p.widthIn === 1.5);
+    const lifting = structural.connectorPoints(ctx, set, { kind: "chord" }).filter((p) => p.demands.length);
+    structural.connectors(ctx, { id: set, scope, library, connections: [
+      { id: "H1", at: { framing: floorSet, members: headers, end: "both" } },
+      ...(["a", "b"] as const).flatMap((end) => { const members = tails.filter((p) => p.end === end).map((p) => p.key); return members.length ? [{ id: `H2${end}`, at: { framing: floorSet, members, end } }] : []; }),
+      { id: "HD1", at: { lateral: system, chords: lifting.map((p) => p.key) } },
+    ] });
+    // The anchors under them. The lateral forces are ASD and ACI 318 wants strength level, so those loads are stated.
+    const concrete = { fc_psi: 3000, lambda: 1, cracked: true, thickness_in: 24, cover_in: 1.5, aggregate_in: 0.75, source: "SAMPLE: concrete notes" };
+    const rod = { type: "cast_in_headed", diameter_in: 0.625, stress_area_in2: 0.226, bearing_area_in2: 0.671, fya_psi: 36_000, futa_psi: 58_000, ductile: true, torqued: false, source: "SAMPLE rod" } as const;
+    const seismic = { sdc: "B", source: SAMPLE } as const;
+    const up = Math.max(...lifting.flatMap((p) => p.demands.map((d) => d.lb)));
+    const anchors = [
+      structural.connectorAnchorage(ctx, set, {
+        id: "AB1", at: { connection: "HD1" }, demands: [{ name: "0.9D + 1.0W", kind: "wind", tension_lb: Math.ceil(up / 0.6), source: "SAMPLE: wind uplift at strength level, stated" }],
+        anchorage: { concrete: { ...concrete, edges_in: { along: [12, 120], across: [12, 12] } }, anchors: { ...rod, embedment_in: 10, in_shear: 1 }, seismic, concentric: true },
+      }),
+      structural.connectorAnchorage(ctx, set, {
+        id: "AB2", at: { sill: lateral.segments.filter((x) => x.counted).slice(0, 1).map((x) => x.id) }, demands: [{ name: "1.0W", kind: "wind", along_lb: 3600, source: "SAMPLE: wall shear at strength level, stated" }],
+        anchorage: { concrete: { ...concrete, edges_in: { along: [12, 12], across: [12, 12] } }, anchors: { ...rod, embedment_in: 7, along: { count: 3, spacing_in: 32 }, in_shear: 3 }, seismic, concentric: true },
+      }),
+    ];
+    const tried = structural.connectorsOf(ctx, set).connections.map((c) => {
+      const options = structural.connectorOptions(ctx, set, c.id);
+      const first = options.find((o) => o.fits);
+      if (first) structural.chooseConnector(ctx, set, { connection: c.id, product: first.productId });
+      return `${c.id}, ${c.places.length} places: ${options.map((o) => (o.fits ? `${o.productId} passes at ${Math.round((o.worst ?? 0) * 100) / 100}` : `${o.productId} no: ${o.why[0] ?? ""}`)).join("; ")}`;
+    });
+    // The wood at the hold-down: two 2x6 with three 5/8 in. bolts. The loads and the hold-down's own capacity are the set's.
+    const post = structural.connectionMember(ctx, set, { connection: "HD1", direction: "up", member: {
+      values: HF, nominal: "2x6", plies: 2, across_grain: "none",
+      tension: { ft_psi: 680, ft_source: SAMPLE, hole_in: 0.6875, rows: [3], spacing_in_row_in: 3, end_distance_in: 7, goes_through: true, off_center: { checked_in: "SAMPLE: end post design" } },
+    } });
+    const chosen = structural.connectorsOf(ctx, set);
+    // What a choice was made for is remembered: a heavier floor makes it stale, and putting the load back makes it current.
+    structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(100) });
+    const heavier = structural.connectorsOf(ctx, set).connections.map((c) => `${c.id}: ${c.choice}, ${c.status}`);
+    structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(40) });
+    ctx.report("3. Connectors", { tried, anchors: anchors.map((a) => a && `${a.id}: ${a.status}, ${a.governing} at ${a.worst}${a.open.length ? `; ${a.open.join(" ")}` : ""}`), holdDownPost: post && { product: post.fastenerRatio, wood: post.memberRatio, worse: post.governs, connection: chosen.connections.find((c) => c.id === "HD1")?.overall }, complete: chosen.complete, chosen: chosen.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), atA100PsfFloor: heavier, findings: chosen.findings.map((f) => `${f.severity}: ${f.message}`) });
+
+    // 4. Fire blocking.
+    const fire = structural.fireBlocking(ctx, {
+      framing: [...wallSets, hallSet, floorSet], dwelling: { kind: "one_family", source: SAMPLE }, material: { kind: "lumber_2x", source: "SAMPLE: IRC R302.11.1 item 1" },
+      amendments: { text: "none", source: "SAMPLE: local ordinance" },
+    });
+    const blocking = structural.fireBlockingOf(ctx, fire);
+    const parts = blocking.blocks.length ? structural.saveFireBlocking(ctx, fire) : [];
+    ctx.report("4. Fire blocking", { record: blocking.codeOfRecord.text, places: blocking.places.map((p) => `${p.status} (${p.section}): ${p.text}`), cutList: blocking.cutList.map((c) => `${c.count} x ${c.size} at ${Math.round(units.in_(c.length, "in") * 100) / 100} in.`), saved: parts.length, findings: blocking.findings.map((f) => `${f.severity}: ${f.message}`) });
+    ctx.label(`Wood design: ${chosen.connections.length} connections, ${parts.length} fire blocks. SAMPLE values, not for construction.`);
+  },
+});
+```
+
+</details>
+
+## structural.connectionMember
+
+State the wood member at one connection of a wood connector set and check it for its loads in one direction, as structural.checkWoodConnectedMember does. The loads, the NDS edition and the product's capacity under each load are read from the model, so leave out nds, method, demands and fastener. It is recorded with what it was checked for: a changed reaction, product, size or design value makes it stale, and calling again checks it anew. member: null takes it off. connectorsOf then gives each connection's memberSides and overall, the worse side: never ok unless the product and the wood were both checked for every load.
+
+```ts
+connectionMember(ctx: ScriptContext, id: string, spec: { readonly connection: string; readonly direction: "down" | "up" | "along" | "across"; readonly member: ConnectedMemberSpec | null }): ConnectionMemberInfo | null
+```
+
+Topics: structural, wood, connection, net section, row tear-out, group tear-out, Appendix E, bolt, lag screw, hold-down, hanger, shear, tension, splitting, edge distance, NDS, ASD, LRFD, struct.wood_connected_member, residential
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Shear walls by SDPWS 2021, wood connectors and fire blocking in one small
+ * house, each under its own Code of Record.
+ *
+ * A 24 ft x 16 ft house: 2x6 walls on strip footings, a framed second floor
+ * (2x10 joists on the long walls, a stair hole with hung headers) and, beside
+ * the hole, a stair hall wall framed in one height past the floor.
+ *
+ * 1. Records: ASCE 7-22, SDPWS 2021, IRC 2021, NDS 2018 and
+ *    ACI 318-19, SAMPLE ones where the model
+ *    has none. Without them nothing below is worked out.
+ * 2. Shear walls and the floor diaphragm (structural.lateralSystem with
+ *    sdpws): the engineer states each assembly and its nominal unit shear
+ *    with the table it is read from; the capacity, aspect ratio, deflection
+ *    and drift follow from SDPWS.
+ * 3. Connectors (structural.connectors): a library of the engineer's own
+ *    SAMPLE products, the places that need one (structural.connectorPoints),
+ *    the products that pass (structural.connectorOptions), and an explicit
+ *    choice (structural.chooseConnector). The wood at the hold-downs is
+ *    checked beside the product (structural.connectionMember), and the anchors
+ *    in the footing under them (structural.connectorAnchorage). Then a heavier
+ *    floor load makes the choices stale.
+ * 4. Fire blocking (structural.fireBlocking): the stair hall wall needs
+ *    blocks at the ceiling and floor levels; the other walls' plates close
+ *    theirs. The blocks are saved as parts.
+ *
+ * Every load, capacity and product is a SAMPLE number, not anyone's rating.
+ *
+ * Run it: `npm run example -- residential-wood-design`.
+ */
+import { building, defineScript, structural, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+// Away from anything else, so it also runs on a model that already has a building (the Showcase).
+const X0 = 1500 * 12;
+const Y0 = -420 * 12;
+const at = (xIn: number, yIn: number) => ({ x: inch(X0 + xIn), y: inch(Y0 + yIn) });
+const W = 288;
+const D = 192;
+const T = 2.75;
+/** Level 2 less the 3/4 in. deck and a 2x10. */
+const L1_WALL = 108 - 10;
+const SAMPLE = "SAMPLE: stated by the engineer for this example";
+const HF = {
+  family: "sawn_lumber", id: "sample-post", species: "SAMPLE species", grade: "SAMPLE grade", fb_psi: 850, fv_psi: 150, fc_psi: 1300, fc_perp_psi: 405, e_psi: 1_300_000, emin_psi: 470_000,
+  size_factors: { "2x6": { fb: 1.3, fc: 1.1 } }, source: { document: SAMPLE, edition: "sample", table: "sample" },
+} as const;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "slab", "ceiling", "architecture.roof", "architecture.stair", "beam", "column", "component", "part", "determination"] },
+  parameters: {},
+  notes: { publicNote: "Build a small two-level wood house and design its shear walls by SDPWS 2021, choose SAMPLE connectors for its hung headers and hold-downs, and fire block its stair hall wall by IRC 2021." },
+  run(ctx) {
+    // 1. Codes of Record. Only a model without one gets a SAMPLE.
+    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["sdpws", "SDPWS", "2021", "SDPWS 2021"], ["irc", "IRC", "2021", "IRC 2021"], ["nds", "NDS", "2018", "NDS 2018"], ["aci318", "ACI 318", "2019", "ACI 318-19"]] as const) {
+      const has = ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`);
+      if (!has) ctx.edit({
+        type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
+        inputs: [{ key: "instrument", value: instrument }, { key: "edition", value: edition }, { key: "source_reference", value: "SAMPLE record for this example; replace with the project's adoption record" }],
+        reasoning: "SAMPLE record so the example runs on a model with none. Not an adoption finding.", decidedBy: "Example script", decidedAt: "2026-12-25T00:00:00Z", edition, confidence: "low",
+      });
+    }
+
+    const l1 = building.level(ctx, { name: "WD Level 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "WD Level 2", elevation: ft(9) });
+    const wall = (from: [number, number], to: [number, number], heightIn: number) => building.wall(ctx, { level: l1, from: at(...from), to: at(...to), thickness: inch(5.5), height: inch(heightIn) });
+    const south = wall([T, T], [W - T, T], L1_WALL);
+    const north = wall([T, D - T], [W - T, D - T], L1_WALL);
+    const west = wall([T, T], [T, D - T], L1_WALL);
+    const east = wall([W - T, T], [W - T, D - T], L1_WALL);
+    building.door(ctx, { wall: south, along: ft(10), width: inch(36), height: inch(80) });
+    // The stair hall wall stands in the stair hole, on its west edge, and runs on up to the storey above.
+    const hall = wall([192 + T, 30], [192 + T, 84], 204);
+    const strip = (cx: number, cy: number, w: number, d: number, mark: string) => building.footing(ctx, { level: l1, at: at(cx, cy), width: inch(w), depth: inch(d), thickness: inch(10), mark });
+    strip(W / 2, T, W + 24, 24, "F1");
+    strip(W / 2, D - T, W + 24, 24, "F2");
+    strip(T, D / 2, 24, D - 24, "F3");
+    strip(W - T, D / 2, 24, D - 24, "F4");
+    const deck = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [at(0, 0), at(W, 0), at(W, D), at(0, D)], holes: [[at(192, 30), at(240, 30), at(240, 84), at(192, 84)]] });
+
+    const wood = { studSize: "2x6", studSpacing: inch(16), topPlates: 2, headerSize: "2-2x10", jacksPerSide: 1 } as const;
+    const wallSets = [south, north, west, east].map((w) => structural.frameWall(ctx, { wall: w, ...wood, bearing: "bearing" }));
+    const hallSet = structural.frameWall(ctx, { wall: hall, ...wood, bearing: "non_bearing" });
+    const floorSet = structural.frameFloor(ctx, {
+      floor: deck, joistSize: "2x10", spacing: inch(16), direction: 90, supports: [south, north], headerPlies: 2, trimmerPlies: 2,
+    });
+
+    // 2. Shear walls and the diaphragm by SDPWS 2021. ASD forces, SAMPLE.
+    const chord = { areaIn2: 16.5, ePsi: 1_400_000, source: "SAMPLE: two 2x6 end studs" };
+    const force = (lb: number) => ({ lb, source: "SAMPLE story force" });
+    const line = (id: string, direction: "x" | "y", w: string) => ({ id, direction, supports: deck, walls: [{ wall: w, type: "SW1" }] });
+    const system = structural.lateralSystem(ctx, {
+      basis: { basis: "asd", source: "SAMPLE: ASD level forces (0.6W, 0.7E)" },
+      diaphragms: [{
+        id: deck, distribution: "flexible", forces: { x: { wind: force(4200), seismic: force(2600) }, y: { wind: force(5200), seismic: force(2600) } },
+        chordCapacity: { lb: 3000, source: SAMPLE },
+        sdpws: {
+          panel: "WSP sheathing", thicknessIn: 23 / 32, nail: { size: "10d common", edgeIn: 6, fieldIn: 12 }, blocked: false, framingSpacingIn: 16, g: { value: 0.42, source: "SAMPLE: SPF, NDS Table 12.3.3A" },
+          nominal: { x: { plf: 600, ga: 9, source: "SAMPLE vn and Ga, to be read from SDPWS-2021 Table 4.2C" }, y: { plf: 600, ga: 9, source: "SAMPLE vn and Ga, to be read from SDPWS-2021 Table 4.2C" } }, chord, splices: [],
+        },
+      }],
+      lines: [line("A", "x", south), line("B", "x", north), line("1", "y", west), line("2", "y", east)],
+      wallTypes: { SW1: {
+        sdpws: {
+          panel: "WSP sheathing", thicknessIn: 15 / 32, nail: { size: "8d common", edgeIn: 6, fieldIn: 12 }, blocked: true, studSpacingIn: 16, edgeFramingIn: 2, g: { value: 0.42, source: "SAMPLE: SPF, NDS Table 12.3.3A" },
+          nominal: { plf: 700, source: "SAMPLE vn, to be read from SDPWS-2021 Table 4.3A" }, ga: { kipsPerIn: 12, source: "SAMPLE Ga, to be read from SDPWS-2021 Table 4.3A" }, chord, anchorSlip: { in: 0.1, source: SAMPLE },
+        },
+        holdDown: { lb: 4000, source: "SAMPLE: the HD5 of the connector library below" },
+        wallDead: { psf: 12, source: SAMPLE },
+      } },
+      options: { deadFactor: { factor: 0.6, source: "SAMPLE: 0.6D" }, holdDownOffsetIn: { in: 3, source: SAMPLE }, seismicDesignCategory: { sdc: "B", source: SAMPLE }, drift: { wind: { maxRatio: 0.0025, source: "SAMPLE: H/400" } } },
+    });
+    const lateral = structural.lateralSystemOf(ctx, system);
+    ctx.report("2. Shear walls and diaphragm by SDPWS", {
+      record: lateral.sdpws?.text,
+      checks: lateral.capacity.filter((c) => c.capacity !== null).map((c) => `${c.check} ${c.at} ${c.kind}: ${c.demand} / ${c.capacity} ${c.unit} = ${c.ratio} ${c.status}`),
+      how: [...new Set(lateral.capacity.flatMap((c) => (c.how ? [c.how] : [])))],
+      findings: lateral.findings.filter((f) => f.severity !== "info").map((f) => `${f.severity}: ${f.message}`),
+    });
+
+    // 3. Connectors. The demands are the gravity path's reactions and the chords' uplift.
+    const loads = (live: number) => ({ dead: { psf: 10, source: "SAMPLE dead load takeoff" }, live: { psf: live, source: "SAMPLE: ASCE 7-22 Table 4.3-1" } });
+    const transfer = structural.gravityTransfer(ctx, { framing: [floorSet], floorLoads: loads(40) });
+    const scope = { gravityTransfer: transfer, lateralSystem: system, duration: { floor_live: 1, roof_live: 1.25, snow: 1.15, lateral: 1.6, source: "NDS Table 2.3.2" } };
+    const engineers = { origin: "engineer", basis: "asd", source: "SAMPLE generic connector, values not from any product" } as const;
+    const library = {
+      "HU210-2": { ...engineers, model: "SAMPLE 2-ply hanger", use: ["joist_hanger" as const], capacities: [{ direction: "down" as const, lb: 1200, duration: 1 }], fasteners: [{ into: "header", type: "16d common", count: 14 }, { into: "joist", type: "16d common", count: 6 }], fits: { width: [3, 3.13] as [number, number], depth: [9.25, 11.25] as [number, number] }, drawn: [2.5, 3.13, 8.5] as [number, number, number] },
+      "HU210": { ...engineers, model: "SAMPLE 1-ply hanger", use: ["joist_hanger" as const], capacities: [{ direction: "down" as const, lb: 700, duration: 1 }], fasteners: [{ into: "header", type: "10d common", count: 8 }, { into: "joist", type: "10d x 1-1/2", count: 4 }], fits: { width: [1.5, 1.6] as [number, number], depth: [7.25, 9.25] as [number, number] }, drawn: [2, 1.6, 7] as [number, number, number] },
+      "HD5": { ...engineers, model: "SAMPLE hold-down", use: ["hold_down" as const], capacities: [{ direction: "up" as const, lb: 4000, duration: 1.6 }], fasteners: [{ into: "post", type: "1/4 x 2-1/2 screw", count: 14 }], drawn: [3, 2.5, 14] as [number, number, number] },
+    };
+    const set = structural.connectors(ctx, { scope, library, connections: [] });
+    const hung = structural.connectorPoints(ctx, set, { hung: true });
+    const headers = [...new Set(hung.filter((p) => p.widthIn === 3).map((p) => p.key))];
+    const tails = hung.filter((p) => p.widthIn === 1.5);
+    const lifting = structural.connectorPoints(ctx, set, { kind: "chord" }).filter((p) => p.demands.length);
+    structural.connectors(ctx, { id: set, scope, library, connections: [
+      { id: "H1", at: { framing: floorSet, members: headers, end: "both" } },
+      ...(["a", "b"] as const).flatMap((end) => { const members = tails.filter((p) => p.end === end).map((p) => p.key); return members.length ? [{ id: `H2${end}`, at: { framing: floorSet, members, end } }] : []; }),
+      { id: "HD1", at: { lateral: system, chords: lifting.map((p) => p.key) } },
+    ] });
+    // The anchors under them. The lateral forces are ASD and ACI 318 wants strength level, so those loads are stated.
+    const concrete = { fc_psi: 3000, lambda: 1, cracked: true, thickness_in: 24, cover_in: 1.5, aggregate_in: 0.75, source: "SAMPLE: concrete notes" };
+    const rod = { type: "cast_in_headed", diameter_in: 0.625, stress_area_in2: 0.226, bearing_area_in2: 0.671, fya_psi: 36_000, futa_psi: 58_000, ductile: true, torqued: false, source: "SAMPLE rod" } as const;
+    const seismic = { sdc: "B", source: SAMPLE } as const;
+    const up = Math.max(...lifting.flatMap((p) => p.demands.map((d) => d.lb)));
+    const anchors = [
+      structural.connectorAnchorage(ctx, set, {
+        id: "AB1", at: { connection: "HD1" }, demands: [{ name: "0.9D + 1.0W", kind: "wind", tension_lb: Math.ceil(up / 0.6), source: "SAMPLE: wind uplift at strength level, stated" }],
+        anchorage: { concrete: { ...concrete, edges_in: { along: [12, 120], across: [12, 12] } }, anchors: { ...rod, embedment_in: 10, in_shear: 1 }, seismic, concentric: true },
+      }),
+      structural.connectorAnchorage(ctx, set, {
+        id: "AB2", at: { sill: lateral.segments.filter((x) => x.counted).slice(0, 1).map((x) => x.id) }, demands: [{ name: "1.0W", kind: "wind", along_lb: 3600, source: "SAMPLE: wall shear at strength level, stated" }],
+        anchorage: { concrete: { ...concrete, edges_in: { along: [12, 12], across: [12, 12] } }, anchors: { ...rod, embedment_in: 7, along: { count: 3, spacing_in: 32 }, in_shear: 3 }, seismic, concentric: true },
+      }),
+    ];
+    const tried = structural.connectorsOf(ctx, set).connections.map((c) => {
+      const options = structural.connectorOptions(ctx, set, c.id);
+      const first = options.find((o) => o.fits);
+      if (first) structural.chooseConnector(ctx, set, { connection: c.id, product: first.productId });
+      return `${c.id}, ${c.places.length} places: ${options.map((o) => (o.fits ? `${o.productId} passes at ${Math.round((o.worst ?? 0) * 100) / 100}` : `${o.productId} no: ${o.why[0] ?? ""}`)).join("; ")}`;
+    });
+    // The wood at the hold-down: two 2x6 with three 5/8 in. bolts. The loads and the hold-down's own capacity are the set's.
+    const post = structural.connectionMember(ctx, set, { connection: "HD1", direction: "up", member: {
+      values: HF, nominal: "2x6", plies: 2, across_grain: "none",
+      tension: { ft_psi: 680, ft_source: SAMPLE, hole_in: 0.6875, rows: [3], spacing_in_row_in: 3, end_distance_in: 7, goes_through: true, off_center: { checked_in: "SAMPLE: end post design" } },
+    } });
+    const chosen = structural.connectorsOf(ctx, set);
+    // What a choice was made for is remembered: a heavier floor makes it stale, and putting the load back makes it current.
+    structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(100) });
+    const heavier = structural.connectorsOf(ctx, set).connections.map((c) => `${c.id}: ${c.choice}, ${c.status}`);
+    structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(40) });
+    ctx.report("3. Connectors", { tried, anchors: anchors.map((a) => a && `${a.id}: ${a.status}, ${a.governing} at ${a.worst}${a.open.length ? `; ${a.open.join(" ")}` : ""}`), holdDownPost: post && { product: post.fastenerRatio, wood: post.memberRatio, worse: post.governs, connection: chosen.connections.find((c) => c.id === "HD1")?.overall }, complete: chosen.complete, chosen: chosen.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), atA100PsfFloor: heavier, findings: chosen.findings.map((f) => `${f.severity}: ${f.message}`) });
+
+    // 4. Fire blocking.
+    const fire = structural.fireBlocking(ctx, {
+      framing: [...wallSets, hallSet, floorSet], dwelling: { kind: "one_family", source: SAMPLE }, material: { kind: "lumber_2x", source: "SAMPLE: IRC R302.11.1 item 1" },
+      amendments: { text: "none", source: "SAMPLE: local ordinance" },
+    });
+    const blocking = structural.fireBlockingOf(ctx, fire);
+    const parts = blocking.blocks.length ? structural.saveFireBlocking(ctx, fire) : [];
+    ctx.report("4. Fire blocking", { record: blocking.codeOfRecord.text, places: blocking.places.map((p) => `${p.status} (${p.section}): ${p.text}`), cutList: blocking.cutList.map((c) => `${c.count} x ${c.size} at ${Math.round(units.in_(c.length, "in") * 100) / 100} in.`), saved: parts.length, findings: blocking.findings.map((f) => `${f.severity}: ${f.message}`) });
+    ctx.label(`Wood design: ${chosen.connections.length} connections, ${parts.length} fire blocks. SAMPLE values, not for construction.`);
   },
 });
 ```
@@ -12155,7 +15851,8 @@ Topics: structural, wood, bearing, crushing, post, plate, beam seat, Fc-perp, Ha
 // SPDX-License-Identifier: Apache-2.0
 /**
  * The connections and bearings of a wood deck ledger and its posts, checked by
- * the 2018 NDS (structural.checkWoodConnection and checkWoodBearing).
+ * the 2018 NDS (structural.checkWoodConnection, checkWoodConnectedMember
+ * and checkWoodBearing).
  *
  * 1. The NDS Code of Record. A model with none gets a SAMPLE NDS 2018 record.
  * 2. A 2x ledger on a 2x rim with 1/2 in. bolts, loaded across the grain: the
@@ -12164,6 +15861,10 @@ Topics: structural, wood, bearing, crushing, post, plate, beam seat, Fc-perp, Ha
  * 4. A blocking piece toe-nailed at its end.
  * 5. A post's end on a beam: the beam in bearing across its grain, and the
  *    post's own end. Both sides of a joint are checked.
+ * 6. Two studs pulled up by three bolts: the net section and row tear-out of
+ *    the wood beside the bolts' own value. Bunched up, the wood governs. With
+ *    no value for the bolts it is incomplete, never a pass.
+ * 7. A joist held by bolts near its end: the shear left above them.
  *
  * Every size, property and load is a SAMPLE number with a stated source. The
  * calc has no built-in table. A design aid: compare it with your own check.
@@ -12187,6 +15888,16 @@ const TOE_NAIL = {
   fastener: { type: "nail", diameter_in: 0.131, length_in: 2.5, head_diameter_in: 0.281, bending_yield_psi: 100_000, source: SAMPLE },
   main: lumber(5.5, 0), side: lumber(1.5, 0), shear: "single", installation: "toe_nail", rows: 1, per_row: 2, splitting_prevented: true,
   lateral_lb: 150, withdrawal_lb: 0, load_source: SAMPLE, load_duration_factor: 1.6, service: "dry",
+};
+
+const STUD_VALUES = {
+  family: "sawn_lumber", id: "sample-stud", species: "SAMPLE species", grade: "SAMPLE grade", fb_psi: 875, fv_psi: 135, fc_psi: 1150, fc_perp_psi: 425, e_psi: 1_400_000, emin_psi: 510_000,
+  size_factors: { "2x6": { fb: 1.3, fc: 1.1 }, "2x10": { fb: 1.1, fc: 1 } }, source: { document: SAMPLE, edition: "sample", table: "sample" },
+};
+const HOLES = { ft_psi: 585, ft_source: SAMPLE, hole_in: 0.6875, rows: [3], spacing_in_row_in: 3, end_distance_in: 7, goes_through: true, off_center: "none" };
+const TIE = {
+  mark: "Studs at the tie", method: "ASD", values: STUD_VALUES, nominal: "2x6", plies: 2, tension: HOLES, across_grain: "none",
+  fastener: { what: "Three 5/8 in. bolts", source: SAMPLE }, demands: [{ name: "Wind uplift", lb: 3000, load_factor: 1.6, fastener_lb: 4200, source: SAMPLE }],
 };
 
 export default defineScript({
@@ -12215,7 +15926,17 @@ export default defineScript({
       beam: show(structural.checkWoodBearing(ctx, { mark: "Beam under post", ...load, load_to_grain_deg: 90, end_distance_in: 24, fc_perp_psi: 625 })),
       post: show(structural.checkWoodBearing(ctx, { mark: "Post end", ...load, load_to_grain_deg: 0, fc_psi: 1350, load_duration_factor: 1, size_factor: 1 })),
     });
-    ctx.label("Ledger bolts, a toe-nailed block and a post's bearing by the 2018 NDS. SAMPLE values, not for construction.");
+
+    ctx.report("6. The wood beside three bolts", {
+      "3 in. apart": show(structural.checkWoodConnectedMember(ctx, TIE)),
+      "1-7/8 in. apart, 4-1/2 in. from the end": show(structural.checkWoodConnectedMember(ctx, { ...TIE, tension: { ...HOLES, spacing_in_row_in: 1.875, end_distance_in: 4.5 } })),
+      "no value for the bolts": structural.checkWoodConnectedMember(ctx, { ...TIE, fastener: undefined, demands: [{ ...TIE.demands[0], fastener_lb: undefined }] }).problems,
+    });
+    ctx.report("7. A joist bolted near its end", show(structural.checkWoodConnectedMember(ctx, {
+      mark: "Joist end", method: "ASD", values: STUD_VALUES, nominal: "2x10", shear: { held_by: "fasteners", effective_depth_in: 6.5, from_end_in: 3 }, across_grain: "none",
+      fastener: { what: "Two 1/2 in. bolts", source: SAMPLE }, demands: [{ name: "D + L", lb: 420, load_factor: 1, fastener_lb: 600, source: SAMPLE }],
+    })));
+    ctx.label("Ledger bolts, a toe-nailed block, a post's bearing and the wood at two connections by the 2018 NDS. SAMPLE values, not for construction.");
   },
 });
 ```
@@ -12998,6 +16719,1086 @@ function reviseTruss(ctx: ScriptContext, type: string): void {
     bearings: data.bearings.map((b) => ({ ...b, ...(b.cases ? { cases: b.cases.map((c) => (c.case === "snow" ? { ...c, verticalN: c.verticalN * 1.2 } : c)) } : {}) })),
   });
 }
+```
+
+</details>
+
+## structural.woodProductRecords
+
+Read wood member records from a CSV table's text, one row for each grade or product. record, family (sawn_lumber, lvl, psl, lsl, glulam, i_joist) and table are needed; the rest are the family's own design values in psi, or an I-joist's resistances, with lists written as size_factors 2x10 fb 1.1 fc 1; 2x8 fb 1.2, volume_factors 9.5: 1.03; 11.875: 1 and end_reactions 1.75: 1000; 3.5 with stiffeners: 1300. compared_on is the day the values were compared with the document. A column it doesn't know refuses the file. A row with anything wrong is left out and listed in refused with its number and why. Hole tables are entered in the script. Use only a table the project has the right to use.
+
+```ts
+woodProductRecords(ctx: ScriptContext, csv: string): { readonly records: WoodProductRecords; readonly refused: readonly { readonly record: string; readonly row: number; readonly why: string }[] }
+```
+
+Topics: structural, wood, catalog, design values, lumber, species, grade, LVL, PSL, LSL, glulam, I-joist, engineered wood, manufacturer, revision, stale, import, CSV, compare, search
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Lumber and engineered wood from a document the project may use: read,
+ * searched, compared on a real girder, used in a saved design, and what
+ * happens when the document is revised.
+ *
+ * A 24 ft x 16 ft framed floor on two bearing walls, with a girder and a post
+ * at mid-depth.
+ *
+ * 1. structural.woodProductRecords reads a table of design values. One row in
+ *    it is wrong on purpose: it is left out and named, not guessed.
+ * 2. structural.woodProductCatalog keeps the rest with the document they are
+ *    from, its revision and the terms the project has them on, and adds a
+ *    maker's hole table to an I-joist.
+ * 3. structural.findWoodProducts searches it, and
+ *    structural.compareWoodProducts tries the lumber grades on the girder.
+ * 4. structural.woodProductValues gives a design its values. The girder is
+ *    designed and saved with them.
+ * 5. structural.woodHoleRules reads the hole rows that hold for one span.
+ * 6. A revision lowers Fb. structural.woodProductChanges tells what it
+ *    touches before it is written. Written, it changes no design: the saved
+ *    girder reads as stale until it is designed again.
+ *
+ * The maker, the documents and every value are made up. Never use them.
+ *
+ * Run it: `npm run example -- wood-product-catalog`.
+ */
+import { building, defineScript, structural, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const X0 = 1700 * 12;
+const Y0 = -420 * 12;
+const at = (xIn: number, yIn: number) => ({ x: inch(X0 + xIn), y: inch(Y0 + yIn) });
+const W = 288;
+const D = 192;
+const T = 2.75;
+const SAMPLE = "SAMPLE: stated by the engineer for this example";
+
+/** SAMPLE table: one row for each grade or product. The last row's shear value can't be read. */
+const TABLE = `record,family,table,compared_on,species,grade,product,fb_psi,fv_psi,fc_psi,fc_perp_psi,e_psi,emin_psi,size_factors,thicknesses_in,volume_factors,depth_in,flange_width_in,moment_ftlb,shear_lb,end_reactions,ei_lb_in2,shear_stiffness_lb,limitations
+SAMPLE No. 1,sawn_lumber,Table S1,2026-12-01,SAMPLE species,No. 1,,1100,150,1400,500,1600000,580000,2x10 fb 1.1 fc 1; 2x12 fb 1 fc 1,,,,,,,,,,
+SAMPLE No. 2,sawn_lumber,Table S1,2026-12-01,SAMPLE species,No. 2,,800,150,1300,500,1500000,550000,2x10 fb 1.1 fc 1; 2x12 fb 1 fc 1,,,,,,,,,,
+SAMPLE LVL 2.0E,lvl,Table S2,,,,2.0E,2600,285,2500,750,2000000,1016000,,1.75,9.25: 1.04; 11.875: 1,,,,,,,,Dry service only
+SAMPLE J-20,i_joist,Table S3,2026-12-01,,,J-20,,,,,,,,,,11.875,2.5,4000,1500,1.75: 1000; 3.5 with stiffeners: 1300,300000000,6000000,Dry service only; Flanges are never cut
+SAMPLE bad row,sawn_lumber,Table S1,,SAMPLE species,No. 3,,500,about 150,800,500,1300000,470000,2x10 fb 1.1,,,,,,,,,,
+`;
+const HOLES = {
+  source: "Table S4, uniform loads", measuredFrom: "support_face" as const, measuredTo: "hole_edge" as const, minSpacing: { timesLarger: 2 }, minEdgeIn: 0.25, conditions: ["Flanges are never cut"],
+  rows: [{ shape: "round" as const, maxHeightIn: 4, minFromSupportIn: 12 }, { shape: "round" as const, maxHeightIn: 8, minFromSupportIn: 48, maxSpanFt: 18 }, { shape: "rectangular" as const, maxHeightIn: 6, maxWidthIn: 12, minFromSupportIn: 60, maxSpanFt: 18, zone: "middle third of the span" }],
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "slab", "architecture.roof", "beam", "column", "component", "part", "determination", "struct.wood_design_record"] },
+  parameters: {},
+  notes: { publicNote: "Frame a small floor, read a SAMPLE table of wood design values into a catalog, compare the grades on the girder, design and save it, then revise the catalog and see which design is stale." },
+  run(ctx) {
+    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["nds", "NDS", "2024", "NDS 2024"]] as const) {
+      if (ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`)) continue;
+      ctx.edit({
+        type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
+        inputs: [{ key: "instrument", value: instrument }, { key: "edition", value: edition }, { key: "source_reference", value: "SAMPLE record for this example; replace with the project's adoption record" }],
+        reasoning: "SAMPLE record so the example runs on a model with none. Not an adoption finding.", decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition, confidence: "low",
+      });
+    }
+    const l1 = building.level(ctx, { name: "WP Level 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "WP Level 2", elevation: ft(10) });
+    const wall = (from: [number, number], to: [number, number]) => building.wall(ctx, { level: l1, from: at(...from), to: at(...to), thickness: inch(5.5), height: inch(110) });
+    const walls = [wall([T, T], [W - T, T]), wall([T, D - T], [W - T, D - T]), wall([T, T], [T, D - T]), wall([W - T, T], [W - T, D - T])];
+    for (const [i, y] of [T, D - T].entries()) building.footing(ctx, { level: l1, at: at(W / 2, y), width: inch(W + 24), depth: inch(24), thickness: inch(10), mark: `F${i + 1}` });
+    for (const [i, x] of [T, W - T].entries()) building.footing(ctx, { level: l1, at: at(x, D / 2), width: inch(24), depth: inch(D - 24), thickness: inch(10), mark: `F${i + 3}` });
+    building.footing(ctx, { level: l1, at: at(W / 2, D / 2), width: inch(36), thickness: inch(12), mark: "P1" });
+    for (const w of walls) structural.frameWall(ctx, { wall: w, studSize: "2x6", studSpacing: inch(16), topPlates: 2, bearing: "bearing" });
+    const deck = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [at(0, 0), at(W, 0), at(W, D), at(0, D)] });
+    const floor = structural.frameFloor(ctx, { floor: deck, joistSize: "2x10", spacing: inch(16), direction: 90, supports: walls, girders: [{ id: "G1", through: at(W / 2, D / 2), size: "4-2x10", posts: [ft(12)], postSize: "4x4", postBaseBelowJoists: inch(119.25) }], blockingAtSupports: true });
+    const transfer = structural.gravityTransfer(ctx, { framing: [floor], floorLoads: { dead: { psf: 10, source: "SAMPLE dead load takeoff" }, live: { psf: 40, source: "SAMPLE: ASCE 7-22 Table 4.3-1" } } });
+
+    // 1 and 2. The table, and the catalog it makes.
+    const read = structural.woodProductRecords(ctx, TABLE);
+    const joist = read.records["SAMPLE J-20"];
+    const records: typeof read.records = { ...read.records, ...(joist ? { "SAMPLE J-20": { ...joist, holes: HOLES } } : {}) };
+    const source = {
+      maker: "Sample Wood Co. (made up)", document: "SAMPLE design values 0000", revision: "Rev A, 2026-01",
+      obtained: { how: "typed_from_document" as const, statement: "Made up for this example. State here how the project came by the values and may use them." },
+    };
+    const catalog = structural.woodProductCatalog(ctx, { level: l1, source, records });
+    ctx.report("1. Records read", { read: Object.keys(records), refused: read.refused.map((r) => `row ${r.row}, ${r.record}: ${r.why}`) });
+
+    // 3. Search, then try the lumber on one piece of the girder.
+    const lumber = structural.findWoodProducts(ctx, { family: "sawn_lumber", size: "2x10" });
+    const beam = structural.pathMembers(ctx, transfer).find((k) => k.startsWith("beam:") && k.includes("G1")) ?? "";
+    const member = { transfer, member: beam, method: "ASD", bearing_length_in: 3.5, self_weight: "in_loads", top_edge: "continuously_braced", bottom_edge: "at_supports", live_deflection_limit: 360, total_deflection_limit: 240, creep_factor: 1.5, load_source: SAMPLE };
+    const compared = structural.compareWoodProducts(ctx, lumber.map((x) => ({ catalog: x.catalog, record: x.record })), { member });
+    ctx.report("2. Compared on the girder", compared.map((r) => `${r.record}: ${r.design?.status}${r.design?.maxUtilisation == null ? "" : ` at ${r.design.maxUtilisation}, ${r.design.governing}`}${r.design?.problems.length ? ` (${r.design.problems.join("; ")})` : ""}`));
+
+    // 4. The engineer's own pick: here the first that passes.
+    const pick = compared.find((r) => r.design?.status === "passes") ?? compared[0];
+    if (!pick) return;
+    const design = () => structural.designPathMember(ctx, { ...member, values: structural.woodProductValues(ctx, { catalog, record: pick.record }) });
+    structural.saveWoodDesign(ctx, design(), { revision: "A", savedAt: "2026-12-26" });
+    const status = () => structural.woodProductCatalogs(ctx).flatMap((c) => c.uses).map((u) => `${u.member}: ${u.record}, ${u.stale ? "stale" : u.status}${u.issue ? `. ${u.issue}` : ""}`);
+    ctx.report("3. Designed and saved", status());
+
+    // 5. The hole rows for a joist of this product, by its span.
+    const joistValues = structural.woodProductValues(ctx, { catalog, record: "SAMPLE J-20" });
+    const holes = (spanFt: number) => { const r = structural.woodHoleRules(ctx, joistValues, { depthIn: 11.875, spanFt }); return r.state === "stated" ? [...r.rules.rows.map((x) => `${x.shape} up to ${x.maxHeightIn} in.: ${x.minFromSupportIn} in. from a support`), ...r.rules.notes] : [r.why]; };
+    ctx.report("4. Holes", { "16 ft": holes(16), "20 ft": holes(20) });
+
+    // 6. Revision B lowers the bending value.
+    const old = records[pick.record];
+    if (!old) return;
+    const next = { source: { ...source, revision: "Rev B, 2026-09" }, records: { ...records, [pick.record]: { ...old, values: { ...old.values, fb_psi: 750 } } } };
+    ctx.report("5. What Rev B would change", structural.woodProductChanges(ctx, catalog, next).map((c) => `${c.record}: ${c.change} ${c.fields.join(", ")}. ${c.lower.join("; ")}. Used by ${c.affects.join(", ") || "nothing"}`));
+    structural.woodProductCatalog(ctx, { id: catalog, ...next });
+    ctx.report("6. Written, and no design changed", status());
+    ctx.label(`Wood member catalog: ${Object.keys(records).length} SAMPLE records, ${lumber.length} tried on the girder. Made-up values, not for construction.`);
+  },
+});
+```
+
+</details>
+
+## structural.woodProductCatalog
+
+Keep the lumber, LVL, PSL, LSL, glulam and I-joist design values of one document in the model: source (maker, document, revision, and obtained: how the project came by the values and on what terms), and records by name, each with its values, table, verification, limitations and, for I-joists and composite lumber, the maker's hole table. No design values come with the kit. With the id of a catalog, rewrites it: no design changes by that, and each saved one that used a changed record reads as stale. A new one needs a level.
+
+```ts
+woodProductCatalog(ctx: ScriptContext, spec: WoodProductCatalogSpec): string
+```
+
+Topics: structural, wood, catalog, design values, lumber, species, grade, LVL, PSL, LSL, glulam, I-joist, engineered wood, manufacturer, revision, stale, import, CSV, compare, search
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Lumber and engineered wood from a document the project may use: read,
+ * searched, compared on a real girder, used in a saved design, and what
+ * happens when the document is revised.
+ *
+ * A 24 ft x 16 ft framed floor on two bearing walls, with a girder and a post
+ * at mid-depth.
+ *
+ * 1. structural.woodProductRecords reads a table of design values. One row in
+ *    it is wrong on purpose: it is left out and named, not guessed.
+ * 2. structural.woodProductCatalog keeps the rest with the document they are
+ *    from, its revision and the terms the project has them on, and adds a
+ *    maker's hole table to an I-joist.
+ * 3. structural.findWoodProducts searches it, and
+ *    structural.compareWoodProducts tries the lumber grades on the girder.
+ * 4. structural.woodProductValues gives a design its values. The girder is
+ *    designed and saved with them.
+ * 5. structural.woodHoleRules reads the hole rows that hold for one span.
+ * 6. A revision lowers Fb. structural.woodProductChanges tells what it
+ *    touches before it is written. Written, it changes no design: the saved
+ *    girder reads as stale until it is designed again.
+ *
+ * The maker, the documents and every value are made up. Never use them.
+ *
+ * Run it: `npm run example -- wood-product-catalog`.
+ */
+import { building, defineScript, structural, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const X0 = 1700 * 12;
+const Y0 = -420 * 12;
+const at = (xIn: number, yIn: number) => ({ x: inch(X0 + xIn), y: inch(Y0 + yIn) });
+const W = 288;
+const D = 192;
+const T = 2.75;
+const SAMPLE = "SAMPLE: stated by the engineer for this example";
+
+/** SAMPLE table: one row for each grade or product. The last row's shear value can't be read. */
+const TABLE = `record,family,table,compared_on,species,grade,product,fb_psi,fv_psi,fc_psi,fc_perp_psi,e_psi,emin_psi,size_factors,thicknesses_in,volume_factors,depth_in,flange_width_in,moment_ftlb,shear_lb,end_reactions,ei_lb_in2,shear_stiffness_lb,limitations
+SAMPLE No. 1,sawn_lumber,Table S1,2026-12-01,SAMPLE species,No. 1,,1100,150,1400,500,1600000,580000,2x10 fb 1.1 fc 1; 2x12 fb 1 fc 1,,,,,,,,,,
+SAMPLE No. 2,sawn_lumber,Table S1,2026-12-01,SAMPLE species,No. 2,,800,150,1300,500,1500000,550000,2x10 fb 1.1 fc 1; 2x12 fb 1 fc 1,,,,,,,,,,
+SAMPLE LVL 2.0E,lvl,Table S2,,,,2.0E,2600,285,2500,750,2000000,1016000,,1.75,9.25: 1.04; 11.875: 1,,,,,,,,Dry service only
+SAMPLE J-20,i_joist,Table S3,2026-12-01,,,J-20,,,,,,,,,,11.875,2.5,4000,1500,1.75: 1000; 3.5 with stiffeners: 1300,300000000,6000000,Dry service only; Flanges are never cut
+SAMPLE bad row,sawn_lumber,Table S1,,SAMPLE species,No. 3,,500,about 150,800,500,1300000,470000,2x10 fb 1.1,,,,,,,,,,
+`;
+const HOLES = {
+  source: "Table S4, uniform loads", measuredFrom: "support_face" as const, measuredTo: "hole_edge" as const, minSpacing: { timesLarger: 2 }, minEdgeIn: 0.25, conditions: ["Flanges are never cut"],
+  rows: [{ shape: "round" as const, maxHeightIn: 4, minFromSupportIn: 12 }, { shape: "round" as const, maxHeightIn: 8, minFromSupportIn: 48, maxSpanFt: 18 }, { shape: "rectangular" as const, maxHeightIn: 6, maxWidthIn: 12, minFromSupportIn: 60, maxSpanFt: 18, zone: "middle third of the span" }],
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "slab", "architecture.roof", "beam", "column", "component", "part", "determination", "struct.wood_design_record"] },
+  parameters: {},
+  notes: { publicNote: "Frame a small floor, read a SAMPLE table of wood design values into a catalog, compare the grades on the girder, design and save it, then revise the catalog and see which design is stale." },
+  run(ctx) {
+    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["nds", "NDS", "2024", "NDS 2024"]] as const) {
+      if (ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`)) continue;
+      ctx.edit({
+        type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
+        inputs: [{ key: "instrument", value: instrument }, { key: "edition", value: edition }, { key: "source_reference", value: "SAMPLE record for this example; replace with the project's adoption record" }],
+        reasoning: "SAMPLE record so the example runs on a model with none. Not an adoption finding.", decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition, confidence: "low",
+      });
+    }
+    const l1 = building.level(ctx, { name: "WP Level 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "WP Level 2", elevation: ft(10) });
+    const wall = (from: [number, number], to: [number, number]) => building.wall(ctx, { level: l1, from: at(...from), to: at(...to), thickness: inch(5.5), height: inch(110) });
+    const walls = [wall([T, T], [W - T, T]), wall([T, D - T], [W - T, D - T]), wall([T, T], [T, D - T]), wall([W - T, T], [W - T, D - T])];
+    for (const [i, y] of [T, D - T].entries()) building.footing(ctx, { level: l1, at: at(W / 2, y), width: inch(W + 24), depth: inch(24), thickness: inch(10), mark: `F${i + 1}` });
+    for (const [i, x] of [T, W - T].entries()) building.footing(ctx, { level: l1, at: at(x, D / 2), width: inch(24), depth: inch(D - 24), thickness: inch(10), mark: `F${i + 3}` });
+    building.footing(ctx, { level: l1, at: at(W / 2, D / 2), width: inch(36), thickness: inch(12), mark: "P1" });
+    for (const w of walls) structural.frameWall(ctx, { wall: w, studSize: "2x6", studSpacing: inch(16), topPlates: 2, bearing: "bearing" });
+    const deck = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [at(0, 0), at(W, 0), at(W, D), at(0, D)] });
+    const floor = structural.frameFloor(ctx, { floor: deck, joistSize: "2x10", spacing: inch(16), direction: 90, supports: walls, girders: [{ id: "G1", through: at(W / 2, D / 2), size: "4-2x10", posts: [ft(12)], postSize: "4x4", postBaseBelowJoists: inch(119.25) }], blockingAtSupports: true });
+    const transfer = structural.gravityTransfer(ctx, { framing: [floor], floorLoads: { dead: { psf: 10, source: "SAMPLE dead load takeoff" }, live: { psf: 40, source: "SAMPLE: ASCE 7-22 Table 4.3-1" } } });
+
+    // 1 and 2. The table, and the catalog it makes.
+    const read = structural.woodProductRecords(ctx, TABLE);
+    const joist = read.records["SAMPLE J-20"];
+    const records: typeof read.records = { ...read.records, ...(joist ? { "SAMPLE J-20": { ...joist, holes: HOLES } } : {}) };
+    const source = {
+      maker: "Sample Wood Co. (made up)", document: "SAMPLE design values 0000", revision: "Rev A, 2026-01",
+      obtained: { how: "typed_from_document" as const, statement: "Made up for this example. State here how the project came by the values and may use them." },
+    };
+    const catalog = structural.woodProductCatalog(ctx, { level: l1, source, records });
+    ctx.report("1. Records read", { read: Object.keys(records), refused: read.refused.map((r) => `row ${r.row}, ${r.record}: ${r.why}`) });
+
+    // 3. Search, then try the lumber on one piece of the girder.
+    const lumber = structural.findWoodProducts(ctx, { family: "sawn_lumber", size: "2x10" });
+    const beam = structural.pathMembers(ctx, transfer).find((k) => k.startsWith("beam:") && k.includes("G1")) ?? "";
+    const member = { transfer, member: beam, method: "ASD", bearing_length_in: 3.5, self_weight: "in_loads", top_edge: "continuously_braced", bottom_edge: "at_supports", live_deflection_limit: 360, total_deflection_limit: 240, creep_factor: 1.5, load_source: SAMPLE };
+    const compared = structural.compareWoodProducts(ctx, lumber.map((x) => ({ catalog: x.catalog, record: x.record })), { member });
+    ctx.report("2. Compared on the girder", compared.map((r) => `${r.record}: ${r.design?.status}${r.design?.maxUtilisation == null ? "" : ` at ${r.design.maxUtilisation}, ${r.design.governing}`}${r.design?.problems.length ? ` (${r.design.problems.join("; ")})` : ""}`));
+
+    // 4. The engineer's own pick: here the first that passes.
+    const pick = compared.find((r) => r.design?.status === "passes") ?? compared[0];
+    if (!pick) return;
+    const design = () => structural.designPathMember(ctx, { ...member, values: structural.woodProductValues(ctx, { catalog, record: pick.record }) });
+    structural.saveWoodDesign(ctx, design(), { revision: "A", savedAt: "2026-12-26" });
+    const status = () => structural.woodProductCatalogs(ctx).flatMap((c) => c.uses).map((u) => `${u.member}: ${u.record}, ${u.stale ? "stale" : u.status}${u.issue ? `. ${u.issue}` : ""}`);
+    ctx.report("3. Designed and saved", status());
+
+    // 5. The hole rows for a joist of this product, by its span.
+    const joistValues = structural.woodProductValues(ctx, { catalog, record: "SAMPLE J-20" });
+    const holes = (spanFt: number) => { const r = structural.woodHoleRules(ctx, joistValues, { depthIn: 11.875, spanFt }); return r.state === "stated" ? [...r.rules.rows.map((x) => `${x.shape} up to ${x.maxHeightIn} in.: ${x.minFromSupportIn} in. from a support`), ...r.rules.notes] : [r.why]; };
+    ctx.report("4. Holes", { "16 ft": holes(16), "20 ft": holes(20) });
+
+    // 6. Revision B lowers the bending value.
+    const old = records[pick.record];
+    if (!old) return;
+    const next = { source: { ...source, revision: "Rev B, 2026-09" }, records: { ...records, [pick.record]: { ...old, values: { ...old.values, fb_psi: 750 } } } };
+    ctx.report("5. What Rev B would change", structural.woodProductChanges(ctx, catalog, next).map((c) => `${c.record}: ${c.change} ${c.fields.join(", ")}. ${c.lower.join("; ")}. Used by ${c.affects.join(", ") || "nothing"}`));
+    structural.woodProductCatalog(ctx, { id: catalog, ...next });
+    ctx.report("6. Written, and no design changed", status());
+    ctx.label(`Wood member catalog: ${Object.keys(records).length} SAMPLE records, ${lumber.length} tried on the girder. Made-up values, not for construction.`);
+  },
+});
+```
+
+</details>
+
+## structural.woodProductChanges
+
+Tell what a new revision would change in a wood member catalog before writing it: records added, removed and changed, each design value that goes down, and the saved designs that used them. It writes nothing.
+
+```ts
+woodProductChanges(ctx: ScriptContext, id: string, next: { readonly source: WoodProductSource; readonly records: WoodProductRecords }): WoodProductChangeInfo[]
+```
+
+Topics: structural, wood, catalog, design values, lumber, species, grade, LVL, PSL, LSL, glulam, I-joist, engineered wood, manufacturer, revision, stale, import, CSV, compare, search
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Lumber and engineered wood from a document the project may use: read,
+ * searched, compared on a real girder, used in a saved design, and what
+ * happens when the document is revised.
+ *
+ * A 24 ft x 16 ft framed floor on two bearing walls, with a girder and a post
+ * at mid-depth.
+ *
+ * 1. structural.woodProductRecords reads a table of design values. One row in
+ *    it is wrong on purpose: it is left out and named, not guessed.
+ * 2. structural.woodProductCatalog keeps the rest with the document they are
+ *    from, its revision and the terms the project has them on, and adds a
+ *    maker's hole table to an I-joist.
+ * 3. structural.findWoodProducts searches it, and
+ *    structural.compareWoodProducts tries the lumber grades on the girder.
+ * 4. structural.woodProductValues gives a design its values. The girder is
+ *    designed and saved with them.
+ * 5. structural.woodHoleRules reads the hole rows that hold for one span.
+ * 6. A revision lowers Fb. structural.woodProductChanges tells what it
+ *    touches before it is written. Written, it changes no design: the saved
+ *    girder reads as stale until it is designed again.
+ *
+ * The maker, the documents and every value are made up. Never use them.
+ *
+ * Run it: `npm run example -- wood-product-catalog`.
+ */
+import { building, defineScript, structural, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const X0 = 1700 * 12;
+const Y0 = -420 * 12;
+const at = (xIn: number, yIn: number) => ({ x: inch(X0 + xIn), y: inch(Y0 + yIn) });
+const W = 288;
+const D = 192;
+const T = 2.75;
+const SAMPLE = "SAMPLE: stated by the engineer for this example";
+
+/** SAMPLE table: one row for each grade or product. The last row's shear value can't be read. */
+const TABLE = `record,family,table,compared_on,species,grade,product,fb_psi,fv_psi,fc_psi,fc_perp_psi,e_psi,emin_psi,size_factors,thicknesses_in,volume_factors,depth_in,flange_width_in,moment_ftlb,shear_lb,end_reactions,ei_lb_in2,shear_stiffness_lb,limitations
+SAMPLE No. 1,sawn_lumber,Table S1,2026-12-01,SAMPLE species,No. 1,,1100,150,1400,500,1600000,580000,2x10 fb 1.1 fc 1; 2x12 fb 1 fc 1,,,,,,,,,,
+SAMPLE No. 2,sawn_lumber,Table S1,2026-12-01,SAMPLE species,No. 2,,800,150,1300,500,1500000,550000,2x10 fb 1.1 fc 1; 2x12 fb 1 fc 1,,,,,,,,,,
+SAMPLE LVL 2.0E,lvl,Table S2,,,,2.0E,2600,285,2500,750,2000000,1016000,,1.75,9.25: 1.04; 11.875: 1,,,,,,,,Dry service only
+SAMPLE J-20,i_joist,Table S3,2026-12-01,,,J-20,,,,,,,,,,11.875,2.5,4000,1500,1.75: 1000; 3.5 with stiffeners: 1300,300000000,6000000,Dry service only; Flanges are never cut
+SAMPLE bad row,sawn_lumber,Table S1,,SAMPLE species,No. 3,,500,about 150,800,500,1300000,470000,2x10 fb 1.1,,,,,,,,,,
+`;
+const HOLES = {
+  source: "Table S4, uniform loads", measuredFrom: "support_face" as const, measuredTo: "hole_edge" as const, minSpacing: { timesLarger: 2 }, minEdgeIn: 0.25, conditions: ["Flanges are never cut"],
+  rows: [{ shape: "round" as const, maxHeightIn: 4, minFromSupportIn: 12 }, { shape: "round" as const, maxHeightIn: 8, minFromSupportIn: 48, maxSpanFt: 18 }, { shape: "rectangular" as const, maxHeightIn: 6, maxWidthIn: 12, minFromSupportIn: 60, maxSpanFt: 18, zone: "middle third of the span" }],
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "slab", "architecture.roof", "beam", "column", "component", "part", "determination", "struct.wood_design_record"] },
+  parameters: {},
+  notes: { publicNote: "Frame a small floor, read a SAMPLE table of wood design values into a catalog, compare the grades on the girder, design and save it, then revise the catalog and see which design is stale." },
+  run(ctx) {
+    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["nds", "NDS", "2024", "NDS 2024"]] as const) {
+      if (ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`)) continue;
+      ctx.edit({
+        type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
+        inputs: [{ key: "instrument", value: instrument }, { key: "edition", value: edition }, { key: "source_reference", value: "SAMPLE record for this example; replace with the project's adoption record" }],
+        reasoning: "SAMPLE record so the example runs on a model with none. Not an adoption finding.", decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition, confidence: "low",
+      });
+    }
+    const l1 = building.level(ctx, { name: "WP Level 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "WP Level 2", elevation: ft(10) });
+    const wall = (from: [number, number], to: [number, number]) => building.wall(ctx, { level: l1, from: at(...from), to: at(...to), thickness: inch(5.5), height: inch(110) });
+    const walls = [wall([T, T], [W - T, T]), wall([T, D - T], [W - T, D - T]), wall([T, T], [T, D - T]), wall([W - T, T], [W - T, D - T])];
+    for (const [i, y] of [T, D - T].entries()) building.footing(ctx, { level: l1, at: at(W / 2, y), width: inch(W + 24), depth: inch(24), thickness: inch(10), mark: `F${i + 1}` });
+    for (const [i, x] of [T, W - T].entries()) building.footing(ctx, { level: l1, at: at(x, D / 2), width: inch(24), depth: inch(D - 24), thickness: inch(10), mark: `F${i + 3}` });
+    building.footing(ctx, { level: l1, at: at(W / 2, D / 2), width: inch(36), thickness: inch(12), mark: "P1" });
+    for (const w of walls) structural.frameWall(ctx, { wall: w, studSize: "2x6", studSpacing: inch(16), topPlates: 2, bearing: "bearing" });
+    const deck = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [at(0, 0), at(W, 0), at(W, D), at(0, D)] });
+    const floor = structural.frameFloor(ctx, { floor: deck, joistSize: "2x10", spacing: inch(16), direction: 90, supports: walls, girders: [{ id: "G1", through: at(W / 2, D / 2), size: "4-2x10", posts: [ft(12)], postSize: "4x4", postBaseBelowJoists: inch(119.25) }], blockingAtSupports: true });
+    const transfer = structural.gravityTransfer(ctx, { framing: [floor], floorLoads: { dead: { psf: 10, source: "SAMPLE dead load takeoff" }, live: { psf: 40, source: "SAMPLE: ASCE 7-22 Table 4.3-1" } } });
+
+    // 1 and 2. The table, and the catalog it makes.
+    const read = structural.woodProductRecords(ctx, TABLE);
+    const joist = read.records["SAMPLE J-20"];
+    const records: typeof read.records = { ...read.records, ...(joist ? { "SAMPLE J-20": { ...joist, holes: HOLES } } : {}) };
+    const source = {
+      maker: "Sample Wood Co. (made up)", document: "SAMPLE design values 0000", revision: "Rev A, 2026-01",
+      obtained: { how: "typed_from_document" as const, statement: "Made up for this example. State here how the project came by the values and may use them." },
+    };
+    const catalog = structural.woodProductCatalog(ctx, { level: l1, source, records });
+    ctx.report("1. Records read", { read: Object.keys(records), refused: read.refused.map((r) => `row ${r.row}, ${r.record}: ${r.why}`) });
+
+    // 3. Search, then try the lumber on one piece of the girder.
+    const lumber = structural.findWoodProducts(ctx, { family: "sawn_lumber", size: "2x10" });
+    const beam = structural.pathMembers(ctx, transfer).find((k) => k.startsWith("beam:") && k.includes("G1")) ?? "";
+    const member = { transfer, member: beam, method: "ASD", bearing_length_in: 3.5, self_weight: "in_loads", top_edge: "continuously_braced", bottom_edge: "at_supports", live_deflection_limit: 360, total_deflection_limit: 240, creep_factor: 1.5, load_source: SAMPLE };
+    const compared = structural.compareWoodProducts(ctx, lumber.map((x) => ({ catalog: x.catalog, record: x.record })), { member });
+    ctx.report("2. Compared on the girder", compared.map((r) => `${r.record}: ${r.design?.status}${r.design?.maxUtilisation == null ? "" : ` at ${r.design.maxUtilisation}, ${r.design.governing}`}${r.design?.problems.length ? ` (${r.design.problems.join("; ")})` : ""}`));
+
+    // 4. The engineer's own pick: here the first that passes.
+    const pick = compared.find((r) => r.design?.status === "passes") ?? compared[0];
+    if (!pick) return;
+    const design = () => structural.designPathMember(ctx, { ...member, values: structural.woodProductValues(ctx, { catalog, record: pick.record }) });
+    structural.saveWoodDesign(ctx, design(), { revision: "A", savedAt: "2026-12-26" });
+    const status = () => structural.woodProductCatalogs(ctx).flatMap((c) => c.uses).map((u) => `${u.member}: ${u.record}, ${u.stale ? "stale" : u.status}${u.issue ? `. ${u.issue}` : ""}`);
+    ctx.report("3. Designed and saved", status());
+
+    // 5. The hole rows for a joist of this product, by its span.
+    const joistValues = structural.woodProductValues(ctx, { catalog, record: "SAMPLE J-20" });
+    const holes = (spanFt: number) => { const r = structural.woodHoleRules(ctx, joistValues, { depthIn: 11.875, spanFt }); return r.state === "stated" ? [...r.rules.rows.map((x) => `${x.shape} up to ${x.maxHeightIn} in.: ${x.minFromSupportIn} in. from a support`), ...r.rules.notes] : [r.why]; };
+    ctx.report("4. Holes", { "16 ft": holes(16), "20 ft": holes(20) });
+
+    // 6. Revision B lowers the bending value.
+    const old = records[pick.record];
+    if (!old) return;
+    const next = { source: { ...source, revision: "Rev B, 2026-09" }, records: { ...records, [pick.record]: { ...old, values: { ...old.values, fb_psi: 750 } } } };
+    ctx.report("5. What Rev B would change", structural.woodProductChanges(ctx, catalog, next).map((c) => `${c.record}: ${c.change} ${c.fields.join(", ")}. ${c.lower.join("; ")}. Used by ${c.affects.join(", ") || "nothing"}`));
+    structural.woodProductCatalog(ctx, { id: catalog, ...next });
+    ctx.report("6. Written, and no design changed", status());
+    ctx.label(`Wood member catalog: ${Object.keys(records).length} SAMPLE records, ${lumber.length} tried on the girder. Made-up values, not for construction.`);
+  },
+});
+```
+
+</details>
+
+## structural.woodProductCatalogs
+
+Every wood member catalog in the model, with its document, its records and the saved designs that used them. Each says whether it used an older record (stale), or values changed after they were copied, never compared with their document, or from a superseded one.
+
+```ts
+woodProductCatalogs(ctx: ScriptContext): WoodProductCatalogInfo[]
+```
+
+Topics: structural, wood, catalog, design values, lumber, species, grade, LVL, PSL, LSL, glulam, I-joist, engineered wood, manufacturer, revision, stale, import, CSV, compare, search
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Lumber and engineered wood from a document the project may use: read,
+ * searched, compared on a real girder, used in a saved design, and what
+ * happens when the document is revised.
+ *
+ * A 24 ft x 16 ft framed floor on two bearing walls, with a girder and a post
+ * at mid-depth.
+ *
+ * 1. structural.woodProductRecords reads a table of design values. One row in
+ *    it is wrong on purpose: it is left out and named, not guessed.
+ * 2. structural.woodProductCatalog keeps the rest with the document they are
+ *    from, its revision and the terms the project has them on, and adds a
+ *    maker's hole table to an I-joist.
+ * 3. structural.findWoodProducts searches it, and
+ *    structural.compareWoodProducts tries the lumber grades on the girder.
+ * 4. structural.woodProductValues gives a design its values. The girder is
+ *    designed and saved with them.
+ * 5. structural.woodHoleRules reads the hole rows that hold for one span.
+ * 6. A revision lowers Fb. structural.woodProductChanges tells what it
+ *    touches before it is written. Written, it changes no design: the saved
+ *    girder reads as stale until it is designed again.
+ *
+ * The maker, the documents and every value are made up. Never use them.
+ *
+ * Run it: `npm run example -- wood-product-catalog`.
+ */
+import { building, defineScript, structural, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const X0 = 1700 * 12;
+const Y0 = -420 * 12;
+const at = (xIn: number, yIn: number) => ({ x: inch(X0 + xIn), y: inch(Y0 + yIn) });
+const W = 288;
+const D = 192;
+const T = 2.75;
+const SAMPLE = "SAMPLE: stated by the engineer for this example";
+
+/** SAMPLE table: one row for each grade or product. The last row's shear value can't be read. */
+const TABLE = `record,family,table,compared_on,species,grade,product,fb_psi,fv_psi,fc_psi,fc_perp_psi,e_psi,emin_psi,size_factors,thicknesses_in,volume_factors,depth_in,flange_width_in,moment_ftlb,shear_lb,end_reactions,ei_lb_in2,shear_stiffness_lb,limitations
+SAMPLE No. 1,sawn_lumber,Table S1,2026-12-01,SAMPLE species,No. 1,,1100,150,1400,500,1600000,580000,2x10 fb 1.1 fc 1; 2x12 fb 1 fc 1,,,,,,,,,,
+SAMPLE No. 2,sawn_lumber,Table S1,2026-12-01,SAMPLE species,No. 2,,800,150,1300,500,1500000,550000,2x10 fb 1.1 fc 1; 2x12 fb 1 fc 1,,,,,,,,,,
+SAMPLE LVL 2.0E,lvl,Table S2,,,,2.0E,2600,285,2500,750,2000000,1016000,,1.75,9.25: 1.04; 11.875: 1,,,,,,,,Dry service only
+SAMPLE J-20,i_joist,Table S3,2026-12-01,,,J-20,,,,,,,,,,11.875,2.5,4000,1500,1.75: 1000; 3.5 with stiffeners: 1300,300000000,6000000,Dry service only; Flanges are never cut
+SAMPLE bad row,sawn_lumber,Table S1,,SAMPLE species,No. 3,,500,about 150,800,500,1300000,470000,2x10 fb 1.1,,,,,,,,,,
+`;
+const HOLES = {
+  source: "Table S4, uniform loads", measuredFrom: "support_face" as const, measuredTo: "hole_edge" as const, minSpacing: { timesLarger: 2 }, minEdgeIn: 0.25, conditions: ["Flanges are never cut"],
+  rows: [{ shape: "round" as const, maxHeightIn: 4, minFromSupportIn: 12 }, { shape: "round" as const, maxHeightIn: 8, minFromSupportIn: 48, maxSpanFt: 18 }, { shape: "rectangular" as const, maxHeightIn: 6, maxWidthIn: 12, minFromSupportIn: 60, maxSpanFt: 18, zone: "middle third of the span" }],
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "slab", "architecture.roof", "beam", "column", "component", "part", "determination", "struct.wood_design_record"] },
+  parameters: {},
+  notes: { publicNote: "Frame a small floor, read a SAMPLE table of wood design values into a catalog, compare the grades on the girder, design and save it, then revise the catalog and see which design is stale." },
+  run(ctx) {
+    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["nds", "NDS", "2024", "NDS 2024"]] as const) {
+      if (ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`)) continue;
+      ctx.edit({
+        type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
+        inputs: [{ key: "instrument", value: instrument }, { key: "edition", value: edition }, { key: "source_reference", value: "SAMPLE record for this example; replace with the project's adoption record" }],
+        reasoning: "SAMPLE record so the example runs on a model with none. Not an adoption finding.", decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition, confidence: "low",
+      });
+    }
+    const l1 = building.level(ctx, { name: "WP Level 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "WP Level 2", elevation: ft(10) });
+    const wall = (from: [number, number], to: [number, number]) => building.wall(ctx, { level: l1, from: at(...from), to: at(...to), thickness: inch(5.5), height: inch(110) });
+    const walls = [wall([T, T], [W - T, T]), wall([T, D - T], [W - T, D - T]), wall([T, T], [T, D - T]), wall([W - T, T], [W - T, D - T])];
+    for (const [i, y] of [T, D - T].entries()) building.footing(ctx, { level: l1, at: at(W / 2, y), width: inch(W + 24), depth: inch(24), thickness: inch(10), mark: `F${i + 1}` });
+    for (const [i, x] of [T, W - T].entries()) building.footing(ctx, { level: l1, at: at(x, D / 2), width: inch(24), depth: inch(D - 24), thickness: inch(10), mark: `F${i + 3}` });
+    building.footing(ctx, { level: l1, at: at(W / 2, D / 2), width: inch(36), thickness: inch(12), mark: "P1" });
+    for (const w of walls) structural.frameWall(ctx, { wall: w, studSize: "2x6", studSpacing: inch(16), topPlates: 2, bearing: "bearing" });
+    const deck = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [at(0, 0), at(W, 0), at(W, D), at(0, D)] });
+    const floor = structural.frameFloor(ctx, { floor: deck, joistSize: "2x10", spacing: inch(16), direction: 90, supports: walls, girders: [{ id: "G1", through: at(W / 2, D / 2), size: "4-2x10", posts: [ft(12)], postSize: "4x4", postBaseBelowJoists: inch(119.25) }], blockingAtSupports: true });
+    const transfer = structural.gravityTransfer(ctx, { framing: [floor], floorLoads: { dead: { psf: 10, source: "SAMPLE dead load takeoff" }, live: { psf: 40, source: "SAMPLE: ASCE 7-22 Table 4.3-1" } } });
+
+    // 1 and 2. The table, and the catalog it makes.
+    const read = structural.woodProductRecords(ctx, TABLE);
+    const joist = read.records["SAMPLE J-20"];
+    const records: typeof read.records = { ...read.records, ...(joist ? { "SAMPLE J-20": { ...joist, holes: HOLES } } : {}) };
+    const source = {
+      maker: "Sample Wood Co. (made up)", document: "SAMPLE design values 0000", revision: "Rev A, 2026-01",
+      obtained: { how: "typed_from_document" as const, statement: "Made up for this example. State here how the project came by the values and may use them." },
+    };
+    const catalog = structural.woodProductCatalog(ctx, { level: l1, source, records });
+    ctx.report("1. Records read", { read: Object.keys(records), refused: read.refused.map((r) => `row ${r.row}, ${r.record}: ${r.why}`) });
+
+    // 3. Search, then try the lumber on one piece of the girder.
+    const lumber = structural.findWoodProducts(ctx, { family: "sawn_lumber", size: "2x10" });
+    const beam = structural.pathMembers(ctx, transfer).find((k) => k.startsWith("beam:") && k.includes("G1")) ?? "";
+    const member = { transfer, member: beam, method: "ASD", bearing_length_in: 3.5, self_weight: "in_loads", top_edge: "continuously_braced", bottom_edge: "at_supports", live_deflection_limit: 360, total_deflection_limit: 240, creep_factor: 1.5, load_source: SAMPLE };
+    const compared = structural.compareWoodProducts(ctx, lumber.map((x) => ({ catalog: x.catalog, record: x.record })), { member });
+    ctx.report("2. Compared on the girder", compared.map((r) => `${r.record}: ${r.design?.status}${r.design?.maxUtilisation == null ? "" : ` at ${r.design.maxUtilisation}, ${r.design.governing}`}${r.design?.problems.length ? ` (${r.design.problems.join("; ")})` : ""}`));
+
+    // 4. The engineer's own pick: here the first that passes.
+    const pick = compared.find((r) => r.design?.status === "passes") ?? compared[0];
+    if (!pick) return;
+    const design = () => structural.designPathMember(ctx, { ...member, values: structural.woodProductValues(ctx, { catalog, record: pick.record }) });
+    structural.saveWoodDesign(ctx, design(), { revision: "A", savedAt: "2026-12-26" });
+    const status = () => structural.woodProductCatalogs(ctx).flatMap((c) => c.uses).map((u) => `${u.member}: ${u.record}, ${u.stale ? "stale" : u.status}${u.issue ? `. ${u.issue}` : ""}`);
+    ctx.report("3. Designed and saved", status());
+
+    // 5. The hole rows for a joist of this product, by its span.
+    const joistValues = structural.woodProductValues(ctx, { catalog, record: "SAMPLE J-20" });
+    const holes = (spanFt: number) => { const r = structural.woodHoleRules(ctx, joistValues, { depthIn: 11.875, spanFt }); return r.state === "stated" ? [...r.rules.rows.map((x) => `${x.shape} up to ${x.maxHeightIn} in.: ${x.minFromSupportIn} in. from a support`), ...r.rules.notes] : [r.why]; };
+    ctx.report("4. Holes", { "16 ft": holes(16), "20 ft": holes(20) });
+
+    // 6. Revision B lowers the bending value.
+    const old = records[pick.record];
+    if (!old) return;
+    const next = { source: { ...source, revision: "Rev B, 2026-09" }, records: { ...records, [pick.record]: { ...old, values: { ...old.values, fb_psi: 750 } } } };
+    ctx.report("5. What Rev B would change", structural.woodProductChanges(ctx, catalog, next).map((c) => `${c.record}: ${c.change} ${c.fields.join(", ")}. ${c.lower.join("; ")}. Used by ${c.affects.join(", ") || "nothing"}`));
+    structural.woodProductCatalog(ctx, { id: catalog, ...next });
+    ctx.report("6. Written, and no design changed", status());
+    ctx.label(`Wood member catalog: ${Object.keys(records).length} SAMPLE records, ${lumber.length} tried on the girder. Made-up values, not for construction.`);
+  },
+});
+```
+
+</details>
+
+## structural.findWoodProducts
+
+Search the wood member catalogs: by family, words, depth, nominal lumber size, least values (atLeast: { fb_psi: 2400 }), values compared with their document, or a hole table.
+
+```ts
+findWoodProducts(ctx: ScriptContext, filter?: WoodProductFilter): WoodProductInfo[]
+```
+
+Topics: structural, wood, catalog, design values, lumber, species, grade, LVL, PSL, LSL, glulam, I-joist, engineered wood, manufacturer, revision, stale, import, CSV, compare, search
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Lumber and engineered wood from a document the project may use: read,
+ * searched, compared on a real girder, used in a saved design, and what
+ * happens when the document is revised.
+ *
+ * A 24 ft x 16 ft framed floor on two bearing walls, with a girder and a post
+ * at mid-depth.
+ *
+ * 1. structural.woodProductRecords reads a table of design values. One row in
+ *    it is wrong on purpose: it is left out and named, not guessed.
+ * 2. structural.woodProductCatalog keeps the rest with the document they are
+ *    from, its revision and the terms the project has them on, and adds a
+ *    maker's hole table to an I-joist.
+ * 3. structural.findWoodProducts searches it, and
+ *    structural.compareWoodProducts tries the lumber grades on the girder.
+ * 4. structural.woodProductValues gives a design its values. The girder is
+ *    designed and saved with them.
+ * 5. structural.woodHoleRules reads the hole rows that hold for one span.
+ * 6. A revision lowers Fb. structural.woodProductChanges tells what it
+ *    touches before it is written. Written, it changes no design: the saved
+ *    girder reads as stale until it is designed again.
+ *
+ * The maker, the documents and every value are made up. Never use them.
+ *
+ * Run it: `npm run example -- wood-product-catalog`.
+ */
+import { building, defineScript, structural, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const X0 = 1700 * 12;
+const Y0 = -420 * 12;
+const at = (xIn: number, yIn: number) => ({ x: inch(X0 + xIn), y: inch(Y0 + yIn) });
+const W = 288;
+const D = 192;
+const T = 2.75;
+const SAMPLE = "SAMPLE: stated by the engineer for this example";
+
+/** SAMPLE table: one row for each grade or product. The last row's shear value can't be read. */
+const TABLE = `record,family,table,compared_on,species,grade,product,fb_psi,fv_psi,fc_psi,fc_perp_psi,e_psi,emin_psi,size_factors,thicknesses_in,volume_factors,depth_in,flange_width_in,moment_ftlb,shear_lb,end_reactions,ei_lb_in2,shear_stiffness_lb,limitations
+SAMPLE No. 1,sawn_lumber,Table S1,2026-12-01,SAMPLE species,No. 1,,1100,150,1400,500,1600000,580000,2x10 fb 1.1 fc 1; 2x12 fb 1 fc 1,,,,,,,,,,
+SAMPLE No. 2,sawn_lumber,Table S1,2026-12-01,SAMPLE species,No. 2,,800,150,1300,500,1500000,550000,2x10 fb 1.1 fc 1; 2x12 fb 1 fc 1,,,,,,,,,,
+SAMPLE LVL 2.0E,lvl,Table S2,,,,2.0E,2600,285,2500,750,2000000,1016000,,1.75,9.25: 1.04; 11.875: 1,,,,,,,,Dry service only
+SAMPLE J-20,i_joist,Table S3,2026-12-01,,,J-20,,,,,,,,,,11.875,2.5,4000,1500,1.75: 1000; 3.5 with stiffeners: 1300,300000000,6000000,Dry service only; Flanges are never cut
+SAMPLE bad row,sawn_lumber,Table S1,,SAMPLE species,No. 3,,500,about 150,800,500,1300000,470000,2x10 fb 1.1,,,,,,,,,,
+`;
+const HOLES = {
+  source: "Table S4, uniform loads", measuredFrom: "support_face" as const, measuredTo: "hole_edge" as const, minSpacing: { timesLarger: 2 }, minEdgeIn: 0.25, conditions: ["Flanges are never cut"],
+  rows: [{ shape: "round" as const, maxHeightIn: 4, minFromSupportIn: 12 }, { shape: "round" as const, maxHeightIn: 8, minFromSupportIn: 48, maxSpanFt: 18 }, { shape: "rectangular" as const, maxHeightIn: 6, maxWidthIn: 12, minFromSupportIn: 60, maxSpanFt: 18, zone: "middle third of the span" }],
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "slab", "architecture.roof", "beam", "column", "component", "part", "determination", "struct.wood_design_record"] },
+  parameters: {},
+  notes: { publicNote: "Frame a small floor, read a SAMPLE table of wood design values into a catalog, compare the grades on the girder, design and save it, then revise the catalog and see which design is stale." },
+  run(ctx) {
+    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["nds", "NDS", "2024", "NDS 2024"]] as const) {
+      if (ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`)) continue;
+      ctx.edit({
+        type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
+        inputs: [{ key: "instrument", value: instrument }, { key: "edition", value: edition }, { key: "source_reference", value: "SAMPLE record for this example; replace with the project's adoption record" }],
+        reasoning: "SAMPLE record so the example runs on a model with none. Not an adoption finding.", decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition, confidence: "low",
+      });
+    }
+    const l1 = building.level(ctx, { name: "WP Level 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "WP Level 2", elevation: ft(10) });
+    const wall = (from: [number, number], to: [number, number]) => building.wall(ctx, { level: l1, from: at(...from), to: at(...to), thickness: inch(5.5), height: inch(110) });
+    const walls = [wall([T, T], [W - T, T]), wall([T, D - T], [W - T, D - T]), wall([T, T], [T, D - T]), wall([W - T, T], [W - T, D - T])];
+    for (const [i, y] of [T, D - T].entries()) building.footing(ctx, { level: l1, at: at(W / 2, y), width: inch(W + 24), depth: inch(24), thickness: inch(10), mark: `F${i + 1}` });
+    for (const [i, x] of [T, W - T].entries()) building.footing(ctx, { level: l1, at: at(x, D / 2), width: inch(24), depth: inch(D - 24), thickness: inch(10), mark: `F${i + 3}` });
+    building.footing(ctx, { level: l1, at: at(W / 2, D / 2), width: inch(36), thickness: inch(12), mark: "P1" });
+    for (const w of walls) structural.frameWall(ctx, { wall: w, studSize: "2x6", studSpacing: inch(16), topPlates: 2, bearing: "bearing" });
+    const deck = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [at(0, 0), at(W, 0), at(W, D), at(0, D)] });
+    const floor = structural.frameFloor(ctx, { floor: deck, joistSize: "2x10", spacing: inch(16), direction: 90, supports: walls, girders: [{ id: "G1", through: at(W / 2, D / 2), size: "4-2x10", posts: [ft(12)], postSize: "4x4", postBaseBelowJoists: inch(119.25) }], blockingAtSupports: true });
+    const transfer = structural.gravityTransfer(ctx, { framing: [floor], floorLoads: { dead: { psf: 10, source: "SAMPLE dead load takeoff" }, live: { psf: 40, source: "SAMPLE: ASCE 7-22 Table 4.3-1" } } });
+
+    // 1 and 2. The table, and the catalog it makes.
+    const read = structural.woodProductRecords(ctx, TABLE);
+    const joist = read.records["SAMPLE J-20"];
+    const records: typeof read.records = { ...read.records, ...(joist ? { "SAMPLE J-20": { ...joist, holes: HOLES } } : {}) };
+    const source = {
+      maker: "Sample Wood Co. (made up)", document: "SAMPLE design values 0000", revision: "Rev A, 2026-01",
+      obtained: { how: "typed_from_document" as const, statement: "Made up for this example. State here how the project came by the values and may use them." },
+    };
+    const catalog = structural.woodProductCatalog(ctx, { level: l1, source, records });
+    ctx.report("1. Records read", { read: Object.keys(records), refused: read.refused.map((r) => `row ${r.row}, ${r.record}: ${r.why}`) });
+
+    // 3. Search, then try the lumber on one piece of the girder.
+    const lumber = structural.findWoodProducts(ctx, { family: "sawn_lumber", size: "2x10" });
+    const beam = structural.pathMembers(ctx, transfer).find((k) => k.startsWith("beam:") && k.includes("G1")) ?? "";
+    const member = { transfer, member: beam, method: "ASD", bearing_length_in: 3.5, self_weight: "in_loads", top_edge: "continuously_braced", bottom_edge: "at_supports", live_deflection_limit: 360, total_deflection_limit: 240, creep_factor: 1.5, load_source: SAMPLE };
+    const compared = structural.compareWoodProducts(ctx, lumber.map((x) => ({ catalog: x.catalog, record: x.record })), { member });
+    ctx.report("2. Compared on the girder", compared.map((r) => `${r.record}: ${r.design?.status}${r.design?.maxUtilisation == null ? "" : ` at ${r.design.maxUtilisation}, ${r.design.governing}`}${r.design?.problems.length ? ` (${r.design.problems.join("; ")})` : ""}`));
+
+    // 4. The engineer's own pick: here the first that passes.
+    const pick = compared.find((r) => r.design?.status === "passes") ?? compared[0];
+    if (!pick) return;
+    const design = () => structural.designPathMember(ctx, { ...member, values: structural.woodProductValues(ctx, { catalog, record: pick.record }) });
+    structural.saveWoodDesign(ctx, design(), { revision: "A", savedAt: "2026-12-26" });
+    const status = () => structural.woodProductCatalogs(ctx).flatMap((c) => c.uses).map((u) => `${u.member}: ${u.record}, ${u.stale ? "stale" : u.status}${u.issue ? `. ${u.issue}` : ""}`);
+    ctx.report("3. Designed and saved", status());
+
+    // 5. The hole rows for a joist of this product, by its span.
+    const joistValues = structural.woodProductValues(ctx, { catalog, record: "SAMPLE J-20" });
+    const holes = (spanFt: number) => { const r = structural.woodHoleRules(ctx, joistValues, { depthIn: 11.875, spanFt }); return r.state === "stated" ? [...r.rules.rows.map((x) => `${x.shape} up to ${x.maxHeightIn} in.: ${x.minFromSupportIn} in. from a support`), ...r.rules.notes] : [r.why]; };
+    ctx.report("4. Holes", { "16 ft": holes(16), "20 ft": holes(20) });
+
+    // 6. Revision B lowers the bending value.
+    const old = records[pick.record];
+    if (!old) return;
+    const next = { source: { ...source, revision: "Rev B, 2026-09" }, records: { ...records, [pick.record]: { ...old, values: { ...old.values, fb_psi: 750 } } } };
+    ctx.report("5. What Rev B would change", structural.woodProductChanges(ctx, catalog, next).map((c) => `${c.record}: ${c.change} ${c.fields.join(", ")}. ${c.lower.join("; ")}. Used by ${c.affects.join(", ") || "nothing"}`));
+    structural.woodProductCatalog(ctx, { id: catalog, ...next });
+    ctx.report("6. Written, and no design changed", status());
+    ctx.label(`Wood member catalog: ${Object.keys(records).length} SAMPLE records, ${lumber.length} tried on the girder. Made-up values, not for construction.`);
+  },
+});
+```
+
+</details>
+
+## structural.compareWoodProducts
+
+Put wood member records side by side. With member, a structural.designPathMember spec without its values, each is tried on that member of the load path: those that pass come first. with gives what one record needs besides, such as plies. The order is no recommendation. It saves and chooses none.
+
+```ts
+compareWoodProducts(ctx: ScriptContext, records: readonly { readonly catalog: string; readonly record: string; readonly with?: Readonly<Record<string, unknown>> }[], options?: { readonly member?: PathMemberDesignSpec }): WoodProductComparisonInfo[]
+```
+
+Topics: structural, wood, catalog, design values, lumber, species, grade, LVL, PSL, LSL, glulam, I-joist, engineered wood, manufacturer, revision, stale, import, CSV, compare, search
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Lumber and engineered wood from a document the project may use: read,
+ * searched, compared on a real girder, used in a saved design, and what
+ * happens when the document is revised.
+ *
+ * A 24 ft x 16 ft framed floor on two bearing walls, with a girder and a post
+ * at mid-depth.
+ *
+ * 1. structural.woodProductRecords reads a table of design values. One row in
+ *    it is wrong on purpose: it is left out and named, not guessed.
+ * 2. structural.woodProductCatalog keeps the rest with the document they are
+ *    from, its revision and the terms the project has them on, and adds a
+ *    maker's hole table to an I-joist.
+ * 3. structural.findWoodProducts searches it, and
+ *    structural.compareWoodProducts tries the lumber grades on the girder.
+ * 4. structural.woodProductValues gives a design its values. The girder is
+ *    designed and saved with them.
+ * 5. structural.woodHoleRules reads the hole rows that hold for one span.
+ * 6. A revision lowers Fb. structural.woodProductChanges tells what it
+ *    touches before it is written. Written, it changes no design: the saved
+ *    girder reads as stale until it is designed again.
+ *
+ * The maker, the documents and every value are made up. Never use them.
+ *
+ * Run it: `npm run example -- wood-product-catalog`.
+ */
+import { building, defineScript, structural, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const X0 = 1700 * 12;
+const Y0 = -420 * 12;
+const at = (xIn: number, yIn: number) => ({ x: inch(X0 + xIn), y: inch(Y0 + yIn) });
+const W = 288;
+const D = 192;
+const T = 2.75;
+const SAMPLE = "SAMPLE: stated by the engineer for this example";
+
+/** SAMPLE table: one row for each grade or product. The last row's shear value can't be read. */
+const TABLE = `record,family,table,compared_on,species,grade,product,fb_psi,fv_psi,fc_psi,fc_perp_psi,e_psi,emin_psi,size_factors,thicknesses_in,volume_factors,depth_in,flange_width_in,moment_ftlb,shear_lb,end_reactions,ei_lb_in2,shear_stiffness_lb,limitations
+SAMPLE No. 1,sawn_lumber,Table S1,2026-12-01,SAMPLE species,No. 1,,1100,150,1400,500,1600000,580000,2x10 fb 1.1 fc 1; 2x12 fb 1 fc 1,,,,,,,,,,
+SAMPLE No. 2,sawn_lumber,Table S1,2026-12-01,SAMPLE species,No. 2,,800,150,1300,500,1500000,550000,2x10 fb 1.1 fc 1; 2x12 fb 1 fc 1,,,,,,,,,,
+SAMPLE LVL 2.0E,lvl,Table S2,,,,2.0E,2600,285,2500,750,2000000,1016000,,1.75,9.25: 1.04; 11.875: 1,,,,,,,,Dry service only
+SAMPLE J-20,i_joist,Table S3,2026-12-01,,,J-20,,,,,,,,,,11.875,2.5,4000,1500,1.75: 1000; 3.5 with stiffeners: 1300,300000000,6000000,Dry service only; Flanges are never cut
+SAMPLE bad row,sawn_lumber,Table S1,,SAMPLE species,No. 3,,500,about 150,800,500,1300000,470000,2x10 fb 1.1,,,,,,,,,,
+`;
+const HOLES = {
+  source: "Table S4, uniform loads", measuredFrom: "support_face" as const, measuredTo: "hole_edge" as const, minSpacing: { timesLarger: 2 }, minEdgeIn: 0.25, conditions: ["Flanges are never cut"],
+  rows: [{ shape: "round" as const, maxHeightIn: 4, minFromSupportIn: 12 }, { shape: "round" as const, maxHeightIn: 8, minFromSupportIn: 48, maxSpanFt: 18 }, { shape: "rectangular" as const, maxHeightIn: 6, maxWidthIn: 12, minFromSupportIn: 60, maxSpanFt: 18, zone: "middle third of the span" }],
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "slab", "architecture.roof", "beam", "column", "component", "part", "determination", "struct.wood_design_record"] },
+  parameters: {},
+  notes: { publicNote: "Frame a small floor, read a SAMPLE table of wood design values into a catalog, compare the grades on the girder, design and save it, then revise the catalog and see which design is stale." },
+  run(ctx) {
+    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["nds", "NDS", "2024", "NDS 2024"]] as const) {
+      if (ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`)) continue;
+      ctx.edit({
+        type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
+        inputs: [{ key: "instrument", value: instrument }, { key: "edition", value: edition }, { key: "source_reference", value: "SAMPLE record for this example; replace with the project's adoption record" }],
+        reasoning: "SAMPLE record so the example runs on a model with none. Not an adoption finding.", decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition, confidence: "low",
+      });
+    }
+    const l1 = building.level(ctx, { name: "WP Level 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "WP Level 2", elevation: ft(10) });
+    const wall = (from: [number, number], to: [number, number]) => building.wall(ctx, { level: l1, from: at(...from), to: at(...to), thickness: inch(5.5), height: inch(110) });
+    const walls = [wall([T, T], [W - T, T]), wall([T, D - T], [W - T, D - T]), wall([T, T], [T, D - T]), wall([W - T, T], [W - T, D - T])];
+    for (const [i, y] of [T, D - T].entries()) building.footing(ctx, { level: l1, at: at(W / 2, y), width: inch(W + 24), depth: inch(24), thickness: inch(10), mark: `F${i + 1}` });
+    for (const [i, x] of [T, W - T].entries()) building.footing(ctx, { level: l1, at: at(x, D / 2), width: inch(24), depth: inch(D - 24), thickness: inch(10), mark: `F${i + 3}` });
+    building.footing(ctx, { level: l1, at: at(W / 2, D / 2), width: inch(36), thickness: inch(12), mark: "P1" });
+    for (const w of walls) structural.frameWall(ctx, { wall: w, studSize: "2x6", studSpacing: inch(16), topPlates: 2, bearing: "bearing" });
+    const deck = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [at(0, 0), at(W, 0), at(W, D), at(0, D)] });
+    const floor = structural.frameFloor(ctx, { floor: deck, joistSize: "2x10", spacing: inch(16), direction: 90, supports: walls, girders: [{ id: "G1", through: at(W / 2, D / 2), size: "4-2x10", posts: [ft(12)], postSize: "4x4", postBaseBelowJoists: inch(119.25) }], blockingAtSupports: true });
+    const transfer = structural.gravityTransfer(ctx, { framing: [floor], floorLoads: { dead: { psf: 10, source: "SAMPLE dead load takeoff" }, live: { psf: 40, source: "SAMPLE: ASCE 7-22 Table 4.3-1" } } });
+
+    // 1 and 2. The table, and the catalog it makes.
+    const read = structural.woodProductRecords(ctx, TABLE);
+    const joist = read.records["SAMPLE J-20"];
+    const records: typeof read.records = { ...read.records, ...(joist ? { "SAMPLE J-20": { ...joist, holes: HOLES } } : {}) };
+    const source = {
+      maker: "Sample Wood Co. (made up)", document: "SAMPLE design values 0000", revision: "Rev A, 2026-01",
+      obtained: { how: "typed_from_document" as const, statement: "Made up for this example. State here how the project came by the values and may use them." },
+    };
+    const catalog = structural.woodProductCatalog(ctx, { level: l1, source, records });
+    ctx.report("1. Records read", { read: Object.keys(records), refused: read.refused.map((r) => `row ${r.row}, ${r.record}: ${r.why}`) });
+
+    // 3. Search, then try the lumber on one piece of the girder.
+    const lumber = structural.findWoodProducts(ctx, { family: "sawn_lumber", size: "2x10" });
+    const beam = structural.pathMembers(ctx, transfer).find((k) => k.startsWith("beam:") && k.includes("G1")) ?? "";
+    const member = { transfer, member: beam, method: "ASD", bearing_length_in: 3.5, self_weight: "in_loads", top_edge: "continuously_braced", bottom_edge: "at_supports", live_deflection_limit: 360, total_deflection_limit: 240, creep_factor: 1.5, load_source: SAMPLE };
+    const compared = structural.compareWoodProducts(ctx, lumber.map((x) => ({ catalog: x.catalog, record: x.record })), { member });
+    ctx.report("2. Compared on the girder", compared.map((r) => `${r.record}: ${r.design?.status}${r.design?.maxUtilisation == null ? "" : ` at ${r.design.maxUtilisation}, ${r.design.governing}`}${r.design?.problems.length ? ` (${r.design.problems.join("; ")})` : ""}`));
+
+    // 4. The engineer's own pick: here the first that passes.
+    const pick = compared.find((r) => r.design?.status === "passes") ?? compared[0];
+    if (!pick) return;
+    const design = () => structural.designPathMember(ctx, { ...member, values: structural.woodProductValues(ctx, { catalog, record: pick.record }) });
+    structural.saveWoodDesign(ctx, design(), { revision: "A", savedAt: "2026-12-26" });
+    const status = () => structural.woodProductCatalogs(ctx).flatMap((c) => c.uses).map((u) => `${u.member}: ${u.record}, ${u.stale ? "stale" : u.status}${u.issue ? `. ${u.issue}` : ""}`);
+    ctx.report("3. Designed and saved", status());
+
+    // 5. The hole rows for a joist of this product, by its span.
+    const joistValues = structural.woodProductValues(ctx, { catalog, record: "SAMPLE J-20" });
+    const holes = (spanFt: number) => { const r = structural.woodHoleRules(ctx, joistValues, { depthIn: 11.875, spanFt }); return r.state === "stated" ? [...r.rules.rows.map((x) => `${x.shape} up to ${x.maxHeightIn} in.: ${x.minFromSupportIn} in. from a support`), ...r.rules.notes] : [r.why]; };
+    ctx.report("4. Holes", { "16 ft": holes(16), "20 ft": holes(20) });
+
+    // 6. Revision B lowers the bending value.
+    const old = records[pick.record];
+    if (!old) return;
+    const next = { source: { ...source, revision: "Rev B, 2026-09" }, records: { ...records, [pick.record]: { ...old, values: { ...old.values, fb_psi: 750 } } } };
+    ctx.report("5. What Rev B would change", structural.woodProductChanges(ctx, catalog, next).map((c) => `${c.record}: ${c.change} ${c.fields.join(", ")}. ${c.lower.join("; ")}. Used by ${c.affects.join(", ") || "nothing"}`));
+    structural.woodProductCatalog(ctx, { id: catalog, ...next });
+    ctx.report("6. Written, and no design changed", status());
+    ctx.label(`Wood member catalog: ${Object.keys(records).length} SAMPLE records, ${lumber.length} tried on the girder. Made-up values, not for construction.`);
+  },
+});
+```
+
+</details>
+
+## structural.woodProductValues
+
+A catalog record as design values, carrying where it came from. Give it as values to structural.designPathMember, checkWoodMember, checkWoodColumn or designWallStud, or in value_sets to designWallHeader. A design saved with it reads as stale when the record changes.
+
+```ts
+woodProductValues(ctx: ScriptContext, record: { readonly catalog: string; readonly record: string }): Readonly<Record<string, unknown>> & { readonly from: { readonly catalog: string; readonly record: string; readonly digest: string } }
+```
+
+Topics: structural, wood, catalog, design values, lumber, species, grade, LVL, PSL, LSL, glulam, I-joist, engineered wood, manufacturer, revision, stale, import, CSV, compare, search
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Lumber and engineered wood from a document the project may use: read,
+ * searched, compared on a real girder, used in a saved design, and what
+ * happens when the document is revised.
+ *
+ * A 24 ft x 16 ft framed floor on two bearing walls, with a girder and a post
+ * at mid-depth.
+ *
+ * 1. structural.woodProductRecords reads a table of design values. One row in
+ *    it is wrong on purpose: it is left out and named, not guessed.
+ * 2. structural.woodProductCatalog keeps the rest with the document they are
+ *    from, its revision and the terms the project has them on, and adds a
+ *    maker's hole table to an I-joist.
+ * 3. structural.findWoodProducts searches it, and
+ *    structural.compareWoodProducts tries the lumber grades on the girder.
+ * 4. structural.woodProductValues gives a design its values. The girder is
+ *    designed and saved with them.
+ * 5. structural.woodHoleRules reads the hole rows that hold for one span.
+ * 6. A revision lowers Fb. structural.woodProductChanges tells what it
+ *    touches before it is written. Written, it changes no design: the saved
+ *    girder reads as stale until it is designed again.
+ *
+ * The maker, the documents and every value are made up. Never use them.
+ *
+ * Run it: `npm run example -- wood-product-catalog`.
+ */
+import { building, defineScript, structural, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const X0 = 1700 * 12;
+const Y0 = -420 * 12;
+const at = (xIn: number, yIn: number) => ({ x: inch(X0 + xIn), y: inch(Y0 + yIn) });
+const W = 288;
+const D = 192;
+const T = 2.75;
+const SAMPLE = "SAMPLE: stated by the engineer for this example";
+
+/** SAMPLE table: one row for each grade or product. The last row's shear value can't be read. */
+const TABLE = `record,family,table,compared_on,species,grade,product,fb_psi,fv_psi,fc_psi,fc_perp_psi,e_psi,emin_psi,size_factors,thicknesses_in,volume_factors,depth_in,flange_width_in,moment_ftlb,shear_lb,end_reactions,ei_lb_in2,shear_stiffness_lb,limitations
+SAMPLE No. 1,sawn_lumber,Table S1,2026-12-01,SAMPLE species,No. 1,,1100,150,1400,500,1600000,580000,2x10 fb 1.1 fc 1; 2x12 fb 1 fc 1,,,,,,,,,,
+SAMPLE No. 2,sawn_lumber,Table S1,2026-12-01,SAMPLE species,No. 2,,800,150,1300,500,1500000,550000,2x10 fb 1.1 fc 1; 2x12 fb 1 fc 1,,,,,,,,,,
+SAMPLE LVL 2.0E,lvl,Table S2,,,,2.0E,2600,285,2500,750,2000000,1016000,,1.75,9.25: 1.04; 11.875: 1,,,,,,,,Dry service only
+SAMPLE J-20,i_joist,Table S3,2026-12-01,,,J-20,,,,,,,,,,11.875,2.5,4000,1500,1.75: 1000; 3.5 with stiffeners: 1300,300000000,6000000,Dry service only; Flanges are never cut
+SAMPLE bad row,sawn_lumber,Table S1,,SAMPLE species,No. 3,,500,about 150,800,500,1300000,470000,2x10 fb 1.1,,,,,,,,,,
+`;
+const HOLES = {
+  source: "Table S4, uniform loads", measuredFrom: "support_face" as const, measuredTo: "hole_edge" as const, minSpacing: { timesLarger: 2 }, minEdgeIn: 0.25, conditions: ["Flanges are never cut"],
+  rows: [{ shape: "round" as const, maxHeightIn: 4, minFromSupportIn: 12 }, { shape: "round" as const, maxHeightIn: 8, minFromSupportIn: 48, maxSpanFt: 18 }, { shape: "rectangular" as const, maxHeightIn: 6, maxWidthIn: 12, minFromSupportIn: 60, maxSpanFt: 18, zone: "middle third of the span" }],
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "slab", "architecture.roof", "beam", "column", "component", "part", "determination", "struct.wood_design_record"] },
+  parameters: {},
+  notes: { publicNote: "Frame a small floor, read a SAMPLE table of wood design values into a catalog, compare the grades on the girder, design and save it, then revise the catalog and see which design is stale." },
+  run(ctx) {
+    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["nds", "NDS", "2024", "NDS 2024"]] as const) {
+      if (ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`)) continue;
+      ctx.edit({
+        type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
+        inputs: [{ key: "instrument", value: instrument }, { key: "edition", value: edition }, { key: "source_reference", value: "SAMPLE record for this example; replace with the project's adoption record" }],
+        reasoning: "SAMPLE record so the example runs on a model with none. Not an adoption finding.", decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition, confidence: "low",
+      });
+    }
+    const l1 = building.level(ctx, { name: "WP Level 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "WP Level 2", elevation: ft(10) });
+    const wall = (from: [number, number], to: [number, number]) => building.wall(ctx, { level: l1, from: at(...from), to: at(...to), thickness: inch(5.5), height: inch(110) });
+    const walls = [wall([T, T], [W - T, T]), wall([T, D - T], [W - T, D - T]), wall([T, T], [T, D - T]), wall([W - T, T], [W - T, D - T])];
+    for (const [i, y] of [T, D - T].entries()) building.footing(ctx, { level: l1, at: at(W / 2, y), width: inch(W + 24), depth: inch(24), thickness: inch(10), mark: `F${i + 1}` });
+    for (const [i, x] of [T, W - T].entries()) building.footing(ctx, { level: l1, at: at(x, D / 2), width: inch(24), depth: inch(D - 24), thickness: inch(10), mark: `F${i + 3}` });
+    building.footing(ctx, { level: l1, at: at(W / 2, D / 2), width: inch(36), thickness: inch(12), mark: "P1" });
+    for (const w of walls) structural.frameWall(ctx, { wall: w, studSize: "2x6", studSpacing: inch(16), topPlates: 2, bearing: "bearing" });
+    const deck = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [at(0, 0), at(W, 0), at(W, D), at(0, D)] });
+    const floor = structural.frameFloor(ctx, { floor: deck, joistSize: "2x10", spacing: inch(16), direction: 90, supports: walls, girders: [{ id: "G1", through: at(W / 2, D / 2), size: "4-2x10", posts: [ft(12)], postSize: "4x4", postBaseBelowJoists: inch(119.25) }], blockingAtSupports: true });
+    const transfer = structural.gravityTransfer(ctx, { framing: [floor], floorLoads: { dead: { psf: 10, source: "SAMPLE dead load takeoff" }, live: { psf: 40, source: "SAMPLE: ASCE 7-22 Table 4.3-1" } } });
+
+    // 1 and 2. The table, and the catalog it makes.
+    const read = structural.woodProductRecords(ctx, TABLE);
+    const joist = read.records["SAMPLE J-20"];
+    const records: typeof read.records = { ...read.records, ...(joist ? { "SAMPLE J-20": { ...joist, holes: HOLES } } : {}) };
+    const source = {
+      maker: "Sample Wood Co. (made up)", document: "SAMPLE design values 0000", revision: "Rev A, 2026-01",
+      obtained: { how: "typed_from_document" as const, statement: "Made up for this example. State here how the project came by the values and may use them." },
+    };
+    const catalog = structural.woodProductCatalog(ctx, { level: l1, source, records });
+    ctx.report("1. Records read", { read: Object.keys(records), refused: read.refused.map((r) => `row ${r.row}, ${r.record}: ${r.why}`) });
+
+    // 3. Search, then try the lumber on one piece of the girder.
+    const lumber = structural.findWoodProducts(ctx, { family: "sawn_lumber", size: "2x10" });
+    const beam = structural.pathMembers(ctx, transfer).find((k) => k.startsWith("beam:") && k.includes("G1")) ?? "";
+    const member = { transfer, member: beam, method: "ASD", bearing_length_in: 3.5, self_weight: "in_loads", top_edge: "continuously_braced", bottom_edge: "at_supports", live_deflection_limit: 360, total_deflection_limit: 240, creep_factor: 1.5, load_source: SAMPLE };
+    const compared = structural.compareWoodProducts(ctx, lumber.map((x) => ({ catalog: x.catalog, record: x.record })), { member });
+    ctx.report("2. Compared on the girder", compared.map((r) => `${r.record}: ${r.design?.status}${r.design?.maxUtilisation == null ? "" : ` at ${r.design.maxUtilisation}, ${r.design.governing}`}${r.design?.problems.length ? ` (${r.design.problems.join("; ")})` : ""}`));
+
+    // 4. The engineer's own pick: here the first that passes.
+    const pick = compared.find((r) => r.design?.status === "passes") ?? compared[0];
+    if (!pick) return;
+    const design = () => structural.designPathMember(ctx, { ...member, values: structural.woodProductValues(ctx, { catalog, record: pick.record }) });
+    structural.saveWoodDesign(ctx, design(), { revision: "A", savedAt: "2026-12-26" });
+    const status = () => structural.woodProductCatalogs(ctx).flatMap((c) => c.uses).map((u) => `${u.member}: ${u.record}, ${u.stale ? "stale" : u.status}${u.issue ? `. ${u.issue}` : ""}`);
+    ctx.report("3. Designed and saved", status());
+
+    // 5. The hole rows for a joist of this product, by its span.
+    const joistValues = structural.woodProductValues(ctx, { catalog, record: "SAMPLE J-20" });
+    const holes = (spanFt: number) => { const r = structural.woodHoleRules(ctx, joistValues, { depthIn: 11.875, spanFt }); return r.state === "stated" ? [...r.rules.rows.map((x) => `${x.shape} up to ${x.maxHeightIn} in.: ${x.minFromSupportIn} in. from a support`), ...r.rules.notes] : [r.why]; };
+    ctx.report("4. Holes", { "16 ft": holes(16), "20 ft": holes(20) });
+
+    // 6. Revision B lowers the bending value.
+    const old = records[pick.record];
+    if (!old) return;
+    const next = { source: { ...source, revision: "Rev B, 2026-09" }, records: { ...records, [pick.record]: { ...old, values: { ...old.values, fb_psi: 750 } } } };
+    ctx.report("5. What Rev B would change", structural.woodProductChanges(ctx, catalog, next).map((c) => `${c.record}: ${c.change} ${c.fields.join(", ")}. ${c.lower.join("; ")}. Used by ${c.affects.join(", ") || "nothing"}`));
+    structural.woodProductCatalog(ctx, { id: catalog, ...next });
+    ctx.report("6. Written, and no design changed", status());
+    ctx.label(`Wood member catalog: ${Object.keys(records).length} SAMPLE records, ${lumber.length} tried on the girder. Made-up values, not for construction.`);
+  },
+});
+```
+
+</details>
+
+## structural.woodHoleRules
+
+The maker's hole table rows for a member designed with a record's values, by its depth and span: shape and largest size, distance from a support and how it is measured, spacing, zone, source and limitations. state is stated, none, stale or unsupported, with why. Rows for a shorter span are left out and notes says so. It judges no hole.
+
+```ts
+woodHoleRules(ctx: ScriptContext, values: unknown, member: { readonly depthIn: number; readonly spanFt?: number }): WoodHoleRules
+```
+
+Topics: structural, wood, hole, I-joist, LVL, web hole, services, manufacturer, hole table, spacing, stale
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Lumber and engineered wood from a document the project may use: read,
+ * searched, compared on a real girder, used in a saved design, and what
+ * happens when the document is revised.
+ *
+ * A 24 ft x 16 ft framed floor on two bearing walls, with a girder and a post
+ * at mid-depth.
+ *
+ * 1. structural.woodProductRecords reads a table of design values. One row in
+ *    it is wrong on purpose: it is left out and named, not guessed.
+ * 2. structural.woodProductCatalog keeps the rest with the document they are
+ *    from, its revision and the terms the project has them on, and adds a
+ *    maker's hole table to an I-joist.
+ * 3. structural.findWoodProducts searches it, and
+ *    structural.compareWoodProducts tries the lumber grades on the girder.
+ * 4. structural.woodProductValues gives a design its values. The girder is
+ *    designed and saved with them.
+ * 5. structural.woodHoleRules reads the hole rows that hold for one span.
+ * 6. A revision lowers Fb. structural.woodProductChanges tells what it
+ *    touches before it is written. Written, it changes no design: the saved
+ *    girder reads as stale until it is designed again.
+ *
+ * The maker, the documents and every value are made up. Never use them.
+ *
+ * Run it: `npm run example -- wood-product-catalog`.
+ */
+import { building, defineScript, structural, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const X0 = 1700 * 12;
+const Y0 = -420 * 12;
+const at = (xIn: number, yIn: number) => ({ x: inch(X0 + xIn), y: inch(Y0 + yIn) });
+const W = 288;
+const D = 192;
+const T = 2.75;
+const SAMPLE = "SAMPLE: stated by the engineer for this example";
+
+/** SAMPLE table: one row for each grade or product. The last row's shear value can't be read. */
+const TABLE = `record,family,table,compared_on,species,grade,product,fb_psi,fv_psi,fc_psi,fc_perp_psi,e_psi,emin_psi,size_factors,thicknesses_in,volume_factors,depth_in,flange_width_in,moment_ftlb,shear_lb,end_reactions,ei_lb_in2,shear_stiffness_lb,limitations
+SAMPLE No. 1,sawn_lumber,Table S1,2026-12-01,SAMPLE species,No. 1,,1100,150,1400,500,1600000,580000,2x10 fb 1.1 fc 1; 2x12 fb 1 fc 1,,,,,,,,,,
+SAMPLE No. 2,sawn_lumber,Table S1,2026-12-01,SAMPLE species,No. 2,,800,150,1300,500,1500000,550000,2x10 fb 1.1 fc 1; 2x12 fb 1 fc 1,,,,,,,,,,
+SAMPLE LVL 2.0E,lvl,Table S2,,,,2.0E,2600,285,2500,750,2000000,1016000,,1.75,9.25: 1.04; 11.875: 1,,,,,,,,Dry service only
+SAMPLE J-20,i_joist,Table S3,2026-12-01,,,J-20,,,,,,,,,,11.875,2.5,4000,1500,1.75: 1000; 3.5 with stiffeners: 1300,300000000,6000000,Dry service only; Flanges are never cut
+SAMPLE bad row,sawn_lumber,Table S1,,SAMPLE species,No. 3,,500,about 150,800,500,1300000,470000,2x10 fb 1.1,,,,,,,,,,
+`;
+const HOLES = {
+  source: "Table S4, uniform loads", measuredFrom: "support_face" as const, measuredTo: "hole_edge" as const, minSpacing: { timesLarger: 2 }, minEdgeIn: 0.25, conditions: ["Flanges are never cut"],
+  rows: [{ shape: "round" as const, maxHeightIn: 4, minFromSupportIn: 12 }, { shape: "round" as const, maxHeightIn: 8, minFromSupportIn: 48, maxSpanFt: 18 }, { shape: "rectangular" as const, maxHeightIn: 6, maxWidthIn: 12, minFromSupportIn: 60, maxSpanFt: 18, zone: "middle third of the span" }],
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "slab", "architecture.roof", "beam", "column", "component", "part", "determination", "struct.wood_design_record"] },
+  parameters: {},
+  notes: { publicNote: "Frame a small floor, read a SAMPLE table of wood design values into a catalog, compare the grades on the girder, design and save it, then revise the catalog and see which design is stale." },
+  run(ctx) {
+    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["nds", "NDS", "2024", "NDS 2024"]] as const) {
+      if (ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`)) continue;
+      ctx.edit({
+        type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
+        inputs: [{ key: "instrument", value: instrument }, { key: "edition", value: edition }, { key: "source_reference", value: "SAMPLE record for this example; replace with the project's adoption record" }],
+        reasoning: "SAMPLE record so the example runs on a model with none. Not an adoption finding.", decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition, confidence: "low",
+      });
+    }
+    const l1 = building.level(ctx, { name: "WP Level 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "WP Level 2", elevation: ft(10) });
+    const wall = (from: [number, number], to: [number, number]) => building.wall(ctx, { level: l1, from: at(...from), to: at(...to), thickness: inch(5.5), height: inch(110) });
+    const walls = [wall([T, T], [W - T, T]), wall([T, D - T], [W - T, D - T]), wall([T, T], [T, D - T]), wall([W - T, T], [W - T, D - T])];
+    for (const [i, y] of [T, D - T].entries()) building.footing(ctx, { level: l1, at: at(W / 2, y), width: inch(W + 24), depth: inch(24), thickness: inch(10), mark: `F${i + 1}` });
+    for (const [i, x] of [T, W - T].entries()) building.footing(ctx, { level: l1, at: at(x, D / 2), width: inch(24), depth: inch(D - 24), thickness: inch(10), mark: `F${i + 3}` });
+    building.footing(ctx, { level: l1, at: at(W / 2, D / 2), width: inch(36), thickness: inch(12), mark: "P1" });
+    for (const w of walls) structural.frameWall(ctx, { wall: w, studSize: "2x6", studSpacing: inch(16), topPlates: 2, bearing: "bearing" });
+    const deck = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [at(0, 0), at(W, 0), at(W, D), at(0, D)] });
+    const floor = structural.frameFloor(ctx, { floor: deck, joistSize: "2x10", spacing: inch(16), direction: 90, supports: walls, girders: [{ id: "G1", through: at(W / 2, D / 2), size: "4-2x10", posts: [ft(12)], postSize: "4x4", postBaseBelowJoists: inch(119.25) }], blockingAtSupports: true });
+    const transfer = structural.gravityTransfer(ctx, { framing: [floor], floorLoads: { dead: { psf: 10, source: "SAMPLE dead load takeoff" }, live: { psf: 40, source: "SAMPLE: ASCE 7-22 Table 4.3-1" } } });
+
+    // 1 and 2. The table, and the catalog it makes.
+    const read = structural.woodProductRecords(ctx, TABLE);
+    const joist = read.records["SAMPLE J-20"];
+    const records: typeof read.records = { ...read.records, ...(joist ? { "SAMPLE J-20": { ...joist, holes: HOLES } } : {}) };
+    const source = {
+      maker: "Sample Wood Co. (made up)", document: "SAMPLE design values 0000", revision: "Rev A, 2026-01",
+      obtained: { how: "typed_from_document" as const, statement: "Made up for this example. State here how the project came by the values and may use them." },
+    };
+    const catalog = structural.woodProductCatalog(ctx, { level: l1, source, records });
+    ctx.report("1. Records read", { read: Object.keys(records), refused: read.refused.map((r) => `row ${r.row}, ${r.record}: ${r.why}`) });
+
+    // 3. Search, then try the lumber on one piece of the girder.
+    const lumber = structural.findWoodProducts(ctx, { family: "sawn_lumber", size: "2x10" });
+    const beam = structural.pathMembers(ctx, transfer).find((k) => k.startsWith("beam:") && k.includes("G1")) ?? "";
+    const member = { transfer, member: beam, method: "ASD", bearing_length_in: 3.5, self_weight: "in_loads", top_edge: "continuously_braced", bottom_edge: "at_supports", live_deflection_limit: 360, total_deflection_limit: 240, creep_factor: 1.5, load_source: SAMPLE };
+    const compared = structural.compareWoodProducts(ctx, lumber.map((x) => ({ catalog: x.catalog, record: x.record })), { member });
+    ctx.report("2. Compared on the girder", compared.map((r) => `${r.record}: ${r.design?.status}${r.design?.maxUtilisation == null ? "" : ` at ${r.design.maxUtilisation}, ${r.design.governing}`}${r.design?.problems.length ? ` (${r.design.problems.join("; ")})` : ""}`));
+
+    // 4. The engineer's own pick: here the first that passes.
+    const pick = compared.find((r) => r.design?.status === "passes") ?? compared[0];
+    if (!pick) return;
+    const design = () => structural.designPathMember(ctx, { ...member, values: structural.woodProductValues(ctx, { catalog, record: pick.record }) });
+    structural.saveWoodDesign(ctx, design(), { revision: "A", savedAt: "2026-12-26" });
+    const status = () => structural.woodProductCatalogs(ctx).flatMap((c) => c.uses).map((u) => `${u.member}: ${u.record}, ${u.stale ? "stale" : u.status}${u.issue ? `. ${u.issue}` : ""}`);
+    ctx.report("3. Designed and saved", status());
+
+    // 5. The hole rows for a joist of this product, by its span.
+    const joistValues = structural.woodProductValues(ctx, { catalog, record: "SAMPLE J-20" });
+    const holes = (spanFt: number) => { const r = structural.woodHoleRules(ctx, joistValues, { depthIn: 11.875, spanFt }); return r.state === "stated" ? [...r.rules.rows.map((x) => `${x.shape} up to ${x.maxHeightIn} in.: ${x.minFromSupportIn} in. from a support`), ...r.rules.notes] : [r.why]; };
+    ctx.report("4. Holes", { "16 ft": holes(16), "20 ft": holes(20) });
+
+    // 6. Revision B lowers the bending value.
+    const old = records[pick.record];
+    if (!old) return;
+    const next = { source: { ...source, revision: "Rev B, 2026-09" }, records: { ...records, [pick.record]: { ...old, values: { ...old.values, fb_psi: 750 } } } };
+    ctx.report("5. What Rev B would change", structural.woodProductChanges(ctx, catalog, next).map((c) => `${c.record}: ${c.change} ${c.fields.join(", ")}. ${c.lower.join("; ")}. Used by ${c.affects.join(", ") || "nothing"}`));
+    structural.woodProductCatalog(ctx, { id: catalog, ...next });
+    ctx.report("6. Written, and no design changed", status());
+    ctx.label(`Wood member catalog: ${Object.keys(records).length} SAMPLE records, ${lumber.length} tried on the girder. Made-up values, not for construction.`);
+  },
+});
 ```
 
 </details>

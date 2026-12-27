@@ -1,7 +1,7 @@
 import { elementLevel, elementsOfKind, elementValues, faceExtent, faceHoldsUp, hostedIds, hostIdOf, hostVoidRow, isCeiling, isOpenToStructure, linksOf, modelLevels, normalizeLevelName, recordsOfKinds, spaceLabel, surfaceFaceKinds, surfaceFaceRow, type BimElement, type Component, type ModelState, type RunPoint, type SurfaceFaceRole, type Vec2 } from "@permitzip/bim-kernel";
 import { clearanceReach } from "./clearance-reach";
 import { aabbOfPoints, boxConvex, p3, prismConvex, type Aabb, type Convex, type PairMeasure } from "./geometry/convex";
-import { convexHull2, elementName, elementShape, hasFlatSides, isSweptElbow, levelElevation, placedFloor, type BodyRole } from "./shapes";
+import { convexHull2, elementName, elementShape, hasFlatSides, usesFittingRings, levelElevation, placedFloor, type BodyRole } from "./shapes";
 import { UniformGrid } from "./spatial/grid";
 import { finish, type Steps } from "./turns";
 import type { LinkedElement, LinkedKind, LinkedModelIndex, LinkedRef } from "./types";
@@ -553,14 +553,14 @@ export class IndexState {
   /** Include both directions in edit scope and cache invalidation. Wall
    * openings depend on their host. A faceted roof's solid depends on each
    * hosted cut, including the old host when a hatch moves or is deleted.
-   * A bend radius change moves both tangent points without editing the runs. */
+   * A bend radius or tap depth can change the straight body without editing the run. */
   withBodyDependents(ids: readonly string[], prev: Elements, next: Elements): readonly string[] {
     let out: Set<string> | undefined;
     for (const data of [prev, next]) {
       for (const id of ids) {
         const el = data[id];
         if (!el) continue;
-        if (el.kind === "run_fitting" && isSweptElbow(el)) {
+        if (el.kind === "run_fitting" && usesFittingRings(el)) {
           for (const leg of joinedRunIds(el)) {
             if (data[leg]?.kind === "run_segment") (out ??= new Set(ids)).add(leg);
           }
@@ -576,10 +576,10 @@ export class IndexState {
         if (host && surfaceFaceRow(host.kind)?.role === "roof") (out ??= new Set(ids)).add(hostId);
       }
     }
-    // A bend whose section turns with the riser on it moves its tangent points too.
+    // A fitting's rings can turn with the riser it joins.
     for (const id of this.turnDependents(prev, next, out ? [...out] : ids)) {
       const el = next[id];
-      if (el?.kind !== "run_fitting" || !isSweptElbow(el)) continue;
+      if (el?.kind !== "run_fitting" || !usesFittingRings(el)) continue;
       (out ??= new Set(ids)).add(id);
       for (const leg of joinedRunIds(el)) if (next[leg]?.kind === "run_segment") out.add(leg);
     }
@@ -674,7 +674,7 @@ export class IndexState {
     const changed = new Set(ids);
     const out: BimElement[] = [];
     if (movedIds.size > 0) for (const el of elementsOfKind(next, ...LEVEL_ID_KINDS)) if (!changed.has(el.id) && el.levelId && movedIds.has(el.levelId)) out.push(el);
-    for (const el of elementsOfKind(next, ...LEVEL_NAME_KINDS)) {
+    for (const el of recordsOfKinds(next, LEVEL_NAME_KINDS)) {
       if (changed.has(el.id)) continue;
       const name = el.partition?.level;
       // A slab, column, beam or component stands on its placement's level first, whatever its partition says.

@@ -1,5 +1,5 @@
 import { typicalOfGroup, type BimElement } from "@permitzip/bim-kernel";
-import { ExportTargetError, registerBuiltinExportTarget, registerBuiltinImportSource, type ExportTargetDef, type ExportTargetInput, type ExportTargetOutput, type ImportSourceDef } from "@permitzip/bim-kernel/formats";
+import { ExportTargetError, exportRecordEvidenceIds, registerBuiltinExportTarget, registerBuiltinImportSource, type ExportTargetDef, type ExportTargetInput, type ExportTargetOutput, type ImportSourceDef } from "@permitzip/bim-kernel/formats";
 import { IfcSelectionIdentityError, IfcSelectionShapeError, exportIfc, exportIfcSelection, legacySlabLevels, skippedKinds, type IfcExportReport } from "./export";
 import { readIfcSource } from "./import";
 
@@ -77,6 +77,7 @@ export const IFC_EXPORT_TARGET: ExportTargetDef<IfcTargetOutput> = {
       ...(input.fileName !== undefined ? { fileName: input.fileName } : {}),
       ...(input.author !== undefined ? { author: input.author } : {}),
       ...(input.organization !== undefined ? { organization: input.organization } : {}),
+      ...(input.options?.recordEvidenceIds !== undefined ? { recordEvidenceIds: exportRecordEvidenceIds(input.options.recordEvidenceIds) } : {}),
     };
     let result: ReturnType<typeof exportIfc>;
     try {
@@ -105,6 +106,7 @@ export const IFC_EXPORT_TARGET: ExportTargetDef<IfcTargetOutput> = {
       byEntity: { ...result.report.byEntity },
       skipped: skippedKinds(result.report.skipped),
       report: result.report,
+      ...(result.report.recordEvidence ? { recordEvidence: result.report.recordEvidence } : {}),
     };
   },
 };

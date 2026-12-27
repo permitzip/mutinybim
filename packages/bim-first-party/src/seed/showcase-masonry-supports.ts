@@ -129,7 +129,7 @@ export function showcaseMasonrySupportsSheet(): readonly Command[] {
     cut(ids.lintel, "Lintel with Stirrups", "section", [5, 124, 43, 164], 12, [83.8, Y + 24], [83.8, Y - 24], [], FT),
     cut(ids.stack, "Dowels into the Wall Below", "section", [0, 64, 48, 128], 12, [36.4, Y + 24], [36.4, Y - 24], [], FT),
     lintelTag(ids.stacked, ids.openings[0], STACK - 83.8, 136, 32), lintelTag(ids.stacked, ids.openings[1], STACK - 83.8, 72, 32),
-    { type: "create_sheet", sheetId: MASONRY_SUPPORTS_SHEET, number: "S-633", name: "MASONRY WALL SUPPORTS", discipline: "structure", group: "Structural", sortOrder: 367.998046875 },
+    { type: "create_sheet", sheetId: MASONRY_SUPPORTS_SHEET, number: "S-633", name: "MASONRY WALL SUPPORTS", discipline: "structure", group: "Structural", sortOrder: 367.9970703125 },
     vp("plan", ids.plan, 122, 95), vp("stepped", ids.stepped, 150, 240), vp("stacked", ids.stacked, 109, 400), vp("lintel", ids.lintel, 257, 95), vp("stack", ids.stack, 248, 400),
     calc("stepped", ids.masonry[0], "STEPPED WALL (SYNTHETIC)", 300, 24), calc("lower", ids.masonry[1], "LOWER WALL (SYNTHETIC)", 460, 24), calc("upper", ids.masonry[2], "UPPER WALL (SYNTHETIC)", 620, 24),
     {

@@ -72,7 +72,7 @@ for details. To change the code, work in this workspace.
 | `packages/bim-formula` | A small, pure formula language over fields with units, for schedule columns, tags and library calculations. |
 | `packages/bim-geometry` | Solid programs (profiles, extrude, revolve, join, cut, intersect) turned into triangle meshes with manifold-3d, with a mesh cache. |
 | `packages/bim-authorship` | Signatures and provenance: canonical JSON bytes, content digests (sha256, sha384, sha512), author references, signature envelopes, identity-provider checks, licence claims and signing-key logs. The kernel re-exports all of it. |
-| `packages/bim-cad` | CAD/DXF geometry, layers, blocks, and 2D drawing import/export helpers. |
+| `packages/bim-cad` | CAD geometry, layers, blocks and drawing import/export helpers. See [DWG and DXF export changes](CAD-EXPORT.md). |
 
 **Kernel**
 

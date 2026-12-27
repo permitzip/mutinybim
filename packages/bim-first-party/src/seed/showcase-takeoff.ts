@@ -16,9 +16,14 @@ import { CONCEALED_SPACES_GROUP } from "./showcase-concealed-spaces";
 import { HOUSE_SETUP_GROUP, HOUSE_SETUP_LOADS_GROUP } from "./showcase-house-setup";
 import { FLOOR_OPENINGS_GROUP } from "./showcase-floor-openings";
 import { LOAD_PATH_GROUP } from "./showcase-load-path";
+import { WOOD_PRODUCTS_GROUP } from "./showcase-wood-products";
 import { PORTAL_FRAMES_GROUP } from "./showcase-portal-frames";
+import { FOUNDATION_DEPTH_GROUP } from "./showcase-foundation-depth";
+import { FOUNDATION_LAYOUT_GROUP } from "./showcase-foundation-layout";
 import { MASONRY_GROUP } from "./showcase-masonry";
 import { STEEL_FRAMING_GROUP } from "./showcase-steel-framing";
+import { STEEL_DECKS_GROUP } from "./showcase-steel-decks";
+import { FEEDBACK_LOG_GROUP } from "./showcase-finding-trace";
 import { SHELL_CROSSINGS_GROUP } from "./showcase-shell-crossings";
 import { BARRIER_GROUP } from "./showcase-barrier-laps";
 import { GIVEN_STAIR_GROUP } from "./showcase-stair-given-sizes";
@@ -72,7 +77,40 @@ export const WALL_DEVICE_TRIAL_GROUP = "group-g058-trial";
 export const EXCLUDE_FRAMING_STUDIES = {
   path: "group_id",
   op: "not_in",
-  value: [WOOD_TRUSS_GROUP, WALL_FRAMING_GROUP, WOOD_DESIGN_GROUP, FLOOR_FRAMING_GROUP, ROOF_FRAMING_GROUP, GRAVITY_TRANSFER_GROUP, LATERAL_SHOWCASE_GROUP, RESIDENTIAL_DESIGN_GROUP, HOUSE_GROUP, PORTAL_FRAMES_GROUP, CONCEALED_SPACES_GROUP, LOAD_PATH_GROUP, HOUSE_SETUP_GROUP, HOUSE_SETUP_LOADS_GROUP, FLOOR_OPENINGS_GROUP, STEEL_FRAMING_GROUP, MASONRY_GROUP, SHELL_CROSSINGS_GROUP, STUD_SPACE_GROUP, RAFTER_PLATES_GROUP, BARRIER_GROUP, INDOOR_DECKS_GROUP, EXCLUDE_STRUCTURAL_ANNOTATION.value, OWN_SECTION_GROUP, SHOWCASE_STEEL_GROUP, EXCLUDE_SECONDARY_GIRDER.value, CONDUIT_ROUTES_GROUP],
+  value: [
+    WOOD_TRUSS_GROUP,
+    WALL_FRAMING_GROUP,
+    WOOD_DESIGN_GROUP,
+    FLOOR_FRAMING_GROUP,
+    ROOF_FRAMING_GROUP,
+    GRAVITY_TRANSFER_GROUP,
+    LATERAL_SHOWCASE_GROUP,
+    RESIDENTIAL_DESIGN_GROUP,
+    HOUSE_GROUP,
+    PORTAL_FRAMES_GROUP,
+    CONCEALED_SPACES_GROUP,
+    LOAD_PATH_GROUP,
+    HOUSE_SETUP_GROUP,
+    HOUSE_SETUP_LOADS_GROUP,
+    FLOOR_OPENINGS_GROUP,
+    WOOD_PRODUCTS_GROUP,
+    FEEDBACK_LOG_GROUP,
+    STEEL_FRAMING_GROUP,
+    STEEL_DECKS_GROUP,
+    MASONRY_GROUP,
+    FOUNDATION_LAYOUT_GROUP,
+    FOUNDATION_DEPTH_GROUP,
+    SHELL_CROSSINGS_GROUP,
+    STUD_SPACE_GROUP,
+    RAFTER_PLATES_GROUP,
+    BARRIER_GROUP,
+    INDOOR_DECKS_GROUP,
+    EXCLUDE_STRUCTURAL_ANNOTATION.value,
+    OWN_SECTION_GROUP,
+    SHOWCASE_STEEL_GROUP,
+    EXCLUDE_SECONDARY_GIRDER.value,
+    CONDUIT_ROUTES_GROUP,
+  ],
 } as const;
 
 /** The same isolated examples stay out of CAD, wall inventory and both quantity schedules.
