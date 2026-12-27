@@ -866,6 +866,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - ids: string[]
 - policy: "refuse"|"disconnect"|"cascade"
 - openEnds?: "refuse"|"cap"|"leave"
+- preserveTags?: boolean
 
 ## delete_group
 
