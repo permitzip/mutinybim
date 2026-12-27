@@ -48,6 +48,7 @@ import { LOAD_PATH_IDS } from "../src/seed/showcase-load-path";
 import { MASONRY_IDS } from "../src/seed/showcase-masonry";
 import { PAD_DESIGN_COLUMN, PAD_DESIGN_FOOTING, PAD_DESIGN_GROUP, PAD_HSS_COLUMN, PAD_HSS_FOOTING, PAD_HSS_GROUP } from "../src/seed/showcase-pad-footing";
 import { RING_GRID_GROUP, RING_GRID_IDS } from "../src/seed/showcase-ring-grid";
+import { DEFAULT_CROP_GRIDS } from "../src/seed/showcase-default-crops";
 import { SECTION_OUTLINE_IDS } from "../src/seed/showcase-section-outlines";
 import { HSS_TUBE_IDS } from "../src/seed/showcase-hss-tubes";
 import { DOUBLE_TEE_TROUGH_IDS } from "../src/seed/showcase-double-tee-trough";
@@ -934,7 +935,7 @@ describe("createShowcaseDemoModel", () => {
     for (const axis of hallAxes) {
       expect(model.elements[`propagation-hall-axis-${axis}`]).toMatchObject({ kind: "grid", label: `H-${axis.slice(2).toUpperCase()}` });
     }
-    expect(count("grid")).toBe(30 + hallAxes.length + RING_GRID_IDS.rings.length + RING_GRID_IDS.radials.length);
+    expect(count("grid")).toBe(30 + hallAxes.length + DEFAULT_CROP_GRIDS.length + RING_GRID_IDS.rings.length + RING_GRID_IDS.radials.length);
     // Three building roofs plus the P-001 vent detail, M-212 wing, A-202 partition,
     // A-501 cool roof, A-1097 gable roof, A-1110 clay barrel tile gable, the M-307 stand-in roof, A-203's five bays, the one A-204's
     // sloped wall follows, A-205's three, the A-1109 gable roof with openings
@@ -1348,6 +1349,7 @@ describe("createShowcaseDemoModel", () => {
       "A-204",
       "A-205",
       "A-206",
+      "A-207",
       "A-301",
       "A-302",
       "A-501",
@@ -1424,8 +1426,10 @@ describe("createShowcaseDemoModel", () => {
       "G-452",
       "G-453",
       "G-454",
+      "G-455",
       "G-456",
       "G-457",
+      "G-458",
       "G-459",
       "G-463",
       "G-700",
@@ -1539,6 +1543,7 @@ describe("createShowcaseDemoModel", () => {
       "P-112",
       "P-113",
       "P-114",
+      "P-116",
       "P-501",
       "Q-001",
       "Q-005",
@@ -1605,6 +1610,7 @@ describe("createShowcaseDemoModel", () => {
       mullionSheet,
       glassSheet,
       storefrontInWallSheet,
+      "A-1117",
       "A-1118",
       wallOpeningSheet,
       regionSheet,
@@ -1798,6 +1804,10 @@ describe("createShowcaseDemoModel", () => {
         expect(labels).toContain("Fog: see 9 m");
         // W only moves the camera. The flashlight needs the first-person Walk control.
         expect(labels).toContain("choose Walk");
+      } else if (sh.number === "G-455") {
+        // The door and its lock, with what each lever does worked from the part's own formulas. showcase-door-hardware.test.ts checks how it moves.
+        const svg = sceneToSvg(scene);
+        for (const mark of ["DOOR-1", "LOCK-1", "Stays shut", "Opens, 90°", "Surface closer"]) expect(svg).toContain(mark);
       } else if (sh.number === "G-451") {
         // Three bays, each drawn before its move and where it stops. bim-script's showcase-moves test checks the distances.
         const svg = sceneToSvg(scene);
@@ -2161,6 +2171,10 @@ describe("createShowcaseDemoModel", () => {
         expect(labels.filter((label) => label === `20'-0"`)).toHaveLength(2);
         expect(labels).toEqual(expect.arrayContaining(["MV-C1", "MV-C2", "MV-C3", "MV-C4", "GRAND TOTAL", `40'-0"`]));
         expect(scene.textBlocks?.some((block) => block.itemId === "note-s532-basis")).toBe(true);
+      } else if (sh.number === "P-116") {
+        // Three short mains and their note: a sparse sheet on purpose.
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-p116-open-ends")).toBe(true);
+        expect(scene.primitives.length).toBeGreaterThan(50);
       } else if (sh.number === "A-1108") {
         // Two walls and their labels: a sparse plan. The note quotes the wall type thickness finding.
         const printed = sceneToSvg(scene).replace(/<[^>]*>/g, " ").replace(/[\s\u00a0]+/g, " ").replace(/&quot;/g, "\"");
