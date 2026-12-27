@@ -192,6 +192,22 @@ describe("the path is resolved only when every link is", () => {
     expect(p.complete).toBe(false);
     expect(p.unresolved.join(" ")).toMatch(/anchor/i);
   });
+  it.each([[1, false], [1, true], [4500, false], [4500, true]] as const)("checks GB's %i lb anchor independently of downward overload %s", (up, overloaded) => {
+    const m = chosen(one("GB", (c) => ({
+      ...c, anchorage: { up, basis: "asd", source: src },
+      ...(overloaded ? { demands: [{ direction: "down" as const, lb: 20_000, basis: "asd" as const, duration: 0.9 as const, source: src }] } : {}),
+    }))(whole));
+    const connector = connectorSetOf(m.elements, m.elements[IDS.set]!)!.connections.find((c) => c.id === "GB")!;
+    expect(connector.choice).toBe("current");
+    expect(connector.status).toBe(overloaded ? "over" : up === 1 ? "incomplete" : "ok");
+    const p = pathOf(m);
+    expect(p.complete).toBe(up === 4500);
+    expect(p.unresolved.some((why) => why.includes("anchorage's stated 1 lb"))).toBe(up === 1);
+    for (const point of connector.points) {
+      const lifted = connector.checks.some((k) => k.point === point.id && k.demand.direction === "up" && k.demand.lb > up);
+      expect(connector.openByPoint[point.id]?.some((why) => why.includes("anchorage's stated 1 lb")) ?? false).toBe(lifted);
+    }
+  });
   const rows: readonly Row[] = [
     ["the stair opening tie", (m) => lateral(m, (s) => ({ ...s, diaphragms: s.diaphragms.map(({ openingTie: _, ...d }) => d) } as Lateral)), /opening tie/],
     ["the lateral system", without(IDS.lateral), /./], ["the connector set", without(IDS.set), /no connector is on them/], ["the pairing", drop("lateral"), /no lateral system is paired/],

@@ -80,7 +80,13 @@ export function capacityFor(p: ConnectorProduct, d: ConnectorDemand, sg: number 
   return { demand: d, capacity: best.lb, ratio, status: ratio <= 1 + 1e-9 ? "ok" : "over", how: `${best.lb} lb ${d.direction} at ${p.basis === "asd" ? "load duration" : "time effect factor"} ${best.f}${best.sg === undefined ? "" : `, wood SG ${best.sg} or more`} (${best.source ?? p.source})` };
 }
 
-export interface ConnectorIssue { readonly code: string; readonly severity: "error" | "warning" | "info"; readonly message: string }
+export interface ConnectorIssue {
+  readonly code: string;
+  readonly severity: "error" | "warning" | "info";
+  readonly message: string;
+  /** Only an individual product rating has its own directional check and ratio. */
+  readonly overload?: "product" | "interaction" | "anchorage";
+}
 
 /** One place a connector goes, as read from the framing. */
 export interface ConnectionPoint {
@@ -147,7 +153,7 @@ function fastenerTotals(rows: readonly ConnectorFastener[]): Map<string, Connect
 
 export function connectorChecks(p: ConnectorProduct, c: Pick<ConnectorConnection, "fasteners" | "service" | "anchorage" | "sg" | "restrictionsMet">, pt: ConnectionPoint): { readonly checks: readonly ConnectorCheck[]; readonly issues: readonly ConnectorIssue[] } {
   const issues: ConnectorIssue[] = [];
-  const add = (code: string, severity: ConnectorIssue["severity"], message: string) => issues.push({ code, severity, message });
+  const add = (code: string, severity: ConnectorIssue["severity"], message: string, overload?: ConnectorIssue["overload"]) => issues.push({ code, severity, message, ...(overload ? { overload } : {}) });
   const usable = p.use.filter((u) => USE[u].on.includes(pt.kind) && !(u === "joist_hanger" && !pt.hung) && !(u === "roof_to_wall" && pt.hung));
   if (!usable.length) {
     const seat = p.use.includes("joist_hanger") && pt.kind === "member_end" && !pt.hung;
@@ -203,7 +209,7 @@ export function connectorChecks(p: ConnectorProduct, c: Pick<ConnectorConnection
     if (all.length && !all.some((d) => d.direction === dir) && !(dir === "up" && pt.heldDown)) add("demand-missing", "warning", `has no ${dir} demand: state it with its source, since it is what this connector is for`);
   }
   for (const k of checks) {
-    if (k.status === "over") add("over-capacity", "error", `${k.demand.name}: ${Math.round(k.demand.lb)} lb ${k.demand.direction} is over its ${k.how}`);
+    if (k.status === "over") add("over-capacity", "error", `${k.demand.name}: ${Math.round(k.demand.lb)} lb ${k.demand.direction} is over its ${k.how}`, "product");
     else if (k.status !== "ok") add(k.status === "refused" ? "basis-mismatch" : loadFactorOf(k.demand.basis, k.demand) === null ? "demand-duration" : "capacity-missing", "error", `${k.demand.name}: ${Math.round(k.demand.lb)} lb ${k.demand.direction} is not checked, since ${k.how}`);
   }
   // Two directions at once.
@@ -212,7 +218,7 @@ export function connectorChecks(p: ConnectorProduct, c: Pick<ConnectorConnection
     if (new Set(now.map((k) => k.demand.direction)).size < 2) continue;
     if (!p.interaction) { add("interaction-missing", "error", `${name} loads it in ${now.map((k) => k.demand.direction).join(" and ")} at once, and its source's interaction rule is not stated`); continue; }
     const sum = now.reduce((t, k) => t + (k.ratio ?? 0), 0);
-    if (sum > 1 + 1e-9) add("over-capacity", "error", `${name}: ${now.map((k) => `${k.demand.direction} ${(k.ratio ?? 0).toFixed(2)}`).join(" + ")} = ${sum.toFixed(2)} is over 1 (${p.interaction.source})`);
+    if (sum > 1 + 1e-9) add("over-capacity", "error", `${name}: ${now.map((k) => `${k.demand.direction} ${(k.ratio ?? 0).toFixed(2)}`).join(" + ")} = ${sum.toFixed(2)} is over 1 (${p.interaction.source})`, "interaction");
   }
 
   // The concrete is another check, by another standard.
@@ -225,7 +231,7 @@ export function connectorChecks(p: ConnectorProduct, c: Pick<ConnectorConnection
       if (cap === undefined) { add("anchorage-unverified", "warning", `${dir === "up" ? "tension" : "shear"} goes into ${pt.to.id}: the connector's rating is not the anchor's. State the anchorage's own capacity and its source (steel, breakout, pullout, edge distance)`); continue; }
       for (const d of ds) {
         if (d.basis !== c.anchorage?.basis) add("basis-mismatch", "error", `the anchorage is stated in ${c.anchorage?.basis.toUpperCase()} and ${d.name} is ${d.basis.toUpperCase()}`);
-        else if (d.lb > cap * (1 + 1e-9)) add("over-capacity", "error", `${d.name}: ${Math.round(d.lb)} lb ${d.direction} is over the anchorage's stated ${cap} lb (${c.anchorage.source})`);
+        else if (d.lb > cap * (1 + 1e-9)) add("over-capacity", "error", `${d.name}: ${Math.round(d.lb)} lb ${d.direction} is over the anchorage's stated ${cap} lb (${c.anchorage.source})`, "anchorage");
       }
     }
   }

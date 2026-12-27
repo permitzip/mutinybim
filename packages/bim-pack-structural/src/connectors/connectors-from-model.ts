@@ -339,14 +339,16 @@ function readConnection(src: Source, c: ConnectorConnection, find: (f: Connector
       if (i.code === "anchorage-unverified" && anchored) continue;
       if (i.severity === "error" || i.code === "demand-missing" || i.code === "anchorage-unverified" || i.code === "restriction-open") {
         bad = true;
-        if (i.code !== "over-capacity") {
+        // Directional readers already consume product ratios. Independent
+        // failures at this point must survive an overload in another direction.
+        if (i.overload !== "product") {
           const existing = open.get(p.id);
           if (existing) existing.push(i.message);
           else open.set(p.id, [i.message]);
         }
       }
       // One finding per connection and kind of problem, told at its worst place.
-      const key = i.code === "over-capacity" ? i.code : `${i.code}|${i.message}`;
+      const key = i.overload ? `${i.code}|${i.overload}` : `${i.code}|${i.message}`;
       const had = grouped.get(key);
       if (!had) grouped.set(key, { ...i, at: p, labels: [p.label], ratio });
       else { if (!had.labels.includes(p.label)) had.labels.push(p.label); if (ratio > had.ratio) Object.assign(had, { message: i.message, at: p, ratio }); }
