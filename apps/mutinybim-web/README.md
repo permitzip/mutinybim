@@ -1205,16 +1205,17 @@ budget (`packages/bim-mcp/src/child-memory.ts`): what is left of the machine
 after the web process's heap limit and 0.5 GB to spare, 2.25 GB at least.
 
 - **Work takes its share before its process starts**, and gives it back when
-  the process ends. The share grows with the process, up to the process's own
-  limit.
+  the process has ended, not when it is told to end. The share grows with the
+  process and counts all it holds.
 - **Work that doesn't fit waits.** People's requests go first, then background
   work (the small pictures of models, and a branch's checks), each in the order
   it came. Background work that keeps someone waiting for 5 s is stopped and
   runs again later. A run that finds no room in its time is refused: "The
   server is short of memory for this right now. Try again in a minute."
 - **When processes grow past the budget together**, a loaded process that is
-  doing nothing ends first, then background work, then the job started last.
-  A script that has started always runs to its end.
+  doing nothing ends first, then background work, then the request started
+  last, then a script. An IFC conversion can take minutes, so it is stopped
+  only when nothing else is left to stop. Its own size alone never stops it.
 - **In the log**, each of these is one line that starts with `[mutinybim] short
   of memory:` and says which it was, how much memory the machine had free and
   what the processes held. It never names a model or a person.

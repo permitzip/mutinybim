@@ -7,7 +7,7 @@
  * is refused in words. The children here are made up.
  */
 import { spawn, type ChildProcess } from "node:child_process";
-import type { ModelState } from "@permitzip/bim-kernel";
+import { builtinCategoryRegistry, type ModelState } from "@permitzip/bim-kernel";
 import { CHILD_MEMORY, CHILD_SHARES, ChildMemory, childMemoryLimitMb, execNodeWithin, ShortOfMemoryError, VIEW_RENDER_LIMITS, ViewRenderers, type MemoryAsk, type MemoryShare } from "@permitzip/bim-mcp";
 import { starterModel } from "@permitzip/bim-mcp/local";
 
@@ -83,6 +83,7 @@ describe("the budget", () => {
     await settle();
     expect(started).toEqual(["background"]);
     await until(() => shares.get("background")!.stop.aborted);
+    shares.get("background")!.release();
     await settle();
     expect(started).toEqual(["background", "person"]);
     expect(logged).toEqual([[expect.stringContaining("background work was stopped for someone's request"), expect.objectContaining({ itsMb: 900, childrenLimitMb: 1000 })]]);
@@ -126,15 +127,15 @@ describe("the budget", () => {
     expect(started).toEqual(["running", "huge"]);
   });
 
-  it("stops others when a process grows: idle, then background, then the last started, never a script", async () => {
+  it("stops others when a process grows: idle, then background, then the last started", async () => {
     const memory = new ChildMemory(2000);
     const ended: string[] = [];
     const grows = await memory.take({ startMb: 300, mostMb: 2000 });
     const idle = await memory.take({ startMb: 300, mostMb: 300 });
-    idle.idle(300, () => ended.push("idle"));
+    idle.idle(300, () => { ended.push("idle"); });
     const background = await memory.take(job(300, { background: true }));
     const last = await memory.take(job(300));
-    const script = await memory.take(job(300, { steady: true }));
+    const script = await memory.take(job(300, { givesWay: "late" }));
     grows.grown(700);
     expect([ended, background.stop.aborted, last.stop.aborted]).toEqual([[], false, false]);
     grows.grown(1000);
@@ -143,9 +144,89 @@ describe("the budget", () => {
     expect([background.stop.aborted, last.stop.aborted]).toEqual([true, false]);
     grows.grown(1500);
     expect([last.stop.aborted, script.stop.aborted, grows.stop.aborted]).toEqual([true, false, false]);
-    // It asks for no more than it said, whatever it holds.
-    grows.grown(9000);
-    expect(grows.heldMb).toBe(2000);
+  });
+
+  it("counts all a process holds, also past what it said it would take", async () => {
+    const memory = new ChildMemory(3072);
+    const { started, ask, settle } = line(memory);
+    const conversion = await memory.take(CHILD_SHARES.ifcConversion);
+    conversion.grown(2560);
+    void ask("plan", CHILD_SHARES.linkedPlan);
+    await settle();
+    expect(memory.heldMb).toBe(2560);
+    expect(started).toEqual([]);
+    conversion.release();
+    await settle();
+    expect(started).toEqual(["plan"]);
+  });
+
+  it("counts a stopped process until it has ended, and stops no more than one shortage takes", async () => {
+    const memory = new ChildMemory(1000, 10);
+    const { started, shares, ask, settle } = line(memory);
+    void ask("small", job(300, { background: true }));
+    void ask("large", job(700, { background: true }));
+    void ask("person", job(600));
+    await settle();
+    const large = shares.get("large")!;
+    await until(() => large.stop.aborted);
+    // Long enough to ask for more, if it would.
+    await new Promise((next) => setTimeout(next, 50));
+    expect(started).toEqual(["small", "large"]);
+    expect(memory.stats()).toMatchObject({ heldMb: 1000, processes: 2, waiting: 1 });
+    expect(shares.get("small")!.stop.aborted).toBe(false);
+    large.release();
+    await settle();
+    expect(started).toEqual(["small", "large", "person"]);
+
+    // The same for one that is only kept warm.
+    const warm = shares.get("person")!;
+    let ended = 0;
+    warm.idle(600, () => { ended += 1; });
+    void ask("next", job(500));
+    await settle();
+    expect([ended, started.length, memory.heldMb]).toEqual([1, 3, 900]);
+    warm.release();
+    await settle();
+    expect(started.at(-1)).toBe("next");
+  });
+
+  it("stops anything shorter before an IFC conversion, whichever grew and whichever started last", async () => {
+    const picture = { startMb: VIEW_RENDER_LIMITS.pictureMb, mostMb: VIEW_RENDER_LIMITS.memoryMb };
+    for (const first of ["picture", "conversion"]) {
+      const memory = new ChildMemory(3072);
+      const { shares, ask } = line(memory);
+      const asks = { picture, conversion: CHILD_SHARES.ifcConversion };
+      await ask(first, first === "picture" ? picture : asks.conversion);
+      await ask(first === "picture" ? "conversion" : "picture", first === "picture" ? asks.conversion : picture);
+      const conversion = shares.get("conversion")!, drawing = shares.get("picture")!;
+      conversion.grown(2304);
+      expect([drawing.stop.aborted, conversion.stop.aborted]).toEqual([true, false]);
+      drawing.release();
+      const plan = await memory.take(CHILD_SHARES.linkedPlan);
+      plan.grown(1000);
+      expect([plan.stop.aborted, conversion.stop.aborted]).toEqual([true, false]);
+      plan.release();
+      conversion.release();
+    }
+    const memory = new ChildMemory(3072);
+    const conversion = await memory.take(CHILD_SHARES.ifcConversion);
+    const script = await memory.take(CHILD_SHARES.script);
+    conversion.grown(2304);
+    expect([script.stop.aborted, conversion.stop.aborted]).toEqual([true, false]);
+    script.release();
+    // Nothing else is left to stop, so its own size never stops it.
+    conversion.grown(4000);
+    expect(conversion.stop.aborted).toBe(false);
+  });
+
+  it("runs an IFC conversion and a script alone on the smallest budget, and starts both together", async () => {
+    const memory = new ChildMemory(CHILD_MEMORY.leastMb);
+    const conversion = await memory.take(CHILD_SHARES.ifcConversion);
+    const script = await memory.take(CHILD_SHARES.script);
+    expect(memory.stats()).toMatchObject({ processes: 2, waiting: 0 });
+    script.release();
+    conversion.grown(CHILD_SHARES.ifcConversion.mostMb);
+    expect(conversion.stop.aborted).toBe(false);
   });
 });
 
@@ -175,11 +256,22 @@ describe("processes that together would pass it", () => {
   it("end for others with the same words, and give their share back when they fail", async () => {
     const memory = new ChildMemory(1000, 20);
     const background = execNodeWithin(job(800, { background: true }), ["-e", "setInterval(() => {}, 1000)"], {}, memory);
-    const person = execNodeWithin(job(800), ["-e", "console.log('drawn')"], {}, memory);
+    const person = execNodeWithin(job(700), ["-e", "console.log('drawn')"], {}, memory);
+    const seen = background.catch(() => ({ held: memory.heldMb, processes: memory.stats().processes }));
     await expect(background).rejects.toThrow(ShortOfMemoryError);
+    // The answer doesn't wait for the process to be gone, but its memory still counts.
+    expect(await seen).toEqual({ held: 800, processes: 1 });
     expect((await person).stdout.trim()).toBe("drawn");
     await expect(execNodeWithin(job(800), ["-e", "process.exit(3)"], {}, memory)).rejects.toMatchObject({ code: 3 });
     expect(memory.stats()).toMatchObject({ heldMb: 0, processes: 0 });
+  });
+
+  it("give their share back when the system won't start them", async () => {
+    const memory = new ChildMemory(1000);
+    // Node refuses this folder at once, as it does when there is no memory for a new process.
+    await expect(execNodeWithin(job(800), ["-e", ""], { cwd: "no\0folder" }, memory)).rejects.toThrow("null bytes");
+    expect(memory.stats()).toMatchObject({ heldMb: 0, processes: 0 });
+    expect((await execNodeWithin(job(800), ["-e", "console.log('drawn')"], {}, memory)).stdout.trim()).toBe("drawn");
   });
 
   it("end with the caller, waiting or running", async () => {
@@ -191,13 +283,16 @@ describe("processes that together would pass it", () => {
     await until(() => memory.stats().processes === 1);
     gone.abort();
     await ended;
+    await until(() => memory.stats().processes === 0);
     expect(memory.stats()).toMatchObject({ heldMb: 0, processes: 0, waiting: 0 });
   });
 
   const small: ModelState = starterModel("child-memory");
   /** Renderers that answer each picture after `ms`. */
-  const pool = (memory: ChildMemory, ms: number, limits: ConstructorParameters<typeof ViewRenderers>[0] = {}) => {
+  const pool = (memory: ChildMemory, ms: number, limits: ConstructorParameters<typeof ViewRenderers>[0] = {}, refusals: Error[] = []) => {
     const made = new ViewRenderers({ timeoutMs: 15_000, ...limits }, () => {
+      const refusal = refusals.shift();
+      if (refusal) throw refusal;
       const child = spawn(process.execPath, ["-e", `
         const image = { kind: "view", targetId: "a", label: "a", width: 1, height: 1, png: Buffer.from("png") };
         process.on("message", (m) => { if (m.draw) setTimeout(() => process.send({ image, index: 0 }, () => process.send({ done: true })), ${ms}); });
@@ -226,9 +321,21 @@ describe("processes that together would pass it", () => {
 
     const other = await memory.take(job(1100));
     expect(renderers.stats().idle).toBe(0);
-    await until(() => children.every((child) => child.signalCode === "SIGKILL"));
+    // It got its share only once the warm one had really ended.
+    expect(children.map((child) => child.signalCode)).toEqual(children.map(() => "SIGKILL"));
     other.release();
     expect(memory.stats()).toMatchObject({ heldMb: 0, processes: 0 });
+  });
+
+  it("give a picture's share back when the system won't start its process, and draw the next one", async () => {
+    const memory = new ChildMemory(VIEW_RENDER_LIMITS.pictureMb + 100);
+    const errors: (Error & { code?: string })[] = [Object.assign(new Error("spawn ENOMEM"), { code: "ENOMEM" }), new Error("no such thing")];
+    const renderers = pool(memory, 0, {}, errors);
+    await expect(renderers.image(small, {} as never, { categories: builtinCategoryRegistry() })).rejects.toThrow("The server is short of memory for this right now. Try again in a minute.");
+    expect(memory.stats()).toMatchObject({ heldMb: 0, processes: 0 });
+    await expect(renderers.image(small, {} as never, { categories: builtinCategoryRegistry() })).rejects.toThrow("no such thing");
+    expect(memory.stats()).toMatchObject({ heldMb: 0, processes: 0 });
+    await expect(renderers.render(small, picture)).resolves.toHaveLength(1);
   });
 
   it("refuse a picture that found no room in its time, in words", async () => {
@@ -241,6 +348,24 @@ describe("processes that together would pass it", () => {
     expect(children).toHaveLength(0);
     held.release();
     expect(memory.stats()).toMatchObject({ processes: 0, waiting: 0 });
+  });
+
+  it("read the free memory for a branch's checks after they waited, not before", async () => {
+    const memory = new ChildMemory(4000);
+    const held = await memory.take(job(3900));
+    let free = 9000;
+    let started = 0;
+    const checks = new ViewRenderers({ checkTimeoutMs: 15_000 }, () => { started += 1; throw new Error("started"); }, () => free, memory);
+    pools.push(checks);
+    const run = checks.proposalChecks(small, { changedIds: ["level-1"] });
+    const refused = expect(run).rejects.toThrow(ShortOfMemoryError);
+    await until(() => memory.stats().waiting === 1);
+    free = 100;
+    held.release();
+    await refused;
+    expect(started).toBe(0);
+    expect(memory.stats()).toMatchObject({ heldMb: 0, processes: 0, waiting: 0 });
+    expect(logged.map(([said]) => said)).toEqual(["[mutinybim] short of memory: a branch's checks weren't started"]);
   });
 
   it("log which way a branch's checks ran short of memory", async () => {
@@ -256,7 +381,8 @@ describe("processes that together would pass it", () => {
     };
     await run("", () => 100);
     let asked = 0;
-    await run("", () => (asked++ ? 100 : 9000));
+    // Enough when they ask and when they start, and then no more.
+    await run("", () => (asked++ < 2 ? 9000 : 100));
     await run('process.kill(process.pid, "SIGKILL")', () => null);
     expect(logged.map(([line]) => line)).toEqual([
       "[mutinybim] short of memory: a branch's checks weren't started",

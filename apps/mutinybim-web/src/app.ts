@@ -240,7 +240,7 @@ function scriptsFor(config: WebConfig): { readonly scripts: HostedScripts; reado
     const runner = new LocalScriptRunner({ repoRoot: path.resolve(APP_DIR, "../..") });
     return { scripts: localScripts(runner), dispose: () => runner.dispose() };
   }
-  const box = () => new ScriptSandbox({ runnerDir: chosen.runnerDir ?? DEFAULT_RUNNER_DIR, workDir: path.join(os.tmpdir(), "mutinybim-script-requests"), holdMemory: async () => { const share = await childMemory.take(CHILD_SHARES.script); return () => share.release(); }, ...(chosen.maxRunning ? { maxRunning: chosen.maxRunning } : {}) });
+  const box = () => new ScriptSandbox({ runnerDir: chosen.runnerDir ?? DEFAULT_RUNNER_DIR, workDir: path.join(os.tmpdir(), "mutinybim-script-requests"), holdMemory: () => childMemory.take(CHILD_SHARES.script), ...(chosen.maxRunning ? { maxRunning: chosen.maxRunning } : {}) });
   return { scripts: scriptMachineFor(config, box) ?? sealedScripts(box()) };
 }
 

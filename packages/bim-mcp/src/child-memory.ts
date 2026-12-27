@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { execFile, type ExecFileOptions } from "node:child_process";
+import { execFile, type ChildProcess, type ExecFileOptions } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { totalmem } from "node:os";
 import { promisify } from "node:util";
@@ -14,8 +14,8 @@ import { ShortOfMemoryError } from "./render/words";
  * the server.
  *
  * Work takes a share before its process starts and gives it back when the
- * process ends. A share covers what that kind of work usually takes and grows
- * with its process. Work that doesn't fit waits: someone's request goes ahead
+ * process has ended, not when it is told to. A share covers what that kind of
+ * work usually takes and grows with its process. Work that doesn't fit waits: someone's request goes ahead
  * of background work, each in the order it came. A process that is only kept
  * warm gives its share up as soon as anyone needs it.
  */
@@ -32,14 +32,15 @@ export const CHILD_MEMORY = {
   yieldMs: 5_000,
 } as const;
 
-/** What each kind of work asks for: at its start, and at most. The process's own limits hold it to the most. */
+/** What each kind of work asks for at its start, and the most it is expected to grow to. */
 export const CHILD_SHARES = {
   linkedPlan: { startMb: 768, mostMb: 1792, waitMs: 30_000 },
   /** All of a run's links get 30 s together, so one gives up on memory well before that and says the server is busy. */
   linkedSurfaces: { startMb: 512, mostMb: 1280, waitMs: 15_000 },
-  ifcConversion: { startMb: 1024, mostMb: 2304, waitMs: 60_000 },
+  /** Minutes of someone's upload, so everything else is stopped before it. Only its heap has a limit: it can pass the most. */
+  ifcConversion: { startMb: 1024, mostMb: 2304, waitMs: 60_000, givesWay: "last" },
   /** The box holds a script to 1,024 MB; the rest is the process that watches it. */
-  script: { startMb: 1280, mostMb: 1280, waitMs: 30_000, steady: true },
+  script: { startMb: 1280, mostMb: 1280, waitMs: 30_000, givesWay: "late" },
 } as const satisfies Record<string, MemoryAsk>;
 
 /** Memory a process holds now, MB; null where the system doesn't say. */
@@ -77,26 +78,26 @@ export interface MemoryAsk {
   /** How long it may wait for its share. Absent: as long as it takes. */
   readonly waitMs?: number | undefined;
   readonly signal?: AbortSignal | undefined;
-  /** Runs to its end once started: it is short, and nothing in it hears `stop`. */
-  readonly steady?: boolean | undefined;
+  /** When it is stopped for others that grew: after the other requests, or only once nothing else is left. Absent: with the other requests. */
+  readonly givesWay?: "late" | "last" | undefined;
 }
 
 export class MemoryShare {
   heldMb = 0;
   mostMb = 0;
   background = false;
-  steady = false;
-  /** Ends a process that is only kept warm. Set while it is idle. */
+  givesWay: MemoryAsk["givesWay"];
+  /** Ends a process that is only kept warm. Set while it is idle. `release` follows once it has ended. */
   onNeeded: (() => void) | null = null;
   private readonly stopping = new AbortController();
 
   constructor(private readonly budget: ChildMemory) {}
 
-  /** Aborts when others need this memory more: end the process at once. */
+  /** Aborts when others need this memory more: end the process at once, and `release` once it has ended. */
   get stop(): AbortSignal { return this.stopping.signal; }
 
-  /** For the budget: this share counts as given back from here. */
-  end(): void { this.stopping.abort(); }
+  /** For the budget: its process is being ended. Its memory counts until `release`. */
+  end(): void { this.stopping.abort(new ShortOfMemoryError(SHORT_FOR_NOW)); }
 
   release(): void { this.budget.release(this); }
 
@@ -104,7 +105,7 @@ export class MemoryShare {
   idle(residentNowMb: number, end: () => void): void {
     this.onNeeded = end;
     this.background = false;
-    this.heldMb = Math.min(this.mostMb, Math.ceil(residentNowMb));
+    this.heldMb = Math.ceil(residentNowMb);
     this.budget.changed();
   }
 
@@ -114,8 +115,9 @@ export class MemoryShare {
     return () => clearInterval(timer);
   }
 
+  /** Counts all it holds. The next step up is counted with it, but not past the most. */
   grown(nowMb: number): void {
-    if (nowMb > this.heldMb && this.heldMb < this.mostMb) this.budget.grow(this, Math.min(this.mostMb, Math.ceil(nowMb / GROW_MB) * GROW_MB));
+    if (nowMb > this.heldMb) this.budget.grow(this, Math.ceil(Math.max(nowMb, Math.min(this.mostMb, Math.ceil(nowMb / GROW_MB) * GROW_MB))));
   }
 }
 
@@ -138,11 +140,18 @@ export class ChildMemory {
 
   get limitMb(): number { return this.limit ??= childMemoryLimitMb(); }
 
-  /** What the processes hold or may take, those being stopped left out. */
+  /** What the processes hold or may take. One that was told to stop counts until it has ended. */
   get heldMb(): number {
     let held = 0;
-    for (const share of this.shares) if (!share.stop.aborted) held += share.heldMb;
+    for (const share of this.shares) held += share.heldMb;
     return held;
+  }
+
+  /** The same without those being stopped: what is left once they have ended. Whether to stop yet another goes by this. */
+  private get stayingMb(): number {
+    let staying = 0;
+    for (const share of this.shares) if (!share.stop.aborted) staying += share.heldMb;
+    return staying;
   }
 
   stats(): { readonly limitMb: number; readonly heldMb: number; readonly processes: number; readonly waiting: number } {
@@ -187,8 +196,9 @@ export class ChildMemory {
   changed(): void {
     for (let next = this.next(); next; next = this.next()) {
       const { ask, warm } = next;
-      const kept = warm && this.shares.has(warm) ? warm : null;
-      const others = this.heldMb - (kept?.heldMb ?? 0);
+      const kept = warm && this.shares.has(warm) && !warm.stop.aborted ? warm : null;
+      const keptMb = kept?.heldMb ?? 0;
+      const others = this.heldMb - keptMb;
       // Alone, a job always gets its turn, however small the budget.
       if (others <= 0 || others + ask.startMb <= this.limitMb) {
         const share = kept ?? new MemoryShare(this);
@@ -197,9 +207,12 @@ export class ChildMemory {
         share.heldMb = ask.startMb;
         share.mostMb = ask.mostMb;
         share.background = ask.background === true;
-        share.steady = ask.steady === true;
+        share.givesWay = ask.givesWay;
         this.shares.add(share);
         next.start(share);
+      } else if (this.stayingMb - keptMb + ask.startMb <= this.limitMb) {
+        // It fits once those being stopped have ended, and each of them asks here again.
+        return;
       } else if (!this.endOneIdle(kept)) {
         if (!ask.background && [...this.shares].some((share) => share.background && !share.stop.aborted)) this.yieldSoon();
         return;
@@ -209,15 +222,15 @@ export class ChildMemory {
     this.yielding = undefined;
   }
 
-  /** A process passed its share. Others make room, those that lose least first: idle, then background, then the one started last. */
+  /** A process passed its share. Room is made by those that lose least: idle, then background, then the request started last, a script, and a long job last of all. */
   grow(share: MemoryShare, toMb: number): void {
     share.heldMb = toMb;
-    while (this.heldMb > this.limitMb && !share.stop.aborted) {
+    while (this.stayingMb > this.limitMb && !share.stop.aborted) {
       if (this.endOneIdle()) continue;
       const running = [...this.shares].filter((one) => !one.stop.aborted);
       // Nobody else to ask: the process's own limit holds it.
       if (running.length < 2) return;
-      const last = running.findLast((one) => one.background) ?? running.findLast((one) => !one.steady);
+      const last = running.findLast((one) => one.background) ?? running.findLast((one) => !one.givesWay) ?? running.findLast((one) => one.givesWay === "late") ?? running.at(-1);
       if (!last) return;
       this.stopOne(last, "a job was stopped, because together the processes grew past their budget");
     }
@@ -232,7 +245,7 @@ export class ChildMemory {
       if (!share.onNeeded || share === except) continue;
       const end = share.onNeeded;
       share.onNeeded = null;
-      this.shares.delete(share);
+      share.end();
       end();
       return true;
     }
@@ -245,7 +258,7 @@ export class ChildMemory {
       const next = this.next();
       if (!next || next.ask.background) return;
       for (const share of [...this.shares].reverse()) {
-        if (this.heldMb + next.ask.startMb <= this.limitMb) break;
+        if (this.stayingMb + next.ask.startMb <= this.limitMb) break;
         if (share.background && !share.stop.aborted) this.stopOne(share, "background work was stopped for someone's request");
       }
       this.changed();
@@ -270,18 +283,30 @@ export class ChildMemory {
 /** This server's one budget. */
 export const childMemory = new ChildMemory();
 
+/** Calls `then` once a process has really ended, or now when it already has or never started. A process that was sent a signal still holds its memory for a moment. */
+export function afterExit(child: ChildProcess, then: () => void): void {
+  if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) then();
+  else child.once("exit", then);
+}
+
+/** Node throws this at once, instead of a process, when the system has no memory for one. */
+export const isOutOfMemory = (err: unknown): boolean => err instanceof Error && "code" in err && err.code === "ENOMEM";
+
 /** Runs Node on a file within the budget. `ask.signal` ends the wait and the process. Rejects with `ShortOfMemoryError` when it can't start in time, or has to stop for others. */
 export async function execNodeWithin(ask: MemoryAsk, args: readonly string[], options: Omit<ExecFileOptions, "signal" | "encoding" | "killSignal">, budget = childMemory): Promise<{ readonly stdout: string; readonly stderr: string }> {
   const share = await budget.take(ask);
   let unwatch = () => {};
+  let child: ChildProcess | undefined;
   try {
     const running = promisify(execFile)(process.execPath, [...args], { ...options, encoding: "utf8", killSignal: "SIGKILL", signal: ask.signal ? AbortSignal.any([ask.signal, share.stop]) : share.stop });
-    unwatch = share.watch(running.child.pid);
+    child = running.child;
+    unwatch = share.watch(child.pid);
     return await running;
   } catch (err) {
-    throw share.stop.aborted && !ask.signal?.aborted ? new ShortOfMemoryError(SHORT_FOR_NOW) : err;
+    throw isOutOfMemory(err) || (share.stop.aborted && !ask.signal?.aborted) ? new ShortOfMemoryError(SHORT_FOR_NOW) : err;
   } finally {
     unwatch();
-    share.release();
+    if (child) afterExit(child, () => share.release());
+    else share.release();
   }
 }

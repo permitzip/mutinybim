@@ -7,7 +7,7 @@ import { modelStatePackSet } from "@permitzip/bim-kernel/packs";
 import { changedSheets, mergeProposalChecksSchema, type MergeProposalChecks, type ProposalCheckInput } from "@permitzip/bim-lint";
 import type { ScriptRenderRequest } from "@permitzip/bim-script";
 import type { RenderedSheetPdf, SheetDigest, SheetImageSource } from "@permitzip/bim-sheets";
-import { availableMb, childMemory, residentMb, SHORT_FOR_NOW, type ChildMemory, type MemoryShare } from "../child-memory";
+import { afterExit, availableMb, childMemory, isOutOfMemory, residentMb, SHORT_FOR_NOW, type ChildMemory, type MemoryShare } from "../child-memory";
 import type { ScriptRenderedImage } from "../host";
 import { PDF_STOPPED, printBackgrounds, type PdfPrintJob, type PdfPrinter, type PrintPdfsOptions } from "../scripts/print-pdf";
 import { renderBackgrounds, type RenderScriptRequestsOptions } from "../scripts/render-images";
@@ -228,6 +228,8 @@ interface Beside {
 interface Admitted extends Turn {
   readonly deadline: number;
   readonly late: string;
+  /** Asked once the job has its memory, just before its process starts. A throw refuses the job. */
+  readonly beforeStart?: () => void;
 }
 
 /** An answer about one part of a task. */
@@ -373,11 +375,14 @@ export class ViewRenderers implements SavedDrawings {
       const { memoryMb, spareMb, smallCheckIds, smallCheckSheets, smallCheckMb } = this.limits;
       const small = checks.changedIds.length <= smallCheckIds && changedSheets(model, checks.changedIds).length <= smallCheckSheets;
       const neededMb = (small ? smallCheckMb : memoryMb) + spareMb;
-      if (this.shortOf(neededMb, opts.available)) {
+      const refuseIfShort = () => {
+        if (!this.shortOf(neededMb, opts.available)) return;
         this.memory.say("a branch's checks weren't started", { neededMb });
         throw new ShortOfMemoryError(SHORT_OF_MEMORY);
-      }
-      const [answered] = await this.drawAll<unknown>(model, { checks }, 1, turn, (answer) => "checks" in answer ? answer.checks : undefined).catch((err: unknown) => {
+      };
+      refuseIfShort();
+      // Its share can take a while to come, and by then the machine may have less.
+      const [answered] = await this.drawAll<unknown>(model, { checks }, 1, { ...turn, beforeStart: refuseIfShort }, (answer) => "checks" in answer ? answer.checks : undefined).catch((err: unknown) => {
         throw err instanceof RenderJobError && err.message === SHORT_OF_MEMORY ? new ShortOfMemoryError(SHORT_OF_MEMORY) : err;
       });
       const read = mergeProposalChecksSchema.safeParse(answered);
@@ -619,7 +624,7 @@ export class ViewRenderers implements SavedDrawings {
   }
 
   /** A renderer with its share of the memory, warm or new. Null when it had to be given up: no room in time, or nobody waits any more. */
-  private async take({ printing, checks, background, deadline, signal }: Admitted): Promise<Renderer | null> {
+  private async take({ printing, checks, background, deadline, signal, beforeStart }: Admitted): Promise<Renderer | null> {
     const { pictureMb, printMb, smallCheckMb, memoryMb, heapMb } = this.limits;
     const warm = this.idle.pop();
     if (warm) {
@@ -637,13 +642,27 @@ export class ViewRenderers implements SavedDrawings {
       if (warm) this.end(warm);
       return null;
     }
-    // One that ended while it waited must not be handed the job.
-    if (warm?.share === share && warm.child.connected) return warm;
-    const child = this.start(heapMb);
-    const renderer: Renderer = { child, jobs: 1, share, stderr: viewStderr(child.stderr, heapMb) };
-    // One that ends while idle must not be handed the next job.
-    renderer.child.on("exit", () => this.forget(renderer)).on("error", () => this.forget(renderer));
-    return renderer;
+    let started: ChildProcess | undefined = warm?.share === share ? warm.child : undefined;
+    try {
+      beforeStart?.();
+      // One that ended while it waited must not be handed the job.
+      if (warm?.share === share) {
+        if (warm.child.connected) return warm;
+        warm.child.kill("SIGKILL");
+        await new Promise<void>((ended) => afterExit(warm.child, ended));
+      }
+      const child = started = this.start(heapMb);
+      const renderer: Renderer = { child, jobs: 1, share, stderr: viewStderr(child.stderr, heapMb) };
+      // One that ends while idle must not be handed the next job.
+      child.on("exit", () => this.forget(renderer)).on("error", () => this.forget(renderer));
+      return renderer;
+    } catch (err) {
+      started?.kill("SIGKILL");
+      if (started) afterExit(started, () => share.release());
+      else share.release();
+      if (isOutOfMemory(err)) return null;
+      throw err;
+    }
   }
 
   private keep(renderer: Renderer): void {
@@ -656,19 +675,20 @@ export class ViewRenderers implements SavedDrawings {
     share.idle(nowMb, () => this.end(renderer));
   }
 
+  /** An idle renderer that ended by itself, or can't be reached. */
   private forget(renderer: Renderer): void {
-    clearTimeout(renderer.idle);
-    const at = this.idle.indexOf(renderer);
-    if (at < 0) return;
-    this.idle.splice(at, 1);
-    renderer.share.release();
+    if (this.idle.includes(renderer)) this.end(renderer);
   }
 
+  /** Its memory counts until the process is gone. */
   private end(renderer: Renderer): void {
-    this.forget(renderer);
-    held(renderer.child, false);
-    renderer.child.kill("SIGKILL");
-    renderer.share.release();
+    const { child, share } = renderer;
+    clearTimeout(renderer.idle);
+    const at = this.idle.indexOf(renderer);
+    if (at >= 0) this.idle.splice(at, 1);
+    held(child, false);
+    child.kill("SIGKILL");
+    afterExit(child, () => share.release());
   }
 }
 
