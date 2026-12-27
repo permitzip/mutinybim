@@ -6,7 +6,7 @@
  * with a small statics solver kept in this file.
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type BimElement, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { activeClassRegistry, classSolidsOf, DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type BimElement, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { connectorOptions, connectorSettingValues, connectorSetOf, lateralSettingValues, lateralSystemOf, readRoofUpliftSettings, roofUpliftOf, roofUpliftValues, upliftChecksOf, upliftLoadPathOf, type ConnectorConnection, type RoofUpliftInput } from "@permitzip/bim-pack-structural";
 import { GRAVITY_TRANSFER_IDS as H, showcaseGravityTransfer } from "../src/seed/showcase-gravity-transfer";
 import { ROOF_UPLIFT_IDS as IDS, showcaseRoofUplift } from "../src/seed/showcase-roof-uplift";
@@ -65,6 +65,18 @@ beforeAll(() => { whole = buildWhole(); });
 const lb = (n: number) => n / LB;
 
 describe("two stories of shear walls with the roof's uplift", () => {
+  it("places all connectors without reading the NDS version and still pairs roof loads for design", () => {
+    const nds = whole.elements["det-nds"]!;
+    let read = false;
+    const elements = { ...whole.elements, "det-nds": { ...nds, get version() { read = true; return nds.version; } } };
+    const setEl = whole.elements[IDS.set]!;
+    const solids = classSolidsOf(setEl, { elements, floorMm: 0 }, activeClassRegistry());
+    expect(read).toBe(false);
+    const { connections } = connectorSetOf(elements, setEl)!;
+    expect(solids).toHaveLength(connections.flatMap((c) => c.points).length);
+    const holdDowns = connections.find((c) => c.id === "HD")!;
+    expect(holdDowns.points.some((p) => p.demands.some((d) => d.source.includes("with roof uplift")))).toBe(true);
+  });
   /** The house as one free body, from the numbers typed into it alone: 2,400 lb at the roof plate, 20 ft up, and 2,600 lb at the deck, 12 ft up. */
   const MOMENT = 2400 * 240 + 2600 * 144; // lb-in = 950,400
   /** Every pull of the overturning on the foundations. */

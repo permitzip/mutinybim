@@ -224,7 +224,7 @@ export function connectorSetOf(elements: Elements, el: BimElement, units: UnitSy
 
 export const connectorSets = (elements: Elements): BimElement[] => elementsOfKind(elements, "component").filter(isConnectorSet).sort((a, b) => a.id.localeCompare(b.id));
 
-function sourceOf(elements: Elements, settings: ConnectorSettings, units: UnitSystem): Source {
+function sourceOf(elements: Elements, settings: ConnectorSettings, units: UnitSystem, purpose: "design" | "placement" = "design"): Source {
   const t = settings.scope.gravityTransfer ? elements[settings.scope.gravityTransfer] : undefined;
   const l = settings.scope.lateralSystem ? elements[settings.scope.lateralSystem] : undefined;
   const transfer = t ? gravityTransferOf(elements, t, units) : null;
@@ -233,7 +233,8 @@ function sourceOf(elements: Elements, settings: ConnectorSettings, units: UnitSy
   const std = structuralLoadingStandardOfRecord({ elements });
   const byKey = new Map<string, SpanNode | PostNode>();
   for (const n of transfer?.nodes ?? []) for (const k of n.kind === "span" ? n.keys ?? [] : [n.label]) byKey.set(`${n.setId}/${k}`, n);
-  const chords = r && l ? chordUpliftOf(elements, r, l.id, units) : null;
+  // Paired chord loads require the NDS design record but cannot move a connector.
+  const chords = purpose === "design" && r && l ? chordUpliftOf(elements, r, l.id, units) : null;
   return { elements, units, settings, transfer, lateral: l ? lateralSystemOf(elements, l, units) : null, uplift, together: chords ? new Map(chords.map((c) => [c.chord, c])) : null, up: new Map((uplift?.joints ?? []).map((j) => [j.id, j])), asce7: std.status === "recorded" && (std.edition === "2016" || std.edition === "2022") ? std.edition : null, byKey };
 }
 
@@ -283,10 +284,10 @@ const stated = (c: Pick<ConnectorConnection, "id" | "demands">): ConnectorDemand
 /** Product dimensions and locations for the geometric readers. Leave connection,
  * member, and anchorage checks to the design reader. In particular the version
  * of a code determination is not an input to a clash solid. */
-export function connectorPlacements(elements: Elements, el: BimElement): { product: ConnectorProduct; points: PlacedPoint[] }[] {
+export function connectorPlacements(elements: Elements, el: BimElement): { product: ConnectorProduct; points: Pick<PlacedPoint, "id" | "kind" | "at" | "z" | "dir">[] }[] {
   if (!isConnectorSet(el)) return [];
   const { settings } = readConnectorSettings(el);
-  const src = sourceOf(elements, settings, "imperial");
+  const src = sourceOf(elements, settings, "imperial", "placement");
   return settings.connections.flatMap((c) => {
     const product = c.product ? settings.library[c.product] : undefined;
     return product ? [{ product, points: pointsOf(src, c).points }] : [];
