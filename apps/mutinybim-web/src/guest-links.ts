@@ -134,14 +134,15 @@ export class GuestLinks {
     const startViewId = asked.data.startViewId ?? null;
     let link = this.links.get(model);
     // A link and the guests already on it belong to one view. With no 3D view open, the owner asks for that link again.
-    while (link && startViewId !== null) {
-      const asIs = link;
-      // Which view it is may only be known once the building is made. One that can't be made has ended.
-      await asIs.ready.catch(() => undefined);
-      link = this.links.get(model);
-      if (link !== asIs) continue;
-      if (link.startViewId === startViewId) break;
-      return { status: 409, error: "The current guest link opens a different view. End it before sharing this view." };
+    if (link && startViewId !== null) {
+      // The saved arrival is known only after the first copy completes. Never
+      // follow a pending request into a replacement link, even for the same view.
+      try { await link.ready; }
+      catch { return gone; }
+      if (this.links.get(model) !== link) return gone;
+      if (link.startViewId !== startViewId) {
+        return { status: 409, error: "The current guest link opens a different view. End it before sharing this view." };
+      }
     }
     if (!link) {
       if (this.links.size >= MAX_LINKS) return { status: 503, error: "Too many guest links are open on this server. Try again later." };

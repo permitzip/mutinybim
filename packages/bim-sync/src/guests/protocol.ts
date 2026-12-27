@@ -136,7 +136,7 @@ export type GuestOut = keyof typeof GUEST_OUT;
 
 /** What the host that lets guests in gives the hub, and hears back from it. */
 export interface GuestLink {
-  /** The view they start in. Null, or one the model doesn't have: the view it keeps for guests. */
+  /** Null requests the saved arrival or default model. An unavailable explicit view fails closed. */
   readonly startViewId: string | null;
   /** The meeting's host took this one out. Nothing is left of them here but their connection. */
   removed(connectionId: string): void;
