@@ -87,6 +87,34 @@ describe("site safety zones", () => {
     expect(features.find((f) => f.id === "level-boundary:L1")).toMatchObject({ name: "Level 1 boundary", polygons: [square(0, 0, 20_000), square(20_000, 0, 5_000)], sourceIds: ["slab-1", "slab-1b"], bottomMm: 0, topMm: 4000 });
   });
 
+  it("omits a stale open room both as a direct mark and as a zone member", () => {
+    const m = marked([mark(["sp-elec"], "hazard")]);
+    const room = m.elements["sp-elec"];
+    if (room?.kind !== "space" || !room.levelId) throw new Error("Missing room");
+    const seed = { x: 1500, y: 1500 };
+    const stale = { ...room, bounds: { kind: "bounded" as const, levelId: room.levelId, seed, outline: square(1000, 1000, 3000), boundary: [], open: { near: seed } } };
+    const read = readSiteZones({ elements: { ...m.elements, [room.id]: stale } });
+    expect(read.skipped.filter(v => v.includes("open boundary"))).toHaveLength(2);
+    expect(read.features.filter(f => f.id === room.id || (f.id.startsWith("z-rooms") && f.levelId === "L1"))).toEqual([]);
+    expect(read.features.some(f => f.id.startsWith("z-rooms") && f.levelId === "L2")).toBe(true);
+  });
+
+  it("closes the last story at a roof datum only, not its ceiling", () => {
+    const ceiling: Command = { type: "create_level", levelId: "L2C", name: "Ceiling", elevationMm: 6700, buildingStory: false };
+    const roof: Command = { type: "create_level", levelId: "Roof", name: "Roof", elevationMm: 8000, buildingStory: false };
+    const tops = (...commands: Command[]) => readSiteZones(marked(commands)).features.filter(f => f.levelId === "L2").map(f => f.topMm);
+    expect(tops(ceiling)).toEqual([null, null]);
+    expect(tops(ceiling, roof)).toEqual([8000, 8000]);
+  });
+
+  it("preserves future zone kinds and additive fields on read", () => {
+    const feature = {
+      type: "Feature", id: "f", metadata: { updated: true }, geometry: { type: "Point", coordinates: [4, 8] },
+      properties: { name: "Entry", kind: "future", level: "L1", bottom: 1, top: null, source_ids: ["f"], confidence: 1 },
+    };
+    expect(readSiteZonesGeoJson(JSON.stringify({ type: "FeatureCollection", features: [feature] })).features).toEqual([feature]);
+  });
+
   it("filters by kind and level in the features and in what it skips alike", () => {
     const m = marked([mark(["slab-2"], "hazard")]);
     expect(readSiteZones(m).skipped).toEqual([expect.stringContaining("slab-2")]);

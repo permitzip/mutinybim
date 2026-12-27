@@ -15,13 +15,13 @@ export type SiteZoneGeometry =
   | { readonly type: "Polygon"; readonly coordinates: readonly (readonly Position[])[] }
   | { readonly type: "MultiPolygon"; readonly coordinates: readonly (readonly (readonly Position[])[])[] };
 
-export interface SiteZoneFileFeature {
+export interface SiteZoneFileFeature<ZoneKind extends string = SiteZoneKind> {
   readonly type: "Feature";
   readonly id: string;
   readonly geometry: SiteZoneGeometry;
   readonly properties: {
     readonly name: string;
-    readonly kind: SiteZoneKind;
+    readonly kind: ZoneKind;
     readonly level: string;
     /** Elevations in the CRS unit, in the saved vertical datum. */
     readonly bottom: number;
@@ -122,7 +122,7 @@ interface ZoneFile {
   readonly type: "FeatureCollection";
   readonly crs?: { readonly properties: { readonly name: string } };
   readonly mutinybim?: { readonly model_revision: number };
-  readonly features: readonly SiteZoneFileFeature[];
+  readonly features: readonly SiteZoneFileFeature<string>[];
 }
 const zoneFileSchema: z.ZodType<ZoneFile> = z.looseObject({
   type: z.literal("FeatureCollection"),
@@ -138,14 +138,14 @@ const zoneFileSchema: z.ZodType<ZoneFile> = z.looseObject({
       z.looseObject({ type: z.literal("MultiPolygon"), coordinates: z.array(z.array(z.array(positionSchema))) }),
     ]),
     properties: z.looseObject({
-      name: z.string(), kind: z.enum(SITE_ZONE_KINDS), level: z.string(), bottom: z.number(), top: z.number().nullable(),
+      name: z.string(), kind: z.string().min(1), level: z.string(), bottom: z.number(), top: z.number().nullable(),
       from: z.string().optional(), to: z.string().optional(), source_ids: z.array(z.string()),
     }),
   })),
 });
 
 /** Read a zone file `writeSiteZonesGeoJson` wrote back into its features. */
-export function readSiteZonesGeoJson(text: string): { readonly crs: string | null; readonly revision: number | null; readonly features: readonly SiteZoneFileFeature[] } {
+export function readSiteZonesGeoJson(text: string): { readonly crs: string | null; readonly revision: number | null; readonly features: readonly SiteZoneFileFeature<string>[] } {
   const raw: unknown = JSON.parse(text);
   const parsed = zoneFileSchema.safeParse(raw);
   if (!parsed.success) throw new ExportTargetError(`Not a site zone file: ${parsed.error.issues.map((i) => `${i.path.join(".") || "file"}: ${i.message}`).join("; ")}.`);

@@ -5,7 +5,7 @@ import { isoDateOf } from "../project-parameters";
 import { signedArea } from "../propose/perimeter";
 import { pointInside } from "../spaces/boundaries/face-walk";
 import { levelOf } from "../fields/providers/level-room";
-import { nextStoryLevel } from "../routing/levels-across";
+import { isBuildingStoryLevel, isRoofDatumLevel, nextStoryLevel } from "../routing/levels-across";
 import { selfIntersects, spaceLabel, spaceOutlines } from "../spaces/space-geometry";
 import type { Space, Zone } from "../spaces/types";
 import { zoneBoundsOf } from "../spaces/zone-bounds";
@@ -181,11 +181,17 @@ export function readSiteZones(model: Pick<ModelState, "elements">, sel: SiteZone
   const elements = model.elements;
   const kinds = new Set<string>(sel.kinds ?? SITE_ZONE_KINDS);
   const levelIds = sel.levelIds ? new Set(sel.levelIds) : null;
-  const levels = elementsOfKind(elements, "level") as Level[];
+  // The routing lookup's fallback can be any datum. Only a roof may close
+  // the top occupied floor here, never an intermediate ceiling or reference.
+  const levels = elementsOfKind(elements, "level").filter(level => isBuildingStoryLevel(level) || isRoofDatumLevel(level));
+  const tops = new Map<string, number | null>();
   const skipped: string[] = [];
   const features: SiteZoneFeature[] = [];
   const boundaries = new Map<string, { level: Level; polygons: Vec2[][]; sourceIds: string[]; windows: SiteZoneWindow[] }>();
-  const topOf = (level: Level) => nextStoryLevel(levels, level.elevationMm, 1)?.elevationMm ?? null;
+  const topOf = (level: Level) => {
+    if (!tops.has(level.id)) tops.set(level.id, nextStoryLevel(levels, level.elevationMm, 1)?.elevationMm ?? null);
+    return tops.get(level.id) ?? null;
+  };
   const onLevel = (level: Level | null) => level !== null && (!levelIds || levelIds.has(level.id));
 
   const candidates: BimElement[] = [];
@@ -217,6 +223,17 @@ export function readSiteZones(model: Pick<ModelState, "elements">, sel: SiteZone
       if (part) part.polygons.push(ring);
       else parts.push({ level, polygons: [ring] });
     };
+    const addSpace = (space: Space, what: string) => {
+      if (space.bounds.kind === "bounded" && space.bounds.open) {
+        problems.push(`${what} has an open boundary. Its last closed outline is stale`);
+        return;
+      }
+      const level = space.levelId ? elements[space.levelId] : undefined;
+      const outlines = spaceOutlines(elements, space);
+      if (level?.kind !== "level") problems.push(`${what} is on no level`);
+      else if (!outlines.length) problems.push(`${what} isn't drawn yet`);
+      else for (const outline of outlines) addPart(level, outline, what);
+    };
     let bottomOffset = 0;
     let topOffset: number | undefined;
     if (el.kind === "slab") {
@@ -224,12 +241,7 @@ export function readSiteZones(model: Pick<ModelState, "elements">, sel: SiteZone
       if (!level) problems.push("it is on no level");
       else addPart(level, (el as { outline: readonly Vec2[] }).outline, "its outline");
     } else if (el.kind === "space") {
-      const space = el as Space;
-      const level = space.levelId ? elements[space.levelId] : undefined;
-      const outlines = spaceOutlines(elements, space);
-      if (level?.kind !== "level") problems.push("it is on no level");
-      else if (outlines.length === 0) problems.push("it isn't drawn yet");
-      else for (const o of outlines) addPart(level, o, "its outline");
+      addSpace(el, "it");
     } else {
       const zone = el as Zone;
       const b = zoneBoundsOf(zone);
@@ -244,11 +256,7 @@ export function readSiteZones(model: Pick<ModelState, "elements">, sel: SiteZone
         for (const id of b.spaceIds) {
           const s = elements[id];
           if (s?.kind !== "space") { problems.push(`its space ${id} is gone`); continue; }
-          const level = s.levelId ? elements[s.levelId] : undefined;
-          const outlines = spaceOutlines(elements, s);
-          if (level?.kind !== "level") { problems.push(`its space ${spaceLabel(s)} is on no level`); continue; }
-          if (outlines.length === 0) { problems.push(`its space ${spaceLabel(s)} isn't drawn yet`); continue; }
-          for (const o of outlines) addPart(level, o, `its space ${spaceLabel(s)}`);
+          addSpace(s, `its space ${spaceLabel(s)}`);
         }
       } else if (b.kind === "derived") {
         problems.push("it is a code zone that follows its equipment; this version doesn't export its outline");
