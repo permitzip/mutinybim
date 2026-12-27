@@ -1009,9 +1009,9 @@ interface FeatureLineExchangeReadRow {
 const FEATURE_LINE_EXCHANGE_OPTIONS = knownOptionKeys<CivilFeatureLineExchangeSpec>({ featureLineIds: true });
 const FEATURE_LINE_EXCHANGE_BLOCK_OPTIONS = knownOptionKeys<NonNullable<Parameters<typeof civil.placeFeatureLineExchange>[3]>>({ featureLineIds: true, id: true, title: true, textSize: true });
 
-function featureLineIdsIn(ids: readonly string[] | undefined, fn: string): readonly string[] | undefined {
+function featureLineIdsIn(ids: unknown, fn: string): readonly string[] | undefined {
   if (ids === undefined) return undefined;
-  if (!Array.isArray(ids) || ids.some((id) => typeof id !== "string" || id.trim() === "")) throw new ScriptRunError(`${fn}: featureLineIds must be a list of feature line ids, or [] for none.`);
+  if (!Array.isArray(ids) || !ids.every((id: unknown): id is string => typeof id === "string" && id.trim() !== "")) throw new ScriptRunError(`${fn}: featureLineIds must be a list of feature line ids, or [] for none.`);
   return ids.map((id) => id.trim());
 }
 
