@@ -2,14 +2,15 @@ import { z } from "zod";
 import { lengthText, unitSystemOf } from "./display-units";
 import { round, roundVec, tiltedZ } from "./geometry";
 import { supportsPlacement } from "./materials/registry";
+import { partHosting } from "./library/part-hosting";
 import { carryHostedIndex } from "./qto/hosted";
 import { planGapsOf, planHostHoles } from "./hosting/voids";
 import { viewFloorMm } from "./levels";
 import { footprintOverHoles, footprintOverOpening, inSlabOpening, slabTop, type FootprintOverOpening } from "./placement/slab-top";
-import { clearanceBounds, localBounds, paramValue, partFootprint, partSweep, resolveDim, resolveGeometry, resolveSymbol, type PartTypeDefinition } from "./parts";
-import { placeClearance, resolveClearances, resolvePositionEnvelopes, type ClearanceFace, type PlacedClearance, type ResolvedEnvelope } from "./part-model/clearance";
+import { clearanceBounds, localBounds, paramValue, partFootprint, partSweep, resolveDim, resolveGeometry, resolveSymbol, type LocalBox, type PartTypeDefinition } from "./parts";
+import { mountClearance, placeClearance, resolveClearances, resolvePositionEnvelopes, staysOverhead, type ClearanceFace, type PlacedClearance, type ResolvedClearance, type ResolvedEnvelope } from "./part-model/clearance";
 import type { Dim } from "./part-dim";
-import { mountPoint } from "./part-mount";
+import { mountBox } from "./part-mount";
 import { pathLength, profileElevationAt } from "./placement/geometric-math";
 import { pointInOutline } from "./propose/perimeter";
 import { registerRevisionCarry } from "./revision-carry";
@@ -658,7 +659,7 @@ export function resolveMovedWallFacePart(
   }
   if (opts.wallFaceAllowed && prev.host === undefined) {
     const typeEl = model.elements[prev.typeId];
-    if (typeEl?.kind !== "part_type" || !isWallFaceMountable(typeEl.definition)) {
+    if (typeEl?.kind !== "part_type" || !canAcquireWallHost(typeEl.id, typeEl.definition)) {
       return { position: candidatePos, rotationDeg: prev.rotationDeg, host: prev.host, changed: false };
     }
     const snap = nearestWallFace(model, prev.levelId, candidatePos, search);
@@ -678,9 +679,26 @@ export function resolveMovedWallFacePart(
   return { position: candidatePos, rotationDeg: prev.rotationDeg, host: prev.host, changed: false };
 }
 
+/** Whether someone placing or dragging a part of this type should have it snap to a wall. A category's usual mounting doesn't settle it; the part's shape does. */
+export function snapsToWall(typeId: string, definition: PartTypeDefinition): boolean {
+  if (definition.hosting !== undefined) return isWallFaceMountable(definition);
+  const hosting = partHosting(typeId, definition);
+  return hosting && hosting.from !== "category" ? hosting.mode === "wall_face" : isWallFaceMountable(definition);
+}
+
+/** A move can acquire a host only if the saved copy already permits it. The library may rule out
+ * a misleading one-sided symbol, but never turn a typed move into a new snap. */
+function canAcquireWallHost(typeId: string, definition: PartTypeDefinition): boolean {
+  if (!isWallFaceMountable(definition)) return false;
+  if (definition.hosting !== undefined) return true;
+  const hosting = partHosting(typeId, definition);
+  return hosting?.from !== "library" || hosting.mode === "wall_face";
+}
+
 /**
  * Discipline-neutral check for whether a part type mounts flush onto a wall
- * finish face (local +Y pointing into the room):
+ * finish face (local +Y pointing into the room), by its saved copy alone. Placing and
+ * dragging ask `snapsToWall`, which also reads what the library says today:
  * 1. Explicit `definition.hosting` (`"wall_face"` vs `"ceiling"`/`"floor"`/`"free"`).
  * 2. Explicit `typeValues.mounting` hint (`wall`/`counter` vs `ceiling`/`floor`).
  * 3. Geometric self-description: plan symbol anchored on `y = 0` extending strictly
@@ -1047,6 +1065,8 @@ export function partFloorMm(model: ModelState, part: PartInstance): number {
  * on a 500 mm wide unit) away from an adjacent perpendicular wall, clamped to
  * the box's own depth/width so the footprint still covers the equipment's full
  * width (per working-space width rules). Skipped whenever the engineer set a manual `offset`.
+ * Under a mount a zone's height can lie along the span, all of its spare on one
+ * side of the housing, so each way is limited by the spare on its own side.
  */
 function autoShiftClearanceForWalls(
   model: ModelState,
@@ -1062,8 +1082,11 @@ function autoShiftClearanceForWalls(
   const depthIdx: 0 | 1 = alongX ? 1 : 0;
   const equipSpan = box.max[spanIdx] - box.min[spanIdx];
   const zoneSpan = z.max[spanIdx] - z.min[spanIdx];
-  const maxShift = (zoneSpan - equipSpan) / 2;
-  if (maxShift <= 1) return z;
+  const spare = zoneSpan - equipSpan;
+  const onSide = (gap: number) => (part.mount ? Math.min(Math.max(gap, 0), spare) : spare / 2);
+  const maxRight = onSide(box.min[spanIdx] - z.min[spanIdx]);
+  const maxLeft = onSide(z.max[spanIdx] - box.max[spanIdx]);
+  if (Math.max(maxRight, maxLeft) <= 1) return z;
 
   const hostWallId = part.host?.kind === "wall_face" ? part.host.elementId : null;
   const rad = (-part.rotationDeg * Math.PI) / 180;
@@ -1111,8 +1134,8 @@ function autoShiftClearanceForWalls(
   }
 
   let shift = 0;
-  if (pushRight > 0 && pushLeft === 0) shift = Math.min(maxShift, pushRight);
-  else if (pushLeft > 0 && pushRight === 0) shift = -Math.min(maxShift, pushLeft);
+  if (pushRight > 0 && pushLeft === 0) shift = Math.min(maxRight, pushRight);
+  else if (pushLeft > 0 && pushRight === 0) shift = -Math.min(maxLeft, pushLeft);
   if (Math.abs(shift) <= 0.5) return z;
 
   const nextMin: [number, number, number] = [z.min[0], z.min[1], z.min[2]];
@@ -1134,31 +1157,14 @@ function autoShiftClearanceForWalls(
  * sampling bound can't be shown gives its tested box, marked `uncertified`,
  * with a separate reach when proved.
  */
-function sweptEnvelopes(def: PartTypeDefinition, part: PartInstance, drawnBox: { readonly min: readonly [number, number, number]; readonly max: readonly [number, number, number] }): ResolvedEnvelope[] {
+function sweptEnvelopes(def: PartTypeDefinition, part: PartInstance, drawnBox: LocalBox): ResolvedEnvelope[] {
   const out: ResolvedEnvelope[] = [];
-  // A box in the part's frame as drawn, where the part's mount puts it (turned over, on its side): still in its own frame, before its plan turn.
-  const mounted = (min: readonly [number, number, number], max: readonly [number, number, number]): { min: [number, number, number]; max: [number, number, number] } => {
-    const lo: [number, number, number] = [Infinity, Infinity, Infinity];
-    const hi: [number, number, number] = [-Infinity, -Infinity, -Infinity];
-    for (const x of [min[0], max[0]]) {
-      for (const y of [min[1], max[1]]) {
-        for (const z of [min[2], max[2]]) {
-          const q = mountPoint(part.mount, [x, y, z]);
-          for (const a of [0, 1, 2] as const) {
-            lo[a] = Math.min(lo[a], q[a]);
-            hi[a] = Math.max(hi[a], q[a]);
-          }
-        }
-      }
-    }
-    return { min: lo, max: hi };
-  };
-  const box = mounted(drawnBox.min, drawnBox.max);
+  const box = mountBox(part.mount, drawnBox);
   for (const p of def.positions ?? []) {
     if (p.role !== "travel" || !p.sweep) continue;
     const result = partSweep(def, part.values, p.sweep);
     if ("refusedAt" in result) continue;
-    const swept = mounted(result.bounds.min, result.bounds.max);
+    const swept = mountBox(part.mount, result.bounds);
     const reach: Array<[ClearanceFace, number]> = [
       ["front", swept.max[0] - box.max[0]],
       ["back", box.min[0] - swept.min[0]],
@@ -1172,10 +1178,30 @@ function sweptEnvelopes(def: PartTypeDefinition, part: PartInstance, drawnBox: {
       id: `${p.id}.swept`, name: p.name, purpose: p.sweep.purpose ?? "keep_out", face, fromFloor: false, min: swept.min, max: swept.max,
       overridden: false, position: { id: p.id, name: p.name, role: p.role },
       ...(result.uncertified ? { uncertified: result.uncertified } : {}),
-      ...(result.reach ? { reach: mounted(result.reach.min, result.reach.max) } : {}),
+      ...(result.reach ? { reach: mountBox(part.mount, result.reach) } : {}),
     });
   }
   return out;
+}
+
+/**
+ * A placed part's own zones as local boxes where its mount puts them, before
+ * any wall shift: its clearances, and the envelopes drawn for its current and
+ * travel positions. `drawnBox` is the part's body as its type is drawn, without
+ * its supports (`clearanceBounds`). The zones and the clash check's reach index
+ * both start here, so the index can't miss a zone that turned with its part. A
+ * dedicated zone on top is measured from the part as it stands instead of
+ * turning (`staysOverhead`). Swept space is apart (`sweptEnvelopes`).
+ */
+export function mountedClearances(def: PartTypeDefinition, part: PartInstance, drawnBox: LocalBox): { readonly clearances: ResolvedClearance[]; readonly envelopes: ResolvedEnvelope[] } {
+  const dim = (d: Dim) => resolveDim(def, part.values, d);
+  const from = (box: LocalBox) => resolveClearances(def.clearances, part.clearances, box, dim);
+  const drawn = from(drawnBox);
+  const overhead = part.mount && drawn.some(staysOverhead) ? new Map(from(mountBox(part.mount, drawnBox)).filter(staysOverhead).map((z) => [z.id, z])) : null;
+  return {
+    clearances: drawn.map((z) => overhead?.get(z.id) ?? mountClearance(z, part.mount)),
+    envelopes: resolvePositionEnvelopes(def.positions, part.positionId, drawnBox, dim, (name) => paramValue(def, part.values, name)).map((z) => mountClearance(z, part.mount)),
+  };
 }
 
 /** A placed part's clearance zones in the world (type zones with its overrides, then the envelopes of its current and travel positions, drawn or swept), measured from the part's body without its supports (`clearanceBounds`). Obstacle lint can request only the swept envelopes. */
@@ -1187,14 +1213,15 @@ export function partClearances(model: ModelState, part: PartInstance, scope: "al
   if (!def.clearances?.length && !part.clearances && !def.positions?.length) return [];
   const solids = resolveGeometry(def, part.values);
   const box = clearanceBounds(solids);
+  const zones: ResolvedClearance[] = [];
+  if (scope === "all") {
+    const { clearances, envelopes } = mountedClearances(def, part, box);
+    // After the mount: a zone slides along the side it is on now.
+    const mounted = mountBox(part.mount, box);
+    zones.push(...clearances.map((z) => autoShiftClearanceForWalls(model, part, mounted, z)), ...envelopes);
+  }
   // A travel's sweep covers every solid, supports too, so its face is told against the whole part.
-  const whole = localBounds(solids);
-  const dim = (d: Dim) => resolveDim(def, part.values, d);
-  const zones = scope === "swept" ? sweptEnvelopes(def, part, whole) : [
-    ...resolveClearances(def.clearances, part.clearances, box, dim).map((z) => autoShiftClearanceForWalls(model, part, box, z)),
-    ...resolvePositionEnvelopes(def.positions, part.positionId, box, dim, (name) => paramValue(def, part.values, name)),
-    ...sweptEnvelopes(def, part, whole),
-  ];
+  zones.push(...sweptEnvelopes(def, part, localBounds(solids)));
   if (zones.length === 0) return [];
   const base = partBaseMm(model, part);
   const floor = scope === "swept" ? base : partFloorMm(model, part);

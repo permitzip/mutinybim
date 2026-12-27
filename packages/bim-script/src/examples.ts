@@ -136,6 +136,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "live-charts", title: "Charts that follow the model",
     builds: "Four rooms on two levels, a room schedule, a stacked bar chart of room area by level that reads the schedule (charts.create with charts.schedule), and a cooling load line with a capacity reference typed with charts.table, which prints TYPED VALUES. Places all three on G-101 and reads the drawn values back with charts.values.",
     topics: ["chart", "charts", "graph", "plot", "bar chart", "stacked bar", "line chart", "load profile", "reference line", "schedule chart", "typed table", "charts.create", "charts.schedule", "charts.table", "charts.values", "live chart"] },
+  { name: "psychrometric-chart", title: "Psychrometric charts",
+    builds: "An air handler's process (return, outdoor, mixed, off the coil, supply) placed from dry bulb and wet bulb, and a day of room and supply air placed from relative humidity and dew point, both with charts.create on the mechanical add-on's psychrometric axes with a 60% relative humidity limit that follows its curve. Places both on M-601 and reads the humidity ratios back with charts.values. The states are typed, so both print TYPED VALUES.",
+    topics: ["psychrometric chart", "psychrometrics", "air states", "humidity", "relative humidity", "wet bulb", "dew point", "humidity ratio", "coil process", "mixed air", "supply air", "comfort limit", "charts.create", "charts.spaces", "charts.table", "charts.values"] },
   { name: "air-terminal-design-airflow", title: "Air terminal design airflow",
     builds: "Saves a 6x6 ceiling exhaust grille drawn without an airflow parameter, connects three with mechanical.connectDiffusers, then uses mechanical.setTerminalAirflow to give each already connected grille 50 CFM and sizes the ERV exhaust run from their combined 150 CFM.",
     topics: ["air terminal", "grille", "exhaust grille", "diffuser", "design airflow", "cfm", "mechanical.airflow", "connectDiffusers", "setTerminalAirflow", "already connected", "bath exhaust", "ERV", "airflow parameter", "flow propagation", "sizeDucts", "mep.air_terminal"] },
@@ -292,6 +295,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "part-on-its-side", title: "A part on its side keeps its shape",
     builds: "Saves an L-shaped precast unit (an extrusion: a 600 mm foot and upstand, 150 mm thick, 2 m long), lays it on its side with mount: \"on_side\", and runs two 2 in. pipes along it: one in the L's open corner (inside its box, clear of it: no clash) and one through its foot (a hard clash). A part's extrusion on its side lies along its x, its outline the cross-section; 3D, sections, clash, mesh and IFC export keep that shape, not its box. An IFC prism lying level comes in the same way.",
     topics: ["on its side", "on_side", "mount", "lying", "lying prism", "laid flat", "extrusion", "cross-section", "part type", "equipment.place", "clash", "checks.clashes", "box", "bounding box", "IFC prism", "sleeper", "kerb", "timber"] },
+  { name: "turned-part-clearance", title: "A part's clearance zones turn with it",
+    builds: "Defines a 24 x 12 x 4 in. panel that needs 6 in. clear off its top face and places it as drawn, turned over (mount: \"turned_over\") and on its side (mount: \"on_side\"). A pipe in the space each panel keeps clear, above, below or beside it, is reported by checks.clashes types [\"clearance\"]; a pipe where the space would be had the panel not been turned is not. A type's zones name the faces as the part is drawn.",
+    topics: ["clearance", "mount", "turned_over", "on_side", "upside down", "on its side", "service access", "working space", "zone", "PartBuilder.clearance", "equipment.place", "checks.clashes", "clearance-intrusion"] },
   { name: "mediterranean-facade", title: "Mediterranean facade: cornice, sill course, barrel tile roof",
     builds: "Draws a 24 x 16 ft stucco pavilion with a clay barrel tile gable roof, a cornice round its eaves as one closed sweep (building.sweep, side: \"outside\"), a sill course along the south wall (building.sweepAlongWall) and a half-round ridge cap, with sections from building.trimProfile. Reports 82.67 ft of cornice, 24.67 ft of sill course and 27 ft of ridge cap.",
     topics: ["sweep", "profile sweep", "wall sweep", "cornice", "band course", "string course", "sill course", "moulding", "molding", "trim", "facade trim", "ridge cap", "barrel tile", "clay tile", "mission tile", "spanish tile", "terracotta roof", "mediterranean", "building.sweep", "building.sweepAlongWall", "building.trimProfile"] },
@@ -307,6 +313,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "railing-pieces", title: "A railing of many pieces keeps each piece's shape",
     builds: "Saves a stair railing that climbs 30 degrees over 3 m as one part type of six solids built with parts.pieceAlong (two posts, a 50 mm rail on the slope, three balusters), places it, and runs two 2 in. pipes across it: one under the rail between a post and a baluster (inside the railing's box, clear of every piece: no clash) and one through the rail (a hard clash). A solid pushed along its own direction is an oriented_extrusion; 3D, sections, clash, mesh and IFC export read each piece where it is. An IFC railing drawn as separate solids comes in the same way, or stays linked saying which piece isn't exact.",
     topics: ["railing", "stair railing", "handrail", "guardrail", "balustrade", "baluster", "post", "rail", "sloped rail", "raked", "pieces", "several solids", "many solids", "oriented_extrusion", "parts.pieceAlong", "pushed along", "part type", "equipment.place", "clash", "checks.clashes", "bounding box", "IfcRailing", "IFC railing"] },
+  { name: "plan-read-rooms", title: "Walls and rooms from a linked vector PDF plan",
+    builds: "Links a synthetic four-room vector PDF plan, reads it with documents.readPlan inside a window checked on three grid points, places only paired and gap_closed walls, traces a room at each label with building.spaceInWalls, and reports each wall, room and note with its confidence reason, source segment ids and whether it was placed. The one-line wall and the hatch stay in the report; the open room is refused, not forced.",
+    topics: ["vector PDF", "PDF plan", "readPlan", "read walls from PDF", "rooms from labels", "confidence", "paired", "single_face", "gap_closed", "layer_only", "hatch", "source segments", "grid controls", "underlay", "linked drawing", "spaceInWalls", "takeoff from drawing", "redraw walls"] },
   {
     name: "view-annotations",
     title: "View annotations",
@@ -419,6 +428,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "yard-race", title: "Race forklifts and dumpers round a yard in the Showcase", fixture: "showcase", builds: "On Showcase sheet G-452, a forklift with its forks up drives at a low beam and a dumper at a barrier. Reports what each one meets and how far it had moved, then plays the three-lap race through on foot. Changes nothing.", topics: ["forklift", "dumper", "site dumper", "race", "racing", "laps", "gates", "game", "multiplayer", "clearance", "headroom", "low beam", "will it fit under", "checks.move", "games.simulate", "G-452"] },
   { name: "forklift-and-pallets", title: "Forklift that carries loads, with pallets, on any level", builds: "A forklift whose forks lift and carry loads while people walk, and up to nine pallets of cartons for it, on the level you name and facing the way you say. Drive in under a pallet, hold R to lift it, take it anywhere and stack it. Says so if there is no floor there.", topics: ["forklift", "forks", "pallet", "load", "carry", "lift", "pick up", "stack", "drive", "vehicle", "walk", "play", "game", "warehouse", "store room", "cartons", "interactive parts", "place on a level"] },
   { name: "carry-a-load", title: "Lift a crate and check a forklift at a gate with empty and loaded forks", fixture: "showcase", builds: "On Showcase sheet G-456, the same forklift backs out through the same gate twice: with its forks empty, and with the long crate on them as one more piece of the vehicle. Reports what each one meets and how far the truck had gone. Changes nothing.", topics: ["forklift", "load", "pallet", "crate", "carry", "wide load", "gate", "low beam", "clearance", "will it fit", "vehicle", "checks.move", "PartBuilder.load", "G-456", "lift a crate", "crate on forks", "empty truck", "load a truck", "carry a load"] },
+  { name: "room-to-open", title: "Can anyone open the panels behind the screen", builds: "Two of the same rooftop unit behind one screen, each with an access panel on hinges and a filter rack that slides out. Tries both where they stand and reports the room each needs, the room there is and what is in the way. One unit opens and the other can't.", topics: ["rooftop unit", "service", "serviceable", "access panel", "filter", "screen", "clearance", "hinge", "slide", "in the way", "how much room", "checks.uses"] },
   { name: "forklift-turn", title: "Check a forklift's tail swing in a tight turn", builds: "A forklift that steers with its rear wheels turns left beside a pallet rack. From one line its counterweight swings into the rack; from 400 mm farther away it doesn't. Reports which piece meets what, the distance proven clear and the distance by which they surely touch.", topics: ["forklift", "steering", "rear steer", "turning", "tail swing", "swept path", "turning radius", "aisle width", "rack", "vehicle", "truck", "clearance", "checks.move"] },
   { name: "avatars", title: "Avatars to wear while walking", builds: "A site worker in a hi-vis vest and hard hat, a robot with a jet pack and a dragon that flaps its wings, each a part with bodies, joints and an avatar that says how it stands, walks, crouches and flies. Press W in 3D and choose one under Avatar.", topics: ["avatar", "character", "person", "robot", "dragon", "animal", "costume", "wear", "walk together", "multiplayer", "game", "gait", "animation", "joints", "loft", "sculpt", "plain colour"] },
   { name: "skins", title: "Hoses that bend and a fox to wear", builds: "A lifting arm whose two hydraulic hoses bend at its pivot when you use it, and a fox to wear while walking. Both are drawn with surfaces that follow several bodies of a part at once.", topics: ["skin", "hose", "flexible", "bend", "smooth surface", "animal", "avatar", "character", "npc", "joints", "interactive parts", "game"] },
@@ -1031,6 +1041,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["office", "walls", "rooms", "doors", "windows", "levels", "sheets", "floor plan", "architecture"],
   },
   {
+    name: "design-options-side-by-side",
+    title: "Design options side by side",
+    builds: "One office unit as it stands (double glazing) against triple glazing and a window type the price book has no rate for: energy, quantity changes and first cost from one model revision, \"not compared\" with a reason where a metric can't run, and the same comparison on a sheet as a live block.",
+    topics: ["design options", "compare options", "energy vs cost", "first cost", "triple glazing", "scenario overlay", "not compared", "live sheet"],
+  },
+  {
     name: "design-option-brief",
     title: "Review a typed native plan brief",
     builds: "Measures the selected native spaces and retained slab outline on Showcase G-905. Reports required and preferred area outcomes without editing the model.",
@@ -1371,6 +1387,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["landscape", "planting", "palm", "royal palm", "sabal palm", "foxtail palm", "date palm", "hedge", "shrub", "ornamental grass", "groundcover", "pool deck", "amenity deck", "chaise lounge", "umbrella", "cabana", "fire pit", "scale figure", "people", "uplight", "string lights", "pool light", "emissive", "dusk", "civil.plant", "civil.amenity", "civil.siteLight"],
   },
   {
+    name: "planting-layout",
+    title: "Fill a planting bed at a set spacing",
+    builds: "An L-shaped groundcover bed with a hole and a palm, a preview of ornamental grass at 3 ft triangular spacing with an 18 in. edge setback and a path kept clear, then the plants themselves with their plant schedule values, and a second run that places nothing.",
+    topics: ["landscape", "planting", "planting layout", "plant spacing", "planting bed", "triangular spacing", "square spacing", "exclusion", "plant schedule", "preview", "civil.plantingLayout", "civil.plant"],
+  },
+  {
     name: "water-features",
     title: "Pool, fountain and pond with water materials",
     builds: "A pool (a recessed tiled floor under a slab of civil.water_pool at its water line), a raised fountain basin (civil.water_fountain) and a pond (civil.water_pond over a gravel bottom, banked by a lawn), a plan deep enough to show the pool floor and the water symbol, and a realistic view that sees through the pool to its tile.",
@@ -1397,6 +1419,20 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["civil.sweptPath", "vehicle swept path", "curb", "building.sweep", "site wall", "raised walk", "C-111"],
   },
   {
+    name: "site-yield-study",
+    title: "Site yield study on Parcel B-1 (C-118)",
+    fixture: "showcase",
+    builds: "Works the most floor area, units and stalls Parcel B-1's zoning envelope allows from stated controls, names the binding control, and shows a missing input stopping the study. Reads only.",
+    topics: ["civil.yieldStudy", "site yield", "yield study", "zoning envelope", "far", "lot coverage", "height cap", "units", "parking", "C-118"],
+  },
+  {
+    name: "site-yield-sheet",
+    title: "Live site yield block on a sheet (C-118)",
+    fixture: "showcase",
+    builds: "Places Parcel B-1's yield study on a new sheet as a live calculation block that works the read again each time the sheet draws or prints, then raises the parcel's stored FAR and reads the new figures the block prints.",
+    topics: ["civil.placeYieldStudy", "civil.yieldStudy", "site yield", "live yield sheet", "calculation block", "sheet", "C-118"],
+  },
+  {
     name: "zoning-limit-sources",
     title: "See which zoning limits are set and which are built-in",
     builds: "Draws a lot and a shop, then runs the site statistics twice: first with no limits set, when built-in values stand in and a warning names them, then with two on the parcel and one given for that run.",
@@ -1419,6 +1455,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Spot elevations that build a TIN",
     builds: "Places a top of curb, a finished-grade and a meet-existing spot elevation, builds a proposed TIN from the three, reads its elevation at their centroid, and prints their project elevations on a civil plan (C-111).",
     topics: ["civil", "spot elevation", "grading", "tin", "top of curb", "survey", "site plan"],
+  },
+  {
+    name: "civil-bucket-cut",
+    title: "Bucket cuts in a pad, with truck loads",
+    builds: "Builds a proposed pad, cuts four bucket bites out of it, totals the in-place and loose volume and the truck loads, and prints the pad's contours on a civil plan (C-112).",
+    topics: ["civil", "excavation", "bucket", "earthwork", "haul", "truck loads", "grading", "tin"],
   },
   {
     name: "concrete-foundation-design",
@@ -1493,6 +1535,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural", "cold-formed steel", "light gauge", "steel stud", "track", "CFS", "AISI S100", "AISI S240", "framing", "header", "bridging", "punchout", "cut list", "joist", "screw"],
   },
   {
+    name: "reinforced-masonry-walls",
+    title: "Reinforced masonry walls on footings",
+    builds: "A small masonry garage on strip footings: concrete block in running bond with interlocked corners, grouted lintels and one precast, bond beams carried round the corners by bent bars, grouted cells, bars and dowels, a low wall with a wood-framed wall bolted on top, and a wall with a movement joint, joint reinforcement, brick veneer and a short wall tied to it. Reads units, mortar, grout and bar quantities, checks the walls, the strips beside openings, a shear wall segment, the lintels, the bolts, the dowels in their footing and the junction to TMS 402-16, by strength and by allowable stress, from stated SAMPLE loads, and records an acceptance with the reason it was given while something was open.",
+    topics: ["structural", "masonry", "CMU", "concrete block", "TMS 402", "running bond", "lintel", "bond beam", "rebar", "footing", "shear wall", "anchor bolt", "movement joint", "brick veneer", "joint reinforcement", "takeoff", "residential", "commercial"],
+  },
+  {
     name: "steel-stud-systems",
     title: "A cold-formed steel wall and its systems",
     builds: "A 28 ft steel stud bearing wall taken all the way from stated SAMPLE loads: a selected maker's stud, joists between studs bending the top track, the box header as assembled, head and sill track, uplift to its anchors, a tall strap-braced bay and a sheathed panel, with what changes when the joists or the uplift do. Then continuous spans, built-up columns, a Type II shear wall, weak-axis bending and torsion, and the prescriptive standard for a house.",
@@ -1521,6 +1569,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Civil site grading, CRS & storm profile",
     builds: "Sets projected NAD83/NAVD88 CRS (US survey feet), imports existing and proposed LandXML 1.2 TIN surfaces onto a Site level, samples terrain elevation, computes prismoidal cut/fill earthwork, and lays out a Site Grading Plan (C-101, 1\" = 20') and 10x vertically exaggerated Storm Sewer Profile (C-301, 1\" = 50' H, 1\" = 5' V).",
     topics: ["civil", "grading", "landxml", "tin", "cut and fill", "earthwork", "site plan", "contours", "crs", "ftus", "profile view", "storm profile", "hgl"],
+  },
+  {
+    name: "civil-ponding",
+    title: "Find low spots in a yard and measure trapped water",
+    fixture: "showcase",
+    builds: "Compares identical bowls without an inlet, with a known bottom inlet rim, and with an unknown rim on Showcase C-110. Reports proven pockets with their spill point, depth, area and volume; unknowns with reasons. Changes nothing by default; show_overlay previews turning on the selected live plan graphics.",
+    topics: ["civil", "grading", "yard drainage", "ponding", "depression depth", "low spots", "trapped water", "civil.gradingDiagnostics", "C-110"],
   },
   {
     name: "civil-grading-datum",
@@ -2254,6 +2309,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Read what an apply would really do",
     builds: "Draws two sample walls on Level 1. Run again with `rework` on, it moves the first wall 2 ft and deletes the second, then reports `ctx.consequences()`: added, changed and deleted counts, the families (DELETES first, then the move as geometry) and each changed element's sample, the move along y in the model’s units. The same reading comes from the staged steps and the model, not the run's label, and is what the preview's `consequences` and the person's approval show. With `showcase` on, it stages a rework of Showcase Level 1 under the label \"Tidy Level 1\" (G-705): the preview still lists DELETES for wall w-l1-n-main and its door, and the move of w-l1-print-w along x; decline it and nothing changes.",
     topics: ["consequences", "what an apply does", "approval", "showcase", "review before apply", "delete", "bulk change", "export", "before and after", "preview", "staged edits", "diff"],
+  },
+  {
+    name: "shaded-3d-order",
+    title: "Print parts on a floor in a shaded 3D view",
+    builds: "Three equipment mats on a 60 x 40 ft floor, on a sheet in a 3D view shaded with edges. Each mat prints whole on the floor, and Print Proof reports no faces_unordered finding.",
+    topics: ["3d view", "shaded", "shaded with edges", "visual style", "print 3d", "part covered by floor", "face order", "print proof"],
   },
   {
     name: "printed-3d-floors",
