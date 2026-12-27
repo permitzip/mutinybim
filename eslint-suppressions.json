@@ -1487,26 +1487,6 @@
       "count": 1
     }
   },
-  "packages/bim-pack-architecture/src/acoustic-treatment.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 2
-    }
-  },
-  "packages/bim-pack-architecture/src/building-code-rules.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    }
-  },
-  "packages/bim-pack-architecture/src/building-code.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 7
-    }
-  },
-  "packages/bim-pack-architecture/src/door-clearance-rule.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 4
-    }
-  },
   "packages/bim-pack-architecture/src/import.ts": {
     "no-restricted-syntax": {
       "count": 6
@@ -1534,16 +1514,6 @@
     },
     "no-restricted-syntax": {
       "count": 6
-    }
-  },
-  "packages/bim-pack-architecture/src/stair-arrival-rule.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 3
-    }
-  },
-  "packages/bim-pack-architecture/src/stair-arrival.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 7
     }
   },
   "packages/bim-pack-architecture/src/sweep.ts": {
@@ -2105,22 +2075,12 @@
       "count": 2
     }
   },
-  "packages/bim-pack-thermal/src/envelope-summary.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 8
-    }
-  },
   "packages/bim-pack-thermal/src/epjson/annual-and-scenarios.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 7
     },
     "no-restricted-syntax": {
       "count": 1
-    }
-  },
-  "packages/bim-pack-thermal/src/epjson/annual-run-period.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 14
     }
   },
   "packages/bim-pack-thermal/src/epjson/compiler.ts": {
@@ -2136,32 +2096,12 @@
       "count": 1
     }
   },
-  "packages/bim-pack-thermal/src/epjson/fenestration-fit.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 2
-    }
-  },
   "packages/bim-pack-thermal/src/epjson/hvac-topology.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 24
     },
     "no-restricted-syntax": {
       "count": 1
-    }
-  },
-  "packages/bim-pack-thermal/src/epjson/schema-check.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 2
-    }
-  },
-  "packages/bim-pack-thermal/src/solver/ideal-loads-eso.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 11
-    }
-  },
-  "packages/bim-pack-thermal/src/solver/native-design-day.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 9
     }
   },
   "packages/bim-pack-thermal/src/solver/wasm-worker.ts": {

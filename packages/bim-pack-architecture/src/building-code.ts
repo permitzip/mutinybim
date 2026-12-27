@@ -137,6 +137,8 @@ const VEHICLE_WORDS_DEF: RuleParamDef = {
 interface StairContext {
   readonly stair: StairRecord;
   readonly flights: readonly StairFlightLayout[];
+  readonly firstFlight: StairFlightLayout;
+  readonly lastFlight: StairFlightLayout;
   readonly landings: readonly StairLandingLayout[];
   readonly level: string;
 }
@@ -146,7 +148,10 @@ function stairContext(scene: CodeScene, el: BimElement, once: Once): StairContex
     const stair = asStair(el);
     const resolved = stair && resolvedStair(scene.model.elements, stair);
     if (!stair || !resolved) return null;
-    return { stair, flights: resolved.layout.flights, landings: resolved.layout.landings, level: levelName(scene, el) };
+    const { flights, landings } = resolved.layout;
+    const firstFlight = flights[0], lastFlight = flights.at(-1);
+    if (!firstFlight || !lastFlight) throw new Error("The stair layout has no flights.");
+    return { stair, flights, firstFlight, lastFlight, landings, level: levelName(scene, el) };
   });
 }
 
@@ -192,7 +197,7 @@ function riserTread(scene: CodeScene, el: BimElement, p: CodeParams, once: Once)
   const items: CodeCheckItem[] = [];
   const last = c.flights.length - 1;
   // The first and last risers are set by the floors, not the stair: read them from the slabs modelled there.
-  const first = c.flights[0]!, end = c.flights[last]!;
+  const { firstFlight: first, lastFlight: end } = c;
   const foot = floorTopNear(scene, flightPoint(first, -150), first.z0, el.id);
   const headPoint = flightPoint(end, end.runMm + 150);
   const arrival = c.stair.arrivalSlabId ? checkStairArrival(scene.model.elements, c.stair, 0) : null;
@@ -262,7 +267,7 @@ function stairWidth(scene: CodeScene, el: BimElement, p: CodeParams, once: Once)
   const reduced = num(p, "occupant_load", 50) < num(p, "reduced_below_occupants", 50);
   const need = (reduced ? num(p, "reduced_min_width_in", 36) : num(p, "min_width_in", 44)) * IN;
   const w = c.stair.widthMm;
-  const f = c.flights[0]!;
+  const f = c.firstFlight;
   const ok = w >= need - EPS;
   return [{
     rule: STAIR_WIDTH_RULE, section, status: ok ? "pass" : "fail", elementIds: [el.id], subject: "width",
@@ -282,7 +287,7 @@ function stairLanding(scene: CodeScene, el: BimElement, p: CodeParams, once: Onc
   const w = c.stair.widthMm;
   const straight = (c.stair.form ?? "straight") === "straight";
   const need = straight ? Math.min(w, num(p, "straight_run_cap_in", 48) * IN) : w;
-  const u = c.flights[0]!.u;
+  const { u } = c.firstFlight;
   return c.landings.map((l, i) => {
     // Depth in the direction of travel: the landing's extent along the first flight.
     const along = l.outline.map((q) => q.x * u.x + q.y * u.y);
@@ -814,14 +819,17 @@ export function vehicleDeckGroups(scene: CodeScene, levelId: string, vehicleWord
     return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
   });
   const parent = decks.map((_, i) => i);
-  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i]!)));
-  for (let i = 0; i < decks.length; i++) {
-    for (let j = i + 1; j < decks.length; j++) {
-      const a = boxes[i]!, b = boxes[j]!;
+  const find = (i: number): number => {
+    const up = parent[i];
+    if (up === undefined) throw new Error(`Vehicle deck ${i} has no group.`);
+    return up === i ? i : (parent[i] = find(up));
+  };
+  boxes.forEach((a, i) => {
+    boxes.slice(i + 1).forEach((b, k) => {
       const gap = Math.max(a.x0 - b.x1, b.x0 - a.x1, a.y0 - b.y1, b.y0 - a.y1);
-      if (gap <= TIER_JOIN_MM) parent[find(i)] = find(j);
-    }
-  }
+      if (gap <= TIER_JOIN_MM) parent[find(i)] = find(i + 1 + k);
+    });
+  });
   const groups = new Map<number, string[]>();
   decks.forEach((d, i) => {
     const root = find(i);
