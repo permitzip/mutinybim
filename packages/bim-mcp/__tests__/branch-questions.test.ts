@@ -13,6 +13,7 @@ import { createBimToolServer, LOCAL_SCHEMAS } from "@permitzip/bim-mcp";
 import { createLocalHost, LOCAL_RUNS_WHERE, startInMemoryModelServer, starterModel, type LocalModelServer } from "@permitzip/bim-mcp/local";
 import type { AgentSession } from "@permitzip/bim-sync";
 import { KIT_EXAMPLE_SOURCES } from "@permitzip/bim-script";
+import { readOrderedVariants } from "../src/ordered-variants";
 import { readBranchQuestions } from "../src/branch-questions";
 
 const REPO_ROOT = resolve(__dirname, "../../..");
@@ -22,6 +23,22 @@ type Body = Record<string, unknown>;
 const script = (body: string, reads = "{ branchQuestions: true }") =>
   `import { branches, defineScript, documents } from "@permitzip/bim-script";\nexport default defineScript({ kind: "layout", reads: ${reads}, parameters: {}, run(ctx) { ${body} } });`;
 const READ = script('ctx.report("read", branches.questions(ctx));');
+
+it("bounds the whole saved-choice read when a host never opens the base", async () => {
+  const opened: string[] = [];
+  const result = await readOrderedVariants({
+    withModel: async (_extra, args) => {
+      opened.push(args.model_id);
+      return new Promise<never>(() => {});
+    },
+  }, {}, "local", model_id, {
+    base: { lineageId: "main", versionId: "base", revision: 9 },
+    order: [{ id: "A", saved: { lineageId: "other", versionId: "choice", revision: 10 } }],
+    selected: ["A"],
+  }, 50);
+  expect(opened).toEqual([model_id]);
+  expect(result).toEqual({ state: "not_reviewed", reason: "unavailable" });
+});
 
 interface Fixture {
   readonly host: ReturnType<typeof createLocalHost>;
