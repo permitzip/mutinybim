@@ -7,6 +7,7 @@ import { middleBase, voidBase, voidBox } from "../../geometry/wall-cuts";
 import { boxGap, depthText, enoughDepthMm, measureBodyPair, moveOutText } from "../../measure-bodies";
 import type { BodyRecord } from "../../index-state";
 import { clashSize, boreEntries, convexHull2, isHollowBody, isHollowPart, measuredFinding, measuredOnOutline, levelElevation, roofOpeningPieces, wallHeightsAt } from "../../shapes";
+import { storedDuct } from "../../stored-mechanical";
 import { linkedMountOf, type LinkedMount } from "../../linked-mount";
 import { FIT_SLACK_MM, fitInStudSpace, studOverrunWords, withinWallHeights, type StudOverrun } from "../../stud-space";
 import { clip, feet } from "../format";
@@ -607,7 +608,7 @@ function* pairSteps(ctx: RuleContext, el: BimElement): Steps<PairResult[]> {
       // Roof solids follow their actual slopes and openings. Test routed services against that material, and a
       // part (a curb, a connector, a support) that comes up through it, but not equipment or a curb seated on the roof.
       if (other.kind === "roof") {
-        if (el.kind !== "run_segment" && el.kind !== "run_fitting" && el.kind !== "duct_segment" &&
+        if (el.kind !== "run_segment" && el.kind !== "run_fitting" && !storedDuct(el) &&
           !(el.kind === "part" && comesThroughRoof(ctx, el, body, other.elementId))) continue;
       } else if (!OUR_OBSTACLES.has(other.kind)) continue;
       if (isAnalyticalStandIn(ctx.model.elements[other.elementId])) continue;

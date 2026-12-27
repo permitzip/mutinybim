@@ -962,12 +962,15 @@ function undoTouched(cs: Changeset): string[] {
   return [...cs.elements.map((el) => el.id), ...(cs.removedIds ?? []), ...Object.keys(cs.before ?? {})];
 }
 
+/** The same changeset with its notes taken out: only that it is still an object with its element list. */
+const projectedChangeset = z.custom<Changeset>((v) => typeof v === "object" && v !== null && "elements" in v && Array.isArray(v.elements));
+
 /** Project one revision at a time so a long history never needs a single large JSON string. */
 function historyForSlice(cs: Changeset, includePrivateNotes: boolean): Changeset {
   if (includePrivateNotes && !cs.privateNoteOrigin) return cs;
   const frame = JSON.stringify(cs);
   const visible = withoutInternalNotesOnWire(frame, includePrivateNotes);
-  return visible === frame ? cs : JSON.parse(visible) as Changeset;
+  return visible === frame ? cs : projectedChangeset.parse(JSON.parse(visible));
 }
 
 /**

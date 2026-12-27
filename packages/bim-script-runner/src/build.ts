@@ -10,6 +10,7 @@
  *   node --import tsx packages/bim-script-runner/src/build.ts <out-dir>   (from the checkout root)
  */
 import { build, type Plugin } from "esbuild";
+import { z } from "zod";
 import { execFile, execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -92,6 +93,17 @@ export function asciiProgram(source: string): string {
     `${slashes.slice(slashes.length % 2)}\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
 }
 
+/** What the probe writes to its file (`optInProbeModule`). */
+const optInProbeSchema: z.ZodType<OptInProbe> = z.looseObject({
+  firstPartyIds: z.array(z.string()),
+  entries: z.array(z.looseObject({
+    package: z.string(),
+    loadError: z.string().exactOptional(),
+    hasPack: z.boolean().exactOptional(),
+    firstParty: z.boolean().exactOptional(),
+  })),
+});
+
 /**
  * Loads each listed module once, in a throwaway process (never the script
  * child), and checks its `addOnPack`: an add-on, not first-party, its id not
@@ -115,7 +127,9 @@ async function probeOptInAddOns(specifiers: readonly string[], common: Common, r
       const stderr = (err as { stderr?: unknown }).stderr;
       throw new Error(`The script machine's opt-in add-on list couldn't be checked: loading the listed modules stopped (${typeof stderr === "string" && stderr.trim() ? stderr.trim() : String(err)}).`);
     }
-    return checkOptInProbe(JSON.parse(readFileSync(result, "utf8")) as OptInProbe);
+    const read = optInProbeSchema.safeParse(JSON.parse(readFileSync(result, "utf8")));
+    if (!read.success) throw new Error(`The script machine's opt-in add-on list couldn't be checked: the listed modules' report can't be read (${z.prettifyError(read.error)}).`);
+    return checkOptInProbe(read.data);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

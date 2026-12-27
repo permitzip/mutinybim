@@ -305,7 +305,9 @@ function segmentsNear(level: LevelBoundary, box: Box): BoundarySegment[] {
   const x1 = Math.floor(box.maxX / BOUNDARY_GRID_MM);
   const y0 = Math.floor(box.minY / BOUNDARY_GRID_MM);
   const y1 = Math.floor(box.maxY / BOUNDARY_GRID_MM);
-  if ((x1 - x0 + 1) * (y1 - y0 + 1) <= level.cells.size) {
+  // Past the safe integers, adding 1 changes nothing, so cells that far off can't be counted through one by one.
+  const countable = [x0, x1, y0, y1].every(Number.isSafeInteger);
+  if (countable && (x1 - x0 + 1) * (y1 - y0 + 1) <= level.cells.size) {
     for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) for (const id of level.cells.get(cellKey(x, y)) ?? []) ids.add(id);
   } else {
     // A wide box over a spread-out level (a trace that finds no room) is mostly empty cells: go through the full ones.

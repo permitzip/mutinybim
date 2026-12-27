@@ -155,11 +155,8 @@ function monthlyElectricPeakKw(table: string, header: string, cell: string | und
 }
 
 function toTwelveMonths(values: readonly number[]): TwelveMonthNumbers {
-  const out: number[] = [];
-  for (let i = 0; i < 12; i += 1) {
-    out.push(roundN(Math.max(0, values[i] ?? 0), 2));
-  }
-  return out as unknown as TwelveMonthNumbers;
+  const month = (i: number): number => roundN(Math.max(0, values[i] ?? 0), 2);
+  return [month(0), month(1), month(2), month(3), month(4), month(5), month(6), month(7), month(8), month(9), month(10), month(11)];
 }
 
 function reportedHours(value: unknown): number | null {

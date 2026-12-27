@@ -786,7 +786,7 @@ function resolveScheduleFromModel(
   }
 
   const compiled = compileOperatingScheduleToEpJson(sched);
-  mergeFragmentInto(ctx.objects, compiled.epJson as unknown as Readonly<Record<string, unknown>>);
+  mergeFragmentInto(ctx.objects, { ...compiled.epJson });
   for (const w of compiled.warnings) {
     ctx.warnings.push(`Schedule ${compiled.scheduleName}: ${w}`);
   }

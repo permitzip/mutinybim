@@ -1,6 +1,7 @@
 import { requiredFixturesOf, type RequiredFixturesSpec, type RequiredFixturesResult } from "@permitzip/bim-calc";
 export type { FixtureTableRow, RequiredFixtureGroup, RequiredFixturesResult, RequiredFixturesSpec } from "@permitzip/bim-calc";
 import {
+  storedField,
   isReadonlyArray,
   add3,
   asElementId,
@@ -1380,6 +1381,13 @@ function readFallBasis(basis: FallBasis | undefined, field: string) {
   return { ratio: basis.drop.value / basis.per.value, source: basis.source.trim() };
 }
 
+/** Where a proposed cleanout goes along its pipe: the fields the cleanout proposer adds to a general proposal. */
+function cleanoutStation(ghost: GhostPlacement): { readonly segmentId: string; readonly atMm: number } {
+  const segmentId = storedField(ghost, "segmentId");
+  const atMm = storedField(ghost, "atMm");
+  return { segmentId: typeof segmentId === "string" ? segmentId : ghost.roomId, atMm: typeof atMm === "number" ? atMm : 0 };
+}
+
 export const plumbing = {
   /** Check only the pressure pair, using the same domain as plumbing.size_gas. */
   gasPressurePair(inlet: GasPressureInput, drop: GasPressureInput): GasPressurePair {
@@ -1966,12 +1974,13 @@ export const plumbing = {
     });
 
     const spots: CleanoutProposalSpot[] = answer.ghosts.map((g) => {
-      const rec = g as unknown as Record<string, unknown>;
+      const { segmentId, atMm } = cleanoutStation(g);
+      const spot = storedField(g, "spot");
       return {
         key: g.key,
-        segmentId: typeof rec.segmentId === "string" ? rec.segmentId : g.roomId,
-        atMm: typeof rec.atMm === "number" ? rec.atMm : 0,
-        spot: typeof rec.spot === "string" ? rec.spot : "spacing",
+        segmentId,
+        atMm,
+        spot: typeof spot === "string" ? spot : "spacing",
         typeId: g.typeId,
         reason: g.reason,
       };
@@ -1984,22 +1993,15 @@ export const plumbing = {
     if (spec.apply === true && answer.ghosts.length > 0) {
       // Apply from far end back per segment so earlier cuts don't shift later station coordinates.
       const ordered = [...answer.ghosts].sort((a, b) => {
-        const ra = a as unknown as Record<string, unknown>;
-        const rb = b as unknown as Record<string, unknown>;
-        const segA = typeof ra.segmentId === "string" ? ra.segmentId : a.roomId;
-        const segB = typeof rb.segmentId === "string" ? rb.segmentId : b.roomId;
-        if (segA !== segB) return segA.localeCompare(segB);
-        const atA = typeof ra.atMm === "number" ? ra.atMm : 0;
-        const atB = typeof rb.atMm === "number" ? rb.atMm : 0;
-        return atB - atA;
+        const at = cleanoutStation(a);
+        const other = cleanoutStation(b);
+        return at.segmentId === other.segmentId ? other.atMm - at.atMm : at.segmentId.localeCompare(other.segmentId);
       });
 
       const prefix = spec.idPrefix ?? ctx.id("co");
       for (const [idx, g] of ordered.entries()) {
-        const rec = g as unknown as Record<string, unknown>;
-        const segId = typeof rec.segmentId === "string" ? rec.segmentId : g.roomId;
-        const atMm = typeof rec.atMm === "number" ? rec.atMm : 0;
-        const partType = rec.partType as PartTypeDefinition | undefined;
+        const { segmentId: segId, atMm } = cleanoutStation(g);
+        const partType = storedField(g, "partType") as PartTypeDefinition | undefined;
         const itemPrefix = `${prefix}-${idx + 1}`;
         // Skip if an existing cleanout (or one placed earlier in this loop) is already within 600 mm clearance.
         const overlapCheck = onWorking(ctx, "plumbing.proposeCleanouts:clearance", (m) => {

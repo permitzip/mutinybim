@@ -136,6 +136,13 @@ export interface ElementBase extends ModelElementBase {
  */
 export interface AddOnElementTypes {}
 
+/** An add-on's record as the model stores it: its own fields, with the ones every element keeps. For `AddOnElementTypes`. */
+export type StoredAddOnElement<R extends { readonly kind: string }> = ModelElementBase & Omit<R, "id" | "values"> & {
+  readonly classId?: string;
+  readonly typeId?: string;
+  readonly values?: Readonly<Record<string, ParamValue>>;
+};
+
 /** Any record of a kind an add-on in this build types (`AddOnElementTypes`); none in a bare kernel build. */
 export type AddOnElement = AddOnElementTypes[keyof AddOnElementTypes];
 

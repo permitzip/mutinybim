@@ -46,6 +46,7 @@ const HEAP_LIMIT = /Reached heap limit|JavaScript heap out of memory/;
 // A child process, not a worker thread: V8 flags are process-wide, so a host started with
 // `--max-old-space-size` (CI's NODE_OPTIONS) overrides a worker's `resourceLimits` and the
 // memory cap silently stops applying. The child gets its own flags and an empty environment.
+// The semi-space is pinned as the real runner pins it (`CHILD_SEMI_SPACE_MB`): newer Node 24s raise the heap limit without it.
 export class ProcessRunner implements ScriptRunner {
   readonly id: string;
   constructor(
@@ -59,7 +60,7 @@ export class ProcessRunner implements ScriptRunner {
     const started = performance.now();
     const ms = () => performance.now() - started;
     return new Promise((resolve) => {
-      const child = spawn(process.execPath, [`--max-old-space-size=${this.limits.memoryMb}`, "-e", CHILD], { env: {}, stdio: ["ignore", "ignore", "pipe", "ipc"] });
+      const child = spawn(process.execPath, [`--max-old-space-size=${this.limits.memoryMb}`, "--max-semi-space-size=16", "-e", CHILD], { env: {}, stdio: ["ignore", "ignore", "pipe", "ipc"] });
       let stderr = "";
       child.stderr?.on("data", (chunk: Buffer) => {
         stderr += chunk.toString();

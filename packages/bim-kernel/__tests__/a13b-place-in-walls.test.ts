@@ -12,6 +12,7 @@
 import { executeSpaceDesignCommand, SPACES_BOUNDED_NOT_YET } from "../src/spaces/space-commands";
 import { boundarySegmentsOnLevel } from "../src/spaces/boundaries/point";
 import { boundaryIndexStats } from "../src/spaces/boundaries/boundary-index";
+import { previewRoomFromWalls } from "../src/spaces/boundaries/preview";
 import { roomAt } from "../src/spaces/boundaries/room-at";
 import { spaceAreaM2 } from "../src/spaces/space-geometry";
 import { spaceAt } from "../src/spaces/space-index";
@@ -66,6 +67,12 @@ describe("a13b place a space in walls", () => {
     expect(!r.ok && r.error.message).toMatch(/nothing on this level bounds rooms yet/);
     expect(run(() => boundarySegmentsOnLevel(m, L2))).toEqual([]);
     expect(run(() => boundarySegmentsOnLevel(m, L1))).toHaveLength(8);
+  });
+
+  // Without its guards this search never ends, so a regression shows as a hung run.
+  it.each([{ x: NaN, y: 2000 }, { x: 3000, y: NaN }, { x: Infinity, y: 2000 }, { x: 1e21, y: 2000 }])("a point without real coordinates, or absurdly far off, is in no room: $x, $y", (seed) => {
+    const m = modelWith(box("w", 0, 0, 6000, 4000));
+    expect(run(() => previewRoomFromWalls(m.elements, L1, seed))).toEqual({ ok: false, message: expect.stringMatching(/the walls on this level don't enclose that point/) });
   });
 
   it("a second click in the same room is refused; a retried id is refused", () => {

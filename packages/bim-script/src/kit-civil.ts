@@ -335,7 +335,8 @@ export interface CivilSiteComplianceSpec {
 export interface CivilImportLandXmlSpec {
   readonly landXml: string;
   readonly level?: string;
-  readonly roles?: Readonly<Record<string, "existing" | "proposed" | "unassigned">>;
+  /** A surface's role by its name. Leave one out and its role is read from its name. */
+  readonly roles?: Readonly<Record<string, "existing" | "proposed">>;
 }
 
 export interface CivilFeatureLineVertexSpec {

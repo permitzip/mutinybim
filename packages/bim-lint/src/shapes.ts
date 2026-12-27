@@ -69,6 +69,7 @@ import {
   type Vec3,
 } from "@permitzip/bim-kernel";
 import { areaConvexPieces, isConvexRing } from "./geometry/area-pieces";
+import { storedDuct, storedEquipment, storedMark } from "./stored-mechanical";
 import { profiledWallPieces } from "./geometry/wall-pieces";
 import { aabbOfPoints, boxConvex, growAabb, hullConvex, loftConvex, p3, prismConvex, type Aabb, type Convex, type P3 } from "./geometry/convex";
 
@@ -844,6 +845,27 @@ export function isSweptElbow(el: RunFitting): boolean {
 
 /** The element as a body, or null when it has no body the lint tests (annotations, documents, systems). */
 export function elementShape(elements: Elements, el: BimElement, levelElevationByName: (name: string) => number | null, onUnread?: (err: unknown) => void): ElementShape | null {
+  const duct = storedDuct(el);
+  if (duct) {
+    const named = levelElevationByName(duct.partition?.level ?? "");
+    const layer = named === null ? { layer: duct.partition?.level ?? "" } : {};
+    const z = (named ?? 0) + LEGACY_ELEVATION_MM;
+    const a = { x: duct.start.x, y: duct.start.y, z };
+    const b = { x: duct.end.x, y: duct.end.y, z };
+    const size: RunSize = duct.profile.shape === "rect" ? { shape: "rect", width: duct.profile.width, height: duct.profile.height } : { shape: "round", diameter: duct.profile.diameter };
+    const along = sub3(b, a);
+    if (len3(along) < 1e-6) return null;
+    return { role: "mep", ...layer, box: lineBox(a, b, halfExtent(size)), pieces: () => [loftConvex(ring(a, along, size), ring(b, along, size))] };
+  }
+  const unit = storedEquipment(el);
+  if (unit) {
+    const named = levelElevationByName(unit.partition?.level ?? "");
+    const layer = named === null ? { layer: unit.partition?.level ?? "" } : {};
+    const floor = named ?? 0;
+    const top = floor + LEGACY_ELEVATION_MM + 2 * 304.8;
+    const box: Aabb = { min: p3(unit.position.x - unit.size.x / 2, unit.position.y - unit.size.y / 2, top - 3 * 304.8), max: p3(unit.position.x + unit.size.x / 2, unit.position.y + unit.size.y / 2, top) };
+    return { role: "equipment", ...layer, box, pieces: () => [boxConvex(box)] };
+  }
   switch (el.kind) {
     case "run_segment": {
       const z = levelElevation(elements, el.levelId);
@@ -969,25 +991,6 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
         }
         return partPieces(el, prims, z);
       } };
-    }
-    case "duct_segment": {
-      const named = levelElevationByName(el.partition?.level ?? "");
-      const layer = named === null ? { layer: el.partition?.level ?? "" } : {};
-      const z = (named ?? 0) + LEGACY_ELEVATION_MM;
-      const a = { x: el.start.x, y: el.start.y, z };
-      const b = { x: el.end.x, y: el.end.y, z };
-      const size: RunSize = el.profile.shape === "rect" ? { shape: "rect", width: el.profile.width, height: el.profile.height } : { shape: "round", diameter: el.profile.diameter };
-      const along = sub3(b, a);
-      if (len3(along) < 1e-6) return null;
-      return { role: "mep", ...layer, box: lineBox(a, b, halfExtent(size)), pieces: () => [loftConvex(ring(a, along, size), ring(b, along, size))] };
-    }
-    case "equipment": {
-      const named = levelElevationByName(el.partition?.level ?? "");
-      const layer = named === null ? { layer: el.partition?.level ?? "" } : {};
-      const floor = named ?? 0;
-      const top = floor + LEGACY_ELEVATION_MM + 2 * 304.8;
-      const box: Aabb = { min: p3(el.position.x - el.size.x / 2, el.position.y - el.size.y / 2, top - 3 * 304.8), max: p3(el.position.x + el.size.x / 2, el.position.y + el.size.y / 2, top) };
-      return { role: "equipment", ...layer, box, pieces: () => [boxConvex(box)] };
     }
     case "wall": {
       const w = wallBody(elements, el, levelElevationByName);
@@ -1189,6 +1192,8 @@ function addOnKindShape(elements: Elements, el: BimElement, levelElevationByName
 
 /** What people call an element, short. */
 export function elementName(elements: Elements, el: BimElement): string {
+  const marked = storedMark(el);
+  if (marked) return marked.mark || marked.typeName;
   switch (el.kind) {
     case "part":
       return partLabelOf(elements, el);
@@ -1198,9 +1203,6 @@ export function elementName(elements: Elements, el: BimElement): string {
       const sys = system?.kind === "mep_system" ? `${system.name} ` : "";
       return `${sys}${runLabel(elements, el)}`.trim();
     }
-    case "equipment":
-    case "terminal":
-      return el.mark || el.typeName;
     case "wall":
       return `wall ${el.wallType}`.trim();
     case "opening":

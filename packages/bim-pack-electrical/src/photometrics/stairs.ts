@@ -1,4 +1,4 @@
-import { elementsOfKind, nextStoryLevel, type Level, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
+import { elementsOfKind, nextStoryLevel, storedFields, type StoredFields, type Level, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
 
 /**
  * Exact 3D multi-flight stair geometry extraction for photometrics & egress.
@@ -113,6 +113,14 @@ function makeFlight(
   return { index, start, end, u, n, widthMm, runMm, z0, z1, risers, treads, riserMm, treadMm, rotationDeg, outline };
 }
 
+const textOf = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
+const numberOf = (v: unknown): number | undefined => (typeof v === "number" ? v : undefined);
+const fieldsOf = (v: unknown): StoredFields => (typeof v === "object" && v !== null ? storedFields(v) : {});
+const pointOf = (v: unknown): Vec2 | undefined => {
+  const { x, y } = fieldsOf(v);
+  return typeof x === "number" && typeof y === "number" ? { x, y } : undefined;
+};
+
 const STAIR_CACHE = new WeakMap<ModelState["elements"], readonly ResolvedStair3D[]>();
 
 /** Resolve every active `architecture.stair` element in `model` into 3D flights & landings. */
@@ -131,46 +139,29 @@ export function extractStairs3D(model: ModelState): readonly ResolvedStair3D[] {
   const stairs: ResolvedStair3D[] = [];
 
   for (const el of Object.values(model.elements)) {
-    const raw = el as unknown as {
-      readonly id: string;
-      readonly kind: string;
-      readonly deleted?: boolean;
-      readonly name?: string;
-      readonly levelId?: string;
-      readonly topLevelId?: string;
-      readonly start?: Vec2;
-      readonly end?: Vec2;
-      readonly widthMm?: number;
-      readonly risers?: number;
-      readonly flight1Risers?: number;
-      readonly form?: string;
-      readonly turn?: string;
-      readonly landingDepthMm?: number;
-      readonly wellGapMm?: number;
-      readonly values?: Readonly<Record<string, unknown>>;
-      readonly placement?: { readonly levelId?: string; readonly start?: Vec2; readonly end?: Vec2 };
-      readonly size?: { readonly widthMm?: number };
-    };
-    if (!raw || raw.kind !== "architecture.stair" || raw.deleted) continue;
+    // Stairs come from the architecture add-on, so this one reads their stored fields by name.
+    const raw = storedFields(el);
+    if (raw.kind !== "architecture.stair" || raw.deleted) continue;
+    const placement = fieldsOf(raw.placement);
 
-    const start = raw.start ?? raw.placement?.start;
-    const end = raw.end ?? raw.placement?.end;
+    const start = pointOf(raw.start) ?? pointOf(placement.start);
+    const end = pointOf(raw.end) ?? pointOf(placement.end);
     if (!start || !end) continue;
 
-    const lvlId = raw.levelId ?? raw.placement?.levelId ?? sortedLevels[0]?.id;
+    const lvlId = textOf(raw.levelId) ?? textOf(placement.levelId) ?? sortedLevels[0]?.id;
     const lvl = lvlId ? levelsById.get(lvlId) : sortedLevels[0];
     if (!lvl) continue;
 
     // An implicit top rises to the next building story via the shared kernel rule, past a mezzanine or ceiling datum.
     const topLvl =
-      (raw.topLevelId ? levelsById.get(raw.topLevelId) : undefined) ??
+      levelsById.get(textOf(raw.topLevelId) ?? "") ??
       nextStoryLevel(sortedLevels, lvl.elevationMm, 500) ??
       undefined;
     const z0 = lvl.elevationMm;
     const z1 = topLvl ? topLvl.elevationMm : z0 + 3658; // 12' fallback if top level missing
     const heightMm = Math.max(300, z1 - z0);
 
-    const w = Math.max(914, raw.widthMm ?? raw.size?.widthMm ?? 1118);
+    const w = Math.max(914, numberOf(raw.widthMm) ?? numberOf(fieldsOf(raw.size).widthMm) ?? 1118);
     const halfW = w * 0.5;
     const dx = end.x - start.x;
     const dy = end.y - start.y;
@@ -180,22 +171,22 @@ export function extractStairs3D(model: ModelState): readonly ResolvedStair3D[] {
     const u: Vec2 = { x: dx / dist, y: dy / dist };
     const nL: Vec2 = { x: -u.y, y: u.x };
 
-    const vals = raw.values;
-    const rawForm = String(vals?.["architecture.stair_form"] ?? raw.form ?? "straight").toLowerCase();
+    const vals = fieldsOf(raw.values);
+    const rawForm = String(vals["architecture.stair_form"] ?? raw.form ?? "straight").toLowerCase();
     const form: "straight" | "l_shape" | "u_shape" =
       rawForm === "u_shape" ? "u_shape" : rawForm === "l_shape" ? "l_shape" : "straight";
-    const rawTurn = String(vals?.["architecture.stair_turn"] ?? raw.turn ?? "right").toLowerCase();
+    const rawTurn = String(vals["architecture.stair_turn"] ?? raw.turn ?? "right").toLowerCase();
     const turnSign = rawTurn === "left" ? 1 : -1;
     const nT: Vec2 = { x: nL.x * turnSign, y: nL.y * turnSign };
 
-    const rawLandingDepth = vals?.["architecture.landing_depth_mm"] ?? raw.landingDepthMm;
+    const rawLandingDepth = vals["architecture.landing_depth_mm"] ?? raw.landingDepthMm;
     const landingDepthParam = typeof rawLandingDepth === "number" && rawLandingDepth > 0 ? rawLandingDepth : undefined;
-    const rawWellGap = vals?.["architecture.well_gap_mm"] ?? raw.wellGapMm;
+    const rawWellGap = vals["architecture.well_gap_mm"] ?? raw.wellGapMm;
     const wellGap = typeof rawWellGap === "number" && rawWellGap >= 0 ? rawWellGap : 150;
 
-    const rawRisers = typeof vals?.["architecture.risers"] === "number" ? vals["architecture.risers"] : raw.risers;
+    const rawRisers = typeof vals["architecture.risers"] === "number" ? vals["architecture.risers"] : raw.risers;
     const risers = typeof rawRisers === "number" && rawRisers >= 2 ? Math.round(rawRisers) : Math.max(2, Math.ceil(heightMm / MAX_RISER_MM));
-    const rawFlight1 = typeof vals?.["architecture.flight1_risers"] === "number" ? vals["architecture.flight1_risers"] : raw.flight1Risers;
+    const rawFlight1 = typeof vals["architecture.flight1_risers"] === "number" ? vals["architecture.flight1_risers"] : raw.flight1Risers;
     const flight1Risers = typeof rawFlight1 === "number" && rawFlight1 >= 2 ? Math.round(rawFlight1) : undefined;
     const treads = Math.max(1, risers - 1);
 
@@ -277,8 +268,8 @@ export function extractStairs3D(model: ModelState): readonly ResolvedStair3D[] {
     for (const l of landings) areaMm2 += quadArea(l.outline);
 
     stairs.push({
-      stairId: raw.id,
-      name: raw.name?.trim() || `Stair (${raw.id})`,
+      stairId: el.id,
+      name: textOf(raw.name)?.trim() || `Stair (${el.id})`,
       form,
       levelId: lvl.id,
       levelName: lvl.name,

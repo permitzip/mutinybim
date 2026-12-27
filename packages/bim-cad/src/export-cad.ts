@@ -366,7 +366,7 @@ function writeDxfBytes(doc: CadDocument): Uint8Array {
       else chunks.push(data.slice());
     },
   };
-  DxfWriter.writeToStream(stream as unknown as Uint8Array, doc, false);
+  DxfWriter.writeToStream(stream, doc, false);
   const total = chunks.reduce((acc, c) => acc + c.byteLength, 0);
   const out = new Uint8Array(total);
   let offset = 0;
