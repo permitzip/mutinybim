@@ -122,6 +122,12 @@ export function assertRecordSetOptions(options: RecordSetPlanOptions): void {
   if (options === null || typeof options !== "object" || Array.isArray(options)) throw new RecordSetError("Give the record set options as an object ({ from, sheets, projectName }).");
   const unknown = Object.keys(options).filter((k) => !PLAN_KEYS.has(k));
   if (unknown.length > 0) throw new RecordSetError(`${unknown.join(", ")} isn't a record set option; use from, sheets or projectName.`);
+  if (options.sheets !== undefined) {
+    const message = "sheets must be a list of sheet ids or numbers.";
+    if (!Array.isArray(options.sheets)) throw new RecordSetError(message);
+    // A sparse list yields undefined here, unlike Array.some which skips the slot.
+    for (const ref of options.sheets) if (typeof ref !== "string") throw new RecordSetError(message);
+  }
 }
 
 /**
@@ -133,7 +139,6 @@ export function recordSetPlanWithHash(sheetPrintHash: SheetHash, model: ModelSta
   const source = sourceOf(options.from);
   if (options.projectName !== undefined && typeof options.projectName !== "string") throw new RecordSetError("projectName must be words.");
   const projectName = options.projectName ?? "";
-  if (options.sheets !== undefined && (!Array.isArray(options.sheets) || options.sheets.some((s) => typeof s !== "string"))) throw new RecordSetError("sheets must be a list of sheet ids or numbers.");
 
   const problems: string[] = [];
   const missing: string[] = [];

@@ -105,6 +105,9 @@ describe("record set plan", () => {
     expect(plan.missing).toEqual(["A-999"]);
     expect(plan.problems.join(" ")).toMatch(/A-101 is listed twice/);
     expect(() => recordSetPlan(model, { from: "as_built", sheet: ["A-101"] } as never)).toThrow(/sheet isn't a record set option/);
+    const sparse = ["A-101"];
+    sparse.length = 2;
+    expect(() => recordSetPlan(model, { from: "as_built", sheets: sparse })).toThrow(/list of sheet ids/);
     expect(() => recordSetPlan(model, { from: "design" } as never)).toThrow(RecordSetError);
     expect(() => recordSetPlan(model, { from: { version: " " } })).toThrow(/Say where the record set comes from/);
   });
