@@ -1,4 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
+import { ceilingsAlong } from "../ceilings/ceiling-index";
+import { ceilingPlanPieces, ceilingSlope, isOpenToStructure } from "../ceilings/read";
+import { areaConvexPieces, convexIntersectionArea } from "../placement/area-pieces";
+import { spacesAtPoint } from "./space-index";
 import { levelOf } from "../fields/providers/level-room";
 import { partToWorld } from "../parts";
 import { questionsWithStatus } from "../questions/question-index";
@@ -6,7 +10,7 @@ import { elementsOfKind } from "../store";
 import type { BimElement, ElementId, PartInstance, Vec2 } from "../types";
 import { boundaryFactsIn } from "./boundary-facts";
 import { ancestorsOf, childrenOf } from "./nesting";
-import { containsPoint, outlineAreaMm2, outlineFault, spaceAreaM2, spaceOutlines, MM2_PER_M2 } from "./space-geometry";
+import { outlineAreaMm2, outlineFault, spaceAreaM2, spaceOutlines, MM2_PER_M2 } from "./space-geometry";
 import type { Space } from "./types";
 
 /**
@@ -144,9 +148,43 @@ function partAnchor(part: PartInstance): Vec2 | null {
   return part.host?.kind === "wall_face" || part.host?.kind === "linked_wall_face" ? partToWorld(part, { x: 0, y: 50 }) : part.position;
 }
 
-function inSpace(elements: Elements, space: Space, levelId: ElementId | undefined, p: Vec2): boolean {
-  if (!space.levelId || space.levelId !== levelId) return false;
-  return spaceOutlines(elements, space).some((o) => o.length >= 3 && containsPoint(o, p));
+function closed(space: Space): boolean {
+  return space.bounds.kind !== "bounded" || !space.bounds.open;
+}
+
+/** A single room height requires one flat elevation over its whole plan.
+ * Use the same indexed ceiling inventory as point checks, including ceilings
+ * drawn over a space without an explicit space link. */
+function ceilingTrait(elements: Elements, space: Space): SpaceTrait {
+  const fallback = space.ceilingHeightMm;
+  const stated = typeof fallback === "number" && Number.isFinite(fallback) && fallback > 0 ? has(fallback) : missing("no ceiling height set");
+  if (!closed(space)) return missing("room boundary is open");
+  if (!space.levelId) return stated;
+  let height: number | undefined;
+  let uncovered = false;
+  for (const outline of spaceOutlines(elements, space)) {
+    if (outline.length < 3 || outlineFault(outline, 0)) return missing("room outline cannot be read");
+    const xs = outline.map((p) => p.x), ys = outline.map((p) => p.y);
+    const left = Math.min(...xs), right = Math.max(...xs);
+    const low = Math.min(...ys), high = Math.max(...ys);
+    const y = (low + high) / 2;
+    const nearby = ceilingsAlong(elements, space.levelId, { x: left, y }, { x: right, y }, (high - low) / 2);
+    if (!nearby.length) { uncovered = true; continue; }
+    const floor = areaConvexPieces(outline);
+    const covers: (readonly Vec2[])[] = [];
+    for (const ceiling of nearby) {
+      for (const { ring } of ceilingPlanPieces(ceiling)) {
+        if (!floor.some((piece) => convexIntersectionArea(piece, ring) > 1e-6)) continue;
+        if (isOpenToStructure(ceiling) || ceilingSlope(ceiling) || !(ceiling.heightMm > 0) || !Number.isFinite(ceiling.heightMm) ||
+          (height !== undefined && height !== ceiling.heightMm)) return missing("no single ceiling height");
+        height = ceiling.heightMm;
+        covers.push(ring);
+      }
+    }
+    if (!covers.length || areaConvexPieces(outline, covers).length) uncovered = true;
+  }
+  if (height === undefined) return stated;
+  return uncovered ? missing("ceiling covers only part of the room") : has(height);
 }
 
 /** The smallest rectangle around a set of points (any rotation): its long side over its short side. Null when it has no width. */
@@ -197,6 +235,7 @@ const has = (value: number | string): SpaceTrait => ({ value });
 function floorTraits(elements: Elements, space: Space): { area: SpaceTrait; aspect: SpaceTrait } {
   const both = (reason: string) => ({ area: missing(reason), aspect: missing(reason) });
   const b = space.bounds;
+  if (!closed(space)) return both("room boundary is open");
   if (b.kind === "none") return both("not drawn yet");
   if (b.kind === "rooms") {
     const gone = b.roomIds.filter((id) => elements[id]?.kind !== "room").length;
@@ -227,8 +266,8 @@ function wallTypeLabel(elements: Elements, elementId: ElementId, typeId: Element
 /** Exterior wall length, doors and wall types from the walls around a bounded space, or why they can't be read. */
 function boundaryTraits(elements: Elements, space: Space): { exteriorWallLength: SpaceTrait; doors: SpaceTrait; wallTypes: string[] } {
   const b = space.bounds;
-  if (b.kind !== "bounded") {
-    const reason = "not bounded by walls (make it with Room from walls)";
+  if (b.kind !== "bounded" || b.open) {
+    const reason = b.kind === "bounded" ? "room boundary is open" : "not bounded by walls (make it with Room from walls)";
     return { exteriorWallLength: missing(reason), doors: missing(reason), wallTypes: [] };
   }
   const gone = b.boundary.filter((ref) => !elements[ref.elementId]).length;
@@ -257,14 +296,14 @@ function boundaryTraits(elements: Elements, space: Space): { exteriorWallLength:
 function useTrait(space: Space): SpaceTrait {
   const u = space.use;
   if (!u) return missing("no use set");
-  return has(u.builtinUseId ?? u.useId);
+  return has(u.builtinUseId ?? `${u.useId} (${u.libraryId})`);
 }
 
 /** Parts and open questions by the spaces they are in, read once for the model. */
-function contentsBySpace(elements: Elements, spaces: readonly Space[]): { parts: Map<ElementId, Set<string>>; questions: Map<ElementId, SimilarSpaceQuestion[]> } {
+function contentsBySpace(elements: Elements): { parts: Map<ElementId, Set<string>>; questions: Map<ElementId, SimilarSpaceQuestion[]> } {
   const parts = new Map<ElementId, Set<string>>();
   const questions = new Map<ElementId, SimilarSpaceQuestion[]>();
-  const spacesAt = (levelId: ElementId | undefined, p: Vec2) => spaces.filter((s) => inSpace(elements, s, levelId, p));
+  const spacesAt = (levelId: ElementId | undefined, p: Vec2) => levelId ? spacesAtPoint(elements, levelId, p, closed) : [];
   for (const part of elementsOfKind(elements, "part")) {
     const at = partAnchor(part);
     if (!at) continue;
@@ -301,7 +340,6 @@ function contentsBySpace(elements: Elements, spaces: readonly Space[]): { parts:
 function traitsOf(elements: Elements, space: Space, contents: ReturnType<typeof contentsBySpace>): SpaceTraits {
   const floor = floorTraits(elements, space);
   const edges = boundaryTraits(elements, space);
-  const ceiling = space.ceilingHeightMm;
   return {
     spaceId: space.id,
     number: space.number,
@@ -311,7 +349,7 @@ function traitsOf(elements: Elements, space: Space, contents: ReturnType<typeof 
       use: useTrait(space),
       area: floor.area,
       aspect: floor.aspect,
-      ceilingHeight: typeof ceiling === "number" && Number.isFinite(ceiling) && ceiling > 0 ? has(ceiling) : missing("no ceiling height set"),
+      ceilingHeight: ceilingTrait(elements, space),
       exteriorWallLength: edges.exteriorWallLength,
       doors: edges.doors,
     },
@@ -322,8 +360,7 @@ function traitsOf(elements: Elements, space: Space, contents: ReturnType<typeof 
 }
 
 /** How close two readings of one property are: 1 the same, 0 nothing alike. Numbers: the smaller over the larger (both 0: the same). */
-function closeness(name: SimilarSpaceProperty, a: number | string, b: number | string): number {
-  if (name === "use") return a === b ? 1 : 0;
+function closeness(a: number | string, b: number | string): number {
   const x = Number(a);
   const y = Number(b);
   if (x === y) return 1;
@@ -353,10 +390,12 @@ export function similarSpaces(elements: Elements, queryId: ElementId, options: S
     if (typeof w === "number" && w > 0) weights[name] = w;
   }
   const compared = SIMILAR_SPACE_PROPERTIES.filter((n) => weights[n] !== undefined);
-  const total = compared.reduce((s, n) => s + (weights[n] ?? 0), 0);
+  // Normalize only the arithmetic. Keep the caller's weights on every receipt.
+  const scale = Math.max(...compared.map((name) => weights[name] ?? 0));
+  const total = compared.reduce((s, n) => s + (weights[n] ?? 0) / scale, 0);
 
   const spaces = elementsOfKind(elements, "space");
-  const contents = contentsBySpace(elements, spaces);
+  const contents = contentsBySpace(elements);
   const q = traitsOf(elements, query, contents);
   const above = new Set(ancestorsOf(elements, query).map((r) => r.id));
   const below = new Set<ElementId>();
@@ -391,8 +430,12 @@ export function similarSpaces(elements: Elements, queryId: ElementId, options: S
         const reason = side === "both" ? `query: ${a.missing}; match: ${b.missing}` : side === "query" ? (a.missing ?? "") : (b.missing ?? "");
         return { ...base, close: null, missing: { side, reason } };
       }
-      const close = closeness(name, a.value, b.value);
-      sum += weight * close;
+      // Compare exact source fields separately from the human-readable labels.
+      const sameUse = query.use?.builtinUseId !== undefined || s.use?.builtinUseId !== undefined
+        ? query.use?.builtinUseId === s.use?.builtinUseId
+        : query.use?.libraryId === s.use?.libraryId && query.use?.useId === s.use?.useId;
+      const close = name === "use" ? Number(sameUse) : closeness(a.value, b.value);
+      sum += (weight / scale) * close;
       return { ...base, close };
     });
     const qWalls = new Set(q.wallTypes);
@@ -416,4 +459,3 @@ export function similarSpaces(elements: Elements, queryId: ElementId, options: S
   excluded.sort((a, b) => COLLATOR.compare(a.number, b.number) || a.spaceId.localeCompare(b.spaceId));
   return { query: q, weights, results: matches.slice(0, limit), compared: matches.length, excluded };
 }
-

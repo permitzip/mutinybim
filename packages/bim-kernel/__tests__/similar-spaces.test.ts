@@ -193,3 +193,34 @@ describe("similar spaces (#2265)", () => {
 function round(v: number): number {
   return Math.round(v * 1000) / 1000;
 }
+
+describe("current space evidence", () => {
+  const base = campus().head;
+  const rooms = (extra: BimElement[]) => ({ ...base, elements: { ...base.elements, ...Object.fromEntries(extra.map((el) => [el.id, el])) } });
+
+  it("keeps independent pinned uses distinct and normalizes only the arithmetic", () => {
+    const other = outlineSpace("other", "901", { bounds: { kind: "none" }, use: { ...OFFICE, libraryId: "another" }, ceilingHeightMm: 1200 });
+    const m = rooms([other]);
+    const scores = (w: number) => read(m, "o-typed", { use: w, ceilingHeight: w }, 50).results.map((r) => [r.spaceId, r.weighted]);
+    expect(scores(1e308)).toEqual(scores(1));
+    expect(scores(1)).toContainEqual(["other", 0.2]);
+    const tiny = read(m, "o-typed", { ceilingHeight: Number.MIN_VALUE }, 50);
+    expect(tiny.results.find((r) => r.spaceId === "other")?.weighted).toBe(0.4);
+    expect(tiny.weights.ceilingHeight).toBe(Number.MIN_VALUE);
+  });
+
+  it("does not rank an open boundary using the retained outline", () => {
+    const room = base.elements["s-a"];
+    if (room?.kind !== "space" || room.bounds.kind !== "bounded") throw new Error("Expected a bounded space");
+    const opened = rooms([{ ...room, bounds: { ...room.bounds, open: { near: { x: 0, y: 0 } } } }]);
+    const traits = read(opened, "s-a", ALL).query.traits;
+    for (const item of [traits.area, traits.aspect, traits.exteriorWallLength, traits.doors]) expect(item.value).toBeNull();
+  });
+
+  it("uses a drawn ceiling before the room height and reports partial coverage", () => {
+    const ceiling = (width: number) => ({ id: "ceiling", kind: "ceiling", levelId: "L1", version: 1, authoredRev: {},
+      form: "flat", heightMm: 2400, outline: rect(40000, 0, width, 3800).outline }) as unknown as BimElement;
+    expect(read(rooms([ceiling(5800)]), "o-twin", ALL).query.traits.ceilingHeight.value).toBe(2400);
+    expect(read(rooms([ceiling(3000)]), "o-twin", ALL).query.traits.ceilingHeight.value).toBeNull();
+  });
+});
