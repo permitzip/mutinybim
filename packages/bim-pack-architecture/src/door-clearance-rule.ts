@@ -460,6 +460,7 @@ function doorRule(id: string, exteriorLanding: boolean, title: string): RuleDef 
     version: 5,
     pack: "architecture",
     coordinationGroup: "door_clearance",
+    constructability: "blocked door",
     rank: 1296,
     severity: exteriorLanding ? "error" : "warning",
     scope: "element",
