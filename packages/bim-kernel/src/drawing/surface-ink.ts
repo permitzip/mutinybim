@@ -25,7 +25,7 @@ export interface FaceInk {
 const DARKEST = 0.3;
 const LIGHTEST = 0.94;
 /** The least light a face gets, facing away. */
-const AMBIENT = 0.68;
+const AMBIENT = 0.75;
 
 /** The gray whose lightness on paper is this color's, over the range that keeps lines readable. */
 export function greyOfColor(rgb: number): number {
@@ -97,7 +97,7 @@ export class SurfaceInks {
     // The way out of a face in the model, from its plane on the drawing.
     const facing = (f: Face) => unit(sum(near, 1, u, -f.a, v, -f.b));
     // Light from over the viewer's left shoulder: a top is brighter than a side, and two sides differ.
-    const light = unit(sum(unit(near), 1, unit(v), 0.5, unit(u), -0.4));
+    const light = unit(sum(unit(near), 1, unit(v), 0.6, unit(u), -0.4));
     return {
       seeThrough: (face) => (this.look(face, solidOf(face.owner), () => facing(face)).opacity ?? 1) < 1,
       ink: (face, tone) => {

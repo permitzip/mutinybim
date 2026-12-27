@@ -12,6 +12,7 @@ import type { FieldBlockSpec } from "./blocks/types";
 import type { Discipline, ElementId, ModelElementBase, Partition, Vec2, ViewElement, BimElement } from "./types";
 import type { CropBox3d, View3dCamera, WalkCourse } from "./view3d";
 import type { WalkProfile } from "./walk/body";
+import type { WalkGame } from "./walk/game";
 import type { ViewAtmosphere } from "./view-atmosphere";
 import type { Flythrough } from "./flythrough";
 import type { FormScheduleDefinition } from "./schedules/forms/types";
@@ -244,7 +245,10 @@ export interface ReferenceDisplay {
 export interface SectionCut {
   readonly start: Vec2;
   readonly end: Vec2;
-  /** +1 looks to the left of start→end, -1 to the right. */
+  /**
+   * +1 looks to the left of start→end, so `start` is at the drawing's left. -1 looks to the right, so `end` is.
+   * The crop and the view's own notes measure from that left end (`seenCut`).
+   */
   readonly direction: 1 | -1;
   /** How far beyond the cut line the section sees, in model mm. */
   readonly depthMm: number;
@@ -342,7 +346,7 @@ export const VIEW_TEMPLATE_LOCK_GROUP_KEYS: Readonly<Record<ViewTemplateLockKey,
 /** Reusable view settings stored on a `view_template` (including any pack-registered `ViewGraphicsHints`). */
 export type ViewTemplateProps = Omit<
   ViewProps,
-  "level" | "levelElevationMm" | "section" | "profile" | "chart" | "cropView" | "cropPolygon" | "showCropBox" | "camera3d" | "cropBox3d" | "walkCourse" | "flythrough" | "workingFor" | "locked" | "schedule" | "formSchedule" | "scheduleV2" | "diagram" | "viewTemplateId" | "linkedElementIds" | "linkedSystemIds" | "lastReviewedRevision" | "detailSource"
+  "level" | "levelElevationMm" | "section" | "profile" | "chart" | "cropView" | "cropPolygon" | "showCropBox" | "camera3d" | "cropBox3d" | "walkCourse" | "walkGame" | "flythrough" | "workingFor" | "locked" | "schedule" | "formSchedule" | "scheduleV2" | "diagram" | "viewTemplateId" | "linkedElementIds" | "linkedSystemIds" | "lastReviewedRevision" | "detailSource"
 >;
 
 /** A saved, reusable view template bound live to any number of views via `ViewProps.viewTemplateId`. */
@@ -435,6 +439,7 @@ export const KNOWN_VIEW_TEMPLATE_KERNEL_KEYS: ReadonlySet<string> = new Set([
   "camera3d",
   "cropBox3d",
   "walkCourse",
+  "walkGame",
   "atmosphere",
   "flythrough",
   "workingFor",
@@ -743,6 +748,8 @@ export interface ViewProps extends ViewGraphicsHints {
   readonly walkProfile?: WalkProfile;
   /** 3D views only. Checkpoint locations and optional guide for a first-person walk. */
   readonly walkCourse?: WalkCourse;
+  /** 3D views only: a game to play while walking (`walk/game.ts`). Stored only when peers advertise `views:walk-game_2`. */
+  readonly walkGame?: WalkGame;
   /** 3D views only: the 3D crop box; it crops while `cropView` is on and shows while `showCropBox` is on. */
   readonly cropBox3d?: CropBox3d;
   /** 3D views only: saved lighting, solar time, HDRI environment, exposure, emitter override, and site-context visibility (`view-atmosphere.ts`). */

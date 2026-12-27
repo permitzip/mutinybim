@@ -11,6 +11,7 @@ import { loadPointPosition } from "../load-points/model";
 import { instanceMaterial, materialIn, parseHexColor } from "../materials/registry";
 import { elementSurfaceGroup, elementSurfaces, surfaceGroupOfClassPart, surfaceGroupOfShape, surfaceLook, shapeMaterial, type Surface, type SurfaceGroup, type SurfacePiece } from "../materials/surface";
 import type { MaterialDef } from "../materials/contract";
+import { isPartMaterialRef } from "../materials/part-materials";
 import { partMaterialMeshes, partMesh, partModelReady } from "../part-model/engine";
 import type { PhaseStanding } from "../organization/standing";
 import { meshFileBodyOf, meshFileLoaded } from "../part-model/mesh-file";
@@ -39,6 +40,7 @@ import { isFaceConnection } from "../routing/topology";
 import type { RunPoint, RunSize } from "../routing/types";
 import { elementValues } from "../store";
 import { levelOf } from "../fields/providers/level-room";
+import { wholePlates, type UprightBlock } from "../placement/join-pieces";
 import type { BimElement, ElementId, ModelState, PartInstance, PartTypeElement, Vec2 } from "../types";
 import { UNIT_SCALE_FROM_MM } from "./mesh-coordinates";
 import { meshIdSample, type MeshExclusion, type MeshSceneFacts } from "./mesh-manifest";
@@ -663,8 +665,10 @@ function appendKindSolidShape(builder: MeshBuilder, shape: KindSolidShape, radia
     return;
   }
   if (shape.form === "prisms") {
-    for (const block of shape.blocks) {
-      appendPrism(builder, block.outline, [], block.z0, block.z1, block.tilt0, block.tilt1);
+    // A body divided round its openings (a roof) exports as its whole plates, with no walls inside it.
+    const plates: readonly (UprightBlock & { readonly holes?: readonly (readonly Vec2[])[] })[] = shape.divided ? wholePlates(shape.blocks) : shape.blocks;
+    for (const block of plates) {
+      appendPrism(builder, block.outline, block.holes ?? [], block.z0, block.z1, block.tilt0, block.tilt1);
     }
     return;
   }
@@ -792,12 +796,13 @@ const GROUP_NAME: Readonly<Record<SurfaceGroup, string>> = {
   insulation: "Insulation default",
   mounting_plane: "Mounting plane default",
   filler: "Frame default",
+  closure: "Door leaf default",
   glazing: "Glass",
 };
 
 /** The material of one piece of an element: the surface the 3D editor and printed drawings show there. */
 function exportMaterialOf(model: ModelState, el: BimElement, surface: Surface): ExportMaterial {
-  const mat = surface.materialId ? materialIn(model.elements, surface.materialId) : null;
+  const mat = surface.finish ?? (surface.materialId ? materialIn(model.elements, surface.materialId) : null);
   const look = surfaceLook(surface, mat);
   const system = surface.tint !== undefined && "systemId" in el && typeof el.systemId === "string" ? model.elements[el.systemId] : undefined;
   const hexColor = mat && surface.tint === undefined ? mat.color : `#${look.color.toString(16).padStart(6, "0")}`;
@@ -1151,7 +1156,8 @@ function extractExportSceneInScope(model: ModelState, scope: ExportScope, option
   const materialIndexesOf = (el: BimElement): ((ref: PieceRef) => number) => {
     const surfaceOf = elementSurfaces(model, el);
     return (ref) => {
-      const materialId = ref.materialId ? materialIn(model.elements, ref.materialId)?.id : undefined;
+      // A piece naming a material the model doesn't have shows the element's own.
+      const materialId = ref.materialId && (isPartMaterialRef(ref.materialId) || materialIn(model.elements, ref.materialId)) ? ref.materialId : undefined;
       const material = exportMaterialOf(model, el, surfaceOf({ group: ref.group ?? elementSurfaceGroup(model, el) ?? "structure", ...(materialId ? { materialId } : {}) }));
       let index = materialMap.get(material.id);
       if (index === undefined) {

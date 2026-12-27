@@ -6,6 +6,7 @@ import type { RunFitting, RunSegment } from "../routing/types";
 import type { BimElement, ModelState } from "../types";
 import type { MaterialDef } from "./contract";
 import { parseHexColor } from "./luminance";
+import { partOwnMaterial } from "./part-materials";
 import { instanceMaterial, materialIn, materialOf, resolveElementFaceMaterials, resolveElementSurfaceMaterial } from "./registry";
 import { wallExteriorSide } from "./wall-side";
 
@@ -38,8 +39,10 @@ export type SurfaceGroup =
   | "insulation"
   /** A mounting plane: see-through, and a surface parts are placed on. */
   | "mounting_plane"
-  /** What fills a host's void by its class body (frames, leaves, sills, louvre blades). */
+  /** What fills a host's void by its class body (frames, sills, louvre blades). */
   | "filler"
+  /** What moves to close an opening: a leaf that swings, slides or folds, a section or curtain that lifts. */
+  | "closure"
   /** A class body's `glazing` parts: see-through. */
   | "glazing";
 
@@ -69,6 +72,7 @@ export const SURFACE_GROUP_LOOK: Readonly<Record<SurfaceGroup, SurfaceLook>> = {
   insulation: { color: 0xe8d9a8, roughness: 0.95, metalness: 0, opacity: 0.35 },
   mounting_plane: { color: 0x8fb3d9, roughness: 0.9, metalness: 0, opacity: 0.25 },
   filler: { color: 0x3c3a37, roughness: 0.42, metalness: 0.32 },
+  closure: { color: 0xb7b1a6, roughness: 0.5, metalness: 0 },
   glazing: { color: 0x7ba9c4, roughness: 0.06, metalness: 0.28, opacity: 0.36 },
 };
 
@@ -134,7 +138,7 @@ export function shapeMaterial(shape: KindSolidShape): string | undefined {
 
 /** The group of one part of a class body. */
 export function surfaceGroupOfClassPart(part: ClassSolidPart): SurfaceGroup {
-  if (part.look === "glazing") return "glazing";
+  if (part.look === "glazing" || part.look === "closure") return part.look;
   // A part of a wall with its own finish is a frame in it (a storefront's bars), not the wall's face.
   if (part.shape.role === "architecture") return part.shape.category === "walls" && !part.materialId ? "wall" : "filler";
   return part.shape.role === "equipment" ? "equipment" : "pipe";
@@ -145,6 +149,8 @@ export interface Surface {
   readonly group: SurfaceGroup;
   /** A material's id. Absent: the group's look. */
   readonly materialId?: string;
+  /** The material itself, when a part type brings its own: no registry or model holds it. */
+  readonly finish?: MaterialDef;
   /** 0xRRGGBB: the run's system color, shown over its material. */
   readonly tint?: number;
 }
@@ -218,6 +224,8 @@ export function elementSurfaces(model: Pick<ModelState, "elements">, el: BimElem
   // A finish set on this element covers its parts' own; a wall's or floor's covers one side at a time.
   const covers = own !== null && el.kind !== "wall" && el.kind !== "slab" && instanceMaterial(model, el) !== null;
   const sided = sideMaterial(model, el);
+  const type = el.kind === "part" ? model.elements[el.typeId] : el;
+  const brings = (ref: string | undefined) => (type?.kind === "part_type" ? partOwnMaterial(type.definition, ref) : null);
   return (piece) => {
     const { group } = piece;
     if (group === "insulation" && run) {
@@ -227,6 +235,8 @@ export function elementSurfaces(model: Pick<ModelState, "elements">, el: BimElem
     // Glass stays glass whatever its frame is finished in.
     if (group === "glazing" || group === "insulation") return piece.materialId ? { group, materialId: piece.materialId } : { group };
     if (covers) return { group, materialId: own.id };
+    const brought = brings(piece.materialId);
+    if (brought) return { group, materialId: brought.id, finish: brought };
     const materialId = piece.materialId ?? sided?.(piece.side) ?? usual ?? own?.id;
     return { group, ...(materialId ? { materialId } : {}), ...tint };
   };
@@ -246,5 +256,5 @@ export function surfaceLook(surface: Pick<Surface, "group" | "tint">, material: 
 
 /** `surfaceLook`, with the material read from the model. */
 export function lookOfSurface(model: Pick<ModelState, "elements">, surface: Surface): SurfaceLook {
-  return surfaceLook(surface, surface.materialId ? materialIn(model.elements, surface.materialId) : null);
+  return surfaceLook(surface, surface.finish ?? (surface.materialId ? materialIn(model.elements, surface.materialId) : null));
 }
