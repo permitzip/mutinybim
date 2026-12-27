@@ -95,9 +95,17 @@ export function showcaseWoodProductsDesign(m: ModelState): readonly Command[] {
   } }];
   const segment = lateral.segments.find((s) => s.counted);
   if (!segment) throw new Error("S-626: S-613 has no counted shear wall.");
+  // Independent strength-level envelopes for both actions. The house's ASD
+  // reactions remain a coverage check, not a conversion to strength loads.
   const anchorages: AnchorageSetting[] = [
-    { id: "AB1", at: { connection: "HD1" }, demands: [{ name: "0.9D + 1.0W", kind: "wind", tension_lb: 4000, along_lb: 0, across_lb: 0, source: SYN }], anchorage: { ...common, concrete: { ...concrete, edges_in: { along: [12, 60], across: [12, 12] } }, anchors: { ...rod, embedment_in: 8, in_shear: 1 } } },
-    { id: "AB2", at: { sill: [segment.id] }, demands: [{ name: "1.0W", kind: "wind", tension_lb: 0, along_lb: 4400, across_lb: 0, source: SYN }], anchorage: { ...common, concrete: { ...concrete, edges_in: { along: [12, 12], across: [12, 12] } }, anchors: { ...rod, embedment_in: 7, along: { count: 3, spacing_in: 32 }, in_shear: 3 } } },
+    { id: "AB1", at: { connection: "HD1" }, demands: [
+      { name: "0.9D + 1.0W", kind: "wind", tension_lb: 4000, along_lb: 0, across_lb: 0, source: SYN },
+      { name: "Seismic envelope", kind: "seismic", tension_lb: 3500, along_lb: 0, across_lb: 0, source: SYN },
+    ], anchorage: { ...common, concrete: { ...concrete, edges_in: { along: [12, 60], across: [12, 12] } }, anchors: { ...rod, embedment_in: 8, in_shear: 1 } } },
+    { id: "AB2", at: { sill: [segment.id] }, demands: [
+      { name: "1.0W", kind: "wind", tension_lb: 0, along_lb: 4400, across_lb: 0, source: SYN },
+      { name: "Seismic envelope", kind: "seismic", tension_lb: 0, along_lb: 3500, across_lb: 0, source: SYN },
+    ], anchorage: { ...common, concrete: { ...concrete, edges_in: { along: [12, 12], across: [12, 12] } }, anchors: { ...rod, embedment_in: 7, along: { count: 3, spacing_in: 32 }, in_shear: 3 } } },
   ];
   // What each was checked for is read back, then recorded, as the script kit does.
   const read = (s: ConnectorSettings) => {

@@ -208,6 +208,19 @@ function pointsOf(src: Source, c: Pick<ConnectorConnection, "at">): { readonly p
 
 const stated = (c: Pick<ConnectorConnection, "id" | "demands">): ConnectorDemand[] => (c.demands ?? []).map((d, i) => ({ name: d.combination ?? `stated ${d.direction}`, direction: d.direction, lb: d.lb, basis: d.basis, duration: d.basis === "asd" ? d.duration ?? null : null, ...(d.basis === "lrfd" ? { timeEffect: d.timeEffect ?? null } : {}), source: d.source, combination: d.combination ?? `${c.id}:${i}` }));
 
+/** Product dimensions and locations for the geometric readers. Leave connection,
+ * member, and anchorage checks to the design reader. In particular the version
+ * of a code determination is not an input to a clash solid. */
+export function connectorPlacements(elements: Elements, el: BimElement): { product: ConnectorProduct; points: PlacedPoint[] }[] {
+  if (!isConnectorSet(el)) return [];
+  const { settings } = readConnectorSettings(el);
+  const src = sourceOf(elements, settings, "imperial");
+  return settings.connections.flatMap((c) => {
+    const product = c.product ? settings.library[c.product] : undefined;
+    return product ? [{ product, points: pointsOf(src, c).points }] : [];
+  });
+}
+
 function signatureOf(c: ConnectorConnection, product: ConnectorProduct | null, points: readonly PlacedPoint[]): string {
   const r = (v: number | null) => (v === null ? null : Math.round(v * 100) / 100);
   return inputDigest([product, c.service ?? null, c.fasteners ?? null, points.map((p) => [p.id, p.kind, r(p.widthIn), r(p.depthIn), p.to.kind, p.to.id, r(p.to.widthIn), p.hung, r(p.skewDeg), r(p.slopeDeg), p.demands.map((d) => [d.name, d.direction, Math.round(d.lb), d.basis, loadFactorOf(d.basis, d)])])]);
