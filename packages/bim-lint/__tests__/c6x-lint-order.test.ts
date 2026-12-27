@@ -107,7 +107,7 @@ const ADDED_JUNCTIONS = ["wall-junction-target", "wall-junction-coverage", "wall
 /** The Architecture add-on's door clearance check (MEP and components in a door's swing or landing), in the coordination group after the stair arrival. */
 // A typed wall checked against its type's thickness: after the door clearance rules, before the 1300 add-on group.
 const ADDED_TYPE_SIZES = ["wall-thickness-differs-from-type"];
-const ADDED_DOOR_CLEARANCE = ["architecture.door_clearance", "architecture.exterior_door_landing"];
+const ADDED_DOOR_CLEARANCE = ["architecture.door_clearance", "architecture.exterior_door_landing", "architecture.door_landing_side"];
 
 /** The Architecture add-on's check that a hollow metal frame was worked for the wall it stands in, after the door clearance rules. */
 const HOLLOW_METAL_WALL = "architecture.hollow_metal_wall";
@@ -326,8 +326,9 @@ describe("c6x-lint-order", () => {
     const rules = activeLintRules();
     const door = rules.filter((r) => ADDED_DOOR_CLEARANCE.includes(r.id));
     expect(door.map((r) => [r.id, r.severity, r.pack, r.version, lintRuleRank(r)])).toEqual([
-      ["architecture.door_clearance", "warning", "architecture", 5, 1296],
-      ["architecture.exterior_door_landing", "error", "architecture", 5, 1296],
+      ["architecture.door_clearance", "warning", "architecture", 6, 1296],
+      ["architecture.exterior_door_landing", "error", "architecture", 6, 1296],
+      ["architecture.door_landing_side", "info", "architecture", 1, 1296],
     ]);
     expect(rules.findIndex((r) => r.id === "architecture.stair_arrival")).toBeLessThan(rules.indexOf(door[0]!));
   });

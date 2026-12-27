@@ -8263,7 +8263,7 @@ export interface DoorClearanceSpec {
   readonly codeBasis?: "IRC R311.3" | "IBC 1010.1.5" | "IBC 1010.1.5 Exception" | "IBC 1010.1.6";
   /** The project's own landing depth from the wall face, over the code basis's. */
   readonly landingDepth?: Measure;
-  /** How far the landing reaches past each jamb (default 3 in.). */
+  /** How far past each jamb to note what stands beside the landing (default 3 in., 0 for none). Never a warning or an error. */
   readonly widthAllowance?: Measure;
   readonly scope?: "touched" | "level" | "all";
   readonly level?: string;
