@@ -198,7 +198,35 @@ export function memberPortRefusal(
   return `A member connector can't use "${port.systemKind ?? ""}". Enable the add-on for its bearing service and use a face with shape "none".`;
 }
 
-/** A part type's connectors this command added or changed: their domain must be drawable, and new `values` / `endType` / `role` / `openAsDesigned` need the peer to read them. Shipped starter/showcase types downgrade cleanly for older peers, matching `linkForPeer`. */
+/** Connectors named in full by one refusal; the rest are counted. */
+const LOST_CONNECTORS_NAMED = 6;
+
+/**
+ * What this save would take off the stored connectors without anyone asking. An app or script server from before a
+ * connector field drops it when it reads the type, then saves the whole type. Leaving out a value the peer can't read
+ * is that loss. A peer that reads the field may clear it, and a connector left out altogether is the person's own edit.
+ */
+function lostConnectorValues(next: readonly PartConnector[], before: ReadonlyMap<string, PartConnector>): string | null {
+  const readsRole = peerReads(CONNECTOR_ROLE_FEATURE);
+  const readsEndType = peerReads(CONNECTOR_END_TYPES_FEATURE);
+  const readsOpen = peerReads(PARTS_CONNECTOR_DISPOSITIONS_FEATURE);
+  if (readsRole && readsEndType && readsOpen) return null;
+  const lost = next.flatMap((c) => {
+    const was = before.get(c.id);
+    if (!was) return [];
+    const values = [
+      ...(!readsRole && was.role !== undefined && c.role === undefined ? [`role (${was.role})`] : []),
+      ...(!readsEndType && was.endType !== undefined && c.endType === undefined ? [`end type (${was.endType})`] : []),
+      ...(!readsOpen && was.openAsDesigned === true && c.openAsDesigned === undefined ? ["open-as-designed mark"] : []),
+    ];
+    return values.length > 0 ? [`${was.label}: ${values.join(", ")}`] : [];
+  });
+  if (lost.length === 0) return null;
+  const more = lost.length - LOST_CONNECTORS_NAMED;
+  return lost.slice(0, LOST_CONNECTORS_NAMED).join("; ") + (more > 0 ? `; and ${more} more connector${more === 1 ? "" : "s"}` : "");
+}
+
+/** A part type's connectors this command added or changed: their domain must be drawable, and new `values` / `endType` / `role` / `openAsDesigned` need the peer to read them, and so does leaving out a stored `endType`, `role` or `openAsDesigned`. Shipped starter/showcase types downgrade cleanly for older peers, matching `linkForPeer`. */
 function checkConnectors(working: Record<string, BimElement>, next: Extract<BimElement, { kind: "part_type" }>, prior: BimElement | undefined): void {
   const before = new Map<string, PartConnector>(prior?.kind === "part_type" ? prior.definition.connectors.map((c) => [c.id, c]) : []);
   // The kernel's own connector domains draw whichever add-ons are on; a row may add a domain of its own.
@@ -229,6 +257,10 @@ function checkConnectors(working: Record<string, BimElement>, next: Extract<BimE
     if (c.openAsDesigned !== undefined && c.openAsDesigned !== was?.openAsDesigned && !peerReads(PARTS_CONNECTOR_DISPOSITIONS_FEATURE)) {
       refuse("invalid_value", `${name}'s ${c.label} open-as-designed setting can't be saved yet: the model server this model is open on is an older version that doesn't store connector dispositions. Try again once the server is updated`, [next.id]);
     }
+  }
+  const lost = lostConnectorValues(downgraded.connectors, before);
+  if (lost) {
+    refuse("invalid_value", `${name} can't be saved from this older version, because it would drop connector settings it doesn't store. ${lost}. Nothing was saved. Update the app or script server you are saving from, then save again`, [next.id]);
   }
   if (downgraded !== next.definition) working[next.id] = { ...next, definition: downgraded };
 }
