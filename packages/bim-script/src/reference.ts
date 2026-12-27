@@ -412,7 +412,7 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.steelRoof",
-    summary: "Frame a shed, gable or hip roof in cold-formed steel from its planes. layout states the rafter (800S162-54), spacingMm and supports (ids of the walls it bears on), and optionally ridge (size, plies, postsMm, post: a ridge that carries the rafters, needed by gables), hip (size, plies: needed by hip roofs), header, trimmer, headerPlies and trimmerPlies (needed when the roof has an opening), openings by id (opening1), blockingAtSupports, bridging and rafters by number. Rafters stay whole at the wall and a stated connection carries them: nothing is notched. design states loads on plan, uplift square to the roof, material, bracing and connections, each with its source; cases gives other loads by roof plane (snow on one side) and placed puts a drift, pond or unit on part of it, both as the engineer states them. Valleys, non-convex roofs, trusses and rafter ties are reported as not framed. A roof framed in wood is refused. Read wall, component, determination and architecture.roof.",
+    summary: "Frame a shed, gable or hip roof in cold-formed steel from its planes. layout states the rafter (800S162-54), spacingMm and supports (ids of the walls it bears on), and optionally ridge (size, plies, postsMm, post: a ridge that carries the rafters, needed by gables), hip (size, plies: needed by hip roofs), header, trimmer, headerPlies and trimmerPlies (needed when the roof has an opening), openings by id (opening1), blockingAtSupports, bridging and rafters by number. Rafters stay whole at the wall and a stated connection carries them: nothing is notched. design states loads on plan, uplift square to the roof, material, bracing and connections, each with its source; cases gives other loads by roof plane (snow on one side) and placed puts a drift, pond or unit on part of it, both as the engineer states them. The schedule's cut list prints slopes as 6/12, or in a metric model as degrees (percent under 2 in 12). Valleys, non-convex roofs, trusses and rafter ties are reported as not framed. A roof framed in wood is refused. Read wall, component, determination and architecture.roof.",
     topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "steel rafter", "metal rafter", "roof framing", "rafter", "jack rafter", "hip", "ridge", "gable", "shed roof", "header", "trimmer", "skylight", "uplift", "bridging", "cut list", "takeoff", "commercial", "residential"],
     signature: "steelRoof(ctx: ScriptContext, spec: SteelRoofSpec): string",
     example: kitExampleSource("steel-roof-framing"),
@@ -6286,7 +6286,7 @@ export interface ScheduleRow { readonly key: string; readonly element: string; r
 export interface ScheduleRowsOptions { readonly offset?: number; readonly limit?: number; readonly units?: "si" | "display" }
 export interface ScheduleRows { readonly name: string; readonly columns: readonly { readonly id: string; readonly heading: string; readonly valueType: string; readonly quantityKind?: string; readonly unit?: string }[]; readonly rows: readonly ScheduleRow[]; readonly totals: Readonly<Record<string, number | null>>; readonly displayTotals: Readonly<Record<string, string>>; readonly totalRows: number }
 export interface ScheduleCellEditSpec { readonly row: string; readonly column: string; readonly value: number | string | boolean | Measure | null }
-export interface ScheduleCellEditResult { readonly edited: number; readonly affectedElementIds: readonly string[]; readonly scopes: readonly ("instance" | "type")[] }
+export interface ScheduleCellEditResult { readonly edited: number; readonly affectedElementIds: readonly string[]; readonly scopes: readonly ("instance" | "type")[]; readonly confirm: readonly string[] }
 export interface CalendarSource { readonly documentId: string; readonly revision: string; readonly locator: string }
 export type CalendarWeekday = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 export interface BusinessCalendar {
@@ -12666,8 +12666,10 @@ export interface AssetValue<T> { readonly value: T | null; readonly basis: Asset
 export interface MaintenanceTask { readonly task: string; readonly intervalMonths: number; readonly reference: string | null }
 /** The space an asset stands in (by location). */
 export interface AssetSpace { readonly id: string; readonly kind: "space" | "room"; readonly number: string | null; readonly name: string }
-/** A system an asset is joined to through a run on one of its connectors. */
-export interface AssetSystem { readonly id: string; readonly name: string; readonly connectors: readonly string[] }
+/** One feeder chain step: a link (circuit or feeder) written "MDP-2,4,6" or "T-1 to LP-1", and the equipment it comes from (source: its mark). */
+export interface AssetFeedStep { readonly linkId: string; readonly link: string; readonly role: string; readonly sourceId: string; readonly source: string }
+/** A system an asset is on. via "run": a joined run's mep system. via "served_from": the power circuit serving it (id: the link) with chain (its link first, then each feeder up) and name "Power: MDP-2,4,6 > T-1"; complete false when the chain stopped early (problems say why). */
+export interface AssetSystem { readonly id: string; readonly name: string; readonly connectors: readonly string[]; readonly via: "run" | "served_from"; readonly chain?: readonly AssetFeedStep[]; readonly complete?: boolean }
 export type AssetRegisterField = "level" | "space" | "system" | "manufacturer" | "model" | "warrantyEnd" | "expectedLifeYears" | "maintenance";
 /** One asset. assetId: the part's element id (stable). missing: the fields with no value, in register order. */
 export interface AssetRegisterRow {

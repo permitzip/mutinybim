@@ -454,6 +454,16 @@ export type Bearing = { readonly kind: "footing" | "pedestal" | "column"; readon
 
 const supportBucketCache = new WeakMap<FrameSupports, Buckets<FrameSupportColumn>>();
 
+function supportColumns(model: StructureModel): Buckets<FrameSupportColumn> {
+  const supports = frameSupportsOf(model);
+  let buckets = supportBucketCache.get(supports);
+  if (!buckets) {
+    buckets = new Buckets(supports.columns, 2000);
+    supportBucketCache.set(supports, buckets);
+  }
+  return buckets;
+}
+
 type BeamElement = Extract<BimElement, { kind: "beam" }>;
 const bodiesByRecord = new WeakMap<ModelState["elements"], (p: Vec2) => BeamBody[]>();
 
@@ -505,12 +515,7 @@ export function beamEndColumnFit(model: StructureModel, beamId: string, end: "st
   if (el?.kind !== "beam") return null;
   const body = placedBody(model.elements, el);
   if (!body) return null;
-  const supports = frameSupportsOf(model);
-  let buckets = supportBucketCache.get(supports);
-  if (!buckets) {
-    buckets = new Buckets(supports.columns, 2000);
-    supportBucketCache.set(supports, buckets);
-  }
+  const buckets = supportColumns(model);
   const at = end === "start" ? body.start : body.end;
   const z = end === "start" ? body.startZMm : body.endZMm;
   const bearings = columnSupportCandidates(model, buckets, body, at, z);
@@ -814,6 +819,30 @@ function girderSeat(target: FrameBeam, at: Vec2, z: number) {
   return { stationMm, projectedMm: projection.station, gap, heightGap };
 }
 
+/** The support search shared by the gravity analysis and the warning on a wood seat. */
+function columnPath<C extends FrameSupportColumn>(
+  model: StructureModel, beam: BeamBody, end: "start" | "end", columns: Buckets<C>,
+  beamsNear: (p: Vec2) => readonly BeamBody[], explicitId: string | null,
+) {
+  const at = end === "start" ? beam.start : beam.end;
+  const z = end === "start" ? beam.startZMm : beam.endZMm;
+  const contactColumns = columnSupportCandidates(model, columns, beam, at, z);
+  // A named girder is what carries the end, so the column under that girder is no rival to it.
+  const under = contactColumns.length === 1 || explicitId ? null : columnsThrough(model, beam, end, beamsNear, columns, true);
+  const directColumns = contactColumns.length > 0 || !under ? contactColumns : under.columns;
+  return { under, directColumns };
+}
+
+/** A stud may touch the plate while several studs compete for its load. A centred stud
+ * or a supported pair resolves the choice before a warning can be issued. */
+export function conflictingPlateStuds(model: StructureModel, beam: BeamElement, end: "start" | "end"): readonly string[] {
+  const body = placedBody(model.elements, beam);
+  if (!body) return [];
+  const { under, directColumns } = columnPath(model, body, end, supportColumns(model), beamBodiesNear(model.elements), null);
+  if (under?.plate && typeof under.plate !== "string") return [];
+  return directColumns.length > 1 ? directColumns.map((c) => c.id).sort() : [];
+}
+
 function beamSupportAt(
   model: StructureModel,
   beam: FrameBeam,
@@ -826,10 +855,7 @@ function beamSupportAt(
   const at = end === "start" ? beam.start : beam.end;
   const z = end === "start" ? beam.startZMm : beam.endZMm;
   const explicitId = end === "start" ? beam.startSupportId : beam.endSupportId;
-  const contactColumns = columnSupportCandidates(model, columns, beam, at, z);
-  // A named girder is what carries the end, so the column under that girder is no rival to it.
-  const under = contactColumns.length === 1 || explicitId ? null : columnsThrough(model, beam, end, (p) => beamBuckets.near(p), columns, true);
-  const directColumns = contactColumns.length > 0 || !under ? contactColumns : under.columns;
+  const { under, directColumns } = columnPath(model, beam, end, columns, (p) => beamBuckets.near(p), explicitId);
   const invalid = end === "start" ? beam.invalidStartSupport : beam.invalidEndSupport;
   if (invalid) {
     return { support: null, reason: `${beam.label}'s ${end} support reference isn't a member id` };

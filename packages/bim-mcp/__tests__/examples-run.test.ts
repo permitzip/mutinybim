@@ -3524,6 +3524,20 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(r.model.elements["sched-stack-dfu"]).toMatchObject({ kind: "view", viewType: "schedule" });
   }, 120_000);
 
+  it("grouped-row-locked-item on Showcase: the G-466 row edit changes the unlocked markers and leaves ZM-2 (#2317)", async () => {
+    const r = await runExample(KIT_EXAMPLE_SOURCES["grouped-row-locked-item"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(r.report?.find((x) => x.label === "Changed")?.value).toEqual(["zm-1", "zm-3"]);
+    expect(r.report?.find((x) => x.label === "Asks first")?.value).toEqual(["Changes 2 of 3 items on this row. 1 is locked and stays as it is."]);
+    const zone = (id: string) => { const el = r.model.elements[id]; return el?.kind === "part" ? el.values.zone_note : undefined; };
+    expect(["zm-1", "zm-2", "zm-3"].map(zone)).toEqual(["West", "South", "West"]);
+  }, 120_000);
+
+  it("grouped-row-locked-item on a new model: builds the markers, locks one and leaves it out", async () => {
+    const r = await run("grouped-row-locked-item");
+    expect(r.report?.find((x) => x.label === "Changed")?.value).toEqual(["zm-1", "zm-3"]);
+    expect(r.report?.find((x) => x.label === "Asks first")?.value).toEqual(["Changes 2 of 3 items on this row. 1 is locked and stays as it is."]);
+  }, 120_000);
+
   it("schedule-pick-values on Showcase: in keeps the picked stacks, not_in the others (#1296)", async () => {
     const r = await runExample(KIT_EXAMPLE_SOURCES["schedule-pick-values"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
     expect(r.report?.find((x) => x.label === "Picked stacks")?.value).toEqual(["1", "3"]);
