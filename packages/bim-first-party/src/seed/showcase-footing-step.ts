@@ -22,7 +22,8 @@ const FT = 304.8;
 const X0 = 400_000;
 const Y0 = 640_000;
 const at = (x: number, y: number) => ({ x: X0 + x * FT, y: Y0 + y * FT });
-const pt = (xIn: number, yIn: number): Vec2 => ({ x: Math.round(xIn * IN * 1000) / 1000, y: Math.round(yIn * IN * 1000) / 1000 });
+const fromInches = (n: number) => Math.round(n * IN * 1000) / 1000;
+const pt = (xIn: number, yIn: number): Vec2 => ({ x: fromInches(xIn), y: fromInches(yIn) });
 
 export const FOOTING_STEP_SHEET = "sheet-s540";
 export const FOOTING_STEP_DETAIL_VIEW = "view-detail-typ-footing-step";
@@ -204,7 +205,7 @@ function modelCommands(): Command[] {
       elementId: id,
       ...common,
       placement: { kind: "point", position: at(20 + (fromMm + lengthMm / 2) / FT, 0), rotationDeg: 0 },
-      baseOffsetMm: topIn * IN,
+      baseOffsetMm: fromInches(topIn),
       size: { widthMm: lengthMm, depthMm: WIDTH_IN * IN },
       values: { mark, "material.id": "architecture.concrete_slab", "struct.footing_thickness_mm": thicknessMm, ...extra },
     }) as Command;
