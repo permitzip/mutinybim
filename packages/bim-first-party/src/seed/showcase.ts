@@ -298,6 +298,7 @@ import { HUNG_PANELS_SYSTEM, showcaseHungPanels } from "./showcase-hung-panels";
 import { showcaseWallHeadGap } from "./showcase-wall-head-gap";
 import { showcaseGivenStair, showcaseGivenStairSheet } from "./showcase-stair-given-sizes";
 import { showcaseConstructabilitySheet } from "./showcase-constructability";
+import { EXCLUDE_RATING_SWAP, showcaseRatingSwap } from "./showcase-rating-swap";
 import { showcaseLightingSheetCheck } from "./showcase-lighting-sheet-check";
 import { showcaseBuildingCodeGarage, showcaseBuildingCodeSheet } from "./showcase-building-code";
 import { showcaseFallHazardSheet } from "./showcase-fall-hazards";
@@ -321,6 +322,7 @@ import { showcaseHiddenLinkedElementsSheet } from "./showcase-hidden-linked-elem
 import { showcaseLocalLinkedObjectsSheet } from "./showcase-local-linked-objects";
 import { showcaseLinkedPropertiesAdviceSheet } from "./showcase-linked-properties-advice";
 import { showcaseLayoutPointsSheet } from "./showcase-layout-points";
+import { showcaseSiteSafetyZones } from "./showcase-site-safety-zones";
 import { showcaseSimilarSpacesSheet } from "./showcase-similar-spaces";
 import { showcaseBcfTopicsSheet } from "./showcase-bcf-topics";
 import { showcaseFocusedLayout } from "./showcase-focused-layout";
@@ -340,6 +342,7 @@ import { showcaseLoadReportSheet } from "./showcase-load-report";
 import { showcaseHeatingDutyNote } from "./showcase-heating-duty";
 import { showcaseTypeChangeImpactNote } from "./showcase-type-change-impact";
 import { showcaseVersionDeltaSheet } from "./showcase-version-delta";
+import { showcaseStageMembershipSheet } from "./showcase-stage-membership";
 import { showcaseHvacZonesSheet } from "./showcase-hvac-zones";
 import { showcaseEnergyCodeEdits, showcaseEnergyCodeSheet } from "./showcase-energy-code";
 import { showcaseHiddenServicesSheet } from "./showcase-hidden-services";
@@ -437,6 +440,7 @@ import { showcaseCoatingSheet } from "./showcase-coating-quantities";
 import { CLOSET_BEND_SYSTEM, CLOSET_BEND_VENT_SYSTEM, showcaseClosetBendRuns, showcaseClosetBendSheet, showcaseClosetBendVents } from "./showcase-closet-bend";
 import { MOVED_STACK_SYSTEM, showcaseMovedStackBranches, showcaseMovedStackIsometrics, showcaseMovedStackMove, showcaseMovedStackRuns, showcaseMovedStackSheet } from "./showcase-moved-stack";
 import { VENT_DEAD_LEG_DRAIN_SYSTEM, VENT_DEAD_LEG_SYSTEM, showcaseVentDeadLegRuns, showcaseVentDeadLegSheet, showcaseVentDeadLegTrim } from "./showcase-vent-dead-leg";
+import { VENT_OPEN_ENDS_DRAIN_SYSTEM, VENT_OPEN_ENDS_SYSTEM, showcaseVentOpenEndRuns, showcaseVentOpenEndSheet } from "./showcase-vent-open-ends";
 import { CLEANOUT_SYSTEMS, CLEANOUT_VENT_SYSTEM, showcaseCleanoutProposal, showcaseCleanoutRuns, showcaseCleanoutSheet, showcaseCleanoutTubVent } from "./showcase-cleanouts";
 import { showcaseUtilityDemandSheet, showcaseUtilityDemandTemplates } from "./showcase-utility-demand";
 import { showcaseFixtureTagsSheet } from "./showcase-fixture-tags";
@@ -3671,7 +3675,7 @@ function buildShowcase(modelId: string): ModelState {
   // The P-102 riser and isometric show the building, excluding the same separate worked examples.
   const dwvExampleSystems = [
     DWV_RULES_SYSTEM, DWV_MATERIAL_SYSTEM, ...AAV_SYSTEMS, MOVED_STACK_SYSTEM, DOUBLE_FITTINGS_SYSTEM, CLOSET_BEND_SYSTEM, CLOSET_BEND_VENT_SYSTEM,
-    VENT_DEAD_LEG_SYSTEM, VENT_DEAD_LEG_DRAIN_SYSTEM, VENT_HEADER_SLOPE_SYSTEM, VENT_HEADER_SLOPE_DRAIN_SYSTEM,
+    VENT_DEAD_LEG_SYSTEM, VENT_DEAD_LEG_DRAIN_SYSTEM, VENT_OPEN_ENDS_SYSTEM, VENT_OPEN_ENDS_DRAIN_SYSTEM, VENT_HEADER_SLOPE_SYSTEM, VENT_HEADER_SLOPE_DRAIN_SYSTEM,
     VENT_HEADER_SYSTEM, VENT_HEADER_DRAIN_SYSTEM, DOOR_CLEARANCE_SYSTEM, ...CLEANOUT_SYSTEMS, IFC_PIPE_CHOICES_SANITARY_SYSTEM, IFC_PITCHED_REDUCER_SYSTEM_ID, HOUSE_IDS.plumbing.drain,
     MEDITERRANEAN_DRAIN_SYSTEM, ...SERVICE_NETWORKS_DRAINS,
   ];
@@ -4204,7 +4208,7 @@ function buildShowcase(modelId: string): ModelState {
         { id: "trim", kind: "formula", heading: "EST. TRIM", expression: "round(2 * round({height}, 1 in) + round({width}, 1 in), 1 ft)", precision: { kind: "decimals", digits: 2 } },
       ],
       // The isolated framing studies' doors and windows (S-607) aren't the building's.
-      filters: [...DOOR_SCHEDULE.filters, EXCLUDE_RENOVATION_PHASES, EXCLUDE_STOREFRONT, EXCLUDE_PLAYABLE_PARTS, EXCLUDE_WALK_GAME, EXCLUDE_INDOOR_DECKS, EXCLUDE_FRAMING_STUDIES],
+      filters: [...DOOR_SCHEDULE.filters, EXCLUDE_RATING_SWAP, EXCLUDE_RENOVATION_PHASES, EXCLUDE_STOREFRONT, EXCLUDE_PLAYABLE_PARTS, EXCLUDE_WALK_GAME, EXCLUDE_INDOOR_DECKS, EXCLUDE_FRAMING_STUDIES],
     } } },
     { type: "create_view", viewId: "view-sched-windows", name: "Window Schedule", viewType: "schedule", props: { discipline: "architecture", scheduleV2: { ...WINDOW_SCHEDULE, filters: [...WINDOW_SCHEDULE.filters, EXCLUDE_STOREFRONT, EXCLUDE_INDOOR_DECKS, EXCLUDE_FRAMING_STUDIES] } } },
     { type: "create_view", viewId: "view-sched-walls", name: "Wall Type Schedule", viewType: "schedule", props: { discipline: "architecture", scheduleV2: {
@@ -9136,7 +9140,7 @@ function buildShowcase(modelId: string): ModelState {
   // S-630: how deep that foundation bears below sloping ground, against a stated frost depth, and its sill bolts.
   m = runCmds(m, showcaseFoundationDepth());
   m = runCmds(m, showcaseFoundationDepthSheet());
-  // S-635, S-636, S-637 and S-638: floors and roofs framed in cold-formed steel, checked under S-631's AISI records.
+  // S-634 to S-638, S-640 and S-656: floors and roofs framed in cold-formed steel, checked under S-631's AISI records.
   m = runCmds(m, showcaseSteelDecks());
   m = runCmds(m, showcaseSteelDeckSheets());
   // A-202: partitions whose tops stop short of the slab or flat roof over them (wall-top-structure-gap).
@@ -9440,7 +9444,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseIndirectOpenEndRuns());
   m = runCmds(m, showcaseIndirectOpenEndSheet());
   m = runCmds(m, showcaseAavTrapArmRuns());
-  m = runCmds(m, showcaseAavTrapArmSheet(m, ["sys-vent", VENT_DEAD_LEG_SYSTEM, CLOSET_BEND_VENT_SYSTEM, VENT_HEADER_SLOPE_SYSTEM, VENT_HEADER_SYSTEM, CLEANOUT_VENT_SYSTEM]));
+  m = runCmds(m, showcaseAavTrapArmSheet(m, ["sys-vent", VENT_DEAD_LEG_SYSTEM, VENT_OPEN_ENDS_SYSTEM, CLOSET_BEND_VENT_SYSTEM, VENT_HEADER_SLOPE_SYSTEM, VENT_HEADER_SYSTEM, CLEANOUT_VENT_SYSTEM]));
   m = runCmds(m, showcaseDoubleFittingRuns());
   m = runCmds(m, showcaseDoubleFittingSheet(m));
   m = runCmds(m, showcaseClosetBendRuns());
@@ -9453,6 +9457,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseVentDeadLegRuns(m));
   m = runCmds(m, showcaseVentDeadLegTrim(m));
   m = runCmds(m, showcaseVentDeadLegSheet(m));
+  // P-118: vents that end open below the roof, beside one that goes through it and one that is capped.
+  m = runCmds(m, showcaseVentOpenEndRuns());
+  m = runCmds(m, showcaseVentOpenEndSheet(m));
   m = runCmds(m, showcasePipeIsoSheet(m));
   m = runCmds(m, showcaseDoorClearance(m));
   m = runCmds(m, showcaseDoorClearanceSheet(m));
@@ -9512,6 +9519,8 @@ function buildShowcase(modelId: string): ModelState {
   }
   // G-955: the constructability rule set over the whole model, drawn live by level and category.
   m = runCmds(m, showcaseConstructabilitySheet());
+  // A-1140 (#2324): a door type swap read live against every rating; the fire-only type would drop the door's STC.
+  m = runCmds(m, showcaseRatingSwap());
   // E-209 (#2389): every lighting sheet drawn live with and without its photometric overlay, and its summary schedule's rows.
   m = runCmds(m, showcaseLightingSheetCheck());
   // G-962 (#2261): a duct through a beam, the RFI on both, the determination answering it and the clash accepted citing the RFI, printed as live log blocks.
@@ -10256,6 +10265,9 @@ function buildShowcase(modelId: string): ModelState {
   // that works the lines again from the storm elements each time the sheet draws, with the measure cost.versionDelta
   // reads between saved versions; quantities only.
   m = runCmds(m, showcaseVersionDeltaSheet());
+  // G-995: the construction stage of four E&SC elements, a live block read again each time the sheet draws; the
+  // Versions panel and schedule.stageAt read the same rows at a saved revision.
+  m = runCmds(m, showcaseStageMembershipSheet());
   // M-304: the finished envelope checked against IECC 2021 C402 as a Group R building in climate zone 1A (an alternate).
   m = runCmds(m, showcaseEnvelopeCodeSheet(m, ARCH_HIDE_MEP, { min: pt(-2 * FT, -2 * FT), max: pt(W_ALL + 2 * FT, D_ALL + 2 * FT) }));
   // Model the ceiling return over room 103 before the M-309 and M-305 energy snapshots.
@@ -10394,6 +10406,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseStagedUnitSheet());
   // G-970 (#2263): room 101's equipment as a live asset register, with illustrative warranty and maintenance on three types.
   m = runCmds(m, showcaseAssetRegister(m));
+  // Sheet C-120 (#2283): site safety zones marked on the model, listed live as the GeoJSON zone file writes them.
+  m = runCmds(m, showcaseSiteSafetyZones(H1));
   // G-988 (#2291): Building B's recorded installs against the 4D plan on 2026-12-20, as a live progress block.
   m = runCmds(m, showcaseInstallProgress(m));
   // M-730 (#2288): RTU-1's install sheet, three steps a person wrote, each step's parts read live from the model.

@@ -92,7 +92,7 @@ const stateAtReplySchema = z.object({
   elements: z.record(z.string(), z.union([z.null(), z.looseObject({ id: z.string().min(1), kind: z.string().min(1) })])),
 });
 
-function stateAtRecords(answer: BranchServerMessage, revision: number, ids: readonly string[]): Readonly<Record<string, BimElement | null>> {
+export function stateAtRecords(answer: BranchServerMessage, revision: number, ids: readonly string[]): Readonly<Record<string, BimElement | null>> {
   if (answer.type !== "state_at_result") throw new Error(refusedWords(answer, `the model at version ${revision}`));
   const parsed = stateAtReplySchema.safeParse(answer);
   if (!parsed.success || parsed.data.revision !== revision) throw new Error(SAVED_VERSION_DELTA_WORDS.badRecords(revision));

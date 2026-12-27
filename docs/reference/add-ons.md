@@ -195,10 +195,10 @@ Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and sta
 | What it contributes | Items |
 | --- | --- |
 | Add-on library rows | 5 |
-| Assembly rating kinds | 2 |
+| Assembly rating kinds | 3 |
 | Bodies by class | 6 |
 | Built-in part types | 3 |
-| Calculation sheets | 1 |
+| Calculation sheets | 2 |
 | Commands | 1 |
 | Derived-zone rules | 1 |
 | Element classes | 19 |
@@ -230,15 +230,15 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 
 | What it contributes | Items |
 | --- | --- |
-| Add-on library rows | 19 |
-| Block dependencies | 27 |
+| Add-on library rows | 20 |
+| Block dependencies | 25 |
 | Bodies by class | 25 |
-| Calculation sheets | 29 |
-| Calculations | 47 |
+| Calculation sheets | 27 |
+| Calculations | 48 |
 | Catalog record types | 1 |
 | Commands | 6 |
 | Derived-zone rules | 1 |
-| Element classes | 47 |
+| Element classes | 48 |
 | Element kinds | 3 |
 | Field providers | 4 |
 | Field resolvers | 4 |
@@ -253,7 +253,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Parameter sets | 1 |
 | Parametric detail components | 17 |
 | Part behaviours | 1 |
-| Plan graphics by class | 30 |
+| Plan graphics by class | 29 |
 | Section parameters | 1 |
 | Services | 1 |
 | Space uses | 1 |
@@ -284,7 +284,7 @@ Storm catchments, inlets, manholes, outfalls and alignments; rational-method run
 | Element kinds | 4 |
 | Existing conditions | 2 |
 | Field providers | 1 |
-| Form schedules | 3 |
+| Form schedules | 4 |
 | Lint rules | 27 |
 | Materials | 38 |
 | Measure rules | 3 |
