@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-import { COOLING_MODE_LABELS, DEHUMIDIFICATION_MODES, coolingCapacityAt, readsInWords, topCoolingStage, type CoolingCapacityTables, type CoolingMode, type CoolingModeTable } from "@permitzip/bim-pack-thermal";
+import { COOLING_MODE_LABELS, DEHUMIDIFICATION_MODES, airflowPastTable, coolingCapacityAt, readsInWords, topCoolingStage, type CoolingCapacityTables, type CoolingCapacityValue, type CoolingMode, type CoolingModeTable } from "@permitzip/bim-pack-thermal";
 import { convert } from "@permitzip/bim-units";
 import { mixAir, psychrometricState, type PsychrometricState } from "./engine";
 
@@ -13,7 +13,9 @@ import { mixAir, psychrometricState, type PsychrometricState } from "./engine";
  * from those states, not from a rule of thumb, and compared with the table's
  * gross total and sensible capacity at the coil's entering dry bulb and wet
  * bulb, the outdoor temperature and the unit's airflow. A condition outside
- * the published table is reported as not verified: it never passes.
+ * the published table is reported as not verified: it never passes. A stage
+ * that runs just outside its table's airflows (`airflowPastTable`) is worked
+ * with the table's nearest airflow, so its margins show, and still never passes.
  *
  * A unit with a reheat coil also has published subcooling and hot gas reheat
  * tables. When normal cooling would leave the room above the humidity
@@ -56,9 +58,11 @@ export interface UnitSelectionCooling {
   /** Project duty at other stages. Independent of the fan deducted in a net capacity rating. */
   readonly stageFanWatts?: readonly { readonly stage: number; readonly watts: number }[];
   readonly fanPosition: "blow_through" | "draw_through";
-  /** Highest room humidity the design accepts, fraction. Without it the humidity the unit settles at is reported but not judged. */
+  /** The limit on room humidity, fraction. Without it the humidity the unit settles at is reported but not judged. */
   readonly maxRoomRelativeHumidity?: number;
-  /** Room humidity that calls for subcooling or hot gas reheat, fraction. Default: the highest accepted humidity, else the design humidity. */
+  /** Where that limit comes from, printed beside it. */
+  readonly maxRoomRelativeHumiditySource?: string;
+  /** Room humidity that calls for subcooling or hot gas reheat, fraction. Default: the limit, else the design humidity. */
   readonly humiditySetpoint?: number;
   /** Change in the room's own sensible load per °F it warms, Btu/h·°F: envelope and infiltration. It only sizes the temperature drift; 0 holds the load constant. */
   readonly roomUaBtuhPerF?: number;
@@ -120,6 +124,7 @@ export interface SelectionStage {
   readonly availableTotalBtuh: number | null;
   readonly availableSensibleBtuh: number | null;
   readonly availableLatentBtuh: number | null;
+  /** Why a number is null. With every number there: how far the stage's airflow is outside its table, which is held at its nearest airflow. */
   readonly reason?: string;
 }
 
@@ -134,6 +139,7 @@ export interface SelectionMode {
   readonly leaving: SelectionState | null;
   /** Share of the hour the mode runs to hold the room. Null when it can't be solved. */
   readonly runShare: number | null;
+  /** As on a stage. */
   readonly reason?: string;
 }
 
@@ -225,10 +231,19 @@ function solvePass(input: UnitSelectionInput, cfm: number, fanW: number, roomRh:
   return { massKgS: m, room, outdoor, ret, mixed, entering, leavingNeeded, supplyNeeded, needSensible, needLatent, supplyDryerThanPossible: wNeeded > wl + 1e-9 };
 }
 
-function readTable(stage: CoolingModeTable, pass: Pass, outdoorDryBulbC: number): ReturnType<typeof coolingCapacityAt> {
+const pastAirflow = (table: CoolingModeTable): string | null => {
+  const past = airflowPastTable(table);
+  return past === null ? null : `${past.charAt(0).toUpperCase()}${past.slice(1)}`;
+};
+type Read = ({ readonly ok: true; /** Its airflow is outside the table, which is held at its nearest one. */ readonly past?: string } & CoolingCapacityValue) | { readonly ok: false; readonly reason: string };
+
+function readTable(stage: CoolingModeTable, pass: Pass, outdoorDryBulbC: number): Read {
   const { entering } = pass;
-  const got = coolingCapacityAt(stage, { airflowCfm: stage.airflowCfm, edbF: toF(entering.dryBulbC), ewbF: toF(entering.wetBulbC), odbF: toF(outdoorDryBulbC) });
-  if (!got.ok) return got;
+  const at = coolingCapacityAt(stage, { airflowCfm: stage.airflowCfm, edbF: toF(entering.dryBulbC), ewbF: toF(entering.wetBulbC), odbF: toF(outdoorDryBulbC) });
+  const value = at.ok ? at : at.held;
+  if (!value) return { ok: false, reason: at.ok ? "" : at.reason };
+  const past = pastAirflow(stage);
+  const got: Extract<Read, { ok: true }> = { ...value, ok: true, ...(past ? { past } : {}) };
   const off = leavingAir(pass, got.grossSensibleBtuh, got.grossLatentBtuh);
   if (off?.supersaturated) return { ok: false, reason: "The published total and sensible capacities put the leaving air above saturation. Check the table and airflow." };
   if (!off) return { ok: false, reason: "The published latent capacity removes more moisture than enters the coil. Check the table and airflow." };
@@ -322,7 +337,7 @@ function assertInput(input: UnitSelectionInput): void {
   if (input.tables.stages.length === 0) bad("The unit has no published cooling stage.");
   if (!Number.isFinite(input.barometricPressurePa) || !(input.barometricPressurePa > 0)) bad("Barometric pressure must be positive.");
   if (!(c.roomRelativeHumidity > 0 && c.roomRelativeHumidity < 1)) bad("Room relative humidity is a fraction between 0 and 1.");
-  if (c.maxRoomRelativeHumidity !== undefined && !(c.maxRoomRelativeHumidity >= c.roomRelativeHumidity && c.maxRoomRelativeHumidity < 1)) bad("The highest accepted room humidity is a fraction from the design humidity up to 1.");
+  if (c.maxRoomRelativeHumidity !== undefined && !(c.maxRoomRelativeHumidity >= c.roomRelativeHumidity && c.maxRoomRelativeHumidity < 1)) bad("The room humidity limit is a fraction from the design humidity up to 1.");
   if (c.humiditySetpoint !== undefined && !(c.humiditySetpoint > 0 && c.humiditySetpoint < 1)) bad("The humidity setpoint is a fraction between 0 and 1.");
   if (c.roomUaBtuhPerF !== undefined && !(Number.isFinite(c.roomUaBtuhPerF) && c.roomUaBtuhPerF >= 0)) bad("The room's load change per degree must be zero or more.");
   if (c.fanPosition !== "blow_through" && c.fanPosition !== "draw_through") bad("Specify the fan position relative to the coil.");
@@ -361,8 +376,9 @@ export function selectUnit(input: UnitSelectionInput): UnitSelectionResult {
   const issues: string[] = [];
   if (altitude) issues.push(altitude);
   /** Says when a reported capacity isn't all published. The steps of a search are not reported. */
-  const reported = (t: CoolingModeTable, got: ReturnType<typeof coolingCapacityAt>): void => {
+  const reported = (t: CoolingModeTable, got: Read): void => {
     const from = got.ok ? readsInWords(got.reads) : null;
+    if (got.ok && got.past && !issues.includes(`${got.past}.`)) issues.push(`${got.past}.`);
     const said = `Stage ${t.stage} ${COOLING_MODE_LABELS[t.mode]} at these conditions is read from ${from}, not only from published capacity.`;
     if (from && !issues.includes(said)) issues.push(said);
   };
@@ -385,7 +401,7 @@ export function selectUnit(input: UnitSelectionInput): UnitSelectionResult {
       requiredTotalBtuh: pass.needSensible + pass.needLatent,
       requiredSensibleBtuh: pass.needSensible,
       requiredLatentBtuh: pass.needLatent,
-      ...(got.ok ? { availableTotalBtuh: got.grossTotalBtuh, availableSensibleBtuh: got.grossSensibleBtuh, availableLatentBtuh: got.grossLatentBtuh } : { ...none, reason: got.reason }),
+      ...(got.ok ? { availableTotalBtuh: got.grossTotalBtuh, availableSensibleBtuh: got.grossSensibleBtuh, availableLatentBtuh: got.grossLatentBtuh, ...(got.past ? { reason: got.past } : {}) } : { ...none, reason: got.reason }),
       pass,
     };
   });
@@ -520,7 +536,7 @@ export function selectUnit(input: UnitSelectionInput): UnitSelectionResult {
         if (!got.ok) return { ...base, ...none, reason: got.reason };
         reported(t, got);
         const off = leavingAir(atMode, got.grossSensibleBtuh, got.grossLatentBtuh);
-        return { ...base, totalBtuh: got.grossTotalBtuh, sensibleBtuh: got.grossSensibleBtuh, latentBtuh: got.grossLatentBtuh, leaving: off ? stateRow("coil_leaving", `Air leaving, ${COOLING_MODE_LABELS[t.mode]}`, off.state, top.airflowCfm) : null };
+        return { ...base, ...(got.past ? { reason: got.past } : {}), totalBtuh: got.grossTotalBtuh, sensibleBtuh: got.grossSensibleBtuh, latentBtuh: got.grossLatentBtuh, leaving: off ? stateRow("coil_leaving", `Air leaving, ${COOLING_MODE_LABELS[t.mode]}`, off.state, top.airflowCfm) : null };
       }),
     };
   }
@@ -529,18 +545,20 @@ export function selectUnit(input: UnitSelectionInput): UnitSelectionResult {
   const latentDelivered = runtime === null || lAvail === null ? null : ((atDesign && driestShares(atDesign.caps, pass.needSensible)?.latent) ?? lAvail * runtime);
 
   const latentShort = latentDelivered !== null && latentDelivered < pass.needLatent - 1e-7;
-  const total = check("cooling_total", "Total cooling", pass.needSensible + pass.needLatent, full.availableTotalBtuh, full.reason);
+  const total = check("cooling_total", "Total cooling", pass.needSensible + pass.needLatent, full.availableTotalBtuh, full.availableTotalBtuh === null ? full.reason : undefined);
   let latent = check("cooling_latent", "Latent, while holding the thermostat", pass.needLatent, latentDelivered);
   if (latentShort) {
     const by = dehumidification?.called && dehumidification.holdsBoth ? " with the reheat coil" : "";
     const settles = balanceRh !== null ? `the room settles at ${Number((balanceRh * 100).toFixed(1))}% RH instead of ${(c.roomRelativeHumidity * 100).toFixed(0)}%${by}` : balanceNote;
     const limit = c.maxRoomRelativeHumidity;
-    const accepted = balanceRh !== null && limit !== undefined && balanceRh <= limit + 1e-9;
-    const note = balanceRh === null || limit === undefined ? settles : `${settles}, ${accepted ? "within" : "over"} the ${(limit * 100).toFixed(0)}% accepted`;
+    const within = balanceRh !== null && limit !== undefined && balanceRh <= limit + 1e-9;
+    const from = c.maxRoomRelativeHumiditySource?.trim();
+    // A number someone typed in: it may be an assumption, so nothing here says it was agreed to.
+    const note = balanceRh === null || limit === undefined ? settles : `${settles}, ${within ? "within" : "over"} the ${Number((limit * 100).toFixed(1))}% limit entered${from ? `, source: ${from}` : ""}`;
     latent = { ...latent, note };
-    // An allowed equilibrium is a separate operating point. Compare both sides at that RH
+    // An equilibrium within the limit is a separate operating point. Compare both sides at that RH
     // using the actual mode shares. Never relabel a negative design margin as a pass.
-    if (accepted && balanceRh !== null && (!dehumidification || dehumidification.holdsBoth)) {
+    if (within && balanceRh !== null && (!dehumidification || dehumidification.holdsBoth)) {
       const there = solve(dehumidification?.called ? allModes : [top], balanceRh);
       if (there) {
         const delivered = dehumidification?.called
@@ -557,10 +575,15 @@ export function selectUnit(input: UnitSelectionInput): UnitSelectionResult {
   } else if (dehumidification?.called && !dehumidification.holdsBoth && latent.status === "pass") {
     latent = check("cooling_latent", "Humidity setpoint", pass.needLatent, null, dehumidification.note);
   }
+  // Outside the published airflows nothing passes. A shortfall stays one: the numbers it is short by are the table's nearest.
+  const topPast = pastAirflow(top);
+  const past = topPast ?? (dehumidification?.called ? (reheat.map(pastAirflow).find((v) => v !== null) ?? null) : null);
+  const unverified = (c: SelectionCheck, by: string | null): SelectionCheck =>
+    by === null || c.availableBtuh === null ? c : { ...c, status: c.status === "pass" ? "not_verified" : c.status, note: `${c.note ? `${c.note.replace(/\.$/, "")}. ` : ""}${by}` };
   const checks: SelectionCheck[] = [
-    total,
-    check("cooling_sensible", "Sensible cooling", pass.needSensible, sAvail, full.reason),
-    latent,
+    unverified(total, topPast),
+    unverified(check("cooling_sensible", "Sensible cooling", pass.needSensible, sAvail, sAvail === null ? full.reason : undefined), topPast),
+    unverified(latent, past),
   ];
 
   let heating: UnitSelectionResult["heating"] = null;
@@ -608,7 +631,7 @@ export function selectUnit(input: UnitSelectionInput): UnitSelectionResult {
         : `Not verified: ${unknown[0]?.note ?? full.reason ?? "the published table does not cover this condition"}.`;
   return {
     verdict,
-    summary: `Mixed-air scenario. ${summary} Verify the air path and fan duty separately.`,
+    summary: `Mixed-air scenario. ${summary}${verdict === "fail" && past !== null ? ` ${past}.` : ""} Verify the air path and fan duty separately.`,
     checks,
     states,
     fullLoadLeaving,

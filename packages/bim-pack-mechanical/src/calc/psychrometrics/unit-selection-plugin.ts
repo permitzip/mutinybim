@@ -33,7 +33,8 @@ const unitSelectionInput = z
     outdoor_wb_f: f(-60, 110, "Coincident outdoor wet bulb, °F."),
     room_db_f: f(50, 100, "Room dry bulb, °F."),
     room_rh_pct: f(1, 99, "Room relative humidity, %."),
-    max_room_rh_pct: f(1, 99, "Highest room humidity the design accepts, %. Without it, a latent shortfall fails.").optional(),
+    max_room_rh_pct: f(1, 99, "The limit on room humidity, %. Without it, a latent shortfall fails.").optional(),
+    max_room_rh_source: z.string().trim().min(1).max(120).optional().describe("Where that limit comes from, printed beside it. Say so when it is an assumption."),
     humidity_setpoint_pct: f(1, 99, "Room humidity that calls for the unit's subcooling or hot gas reheat, % (default: max_room_rh_pct, else room_rh_pct).").optional(),
     room_ua_btuh_per_f: z.number().min(0).max(1e6).optional().describe("Change in the room's own sensible load per °F it warms, Btu/h per °F (default 0). It only sizes the temperature drift."),
     outdoor_air_cfm: load("Outdoor airflow, cfm (standard density)."),
@@ -104,6 +105,7 @@ function runUnitSelection(elements: ModelState["elements"], unit: UnitType, args
         ...(args.stage_fan_w ? { stageFanWatts: args.stage_fan_w } : {}),
         fanPosition: args.fan_position,
         ...(args.max_room_rh_pct !== undefined ? { maxRoomRelativeHumidity: args.max_room_rh_pct / 100 } : {}),
+        ...(args.max_room_rh_source !== undefined ? { maxRoomRelativeHumiditySource: args.max_room_rh_source } : {}),
         ...(args.humidity_setpoint_pct !== undefined ? { humiditySetpoint: args.humidity_setpoint_pct / 100 } : {}),
         ...(args.room_ua_btuh_per_f !== undefined ? { roomUaBtuhPerF: args.room_ua_btuh_per_f } : {}),
       },
@@ -209,12 +211,12 @@ export const unitSelectionCalc = defineCalc({
       ...result.states.map((s) => ({ label: s.label, detail: `${s.airflowCfm.toLocaleString("en-US")} cfm, ${round(s.dryBulbF, 1)} °F db, ${round(s.wetBulbF, 1)} °F wb, ${round(s.relativeHumidityPct, 0)}% RH`, cite: [PSYCH_CITE] })),
       ...result.stages.map((s) => ({
         label: `Stage ${s.stage} at ${s.airflowCfm.toLocaleString("en-US")} cfm`,
-        detail: s.availableTotalBtuh === null ? (s.reason ?? "not verified") : `available ${mbh(s.availableTotalBtuh)} total, ${mbh(s.availableSensibleBtuh)} sensible; needed ${mbh(s.requiredTotalBtuh)} total, ${mbh(s.requiredSensibleBtuh)} sensible`,
+        detail: s.availableTotalBtuh === null ? (s.reason ?? "not verified") : `available ${mbh(s.availableTotalBtuh)} total, ${mbh(s.availableSensibleBtuh)} sensible; needed ${mbh(s.requiredTotalBtuh)} total, ${mbh(s.requiredSensibleBtuh)} sensible${s.reason ? `. ${s.reason}` : ""}`,
         cite: CITES,
       })),
       ...(dry?.modes ?? []).map((m) => ({
         label: `${m.label.charAt(0).toUpperCase()}${m.label.slice(1)}${modeRh == null ? "" : `, room at ${round(modeRh, 1)}% RH`}`,
-        detail: m.totalBtuh === null ? (m.reason ?? "not verified") : `${mbh(m.totalBtuh)} total, ${mbh(m.sensibleBtuh)} sensible, ${mbh(m.latentBtuh)} latent${m.leaving ? `; air leaves at ${round(m.leaving.dryBulbF, 1)} °F db, ${round(m.leaving.wetBulbF, 1)} °F wb` : ""}`,
+        detail: m.totalBtuh === null ? (m.reason ?? "not verified") : `${mbh(m.totalBtuh)} total, ${mbh(m.sensibleBtuh)} sensible, ${mbh(m.latentBtuh)} latent${m.leaving ? `; air leaves at ${round(m.leaving.dryBulbF, 1)} °F db, ${round(m.leaving.wetBulbF, 1)} °F wb` : ""}${m.reason ? `. ${m.reason}` : ""}`,
         cite: CITES,
       })),
       ...result.checks.flatMap((c) => c.status === "pass" && c.note && c.id === "cooling_latent"
