@@ -158,6 +158,17 @@ describe("examples: every showcase script runs through the core tools", () => {
     });
   });
 
+  it("delete-open-ends caps, leaves or refuses the end a removed extension opens on the main", async () => {
+    const source = KIT_EXAMPLE_SOURCES["delete-open-ends"] ?? "";
+    const capped = await run("delete-open-ends");
+    expect(capped.report?.[0]?.value).toMatchObject({ total: 1, runEnds: [{ port: "start" }] });
+    expect(ofKind(capped.model, "run_fitting").map((f) => field<string>(f, "fittingType"))).toContain("cap");
+    const left = await runScriptThroughCoreTools(starterModel("open-ends-leave"), source, { repoRoot: REPO_ROOT, apply: false, values: { openEnds: "leave" } });
+    expect((left.preview?.report as { value: unknown }[] | undefined)?.[0]?.value).toMatchObject({ total: 2 });
+    const refused = await runScriptThroughCoreTools(starterModel("open-ends-refuse"), source, { repoRoot: REPO_ROOT, apply: false, values: { openEnds: "refuse" } });
+    expect(refused.preview).toMatchObject({ status: "stopped", nothing_changed: true, message: expect.stringContaining("Nothing deleted: this would leave 1 open end") });
+  });
+
   it("duct-dogleg follows both specified bends to the side of the trunk", async () => {
     const { model } = await run("duct-dogleg");
     const path = Object.values(model.elements).filter((e) => e.kind === "run_segment" && e.id.startsWith("sample-path-"));
@@ -254,6 +265,16 @@ describe("examples: every showcase script runs through the core tools", () => {
   // which the kernel refuses ("There is already a level named Level 1").
   it.each(KIT_EXAMPLES.map((x) => x.name))("%s also runs on a new model, using the Level 1 it starts with", async (name) => {
     const { model: m, savedPartIds } = await runExample(KIT_EXAMPLE_SOURCES[name] ?? "", { repoRoot: REPO_ROOT, modelId: name, start: "starter" });
+    if (name === "view-default-crops") {
+      const views = ofKind(m, "view");
+      const plan = views.find(v => v.kind === "view" && v.viewType === "floor_plan");
+      const section = views.find(v => v.kind === "view" && v.viewType === "section");
+      if (plan?.kind !== "view" || section?.kind !== "view") throw new Error("Expected a plan and section");
+      // Level 6 has no slab. The 100 ft grid plus the margins should fill the plan.
+      expect((plan.cropMax.x - plan.cropMin.x) / 304.8).toBeCloseTo(120, 2);
+      // Six 13 ft storeys, the 12 ft penthouse added after creation and 10 ft of headroom.
+      expect(section.cropMax.y / 304.8).toBeCloseTo(100, 2);
+    }
     if (name === "equipment-assembly") {
       expect(savedPartIds).toEqual(["example.supply-cabinet"]);
       expect(ofKind(m, "part_type")).toHaveLength(0);
@@ -1389,6 +1410,24 @@ describe("examples: every showcase script runs through the core tools", () => {
     } }]);
   }, 120_000);
 
+  it("work-door-hardware opens the door with either lever, and only from inside once it is bolted", async () => {
+    const source = KIT_EXAMPLE_SOURCES["work-door-hardware"] ?? "";
+    const result = await runExample(source, { repoRoot: REPO_ROOT, start: freshShowcase() });
+    const shut = { leafOpenDeg: 0 }, open = { latchDrawnMm: 19, boltDrawnMm: 25, leafOpenDeg: 90 };
+    expect(Object.fromEntries((result.report as readonly { label: string; value: unknown }[]).map(({ label, value }) => [label, value]))).toEqual({
+      "Inside lever, latched": open, "Inside lever, bolted": open,
+      "Outside lever, latched": open, "Outside lever, bolted": { ...shut, latchDrawnMm: 19, boltDrawnMm: 0 },
+      "Thumbturn, latched": { ...shut, latchDrawnMm: 0, boltDrawnMm: 0 }, "Thumbturn, bolted": { ...shut, latchDrawnMm: 0, boltDrawnMm: 25 },
+      "Key, latched": { ...shut, latchDrawnMm: 0, boltDrawnMm: 0 }, "Key, bolted": { ...shut, latchDrawnMm: 0, boltDrawnMm: 25 },
+    });
+    expect(result.steps).toBe(0);
+    const blank = await runExample(source, { repoRoot: REPO_ROOT });
+    expect(blank).toMatchObject({ steps: 0, report: [{ label: "Open Showcase" }] });
+    // Renamed all through the type, so the door still works: the example says what it can't find, and never that an open door is shut.
+    const renamed = Object.fromEntries(Object.entries(result.model.elements).map(([id, el]) => [id, id === "showcase-hardware-door-type" ? JSON.parse(JSON.stringify(el).replaceAll("leaf_turn", "leaf_angle")) as typeof el : el]));
+    await expect(runExample(source, { repoRoot: REPO_ROOT, start: { ...result.model, elements: renamed } })).rejects.toThrow(/no number called leaf_turn/);
+  }, 120_000);
+
   it("work-big-machines reads both ends of every control on G-454 and works three machines without saving", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["work-big-machines"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
     expect(result.steps).toBe(0);
@@ -1410,6 +1449,23 @@ describe("examples: every showcase script runs through the core tools", () => {
       { label: "Worked BRIDGE-1", value: { went: ["Up", "Down"], stopped: 0 } },
       { label: "Worked GANTRY-1", value: { went: ["Far end", "Near end", "Middle", "Middle", "Other end", "Cab end", "Up", "Down", "Halfway"], stopped: 0 } },
     ]);
+  }, 120_000);
+
+  it("check-joint-path finds the stick striking the peg between clear poses on G-451 without saving", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["check-joint-path"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.steps).toBe(0);
+    expect(result.report).toMatchObject([{ value: { state: "blocked", link: "stick", meets: "PEG-A" } }]);
+    const hit = result.report?.[0]?.value;
+    if (!hit || typeof hit !== "object" || !("atS" in hit) || typeof hit.atS !== "number") throw Error("Missing contact position.");
+    // Equal and opposite turns keep the 240 mm stick pointing east. Its tip
+    // must reach beyond the peg's near face and the two 40 mm widths must overlap.
+    expect(hit.atS).toBeGreaterThan(0);
+    expect(hit.atS).toBeLessThan(1);
+    const angle = hit.atS * Math.PI / 2;
+    expect(480 * Math.cos(angle) + 240).toBeGreaterThan(569 - 20);
+    expect(Math.abs(480 * Math.sin(angle) - 339)).toBeLessThan(40);
   }, 120_000);
 
   it("check-showcase-moves names what stops each move on G-451 without saving", async () => {
@@ -1662,6 +1718,19 @@ describe("examples: every showcase script runs through the core tools", () => {
     });
     expect(result.steps).toBe(0);
     expect(result.report).toEqual([{ label: "Undo exercise", value: expect.objectContaining({ wallPresent: true, mine: [] }) }]);
+  }, 120_000);
+
+  it("gutter-coverage finds the break on Showcase A-106 without edits", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["gutter-coverage"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.steps).toBe(0);
+    expect(result.report?.map(r => r.value)).toMatchObject([
+      { status: "warning", gutterIds: ["gutter-east", "gutter-west"], uncovered: [
+        { from: { value: 5.8 }, to: { value: 6.087 }, length: { kind: "length", value: expect.closeTo(0.287, 10) } },
+      ] },
+      { status: "pass", excludedLength: { value: expect.closeTo(0.287, 10) }, uncovered: [] },
+    ]);
   }, 120_000);
 
   it("floor-finish-coverage checks the saved pavers on Showcase A-101 without edits", async () => {
@@ -1923,6 +1992,14 @@ describe("examples: every showcase script runs through the core tools", () => {
   it("part-on-its-side runs on the Showcase, beside its own parts on their side", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["part-on-its-side"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
     expect(result.report?.find((r) => r.label === "L unit on its side")?.value).toEqual({ "OS-1 in the open corner": 0, "OS-2 through the foot": 1 });
+  }, 120_000);
+
+  it("campus-ifc reads the two Showcase samples and writes nothing until asked", async () => {
+    for (const start of ["starter", "showcase"] as const) {
+      const result = await runExample(KIT_EXAMPLE_SOURCES["campus-ifc"] ?? "", start === "showcase" ? { repoRoot: REPO_ROOT, start: freshShowcase() } : { repoRoot: REPO_ROOT, start });
+      expect(result.steps).toBe(0);
+      expect(result.report).toEqual(["studio", "data-hall"].map((label) => ({ label, value: expect.objectContaining({ ready: start === "showcase" }) })));
+    }
   }, 120_000);
 
   it("budget reconciliation reports pinned line outcomes without applying anything", async () => {
@@ -2433,6 +2510,15 @@ describe("examples: every showcase script runs through the core tools", () => {
     };
     expect(trusses("Wood Truss Schedule")).toEqual([9, 1]);
     expect(trusses("Example truss schedule")).toEqual([9, 1]);
+  }, 120_000);
+
+  it("hollow-metal-opening: one change to the wall moves the placed door, the frame apart and every flat blank", async () => {
+    const { report, model } = await run("hollow-metal-opening");
+    expect(report?.find((r) => r.label.startsWith("One change"))?.value).toEqual({
+      before: { depth: 154, throat: 128, blank: 295.75, hole: "991 x 2182" }, after: { depth: 220, throat: 194, blank: 361.75, hole: "991 x 2182" },
+    });
+    expect(ofKind(model, "part")).toHaveLength(28);
+    expect(ofKind(model, "opening")).toHaveLength(1);
   }, 120_000);
 
   it.each(["steel frame parts clash with the wall they stand in", "mark a part as structure"])("%s finds equipment.setClass or its example", (query) => {
@@ -3282,7 +3368,7 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     type Out = { findings?: { severity: string; elements: string[]; message: string }[]; irc?: string[]; landing60in?: string[]; linkedDoors?: number; parameters?: { name: string; value: unknown }[] };
     const r = await run("door-clearance-mep");
     const out = (r.report?.find((x) => x.label === "Door clearance")?.value ?? {}) as Out;
-    expect(r.label).toMatch(/^Door DC-1: [1-9]\d* clearance finding\(s\) on the drain stack and one on the low beam\. Overhead pipe, sink and the door's own hardware clear$/);
+    expect(r.label).toMatch(/^Door DC-1: [1-9]\d* clearance finding\(s\) on the drain stack and one on the low beam\. Overhead pipe, sink, the door's own hardware and the footing clear$/);
     const beam = ofKind(r.model, "beam").find((b) => b.kind === "beam" && b.values?.mark === "DC-B1");
     expect(beam).toBeDefined();
     expect(out.findings?.some(f => f.elements.includes(beam!.id))).toBe(true);
@@ -3294,6 +3380,7 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
       expect(f.elements).toContain(door?.id);
       expect(f.message).toMatch(/Door DC-1 \(exterior\).*landing.*assumed 2021 IBC 1010\.1\.5\/VCC 44 in\.; set code_basis/);
     }
+    expect(ofKind(r.model, "component").filter((c) => c.kind === "component" && c.category === "rebar")).toHaveLength(8);
     expect(out.irc?.join(" | ")).toMatch(/clear floor: IRC R311\.3\/VRC 36 in\./);
     expect(out.landing60in?.join(" | ")).toMatch(/60 in\. set/);
     expect(out.linkedDoors).toBe(0);
