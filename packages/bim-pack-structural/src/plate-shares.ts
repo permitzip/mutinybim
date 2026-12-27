@@ -40,6 +40,7 @@ function isPlate(model: StructureModel, b: BeamBody): b is LevelBody {
  * The two studs that share a beam end resting on a wood plate between them, as the plate would share it as a simple span:
  * the nearer stud takes more. Null when a stud is missing on either side within `PLATE_REACH_MM`, when another beam (a
  * header) carries the plate first, or when a stud right under the end stops short of the plate, which is a gap to close.
+ * "ambiguous" when more than one stud is equally near at the same bearing station.
  * "differs" when one phase or structure has one pair and another has a different one: the end has one load to give.
  *
  * `at` is the end in plan, `run` the way the beam goes, `halfMm` half its width, and `chain` the beam's own. It says
@@ -48,7 +49,7 @@ function isPlate(model: StructureModel, b: BeamBody): b is LevelBody {
 export function plateShares(
   model: StructureModel, plate: BeamBody, at: Vec2, run: Vec2, halfMm: number, chain: SupportChain,
   beams: readonly BeamBody[], columns: readonly FrameSupportColumn[],
-): readonly [ColumnShare, ColumnShare] | "differs" | null {
+): readonly [ColumnShare, ColumnShare] | "differs" | "ambiguous" | null {
   const length = Math.hypot(plate.end.x - plate.start.x, plate.end.y - plate.start.y);
   if (!(length > 0) || !isPlate(model, plate)) return null;
   const u = { x: (plate.end.x - plate.start.x) / length, y: (plate.end.y - plate.start.y) / length };
@@ -125,6 +126,11 @@ export function plateShares(
     if (!nearest || others.some((o) => stands(o.chain) && o.span[1] > nearest[0].x && o.span[0] < nearest[1].x)) continue;
     const group = nearest[0].chain.group || nearest[1].chain.group;
     if (pairs.some((p) => p.some((c) => c.chain.group && group && c.chain.group !== group))) return "differs";
+    // Tied stations give no basis for picking one stud by insertion order.
+    // Reaching the same two studs through two plates is still one pair.
+    const span = nearest[1].x - nearest[0].x;
+    if (pairs.some(([a, b]) => Math.abs(b.x - a.x - span) <= 1e-6 &&
+        (a.id !== nearest[0].id || b.id !== nearest[1].id))) return "ambiguous";
     if (pair && (pair[0].id !== nearest[0].id || pair[1].id !== nearest[1].id)) return "differs";
     pair = nearest;
   }

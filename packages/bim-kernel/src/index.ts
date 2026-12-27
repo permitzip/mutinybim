@@ -99,6 +99,8 @@ export * from "./drawing/insulation";
 export { FaceIndex, planeOf, sectionProjector, signedArea, splitHidden, type Face, type ProjPoint } from "./drawing/projection";
 export * from "./crop";
 export * from "./view3d";
+export { closestSegmentPair3, convexFaceDistance3, sweepContact3 } from "./segment-distance3";
+export { firstSegmentGap3 } from "./polygon-clip3";
 export * from "./walk/place";
 export * from "./walk/aisles";
 export * from "./walk/words";
@@ -239,7 +241,7 @@ export * from "./part-model/behavior-point";
 export * from "./part-model/drive";
 export * from "./part-model/drive-follow";
 export * from "./part-model/load";
-export { WALK_LETTERS, WALK_LIGHT_KEY } from "./walk/keys";
+export { WALK_INSIDE_KEY, WALK_LETTERS, WALK_LIGHT_KEY } from "./walk/keys";
 export * from "./walk/hearing";
 export * from "./walk/mark";
 export * from "./part-model/interactions";
@@ -424,6 +426,7 @@ export * from "./analysis";
 export * from "./analysis/weather-asset";
 export * from "./requirements/scenario";
 // Generic 1D/2D piecewise-linear lookup tables (`TableLookup`).
+export * from "./math/stretches";
 export * from "./math/table-lookup";
 export { geometryAt } from "./math/geometry-index";
 export * from "./math/complete-sum";
@@ -434,7 +437,7 @@ export * from "./diagrams/schematic-glyphs";
 // Generic 3D swept-disk geometry (filleted 3D polylines -> watertight tube meshes).
 export {
   type SweptDiskArc, type SweptDiskPath, validSweptDiskRadii, type SweptDiskMesh,
-  type SweptDiskTessellationOptions, sweptDiskArcs, sweptDiskBends, sampleSweptDiskCenterline,
+  type SweptDiskTessellationOptions, type SweepChord, sweptDiskChords, sweptDiskArcs, sweptDiskBends, sampleSweptDiskCenterline,
   sweptDiskPathLengthMm, sweptDiskBoundsMm, tessellateSweptDisk,
 } from "./math/swept-disk";
 // Generic 3D infrastructure alignment geometry (clothoids, vertical curves, cant, linear placements).
@@ -498,6 +501,7 @@ export * from "./coordination/native-subsystems";
 // Shared revision-carried 3D spatial occlusion, convex visibility culling & surface-material index.
 export * from "./spatial-occlusion";
 export * from "./sightline";
+export * from "./through";
 // Paths of travel across a level: the bodies in a height band, and routes past them checked exactly.
 export * from "./circulation";
 export { kindBodyBox, kindHasBody } from "./drawing/solids";

@@ -83,6 +83,16 @@ describe("a rafter end on a plate between two studs", () => {
     expect(rafter.startSupport).toEqual({ kind: "column", id: "S36" });
   });
 
+  it.each([true, false])("does not choose a coincident stud by record order (duplicate first: %s)", (first) => {
+    const model = wall([{ x: 28 }, { x: 44 }]);
+    const duplicate = { ...model.elements.S28!, id: id("second") };
+    const elements = first ? { second: duplicate, ...model.elements } : { ...model.elements, second: duplicate };
+    const { rafter, problems, unsupported } = read({ ...model, elements });
+    expect(rafter.startSupport).toBeNull();
+    expect(unsupported).toEqual(["start"]);
+    expect(problems).toContainEqual(expect.stringMatching(/equally near studs/));
+  });
+
   it("picks the nearest stud on each side of four at uneven spacing", () => {
     const { stud } = read(wall([{ x: 4 }, { x: 26 }, { x: 41 }, { x: 50 }]));
     expect([stud(4), stud(26), stud(41), stud(50)]).toEqual([0, 250, 500, 0]);

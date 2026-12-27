@@ -9,10 +9,12 @@ import { buttFooting as buttFootingImpl, unbuttFooting as unbuttFootingImpl, typ
 import { assignFoundationType as assignFoundationTypeImpl, duplicateFoundationType as duplicateFoundationTypeImpl, foundationType as foundationTypeImpl, previewFoundationTypes as previewFoundationTypesImpl, renameFoundationType as renameFoundationTypeImpl, type FoundationTypeSpec } from "./kit-foundation-types";
 import { placeWoodTrusses as placeWoodTrussesImpl, setWoodTrussData as setWoodTrussDataImpl, woodTruss as woodTrussImpl, woodTrussData as woodTrussDataImpl, type PlaceWoodTrussesSpec, type WoodTrussInfo, type WoodTrussRecord, type WoodTrussSpec } from "./kit-wood-truss";
 import type { WoodTrussData } from "@permitzip/bim-pack-structural";
+import { lookInside as lookInsideImpl, type LookInsideResult, type LookInsideSpec } from "./kit-look-inside";
 import { changeHollowMetalWall, hollowMetalFrame as hollowMetalFrameImpl, type HollowMetalFrameInfo, type HollowMetalFrameSpec, type HollowMetalWallFrameInfo } from "./kit-hollow-metal";
 import { alignWall as alignWallImpl, type AlignWallSpec, stemWall as stemWallImpl, stemWallRun as stemWallRunImpl, setWallSupport as setWallSupportImpl, wallSupport as wallSupportImpl, type SetWallSupportSpec, type StemWallRunSpec, type StemWallSpec } from "./kit-stem-walls";
 import { fitWalls as fitWallsImpl, scanDeviation as scanDeviationImpl, scanLinks as scanLinksImpl, scanSlice as scanSliceImpl, type FitWallsSpec, type ScanDeviationReport, type ScanDeviationSpec, type ScanLinkRead, type ScanSlice, type WallCandidate } from "./kit-scan";
 import { joinFootings as joinFootingsImpl, type JoinFootingsResult, type JoinFootingsSpec } from "./kit-footing-join";
+import { footingStep as footingStepImpl, type FootingStepResult, type FootingStepSpec } from "./kit-footing-step";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import {
   activeClassRegistry,
@@ -3516,6 +3518,16 @@ export const building = {
     return joinFootingsImpl(ctx, spec);
   },
   /**
+   * A continuous footing whose top of footing steps, built as the typical footing step is drawn: the higher footing's bottom
+   * drops in stages (at most 2 ft each, two by default) toward the riser and meets the lower footing's bottom; each drop is at
+   * least twice a drop from the next, and the last is at least 8 in. back from the riser; the rise is a whole number of 8 in.
+   * masonry courses. A value that would break one of these is refused with the limit named. Makes two footings: the higher one
+   * (with a stepped bottom, as `joinFootings` makes) and the lower one. A drafting standard, not a code, bearing or frost check.
+   */
+  footingStep(ctx: ScriptContext, spec: FootingStepSpec): FootingStepResult {
+    return footingStepImpl(ctx, spec, { footing: building.footing });
+  },
+  /**
    * Link a strip footing to the pad footings it runs into (`struct.footing_butts_to`): an explicit, reversible
    * association, not a merge. Each footing keeps its own id, type, mark, tags and schedule row; the strip's body and
    * concrete leave out the part under each pad (counted once, in the pad) and keep any part deeper than the pad's
@@ -4085,6 +4097,15 @@ export const building = {
         fits: fit.fits,
       };
     });
+  },
+  /**
+   * What is inside a wall, floor or ceiling at one place: the layers with their thicknesses, the framing, pipes, ducts
+   * and conduit in a round window there, and everything a line through its middle crosses. Only what the model holds:
+   * `members: []` is "no framing modeled here", and `layersMissing` says why an element's layers can't be placed.
+   * The same answer a person gets holding 3 in a walk. Needs `reads: { all: true }`.
+   */
+  lookInside(ctx: ScriptContext, spec: LookInsideSpec): LookInsideResult {
+    return lookInsideImpl(ctx, spec);
   },
   /** Assign a registered material id (`building.materials()`) to one or more elements, or take it off with null. */
   setMaterial(ctx: ScriptContext, elementIds: string | readonly string[], materialId: string | null): void {

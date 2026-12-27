@@ -166,6 +166,7 @@ export * from "./connectors";
 export * from "./wood-products";
 export * from "./fire-blocking";
 export * from "./cfs";
+export { otherHostMaterial, type HostMaterialConflict } from "./host-material";
 export * from "./masonry";
 export * from "./foundation-depth";
 export * from "./foundation-layout";
@@ -187,4 +188,6 @@ export {
   bearingReads,
 } from "./stem-walls";
 export { FOOTING_SURFACE_FACE_ROW, STEM_WALL_SUPPORT_RULE_ID, stemWallSupportRule } from "./stem-wall-rules";
+export { FOOTING_STEP_RULE_ID, footingStepLimits, footingStepRule } from "./footing-step-rule";
+export { FOOTING_STEP_LIMITS, findFootingSteps, footingStepProblems, planFootingStep, riseOnCourse, type BottomDrop, type FootingStepFound, type FootingStepLimits, type FootingStepPlan, type FootingStepPlanResult, type FootingStepProblem, type FootingStepProfile } from "./footing-step";
 export * from "./house-framing";

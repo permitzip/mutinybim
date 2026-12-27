@@ -16,12 +16,14 @@ import { CONCEALED_SPACES_GROUP } from "./showcase-concealed-spaces";
 import { HOUSE_SETUP_GROUP, HOUSE_SETUP_LOADS_GROUP } from "./showcase-house-setup";
 import { FLOOR_OPENINGS_GROUP } from "./showcase-floor-openings";
 import { LOAD_PATH_GROUP } from "./showcase-load-path";
+import { SERVICE_COORDINATION_GROUP } from "./showcase-service-coordination";
 import { WOOD_PRODUCTS_GROUP } from "./showcase-wood-products";
 import { PORTAL_FRAMES_GROUP } from "./showcase-portal-frames";
 import { FOUNDATION_DEPTH_GROUP } from "./showcase-foundation-depth";
 import { FOUNDATION_LAYOUT_GROUP } from "./showcase-foundation-layout";
 import { MASONRY_GROUP } from "./showcase-masonry";
 import { STEEL_FRAMING_GROUP } from "./showcase-steel-framing";
+import { STEEL_DECKS_GROUP } from "./showcase-steel-decks";
 import { FEEDBACK_LOG_GROUP } from "./showcase-finding-trace";
 import { SHELL_CROSSINGS_GROUP } from "./showcase-shell-crossings";
 import { BARRIER_GROUP } from "./showcase-barrier-laps";
@@ -35,6 +37,7 @@ import { BIG_MOVERS_GROUP } from "./showcase-big-movers";
 import { MOVES_GROUP } from "./showcase-moves";
 import { CARRY_GROUP } from "./showcase-carry";
 import { SERVICE_GROUP } from "./showcase-service";
+import { SHOWCASE_INSIDE } from "./showcase-see-inside";
 import { YARD_GROUP } from "./showcase-yard";
 import { DIGGER_GROUP } from "./showcase-digger";
 import { EXCLUDE_PLAYABLE_PARTS } from "./showcase-playable-parts";
@@ -59,6 +62,7 @@ import { EXCLUDE_RENOVATION_PHASES } from "./showcase-renovation-phases";
 import { EXCLUDE_STOREFRONT } from "./showcase-storefront";
 import { WALL_TYPE_THICKNESS_GROUP } from "./showcase-wall-type-thickness";
 import { EXCLUDE_FOUNDATION_ANCHORS } from "./showcase-foundation-anchors";
+import { FOOTING_STEP_GROUP } from "./showcase-footing-step";
 import { RING_GRID_GROUP } from "./showcase-ring-grid";
 import { EXCLUDE_STRUCTURAL_ANNOTATION } from "./showcase-structural-annotation";
 import { EXCLUDE_ANCHORAGE } from "./showcase-anchorage";
@@ -87,6 +91,7 @@ export const EXCLUDE_FRAMING_STUDIES = {
     LATERAL_SHOWCASE_GROUP,
     RESIDENTIAL_DESIGN_GROUP,
     HOUSE_GROUP,
+    SERVICE_COORDINATION_GROUP,
     BUILDING_STARTER_GROUP,
     PORTAL_FRAMES_GROUP,
     CONCEALED_SPACES_GROUP,
@@ -96,6 +101,7 @@ export const EXCLUDE_FRAMING_STUDIES = {
     FLOOR_OPENINGS_GROUP,
     WOOD_PRODUCTS_GROUP,
     STEEL_FRAMING_GROUP,
+    STEEL_DECKS_GROUP,
     FEEDBACK_LOG_GROUP,
     MASONRY_GROUP,
     FOUNDATION_LAYOUT_GROUP,
@@ -139,6 +145,7 @@ export const EXCLUDE_SHOWCASE_STUDIES = {
     ...EXCLUDE_FRAMING_STUDIES.value,
     EXCLUDE_FOUNDATION_ANCHORS.value,
     RING_GRID_GROUP,
+    FOOTING_STEP_GROUP,
     EXCLUDE_ANCHORAGE.value,
     EXCLUDE_GENERIC_IMPORT_STUDY.value,
     EXCLUDE_RENOVATION_PHASES.value,
@@ -159,6 +166,7 @@ export const EXCLUDE_SHOWCASE_STUDIES = {
     CARRY_GROUP,
     DIGGER_GROUP,
     SERVICE_GROUP,
+    SHOWCASE_INSIDE.group,
     HOLLOW_METAL_GROUP,
     HOLLOW_METAL_HOLE_GROUP,
   ],
