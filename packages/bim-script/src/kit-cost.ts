@@ -26,6 +26,8 @@ import {
   quantityHandoff,
   type HandoffAreaBasis,
   repeatingAssemblyTakeoff,
+  caseworkRuns,
+  type CaseworkRuns,
   layerTakeoff,
   isMaterialLayerFunction,
   type LayerTakeoff,
@@ -46,21 +48,31 @@ import {
   type PricingBaseline,
   type PricingIntegrityAudit,
   type QuantityDelta,
+  type QuantityDeltaEvidence,
+  deltaDigest,
   roomWallFinishes,
   type ReaderParty,
   type RoomWallFinishTakeoff,
   type TakeoffTotal,
 } from "@permitzip/bim-kernel";
 import { activePackSet, modelPackSet, withPackSet } from "@permitzip/bim-kernel/packs";
+import { QUANTITY_CHANGE_SHEET_ID, quantityChangeInputFromOptions, quantityChangeOf, quantityChangeSheetOptions } from "@permitzip/bim-kernel/calc-sheets";
 import { roofEdgeTakeoff, type RoofEdgeTakeoff } from "@permitzip/bim-pack-architecture";
 import { schematicProForma, type ProFormaInput, type ProFormaReport } from "@permitzip/bim-pack-development";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
+import { onCompleteWorking, onWorking, onWorkingWithTouched, sliceOf, workingSlice } from "./working";
+import type { ScriptVersionDelta } from "./slice";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
-import { onCompleteWorking, onWorking, onWorkingWithTouched, sliceOf } from "./working";
 
 export type { RoofEdge, RoofEdgeKind, RoofEdgeSet, RoofEdgeTakeoff, RoofEdgeUnclassifiedReason, RoofNotMeasuredReason } from "@permitzip/bim-pack-architecture";
 export type {
+  CaseworkGap,
+  CaseworkJoint,
+  CaseworkJointKind,
+  CaseworkNotMeasured,
+  CaseworkRun,
+  CaseworkRuns,
   LayerNotMeasuredReason,
   LayerSpace,
   LayerTakeoff,
@@ -123,6 +135,8 @@ export type {
   PricingIntegrityAudit,
   PricingIntegrityFinding,
   QuantityDelta,
+  QuantityDeltaEvidence,
+  QuantityContributor,
   FaceMaterialSource,
   RoomFaceHeightSource,
   RoomFaceMaterial,
@@ -155,17 +169,83 @@ export type {
   ProFormaWarning,
 } from "@permitzip/bim-pack-development";
 
+/** What `cost.quantityChange` measures and a quantity change block (`cost.quantityChangeBlock`) prints. */
+export interface QuantityChangeSpec {
+  /** The elements the later issue added (ids). The earlier issue is the model without them. */
+  readonly added: readonly string[];
+}
+
+/** The quantity change some elements make to the model as it stands (`cost.quantityChange`). */
+export interface QuantityChangeRead {
+  /** Named elements in the model now, in the order named. */
+  readonly present: readonly string[];
+  /** Named elements that aren't in the model any more. */
+  readonly missing: readonly string[];
+  /** One line per measure and group: `measure`, `group`, `delta`, `unit`, `label` and the `contributors` behind it. */
+  readonly lines: readonly QuantityDeltaEvidence[];
+  /** `sha256:<hex>` of the lines without contributors, as a change order signs them. */
+  readonly digest: string;
+}
+
+/** The two issue names a quantity change block prints, and the elements the later one added. */
+export interface QuantityChangeBlockSpec extends QuantityChangeSpec {
+  /** The earlier issue's name, as printed ("Issue 1"). */
+  readonly from: string;
+  /** The later issue's name, as printed ("Issue 2"). */
+  readonly to: string;
+}
+
+/** What `documents.placeCalcBlock` takes to place a live quantity change block. */
+export interface QuantityChangeBlock {
+  readonly template: string;
+  readonly options: Readonly<Record<string, string>>;
+}
+
+const QUANTITY_CHANGE_OPTIONS = knownOptionKeys<QuantityChangeSpec>({ added: true });
+const QUANTITY_CHANGE_BLOCK_OPTIONS = knownOptionKeys<QuantityChangeBlockSpec>({ added: true, from: true, to: true });
+
+function addedIds(helper: string, spec: unknown): readonly string[] {
+  const added = (spec as { added?: unknown } | null)?.added;
+  if (!Array.isArray(added) || added.length === 0 || !added.every((id) => typeof id === "string" && id.trim() !== "" && !id.includes(","))) {
+    throw new ScriptRunError(`${helper}: added must be a list of element ids (the elements the later issue added).`);
+  }
+  return added as readonly string[];
+}
+
+/** The two saved versions `cost.versionDelta` compares: each a version id or exact name, earlier first. */
+export interface VersionDeltaSpec {
+  readonly from?: string;
+  readonly to?: string;
+}
+
+/** The quantity change between two saved versions (`cost.versionDelta`). */
+export interface VersionDelta {
+  readonly fromVersion: string;
+  readonly toVersion: string;
+  readonly fromName: string;
+  readonly toName: string;
+  readonly fromRevision: number;
+  readonly toRevision: number;
+  /** Elements that changed between the two revisions. */
+  readonly changedCount: number;
+  /** One line per measure and group: `measure`, `group`, `delta`, `unit`, `label` and the `contributors` behind it. */
+  readonly lines: readonly QuantityDeltaEvidence[];
+  /** `sha256:<hex>` of the lines without contributors, as a change order signs them. */
+  readonly digest: string;
+}
 /** Which rooms `cost.roomWallFinishes` measures. */
 export interface RoomWallFinishesSpec {
   /** Space ids. Default: every room in the model. */
   readonly spaceIds?: readonly string[];
 }
 const LAYER_OPTIONS = knownOptionKeys<LayerTakeoffOptions>({ elementIds: true, functions: true });
+const VERSION_DELTA_OPTIONS = knownOptionKeys<VersionDeltaSpec>({ from: true, to: true });
 const ROOF_EDGE_OPTIONS = knownOptionKeys<NonNullable<Parameters<typeof cost.roofEdges>[1]>>({ roofIds: true });
 const ROOM_TRIM_OPTIONS = knownOptionKeys<RoomTrimSpec>({ spaceIds: true, baseboardHeight: true, crown: true });
 const CROWN_OPTIONS = knownOptionKeys<NonNullable<RoomTrimSpec["crown"]>>({ top: true, height: true });
 const AREA_ALLOWANCE_OPTIONS = knownOptionKeys<Parameters<typeof cost.areaAllowance>[1]>({ waste: true, packageArea: true, rows: true });
 
+const CASEWORK_RUN_OPTIONS = knownOptionKeys<CaseworkRunsSpec>({ elementIds: true, gapsUpTo: true });
 const ROOM_WALL_FINISHES_OPTIONS = knownOptionKeys<RoomWallFinishesSpec>({ spaceIds: true });
 
 /**
@@ -194,6 +274,21 @@ export interface AreaAllowance {
   readonly packaging?: { readonly areaPerPackage: Measure; readonly packageCount: number; readonly orderArea: Measure; readonly packRounding: Measure };
 }
 
+/** What `cost.caseworkRuns` measures. */
+export interface CaseworkRunsSpec {
+  /** Only these pieces. Default: every piece of casework in the model. */
+  readonly elementIds?: readonly string[];
+  /** Report a break between two neighbours on one line up to this wide. Default 1 m. A wider one is just two places. */
+  readonly gapsUpTo?: Measure;
+}
+
+/** Only an omitted selection means all records. A malformed selection must never widen a takeoff. */
+function checkElementIds(ids: readonly string[] | undefined, helper: string): void {
+  if (ids !== undefined && (!Array.isArray(ids) || !Array.from(ids).every((id) => typeof id === "string" && id.trim() !== ""))) {
+    throw new ScriptRunError(`${helper}: elementIds must be a list of element ids.`);
+  }
+}
+
 export const cost = {
   /** Apply a declared repeating pattern to one face, separately from model totals. */
   repeatingAssembly(ctx: ScriptContext, faceId: string, pattern: AssemblyPattern): AssemblyTakeoff {
@@ -220,9 +315,7 @@ export const cost = {
    */
   layerTakeoff(ctx: ScriptContext, options?: LayerTakeoffOptions): LayerTakeoff {
     if (options !== undefined) assertKnownOptions(options, LAYER_OPTIONS, "cost.layerTakeoff");
-    if (options?.elementIds !== undefined && (!Array.isArray(options.elementIds) || !Array.from(options.elementIds).every((id) => typeof id === "string" && id.trim() !== ""))) {
-      throw new ScriptRunError("cost.layerTakeoff: elementIds must be a list of element ids.");
-    }
+    checkElementIds(options?.elementIds, "cost.layerTakeoff");
     if (options?.functions !== undefined && (!Array.isArray(options.functions) || !Array.from(options.functions).every((f) => typeof f === "string" && isMaterialLayerFunction(f)))) {
       throw new ScriptRunError("cost.layerTakeoff: functions must be a list of material layer functions, such as insulation or an add-on's <pack>.<word>.");
     }
@@ -291,6 +384,29 @@ export const cost = {
       });
     });
   },
+  /**
+   * Straight runs of casework: pieces end to end on one line with the same depth, height and base, their ids in
+   * order and their length, in mm. Bases and uppers are separate runs. Gaps, corners and pieces that meet but
+   * don't match are listed, never bridged. Reads only: no product, price or countertop. Needs the complete model.
+   */
+  caseworkRuns(ctx: ScriptContext, spec: CaseworkRunsSpec = {}): CaseworkRuns {
+    assertKnownOptions(spec, CASEWORK_RUN_OPTIONS, "cost.caseworkRuns");
+    const { elementIds } = spec;
+    checkElementIds(elementIds, "cost.caseworkRuns");
+    let gapsUpToMm: number | undefined;
+    try {
+      if (spec.gapsUpTo !== undefined) gapsUpToMm = measureIn(spec.gapsUpTo, "mm");
+    } catch {
+      throw new ScriptRunError("cost.caseworkRuns: gapsUpTo must be a length, like units.mm(300).");
+    }
+    return onCompleteWorking(ctx, "cost.caseworkRuns", (model) => {
+      try {
+        return caseworkRuns(model.elements, { ...(elementIds !== undefined ? { elementIds } : {}), ...(gapsUpToMm !== undefined ? { gapsUpToMm } : {}) });
+      } catch (error) {
+        throw new ScriptRunError(`cost.caseworkRuns: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    });
+  },
   /** Price the working model's QTO in-memory with one party's private `CostSourceDef`. */
   price(ctx: ScriptContext, sourceId: string, reader: ReaderParty, options?: PriceTakeoffOptions): PricedTakeoff {
     try {
@@ -314,6 +430,80 @@ export const cost = {
     } catch (err) {
       throw new ScriptRunError(err instanceof Error ? err.message : String(err));
     }
+  },
+  /**
+   * The quantity change between two saved versions of this model (#2274), read by the host before the
+   * script runs: declare `reads: { versionDelta: { from, to } }` with each version's id or exact name from
+   * the Versions panel, earlier first. Returns the versions it resolved, how many elements changed, one
+   * line per measure and group (`"+98 ft of 15\" reinforced concrete pipe"`, with the elements that account
+   * for it) and the lines' digest. Quantities only: pass `lines` to `cost.priceDelta` with your own book.
+   * A version of another model, a backwards pair or more changed elements than one comparison reads
+   * (20,000) is refused in words.
+   */
+  versionDelta(ctx: ScriptContext, spec?: VersionDeltaSpec): VersionDelta {
+    const helper = "cost.versionDelta";
+    if (spec !== undefined && (spec === null || typeof spec !== "object" || Array.isArray(spec))) {
+      throw new ScriptRunError(`${helper}(ctx, { from, to }) takes the two saved versions your script declares in reads.versionDelta.`);
+    }
+    if (spec !== undefined) assertKnownOptions(spec, VERSION_DELTA_OPTIONS, helper);
+    const slice = workingSlice(ctx, helper);
+    const declared = slice?.reads.versionDelta;
+    const asked = spec && (spec.from !== undefined || spec.to !== undefined) ? spec : declared;
+    const declare = (from: string, to: string) => `declare reads: { versionDelta: { from: ${JSON.stringify(from)}, to: ${JSON.stringify(to)} } } so the host reads the change between those saved versions before the script runs.`;
+    if (!declared) throw new ScriptRunError(`${helper}: ${declare(asked?.from ?? "<earlier version>", asked?.to ?? "<later version>")}`);
+    if (asked && (asked.from !== declared.from || asked.to !== declared.to)) {
+      throw new ScriptRunError(`${helper}: this script reads ${JSON.stringify(declared.from)} to ${JSON.stringify(declared.to)}. To compare other versions, ${declare(asked.from ?? declared.from, asked.to ?? declared.to)}`);
+    }
+    const read: ScriptVersionDelta | undefined = slice?.versionDelta;
+    if (!read) throw new ScriptRunError(`${helper}: this host didn't read saved versions. Run the script through a model server that keeps saved versions (the Versions panel).`);
+    if ("refused" in read) throw new ScriptRunError(`${helper}: ${read.refused}`);
+    return {
+      fromVersion: read.from.versionId,
+      toVersion: read.to.versionId,
+      fromName: read.from.name,
+      toName: read.to.name,
+      fromRevision: read.from.revision,
+      toRevision: read.to.revision,
+      changedCount: read.changedCount,
+      lines: read.lines,
+      digest: read.digest,
+    };
+  },
+  /**
+   * The quantity change some elements make to the model as it stands: the model without them against the model with
+   * them, measured with the model's add-ons in force (#2274). The same lines a live quantity change block prints on a
+   * sheet (`cost.quantityChangeBlock`), worked from the elements' current records, so they follow every edit. Not a
+   * comparison of saved versions: that is `cost.versionDelta`. Quantities only. Needs the complete model
+   * (reads: { all: true }), so a host's openings are measured with it.
+   */
+  quantityChange(ctx: ScriptContext, spec: QuantityChangeSpec): QuantityChangeRead {
+    const helper = "cost.quantityChange";
+    if (spec === null || typeof spec !== "object" || Array.isArray(spec)) throw new ScriptRunError(`${helper}(ctx, { added }) takes the elements the later issue added.`);
+    assertKnownOptions(spec, QUANTITY_CHANGE_OPTIONS, helper);
+    const added = addedIds(helper, spec);
+    return onCompleteWorking(ctx, helper, (model) =>
+      withPackSet(modelPackSet(model.modelId), () => {
+        const change = quantityChangeOf(model, added);
+        return { present: change.present, missing: change.missing, lines: change.lines, digest: deltaDigest(change.lines) };
+      }),
+    );
+  },
+  /**
+   * A live quantity change block for a sheet: pass `template` and `options` to `documents.placeCalcBlock`. The block
+   * stores only the two issue names and the elements the later issue added; each time the sheet draws or prints it
+   * measures them again (`cost.quantityChange`), so an edit to one of them, or its undo, changes the printed lines.
+   * The block says in its own rows that the earlier issue is the model without those elements, not a saved copy.
+   */
+  quantityChangeBlock(spec: QuantityChangeBlockSpec): QuantityChangeBlock {
+    const helper = "cost.quantityChangeBlock";
+    if (spec === null || typeof spec !== "object" || Array.isArray(spec)) throw new ScriptRunError(`${helper}({ from, to, added }) takes the two issue names and the elements the later one added.`);
+    assertKnownOptions(spec, QUANTITY_CHANGE_BLOCK_OPTIONS, helper);
+    const added = addedIds(helper, spec);
+    if (typeof spec.from !== "string" || typeof spec.to !== "string") throw new ScriptRunError(`${helper}: from and to are the two issue names the block prints.`);
+    const options = quantityChangeSheetOptions({ from: spec.from, to: spec.to, added });
+    const checked = quantityChangeInputFromOptions(options);
+    if ("refused" in checked) throw new ScriptRunError(`${helper}: ${checked.refused}`);
+    return { template: QUANTITY_CHANGE_SHEET_ID, options };
   },
   /** Hot-swap and level 2+ contractor bids or engineer estimates directly against the working model. */
   compareBids(ctx: ScriptContext, sourceIds: readonly string[], reader: ReaderParty, options?: CompareCostSourcesOptions): BidLevelingComparison {

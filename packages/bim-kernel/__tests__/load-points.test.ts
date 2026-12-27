@@ -255,6 +255,37 @@ describe("attach a fixture: one record, two views", () => {
     expect((m.head.elements[coldId] as { values: object }).values).toEqual({});
   });
 
+  it.each(["instance", "default"])("a connection type edit or merge updates a routed part's %s load before the next preview", (source) => {
+    const m = new Model();
+    m.ok({ type: "create_level", levelId: "lvl-1", name: "Level 1", elevationMm: 0 });
+    const fd = builtinPartType("builtin:plumbing-floor-drain@1");
+    if (!fd) throw new Error("no starter floor drain");
+    const designator = source === "default" ? "FD" : "D-1";
+    const save = (dfu: number) => m.ok({ type: "save_connection_type", entry: { designator, trade: "plumbing", description: "Drain", quantities: { dfu } } });
+    save(0);
+    m.ok({ type: "place_part", partId: "drain", typeId: fd.id, partType: fd.definition, levelId: "lvl-1", position: { x: 20 * FT, y: 0 },
+      offsetMm: -FT, ...(source === "instance" ? { values: { connection_type: "d-1" } } : {}) });
+    m.ok({ type: "route_run", idPrefix: "d", levelId: "lvl-1", domain: "pipe", size: { shape: "pipe", nominalMm: 3 * IN, material: "pvc" },
+      elevationMm: -3 * FT, system: { id: "san", kind: "sanitary" }, points: [{ x: 0, y: 0 }], from: { kind: "part", partId: "drain", connectorId: "w" } });
+    expect(m.seg("d-s1").flow).toBe(0);
+    const prior = m.head;
+    const change = save(4);
+    const elementId = catalogElementId("connection_type", designator);
+    const record = m.head.elements[elementId];
+    if (!record) throw new Error("missing connection type");
+    // A merge can land the catalog record alone, without rewriting the part or its pipes.
+    const merged = landMergePart(prior, [{ elementId, record }]);
+    if (!merged.ok) throw new Error(merged.error.message);
+    for (const head of [m.head, merged.model]) {
+      expect(head.elements["d-s1"]).toMatchObject({ flow: 4 });
+      expect(recomputeDerived(head).changedIds).toEqual([]);
+    }
+    expect(change.elements.map(el => el.id)).toContain("d-s1");
+    expect(change.elements.map(el => el.id)).not.toContain("drain");
+    m.undo(change);
+    expect(m.seg("d-s1").flow).toBe(0);
+  });
+
   it("a fixture routed into the same pipe as its point doesn't count twice", () => {
     const m = new Model();
     m.ok({ type: "create_level", levelId: "lvl-1", name: "Level 1", elevationMm: 0 });

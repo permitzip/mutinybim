@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { recordsOfKinds, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { clip, emitNotChecked, resolveRuleConfig, type LinkedModelIndex, type RuleContext, type RuleDef } from "@permitzip/bim-lint";
-import { BUILDING_CODE_CHECKS, CODE_EDITION, type BuildingCodeCheck, type CodeCheckItem, type CodeParams, type CodeStatus, type Once } from "./building-code";
+import { BUILDING_CODE_CHECKS, CODE_EDITION, STAIR_LANDING_RULE, type BuildingCodeCheck, type CodeCheckItem, type CodeParams, type CodeStatus, type Once } from "./building-code";
 import { lintScene, modelScene, type CodeScene } from "./building-code-geometry";
 import { STAIR_KIND } from "./kinds";
 import { MAX_NAMED_STAIRS, uncheckedLinkedStairs } from "./linked-stairs";
@@ -105,7 +105,12 @@ const unverified: RuleDef = {
           subject: `${check.id} ${item.subject} unverified`,
           message: item.message,
           at: item.at,
-          fix: { tool: "bim_run_script", hint: "Model what the check needs (guard, wall, railing or floor), then check again." },
+          fix: {
+            tool: "bim_run_script",
+            hint: check.id === STAIR_LANDING_RULE
+              ? "Confirm the stair levels and measured tread and landing depths, then check again."
+              : "Model what the check needs (guard, wall, railing or floor), then check again.",
+          },
         });
       }
     }

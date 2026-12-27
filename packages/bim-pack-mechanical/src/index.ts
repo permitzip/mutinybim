@@ -43,6 +43,7 @@ export * from "./routing/duct-design-commands";
 export * from "./routing/duct-sizing";
 export * from "./calc/acoustics";
 export * from "./calc/dwelling-ventilation";
+export * from "./calc/dryer-exhaust";
 export * from "./calc/fabric-duct";
 export { FABRIC_DUCT_PARAM } from "./fields/fabric-duct";
 export * from "./calc/mechanical/plugins";

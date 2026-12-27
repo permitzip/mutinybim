@@ -15,7 +15,8 @@ import { detailsLinkedToElement, formatSeeDetailRef, linkedDetailRefForView, typ
 import { sectionProjector } from "../drawing/projection";
 import { modelToShared, siteOf, formatSharedFt } from "../site";
 import type { DrawingItem } from "../documents";
-import type { Primitive } from "../drawing/sheet";
+import { addSource } from "../drawing/primitive-source";
+import type { DimensionSpan, Primitive } from "../drawing/sheet";
 import { gridArcOf, gridCurveMiddle } from "../datums/grid-curve";
 import type { BimElement, ElementId, ModelSettings, ModelState, Vec2, ViewElement } from "../types";
 import { DEFAULT_UNIT_SYSTEM, elevationText, paperLengthText, quantityText, roundedMark, unitSystemOf, type UnitSystem } from "../display-units";
@@ -115,7 +116,7 @@ export interface DimTextMove {
 
 export interface DimSpec {
   readonly kind: DimensionKind;
-  /** linear only: measure along x (horizontal) or y (vertical) on paper. */
+  /** Linear only. Measure along the view’s x or y axis, which turns with the view on paper. */
   readonly direction?: "horizontal" | "vertical";
   /** Several points: one string of dimensions end to end, or each from the first. */
   readonly chain?: "continuous" | "baseline";
@@ -849,19 +850,25 @@ function readingDirection(axis: Vec2): Vec2 {
  * background work the same on all of them. `line` is the dimension line's direction and `side` points from it to
  * where the text sits by itself (`at`).
  */
-function placeDimText(ctx: AnnotationDrawContext, itemId: string, spec: DimSpec, index: number, label: string, size: number, spot: { readonly at: Vec2; readonly anchor: "start" | "middle" | "end"; readonly line: Vec2; readonly side: Vec2; readonly rotate?: number }): Pick<DimensionPart, "text" | "frame"> {
+function placeDimText(ctx: AnnotationDrawContext, itemId: string, spec: DimSpec, index: number, label: string, size: number, spot: { readonly at: Vec2; readonly anchor: "start" | "middle" | "end"; readonly line: Vec2; readonly side: Vec2; readonly rotate?: number }): Pick<DimensionPart, "text" | "frame"> & { readonly at: Vec2 } {
   const along = readingDirection(unit(spot.line));
   const square = { x: -along.y, y: along.x };
   const off = square.x * spot.side.x + square.y * spot.side.y >= 0 ? square : mul(square, -1);
   const move = spec.textMoves?.[index];
   const at = move ? add(spot.at, add(mul(along, move.along ?? 0), mul(off, move.off ?? 0))) : spot.at;
   ctx.prims.push({ kind: "text", at, text: label, size, anchor: spot.anchor, ...(spot.rotate !== undefined ? { rotate: spot.rotate } : {}), ...(spec.mask ? { mask: true } : {}) });
-  if (spot.rotate === undefined) return { text: textBox(itemId, at, label, size, spot.anchor), frame: { along, off } };
+  if (spot.rotate === undefined) return { at, text: textBox(itemId, at, label, size, spot.anchor), frame: { along, off } };
   const half = mul(along, paperTextWidth(label, size) / 2);
   const corners = [sub(at, half), add(at, half), add(add(at, half), mul(off, size)), add(sub(at, half), mul(off, size))];
   const xs = corners.map((c) => c.x);
   const ys = corners.map((c) => c.y);
-  return { text: { itemId, min: { x: Math.min(...xs), y: Math.min(...ys) }, max: { x: Math.max(...xs), y: Math.max(...ys) } }, frame: { along, off } };
+  return { at, text: { itemId, min: { x: Math.min(...xs), y: Math.min(...ys) }, max: { x: Math.max(...xs), y: Math.max(...ys) } }, frame: { along, off } };
+}
+
+/** What someone set on one measurement's text, for a scene that traces its sources. */
+function textSettings(spec: DimSpec, index: number): Pick<DimensionSpan, "moved" | "mask"> {
+  const move = spec.textMoves?.[index];
+  return { ...(move?.along || move?.off ? { moved: true } : {}), ...(spec.mask ? { mask: true } : {}) };
 }
 
 /** Paper mm an extension line starts clear of the point it measures. */
@@ -900,21 +907,38 @@ function extensionLine(p: Vec2, q: Vec2, crop: readonly Vec2[] | null): readonly
   return [add(p, mul(u, edge)), add(q, mul(u, edge < length ? past : -past))];
 }
 
-/** One linear or aligned dimension line between two paper points. */
-function linearSegment(ctx: AnnotationDrawContext, itemId: string, spec: DimSpec, index: number, pa: Vec2, pb: Vec2, axis: Vec2, offset: number, base: Vec2, label: string, style: DimensionStyle, crop: readonly Vec2[] | null): DimensionPart {
+/** The point a CAD program would draw this extension line from: the measured one, or, where the line starts at the crop, one short of that start. Both measure the same along the dimension line. */
+function extensionFrom(p: Vec2, line: readonly [Vec2, Vec2] | null): Vec2 {
+  if (!line || len(sub(line[0], p)) <= EXTENSION_GAP_MM + 1e-6) return p;
+  return sub(line[0], mul(unit(sub(line[1], line[0])), EXTENSION_GAP_MM));
+}
+
+/** One linear or aligned dimension line between two paper points. `traced` says how its value runs on paper and what stands around it, where paper shows its true length. */
+function linearSegment(ctx: AnnotationDrawContext, itemId: string, spec: DimSpec, index: number, pa: Vec2, pb: Vec2, axis: Vec2, offset: number, base: Vec2, label: string, style: DimensionStyle, crop: readonly Vec2[] | null, traced?: Pick<DimensionSpan, "axis" | "around" | "aligned">): DimensionPart {
+  const first = ctx.prims.length;
   const n = { x: -axis.y, y: axis.x };
   // The dimension line runs along `axis` through base + n * offset.
   const lineAt = (p: Vec2) => add(base, add(mul(axis, (p.x - base.x) * axis.x + (p.y - base.y) * axis.y), mul(n, offset)));
   const a2 = lineAt(pa);
   const b2 = lineAt(pb);
-  for (const line of [extensionLine(pa, a2, crop), extensionLine(pb, b2, crop)]) if (line) ctx.prims.push({ kind: "line", a: line[0], b: line[1], pen: "thin" });
+  const [fromA, fromB] = [extensionLine(pa, a2, crop), extensionLine(pb, b2, crop)];
+  for (const line of [fromA, fromB]) if (line) ctx.prims.push({ kind: "line", a: line[0], b: line[1], pen: "thin" });
   ctx.prims.push({ kind: "line", a: a2, b: b2, pen: "thin" });
   terminator(ctx.prims, a2, sub(a2, b2), style.terminator);
   terminator(ctx.prims, b2, sub(b2, a2), style.terminator);
   const mid = mul(add(a2, b2), 0.5);
   const size = style.textSizeMm;
   const vertical = Math.abs(axis.x) < 0.3;
-  const place = (spot: Parameters<typeof placeDimText>[6]): DimensionPart => ({ ...placeDimText(ctx, itemId, spec, index, label, size, spot), line: [a2, b2] });
+  const place = (spot: Parameters<typeof placeDimText>[6]): DimensionPart => {
+    const words = placeDimText(ctx, itemId, spec, index, label, size, spot);
+    if (traced) {
+      const [a, b] = [extensionFrom(pa, fromA), extensionFrom(pb, fromB)];
+      // Two points on one slanted line measure the distance between them. Once either is pulled in to the crop, only the direction does.
+      const { aligned, ...along } = traced;
+      addSource(ctx.prims, first, { dimension: { a, b, lineAt: b2, ...along, ...(aligned && a === pa && b === pb ? { aligned } : {}), label, textAt: words.at, style, ...textSettings(spec, index) } });
+    }
+    return { ...words, line: [a2, b2] };
+  };
   if (spec.anchors3d && !vertical && Math.abs(axis.y) > 0.1) {
     // A 3D picture's dimension lines run at a slant, where level text would sit across the line:
     // the text runs along the line instead, above it, read from the bottom of the sheet.
@@ -923,7 +947,11 @@ function linearSegment(ctx: AnnotationDrawContext, itemId: string, spec: DimSpec
     return place({ at: add(mid, mul(up, 1.2)), anchor: "middle", line: axis, side: up, rotate: (Math.atan2(d.y, d.x) * 180) / Math.PI });
   }
   // Unidirectional text (always horizontal): above a horizontal or sloped line, beside a vertical one.
-  if (!vertical) return place({ at: { x: mid.x, y: mid.y - 1.2 }, anchor: "middle", line: axis, side: { x: 0, y: -1 } });
+  if (!vertical) {
+    // A level label needs room for the rise under the uphill half of its width.
+    const rise = axis.y !== 0 ? Math.min(Math.abs(a2.y - b2.y), Math.abs(axis.y / axis.x) * paperTextWidth(label, size)) / 2 : 0;
+    return place({ at: { x: mid.x, y: mid.y - 1.2 - rise }, anchor: "middle", line: axis, side: { x: 0, y: -1 } });
+  }
   const side = n.x * (offset >= 0 ? 1 : -1) >= 0 ? 1 : -1;
   return place({ at: { x: mid.x + side * 1.5, y: mid.y + size / 2 }, anchor: side > 0 ? "start" : "end", line: axis, side: { x: side, y: 0 } });
 }
@@ -938,6 +966,14 @@ function arcPoints(center: Vec2, r: number, a0: number, a1: number): Vec2[] {
 
 function linearAxis(spec: DimSpec, p0: Vec2, p1: Vec2): Vec2 {
   return spec.kind === "aligned" ? unit(sub(p1, p0)) : spec.direction === "vertical" ? { x: 0, y: 1 } : { x: 1, y: 0 };
+}
+
+/** Paper direction shared by the dimension line, its selection box and its drag handles.
+ * A turned view rotates both axes. Vertical offsets follow paper y, which points down. */
+export function dimensionPaperAxis(spec: DimSpec, p0: Vec2, p1: Vec2, toPaper: (p: Vec2) => Vec2): Vec2 {
+  if (spec.kind !== "linear" || spec.anchors3d) return linearAxis(spec, p0, p1);
+  const right = unit(sub(toPaper({ x: 1, y: 0 }), toPaper({ x: 0, y: 0 })));
+  return spec.direction === "vertical" ? { x: -right.y, y: right.x } : right;
 }
 
 /** Keep the witnesses and their measurement together in view coordinates.
@@ -1065,8 +1101,11 @@ export function drawDimension(ctx: AnnotationDrawContext, item: DrawingItem): An
   const boxes = paintDimension({ ...ctx, prims }, item).map((part) => part.text);
   // Masked text goes over the white patch a spot draws and under the dimension's own lines: its background hides what is behind the dimension, never the dimension.
   const layer = (p: Primitive) => (p.kind === "fill" && p.grey === 1 ? 0 : p.kind === "text" && p.mask ? 1 : 2);
-  if (item.dim?.mask) ctx.prims.push(...[0, 1, 2].flatMap((n) => prims.filter((p) => layer(p) === n)));
-  else ctx.prims.push(...prims);
+  for (const { source, ...prim } of item.dim?.mask ? [0, 1, 2].flatMap((n) => prims.filter((p) => layer(p) === n)) : prims) {
+    const at = ctx.prims.push(prim) - 1;
+    // Only a scene that traces its sources gives what it takes one. There, say which measurement these lines and words are.
+    if (source && ctx.prims[at]?.source) addSource(ctx.prims, at, source);
+  }
   return boxes;
 }
 
@@ -1093,13 +1132,16 @@ function paintDimension(ctx: AnnotationDrawContext, item: DrawingItem): Dimensio
     ctx.prims.push({ kind: "text", at, text: words, size: style.textSizeMm * 0.8, anchor: "start", bold: true });
     parts.push({ text: textBox(item.id, at, words, style.textSizeMm * 0.8, "start") });
   }
+  const first = ctx.prims.length;
+  const around = spec.textOverride === undefined ? { around: { before: spec.prefix ?? "", after: spec.suffix ?? "" } } : {};
   switch (spec.kind) {
     case "linear":
     case "aligned": {
-      const axis = linearAxis(spec, p0, p1);
+      const axis = dimensionPaperAxis(spec, p0, p1, ctx.toPaper);
       const crop = cropOnPaper(ctx);
+      const traced = spec.anchors3d ? undefined : { axis, ...around };
       if (!spec.chain) {
-        parts.push(linearSegment(ctx, item.id, spec, 0, p0, p1, axis, spec.offsetMm, p0, labels[0] ?? "", style, crop));
+        parts.push(linearSegment(ctx, item.id, spec, 0, p0, p1, axis, spec.offsetMm, p0, labels[0] ?? "", style, crop, traced && spec.kind === "aligned" ? { ...traced, aligned: true } : traced));
         // Measured along one model axis: a thin line ties the second point to the end it was measured to.
         const witness = spec.anchors3d ? dimension3d(ctx.model as ModelState, ctx.view, item)?.witness : undefined;
         if (witness) ctx.prims.push({ kind: "line", a: ctx.toPaper(witness[0]), b: ctx.toPaper(witness[1]), pen: "thin", dash: [1.5, 1] });
@@ -1110,7 +1152,7 @@ function paintDimension(ctx: AnnotationDrawContext, item: DrawingItem): Dimensio
         const b = paper[to];
         if (!a || !b) return;
         const offset = spec.chain === "baseline" ? spec.offsetMm + Math.sign(spec.offsetMm || 1) * i * (style.textSizeMm + 4) : spec.offsetMm;
-        parts.push(linearSegment(ctx, item.id, spec, i, a, b, axis, offset, p0, labels[i] ?? "", style, crop));
+        parts.push(linearSegment(ctx, item.id, spec, i, a, b, axis, offset, p0, labels[i] ?? "", style, crop, traced));
       });
       break;
     }
@@ -1131,8 +1173,17 @@ function paintDimension(ctx: AnnotationDrawContext, item: DrawingItem): Dimensio
         terminator(ctx.prims, e, sub(e, e1), style.terminator);
       }
       const mid = arc[Math.floor(arc.length / 2)] ?? p0;
+      const label = labels[0] ?? "";
       const out = unit(sub(mid, p0));
-      parts.push(placeDimText(ctx, item.id, spec, 0, labels[0] ?? "", style.textSizeMm, { at: add(mid, mul(out, 2 + style.textSizeMm / 2)), anchor: "middle", line: { x: -out.y, y: out.x }, side: out }));
+      // Clear the tangent even when the longer side of the text faces the arc.
+      const reach = Math.abs(out.x) * paperTextWidth(label, style.textSizeMm) / 2 + Math.max(0, out.y) * style.textSizeMm;
+      const words = placeDimText(ctx, item.id, spec, 0, label, style.textSizeMm, { at: add(mid, mul(out, Math.max(2 + style.textSizeMm / 2, reach + 1.2))), anchor: "middle", line: { x: -out.y, y: out.x }, side: out });
+      parts.push(words);
+      if (!spec.anchors3d && r > 0 && len(sub(p1, p0)) > 0 && len(sub(p2, p0)) > 0 && Math.abs(Math.sin(a1 - a0)) > 1e-9) {
+        // Only the first ray sets the radius of an arc. Its other endpoint can be anywhere on the second ray.
+        const end = spec.kind === "arc_length" ? add(p0, mul(unit(sub(p2, p0)), len(sub(p1, p0)))) : p2;
+        addSource(ctx.prims, first, { dimension: { kind: spec.kind, center: p0, rim: p1, end, lineAt: mid, textAt: words.at, label, style, ...around, ...textSettings(spec, 0) } });
+      }
       break;
     }
     case "radial":
@@ -1141,8 +1192,15 @@ function paintDimension(ctx: AnnotationDrawContext, item: DrawingItem): Dimensio
       ctx.prims.push({ kind: "line", a: from, b: p1, pen: "thin" });
       terminator(ctx.prims, p1, sub(p1, p0), "arrow");
       if (spec.kind === "diameter") terminator(ctx.prims, from, sub(from, p0), "arrow");
+      const label = labels[0] ?? "";
       const line = sub(p1, p0);
-      parts.push({ ...placeDimText(ctx, item.id, spec, 0, labels[0] ?? "", style.textSizeMm, { at: add(p1, { x: 1.5, y: -1 }), anchor: "start", line, side: { x: 1.5, y: -1 } }), line: [from, p1] });
+      const left = p1.x < p0.x;
+      const side = { x: left ? -1.5 : 1.5, y: -1 };
+      const words = placeDimText(ctx, item.id, spec, 0, label, style.textSizeMm, { at: add(p1, side), anchor: left ? "end" : "start", line, side });
+      parts.push({ ...words, line: [from, p1] });
+      if (!spec.anchors3d && len(line) > 0) {
+        addSource(ctx.prims, first, { dimension: { kind: spec.kind, center: p0, rim: p1, textAt: words.at, label, style, ...around, ...textSettings(spec, 0) } });
+      }
       break;
     }
     case "spot_elevation":

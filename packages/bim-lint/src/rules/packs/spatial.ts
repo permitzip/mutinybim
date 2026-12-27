@@ -55,7 +55,7 @@ function intruders(ctx: RuleContext, part: PartInstance, box: Aabb): BodyRecord[
   return ctx.bodiesNear(box).filter((b) => {
     if (b.elementId === part.id || b.kind === "roof") return false;
     if (b.linked) return ctx.config.include_linked && !(b.linkedKind && NOT_SOLID.has(b.linkedKind));
-    if (b.elementId === null) return false;
+    if (b.elementId === null || !ctx.coexists(part.id, b.elementId)) return false;
     const el = ctx.model.elements[b.elementId];
     // The linked wall is the physical obstacle. Its analytical copy only bounds rooms for loads.
     if (isAnalyticalStandIn(el)) return false;

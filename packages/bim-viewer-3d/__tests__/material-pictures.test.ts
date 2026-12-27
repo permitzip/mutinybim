@@ -12,6 +12,7 @@ import { picturesSettled } from "../src/material-pictures";
 import { PaintTextures } from "../src/paint-textures";
 import { buildPbrMaterial, clearPbrTextureCache } from "../src/pbr-textures";
 import { clearProceduralTextureCache } from "../src/procedural-textures";
+import { TuftMaterial, tuftOf } from "../src/tufts";
 
 /** The one pixel color a picture is filled with, by address. */
 const PIXELS: Record<string, readonly [number, number, number]> = {
@@ -40,7 +41,7 @@ function context(): unknown {
     get: (_target, name) => {
       if (name === "createImageData") return (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) });
       if (name === "drawImage") return (image: FakeImage) => { fill = PIXELS[image.src] ?? fill; striped = image.src === "/striped.webp"; };
-      if (name === "getImageData") return (_x: number, _y: number, w: number, h: number) => ({ data: Uint8ClampedArray.from({ length: w * h * 4 }, (_, i) => (striped && Math.floor(i / 4) % 2 ? 0 : fill[i % 4] ?? 255)) });
+      if (name === "getImageData") return (_x: number, _y: number, w: number, h: number) => ({ data: Uint8ClampedArray.from({ length: w * h * 4 }, (_, i) => (striped && i % 4 < 3 && Math.floor(i / 4) % 2 ? 0 : fill[i % 4] ?? 255)) });
       return () => undefined;
     },
     set: () => true,
@@ -177,4 +178,38 @@ it("refuses a scan with no color picture", () => {
   expect(row(SCAN)).toEqual([]);
   expect(row({ scan: true }).join()).toContain("textures.scan");
   expect(row({ ...SCAN, scan: "yes" }).join()).toContain("textures.scan");
+});
+
+it("covers bodies with a cut-out of a tuft in a Realistic view, and leaves the material itself as it was", async () => {
+  const tufts: MaterialTextureMaps = { albedo: "/a-color.webp", tileWidthMm: 400, tileHeightMm: 200, scan: true, tufts: { stem: "test.wood" } };
+  const [mat, shaded] = [build(tufts), build(tufts, { physical: false })];
+  await picturesSettled();
+  const tuft = tuftOf(mat);
+  expect(tuft).toMatchObject({ width: 0.4, height: 0.2, stem: "test.wood" });
+  expect(tuft?.material).toBeInstanceOf(TuftMaterial);
+  expect(src(tuft?.material.map ?? null)).toBe("/a-color.webp");
+  expect(src(mat.map)).not.toBe("/a-color.webp");
+  expect(tuftOf(shaded)).toBeUndefined();
+  const gone = jest.fn();
+  tuft?.material.addEventListener("dispose", gone);
+  mat.dispose();
+  expect(gone).toHaveBeenCalledTimes(1);
+  setDeviceTierOverrideForTests("constrained");
+  const small = build(tufts);
+  await picturesSettled();
+  expect(tuftOf(small)).toBeUndefined();
+});
+
+it("moves a scan to its own average color where the finish's is one for drawings", async () => {
+  const mat = build({ ...SCAN, scanColor: "#804020" }, { color: 0x00ff00 });
+  await picturesSettled();
+  expect(mat.color.toArray().map((v) => Math.round(v * 100) / 100)).toEqual([1, 1, 1]);
+});
+
+it("says what is wrong with a material's tufts", () => {
+  const wrong = (textures: MaterialTextureMaps) => materialRowProblems([{ id: "test.leaf", name: "Leaf", color: "#336633", textures }]);
+  expect(wrong({ albedo: "/a-color.webp", tufts: {} })).toEqual([expect.stringContaining("textures.tufts needs scan")]);
+  expect(wrong({ albedo: "/a-color.webp", scan: true, tufts: { stem: "" } })).toHaveLength(1);
+  expect(wrong({ albedo: "/a-color.webp", scan: true, tufts: { stem: "test.wood" }, scanColor: "green", topped: "" })).toHaveLength(2);
+  expect(wrong({ albedo: "/a-color.webp", scan: true, tufts: {}, scanColor: "#506030", topped: "test.blades" })).toEqual([]);
 });
