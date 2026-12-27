@@ -18,6 +18,14 @@ describe("Showcase S-655", () => {
   it("prints clean", () => {
     expect(inPack(() => sheetProof(model, PANEL_NAILING_SHEET_S655).findings)).toEqual([]);
   });
+  it("prints edge and field spacing in the model units and leaves unstated boundary spacing tied to the edges", () => {
+    const metric = { ...model, settings: { ...model.settings, unitSystem: "metric" as const } };
+    const spec = inPack(() => woodPanelsSheet(metric, { subjectId: IDS.panels, options: { show: "fasteners" } } as never));
+    if ("refused" in spec) throw new Error(spec.refused);
+    const rows = spec.sections!.find((s) => s.title === "Stated")!.rows;
+    expect(rows.map((row) => row.slice(2))).toEqual([["152 mm", "as edges", "305 mm"], ["152 mm", "as edges", "305 mm"]]);
+    expect(inPack(() => sheetProof(metric, PANEL_NAILING_SHEET_S655).findings)).toEqual([]);
+  });
   it("draws one mark for each nail counted, and none until fine detail", () => {
     const el = model.elements[IDS.panels]!;
     const floors = inPack(() => woodPanelsOf(model.elements, el)!).faces.filter((f) => f.kind === "floor");
