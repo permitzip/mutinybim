@@ -10336,6 +10336,43 @@ export interface DwellingVentilationSpec {
   readonly adjustments?: readonly DwellingVentilationAdjustment[];
 }
 
+export type DryerElbowConstruction = "smooth" | "mitered" | "gored";
+
+/** One dryer exhaust duct and the length rule it is held to, for mechanical.dryerExhaustLength. */
+export interface DryerExhaustSpec {
+  readonly basis: {
+    readonly kind: "dryer_manufacturer" | "adopted_code" | "power_ventilator_manufacturer";
+    /** The document and place the length comes from. */
+    readonly source: string;
+    /** The length it allows, before anything is taken off for fittings. */
+    readonly maxLength?: Measure;
+    /** The duct diameter that length is for. */
+    readonly ductDiameter?: Measure;
+    /** What each elbow takes. Leave radius out for an allowance that covers any radius. */
+    readonly fittings?: readonly { readonly angleDeg: number; readonly construction: DryerElbowConstruction; readonly radius?: Measure; readonly allowance: Measure }[];
+    readonly fittingSource?: string;
+    /** Whether the transition duct counts toward maxLength. */
+    readonly transitionCounts?: boolean;
+    readonly maxTransition?: Measure;
+  };
+  /** The route in the model, by both ends: the dryer (or the first duct after its transition duct) and the outlet terminal part. */
+  readonly route?: {
+    readonly start: string;
+    readonly terminal: string;
+    /** Duct inside the terminal, such as a wall cap's sleeve. 0 for none. */
+    readonly terminalDuct?: Measure;
+    readonly powerVentilator?: string;
+  };
+  /** The whole duct when there is no route, or duct the model leaves out. */
+  readonly pieces?: readonly (
+    | { readonly kind: "straight"; readonly label: string; readonly length: Measure }
+    | { readonly kind: "elbow"; readonly label: string; readonly angleDeg: number; readonly construction: DryerElbowConstruction; readonly radius?: Measure }
+  )[];
+  readonly piecesDiameter?: Measure;
+  /** Between the dryer and the exhaust duct. 0 for none. Leave it out if it is flexible duct at the start of route. */
+  readonly transitionDuct?: Measure;
+}
+
 export interface DuctAcousticsSpec {
   readonly title?: string;
   /** One path on its own, for its attenuation. */
@@ -11535,6 +11572,69 @@ export interface AssemblyPattern {
   readonly stockLength: Measure;
   /** Non-negative percent of installed length. Use 10 for 10%, or 0 for no waste. */
   readonly allowancePct: number;
+}
+
+/** What cost.caseworkRuns measures. */
+export interface CaseworkRunsSpec {
+  /** Only these pieces. Default: every piece of casework in the model. */
+  readonly elementIds?: readonly string[];
+  /** Report a break between two neighbours on one line up to this wide. Default 1 m. A wider one is just two places. */
+  readonly gapsUpTo?: Measure;
+}
+export interface CaseworkRun {
+  readonly levelId: string;
+  /** In order along the run. */
+  readonly elementIds: readonly string[];
+  /** The pieces' widths added up, mm. */
+  readonly lengthMm: number;
+  readonly depthMm: number;
+  readonly heightMm: number;
+  /** Bottom of the pieces above the level, mm: 0 stands on the floor, more hangs above it. */
+  readonly baseMm: number;
+  /** The way the run goes, degrees counter-clockwise from +x, as its pieces are turned. */
+  readonly rotationDeg: number;
+  /** The run's two ends on the pieces' centreline. */
+  readonly start: { readonly x: number; readonly y: number };
+  readonly end: { readonly x: number; readonly y: number };
+}
+
+export interface CaseworkGap {
+  readonly after: string;
+  readonly before: string;
+  readonly gapMm: number;
+}
+
+export type CaseworkJointKind =
+  /** They meet at an angle. Which one runs through the corner isn't known, so neither run is lengthened. */
+  | "corner"
+  /** End to end on one line, and turned to face opposite ways. */
+  | "opposite_facing"
+  /** End to end, and different in depth, height or base, or with fronts that don't line up. */
+  | "step"
+  /** Their boxes run into each other. Each keeps its full width. */
+  | "overlap";
+
+/** Two pieces that meet and aren't counted as one run. */
+export interface CaseworkJoint {
+  readonly kind: CaseworkJointKind;
+  readonly a: string;
+  readonly b: string;
+  /** What differs, for a step. */
+  readonly differs: readonly ("depth" | "height" | "base" | "alignment")[];
+  /** The angle between them, 0 to 180 degrees. */
+  readonly turnDeg: number;
+}
+
+export type CaseworkNotMeasured = "no_height" | "no_size" | "no_direction" | "no_level" | "demolished";
+
+export interface CaseworkRuns {
+  /** Longest first on each level. */
+  readonly runs: readonly CaseworkRun[];
+  /** Every run on the floor added up, and every run above it, mm. */
+  readonly totals: { readonly onFloorMm: number; readonly aboveFloorMm: number };
+  readonly gaps: readonly CaseworkGap[];
+  readonly joints: readonly CaseworkJoint[];
+  readonly notMeasured: readonly { readonly elementId: string; readonly reason: CaseworkNotMeasured }[];
 }
 
 export type LayerSpace = "solid" | "framed" | "cavity";
@@ -12989,6 +13089,14 @@ export type ImportDecision =
 export interface IfcImportChoicesRead { readonly elementId: string; readonly ifcGlobalId: string | null; readonly choices: readonly ImportDecision[] }
 /** A room's floor offset from its level and its stated height, mm: the body an IFC export sweeps it to. heightMm null: not stated (an export sweeps it to the next storey). */
 export interface IfcRoomBodyRead { readonly roomId: string; readonly floorOffsetMm: number; readonly heightMm: number | null }
+/** A fitting on a run: its kind, file GlobalId, where it is, on the run's start, end or as a branch; a branch's s along the run, the face it leaves through and t across it, mm. */
+export interface IfcRunFitting {
+  readonly tapDepthMm: number | null;
+  readonly elementId: string; readonly fittingType: string; readonly label: string; readonly ifcGlobalId: string | null;
+  readonly at: { readonly x: number; readonly y: number; readonly z: number }; readonly on: "start" | "end" | "branch";
+  readonly branch?: { readonly s: number; readonly face: string; readonly t: number; readonly dir?: { readonly x: number; readonly y: number } };
+}
+export interface IfcRunFittingsRead { readonly runId: string; readonly ifcGlobalId: string | null; readonly fittings: readonly IfcRunFitting[] }
 export interface SightlineTableSpec { readonly study: SightlineStudyResult; readonly name?: string; readonly discipline?: string; readonly id?: string }
 export interface RenderingMaterialFilter { readonly pattern?: RenderingMaterialPattern; readonly query?: string; readonly emissive?: boolean; }
 export interface RenderingLayerSetFilter { readonly query?: string; }

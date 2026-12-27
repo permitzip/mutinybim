@@ -332,6 +332,8 @@ export interface ClashReportSpec extends ClashCheckSpec {
 }
 
 export interface RawClashReportOptions {
+  /** The host supplied only one level or zone, independent of the report filter. */
+  readonly partialModel?: boolean;
   /** Compare against the input snapshot using the same scope and filters. */
   readonly compare?: boolean;
   readonly scope?: ClashScope;
@@ -790,15 +792,16 @@ function* scopedClashSteps(
     : only;
   yield;
   yield* engine.buildSteps(model, linkedIndexes);
+  const coverage = { partial: !!options.partialModel || (!!slice && !slice.complete) };
   const raw = yield* engine.checkSteps({
-    config,
+    config, ...coverage,
     ...(slice ? { readIssue: (el: BimElement) => arrivalReadIssue(slice, model, el) } : {}),
     ...(ids && ids.length > 0 ? { ids } : {}),
     ...(running ? { onlyRules: running } : {}),
   });
   // Ask the engine that just ran, so the linked models, settings and words are the ones the editor's coverage panel shows.
-  for (const { rule, title, reason, notChecked } of unavailable || checked ? engine.availability(config) : []) {
-    if (reason === null && !notChecked && (!running || running.includes(rule)) && !partial) checked?.add(rule);
+  for (const { rule, title, reason, notChecked } of unavailable || checked ? engine.availability(config, coverage) : []) {
+    if (reason === null && !notChecked && (!running || running.includes(rule)) && !coverage.partial) checked?.add(rule);
     if (reason !== null && (!rules || rules.has(rule))) unavailable?.push({ rule, title, reason: slice && !slice.complete ? `${reason} (in what this script read)` : reason });
   }
   // Not from the engine: with a review run on request it holds only the rules the types keep.
@@ -1129,11 +1132,14 @@ function clashSummary(
     bySeverity[f.severity] += 1;
     byRule[f.rule] = (byRule[f.rule] ?? 0) + 1;
   }
-  // The host checks its own model, independently of the script's reads. A
-  // level filter (optionally narrowed to a zone) still limits an "all" report.
+  // A named rule that needs complete kinds can be unavailable on a partial host
+  // read even when the touched elements are present. Do not present its zero as a
+  // complete check. Other rules load their own inputs and need no warning.
+  const limitedHostRead = options.partialModel && options.onlyRules?.some(id =>
+    activeLintRules().find(rule => rule.id === id)?.partialModelReadIssue?.(model, { holdsAll: () => false }));
   const warning = slice && !slice.complete
     ? PARTIAL_CLASH_WARNING
-    : scope === "all" && options.level
+    : limitedHostRead || (scope === "all" && options.level)
       ? "This report is limited to a level or zone. Remove the level and zone filters to check the whole model."
       : undefined;
   const capped = options.maxFindings !== undefined && options.maxFindings > MAX_CLASH_FINDINGS && all.length > MAX_CLASH_FINDINGS

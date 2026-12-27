@@ -65,6 +65,7 @@ import { EXCLUDE_GENERIC_IMPORT_STUDY } from "./showcase-generic-import-category
 import { PLAN_READ_GROUP } from "./showcase-plan-read";
 import { DOOR_CLEARANCE_GROUP } from "./showcase-door-clearance";
 
+export const SEAM_REVIEW_GROUP = "group-a103-seam";
 export const WALL_DEVICE_TRIAL_GROUP = "group-g058-trial";
 
 // Exclude isolated framing from both the footing and member schedules, even if a section is assigned later.
@@ -90,6 +91,7 @@ export const EXCLUDE_SHOWCASE_STUDIES = {
     EQUIPMENT_AIR_GROUP,
     HUNG_PANELS_GROUP,
     POWERED_ROOM_GROUP,
+    SEAM_REVIEW_GROUP,
     PLUG_CHECK_GROUP,
     ...EXCLUDE_PAD_STUDIES.map((filter) => filter.value),
     STEM_WALLS_GROUP,

@@ -821,6 +821,7 @@ export function layoutHydronicSchematic(input: DiagramGraphLayoutInput): Diagram
 
   const composedById = new Map<string, ComposedPartSchematic>();
   const centerById = new Map<string, Vec2>();
+  const returnBounds = new Map<string, ComposedPartSchematic["bounds"]>();
   let highestTopY = 0;
   let lowestBotY = 0;
 
@@ -890,6 +891,7 @@ export function layoutHydronicSchematic(input: DiagramGraphLayoutInput): Diagram
       items.push(...composed.items);
       nodes.push({ id: node.id, name: node.name, center, depth: TIER_ORDER[tier], kind: String(node.kind) });
       ranges[node.id] = [startIdx, items.length];
+      if (composed.ports.size) returnBounds.set(node.id, oneLineItemsExtent(items.slice(startIdx)));
     }
   }
 
@@ -942,9 +944,18 @@ export function layoutHydronicSchematic(input: DiagramGraphLayoutInput): Diagram
       );
     } else if (kind === "return") {
       const laneY = r2(lowestBotY - 14 - returnLane * 18);
-      const dropDir: 1 | -1 = startPt.x > endPt.x ? -1 : 1;
-      const dropX = findClearVerticalX(r2(startPt.x + dropDir * (6 + returnLane * 4.5)), startPt.y, laneY, obstacles, ignore, dropDir, 3.5);
-      const riseX = findClearVerticalX(r2(endPt.x - dropDir * (6 + returnLane * 4.5)), endPt.y, laneY, obstacles, ignore, -dropDir as 1 | -1, 3.5);
+      // Follow each side port outward, past its cabinet, port tags and summary,
+      // even when that means heading away from the other end before turning down.
+      const legX = (id: string, portId: string | undefined, tip: Vec2, fallback: 1 | -1): number => {
+        const side = portId ? composedById.get(id)?.ports.get(portId)?.side : undefined;
+        const bounds = returnBounds.get(id);
+        const dir = side === "left" ? -1 : side === "right" ? 1 : fallback;
+        const x = side === "left" ? bounds?.min.x : side === "right" ? bounds?.max.x : tip.x;
+        const preferred = r2((x ?? tip.x) + dir * (6 + returnLane * 4.5));
+        return findClearVerticalX(preferred, tip.y, laneY, obstacles, ignore, dir, 3.5);
+      };
+      const dropX = legX(edge.fromNodeId, edge.fromPortId, startPt, leftToRight ? 1 : -1);
+      const riseX = legX(edge.toNodeId, edge.toPortId, endPt, leftToRight ? -1 : 1);
       returnLane += 1;
       polyPoints = [startPt, pt(dropX, startPt.y), pt(dropX, laneY), pt(riseX, laneY), pt(riseX, endPt.y), endPt];
       const midX = r2((dropX + riseX) / 2);
@@ -952,7 +963,7 @@ export function layoutHydronicSchematic(input: DiagramGraphLayoutInput): Diagram
       labelLineY = laneY;
       labelRoomMm = Math.max(28, Math.abs(riseX - dropX) - 16);
       arrowAt = pt(midX, laneY);
-      arrowDir = endPt.x >= startPt.x ? 1 : -1;
+      arrowDir = riseX >= dropX ? 1 : -1;
     } else if (kind === "bypass") {
       const midX = r2((startPt.x + endPt.x) / 2);
       polyPoints = [startPt, pt(midX, startPt.y), pt(midX, endPt.y), endPt];
