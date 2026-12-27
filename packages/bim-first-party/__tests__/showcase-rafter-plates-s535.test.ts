@@ -41,7 +41,7 @@ it("reports nothing as drawn, and both ends of a rafter raised off the plates", 
 it("names the plate and the stud where a stud is short, and the plate where one side of an end has no stud", () => {
   const short = ["s535-stud-low-1", "s535-stud-high-1"].map((id) => {
     const stud = model.elements[id];
-    if (stud?.kind !== "column") throw new Error("The stud is missing");
+    if (stud?.kind !== "column" || stud.height === undefined) throw new Error("The stud is missing");
     return [id, { ...stud, height: stud.height - 6.35 }] as const;
   });
   expect(findings({ ...model, elements: { ...model.elements, ...Object.fromEntries(short) } }).sort()).toEqual([
