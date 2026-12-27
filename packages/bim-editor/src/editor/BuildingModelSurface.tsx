@@ -69,6 +69,9 @@ import { RunEndMeasurement, type RunEndPins } from './RunEndMeasurement'
 import { createModelForIdsSelector, createSurfaceChromeSelector } from './surface-selectors-chrome'
 import { createCatalogSelector, createSystemsSelector, sameCounts, selectAddons, selectModelLevelNames, selectPlannedCounts, selectSite } from './state/surface-selectors'
 import { useModelSelector } from './use-model-selector'
+import { addonTabsWith } from './contributions/registry'
+import { createUsedDisciplinesSelector, sameDisciplines } from './layout/focused-layout'
+import type { RibbonFocus } from './layout/use-focused-ribbon'
 import { ModelFromStore } from './state/model-from-store'
 import { reloadPage, STALE_CHUNK_RELOAD_ACTION } from './contributions/chunk-error'
 import { useDocumentIndex, useDocumentsModel } from './state/use-canvas-model'
@@ -4061,6 +4064,10 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     routeKind: routeChoices.kind,
   }
   const ribbonTabs = useStableRibbonTabs(buildingModelRibbon(ribbonInput))
+  // The Focused layout (#2275) shows a trade's tab only when the model holds an element of its discipline.
+  const [usedDisciplinesSelector] = useState(createUsedDisciplinesSelector)
+  const usedDisciplines = useModelSelector(modelStore, usedDisciplinesSelector, sameDisciplines)
+  const ribbonFocus = useMemo<RibbonFocus>(() => ({ used: usedDisciplines, tabDiscipline: new Map(addonTabsWith('discipline').map((t) => [t.id, t.value] as const)) }), [usedDisciplines])
   const ribbonQuick = useStableCommands(buildingModelQuickCommands({ undoLabel: undoState.undo, redoLabel: undoState.redo, undo, redo: () => runUndo('redo'), editBlocked }))
   const studio = useStudioAppearance()
   const ribbonTrailingId = useId()
@@ -4454,7 +4461,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     >
       <div className={partEditor || shapeEditor ? 'hidden' : 'contents'} inert={!!partEditor || !!shapeEditor}>
       {hosted && HostHeaderTrailing ? <HostHeaderTrailing>{headerStatus}</HostHeaderTrailing> : null}
-      {!studio && <MemoRibbon showBrand={presentation === 'standalone'} tabs={ribbonTabs} quick={ribbonQuick} value={ribbonTab} onValueChange={onRibbonTab} trailingSlotId={hosted ? undefined : ribbonTrailingId} />}
+      {!studio && <MemoRibbon showBrand={presentation === 'standalone'} tabs={ribbonTabs} quick={ribbonQuick} value={ribbonTab} onValueChange={onRibbonTab} trailingSlotId={hosted ? undefined : ribbonTrailingId} focus={ribbonFocus} />}
       {hosted || studio ? null : (
         <RibbonTrailing targetId={ribbonTrailingId}>
           <div className="flex min-w-0 items-center">
@@ -4477,7 +4484,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
 
       <Workspace className="relative flex min-h-0 flex-1">
         <NewVersionNotice port={host.data.pageBuild} connected={socketLive || status === 'read_only'} sendPaused={() => sessionRef.current?.flushNudge()} waitReason={reloadWait} />
-        {studio && <ToolDock libraryOpen={libraryOpen} openLibrary={() => libraryOpen ? setLibraryOpen(false) : browseLibrary('parts')} tabs={ribbonTabs} value={ribbonTab} onValueChange={id => { setLibraryOpen(false); onRibbonTab(id) }} quick={ribbonQuick} />}
+        {studio && <ToolDock libraryOpen={libraryOpen} openLibrary={() => libraryOpen ? setLibraryOpen(false) : browseLibrary('parts')} tabs={ribbonTabs} value={ribbonTab} onValueChange={id => { setLibraryOpen(false); onRibbonTab(id) }} quick={ribbonQuick} focus={ribbonFocus} />}
         {libraryOpen && (
           <PartLibrary
             section={librarySection}

@@ -13,7 +13,7 @@ export function ribbonContributions(): readonly RibbonContribution[] {
 }
 
 /** The add-on tabs that carry `field` in their UI data, with its value, in registration order. */
-export function addonTabsWith(field: 'plan' | 'scheduleStart'): readonly { readonly id: string; readonly value: string }[] {
+export function addonTabsWith(field: 'plan' | 'scheduleStart' | 'discipline'): readonly { readonly id: string; readonly value: string }[] {
   const out: { readonly id: string; readonly value: string }[] = []
   for (const c of ribbonContributions()) {
     const value = c.kind === 'ribbon-command' ? undefined : c[field]
