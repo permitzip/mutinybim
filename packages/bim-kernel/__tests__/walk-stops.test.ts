@@ -1,6 +1,6 @@
 /** @jest-environment node */
 // What a design keeps people from doing: found by trying it, listed at the end, and one way or another to get the job done.
-import { bindWalkGame, simulateWalkGame, WalkGamePlay, walkGameSchema, WalkRound, type BimElement, type WalkGame, type WalkStop } from "../src";
+import { bindWalkGame, simulateWalkGame, WalkGamePlay, walkGameSchema, WalkRound, type BimElement, type WalkGame, type WalkGameParts, type WalkStop } from "../src";
 
 const at = (x: number) => ({ x, y: 0, z: 0 });
 const cover: WalkStop = { id: "cover", part: "box", interaction: "door", say: "The door needs 30 in. to open. There is 14 in. to the fence.", elementIds: ["fence-1"], needsMm: 762, hasMm: 356, objectives: ["open"] };
@@ -18,8 +18,8 @@ const game = (more: Partial<WalkGame> = {}): WalkGame => ({
   ...more,
 });
 const elements = Object.fromEntries([["L1", { kind: "level", id: "L1", elevationMm: 0 }], ...["box", "inside"].map((id) => [id, { kind: "part", id, levelId: "L1", position: { x: 0, y: 0 }, rotationDeg: 0 }])]) as unknown as Record<string, BimElement>;
-const start = (given: WalkGame) => {
-  const play = new WalkGamePlay(walkGameSchema.parse(given), bindWalkGame(given, elements), { people: ["me"] });
+const start = (given: WalkGame, parts?: WalkGameParts) => {
+  const play = new WalkGamePlay(walkGameSchema.parse(given), bindWalkGame(given, elements), { people: ["me"], ...(parts ? { parts } : {}) });
   play.step(0.1, new Map([["me", at(1000)]]));
   return play;
 };
@@ -57,6 +57,50 @@ it("is over when no way is left and nothing else is to be tried", () => {
   const inside = start(game());
   inside.step(1, new Map([["me", at(-5000)]]));
   expect(inside.status()).toMatchObject({ phase: "complete", ways: [{ state: "open" }, { state: "done" }] });
+});
+
+const side: WalkStop = { id: "side", part: "box", interaction: "door", say: "There is no room to stand there and use it: the fence is in the way.", elementIds: ["fence-1"], objectives: ["left"] };
+const either = (order: readonly string[], more: Partial<WalkGame> = {}): WalkGame => ({
+  ...game({
+    objectives: order.map((id) => ({ id, label: `Open it from the ${id}`, role: "me", kind: "use" as const, part: "box", interaction: "door", state: "Open" })),
+    ways: order.map((id) => ({ id, label: id, objectives: [id] })), stops: [side],
+  }), ...more,
+});
+
+it.each([[["left", "right"]], [["right", "left"]]])("can be opened from the side with room, whichever is said first: %j", (order) => {
+  const play = start(either(order));
+  expect(play.refusal("me", "box", "door")).toBeNull();
+  expect(play.tried("box", "door", "me")).toBe(false);
+  play.heard({ element: "box", use: "door", value: 1, state: "Open", cause: "used" } as never, "me");
+  const done = play.status();
+  expect(done).toMatchObject({ phase: "complete", stops: [{ id: "side", foundAtSeconds: null }] });
+  expect(done.objectives.map(({ id, state }) => [id, state])).toEqual(order.map((id) => [id, id === "right" ? "done" : "open"]));
+});
+
+it("finds each side when neither has room, and then it is over", () => {
+  const play = start(either(["left", "right"], { stops: [side, { ...side, id: "other", say: "The wall is in the way.", objectives: ["right"] }] }));
+  expect(play.refusal("me", "box", "door")).toBe(side.say);
+  play.tried("box", "door", "me");
+  expect(play.status().phase).toBe("playing");
+  expect(play.refusal("me", "box", "door")).toBe("The wall is in the way.");
+  play.tried("box", "door", "me");
+  expect(play.status().phase).toBe("lost");
+});
+
+it("doesn't count a cover opened from the other side as done where nobody can stand", () => {
+  const play = start(either(["right", "left"], {
+    objectives: [
+      { id: "right", label: "Open it", role: "me", kind: "use", part: "box", interaction: "door", state: "Open" },
+      { id: "look", label: "Look in", role: "me", kind: "reach", at: "up", after: ["right"] },
+      { id: "there", label: "Go there", role: "me", kind: "reach", at: "desk" },
+      { id: "left", label: "Open it there", role: "me", kind: "use", part: "box", interaction: "door", state: "Open", after: ["there"] },
+    ],
+    ways: [{ id: "right", label: "Right", objectives: ["right", "look"] }, { id: "left", label: "Left", objectives: ["there", "left"] }],
+  }), { stateOf: () => "Open", readingOf: () => null, send: () => null });
+  play.heard({ element: "box", use: "door", value: 1, state: "Open", cause: "used" } as never, "me");
+  play.step(1, new Map([["me", at(-5000)]]));
+  expect(play.status()).toMatchObject({ phase: "playing", ways: [{ state: "open" }, { state: "open" }] });
+  expect(states(play)).toEqual(["done", "open", "done", "open"]);
 });
 
 it("is found by a game played without a viewer", () => {

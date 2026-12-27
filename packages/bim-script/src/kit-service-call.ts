@@ -208,6 +208,9 @@ function board(choices: readonly ServiceChoice[]): PartTypeDefinition {
   return made.build();
 }
 
+/** How the saved game names what it put there itself. */
+const madeName = (view: string, id: string): string | null => (id.startsWith(`${view}-`) ? `made-${id.slice(view.length + 1)}` : null);
+
 /** What a script asked for, with every name looked up and each step given an id. */
 interface Step { readonly id: string; readonly after?: string; readonly spec: ServiceStep; readonly kind: StepKind }
 interface Way { readonly id: string; readonly label: string; readonly needs?: readonly string[]; readonly steps: readonly Step[] }
@@ -237,13 +240,15 @@ function readWays(given: readonly ServiceWay[], things: ReadonlySet<string>, cal
   });
 }
 
-/** Put it there: a new one, or the one an earlier run left. */
+/** Put it there: a new one, or the one an earlier run left. What someone made of that one, such as a record about it, stays. */
 function put(ctx: ScriptContext, there: ModelState["elements"][string] | undefined, spec: Parameters<typeof equipment.place>[1] & { readonly id: string; readonly at: PlanPoint }): void {
-  if (there?.kind !== "part" || there.typeId !== spec.type || there.levelId !== spec.level) {
-    if (there) ctx.edit({ type: "delete_elements", ids: [spec.id], policy: "cascade" });
+  if (there?.kind !== "part" || (there.typeId !== spec.type && there.mount !== spec.mount)) {
+    if (there) ctx.edit({ type: "delete_elements", ids: [spec.id], policy: "disconnect" });
     equipment.place(ctx, spec);
     return;
   }
+  if (there.levelId !== spec.level && spec.level !== undefined) ctx.edit({ type: "set_part_level", ids: [spec.id], levelId: idOf(spec.level) });
+  if (there.typeId !== spec.type) ctx.edit({ type: "set_part_type", partIds: [spec.id], typeId: spec.type });
   const to = pointMm(spec.at, spec.id), delta = { x: to.x - there.position.x, y: to.y - there.position.y };
   if (Math.hypot(delta.x, delta.y) > 1) ctx.edit({ type: "move_elements", ids: [spec.id], delta });
   const turn = (spec.rotationDeg ?? 0) - there.rotationDeg;
@@ -274,8 +279,10 @@ export async function serviceCall(ctx: ScriptContext, spec: ServiceCallSpec, sav
   const opens = new Map(asked.map(({ id }, i) => [id, answers[i]] as const));
 
   const before = onCompleteWorking(ctx, caller, ({ elements }) => {
-    const ours = new Map(Object.values(elements).flatMap((el) => (el.id.startsWith(`${view}-thing-`) || el.id.startsWith(`${view}-board-`) ? [[String(el.id), el] as const] : [])));
-    return { ours, types: new Set<string>(elementsOfKind(elements, "part_type").map((t) => t.id)) };
+    // The saved game names what it put there. An id that only looks like one of its own is someone else's.
+    const saved = elements[view], named = saved?.kind === "view" ? saved.props?.walkGame?.bindings.parts ?? {} : {};
+    const ours = new Map(Object.entries(named).flatMap(([name, id]) => { const el = id !== null && name === madeName(view, id) ? elements[id] : undefined; return el ? [[String(el.id), el] as const] : []; }));
+    return { ours, taken: new Set(Object.keys(elements)), types: new Set<string>(elementsOfKind(elements, "part_type").map((t) => t.id)) };
   });
   const define = (typeId: string, make: () => PartTypeDefinition) => {
     if (!before.types.has(typeId)) ctx.edit({ type: "save_part_types", types: [{ typeId, definition: make() }] });
@@ -287,6 +294,7 @@ export async function serviceCall(ctx: ScriptContext, spec: ServiceCallSpec, sav
     assertKnownOptions(at, AT_OPTIONS, what);
     pointMm(at, what);
     kept.add(id);
+    if (!before.ours.has(id) && before.taken.has(id)) throw new ScriptRunError(`${what}: "${id}" is already in the model, and this game didn't put it there. Give the game another id, or that part.`);
     put(ctx, before.ours.get(id), { id, level: at.level === undefined ? level : levelOf(ctx, at.level, `${what} level`), at: { x: at.x, y: at.y }, ...more });
     return id;
   };
@@ -322,8 +330,8 @@ export async function serviceCall(ctx: ScriptContext, spec: ServiceCallSpec, sav
   for (const step of steps) {
     const answer = opens.get(step.id);
     if (!answer) continue;
-    // The same cover on two ways is one thing in the way.
-    const key = JSON.stringify([answer.partId, answer.use, answer.state, answer.says]), known = same.get(key);
+    // The same cover on two ways is one thing in the way. Where they stand to open it can differ.
+    const key = JSON.stringify([answer.partId, answer.use, answer.state, answer.says, answer.state === "clear" ? [...answer.person?.standsIn ?? []].sort() : []]), known = same.get(key);
     if (known) known.on.push(step); else same.set(key, { answer, on: [step] });
   }
   for (const { answer, on } of same.values()) {
@@ -386,8 +394,11 @@ export async function serviceCall(ctx: ScriptContext, spec: ServiceCallSpec, sav
       do: [{ kind: "sound", sound: choice.right ? "chime" : "buzzer" }, ...(choice.because ? [{ kind: "say" as const, text: choice.because, seconds: 8 }] : []), ...(choice.right ? [] : [{ kind: "set" as const, ...chosen, state: "Not chosen" }])],
     })),
   ];
+  // One of its own that a step uses by id stays its own.
+  for (const part of [...things.map((t) => t.part), ...steps.map(({ spec: step }) => ("open" in step ? step.open : "take" in step ? step.take : undefined))]) if (part !== undefined && before.ours.has(idOf(part))) kept.add(idOf(part));
+  const made = Object.fromEntries([...kept].flatMap((id) => { const name = madeName(view, id); return name ? [[name, id]] : []; }));
   const game = (more: readonly GameStopSpec[]): GameSpec => ({
-    id: view, name: spec.name, ...(spec.title ? { title: spec.title } : {}), ...(spec.intro ? { intro: spec.intro } : {}), level, places: { [FROM]: vehicle },
+    id: view, name: spec.name, ...(spec.title ? { title: spec.title } : {}), ...(spec.intro ? { intro: spec.intro } : {}), level, parts: made, places: { [FROM]: vehicle },
     ...(spec.timeLimitSeconds !== undefined ? { timeLimitSeconds: spec.timeLimitSeconds } : {}),
     roles: [{ id: ME, name: "Mechanic", start: FROM }],
     counters: [{ id: "trips", label: "Trips" }, { id: "loaded" }],
@@ -416,7 +427,7 @@ export async function serviceCall(ctx: ScriptContext, spec: ServiceCallSpec, sav
   if (heavy.length > 0) save(ctx, game(stops));
   // Last, once the game no longer names them.
   const stale = [...before.ours.keys()].filter((id) => !kept.has(id));
-  if (stale.length > 0) ctx.edit({ type: "delete_elements", ids: stale, policy: "cascade" });
+  if (stale.length > 0) ctx.edit({ type: "delete_elements", ids: stale, policy: "disconnect" });
 
   const among = (own: readonly Step[], checked: boolean) => { const ids = new Set(stops.filter((s) => (s.checked !== false) === checked).flatMap((s) => s.objectives ?? [])); return own.some(({ id }) => ids.has(id)); };
   return { view, stops: found, notChecked, ways: ways.map(({ label, steps: own }, i) => ({ label, possible: among(own, true) ? false : among(own, false) ? null : true, trips: trips[i] ?? [] })) };

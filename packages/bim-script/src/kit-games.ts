@@ -297,7 +297,7 @@ export interface GameStopSpec {
   readonly elementIds?: readonly string[];
   readonly needsMm?: number;
   readonly hasMm?: number;
-  /** Objectives nobody can do because of it, by id. Those after them can't be done either. */
+  /** Objectives nobody can do because of it, by id. Those after them can't be done either. Another objective that uses the same thing, and that no stop names, still can. Left out: it stops everyone. */
   readonly objectives?: readonly string[];
   /** false: nobody could measure it, and `say` says why. It stops no one, and counts neither as passed nor as failed. */
   readonly checked?: boolean;

@@ -375,7 +375,7 @@ export class WalkGameRun {
       this.say(refused, null, this.round.tried(id, useId, performance.now()) ? 8 : 3);
     }
     // What the design keeps shut isn't locked, and looks like anything else until someone tries it.
-    return refused !== null && (tried || !this.play?.stopOf(id, useId));
+    return refused !== null && (tried || !this.play?.stopOf(id, useId, this.seat ?? undefined));
   }
 
   end(): void {

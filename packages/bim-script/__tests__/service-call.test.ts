@@ -1,8 +1,9 @@
 /** @jest-environment node */
 // `games.serviceCall`: a job on equipment already in the model, what one person can carry to it, and a list of what stops them.
-import { DEFAULT_SETTINGS, executeCommand, simulateWalkGame, withUpgradePolicy, type ModelState, type WalkGame } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, ELEMENT_KIND_POINT, executeCommand, simulateWalkGame, withUpgradePolicy, type BimElement, type ElementKindItem, type ModelState, type WalkGame } from "@permitzip/bim-kernel";
+import { contribute, definePack, PACK_CONTRACT_VERSION, PackSet, withPackSet } from "@permitzip/bim-kernel/packs";
 import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
-import { defineScript, games, runScript, searchReference, sliceModel, units, type ScriptContext, type ScriptOutput, type ServiceCall, type ServiceCallSpec } from "../src";
+import { defineScript, equipment, games, runScript, searchReference, sliceModel, units, type ScriptContext, type ScriptOutput, type ServiceCall, type ServiceCallSpec } from "../src";
 import example from "../examples/service-call";
 
 const empty: ModelState = { modelId: "yard", revision: 1 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
@@ -24,13 +25,13 @@ const gameOf = (model: ModelState, id: string): WalkGame => {
   if (view?.kind !== "view" || !view.props?.walkGame) throw new Error(`no game on ${id}`);
   return view.props.walkGame;
 };
-const call = async (model: ModelState, spec: Partial<ServiceCallSpec>) => {
+const call = async (model: ModelState, spec: Partial<ServiceCallSpec>, packs?: PackSet) => {
   let answer: ServiceCall | undefined;
   const script = defineScript({ kind: "layout", parameters: {}, reads: { all: true }, async run(ctx: ScriptContext) {
     answer = await games.serviceCall(ctx, { name: "Again", from: { x: units.ft(-10), y: units.m(97), level: "Service yard" }, ways: [], ...spec });
   } });
-  const out = await runScript(script, { slice: slice(model), values: {}, scriptHash: "sha256:again" });
-  return { answer, model: applied(model, out) };
+  const out = await runScript(script, { slice: slice(model), values: {}, scriptHash: "sha256:again", ...(packs ? { packs } : {}) });
+  return { answer, model: packs ? withPackSet(packs, () => applied(model, out)) : applied(model, out) };
 };
 const partOf = (model: ModelState, mark: string) => Object.values(model.elements).find((el) => el.kind === "part" && el.mark === mark)?.id ?? "";
 
@@ -87,6 +88,59 @@ it("comes up to date when the screen moves, with nothing left behind", async () 
   // It asks for no things now, so the ones it had are gone, and the other game's are not.
   const things = (id: string) => Object.keys(after.elements).filter((key) => key.startsWith(`${id}-thing-`)).length;
   expect([things("game-service-rtu-2"), things("game-service-rtu-1")]).toEqual([0, 3]);
+});
+
+const bag = { name: "Bag" }, roof = { label: "Roof", steps: [{ label: "Go", go: { x: units.ft(1), y: units.ft(1) } }] };
+const edited = async (model: ModelState, change: (ctx: ScriptContext) => void) => applied(model, await runScript(defineScript({ kind: "layout", parameters: {}, reads: { all: true }, run: change }), { slice: slice(model), values: {}, scriptHash: "sha256:edit" }));
+const put = (model: ModelState, id: string, more: { readonly name?: string } = {}) => edited(model, (ctx) => { equipment.place(ctx, { id, type: "games.tool-bag", level: "Service yard", at: { x: units.ft(-30), y: units.m(97) }, mark: more.name ?? "Mine" }); });
+
+it("takes away only what it put there itself", async () => {
+  const others = ["job-thing-existing", "job-board-of-fame", "job-thing-7"];
+  let model = (await built()).model;
+  for (const id of others) model = await put(model, id);
+  const first = await call(model, { id: "job", ways: [roof] });
+  for (const id of others) expect(first.model.elements[id]).toEqual(model.elements[id]);
+  // Its own come and go. One it was told to use isn't its own, whatever it is called.
+  const mine = await call(first.model, { id: "job", ways: [roof], things: [bag, { name: "Theirs", part: "job-thing-existing" }] });
+  expect(mine.model.elements["job-thing-1"]).toBeDefined();
+  const last = await call(mine.model, { id: "job", ways: [roof] });
+  expect(last.model.elements["job-thing-1"]).toBeUndefined();
+  for (const id of others) expect(last.model.elements[id]).toEqual(model.elements[id]);
+});
+
+it("won't put its own where someone else's part has that id", async () => {
+  const model = await put((await built()).model, "job-thing-1");
+  await expect(call(model, { id: "job", ways: [roof], things: [bag] })).rejects.toThrow(/"job-thing-1" is already in the model, and this game didn't put it there/);
+});
+
+it("keeps what someone wrote about one of its things", async () => {
+  const about = (el: object) => { const id: unknown = Reflect.get(el, "about"); return typeof id === "string" ? id : ""; };
+  const remark: ElementKindItem = { kind: "note.remark", label: "Remark", nature: "record", describes: (el) => [about(el)] };
+  const packs = PackSet.create([definePack({ id: "note", name: "Remarks (test)", version: "1.0.0", kernel: `^${PACK_CONTRACT_VERSION}` }, [contribute(ELEMENT_KIND_POINT, [remark])])]);
+  const decide = (says: string, level: string) => [{ label: "Roof", steps: [{ label: "Decide", at: { x: units.ft(-20), y: units.m(97), level }, decide: [{ says, right: true }, { says: "Leave it" }] }] }];
+  const { model } = await call((await built()).model, { id: "job", ways: decide("Fix it", "Service yard"), things: [bag] });
+  const board = "job-board-way-1-1", notes = [board, "job-thing-1"].map((id, i): object => ({ id: `note-${i}`, version: 0, authoredRev: {}, kind: "note.remark", about: id }));
+  const noted: ModelState = { ...model, elements: { ...model.elements, ...Object.fromEntries(notes.map((note, i) => [`note-${i}`, note as BimElement])) } };
+    // Other words on the board, on another floor, and no bag.
+    const { model: after } = await call(noted, { id: "job", ways: decide("Replace it", "Service roof") }, packs);
+    expect(after.elements["job-thing-1"]).toBeUndefined();
+    const kept = after.elements[board], was = noted.elements[board];
+    expect(kept?.kind === "part" && was?.kind === "part" && kept.typeId !== was.typeId && kept.levelId !== was.levelId).toBe(true);
+    expect([after.elements["note-0"], after.elements["note-1"]]).toEqual(notes);
+});
+
+it.each([["the blocked way first", false], ["the clear way first", true]])("knows one way of standing there from another, %s", async (_, turned) => {
+  const { model } = await built();
+  const ways = [
+    { label: "By the screen", steps: [{ label: "Open it by the screen", open: partOf(model, "RTU-1"), stand: { x: units.in(80), y: units.mm(100_000 + 38 * 25.4) } }] },
+    { label: "In the open", steps: [{ label: "Open it in the open", open: partOf(model, "RTU-1"), stand: { x: units.in(80), y: units.mm(100_000 + 60 * 25.4) } }] },
+  ];
+  const { answer, model: after } = await call(model, { ways: turned ? [...ways].reverse() : ways });
+  expect(answer?.stops.map(({ says, steps }) => [says, steps])).toEqual([["There is no room to stand there and use it: the screen is in the way.", ["Open it by the screen"]]]);
+  expect(Object.fromEntries((answer?.ways ?? []).map(({ label, possible }) => [label, possible]))).toEqual({ "By the screen": false, "In the open": true });
+  const played = simulateWalkGame(gameOf(after, answer?.view ?? ""), after.elements);
+  expect(played.phase).toBe("complete");
+  expect(played.ways?.find(({ label }) => label === "In the open")?.state).toBe("done");
 });
 
 it("says what is too heavy, too short, or has nobody's room to stand", async () => {

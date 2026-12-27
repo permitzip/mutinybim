@@ -245,7 +245,12 @@ export interface WalkStop {
   readonly elementIds?: readonly string[];
   readonly needsMm?: number;
   readonly hasMm?: number;
-  /** Objectives that can't be done because of it, once someone has found it. Those after them can't either. */
+  /**
+   * Objectives that can't be done because of it, once someone has found it.
+   * Those after them can't either. Another open objective that uses the same
+   * thing, and that no stop names, still can: they open it from the other
+   * side. Absent or empty: it stops everyone.
+   */
   readonly objectives?: readonly string[];
   /** False: nobody could measure it, and `say` says why. It stops no one, and counts neither as passed nor as failed. */
   readonly checked?: boolean;

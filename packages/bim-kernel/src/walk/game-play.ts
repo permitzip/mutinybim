@@ -812,16 +812,28 @@ export class WalkGamePlay {
     return true;
   }
 
-  /** What is known to stop this. `interaction` absent: picking it up, or standing it somewhere. */
-  stopOf(partId: string, interaction: string | undefined): WalkStop | null {
+  /** What is known to stop this. `interaction` absent: picking it up, or standing it somewhere. `roleId`: who would do it. Something they are to do with it that nothing stops comes first. */
+  stopOf(partId: string, interaction: string | undefined, roleId?: string): WalkStop | null {
     if (!this.playing()) return null;
-    return (this.game.stops ?? []).find((stop) => stop.checked !== false && stop.interaction === interaction && this.bound.parts.get(stop.part) === partId) ?? null;
+    const stops = (this.game.stops ?? []).filter((stop) => stop.checked !== false && stop.interaction === interaction && this.bound.parts.get(stop.part) === partId);
+    if (stops.length === 0) return null;
+    const open = [...this.roles.get(roleId ?? "")?.cast.open ?? []].flatMap((i) => this.tasks[i]?.spec ?? []);
+    if (interaction !== undefined && stops.every((stop) => stop.objectives?.length) && open.some((spec) =>
+      isKnownObjective(spec) && spec.kind === "use" && spec.interaction === interaction && this.bound.parts.get(spec.part) === partId && !this.keeps(spec.id))) return null;
+    // Of several, the one they are at, then one nobody has found.
+    const fresh = stops.filter(({ id }) => !this.found.has(id));
+    return fresh.find(({ objectives }) => open.some(({ id }) => objectives?.includes(id))) ?? fresh[0] ?? stops[0] ?? null;
+  }
+
+  /** What is known to keep anyone from doing this objective, found or not. */
+  private keeps(objective: string): WalkStop | undefined {
+    return this.game.stops?.find((stop) => stop.checked !== false && stop.objectives?.includes(objective));
   }
 
   /** Someone tried it and couldn't. False: nothing is known to stop it. */
-  tried(partId: string, interaction?: string): boolean {
+  tried(partId: string, interaction?: string, roleId?: string): boolean {
     this.goOn();
-    const stop = this.stopOf(partId, interaction);
+    const stop = this.stopOf(partId, interaction, roleId);
     if (!stop) return false;
     this.find(stop);
     this.settle();
@@ -864,7 +876,7 @@ export class WalkGamePlay {
   /** Why this role can't use a part by hand now, in the game's words; null when they can. Ask before the part moves. */
   refusal(roleId: string, partId: string, interactionId: string): string | null {
     if (!this.playing()) return null;
-    const stop = this.stopOf(partId, interactionId);
+    const stop = this.stopOf(partId, interactionId, roleId);
     if (stop) return stop.say;
     for (const lock of this.game.locks ?? []) {
       if (this.bound.parts.get(lock.part) !== partId || (lock.interaction !== undefined && lock.interaction !== interactionId)) continue;
@@ -1701,7 +1713,7 @@ export class WalkGamePlay {
     const { spec } = task;
     // A person who got ahead (the door already open, the thing already there) isn't asked to undo it and do it again.
     if (!isKnownObjective(spec) || this.seatsOf(cast).every((r) => r.npc)) return;
-    if (spec.kind === "use" && spec.state !== undefined && this.now.state(spec.part, spec.interaction) === spec.state) this.finish(i, at);
+    if (spec.kind === "use" && spec.state !== undefined && !this.keeps(spec.id) && this.now.state(spec.part, spec.interaction) === spec.state) this.finish(i, at);
     else if (spec.kind === "bring") {
       const there = this.itemAt(spec.part);
       if (there && task.area && inArea(task.area, there)) this.finish(i, at);
@@ -1761,22 +1773,22 @@ export class WalkGamePlay {
     if (role.npc || !worked) return;
     const i = [...role.cast.open].sort((a, b) => a - b).find((n) => {
       const spec = this.tasks[n]?.spec;
-      return spec && isKnownObjective(spec) && spec.kind === "use" && spec.interaction === interactionId && names.includes(spec.part) && (spec.state === undefined || spec.state === state);
+      return spec && isKnownObjective(spec) && spec.kind === "use" && spec.interaction === interactionId && names.includes(spec.part) && (spec.state === undefined || spec.state === state) && !this.keeps(spec.id);
     });
     if (i !== undefined) this.finish(i, at, press, role.id);
   }
 
-  /** Someone the game walks uses a part by hand. Null when it moved, otherwise why not. */
-  private useByHand(role: Role, use: { readonly part: string; readonly interaction: string; readonly state?: string }, at: number): string | null {
+  /** Someone the game walks uses a part by hand, for `objective` when that is what they came to do. Null when it moved, otherwise why not. */
+  private useByHand(role: Role, use: { readonly part: string; readonly interaction: string; readonly state?: string }, at: number, objective?: string): string | null {
     const partId = this.bound.parts.get(use.part);
     if (partId === undefined) return `this model has nothing for "${use.part}"`;
     const press: Press = { element: partId, use: use.interaction };
     this.pressing = press;
     this.sentParts.set(`${use.part}:${use.interaction}`, [use.part, use.interaction]);
     this.toSend.delete(`${use.part}:${use.interaction}`);
-    const stop = this.stopOf(partId, use.interaction);
+    const stop = (objective === undefined ? undefined : this.keeps(objective)) ?? this.stopOf(partId, use.interaction, role.id);
     if (stop) this.find(stop);
-    const refused = this.refusal(role.id, partId, use.interaction) ?? this.parts.send(partId, use.interaction, use.state, true);
+    const refused = stop?.say ?? this.refusal(role.id, partId, use.interaction) ?? this.parts.send(partId, use.interaction, use.state, true);
     this.pressing = null;
     if (refused === null) this.useCounts(role, press, use.state ?? this.parts.stateOf(partId, use.interaction), at);
     return refused;
@@ -1999,7 +2011,7 @@ export class WalkGamePlay {
       return worked;
     }
     if (spec.kind === "use") {
-      const refused = this.useByHand(role, spec, now);
+      const refused = this.useByHand(role, spec, now, spec.id);
       if (refused !== task.stuck) this.version++;
       task.stuck = refused;
       if (refused !== null) {

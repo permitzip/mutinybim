@@ -329,7 +329,7 @@ export class WalkRound {
 
   /** They tried this and couldn't. `interaction` absent: to pick it up, or to stand it somewhere. False: nothing is known to stop it. */
   tried(partId: string, interaction: string | undefined, now: number): boolean {
-    return this.play?.stopOf(partId, interaction) ? this.does([++this.asked, "try", partId, interaction ?? ""], now) : false;
+    return this.play?.stopOf(partId, interaction, this.seat() ?? undefined) ? this.does([++this.asked, "try", partId, interaction ?? ""], now) : false;
   }
 
   /** What someone else in the walk says of this round. `runs`: the server lets them run it. */
@@ -548,7 +548,7 @@ export class WalkRound {
         this.again ||= !play.playing();
         return true;
       case "try":
-        return who ? play.tried(act[2], act[3] || undefined) : false;
+        return who ? play.tried(act[2], act[3] || undefined, who) : false;
       case "lean": {
         const [, , partId, x, y, z, footX, footY, footZ, turnDeg, tiltDeg] = act;
         return who ? play.putDown(who, { x, y, z }, partId, { at: { x: footX, y: footY, z: footZ }, turnDeg, tiltDeg }) : false;
