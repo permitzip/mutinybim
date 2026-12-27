@@ -133,8 +133,8 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Connector faces | 1 |
 | Design limit defaults | 1 |
 | Detail assemblies | 6 |
-| Diagram graphs | 11 |
-| Diagram layouts | 11 |
+| Diagram graphs | 12 |
+| Diagram layouts | 12 |
 | Disciplines | 2 |
 | Element classes | 3 |
 | Element kinds | 9 |
