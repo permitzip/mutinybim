@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  designHeader, GEOMETRY_KEYS, headerGeometryOf, isRefused, ndsBasisOf, ndsCodeOfRecord, ndsRuleFor, WOOD_HEADER_DESIGN_CALC_ID, openingOverrideValues, readFramingSettings, saveWoodDesignCommand, studGeometryOf,
-  woodDesignRecordId, woodDesignRecords, woodDesignState, woodStud, type HeaderDesignResult, type OpeningOverride, type WoodStudResult,
+  designHeader, floorDesignRecordId, roofDesignRecordId, GEOMETRY_KEYS, headerGeometryOf, isRefused, ndsBasisOf, ndsCodeOfRecord, ndsRuleFor, WOOD_HEADER_DESIGN_CALC_ID, openingOverrideValues, readFramingSettings, saveWoodDesignCommand, studGeometryOf,
+  runWoodBearing, runWoodConnection, woodDesignRecordId, woodDesignRecords, woodDesignState, woodStud, type HeaderDesignResult, type OpeningOverride, type WoodStudResult,
 } from "@permitzip/bim-pack-structural";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { elementsOf, framingElement, unitsOf } from "./kit-wall-framing";
+import { floorFramingElement, type FloorMemberDesignInfo } from "./kit-floor-framing";
+import { roofFramingElement, type RoofMemberDesignInfo } from "./kit-roof-framing";
 
 /**
  * structural.designWallHeader / designWallStud / saveWoodDesign / applyHeaderDesign / woodDesigns:
@@ -82,7 +84,9 @@ export interface WoodDesignRecordInfo {
   readonly id: string;
   readonly framing: string;
   readonly opening: string | null;
-  readonly member: "header" | "stud";
+  readonly member: "header" | "stud" | "floor_member" | "roof_member";
+  /** A floor or roof member design: the member's key. */
+  readonly memberKey?: string;
   readonly status: string;
   readonly selected: string | null;
   readonly framingSize: string | null;
@@ -143,6 +147,33 @@ function studInfo(framing: string, out: ReturnType<typeof woodStud>, input: Reco
   };
 }
 
+/** A connection or bearing check's outcome. */
+export interface WoodCheckInfo {
+  /** incomplete: an input is missing. refused: the connection is one the NDS, or this calc, does not allow. */
+  readonly status: "passes" | "fails" | "incomplete" | "refused";
+  readonly governing: string | null;
+  readonly maxUtilisation: number | null;
+  readonly checks: readonly { readonly label: string; readonly words: string }[];
+  /** Why it is incomplete, refused or over, in words. */
+  readonly problems: readonly string[];
+  readonly values: Readonly<Record<string, string | number | boolean | null>>;
+  readonly input: Readonly<Record<string, unknown>>;
+}
+
+function checkInfo(ctx: ScriptContext, call: string, spec: Readonly<Record<string, unknown>>, run: typeof runWoodConnection | typeof runWoodBearing): WoodCheckInfo {
+  if (spec.nds !== undefined) fail(call, "leave out nds: the project's confirmed NDS Code of Record gives the edition and its source.");
+  const code = ndsOf(ctx);
+  if ("missing" in code) return { status: "incomplete", governing: null, maxUtilisation: null, checks: [], problems: [code.missing], values: {}, input: { ...spec } };
+  const input = { ...spec, nds: code.nds };
+  const out = run(input);
+  const values = Object.fromEntries(out.values.map((v) => [v.key, typeof v.value === "object" ? JSON.stringify(v.value) : v.value]));
+  const status = values.status === "passes" || values.status === "fails" || values.status === "refused" ? values.status : "incomplete";
+  return {
+    status, governing: typeof values.governing === "string" ? values.governing : null, maxUtilisation: typeof values.max_utilisation === "number" ? r3(values.max_utilisation) : null,
+    checks: out.steps.map((s) => ({ label: s.label, words: s.detail })), problems: out.issues.filter((i) => i.severity === "error").map((i) => i.message), values, input,
+  };
+}
+
 /** The project's NDS Code of Record as the wood designs read it. */
 export type NdsCodeOfRecordInfo =
   | { readonly ok: true; readonly edition: string; readonly source: string; readonly determinationId: string; readonly designed: boolean; readonly reason: string | null }
@@ -197,14 +228,38 @@ export const woodDesign = {
   },
 
   /**
+   * Check one dowel-type wood connection with struct.wood_connection (2018 NDS Chapters 11 and 12, ASD): nails, wood
+   * screws, lag screws or bolts in single or double shear, in the face, end grain or toe-nailed, with withdrawal. Give the
+   * fastener, both members, the layout, the load, CD and the moisture service, each with its source. A spacing or distance
+   * under the NDS's least is refused. The member itself (its net section, splitting) is not checked. Changes nothing.
+   */
+  checkWoodConnection(ctx: ScriptContext, spec: Readonly<Record<string, unknown>>): WoodCheckInfo {
+    return checkInfo(ctx, "structural.checkWoodConnection", spec, runWoodConnection);
+  },
+
+  /**
+   * Check one wood bearing surface with struct.wood_bearing (2018 NDS 3.10, ASD): across the grain with the bearing area
+   * factor, on end grain, or at an angle between. Give the load, the net area, the length along the grain and the design
+   * values with their source. Run it for each member at the joint. Changes nothing.
+   */
+  checkWoodBearing(ctx: ScriptContext, spec: Readonly<Record<string, unknown>>): WoodCheckInfo {
+    return checkInfo(ctx, "structural.checkWoodBearing", spec, runWoodBearing);
+  },
+
+  /**
    * Save a header or stud design as a record in the model. The save runs the calc again on the input and keeps what it
    * finds; it refuses an incomplete design and one whose geometry no longer matches the framing. Saving again replaces
    * the record. It never changes the framing. Returns the record id.
    */
-  saveWoodDesign(ctx: ScriptContext, design: WallHeaderDesignInfo | WallStudDesignInfo, opts: { readonly revision: string; readonly savedAt?: string }): string {
+  saveWoodDesign(ctx: ScriptContext, design: WallHeaderDesignInfo | WallStudDesignInfo | FloorMemberDesignInfo | RoofMemberDesignInfo, opts: { readonly revision: string; readonly savedAt?: string }): string {
     const call = "structural.saveWoodDesign";
     if (design.status === "incomplete") fail(call, `the design is incomplete, so it is not saved: ${design.missing.slice(0, 3).join("; ")}.`);
     if (typeof opts?.revision !== "string" || !opts.revision.trim()) fail(call, "give the design a revision label, for example { revision: \"A\" }.");
+    if ("memberKey" in design) {
+      const roof = "roof" in design && design.roof === true;
+      ctx.edit(saveWoodDesignCommand({ framingId: design.framing, openingId: null, memberKey: design.memberKey, roof, input: design.input, savedAt: opts.savedAt ?? "not stated", revision: opts.revision.trim() }));
+      return (roof ? roofDesignRecordId : floorDesignRecordId)(design.framing, design.memberKey);
+    }
     const opening = "opening" in design ? design.opening : null;
     const command = saveWoodDesignCommand({ framingId: design.framing, openingId: opening, input: design.input, savedAt: opts.savedAt ?? "not stated", revision: opts.revision.trim() });
     ctx.edit(command);
@@ -241,12 +296,22 @@ export const woodDesign = {
   /** The saved wood designs, for one framing set (its id or its wall's) or all of them, each with whether it is stale and, for a header, applied. */
   woodDesigns(ctx: ScriptContext, framingRef?: string): readonly WoodDesignRecordInfo[] {
     const elements = elementsOf(ctx);
-    const framingId = framingRef === undefined ? undefined : framingElement(ctx, "structural.woodDesigns", framingRef).id;
+    const framingId = framingRef === undefined ? undefined : (() => {
+      try {
+        return framingElement(ctx, "structural.woodDesigns", framingRef).id;
+      } catch {
+        try {
+          return floorFramingElement(ctx, "structural.woodDesigns", framingRef).id;
+        } catch {
+          return roofFramingElement(ctx, "structural.woodDesigns", framingRef).id;
+        }
+      }
+    })();
     const units = unitsOf(ctx);
     return woodDesignRecords(elements, framingId).map((r) => {
       const s = woodDesignState(elements, r, units);
       return {
-        id: r.id, framing: r.framingId, opening: r.openingId, member: r.member, status: r.status, selected: r.selected, framingSize: r.framingSize,
+        id: r.id, framing: r.framingId, opening: r.openingId, member: r.member, ...(r.memberKey ? { memberKey: r.memberKey } : {}), status: r.status, selected: r.selected, framingSize: r.framingSize,
         governing: r.governing, maxUtilisation: r.maxUtilisation, stale: s.stale, staleReasons: s.reasons, applied: s.applied, currentSize: s.currentSize,
         savedAt: r.savedAt, revision: r.revision, codeOfRecord: `NDS ${r.codeOfRecord.edition}`,
       };

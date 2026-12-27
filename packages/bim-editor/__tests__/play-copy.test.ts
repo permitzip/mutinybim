@@ -44,8 +44,10 @@ function withMore(from: ModelState): ModelState {
       scatterGroups: [{ id: "s1", assetId: "tree", label: "Oaks we may cut", instances: [{ x: 1, y: 2 }] }],
       imageryDrape: { uri: "https://tiles.example/photo" }, decals: [{ id: "d1", label: "Sign", imageUri: "/api/files/9" }],
     } },
-    { ...material, id: "pictured", entry: { ...material.entry, id: "project.pictured", textures: { albedo: "https://pictures.example/a.png", normal: "/api/files/7", roughness: "preset:brushed" } } },
-    { ...material, id: "painted", entry: { ...material.entry, id: "project.painted", textures: PAINTED } },
+    // Give the test finishes their own names. The first material in Showcase can itself be glass.
+    { ...material, id: "private-glazing", entry: { ...material.entry, id: "project.glazing", name: "Behind the bar glass", category: "glazing", textures: undefined } },
+    { ...material, id: "pictured", entry: { ...material.entry, id: "project.pictured", name: "Behind the bar", category: "Vinyl", textures: { albedo: "https://pictures.example/a.png", normal: "/api/files/7", roughness: "preset:brushed" } } },
+    { ...material, id: "painted", entry: { ...material.entry, id: "project.painted", name: "Behind the bar", category: "Vinyl", textures: PAINTED } },
     { ...type, id: "painted-type", definition: { ...type.definition, materials: [{ id: "part.seat", name: "Behind the bar", category: "Vinyl", color: "#223344", textures: PAINTED }] } },
     { ...seat, id: "painted-part", typeId: "painted-type" },
     // One whose poses and small movements say what they are called.
@@ -306,8 +308,10 @@ test("no other text in the model reaches a guest, in any field of any kind", () 
   look({ ...own, elements: undefined }, "model");
   for (const el of elementValues(own.elements)) look(el, el.kind);
   expect([...found]).toEqual([]);
-  // The marker must not have broken the copy: it holds as much as the real one does.
-  expect(elementValues(own.elements).length).toBe(elementValues(copy.model.elements).length);
+  // The marker must not have broken the copy: it holds as much as the real one does. What the add-ons answer is made from
+  // the very words it spoils, so guest-lamps.test.ts looks for those in the answers.
+  const records = (of: ModelState) => elementValues(of.elements).filter((el) => (el.kind as string) !== "walk_answer").length;
+  expect(records(own)).toBe(records(copy.model));
 });
 
 const GAME_VIEW = "view-g443-walk-game";
@@ -503,6 +507,7 @@ test("the project's words about its own site, groups, levels and pictures stay b
     surroundingMassing: [{ id: "m1", outline: [{ x: 0, y: 0 }, { x: 9000, y: 0 }, { x: 9000, y: 9000 }], heightMm: 9000 }],
     scatterGroups: [{ id: "s1", assetId: "tree", instances: [{ x: 1, y: 2 }] }],
   });
+  expect(own("private-glazing")).toMatchObject({ entry: { id: "project.glazing", name: "glass", category: "glazing" } });
   expect(own("pictured")).toMatchObject({ entry: { id: "project.pictured", name: "Material" } });
   // A painting goes without its picture files, wherever in it they are.
   expect(own("painted")).toMatchObject({ entry: { id: "project.painted", name: "Material", textures: PAINT_FOR_GUESTS } });

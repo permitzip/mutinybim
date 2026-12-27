@@ -101,12 +101,13 @@ export interface RouteSpec {
   readonly fittings?: RouteFittingsSpec;
   /**
    * Gravity drains and vents: the fall of level legs (`{ rise: units.in(0.25), per: units.ft(1) }` is 1/4 in per foot).
-   * Absent: a drain takes the system's minimum for the size (the kernel's slope rule); a vent stays level.
-   * A vent given a slope falls back toward the drainage end (IPC 905.2): into the trunk for a branch, else as `flow` says.
-   * Refused on water, gas, duct and conduit, which run as drawn.
+   * Absent: a drain takes the system's minimum for the size (the kernel's slope rule); a vent stays level, and so does
+   * a site drain (`civil.storm`, `civil.sanitary`) or another add-on's own gravity pipe.
+   * Given one, they fall as a drain does: into the trunk for a branch, else as `flow` says (a vent: IPC 905.2).
+   * Refused on water, gas, duct and conduit, which run as drawn, and on a pumped run.
    */
   readonly slope?: Slope;
-  /** Gravity drains and graded vents: which way it falls. Absent: into the trunk for a branch, else from the first point to the last. A vent needs `slope` with it. */
+  /** Gravity pipe: which way it falls. Absent: into the trunk for a branch, else from the first point to the last. A vent or a site drain needs `slope` with it. */
   readonly flow?: RouteRun["flow"];
   /**
    * Pressurized / lifted run on a gravity system (e.g. pump discharge rising to an overhead main):
@@ -388,6 +389,8 @@ export interface ResizeRunsOptions {
   readonly transition?: Extract<Command, { type: "resize_stretch" }>["transition"];
   /** Pipe: slide hosted fittings (branch tees and wyes, valves, cleanouts) the least they need to clear the fittings beside them at the new size. */
   readonly slideHosted?: boolean;
+  /** Pipe: change only the size. Each piece keeps its own material and spec, and the material in `size` is ignored. */
+  readonly keepMaterial?: boolean;
   /**
    * Swap the part at the end of the resized run for another type in the same
    * edit: a grille or diffuser whose neck takes the new size. The part keeps
@@ -400,7 +403,7 @@ export interface ResizeRunsOptions {
 }
 
 const RESIZE_OPTIONS = knownOptionKeys<ResizeRunsOptions>({
-  segments: true, size: true, from: true, to: true, transition: true, slideHosted: true, retypeEnd: true, id: true,
+  segments: true, size: true, from: true, to: true, transition: true, slideHosted: true, keepMaterial: true, retypeEnd: true, id: true,
 });
 
 export interface SlopeRunOptions {
@@ -642,7 +645,7 @@ export const routes = {
   atConnector: (partId: string, connectorId: string): Endpoint => ({ kind: "part", partId, connectorId }),
   atRunEnd: (elementId: string, port: "start" | "end" | string): Endpoint => ({ kind: "run_end", elementId, port }),
 
-  /** A run through the points in order (the kernel puts elbows at the turns); `slope` makes a drain or a vent fall along it. */
+  /** A run through the points in order (the kernel puts elbows at the turns); `slope` makes a drain, a vent or a site drain fall along it. */
   along(ctx: ScriptContext, spec: RouteSpec): RouteHandle {
     assertKnownOptions(spec, ROUTE_OPTIONS, "routes.along");
     return send(ctx, command(ctx, spec));
@@ -742,6 +745,7 @@ export const routes = {
       ...(opts.from !== undefined ? { fromMm: mm(opts.from, "Stretch start") } : {}),
       ...(opts.to !== undefined ? { toMm: mm(opts.to, "Stretch end") } : {}),
       ...(opts.transition !== undefined ? { transition: opts.transition } : {}),
+      ...(opts.keepMaterial !== undefined ? { keepMaterial: opts.keepMaterial } : {}),
       ...(opts.slideHosted !== undefined ? { slideHosted: opts.slideHosted } : {}),
       ...(retype !== undefined ? { retypeEnd: { partId: retype.part, ...partTypeRef(ctx, retype.type, "routes.resize retypeEnd") } } : {}),
     });
