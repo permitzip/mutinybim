@@ -51,7 +51,7 @@ export function WalkShell({ walk, shown, units, link, invite, assistant, alone =
     <>
       {walking && viewer && shown && <OnFoot viewer={viewer} walk={walk} units={units} hint={hint} />}
       {/* The keys take the height they need, more lines in a narrow window, and the panels end above them. */}
-      <div className={cn('pointer-events-none absolute inset-x-0 bottom-3 top-12 z-30 flex flex-col', alone && 'max-sm:top-32')} data-testid="walk-stack">
+      <div className={cn('pointer-events-none absolute inset-x-0 bottom-3 top-12 z-30 flex flex-col', alone && 'max-[32rem]:top-32')} data-testid="walk-stack">
         {/* One column, so the meeting never lies over the game. In a short window the meeting shrinks and scrolls first. */}
         <div className={cn('ml-1 flex min-h-0 max-w-[calc(100%-0.5rem)] flex-1 flex-col items-start gap-2 self-start overflow-y-auto p-2', !walking && 'mb-23')} data-testid="walk-panels">
           {walking && viewer && shown && <WalkGames viewer={viewer} games={walk.games} units={units} />}
