@@ -22909,6 +22909,44 @@ export default defineScript({
 });
 ```
 
+## Medium voltage switchgear one-line
+
+Two 4160 V three-phase, three-wire sections share a service link. Read the connected load inventory and draw the live one-line. This example records the voltage without sizing a circuit.
+
+Run it: `npm run example -- switchgear-voltage`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/switchgear-voltage.ts`](../../packages/bim-script/examples/switchgear-voltage.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Two synthetic switchgear sections. The voltage is a nameplate, with no sizing implied. */
+import { building, defineScript, documents, equipment, parts, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Place two 4160 V sections and draw their live one-line." },
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const mm = units.mm;
+    const level = building.level(ctx, { name: "Level 1", elevation: mm(0) });
+    const gear = parts.part("Switchgear", { type: "Three-wire section", category: "electrical_equipment" });
+    gear.box({ length: mm(900), width: mm(600), height: mm(2200) });
+    gear.param("voltage_system", { label: "Voltage system", value: "4160 V 3P 3W" });
+    gear.param("bus_rating", { label: "Bus rating", value: 600, unit: "a" });
+    gear.param("circuits", { label: "Positions", value: 12, unit: "count" });
+    gear.connector("top", { id: "feeder", label: "Feeder", domain: "electrical", systemKind: "power", shape: "none", voltage: 4160, poles: 3 });
+    const type = ctx.id("gear");
+    ctx.edit({ type: "save_part_types", label: "Three-wire switchgear", types: [{ typeId: type, definition: gear.build() }] });
+    const source = equipment.place(ctx, { level, type, mark: "MV-A", at: { x: mm(360000), y: mm(264000) } });
+    const target = equipment.place(ctx, { level, type, mark: "MV-B", at: { x: mm(362000), y: mm(264000) } });
+    ctx.edit({ type: "create_service_link", linkId: ctx.id("feed"), sourceId: source.id, members: [{ elementId: target.id }] });
+    const view = documents.oneLine(ctx, { name: "Switchgear", live: "one_line", hints: { roots: [source.id], utility: false } });
+    const sheet = documents.sheet(ctx, { number: "E-612", name: "Switchgear one-line", discipline: "electrical" });
+    documents.place(ctx, sheet, view, { x: mm(300), y: mm(200) }, 1);
+    ctx.report("Source inventory", ctx.read("electrical.load_inventory", { panel: source.id }));
+  },
+});
+```
+
 ## Dual-rated (208/230 V) equipment
 
 A 208/230 V air handler whose power connector lists both ratings (`voltage: [208, 230]`), circuited with create_service_link from a 120/208 V single-phase unit panel that refuses 230 V-only equipment. electrical.loads reads its 20 A MCA at the 208 V the panel supplies: 4,160 VA, 20 A on the circuit.
@@ -39895,6 +39933,56 @@ export default defineScript({
       ctx.note({ publicNote: "Checked the stair arrival before and after extending the opening, then restored the flush edge." });
     }
     ctx.label("Check a stair against its upper slab and repair a 500 mm gap");
+  },
+});
+```
+
+## An existing stair at its measured sizes
+
+Draws an unequal U-stair, 9 + 15 risers with 10 in. treads, 4'-0" flights and landing and 8'-4" between walls, exactly as measured. Reports the treads and landing that fall short of today's code instead of stretching them.
+
+Run it: `npm run example -- stair-given-sizes`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/stair-given-sizes.ts`](../../packages/bim-script/examples/stair-given-sizes.ts).
+
+```ts
+/**
+ * Draws a made-up existing stair at its measured sizes: 9 + 15 risers, 10 in.
+ * treads, 4'-0" flights, a 4'-0" landing and 8'-4" between the walls. The gap
+ * between the flights is what the walls leave: 8'-4" less two 4'-0" flights.
+ * Nothing is stretched to a code minimum; the stair checks report the treads.
+ *
+ * Run locally with `npm run example -- stair-given-sizes`.
+ */
+import { building, checks, defineScript, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+const inch = units.in;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true, levels: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Draw a sample existing stair at the sizes measured on site, and list what the current code would ask for." });
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    // 24 risers of 6 in. A trial floor of its own, so the sample never moves a floor the model has.
+    const topLevel = building.level(ctx, { name: "Existing stair head", elevation: ft(12), buildingStory: false });
+
+    // Inches, as measured.
+    const betweenWalls = 100;
+    const width = 48;
+    const stairId = building.stair(ctx, {
+      id: "existing-stair", level, topLevel,
+      form: "u_shape", turn: "left",
+      flightRisers: [9, 15], tread: inch(10),
+      width: inch(width), landingDepth: ft(4), wellGap: inch(betweenWalls - 2 * width),
+      // With `tread` given, `to` only says which way the first flight climbs.
+      from: { x: ft(-80), y: ft(-80) }, to: { x: ft(-79), y: ft(-80) },
+    });
+
+    const review = checks.buildingCode(ctx, { ids: [stairId] });
+    ctx.report("Flights as drawn", review.items.filter((i) => i.values?.tread_in !== undefined).map((i) => ({ flight: i.subject, ...i.values })));
+    ctx.report("Under today's code", review.items.filter((i) => i.status === "fail").map((i) => i.message));
+    ctx.label("Existing stair at its measured sizes");
   },
 });
 ```
