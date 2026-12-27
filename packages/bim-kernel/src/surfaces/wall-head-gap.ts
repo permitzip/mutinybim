@@ -19,6 +19,8 @@ import { structureAboveAt, type StructureAbove } from "./surfaces-at";
 export interface WallHeadStation {
   /** Distance from the wall's start. */
   readonly stationMm: number;
+  /** Width of one sampling interval along this wall, including over openings. */
+  readonly sampleWidthMm: number;
   /** Where it was read in plan: on the wall axis, or just inside a face when only that side is under the structure. */
   readonly point: Vec2;
   /** Axis and inside-face points used to check the same cross section for intervening members. */
@@ -79,8 +81,10 @@ export function structureUndersideFlat(elements: Elements, el: BimElement): bool
  * (`wall-top-slab-clearance` and the roof junction checks measure those), a
  * wall with no level or no length, and stations with nothing over them, under
  * a slab opening, or under a slab whose material a registered cutter may change.
+ * Supply a distance to recheck one specific point between ordinary stations,
+ * with exactly the same wall profile, phases and material tests.
  */
-export function wallHeadStations(model: Pick<ModelState, "elements" | "connections">, wall: Wall): readonly WallHeadStation[] {
+export function wallHeadStations(model: Pick<ModelState, "elements" | "connections">, wall: Wall, atMm?: number): readonly WallHeadStation[] {
   const placement = wall.placement?.kind === "line" ? wall.placement : null;
   if (placement?.topSurface !== undefined) return [];
   const elements = model.elements;
@@ -89,6 +93,7 @@ export function wallHeadStations(model: Pick<ModelState, "elements" | "connectio
   const dy = wall.end.y - wall.start.y;
   const length = Math.hypot(dx, dy);
   if (levelMm === undefined || !Number.isFinite(levelMm) || !Number.isFinite(length) || length < 1 || !Number.isFinite(wall.height)) return [];
+  if (atMm !== undefined && (!Number.isFinite(atMm) || atMm < 0 || atMm > length)) return [];
   const profile = wallBodyProfile(wall) ?? [{ atMm: 0, baseMm: 0, topMm: wall.height }, { atMm: length, baseMm: 0, topMm: wall.height }];
   if (profile.some((p) => !Number.isFinite(p.atMm) || !Number.isFinite(p.baseMm) || !Number.isFinite(p.topMm))) return [];
   const ux = dx / length;
@@ -98,8 +103,9 @@ export function wallHeadStations(model: Pick<ModelState, "elements" | "connectio
   const org = organizationOf(model);
   const coexists = (face: BimElement) => phasesCoexist(org, wall, face);
   const out: WallHeadStation[] = [];
-  for (let i = 0; i < count; i++) {
-    const stationMm = ((i + 0.5) * length) / count;
+  const readings = atMm === undefined ? count : 1;
+  for (let i = 0; i < readings; i++) {
+    const stationMm = atMm ?? ((i + 0.5) * length) / count;
     const centre = { x: wall.start.x + ux * stationMm, y: wall.start.y + uy * stationMm };
     const { baseMm, topMm } = wallProfileAt(profile, stationMm);
     const probeMm = levelMm + baseMm;
@@ -118,7 +124,7 @@ export function wallHeadStations(model: Pick<ModelState, "elements" | "connectio
     }
     if (!structure || (structure.element.kind === "slab" && slabMaterialProblem(elements, structure.element) !== null)) continue;
     const wallTopMm = levelMm + topMm;
-    out.push({ stationMm, point, probes, wallTopMm, structure, structureFlat: structureUndersideFlat(elements, structure.element), gapMm: structure.elevationMm - wallTopMm });
+    out.push({ stationMm, sampleWidthMm: length / count, point, probes, wallTopMm, structure, structureFlat: structureUndersideFlat(elements, structure.element), gapMm: structure.elevationMm - wallTopMm });
   }
   return out;
 }
