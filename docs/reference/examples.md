@@ -36110,9 +36110,9 @@ export default defineScript({
       ],
     });
     // Heights are above the level. The roofs' underside at (500, 500) is 250 mm up, and at (1000, 1000) it is 500.
-    const flashing = equipment.place(ctx, { level, type: "example.valley-flashing", at: at(500, 500), offset: mm(250 + 170), mark: "VF-1" });
+    const flashing = equipment.place(ctx, { level, type: "example.valley-flashing", at: at(500, 500), height: mm(250 + 170), mark: "VF-1" });
     equipment.setClass(ctx, { parts: flashing, classId: "arch.roof_part" });
-    const dips = equipment.place(ctx, { level, type: "example.valley-tube", at: at(1000, 1000), offset: mm(500 - 30), mark: "PS-1" });
+    const dips = equipment.place(ctx, { level, type: "example.valley-tube", at: at(1000, 1000), height: mm(500 - 30), mark: "PS-1" });
 
     const roofsHit = (id: string) => checks.clashes(ctx, { ids: [id], types: ["hard"], involving: true }).flatMap((f) => f.elementIds.filter((e) => e === north || e === east)).sort();
     ctx.report("Hard clashes with the two roofs", { "VF-1 in the roofs' thickness": roofsHit(flashing.id), "PS-1 out of the underside at its low end": roofsHit(dips.id) });

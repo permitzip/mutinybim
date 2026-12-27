@@ -100,9 +100,9 @@ function rakeFlashingType(): PartTypeDefinition {
   const plumb = 1 / Math.hypot(1, RISE);
   const run = mm(D / 2) - 100, gauge = FLASHING.gaugeMm;
   // Drawn along the slope, u to the left of it (out past the west rake) and v square to it.
-  const piece = (profile: [number, number][]) => ({ kind: "oriented_extrusion" as const, axis: [0, plumb, RISE * plumb] as [number, number, number], z: 0, height: Math.round(run / plumb), profile, material: "Copper" });
+  const piece = (profile: [number, number][]) => ({ kind: "oriented_extrusion" as const, axis: [0, plumb, RISE * plumb] as [number, number, number], z: 0, height: Math.round(run / plumb), profile, material: "architecture.charcoal_metal" });
   return {
-    familyName: "Rake flashing", typeName: "Bent copper sheet", category: "generic", typeParams: [], typeValues: {}, instanceParams: [], connectors: [],
+    familyName: "Rake flashing", typeName: "Bent metal sheet", category: "generic", typeParams: [], typeValues: {}, instanceParams: [], connectors: [],
     geometry: [
       piece([[-FLASHING.inIn * IN, -gauge], [gauge + 1, -gauge], [gauge + 1, 0], [-FLASHING.inIn * IN, 0]]),
       piece([[1, -FLASHING.legIn * IN], [gauge + 1, -FLASHING.legIn * IN], [gauge + 1, 0], [1, 0]]),
@@ -139,7 +139,7 @@ export function showcaseRoofOpenings(): readonly Command[] {
       type: "place_part", partId: ROOF_OPENINGS_IDS.flashing, typeId: "showcase:a1109-rake-flashing@1", partType: rakeFlashingType(), levelId: "ROOF",
       position: at(0, 0), offsetMm: Math.round((10 - FLASHING.downIn) * IN), mark: "RF-1", values: {},
     },
-    { type: "set_element_class", ids: [ROOF_OPENINGS_IDS.flashing], classId: "arch.roof_part" },
+    { type: "set_element_class", elementIds: [ROOF_OPENINGS_IDS.flashing], classId: "arch.roof_part" },
   ];
 }
 
@@ -186,7 +186,7 @@ export function showcaseRoofOpeningsSheet(ids: readonly string[]): readonly Comm
         { runs: [{ text: "READ IT ON THE SHEET", bold: true }] },
         { runs: [{ text: "1. Plan: four openings. The ridge line stops at the skylight and carries on past it." }] },
         { runs: [{ text: "2. Sections: each duct and curb comes up through its opening with 1 in clear, so the clash check has no finding for it." }] },
-        { runs: [{ text: "3. 3D view: copper flashing RF-1 runs up the west rake inside the roof's thickness. No part of it is below the underside, so it is no clash with the roof." }] },
+        { runs: [{ text: "3. 3D view: flashing RF-1 runs up the west rake inside the roof's thickness. No part of it is below the underside, so it is no clash with the roof." }] },
         { runs: [{ text: "4. Schedule: the roof's plan and surface areas are less its openings. Its type, R-1, gives it its 10 in thickness." }] },
         { runs: [{ text: "Run it: building.roofOpening(ctx, { roof, center, width, depth }) cuts a roof already drawn. In the editor: Architecture, Roof opening. building.roofType makes a type and building.setType changes a roof to it: the openings stay. The roof-opening example runs all three, and valley-flashing checks a flashing." }] },
       ],
