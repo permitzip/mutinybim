@@ -447,6 +447,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "skins", title: "Hoses that bend and a fox to wear", builds: "A lifting arm whose two hydraulic hoses bend at its pivot when you use it, and a fox to wear while walking. Both are drawn with surfaces that follow several bodies of a part at once.", topics: ["skin", "hose", "flexible", "bend", "smooth surface", "animal", "avatar", "character", "npc", "joints", "interactive parts", "game"] },
   { name: "rigged-character", title: "Make a rigged character from a file walk", fixture: "showcase", builds: "The Showcase's newt, a character kept as a rigged file with 20 bones and a picture of its markings, becomes a part that sways, looks about and walks, to wear or to place. Lists the characters the model has files of, with who made them. Says so if the newt isn't there.", topics: ["glb", "gltf", "rigged", "bones", "skeleton", "import", "character", "animal", "npc", "avatar", "skin", "joints", "game"] },
   { name: "person", title: "A person in work clothes", builds: "A made-up site worker to wear while walking or to stand in a model: a simple, friendly face whose eyes blink, gloved hands that grip what they hold, cloth with folds, a hi-vis vest and a hard hat. Change a table to make someone else.", topics: ["skin", "person", "character", "npc", "avatar", "face", "eyes", "hand", "clothes", "cloth", "folds", "hard hat", "hi-vis", "gloves", "game", "drive", "walk", "wear"] },
+  { name: "meeting-lobby", title: "A personal meeting lobby", builds: "A walkable room with three windows and a plan sheet in a blank model. Its owner chooses who can join. For a live project review, use Meet directly in the project.", topics: ["meeting lobby", "personal lobby", "conference room", "meet", "walk", "OAC", "project review"] },
   { name: "play-in-a-room", title: "Make a room something people can play with", builds: "A bare room gets a door, a caretaker with a look of its own who walks a round through it, and a toy chest that opens when anyone comes close. The plan and its sheet show the same door and chest. All in one script, tried out without a viewer.", topics: ["game", "play", "character", "npc", "avatar", "toy", "react", "door", "walk", "meeting", "sheet", "make a game", "bring to life"] },
   { name: "walk-game", title: "A game to play in the building", builds: "A small kitchen and dining room with a dinner service to play in it: a chef roasts and plates a turkey, a server takes it to the table, and both race a clock. Also plays it through with NPCs and reports how far each one walked.", topics: ["game", "play", "npc", "role", "score", "timer", "kitchen", "restaurant", "chef", "server", "training", "simulation", "walk", "soft opening"] },
   { name: "haunted-gym", title: "Haunted gym: chasers, hiding places and a floor that gives way", builds: "An old trampoline hall and a spooky game in it: find a key, get the power back on and get out before the mascots tag you. The chasers see you, chase you and lose you; two trampolines creak and let go; wardrobes hide you; a music box makes them stop. Never gory, with a gentle setting. Name another gym's parts and places to play it there, and other avatars to change who chases you. Plays itself through to prove it can be won.", topics: ["game", "haunted", "spooky", "scary", "horror", "jump scare", "chase", "hide", "npc", "monster", "mascot", "ghost", "trampoline", "gym", "falling", "key", "locked door", "lights", "dark", "flashlight", "escape", "walk", "avatar"] },
@@ -2240,6 +2241,18 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["ifc", "import", "imported", "room", "space", "IfcSpace", "room height", "ceiling height", "floor offset", "sunken room", "mezzanine", "round trip"],
   },
   {
+    name: "roof-edges",
+    title: "Measure ridge, hip, eave and rake lengths",
+    builds: "Draws a gable, a hip and a shed roof and reports the length of each kind of edge along the slope. With showcase set to true, measures the gable on Showcase A-1109 with its skylight taken out of the ridge.",
+    topics: ["roof", "ridge", "hip", "valley", "eave", "rake", "roof edges", "quantity takeoff"],
+  },
+  {
+    name: "room-trim",
+    title: "Measure baseboard and crown by room",
+    builds: "Draws a 6 × 4 m office with a door, a window and a full-height opening, and reports the baseboard and crown lengths with the openings taken out. With showcase set to true, measures office 219 on Showcase A-103.",
+    topics: ["baseboard", "skirting", "crown molding", "trim", "room perimeter", "quantity takeoff", "millwork"],
+  },
+  {
     name: "floor-finish-coverage",
     title: "Check floor finish coverage",
     builds: "Checks the saved limestone pavers on Showcase A-101. Finds a 0.30 m² gap and checks the same zone with a planned border.",
@@ -2479,6 +2492,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "A rooftop unit's cooling tables as the maker prints them, with estimated cells marked",
     builds: "Two classrooms on a made-up two-stage rooftop unit. Its catalog tables are blank where the wet bulb would be above the dry bulb, print subcooling at 80 °F and hot gas reheat at 75 °F entering dry bulb with the coil's bypass factors, and have many reheat rows with sensible below zero. One impossible row is left out and estimated. Reports what isn't the maker's own (PartBuilder.coolingTableReport), what the unit selection and the load report say about it, and the reheat EnergyPlus runs from a humidity setpoint stated only in the sequence. Sheet M-615 prints the tables live with the cells marked.",
     topics: ["capacity table", "catalog table", "blank cell", "missing cell", "extrapolate", "estimate", "bypass factor", "dry bulb correction", "wet bulb above dry bulb", "negative sensible", "hot gas reheat", "subcooling", "rooftop unit", "product data", "submittal", "coolingTableReport", "extrapolateMissing", "dryBulbCorrection", "EnergyPlus", "M-615", "M-317"],
+  },
+  {
+    name: "turning-space",
+    title: "Find the largest turning circle in a room",
+    builds: "A 4 m by 3 m room with a table and a column, checked for a 1,500 mm circle in a sample band of heights before and after they are placed, then for a 2,000 mm one that can't fit.",
+    topics: ["turning space", "turning circle", "wheelchair", "clear floor space", "room clearance", "furniture", "column", "building.turningSpace"],
   },
   {
     name: "staged-unit-run",
