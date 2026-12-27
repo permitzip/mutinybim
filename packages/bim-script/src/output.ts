@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { scriptPullCommentSchema, type ScriptPullComment } from "./pull-requests";
-import { MAX_EDIT_BATCH_STEPS, mergeResolutionInputSchema, mergeIntoResolutionsInputSchema, mergeResolutionsInputSchema, MAX_ELEMENT_IDS_PER_EDIT, SHEET_SETS_NOT_BUILT, type BranchBase, type Changeset, type Command, type CommandContext, commandIssueMessage, commandSchema, isEditBatchCommand, isServerOnlyCommand, isSheetSetCommand, localRuleElementId, partTypeDefinitionSchema, type EditBatchCommand, type ParamValue, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { MAX_BCF_TOPICS, MAX_EDIT_BATCH_STEPS, mergeResolutionInputSchema, mergeIntoResolutionsInputSchema, mergeResolutionsInputSchema, MAX_ELEMENT_IDS_PER_EDIT, SHEET_SETS_NOT_BUILT, type BranchBase, type Changeset, type Command, type CommandContext, commandIssueMessage, commandSchema, isEditBatchCommand, isServerOnlyCommand, isSheetSetCommand, localRuleElementId, partTypeDefinitionSchema, type EditBatchCommand, type ParamValue, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { withPackSet, type PackSet } from "@permitzip/bim-kernel/packs";
 import { presentationRenderSchema, renderExportIssue, type PresentationRenderJob } from "./render-job";
 
@@ -67,7 +67,7 @@ export interface ScriptLayoutPoint {
 }
 
 /** At most this many topics in one BCF file (the kernel's `MAX_BCF_TOPICS`). */
-export const MAX_SCRIPT_BCF_TOPICS = 500;
+export const MAX_SCRIPT_BCF_TOPICS = MAX_BCF_TOPICS;
 
 /** At most this many points in one layout point file. */
 export const MAX_SCRIPT_LAYOUT_POINTS = 5000;

@@ -235,3 +235,35 @@ describe("#2273 questions as BCF 3.0 topics", () => {
     expect(new TextDecoder().decode(back.get("a/b.txt"))).toBe("hello");
   });
 });
+
+it("writes the model coordinates of a point with no view or IFC subject", () => {
+  const model = run(syntheticModel(), { type: "add_question", questions: [
+    { questionId: "q-pin", number: "Q-3", text: "Can this stay?", askOf: "Engineer", anchor: { point: { levelId: "lvl-2", position: { x: -2350, y: 425.5 } } } },
+  ] } as Command);
+  const result = writeBcf({ model, project, timeStamp: TIME });
+  const markup = new TextDecoder().decode(readStoredZip(result.bytes).get(`${result.topics[0]!.topicGuid}/markup.bcf`));
+  expect(markup).toContain("Pin on Level 2 at model X -2350 mm, Y 425.5 mm.");
+  expect(markup).not.toContain("<Viewpoints>");
+});
+
+it("keeps an assumption alongside older answers, without exposing account-only identities", () => {
+  let model = run(withQuestions(), { type: "answer_question", questionId: "q-fryer", answer: "Assume the hood moves too.", status: "assumed" } as Command);
+  const actorId = "private-account-2273";
+  for (const cmd of [
+    { type: "add_question", questions: [{ questionId: "q-private", number: "Q-4", text: "Keep this?", askOf: "Team", anchor: { elementIds: ["fryer-1"] } }] },
+    { type: "answer_question", questionId: "q-private", answer: "Please keep it.", outcome: "clarification" },
+  ]) {
+    const result = withUpgradePolicy(() => true, () => executeCommand(model, commandSchema.parse(cmd), { actorId, at: TIME }));
+    if (!result.ok) throw new Error(result.error.message);
+    model = result.model;
+  }
+  const written = writeBcf({ model, project, timeStamp: TIME });
+  const xml = [...readStoredZip(written.bytes).values()].map(bytes => new TextDecoder().decode(bytes)).join("\n");
+  expect(xml).toContain("Yes, 300 mm east is fine.");
+  expect(xml).toContain("Current assumption: Assume the hood moves too.");
+  expect(xml).toContain("Please keep it.");
+  expect(xml).not.toContain(actorId);
+  for (const timeStamp of ["2026-02-30T21:00:00Z", "2026-12-26T21:00Z", "2026-12-26T21:00:00+14:01"]) {
+    expect(() => writeBcf({ model, project, timeStamp })).toThrow("isn't an ISO 8601 date");
+  }
+});

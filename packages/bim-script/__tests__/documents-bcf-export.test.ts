@@ -24,12 +24,12 @@ function makeModel(withQuestion = true): ModelState {
   return m;
 }
 
-const ALL_KINDS = ["question", "question_answer", "question_reply", "view"];
+const ALL_KINDS = ["question", "question_answer", "question_reply", "view", "sheet"];
 
-async function run(body: (ctx: ScriptContext) => void, opts: { kinds?: string[]; model?: ModelState } = {}) {
+async function run(body: (ctx: ScriptContext) => void, opts: { kinds?: string[]; model?: ModelState; areaOnly?: boolean } = {}) {
   const script = defineScript({ kind: "layout", reads: opts.kinds ? { kinds: opts.kinds } : { all: true }, parameters: {}, run: body });
   const slice = sliceModel(opts.model ?? makeModel(), script.manifest.reads, [], []);
-  const out = await runScript(script, { slice, values: {}, scriptHash: `bcf-${Math.random()}` });
+  const out = await runScript(script, { slice: opts.areaOnly ? { ...slice, areaOnly: true } : slice, values: {}, scriptHash: `bcf-${Math.random()}` });
   if (out.kind === "branch_action") throw new Error("Expected a layout output.");
   return out;
 }
@@ -56,7 +56,7 @@ describe("#2273 documents.exportModel bcf", () => {
 
   it("refuses a read that leaves replies or views out, naming the kinds to add", async () => {
     await expect(run((ctx) => { documents.bcfTopics(ctx); }, { kinds: ["question"] })).rejects.toThrow('"question_answer", "question_reply", "view"');
-    await expect(run((ctx) => { documents.exportModel(ctx, { format: "bcf" }); }, { kinds: ["question", "question_answer", "question_reply"] })).rejects.toThrow('Add "view" to reads.kinds');
+    await expect(run((ctx) => { documents.exportModel(ctx, { format: "bcf" }); }, { kinds: ["question", "question_answer", "question_reply"] })).rejects.toThrow('Add "view", "sheet" to reads.kinds');
   });
 
   it("refuses to call an unread subject deleted: a read of the question kinds alone can't tell", async () => {
@@ -65,4 +65,20 @@ describe("#2273 documents.exportModel bcf", () => {
     const gone = run((ctx) => { ctx.report("missing", documents.bcfTopics(ctx)[0]!.missingElementIds); }, { model: (() => { const m = makeModel(); const { "lvl-1": _lvl, ...rest } = m.elements; return { ...m, elements: rest as ModelState["elements"] }; })() });
     await expect(gone.then((o) => o.report?.[0]?.value)).resolves.toEqual(["lvl-1"]);
   });
+});
+
+it("rejects both preview and export when sheets or the rest of the model are outside the read", async () => {
+  const drawn = runCmd(makeModel(false), { type: "create_sheet", sheetId: "a1", number: "A-101", name: "Floor plan", titleBlock: "iso_a1_mutinybim" });
+  const model = runCmd(drawn, { type: "add_question", questions: [{ questionId: "q-1", text: "Which plan?", askOf: "Team",
+    anchor: { elementIds: ["lvl-1"], documentRefs: [{ kind: "sheet", id: "a1" }] } }] } as Command);
+  const complete = await run((ctx) => { ctx.report("description", documents.bcfTopics(ctx)[0]?.description); }, { model });
+  expect(complete.report?.[0]?.value).toContain("sheet A-101 Floor plan");
+  for (const body of [
+    (ctx: ScriptContext) => { documents.bcfTopics(ctx); },
+    (ctx: ScriptContext) => { documents.exportModel(ctx, { format: "bcf" }); },
+    (ctx: ScriptContext) => { ctx.export({ target: "bcf", scope: { kind: "model" }, label: "Topics" }); },
+  ]) {
+    await expect(run(body, { model, kinds: ["question", "question_answer", "question_reply", "view", "level"] })).rejects.toThrow('Add "sheet"');
+    await expect(run(body, { model, areaOnly: true })).rejects.toThrow("without a level or zone");
+  }
 });

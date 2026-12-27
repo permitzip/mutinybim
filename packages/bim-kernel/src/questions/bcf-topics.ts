@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { z } from "zod";
 import { authorWords } from "../authorship/author";
 import type { AuthorRef } from "../authorship/types";
 import { projectModelForAudience } from "../graph/audience-projection";
@@ -102,10 +103,13 @@ function words(map: Readonly<Record<string, string>>, value: string): string {
 }
 
 /** xs:dateTime as BCF readers parse it: a date, `T`, a time, and a zone. */
-const ISO_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
+// Check real calendar days (including leap days), then XML Schema's tighter
+// clock and timezone syntax. Date.parse normalises e.g. 30 February into March.
+const ISO_DATE_TIME = z.iso.datetime({ offset: true });
+const BCF_CLOCK = /T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-](?:(?:0\d|1[0-3]):[0-5]\d|14:00))$/;
 
 export function isBcfDateTime(value: unknown): value is string {
-  return typeof value === "string" && ISO_DATE_TIME.test(value) && Number.isFinite(Date.parse(value));
+  return typeof value === "string" && !value.startsWith("0000-") && BCF_CLOCK.test(value) && ISO_DATE_TIME.safeParse(value).success;
 }
 
 /** A person by display name (an agent: "<agent> (agent for <person>)"); null when no display name was recorded. Never the account id. */
@@ -136,7 +140,7 @@ function commentOf(entry: QuestionThreadEntry, problems: string[]): BcfCommentPl
   if (date === null) problems.push(`${entry.id} has no readable date (${JSON.stringify(entry.at)}); the file gives it the export time.`);
   if (entry.kind === "answer") {
     const a = entry.record.answer;
-    const author = displayNameOf(a.author) ?? (a.by.trim() || "Unnamed author");
+    const author = displayNameOf(a.author) ?? "Unnamed author";
     const outcome = a.outcome.replace(/_/g, " ");
     return { recordId: entry.id, date, author, text: a.text.trim() ? `Answer (${outcome}): ${a.text.trim()}` : `Answer (${outcome}), no text.` };
   }
@@ -202,8 +206,8 @@ function topicOf(shared: Pick<ModelState, "elements">, original: Pick<ModelState
   const problems: string[] = [];
   const thread = questionThread(shared.elements, q.id);
   const comments = (thread?.entries ?? []).map((entry) => commentOf(entry, problems));
-  if (q.answer?.trim() && !(thread?.entries ?? []).some((e) => e.kind === "answer")) {
-    comments.push({ recordId: `${q.id}#answer`, date: null, author: "MutinyBIM", text: `Answer recorded on the question: ${q.answer.trim()}` });
+  if (q.answer?.trim() && !(thread?.entries ?? []).some((e) => e.kind === "answer" && e.record.answer.text.trim() === q.answer?.trim())) {
+    comments.push({ recordId: `${q.id}#answer`, date: null, author: "MutinyBIM", text: `${q.status === "assumed" ? "Current assumption" : "Answer recorded on the question"}: ${q.answer.trim()}` });
     problems.push(`The answer stored on ${q.number} has no date; the file gives it the export time.`);
   }
   const elementIds: string[] = [];
@@ -227,9 +231,13 @@ function topicOf(shared: Pick<ModelState, "elements">, original: Pick<ModelState
     viewpointProblem ??= found.problem;
   }
   const documents = documentWords(shared, q.anchor.documentRefs);
-  const asker = displayNameOf(q.askedByAuthor) ?? (q.askedBy?.trim() || null);
+  const asker = displayNameOf(q.askedByAuthor);
+  const pin = q.anchor.point;
+  const level = pin && shared.elements[pin.levelId];
+  const location = pin ? `Pin on ${level?.kind === "level" ? level.name : pin.levelId} at model X ${pin.position.x} mm, Y ${pin.position.y} mm.` : "";
   const description = [
     q.text.trim(),
+    location,
     q.publicNote?.trim() ? `Note: ${q.publicNote.trim()}` : "",
     `Asked of: ${q.askOf}.`,
     documents.length > 0 ? `Drawings: ${documents.join("; ")}.` : "",

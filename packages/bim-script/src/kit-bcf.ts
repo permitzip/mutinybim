@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-import { bcfTopicPlans, QUESTION_ANSWER_KIND, QUESTION_KIND, QUESTION_REPLY_KIND, type BcfTopicPlan } from "@permitzip/bim-kernel";
+import { bcfTopicPlans, type BcfTopicPlan } from "@permitzip/bim-kernel";
 import { ScriptRunError, type ScriptContext } from "./context";
-import { ScriptReadError, sliceHoldsAll } from "./slice";
+import { ScriptReadError } from "./slice";
+import { checkBcfRead } from "./bcf-reads";
 import { onWorking, sliceOf } from "./working";
 
 /**
@@ -10,17 +11,9 @@ import { onWorking, sliceOf } from "./working";
  * written by the host through the `bcf` export target.
  */
 
-/** Everything a topic reads: questions, their answers and replies, and the views a question names. */
-const BCF_KINDS = [QUESTION_KIND, QUESTION_ANSWER_KIND, QUESTION_REPLY_KIND, "view"] as const;
-
-/** Refuses a partial slice that could leave a question, an answer, a reply or a saved view out of a topic unseen. */
 export function requireBcfReads(ctx: ScriptContext, helper: string): void {
   const slice = sliceOf(ctx);
-  if (!slice) return;
-  const missing = BCF_KINDS.filter((kind) => !sliceHoldsAll(slice, kind));
-  if (missing.length > 0) {
-    throw new ScriptReadError(`${helper} reads every question with its answers, replies and saved views. Add ${missing.map((k) => `"${k}"`).join(", ")} to reads.kinds (or read all) and run the script again.`);
-  }
+  if (slice) checkBcfRead(slice, helper);
 }
 
 /**
@@ -40,6 +33,7 @@ export function bcfQuestionsForExport(ctx: ScriptContext, questions: readonly st
       throw new ScriptRunError(err instanceof Error ? err.message : String(err));
     }
     if (plans.length === 0) throw new ScriptRunError("This model has no questions, so there is no BCF topic to write. Ask one first (documents.addQuestion).");
+    requireReadSubjects(ctx, plans, "documents.exportModel (bcf)");
     return questions === undefined ? undefined : plans.map((p) => p.questionId);
   });
 }

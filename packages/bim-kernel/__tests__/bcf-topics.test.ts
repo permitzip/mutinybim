@@ -8,7 +8,7 @@
  * named, not invented; a question pinned to a point has no subjects, which is
  * fine; a plan view is listed as a drawing, not a viewpoint.
  */
-import { bcfTopicPlans, commandSchema, executeCommand, withUpgradePolicy, type Actor, type Command, type ModelState } from "../src";
+import { bcfTopicPlans, isBcfDateTime, commandSchema, executeCommand, withUpgradePolicy, type Actor, type Command, type ModelState } from "../src";
 import { floor } from "./g7-fixtures";
 
 const RAO: Actor = { id: "user-rao", name: "J. Rao", kind: "human" };
@@ -53,6 +53,7 @@ describe("#2273 BCF topic plans", () => {
     expect(a!.viewpointProblem).toBeNull();
     expect(a!.documents.join(" ")).toContain("Level 1 plan");
     expect(JSON.stringify(a)).not.toContain("user-rao");
+    expect(b?.description).toContain("Pin on Level 1 at model X 1000 mm, Y 1000 mm.");
     expect(b).toMatchObject({ elementIds: [], missingElementIds: [], viewpoint: null, viewpointProblem: null, topicStatus: "Open" });
   });
 
@@ -64,4 +65,9 @@ describe("#2273 BCF topic plans", () => {
     expect(topic!.comments).toEqual([expect.objectContaining({ text: "See the plan.", date: null, author: "J. Rao" })]);
     expect(topic!.problems.join(" ")).toContain("last tuesday");
   });
+});
+
+it("accepts calendar dates with seconds and an XML Schema zone, including the offset boundary", () => {
+  for (const valid of ["2024-02-29T21:05:00+14:00", "2026-12-25T08:02:05.125-04:30"]) expect(isBcfDateTime(valid)).toBe(true);
+  for (const invalid of ["2026-02-29T21:00:00Z", "2026-12-26T21:00Z", "2026-12-26T21:00:00-14:01", "2026-12-26T21:00:00+15:00"]) expect(isBcfDateTime(invalid)).toBe(false);
 });
