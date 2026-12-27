@@ -15,7 +15,7 @@ import { INSET_MM, selectNth, type Face } from "./projection";
  *
  * Neighbouring triangles in one plane and one finish are first joined into one outline, so a
  * flat face prints as one fill with no seams. Faces in the same plane (a mat's
- * underside on the floor, two panels edge to edge) have no nearer one: the
+ * underside on the floor, two tiles edge to edge) have no nearer one: the
  * smaller paints over the larger, then by owner id, so a drawing prints the
  * same every time.
  */

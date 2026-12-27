@@ -91,6 +91,7 @@ import {
   MATERIAL_ID_KEY,
   GROUND_BODY,
   resolveElementFaceMaterials,
+  resolveElementSurfaceMaterial,
   elementSurfaces,
   PART_SURFACE_GROUP,
   surfaceGroupOfClassPart,
