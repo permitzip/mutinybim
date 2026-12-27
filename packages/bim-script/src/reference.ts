@@ -9176,6 +9176,8 @@ export interface ScriptExportRequest {
   readonly columns?: "northing_easting" | "easting_northing";
   /** The questions a \`bcf\` file writes, by id. Absent: every question. */
   readonly questions?: readonly string[];
+  /** The metric set a \`metrics-json\` file computes on the saved revision. */
+  readonly metrics?: MetricSet;
 }
 /** One point of a layout point file, model millimetres. */
 export interface ScriptLayoutPoint { readonly name: string; readonly code: string; readonly x: number; readonly y: number; readonly z: number }
@@ -9216,7 +9218,48 @@ export interface ExportModelSpec {
   readonly columns?: "northing_easting" | "easting_northing";
   /** Format "bcf" only: the questions to write as BCF 3.0 topics, by id or number. Omitted: every question; an empty list is refused. */
   readonly questions?: readonly string[];
+  /** Format "metrics-json" only, and required there: the metric set the file computes on the saved revision. */
+  readonly metrics?: MetricSet;
 }
+/** \`documents.metricsPackage\` and format "metrics-json": the reads a metric can name. */
+export type MetricReadId = "quantity.total" | "elements.count" | "questions.count" | "analysis.value";
+/** One metric: an id unique in the set, the read it names and that read's options beside it. Unknown options are refused. */
+export interface MetricDefinition {
+  readonly id: string;
+  readonly read: MetricReadId;
+  readonly label?: string;
+  /** quantity.total (with measure) and elements.count: 1 to 20 element kinds, such as "slab", "room" or "<pack>.<kind>". */
+  readonly kinds?: readonly string[];
+  /** quantity.total: a takeoff measure key of the add-ons in force, such as "qto.area", "qto.length", "qto.volume" or "qto.count". */
+  readonly measure?: string;
+  /** questions.count: the statuses counted ("open", "answered", "assumed", "withdrawn", "declined", "not_in_scope"). Omitted: every question; an empty list is refused. */
+  readonly statuses?: readonly string[];
+  /** analysis.value: the element a saved analysis result is about, the analysis name and the value's quantity; key and mode pick one value when several match. */
+  readonly subject?: string;
+  readonly analysis?: string;
+  readonly quantity?: string;
+  readonly key?: string;
+  readonly mode?: string;
+}
+/** A metric set: data the parties agree. 1 to 100 metrics. */
+export interface MetricSet { readonly id: string; readonly label?: string; readonly metrics: readonly MetricDefinition[] }
+/** One value of a metrics package. A value the model can't give is not_available with the reason; nothing is filled in. */
+export type MetricValue =
+  | { readonly id: string; readonly read: MetricReadId; readonly label: string; readonly source: string; readonly state: "computed"; readonly value: number; readonly unit: string }
+  | { readonly id: string; readonly read: MetricReadId; readonly label: string; readonly source: string; readonly state: "not_available"; readonly reason: string };
+/** \`documents.metricsPackage\`: one metric set on one saved revision. digest (sha512) covers everything else; valuesDigest only the set digest and the values. */
+export interface MetricsPackage {
+  readonly format: "mutinybim.metrics-package";
+  readonly version: 1;
+  readonly modelId: string;
+  readonly revision: number;
+  readonly set: { readonly id: string; readonly label: string; readonly digest: string; readonly metrics: number };
+  readonly values: readonly MetricValue[];
+  readonly valuesDigest: string;
+  readonly digest: string;
+}
+/** \`documents.metricsPackage\` input. revision, when given, must be the saved revision the script opened. */
+export interface MetricsPackageSpec { readonly set: MetricSet; readonly revision?: number }
 /** \`documents.bcfTopics\`: what one BCF 3.0 topic of a question holds. Camera positions are metres on IFC axes. */
 export interface BcfTopicPlan {
   readonly questionId: string;

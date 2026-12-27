@@ -356,6 +356,8 @@ import { readDrawingTags, type ReadDrawingTagsSpec, type DrawingTagRead } from "
 import { billOfMaterialsSchedule } from "./kit-bill-of-materials";
 import { assetRegisterSchedule } from "./kit-asset-register";
 import { installSequenceRead, installSheet } from "./kit-install-sheet";
+import { checkedMetricSet, metricsPackageRead } from "./kit-metrics-package";
+import type { MetricSet } from "@permitzip/bim-kernel";
 export type { DrawingTag, DrawingTagRead, ReadDrawingTagsSpec } from "./underlay-reads";
 
 /**
@@ -2367,7 +2369,7 @@ interface TemplateScheduleSpec {
 
 const EXPORT_MODEL_OPTIONS = knownOptionKeys<ExportModelSpec>({
   format: true, scope: true, label: true, fileName: true, detail: true, centerAtOrigin: true, unit: true,
-  upAxis: true, version: true, mode: true, points: true, columns: true, zip: true, questions: true, recordEvidenceIds: true,
+  upAxis: true, version: true, mode: true, points: true, columns: true, zip: true, questions: true, metrics: true, recordEvidenceIds: true,
 });
 const BCF_TOPIC_OPTIONS = knownOptionKeys<Pick<ExportModelSpec, "questions">>({ questions: true });
 const SITE_SUMMARY_SHEET_OPTIONS = knownOptionKeys<SiteSummarySheetSpec>({ number: true, name: true, id: true, parcelId: true, sources: true, proForma: true, showAmounts: true });
@@ -2888,6 +2890,8 @@ export interface ExportModelSpec {
   readonly columns?: "northing_easting" | "easting_northing";
   /** `bcf` only: the questions to write as BCF 3.0 topics, by id or number. Omitted: every question in the model; an empty list is refused. */
   readonly questions?: readonly string[];
+  /** `metrics-json` only (and required there): the metric set the file computes on the saved revision, as `documents.metricsPackage` takes it. */
+  readonly metrics?: MetricSet;
 }
 
 /** Where a linked CAD (`.dwg` / `.dxf`) or scaled vector PDF underlay sits in 3D model space. */
@@ -4789,6 +4793,15 @@ export const documents = {
     assertKnownOptions(opts, BCF_TOPIC_OPTIONS, "documents.bcfTopics");
     return readBcfTopics(ctx, opts.questions, "documents.bcfTopics");
   },
+  /**
+   * A metrics package (#2298): the agreed metric set computed on the saved revision this script opened. Each metric
+   * names a read (`quantity.total`, `elements.count`, `questions.count`, `analysis.value`) and its options; each value
+   * comes back with its unit, source and state, `not_available` with the reason when the model can't give it, never
+   * filled in. The package carries the model id, revision, the set's digest and sha512 digests over the result. Write
+   * it as JSON with documents.exportModel(ctx, { format: "metrics-json", metrics: set }). Needs reads: { all: true } and
+   * no staged edits.
+   */
+  metricsPackage: metricsPackageRead,
   /** Draft a portable answer from a verified packet, without reading or editing a model. */
   prepareQuestionExchangeResponse(packet: unknown, claimedResponder: string, message: string): QuestionExchangeResponse {
     return prepareQuestionExchangeResponse(packet, claimedResponder, message);
@@ -6823,6 +6836,10 @@ export const documents = {
     if (!isBcf && spec.questions !== undefined) throw new ScriptRunError('questions is for format "bcf" only.');
     if (isBcf && spec.scope !== undefined && spec.scope !== "model") throw new ScriptRunError('A BCF file writes questions, not a part of the model: leave scope out and name the questions in questions.');
     const questions = isBcf ? bcfQuestionsForExport(ctx, spec.questions) : undefined;
+    const isMetrics = target === "metrics-json";
+    if (!isMetrics && spec.metrics !== undefined) throw new ScriptRunError('metrics is for format "metrics-json" only.');
+    if (isMetrics && spec.scope !== undefined && spec.scope !== "model") throw new ScriptRunError('A metrics package is computed on the whole saved revision: leave scope out.');
+    const metrics = isMetrics ? onWorking(ctx, "documents.exportModel", () => checkedMetricSet("documents.exportModel (metrics-json)", spec.metrics)) : undefined;
     const req = onWorking(ctx, "documents.exportModel", (model): ScriptExportRequest => {
       let scope: ScriptExportRequest["scope"];
       let defaultLabel: string;
@@ -6925,6 +6942,7 @@ export const documents = {
         ...(points ? { points } : {}),
         ...(spec.columns !== undefined ? { columns: spec.columns } : {}),
         ...(questions ? { questions } : {}),
+        ...(metrics ? { metrics } : {}),
       };
     });
     ctx.export(req);

@@ -286,6 +286,7 @@ export async function exportScriptRequests(
       ...(req.points !== undefined ? { points: req.points } : {}),
       ...(req.columns !== undefined ? { columns: req.columns } : {}),
       ...(req.questions !== undefined ? { questions: req.questions } : {}),
+      ...(req.metrics !== undefined ? { metrics: req.metrics } : {}),
     },
   });
   for (const req of requests) {
