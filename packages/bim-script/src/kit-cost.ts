@@ -45,12 +45,14 @@ import {
   type TakeoffTotal,
 } from "@permitzip/bim-kernel";
 import { activePackSet, modelPackSet, withPackSet } from "@permitzip/bim-kernel/packs";
+import { roofEdgeTakeoff, type RoofEdgeTakeoff } from "@permitzip/bim-pack-architecture";
 import { schematicProForma, type ProFormaInput, type ProFormaReport } from "@permitzip/bim-pack-development";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { onCompleteWorking, onWorking, onWorkingWithTouched, sliceOf } from "./working";
 
+export type { RoofEdge, RoofEdgeKind, RoofEdgeSet, RoofEdgeTakeoff, RoofEdgeUnclassifiedReason, RoofNotMeasuredReason } from "@permitzip/bim-pack-architecture";
 export type {
   RoomNotMeasuredReason,
   RoomTrim,
@@ -141,6 +143,7 @@ export interface RoomWallFinishesSpec {
   /** Space ids. Default: every room in the model. */
   readonly spaceIds?: readonly string[];
 }
+const ROOF_EDGE_OPTIONS = knownOptionKeys<NonNullable<Parameters<typeof cost.roofEdges>[1]>>({ roofIds: true });
 const ROOM_TRIM_OPTIONS = knownOptionKeys<RoomTrimSpec>({ spaceIds: true, baseboardHeight: true, crown: true });
 const CROWN_OPTIONS = knownOptionKeys<NonNullable<RoomTrimSpec["crown"]>>({ top: true, height: true });
 const AREA_ALLOWANCE_OPTIONS = knownOptionKeys<Parameters<typeof cost.areaAllowance>[1]>({ waste: true, packageArea: true, rows: true });
@@ -191,6 +194,15 @@ export const cost = {
   /** Compute native QTO rollups on the working model (quantities only; never writes money). */
   takeoff(ctx: ScriptContext, options?: Parameters<typeof takeoffTotals>[1]): readonly TakeoffTotal[] {
     return onWorking(ctx, "cost.takeoff", (model) => takeoffTotals(model.elements, options));
+  },
+  /**
+   * Ridge, hip, valley, eave and rake lengths of the given roofs (default: every roof), along the slope, in mm, less
+   * their openings. Reads only. Each roof is measured alone: no valley is made up between two of them. Needs the complete model.
+   */
+  roofEdges(ctx: ScriptContext, spec: { readonly roofIds?: readonly string[] } = {}): RoofEdgeTakeoff {
+    assertKnownOptions(spec, ROOF_EDGE_OPTIONS, "cost.roofEdges");
+    if (spec.roofIds !== undefined && !Array.isArray(spec.roofIds)) throw new ScriptRunError("cost.roofEdges: roofIds must be a list of roof ids.");
+    return onCompleteWorking(ctx, "cost.roofEdges", (model) => roofEdgeTakeoff(model.elements, spec.roofIds));
   },
   /**
    * Baseboard and crown lengths by room, along the inside wall faces: gross, openings taken out and net, in mm,
