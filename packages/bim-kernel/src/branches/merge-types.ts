@@ -62,6 +62,12 @@ export interface MergeTargetLock {
   readonly name?: string;
 }
 
+/** A record one side made and deleted that the other still holds. Nothing proves the other got it from there, so a merge leaves it and says so. */
+export interface RecordNotDeleted {
+  readonly elementId: ElementId;
+  readonly name: string;
+}
+
 /** An element both sides changed differently, with both plain words and structured field-level details for agents & UIs. */
 export interface MergeConflict {
   readonly elementId: ElementId;
