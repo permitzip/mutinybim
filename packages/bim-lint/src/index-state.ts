@@ -94,7 +94,7 @@ const LEVEL_NAME_KINDS = ["duct_segment", "equipment", "wall", "column", "beam",
 const PAIR_CACHE_MAX = 200_000;
 
 /** Travel close enough to straight up or down to count as a riser (wider than the kernel's own plumb test, so no riser is missed). */
-function nearPlumb(d: RunPoint): boolean {
+export function nearPlumb(d: RunPoint): boolean {
   return Math.hypot(d.x, d.y) < 0.15 * Math.abs(d.z);
 }
 

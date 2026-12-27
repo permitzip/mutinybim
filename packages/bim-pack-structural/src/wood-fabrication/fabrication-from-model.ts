@@ -73,6 +73,17 @@ const PREFIX: Readonly<Record<string, string>> = {
   joist: "FJ", tail_joist: "FT", rim_joist: "RM", band_joist: "RM", girder: "G", bridging: "BR",
 };
 const prefixOf = (role: string) => PREFIX[role] ?? role.slice(0, 2).toUpperCase();
+/** Seed old issues from their active marks and carry retired numbers forward.
+ * Only one number per prefix is needed, regardless of the number of issues. */
+function highestMarks(issued: WoodFabricationIssue | null, marks: WoodFabricationIssue["marks"] = []): Map<string, number> {
+  const high = new Map(Object.entries(issued?.lastNumbers ?? {}));
+  for (const [mark] of [...(issued?.marks ?? []), ...marks]) {
+    const m = /^([A-Z]+)(\d+)$/.exec(mark);
+    if (m?.[1]) high.set(m[1], Math.max(high.get(m[1]) ?? 0, Number(m[2])));
+  }
+  return high;
+}
+
 const r16 = (mm: number) => Math.round(mm / STEP);
 const tenth = (deg: number) => Math.round(deg * 10);
 
@@ -221,8 +232,7 @@ function read(elements: Elements, el: BimElement, units: UnitSystem): WoodFabric
 
   // An issued mark stays with its piece. A new piece takes the next number: a mark the shop holds is never given to another.
   const marks = new Map(issued?.marks.map(([mark, digest, count]) => [digest, { mark, count }] as const));
-  const next = new Map<string, number>();
-  for (const [mark] of issued?.marks ?? []) { const m = /^([A-Z]+)(\d+)$/.exec(mark); if (m?.[1]) next.set(m[1], Math.max(next.get(m[1]) ?? 0, Number(m[2]))); }
+  const next = highestMarks(issued);
   const ordered = [...groups].sort((a, b) => prefixOf(a.first.p.role).localeCompare(prefixOf(b.first.p.role)) || a.first.p.size.localeCompare(b.first.p.size, "en", { numeric: true }) || b.first.p.cuts.longMm - a.first.p.cuts.longMm || (a.digest < b.digest ? -1 : 1));
   const pieces = ordered.map((g): FabricatedPiece => {
     const p = g.first.p;
@@ -263,4 +273,7 @@ function read(elements: Elements, el: BimElement, units: UnitSystem): WoodFabric
 }
 
 /** What to store when the list is issued as it is now. */
-export const issueOf = (r: WoodFabricationRead, as: Pick<WoodFabricationIssue, "revision" | "date" | "note">): WoodFabricationIssue => ({ ...as, marks: r.pieces.map((p) => [p.mark, p.digest, p.count]) });
+export const issueOf = (r: WoodFabricationRead, as: Pick<WoodFabricationIssue, "revision" | "date" | "note">): WoodFabricationIssue => {
+  const marks: WoodFabricationIssue["marks"] = r.pieces.map((p) => [p.mark, p.digest, p.count]);
+  return { ...as, marks, lastNumbers: Object.fromEntries(highestMarks(r.issued, marks)) };
+};

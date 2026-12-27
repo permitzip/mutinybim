@@ -55,13 +55,43 @@ export function fitStraightBody(flat: ArrayLike<number>): LinkedStraightBody | n
   return fits[0]?.body ?? null;
 }
 
+/** Match projected vertices one to one. IFC does not guarantee either ring's
+ * winding or starting corner. A taper, offset or twist must retain its bounds. */
+function sameProfile(a: readonly Pt[], b: readonly Pt[]): boolean {
+  if (a.length !== b.length) return false;
+  const bins = new Map<string, Pt[]>();
+  const cell = (v: number) => Math.floor(v / FIT_MM);
+  for (const p of b) {
+    const key = `${cell(p.x)},${cell(p.y)}`;
+    const bin = bins.get(key) ?? [];
+    bin.push(p);
+    bins.set(key, bin);
+  }
+  for (const p of a) {
+    let best = FIT_MM, match: Pt[] | undefined, index = -1;
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+      const bin = bins.get(`${cell(p.x) + dx},${cell(p.y) + dy}`);
+      if (!bin) continue;
+      bin.forEach((q, i) => {
+        const distance = Math.hypot(p.x - q.x, p.y - q.y);
+        if (distance <= best) { best = distance; match = bin; index = i; }
+      });
+    }
+    if (!match) return false;
+    match.splice(index, 1);
+  }
+  return true;
+}
+
 function along(points: readonly V[], mean: V, axis: V): { readonly length: number; readonly body: LinkedStraightBody } | null {
   const rel = points.map((p): V => [p[0] - mean[0], p[1] - mean[1], p[2] - mean[2]]);
   const at = rel.map((p) => dot(p, axis)), low = Math.min(...at), high = Math.max(...at), length = high - low;
   // Square ends, each with the same corners: a prism.
   if (length < 1 || at.some((t) => t - low > FIT_MM && high - t > FIT_MM) || at.filter((t) => t - low <= FIT_MM).length * 2 !== at.length) return null;
   const e1 = unit(cross(axis, Math.abs(axis[2]) > 0.9 ? [1, 0, 0] : [0, 0, 1])), e2 = cross(axis, e1);
-  const ring = rel.filter((_, i) => (at[i] ?? 0) - low <= FIT_MM).map((p) => ({ x: dot(p, e1), y: dot(p, e2) }));
+  const ring: Pt[] = [], opposite: Pt[] = [];
+  rel.forEach((p, i) => ((at[i] ?? 0) - low <= FIT_MM ? ring : opposite).push({ x: dot(p, e1), y: dot(p, e2) }));
+  if (!sameProfile(ring, opposite)) return null;
   const round = (v: number) => Math.round(v * 100) / 100;
   const place = (t: number, x: number, y: number): [number, number, number] => [0, 1, 2].map((k) => round((mean[k] ?? 0) + (axis[k] ?? 0) * t + (e1[k] ?? 0) * x + (e2[k] ?? 0) * y)) as [number, number, number];
   // Round: the outer corners all stand on one circle about the middle, close enough together to be one. A pipe's bore is a smaller ring inside it.

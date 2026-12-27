@@ -136,7 +136,9 @@ import { SCRIPT_EXPIRED_WORDS, applyReplacements, keepScript, keptScriptId, note
 import { compactGovernance } from "./governance-summary";
 import { buildLineExcerpt, buildReplaceFailedExcerpt, extractErrorLineNumber, grepScriptSource, sliceScriptSource, type ScriptSourceRange } from "./source-inspect";
 import { savedEarlier } from "./saved-earlier";
+import { withNextAfterBranchSave } from "./model-pull-nudge";
 import { SCRIPT_APPLY_TOOL, SCRIPT_SAVE_PART_TYPE_TOOL, scriptRunAllowed } from "./tier";
+import { readOrderedVariants } from "../ordered-variants";
 import { canStillReadLines, quotedLines, readBranchQuestions, SCRIPT_BRANCH_QUESTION_LIMITS } from "../branch-questions";
 import { abandonedRunSignal, applyApprovalHooks, applySaveKey, createApplyLedger, duringBranchChecks, pinApplyAccess, pinApplyLines, pinRunFreshness, refusedReplay, setApplyPhase, type ApplyAccess } from "./apply-ledger";
 import { APPROVAL_STAGE, noteScriptMs, stage, withStages } from "./stages";
@@ -451,9 +453,27 @@ export function validateScriptArg(raw: unknown): { readonly ok: true; readonly s
 /** The reads a script's text declares as plain values: valid, or what is wrong with them; null when they aren't plain values. */
 function readDeclaredReads(source: string): DeclaredReads | null {
   if (typeof source !== "string") return null;
-  // One inner object level admits literal { xMm, yMm } points. Keep parsing data only.
-  const literal = /\breads\s*:\s*(\{(?:[^{}]|\{[^{}]*\})*\})/.exec(source)?.[1];
-  if (!literal) return null;
+  // A saved variant pin is four objects deep. Scan a bounded literal in one
+  // pass, then parse as data only. A brace in a quoted id cannot close a read.
+  const opening = /\breads\s*:\s*\{/.exec(source);
+  if (!opening) return null;
+  const start = opening.index + opening[0].length - 1;
+  let end = start + 1;
+  let depth = 1;
+  let quote = "";
+  for (; depth && end < source.length; end++) {
+    const c = source[end];
+    if (quote) {
+      if (c === "\\") end++;
+      else if (c === quote) quote = "";
+    } else if (c === '"' || c === "'") quote = c;
+    else if (c === "{") {
+      depth++;
+      if (depth > 4) return null;
+    } else if (c === "}") depth--;
+  }
+  if (depth !== 0) return null;
+  const literal = source.slice(start, end);
   const asJson = literal
     .replace(/'/g, '"')
     .replace(/([{,]\s*)([A-Za-z_]\w*)\s*:/g, '$1"$2":')
@@ -1256,6 +1276,9 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
     const pullRequests = script.reads.pullRequests !== undefined && helpers.pullRequests
       ? await readPullRequests(helpers, head.modelId, script.reads.pullRequests)
       : undefined;
+    const orderedVariants = script.reads.orderedVariants && branchesAvailable
+      ? await readOrderedVariants(helpers, extra, args.project_id, head.modelId, script.reads.orderedVariants)
+      : undefined;
     const asked = script.reads.branchQuestions !== undefined && branchesAvailable
       ? await readBranchQuestions(helpers, extra, args, session, liveBranches, script.reads.branchQuestions, SCRIPT_BRANCH_QUESTION_LIMITS)
       : undefined;
@@ -1272,6 +1295,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
         includePrivateNotes, arrivalLevelReaders, areaOnly: args.level !== undefined || args.zone !== undefined,
         ...(undo ? { undo } : {}),
         ...(pullRequests ? { pullRequests } : {}),
+        ...(orderedVariants ? { orderedVariants } : {}),
         ...(asked ? { branchQuestions: asked.read } : {}),
         ...(branchesAvailable ? sliceBranchContext(branchRef, liveBranches, proposals) : {}),
         ...(args.seedRevision !== undefined ? { seedRevision: args.seedRevision } : {}),
@@ -1368,6 +1392,22 @@ async function runScriptInput(helpers: ScriptToolHelpers, extra: unknown, args: 
   if (!allowed.ok) throw new ScriptToolRefusal(`The script wasn't run: ${allowed.reason}`);
   const result = await stage("wait for a script turn", () => helpers.runner(extra).run({ source: script.source, scriptHash: script.seed, values, slice: input.slice }, helpers.scope(extra, args.project_id)));
   noteScriptMs(result.ms);
+  if (script.reads.orderedVariants) {
+    if (result.ok) {
+      const output = withModelStatePacks(input.head, () => parseScriptOutput(result.output));
+      if (output.kind !== "edits" || output.steps || output.batches.length || output.reviewActions ||
+          output.renders?.length || output.exports?.length || output.analyses?.length) {
+        throw new ScriptToolRefusal("Saved variant review supports reports only. Run other work separately.");
+      }
+    }
+    // A changed head or revoked permission must not leave a successful receipt in the result.
+    if (input.slice.orderedVariants) {
+      const current = await readOrderedVariants(helpers, extra, args.project_id, input.head.modelId, script.reads.orderedVariants);
+      if (canonicalJson(current) !== canonicalJson(input.slice.orderedVariants)) {
+        throw new ScriptToolRefusal("The saved choices or your access changed. Read the options again.");
+      }
+    }
+  }
   if (input.verifyLinks) {
     if (!await input.verifyLinks()) throw new ScriptToolRefusal("IFC access or registration changed during the run. Read Main again.");
     // Pinned sheet output is cut from Main's linked plans at exactly these revisions. An edit is
@@ -1453,7 +1493,7 @@ type RunClashesInput =
       readonly enabled?: boolean;
       readonly compare?: boolean;
       readonly scope?: (typeof CLASH_SCOPES)[number];
-      readonly ruleset?: "default" | "coordination" | "documents" | "issue";
+      readonly ruleset?: "default" | "coordination" | "documents" | "issue" | "constructability";
       readonly types?: readonly (typeof CLASH_TYPES)[number][];
       readonly min_severity?: (typeof CLASH_SEVERITIES)[number];
       readonly detail?: (typeof CLASH_DETAIL_LEVELS)[number];
@@ -2447,7 +2487,7 @@ function indexAnswer(index: ReturnType<typeof optInHint> & {
 const referenceIndex = (keepsScripts: boolean, kit: string[], recipes: ReturnType<typeof allKitRecipes>, reads = scriptAddOnReads()) => ({
   start_here: '{example:"<name>"}',
   examples: exampleIndex(KIT_EXAMPLES),
-  workflow: "bim_check_output->bim_run_script->bim_apply_output",
+  workflow: "bim_check_output->bim_run_script->bim_apply_output. Model branch work finished: stop, run branches.proposeMerge so the person can review it; don't keep adding to the branch",
   ...(keepsScripts ? { send_once: `script_id:{id}|{id,replace:[{old,new}]}; topic:"${SENDING_SCRIPTS.name}"` } : {}),
   read_more: "stage|namespace(+search)|search|topic|command",
   module: `@permitzip/bim-script: ${scriptExport}`,
@@ -3488,7 +3528,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
       enabled: z.boolean().optional(),
       compare: z.boolean().optional(),
       scope: z.enum(CLASH_SCOPES).optional(),
-      ruleset: z.enum(["default", "coordination", "documents", "issue"]).optional(),
+      ruleset: z.enum(["default", "coordination", "documents", "issue", "constructability"]).optional(),
       types: z.array(z.enum(CLASH_TYPES)).max(CLASH_TYPES.length).optional(),
       min_severity: z.enum(CLASH_SEVERITIES).optional(),
       detail: z.enum(CLASH_DETAIL_LEVELS).optional(),
@@ -4207,7 +4247,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
     async (args, extra) => applyOnce(args, extra, async () => {
       // The line the apply ran on, so a saved answer says where it landed (`landed_on`).
       let ranOn: LandingLine | undefined;
-      return withLandedOn(await (async (): Promise<ToolResult> => {
+      return withNextAfterBranchSave(helpers, extra, args.project_id, withLandedOn(await (async (): Promise<ToolResult> => {
       const unattempted = args.action_receipt_id ? { action_receipt: { id: args.action_receipt_id, status: "unattempted", actual: { model: "unattempted", file_writes: [] } } } : {};
       let sendingReviewedAction = false;
       let finishWriteback: (() => void) | undefined;
@@ -4908,7 +4948,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
       } finally {
         finishWriteback?.();
       }
-      })(), ranOn);
+      })(), ranOn));
     }),
   );
 

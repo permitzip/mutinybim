@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { lengthText, type BimElement, type UnitSystem } from "@permitzip/bim-kernel";
+import { lengthText, planStock, splitStockLength, type StockPlan, type BimElement, type UnitSystem } from "@permitzip/bim-kernel";
 import { fireBlockingOf } from "../fire-blocking/fire-blocking-from-model";
 import { isFireBlocking } from "../fire-blocking/fire-blocking-settings";
 import { floorFramingOf } from "../wood-floor/floor-framing-from-model";
@@ -10,7 +10,6 @@ import { isWallFraming } from "../wood-framing/wall-framing-settings";
 import { roofFramingOf } from "../wood-roof/roof-framing-from-model";
 import { isRoofFraming } from "../wood-roof/roof-framing-settings";
 import { isLumberOrder, lumberOrders, readLumberOrderSettings, type LumberOrderSettings } from "./lumber-order-settings";
-import { planStock, type StockPlan } from "./stock-plan";
 import { stickLengths } from "../wood-fabrication/set-cuts";
 
 /**
@@ -67,8 +66,10 @@ export interface LumberOrderRead {
 export const LUMBER_ORDER_NOT_COVERED = "Prices, delivery, offcuts already on site, how many of a length the yard has, sheathing, trusses, steel studs and fasteners. Each piece is ordered at the square-ended length that holds its plumb and angled cuts: two bevelled ends are never nested. Lumber is taken as long as it is sold, with no trimming of its ends.";
 
 const cache = new WeakMap<Elements, Map<string, LumberOrderRead>>();
-export function lumberOrderOf(elements: Elements, el: BimElement, units: UnitSystem = "imperial"): LumberOrderRead | null {
+export function lumberOrderOf(elements: Elements, el: BimElement, units: UnitSystem = "imperial", only?: ReadonlySet<string>): LumberOrderRead | null {
   if (!isLumberOrder(el)) return null;
+  // A partial takeoff has its own cuts and spares. Never replace the complete order in the cache.
+  if (only) return readOrder(elements, el, units, only);
   let by = cache.get(elements);
   if (!by) cache.set(elements, (by = new Map<string, LumberOrderRead>()));
   const key = `${el.id}|${units}`;
@@ -92,14 +93,6 @@ function plan(pieces: readonly { readonly key: string; readonly lengthMm: number
   return made;
 }
 
-/** A member longer than anything sold, as parts end to end: full lengths, and a last one no shorter than the least allowed. */
-function parts(lengthMm: number, longestMm: number, leastMm: number): readonly number[] {
-  const n = Math.ceil(lengthMm / longestMm - 1e-9);
-  const last = lengthMm - (n - 1) * longestMm;
-  const short = Math.max(0, leastMm - last);
-  return Array.from({ length: n }, (_, i) => (i === n - 1 ? last + short : i === n - 2 ? longestMm - short : longestMm));
-}
-
 interface Source { readonly members: readonly OrderPiece[]; readonly dependsOn: readonly string[]; readonly errors: boolean; readonly duplicateOf: string | null; readonly stale: boolean; readonly trusses: number }
 function sourceOf(elements: Elements, id: string, units: UnitSystem): Source | null {
   const el = elements[id];
@@ -115,8 +108,9 @@ function sourceOf(elements: Elements, id: string, units: UnitSystem): Source | n
   return null;
 }
 
-function readOrder(elements: Elements, el: BimElement, units: UnitSystem): LumberOrderRead {
-  const { settings: s, problems } = readLumberOrderSettings(el);
+function readOrder(elements: Elements, el: BimElement, units: UnitSystem, only?: ReadonlySet<string>): LumberOrderRead {
+  const { settings, problems } = readLumberOrderSettings(el);
+  const s = only && settings ? { ...settings, sets: settings.sets.filter((id) => only.has(id)) } : settings;
   const findings: OrderFinding[] = [];
   const find = (code: string, severity: OrderFinding["severity"], ids: readonly string[], message: string) => findings.push({ code, severity, ids: [el.id, ...ids], message });
   const deps = new Set<string>();
@@ -163,8 +157,8 @@ function readOrder(elements: Elements, el: BimElement, units: UnitSystem): Lumbe
     if (p.lengthMm <= longest + 1e-6) { pool.pieces.push(p); whole++; }
     else {
       const least = (s.joined?.minPieceIn ?? 0) * IN;
-      if (!s.joined?.roles.includes(p.role) || least > longest / 2) { leftOut.push({ why: "too_long", piece: p }); continue; }
-      const cut = parts(p.lengthMm, longest, least);
+      const cut = s.joined?.roles.includes(p.role) ? splitStockLength(p.lengthMm, longest, least) : [];
+      if (!cut.length) { leftOut.push({ why: "too_long", piece: p }); continue; }
       cut.forEach((lengthMm, i) => pool.pieces.push({ ...p, lengthMm, part: `${i + 1} of ${cut.length}` }));
       joined++;
     }
