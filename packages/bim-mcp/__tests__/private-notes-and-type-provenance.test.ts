@@ -13,9 +13,9 @@ import { RUNNER_CONTRACT } from "@permitzip/bim-script";
 import { LocalScriptRunner } from "@permitzip/bim-script-runner/local";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { elementsOfKind, storybookIndex, type ModelState } from "@permitzip/bim-kernel";
+import { elementsOfKind, storybookIndex } from "@permitzip/bim-kernel";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { withShowcaseFixture } from "../../bim-first-party/testing/showcase";
+import { cutTo, withShowcaseFixture } from "../../bim-first-party/testing/showcase";
 import { KIT_EXAMPLE_SOURCES } from "@permitzip/bim-script";
 import { createBimToolServer, LOCAL_SCHEMAS } from "../src/index";
 import { createLocalHost, LOCAL_RUNS_WHERE, startInMemoryModelServer } from "../src/local/index";
@@ -61,26 +61,6 @@ beforeAll(async () => {
   expect(await runner.availability()).toMatchObject({ ok: true });
 });
 afterAll(() => runner.dispose());
-
-/**
- * What `ids` name, what those name in turn, and nothing else: whole, but a small part of the Showcase.
- * A preview and a save each index every element for clashes, so on the full
- * Showcase the tests that save took longer with every sheet added to it.
- */
-function cutTo(model: ModelState, ids: readonly string[]): ModelState {
-  const kept = new Set(ids);
-  const keepNamed = (value: unknown): void => {
-    if (typeof value === "string") {
-      if (Object.hasOwn(model.elements, value)) kept.add(value);
-    } else if (value && typeof value === "object") Object.values(value).forEach(keepNamed);
-  };
-  for (const id of kept) keepNamed(model.elements[id]); // a Set's loop also visits what it gains
-  return {
-    ...model,
-    elements: Object.fromEntries(Object.entries(model.elements).filter(([id]) => kept.has(id))),
-    connections: model.connections.filter((c) => kept.has(c.a.elementId) && kept.has(c.b.elementId)),
-  };
-}
 
 /** The cleanout and the pump the saving tests edit, and the decision that governs the pump. */
 const EDITED = ["fco-1", "rp-1", "det-dhwr-basis"];
