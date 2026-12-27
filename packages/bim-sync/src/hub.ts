@@ -428,8 +428,9 @@ export class SyncHub {
   /**
    * The owner opened a link on this model: make the building guests get.
    * Kept, and following the edits, until `closeToGuests`, which ends this with an error if it wasn't made yet.
+   * Answers the view they start in: the one asked for, or else the one the model has for them.
    */
-  openToGuests(link: GuestLink): Promise<void> {
+  openToGuests(link: GuestLink): Promise<string | null> {
     this.link = link;
     return this.guests.copies.open(link.startViewId);
   }
