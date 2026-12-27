@@ -146,6 +146,33 @@ export function hullConvex(points: readonly P3[], indices: ArrayLike<number>): C
   return { points, normals, edges, topology: indices };
 }
 
+/** Walk the two rims and sides of a loft or the edges of a mesh, including
+ * triangle diagonals. False means the topology is missing or incomplete.
+ * Callers must discard partial results in that case. */
+export function visitConvexEdges(piece: Convex, visit: (i: number, j: number) => void): boolean {
+  const { points, topology } = piece;
+  if (!topology || points.length === 0) return false;
+  if (topology === "loft" ? points.length % 2 !== 0 : !topology.length || topology.length % 3 !== 0) return false;
+  if (topology === "loft") {
+    const n = points.length / 2;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      visit(i, j);
+      visit(i + n, j + n);
+      visit(i, i + n);
+    }
+  } else {
+    for (let i = 0; i + 2 < topology.length; i += 3) {
+      const a = topology[i]!, b = topology[i + 1]!, c = topology[i + 2]!;
+      if (!points[a] || !points[b] || !points[c]) return false;
+      visit(a, b);
+      visit(b, c);
+      visit(c, a);
+    }
+  }
+  return true;
+}
+
 /**
  * Support points of a convex solid between two parallel planes. The clipped
  * hull consists of original vertices inside the band and intersections of
@@ -172,23 +199,7 @@ export function pointsInBand(piece: Convex, depth: (p: P3) => number, half: numb
     if (Math.min(a, b) < -half && Math.max(a, b) > -half) out.push(at(-half));
     if (Math.min(a, b) < half && Math.max(a, b) > half) out.push(at(half));
   };
-  if (topology === "loft") {
-    const n = points.length / 2;
-    for (let i = 0; i < n; i++) {
-      const j = (i + 1) % n;
-      cut(i, j);
-      cut(i + n, j + n);
-      cut(i, i + n);
-    }
-  } else {
-    for (let i = 0; i + 2 < topology.length; i += 3) {
-      const a = topology[i]!, b = topology[i + 1]!, c = topology[i + 2]!;
-      if (!points[a] || !points[b] || !points[c]) return points;
-      cut(a, b);
-      cut(b, c);
-      cut(c, a);
-    }
-  }
+  if (!visitConvexEdges(piece, cut)) return points;
   return out;
 }
 
