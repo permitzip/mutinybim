@@ -84,14 +84,27 @@ describe("G-978 design options against their base (#2353)", () => {
     expect(print(s.head)).toBe(before);
   });
 
-  it("names what it can't read instead of dropping it", () => {
+  it("keeps a comma inside one ID through placement and saved block reload", () => {
     const selected = "room,west";
     const elements = { ...model.elements };
     for (const id of [selected, "room", "west"]) Object.assign(elements, { [id]: { ...model.elements["sp-103"], id } });
     const optionsWithComma = optionVsBaseSheetOptions([{ id: "one", title: "Test", commands: [] }], [selected]);
-    const roundTrip = optionVsBaseSheetSpec({ ...model, elements }, { options: JSON.parse(JSON.stringify(optionsWithComma)) });
+    const session = new Session({ ...model, elements });
+    session.ok({
+      type: "add_field_block", itemId: "comma-review", sheetId: OPTION_VS_BASE_SHEET,
+      at: { x: 15, y: 180 }, textSize: 1.9,
+      block: { template: "Review", title: "REVIEW", calc: { template: OPTION_VS_BASE_SHEET_ID, options: optionsWithComma } },
+    });
+    const item = session.head.elements["comma-review"];
+    if (item?.kind !== "drawing_item" || item.shape !== "field_block" || !item.block?.calc) throw new Error("Missing saved block");
+    const saved = JSON.parse(JSON.stringify(item.block)) as typeof item.block;
+    expect(renderFieldBlock(session.head, saved).text).toContain(selected + " | ");
+    const roundTrip = optionVsBaseSheetSpec(session.head, { options: saved.calc!.options });
     if ("refused" in roundTrip) throw new Error(roundTrip.refused);
     expect(roundTrip.sections!.find(s => s.title === "Reviewed elements")?.rows.map(r => r[0])).toEqual([selected]);
+  });
+
+  it("names what it can't read instead of dropping it", () => {
     const ids = Array.from({ length: 60 }, (_, i) => "room-id-" + i);
     const long = optionVsBaseSheetOptions([{ id: "study", title: "Study", commands: Array.from({ length: 8 }, (_, i) => ({ type: "edit_space", spaceId: "sp-103", name: "Reception " + i })) }], ids, [{ id: "area", label: "Area", elementIds: ids }]);
     expect(Object.values(long).every(v => v.length <= 400)).toBe(true);

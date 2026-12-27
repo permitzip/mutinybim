@@ -189,8 +189,6 @@ function noteList<T>(raw: readonly T[] | undefined, label: string, read: (entry:
 }
 
 function compareToBaseNotes(spec: CompareToBaseSpec, declared: ReadonlySet<string>, interfaces: ReadonlySet<string>): Map<string, Omit<CompareToBaseOptionReview, keyof CompareToBaseOption>> {
-  if (!spec || typeof spec !== "object") throw new ScriptBuildError("branches.compareToBase takes { options?: [{ id, title?, requirements?, openAssumptions?, reviewRoles? }] }.");
-  assertKnownOptions(spec, COMPARE_TO_BASE_OPTIONS, "branches.compareToBase");
   const notes = new Map<string, Omit<CompareToBaseOptionReview, keyof CompareToBaseOption>>();
   if (spec.options === undefined) return notes;
   if (!isReadonlyArray(spec.options)) throw new ScriptBuildError("branches.compareToBase options must be an array.");
@@ -309,6 +307,8 @@ export const branches = {
    * Read-only: it creates, merges and publishes nothing, and a script using it can only report.
    */
   compareToBase(ctx: ScriptContext, spec: CompareToBaseSpec = {}): CompareToBaseReviewResult {
+    if (!spec || typeof spec !== "object") throw new ScriptBuildError("branches.compareToBase takes { options?: [{ id, title?, requirements?, openAssumptions?, reviewRoles? }] }.");
+    assertKnownOptions(spec, COMPARE_TO_BASE_OPTIONS, "branches.compareToBase");
     const slice = workingSlice(ctx, "branches.compareToBase");
     const declared = slice?.reads.compareToBase;
     if (!declared) throw new ScriptBuildError("branches.compareToBase: declare reads.compareToBase with the base pin, the options, the element ids and any interface groups.");

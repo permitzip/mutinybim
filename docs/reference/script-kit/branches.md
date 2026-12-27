@@ -127,7 +127,7 @@ orderedVariants(ctx: ScriptContext): SliceVariantReview
 
 Topics: ordered variants, tender, saved copies, prefix, branches
 
-Search phrases: check saved variant order, verify tender deductions, ordered design options, option sequence
+Search phrases: saved option order, check saved variant order, verify tender deductions, ordered design options, option sequence
 
 <details><summary>Example script</summary>
 
