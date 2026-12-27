@@ -22,10 +22,10 @@ const cache = new WeakMap<ModelState["elements"], Footprints>();
 
 function insideOutline(outline: readonly Vec2[], at: Vec2): boolean {
   let inside = false;
-  for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) {
-    const p = outline[i]!;
-    const q = outline[j]!;
-    if (p.y > at.y !== q.y > at.y && at.x < ((q.x - p.x) * (at.y - p.y)) / (q.y - p.y) + p.x) inside = !inside;
+  let q = outline[outline.length - 1];
+  for (const p of outline) {
+    if (q && p.y > at.y !== q.y > at.y && at.x < ((q.x - p.x) * (at.y - p.y)) / (q.y - p.y) + p.x) inside = !inside;
+    q = p;
   }
   return inside;
 }

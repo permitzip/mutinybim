@@ -54,6 +54,7 @@ import { kernelToScene, MM, sceneToKernel, sceneToPoint, type Mat4Rows, type Vec
 import { placeReference } from "./reference-placement";
 import { robustCore } from "./framing";
 import { liveView, solidsTopMm } from "./live-view";
+import { castsShadow } from "./group-style";
 import { SolidGrid } from "./solid-grid";
 import { DEFAULT_ELEVATIONS, elementSolids, modelSolids, partBodySolids, partCarriedSolids, partFeatureSolids, partPlace, partTypeMeshes, partTypeSkins, partTypeSkinSteps, routeJoinSolids, type ElevationRules, type RenderGroup, type Solid } from "./native-geometry";
 import { DrawMeshes } from "./draw-meshes";
@@ -321,9 +322,6 @@ function planTextTexture(text: string, color: string): { texture: THREE.CanvasTe
   texture.colorSpace = THREE.SRGBColorSpace;
   return { texture, aspect: canvas.width / canvas.height };
 }
-
-/** Glass and the planes devices sit on let the sun through, drawn alone or many at a time. */
-const castsShadow = (group: RenderGroup | undefined): boolean => group !== "glazing" && group !== "mounting_plane";
 
 interface NativeEntry {
   readonly object: THREE.Object3D;

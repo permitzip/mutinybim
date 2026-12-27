@@ -3,6 +3,7 @@ import { statedBeamDimensions } from "../elements/read";
 import { rectangularBeamPrism, rolledBeamMesh } from "../elements/beam-prism";
 import { perp, sub, tiltedZ, unit, type Tilt } from "../geometry";
 import { kindRowOf } from "../kinds/rows";
+import { sampleSweptDiskCenterline, tessellateSweptDisk } from "../math/swept-disk";
 import type { KindSolidContext, KindSolidShape } from "../registry/kind-row-faces";
 import type { PhaseStanding } from "../organization/standing";
 import { activeClassRegistry } from "../registry";
@@ -447,6 +448,31 @@ export function solidOfShape(owner: string, shape: KindSolidShape): ElementSolid
     for (let i = 0; i < idxLen; i++) indices[i] = shape.indices[i] ?? 0;
     return { owner, surface, category: shape.category, role: shape.role, pieces: [], mesh: { positions, indices, edges: meshEdges(positions, indices) } };
   }
+  if (shape.form === "swept_disk") {
+    const built = tessellateSweptDisk(shape.paths, { radialSegments: shape.radialSegments ?? 8 });
+    if (built.positionsMm.length < 9 || built.indices.length < 3) return null;
+    const centerline: Array<[RunPoint, RunPoint]> = [];
+    let maxDia = 0;
+    for (const p of shape.paths) {
+      if (p.radiusMm * 2 > maxDia) maxDia = p.radiusMm * 2;
+      const pts = sampleSweptDiskCenterline(p, 3);
+      let previous: RunPoint | undefined;
+      for (const point of pts) {
+        if (previous) centerline.push([previous, point]);
+        previous = point;
+      }
+    }
+    return {
+      owner,
+      surface,
+      category: shape.category,
+      role: shape.role,
+      pieces: [],
+      mesh: { positions: built.positionsMm, indices: built.indices, edges: meshEdges(built.positionsMm, built.indices) },
+      // A nonempty tessellation guarantees at least one valid segment.
+      centerline, sizeMm: maxDia,
+    };
+  }
   const along = sub3(shape.b, shape.a);
   if (len3(along) < 1e-6) return null;
   return { owner, surface, category: shape.category, role: shape.role, pieces: [loft(sizeRing(shape.a, along, shape.size), sizeRing(shape.b, along, shape.size), true, true)], centerline: [[shape.a, shape.b]], sizeMm: shape.sizeMm };
@@ -483,7 +509,7 @@ function solidOfParts(owner: string, parts: readonly ClassSolidPart[]): ElementS
   const finishOf = (part: ClassSolidPart) => `${part.look === "glazing" ? "glazing" : "solid"}:${part.materialId ?? ""}`;
   const several = parts.some((part) => finishOf(part) !== finishOf(first));
   const pieces: Piece[] = [];
-  let mesh: WorldMesh | undefined;
+  const meshes: Array<{ surface: SurfacePiece; positions: Float64Array; indices: Uint32Array }> = [];
   for (const part of parts) {
     const s = solidOfShape(owner, part.shape);
     if (!s) continue;
@@ -491,10 +517,11 @@ function solidOfParts(owner: string, parts: readonly ClassSolidPart[]): ElementS
     const material = shapeMaterial(part.shape) ?? part.materialId;
     const surface: SurfacePiece = { group: surfaceGroupOfClassPart(part), ...(material ? { materialId: material } : {}) };
     for (const p of s.pieces) pieces.push({ ...p, surface, ...(several ? { finish } : {}) });
-    if (s.mesh && !mesh) mesh = { ...s.mesh, surfaces: { list: [surface] } };
+    if (s.mesh) meshes.push({ surface, positions: s.mesh.positions, indices: s.mesh.indices });
   }
-  if (pieces.length === 0 && !mesh) return null;
-  return { owner, category: first.shape.category, role: first.shape.role, pieces, ...(mesh ? { mesh } : {}) };
+  if (pieces.length === 0 && meshes.length === 0) return null;
+  const joined = meshes.length > 0 ? joinedInFinishes(meshes) : null;
+  return { owner, category: first.shape.category, role: first.shape.role, pieces, ...(joined ? { mesh: { ...joined, edges: meshEdges(joined.positions, joined.indices) } } : {}) };
 }
 
 // ── Floors and ceilings in 3D views ─────────────────────────────────────────
@@ -642,7 +669,11 @@ export function planPointsOf(el: BimElement): Vec2[] {
   if (el.kind === "run_fitting") return [el.position, ...el.ports.map((p) => p.position)];
   if ("position" in el) return [el.position];
   if ("outline" in el) return [...el.outline];
-  return [];
+  const row = kindRowOf(el.kind);
+  const pts = row?.shape?.points?.(el);
+  if (pts && pts.length > 0) return [...pts];
+  const anchor = row?.anchor?.(el);
+  return anchor ? [anchor] : [];
 }
 
 /** Eight corners of a mesh's axis-aligned world box for 2D and 3D views. */

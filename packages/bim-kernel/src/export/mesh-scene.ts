@@ -29,6 +29,7 @@ import { ceilingBody, slabBody, slabEdgeBodies, type EdgeThickeningBody } from "
 import { wallBodyProfile } from "../placement/surface-bind";
 import { columnVerticalSpan } from "../placement/top-tie";
 import { activeClassRegistry } from "../registry";
+import { tessellateSweptDisk } from "../math/swept-disk";
 import type { KindSolidShape } from "../registry/kind-row-faces";
 import { faceOpeningMesh } from "../routing/fittings/face-openings";
 import { fittingBody, ringPoint, segmentRings, straightPiece, widthAxisFor, type Ring } from "../routing/fittings/geometry";
@@ -230,18 +231,19 @@ class MeshBuilder {
   readonly idx: number[] = [];
 
   /** Keep triangles together by finish, even for non-adjacent features. */
-  private readonly surfaces?: Map<string, { readonly ref: PieceRef; readonly builder: MeshBuilder }>;
+  private surfaces?: Map<string, { readonly ref: PieceRef; readonly builder: MeshBuilder }>;
 
-  constructor(readonly splitMaterials = false) {
-    if (splitMaterials) this.surfaces = new Map();
-  }
+  constructor(readonly splitMaterials = false) {}
 
   /** What the body says it is, for triangles kept together. */
   group: SurfaceGroup | undefined;
 
+  /** An envelope is always apart, so what is embedded in it still shows. */
   surface(ref: PieceRef): MeshBuilder {
-    this.group ??= ref.group;
-    if ((!ref.materialId && !ref.group) || !this.surfaces) return this;
+    const envelope = ref.group === "translucent";
+    if (!envelope) this.group ??= ref.group;
+    if ((!ref.materialId && !ref.group) || !(envelope || this.splitMaterials)) return this;
+    this.surfaces ??= new Map();
     const key = `${ref.group ?? ""}|${ref.materialId ?? ""}`;
     let surface = this.surfaces.get(key);
     if (!surface) {
@@ -324,7 +326,7 @@ class MeshBuilder {
     // or a material that doesn't resolve) share one group: one primitive per material.
     const byMaterial = new Map<number, MeshBuilder[]>();
     let positionCount = 0, totalIndices = 0;
-    for (const { ref, builder: part } of [{ ref: {}, builder: this }, ...this.surfaces.values()]) {
+    for (const { ref, builder: part } of [{ ref: this.splitMaterials ? {} : { group: this.group }, builder: this }, ...this.surfaces.values()]) {
       if (!part.idx.length) continue;
       const key = material(ref);
       const group = byMaterial.get(key);
@@ -678,6 +680,14 @@ function appendKindSolidShape(builder: MeshBuilder, shape: KindSolidShape, radia
     appendTriMeshWithCreaseNormals(builder, pos, idx, creaseAngleDeg);
     return;
   }
+  if (shape.form === "swept_disk") {
+    const segs = shape.radialSegments ?? Math.max(8, Math.min(radialSegments, 16));
+    const built = tessellateSweptDisk(shape.paths, { radialSegments: segs });
+    if (built.positionsMm.length >= 9 && built.indices.length >= 3) {
+      appendTriMeshWithCreaseNormals(builder, built.positionsMm, built.indices, creaseAngleDeg);
+    }
+    return;
+  }
   const along = sub3(shape.b, shape.a);
   if (len3(along) < 1e-6) return;
   appendLoft(builder, sizeRing(shape.a, along, shape.size), sizeRing(shape.b, along, shape.size), radialSegments, true, true);
@@ -798,6 +808,7 @@ const GROUP_NAME: Readonly<Record<SurfaceGroup, string>> = {
   mounting_plane: "Mounting plane default",
   filler: "Frame default",
   closure: "Door leaf default",
+  translucent: "See-through envelope",
   glazing: "Glass",
 };
 
@@ -807,7 +818,9 @@ function exportMaterialOf(model: ModelState, el: BimElement, surface: Surface): 
   const look = surfaceLook(surface, mat);
   const system = surface.tint !== undefined && "systemId" in el && typeof el.systemId === "string" ? model.elements[el.systemId] : undefined;
   const hexColor = mat && surface.tint === undefined ? mat.color : `#${look.color.toString(16).padStart(6, "0")}`;
-  const base = mat ? `mat:${mat.id}` : `default:${surface.group}`;
+  // Glass or an envelope makes a material see-through that isn't elsewhere, so it is listed apart.
+  const apart = surface.group === "translucent" || look.opacity !== mat?.opacity;
+  const base = mat ? `${apart ? `${surface.group}:` : ""}mat:${mat.id}` : `default:${surface.group}`;
   const alpha = clamp01(look.opacity ?? 1, 1);
   return {
     id: surface.tint === undefined ? base : `system:${hexColor}:${base}`,
@@ -816,7 +829,7 @@ function exportMaterialOf(model: ModelState, el: BimElement, surface: Surface): 
     baseColorFactor: [...hexToLinearRgb(hexColor), alpha],
     metallicFactor: clamp01(look.metalness, 0),
     roughnessFactor: clamp01(look.roughness, 0.8),
-    doubleSided: false,
+    doubleSided: surface.group === "translucent",
     alphaMode: alpha < 0.99 ? "BLEND" : "OPAQUE",
     ...(mat ? emissionOf(mat) : {}),
   };

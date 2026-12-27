@@ -46,7 +46,9 @@ export type SurfaceGroup =
   /** What moves to close an opening: a leaf that swings, slides or folds, a section or curtain that lifts. */
   | "closure"
   /** A class body's `glazing` parts: see-through. */
-  | "glazing";
+  | "glazing"
+  /** A class body's `translucent` parts: a see-through envelope over what is embedded in it. */
+  | "translucent";
 
 export interface SurfaceLook {
   /** 0xRRGGBB. */
@@ -76,6 +78,7 @@ export const SURFACE_GROUP_LOOK: Readonly<Record<SurfaceGroup, SurfaceLook>> = {
   mounting_plane: { color: 0x8fb3d9, roughness: 0.9, metalness: 0, opacity: 0.25 },
   filler: { color: 0x3c3a37, roughness: 0.42, metalness: 0.32 },
   closure: { color: 0xb7b1a6, roughness: 0.5, metalness: 0 },
+  translucent: { color: 0xb8c0c8, roughness: 0.78, metalness: 0.05, opacity: 0.28 },
   glazing: { color: 0x7ba9c4, roughness: 0.06, metalness: 0.28, opacity: 0.36 },
 };
 
@@ -141,7 +144,7 @@ export function shapeMaterial(shape: KindSolidShape): string | undefined {
 
 /** The group of one part of a class body. */
 export function surfaceGroupOfClassPart(part: ClassSolidPart): SurfaceGroup {
-  if (part.look === "glazing" || part.look === "closure") return part.look;
+  if (part.look === "glazing" || part.look === "closure" || part.look === "translucent") return part.look;
   // A part of a wall with its own finish is a frame in it (a storefront's bars), not the wall's face.
   if (part.shape.role === "architecture") return part.shape.category === "walls" && !part.materialId ? "wall" : "filler";
   return part.shape.role === "equipment" ? "equipment" : "pipe";
@@ -235,8 +238,8 @@ export function elementSurfaces(model: Pick<ModelState, "elements">, el: BimElem
       const wrap = piece.materialId ?? runInsulationMaterial(run);
       return wrap ? { group, materialId: wrap } : { group };
     }
-    // Glass stays glass whatever its frame is finished in.
-    if (group === "glazing" || group === "insulation") return piece.materialId ? { group, materialId: piece.materialId } : { group };
+    // Glass stays glass whatever its frame is finished in, and an envelope still shows what is in it.
+    if (group === "glazing" || group === "translucent" || group === "insulation") return piece.materialId ? { group, materialId: piece.materialId } : { group };
     if (covers) return { group, materialId: own.id };
     const brought = brings(piece.materialId);
     if (brought) return { group, materialId: brought.id, finish: brought };

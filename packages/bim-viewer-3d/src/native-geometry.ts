@@ -100,6 +100,7 @@ import {
   usualRunMaterial,
   wallExteriorSide,
   type SurfaceGroup,
+  tessellateSweptDisk,
   type ClassSolidPart,
   type KindSolidShape,
   type Level,
@@ -1038,7 +1039,7 @@ function rawElementSolids(el: BimElement, rules: ElevationRules = DEFAULT_ELEVAT
       if (ownSolid) return [{ ...ownSolid, planFootprint: { halfLength: (planLen / 2) * MM, halfWidth: (width / 2) * MM, yaw } }];
       const rolled = rolledBeamMesh(el, { elements: model?.elements ?? {}, floorMm: floor });
       if (rolled) {
-        const solid = kindMeshSolid(el, { form: "mesh", ...rolled, category: "structure", role: "architecture" }, "structure");
+        const solid = kindMeshSolid(el, rolled, "structure");
         if (!solid) return [];
         // Pick around the mesh centre. A sloping axis can move the corners
         // beyond the nominal ends as well as beyond the original width.
@@ -1259,7 +1260,7 @@ function isAxisRectangle(outline: readonly Vec2[]): boolean {
   return xs.size === 2 && ys.size === 2;
 }
 
-/** A class body as solids: its prisms merged into one mesh per look, role and finish (a frame, its leaf, its glass), runs with their section along their own direction, meshes directly. */
+/** A class body as solids: its prisms merged into one mesh per look, role and finish (a frame, its leaf, its glass), runs with their section along their own direction, meshes and swept disks directly. */
 export function classBodySolids(el: BimElement, parts: readonly ClassSolidPart[]): Solid[] {
   const merged = new Map<string, { readonly group: RenderGroup; readonly materialId?: string; readonly blocks: PrismBlock[] }>();
   const out: Solid[] = [];
@@ -1267,7 +1268,7 @@ export function classBodySolids(el: BimElement, parts: readonly ClassSolidPart[]
     const group = surfaceGroupOfClassPart(part);
     const finish = part.materialId ? { materialId: part.materialId } : {};
     const shape = part.shape;
-    if (shape.form === "run" || shape.form === "mesh") {
+    if (shape.form === "run" || shape.form === "mesh" || shape.form === "swept_disk") {
       out.push(...kindShapeSolids(el, shape, group).map((s) => (s.materialId ? s : { ...s, ...finish })));
       continue;
     }
@@ -1289,7 +1290,12 @@ export function classBodySolids(el: BimElement, parts: readonly ClassSolidPart[]
 /** A `KindSolidShape` of form `"mesh"` (world mm) as one mesh solid in scene metres around its centre. */
 function kindMeshSolid(
   el: BimElement,
-  shape: Extract<KindSolidShape, { readonly form: "mesh" }>,
+  shape: {
+    readonly positionsMm: ArrayLike<number>;
+    readonly indices: ArrayLike<number>;
+    readonly uvs?: readonly number[];
+    readonly materialId?: string;
+  },
   group: RenderGroup,
 ): Solid | null {
   const vertexCount = Math.floor(shape.positionsMm.length / 3);
@@ -1371,6 +1377,11 @@ function kindShapeSolids(el: BimElement, shape: KindSolidShape, group: RenderGro
   if (shape.form === "run") return runShapeSolids(el, shape, group);
   if (shape.form === "mesh") {
     const solid = kindMeshSolid(el, shape, group);
+    return solid ? [solid] : [];
+  }
+  if (shape.form === "swept_disk") {
+    const built = tessellateSweptDisk(shape.paths, { radialSegments: shape.radialSegments ?? 8 });
+    const solid = kindMeshSolid(el, built, group);
     return solid ? [solid] : [];
   }
   // A body divided round its openings (a roof) is its whole plates again, so no edge draws where two blocks meet.
@@ -1642,6 +1653,8 @@ interface ModelSolidsSnapshot {
 
 let lastModelSolids: ModelSolidsSnapshot | null = null;
 
+// A room or space can change which side of a wall faces outside. Like slab
+// edits, those edits invalidate the footprint index and dependent walls.
 const LOCAL_ONLY_KINDS = new Set<string>([
   "duct_segment",
   "elbow",
@@ -1659,8 +1672,6 @@ const LOCAL_ONLY_KINDS = new Set<string>([
   "dimension",
   "viewport",
   "drawing_item",
-  "room",
-  "space",
   "zone",
   "grid",
   "view",
@@ -1819,7 +1830,8 @@ function modelSolidsInScope(model: ModelState, rules: ElevationRules, levels: Re
       }
       for (const id of repainted) dirtyIds.add(id);
 
-      const nextById = new Map(snap.byId);
+      // A new elements container with identical records needs no Map copy.
+      const nextById = dirtyIds.size || removedIds.length ? new Map(snap.byId) : snap.byId;
       for (const id of removedIds) nextById.delete(id);
       for (const id of dirtyIds) {
         const el = elements[id];
