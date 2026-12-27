@@ -18,6 +18,7 @@ import {
   sinceLandings,
   suggestedScopeFor,
   planLanding,
+  recordsNotDeleted,
   threeWayMerge,
   threeWayMergeSettings,
   timedWork,
@@ -313,6 +314,7 @@ function mergeOf(sides: MergeSides, snapshot: ApprovalSnapshot, held: {
     targetSettings: mainSettings,
     addonsInSettings: settingsMerged.nextSettings ? addonsPinnedBy(mainSettings, settingsMerged.nextSettings) : [],
   }));
+  const notDeleted = recordsNotDeleted({ base: since.base, target: read(atMain), source: read(atBranch), changedOnSource: onBranch });
   return {
     preview: {
       branchId: sides.branch.branchId,
@@ -323,6 +325,7 @@ function mergeOf(sides: MergeSides, snapshot: ApprovalSnapshot, held: {
       parts: previewParts,
       ...(removedOpeningHosts.size ? { removedOpeningHostIds: [...removedOpeningHosts].sort() } : {}),
       conflicts: allConflicts,
+      ...(notDeleted.length > 0 ? { notDeleted } : {}),
       alreadyOnMain: merged.alreadyOnMain.length + settingsMerged.alreadyOnMainKeys.length,
       ...(settingsMerged.changedKeys.length > 0
         ? {

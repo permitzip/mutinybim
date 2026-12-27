@@ -3,6 +3,20 @@
 import { parseAnnualEnergyResults } from "../src/epjson/annual-and-scenarios";
 
 describe("annual facility meters with more than one reporting frequency", () => {
+  it("keeps monthly gas when the electricity reading is blank", () => {
+    const months = "January February March April May June July August September October November December".split(" ");
+    const meterCsv = [
+      "Date/Time,NaturalGas:Facility [kWh](Monthly),Electricity:Facility [kWh](Monthly)",
+      ...months.map((month) => month === "February" ? "February,50," : month + ",50,100"),
+    ].join("\n");
+    const report = parseAnnualEnergyResults({ meterCsv }, 100);
+    expect(report.monthlyKwh[1]).toBe(50);
+    expect(report.endUses).toMatchObject({ fuelTotalKwh: 600, electricityTotalKwh: 1100 });
+    expect(report.totalSiteKwh).toBe(1700);
+    expect(report.incompleteYear).toBe(true);
+    expect(report.warnings.join(" ")).toContain("Electricity:Facility");
+  });
+
   it("reads monthly electricity and gas independently of column order and units", () => {
     const headers = [
       "Electricity:Facility [J](Hourly)",
@@ -42,6 +56,13 @@ describe("annual facility meters with more than one reporting frequency", () => 
     expect(filled.totalSiteKwh).toBe(1200);
     expect(filled.endUses.electricityTotalKwh).toBe(1200);
     expect(filled.incompleteYear).toBeUndefined();
+
+    const blank = meterCsv.replace("-100", "");
+    const replaced = parseAnnualEnergyResults({ meterCsv: blank, tabularCsv }, 100);
+    expect(replaced.incompleteYear).toBeUndefined();
+    expect(replaced.totalSiteKwh).toBe(1200);
+    expect(replaced.endUses.electricityTotalKwh).toBe(1200);
+    expect(parseAnnualEnergyResults({ meterCsv: blank }, 100).incompleteYear).toBe(true);
 
     const zero = parseAnnualEnergyResults({ meterCsv: meterCsv.replace("-100", "0"), tabularCsv }, 100);
     expect(zero.monthlyKwh[1]).toBe(0);
@@ -322,6 +343,9 @@ describe("annual facility meters with more than one reporting frequency", () => 
       expect(restored.totalSiteKwh).toBe(1800);
       expect(restored.incompleteYear).toBeUndefined();
     }
+    // A missing steam cell leaves all twelve electricity readings intact.
+    expect(report("").endUses.electricityTotalKwh).toBe(1200);
+    expect(report("").warnings.join(" ")).toContain("DistrictHeatingSteam");
     expect(report("0").totalSiteKwh).toBe(1750);
     expect(report("0").incompleteYear).toBeUndefined();
   });
