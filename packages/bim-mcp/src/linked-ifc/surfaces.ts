@@ -153,6 +153,7 @@ export function hostedSurfaces(list: (model: string) => Promise<readonly IfcRefe
           modelId: ref.id, linkId: ref.id, versionId: version.id, label: ref.label.slice(0, 400), elements,
           discipline: discipline === "architecture" || discipline === "structure" || discipline === "mep" ? discipline : "other",
           revision,
+          ...(index.skipped ? { partlyRead: true as const } : {}),
         });
       }
       const guard = expected ? { verify } : {};

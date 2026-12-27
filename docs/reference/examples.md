@@ -5228,7 +5228,9 @@ Run it: `npm run example -- plumbing-venting-check`, or paste it to an assistant
 // (IPC Table 909.1): set `floorDrainArm` past 8 ft and `trap-arm-length` reports it.
 //
 // The lavatory's vent ends open above a small roof. Set `ventTop` below 10 ft and `vent-roof-review`
-// reports a vent pipe that ends open below the roof modeled over it.
+// reports a vent pipe that ends open below the roof modeled over it. A linked model's roof counts too:
+// the check takes the highest roof over the vent. Where only the linked roof's bounds were read, it asks
+// for a look by hand, and it says when linked models were not fully read.
 //
 // `checks.rules` lists the rule ids; `onlyRules` runs those rules and no others, so the check
 // costs what the venting rules cost, on a model of any size.
@@ -36665,9 +36667,10 @@ export default defineScript({
 
     // Open one view per person on the same branch, then Walk. You see each other.
     // This one starts from behind you, so guests see who they are first. Press 2 for your own eyes.
+    // `wear` sets the crew: whoever chose no avatar is one of these, people the host offers by name.
     const partnerWalk = rendering.walkthroughPreset(ctx, {
       id: "guest-start", roomId: deck, name: "Walkthrough - Deck partner", startOffset: [units.m(-4), units.m(0)], lookDirectionDeg: 0,
-      walkProfile: { startBehind: true },
+      walkProfile: { startBehind: true, wear: ["people.construction-woman", "people.construction-man"] },
       course: {
         radius: units.m(0.8),
         guide: { name: "Deck guide", speedMps: 1.4 },
