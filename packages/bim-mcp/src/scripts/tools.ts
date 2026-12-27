@@ -3265,12 +3265,12 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         : canReplayLanding(helpers, extra, validateBranchModelArgs({ ...args, model_id: modelId }), access),
     });
   }
-  /** What an earlier try of the apply now running saved, read from the model's own history. */
+  /** What an earlier try of the apply now running saved, read from the model's own history. No records are sent for it, so it is cheap on a large model. */
   async function savedByEarlierTry(args: { project_id: string; model_id: string; branch?: string; base_revision: number }, extra: unknown): Promise<ToolResult | null> {
     const saveKey = applySaveKey();
     if (saveKey === undefined) return null;
     try {
-      return await helpers.withModel(extra, validateBranchModelArgs(args), async (session) => {
+      return await helpers.withModel(extra, withoutElements(validateBranchModelArgs(args)), async (session) => {
         const earlier = await savedEarlier(session, saveKey, args.base_revision);
         return earlier && withLandedOn(earlier, { head: session.model(), branchRef: session.branch?.() ?? null });
       });
