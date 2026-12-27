@@ -13,11 +13,11 @@ const METER = distributionType("CT cabinet and meter", "400A 208Y/120V", 208, "3
 const PANEL = distributionType("Panelboard", "400A 208Y/120V 84 circuit", 208, "3", 84, 400, "400A MCB");
 
 /** One meter, one 400 A panel and `loads` hardwired 2-pole loads at 40 A, all on Level 1. */
-function service(loads: number): Building {
+function service(loads: number, feederType = "F400"): Building {
   const b = new Building();
   b.ok({ type: "place_part", partId: "ct", typeId: "t-ct", partType: METER, levelId: "lvl-1", position: { x: 0, y: 0 }, values: { panel_name: "CT-1" } });
   b.ok({ type: "place_part", partId: "p1", typeId: "t-p1", partType: PANEL, levelId: "lvl-1", position: { x: 2000, y: 0 }, values: { panel_name: "P1" } });
-  b.ok({ type: "create_service_link", linkId: "f-p1", sourceId: "ct", members: [{ elementId: "p1" }], electrical: { ratingA: 400, feederType: "F400" } });
+  b.ok({ type: "create_service_link", linkId: "f-p1", sourceId: "ct", members: [{ elementId: "p1" }], electrical: { ratingA: 400, feederType } });
   addLoads(b, "p1", loads);
   return b;
 }
@@ -86,6 +86,19 @@ describe("the electrical riser's page", () => {
     expect(struck(ev)).toEqual([]);
     expect(collisions(ev)).toEqual([]);
     expect(width(ev)).toBeLessThanOrEqual(330);
+  });
+
+  it("keeps all requested ratings, calculated link loads and a long type mark at the narrowest fit", () => {
+    const mark = "UPPER-LEVEL-NORMAL-DISTRIBUTION-F400";
+    const b = service(2, mark);
+    const ev = riser(b, { maxWidthMm: 80, labels: { bus: ["{name}", "FIRST", "SECOND", "THIRD", "FOURTH"] }, showLinkLoads: true });
+    const words = printed(ev).map((line) => line.text);
+    expect(words).toContain("FOURTH");
+    expect(words.join("")).toContain(mark);
+    expect(words.join(" ")).toMatch(/12 kVA/);
+    expect(width(ev)).toBeLessThanOrEqual(80);
+    expect(struck(ev)).toEqual([]);
+    expect(collisions(ev)).toEqual([]);
   });
 
   it("is no wider than maxWidthMm however many loads it draws", () => {

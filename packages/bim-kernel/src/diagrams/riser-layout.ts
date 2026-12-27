@@ -89,7 +89,7 @@ interface Placed {
   /** Its ratings, over the box. */
   readonly more: { readonly lines: readonly OneLineTextLine[]; readonly x: number; readonly width: number; readonly height: number } | null;
   /** Its feed's label, beside the line where it meets the box. */
-  readonly label: { readonly lines: readonly OneLineTextLine[]; readonly width: number; readonly textH: number; readonly height: number } | null;
+  readonly label: { readonly lines: readonly OneLineTextLine[]; readonly width: number; readonly textH: number; readonly height: number; readonly markWidth: number; readonly wrappedMark: readonly OneLineTextLine[] | null } | null;
   /** Its feed comes down onto the top of its box (its source is on a level above). */
   readonly fromAbove: boolean;
   /** Where the line to what it feeds leaves its box. */
@@ -132,9 +132,15 @@ export function layoutRiser(roots: readonly DiagramNode[], levels: readonly Rise
     const name = measureOneLineText(n.lines.length > 0 ? n.lines.slice(0, 1) : [{ text: n.name.toUpperCase(), bold: true }], box - 2);
     const moreX = fromAbove ? x + RISE_X + GAP : x;
     const moreW = x + column - 4 - moreX;
-    const more = measureOneLineText(n.lines.slice(1, 4), moreW);
+    const more = measureOneLineText(n.lines.slice(1), moreW);
     const labelW = (feeds && !fromAbove ? dropX - GAP : x + column - 2) - (x + RISE_X + GAP);
-    const label = parent ? measureOneLineText([n.feed?.deviceLabel, n.feed?.label].flatMap((t) => (t ? [{ text: t.toUpperCase() }] : [])), labelW) : [];
+    const details: OneLineTextLine[] = [n.feed?.deviceLabel, n.feed?.label].flatMap((t) => (t ? [{ text: t.toUpperCase() }] : []));
+    if (n.feed?.load) details.push({ text: n.feed.load });
+    const label = parent ? measureOneLineText(details, labelW) : [];
+    // A wide identifier cannot fit in a single-line oval. Keep the mark's own
+    // drag key, wrap it at full size and reserve the extra rows above the line.
+    const wrappedMark = n.feed?.typeMark && markW > labelW ? measureOneLineText([{ text: n.feed.typeMark.toUpperCase(), bold: true }], labelW) : null;
+    const markH = wrappedMark ? oneLineTextHeight(wrappedMark, labelW) : FEED_MARK_H;
     const textH = oneLineTextHeight(label, labelW);
     const p: Placed = {
       node: n,
@@ -146,7 +152,7 @@ export function layoutRiser(roots: readonly DiagramNode[], levels: readonly Rise
       boxH: Math.max(BOX_H, NAME_TOP + oneLineTextHeight(name, box - 2) + (opts.underNameMm?.(n.id, box - 2) ?? 0) + GAP),
       name,
       more: more.length > 0 ? { lines: more, x: moreX, width: moreW, height: oneLineTextHeight(more, moreW) } : null,
-      label: parent && (label.length > 0 || markW > 0) ? { lines: label, width: labelW, textH, height: textH + (markW > 0 ? FEED_MARK_H + GAP : 0) } : null,
+      label: parent && (label.length > 0 || markW > 0) ? { lines: label, width: labelW, textH, markWidth: markW, wrappedMark, height: textH + (markW > 0 ? markH + GAP : 0) } : null,
       fromAbove,
       dropX,
     };
@@ -237,8 +243,10 @@ export function layoutRiser(roots: readonly DiagramNode[], levels: readonly Rise
     // Beside the end of the line, between the box and every line along the level (over the ratings when it comes from above).
     const labelTop = p.fromAbove ? max.y + (p.more ? p.more.height + 1 : 0) + 1 + p.label.height : min.y - GAP;
     if (p.label.lines.length > 0) items.push({ shape: "text", at: round({ x: cx + GAP, y: labelTop }), widthMm: p.label.width, lines: p.label.lines, nodeId: feedId, role: "device" });
-    if (n.feed?.typeMark) {
-      const w = feedMarkWidth(n.feed.typeMark);
+    if (p.label.wrappedMark) {
+      items.push({ shape: "text", at: round({ x: cx + GAP, y: labelTop - p.label.textH }), widthMm: p.label.width, lines: p.label.wrappedMark, nodeId: feedId, role: "mark" });
+    } else if (n.feed?.typeMark) {
+      const w = p.label.markWidth;
       items.push({ shape: "oval", center: round({ x: cx + GAP + w / 2, y: labelTop - p.label.textH - FEED_MARK_H / 2 }), text: n.feed.typeMark.toUpperCase(), widthMm: w, heightMm: FEED_MARK_H, nodeId: feedId });
     }
   };
