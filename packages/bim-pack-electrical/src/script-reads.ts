@@ -25,6 +25,7 @@ import { planCircuitTemplate } from "./connections/templates";
 import { reviewSelectedLuminaireSources } from "./photometrics/parameters";
 import { exportRadianceScene } from "./photometrics/radiance-export";
 import { ELECTRICAL_TOOL_ARGS, type ElectricalPackRead } from "./agent-tools";
+import { loadScenarioScopeProblem, loadScenarios, loadScenariosSchema, scenarioPanelId } from "./load-scenarios";
 import { CONDUIT_MAX_BENDS_DEG, CONDUIT_PRODUCTS, CONDUIT_TRADE_SIZES, conduitInternalAreas, conduitOutsideDiameterMm, racewayBendCodeCitation, racewayMinBendRadiusMm } from "./conduit/products";
 
 /**
@@ -216,7 +217,7 @@ function resolveRules(model: Pick<ModelState, "elements">, nec: (typeof NEC_EDIT
   return { rules: CONNECTED_LOAD_ONLY, edition: null, source: "connected_only", note: null };
 }
 
-const LOADS_INPUT = z.object({ panel: z.string().min(1).max(200), nec_edition: edition, occupancy, method, profile, facts });
+const LOADS_INPUT = z.object({ panel: z.string().min(1).max(200), nec_edition: edition, occupancy, method, profile, facts, scenarios: loadScenariosSchema.optional() });
 const CHECK_INPUT = z.object({ panel: z.string().min(1).max(200).optional().describe("Check only this panel (mark, panel name or id) and everything it feeds; absent: the whole model."), nec_edition: edition, occupancy, method, profile, facts });
 const CATALOG_INPUT = z.object({ kind: z.enum(["all", "connection_types", "feeder_types", "templates", "demand_profiles", "load_classes"]).optional() });
 const REBALANCE_INPUT = z.object({ panel: z.string().min(1).max(200), keep_circuits: z.array(z.string().min(1)).max(200).optional(), max_moves: z.number().int().min(1).max(84).optional() });
@@ -344,11 +345,29 @@ function inventoryRead(model: ModelState, input: unknown) {
   return { nodeId: report.nodeId, recordedVa: report.connectedVa, complete, links };
 }
 
-function loadsRead(model: ModelState, input: unknown) {
+function loadsRead(model: ModelState, input: unknown, scope?: PackReadScope) {
   const parsed = LOADS_INPUT.safeParse(input);
   if (!parsed.success) return issuesIn(parsed.error);
-  const panelId = findPanelId(model.elements, parsed.data.panel);
+  const asked = parsed.data.scenarios;
+  if (asked) {
+    const problem = loadScenarioScopeProblem(scope);
+    if (problem) return { refused: problem };
+  }
+  // Scenarios name a panel exactly: an ambiguous name is refused, not the first match.
+  const target = asked ? scenarioPanelId(model, parsed.data.panel) : null;
+  if (target && "refused" in target) return target;
+  const panelId = target ? target.id : findPanelId(model.elements, parsed.data.panel);
   if (!panelId) return noPanel(model.elements, parsed.data.panel);
+  const scenarios = asked ? loadScenarios(model, panelId, asked) : null;
+  if (scenarios && "refused" in scenarios) return scenarios;
+  const answer = panelLoads(model, panelId, parsed);
+  // A report that refuses as a whole (incomplete loads) still carries the rows, each resolved or not on its own.
+  if (!scenarios || !("nodeId" in answer)) return answer;
+  return { ...answer, scenarios: { ...scenarios, reviewedModel: { id: model.modelId, revision: model.revision } } };
+}
+
+/** The panel's load report under the asked rules, with any notes and refusal it carries. */
+function panelLoads(model: ModelState, panelId: string, parsed: { readonly data: z.infer<typeof LOADS_INPUT> }) {
   const r = resolveModelElectricalRules(model, parsed.data.nec_edition, demandChoice(parsed.data));
   if ("refused" in r) return r;
   const { report, refused, override: own } = electricalNodeDisplayReport(model, panelId, new ElectricalLoadEngine(r.rules), followNodes(parsed.data));
@@ -674,7 +693,7 @@ export const ELECTRICAL_SCRIPT_READS: readonly ElectricalPackRead[] = [
   { id: "electrical.disconnect_starter", label: "Local disconnect type for the supply voltage and switch rating", run: disconnectStarterRead },
   { id: "electrical.conduit_products", label: "Conduit types, trade sizes, outside diameters, internal areas and bend radii", run: conduitProductsRead },
   { id: "electrical.load_inventory", label: "Recorded panel VA and missing circuit data, without sizing", run: inventoryRead },
-  { id: "electrical.loads", label: "A panel's connected and demand loads, per phase", run: loadsRead },
+  { id: "electrical.loads", label: "A panel's connected and demand loads, per phase, and declared simultaneous-load scenarios", run: loadsRead },
   { id: "electrical.check", label: "The electrical design check", run: checkRead },
   { id: "electrical.catalog", label: "Connection types, feeder types and room templates", run: catalogRead },
   { id: "electrical.rebalance_plan", label: "Phase moves that balance a panel", run: rebalanceRead },

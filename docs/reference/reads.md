@@ -38,7 +38,7 @@ What the add-ons let a script read with `ctx.read("<id>", input)`. A read never 
 | `electrical.export_radiance` | Export LBNL Radiance .rad, .ies, and .pts scene files from the model |
 | `electrical.feeder_proposal` | The feeder a panel's demand load needs |
 | `electrical.load_inventory` | Recorded panel VA and missing circuit data, without sizing |
-| `electrical.loads` | A panel's connected and demand loads, per phase |
+| `electrical.loads` | A panel's connected and demand loads, per phase, and declared simultaneous-load scenarios |
 | `electrical.luminaire_source_evidence` | The distribution and aiming used by selected native luminaires |
 | `electrical.outage` | What loses power when a breaker opens: equipment, loads and the rooms they serve, and what stays on and why |
 | `electrical.planned_row_facts` | A planned part's circuit |

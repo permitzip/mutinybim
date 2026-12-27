@@ -1658,6 +1658,33 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(demo.report?.[0]?.value).toEqual({ device: "rec-105", needsVa: 180, circuitId: "ckt-lp-rec", memberVa: 180 });
   }, 120_000);
 
+  // #2323: declared simultaneous-load scenarios, read on a sample panel and placed as a live block.
+  it("panel-load-scenarios totals two declared scenarios on a sample panel and places them live on E-171", async () => {
+    const { model: m, report } = await run("panel-load-scenarios");
+    const rows = report?.find((r) => r.label === "Declared load scenarios on SC-1")?.value as { name: string; simultaneousVa: number | null; unresolved: string[] }[];
+    expect(rows.map((r) => r.unresolved)).toEqual([[], []]);
+    const [both, first] = rows.map((r) => r.simultaneousVa ?? NaN);
+    // Both: 4 receptacles x 0.75 + 300 VA; first: 2 receptacles x 1.
+    expect(both).toBeCloseTo((first ?? 0) * 2 * 0.75 + 300, 1);
+    const sheet = ofKind(m, "sheet").find((s) => field<string>(s, "number") === "E-171");
+    expect(sheet).toBeTruthy();
+    const words = buildSheetSceneFor(m, sheet!.id, { projectName: "Example" }).primitives.flatMap((p) => (p.kind === "text" ? [p.text] : [])).join(" ");
+    expect(words).toContain("Both circuits");
+    expect(words).toContain(Math.round(both ?? 0).toLocaleString("en-US"));
+    expect(words).not.toContain("UNRESOLVED");
+  }, 120_000);
+
+  it("panel-load-scenarios reads LP-1's saved circuits on the Showcase without edits, the totals sheet E-170 prints", async () => {
+    const start = freshShowcase();
+    const demo = await runExample(KIT_EXAMPLE_SOURCES["panel-load-scenarios"] ?? "", { repoRoot: REPO_ROOT, start });
+    expect(demo.steps).toBe(0);
+    const rows = demo.report?.[0]?.value as { name: string; simultaneousVa: number | null; unresolved: string[] }[];
+    expect(rows.map((r) => r.unresolved)).toEqual([[], []]);
+    const words = buildSheetSceneFor(start, "sheet-e170-load-scenarios", { projectName: "Showcase" }).primitives.flatMap((p) => (p.kind === "text" ? [p.text] : [])).join(" ");
+    for (const r of rows) expect(words).toContain(Math.round(r.simultaneousVa ?? NaN).toLocaleString("en-US"));
+    expect(demo.report?.[1]?.value).toBe("Receptacles with EF-1 starting");
+  }, 120_000);
+
   it("bollard-reader moves the device with its post", async () => {
     const { model } = await run("bollard-reader");
     expect(model.elements["demo-reader"]).toMatchObject({

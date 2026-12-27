@@ -1427,6 +1427,7 @@ describe("createShowcaseDemoModel", () => {
       "E-106",
       "E-152",
       "E-153",
+      "E-170",
       "E-201",
       "E-202",
       "E-203",
@@ -2354,6 +2355,11 @@ describe("createShowcaseDemoModel", () => {
         // One live schedule: the bill of materials, with two long-lead rows (showcase-bill-of-materials.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-e153-bill-of-materials")).toBe(true);
+      } else if (sh.number === "E-170") {
+        // One live block: LP-1's declared load scenarios, totals worked out as it draws (showcase-load-scenarios.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(60);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("Receptacles with EF-1 starting");
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-e170-load-scenarios")).toBe(true);
       } else if (sh.number === "G-965") {
         // One live schedule: 219A and the five rooms most like it (showcase-similar-spaces.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(100);

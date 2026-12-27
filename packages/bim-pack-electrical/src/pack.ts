@@ -47,6 +47,8 @@ import { CALC_POINT, PREVIEW_CALC_POINT, SOURCE_SUPPLY_POINT, type SourceSupplyR
 import { ELECTRICAL_AGENT_TOOLS, ELECTRICAL_PACK_READS } from "./agent-tools";
 import { MODELED_CONDUIT_FILL_READ } from "./calc/modeled-fill";
 import { ELECTRICAL_SCRIPT_READS } from "./script-reads";
+import { LOAD_SCENARIO_SHEET } from "./load-scenarios-sheet";
+import { CALC_SHEET_POINT } from "@permitzip/bim-kernel/calc-sheets";
 import { CONDUIT_FITTINGS } from "./conduit/fittings";
 import { declaredPoint, type KnownPoint } from "@permitzip/bim-pack/runtime";
 import { necRuleSets } from "./calc/aggregation-rules";
@@ -397,6 +399,7 @@ export const ELECTRICAL_CONTRIBUTIONS: readonly ErasedContribution[] = [
   contribute(POSITION_POLICY_POINT, [{ id: "electrical", groups: (spaces, occupied, poles, valid) => freePositionGroups(spaces, occupied, poles, valid), lockedRefusal: existingCircuitRefusal }]),
   contribute(DEMAND_RULE_SET_POINT, necRuleSets()),
   contribute(CALC_POINT, ELECTRICAL_CALCS),
+  contribute(CALC_SHEET_POINT, [LOAD_SCENARIO_SHEET]),
   contribute(PREVIEW_CALC_POINT, PREVIEW_ELECTRICAL_CALCS),
   contribute(SOURCE_SUPPLY_POINT, [SOURCE_SUPPLY]),
   contribute(PART_TYPE_POINT, PART_TYPES),

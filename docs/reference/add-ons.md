@@ -21,6 +21,7 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Block dependencies | 1 |
 | Block hops | 1 |
 | Built-in part types | 151 |
+| Calculation sheets | 1 |
 | Calculations | 12 |
 | Catalog record types | 5 |
 | Commands | 2 |
