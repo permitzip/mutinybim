@@ -38,6 +38,19 @@ describe("monthly district heating meters", () => {
     expect(requests(mixed, [])).toEqual([]);
   });
 
+  it("keeps hourly and custom requests even when they occupy the generated names", () => {
+    const hourly = { key_name: steam, reporting_frequency: "Hourly" };
+    const custom = { key_name: water, reporting_frequency: "Daily" };
+    const input = { ...mixed, "Output:Meter": {
+      Meter_DistrictHeatingSteam_Facility: hourly,
+      Meter_DistrictHeatingSteam_Facility_2: custom,
+    } };
+    const first = applyAnnualRunPeriodToEpJson(input).epJson;
+    const again = requests(first);
+    expect(again).toEqual(expect.arrayContaining([hourly, custom, { key_name: steam, reporting_frequency: "Monthly" }]));
+    expect(again.filter((row) => row.key_name === steam)).toHaveLength(2);
+  });
+
   it("keeps an existing monthly steam request under its original name", () => {
     const existing = { key_name: steam, reporting_frequency: "Monthly" };
     const output = requests({ ...mixed, "Output:Meter": { Existing: existing } });

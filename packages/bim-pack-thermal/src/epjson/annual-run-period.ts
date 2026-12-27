@@ -232,16 +232,23 @@ export function applyAnnualRunPeriodToEpJson(
     ? { ...(doc["Output:Meter"] as Record<string, unknown>) }
     : {};
   const meterNames = [...(options.meters ?? DEFAULT_ANNUAL_METERS)];
-  if (!options.meters && usesDistrictSteam(doc)) {
-    const steam = "DistrictHeatingSteam:Facility";
-    const requested = Object.values(outputMeters).some((entry) =>
-      isPlainRecord(entry) && typeof entry.key_name === "string" && entry.key_name.toLowerCase() === steam.toLowerCase()
-      && typeof entry.reporting_frequency === "string" && entry.reporting_frequency.toLowerCase() === "monthly",
-    );
-    if (!requested) meterNames.push(steam);
+  if (!options.meters && usesDistrictSteam(doc)) meterNames.push("DistrictHeatingSteam:Facility");
+  // The object name is only a label. Identify a request by its meter and
+  // frequency so that a monthly export never replaces hourly or custom rows.
+  const monthly = new Set<string>();
+  for (const entry of Object.values(outputMeters)) {
+    if (isPlainRecord(entry) && typeof entry.key_name === "string"
+      && typeof entry.reporting_frequency === "string" && entry.reporting_frequency.toLowerCase() === "monthly") {
+      monthly.add(entry.key_name.toLowerCase());
+    }
   }
   for (const meter of meterNames) {
-    const objKey = `Meter_${sanitizeEpName(meter, "Energy").replace(/[: ]+/g, "_")}`;
+    const key = meter.toLowerCase();
+    if (monthly.has(key)) continue;
+    monthly.add(key);
+    const base = `Meter_${sanitizeEpName(meter, "Energy").replace(/[: ]+/g, "_")}`;
+    let objKey = base;
+    for (let i = 2; Object.hasOwn(outputMeters, objKey); i++) objKey = `${base}_${i}`;
     outputMeters[objKey] = {
       key_name: meter,
       reporting_frequency: "Monthly",
