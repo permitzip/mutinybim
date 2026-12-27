@@ -19,6 +19,15 @@ const one = (more: Partial<CoatingProduct> = {}): CoatingQuantity => {
 };
 
 describe("coating volume", () => {
+  it("buys the same three litres for one area and a hundred pieces of it", () => {
+    const order = { coats: 1, waste: pct(0), containerVolume: L(1) };
+    const whole = one({ ...order, areas: [{ label: "wall", area: m2(30) }] });
+    const areas = Array.from({ length: 100 }, (_, i) => ({ label: String(i), area: m2(0.3) }));
+    expect(whole.containers?.count).toBe(3);
+    expect(one({ ...order, areas }).containers).toEqual(whole.containers);
+    expect(one({ ...order, areas: [...areas, { label: "extra", area: m2(0.001) }] }).containers?.count).toBe(4);
+  });
+
   it("100 m², 2 coats at 10 m²/L and 10 % waste is 22 L: five 5 L containers, 25 L", () => {
     const q = one({ containerVolume: L(5) });
     expect([q.appliedVolume, q.wasteVolume, q.requiredVolume].map(litres)).toEqual([20, 2, 22].map((v) => expect.closeTo(v, 9)));

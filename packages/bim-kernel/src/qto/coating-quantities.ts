@@ -5,6 +5,7 @@
  * defaults, because they belong to a product and a surface nobody here has seen.
  */
 import { measure, type Kind, type Measure } from "@permitzip/bim-units";
+import { completeSum } from "../math/complete-sum";
 import { wholePackages } from "./whole-packages";
 
 export interface CoatingArea {
@@ -75,7 +76,10 @@ function quantityOf(input: CoatingProduct): CoatingQuantity {
     if (typeof a?.label !== "string" || a.label.trim() === "") throw new RangeError(`${name}: area ${i + 1} needs a label.`);
     return { label: a.label, ...volumes(valueOf(a.area, "area", `${name}: the area of ${a.label}`, 'an area, like units.of("area", 100, "m2")', "zero")) };
   });
-  const total = volumes(areas.reduce((sum, a) => sum + a.area.value, 0));
+  // Repeated decimal areas can otherwise push an exact order into another container.
+  const area = completeSum(areas.map((a) => a.area.value));
+  if (area === null) throw new RangeError(`${name}: the total coating area is too large.`);
+  const total = volumes(area);
   if (input.containerVolume === undefined) return { input, ...total, areas };
 
   const size = valueOf(input.containerVolume, "volume", `${name}: containerVolume`, 'a volume, like units.of("volume", 5, "L")', "positive");
