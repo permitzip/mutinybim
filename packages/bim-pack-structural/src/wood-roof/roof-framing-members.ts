@@ -438,7 +438,9 @@ export function frameRoof(input: RoofFramingInput): RoofFramingResult {
     return {
       key: base.key, role: base.role, size: base.stock.kind === "sawn" ? base.stock.label.replace(/^\d+-/, "") : base.stock.label,
       a: base.a, b: base.b, widthMm: base.widthMm ?? base.stock.widthMm, depthMm: base.stock.depthMm, top: base.top,
-      dropMm: r1(base.stock.depthMm * Math.sqrt(1 + tilt * tilt)), lengthMm: r1(plan * Math.sqrt(1 + slope * slope)), slope: Math.abs(slope) < 1e-12 ? 0 : slope,
+      dropMm: r1(base.stock.depthMm * Math.sqrt(1 + tilt * tilt)), lengthMm: r1(plan * Math.sqrt(1 + slope * slope)),
+      // Only the projection's noise comes off (on a turned roof about 1e-10), so identical members share a cut row and a saved type. Adding 0 turns -0 into 0.
+      slope: Math.round(slope * 1e9) / 1e9 + 0,
       ...base.extra,
     };
   };

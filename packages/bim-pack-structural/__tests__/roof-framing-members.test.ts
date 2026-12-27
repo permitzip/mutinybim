@@ -9,7 +9,7 @@
  * underside there at z0, the underside over the wall's outer face is
  * z0 + 6 in., and the rafter's bottom there is z0 + 6 - 8.106 in.
  */
-import { frameRoof, roofCutList, roofSchedule, sawnStock, type RoofFacetInput, type RoofFramingInput, type RoofSupportInput } from "../src";
+import { frameRoof, roofCutList, roofPartPlan, roofSchedule, sawnStock, type RoofFacetInput, type RoofFramingInput, type RoofSupportInput } from "../src";
 
 type Vec2 = RoofFacetInput["outline"][number];
 
@@ -48,6 +48,25 @@ describe("frameRoof", () => {
     expect(metric.map((r) => r.lengthMm)).toEqual([1000, 1000, 1000]);
     expect(roofCutList(cuts)[0]?.lengthMm).toBeCloseTo(315 * 25.4 / 8);
   });
+
+  it("gives identical rafters one slope, and so one saved type, on a roof turned 45 degrees", () => {
+    // A gable 30 ft long. Turned, the projection leaves 0.5 and 0.4999999999: at this length the rise to 0.1 mm falls either side of a round.
+    const at = (x: number, y: number): Vec2 => P((x - y) * Math.SQRT1_2, (x + y) * Math.SQRT1_2);
+    const plane = (id: string, eave: number, ridge: number): RoofFacetInput => {
+      const up = Math.sign(ridge - eave) * 0.5 * Math.SQRT1_2;
+      return { id, outline: [at(0, eave), at(360, eave), at(360, ridge), at(0, ridge)], plane: { at: at(0, eave), z: Z0, rise: { x: -up, y: up } } };
+    };
+    const support = (id: string, from: number, to: number): RoofSupportInput => ({ id, footprint: [at(0, from), at(360, from), at(360, to), at(0, to)], topAt: () => heelTop(2) * IN });
+    const rounded = (f: RoofFacetInput): RoofFacetInput => ({ ...f, outline: f.outline.map((p) => ({ x: Math.round(p.x * 1e4) / 1e4, y: Math.round(p.y * 1e4) / 1e4 })) });
+    const { members } = frameRoof(base({ facets: [plane("f0", -12, 125.75), plane("f1", 263.5, 125.75)].map(rounded), supports: [support("wS", 0, 5.5), support("wN", 246, 251.5)] }));
+    const rafters = members.filter((m) => m.role === "rafter");
+    expect(rafters.length).toBeGreaterThan(40);
+    expect(new Set(rafters.map((m) => m.slope))).toEqual(new Set([0.5]));
+    // A saved type is named by its plan length and rise, each to 0.1 mm: one rise for each plan length.
+    const plans = rafters.map((m) => roofPartPlan({ ...m, id: m.key } as unknown as Parameters<typeof roofPartPlan>[0], 0).typeKey.split("-").slice(3, 5));
+    expect(new Set(plans.map((p) => p.join(" up "))).size).toBe(new Set(plans.map((p) => p[0])).size);
+  });
+
   it("lays out a gable by hand: count, seat, heel, span and cut length", () => {
     const r = frameRoof(base());
     expect(r.findings.filter((f) => f.severity === "error")).toEqual([]);
