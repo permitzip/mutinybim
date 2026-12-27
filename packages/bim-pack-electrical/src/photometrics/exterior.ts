@@ -1,4 +1,5 @@
 import {
+  storedField,
   areaRingsProblem,
   elementsOfKind,
   outlineAreaMm2,
@@ -314,8 +315,7 @@ function findGradingSurfaceId(model: ModelState): ElementId | null {
   let fallback: ElementId | null = null;
   for (const el of Object.values(model.elements) as BimElement[]) {
     if (String(el.kind) !== "civil.grading_surface") continue;
-    const role = (el as unknown as { readonly role?: string }).role;
-    if (role === "proposed") return el.id;
+    if (storedField(el, "role") === "proposed") return el.id;
     if (!fallback) fallback = el.id;
   }
   return fallback;
@@ -377,8 +377,7 @@ export function evaluateExteriorSitePhotometrics(
   // Ground building outlines (exclude roofs and civil site slabs so paving/turf slabs never mask exterior lighting)
   const buildingOutlines: (readonly Vec2[])[] = [];
   for (const slab of elementsOfKind(model.elements, "slab") as Iterable<Slab>) {
-    const role = (slab as unknown as { readonly role?: string }).role;
-    if (role === "roof") continue;
+    if (storedField(slab, "role") === "roof") continue;
     if (slab.partition?.discipline === "civil") continue;
     if (slab.id.startsWith("site-slab-") || (typeof slab.typeId === "string" && slab.typeId.startsWith("type-slab-civil"))) continue;
     if (Array.isArray(slab.outline) && slab.outline.length >= 3) {

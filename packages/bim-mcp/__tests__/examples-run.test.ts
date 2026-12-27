@@ -2171,6 +2171,24 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   }, 120_000);
 
+  it("version-delta says why it can't compare on a model server without saved versions, without applying anything (#2274)", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["version-delta"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(result.steps).toBe(0);
+    expect(result.report).toEqual([{ label: "Version change", value: { compared: false, reason: expect.stringContaining("doesn't keep saved versions") } }]);
+  }, 120_000);
+
+  it("quantity-change-block with showcase reads the storm network's quantity change and places it as a live block on G-936 (version-delta, #2274)", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["quantity-change-block"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    const [read] = result.report as unknown as [{ label: string; value: { notInModel: string[]; lines: { change: string; elements: string[] }[] } }];
+    expect(read.label).toBe("Quantity change");
+    expect(read.value.notInModel).toEqual([]);
+    expect(read.value.lines.map((l) => l.change)).toEqual(["+1 manhole", "+1 outfall", "+2 storm inlet", '+106 ft of 15" reinforced concrete pipe', '+18 ft of 18" reinforced concrete pipe']);
+    const sheet = Object.values(result.model.elements).find((e) => e.kind === "sheet" && (e as { number?: string }).number === "G-936");
+    expect(sheet).toBeDefined();
+    const placed = Object.values(result.model.elements).find((e) => e.kind === "drawing_item" && (e as { block?: { calc?: { template?: string } } }).block?.calc?.template === "kernel.quantity_change" && e.id !== "block-g935-version-change");
+    expect((placed as { block: { calc: { options: Record<string, string> } } }).block.calc.options).toEqual({ from: "Issue 1", to: "Issue 2", added: "ci-1,ci-2,smh-1,of-1,st-101-s1,st-102-s1,st-103-s1" });
+  }, 120_000);
+
   it("blocking-input asks for the pad height every option waits on and ranks none, without applying anything", async () => {
     const result = await run("blocking-input");
     expect(result.steps).toBe(0);
@@ -2717,10 +2735,11 @@ describe("examples: every showcase script runs through the core tools", () => {
 
   it("facade-bracket-placement: a free bracket row bearing on a turned facade's outside face is in the building; 300 mm off, it is not", async () => {
     const { report, label } = await run("facade-bracket-placement");
-    const parts = report?.find((r) => r.label === "Parts")?.value as { onFace: string; offWall: string; bench: string };
+    const parts = report?.find((r) => r.label === "Parts")?.value as { onFace: string; offWall: string; bench: string; fascia: string; siteLight: string };
     const found = report?.find((r) => r.label === "Findings")?.value as { rule: string; elements: string[]; message: string }[];
     const of = (id: string) => found.filter((f) => f.elements.includes(id)).map((f) => f.rule);
     expect(of(parts.onFace)).toEqual([]);
+    expect([...of(parts.fascia), ...of(parts.siteLight)]).toEqual([]);
     expect(of(parts.offWall)).toEqual(["outside-building"]);
     expect(found.find((f) => f.elements.includes(parts.offWall))?.message).toMatch(/^EB-2 is outside the modeled footprint/);
     expect(of(parts.bench)).toEqual(["outside-building"]);

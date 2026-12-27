@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { buildPassShaders, buildShaders } from "./shaders-ahead";
+import { isViewOffsetCamera } from "./view-offset-camera";
 import type { TuftField } from "./tufts";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
@@ -947,16 +948,6 @@ const ACCUM_FRAGMENT_SHADER = /* glsl */ `
   }
 `;
 
-interface ViewOffsetCamera {
-  setViewOffset(fullWidth: number, fullHeight: number, x: number, y: number, width: number, height: number): void;
-  clearViewOffset(): void;
-}
-
-function isViewOffsetCamera(camera: THREE.Camera): camera is THREE.Camera & ViewOffsetCamera {
-  const c = camera as unknown as Partial<ViewOffsetCamera>;
-  return typeof c.setViewOffset === "function" && typeof c.clearViewOffset === "function";
-}
-
 function findPrimaryShadowSun(scene: THREE.Scene): THREE.DirectionalLight | null {
   let found: THREE.DirectionalLight | null = null;
   scene.traverse((obj) => {
@@ -1232,7 +1223,7 @@ export class StudioAccumulationBackend implements RenderBackend {
 function shouldExcludeFromGlbExport(obj: THREE.Object3D): boolean {
   if (obj.userData && obj.userData.nonPickable === true) return true;
   if (obj.userData && obj.userData.isPhysicalSky === true) return true;
-  if ((obj as unknown as { isSky?: boolean }).isSky === true) return true;
+  if ("isSky" in obj && obj.isSky === true) return true;
   if (
     obj instanceof THREE.GridHelper ||
     obj instanceof THREE.AxesHelper ||
