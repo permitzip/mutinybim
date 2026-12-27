@@ -349,6 +349,77 @@ test("whoever comes in after an edit gets nothing of how it was before, and they
   }
 });
 
+test("what the view guests start in hides goes nowhere: not in the copy, not in a change, not when a member uses it", async () => {
+  const { hub, a, head } = await start(false);
+  const part = { id: "folding-screen" };
+  const edit = async (command: object) => {
+    await a.say({ type: "command", request: { command, actor: avery, baseRevision: (await head()).revision, idempotencyKey: `member-edit-at-${(await head()).revision}` } });
+    const { outcome } = a.of("outcome").at(-1) ?? {};
+    if (outcome?.status !== "committed") throw new Error(JSON.stringify(outcome));
+    await building();
+  };
+  const hide = (hiddenElementIds: string[]) => edit({ type: "set_view_properties", viewId: "walk", props: { hiddenElementIds } });
+  await edit({ type: "create_level", levelId: "loft", name: "Loft", elevationMm: 9000 });
+  await edit({ type: "create_element", elementId: part.id, kind: "wall", levelId: "loft", size: { thicknessMm: 100 }, placement: { kind: "line", start: { x: 90_000, y: 0 }, end: { x: 92_000, y: 0 } } });
+  await edit({ type: "create_view", viewId: "walk", name: "Walk", viewType: "three_d", props: { cropView: false } });
+  await hub.openToGuests({ ...link, startViewId: "walk" });
+  const early = await guest(hub, "early");
+  const use = walking(avery, { action: { id: part.id, use: "door", value: 1, seq: 1, reached: [{ id: part.id, use: "door", value: 1 }] }, states: [{ id: part.id, use: "door", value: 1 }] });
+  // Only someone who is walking hears others walk.
+  await early.say(walking(claimed));
+  await a.say(use);
+  expect(JSON.stringify(early.of("presence"))).toContain(part.id);
+  await hide([part.id]);
+  expect(early.of("play_change").flatMap((m) => m.removed)).toEqual([part.id]);
+  // They have been told it is gone. From here on there is nothing to say about it.
+  early.forget();
+  const late = await guest(hub, "late");
+  expect(JSON.stringify(copyOf(late))).not.toContain(part.id);
+  await late.say(walking(claimed));
+  early.forget();
+  await a.say(use);
+  await edit({ type: "move_elements", ids: [part.id], delta: { x: 300, y: 0 } });
+  for (const one of [early, late]) {
+    expect(one.of("presence").length).toBeGreaterThan(0);
+    expect(JSON.stringify(one.heard)).not.toContain(part.id);
+  }
+  await hide([]);
+  for (const one of [early, late]) expect(one.of("play_change").flatMap((m) => m.put.map((el) => el.id))).toContain(part.id);
+});
+
+test("a game saved while guests are in brings them what its view shows, and takes it along when it goes", async () => {
+  const { hub, a, head } = await start(false);
+  const edit = async (command: object) => {
+    await a.say({ type: "command", request: { command, actor: avery, baseRevision: (await head()).revision, idempotencyKey: `member-edit-at-${(await head()).revision}` } });
+    const { outcome } = a.of("outcome").at(-1) ?? {};
+    if (outcome?.status !== "committed") throw new Error(JSON.stringify(outcome));
+    await building();
+  };
+  const wall = (elementId: string, x: number) => edit({ type: "create_element", elementId, kind: "wall", levelId: "loft", size: { thicknessMm: 100 }, placement: { kind: "line", start: { x, y: 0 }, end: { x: x + 2000, y: 0 } } });
+  await edit({ type: "create_level", levelId: "loft", name: "Loft", elevationMm: 9000 });
+  await wall("maze-wall", 90_000);
+  await wall("vault-wall", 95_000);
+  const props = (hiddenElementIds: string[]) => ({ cropView: false, hiddenElementIds });
+  await edit({ type: "create_view", viewId: "walk", name: "Walk", viewType: "three_d", props: props(["maze-wall", "vault-wall"]) });
+  await edit({ type: "create_view", viewId: "maze", name: "Maze", viewType: "three_d", props: props(["vault-wall"]) });
+  await hub.openToGuests({ ...link, startViewId: "walk" });
+  const early = await guest(hub, "early");
+  await early.say(walking(claimed));
+  expect(JSON.stringify(copyOf(early))).not.toMatch(/maze-wall|vault-wall/);
+  early.forget();
+  await edit({ type: "set_view_properties", viewId: "maze", props: { walkGame: { version: 1, title: "Find the way out", bindings: { places: { door: { x: 1000, y: 1000, z: 0 } } }, roles: [{ id: "lost", name: "Lost", start: "door" }] } } });
+  expect(Object.keys(copyOf(early).model.elements)).toEqual(expect.arrayContaining(["maze", "maze-wall"]));
+  // Hidden in every view they have: not in the copy, not in a change, and not when somebody uses it.
+  await a.say(walking(avery, { action: { id: "vault-wall", use: "door", value: 1, seq: 1, reached: [] }, states: [{ id: "vault-wall", use: "door", value: 1 }] }));
+  await edit({ type: "move_elements", ids: ["vault-wall"], delta: { x: 300, y: 0 } });
+  expect(JSON.stringify(copyOf(early))).not.toContain("vault-wall");
+  expect(JSON.stringify(early.heard)).not.toContain("vault-wall");
+  early.forget();
+  await edit({ type: "set_view_properties", viewId: "maze", props: { walkGame: null } });
+  expect(Object.keys(copyOf(early).model.elements)).toContain("walk");
+  expect(JSON.stringify(copyOf(early))).not.toMatch(/maze/);
+});
+
 test("ten people coming in while the building never stops changing share a few packed copies, made one at a time", async () => {
   const { hub, a, head } = await start();
   const now = { packing: 0, most: 0, all: 0 };

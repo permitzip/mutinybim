@@ -132,6 +132,11 @@ export class PlayCopies {
     await this.made();
   }
 
+  /** Whether guests have this record. Nothing said about one they don't have reaches them. */
+  has(id: string): boolean {
+    return this.copy !== null && Object.hasOwn(this.copy.model.elements, id);
+  }
+
   /** What stays out of their copy as it is now, edits included. */
   async leftOut(): Promise<PlayLeftOut> {
     return (await this.made()).leftOut;

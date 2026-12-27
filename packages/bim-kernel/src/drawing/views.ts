@@ -2,8 +2,8 @@ import { keepDrawnFaces } from "./section-covered";
 import { placedTagFilter } from "../annotation/keynotes";
 import { annotationWindow, inAnnotationWindow, type AnnotationWindow } from "./annotation-window";
 import { ceilingInSection, sectionFrame, slabSectionCuts } from "./section-cuts";
-import { organizationDisplay, organizationStanding, levelElements, viewFloor, ownFloor, otherLevelReach, elementHeightRange, STOREY_REACH_MM, planAutoTopLimit, leftOutOfDisciplineView, visibleViewLevelElements, planViewRangeExcludes, planHeightRangeExcludes, planCutLeavesOut, planCutHeightMm, planAutoTopLimitForLevels, planReachRange, otherLevelElementsInRange, planTagDrawn } from "./view-visibility";
-export { leftOutOfDisciplineView, viewLevelElements, visibleViewLevelElements, planHeightRange, planViewRangeExcludes, planCutLeavesOut, planAutoTopLimitForLevels, planReachRange, otherLevelElementsInRange, planTagDrawn } from "./view-visibility";
+import { disciplineTone, viewElementDisplay, organizationDisplay, organizationStanding, levelElements, viewFloor, ownFloor, otherLevelReach, elementHeightRange, STOREY_REACH_MM, planAutoTopLimit, leftOutOfDisciplineView, visibleViewLevelElements, planViewRangeExcludes, planHeightRangeExcludes, planCutLeavesOut, planCutHeightMm, planAutoTopLimitForLevels, planReachRange, otherLevelElementsInRange, planTagDrawn } from "./view-visibility";
+export { disciplineTone, viewElementDisplay, leftOutOfDisciplineView, viewLevelElements, visibleViewLevelElements, planHeightRange, planViewRangeExcludes, planCutLeavesOut, planAutoTopLimitForLevels, planReachRange, otherLevelElementsInRange, planTagDrawn } from "./view-visibility";
 import { elevationText, lengthText, paperSizeText, unitSystemOf, type UnitSystem } from "../display-units";
 import { activeCategoryRegistry, isRepetitiveDevicePartCategory, type CategoryRegistry } from "../categories/registry";
 import { activePackSet, modelInForce, withModelInForce, withModelStatePacks } from "../packs/scope";
@@ -50,7 +50,7 @@ import { chartReadsChange, chartViewPrimitives } from "../charts/view";
 import { figureFrame, figurePrimitives, type SheetImage } from "../annotation/figures";
 import { layoutMarkupLabels, markupBounds, markupToPrimitives, type MarkupLabel } from "../annotation/markups";
 import { DOCUMENT_ZONE, partitionMembers } from "../partition";
-import { resolveTextStyle, type DisplayResolver } from "../organization/model";
+import { displayContextOf, resolveTextStyle, type DisplayResolver } from "../organization/model";
 import type { PhaseStanding } from "../organization/standing";
 import { clipSegment } from "../reference";
 import { applyReferenceDisplayForView, resolveReferenceDisplay } from "../reference-display";
@@ -117,9 +117,9 @@ import { lineJoinsOf } from "../joins/solve";
 import { BUILDING_ROLE, drawnSolid, elementSolid, hull2, kindHasBody, planPointsOf, viewSolid3d, type ElementSolid, type SolidRole } from "./solids";
 import { slabSlopeGradient, slabTopRange } from "../placement/slab-top";
 import { readSlabEdgeThickenings } from "../placement/slab-edge-thickening";
-import { solidInPlanBox, reachesPlanBox, type PlanBox } from "./plan-bounds";
+import { planBoxesMeet, planBoxOf, solidInPlanBox, reachesPlanBox, type PlanBox } from "./plan-bounds";
 import { cameraProjector, projectSolidInBox } from "./view3d-drawing";
-import { boxAabb, boxKeepPlanes, boxOverRect, elementFloorMm, viewCropBox3d } from "../view3d";
+import { boxAabb, boxAtEveryHeight, boxKeepPlanes, boxOverRect, defaultCamera, elementFloorMm, viewCropBox3d } from "../view3d";
 import type { LinkedSurfaceSource } from "../surfaces/surfaces-at";
 import { linkedContextSolids } from "./linked-3d";
 import { drawViewGraphics } from "../layout/view-graphics-point";
@@ -497,14 +497,6 @@ function patternDash(look: CategoryLook): readonly number[] | undefined {
 
 /** Dash for elements a view's phase filter draws dashed (demolished, by default), paper mm. */
 export const PHASE_DASH: readonly number[] = [2.5, 1.5];
-
-/** The view discipline's default tone for an element; shared by printed and live 3D views. */
-export function disciplineTone(view: Pick<ViewElement, "props">, el: BimElement): "ink" | "halftone" {
-  const discipline = view.props?.discipline;
-  if (!discipline) return "ink";
-  // A view of a parent discipline (Fire protection) keeps its children (fire alarm and the rest) in ink.
-  return disciplineCovers(discipline, (el.partition ?? DEFAULT_PARTITION).discipline) ? "ink" : "halftone";
-}
 
 /**
  * A plan drawn for one discipline prints another discipline's members (beams,
@@ -3370,12 +3362,40 @@ export function view3dShows(model: ModelState, view: ViewElement): (el: BimEleme
   const planes = boxKeepPlanes(box);
   const bounds = boxAabb(box);
   const projector = cameraProjector(camera);
-  const shownAs = organizationDisplay(model, view);
+  const drawnAs = viewElementDisplay(model, displayContextOf(view), view);
   const standing = organizationStanding(model, view);
   let members: Set<string> | null = null;
   return (el) => {
     members ??= new Set(camera3dElements(model, view, bounds.min.z, bounds.max.z).map((m) => m.id as string));
-    return members.has(el.id) && !hidden(model, view, el) && shownAs(el).visible && solidKeptIn3d(model, el, projector, planes, standing) !== null;
+    return members.has(el.id) && drawnAs(el).visible && solidKeptIn3d(model, el, projector, planes, standing) !== null;
+  };
+}
+
+/**
+ * Whether the box a 3D view crops to keeps any of an element, by the solid the
+ * view prints (`solidKeptIn3d`). Null when the view doesn't crop, so it keeps
+ * all of them. A view with only a plan crop keeps every height of it. What has
+ * no solid (a room) is kept where its outline and its storey reach the box.
+ */
+export function view3dKeeps(model: ModelState, view: ViewElement): ((el: BimElement) => boolean) | null {
+  if (view.viewType !== "three_d" || view.props?.cropView === false) return null;
+  const own = view.props?.cropBox3d;
+  const box = own ?? boxAtEveryHeight({ min: view.cropMin, max: view.cropMax });
+  const planes = boxKeepPlanes(box);
+  const { min, max } = boxAabb(box);
+  const inPlan: PlanBox = { minX: min.x, minY: min.y, maxX: max.x, maxY: max.y };
+  const reach = withRejectMargin(inPlan);
+  const projector = cameraProjector(view.props?.camera3d ?? defaultCamera(box));
+  const standing = organizationStanding(model, view);
+  return (el) => {
+    if (reachesPlanBox(model, el, reach) === false) return false;
+    const at = planPointsOf(el);
+    if (!own && at.some((q) => planBoxesMeet(planBoxOf([q]), inPlan))) return true;
+    const floor = elementFloorMm(model, el);
+    if (viewSolid3d(model, el, floor, standing)) return solidKeptIn3d(model, el, projector, planes, standing) !== null;
+    if (own && (floor > max.z || floor + STOREY_REACH_MM < min.z)) return false;
+    const outline = el.kind === "space" ? spaceOutlines(model.elements, el).flat() : at;
+    return outline.length === 0 || planBoxesMeet(planBoxOf(outline), inPlan);
   };
 }
 

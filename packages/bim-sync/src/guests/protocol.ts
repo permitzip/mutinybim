@@ -75,6 +75,21 @@ export function walkOnly({ activity }: Presence): Presence["activity"] | null {
   return { kind: "idle", walk };
 }
 
+/** The same walk without a word about things guests don't have: what a member uses may be hidden from them. */
+export function walkAmong(activity: Presence["activity"], has: (id: string) => boolean): Presence["activity"] {
+  if (activity.kind !== "idle" || !activity.walk) return activity;
+  const { action, states: stood, ...walk } = activity.walk;
+  const kept = stood?.filter(({ id }) => has(id));
+  return {
+    kind: "idle",
+    walk: {
+      ...walk,
+      ...(action && has(action.id) ? { action: action.reached ? { ...action, reached: action.reached.filter(({ id }) => has(id)) } : action } : {}),
+      ...(kept?.length ? { states: kept } : {}),
+    },
+  };
+}
+
 /** A guest's own walk, with only so many things said about what they used. */
 function guestPresence(presence: Presence): Presence | null {
   const activity = walkOnly(presence);
