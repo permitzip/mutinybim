@@ -3317,10 +3317,11 @@ function drawIso(model: ModelState, view: ViewElement, p: Painter, display: Disp
  */
 function camera3dCandidate(model: ModelState, view: ViewElement, bounds: ReturnType<typeof boxAabb>): (el: BimElement) => boolean {
   const levels = viewLevelNames(model, view.props?.level, view.props?.levelElevationMm);
-  const reach = withRejectMargin({ minX: bounds.min.x, minY: bounds.min.y, maxX: bounds.max.x, maxY: bounds.max.y });
+  // A missing plan footprint says nothing about a pack's 3D body.
+  const near = nearWindow(model, bounds);
   return (el) => {
     const partition = partitionOf(el);
-    return partition.zone !== DOCUMENT_ZONE && (!levels || levels.has(partition.level)) && reachesPlanBox(model, el, reach) === true;
+    return partition.zone !== DOCUMENT_ZONE && (!levels || levels.has(partition.level)) && near(el);
   };
 }
 
@@ -3356,7 +3357,12 @@ export function view3dShows(model: ModelState, view: ViewElement): (el: BimEleme
   const projector = cameraProjector(camera);
   const shownAs = organizationDisplay(model, view);
   const standing = organizationStanding(model, view);
-  return (el) => !!model.elements[el.id] && candidate(el) && !hidden(model, view, el) && shownAs(el).visible && solidKeptIn3d(model, el, projector, planes, standing) !== null;
+  const display = displayOf(model, view);
+  return ({ id }) => {
+    const el = model.elements[id];
+    return !!el && candidate(el) && !hidden(model, view, el) && shownAs(el).visible
+      && solidKeptIn3d(model, el, projector, planes, standing, detailFor(model, view, el, display)) !== null;
+  };
 }
 
 /** The elements a saved 3D view draws (`view3dShows`), in the model's order. */
