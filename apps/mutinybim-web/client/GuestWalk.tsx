@@ -5,7 +5,6 @@ import { ArrowRight } from 'lucide-react'
 import { Toaster } from 'sonner'
 import { z } from 'zod'
 import { Button, Card, CardDescription, CardTitle, Input, Label, MutinyThemeProvider, Spinner, useMutinyPortalContainer } from '@permitzip/bim-ui'
-import type { EditorRequestOptions } from '@permitzip/bim-editor-host'
 import { readAnswer } from '@permitzip/bim-editor/contracts/read-answer'
 import GuestWalk from '@permitzip/bim-editor/editor/walk/GuestWalk'
 import { PortalContainerProvider } from '@permitzip/bim-editor/ui/overlay-boundary'
@@ -41,8 +40,8 @@ function admitted(session: string) {
     line: {
       meshFile: (digest: string, signal: AbortSignal) => read('shape', { session, digest }, signal),
       walkPeople: {
-        read: ({ id }: { readonly id?: string }, { signal }: EditorRequestOptions) => read('people', { session, ...(id === undefined ? {} : { id }) }, signal),
-        file: ({ id }: { readonly id: string }, { signal }: EditorRequestOptions) => read('people', { session, id, file: true }, signal),
+        read: ({ id }: { readonly id?: string }, { signal }: { readonly signal?: AbortSignal | undefined }) => read('people', { session, ...(id === undefined ? {} : { id }) }, signal),
+        file: ({ id }: { readonly id: string }, { signal }: { readonly signal?: AbortSignal | undefined }) => read('people', { session, id, file: true }, signal),
       },
       url: `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/sync`, protocols: [GUEST_LINE, session], closedCode: GUEST_CLOSED,
     },
