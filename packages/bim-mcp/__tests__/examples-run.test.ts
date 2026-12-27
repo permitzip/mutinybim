@@ -443,6 +443,12 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(labels).not.toContain("WC-1");
     expect(run.model.elements["sheet-g059-receiving-hall"]).toEqual(hall);
     expect(ofKind(run.model, "sheet").filter((s) => field(s, "number") === "G-059")).toHaveLength(1);
+    // The same run regrades one saved member natively and keeps the held leg under its ID.
+    const grade = "asset-candidate:sample-growing-hall-member-grade", leg = "asset-candidate:sample-growing-hall-member-leg";
+    expect(run.preview?.report).toEqual(expect.arrayContaining([expect.objectContaining({ label: "Native regeneration",
+      value: expect.objectContaining({ regenerated: [grade], retained: expect.arrayContaining([leg]) }) })]));
+    expect(run.model.elements[grade]).toMatchObject({ kind: "part" });
+    expect(run.model.elements[leg]).toMatchObject({ kind: "part" });
   }, 120_000);
 
   it("standby-sources declares a generic inverter without inventing any connected load", async () => {
@@ -647,6 +653,15 @@ describe("examples: every showcase script runs through the core tools", () => {
         defaultTerrain: { status: "CONFLICT", firstConflictMm: 3600 },
         coarseTerrain: { status: "CONFLICT", firstConflictMm: 3600 },
       } },
+    ]);
+  }, 120_000);
+
+  it("civil-swept-solids finds the curb drawn as a sweep and clears the flush band", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["civil-swept-solids"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(result.steps).toBe(0);
+    expect(result.report).toMatchObject([
+      { label: "fl-c111-a", value: { status: "CONFLICT", raisedSolids: 1, conflicts: [expect.stringContaining('"Curb", which stands 6" above the pavement')] } },
+      { label: "fl-c111-b", value: { status: "PASS", raisedSolids: 0, conflicts: [], compared: expect.arrayContaining([expect.stringContaining("1 flush or below it")]) } },
     ]);
   }, 120_000);
 
@@ -2163,6 +2178,14 @@ describe("examples: every showcase script runs through the core tools", () => {
       { label: "Clashes the new pipes are in", value: [near[0]?.elements] },
       { label: "Whole model", value: expect.objectContaining({ total: 2, by_rule: { "clash-hard": 2 } }) },
     ]);
+  }, 120_000);
+
+  it("equipment-air-clearance: a unit with one service zone is reported for its air, and its declared zones find the screen", async () => {
+    const { report } = await run("equipment-air-clearance");
+    const [before, after] = (report ?? []).map((r) => r.value as { findings: string[]; notChecked: unknown[] });
+    expect(before).toEqual({ findings: ["equipment-air-clearance-missing: AIR-1 declares no clearance at its outdoor air intake (front) or where its condenser air enters and leaves, so that space isn't checked"], notChecked: [] });
+    expect(after?.findings).toHaveLength(1);
+    expect(after?.findings[0]).toMatch(/^clearance-intrusion: .* into AIR-1's outdoor air hood \(3'-0" front\)$/);
   }, 120_000);
 
   it("design-risk-report puts each clash and open question once in its room, else its level, and hatches the plan by density (#2282)", async () => {
