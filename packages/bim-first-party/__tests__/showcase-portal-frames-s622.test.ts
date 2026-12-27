@@ -32,7 +32,7 @@ describe("Showcase S-622: portal frames", () => {
   it("counts each 24 in. pier as 48 in. and each 36 in. alternate panel as 48 in.", () => {
     expect(line(model, "A").panels.map((p) => [Math.round(p.lengthMm / 25.4), Math.round(p.creditMm / 25.4), p.alternate?.leastIn])).toEqual([[24, 48, 16], [24, 48, 16]]);
     expect(line(model, "2").panels.map((p) => [Math.round(p.lengthMm / 25.4), Math.round(p.creditMm / 25.4), p.alternate?.leastIn])).toEqual([[36, 48, 32], [36, 48, 32]]);
-    // Needed by hand: 4.5 ft x 0.74 (6 ft ridge) x 0.95 (9 ft story) = 3.16 ft, so the 4 ft least governs; 8 ft provided.
+    // Needed by hand: 4.5 ft x 0.76 (6 ft ridge, between 0.70 at 5 ft and 1.0 at 10) x 0.95 (9 ft story) = 3.25 ft, so the 4 ft least governs; 8 ft provided.
     expect(line(model, "A")).toMatchObject({ requiredFt: 4, governs: "minimum", providedFt: expect.closeTo(8, 6), status: "ok" });
   });
   it("one panel is short on purpose: its anchor has no calculation, so it counts for nothing and its line stands without it", () => {
@@ -44,6 +44,13 @@ describe("Showcase S-622: portal frames", () => {
     // Name its calculation and the panel counts as 48 in.
     const fixed = restate((l) => l, {}, (c) => (c.id === "NO-ANCHOR" ? { ...c, details: { ...c.details, holdDowns: { ...c.details!.holdDowns!, anchor: { allowableLb: 1900, calcEdgeIn: 5, calcEmbedIn: 8, edgeIn: 5, embedIn: 8, source: "test" } } } } : c));
     expect(line(fixed, "1").providedFt).toBeCloseTo(18, 6);
+  });
+  it("prints the door's width in the model's own units", () => {
+    const cells = (m: ModelState) => JSON.stringify(withModelStatePacks(m, () => wallBracingSheetSpec(m, { subjectId: ids.bracing } as never)));
+    expect(cells(model)).toContain("16 ft opening");
+    const metric = cells(run(model, { type: "set_model_unit_system", unitSystem: "metric", expected: "imperial" } as Command));
+    expect(metric).toMatch(/4\D877 mm opening/);
+    expect(metric).not.toMatch(/\d ft opening/);
   });
   it("reads the footing drawn under each leg and the door, and a shallower one, or a gap at the door, stops the piers counting", () => {
     const row = (m: ModelState, key: string) => { const c = line(m, "A").panels[0]!.checks.find((k) => k.key === key)!; return [c.have, c.from, c.status]; };
