@@ -13279,6 +13279,56 @@ export default defineScript({
 });
 ```
 
+## A personal meeting lobby
+
+A walkable room with three windows and a plan sheet in a blank model. Its owner chooses who can join. For a live project review, use Meet directly in the project.
+
+Run it: `npm run example -- meeting-lobby`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/meeting-lobby.ts`](../../packages/bim-script/examples/meeting-lobby.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * For a project review, press Meet in that project. For a regular gathering
+ * without a project, run this once in a blank model you own. Share that model
+ * with the people you want there and press the same Meet button.
+ * Try it locally with `npm run example -- meeting-lobby`.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+const at = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "A walkable meeting lobby and its floor plan. Sharing stays with the model owner." },
+  reads: { levels: true, kinds: ["wall", "slab", "room", "sheet"] },
+  parameters: {},
+  run(ctx) {
+    const levels = ctx.model.levels();
+    if (levels.length > 1 || ctx.model.ofKind("wall").length || ctx.model.ofKind("slab").length ||
+        ctx.model.ofKind("room").length || ctx.model.ofKind("sheet").length) {
+      ctx.report("Meeting lobby", "Start with a blank model. To meet in this building, press Meet.");
+      return;
+    }
+    const level = levels[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: mm(0) });
+    const points = [at(0, 0), at(9000, 0), at(9000, 7000), at(0, 7000)];
+    building.floor(ctx, { level, points, thickness: mm(150) });
+    const walls = building.walls(ctx, { level, points, closed: true, thickness: mm(150), height: mm(3200) });
+    building.door(ctx, { wall: walls.element(1), along: mm(4500), width: mm(1100), mark: "101A" });
+    for (const along of [1600, 4500, 7400]) {
+      building.window(ctx, { wall: walls.element(3), along: mm(along), width: mm(2300), height: mm(1800) });
+    }
+    // Leave the center clear for people arriving together.
+    const space = building.spaceInWalls(ctx, { level, inside: at(4500, 3500), number: "101", name: "Meeting lobby", use: "conference_meeting" });
+    building.ceiling(ctx, { level, space, outline: [at(75, 75), at(8925, 75), at(8925, 6925), at(75, 6925)], height: mm(3000) });
+    const plan = documents.planView(ctx, { level, name: "Meeting lobby", scale: 50 });
+    const sheet = documents.sheet(ctx, { number: "A-101", name: "Meeting lobby" });
+    documents.place(ctx, sheet, plan, { x: mm(300), y: mm(280) });
+    ctx.report("Meeting lobby", { space, plan, sheet });
+  },
+});
+```
+
 ## Make a room something people can play with
 
 A bare room gets a door, a caretaker with a look of its own who walks a round through it, and a toy chest that opens when anyone comes close. The plan and its sheet show the same door and chest. All in one script, tried out without a viewer.
@@ -14596,7 +14646,7 @@ Run it: `npm run example -- storefront-mullions`, or paste it to an assistant co
 // SPDX-License-Identifier: Apache-2.0
 /**
  * A storefront with its own mullion settings: exact positions, one face width and two transoms, with a single glazed
- * door on a 255 mm bottom rail. A second one keeps even bays, no wider than the spacing given, and no transom.
+ * door on a 255 mm bottom rail, between 90 mm stiles. A second one keeps even bays, no wider than the spacing given, and no transom.
  *
  * Run it with `npm run example -- storefront-mullions`.
  */
@@ -14618,10 +14668,11 @@ export default defineScript({
     });
     // A door in a storefront has a glazed leaf in the mullions' finish. Give `glazedLeaf: false` for a solid one.
     // `bottomRail` is the rail under its glass. Left out, it is 120 mm.
-    const door = building.door(ctx, { wall: front, along: units.mm(3600), width: units.mm(1000), height: units.mm(2134), mark: "SF-2", hinge: "right", bottomRail: units.mm(255) });
+    // `stile` is the uprights beside the glass, which the rail over it matches. Left out, they are 60 mm.
+    const door = building.door(ctx, { wall: front, along: units.mm(3600), width: units.mm(1000), height: units.mm(2134), mark: "SF-2", hinge: "right", bottomRail: units.mm(255), stile: units.mm(90) });
     const even = building.curtainWall(ctx, { ...wall, from: at(0, 4000), to: at(7200, 4000) });
     building.setMullions(ctx, even, { spacing: units.mm(1500), transoms: [] });
-    ctx.report("Storefronts", { front, door, even, bottomRail: building.bottomRail(ctx, door) });
+    ctx.report("Storefronts", { front, door, even, bottomRail: building.bottomRail(ctx, door), stile: building.stile(ctx, door) });
     ctx.note({ publicNote: "Two storefronts: one with set-out mullions and a glazed door, one with even bays." });
     ctx.label("Storefronts with their own mullions");
   },
@@ -35374,6 +35425,93 @@ export default defineScript({
 });
 ```
 
+## Measure ridge, hip, eave and rake lengths
+
+Draws a gable, a hip and a shed roof and reports the length of each kind of edge along the slope. With showcase set to true, measures the gable on Showcase A-1109 with its skylight taken out of the ridge.
+
+Run it: `npm run example -- roof-edges`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/roof-edges.ts`](../../packages/bim-script/examples/roof-edges.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- roof-edges
+ * With --showcase and showcase set to true, measures the gable on Showcase A-1109 instead.
+ * Lengths run along the slope, less the roof's own openings.
+ */
+import { building, cost, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { showcase: { type: "boolean", default: false, label: "Measure the A-1109 gable in the Showcase" } },
+  run(ctx, params) {
+    let roofIds = ["a1109-roof"];
+    if (!params.showcase) {
+      ctx.note({ publicNote: "Build a gable, a hip and a shed roof to measure their edges." });
+      const level = building.level(ctx, { name: "Roof edge level", elevation: units.m(100) });
+      const rect = (x: number, y: number, width: number, depth: number) =>
+        [[x, y], [x + width, y], [x + width, y + depth], [x, y + depth]].map(([px = 0, py = 0]) => ({ x: units.m(px), y: units.m(py) }));
+      const roof = (form: "gable" | "hip" | "shed", x: number, holes: ReturnType<typeof rect>[] = []) =>
+        building.roof(ctx, { level, points: rect(x, 0, 10, 6), thickness: units.mm(250), form, slopeRise: 0.5, slopeDirectionDeg: 90, holes });
+      // The gable has a 1 m opening across its ridge.
+      roofIds = [roof("gable", 0, [rect(4, 2.5, 1, 1)]), roof("hip", 20), roof("shed", 40)];
+    }
+    const { roofs, notMeasured } = cost.roofEdges(ctx, { roofIds });
+    for (const r of roofs) ctx.report(`Roof ${r.roofId}, mm`, { ...r.totalsMm, unclassified: r.unclassifiedMm, stepsInPlan: r.stepPlanMm, takenOutByOpenings: r.edges.reduce((sum, e) => sum + (e.openingsMm ?? 0), 0), roofsNearby: r.roofsNearby });
+    ctx.report("Not measured", notMeasured);
+  },
+});
+```
+
+## Measure baseboard and crown by room
+
+Draws a 6 × 4 m office with a door, a window and a full-height opening, and reports the baseboard and crown lengths with the openings taken out. With showcase set to true, measures office 219 on Showcase A-103.
+
+Run it: `npm run example -- room-trim`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/room-trim.ts`](../../packages/bim-script/examples/room-trim.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- room-trim
+ * With --showcase and showcase set to true, measures office 219 instead (Showcase A-103).
+ * Trim follows the inside wall faces. A door breaks the baseboard; an opening breaks the crown only if it reaches it.
+ */
+import { building, cost, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { showcase: { type: "boolean", default: false, label: "Measure office 219 in the Showcase" } },
+  run(ctx, params) {
+    let spaceIds = ["sp-219", "sp-219a", "sp-219b"];
+    if (!params.showcase) {
+      ctx.note({ publicNote: "Build a sample office to measure how doors, windows and openings change the trim lengths." });
+      const level = building.level(ctx, { name: "Trim level", elevation: units.m(100) });
+      const walls = building.walls(ctx, {
+        level, height: units.mm(3000), thickness: units.mm(200), closed: true,
+        points: [{ x: units.m(0), y: units.m(0) }, { x: units.m(6), y: units.m(0) }, { x: units.m(6), y: units.m(4) }, { x: units.m(0), y: units.m(4) }],
+      });
+      building.door(ctx, { wall: walls.element(1), along: units.m(2), width: units.mm(900), height: units.mm(2100) });
+      building.window(ctx, { wall: walls.element(3), along: units.m(3), width: units.mm(1200), height: units.mm(1200), sill: units.mm(900) });
+      building.opening(ctx, { wall: walls.element(1), along: units.m(4), width: units.mm(1000), height: units.mm(3000) });
+      spaceIds = [building.spaceInWalls(ctx, { level, inside: { x: units.m(3), y: units.m(2) }, number: "101", name: "Office" })];
+    }
+    const takeoff = cost.roomTrim(ctx, {
+      spaceIds,
+      baseboardHeight: units.mm(100),
+      crown: { top: units.mm(2700), height: units.mm(90) },
+    });
+    ctx.report("Room trim, mm", takeoff.rooms.map((r) => ({
+      room: `${r.number} ${r.name}`,
+      baseboard: r.baseboard && { gross: r.baseboard.grossMm, openings: r.baseboard.deductedMm, net: r.baseboard.netMm, issues: r.baseboard.issues },
+      crown: r.crown && { gross: r.crown.grossMm, openings: r.crown.deductedMm, net: r.crown.netMm, issues: r.crown.issues },
+      separationLines: r.virtualMm,
+    })));
+    ctx.report("Not measured", takeoff.notMeasured);
+  },
+});
+```
+
 ## Check floor finish coverage
 
 Checks the saved limestone pavers on Showcase A-101. Finds a 0.30 m² gap and checks the same zone with a planned border.
@@ -38595,6 +38733,45 @@ export default defineScript({
     const sheet = documents.sheet(ctx, { number: "M-615", name: "RTU-K1 COOLING CAPACITY TABLES", discipline: "mechanical" });
     documents.place(ctx, sheet, viewId, { x: units.mm(407), y: units.mm(305) });
     ctx.label(`RTU-K1: ${tables.length} capacity tables, ${tables.reduce((n, t) => n + t.extrapolated.length, 0)} estimated cells`);
+  },
+});
+```
+
+## Find the largest turning circle in a room
+
+A 4 m by 3 m room with a table and a column, checked for a 1,500 mm circle in a sample band of heights before and after they are placed, then for a 2,000 mm one that can't fit.
+
+Run it: `npm run example -- turning-space`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/turning-space.ts`](../../packages/bim-script/examples/turning-space.ts).
+
+```ts
+/**
+ * The largest circle that fits in a room, clear of what stands in it. The 1,500 mm circle and the band of heights
+ * are sample inputs: use the ones your project calls for. This checks a layout against your number. It isn't an
+ * accessibility check.
+ */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const mm = units.mm;
+const at = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    // Keep the sample separate from other rooms and unread objects on their levels.
+    const level = building.level(ctx, { name: "Turning study", elevation: units.m(100) });
+    ctx.note({ publicNote: "Build a sample meeting room to compare turning space before and after adding a table and column." });
+    // 4 m by 3 m inside the walls.
+    building.walls(ctx, { level, points: [at(-100, -100), at(4100, -100), at(4100, 3100), at(-100, 3100)], closed: true, thickness: mm(200), height: mm(2700) });
+    const space = building.spaceInWalls(ctx, { level, inside: at(500, 500), number: "TS-101", name: "Meeting room" });
+    const band = { bottom: mm(50), top: mm(2000) };
+
+    ctx.report("Empty, 1,500 mm", building.turningSpace(ctx, { space, diameter: mm(1500), band }));
+    building.furniture(ctx, { id: "turning-table", level, at: at(2600, 1900), width: mm(1600), depth: mm(800), height: mm(740), label: "Table" });
+    building.column(ctx, { id: "turning-column", level, at: at(300, 300), width: mm(300), depth: mm(300), height: mm(2700) });
+    ctx.report("Table and column, 1,500 mm", building.turningSpace(ctx, { space, diameter: mm(1500), band }));
+    ctx.report("Table and column, 2,000 mm", building.turningSpace(ctx, { space, diameter: mm(2000), band }));
   },
 });
 ```

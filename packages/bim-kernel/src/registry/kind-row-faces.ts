@@ -401,5 +401,8 @@ function createValuesProblems(kind: string, values: unknown): string[] {
 /** The most characters `key`'s text may hold when `create_element` makes a record of a kind with this create face: what the face declares, else `fallback`. */
 export function kindCreateValueMax(face: Pick<KindCreateFace, "values"> | undefined, key: string, fallback: number): number {
   const values = face?.values;
-  return values !== undefined && Object.hasOwn(values, key) ? values[key]!.maxLength : fallback;
+  if (values === undefined || !Object.hasOwn(values, key)) return fallback;
+  const declared = values[key];
+  if (!declared) throw new Error(`create.values["${key}"] must be { maxLength }.`);
+  return declared.maxLength;
 }
