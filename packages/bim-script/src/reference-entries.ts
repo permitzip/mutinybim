@@ -3097,6 +3097,14 @@ export default defineScript({
     searchPhrases: ["what layers does this wall have", "read wall build-up", "layers from ifc", "what colour did this ifc material come in"],
   },
   {
+    name: "building.lookInside",
+    summary: "What is inside a wall, floor or ceiling at one place, the same answer a person gets holding 3 in a walk: a round window (2 ft across, or `radius`) into what a line meets. `words` says it in the project's units: what is under the middle with its size, whether it is `within` or `behind` what is opened, the layers with their thicknesses, and `notes`. `window.steps` are the layers with how deep each starts, `window.inside` everything standing in the window (framing, pipes, ducts, conduit) and `window.members` the framing among it. `crossed` lists everything a line through the middle goes through, nearest first, with the layers where the line crosses them. Give a `wall` with `along`, `height` and `face`, or `from` and `toward` for anything else (straight up at a ceiling, down at a floor). It says only what the model holds: empty `members` means no framing is modeled there, and `layersMissing` says why layers can't be placed (`none` stated, no exterior `side`, they don't add up to the `thickness`, or a `shape` with no rule for them), never a guess. Needs `reads: { all: true }`.",
+    signature: "lookInside(ctx: ScriptContext, spec: LookInsideSpec): LookInsideResult",
+    example: kitExampleSource("see-inside"),
+    topics: ["look inside", "see inside", "inside a wall", "open a wall", "x-ray", "cutaway", "wall layers", "framing", "studs", "pipe in a wall", "above the ceiling", "walk", "what does a line cross", "ray", "thickness"],
+    searchPhrases: ["what is inside this wall here", "what is behind this wall", "is there a stud here", "what is above this ceiling", "show the components in the walls", "what would I hit if I drill here", "what does this point pass through"],
+  },
+  {
     name: "building.ceilingTileCenter",
     summary: "Snaps a plan point to the exact center of the nearest real-scale ACT ceiling tile cell (full cell for 2'×4' LED troffers, or pass `{ deviceWidth: units.in(24), deviceDepth: units.in(24) }` for 2'×2' HVAC diffusers/grilles seated squarely inside half of a 2'×4' bay). Pass a ceiling id or `CeilingGridSpec`.",
     signature: "ceilingTileCenter(ctx: ScriptContext, ceilingOrGrid: string | CeilingGridSpec, near: PlanPoint, opts?: { deviceWidth?: Measure; deviceDepth?: Measure }): PlanPoint",

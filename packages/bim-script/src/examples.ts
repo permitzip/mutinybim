@@ -2115,6 +2115,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["ifc import", "material layers", "layer set", "IfcMaterialLayerSetUsage", "wall layers", "slab layers", "building.layers", "exterior side"],
   },
   {
+    name: "see-inside",
+    title: "What is inside this wall here",
+    builds: "Two partitions with the same layers, one framed with 2x6 studs and a pipe in it and one with nothing modeled inside, and what building.lookInside says of each at one place: the layers, the stud under the middle, and \"No framing modeled here\".",
+    topics: ["look inside", "see inside", "inside a wall", "wall layers", "framing", "studs", "building.lookInside", "drill"],
+  },
+  {
     name: "wall-layer-joints",
     title: "Wall layers in an enlarged plan and section",
     builds: "A cavity wall corner with a window whose brick, cavity, insulation and block print as separate layers in a 1:20 plan and wall section at fine detail, with the exterior side that says which way the layers run.",

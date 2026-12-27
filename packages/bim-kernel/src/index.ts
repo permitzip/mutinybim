@@ -239,7 +239,7 @@ export * from "./part-model/behavior-point";
 export * from "./part-model/drive";
 export * from "./part-model/drive-follow";
 export * from "./part-model/load";
-export { WALK_LETTERS, WALK_LIGHT_KEY } from "./walk/keys";
+export { WALK_INSIDE_KEY, WALK_LETTERS, WALK_LIGHT_KEY } from "./walk/keys";
 export * from "./walk/hearing";
 export * from "./walk/mark";
 export * from "./part-model/interactions";
@@ -494,6 +494,7 @@ export * from "./coordination/native-subsystems";
 // Shared revision-carried 3D spatial occlusion, convex visibility culling & surface-material index.
 export * from "./spatial-occlusion";
 export * from "./sightline";
+export * from "./through";
 // Paths of travel across a level: the bodies in a height band, and routes past them checked exactly.
 export * from "./circulation";
 export { kindBodyBox, kindHasBody } from "./drawing/solids";
