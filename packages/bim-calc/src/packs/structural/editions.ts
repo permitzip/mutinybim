@@ -19,6 +19,8 @@ export const STRUCTURAL_CODE_EDITIONS = {
   aisi_s240: ["2015", "2020"],
   /** AISI S400, seismic design of cold-formed steel structural systems. */
   aisi_s400: ["2015", "2020"],
+  /** TMS 402, Building Code Requirements for Masonry Structures (with TMS 602, its specification). */
+  tms402: ["2013", "2016", "2022"],
 } as const;
 
 export type StructuralCodeFamily = keyof typeof STRUCTURAL_CODE_EDITIONS;
@@ -34,6 +36,7 @@ export const STRUCTURAL_CODE_IDENTITIES: Readonly<Record<StructuralCodeFamily, {
   aisi_s100: { instrument: "AISI S100", discipline: "structural.aisi_s100", label: "AISI S100" },
   aisi_s240: { instrument: "AISI S240", discipline: "structural.aisi_s240", label: "AISI S240" },
   aisi_s400: { instrument: "AISI S400", discipline: "structural.aisi_s400", label: "AISI S400" },
+  tms402: { instrument: "TMS 402", discipline: "structural.tms402", label: "TMS 402" },
 };
 
 export type StructuralEditionResolution =

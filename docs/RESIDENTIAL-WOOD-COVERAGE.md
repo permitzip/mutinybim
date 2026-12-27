@@ -57,7 +57,7 @@ recorded.
 
 | Capability | What there is, and its tests | Status | Limits | Decision and why |
 | --- | --- | --- | --- | --- |
-| Sheets and schedules | S-608 to S-618, S-624 to S-629 and their Showcase tests | Partial | Fabrication details, truss shop drawings and nailing schedules aren't drawn | A refused calculation prints INCOMPLETE and its reason, never a ratio or a zero |
+| Sheets and schedules | S-608 to S-618, S-624 to S-639 and their Showcase tests | Partial | Fabrication details, truss shop drawings and nailing schedules aren't drawn | A refused calculation prints INCOMPLETE and its reason, never a ratio or a zero |
 | Status of a whole house | `wood-house/house-status.ts`; `wood-house-model`, `showcase-wood-house-status` | Complete | It repeats what each set and check says and works out nothing itself. A stage passes only for what was modelled | The worst state counts for the house. A stage nobody started, and a house with no services modelled, are not passes |
 | Material takeoff | `wood-house/house-takeoff.ts`; the same two tests | Partial | No prices, panel layout, nails, truss plates or concrete. Waste is only the spare the lumber order states | It repeats the lumber order's plan instead of counting again. Hardware listed by two sets at one place is counted once. What can't be counted is listed with its reason |
 

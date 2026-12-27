@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-import { areaRingsProblem, derivedId, hostVoidsOf, lengthText, levelOf, planHostHoles, slabTop, surfaceFaceRow, type BimElement, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
+import { derivedId, lengthText, levelOf, planHostHoles, slabTop, surfaceFaceRow, type BimElement, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
 import { codeRecordIds, type CodeRecordRead } from "../code-record";
 import { otherHostMaterial } from "../host-material";
 import { inputDigest } from "../json-parts";
-import { floorFrameAt, floorHoleBox, floorNotFramed, floorSupportOf, fromFloorFrame, toFloorFrame, type FloorFrame } from "../wood-floor/floor-framing-from-model";
+import { floorFrameAt, floorFramingOpenings, floorHoleBox, floorNotFramed, floorSupportOf, fromFloorFrame, toFloorFrame, type FloorFrame } from "../wood-floor/floor-framing-from-model";
 import { frameFloor, insidePolygon, type FloorGirderInput, type FloorMember, type FloorOpeningInput, type FloorStock, type FloorSupportInput } from "../wood-floor/floor-framing-members";
 import { isComplete, type FramingFinding } from "../wood-framing/wall-framing-members";
 import { readRoofHost, ROOF_BEARING_TOLERANCE_MM, roofSupportOf, type RoofHost } from "../wood-roof/roof-framing-from-model";
@@ -346,16 +346,14 @@ function layFloor(elements: Elements, setId: string, slab: Extract<BimElement, {
   const l = s.floor;
   const findings: FramingFinding[] = [];
   const level = levelOf(elements, slab)?.elevationMm ?? 0;
-  const holes = planHostHoles(elements, slab);
-  const hosted = hostVoidsOf(elements, slab.id).map((v) => v.elementId as string);
-  const reads = [...(l?.supports ?? []), ...hosted];
+  const { holes, hosted, problem } = floorFramingOpenings(elements, slab);
+  const reads = [...hosted, ...(l?.supports ?? [])];
   const joistTop = level + slabTop(slab).topMm - slab.thickness;
   const nothing = (): Laid => ({ members: [], findings, openings: [], signature: inputDigest([slab.outline, holes, joistTop, l, findings.map((f) => f.message)]), reads, area: null });
   if (!l) return nothing();
+  if (problem) { findings.push(error("openings-overlap", problem)); return nothing(); }
   const cant = floorNotFramed(slab, "steel");
   if (cant) { findings.push(error("unsupported-floor", cant)); return nothing(); }
-  const overlap = hosted.length ? areaRingsProblem(slab.outline, holes) : null;
-  if (overlap) findings.push(error("openings-overlap", `Floor ${slab.id}'s openings can't be framed as drawn (its holes and the voids of ${hosted.join(", ")}): ${overlap}.`));
   const { read, asDeep } = sections(s, findings);
   const joist = read("Joists", l.joist, "stud");
   const rim = read("Rim track", l.rim, "track");
@@ -719,4 +717,3 @@ function roofStraps(setId: string, b: { readonly widthIn: number; readonly mils:
   }
   return out;
 }
-

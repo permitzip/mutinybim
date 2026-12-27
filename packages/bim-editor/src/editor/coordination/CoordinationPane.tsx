@@ -45,6 +45,7 @@ const RULESET_LABEL: Readonly<Record<(typeof RULESETS)[number], string>> = {
   coordination: 'Clashes and placement',
   documents: 'Drawings and sheets',
   issue: 'Before issuing a set',
+  constructability: 'Details that often become RFIs',
 }
 
 const SEVERITY_VARIANT = { error: 'destructive', warning: 'secondary', info: 'outline' } as const
@@ -336,8 +337,10 @@ export function CoordinationPane({ actorName, onWitness, onPreviewDecision, proj
     }
     const current = ++attempt.current
     try {
+      const [subjectId, obstacleId] = finding.elementIds
+      if (!subjectId || !obstacleId) throw new Error('This finding does not name two elements to inspect.')
       const finish = requireAddOns().host.withPinnedPacks(model, () => prepareClashDecision(model, {
-        subjectId: finding.elementIds[0]!, obstacleId: finding.elementIds[1]!, actor: actorName?.trim() || 'Reviewer',
+        subjectId, obstacleId, actor: actorName?.trim() || 'Reviewer',
         commandId: 'coordination/' + finding.id, sequence: 0, config: state.settings,
       }, currentIndex()))
       const shot = await finish()

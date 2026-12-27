@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { BimElement } from "../types";
 import type { LinkedSurfaceElement, LinkedSurfaceSource } from "./surfaces-at";
+import { storedFields } from "../stored-record";
 
 export type LinkedOpeningKind = "door" | "window" | "opening";
 
@@ -62,6 +63,8 @@ export function isLinkedSpace(el: LinkedSurfaceElement, inferred = linkedIfcKind
 /** A linked reference visible to the caller, counted once even when also named by a level or view. */
 export interface LinkedModelSummary {
   readonly id: string;
+  /** The placement in this project when it differs from the shared source model id. */
+  readonly linkedPlacementId?: string;
   readonly name: string;
   readonly format: "ifc" | "linked";
   readonly source: "host" | "model_reference";
@@ -100,7 +103,7 @@ export function summarizeLinkedModels(
     } else if (el.kind === "view" && el.props?.references) {
       for (const id of Object.keys(el.props.references)) remember(id);
     } else if ((el.kind as string) === "reference_model" || (el.kind as string) === "linked_model") {
-      const rec = el as unknown as Record<string, unknown>;
+      const rec = storedFields(el);
       const name = typeof rec.name === "string" && rec.name.trim() ? rec.name.trim() : typeof rec.label === "string" && rec.label.trim() ? rec.label.trim() : el.id;
       const fmt = typeof rec.format === "string" && rec.format.toLowerCase() === "ifc" ? "ifc" : "linked";
       const rev = typeof rec.revision === "string" ? rec.revision : typeof rec.revision === "number" ? String(rec.revision) : undefined;
@@ -120,6 +123,7 @@ export function summarizeLinkedModels(
   const seen = new Set<string>();
   for (const s of sources) {
     seen.add(s.modelId);
+    if (s.linkId) seen.add(s.linkId);
     let wallCount = 0;
     let openingCount = 0;
     let spaceCount = 0;
@@ -135,9 +139,10 @@ export function summarizeLinkedModels(
       else if (isLinkedSpace(el, inferred)) spaceCount++;
       else if (kind === "level" || kind === "storey" || cls === "IFCBUILDINGSTOREY") storeyCount++;
     }
-    const levelCount = Math.max(storeyCount, levelsByRef.get(s.modelId)?.size ?? 0);
+    const levelCount = Math.max(storeyCount, levelsByRef.get(s.linkId || s.modelId)?.size ?? levelsByRef.get(s.modelId)?.size ?? 0);
     out.push({
       id: s.modelId,
+      ...(s.linkId && s.linkId !== s.modelId ? { linkedPlacementId: s.linkId } : {}),
       name: s.label || s.modelId,
       format: hasIfcClass || s.elements.length === 0 ? "ifc" : "linked",
       source: "host",
