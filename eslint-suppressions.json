@@ -2257,9 +2257,6 @@
   "packages/bim-pack-electrical/src/photometrics/stairs.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 2
-    },
-    "no-restricted-syntax": {
-      "count": 1
     }
   },
   "packages/bim-pack-electrical/src/photometrics/standards.ts": {

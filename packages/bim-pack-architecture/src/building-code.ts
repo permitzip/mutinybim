@@ -3,7 +3,7 @@ import { elementLevel, elementsOfKind, slabIsSloped, type BimElement, type Slab,
 import { clip, feet, type LinkedRef, type RuleParamDef, type RuleParamValue } from "@permitzip/bim-lint";
 import { checkStairArrival } from "./stair-arrival";
 import { insideSlab, resolvedStair, slabEdges, slabTop, spansAt, type CodeScene, type CodeSolid } from "./building-code-geometry";
-import { asStair, STAIR_KIND, type StairFlightLayout, type StairLandingLayout, type StairRecord } from "./kinds";
+import { asStair, stairLandingDepth, STAIR_KIND, type StairFlightLayout, type StairLandingLayout, type StairRecord } from "./kinds";
 import { RAILING_KIND } from "./railing";
 
 /**
@@ -285,8 +285,7 @@ function stairLanding(scene: CodeScene, el: BimElement, p: CodeParams, once: Onc
   const u = c.flights[0]!.u;
   return c.landings.map((l, i) => {
     // Depth in the direction of travel: the landing's extent along the first flight.
-    const along = l.outline.map((q) => q.x * u.x + q.y * u.y);
-    const depth = Math.max(...along) - Math.min(...along);
+    const depth = stairLandingDepth(l, u);
     const cx = l.outline.reduce((s, q) => s + q.x, 0) / l.outline.length;
     const cy = l.outline.reduce((s, q) => s + q.y, 0) / l.outline.length;
     const ok = depth >= need - EPS;
