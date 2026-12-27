@@ -55,8 +55,10 @@
       "@permitzip/bim-kernel/lookup": ["./bim-kernel/src/lookup.ts"],
       "@permitzip/bim-pack": ["./bim-pack/src/index.ts"],
       "@permitzip/bim-pack/runtime": ["./bim-pack/src/runtime.ts"],
+      "@permitzip/bim-pack/install": ["./bim-pack/src/install/index.ts"],
       "@permitzip/bim-pack-tutorial": ["./bim-pack-tutorial/src/index.ts"],
       "@permitzip/bim-ifc": ["./bim-ifc/src/index.ts"],
+      "@permitzip/bim-ifc/step-reader": ["./bim-ifc/src/step-reader.ts"],
       "@permitzip/bim-cad": ["./bim-cad/src/index.ts"],
       "@permitzip/bim-pack-structural": ["./bim-pack-structural/src/index.ts"],
       "@permitzip/bim-pack-architecture": ["./bim-pack-architecture/src/index.ts"],
@@ -127,6 +129,7 @@
       "@permitzip/bim-viewer-3d": ["./bim-viewer-3d/src/index.ts"],
       "@permitzip/bim-ui": ["./bim-ui/src/index.ts"],
       "@permitzip/bim-editor-host": ["./bim-editor-host/src/index.ts"],
+      "@permitzip/bim-editor-contracts/*": ["./bim-editor-contracts/src/*"],
       "@permitzip/bim-editor": ["./bim-editor/src/index.ts"],
       "@permitzip/bim-editor/*": ["./bim-editor/src/*"]
     }
