@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-import { resolveSiteClimate } from "../climate";
+import { resolveSiteWeatherStation } from "../climate";
 import {
   MATERIAL_LAYER_SET_KEY,
   applyScenarioOverlay,
@@ -25,7 +25,7 @@ import { lookupInLibrary } from "./library";
 import { extractThermalEnvelopeAndAssumptions } from "../envelope-summary";
 import { evaluateAnalyticalDesignDaySpaces } from "../solver/analytical-design-day";
 import type { EpJsonCompileOptions } from "./compiler";
-import { findBuiltInWeatherStation, type BuiltInWeatherStation } from "./weather-catalog";
+import type { BuiltInWeatherStation } from "./weather-catalog";
 export {
   DEFAULT_ANNUAL_METERS,
   DEFAULT_ANNUAL_SUMMARY_REPORTS,
@@ -219,6 +219,78 @@ function parseMonthIndexFromLabel(raw: string): number | null {
   return null;
 }
 
+// A run may keep an existing hourly meter alongside the monthly one added by
+// the annual exporter. Use the monthly column's units and values together.
+function monthlyMeterIndex(headers: readonly string[], meter: RegExp): number {
+  const monthly = headers.findIndex((h) => meter.test(h) && /\(Monthly\)$/i.test(h));
+  // Preserve the existing aggregation for files with only daily or unlabeled readings.
+  return monthly >= 0 ? monthly : headers.findIndex((h) => meter.test(h));
+}
+
+const MONTH_ENDS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] as const;
+
+// ReadVarsESO puts sizing periods first. Verify every interval backwards
+// from Dec 31 so a design day, duplicate hour or partial run cannot stand
+// in for a full weather year. Hour 24 belongs to the date printed beside it.
+function calendarIntervals(lines: readonly string[], hourlyMeters: readonly number[], dailyMeters: readonly number[]) {
+  const hourly = /:/.test(splitCsvLine(lines[lines.length - 1] ?? "")[0] ?? "");
+  const complete = new Set(hourly ? [...hourlyMeters, ...dailyMeters] : dailyMeters);
+  if (complete.size === 0) return null;
+  const monthEnds = new Set<number>();
+  let row = lines.length - 1;
+  for (let month = 12; month >= 1; month--) {
+    monthEnds.add(row);
+    const leap = month === 2 && /^"?0?2\/29\b/.test(lines[row]?.trimStart() ?? "");
+    const last = leap ? 29 : MONTH_ENDS[month - 1];
+    if (last === undefined) return null;
+    for (let day = last; day >= 1; day--) {
+      for (let hour = hourly ? 24 : 1; hour >= 1; hour--) {
+        if (row === 0) return null;
+        const cells = splitCsvLine(lines[row--] ?? "");
+        const label = cells[0] ?? "";
+        const stamp = /^(\d{1,2})\/(\d{1,2})(?:\s+(\d{1,2}):00:00)?$/.exec(label);
+        if (!stamp || Number(stamp[1]) !== month || Number(stamp[2]) !== day) return null;
+        if (hourly ? Number(stamp[3]) !== hour : stamp[3] !== undefined) return null;
+        for (const i of complete) {
+          if (hourly && hour !== 24 && dailyMeters.includes(i)) continue;
+          if (!Number.isFinite(finiteNum(cells[i], Number.NaN))) complete.delete(i);
+        }
+      }
+    }
+  }
+  return { start: row + 1, hourly, complete, monthEnds };
+}
+
+// ReadVarsESO writes sizing periods before the weather run. With only monthly
+// meters those rows have month names too. With hourly output the monthly value
+// shares the last hour's timestamp. Require a complete Jan–Dec sequence before
+// treating any clock timestamp as a monthly reading.
+function calendarMeterRows(lines: readonly string[], meters: readonly number[]): Set<number> | null {
+  if (!meters.length) return null;
+  const rows = new Set<number>();
+  let format: "name" | "date" | "clock" | undefined;
+  for (let r = lines.length - 1; r > 0; r -= 1) {
+    const cells = splitCsvLine(lines[r] ?? "");
+    if (meters.every((i) => !cells[i])) continue;
+    const label = cells[0] ?? "";
+    const month = 11 - rows.size;
+    if (parseMonthIndexFromLabel(label) !== month) return null;
+    const stamp = /^\d{1,2}\/(\d{1,2})(\s+24:00:00)?$/.exec(label);
+    const kind = !stamp ? "name" : stamp[2] ? "clock" : "date";
+    format ??= kind;
+    if (format !== kind) return null;
+    if (stamp) {
+      const day = Number(stamp[1]);
+      if (day !== MONTH_ENDS[month] && !(month === 1 && day === 29)) return null;
+    } else if (!/^[a-z]+$/i.test(label) || isDesignDayOrSizingTimestamp(label)) {
+      return null;
+    }
+    rows.add(r);
+    if (rows.size === 12) return rows;
+  }
+  return null;
+}
+
 function isDesignDayOrSizingTimestamp(raw: string): boolean {
   const s = raw.trim();
   if (!s) return true;
@@ -309,7 +381,8 @@ export function parseAnnualEnergyResults(
   let unmetCoolingHours: number | null = null;
   let peakDemandKw: number | null = null;
   const monthly = new Array<number>(12).fill(0);
-  let hasSummaryMonthly = false;
+  const summaryMonths = new Set<number>();
+  let hasTabularMonthly = false;
 
   let heatingKwh = 0;
   let coolingKwh = 0;
@@ -321,7 +394,7 @@ export function parseAnnualEnergyResults(
   let waterSystemsKwh = 0;
   let otherKwh = 0;
   let electricityTotalKwh: number | undefined;
-  let monthlyElectricityKwh = 0;
+  const tabularElectricity = new Map<number, number>();
   let fuelTotalKwh = 0;
 
   let source: AnnualEnergyReport["source"] = tabularCsv || meterCsv ? "energyplus_csv" : "energyplus_json";
@@ -342,13 +415,12 @@ export function parseAnnualEnergyResults(
     peakDemandKw = reportedPower(summaryJson.peakDemandKw) ?? reportedPower(summaryJson.peakElectricDemandKw);
 
     if (Array.isArray(summaryJson.monthlyKwh)) {
-      let sum = 0;
       for (let i = 0; i < Math.min(12, summaryJson.monthlyKwh.length); i += 1) {
-        const val = finiteNum(summaryJson.monthlyKwh[i], 0);
+        const val = finiteNum(summaryJson.monthlyKwh[i], NaN);
+        if (!Number.isFinite(val)) continue;
         monthly[i] = val;
-        sum += val;
+        summaryMonths.add(i);
       }
-      if (sum > 0) hasSummaryMonthly = true;
     }
 
     const eu = isPlainRecord(summaryJson.endUses) ? summaryJson.endUses : undefined;
@@ -378,11 +450,8 @@ export function parseAnnualEnergyResults(
     const seenMonthlyTableKeys = new Set<string>();
     let systemHeatingHours: number | null = null;
     let systemCoolingHours: number | null = null;
-    const tabularMonthly = new Array<number>(12).fill(0);
-    let hasTabularMonthly = false;
     let monthlyPeakKw: number | null = null;
     let demandReport = false;
-    const electricityMonths = new Set<number>();
     let entireFacility: boolean | undefined;
 
     for (const rawLine of tabularCsv.split(/\r?\n/)) {
@@ -559,7 +628,7 @@ export function parseAnnualEnergyResults(
         if (skipDuplicateMonthlyTable || headers.length === 0) continue;
         const mIdx = parseMonthIndexFromLabel(cells[1] || cells[0] || "");
         if (mIdx !== null && !seenMonthsInTable.has(mIdx)) {
-          let sumMonth = 0;
+          let sumMonth: number | undefined;
           for (let c = 2; c < Math.min(cells.length, headers.length); c += 1) {
             const h = headers[c] ?? "";
             if (isNonEnergyWaterColumn(h)) continue;
@@ -572,15 +641,15 @@ export function parseAnnualEnergyResults(
             const kwh = finiteNum(cells[c], NaN) * unitScaleToKwh(h);
             if (!Number.isFinite(kwh)) continue;
             if (/^electricity(?::facility)?\s*\[(?:J|Joules?|MJ|GJ|kWh|MWh|kBtu)\]$/i.test(h)) {
-              if (electricityMonths.has(mIdx)) continue;
-              electricityMonths.add(mIdx);
-              monthlyElectricityKwh += kwh;
+              if (tabularElectricity.has(mIdx)) continue;
+              tabularElectricity.set(mIdx, kwh);
             }
-            sumMonth += kwh;
+            sumMonth = (sumMonth ?? 0) + kwh;
           }
           seenMonthsInTable.add(mIdx);
-          if (sumMonth > 0) {
-            tabularMonthly[mIdx] = (tabularMonthly[mIdx] ?? 0) + sumMonth;
+          // A summary reading (including zero) takes precedence only for its own month.
+          if (sumMonth !== undefined && sumMonth >= 0 && !summaryMonths.has(mIdx)) {
+            monthly[mIdx] = (monthly[mIdx] ?? 0) + sumMonth;
             hasTabularMonthly = true;
           }
         }
@@ -590,11 +659,6 @@ export function parseAnnualEnergyResults(
     // JSON and the annual comfort summary take precedence in either report order.
     unmetHeatingHours ??= systemHeatingHours;
     unmetCoolingHours ??= systemCoolingHours;
-    if (hasTabularMonthly && !hasSummaryMonthly) {
-      for (let i = 0; i < 12; i += 1) {
-        monthly[i] = tabularMonthly[i]!;
-      }
-    }
     peakDemandKw ??= monthlyPeakKw;
   }
 
@@ -610,32 +674,99 @@ export function parseAnnualEnergyResults(
         warnings.push(`Skipped ${header} because it reports power. Supply meter energy in J or kWh.`);
         return "";
       });
-      const elecIdx = headers.findIndex((h) => /^electricity:facility\b/i.test(h));
-      const gasIdx = headers.findIndex((h) => /^(?:natural)?gas:facility\b/i.test(h));
-      const distCoolIdx = headers.findIndex((h) => /^districtcooling:facility\b/i.test(h));
-      const distHeatIdx = headers.findIndex((h) => /^districtheating(?:water|steam)?:facility\b/i.test(h));
+      const elecIdx = monthlyMeterIndex(headers, /^electricity:facility\b/i);
+      const gasIdx = monthlyMeterIndex(headers, /^(?:natural)?gas:facility\b/i);
+      const distCoolIdx = monthlyMeterIndex(headers, /^districtcooling:facility\b/i);
+      const distHeatIdx = monthlyMeterIndex(headers, /^districtheating(?:water|steam)?:facility\b/i);
       const kwh = (cells: readonly string[], i: number) =>
         i < 0 ? 0 : finiteNum(cells[i], Number.NaN) * unitScaleToKwh(headers[i]!);
+      const meters = [elecIdx, gasIdx, distCoolIdx, distHeatIdx].filter((i) => i >= 0);
+      const monthlyMeters = meters.filter((i) => /\(monthly\)$/i.test(headers[i] ?? ""));
+      // A monthly column can have a blank even when the same meter has a full
+      // daily or hourly series. Keep those alternatives separate by facility meter.
+      const names = headers.map((header) => header.replace(/\s*\[.*/, "").toLowerCase());
+      const selected = new Set(meters.map((i) => names[i]));
+      const candidates = headers.flatMap((header, i) => {
+        // Keep calendar checks for existing daily imports without a unit label.
+        if (meters.includes(i) && /\(daily\)$/i.test(header)) return [i];
+        const energy = /\[(?:J|Joules?|kWh|MJ|GJ|kBtu|MWh)\]\s*\((?:hourly|daily)\)$/i.test(header);
+        return energy && selected.has(names[i]) ? [i] : [];
+      });
+      const hourlyMeters = candidates.filter((i) => /\(hourly\)$/i.test(headers[i] ?? ""));
+      const dailyMeters = candidates.filter((i) => /\(daily\)$/i.test(headers[i] ?? ""));
+      const intervals = calendarIntervals(lines, hourlyMeters, dailyMeters);
+      // Verified interval dates identify month ends even if every monthly cell
+      // on one of those rows is empty. Earlier sizing rows must stay excluded.
+      const year = intervals?.monthEnds ?? calendarMeterRows(lines, monthlyMeters);
+      const fallback = new Map<number, { column: number; months: Set<number> }>();
+      if (intervals) {
+        for (const i of candidates) {
+          if (meters.includes(i) && !intervals.complete.has(i)) {
+            warnings.push(`Skipped ${headers[i]} because readings are missing. Check the full weather year.`);
+          }
+        }
+        for (const i of monthlyMeters) {
+          const months = new Set<number>();
+          for (const row of intervals.monthEnds) {
+            const cells = splitCsvLine(lines[row] ?? "");
+            if (Number.isFinite(finiteNum(cells[i], Number.NaN))) continue;
+            const month = parseMonthIndexFromLabel(cells[0] ?? "");
+            if (month !== null) months.add(month);
+          }
+          if (!months.size) continue;
+          const column = candidates.find((j) => names[j] === names[i] && intervals.complete.has(j));
+          if (column === undefined) {
+            warnings.push(`Missing readings in ${headers[i]}. Supply a complete monthly, daily or hourly series for this meter.`);
+          } else {
+            fallback.set(i, { column, months });
+            warnings.push(`Used ${headers[column]} for missing months in ${headers[i]}.`);
+          }
+        }
+      }
       let mtrElec = 0;
       let hasMeterElectricity = false;
       let mtrGas = 0;
 
-      const hasFacility = [elecIdx, gasIdx, distCoolIdx, distHeatIdx].some((i) => i >= 0);
-      for (let r = 1; hasFacility && r < lines.length; r += 1) {
+      for (let r = 1; meters.length && r < lines.length; r += 1) {
+        if (year && !fallback.size && monthlyMeters.length === meters.length && !year.has(r)) continue;
         const cells = splitCsvLine(lines[r]!);
         const dateCell = cells[0] ?? "";
-        if (isDesignDayOrSizingTimestamp(dateCell)) continue;
+        const ordinaryRow = !isDesignDayOrSizingTimestamp(dateCell);
+        const monthlyRow = year?.has(r) ?? ordinaryRow;
+        const intervalRow = intervals !== null && r >= intervals.start && intervals.complete.size > 0;
+        if (!ordinaryRow && !monthlyRow && !intervalRow) continue;
         const mIdx = parseMonthIndexFromLabel(dateCell);
         if (mIdx === null) continue;
-        // A blank cell is missing evidence. A numeric zero is a real reading.
-        const eVal = kwh(cells, elecIdx);
-        const gVal = kwh(cells, gasIdx);
-        const mTotal = eVal + gVal + kwh(cells, distCoolIdx) + kwh(cells, distHeatIdx);
+        // Each column needs its own evidence. A monthly total at midnight
+        // does not establish that an hourly column spans the year.
+        const reading = (meter: number) => {
+          if (meter < 0) return undefined;
+          const substitute = fallback.get(meter);
+          const i = substitute?.months.has(mIdx) ? substitute.column : meter;
+          let use = ordinaryRow;
+          if (monthlyMeters.includes(i)) use = monthlyRow;
+          else if (hourlyMeters.includes(i)) use = intervalRow && intervals.complete.has(i);
+          else if (dailyMeters.includes(i) && intervals) {
+            use = intervalRow && intervals.complete.has(i) && (!intervals.hourly || /24:00:00$/.test(dateCell));
+          }
+          if (!use) return undefined;
+          const value = kwh(cells, i);
+          // A missing monthly reading in a verified interval year has already
+          // been flagged. Keep independent complete fuels, without adding a
+          // fictitious zero for this one. Partial CSV rows still need all cells.
+          return intervals && !Number.isFinite(value) ? undefined : value;
+        };
+        const eVal = reading(elecIdx);
+        const gVal = reading(gasIdx);
+        const cool = reading(distCoolIdx);
+        const heat = reading(distHeatIdx);
+        if (eVal === undefined && gVal === undefined && cool === undefined && heat === undefined) continue;
+        const mTotal = (eVal ?? 0) + (gVal ?? 0) + (cool ?? 0) + (heat ?? 0);
         if (!Number.isFinite(mTotal)) continue;
         meterMonthly.set(mIdx, (meterMonthly.get(mIdx) ?? 0) + mTotal);
-        if (elecIdx >= 0) hasMeterElectricity = true;
-        mtrElec += eVal;
-        mtrGas += gVal;
+        if (eVal !== undefined) hasMeterElectricity = true;
+        mtrElec += eVal ?? 0;
+        mtrGas += gVal ?? 0;
       }
 
       // Overlay only the reported months. A partial CSV must not erase the rest of the profile.
@@ -669,13 +800,32 @@ export function parseAnnualEnergyResults(
     const fullMeterYear = meterMonthly.size === 12 && monthlySum > 0;
     totalSiteKwh = fullMeterYear || endUseSum <= 0 ? monthlySum : endUseSum;
   }
-  electricityTotalKwh ??= monthlyElectricityKwh;
+  if (electricityTotalKwh === undefined) {
+    electricityTotalKwh = 0;
+    // Site energy includes other fuels. Keep a smaller electric reading, but
+    // don't price a conflicting one or invent a replacement from the site total.
+    for (const [month, kwh] of tabularElectricity) {
+      // A meter overlay replaces the whole month. At this fallback only
+      // non-electric meters can have supplied it, so its energy is already
+      // attributed. Don't also bill the displaced table's electricity.
+      if (meterMonthly.has(month)) {
+        if (kwh !== 0) warnings.push(`Skipped tabular electricity for month ${month + 1} because only non-electric facility meters supplied the site total. Check the metered fuels before using the cost estimate.`);
+        continue;
+      }
+      const site = monthly[month] ?? 0;
+      if (summaryMonths.has(month) && roundN(kwh, 2) > roundN(site, 2)) {
+        warnings.push(`Skipped tabular electricity for month ${month + 1} because it exceeds site energy. Check the monthly readings before using the cost estimate.`);
+        continue;
+      }
+      electricityTotalKwh += kwh;
+    }
+  }
   if (electricityTotalKwh === 0 && fuelTotalKwh === 0 && totalSiteKwh > 0) {
     // District heat and cooling can account for the whole site. The fallback
     // price below does not identify the energy source.
     warnings.push("The cost estimate uses the electricity rate for all site energy. Check the energy sources and rates before using this estimate.");
   }
-  if (monthlySum <= 0 && totalSiteKwh > 0 && meterMonthly.size === 0) {
+  if (totalSiteKwh > 0 && summaryMonths.size === 0 && !hasTabularMonthly && meterMonthly.size === 0) {
     warnings.push("Monthly energy was estimated by splitting the annual total evenly across 12 months.");
     const avg = totalSiteKwh / 12;
     for (let i = 0; i < 12; i += 1) monthly[i] = avg;
@@ -1161,13 +1311,12 @@ export function compareScenarios(
   options: CompareScenariosOptions = {},
 ): ScenarioComparisonReport {
   const warnings: string[] = [];
-  const site = siteOf(model);
-  const climate = resolveSiteClimate(model);
+  const { climate, selection } = resolveSiteWeatherStation(model);
   if (climate.warning) warnings.push(climate.warning);
-  const station =
-    (climate.stationRef ? findBuiltInWeatherStation(climate.stationRef) : null) ??
-    (site.climate?.weatherAssetRef ? findBuiltInWeatherStation(site.climate.weatherAssetRef) : null) ??
-    findBuiltInWeatherStation(climate.climateZone);
+  const station = selection?.station ?? null;
+  if (!station) {
+    warnings.push(`No built-in station matches climate zone "${climate.climateZone}", so annual energy estimates use New York degree days, not this site's climate.`);
+  }
 
   const baseline = evaluateOneModelState(model, "baseline", "Baseline", station, options);
   const display = unitSystemOf(model) === "metric" ? "metric" : "us";

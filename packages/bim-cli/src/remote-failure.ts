@@ -30,7 +30,16 @@ const CERTIFICATE = new Set(["CERT_HAS_EXPIRED", "CERT_NOT_YET_VALID", "DEPTH_ZE
   "UNABLE_TO_GET_ISSUER_CERT_LOCALLY", "UNABLE_TO_VERIFY_LEAF_SIGNATURE", "ERR_TLS_CERT_ALTNAME_INVALID"]);
 /** The command could not load its own code: an incomplete install, or files from two versions. */
 const NOT_LOADED = new Set(["ERR_MODULE_NOT_FOUND", "MODULE_NOT_FOUND", "ERR_PACKAGE_PATH_NOT_EXPORTED"]);
-const LOAD_WORDS = ["the command could not load its own code", "Reinstall it (npm ci in a checkout), then try again."] as const;
+/** Match before loading optional diagnostics. Never include paths or export names. */
+export function moduleLoadFailure(error: unknown): string | undefined {
+  const { name, code, message } = (error ?? {}) as { name?: unknown; code?: unknown; message?: unknown };
+  // Node gives a missing export the same class as invalid JSON and no code.
+  const fact = typeof code === "string" && NOT_LOADED.has(code) ? code
+    : name === "SyntaxError" && typeof message === "string" && message.includes("does not provide an export named") ? "missing export"
+    : undefined;
+  return fact ? `the command could not load its own code (${fact}). Reinstall it (npm ci in a checkout), then try again.` : undefined;
+}
+
 const CLASSES = new Set(["AbortError", "AggregateError", "RangeError", "ReferenceError", "TypeError"]);
 
 function httpWords(status: number): readonly [string, string] {
@@ -50,23 +59,19 @@ function httpWords(status: number): readonly [string, string] {
 export function remoteFailure(error: unknown): string {
   const say = (what: string, fact: string, next: string) => `Remote command failed: ${what} (${fact}). ${next}`;
   let kind: string | undefined;
-  // Node gives a missing export the same class as text that isn't JSON, and no code. Only the message tells them apart.
-  const { name: thrown, message } = (error ?? {}) as { name?: unknown; message?: unknown };
-  if (thrown === "SyntaxError") {
-    if (typeof message === "string" && message.includes("does not provide an export named")) return say(LOAD_WORDS[0], "missing export", LOAD_WORDS[1]);
-    return "Could not parse the input or server response.";
-  }
   // `fetch` puts the reason in `cause`. A chain can loop, so look only a few deep.
   let at: unknown = error;
   for (let depth = 0; depth < 5 && typeof at === "object" && at !== null; depth++) {
     const { name, code, status, cause } = at as { name?: unknown; code?: unknown; status?: unknown; cause?: unknown };
+    const loadFailure = moduleLoadFailure(at);
+    if (loadFailure) return `Remote command failed: ${loadFailure}`;
+    if (depth === 0 && name === "SyntaxError") return "Could not parse the input or server response.";
     if (typeof code === "string") {
       const known = Object.hasOwn(CONNECTION, code) ? CONNECTION[code] : undefined;
       if (known) return say(known[0], code, known[1]);
       const session = name === "AgentSessionError" && Object.hasOwn(SESSION, code) ? SESSION[code] : undefined;
       if (session) return say(session[0], `model connection ${code}`, session[1]);
       if (CERTIFICATE.has(code)) return say("the server's certificate was not accepted", code, "Check the address, this computer's clock and its trusted certificates.");
-      if (NOT_LOADED.has(code)) return say(LOAD_WORDS[0], code, LOAD_WORDS[1]);
       if (Object.hasOwn(constants.errno, code)) return say("this computer reported an error", code, "Check your network and the output path.");
     }
     if (name === "McpError" && typeof code === "number" && Number.isInteger(code)) {
