@@ -181,6 +181,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "lined-return-elbow-sound", title: "Lined return elbow: sound taken off, room noise and speech between offices",
     builds: "Draws two shop-built return elbows, each up from a ceiling grille, through a 90° turn and over, with a 1 in. liner. Reads one elbow's attenuation per octave band and the noise a ceiling unit leaves in the office (NC, with a limit on dBA) with mechanical.ductAcoustics, from entered sound power, then the speech carried to the next office up one elbow, across the ceiling space and down the other with mechanical.roomCrosstalk. Bands with no published value are withheld in words.",
     topics: ["acoustics", "sound", "noise", "duct noise", "sound attenuation", "attenuation", "octave band", "lined duct", "duct liner", "acoustic liner", "return elbow", "lined elbow", "sound boot", "transfer duct", "return air", "plenum return", "crosstalk", "speech privacy", "NC", "noise criteria", "dBA", "insertion loss", "sound power", "STC", "CAC", "silencer", "mechanical.ductAcoustics", "mechanical.roomCrosstalk", "M-405"] },
+  { name: "hydronic-outlet", title: "Connect a water outlet on equipment with air ducts",
+    builds: "Plans a heater and coil and connects their heating water ports with mechanical.linkSystems. The link is logical and makes no pipe runs.",
+    topics: ["mechanical.linkSystems", "hydronic outlet", "water outlet", "heating water supply", "sourcePort", "mixed air and water", "pipe connector", "hydronic link"] },
   { name: "air-terminals-and-wall-caps", title: "Small air terminals, exterior wall caps and intake hood",
     builds: "Lays out a one-bedroom apartment: 12x12 and 10x10 ceiling diffusers, a 10x6 sidewall register, a 20x20 return filter grille, and on the facade a 6\" hooded wall cap with a damper and bird screen, a dryer cap and a screened intake hood, all built-in, each through a wall opening cut for its sleeve or boot (no hard clash); draws a bath grille with part.terminalParams() so it takes airflow and room; ducts an ERV to the hood, the cap, the bath and the bedroom; and links the ERV to what it serves with mechanical.linkSystems.",
     topics: ["transfer air", "transfer grille", "jumper duct", "mechanical.transfer_air", "air terminal", "small air terminal", "apartment", "office", "diffuser", "small diffuser", "10x10 diffuser", "12x12 diffuser", "sidewall register", "wall register", "return filter grille", "filter grille", "wall cap", "exterior wall cap", "duct collar", "wall hood", "backdraft damper", "bird screen", "dryer vent", "dryer cap", "intake hood", "outdoor air intake", "ERV", "bath exhaust", "terminalParams", "airflow", "room", "linkSystems", "facade", "wallOpening", "wall penetration"] },
@@ -1654,9 +1657,15 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural", "wood", "connection", "ledger", "deck ledger", "bolt", "nail", "toe-nail", "lag screw", "bearing", "post", "beam", "NDS", "allowable stress design", "residential", "net section", "row tear-out", "struct.wood_connection", "struct.wood_connected_member", "struct.wood_bearing"],
   },
   {
+    name: "wood-engineering-checks",
+    title: "Wood engineering checks kept in the model: a joist at its pipes, bolts off centre, a truss and a rafter pair",
+    builds: "Checks a 2x10 joist on what a drain leaves of it and saves the check; a second pipe puts it out of date. Finds the worst of four bolts loaded beside their centre. Works out a king-post truss's member forces, incomplete with no plate values, and hands its reactions to a truss in the model. Checks a rafter pair at a ridge board with its rafter tie and collar tie. SAMPLE values; not for construction.",
+    topics: ["structural", "wood", "hole", "notch", "net section", "joist", "bolt group", "off centre", "truss analysis", "reactions", "rafter tie", "collar tie", "sloped rafter", "NDS", "residential", "struct.wood_cut_section", "struct.wood_fastener_group", "struct.wood_truss_analysis", "struct.wood_sloped_member"],
+  },
+  {
     name: "wood-anchors",
     title: "Anchors in concrete under wood framing: sill bolts, a hold-down and a post base (ACI 318-19)",
-    builds: "Checks four sill bolts on a stem wall under shear along the wall, a hold-down's rod in the wall's end and in a wider footing, and a post base's rod under uplift and shear at once with struct.wood_anchorage (steel, breakout, pullout, side-face blowout, pryout, interaction, spacing and edge distance). Shows what it names as not checked: a seismic load in Seismic Design Category D, a hooked bolt's pullout, and ASD loads. Report only. Sample values; not for construction.",
+    builds: "Checks four sill bolts on a stem wall under shear along the wall, a hold-down's rod in the wall's end and in a wider footing, and a post base's rod under uplift and shear at once with struct.wood_anchorage (steel, breakout, pullout, side-face blowout, pryout, interaction, spacing and edge distance). Then a hooked bolt pulled up, a load beside the anchor's middle and a seismic load in Seismic Design Category D, each with what it needs stated. Shows what it names as not checked without that, and ASD loads. Report only. Sample values; not for construction.",
     topics: ["structural", "wood", "anchor", "anchor bolt", "sill plate", "hold-down", "post base", "concrete", "breakout", "pullout", "pryout", "ACI 318", "residential", "struct.wood_anchorage"],
   },
   {
@@ -1676,6 +1685,24 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Wood roof framing: a gable on a ridge beam and a rafter design (NDS 2018)",
     builds: "Frames a 30 ft x 24 ft gable at 6/12 in 2x8 rafters at 16 in. from the engineer's inputs: two eave walls with a 2 in. heel (4 in. seats) and a 3-2x12 ridge beam on three 6x6 posts. Reports the planes, schedule, cut list with pitch, seats and findings; designs rafter R5-f0 with struct.wood_roof_member under the NDS 2018 Code of Record (horizontal span, slope and seat from the framing, loads on plan and sample design values stated, converted to the equivalent beam along the slope); saves the design and the framing as parts and reads both back.",
     topics: ["structural", "wood", "roof framing", "rafter", "rafters", "common rafter", "ridge beam", "ridge board", "hip", "jack rafter", "birdsmouth", "seat cut", "heel", "pitch", "skylight", "cut list", "schedule", "trusses", "NDS", "residential", "struct.wood_roof_member"],
+  },
+  {
+    name: "lumber-order",
+    title: "Lumber to buy for a framed room, and how to cut it",
+    builds: "A 24 ft x 12 ft room of 2x6 walls with a door and a window, then the lumber order for it: lengths to buy of each size and wood, a cutting plan for every stick, the saw cuts and offcuts, and the least any plan could buy. Treated bottom plates stay on their own sticks, long plates are joined only because the engineer says so, and header wood that isn't stated is listed as left out. Compares it with buying 16 ft lengths alone. SAMPLE wood and lengths.",
+    topics: ["structural", "wood", "lumber", "cut list", "cutting plan", "stock length", "purchasing", "waste", "board feet", "takeoff", "framing", "residential"],
+  },
+  {
+    name: "wood-panels-and-purchase",
+    title: "Lay a house's sheathing, count its nails and price what to buy",
+    builds: "A framed two-story 40 ft x 24 ft house with doors and windows, then its wall, floor and roof panels laid on the framing (structural.woodPanels), with cuts, joints and nails; the nailing between members and one purchase list (structural.woodPurchase); SAMPLE prices, one a quotation that goes out of date when a window is widened. A list to CSV and back.",
+    topics: ["structural", "wood", "sheathing", "panel", "plywood", "nails", "fasteners", "purchase", "price", "quote", "takeoff", "CSV", "house", "residential"],
+  },
+  {
+    name: "wood-house-status",
+    title: "Where a wood house stands, and what it is built from",
+    builds: "A 24 ft x 12 ft room of 2x6 walls, then structural.woodHouseStatus: the framing passes and every stage not started says so. With a lumber order, structural.woodTakeoff counts the lumber and the faces to sheathe and lists what it can't count. Saved wall parts turn stale when the window is widened.",
+    topics: ["structural", "wood", "house", "status", "stale", "stage", "takeoff", "quantities", "sheathing", "schedule", "residential"],
   },
   { name: "residential-house-setup", title: "Frame a whole house from stated lumber",
     builds: "A two-story house framed from the lumber and span limits you state. structural.proposeHouseFraming finds which way the joists run, the one interior wall they need, the ridge beam's posts and the bearing walls, and says why; applyHouseFraming stores what is complete; proposing again keeps what is framed. Sample sizes, not a design.",
@@ -2185,8 +2212,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "wall-type-thickness",
     title: "Wall thickness against its type",
-    builds: "Joins two walls of one 6 in. partition type at a tee. The 6 in. wall spans a 4 in. return and the 4 1/2 in. wall meets its face. Runs the wall-thickness-differs-from-type check with checks.clashes onlyRules: one warning names the thinner wall, its type and the 1 1/2 in. difference. The fix option clears that wall's type and gives it back with building.setType, which sets it to the type's thickness.",
-    topics: ["wall type", "wall thickness", "wall junction", "T junction", "mixed wall thickness", "join walls", "type thickness", "thickness differs from type", "wall-thickness-differs-from-type", "wall drawn at its own size", "ifc export", "type mismatch", "coordination", "onlyRules", "lint", "building.setType"],
+    builds: "Joins two walls of one 6 in. partition type at a tee. The 6 in. wall spans a 4 in. return and the 4 1/2 in. wall meets its face. At a bend, two 6 in. walls meet opposite faces of a 6 in. return. Runs the wall-thickness-differs-from-type check with checks.clashes onlyRules: one warning names the thinner wall, its type and the 1 1/2 in. difference. The fix option clears that wall's type and gives it back with building.setType, which sets it to the type's thickness.",
+    topics: ["wall type", "wall thickness", "wall junction", "T junction", "bent wall", "skewed tee", "mixed wall thickness", "join walls", "type thickness", "thickness differs from type", "wall-thickness-differs-from-type", "wall drawn at its own size", "ifc export", "type mismatch", "coordination", "onlyRules", "lint", "building.setType"],
   },
   {
     name: "ceiling-thickness",

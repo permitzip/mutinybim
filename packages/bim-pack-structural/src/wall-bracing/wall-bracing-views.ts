@@ -34,7 +34,7 @@ export const WALL_BRACING_PLAN_GRAPHICS: ClassPlanGraphicsRow = {
       const past = 2 * FT;
       const across = (read?.lines ?? []).filter((o) => o.levelId === l.levelId && o.dir === l.dir).map((o) => o.at);
       const side = l.at < (Math.min(...across) + Math.max(...across)) / 2 ? -1 : 1;
-      out.push({ form: "line", a: p(l.from - past, l.at), b: p(l.to + past, l.at), pen: "thin", dash: "12 3 2 3" });
+      out.push({ form: "line", a: p(l.from - past, l.at), b: p(l.to + past, l.at), pen: "thin", dash: "center" });
       text(p(l.from - past - 1.5 * FT, l.at), `BWL ${l.id}`, true);
       for (const s of l.panels) {
         // A narrow panel somebody meant to count and that doesn't is shown as such; an ordinary short pier isn't a panel.
@@ -216,8 +216,9 @@ export function wallBracingSheetSpec(model: ModelState, request: CalcSheetBuildR
       { section: "IRC 2021 R602.10.1 to R602.10.5", note: "Line spacing, panel locations, least lengths and the adjustment factors of Tables R602.10.3(2) and (4)." },
       { section: "Tables R602.10.3(1) and (3)", note: "Lengths before adjustment are the engineer's reading, with its source below. They are not checked against the tables." },
       { section: "IRC 2021 R602.10.6 and Table R602.10.5", note: "Portal frames and alternate panels: where each is allowed, least length, length counted. Hold-down and strap forces are the engineer's reading." },
+      ...(built.some((p) => p.checks.some((c) => c.clause.startsWith("R602.10.8"))) ? [{ section: "IRC 2021 R602.10.8 and R602.10.9", note: "Panel connections and supports, as stated. Stem wall reinforcement by Figure R602.10.9 is the engineer's word." }] : []),
       ...figures,
-      { section: "Not covered", note: `${[...new Set(built.flatMap((p) => p.standing.notVerified))].join("; ") || "panel connections (R602.10.8)"}; panel support (R602.10.9). No pass is given for these.` },
+      { section: "Not covered", note: `${[...new Set(built.flatMap((p) => p.standing.notVerified))].join("; ") || "nothing on these lines beyond the findings below"}. No pass is given for these.` },
     ],
     sections: constructionOnly ? construction : [
       { title: "Basis (stated)", headers: ["Item", "Value", "Source"], rows: [

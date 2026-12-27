@@ -161,7 +161,7 @@ export interface WoodCheckInfo {
   readonly input: Readonly<Record<string, unknown>>;
 }
 
-function outputInfo(out: { readonly values: ReturnType<typeof runWoodBearing>["values"]; readonly steps: ReturnType<typeof runWoodBearing>["steps"]; readonly issues: ReturnType<typeof runWoodBearing>["issues"] }, input: Readonly<Record<string, unknown>>): WoodCheckInfo {
+export function outputInfo(out: { readonly values: ReturnType<typeof runWoodBearing>["values"]; readonly steps: ReturnType<typeof runWoodBearing>["steps"]; readonly issues: ReturnType<typeof runWoodBearing>["issues"] }, input: Readonly<Record<string, unknown>>): WoodCheckInfo {
   const values = Object.fromEntries(out.values.map((v) => [v.key, typeof v.value === "object" ? JSON.stringify(v.value) : v.value]));
   const status = values.status === "passes" || values.status === "fails" || values.status === "refused" ? values.status : "incomplete";
   return {
