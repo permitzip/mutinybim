@@ -53,7 +53,7 @@ function fastenersOf(text: string): ConnectorRecord["fasteners"] | null {
 
 export function connectorRecordsFromCsv(text: string): { readonly records: Readonly<Record<string, ConnectorRecord>>; readonly refused: readonly RefusedRecord[] } | { readonly refusedFile: string } {
   const table = csvCells(text);
-  if (typeof table === "number") return { refusedFile: `row ${table} opens a quote that is never closed.` };
+  if (!Array.isArray(table)) return { refusedFile: `row ${table.row} ${table.why}.` };
   const head = (table[0] ?? []).map((h) => h.trim().toLowerCase());
   const unknown = head.filter((h) => !CONNECTOR_CSV_COLUMNS.some((c) => c === h));
   if (unknown.length) return { refusedFile: `its header has ${unknown.map((u) => (u ? `"${u}"` : "a blank column")).join(", ")}, which this doesn't read. The columns are ${CONNECTOR_CSV_COLUMNS.join(", ")}: pounds and inches.` };
