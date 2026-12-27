@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { canonicalJson, isPlaced, type BimElement, type PartTypeDefinition, type Vec2 } from "@permitzip/bim-kernel";
+import { canonicalJson, isPlaced, organizationOf, phaseCoversOverlap, type BimElement, type PartTypeDefinition, type Vec2 } from "@permitzip/bim-kernel";
+import { FRAMING_PART_CLASS_ID } from "../classes";
 import { STRUCTURAL_MATERIAL } from "../materials";
 import { planeZ } from "../wood-roof/roof-framing-members";
 import { unit, type CfsDeckMember, type CfsPiece } from "./cfs-deck-members";
@@ -60,19 +61,21 @@ export function deckSymbol(p: PartPlan): PartTypeDefinition["symbol"] {
 }
 
 export function matchesDeckGeometry(type: BimElement, plan: PartPlan): boolean {
-  return type.kind === "part_type" && type.definition.hosting === "free" &&
+  // A solid model takes precedence over the fallback extrusions. Saved steel uses extrusions only.
+  return type.kind === "part_type" && !type.definition.model && type.definition.hosting === "free" &&
     canonicalJson(type.definition.geometry) === canonicalJson(plan.geometry) &&
     canonicalJson(type.definition.symbol) === canonicalJson(deckSymbol(plan));
 }
 
 /** Compare with the exact projection used for saving. Read by member id, without scanning other sets. */
-export function savedDeckStatus(elements: Readonly<Record<string, BimElement>>, setId: string, members: readonly CfsDeckMember[]) {
+export function savedDeckStatus(elements: Readonly<Record<string, BimElement>>, set: BimElement, host: BimElement, members: readonly CfsDeckMember[]) {
+  const org = organizationOf({ elements, connections: [] });
   const reads = new Set<string>();
   let changed = false;
   for (const member of members) {
     reads.add(member.id);
     const part = elements[member.id];
-    if (part?.kind !== "part" || !isPlaced(part)) {
+    if (part?.kind !== "part" || part.classId !== FRAMING_PART_CLASS_ID || !isPlaced(part) || !phaseCoversOverlap(org, part, set, host)) {
       changed = true;
       continue;
     }
@@ -82,7 +85,7 @@ export function savedDeckStatus(elements: Readonly<Record<string, BimElement>>, 
     const level = elements[part.levelId];
     const type = elements[part.typeId];
     if (level?.kind !== "level" || !type || part.planeId || part.host ||
-        part.values[CFS_DECK_PART_KEYS.set] !== setId || part.values[CFS_DECK_PART_KEYS.member] !== member.key) {
+        part.values[CFS_DECK_PART_KEYS.set] !== set.id || part.values[CFS_DECK_PART_KEYS.member] !== member.key) {
       changed = true;
       continue;
     }

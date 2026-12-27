@@ -6,7 +6,7 @@
  */
 import { asElementId, fieldProviderRegistry, playCopy, type Command } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
-import { building, checks, routes, structural, type SteelFloorSpec } from "@permitzip/bim-script";
+import { building, checks, parts as partKit, routes, structural, units, type SteelFloorSpec } from "@permitzip/bim-script";
 import { houseFramingCommands, proposeHouseFraming, cfsDeckMemberId, cfsGross, floorFramingOf, planCfsDeckSave, savedCfsDeckPartIds, parseCfsDesignation } from "../src";
 import { cfsDeckStrips } from "../src/cfs/cfs-deck-design";
 import { CFS_DECK_CLASH_RULE_ID } from "../src/cfs/cfs-deck-lint";
@@ -376,6 +376,16 @@ describe("the model around it", () => {
     expect(read(back, "SF").saved).toBe(false);
   });
 
+  it("checks the phases a saved member must cover, without rejecting an earlier start", async () => {
+    const saved = await edit(await floor({ holes: [] }), (ctx) => void structural.saveSteelFloor(ctx, "FL2"));
+    const id = read(saved, "SF").members.find((m) => m.role === "joist")!.id;
+    const later = apply(saved, [{ type: "create_phase", phaseId: "later", name: "Later" }]);
+    const altered = (command: Command) => read(apply(later, [command]), "SF").stale;
+    expect(altered({ type: "set_element_phases", ids: [id], phaseCreated: "phase-existing" })).toBe(false);
+    expect(altered({ type: "set_element_phases", ids: [id], phaseCreated: "later" })).toBe(true);
+    expect(altered({ type: "demolish_elements", ids: [id] })).toBe(true);
+  });
+
   it("checks the physical saved members even when the framing inputs have not changed", async () => {
     const saved = await edit(await floor({ holes: [] }), (ctx) => void structural.saveSteelFloor(ctx, "FL2"));
     const original = read(saved, "SF");
@@ -392,6 +402,7 @@ describe("the model around it", () => {
     expect(plan.replaced).not.toContain(copy.id);
     for (const cmd of [
       { type: "delete_elements", ids: [id], policy: "disconnect" },
+      { type: "set_element_class", elementIds: [id], classId: null },
       { type: "move_elements", ids: [id], delta: { x: 0, y: IN } },
       { type: "move_elements", ids: [id], delta: { x: 0, y: 0 }, dzMm: IN },
     ] as Command[]) {
@@ -401,8 +412,24 @@ describe("the model around it", () => {
       expect(codes(current)).toContain("saved-stale");
       const repaired = await edit(changed, (ctx) => void structural.saveSteelFloor(ctx, "FL2"));
       expect(read(repaired, "SF").stale).toBe(false);
-      expect(repaired.elements[id]).toMatchObject({ position: part.position, offsetMm: part.offsetMm });
+      expect(repaired.elements[id]).toMatchObject({ classId: part.classId, position: part.position, offsetMm: part.offsetMm });
     }
+  });
+
+  it("refuses a replacement solid model even if the steel type still lists its original extrusions", async () => {
+    const saved = await edit(await floor({ holes: [] }), (ctx) => void structural.saveSteelFloor(ctx, "FL2"));
+    const part = saved.elements[read(saved, "SF").members.find((m) => m.role === "joist")!.id];
+    if (part?.kind !== "part") throw new Error("missing saved joist");
+    const type = saved.elements[part.typeId];
+    if (type?.kind !== "part_type") throw new Error("missing member type");
+    const cube = partKit.part("Test cube", { type: "5 mm", category: "generic" });
+    cube.box({ length: units.mm(5), width: units.mm(5), height: units.mm(5) });
+    const { model } = cube.build();
+    if (!model) throw new Error("missing solid model");
+    const definition = { ...type.definition, model };
+    const changed = apply(saved, [{ type: "save_part_types", types: [{ typeId: type.id, definition }] }]);
+    expect(read(changed, "SF").stale).toBe(true);
+    expect(planCfsDeckSave(changed.elements, saved.elements.SF!, "L2")).toMatchObject({ ok: false, reason: expect.stringContaining(type.id) });
   });
 
   it("never reports a modified steel section as current or reuses its altered shape on save", async () => {

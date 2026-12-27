@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { derivedId, elementsOfKind, levelOf, type BimElement, type Command, type UnitSystem, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { FRAMING_PART_CLASS_ID } from "../classes";
 import { inputDigest } from "../json-parts";
 import { cfsDeckMemberId, cfsDeckOf, type CfsDeckRead } from "./cfs-deck-from-model";
 import { cfsDeckPartPlan, deckSymbol, matchesDeckGeometry } from "./cfs-deck-parts";
@@ -55,7 +56,7 @@ export function planCfsDeckSave(elements: Elements, set: BimElement, levelId: st
     commands.push({ type: "place_part", partId: m.id, typeId, ...(first ? { partType: definition } : {}), levelId, position: p.position, rotationDeg: p.rotationDeg, offsetMm: p.offsetMm, ...(p.mount ? { mount: p.mount } : {}), mark: m.key.slice(0, 40) } as Command);
   }
   const placed = read.members.map((m) => m.id);
-  for (let i = 0; i < placed.length; i += 500) commands.push({ type: "set_element_class", elementIds: placed.slice(i, i + 500), classId: "struct.framing_part" } as Command);
+  for (let i = 0; i < placed.length; i += 500) commands.push({ type: "set_element_class", elementIds: placed.slice(i, i + 500), classId: FRAMING_PART_CLASS_ID } as Command);
   for (const m of read.members) commands.push({ type: "set_element_values", elementIds: [m.id], values: { [CFS_DECK_PART_KEYS.set]: set.id, [CFS_DECK_PART_KEYS.member]: m.key } } as Command);
   commands.push({ type: "set_element_values", elementIds: [set.id], values: cfsDeckSavedValues(kind, { signature: read.signature, count: placed.length }) } as Command);
   return { ok: true, commands, placed, replaced, read };

@@ -116,7 +116,7 @@ function compute(elements: Elements, el: BimElement, kind: CfsDeckKind, units: U
   if (twins.length > 1) findings.push({ code: "framed-twice", severity: "warning", message: `The ${kind} ${hostId} also has steel framing sets ${twins.slice(1).join(", ")}, which frame nothing. Delete them.` });
   const { members } = laid;
 
-  const parts = settings.saved ? savedDeckStatus(elements, el.id, members) : null;
+  const parts = settings.saved ? savedDeckStatus(elements, el, host, members) : null;
   const stale = settings.saved !== null && (settings.saved.signature !== laid.signature || settings.saved.count !== members.length || !!parts?.changed);
   const mismatch = "Saved steel parts are missing or differ from the framing. Check the full model and framing inputs before saving again.";
   if (stale) findings.push({ code: "saved-stale", severity: "warning", message: mismatch });

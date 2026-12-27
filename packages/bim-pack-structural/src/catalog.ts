@@ -1,3 +1,4 @@
+import { FRAMING_PART_CLASS_ID } from "./classes";
 import type { PackClass, PackParameterSet, ServiceRow } from "@permitzip/bim-pack/runtime";
 import { FOOTING_BUTTS_KEY } from "./footing-butt";
 import { FOOTING_JOINED_KEY, FOOTING_OUTLINE_KEY, FOOTING_STEPS_KEY, OUTLINE_MAX_VERTICES, STEPS_MAX_CORNERS } from "./footing-outline";
@@ -23,6 +24,8 @@ import { FOUNDATION_DEPTH_CLASS, foundationDepthParameters } from "./foundation-
 import { MASONRY_WALL_CLASS, masonryWallParameters } from "./masonry/masonry-wall-settings";
 import { LATERAL_SYSTEM_CLASS, lateralSystemParameters } from "./lateral/lateral-settings";
 
+export { FRAMING_PART_CLASS_ID };
+
 /**
  * The pack's classes, parameters and service row, as data.
  *
@@ -31,18 +34,6 @@ import { LATERAL_SYSTEM_CLASS, lateralSystemParameters } from "./lateral/lateral
  * reads. Elements take a class by their explicit `classId`; the class index
  * honours it, so nothing here is recognised by guessing.
  */
-
-/**
- * The class of a frame piece drawn as a part: a column, rafter, base or cap
- * plate, brace rod, purlin or girt of a supplier's frame brought in as part
- * types. A part takes it explicitly (`set_element_class`); nothing is
- * recognised by guessing, so a `generic` part nobody classed stays what it
- * was. It draws under Structure, and the coordination check reads the same
- * answer: such a part is an obstacle to services, as a column or beam is,
- * and starts a clash of its own only where it runs out through a roof or an
- * exterior wall.
- */
-export const FRAMING_PART_CLASS_ID = "struct.framing_part";
 
 export const STRUCT_CLASSES: readonly PackClass[] = [
   { id: "struct.beam_steel", label: "Steel beams", discipline: "structure", parent: "struct.beam", ifc: { entity: "IfcBeam", predefinedType: "BEAM", typeEntity: "IfcBeamType", import: { rule: "kernel.beam", options: { sectionNameField: "struct.section" } } }, description: "A rolled steel beam placed along a line, with a section from the catalogue." },
