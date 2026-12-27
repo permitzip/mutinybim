@@ -218,6 +218,23 @@ function alternateConnector(connectors: readonly ResolvedConnector[]): string | 
   return connectors.find((c) => isElectricalCircuitConnector(c) && ALTERNATE.test(c.id))?.id ?? null;
 }
 
+/** An exact primary nameplate can identify a transformer without making
+ * 4160 V a supported panel, secondary or utilization voltage. */
+function transformerPrimary(type: PartTypeElement, part: PartInstance, phases: 1 | 3 | null): VoltageSystem | null {
+  const text = str(type, part, "primary_system");
+  const voltage = num(type, part, "primary_voltage");
+  const primaryPhases = num(type, part, "primary_phases");
+  const primary4160 = text !== null && /^4160(?:\s*V)?\s*3[- ]?(?:PH(?:ASE)?|Ø)\s*3[- ]?W(?:IRE)?$/i.test(text);
+  if (primary4160 || voltage === 4160) {
+    if ((text && !primary4160) || (voltage !== null && voltage !== 4160)) return null;
+    if ((primaryPhases ?? phases ?? 3) !== 3 || (num(type, part, "primary_wires") ?? 3) !== 3) return null;
+    return { lineToLine: 4160, lineToNeutral: null, phases: 3, wires: 3 };
+  }
+  if (text) return parseVoltageSystem(text);
+  const pph = phasesOf(primaryPhases) ?? phases ?? 3;
+  return voltage !== null ? voltageSystemFrom(voltage, pph, pph === 3 ? 3 : 2) : null;
+}
+
 /**
  * What a part supplies, when it is distribution equipment: the electrical
  * equipment category with a readable voltage system. Reads, in order, a
@@ -247,13 +264,10 @@ export function distributionOf(elements: Elements, part: PartInstance): Distribu
   const spaces = num(type, part, "circuits", "spaces", "poles");
   const name = partName(type, part);
   if (kind === "transformer") {
-    const primaryText = str(type, part, "primary_system");
     const secondaryText = str(type, part, "secondary_system");
-    const pv = num(type, part, "primary_voltage");
     const sv = num(type, part, "secondary_voltage", "voltage");
-    const pph = phasesOf(num(type, part, "primary_phases")) ?? phases ?? 3;
     const sph = phasesOf(num(type, part, "secondary_phases")) ?? phases ?? 3;
-    const supply = primaryText ? parseVoltageSystem(primaryText) : pv !== null ? voltageSystemFrom(pv, pph, pph === 3 ? 3 : 2) : null;
+    const supply = transformerPrimary(type, part, phases);
     const system = secondaryText ? parseVoltageSystem(secondaryText) : sv !== null ? voltageSystemFrom(sv, sph) : null;
     if (!supply || !system) return null;
     return { kind, name, system, supply, spaces: null, busA: null, mainA: null, kva, input, alternateInput: null, port: "secondary", ocpdRole: "passthrough" };
