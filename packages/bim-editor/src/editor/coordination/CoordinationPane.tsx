@@ -45,6 +45,7 @@ const RULESET_LABEL: Readonly<Record<(typeof RULESETS)[number], string>> = {
   coordination: 'Clashes and placement',
   documents: 'Drawings and sheets',
   issue: 'Before issuing a set',
+  constructability: 'Details that often become RFIs',
 }
 
 const SEVERITY_VARIANT = { error: 'destructive', warning: 'secondary', info: 'outline' } as const

@@ -957,9 +957,9 @@ describe("createShowcaseDemoModel", () => {
     expect(count("grid")).toBe(30 + hallAxes.length + DEFAULT_CROP_GRIDS.length + RING_GRID_IDS.rings.length + RING_GRID_IDS.radials.length);
     // Three building roofs plus the P-001 vent detail, M-212 wing, A-202 partition,
     // A-501 cool roof, A-1097 gable roof, A-1110 clay barrel tile gable, the M-307 stand-in roof, A-203's five bays, the one A-204's
-    // sloped wall follows, A-205's three, the A-1109 gable roof with openings
+    // sloped wall follows, A-205's three, the A-1109 gable roof with openings and the lean-to beside it,
     // S-610's framed gable, S-611's two-story house, S-612's, S-613's, S-615's and S-624's, and S-625's four.
-    expect(count("architecture.roof")).toBe(29);
+    expect(count("architecture.roof")).toBe(30);
     // The building's own, and the one in S-623's framed bay.
     expect(count("architecture.stair")).toBe(2);
     expect(count("part")).toBeGreaterThanOrEqual(70);
@@ -1364,6 +1364,7 @@ describe("createShowcaseDemoModel", () => {
       "A-1108",
       "A-1109",
       "A-1110",
+      "A-1115",
       "A-1260",
       "A-151",
       "A-201",
@@ -1492,12 +1493,14 @@ describe("createShowcaseDemoModel", () => {
       "G-924",
       "G-925",
       "G-926",
+      "G-927",
       "G-928",
       "G-931",
       "G-940",
       "G-945",
       "G-946",
       "G-950",
+      "G-955",
       "G-965",
       "G-970",
       "G-975",
@@ -1553,6 +1556,7 @@ describe("createShowcaseDemoModel", () => {
       "M-405",
       "M-406",
       "M-407",
+      "M-408",
       "M-501",
       "M-701",
       "P-001",
@@ -2221,7 +2225,7 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "A-204") {
         // Four walls in plan, what stands in them, and what the check says.
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
-        for (const mark of ["W-1", "W-2", "W-3", "W-4", "BUP-1", "HDR-1", "CD-1", "CD-2", "CD-3", "BX-1", "BX-2", "BX-3", "BX-4"]) expect(printed).toContain(mark);
+        for (const mark of ["W-1", "W-2", "W-3", "W-4", "BUP-1", "HDR-1", "CD-1", "CD-2", "CD-3", "CD-4", "CD-5", "BX-1", "BX-2", "BX-3", "BX-4"]) expect(printed).toContain(mark);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-a204-studs")).toBe(true);
       } else if (sh.number === "M-316") {
         // Four ducts in one section, the ceilings over them, and what the check says.
@@ -2236,6 +2240,11 @@ describe("createShowcaseDemoModel", () => {
         // Two shaded 3D views of three mats and crossed braces on one floor.
         expect(scene.primitives.filter((p) => p.kind === "fill").length).toBeGreaterThan(30);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("MATS AND BRACES FROM THE NORTH-EAST");
+      } else if (sh.number === "G-927") {
+        // One rack in its own colors, in gray and as lines.
+        const fills = scene.primitives.flatMap((p) => (p.kind === "fill" ? [p] : []));
+        expect(new Set(fills.map((p) => p.color)).size).toBeGreaterThan(5);
+        expect(fills.some((p) => p.color === undefined)).toBe(true);
       } else if (sh.number === "M-407") {
         // One live drawing: each blank with its cut and bend lines, and the list.
         expect(scene.primitives.length).toBeGreaterThan(100);
@@ -2257,6 +2266,11 @@ describe("createShowcaseDemoModel", () => {
         expect(labels).toEqual(expect.arrayContaining(["SF-6", "40 x 2 in. orifices at 4, 6 and 8 o'clock", "0.48 in. w.c.", "10 assumed, not confirmed", "GRAND TOTAL"]));
         expect(scene.primitives.filter((p) => p.kind === "circle").length).toBeGreaterThanOrEqual(40);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-m406-fabric-duct")).toBe(true);
+      } else if (sh.number === "M-408") {
+        // One table of worked airflows and what they leave out.
+        const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        for (const text of ["2A, two bedrooms", "52.7", "Not calculated", "Not supported"]) expect(printed).toContain(text);
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-m408-basis")).toBe(true);
       } else if (sh.number === "E-153") {
         // One live schedule: the bill of materials, with two long-lead rows (showcase-bill-of-materials.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
