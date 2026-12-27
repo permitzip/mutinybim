@@ -322,6 +322,9 @@ function planUnit(doc: Doc, input: StagedUnitExportInput, equipment: HvacTopolog
     const [dryBulb, enthalpy] = [optional("economizer.high_limit"), optional("economizer.high_limit_enthalpy")];
     if (unusable) say(unusable.message);
     else if (dryBulb === null && enthalpy === null) say(gapOf("economizer.high_limit") ?? "its economizer's high limit is not set.");
+    // Listed in the sequence with no value: the run goes by the other limit, and says so.
+    else gaps.push(...model.gaps.filter((g) => g.id.startsWith("economizer.high_limit")).map((g) => g.message));
+    limits.push(...(model.cautions ?? []).map((c) => c.message));
     economizer = {
       delay: Math.ceil(required("economizer.compressor_delay") / 60 - 1e-9),
       // As the ordinary export writes them, in EnergyPlus's own enthalpy.

@@ -1445,9 +1445,13 @@ function roofOverOutlet(model: Pick<ModelState, "elements">, at: P3, linked: rea
 }
 
 /** What is known not to have been read, for an outlet with no roof over it. Null: nothing says a link is missing, so nothing is said. */
-function unreadRoofWords(net: Dwv, linked: readonly LinkedSurfaceSource[], gap: LinkedGap): string | null {
+function unreadRoofWords(net: Dwv, linked: readonly LinkedSurfaceSource[], gap: LinkedGap, unread: readonly string[]): string | null {
   if (gap === "left_out") return "linked models are left out of this check";
-  if (gap === "not_read") return "linked models were not fully read";
+  if (gap === "not_read") {
+    const [first] = unread;
+    if (first === undefined) return "linked models were not fully read";
+    return `linked model "${shortName(first)}"${unread.length > 1 ? ` and ${unread.length - 1} more were` : " was"} not fully read`;
+  }
   return levelsNameUnreadLink({ elements: net.els }, linked) ? "the linked model its levels name was not read" : null;
 }
 
@@ -1992,7 +1996,7 @@ function checkCommonVents(net: Dwv, out: VentLayoutFinding[]): void {
 }
 
 /** Every venting layout check, from one walk of the model's drainage and vent piping. */
-export function analyzeVentLayout(model: Pick<ModelState, "elements"> & { readonly settings?: ModelState["settings"] }, rulesOverride?: ResolvedPlumbingCodeRules, linked: readonly LinkedSurfaceSource[] = [], linkedGap: LinkedGap = null): VentLayoutAnalysis {
+export function analyzeVentLayout(model: Pick<ModelState, "elements"> & { readonly settings?: ModelState["settings"] }, rulesOverride?: ResolvedPlumbingCodeRules, linked: readonly LinkedSurfaceSource[] = [], linkedGap: LinkedGap = null, linkedUnread: readonly string[] = []): VentLayoutAnalysis {
   const els = model.elements;
   const rules = rulesOverride ?? resolvePlumbingCodeRulesFromEntry(projectPlumbingSettings(els));
   const net = new Dwv(els, rules, unitSystemOf(model));
@@ -2028,7 +2032,7 @@ export function analyzeVentLayout(model: Pick<ModelState, "elements"> & { readon
     return over;
   };
   const flagged = checkAirAdmittanceValves(net, comps, of, findings, roofAt);
-  checkVentRoofTerminals(net, comps, findings, roofAt, flagged, () => unreadRoofWords(net, linked, linkedGap));
+  checkVentRoofTerminals(net, comps, findings, roofAt, flagged, () => unreadRoofWords(net, linked, linkedGap, linkedUnread));
   checkVentHeaders(net, comps, findings);
 
   const fixtures: FixtureVenting[] = net.fixtures.map((f) => {
@@ -2061,6 +2065,6 @@ export function analyzeVentLayout(model: Pick<ModelState, "elements"> & { readon
 }
 
 /** The venting layout findings alone (see `analyzeVentLayout`). */
-export function checkVentLayout(model: Pick<ModelState, "elements"> & { readonly settings?: ModelState["settings"] }, rulesOverride?: ResolvedPlumbingCodeRules, linked: readonly LinkedSurfaceSource[] = [], linkedGap: LinkedGap = null): readonly VentLayoutFinding[] {
-  return analyzeVentLayout(model, rulesOverride, linked, linkedGap).findings;
+export function checkVentLayout(model: Pick<ModelState, "elements"> & { readonly settings?: ModelState["settings"] }, rulesOverride?: ResolvedPlumbingCodeRules, linked: readonly LinkedSurfaceSource[] = [], linkedGap: LinkedGap = null, linkedUnread: readonly string[] = []): readonly VentLayoutFinding[] {
+  return analyzeVentLayout(model, rulesOverride, linked, linkedGap, linkedUnread).findings;
 }
