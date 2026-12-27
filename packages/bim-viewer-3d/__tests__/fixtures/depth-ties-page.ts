@@ -33,7 +33,8 @@ const solidOf = (elementId: Solid["elementId"], { group, center, positions, indi
   elementId, version: 0, group, shape: "mesh", center, size: [1, 1, 1], yaw: 0, mesh: { positions: Float32Array.from(positions), indices: Uint32Array.from(indices) },
 });
 
-export async function drawShots(shots: readonly Shot[]): Promise<Seen> {
+/** Calls `drawing` before each shot, so the test knows which one it's on. */
+export async function drawShots(shots: readonly Shot[], drawing: (shot: number) => Promise<unknown>): Promise<Seen> {
   const page = document.createElement("div");
   page.style.cssText = `position:fixed;inset:0;width:${WIDTH}px;height:${HEIGHT}px`;
   document.body.append(page);
@@ -56,6 +57,7 @@ export async function drawShots(shots: readonly Shot[]): Promise<Seen> {
 
   const seen: [number, number][] = [];
   for (const { first, second, look: { at: [x, y, z], elevationDeg, distanceM, closeBy: held } } of shots) {
+    await drawing(seen.length);
     inside.nativeRoot.clear();
     [first, second].forEach((body, i) => {
       const { group } = body, id = asElementId(`b${i}`);

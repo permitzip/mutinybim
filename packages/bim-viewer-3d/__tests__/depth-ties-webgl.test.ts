@@ -18,54 +18,73 @@ import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { build } from "esbuild";
 import * as z from "zod";
 import type { Solid } from "../src/native-geometry";
-import type { Body, Drawn, Seen, Shot } from "./fixtures/depth-ties-page";
+import type { Body, Drawn, Look, Seen, Shot } from "./fixtures/depth-ties-page";
 import { FT, gradedSite, lowered } from "./fixtures/graded-site";
 
 const chrome = [process.env.CHROME_PATH, "/usr/bin/google-chrome", "/usr/bin/chromium", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"].find((path) => path && existsSync(path));
 
-/** Usually 10 to 20 seconds, and far more on a busy machine. */
-const DRAWING_MS = 240_000;
+/** All views usually take 20 to 40 seconds together, and one a fraction of a second. If one never comes back, the test fails with its name. */
+const DRAWING_MS = 240_000, ONE_VIEW_MS = 45_000;
+
+/** A shot, and what to call it if it never comes back. */
+interface Named { readonly name: string; readonly shot: Shot }
 
 const seenSchema: z.ZodType<Seen> = z.object({ renderer: z.string(), near: z.array(z.number()), shots: z.array(z.tuple([z.number(), z.number()])) });
 
 /** Draws the shots in Chrome: how many pixels show the first body, and how many the second. */
-async function drawInChrome(shots: readonly Shot[]): Promise<Seen> {
+async function drawInChrome(views: readonly Named[]): Promise<Seen> {
   const folder = await mkdtemp(join(tmpdir(), "depth-ties-"));
   const { outputFiles } = await build({
     stdin: {
       contents: `import { drawShots } from "./depth-ties-page";
         const answer = (body) => fetch("/answer", { method: "POST", body });
         addEventListener("error", (event) => answer("failed: " + event.message));
-        drawShots(${JSON.stringify(shots)}).then((seen) => answer(JSON.stringify(seen)), (error) => answer("failed: " + (error?.stack ?? error)));`,
+        drawShots(${JSON.stringify(views.map(({ shot }) => shot))}, (i) => fetch("/drawing", { method: "POST", body: String(i) })).then((seen) => answer(JSON.stringify(seen)), (error) => answer("failed: " + (error?.stack ?? error)));`,
       resolveDir: resolve(__dirname, "fixtures"), loader: "ts",
     },
     bundle: true, write: false, minify: true, format: "esm", platform: "browser", target: "es2022", logLevel: "silent",
     external: ["node:*", "fs", "path", "module"], loader: { ".png": "dataurl", ".wasm": "dataurl" }, define: { "process.env.NODE_ENV": '"production"' },
   });
   let browser: ChildProcess | null = null;
+  let current = "Chrome opening its page", stalled: NodeJS.Timeout | undefined, tooLong: NodeJS.Timeout | undefined;
   const server = createServer();
   try {
     const answer = await new Promise<string>((done, fail) => {
+      const watch = () => {
+        clearTimeout(stalled);
+        stalled = setTimeout(() => fail(new Error(`Stalled for ${ONE_VIEW_MS / 1000} seconds on: ${current}.`)), ONE_VIEW_MS);
+      };
+      watch();
+      tooLong = setTimeout(() => fail(new Error(`Not done after ${DRAWING_MS / 1000} seconds. Reached: ${current}.`)), DRAWING_MS);
       server.on("request", (request, response) => {
         if (request.method === "POST") {
           const parts: Buffer[] = [];
-          request.on("data", (part: Buffer) => parts.push(part)).on("end", () => { response.end(); done(Buffer.concat(parts).toString()); });
+          request.on("data", (part: Buffer) => parts.push(part)).on("end", () => {
+            response.end();
+            const said = Buffer.concat(parts).toString();
+            if (request.url !== "/drawing") return done(said);
+            current = views[Number(said)]?.name ?? said;
+            watch();
+          });
         } else if (request.url === "/page.js") response.setHeader("content-type", "text/javascript").end(outputFiles[0]!.contents);
         else response.setHeader("content-type", "text/html").end('<!doctype html><meta charset="utf-8"><body><script type="module" src="/page.js"></script>');
       });
       server.listen(0, "127.0.0.1", () => {
+        // Chrome's watchdog can stop a drawing process that is only slow, as software drawing is on a busy machine. The limits here replace it.
         browser = spawn(chrome!, [
           "--headless=new", "--no-sandbox", "--disable-dev-shm-usage", "--no-first-run", "--no-proxy-server", "--force-device-scale-factor=1", "--window-size=1300,1000",
           "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--disable-gpu-watchdog", `--user-data-dir=${folder}`, `http://127.0.0.1:${(server.address() as AddressInfo).port}/`,
-        ], { stdio: "ignore", timeout: DRAWING_MS });
+        ], { stdio: "ignore" });
         browser.on("error", fail).on("exit", (code) => fail(new Error(`Chrome stopped (${code}) before it drew the bodies.`)));
       });
     });
     if (!answer.startsWith("{")) throw new Error(`Chrome could not draw the bodies. ${answer}`);
     return seenSchema.parse(JSON.parse(answer));
   } finally {
+    clearTimeout(stalled);
+    clearTimeout(tooLong);
     const open = browser as ChildProcess | null;
-    if (open && open.exitCode === null) { open.removeAllListeners("exit"); const gone = once(open, "exit"); open.kill(); await gone; }
+    if (open && open.exitCode === null) { open.removeAllListeners("exit"); const gone = once(open, "exit"); open.kill("SIGKILL"); await gone; }
     server.close();
     server.closeAllConnections();
     await rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
@@ -92,20 +111,23 @@ const drawn = ({ group, center, mesh }: Solid): Drawn => ({ group, center, posit
 /** Far off to the side, so the other body is drawn alone. */
 const nowhere: Body = { group: "duct", block: { outline: rect(-9_000_000, 0, -8_999_000, 1000), z0: 0, z1: 1000 } };
 
+const from = ({ elevationDeg, distanceM, closeBy }: Pick<Look, "elevationDeg" | "distanceM" | "closeBy">) => `${elevationDeg} degrees up, ${distanceM} m away, ${closeBy ? "closest" : "adaptive"} near limit`;
+const threeWays = (name: string, shots: readonly [Shot, Shot, Shot]): Named[] => shots.map((shot, i) => ({ name: `${name}, ${["alone", "front first", "back first"][i]!}`, shot }));
+
 (chrome ? describe : describe.skip)("in Chrome's software WebGL", () => {
   let seen: Seen;
   beforeAll(async () => {
     installFirstPartyAddOns();
     seen = await drawInChrome([
-      ...LAYERS.map(({ group, elevationDeg, distanceM }): Shot => ({ first: insulation, second: membrane(group), look: { at: [12000, 8000, 6170], elevationDeg, distanceM, closeBy: false } })),
-      ...FLUSH.flatMap(({ front, back, at, closeBy, elevationDeg, distanceM }): Shot[] => {
+      ...LAYERS.map(({ group, elevationDeg, distanceM }): Named => ({ name: `a ${group} membrane, ${from({ elevationDeg, distanceM, closeBy: false })}`, shot: { first: insulation, second: membrane(group), look: { at: [12000, 8000, 6170], elevationDeg, distanceM, closeBy: false } } })),
+      ...FLUSH.flatMap(({ name, front, back, at, closeBy, elevationDeg, distanceM }): Named[] => {
         const look = { at, elevationDeg, distanceM, closeBy };
-        return [{ first: front, second: nowhere, look }, { first: front, second: back, look }, { first: back, second: front, look }];
+        return threeWays(`${name}, ${from(look)}`, [{ first: front, second: nowhere, look }, { first: front, second: back, look }, { first: back, second: front, look }]);
       }),
-      ...GRADED.flatMap(({ pitch, closeBy, elevationDeg, distanceM }): Shot[] => {
+      ...GRADED.flatMap(({ ground: grade, pitch, closeBy, elevationDeg, distanceM }): Named[] => {
         const site = gradedSite(pitch, 0), slab = drawn(site.slab), ground = drawn(site.ground);
         const look = { at: [5 * FT, 5 * FT, 5 * FT * pitch] as const, elevationDeg, distanceM, closeBy };
-        return [{ first: slab, second: drawn(lowered(site.ground)), look }, { first: slab, second: ground, look }, { first: ground, second: slab, look }];
+        return threeWays(`a slab on ${grade} ground, ${from(look)}`, [{ first: slab, second: drawn(lowered(site.ground)), look }, { first: slab, second: ground, look }, { first: ground, second: slab, look }]);
       }),
     ]);
   }, DRAWING_MS + 20_000);
