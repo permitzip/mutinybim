@@ -2352,7 +2352,7 @@ interface TemplateScheduleSpec {
 
 const EXPORT_MODEL_OPTIONS = knownOptionKeys<ExportModelSpec>({
   format: true, scope: true, label: true, fileName: true, detail: true, centerAtOrigin: true, unit: true,
-  upAxis: true, version: true, mode: true, points: true, columns: true, zip: true, questions: true,
+  upAxis: true, version: true, mode: true, points: true, columns: true, zip: true, questions: true, recordEvidenceIds: true,
 });
 const BCF_TOPIC_OPTIONS = knownOptionKeys<Pick<ExportModelSpec, "questions">>({ questions: true });
 const SITE_SUMMARY_SHEET_OPTIONS = knownOptionKeys<SiteSummarySheetSpec>({ number: true, name: true, id: true, parcelId: true, sources: true, proForma: true, showAmounts: true });
@@ -6802,6 +6802,7 @@ export const documents = {
     if (isPointFile && spec.points === undefined) throw new ScriptRunError('A layout point file needs its points: documents.exportModel(ctx, { format: "layout-points-csv", points: documents.layoutPoints(ctx, { level, include }) }).');
     if (!isPointFile && (spec.points !== undefined || spec.columns !== undefined)) throw new ScriptRunError('points and columns are for format "layout-points-csv" only.');
     const points = spec.points === undefined ? undefined : layoutPointsForExport(spec.points);
+    if (spec.recordEvidenceIds !== undefined && target !== "ifc") throw new ScriptRunError('recordEvidenceIds requires format "ifc".');
     const isBcf = target === "bcf";
     if (!isBcf && spec.questions !== undefined) throw new ScriptRunError('questions is for format "bcf" only.');
     if (isBcf && spec.scope !== undefined && spec.scope !== "model") throw new ScriptRunError('A BCF file writes questions, not a part of the model: leave scope out and name the questions in questions.');

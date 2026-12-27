@@ -35,18 +35,28 @@ async function run(body: (ctx: ScriptContext) => void, opts: { kinds?: string[];
 }
 
 describe("#2273 documents.exportModel bcf", () => {
-  it("keeps CAD reference ZIPs and BCF question lists separate in one script", async () => {
+  it("keeps IFC evidence, CAD reference ZIPs and BCF question lists separate in one script", async () => {
     const model = runCmd(makeModel(), { type: "create_sheet", sheetId: "s", number: "S1", name: "Site" });
     const out = await run((ctx) => {
       documents.exportModel(ctx, { format: "dwg", scope: { sheet: "S1" }, zip: true });
       documents.exportModel(ctx, { format: "bcf", questions: ["Q-1"] });
+      documents.exportModel(ctx, { format: "ifc", recordEvidenceIds: ["lvl-1"] });
     }, { model });
     expect(out.exports).toMatchObject([
       { target: "dwg", scope: { kind: "sheet", sheetId: "s" }, zip: true },
       { target: "bcf", questions: ["q-1"] },
+      { target: "ifc", recordEvidenceIds: ["lvl-1"] },
     ]);
     expect(out.exports?.[0]).not.toHaveProperty("questions");
     expect(out.exports?.[1]).not.toHaveProperty("zip");
+    expect(out.exports?.[1]).not.toHaveProperty("recordEvidenceIds");
+    expect(out.exports?.[2]).not.toHaveProperty("questions");
+  });
+
+  it("rejects IFC evidence in a question archive", async () => {
+    await expect(run((ctx) => {
+      documents.exportModel(ctx, { format: "bcf", recordEvidenceIds: ["lvl-1"] });
+    })).rejects.toThrow(/recordEvidenceIds requires/);
   });
 
   it("queues one bcf export naming the questions by id, and bcfTopics reads the same plan", async () => {
