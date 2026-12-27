@@ -59,6 +59,8 @@ describe("with a stand-in for the process", () => {
 
   it("refuses an answer that isn't checks, or is about another revision", async () => {
     await expect(pool("process.send({ index: 0, checks: { complete: true } }, () => process.send({ done: true }))").proposalChecks(small, input)).rejects.toThrow("can't read");
+    await expect(pool(done(small.revision).replace("clash: ran", "clash: { ...ran, ran: false }")).proposalChecks(small, input)).rejects.toThrow("can't read");
+    await expect(pool(done(small.revision).replace("sheet: ran", "sheet: { ...ran, error: 1 }")).proposalChecks(small, input)).rejects.toThrow("can't read");
     await expect(pool(done(small.revision + 1)).proposalChecks(small, input)).rejects.toThrow("can't read");
     await expect(pool("process.send({ done: true })").proposalChecks(small, input)).rejects.toThrow();
     expect(await pool(done(small.revision)).proposalChecks(small, input)).toMatchObject({ complete: true, words: "Checked." });

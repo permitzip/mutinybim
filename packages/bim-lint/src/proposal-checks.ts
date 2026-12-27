@@ -142,7 +142,23 @@ export type ProposalCheckInput = { readonly changedIds: readonly string[] } &
  */
 export type ProposalCheckRunner = (model: ModelState, input: ProposalCheckInput, signal?: AbortSignal) => Promise<MergeProposalChecks>;
 
-const countsShape = { error: z.number(), warning: z.number(), info: z.number() };
+/** Derive the same totals when running checks and reading the worker's report. */
+function proposalTotals(summary: MergeProposalChecks["checks"]) {
+  const counts = { error: 0, warning: 0, info: 0 };
+  for (const kind of MERGE_CHECK_KINDS) {
+    counts.error += summary[kind].error;
+    counts.warning += summary[kind].warning;
+    counts.info += summary[kind].info;
+  }
+  return {
+    counts,
+    total: counts.error + counts.warning + counts.info,
+    complete: MERGE_CHECK_KINDS.every((kind) => summary[kind].ran && !summary[kind].note),
+  };
+}
+
+const count = z.number().int().nonnegative();
+const countsShape = { error: count, warning: count, info: count };
 const summarySchema = z.looseObject({ ...countsShape, ran: z.boolean(), note: z.string().optional() });
 
 /** The checks as another process or a file answers them. */
@@ -150,11 +166,11 @@ export const mergeProposalChecksSchema: z.ZodType<MergeProposalChecks> = z.loose
   scope: z.looseObject({ model: z.literal("source"), baseRevision: z.number(), targetRevision: z.number() }).optional(),
   version: z.literal(MERGE_CHECKS_VERSION),
   revision: z.number(),
-  checked: z.number(),
-  removed: z.number(),
+  checked: count,
+  removed: count,
   sheets: z.array(z.string()),
   counts: z.looseObject(countsShape),
-  total: z.number(),
+  total: count,
   complete: z.boolean(),
   checks: z.looseObject({ clash: summarySchema, validation: summarySchema, sheet: summarySchema }),
   top: z.array(z.looseObject({
@@ -163,6 +179,11 @@ export const mergeProposalChecksSchema: z.ZodType<MergeProposalChecks> = z.loose
   })),
   blocking: z.literal(false),
   words: z.string(),
+}).refine((report) => {
+  // A failed check cannot be a pass, nor can reported errors disappear in transit.
+  const { counts, complete, total } = proposalTotals(report.checks);
+  return report.complete === complete && report.total === total && report.top.length <= total
+    && report.counts.error === counts.error && report.counts.warning === counts.warning && report.counts.info === counts.info;
 });
 
 const RANK: Readonly<Record<Severity, number>> = { error: 0, warning: 1, info: 2 };
@@ -546,13 +567,8 @@ function* sourceSteps(model: ModelState, changedIds: readonly string[] | null, o
     failed("sheet", err);
   }
 
-  const counts = { error: 0, warning: 0, info: 0 };
-  for (const kind of MERGE_CHECK_KINDS) {
-    counts.error += summary[kind].error;
-    counts.warning += summary[kind].warning;
-    counts.info += summary[kind].info;
-  }
-  let words = wordsFor(counts, summary, present.length, numbers.length, hosts.length);
+  const totals = proposalTotals(summary);
+  let words = wordsFor(totals.counts, summary, present.length, numbers.length, hosts.length);
   if (removed > 0) {
     const note = mergeCheckRemovalWords(removed);
     words = present.length || hosts.length ? `${words} ${note}` : note;
@@ -563,9 +579,7 @@ function* sourceSteps(model: ModelState, changedIds: readonly string[] | null, o
     checked: present.length,
     removed,
     sheets: numbers,
-    counts,
-    total: counts.error + counts.warning + counts.info,
-    complete: MERGE_CHECK_KINDS.every((kind) => summary[kind].ran && !summary[kind].note),
+    ...totals,
     checks: summary,
     top,
     blocking: false,
