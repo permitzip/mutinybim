@@ -16,6 +16,23 @@ describe("EnergyPlus native CSV with a single facility meter", () => {
     expect(result.incompleteYear).toBeUndefined();
   });
 
+  it.each(["", "0"])("keeps the other eleven readings when July is %j", (july) => {
+    const meterCsv = [header, ...rows.map((row, i) => i === 6 ? ` July,,${july}` : row)].join("\n");
+    for (const input of [meterCsv, { meterCsv }]) {
+      const result = parseAnnualEnergyResults(input, 100);
+      expect(result.totalSiteKwh).toBe(8016);
+      expect(result.monthlyKwh.slice(5, 8)).toEqual([720, 0, 744]);
+      expect(result.incompleteYear).toBe(july === "" ? true : undefined);
+    }
+  });
+
+  it("does not count an unknown alphanumeric facility meter", () => {
+    const meterCsv = [header.replace("Electricity", "Electricity2"), ...rows].join("\n");
+    const result = parseAnnualEnergyResults(meterCsv, 100);
+    expect(result.totalSiteKwh).toBe(0);
+    expect(result.incompleteYear).toBe(true);
+  });
+
   it("keeps measured zero in a complete daily file", () => {
     const days = Array.from({ length: 365 }, (_, i) => {
       const date = new Date(Date.UTC(2025, 0, i + 1)).toISOString().slice(5, 10).replace("-", "/");

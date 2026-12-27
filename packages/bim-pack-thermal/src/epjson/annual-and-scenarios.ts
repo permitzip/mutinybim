@@ -749,10 +749,11 @@ export function parseAnnualEnergyResults(
       });
       // EnergyPlus 26.1 OutputControl:Files writes " January,,value" for
       // a single meter. Align the header only for this uniform native layout.
-      // In multi-meter files the empty field may be a missing reading.
+      // An empty third field is a missing reading in the same layout.
+      // In multi-meter files the empty second field may be a missing reading.
       if (
-        /^Date\/Time,[A-Za-z]+:Facility \[J\]\((?:Monthly|Daily|Hourly|TimeStep)\)$/.test(headerLine) &&
-        lines.every((line, i) => i === 0 || /^ (?:[A-Za-z]+|\d\d\/\d\d  \d\d:\d\d:\d\d),,[^,]+$/.test(line))
+        /^Date\/Time,[A-Za-z][A-Za-z0-9]*:Facility \[J\]\((?:Monthly|Daily|Hourly|TimeStep)\)$/.test(headerLine) &&
+        lines.every((line, i) => i === 0 || /^ (?:[A-Za-z]+|\d\d\/\d\d  \d\d:\d\d:\d\d),,[^,]*$/.test(line))
       ) {
         headers.splice(1, 0, "");
       }
