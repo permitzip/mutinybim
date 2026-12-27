@@ -123,6 +123,7 @@ export const SHOWCASE_OUTLINE_ROWS: {
     ["G-450","THE LOOK OF A PLACE"],
     ["G-451","WILL IT GET THERE"],
     ["G-452","THE YARD"],
+    ["G-453","A DIGGER TO DRIVE"],
     ["G-456","PICK UP A LOAD"],
     ["G-457","DOES THE PLUG LINE UP"],
     ["G-700","CONSULTANT DATE REVIEW"],
