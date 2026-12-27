@@ -8,6 +8,7 @@
 import { extractModelAnalyticalBoundaries, sheetProof } from "@permitzip/bim-kernel";
 import { reviewRtu } from "@permitzip/bim-pack-mechanical";
 import { createShowcaseDemoModel } from "../src/seed/showcase";
+import { UNIT_DROP_CURB } from "../src/seed/showcase-unit-drop";
 import { HVAC_ZONES_NOTE, HVAC_ZONES_SHEET, showcaseHvacZones } from "../src/seed/showcase-hvac-zones";
 
 const model = createShowcaseDemoModel();
@@ -27,6 +28,19 @@ describe("Showcase M-305: HVAC systems in the energy model", () => {
     expect(note).toContain(`IN THE SIMULATION (${mapped.length})`);
     expect(note).toContain(`NOT IN THE SIMULATION (${unmapped.length})`);
     for (const e of mapped) expect(note).toContain(`${e.equipmentMark || e.equipmentId} (${e.kind.toUpperCase()})`);
+  });
+
+  it("reads no unit from the curb under M218-A or the plenum boxes, and says why the boxes are none", () => {
+    const { mapped, unmapped, notUnits } = showcaseHvacZones(model);
+    expect(model.elements[UNIT_DROP_CURB.id]).toMatchObject({ kind: "part", mark: UNIT_DROP_CURB.mark });
+    const marks = [...mapped, ...unmapped, ...notUnits].map((e) => e.equipmentMark);
+    expect(marks).toContain("M218-A");
+    expect(marks).not.toContain(UNIT_DROP_CURB.mark);
+    expect(notUnits.map((e) => e.equipmentMark)).toEqual(["M218-PB-A", "M218-PB-B", "M218-PB-C"]);
+    const note = JSON.stringify(model.elements[HVAC_ZONES_NOTE]);
+    expect(note).toContain("NOT UNITS (3)");
+    expect(note).toContain("M218-PB-A, M218-PB-B, M218-PB-C: it only carries air another unit moves.");
+    expect(note).toContain(`The curb ${UNIT_DROP_CURB.mark} on M-218`);
   });
 
   it("shows each air loop's system object, terminals, control zone and where every size came from", () => {
