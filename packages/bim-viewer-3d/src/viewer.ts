@@ -4069,7 +4069,7 @@ export class ModelViewer3D {
 
     this.exposed = this.ownExposure();
     const seen = exposedBy(moodLight(applyInteriorEnclosureLighting(baseCfg, this.lastCameraEnclosure), lit), this.exposed);
-    const effectiveCfg = { ...seen, lightsRooms: this.lampsLightRooms() };
+    const effectiveCfg = { ...seen, lightsRooms: this.lampsLightRooms(), indoors: this.lastCameraEnclosure.enclosed };
     const shadowsEnabled = lit.useSolarTime
       ? effectiveCfg.sunShadows
       : lit.preset !== "no_shadows";
