@@ -600,6 +600,34 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("wood-connections"),
   },
   {
+    name: "structural.checkWoodConnectedMember",
+    summary: "Check the wood member at a connection with struct.wood_connected_member (NDS 2018 or 2024 11.1.2, ASD or LRFD), beside its fasteners. State tension for a pull along the grain (ft_psi and ft_source, hole_in, rows as the fasteners in each row, spacing_in_row_in, row_spacing_in, end_distance_in, goes_through, off_center) and it works out the net section, row tear-out and group tear-out of Appendix E; or shear for a bending member held by bolts, lag screws or a concealed hanger (held_by, effective_depth_in, from_end_in). Give method, values, size, plies, across_grain, and demands with load_factor (CD or the time effect factor) and fastener_lb, what the fasteners or product carry under that load, with fastener naming its source. The member's and the fasteners' capacities are shown apart and the worse is the connection's. With either side unchecked, a load across the grain with no reinforcement, or a pull off centre not checked, it is incomplete and gives no single ratio. Fastener distances are checkWoodConnection's. Changes nothing.",
+    topics: ["structural", "wood", "connection", "net section", "row tear-out", "group tear-out", "Appendix E", "bolt", "lag screw", "hold-down", "hanger", "shear", "tension", "splitting", "edge distance", "NDS", "ASD", "LRFD", "struct.wood_connected_member", "residential"],
+    signature: "checkWoodConnectedMember(ctx: ScriptContext, spec: Readonly<Record<string, unknown>>): WoodCheckInfo",
+    example: kitExampleSource("wood-connections"),
+  },
+  {
+    name: "structural.checkWoodAnchorage",
+    summary: "Check the cast-in anchors under wood framing with struct.wood_anchorage (ACI 318-19 Chapter 17): sill bolts, a hold-down's rod or a post base. Give concrete (fc_psi, lambda, cracked, thickness_in, edges_in as { along: [a, b], across: [a, b] } from the outermost anchors, cover_in, aggregate_in, source), anchors (type, diameter_in, embedment_in, stress_area_in2, bearing_area_in2, fya_psi, futa_psi, ductile, torqued, along and across as { count, spacing_in }, in_shear, grout_pad, source), seismic ({ sdc, source }), concentric, load_level \"strength\" and demands (name, kind, tension_lb, along_lb, across_lb on the whole group, source). Checks steel, breakout, pullout and side-face blowout in tension; steel, breakout ahead and beside, and pryout in shear; the two together; spacing and edge distance. Needs the project's ACI 318 Code of Record, 2019. Seismic loads in SDC C to F, a hooked bolt's pullout, post-installed anchors, brittle steel and an eccentric group are named as not checked and the result is incomplete, with no single ratio. ASD loads are refused, never converted. Changes nothing.",
+    topics: ["structural", "wood", "anchor", "anchor bolt", "sill plate", "hold-down", "post base", "concrete", "breakout", "pullout", "pryout", "side-face blowout", "embedment", "edge distance", "cracked", "ACI 318", "strength", "residential", "struct.wood_anchorage"],
+    signature: "checkWoodAnchorage(ctx: ScriptContext, spec: Readonly<Record<string, unknown>>): WoodCheckInfo",
+    example: kitExampleSource("wood-anchors"),
+  },
+  {
+    name: "structural.connectorAnchorage",
+    summary: "State the cast-in anchors under a connection of a wood connector set, or under the sill of its lateral system's shear wall segments, and check them as structural.checkWoodAnchorage does. at is { connection } or { sill: [segment ids] }; anchorage is the anchors and concrete, without aci, load_level or demands. The loads are the set's: uplift and shear at the connection, or each segment's base shear along the sill. ACI 318 takes strength-level loads, so where the model's are ASD give demands at strength level, each with its source and none smaller than the model's own; kind names the kind of a connection's own stated loads. It is recorded with what it was checked for: a changed reaction, anchor, concrete or code edition makes it stale. While it passes and is current it stands for the connection's stated anchorage. anchorage: null takes it off. connectorsOf lists them under anchorages.",
+    topics: ["structural", "wood", "anchor", "anchor bolt", "sill plate", "hold-down", "post base", "concrete", "breakout", "pullout", "pryout", "side-face blowout", "embedment", "edge distance", "cracked", "ACI 318", "strength", "residential", "struct.wood_anchorage"],
+    signature: "connectorAnchorage(ctx: ScriptContext, id: string, spec: ConnectorAnchorageSpec): ConnectorAnchorageInfo | null",
+    example: kitExampleSource("residential-wood-design"),
+  },
+  {
+    name: "structural.connectionMember",
+    summary: "State the wood member at one connection of a wood connector set and check it for its loads in one direction, as structural.checkWoodConnectedMember does. The loads, the NDS edition and the product's capacity under each load are read from the model, so leave out nds, method, demands and fastener. It is recorded with what it was checked for: a changed reaction, product, size or design value makes it stale, and calling again checks it anew. member: null takes it off. connectorsOf then gives each connection's memberSides and overall, the worse side: never ok unless the product and the wood were both checked for every load.",
+    topics: ["structural", "wood", "connection", "net section", "row tear-out", "group tear-out", "Appendix E", "bolt", "lag screw", "hold-down", "hanger", "shear", "tension", "splitting", "edge distance", "NDS", "ASD", "LRFD", "struct.wood_connected_member", "residential"],
+    signature: "connectionMember(ctx: ScriptContext, id: string, spec: { readonly connection: string; readonly direction: \"down\" | \"up\" | \"along\" | \"across\"; readonly member: ConnectedMemberSpec | null }): ConnectionMemberInfo | null",
+    example: kitExampleSource("residential-wood-design"),
+  },
+  {
     name: "structural.checkWoodBearing",
     summary: "Check one wood bearing surface with struct.wood_bearing (NDS 3.10, ASD): load_lb, net_area_in2, length_along_grain_in, load_to_grain_deg (90 across the grain, 0 on a member's end), end_distance_in, and fc_perp_psi or fc_psi with load_duration_factor and size_factor, with design_value_source. Gives the bearing area factor only where 3.10.4 allows it, Hankinson's formula at an angle, and asks for a metal insert over 75 percent of Fc on end grain. Check both members at a joint: a post's end and the plate or beam it stands on. Needs the project's NDS Code of Record, 2018 or 2024. Changes nothing.",
     topics: ["structural", "wood", "bearing", "crushing", "post", "plate", "beam seat", "Fc-perp", "Hankinson", "NDS", "struct.wood_bearing"],
@@ -633,6 +661,62 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
     topics: ["structural", "wood", "gravity", "load path", "design", "stud pack", "jack stud", "king stud", "stud", "post", "girder", "joist", "wind", "uplift", "stale", "NDS"],
     signature: "designPathMember(ctx: ScriptContext, spec: PathMemberDesignSpec): PathMemberDesignInfo",
     example: kitExampleSource("residential-wood-load-path"),
+  },
+  {
+    name: "structural.woodProductRecords",
+    summary: "Read wood member records from a CSV table's text, one row for each grade or product. record, family (sawn_lumber, lvl, psl, lsl, glulam, i_joist) and table are needed; the rest are the family's own design values in psi, or an I-joist's resistances, with lists written as size_factors 2x10 fb 1.1 fc 1; 2x8 fb 1.2, volume_factors 9.5: 1.03; 11.875: 1 and end_reactions 1.75: 1000; 3.5 with stiffeners: 1300. compared_on is the day the values were compared with the document. A column it doesn't know refuses the file. A row with anything wrong is left out and listed in refused with its number and why. Hole tables are entered in the script. Use only a table the project has the right to use.",
+    topics: ["structural", "wood", "catalog", "design values", "lumber", "species", "grade", "LVL", "PSL", "LSL", "glulam", "I-joist", "engineered wood", "manufacturer", "revision", "stale", "import", "CSV", "compare", "search"],
+    signature: "woodProductRecords(ctx: ScriptContext, csv: string): { readonly records: WoodProductRecords; readonly refused: readonly { readonly record: string; readonly row: number; readonly why: string }[] }",
+    example: kitExampleSource("wood-product-catalog"),
+  },
+  {
+    name: "structural.woodProductCatalog",
+    summary: "Keep the lumber, LVL, PSL, LSL, glulam and I-joist design values of one document in the model: source (maker, document, revision, and obtained: how the project came by the values and on what terms), and records by name, each with its values, table, verification, limitations and, for I-joists and composite lumber, the maker's hole table. No design values come with the kit. With the id of a catalog, rewrites it: no design changes by that, and each saved one that used a changed record reads as stale. A new one needs a level.",
+    topics: ["structural", "wood", "catalog", "design values", "lumber", "species", "grade", "LVL", "PSL", "LSL", "glulam", "I-joist", "engineered wood", "manufacturer", "revision", "stale", "import", "CSV", "compare", "search"],
+    signature: "woodProductCatalog(ctx: ScriptContext, spec: WoodProductCatalogSpec): string",
+    example: kitExampleSource("wood-product-catalog"),
+  },
+  {
+    name: "structural.woodProductChanges",
+    summary: "Tell what a new revision would change in a wood member catalog before writing it: records added, removed and changed, each design value that goes down, and the saved designs that used them. It writes nothing.",
+    topics: ["structural", "wood", "catalog", "design values", "lumber", "species", "grade", "LVL", "PSL", "LSL", "glulam", "I-joist", "engineered wood", "manufacturer", "revision", "stale", "import", "CSV", "compare", "search"],
+    signature: "woodProductChanges(ctx: ScriptContext, id: string, next: { readonly source: WoodProductSource; readonly records: WoodProductRecords }): WoodProductChangeInfo[]",
+    example: kitExampleSource("wood-product-catalog"),
+  },
+  {
+    name: "structural.woodProductCatalogs",
+    summary: "Every wood member catalog in the model, with its document, its records and the saved designs that used them. Each says whether it used an older record (stale), or values changed after they were copied, never compared with their document, or from a superseded one.",
+    topics: ["structural", "wood", "catalog", "design values", "lumber", "species", "grade", "LVL", "PSL", "LSL", "glulam", "I-joist", "engineered wood", "manufacturer", "revision", "stale", "import", "CSV", "compare", "search"],
+    signature: "woodProductCatalogs(ctx: ScriptContext): WoodProductCatalogInfo[]",
+    example: kitExampleSource("wood-product-catalog"),
+  },
+  {
+    name: "structural.findWoodProducts",
+    summary: "Search the wood member catalogs: by family, words, depth, nominal lumber size, least values (atLeast: { fb_psi: 2400 }), values compared with their document, or a hole table.",
+    topics: ["structural", "wood", "catalog", "design values", "lumber", "species", "grade", "LVL", "PSL", "LSL", "glulam", "I-joist", "engineered wood", "manufacturer", "revision", "stale", "import", "CSV", "compare", "search"],
+    signature: "findWoodProducts(ctx: ScriptContext, filter?: WoodProductFilter): WoodProductInfo[]",
+    example: kitExampleSource("wood-product-catalog"),
+  },
+  {
+    name: "structural.compareWoodProducts",
+    summary: "Put wood member records side by side. With member, a structural.designPathMember spec without its values, each is tried on that member of the load path: those that pass come first. with gives what one record needs besides, such as plies. The order is no recommendation. It saves and chooses none.",
+    topics: ["structural", "wood", "catalog", "design values", "lumber", "species", "grade", "LVL", "PSL", "LSL", "glulam", "I-joist", "engineered wood", "manufacturer", "revision", "stale", "import", "CSV", "compare", "search"],
+    signature: "compareWoodProducts(ctx: ScriptContext, records: readonly { readonly catalog: string; readonly record: string; readonly with?: Readonly<Record<string, unknown>> }[], options?: { readonly member?: PathMemberDesignSpec }): WoodProductComparisonInfo[]",
+    example: kitExampleSource("wood-product-catalog"),
+  },
+  {
+    name: "structural.woodProductValues",
+    summary: "A catalog record as design values, carrying where it came from. Give it as values to structural.designPathMember, checkWoodMember, checkWoodColumn or designWallStud, or in value_sets to designWallHeader. A design saved with it reads as stale when the record changes.",
+    topics: ["structural", "wood", "catalog", "design values", "lumber", "species", "grade", "LVL", "PSL", "LSL", "glulam", "I-joist", "engineered wood", "manufacturer", "revision", "stale", "import", "CSV", "compare", "search"],
+    signature: "woodProductValues(ctx: ScriptContext, record: { readonly catalog: string; readonly record: string }): Readonly<Record<string, unknown>> & { readonly from: { readonly catalog: string; readonly record: string; readonly digest: string } }",
+    example: kitExampleSource("wood-product-catalog"),
+  },
+  {
+    name: "structural.woodHoleRules",
+    summary: "The maker's hole table rows for a member designed with a record's values, by its depth and span: shape and largest size, distance from a support and how it is measured, spacing, zone, source and limitations. state is stated, none, stale or unsupported, with why. Rows for a shorter span are left out and notes says so. It judges no hole.",
+    topics: ["structural", "wood", "hole", "I-joist", "LVL", "web hole", "services", "manufacturer", "hole table", "spacing", "stale"],
+    signature: "woodHoleRules(ctx: ScriptContext, values: unknown, member: { readonly depthIn: number; readonly spanFt?: number }): WoodHoleRules",
+    example: kitExampleSource("wood-product-catalog"),
   },
   {
     name: "structural.proposeStudPacks",
@@ -2806,6 +2890,47 @@ export interface WoodMemberCheckInfo {
   readonly checks: readonly { readonly key: string; readonly label: string; readonly utilisation: number; readonly words: string }[];
   readonly problems: readonly string[]; readonly steps: readonly { readonly label: string; readonly words: string }[]; readonly input: Readonly<Record<string, unknown>>;
 }
+/** Who publishes the values, which document, and how the project came to hold them. */
+export interface WoodProductSource {
+  readonly maker: string; readonly document: string; readonly revision: string; readonly validUntil?: string;
+  readonly obtained: { readonly how: "typed_from_document" | "file_from_maker" | "licensed_dataset"; readonly statement: string };
+  readonly supersededBy?: string;
+}
+export type WoodProductFamily = "sawn_lumber" | "lvl" | "psl" | "lsl" | "glulam" | "i_joist";
+export interface WoodHoleRow {
+  readonly shape: "round" | "square" | "rectangular"; /** Needed where the record covers more than one depth. */ readonly depthIn?: number;
+  readonly maxHeightIn: number; /** Only for a rectangular hole. */ readonly maxWidthIn?: number; readonly minFromSupportIn: number; readonly maxSpanFt?: number; readonly zone?: string;
+}
+export interface WoodHoleTable {
+  readonly source: string; readonly measuredFrom: "support_face" | "support_center"; readonly measuredTo: "hole_edge" | "hole_center";
+  readonly minSpacing: { readonly inches?: number; readonly timesLarger?: number }; readonly minEdgeIn?: number; readonly rows: readonly WoodHoleRow[]; readonly conditions?: readonly string[];
+}
+/** By name. values is a wood design's own value set without id and source, and without manufacturer for lvl, psl, lsl and i_joist: the catalog states those. */
+export type WoodProductRecords = Readonly<Record<string, {
+  readonly values: { readonly family: WoodProductFamily } & Readonly<Record<string, unknown>>; readonly table: string;
+  readonly verification: { readonly status: "not_compared" } | { readonly status: "compared_with_document"; /** 2026-01-31 */ readonly on: string; readonly note?: string };
+  readonly limitations?: readonly string[]; readonly holes?: WoodHoleTable;
+}>>;
+export interface WoodProductCatalogSpec { readonly source: WoodProductSource; readonly records: WoodProductRecords; readonly level?: string; readonly id?: string }
+export interface WoodProductCatalogInfo {
+  readonly id: string; readonly source: WoodProductSource | null; readonly records: WoodProductRecords; readonly problems: readonly string[];
+  readonly uses: readonly { readonly design: string; readonly member: string; readonly record: string; readonly status: string; readonly stale: boolean; readonly issue: string | null }[];
+}
+export interface WoodProductChangeInfo { readonly record: string; readonly change: "added" | "removed" | "changed"; readonly fields: readonly string[]; readonly lower: readonly string[]; readonly affects: readonly string[] }
+export interface WoodProductFilter {
+  readonly catalogs?: readonly string[]; readonly family?: WoodProductFamily | readonly WoodProductFamily[]; readonly text?: string;
+  /** Not for lumber: give size. */ readonly depthIn?: number; readonly size?: string; readonly atLeast?: Readonly<Record<string, number>>; readonly compared?: boolean; readonly holes?: boolean;
+}
+export interface WoodProductInfo {
+  readonly catalog: string; readonly record: string; readonly family: WoodProductFamily; readonly maker: string; readonly document: string; readonly revision: string;
+  readonly values: WoodProductRecords[string]["values"]; readonly words: string; readonly limitations: readonly string[]; readonly comparedOn: string | null; readonly superseded: boolean; readonly holes: boolean;
+}
+export interface WoodProductComparisonInfo extends WoodProductInfo {
+  readonly design: { readonly status: string; readonly size: string | null; readonly maxUtilisation: number | null; readonly governing: string | null; readonly problems: readonly string[] } | null;
+}
+export type WoodHoleRules =
+  | { readonly state: "stated"; readonly rules: { readonly catalog: string; readonly record: string; readonly family: WoodProductFamily; readonly product: string; readonly source: string; readonly depthIn: number; readonly table: Omit<WoodHoleTable, "rows">; readonly rows: readonly WoodHoleRow[]; readonly limitations: readonly string[]; readonly compared: boolean; readonly notes: readonly string[] } }
+  | { readonly state: "none" | "stale" | "unsupported"; readonly why: string };
 /** A wood member's design values, sizes, supports, bracing and limits, as struct.wood_member or struct.wood_beam_column takes them. */
 export type PathMemberDesignSpec = PathDesignInputs & { readonly transfer: string; readonly member: string };
 export type StudPackDesignSpec = PathDesignInputs & { readonly counts?: readonly number[] };
@@ -3019,13 +3144,74 @@ export interface ConnectorPointInfo {
   readonly noDemand: string | null;
 }
 export interface ConnectorOption { readonly productId: string; readonly model: string; readonly fits: boolean; readonly worst: number | null; readonly why: readonly string[]; readonly signature: string }
+/** The anchors and the concrete: struct.wood_anchorage's input without what the model gives. */
+export interface AnchorageSpec {
+  readonly concrete: { readonly fc_psi: number; readonly lambda: number; readonly cracked: boolean; readonly thickness_in: number; readonly edges_in: { readonly along: readonly [number, number]; readonly across: readonly [number, number] }; readonly cover_in: number; readonly aggregate_in: number; readonly source: string };
+  readonly anchors: {
+    readonly type: "cast_in_headed" | "cast_in_hooked" | "post_installed"; readonly diameter_in: number; readonly embedment_in: number;
+    /** Of one anchor. */
+    readonly stress_area_in2: number; readonly bearing_area_in2?: number; readonly fya_psi: number; readonly futa_psi: number; readonly ductile: boolean; readonly torqued: boolean;
+    readonly along?: { readonly count: number; readonly spacing_in?: number }; readonly across?: { readonly count: number; readonly spacing_in?: number };
+    /** How many take shear: fewer than all where the holes are oversized. */
+    readonly in_shear: number; readonly grout_pad?: boolean; readonly source: string;
+  };
+  readonly seismic: { readonly sdc: "A" | "B" | "C" | "D" | "E" | "F"; readonly source: string };
+  readonly concentric: boolean;
+}
+export interface ConnectorAnchorageSpec {
+  readonly id: string;
+  readonly at: { readonly connection: string } | { readonly sill: readonly string[] };
+  /** Null takes it off. */
+  readonly anchorage: AnchorageSpec | null;
+  readonly kind?: "gravity" | "wind" | "seismic";
+  /** Strength-level loads, where the model's are ASD. */
+  readonly demands?: readonly { readonly name: string; readonly kind: "gravity" | "wind" | "seismic"; readonly tension_lb?: number; readonly along_lb?: number; readonly across_lb?: number; readonly source: string }[];
+}
+export interface ConnectorAnchorageInfo {
+  readonly id: string; readonly connection: string | null; readonly segments: readonly string[];
+  readonly status: "passes" | "fails" | "incomplete"; readonly state: "unrecorded" | "current" | "stale";
+  readonly governing: string | null; readonly worst: number | null;
+  readonly checks: readonly { readonly label: string; readonly ratio: number | null; readonly words: string }[];
+  /** The modes that apply and are not checked, or what is missing. */
+  readonly open: readonly string[];
+}
+/** The wood member at a connection: struct.wood_connected_member's input without what the model gives. One of tension and shear. */
+export interface ConnectedMemberSpec {
+  /** A sawn_lumber, lvl, psl, lsl or glulam value set, stated or from woodProductValues. */
+  readonly values: Readonly<Record<string, unknown>>;
+  readonly nominal?: string; readonly thickness_in?: number; readonly depth_in?: number; readonly plies?: number;
+  readonly tension?: {
+    readonly ft_psi: number; readonly ft_source: string; readonly cm_ft?: number; readonly hole_in: number;
+    /** Fasteners in each row along the grain. */
+    readonly rows: readonly number[]; readonly spacing_in_row_in?: number; readonly row_spacing_in?: number; readonly end_distance_in: number;
+    readonly through?: "thickness" | "depth"; readonly goes_through: boolean; readonly off_center: "none" | "not_checked" | { readonly checked_in: string };
+  };
+  readonly shear?: { readonly held_by: "fasteners" | "concealed_hanger"; readonly effective_depth_in: number; readonly from_end_in: number };
+  readonly across_grain: "none" | "unreinforced" | { readonly reinforced_by: string };
+  readonly wet_service?: boolean; readonly cm_fv?: number; readonly sustained_temperature_f?: number; readonly incised?: boolean;
+}
+export interface ConnectionMemberInfo {
+  readonly connection: string; readonly direction: string;
+  readonly status: "passes" | "fails" | "incomplete"; readonly state: "unrecorded" | "current" | "stale";
+  /** Demand over capacity of each side; null where a side is not fully checked. */
+  readonly memberRatio: number | null; readonly memberCapacityLb: number | null; readonly fastenerRatio: number | null; readonly fastenerCapacityLb: number | null;
+  readonly governs: "member" | "fastener" | null;
+  readonly checks: readonly { readonly label: string; readonly ratio: number | null; readonly words: string }[];
+  readonly open: readonly string[];
+}
 export interface ConnectorSetInfo {
   readonly id: string; readonly complete: boolean;
   readonly connections: readonly {
     readonly id: string; readonly product: string | null; readonly model: string | null; readonly places: readonly string[];
     readonly status: "ok" | "over" | "incomplete" | "not_chosen"; readonly choice: "none" | "unrecorded" | "current" | "stale"; readonly worst: number | null;
     readonly checks: readonly { readonly at: string; readonly load: string; readonly direction: string; readonly demandLb: number; readonly capacityLb: number | null; readonly ratio: number | null; readonly status: string; readonly how: string }[];
+    /** The wood member's side, for each direction of load it is stated for. */
+    readonly memberSides: readonly ConnectionMemberInfo[];
+    /** The worse of the product and the wood member. Never ok unless both were checked for every load. */
+    readonly overall: "ok" | "over" | "incomplete" | "not_chosen";
   }[];
+  /** The anchors worked out under its connections and its shear walls' sills. */
+  readonly anchorages: readonly ConnectorAnchorageInfo[];
   readonly unconnected: readonly string[];
   readonly findings: readonly { readonly severity: "error" | "warning" | "info"; readonly code: string; readonly message: string; readonly ids: readonly string[] }[];
 }
@@ -12001,6 +12187,8 @@ export interface FindingTraceDecision {
   readonly lineageId: string; readonly inherited: boolean; readonly sourceVersion: string;
 }
 export interface FindingTraceEntry {
+  /** When linked files reuse a GlobalId, all clashes sharing this decision id, in check order. */
+  readonly linkedOccurrences?: readonly { readonly linked: readonly { readonly modelId: string; readonly globalId: string }[]; readonly words: string }[];
   readonly findingId: string; readonly sourceKind: string; readonly rule: string | null;
   readonly severity: "blocking" | "warning" | "info" | null; readonly words: string | null; readonly subjects: readonly string[];
   /** True: reported on this run. False: its source was read and didn't report it. Null: its source wasn't read. */
@@ -13070,7 +13258,7 @@ export interface SightlineVisibilityResult {
 export interface SightlineStudyRow { readonly viewpoint: string; readonly target: string; readonly verdict: SightlineVerdict; readonly samplesSeen: string; readonly screen: string | null; readonly screenId: string | null; readonly clearanceText: string }
 export interface SightlineStudyResult { readonly viewpoints: readonly SightlineVisibilityResult[]; readonly rows: readonly SightlineStudyRow[]; readonly summary: Readonly<Record<SightlineVerdict, number>> }
 export interface SightlineViewpointViewsSpec { readonly study: SightlineStudyResult; readonly target?: string; readonly fovDeg?: number; readonly nameSuffix?: string }
-export interface SightlineSectionKitSpec { readonly result: SightlineVisibilityResult; readonly target?: string; readonly name?: string; readonly scale?: number; readonly level?: string; readonly discipline?: string; readonly id?: string }
+export interface SightlineSectionKitSpec { readonly result: SightlineVisibilityResult; readonly target?: string; readonly name?: string; readonly scale?: number; readonly level?: string; readonly discipline?: string; readonly showInDisciplines?: readonly string[]; readonly id?: string }
 /** A text, number or truth value as an IFC file gives it. */
 export type IfcKeptScalar = string | number | boolean;
 /** The IFC measure type a value was written as (IFCLABEL, IFCLENGTHMEASURE) and the unit code its number is in, when the file settles one. */
