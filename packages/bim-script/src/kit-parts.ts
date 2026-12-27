@@ -1,5 +1,7 @@
 import {
   builtinPartType,
+  withLeadTime,
+  type LeadTimeInput,
   avatarOf,
   BUILTIN_SERVICES,
   BUILTIN_SYSTEM_KIND_IDS,
@@ -50,6 +52,7 @@ import {
   type PartConnector,
   AVATAR_BEHAVIOR,
   DRIVE_BEHAVIOR,
+  LOAD_BEHAVIOR,
   RIDES_BEHAVIOR,
   type PartBehavior,
   type ModelState,
@@ -387,7 +390,7 @@ export class Profile {
 
 /** Only the body options of a wider spec (a box's `at` also carries its position). */
 function bodyOpts(o: BodyOptions | undefined): BodyOptions {
-  return { ...(o?.cut ? { cut: true } : {}), ...(o?.show ? { show: o.show } : {}), ...(o?.material ? { material: o.material } : {}), ...(o?.id ? { id: o.id } : {}) };
+  return { ...(o?.cut ? { cut: true } : {}), ...(o?.show ? { show: o.show } : {}), ...(o?.material ? { material: o.material } : {}), ...(o?.id ? { id: o.id } : {}), ...(o?.support !== undefined ? { support: o.support } : {}) };
 }
 
 function centerOf(c: readonly [Length, Length] | undefined): [Dim, Dim] {
@@ -497,6 +500,8 @@ export interface BodyOptions {
   readonly material?: string;
   /** Its id, to pattern or mirror it later (absent: f1, f2, …). */
   readonly id?: string;
+  /** Holds the part up (a hanger wire, rod or bracket): clearance zones are measured from the other bodies. Patterns and mirrors of it are supports too. */
+  readonly support?: boolean;
 }
 
 /** A point of a skin in the part's own frame. A plain number is millimetres. */
@@ -544,7 +549,7 @@ export interface PartSkinRegion {
   readonly strength?: number;
 }
 
-export interface PartSkinSpec extends Omit<BodyOptions, "cut"> {
+export interface PartSkinSpec extends Omit<BodyOptions, "cut" | "support"> {
   readonly patches: readonly PartSkinPatch[];
   /** The bodies it may follow. Absent: all of them. */
   readonly follow?: readonly string[];
@@ -640,6 +645,7 @@ const PART_BODY_OPTIONS = knownOptionKeys<BodyOptions>({
   show: true,
   material: true,
   id: true,
+  support: true,
 });
 
 const SKIN_OPTIONS = knownOptionKeys<PartSkinSpec>({ patches: true, follow: true, regions: true, smooth: true, bothSides: true, show: true, material: true, id: true });
@@ -968,6 +974,7 @@ const PART_EXTRUDE_OPTIONS = knownOptionKeys<{
   show: true,
   material: true,
   id: true,
+  support: true,
 });
 
 const PART_CUT_OPTIONS = knownOptionKeys<{
@@ -975,7 +982,7 @@ const PART_CUT_OPTIONS = knownOptionKeys<{
   readonly at?: Length;
   readonly from?: Length;
   readonly to: Length;
-} & Omit<BodyOptions, "cut">>({
+} & Omit<BodyOptions, "cut" | "support">>({
   on: true,
   at: true,
   from: true,
@@ -1001,6 +1008,7 @@ const PART_REVOLVE_OPTIONS = knownOptionKeys<{
   show: true,
   material: true,
   id: true,
+  support: true,
 });
 
 const PART_LOFT_SECTION_OPTIONS = knownOptionKeys<{
@@ -1035,6 +1043,7 @@ const PART_BOX_AT_OPTIONS = knownOptionKeys<{
   show: true,
   material: true,
   id: true,
+  support: true,
 });
 
 const PART_CYLINDER_SPEC_OPTIONS = knownOptionKeys<{
@@ -1063,6 +1072,7 @@ const PART_CYLINDER_AT_OPTIONS = knownOptionKeys<{
   show: true,
   material: true,
   id: true,
+  support: true,
 });
 
 const PART_TRANSITION_OPTIONS = knownOptionKeys<{
@@ -1085,6 +1095,7 @@ const PART_TRANSITION_OPTIONS = knownOptionKeys<{
   show: true,
   material: true,
   id: true,
+  support: true,
 });
 
 const PART_IMPORT_BODY_AT_OPTIONS = knownOptionKeys<{
@@ -1311,6 +1322,8 @@ export interface PartDriveSpec {
   readonly seat: { readonly x?: Length; readonly y?: Length; readonly z: Length; readonly body?: string };
   /** They stand to drive it, and `seat` is where their feet are. Default: they sit. */
   readonly standing?: boolean;
+  /** They walk with it, as with a hand truck: their feet are on the floor at the seat's x and y, and `z` is 0. So they stand, and it goes only where their body fits too. */
+  readonly onFoot?: boolean;
   /** Which way is forward, degrees counterclockwise from the part's x axis. Default 90, along its y axis. */
   readonly forwardDeg?: number;
   /** How far it goes in a second at full speed. */
@@ -1323,6 +1336,8 @@ export interface PartDriveSpec {
   readonly turnsInPlace?: boolean;
   /** False: it only goes forward. Default: it reverses, at half its top speed. */
   readonly reverses?: boolean;
+  /** The body that goes in under a load (`load`) and lifts it, by id, and the most it lifts, in kilograms: heavier ones stay put. Default: it lifts nothing. */
+  readonly forks?: { readonly body: string; readonly capacityKg?: number };
   /** Joints that extra keys move, each between its parameter's own min and max. */
   readonly controls?: readonly {
     /** "Forks", "Boom". */
@@ -1333,6 +1348,8 @@ export interface PartDriveSpec {
     readonly perSecond: Length;
     /** The key that raises it and the key that lowers it. Default: R and F, then T and G, U and J. A walk needs W, A, S, D, E, Q, C and H. */
     readonly keys?: readonly [DriveKey, DriveKey];
+    /** What goes round and round as it is raised, as a handle that is pumped: `param` goes from its min to its max, where it looks the same, each time the control rises by `per` (a length, or a plain number of degrees for an angle). It finishes the stroke it is in and rests at its min. Lowering leaves it still. */
+    readonly stroke?: { readonly param: string; readonly per: Length };
   }[];
   /** What each of the driver's hands holds while they drive: the sides of a wheel, a pair of levers. Fixed sizes, in the part's own frame as drawn (every joint at 0). Hands turn with a wheel when its joint follows `steered` and each grip's `body` names it. */
   readonly grips?: { readonly left?: DriveGripSpec; readonly right?: DriveGripSpec };
@@ -1521,6 +1538,17 @@ export class PartBuilder {
   }
 
   /**
+   * Forks can lift the part while people walk (`drive` with `forks`): they go
+   * at least two thirds of the way under it, square to it and level, and lift.
+   * It then counts as part of the truck until the forks set it down. Leave
+   * room under it for them. Draw it with straight sides, or the exact check
+   * can't read it and it stays put. Moving it never edits the model.
+   */
+  load(spec: { readonly massKg?: number } = {}): this {
+    return this.behavior({ kind: LOAD_BEHAVIOR.kind, ...spec });
+  }
+
+  /**
    * A person can get on and drive the part while walking through the model:
    * E gets on and off, W A S D drives, Space brakes, and `controls` move its
    * joints with other keys. It needs a `mechanism`. Each body meets the
@@ -1537,7 +1565,10 @@ export class PartBuilder {
       topSpeedMmPerSec: fixedMm(topSpeed, "Top speed"),
       accelerationMmPerSec2: fixedMm(acceleration, "Acceleration"),
       ...(controls ? {
-        controls: controls.map(({ keys, perSecond, ...control }) => ({ ...control, perSecond: fixedMm(perSecond, `${control.name} speed`), ...(keys ? { keys: [...keys] } : {}) })),
+        controls: controls.map(({ keys, perSecond, stroke, ...control }) => ({
+          ...control, perSecond: fixedMm(perSecond, `${control.name} speed`), ...(keys ? { keys: [...keys] } : {}),
+          ...(stroke ? { stroke: { param: stroke.param, per: fixedMm(stroke.per, `${control.name} for each stroke`) } } : {}),
+        })),
       } : {}),
       ...(grips ? { grips: { ...(grips.left ? { left: heldGrip(grips.left) } : {}), ...(grips.right ? { right: heldGrip(grips.right) } : {}) } } : {}),
     };
@@ -2055,7 +2086,9 @@ export class PartBuilder {
   private readonly base = (o: BodyOptions, fallbackName: string) => {
     const id = o.id ?? this.nextId("f");
     if (!/^[A-Za-z][A-Za-z0-9_-]{0,47}$/.test(id)) throw new PartBuildError(`Body id ${id}: start with a letter; letters, digits, - and _.`);
-    return { id, name: fallbackName, operation: o.cut ? ("cut" as const) : ("join" as const), ...(o.show ? { visibility: [...o.show] } : {}), ...(o.material ? { material: o.material } : {}) };
+    if (o.support !== undefined && typeof o.support !== "boolean") throw new PartBuildError(`Body ${id}: support is true or false (got ${describeInvalidValue(o.support)}).`);
+    if (o.support && o.cut) throw new PartBuildError(`Body ${id} is a cut, so it can't be a support: mark the bodies that hold the part up.`);
+    return { id, name: fallbackName, operation: o.cut ? ("cut" as const) : ("join" as const), ...(o.show ? { visibility: [...o.show] } : {}), ...(o.material ? { material: o.material } : {}), ...(o.support ? { support: true } : {}) };
   };
 
   private readonly setEnvelope = (e: NonNullable<PartBuilder["envelope"]>): void => {
@@ -2086,7 +2119,7 @@ export class PartBuilder {
   }
 
   /** `extrude` that removes material: openings, recesses, holes through a casing. */
-  cut(profile: Profile, spec: { readonly on?: View; readonly at?: Length; readonly from?: Length; readonly to: Length } & Omit<BodyOptions, "cut">): this {
+  cut(profile: Profile, spec: { readonly on?: View; readonly at?: Length; readonly from?: Length; readonly to: Length } & Omit<BodyOptions, "cut" | "support">): this {
     assertKnownOptions(spec, PART_CUT_OPTIONS, "PartBuilder.cut");
     return this.extrude(profile, { ...spec, cut: true });
   }
@@ -2924,6 +2957,29 @@ export const parts = {
    * - Hybrid floor (`units: "model"` + `minPaperMm`): mid-sized meters/valves plotted 1:1 at 1/4" and
    *   uniformly floored (geometry + embedded text together) at 1/8" or smaller scales.
    */
+  /**
+   * Stores a lead time on a part type already in the model: weeks from order to delivery, where the figure
+   * came from, and optionally its basis rung. A lead time with no source is refused: none is guessed.
+   * Geometry, connectors and every other value are kept; `schedule.billOfMaterials` and the bill of
+   * materials schedule read it back. One undo step.
+   */
+  setLeadTime(ctx: ScriptContext, partTypeRef: string, input: LeadTimeInput): { readonly typeId: string } {
+    const resolved = onWorking(ctx, "parts.setLeadTime", (model) => {
+      let pt;
+      try {
+        pt = partTypeAt(model, partTypeRef);
+      } catch (err) {
+        throw new ScriptRunError(`parts.setLeadTime: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      try {
+        return { typeId: pt.id, definition: withLeadTime(pt.definition, input) };
+      } catch (err) {
+        throw new ScriptRunError(`parts.setLeadTime: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    });
+    ctx.edit({ type: "save_part_types", label: `Set the lead time of ${resolved.definition.familyName} ${resolved.definition.typeName}`, types: [{ typeId: resolved.typeId, definition: resolved.definition }] });
+    return { typeId: resolved.typeId };
+  },
   setPlanSymbol(
     ctx: ScriptContext,
     partTypeRef: string,

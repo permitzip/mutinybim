@@ -10,6 +10,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`PartBuilder.datumFrame`](#partbuilderdatumframe): Adds a unique part-owned point and upright yaw in local axes.
 - [`PartBuilder.position`](#partbuilderposition): Names a parked pose with instance parameter values, or a travel with an instance parameter and its sweep range.
 - [`PartBuilder.interaction`](#partbuilderinteraction): Says what a person can do with the part while walking through the model in 3D: open a door, throw a breaker, press a button, bounce on a trampoline. trigger is use (face it within 2.5 m and press E), stand (feet come down on it), signal (another part's interaction with the same link value), climb (walk into it to climb it: a net, a climbing wall, a pole; ladders with rungs need nothing) or carry (they carry the part in a game: its grip says how a hand holds it, one for one hand and two for both; without it the hands go by its shape). states name 2 to 12 sets of instance parameter values that move the part's joints, so call mechanism first; each use goes to the next one. body limits it to one body, seconds is how long the move takes, returnAfterSeconds sends it back by itself, and bounce throws a person standing on it that high. signal names a text parameter: parts that share its value work together. level turns a value up and down in place of states, delaySeconds waits before it moves, clear keeps it from going back while a person is that close, and mover hands its drawing to an add-on.
+- [`PartBuilder.load`](#partbuilderload): Lets a forklift pick the part up while people walk the model in 3D.
 - [`PartBuilder.drive`](#partbuilderdrive): Lets a person get on the part and drive it while walking through the model in 3D: a forklift, a scissor lift, a cart, a digger.
 - [`PartBuilder.rides`](#partbuilderrides): Says how the part goes along when what it is put on moves in a walk, such as hardware kept as a part of its own on a door.
 - [`PartBuilder.still`](#partbuilderstill): Nobody can use the part while walking, even though it has parked positions.
@@ -232,15 +233,45 @@ export default defineScript({
 
 </details>
 
+## PartBuilder.load
+
+Lets a forklift pick the part up while people walk the model in 3D. The truck names the body that lifts in PartBuilder.drive's forks. There is no button: its driver puts the forks at least two thirds of the way under the load, square to it to within 5 degrees, level to within 1 and within 150 mm of its middle, and raises them. It rides on them, counts as part of the truck in the exact check of what the truck meets, and stands where the forks lower it until the walk ends, as an obstacle like any other. massKg is what it weighs, and a truck whose forks say a smaller capacityKg leaves it. Give it straight sides and room under it for the forks: a shape the check can't read exactly is never lifted, and neither is one with something on top. Nothing is said of whether a truck would tip. checks.move reads placed parts where they stand, so give a carried load as one more piece of a vehicle.
+
+```ts
+load(spec?: { massKg?: number }): PartBuilder
+```
+
+Topics: load, pallet, crate, forks, forklift, carry, lift, pick up, set down, stack, drive, walk, interactive parts, game, warehouse, weight, capacity
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "part",
+  reads: {},
+  parameters: { width: { type: "quantity", kind: "length", unit: "in", label: "Width", default: units.in(24) } },
+  run(ctx, v) {
+const b = parts.part("Crate", { type: "1200 x 1000", category: "generic" });
+    for (const [i, x] of [-500, 500].entries()) b.box({ length: units.mm(100), width: units.mm(1000), height: units.mm(110) }, { x: units.mm(x), id: "runner_" + i });
+    b.box({ length: units.mm(1200), width: units.mm(1000), height: units.mm(790) }, { base: units.mm(110), id: "goods" });
+    b.load({ massKg: 400 });
+    ctx.parts.define("example.crate", b.build());
+  },
+});
+```
+
+</details>
+
 ## PartBuilder.drive
 
-Lets a person get on the part and drive it while walking through the model in 3D: a forklift, a scissor lift, a cart, a digger. E gets on and off, W A S D drives it, Space brakes, and it stops at walls, columns, racking and edges. seat is the top of the seat, and its body names the moving body it is on, so the driver goes up with a platform and round with a cab. standing: true for someone who drives on their feet, with seat where the feet are: up high they get off onto a floor beside them at that height, or stay on the platform. topSpeed and acceleration are distances per second, turnDegPerSec is full lock, turnsInPlace is for tracks, and reverses: false goes only forward. controls move up to 8 instance parameters with keys (R and F, then T and G, or your own), each between that parameter's min and max: forks, a mast, a boom. rolled and steered name a length and an angle that the drive itself sets as it goes, for wheels that turn and steer: rolled goes round between its min and max, a whole number of turns apart, and steered runs from its min at full right to its max at full left. grips says what each of the driver's hands closes round until they get off, such as the two sides of a wheel ({ left, right }, each as an interaction's grip, in fixed sizes; its body names what that hand is on, so hands turn with a wheel whose joint follows steered). Call mechanism first, and give each control's parameter a min and a max. Each body meets the building as a box around it, so forks need a body apart from the carriage behind them. One person at a time drives it, and everyone else in the walk sees it move with them in the seat. Driving never edits the model, and leaving the walk puts the part back. See drivable-forklift.
+Lets a person get on the part and drive it while walking through the model in 3D: a forklift, a scissor lift, a cart, a digger. E gets on and off, W A S D drives it, Space brakes, and it stops at walls, columns, racking and edges. seat is the top of the seat, and its body names the moving body it is on, so the driver goes up with a platform and round with a cab. standing: true for someone who drives on their feet, with seat where the feet are: up high they get off onto a floor beside them at that height, or stay on the platform. onFoot: true for someone who walks with it, as with a pallet jack or a mower: their feet are on the floor at the seat's x and y (z is 0), and it goes only where their body fits too. topSpeed and acceleration are distances per second, turnDegPerSec is full lock, turnsInPlace is for tracks, and reverses: false goes only forward. controls move up to 8 instance parameters with keys (R and F, then T and G, or your own), each between that parameter's min and max: forks, a mast, a boom. A control's stroke is what goes round as it is raised, such as a handle that is pumped: param goes from its min to its max, where it looks the same, for each per the control rises, and rests at its min. Lowering leaves it still. rolled and steered name a length and an angle that the drive itself sets as it goes, for wheels that turn and steer: rolled goes round between its min and max, a whole number of turns apart, and steered runs from its min at full right to its max at full left. grips says what each of the driver's hands closes round until they get off, such as the two sides of a wheel ({ left, right }, each as an interaction's grip, in fixed sizes; its body names what that hand is on, so hands turn with a wheel whose joint follows steered). Call mechanism first, and give each control's parameter a min and a max. Each body meets the building as a box around it, so forks need a body apart from the carriage behind them. One person at a time drives it, and everyone else in the walk sees it move with them in the seat. Driving never edits the model, and leaving the walk puts the part back. See drivable-forklift.
 
 ```ts
 drive(spec: PartDriveSpec): PartBuilder
 ```
 
-Topics: drive, drivable, vehicle, forklift, truck, scissor lift, excavator, crane, cart, forks, boom, platform, seat, standing, wheels, wheels turn, steering, tires, game, racing, play, walk, interactive parts, controls, keys, WASD
+Topics: drive, drivable, vehicle, forklift, truck, scissor lift, excavator, crane, cart, forks, boom, platform, seat, standing, wheels, wheels turn, steering, tires, game, racing, play, walk, interactive parts, controls, keys, WASD, pallet jack, hand truck, push, pull, tow, walk behind, on foot, pump, stroke, crank
 
 <details><summary>Example script</summary>
 
@@ -564,7 +595,7 @@ export default defineScript({
 
 ## PartBuilder.box
 
-A box standing on the base. The first body is the part's envelope: connectors go on its faces.
+A box standing on the base. The first body is the part's envelope: connectors go on its faces. `support: true` marks a solid that only holds the part up, so clearance zones don't measure from it (PartBuilder.clearance).
 
 ```ts
 box(size: { length: Length; width: Length; height: Length }, at?: { x?: Length; y?: Length; base?: Length } & BodyOptions): PartBuilder
@@ -801,7 +832,7 @@ export default defineScript({
 Remove material with a profile pushed out of its view: openings, recesses, holes through a casing.
 
 ```ts
-cut(profile: Profile, spec: { on?: View; at?: Length; from?: Length; to: Length } & BodyOptions): PartBuilder
+cut(profile: Profile, spec: { on?: View; at?: Length; from?: Length; to: Length } & Omit<BodyOptions, "cut" | "support">): PartBuilder
 ```
 
 Topics: cut, opening, hole, recess, subtract, boolean
@@ -1096,13 +1127,13 @@ export default defineScript({
 
 ## PartBuilder.clearance
 
-Keep space clear at one face. Width and height normally follow the face. A signed offset slides the zone. On a top face, fromFloor starts at the floor. Add depthFromFace to measure depth above the part top. Limit upward zones at structure or a suspended ceiling, record a citation and choose whether to exclude all solids or only foreign systems. Purposes include service_access, combustible, economizer_access, working_space, keep_out, dedicated_space and mechanical.airflow (airflow with the mechanical add-on).
+Keep space clear at one face. The zone starts at the part's body. When a part models its own hanger wires, rods or brackets, give those solids `support: true` (any body option): zones then start at the housing, not at the structure the wires reach, and sections draw them there. Supports still draw and clash. See hung-panel-clearance. Width and height normally follow the face. A signed offset slides the zone. On a top face, fromFloor starts at the floor. Add depthFromFace to measure depth above the part top. Limit upward zones at structure or a suspended ceiling, record a citation and choose whether to exclude all solids or only foreign systems. Purposes include service_access, combustible, economizer_access, working_space, keep_out, dedicated_space and mechanical.airflow (airflow with the mechanical add-on).
 
 ```ts
 clearance(zone: { id: string; name: string; purpose: string; face: Face; depth: Length; width?: Length; height?: Length; offset?: Length; fromFloor?: boolean; depthFromFace?: boolean; excludes?: "solid" | "foreign_systems"; toStructure?: boolean; endsAtSuspendedCeiling?: boolean; cite?: string; basis?: { code: "nec_110_26"; edition: "2020" | "2023"; voltageToGround: number; condition: 1 | 2 | 3; depthMultiplier?: number } }): PartBuilder
 ```
 
-Topics: clearance, service access, working space, keep clear, airflow
+Topics: clearance, service access, working space, keep clear, airflow, support, hanger wire, hanger rod, hung panel, suspended, false clearance finding
 
 <details><summary>Example script</summary>
 
@@ -1116,6 +1147,10 @@ export default defineScript({
     const b = parts.part("Box", { type: "24", category: "generic" });
     b.box({ length: v.width, width: units.in(12), height: units.in(12) });
     b.clearance({ id: "service", name: "Service", purpose: "service_access", face: "front", depth: units.in(36), width: v.width, offset: units.in(-2) });
+    // Hung on two wires up to the framing: the space over it starts at the box, not at the wire tops.
+    b.instanceParam("wire", { label: "Wire height", kind: "length", default: units.ft(4) });
+    for (const x of [-8, 8]) b.cylinder({ diameter: units.in(0.25), length: { param: "wire" } }, { x: units.in(x), base: units.in(12), support: true });
+    b.clearance({ id: "wiring", name: "Wiring space", purpose: "service_access", face: "top", depth: units.in(6) });
     ctx.parts.define("acme.box.24", b.build());
   },
 });

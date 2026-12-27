@@ -69,7 +69,7 @@ import {
 } from "@permitzip/bim-pack-thermal";
 import { convert, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
-import { editElementValues, type EditStep } from "./output";
+import { editElementValues, type EditStep, type ScriptExportRequest } from "./output";
 import type { PlacedPart } from "./kit-building";
 import { energyCodeValues, type EnergyCodeData, type HvacRatings } from "./kit-parts";
 import { levelOf } from "./levels";
@@ -78,6 +78,7 @@ import { airLinkMembers, isAirSource } from "./link-members";
 import { onCompleteWorking, onWorking, requireWholeRuns, sliceOf, withWorkingEdits } from "./working";
 import { ScriptReadError, sliceHoldsAll } from "./slice";
 import { ductAcoustics, roomCrosstalk, type DuctAcousticsResult, type DuctAcousticsSpec, type RoomCrosstalkResult, type RoomCrosstalkSpec } from "./kit-duct-acoustics";
+import { ductCutList, exportDuctBlanks, saveDuctCutList, type DuctCutListReport, type DuctCutListSettings, type ExportDuctBlanksSpec, type SavedDuctCutList } from "./kit-duct-blanks";
 import { fabricDuct, fabricDuctOutlets, type FabricDuctOutletsResult, type FabricDuctOutletsSpec, type FabricDuctResult, type FabricDuctSpec } from "./kit-fabric-duct";
 import { indoorAirQuality, saveIndoorAirQualityDesign, type IndoorAirQualityReport, type IndoorAirQualitySpec } from "./kit-indoor-air-quality";
 import { unitFlows, type UnitFlowsOptions, type UnitFlowsReport } from "./kit-unit-flow";
@@ -806,7 +807,7 @@ export interface VentilationMultiZoneResult {
   readonly occupantDiversity: { readonly value: number; readonly stored: number; readonly reason: string; readonly used: boolean } | null;
   /** The system for cooling and for heating supply, and which one the result is. Null when no served space stores an Ez. */
   readonly supplyCases: { readonly cooling: VentilationSupplyCase; readonly heating: VentilationSupplyCase; readonly governing: "cooling" | "heating" } | null;
-  /** The unit's outdoor air against the need: "meets", "short", or "unknown" with the reason in `issues`. With cool supply air, and with warm too when the unit states an outdoor airflow for heating: short in either is "short". */
+  /** The unit's outdoor air against the need: "meets", "short", or "unknown" with the reason in `issues`. With cool supply air, and with warm too when the unit states an outdoor airflow for heating: short in either is "short". A split-dependent verdict returns "insufficient_data" and null votCfm. */
   readonly unitComparison: string;
   /** Model mode: the outdoor airflow the unit states for heating (`heating_outdoor_cfm`) against the need with warm supply air. Null when it states none. */
   readonly heatingOutdoorAir: { readonly outdoorAirCfm: number; readonly requiredCfm: number | null; readonly comparison: string; readonly marginCfm: number | null } | null;
@@ -2716,6 +2717,27 @@ export const mechanical = {
   /** Keeps an indoor air quality design in the project under a name, to run again with `{ saved: name }`. Gives back the name. */
   saveIndoorAirQualityDesign(ctx: ScriptContext, name: string, design: IndoorAirQualitySpec): string {
     return saveIndoorAirQualityDesign(ctx, name, design);
+  },
+
+  /**
+   * Rectangular duct laid flat for the sheet metal shop: straight duct split
+   * into joints, and flat-sided transitions, each with its mark, quantity,
+   * gauge, blank size, area and weight. The gauge, joint length, seam and
+   * connector sizes are yours to give; none is assumed. Whatever can't be laid
+   * flat is in `notLaidOut` with the reason.
+   */
+  ductCutList(ctx: ScriptContext, list: DuctCutListSettings | { readonly saved: string }): DuctCutListReport {
+    return ductCutList(ctx, list);
+  },
+
+  /** Keeps a duct cut list's settings in the project under a name, for its export and its live sheet. Refuses a list with nothing to cut. */
+  saveDuctCutList(ctx: ScriptContext, name: string, list: DuctCutListSettings): SavedDuctCutList {
+    return saveDuctCutList(ctx, name, list);
+  },
+
+  /** Queues a saved cut list as a ZIP: a true-size DXF for each mark, the list as CSV and the settings used. */
+  exportDuctBlanks(ctx: ScriptContext, spec: ExportDuctBlanksSpec): ScriptExportRequest {
+    return exportDuctBlanks(ctx, spec);
   },
 
   /** Compare signed hourly loads for one modeled room and an explicit ventilation stream. */

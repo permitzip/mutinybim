@@ -30,6 +30,25 @@ describe("district heating facility meters", () => {
     },
   );
 
+  it("uses the same medium's daily data only for missing months after sizing days", () => {
+    const days = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    const rows = [
+      `Date/Time,DistrictHeatingSteam:Facility [MJ](Daily),${water},${steam}`,
+      "07/21,43.2,86400000,12",
+    ];
+    days.forEach((count, month) => {
+      for (let day = 1; day <= count; day++) {
+        const date = `${month + 1}/${day}`;
+        const steamKwh = month === 1 ? "" : count * 12;
+        rows.push(day === count ? `${date},43.2,${count * 86400000},${steamKwh}` : `${date},43.2,,`);
+      }
+    });
+    const report = parseAnnualEnergyResults(rows.join("\n"), 100);
+    expect(report.monthlyKwh).toEqual(days.map(count => count * 36));
+    expect(report.totalSiteKwh).toBe(13140);
+    expect(report.warnings.join(" ")).toContain("Used DistrictHeatingSteam:Facility [MJ](Daily)");
+  });
+
   it("does not add steam power to water consumption", () => {
     const meterCsv = `Date/Time,${water},DistrictHeatingSteam:Facility [W](Monthly)\nJanuary,360000000,500`;
     expect(parseAnnualEnergyResults(meterCsv, 100).totalSiteKwh).toBe(100);

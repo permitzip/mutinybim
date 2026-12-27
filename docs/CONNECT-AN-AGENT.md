@@ -174,6 +174,10 @@ to change the default ports of 3095 and 3397.
 Find `linked-wall-receptacle` with `bim_script_reference`. Check and preview
 its source on a fresh demo. Expect one duplex at station 533.25 mm on the
 partition west of the building on E-101. The existing R-IFC sits at 1066 mm.
+Preview with `clashes: { scope: "touched", types: ["hard"] }`. A part seated
+on a linked wall face is no clash with that wall while its body stays inside
+it, so expect no finding against the Studio divider. A body that comes out of
+the wall, and any other linked element it meets, is still reported.
 A script calling `ctx.model.snapToLinkedWall` at R-IFC with `cutZMm: 1219.2`
 should return the same wall and station. Requesting 1300 mm should return
 `null`. This fixture supplies script geometry only. The editor's live link
@@ -228,7 +232,9 @@ models, so use the script there.
 
 Every change asks you before it lands. The server asks through your
 assistant (MCP elicitation): you see what will land and approve or decline;
-the assistant cannot answer for you. If your assistant cannot ask (it does
+the assistant cannot answer for you. If the box closes before you answer,
+nothing lands and nothing is declined: ask your assistant to send the same
+request again. If your assistant cannot ask (it does
 not support elicitation), changes are refused in words and nothing lands.
 `--approve auto` lands changes without asking; use it only for a local demo
 on your own computer.
@@ -380,6 +386,10 @@ and type what you want changed. Your own connected assistant gets your words,
 where you stand and what you look at. Everyone signed in to the meeting sees
 what you asked and how it is going. You need to be able to edit the project.
 
+Until an assistant has taken up your first request, the panel says what asking
+is. If you have none connected to the hosted app, it links to the page where you
+connect one.
+
 Your assistant has to be listening. If it isn't, the meeting says so and gives
 you a message to paste into it. To listen, an assistant calls
 `bim_model_summary` with `wait_for_requests: true`:
@@ -389,8 +399,20 @@ you a message to paste into it. To listen, an assistant calls
   elements.
 - It previews a script for the request with `bim_run_script` and passes the
   request's id as `request`. The meeting then shows that a change is ready.
+- Everyone signed in to the meeting then sees the change in the building,
+  see-through: green is new and red goes away. Nothing is saved. It is worked
+  out again if somebody edits what it touches. Changes to more than 2,000
+  elements, or too much to send, are told by their count.
 - You approve it the usual way. Asking for a change never approves it. The
   request ends when the change is saved, or when the assistant listens again.
+  Say no in your assistant or on your Approvals page, and what was shown goes
+  from the building at once.
+- On the hosted app the preview's answer can tell the assistant to send the
+  change at once, because sending it only asks you. Your own request then has
+  **Keep** and **Drop** in the meeting. They are the answers on your Approvals
+  page. A change that needs its before and after seen first has a link to its
+  review page instead of **Keep**. On a local server you approve in your
+  assistant.
 
 A request is kept in memory for up to 30 minutes and is never saved. Each person
 has one at a time, and only their own assistant hears it. On a local server
