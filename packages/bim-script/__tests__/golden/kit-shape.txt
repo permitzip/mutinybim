@@ -323,6 +323,7 @@ civil.importLandXmlPipeNetworks :: importLandXmlPipeNetworks(ctx: ScriptContext,
 civil.inletCapacity :: inletCapacity(ctx: ScriptContext, spec: CivilInletCapacitySpec): RunResult
 civil.landscapeCompliance :: landscapeCompliance(ctx: ScriptContext, options?: CivilLandscapeSpec): RunResult
 civil.layoutStorm :: layoutStorm(ctx: ScriptContext, spec: CivilStormLayoutSpec): void
+civil.markSafetyZone :: markSafetyZone(ctx: ScriptContext, spec: { ids: readonly string[]; kind: "restricted" | "hazard" | "muster" | "level_boundary"; from?: string; to?: string; replace?: boolean }): readonly string[]
 civil.placeInletChart :: placeInletChart(ctx: ScriptContext, sheet: string, box: CivilInletChartBoxSpec, options?: CivilInletChartOptions): string
 civil.placeYieldStudy :: placeYieldStudy(ctx: ScriptContext, sheet: string, at: { x: Measure; y: Measure }, parcelId: string, spec: CivilYieldStudySpec, options?: { id?: string; title?: string; textSize?: Measure }): string
 civil.plant :: plant(ctx: ScriptContext, spec: CivilPlantSpec): PlacedPart
@@ -330,6 +331,7 @@ civil.plantSpread :: plantSpread(ctx: ScriptContext, spec?: CivilPlantSpreadSpec
 civil.plantingLayout :: plantingLayout(ctx: ScriptContext, spec: CivilPlantingLayoutSpec): CivilPlantingLayout
 civil.pressureHydraulics :: pressureHydraulics(ctx: ScriptContext, spec: CivilPressureHydraulicsSpec): RunResult
 civil.replayBucketCuts :: replayBucketCuts(ctx: ScriptContext, original: object): CivilBucketReplay
+civil.safetyZones :: safetyZones(ctx: ScriptContext, spec?: { include?: readonly ("restricted" | "hazard" | "muster" | "level_boundary")[]; levels?: readonly string[] }): SafetyZoneSet
 civil.sanitaryHydraulics :: sanitaryHydraulics(ctx: ScriptContext, spec: CivilSanitaryHydraulicsSpec): RunResult
 civil.scaleFigure :: scaleFigure(ctx: ScriptContext, spec: CivilScaleFigureSpec): PlacedPart
 civil.setSitePlanGraphics :: setSitePlanGraphics(ctx: ScriptContext, view: string, spec: CivilSitePlanGraphicsSpec): string

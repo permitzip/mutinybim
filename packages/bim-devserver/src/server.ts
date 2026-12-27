@@ -61,7 +61,7 @@ import type { localDrawingSets } from "./drawing-sets";
 import { createLocalLibraryHandler } from "./local-library";
 import { createLocalSiteContextHandler } from "./site-context";
 import { handleSkinFiles } from "./skin-files";
-import { figureFolder } from "@permitzip/bim-library/node";
+import { figureFolder, withPeople } from "@permitzip/bim-library/node";
 import { figuresFrom } from "@permitzip/bim-script/offered-figures";
 
 // The kernel carries no trade: gas, plumbing and air systems are first-party add-ons, installed before any model is built.
@@ -149,7 +149,8 @@ const startingModel =
 const localMerges = process.env.BIM_DEV_AUTHORITY_URL ? null : new LocalMerges(startingModel.modelId);
 /** The model's mesh files on this computer (`mesh-files.ts`), once the editor is served. */
 let meshFiles: import("./mesh-files").LocalMeshFiles | null = null;
-const figures = await figuresFrom(process.env.MUTINYBIM_FIGURES_DIR ? figureFolder(process.env.MUTINYBIM_FIGURES_DIR) : null);
+const ownFigures = process.env.MUTINYBIM_FIGURES_DIR ? figureFolder(process.env.MUTINYBIM_FIGURES_DIR) : null;
+const figures = await figuresFrom(ownFigures, withPeople(ownFigures ?? undefined));
 const models = await InMemoryBranchHost.start(startingModel, { schedules: kernelScheduleEvaluator() }, localMerges, {
   // Somebody placed by name brings a file, kept with this computer's other mesh files.
   bringFiles: (modelId, digests) => figures.bring(digests, async (files) => {

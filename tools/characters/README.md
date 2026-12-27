@@ -6,8 +6,9 @@ recipe for the four people this project offers by name. They come from
 [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox)
 (MIT, Copyright (c) 2020 Microsoft).
 
-Neither the downloads nor the files made from them go in this repository. A
-host keeps them in its own store. See
+The four files it makes are in `packages/bim-library/figures`. The downloads
+don't go in this repository, and a host keeps files of its own people in its own
+store. See
 [Offer figures by name](../../docs/OFFERED-FIGURES.md).
 
 ## Make the four people
