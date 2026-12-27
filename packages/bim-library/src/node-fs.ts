@@ -1,5 +1,6 @@
 import { access, constants, readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { LibraryFileSystem } from "./file-provider";
 import { figureFileName, readFigureList, type FigureList } from "./items/figure-list";
 
@@ -50,4 +51,14 @@ export function figureFolder(dir: string): { list(): Promise<FigureList | null>;
       return bytes && new Uint8Array(bytes);
     },
   };
+}
+
+/**
+ * The files of the people MutinyBIM offers (`PEOPLE`), which come with it, and
+ * then those of `more`. A file is named by what is in it, so it never matters
+ * which of the two has it. Ours are asked first: they are on this disk.
+ */
+export function withPeople(more?: { get(digest: string): Promise<Uint8Array | null> }): { get(digest: string): Promise<Uint8Array | null> } {
+  const ours = figureFolder(fileURLToPath(new URL("../figures", import.meta.url)));
+  return { get: async (digest) => await ours.get(digest) ?? await more?.get(digest) ?? null };
 }
