@@ -9,8 +9,9 @@
  * - `collision`: two printed labels (tags, marks, space labels, dimension
  *   text, notes) land on top of each other (#718), or a sheet note covers
  *   a viewport title, north arrow, schedule text or words in a sheet table.
- *   Their boxes cross by at least 1 mm both ways,
- *   or one is at least half covered. `tight`: they
+ *   Their boxes cross by at least 1 mm both ways, or one is at least half
+ *   covered. A sheet note also collides when the centerline of a printed
+ *   line crosses at least 1 mm of a shaded 3D face. `tight`: two text boxes
  *   cross by 0.3 to 1 mm, touching rather than illegible. Text boxes are
  *   estimated from the kernel's glyph widths, not measured from a font, so a
  *   near miss can read as a hit and the other way round. A dimension whose
@@ -67,8 +68,9 @@ import { scheduleTable, type ScheduleTable } from "../schedules/schedule";
 import { spaceOutlines } from "../spaces/space-geometry";
 import { spacesOnLevel } from "../spaces/space-index";
 import type { BimElement, ModelState, Vec2, ViewElement } from "../types";
-import { pointInPolygon } from "./polygon-clip";
-import { proofViewports, ProofViewports, viewportTextAt, withoutHiddenLines, type ProofViewport } from "./proof-viewports";
+import { clipSegmentToPolygon, pointInPolygon } from "./polygon-clip";
+import { OutlineGrid } from "../outline-grid";
+import { modelFills, proofViewports, ProofViewports, viewportTextAt, withoutHiddenLines, type ProofViewport } from "./proof-viewports";
 import { sheetPaintOrder, type Primitive, type SheetScene } from "./sheet";
 import { estimatedTextBox } from "./printed-text";
 export { estimatedTextBox } from "./printed-text";
@@ -384,11 +386,13 @@ export function sheetProof(model: ModelState, sheetId: string, opts: SheetProofO
   // Keep frames only when the real print omitted a mark. Reuse its decisions
   // for cached and freshly drawn sheets without replaying mark placement.
   const markFrames = !opts.labelsOnly && scene.unresolvedPartMarks?.length ? new Map<string, ViewFrame>() : undefined;
+  const shaded: { view: ViewElement; faces: readonly Primitive[] }[] = [];
   let vpIndex = 0;
   for (const { viewport, view: rawView } of sheetViewports(model, sheet)) {
     const vp = vpIndex++;
     const view = resolveViewElement(model.elements, rawView);
-    const { frame, texts, tags, blocks, facesUnordered } = collected.get(viewport) ?? drawForProof(viewport, rawView);
+    const { frame, texts, tags, blocks, facesUnordered, [modelFills]: faces } = collected.get(viewport) ?? drawForProof(viewport, rawView);
+    if (hasSheetNotes && faces) shaded.push({ view, faces });
     markFrames?.set(view.id, frame);
     for (const t of texts) viewTextKeys.add(key(t.text, t.at));
     if (facesUnordered && !opts.labelsOnly) {
@@ -459,19 +463,27 @@ export function sheetProof(model: ModelState, sheetId: string, opts: SheetProofO
   for (const l of labels) if (l.ownerKind === "note") viewNotes.set(l.owner, l);
   for (const b of scene.textBlocks ?? []) {
     const inView = viewNotes.get(b.itemId);
-    if (!inView) labels.push(noteLabel(b, null, -1, bySheetItem.get(b.itemId)));
+    if (!inView) {
+      const item = bySheetItem.get(b.itemId);
+      const label = noteLabel(b, null, -1, item);
+      labels.push(label);
+      if (sheetInk.length && item) {
+        // A white mask can hide a cell even where a short line leaves the paper blank.
+        if (b.mask) noteLines.push(label);
+        else for (const poly of item.lines ?? []) {
+          noteLines.push({ text: "note", poly, center: centerOf(poly), box: bboxOf(poly), owner: b.itemId, ownerKind: "note", viewId: null, vp: -1 });
+        }
+      }
+    }
     // Units read every text box the finished sheet prints, a view's and the sheet's own. A note the sheet turned into a table is not among them: its cells are text primitives, read above.
     if (!opts.labelsOnly) allTexts.push(...blockLines(model, b, inView?.viewId ?? null, inView?.vp ?? -1));
   }
 
-  if (sheetInk.length) {
-    for (const { item, lines } of sheetItems) {
-      for (const poly of lines ?? []) {
-        noteLines.push({ text: "note", poly, center: centerOf(poly), box: bboxOf(poly), owner: item.id, ownerKind: "note", viewId: null, vp: -1 });
-      }
-    }
-  }
   const crowded = overlaps(labels, sheetInk, noteLines, tol, findings);
+  if (shaded.length) {
+    const hits = notesOnFaces(sheetItems, shaded, tol, findings);
+    for (const label of labels) if (label.ownerKind === "note" && label.owner && hits.has(label.owner)) crowded.add(label);
+  }
   const views: SheetProofView[] = [];
   viewIds.forEach((viewId, vp) => {
     if (!viewId) return;
@@ -658,6 +670,41 @@ function coveredDimensions(model: ModelState, scene: SheetScene, findings: Sheet
   }
 }
 
+/** Test the middle of each printed line against the actual clipped faces, including on a rotated note.
+ * Index the few lines of sheet text, not every triangle. A note spanning many faces gets one finding per view. */
+function notesOnFaces(items: readonly PrintedSheetItem[], shaded: readonly { view: ViewElement; faces: readonly Primitive[] }[], tol: number, findings: SheetProofFinding[]) {
+  const lines = new OutlineGrid<{ outline: readonly Vec2[]; id: string; from: Vec2; to: Vec2 }>(12, (poly, at) => pointInPolygon(at, poly));
+  for (const { item, lines: ink } of items) {
+    if (item.shape !== "text") continue;
+    for (const outline of ink ?? []) {
+      const [a, b, c, d] = outline;
+      if (a && b && c && d) lines.add({ outline, id: item.id, from: centerOf([a, d]), to: centerOf([b, c]) });
+    }
+  }
+  const hits = new Set<string>();
+  for (const { view, faces } of shaded) {
+    const reported = new Set<string>();
+    for (const face of faces) {
+      if (face.kind !== "fill" || face.opacity === 0) continue;
+      for (const line of lines.candidates(face.points)) {
+        if (reported.has(line.id)) continue;
+        for (const [a, b] of clipSegmentToPolygon(line.from, line.to, face.points)) {
+          const crossed = Math.hypot(a.x - b.x, a.y - b.y);
+          if (crossed <= tol || crossed < COLLISION_DEPTH_MM) continue;
+          findings.push({
+            kind: "collision", ids: [line.id, view.id], at: round(centerOf([a, b])),
+            message: `A sheet note crosses a shaded face in 3D view "${view.name}". Move the note to clear paper.`,
+          });
+          reported.add(line.id);
+          hits.add(line.id);
+          break;
+        }
+      }
+    }
+  }
+  return hits;
+}
+
 function safeMarks(model: ModelState, view: ViewElement, frame: ViewFrame) {
   try {
     return planAutoPartMarks(model, view, frame);
@@ -710,7 +757,7 @@ function overlaps(labels: readonly PrintedText[], sheetInk: PrintedText[], noteL
       compare(a, b);
     }
   }
-  // A sheet note may use blank space. Compare its printed lines only to nearby
+  // A sheet note may use blank space. Compare its mask or printed lines only to nearby
   // cells and viewport annotations, never those objects to each other.
   if (sheetInk.length) {
     const byTop = (a: PrintedText, b: PrintedText) => a.box.minY - b.box.minY;
