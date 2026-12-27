@@ -93,3 +93,6 @@ export {
 } from "./hollow-metal";
 export { HOLLOW_METAL_BODY, HOLLOW_METAL_DATA_PARAM, HOLLOW_METAL_FRAME_GROUP, hollowMetalApartType, hollowMetalOpeningType, readHollowMetal } from "./hollow-metal-part";
 export { HOLLOW_METAL_CUT_LIST, HOLLOW_METAL_OPTIONAL_PIECES, HOLLOW_METAL_PIECE_GROUP, hollowMetalPieceTypes, hollowMetalTypeIs, type HollowMetalPieceType } from "./hollow-metal-pieces";
+export { hollowMetalWallChange, type HollowMetalFrameChange, type HollowMetalWallChange } from "./hollow-metal-follow";
+export { HOLLOW_METAL_WALL_RULE } from "./hollow-metal-rule";
+export { HOLLOW_METAL_APART_X, HOLLOW_METAL_SHEET_DEEPEST, hollowMetalSheetCommands, hollowMetalSheetId, hollowMetalViewIds, type HollowMetalSheetCommands, type HollowMetalSheetPlace } from "./hollow-metal-sheet";
