@@ -371,7 +371,17 @@ function columnsThrough<C extends FrameSupportColumn>(beam: BeamBody, end: "star
   if (dropMm === null || !(lengthMm > 0)) return { columns: [], through };
   const [at, other, z, otherZ] = end === "start" ? [beam.start, beam.end, beam.startZMm, beam.endZMm] : [beam.end, beam.start, beam.endZMm, beam.startZMm];
   const run = { x: (other.x - at.x) / lengthMm, y: (other.y - at.y) / lengthMm };
-  const down = (under: BeamBody, landing: Landing, seen: ReadonlySet<string>): boolean => {
+  // Each beam is followed down once, however many beams at a crossroads rest on it.
+  const reached = new Map<string, boolean>([[beam.id, false]]);
+  const down = (under: BeamBody, landing: Landing): boolean => {
+    const known = reached.get(under.id);
+    if (known !== undefined) return known;
+    reached.set(under.id, false);
+    const carried = columnUnder(under, landing);
+    reached.set(under.id, carried);
+    return carried;
+  };
+  const columnUnder = (under: BeamBody, landing: Landing): boolean => {
     const here = columns.near(landing.at).filter((c) => columnBearingDistanceMm(c, under.dropMm, landing.at, landing.z) !== null);
     for (const c of here) found.set(c.id, c);
     if (here.length > 0) return true;
@@ -379,16 +389,15 @@ function columnsThrough<C extends FrameSupportColumn>(beam: BeamBody, end: "star
     const underside = landing.z - under.dropMm;
     let carried = false;
     for (const next of beamsNear(landing.at)) {
-      if (seen.has(next.id)) continue;
       const on = landsOn(next, landing.at, { x: 0, y: 0 }, 0, () => underside);
-      if (on && down(next, on, new Set([...seen, next.id]))) carried = true;
+      if (on && down(next, on)) carried = true;
     }
     return carried;
   };
   for (const under of beamsNear(at)) {
     if (under.id === beam.id) continue;
     const landing = landsOn(under, at, run, lengthMm, (distance) => z + (otherZ - z) * (distance / lengthMm) - dropMm);
-    if (landing && down(under, landing, new Set([beam.id, under.id]))) through.push(under.id);
+    if (landing && down(under, landing)) through.push(under.id);
   }
   return { columns: [...found.values()], through };
 }

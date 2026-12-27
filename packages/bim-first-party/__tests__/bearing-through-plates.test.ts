@@ -154,4 +154,17 @@ describe("a beam framed into a deeper girder over a column", () => {
     });
     expect(carriedBy("BM-1")).toBe("PO-1");
   });
+
+  it("is found through a stack of thirty beams crossing at one point, each a little deeper than the last", async () => {
+    // Followed along every path instead of once each, this is 2^30 paths.
+    const { carriedBy } = await frame((ctx, l) => {
+      building.column(ctx, { level: l.l1, at: { x: inch(0), y: inch(0) }, width: inch(5.5), depth: inch(5.5), height: inch(PLATE_TOP - 40), columnMaterial: "wood", mark: "PO-1", values: wood });
+      for (let i = 0; i < 30; i++) {
+        const [x, y] = [60 * Math.cos((i * Math.PI) / 30), 60 * Math.sin((i * Math.PI) / 30)];
+        building.beam(ctx, { level: l.l2, from: { x: inch(-x), y: inch(-y) }, to: { x: inch(x), y: inch(y) }, width: inch(3.5), depth: inch(11 + i), mark: `X-${i}`, values: wood });
+      }
+      building.beam(ctx, { level: l.l2, from: { x: inch(0), y: inch(0) }, to: { x: inch(0), y: inch(120) }, width: inch(3.5), depth: inch(9.5), mark: "BM-1", values: wood });
+    });
+    expect(carriedBy("BM-1")).toBe("PO-1");
+  }, 60_000);
 });
