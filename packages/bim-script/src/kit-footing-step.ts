@@ -1,4 +1,5 @@
-import { FOOTING_STEPS_KEY, planFootingStep, stepsText, type FootingStep } from "@permitzip/bim-pack-structural";
+import { effectiveLintConfig, readLintConfig, resolveRuleParams } from "@permitzip/bim-lint";
+import { FOOTING_STEP_RULE_ID, footingStepLimits, FOOTING_STEPS_KEY, planFootingStep, stepsText, type FootingStep } from "@permitzip/bim-pack-structural";
 import { fineLengthText, unitSystemOf, type Command } from "@permitzip/bim-kernel";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
@@ -49,7 +50,7 @@ export interface FootingStepSpec {
   readonly rise: Measure;
   /** How many drops the higher footing's bottom takes. Default two, or more when the rise needs them. */
   readonly stages?: number;
-  /** How far the last drop is back from the riser. At least 8 in. (the default). */
+  /** How far the last drop is back from the riser. Uses the configured minimum, 8 in. by default. */
   readonly riserOffset?: Measure;
   /** Length of the higher footing from the riser. Default: past the first drop by 24 in. */
   readonly highLength?: Measure;
@@ -98,7 +99,11 @@ export function footingStep(ctx: ScriptContext, spec: FootingStepSpec, build: Fo
   if (!(widthMm > 0)) fail("the strip width must be greater than zero.");
   if (!(thicknessMm > 0)) fail("the thickness must be greater than zero.");
   if (!Number.isFinite(spec.towardLowDeg)) fail("towardLowDeg is the direction the strip runs, in degrees.");
+  const limits = onWorkingIfAny(ctx, (model) => footingStepLimits(resolveRuleParams(
+    effectiveLintConfig(model, readLintConfig({ ruleset: "default" })), FOOTING_STEP_RULE_ID,
+  )));
   const planned = planFootingStep({
+    ...(limits ? { limits } : {}),
     riseMm,
     ...(spec.stages !== undefined ? { stages: spec.stages } : {}),
     ...(spec.riserOffset !== undefined ? { riserOffsetMm: length(spec.riserOffset, "The riser offset") } : {}),

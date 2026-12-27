@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { fineLengthText, unitSystemOf } from "@permitzip/bim-kernel";
-import type { RuleContext, RuleDef } from "@permitzip/bim-pack/runtime";
+import type { RuleDef } from "@permitzip/bim-pack/runtime";
 import { FOOTING_STEP_LIMITS, findFootingSteps, footingStepProblems, type FootingStepFound, type FootingStepLimits, type FootingStepProblem } from "./footing-step";
 import { isWallFooting } from "./stem-walls";
 
@@ -16,17 +16,18 @@ const PARAMS = {
   course_in: { type: "number", default: FOOTING_STEP_LIMITS.courseMm / MM_PER_IN, unit: "in", min: 0, max: 48, description: "The change in top of footing is a whole number of these, so the step can align with masonry courses. 0 turns the check off. The typical footing step uses 8 in." },
 } as const satisfies NonNullable<RuleDef["params"]>;
 
-function num(ctx: RuleContext, key: string, fallback: number): number {
-  const v = ctx.params[key];
-  return typeof v === "number" && Number.isFinite(v) ? v : fallback;
-}
-
-function limitsOf(ctx: RuleContext): FootingStepLimits {
+/** Both the planner and the lint rule interpret saved project parameters here. */
+export function footingStepLimits(params: Readonly<Record<string, unknown>>): FootingStepLimits {
+  const value = (key: keyof typeof PARAMS): number => {
+    const v = params[key];
+    const { min, max, default: fallback } = PARAMS[key];
+    return typeof v === "number" && v >= min && v <= max ? v : fallback;
+  };
   return {
-    maxDropMm: num(ctx, "max_drop_in", FOOTING_STEP_LIMITS.maxDropMm / MM_PER_IN) * MM_PER_IN,
-    minRunFactor: num(ctx, "min_run_factor", FOOTING_STEP_LIMITS.minRunFactor),
-    minRiserOffsetMm: num(ctx, "min_riser_offset_in", FOOTING_STEP_LIMITS.minRiserOffsetMm / MM_PER_IN) * MM_PER_IN,
-    courseMm: num(ctx, "course_in", FOOTING_STEP_LIMITS.courseMm / MM_PER_IN) * MM_PER_IN,
+    maxDropMm: value("max_drop_in") * MM_PER_IN,
+    minRunFactor: value("min_run_factor"),
+    minRiserOffsetMm: value("min_riser_offset_in") * MM_PER_IN,
+    courseMm: value("course_in") * MM_PER_IN,
   };
 }
 
@@ -65,10 +66,18 @@ export function footingStepRule(pack: string): RuleDef {
   params: PARAMS,
   run(ctx, el) {
     if (!isWallFooting(el)) return;
-    const steps = ctx.once("struct.footing_steps_found", () => findFootingSteps(ctx.model.elements));
-    const mine = steps.filter((s: FootingStepFound) => s.highId === el.id);
-    if (mine.length === 0) return;
-    const limits = limitsOf(ctx);
+    const steps = ctx.once("struct.footing_steps_found", () => {
+      const byHigh = new Map<string, FootingStepFound[]>();
+      for (const step of findFootingSteps(ctx.model.elements)) {
+        const group = byHigh.get(step.highId);
+        if (group) group.push(step);
+        else byHigh.set(step.highId, [step]);
+      }
+      return byHigh;
+    });
+    const mine = steps.get(el.id);
+    if (!mine) return;
+    const limits = footingStepLimits(ctx.params);
     const units = unitSystemOf(ctx.model);
     const len = (mm: number) => fineLengthText(mm, units);
     for (const found of mine) {

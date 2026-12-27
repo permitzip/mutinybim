@@ -11,7 +11,7 @@ import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { DEFAULT_SETTINGS, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, executeCommand, withUpgradePolicy, type BimElement, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { installedFirstPartyPacks, PackSet, runPackLint, withPackSet } from "@permitzip/bim-pack";
 import { FOOTING_STEP_RULE_ID, findFootingSteps, footingStepProblems, planFootingStep, readFootingSteps } from "@permitzip/bim-pack-structural";
-import { building, defineScript, runScript, sliceModel, units } from "../src";
+import { building, checks, defineScript, runScript, sliceModel, units } from "../src";
 
 const SET = PackSet.create([...installedFirstPartyPacks()]);
 withPackSet(SET, () => installFirstPartyAddOns());
@@ -142,6 +142,38 @@ describe("building.footingStep", () => {
     const m = await kitStep(16, { towardLowDeg: 135, at: p(20, 30) });
     expect(findFootingSteps(m.elements)).toHaveLength(2);
     expect(stepFindings(m)).toEqual([]);
+  });
+
+  it.each([0, 37])("checks both joints through a 16-inch run in a 36-inch footing turned %d degrees", async (towardLowDeg) => {
+    const m = await kitStep(16, { width: units.ft(3), towardLowDeg });
+    const joints = findFootingSteps(m.elements);
+    expect(joints).toHaveLength(2);
+    expect(stepFindings(m)).toEqual([]);
+    const middleId = joints.find((a) => joints.some((b) => b.highId === a.lowId))?.lowId;
+    const middle = middleId && m.elements[middleId];
+    if (!middle || middle.kind !== "component" || middle.placement?.kind !== "point") throw new Error("Missing intermediate run");
+    const edited = { ...middle, placement: { ...middle.placement, offsetMm: middle.placement.offsetMm + IN } };
+    const offCourse = { ...m, elements: { ...m.elements, [middle.id]: edited } };
+    expect(findFootingSteps(offCourse.elements)).toHaveLength(2);
+    expect(stepFindings(offCourse).some((finding) => /not a whole number of/.test(finding.message))).toBe(true);
+  });
+
+  it("uses the project's course, maximum drop and setback when planning the step", async () => {
+    const m = await apply(empty(), (ctx) => {
+      checks.configureRules(ctx, { layer: "project", rules: { [FOOTING_STEP_RULE_ID]: {
+        params: { course_in: 0, min_riser_offset_in: 12, max_drop_in: 7 },
+      } }, note: "Cast in place" });
+      const level = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.ft(0) });
+      building.footingStep(ctx, { level, at: p(20, 0), towardLowDeg: 0, width: units.ft(2), thickness: units.in(12), highTop: units.in(-12), rise: units.in(18) });
+    });
+    const steps = findFootingSteps(m.elements);
+    expect(steps).toHaveLength(3);
+    for (const { profile } of steps) {
+      expect(profile.riseMm / IN).toBeCloseTo(6);
+    }
+    const drops = steps.flatMap(s => s.profile.drops);
+    expect(drops).toHaveLength(3);
+    expect(Math.min(...drops.map(d => d.stationMm)) / IN).toBeCloseTo(12);
   });
 
   it("holds a step it builds to the limits when they are tightened", async () => {

@@ -258,6 +258,35 @@ export interface FootingStepFound {
   readonly at: Vec2;
 }
 
+interface StripEnd { readonly strip: Strip; readonly end: 0 | 1 }
+
+/** Index both ends once and use actual distances at bucket boundaries. */
+function matchingEnds(strips: Iterable<Strip>) {
+  const buckets = new Map<string, StripEnd[]>();
+  const cell = (mm: number) => Math.floor(mm / MEET_MM);
+  for (const strip of strips) {
+    for (const end of [0, 1] as const) {
+      const at = strip.ends[end];
+      const key = `${cell(at.x)},${cell(at.y)}`;
+      const list = buckets.get(key);
+      if (list) list.push({ strip, end });
+      else buckets.set(key, [{ strip, end }]);
+    }
+  }
+  return function* (strip: Strip, end: 0 | 1): IterableIterator<StripEnd> {
+    const at = strip.ends[end];
+    const x = cell(at.x), y = cell(at.y);
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+      for (const other of buckets.get(`${x + dx},${y + dy}`) ?? []) {
+        const next = other.strip;
+        if (next.id === strip.id || Math.abs(next.widthMm - strip.widthMm) > MEET_MM) continue;
+        if (len(sub(next.ends[other.end], at)) > MEET_MM) continue;
+        if (dot(next.u, strip.u) * (other.end === end ? 1 : -1) <= -0.999) yield other;
+      }
+    }
+  };
+}
+
 /**
  * Every place two straight continuous footings meet end to end, in line and of one width, with tops of footing that
  * differ: the higher one's bottom against the lower one's. Footings that are not straight runs, that meet at an angle
@@ -269,45 +298,54 @@ export function findFootingSteps(elements: Elements): FootingStepFound[] {
     const strip = stripOf(elements, el);
     if (strip) strips.push(strip);
   }
-  const cell = (p: Vec2): string => `${Math.round(p.x / 100)},${Math.round(p.y / 100)}`;
-  const buckets = new Map<string, { strip: Strip; end: 0 | 1 }[]>();
+  // A short intermediate run can be much shorter than the strip is wide.
+  // Continue a known run through full-width end matches. Never infer an
+  // end from two long strips merely sharing a side.
+  const alternate = new Map<string, Strip>();
   for (const strip of strips) {
-    for (const end of [0, 1] as const) {
-      const key = cell(strip.ends[end]);
-      const list = buckets.get(key);
-      if (list) list.push({ strip, end });
-      else buckets.set(key, [{ strip, end }]);
+    if (strip.lengthMm < 2 * strip.widthMm - TOL_MM) continue;
+    const rad = strip.el.rotationDeg * Math.PI / 180;
+    const u = { x: Math.cos(rad), y: Math.sin(rad) };
+    if (Math.abs(dot(strip.u, u)) > 0.001) continue;
+    const center = mid(...strip.ends);
+    const endAt = (d: number) => ({ x: center.x + d * u.x, y: center.y + d * u.y });
+    alternate.set(strip.id, { ...strip, lengthMm: strip.widthMm, widthMm: strip.lengthMm, u,
+      ends: [endAt(-strip.widthMm / 2), endAt(strip.widthMm / 2)] });
+  }
+  const continued = new Map<string, Strip>();
+  if (alternate.size) {
+    const matches = matchingEnds(alternate.values());
+    const queue = strips.filter(strip => !alternate.has(strip.id));
+    for (const strip of queue) {
+      for (const end of [0, 1] as const) {
+        for (const { strip: next } of matches(strip, end)) {
+          if (continued.has(next.id)) continue;
+          continued.set(next.id, next);
+          queue.push(next);
+        }
+      }
     }
   }
+
+  const runs = continued.size ? strips.map(strip => continued.get(strip.id) ?? strip) : strips;
+  const matches = matchingEnds(runs);
   const found: FootingStepFound[] = [];
-  for (const strip of strips) {
+  for (const strip of runs) {
     for (const end of [0, 1] as const) {
-      const at = strip.ends[end];
-      const outward = end === 1 ? strip.u : { x: -strip.u.x, y: -strip.u.y };
-      const [cx, cy] = cell(at).split(",").map(Number) as [number, number];
-      for (let dx = -1; dx <= 1; dx++) {
-        for (let dy = -1; dy <= 1; dy++) {
-          for (const other of buckets.get(`${cx + dx},${cy + dy}`) ?? []) {
-            if (other.strip.id <= strip.id) continue;
-            if (len(sub(other.strip.ends[other.end], at)) > MEET_MM) continue;
-            const otherOut = other.end === 1 ? other.strip.u : { x: -other.strip.u.x, y: -other.strip.u.y };
-            if (dot(outward, otherOut) > -0.999) continue;
-            if (Math.abs(other.strip.widthMm - strip.widthMm) > MEET_MM) continue;
-            const diff = strip.topMm - other.strip.topMm;
-            if (Math.abs(diff) <= TOL_MM) continue;
-            const high = diff > 0 ? { strip, end } : other;
-            const low = diff > 0 ? other : { strip, end };
-            const profile = profileOf(elements, high, low);
-            if (profile) found.push({ highId: high.strip.id, lowId: low.strip.id, riseMm: Math.abs(diff), profile, at: mid(at, other.strip.ends[other.end]) });
-          }
-        }
+      for (const other of matches(strip, end)) {
+        // Each joint is reported just once, from its higher strip.
+        const riseMm = strip.topMm - other.strip.topMm;
+        if (riseMm <= TOL_MM) continue;
+        const profile = profileOf(elements, { strip, end }, other);
+        if (profile) found.push({ highId: strip.id, lowId: other.strip.id, riseMm, profile,
+          at: mid(strip.ends[end], other.strip.ends[other.end]) });
       }
     }
   }
   return found;
 }
 
-function profileOf(elements: Elements, high: { strip: Strip; end: 0 | 1 }, low: { strip: Strip; end: 0 | 1 }): FootingStepProfile | null {
+function profileOf(elements: Elements, high: StripEnd, low: StripEnd): FootingStepProfile | null {
   const h = depthsAtEnd(elements, high.strip, high.end);
   const l = depthsAtEnd(elements, low.strip, low.end);
   if (!h || !l || !h.capped || !l.capped) return null;
