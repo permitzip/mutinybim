@@ -48,11 +48,17 @@ function optInPlugin(carried: readonly OptInAddOn[], resolveDir: string): Plugin
   };
 }
 
-/** Gives a lookup's program the catalog in place of the kernel, bim-calc and the library (`reference-source.ts`). */
-const prebuiltReferencePlugin: Plugin = {
+/** The only packages a lookup's program may load: small, and free of commands, calculations and trades. */
+const LOOKUP_IMPORTS: ReadonlySet<string> = new Set(["@permitzip/bim-kernel/lookup", "@permitzip/bim-kernel/packs", "@permitzip/bim-script/lookup"]);
+
+/** Gives a lookup's program the catalog in place of the kernel, bim-calc and the library (`reference-source.ts`), and refuses any other way to load them. */
+export const prebuiltReferencePlugin: Plugin = {
   name: "mutinybim-prebuilt-reference",
   setup(b) {
     b.onLoad({ filter: /[\\/]bim-script[\\/]src[\\/]reference-source\.ts$/ }, ({ path }) => ({ contents: 'export * from "./reference-source.prebuilt";', loader: "ts", resolveDir: dirname(path) }));
+    b.onResolve({ filter: /^@permitzip\// }, ({ path, importer }) => (LOOKUP_IMPORTS.has(path) ? undefined : {
+      errors: [{ text: `${importer} imports ${path}, which every script-reference lookup would then load. Read the value in packages/bim-script/src/reference-source.ts and carry it in lookup-catalog.ts.` }],
+    }));
   },
 };
 

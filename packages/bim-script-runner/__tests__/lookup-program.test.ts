@@ -13,7 +13,8 @@ import { FIRST_PARTY_ADDONS } from "@permitzip/bim-first-party";
 import { COMMAND_POINT, type PackCommandDef } from "@permitzip/bim-kernel";
 import { PACK_READ_POINT, withPackSet, type Pack } from "@permitzip/bim-kernel/packs";
 import { DISCOVERY_CAPS, type ScriptAddOn } from "@permitzip/bim-script";
-import { buildScriptRunner } from "../src/build";
+import { build } from "esbuild";
+import { buildScriptRunner, prebuiltReferencePlugin } from "../src/build";
 import { discover } from "../src/discovery";
 import { installPinnedAddOns } from "../src/install-add-ons";
 import { LOOKUP_MEMORY_MB, SCRIPT_RUNNER_CAPS, childEnv, childNodeArgs } from "../src/protocol";
@@ -135,3 +136,9 @@ it("refuses to start without the lookup program from the same build", () => {
   expect(stdout).toBe("");
   expect(stderr).toContain("The script machine's program is incomplete. Build the script runner again.");
 }, 60_000);
+
+it.each(["@permitzip/bim-kernel", "@permitzip/bim-calc"])("won't build a lookup program that loads %s, and says where its values go", async (name) => {
+  const contents = `import * as loaded from "${name}"; console.log(loaded);`;
+  await expect(build({ stdin: { contents, resolveDir: __dirname, sourcefile: "reference-new.ts" }, bundle: true, write: false, logLevel: "silent", plugins: [prebuiltReferencePlugin] }))
+    .rejects.toThrow(`imports ${name}, which every script-reference lookup would then load. Read the value in packages/bim-script/src/reference-source.ts and carry it in lookup-catalog.ts.`);
+});
