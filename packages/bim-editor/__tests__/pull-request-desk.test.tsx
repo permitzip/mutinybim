@@ -303,3 +303,21 @@ it.each([
   expect(onOpenPullRequestBranch).not.toHaveBeenCalled()
   expect(request).toHaveBeenLastCalledWith({ action: 'pullGet', id: pull.id })
 })
+
+it('says which records the branch deleted that merging leaves, with the whole count', async () => {
+  const left: PullRequestView = { ...pull, notDeleted: [{ elementId: asElementId('w1'), name: 'Lobby wall' }, { elementId: asElementId('w2'), name: 'Vestibule wall' }], notDeletedCount: 40 }
+  const shown = mount(action => (action.action === 'pullList' ? result : { ...result, pull: left }))
+  fireEvent.click(await screen.findByTestId('pr-row-4'))
+  const note = await screen.findByTestId('pr-not-deleted')
+  expect(note).toHaveTextContent('Not removed from Wing')
+  expect(note).toHaveTextContent('“East lobby” deleted 40 records that Wing still has: Lobby wall (w1), Vestibule wall (w2) and 38 more.')
+  expect(note).toHaveTextContent('Showing the first 2 of 40.')
+  expect(shown).toHaveBeenCalled()
+})
+
+it('says nothing about left records when there are none', async () => {
+  mount(action => (action.action === 'pullList' ? result : { ...result, pull }))
+  fireEvent.click(await screen.findByTestId('pr-row-4'))
+  expect(await screen.findByTestId('pr-merge-status')).toBeVisible()
+  expect(screen.queryByTestId('pr-not-deleted')).toBeNull()
+})
