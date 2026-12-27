@@ -1492,6 +1492,7 @@ describe("createShowcaseDemoModel", () => {
       "G-945",
       "G-946",
       "G-950",
+      "G-965",
       "G-970",
       "G-975",
       "M-101",
@@ -2249,6 +2250,10 @@ describe("createShowcaseDemoModel", () => {
         // One live schedule: the bill of materials, with two long-lead rows (showcase-bill-of-materials.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-e153-bill-of-materials")).toBe(true);
+      } else if (sh.number === "G-965") {
+        // One live schedule: 219A and the five rooms most like it (showcase-similar-spaces.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(100);
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-g965-similar-spaces")).toBe(true);
       } else if (sh.number === "G-946") {
         // A guide and a bar chart with a printed count for every discipline.
         const ids = new Set(scene.textBlocks?.map(block => block.itemId));
