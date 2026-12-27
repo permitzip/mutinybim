@@ -868,6 +868,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["funding", "eligibility", "quantity", "procurement", "report", "cost"],
   },
   {
+    name: "layer-takeoff",
+    title: "Material quantities by layer",
+    builds: "Draws four 6 × 4 m walls with a four-layer cedar assembly and one door, then reports the area and volume of each layer. A fifth wall 60 mm too thick for its layers keeps its areas and loses its volumes, and one with no layers is listed as not measured.",
+    topics: ["layer takeoff", "material layers", "quantity takeoff", "insulation area", "layer set", "thickness mismatch", "cost.layerTakeoff"],
+  },
+  {
     name: "repeating-assembly",
     title: "Slatted soffit takeoff",
     builds: "Compares 100 and 125 mm pitches on one 6 m² soffit, adds a 10% allowance and rounds up to whole 3 m pieces. Shows why an incomplete pattern has no buy quantity.",
@@ -1344,6 +1350,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Inspect the shared coffee table on Showcase A-101 or attach a replacement GLB while retaining its fallback geometry and plan symbol.",
     fixture: "showcase",
     topics: ["coffee table", "draco", "glb", "visual asset", "rendering", "furniture", "showcase"],
+  },
+  {
+    name: "campus-ifc",
+    title: "IFC of chosen slabs and run segments",
+    builds: "Checks the two Showcase G-926 samples, one slab and one run segment per campus building. Set write_files to export each as its own IFC file holding only those pieces, their storey and the site.",
+    fixture: "showcase",
+    topics: ["campus", "selected IFC", "scoped IFC", "ifc subset", "export chosen elements", "data hall", "slab", "run segment", "cable tray", "documents.exportModel", "G-926"],
   },
   {
     name: "finish-schedule-join",
