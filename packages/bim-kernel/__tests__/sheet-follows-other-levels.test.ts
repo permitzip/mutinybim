@@ -7,6 +7,8 @@
  */
 import * as kernel from "../src";
 import { buildSheetSceneFor, sheetDependsOn, type BimElement, type ModelState } from "../src";
+import { bindModelPacks, contribute, definePack, PACK_CONTRACT_VERSION, PackSet, unbindModelPacks } from "../src/packs";
+import { ELEMENT_KIND_POINT } from "../src/registry/element-kind-point";
 import { GLOBAL_PARTITION } from "../src/partition";
 import { carryRevision } from "../src/revision-carry";
 import { commit, FT, rect } from "./c7c-fixtures";
@@ -80,4 +82,16 @@ it("takes a record stored under no level as one any plan can show, unless it is 
   const stored = (kind: string) => ({ id: "x", version: 1, authoredRev: {}, kind, partition: GLOBAL_PARTITION }) as unknown as BimElement;
   const reached = ["zone", "a kind from an add-on", "determination", "question"].map((kind) => [plan, notes].map((depends) => depends?.("x", stored(kind))));
   expect(reached).toEqual([[true, false], [true, false], [false, false], [false, false]]);
+});
+
+it("counts a kind that runs through storeys when the model's add-on is the one that says so", () => {
+  const LIFT = definePack({ id: "zzlift", name: "Lifts (test)", version: "1.0.0", kernel: `^${PACK_CONTRACT_VERSION}` }, [contribute(ELEMENT_KIND_POINT, [{ kind: "zzlift.shaft", label: "Lift", nature: "physical", spansLevels: true }])]);
+  const lift = { id: "x", version: 1, authoredRev: {}, kind: "zzlift.shaft", partition: above } as unknown as BimElement;
+  expect(sheetDependsOn(model, SHEET)("x", lift)).toBe(false);
+  bindModelPacks(model.modelId, PackSet.create([LIFT]));
+  try {
+    expect(sheetDependsOn(model, SHEET)("x", lift)).toBe(true);
+  } finally {
+    unbindModelPacks(model.modelId);
+  }
 });

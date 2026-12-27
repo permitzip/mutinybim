@@ -7,7 +7,7 @@ import { disciplineTone, viewElementDisplay, organizationDisplay, organizationSt
 export { disciplineTone, viewElementDisplay, leftOutOfDisciplineView, viewLevelElements, visibleViewLevelElements, planHeightRange, planViewRangeExcludes, planCutLeavesOut, planAutoTopLimitForLevels, planReachRange, otherLevelElementsInRange, planTagDrawn } from "./view-visibility";
 import { elevationText, lengthText, paperSizeText, pitchText, unitSystemOf, type UnitSystem } from "../display-units";
 import { activeCategoryRegistry, isRepetitiveDevicePartCategory, type CategoryRegistry } from "../categories/registry";
-import { activePackSet, modelInForce, withModelInForce, withModelStatePacks } from "../packs/scope";
+import { activePackSet, modelInForce, withDefaultModelStatePacks, withModelInForce, withModelStatePacks } from "../packs/scope";
 import type { PackSet } from "../packs/set";
 import { registerRevisionCarry } from "../revision-carry";
 import { disciplineCovers, disciplineListCovers } from "../disciplines/registry";
@@ -4352,7 +4352,7 @@ export function sheetDependsOn(
     }
     if (view.viewType === "floor_plan" || view.viewType === "ceiling_plan") {
       const drawnView = resolveViewElement(model.elements, view);
-      offLevel ??= drawnOffTheirLevel();
+      offLevel ??= withDefaultModelStatePacks(model, drawnOffTheirLevel);
       for (const name of otherLevelFloors(model, view).keys()) levels.add(name);
       if (drawnView.props?.discipline) drawnPlanViews.push(drawnView);
       else allDisciplines = true;
