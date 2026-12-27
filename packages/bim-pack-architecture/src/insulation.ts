@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
   activeClassRegistry, areaPlacementMatchesOutline, planRings, classSolidsFace, elementsOfKind, flatSlabTopOffsetMm, hostedIds, HOST_VOID_POINT,
-  isLiveElement, kindRowOf, normalizeLevelName, resolveLevelRef, tiltedZ,
+  isLiveElement, isReadonlyArray, kindRowOf, normalizeLevelName, resolveLevelRef, tiltedZ,
   type Beam, type BimElement, type Level, type ModelState, type Slab,
 } from "@permitzip/bim-kernel";
 import { activePackSet } from "@permitzip/bim-kernel/packs";
@@ -217,9 +217,8 @@ export function checkInsulationFit(elements: Elements, spec: InsulationFitSpec, 
   const { insulationId, liningId, interface: patch } = spec;
   const ids = { insulationId, liningId };
   const expectedGapMm = mm(spec.expectedGap), toleranceMm = mm(spec.tolerance);
-  const outline = Array.isArray(patch?.outline) && patch.outline.length <= MAX_PLATE_CORNERS
-    && convexBoundary(patch.outline.map((p: InsulationFitSpec["interface"]["outline"][number]) =>
-      ({ x: mm(p?.x), y: mm(p?.y) })));
+  const outline = isReadonlyArray(patch?.outline) && patch.outline.length <= MAX_PLATE_CORNERS
+    && convexBoundary(patch.outline.map(p => ({ x: mm(p?.x), y: mm(p?.y) })));
   if (!outline || (patch.face !== "top" && patch.face !== "underside")) {
     return { ...ids, status: "not_verified", reason: "Specify the insulation face and a convex plan outline with 3 to 64 corners in order." };
   }
