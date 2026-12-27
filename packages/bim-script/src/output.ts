@@ -74,6 +74,34 @@ export const MAX_SCRIPT_BCF_TOPICS = MAX_BCF_TOPICS;
 /** At most this many points in one layout point file. */
 export const MAX_SCRIPT_LAYOUT_POINTS = 5000;
 
+/** One site safety zone of a `site-zones-geojson` file (`civil.safetyZones`): outlines in model millimetres, floor range as project elevations in mm. */
+export interface ScriptSiteZone {
+  readonly id: string;
+  readonly name: string;
+  readonly kind: "restricted" | "hazard" | "muster" | "level_boundary";
+  readonly levelId: string;
+  readonly levelName: string;
+  readonly polygons: readonly (readonly { readonly x: number; readonly y: number }[])[];
+  readonly bottomMm: number;
+  readonly topMm: number | null;
+  readonly window?: { readonly from?: string; readonly to?: string };
+  readonly sourceIds: readonly string[];
+}
+
+/** At most this many zones in one site zone file. */
+export const MAX_SCRIPT_SITE_ZONES = 2000;
+
+/** A plain copy of a zone with only the fields a zone file reads. */
+export function scriptSiteZoneCopy(z: ScriptSiteZone): ScriptSiteZone {
+  return {
+    id: z.id, name: z.name, kind: z.kind, levelId: z.levelId, levelName: z.levelName,
+    polygons: z.polygons.map((ring) => ring.map((p) => ({ x: p.x, y: p.y }))),
+    bottomMm: z.bottomMm, topMm: z.topMm,
+    ...(z.window ? { window: { ...(z.window.from !== undefined ? { from: z.window.from } : {}), ...(z.window.to !== undefined ? { to: z.window.to } : {}) } } : {}),
+    sourceIds: [...z.sourceIds],
+  };
+}
+
 /** One 3D, CAD, or file export a script asks the host to run through `EXPORT_TARGET_POINT` (`ctx.export` / `documents.exportModel`). */
 export interface ScriptExportRequest {
   /** Registered export target id (for example `"glb"`, `"obj"`, `"stl"`, `"ifc"`, `"dwg"`, `"dxf"`, or `"<pack>.<name>"`). */
@@ -109,6 +137,8 @@ export interface ScriptExportRequest {
   readonly points?: readonly ScriptLayoutPoint[];
   /** Coordinate column order of a `layout-points-csv` file (default `"northing_easting"`). */
   readonly columns?: "northing_easting" | "easting_northing";
+  /** The zones of a `site-zones-geojson` file (`civil.safetyZones`). */
+  readonly zones?: readonly ScriptSiteZone[];
   /** The questions a `bcf` file writes as topics, by id or number (`documents.exportModel` format `"bcf"`). Absent: every question. */
   readonly questions?: readonly string[];
   /**
@@ -341,6 +371,18 @@ const exportRequestSchema = z
       z: z.number().finite(),
     }).strict()).min(1).max(MAX_SCRIPT_LAYOUT_POINTS).optional(),
     columns: z.enum(["northing_easting", "easting_northing"]).optional(),
+    zones: z.array(z.object({
+      id: z.string().min(1).max(200),
+      name: z.string().min(1).max(120),
+      kind: z.enum(["restricted", "hazard", "muster", "level_boundary"]),
+      levelId: z.string().min(1).max(200),
+      levelName: z.string().max(200),
+      polygons: z.array(z.array(z.object({ x: z.number().finite(), y: z.number().finite() }).strict()).min(3).max(2000)).min(1).max(500),
+      bottomMm: z.number().finite(),
+      topMm: z.number().finite().nullable(),
+      window: z.object({ from: z.string().max(40).optional(), to: z.string().max(40).optional() }).strict().optional(),
+      sourceIds: z.array(z.string().min(1).max(200)).min(1).max(500),
+    }).strict()).min(1).max(MAX_SCRIPT_SITE_ZONES).optional(),
     questions: z.array(z.string().trim().min(1).max(200)).min(1).max(MAX_SCRIPT_BCF_TOPICS).optional(),
     render: presentationRenderSchema.optional(),
   })

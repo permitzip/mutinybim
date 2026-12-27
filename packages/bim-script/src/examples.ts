@@ -2070,6 +2070,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["layout points", "point file", "total station", "robotic total station", "layout tool", "stakeout", "set out", "field layout", "northing easting", "site coordinates", "state plane", "grid intersections", "sleeves", "csv", "layout-points-csv", "survey basis", "documents.layoutPoints", "G-945"],
   },
   {
+    name: "site-safety-zones",
+    title: "Site safety zones as GeoJSON for a tracking system",
+    fixture: "showcase",
+    builds: "Lists every restricted area, hazard, muster point and floor outline marked in the model with its floor range, time window and centre in the saved survey system, and writes them as GeoJSON in that system for a worker or equipment tracking system (C-120 on Showcase). A model with no survey basis gets the zones and what to set, with no file.",
+    topics: ["site safety", "safety zones", "restricted area", "exclusion zone", "hazard", "muster point", "assembly point", "level boundary", "worker tracking", "equipment tracking", "geofence", "geojson", "site-zones-geojson", "survey basis", "civil.safetyZones", "civil.markSafetyZone", "C-120"],
+  },
+  {
     name: "questions-bcf",
     title: "Questions as a BCF 3.0 file",
     fixture: "showcase",

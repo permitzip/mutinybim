@@ -8894,6 +8894,8 @@ export interface ScriptExportRequest {
   /** The points of a \`layout-points-csv\` file, model millimetres. */
   readonly points?: readonly ScriptLayoutPoint[];
   readonly columns?: "northing_easting" | "easting_northing";
+  /** The zones of a \`site-zones-geojson\` file (civil.safetyZones). */
+  readonly zones?: readonly ScriptSiteZone[];
   /** The questions a \`bcf\` file writes, by id. Absent: every question. */
   readonly questions?: readonly string[];
 }
@@ -8905,6 +8907,35 @@ export interface LayoutPointRow {
   readonly code: string;
   readonly local: { readonly x: number; readonly y: number; readonly z: number };
   readonly site: { readonly northing: number; readonly easting: number; readonly elevation: number } | null;
+}
+/** One zone of a site zone file: outlines in model millimetres (counter-clockwise), floor range as project elevations in mm (topMm null: open above). */
+export interface ScriptSiteZone {
+  readonly id: string;
+  readonly name: string;
+  readonly kind: "restricted" | "hazard" | "muster" | "level_boundary";
+  readonly levelId: string;
+  readonly levelName: string;
+  readonly polygons: readonly (readonly { readonly x: number; readonly y: number }[])[];
+  readonly bottomMm: number;
+  readonly topMm: number | null;
+  /** ISO 8601 dates or date-times from site_safety.from / site_safety.to. */
+  readonly window?: { readonly from?: string; readonly to?: string };
+  /** The zone, spaces or slabs the feature was read from. */
+  readonly sourceIds: readonly string[];
+}
+/** \`civil.safetyZones\`: one zone, with its centre and floor range in the saved CRS unit (null without a survey basis). */
+export interface SafetyZone extends ScriptSiteZone {
+  readonly site: { readonly centre: { readonly easting: number; readonly northing: number }; readonly bottom: number; readonly top: number | null } | null;
+}
+export interface SafetyZoneSet {
+  readonly items: readonly SafetyZone[];
+  /** The saved survey basis in words, or null when there is none. */
+  readonly basis: string | null;
+  readonly unit: "m" | "ft" | "ftUS" | null;
+  /** What to set before a zone file can be written. */
+  readonly basisProblem?: string;
+  /** Marked elements that could not be read, each with the reason. */
+  readonly skipped: readonly string[];
 }
 export interface LayoutPointSet {
   readonly points: readonly LayoutPointRow[];
@@ -8934,6 +8965,8 @@ export interface ExportModelSpec {
   readonly points?: LayoutPointSet | readonly LayoutPointRow[];
   /** Format "layout-points-csv" only: "northing_easting" (default) or "easting_northing". */
   readonly columns?: "northing_easting" | "easting_northing";
+  /** Format "site-zones-geojson" only: the result of civil.safetyZones, or its items. */
+  readonly zones?: SafetyZoneSet | readonly ScriptSiteZone[];
   /** Format "bcf" only: the questions to write as BCF 3.0 topics, by id or number. Omitted: every question; an empty list is refused. */
   readonly questions?: readonly string[];
 }
