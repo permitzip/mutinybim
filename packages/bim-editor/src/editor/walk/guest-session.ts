@@ -61,12 +61,11 @@ export class GuestSession {
   /** What the building was last shown as. Undefined: not shown yet. */
   private shownView: ViewElement | null | undefined
   private placing: Promise<void> = Promise.resolve()
+  /** Whether the building stands. Until it does, `show` draws the newest there is. */
+  private stands = false
 
   constructor(private readonly container: HTMLElement, private readonly line: GuestLine, private readonly out: (why: string) => void) {
-    this.shapes = line.meshFile ? new GuestShapes(line.meshFile, () => {
-      const { viewer, model } = this.state
-      if (viewer && model) viewer.setAuthored(model, model)
-    }) : null
+    this.shapes = line.meshFile ? new GuestShapes(line.meshFile, () => this.redraw()) : null
     this.client = new GuestClient((text) => {
       if (this.socket?.readyState !== WebSocket.OPEN) return false
       this.socket.send(text)
@@ -140,19 +139,30 @@ export class GuestSession {
   private draw(): void {
     const { module, state: { viewer, model, view } } = this
     if (!viewer || !model || !module) return
-    const first = this.shownView === undefined
     // An edit elsewhere never moves anybody.
-    if (!first && this.shownView === view) return viewer.setAuthored(model, model)
+    if (this.shownView === view) return this.redraw()
     this.shownView = view
-    this.placing = this.placing.then(() => this.show(module, viewer, view, first)).catch((err: unknown) => {
+    this.placing = this.placing.then(() => this.show(module, viewer, view)).catch((err: unknown) => {
       console.error('[guest] the building could not be shown', err)
       this.change({ problem: "The building couldn't be shown. Reload the page to try again." })
     })
   }
 
-  private async show({ atmosphereStateFromView, kernelToScene, liveView }: typeof import('@permitzip/bim-viewer-3d'), viewer: ModelViewer3D, view: ViewElement | null, first: boolean): Promise<void> {
-    const { model } = this.state
+  private redraw(): void {
+    const { viewer, model } = this.state
+    if (this.stands && viewer && model) viewer.setAuthored(model, model)
+  }
+
+  private async show({ atmosphereStateFromView, kernelToScene, liveView }: typeof import('@permitzip/bim-viewer-3d'), viewer: ModelViewer3D, view: ViewElement | null): Promise<void> {
     const cancelled = () => this.over || this.shownView !== view
+    const first = !this.state.ready
+    if (cancelled() || !this.state.model) return
+    if (first) {
+      // Said before the building is drawn, or all of it would be, only to be narrowed.
+      viewer.setAuthoredLevels(view ? liveView(this.state.model, view).levels : null)
+      await viewer.shapesAhead(this.state.model)
+    }
+    const { model } = this.state
     if (cancelled() || !model) return
     const { basePoint } = siteOf(model)
     const origin = kernelToScene(basePoint.x, basePoint.y, basePoint.z)
@@ -166,6 +176,7 @@ export class GuestSession {
     viewer.setProjection(view?.props?.projection ?? 'perspective')
     viewer.setAtmosphere(atmosphereStateFromView(view?.props?.atmosphere))
     viewer.setCropBox(view ? viewCropBox3d(model, view) : null, { crop: view?.props?.cropView !== false, show: false })
+    this.stands = true
     viewer.setAuthored(model, model)
     viewer.setPaused(false)
     // Somebody already walking stays where they are.
