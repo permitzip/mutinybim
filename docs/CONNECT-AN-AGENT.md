@@ -380,6 +380,10 @@ and type what you want changed. Your own connected assistant gets your words,
 where you stand and what you look at. Everyone signed in to the meeting sees
 what you asked and how it is going. You need to be able to edit the project.
 
+Until an assistant has taken up your first request, the panel says what asking
+is. If you have none connected to the hosted app, it links to the page where you
+connect one.
+
 Your assistant has to be listening. If it isn't, the meeting says so and gives
 you a message to paste into it. To listen, an assistant calls
 `bim_model_summary` with `wait_for_requests: true`:
@@ -395,7 +399,14 @@ you a message to paste into it. To listen, an assistant calls
   elements, or too much to send, are told by their count.
 - You approve it the usual way. Asking for a change never approves it. The
   request ends when the change is saved, or when the assistant listens again.
-  Say no in your assistant, and what was shown goes from the building at once.
+  Say no in your assistant or on your Approvals page, and what was shown goes
+  from the building at once.
+- On the hosted app the preview's answer can tell the assistant to send the
+  change at once, because sending it only asks you. Your own request then has
+  **Keep** and **Drop** in the meeting. They are the answers on your Approvals
+  page. A change that needs its before and after seen first has a link to its
+  review page instead of **Keep**. On a local server you approve in your
+  assistant.
 
 A request is kept in memory for up to 30 minutes and is never saved. Each person
 has one at a time, and only their own assistant hears it. On a local server
