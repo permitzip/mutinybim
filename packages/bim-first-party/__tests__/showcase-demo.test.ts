@@ -956,9 +956,9 @@ describe("createShowcaseDemoModel", () => {
     expect(count("grid")).toBe(30 + hallAxes.length + DEFAULT_CROP_GRIDS.length + RING_GRID_IDS.rings.length + RING_GRID_IDS.radials.length);
     // Three building roofs plus the P-001 vent detail, M-212 wing, A-202 partition,
     // A-501 cool roof, A-1097 gable roof, A-1110 clay barrel tile gable, the M-307 stand-in roof, A-203's five bays, the one A-204's
-    // sloped wall follows, A-205's three, the A-1109 gable roof with openings
+    // sloped wall follows, A-205's three, the A-1109 gable roof with openings and the lean-to beside it,
     // S-610's framed gable, S-611's two-story house, S-612's, S-613's, S-615's and S-624's, and S-625's four.
-    expect(count("architecture.roof")).toBe(29);
+    expect(count("architecture.roof")).toBe(30);
     // The building's own, and the one in S-623's framed bay.
     expect(count("architecture.stair")).toBe(2);
     expect(count("part")).toBeGreaterThanOrEqual(70);
