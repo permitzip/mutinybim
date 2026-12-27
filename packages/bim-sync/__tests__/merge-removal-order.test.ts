@@ -8,7 +8,7 @@
  * then everything else waited on it, so nothing could land. Every case goes
  * through `applyMerge` with Main's own sequencer.
  */
-import { asElementId, validateModel, type BimElement, type Command, type MergeApprovalRecord, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { asElementId, catalogEntryInputSchema, validateModel, type BimElement, type Command, type MergeApprovalRecord, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { loadType, referenceDistribution } from "../../bim-kernel/__tests__/fixtures/electrical-building";
 import { applyMerge, InMemoryBranchHost, previewMerge, sequencerLander, type ApplyOutcome, type ApprovalSnapshot, type MergeApprovalSource, type MergeSides } from "../src";
 import { attach, avery, expectAnswer, settle } from "./support/b8-branch-host";
@@ -206,7 +206,7 @@ test("a new water system and the pipe that creates it need the same review", asy
 });
 
 describe("a part type whose body names one of the project's materials", () => {
-  const material = (color = "#b08d57"): Command => ({ type: "save_catalog_entry", entry: { type: "material", id: "project.brass", name: "Brass", color } });
+  const material = (color = "#b08d57"): Command => ({ type: "save_catalog_entry", entry: catalogEntryInputSchema.parse({ type: "material", id: "project.brass", name: "Brass", color }) });
   const MATERIAL = "etype:material:PROJECT.BRASS";
   const wearing = (material?: string): PartTypeDefinition => ({ ...UNIT, typeName: "Trimmed", geometry: UNIT.geometry.map((solid) => ({ ...solid, ...(material ? { material } : {}) })) });
   const place = (id: string, material?: string): Command => ({ type: "place_part", partId: id, typeId: "type-trim", partType: wearing(material), levelId: "lvl-1", position: { x: 0, y: 12_000 }, mark: "T-1", values: {} });
