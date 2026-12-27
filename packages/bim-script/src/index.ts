@@ -144,6 +144,7 @@ export * from "./kit-civil";
 export type { CivilPlantCategory, CivilPlantingLayout, CivilPlantingLayoutSpec, CivilPlantingPlace } from "./civil-planting";
 export * from "./kit-rendering";
 export * from "./kit-sightlines";
+export type { CrossedElement, CrossedLayer, InsideElement, InsideStep, InsideWindow, InsideWords, LayersMissing, LookInsideResult, LookInsideSpec, StatedLayer } from "./kit-look-inside";
 export * from "./kit-charts";
 export * from "./kit-effects";
 export { pullRequests } from "./kit-pull-requests";

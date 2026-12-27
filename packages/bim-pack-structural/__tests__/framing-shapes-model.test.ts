@@ -7,7 +7,7 @@
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { DEFAULT_SETTINGS, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, executeCommand, playCopy, GEOMETRY_SOLID_PROGRAM_2_FEATURE, KINDS_ADDON_OWNED_FEATURE, PARTS_PACK_VALUES_FEATURE, WALLS_SURFACE_BINDING_FEATURE, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { building, defineScript, runScript, sliceModel, structural, units, type FrameFloorSpec, type FrameWallSpec, type GravityTransferSpec, type ScriptContext } from "@permitzip/bim-script";
-import { floorFramingOf, gravityTransferOf, roofFramingOf, wallFramingOf } from "../src";
+import { floorFramingOf, gravityTransferOf, roofFramingOf, STRUCTURAL_MATERIAL, WALL_FRAMING_BODY, wallFramingOf } from "../src";
 
 installFirstPartyAddOns();
 const FEATURES: string[] = [ELEMENTS_CREATE_FEATURE, ELEMENTS_CORE_FEATURE, GEOMETRY_SOLID_PROGRAM_2_FEATURE, PARTS_PACK_VALUES_FEATURE, KINDS_ADDON_OWNED_FEATURE, WALLS_SURFACE_BINDING_FEATURE, "kinds:addon_shapes", "parts:unit_codes", "parts:long_text"];
@@ -217,7 +217,12 @@ const plateUnder = (u: number) => 96 + 0.5 * Math.min(u, 288 - u) - 3 * Math.sqr
 
 describe("a wall with a raked top", () => {
   it("slopes its plates, mitred at the peak, and bevels each stud to them", async () => {
-    const r = wallOf(await gable());
+    const model = await gable();
+    const r = wallOf(model);
+    const drawn = WALL_FRAMING_BODY.solids(model.elements.WF!, { elements: model.elements, floorMm: 0 } as Parameters<typeof WALL_FRAMING_BODY.solids>[1])!;
+    expect(drawn).toHaveLength(r.members.length);
+    expect(drawn.some((part) => part.shape.form === "prisms")).toBe(true);
+    expect(drawn.every((part) => part.materialId === STRUCTURAL_MATERIAL.framingLumber && part.resolvedSection)).toBe(true);
     expect(bad(r.findings)).toEqual([]);
     const plates = r.members.filter((m) => m.role === "top_plate");
     expect(plates.map((p) => p.key).sort()).toEqual(["top-1-rake-1", "top-1-rake-2", "top-2-rake-1", "top-2-rake-2"]);
