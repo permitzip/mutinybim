@@ -3010,6 +3010,76 @@ export default defineScript({
 });
 ```
 
+## Check a clothes dryer exhaust duct's length
+
+Places a dryer and a wall cap, ducts one to the other with two smooth elbows, and checks the developed length against two example bases with mechanical.dryerExhaustLength: one it fits and one it doesn't. Checks it again with nothing said about a transition duct, which can't be verified. The limits and allowances are example inputs.
+
+Run it: `npm run example -- dryer-exhaust-length`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/dryer-exhaust-length.ts`](../../packages/bim-script/examples/dryer-exhaust-length.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- dryer-exhaust-length
+ * Checks one dryer exhaust duct against two length rules. The limits and allowances here are example inputs: take the real
+ * ones from the dryer's installation instructions, the code your jurisdiction adopted, or the power ventilator's instructions.
+ */
+import { building, defineScript, equipment, mechanical, parts, routes, units, type DryerExhaustSpec } from "@permitzip/bim-script";
+
+const { ft } = units;
+const inch = units.in;
+const ductHeight = ft(8);
+
+const bases: readonly DryerExhaustSpec["basis"][] = [
+  {
+    kind: "dryer_manufacturer", source: "Example only: installation instructions, exhaust length table", maxLength: ft(40), ductDiameter: inch(4), transitionCounts: false, maxTransition: ft(8),
+    fittingSource: "Example only: the same table", fittings: [{ angleDeg: 90, construction: "smooth", allowance: ft(4) }],
+  },
+  {
+    kind: "adopted_code", source: "Example only: a shorter adopted length", maxLength: ft(20), ductDiameter: inch(4), transitionCounts: false, maxTransition: ft(8),
+    fittingSource: "Example only: a table by radius", fittings: [{ angleDeg: 90, construction: "smooth", radius: inch(6), allowance: ft(2) }],
+  },
+];
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Duct a clothes dryer to a wall cap and check the duct's length." },
+  reads: { levels: true, kinds: ["wall", "opening", "mep_system", "run_segment", "run_fitting", "part", "part_type"], calc: ["mech.dryer_exhaust_length"] },
+  parameters: {},
+  run(ctx) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const wall = building.wall(ctx, { level, from: { x: ft(0), y: ft(0) }, to: { x: ft(20), y: ft(0) }, thickness: inch(6), height: ft(10) });
+    building.wallOpening(ctx, { wall, along: ft(4), diameter: inch(4.5), sill: units.mm(8 * 304.8 - 2.25 * 25.4), mark: "WO-1" });
+
+    const drawn = parts.part("Clothes dryer", { type: "Example, 4 in. exhaust", category: "mechanical_equipment" });
+    drawn.box({ length: inch(27), width: inch(28), height: inch(36) });
+    drawn.connector("top", { id: "exhaust", label: "Exhaust", domain: "duct", systemKind: "exhaust_air", shape: "round", diameter: inch(4), flowDirection: "out" });
+    ctx.edit({ type: "save_part_types", label: "Clothes dryer", types: [{ typeId: "example.clothes-dryer", definition: drawn.build() }] });
+    const dryer = equipment.place(ctx, { level, type: "example.clothes-dryer", at: { x: ft(14), y: ft(4) }, mark: "CD-1" });
+    // The cap's collar is half its 7 in. hood above its height, and its sleeve runs 8 in. back through the wall.
+    const cap = equipment.place(ctx, { level, type: "builtin:dryer-wall-cap-4@1", onWall: { wall, along: ft(4), side: -1 }, height: units.mm(8 * 304.8 - 3.5 * 25.4), mark: "WC-1", values: { room: "Laundry" } });
+    routes.along(ctx, {
+      level, domain: "duct", size: routes.round(inch(4)), system: { id: ctx.id("dryer-exhaust"), kind: "exhaust_air", name: "Dryer exhaust" }, height: ductHeight,
+      from: routes.atConnector(dryer.id, "exhaust"), points: [{ x: ft(4), y: ft(4) }], to: routes.atConnector(cap.id, "inlet"),
+      fittings: { elbow_round: { family: "duct.elbow.round_smooth", params: { r_over_w: 1.5 } } },
+    });
+
+    const route = { start: dryer.id, terminal: cap.id, terminalDuct: inch(8) };
+    const check = (label: string, spec: DryerExhaustSpec) => {
+      const answer = mechanical.dryerExhaustLength(ctx, spec);
+      if (!answer.ok) throw new Error(answer.reason);
+      ctx.report(label, { ...Object.fromEntries(answer.run.values.map((v) => [v.key, v.value])), issues: answer.run.issues.map((i) => i.message) });
+    };
+    const [maker, code] = bases;
+    if (!maker || !code) return;
+    check("Dryer maker's length", { basis: maker, route, transitionDuct: ft(5) });
+    check("Adopted length", { basis: code, route, transitionDuct: ft(5) });
+    // Nobody has said whether there is a transition duct.
+    check("Transition duct not stated", { basis: maker, route });
+    ctx.label("Dryer exhaust duct");
+  },
+});
+```
+
 ## Duct flat patterns for the sheet metal shop: cut list and DXF
 
 Draws a 24x12 supply duct that drops to 16x12, with a tap on it. Lays it flat with mechanical.ductCutList from the shop's own gauge, joint length, seam and connector sizes: a blank for each full joint, the short joint and the sides of the transition, with bend lines, area and weight. Reports the joint with the tap's opening and the tap itself, which it doesn't lay out. Keeps the list with mechanical.saveDuctCutList, puts it on a sheet, and exports a ZIP with a true-size DXF for each mark and the cut list with mechanical.exportDuctBlanks.
@@ -8362,6 +8432,12 @@ export default defineScript({
     const venting = checks.clashReport(ctx, { onlyRules: ["trap-arm-length", "common-vent"], scope: "touched", detail: "compact", maxFindings: 20 });
     ctx.report("Back-to-back lavatories", { fitting: double, venting_findings: venting.total, messages: (venting.findings ?? []).map((f) => f.message) });
 
+    // Bridge two existing ends at 1 in 48. The gap is 2400 mm and the downstream end is 50 mm lower.
+    const drain = { ...base, size: pvc(2), slope: { rise: units.in(0.25), per: units.ft(1) } };
+    const high = routes.along(ctx, { ...drain, height: units.mm(1010), points: [pt(0, 4000), pt(480, 4000)] });
+    const low = routes.along(ctx, { ...drain, height: units.mm(950), points: [pt(2880, 4000), pt(3360, 4000)] });
+    routes.along(ctx, { ...drain, from: routes.atRunEnd(high.segment(1), "end"), to: routes.atRunEnd(low.segment(1), "start"), points: [] });
+
     ctx.note({ publicNote: "Demonstrate a 45 degree wye, a short pipe stub, a trunk resize that slides its branch fitting, and back-to-back lavatories on a double sanitary tee, on a synthetic sanitary system." });
     ctx.label("Sanitary fitting rules: wye, short stub, resize with slide, double sanitary tee");
   },
@@ -9812,6 +9888,54 @@ export default defineScript({
       changed: impact.changed.map((p) => ({ mark: p.mark, changes: p.changes.map((c) => `${c.label}: ${String(c.before)} -> ${String(c.after)}${c.unit ? ` ${c.unit}` : ""}`) })),
     });
     ctx.label("List every heater a type airflow change reaches");
+  },
+});
+```
+
+## Gutter and downpipe on one roof eave
+
+Places a rectangular gutter on a selected shed roof edge and connects its round outlet to a named storm inlet with a vertical gravity downpipe.
+
+Run it: `npm run example -- eave-drain`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/eave-drain.ts`](../../packages/bim-script/examples/eave-drain.ts).
+
+```ts
+/** Synthetic dimensions only. Select the profile and discharge for your project. */
+import { building, defineScript, parts, plumbing, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+// Keep the fixture clear of the main Showcase building.
+const origin = { x: 90_000, y: -60_000 };
+const point = (x: number, y: number) => ({ x: mm(origin.x + x), y: mm(origin.y + y) });
+
+export default defineScript({
+  kind: "layout",
+  parameters: {},
+  reads: { levels: true, kinds: ["architecture.roof", "part", "part_type", "mep_system", "run_segment", "load_point"] },
+  run(ctx) {
+    ctx.note({ publicNote: "Drain one synthetic shed eave to the selected storm inlet." });
+    const level = building.level(ctx, { id: "eave-level", name: "Synthetic eave datum", elevation: mm(1200) });
+    const roof = building.roof(ctx, {
+      id: "eave-demo", level, form: "shed", slopeRise: 0.2, slopeDirectionDeg: 90,
+      baseOffset: mm(3000), thickness: mm(150),
+      points: [point(0, 0), point(6000, 0), point(6000, 3000), point(0, 3000)],
+    });
+    // The outlet station is on the eave. The downpipe axis is half a gutter width outside it.
+    const inlet = parts.part("Synthetic storm inlet", { category: "plumbing_fixture", type: "Receiving port" });
+    inlet.box({ length: mm(200), width: mm(200), height: mm(100) });
+    inlet.connectorAt({
+      id: "in", label: "Inlet", domain: "pipe", systemKind: "storm", shape: "round", diameter: mm(76.2),
+      at: [mm(0), mm(0), mm(100)], facing: [0, 0, 1], flowDirection: "in",
+    });
+    ctx.edit({
+      type: "place_part", partId: "eave-inlet", typeId: "eave-inlet-type", partType: inlet.build(),
+      levelId: level, position: { x: origin.x + 2000, y: origin.y - 90 }, mark: "IN-1",
+    });
+    plumbing.drainEave(ctx, {
+      id: "eave-demo-drain", roof, facetIndex: 0, edgeIndex: 0, outlet: point(2000, 0),
+      gutter: { width: mm(180), depth: mm(120), thickness: mm(2) },
+      pipe: { nominal: mm(76.2), material: "pvc" }, systemId: "eave-storm",
+      termination: { kind: "connect", elementId: "eave-inlet", port: "in" },
+    });
   },
 });
 ```
@@ -16118,6 +16242,80 @@ export default defineScript({
 });
 ```
 
+## Trace a clash to its RFI and the determination answering it
+
+A supply duct through a steel beam between two columns, an RFI on both linked to the clash, and a determination answering it. Reads the clash's standing, the RFI it links to and the determination with checks.findingLedger, then everything the RFI reached with documents.decisionReach.
+
+Run it: `npm run example -- finding-trace`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/finding-trace.ts`](../../packages/bim-script/examples/finding-trace.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Why is this duct here? A supply duct runs through a steel beam between two
+ * columns. Someone asks about it (an RFI on the duct and the beam, linked to
+ * the clash), and an engineer answers with a determination: drop the duct
+ * 300 mm under the beam. `checks.findingLedger` then reads the clash with its
+ * standing (open: nobody has decided it yet), the RFI it links to and the
+ * determination that answers the RFI. `documents.decisionReach` from the
+ * RFI lists every element, finding and determination it reached.
+ *
+ * A person records the decision on the clash (accept it as known, citing the
+ * RFI, with `record_finding_disposition`); a script never does. The Showcase
+ * sheet G-962 shows the same story with that decision recorded, printed as
+ * a live feedback log.
+ *
+ * Run locally with `npm run example -- finding-trace`.
+ */
+import { building, checks, defineScript, documents, routes, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+const X0 = 1100;
+const at = (x: number, y: number) => ({ x: ft(X0 + x), y: ft(y) });
+
+export default defineScript({
+  kind: "layout",
+  // The ledger reads every decision on file, so it needs the whole model.
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Trace a clash to its RFI and the determination answering it");
+    ctx.note({ publicNote: "Read where a duct-through-beam clash stands, the RFI it links to and the determination that answers it." });
+    const level = building.level(ctx, { id: "trace-sample-level", name: "Trace sample level", elevation: ft(600) });
+    building.column(ctx, { level, at: at(0, -10), width: ft(1), depth: ft(1), height: ft(12), material: "steel", mark: "C-1" });
+    building.column(ctx, { level, at: at(0, 10), width: ft(1), depth: ft(1), height: ft(12), material: "steel", mark: "C-2" });
+    const beam = building.beam(ctx, { level, from: at(0, -10), to: at(0, 10), width: units.in(8), depth: units.in(18), baseOffset: ft(10), material: "steel", mark: "B-1" });
+    const duct = routes.along(ctx, {
+      level, domain: "duct", size: routes.rect(units.in(12), units.in(8)), height: ft(9),
+      system: { id: "trace-supply", kind: "supply_air", name: "Trace supply" }, points: [at(-10, 0), at(10, 0)],
+    }).segment(1);
+
+    // The clash before anyone has asked about it.
+    const before = checks.findingLedger(ctx, { elementIds: [duct, beam], sources: ["lint_rule"] });
+    const clash = before.entries.find((e) => e.rule === "clash-hard");
+    if (!clash) throw new Error("Expected the duct to clash with the beam.");
+
+    const rfi = documents.addQuestion(ctx, { id: "trace-rfi", number: "TRACE-RFI-1", text: "The supply duct runs through beam B-1. Can it pass under the beam?", askOf: "Structural", elementIds: [duct, beam] });
+    documents.linkRecords(ctx, rfi, { target: { kind: "finding", id: clash.findingId }, relation: "about", note: "The clash this RFI asks about." });
+    ctx.edit({
+      type: "record_determination", determinationId: "trace-det", subject: { kind: "element", id: duct }, key: "routing.duct_under_beam",
+      value: "300 mm below the beam", title: "Duct drops 300 mm under beam B-1",
+      reasoning: "The beam can't take a hole that size near its support; the ceiling has room 300 mm lower.",
+      decidedBy: "R. Example", decidedAt: "2026-11-03T10:00:00.000Z", confidence: "high",
+      links: [{ target: { kind: "question", id: rfi }, relation: "decided_from" }],
+    });
+    ctx.edit({ type: "answer_question", questionId: rfi, answer: "Yes. Drop the duct 300 mm under the beam; see the determination.", at: "2026-11-03T11:00:00.000Z" });
+
+    const ledger = checks.findingLedger(ctx, { elementIds: [duct, beam], sources: ["lint_rule"] });
+    ctx.report("Finding ledger", ledger.entries.map((e) => ({
+      finding: e.findingId, rule: e.rule, standing: e.standingWords, decidedBy: e.decision?.decidedBy ?? null,
+      questions: e.links.questions.map((q) => `${q.label} (${q.how})`), determinations: e.links.determinations.map((d) => `${d.label} (${d.how})`),
+    })));
+    const reach = documents.decisionReach(ctx, { questionId: "TRACE-RFI-1" });
+    ctx.report("What the RFI reached", { elements: reach.elements, findings: reach.findings.map((f) => f.findingId), determinations: reach.determinations.map((d) => d.label), sheets: reach.sheets.map((s) => s.sheetNumber) });
+  },
+});
+```
+
 ## Check rule settings
 
 Two rooms whose labels print on the same spot, then a project setting that makes that check an error and loosens one tolerance. Lists the changed rules with their defaults and the values in force. The setting is one staged edit kept in the model.
@@ -16729,7 +16927,7 @@ export default defineScript({
 
 ## Draw a wireway on an electrical one-line
 
-A CT cabinet feeds a native wire trough with separate leads to two disconnects. The live E-601 one-line follows the trough name and dimensions.
+A CT cabinet feeds a native wire trough. Model the shared feeder to the trough, then create separate feeders to two disconnects. The live E-601 one-line follows the trough name and dimensions.
 
 Run it: `npm run example -- wireway`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wireway.ts`](../../packages/bim-script/examples/wireway.ts).
 
@@ -18035,6 +18233,58 @@ export default defineScript({
       text: ["SYNTHETIC WORKBOOK EVIDENCE — PLANNED ONLY", `Source: ${report.workbook.sheet} ${report.workbook.scope.range}`,
         ...rows.flatMap((row) => row.bands.map((band) => `${band.label}: ${band.start} to ${band.endExclusive} (${band.sourceCells.join(", ")}; end excluded)`)),
         ...rows.flatMap((row) => row.unknownExamples.map((cell) => `${cell.cell}: unknown`))].join("\n") });
+  },
+});
+```
+
+## Conduit routes round a column, suggested and measured
+
+Draws a 24 in. column in the way of a straight 1 in. EMT run and asks routes.suggestConduit for level routes that stay 3 in. clear. Reports each route's length, bends and total bend angle, and why the straight one fails. Draws no conduit until a person gives the number of the route to draw.
+
+Run it: `npm run example -- conduit-route-suggestions`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/conduit-route-suggestions.ts`](../../packages/bim-script/examples/conduit-route-suggestions.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Suggest routes for one conduit round a column.
+ *
+ * Draws a synthetic 24 in. column in the way of a straight 1 in. EMT run, then
+ * asks for level routes between the run's two ends that stay 3 in. clear. Each
+ * suggestion was built on a copy and measured. Look at them, then run again
+ * with route set to the one you want: only then is a conduit drawn.
+ */
+import { building, defineScript, routes, units, type ConduitRouteCandidate } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "route",
+  notes: { publicNote: "Draw a column in the way of a conduit and find the routes that clear it." },
+  reads: { all: true, linked: true },
+  parameters: {
+    route: { type: "number", label: "Suggestion to draw (0 draws none)", default: 0 },
+  },
+  run(ctx, { route }) {
+    if (ctx.model.find("example-route-column")) throw new Error("This model already has the example's column. Use a fresh model.");
+    const at = (x: number, y: number) => ({ x: units.ft(-120 + x), y: units.ft(-120 + y) });
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    building.column(ctx, { id: "example-route-column", level, at: at(10, 9.5), width: units.ft(2), depth: units.ft(2), height: units.ft(12) });
+
+    const found = routes.suggestConduit(ctx, {
+      level, size: routes.conduit(units.in(1), "emt"), system: { id: "example-route-power", kind: "power", name: "Power (route example)" },
+      height: units.ft(9),
+      start: { at: at(0, 10), facingDeg: 0 },
+      end: { at: at(20, 10), facingDeg: 180 },
+      region: { min: at(-1, 4), max: at(21, 16) },
+      clearance: units.in(3), // The project's own figure goes here. The kit has no default.
+    });
+    const row = (c: ConduitRouteCandidate) => ({
+      rank: c.rank, status: c.status, lengthFt: Math.round(units.in_(c.length, "ft") * 100) / 100, bends: c.bends, bendDeg: c.bendDeg, reasons: c.reasons,
+    });
+    ctx.report("Conduit routes", { status: found.status, message: found.message, suggested: found.suggestions.map(row), rejected: found.rejected.map(row), notChecked: found.notChecked });
+
+    if (route === 0) return;
+    const pick = found.suggestions[route - 1];
+    if (!pick) throw new Error(`There are ${found.suggestions.length} clear routes. Give route a number from 1 to ${found.suggestions.length}, or 0.`);
+    routes.along(ctx, { ...pick.route, id: "example-route-conduit" });
   },
 });
 ```
@@ -20128,6 +20378,40 @@ export default defineScript({
       closed: all.filter((b) => b.state === "closed").map(row),
       note: all.length === 0 ? "No visible branches on this model." : `${all.length} visible branches.`,
     });
+  },
+});
+```
+
+## Verify saved variants in tender order
+
+Checks the selected sequence of saved copies against the declared order and named heads. Replace the sample pins with your saved versions. Returns only a review report.
+
+Run it: `npm run example -- ordered-variants`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/ordered-variants.ts`](../../packages/bim-script/examples/ordered-variants.ts).
+
+```ts
+/**
+ * G-975 compares two independent options. This tender instead allows the heat
+ * pump only after triple glazing. Save Main, the glazing copy made from it,
+ * and the heat pump copy made from that copy. Replace the example pins below
+ * with their saved ids and revisions. Missing copies cannot verify a choice.
+ */
+import { branches, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {
+    orderedVariants: {
+      base: { lineageId: "main", versionId: "base", revision: 20 },
+      order: [
+        { id: "triple-glazing", saved: { lineageId: "glazing", versionId: "glazing-save", revision: 21 } },
+        { id: "heat-pump-b", saved: { lineageId: "both", versionId: "both-save", revision: 22 } },
+      ],
+      selected: ["triple-glazing", "heat-pump-b"],
+    },
+  },
+  parameters: {},
+  run(ctx) {
+    ctx.report("Saved option order", branches.orderedVariants(ctx));
   },
 });
 ```
@@ -22695,6 +22979,44 @@ export default defineScript({
     ctx.report("LP-1 loads", { rules: loads.rules.label, connectedVa: Math.round(loads.connectedVa), demandVa: Math.round(loads.demand.demandVa), notes: loads.demand.notes });
     ctx.report("LP-1 under an edition asked for", { rules: asked.rules.label, note: asked.codeNote ?? "none" });
     ctx.label(`LP-1: ${Math.round(loads.connectedVa)} VA connected. ${loads.rules.label}`);
+  },
+});
+```
+
+## Medium voltage switchgear one-line
+
+Two 4160 V three-phase, three-wire sections share a service link. Read the connected load inventory and draw the live one-line. This example records the voltage without sizing a circuit.
+
+Run it: `npm run example -- switchgear-voltage`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/switchgear-voltage.ts`](../../packages/bim-script/examples/switchgear-voltage.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Two synthetic switchgear sections. The voltage is a nameplate, with no sizing implied. */
+import { building, defineScript, documents, equipment, parts, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Place two 4160 V sections and draw their live one-line." },
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const mm = units.mm;
+    const level = building.level(ctx, { name: "Level 1", elevation: mm(0) });
+    const gear = parts.part("Switchgear", { type: "Three-wire section", category: "electrical_equipment" });
+    gear.box({ length: mm(900), width: mm(600), height: mm(2200) });
+    gear.param("voltage_system", { label: "Voltage system", value: "4160 V 3P 3W" });
+    gear.param("bus_rating", { label: "Bus rating", value: 600, unit: "a" });
+    gear.param("circuits", { label: "Positions", value: 12, unit: "count" });
+    gear.connector("top", { id: "feeder", label: "Feeder", domain: "electrical", systemKind: "power", shape: "none", voltage: 4160, poles: 3 });
+    const type = ctx.id("gear");
+    ctx.edit({ type: "save_part_types", label: "Three-wire switchgear", types: [{ typeId: type, definition: gear.build() }] });
+    const source = equipment.place(ctx, { level, type, mark: "MV-A", at: { x: mm(360000), y: mm(264000) } });
+    const target = equipment.place(ctx, { level, type, mark: "MV-B", at: { x: mm(362000), y: mm(264000) } });
+    ctx.edit({ type: "create_service_link", linkId: ctx.id("feed"), sourceId: source.id, members: [{ elementId: target.id }] });
+    const view = documents.oneLine(ctx, { name: "Switchgear", live: "one_line", hints: { roots: [source.id], utility: false } });
+    const sheet = documents.sheet(ctx, { number: "E-612", name: "Switchgear one-line", discipline: "electrical" });
+    documents.place(ctx, sheet, view, { x: mm(300), y: mm(200) }, 1);
+    ctx.report("Source inventory", ctx.read("electrical.load_inventory", { panel: source.id }));
   },
 });
 ```
@@ -29627,6 +29949,8 @@ export default defineScript({
     const gasRiser = documents.diagram(ctx, {
       name: "Fuel Gas Riser Diagram",
       kind: "plumbing_riser",
+      // Omit empty floors outside the gas runs. Floors the pipes cross stay visible.
+      hints: { hidden: ctx.model.levels().filter(l => l.id !== L1).slice(0, 400).map(l => l.id) },
     });
     const applianceSchedule = documents.schedule(ctx, {
       name: "Gas Appliance Schedule",
@@ -33164,6 +33488,33 @@ export default defineScript({
       return;
     }
     documents.exportModel(ctx, { format: "pdf", scope: { sheet: sheet.id } });
+  },
+});
+```
+
+## Export a sheet to DWG or DXF
+
+Save Showcase P-501, or the first saved sheet of your own model, as a DWG: a layout with a page setup and a viewport to scale for each view, full-size views in model space, live dimensions, notes that wrap, hatches, lineweights and layers. Use format dxf for the same drawing as DXF. Turn on zip to try G-075 with its logo, title block picture and cropped PDF page. Extract the files together.
+
+Run it: `npm run example -- export-sheet-dwg`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/export-sheet-dwg.ts`](../../packages/bim-script/examples/export-sheet-dwg.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** One sheet as a DWG: a layout to plot, with its views at full size in model space. */
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { zip: { type: "boolean", label: "Include pictures and PDF pages in a ZIP", default: false } },
+  run(ctx, { zip }) {
+    const saved = ctx.model.ofKind("sheet");
+    const sheet = saved.find(s => s.number === (zip ? "G-075" : "P-501")) ?? saved[0];
+    if (!sheet) {
+      ctx.report("DWG sheet", "Save a sheet to try this example.");
+      return;
+    }
+    documents.exportModel(ctx, { format: "dwg", scope: { sheet: sheet.id }, unit: "in", zip, fileName: sheet.number });
   },
 });
 ```
@@ -36709,6 +37060,36 @@ export default defineScript({
 });
 ```
 
+## Review continuous roof and wall surfaces
+
+Asks whether adjacent roof parts or split walls with a shared seam and the same assembly were separated intentionally. Reads the two middle wall segments on Showcase A-103 without edits.
+
+Run it: `npm run example -- seam-review --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/seam-review.ts`](../../packages/bim-script/examples/seam-review.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * npm run example -- seam-review --showcase
+ * The middle line in the A-103 wall detail is two matching partitions.
+ * Review the shared seam before deciding whether the split is intentional.
+ * No findings can also mean the geometry or build-up was unsupported.
+ */
+import { checks, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.report("Continuous roof and wall surfaces", checks.clashReport(ctx, {
+      onlyRules: ["architecture.continuous_surface_split"],
+      detail: "full",
+      includeLinked: false,
+    }));
+  },
+});
+```
+
 ## Check gutter coverage along one roof eave
 
 Measures a 287 mm gap between two saved gutter pieces on Showcase A-106. Checks again with the break excluded. Makes no edits.
@@ -36936,6 +37317,57 @@ export default defineScript({
 });
 ```
 
+## Read the end cap and duct branches on imported IFC fittings sheet G-937
+
+Reads the imported supply duct on Showcase G-937: the end cap on its start, read from a one-opening fitting the file left the kind of unsaid, and its two takeoffs, each set off the centre of the face it leaves through, with how far along the duct and across the face. Then reads which way an upright duct beside it is turned. Makes no edits.
+
+Run it: `npm run example -- ifc-fittings --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/ifc-fittings.ts`](../../packages/bim-script/examples/ifc-fittings.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- ifc-fittings --showcase
+ *
+ * Lists the fittings an imported duct run came in with. Showcase sheet G-937
+ * has a supply duct from an IFC file that leaves its fittings' kind unsaid, as
+ * Revit's IFC2X3 export does: a 25 mm plate on its west end, a takeoff out of
+ * its side 60 mm above the centre line, and one up out of its top 150 mm off
+ * it. The plate comes in as an end cap; each takeoff as a tap set that far
+ * across the face it leaves through.
+ *
+ * `ifc.fittings` reads them: the cap on the run's start, then each branch with
+ * how far along the run it is, the face it leaves through and how far across
+ * that face. `routes.section` then reads which way an upright duct beside it is
+ * turned: 600 mm east-west, as the file draws it. On an empty model the duct isn't there, so the script reports
+ * that and stops. Makes no edits.
+ */
+import { defineScript, ifc, routes } from "@permitzip/bim-script";
+
+const TRUNK = "imp.showcase-ifc-fittings.3fItTiNgTrUnK0dQX3x8vU";
+const RISER = "imp.showcase-ifc-fittings.3fItTiNgUpRiGhT0dQX3x8";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["run_segment", "run_fitting"] },
+  parameters: {},
+  run(ctx) {
+    if (!ctx.model.find(TRUNK)) {
+      ctx.report("No imported duct", "This model has no imported supply trunk from G-937. Run with --showcase.");
+      return;
+    }
+    const run = ifc.fittings(ctx, TRUNK);
+    ctx.report("Supply trunk fittings", run.fittings.map((f) => ({
+      kind: f.fittingType, on: f.on, globalId: f.ifcGlobalId,
+      ...(f.branch ? { along: f.branch.s, face: f.branch.face, across: f.branch.t, tapDepthMm: f.tapDepthMm } : { at: f.at }),
+    })));
+    if (ctx.model.find(RISER)) {
+      const { size, plumb, widthAxis } = routes.section(ctx, RISER);
+      ctx.report("Upright duct", { size, plumb, widthAxis });
+    }
+  },
+});
+```
+
 ## Measure net wall area by room finish
 
 Draws a washroom and an office either side of one wall, tiled on one face and painted on the other, with a window across the division and a lower ceiling in the washroom, and reports each room's finishes with gross and net areas. With showcase set to true, measures office 219 on Showcase A-1106.
@@ -37037,6 +37469,45 @@ export default defineScript({
     }
     ctx.report("Room bodies", bodies.map((b) => ({ room: b.roomId, floorOffsetMm: b.floorOffsetMm, heightMm: b.heightMm })));
     ctx.report("Rooms below their level", bodies.filter((b) => b.floorOffsetMm < 0).map((b) => b.roomId));
+  },
+});
+```
+
+## Measure cabinet runs, with gaps and corners
+
+Three 600 mm base cabinets as one 1,800 mm run, a fourth after a 50 mm gap, uppers as their own run, a return round a corner, and a run turned 30 degrees.
+
+Run it: `npm run example -- casework-runs`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/casework-runs.ts`](../../packages/bim-script/examples/casework-runs.ts).
+
+```ts
+/**
+ * Cabinet runs from the boxes as placed. Three 600 mm bases make one 1,800 mm run. A 50 mm gap starts a new one,
+ * the uppers are measured apart, and the return round the corner is reported as a corner, not added on.
+ */
+import { building, cost, defineScript, units } from "@permitzip/bim-script";
+
+const mm = units.mm;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: mm(0) });
+    const base = (id: string, x: number, y: number, rotationDeg = 0) =>
+      building.furniture(ctx, { id, category: "casework", level, at: { x: mm(x), y: mm(y) }, width: mm(600), depth: mm(600), height: mm(900), rotationDeg, label: "Base cabinet" });
+    base("base-1", 300, 0);
+    base("base-2", 900, 0);
+    base("base-3", 1500, 0);
+    base("base-4", 2150, 0); // 50 mm after base-3
+    base("return-1", 0 - 300, 0, 90); // round the corner, against the side of base-1
+    for (const [i, x] of [450, 1350].entries()) {
+      building.furniture(ctx, { id: `upper-${i + 1}`, category: "casework", level, at: { x: mm(x), y: mm(150) }, width: mm(900), depth: mm(300), height: mm(750), baseOffset: mm(1400), label: "Upper cabinet" });
+    }
+    const turn = (30 * Math.PI) / 180;
+    for (const i of [0, 1, 2]) base(`turned-${i + 1}`, 5000 + Math.cos(turn) * 600 * i, Math.sin(turn) * 600 * i, 30);
+
+    ctx.report("Casework runs", cost.caseworkRuns(ctx));
   },
 });
 ```
@@ -39565,6 +40036,56 @@ export default defineScript({
       ctx.note({ publicNote: "Checked the stair arrival before and after extending the opening, then restored the flush edge." });
     }
     ctx.label("Check a stair against its upper slab and repair a 500 mm gap");
+  },
+});
+```
+
+## An existing stair at its measured sizes
+
+Draws an unequal U-stair, 9 + 15 risers with 10 in. treads, 4'-0" flights and landing and 8'-4" between walls, exactly as measured. Reports the treads and landing that fall short of today's code instead of stretching them.
+
+Run it: `npm run example -- stair-given-sizes`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/stair-given-sizes.ts`](../../packages/bim-script/examples/stair-given-sizes.ts).
+
+```ts
+/**
+ * Draws a made-up existing stair at its measured sizes: 9 + 15 risers, 10 in.
+ * treads, 4'-0" flights, a 4'-0" landing and 8'-4" between the walls. The gap
+ * between the flights is what the walls leave: 8'-4" less two 4'-0" flights.
+ * Nothing is stretched to a code minimum; the stair checks report the treads.
+ *
+ * Run locally with `npm run example -- stair-given-sizes`.
+ */
+import { building, checks, defineScript, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+const inch = units.in;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true, levels: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Draw a sample existing stair at the sizes measured on site, and list what the current code would ask for." });
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    // 24 risers of 6 in. A trial floor of its own, so the sample never moves a floor the model has.
+    const topLevel = building.level(ctx, { name: "Existing stair head", elevation: ft(12), buildingStory: false });
+
+    // Inches, as measured.
+    const betweenWalls = 100;
+    const width = 48;
+    const stairId = building.stair(ctx, {
+      id: "existing-stair", level, topLevel,
+      form: "u_shape", turn: "left",
+      flightRisers: [9, 15], tread: inch(10),
+      width: inch(width), landingDepth: ft(4), wellGap: inch(betweenWalls - 2 * width),
+      // With `tread` given, `to` only says which way the first flight climbs.
+      from: { x: ft(-80), y: ft(-80) }, to: { x: ft(-79), y: ft(-80) },
+    });
+
+    const review = checks.buildingCode(ctx, { ids: [stairId] });
+    ctx.report("Flights as drawn", review.items.filter((i) => i.values?.tread_in !== undefined).map((i) => ({ flight: i.subject, ...i.values })));
+    ctx.report("Under today's code", review.items.filter((i) => i.status === "fail").map((i) => i.message));
+    ctx.label("Existing stair at its measured sizes");
   },
 });
 ```
