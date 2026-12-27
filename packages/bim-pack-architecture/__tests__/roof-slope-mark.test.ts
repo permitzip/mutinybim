@@ -88,6 +88,24 @@ describe("a roof's slope mark on a plan", () => {
     expect(throughText(prims)).toEqual([]);
   });
 
+  it.each([180, 90])("turns the pitch along a strip too narrow for it, rising toward %i degrees", (up) => {
+    // 2.8 ft of the lean-to shows: the pitch is wider than that at this scale.
+    const main = { id: "main", outline: rect(0, 0, 40, 30), form: "gable", up: 90, baseFt: 6 };
+    const prims = printed([main, { id: "lean", outline: rect(39.5, 5, 42.8, 25), form: "shed", up }], 96);
+    const turned = prims.flatMap((p) => (p.kind === "text" && p.rotate ? [p] : []));
+    expect(turned).toHaveLength(1);
+    expect(arrows(prims)).toHaveLength(2);
+    // Nothing of the lean-to's mark reaches under the main roof, where its shaft used to show on its own.
+    const eaves = prims.flatMap((l) => (l.kind === "line" && l.pen === "medium" && Math.abs(l.a.x - l.b.x) < 1e-6 ? [l.a.x] : [])).sort((a, b) => b - a);
+    const mainEdge = eaves.find((x) => x < (eaves[0] ?? 0) - 1) ?? NaN;
+    const [text] = turned;
+    if (!text) throw new Error("no turned pitch");
+    expect(text.at.x - text.size).toBeGreaterThan(mainEdge);
+    const lean = arrows(prims).filter((a) => a.b.x > mainEdge);
+    expect(lean).toHaveLength(1);
+    expect(lean.every((a) => a.a.x > mainEdge)).toBe(true);
+  });
+
   it("moves off an opening in the way of the arrow", () => {
     const prims = printed([{ id: "shed", outline: rect(0, 0, 30, 30), form: "shed", up: 90, holes: [rect(14, 16, 16, 18)] }], 96);
     expect(arrows(prims)).toHaveLength(1);

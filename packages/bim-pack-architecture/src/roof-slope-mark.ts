@@ -1,4 +1,4 @@
-import { paperTextWidth, pointInOutline, segmentSpansInOutline, type PlanGraphic, type Vec2 } from "@permitzip/bim-kernel";
+import { areaConvexPieces, paperTextWidth, pointInOutline, segmentSpansInOutline, type PlanGraphic, type Vec2 } from "@permitzip/bim-kernel";
 
 /** The arrow of a mark on a roomy slope, mm, and how far ahead of its text it starts. */
 const ARROW_MM = 1200;
@@ -22,12 +22,15 @@ export interface SlopeMark {
   readonly directionDeg: number;
   /** The arrow asked for; a cramped slope takes a shorter one. Absent: 1200 mm. */
   readonly arrowMm?: number;
-  /** What to keep when nothing fits: the text and arrow as asked, or the text alone. */
+  /** What to draw when the arrow doesn't fit beside a text that is clear where it was asked for, or nothing fits at all: both as asked, or the text alone. */
   readonly cramped: "as asked" | "text only";
 }
 
 interface Placed {
+  /** The middle of the text's baseline. */
   readonly text: Vec2;
+  /** The text runs up the page. Absent: across it. */
+  readonly turned?: boolean;
   readonly tail: Vec2;
   readonly arrowMm: number;
 }
@@ -55,7 +58,8 @@ function onSlope(shape: readonly Vec2[], outline: readonly Vec2[], covered: read
  * above it), and of itself.
  *
  * A mark that is clear where it was asked for stays there. One that isn't gives way as little as it can: first the
- * arrow moves or shortens with the text where it is, then the whole mark moves to the nearest place it fits.
+ * arrow moves or shortens with the text where it is, then the whole mark moves to the nearest place it fits, then the
+ * text turns to run along a strip too narrow for it, and last the pitch stands without its arrow.
  */
 export function slopeMark(mark: SlopeMark, outline: readonly Vec2[], covered: readonly (readonly Vec2[])[], scale: number): PlanGraphic[] {
   const angle = (mark.directionDeg * Math.PI) / 180;
@@ -67,16 +71,14 @@ export function slopeMark(mark: SlopeMark, outline: readonly Vec2[], covered: re
   const arrowMm = mark.arrowMm ?? ARROW_MM;
   const clear = CLEAR_PAPER_MM * scale;
 
-  const textBox = (t: Vec2, gap: number): Vec2[] => [
-    { x: t.x - halfText - gap, y: t.y - gap },
-    { x: t.x + halfText + gap, y: t.y - gap },
-    { x: t.x + halfText + gap, y: t.y + tall + gap },
-    { x: t.x - halfText - gap, y: t.y + tall + gap },
-  ];
+  const textBox = (t: Vec2, gap: number, turned = false): Vec2[] => {
+    const [x0, x1, y0, y1] = turned ? [t.x - tall, t.x, t.y - halfText, t.y + halfText] : [t.x - halfText, t.x + halfText, t.y, t.y + tall];
+    return [{ x: x0 - gap, y: y0 - gap }, { x: x1 + gap, y: y0 - gap }, { x: x1 + gap, y: y1 + gap }, { x: x0 - gap, y: y1 + gap }];
+  };
   const shapes = (p: Placed, gap: number): Shapes => {
     const half = HEAD_HALF_MM + gap;
     return {
-      text: textBox(p.text, gap),
+      text: textBox(p.text, gap, p.turned),
       arrow: gap === 0
         ? [p.tail, along(p.tail, p.arrowMm - HEAD_MM, -half), along(p.tail, p.arrowMm), along(p.tail, p.arrowMm - HEAD_MM, half)]
         : [along(p.tail, -gap, -half), along(p.tail, p.arrowMm + gap, -half), along(p.tail, p.arrowMm + gap, half), along(p.tail, -gap, half)],
@@ -84,7 +86,7 @@ export function slopeMark(mark: SlopeMark, outline: readonly Vec2[], covered: re
   };
   const fits = (p: Placed, gap: number): boolean => {
     const s = shapes(p, gap);
-    return onSlope(s.text, outline, covered) && onSlope(s.arrow, outline, covered) && !overlap(textBox(p.text, 0), s.arrow);
+    return onSlope(s.text, outline, covered) && onSlope(s.arrow, outline, covered) && !overlap(textBox(p.text, 0, p.turned), s.arrow);
   };
   const draw = (p: Placed): PlanGraphic[] => {
     const tip = along(p.tail, p.arrowMm);
@@ -92,42 +94,64 @@ export function slopeMark(mark: SlopeMark, outline: readonly Vec2[], covered: re
       { form: "line", a: p.tail, b: tip, pen: "thin" },
       { form: "line", a: along(tip, -HEAD_MM, HEAD_HALF_MM), b: tip, pen: "thin" },
       { form: "line", a: along(tip, -HEAD_MM, -HEAD_HALF_MM), b: tip, pen: "thin" },
-      words(p.text),
+      words(p.text, p.turned),
     ];
   };
-  const words = (at: Vec2): PlanGraphic => ({ form: "text", at, text: mark.text, heightMm: mark.heightMm, rotationDeg: 0, anchor: "middle" });
+  const words = (at: Vec2, turned = false): PlanGraphic => ({ form: "text", at, text: mark.text, heightMm: mark.heightMm, rotationDeg: turned ? 90 : 0, anchor: "middle" });
 
   const asked: Placed = { text: mark.at, tail: along(mark.at, TEXT_GAP_MM), arrowMm };
   if (fits(asked, 0)) return draw(asked);
 
   const lengths = [1, 0.75, 0.5].map((part) => part * arrowMm).filter((mm) => mm === arrowMm || mm >= SHORTEST_ARROW_MM);
-  /** The arrow ahead of the text, then beside it, with the text at `at`. */
-  const layouts = (at: Vec2, mm: number): Placed[] => {
+  /** The arrow ahead of the text, then beside it, with the text's baseline at `at`. */
+  const layouts = (at: Vec2, mm: number, turned = false): Placed[] => {
+    const [halfX, halfY] = turned ? [tall / 2, halfText] : [halfText, tall / 2];
+    const middle = turned ? { x: at.x - tall / 2, y: at.y } : { x: at.x, y: at.y + tall / 2 };
+    const reach = (d: Vec2) => halfX * Math.abs(d.x) + halfY * Math.abs(d.y);
     // Far enough ahead that the arrow starts past the text, whichever way it points.
-    const ahead = Math.max(TEXT_GAP_MM, halfText * Math.abs(up.x) + tall * Math.max(0, up.y) + 2 * clear);
-    const middle = { x: at.x, y: at.y + tall / 2 };
-    const beside = halfText * Math.abs(across.x) + (tall / 2) * Math.abs(across.y) + HEAD_HALF_MM + 1.01 * clear;
-    return [{ text: at, tail: along(at, ahead), arrowMm: mm }, ...[beside, -beside].map((side) => ({ text: at, tail: along(middle, -mm / 2, side), arrowMm: mm }))];
+    const ahead: Placed = turned
+      ? { text: at, turned, tail: along(middle, reach(up) + 2 * clear), arrowMm: mm }
+      : { text: at, tail: along(at, Math.max(TEXT_GAP_MM, halfText * Math.abs(up.x) + tall * Math.max(0, up.y) + 2 * clear)), arrowMm: mm };
+    const beside = reach(across) + HEAD_HALF_MM + 1.01 * clear;
+    return [ahead, ...[beside, -beside].map((side): Placed => ({ text: at, turned, tail: along(middle, -mm / 2, side), arrowMm: mm }))];
   };
 
   for (const mm of lengths) for (const p of layouts(mark.at, mm)) if (fits(p, clear)) return draw(p);
   if (mark.cramped === "text only" && onSlope(textBox(mark.at, 0), outline, covered)) return [words(mark.at)];
 
-  const xs = outline.map((p) => p.x), ys = outline.map((p) => p.y);
-  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-  const step = (from: number, to: number, i: number) => from + ((to - from) * (i + 1)) / (GRID + 1);
-  const places = Array.from({ length: GRID * GRID }, (_, i) => ({ x: step(x0, x1, i % GRID), y: step(y0, y1, Math.floor(i / GRID)) }))
-    .sort((a, b) => Math.hypot(a.x - mark.at.x, a.y - mark.at.y) - Math.hypot(b.x - mark.at.x, b.y - mark.at.y));
-  const middleOf = (from: readonly Vec2[], axis: "x" | "y") => (Math.min(...from.map((p) => p[axis])) + Math.max(...from.map((p) => p[axis]))) / 2;
-  for (const mm of lengths) for (const p of layouts(mark.at, mm)) {
+  const places = markPlaces(outline, covered, mark.at);
+  /** What moves a shape's middle to each place in turn. */
+  const moves = (shape: readonly Vec2[]): ((p: Vec2) => Vec2)[] => {
+    const box = boundsOf(shape);
+    return places.map((to) => (p) => ({ x: p.x + to.x - (box.x0 + box.x1) / 2, y: p.y + to.y - (box.y0 + box.y1) / 2 }));
+  };
+  for (const turned of [false, true]) for (const mm of lengths) for (const p of layouts(mark.at, mm, turned)) {
     const s = shapes(p, clear);
-    const all = [...s.text, ...s.arrow];
-    const middle = { x: middleOf(all, "x"), y: middleOf(all, "y") };
-    for (const to of places) {
-      const move = (q: Vec2): Vec2 => ({ x: q.x + to.x - middle.x, y: q.y + to.y - middle.y });
+    for (const move of moves([...s.text, ...s.arrow])) {
       const moved = { ...p, text: move(p.text), tail: move(p.tail) };
       if (fits(moved, clear)) return draw(moved);
     }
   }
+  for (const turned of [false, true]) for (const move of moves(textBox(mark.at, clear, turned))) {
+    if (onSlope(textBox(move(mark.at), clear, turned), outline, covered)) return [words(move(mark.at), turned)];
+  }
   return mark.cramped === "text only" ? [words(mark.at)] : draw(asked);
+}
+
+function boundsOf(shape: readonly Vec2[]) {
+  const xs = shape.map((p) => p.x), ys = shape.map((p) => p.y);
+  return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+}
+
+/** Where a mark can be tried on a slope, nearest `from` first: a grid across it, and the middle of each piece of it that shows. */
+function markPlaces(outline: readonly Vec2[], covered: readonly (readonly Vec2[])[], from: Vec2): readonly Vec2[] {
+  const { x0, x1, y0, y1 } = boundsOf(outline);
+  const step = (a: number, b: number, i: number) => a + ((b - a) * (i + 1)) / (GRID + 1);
+  const grid = Array.from({ length: GRID * GRID }, (_, i) => ({ x: step(x0, x1, i % GRID), y: step(y0, y1, Math.floor(i / GRID)) }));
+  const pieces = areaConvexPieces(outline, covered).map((piece) => {
+    const b = boundsOf(piece);
+    return { x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 };
+  });
+  const away = (p: Vec2) => Math.hypot(p.x - from.x, p.y - from.y);
+  return [...pieces, ...grid].sort((a, b) => away(a) - away(b));
 }
