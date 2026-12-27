@@ -14112,6 +14112,51 @@ export interface ChartValues {
   /** Everything else printed under the chart, what was left off included. */
   readonly notes: readonly string[];
 }
+/** \`building.lookInside\`: where to look in, from a point toward another or straight at a place on a wall. */
+export type LookInsideSpec = {
+  /** The round window's radius. Default 300 mm, as in a walk. */
+  readonly radius?: Measure;
+} & (
+  | {
+    readonly from: { readonly x: Measure; readonly y: Measure; readonly z: Measure };
+    readonly toward: { readonly x: Measure; readonly y: Measure; readonly z: Measure };
+    /** How far to look. Default 2 m, or as far as \`toward\` when that is more. */
+    readonly reach?: Measure;
+  }
+  | {
+    readonly wall: string;
+    /** Along the wall from its start, and above its base. */
+    readonly along: Measure; readonly height: Measure;
+    /** The face to look at, seen from the wall's start to its end. Default "left". */
+    readonly face?: "left" | "right";
+  }
+);
+/** Why layers aren't placed: none stated, no side to start from, they don't add up to the thickness, or no rule for this shape. */
+export type LayersMissing = "none" | "side" | "thickness" | "shape";
+/** \`hollow\`: members with space between them. \`fromMm\` and \`toMm\` run along the line from its start. */
+export interface CrossedLayer { readonly materialId: string; readonly name: string | null; readonly color: string | null; readonly function: string | null; readonly thicknessMm: number; readonly hollow: boolean; readonly fromMm: number; readonly toMm: number }
+/** An element a line goes through. \`toMm\` null: its body isn't closed. \`statedLayers\`: what it states when \`layersMissing\` says why they can't be placed. */
+export interface CrossedElement {
+  readonly elementId: string; readonly kind: string; readonly name: string; readonly size: string | null; readonly fromMm: number; readonly toMm: number | null;
+  readonly layers: readonly CrossedLayer[]; readonly layersMissing: LayersMissing | null; readonly statedLayers: readonly Omit<CrossedLayer, "fromMm" | "toMm">[];
+}
+/** One layer from the window in, or a whole body whose layers aren't placed (\`layer\` false). */
+export interface InsideStep { readonly elementId: string; readonly name: string | null; readonly materialId: string | null; readonly color: string | null; readonly function: string | null; readonly fromMm: number; readonly toMm: number; readonly thicknessMm: number; readonly hollow: boolean; readonly layer: boolean }
+export interface InsideWindow {
+  readonly at: { readonly x: number; readonly y: number; readonly z: number }; readonly axis: { readonly x: number; readonly y: number; readonly z: number }; readonly radiusMm: number;
+  /** What it opens, nearest first. */
+  readonly opened: readonly { readonly elementId: string; readonly name: string; readonly size: string | null; readonly kind: string; readonly layersMissing: LayersMissing | null }[];
+  readonly steps: readonly InsideStep[]; readonly depthMm: number; readonly through: boolean;
+  /** What is under its middle. Null: nothing but what it opens. */
+  readonly under: { readonly elementId: string; readonly name: string; readonly size: string | null; readonly fromMm: number; readonly behind: boolean } | null;
+  /** Everything with some part in the window, and the framing among it. No \`members\`: none is modeled there. */
+  readonly inside: readonly string[]; readonly members: readonly string[];
+  readonly unseen: readonly string[];
+}
+/** The window as a person reads it, in the project's units. */
+export interface InsideWords { readonly name: string; readonly size: string | null; readonly within: string | null; readonly behind: string | null; readonly layers: readonly { readonly name: string; readonly size: string }[]; readonly notes: readonly string[] }
+/** \`window\` and \`words\` are null where the model has nothing. \`crossed\`: everything the line goes through, nearest first. */
+export interface LookInsideResult { readonly window: InsideWindow | null; readonly words: InsideWords | null; readonly crossed: readonly CrossedElement[] }
 /** A point in model mm (x east, y north, z above project zero). */
 export interface SightlinePoint { readonly x: number; readonly y: number; readonly z: number }
 export type SightlineVerdict = "hidden" | "partly_visible" | "visible";
