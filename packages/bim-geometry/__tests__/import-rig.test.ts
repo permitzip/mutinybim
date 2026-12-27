@@ -119,6 +119,15 @@ describe("a rigged file", () => {
     expect(Math.hypot(...by)).toBeCloseTo(turn, 1);
   });
 
+  it.each([1, -1])("turns a bone as far each moment as the last between two keys, whichever sign its turn is written with (%s)", (sign) => {
+    const { moves: [swing] } = readRiggedGltf(arm({
+      doc: { animations: [{ name: "Swing", channels: [{ sampler: 0, target: { node: 2, path: "rotation" } }], samplers: [{ input: 9, output: 10 }] }] },
+      more: [["SCALAR", 5126, [0, 1]], ["VEC4", 5126, [0, 0, 0, 1, 0, 0, sign * Math.sqrt(3) / 2, sign / 2]]],
+    }));
+    const by = swing?.turns[0]?.by ?? [];
+    expect([0, 4, 8, 12].map((p) => Math.hypot(...by.slice(p * 3, p * 3 + 3)))).toEqual([0, 30, 60, 90].map((deg) => expect.closeTo(deg, 1)));
+  });
+
   it("doesn't give a second back to what the file already draws from both sides", () => {
     const thin = { doc: { materials: [{ name: "Hair", doubleSided: true }] } };
     const once = readRiggedGltf(arm(thin));

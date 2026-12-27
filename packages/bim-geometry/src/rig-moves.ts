@@ -69,7 +69,7 @@ function axisDegrees(m: readonly number[]): readonly [number, number, number] {
 
 interface Track { readonly times: readonly number[]; readonly values: readonly number[]; readonly per: 3 | 4; readonly step: boolean; readonly cubic: boolean }
 
-/** A track's value at a time: straight between two keys, or the short way round for a turn; along the curve its keys give where they have one. */
+/** A track's value at a time: straight between two keys, or evenly the short way round for a turn; along the curve its keys give where they have one. */
 function valueAt({ times, values, per, step, cubic }: Track, t: number): number[] {
   let [low, high] = [0, times.length - 1];
   while (high - low > 1) {
@@ -88,8 +88,18 @@ function valueAt({ times, values, per, step, cubic }: Track, t: number): number[
     const out = read(low * 3 + 2), into = read(high * 3), s2 = share ** 2, s3 = share ** 3, time = to - from;
     return unit(a.map((v, k) => (2 * s3 - 3 * s2 + 1) * v + (s3 - 2 * s2 + share) * time * (out[k] ?? 0) + (3 * s2 - 2 * s3) * (b[k] ?? 0) + (s3 - s2) * time * (into[k] ?? 0)));
   }
-  const flip = per === 4 && a.reduce((sum, v, k) => sum + v * (b[k] ?? 0), 0) < 0 ? -1 : 1;
-  return unit(a.map((v, k) => v + ((b[k] ?? 0) * flip - v) * share));
+  if (per === 3) return a.map((v, k) => v + ((b[k] ?? 0) - v) * share);
+  return between(unit(a), unit(b), share);
+}
+
+/** From one turn to another the short way round, as far each moment as the last. A turn and its negative are the same one. */
+function between(a: readonly number[], b: readonly number[], share: number): number[] {
+  const dot = a.reduce((sum, v, k) => sum + v * (b[k] ?? 0), 0);
+  const angle = Math.acos(Math.min(1, Math.abs(dot)));
+  const all = Math.sin(angle);
+  // So close that there is no telling which way: straight is the same.
+  const [of, to] = all < 1e-6 ? [1 - share, share] : [Math.sin((1 - share) * angle) / all, Math.sin(share * angle) / all];
+  return unit(a.map((v, k) => v * of + (b[k] ?? 0) * (dot < 0 ? -to : to)));
 }
 
 /** A turn at its length of one again. A place or a size as it is. */
