@@ -4349,7 +4349,8 @@ export function sheetDependsOn(
       else {
         allLevels = true;
         allDisciplines = true;
-        if (view.props?.scheduleV2?.presentation.kind === "list" && scheduleReadKinds(model, view.props.scheduleV2, view.props).includes("sheet")) sheetList = true;
+        const def = view.props?.scheduleV2;
+        if (def?.presentation.kind === "list" && withDefaultModelStatePacks(model, () => scheduleReadKinds(model, def, view.props)).includes("sheet")) sheetList = true;
       }
       continue;
     }
