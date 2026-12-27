@@ -36,12 +36,12 @@ async function report(head: ModelState, args = options, complete = true): Promis
   return result.report?.[0]?.value as KeynoteConsistencyReport;
 }
 
-function update(head: ModelState, block: DrawingItem, next: { caption?: string; omit?: boolean; otherTable?: boolean }): ModelState {
+function update(head: ModelState, block: DrawingItem, next: { caption?: string; omit?: boolean; otherTable?: boolean; keyScope?: 'visible_defined' | 'all_defined' }): ModelState {
   const inherited = block.block?.table;
   if (inherited?.kind !== "keynotes") throw new Error("Expected a native keynote list");
   return commit(head, {
     type: "edit_field_block", itemId: block.id,
-    table: { ...inherited, table: { ...inherited.table,
+    table: { ...inherited, ...(next.keyScope ? { keyScope: next.keyScope } : {}), table: { ...inherited.table,
       id: next.otherTable ? "separate-dictionary" : tableId,
       revision: 2,
       keynotes: [
@@ -98,4 +98,17 @@ it("distinguishes a selected sheet whose dictionary prints no keys", async () =>
     keysCompared: 0, disagreements: [],
     notChecked: [{ sheetId: sheets[1]!.id, blockId: blocks[1]!.id, reason: "no_rendered_keys" }],
   });
+});
+
+it("compares untagged dictionary entries only when both blocks print all rows", async () => {
+  const first = update(model, blocks[0]!, { keyScope: "all_defined" });
+  const both = update(first, blocks[1]!, { keyScope: "all_defined" });
+  expect(await report(both)).toMatchObject({ keysCompared: 2, disagreements: [{ key: "not-shown" }] });
+  const filtered = update(first, blocks[1]!, { keyScope: "visible_defined" });
+  expect(await report(filtered)).toMatchObject({ keysCompared: 1, disagreements: [] });
+});
+
+it("skips an empty filtered block without claiming it printed a missing-description marker", async () => {
+  const head = update(model, blocks[1]!, { omit: true, keyScope: "visible_defined" });
+  expect(await report(head)).toMatchObject({ keysCompared: 0, notChecked: [{ reason: "no_rendered_keys" }] });
 });
