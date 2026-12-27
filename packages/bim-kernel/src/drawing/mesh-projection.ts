@@ -139,16 +139,19 @@ function openEdgesMeet({ positions, indices, edges }: WorldMesh): boolean {
   return runs.size === 0;
 }
 
+/** A bar or rod is drawn with flats that turn less than this at each corner. */
+export const FLAT_TURN_DEG = 40;
+
 const roundedMeshes = new WeakMap<Uint32Array, readonly MeshEdge[]>();
 
 /**
- * The mesh with only its creases sharper than `turnDeg` drawn: a bar or rod made of flats reads as round, by its outline.
+ * The mesh with only its creases sharper than `FLAT_TURN_DEG` drawn: a bar or rod made of flats reads as round, by its outline.
  * Triangles that keep their own corners meet where those corners are. Worked out once per index buffer, as the edges are.
  */
-export function roundedMesh(mesh: WorldMesh, turnDeg: number): WorldMesh {
+export function roundedMesh(mesh: WorldMesh): WorldMesh {
   const hit = roundedMeshes.get(mesh.indices);
   if (hit) return { ...mesh, edges: hit };
-  const softCos = Math.cos((turnDeg * Math.PI) / 180);
+  const softCos = Math.cos((FLAT_TURN_DEG * Math.PI) / 180);
   const { positions, indices } = mesh;
   const place = (i: number) => `${positions[3 * i]},${positions[3 * i + 1]},${positions[3 * i + 2]}`;
   const soft = (t0: number, t1: number) => {

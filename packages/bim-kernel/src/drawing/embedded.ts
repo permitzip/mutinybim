@@ -1,7 +1,7 @@
 import type { DetailLevel } from "../documents";
 import type { Vec2 } from "../types";
 import { clipPolygonToConvex, pointInPolygon, signedPolygonArea } from "./polygon-clip";
-import { roundedMesh } from "./mesh-projection";
+import { FLAT_TURN_DEG, roundedMesh } from "./mesh-projection";
 import { lerp, projectSolid, type ProjEdge, type ProjectedSolid, type Projector, type ProjPoint } from "./projection";
 import { hull2, type ElementSolid, type Piece } from "./solids";
 
@@ -189,9 +189,6 @@ export class CutBodies {
   }
 }
 
-/** A bar or rod is drawn with flats that turn less than this at each corner. */
-const FLAT_TURN_DEG = 40;
-
 /** Whether a ring turns only a little at each corner: a round one drawn with flats. */
 function isRound(ring: Piece["r0"]): boolean {
   const away = (from: number) => {
@@ -213,7 +210,7 @@ export function outlineEdges(solid: ElementSolid, projector: Projector): readonl
   return projectSolid({
     ...solid,
     pieces: solid.pieces.map((piece) => (piece.smooth || !isRound(piece.r0) ? piece : { ...piece, smooth: true })),
-    ...(solid.mesh ? { mesh: roundedMesh(solid.mesh, FLAT_TURN_DEG) } : {}),
+    ...(solid.mesh ? { mesh: roundedMesh(solid.mesh) } : {}),
   }, projector).edges;
 }
 
