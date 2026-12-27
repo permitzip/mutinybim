@@ -283,7 +283,7 @@ function planUnit(doc: Doc, input: StagedUnitExportInput, equipment: HvacTopolog
     if (heatMode && loop.heatingCoilType) atMost(heatMode.label, heatFlow, outdoor.heat);
   }
   for (const t of equipment.terminals ?? []) {
-    if (number(doc[t.object]?.[t.name]?.maximum_air_flow_rate) === null) say(`the airflow to ${input.rooms.get(t.zoneName)?.label ?? t.zoneName} isn't stated, so a stage's airflow can't be shared between its rooms. Give its supply diffusers their airflow.`);
+    if (number(doc[t.object]?.[t.name]?.maximum_air_flow_rate) === null) say(`the airflow to ${input.rooms.get(t.zoneName)?.label ?? t.zoneName} isn't stated, so a stage's airflow can't be shared between its rooms. ${t.withoutDiffuser ? "The unit reaches no supply diffuser there. Connect one and give it its airflow. If the room is only exhausted, place its exhaust grille. If the unit doesn't serve the room, take it out of the unit's zone." : "Give its supply diffusers their airflow."}`);
     else if (t.airflow.source === "assumed") limits.push(`${input.rooms.get(t.zoneName)?.label ?? t.zoneName} gets ${t.airflow.detail}.`);
   }
   const unitary = doc["AirLoopHVAC:UnitarySystem"]?.[loop.unitarySystemName];
