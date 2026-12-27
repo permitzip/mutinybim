@@ -160,7 +160,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Route constraints | 3 |
 | Schematic role glyphs | 33 |
 | Service inline codes | 8 |
-| Services | 16 |
+| Services | 18 |
 | Sheet chart kinds | 2 |
 | Space-use rate values | 26 |
 | Space-use rates | 2 |
@@ -237,7 +237,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Catalog record types | 1 |
 | Commands | 6 |
 | Derived-zone rules | 1 |
-| Element classes | 39 |
+| Element classes | 45 |
 | Element kinds | 3 |
 | Field providers | 4 |
 | Field resolvers | 4 |
