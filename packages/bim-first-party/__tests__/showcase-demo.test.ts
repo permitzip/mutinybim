@@ -14,6 +14,7 @@
  */
 import { MEMBER_COPY_IDS, MEMBER_MOVE_IDS } from "../src/seed/showcase-member-move-copy";
 import { LINKED_ADVICE_SHOWCASE_SHEET, LINKED_ADVICE_SHOWCASE_TABLE, showcaseLinkedAdviceRows } from "../src/seed/showcase-linked-properties-advice";
+import { IFC_CHOSEN_SHOWCASE_PLAN, IFC_CHOSEN_SHOWCASE_SHEET, IFC_CHOSEN_SHOWCASE_TABLE, showcaseIfcChosenRows } from "../src/seed/showcase-ifc-chosen";
 import { BEAM_END_STRETCH_IDS } from "../src/seed/showcase-beam-end-stretch";
 import { ANCHORAGE_PLATE_IDS, ANCHORAGE_SUPPORT_IDS } from "../src/seed/showcase-anchorage";
 import { COLUMN_RESECTION_IDS } from "../src/seed/showcase-column-resection";
@@ -202,6 +203,22 @@ describe("createShowcaseDemoModel", () => {
     expect(svg).toContain("studio 300 mm left");
     expect(svg).toContain("retained room 300 mm right");
     expect(svg).toContain("lock changed");
+  });
+
+  it("puts G-926 in the sheet list once, with the two IFC samples' table on it", () => {
+    expect(model.elements[IFC_CHOSEN_SHOWCASE_SHEET]).toMatchObject({ kind: "sheet", number: "G-926", title: "IFC OF CHOSEN PIECES" });
+    expect(Object.values(model.elements).filter((e) => e.kind === "sheet" && Reflect.get(e, "number") === "G-926")).toHaveLength(1);
+    const placed = Object.values(model.elements).filter((e) => e.kind === "viewport" && Reflect.get(e, "sheetId") === IFC_CHOSEN_SHOWCASE_SHEET).map((e) => Reflect.get(e, "viewId"));
+    expect(placed.sort()).toEqual([IFC_CHOSEN_SHOWCASE_TABLE, IFC_CHOSEN_SHOWCASE_PLAN].sort());
+    const svg = sceneToSvg(buildSheetSceneFor(model, IFC_CHOSEN_SHOWCASE_SHEET, { projectName: "Showcase" })).replace(/\u00a0/g, " ");
+    expect(svg).toContain("CHOSEN IDS");
+    const { findings } = sheetProof(model, IFC_CHOSEN_SHOWCASE_SHEET, { projectName: "Showcase" });
+    expect(findings.filter((f) => f.kind === "collision" || f.kind === "tight")).toEqual([]);
+    expect(svg).toContain("campus-ifc");
+    // Every id the table names is a slab or run segment of this Showcase.
+    for (const row of showcaseIfcChosenRows()) {
+      for (const id of (row.chosen ?? "").split(", ")) expect(["slab", "run_segment"]).toContain(model.elements[id]?.kind);
+    }
   });
 
   it("puts G-923 in the sheet list once, with its table on it", () => {
@@ -1426,6 +1443,7 @@ describe("createShowcaseDemoModel", () => {
       "G-452",
       "G-453",
       "G-454",
+      "G-455",
       "G-456",
       "G-457",
       "G-458",
@@ -1465,6 +1483,7 @@ describe("createShowcaseDemoModel", () => {
       "G-923",
       "G-924",
       "G-925",
+      "G-926",
       "G-928",
       "G-931",
       "G-940",
@@ -1542,6 +1561,7 @@ describe("createShowcaseDemoModel", () => {
       "P-112",
       "P-113",
       "P-114",
+      "P-116",
       "P-501",
       "Q-001",
       "Q-005",
@@ -1800,6 +1820,10 @@ describe("createShowcaseDemoModel", () => {
         expect(labels).toContain("Fog: see 9 m");
         // W only moves the camera. The flashlight needs the first-person Walk control.
         expect(labels).toContain("choose Walk");
+      } else if (sh.number === "G-455") {
+        // The door and its lock, with what each lever does worked from the part's own formulas. showcase-door-hardware.test.ts checks how it moves.
+        const svg = sceneToSvg(scene);
+        for (const mark of ["DOOR-1", "LOCK-1", "Stays shut", "Opens, 90°", "Surface closer"]) expect(svg).toContain(mark);
       } else if (sh.number === "G-451") {
         // Three bays, each drawn before its move and where it stops. bim-script's showcase-moves test checks the distances.
         const svg = sceneToSvg(scene);
@@ -2158,6 +2182,10 @@ describe("createShowcaseDemoModel", () => {
         expect(labels.filter((label) => label === `20'-0"`)).toHaveLength(2);
         expect(labels).toEqual(expect.arrayContaining(["MV-C1", "MV-C2", "MV-C3", "MV-C4", "GRAND TOTAL", `40'-0"`]));
         expect(scene.textBlocks?.some((block) => block.itemId === "note-s532-basis")).toBe(true);
+      } else if (sh.number === "P-116") {
+        // Three short mains and their note: a sparse sheet on purpose.
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-p116-open-ends")).toBe(true);
+        expect(scene.primitives.length).toBeGreaterThan(50);
       } else if (sh.number === "A-1108") {
         // Two walls and their labels: a sparse plan. The note quotes the wall type thickness finding.
         const printed = sceneToSvg(scene).replace(/<[^>]*>/g, " ").replace(/[\s\u00a0]+/g, " ").replace(/&quot;/g, "\"");
