@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   asElementId,
   draftElements,
+  elementsOfKind,
   finish,
   guard,
   lengthText,
@@ -66,6 +67,8 @@ const IN_MM = 25.4;
 const DEFAULT_PIPE_Z_MM = 300;
 const PIPE_NAME_KEY = "civil.pipe_name";
 const STRUCTURE_DIAMETER_KEY = "civil.structure_diameter_mm";
+const STRUCTURE_WIDTH_KEY = "civil.structure_width_mm";
+const STRUCTURE_LENGTH_KEY = "civil.structure_length_mm";
 const STRUCTURE_SUMP_KEY = "civil.sump_elevation_mm";
 const STRUCTURE_DESC_KEY = "civil.structure_desc";
 const HAZEN_WILLIAMS_KEY = "civil.hazen_williams_c";
@@ -1972,7 +1975,11 @@ export function exportLandXmlPipeNetworks(
         const rimMm = finiteVal(p.values, CIVIL_PARAM.rimElevation);
         const invMm = finiteVal(p.values, CIVIL_PARAM.invertElevation);
         const sumpMm = finiteVal(p.values, STRUCTURE_SUMP_KEY) ?? invMm;
-        const diaMm = finiteVal(p.values, STRUCTURE_DIAMETER_KEY) ?? 1219.2;
+        const widthMm = finiteVal(p.values, STRUCTURE_WIDTH_KEY);
+        const lengthMm = finiteVal(p.values, STRUCTURE_LENGTH_KEY);
+        const shape: LandXmlStructShape = widthMm !== undefined && lengthMm !== undefined
+          ? { kind: "rectangular", widthMm, lengthMm }
+          : { kind: "circular", diameterMm: finiteVal(p.values, STRUCTURE_DIAMETER_KEY) ?? 1219.2 };
         const invs = invertsByPart.get(p.id) ?? [];
 
         const attrs: string[] = [`name="${escapeXml(stName)}"`, `desc="${escapeXml(desc)}"`];
@@ -1985,7 +1992,9 @@ export function exportLandXmlPipeNetworks(
             `          <Invert elev="${fmtNum(inv.elevMm / linearFactorMm)}" flowDir="${inv.flowDir === "unknown" ? "in" : inv.flowDir}" refPipe="${escapeXml(inv.refPipe)}"/>`,
           );
         }
-        lines.push(`          <CircStruct diameter="${fmtNum(diaMm / diameterFactorMm)}"/>`);
+        lines.push(shape.kind === "rectangular"
+          ? `          <RectStruct width="${fmtNum(shape.widthMm / diameterFactorMm)}" length="${fmtNum(shape.lengthMm / diameterFactorMm)}"/>`
+          : `          <CircStruct diameter="${fmtNum(shape.diameterMm / diameterFactorMm)}"/>`);
         lines.push(`        </Struct>`);
 
         exportedStructs.push({
@@ -1997,7 +2006,7 @@ export function exportLandXmlPipeNetworks(
           ...(rimMm !== undefined ? { elevRimMm: rimMm } : {}),
           ...(sumpMm !== undefined ? { elevSumpMm: sumpMm } : {}),
           ...(invMm !== undefined ? { invertMm: invMm } : {}),
-          shape: { kind: "circular", diameterMm: diaMm },
+          shape,
           inverts: invs,
         });
       }
@@ -2168,19 +2177,19 @@ function buildStructurePartType(
             {
               kind: "box" as const,
               center: [0, 0, height / 2] as [number, number, number],
-              size: [Math.max(200, shape.widthMm), Math.max(200, shape.lengthMm), height] as [number, number, number],
+              size: [shape.widthMm, shape.lengthMm, height] as [number, number, number],
             },
           ],
           symbol: [
             {
               kind: "rect" as const,
               center: [0, 0] as [number, number],
-              size: [Math.max(200, shape.widthMm), Math.max(200, shape.lengthMm)] as [number, number],
+              size: [shape.widthMm, shape.lengthMm] as [number, number],
             },
           ],
         }
       : (() => {
-          const radius = Math.max(150, (shape?.kind === "circular" ? shape.diameterMm : 1219.2) / 2);
+          const radius = (shape?.kind === "circular" ? shape.diameterMm : 1219.2) / 2;
           return {
             geometry: [
               {
@@ -2339,13 +2348,13 @@ export function writePipeNetworks(
       touched.push(levelId);
     }
   } else {
-    const existingLevels = Object.values(working).filter((e): e is Level => e.kind === "level");
+    const existingLevels = elementsOfKind(model.elements, "level");
     const chosen = existingLevels.find((l) => l.name.toLowerCase() === "site") ?? existingLevels[0];
     if (chosen) {
       levelId = chosen.id;
       levelName = chosen.name;
     } else {
-      levelId = asElementId("lvl-site");
+      levelId = uniqueId(working, "lvl-site");
       levelName = "Site";
       const lvl: Level = {
         id: levelId,
@@ -2363,7 +2372,7 @@ export function writePipeNetworks(
   const partition = { level: levelName, zone: "Z1", discipline: "civil" } as const;
   const summaryNotes: string[] = [];
 
-  const host = working[levelId];
+  const host = reader.find(levelId) ?? working[levelId];
   const datum = host?.kind === "level" ? host.elevationMm : 0;
   for (const net of networks) {
     const systemId = uniqueId(working, `${prefix}sys-${slug(net.name)}`);
@@ -2452,6 +2461,10 @@ export function writePipeNetworks(
       if (st.elevRimMm !== undefined) values[CIVIL_PARAM.rimElevation] = round3(st.elevRimMm);
       if (st.invertMm !== undefined) values[CIVIL_PARAM.invertElevation] = round3(st.invertMm);
       if (st.shape?.kind === "circular") values[STRUCTURE_DIAMETER_KEY] = round3(st.shape.diameterMm);
+      if (st.shape?.kind === "rectangular") {
+        values[STRUCTURE_WIDTH_KEY] = round3(st.shape.widthMm);
+        values[STRUCTURE_LENGTH_KEY] = round3(st.shape.lengthMm);
+      }
       if (st.structureKind) values["civil.structure_kind"] = st.structureKind;
       if (st.elevSumpMm !== undefined) values[STRUCTURE_SUMP_KEY] = st.elevSumpMm;
       if (st.orificeDiameterMm !== undefined) values["civil.orifice_diameter_mm"] = st.orificeDiameterMm;

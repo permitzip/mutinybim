@@ -522,6 +522,14 @@ describe("IMPORT_LANDXML_PIPE_NETWORKS_COMMAND & round-trip export", () => {
     const chamber = model.elements["st-station-0-store"] as PartInstance;
     expect(chamber.values["civil.storage_m3"]).toBe(15);
     expect(chamber.offsetMm).toBe(700);
+    // A rectangular chamber must not turn into a default round manhole on exchange.
+    const xml = exportLandXmlPipeNetworks(model.elements, { linearUnit: "meter" }).xml;
+    const { model: restored } = commit(empty(), { type: IMPORT_LANDXML_PIPE_NETWORKS, landXml: xml });
+    const back = restored.elements[chamber.id];
+    if (back?.kind !== "part") throw new Error("Missing storage chamber");
+    expect(restored.elements[back.typeId]).toMatchObject({
+      definition: { geometry: [{ kind: "box", size: [2000, 5000, 1500] }] },
+    });
     const basin = model.elements["st-station-0-cb1"] as PartInstance;
     expect(basin.offsetMm).toBe(500);
     expect(basin.values["civil.orifice_diameter_mm"]).toBe(150);
@@ -529,6 +537,19 @@ describe("IMPORT_LANDXML_PIPE_NETWORKS_COMMAND & round-trip export", () => {
     expect(type?.kind === "part_type" && type.definition.geometry.some(p => p.kind === "extrusion")).toBe(true);
     const tee = model.elements["st-station-0-mh0"] as PartInstance;
     expect(Object.keys(tee.links ?? {})).toHaveLength(3);
+  });
+
+  it("keeps small explicit structure dimensions in the symbol and physical body", () => {
+    const { model } = commit(empty(), {
+      ...storm,
+      structures: storm.structures.map(s => ({ ...s, width: 250, orificeDiameter: undefined })),
+      pipes: storm.pipes.map(p => ({ ...p, diameter: 100 })),
+    });
+    const basin = model.elements["st-station-0-cb1"];
+    if (basin?.kind !== "part") throw new Error("Missing basin");
+    expect(model.elements[basin.typeId]).toMatchObject({
+      definition: { geometry: [{ kind: "cylinder", radius: 125 }], symbol: [{ kind: "circle", radius: 125 }] },
+    });
   });
 
   it("rejects uphill flow, unknown structures, high sumps and overlarge orifices", () => {
