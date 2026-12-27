@@ -201,6 +201,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 | [`set_element_values`](#set_element_values) | kernel |
 | [`set_fitting_coefficient`](#set_fitting_coefficient) | kernel |
 | [`set_group_typical`](#set_group_typical) | kernel |
+| [`set_install_status`](#set_install_status) | kernel |
 | [`set_level_linked_storey`](#set_level_linked_storey) | kernel |
 | [`set_load_allocation_policy`](#set_load_allocation_policy) | kernel |
 | [`set_model_addon`](#set_model_addon) | kernel |
@@ -1813,6 +1814,14 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - copies?: { mark: string; offset: { x: number; y: number }; rotationDeg?: number; mirror?: { axis: "x"|"y" } }[]
 - array?: { count: number; columns: number; spacingMm: { x: number; y: number } }
 - phaseRotation?: "rotate"|"same"
+
+## set_install_status
+
+- elementIds: string[]
+- status: "not_started"|"installed"|"inspected"
+- on?: string
+- by?: string
+- replace?: boolean
 
 ## set_level_linked_storey
 

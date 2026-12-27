@@ -241,15 +241,15 @@ test("exit immediately after rebased reopens one history, registry and pin", asy
   await store.create(id, "blank");
   const host = await store.host(id);
   const main = page(host.main.hub, id);
-  await settle();
+  await main.drain();
   const branch = await host.registry.create({ baseModelId: id, name: "Option", baseRevision: 0, createdBy: sam.id });
   const served = await host.open(branch.modelId);
   if (!served) throw new Error("Missing branch");
   const copy = page(served.hub, branch.modelId);
-  await settle();
+  await copy.drain();
   main.client.submit(level("main-only", 3000));
   copy.client.submit(level("copy-only", 6000));
-  for (let i = 0; i < 200 && (!main.outcomes.length || !copy.outcomes.length); i++) await settle();
+  await Promise.all([main.drain(), copy.drain()]);
   expect(main.outcomes[0]?.status).toBe("committed");
   expect(copy.outcomes[0]?.status).toBe("committed");
   // Stop accepting writes immediately after the next rename. No graceful shutdown or second save.
