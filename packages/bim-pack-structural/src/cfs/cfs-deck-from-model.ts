@@ -3,7 +3,7 @@ import { derivedId, levelOf, planHostHoles, slabTop, surfaceFaceRow, type BimEle
 import { codeRecordIds, type CodeRecordRead } from "../code-record";
 import { otherHostMaterial } from "../host-material";
 import { inputDigest } from "../json-parts";
-import { floorFrameAt, floorHoleBox, floorNotFramed, floorSupportOf, fromFloorFrame, toFloorFrame, type FloorFrame } from "../wood-floor/floor-framing-from-model";
+import { floorFrameAt, floorFramingOpenings, floorHoleBox, floorNotFramed, floorSupportOf, fromFloorFrame, toFloorFrame, type FloorFrame } from "../wood-floor/floor-framing-from-model";
 import { frameFloor, insidePolygon, type FloorGirderInput, type FloorMember, type FloorOpeningInput, type FloorStock, type FloorSupportInput } from "../wood-floor/floor-framing-members";
 import { isComplete, type FramingFinding } from "../wood-framing/wall-framing-members";
 import { readRoofHost, ROOF_BEARING_TOLERANCE_MM, roofSupportOf, type RoofHost } from "../wood-roof/roof-framing-from-model";
@@ -297,11 +297,12 @@ function layFloor(elements: Elements, setId: string, slab: Extract<BimElement, {
   const l = s.floor;
   const findings: FramingFinding[] = [];
   const level = levelOf(elements, slab)?.elevationMm ?? 0;
-  const holes = slab.placement?.kind === "area" ? (slab.placement.holes ?? []) : [];
-  const reads = [...(l?.supports ?? [])];
+  const { holes, hosted, problem } = floorFramingOpenings(elements, slab);
+  const reads = [...hosted, ...(l?.supports ?? [])];
   const joistTop = level + slabTop(slab).topMm - slab.thickness;
   const nothing = (): Laid => ({ members: [], findings, openings: [], signature: inputDigest([slab.outline, holes, joistTop, l, findings.map((f) => f.message)]), reads, area: null });
   if (!l) return nothing();
+  if (problem) { findings.push(error("openings-overlap", problem)); return nothing(); }
   const cant = floorNotFramed(slab, "steel");
   if (cant) { findings.push(error("unsupported-floor", cant)); return nothing(); }
   const { read, asDeep } = sections(s, findings);
@@ -571,4 +572,3 @@ function roofStraps(setId: string, b: { readonly widthIn: number; readonly mils:
   }
   return out;
 }
-

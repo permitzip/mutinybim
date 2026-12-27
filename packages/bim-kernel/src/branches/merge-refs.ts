@@ -45,8 +45,10 @@ function textField(el: BimElement | null, key: "mark" | "name" | "label"): strin
   return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
 }
 
-/** What people call an element in a conflict: its mark, name or label, else its kind and id. */
+/** What people call an element in a conflict: its mark, name or label, a type's or catalog record's own name, else its kind and id. */
 export function mergeElementName(el: BimElement | null, id: ElementId): string {
+  if (el?.kind === "part_type") return `${el.definition.familyName} ${el.definition.typeName}`.trim() || id;
+  if (el?.kind === "service_catalog" && "name" in el.entry && typeof el.entry.name === "string" && el.entry.name.trim()) return el.entry.name.trim();
   const named = textField(el, "mark") ?? textField(el, "name") ?? textField(el, "label");
   if (named) return named;
   return el ? `${el.kind.replace(/_/g, " ")} ${id}` : id;
@@ -151,11 +153,16 @@ export function danglingReferenceConflicts(input: ReferenceCheckInput): Referenc
     if (!live(kept)) continue;
     for (const ref of requiredMergeIds(kept)) if (removing.has(ref)) use(ref, id);
   }
+  // The receiving side's own copy can already name a catalog record it lost, and the edit gate lets that stand.
+  const alreadyNames = (id: ElementId, ref: ElementId) => {
+    const own = input.base(ref)?.kind === "service_catalog" ? input.ours(id) : null;
+    return live(own) && requiredMergeIds(own).includes(ref);
+  };
   for (const [id, record] of written) {
     if (!live(record)) continue;
     for (const ref of requiredMergeIds(record)) {
       if (removing.has(ref)) use(ref, id);
-      else if (goneOnOurs.has(ref) && !live(written.get(ref) ?? null)) {
+      else if (goneOnOurs.has(ref) && !live(written.get(ref) ?? null) && !alreadyNames(id, ref)) {
         const list = strandedWrites.get(id) ?? [];
         list.push(ref);
         strandedWrites.set(id, list);
@@ -186,15 +193,32 @@ export function danglingReferenceConflicts(input: ReferenceCheckInput): Referenc
     });
     blocked.add(removed);
   }
+  const droppedUsers = new Map<ElementId, ElementId[]>();
+  for (const [id, record] of strandedWrites.size > 0 ? written : []) {
+    if (!live(record)) continue;
+    for (const ref of requiredMergeIds(record)) {
+      if (!strandedWrites.has(ref) || live(input.ours(ref))) continue;
+      const list = droppedUsers.get(ref);
+      if (list) list.push(id);
+      else droppedUsers.set(ref, [id]);
+    }
+  }
   for (const [id, refs] of strandedWrites) {
     if (skip.has(id) || blocked.has(id)) continue;
     const record = written.get(id) ?? null;
     const name = mergeElementName(record, id);
-    const gone = refs.map((r) => mergeElementName(input.base(r), r));
+    const gone = refs.map((r) => mergeElementName(input.base(r), r)).join(", ");
+    const users = droppedUsers.get(id);
+    const drop = `rop ${name} (resolve ${id} with "ours")`;
+    const custom = `ive it a value that uses what is still there ("custom")`;
+    // Dropping a record alone strands what the merge brings on it, so its users go first.
+    const ways = users
+      ? `G${custom}, put ${gone} back, or remove what uses it on ${input.sides ? input.sides.incoming : "the branch"} (${listed(users)}) and then d${drop}`
+      : `D${drop}, g${custom}, or put ${gone} back`;
     conflicts.push({
       elementId: id,
       kind: "deleted_on_main",
-      words: `${name} uses ${gone.join(", ")}, which ${receiving} removed ${since}. Drop ${name} (resolve ${id} with "ours"), give it a value that uses what is still there ("custom"), or put ${gone.join(", ")} back, ${again}.`,
+      words: `${name} uses ${gone}, which ${receiving} removed ${since}. ${ways}, ${again}.`,
       dependentIds: refs,
     });
     blocked.add(id);

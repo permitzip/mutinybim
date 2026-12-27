@@ -11,7 +11,7 @@ import { fineLengthText, type UnitSystem } from "@permitzip/bim-kernel";
  * on notches and holes are prescriptive: passing them says nothing about the
  * member's strength, and a designed member can need more.
  */
-export type CutMemberKind = "stud" | "top_plate" | "bottom_plate" | "joist" | "engineered" | "other";
+export type CutMemberKind = "stud" | "top_plate" | "bottom_plate" | "joist" | "engineered" | "steel" | "other";
 /** `bore`: wood left on both sides. `notch`: open at one edge. `severed`: nothing left. */
 export interface MemberCut {
   readonly shape: "bore" | "notch" | "severed";
@@ -23,6 +23,8 @@ export interface MemberCut {
   readonly alongTo: number;
   /** False for a duct or an oval: the code gives a diameter for holes only. */
   readonly round: boolean;
+  /** True face of a straight round penetration. A skew crossing leaves an ellipse. */
+  readonly bore?: { readonly diameterIn: number; readonly faceSpanIn: number };
   /** For a joist: which edge a notch is open at. */
   readonly edge?: "bottom" | "top";
 }
@@ -115,15 +117,32 @@ function joist(m: CutMember, c: MemberCut, say: SayLength): CutVerdict {
   return { status: "ok", clause, why: `hole ${say(size)} (${say(m.depthIn / 3)} allowed), ${say(edge)} from the edge`, ...fits };
 }
 
+/** The clause a cut right through or along a member breaks. Cold-formed steel isn't under the wood framing clauses. */
+export const cutClause = (kind: CutMemberKind): string => kind === "stud" ? "R602.6" : kind === "engineered" ? "R502.8.2" : kind === "steel" ? "" : "R502.8.1";
+
 export function judgeCut(m: CutMember, c: MemberCut, say: SayLength = SAY_INCHES): CutVerdict {
-  if (c.shape === "severed" && m.kind !== "top_plate" && m.kind !== "bottom_plate") return { status: "over", clause: m.kind === "stud" ? "R602.6" : m.kind === "engineered" ? "R502.8.2" : "R502.8.1", why: "it cuts the member right through" };
+  if (c.shape === "severed" && m.kind !== "top_plate" && m.kind !== "bottom_plate") return { status: "over", clause: cutClause(m.kind), why: "it cuts the member right through" };
   switch (m.kind) {
     case "stud": return stud(m, c, say);
     case "top_plate": case "bottom_plate": return plate(m, c);
     case "joist": return joist(m, c, say);
     case "engineered": return { status: "insufficient", clause: "R502.8.2", why: "engineered wood isn't cut, notched or bored except as its manufacturer allows, or as its design considers" };
+    case "steel": return { status: "insufficient", clause: "", why: "it is cold-formed steel: the limits for wood don't apply, so the hole is checked with the steel design" };
     default: return { status: "not_covered", clause: "", why: "the code gives this member no limit" };
   }
+}
+
+/** Clear wood between two normal round bores, including vertical staggering.
+ * Other shapes keep their conservative projected envelopes. */
+export function cutClearanceIn(a: MemberCut, b: MemberCut): number {
+  if (a.bore && b.bore && a.bore.diameterIn === a.bore.faceSpanIn && b.bore.diameterIn === b.bore.faceSpanIn) {
+    const along = (a.alongFrom + a.alongTo - b.alongFrom - b.alongTo) / 2;
+    const across = (a.from + a.to - b.from - b.to) / 2;
+    return Math.max(0, Math.hypot(along, across) - (a.bore.diameterIn + b.bore.diameterIn) / 2);
+  }
+  const along = Math.max(a.alongFrom, b.alongFrom) - Math.min(a.alongTo, b.alongTo);
+  const across = Math.max(a.from, b.from) - Math.min(a.to, b.to);
+  return Math.hypot(Math.max(0, along), Math.max(0, across));
 }
 
 /** Two cuts in one member: a stud's hole isn't at a notch's section (R602.6); a joist's hole is 2 in from any other hole or notch (R502.8.1). */
@@ -131,7 +150,6 @@ export function cutsTooClose(kind: CutMemberKind, a: MemberCut, b: MemberCut, sa
   const gap = Math.max(a.alongFrom, b.alongFrom) - Math.min(a.alongTo, b.alongTo);
   if (kind === "stud") return a.shape !== b.shape && gap < -EPS ? "a hole at the same section as a notch (R602.6)" : null;
   if (kind !== "joist" || (a.shape === "notch" && b.shape === "notch")) return null;
-  const across = Math.max(a.from, b.from) - Math.min(a.to, b.to);
-  const apart = Math.hypot(Math.max(0, gap), Math.max(0, across));
+  const apart = cutClearanceIn(a, b);
   return apart < JOIST_EDGE_IN - EPS ? `a hole ${say(apart)} from another hole or notch: ${say(JOIST_EDGE_IN)} is the least (R502.8.1)` : null;
 }

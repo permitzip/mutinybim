@@ -12,6 +12,7 @@ import {
   SITE_ID,
   VISUAL_ASSET_POINT,
   asElementId,
+  asRevision,
   draftElements,
   type BimElement,
   type ElementKindItem,
@@ -20,6 +21,7 @@ import {
   type SiteElement,
   type SiteFrame,
   type SiteVisualContext,
+  type Space,
   type SurfaceEvaluator,
   type VisualAssetDef,
 } from "@permitzip/bim-kernel";
@@ -660,6 +662,53 @@ describe("SiteContextRenderer", () => {
     renderer.dispose();
   });
 
+  it.each([false, true])("culls distant scatter without losing offsets or reordering glass (transparent=%s)", async (transparent) => {
+    const instances = Array.from({ length: 80 }, (_, i) => ({
+      x: i % 2 ? 100_000 : 0, y: 10_000 + i * 10, z: 500, scale: 2,
+    }));
+    const model = makeModelWithSiteContext({
+      scatterGroups: [{ id: "grove", assetId: TEST_MARKER_ASSET_ID, instances }],
+    });
+    const prototype = new THREE.Group();
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial({ transparent }));
+    mesh.position.y = 1;
+    prototype.add(mesh);
+    const renderer = new SiteContextRenderer({ scatterPrototypeLoader: async () => prototype });
+    withPackSet(makeTestPackSet(), () => renderer.sync(model));
+    await Promise.resolve();
+
+    const trees = renderer.scatterGroup.children[0]!.children.filter((o): o is THREE.InstancedMesh => o instanceof THREE.InstancedMesh);
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 200);
+    camera.position.y = 2.5;
+    camera.updateMatrixWorld();
+    expect(trees).toHaveLength(1);
+    const tree = trees[0]!;
+    const matrices = tree.instanceMatrix.array;
+    const positions = () => Array.from({ length: tree.count }, (_, i) => {
+      const matrix = new THREE.Matrix4();
+      tree.getMatrixAt(i, matrix);
+      return new THREE.Vector3().setFromMatrixPosition(matrix).multiplyScalar(1000).round().toArray();
+    });
+    const expected = instances.map(({ x, y }) => [x, 2500, -y]);
+    expect(positions()).toEqual(expected);
+    renderer.drawInView(camera, () => {
+      expect(positions()).toEqual(expected.filter(([x]) => x === 0));
+    });
+    expect(tree.instanceMatrix.array).toBe(matrices);
+    expect(positions()).toEqual(expected);
+    camera.position.x = 100;
+    expect(() => renderer.drawInView(camera, () => {
+      expect(positions()).toEqual(expected.filter(([x]) => x === 100_000));
+      throw new Error("interrupted pass");
+    })).toThrow("interrupted pass");
+    expect(positions()).toEqual(expected);
+    expect(tree.castShadow && tree.receiveShadow).toBe(true);
+    const disposed = jest.fn();
+    tree.geometry.addEventListener("dispose", disposed);
+    renderer.dispose();
+    expect(disposed).toHaveBeenCalledTimes(1);
+  });
+
   it("rejects unsafe imagery URIs and upgrades scatter asynchronously via prototype loader", async () => {
     const packSet = makeTestPackSet();
     let renderRequests = 0;
@@ -968,6 +1017,30 @@ describe("enclosed-interior lighting & ladder cable tray geometry", () => {
 
     const adjustedOutside = applyInteriorEnclosureLighting(nightCfg, outside);
     expect(adjustedOutside).toEqual(nightCfg);
+  });
+
+  it("reads every side of an L-shaped room, including the one back to its first corner", () => {
+    const room = asElementId("room");
+    const outline = [{ x: 0, y: 0 }, { x: 10_000, y: 0 }, { x: 10_000, y: 4_000 }, { x: 4_000, y: 4_000 }, { x: 4_000, y: 8_000 }, { x: 0, y: 8_000 }];
+    const windowId = asElementId("w");
+    const base = { version: 1, partition: GLOBAL_PARTITION, authoredRev: {} };
+    const space: Space = { ...base, id: room, kind: "space", name: "Room", number: "1", bounds: { kind: "outline", outline }, origin: { kind: "drawn" }, ceilingHeightMm: 3_000 };
+    // An add-on's own kind, which the kernel's list of elements cannot name.
+    const addOnWindow = (position: { x: number; y: number }) => ({ ...base, id: windowId, kind: "window", position }) as unknown as BimElement;
+    const withWindow = (position?: { x: number; y: number }): ModelState => ({
+      modelId: "l-shape", revision: asRevision(1), settings: DEFAULT_SETTINGS, connections: [],
+      elements: { [room]: space, ...(position ? { [windowId]: addOnWindow(position) } : {}) },
+    });
+    const at = (x: number, y: number, model = withWindow()) => detectCameraInteriorEnclosure(model, kernelToScene(x, y, 1_700));
+    expect(at(2_000, 7_000)).toMatchObject({ enclosed: true, windowless: true });
+    expect(at(9_000, 2_000).enclosed).toBe(true);
+    // The notch is outside, though it is within the room's extents.
+    expect(at(9_000, 7_000).enclosed).toBe(false);
+    // One window on each side in turn. The last side runs from (0, 8000) back to (0, 0).
+    for (const position of [{ x: 5_000, y: 0 }, { x: 10_000, y: 2_000 }, { x: 7_000, y: 4_000 }, { x: 4_000, y: 6_000 }, { x: 2_000, y: 8_000 }, { x: 0, y: 4_000 }]) {
+      expect(at(2_000, 2_000, withWindow(position)).windowless).toBe(false);
+    }
+    expect(at(2_000, 2_000, withWindow({ x: 2_000, y: 2_000 })).windowless).toBe(true);
   });
 
   it("emits side rails + 300mm cross rungs for open ladder cable tray and flanged housing for busway", () => {

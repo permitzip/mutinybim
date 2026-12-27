@@ -5,12 +5,13 @@
  * load transfer and the lateral system. Demands come from their reactions; an
  * edit to the framing, loads, records or library shows on the next read.
  */
+import { anchorageOf } from "../src/connectors/anchorage-side";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { DEFAULT_SETTINGS, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, executeCommand, GEOMETRY_SOLID_PROGRAM_2_FEATURE, KINDS_ADDON_OWNED_FEATURE, PARTS_PACK_VALUES_FEATURE, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { defineScript, runScript, sliceModel, structural, type ConnectorSetSpec, type ScriptContext } from "@permitzip/bim-script";
 import gravityHouse from "../../bim-script/examples/residential-gravity-transfer";
 import lateralHouse from "../../bim-script/examples/residential-lateral-system";
-import { CONNECTOR_BODY, CONNECTOR_PLAN_GRAPHICS, CONNECTOR_PLAY_VALUES, CONNECTOR_SHEET_ID, connectorPoints, connectorSetOf, connectorSets, connectorSheetSpec, forceSum, gravityTransferOf, gravityTransferSets, lateralSystemOf, isLateralSystem, type ConnectorProduct } from "../src";
+import { anchorRead, CONNECTOR_BODY, CONNECTOR_PLAN_GRAPHICS, CONNECTOR_PLAY_VALUES, CONNECTOR_SHEET_ID, connectorPoints, connectorSetOf, connectorSets, connectorSheetSpec, forceSum, gravityTransferOf, gravityTransferSets, lateralSystemOf, isLateralSystem, type ConnectorProduct } from "../src";
 
 installFirstPartyAddOns();
 const FEATURES = [ELEMENTS_CREATE_FEATURE, ELEMENTS_CORE_FEATURE, GEOMETRY_SOLID_PROGRAM_2_FEATURE, PARTS_PACK_VALUES_FEATURE, KINDS_ADDON_OWNED_FEATURE, "kinds:addon_shapes", "parts:unit_codes", "parts:long_text_values", "graph:determinations"];
@@ -249,6 +250,15 @@ describe("hold-downs", () => {
     expect(c.status).toBe("incomplete");
     m = await put(HD, { anchorage: { basis: "asd", up: 9000, source: "test anchorage calculation" } });
     expect(read(m).connections[0]!.status).toBe("ok");
+    // A braced panel's hold-down may lean on that anchorage: only at its own ends, and only while the connection holds.
+    const lean = (from: ModelState, ...ends: { x: number; y: number }[]) => anchorRead(from.elements, { connectors: setEl(from).id, connection: "HD1" }, ends, []);
+    const here = c.points[0]!.at;
+    expect(lean(m, here)).toMatchObject({ lb: 9000, from: "model", text: expect.stringMatching(/test anchorage calculation/) });
+    expect(lean(m, here, { x: here.x + 5000, y: here.y })).toMatchObject({ lb: null, text: expect.stringMatching(/isn't at each hold-down/) });
+    expect(lean(await put(HD), here)).toMatchObject({ lb: null, text: expect.stringMatching(/is incomplete/) });
+    expect(lean(await put(HD, { anchorage: { basis: "asd", up: 1, source: "test anchorage calculation" } }), here).lb).toBeNull();
+    expect(lean(await put({ ...HD, capacities: [{ direction: "up", lb: 1, duration: 1.6 }] }, { anchorage: { basis: "asd", up: 9000, source: "test anchorage calculation" } }), here)).toMatchObject({ lb: null, text: expect.stringMatching(/is overloaded/) });
+    expect(lean(await put(HD, { chosenFor: "old", anchorage: { basis: "asd", up: 9000, source: "test anchorage calculation" } }), here)).toMatchObject({ lb: null, text: expect.stringMatching(/chosen for other loads/) });
     m = await put({ ...HD, basis: "lrfd", capacities: [{ direction: "up", lb: 9000, timeEffect: 1 }] });
     expect(codes(m)).toContain("basis-mismatch");
     // The same house at strength level: wind and seismic combinations have a time effect factor of 1.0 (NDS Table N3).
@@ -286,9 +296,20 @@ describe("the anchors under a connection or a sill", () => {
   it("won't turn an ASD uplift into a strength one, and takes stated loads instead", async () => {
     m = await basis("asd");
     expect(a1(await anchor(m, {}))).toMatchObject({ status: "incomplete", result: null, open: [expect.stringMatching(/ASD.*None is converted/)] });
-    expect(a1(await anchor(m, { demands: [{ name: "0.9D + W", kind: "wind", tension_lb: 9000, source: "test" }] }))).toMatchObject({ status: "passes", state: "current" });
+    expect(a1(await anchor(m, { demands: [{ name: "0.9D + W", kind: "wind", tension_lb: 9000, source: "test" }, { name: "0.9D + E", kind: "seismic", tension_lb: 9000, source: "test" }] }))).toMatchObject({ status: "passes", state: "current" });
     // A stated load can't leave out what the model has.
     expect(a1(await anchor(m, { demands: [{ name: "W", kind: "wind", along_lb: 900, source: "test" }] }))).toMatchObject({ status: "incomplete", result: null, open: [expect.stringMatching(/0 lb of uplift, less than/)] });
+  });
+  it("requires the same simultaneous strength demand and load kind on the stated anchorage", () => {
+    const base = { name: "E", combination: "E", basis: "lrfd", duration: null, source: "test" } as const;
+    const points = [{ id: "HD", to: { kind: "foundation" }, demands: [{ ...base, direction: "up", lb: 1000 }, { ...base, direction: "along", lb: 800 }] }] as const;
+    const both = { name: "E", kind: "seismic", tension_lb: 1000, along_lb: 800, across_lb: 0, source: "test" } as const;
+    const check = (demands: NonNullable<Parameters<typeof anchorageOf>[1]["demands"]>) => anchorageOf(m.elements, { id: "A", at: { connection: "HD" }, anchorage: spec(), kind: "seismic", demands }, points, null);
+    expect(check([{ ...both, along_lb: 0 }, { ...both, tension_lb: 0 }])).toMatchObject({ status: "incomplete", result: null });
+    expect(check([{ ...both, kind: "wind" }])).toMatchObject({ status: "incomplete", result: null });
+    expect(check([{ ...both, tension_lb: 999.9 }])).toMatchObject({ status: "incomplete", result: null });
+    expect(check([both]).input?.demands).toEqual([both]);
+    expect(check([both]).status).toBe("passes");
   });
   it("reads the chord's own strength-level uplift, stands for the anchorage, and goes stale with it", async () => {
     m = await basis("strength");

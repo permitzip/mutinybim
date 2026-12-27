@@ -539,7 +539,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
 
   async function modelsLine(person: UserRow): Promise<string> {
     const [ownRows, sharedRows] = await Promise.all([db.modelsOf(person.id), db.sharedWith(person.id)]);
-    const own = ownRows.map((m) => `${m.name} (model_id ${m.id}, yours)`);
+    const own = ownRows.map((m) => `${m.name} (model_id ${m.id}, yours${m.is_template ? ", a template for new models" : ""})`);
     const shared = sharedRows.map((m) => {
       const via = m.team_names.length > 0 ? `, via ${m.team_names.join(", ")}` : "";
       return `${m.name} (model_id ${m.id}, ${m.role === "view" ? "view only" : "you can edit"}, shared by ${m.owner_name}${via})`;
@@ -569,7 +569,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
         if (said === "declined" && Date.now() - askedAt >= INSTANT_DECLINE_MS) return { answer: "declined" };
         if (said === "declined") console.warn("[mutinybim-web] the assistant's approval box said no at once; asking on the approvals page", { userId: person.id, clientName });
         // Closed, dismissed or timed out: nobody answered, so the approvals page asks.
-        if (said === "unanswered") console.log(BOX_UNANSWERED, { userId: person.id, clientName });
+        if (said === "unanswered" || said === "timed_out") console.log(BOX_UNANSWERED, { userId: person.id, clientName });
       } catch (err) {
         console.error("[mutinybim-web] the assistant's approval box failed; asking on the approvals page", { userId: person.id, err });
       }
@@ -588,7 +588,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
       void approvalIoFromRequest(extraValue).confirm(boxQuestion()).then(async (said) => {
         if (said === "approved") await approvals.answer(person.id, item.id, true);
         else if (said === "declined" && Date.now() - askedAt >= INSTANT_DECLINE_MS) await approvals.answer(person.id, item.id, false);
-        else if (said === "unanswered") console.log(BOX_UNANSWERED, { userId: person.id, clientName });
+        else if (said === "unanswered" || said === "timed_out") console.log(BOX_UNANSWERED, { userId: person.id, clientName });
       }).catch((err: unknown) => console.error("[mutinybim-web] the assistant's approval box failed; the approvals page still asks", { userId: person.id, err }))
         .finally(() => work.end(server, item));
     } else if (elicitation?.url && extra.sendRequest) {
@@ -619,7 +619,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
     if (inCall) inCall.add(item.id);
     else {
       console.warn("[mutinybim-web] a change was approved outside a tool call, so its end can't be followed", { userId: person.id });
-      await approvals.settle(person.id, item.id, true, "Approved. Your assistant went on to apply it.");
+      await approvals.settle(person.id, item.id, false, "Approved. The save could not be confirmed. Check the model before asking again.");
     }
     return { answer: "approved", item };
   }
@@ -809,7 +809,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
         if (prior) return prior;
         // Enabling unattended work does not overturn an explicit return for changes.
         if (found && branchRuleApplies(proposal)) return { approved: true, by: "branch_rule" };
-        const inCall = proposal.previewBinding ? approvedInCall.getStore() : undefined;
+        const inCall = approvedInCall.getStore();
         const retry = await inTurn(person.id, () => approvals.takeApprovedRetry(person.id, key, inCall !== undefined));
         if (retry) {
           inCall?.add(retry.id);
@@ -952,6 +952,11 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
             if (err instanceof MergeRefusal) return { waiting: [], complete: false };
             throw err;
           }
+        },
+        async submittedHead({ session }) {
+          const branch = session.branch();
+          const store = branch && await proposalStore(branch.modelId);
+          return store ? store.merges.submittedHeadForAgent(store.login, branch.branchId) : undefined;
         },
       };
     };

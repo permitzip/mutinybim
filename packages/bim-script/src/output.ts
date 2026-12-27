@@ -1,6 +1,7 @@
 import { z } from "zod";
+import { jsonBytes } from "./json-bytes";
 import { scriptPullCommentSchema, type ScriptPullComment } from "./pull-requests";
-import { MAX_EDIT_BATCH_STEPS, mergeResolutionInputSchema, mergeIntoResolutionsInputSchema, mergeResolutionsInputSchema, MAX_ELEMENT_IDS_PER_EDIT, SHEET_SETS_NOT_BUILT, type BranchBase, type Changeset, type Command, type CommandContext, commandIssueMessage, commandSchema, isEditBatchCommand, isServerOnlyCommand, isSheetSetCommand, localRuleElementId, partTypeDefinitionSchema, type EditBatchCommand, type ParamValue, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { MAX_EDIT_BATCH_STEPS, mergeResolutionInputSchema, mergeIncludeIdsSchema, mergeIntoResolutionsInputSchema, mergeResolutionsInputSchema, MAX_ELEMENT_IDS_PER_EDIT, SHEET_SETS_NOT_BUILT, type BranchBase, type Changeset, type Command, type CommandContext, commandIssueMessage, commandSchema, isEditBatchCommand, isServerOnlyCommand, isSheetSetCommand, localRuleElementId, partTypeDefinitionSchema, type EditBatchCommand, type ParamValue, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { withPackSet, type PackSet } from "@permitzip/bim-kernel/packs";
 import { presentationRenderSchema, renderExportIssue, type PresentationRenderJob } from "./render-job";
 
@@ -213,6 +214,7 @@ export type ScriptBranchAction =
       readonly target: string;
       readonly summary?: string;
       readonly resolutions?: readonly ScriptBranchMergeIntoResolution[];
+      readonly includeIds?: readonly string[];
       readonly closeSource?: boolean;
     };
 
@@ -408,6 +410,7 @@ export const scriptBranchActionSchema = z.discriminatedUnion("action", [
       target: branchLabelText.refine((v) => v.toLowerCase() !== "main", "Main only changes through branches.proposeMerge; name a branch"),
       summary: branchSummaryText,
       resolutions: mergeIntoResolutionsInputSchema.optional(),
+      includeIds: mergeIncludeIdsSchema.optional(),
       closeSource: z.boolean().optional(),
     })
     .strict(),
@@ -627,7 +630,4 @@ function checkedReport(report: readonly { readonly label: string; readonly value
   return out;
 }
 
-/** The UTF-8 size of a value's JSON. */
-export function jsonBytes(value: unknown): number {
-  return new TextEncoder().encode(JSON.stringify(value) ?? "").length;
-}
+export { jsonBytes };

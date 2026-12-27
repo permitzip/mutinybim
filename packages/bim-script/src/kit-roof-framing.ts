@@ -2,8 +2,7 @@
 import type { BimElement, UnitSystem } from "@permitzip/bim-kernel";
 import { surfaceFaceRow } from "@permitzip/bim-kernel";
 import {
-  memberStock, otherHostMaterial,
-  designRoofMember, isRefused, isRoofFraming, lumberOf, ndsBasisOf, ndsCodeOfRecord, planRoofFramingSave, planRoofFramingUnsave, readRoofSettings, ROOF_FRAMING_CATEGORY, ROOF_FRAMING_CLASS,
+  otherHostMaterial, designRoofMember, isRefused, isRoofFraming, lumberOf, memberStock, ndsBasisOf, ndsCodeOfRecord, planRoofFramingSave, planRoofFramingUnsave, readRoofSettings, ROOF_FRAMING_CATEGORY, ROOF_FRAMING_CLASS,
   RAFTER_TIE_GEOMETRY_KEYS, rafterTieGeometryOf, ROOF_GEOMETRY_KEYS, roofCutList, roofFramingOf, roofMemberGeometryOf, roofMemberPasses, roofSchedule, runRafterTies, runRoofMember, roofSetsByRoof, roofSettingValues, sawnStock, savedRoofPartIds, type RoofRole,
 } from "@permitzip/bim-pack-structural";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
@@ -242,6 +241,8 @@ export const roofFraming = {
       if (!Array.isArray(joined.roofs) || !joined.roofs.length) fail(call, "joined.roofs lists the other roofs framed with this one.");
       for (const id of joined.roofs) {
         if (id === roof.id || !isRoof(elements[id])) fail(call, `joined roof ${id} is not another roof in the model. Read roofs in the script's reads.`);
+        const steel = otherHostMaterial(elements, id, "wood");
+        if (steel) fail(call, `${steel.words}.`);
         const other = roofSetsByRoof(elements).get(id)?.find((x) => readRoofSettings(x).roofId !== roof.id);
         if (other) fail(call, `roof ${id} is already framed by ${other.id}. Delete that set first, so the roof is framed once.`);
       }

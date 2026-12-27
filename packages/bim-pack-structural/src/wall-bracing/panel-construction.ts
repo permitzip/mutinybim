@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { z } from "zod";
+import { FAR_POST_LB, panelDetailsSchema, type FootingUnder } from "./panel-details";
 
 /**
  * How a braced wall panel is built, against IRC 2021 Table R602.10.4 and the
@@ -51,8 +52,10 @@ export const panelConstructionSchema = z.strictObject({
     /** Reinforcing bar numbers, 4 for No. 4, and their lap. */
     topBar: count(11), bottomBar: count(11), lapIn: inches(120),
   }).optional(),
-  /** Method PFH: the smaller hold-down of its figure, and its allowable load. */
+  /** Method PFH, a portal with one leg: the smaller hold-down at its far post, and its allowable load. */
   smallHoldDownLb: z.number().finite().positive().max(50000).optional(),
+  /** Studs under the header, strap and hold-down placement, bolts and support. Needed by the methods of R602.10.6 beside or without an opening. */
+  details: panelDetailsSchema.optional(),
 });
 export type PanelConstruction = z.infer<typeof panelConstructionSchema>;
 
@@ -63,6 +66,14 @@ export interface FramedBeside {
   readonly studSpacingIn: number | null;
   /** King and jack studs at the panel's edge at the opening. */
   readonly atOpening: number | null;
+  /** Of those, the jacks and the kings, and whether the jacks run up to the header and it runs out over them. */
+  readonly jacks?: number | null;
+  readonly kings?: number | null;
+  readonly jacksBear?: boolean | null;
+  /** Full-height studs drawn together at the panel's edge away from the opening. */
+  readonly endDrawn?: number;
+  /** The header design saved for this opening, if there is one. */
+  readonly headerDesign?: { readonly ok: boolean; readonly text: string } | null;
 }
 export type CheckGroup = "geometry" | "detailing" | "capacity";
 export interface PanelCheck {
@@ -92,7 +103,7 @@ const FIGURE: Partial<Record<PanelMethod, string>> = { ABW: "Figure R602.10.6.1"
 const BOLTS: Partial<Record<PanelMethod, readonly [count: number, diameterIn: number]>> = { ABW: [2, 0.5], PFH: [1, 0.625], PFG: [2, 0.5], "CS-PF": [2, 0.5] };
 /** Its header's least net size. */
 export const PORTAL_HEADER_IN = { widthIn: 3, depthIn: 11.25 } as const;
-export const PFH_SMALL_HOLD_DOWN_LB = 1000;
+export const PFH_SMALL_HOLD_DOWN_LB = FAR_POST_LB;
 export const isPortal = (m: PanelMethod): boolean => m === "PFH" || m === "PFG" || m === "CS-PF";
 /** Methods whose panels don't count until every item of their figure is known and met. */
 export const needsConstruction = (m: PanelMethod): boolean => isPortal(m) || m === "ABW" || m === "BV-WSP" || m === "CS-G";
@@ -109,6 +120,12 @@ export interface ConstructionInput {
   readonly lengthIn: number;
   /** An opening runs along one side. */
   readonly besideOpening: boolean;
+  /** SDC D0 to D2, and townhouses in C (R602.11.1). Left out: by `sdc` alone. */
+  readonly strict?: boolean;
+  /** Method PFH: a leg at each side of the opening, or one. Left out: one, which asks for more. */
+  readonly layout?: "single" | "double";
+  /** The footing drawn under it. */
+  readonly footing?: FootingUnder | null;
 }
 
 const n = (v: number) => String(Math.round(v * 1000) / 1000);
@@ -170,28 +187,41 @@ export function panelConstruction(i: ConstructionInput): readonly PanelCheck[] {
     add("posts", "posts", "double 2x4 at each edge", p && size && at !== null ? `${at}-${size} and ${p.atEnd}-${size}${differs ? `, stated as ${p.size}` : ""}` : null, p && at !== null ? !differs && at >= 2 && p.atEnd >= 2 : null, clause, framed?.studSize ? "model" : "stated");
     const [least, dia] = BOLTS[m] ?? [0, 0];
     const b = c?.bolts;
-    add("bolts", "anchor bolts", `${least}, ${n(dia)} in diameter`, b ? `${b.count}, ${n(b.diameterIn)} in` : null, b ? b.count >= least && b.diameterIn >= dia - 0.001 : null, clause);
+    // Over a raised floor there is no sill to bolt: panelDetails asks for the floor's own ties.
+    const bolted = !(m === "CS-PF" && c?.details?.support?.on === "raised_floor");
+    if (bolted) add("bolts", "anchor bolts", `${least}, ${n(dia)} in diameter`, b ? `${b.count}, ${n(b.diameterIn)} in` : null, b ? b.count >= least && b.diameterIn >= dia - 0.001 : null, clause);
     if (m === "ABW") add("bolt-ends", "bolts from the panel's ends", "6 to 12 in", b?.fromEndIn ? `${n(b.fromEndIn)} in` : null, b?.fromEndIn ? b.fromEndIn >= 6 - EPS && b.fromEndIn <= 12 + EPS : null, clause);
-    // R602.11.1's larger washer in D0 to D2, else the figure's.
-    const w = sdc.startsWith("D") ? ([3, 0.229] as const) : m === "ABW" ? null : ([2, 0.1875] as const);
-    if (w) add("washer", "plate washer", `${w[0]} x ${w[0]} x ${n(w[1])} in`, b ? `${n(b.washer.widthIn)} x ${n(b.washer.lengthIn)} x ${n(b.washer.thicknessIn)} in` : null, b ? Math.min(b.washer.widthIn, b.washer.lengthIn) >= w[0] - EPS && b.washer.thicknessIn >= w[1] - 0.0005 : null, sdc.startsWith("D") ? "R602.11.1" : clause);
+    // R602.11.1's larger washer in D0 to D2 and for townhouses in C, else the figure's.
+    const strict = i.strict ?? sdc.startsWith("D");
+    const w = !bolted ? null : strict ? ([3, 0.229] as const) : m === "ABW" ? null : ([2, 0.1875] as const);
+    if (w) add("washer", "plate washer", `${w[0]} x ${w[0]} x ${n(w[1])} in`, b ? `${n(b.washer.widthIn)} x ${n(b.washer.lengthIn)} x ${n(b.washer.thicknessIn)} in` : null, b ? Math.min(b.washer.widthIn, b.washer.lengthIn) >= w[0] - EPS && b.washer.thicknessIn >= w[1] - 0.0005 : null, strict ? "R602.11.1" : clause);
   }
   if (m === "ABW" || m === "PFH") {
     const clause = figure ?? "";
     const f = c?.foundation;
     add("foundation", "stands on", "concrete, continuous under the line", f ? `${f.on}${f.continuous ? ", continuous" : ", not continuous"}` : null, f ? f.on === "concrete" && f.continuous : null, `${clause}, R602.10.9`);
-    add("footing", "footing under the opening", "12 x 12 in", f ? `${n(f.widthIn)} x ${n(f.depthIn)} in` : null, f ? f.widthIn >= 12 - EPS && f.depthIn >= 12 - EPS : null, clause);
-    add("bars", "footing bars", "No. 4 top and bottom, 15 in lap", f ? `No. ${f.topBar} top, No. ${f.bottomBar} bottom, ${n(f.lapIn)} in lap` : null, f ? f.topBar >= 4 && f.bottomBar >= 4 && f.lapIn >= 15 - EPS : null, clause);
+    // A footing drawn outranks the one stated, and the two must agree.
+    const g = i.footing ?? null;
+    const width = g?.widthIn ?? f?.widthIn, depth = g?.depthIn ?? f?.depthIn;
+    const off = (drawn: number | null | undefined, said: number | undefined, by: number) => drawn !== null && drawn !== undefined && said !== undefined && Math.abs(drawn - said) > by;
+    const sizeOff = off(g?.widthIn, f?.widthIn, 0.5) || off(g?.depthIn, f?.depthIn, 0.5);
+    const gap = g && (!g.underPanel || (i.besideOpening && !g.underOpening)) ? (g.underPanel ? "none drawn under the opening" : "none drawn under the panel") : null;
+    add("footing", i.besideOpening ? "footing under the panel and the opening" : "footing under the panel", "12 x 12 in", gap ?? (width !== undefined && depth !== undefined ? `${n(width)} x ${n(depth)} in${sizeOff && f ? `, stated as ${n(f.widthIn)} x ${n(f.depthIn)}` : ""}` : null),
+      gap ? false : width !== undefined && depth !== undefined ? !sizeOff && width >= 12 - EPS && depth >= 12 - EPS : null, clause, g ? "model" : "stated");
+    const top = g?.topBar ?? f?.topBar, bottom = g?.bottomBar ?? f?.bottomBar;
+    const barsOff = off(g?.topBar, f?.topBar, 0) || off(g?.bottomBar, f?.bottomBar, 0);
+    add("bars", "footing bars", "No. 4 top and bottom, 15 in lap", f && top !== undefined && bottom !== undefined ? `No. ${top} top, No. ${bottom} bottom, ${n(f.lapIn)} in lap${barsOff ? `, stated as No. ${f.topBar} and No. ${f.bottomBar}` : ""}` : null, f && top !== undefined && bottom !== undefined ? !barsOff && top >= 4 && bottom >= 4 && f.lapIn >= 15 - EPS : null, clause, g && (g.topBar !== null || g.bottomBar !== null) ? "model" : "stated");
   }
-  if (m === "PFH") add("small-hold-down", "second hold-down", `${PFH_SMALL_HOLD_DOWN_LB} lb`, c?.smallHoldDownLb ? `${c.smallHoldDownLb} lb` : null, c?.smallHoldDownLb ? c.smallHoldDownLb >= PFH_SMALL_HOLD_DOWN_LB : null, figure ?? "", "stated", "capacity");
+  // Figure R602.10.6.2: a portal with one leg has a smaller hold-down at the header's far post.
+  if (m === "PFH" && i.layout !== "double") add("small-hold-down", "far post's hold-down", `${PFH_SMALL_HOLD_DOWN_LB} lb`, c?.smallHoldDownLb ? `${c.smallHoldDownLb} lb` : null, c?.smallHoldDownLb ? c.smallHoldDownLb >= PFH_SMALL_HOLD_DOWN_LB : null, figure ?? "", "stated", "capacity");
   return out;
 }
 
 /** What no check here reaches, by method. */
 export function notVerified(m: PanelMethod): readonly string[] {
   return [
-    ...(isPortal(m) ? ["that the strap is on the face away from the sheathing", "jack studs by Table R602.7(1)", ...(m === "PFG" || m === "CS-PF" ? ["the footing"] : ["single or double portal hold-down layout"])] : []),
-    ...(m === "ABW" ? ["studs under a header"] : []), ...(m === "CS-G" ? ["the door header's size by Table R602.7(1)"] : []),
+    ...(isPortal(m) ? ["the header, stud and strap readings against their tables", ...(m === "PFG" || m === "CS-PF" ? ["the footing"] : [])] : []),
+    ...(m === "ABW" || m === "CS-G" ? ["the header and stud readings against their tables"] : []),
     "connection to the floor or roof above and below (R602.10.8)",
   ];
 }

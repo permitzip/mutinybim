@@ -13,12 +13,28 @@ import { pieceZ } from "../src/cfs/cfs-deck-members";
 import { cfsDeckPartPlan } from "../src/cfs/cfs-deck-save";
 import { cfsDeckSheet } from "../src/cfs/cfs-deck-views";
 import { readRoofHost } from "../src/wood-roof/roof-framing-from-model";
-import { EAVE_WALL, edit, errorsOf, failure, ft, FT, IN, inch, PLUMB, read, ROOF_DESIGN, roof, row, run, shed, SKYLIGHT, wall } from "./fixtures/steel-deck";
+import { EAVE_WALL, edit, errorsOf, failure, ft, FT, IN, inch, PLUMB, read, RIDGE, ROOF_DESIGN, roof, row, run, shed, SKYLIGHT, wall } from "./fixtures/steel-deck";
 
 const roles = (r: ReturnType<typeof read>) => { const out: Record<string, number> = {}; for (const m of r.members) out[m.role] = (out[m.role] ?? 0) + 1; return out; };
 const codes = (r: ReturnType<typeof read>) => r.findings.map((f) => f.code);
 
 describe("layout", () => {
+  it("counts each gable strap once and refuses repeated stations before placement", async () => {
+    const straps = async (rowsMm: number[]) => read(await roof({ layout: { bridging: { widthIn: 1.5, mils: 43, rowsMm } } }), "SR").members.filter((m) => m.role === "strap");
+    const one = await straps([1000]);
+    const two = await straps([1000, 2000]);
+    expect(one.length).toBeGreaterThan(0);
+    expect(two).toHaveLength(2 * one.length);
+    const length = (pieces: typeof one) => pieces.reduce((sum, piece) => sum + piece.lengthMm, 0);
+    expect(length(two)).toBeCloseTo(2 * length(one), 5);
+    const m = await roof({ skipFrame: true });
+    const base = { rafter: "800S162-54", spacingMm: 609.6, supports: ["wS-1", "wN-1"] };
+    const bridging = { widthIn: 1.5, mils: 43, rowsMm: [1000, 1000] };
+    expect(await failure(m, (ctx) => void structural.steelRoof(ctx, { roof: "RF", layout: { ...base, bridging } }))).toMatch(/Bridging rows must be distinct/);
+    const ridge = { ...RIDGE, postsMm: [1000, 2000, 1000] };
+    expect(await failure(m, (ctx) => void structural.steelRoof(ctx, { roof: "RF", layout: { ...base, ridge } }))).toMatch(/Post positions must be distinct/);
+  });
+
   it("frames a gable with sloped rafters clipped to the walls and hung on a ridge that carries them", async () => {
     const r = read(await roof(), "SR");
     expect(errorsOf(r)).toEqual([]);

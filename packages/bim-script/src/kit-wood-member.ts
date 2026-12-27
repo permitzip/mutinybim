@@ -166,14 +166,14 @@ export const woodMembers = {
     if (isRefused(g)) return fail(call, g.refused);
     const { transfer: _t, member: _m, side_pressure, bearing_length_in, ...mine } = spec;
     const geometry: Record<string, unknown> = { ...g.geometry };
-    const clash = [...Object.keys(geometry).filter((k) => k !== "mark"), "nds", "asce7"].filter((k) => mine[k] !== undefined);
+    const clash = [...Object.keys(geometry).filter((k) => k !== "mark" && k !== "axial_windows"), "axial_windows", "nds", "asce7"].filter((k) => mine[k] !== undefined);
     if (clash.length) fail(call, `leave out ${clash.join(", ")}: the framing, the path and the project's Codes of Record give ${clash.length > 1 ? "them" : "it"}.`);
     const codes = codesOf(ctx);
     const input: Record<string, unknown> = { ...mine, ...geometry, ...("missing" in codes ? {} : codes), load_source: mine.load_source ?? `Gravity path ${el.id}, by case${side_pressure?.length ? "; side pressure stated" : ""}` };
     if (typeof mine.mark === "string") input.mark = mine.mark;
     if (g.kind === "column") {
       if (bearing_length_in !== undefined) fail(call, "bearing_length_in is for beams: a column's ends go in bears_on.");
-      const side = sideLoad(call, side_pressure, g.sideWidthFt, g.geometry.axial);
+      const side = sideLoad(call, side_pressure, g.sideWidthFt, [...g.geometry.axial, ...(g.geometry.axial_windows ?? []).flat()]);
       if (side.length) input.side_load = side;
     } else {
       if (side_pressure) fail(call, "side_pressure is for studs and packs, not beams.");
