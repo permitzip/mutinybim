@@ -49,7 +49,7 @@ describe("Showcase A-1109: openings through a pitched roof", () => {
     const { flashing } = ROOF_OPENINGS_IDS;
     expect(m.elements[flashing]).toMatchObject({ mark: "RF-1", classId: "arch.roof_part" });
     expect(clashes(m, roof, [flashing])).toEqual([]);
-    const lowered = executeCommand(m, { type: "move_elements", ids: [flashing], dx: 0, dy: 0, dz: -240 } as unknown as Command);
+    const lowered = executeCommand(m, { type: "move_elements", ids: [flashing], delta: { x: 0, y: 0 }, dzMm: -240 } as unknown as Command);
     if (!lowered.ok) throw new Error(lowered.error.message);
     expect(clashes(lowered.model, roof, [flashing])).toEqual([flashing]);
   });
