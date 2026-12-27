@@ -1,6 +1,7 @@
 import { meshFileId, meshFileInfoOf, meshFileRecord, type MeshFileInfo } from "../part-model/mesh-file";
 import { fromSI } from "@permitzip/bim-units";
 import { distanceToOutline, dot, sub } from "../geometry";
+import { dist3 } from "../routing/geometry";
 import { lengthText, unitSystemOf, type UnitSystem } from "../display-units";
 import { lineJoinsOf, type LineJoins } from "../joins/solve";
 import { activeClassRegistry } from "../registry";
@@ -21,7 +22,7 @@ import { reverseClassMap } from "./reverse-map";
 import { samePoint } from "../routing/geometry";
 import { joinRuns, partConnectorAt } from "./joins";
 import type { PlannedFitting } from "./extension-origins";
-import { meetAtFittings, stageFitting } from "./fitting-meets";
+import { meetAtFittings, settleRank, stageFitting } from "./fitting-meets";
 import { settleBoxRuns } from "./box-run-line";
 import { runSweep } from "./shape";
 import { type FileJoins, SQUARE_DEG, squareNearRuns } from "./square-runs";
@@ -600,8 +601,8 @@ function planInScope(given: ImportSource, opts: PlanImportOptions): IfcImportPla
   chosen.sort((a, b) => {
     const [ao, ap] = orderOf(a);
     const [bo, bp] = orderOf(b);
-    // Settle elbows and transitions before seating taps measured along their runs.
-    return ao - bo || ap - bp || (proposals.get(b.product.sourceId)?.moves.length ?? 0) - (proposals.get(a.product.sourceId)?.moves.length ?? 0);
+    // Settle elbows, transitions and caps before seating taps measured along their runs.
+    return ao - bo || ap - bp || settleRank(proposals.get(b.product.sourceId)) - settleRank(proposals.get(a.product.sourceId));
   });
   // A repeated GlobalId names no single product. Neither a product nor a
   // group rule should get whichever object happened to come last in the file.
@@ -845,6 +846,12 @@ function planInScope(given: ImportSource, opts: PlanImportOptions): IfcImportPla
         for (const run of staged.runs.values()) replace(run);
         for (const [id, point] of proposal.points) acceptedPoints.set(id, point);
         if (staged.origins.length > 0) {
+          // A run extended into a fitting no longer has its source quantities.
+          // Keep the original sets readable, just as for a reviewed body change.
+          for (const { segmentId, end, point } of staged.origins) {
+            const run = byId.get(segmentId);
+            if (run?.kind === "run_segment" && dist3(run[end], point) > 1e-9) changedBodies.add(segmentId);
+          }
           const fitting: PlannedFitting = { ...own, extensionOrigins: staged.origins };
           replace(fitting);
           extended++;
