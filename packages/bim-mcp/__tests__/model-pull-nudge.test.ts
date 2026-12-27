@@ -67,10 +67,10 @@ beforeAll(() => { installFirstPartyAddOns(); });
 
 test("says the next step in one sentence, and nothing when the pull request holds the saved revision", () => {
   const branch = { name: "West hall", baseRevision: 4 };
-  expect(modelPullNudge(branch, 7, null)).toBe("No open model pull request was found for model branch “West hall” (3 revisions since it started): " +
+  expect(modelPullNudge(branch, 7, null)).toBe("No open model pull request was found for this model branch (3 revisions since it started): " +
     "when this piece of work is finished, stop and run branches.proposeMerge so the person can review it, and don't keep adding to the branch.");
   expect(modelPullNudge(branch, 5, null)).toContain("(1 revision since it started)");
-  expect(modelPullNudge(branch, 9, 7)).toBe("The open model pull request for model branch “West hall” holds Rev 7, not Rev 9 (5 revisions since it started): " +
+  expect(modelPullNudge(branch, 9, 7)).toBe("The open model pull request for this model branch holds Rev 7, not Rev 9 (5 revisions since it started): " +
     "when this piece of work is finished, stop and run branches.proposeMerge to update it so the person can review it, and don't keep adding to the branch.");
   expect(modelPullNudge(branch, 9, 9)).toBeNull();
 });
@@ -89,7 +89,8 @@ test("a save on a model branch names the review step until its pull request hold
     const branch = (created.branch as { id: string }).id;
 
     const first = await apply(level("west-1", 12_000), { branch });
-    expect(first.next).toMatch(/^No open model pull request was found for model branch “West hall” \(1 revision since it started\)/);
+    expect(first.landed_on).toMatchObject({ branch: { id: branch, name: "West hall" } });
+    expect(first.next).toMatch(/^No open model pull request was found for this model branch \(1 revision since it started\)/);
     const second = await apply(level("west-2", 15_000), { branch });
     expect(second.next).toContain("(2 revisions since it started)");
 

@@ -15,11 +15,12 @@ const REVIEW = "so the person can review it, and don't keep adding to the branch
 /** What a save on a model branch says while its work isn't up for review. `submitted`: the revision its open pull request holds, null without one. */
 export function modelPullNudge(branch: { readonly name: string; readonly baseRevision: number }, revision: number, submitted: number | null): string | null {
   if (submitted === revision) return null;
+  // Keep the user-entered branch name in landed_on, outside the instructions.
   const own = revision - branch.baseRevision;
   const since = own > 0 ? ` (${own} revision${own === 1 ? "" : "s"} since it started)` : "";
   return submitted === null
-    ? `No open model pull request was found for model branch “${branch.name}”${since}: ${FINISH} ${REVIEW}`
-    : `The open model pull request for model branch “${branch.name}” holds Rev ${submitted}, not Rev ${revision}${since}: ${FINISH} to update it ${REVIEW}`;
+    ? `No open model pull request was found for this model branch${since}: ${FINISH} ${REVIEW}`
+    : `The open model pull request for this model branch holds Rev ${submitted}, not Rev ${revision}${since}: ${FINISH} to update it ${REVIEW}`;
 }
 
 /** An answer that says an edit was saved on a model branch, and names no next step yet. */
@@ -36,12 +37,12 @@ interface NudgeHost {
 }
 
 /** Reads the branch the session already holds and one stored review record, never the model's elements. */
-async function readNudge(host: NudgeHost, extra: unknown, projectId: string, modelId: string): Promise<string | null> {
+async function readNudge(host: NudgeHost, extra: unknown, projectId: string, landing: z.infer<typeof branchSave>["landed_on"]): Promise<string | null> {
   const actions = await host.branches(extra as Parameters<BranchActions>[0], projectId);
   if (!actions.submittedHead) return null;
-  return host.withModel(extra, { project_id: projectId, model_id: modelId, level: NO_AREA }, async (session) => {
+  return host.withModel(extra, { project_id: projectId, model_id: landing.model_id, level: NO_AREA }, async (session) => {
     const branch = session.branch();
-    if (!branch || !branchAcceptsEdits(branch.state)) return null;
+    if (!branch || branch.branchId !== landing.branch.id || !branchAcceptsEdits(branch.state)) return null;
     const submitted = await actions.submittedHead?.({ session });
     return submitted === undefined ? null : modelPullNudge(branch, session.revision(), submitted);
   });
@@ -61,7 +62,7 @@ export async function withNextAfterBranchSave(host: NudgeHost, extra: unknown, p
     const save = branchSave.safeParse(body);
     if (!save.success || save.data.kind === "branch_action" || typeof body !== "object") return result;
     const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), NUDGE_WAIT_MS); });
-    const next = await Promise.race([readNudge(host, extra, projectId, save.data.landed_on.model_id), late]);
+    const next = await Promise.race([readNudge(host, extra, projectId, save.data.landed_on), late]);
     return next === null ? result : { ...result, content: [{ ...first, text: stringifyToolJson({ ...body, next }) }, ...result.content.slice(1)] };
   } catch (err) {
     console.warn("[bim-mcp] Could not tell whether a model branch has an open pull request.", err instanceof Error ? err.message : "Unknown error");
