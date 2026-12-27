@@ -1210,6 +1210,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["civil", "site storm", "storm drain", "sanitary sewer", "slope", "percent slope", "civil.storm", "civil.sanitary", "invert"],
   },
   {
+    name: "pipe-grade-chain",
+    title: "Pipe grade with a fixed end",
+    builds: "A level vent header in two pieces: the invert at both ends before and after a 1/4 in. per ft grade with the drainage end held, read with plumbing.previewPipeGrade, then the same grade made with routes.slope.",
+    topics: ["plumbing", "pipe grade", "slope", "invert", "fixed end", "preview"],
+  },
+  {
     name: "signed-drain-fall",
     title: "Signed drain fall",
     builds: "One drain with explicit upstream and downstream ends. Compare its fall with a design target and the target with a separate synthetic minimum.",

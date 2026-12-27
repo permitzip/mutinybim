@@ -294,6 +294,25 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(String(report.Note)).toMatch(/Confirm on site/);
   }, 120_000);
 
+  // #2326: the preview's after is what routes.slope with the same options writes; the drainage end holds.
+  it("pipe-grade-chain previews the inverts, then the grade it applies matches the preview", async () => {
+    const result = await run("pipe-grade-chain");
+    const preview = result.report?.find((r) => r.label === "Invert before and after")?.value as {
+      status: string; chain: { fixed: { segmentId: string; end: "start" | "end"; centreline: { before: { value: number }; after: { value: number } } } };
+      pieces: { segmentId: string; after: { centreline: Record<"start" | "end", { value: number }> } }[];
+    };
+    expect(preview.status).toBe("previewed");
+    expect(preview.chain.fixed.centreline.after.value).toBeCloseTo(preview.chain.fixed.centreline.before.value, 6);
+    expect(preview.pieces).toHaveLength(2);
+    for (const piece of preview.pieces) {
+      const seg = result.model.elements[piece.segmentId];
+      if (seg?.kind !== "run_segment") throw new Error(`Missing ${piece.segmentId}`);
+      const level = result.model.elements[seg.levelId];
+      const base = level?.kind === "level" ? level.elevationMm : 0;
+      for (const end of ["start", "end"] as const) expect(base + seg[end].z).toBeCloseTo(piece.after.centreline[end].value * 1000, 2);
+    }
+  }, 120_000);
+
   // #2272: the host checks the linked scan against its digest and sends its sample; the script opens no file.
   it("scan-to-walls fits six walls to the linked synthetic scan, places them and finds the bowed one beyond 10 mm", async () => {
     const result = await run("scan-to-walls");

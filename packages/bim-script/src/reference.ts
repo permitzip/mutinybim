@@ -9690,6 +9690,26 @@ export interface DrainFallReport {
   readonly designAgainstMinimum: "meets" | "short" | "unknown";
   readonly modelAgainstDesign: "meets" | "short" | "unknown";
 }
+export interface PipeGradeFrame {
+  readonly centreline: Readonly<Record<"start" | "end", Measure>>;
+  readonly invert: Readonly<Record<"start" | "end", Measure>> | null;
+  readonly fall: Measure;
+  readonly slope: Measure;
+}
+export interface PipeGradePiece {
+  readonly segmentId: string; readonly downstream: "start" | "end"; readonly held: "start" | "end"; readonly graded: boolean;
+  readonly before: PipeGradeFrame; readonly after: PipeGradeFrame;
+}
+export interface PipeGradeChainEnd {
+  readonly segmentId: string; readonly end: "start" | "end";
+  readonly centreline: { readonly before: Measure; readonly after: Measure };
+  readonly invert: { readonly before: Measure; readonly after: Measure } | null;
+}
+export type PipeGradePreview =
+  | { readonly status: "refused" | "not_checked"; readonly reason: string; readonly elementIds: readonly string[] }
+  | { readonly status: "previewed"; readonly keep: "downstream" | "upstream"; readonly slope: Measure;
+      readonly chain: { readonly fixed: PipeGradeChainEnd; readonly free: PipeGradeChainEnd; readonly fall: { readonly before: Measure; readonly after: Measure } };
+      readonly pieces: readonly PipeGradePiece[]; readonly gradedIds: readonly string[]; readonly changedIds: readonly string[]; readonly note?: string };
 
 export interface OutfallReportOptions { readonly outfall?: string; readonly plumbingEdition?: string; readonly plumbing_edition?: string; readonly state?: string }
 export interface OutfallReportFinding {

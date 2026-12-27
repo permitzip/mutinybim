@@ -16,6 +16,7 @@ import {
   type Revision,
   type Vec2,
 } from "@permitzip/bim-kernel";
+import { PIPE_GRADE_SYSTEM } from "./showcase-pipe-grade";
 
 import { dischargeProjection } from "@permitzip/bim-pack-plumbing";
 import { measure, measureIn } from "@permitzip/bim-units";
@@ -746,8 +747,8 @@ export function appendShowcasePlumbingDetails(model: ModelState): ModelState {
           block: {
             template: "Legend",
             title: "PLUMBING LEGEND",
-            // The S-627 test bays are outside the building, as on its plumbing riser.
-            table: { kind: "legend", discipline: "plumbing", excludeSystemIds: [...SERVICE_COORDINATION_WATER] },
+            // The S-627 test bays are outside the building, as on its plumbing riser. So is the P-117 grade demo.
+            table: { kind: "legend", discipline: "plumbing", excludeSystemIds: [...SERVICE_COORDINATION_WATER, PIPE_GRADE_SYSTEM] },
           },
         },
       ]

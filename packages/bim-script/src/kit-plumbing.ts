@@ -52,11 +52,13 @@ export type { GasPressureInput, GasPressurePair } from "@permitzip/bim-calc";
 import { convert, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import type { PlacedPart, PlanPoint } from "./kit-building";
-import { routes, type MovedRiser, type RouteHandle, type RoutePoint } from "./kit-routes";
+import { routes, type MovedRiser, type RouteHandle, type RoutePoint, type SlopeRunOptions } from "./kit-routes";
 import { levelOf } from "./levels";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { ScriptReadError, sliceHoldsAll } from "./slice";
 import { onCompleteWorking, onWorking, requireWholeRuns, sliceOf } from "./working";
+import { previewPipeGrade, type PipeGradePreview } from "./pipe-grade-preview";
+export type { PipeGradeChainEnd, PipeGradeFrame, PipeGradePiece, PipeGradePreview } from "./pipe-grade-preview";
 import { serviceDemand, type ServiceDemandReport, type ServiceDemandSpec } from "./kit-service-demand";
 import { readFixtureSymbols, type FixtureSymbolRead, type ReadFixtureSymbolsSpec } from "./underlay-reads";
 export type { FixtureSymbol, FixtureSymbolRead, ReadFixtureSymbolsSpec } from "./underlay-reads";
@@ -2888,6 +2890,20 @@ export const plumbing = {
       exhaust,
       ...(intake ? { intake } : {}),
     };
+  },
+
+  /**
+   * The invert at both ends before and after `routes.slope` grades a pipe, without grading it. Takes the same options as
+   * `routes.slope` (pieces in drain order, slope, `toward`, `keep`) and runs the same `set_slope` steps on a copy of the
+   * working model. Reports, for the chain and for each level piece, the centreline and invert elevation at both ends,
+   * the signed fall toward the downstream end, the slope, which end held, and every element id that moves (risers that
+   * stretch, fittings that ride along). The invert is the centreline less half the listed bore, as in the plumbing
+   * diagram; a pipe with no listed bore gets a null invert and a note, never an assumed wall. Refuses, in words, pieces
+   * that don't meet end to end and a fixed end held against another straight pipe. Changes nothing: to grade, call
+   * `routes.slope` with the same options. Needs `reads: { all: true }`.
+   */
+  previewPipeGrade(ctx: ScriptContext, opts: SlopeRunOptions): PipeGradePreview {
+    return previewPipeGrade(ctx, opts);
   },
 
   /** Read one constant-section pipe in an explicitly bound direction. Positive means falling downstream. */
