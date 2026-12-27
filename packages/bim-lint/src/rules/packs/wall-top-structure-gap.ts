@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  clipPolygonToConvex, clipSegmentToPolygon, elementMarkText, inspectPlanRings, lengthText, organizationOf, phaseCoversOverlap, slabCutKinds, surfaceFaceKinds, surfaceFaceRow, unitSystemOf, wallHeadStations,
-  type BimElement, type UnitSystem, type Vec2, type Wall, type WallHeadStation,
+  clipPolygonToConvex, elementMarkText, lengthText, organizationOf, phaseCoversOverlap, slabCutKinds, surfaceFaceKinds, surfaceFaceRow, uncoveredStretches, unitSystemOf, wallHeadMaterial, wallHeadStations,
+  type BimElement, type Stretch, type UnitSystem, type Wall, type WallHeadStation,
 } from "@permitzip/bim-kernel";
 import { activePackSet } from "@permitzip/bim-kernel/packs";
 import { penetration, planarHull, pointsInBand, prismConvex, verticalSpan, type Aabb } from "../../geometry/convex";
-import { joinStretches, uncoveredStretches, type Stretch } from "../../geometry/stretches";
 import { clip, feet } from "../format";
 import type { LintElementKind, RuleContext, RuleDef } from "../registry";
 import { finePositiveLength, ROUND_OFF_MM } from "./junction-measurements";
@@ -71,23 +70,6 @@ function underMember(ctx: RuleContext, wall: Wall, station: WallHeadStation): bo
   return false;
 }
 
-/** The solid portions of a gap under this face. An opening can hide the midpoint
- * without removing the slab from one or both ends. Check the same three lines
- * the kernel probes when choosing the lowest structure at a wall head. */
-function underFace(ctx: RuleContext, station: WallHeadStation, gap: Stretch, ux: number, uy: number): Stretch[] {
-  const face = station.structure.element;
-  const outline = surfaceFaceRow(face.kind)?.footprint(face, ctx.model.elements);
-  if (!outline) return [gap];
-  const holes = inspectPlanRings(face)?.holes ?? [];
-  return joinStretches(station.probes.flatMap((probe) => {
-    const at = (s: number) => ({ x: probe.x + (s - station.stationMm) * ux, y: probe.y + (s - station.stationMm) * uy });
-    const along = (p: Vec2) => station.stationMm + (p.x - probe.x) * ux + (p.y - probe.y) * uy;
-    const clipRing = (ring: readonly Vec2[]) => clipSegmentToPolygon(at(gap[0]), at(gap[1]), ring)
-      .map(([a, b]): Stretch => [along(a), along(b)]);
-    return uncoveredStretches(clipRing(outline), holes.flatMap(clipRing), ROUND_OFF_MM);
-  }));
-}
-
 /**
  * Framing that rests on the wall top beside the station and reaches the
  * structure: a bearing wall stops at the joists it carries. The space between
@@ -101,8 +83,7 @@ function gapBesideFraming(ctx: RuleContext, wall: Wall, station: WallHeadStation
   const ux = (wall.end.x - wall.start.x) / length;
   const uy = (wall.end.y - wall.start.y) / length;
   // A joist near the middle doesn't prove that the ends of this interval are covered.
-  const start = Math.max(0, station.stationMm - station.sampleWidthMm / 2);
-  const end = Math.min(length, station.stationMm + station.sampleWidthMm / 2);
+  const [start, end] = station.intervalMm;
   const from = Math.max(0, start - REST_REACH_MM);
   const to = Math.min(length, end + REST_REACH_MM);
   const covered: Stretch[] = [];
@@ -138,7 +119,7 @@ function gapBesideFraming(ctx: RuleContext, wall: Wall, station: WallHeadStation
   if (!covered.length) return station;
   for (const [a, b] of uncoveredStretches([[start, end]], covered, ROUND_OFF_MM)) {
     if (a <= station.stationMm && station.stationMm <= b) return station;
-    for (const [lo, hi] of underFace(ctx, station, [a, b], ux, uy)) {
+    for (const [lo, hi] of wallHeadMaterial(ctx.model.elements, wall, station.structure.element, station, [a, b])) {
       const [atGap] = wallHeadStations(ctx.model, wall, (lo + hi) / 2);
       if (atGap && atGap.structure.element.id === station.structure.element.id &&
           Math.abs(atGap.wallTopMm - low) <= ROUND_OFF_MM && !underMember(ctx, wall, atGap)) return atGap;

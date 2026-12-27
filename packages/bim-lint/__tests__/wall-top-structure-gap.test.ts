@@ -211,6 +211,21 @@ describe("an unbound wall top short of the structure over it", () => {
     expect(gaps[0]!.at.x_ft).toBeLessThan(1);
   });
 
+  it("checks solid material when another opening masks the first fallback point", () => {
+    const holes = [...acrossWall(0.6, 0.8), ...acrossWall(1.4, 1.9)];
+    const gaps = joists([3, 6, 9, 12, 15, 18], 10, { holes });
+    expect(gaps).toHaveLength(1);
+    const x = gaps[0]!.at.x_ft;
+    expect(x < 0.6 || (x > 0.8 && x < 1)).toBe(true);
+  });
+
+  it("finds the slab left between repeated two-inch slots", () => {
+    // Each 40 inch interval still has 34 inches of slab above the wall.
+    const holes = Array.from({ length: 6 }, (_, i) => [9.5, 20, 30.5].map((centre) =>
+      box((40 * i + centre - 1) * IN, -FT, (40 * i + centre + 1) * IN, FT).reverse())).flat();
+    expect(check(fixture({ holes }).head)).toHaveLength(1);
+  });
+
   it("measures an inclined joist at the wall, clear of either remote end", () => {
     const xs = [1, 4, 7, 10, 13, 16, 19];
     // Four inches of rise in twelve feet leaves less than a tenth of an inch of rise each side of the axis.

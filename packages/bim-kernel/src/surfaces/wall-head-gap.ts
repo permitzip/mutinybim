@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { joinStretches, uncoveredStretches, type Stretch } from "../math/stretches";
 import { clipSegmentToPolygon } from "../drawing/polygon-clip";
 import { inspectPlanRings } from "../placement/plan-rings";
 import { organizationOf, phasesCoexist } from "../organization/model";
@@ -21,8 +22,8 @@ import { structureAboveAt, type StructureAbove } from "./surfaces-at";
 export interface WallHeadStation {
   /** Distance from the wall's start. */
   readonly stationMm: number;
-  /** Width of one sampling interval along this wall, including over openings. */
-  readonly sampleWidthMm: number;
+  /** Distances along this wall represented by the reading, including over openings. */
+  readonly intervalMm: Stretch;
   /** Where it was read in plan: on the wall axis, or just inside a face when only that side is under the structure. */
   readonly point: Vec2;
   /** Axis and inside-face points used to check the same cross section for intervening members. */
@@ -76,6 +77,28 @@ export function structureUndersideFlat(elements: Elements, el: BimElement): bool
   return flat;
 }
 
+/** The solid portions of a gap under this face. An opening can hide the midpoint
+ * without removing the slab from one or both ends. Check the same three lines
+ * the kernel probes when choosing the lowest structure at a wall head. */
+export function wallHeadMaterial(
+  elements: Elements, wall: Wall, face: BimElement, station: Pick<WallHeadStation, "stationMm" | "probes">, gap: Stretch,
+): Stretch[] {
+  const length = Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y);
+  if (!(length > 0)) return [];
+  const ux = (wall.end.x - wall.start.x) / length;
+  const uy = (wall.end.y - wall.start.y) / length;
+  const outline = surfaceFaceRow(face.kind)?.footprint(face, elements);
+  if (!outline) return [];
+  const holes = inspectPlanRings(face)?.holes ?? [];
+  return joinStretches(station.probes.flatMap((probe) => {
+    const at = (s: number) => ({ x: probe.x + (s - station.stationMm) * ux, y: probe.y + (s - station.stationMm) * uy });
+    const along = (p: Vec2) => station.stationMm + (p.x - probe.x) * ux + (p.y - probe.y) * uy;
+    const clipRing = (ring: readonly Vec2[]) => clipSegmentToPolygon(at(gap[0]), at(gap[1]), ring)
+      .map(([a, b]): Stretch => [along(a), along(b)]);
+    return uncoveredStretches(clipRing(outline), holes.flatMap(clipRing), 1e-6);
+  }));
+}
+
 /**
  * The structure over an unbound wall's top, read at stations along it (about
  * every 1.2 m, up to 24 plus probes beside openings, each in the middle so an end on a
@@ -105,7 +128,7 @@ export function wallHeadStations(model: Pick<ModelState, "elements" | "connectio
   const org = organizationOf(model);
   const coexists = (face: BimElement) => phasesCoexist(org, wall, face);
   const out: WallHeadStation[] = [];
-  const read = (stationMm: number, sampleWidthMm: number, checkOpenings: boolean) => {
+  const read = (stationMm: number, intervalMm: Stretch, checkOpenings: boolean) => {
     const centre = { x: wall.start.x + ux * stationMm, y: wall.start.y + uy * stationMm };
     const { baseMm, topMm } = wallProfileAt(profile, stationMm);
     const probeMm = levelMm + baseMm;
@@ -115,10 +138,10 @@ export function wallHeadStations(model: Pick<ModelState, "elements" | "connectio
     // closest underside across the width, keeping the axis on equal heights.
     let structure: StructureAbove | null = null;
     let point = centre;
-    const skipped: { element: BimElement; undersideMm: number; probe: Vec2 }[] = [];
+    const skipped: { element: BimElement; undersideMm: number }[] = [];
+    const onOpening = (element: BimElement, undersideMm: number) => skipped.push({ element, undersideMm });
     for (const p of probes) {
-      const candidate = structureAboveAt(model, p, probeMm, coexists, checkOpenings
-        ? (element, undersideMm) => skipped.push({ element, undersideMm, probe: p }) : undefined);
+      const candidate = structureAboveAt(model, p, probeMm, coexists, checkOpenings ? onOpening : undefined);
       if (candidate && (!structure || candidate.elevationMm < structure.elevationMm)) {
         structure = candidate;
         point = p;
@@ -130,24 +153,18 @@ export function wallHeadStations(model: Pick<ModelState, "elements" | "connectio
     const masked = skipped.reduce<typeof skipped[number] | undefined>((best, s) =>
       !best || s.undersideMm < best.undersideMm ? s : best, undefined);
     if (masked && (!structure || masked.undersideMm < structure.elevationMm)) {
-      const { probe } = masked;
-      const half = sampleWidthMm / 2;
-      const at = (d: number) => ({ x: probe.x + ux * d, y: probe.y + uy * d });
-      const along = (p: Vec2) => (p.x - probe.x) * ux + (p.y - probe.y) * uy;
-      for (const hole of inspectPlanRings(masked.element)?.holes ?? []) {
-        const span = clipSegmentToPolygon(at(-half), at(half), hole).find(([a, b]) => along(a) <= 0 && along(b) >= 0);
-        if (!span) continue;
-        const left = along(span[0]), right = along(span[1]);
-        if (left + half > 1e-6) read(stationMm + (left - half) / 2, left + half, false);
-        if (half - right > 1e-6) read(stationMm + (right + half) / 2, half - right, false);
-        break;
-      }
+      const solid = wallHeadMaterial(elements, wall, masked.element, { stationMm, probes }, intervalMm);
+      // Choose a point in actual material on each side, even if more openings
+      // cross the same interval. The bearing check still sees the whole side.
+      const first = solid[0], last = solid.at(-1);
+      if (first && first[0] < stationMm) read((first[0] + first[1]) / 2, [intervalMm[0], stationMm], false);
+      if (last && last[1] > stationMm) read((last[0] + last[1]) / 2, [stationMm, intervalMm[1]], false);
     }
     if (!structure || (structure.element.kind === "slab" && slabMaterialProblem(elements, structure.element) !== null)) return;
     const wallTopMm = levelMm + topMm;
-    out.push({ stationMm, sampleWidthMm, point, probes, wallTopMm, structure, structureFlat: structureUndersideFlat(elements, structure.element), gapMm: structure.elevationMm - wallTopMm });
+    out.push({ stationMm, intervalMm, point, probes, wallTopMm, structure, structureFlat: structureUndersideFlat(elements, structure.element), gapMm: structure.elevationMm - wallTopMm });
   };
-  if (atMm !== undefined) read(atMm, 0, false);
-  else for (let i = 0; i < count; i++) read(((i + 0.5) * length) / count, length / count, true);
+  if (atMm !== undefined) read(atMm, [atMm, atMm], false);
+  else for (let i = 0; i < count; i++) read(((i + 0.5) * length) / count, [length * (i / count), length * ((i + 1) / count)], true);
   return out;
 }

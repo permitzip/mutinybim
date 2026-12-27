@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 import { convexHull2 } from "../shapes";
 import { aabbOfPoints, aabbOverlap, distance, growAabb, loftConvex, p3, type Aabb, type Convex, type P3 } from "./convex";
-import { joinStretches, uncoveredStretches, type Stretch } from "./stretches";
+import { joinStretches, uncoveredStretches, type Stretch } from "@permitzip/bim-kernel";
 
-export { joinStretches, uncoveredStretches, type Stretch } from "./stretches";
+export { joinStretches, uncoveredStretches, type Stretch } from "@permitzip/bim-kernel";
 
 /**
  * Thin sheets that lie on one another: their flat panels, the edges that are
