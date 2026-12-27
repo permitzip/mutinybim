@@ -221,6 +221,11 @@ describe("the model around it", () => {
     const mixed = cfsDeckCutList([{ ...rafter, slope: 0.16666 }, { ...rafter, slope: 2 / 12 }, { ...rafter, slope: -2 / 12 + 1e-13 }]);
     expect(steelCutRows(mixed, "metric").map((r) => r.slice(3))).toEqual([["16.67%", "1"], ["9.5°", "2"]]);
     expect(steelCutRows(mixed, "imperial").map((r) => r.slice(3))).toEqual([["2/12", "3"]]);
+    const square = mixed[0]!;
+    const skewCuts = [square, { ...square, skewDeg: [0, 18.4] as const }];
+    for (const units of ["imperial", "metric"] as const) {
+      expect(steelCutRows(skewCuts, units).map((r) => r.slice(-2))).toEqual([["-", "1"], ["0° / 18.4°", "1"]]);
+    }
   });
 
   it("prints its loads, checks and open items, and gives a guest the drawing alone", async () => {
