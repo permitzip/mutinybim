@@ -52,11 +52,11 @@ function valuesForType(def: PartTypeElement["definition"], values: Readonly<Reco
   return next;
 }
 
-/** Only a backed logical membership can name a port absent from the type.
- * A routed end always needs a real connector, even if the names coincide. */
+/** Service adapters own their logical port names independently of physical
+ * connectors. A routed end, even at the same key, is checked separately. */
 function logicalMember(reader: TrackedReader, part: PartInstance, port: string): boolean {
   const linkId = part.served?.[port];
-  if (!linkId || part.links?.[port]) return false;
+  if (!linkId) return false;
   const link = reader.find(linkId);
   if (link?.kind !== "service_link" || link.adapter === undefined || !serviceHasMember(link, part.id, port)) return false;
   const source = reader.find(link.source.elementId);
@@ -70,7 +70,7 @@ function logicalMember(reader: TrackedReader, part: PartInstance, port: string):
  * the new type has it, otherwise the one connector of the same domain.
  * Refuses when a connection would have nowhere to go.
  */
-function portRemap(reader: TrackedReader, before: readonly ResolvedConnector[], after: readonly ResolvedConnector[], used: readonly string[], part: PartInstance, typeName: string): Map<string, string> {
+function portRemap(before: readonly ResolvedConnector[], after: readonly ResolvedConnector[], used: readonly string[], part: PartInstance, typeName: string): Map<string, string> {
   const map = new Map<string, string>();
   const taken = new Set<string>();
   const pending: ResolvedConnector[] = [];
@@ -78,7 +78,7 @@ function portRemap(reader: TrackedReader, before: readonly ResolvedConnector[], 
   for (const port of used) {
     const old = before.find((c) => c.id === port);
     const same = after.find((c) => c.id === port && (!old || c.domain === old.domain));
-    if (same || (!old && logicalMember(reader, part, port))) {
+    if (same) {
       map.set(port, port);
       taken.add(port);
     } else if (old) pending.push(old);
@@ -157,14 +157,23 @@ export function retypeParts(reader: TrackedReader, working: Record<string, BimEl
     if (missing) refuse("invalid_value", `${part.mark || part.id}: ${missing.message}`, [part.id]);
     const before = resolveConnectors(current.definition, part.values);
     const after = resolveConnectors(type.definition, values);
-    const used = [...Object.keys(part.links ?? {}), ...Object.keys(part.served ?? {})];
-    const remap = portRemap(reader, before, after, used, part, type.definition.typeName);
+    const served = Object.keys(part.served ?? {});
+    const logical = new Set(served.filter((key) => logicalMember(reader, part, key)));
+    const used = new Set([...Object.keys(part.links ?? {}), ...served.filter((key) => !logical.has(key))]);
+    const remap = portRemap(before, after, [...used], part, type.definition.typeName);
+    const servedRemap = new Map<string, string>();
+    for (const key of served) {
+      if (logical.has(key)) continue;
+      const target = remap.get(key) ?? key;
+      if (logical.has(target)) refuse("has_dependents", `${part.mark || part.id} already has a logical connection at ${target}. Disconnect it before moving ${key} there.`, [part.id]);
+      servedRemap.set(key, target);
+    }
     const afterIds = new Set(after.map((c) => c.id));
     const intakes = part.intakes ? Object.fromEntries(Object.entries(part.intakes).filter(([id]) => afterIds.has(id))) : undefined;
     const connectorDispositions = part.connectorDispositions ? Object.fromEntries(Object.entries(part.connectorDispositions).filter(([id]) => afterIds.has(id))) : undefined;
     const { links: _links, served: _served, intakes: _intakes, connectorDispositions: _connectorDispositions, clearances: _clearances, supportedRunId: _support, positionId: _positionId, values: _values, typeId: _typeId, ...rest } = part;
     const nextLinks = remapRecord(part.links, remap);
-    const nextServed = remapRecord(part.served, remap);
+    const nextServed = remapRecord(part.served, servedRemap);
     const next: PartInstance = {
       ...rest,
       typeId: type.id,
@@ -185,7 +194,8 @@ export function retypeParts(reader: TrackedReader, working: Record<string, BimEl
       }
     }
     for (const [oldPort, linkId] of Object.entries(part.served ?? {})) {
-      const newPort = remap.get(oldPort) ?? oldPort;
+      const newPort = servedRemap.get(oldPort) ?? oldPort;
+      if (newPort === oldPort) continue;
       const link = working[linkId];
       if (link?.kind !== "service_link") continue;
       const members = link.members.map((m) => (m.elementId === part.id && m.connector === oldPort ? { ...m, connector: newPort } : m));
