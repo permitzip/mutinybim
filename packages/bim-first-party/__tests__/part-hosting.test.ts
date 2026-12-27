@@ -138,6 +138,7 @@ describe("what a part mounts on", () => {
     expect(partHosting("firm:light", mine)).toEqual({ mode: hosting, from: "type" });
     // One that is already there can still be renamed, or given a mounting the older app knows.
     expect(older(s, save({ ...mine, typeName: "Renamed" }))).toBeNull();
+    expect(older(s, save(old(mine)))).toMatch(/can't be saved yet/);
     expect(older(s, save({ ...mine, hosting: "ceiling" }))).toBeNull();
   });
 
@@ -225,15 +226,15 @@ describe("an old copy of a type the library now puts on a wall", () => {
   });
 });
 
-it("lights a type that says it hangs as a pendant, whatever its name says", () => {
+it.each([["Wall pack on cables", "wall"], ["Area light on cables", "pole"], ["Bollard on cables", "bollard"]])("lights %s as a pendant when it hangs", (familyName, inferred) => {
   const s = new Site();
   s.ok({ type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 });
   const place = (partId: string, definition: PartTypeDefinition): Command =>
     ({ type: "place_part", partId, typeId: `firm:${partId}`, partType: definition, levelId: "L1", position: { x: 0, y: 0 }, offsetMm: 2400 });
-  const mine = { ...from(old(TROFFER.definition), { kind: "script" }), familyName: "Wall pack on cables" };
+  const mine = { ...from(old(TROFFER.definition), { kind: "script" }), familyName };
   s.ok(place("blank", mine));
   s.ok(place("hung", { ...mine, hosting: "suspended" }));
-  expect(Object.fromEntries(collectLuminaires(s.head, 1).map((l) => [l.id, l.mountKind]))).toEqual({ blank: "wall", hung: "pendant" });
+  expect(Object.fromEntries(collectLuminaires(s.head, 1).map((l) => [l.id, l.mountKind]))).toEqual({ blank: inferred, hung: "pendant" });
 });
 
 describe("a mounting only a newer version knows, saved in a model", () => {

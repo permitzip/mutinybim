@@ -243,7 +243,9 @@ interface PartFeatureGate {
 const PART_FEATURE_GATES: readonly PartFeatureGate[] = [
   {
     feature: PARTS_HUNG_HOSTING_FEATURE,
-    needed: (d) => isHungHosting(d.hosting),
+    // Old whole-record editors may omit the mounting. Permit an explicit
+    // change to a familiar mode, never an implicit loss of the saved one.
+    needed: (d, prior) => isHungHosting(d.hosting) || (d.hosting === undefined && isHungHosting(prior?.hosting)),
     unchanged: (n, p) => n.hosting === p.hosting,
     cant: "doesn't store parts that hang below a ceiling or go above it",
   },
@@ -346,21 +348,23 @@ const PART_FEATURE_GATES: readonly PartFeatureGate[] = [
   },
 ];
 
-/** Part type capabilities written only when every connected peer advertises the corresponding protocol feature. */
-function checkPartTypeFeatures(next: PartTypeElement, prior: BimElement | undefined): void {
-  const def = next.definition;
-  // Also guard removal: an old part editor's whole replacement must not
-  // strip a newer datum simply because it could not read that field.
-  const priorFrames = prior?.kind === "part_type" ? prior.definition.datumFrames ?? [] : [];
-  if (!sameJson(def.datumFrames ?? [], priorFrames) && !peerReadsServiceFeature(PARTS_DATUM_FRAMES_FEATURE)) {
-    refuse("invalid_value", `${recordName(next)}'s named datum frames can't be changed from this older model version. Update the server and connected peers before editing datum frames`, [next.id]);
+/** Check the actual part-type transition, including inverses restored by
+ * Undo. The caller supplies the negotiated policy because schema upgrades
+ * are disabled while the inverse is constructed. */
+export function partTypeFeatureRefusal(next: BimElement | undefined, prior: BimElement | undefined, reads: (feature: string) => boolean): string | null {
+  const before = prior?.kind === "part_type" ? prior.definition : undefined;
+  const after = next?.kind === "part_type" ? next.definition : undefined;
+  if (!before && !after) return null;
+  // An old editor's whole replacement must not strip a newer datum.
+  if (!sameJson(after?.datumFrames ?? [], before?.datumFrames ?? []) && !reads(PARTS_DATUM_FRAMES_FEATURE)) {
+    return "Named datum frames can't be changed from this older model version. Update the server and connected peers before editing datum frames";
   }
+  if (!after || !next) return null;
   for (const gate of PART_FEATURE_GATES) {
-    if (!gate.needed(def, prior?.kind === "part_type" ? prior.definition : undefined)) continue;
-    if (prior?.kind === "part_type" && gate.unchanged(def, prior.definition)) continue;
-    if (peerReadsServiceFeature(gate.feature)) continue;
-    refuse("invalid_value", `${recordName(next)} can't be saved yet: the model server this model is open on is an older version that ${gate.cant}. Try again once the server is updated`, [next.id]);
+    if (!gate.needed(after, before) || (before && gate.unchanged(after, before)) || reads(gate.feature)) continue;
+    return `${recordName(next)} can't be saved yet: the model server this model is open on is an older version that ${gate.cant}. Try again once the server is updated`;
   }
+  return null;
 }
 
 /** A link written with `adapter` / `design` to a peer that doesn't read them goes out in the old shape, or is refused when the old shape can't say it. */
@@ -418,7 +422,8 @@ function checkTouched(base: Readonly<Record<string, BimElement>>, working: Recor
     if (!next) continue;
     if (next.kind === "part_type") {
       checkConnectors(working, next, base[id]);
-      checkPartTypeFeatures(next, base[id]);
+      const refusal = partTypeFeatureRefusal(next, base[id], peerReadsServiceFeature);
+      if (refusal) refuse("invalid_value", refusal, [id]);
     }
     if (next.kind === "part") {
       const prior = base[id];

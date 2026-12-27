@@ -592,12 +592,12 @@ export function placedLuminaire(
   const label = `${def.familyName} ${def.typeName}`.toLowerCase();
   const mounts = partHosting(part.typeId, def)?.mode;
   const mountKind: "ceiling" | "wall" | "pendant" | "pole" | "bollard" =
-    /\b(pole|area\s*light|site\s*light|parking\s*light|shoebox)\b/.test(label)
-      ? "pole"
-      : /\b(bollard)\b/.test(label)
-        ? "bollard"
-        : mounts === "suspended"
-          ? "pendant"
+    mounts === "suspended"
+      ? "pendant"
+      : /\b(pole|area\s*light|site\s*light|parking\s*light|shoebox)\b/.test(label)
+        ? "pole"
+        : /\b(bollard)\b/.test(label)
+          ? "bollard"
           : mounts === "wall_face" || /\b(wall|sconce|pack|exit)\b/.test(label)
             ? "wall"
             : /\b(pendant|suspended|linear)\b/.test(label)
