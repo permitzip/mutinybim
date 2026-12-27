@@ -119,7 +119,7 @@ export default defineScript({
 
 ## Czech, Polish and Hungarian text on a sheet
 
-Three small rooms named in Czech, Polish and Hungarian on a plan, and a note below it on sheet G-920. The names and the note keep every letter in the printed PDF.
+Three small rooms named in Czech, Polish and Hungarian on a plan, and a note below it on sheet G-981. The names and the note keep every letter in the printed PDF.
 
 Run it: `npm run example -- central-european-letters`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/central-european-letters.ts`](../../packages/bim-script/examples/central-european-letters.ts).
 
@@ -131,7 +131,7 @@ Run it: `npm run example -- central-european-letters`, or paste it to an assista
  * prints too.
  *
  * Run it on the demo with `npm run example -- central-european-letters --showcase`,
- * then print sheet G-920.
+ * then print sheet G-981.
  */
 import { building, defineScript, documents, units } from "@permitzip/bim-script";
 
@@ -157,12 +157,12 @@ export default defineScript({
     });
 
     const plan = documents.planView(ctx, { level, name: "Room names", scale: 50, discipline: "architecture", crop: { from: at(-1, -1), to: at(13, 4) } });
-    const sheet = documents.sheet(ctx, { number: "G-920", name: "Central European letters" });
+    const sheet = documents.sheet(ctx, { number: "G-981", name: "Central European letters" });
     documents.place(ctx, sheet, plan, { x: units.mm(300), y: units.mm(300) });
     ctx.edit({ type: "create_text_note", ownerId: sheet, itemId: "letters-note", at: { x: 160, y: 380 }, width: 160, paragraphs: [{ runs: [{ text: NOTE }] }] });
 
-    ctx.report("Text to find on the print", { sheet: "G-920", rooms: ROOMS, note: NOTE });
-    ctx.label("Three rooms and a note in Czech, Polish and Hungarian on sheet G-920");
+    ctx.report("Text to find on the print", { sheet: "G-981", rooms: ROOMS, note: NOTE });
+    ctx.label("Three rooms and a note in Czech, Polish and Hungarian on sheet G-981");
   },
 });
 ```
@@ -2954,6 +2954,58 @@ export default defineScript({
       placed: { duct: duct.id, firstSegment: run.segment(1) },
     });
     ctx.label(`FD-1: ${outlets.outletCount} outlets deliver ${CFM} CFM and need ${solved.inletStaticInWc.toFixed(2)} in. w.g. at the inlet`);
+  },
+});
+```
+
+## Whole-dwelling ventilation airflow for an apartment
+
+Draws a two-bedroom apartment as one space split into two rooms and works out its continuous outdoor airflow by ASHRAE 62.2-2022 Section 4.1.1 with mechanical.dwellingVentilation. Listing the rooms beside the apartment gives the same answer, because the floor counts once. Also a studio, the metric equation, a missing bedroom count and an unsupported credit. One airflow, not a compliance check.
+
+Run it: `npm run example -- dwelling-ventilation`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/dwelling-ventilation.ts`](../../packages/bim-script/examples/dwelling-ventilation.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- dwelling-ventilation
+ * Works out the continuous outdoor airflow ASHRAE 62.2-2022 Section 4.1.1 asks of a two-bedroom apartment and a studio.
+ * The apartment is read from its spaces. It is drawn as one space split into two rooms, and listing all three counts the
+ * floor once. This is one airflow, not a compliance check. Kitchen and bathroom exhaust are separate.
+ */
+import { building, defineScript, mechanical, units, type DwellingVentilationSpec } from "@permitzip/bim-script";
+
+const { ft } = units;
+// An isolated area, away from the building and other Showcase demos.
+const at = (x: number, y: number) => ({ x: ft(2200 + x), y: ft(1400 + y) });
+// The split_space command takes model millimeters: convert at the command boundary.
+const mm = (x: number, y: number) => ({ x: units.in_(ft(2200 + x), "mm"), y: units.in_(ft(1400 + y), "mm") });
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Draw an apartment as one space with two rooms inside it and work out its ventilation airflow." },
+  reads: { levels: true, kinds: ["wall", "opening", "room", "space", "space_separator"], calc: ["mech.dwelling_ventilation"] },
+  parameters: {},
+  run(ctx) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    building.walls(ctx, { level, points: [at(0, 0), at(40, 0), at(40, 26), at(0, 26)], closed: true, thickness: units.in(6), height: ft(9) });
+    const home = building.spaceInWalls(ctx, { level, inside: at(10, 10), number: "2A", name: "Apartment", id: "example-dwelling" });
+    const rooms = ["example-dwelling-west", "example-dwelling-east"];
+    ctx.edit({ type: "split_space", spaceId: home, childIds: rooms, separatorId: "example-dwelling-line", line: { start: mm(22, -1), end: mm(22, 27) } });
+
+    const check = (label: string, spec: DwellingVentilationSpec) => {
+      const answer = mechanical.dwellingVentilation(ctx, spec);
+      if (!answer.ok) throw new Error(answer.reason);
+      ctx.report(label, { ...Object.fromEntries(answer.run.values.map((v) => [v.key, v.value])), issues: answer.run.issues.map((i) => i.message) });
+    };
+    const twoBedroom = { edition: "2022", unitSystem: "ip", bedrooms: 2 } as const;
+    check("Two bedrooms, from the outer space", { ...twoBedroom, spaces: [home] });
+    check("Two bedrooms, with its rooms listed too", { ...twoBedroom, spaces: [home, ...rooms] });
+    check("Studio, 450 ft²", { ...twoBedroom, bedrooms: 0, floorArea: units.of("area", 450, "ft2") });
+    check("Two bedrooms, metric equation", { ...twoBedroom, unitSystem: "si", spaces: [home] });
+    // Nobody has said how many bedrooms there are.
+    check("Bedrooms not given", { edition: "2022", unitSystem: "ip", spaces: [home] });
+    check("Infiltration credit asked for", { ...twoBedroom, spaces: [home], adjustments: ["infiltration_credit"] });
+    ctx.label("Apartment ventilation airflow");
   },
 });
 ```
@@ -8310,6 +8362,12 @@ export default defineScript({
     const venting = checks.clashReport(ctx, { onlyRules: ["trap-arm-length", "common-vent"], scope: "touched", detail: "compact", maxFindings: 20 });
     ctx.report("Back-to-back lavatories", { fitting: double, venting_findings: venting.total, messages: (venting.findings ?? []).map((f) => f.message) });
 
+    // Bridge two existing ends at 1 in 48. The gap is 2400 mm and the downstream end is 50 mm lower.
+    const drain = { ...base, size: pvc(2), slope: { rise: units.in(0.25), per: units.ft(1) } };
+    const high = routes.along(ctx, { ...drain, height: units.mm(1010), points: [pt(0, 4000), pt(480, 4000)] });
+    const low = routes.along(ctx, { ...drain, height: units.mm(950), points: [pt(2880, 4000), pt(3360, 4000)] });
+    routes.along(ctx, { ...drain, from: routes.atRunEnd(high.segment(1), "end"), to: routes.atRunEnd(low.segment(1), "start"), points: [] });
+
     ctx.note({ publicNote: "Demonstrate a 45 degree wye, a short pipe stub, a trunk resize that slides its branch fitting, and back-to-back lavatories on a double sanitary tee, on a synthetic sanitary system." });
     ctx.label("Sanitary fitting rules: wye, short stub, resize with slide, double sanitary tee");
   },
@@ -9760,6 +9818,54 @@ export default defineScript({
       changed: impact.changed.map((p) => ({ mark: p.mark, changes: p.changes.map((c) => `${c.label}: ${String(c.before)} -> ${String(c.after)}${c.unit ? ` ${c.unit}` : ""}`) })),
     });
     ctx.label("List every heater a type airflow change reaches");
+  },
+});
+```
+
+## Gutter and downpipe on one roof eave
+
+Places a rectangular gutter on a selected shed roof edge and connects its round outlet to a named storm inlet with a vertical gravity downpipe.
+
+Run it: `npm run example -- eave-drain`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/eave-drain.ts`](../../packages/bim-script/examples/eave-drain.ts).
+
+```ts
+/** Synthetic dimensions only. Select the profile and discharge for your project. */
+import { building, defineScript, parts, plumbing, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+// Keep the fixture clear of the main Showcase building.
+const origin = { x: 90_000, y: -60_000 };
+const point = (x: number, y: number) => ({ x: mm(origin.x + x), y: mm(origin.y + y) });
+
+export default defineScript({
+  kind: "layout",
+  parameters: {},
+  reads: { levels: true, kinds: ["architecture.roof", "part", "part_type", "mep_system", "run_segment", "load_point"] },
+  run(ctx) {
+    ctx.note({ publicNote: "Drain one synthetic shed eave to the selected storm inlet." });
+    const level = building.level(ctx, { id: "eave-level", name: "Synthetic eave datum", elevation: mm(1200) });
+    const roof = building.roof(ctx, {
+      id: "eave-demo", level, form: "shed", slopeRise: 0.2, slopeDirectionDeg: 90,
+      baseOffset: mm(3000), thickness: mm(150),
+      points: [point(0, 0), point(6000, 0), point(6000, 3000), point(0, 3000)],
+    });
+    // The outlet station is on the eave. The downpipe axis is half a gutter width outside it.
+    const inlet = parts.part("Synthetic storm inlet", { category: "plumbing_fixture", type: "Receiving port" });
+    inlet.box({ length: mm(200), width: mm(200), height: mm(100) });
+    inlet.connectorAt({
+      id: "in", label: "Inlet", domain: "pipe", systemKind: "storm", shape: "round", diameter: mm(76.2),
+      at: [mm(0), mm(0), mm(100)], facing: [0, 0, 1], flowDirection: "in",
+    });
+    ctx.edit({
+      type: "place_part", partId: "eave-inlet", typeId: "eave-inlet-type", partType: inlet.build(),
+      levelId: level, position: { x: origin.x + 2000, y: origin.y - 90 }, mark: "IN-1",
+    });
+    plumbing.drainEave(ctx, {
+      id: "eave-demo-drain", roof, facetIndex: 0, edgeIndex: 0, outlet: point(2000, 0),
+      gutter: { width: mm(180), depth: mm(120), thickness: mm(2) },
+      pipe: { nominal: mm(76.2), material: "pvc" }, systemId: "eave-storm",
+      termination: { kind: "connect", elementId: "eave-inlet", port: "in" },
+    });
   },
 });
 ```
@@ -17987,6 +18093,58 @@ export default defineScript({
 });
 ```
 
+## Conduit routes round a column, suggested and measured
+
+Draws a 24 in. column in the way of a straight 1 in. EMT run and asks routes.suggestConduit for level routes that stay 3 in. clear. Reports each route's length, bends and total bend angle, and why the straight one fails. Draws no conduit until a person gives the number of the route to draw.
+
+Run it: `npm run example -- conduit-route-suggestions`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/conduit-route-suggestions.ts`](../../packages/bim-script/examples/conduit-route-suggestions.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Suggest routes for one conduit round a column.
+ *
+ * Draws a synthetic 24 in. column in the way of a straight 1 in. EMT run, then
+ * asks for level routes between the run's two ends that stay 3 in. clear. Each
+ * suggestion was built on a copy and measured. Look at them, then run again
+ * with route set to the one you want: only then is a conduit drawn.
+ */
+import { building, defineScript, routes, units, type ConduitRouteCandidate } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "route",
+  notes: { publicNote: "Draw a column in the way of a conduit and find the routes that clear it." },
+  reads: { all: true, linked: true },
+  parameters: {
+    route: { type: "number", label: "Suggestion to draw (0 draws none)", default: 0 },
+  },
+  run(ctx, { route }) {
+    if (ctx.model.find("example-route-column")) throw new Error("This model already has the example's column. Use a fresh model.");
+    const at = (x: number, y: number) => ({ x: units.ft(-120 + x), y: units.ft(-120 + y) });
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    building.column(ctx, { id: "example-route-column", level, at: at(10, 9.5), width: units.ft(2), depth: units.ft(2), height: units.ft(12) });
+
+    const found = routes.suggestConduit(ctx, {
+      level, size: routes.conduit(units.in(1), "emt"), system: { id: "example-route-power", kind: "power", name: "Power (route example)" },
+      height: units.ft(9),
+      start: { at: at(0, 10), facingDeg: 0 },
+      end: { at: at(20, 10), facingDeg: 180 },
+      region: { min: at(-1, 4), max: at(21, 16) },
+      clearance: units.in(3), // The project's own figure goes here. The kit has no default.
+    });
+    const row = (c: ConduitRouteCandidate) => ({
+      rank: c.rank, status: c.status, lengthFt: Math.round(units.in_(c.length, "ft") * 100) / 100, bends: c.bends, bendDeg: c.bendDeg, reasons: c.reasons,
+    });
+    ctx.report("Conduit routes", { status: found.status, message: found.message, suggested: found.suggestions.map(row), rejected: found.rejected.map(row), notChecked: found.notChecked });
+
+    if (route === 0) return;
+    const pick = found.suggestions[route - 1];
+    if (!pick) throw new Error(`There are ${found.suggestions.length} clear routes. Give route a number from 1 to ${found.suggestions.length}, or 0.`);
+    routes.along(ctx, { ...pick.route, id: "example-route-conduit" });
+  },
+});
+```
+
 ## Duct bank and conduit
 
 A 2 x 3 duct bank of 4 in. PVC buried 3 ft below grade, bending at each way's minimum radius from the add-on's conduit table, with a 90° stub-up into the building. Inside, a 3/4 in. EMT run with one-shot bends and a 30° kick. A site power plan on sheet E-105.
@@ -20076,6 +20234,40 @@ export default defineScript({
       closed: all.filter((b) => b.state === "closed").map(row),
       note: all.length === 0 ? "No visible branches on this model." : `${all.length} visible branches.`,
     });
+  },
+});
+```
+
+## Verify saved variants in tender order
+
+Checks the selected sequence of saved copies against the declared order and named heads. Replace the sample pins with your saved versions. Returns only a review report.
+
+Run it: `npm run example -- ordered-variants`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/ordered-variants.ts`](../../packages/bim-script/examples/ordered-variants.ts).
+
+```ts
+/**
+ * G-975 compares two independent options. This tender instead allows the heat
+ * pump only after triple glazing. Save Main, the glazing copy made from it,
+ * and the heat pump copy made from that copy. Replace the example pins below
+ * with their saved ids and revisions. Missing copies cannot verify a choice.
+ */
+import { branches, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {
+    orderedVariants: {
+      base: { lineageId: "main", versionId: "base", revision: 20 },
+      order: [
+        { id: "triple-glazing", saved: { lineageId: "glazing", versionId: "glazing-save", revision: 21 } },
+        { id: "heat-pump-b", saved: { lineageId: "both", versionId: "both-save", revision: 22 } },
+      ],
+      selected: ["triple-glazing", "heat-pump-b"],
+    },
+  },
+  parameters: {},
+  run(ctx) {
+    ctx.report("Saved option order", branches.orderedVariants(ctx));
   },
 });
 ```
@@ -34932,7 +35124,7 @@ export default defineScript({
 
 ## Posts and pipes inside a stud wall
 
-A 2x6 wall whose layer set marks its stud layer with studSpace: true. The hard clash check leaves a post and a pipe that fit between the studs' faces alone, and says how far a deeper post and an off-centre pipe stand into which layer. A smaller post and a pipe moved 1 in. clear both.
+A 2x6 wall whose layer set marks its stud layer with studSpace: true. The hard clash check leaves a post and a pipe that fit between the studs' faces alone, and a drain arm that comes in through one face and turns down between them. It says how far a deeper post and an off-centre pipe stand into which layer. A smaller post and a pipe moved 1 in. clear both.
 
 Run it: `npm run example -- wall-stud-space`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wall-stud-space.ts`](../../packages/bim-script/examples/wall-stud-space.ts).
 
@@ -34946,9 +35138,13 @@ Run it: `npm run example -- wall-stud-space`, or paste it to an assistant connec
  * device box that fits between the two faces of the studs is no clash. One
  * that doesn't fit is, and the finding says how far it stands into which layer.
  *
+ * A drain arm or a supply stub may also come in square through the boards on
+ * one face and turn or end in the studs. A pipe that goes on out of the other
+ * face is a clash and needs a wall opening, which also clears a hose bibb.
+ *
  * Here a 2x6 wall with 1/2 in. sheathing outside and 5/8 in. gypsum board
  * inside holds a post and a pipe that fit, a post too deep for the studs, and
- * a pipe too near the inside face. A smaller post and a pipe moved 1 in. clear both.
+ * a pipe too near the inside face. A drain arm comes in from the room. A smaller post and a pipe moved 1 in. clear both.
  *
  * Give the wall `exteriorSide` when its layers differ from face to face:
  * without it the check can't tell where the studs lie and the wall stays solid.
@@ -34992,6 +35188,12 @@ export default defineScript({
       system: { id: `sample-stud-${name}`, kind: "domestic_cold_water", name: `DCW ${name}` }, points: [at(xFt, yIn), at(xFt + 3, yIn)],
     }).segment(1);
     const fits = [post("P-1", 2, 5.5), pipe("1", 3.5, 0)];
+    // A trap arm from a fixture in the room, to the studs' centre and down.
+    const arm = routes.along(ctx, {
+      level, domain: "pipe", size: routes.pipe(inch(1.5), "pvc"), height: ft(1.5), system: { id: "sample-stud-arm", kind: "sanitary", name: "SAN 1" },
+      points: [at(14.5, -20), at(14.5, 0), { ...at(14.5, 0), height: ft(0.25) }],
+    });
+    ctx.report("Drain arm into the studs", checks.clashReport(ctx, { ids: [arm.segment(1), arm.segment(2)], involving: true, types: ["hard"], detail: "full" }));
     const deep = post("P-2", 8, 7);
     const near = pipe("2", 10, -2.5);
     const check = (ids: string[]) => checks.clashReport(ctx, { ids, involving: true, types: ["hard"], detail: "full" });
@@ -37028,6 +37230,61 @@ export default defineScript({
 });
 ```
 
+## Work out paint volume and containers from measured areas
+
+Works out a wall paint for two rooms, 100 m² in two coats at 10 m² a litre with 10 % waste, as 22 L in five 5 L containers, and a primer in square feet and US gallons with no container size. Coverage and waste are example inputs. Makes no edits.
+
+Run it: `npm run example -- coating-quantities`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/coating-quantities.ts`](../../packages/bim-script/examples/coating-quantities.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- coating-quantities
+ * Coverage, waste and container size below are example inputs. Take the real ones from the product's data sheet.
+ * Give measured net areas, before waste: this adds the waste, so an area that already has it would count it twice.
+ */
+import { cost, defineScript, units } from "@permitzip/bim-script";
+
+const m2 = (value: number) => units.of("area", value, "m2");
+const litres = (value: number) => units.of("volume", value, "L");
+const percent = (value: number) => units.of("ratio", value, "%");
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const quantities = cost.coatingQuantities([
+      {
+        product: "Wall paint, eggshell",
+        areas: [{ label: "101", area: m2(62) }, { label: "102", area: m2(38) }],
+        coats: 2,
+        coverage: { area: m2(10), volume: litres(1) },
+        waste: percent(10),
+        containerVolume: litres(5),
+      },
+      {
+        // US units: one coat, 350 sq ft a gallon, and no container size, so none are counted.
+        product: "Primer",
+        areas: [{ label: "102", area: units.of("area", 409, "ft2") }],
+        coats: 1,
+        coverage: { area: units.of("area", 350, "ft2"), volume: units.of("volume", 1, "gal") },
+        waste: percent(5),
+      },
+    ]);
+    for (const q of quantities) {
+      const unit = q.input.product === "Primer" ? "gal" : "L";
+      const volume = (m: typeof q.requiredVolume) => Number(units.in_(m, unit).toFixed(3));
+      ctx.report(`${q.input.product}, ${unit}`, {
+        applied: volume(q.appliedVolume), waste: volume(q.wasteVolume), required: volume(q.requiredVolume),
+        byArea: q.areas.map((a) => ({ where: a.label, required: volume(a.requiredVolume) })),
+        ...(q.containers ? { containers: q.containers.count, purchase: volume(q.containers.purchaseVolume), leftover: volume(q.containers.leftoverVolume) } : {}),
+      });
+    }
+  },
+});
+```
+
 ## Measure ridge, hip, eave and rake lengths
 
 Draws a gable, a hip and a shed roof and reports the length of each kind of edge along the slope. With showcase set to true, measures the gable on Showcase A-1109 with its skylight taken out of the ridge.
@@ -38653,6 +38910,60 @@ function report(ctx: ScriptContext): void {
 }
 ```
 
+## Print a 3D view in color or in gray
+
+A red wall and a blue wall on a floor, in two shaded 3D views on one sheet: one in the materials' own colors, one with `surfaceColors: "gray"`, where each wall is as light or dark as its color.
+
+Run it: `npm run example -- surface-colors`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/surface-colors.ts`](../../packages/bim-script/examples/surface-colors.ts).
+
+```ts
+/**
+ * A 3D view in color and in gray, side by side on a sheet.
+ *
+ * One red wall and one blue wall stand on a floor. A shaded 3D view prints
+ * them in the colors the 3D editor shows. The second view asks for gray
+ * instead (`surfaceColors: "gray"`): each wall is as light or dark as its own
+ * color, so the two still differ. A black and white print does the same to the
+ * first view.
+ *
+ * Run it: `npm run example -- surface-colors`, or paste it to an assistant
+ * connected to the MutinyBIM tool server ("run this script").
+ */
+import { building, defineScript, documents, rendering, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+// Clear of the Showcase campus.
+const at = (x: number, y: number) => ({ x: ft(1900 + x), y: ft(2200 + y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const floor = building.floor(ctx, { level, points: [at(0, 0), at(16, 0), at(16, 10), at(0, 10)], thickness: inch(6), id: "color-floor" });
+    const walls = ([["red", "#c03020", 3, 4], ["blue", "#2050c0", 7, 8]] as const).map(([name, color, y, height]) => {
+      const material = rendering.defineMaterial(ctx, { id: `project.sample_${name}`, name: `Sample paint, ${name}`, color, category: "wall" });
+      const wall = building.wall(ctx, { id: `wall-${name}`, level, from: at(2, y), to: at(14, y), thickness: inch(8), height: ft(height) });
+      rendering.setMaterial(ctx, [wall], material);
+      return wall;
+    });
+
+    const sheet = documents.sheet(ctx, { number: "A-954", name: "Surface colors", discipline: "architecture" });
+    const views = (["material", "gray"] as const).map((surfaceColors, i) => {
+      const view = documents.view3d(ctx, { name: `Walls, ${surfaceColors}`, lookFrom: "south_west", projection: "orthographic", showCropBox: false, fitElements: [floor, ...walls] });
+      documents.setView(ctx, view, { visualStyle: "shaded_edges", surfaceColors, discipline: "architecture" });
+      documents.place(ctx, sheet, view, { x: units.mm(230 + 330 * i), y: units.mm(300) }, 24);
+      return view;
+    });
+    documents.renderSheet(ctx, sheet, { label: "Walls in color and in gray", maxPx: 1400 });
+    ctx.report("Surface colors", { views, walls });
+    ctx.note({ publicNote: "A red wall and a blue wall in two shaded 3D views, one in color and one in gray." });
+    ctx.label("Shaded 3D views in color and in gray");
+  },
+});
+```
+
 ## Print parts on a floor in a shaded 3D view
 
 Three equipment mats on a 60 x 40 ft floor, on a sheet in a 3D view shaded with edges. Each mat prints whole on the floor, and Print Proof reports no faces_unordered finding.
@@ -39682,6 +39993,75 @@ export default defineScript({
     })));
     ctx.report("Fall hazards: guarded length per surface", review.surfaces.map((s) => ({ surface: s.id, kind: s.kind, guarded_ft: feet(s.guardedMm), unguarded_ft: feet(s.unguardedMm), guards: s.guardIds.join(", ") })));
     if (review.skipped.length > 0) ctx.report("Fall hazards: left out", review.skipped);
+  },
+});
+```
+
+## Constructability review: details that often become RFIs
+
+A sample bay on a level of its own with a partition 2 ft short of the slab over it and a supply duct open at one end. Counts the constructability findings by category and level, lists what it could not judge, and raises a question on the first finding. With the showcase option it reviews Showcase Level 1 instead and builds nothing.
+
+Run it: `npm run example -- constructability-review`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/constructability-review.ts`](../../packages/bim-script/examples/constructability-review.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * The details that often turn into RFIs, counted by category and level. A
+ * sample bay on a level of its own: a partition that stops 2 ft under the slab
+ * over it, and a supply duct left open at one end. checks.constructability
+ * runs the constructability rule set, counts each finding once, says which
+ * rules ran and what it could not judge, and the script raises a question on
+ * the first finding with documents.addQuestion.
+ *
+ * With `showcase` on, it builds nothing and reviews Level 1 of the Showcase
+ * (sheet G-955 draws the same review live).
+ *
+ * These are coordination and buildability findings, not a code check.
+ * Run locally with `npm run example -- constructability-review`.
+ */
+import { building, checks, defineScript, documents, routes, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+const inch = units.in;
+// Plan in feet, clear of anything else in the model.
+const at = (x: number, y: number) => ({ x: ft(2800 + x), y: ft(2800 + y) });
+const rect = (x0: number, y0: number, x1: number, y1: number) => [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)];
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    showcase: { type: "boolean", label: "Review Showcase Level 1 instead of building a sample bay", default: false },
+  },
+  run(ctx, { showcase }) {
+    let level: string;
+    if (showcase) {
+      ctx.label("Review Showcase Level 1 for details that often become RFIs");
+      level = "Level 1";
+    } else {
+      ctx.label("Build a sample bay and review it for details that often become RFIs");
+      ctx.note({ publicNote: "Add a sample bay with a partition short of the slab and an open duct end, then count the constructability findings and ask about the first." });
+      level = building.level(ctx, { name: "Constructability sample", elevation: ft(600) });
+      const above = building.level(ctx, { name: "Constructability sample above", elevation: ft(612) });
+      building.floor(ctx, { level: above, points: rect(0, 0, 30, 20), thickness: inch(8), mark: "SAMPLE SLAB" });
+      building.wall(ctx, { level, from: at(5, 2), to: at(5, 18), thickness: inch(5), height: ft(10) });
+      routes.along(ctx, { level, domain: "duct", size: routes.rect(inch(14), inch(10)), system: { id: "cr-supply", kind: "supply_air", name: "Sample supply" }, height: ft(9), points: [at(8, 10), at(26, 10)] });
+    }
+
+    const review = checks.constructability(ctx, { levels: [level], maxFindings: 20 });
+    ctx.report("Constructability: counts", { total: review.total, byCategory: review.byCategory, byLevel: review.byLevel.map((r) => [r.level, r.total]), outside: review.outside });
+    ctx.report("Constructability: findings", review.findings.map((f) => `${f.category} | ${f.rule} | ${f.elementIds.join(", ")} | ${f.message}`));
+    // A zero is only as good as what ran: rules with nothing to check, and elements no rule could judge.
+    ctx.report("Constructability: what it could not judge", {
+      notRun: review.rules.filter((r) => r.state !== "ran").map((r) => `${r.rule}: ${r.state}${r.why ? ` (${r.why})` : ""}`),
+      notChecked: review.notChecked.map((n) => `${n.rule}: ${n.message}`),
+      unread: review.unread?.message ?? null,
+    });
+
+    const first = review.findings[0];
+    if (!showcase && first) {
+      documents.addQuestion(ctx, { text: `Constructability (${first.category}): ${first.message}`, askOf: "Architect", elementIds: [...first.elementIds] });
+    }
   },
 });
 ```

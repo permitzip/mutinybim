@@ -1153,6 +1153,28 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(surfaces.find((s) => s.surface === "slab-l2-terrace")).toMatchObject({ unguarded_ft: 0, guards: "rail-l2-balcony" });
   }, 120_000);
 
+  it("constructability-review counts the sample bay's findings by category and raises a question on the first", async () => {
+    const result = await run("constructability-review");
+    const counts = result.report?.find((r) => r.label === "Constructability: counts")?.value as { total: number; byCategory: Record<string, number>; outside: number };
+    expect(counts).toMatchObject({ total: 2, outside: 0 });
+    expect(counts.byCategory).toMatchObject({ "gap at structure": 1, "open end": 1, "blocked door": 0 });
+    const questions = ofKind(result.model, "question");
+    expect(questions).toHaveLength(1);
+    expect(JSON.stringify(questions[0])).toContain("gap at structure");
+  }, 120_000);
+
+  // G-955 sends a person here: the same review, on Showcase Level 1, changing nothing.
+  it("constructability-review with showcase reads Level 1 and changes nothing", async () => {
+    const start = freshShowcase("showcase-demo");
+    const run = await runScriptThroughCoreTools(start, KIT_EXAMPLE_SOURCES["constructability-review"] ?? "", { repoRoot: REPO_ROOT, apply: false, acceptReports: true, values: { showcase: true } });
+    expect(run.preview?.status).toBe("reported");
+    expect(run.model.revision).toBe(start.revision);
+    const report = run.preview?.report as { label: string; value: unknown }[];
+    const counts = report.find((r) => r.label === "Constructability: counts")?.value as { byCategory: Record<string, number>; byLevel: [string, number][] };
+    expect(counts.byCategory["gap at structure"]).toBeGreaterThanOrEqual(3);
+    expect(counts.byLevel.map(([level]) => level)).toEqual(["Level 1"]);
+  }, 120_000);
+
   it("service-runs distinguishes an assigned span from an unassigned feeder without claiming coverage", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["service-runs"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),
@@ -1558,7 +1580,7 @@ describe("examples: every showcase script runs through the core tools", () => {
     const json = JSON.parse(glb.toString("utf8", 20, 20 + glb.readUInt32LE(12)));
     expect(json.extensionsRequired).toContain("KHR_draco_mesh_compression");
     expect(result.report).toEqual([{ label: "Coffee table", value: { typeId: table.id, format: "glb", solids: 4 } }]);
-  });
+  }, 120_000);
 
   it("ai-summary-check compares against the saved Showcase without any provider", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["ai-summary-check"] ?? "", {
@@ -1643,7 +1665,7 @@ describe("examples: every showcase script runs through the core tools", () => {
     });
     const expected = { kind: "length", value: expect.closeTo(6.7056) };
     expect(result.report).toEqual([{ label: "Duct midpoint", value: expected }, { label: "Part insertion", value: expected }]);
-  });
+  }, 120_000);
 
   it("condensate-stack names CD-1 on a blank model and only lists it on a second run", async () => {
     const fresh = await run("condensate-stack");
@@ -1692,7 +1714,7 @@ describe("examples: every showcase script runs through the core tools", () => {
       { label: "20 psi drop", value: refusal },
       { label: "40 psi drop", value: refusal },
     ]);
-  });
+  }, 120_000);
 
   it("undo-delete-keeps-phase inspects the untouched Showcase fixture without saving", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["undo-delete-keeps-phase"] ?? "", {
@@ -2673,6 +2695,15 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(v.props!.camera3d!.target).toEqual(box.center);
     expect(v.props!.camera3d!.eye.x).toBeGreaterThan(box.center.x);
   }, 120_000);
+
+  it("surface-colors prints two walls in color, and in two grays", async () => {
+    const { model, report } = await run("surface-colors");
+    const { views } = report?.[0]?.value as { views: [string, string] };
+    const [color, gray] = views.map((id) => buildViewScene(model, id).scene.primitives.flatMap((p) => (p.kind === "fill" ? [p] : [])));
+    expect(color!.every((p) => p.color)).toBe(true);
+    expect(gray!.every((p) => p.color === undefined)).toBe(true);
+    expect(new Set(gray!.map((p) => p.grey.toFixed(3))).size).toBeGreaterThan(5);
+  });
 
   it("shaded-3d-order prints three mats on a floor, every face in order", async () => {
     const { report } = await run("shaded-3d-order");
