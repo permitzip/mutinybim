@@ -40,6 +40,7 @@ import {
   ROOM_LOAD_SAVE_CHECK,
   OCCUPANT_DIVERSITY_POINT,
   SEQUENCE_VENTILATION_POINT,
+  STAGED_UNIT_CHART,
   UNIT_VENTILATION_CHART,
 } from "@permitzip/bim-pack-thermal";
 import { BUILTIN_LIBRARY_VERSION, guard, isDuctDesignCommand, ductDesignCommandSchemas, refuse, type BlockTableDef, type FieldProviderRow, type NetworkAdapterItem, type PackCommandDef, type PressureTargetRow, type TagFieldAliasRow, type TagStylePresetRow } from "@permitzip/bim-kernel";
@@ -250,7 +251,7 @@ export const MECHANICAL_CONTRIBUTIONS: readonly ErasedContribution[] = [
   contribute(CATALOG_ENTRY_POINT, [ENERGY_CODE_CATALOG_ROW, IAQ_DESIGN_CATALOG_ROW, DUCT_CUT_LIST_CATALOG_ROW]),
   contribute(SEQUENCE_VENTILATION_POINT, [SEQUENCE_VENTILATION_READER]),
   contribute(OCCUPANT_DIVERSITY_POINT, [OCCUPANT_DIVERSITY_READER]),
-  contribute(CHART_KIND_POINT, [UNIT_VENTILATION_CHART]),
+  contribute(CHART_KIND_POINT, [UNIT_VENTILATION_CHART, STAGED_UNIT_CHART]),
   contribute(CHART_SPACE_POINT, [PSYCHROMETRIC_CHART_SPACE]),
   contribute(CHART_SOURCE_POINT, [UNIT_AIR_STATES_SOURCE]),
   contribute(LINT_RULE_POINT, withLintRank([...balanceRules, ...routeCrossingRules, ...opposedTakeoffRules, tapRimRule, energyCodeOptionRule, occupancyBelowTableRule, ...controlPointRules, ...sequenceRules], BALANCE_LINT_RANK)),
