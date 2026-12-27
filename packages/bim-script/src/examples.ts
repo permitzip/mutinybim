@@ -181,6 +181,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "lined-return-elbow-sound", title: "Lined return elbow: sound taken off, room noise and speech between offices",
     builds: "Draws two shop-built return elbows, each up from a ceiling grille, through a 90° turn and over, with a 1 in. liner. Reads one elbow's attenuation per octave band and the noise a ceiling unit leaves in the office (NC, with a limit on dBA) with mechanical.ductAcoustics, from entered sound power, then the speech carried to the next office up one elbow, across the ceiling space and down the other with mechanical.roomCrosstalk. Bands with no published value are withheld in words.",
     topics: ["acoustics", "sound", "noise", "duct noise", "sound attenuation", "attenuation", "octave band", "lined duct", "duct liner", "acoustic liner", "return elbow", "lined elbow", "sound boot", "transfer duct", "return air", "plenum return", "crosstalk", "speech privacy", "NC", "noise criteria", "dBA", "insertion loss", "sound power", "STC", "CAC", "silencer", "mechanical.ductAcoustics", "mechanical.roomCrosstalk", "M-405"] },
+  { name: "condensate-schematic", title: "Condensate drain schematic with a trap and an indirect waste receptor",
+    builds: "Plans a cooling unit, a trap and a receptor. Shows only the logical condensate links in a live HVAC schematic. Leaves pipe routing, slope, trap dimensions and the physical air gap to the piping design.",
+    topics: ["condensate", "condensate schematic", "condensate drain", "pan", "gravity drain", "indirect waste", "trap", "mechanical.linkSystems", "mechanical.createSchematicView"] },
   { name: "hydronic-outlet", title: "Connect a water outlet on equipment with air ducts",
     builds: "Plans a heater and coil and connects their heating water ports with mechanical.linkSystems. The link is logical and makes no pipe runs.",
     topics: ["mechanical.linkSystems", "hydronic outlet", "water outlet", "heating water supply", "sourcePort", "mixed air and water", "pipe connector", "hydronic link"] },
@@ -483,6 +486,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "yard-race", title: "Race forklifts and dumpers round a yard in the Showcase", fixture: "showcase", builds: "On Showcase sheet G-452, a forklift with its forks up drives at a low beam and a dumper at a barrier. Reports what each one meets and how far it had moved, then plays the three-lap race through on foot. Changes nothing.", topics: ["forklift", "dumper", "site dumper", "race", "racing", "laps", "gates", "game", "multiplayer", "clearance", "headroom", "low beam", "will it fit under", "checks.move", "games.simulate", "G-452"] },
   { name: "forklift-and-pallets", title: "Forklift that carries loads, with pallets, on any level", builds: "A forklift whose forks lift and carry loads while people walk, and up to nine pallets of cartons for it, on the level you name and facing the way you say. Drive in under a pallet, hold R to lift it, take it anywhere and stack it. Says so if there is no floor there.", topics: ["forklift", "forks", "pallet", "load", "carry", "lift", "pick up", "stack", "drive", "vehicle", "walk", "play", "game", "warehouse", "store room", "cartons", "interactive parts", "place on a level"] },
   { name: "carry-a-load", title: "Lift a crate and check a forklift at a gate with empty and loaded forks", fixture: "showcase", builds: "On Showcase sheet G-456, the same forklift backs out through the same gate twice: with its forks empty, and with the long crate on them as one more piece of the vehicle. Reports what each one meets and how far the truck had gone. Changes nothing.", topics: ["forklift", "load", "pallet", "crate", "carry", "wide load", "gate", "low beam", "clearance", "will it fit", "vehicle", "checks.move", "PartBuilder.load", "G-456", "lift a crate", "crate on forks", "empty truck", "load a truck", "carry a load", "loaded truck", "forklift load", "carry a pallet", "crate through gate", "with and without load"] },
+  { name: "ladder-and-trips", title: "Get a motor up on a roof: a ladder to stand up, and two trips", builds: "A flat roof with no way up but a ladder, two ladders, a tool bag, a motor and a compressor nobody can lift alone. Reports which ladder reaches the roof, how many trips it takes and what is too heavy, and makes a game of it: carry the ladder to the wall, stand it there, climb it and go back for the rest.", topics: ["ladder", "climb", "roof access", "carry", "two hands", "weight", "trips", "tools", "game", "walk", "service", "PartBuilder.leans", "games.lean", "games.trips", "G-462"] },
   { name: "room-to-open", title: "Can anyone open the panels behind the screen", builds: "Two of the same rooftop unit behind one screen, each with an access panel on hinges and a filter rack that slides out. Tries both where they stand and reports the room each needs, the room there is and what is in the way. One unit opens and the other can't.", topics: ["rooftop unit", "service", "serviceable", "access panel", "filter", "screen", "clearance", "hinge", "slide", "in the way", "how much room", "checks.uses"] },
   { name: "forklift-turn", title: "Check a forklift's tail swing in a tight turn", builds: "A forklift that steers with its rear wheels turns left beside a pallet rack. From one line its counterweight swings into the rack; from 400 mm farther away it doesn't. Reports which piece meets what, the distance proven clear and the distance by which they surely touch.", topics: ["forklift", "steering", "rear steer", "turning", "tail swing", "swept path", "turning radius", "aisle width", "rack", "vehicle", "truck", "clearance", "checks.move"] },
   { name: "avatars", title: "Avatars to wear while walking", builds: "A site worker in a hi-vis vest and hard hat, a robot with a jet pack and a dragon that flaps its wings, each a part with bodies, joints and an avatar that says how it stands, walks, crouches and flies. Press W in 3D and choose one under Avatar.", topics: ["avatar", "character", "person", "robot", "dragon", "animal", "costume", "wear", "walk together", "multiplayer", "game", "gait", "animation", "joints", "loft", "sculpt", "plain colour"] },
@@ -829,6 +833,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["asset register", "handover", "closeout", "cobie", "warranty", "maintenance", "expected life", "equipment list", "o&m", "facilities", "schedule"],
   },
   {
+    name: "record-set",
+    title: "As-built record set and its live check",
+    builds: "Draws two record sheets, plans an as-built record set (each page's sha384 fingerprint as it prints now) and places a live record set check on a third sheet. Signing is the host's step with ML-DSA-87; documents.verifyRecordSet checks an issued set.",
+    topics: ["record set", "record drawings", "as built", "closeout", "issue", "signature", "ml-dsa-87", "verification"],
+  },
+  {
     name: "install-progress",
     title: "Installed status and progress against the 4D plan",
     builds: "Draws four walls, puts them in two dated construction stages with a hand-entered percent, records two walls installed and one inspected with schedule.setInstallStatus, reads progress on a day with schedule.progress (plan state, % by count and by length, the recorded percent and whether they disagree, the late walls), reads one wall's status back, and places the same table on a new sheet as a live block.",
@@ -1020,6 +1030,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["saved version", "versions", "what changed", "change summary", "quantity delta", "issue", "revision", "compare versions", "cost.versionDelta"],
   },
   {
+    name: "stage-at",
+    title: "Construction stage of elements at saved versions",
+    builds: "Reads which construction stage four Showcase E&SC elements were in at the saved versions named Stage plan A and Stage plan B with schedule.stageAt: per element assigned (with the stage's name, order and planned dates as saved then), unassigned, absent or unread, and which elements changed stage. Reads the same rows for the model now with schedule.stageNow and places them on a new sheet G-996 as a live block (schedule.stageBlock, documents.placeCalcBlock). Reports why when the model server keeps no saved versions. Never restores a version.",
+    topics: ["construction stage", "4D", "saved version", "versions", "revision", "stage history", "stage changed", "playback", "live block", "schedule.stageAt", "schedule.stageNow", "schedule.stageBlock"],
+  },
+  {
     name: "source-intake-review",
     title: "Source intake and alias review",
     builds: "Reviews synthetic mount witnesses, ambiguous sources and per-row copy/link destination collisions. Run report-only or preview an unissued review sheet. No source filesystem access.",
@@ -1090,6 +1106,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Change a wall's type",
     builds: "Draws two 4 7/8 in partitions and retypes one to the 8 in CMU with building.setType: it takes the CMU's name and its 7 5/8 in (194 mm) thickness. Reports both walls.",
     topics: ["walls", "wall type", "retype", "type swap", "thickness", "cmu", "partition", "architecture"],
+  },
+  {
+    name: "door-type-ratings",
+    title: "Check a door type swap against every rating",
+    builds: "Draws a 1-hour STC 50 partition with two 45-minute STC 46 doors. building.ratings shows a fire-only replacement type would drop the STC, so that door is kept; the other is retyped to a 60-minute STC 46 type that keeps both. Reports the wall's ratings, the loss and the retyped door.",
+    topics: ["door type", "retype", "type swap", "rating", "fire rating", "sound", "acoustic", "stc", "barrier", "architecture"],
   },
   {
     name: "action-receipt-review",
@@ -1798,9 +1820,15 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "floor framing", "joist", "rim track", "girder", "header", "trimmer", "tail joist", "flush beam", "blocking", "bridging", "L-shaped", "cut list"],
   },
   {
+    name: "steel-trusses",
+    title: "Supplier-designed steel trusses",
+    builds: "A gable roof and a floor on cold-formed steel trusses entered from SAMPLE shop drawings, checked for height, spacing, bearing and openings. The loads the project asks for are compared with those the drawings state, and the seat strengths with the supplier's reactions. A drawing that leaves out its snow load is reported as not checked, and a drawing revised for less load as over.",
+    topics: ["structural", "cold-formed steel", "light gauge", "CFS", "steel truss", "roof truss", "floor truss", "supplier", "shop drawing", "bearing", "uplift", "truss schedule"],
+  },
+  {
     name: "steel-roof-framing",
     title: "Cold-formed steel roof framing",
-    builds: "Three roofs framed in cold-formed steel from their planes: a gable on a ridge beam and posts, a hip roof with doubled hips and jacks, and a shed roof with a skylight's headers and trimmers. Rafters stay whole at the wall and are held by a stated connection, checked for load along and across the slope and for net uplift to AISI S100-16 from SAMPLE loads. A roof with a valley is reported as not framed.",
+    builds: "Roofs framed in cold-formed steel from their planes: a gable on a ridge beam and posts, a hip roof with doubled hips and jacks, and a shed roof with a skylight's headers and trimmers. Rafters stay whole at the wall and are held by a stated connection, checked for load along and across the slope and for net uplift to AISI S100-16 from SAMPLE loads. Then gables that cross on valley members, one built over another, and one on rafter ties.",
     topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "roof framing", "rafter", "jack rafter", "hip", "ridge beam", "gable", "shed roof", "skylight", "uplift", "valley", "cut list"],
   },
   {
@@ -2113,6 +2141,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     fixture: "showcase",
     builds: "Lists every grid intersection and wall sleeve on Level 1 by name with its northing, easting and elevation in the saved survey system, and writes them as a CSV point file for a total station or layout tool (G-945 on Showcase). A model with no survey basis gets the points and what to set, with no file.",
     topics: ["layout points", "point file", "total station", "robotic total station", "layout tool", "stakeout", "set out", "field layout", "northing easting", "site coordinates", "state plane", "grid intersections", "sleeves", "csv", "layout-points-csv", "survey basis", "documents.layoutPoints", "G-945"],
+  },
+  {
+    name: "site-safety-zones",
+    title: "Site safety zones as GeoJSON for a tracking system",
+    fixture: "showcase",
+    builds: "Lists every restricted area, hazard, muster point and floor outline marked in the model with its floor range, time window and centre in the saved survey system, and writes them as GeoJSON in that system for a worker or equipment tracking system (C-120 on Showcase). A model with no survey basis gets the zones and what to set, with no file.",
+    topics: ["site safety", "safety zones", "restricted area", "exclusion zone", "hazard", "muster point", "assembly point", "level boundary", "worker tracking", "equipment tracking", "geofence", "geojson", "site-zones-geojson", "survey basis", "civil.safetyZones", "civil.markSafetyZone", "C-120"],
   },
   {
     name: "questions-bcf",

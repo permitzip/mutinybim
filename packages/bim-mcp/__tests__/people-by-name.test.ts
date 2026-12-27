@@ -14,7 +14,7 @@ const reed = smallFigure();
 const dir = mkdtempSync(path.join(tmpdir(), "mutinybim-figures-"));
 const before = process.env.MUTINYBIM_FIGURES_DIR;
 beforeAll(() => {
-  writeFileSync(path.join(dir, "figures.json"), JSON.stringify(listOf(offered("firm.reed", reed))));
+  writeFileSync(path.join(dir, "figures.json"), JSON.stringify(listOf(offered("firm.reed", reed), offered("firm.sedge", smallFigure(1500)))));
   writeFileSync(path.join(dir, figureFileName(reed.info.digest)), reed.bytes);
   process.env.MUTINYBIM_FIGURES_DIR = dir;
 });
@@ -39,7 +39,15 @@ test("places two of somebody by name, with one file for both", async () => {
   expect(meshFileBodies.has(model.modelId, reed.info.digest)).toBe(true);
 }, 60_000);
 
+test("places one of the people who come with MutinyBIM, with no folder of files", async () => {
+  delete process.env.MUTINYBIM_FIGURES_DIR;
+  const { ok, model } = await run("people.office-man");
+  process.env.MUTINYBIM_FIGURES_DIR = dir;
+  expect(ok).toBe(true);
+  expect(Object.values(model.elements).filter((el) => el.kind === "part" && el.typeId === "people.office-man")).toHaveLength(2);
+}, 60_000);
+
 test("changes nothing when somebody offered can't be had yet", async () => {
-  const { ok, preview, model } = await run("people.office-man");
+  const { ok, preview, model } = await run("firm.sedge");
   expect([ok, preview?.status, model.revision]).toEqual([false, "refused", 0]);
 }, 60_000);

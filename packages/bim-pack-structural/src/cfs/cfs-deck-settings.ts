@@ -3,6 +3,7 @@ import { elementsOfKind, type BimElement } from "@permitzip/bim-kernel";
 import { cfsLoadCaseSchema, cfsPlacedLoadSchema } from "./cfs-deck-loads";
 import type { PackParameterSet } from "@permitzip/bim-pack/runtime";
 import { z } from "zod";
+import { cfsConnectorProductSchema, cfsInstalledSchema } from "./cfs-connector";
 import { jsonParameters, partKeys, readJson, writeJson, type JsonField } from "../json-parts";
 import { cfsDimensionsSchema, cfsProductSchema, cfsRollFormerSchema, sectionFor, selectedProduct, twiceSelected, type CfsProduct, type CfsRollFormer } from "./cfs-catalog";
 import { designationKey, parseCfsDesignation, type CfsEnteredDimensions, type CfsParse } from "./cfs-section";
@@ -55,10 +56,14 @@ const floorLayout = z.strictObject({
   supports: z.array(id).max(24),
   /** One joist over its interior supports, or one cut at each. */
   continuous: z.boolean().default(false),
+  /** Supports the joists run past to a free end, and the least each runs back behind it. */
+  cantilevers: z.record(id, mm).optional(),
   header: code.optional(), trimmer: code.optional(), headerPlies: plies.optional(), trimmerPlies: plies.optional(), pairs,
   openings: z.record(z.string(), opening).default({}),
   girders: z.array(girder).max(8).default([]),
   blockingAtSupports: z.boolean().default(false), blockingRowsMm: z.array(mm).max(12).refine(distinctStations, "Blocking rows must be distinct.").default([]), bridging: bridging.optional(),
+  /** Holes the mill punches at mid-depth in every joist and tail joist, from its start. One closer than this to an end, or to the edge of a bearing, is left out. */
+  punchouts: z.strictObject({ widthIn: inches.max(2.5), lengthIn: inches.max(4.5), spacingIn: inches.min(24), firstIn: inches, endClearIn: inches.min(10), bearingClearIn: inches }).optional(),
   joists: z.record(layoutNumber, override).default({}), coating,
 });
 export type CfsFloorLayout = z.output<typeof floorLayout>;
@@ -68,12 +73,35 @@ const roofLayout = z.strictObject({
   header: code.optional(), trimmer: code.optional(), headerPlies: plies.optional(), trimmerPlies: plies.optional(), pairs,
   openings: z.record(z.string(), opening).default({}),
   hip: z.strictObject({ size: code, plies }).optional(),
-  /** A ridge that carries the rafters. There is no other kind here: a ridge that carries nothing leaves the rafters pushing the walls out. */
-  ridge: z.strictObject({ size: code, plies, postsMm: postStations, post: code.optional(), postPlies: plies.default(1), postBaseMm: height.optional() }).optional(),
+  /** Other roofs that meet this one in valleys, framed with it. */
+  joined: z.array(id).min(1).max(6).optional(),
+  /** How they meet: valley members that carry the jacks of both, or the others built over this one on a track laid flat along each valley. */
+  valley: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("rafters"), size: code, plies }), z.strictObject({ kind: z.literal("overbuilt"), size: code })]).optional(),
+  /** A tie across every pair of rafters, on the walls. The ridge then carries nothing: the rafters lean on each other, and the ties hold their feet. */
+  ties: z.strictObject({ size: code, /** Left of its section across the screws at its ends. */ netAreaIn2: z.number().finite().positive().max(50).optional() }).optional(),
+  /** A ridge that carries the rafters to posts and walls, or with ties one that only closes their ends. */
+  ridge: z.strictObject({ size: code, plies, postsMm: postStations, /** Posts of one ridge by its key, where joined roofs give more than one: { RB2: [...] }. */ postsBy: z.record(z.string().regex(/^RB\d{1,2}$/, "is a ridge such as RB2"), postStations.removeDefault()).optional(), post: code.optional(), postPlies: plies.default(1), postBaseMm: height.optional() }).optional(),
   blockingAtSupports: z.boolean().default(false), bridging: bridging.optional(),
   rafters: z.record(layoutNumber, override).default({}), coating,
 });
 export type CfsRoofLayout = z.output<typeof roofLayout>;
+
+const lbs = z.number().finite().nonnegative().max(1e6);
+/** Design loads on plan, unfactored, one kind at a time, as a truss drawing's design criteria list them. */
+export const CFS_TRUSS_LOADS = ["topLivePsf", "topSnowPsf", "topDeadPsf", "bottomLivePsf", "bottomDeadPsf"] as const;
+export const CFS_TRUSS_ITEMS = ["truss_bracing", "supports", "diaphragm", "other_loads"] as const;
+const trussLoad = z.number().finite().nonnegative().max(2000).optional();
+/** Supplier-designed steel trusses in place of joists or rafters: the placed parts, and what the engineer asks of them. */
+const trussSet = z.strictObject({
+  parts: z.array(id).min(1).max(150).refine((p) => new Set(p).size === p.length, "names a truss twice").readonly(),
+  supports: z.array(id).min(1).max(24).readonly(),
+  /** What the supplier must have designed them for. */
+  loads: z.strictObject({ topLivePsf: trussLoad, topSnowPsf: trussLoad, topDeadPsf: trussLoad, bottomLivePsf: trussLoad, bottomDeadPsf: trussLoad, source: words }).refine((l) => CFS_TRUSS_LOADS.some((k) => l[k] !== undefined), "states no load").optional(),
+  /** What fastens each bearing, on the same terms as the supplier's reactions. */
+  seat: z.strictObject({ downLb: lbs.optional(), upliftLb: lbs.optional(), source: words }).refine((c) => c.downLb !== undefined || c.upliftLb !== undefined, "states no strength").optional(),
+  separately: z.partialRecord(z.enum(CFS_TRUSS_ITEMS), words).default({}),
+});
+export type CfsTrussSet = z.output<typeof trussSet>;
 
 const psf = z.number().finite().nonnegative().max(2000);
 const held = z.union([inches, z.literal("held")]);
@@ -81,10 +109,12 @@ const held = z.union([inches, z.literal("held")]);
 const bracing = z.strictObject({ topIn: held.optional(), bottomIn: held.optional(), /** The free end past the last support is held against moving sideways and twisting. */ freeEndHeld: z.boolean().optional(), source: words });
 /** Available strength of one connection by the stated method, from its own calculation or its maker's document. */
 const connection = z.strictObject({ availableLb: z.number().finite().positive().max(1e6), upliftLb: z.number().finite().positive().max(1e6).optional(), source: words });
-export const CFS_CONNECTIONS = ["seat", "joist_beam", "tail_header", "header_trimmer", "girder_seat", "rafter_wall", "rafter_ridge", "rafter_hip", "hip_wall", "hip_ridge", "post_ends"] as const;
+/** The same by a product: its document's strengths, used only within its limits. The members' steel comes from the framing; `installed` says the rest. */
+const connector = z.strictObject({ product: cfsConnectorProductSchema, installed: cfsInstalledSchema.omit({ memberMils: true, memberFuKsi: true }) });
+export const CFS_CONNECTIONS = ["seat", "joist_beam", "tail_header", "header_trimmer", "girder_seat", "rafter_wall", "rafter_ridge", "rafter_hip", "hip_wall", "hip_ridge", "rafter_valley", "valley_wall", "valley_ridge", "valley_plate", "ridge_ridge", "tie_rafter", "post_ends"] as const;
 export type CfsConnectionKind = (typeof CFS_CONNECTIONS)[number];
-export const CFS_DECK_ITEMS = ["edges", "supports", "diaphragm", "built_up", "uplift", "other_loads", "vibration"] as const;
-export type CfsDeckItemKind = (typeof CFS_DECK_ITEMS)[number];
+export const CFS_DECK_ITEMS = ["edges", "supports", "diaphragm", "built_up", "uplift", "other_loads", "vibration", "valley_plates", "ties"] as const;
+export type CfsDeckItemKind = (typeof CFS_DECK_ITEMS)[number] | (typeof CFS_TRUSS_ITEMS)[number] | "truss_design";
 
 const design = z.strictObject({
   method: z.enum(["ASD", "LRFD"]), combination: words, loadSource: words,
@@ -98,7 +128,15 @@ const design = z.strictObject({
   bracing: bracing.optional(),
   /** Headers, girders, hips and the ridge. */
   carrierBracing: bracing.optional(),
-  connections: z.partialRecord(z.enum(CFS_CONNECTIONS), connection).default({}),
+  /** Two rows of fasteners through the webs of every pair back to back: along it, between the rows, and one fastener's available tension strength. */
+  pairTies: z.strictObject({ spacingIn: inches, gaugeIn: inches, tensionLb: z.number().finite().positive().max(1e5), source: words }).optional(),
+  /** Floors: how much one joist may move under a load at one place, and how slowly it may ring, each against a limit stated here. share is the part of the load one joist takes. */
+  vibration: z.strictObject({
+    deflection: z.strictObject({ pointLb: z.number().finite().positive().max(5000), mostIn: z.number().finite().positive().max(5), share: z.number().finite().positive().max(1).default(1) }).optional(),
+    frequency: z.strictObject({ leastHz: z.number().finite().positive().max(100), /** Everything that moves with the floor, the steel too. */ weightPsf: z.number().finite().positive().max(1000) }).optional(),
+    source: words,
+  }).refine((v) => v.deflection || v.frequency, "states no limit").optional(),
+  connections: z.partialRecord(z.enum(CFS_CONNECTIONS), z.union([connection, connector])).default({}),
   /** Loads on one member besides the floor's or roof's own, by member key: along it, and at places from its start. */
   members: z.record(z.string().max(80), z.strictObject({ uniformPlf: z.number().finite().nonnegative().max(1e5).default(0), points: z.array(z.strictObject({ atMm: z.number().finite().nonnegative().max(100_000), loadLb: z.number().finite().nonnegative().max(1e6) })).max(8).default([]), source: words })).default({}),
   /** Loads on part of the floor or roof, placed on plan: equipment, a partition, a drift, a pond. */
@@ -119,22 +157,37 @@ const design = z.strictObject({
 });
 export type CfsDeckDesign = z.output<typeof design>;
 
+const screw = z.strictObject({ size: z.string().trim().min(2).max(40), source: words, /** At each place, every ply together. */ perPlace: z.number().int().min(1).max(60) });
+/** Screws to buy. How many at each place is stated here; the places come from the framing. */
+const fasteners = z.strictObject({
+  joints: z.partialRecord(z.enum(CFS_CONNECTIONS).exclude(["valley_plate"]), screw).default({}),
+  /** Between the halves of each pair back to back: two rows, spaced as design.pairTies says. */
+  pairs: screw.omit({ perPlace: true }).optional(),
+  /** Each strap at each joist or rafter it crosses. */
+  bridging: screw.optional(),
+  /** Added to the net count when ordering. */
+  wastePercent: z.number().finite().nonnegative().max(50).optional(),
+}).refine((f) => Object.keys(f.joints).length || f.pairs || f.bridging, "states no screw");
+export type CfsDeckFastenerSettings = z.output<typeof fasteners>;
+
 const savedRecord = z.strictObject({ signature: z.string().max(16), count: z.number().int().nonnegative() });
 export type CfsDeckSaved = z.output<typeof savedRecord>;
 
 interface Fields {
   readonly layout: JsonField<CfsFloorLayout> | JsonField<CfsRoofLayout>;
+  readonly trusses: JsonField<CfsTrussSet>;
   readonly design: JsonField<CfsDeckDesign>;
   readonly products: JsonField<CfsProduct[]>;
   readonly machine: JsonField<CfsRollFormer>;
+  readonly fasteners: JsonField<CfsDeckFastenerSettings>;
   readonly saved: JsonField<CfsDeckSaved>;
   /** Only in a guest's copy, and so not a parameter anyone can set: the drawn size of a selected product, by designation. */
   readonly shapes: JsonField<Record<string, CfsEnteredDimensions>>;
   readonly drawingOnly: string;
 }
 const LAYOUT_TEXT: Readonly<Record<CfsDeckKind, string>> = {
-  floor: "JSON: { joist, rim (a track), spacingMm, directionDeg (the way the joists run), supports: [wall and beam ids], layoutFrom?, continuous?, header?, trimmer?, headerPlies?, trimmerPlies?, pairs? (back_to_back | box), openings?: { hole1: { headerPlies?, trimmerPlies? } }, girders?: [{ id, x, y, size, plies, postsMm?, post?, postPlies?, postBaseMm? }], blockingAtSupports?, blockingRowsMm?, bridging?: { widthIn, mils, rowsMm }, joists?: { [n]: { double?, skip? } }, coating? }. The engineer states every size.",
-  roof: "JSON: { rafter, spacingMm, supports: [wall ids], layoutFrom?, header?, trimmer?, headerPlies?, trimmerPlies?, pairs? (back_to_back | box), openings?: { opening1: { headerPlies?, trimmerPlies? } }, hip?: { size, plies }, ridge?: { size, plies, postsMm?, post?, postPlies?, postBaseMm? }, blockingAtSupports?, bridging?: { widthIn, mils, rowsMm }, rafters?: { [n]: { double?, skip? } }, coating? }. The engineer states every size.",
+  floor: "JSON: { joist, rim (a track), spacingMm, directionDeg (the way the joists run), supports: [wall and beam ids], layoutFrom?, continuous?, cantilevers?: { [support id]: mm back from it }, header?, trimmer?, headerPlies?, trimmerPlies?, pairs? (back_to_back | box), openings?: { hole1: { headerPlies?, trimmerPlies? } }, girders?: [{ id, x, y, size, plies, postsMm?, post?, postPlies?, postBaseMm? }], blockingAtSupports?, blockingRowsMm?, bridging?: { widthIn, mils, rowsMm }, joists?: { [n]: { double?, skip? } }, coating? }. The engineer states every size.",
+  roof: "JSON: { rafter, spacingMm, supports: [wall ids], layoutFrom?, header?, trimmer?, headerPlies?, trimmerPlies?, pairs? (back_to_back | box), openings?: { opening1: { headerPlies?, trimmerPlies? } }, hip?: { size, plies }, joined?: [other roof ids], valley?: { kind: rafters, size, plies } | { kind: overbuilt, size (a track) }, ties?: { size, netAreaIn2? } (across each pair of rafters at the walls: the ridge then carries nothing and has no posts), ridge?: { size, plies, postsMm?, postsBy?, post?, postPlies?, postBaseMm? }, blockingAtSupports?, bridging?: { widthIn, mils, rowsMm }, rafters?: { [n]: { double?, skip? } }, coating? }. The engineer states every size.",
 };
 function fieldsOf(kind: CfsDeckKind): Fields {
   const at = `struct.cfs_${kind}`;
@@ -144,9 +197,11 @@ function fieldsOf(kind: CfsDeckKind): Fields {
     : { key: `${at}_layout`, max: 2400, label: `${name} layout`, property: "Layout", schema: roofLayout, description: LAYOUT_TEXT.roof } satisfies JsonField<CfsRoofLayout>;
   return {
     layout,
+    trusses: { key: `${at}_trusses`, max: 8000, label: `${name} trusses`, property: "Trusses", schema: trussSet, description: "JSON, in place of a layout: { parts: [ids of placed steel trusses], supports: [wall and beam ids], loads?: { topLivePsf?, topSnowPsf?, topDeadPsf?, bottomLivePsf?, bottomDeadPsf?, source } (what the supplier must have designed for), seat?: { downLb?, upliftLb?, source } (what fastens each bearing), separately?: { truss_bracing?, supports?, diaphragm?, other_loads? } }. The supplier designs the trusses: they are checked for fit and against what their drawings state." },
     design: { key: `${at}_design`, max: 8000, label: `${name} loads`, property: "DesignLoads", schema: design, description: "JSON: the method, material, loads on plan, bracing and connection strengths the framing is checked for, each with its source, and where the rest is worked out (separately). Anything left out is reported as not checked." },
     products: { key: `${at}_products`, max: 3200, label: `${name} products`, property: "Products", schema: z.array(cfsProductSchema).max(20), description: "JSON list of makers' products, typed from their own documents, as on steel wall framing. A selected product's geometry and strength are used throughout." },
     machine: { key: `${at}_roll_former`, max: 1200, label: `${name} roll former`, property: "RollFormer", schema: cfsRollFormerSchema, description: "JSON: what a stated roll forming machine makes, from its own document, as on steel wall framing." },
+    fasteners: { key: `${at}_fasteners`, max: 2400, label: `${name} screws`, property: "Fasteners", schema: fasteners, description: "JSON for counting screws: { joints?: { [connection]: { size, perPlace, source } }, pairs?: { size, source } (two rows at design.pairTies' spacing), bridging?: { size, perPlace, source }, wastePercent? }. A count, not a connection check." },
     saved: { key: `${at}_saved`, max: 400, label: `${name} saved as parts`, property: "SavedAsParts", schema: savedRecord, description: "JSON written when the framing is saved as parts: what it was worked out from, and how many parts." },
     shapes: { key: `${at}_shapes`, max: 3200, label: `${name} sizes`, property: "Sizes", schema: z.record(code, cfsDimensionsSchema), description: "JSON: the drawn dimensions of a designation, in inches." },
     drawingOnly: `${at}_drawing_only`,
@@ -161,7 +216,7 @@ export function cfsDeckParameters(partClassId: string): PackParameterSet["parame
     const at = { classId: CLASS[kind], group: kind === "floor" ? "Steel floor framing" : "Steel roof framing", pset: kind === "floor" ? "MutinyBIM_SteelFloorFraming" : "MutinyBIM_SteelRoofFraming" };
     return [
       { key: CFS_DECK_HOST_KEY[kind], label: `Framed ${kind}`, classes: [CLASS[kind]], valueType: "text" as const, maxLength: 80, group: at.group, description: `Element id of the ${kind} this framing frames.`, ifc: { pset: at.pset, property: kind === "floor" ? "FramedFloor" : "FramedRoof" }, copyReference: "elementId" as const },
-      ...jsonParameters([f.layout, f.design, f.products, f.machine, f.saved] as JsonField<unknown>[], at),
+      ...jsonParameters([f.layout, f.trusses, f.design, f.products, f.machine, f.fasteners, f.saved] as JsonField<unknown>[], at),
     ];
   });
   const part = { classes: [partClassId], valueType: "text" as const, group: "Structural framing" };
@@ -183,9 +238,12 @@ export interface CfsDeckSettings {
   readonly hostId: string | null;
   readonly floor: CfsFloorLayout | null;
   readonly roof: CfsRoofLayout | null;
+  /** Supplier trusses in place of a layout. */
+  readonly trusses: CfsTrussSet | null;
   readonly design: CfsDeckDesign | null;
   readonly products: readonly CfsProduct[];
   readonly rollFormer: CfsRollFormer | null;
+  readonly fasteners: CfsDeckFastenerSettings | null;
   readonly saved: CfsDeckSaved | null;
   /** A guest's copy holds these in place of the products. */
   readonly shapes: Readonly<Record<string, CfsEnteredDimensions>>;
@@ -214,7 +272,8 @@ export function readCfsDeckSettings(el: BimElement): CfsDeckStored {
       kind, hostId: typeof raw === "string" && raw.trim() ? raw.trim() : null,
       floor: kind === "floor" ? (readJson(el, f.layout as JsonField<CfsFloorLayout>, problems) ?? null) : null,
       roof: kind === "roof" ? (readJson(el, f.layout as JsonField<CfsRoofLayout>, problems) ?? null) : null,
-      design: design_, products, rollFormer: readJson(el, f.machine, problems) ?? null, saved: readJson(el, f.saved, problems) ?? null,
+      trusses: readJson(el, f.trusses, problems) ?? null,
+      design: design_, products, rollFormer: readJson(el, f.machine, problems) ?? null, fasteners: readJson(el, f.fasteners, problems) ?? null, saved: readJson(el, f.saved, problems) ?? null,
       // Beside loads or products these would draw one size and check another.
       shapes: design_ || products.length ? {} : (readJson(el, f.shapes, problems) ?? {}),
       drawingOnly: !design_ && !products.length && values?.[f.drawingOnly] === "yes",
@@ -225,9 +284,9 @@ export function readCfsDeckSettings(el: BimElement): CfsDeckStored {
   return out;
 }
 
-interface DeckInput { hostId: string; design?: z.input<typeof design>; products?: readonly z.input<typeof cfsProductSchema>[]; rollFormer?: z.input<typeof cfsRollFormerSchema> }
-export interface CfsFloorSettingsInput extends DeckInput { kind: "floor"; layout: z.input<typeof floorLayout> }
-export interface CfsRoofSettingsInput extends DeckInput { kind: "roof"; layout: z.input<typeof roofLayout> }
+interface DeckInput { hostId: string; /** In place of a layout. */ trusses?: z.input<typeof trussSet>; design?: z.input<typeof design>; products?: readonly z.input<typeof cfsProductSchema>[]; rollFormer?: z.input<typeof cfsRollFormerSchema>; fasteners?: z.input<typeof fasteners> }
+export interface CfsFloorSettingsInput extends DeckInput { kind: "floor"; layout?: z.input<typeof floorLayout> }
+export interface CfsRoofSettingsInput extends DeckInput { kind: "roof"; layout?: z.input<typeof roofLayout> }
 
 const clear = (f: Pick<JsonField<unknown>, "key" | "max">, out: Record<string, string | null>): null => { for (const k of partKeys(f)) out[k] = null; return null; };
 
@@ -237,10 +296,15 @@ export function cfsDeckValues(s: CfsFloorSettingsInput | CfsRoofSettingsInput): 
   if (twice) return { refused: `Two selected products stand for ${twice}. Select one.` };
   const f = FIELDS[s.kind];
   const values: Record<string, string | null> = { [CFS_DECK_HOST_KEY[s.kind]]: s.hostId };
-  const refused = writeJson(f.layout as JsonField<unknown>, s.layout, values)
+  if (!s.layout === !s.trusses) return { refused: `State the ${s.kind}'s layout, or the supplier's trusses that frame it, not ${s.layout ? "both" : "neither"}.` };
+  const extra = s.trusses ? (["design", "products", "rollFormer", "fasteners"] as const).filter((k) => s[k] !== undefined) : [];
+  if (extra.length) return { refused: `With trusses, leave out ${extra.join(" and ")}: their supplier designs and makes them. trusses.loads states what they must be designed for.` };
+  const refused = (s.layout ? writeJson(f.layout as JsonField<unknown>, s.layout, values) : clear(f.layout, values))
+    ?? (s.trusses ? writeJson(f.trusses, s.trusses as CfsTrussSet, values) : clear(f.trusses, values))
     ?? (s.design ? writeJson(f.design, s.design as CfsDeckDesign, values) : clear(f.design, values))
     ?? (s.products?.length ? writeJson(f.products, [...s.products] as CfsProduct[], values) : clear(f.products, values))
-    ?? (s.rollFormer ? writeJson(f.machine, s.rollFormer as CfsRollFormer, values) : clear(f.machine, values));
+    ?? (s.rollFormer ? writeJson(f.machine, s.rollFormer as CfsRollFormer, values) : clear(f.machine, values))
+    ?? (s.fasteners ? writeJson(f.fasteners, s.fasteners as CfsDeckFastenerSettings, values) : clear(f.fasteners, values));
   return refused ? { refused } : { values };
 }
 
@@ -278,15 +342,15 @@ export function cfsDeckGuestRecord(s: CfsDeckSettings, layout: unknown, shapes: 
 }
 
 const index = new WeakMap<object, ReadonlyMap<string, readonly string[]>>();
-/** Every floor and roof with a steel framing set: its sets in id order. The first frames it. */
+/** Every floor and roof with a steel framing set, joined roofs too: its sets in id order. The first frames it. */
 export function cfsDeckIndex(elements: Readonly<Record<string, BimElement>>): ReadonlyMap<string, readonly string[]> {
   const hit = index.get(elements);
   if (hit) return hit;
   const out = new Map<string, string[]>();
   for (const el of elementsOfKind(elements, "component")) {
     if (!isCfsDeck(el)) continue;
-    const { hostId } = readCfsDeckSettings(el).settings;
-    if (hostId) out.set(hostId, [...(out.get(hostId) ?? []), el.id].sort());
+    const { hostId, roof } = readCfsDeckSettings(el).settings;
+    for (const host of new Set([...(hostId ? [hostId] : []), ...(roof?.joined ?? [])])) out.set(host, [...(out.get(host) ?? []), el.id].sort());
   }
   index.set(elements, out);
   return out;

@@ -6,7 +6,7 @@
  */
 import type { ModelState } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
-import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
+import { DEFAULT_LINT_CONFIG, LintEngine, lintEdit } from "@permitzip/bim-lint";
 import { structural, units, type ScriptContext } from "@permitzip/bim-script";
 import { apply, edit, floor, IN, read, wall, WALL_TOP } from "../../bim-pack-structural/__tests__/fixtures/steel-deck";
 
@@ -46,6 +46,38 @@ describe("wall tops under a framed floor", () => {
     expect(ids).toHaveLength(4 + removeAtIn.length);
     const edited = apply(saved, [{ type: "delete_elements", ids, policy: "disconnect" }]);
     expect(short(edited)).toEqual(expected);
+  });
+
+  it("rechecks both wall heads when only the saved joist type becomes too short", async () => {
+    const saved = await edit(await floor({ holes: [] }), (ctx) => void structural.saveSteelFloor(ctx, "SF"));
+    const members = read(saved, "SF").members;
+    const tracks = members.filter((m) => m.role !== "joist").map((m) => m.id);
+    const before = apply(saved, [{ type: "delete_elements", ids: tracks, policy: "disconnect" }]);
+    const joist = before.elements[members.find((m) => m.role === "joist")?.id ?? ""];
+    if (joist?.kind !== "part") throw new Error("missing saved joist");
+    const type = before.elements[joist.typeId];
+    if (type?.kind !== "part_type") throw new Error("missing joist type");
+    // Saved joists run along local Y. Retract each end one foot from its bearing.
+    const geometry = type.definition.geometry.map((piece) => {
+      if (piece.kind !== "extrusion") throw new Error("expected a steel section");
+      const profile = piece.profile.map(([x, y]): [number, number] => {
+        if (typeof x !== "number" || typeof y !== "number") throw new Error("expected fixed section dimensions");
+        return [x, y + (y === 0 ? 12 : -12) * IN];
+      });
+      return { ...piece, profile };
+    });
+    const after = apply(before, [{ type: "save_part_types", types: [{ typeId: type.id, definition: { ...type.definition, geometry } }] }]);
+    const engine = new LintEngine();
+    const options = { config: DEFAULT_LINT_CONFIG };
+    engine.build(before, []);
+    const gaps = () => engine.check(options).filter((f) => f.rule === "wall-top-structure-gap").map((f) => f.elementIds.find((id) => id !== "FL2")).sort();
+    expect(gaps()).toEqual([]);
+    const change = lintEdit(engine, { before, after, changedIds: [type.id], options, budgetMs: 120_000 });
+    expect(change.status).toBe("ok");
+    const rebuilt = short(after);
+    expect(rebuilt).toEqual(["wE-1", "wW-1"]);
+    expect(gaps()).toEqual(rebuilt);
+    expect(change.new.filter((f) => f.rule === "wall-top-structure-gap")).toHaveLength(2);
   });
 
   it("does the same for wood joists", async () => {

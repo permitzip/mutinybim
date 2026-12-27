@@ -2,8 +2,8 @@ import { forEachRingEdge } from "../placement/area-pieces";
 import { keepDrawnFaces } from "./section-covered";
 import { placedTagFilter } from "../annotation/keynotes";
 import { annotationWindow, inAnnotationWindow, type AnnotationWindow } from "./annotation-window";
-import { ceilingInSection, sectionFrame, slabSectionCuts } from "./section-cuts";
-import { disciplineTone, viewElementDisplay, organizationDisplay, organizationStanding, levelElements, viewFloor, ownFloor, otherLevelReach, elementHeightRange, STOREY_REACH_MM, planAutoTopLimit, leftOutOfDisciplineView, visibleViewLevelElements, planViewRangeExcludes, planHeightRangeExcludes, planCutLeavesOut, planCutHeightMm, planAutoTopLimitForLevels, planReachRange, otherLevelElementsInRange, planTagDrawn } from "./view-visibility";
+import { ceilingInSection, sectionFrame, slabSectionCuts, crossing, sectionGridOffsets } from "./section-cuts";
+import { disciplineTone, viewElementDisplay, organizationDisplay, organizationStanding, levelElements, viewFloor, ownFloor, otherLevelReach, screenedFloorUnderlay, STOREY_REACH_MM, planAutoTopLimit, leftOutOfDisciplineView, visibleViewLevelElements, planViewRangeExcludes, planHeightRangeExcludes, planCutLeavesOut, planCutHeightMm, planAutoTopLimitForLevels, planReachRange, otherLevelElementsInRange, planTagDrawn } from "./view-visibility";
 export { disciplineTone, viewElementDisplay, leftOutOfDisciplineView, viewLevelElements, visibleViewLevelElements, planHeightRange, planViewRangeExcludes, planCutLeavesOut, planAutoTopLimitForLevels, planReachRange, otherLevelElementsInRange, planTagDrawn } from "./view-visibility";
 import { elevationText, lengthText, paperSizeText, pitchText, unitSystemOf, type UnitSystem } from "../display-units";
 import { activeCategoryRegistry, isRepetitiveDevicePartCategory, type CategoryRegistry } from "../categories/registry";
@@ -52,7 +52,7 @@ import { chartReadsChange, chartViewPrimitives } from "../charts/view";
 import { figureFrame, figurePrimitives, type SheetImage } from "../annotation/figures";
 import { layoutMarkupLabels, markupBounds, markupToPrimitives, type MarkupLabel } from "../annotation/markups";
 import { DOCUMENT_ZONE, partitionOf } from "../partition";
-import { displayContextOf, resolveTextStyle, type DisplayResolver } from "../organization/model";
+import { organizationOf, displayContextOf, resolveTextStyle, type DisplayResolver } from "../organization/model";
 import type { PhaseStanding } from "../organization/standing";
 import { clipSegment } from "../reference";
 import { applyReferenceDisplayForView, resolveReferenceDisplay } from "../reference-display";
@@ -134,13 +134,17 @@ import { clipPolygonToConvex, clipPolygonToPieces, clipSegmentToPolygon, pointIn
 import { modelFills, proofViewports, withoutHiddenLines, type ProofViewports, type ProofViewport } from "./proof-viewports";
 import { cutHatchLines, cutRegionsOf, type CutRegion } from "./cut-materials";
 import { GRID_LINE_DASH, gridArcMarks } from "../annotation/grid-arc-marks";
-import { gridArcLineCrossings, gridArcOf } from "../datums/grid-curve";
+import { gridArcOf } from "../datums/grid-curve";
 import { inkGreyTextOnFills } from "./text-ground";
 import { typicalCopiesOf } from "../organization/typicals";
-import { fieldBlockTextBlock, type FrozenBlocks } from "../blocks/sheet-block";
+import { fieldBlockTextBlockWithRecords, type FrozenBlocks } from "../blocks/sheet-block";
 import { BLOCK_DEPENDENCY_POINT } from "../blocks/dependency-point";
 import { calcSheetTemplate } from "../calc-sheets/point";
-import { renderFieldBlock } from "../blocks/render";
+import { renderFieldBlockWithRecords } from "../blocks/render";
+import { renderTableBlockWithRecords } from "../blocks/table-block";
+import { recordSetPlanWithHash, recordSetChangesWithHash, renderRecordSetTableWithHash } from "./record-set";
+import { printSceneHash } from "./print-hash";
+import type { ContentDigest } from "../authorship/canonical";
 import { hostIdOf } from "../qto/hosted";
 import type { PartInstance } from "../types";
 import type { Ceiling } from "../ceilings/types";
@@ -3311,13 +3315,7 @@ function drawSectionGridLines(model: ModelState, view: ViewElement, p: Painter, 
   const yTop = p.max.y - (r * 2 + 1.2) * p.scale;
   for (const g of grids) {
     if (hidden(model, view, g) || !shownAs(g).visible) continue;
-    const arc = gridArcOf(g);
-    // An arc can meet the cut twice; each crossing has its own line and bubble.
-    const straight = arc ? null : crossing(cutStart, cutEnd, g.start, g.end);
-    const crossings = arc ? gridArcLineCrossings(arc, cutStart, cutEnd).flatMap(({ s }) => (s >= 0 && s <= 1 ? [s] : [])) : straight === null ? [] : [straight];
-    for (const t of crossings) {
-      const u = t * cutLen;
-      if (u < p.min.x - 500 || u > p.max.x + 500) continue;
+    for (const u of sectionGridOffsets(g, cutStart, cutEnd, cutLen, p.min.x, p.max.x)) {
       drawing(p, { elementId: g.id });
       const pBot = p.toPaper({ x: u, y: yBot });
       const pTop = p.toPaper({ x: u, y: yTop });
@@ -3367,18 +3365,6 @@ function drawCustomSectionGraphics(p: Painter, el: BimElement, items: readonly S
     const screened = (a: Vec2, b: Vec2, pen: Pen, dash?: readonly number[]) => emitOccluded(a, b, near, pen, "halftone", dash);
     drawPlanGraphics(p, el, [maskedG], { line, screened }, tone, false, cutPen);
   }
-}
-
-/** Where segment c→d crosses a→b, as a fraction along a→b, or null. */
-function crossing(a: Vec2, b: Vec2, c: Vec2, d: Vec2): number | null {
-  const r = sub(b, a);
-  const s = sub(d, c);
-  const denom = r.x * s.y - r.y * s.x;
-  if (Math.abs(denom) < 1e-9) return null;
-  const ac = sub(c, a);
-  const t = (ac.x * s.y - ac.y * s.x) / denom;
-  const u = (ac.x * r.y - ac.y * r.x) / denom;
-  return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? t : null;
 }
 
 // ── 3D (isometric) ───────────────────────────────────────────────────────────
@@ -4383,6 +4369,13 @@ export function sheetDependsOn(
         allDisciplines = true;
       }
       if (template?.readsWholeModel === true) charts.push(() => true);
+      // A record set check prints how other sheets print now, which can read any record.
+      if (item.block.table?.kind === "record_set") {
+        // Every change already invalidates it. Avoid reprinting each page
+        // a second time merely to collect a subset of those dependencies.
+        charts.push(() => true);
+        continue;
+      }
       for (const id of renderFieldBlock(model, item.block).dependsOn) {
         owned.add(id);
         blockReads.add(id);
@@ -5259,10 +5252,7 @@ function planLayoutRange(
 ): "visible" | "screened" | "hidden" {
   if (el.kind !== "part" && el.kind !== "run_segment") return "visible";
   if (reached.has(el.id) || !outsideRange?.(el)) return "visible";
-  if (el.kind !== "part" || view.viewType !== "ceiling_plan" || !view.props?.showFloorUnderlay) return "hidden";
-  if (view.props.discipline && disciplineCovers(view.props.discipline, (el.partition ?? DEFAULT_PARTITION).discipline)) return "hidden";
-  const z = elementHeightRange(model, el, floor);
-  return z && z[1] <= floor + planCutHeightMm(view) + 1 && z[1] >= floor - 10 ? "screened" : "hidden";
+  return screenedFloorUnderlay(model, view, el, floor) ? "screened" : "hidden";
 }
 
 /** Display translation in model mm for a selected tag grip outside the drawing pass. */
@@ -5731,3 +5721,19 @@ function drawTitleBlockFor(prims: Primitive[], sheet: Sheet, paper: Vec2, opts: 
   return fits;
 }
 
+/** The print hash of a sheet drawn from `model`, in colour or black only as its project prints. */
+export function sheetPrintHash(model: ModelState, sheetId: string, projectName = ""): ContentDigest {
+  // Proof can inspect review markups, but they are excluded from the native print.
+  const scene = buildSheetSceneFor(model, sheetId, { projectName });
+  return printSceneHash(scene, organizationOf(model).printBlackOnly);
+}
+
+// Bind the live sheet dependency here. Neither block rendering nor stored
+// record validation imports the scene builder. Check sheets are excluded
+// from the reference set before any recursive drawing can occur.
+export const recordSetPlan = recordSetPlanWithHash.bind(undefined, sheetPrintHash);
+export const recordSetChanges = recordSetChangesWithHash.bind(undefined, sheetPrintHash);
+export const renderRecordSetTable = renderRecordSetTableWithHash.bind(undefined, sheetPrintHash);
+export const renderTableBlock = renderTableBlockWithRecords.bind(undefined, renderRecordSetTable);
+export const renderFieldBlock = renderFieldBlockWithRecords.bind(undefined, renderRecordSetTable);
+export const fieldBlockTextBlock = fieldBlockTextBlockWithRecords.bind(undefined, renderRecordSetTable);
