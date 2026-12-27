@@ -5,7 +5,7 @@ import {
   DEFAULT_SETTINGS, asElementId, asRevision, executeCommand, meshFileBodies, meshFileDigestsOf, meshFileId, meshFileInfoOf, meshFileRecord, paintPart, partBodyMaterials, partBodyMeshes, partDrawnSkins, partFinishes, partTypeDefinitionSchema,
   partTypeProtocolFeatures, readSkinFile, setPartMeshProvider, skinFileInfoOf, skinPicture, withModelInForce, writeSkinFile, type BimElement, type ModelState, type PartInstance, type PartTypeDefinition, type PartTypeElement, type SkinFile,
 } from "../src";
-import { travelObstacles } from "../src/part-model/travel-obstacles";
+import { travelObstacles, unloadedMeshBoundsMm } from "../src/part-model/travel-obstacles";
 import { hasOutsideFile, playPartType } from "../src/play/part-type";
 
 /** A PNG's first bytes: enough to say it is one, 2 by 2. */
@@ -110,6 +110,22 @@ describe("a skin that takes its surface from a file", () => {
     expect(() => at(() => partDrawnSkins(type), "m-2")).toThrow(/isn't loaded here/);
     expect(meshFileBodies.file("m-1", file.info.digest)).toEqual(file.bytes);
     expect(meshFileBodies.file("m-2", file.info.digest)).toBeNull();
+  });
+
+  it("says where it is before its file is here, so a check only leaves out what is near it", () => {
+    const file = made();
+    const type = { id: "reed-type", kind: "part_type", definition: reed(file) } as unknown as PartTypeElement;
+    const part = { id: "reed-1", kind: "part", typeId: type.id, levelId: "l", position: { x: 5000, y: 0 }, rotationDeg: 0, offsetMm: 0, values: {} } as unknown as PartInstance;
+    const level = { id: "l", kind: "level", name: "L", elevationMm: 3000 } as unknown as BimElement;
+    const span = (values: PartInstance["values"], kept: readonly BimElement[] = [meshFileRecord(file.info)]) =>
+      unloadedMeshBoundsMm({ modelId: "m-1", revision: asRevision(1), settings: DEFAULT_SETTINGS, elements: Object.fromEntries([type, level, ...kept].map((el) => [el.id, el])), connections: [] }, { ...part, values });
+    const straight = span({});
+    expect(straight?.min.z).toBeCloseTo(3000, 0);
+    expect(straight?.max.z).toBeCloseTo(4000, 0);
+    expect(straight?.max.x).toBeLessThan(5200);
+    // Bent over, it reaches out as far as it was tall above the bend.
+    expect(span({ bend: 90 })?.max.x).toBeGreaterThan(5450);
+    expect(span({}, [])).toBeNull();
   });
 
   it("is in the way where its record says it reaches before its file is here, as it is bent", () => {

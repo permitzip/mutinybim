@@ -2187,6 +2187,83 @@ export default defineScript({
 });
 ```
 
+## Psychrometric charts
+
+An air handler's process (return, outdoor, mixed, off the coil, supply) placed from dry bulb and wet bulb, and a day of room and supply air placed from relative humidity and dew point, both with charts.create on the mechanical add-on's psychrometric axes with a 60% relative humidity limit that follows its curve. Places both on M-601 and reads the humidity ratios back with charts.values. The states are typed, so both print TYPED VALUES.
+
+Run it: `npm run example -- psychrometric-chart`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/psychrometric-chart.ts`](../../packages/bim-script/examples/psychrometric-chart.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A psychrometric chart: an air handler's process and a day of room and supply
+ * air, with the room humidity limit as a curve.
+ *
+ * The add-on's axis system places a state from dry bulb and one of humidity
+ * ratio, wet bulb, relative humidity or dew point, at the site's barometric
+ * pressure. The states here are made up and typed, so both charts print TYPED
+ * VALUES. For a unit whose design load is saved on it, use the live source
+ * instead: `data: { source: "mech.unit_air_states", params: { unit: id } }`.
+ *
+ * Run it: `npm run example -- psychrometric-chart`.
+ */
+import { charts, defineScript, documents, units } from "@permitzip/bim-script";
+
+/** Point, dry bulb °F, wet bulb °F, in the order the air goes. */
+const PROCESS = [["Return", 76, 63.5], ["Outdoor", 95, 78], ["Mixed", 80, 67.3], ["Off the coil", 54, 53.2], ["Supply", 56, 54]] as const;
+/** Hour, room dry bulb °F and relative humidity %, supply dry bulb and dew point °F. */
+const DAY = [[2, 78, 62, 60, 55], [6, 77, 66, 59, 56], [10, 75, 57, 56, 53], [14, 75, 54, 55, 52], [18, 75.5, 56, 56, 53], [22, 77, 60, 59, 55]] as const;
+const LIMIT = { axis: "relative_humidity", at: { value: 60, unit: "%" }, label: "60% RH LIMIT" };
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["view", "sheet", "viewport"] },
+  notes: { publicNote: "Added two psychrometric charts from typed states: an air handler's process, and room and supply air through a day." },
+  parameters: {},
+  run(ctx) {
+    const space = charts.spaces(ctx).find((s) => s.id === "mech.psychrometric");
+    if (!space) return ctx.report("charts", "This model doesn't use the mechanical add-on, which brings the psychrometric chart.");
+    const axes = { x: { unit: "degF", min: 40, max: 110 }, y: { unit: "gr/lb", min: 0, max: 160 } };
+
+    const process = charts.create(ctx, {
+      name: "AHU-1 air states",
+      space: space.id,
+      data: charts.table({ columns: [{ id: "point", label: "Point" }, { id: "db", label: "Dry bulb", unit: "degF" }, { id: "wb", label: "Wet bulb", unit: "degF" }], rows: PROCESS }),
+      // The line needs no legend entry: the named points say what it is.
+      layers: [
+        { mark: "line", fields: { dry_bulb: "db", wet_bulb: "wb" }, label: "Process", named: "none" },
+        { mark: "scatter", fields: { dry_bulb: "db", wet_bulb: "wb", label: "point" }, label: "AHU-1 air", named: "none" },
+      ],
+      ...axes,
+      references: [LIMIT],
+    });
+    const day = charts.create(ctx, {
+      name: "A day of room and supply air",
+      space: space.id,
+      data: charts.table({
+        columns: [{ id: "hour", label: "Hour" }, { id: "room", label: "Room dry bulb", unit: "degF" }, { id: "rh", label: "Room humidity", unit: "%" }, { id: "supply", label: "Supply dry bulb", unit: "degF" }, { id: "dew", label: "Supply dew point", unit: "degF" }],
+        rows: DAY,
+      }),
+      layers: [
+        { mark: "scatter", fields: { dry_bulb: "room", relative_humidity: "rh" }, label: "Room" },
+        { mark: "scatter", fields: { dry_bulb: "supply", dew_point: "dew" }, label: "Supply air" },
+      ],
+      ...axes,
+      references: [LIMIT],
+    });
+
+    const sheet = documents.sheet(ctx, { number: "M-601", name: "Psychrometric charts" });
+    documents.place(ctx, sheet, process, { x: units.mm(180), y: units.mm(330) });
+    documents.place(ctx, sheet, day, { x: units.mm(420), y: units.mm(330) });
+
+    const drawn = charts.values(ctx, process);
+    ctx.report("AHU-1 air", drawn.series.filter((s) => s.mark === "scatter").flatMap((s) => s.points.map((p) => p && { point: p.label, dryBulbF: Math.round(p.x * 10) / 10, grainsPerLb: Math.round(p.y * 10) / 10 })));
+    ctx.report("What prints under it", [...drawn.statuses, ...drawn.notes]);
+    ctx.label("Two psychrometric charts on M-601");
+  },
+});
+```
+
 ## Air terminal design airflow
 
 Saves a 6x6 ceiling exhaust grille drawn without an airflow parameter, connects three with mechanical.connectDiffusers, then uses mechanical.setTerminalAirflow to give each already connected grille 50 CFM and sizes the ERV exhaust run from their combined 150 CFM.
@@ -6471,6 +6548,84 @@ export default defineScript({
     });
     ctx.note({ publicNote: "Lay an L-shaped part on its side and check pipes against its real shape, not its box." });
     ctx.label("A part on its side: an L-shaped precast unit, a pipe in its open corner and one through its foot");
+  },
+});
+```
+
+## A part's clearance zones turn with it
+
+Defines a 24 x 12 x 4 in. panel that needs 6 in. clear off its top face and places it as drawn, turned over (mount: "turned_over") and on its side (mount: "on_side"). A pipe in the space each panel keeps clear, above, below or beside it, is reported by checks.clashes types ["clearance"]; a pipe where the space would be had the panel not been turned is not. A type's zones name the faces as the part is drawn.
+
+Run it: `npm run example -- turned-part-clearance`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/turned-part-clearance.ts`](../../packages/bim-script/examples/turned-part-clearance.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A part's clearance zones turn with the part.
+ *
+ * A part type's zones name the faces of the part as it is drawn. Placed turned
+ * over (`mount: "turned_over"`) or on its side (`mount: "on_side"`), the part
+ * takes its zones with it: a zone drawn over it is then below it, or beside it.
+ * Plans and the clash check read the zone where it ends up.
+ *
+ * This script defines a shallow panel, 24 x 12 in. and 4 in. deep, that needs
+ * 6 in. clear off its top face, and places it three ways. Each panel gets two
+ * pipes 3 in. off a face:
+ *
+ * - "in the space": off the face the zone is on now. The clearance check reports it.
+ * - "over it as drawn": where the zone would be had the panel not been turned.
+ *   Nothing is reported for the two turned panels.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- turned-part-clearance`.
+ */
+import { building, checks, defineScript, equipment, parts, routes, units } from "@permitzip/bim-script";
+
+const { mm, in: inch } = units;
+// Far from the Showcase campus and the other examples.
+const X0 = 916_000;
+const Y0 = 640_000;
+/** The panels' points stand this high above the level. */
+const BASE = 1500;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["part", "part_type", "run_segment", "run_fitting", "mep_system"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { id: "turned-panel-level", name: "Turned panel example level", elevation: mm(0) });
+    const b = parts.part("Sample shallow panel", { type: "24 x 12 x 4", category: "generic" });
+    b.box({ length: inch(24), width: inch(12), height: inch(4) });
+    b.clearance({ id: "wiring", name: "Wiring space", purpose: "service_access", face: "top", depth: inch(6) });
+    const definition = b.build();
+
+    /** Whether a pipe running across the panel at `x` and `z` mm from its point is reported in its wiring space. */
+    const reported = (panel: string, name: string, point: { x: number; y: number }, x: number, z: number) => {
+      const pipe = routes.along(ctx, {
+        level, domain: "pipe", size: routes.pipe(inch(1), "copper"), height: mm(BASE + z),
+        system: { id: `turned-panel-${name}`, kind: "domestic_cold_water", name },
+        points: [{ x: mm(point.x + x), y: mm(point.y - 600) }, { x: mm(point.x + x), y: mm(point.y + 600) }],
+      }).segment(1);
+      return checks.clashes(ctx, { ids: [pipe], types: ["clearance"], involving: true }).some((f) => f.elementIds.includes(panel));
+    };
+
+    // 3 in. past the 4 in. housing, in mm from the panel's point.
+    const off = 7 * 25.4;
+    const placements = [
+      { mark: "CP-1", mount: undefined, inSpace: [0, off] },
+      { mark: "CP-2", mount: "turned_over", inSpace: [0, -off] },
+      { mark: "CP-3", mount: "on_side", inSpace: [-off, 0] },
+    ] as const;
+    placements.forEach(({ mark, mount, inSpace: [x, z] }, i) => {
+      const point = { x: X0 + i * 2000, y: Y0 };
+      const panel = equipment.place(ctx, { level, type: "example.shallow-panel", definition, at: { x: mm(point.x), y: mm(point.y) }, height: mm(BASE), mark, ...(mount ? { mount } : {}) });
+      ctx.report(`${mark}, ${mount ?? "as drawn"}`, {
+        "pipe in the space is reported": reported(panel.id, `${mark}-A`, point, x, z),
+        ...(mount ? { "pipe over it as drawn is reported": reported(panel.id, `${mark}-B`, point, off, off) } : {}),
+      });
+    });
+    ctx.note({ publicNote: "Place a panel as drawn, turned over and on its side, and check that the space it needs kept clear turned with it." });
+    ctx.label("A panel placed three ways, its clearance space turned with it");
   },
 });
 ```
@@ -15416,6 +15571,35 @@ export default defineScript({
 });
 ```
 
+## Add a sheet that matches the set
+
+One sheet with the title block most of the model's sheets already print with, or the built-in ARCH D when there are none.
+
+Run it: `npm run example -- sheet-matching-set`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/sheet-matching-set.ts`](../../packages/bim-script/examples/sheet-matching-set.ts).
+
+```ts
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet"] },
+  parameters: {},
+  run(ctx) {
+    const [house] = documents.titleBlocksInUse(ctx);
+    const sheet = documents.sheet(ctx, {
+      number: "G-NEXT",
+      name: "General notes",
+      discipline: "general",
+      titleBlock: house?.titleBlock,
+      titleBlockRow: house?.titleBlockRow,
+    });
+    ctx.report("Title block", documents.inspectSheet(ctx, sheet).titleBlock);
+    ctx.note({ publicNote: "Starts the next sheet with the title block the rest of the set uses." });
+    ctx.label("Add a sheet that matches the set");
+  },
+});
+```
+
 ## Use a four-column title block grid
 
 Places a two-column note using nonprinting alignment guides.
@@ -15769,6 +15953,73 @@ export default defineScript({
       ],
     });
     ctx.report("Review supplied observations only", blocked);
+  },
+});
+```
+
+## Mount a reader on a native point component
+
+Move a point component with its card reader using equipment.place and onPointComponent.
+
+Run it: `npm run example -- point-component-reader`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/point-component-reader.ts`](../../packages/bim-script/examples/point-component-reader.ts).
+
+```ts
+/** Mount a card reader on a point component. See RDR-2 on Showcase C-100. */
+import { building, defineScript, equipment, parts, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["component", "part", "part_type"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Move a native point component and its mounted reader in one edit." });
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    ctx.edit({ type: "create_element", kind: "component", elementId: "point-post", levelId: level, label: "Access pedestal",
+      placement: { kind: "point", position: { x: -20000, y: 4000 } }, baseOffsetMm: 100, size: { widthMm: 150, depthMm: 150 } });
+    const reader = parts.part("Sample reader", { type: "Post mount", category: "electrical_device" });
+    reader.box({ length: units.mm(80), width: units.mm(40), height: units.mm(120) });
+    ctx.edit({ type: "save_part_types", types: [
+      { typeId: "point.reader", definition: reader.build() },
+    ] });
+    // Plan point in model coordinates, height relative to the post's base.
+    equipment.place(ctx, { level, id: "point-reader", type: "point.reader", mark: "READER-2",
+      onPointComponent: "point-post", at: { x: units.mm(-20000), y: units.mm(4095) }, height: units.mm(900) });
+    ctx.edit({ type: "move_elements", ids: ["point-post"], delta: { x: 500, y: 0 } });
+  },
+});
+```
+
+## Mount a reader on a site bollard
+
+Move the post and carry its reader at a fixed offset with equipment.place and onPart.
+
+Run it: `npm run example -- bollard-reader`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/bollard-reader.ts`](../../packages/bim-script/examples/bollard-reader.ts).
+
+```ts
+/** Mount a card reader on a bollard, then move the post. See BOL-1 on Showcase C-100. */
+import { building, defineScript, equipment, parts, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["part", "part_type"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Move a sample bollard and its mounted reader in one edit." });
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const post = parts.part("Sample bollard", { type: "Square post", category: "generic" });
+    post.box({ length: units.mm(150), width: units.mm(150), height: units.mm(1050) });
+    const reader = parts.part("Sample reader", { type: "Post mount", category: "electrical_device" });
+    reader.box({ length: units.mm(80), width: units.mm(40), height: units.mm(120) });
+    ctx.edit({ type: "save_part_types", types: [
+      { typeId: "demo.post", definition: post.build() },
+      { typeId: "demo.reader", definition: reader.build() },
+    ] });
+    const bollard = equipment.place(ctx, { level, id: "demo-post", type: "demo.post", mark: "POST-1",
+      at: { x: units.mm(-20000), y: units.mm(2000) } });
+    // Plan point in model coordinates, height relative to the post's base.
+    equipment.place(ctx, { level, id: "demo-reader", type: "demo.reader", mark: "READER-1",
+      onPart: bollard.id, at: { x: units.mm(-20000), y: units.mm(2095) }, height: units.mm(900) });
+    ctx.edit({ type: "move_elements", ids: [bollard.id], delta: { x: 500, y: 0 } });
   },
 });
 ```
@@ -23175,6 +23426,129 @@ export default defineScript({
 });
 ```
 
+## Site yield study on Parcel B-1 (C-118)
+
+Works the most floor area, units and stalls Parcel B-1's zoning envelope allows from stated controls, names the binding control, and shows a missing input stopping the study. Reads only.
+
+Run it: `npm run example -- site-yield-study --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/site-yield-study.ts`](../../packages/bim-script/examples/site-yield-study.ts).
+
+```ts
+/**
+ * Site yield study on the Showcase's Parcel B-1: the most floor area and
+ * homes its zoning envelope allows, with every step and where it came from.
+ * The controls are made up for this example and say so. The FAR is the one
+ * stored on the parcel and is not marked verified, so the study reports
+ * not_checked with its figures, the way the C-118 sheet does. A second run
+ * leaves the coverage limit out to show that a missing input stops the
+ * study instead of falling back to a default. Reads only; writes nothing.
+ *
+ * Run: npm run example -- site-yield-study --showcase
+ */
+import { defineScript, civil, units } from "@permitzip/bim-script";
+
+const table = "Synthetic C-2 zoning table for the Showcase (made-up figures)";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["zone"] },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Work the site yield of Parcel B-1");
+    const study = civil.yieldStudy(ctx, "civil-parcel-1", {
+      display: "imperial",
+      controls: {
+        maxHeight: { value: units.ft(65), source: table + ", maximum height", verified: true },
+        maxFar: { fromParcel: true },
+        maxCoveragePct: { value: 60, source: table + ", maximum lot coverage", verified: true },
+      },
+      floorToFloor: { ground: units.ft(15), typical: units.ft(10.5) },
+      efficiency: 0.82,
+      unitSize: units.of("area", 850, "ft2"),
+      parkingPerUnit: 1,
+      basis: "Showcase test-fit assumptions (made up)",
+    });
+    ctx.report("Parcel B-1 yield", study);
+    // Without the Showcase's parcel and setback zone there is nothing to work: the study says so.
+    if (study.state === "blocked") return;
+
+    const incomplete = civil.yieldStudy(ctx, "civil-parcel-1", {
+      display: "metric",
+      controls: {
+        maxHeight: { value: units.m(19.8), source: table + ", maximum height", verified: true },
+        maxFar: { fromParcel: true },
+      },
+      floorToFloor: { ground: units.m(4.5), typical: units.m(3.2) },
+      efficiency: 0.82,
+      unitSize: units.of("area", 79, "m2"),
+    });
+    ctx.report("Without a coverage limit", { state: incomplete.state, missing: incomplete.missing, grossArea: incomplete.grossArea });
+  },
+});
+```
+
+## Live site yield block on a sheet (C-118)
+
+Places Parcel B-1's yield study on a new sheet as a live calculation block that works the read again each time the sheet draws or prints, then raises the parcel's stored FAR and reads the new figures the block prints.
+
+Run it: `npm run example -- site-yield-sheet --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/site-yield-sheet.ts`](../../packages/bim-script/examples/site-yield-sheet.ts).
+
+```ts
+/**
+ * Site yield sheet: places Parcel B-1's yield study on a sheet as a live
+ * calculation block, the way Showcase C-118 shows it. The block stores the
+ * parcel and the stated controls, never the figures: each time the sheet
+ * draws or prints it works the same read as civil.yieldStudy on the model
+ * as it is. The script then raises the parcel's stored FAR and reads the
+ * study again, to show the figures the block now prints. The controls are
+ * made up for this example and say so.
+ *
+ * Run: npm run example -- site-yield-sheet --showcase
+ */
+import { defineScript, civil, documents, units, type CivilYieldStudySpec } from "@permitzip/bim-script";
+
+const table = "Synthetic C-2 zoning table for the Showcase (made-up figures)";
+
+const study: CivilYieldStudySpec = {
+  display: "imperial",
+  controls: {
+    maxHeight: { value: units.ft(65), source: table + ", maximum height", verified: true },
+    maxFar: { fromParcel: true },
+    maxCoveragePct: { value: 60, source: table + ", maximum lot coverage", verified: true },
+  },
+  floorToFloor: { ground: units.ft(15), typical: units.ft(10.5) },
+  efficiency: 0.82,
+  unitSize: units.of("area", 850, "ft2"),
+  parkingPerUnit: 1,
+  basis: "Showcase test-fit assumptions (made up)",
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["zone", "sheet"] },
+  parameters: {},
+  notes: { publicNote: "Place Parcel B-1's site yield study on a sheet as a live block, then raise the parcel's FAR to show the block follow it." },
+  run(ctx) {
+    ctx.label("Place Parcel B-1's live yield study on a sheet");
+    const before = civil.yieldStudy(ctx, "civil-parcel-1", study);
+    // Without the Showcase's parcel and setback zone there is nothing to place.
+    if (before.state === "blocked") {
+      ctx.report("Parcel B-1 yield", { state: before.state, reasons: before.reasons });
+      return;
+    }
+    const sheet = documents.sheet(ctx, { number: "C-119", name: "SITE YIELD (LIVE)", discipline: "civil" });
+    const block = civil.placeYieldStudy(ctx, sheet, { x: units.mm(45), y: units.mm(60) }, "civil-parcel-1", study, { title: "PARCEL B-1 SITE YIELD" });
+    // A changed zoning control: the block needs no edit to print the new figures.
+    civil.setZoningRequirements(ctx, "civil-parcel-1", { maxFar: 1 });
+    const after = civil.yieldStudy(ctx, "civil-parcel-1", study);
+    ctx.report("Live yield block", {
+      block,
+      before: { units: before.units, binding: before.binding },
+      after: { units: after.units, binding: after.binding, bindingMessage: after.bindingMessage },
+    });
+  },
+});
+```
+
 ## See which zoning limits are set and which are built-in
 
 Draws a lot and a shop, then runs the site statistics twice: first with no limits set, when built-in values stand in and a warning names them, then with two on the parcel and one given for that run.
@@ -25672,6 +26046,47 @@ export default defineScript({
       siteUtilities,
       landXmlExport,
     });
+  },
+});
+```
+
+## Find low spots in a yard and measure trapped water
+
+Compares identical bowls without an inlet, with a known bottom inlet rim, and with an unknown rim on Showcase C-110. Reports proven pockets with their spill point, depth, area and volume; unknowns with reasons. Changes nothing by default; show_overlay previews turning on the selected live plan graphics.
+
+Run it: `npm run example -- civil-ponding --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/civil-ponding.ts`](../../packages/bim-script/examples/civil-ponding.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { civil, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["civil.feature_line", "civil.grading_surface", "part", "slab", "view"] },
+  parameters: { show_overlay: { type: "boolean", label: "Preview turning on the live ponding plans", default: false } },
+  run(ctx, { show_overlay }) {
+    const report = civil.gradingDiagnostics(ctx) as {
+      ponding: { surfaceId: string; result: {
+        status: string; reason?: string; thresholdMm: number;
+        pockets: { classification: string; depthMm: number; areaMm2: number; volumeMm3: number; spillPoint: unknown; unknownReasons?: readonly string[] }[];
+      } }[];
+    };
+    // The full footprints and outlet paths can exceed the report size limit.
+    for (const id of ["gs-c110-yard", "gs-c110-open", "gs-c110-unknown"]) {
+      const result = report.ponding.find(item => item.surfaceId === id)?.result;
+      if (!result) {
+        ctx.report("Missing yard", { surfaceId: id, status: "not-proven", reason: "Open the Showcase model with sheet C-110." });
+        continue;
+      }
+      const { status, reason, thresholdMm } = result;
+      const viewId = "view-" + id;
+      if (show_overlay && ctx.model.find(viewId)) civil.setSitePlanGraphics(ctx, viewId, { mode: "grading", pondingSurfaceId: id });
+      const pockets = result.pockets.map(({ classification, depthMm, areaMm2, volumeMm3, spillPoint, unknownReasons }) =>
+        classification === "not-proven" ? { classification, unknownReasons } : { classification, depthMm, areaMm2, volumeMm3, spillPoint });
+      ctx.report(id === "gs-c110-yard" ? "No inlet on C-110" : id === "gs-c110-open" ? "Known inlet rim on C-110" : "Unknown inlet rim on C-110", {
+        surfaceId: id, status, thresholdMm, ...(reason ? { reason } : {}), pockets,
+      });
+    }
   },
 });
 ```
@@ -36588,6 +37003,50 @@ export default defineScript({
       const unit = r.targets.find((t) => t.mark === "ST-RTU-1")!;
       return { viewpoint: r.viewpoint, verdict: unit.verdict, screen: unit.critical.occluderLabel, clearance: unit.clearanceText };
     }));
+  },
+});
+```
+
+## Scan to walls
+
+Six walls fitted to the Showcase's synthetic room scan, a linked point cloud cut at 1.2 m: the four outer walls and the two halves of a partition split by its door, each with its deviation from the scan against a 10 mm tolerance.
+
+Run it: `npm run example -- scan-to-walls`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/scan-to-walls.ts`](../../packages/bim-script/examples/scan-to-walls.ts).
+
+```ts
+/** Scan to walls: fit straight walls to a linked point cloud, place the ones both faces were seen for, and check them against the scan. */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  // The host checks the linked file against its digest and sends a bounded sample with the run: the script opens no file.
+  reads: { levels: true, pointClouds: ["showcase-scan"] },
+  parameters: { place: { type: "boolean", label: "Place the walls both faces were seen for", default: true } },
+  run(ctx, { place }) {
+    const [scan] = building.scanLinks(ctx);
+    if (!scan) {
+      ctx.report("Scan to walls", "This host links no point cloud named showcase-scan to the model.");
+      return;
+    }
+    // The unit and placement are what the person stated when linking it; the file's own coordinate system is only cited.
+    ctx.report("Linked scan", { label: scan.label, synthetic: scan.synthetic, units: scan.units, basis: scan.basis, crs: scan.crs.wkt ?? "none cited", points: scan.pointCount, sample: scan.samplePoints });
+    const level = building.level(ctx, { name: "Level 1", elevation: units.m(0) });
+    const cut = building.scanSlice(ctx, { link: scan.link, level, at: units.m(1.2), thickness: units.mm(100) });
+    const candidates = building.fitWalls(ctx, cut, { minLength: units.m(0.6), maxThickness: units.mm(400) });
+    ctx.report("Wall candidates at 1.2 m", candidates.map((c, i) => ({
+      no: i + 1, lengthMm: c.lengthMm, thicknessMm: c.thickness ? Math.round(units.in_(c.thickness, "mm")) : "one face seen",
+      residualMm: c.residualMm, confidence: c.confidence, points: c.pointCount,
+    })));
+    if (!place) return;
+    ctx.note({ publicNote: "Walls fitted to the linked scan, placed where the scan saw both faces." });
+    // Place only what both faces were seen for; a one-face candidate needs the person's thickness and side.
+    const accepted = candidates.filter((c) => c.thickness !== null && c.confidence >= 0.5);
+    const walls = accepted.map((c, i) => building.wall(ctx, {
+      id: `scan-wall-${i + 1}`, level, from: c.from, to: c.to, thickness: c.thickness!, height: units.m(2.7), label: "Fitted to the scan",
+    }));
+    const deviation = building.scanDeviation(ctx, { link: scan.link, walls, tolerance: units.mm(10) });
+    ctx.report("Deviation from the scan (tolerance 10 mm)", deviation.walls);
+    ctx.label(`Place ${walls.length} walls fitted to the linked scan; ${deviation.beyond} beyond 10 mm`);
   },
 });
 ```

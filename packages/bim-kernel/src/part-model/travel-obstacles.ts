@@ -8,7 +8,7 @@ import { elementsOfKind, isLiveElement } from "../store";
 import { resolvePartModel } from "./resolve";
 import { apply, boxCorners } from "./resolve-2";
 import { boundsOf, type ResolvedPartModel } from "./resolve-common";
-import { MESH_FILE_FORMAT, meshFileBodyOf, meshFileInfoOf, meshFileLoaded, storedFileInfoOf } from "./mesh-file";
+import { meshFileBodyOf, storedFileInfoOf, type StoredFileInfo } from "./mesh-file";
 import type { RigidContactObstacle } from "./rigid-contact";
 
 import { enclosurePad, overlaps, travelCopies, type TravelBounds as Bounds, type TravelQuery } from "./travel-instances";
@@ -25,6 +25,12 @@ function placedBox(part: PartInstance, base: number, box: Bounds): Vec3[] {
   });
 }
 
+/** A record can come from anywhere, so a size that can't be one is no size. */
+function isSize(box: StoredFileInfo["bounds"] | undefined): box is Bounds {
+  if (!box || !Array.isArray(box.min) || !Array.isArray(box.max) || box.min.length !== 3 || box.max.length !== 3) return false;
+  return ([0, 1, 2] as const).every((axis) => Number.isFinite(box.min[axis]) && Number.isFinite(box.max[axis]) && box.max[axis] > box.min[axis]);
+}
+
 /**
  * The boxes round what a part draws from files not loaded here, in its own frame: each file's record in the model says
  * how big it is. Null when something isn't loaded that no record tells the size and place of.
@@ -36,8 +42,11 @@ function unloadedBoxes(elements: ModelState["elements"], def: PartTypeDefinition
     const feature = def.model?.features.find((f) => f.id === field);
     const surface = feature?.kind === "skin" ? feature.surface : undefined;
     const file = surface ?? whole;
-    const info = file && storedFileInfoOf(elements[asElementId(file.fileId)]);
-    if (!info || info.digest !== file.contentHash) return null;
+    // A saved file is in millimetres with z up, and so is a body that names one.
+    if (!surface && (whole?.mmPerUnit !== 1 || whole.upAxis !== "z")) return null;
+    const record = file && elements[asElementId(file.fileId)];
+    const info = storedFileInfoOf(record);
+    if (!info || record?.id !== file?.fileId || info.digest !== file?.contentHash || info.unit !== "mm" || !isSize(info.bounds)) return null;
     // A surface's points are each a mean of where the bodies they follow would put them, so inside the box round them all.
     const corners = boxCorners(info.bounds);
     const followed = surface ? bodies.filter((b) => surface.bones.includes(b.id)) : [];
@@ -47,25 +56,20 @@ function unloadedBoxes(elements: ModelState["elements"], def: PartTypeDefinition
   return boxes;
 }
 
-/** World enclosure for a missing mesh body, for ruling out distant objects only.
+/** World enclosure for a part left out because a file it draws from isn't loaded, for ruling out distant objects only.
  * An intersection with this box supplies no evidence of contact or solid volume. */
 export function unloadedMeshBoundsMm(model: ModelState, part: PartInstance) {
   if (part.planned !== undefined || part.mount || part.curbMm || part.intakes || part.positionId) return null;
   const type = model.elements[part.typeId];
   const level = model.elements[part.levelId];
   if (type?.kind !== "part_type" || level?.kind !== "level" || type.definition.connectors.some(c => c.intake)) return null;
-  const body = meshFileBodyOf(type.definition);
-  if (!body || body.mmPerUnit !== 1 || body.upAxis !== "z" || meshFileLoaded(type.definition)) return null;
-  const file = model.elements[body.fileId];
-  const info = meshFileInfoOf(file);
-  if (file?.id !== body.fileId || !info || info.digest !== body.contentHash || info.unit !== "mm" || info.format !== MESH_FILE_FORMAT) return null;
-  const box = info.bounds;
-  if (!box || !Array.isArray(box.min) || !Array.isArray(box.max) || box.min.length !== 3 || box.max.length !== 3) return null;
-  for (const axis of [0, 1, 2] as const) {
-    const lo = box.min[axis], hi = box.max[axis];
-    if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi <= lo) return null;
-  }
-  const vertices = placedBox(part, partBaseMm(model, part), box);
+  const def = type.definition;
+  if (!def.model) return null;
+  const resolved = resolvePartModel(def.model, d => resolveDim(def, part.values, d));
+  const boxes = resolved.issues.length ? null : unloadedBoxes(model.elements, def, resolved);
+  if (!boxes?.length) return null;
+  // The rest of the part is left out with it, so the box is round both.
+  const vertices = placedBox(part, partBaseMm(model, part), localBounds([...placedGeometry(type, part), ...boxes]));
   if (!vertices.every(v => v.every(Number.isFinite))) return null;
   const { min, max } = boundsOf(vertices);
   const pad = enclosurePad({ min, max });
