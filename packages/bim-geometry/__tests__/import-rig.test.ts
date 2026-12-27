@@ -119,6 +119,28 @@ describe("a rigged file", () => {
     expect(Math.hypot(...by)).toBeCloseTo(turn, 1);
   });
 
+  it("uses elapsed seconds for the tangents and rejects ambiguous movement keys", () => {
+    const movement = (interpolation: string, times: number[], values: number[], repeat = false) => {
+      const channel = { sampler: 0, target: { node: 1, path: "translation" } };
+      return arm({
+        doc: { animations: [{ name: "Rise", channels: repeat ? [channel, channel] : [channel], samplers: [{ input: 9, output: 10, interpolation }] }] },
+        more: [["SCALAR", 5126, times], ["VEC3", 5126, values]],
+      });
+    };
+    const still = [0, 0, 0];
+    // +4 and −4 m/s over two seconds give 2 m of rise at the midpoint.
+    const cubic = [...still, ...still, 0, 4, 0, 0, -4, 0, ...still, ...still];
+    expect(readRiggedGltf(movement("CUBICSPLINE", [0, 2], cubic)).moves[0]?.shift[8 * 3 + 2]).toBe(2000);
+    const pair = [...still, ...still];
+    for (const invalid of [
+      movement("BEZIER", [0, 1], pair),
+      movement("LINEAR", [0, 0], pair),
+      movement("LINEAR", [-1, 1], pair),
+      movement("LINEAR", [0, 1], [...pair, ...still]),
+      movement("LINEAR", [0, 1], pair, true),
+    ]) expect(() => readRiggedGltf(invalid)).toThrow(/movement Rise/);
+  });
+
   it.each([1, -1])("turns a bone as far each moment as the last between two keys, whichever sign its turn is written with (%s)", (sign) => {
     const { moves: [swing] } = readRiggedGltf(arm({
       doc: { animations: [{ name: "Swing", channels: [{ sampler: 0, target: { node: 2, path: "rotation" } }], samplers: [{ input: 9, output: 10 }] }] },

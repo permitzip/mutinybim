@@ -128,11 +128,17 @@ function tracksOf(read: GltfFile["read"], animation: GltfAnimation, name: string
     const values = read(how.output, per === 4 ? "VEC4" : "VEC3", "movement");
     taken += times.length + values.length;
     if (taken > MOVE_LIMITS.read) throw new ImportBodyError(TOO_LONG);
-    const cubic = how.interpolation === "CUBICSPLINE";
-    if (times.length === 0 || values.length < times.length * per * (cubic ? 3 : 1) || times.some((t, i) => i > 0 && t < (times[i - 1] ?? 0))) throw new ImportBodyError(`The file's movement ${name} has keys that don't match their times`);
+    // glTF 2.0 animation samplers default to LINEAR only if interpolation is absent.
+    const mode = how.interpolation ?? "LINEAR";
+    if (mode !== "LINEAR" && mode !== "STEP" && mode !== "CUBICSPLINE") throw new ImportBodyError(`The file's movement ${name} uses unsupported interpolation`);
+    const cubic = mode === "CUBICSPLINE";
+    if (times.length === 0 || values.length !== times.length * per * (cubic ? 3 : 1) || times.some((t, i) => t < 0 || (i > 0 && t <= (times[i - 1] ?? 0)))) {
+      throw new ImportBodyError(`The file's movement ${name} has keys that don't match their times`);
+    }
     seconds = Math.max(seconds, times.at(-1) ?? 0);
     const track = tracks.get(node) ?? {};
-    track[path] = { times, values, per, step: how.interpolation === "STEP", cubic };
+    if (track[path]) throw new ImportBodyError(`The file's movement ${name} sets ${path} twice for node ${node}`);
+    track[path] = { times, values, per, step: mode === "STEP", cubic };
     tracks.set(node, track);
   }
   return { tracks, seconds, taken };
