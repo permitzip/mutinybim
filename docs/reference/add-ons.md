@@ -229,7 +229,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 
 | What it contributes | Items |
 | --- | --- |
-| Add-on library rows | 17 |
+| Add-on library rows | 19 |
 | Block dependencies | 25 |
 | Bodies by class | 22 |
 | Calculation sheets | 27 |
@@ -244,7 +244,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | IFC relationships | 1 |
 | Linked model categories in plans | 1 |
 | Linked model elements as reference geometry | 2 |
-| Lint rules | 49 |
+| Lint rules | 51 |
 | Materials | 8 |
 | Measure rules | 8 |
 | Network adapters | 1 |
