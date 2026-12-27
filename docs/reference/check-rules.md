@@ -94,7 +94,7 @@ Built in.
 | `clearance-intrusion` | error | 3 | `default`, `coordination`, `issue`, `constructability` | none | Something inside a part's clearance or an opening's fixed keep-out zone |
 | `dedicated-space-intrusion` | error | 1 | `default`, `coordination`, `issue`, `constructability` | none | A duct, pipe or other foreign system in the dedicated space for electrical equipment (NEC 110.26(E)) |
 | `duct-ceiling-clearance` | warning | 3 | `default`, `coordination`, `issue` | none | A ceiling, soffit or step is too close to a duct or its outer wrap |
-| `equipment-air-clearance-missing` | warning | 2 | `default`, `coordination`, `issue` | none | Standing equipment that takes in outdoor air or rejects heat, with no clearance declared where that air enters or leaves |
+| `equipment-air-clearance-missing` | warning | 3 | `default`, `coordination`, `issue` | none | Standing equipment that takes in outdoor air or rejects heat, with no clearance declared where that air enters or leaves |
 | `equipment-service-space` | warning | 1 | `default`, `coordination`, `issue` | [`depth_in`](#equipment-service-space), [`height_in`](#equipment-service-space), [`width_in`](#equipment-service-space) | Mechanical equipment with no clear space to service it, or a closed ceiling through its service access |
 | `typical-copy-intake-near-exhaust` | warning | 1 | `default`, `coordination`, `issue` | none | A typical copy's outdoor-air intake lands within 10 ft of another copy's exhaust or plumbing vent |
 
@@ -189,7 +189,7 @@ Built in.
 
 | Rule | Severity | Version | Runs in | Parameters | What it flags |
 | --- | --- | --- | --- | --- | --- |
-| `outside-building` | error | 8 | `default`, `coordination`, `issue` | none | Equipment outside the modeled footprint: over or under no slab, roof, space or room of the building |
+| `outside-building` | error | 9 | `default`, `coordination`, `issue` | none | Equipment outside the modeled footprint: over or under no slab, roof, space or room of the building |
 | `floating-equipment` | warning | 6 | `default`, `coordination`, `issue`, `constructability` | none | Standing equipment above the surface under it (or its stated host and curb), or with nothing under it |
 | `buried-equipment` | warning | 1 | `default`, `coordination`, `issue` | none | Standing equipment sunk into the surface under it |
 | `no-host` | warning | 4 | `default`, `coordination`, `issue`, `constructability` | none | A device made for a ceiling, or an air terminal, that is above the ceiling or has no ceiling, slab or roof at its height |

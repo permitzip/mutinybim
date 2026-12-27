@@ -6723,7 +6723,7 @@ export default defineScript({
 
 ## Check diffusers and sensors against modeled ceilings
 
-Compares four M-101 supply diffusers with the A-104 ceiling plan. The studio cloud covers two. Check the other two for missing ceiling coverage. Then checks two ceiling occupancy sensors: each is on its own ceiling, so neither is found. Also reports how many lights and electrical devices were not checked because their types don't say what they mount on.
+Compares four M-101 supply diffusers with the A-104 ceiling plan. The studio cloud covers two. Check the other two for missing ceiling coverage. Then checks two ceiling occupancy sensors: each is on its own ceiling, so neither is found. Reads that the E-102 pendants are suspended and the M-101 VAV box goes above the ceiling. Also reports how many lights and electrical devices were not checked because their types don't say what they mount on.
 
 Run it: `npm run example -- native-ceiling-hosts --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/native-ceiling-hosts.ts`](../../packages/bim-script/examples/native-ceiling-hosts.ts).
 
@@ -6752,6 +6752,10 @@ export default defineScript({
     const type = ctx.model.find(light);
     if (type?.kind === "part") ctx.report("LT-71 mounts on", parts.hosting(ctx, type.typeId));
     ctx.report("Recessed light without a ceiling", hosts([light]));
+    // A pendant hangs below the ceiling and a VAV box goes above it. Neither is made for a ceiling, so neither is asked for one.
+    const mounting = (typeId: string) => ctx.model.find(typeId) ? parts.hosting(ctx, typeId).mode : "not in this model";
+    ctx.report("E-102 pendants (F3) mount", mounting("builtin:linear-pendant-led@1"));
+    ctx.report("M-101 VAV box mounts", mounting("builtin:vav-8@2"));
     // A light or device whose type has no hosting isn't guessed at, only counted.
     const all = checks.clashReport(ctx, { onlyRules: ["no-host"], detail: "summary" });
     // On a model with no ceilings the rule can't run at all. Its 0 findings then aren't a pass, and not_run says why.
