@@ -13,7 +13,7 @@ export const rack: PartTypeDefinition = {
     { id: "part.screen", name: "Screen", color: hex(RACK_COLORS.screen), opacity: 0.4 },
   ],
   geometry: [
-    ...PANELS.map((word, i) => ({ kind: "box" as const, center: [-1200 + 1200 * i, 0, 1000] as const, size: [1000, 100, 2000] as const, material: `part.${word}` })),
+    ...PANELS.map((word, i): PartTypeDefinition["geometry"][number] => ({ kind: "box", center: [-1200 + 1200 * i, 0, 1000], size: [1000, 100, 2000], material: `part.${word}` })),
     { kind: "box", center: [-1200, -500, 700], size: [1000, 20, 1000], material: "part.screen" },
   ],
   symbol: [{ kind: "rect", center: [0, 0], size: [3400, 1000] }], tagFields: ["mark"], source: { kind: "script" },

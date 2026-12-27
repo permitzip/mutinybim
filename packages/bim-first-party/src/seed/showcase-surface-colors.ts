@@ -29,7 +29,7 @@ function sampleRack(): PartTypeDefinition {
     ],
     geometry: [
       { kind: "box", center: [0, 0, 50], size: [4400, 1600, 100] },
-      ...PANELS.map(([word], i) => ({ kind: "box" as const, center: [-1575 + i * 1050, 400, 1000] as const, size: [900, 100, 1800] as const, material: `part.${word}` })),
+      ...PANELS.map(([word], i): PartTypeDefinition["geometry"][number] => ({ kind: "box", center: [-1575 + i * 1050, 400, 1000], size: [900, 100, 1800], material: `part.${word}` })),
       { kind: "box", center: [-1050, -400, 800], size: [2100, 40, 1400], material: "part.screen" },
     ],
     symbol: [{ kind: "rect", center: [0, 0], size: [4400, 1600] }],

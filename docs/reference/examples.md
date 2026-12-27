@@ -35589,7 +35589,7 @@ export default defineScript({
       return wall;
     });
 
-    const sheet = documents.sheet(ctx, { number: "A-952", name: "Surface colors", discipline: "architecture" });
+    const sheet = documents.sheet(ctx, { number: "A-954", name: "Surface colors", discipline: "architecture" });
     const views = (["material", "gray"] as const).map((surfaceColors, i) => {
       const view = documents.view3d(ctx, { name: `Walls, ${surfaceColors}`, lookFrom: "south_west", projection: "orthographic", showCropBox: false, fitElements: [floor, ...walls] });
       documents.setView(ctx, view, { visualStyle: "shaded_edges", surfaceColors, discipline: "architecture" });

@@ -128,7 +128,7 @@ export function elementSurfaceGroup(model: Pick<ModelState, "elements">, el: Bim
 }
 
 /** The group of a body an add-on's kind draws, from what it says the body is. */
-export function surfaceGroupOfShape(shape: Pick<KindSolidShape, "category" | "role">): SurfaceGroup {
+export function surfaceGroupOfShape(shape: { readonly category?: string | null; readonly role?: string }): SurfaceGroup {
   if (shape.category === "walls") return "wall";
   if (shape.role === "architecture") return "structure";
   return shape.role === "equipment" ? "equipment" : "pipe";
