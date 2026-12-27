@@ -640,26 +640,11 @@ layerTakeoff(ctx: ScriptContext, options?: LayerTakeoffOptions): LayerTakeoff
 
 Topics: quantity takeoff, material layers, layer takeoff, material quantities, layer set, insulation area, gypsum area, drywall area, sheathing area, finish area, assembly, build-up, wall layers, roof layers, slab layers, volume by material, material list, cavity
 
-## cost.roofEdges
-
-Measure ridge, hip, valley, eave and rake lengths of roofs, in mm along the slope, less the roof's own openings. For ridge cap, valley metal, eave drip edge and rake trim. Works on flat, shed, gable, hip and slope-zone roofs. totalsMm adds each kind; edges gives every one with its plan ends, plan length and the length openings took out. A shed's high side is high_edge and a face with no slope has flat_edge. Edges that fit none have kind null with a reason: pitch_change, step or skew_edge, and add up in unclassifiedMm. A step is where two faces part in height. They can slope differently along it, so it has a plan length only: lengthMm is null, and steps add up in stepPlanMm instead. Each roof is measured alone: where two roofs meet no valley is invented, and roofsNearby names the other roofs over the same plan to check by hand. notMeasured names a roof whose faces don't match its outline, such as a hip on an L shape. Opening perimeters, flashing laps and waste are not included. Needs reads: { all: true }. Reads only.
-
-```ts
-roofEdges(ctx: ScriptContext, spec?: { readonly roofIds?: readonly string[] }): RoofEdgeTakeoff
-```
-
-Topics: roof takeoff, ridge length, hip length, valley length, eave length, rake length, ridge cap, drip edge, roof trim, roof edge, fascia length, shed roof, gable roof, hip roof, quantity takeoff
-
 <details><summary>Example script</summary>
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 // npm run example -- layer-takeoff
-/**
- * Run with npm run example -- roof-edges
- * With --showcase and showcase set to true, measures the gable on Showcase A-1109 instead.
- * Lengths run along the slope, less the roof's own openings.
- */
 import { building, cost, defineScript, units } from "@permitzip/bim-script";
 
 export default defineScript({
@@ -690,6 +675,35 @@ export default defineScript({
     ctx.report("No layers named", problems.notMeasured);
     ctx.label("Measure the material layers of a small room");
     ctx.note({ publicNote: "Net quantities with no waste. These lines overlap the ordinary takeoff, so do not add the two." });
+  },
+});
+```
+
+</details>
+
+## cost.roofEdges
+
+Measure ridge, hip, valley, eave and rake lengths of roofs, in mm along the slope, less the roof's own openings. For ridge cap, valley metal, eave drip edge and rake trim. Works on flat, shed, gable, hip and slope-zone roofs. totalsMm adds each kind; edges gives every one with its plan ends, plan length and the length openings took out. A shed's high side is high_edge and a face with no slope has flat_edge. Edges that fit none have kind null with a reason: pitch_change, step or skew_edge, and add up in unclassifiedMm. A step is where two faces part in height. They can slope differently along it, so it has a plan length only: lengthMm is null, and steps add up in stepPlanMm instead. Each roof is measured alone: where two roofs meet no valley is invented, and roofsNearby names the other roofs over the same plan to check by hand. notMeasured names a roof whose faces don't match its outline, such as a hip on an L shape. Opening perimeters, flashing laps and waste are not included. Needs reads: { all: true }. Reads only.
+
+```ts
+roofEdges(ctx: ScriptContext, spec?: { readonly roofIds?: readonly string[] }): RoofEdgeTakeoff
+```
+
+Topics: roof takeoff, ridge length, hip length, valley length, eave length, rake length, ridge cap, drip edge, roof trim, roof edge, fascia length, shed roof, gable roof, hip roof, quantity takeoff
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- roof-edges
+ * With --showcase and showcase set to true, measures the gable on Showcase A-1109 instead.
+ * Lengths run along the slope, less the roof's own openings.
+ */
+import { building, cost, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
   reads: { all: true },
   parameters: { showcase: { type: "boolean", default: false, label: "Measure the A-1109 gable in the Showcase" } },
   run(ctx, params) {

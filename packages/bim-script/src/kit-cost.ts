@@ -26,6 +26,7 @@ import {
   type HandoffAreaBasis,
   repeatingAssemblyTakeoff,
   layerTakeoff,
+  isMaterialLayerFunction,
   type LayerTakeoff,
   type LayerTakeoffOptions,
   roomTrimTakeoff,
@@ -212,6 +213,12 @@ export const cost = {
    */
   layerTakeoff(ctx: ScriptContext, options?: LayerTakeoffOptions): LayerTakeoff {
     if (options !== undefined) assertKnownOptions(options, LAYER_OPTIONS, "cost.layerTakeoff");
+    if (options?.elementIds !== undefined && (!Array.isArray(options.elementIds) || !Array.from(options.elementIds).every((id) => typeof id === "string" && id.trim() !== ""))) {
+      throw new ScriptRunError("cost.layerTakeoff: elementIds must be a list of element ids.");
+    }
+    if (options?.functions !== undefined && (!Array.isArray(options.functions) || !Array.from(options.functions).every((f) => typeof f === "string" && isMaterialLayerFunction(f)))) {
+      throw new ScriptRunError("cost.layerTakeoff: functions must be a list of material layer functions, such as insulation or an add-on's <pack>.<word>.");
+    }
     return onCompleteWorking(ctx, "cost.layerTakeoff", (model) => layerTakeoff(model.elements, options));
   },
   /**

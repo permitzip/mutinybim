@@ -35,6 +35,20 @@ it("refuses a partial read, which could miss a wall's door", async () => {
   await expect(measure({ levels: true })).rejects.toThrow(/cost\.layerTakeoff needs a complete working model.*reads: \{ all: true \}/);
 });
 
+it("rejects a single string or mistyped function but accepts add-on functions", async () => {
+  const script = defineScript({ kind: "layout", reads: { all: true }, parameters: {}, run(ctx) {
+    const read = (options: unknown) => cost.layerTakeoff(ctx, options as never);
+    expect(() => read({ elementIds: "wall" })).toThrow(/elementIds must be a list/);
+    expect(() => read({ functions: "insulation" })).toThrow(/functions must be a list/);
+    expect(() => read({ functions: ["insulaton"] })).toThrow(/functions must be a list/);
+    expect(() => read({ functions: Array(1) })).toThrow(/functions must be a list/);
+    expect(() => read({ elementIds: Array(1) })).toThrow(/elementIds must be a list/);
+    ctx.report("Custom layers", cost.layerTakeoff(ctx, { functions: ["custom.foil"] }).lines);
+  } });
+  const out = await runScript(script, { slice: sliceModel(model, script.manifest.reads), values: {}, scriptHash: "sha256:layer-filters" });
+  expect(out).toMatchObject({ report: [{ label: "Custom layers", value: [] }] });
+});
+
 it("agrees with the kernel on a wall whose layers are exactly on the tolerance limit", async () => {
   const set = (last: number) => ({ type: "material_layer_set" as const, id: "project.exact", name: "Exact", layers: [
     { materialId: "architecture.batt_insulation", thicknessMm: 11.3, function: "finish" as const },
