@@ -71,7 +71,12 @@ function aliasedNativeCalls(source: string): string {
   const calls: string[] = [];
   for (const call of code.matchAll(/(?<![.\w$])([a-zA-Z_$][\w$]*)\s*\.\s*([\w$]+)\s*\(/g)) {
     const namespace = aliases.get(call[1] ?? "");
-    if (namespace) calls.push(`${namespace}.${call[2]}(`);
+    if (!namespace) continue;
+    // Comments are blanked by scriptSourceParts. A dot still qualifies the
+    // name across whitespace, comments or newlines (object. /*...*/ d).
+    let previous = call.index - 1;
+    while (previous >= 0 && /\s/.test(code.charAt(previous))) previous--;
+    if (code[previous] !== ".") calls.push(`${namespace}.${call[2]}(`);
   }
   return calls.join("\n");
 }

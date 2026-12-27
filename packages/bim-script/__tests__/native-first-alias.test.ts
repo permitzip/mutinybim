@@ -32,6 +32,8 @@ it.each([
   [kit, "d.note(ctx, view, note);"],
   [kit, "d.schedule; d.diagram;"],
   [kit, "other.d.schedule(ctx); other.d.diagram(ctx);"],
+  [kit, "other. d.schedule(ctx); other. /* comment */ d.diagram(ctx);"],
+  [kit, "other?.\n q.takeoff(ctx); other .\n d.oneLine(ctx);"],
   [kit, "q.schedule(ctx); d.price(ctx); q.oneLine(ctx);"],
   [kit, 'const label = "d.schedule(ctx)"; /* d.oneLine(ctx) */'],
   ['import { documents as d } from "unrelated";', "d.schedule(ctx); d.diagram(ctx);"],
@@ -41,6 +43,10 @@ it.each([
   ["", "d.schedule(ctx); d.diagram(ctx);"],
 ])("keeps both warnings without native kit calls (%s, %s)", (imports, call) => {
   expect(warnings(call, imports)).toEqual(["hand_drawn_schematic", "hand_drawn_schedule_or_table"]);
+});
+
+it("still recognizes a direct call after a qualified one on the same line", () => {
+  expect(warnings("other. d.schedule(ctx); d /* note */ . oneLine(ctx);")).toEqual(["hand_drawn_schedule_or_table"]);
 });
 
 it("accepts separate imports without muting a manually drawn electrical symbol", () => {
