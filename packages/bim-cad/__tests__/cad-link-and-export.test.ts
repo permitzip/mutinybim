@@ -677,7 +677,12 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
         expect(align.items.find(item => item.elementId === outerId)?.status).toBe("aligned");
       }
     }
-    const expectedUnmatched = [...offCampus, ...seamWalls];
+    // A-1140 is another isolated sample wall to the north of the A-103
+    // comparison. It must not gain an invented match in the base DWG.
+    const rated = showcase.elements["rating-swap-wall"];
+    if (rated?.kind !== "wall" || rated.groupId !== "group-a1140-rating-swap") throw new Error("Missing A-1140 rating sample");
+    expect(align.items.find(item => item.elementId === rated.id)?.status).toBe("unmatched");
+    const expectedUnmatched = [...offCampus, ...seamWalls, rated.id];
     expect(align.alignedCount).toBeGreaterThan(5);
     expect(align.alignedCount).toBe(align.checkedCount - expectedUnmatched.length);
     expect(align.shiftedCount).toBe(0);

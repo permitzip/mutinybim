@@ -45,6 +45,7 @@ import { BIG_MOVERS_GROUP } from "./showcase-big-movers";
 import { MOVES_GROUP } from "./showcase-moves";
 import { CARRY_GROUP } from "./showcase-carry";
 import { SERVICE_GROUP } from "./showcase-service";
+import { LADDER_GROUP } from "./showcase-ladder";
 import { SHOWCASE_INSIDE } from "./showcase-see-inside";
 import { YARD_GROUP } from "./showcase-yard";
 import { DIGGER_GROUP } from "./showcase-digger";
@@ -68,6 +69,7 @@ import { EXCLUDE_RISER_DATUM } from "./showcase-riser-datum";
 import { EXCLUDE_FOOTING_BODIES } from "./showcase-footing-bodies";
 import { EXCLUDE_RENOVATION_PHASES } from "./showcase-renovation-phases";
 import { EXCLUDE_STOREFRONT } from "./showcase-storefront";
+import { RATING_SWAP_GROUP } from "./showcase-rating-swap";
 import { WALL_TYPE_THICKNESS_GROUP } from "./showcase-wall-type-thickness";
 import { EXCLUDE_FOUNDATION_ANCHORS } from "./showcase-foundation-anchors";
 import { FOOTING_STEP_GROUP } from "./showcase-footing-step";
@@ -168,6 +170,7 @@ export const EXCLUDE_SHOWCASE_STUDIES = {
     EXCLUDE_STOREFRONT.value,
     PLAN_READ_GROUP,
     WALL_TYPE_THICKNESS_GROUP,
+    RATING_SWAP_GROUP,
     EXCLUDE_PLAYABLE_PARTS.value,
     EXCLUDE_AVATARS.value,
     GIVEN_STAIR_GROUP,
@@ -182,6 +185,7 @@ export const EXCLUDE_SHOWCASE_STUDIES = {
     CARRY_GROUP,
     DIGGER_GROUP,
     SERVICE_GROUP,
+    LADDER_GROUP,
     SHOWCASE_INSIDE.group,
     HOLLOW_METAL_GROUP,
     HOLLOW_METAL_HOLE_GROUP,
