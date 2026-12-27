@@ -4,7 +4,7 @@ import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { withShowcaseFixture } from "../../bim-first-party/testing/showcase";
 import { executeCommand, withUpgradePolicy, type CostSourceDef, type ModelState, type ScenarioOverlay } from "@permitzip/bim-kernel";
 import { parseAnnualEnergyResults } from "../src/epjson/annual-and-scenarios";
-import { compareDesignOptions, designValueLedger, readDesignValueDecisions, readDesignValueEnergyPrice, simplePayback } from "../src";
+import { compareDesignOptions, designValueLedger, designValueSheetSpec, readDesignValueDecisions, readDesignValueEnergyPrice, simplePayback } from "../src";
 
 beforeAll(() => {
   installFirstPartyAddOns();
@@ -108,6 +108,45 @@ describe("simple payback at its boundaries", () => {
 });
 
 describe("design value on the Showcase", () => {
+  it("reads future decision metadata on sheets and keeps prototype-like scenario ids", () => {
+    const to = { ...tripleSill, scenario: { ...tripleSill.scenario, id: "__proto__" } };
+    const decision = { recordId: "det-dv-windows", from: "model", to };
+    const ledger = designValueLedger(showcase, { decisions: [decision] });
+    expect(ledger.basis.overlayDigests["__proto__"]).toMatch(/^sha384:/);
+    const future = { ...decision, evidenceVersion: 2 };
+    expect(() => readDesignValueDecisions([future])).toThrow(/evidenceVersion/);
+    const spec = designValueSheetSpec(showcase, { options: { decision1: JSON.stringify(future) } });
+    expect(spec).not.toHaveProperty("refused");
+    expect(JSON.stringify(spec)).toContain("__proto__");
+  });
+
+  it("prices the two selected overlays when the unselected model type has no rate", () => {
+    const double = "test-dv-double-sill";
+    const m = run(showcase, { type: "create_element_type", typeId: double, name: "Double sill window", forKinds: ["opening"], values: {} });
+    const from = { scenario: { id: "double", label: "Double", kind: "alternative" }, selectors: [{ where: { typeId: SILL }, typeId: double }] };
+    const source: CostSourceDef = { ...book, rates: () => book.rates().map((rate) => rate.typeId === SILL ? { ...rate, typeId: double } : rate) };
+    const ledger = designValueLedger(m, { decisions: [{ recordId: "det-dv-windows", from, to: tripleSill }], cost: { source }, energyPrice: price });
+    expect(ledger.rows[0]?.firstCost).toMatchObject({ fromMinor: 160000, toMinor: 240000, deltaMinor: 80000 });
+    expect(ledger.rows[0]?.payback).toBeDefined();
+    const incomplete = designValueLedger(m, { decisions: [{ recordId: "det-dv-windows", from, to: tripleSill }], cost: { source: book } });
+    expect(incomplete.rows[0]?.firstCost).toBeUndefined();
+  });
+
+  it("allows opposite hundredth-kWh rounding errors but refuses a larger unsplit change", () => {
+    const { incompleteYear: _partial, ...sample } = parseAnnualEnergyResults({ meterCsv: "Date/Time,Electricity:Facility [kWh](Monthly)\nJanuary,100" }, 100);
+    const annual = (totalSiteKwh: number, electricityTotalKwh: number, fuelTotalKwh: number) => ({
+      ...sample, totalSiteKwh, endUses: { ...sample.endUses, electricityTotalKwh, fuelTotalKwh },
+    });
+    const read = (site: number) => designValueLedger(showcase, {
+      decisions: [{ recordId: "det-dv-windows", from: "model", to: tripleSill }], cost: { source: book }, energyPrice: price,
+      energy: { annualReportsByScenarioId: { baseline: annual(15000.01, 10000, 5000), "triple-sill": annual(site, 8000.01, 4000.01) } },
+    }).rows[0];
+    const row = read(12000.01);
+    expect(row?.annualEnergy?.deltaKwh).toBe(-3000);
+    expect(row?.payback?.kind).toBe("years");
+    expect(read(11999.99)?.annualEnergyCost).toBeUndefined();
+  });
+
   it("a decision with every input: first cost, energy and payback, each matching the option comparison", () => {
     const ledger = designValueLedger(showcase, { decisions: [{ recordId: "det-dv-windows", from: "model", to: tripleSill }], cost: { source: book }, energyPrice: price });
     const cmp = compareDesignOptions(showcase, { options: [tripleSill], cost: { source: book } });

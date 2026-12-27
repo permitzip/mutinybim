@@ -13,6 +13,7 @@ import {
 import {
   BASELINE_OPTION_ID,
   compareDesignOptions,
+  priceDesignOptions,
   overlayDigest,
   type DesignOptionCostInput,
   type DesignOptionEnergy,
@@ -177,7 +178,7 @@ const CARBON_REASON = "No embodied carbon source is read yet (#2147).";
 const COST_NOT_GIVEN = "No price book was given. Pass cost: { source } with your own CostSourceDef.";
 const PRICE_NOT_GIVEN = "No energy price was given. Pass energyPrice: { currency, electricityPerKwh, fuelPerKwh }.";
 /** Site kWh with no fuel named, at or below this, is rounding. */
-const UNSPLIT_KWH = 0.01;
+const UNSPLIT_KWH = 0.02; // Two independently rounded splits can differ by one hundredth each.
 const DECISION_KEYS = new Set(["recordId", "label", "from", "to"]);
 const PRICE_KEYS = new Set(["currency", "electricityPerKwh", "fuelPerKwh"]);
 
@@ -291,7 +292,7 @@ export function designValueLedger(model: ModelState, input: DesignValueLedgerInp
   const price = readDesignValueEnergyPrice(input.energyPrice);
   const display = unitSystemOf(model) === "metric" ? "metric" : "us";
   const warnings: string[] = [];
-  const digests: Record<string, string> = {};
+  const digests: Record<string, string> = Object.create(null) as Record<string, string>;
   const changedBy = new Map<string, ReadonlySet<string>>();
 
   const rows = decisions.map((d): DesignValueRow => {
@@ -314,25 +315,32 @@ export function designValueLedger(model: ModelState, input: DesignValueLedgerInp
     changedBy.set(d.recordId, new Set(changedIds));
     const quantities = quantityDeltasBetween(fromApplied?.afterElements ?? model.elements, toApplied?.afterElements ?? model.elements, changedIds, { display });
 
-    // Energy and first cost: the option comparison, so each matches checks.compareOptions value for value.
+    // The energy comparison still uses the original model and the named scenario reports.
     const cmp = compareDesignOptions(model, {
       options: overlays,
-      metrics: ["energy", "cost"],
-      ...(input.cost ? { cost: input.cost } : {}),
+      metrics: ["energy"],
       ...(input.energy ? { energy: input.energy } : {}),
-      costNotGivenReason: input.costNotGivenReason ?? COST_NOT_GIVEN,
     });
     for (const w of cmp.warnings) if (!w.startsWith("Option ")) warnings.push(`Decision "${label}": ${w}`);
     const rowOf = (o: ScenarioOverlay | null): DesignOptionRow | undefined => (o ? cmp.rows.find((r) => r.option === o.scenario.id) : cmp.baseline);
     const fromRow = rowOf(d.from);
     const toRow = rowOf(d.to);
-    const reasonsFor = (metric: "energy" | "cost") => [...new Set([fromRow, toRow].flatMap((r) => (r?.notCompared ?? []).filter((n) => n.metric === metric).map((n) => n.reason)))];
+    const energyReasons = [...new Set([fromRow, toRow].flatMap((r) => (r?.notCompared ?? []).filter((n) => n.metric === "energy").map((n) => n.reason)))];
 
+    // Two overlays can both be priced even if the unselected model type has no rate.
+    const pricedFrom = fromApplied && toApplied ? fromApplied.after : model;
+    const alternatives = fromApplied && toApplied
+      ? [{ ...toApplied, changedIds }]
+      : [fromApplied ?? toApplied].filter((side): side is NonNullable<typeof side> => side !== null);
+    const reasons = new Set<string>();
+    const costs = priceDesignOptions(pricedFrom, alternatives, input.cost, (_, reason) => reasons.add(reason), input.costNotGivenReason ?? COST_NOT_GIVEN);
+    const fromCost = costs.get(fromApplied && !toApplied ? fromApplied.scenario.id : BASELINE_OPTION_ID);
+    const toCost = costs.get(toApplied?.scenario.id ?? BASELINE_OPTION_ID);
     let firstCost: DesignValueFirstCost | undefined;
-    if (fromRow?.cost && toRow?.cost) {
-      firstCost = { sourceId: toRow.cost.sourceId, currency: toRow.cost.currency, fromMinor: fromRow.cost.totalMinor, toMinor: toRow.cost.totalMinor, deltaMinor: toRow.cost.totalMinor - fromRow.cost.totalMinor };
+    if (fromCost && toCost) {
+      firstCost = { sourceId: toCost.sourceId, currency: toCost.currency, fromMinor: fromCost.totalMinor, toMinor: toCost.totalMinor, deltaMinor: toCost.totalMinor - fromCost.totalMinor };
     } else {
-      skip("firstCost", reasonsFor("cost").join(" ") || "The price book could not be read.");
+      skip("firstCost", [...reasons].join(" ") || "The price book could not be read.");
     }
 
     let annualEnergy: DesignValueEnergy | undefined;
@@ -351,7 +359,7 @@ export function designValueLedger(model: ModelState, input: DesignValueLedgerInp
         toSource: toE.source,
       };
     } else {
-      skip("annualEnergy", reasonsFor("energy").join(" ") || "Annual energy could not be read for both sides.");
+      skip("annualEnergy", energyReasons.join(" ") || "Annual energy could not be read for both sides.");
     }
 
     let annualEnergyCost: DesignValueEnergyCost | undefined;
@@ -362,7 +370,7 @@ export function designValueLedger(model: ModelState, input: DesignValueLedgerInp
       const missing: string[] = [];
       if (annualEnergy.electricityDeltaKwh !== 0 && price.electricityPerKwh === undefined) missing.push("electricity");
       if (annualEnergy.fuelDeltaKwh !== 0 && price.fuelPerKwh === undefined) missing.push("fuel");
-      if (Math.abs(unsplit(toE) - unsplit(fromE)) > UNSPLIT_KWH) {
+      if (round2(Math.abs(unsplit(toE) - unsplit(fromE))) > UNSPLIT_KWH) {
         skip("annualEnergyCost", `${words(Math.abs(unsplit(toE) - unsplit(fromE)))} kWh of the change in site energy is not split into electricity and fuel, so no price applies to it.`);
       } else if (missing.length > 0) {
         skip("annualEnergyCost", `The decision changes ${missing.join(" and ")} use, and energyPrice has no price for ${missing.length > 1 ? "them" : "it"}.`);

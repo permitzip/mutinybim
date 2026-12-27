@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { z } from "zod";
 import type { ModelState } from "@permitzip/bim-kernel";
 import type { CalcSheetBuildRequest, CalcSheetSpec, CalcSheetTableSection, CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
 import {
@@ -49,6 +50,14 @@ const COLUMN_WORDS: Readonly<Record<DesignValueColumn, string>> = {
   carbon: "Embodied carbon",
 };
 
+// A newer writer may attach additional evidence. Only pass known fields to the strict script validator.
+const storedDecision = z.looseObject({
+  recordId: z.string(),
+  label: z.string().optional(),
+  from: z.unknown(),
+  to: z.unknown(),
+});
+
 interface ReadOptions {
   readonly decisions: unknown[];
   readonly price: Record<string, unknown> | undefined;
@@ -71,7 +80,13 @@ function readBlockOptions(options: Readonly<Record<string, unknown>> | undefined
       continue;
     }
     try {
-      decisions.push(JSON.parse(raw));
+      const parsed = storedDecision.safeParse(JSON.parse(raw));
+      if (!parsed.success) {
+        unread.push([key, "invalid saved decision: give recordId, from and to"]);
+        continue;
+      }
+      const { recordId, label, from, to } = parsed.data;
+      decisions.push({ recordId, label, from, to });
     } catch {
       unread.push([key, "not JSON: give a decision { recordId, from, to } as JSON text"]);
     }
