@@ -172,6 +172,34 @@ function buildWallClusterWorkload(groupCount: number): {
 }
 
 describe("stacked-runs spatial part grid and multi-trade parity (#1068)", () => {
+  it.each(["pipe", "conduit"] as const)("fans a wall stack away from an overlapping parallel %s run", (domain) => {
+    const size: RunSize = domain === "pipe" ? { shape: "pipe", nominalMm: 20, material: "copper" } : { shape: "conduit", tradeSizeMm: 20, conduitType: "emt" };
+    const wall = makeWall("wall", 0, 1000, 3000, 1000, 150);
+    const high = makeRun("high", domain, "a", size, 0, 1020, 3000, 1020, 850);
+    const low = makeRun("low", domain, "b", size, 0, 1020, 3000, 1020, 600);
+    const draw = (y: number, start = 0, parts: PartInstance[] = []) => {
+      const neighbor = makeRun("near", domain, "c", size, start + 3000, 1000 + y, start, 1000 + y, 900);
+      const items = [wall, high, low, neighbor, ...parts];
+      const input = buildLayoutInput(Object.fromEntries(items.map(r => [r.id, r])), items, 50);
+      const layout = computePlanRunLayout({ ...input, stackedRunSpacingMm: 3 });
+      expect(layout.offsets.has(neighbor.id)).toBe(false);
+      return [high, low].map(r => r.start.y + (layout.offsets.get(r.id)?.y ?? 0) - wall.start.y)
+        .concat(layout.groups[0]!.calloutAnchor.y - wall.start.y);
+    };
+
+    // One step is 150 mm. Check both slots and the outer callout, measured from the wall.
+    const plus = [172.5, 322.5, 322.5];
+    const minus = [-172.5, -322.5, -322.5];
+    expect(draw(172.5)).toEqual(minus);
+    expect(draw(322.5)).toEqual(minus);
+    expect(draw(450)).toEqual(minus);
+    expect(draw(472.5)).toEqual(plus);
+    expect(draw(-172.5)).toEqual(plus);
+    expect(draw(172.5, 3200)).toEqual(plus);
+    expect(draw(172.5, 0, [makePart("part", 1500, 800)])).toEqual(plus);
+    expect([high.start.y, low.start.y]).toEqual([1020, 1020]);
+  });
+
   it.each(["pipe", "conduit"] as const)("spaces nearly coincident %s lines from the highest run", (domain) => {
     const size: RunSize = domain === "pipe" ? { shape: "pipe", nominalMm: 20, material: "copper" } : { shape: "conduit", tradeSizeMm: 20, conduitType: "emt" };
     const run = (id: string, y: number, z: number) => makeRun(id, domain, id, size, 0, y, 3000, y, z);

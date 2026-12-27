@@ -175,6 +175,18 @@ function vecEq(a: Vec2 | undefined, b: Vec2 | undefined): boolean {
   return Math.hypot(ax - bx, ay - by) <= 0.5;
 }
 
+/** Signed distance from the layout axis to a parallel stroke with enough shared length.
+ * Earlier groups have already moved on paper, so compare their displayed positions. */
+function parallelDistance(axis: SingleRunInfo, origin: Vec2, run: SingleRunInfo, shift?: Vec2): number | undefined {
+  if (Math.abs(axis.u.x * run.u.x + axis.u.y * run.u.y) < PARALLEL_DOT_MIN) return;
+  const dx = (shift?.x ?? 0) - axis.a.x;
+  const dy = (shift?.y ?? 0) - axis.a.y;
+  const ta = (run.a.x + dx) * axis.u.x + (run.a.y + dy) * axis.u.y;
+  const tb = (run.b.x + dx) * axis.u.x + (run.b.y + dy) * axis.u.y;
+  if (Math.min(axis.len, Math.max(ta, tb)) - Math.max(0, Math.min(ta, tb)) < MIN_OVERLAP_MM) return;
+  return (run.a.x - origin.x + (shift?.x ?? 0)) * axis.n.x + (run.a.y - origin.y + (shift?.y ?? 0)) * axis.n.y;
+}
+
 /**
  * Compute 2D plan-only schematic visual offsets for vertically stacked single-line runs,
  * keeping 3D model coordinates untouched while separating coincident runs on plans and sheets.
@@ -377,7 +389,7 @@ export function computePlanRunLayout(input: StackedRunLayoutInput): StackedRunLa
     let calloutNormal: Vec2;
 
     if (hostWall) {
-      // Pick the clearer side of the host wall (fewer nearby parts/walls within the fan-out band).
+      // Prefer the side with fewer nearby parts.
       const bandReach = hostWall.halfThickness + group.length * offsetStepMm + 400;
       const halfSpan = (sharedHi - sharedLo) / 2 + 300;
       const midWallPerp = (midPt.x - hostWall.el.start.x) * r0.n.x + (midPt.y - hostWall.el.start.y) * r0.n.y;
@@ -395,13 +407,28 @@ export function computePlanRunLayout(input: StackedRunLayoutInput): StackedRunLa
         if (perpFromWall > hostWall.halfThickness + 10 && perpFromWall < bandReach) plusScore++;
         else if (perpFromWall < -(hostWall.halfThickness + 10) && perpFromWall > -bandReach) minusScore++;
       }
+      const baseClear = hostWall.halfThickness + Math.max(0.9 * scale, offsetStepMm * 0.65);
+      const outerClear = baseClear + (group.length - 1) * offsetStepMm;
+      if (plusScore === minusScore && singleRuns.length > group.length) {
+        // Keep one step clear of either edge of the fan, measured from the wall axis.
+        const reach = Math.abs(midWallPerp) + outerClear + offsetStepMm;
+        const nearby = queryGrid(runGrid, r0.minX - reach, r0.minY - reach, r0.maxX + reach, r0.maxY + reach, cellSize);
+        const membersHere = new Set(group);
+        for (const idx of nearby) {
+          const run = singleRuns[idx];
+          if (!run || membersHere.has(run)) continue;
+          const d = parallelDistance(r0, hostWall.el.start, run, offsets.get(run.el.id));
+          if (d === undefined || Math.abs(d) <= baseClear - offsetStepMm + 0.5 || Math.abs(d) >= outerClear + offsetStepMm - 0.5) continue;
+          if (d > 0) plusScore++;
+          else if (d < 0) minusScore++;
+        }
+      }
       let avgPerp = 0;
       for (const item of group) {
         avgPerp += (item.a.x - hostWall.el.start.x) * r0.n.x + (item.a.y - hostWall.el.start.y) * r0.n.y;
       }
       avgPerp /= group.length;
       const sideSign = plusScore !== minusScore ? (plusScore < minusScore ? 1 : -1) : avgPerp < -10 ? -1 : 1;
-      const baseClear = hostWall.halfThickness + Math.max(0.9 * scale, offsetStepMm * 0.65);
 
       for (const [idx, item] of group.entries()) {
         const itemPerp = (item.a.x - hostWall.el.start.x) * r0.n.x + (item.a.y - hostWall.el.start.y) * r0.n.y;
@@ -413,7 +440,7 @@ export function computePlanRunLayout(input: StackedRunLayoutInput): StackedRunLa
       }
 
       const midPerpFromWall = (midPt.x - hostWall.el.start.x) * r0.n.x + (midPt.y - hostWall.el.start.y) * r0.n.y;
-      const outerPerp = sideSign * (baseClear + (group.length - 1) * offsetStepMm);
+      const outerPerp = sideSign * outerClear;
       const anchorDelta = outerPerp - midPerpFromWall;
       calloutAnchor = { x: midPt.x + r0.n.x * anchorDelta, y: midPt.y + r0.n.y * anchorDelta };
       calloutNormal = { x: r0.n.x * sideSign, y: r0.n.y * sideSign };
@@ -440,15 +467,8 @@ export function computePlanRunLayout(input: StackedRunLayoutInput): StackedRunLa
       for (const idx of nearby) {
         const s = singleRuns[idx];
         if (!s || groupSet.has(s.el.id)) continue;
-        if (Math.abs(r0.u.x * s.u.x + r0.u.y * s.u.y) < PARALLEL_DOT_MIN) continue;
-        // Earlier groups have already moved on paper. Compare against the visible stroke.
-        const shift = offsets.get(s.el.id);
-        const dx = (shift?.x ?? 0) - r0.a.x;
-        const dy = (shift?.y ?? 0) - r0.a.y;
-        const ta = (s.a.x + dx) * r0.u.x + (s.a.y + dy) * r0.u.y;
-        const tb = (s.b.x + dx) * r0.u.x + (s.b.y + dy) * r0.u.y;
-        if (Math.min(r0.len, Math.max(ta, tb)) - Math.max(0, Math.min(ta, tb)) < MIN_OVERLAP_MM) continue;
-        const pd = fromPrimary(s) + (shift?.x ?? 0) * r0.n.x + (shift?.y ?? 0) * r0.n.y;
+        const pd = parallelDistance(r0, primary.a, s, offsets.get(s.el.id));
+        if (pd === undefined) continue;
         if (pd > 1 && pd <= bandExpand) {
           plusNeighbors++;
           plusLimit = Math.min(plusLimit, pd);
