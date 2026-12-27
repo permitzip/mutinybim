@@ -96,7 +96,10 @@ export const USAGE = `usage: mutiny <command> [options]   (add --json to any com
   score import <file.ifc> [--out <score.json>] [--against <before.json>] [--no-shapes]
                                                 how an IFC file comes in, per object: native, redrawn or linked and why, and how
                                                 far each native body is from the original (10 mm, 2%); exit 1 when worse than --against
-  score compare <before.json> <after.json>      exit 1 when a number got worse
+  score round-trip <file.ifc> [--out <score.json>] [--against <before.json>] [--export <new.ifc>] [--no-mesh-files]
+                                                what is left of an IFC file after import and export, per object, by GlobalId;
+                                                exit 1 when worse than --against
+  score compare <before.json> <after.json>      two scores of one kind; exit 1 when a number got worse
   export quantities <file> --sheet <number | id> --schedule <view id> --revision <n>
                                                 --out <file.zip> [--snapshot-sha256 <hash>]
   export quantities <file> --selection <pairs.json> --revision <n> --out <file.zip>
@@ -111,6 +114,7 @@ export const USAGE = `usage: mutiny <command> [options]   (add --json to any com
     --current-dxf <file.dxf> --current-dxf-id <id> --current-pdf <file.pdf> --current-pdf-id <id>
                                                 reopen exact originals and pinned PDF pages without editing or copying any file
   plot-receipt <author.pdf> --expect <review.json> [--out <receipt.json>]
+  pack help                                     make a data pack: init, test, build, key, sign (ML-DSA-87), verify, publish
   template help                                 preview a value-free reference template or scaffold a new workspace
   variants help                                prepare two restricted review PDFs from one retained snapshot
   intake help                                   read the project intake board or preview a discipline brief
@@ -536,7 +540,7 @@ async function cmdRender(io: MutinyIo, p: Parsed, out: Out, remote?: ModelState)
   const sheet = sheets.find((s) => s.id.toLowerCase() === want) ?? sheets.find((s) => s.number.toLowerCase() === want);
   if (!sheet) throw new Refusal(sheets.length > 0 ? `${file} has no sheet ${which ?? "(none named)"}. Its sheets: ${sheets.map((s) => `${s.number} (${s.title})`).join(", ")}.` : `${file} has no sheets yet.`);
   const ext = (target.match(/\.([a-z]+)$/i)?.[1] ?? "").toLowerCase();
-  const scene = () => buildSheetSceneFor(model, sheet.id, { projectName: model.modelId, projectNumber: "", firmName: "" });
+  const scene = () => buildSheetSceneFor(model, sheet.id, { projectName: "" });
   let bytes: Uint8Array;
   if (ext === "svg") bytes = encode(sceneToSvg(scene()));
   else if (ext === "png") {
@@ -635,6 +639,18 @@ export async function runModelCommand(argv: readonly string[], io: MutinyIo): Pr
       } catch (err) {
         if (err instanceof AgentUsageError) throw new UsageError(err.message);
         if (err instanceof AgentRefusal) throw new Refusal(err.message);
+        throw err;
+      }
+    }
+    if (command === "pack") {
+      await prepareModel();
+      const { PackRefusal, PackUsageError, runPackCommand } = await import("./pack-sdk");
+      const { PackageFormatError, RegistryError } = await import("@permitzip/bim-library");
+      try {
+        return await runPackCommand(rest, io);
+      } catch (err) {
+        if (err instanceof PackUsageError) throw new UsageError(`${err.message}\n\nRun mutiny pack help for every pack command.`);
+        if (err instanceof PackRefusal || err instanceof RegistryError || err instanceof PackageFormatError) throw new Refusal(err.message);
         throw err;
       }
     }
