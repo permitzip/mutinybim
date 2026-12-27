@@ -1,7 +1,7 @@
 /**
  * `@permitzip/bim-kernel/formats`: the file reader and writer points
  * (`kernel.import_source` v1, `kernel.export_target` v1), their planners, and
- * the built-in 3D mesh export targets (`glb`, `obj`, `stl`) and the layout point file (`layout-points-csv`).
+ * the built-in 3D mesh export targets (`glb`, `obj`, `stl`), the layout point file (`layout-points-csv`) and the site safety zone file (`site-zones-geojson`).
  * A subpath, not the package root, so the Building Model's first download
  * doesn't carry them; import and export run on demand.
  */
@@ -14,3 +14,4 @@ export * from "./export/mesh-writers";
 export * from "./export/mesh-targets";
 export * from "./export/flat-pattern-dxf";
 export * from "./export/layout-points";
+export * from "./export/site-zones";
