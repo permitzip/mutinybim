@@ -1,5 +1,6 @@
 import {
   builtinPartType,
+  elementsOfKind,
   withLeadTime,
   type LeadTimeInput,
   ASSET_CARE_KEYS,
@@ -1863,7 +1864,11 @@ export class PartBuilder {
     if (!(HVAC_HEATING_TYPES as readonly string[]).includes(ratings.heating)) {
       throw new PartBuildError(`hvacRatings: heating is one of ${HVAC_HEATING_TYPES.join(", ")} (got ${describeInvalidValue(ratings.heating)}).`);
     }
-    const def = (name: string) => HVAC_RATING_PARAM_DEFS.find((d) => d.name === name)!;
+    const def = (name: string) => {
+      const found = HVAC_RATING_PARAM_DEFS.find((d) => d.name === name);
+      if (!found) throw new PartBuildError(`hvacRatings: there is no rating named ${name}.`);
+      return found;
+    };
     const heating = def(HVAC_RATING_PARAMS.heatingType);
     this.param(heating.name, { kind: "choice", label: heating.label, choices: heating.choices, value: ratings.heating });
     if (ratings.economizer !== undefined) {
@@ -3235,8 +3240,11 @@ export const parts = {
    */
   setWarrantyStart(ctx: ScriptContext, partRef: string, date: string | null): { readonly partId: string } {
     const partId = onWorking(ctx, "parts.setWarrantyStart", (model) => {
+      const exact = model.elements[partRef];
       const low = partRef.trim().toLowerCase();
-      const part = Object.values(model.elements).find((e): e is Extract<typeof e, { kind: "part" }> => e.kind === "part" && (e.id === partRef || e.mark.trim().toLowerCase() === low));
+      const matches = exact?.kind === "part" ? [exact] : low ? elementsOfKind(model.elements, "part").filter((e) => e.mark.trim().toLowerCase() === low) : [];
+      if (matches.length > 1) throw new ScriptRunError(`parts.setWarrantyStart: more than one placed part has mark "${partRef}". Pass the part ID instead.`);
+      const part = matches[0];
       if (!part) throw new ScriptRunError(`parts.setWarrantyStart: no placed part "${partRef}" (by id or mark).`);
       const type = model.elements[part.typeId];
       if (type?.kind !== "part_type" || !type.definition.instanceParams.some((p) => p.name === WARRANTY_START_PARAM)) {

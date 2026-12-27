@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { clearanceBounds, intakeOf, isHungHosting, mountBox, mountedConnectors, partBaseMm, partClearances, partHosting, resolveConnectors, resolveGeometry, type BimElement, type ClearanceFace, type ModelState, type PartInstance, type PartTypeDefinition, type PartTypeElement, type PlacedClearance, type ResolvedConnector } from "@permitzip/bim-kernel";
+import { clearanceBounds, intakeOf, isNonStandingHosting, mountBox, mountedConnectors, partBaseMm, partClearances, partHosting, resolveConnectors, resolveGeometry, type BimElement, type ClearanceFace, type ModelState, type PartInstance, type PartTypeDefinition, type PartTypeElement, type PlacedClearance, type ResolvedConnector } from "@permitzip/bim-kernel";
 import { clip, elementTypeReadIssue, feet, mountingOf, type RuleDef } from "@permitzip/bim-lint";
 import { isHydronicSystemKind } from "../connections/couplings";
 
@@ -115,7 +115,7 @@ function airNeeds(model: ModelState, el: BimElement): AirNeeds | null {
     intakes: open.map(({ connector }) => ({ connector, face: faceOf(connector, box) })),
     rejects: rejects === "yes",
     undecided: rejects === "unknown" || openings.some((o) => o.open === "unknown"),
-    hung: wall || mode === "wall_face" || mode === "ceiling" || isHungHosting(mode) || mountingOf(el, type) === "hung",
+    hung: wall || isNonStandingHosting(mode) || mountingOf(el, type) === "hung",
   };
 }
 

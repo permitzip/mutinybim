@@ -247,6 +247,8 @@ export interface CellEdit extends CellRef {
 }
 
 export interface CellEditBatch {
+  /** Exact plan shown to the user. Compared locally after waiting for other editors. */
+  readonly previewKey?: string;
   readonly source: "type" | "paste" | "fill_down" | "clear";
   readonly edits: readonly CellEdit[];
 }
@@ -258,8 +260,9 @@ export interface TypeScopeImpact {
   readonly columnHeading: string;
 }
 
-/** What an instance-scope edit on a grouped (`itemize: false`) row touches: every item combined into that row. */
+/** What an instance-scope edit on a grouped (`itemize: false`) row touches, including how many locked items stay unchanged. */
 export interface GroupedRowImpact {
+  readonly lockedCount?: number;
   readonly rowKey: RowKey;
   readonly itemCount: number;
   readonly columnHeading: string;
@@ -267,6 +270,7 @@ export interface GroupedRowImpact {
 }
 
 export interface EditPreview {
+  readonly previewKey?: string;
   readonly typeScope: readonly TypeScopeImpact[];
   readonly groupedRows?: readonly GroupedRowImpact[];
   readonly refusals: readonly (CellRef & { readonly reason: string })[];
