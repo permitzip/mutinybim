@@ -384,7 +384,7 @@ function columnsThrough<C extends FrameSupportColumn>(model: StructureModel, bea
     const chain = extendChain(model, under.id, above);
     if (!chain) return false;
     let states = reached.get(under.id);
-    if (!states) reached.set(under.id, (states = new Map()));
+    if (!states) reached.set(under.id, (states = new Map<string, boolean>()));
     const known = states.get(chain.key);
     if (known !== undefined) return known;
     states.set(chain.key, false);
