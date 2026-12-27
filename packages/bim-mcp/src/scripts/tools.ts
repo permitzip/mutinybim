@@ -3240,6 +3240,15 @@ function conflictingElementsSinceBase(
   return conflicts;
 }
 
+/** The arguments of an apply that say which save it is and what its script may read. */
+interface RetriedApply {
+  readonly project_id: string;
+  readonly model_id: string;
+  readonly branch?: string;
+  readonly base_revision: number;
+  readonly script?: ScriptArg | undefined;
+}
+
 export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptToolHelpers, options: ScriptToolOptions = {}): void {
   const routed = withBranchRouting(rawHelpers);
   // Keep default proposal storage local to this host, never at module scope.
@@ -3285,22 +3294,38 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         : canReplayLanding(helpers, extra, validateBranchModelArgs({ ...args, model_id: modelId }), access),
     });
   }
-  /** What an earlier try of the apply now running saved, read from the model's own history. No records are sent for it, so it is cheap on a large model. */
-  async function savedByEarlierTry(args: { project_id: string; model_id: string; branch?: string; base_revision: number }, extra: unknown): Promise<ToolResult | null> {
+  /**
+   * What an earlier try of the apply now running saved, read from the model's own history. No records are sent for it,
+   * so it is cheap on a large model. Its answer is bound to the same line and permissions as a run's, and read under the same check.
+   */
+  async function savedByEarlierTry(args: RetriedApply, extra: unknown): Promise<ToolResult | null> {
     const saveKey = applySaveKey();
     if (saveKey === undefined) return null;
     try {
       const model: ModelArgs = validateBranchModelArgs(args);
-      return await helpers.withModel(extra, withoutElements(model), async (session) => {
+      const found = await helpers.withModel(extra, withoutElements(model), async (session) => {
         const earlier = await savedEarlier(session, saveKey, args.base_revision);
-        return earlier && withLandedOn(earlier, { head: session.model(), branchRef: session.branch?.() ?? null });
+        return earlier && {
+          result: withLandedOn(earlier.result, { head: session.model(), branchRef: session.branch?.() ?? null }),
+          line: { modelId: session.model().modelId, branch: session.branch?.()?.branchId ?? null, branchStart: earlier.branchStart },
+        };
       });
+      if (!found) return null;
+      const access = { ...found.line, script: args.script !== undefined, privateNotes: await readsPrivateNotes(args, extra, found.line.modelId) };
+      pinApplyAccess(access);
+      return replayedResult(found.result, await canReplayLanding(helpers, extra, model, access));
     } catch (err) {
       console.warn("[mcp:bim_apply_output] looking for an earlier save of this apply failed", err);
       return null;
     }
   }
-  const applyOnce = (args: { project_id: string; model_id: string; branch?: string; base_revision: number }, extra: unknown, work: () => Promise<ToolResult>) => onceThrough("apply", args, extra, async () => {
+  /** Whether a run of this apply would read private notes, as `scriptInputFor` decides it. A script that can't be read any more counts as one that asks for them. */
+  async function readsPrivateNotes(args: RetriedApply, extra: unknown, modelId: string): Promise<boolean> {
+    if (args.script === undefined || (await helpers.includePrivateNotes?.(extra, args.project_id, modelId)) !== true) return false;
+    const resolved = await resolveScript(helpers, extra, await helpers.library(extra), args.script);
+    return !(resolved.ok && resolved.script.reads.sharedOnly === true);
+  }
+  const applyOnce = (args: RetriedApply, extra: unknown, work: () => Promise<ToolResult>) => onceThrough("apply", args, extra, async () => {
     // Look before running: after a restart, running and checking the script again would only find that it had saved.
     const before = await savedByEarlierTry(args, extra);
     if (before) return before;
