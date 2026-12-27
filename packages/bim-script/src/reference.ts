@@ -9430,7 +9430,7 @@ export interface MetricDefinition {
   /** quantity.total: a takeoff measure key of the add-ons in force, such as "qto.area", "qto.length", "qto.volume" or "qto.count". */
   readonly measure?: string;
   /** questions.count: the statuses counted ("open", "answered", "assumed", "withdrawn", "declined", "not_in_scope"). Omitted: every question; an empty list is refused. */
-  readonly statuses?: readonly string[];
+  readonly statuses?: readonly ("open" | "answered" | "assumed" | "withdrawn" | "declined" | "not_in_scope")[];
   /** analysis.value: the element a saved analysis result is about, the analysis name and the value's quantity; key and mode pick one value when several match. */
   readonly subject?: string;
   readonly analysis?: string;
