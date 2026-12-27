@@ -1,0 +1,157 @@
+/** @jest-environment node */
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Wood framing: what carries a rafter on a stud wall's plates, and a brace cut between two trusses. The gravity load
+ * path and the bearing checks must give one answer, and a member that truly stops short is still an error.
+ */
+import { DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { structuralLoadPath } from "@permitzip/bim-pack-structural";
+import { building, checks, defineScript, equipment, parts, runScript, sliceModel, units, type ClashReport, type ScriptContext } from "@permitzip/bim-script";
+import { serverProtocol } from "@permitzip/bim-sync";
+import { installFirstPartyAddOns } from "../src";
+
+installFirstPartyAddOns();
+const { ft, in: inch } = units;
+/** Top of the upper plate, inches. */
+const PLATE_TOP = 96;
+/** A 2x12 on a 4:12 slope, measured straight down. */
+const RAFTER = 11.25 / Math.cos(Math.atan(1 / 3));
+const wood = { "material.id": "wood" };
+
+interface Levels { readonly l1: string; readonly l2: string }
+
+async function frame(build: (ctx: ScriptContext, l: Levels) => void) {
+  const script = defineScript({
+    kind: "layout", parameters: {}, reads: { all: true },
+    run(ctx) {
+      const l1 = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+      const l2 = building.level(ctx, { name: "Plate", elevation: inch(PLATE_TOP) });
+      build(ctx, { l1, l2 });
+      ctx.report("structure", checks.clashReport(ctx, { types: ["structure"], detail: "full", maxFindings: 100 }));
+    },
+  });
+  let model: ModelState = { modelId: "plates", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+  const slice = sliceModel(model, script.manifest.reads, [], serverProtocol().features);
+  const output = await withUpgradePolicy(() => true, () => runScript(script, { slice, values: {}, scriptHash: "sha256:plates" }));
+  if (output.kind !== "edits") throw new Error("The script made no edits");
+  withUpgradePolicy(() => true, () => {
+    for (const cmd of output.batches as readonly Command[]) {
+      const done = executeCommand(model, cmd);
+      if (!done.ok) throw new Error(done.error.message);
+      model = done.model;
+    }
+  });
+  const marks = new Map(Object.values(model.elements).map((el) => [el.id as string, String((el as { values?: { mark?: unknown } }).values?.mark ?? el.id)]));
+  const found = output.report?.find((r) => r.label === "structure")?.value as ClashReport;
+  const path = structuralLoadPath(model);
+  return {
+    /** What the checks say of a mark's start, as "severity rule: message". */
+    says: (mark: string) => (found.findings ?? []).filter((f) => f.message.includes(mark) && f.message.includes("start")).map((f) => `${f.severity} ${f.rule}: ${f.message}`),
+    /** The mark of the column the load path gives a beam's start to. */
+    carriedBy: (mark: string) => {
+      const beam = path.beams.find((b) => marks.get(b.id) === mark);
+      if (!beam) throw new Error(`no ${mark}`);
+      return beam.startColumnId === null ? null : marks.get(beam.startColumnId);
+    },
+  };
+}
+
+/** 2x4 studs 12 in. on centre along x, centred on y = 1.75 in., under `plates` 2x4 plates to `PLATE_TOP`. */
+function studWall(ctx: ScriptContext, l: Levels, plates = 2, studTop = PLATE_TOP - 3): void {
+  for (let i = 0; i < 7; i++) {
+    building.column(ctx, { level: l.l1, at: { x: inch(i * 12), y: inch(1.75) }, width: inch(1.5), depth: inch(3.5), height: inch(studTop), columnMaterial: "wood", mark: `ST-${i}`, values: wood });
+  }
+  for (let k = 0; k < plates; k++) {
+    building.beam(ctx, { level: l.l2, from: { x: inch(-1), y: inch(1.75) }, to: { x: inch(73), y: inch(1.75) }, width: inch(3.5), depth: inch(1.5), baseOffset: inch(-1.5 * k), mark: `PL-${k}`, values: wood });
+  }
+}
+
+/** A member over stud ST-3, from `y` (the wall's outer face is y = 0) into the room, its underside `gap` above the plate at its start. */
+function over(ctx: ScriptContext, l: Levels, mark: string, y: number, gap: number, opts: { slope?: number; width?: number; depth?: number } = {}): void {
+  const { slope = 0, width = 1.5, depth = RAFTER } = opts;
+  building.beam(ctx, { level: l.l2, from: { x: inch(36), y: inch(y) }, to: { x: inch(36), y: inch(y + 120) }, width: inch(width), depth: inch(depth), startOffset: inch(depth + gap), endOffset: inch(depth + gap + slope * 120), mark, values: wood });
+}
+
+/** Two trusses as parts classed as structure: a 1.5 in. thick web at each end of a 22.5 in. brace. */
+function trussWebs(ctx: ScriptContext, l: Levels): void {
+  const web = parts.part("Truss web", { type: "2 x 4", category: "generic", hosting: "free" });
+  web.box({ length: inch(1.5), width: inch(3.5), height: inch(PLATE_TOP + 12) });
+  ctx.edit({ type: "save_part_types", label: "Truss web", types: [{ typeId: "test.web", definition: web.build() }] });
+  const placed = ([["TR-1", -0.75], ["TR-2", 23.25]] as const).map(([mark, x]) => equipment.place(ctx, { level: l.l1, type: "test.web", at: { x: inch(x), y: inch(0) }, mark }).id);
+  equipment.setClass(ctx, { parts: placed, classId: "struct.framing_part" });
+}
+
+describe("a rafter or beam on a stud wall's plates", () => {
+  it("is carried through both plates by the stud under it when its slope lifts its end off the plate", async () => {
+    // The slope runs down into the room: 1 3/4 in. clear at the end, touching at the plate's inner edge.
+    const { says, carriedBy } = await frame((ctx, l) => { studWall(ctx, l); over(ctx, l, "RF-1", -1.75, 1.75, { slope: -1 / 3 }); });
+    expect(says("RF-1")).toEqual([]);
+    expect(carriedBy("RF-1")).toBe("ST-3");
+  });
+
+  it("is carried the same way when it is level and runs a little past the plate", async () => {
+    const { says, carriedBy } = await frame((ctx, l) => { studWall(ctx, l); over(ctx, l, "LVL-1", -1.25, 0, { width: 3.5, depth: 11.875 }); });
+    expect(says("LVL-1")).toEqual([]);
+    expect(carriedBy("LVL-1")).toBe("ST-3");
+  });
+
+  it("keeps the stud as the support of an end that sits squarely on the plate", async () => {
+    const { says, carriedBy } = await frame((ctx, l) => { studWall(ctx, l); over(ctx, l, "RF-1", 0, 0, { slope: 1 / 3 }); });
+    expect(says("RF-1")).toEqual([]);
+    expect(carriedBy("RF-1")).toBe("ST-3");
+  });
+
+  it("is still an error, naming the plate, when it clears the plate all the way across", async () => {
+    const { says, carriedBy } = await frame((ctx, l) => { studWall(ctx, l); over(ctx, l, "RF-1", 0, 1.5); });
+    expect(says("RF-1")).toEqual(['error struct.bearing_length: RF-1 stops 1.5" short of PL-0 at its start: the load path counts it, but nothing carries it']);
+    expect(carriedBy("RF-1")).toBe("ST-3");
+  });
+
+  it("is still an error, and gets no support, when it clears the plate by more than the load path allows", async () => {
+    const { says, carriedBy } = await frame((ctx, l) => { studWall(ctx, l); over(ctx, l, "RF-1", 0, 4); });
+    expect(says("RF-1")).toEqual([expect.stringMatching(/^error struct\.bearing_length: ST-3 is 7" from RF-1 at its start but stops too low to carry it: the load path gives it no load$/)]);
+    expect(carriedBy("RF-1")).toBeNull();
+  });
+
+  it("is still an error when nothing fills the gap down to the stud", async () => {
+    for (const [plates, studTop] of [[0, PLATE_TOP - 3], [2, PLATE_TOP - 6]] as const) {
+      const { says, carriedBy } = await frame((ctx, l) => { studWall(ctx, l, plates, studTop); over(ctx, l, "RF-1", -1.75, 1.75, { slope: -1 / 3 }); });
+      expect(says("RF-1")).toEqual([expect.stringMatching(/^error struct\.bearing_length: ST-3 is .+ from RF-1 at its start but stops too low to carry it/)]);
+      expect(carriedBy("RF-1")).toBeNull();
+    }
+  });
+});
+
+describe("a 2x4 brace between two trusses, over a low wall's stud", () => {
+  const brace = (ctx: ScriptContext, l: Levels) => building.beam(ctx, { level: l.l2, from: { x: inch(0), y: inch(0) }, to: { x: inch(22.5), y: inch(0) }, width: inch(1.5), depth: inch(3.5), mark: "BR-1", values: wood });
+  const stud = (ctx: ScriptContext, l: Levels, below: number) => building.column(ctx, { level: l.l1, at: { x: inch(1), y: inch(0) }, width: inch(1.5), depth: inch(3.5), height: inch(PLATE_TOP - 3.5 - below), columnMaterial: "wood", mark: "ST-1", values: wood });
+
+  it("isn't given to a stud a foot and more below it", async () => {
+    const { says, carriedBy } = await frame((ctx, l) => { stud(ctx, l, 16.5); brace(ctx, l); });
+    expect(carriedBy("BR-1")).toBeNull();
+    expect(says("BR-1")).toEqual(["warning struct.beam_end_unsupported: BR-1 has no verified support at its start. Check for a missing seat, connection or cantilever."]);
+  });
+
+  it.each([16.5, 6])("names the truss it is nailed to, not the stud %s in. below it", async (below) => {
+    const { says, carriedBy } = await frame((ctx, l) => { stud(ctx, l, below); trussWebs(ctx, l); brace(ctx, l); });
+    expect(carriedBy("BR-1")).toBeNull();
+    expect(says("BR-1")).toEqual(["warning struct.beam_end_unsupported: BR-1 has no verified support at its start. Candidate part TR-1 is at its end face. Verify the connection and load path."]);
+  });
+
+  it("is still an error when it stops short of a post that was meant for it", async () => {
+    const { says, carriedBy } = await frame((ctx, l) => { stud(ctx, l, 6); brace(ctx, l); });
+    expect(carriedBy("BR-1")).toBeNull();
+    expect(says("BR-1")).toEqual(['error struct.bearing_length: ST-1 is 6" from BR-1 at its start but stops too low to carry it: the load path gives it no load']);
+  });
+});
+
+describe("a beam framed into a deeper girder over a column", () => {
+  it("is carried through the girder by the column under it, as before", async () => {
+    const { carriedBy } = await frame((ctx, l) => {
+      building.column(ctx, { level: l.l1, at: { x: inch(0), y: inch(0) }, width: inch(5.5), depth: inch(5.5), height: inch(PLATE_TOP - 18), columnMaterial: "wood", mark: "PO-1", values: wood });
+      building.beam(ctx, { level: l.l2, from: { x: inch(-60), y: inch(0) }, to: { x: inch(60), y: inch(0) }, width: inch(5.5), depth: inch(18), mark: "GI-1", values: wood });
+      building.beam(ctx, { level: l.l2, from: { x: inch(0), y: inch(0) }, to: { x: inch(0), y: inch(120) }, width: inch(3.5), depth: inch(9.5), mark: "BM-1", values: wood });
+    });
+    expect(carriedBy("BM-1")).toBe("PO-1");
+  });
+});
