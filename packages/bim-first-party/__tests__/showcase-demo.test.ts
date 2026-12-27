@@ -281,9 +281,12 @@ describe("createShowcaseDemoModel", () => {
 
   it("checks ground contact and the specified finish grade on the south face of the north lawn wall on C-101", () => {
     const sheet = buildSheetSceneFor(model, "sheet-c101", { projectName: "Showcase" });
-    expect(sceneToSvg(sheet).replace(/\u00a0/g, " ")).toContain("along the middle 8 ft of its south face");
+    const svg = sceneToSvg(sheet).replace(/\u00a0/g, " ");
+    expect(svg).toContain("along the middle 8 ft of its south face");
 
     const wall = model.elements["w-north-lawn"];
+    // Its label is its mark, which the plan's tag prints.
+    expect(svg).toContain(">North lawn wall<");
     const design = model.elements["fl-north-curb"];
     if (wall?.kind !== "wall" || wall.placement?.kind !== "line" || !design) throw new Error("Missing north lawn wall or grade");
     const decoded = decodeFeatureLineRecord(design);
