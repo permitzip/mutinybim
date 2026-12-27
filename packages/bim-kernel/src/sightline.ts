@@ -325,13 +325,15 @@ export interface SightBody {
 export function sightBodyOf(model: ModelState, id: string): SightBody | null {
   const occ = occluderOf(model, id);
   if (!occ) return null;
+  // The occluder is shared between reads. Slab loops can even point into the model.
+  const copyLoop = (loop: readonly Vec2[]) => loop.map(({ x, y }) => ({ x, y }));
   return {
     prisms: occ.prisms.map((pr) => ({
-      outline: pr.outline, holes: pr.holes,
+      outline: copyLoop(pr.outline), holes: pr.holes.map(copyLoop),
       bottomAt: (p) => zOn(pr.bottom, p.x, p.y),
       topAt: (p) => zOn(pr.top, p.x, p.y),
     })),
-    triangles: occ.tris, min: occ.min, max: occ.max,
+    triangles: occ.tris.slice(), min: { ...occ.min }, max: { ...occ.max },
   };
 }
 
