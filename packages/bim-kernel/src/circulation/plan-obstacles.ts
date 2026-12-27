@@ -26,7 +26,7 @@
  * opens. Elements on other levels are not read.
  */
 import { componentBaseMm, componentHeightMm } from "../elements/component-box";
-import { elementSolid, kindHasBody } from "../drawing/solids";
+import { elementSolid, kindHasBody, type ElementSolid } from "../drawing/solids";
 import { levelOf } from "../fields/providers/level-room";
 import { componentPlanOutline, convexHullCcw } from "../geometry";
 import { elementValues } from "../store";
@@ -37,6 +37,8 @@ import { bodyFootprintInBand, type FootprintPiece } from "./body-footprint";
 export interface PlanObstacle extends FootprintPiece {
   /** The element's id, or the id a caller gave a declared zone. */
   readonly id: string;
+  /** World millimetres it reaches from and to. Absent: as far as whoever reads it looks (a declared zone, a body with no height of its own). */
+  readonly zMm?: { readonly bottom: number; readonly top: number };
 }
 
 /** A door on the level: where its gap is in its host wall. */
@@ -127,16 +129,23 @@ export function planObstaclesInBand(model: ModelState, levelId: string, band: He
       // No height known: it may stand anywhere in the band, so it fills it.
       if (height === null) { obstacles.push({ id: el.id, outline, grade: "outer" }); continue; }
       const base = floor + componentBaseMm(el);
-      if (inBand(base, base + height)) obstacles.push({ id: el.id, outline, grade: "exact" });
+      if (inBand(base, base + height)) obstacles.push({ id: el.id, outline, grade: "exact", zMm: { bottom: base, top: base + height } });
       continue;
     }
     if (!solid) {
       if (expectsBody(el)) unread.push(el.id);
       continue;
     }
-    const footprint = bodyFootprintInBand(solid, bottom, top);
-    if (footprint.flat) unread.push(el.id);
-    for (const piece of footprint.pieces) obstacles.push({ id: el.id, ...piece });
+    const stands = (body: Pick<ElementSolid, "pieces" | "mesh">, heights: Iterable<number>) => {
+      let lo = Infinity, hi = -Infinity;
+      for (const z of heights) { lo = Math.min(lo, z); hi = Math.max(hi, z); }
+      const footprint = bodyFootprintInBand(body, bottom, top);
+      if (footprint.flat) unread.push(el.id);
+      for (const piece of footprint.pieces) obstacles.push({ id: el.id, ...piece, zMm: { bottom: lo, top: hi } });
+    };
+    // Each solid piece and the mesh on their own, so each says how high it reaches.
+    for (const piece of solid.pieces) stands({ pieces: [piece] }, [...piece.r0, ...piece.r1].map((p) => p.z));
+    if (solid.mesh) stands({ pieces: [], mesh: solid.mesh }, solid.mesh.positions.filter((_, i) => i % 3 === 2));
   }
   return { levelId, bandMm: { bottom, top }, obstacles, unread: unread.sort(), openings: openings.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)) };
 }

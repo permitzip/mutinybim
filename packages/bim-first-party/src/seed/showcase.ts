@@ -207,6 +207,7 @@ import { showcasePlaceLookSheet } from "./showcase-place-look";
 import { EXCLUDE_PLAYABLE_PARTS, showcasePlayablePartsSheet } from "./showcase-playable-parts";
 import { showcaseAvatarsSheet } from "./showcase-avatars";
 import { showcaseChaseGameSheet } from "./showcase-chase-game";
+import { showcaseFindingGameSheet } from "./showcase-finding-game";
 import { showcasePaintedPartsSheet } from "./showcase-painted-trampoline";
 import { showcaseSiteVehiclesSheet } from "./showcase-site-vehicles";
 import { showcaseSkinsSheet } from "./showcase-skins";
@@ -9056,6 +9057,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcasePipeIsoSheet(m));
   m = runCmds(m, showcaseDoorClearance(m));
   m = runCmds(m, showcaseDoorClearanceSheet(m));
+  // G-458: a walk game made from what the checks find on P-109.
+  m = runCmds(m, showcaseFindingGameSheet());
   // A-1108: a wall drawn at its own thickness beside one that takes its type's; the coordination check warns on the first.
   m = runCmds(m, showcaseWallTypeThickness());
   m = runCmds(m, showcaseWallTypeThicknessSheet());
