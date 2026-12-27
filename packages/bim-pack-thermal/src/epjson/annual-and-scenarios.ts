@@ -248,7 +248,13 @@ function calendarIntervals(lines: readonly string[], hourlyMeters: readonly numb
       for (let hour = hourly ? 24 : 1; hour >= 1; hour--) {
         const cells = splitCsvLine(lines[row] ?? "");
         const stamp = stampOf(cells[0] ?? "");
-        if (!stamp || Number(stamp[1]) !== month || Number(stamp[2]) !== day ||
+        // Catch a repeated first hour before stepping back to the previous
+        // day's 24:00. Otherwise the extra row looks like a missing daily total.
+        const prior = hourly && hour === 1 && dailyMeters.length
+          ? stampOf(splitCsvLine(lines[row - 1] ?? "")[0] ?? "")
+          : null;
+        const repeatedFirst = prior && Number(prior[1]) === month && Number(prior[2]) === day && Number(prior[3]) === 1;
+        if (repeatedFirst || !stamp || Number(stamp[1]) !== month || Number(stamp[2]) !== day ||
           (hourly ? Number(stamp[3]) !== hour : stamp[3] !== undefined)) {
           // A missing hour invalidates every hourly series, but a verified
           // day-end still accounts for that day. Resume at the previous 24:00

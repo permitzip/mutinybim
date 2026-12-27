@@ -128,9 +128,9 @@ describe("annual facility meters with more than one reporting frequency", () => 
     rows[firstMidnight] = row("1/1 24:00:00", "24", "3600000");
     // Losing an entire daytime row still leaves all daily totals. Losing the
     // timestamp for a daily total must never pass the same check.
-    const damaged = (hour: number, copies: number) => {
+    const damaged = (hour: number, copies: number, date = "1/1") => {
       const copy = [...rows];
-      const index = copy.findIndex((line) => line.startsWith(`1/1 ${hour}:00:00,`));
+      const index = copy.findIndex((line) => line.startsWith(`${date} ${hour}:00:00,`));
       if (index < 0) throw new Error("Missing test timestamp");
       copy.splice(index, 1, ...Array<string>(copies).fill(copy[index]!));
       return parseAnnualEnergyResults({ meterCsv: copy.join("\n") }, 100);
@@ -140,6 +140,10 @@ describe("annual facility meters with more than one reporting frequency", () => 
       expect(report.totalSiteKwh).toBe(8760);
       expect(report.incompleteYear).toBeUndefined();
       expect(damaged(24, copies).incompleteYear).toBe(true);
+      // At 01:00 the next row checked backwards belongs to the previous day.
+      const firstHour = damaged(1, copies, "2/1");
+      expect(firstHour.totalSiteKwh).toBe(8760);
+      expect(firstHour.incompleteYear).toBeUndefined();
     }
   });
 
