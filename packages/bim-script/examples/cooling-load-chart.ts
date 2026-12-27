@@ -9,7 +9,7 @@
  * and the chart prints that. Give `rooms` a list of room ids instead of `unit`
  * for any other set of rooms.
  *
- * Run it: `npm run example -- cooling-load-chart`.
+ * Run it: `npm run example -- cooling-load-chart --showcase`.
  */
 import { charts, defineScript, documents, units } from "@permitzip/bim-script";
 
