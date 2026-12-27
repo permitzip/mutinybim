@@ -110,7 +110,11 @@ const ISO_DATE_TIME = z.iso.datetime({ offset: true });
 const BCF_CLOCK = /T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-](?:(?:0\d|1[0-3]):[0-5]\d|14:00))$/;
 
 export function isBcfDateTime(value: unknown): value is string {
-  return typeof value === "string" && !value.startsWith("0000-") && BCF_CLOCK.test(value) && ISO_DATE_TIME.safeParse(value).success;
+  if (typeof value !== "string" || value.startsWith("0000-") || !BCF_CLOCK.test(value)) return false;
+  // XML Schema also permits 24:00:00 at the end of the stated day. Check
+  // that day's calendar and zone with Zod, retaining the original timestamp.
+  const clock = value.replace(/T24:00:00(?:\.0+)?(?=Z|[+-])/, "T00:00:00");
+  return ISO_DATE_TIME.safeParse(clock).success;
 }
 
 /** A person by display name (an agent: "<agent> (agent for <person>)"); null when no display name was recorded. Never the account id. */

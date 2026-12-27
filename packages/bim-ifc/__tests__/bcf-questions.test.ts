@@ -240,8 +240,10 @@ it("writes the model coordinates of a point with no view or IFC subject", () => 
   const model = run(syntheticModel(), { type: "add_question", questions: [
     { questionId: "q-pin", number: "Q-3", text: "Can this stay?", askOf: "Engineer", anchor: { point: { levelId: "lvl-2", position: { x: -2350, y: 425.5 } } } },
   ] } as Command);
-  const result = writeBcf({ model: { ...model, settings: { ...model.settings, unitSystem: "metric" } }, project, timeStamp: TIME });
+  const endOfDay = "2024-02-29T24:00:00Z";
+  const result = writeBcf({ model: { ...model, settings: { ...model.settings, unitSystem: "metric" } }, project, timeStamp: endOfDay });
   const markup = new TextDecoder().decode(readStoredZip(result.bytes).get(`${result.topics[0]!.topicGuid}/markup.bcf`));
+  expect(markup).toContain(`<CreationDate>${endOfDay}</CreationDate>`);
   expect(markup.replace(/\s/g, "")).toContain("PinonLevel2atmodelX-2350mm,Y425.5mm.");
   expect(markup).not.toContain("<Viewpoints>");
 });

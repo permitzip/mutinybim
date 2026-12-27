@@ -69,6 +69,7 @@ describe("#2273 BCF topic plans", () => {
 });
 
 it("accepts calendar dates with seconds and an XML Schema zone, including the offset boundary", () => {
-  for (const valid of ["2024-02-29T21:05:00+14:00", "2026-12-25T08:02:05.125-04:30"]) expect(isBcfDateTime(valid)).toBe(true);
+  for (const valid of ["2024-02-29T21:05:00+14:00", "2026-12-25T08:02:05.125-04:30", "2024-02-29T24:00:00Z", "2026-12-31T24:00:00.000-14:00"]) expect(isBcfDateTime(valid)).toBe(true);
+  for (const invalid of ["2025-02-29T24:00:00Z", "2026-01-31T24:00:00.01Z", "2026-01-31T24:00:01Z", "2026-12-25T24:00:00+14:01", "0000-03-01T24:00:00Z"]) expect(isBcfDateTime(invalid)).toBe(false);
   for (const invalid of ["2026-02-29T21:00:00Z", "2026-12-26T21:00Z", "2026-12-26T21:00:00-14:01", "2026-12-26T21:00:00+15:00"]) expect(isBcfDateTime(invalid)).toBe(false);
 });
