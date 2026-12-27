@@ -368,11 +368,14 @@ export class WalkGameRun {
     return this.seat === null ? null : this.play?.refusal(this.seat, partId, interactionId) ?? null;
   }
 
-  /** Whether a lock keeps something from the walker's hand now. `tried`: they pressed the key, so say why. */
+  /** Whether something keeps this from the walker's hand now. `tried`: they pressed the key, so say why. */
   locked(id: string, useId: string, tried: boolean): boolean {
     const refused = this.refusal(id, useId);
-    if (refused !== null && tried) this.say(refused, null, 3);
-    return refused !== null;
+    if (refused !== null && tried) {
+      this.say(refused, null, this.round.tried(id, useId, performance.now()) ? 8 : 3);
+    }
+    // What the design keeps shut isn't locked, and looks like anything else until someone tries it.
+    return refused !== null && (tried || !this.play?.stopOf(id, useId));
   }
 
   end(): void {
@@ -486,9 +489,13 @@ export class WalkGameRun {
     const { play, seat } = this;
     const prompt = this.facing();
     const at = this.feet.get("");
-    if (!prompt || prompt.idle || !play || seat === null || !at) return null;
+    if (!prompt || !play || seat === null || !at) return null;
     const now = performance.now();
-    const stands = this.leanAhead()?.spot.stands;
+    const spot = this.leanAhead()?.spot;
+    // Too heavy for anyone, too short, or no room for its foot: they found it by trying.
+    if (spot ? spot.leaning.problems.length > 0 : prompt.idle && play.tooMuch(seat, ({ partId }) => partId === prompt.partId)?.refusal.alone) this.round.tried(prompt.partId, undefined, now);
+    if (prompt.idle) return null;
+    const stands = spot?.stands;
     if (stands) return this.round.leanIt(prompt.partId, at, stands, now) ? { prompt, state: 0, local: true } : null;
     return (play.allCarriedBy(seat).some(({ partId }) => partId === prompt.partId) ? this.round.putDown(prompt.partId, at, now) : this.round.pickUp(prompt.partId, at, now)) ? { prompt, state: 0, local: true } : null;
   }

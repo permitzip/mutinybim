@@ -325,6 +325,22 @@ const locked: WalkGame = {
   ],
 };
 
+it("shows what the design keeps shut like anything else, until someone tries it", () => {
+  const { locks: _none, rules: _rules, ...open } = locked;
+  const say = "The door needs 30 in. to open. There is 14 in. to the wall.";
+  const { play, run, tick, last, walk, camera } = walkIn([8, 1.65, 8], [8, 1.65, 0], { ...open, stops: [{ id: "door", part: "oven", interaction: "door", say }] });
+  run.begin("me");
+  tick(0.2);
+  expect(run.prompted(play.current())).toMatchObject({ partId: "oven", action: "Open" });
+  expect(play.use(walk, camera)).toBeNull();
+  tick(0.1);
+  expect(play.play.stateOf("oven", "door")).toBe("Shut");
+  expect(last().said.map(({ text }) => text)).toEqual([say]);
+  expect(last().status.stops).toMatchObject([{ id: "door", foundAtSeconds: expect.any(Number) }]);
+  run.dispose();
+  walk.stop();
+});
+
 it("keeps a locked part shut under the walker's hand, and lets a rule open it and move them", () => {
   const { play, run, tick, last, walk, camera, worn, listeners } = walkIn([8, 1.65, 8], [8, 1.65, 0], locked);
   run.begin("me");
