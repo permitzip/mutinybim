@@ -19486,6 +19486,113 @@ export default defineScript({
 });
 ```
 
+## Live quantity change table on a sheet
+
+Reads the quantity change some elements make to the model as it stands with cost.quantityChange (the Showcase storm network by default), then places the same table on a new sheet G-936 as a live block with cost.quantityChangeBlock and documents.placeCalcBlock. The block stores only the issue names and the element ids and measures them again each time the sheet draws or prints. Quantities only.
+
+Run it: `npm run example -- quantity-change-block`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/quantity-change-block.ts`](../../packages/bim-script/examples/quantity-change-block.ts).
+
+```ts
+/**
+ * A live quantity change table on a sheet (#2274, Showcase G-935).
+ *
+ * Reads the quantity change the named elements make to the model as it stands
+ * (cost.quantityChange): the model without them against the model with them.
+ * Then it puts the same table on a new sheet as a live block
+ * (cost.quantityChangeBlock with documents.placeCalcBlock). The block keeps
+ * only the two issue names and the element ids; each time the sheet draws or
+ * prints it measures them again, so an edit to one of them, or its undo,
+ * changes the printed lines. The earlier issue is the model without those
+ * elements, not a saved copy: cost.versionDelta compares saved versions (the
+ * version-delta example). Quantities only.
+ *
+ * The default elements are the Showcase's C-101 storm network.
+ *
+ * Run it: npm run example -- quantity-change-block --showcase
+ */
+import { cost, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  notes: { publicNote: "A live table of the quantities some elements add, on a new sheet. Quantities only." },
+  parameters: {
+    added: { type: "text", label: "Elements the later issue added (ids, comma-separated)", default: "ci-1,ci-2,smh-1,of-1,st-101-s1,st-102-s1,st-103-s1", maxLength: 400 },
+    from: { type: "text", label: "Earlier issue's name", default: "Issue 1", maxLength: 80 },
+    to: { type: "text", label: "Later issue's name", default: "Issue 2", maxLength: 80 },
+  },
+  run(ctx, { added, from, to }) {
+    const ids = added.split(",").map((id) => id.trim()).filter((id) => id !== "");
+    const change = cost.quantityChange(ctx, { added: ids });
+    ctx.report("Quantity change", {
+      from: `${from} (this model without the elements below)`,
+      to,
+      elements: change.present,
+      notInModel: change.missing,
+      lines: change.lines.map((line) => ({ change: line.label, elements: (line.contributors ?? []).map((c) => c.elementId) })),
+      digest: change.digest,
+    });
+    if (change.present.length === 0) {
+      ctx.label("None of the named elements is in this model: nothing placed");
+      return;
+    }
+    const block = cost.quantityChangeBlock({ from, to, added: ids });
+    const sheet = documents.sheet(ctx, { number: "G-936", name: "QUANTITY CHANGE (LIVE)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(19), y: units.mm(40) }, { title: `QUANTITY CHANGE FROM ${from.toUpperCase()} TO ${to.toUpperCase()}`, options: block.options, textSize: units.mm(2.6) });
+    ctx.label(`Live quantity change table for ${change.present.length} elements on G-936`);
+  },
+});
+```
+
+## Quantity change between two saved versions
+
+Reads the quantity change between the saved versions named Issue 1 and Issue 2 with cost.versionDelta: the versions it resolved, how many elements changed, and one line per measure and group with the elements behind it. Quantities only; pass the lines to cost.priceDelta with your own book. Reports why when the model server keeps no saved versions. Saves nothing.
+
+Run it: `npm run example -- version-delta`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/version-delta.ts`](../../packages/bim-script/examples/version-delta.ts).
+
+```ts
+/**
+ * What changed between two saved versions, in quantities (#2274).
+ *
+ * Save a version named "Issue 1" in the Versions panel, make the revision,
+ * then save "Issue 2". This script reads the quantity change between them:
+ * the host resolves both names through the model's saved versions and reads
+ * only the elements that changed, before the script runs. Each line names
+ * the elements behind it. Nothing is priced: pass `change.lines` to
+ * `cost.priceDelta` with your own book when you want money. Saves nothing.
+ *
+ * On a model server without saved versions (or before both are saved) the
+ * script reports why, in words.
+ *
+ * Read-only start: npm run example -- version-delta --showcase
+ */
+import { cost, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { versionDelta: { from: "Issue 1", to: "Issue 2" } },
+  notes: { publicNote: "Read the quantity change between two saved versions of the model. Quantities only." },
+  parameters: {},
+  run(ctx) {
+    let change;
+    try {
+      change = cost.versionDelta(ctx, { from: "Issue 1", to: "Issue 2" });
+    } catch (err) {
+      ctx.report("Version change", { compared: false, reason: err instanceof Error ? err.message : String(err) });
+      return;
+    }
+    ctx.report("Version change", {
+      compared: true,
+      from: `${change.fromName} (version ${change.fromRevision})`,
+      to: `${change.toName} (version ${change.toRevision})`,
+      changedElements: change.changedCount,
+      lines: change.lines.map((line) => ({ change: line.label, elements: (line.contributors ?? []).map((c) => c.elementId) })),
+      digest: change.digest,
+    });
+  },
+});
+```
+
 ## Source intake and alias review
 
 Reviews synthetic mount witnesses, ambiguous sources and per-row copy/link destination collisions. Run report-only or preview an unissued review sheet. No source filesystem access.
@@ -33664,6 +33771,52 @@ export default defineScript({
       return;
     }
     documents.exportModel(ctx, { format: "ifc", fileName: "model.ifc" });
+  },
+});
+```
+
+## Check records made it into an IFC file
+
+Export the saved model as IFC 4.3 and get, for a wall, a grid line and a sheet, each one's GlobalId in the file or why it has none, in metadata.record_evidence.
+
+Run it: `npm run example -- ifc-record-evidence`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/ifc-record-evidence.ts`](../../packages/bim-script/examples/ifc-record-evidence.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Check that chosen records made it into an IFC file, and with which GlobalId.
+ *
+ * A read-only script exports the saved model as IFC 4.3 and names up to 32
+ * exact native record IDs in `recordEvidenceIds`. The answer's
+ * `exported_files[0].metadata.record_evidence` has one row per ID, in order:
+ *
+ * - `checked`: the file has the record's own IFC object, with its GlobalId;
+ * - `not_checked`: a drawing or document, not written as its own object;
+ * - `not_found`: no record the file could hold has that ID;
+ * - `not_read`: the writer could not use the record;
+ * - `unsupported`: written, but not as an object of its own (a grid line is
+ *   one axis of the IFC grid).
+ *
+ * It does not check the IFC schema, geometry, properties or relationships.
+ * On Showcase, sheet G-930 lists the same check for a wall, a grid line and
+ * a sheet. Run it: `npm run example -- ifc-record-evidence --showcase`.
+ */
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "grid", "sheet"] },
+  parameters: {},
+  run(ctx) {
+    const firstId = (kind: string) => ctx.model.ofKind(kind).map((e) => e.id).sort()[0];
+    const ids = [firstId("wall"), firstId("grid"), firstId("sheet")].filter((id) => id !== undefined);
+    if (ids.length === 0) {
+      ctx.report("IFC record evidence", "Save a wall, a grid line or a sheet to try this example.");
+      return;
+    }
+    // Exact saved IDs, not labels or marks. An ID nothing has comes back not_found.
+    documents.exportModel(ctx, { format: "ifc", fileName: "record-evidence.ifc", recordEvidenceIds: [...ids, "no-such-record"] });
+    ctx.report("IFC record evidence", { requested: [...ids, "no-such-record"] });
   },
 });
 ```
