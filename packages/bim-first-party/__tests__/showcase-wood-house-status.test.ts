@@ -1,26 +1,26 @@
 /**
  * @jest-environment node
  *
- * Showcase S-629: the status and takeoff of S-613's house. The sheet prints
+ * Showcase S-639: the status and takeoff of S-613's house. The sheet prints
  * clean, and each row says what the set that owns it says.
  */
 import { createShowcaseDemoModel } from "../src/seed/showcase";
 import { LUMBER_ORDER_IDS } from "../src/seed/showcase-lumber-order";
 import { HOUSE_IDS as OTHER } from "../src/seed/showcase-residential-house";
 import { RESIDENTIAL_DESIGN_IDS as HOUSE } from "../src/seed/showcase-residential-design";
-import { WOOD_HOUSE_STATUS_SHEET_S629 } from "../src/seed/showcase-wood-house-status";
+import { WOOD_HOUSE_STATUS_SHEET_S639 } from "../src/seed/showcase-wood-house-status";
 import { sheetProof } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { connectorSetOf, gravityTransferOf, houseSetsOf, lateralSystemOf, lumberOrderOf, woodHouseStatus, woodTakeoffOf } from "@permitzip/bim-pack-structural";
 
-const model = createShowcaseDemoModel("showcase-s629");
+const model = createShowcaseDemoModel("showcase-s639");
 const inPack = <T>(f: () => T): T => withModelStatePacks(model, f);
 const e = model.elements;
 const sets = inPack(() => houseSetsOf(e, e[LUMBER_ORDER_IDS.order]!));
 
-describe("Showcase S-629", () => {
+describe("Showcase S-639", () => {
   it("prints clean", () => {
-    expect(inPack(() => sheetProof(model, WOOD_HOUSE_STATUS_SHEET_S629).findings)).toEqual([]);
+    expect(inPack(() => sheetProof(model, WOOD_HOUSE_STATUS_SHEET_S639).findings)).toEqual([]);
   });
   it("takes its house from the lumber order", () => {
     expect([...sets].sort()).toEqual([...HOUSE.wallFraming, HOUSE.floorFraming].sort());

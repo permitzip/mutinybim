@@ -240,6 +240,21 @@ describe("a wall with a raked top", () => {
     expect(low.complete).toBe(false);
   });
 
+  it("keeps the full header span at the flat plate underside and refuses it when the sloping plates cross it", async () => {
+    const opening = (height: number) => gable({}, (ctx) => building.wallOpening(ctx, {
+      wall: "G-1", along: inch(144), sill: inch(0), width: inch(24), height: inch(height), mark: "D1",
+    }));
+    const fits = wallOf(await opening(140));
+    const headers = fits.members.filter((m) => m.role === "header");
+    expect(headers.length).toBeGreaterThan(0);
+    for (const header of headers) expect(header.lengthMm / IN).toBeCloseTo(27, 1);
+    // 155.75 + 9.25 = 165, the flat underside of two plates at 168 in.
+    const high = wallOf(await opening(155.75));
+    expect(high.complete).toBe(false);
+    expect(bad(high.findings).join(" ")).toMatch(/header reaches .* above the underside/);
+    expect(high.members.some((m) => m.role === "header")).toBe(false);
+  });
+
   it("refuses splices stated for a level plate", async () => {
     const r = wallOf(await gable({ plateSplices: { lap: ft(4), lower: [ft(6)] } }));
     expect(bad(r.findings).join(" ")).toMatch(/for a level plate/);

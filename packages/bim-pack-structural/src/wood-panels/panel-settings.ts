@@ -67,6 +67,16 @@ export type WoodPanelsInput = z.input<typeof settings>;
 export type WoodPanelsSettings = z.output<typeof settings>;
 export type PanelApplication = WoodPanelsSettings["applications"][number];
 
+/** Use the same purchasing identity for sheet nesting and price lookup. Escape
+ * separators so a treatment containing a slash cannot stand for another grade. */
+export function panelStockKey(p: PanelApplication["panel"]): string {
+  const encode = (text: string) => text.replaceAll("~", "~0").replaceAll("/", "~1");
+  const treatment = p.treatment || p.grade ? "/" + encode(p.treatment ?? "") : "";
+  const grade = p.grade ? "/" + encode(p.grade) : "";
+  return `panel/${encode(p.name)}/${p.thicknessIn}/${p.lengthIn}x${p.widthIn}${treatment}${grade}`;
+}
+
+
 const FIELD: JsonField<WoodPanelsSettings> = {
   key: "struct.wood_panels", max: 8000, label: "Panel layout", property: "WoodPanels", schema: settings,
   description: "JSON: { applications: [{ id, sets, face (outside | inside | left | right | both | top), panel: { name, grade?, thicknessIn, lengthIn, widthIn, treatment?, source }, strength (across | along the supports), staggerIn?, start (corner | framing), originIn?, lapIn?, edges (on_framing | blocked | tongue_and_groove | clips | unblocked), nailing?: { fastener, edgeIn, fieldIn, boundaryIn?, edgeDistanceIn, everyPly?, source }, kerfIn, gapIn?, spare?: { percent, source }, leastIn? }] }. Every value is typed with its source; none is assumed.",

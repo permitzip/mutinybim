@@ -39,7 +39,7 @@ npm run example -- wood-service-coordination
 ```
 
 The last asks how far a house has got and what it is built from, then changes
-a window and asks again (Showcase sheet S-629):
+a window and asks again (Showcase sheet S-639):
 
 ```bash
 npm run example -- wood-house-status

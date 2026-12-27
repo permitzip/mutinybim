@@ -9,8 +9,9 @@ function area(ring: readonly PlanPoint[]): number {
   if (!first) return 0;
   let twice = 0;
   for (let i = 1; i + 1 < ring.length; i++) {
-    const a = ring[i]!;
-    const b = ring[i + 1]!;
+    const a = ring[i];
+    const b = ring[i + 1];
+    if (!a || !b) throw new Error("A slab outline has a missing corner.");
     twice += (a.x - first.x) * (b.y - first.y) - (b.x - first.x) * (a.y - first.y);
   }
   return Math.abs(twice) / 2;
