@@ -200,7 +200,7 @@ Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and sta
 | Calculation sheets | 1 |
 | Commands | 1 |
 | Derived-zone rules | 1 |
-| Element classes | 18 |
+| Element classes | 19 |
 | Element kinds | 8 |
 | Field providers | 1 |
 | Form schedules | 2 |
