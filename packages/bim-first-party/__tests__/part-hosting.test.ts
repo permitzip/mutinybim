@@ -233,7 +233,7 @@ it("lights a type that says it hangs as a pendant, whatever its name says", () =
   const mine = { ...from(old(TROFFER.definition), { kind: "script" }), familyName: "Wall pack on cables" };
   s.ok(place("blank", mine));
   s.ok(place("hung", { ...mine, hosting: "suspended" }));
-  expect(Object.fromEntries(collectLuminaires(s.head, 1).map((l) => [l.partId, l.mountKind]))).toEqual({ blank: "wall", hung: "pendant" });
+  expect(Object.fromEntries(collectLuminaires(s.head, 1).map((l) => [l.id, l.mountKind]))).toEqual({ blank: "wall", hung: "pendant" });
 });
 
 describe("a mounting only a newer version knows, saved in a model", () => {
