@@ -255,10 +255,15 @@ export class LintEngine {
     finish(this.buildSteps(model, linked));
   }
 
-  /** `build` in small steps. The engine keeps what it had read until the last one. */
-  *buildSteps(model: ModelState, linked: readonly LinkedModelIndex[] = []): Steps<void> {
+  /**
+   * `build` in small steps. The engine keeps what it had read until the last one.
+   * `before`: an engine just built on another state of this model, and the id of every record that differs between the
+   * two. Parts it doesn't touch keep the bodies read there. The index and its findings are the same as without it.
+   */
+  *buildSteps(model: ModelState, linked: readonly LinkedModelIndex[] = [], before?: { readonly engine: LintEngine; readonly changedIds: ReadonlySet<string> }): Steps<void> {
     const state = new IndexState(model.elements);
-    yield* timedSteps("index a model for checks", elementCount(model.elements), inPacksOf(model, state.buildSteps(linked)));
+    const read = before?.engine.state ? { state: before.engine.state, changedIds: before.changedIds } : undefined;
+    yield* timedSteps("index a model for checks", elementCount(model.elements), inPacksOf(model, state.buildSteps(linked, read)));
     this.current = model;
     this.state = state;
     this.linkedModels = linked;
