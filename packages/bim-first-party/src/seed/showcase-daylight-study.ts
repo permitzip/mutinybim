@@ -19,7 +19,10 @@ export function showcaseDaylightStudySheet(): Command[] {
       // The main building's Level 1, where the studied rooms' windows are.
       type: "create_view", viewId: DAYLIGHT_STUDY_SHOWCASE_PLAN, name: "Level 1, main building", viewType: "floor_plan",
       crop: { min: { x: -11 * FT, y: -11 * FT }, max: { x: 67 * FT, y: 39 * FT } },
-      props: { level: "Level 1", discipline: "architecture", scale: 192, viewTemplateId: "vt-arch-plan" },
+      // Keep the room names legible at 1:192. The legacy stair-room tag
+      // sits over reception. The stair geometry and its study row remain.
+      props: { level: "Level 1", discipline: "architecture", scale: 192, viewTemplateId: "vt-arch-plan",
+        hiddenCategories: ["opening_tags", "dimensions", "grids", "part_marks"], hiddenElementIds: ["rm-stair-1", "grid-4"] },
     },
     { type: "create_sheet", sheetId: SHEET, number: "A-1125", name: "DAYLIGHT STUDY", discipline: "architecture", group: "Architectural", sortOrder: 1125, titleBlock: "ansi_b_mutinybim" },
     {

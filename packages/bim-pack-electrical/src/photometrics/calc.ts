@@ -654,28 +654,39 @@ export function photometricOccupancyHint(space: Space): string | undefined {
     (typeof space.values?.occupancy === "string" ? space.values.occupancy : undefined);
 }
 
+/** Preserve even undrawn records so room reports can explain why they have no grid. */
+export function photometricRoomSources(model: ModelState) {
+  const levels = resolveLevels(model);
+  const covered = new Map<string, Space>();
+  const spaces = elementsOfKind(model.elements, "space").map(space => {
+    if (space.bounds.kind === "rooms") {
+      for (const rid of space.bounds.roomIds) covered.set(rid, space);
+    }
+    if (space.origin.kind === "from_room") covered.set(space.origin.roomId, space);
+    const level = (space.levelId ? levels.byId.get(space.levelId) : undefined) ??
+      (space.partition?.level ? findLevelByName(levels.all, space.partition.level) : undefined) ?? levels.all[0];
+    return { element: space, level };
+  });
+  const rooms = elementsOfKind(model.elements, "room").map(room => ({ element: room, level: levelOfRoom(room, levels) }));
+  return { spaces, rooms, covered };
+}
+
 /** Discover active Spaces (and fallback Rooms not already wrapped by a Space). */
 export function collectModelSpaces(
   model: ModelState,
   levelFilter?: string,
   spaceIdFilter?: readonly string[],
+  sources = photometricRoomSources(model),
 ): EvaluationPolygon[] {
-  const levels = resolveLevels(model);
   const idSet = spaceIdFilter && spaceIdFilter.length > 0 ? new Set(spaceIdFilter) : null;
-  const coveredRoomIds = new Set<string>();
   const out: EvaluationPolygon[] = [];
 
-  for (const space of elementsOfKind(model.elements, "space") as Iterable<Space>) {
-    if (space.bounds.kind === "rooms") {
-      for (const rid of space.bounds.roomIds) coveredRoomIds.add(rid);
-    }
-    if (space.origin.kind === "from_room") coveredRoomIds.add(space.origin.roomId);
+  for (const { element: space, level } of sources.spaces) {
     if (idSet && !idSet.has(space.id)) continue;
     // A ceiling return plenum is no room to light.
     if (spaceRoleOf(space) === "plenum") continue;
     const outline = spaceOutline(model, space);
     if (!outline) continue;
-    const level = (space.levelId ? levels.byId.get(space.levelId) : undefined) ?? (space.partition?.level ? findLevelByName(levels.all, space.partition.level) : undefined) ?? levels.all[0];
     if (!matchesLevelFilter(level, levelFilter)) continue;
     const areaMm2 = outlineAreaMm2(outline);
     if (areaMm2 < 10_000) continue;
@@ -695,11 +706,10 @@ export function collectModelSpaces(
     });
   }
 
-  for (const room of elementsOfKind(model.elements, "room") as Iterable<Room>) {
-    if (coveredRoomIds.has(room.id)) continue;
+  for (const { element: room, level } of sources.rooms) {
+    if (sources.covered.has(room.id)) continue;
     if (idSet && !idSet.has(room.id)) continue;
     if (room.outline.length < 3) continue;
-    const level = levelOfRoom(room, levels);
     if (!matchesLevelFilter(level, levelFilter)) continue;
     const areaMm2 = outlineAreaMm2(room.outline);
     if (areaMm2 < 10_000) continue;

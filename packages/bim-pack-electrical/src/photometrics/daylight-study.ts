@@ -4,13 +4,14 @@ import {
   elementsOfKind,
   normalizeLevelName,
   pointInPolygon2D,
+  polygonAreaAndCentroid,
   siteOf,
   spaceRoleOf,
   type Level,
   type ModelState,
   type Vec2,
 } from "@permitzip/bim-kernel";
-import { collectModelSpaces, evaluateNormalPhotometrics, type SpacePhotometricSummary } from "./calc";
+import { collectModelSpaces, evaluateNormalPhotometrics, photometricRoomSources, type SpacePhotometricSummary } from "./calc";
 import { occlusionIndexOf, type OcclusionIndex } from "./occlusion";
 
 /**
@@ -97,7 +98,7 @@ export interface DaylightStudyRoom {
   readonly workplaneElevationMm: number | null;
   /** Walls with a window or glazing that opens into the room. */
   readonly glazedWallIds: readonly string[];
-  /** Light reaches the workplane straight down from above (a roof light, or no roof). */
+  /** Sky is visible through an overhead opening in an otherwise covered room. */
   readonly roofLight: boolean;
   readonly meanLux: number | null;
   readonly minLux: number | null;
@@ -156,11 +157,20 @@ interface Candidate {
 }
 
 /** Each asked id or number resolved to the space or room the photometrics engine studies, or the reason it can't be. */
-function resolveAsks(model: ModelState, asks: readonly string[]): Candidate[] {
-  const covered = new Map<string, string>();
-  for (const space of elementsOfKind(model.elements, "space")) {
-    if (space.bounds.kind === "rooms") for (const rid of space.bounds.roomIds) covered.set(rid, space.id);
-    if (space.origin.kind === "from_room") covered.set(space.origin.roomId, space.id);
+type Sources = ReturnType<typeof photometricRoomSources>;
+function resolveAsks(model: ModelState, asks: readonly string[], sources: Sources, level?: string): Candidate[] {
+  const numbers = new Map<string, string[]>();
+  for (const src of [...sources.spaces, ...sources.rooms]) {
+    if (level !== undefined && !levelMatches(src.level, level)) continue;
+    const el = src.element;
+    const number = el.number.trim().toLowerCase();
+    if (!number) continue;
+    const hits = numbers.get(number) ?? [];
+    // A wrapping space takes precedence only when it has the same number.
+    const wrapper = sources.covered.get(el.id);
+    if (wrapper && hits.includes(wrapper.id)) continue;
+    hits.push(el.id);
+    numbers.set(number, hits);
   }
   const seen = new Set<string>();
   const out: Candidate[] = [];
@@ -176,21 +186,18 @@ function resolveAsks(model: ModelState, asks: readonly string[]): Candidate[] {
       id = direct.id;
     } else {
       const n = key.toLowerCase();
-      const hits = [...elementsOfKind(model.elements, "space"), ...elementsOfKind(model.elements, "room")]
-        .filter((el) => el.number.trim().toLowerCase() === n && n !== "")
-        // A room a space wraps is studied as that space.
-        .filter((el, _i, all) => !(el.kind === "room" && all.some((s) => s.kind === "space" && covered.get(el.id) === s.id)));
+      const hits = numbers.get(n) ?? [];
       if (hits.length === 0) {
         out.push({ ask, id: null, reason: { code: "not_found", message: `No room or space with id or number "${key}".` } });
         continue;
       }
       if (hits.length > 1) {
-        out.push({ ask, id: null, reason: { code: "ambiguous", message: `"${key}" is the number of ${hits.map((h) => h.id).join(", ")}; ask by id.` } });
+        out.push({ ask, id: null, reason: { code: "ambiguous", message: `"${key}" is the number of ${hits.join(", ")}; ask by id.` } });
         continue;
       }
       const [only] = hits;
       if (!only) continue;
-      id = only.id;
+      id = only;
     }
     if (seen.has(id)) continue;
     seen.add(id);
@@ -200,16 +207,12 @@ function resolveAsks(model: ModelState, asks: readonly string[]): Candidate[] {
 }
 
 /** Why the photometrics engine leaves out a space or room it was given. */
-function dropReason(model: ModelState, id: string, elsewhere: { readonly levelName: string } | undefined, level: string | undefined): { code: DaylightRoomReasonCode; message: string } {
+function dropReason(model: ModelState, id: string, sources: Sources, assigned: Level | undefined, level: string | undefined): { code: DaylightRoomReasonCode; message: string } {
   const el = model.elements[id];
-  if (el?.kind === "room") {
-    for (const space of elementsOfKind(model.elements, "space")) {
-      const wraps = (space.bounds.kind === "rooms" && space.bounds.roomIds.some((rid) => rid === id)) || (space.origin.kind === "from_room" && space.origin.roomId === id);
-      if (wraps) return { code: "covered_by_space", message: `Space ${space.number || space.id} (${space.id}) wraps this room; it is studied as that space.` };
-    }
-  }
+  if (level !== undefined && assigned && !levelMatches(assigned, level)) return { code: "other_level", message: `On ${assigned.name}, not ${level}.` };
+  const space = sources.covered.get(id);
+  if (space) return { code: "covered_by_space", message: `Space ${space.number || space.id} (${space.id}) wraps this room; it is studied as that space.` };
   if (el?.kind === "space" && spaceRoleOf(el) === "plenum") return { code: "plenum", message: "A ceiling plenum is not a room to light." };
-  if (elsewhere) return { code: "other_level", message: `On ${elsewhere.levelName}, not ${level}.` };
   return { code: "no_outline", message: "It has no closed outline of at least 0.01 m² to put a workplane in." };
 }
 
@@ -298,12 +301,20 @@ export function evaluateDaylightStudy(model: ModelState, options: DaylightStudyO
     }
   }
 
-  // Which rooms: asked for, else every room the engine finds on the level.
-  const anyLevel = collectModelSpaces(model);
-  const all = levelAsk === undefined ? anyLevel : anyLevel.filter((p) => levelMatches(levels.get(p.levelId), levelAsk));
+  const sources = photometricRoomSources(model);
+  const records = [...sources.spaces, ...sources.rooms];
+  const assigned = new Map<string, Level | undefined>(records.map(r => [r.element.id, r.level]));
+  const all = collectModelSpaces(model, levelAsk, undefined, sources);
   const byId = new Map(all.map((p) => [p.id, p] as const));
-  const elsewhere = new Map(anyLevel.filter((p) => !byId.has(p.id)).map((p) => [p.id, p] as const));
-  const candidates: Candidate[] = options.rooms !== undefined ? resolveAsks(model, options.rooms) : all.map((p) => ({ ask: p.id, id: p.id }));
+  // Keep the solver's order, then report any rooms that could not be gridded.
+  const candidates: Candidate[] = options.rooms !== undefined ? resolveAsks(model, options.rooms, sources, levelAsk) : [
+    ...all.map(p => ({ ask: p.id, id: p.id })),
+    ...records.filter(({ element, level }) =>
+      !byId.has(element.id) && !sources.covered.has(element.id) &&
+      (element.kind !== "space" || spaceRoleOf(element) !== "plenum") &&
+      (levelAsk === undefined || levelMatches(level, levelAsk))
+    ).map(({ element }) => ({ ask: element.id, id: element.id })),
+  ];
   const studied = candidates.flatMap((c) => (c.id !== null && byId.has(c.id) ? [c.id] : []));
 
   const summaries = new Map<string, SpacePhotometricSummary>();
@@ -324,18 +335,26 @@ export function evaluateDaylightStudy(model: ModelState, options: DaylightStudyO
   }
 
   const occlusion = studied.length > 0 ? occlusionIndexOf(model) : null;
+  // Probe the actual apertures as well as the regular workplane grid. A
+  // small opening can pass oblique rays without sitting over any sample.
+  const apertures = occlusion?.slabs.flatMap(slab => slab.holes.flatMap(hole => {
+    const p = polygonAreaAndCentroid(hole).centroid;
+    return p && pointInPolygon2D(p.x, p.y, hole) && pointInPolygon2D(p.x, p.y, slab.outline)
+      ? [{ ...p, z: slab.zBottom }] : [];
+  })) ?? [];
   const overcast = used === "overcast";
   const rooms: DaylightStudyRoom[] = candidates.map((c): DaylightStudyRoom => {
     const poly = c.id ? byId.get(c.id) : undefined;
     const el = c.id ? model.elements[c.id] : undefined;
+    const assignedLevel = c.id ? assigned.get(c.id) : undefined;
     const base = {
       ask: c.ask,
       roomId: c.id,
       kind: el?.kind === "space" ? ("space" as const) : el?.kind === "room" ? ("room" as const) : null,
       number: poly?.number ?? (el && (el.kind === "space" || el.kind === "room") ? el.number : ""),
       name: poly?.name ?? (el && (el.kind === "space" || el.kind === "room") ? el.name : ""),
-      levelId: poly?.levelId ?? null,
-      levelName: poly?.levelName ?? null,
+      levelId: poly?.levelId ?? assignedLevel?.id ?? null,
+      levelName: poly?.levelName ?? assignedLevel?.name ?? null,
       areaMm2: poly ? round(poly.areaSqFt * MM_PER_FT * MM_PER_FT, 0) : null,
       workplaneElevationMm: poly ? round(poly.levelElevationMm + workplaneMm, 1) : null,
       meanLux: null, minLux: null, maxLux: null, meanDaylightFactor: null, minDaylightFactor: null, shareAboveThreshold: null,
@@ -345,21 +364,26 @@ export function evaluateDaylightStudy(model: ModelState, options: DaylightStudyO
       ({ ...base, ...extra, state: "not_checked", reasons });
     if (c.reason) return notChecked([c.reason]);
     const summary = c.id ? summaries.get(c.id) : undefined;
-    if (!poly || !summary || !c.id || !occlusion) return notChecked([dropReason(model, c.id ?? c.ask, c.id ? elsewhere.get(c.id) : undefined, options.level)]);
+    if (!poly || !summary || !c.id || !occlusion) return notChecked([dropReason(model, c.id ?? c.ask, sources, assignedLevel, options.level)]);
 
     const floorZ = poly.levelElevationMm;
     const topZ = floorZ + poly.ceilingHeightMm;
     const glazedWallIds = glazedWallsInto(occlusion, poly.outline, floorZ, topZ);
     const pts = summary.gridPoints;
+    const skyAbove = (x: number, y: number, z: number) =>
+      occlusion.rayTransmittance(x, y, z, x, y, z + SKY_RAY_MM, { includeCeilings: true, includeStairs: true, includeFurniture: false });
     let clearUp = 0;
     let anyUp = false;
     for (const p of pts) {
-      const t = occlusion.rayTransmittance(p.xMm, p.yMm, p.zMm, p.xMm, p.yMm, p.zMm + SKY_RAY_MM, { includeCeilings: true, includeStairs: true, includeFurniture: false });
+      const t = skyAbove(p.xMm, p.yMm, p.zMm);
       if (t > 0.01) anyUp = true;
       if (t >= 0.999) clearUp++;
     }
     // Light from above through a cover (a roof light), not a room with no cover at all.
-    const roofLight = anyUp && clearUp < pts.length;
+    const workplaneZ = floorZ + workplaneMm;
+    const roofLight = clearUp < pts.length && (anyUp || apertures.some(p =>
+      p.z > workplaneZ && pointInPolygon2D(p.x, p.y, poly.outline) && skyAbove(p.x, p.y, workplaneZ) > 0.01
+    ));
     const found = { glazedWallIds, roofLight };
     const reasons: { code: DaylightRoomReasonCode; message: string }[] = [];
     if (workplaneMm >= poly.ceilingHeightMm || pts.length === 0) {

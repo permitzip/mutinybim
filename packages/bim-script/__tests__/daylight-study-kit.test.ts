@@ -90,6 +90,55 @@ describe("building.daylight", () => {
     expect(by.upper).toBeUndefined();
   });
 
+  it("includes undrawn spaces on the selected level and resolves repeated numbers there first", async () => {
+    const out = await run(defineScript({
+      kind: "layout", reads: { all: true }, parameters: {},
+      run(ctx) {
+        building.space(ctx, { id: "planned", number: "9", name: "Planned", level: "DL" });
+      },
+    }), bare);
+    if (out.kind !== "edits") throw new Error(JSON.stringify(out));
+    const m = apply(bare, out.batches);
+    const all = await kit(m, ctx => building.daylight(ctx, { level: "Daylight" }));
+    expect(all.summary).toEqual({ checked: 1, notChecked: 3 });
+    expect(all.rooms).toContainEqual(expect.objectContaining({ roomId: "planned", level: "Daylight", state: "not_checked" }));
+    const requested = evaluateDaylightStudy(m, { level: "DL", rooms: ["9", "upper"] });
+    expect(requested.rooms).toMatchObject([
+      { roomId: "planned", reasons: [{ code: "no_outline" }] },
+      { roomId: "upper", reasons: [{ code: "other_level" }] },
+    ]);
+    expect(evaluateDaylightStudy(m, { level: "Upper", rooms: ["9"] }).rooms[0]?.roomId).toBe("upper");
+    expect(evaluateDaylightStudy(m, { rooms: ["9"] }).rooms[0]?.reasons[0]?.code).toBe("ambiguous");
+  });
+
+  it("keeps oblique daylight through a small overhead opening between workplane samples, unless blocked above", async () => {
+    const out = await run(defineScript({
+      kind: "layout", reads: { all: true }, parameters: {},
+      run(ctx) {
+        const level = building.level(ctx, { id: "RL", name: "Room", elevation: mm(0) });
+        const points = [at(0, 0), at(6000, 0), at(6000, 5000), at(0, 5000)];
+        building.walls(ctx, { level, points, closed: true, thickness: mm(200), height: mm(3000) });
+        building.space(ctx, { id: "lit", level, outline: points, number: "1", name: "Room" });
+        building.floor(ctx, { level, points, thickness: mm(150), baseOffset: mm(3000),
+          holes: [[at(2850, 2350), at(3150, 2350), at(3150, 2650), at(2850, 2650)]] });
+      },
+    }));
+    if (out.kind !== "edits") throw new Error(JSON.stringify(out));
+    const m = apply(empty, out.batches);
+    const room = evaluateDaylightStudy(m, {}).rooms[0];
+    expect(room).toMatchObject({ state: "checked", roofLight: true, glazedWallIds: [] });
+    expect(room?.maxLux).toBeGreaterThan(0);
+    expect(room?.points.some(p => Math.abs(p.x - 3000) < 150 && Math.abs(p.y - 2500) < 150)).toBe(false);
+    const cover = await run(defineScript({
+      kind: "layout", reads: { all: true }, parameters: {},
+      run(ctx) {
+        building.roof(ctx, { level: "RL", points: [at(0, 0), at(6000, 0), at(6000, 5000), at(0, 5000)], form: "flat", baseOffset: mm(3500) });
+      },
+    }), m);
+    if (cover.kind !== "edits") throw new Error(JSON.stringify(cover));
+    expect(evaluateDaylightStudy(apply(m, cover.batches), {}).rooms[0]).toMatchObject({ state: "not_checked", roofLight: false, reasons: [{ code: "no_glazing" }] });
+  });
+
   it("tells empty rooms from omitted ones", () => {
     expect(evaluateDaylightStudy(bare, { rooms: [] }).rooms).toEqual([]);
     expect(evaluateDaylightStudy(bare, { rooms: [] }).summary).toEqual({ checked: 0, notChecked: 0 });
