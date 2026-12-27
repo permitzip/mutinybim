@@ -3552,7 +3552,7 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
 
   it("drawing-index: a live list of the sheets, its numbers and titles on the left", async () => {
     const r = await run("drawing-index");
-    expect(r.report?.find((x) => x.label === "Drawing index")?.value).toEqual([["A-101", "First floor plan"], ["A-201", "North and south exterior elevations"], ["G-101", "Cover and drawing index"]]);
+    expect(r.report?.find((x) => x.label === "Drawing index")?.value).toEqual([["A-901", "First floor plan"], ["A-902", "North and south exterior elevations"], ["G-001", "Cover and drawing index"]]);
     const saved = r.model.elements["sched-drawing-index"];
     expect(saved?.kind === "view" ? saved.props?.scheduleV2?.columns.map((c) => c.align) : null).toEqual(["left", "left", undefined]);
   }, 120_000);

@@ -16,9 +16,9 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     ctx.note({ publicNote: "Add a cover sheet with a live index of the drawings." });
-    const cover = documents.sheet(ctx, { number: "G-101", name: "Cover and drawing index", discipline: "general" });
-    documents.sheet(ctx, { number: "A-101", name: "First floor plan", discipline: "architecture" });
-    documents.sheet(ctx, { number: "A-201", name: "North and south exterior elevations", discipline: "architecture" });
+    const cover = documents.sheet(ctx, { number: "G-001", name: "Cover and drawing index", discipline: "general" });
+    documents.sheet(ctx, { number: "A-901", name: "First floor plan", discipline: "architecture" });
+    documents.sheet(ctx, { number: "A-902", name: "North and south exterior elevations", discipline: "architecture" });
 
     const index = documents.schedule(ctx, {
       id: "sched-drawing-index",

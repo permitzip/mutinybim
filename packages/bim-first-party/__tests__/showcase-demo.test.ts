@@ -2448,6 +2448,12 @@ describe("createShowcaseDemoModel", () => {
         expect(scene.primitives.length).toBeGreaterThan(60);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-c120-site-safety-zones")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "G-062") {
+        // One live table: the G-0 sheets, its own row among them (showcase-drawing-index-g062.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(60);
+        expect(scene.primitives.some((p) => p.kind === "text" && p.text === "LIVE DRAWING INDEX" && p.anchor === "start")).toBe(true);
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-g062-drawing-index")).toBe(true);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "E-209") {
         // One live block: the lighting sheet check, drawn from E-203 (showcase-lighting-sheet-check.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
