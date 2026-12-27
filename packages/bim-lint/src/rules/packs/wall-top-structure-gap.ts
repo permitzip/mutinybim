@@ -4,7 +4,7 @@ import {
   type BimElement, type UnitSystem, type Wall, type WallHeadStation,
 } from "@permitzip/bim-kernel";
 import { activePackSet } from "@permitzip/bim-kernel/packs";
-import { verticalSpan, type Aabb } from "../../geometry/convex";
+import { penetration, prismConvex, verticalSpan, type Aabb } from "../../geometry/convex";
 import { clip, feet } from "../format";
 import type { LintElementKind, RuleContext, RuleDef } from "../registry";
 import { finePositiveLength, ROUND_OFF_MM } from "./junction-measurements";
@@ -12,13 +12,16 @@ import { finePositiveLength, ROUND_OFF_MM } from "./junction-measurements";
 export const WALL_TOP_STRUCTURE_GAP = "wall-top-structure-gap";
 
 const MM_PER_IN = 25.4;
+/** Half a station's stretch of wall (`wallHeadStations` reads about every 1.2 m): joists up to 4 ft apart leave none of them out. */
+const REST_REACH_MM = 610;
 
 function reads(): readonly LintElementKind[] {
   const set = activePackSet();
   return set.memo("lint.wall-top-structure-gap.reads", () => {
     const faced = surfaceFaceKinds(set).filter((kind) => surfaceFaceRow(kind, set)?.role !== "ceiling");
     // Faced kinds supply the slabs and roofs over a wall; beams and tees hang between; cutters change slab material.
-    return [...new Set(["level", "organization", "beam", ...faced, ...slabCutKinds()])] as LintElementKind[];
+    // An add-on's framing set is a component that draws its joists.
+    return [...new Set(["level", "organization", "beam", "component", "part", ...faced, ...slabCutKinds()])] as LintElementKind[];
   });
 }
 
@@ -67,6 +70,45 @@ function underMember(ctx: RuleContext, wall: Wall, station: WallHeadStation): bo
   return false;
 }
 
+/**
+ * Framing that rests on the wall top beside the station and reaches the
+ * structure: a bearing wall stops at the joists it carries. The space between
+ * two joists is not a gap, and a joist that only passes over, or stops short of
+ * the slab, holds nothing up. Any structural body counts, whichever add-on draws it.
+ */
+function carriesFraming(ctx: RuleContext, wall: Wall, station: WallHeadStation, fitMm: number): boolean {
+  const low = station.wallTopMm;
+  const high = station.structure.elevationMm;
+  const length = Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y);
+  const ux = (wall.end.x - wall.start.x) / length;
+  const uy = (wall.end.y - wall.start.y) / length;
+  const from = Math.max(0, station.stationMm - REST_REACH_MM);
+  const to = Math.min(length, station.stationMm + REST_REACH_MM);
+  const side = wall.thickness / 2;
+  const at = (along: number, across: number) => ({ x: wall.start.x + ux * along - uy * across, y: wall.start.y + uy * along + ux * across });
+  const stretch = [at(from, -side), at(to, -side), at(to, side), at(from, side)];
+  // Penetration must exceed round-off. Include contact at the exact fit
+  // limit, even when the project sets zero allowance.
+  const probeDepth = fitMm + 2 * ROUND_OFF_MM;
+  const seat = prismConvex(stretch, low, low + probeDepth);
+  const underside = prismConvex(stretch, high - probeDepth, high);
+  const box: Aabb = {
+    min: { x: Math.min(...stretch.map((p) => p.x)), y: Math.min(...stretch.map((p) => p.y)), z: low },
+    max: { x: Math.max(...stretch.map((p) => p.x)), y: Math.max(...stretch.map((p) => p.y)), z: high },
+  };
+  for (const body of ctx.bodiesNear(box)) {
+    if (body.elementId === null ? body.linkedKind !== "beam" : body.kind !== "structure" || body.elementId === station.structure.element.id) continue;
+    const member = body.elementId === null ? null : ctx.model.elements[body.elementId];
+    if (member === undefined || (member && !phaseCoversOverlap(organizationOf(ctx.model), member, wall, station.structure.element))) continue;
+    for (const piece of body.pieces()) {
+      // A stud or a column that runs on down past the wall top stands beside the wall.
+      if (piece.points.some((p) => p.z < low - fitMm - ROUND_OFF_MM)) continue;
+      if (penetration(piece, seat) > ROUND_OFF_MM && penetration(piece, underside) > ROUND_OFF_MM) return true;
+    }
+  }
+  return false;
+}
+
 /** An unbound wall top short of the structure over it. A top attached to a surface is wall-top-slab-clearance's and wall-junction-clearance's. */
 export const wallTopStructureGapRule: RuleDef = {
   id: WALL_TOP_STRUCTURE_GAP,
@@ -98,7 +140,7 @@ export const wallTopStructureGapRule: RuleDef = {
     for (const station of wallHeadStations(ctx.model, wall)) {
       if (!station.structureFlat || station.gapMm <= minMm + ROUND_OFF_MM || station.gapMm > maxMm + ROUND_OFF_MM) continue;
       if (worst && station.gapMm <= worst.gapMm) continue;
-      if (underMember(ctx, wall, station)) continue;
+      if (underMember(ctx, wall, station) || carriesFraming(ctx, wall, station, minMm)) continue;
       worst = station;
     }
     if (!worst) return;
