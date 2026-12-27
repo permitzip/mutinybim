@@ -144,8 +144,8 @@ export function hull2(points: readonly Vec2[]): Vec2[] {
 }
 
 
-/** More than a mesh strays from the box it was drawn to (the engine and its stored numbers round), and far less than any solid is thick. */
-export const ROUGH_HEIGHT_MM = 0.05;
+/** Allow for rounding in the mesh engine and its stored coordinates. */
+const ROUGH_HEIGHT_MM = 0.05;
 
 /** Where a modeled part stands (absolute mm), as far as it can be told without its solid. */
 export interface RoughHeights {

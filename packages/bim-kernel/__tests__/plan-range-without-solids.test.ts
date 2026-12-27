@@ -128,6 +128,18 @@ describe("a plan's height range", () => {
     expect(Math.min(kept, out)).toBeGreaterThan(500);
   });
 
+  test("a thin sheet just shy of the plane is not pulled into the plan by the rough box padding", () => {
+    const m = twoLevels("plan-range-film");
+    const definition = machine("Film", [{ from: 0, to: 0.0254 }]);
+    m.ok({ type: "save_part_types", label: "Sheet", types: [{ typeId: "film-type", definition }] });
+    m.ok({ type: "place_part", partId: "film", typeId: "film-type", levelId: "L1", position: { x: 0, y: 0 } });
+    const film = element(m.head, "film");
+    const measured = elementHeightRange(m.head, film, 0)!;
+    expect(measured[1]).toBeCloseTo(0.0254, 4);
+    const outside = planHeightRangeExcludes(m.head, planOf("Level 1", { viewBottomMm: 0.04, viewTopMm: 3000 }))!;
+    expect(outside(film)).toBe(true);
+  });
+
   test("a plan with a tag builds no solid for the machines it doesn't draw", () => {
     const m = twoLevels("plan-range-machines");
     const count = 24;
