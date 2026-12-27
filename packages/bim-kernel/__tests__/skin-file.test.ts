@@ -126,6 +126,8 @@ describe("a skin that takes its surface from a file", () => {
     // Bent over, it reaches out as far as it was tall above the bend.
     expect(span({ bend: 90 })?.max.x).toBeGreaterThan(5450);
     expect(span({}, [])).toBeNull();
+    const { info } = file, solid = { ...meshFileRecord(info), mesh: { ...info, format: "mbmesh" } } as unknown as BimElement;
+    expect(span({}, [solid])).toBeNull();
   });
 
   it("is in the way where its record says it reaches before its file is here, as it is bent", () => {

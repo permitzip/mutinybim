@@ -440,7 +440,7 @@ export function meshFileRecord(info: StoredFileInfo, partition?: ModelElementBas
 
 const skinInfos = new WeakMap<object, SkinFileInfo | null>();
 
-/** What a `mesh_file` record keeps, of either format, when `el` is one. */
+/** What a `mesh_file` record keeps, of either format, when `el` is one. A record of a format this version doesn't know is kept as it is. */
 export function storedFileInfoOf(el: object | undefined): StoredFileInfo | null {
   if (!el || String(storedField(el, "kind")) !== MESH_FILE_KIND) return null;
   const mesh = storedField(el, "mesh");
@@ -456,7 +456,7 @@ export function storedFileInfoOf(el: object | undefined): StoredFileInfo | null 
 /** What a `mesh_file` record keeps about a solid's file, when `el` is one. */
 export function meshFileInfoOf(el: object | undefined): MeshFileInfo | null {
   const info = storedFileInfoOf(el);
-  return info && info.format !== SKIN_FILE_FORMAT ? info : null;
+  return info?.format === MESH_FILE_FORMAT ? info : null;
 }
 
 /** What a `mesh_file` record keeps about the file of a surface that bends, when `el` is one. */

@@ -8,7 +8,7 @@ import { elementsOfKind, isLiveElement } from "../store";
 import { resolvePartModel } from "./resolve";
 import { apply, boxCorners } from "./resolve-2";
 import { boundsOf, type ResolvedPartModel } from "./resolve-common";
-import { meshFileBodyOf, storedFileInfoOf, type StoredFileInfo } from "./mesh-file";
+import { meshFileBodyOf, meshFileInfoOf, skinFileInfoOf, type StoredFileInfo } from "./mesh-file";
 import type { RigidContactObstacle } from "./rigid-contact";
 
 import { enclosurePad, overlaps, travelCopies, type TravelBounds as Bounds, type TravelQuery } from "./travel-instances";
@@ -46,7 +46,7 @@ function unloadedBoxes(elements: ModelState["elements"], def: PartTypeDefinition
     if (!surface && (whole?.mmPerUnit !== 1 || whole.upAxis !== "z")) return null;
     if (!file) return null;
     const record = elements[asElementId(file.fileId)];
-    const info = storedFileInfoOf(record);
+    const info = surface ? skinFileInfoOf(record) : meshFileInfoOf(record);
     if (!info || record?.id !== file.fileId || info.digest !== file.contentHash || info.unit !== "mm" || !isSize(info.bounds)) return null;
     // A surface's points are each a mean of where the bodies they follow would put them, so inside the box round them all.
     const corners = boxCorners(info.bounds);
