@@ -697,8 +697,12 @@ END-ISO-10303-21;`;
   });
 
   it("renders a sheet, by number or id, to SVG, PNG and PDF", async () => {
-    expect((await mutiny("render", "sheet", "A-101", "--model", at("office.model.json"), "--out", at("a101.svg"))).code).toBe(0);
-    expect(readFileSync(at("a101.svg"), "utf8")).toMatch(/^<svg[\s\S]*A-101[\s\S]*<\/svg>\s*$/);
+    const unnamed = at("unnamed.model.json");
+    writeFileSync(unnamed, JSON.stringify({ ...modelAt(at("office.model.json")), modelId: "internal-412" }));
+    expect((await mutiny("render", "sheet", "A-101", "--model", unnamed, "--out", at("a101.svg"))).code).toBe(0);
+    const svg = readFileSync(at("a101.svg"), "utf8");
+    expect(svg).toMatch(/^<svg[\s\S]*A-101[\s\S]*<\/svg>\s*$/);
+    expect(svg).not.toMatch(/internal-412|Building Model/i);
     expect((await mutiny("render", "sheet", "a-101", "--model", at("office.model.json"), "--out", at("a101.png"), "--dpi", "40")).code).toBe(0);
     expect([...readFileSync(at("a101.png")).subarray(0, 4)]).toEqual([0x89, 0x50, 0x4e, 0x47]);
     const id = Object.values(modelAt(at("office.model.json")).elements).find((e) => e.kind === "sheet" && "number" in e && e.number === "A-102")?.id ?? "";
@@ -872,6 +876,7 @@ test("remote failures identify the problem without echoing request data", async 
   for (const [error, message] of [
     [new DOMException("private", "TimeoutError"), "timed out"],
     [Object.assign(new Error("private"), { code: "ENOSPC" }), "ENOSPC"],
+    [new SyntaxError('Unexpected token, "private" is not valid JSON'), "Could not parse the input or server response."],
     [new Error("private"), "Remote command failed"],
   ] as const) {
     fetch.mockRejectedValueOnce(error);
@@ -881,6 +886,28 @@ test("remote failures identify the problem without echoing request data", async 
   }
   fetch.mockResolvedValueOnce(Response.json({ name: "private" }));
   expect((await mutiny("auth", "status")).err).toContain("compatible");
+});
+
+test("files ifc-update blames a bad --patch, not the server, and sends only a valid one", async () => {
+  const origin = "https://example.test", id = "44b588a0-d7a0-46a6-9d13-91352c84ee21";
+  jest.replaceProperty(process, "env", { MUTINYBIM_SERVER: origin, MUTINYBIM_TOKEN: "fixture" });
+  const sent: unknown[] = [];
+  jest.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+    if (url === origin + "/cli/account") return Response.json({ name: "Tester", scope: "cli:links:office", models: [] });
+    if (url !== origin + "/api/models/office/uploads/ifc") throw new Error("Unexpected remote request");
+    sent.push(JSON.parse(String(init?.body)));
+    return Response.json({ ok: true, referenceId: id, versionId: null });
+  });
+  const update = (patch: string) => mutiny("files", "ifc-update", id, "--model", "office", "--patch", patch);
+  for (const patch of ["{broken", "null", '{"rotation":90}', '{"adjustment":{"x":0,"y":0,"z":0,"rotationDeg":360}}']) {
+    const refused = await update(patch);
+    expect(refused.code).toBe(2);
+    expect(refused.err).toContain("--patch must be a JSON object");
+  }
+  expect(sent).toEqual([]);
+  const patch = { adjustment: { x: 1, y: 2, z: 3, rotationDeg: 90 } };
+  expect((await update(JSON.stringify(patch))).code).toBe(0);
+  expect(sent).toEqual([{ action: "update", referenceId: id, patch }]);
 });
 
 test("a remote failure names its kind and never prints a login, address or message", async () => {
@@ -899,12 +926,16 @@ test("a remote failure names its kind and never prints a login, address or messa
     [failed({ code: "CERT_HAS_EXPIRED" }), "certificate was not accepted (CERT_HAS_EXPIRED)"],
     [failed({ code: "EHOSTUNREACH" }), "(EHOSTUNREACH)"],
     [new StreamableHTTPError(401, secret), "did not accept your login (HTTP 401)"],
+    [new StreamableHTTPError(403, secret), "the server refused access (HTTP 403)"],
     [new StreamableHTTPError(404, secret), "refused the request (HTTP 404)"],
+    [new StreamableHTTPError(500, secret), "the server had an error (HTTP 500)"],
     [new StreamableHTTPError(503, secret), "busy or restarting (HTTP 503)"],
     [new McpError(ErrorCode.ConnectionClosed, secret, secret), "closed before the server answered (tool error -32000)"],
     [new McpError(ErrorCode.RequestTimeout, secret), "took too long to answer (tool error -32001)"],
     [new McpError(ErrorCode.InvalidParams, secret), "refused the request (tool error -32602)"],
     [new AgentSessionError("denied", secret), "refused access (model connection denied)"],
+    [Object.assign(new Error(secret), { code: "ERR_MODULE_NOT_FOUND" }), "could not load its own code (ERR_MODULE_NOT_FOUND)"],
+    [new SyntaxError(`The requested module '${secret}' does not provide an export named '${secret}'`), "could not load its own code (missing export)"],
     // Facts it doesn't know are left out, even where a login or an address could be.
     [failed({ code: "SECRET_LOGIN" }), "Remote command failed (TypeError)."],
     [failed({ code: "toString", status: secret }), "Remote command failed (TypeError)."],

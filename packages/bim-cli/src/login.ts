@@ -156,8 +156,9 @@ async function osKeychain(account: string, operation: "get" | "delete" | "set", 
   let result: string | null | undefined;
   child.once("message", reply => { result = z.string().nullable().safeParse(reply).data; });
   child.send({ account, operation, value });
-  const [code] = await once(child, "close");
-  return code === 0 ? result : undefined;
+  const closed: unknown[] = await once(child, "close");
+  if (closed[0] === 2) throw Object.assign(new Error("Could not load the keychain module"), { code: "KEYCHAIN_LOAD_FAILED" });
+  return closed[0] === 0 ? result : undefined;
 }
 
 export async function credential(origin: string, action: string, scope: string, show: (url: string) => void, keychain = osKeychain) {

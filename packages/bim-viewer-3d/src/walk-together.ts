@@ -1,7 +1,8 @@
 import * as THREE from "three";
-import { MAX_WALK_STATES, WALKER_GONE_MS, type WalkClimb, type WalkInteraction, type WalkPoint, type WalkRoundMessage, type WalkState } from "@permitzip/bim-sync";
-import { heardFrom, type Heard, type Point3, type HearingRange, type SoundListener } from "@permitzip/bim-kernel";
+import { MAX_WALK_HISTORY, MAX_WALK_STATES, WALKER_GONE_MS, type WalkClimb, type WalkInteraction, type WalkHistoryPage, type WalkPoint, type WalkRoundMessage, type WalkState } from "@permitzip/bim-sync";
+import { MAX_WALK_ACTIONS, heardFrom, type Heard, type HearingRange, type Point3, type SoundListener } from "@permitzip/bim-kernel";
 import { MM, sceneToKernel } from "./coords";
+import { WalkCrowd } from "./walk-crowd";
 import { walkerAccent } from "./walk-colors";
 import type { GameWalkController } from "./game-walk";
 import type { Wardrobe } from "./walk-avatars";
@@ -16,6 +17,10 @@ export type WalkPose = Omit<NonNullable<ReturnType<GameWalkController["pose"]>>,
   readonly stance?: "crouch" | "air" | undefined;
   readonly action?: WalkInteraction | undefined;
   readonly states?: WalkState[] | undefined;
+  readonly orderedWalk?: true | undefined;
+  readonly history?: WalkInteraction[] | undefined;
+  readonly historyPage?: WalkHistoryPage | undefined;
+  readonly historyRequest?: true | undefined;
   /** A spot this person points at, sent once. */
   readonly point?: WalkPoint | undefined;
   /** What they say of the round everyone is in (walk-game.ts). */
@@ -52,7 +57,7 @@ export function nameTag(name: string, accent: THREE.Color) {
   ctx.fillText(name, 56, 39, canvas.width - 80);
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
-  const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map, depthWrite: false, toneMapped: false }));
+  const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map, depthWrite: false, toneMapped: false, fog: false }));
   tag.raycast = () => {};
   return { sprite: tag, aspect: canvas.width / canvas.height };
 }
@@ -72,10 +77,15 @@ export interface SharedDriving {
   /** They stopped walking or went quiet: what they drove stays where it is. */
   left(connection: string): void;
   /** Where the eyes of someone at the wheel are, and the height of the top of what they drive, as it is drawn. */
-  seatOf(connection: string): { readonly eyes: THREE.Vector3; readonly topM: number; /** They drive it on their feet. */ readonly standing: boolean; /** What each of their hands is on. */ readonly hands: Held } | null;
+  seatOf(connection: string): { readonly eyes: THREE.Vector3; readonly topM: number; /** They drive it on their feet. */ readonly standing: boolean; /** They walk with it, so they stride, and their feet are at the height they say. */ readonly onFoot?: boolean; /** What each of their hands is on. */ readonly hands: Held } | null;
 }
 
 const MAX_UNSAID = 8;
+/** Wait at most three seconds for initial complete journals. Long/incomplete
+ * greetings may fall back; ordinary Walk controls never wait indefinitely. */
+export const WALK_HISTORY_WAIT_MS = 3000;
+const legacyAction = ({ order: _order, ...action }: WalkInteraction): WalkInteraction => action;
+const legacyState = ({ ordered: _ordered, ...state }: WalkState): WalkState => state;
 
 /** The round of a game everyone in the walk is in: what others say of it, and who left. */
 export interface SharedRounds {
@@ -103,6 +113,13 @@ const spotOf = (hold: HandHold | null) => {
   return { x, y, z };
 };
 
+/** Suppress tiny changes on the wire, but draw every distinct pose that arrived. */
+function changedPose(p: WalkPose, last: WalkPose, tolerance = 0): boolean {
+  return p.avatar !== last.avatar || p.stance !== last.stance ||
+    Math.hypot(p.x - last.x, p.y - last.y, p.z - last.z, p.eyeHeight - last.eyeHeight) > tolerance ||
+    Math.abs(p.yaw - last.yaw) + Math.abs(p.pitch - last.pitch) > tolerance;
+}
+
 /** A ledge can move under the same hands. Use the same 2 mm tolerance as for the body. */
 function moved(a: WalkClimb["hands"][number], b: WalkClimb["hands"][number]): boolean {
   return a && b ? Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) > 0.002 : a !== b;
@@ -117,20 +134,28 @@ const SETTLE_SECONDS = 0.6;
 const PACE_RATE = 10;
 
 /** Whether any of a figure this tall, standing here, can be in the picture. */
-function inSight(feet: THREE.Vector3, topM: number, camera: THREE.Camera): boolean {
+function inSight(feet: THREE.Vector3, topM: number, camera: THREE.Camera, labelRadius: number): boolean {
   // Where it looks now, not in the picture before: whoever they turned to face must be posed before they are drawn.
   camera.updateWorldMatrix(true, false);
-  const radius = Math.max(1, topM) * ROUND_THEM;
+  const radius = Math.max(Math.max(1, topM) * ROUND_THEM, labelRadius);
   const { x, y, z } = middle.set(feet.x, feet.y + topM / 2, feet.z).applyMatrix4(camera.matrixWorldInverse);
   const { elements } = camera.projectionMatrix;
   // A camera without a lens, or one looking square on, is never far enough off to matter.
-  if (elements[15] !== 0) return true;
+  if (elements[15] !== 0 || elements[8] !== 0 || elements[9] !== 0) return true;
   const [across, up] = [elements[0], elements[5]];
   return z < radius && Math.abs(x) * across <= -z + radius * Math.hypot(1, across) && Math.abs(y) * up <= -z + radius * Math.hypot(1, up);
 }
 
+/** People this near cast a shadow that goes with them. Further off, one is a few pixels. */
+const SHADOW_REACH_M = 40;
+/** A shadow is drawn again once its person has gone this far, metres, or turned this much, radians. */
+const SHADOW_STEP = 0.02;
+
+/** A walker's name, held at a size that reads however far off they are: metres tall for each metre away, and the least and most. */
+const TAG_SIZE = { perMetre: 0.032, least: 0.12, most: 2.4 } as const;
+
 /** Someone else in the walk, in what they wear. Local forward is -Z, just like the walk camera. A frame costs one matrix per body of it. */
-export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
+export function avatar(person: Walker, now: number, wardrobe?: Wardrobe, crowd?: WalkCrowd) {
   const color = walkerAccent(person.id);
   const root = new THREE.Group();
   root.name = "Walk together";
@@ -153,7 +178,7 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
     sinceDressed = 0;
     return body;
   };
-  const plain = () => new PersonFigure({ name: person.name, color, picture: person.picture });
+  const plain = () => new PersonFigure({ name: person.name, color, picture: person.picture }, crowd);
   let figure: Figure = dress() ?? plain();
   root.add(figure.root);
   const tag = nameTag(person.name, color);
@@ -162,6 +187,9 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
   root.rotation.y = person.pose.yaw;
   let pitch = person.pose.pitch;
   let eye = person.pose.eyeHeight;
+  let wasInFrame = false;
+  let previous = person.pose;
+  let settling = person.pose.stance === "air" ? SETTLE_SECONDS : 0;
   let elapsed = Infinity;
   let hold = 0;
   let aboard = false;
@@ -169,7 +197,12 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
   let paceMPerS = 0;
   // How far they still are from the seat they are getting onto.
   const aside = new THREE.Vector3();
+  const walkedAt = new THREE.Vector3();
   const seat = new THREE.Vector3();
+  // Where their shadow was last drawn, and how they faced. NaN: they have none.
+  const shadowAt = new THREE.Vector4(NaN, 0, 0, 0);
+  let shadowFigure: Figure | null = null;
+  let unlitFigure: Figure | null = null;
   // What they said they climb by, and what they hold of what they drive.
   let climbed: [left: FigureHold | null, right: FigureHold | null] | null = null;
   const driven: [left: FigureHold | null, right: FigureHold | null] = [null, null];
@@ -195,6 +228,27 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
     target: person.pose,
     seen: now,
     root,
+    get casting() { return !Number.isNaN(shadowAt.x); },
+    /** Stand in the sun as the model does, lit by `lit` (null: no sun follows people). True when the shadow they cast is out of date. */
+    cast(eye: THREE.Vector3, lit: ((material: THREE.Material) => void) | null): boolean {
+      // Without cascades the same figure needs its shadow flags cleared just once.
+      if (!lit && unlitFigure === figure) return false;
+      unlitFigure = lit ? null : figure;
+      const { x, y, z } = root.position, turn = root.rotation.y;
+      const casts = root.visible && lit !== null && root.position.distanceTo(eye) < SHADOW_REACH_M;
+      figure.root.traverse((o) => {
+        if (!(o instanceof THREE.Mesh)) return;
+        o.castShadow = casts;
+        o.receiveShadow = lit !== null;
+        // On no layer, it is drawn with everyone's (`WalkCrowd`), in a finish of its own.
+        if (lit && o.layers.mask !== 0 && o.material instanceof THREE.MeshStandardMaterial) lit(o.material);
+      });
+      const had = !Number.isNaN(shadowAt.x);
+      if (casts === had && (!casts || (shadowFigure === figure && Math.max(Math.hypot(x - shadowAt.x, y - shadowAt.y, z - shadowAt.z), Math.abs(turn - shadowAt.w)) < SHADOW_STEP))) return false;
+      shadowFigure = casts ? figure : null;
+      shadowAt.set(casts ? x : NaN, y, z, turn);
+      return true;
+    },
     reach(kind: WalkInteraction["kind"]) {
       elapsed = 0;
       hold = kind === "door" ? .60 : .32;
@@ -216,9 +270,17 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
     dress(dt: number) {
       dressed(dt, this.target.avatar);
     },
-    step(dt: number, camera: THREE.Camera, driver: ReturnType<SharedDriving["seatOf"]> = null) {
+    step(dt: number, camera: THREE.Camera, driver: ReturnType<SharedDriving["seatOf"]> = null, otherView = false) {
       const p = this.target;
+      const before = figure;
       dressed(dt, p.avatar);
+      // Keep the clock running for breathing, but don't repaint a whole building for it.
+      // A custom figure, a seat or a grip can animate independently of the pose stream.
+      const moving = (p !== previous && changedPose(p, previous)) || wears || before !== figure || driver || climbed;
+      previous = p;
+      const release = hold + .33;
+      const redraw = !!moving || settling > 0 || elapsed < release;
+      settling = moving ? SETTLE_SECONDS : Math.max(0, settling - dt);
       const alpha = 1 - Math.exp(-16 * dt);
       let stride = 0;
       const wasAt = root.position.y;
@@ -228,6 +290,13 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
         // They ride with the part as it is drawn, so neither slides about on the other.
         seat.set(driver.eyes.x, driver.eyes.y - eye, driver.eyes.z);
         if (!aboard) aside.subVectors(root.position, seat);
+        if (driver.onFoot) {
+          seat.y = THREE.MathUtils.lerp(root.position.y, p.y, alpha);
+          aside.y = 0;
+          // Once they are at the handle, not while they are still being drawn up to it.
+          if (aboard && walkedAt.distanceTo(seat) < 4) stride = Math.hypot(seat.x - walkedAt.x, seat.z - walkedAt.z);
+          walkedAt.copy(seat);
+        }
         if (aside.length() > 4) aside.set(0, 0, 0);
         root.position.addVectors(seat, aside.multiplyScalar(1 - alpha));
         for (const side of [0, 1] as const) {
@@ -252,8 +321,8 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
       // The pose stream carries aim, not a hand target. Blend the reach into
       // the stride without sending extra samples or moving the walker.
       elapsed += dt;
-      const reach = elapsed >= hold + .33 ? 0 : THREE.MathUtils.smoothstep(elapsed, 0, .26)
-        * (1 - THREE.MathUtils.smoothstep(elapsed, hold, hold + .33));
+      const reach = elapsed >= release ? 0 : THREE.MathUtils.smoothstep(elapsed, 0, .26)
+        * (1 - THREE.MathUtils.smoothstep(elapsed, hold, release));
       const distance = root.position.distanceTo(camera.position);
       unseen.seconds += dt;
       unseen.movedM += stride;
@@ -261,7 +330,11 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
       if (dt > 0) paceMPerS += (stride / dt - paceMPerS) * (1 - Math.exp(-PACE_RATE * dt));
       // Out of sight nobody moves. When they come back into view, the first frame shows them as they are now: one step
       // for what they did meanwhile, and one at the pace they have come to, so nobody stands who has started to walk.
-      if (inSight(root.position, figure.topM, camera)) {
+      // Include the far corner of a wide name plate even if the wearer is outside the picture.
+      const h = THREE.MathUtils.clamp(distance * TAG_SIZE.perMetre, TAG_SIZE.least, TAG_SIZE.most);
+      const labelRadius = tag ? Math.hypot(h * tag.aspect / 2, figure.topM / 2 + .2 + h * 1.1) : 0;
+      const visible = inSight(root.position, figure.topM, camera, labelRadius);
+      if (visible) {
         const now = { pitch, yaw: root.rotation.y, eyeHeightM: eye, crouched: p.stance === "crouch", airborne: p.stance === "air", seated: driver?.standing === false, reach, holds: driver ? driven : climbed ?? undefined, awayM: distance };
         const rising = (risenM: number) => (climbed && !driver ? { risenM } : undefined);
         if (unseen.seconds > SETTLE_SECONDS) {
@@ -282,11 +355,18 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
       if (!root.visible || driver) shadow?.hide();
       else shadow?.lay(root.position, off ? wardrobe?.floorUnder(root.position) ?? null : root.position.y, root.rotation.y, figure.spread, figure.touches);
       if (tag) {
-        const h = THREE.MathUtils.clamp(distance * .032, .12, .68);
         // Over the roof of what they drive, where it can be read.
         tag.sprite.position.y = Math.max(figure.topM, driver ? driver.topM - root.position.y : 0) + .2 + h * .6;
         tag.sprite.scale.set(h * tag.aspect, h, 1);
       }
+      // The standing person's foot patches fit inside the same generous body
+      // sphere. A custom footprint, a lower floor, a seat or a sun shadow may
+      // reach further. Keep those, secondary cameras and the frame they leave.
+      const separateShadow = !!shadow && (off || !(figure instanceof PersonFigure));
+      const inFrame = visible || separateShadow || !!driver || otherView;
+      const draw = redraw && (inFrame || wasInFrame || this.casting);
+      wasInFrame = inFrame;
+      return draw;
     },
     /** Nobody sees them until they step again. */
     hide() {
@@ -310,14 +390,27 @@ export const listenerOf = (pose: WalkPose): SoundListener => ({ at: headOf(pose)
 
 /** Session-only objects live outside all authored/pick/collision roots. */
 export class WalkTogether {
+  private lostShadow = false;
   private readonly peers = new Map<string, ReturnType<typeof avatar>>();
+  private redraw = false;
   private last: WalkPose | null = null;
   private lastSentSeq = -1;
   private readonly lastReceivedSeq = new Map<string, number>();
   private sent = -Infinity;
   private sampled = -Infinity;
+  private stepped?: number;
   /** Someone joined since the last pose: the next one says where everything used so far stands. */
   private greet = false;
+  private history: readonly WalkInteraction[] = [];
+  private historyAt = 0;
+  private historySerial = 0;
+  private sendingHistory = false;
+  private readonly histories = new Map<string, { serial: number; count: number; seen: number; requests: number; ready: boolean; done: boolean; pages: Map<number, readonly WalkInteraction[]> }>();
+  private requestedHistory = -Infinity;
+  private historyWaitUntil: number | null = null;
+  private legacyWalk = false;
+  /** Marked state-only greetings can still help an untouched part on fallback. */
+  private readonly fallbackStates = new Map<string, { states: readonly WalkState[]; from: WalkSender }>();
   /** The spot to send with the next pose. */
   private point?: WalkPoint;
   private readonly lastPointed = new Map<string, number>();
@@ -328,7 +421,7 @@ export class WalkTogether {
 
   /** Said of a round before this walker had a place. */
   private readonly unsaid: WalkRoundMessage[] = [];
-  readonly group = new THREE.Group();
+  readonly group = new WalkCrowd();
 
   constructor(
     scene: THREE.Scene,
@@ -345,6 +438,7 @@ export class WalkTogether {
     private rounds?: SharedRounds,
     /** What this walker's hands hold to climb: the same object until a hand moves on, null while they climb nothing. */
     private readClimb?: () => Held | null,
+    private ordered?: { read(): readonly WalkInteraction[]; receive(actions: readonly WalkInteraction[]): void; fallback?(): void; canOrder?(id: string): boolean | undefined },
   ) {
     this.group.visible = false;
     scene.add(this.group);
@@ -354,41 +448,154 @@ export class WalkTogether {
     const peer = this.peers.get(connection);
     if (!person) {
       if (!peer) return;
+      if (peer.casting) this.lostShadow = true;
       peer.dispose();
       this.peers.delete(connection);
+      this.redraw = true;
       this.driving?.left(connection);
       this.rounds?.left(connection);
       this.guests.delete(connection);
       this.lastReceivedSeq.delete(connection);
       this.lastPointed.delete(connection);
+      this.histories.delete(connection);
+      this.fallbackStates.delete(connection);
+      this.updateHistoryWait(now);
+      this.expireHistory(now);
       this.count(this.peers.size);
       return;
     }
     // Keep only the pose for interpolation. Never relay a peer's action to the next walker.
-    const { action, states, point, round, climb, ...pose } = person.pose;
+    const { action, states, point, round, climb, history, historyPage, historyRequest, orderedWalk, ...pose } = person.pose;
+    // Absence is the legacy protocol, including a hub that strips the marker.
+    // Check this before its greeting/action changes anything.
+    if (!orderedWalk) this.fallback();
+    this.expireHistory(now);
     if (peer) {
       peer.target = pose;
       peer.seen = now;
     } else {
-      const next = avatar({ ...person, pose }, now, this.wardrobe);
-      this.group.add(next.root);
+      const next = avatar({ ...person, pose }, now, this.wardrobe, this.group);
+      this.group.addPeer(next.root);
       this.peers.set(connection, next);
+      this.redraw = true;
       if (person.guest) this.guests.add(connection);
       this.count(this.peers.size);
       this.greet = true;
+      if (this.ordersHistory()) this.histories.set(connection, {serial: -1, count: 0, seen: now, requests: 0, ready: false, done: false, pages: new Map()});
+      this.updateHistoryWait(now);
+    }
+    if (states) {
+      const from = { connection, name: person.name };
+      if (this.ordersHistory()) {
+        const marked = states.filter((state) => state.ordered && !state.drive && this.ordered?.canOrder?.(state.id) !== false);
+        if (marked.length > 0) this.fallbackStates.set(connection, { states: marked, from });
+      }
+      this.receiveStates?.(states.map((state) => this.ordersHistory() && this.ordered?.canOrder?.(state.id) !== false ? state : legacyState(state)), from);
     }
     if (climb !== undefined) this.peers.get(connection)?.climbs(climb);
-    if (states) this.receiveStates?.(states, { connection, name: person.name });
+    if (states?.length || round) this.redraw = true;
     if (point && point.seq > (this.lastPointed.get(connection) ?? -1)) {
+      this.redraw = true;
       this.lastPointed.set(connection, point.seq);
       this.receivePoint?.(connection, person, point);
     }
-    if (action && action.seq > (this.lastReceivedSeq.get(connection) ?? -1)) {
-      this.lastReceivedSeq.set(connection, action.seq);
-      this.peers.get(connection)?.reach(action.kind);
-      this.receiveAction?.(action, pose, connection);
+    if (action) {
+      const first = action.seq > (this.lastReceivedSeq.get(connection) ?? -1);
+      if (first) {
+        this.redraw = true;
+        this.lastReceivedSeq.set(connection, action.seq);
+        this.peers.get(connection)?.reach(action.kind);
+      }
+      // Ordered actions have their own stable identity in the part journal.
+      // Do not discard an older packet (or a conflicting copy) here.
+      const ordered = this.ordersHistory() && this.ordered?.canOrder?.(action.id) !== false;
+      if (first || (action.order && ordered)) this.receiveAction?.(ordered ? action : legacyAction(action), pose, connection);
     }
+    if (historyRequest && this.ordersHistory() && !this.sendingHistory) this.greet = true;
+    if (historyPage && history && this.ordersHistory()) this.hearHistory(connection, historyPage, history, now);
     if (round) this.rounds?.heard(connection, round);
+  }
+
+  /** Drop queued greeting state when a game starts over. */
+  resetHistory(): void { this.history = []; this.historyAt = 0; this.sendingHistory = false; }
+
+  /** Once downgraded, this walk keeps ordinary controls even if pages arrive
+   * late or all its old peers leave. Every following pose tells new peers. */
+  ordersHistory(): boolean { return !!this.ordered && !this.legacyWalk; }
+
+  /** A game reset is already on its own ordinary transport: never announce
+   * capability or restore prior greeting snapshots across that reset. */
+  stopOrderedHistory(): void { this.fallback(false); }
+
+  private fallback(useGreetings = true): void {
+    if (!this.ordersHistory()) return;
+    this.legacyWalk = true;
+    this.historyWaitUntil = null;
+    this.histories.clear();
+    this.resetHistory();
+    this.ordered?.fallback?.();
+    if (useGreetings) for (const { states, from } of this.fallbackStates.values()) this.receiveStates?.(states.map(legacyState), from);
+    this.fallbackStates.clear();
+    this.greet = true;
+    this.sent = -Infinity;
+    if (this.last) {
+      const { orderedWalk: _ordered, ...plain } = this.last;
+      this.last = plain;
+    }
+  }
+
+  private updateHistoryWait(now: number): void {
+    if (!this.ordersHistory() || [...this.histories.values()].every((h) => h.ready)) this.historyWaitUntil = null;
+    else this.historyWaitUntil ??= now + WALK_HISTORY_WAIT_MS;
+  }
+
+  private expireHistory(now: number): void {
+    if (this.historyWaitUntil !== null && now >= this.historyWaitUntil) this.fallback();
+  }
+
+  historyReady(now = performance.now()): boolean {
+    this.expireHistory(now);
+    return this.historyWaitUntil === null;
+  }
+
+  private hearHistory(connection: string, page: WalkHistoryPage, history: readonly WalkInteraction[], now: number): void {
+    if (page.count > Math.ceil(MAX_WALK_ACTIONS / MAX_WALK_HISTORY) || history.length > MAX_WALK_HISTORY) return this.fallback();
+    const h = this.histories.get(connection);
+    if (!h || page.serial < h.serial) return;
+    if (page.serial > h.serial) {
+      h.serial = page.serial;
+      h.count = page.count;
+      h.pages.clear();
+      h.done = false;
+    }
+    if (h.done || page.count !== h.count || h.pages.has(page.index)) return;
+    h.seen = now;
+    h.requests = 0;
+    h.pages.set(page.index, history);
+    if (h.pages.size !== h.count) return;
+    const all: WalkInteraction[] = [];
+    for (let i = 0; i < h.count; i++) {
+      const one = h.pages.get(i);
+      if (!one) return;
+      all.push(...one);
+    }
+    h.done = true;
+    h.ready = true;
+    h.pages.clear();
+    this.updateHistoryWait(now);
+    this.ordered?.receive(all);
+    if (all.length) this.redraw = true;
+  }
+
+  /** Ask again only when incomplete coverage has made no progress. Neither a
+   * request nor an arriving page extends the fixed first-greeting deadline. */
+  private needsHistory(now: number): boolean {
+    if (!this.ordersHistory() || now - this.requestedHistory < 1000) return false;
+    const waiting = [...this.histories.values()].filter((h) => !h.done && h.requests < 3 && now - h.seen >= 1000);
+    if (waiting.length === 0) return false;
+    for (const h of waiting) h.requests++;
+    this.requestedHistory = now;
+    return true;
   }
 
   /** Say something of the round at once, with where this walker was last. */
@@ -424,17 +631,19 @@ export class WalkTogether {
     return heardFrom(listenerOf(you), headOf(them), range);
   }
 
-  step(controller: GameWalkController, camera: THREE.Camera, dt: number, now = performance.now()) {
+  /** Maintain presence every tick. True when the shared walk needs a new frame. */
+  step(controller: GameWalkController, camera: THREE.Camera, dt: number, now = performance.now(), otherView = false) {
+    this.expireHistory(now);
     // At most 12 updates/s while moving. A stationary person still greets new arrivals.
     if (now - this.sampled >= 1000 / 12) {
       this.sampled = now;
       const at = controller.pose();
       const worn = this.readWorn?.();
-      const p: WalkPose | null = at && worn !== undefined ? { ...at, avatar: worn } : at;
+      const p: WalkPose | null = at && { ...at, ...(worn !== undefined ? { avatar: worn } : {}), ...(this.ordersHistory() ? { orderedWalk: true as const } : {}) };
       const l = this.last;
       // A new action wakes a stationary walker for one sample only. No heartbeat or replay.
       const pending = p ? this.readAction?.() : undefined;
-      const action = pending && pending.seq > this.lastSentSeq ? pending : undefined;
+      const action = pending && pending.seq > this.lastSentSeq ? this.ordersHistory() && this.ordered?.canOrder?.(pending.id) !== false ? pending : legacyAction(pending) : undefined;
       const drive = p ? this.driving?.said() : undefined;
       const driveNow = drive && JSON.stringify(drive);
       const drove = drive !== undefined && driveNow !== this.lastDrive;
@@ -453,7 +662,17 @@ export class WalkTogether {
         const loads = greeting.find(same(s))?.drive?.loads;
         return s.drive && loads ? { ...s, drive: { ...s.drive, loads } } : s;
       });
-      const told = [...driven, ...greeting.filter((s) => !states.some(same(s)))].slice(0, MAX_WALK_STATES);
+      const standing = [...driven, ...greeting.filter((s) => !states.some(same(s)))].slice(0, MAX_WALK_STATES);
+      const told = this.ordersHistory() ? standing : standing.map(legacyState);
+      if (p && this.greet && this.ordersHistory() && this.ordered && !this.sendingHistory) {
+        this.history = this.ordered.read();
+        this.historyAt = 0;
+        this.historySerial++;
+        this.sendingHistory = true;
+      }
+      const history = p && this.sendingHistory ? this.history.slice(this.historyAt, this.historyAt + MAX_WALK_HISTORY) : undefined;
+      const historyPage = history ? { serial: this.historySerial, index: Math.floor(this.historyAt / MAX_WALK_HISTORY), count: Math.max(1, Math.ceil(this.history.length / MAX_WALK_HISTORY)) } : undefined;
+      const historyRequest = p && this.needsHistory(now);
       if (p) {
         this.greet = false;
         this.lastDrive = driveNow;
@@ -463,22 +682,42 @@ export class WalkTogether {
         }
       }
       const { point } = this;
-      if (p && (action || drove || climbs || point || greeting.length > 0 || !l || p.avatar !== l.avatar || p.stance !== l.stance || now - this.sent >= 1000 || Math.hypot(p.x-l.x, p.y-l.y, p.z-l.z, p.eyeHeight-l.eyeHeight) > .002 ||
-          Math.abs(p.yaw-l.yaw) + Math.abs(p.pitch-l.pitch) > .002)) {
+      if (p && (action || drove || climbs || historyPage || historyRequest || point || greeting.length > 0 || !l || now - this.sent >= 1000 || changedPose(p, l, .002))) {
         this.sent = now;
         this.last = p;
         if (action) this.lastSentSeq = action.seq;
         this.point = undefined;
-        this.publish(action || told.length > 0 || point || climbs ? { ...p, ...(climbs ? { climb } : {}), ...(action ? { action } : {}), ...(told.length > 0 ? { states: told } : {}), ...(point ? { point } : {}) } : p);
+        this.historyAt += history?.length ?? 0;
+        this.publish(action || told.length > 0 || point || climbs || historyPage || historyRequest ? { ...p, ...(climbs ? { climb } : {}), ...(action ? { action } : {}), ...(told.length > 0 ? { states: told } : {}), ...(point ? { point } : {}), ...(historyPage ? { history, historyPage } : {}), ...(historyRequest ? { historyRequest: true } : {}) } : p);
+        if (this.sendingHistory && this.historyAt >= this.history.length) this.resetHistory();
         for (const round of this.unsaid.splice(0)) this.say(round);
       }
     }
-    const hadPeers = this.peers.size > 0;
+    // Local collision steps are capped. Remote interpolation can catch up after a
+    // slow frame, with at most one settling interval to make up, no replay loop.
+    const elapsed = (now - (this.stepped ?? now)) / 1000;
+    this.stepped = now;
+    const peerDelta = Math.max(dt, Math.min(SETTLE_SECONDS, elapsed));
     for (const [id, peer] of this.peers) {
-      if (now - peer.seen > WALKER_GONE_MS) this.receive(id, null);
-      else peer.step(dt, camera, this.driving?.seatOf(id));
+      if (now - peer.seen > WALKER_GONE_MS) this.receive(id, null, now);
+      else if (peer.step(peerDelta, camera, this.driving?.seatOf(id), otherView)) this.redraw = true;
     }
-    return hadPeers;
+    const redraw = this.redraw;
+    this.redraw = false;
+    return redraw;
+  }
+
+  /**
+   * After `step`: light the others by the sun the model has, through `lit`, and
+   * have those near the eye cast a shadow. Null where no sun follows people.
+   * True when a shadow is out of date. Grows with the people in the walk.
+   */
+  castNear(eye: THREE.Vector3, lit: ((material: THREE.Material) => void) | null): boolean {
+    let stale = this.lostShadow;
+    this.lostShadow = false;
+    for (const peer of this.peers.values()) stale = peer.cast(eye, lit) || stale;
+    this.group.light(lit);
+    return stale;
   }
 
   /** The others, where they are drawn. */
@@ -494,6 +733,10 @@ export class WalkTogether {
     this.peers.clear();
     this.lastReceivedSeq.clear();
     this.lastPointed.clear();
+    this.histories.clear();
+    this.fallbackStates.clear();
+    this.resetHistory();
+    this.historyWaitUntil = null;
     this.group.removeFromParent();
     this.publish(null);
   }

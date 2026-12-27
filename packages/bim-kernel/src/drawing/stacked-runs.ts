@@ -2,7 +2,7 @@ import { lengthText, unitSystemOf } from "../display-units";
 import { nominalSizeText, sizeLabel } from "../routing/rules";
 import { systemLineCode } from "../routing/system-graphics";
 import type { BimElement, ModelState, RunFitting, RunSegment, Vec2, Wall } from "../types";
-import { isSingleLineRun } from "./runs";
+import { fittingPlanStyle, isSingleLineRun } from "./runs";
 import type { DetailLevel } from "../part-model/schema";
 
 /** One single-line horizontal run segment participating in a vertically stacked plan group. */
@@ -72,6 +72,7 @@ export interface StackedRunLayoutInput {
 }
 
 interface SingleRunInfo {
+  readonly gridIndex: number;
   readonly el: RunSegment;
   /** Endpoint with smaller projection along canonical `u`. */
   readonly a: Vec2;
@@ -258,7 +259,7 @@ export function computePlanRunLayout(input: StackedRunLayoutInput): StackedRunLa
     const minY = Math.min(a.y, b.y) - stackTolMm;
     const maxY = Math.max(a.y, b.y) + stackTolMm;
     const idx = singleRuns.length;
-    singleRuns.push({ el, a, b, u, n, len, z, zRel, minX, maxX, minY, maxY });
+    singleRuns.push({ gridIndex: idx, el, a, b, u, n, len, z, zRel, minX, maxX, minY, maxY });
     addToGrid(runGrid, minX, minY, maxX, maxY, cellSize, idx);
   }
 
@@ -417,8 +418,12 @@ export function computePlanRunLayout(input: StackedRunLayoutInput): StackedRunLa
       calloutAnchor = { x: midPt.x + r0.n.x * anchorDelta, y: midPt.y + r0.n.y * anchorDelta };
       calloutNormal = { x: r0.n.x * sideSign, y: r0.n.y * sideSign };
     } else {
-      // Keep the highest run in place. Search far enough for all other runs
-      // to fit on one side, plus a full paper step beyond the outermost slot.
+      // The highest run stays put. Its axis can differ from the run that
+      // started the group, so measure both slots and clearance from it.
+      const primary = group[0]!;
+      const fromPrimary = (run: SingleRunInfo) =>
+        (run.a.x - primary.a.x) * r0.n.x + (run.a.y - primary.a.y) * r0.n.y;
+      // Allow all other runs on one side, plus a step beyond the outermost slot.
       const bandExpand = offsetStepMm * group.length + stackTolMm;
       const nearby = queryGrid(
         runGrid,
@@ -437,10 +442,14 @@ export function computePlanRunLayout(input: StackedRunLayoutInput): StackedRunLa
         const s = singleRuns[idx]!;
         if (groupSet.has(s.el.id)) continue;
         if (Math.abs(r0.u.x * s.u.x + r0.u.y * s.u.y) < PARALLEL_DOT_MIN) continue;
-        const ta = (s.a.x - r0.a.x) * r0.u.x + (s.a.y - r0.a.y) * r0.u.y;
-        const tb = (s.b.x - r0.a.x) * r0.u.x + (s.b.y - r0.a.y) * r0.u.y;
+        // Earlier groups have already moved on paper. Compare against the visible stroke.
+        const shift = offsets.get(s.el.id);
+        const dx = (shift?.x ?? 0) - r0.a.x;
+        const dy = (shift?.y ?? 0) - r0.a.y;
+        const ta = (s.a.x + dx) * r0.u.x + (s.a.y + dy) * r0.u.y;
+        const tb = (s.b.x + dx) * r0.u.x + (s.b.y + dy) * r0.u.y;
         if (Math.min(r0.len, Math.max(ta, tb)) - Math.max(0, Math.min(ta, tb)) < MIN_OVERLAP_MM) continue;
-        const pd = (s.a.x - r0.a.x) * r0.n.x + (s.a.y - r0.a.y) * r0.n.y;
+        const pd = fromPrimary(s) + (shift?.x ?? 0) * r0.n.x + (shift?.y ?? 0) * r0.n.y;
         if (pd > 1 && pd <= bandExpand) {
           plusNeighbors++;
           plusLimit = Math.min(plusLimit, pd);
@@ -449,9 +458,7 @@ export function computePlanRunLayout(input: StackedRunLayoutInput): StackedRunLa
           minusLimit = Math.min(minusLimit, -pd);
         }
       }
-      const primary = group[0]!;
-      const second = group[1]!;
-      const secondPerp = (second.a.x - primary.a.x) * r0.n.x + (second.a.y - primary.a.y) * r0.n.y;
+      const secondPerp = fromPrimary(group[1]!);
       const firstSign =
         plusNeighbors !== minusNeighbors
           ? plusNeighbors < minusNeighbors
@@ -470,9 +477,8 @@ export function computePlanRunLayout(input: StackedRunLayoutInput): StackedRunLa
         if (idx > 0) {
           // Alternate while both sides have room. Leave one paper step to the
           // nearest parallel stroke when only one side can take the next run.
-          const fromAxis = (item.a.x - r0.a.x) * r0.n.x + (item.a.y - r0.a.y) * r0.n.y;
-          const fitsPlus = fromAxis + (plusSlots + 2) * offsetStepMm <= plusLimit + 0.5;
-          const fitsMinus = -fromAxis + (minusSlots + 2) * offsetStepMm <= minusLimit + 0.5;
+          const fitsPlus = (plusSlots + 2) * offsetStepMm <= plusLimit + 0.5;
+          const fitsMinus = (minusSlots + 2) * offsetStepMm <= minusLimit + 0.5;
           const preferPlus = plusSlots === minusSlots ? firstSign > 0 : plusSlots < minusSlots;
           if (fitsPlus === fitsMinus ? preferPlus : fitsPlus) {
             plusSlots++;
@@ -483,12 +489,21 @@ export function computePlanRunLayout(input: StackedRunLayoutInput): StackedRunLa
           }
         }
         if (Math.abs(slot) > Math.abs(outerSigned)) outerSigned = slot;
-        const off: Vec2 = slot === 0 ? { x: 0, y: 0 } : { x: r0.n.x * slot * offsetStepMm, y: r0.n.y * slot * offsetStepMm };
+        const delta = slot * offsetStepMm - fromPrimary(item);
+        const off: Vec2 = { x: r0.n.x * delta, y: r0.n.y * delta };
         if (slot !== 0) offsets.set(item.el.id, off);
         members.push({ el: item.el, z: item.z, zRel: item.zRel, offset: off });
       }
-      calloutAnchor = { x: midPt.x + r0.n.x * outerSigned * offsetStepMm, y: midPt.y + r0.n.y * outerSigned * offsetStepMm };
+      const anchorDelta = outerSigned * offsetStepMm - fromPrimary(r0);
+      calloutAnchor = { x: midPt.x + r0.n.x * anchorDelta, y: midPt.y + r0.n.y * anchorDelta };
       calloutNormal = { x: r0.n.x * firstSign, y: r0.n.y * firstSign };
+    }
+
+    // A shifted line can enter a later group's search area from outside it.
+    // Preserve authored locations for grouping. queryGrid returns each index once.
+    for (const item of group) {
+      const shift = offsets.get(item.el.id);
+      if (shift) addToGrid(runGrid, item.minX + shift.x, item.minY + shift.y, item.maxX + shift.x, item.maxY + shift.y, cellSize, item.gridIndex);
     }
 
     groups.push({
@@ -541,7 +556,11 @@ export function computePlanRunLayout(input: StackedRunLayoutInput): StackedRunLa
   for (const el of candidates) {
     if (el.kind !== "run_fitting") continue;
     const o = combineFittingOffset(el);
-    if (o) fittingOffsets.set(el.id, o);
+    if (!o) continue;
+    const look = lookOf(el);
+    if (fittingPlanStyle(input.model, el, look.detailLevel ?? detail, look.singleLineBelowMm ?? null) === "single") {
+      fittingOffsets.set(el.id, o);
+    }
   }
 
   // Propagate display offsets onto vertical riser/drop segments connected to offset runs/fittings.

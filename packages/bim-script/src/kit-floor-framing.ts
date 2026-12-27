@@ -2,7 +2,7 @@
 import type { BimElement, UnitSystem } from "@permitzip/bim-kernel";
 import {
   designFloorMember, FLOOR_FRAMING_CATEGORY, FLOOR_FRAMING_CLASS, FLOOR_GEOMETRY_KEYS, floorCutList, floorFramingOf, floorMemberGeometryOf, floorMemberPasses, floorSchedule, floorSetsByFloor,
-  floorSettingValues, isFloorFraming, isRefused, lumberOf, ndsBasisOf, ndsCodeOfRecord, planFloorFramingSave, planFloorFramingUnsave, readFloorSettings, sawnStock, savedFloorPartIds,
+  floorSettingValues, isFloorFraming, isRefused, memberStock, ndsBasisOf, ndsCodeOfRecord, planFloorFramingSave, planFloorFramingUnsave, readFloorSettings, sawnStock, savedFloorPartIds,
   type FloorGirderSetting, type FloorMemberEnd, type FloorRole,
 } from "@permitzip/bim-pack-structural";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
@@ -19,7 +19,7 @@ import { assertKnownOptions, knownOptionKeys } from "./option-keys";
  * posts, header and trimmer plies, blocking rows, and overrides. Joists, rims, bands, headers,
  * trimmers, tail joists, girders and posts are worked out from the floor on every read, and the
  * floor's holes are its openings. Nothing is sized here. designFloorMember checks one member with
- * struct.wood_floor_member under the project's NDS Code of Record (2018 only), from loads and design
+ * struct.wood_floor_member under the project's NDS Code of Record (2018 or 2024), from loads and design
  * values the engineer states.
  */
 
@@ -182,8 +182,8 @@ export const floorFraming = {
     const slab = elements[spec.floor];
     if (slab?.kind !== "slab") return fail(call, `there is no floor (slab) ${spec.floor}. Read slabs in the script's reads.`);
     if ((spec.joistSize === undefined) === (spec.joistProduct === undefined)) fail(call, "give joistSize (sawn, 2x10) or joistProduct (an engineered joist), one of them.");
-    if (spec.joistSize !== undefined && !lumberOf(spec.joistSize)) fail(call, `joist size "${spec.joistSize}" is not a sawn size this framing reads (2x6 to 2x12).`);
-    if (spec.rimSize !== undefined && !lumberOf(spec.rimSize)) fail(call, `rim size "${spec.rimSize}" is not a sawn size this framing reads.`);
+    if (spec.joistSize !== undefined && !memberStock(spec.joistSize)) fail(call, `joist size "${spec.joistSize}" is not a sawn size (2x6 to 2x12) or steel C-section (1000S162-54) this framing reads.`);
+    if (spec.rimSize !== undefined && !memberStock(spec.rimSize, ["stud", "track"])) fail(call, `rim size "${spec.rimSize}" is not a sawn size or steel section this framing reads.`);
     if (typeof spec.direction !== "number" || !Number.isFinite(spec.direction)) fail(call, "direction is the joists' direction in degrees (0 runs them along x).");
     if (!Array.isArray(spec.supports) || spec.supports.some((s) => typeof s !== "string")) fail(call, "supports is a list of wall or beam ids.");
     for (const s of spec.supports) if (!elements[s]) fail(call, `support ${s} is not in the model. Read walls and beams in the script's reads.`);
@@ -278,7 +278,7 @@ export const floorFraming = {
    * member is designed whole from any of its plies, so its loads are the whole member's. Where the framing gives an end no
    * bearing length (hung in a hanger, or a girder on a wall or beam), state bearing_length_in: the shorter of it and the
    * framing's own seat governs. A member with an end on nothing is refused. The NDS edition is the project's confirmed
-   * Code of Record (2018 only). Changes nothing in the model.
+   * Code of Record (2018 or 2024). Changes nothing in the model.
    */
   designFloorMember(ctx: ScriptContext, spec: FloorMemberDesignSpec): FloorMemberDesignInfo {
     const call = "structural.designFloorMember";

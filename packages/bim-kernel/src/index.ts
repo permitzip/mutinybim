@@ -2,7 +2,7 @@ export * from "./types";
 export * from "./store";
 export * from "./geometry";
 export * from "./display-units";
-export { lengthLabelText, type LengthLabel } from "./length-label";
+export { lengthLabelSchema, lengthLabelText, type LengthLabel } from "./length-label";
 export * from "./model";
 export { modelEnvelopeSchema, readModelSnapshot } from "./model-snapshot";
 export type { StoryRead } from "./story-reads";
@@ -36,6 +36,7 @@ export * from "./routing/flex";
 export * from "./routing/levels-across";
 export * from "./routing/end-measurement";
 export * from "./library/builtin";
+export * from "./library/part-hosting";
 export * from "./library/product";
 export * from "./library/refresh";
 export * from "./library/revit-convert";
@@ -44,6 +45,7 @@ export * from "./partition";
 export * from "./disciplines";
 export * from "./responsibility";
 export * from "./authorship";
+export { assetDatumCommands, planAssetMembers, planAssetRegeneration } from "./coordination/asset-placement";
 export { compareAssetBases, generateAssetBasis, type AssetDesignBasis, type GeneratedAssetBasis } from "./coordination/asset-basis";
 export * from "./coordination/project-intake";
 export * from "./coordination/blocking-inputs";
@@ -60,6 +62,7 @@ export * from "./reference-display";
 export * from "./drawing/sheet";
 export * from "./drawing/svg";
 export * from "./documents";
+export * from "./section-cut";
 export * from "./documents/component-catalog";
 export * from "./documents/spec-census";
 export * from "./commands/views";
@@ -76,10 +79,12 @@ export * from "./drawing/views";
 export * from "./drawing/linked-3d";
 export * from "./drawing/plan-visibility";
 export { hasPartPlanSymbol } from "./drawing/part-outline";
+export { reachesPlanBox, type PlanBox } from "./drawing/plan-bounds";
 export { liftTextOverColour, overlayLabelWriter } from "./drawing/text-over-colour";
 export * from "./drawing/sheet-proof";
+export * from "./drawing/printed-items";
 export * from "./drawing/print-hash";
-export { STANDARD_SHEET_CAP_RATIO, usesCourier } from "./drawing/printed-text";
+export { STANDARD_SHEET_CAP_RATIO, sheetTextFamily, usesCourier } from "./drawing/printed-text";
 export * from "./drawing/title-block-definition";
 export * from "./drawing/inline-picture";
 export * from "./drawing/title-block";
@@ -88,8 +93,9 @@ export * from "./project-parameters";
 export * from "./project-publication";
 export * from "./construction/calendar-review";
 export * from "./annotation/keynotes";
+export * from "./annotation/keynote-consistency";
 export * from "./drawing/insulation";
-export { FaceIndex, planeOf, signedArea, splitHidden, type Face, type ProjPoint } from "./drawing/projection";
+export { FaceIndex, planeOf, sectionProjector, signedArea, splitHidden, type Face, type ProjPoint } from "./drawing/projection";
 export * from "./crop";
 export * from "./view3d";
 export * from "./walk/place";
@@ -146,7 +152,7 @@ export * from "./routing/route-angles";
 export * from "./routing/pipe/turn-angles";
 export * from "./routing/fitting-follow";
 export * from "./routing/pipe/specs";
-export { inchesOfDn, nominalDn, nominalDnText } from "./routing/pipe/nominal-size";
+export { inchesOfDn, nominalDn, nominalDnText, nominalPipeInches } from "./routing/pipe/nominal-size";
 export { BUILTIN_PIPE_MATERIAL_CODES, pipeMaterialOf, pipeMaterialShortCode } from "./routing/pipe/material-rows";
 export * from "./routing/pipe/design";
 export * from "./routing/pipe/sizing-core";
@@ -169,6 +175,7 @@ export * from "./annotation/auto-tag";
 export * from "./annotation/auto-dimension";
 export * from "./annotation/elbow-leader";
 export * from "./annotation/elbow-layout";
+export * from "./annotation/perpendicular-tag";
 export * from "./organization/typicals-totals";
 export * from "./organization/typical-copies";
 export * from "./annotation/tag-types";
@@ -187,7 +194,7 @@ export * from "./schema-version";
 export * from "./annotation/detail-snaps";
 export * from "./drawing/detail-check";
 export * from "./drawing/detail-staleness";
-export { NOTE_FONT_FACES, NOTE_FONT_FILES } from "./annotation/font-metrics.generated";
+export { NOTE_FONT_CODEPOINTS, NOTE_FONT_FACES, NOTE_FONT_FILES } from "./annotation/font-metrics.generated";
 export * from "./organization/model";
 export { phaseStandingOf, type PhaseStanding, type Standing } from "./organization/standing";
 export { explicitGroupMemberIds } from "./organization/members";
@@ -237,6 +244,7 @@ export * from "./part-model/play";
 export * from "./use/usable";
 export * from "./play/face";
 export { sentOf, type Decided } from "./play/named";
+export { neverSeen } from "./play/values";
 export { PLAY_MODEL_ID, makePlayCopy, playCopy, playStartView, updatePlayCopy, type PlayChange, type PlayCopy, type PlayLeftOut } from "./play/copy";
 export * from "./use/settings";
 export * from "./use/ride-schema";
@@ -309,7 +317,7 @@ export type { Perimeter } from "./propose/perimeter";
 export * from "./catalog/entry-point";
 export * from "./layout/diagram-layout-point";
 export * from "./layout/view-graphics-point";
-export { PartLabelIndex, drawPartClearancesBatch, drawPartSymbol, drawRunFitting, drawRunSegment, partPlanOutline, type BatchedClearanceZone, type DrawPartSymbolOptions, type FillFn, type PartLabelBox, type PartLabelStore, type PlanOutline } from "./drawing/runs";
+export { PartLabelIndex, drawPartClearancesBatch, drawPartSymbol, drawRunFitting, drawRunSegment, partPlanOutline, type BatchedClearanceZone, type DrawPartSymbolOptions, type FillFn, type PartLabelBox, type PartLabelStore, type PlanOutline, type UnresolvedPartMark } from "./drawing/runs";
 export type * from "./connections/faces";
 export type * from "./registry/kind-row-faces";
 export { kindRowFaceProblems } from "./registry/kind-row-faces";
@@ -344,11 +352,13 @@ export * from "./datums/rows";
 export { REFERENCE_PLANE_KIND, isReferencePlane, referencePlaneLabel, type ReferencePlane as DatumReferencePlane } from "./datums/reference-plane";
 export * from "./datums/grid-labels";
 export * from "./datums/layout-points";
+export * from "./datums/grid-curve";
 export { createCommandSchemas, CREATE_COMMAND_TYPES, isCreateCommand, type CreateCommand } from "./elements/create";
 export { wallEndAttachmentContact, lineJoinsOf, lineMeetingsOf, type EndMeeting, type FaceMeeting, joinsChangeNothing, joinLinesNear, JOIN_TOLERANCE_MM, type LineJoins, type WallEndAttachmentContact } from "./joins/solve";
 export { WALL_JOIN_ROW, JOIN_PRIORITY_KEY } from "./joins/rows";
 export { lineJoinPlanGraphics } from "./joins/plan";
-export { openingBottomOffsetMm, hostVoidsOf, planHostHoles, voidAreaM2, hostSolidBlocks, planGapsOf, PLAN_CUT_HEIGHT_MM, type HostBlock } from "./hosting/voids";
+export { openingBottomOffsetMm, hostVoidsOf, planHostHoles, voidAreaM2, hostSolidBlocks, rectangularHostCutter, hostElevation, planGapsOf, PLAN_CUT_HEIGHT_MM, type HostBlock, type HostElevation } from "./hosting/voids";
+export { LAYER_JOINT_MAX_SCALE } from "./joins/layer-joints";
 export { framedBlocksOf, framedLayoutOf, type FramedBlocks, type FramedLayout, type FramedPiece, type FramedSettings, type FramedSpan } from "./hosting/framed-layout";
 export { OPENING_CUT_KEYS, OPENING_VOID_ROW, OPENING_SHAPE_KEY, OPENING_SILL_KEY, hostLineOf, openingCutOf, openingCutValuesProblem, openingHoleProblem, openingHoleSpan, openingSillMm, openingSillProblem, type OpeningCut, type OpeningCutSide } from "./hosting/rows";
 export { type KindCreateFace, type KindCreateInput, type KindCreateValueDef, KIND_CREATE_PLACEMENTS, kindCreateValueMax } from "./registry/kind-row-faces";
@@ -394,6 +404,11 @@ export * from "./annotation/markup-owners";
 export * from "./annotation/markup-commands";
 // Station-elevation profile views (`views:profile`), graphic scale bars, and survey/plan annotation primitives.
 export * from "./drawing/profile-view";
+export {
+  type CorridorMeshInput, type CorridorSectionSegment, type CorridorCrossSectionStrip,
+  type DevelopedElevationEnvelope, type ChainageFilterableElement, sliceCorridorCrossSections,
+  projectDevelopedElevation, buildAlignmentProfileBands, filterElementsByChainage,
+} from "./drawing/corridor-sections";
 export * from "./drawing/scale-bar";
 export * from "./annotation/survey-primitives";
 // Async analysis-run metadata, deterministic fingerprinting, and O(touched) staleness (#306).
@@ -402,17 +417,40 @@ export * from "./analysis/weather-asset";
 export * from "./requirements/scenario";
 // Generic 1D/2D piecewise-linear lookup tables (`TableLookup`).
 export * from "./math/table-lookup";
+export { geometryAt } from "./math/geometry-index";
 export * from "./math/complete-sum";
 export * from "./performance";
 export * from "./part-model/sections";
 export * from "./part-model/schematic";
 export * from "./diagrams/schematic-glyphs";
+// Generic 3D swept-disk geometry (filleted 3D polylines -> watertight tube meshes).
+export {
+  type SweptDiskArc, type SweptDiskPath, validSweptDiskRadii, type SweptDiskMesh,
+  type SweptDiskTessellationOptions, sweptDiskArcs, sweptDiskBends, sampleSweptDiskCenterline,
+  sweptDiskPathLengthMm, sweptDiskBoundsMm, tessellateSweptDisk,
+} from "./math/swept-disk";
+// Generic 3D infrastructure alignment geometry (clothoids, vertical curves, cant, linear placements).
+export {
+  type Vec3Mm, type HorizontalCurveKind, type HorizontalAlignmentSegment, type VerticalCurveKind,
+  type VerticalAlignmentSegment, type CantCurveKind, type CantAlignmentSegment, type StationEquation,
+  type Alignment3dSpec, type CantReferenceMode, type LinearPlacement, type EvaluatedHorizontal2d,
+  type EvaluatedVertical, type EvaluatedCant, type AlignmentFrame3d, evaluateHorizontalSegment,
+  alignment3dLengthMm, evaluateHorizontal2d, evaluateVertical, evaluateCant, stationAtDistanceMm,
+  evaluateAlignmentFrame, alignmentSampleDistances, sampleAlignment3d,
+} from "./math/alignment-3d";
+// Multi-loop variable-section loft & alignment sweep solids (hollow box girders, decks, parapets).
+export {
+  type SectionFrame3d, type SectionedStation, type SectionedSolidMesh, type AlignmentProfileStation,
+  correspondingSectionProfiles, interpolateSectionProfile, triangulateProfileLoops, closedTriangleMeshVolumeM3,
+  computeTriangleMeshVolumeM3, signedTriangleMeshVolumeM3, tessellateSectionedSolid, sweepSectionAlongAlignment,
+} from "./math/sectioned-solid";
 export * from "./drawing/reviewed-title-block";
 export * from "./drawing/audience-issue";
 export * from "./drawing/external-plot";
 // Unified Record Bedrock: typed cross-record links, party-scoped private notes, universal evidence, PE-issued deliverables & unified Storybook.
 export * from "./graph/record-bedrock";
 export * from "./graph/audience-projection";
+export * from "./drawing-setup";
 export * from "./model-change";
 export * from "./graph/model-diff";
 export * from "./drawing/sheet-impact";
@@ -447,6 +485,7 @@ export * from "./branches/history-graph";
 // Dated coordination over explicitly supplied, content-pinned native models.
 export * from "./coordination/federation";
 export * from "./coordination/federation-scene";
+export * from "./coordination/connector-fit";
 export * from "./coordination/native-subsystems";
 // Shared revision-carried 3D spatial occlusion, convex visibility culling & surface-material index.
 export * from "./spatial-occlusion";
@@ -463,8 +502,11 @@ export {
 } from "./placement/outline-union";
 export { areaConvexPieces, clipConvexHalfPlane, convexIntersectionArea, isConvexRing, signedPolygonArea, subtractPlanPrisms, type PlanPrism, type PlanPoint } from "./placement/area-pieces";
 export { joinPlanPieces, wholePlates } from "./placement/join-pieces";
+export { coverFace, type CoveredFace } from "./drawing/cap-triangles";
 export { areaRingsProblem, roundBore } from "./placement/area-holes";
+export { fillPoints, type FillPoint, type FillPointsResult, type FillPointsSpec } from "./placement/fill-points";
 export { planAreaCoverage, planUnionAreaMm2, type PlanAreaCoverage } from "./placement/plan-coverage";
+export { convexPlanUnionRings, sweptPlanRings } from "./placement/convex-plan-union";
 // Saved 3D view lighting, solar time, HDRI, exposure, and site-context atmosphere state.
 export * from "./view-atmosphere";
 export * from "./camera-path";
@@ -474,3 +516,5 @@ export * from "./drawing/spec-sheet";
 export * from "./policy/routing-zones";
 export * from "./discard-branch-changes";
 export * from "./words";
+// Linked point clouds: a bounded LAS sample, a plan cut, wall candidates and a deviation check (#2272).
+export * from "./survey";

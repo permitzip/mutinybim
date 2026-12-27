@@ -46,6 +46,27 @@ Its tab stays beside **Model** when you switch back to the main tools.
 
 ![Level 1 floor plan with the compact ribbon in dark mode](images/workspace-dark.png)
 
+### Full or Focused
+
+Open **Appearance** (the palette at the right of the ribbon) and choose a
+**Layout**. **Full**, the default, shows every tab and panel. **Focused**
+shows only what this model uses:
+
+- **Model**, **Annotate**, **Modify**, **Views** and **Sheets** always.
+- A trade's tab once the model has an element of that trade. Draw a wall and
+  **Architecture** appears. A blank model shows only the five main tabs.
+- Everything else sits under **More tabs** at the end of the **Disciplines**
+  (or **Trades**) menu. Pick one and it stays on the ribbon until you close
+  the editor.
+- In the Project hub, sections with nothing in them fold under **More**.
+- **Show** and **Linked models** start folded. Open one and it stays open.
+
+**Find a tool** (`/`) still searches every tool on every tab. `F9` still
+hides the panels and tools in either layout. Your choice is saved with the
+rest of your layout. Showcase sheet **G-946** shows which disciplines the model
+uses and how to reveal a hidden tab. A script can read the current counts with
+`checks.disciplinesInUse(ctx)`.
+
 Every trade tab has the same sections in the same order, after Select:
 **Create**, **Connect**, **Analyze**, **Design** and **Documents**. A tab
 leaves out a section it has nothing for. Learn one trade tab and you can find
@@ -108,6 +129,22 @@ box** to see the full members again. The crop only changes the view.
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/crop-box-timber-dark.png">
   <img alt="Three solid timber members cut by a 3D crop box" src="images/crop-box-timber-light.png" width="420">
+</picture>
+
+## Opening doors in Walk
+
+In first-person **Walk**, face a door within 2.4 m and press **E** when
+you see **Open door**. Walk through, turn around and press **E** again
+while looking at the doorway. Press **Esc** to leave Walk. People in the
+same walk can see the door move. The saved model stays unchanged.
+
+Try the double doors in **3D Walkthrough — D101** in the Showcase model.
+Swing, sliding, pocket, folding and overhead doors can move. Revolving
+doors, doors without a defined motion and linked IFC doors stay still.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/walk-doors-dark.png">
+  <img alt="A pair of open doors in Walk with the E shortcut at the bottom of the view" src="images/walk-doors-light.png" width="720">
 </picture>
 
 ## Levels
@@ -332,6 +369,7 @@ These are the keys the tooltips name.
 | `S` | Split a run |
 | `F` | Fit everything in view |
 | `5` | Orthographic on or off (3D) |
+| `E` | Open or close a nearby door in first-person Walk |
 | `]` / `[` | Rise / drop 1 ft while routing |
 | `O` | Offset around, while routing |
 | Enter | Finish the route here |

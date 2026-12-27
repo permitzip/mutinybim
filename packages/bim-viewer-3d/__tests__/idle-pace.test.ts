@@ -7,7 +7,9 @@
  */
 import * as THREE from "three";
 import { IdlePace } from "../src/idle-pace";
+import { ShadersAhead } from "../src/shaders-ahead";
 import { ModelViewer3D } from "../src/viewer";
+import { WalkTogether } from "../src/walk-together";
 
 const FRAME = 1000 / 60;
 const noop = () => undefined;
@@ -19,7 +21,7 @@ function idleViewer(over: object = {}) {
   const pace = new IdlePace(window, () => now);
   const view = Object.create(ModelViewer3D.prototype) as ModelViewer3D;
   Object.assign(view, {
-    mode: "3d", visualStyle: "shaded", activeBackend: null, realisticStyle: null, pace, renderDirty: true, referenceMaterialFrames: 0,
+    mode: "3d", visualStyle: "shaded", activeBackend: null, realisticStyle: null, pace, renderDirty: true, referenceMaterialFrames: 0, bareBatches: [],
     controls: { update: noop, getTarget: noop }, stepWalk: noop, camera: () => camera, size: () => ({ width: 800, height: 600 }),
     origin: { visible: false }, originAxes: {}, cropOutline: { object: { visible: false } }, planarReflectionController: { activePlaneCount: () => 0 },
     lastRenderedCamPos: camera.position.clone(), lastRenderedCamQuat: camera.quaternion.clone(), lastRenderedZoom: camera.zoom,
@@ -108,7 +110,7 @@ test("a walk rests while nothing in it moves, and draws the frame anything does"
     gameWalk: { step: () => moves.walker },
     walkPlay: { step },
     walkEffects: { reading: false },
-    walkUse: { step: () => moves.hands, show: noop },
+    walkUse: { step: () => moves.hands, warm: noop, show: noop },
     avatars: { step: () => moves.avatar, group: {} },
     marks: { step: () => moves.mark, group: {} },
   });
@@ -146,4 +148,43 @@ test("a view that is gone listens to nothing", () => {
   while (run(FRAME).drawn === 0);
   document.body.dispatchEvent(new Event("pointermove", { bubbles: true }));
   expect(run(FRAME).drawn).toBe(0);
+});
+
+test("a picture waits for its shaders with the last one still up, and walking goes on meanwhile", () => {
+  const program = { ready: false, isReady: () => program.ready, getUniforms: noop }, shadersAhead = new ShadersAhead(), compile = jest.fn(), stepWalk = jest.fn();
+  const render = jest.fn(), scene = new THREE.Scene();
+  const { view, run, pace } = idleViewer({
+    shadersAhead, stepWalk, scene,
+    renderer: { render, compile, getRenderTarget: () => null, setRenderTarget: noop, info: { reset: noop, programs: [program] } },
+  });
+  (view as unknown as { shadersAhead: ShadersAhead }).shadersAhead.expect();
+  run(500);
+  expect(render).not.toHaveBeenCalled();
+  expect(compile).toHaveBeenCalledTimes(1);
+  expect(stepWalk).toHaveBeenCalledTimes(30);
+  program.ready = true;
+  run(100);
+  expect(render).toHaveBeenCalled();
+  // Realistic, and what draws it hasn't loaded: a picture drawn without it would be built twice.
+  render.mockClear();
+  Object.assign(view, { visualStyle: "realistic" });
+  shadersAhead.expect();
+  run(500);
+  expect(render).not.toHaveBeenCalled();
+  pace.dispose();
+});
+
+test("someone who arrives before the first picture has the crowd's shaders built ahead with everyone else's", () => {
+  const scene = new THREE.Scene(), together = new WalkTogether(scene, noop, noop), built: THREE.Object3D[] = [], shadersAhead = new ShadersAhead();
+  together.receive("peer", { id: "peer", name: "Peer", pose: { x: 0, y: 0, z: -4, yaw: 0, pitch: 0, eyeHeight: 1.65 } }, 0);
+  const compile = (what: THREE.Object3D) => { what.traverse((object) => { built.push(object); }); };
+  const { run, pace } = idleViewer({
+    shadersAhead, scene, together,
+    renderer: { render: noop, compile, getRenderTarget: () => null, setRenderTarget: noop, info: { reset: noop, programs: [] } },
+  });
+  shadersAhead.expect();
+  run(FRAME);
+  expect(built.filter((object) => object instanceof THREE.InstancedMesh)).not.toHaveLength(0);
+  together.dispose();
+  pace.dispose();
 });

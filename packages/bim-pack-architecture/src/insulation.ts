@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
   activeClassRegistry, areaPlacementMatchesOutline, planRings, classSolidsFace, elementsOfKind, flatSlabTopOffsetMm, hostedIds, HOST_VOID_POINT,
-  isLiveElement, kindRowOf, normalizeLevelName, resolveLevelRef, tiltedZ,
+  isLiveElement, isReadonlyArray, kindRowOf, normalizeLevelName, resolveLevelRef, tiltedZ,
   type Beam, type BimElement, type Level, type ModelState, type Slab,
 } from "@permitzip/bim-kernel";
 import { activePackSet } from "@permitzip/bim-kernel/packs";
@@ -66,7 +66,7 @@ function typeIssue(elements: Elements, el: BimElement): string | null {
   return `Include the referenced type ${el.typeId} for ${el.id}.`;
 }
 
-function readIssue(elements: Elements, el: BimElement | undefined, holdsAll: HoldsAll): string | null {
+export function solidReadIssue(elements: Elements, el: BimElement | undefined, holdsAll: HoldsAll): string | null {
   if (!isLiveElement(el)) return "Read both selected elements.";
   const issue = typeIssue(elements, el);
   if (issue) return issue;
@@ -202,7 +202,7 @@ export function checkInsulationPenetration(elements: Elements, spec: InsulationP
   const toleranceMm = spec.tolerance === undefined ? 1 : mm(spec.tolerance);
   if (!Number.isFinite(toleranceMm) || toleranceMm < 0) return { ...ids, status: "not_verified", reason: "Give a nonnegative length tolerance." };
   const a = elements[insulationId], b = elements[counterpartId];
-  const issue = readIssue(elements, a, holdsAll) ?? readIssue(elements, b, holdsAll);
+  const issue = solidReadIssue(elements, a, holdsAll) ?? solidReadIssue(elements, b, holdsAll);
   if (issue) return { ...ids, status: "not_verified", reason: issue };
   const first = a && plate(elements, a);
   const second = b && b.kind !== "beam" ? plate(elements, b) : null;
@@ -235,13 +235,13 @@ export function checkInsulationFit(elements: Elements, spec: InsulationFitSpec, 
   const { insulationId, liningId, interface: patch } = spec;
   const ids = { insulationId, liningId };
   const expectedGapMm = mm(spec.expectedGap), toleranceMm = mm(spec.tolerance);
-  const outline = Array.isArray(patch?.outline) && patch.outline.length <= MAX_CORNERS
+  const outline = isReadonlyArray(patch?.outline) && patch.outline.length <= MAX_CORNERS
     && convexBoundary(patch.outline.map(p => ({ x: mm(p?.x), y: mm(p?.y) })));
   if (!outline || (patch.face !== "top" && patch.face !== "underside")) {
     return { ...ids, status: "not_verified", reason: "Specify the insulation face and a convex plan outline with 3 to 64 corners in order." };
   }
   const a = elements[insulationId], b = elements[liningId];
-  const issue = readIssue(elements, a, holdsAll) ?? readIssue(elements, b, holdsAll);
+  const issue = solidReadIssue(elements, a, holdsAll) ?? solidReadIssue(elements, b, holdsAll);
   if (issue) return { ...ids, status: "not_verified", reason: issue };
   const first = a && plate(elements, a);
   const second = b && plate(elements, b);

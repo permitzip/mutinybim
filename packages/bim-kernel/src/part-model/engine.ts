@@ -3,6 +3,7 @@ import { canonicalJson } from "../canonical";
 import { modelShapeParams, paramValue, resolveDim, type PartTypeDefinition } from "../parts";
 import type { ParamValue } from "../types";
 import { effectiveImportedBody } from "./bodies";
+import { convexCells, type CutBlock } from "./convex-cells";
 import { meshFileBodyOf } from "./mesh-file";
 import { bodiesMeshKey, modelMeshKey, partMeshProvider as provider, registerPartMeshProvider, type PartMeshProvider } from "./mesh-provider";
 import { areaRingsProblem } from "../placement/area-holes";
@@ -695,6 +696,37 @@ export function partClashGeometry(
   return remember(clashPieces, key, result);
 }
 
+const cellPieces = new Map<string, readonly CutBlock[] | null>();
+
+/**
+ * The part's solid as exact convex cells, with every hole and notch open, or
+ * null when it can't be split that way (`convex-cells.ts`). Needs no solid
+ * engine, so every host measures the same shape. Medium detail is the body
+ * sheets draw: fine-only grooves and louvres only take material away.
+ */
+export function partClashCells(
+  def: PartTypeDefinition,
+  values: Readonly<Record<string, ParamValue>> = {},
+  detail: DetailLevel = "medium",
+): readonly CutBlock[] | null {
+  const model = def.model;
+  // An imported body has no profile to split. It may not be loaded here either, which must not stop the check.
+  if (!model || model.features.some((f) => f.kind === "imported") || meshFileBodyOf(def)) return null;
+  const key = partMeshKey(def, values, detail);
+  const hit = recent(cellPieces, key);
+  if (hit !== undefined) return hit;
+  let blocks: readonly CutBlock[] | null = null;
+  try {
+    blocks = convexCells(isPartModel3(model)
+      ? posedBodies(def, model, values, detail).filter((body) => body.program.steps.length > 0)
+      : [{ program: programOf(def, model, values, detail) }]);
+  } catch (err) {
+    // The reader falls back to the general solid, which reports a part that doesn't resolve.
+    if (!(err instanceof PartModelError)) throw err;
+  }
+  return remember(cellPieces, key, blocks);
+}
+
 /**
  * Each end rectangle contains the entire polygon, including samples taken
  * along its edges. Every triangle joining the ends therefore lies inside
@@ -741,16 +773,19 @@ function loftEnvelopes(steps: readonly SolidStep[]): HollowPrism[] | null {
 }
 
 /**
- * Before a mesh provider loads, a single translated loft can be drawn from
+ * Before a mesh provider loads, a translated loft or straight-edged extrusion can be drawn from
  * exactly the rings validated for collision. Other bodies need their Boolean
  * operations resolved. Keep the bounds fallback for incomplete sketches.
  */
-export function singleLoftPrism(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>): HollowPrism | null {
+export function singleDrawingPrism(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>): HollowPrism | null {
   const features = def.model?.features;
-  if (features?.length !== 1 || features[0]?.kind !== "loft") return null;
+  if (features?.length !== 1) return null;
+  const feature = features[0];
+  if (feature?.kind !== "loft" && !(feature?.kind === "extrude" && !feature.visibility &&
+      def.model?.sketches.every((s) => s.entities.every((edge) => edge.kind === "line")))) return null;
   try {
     const rings = partClashPrisms(def, values);
-    return rings?.length === 1 ? rings[0]! : null;
+    return rings?.length === 1 ? rings[0] ?? null : null;
   } catch (error) {
     if (error instanceof PartModelError) return null;
     throw error;
@@ -800,7 +835,9 @@ function translatedPrism(step: SolidStep, pose: Mat4Tuple): HollowPrism[] | null
   for (const axis of [0, 1] as const) {
     let min = Infinity, max = -Infinity;
     for (let i = 0; i < a.loop.length; i++) {
-      const delta = b.loop[i]![axis] - a.loop[i]![axis];
+      const from = a.loop[i], to = b.loop[i];
+      if (!from || !to) return null;
+      const delta = to[axis] - from[axis];
       min = Math.min(min, delta);
       max = Math.max(max, delta);
     }
@@ -829,13 +866,13 @@ function featurePrisms(first: SolidStep, cuts: readonly SolidStep[], pose: Mat4T
   const rings = loops.map((loop) => loop.map(([x, y]) => ({ x, y })));
   // Sketch order doesn't imply containment. The leftmost vertex must
   // belong to the outer ring of a valid single connected profile.
-  let outer = 0;
+  let [outline] = rings;
   let left = Infinity;
-  rings.forEach((ring, i) => {
-    for (const p of ring) if (p.x < left) { left = p.x; outer = i; }
-  });
-  const outline = rings[outer]!;
-  const holes = rings.filter((_, i) => i !== outer);
+  for (const ring of rings) {
+    for (const p of ring) if (p.x < left) { left = p.x; outline = ring; }
+  }
+  if (!outline) return null;
+  const holes = rings.filter((ring) => ring !== outline);
   const place = (u: number, v: number, h: number): Vec3Tuple => {
     const point = inFrame(frame, u, v, h);
     return first.transform ? apply(first.transform, point) : point;
@@ -855,8 +892,10 @@ function featurePrisms(first: SolidStep, cuts: readonly SolidStep[], pose: Mat4T
     for (const step of cuts) {
       const op = step.op;
       if (step.operation !== "cut" || op.kind !== "extrude" || op.loops.length !== 1) return null;
+      const [loop] = op.loops;
+      if (!loop) return null;
       const ring = [];
-      for (const [x, y] of op.loops[0]!) {
+      for (const [x, y] of loop) {
         const at = (z: number) => {
           const point = inFrame(op.frame, x, y, z);
           return step.transform ? apply(step.transform, point) : point;
