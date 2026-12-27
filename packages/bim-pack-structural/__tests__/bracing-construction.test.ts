@@ -11,7 +11,7 @@
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { DEFAULT_SETTINGS, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, executeCommand, GEOMETRY_SOLID_PROGRAM_2_FEATURE, KINDS_ADDON_OWNED_FEATURE, PARTS_PACK_VALUES_FEATURE, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { building, defineScript, runScript, sliceModel, structural, units, type ScriptContext, type WallBracingSpec } from "@permitzip/bim-script";
-import { crippleFactors, panelConstruction, seismicFactors, veneerRule, wallBracingOf, type ConstructionInput, type PanelConstruction, type WallBracingBasis, type WallBracingLine, type WallBracingStory } from "../src";
+import { crippleFactors, panelConnections, panelConstruction, type PanelConnection, seismicFactors, veneerRule, wallBracingOf, type ConstructionInput, type PanelConstruction, type WallBracingBasis, type WallBracingLine, type WallBracingStory } from "../src";
 
 installFirstPartyAddOns();
 const { ft, in: inch } = units;
@@ -32,6 +32,39 @@ const WSP: PanelConstruction = { id: "WSP", source, sheathing: { material: "wood
 const input = (over: Partial<ConstructionInput>): ConstructionInput => ({ method: "PFH", stated: PF, framed: null, sdc: "B", storyAbove: false, legFt: 8, lengthIn: 24, besideOpening: true, ...over });
 const bad = (over: Partial<ConstructionInput>) => panelConstruction(input(over)).filter((c) => c.status !== "met").map((c) => `${c.key}:${c.status}`);
 const but = (change: Partial<PanelConstruction>): PanelConstruction => ({ ...PF, ...change });
+
+describe("how a panel joins the floor and roof, and what is under it (R602.10.8, R602.10.9)", () => {
+  const JOINED: PanelConnection = {
+    source, bottom: { to: "floor", joists: "perpendicular", member: "rim_or_band", platesByTable: true },
+    top: { to: "roof", rafters: "perpendicular", heightIn: 9.25, blocking: "none", platesByTable: true }, support: { on: "foundation" },
+  };
+  const off = (change: Partial<PanelConnection>, sdc = "B", method: "WSP" | "ABW" = "WSP") => panelConnections({ method, stated: { ...JOINED, ...change }, sdc }).filter((c) => c.status !== "met").map((c) => `${c.key}:${c.status}`);
+  const roof = (heightIn: number, blocking: "none" | "between_rafters" | "vertical_panels" | "designed", more = {}) => ({ top: { to: "roof" as const, rafters: "perpendicular" as const, heightIn, blocking, platesByTable: true, ...more } });
+  const under = (more: object) => ({ bottom: { to: "floor", joists: "parallel", member: "blocking", platesByTable: true, ...more } as PanelConnection["bottom"] });
+  it("nothing stated: nothing said here, and the panel lists it as not verified", () => { expect(panelConnections({ method: "WSP", stated: undefined, sdc: "B" })).toEqual([]); });
+  it("the least of each passes; what is left out is missing", () => {
+    expect(off({})).toEqual([]);
+    expect(panelConnections({ method: "WSP", stated: { source }, sdc: "D1" }).map((c) => `${c.key}:${c.status}`)).toEqual(["bottom:missing", "top:missing", "plate-lap:missing", "support:missing"]);
+  });
+  it.each([
+    ["9-3/8 in to the rafters, no blocking", roof(9.375, "none"), "B", ["top-roof:not_met"]],
+    ["9-1/4 in in SDC D0, no blocking", { ...roof(9.25, "none"), lapNails16d: 8 }, "D0", ["top-roof:not_met"]],
+    ["15-1/4 in, blocked", roof(15.25, "between_rafters"), "B", []],
+    ["15-1/2 in, blocked between rafters only", roof(15.5, "between_rafters"), "B", ["top-roof:not_met"]],
+    ["15-1/2 in with vertical blocking panels", roof(15.5, "vertical_panels"), "B", []],
+    ["a truss in line, in place of blocking", roof(20, "none", { rafters: "parallel", memberInLine: true }), "B", []],
+    ["seven nails at a lap in D2", { ...roof(9, "between_rafters"), lapNails16d: 7 }, "D2", ["plate-lap:not_met"]],
+    ["blocking at 16 in under a parallel panel", under({ blocking: { wholeLength: false, fullDepth: true, spacingIn: 16 } }), "B", []],
+    ["blocking at 24 in", under({ blocking: { wholeLength: false, fullDepth: true, spacingIn: 24 } }), "B", ["bottom-floor:not_met"]],
+    ["blocking of no stated spacing", under({ blocking: { wholeLength: false, fullDepth: true } }), "B", ["bottom-floor:missing"]],
+    ["a cantilever deeper than its joists", { support: { on: "cantilever" as const, cantileverIn: 12, joistDepthIn: 9.25, byTable: false } }, "B", ["support:not_met"]],
+    ["posts with no design named", { support: { on: "posts_or_piers" as const } }, "B", ["support:not_met"]],
+  ])("%s", (_name, change, sdc, expected) => { expect(off(change as Partial<PanelConnection>, sdc)).toEqual(expected); });
+  it("an ABW never stands on a masonry stem wall", () => {
+    const stem = { support: { on: "masonry_stem" as const, lengthIn: 40, heightIn: 24, thicknessIn: 8, reinforced: true } };
+    expect([off(stem), off(stem, "B", "ABW")]).toEqual([[], ["support-method:not_met"]]);
+  });
+});
 
 describe("a panel's construction, item by item", () => {
   it("the least of each figure passes for every portal and alternate method", () => {
