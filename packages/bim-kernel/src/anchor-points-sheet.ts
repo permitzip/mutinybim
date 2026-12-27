@@ -36,7 +36,11 @@ function flagText(p: AnchorPoint): string {
 /** One line per hole of a support, numbered A1, A2, … as the plan rings them, then any rod with nothing above it. */
 export function anchorPointLines(set: AnchorPointSet): string[] {
   const lines = set.points.map((p, i) =>
-    `A${i + 1}  ${p.id}: drill ${formatLengthImperial(p.at.z)} el. into ${p.beamId ? `beam ${p.beamId}` : p.hostSlabId}; site E ${formatSharedFt(p.site.eastWest)} ft, N ${formatSharedFt(p.site.northSouth)} ft; ` +
+    `A${i + 1}  ${p.id}: ` +
+    (p.openingDistanceMm === 0 && p.beamId === null
+      ? `DO NOT DRILL at opening in ${p.hostSlabId}`
+      : `drill ${formatLengthImperial(p.at.z)} el. into ${p.beamId ? `beam ${p.beamId}` : p.hostSlabId}`) +
+    `; site E ${formatSharedFt(p.site.eastWest)} ft, N ${formatSharedFt(p.site.northSouth)} ft; ` +
     `${formatLengthImperial(p.dropMm)} rod drop; ${formatLengthImperial(p.edgeDistanceMm)} to slab edge; ` +
     `${p.beamDistanceMm === null ? "no beam under this slab" : `${formatLengthImperial(p.beamDistanceMm)} to beam face`}; ${flagText(p)}.`,
   );
@@ -55,8 +59,10 @@ export const ANCHOR_POINTS_FIELD_RESOLVER: FieldResolverDef = {
   computedBare: new Set([ANCHOR_POINTS_FIELD]),
   resolve(elements, elementId, path) {
     if (path !== ANCHOR_POINTS_FIELD) return null;
-    if (elements[elementId]?.kind !== "part") return { value: null, text: "" };
+    const part = elements[elementId];
+    if (part?.kind !== "part") return { value: null, text: "" };
     const lines = anchorPointLines(supportAnchorPoints(modelOf(elements), { supportIds: [elementId] }));
+    if (part.supportedRunId && lines.length) lines.unshift(`${part.mark || part.id} carries ${part.supportedRunId}.`);
     const text = lines.join("\n");
     return { value: text || null, text };
   },

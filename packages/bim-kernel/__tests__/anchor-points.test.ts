@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { asElementId, DEFAULT_SETTINGS, partTypeDefinitionSchema, supportAnchorPoints, type BimElement, type ModelState } from "../src";
+import { anchorPointLines, asElementId, DEFAULT_SETTINGS, partTypeDefinitionSchema, supportAnchorPoints, type BimElement, type ModelState } from "../src";
 
 const ver = { version: 1, authoredRev: {} };
 const part = (level: string) => ({ ...ver, partition: { level, zone: "Z1", discipline: "mechanical" as const } });
@@ -77,12 +77,38 @@ describe("support anchor points", () => {
     expect(by).toMatchObject({ id: "by#1", beamId: null, at: { z: 3400 }, beamDistanceMm: 100, flags: ["near_beam"] });
   });
 
+  it("only uses structure standing when this support is installed", () => {
+    const m = frame([hangerType, support("now", "clevis", { x: 3000, y: 5050 }),
+      support("old", "clevis", { x: 3000, y: 5050 }, { phaseCreated: "phase-existing" })]);
+    const { slab, bm } = m.elements;
+    if (slab?.kind !== "slab" || bm?.kind !== "beam") throw new Error("Expected structure");
+    const removed = { phaseCreated: "phase-existing", phaseDemolished: "phase-new" };
+    const current = supportAnchorPoints({ ...m, elements: { ...m.elements, bm: { ...bm, ...removed } } });
+    expect(current.points).toMatchObject([{ supportId: "now", beamId: null, beamDistanceMm: null, at: { z: 3400 } }]);
+    expect(current.unhosted).toMatchObject([{ supportId: "old" }]);
+    const past = supportAnchorPoints({ ...m, elements: { ...m.elements, slab: { ...slab, ...removed } } });
+    expect(past.points).toMatchObject([{ supportId: "old", beamId: null, at: { z: 3400 } }]);
+    expect(past.unhosted).toMatchObject([{ supportId: "now" }]);
+  });
+
+  it("keeps the first equal-height slab even when it spans more than the nearby grid", () => {
+    const m = frame([hangerType, support("a", "clevis", { x: 2000, y: 2000 })]);
+    const { slab } = m.elements;
+    if (slab?.kind !== "slab" || slab.placement?.kind !== "area") throw new Error("Expected slab");
+    const outline = slab.outline.map(({ x, y }) => ({ x: x * 20, y: y * 20 }));
+    const broad = { ...slab, outline, placement: { ...slab.placement, outline }, id: asElementId("broad") };
+    expect(supportAnchorPoints({ ...m, elements: { broad, ...m.elements } }).points[0]?.hostSlabId).toBe("broad");
+    expect(supportAnchorPoints({ ...m, elements: { ...m.elements, broad } }).points[0]?.hostSlabId).toBe("slab");
+  });
+
   it("flags a point in or near an opening, filters by level and names what it skips", () => {
     const m = frame([hangerType, support("hole", "clevis", { x: 7500, y: 7500 }), support("nb", "clevis", { x: 6900, y: 7500 })]);
     const all = supportAnchorPoints(m);
     expect(all.points.map((p) => [p.id, p.openingDistanceMm, p.flags])).toEqual([["hole#1", 0, ["opening"]], ["nb#1", 100, ["opening"]]]);
     const zero = supportAnchorPoints(m, { edgeZoneMm: 0 });
     expect(zero.points.map((p) => [p.id, p.openingDistanceMm, p.flags])).toEqual([["hole#1", 0, ["opening"]], ["nb#1", 100, []]]);
+    expect(anchorPointLines(zero)[0]).toContain("DO NOT DRILL at opening in slab");
+    expect(anchorPointLines(zero)[1]).toContain("drill ");
     expect(supportAnchorPoints(m, { levelIds: ["L2"] }).points).toEqual([]);
     expect(supportAnchorPoints(m, { supportIds: ["nb", "slab", "gone"], levelIds: ["L1"] })).toMatchObject({
       points: [{ id: "nb#1" }],

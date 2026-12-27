@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { distanceToOutline, pointInOutline } from "./geometry";
+import { OutlineGrid } from "./outline-grid";
+import { organizationOf, phaseCreatedOf, phaseStatusAt } from "./organization/model";
 import { beamDimensions } from "./elements/read";
 import { beamTopZ } from "./elements/member-section";
 import { resolveGeometry } from "./parts";
@@ -24,6 +26,7 @@ import type { Beam, ModelState, PartInstance, Slab, Vec2 } from "./types";
  * whose underside, counting any thickened edge over the point, is at or above
  * the support's insertion height; a beam (its square-ended footprint) under
  * that slab, between the support and the slab, takes the hole instead. A
+ * slab or beam must stand in the support's installation phase. A
  * point with nothing above is listed in `unhosted`, never in `points`.
  * Layout data, not anchor design: capacity, embedment and tendons are not checked.
  */
@@ -215,7 +218,10 @@ export function supportAnchorPoints(model: ModelState, options: AnchorPointOptio
     }
     supports.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   }
-  const slabs = elementsOfKind(model.elements, "slab").filter((s) => s.outline.length >= 3);
+  const org = organizationOf(model);
+  const slabs = new OutlineGrid<Slab>(5000, (outline, at) => pointInOutline(at, outline));
+  for (const slab of elementsOfKind(model.elements, "slab")) if (slab.outline.length >= 3) slabs.add(slab);
+  const openings = new Map<Slab, readonly (readonly Vec2[])[]>();
   const beams = beamLines(model);
   const site = siteOf(model);
   const points: AnchorPoint[] = [];
@@ -229,6 +235,11 @@ export function supportAnchorPoints(model: ModelState, options: AnchorPointOptio
       if (options.supportIds) skipped.push({ supportId: part.id, reason: `${part.mark || part.id} is on another level.` });
       continue;
     }
+    const installed = org.phaseIndex.get(phaseCreatedOf(org, part)) ?? 0;
+    const stands = (element: Beam | Slab) => {
+      const status = phaseStatusAt(org, element, installed);
+      return status === "new" || status === "existing" || status === "temporary";
+    };
     const base = partBaseMm(model, part);
     const runId = part.supportedRunId ?? null;
     const { offsets, source } = rodOffsets(model, part);
@@ -236,8 +247,8 @@ export function supportAnchorPoints(model: ModelState, options: AnchorPointOptio
       const id = `${part.id}#${i + 1}`;
       const p = toWorld(part, local);
       let host: { slab: Slab; top: number; under: number } | null = null;
-      for (const slab of slabs) {
-        if (!pointInOutline(p, slab.outline)) continue;
+      for (const slab of slabs.inOrderAt(p)) {
+        if (!stands(slab)) continue;
         const top = slabTopElevationMm(model, slab, p);
         // The local underside: a turned-down or thickened edge over the point is concrete to drill too.
         const under = top - slab.thickness - edgeThickeningDepthAt(slab, p);
@@ -253,6 +264,7 @@ export function supportAnchorPoints(model: ModelState, options: AnchorPointOptio
       let beamId: string | null = null;
       let beamDistanceMm: number | null = null;
       for (const line of beams) {
+        if (!stands(line.beam)) continue;
         const beamTop = beamTopAt(line, p);
         if (beamTop > host.top + 1 || beamTop < base) continue;
         const d = beamFootprintDistance(line, p);
@@ -271,10 +283,17 @@ export function supportAnchorPoints(model: ModelState, options: AnchorPointOptio
       } else if (beamDistanceMm !== null && beamDistanceMm < beamZoneMm) flags.push("near_beam");
       const edgeDistanceMm = distanceToOutline(p, host.slab.outline);
       if (edgeDistanceMm < edgeZoneMm) flags.push("slab_edge");
-      const holes = holesOf(host.slab);
-      const openingDistanceMm = holes.length
-        ? Math.min(...holes.map((h) => (pointInOutline(p, h) ? 0 : distanceToOutline(p, h))))
-        : null;
+      let holes = openings.get(host.slab);
+      if (!holes) {
+        holes = holesOf(host.slab);
+        openings.set(host.slab, holes);
+      }
+      let openingDistanceMm: number | null = null;
+      for (const hole of holes) {
+        const distance = pointInOutline(p, hole) ? 0 : distanceToOutline(p, hole);
+        openingDistanceMm = Math.min(openingDistanceMm ?? Infinity, distance);
+        if (openingDistanceMm === 0) break;
+      }
       // A zero warning zone still flags a point in the opening itself.
       if (openingDistanceMm !== null && (openingDistanceMm === 0 || openingDistanceMm < edgeZoneMm)) flags.push("opening");
       const at = { x: round(p.x), y: round(p.y), z: round(z) };

@@ -22,6 +22,11 @@ export interface BlockDependencyDef {
   couldRead?(elements: Readonly<Record<string, BimElement>>, id: ElementId, candidate: BimElement): boolean;
 }
 
+function anchorInput(el: BimElement): boolean {
+  return el.kind === "slab" || el.kind === "beam" || el.kind === "level" || el.kind === "site"
+    || (el.kind === "organization" && el.entry.type === "phase");
+}
+
 /**
  * A run support's anchor points (`{anchor_points}`) read the structure above
  * it: every slab, beam and level, and the site for shared coordinates. Adds
@@ -33,13 +38,13 @@ const ANCHOR_STRUCTURE_READS: BlockDependencyDef = {
     const el = elements[id];
     if (el?.kind !== "part" || el.supportedRunId === undefined) return false;
     for (const other of Object.values(elements)) {
-      if (other.kind === "slab" || other.kind === "beam" || other.kind === "level" || other.kind === "site") out.add(other.id);
+      if (anchorInput(other)) out.add(other.id);
     }
     return false;
   },
   couldRead: (elements, id, candidate) => {
     const el = elements[id];
-    return el?.kind === "part" && el.supportedRunId !== undefined && (candidate.kind === "slab" || candidate.kind === "beam" || candidate.kind === "level");
+    return el?.kind === "part" && el.supportedRunId !== undefined && anchorInput(candidate);
   },
 };
 

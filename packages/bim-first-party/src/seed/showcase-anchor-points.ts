@@ -42,7 +42,7 @@ export function showcaseAnchorPointsSheet(model: ModelState): Command[] {
         title: "RS-1 ANCHOR POINTS, CODE \"ANCHOR\"",
         subjectId: SUPPORT,
         template: [
-          `{mark} carries ${part.supportedRunId ?? "no declared run"}. Each rod is projected straight up to the underside of the slab, its thickened edge or the beam above. Holes closer than ${formatLengthImperial(ANCHOR_EDGE_ZONE_MM)} to a slab edge, an opening or a beam face are flagged.`,
+          `Each rod is projected straight up to the underside of the slab, its thickened edge or the beam above. Holes closer than ${formatLengthImperial(ANCHOR_EDGE_ZONE_MM)} to a slab edge, an opening or a beam face are flagged.`,
           `{${ANCHOR_POINTS_FIELD}}`,
           "Layout data only. Anchor type, embedment, capacity and post-tensioned tendons are not checked. Read the same points with routes.anchorPoints.",
         ].join("\n"),
