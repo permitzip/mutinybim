@@ -2,7 +2,7 @@ import { defineExtensionPoint } from "../packs/contract";
 import type { PackRefusal } from "../packs/points";
 import { activePackSet } from "../packs/scope";
 import type { PackSet } from "../packs/set";
-import type { ElementId, ModelState } from "../types";
+import type { BimElement, ElementId, ModelState } from "../types";
 import type { DesignLimitSources } from "../policy/design-limits";
 import { evaluateSheet } from "./evaluate";
 import type { CalcSheetEvaluation, CalcSheetSpec, CalcTableSource } from "./types";
@@ -37,6 +37,12 @@ export interface CalcSheetTemplateRow {
    * A sheet placing it then redraws on any change, as one with a live chart does.
    */
   readonly readsWholeModel?: boolean;
+  /**
+   * For a calculation with a bounded read set, build the test for edits that
+   * can add a dependency beyond the IDs in the rendered block. Without one,
+   * a calculation with no subject continues to watch the project.
+   */
+  additionalReads?(model: ModelState, request: CalcSheetBuildRequest): (element: BimElement) => boolean;
   /** Optional fallback table source used only when the request opts in (`options.useBuiltinFallback === true`) and the host provides no table for a slot. */
   fallbackTables?(model: ModelState, request: CalcSheetBuildRequest): CalcTableSource | undefined;
 }

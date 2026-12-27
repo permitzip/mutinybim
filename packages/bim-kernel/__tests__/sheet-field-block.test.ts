@@ -85,7 +85,8 @@ describe("field blocks in the sheet scene", () => {
     const before = { ...model, elements: { ...model.elements, [BLOCK_ID]: block, partition: type, wall } };
     const reads = sheetDependsOn(before, "s1", { includeMarkups: false });
     expect(reads(wall.id, wall)).toBe(true);
-    expect(reads("other", { ...wall, id: asElementId("other") })).toBe(false);
+    expect(reads("other", wallRecord("other", { x: 0, y: 0 }, { x: 4000, y: 0 }, { typeId: asElementId("different") }))).toBe(false);
+    expect(reads("new", { ...wall, id: asElementId("new") })).toBe(true);
   });
 
   it("the sheet depends on the distribution the block summarises, not on unrelated elements", () => {

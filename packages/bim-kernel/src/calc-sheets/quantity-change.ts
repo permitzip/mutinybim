@@ -169,6 +169,16 @@ export const QUANTITY_CHANGE_SHEET: CalcSheetTemplateRow = {
   id: QUANTITY_CHANGE_SHEET_ID,
   label: "Quantity change between issues",
   discipline: "general",
+  additionalReads(model, request) {
+    const input = quantityChangeInputFromOptions(request.options);
+    if ("refused" in input) return () => true;
+    const named = new Set(input.added);
+    const measured = elementsToRemeasure(model.elements, model.elements, named);
+    const hasColumn = [...measured].some((id) => model.elements[id]?.kind === "column");
+    // A new storey can change column heights. New instances and other readers
+    // of a named record can enter the comparison after the sheet was drawn.
+    return (el) => (hasColumn && el.kind === "level") || measureReadIds(model.elements, el).some((id) => named.has(id));
+  },
   build(model: ModelState, request: CalcSheetBuildRequest) {
     const input = quantityChangeInputFromOptions(request.options);
     if ("refused" in input) return input;
