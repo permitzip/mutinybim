@@ -236,6 +236,8 @@ function calendarIntervals(lines: readonly string[], hourlyMeters: readonly numb
   const complete = new Set(hourly ? [...hourlyMeters, ...dailyMeters] : dailyMeters);
   if (complete.size === 0) return null;
   const monthEnds = new Set<number>();
+  const dayEnds = new Set<number>();
+  const stampOf = (label: string) => /^(\d{1,2})\/(\d{1,2})(?:\s+(\d{1,2}):00:00)?$/.exec(label);
   let row = lines.length - 1;
   for (let month = 12; month >= 1; month--) {
     monthEnds.add(row);
@@ -244,12 +246,27 @@ function calendarIntervals(lines: readonly string[], hourlyMeters: readonly numb
     if (last === undefined) return null;
     for (let day = last; day >= 1; day--) {
       for (let hour = hourly ? 24 : 1; hour >= 1; hour--) {
-        if (row === 0) return null;
-        const cells = splitCsvLine(lines[row--] ?? "");
-        const label = cells[0] ?? "";
-        const stamp = /^(\d{1,2})\/(\d{1,2})(?:\s+(\d{1,2}):00:00)?$/.exec(label);
-        if (!stamp || Number(stamp[1]) !== month || Number(stamp[2]) !== day) return null;
-        if (hourly ? Number(stamp[3]) !== hour : stamp[3] !== undefined) return null;
+        const cells = splitCsvLine(lines[row] ?? "");
+        const stamp = stampOf(cells[0] ?? "");
+        if (!stamp || Number(stamp[1]) !== month || Number(stamp[2]) !== day ||
+          (hourly ? Number(stamp[3]) !== hour : stamp[3] !== undefined)) {
+          // A missing hour invalidates every hourly series, but a verified
+          // day-end still accounts for that day. Resume at the previous 24:00
+          // and check its date normally. A missing or repeated day fails.
+          if (!hourly || hour === 24 || !dailyMeters.length) return null;
+          for (const i of hourlyMeters) complete.delete(i);
+          while (row > 0) {
+            const previous = stampOf(splitCsvLine(lines[row] ?? "")[0] ?? "");
+            if (previous?.[3] === "24") {
+              if (Number(previous[1]) === month && Number(previous[2]) === day) return null;
+              break;
+            }
+            row--;
+          }
+          break;
+        }
+        if (!hourly || hour === 24) dayEnds.add(row);
+        row--;
         for (const i of complete) {
           if (hourly && hour !== 24 && dailyMeters.includes(i)) continue;
           if (!Number.isFinite(finiteNum(cells[i], Number.NaN))) complete.delete(i);
@@ -257,7 +274,7 @@ function calendarIntervals(lines: readonly string[], hourlyMeters: readonly numb
       }
     }
   }
-  return { start: row + 1, hourly, complete, monthEnds };
+  return { start: row + 1, complete, monthEnds, dayEnds };
 }
 
 // ReadVarsESO writes sizing periods before the weather run. With only monthly
@@ -774,7 +791,7 @@ export function parseAnnualEnergyResults(
           if (monthlyMeters.includes(i)) use = monthlyRow;
           else if (hourlyMeters.includes(i)) use = intervalRow && intervals.complete.has(i);
           else if (dailyMeters.includes(i) && intervals) {
-            use = intervalRow && intervals.complete.has(i) && (!intervals.hourly || /24:00:00$/.test(dateCell));
+            use = intervalRow && intervals.complete.has(i) && intervals.dayEnds.has(r);
           }
           if (!use) continue;
           const value = kwh(cells, i);

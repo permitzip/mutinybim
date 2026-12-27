@@ -125,6 +125,22 @@ describe("annual facility meters with more than one reporting frequency", () => 
     expect(recovered.incompleteYear).toBeUndefined();
     expect(recovered.warnings.join(" ")).toContain(`Used Electricity:Facility ${dailyFirst ? "[J](Hourly)" : "[kWh](Daily)"}`);
     expect(read("0").totalSiteKwh).toBe(8760 - (dailyFirst ? 24 : 1));
+    rows[firstMidnight] = row("1/1 24:00:00", "24", "3600000");
+    // Losing an entire daytime row still leaves all daily totals. Losing the
+    // timestamp for a daily total must never pass the same check.
+    const damaged = (hour: number, copies: number) => {
+      const copy = [...rows];
+      const index = copy.findIndex((line) => line.startsWith(`1/1 ${hour}:00:00,`));
+      if (index < 0) throw new Error("Missing test timestamp");
+      copy.splice(index, 1, ...Array<string>(copies).fill(copy[index]!));
+      return parseAnnualEnergyResults({ meterCsv: copy.join("\n") }, 100);
+    };
+    for (const copies of [0, 2]) {
+      const report = damaged(14, copies);
+      expect(report.totalSiteKwh).toBe(8760);
+      expect(report.incompleteYear).toBeUndefined();
+      expect(damaged(24, copies).incompleteYear).toBe(true);
+    }
   });
 
   it.each([28, 29])("skips sizing days in complete daily and hourly weather years with %i February days", (february) => {
