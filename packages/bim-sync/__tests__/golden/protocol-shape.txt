@@ -194,6 +194,7 @@ viewsTypLabels = views:typ_labels
 viewsWalkBehind = views:walk-behind
 viewsWalkCourse = views:walk-course
 viewsWalkGame = views:walk-game_2
+viewsWalkWear = views:walk-wear
 viewsWalker = views:walker
 walkDrive = presence:walk_drive
 walkOrderedUses = presence:walk_ordered_uses
@@ -379,6 +380,7 @@ views:typ_labels
 views:walk-behind
 views:walk-course
 views:walk-game_2
+views:walk-wear
 views:walker
 walls:end_attachment
 walls:surface_binding
@@ -563,6 +565,7 @@ views:typ_labels
 views:walk-behind
 views:walk-course
 views:walk-game_2
+views:walk-wear
 views:walker
 walls:end_attachment
 walls:surface_binding

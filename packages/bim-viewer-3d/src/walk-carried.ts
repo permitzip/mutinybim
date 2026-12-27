@@ -53,6 +53,8 @@ export class CarriedPart {
   /** Its own origin is the middle of its base, which is what stands on a table or rides in a hand. */
   readonly group = new THREE.Group();
   private readonly meshes: THREE.Mesh[];
+  /** Its 3D file, seen in place of the meshes. */
+  private readonly file: readonly THREE.InstancedMesh[] = [];
   /** The part's own frame, millimetres, to the group's. */
   private readonly fromPart = new THREE.Matrix4();
   private restore: readonly (() => void)[] | null = null;
@@ -87,6 +89,7 @@ export class CarriedPart {
     measure();
     const [first] = this.meshes;
     if (!part || !first || box.isEmpty()) return;
+    const stood = first.matrixWorld.clone().invert();
     box.getCenter(this.center);
     this.lean = leanOf(host.part(partId)?.definition ?? {});
     if (this.lean) {
@@ -107,6 +110,16 @@ export class CarriedPart {
     }
     first.updateMatrixWorld(true);
     this.fromPart.copy(first.matrixWorld).multiply(mounted(part));
+    this.file = host.file?.(partId) ?? [];
+    if (this.file.length === 0) return;
+    const moved = stood.premultiply(first.matrixWorld);
+    for (const mesh of this.file) {
+      mesh.matrix.premultiply(moved);
+      mesh.castShadow = false;
+      mesh.raycast = () => undefined;
+      this.group.add(mesh);
+    }
+    for (const mesh of this.meshes) mesh.visible = false;
   }
 
   drawn(): boolean {
@@ -262,6 +275,11 @@ export class CarriedPart {
     this.group.removeFromParent();
     if (this.face) dropMeshes([this.face]);
     dropMeshes(this.meshes);
+    // Its shapes belong to every copy of the file.
+    for (const mesh of this.file) {
+      mesh.removeFromParent();
+      mesh.dispose();
+    }
   }
 
   /** How it is held: as its type says, or else as its shape suggests. It reads every corner once, when it is first held. */
