@@ -7,6 +7,7 @@ import { profileSizeIssue } from "../routing/rules";
 import { FITTING_TYPES, type RunSize } from "../routing/types";
 import { activeServiceRegistry } from "../services/registry";
 import type { ServiceDef } from "../services/types";
+import { groupOf } from "./system-group";
 import type { ImportRuleContext } from "./rule-point";
 import type { ImportGroup, ImportPoint, ImportPort, ImportProduct } from "./types";
 
@@ -41,12 +42,11 @@ export function importProfileBendRow(p: ImportProduct, ctx: ImportRuleContext): 
 }
 /** A distribution enum alone does not identify a profiled route. */
 export function profileGroup(p: ImportProduct, ctx: ImportRuleContext, row: ServiceDef): ImportGroup | null {
-  const groups = p.groupIds.flatMap((id) => {
-    const group = ctx.group(id);
-    return group?.entity.toUpperCase() === row.ifc.system.toUpperCase() ? [group] : [];
-  });
-  const [group] = groups;
-  return groups.length === 1 && group?.stated?.systemKind === row.id && group.predefinedType === row.ifc.predefinedType ? group : null;
+  const membership = groupOf(ctx, p);
+  if (!membership || typeof membership === "string" || p.conflictingSystemLabels) return null;
+  const { group } = membership;
+  return group.entity.toUpperCase() === row.ifc.system.toUpperCase() &&
+    group.stated?.systemKind === row.id && group.predefinedType === row.ifc.predefinedType ? group : null;
 }
 
 type Point2 = readonly [number, number];

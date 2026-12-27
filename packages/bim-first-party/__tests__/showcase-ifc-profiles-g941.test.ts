@@ -72,6 +72,17 @@ it("leaves the connected path linked when a face, the service or the busway clas
   const conductor = linked(withProduct(buswayA, (p) => ({ ...p, predefinedType: "CONDUCTORSEGMENT" })), "g941-conductor");
   expect(conductor.runs.some((r) => r.includes("BuSwAy"))).toBe(false);
   expect(conductor.runs.filter((r) => r.includes("TrAy"))).toHaveLength(3);
+  // A second system on the bend must prevent both adjacent straights extending to its corner.
+  const bend = globalId(IFC_PROFILES_TRAY_IDS[2]);
+  const extra = withProduct(bend, (p) => ({ ...p, groupIds: [...p.groupIds, "other-system"] }));
+  const conflict = linked({ ...extra, groups: [...extra.groups, { ...extra.groups[0]!, sourceId: "other-system",
+    entity: "IfcSystem", memberIds: [bend] }] }, "g941-extra-system");
+  expect(conflict.runs.some((r) => r.includes("TrAy"))).toBe(false);
+  expect(conflict.runs.filter((r) => r.includes("BuSwAy"))).toHaveLength(3);
+  const labels = linked(withProduct(trayA, (p) => ({ ...p, conflictingSystemLabels: true })), "g941-labels");
+  expect(labels.runs.some((r) => r.includes("TrAy"))).toBe(false);
+  const duplicate = linked(withProduct(bend, (p) => ({ ...p, groupIds: [...p.groupIds, ...p.groupIds] })), "g941-duplicate");
+  expect(duplicate.runs.filter((r) => r.includes("TrAy"))).toHaveLength(3);
   // A generic data group, its kind unsaid, is not enough to call the tray a profile.
   const source = ifcProfilesSource();
   const generic = linked({ ...source, groups: source.groups.map((g) => (g.stated?.systemKind === "electrical.data_tray" ? { ...g, stated: { systemKind: "data", classId: null } } : g)) }, "g941-generic");

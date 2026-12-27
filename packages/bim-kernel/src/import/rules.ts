@@ -45,6 +45,7 @@ import { drawnWidth } from "../routing/pipe/geometry";
 import { importedPipeSize } from "./pipe-size";
 import { pipeMaterialRow } from "../routing/pipe/material-rows";
 import { pipeProductTable } from "../registry/pipe-product-point";
+import { groupOf, systemGroup } from "./system-group";
 import { importProfileBendRow, importProfileRow, profileAxis, profileBend, profileComponentFits, profileGroup, PROFILE_MATE_MM } from "./route-profile";
 import { instanceParameters, instanceValues, libraryParameters, readParameters, valuesLeftNote } from "./values";
 import { boxFromEvidence, matchesPartBox } from "./box-evidence";
@@ -1502,27 +1503,6 @@ function systemRowOf(group: ImportGroup, connector: string | null): ServiceRow |
     if (score > 0 && (!best || score > best.score)) best = { row, score };
   }
   return best?.row ?? null;
-}
-
-/** The group entities that are systems, in lower case (a reader may not spell them in IFC's case); a plain group, a Revit model group, holds no system. */
-const SYSTEM_GROUPS = new Set(["ifcsystem", "ifcdistributionsystem", "ifcdistributioncircuit", "ifcbuildingsystem"]);
-
-/** A plain group is not evidence of system membership. */
-function systemGroup(ctx: ImportRuleContext, id: string): ImportGroup | null {
-  const group = ctx.group(id);
-  return group && SYSTEM_GROUPS.has(group.entity.toLowerCase()) ? group : null;
-}
-
-/** A native run or fitting has one system. Repeated membership is harmless, but file order cannot choose between systems. */
-function groupOf(ctx: ImportRuleContext, p: ImportProduct): { readonly id: string; readonly group: ImportGroup } | string | null {
-  let held: { id: string; group: ImportGroup } | null = null;
-  for (const id of p.groupIds) {
-    const group = systemGroup(ctx, id);
-    if (!group) continue;
-    if (held && held.id !== id) return "the file assigns it to more than one system";
-    held = { id, group };
-  }
-  return held;
 }
 
 /** The name of the one system made for the runs of a kind the file puts in no system, when nothing they join is in one. */
