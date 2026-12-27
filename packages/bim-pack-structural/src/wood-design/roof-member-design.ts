@@ -40,7 +40,7 @@ import { ndsBasisSchema, ndsRuleFor } from "./nds-edition";
  * source, the five design values and their source, how the compression edge
  * is held, and the deflection limits. Nothing is defaulted from a code table.
  * The run is refused unless the stated NDS edition is one this calc
- * implements (2018).
+ * implements (2018 or 2024).
  */
 
 export const WOOD_ROOF_MEMBER_CALC_ID = "struct.wood_roof_member";
