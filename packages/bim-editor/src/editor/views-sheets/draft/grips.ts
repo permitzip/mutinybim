@@ -124,8 +124,9 @@ export function annotationGrips(model: ModelState, view: ViewElement | null, ite
       })
       // Direct edge-slide handles for every P-line edge (like dragging a wall in/out without opening Edit Boundary).
       for (let i = 0; i < bnd.length; i++) {
-        const p0 = bnd[i]!
-        const p1 = bnd[(i + 1) % bnd.length]!
+        const p0 = bnd[i]
+        const p1 = bnd[(i + 1) % bnd.length]
+        if (!p0 || !p1) continue
         const dx = Math.abs(p1.x - p0.x)
         const dy = Math.abs(p1.y - p0.y)
         if (Math.hypot(dx, dy) < 25) continue
@@ -170,7 +171,11 @@ export function annotationGrips(model: ModelState, view: ViewElement | null, ite
     corners.forEach((c, index) => out.push({ key: `corner${index}`, kind: 'frame-corner', index, at: toPaper(c), follows: false, label: 'Drag to resize; the opposite corner stays put' }))
     return out
   }
-  if (item.tag && item.points[0]) out.push({ key: 'head', kind: 'tag-head', index: 0, at: toPaper(item.points[0]), follows: false, label: 'Drag to move the tag; its words stay with the element' })
+  if (item.tag && item.points[0]) {
+    const planPart = (view?.viewType === 'floor_plan' || view?.viewType === 'ceiling_plan') && model.elements[item.tag.elementId]?.kind === 'part'
+    const label = planPart ? 'Drag to move the tag. Shift-drag for a straight leader perpendicular to a rectangular face.' : 'Drag to move the tag; its words stay with the element'
+    out.push({ key: 'head', kind: 'tag-head', index: 0, at: toPaper(item.points[0]), follows: false, label })
+  }
   if (item.shape === 'text' && item.note) {
     const block = textBlockFor(item, toPaper)
     noteLeaders(item).forEach((l, index) => {
@@ -191,8 +196,9 @@ export function calloutBoundaryAfterGrip(
 ): { readonly boundary: Vec2[]; readonly head: Vec2; readonly headOnly: boolean } | null {
   if (item.shape !== 'callout' || !item.callout) return null
   const poly = calloutBoundaryPolygon(item)
-  if (!poly || poly.length < 3) return null
-  const currentHead = item.points[2] ?? poly[0]!
+  const firstCorner = poly?.[0]
+  if (!poly || !firstCorner || poly.length < 3) return null
+  const currentHead = item.points[2] ?? firstCorner
   if (grip.kind === 'callout-head') return { boundary: poly, head: storedTo, headOnly: true }
   if (grip.kind === 'callout-vertex') {
     if (grip.index < 0 || grip.index >= poly.length) return null

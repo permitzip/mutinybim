@@ -531,7 +531,8 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
     // So does A-202's strip of partitions and the two walls its tee bears on.
     // A-109’s standalone garage wall hosts OH-1 outside the A-101 campus plan.
     // M-204’s rated barrier and low wall are both on the remote riser study.
-    const eastWalls = ["m204-barrier", "m204-low-wall", "showcase-ohdoor-wall", "s603-bw-1", "s603-bw-2", "a202-p1", "a202-p2", "a202-p3", "a202-p4", "a202-p5", "a202-p6", "a202-bw1", "a202-bw2"];
+    // A-207's isolated wall hosts its barrier and two flashed openings.
+    const eastWalls = ["a207-wall", "m204-barrier", "m204-low-wall", "showcase-ohdoor-wall", "s603-bw-1", "s603-bw-2", "a202-p1", "a202-p2", "a202-p3", "a202-p4", "a202-p5", "a202-p6", "a202-bw1", "a202-bw2"];
     const campus = showcase.elements["cad-arch-plan-l1"];
     if (campus?.kind !== "drawing_underlay") throw new Error("Missing campus plan link");
     const extents = underlayWorldGeometry(showcase.elements, campus)?.bounds3d;
@@ -572,6 +573,11 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
       ["group-s612-lateral", 4],
       ["group-s613-residential-design", 5],
       ["group-s615-house", 5],
+      ["group-s622-portal-frames", 4],
+      ["group-s623-concealed-spaces", 5],
+      ["group-s624-load-path", 2],
+      ["group-s625-house-setup", 12],
+      ["group-s628-floor-openings", 5],
       ["group-s631-steel-framing", 4],
       ["group-s632-masonry", 6],
     ] as const) {
@@ -584,9 +590,9 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
         offCampus.push(wall.id);
       }
     }
-    // G-443's walk game and G-448's chase are each played in a shell north of the plan, and G-447's powered room stands further north.
+    // G-443's walk game and G-448's chase are each played in a shell north of the plan, and G-447's powered room and G-460's door frame stand further north.
     // A-1260's walls read from a vector PDF stand at (-240 m, 600 m), north and west of the plan.
-    for (const [groupId, count] of [["group-g443-walk-game", 1], ["group-g447-powered-room", 4], ["group-g448-chase-game", 2], ["group-a1260-plan-read", 11]] as const) {
+    for (const [groupId, count] of [["group-g443-walk-game", 1], ["group-g447-powered-room", 4], ["group-g448-chase-game", 2], ["group-g455-door-hardware", 1], ["group-a1260-plan-read", 11], ["group-g460-hollow-metal", 1]] as const) {
       const northWalls = Object.values(showcase.elements).filter((el) => el.kind === "wall" && el.groupId === groupId);
       expect(northWalls).toHaveLength(count);
       for (const wall of northWalls) {

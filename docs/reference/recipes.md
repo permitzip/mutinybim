@@ -4,6 +4,18 @@
 
 Worked tasks: which kit functions to call, in which order. Start from the closest one.
 
+## Meet in a project or make a personal meeting lobby
+
+Task: meeting lobby
+
+For a design review, open the project and press Meet. To host a separate gathering, build a lobby in a blank model belonging to the host.
+
+1. A project meeting needs no script. Open the right model and branch and press Meet. The people in the call can walk to the work together.
+2. For a personal lobby, preview the meeting-lobby example in a new blank model. It adds a room and a plan sheet. It never grants access.
+3. After applying the preview, the owner shares that model with the intended participants. Press Meet in it. Each owner's model has its own invitations and meeting.
+
+Uses: `building.floor`, `building.walls`, `building.spaceInWalls`, `documents.planView`
+
 ## Make something people can play with
 
 Task: games and characters
@@ -44,6 +56,18 @@ A body of water is a basin floor with a slab of water over it whose top is the w
 4. Plans: give the view a viewBottom below the basin floor to see it. Realistic: rendering.realisticView. A rectangular pool may add rendering.setMaterialPlanarReflection; not an irregular pond (the reflection covers its bounding rectangle).
 
 Uses: `building.floor`, `building.walls`, `rendering.materials`, `rendering.setMaterial`, `rendering.realisticView`, `documents.planView`
+
+## Choose an elbow for one turn
+
+Task: duct routing
+
+Give a route point a fitting to override the route and system at that turn, including both bends of a rise.
+
+1. Select a family with routes.fittingTypes and set points[i].fitting to { family, params? }.
+2. For a vertical end connector, include its plan point with the choice. A point without a turn is refused.
+3. Preview and review the fitting loss before approving the route.
+
+Uses: `routes.along`, `routes.fittingTypes`
 
 ## Part definition
 
@@ -289,7 +313,8 @@ Close an open end of a duct or pipe run with a cap: `routes.capEnd` on a run alr
 1. A run already in the model that ends open: routes.capEnd(ctx, { at: routes.atRunEnd(segmentId, "end") }) caps it where it is ("top" / "bottom" on a riser). Nothing moves; checks.openEnds stops listing it.
 2. Shorten an open dead leg and cap it in one step: routes.trimExtend({ mode: "axis", primaryId, end: "bottom", toHeight, cap: true }). Trim back to a takeoff and cap at its end clearance: routes.trimExtend({ mode: "axis", primaryId, toFitting, closeWith: "cap" }).
 3. Draw a new run with `capEnd: true`; its last point gets a cap. A branch: routes.branch({ …, capEnd: true }). The caps routes.fittingTypes lists (duct.cap.flat) are what both place.
-4. bim_validation_issues doesn't list open ends. Run checks.openEnds(ctx) or checks.clashes(ctx, { ruleset: "issue" }) for open-run-end and open-part-connector findings, and mark intentionally open part ports with parts.setConnectorDisposition.
+4. A removal that leaves an open end (a fixture or a branch taken off a run that stays, or a run taken off a part): say what happens with `openEnds` on delete_elements, routes.removeBranch or routes.deleteRun. "cap" caps the run ends, "leave" leaves the ends open on purpose, "refuse" stops the script and names each end it would open. Absent: cascade caps, disconnect leaves open. A part port left open on purpose: parts.setConnectorDisposition, so checks.openEnds stops listing it.
+5. bim_validation_issues doesn't list open ends. Run checks.openEnds(ctx) or checks.clashes(ctx, { ruleset: "issue" }) for open-run-end and open-part-connector findings, and mark intentionally open part ports with parts.setConnectorDisposition.
 
 Uses: `routes.capEnd`, `routes.trimExtend`, `routes.along`, `routes.branch`, `routes.drop`, `routes.atRunEnd`, `checks.openEnds`, `checks.clashes`
 
@@ -493,9 +518,9 @@ Uses: `cost.proForma`, `building.floor`, `building.room`, `schedule.addStage`, `
 
 Task: ifc export
 
-A script exports IFC with `documents.exportModel(ctx, { format: "ifc" })`: the saved model as IFC 4.3 (IFC4X3_ADD2), whole model only. There is no IFC2X3 or IFC4 output.
+A script exports IFC with `documents.exportModel(ctx, { format: "ifc" })`: the saved model as IFC 4.3 (IFC4X3_ADD2), whole model or explicit slab and run segment ids. There is no IFC2X3 or IFC4 output.
 
-1. Call `documents.exportModel(ctx, { format: "ifc" })`. IFC writes the whole model: a level, element, view or sheet scope is refused. It writes IFC 4.3 (IFC4X3_ADD2) only; if the person needs IFC2X3 or IFC4, say it isn't written.
+1. Call `documents.exportModel(ctx, { format: "ifc" })`. IFC writes the whole model, or only chosen slabs and run segments with `scope: { elements: [id1, id2] }` (see the campus-ifc example): the file then holds those products, their storeys and the site. Any other id, a copy inside a repeated group, a piece with no valid level, or a level, view or sheet scope is refused and nothing is written. It writes IFC 4.3 (IFC4X3_ADD2) only; if the person needs IFC2X3 or IFC4, say it isn't written.
 2. An export-only script writes the current saved revision: `bim_run_script` returns the file's download link or path, its counts and its warnings in `exported_files`. Send `Authorization: Bearer` only to a GLB/IFC `download_url` on the tool server's origin when marked `download_auth`.
 3. A script that also changes the model previews an export manifest; the file is built from the saved model after approval, so a preview that wasn't applied isn't in the file.
 4. Where the app has Export IFC set up (the Sheets tab, Issue group), a person can export there too. It writes the same IFC 4.3 of the last saved model.

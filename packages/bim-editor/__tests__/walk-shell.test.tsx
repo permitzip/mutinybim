@@ -3,6 +3,7 @@ import type { ViewElement } from '@permitzip/bim-kernel'
 import type { ModelViewer3D } from '@permitzip/bim-viewer-3d'
 import { TooltipProvider } from '../src/ui/tooltip'
 import { useWalk, type Walk, type WalkInput } from '../src/editor/walk/use-walk'
+import { CameraPlacement } from '../src/editor/views-sheets/view-camera-memory'
 import { WalkLine } from '../src/editor/walk/walk-line'
 import { WalkShell } from '../src/editor/walk/WalkShell'
 
@@ -141,7 +142,7 @@ test('the game and the meeting share one column, the game first, so neither lies
   act(() => set(true))
   const meeting = await screen.findByTestId('meet-panel')
   const column = screen.getByTestId('walk-panels')
-  const [first, second] = [...column.children]
+  const [first, second] = Array.from(column.children)
   expect(column.children).toHaveLength(2)
   expect(first).toContainElement(screen.getByTestId('walk-game-roles'))
   expect(second).toBe(meeting)
@@ -150,7 +151,7 @@ test('the game and the meeting share one column, the game first, so neither lies
   // A meeting that draws nothing (over, or put away) takes no room.
   now = null
   act(() => { for (const listen of listeners) listen() })
-  expect([...column.children]).toEqual([first])
+  expect(Array.from(column.children)).toEqual([first])
 })
 
 test("the 3D view is told who came in by a guest link, this page's own person too", () => {
@@ -204,6 +205,33 @@ test('on a touch screen each button is a walk key, held for as long as the finge
   expect(viewer.setGameWalk).not.toHaveBeenCalled()
 })
 
+test.each(['none', 'off'] as const)('the view key stays within two touch rows below the meeting with flashlight %s', (light) => {
+  const { viewer, as3d, set } = viewerWith()
+  let changed: (rear: boolean) => void = nothing
+  Object.assign(viewer, { walkLight: () => light, onWalkBehindChange: (listen: typeof changed) => { changed = listen; return nothing } })
+  render(<Page viewer={as3d} alone />)
+  act(() => set(true))
+  const pad = screen.getByTestId('walk-touch-keys')
+  // The pad needs 20 + 2 × 14 + 1.5 spacing units below the game and meeting panels.
+  expect(screen.getByTestId('walk-panels')).toHaveClass('pointer-coarse:bottom-52')
+  expect(pad).toHaveClass('grid-cols-4', 'bottom-20', 'gap-1.5')
+  expect(pad.children).toHaveLength(light === 'none' ? 7 : 8)
+  for (const button of Array.from(pad.children)) expect(button.className).toMatch(/\brow-start-[12]\b/)
+  const view = screen.getByRole('button', { name: 'View', hidden: true })
+  expect(view).toHaveClass('col-start-4', 'row-start-1')
+  if (light !== 'none') expect(screen.getByRole('button', { name: 'Light', hidden: true })).toHaveClass('col-start-4', 'row-start-2')
+  const pressed = jest.fn()
+  window.addEventListener('keydown', pressed)
+  fireEvent.pointerDown(view)
+  fireEvent.lostPointerCapture(view)
+  window.removeEventListener('keydown', pressed)
+  expect(pressed).toHaveBeenCalledWith(expect.objectContaining({ code: 'Digit2' }))
+  act(() => changed(true))
+  expect(screen.getByTestId('walk-controls-hud')).toHaveTextContent('See from your eyes')
+  act(() => changed(false))
+  expect(screen.getByTestId('walk-controls-hud')).toHaveTextContent('See yourself')
+})
+
 test('a view that lets walkers carry a flashlight shows it to a guest, with a button on a phone', () => {
   const { viewer, as3d } = viewerWith()
   let light: (state: 'none' | 'off' | 'on') => void = nothing
@@ -221,4 +249,41 @@ test('a view that lets walkers carry a flashlight shows it to a guest, with a bu
   act(() => light('none'))
   expect(screen.getByTestId('walk-controls-hud')).not.toHaveTextContent('Flashlight')
   expect(screen.queryByRole('button', { name: 'Light', hidden: true })).toBeNull()
+})
+
+test('the dot goes where the walker aims, and is hollow when that is out of sight', () => {
+  const { viewer, as3d } = viewerWith()
+  let aim: (at: { x: number; y: number; seen: boolean }) => void = nothing
+  Object.assign(viewer, { onWalkAim: (listen: typeof aim) => { aim = listen; return nothing } })
+  render(<Page viewer={as3d} alone />)
+  fireEvent.click(screen.getByRole('button', { name: 'Walk' }))
+  const dot = screen.getByTestId('walk-aim')
+  aim({ x: 0.5, y: -0.2, seen: true })
+  expect(dot).toHaveStyle({ left: '75%', top: '40%' })
+  expect(dot).toHaveAttribute('data-seen', 'true')
+  aim({ x: 0, y: -0.94, seen: false })
+  expect(dot).toHaveAttribute('data-seen', 'false')
+})
+
+test('Meet from plan enters Walk once the 3D camera has actually been placed', () => {
+  const { as3d, viewer } = viewerWith()
+  Object.assign(viewer, { shareWalk: () => nothing })
+  const session = new WalkLine({ viewer: () => as3d, me: () => me.id, line: () => ({
+    publishPresence: nothing, servesMeetings: () => true, meet: () => true,
+  }) })
+  session.heardMeeting({ type: 'meeting_status', people: 2 })
+  const placing = new CameraPlacement()
+  const showModel = jest.fn()
+  const page = (ready: boolean) => <Page alone viewer={as3d} session={session} ready={ready}
+    showModel={showModel} whenPlaced={(enter) => placing.whenPlaced(enter)} />
+  const view = render(page(false))
+  fireEvent.click(screen.getByTestId('meet'))
+  expect(showModel).toHaveBeenCalled()
+  const move = placing.startView()
+  move.beginMove()
+  view.rerender(page(true))
+  expect(viewer.enterWalk).not.toHaveBeenCalled()
+  act(() => move.finish())
+  expect(viewer.enterWalk).toHaveBeenCalledTimes(1)
+  expect(viewer.enterWalk).toHaveBeenCalledWith(2)
 })
