@@ -329,18 +329,23 @@ function placedCells(blocks: readonly CutBlock[], part: PartInstance, baseMm: nu
 }
 
 /** Mark only a fallback actually used by the narrow phase, for reporting. */
-const approximations = new WeakMap<readonly Convex[], "mesh" | "features" | "loft envelopes">();
+type PartApproximation = "mesh" | "features" | "loft envelopes";
+const approximations = new WeakMap<readonly Convex[], PartApproximation>();
+/** The fallback used for these pieces, independent of how a finding describes it. */
+export function partShapeBasis(pieces: readonly Convex[]): PartApproximation | undefined {
+  return approximations.get(pieces);
+}
 export function usesMeshHulls(pieces: readonly Convex[]): boolean {
-  return approximations.get(pieces) === "mesh";
+  return partShapeBasis(pieces) === "mesh";
 }
 function partApproximation(pieces: readonly Convex[]): string | undefined {
-  const source = approximations.get(pieces);
+  const source = partShapeBasis(pieces);
   return source === "mesh" ? "mesh hulls" : source === "features" ? "feature boxes" : source;
 }
 
 /** Whether a part was measured on boxes round its features, holes filled, and not on its own shape. */
 export function measuredOnOutline(pieces: readonly Convex[]): boolean {
-  const source = approximations.get(pieces);
+  const source = partShapeBasis(pieces);
   return source === "features" || source === "loft envelopes";
 }
 
@@ -863,6 +868,19 @@ export function roofOpeningPieces(elements: Elements, el: BimElement): readonly 
 /** A modelled bend whose port legs have no length. Its body comes from the swept rings. */
 export function isSweptElbow(el: RunFitting): boolean {
   return el.fittingType === "elbow" && !!el.family && el.ports.every(port => len3(sub3(el.position, port.position)) < 1);
+}
+
+/**
+ * Back-to-back swept bends meet at one tangent point. The straight between
+ * their axes has no body of its own. Overlapping takeoffs and malformed
+ * segments stay unread, so an empty shape alone never proves clearance.
+ */
+export function isTangentJoint(elements: Elements, el: BimElement): boolean {
+  if (el.kind !== "run_segment" || el.flex || !el.links.start || !el.links.end) return false;
+  const a = elements[el.links.start.elementId], b = elements[el.links.end.elementId];
+  if (a?.kind !== "run_fitting" || b?.kind !== "run_fitting" || !isSweptElbow(a) || !isSweptElbow(b)) return false;
+  const piece = straightPiece(elements, el);
+  return piece.cutStart > 0 && piece.cutEnd > 0 && Math.abs(piece.lengthMm) <= 1e-6;
 }
 
 /** The element as a body, or null when it has no body the lint tests (annotations, documents, systems). */
