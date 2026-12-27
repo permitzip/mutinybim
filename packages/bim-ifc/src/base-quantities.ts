@@ -35,7 +35,7 @@ function constantHeightMm(wall: Wall): number | undefined {
  * Put an element's base quantities in `bag`. `kept` is the sets its own file gave it that still describe it: when this
  * set is among them it stays whole, as the file had it, since a mix of two sources' measures wouldn't agree.
  */
-export function baseQuantities(bag: PropertyBag, elements: Elements, el: BimElement, entity: string, kept: readonly IfcKeptSet[]): void {
+export function baseQuantities(bag: PropertyBag, elements: Elements, el: BimElement, entity: string, kept: readonly IfcKeptSet[], warn: (message: string) => void): void {
   const base = BASE_SETS.get(entity);
   if (!base || el.kind !== base.kind || kept.some((s) => s.name === base.set)) return;
   const values = measureElement(elements, el)?.values ?? {};
@@ -47,7 +47,12 @@ export function baseQuantities(bag: PropertyBag, elements: Elements, el: BimElem
   const volume = values["qto.volume"];
   if (el.kind === "wall") {
     put("Length", length, "m");
-    put("Width", el.thickness, "mm");
+    // An explicit occurrence parameter maps to Width before geometry fills in the remaining quantities.
+    const width = bag.qtos.get(base.set)?.get("Width");
+    if (!width) put("Width", el.thickness, "mm");
+    else if (width.value !== el.thickness) {
+      warn(`${el.id}: mapped Width (${width.value} mm) differs from the wall body (${el.thickness} mm). NetVolume uses the body thickness.`);
+    }
     put("Height", constantHeightMm(el), "mm");
     put("GrossSideArea", values["qto.area_gross"], "m2");
     put("NetSideArea", values["qto.area_net"], "m2");

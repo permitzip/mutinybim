@@ -88,6 +88,14 @@ describe("IFC base quantities", () => {
     expect(c).toEqual({ Length: 3000, CrossSectionArea: expect.closeTo(0.12, 9), NetVolume: expect.closeTo(0.36, 9) });
   });
 
+  it("preserves mapped wall width and flags a discrepancy with the body used for volume", () => {
+    const m = building();
+    m.ok({ type: "set_element_values", elementIds: ["wall"], values: { "architecture.total_thickness": 250 } });
+    const { sets, warnings } = baseSets(m.head);
+    expect(sets("wall")!.Qto_WallBaseQuantities).toMatchObject({ Width: 250, NetVolume: expect.closeTo(3.222, 9) });
+    expect(warnings).toContain("wall: mapped Width (250 mm) differs from the wall body (200 mm). NetVolume uses the body thickness.");
+  });
+
   it("writes no height for a wall whose top slopes, and its area and volume from the profile", () => {
     const m = building().head;
     const wall = { ...m.elements.wall!, height: 3000, bodyProfile: [{ atMm: 0, baseMm: 0, topMm: 2000 }, { atMm: 6000, baseMm: 0, topMm: 3000 }] } as BimElement;
