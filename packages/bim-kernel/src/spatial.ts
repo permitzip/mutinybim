@@ -2,6 +2,7 @@ import { z } from "zod";
 import { lengthText, unitSystemOf } from "./display-units";
 import { round, roundVec, tiltedZ } from "./geometry";
 import { supportsPlacement } from "./materials/registry";
+import { partHosting } from "./library/part-hosting";
 import { carryHostedIndex } from "./qto/hosted";
 import { planGapsOf, planHostHoles } from "./hosting/voids";
 import { viewFloorMm } from "./levels";
@@ -658,7 +659,7 @@ export function resolveMovedWallFacePart(
   }
   if (opts.wallFaceAllowed && prev.host === undefined) {
     const typeEl = model.elements[prev.typeId];
-    if (typeEl?.kind !== "part_type" || !isWallFaceMountable(typeEl.definition)) {
+    if (typeEl?.kind !== "part_type" || !canAcquireWallHost(typeEl.id, typeEl.definition)) {
       return { position: candidatePos, rotationDeg: prev.rotationDeg, host: prev.host, changed: false };
     }
     const snap = nearestWallFace(model, prev.levelId, candidatePos, search);
@@ -678,9 +679,26 @@ export function resolveMovedWallFacePart(
   return { position: candidatePos, rotationDeg: prev.rotationDeg, host: prev.host, changed: false };
 }
 
+/** Whether someone placing or dragging a part of this type should have it snap to a wall. A category's usual mounting doesn't settle it; the part's shape does. */
+export function snapsToWall(typeId: string, definition: PartTypeDefinition): boolean {
+  if (definition.hosting !== undefined) return isWallFaceMountable(definition);
+  const hosting = partHosting(typeId, definition);
+  return hosting && hosting.from !== "category" ? hosting.mode === "wall_face" : isWallFaceMountable(definition);
+}
+
+/** A move can acquire a host only if the saved copy already permits it. The library may rule out
+ * a misleading one-sided symbol, but never turn a typed move into a new snap. */
+function canAcquireWallHost(typeId: string, definition: PartTypeDefinition): boolean {
+  if (!isWallFaceMountable(definition)) return false;
+  if (definition.hosting !== undefined) return true;
+  const hosting = partHosting(typeId, definition);
+  return hosting?.from !== "library" || hosting.mode === "wall_face";
+}
+
 /**
  * Discipline-neutral check for whether a part type mounts flush onto a wall
- * finish face (local +Y pointing into the room):
+ * finish face (local +Y pointing into the room), by its saved copy alone. Placing and
+ * dragging ask `snapsToWall`, which also reads what the library says today:
  * 1. Explicit `definition.hosting` (`"wall_face"` vs `"ceiling"`/`"floor"`/`"free"`).
  * 2. Explicit `typeValues.mounting` hint (`wall`/`counter` vs `ceiling`/`floor`).
  * 3. Geometric self-description: plan symbol anchored on `y = 0` extending strictly
@@ -764,7 +782,7 @@ export interface HostState {
 }
 
 /** Model elevation of a placed part's base (its insertion point). */
-export function partBaseMm(model: ModelState, part: Pick<PartInstance, "levelId" | "offsetMm">): number {
+export function partBaseMm(model: Pick<ModelState, "elements">, part: Pick<PartInstance, "levelId" | "offsetMm">): number {
   const level = model.elements[part.levelId];
   return (level?.kind === "level" ? level.elevationMm : 0) + part.offsetMm;
 }
@@ -818,7 +836,7 @@ export function partHostOf(model: ModelState, elementId: string): PartInstance |
  * host's position and rotation, and its height above `levelId`'s floor from
  * the host's base. Plan rounding as every placed position.
  */
-export function partOnPartFrame(model: ModelState, host: MountCarrier, ref: Pick<PartOnPartHost, "at" | "heightMm" | "turnDeg">, levelId: string): { readonly position: Vec2; readonly rotationDeg: number; readonly offsetMm: number } {
+export function partOnPartFrame(model: Pick<ModelState, "elements">, host: MountCarrier, ref: Pick<PartOnPartHost, "at" | "heightMm" | "turnDeg">, levelId: string): { readonly position: Vec2; readonly rotationDeg: number; readonly offsetMm: number } {
   const rad = (host.rotationDeg * Math.PI) / 180;
   const cos = Math.cos(rad);
   const sin = Math.sin(rad);
@@ -975,6 +993,26 @@ export function hostName(model: ModelState, host: PartHost): string {
   return `${standsOnWord(slab)} ${slab.id}${slab.partition?.level ? ` on ${slab.partition.level}` : ""}`;
 }
 
+/** A mount can be assigned without seating. Geometry, clashes and services must agree on both axes. */
+export function partMountState(model: Pick<ModelState, "elements">, part: PartInstance): {
+  readonly status: "seated" | "floating" | "buried";
+  readonly topMm: number;
+  readonly gapMm: number;
+  readonly direction: "off" | "above" | "below" | null;
+} | null {
+  const ref = part.host;
+  if (part.planned !== undefined || !isPartMount(ref)) return null;
+  const carrier = mountCarrier(model.elements[ref.elementId], ref.kind);
+  if (!carrier) return null;
+  const expected = partOnPartFrame(model, carrier, ref, part.levelId);
+  const off = round(Math.hypot(part.position.x - expected.position.x, part.position.y - expected.position.y));
+  const topMm = partBaseMm(model, carrier) + ref.heightMm;
+  if (off > SEATED_TOLERANCE_MM) return { status: "floating", topMm, gapMm: off, direction: "off" };
+  const gapMm = partBaseMm(model, part) - (topMm + (part.curbMm ?? 0));
+  if (Math.abs(gapMm) <= SEATED_TOLERANCE_MM) return { status: "seated", topMm, gapMm, direction: null };
+  return gapMm > 0 ? { status: "floating", topMm, gapMm, direction: "above" } : { status: "buried", topMm, gapMm, direction: "below" };
+}
+
 /** What a placed part stands on, and whether it actually sits there. */
 export function hostState(model: ModelState, part: PartInstance): HostState {
   const len = (mm: number): string => lengthText(mm, unitSystemOf(model));
@@ -992,17 +1030,11 @@ export function hostState(model: ModelState, part: PartInstance): HostState {
     return { status: "seated", label: `Mounted on ${name}`, topMm: top, curbMm, gapMm: gap };
   }
   if (isPartMount(part.host)) {
-    const carrier = mountCarrier(model.elements[part.host.elementId], part.host.kind);
-    if (!carrier) return { status: "missing", label: `Its host ${name} is gone`, topMm: null, curbMm, gapMm: null };
-    const expected = partOnPartFrame(model, carrier, part.host, part.levelId);
-    const off = round(Math.hypot(part.position.x - expected.position.x, part.position.y - expected.position.y));
-    if (off > SEATED_TOLERANCE_MM) return { status: "floating", label: `${len(off)} off ${name}`, topMm: hostTopMm(model, part.host), curbMm, gapMm: off };
-    const top = hostTopMm(model, part.host);
-    if (top === null) return { status: "missing", label: `Its host ${name} is gone`, topMm: null, curbMm, gapMm: null };
-    const gap = partBaseMm(model, part) - (top + curbMm);
-    if (Math.abs(gap) <= SEATED_TOLERANCE_MM) return { status: "seated", label: `Mounted on ${name}`, topMm: top, curbMm, gapMm: gap };
-    if (gap > SEATED_TOLERANCE_MM) return { status: "floating", label: `${len(gap)} above ${name}`, topMm: top, curbMm, gapMm: gap };
-    return { status: "buried", label: `${len(-gap)} below ${name}`, topMm: top, curbMm, gapMm: gap };
+    const mount = partMountState(model, part);
+    if (!mount) return { status: "missing", label: `Its host ${name} is gone`, topMm: null, curbMm, gapMm: null };
+    const { status, topMm, gapMm, direction } = mount;
+    const label = direction === null ? `Mounted on ${name}` : `${len(Math.abs(gapMm))} ${direction} ${name}`;
+    return { status, label, topMm, curbMm, gapMm };
   }
   const { topMm: top, opening, unsupported } = hostSupport(model, part);
   if (unsupported) return { status: "unsupported", label: `The material of ${name} cannot support placement`, topMm: null, curbMm, gapMm: null };

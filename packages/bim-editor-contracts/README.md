@@ -30,10 +30,14 @@ import { issueSummarySchema, type PrintSetResult } from "@permitzip/bim-editor-c
 | `building-model/*` | Branches, linked models and levels, IFC import and export, sheets, views and route defaults |
 | `page-build`, `read-answer` | The page build stamp and reading a typed answer from a response |
 
-`packages/bim-editor` re-exports each of these from its old path
-(`@permitzip/bim-editor/contracts/...`), so existing imports keep working.
+Existing imports keep working. Each original editor source file re-exports
+the contract, including the paths previously published under
+`@permitzip/bim-editor/contracts/...`.
+
+The request clients accept host ports and share the error from
+`host/unavailable`. A host without a port can recognize that error through
+either package path.
 
 A few contract files stay in `packages/bim-editor/src/contracts` because they
-need the editor or a heavier package: the HTTP clients that throw the editor's
-"not available here" error, the part geometry engine, firm part versions,
+need the editor or a heavier package: the part geometry engine, firm part versions,
 the library port, add-on loading and the air pressure readout.
