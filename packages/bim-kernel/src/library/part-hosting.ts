@@ -1,5 +1,5 @@
 import { canonicalJson } from "../canonical";
-import { knownHostingMode, type PartCategory, type PartHostingMode, type PartTypeDefinition } from "../parts";
+import { isHungHosting, knownHostingMode, type PartCategory, type PartHostingMode, type PartTypeDefinition } from "../parts";
 import { mountPoint, type PartMount } from "../part-mount";
 import { builtinPartType, isLibraryCopy } from "./builtin";
 
@@ -8,6 +8,12 @@ export interface PartHosting {
   readonly mode: PartHostingMode;
   /** "type": the saved type says so. "library": the saved copy is blank, and the library says so today. "category": what its category usually does. */
   readonly from: "type" | "library" | "category";
+}
+
+/** Whether a known installation supports the part away from the floor.
+ * Free or missing hosting makes no claim about support. */
+export function isNonStandingHosting(mode: PartHostingMode | undefined): boolean {
+  return mode === "wall_face" || mode === "ceiling" || isHungHosting(mode);
 }
 
 /** What a category mounts on when neither the type nor the library says. Only where nearly every such part does. */

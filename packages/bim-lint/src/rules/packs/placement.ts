@@ -1,4 +1,4 @@
-import { asCeiling, ceilingsAt, ceilingThicknessMm, elementsOfKind, hostState, isHungHosting, isOpenToStructure, lengthText, partHosting, unitSystemOf, type BimElement, type PartInstance, type PartTypeElement } from "@permitzip/bim-kernel";
+import { asCeiling, ceilingsAt, ceilingThicknessMm, elementsOfKind, hostState, isNonStandingHosting, isOpenToStructure, lengthText, partHosting, unitSystemOf, type BimElement, type PartInstance, type PartTypeElement } from "@permitzip/bim-kernel";
 import { growAabb } from "../../geometry/convex";
 import { surfaceHoldsUp, type Surface } from "../../index-state";
 import { clip, feet } from "../format";
@@ -54,7 +54,7 @@ export type Mounting = "standing" | "hung" | "unknown";
 /**
  * Whether a part stands on a floor or roof (so it must sit on one) or hangs
  * (so a gap below it is normal). Its `mounting` value says so when set;
- * otherwise check for a suspended or above-ceiling type before inferring
+ * otherwise check for a wall or overhead mounting before inferring
  * support from downward duct connectors or a floor fixture name.
  */
 export function mountingOf(part: PartInstance, type: PartTypeElement): Mounting {
@@ -63,7 +63,7 @@ export function mountingOf(part: PartInstance, type: PartTypeElement): Mounting 
   if (/floor|roof|grade|pad|curb|base|slab/.test(m)) return "standing";
   if (/ceiling|wall|hung|suspend|recess|surface|pendant/.test(m)) return "hung";
   const def = type.definition;
-  if (isHungHosting(partHosting(type.id, def, part.mount)?.mode)) return "hung";
+  if (isNonStandingHosting(partHosting(type.id, def, part.mount)?.mode)) return "hung";
   if (def.category === "mechanical_equipment") {
     const ducts = def.connectors.filter((c) => c.domain === "duct");
     if (ducts.length > 0 && ducts.every((c) => c.direction[2] < 0 && Math.abs(c.direction[0]) < 1e-6 && Math.abs(c.direction[1]) < 1e-6)) return "standing";

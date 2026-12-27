@@ -201,7 +201,7 @@ describe("placement (bug log #27)", () => {
     expect(fired(m.head, "outside-building", [])).toEqual([]);
   });
 
-  it.each(["suspended", "ceiling_space", "floor"] as const)("downward ducts do not override %s hosting", (hosting) => {
+  it.each(["suspended", "ceiling_space", "wall_face", "ceiling", "floor"] as const)("downward ducts do not override %s hosting", (hosting) => {
     if (!RTU) throw new Error("starter library is missing the RTU");
     const m = new Model();
     const partType = { ...RTU.definition, familyName: "Test downflow unit", hosting };
