@@ -7078,6 +7078,117 @@ export default defineScript({
 });
 ```
 
+## Walls and rooms from a linked vector PDF plan
+
+Links a synthetic four-room vector PDF plan, reads it with documents.readPlan inside a window checked on three grid points, places only paired and gap_closed walls, traces a room at each label with building.spaceInWalls, and reports each wall, room and note with its confidence reason, source segment ids and whether it was placed. The one-line wall and the hatch stay in the report; the open room is refused, not forced.
+
+Run it: `npm run example -- plan-read-rooms`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/plan-read-rooms.ts`](../../packages/bim-script/examples/plan-read-rooms.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Read walls and rooms from a linked vector PDF plan, with a confidence report, before anything is placed.
+ *
+ * A synthetic four-room plan at 1/2" = 1'-0" (one PDF point is 4 in.) is linked to Level 1. It has three planted
+ * cases: the south wall's west half is broken for 8 in. with no door, the north wall over room 904 is one line,
+ * and room 902 holds a hatched square. documents.readPlan reads it inside a window checked on three grid points.
+ * It only reads: each wall candidate says why it was read (paired, gap_closed, single_face, layer_only) and which
+ * source segments it came from; the hatch goes in notes with its segment ids.
+ *
+ * The script then places only paired and gap_closed walls with building.wall, and calls building.spaceInWalls at
+ * each room label. Room 904 is open (its north wall is one line, not placed), so its trace is refused and reported,
+ * not forced. One table lists each wall, room and note with its reason, its source ids and whether it was placed.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server ("run this script"), or
+ * `npm run example -- plan-read-rooms`.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+// Clear of the building in the Showcase demo, and of the A-1260 sheet's own plan.
+const BASE_FT = { x: 700, y: 400 };
+// Grid A/1 sits 36 pt from the sheet's corner. Plan lines are given in points from there (1 pt = 4 in.).
+const O = 36;
+const line = (x1: number, y1: number, x2: number, y2: number) => ({ x1: O + x1, y1: O + y1, x2: O + x2, y2: O + y2, layer: "PDF" });
+const sheetToModel = (pt: number, baseFt: number) => units.in_(units.ft(baseFt), "mm") + units.in_(units.in(pt * 4), "mm");
+
+const WALLS = [
+  // South: both faces broken at 18 to 20 pt (8 in.) with no door.
+  line(-1, -1, 18, -1), line(20, -1, 97, -1), line(1, 1, 18, 1), line(20, 1, 47, 1), line(49, 1, 95, 1),
+  // West and east.
+  line(-1, -1, -1, 73), line(1, 1, 1, 35), line(1, 37, 1, 71),
+  line(97, -1, 97, 72), line(95, 1, 95, 35), line(95, 37, 95, 72),
+  // North over room 903: two faces. Over room 904: one line on the centreline.
+  line(-1, 73, 48, 73), line(1, 71, 47, 71), line(48, 72, 96, 72),
+  // Middle walls.
+  line(47, 1, 47, 35), line(49, 1, 49, 35), line(47, 37, 47, 71), line(49, 37, 49, 71),
+  line(1, 35, 47, 35), line(1, 37, 47, 37), line(49, 35, 95, 35), line(49, 37, 95, 37),
+];
+// A 4 ft square in room 902, hatched at 45 degrees.
+const HATCH = [
+  line(76, 4, 88, 4), line(88, 4, 88, 16), line(88, 16, 76, 16), line(76, 16, 76, 4),
+  ...[-9, -6, -3, 0, 3, 6, 9].map((c) => line(76 + Math.max(0, c), 4 + Math.max(0, -c), 76 + Math.min(12, 12 + c), 4 + Math.min(12, 12 - c))),
+];
+const LABELS = [["OFFICE 901", 16, 16], ["OFFICE 902", 52, 30], ["STORE 903", 16, 52], ["STORE 904", 64, 52]] as const;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["drawing_underlay", "wall"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Read a synthetic vector PDF plan, place its paired and gap-closed walls, and trace its rooms." });
+    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const id = documents.linkCad(ctx, {
+      name: "Four rooms (synthetic).pdf", format: "pdf", host: { kind: "level", level }, paperScale: '1/2" = 1\'-0"',
+      modelAt: { x: units.ft(BASE_FT.x - O / 3), y: units.ft(BASE_FT.y - O / 3) },
+      vectors: {
+        layers: [{ name: "PDF" }],
+        segments: [...WALLS, ...HATCH],
+        texts: LABELS.map(([text, x, y]) => ({ x: O + x, y: O + y, text, height: 1.5, layer: "PDF" })),
+      },
+    });
+
+    // The window and three grid points, in sheet points and model mm. The third, off the first two's line, checks them.
+    const grid = (sx: number, sy: number) => ({ sheet: { x: O + sx, y: O + sy }, modelMm: { x: sheetToModel(sx, BASE_FT.x), y: sheetToModel(sy, BASE_FT.y) } });
+    const plan = documents.readPlan(ctx, id, {
+      crop: { minX: O - 6, minY: O - 6, maxX: O + 102, maxY: O + 78 },
+      controls: [grid(0, 0), grid(96, 0), grid(0, 72)],
+      toleranceMm: 2,
+    });
+
+    // Place what reads as a wall with both faces (or both faces across a short stated gap). Never a one-line wall.
+    const rows: Array<Record<string, string>> = [];
+    for (const w of plan.walls) {
+      const place = w.confidence === "paired" || w.confidence === "gap_closed";
+      const placed = place
+        ? building.wall(ctx, {
+          level, from: { x: units.mm(w.start.x), y: units.mm(w.start.y) }, to: { x: units.mm(w.end.x), y: units.mm(w.end.y) },
+          thickness: units.mm(w.thicknessMm), height: units.ft(9),
+        })
+        : "";
+      rows.push({
+        item: w.id, kind: "wall", reason: w.confidence + (w.gapMm !== undefined ? ` (${w.gapMm} mm bridged)` : ""),
+        sources: w.segmentIds.join(" "), placed: placed || "not placed: one line, thickness assumed",
+      });
+    }
+    // A room at each label. An open room is refused in words and reported, not forced.
+    for (const label of plan.labels) {
+      const [, name, number] = /^(.*?)\s*(\d+[A-Z]?)$/.exec(label.text) ?? [label.text, label.text, ""];
+      let placed: string;
+      try {
+        placed = building.spaceInWalls(ctx, { level, inside: { x: units.mm(label.at.x), y: units.mm(label.at.y) }, name: name ?? label.text, ...(number ? { number } : {}) });
+      } catch (e) {
+        placed = `not placed: ${(e as Error).message}`;
+      }
+      rows.push({ item: label.text, kind: "room", reason: "drawing label", sources: "drawing text", placed });
+    }
+    for (const n of plan.notes) rows.push({ item: "note", kind: "not read", reason: n.reason, sources: n.segmentIds.join(" "), placed: "not placed" });
+
+    ctx.report("Plan read", { underlay: id, grid: { mmPerPoint: plan.mmPerPoint, residualsMm: plan.residualsMm }, rows });
+    ctx.label("Walls and rooms read from a linked vector PDF plan");
+  },
+});
+```
+
 ## View annotations
 
 Read annotation IDs and shapes on one view or sheet, in pages of at most 100 with the total count and the start of the next page. On Showcase compare view-plan-l1 with its A-101 sheet using sheet-a101.
@@ -19173,6 +19284,111 @@ export default defineScript({
 
     // What the script made, for the agent: it comes back as `report` beside the preview.
     ctx.report("Levels and rooms", made);
+  },
+});
+```
+
+## Design options side by side
+
+One office unit as it stands (double glazing) against triple glazing and a window type the price book has no rate for: energy, quantity changes and first cost from one model revision, "not compared" with a reason where a metric can't run, and the same comparison on a sheet as a live block.
+
+Run it: `npm run example -- design-options-side-by-side`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/design-options-side-by-side.ts`](../../packages/bim-script/examples/design-options-side-by-side.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Design options side by side: one small office unit as it stands (double
+ * glazing) against triple glazing, and against a window type the price book
+ * has no rate for.
+ *
+ * `checks.compareOptions` reads every column from the same model revision:
+ * energy is `thermal.compareScenarios` (the analytical annual estimate), the
+ * quantity changes come from the model, and first cost prices the baseline
+ * and each option's forked model with this script's own book. The book is
+ * made up and stays in the script; it is never stored. An option the book
+ * can't price reads "not compared" with the reason, never $0. Carbon and
+ * maintenance read "not compared" until there is data for them. Ranking is
+ * per metric; there is no blended score.
+ *
+ * `documents.placeOptionComparison` puts the same comparison on a sheet as a
+ * live block: it is drawn from the model each time, so an edit to a window
+ * reprints it. First cost reads "not compared" there, since a shared sheet
+ * has no reader for a private book.
+ *
+ * Run it: `npm run example -- design-options-side-by-side`.
+ */
+import { building, checks, defineScript, documents, units, type CostSourceDef, type ScenarioOverlay } from "@permitzip/bim-script";
+
+const { mm } = units;
+// Clear of the building in the Showcase demo.
+const at = (x: number, y: number) => ({ x: mm(250000 + x), y: mm(240000 + y) });
+
+const DOUBLE = "dso-window-double";
+const TRIPLE = "dso-window-triple";
+const SPECIAL = "dso-window-special";
+
+/** A made-up price book: a rate per window type, by count. It has no rate for the special window. */
+const book: CostSourceDef = {
+  id: "dso-estimate",
+  party: { kind: "owner", id: "owner-1", label: "Owner" },
+  basis: "estimate",
+  currency: "USD",
+  effectiveDate: "2026-12-01",
+  visibility: { kind: "party_only" },
+  rates: () =>
+    ([[DOUBLE, 85_000], [TRIPLE, 125_000]] as const).map(([typeId, minor]) => ({
+      typeId,
+      unitRate: { minor, currency: "USD" },
+      measure: "qto.count",
+      per: "ea",
+      provenance: { ownedBy: { party: "owner-1" }, source: "dso-estimate", date: "2026-12-01" },
+    })),
+};
+
+const options: ScenarioOverlay[] = [
+  { scenario: { id: "triple", label: "Triple glazing", kind: "alternative" }, selectors: [{ where: { typeId: DOUBLE }, typeId: TRIPLE }] },
+  { scenario: { id: "special", label: "Special window", kind: "alternative" }, selectors: [{ where: { typeId: DOUBLE }, typeId: SPECIAL }] },
+];
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Compare a synthetic office unit's double glazing with two window options on energy, quantities and first cost." });
+    // Only seed an unlocated model. Station references and coordinates may
+    // already determine the climate even without a typed climate zone.
+    const site = building.siteLocation(ctx);
+    if (!site.climate && !site.location) building.setSiteLocation(ctx, { climate: { climateZone: "4A" } });
+    for (const [typeId, name, u, shgc] of [[DOUBLE, "Double glazed window", 2.8, 0.4], [TRIPLE, "Triple glazed window", 1.0, 0.25], [SPECIAL, "Special glazed window", 0.8, 0.2]] as const) {
+      ctx.edit({ type: "create_element_type", typeId, name, forKinds: ["opening"], values: { "architecture.thermal_transmittance": u, "architecture.shgc": shgc } });
+    }
+    const level = building.level(ctx, { name: "Options level", elevation: mm(0) });
+    const outline = [at(0, 0), at(9000, 0), at(9000, 7000), at(0, 7000)];
+    const walls = building.walls(ctx, { level, points: outline, closed: true, thickness: mm(278), height: mm(3000), values: { "material.layer_set": "architecture.ext_wall_stucco_r20", "architecture.is_external": true } });
+    building.roof(ctx, { level, form: "flat", baseOffset: mm(3000), points: outline, values: { "material.layer_set": "architecture.roof_standing_seam_r30" } });
+    for (const along of [1500, 4500, 7500]) building.window(ctx, { wall: walls.element(1), along: mm(along), width: mm(1800), height: mm(1500), sill: mm(900), typeId: DOUBLE });
+    building.spaceInWalls(ctx, { level, inside: at(4500, 3500), number: "101", name: "Office" });
+
+    const table = checks.compareOptions(ctx, { options, cost: { source: book } });
+    const usd = (minor: number) => `$${(minor / 100).toLocaleString("en-US")}`;
+    ctx.report("Design options side by side", {
+      basis: table.basis,
+      rows: [table.baseline, ...table.rows].map((r) => ({
+        option: r.label,
+        euiKbtuFt2: r.energy ? Number(r.energy.siteEuiKbtuPerFt2Yr.toFixed(2)) : "not compared",
+        annualEnergyCost: r.energy ? `$${Math.round(r.energy.annualEnergyCostUsd)}` : "not compared",
+        firstCost: r.cost ? usd(r.cost.totalMinor) : "not compared",
+        costDelta: r.cost ? usd(r.cost.deltaMinor) : "not compared",
+        changed: r.changedIds.length,
+        notCompared: r.notCompared.map((n) => `${n.metric}: ${n.reason}`),
+      })),
+      rankedBy: table.rankedBy,
+    });
+    const sheet = documents.sheet(ctx, { number: "M-262", name: "Design options side by side" });
+    documents.placeOptionComparison(ctx, sheet, { options, at: { x: mm(40), y: mm(30) } });
+    const triple = table.rows.find((r) => r.option === "triple");
+    ctx.label(`Triple glazing: ${triple?.cost ? usd(triple.cost.deltaMinor) : "cost not compared"} first cost; special window: cost ${table.rows.find((r) => r.option === "special")?.cost ? "compared" : "not compared"}`);
   },
 });
 ```

@@ -4095,6 +4095,29 @@ export default defineScript({
     topics: ["underlay", "alignment", "cad", "dwg", "pdf", "qa", "verify", "remodel", "architectural background"],
   },
   {
+    name: "documents.readPlan",
+    summary: "Reads wall candidates, doors and room labels from a window on a level-hosted vector PDF or CAD underlay, checked on three grid points. Read-only. Each wall gives a confidence reason (paired, gap_closed, single_face, layer_only) and its source segment ids; a hatch or anything else unclear goes in notes with its ids. Place accepted walls with building.wall and trace rooms at the labels with building.spaceInWalls.",
+    signature: "readPlan(ctx: ScriptContext, id: string, frame: PlanFrame): RegisteredPlan",
+    example: layout(`    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    // One PDF point is 4 in. at 1/2" = 1'-0". Two faces 2 pt apart: an 8 in. wall, 24 ft long.
+    const id = documents.linkCad(ctx, { name: "Plan.pdf", format: "pdf", host: { kind: "level", level }, paperScale: '1/2" = 1\\'-0"',
+      vectors: { layers: [{ name: "PDF" }], segments: [
+        { x1: 10, y1: 9, x2: 82, y2: 9 }, { x1: 10, y1: 11, x2: 82, y2: 11 },
+      ] } });
+    const plan = documents.readPlan(ctx, id, {
+      crop: { minX: 0, minY: 0, maxX: 100, maxY: 60 }, toleranceMm: 2,
+      controls: [
+        { sheet: { x: 10, y: 10 }, modelMm: { x: 0, y: 0 } },
+        { sheet: { x: 82, y: 10 }, modelMm: { x: 7315.2, y: 0 } },
+        { sheet: { x: 10, y: 46 }, modelMm: { x: 0, y: 3657.6 } },
+      ],
+    });
+    for (const w of plan.walls.filter((w) => w.confidence === "paired"))
+      building.wall(ctx, { level, from: { x: units.mm(w.start.x), y: units.mm(w.start.y) }, to: { x: units.mm(w.end.x), y: units.mm(w.end.y) }, thickness: units.mm(w.thicknessMm), height: units.ft(9) });
+    ctx.report("Plan read", { walls: plan.walls.map((w) => [w.id, w.confidence, w.segmentIds.join(" ")]), notes: plan.notes });`, '{ levels: true, kinds: ["drawing_underlay", "wall"] }'),
+    topics: ["vector PDF", "PDF plan", "read walls", "wall candidates", "confidence", "paired", "single_face", "gap_closed", "layer_only", "hatch", "source segments", "room labels", "plan window", "grid controls", "swing doors", "linked sheet", "read plan", "takeoff from drawing"],
+  },
+  {
     name: "documents.compareUnderlayLinework",
     summary: "Compares stored segments from two placed vector underlays on the same plane. Grouping uses a millimetre grid. A moved segment is one removal and one addition. Not a source-file, entity, annotation, or external reference check.",
     signature: "compareUnderlayLinework(ctx: ScriptContext, beforeId: string, afterId: string, opts: { readonly grid: Measure; readonly limit?: number }): UnderlayLineworkComparison",
@@ -4904,6 +4927,20 @@ export default defineScript({
     signature: "riskReport(ctx: ScriptContext, spec?: RiskReportSpec): RiskReport",
     example: route(`    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });\n    const at = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });\n    building.room(ctx, { level, number: "101", name: "Mech", outline: [at(0, 0), at(20, 0), at(20, 20), at(0, 20)] });\n    const size = routes.rect(units.in(20), units.in(12));\n    routes.along(ctx, { level, domain: "duct", size, system: { id: "supply", kind: "supply_air" }, height: units.ft(9), points: [at(2, 10), at(18, 10)] });\n    routes.along(ctx, { level, domain: "duct", size, system: { id: "return", kind: "return_air" }, height: units.ft(9), points: [at(10, 2), at(10, 18)] });\n    ctx.report("Where findings cluster", checks.riskReport(ctx, { clashes: { types: ["hard"] } }));`, '{ levels: true, kinds: ["room", "space", "question", "run_segment", "run_fitting", "mep_system"] }'),
     topics: ["risk report", "design risk", "where clashes cluster", "finding density", "heat map", "findings by room", "findings by level", "open questions by room", "weakest area", "hot spots", "coordination", "go no-go"],
+  },
+  {
+    name: "checks.compareOptions",
+    summary: "Design options side by side, read-only: the model as it stands (`baseline`) and one to four `ScenarioOverlay` options on the metrics you name, all from one model revision (`basis.revision`, plus a sha384 per option). Energy is `thermal.compareScenarios`, value for value (EUI, annual kWh, tariff cost, peaks, envelope UA); quantities are the quantity changes against the baseline; cost prices the baseline and each option's forked model with your own `CostSourceDef` (`cost: { source }`, never stored) and gives the total and the delta. A metric that can't run for a row is in `notCompared` with the reason, never a zero: no price book; a book with no rate for anything measured; an option that moves elements onto a line the book can't price, or out of what it prices; no climate zone or weather station; no conditioned area. Carbon and maintenance always read \"not compared\" for now. Each row lists `changedIds` and `skippedIds` (ids it names that aren't there). `rankedBy` is per metric, lowest first; there is no blended score. `options` omitted, empty, over four, unreadable, repeated or named `baseline`, and `metrics: []`, are refused in words. Needs a complete read (`reads: { all: true }`).",
+    signature: "compareOptions(ctx: ScriptContext, spec: CompareOptionsSpec): DesignOptionComparison",
+    example: kitExampleSource("design-options-side-by-side"),
+    topics: ["design options", "compare options", "options side by side", "alternatives", "value engineering", "energy vs cost", "first cost", "annual energy cost", "EUI", "triple glazing", "heat pump", "scenario overlay", "not compared", "embodied carbon", "maintenance", "no blended score"],
+  },
+  {
+    name: "documents.placeOptionComparison",
+    summary: "Puts design options side by side on a sheet as a live calculation block: up to four `ScenarioOverlay` options are stored on the block (each at most 400 characters as JSON, so use selectors such as `where: { classId }`), and each time the sheet is drawn the comparison runs on the model as it stands. An edit reprints it; an undo prints it as before. The table has energy, elements and quantities changed, a \"not compared, and why\" list and the per-metric ranking. First cost reads \"not compared\" on a sheet, since prices are private and a shared sheet has no reader: price with `checks.compareOptions` and your own book. Returns the block id.",
+    signature: "placeOptionComparison(ctx: ScriptContext, sheetRef: string, spec: PlaceOptionComparisonSpec): string",
+    example: kitExampleSource("design-options-side-by-side"),
+    topics: ["design options sheet", "options side by side", "live comparison table", "calc block", "alternatives sheet", "compare options on a sheet"],
   },
   {
     name: "documents.planVisibility",

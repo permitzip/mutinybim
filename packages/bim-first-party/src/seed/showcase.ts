@@ -229,6 +229,7 @@ import { showcaseSheetScripting } from "./showcase-sheet-scripting";
 import { showcaseOpeningSills } from "./showcase-opening-sills";
 import { showcaseCeilingPlanHeaders } from "./showcase-ceiling-plan-headers";
 import { showcaseDoorHoles } from "./showcase-door-holes";
+import { showcasePlanReadSetup, showcasePlanReadSheet } from "./showcase-plan-read";
 import { EXCLUDE_STOREFRONT, showcaseMullionSettings, showcaseStorefront, showcaseWindowGlass } from "./showcase-storefront";
 import { showcaseStorefrontInWall } from "./showcase-storefront-in-wall";
 import { showcaseWallTypeThickness, showcaseWallTypeThicknessSheet } from "./showcase-wall-type-thickness";
@@ -380,6 +381,7 @@ import { DOOR_CLEARANCE_SYSTEM, showcaseDoorClearance, showcaseDoorClearanceShee
 import { showcaseRooftopFootprint, showcaseRooftopFootprintSheet } from "./showcase-rooftop-footprint";
 import { ROOF_OPENINGS_SYSTEMS, showcaseRoofOpenings, showcaseRoofOpeningsSheet } from "./showcase-roof-openings";
 import { RISK_REPORT_SYSTEMS, showcaseRiskReport, showcaseRiskReportSheet } from "./showcase-risk-report";
+import { showcaseDesignOptionsSheet } from "./showcase-design-options";
 import { showcaseWindowTrim, showcaseWindowTrimSheet } from "./showcase-window-trim";
 import { showcasePlantingLayout } from "./showcase-planting-layout";
 import { showcaseAnnotated3dView, showcaseAnnotated3dViewSheet, showcaseAnnotated3dViewTags } from "./showcase-annotated-3d-view";
@@ -8785,6 +8787,16 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseOpeningSills());
   // A-1098: one door size in three holes: its own, a frame opening past it, and one off to a side.
   m = runCmds(m, showcaseDoorHoles());
+  // A-1260: walls read from a linked vector PDF plan beside the read's report; rooms are traced on a copy only.
+  m = runCmds(m, showcasePlanReadSetup());
+  m = runCmds(m, showcasePlanReadSheet(m, (base, commands) => {
+    try {
+      runCmds(base, commands);
+      return null;
+    } catch (err) {
+      return err instanceof Error ? err.message : String(err);
+    }
+  }));
   // A-1105: the wall over an opening, in a ceiling plan beside the floor plan and elevation of the same wall.
   m = runCmds(m, showcaseCeilingPlanHeaders());
   // A-1111: a storefront whose mullions, bars and glass stop at its double door and window.
@@ -9160,6 +9172,8 @@ function buildShowcase(modelId: string): ModelState {
     m = runCmds(m, showcaseRiskReport());
     m = runCmds(m, showcaseRiskReportSheet(Object.values(m.elements).filter((el) => !before[el.id] && ["room", "run_segment", "run_fitting"].includes(String(el.kind))).map((el) => el.id)));
   }
+  // G-975: design options side by side, a live block that compares the model with two options each time it is drawn.
+  m = runCmds(m, showcaseDesignOptionsSheet());
   // A-1101: window surrounds and install kits on a facade's outside face; neither is outside the building, and a kit in a window's opening meets no wall.
   m = runCmds(m, showcaseWindowTrim());
   m = runCmds(m, showcaseWindowTrimSheet(m));
