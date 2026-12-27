@@ -3,7 +3,7 @@ import { sectionalDoorCommands, sprinkleredDecision, type SprinkleredSpec } from
 import { readSprinklered } from "./sprinklered";
 export type { SprinklerEvidenceState, SprinkleredReport, SprinkleredSpec } from "@permitzip/bim-pack-architecture";
 import { asRoof, roofHolesCommand, encodeRailingPath, INSULATION_THICKNESS, TRIM_PROFILE_SHAPES, trimProfileSection, type TrimProfileShape, RAFTER_INSULATION_KIND, RAILING_PATH_KEY, RAILING_PATH_MAX_POINTS, railingPathClosed, railingPathForDrawing, railingPlacementEnd, SWEEP_SECTION_MAX_LENGTH } from "@permitzip/bim-pack-architecture";
-import { isReadonlyArray, componentBaseMm, pointInOutline, outlineCcw, readSlabEdgeThickenings, PARAM_TEXT_DEFAULT_MAX, SWEEP_PATH_MAX_POINTS, SWEEP_SECTION_MAX_CORNERS, signedPolygonArea, memberSectionOutline, elementPlacementOf, isBuildingStoryLevel, measuredPlanRings, polygonAreaAndCentroid, roundBore, storedComponentHeightMm, toBinding, withLineBase, withLineTop, type LineBase, type LinePlacement, type LineTop, withMovedLineEnd } from "@permitzip/bim-kernel";
+import { isReadonlyArray, componentBaseMm, distanceToOutline, pointInOutline, segmentSpansInOutline, outlineCcw, readSlabEdgeThickenings, PARAM_TEXT_DEFAULT_MAX, SWEEP_PATH_MAX_POINTS, SWEEP_SECTION_MAX_CORNERS, signedPolygonArea, memberSectionOutline, elementPlacementOf, isBuildingStoryLevel, measuredPlanRings, polygonAreaAndCentroid, roundBore, storedComponentHeightMm, toBinding, withLineBase, withLineTop, type LineBase, type LinePlacement, type LineTop, withMovedLineEnd } from "@permitzip/bim-kernel";
 import { storeyWallFacePartCopy } from "./storey-wall-face-part-copy";
 import { buttFooting as buttFootingImpl, unbuttFooting as unbuttFootingImpl, type ButtFootingResult, type ButtFootingSpec, type UnbuttFootingResult, type UnbuttFootingSpec } from "./kit-footing-butt";
 import { assignFoundationType as assignFoundationTypeImpl, duplicateFoundationType as duplicateFoundationTypeImpl, foundationType as foundationTypeImpl, previewFoundationTypes as previewFoundationTypesImpl, renameFoundationType as renameFoundationTypeImpl, type FoundationTypeSpec } from "./kit-foundation-types";
@@ -308,13 +308,22 @@ function hostedOpeningsAt(elements: ModelState["elements"], host: BimElement, at
   });
 }
 
-/** Each opening's middle and overall size, at most ten. */
+/** Overall size and a point inside each opening where possible, at most ten. */
 function openingList(holes: readonly (readonly Vec2[])[], intro: string): string {
   if (holes.length === 0) return "It has none.";
   const each = holes.slice(0, 10).map((hole) => {
     const xs = hole.map((p) => p.x), ys = hole.map((p) => p.y);
     const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)].map(Math.round) as [number, number, number, number];
-    return `${x1 - x0} x ${y1 - y0} centered at (${Math.round((x0 + x1) / 2)}, ${Math.round((y0 + y1) / 2)})`;
+    const size = `${x1 - x0} x ${y1 - y0}`;
+    const y = Math.round((y0 + y1) / 2), middle = Math.round((x0 + x1) / 2);
+    // A second cut may sit in the notch of this one. Never suggest its point for closing this cut.
+    const inside = (x: number) => pointInOutline({ x, y }, hole) && distanceToOutline({ x, y }, hole) > 1e-6;
+    if (inside(middle)) return `${size} centered at (${middle}, ${y})`;
+    const widest = segmentSpansInOutline(hole, { x: x0, y }, { x: x1, y })
+      .sort(([a, b], [c, d]) => (d - c) - (b - a))[0];
+    if (!widest) return size;
+    const x = Math.round(x0 + (widest[0] + widest[1]) / 2);
+    return inside(x) ? `${size} containing (${x}, ${y})` : size;
   });
   return `${intro} ${each.join("; ")}${holes.length > each.length ? `; and ${holes.length - each.length} more` : ""}, in mm.`;
 }

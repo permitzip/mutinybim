@@ -227,11 +227,23 @@ describe("openings and the shape of a roof", () => {
       const one = await script(cutTwice, (ctx) => { building.removeOpening(ctx, { host, at: point(9000, 4500) }); });
       expect(holes(one)).toEqual([holes(cutTwice)[0]]);
       // In the L's notch there is no opening, so nothing is closed.
-      await expect(script(one, (ctx) => { building.removeOpening(ctx, { host, at: point(5000, 3000) }); })).rejects.toThrow(`No opening in ${host} is at (5000, 3000) mm. It has 4000 x 2500 centered at (4000, 2250), in mm.`);
+      await expect(script(one, (ctx) => { building.removeOpening(ctx, { host, at: point(5000, 3000) }); })).rejects.toThrow(`No opening in ${host} is at (5000, 3000) mm. It has 4000 x 2500 containing (2500, 2250), in mm.`);
       const none = await script(one, (ctx) => { building.removeOpening(ctx, { host, at: point(2500, 3000) }); });
       expect(holes(none)).toEqual([]);
       expect(measureElement(none.elements, none.elements[host]!)?.values["qto.area"]).toBe(measureElement(start.elements, start.elements[host]!)?.values["qto.area"]);
       await expect(script(none, (ctx) => { building.removeOpening(ctx, { host, at: point(2500, 3000) }); })).rejects.toThrow(/It has none/);
+    });
+
+    it("suggests a point inside the L, even when its box center would close a different opening", async () => {
+      const two = await script(await saved(), (ctx) => {
+        add(ctx, { points: L.map(([x, y]) => point(x, y)) });
+        add(ctx, { center: point(4000, 2250), width: units.mm(200), depth: units.mm(200) });
+      });
+      await expect(script(two, (ctx) => { building.removeOpening(ctx, { host, at: point(5000, 3000) }); })).rejects.toThrow(
+        "4000 x 2500 containing (2500, 2250); 200 x 200 centered at (4000, 2250)",
+      );
+      const one = await script(two, (ctx) => { building.removeOpening(ctx, { host, at: point(2500, 2250) }); });
+      expect(holes(one)).toEqual([holes(two)[1]]);
     });
 
     it("refuses corners with a size, and corners that cross", async () => {
