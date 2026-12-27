@@ -9,7 +9,7 @@
 import type { TriangleMesh } from "@permitzip/bim-geometry";
 import { addImportedBodyFallback, exampleFoldingLeaves, isPartModel3, type PartTypeDefinition, CLASS_POINT, CLASS_SOLIDS_POINT, DEFAULT_SETTINGS, executeCommand, importedBodiesChanged, withUpgradePolicy, type BimElement, type Command, type LinkedSurfaceSource, type ModelState } from "@permitzip/bim-kernel";
 import { modelInForce, contribute, definePack, PACK_CONTRACT_VERSION, PackSet, setModelStateBinder, withModelStatePacks } from "@permitzip/bim-kernel/packs";
-import { finish, lintEdit, LintEngine, readLintConfig } from "@permitzip/bim-lint";
+import { finish, keptProposalChecks, lintEdit, LintEngine, mergeProposalChecks, mergeProposalChecksAsync, ProposalCheckReuse, readLintConfig, type ProposalCheckRunner } from "@permitzip/bim-lint";
 import { landedDiff, verifyLanded, verifyLandedInTurns, type VerifyLandedInput } from "../src";
 import { clashSteps, type ClashIndexReuse } from "../src/kit-checks";
 
@@ -296,20 +296,29 @@ describe("the check after a save", () => {
   });
 });
 
-it("updates a clash box when a vendor body becomes available in this model without a global file event", () => {
+/** A part type whose vendor file reaches 9 m to its right: 2,400 mm wide until the file is there. */
+function withVendorFan(): PartTypeDefinition {
   const folding = exampleFoldingLeaves();
   const { model } = folding;
   if (!model || !isPartModel3(model)) throw new Error("folding leaves have bodies");
   const ref = { fileId: "file-1", format: "gltf" as const, contentHash: "sha256:fan", mmPerUnit: 1 };
-  const def: PartTypeDefinition = { ...folding, model: { ...model, features: [...model.features, { kind: "imported", id: "fan", name: "Fan", operation: "join", body: ref, at: { x: 9000, y: 0, z: 0 } }], bodies: model.bodies.map((b) => (b.id === "second" ? { ...b, features: [...b.features, "fan"] } : b)) } };
+  return { ...folding, model: { ...model, features: [...model.features, { kind: "imported", id: "fan", name: "Fan", operation: "join", body: ref, at: { x: 9000, y: 0, z: 0 } }], bodies: model.bodies.map((b) => (b.id === "second" ? { ...b, features: [...b.features, "fan"] } : b)) } };
+}
+
+/** The file, which arrives without a word, as a previewed vendor body does, and for one model alone. */
+function silentFile(): { readonly release: () => void; readonly loadFor: (modelId: string | null) => void } {
   const fan: TriangleMesh = { positions: new Float32Array([0, 0, 0, 10, 0, 0, 0, 10, 0, 0, 0, 10]), indices: new Uint32Array([0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3]), triangleCount: 4, bounds: { min: [0, 0, 0], max: [10, 10, 10] } };
-  // The file arrives without a word, as a previewed vendor body does, and only one of the two models holds it.
   let loadedFor: string | null = null;
-  const release = addImportedBodyFallback({ body: () => (loadedFor !== null && modelInForce() === loadedFor ? fan : null) });
+  return {
+    release: addImportedBodyFallback({ body: () => (loadedFor !== null && modelInForce() === loadedFor ? fan : null) }),
+    loadFor: (modelId) => { loadedFor = modelId; },
+  };
+}
+
+it("updates a clash box when a vendor body becomes available in this model without a global file event", () => {
+  const demo = changed(base, (records) => { if (records.cabinet) records.cabinet.definition = withVendorFan(); });
+  const { release, loadFor } = silentFile();
   try {
-    const demo = changed(base, (records) => {
-      if (records.cabinet) records.cabinet.definition = def;
-    });
     const read = (previous?: LintEngine) => withModelStatePacks(demo, () => {
       const engine = new LintEngine();
       finish(engine.buildSteps(demo, [], previous && { engine: previous, changedIds: new Set<string>() }));
@@ -317,7 +326,7 @@ it("updates a clash box when a vendor body becomes available in this model witho
     });
     const before = read();
     expect(before.localBody("p-0")?.box.max.x).toBe(2400);
-    loadedFor = demo.modelId;
+    loadFor(demo.modelId);
     const expected = read().localBody("p-0")?.box;
     expect(expected?.max.x).toBe(9010);
     const after = read(before);
@@ -333,7 +342,7 @@ it("updates a clash box when a vendor body becomes available in this model witho
     } finally {
       timer.mockRestore();
     }
-    loadedFor = null;
+    loadFor(null);
     finish(steps);
     // The first batch saw the vendor part and the last one saw the original body.
     expect(mixed.localBody("p-0")?.box).toEqual(expected);
@@ -343,18 +352,18 @@ it("updates a clash box when a vendor body becomes available in this model witho
     // An index moved along by an edit elsewhere takes the file up too, and so does one whose model has not changed.
     const moved = changed(demo, (records) => { if (records.w1) records.w1.height = 3100; });
     for (const [to, ids] of [[moved, ["w1"]], [demo, []]] as const) {
-      loadedFor = null;
+      loadFor(null);
       const kept = read();
-      loadedFor = demo.modelId;
+      loadFor(demo.modelId);
       kept.advance(to, ids);
       expect(kept.localBody("p-0")?.box).toEqual(expected);
-      loadedFor = null;
+      loadFor(null);
       kept.advance(demo, ids);
       expect(kept.localBody("p-0")?.box).toEqual(before.localBody("p-0")?.box);
     }
     // The check of an edit has it on both sides, so what the file brought is not laid to the edit.
     const kept = read();
-    loadedFor = demo.modelId;
+    loadFor(demo.modelId);
     const boxes: number[] = [];
     const run = LintEngine.prototype.run;
     const watching = jest.spyOn(LintEngine.prototype, "run").mockImplementation(function (this: LintEngine, ...args) {
@@ -367,4 +376,75 @@ it("updates a clash box when a vendor body becomes available in this model witho
   } finally {
     release();
   }
+});
+
+describe("an answer kept for a merge proposal", () => {
+  /** One modeled part, and a block that stands where only its vendor file reaches. */
+  const blocked = () => {
+    const alone = changed(base, (records) => {
+      for (const [id, record] of Object.entries(records)) if (record.kind !== "level" && record.kind !== "part_type" && id !== "p-0") delete records[id];
+      if (records.cabinet) records.cabinet.definition = withVendorFan();
+    });
+    return apply(alone, { ...place("block", 9005, 5), typeId: "block-type", partType: { ...cabinet, typeName: "Block" } });
+  };
+  const clashesOf = (checks: { readonly top: readonly { readonly check: string; readonly elementIds: readonly string[] }[] }) =>
+    checks.top.filter((f) => f.check === "clash" && f.elementIds.includes("p-0") && f.elementIds.includes("block"));
+
+  it("goes when a shape file loads for this model alone, and when it is removed", () => {
+    const demo = blocked();
+    const { release, loadFor } = silentFile();
+    try {
+      const reuse = new ProposalCheckReuse();
+      const ask = () => mergeProposalChecks(demo, ["p-0"], { reuse });
+      const found: number[] = [];
+      for (const file of [null, demo.modelId, null]) {
+        loadFor(file);
+        expect(keptProposalChecks(demo, ["p-0"], { reuse })).toBeUndefined();
+        const answer = ask();
+        expect(answer).toEqual(mergeProposalChecks(demo, ["p-0"]));
+        found.push(clashesOf(answer).length);
+        // With nothing changed it is the kept one.
+        expect(ask()).toBe(answer);
+        expect(keptProposalChecks(demo, ["p-0"], { reuse })).toBe(answer);
+      }
+      expect(found[0]).toBe(0);
+      expect(found[1]).toBeGreaterThan(0);
+      expect(found[2]).toBe(0);
+      expect(reuse.work).toMatchObject({ checked: 3, reused: 6, indexed: 1 });
+    } finally {
+      release();
+    }
+  });
+
+  it("goes for a host that runs the checks in another process too, and is never one the file loaded during", async () => {
+    const demo = blocked();
+    const { release, loadFor } = silentFile();
+    try {
+      const reuse = new ProposalCheckReuse();
+      let during = () => {};
+      let runs = 0;
+      const run: ProposalCheckRunner = (model, { changedIds, ...options }) => {
+        runs += 1;
+        during();
+        return Promise.resolve(mergeProposalChecks(model, changedIds, options));
+      };
+      const ask = () => mergeProposalChecksAsync(demo, ["p-0"], { reuse, run });
+      expect(clashesOf(await ask())).toEqual([]);
+      await ask();
+      expect(runs).toBe(1);
+      loadFor(demo.modelId);
+      expect(clashesOf(await ask())).not.toEqual([]);
+      expect(runs).toBe(2);
+      // The file goes while this one is worked out, and comes back afterwards.
+      const other = () => mergeProposalChecksAsync(demo, ["block"], { reuse, run });
+      during = () => loadFor(null);
+      expect(clashesOf(await other())).toEqual([]);
+      during = () => {};
+      loadFor(demo.modelId);
+      expect(clashesOf(await other())).not.toEqual([]);
+      expect(runs).toBe(4);
+    } finally {
+      release();
+    }
+  });
 });
