@@ -9993,7 +9993,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseEnergyCodeEdits());
   m = runCmds(m, showcaseEnergyCodeSheet(m));
   // G-950: the services a planned cut in the Level 1 wet wall would hit (checks.servicesIn), read from the finished campus.
-  m = runCmds(m, showcaseHiddenServicesSheet());
+  m = runCmds(m, showcaseHiddenServicesSheet(m));
   // Read the finished campus so all placed fixtures participate, including later studies.
   const inventory = partInventoryOf(m, { by: "mark", rows: [
     { key: "L-1", quantity: 1, services: ["domestic_cold_water", "domestic_hot_water", "sanitary"] },
