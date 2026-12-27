@@ -261,6 +261,13 @@ export interface EpJsonSplitRoom {
   readonly zoneNames: readonly string[];
 }
 
+interface SurfaceSource {
+  readonly spaceId: ElementId;
+  readonly adjacentSpaceId?: ElementId;
+  readonly boundaryId?: ElementId;
+  readonly openingId?: ElementId;
+}
+
 export interface EpJsonCompileResult {
   /** The requested envelope ACH, if any, for the design-day input receipt. */
   readonly infiltrationAch?: number;
@@ -270,6 +277,8 @@ export interface EpJsonCompileResult {
   readonly boundaries: ModelAnalyticalBoundaries;
   readonly spaceToZoneName: ReadonlyMap<ElementId, string>;
   readonly zoneNameToSpaceId: ReadonlyMap<string, ElementId>;
+  /** Original model IDs by exported polygon path. Kept outside the EnergyPlus document and its digest. */
+  readonly surfaceSources: ReadonlyMap<string, SurfaceSource>;
   readonly designConditions: readonly SiteDesignCondition[];
   readonly watchedElementIds: readonly ElementId[];
   readonly warnings: readonly string[];
@@ -822,6 +831,8 @@ const GLAZED_WALL_WINDOW_LINEAR_SCALE = 0.99;
 const MOST_OPENING_SHARE = GLAZED_WALL_WINDOW_LINEAR_SCALE ** 2;
 
 interface PendingSurface {
+  /** Preserve both rooms even when a partial wall leaves an adiabatic remainder. */
+  readonly source: SurfaceSource;
   readonly name: string;
   readonly spaceId: ElementId;
   readonly zoneName: string;
@@ -1119,6 +1130,11 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
       surfaceThermalAssemblies.set(s.id, resolvedAssembly);
       const pending: PendingSurface = {
         name: surfName,
+        source: {
+          spaceId: sp.spaceId,
+          ...(s.adjacency.kind === "surface" ? { adjacentSpaceId: s.adjacency.adjacentSpaceId } : {}),
+          ...(s.sourceElementId ? { boundaryId: s.sourceElementId } : {}),
+        },
         spaceId: sp.spaceId,
         zoneName,
         surface: s,
@@ -1595,6 +1611,8 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
 
   warnings.push(...unfilledOpeningWarnings(model, filteredSpaces));
 
+  // Export names are sanitized and uniquified, so they cannot recover the original IDs.
+  const surfaceSources = new Map<string, SurfaceSource>();
   // Emit BuildingSurface:Detailed and FenestrationSurface:Detailed
   for (const ps of pendingSurfaces) {
     const { surface } = ps;
@@ -1616,6 +1634,7 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
       surfEntry.outside_boundary_condition_object = outsideBoundaryConditionObject;
     }
     surfacesObj[ps.name] = surfEntry;
+    surfaceSources.set(`BuildingSurface:Detailed.${ps.name}.vertices`, ps.source);
 
     // EnergyPlus forbids windows/doors on Adiabatic or Ground surfaces.
     if (outsideBoundaryCondition === "Adiabatic" || outsideBoundaryCondition === "Ground") {
@@ -1673,6 +1692,7 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
         fenEntry[`vertex_${i + 1}_z_coordinate`] = roundN(v[2] / 1000, 4);
       }
       fenestrationsObj[fenName] = fenEntry;
+      surfaceSources.set(`FenestrationSurface:Detailed.${fenName}`, { ...ps.source, openingId: sub.elementId });
     }
     if (scale < 1 && written > 0) {
       const what = surfaceTypeOf(surface.category) === "Wall" ? "wall" : "roof";
@@ -1693,6 +1713,7 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
         fenEntry[`vertex_${i + 1}_z_coordinate`] = roundN((c[2] + (v[2] - c[2]) * GLAZED_WALL_WINDOW_LINEAR_SCALE) / 1000, 4);
       });
       fenestrationsObj[fenName] = fenEntry;
+      surfaceSources.set(`FenestrationSurface:Detailed.${fenName}`, ps.source);
       subSurfaceConstructionNames.set(`${surface.id}:glazing`, ps.glazedWindow.constructionName);
     }
   }
@@ -2032,6 +2053,7 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
     boundaries,
     spaceToZoneName,
     zoneNameToSpaceId,
+    surfaceSources,
     designConditions,
     watchedElementIds,
     warnings,
