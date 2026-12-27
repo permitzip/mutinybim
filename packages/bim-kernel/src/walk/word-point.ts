@@ -14,13 +14,17 @@ import type { WalkAddedKind, WalkAddedWord, WalkDo, WalkWordUse } from "./words"
  * Each function must be quick and give the same answer every time for the
  * same input: it runs while people walk, and a play must end the same way in
  * a viewer and in a script. One that throws counts as no.
+ *
+ * Someone with a guest link gets a word's numbers, yes and no, and the names
+ * every word shares (part, interaction, state, place, role, counter,
+ * objective). Any other text in it stays behind (play/game.ts).
  */
 
 /** Something that happened in a play. Names are the game's own. */
 export interface WalkHappening {
   /** One of the kernel's `when` kinds. */
   readonly kind: string;
-  /** Who did it, a person or an NPC; absent when nobody did. */
+  /** Who did it, a person or an NPC; absent when nobody did. One of several people in a role goes by the role and a number: `isWalkSeatOf` says whether that is who a word means. */
   readonly role?: string;
   readonly part?: string;
   readonly interaction?: string;
@@ -33,6 +37,12 @@ export interface WalkHappening {
   readonly objective?: string;
   readonly seconds?: number;
   readonly every?: boolean;
+  /** `role` is one people can play. */
+  readonly person?: boolean;
+  /** Whom they came near, and the word's own `withinMm` and `sees`. */
+  readonly other?: string;
+  readonly withinMm?: number;
+  readonly sees?: boolean;
   /** Where a thing was set down. */
   readonly at?: RunPoint;
 }
@@ -41,17 +51,22 @@ export interface WalkHappening {
 export interface WalkNow {
   /** Seconds played. */
   seconds(): number;
-  counter(name: string): number | undefined;
+  /** `who`: for a counter each person has of their own. Left out, or a role several play: the highest of theirs. */
+  counter(name: string, who?: string): number | undefined;
   /** The state's name; null when the part stands in none of them. */
   state(part: string, interaction: string): string | null | undefined;
   /** What a dial is turned to. */
   reading(part: string, interaction: string): number | undefined;
-  /** Whether this role, or anyone, carries it. */
+  /** Whether this person or role, or anyone, carries it. */
   holds(part: string, role?: string): boolean | undefined;
   inside(place: string, role?: string): boolean | undefined;
   /** Whether a point is in a place. */
   covers(place: string, at: RunPoint): boolean | undefined;
   done(objective: string): boolean | undefined;
+  /** How far apart two roles are, in millimetres. Undefined while either is nowhere. */
+  apart(role: string, other: string): number | undefined;
+  /** Whether `role` notices `other`: near and ahead, with no wall, shut door or hiding place between. */
+  sees(role: string, other: string): boolean | undefined;
 }
 
 interface WalkWordBase {
