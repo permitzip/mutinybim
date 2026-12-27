@@ -125,6 +125,17 @@ it("moves a main with its risers and its branch, joined as they were, and one Un
 it("is out of date once the framing moves or changes", async () => {
   const m = await run(house, (ctx) => { branched(ctx, 6, water("s-n", "N")); });
   const got = await suggest(m, "N");
+  // Replaying a candidate from before a drawing was tagged cannot silently
+  // discard the tag if its replacement would remove the original run.
+  const main = runsOf(m, "s-n").find((s) => s.branches.length)!.id;
+  const tagged = apply(m, [
+    { type: "create_view", viewId: "net-plan", name: "Service plan", viewType: "floor_plan", props: { level: ids.l1!, scale: 48 } },
+    { type: "add_drawing_item", itemId: "net-tag", ownerId: "net-plan", shape: "tag", points: [{ x: 2300, y: 1800 }], tag: { elementId: main, template: "auto", leader: true } },
+  ] as Command[]);
+  const candidate = got.suggestions[0]!;
+  const replace = { type: "delete_elements", ids: [main], policy: "disconnect" } as Command;
+  await expect(use(tagged, got, { ...candidate, commands: [replace, ...candidate.commands] })).rejects.toThrow(/drawing tag.*net-tag/);
+  expect(tagged.elements["net-tag"]).toBeDefined();
   const moved = apply(m, [{ type: "set_element_values", elementIds: [ids.floor!], values: { "struct.floor_joist_spacing_mm": 304.8 } } as never]);
   await expect(use(moved, got)).rejects.toThrow(/changed since this was suggested/);
   // A way that isn't clear can't be used at all.
