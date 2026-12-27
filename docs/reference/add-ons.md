@@ -244,7 +244,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | IFC relationships | 1 |
 | Linked model categories in plans | 1 |
 | Linked model elements as reference geometry | 2 |
-| Lint rules | 55 |
+| Lint rules | 56 |
 | Materials | 8 |
 | Measure rules | 8 |
 | Network adapters | 1 |
