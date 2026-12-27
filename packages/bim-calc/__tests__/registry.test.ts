@@ -168,6 +168,16 @@ describe("the catalogue", () => {
       "plumbing.water_heater",
       "plumbing.water_meter",
       // Round 14: Structural is first-party.
+      "struct.cfs_built_up_column",
+      "struct.cfs_header",
+      "struct.cfs_member",
+      "struct.cfs_prescriptive",
+      "struct.cfs_select",
+      "struct.cfs_shear_wall",
+      "struct.cfs_spans",
+      "struct.cfs_strap_wall",
+      "struct.cfs_track",
+      "struct.cfs_uplift",
       "struct.gravity_load_path",
       "struct.pad_footing_assembly",
       "struct.prestressed_member",
@@ -179,6 +189,9 @@ describe("the catalogue", () => {
       "struct.w_beam_strength_model",
       "struct.wall_footing",
       "struct.wood_beam",
+      // Bearing and dowel-type connections, NDS 2018 only.
+      "struct.wood_bearing",
+      "struct.wood_connection",
       // Wood floor members, from the floor framing, NDS 2018 only.
       "struct.wood_floor_member",
       // Wood header selection and stud compression, NDS 2018 only, from the project's NDS Code of Record.

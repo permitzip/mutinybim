@@ -1,5 +1,5 @@
 import type { ServiceCatalogElement } from "../catalog/types";
-import { LAYER_TOLERANCE_MM, LAYER_TOLERANCE_SHARE, layerToleranceMm } from "../elements/material-layers";
+import { LAYER_TOLERANCE_MM, LAYER_TOLERANCE_SHARE, layerSumAgainst, layerToleranceMm } from "../elements/material-layers";
 import { MATERIAL_EXTERIOR_SIDE_KEY, MATERIAL_ID_KEY, MATERIAL_LAYER_SET_KEY, type MaterialDef } from "../materials/contract";
 import {
   MAX_PROJECT_LAYERS,
@@ -273,8 +273,13 @@ export class ImportLayerPlanner {
     const usage = layers.usage;
     if (!usage) return "no_usage";
     const tol = layerToleranceMm(thickness);
-    const sum = layers.layers.reduce((s, l) => s + l.thicknessMm, 0);
-    if (Math.abs(sum - thickness) > tol) return "thickness";
+    const { layersMm: sum, differenceMm } = layerSumAgainst(layers.layers, thickness);
+    if (Math.abs(differenceMm) > tol) return "thickness";
+    const body = usage.body;
+    // Use the same exact sum at each face as for the thickness. A centred wall starts at a negative offset.
+    const fitsFrom = (start: number) => !!body
+      && Math.abs(layerSumAgainst([{ thicknessMm: start }], body.lo).differenceMm) <= tol
+      && Math.abs(layerSumAgainst([{ thicknessMm: start }, { thicknessMm: sum }], body.hi).differenceMm) <= tol;
     const t = usage.towards;
     if (host === "across") {
       if (own.kind !== "wall") return "direction_wall";
@@ -285,14 +290,12 @@ export class ImportLayerPlanner {
       const across = len > 0 ? (t.x * -dy + t.y * dx) / len : 0;
       if (Math.abs(t.z) > 1 - SQUARE || Math.abs(across) < SQUARE) return "direction_wall";
       if (!usage.body) return "no_body";
-      if (Math.abs(usage.startMm - usage.body.lo) > tol || Math.abs(usage.startMm + sum - usage.body.hi) > tol) return "place";
+      if (!fitsFrom(usage.startMm)) return "place";
       // The first layer is on the face the layers are built up from: the one against `towards`.
       return { order: layers.layers, side: across > 0 ? "right" : "left" };
     }
     if (Math.abs(t.z) < SQUARE) return "direction_up";
     if (!usage.body) return "no_body";
-    const body = usage.body;
-    const fitsFrom = (start: number) => Math.abs(start - body.lo) <= tol && Math.abs(start + sum - body.hi) <= tol;
     // Some exporters write a slab's layers as AXIS3 NEGATIVE with the offset +their total, the body one thickness
     // under the reference plane: the layers start at that plane and run down. Read by the IFC rule they would sit
     // above the plane, beside the body. Taken that way only when the offset is the layers' total and they then fill
