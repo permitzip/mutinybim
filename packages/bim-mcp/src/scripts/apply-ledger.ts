@@ -153,9 +153,13 @@ export async function duringBranchChecks<T>(work: () => Promise<T>): Promise<T> 
 }
 
 /** Inside a run: an ending nobody read yet is shown only while `holds` says so. Otherwise the same call runs again. */
-export function pinRunFreshness(holds: (extra: unknown) => Promise<boolean>): void {
+export function pinRunFreshness(check: (extra: unknown) => Promise<boolean>, kind: "branch_checks" | "revision" = "branch_checks"): void {
   const running = current.getStore();
   if (!running) return;
+  // Only checks that can launch more work may answer pending. A revision read is
+  // repeated on every poll, so marking it pending can make a finished run
+  // permanently unreadable when the read takes longer than the polling budget.
+  const holds = kind === "revision" ? check : (reader: unknown) => duringBranchChecks(() => check(reader));
   const prior = running.holds;
   running.holds = prior ? async reader => await prior(reader) && await holds(reader) : holds;
 }
@@ -518,7 +522,7 @@ export function createApplyLedger(options: ApplyLedgerOptions = {}): ApplyLedger
           // across polls and let it answer pending, just like the original run.
           const holds = before?.holds;
           if (before && holds) {
-            if (await duringBranchChecks(() => holds(call.extra)).catch(() => false)) {
+            if (await Promise.resolve().then(() => holds(call.extra)).catch(() => false)) {
               entry.holds = holds;
               return before.result;
             }
