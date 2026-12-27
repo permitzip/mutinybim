@@ -42,6 +42,8 @@ it("never says a stage passes when part of it is open", () => {
   const got = stages(before());
   expect(before()[0]).toBe("framing: 23 of 23 sets pass");
   expect(got).toMatchObject({ member_design: "incomplete", gravity: "review_required", lateral: "incomplete", connections: "incomplete", anchors: "not_started", concealed_spaces: "pass", services: "pass", lumber: "review_required", panels: "incomplete", purchase: "incomplete", fabrication: "incomplete" });
+  // The house and wing floors pass 1,000 sq ft together: that is answered, not missed.
+  expect(report["5b. Fire blocking"]).toMatchObject({ complete: true, open: expect.arrayContaining([expect.stringMatching(/^noted: Floor framings .*stand side by side, 1161 sq ft together/)]) });
   // Each one that isn't a pass gives its reason.
   for (const row of before().slice(1)) if (!row.endsWith("pass")) expect(row).toMatch(/^[a-z_]+: [a-z_]+\. ./);
 });

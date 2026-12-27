@@ -23819,7 +23819,11 @@ export default defineScript({
       if (first) structural.chooseConnector(ctx, connectors, { connection: c.id, product: first.productId });
     }
     ctx.report("5a. Connectors", structural.connectorsOf(ctx, connectors).connections.map((c) => `${c.id}: ${c.model ?? "none"}, ${c.places.length} places, ${c.status}, ${c.choice}`));
-    const fire = structural.fireBlocking(ctx, { framing, dwelling: { kind: "one_family", source: SAMPLE }, material: { kind: "lumber_2x", source: "SAMPLE: IRC R302.11.1 item 1" }, amendments: { text: "none", source: "SAMPLE: local ordinance" }, spaces: [{ kind: "stringers", stair: stairs, count: 3, size: "2x12", underside: "closed", source: SAMPLE }] });
+    const concealed = { framing, dwelling: { kind: "one_family" as const, source: SAMPLE }, material: { kind: "lumber_2x" as const, source: "SAMPLE: IRC R302.11.1 item 1" }, amendments: { text: "none", source: "SAMPLE: local ordinance" }, spaces: [{ kind: "stringers" as const, stair: stairs, count: 3, size: "2x12" as const, underside: "closed" as const, source: SAMPLE }] };
+    const fire = structural.fireBlocking(ctx, concealed);
+    // The house and wing floors meet, and together pass 1,000 sq ft. The ceiling and the joists decide whether that asks for draftstops.
+    const large = structural.fireBlockingOf(ctx, fire).places.filter((p) => p.kind === "draftstop" && p.status === "input");
+    if (large.length) structural.fireBlocking(ctx, { ...concealed, id: fire, decisions: large.map((p) => ({ at: p.at, do: "noted" as const, note: "Solid-web I-joists with the ceiling board fixed to them: no suspended ceiling, no open-web or perforated members, so R302.12 asks for no draftstop", source: SAMPLE })) });
     const blocking = structural.fireBlockingOf(ctx, fire);
     ctx.report("5b. Fire blocking", { complete: blocking.complete, places: blocking.places.length, open: [...new Set(blocking.places.filter((p) => p.status !== "met").map((p) => `${p.status}: ${p.text}`))], findings: said(blocking.findings) });
 
