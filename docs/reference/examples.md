@@ -35505,6 +35505,7 @@ export default defineScript({
       return;
     }
     const applied = documents.applyBcfImport(ctx, SAMPLE_BCF, { projectId: "showcase" });
+    ctx.label(`BCF import: ${applied.created.length} new question${applied.created.length === 1 ? "" : "s"}, ${applied.replies} repl${applied.replies === 1 ? "y" : "ies"}`);
     ctx.report("BCF import", { created: applied.created, replies: applied.replies, left: applied.left });
   },
 });
