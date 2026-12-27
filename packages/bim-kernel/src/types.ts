@@ -1,6 +1,6 @@
 import type { StraightSliderAttachment } from "./straight-slider";
 import type { DrawingItem, SheetProps, ViewProps, ViewTemplateElement, ViewType, Viewport } from "./documents";
-import { PackPinWriteError, readStoredPackPin, readStoredPackPins, writePackPin } from "./packs/pin";
+import { readStoredPackPins, storedPackPin } from "./packs/pin";
 
 /**
  * MutinyBIM domain model. All lengths are millimetres in plan coordinates
@@ -30,6 +30,12 @@ import type { Ceiling } from "./ceilings/types";
 import type { ClassificationAssignment, ConstructionStageElement } from "./qto/types";
 import type { ValueBasis } from "./basis/types";
 import type { ReferencePlane } from "./datums/reference-plane";
+import type { FindingDispositionElement } from "./findings/record";
+import type { IfcSetRecord } from "./import/kept-sets";
+import type { GateElement, StagePlanElement } from "./lifecycle/records";
+import type { MeshFileRecord } from "./part-model/mesh-file";
+import type { QuestionAnswerElement, QuestionReplyElement } from "./questions/records";
+import type { DivergenceElement, SubmittalElement } from "./submittals/types";
 
 export type * from "./routing/types";
 
@@ -196,6 +202,8 @@ export interface LinkedCopyStamp {
 /** Source identity shared by imported records in every discipline. */
 export interface ImportProvenance {
   readonly ifcGlobalId?: string;
+  /** Standard IFC subtype of a converted occurrence, when its native class has no more specific mapping. */
+  readonly ifcSubtype?: { readonly entity: string; readonly predefinedType: string; readonly classId: string };
   /** Stable linked model id, even if the host omits the version history. */
   readonly ifcReferenceId?: string;
   /** Source parts folded into this one record by the import rule. Older imports only identify the whole. */
@@ -722,7 +730,13 @@ export type OrganizationElement = OrganizationElementRecord;
 /** The engineers' spaces, zones and the PDF / CAD pages they trace over (spaces/types.ts). */
 export type SpatialDesignElement = Space | Zone | DrawingUnderlay | SpaceSeparator;
 
-export type BimElement = AddOnElement | BuildingElement | DocumentElement | PartElement | RunElement | OrganizationElement | SiteElement | ServiceLink | ServiceCatalogElement | LoadPointElement | SpatialDesignElement | Question | GraphElement | ConstructionStageElement | ReferencePlane;
+/**
+ * Records the kernel keeps through a kind row (`registerKernelKindRows`): never drawn, no shape, no ends. A saved
+ * analysis result is one too, but its `values` is a list, not an element's parameter values, so it stays out of the union.
+ */
+export type KernelRecordElement = SubmittalElement | DivergenceElement | QuestionAnswerElement | QuestionReplyElement | FindingDispositionElement | GateElement | StagePlanElement | IfcSetRecord | MeshFileRecord;
+
+export type BimElement = AddOnElement | BuildingElement | DocumentElement | PartElement | RunElement | OrganizationElement | SiteElement | ServiceLink | ServiceCatalogElement | LoadPointElement | SpatialDesignElement | Question | GraphElement | ConstructionStageElement | ReferencePlane | KernelRecordElement;
 export type ElementKind = BimElement["kind"];
 
 /** The connector end names stored models have used since round 1. */
@@ -771,11 +785,6 @@ export interface ModelState {
   readonly storedFlows?: ReadonlySet<string>;
 }
 
-/**
- * Model settings. Keys a newer release added are kept as written by
- * `readModelSettings` and written back by `writeModelSettings`, so a save on
- * this release doesn't lose them.
- */
 export interface ModelSettings {
   /** Minimum straight length of any duct segment. */
   readonly minStraightMm: number;
@@ -847,16 +856,12 @@ export const DEFAULT_SETTINGS: ModelSettings = {
 
 const SETTING_KEYS = ["minStraightMm", "tapEndClearanceMm", "minTapSpacingMm", "connectorToleranceMm"] as const;
 
-/** Every settings key this release reads. Any other key was written by a newer release and is kept as written. */
-const KNOWN_SETTING_KEYS: ReadonlySet<string> = new Set<string>([...SETTING_KEYS, "packs", "requirementsSources", "strictProvenance", "unitSystem", "branchApprovals"]);
-
 /**
  * Model settings as stored or sent. Models first opened before Oct 22 2026
  * hold them JSON-encoded a second time (a string); every comparison against
  * an undefined tolerance then fails, and each drag refused as "pulled back
- * past the elbow". Throws when the value isn't settings at all. Keys this
- * release doesn't know are kept as written (#2418); save through
- * `writeModelSettings`.
+ * past the elbow". Throws when the value isn't settings at all. Keys a newer
+ * release added are kept as they are; `writeModelSettings` is the way back.
  */
 export function readModelSettings(raw: unknown): ModelSettings {
   let value: unknown = raw;
@@ -874,47 +879,26 @@ export function readModelSettings(raw: unknown): ModelSettings {
     if (typeof v !== "number" || !Number.isFinite(v) || v < 0) throw new Error(`Model setting ${key} must be a number of mm, got ${JSON.stringify(v)}`);
     out[key] = v;
   }
-  const packs = readPackPins((value as Record<string, unknown>).packs);
-  const requirementsSources = readRequirementsSourcePins((value as Record<string, unknown>).requirementsSources);
-  const rawStrictProvenance = (value as Record<string, unknown>).strictProvenance;
+  const { packs: rawPacks, requirementsSources: rawRequirementsSources, strictProvenance: rawStrictProvenance, unitSystem: rawUnitSystem, branchApprovals: rawBranchApprovals, ...others } = value as Record<string, unknown>;
+  const packs = readPackPins(rawPacks);
+  const requirementsSources = readRequirementsSourcePins(rawRequirementsSources);
   const strictProvenance = typeof rawStrictProvenance === "boolean" ? rawStrictProvenance : undefined;
-  const rawUnitSystem = (value as Record<string, unknown>).unitSystem;
   const unitSystem = rawUnitSystem === "imperial" || rawUnitSystem === "metric" ? rawUnitSystem : undefined;
-  const rawBranchApprovals = (value as Record<string, unknown>).branchApprovals;
   const branchApprovals = rawBranchApprovals === "each_step" || rawBranchApprovals === "none" ? rawBranchApprovals : undefined;
-  // No prototype: a stored key named "__proto__" is kept as a key.
-  const kept: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
-  for (const [key, v] of Object.entries(value)) if (!KNOWN_SETTING_KEYS.has(key)) kept[key] = v;
   return {
+    ...others,
     ...out,
     ...(packs ? { packs } : {}),
     ...(requirementsSources ? { requirementsSources } : {}),
     ...(strictProvenance !== undefined ? { strictProvenance } : {}),
     ...(unitSystem !== undefined ? { unitSystem } : {}),
     ...(branchApprovals !== undefined ? { branchApprovals } : {}),
-    ...kept,
   };
 }
 
-/**
- * Model settings as they are stored or sent: the one writer every save path
- * uses (#2418). Each add-on pin is written by `writePackPin`, flat, with the
- * fields it kept; keys a newer release added go back unchanged. Reading the
- * result with `readModelSettings` gives back the same settings, however many
- * times a model is saved and opened. A pin still in its stored shape (made in
- * code, never read) is read first. Throws a `PackPinWriteError` for a pin no
- * reader would return.
- */
+/** Model settings as they are stored: what `readModelSettings` read, with each add-on pin's kept fields back on the pin. */
 export function writeModelSettings(settings: ModelSettings): Record<string, unknown> {
-  const out: Record<string, unknown> = { ...settings };
-  if (settings.packs !== undefined) out.packs = settings.packs.map(writeSettingsPin);
-  return out;
-}
-
-function writeSettingsPin(pin: PackPin): Record<string, unknown> {
-  const read = readStoredPackPin(pin);
-  if (!read.ok) throw new PackPinWriteError(read.reason);
-  return writePackPin(read.pin);
+  return { ...settings, ...(settings.packs ? { packs: settings.packs.map(storedPackPin) } : {}) };
 }
 
 /** Stored requirements-source pins, kept for sources this host lacks; a malformed list is reported and dropped, never half-read. */

@@ -1,18 +1,21 @@
 import { z } from "zod";
 import {
+  ancestorsOf,
   elementsOfKind,
-  isFloorAreaSlab,
+  isReadonlyArray,
   outlineAreaMm2,
+  segmentWithinOutline,
+  polygonBounds,
   type BimElement,
   type ModelState,
   type PartInstance,
-  type Room,
   type Slab,
   type Space,
   type Vec2,
   type Zone,
 } from "@permitzip/bim-kernel";
 import { defineCalc, type CalcOutput, type CalcValue, type RuleContext, type RuleDef } from "@permitzip/bim-pack/runtime";
+import { buildingSlabs } from "./building-floors";
 import { CIVIL_PACK_ID } from "./ids";
 import { containsOutline } from "./site-containment";
 import { SITE_LAYOUT_CLASS, SITE_LAYOUT_PARAM } from "./site-layout";
@@ -187,7 +190,7 @@ function strVal(values: Readonly<Record<string, unknown>> | undefined, key: stri
 
 export function zoneOutlineOf(zone: Zone): readonly Vec2[] | null {
   const b = zone.bounds as { readonly kind?: string; readonly outline?: readonly Vec2[] } | undefined;
-  if (b?.kind === "outline" && Array.isArray(b.outline) && b.outline.length >= 3) {
+  if (b?.kind === "outline" && isReadonlyArray(b.outline) && b.outline.length >= 3) {
     return b.outline;
   }
   return null;
@@ -275,6 +278,11 @@ export function polygonsOverlap(polyA: readonly Vec2[], polyB: readonly Vec2[]):
   return false;
 }
 
+/** The same 1 mm boundary allowance as pointInPolygon, over every edge including notches. */
+function reachesOutside(footprint: readonly Vec2[], envelope: readonly Vec2[]): boolean {
+  return footprint.some((from, i) => !segmentWithinOutline(envelope, from, footprint[(i + 1) % footprint.length] ?? from, 1));
+}
+
 export function polygonCentroid(poly: readonly Vec2[]): Vec2 {
   if (poly.length === 0) return { x: 0, y: 0 };
   let sx = 0;
@@ -307,20 +315,29 @@ export interface BuildingFootprintSummary {
   readonly areaSqFt: number;
 }
 
+/** The level the site stands on: the first one near project zero, else the lowest. */
+export function groundLevelOf(elements: ModelState["elements"]) {
+  const levels = [...elementsOfKind(elements, "level")].sort((a, b) => a.elevationMm - b.elevationMm);
+  return levels.find((l) => Math.abs(l.elevationMm) < 500) ?? levels[0];
+}
+
 export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, parcel?: readonly Vec2[] | null): {
   readonly floorsWithinParcel: boolean;
   readonly footprintWithinParcel: boolean;
   readonly groundFootprints: readonly BuildingFootprintSummary[];
   readonly buildingFootprintSqFt: number;
   readonly totalGfaSqFt: number;
+  /** Hard pads on the ground outside the building (door landings, stoops): impervious, but no floor area. */
+  readonly padSqFt: number;
 } {
-  const levels = [...elementsOfKind(model.elements, "level")].sort((a, b) => a.elevationMm - b.elevationMm);
-  const groundLevel = levels.find((l) => Math.abs(l.elevationMm) < 500) ?? levels[0];
+  const groundLevel = groundLevelOf(model.elements);
   const groundLevelId = groundLevel?.id;
 
-  const slabs = [...elementsOfKind(model.elements, "slab")] as Slab[];
-  const rooms = [...elementsOfKind(model.elements, "room")] as Room[];
-  const spaces = [...elementsOfKind(model.elements, "space")] as Space[];
+  const { floors, pads } = buildingSlabs(model);
+  const isOnGround = (slab: Slab): boolean => {
+    const slabLevel = slab.partition?.level;
+    return !groundLevel || !slabLevel || slabLevel === groundLevelId || slabLevel.toLowerCase() === groundLevel.name.toLowerCase();
+  };
 
   // Ground-level building footprints: prefer floor slabs on ground level (excluding exterior site slabs if any)
   const groundFootprints: BuildingFootprintSummary[] = [];
@@ -330,23 +347,11 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   let floorsWithinParcel = !!parcel;
   let footprintWithinParcel = !!parcel;
 
-  for (const slab of slabs) {
-    if (!isFloorAreaSlab(model.elements, slab)) continue;
-    if (!Array.isArray(slab.outline) || slab.outline.length < 3) continue;
-    const slabRole = (slab as unknown as { readonly role?: string }).role;
-    if (slabRole === "roof") continue;
-    // Skip civil site slabs (asphalt paving, concrete sidewalks, turf lawn, mulch beds)
-    if (slab.partition?.discipline === "civil") continue;
-    if (slab.id.startsWith("site-slab-") || (typeof slab.typeId === "string" && slab.typeId.startsWith("type-slab-civil"))) continue;
+  for (const slab of floors) {
     const areaSqFt = outlineAreaMm2(slab.outline) / SQMM_PER_SQFT;
     if (areaSqFt <= 1) continue;
     allSlabSqFt += areaSqFt;
-    const slabLevel = slab.partition?.level;
-    const isGroundSlab =
-      !groundLevel ||
-      !slabLevel ||
-      slabLevel === groundLevelId ||
-      slabLevel.toLowerCase() === groundLevel.name.toLowerCase();
+    const isGroundSlab = isOnGround(slab);
     // A previous upper floor can invalidate the floor total while the ground
     // footprints still need checking. Clip each contributing slab at most once.
     if (parcel && (floorsWithinParcel || (isGroundSlab && footprintWithinParcel)) && !containsOutline(parcel, slab.outline)) {
@@ -358,20 +363,44 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
       groundFootprints.push({
         elementId: slab.id,
         name: slab.id,
-        levelId: slabLevel ?? groundLevelId ?? "",
+        levelId: slab.partition?.level ?? groundLevelId ?? "",
         outline: slab.outline,
         areaSqFt,
       });
     }
   }
 
-  // Fallback to rooms/spaces if no floor slabs are modeled
+  let padSqFt = 0;
+  for (const pad of pads) {
+    if (!isOnGround(pad)) continue;
+    padSqFt += outlineAreaMm2(pad.outline) / SQMM_PER_SQFT;
+    // Pads are in the impervious cover, which reads whether the footprint is all on the parcel.
+    if (parcel && footprintWithinParcel && !containsOutline(parcel, pad.outline)) footprintWithinParcel = false;
+  }
+
+  // Fallback to rooms/spaces if no floor slabs are modeled. Decide before the
+  // loops add to the list: every ground room and space is a footprint, not
+  // only the first.
+  const noGroundSlab = groundFootprints.length === 0;
+  const rooms = noGroundSlab ? elementsOfKind(model.elements, "room") : [];
+  const spaces = noGroundSlab ? elementsOfKind(model.elements, "space") : [];
   let roomGroundSqFt = 0;
   let roomAllSqFt = 0;
-  const coveredRooms = new Set<string>();
+  // Rooms inside a space that is counted already (a suite) add no area of their own.
+  const nestedRooms = new Set<string>();
+  const drawnSpaces = spaces.flatMap((sp) => {
+    if (sp.bounds.kind !== "outline") return [];
+    const { outline } = sp.bounds;
+    const bounds = polygonBounds(outline);
+    if (!bounds) return [];
+    const { min, max } = bounds;
+    return [{ levelId: sp.levelId, outline, west: min.x - 1, east: max.x + 1, south: min.y - 1, north: max.y + 1 }];
+  });
+  const levelOfLinkedRoom = new Map<string, Space["levelId"]>();
   for (const sp of spaces) {
-    if (sp.bounds.kind === "rooms") {
-      for (const rid of sp.bounds.roomIds) coveredRooms.add(rid);
+    if (sp.bounds.kind === "rooms") for (const rid of sp.bounds.roomIds) levelOfLinkedRoom.set(rid, sp.levelId);
+    if (sp.bounds.kind === "rooms" && ancestorsOf(model.elements, sp).some((a) => a.kind === "space" && a.bounds.kind === "outline")) {
+      for (const rid of sp.bounds.roomIds) nestedRooms.add(rid);
     }
     const areaMm2 = sp.bounds.kind === "outline" ? outlineAreaMm2(sp.bounds.outline) : 0;
     const sf = areaMm2 / SQMM_PER_SQFT;
@@ -385,7 +414,7 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
       }
       if (onGround) {
         roomGroundSqFt += sf;
-        if (groundFootprints.length === 0 && sp.bounds.kind === "outline") {
+        if (noGroundSlab && sp.bounds.kind === "outline") {
           groundFootprints.push({
             elementId: sp.id,
             name: sp.name || sp.id,
@@ -398,7 +427,6 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
     }
   }
   for (const rm of rooms) {
-    if (coveredRooms.has(rm.id)) continue;
     const sf =
       typeof rm.areaSqM === "number" && rm.areaSqM > 0
         ? rm.areaSqM * 10.763910416709722
@@ -406,17 +434,24 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
           ? outlineAreaMm2(rm.outline) / SQMM_PER_SQFT
           : 0;
     if (sf > 1) {
-      roomAllSqFt += sf;
+      // Nor does a room with a space of its own that lies inside a drawn space on that level.
+      // The box around the space rules out nearly all of them before the exact test.
+      const spaceLevel = levelOfLinkedRoom.get(rm.id), corner = rm.outline?.[0];
+      const insideDrawnSpace = levelOfLinkedRoom.has(rm.id) && corner !== undefined && drawnSpaces.some((sp) =>
+        corner.x >= sp.west && corner.x <= sp.east && corner.y >= sp.south && corner.y <= sp.north
+        && sp.levelId === spaceLevel && containsOutline(sp.outline, rm.outline));
+      const addedSqFt = nestedRooms.has(rm.id) || insideDrawnSpace ? 0 : sf;
+      roomAllSqFt += addedSqFt;
       const lvlName = rm.partition?.level;
-      const isGround = !groundLevel || !lvlName || lvlName.toLowerCase() === groundLevel.name.toLowerCase();
+      const isGround = !groundLevel || !lvlName || lvlName === groundLevelId || lvlName.toLowerCase() === groundLevel.name.toLowerCase();
       if ((!allSlabSqFt || (isGround && !groundSlabSqFt)) && parcel &&
           (!rm.outline || rm.outline.length < 3 || !containsOutline(parcel, rm.outline))) {
         if (!allSlabSqFt) floorsWithinParcel = false;
         if (isGround && !groundSlabSqFt) footprintWithinParcel = false;
       }
       if (isGround) {
-        roomGroundSqFt += sf;
-        if (groundFootprints.length === 0 && Array.isArray(rm.outline) && rm.outline.length >= 3) {
+        roomGroundSqFt += addedSqFt;
+        if (noGroundSlab && Array.isArray(rm.outline) && rm.outline.length >= 3) {
           groundFootprints.push({
             elementId: rm.id,
             name: rm.name || rm.id,
@@ -438,6 +473,7 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
     groundFootprints,
     buildingFootprintSqFt: round(buildingFootprintSqFt, 1),
     totalGfaSqFt: round(totalGfaSqFt, 1),
+    padSqFt: round(padSqFt, 1),
   };
 }
 
@@ -744,7 +780,8 @@ export function evaluateSiteStatistics(
   let coverageWithinParcel = building.footprintWithinParcel && building.floorsWithinParcel && parkingWithinParcel;
   let drivePavementSqFt = 0;
   let dumpsterPadSqFt = 0;
-  let sidewalkSqFt = 0;
+  // A door landing or a stoop is paving, not building.
+  let sidewalkSqFt = building.padSqFt;
 
   for (const z of zones) {
     const out = zoneOutlineOf(z);
@@ -826,7 +863,7 @@ export function evaluateSiteStatistics(
   const passAda = providedAda >= adaReq.ada && providedAdaVan >= adaReq.van;
   const passLoading = providedLoading >= requiredLoading;
 
-  // Setback encroachment check: every vertex of a ground building footprint must lie inside the drawn buildable setback envelope
+  // Setback encroachment check: a ground building footprint must lie wholly inside the drawn buildable setback envelope
   const setbackZones = zones.filter((z) => isZoneOfCivilClass(z, SITE_LAYOUT_CLASS.setback));
   const encroachments: { readonly setbackId: string; readonly buildingId: string; readonly buildingName: string }[] = [];
   let checkedEnvelopes = 0;
@@ -835,8 +872,7 @@ export function evaluateSiteStatistics(
     if (!sbOut) continue;
     if (outlineAreaMm2(sbOut) > 0) checkedEnvelopes++;
     for (const fp of building.groundFootprints) {
-      const outside = fp.outline.some((v) => !pointInPolygon(v, sbOut));
-      if (outside) {
+      if (reachesOutside(fp.outline, sbOut)) {
         encroachments.push({ setbackId: sb.id, buildingId: fp.elementId, buildingName: fp.name });
       }
     }
@@ -1030,11 +1066,11 @@ export const siteStatisticsInput = z
 
 export const SITE_STATISTICS_CALC = defineCalc({
   id: "civil.site_statistics",
-  version: "1.1.0",
+  version: "1.1.2",
   domain: "civil",
   title: "Live site statistics, zoning compliance, open space, parking/ADA & ITE trip generation",
   summary:
-    "Computes parcel area & metes-and-bounds, building footprint/GFA, FAR, impervious coverage breakdown, open-space vs. non-open-space %, parking & 2010 ADA §208.2 compliance, LOD acreage, setback/easement checks, and ITE 11th Ed. weekday/peak trip generation live from model geometry. Preliminary: check it against the local ordinance.",
+    "Computes parcel area & metes-and-bounds, building footprint/GFA, FAR, impervious coverage breakdown, open-space vs. non-open-space %, parking & 2010 ADA §208.2 compliance, LOD acreage, setback/easement checks, and ITE 11th Ed. weekday/peak trip generation live from model geometry. A slab counts as floor area when a room, a space or a storey of wall stands on it, or walls surround it. A roof deck, or a pad at a door, does not. Preliminary: check it against the local ordinance.",
   codeFamily: null,
   needsModel: true,
   input: siteStatisticsInput,
@@ -1181,7 +1217,7 @@ function cachedSiteStats(model: ModelState): SiteStatisticsResult {
   return computed;
 }
 
-const SITE_LINT_READS = ["zone", "slab", "room", "space", "level", "part"] as const;
+const SITE_LINT_READS = ["zone", "slab", "wall", "architecture.roof", "room", "space", "level", "part"] as const;
 
 export const SITE_ZONING_LINT_RULES: readonly RuleDef[] = [
   {

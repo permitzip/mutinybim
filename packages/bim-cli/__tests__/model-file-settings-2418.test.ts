@@ -11,11 +11,11 @@ import { modelFileText, parseModelFile } from "../src/model-file";
 const digest = `sha256:${"a".repeat(64)}`;
 const stored = {
   ...DEFAULT_SETTINGS,
+  futureSetting: { keep: true },
   packs: [
     { id: "acme", version: "1.2.0", digest, tier: "data", catalogue: "https://packages.example.com" },
     { id: "odd", version: "2.0.0", tier: "isolate", digest: "blake3:abcdef0123456789" },
   ],
-  futureSetting: { keep: true },
 };
 
 describe("model file settings round trip (#2418)", () => {

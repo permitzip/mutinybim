@@ -9,7 +9,7 @@
  * plain save already nested, so models saved before the fix heal on open.
  */
 import { DEFAULT_SETTINGS, readModelSettings, writeModelSettings, type ModelSettings } from "../src";
-import { readStoredPackPin, writePackPin } from "../src/packs";
+import { readStoredPackPin, storedPackPin, writePackPin } from "../src/packs";
 
 const digest = `sha256:${"a".repeat(64)}`;
 const stored = {
@@ -90,7 +90,7 @@ describe("model settings survive save and reopen (#2418)", () => {
     expect(readModelSettings(readModelSettings(first))).toEqual(first);
   });
 
-  it("writePackPin accepts every pin readStoredPackPin returns, and reading the result gives the pin back", () => {
+  it("storedPackPin preserves every pin readStoredPackPin returns, and reading the result gives the pin back", () => {
     const pins: unknown[] = [
       ...stored.packs,
       { id: "struct", version: "0.1.0" },
@@ -105,23 +105,30 @@ describe("model settings survive save and reopen (#2418)", () => {
     for (const raw of pins) {
       const read = readStoredPackPin(raw);
       if (!read.ok) throw new Error(read.reason);
-      const written = writePackPin(read.pin);
+      const written = storedPackPin(read.pin);
       expect(written).toEqual(raw);
       const again = readStoredPackPin(JSON.parse(JSON.stringify(written)));
       expect(again).toEqual(read);
     }
   });
 
-  it("writePackPin still refuses what no reader returns", () => {
+  it("writePackPin still refuses incomplete and conflicting identity fields", () => {
+    expect(() => writePackPin({ id: "x", version: "1", digest })).toThrow(/together/);
+    expect(() => writePackPin({ id: "x", version: "1", tier: "data" })).toThrow(/together/);
     expect(() => writePackPin({ id: "x", version: "1", digest: "blake3:ff" as `sha256:${string}` })).toThrow(/sha256/);
-    expect(() => writePackPin({ id: "x", version: "1", extensions: { digest } })).toThrow(/readable digest/);
-    expect(() => writePackPin({ id: "x", version: "1", tier: "data", extensions: { tier: "code" } })).toThrow(/can't be named "tier"/);
+    expect(() => writePackPin({ id: "x", version: "1", tier: "data", extensions: { digest } })).toThrow(/kept pin field/);
+    expect(() => writePackPin({ id: "x", version: "1", digest, tier: "data", extensions: { tier: "code" } })).toThrow(/can't be named "tier"/);
     expect(() => writePackPin({ id: "x", version: "1", extensions: { id: "y" } })).toThrow(/can't be named "id"/);
   });
 
   it("writeModelSettings reads a pin still in its stored shape before writing it", () => {
     const made = { ...DEFAULT_SETTINGS, packs: stored.packs } as unknown as ModelSettings;
     expect(writeModelSettings(made).packs).toEqual(stored.packs);
+  });
+
+  it("will not promote an id or version supplied only by nested fields", () => {
+    expect(readStoredPackPin({ version: "1", extensions: { id: "other" } }).ok).toBe(false);
+    expect(readStoredPackPin({ id: "x", extensions: { version: "2" } }).ok).toBe(false);
   });
 
   it("a settings key named __proto__ is kept as a key", () => {
