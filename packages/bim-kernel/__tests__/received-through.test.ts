@@ -5,7 +5,8 @@
  * controls exactly what a landing recorded: older ones without a start, an
  * undone one, and connections.
  */
-import { asElementId, receivedThrough, type BimElement, type CarryingLine, type Changeset, type Connection } from "@permitzip/bim-kernel";
+import { createDemoModel } from "@permitzip/bim-pack-mechanical/seed";
+import { asElementId, receivedThrough, sinceLandings, type BimElement, type CarryingLine, type Changeset, type Connection } from "@permitzip/bim-kernel";
 
 const X = "site-1~x", A = "site-1~a";
 const start = { baseRevision: 10 };
@@ -100,4 +101,34 @@ it("a connection the source cut after the target received it is known to both", 
   expect(received([joined, cut], [landed(11, A)], [landed(11, X)]).connections).toEqual({ added: [joint("c1")], removed: [] });
   // Both still hold it: nothing to work out, so no branch is read.
   expect(received([joined], [landed(11, A)], [landed(11, X)]).connections).toEqual({ added: [], removed: [] });
+});
+
+it("a landing that left a connection otherwise than the branch held it says nothing about that connection", () => {
+  // X joined them, A took that along, and A's landing on B has them apart. B joined them again on its own; X cut them.
+  const joined = cs(11, { addedConnections: [joint("c1")] });
+  const cut = cs(12, { removedConnections: [joint("c1")] });
+  const target = (landed: object) => [landing(11, A, 11, landed, null), cs(12, { addedConnections: [joint("c1")] })];
+  const intoA = [landing(11, X, 11, { addedConnections: [joint("c1")] })];
+  expect(received([joined, cut], target({ removedConnections: [joint("c1")] }), intoA).connections).toEqual({ added: [], removed: [] });
+  expect(received([joined, cut], target({ addedConnections: [joint("c1")] }), intoA).connections).toEqual({ added: [joint("c1")], removed: [] });
+});
+
+it("the branch's own landings decide what they touched, and what came through another branch decides the rest", () => {
+  const start = createDemoModel("m").settings;
+  const own = landing(11, X, 11, { elements: [el("p1", "1")], addedConnections: [joint("c1")], before: { p1: null } }, null);
+  const through = landing(12, A, 11, { elements: [el("p1", "1"), el("p2", "1")], addedConnections: [joint("c1"), joint("c2")], before: { p1: null, p2: null } }, null);
+  const mine = [cs(11, { elements: [el("p1", "1"), el("p2", "1")], addedConnections: [joint("c1"), joint("c2")] }), cs(12, { removedIds: ["p1", "p2"], removedConnections: [joint("c1"), joint("c2")] })];
+  const both = { added: [joint("c1"), joint("c2")], removed: [] };
+  const since = sinceLandings({
+    branchModelId: X, baseRevision: 10, base: () => null, baseSettings: start, branchChanges: mine, targetChanges: [own, through],
+    connections: { branch: { added: [], removed: [] }, main: both },
+    received: { records: new Map([[id("p1"), el("p1", "9")], [id("p2"), el("p2", "1")]]), revisions: new Map([[id("p1"), 11], [id("p2"), 11]]), connectionRevisions: new Map([["c1", 11], ["c2", 11]]), settled: new Set([id("p1"), id("p2")]), connections: both, missing: [] },
+  });
+  expect(since.base(id("p1"))).toMatchObject({ mark: "1" });
+  expect(since.base(id("p2"))).toMatchObject({ mark: "1" });
+  expect([since.landedAt(id("p1")), since.landedAt(id("p2"))]).toEqual([11, 11]);
+  expect([...since.settled]).toEqual(["p2"]);
+  // Main had both from the branch, so the branch cut each once, and Main made neither.
+  expect(since.connections.main).toEqual({ added: [], removed: [] });
+  expect(since.connections.branch.removed.map((c) => c.id).sort()).toEqual(["c1", "c2"]);
 });

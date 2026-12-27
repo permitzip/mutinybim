@@ -1111,10 +1111,10 @@ const UPDATED_ENTRY_OVERRIDES: ReadonlyMap<string, KitEntry> = new Map<string, K
     "mechanical.envelopeSchedule",
     {
       name: "mechanical.envelopeSchedule",
-      summary: "Extracts the EnergyPlus 26.1-synced ASHRAE 90.1 / 183 building envelope schedule (`assemblies` with U-factor, R-eff, SHGC, `thermalMassMode`, `heatCapacityJPerM2K`, EnergyPlus construction names, `byOrientation` and per-surface `surfaces` separating `planNorthLabel` from `trueAzimuthDeg` / `trueCardinal`, Climate Zone prescriptive checks) and per-space HVAC load assumptions (LPD, EPD, occupancy, infiltration ACH, OA, setpoints, compiled epJSON digest). `spaceAssumptions[].gainHours` gives the hours each room's people, lights and equipment run on a cooling design day and whether the room, its unit or nothing set them; see the `load-assumptions` example. `spaceAssumptions[].use` names the built-in use a room's defaults follow, or in `problem` why none matched; see `library-use-loads`. Pass `codeBasis: \"iecc_2021\"` with `occupancy: \"group_r\"` to check against IECC 2021 Tables C402.1.4 and C402.4 (mass walls found from the assembly, glass walls counted as fenestration, WWR 30 %); `simulationBasis.codeLimits` names the tables and `simulationBasis.climateZoneSource` says whether the zone was authored, overridden, taken from a weather station, estimated from the nearest reference station, or assumed (with a warning).",
+      summary: "Extracts the EnergyPlus 26.1-synced ASHRAE 90.1 / 183 building envelope schedule (`assemblies` with U-factor, R-eff, SHGC, `thermalMassMode`, `heatCapacityJPerM2K`, EnergyPlus construction names, `byOrientation` and per-surface `surfaces` separating `planNorthLabel` from `trueAzimuthDeg` / `trueCardinal`, Climate Zone prescriptive checks) and per-space HVAC load assumptions (LPD, EPD, occupancy, infiltration ACH, OA, setpoints, compiled epJSON digest). `spaceAssumptions[].gainHours` gives the hours each room's people, lights and equipment run on a cooling design day and whether the room, its unit or nothing set them; see the `load-assumptions` example. `spaceAssumptions[].use` names the built-in use a room's defaults follow, or in `problem` why none matched; see `library-use-loads`. Pass `codeBasis: \"iecc_2021\"` with `occupancy: \"group_r\"` to check against IECC 2021 Tables C402.1.4 and C402.4 (mass walls found from the assembly, glass walls counted as fenestration, WWR 30 %); `simulationBasis.codeLimits` names the tables and `simulationBasis.climateZoneSource` says whether the zone was authored, overridden, taken from a weather station, estimated from the nearest reference station, or assumed (with a warning). `compilerWarnings` says where the EnergyPlus input rests on defaults for the rooms covered: surfaces on a category default construction or an unused layer set (and why), and door and window instances on the default U-factor or SHGC or left off adiabatic or ground surfaces; one line per reason with a count and at most five element ids. See the `envelope-compiler-notes` example; sheet M-303 prints how many notes there are.",
       signature: "envelopeSchedule(ctx: ScriptContext, spec?: BuildingEnvelopeScheduleSpec): BuildingEnvelopeScheduleResult",
-      example: `import { defineScript, mechanical } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "route",\n  reads: { levels: true, kinds: ["space", "zone", "wall", "opening", "slab", "architecture.roof", "load_point"], calc: ["mech.building_envelope_summary"] },\n  parameters: {},\n  run(ctx) {\n    const env = mechanical.envelopeSchedule(ctx);\n    ctx.report("Envelope & EnergyPlus basis", { wwrPct: env.overallWwrPct, uaBtuhF: env.totalUaBtuhPerF, assemblies: env.assemblies.length });\n  },\n});\n`,
-      topics: ["mechanical", "hvac", "envelope", "iecc", "iecc 2021", "c402", "code basis", "climate zone", "group r", "multifamily", "curtain wall", "ashrae 90.1", "ashrae 183", "wwr", "u-factor", "r-value", "shgc", "thermal mass", "thermalMassMode", "heatCapacityJPerM2K", "plan north", "true north", "trueAzimuthDeg", "surfaces", "energyplus", "load assumptions", "infiltration", "lpd", "epd", "plug load", "occupancy hours", "gain hours"],
+      example: `import { defineScript, mechanical } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "route",\n  reads: { levels: true, kinds: ["space", "zone", "wall", "opening", "slab", "architecture.roof", "load_point"], calc: ["mech.building_envelope_summary"] },\n  parameters: {},\n  run(ctx) {\n    const env = mechanical.envelopeSchedule(ctx);\n    ctx.report("Envelope & EnergyPlus basis", { wwrPct: env.overallWwrPct, uaBtuhF: env.totalUaBtuhPerF, assemblies: env.assemblies.length, compilerWarnings: env.compilerWarnings });\n  },\n});\n`,
+      topics: ["mechanical", "hvac", "envelope", "iecc", "iecc 2021", "c402", "code basis", "climate zone", "group r", "multifamily", "curtain wall", "ashrae 90.1", "ashrae 183", "wwr", "u-factor", "r-value", "shgc", "thermal mass", "thermalMassMode", "heatCapacityJPerM2K", "plan north", "true north", "trueAzimuthDeg", "surfaces", "energyplus", "load assumptions", "infiltration", "lpd", "epd", "plug load", "occupancy hours", "gain hours", "compilerWarnings", "compiler notes", "default construction", "default U-factor", "default SHGC"],
     },
   ],
 ]);
@@ -4763,6 +4763,8 @@ export interface ScriptPullRequest {
   submitted?: { branchHead: number; mainHead: number }; outdated?: boolean;
   /** pullRequests.get only, draft or open: what conflicts with the target at branchHead and mainHead (up to 25; conflictsCount: the total when more). Absent: none. */
   conflicts?: ScriptPullConflict[]; conflictsCount?: number;
+  /** pullRequests.get only: records the branch deleted that the target still has, where the history doesn't show the target got them from the branch (up to 25; notDeletedCount: the total when more). Merging leaves them. checkCutShort: too many branches to follow, so there may be more. Absent: none, or the revisions moved. */
+  notDeleted?: { elementId: string; name: string }[]; notDeletedCount?: number; checkCutShort?: boolean;
   /** pullRequests.get only: up to 200 recent commits on the branch. earlierCommits: older ones were left out. */
   commits?: { revision: number; actorName: string; actorKind: "agent" | "human" | "system"; committedAt: string; summary: string; elementCount: number }[];
   earlierCommits?: boolean;
@@ -10193,6 +10195,26 @@ export interface DrainFallReport {
   readonly designAgainstMinimum: "meets" | "short" | "unknown";
   readonly modelAgainstDesign: "meets" | "short" | "unknown";
 }
+export interface PipeGradeFrame {
+  readonly centreline: Readonly<Record<"start" | "end", Measure>>;
+  readonly invert: Readonly<Record<"start" | "end", Measure>> | null;
+  readonly fall: Measure;
+  readonly slope: Measure;
+}
+export interface PipeGradePiece {
+  readonly segmentId: string; readonly downstream: "start" | "end"; readonly held: "start" | "end"; readonly graded: boolean;
+  readonly before: PipeGradeFrame; readonly after: PipeGradeFrame;
+}
+export interface PipeGradeChainEnd {
+  readonly segmentId: string; readonly end: "start" | "end";
+  readonly centreline: { readonly before: Measure; readonly after: Measure };
+  readonly invert: { readonly before: Measure; readonly after: Measure } | null;
+}
+export type PipeGradePreview =
+  | { readonly status: "refused" | "not_checked"; readonly reason: string; readonly elementIds: readonly string[] }
+  | { readonly status: "previewed"; readonly keep: "downstream" | "upstream"; readonly slope: Measure;
+      readonly chain: { readonly fixed: PipeGradeChainEnd; readonly free: PipeGradeChainEnd; readonly fall: { readonly before: Measure; readonly after: Measure } };
+      readonly pieces: readonly PipeGradePiece[]; readonly gradedIds: readonly string[]; readonly changedIds: readonly string[]; readonly note?: string };
 
 export interface OutfallReportOptions { readonly outfall?: string; readonly plumbingEdition?: string; readonly plumbing_edition?: string; readonly state?: string }
 export interface OutfallReportFinding {
@@ -12235,6 +12257,8 @@ export interface BuildingEnvelopeScheduleResult {
   /** Simulation basis including trueNorthDeg, planNorthLabel, isRotatedFromTrueNorth, climateZone, epJsonDigest, designDays, and solverProvenance. */
   readonly simulationBasis: Record<string, unknown> | null;
   readonly totals: Record<string, unknown> | null;
+  /** The EnergyPlus compiler's notes on default values for the rooms covered: surfaces on a category default construction or an unused layer set (and why), and door and window instances on the default U-factor or SHGC or left off adiabatic or ground surfaces. One line per reason, at most five element ids each. Empty when nothing used a default. */
+  readonly compilerWarnings: readonly string[];
   readonly issues: readonly { readonly severity: string; readonly message: string }[];
   readonly raw: CalcRun;
 }
@@ -14652,6 +14676,17 @@ export interface IfcImportChoicesRead { readonly elementId: string; readonly ifc
 /** A room's floor offset from its level and its stated height, mm: the body an IFC export sweeps it to. heightMm null: not stated (an export sweeps it to the next storey). */
 export interface IfcRoomBodyRead { readonly roomId: string; readonly floorOffsetMm: number; readonly heightMm: number | null }
 /** A fitting on a run: its kind, file GlobalId, where it is, on the run's start, end or as a branch; a branch's s along the run, the face it leaves through and t across it, mm. */
+export interface IfcProfileRunRead {
+  readonly runId: string;
+  readonly ifcGlobalId: string | null;
+  readonly systemId: string;
+  readonly widthMm: number;
+  readonly heightMm: number;
+  readonly openWallMm: number | null;
+  readonly start: { readonly x: number; readonly y: number; readonly z: number };
+  readonly end: { readonly x: number; readonly y: number; readonly z: number };
+}
+
 export interface IfcRunFitting {
   readonly tapDepthMm: number | null;
   readonly elementId: string; readonly fittingType: string; readonly label: string; readonly ifcGlobalId: string | null;
