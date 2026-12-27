@@ -1,4 +1,4 @@
-import { type Command, type ViewElement, type ViewProps } from "@permitzip/bim-kernel";
+import { type Command, type PackCommand, type ViewElement, type ViewProps } from "@permitzip/bim-kernel";
 import { type RunResult } from "@permitzip/bim-calc";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
@@ -6,7 +6,8 @@ import { building, equipment, type PlacedPart, type PlanPoint, type WallMountSpe
 import { documents } from "./kit-documents";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { levelOf } from "./levels";
-import { onWorking } from "./working";
+import { onWorking, sliceOf } from "./working";
+import { sliceHoldsAll } from "./slice";
 
 /**
  * `civil`: site engineering, grading authoring, earthwork, hydrology,
@@ -389,6 +390,7 @@ export interface CivilBuildGradingSurfaceSpec {
   readonly name: string;
   readonly role?: "existing" | "proposed" | "unassigned";
   readonly linearUnit?: "ft" | "m" | "mm" | "in";
+  /** Omit to use all grading lines (read civil.feature_line), or pass [] for none. */
   readonly featureLineIds?: readonly string[];
   readonly spotPoints?: readonly CivilGradingSpotSpec[];
   /** Spot elevations placed with `civil.spotElevation`; each becomes a TIN vertex. */
@@ -588,6 +590,31 @@ export interface CivilSiteUtilitiesSpec {
   readonly minVerticalSep?: Measure | number;
 }
 
+export interface CivilStormLayoutSpec {
+  readonly name: string;
+  readonly level?: string;
+  readonly idPrefix?: string;
+  readonly structures: readonly {
+    readonly name: string;
+    readonly kind: "catchBasin" | "manhole" | "tee" | "chamber" | "outfall";
+    readonly x: Measure | number;
+    readonly y: Measure | number;
+    readonly rim: Measure | number;
+    readonly width: Measure | number;
+    readonly length?: Measure | number;
+    readonly sump?: Measure | number;
+    readonly orificeDiameter?: Measure | number;
+  }[];
+  readonly pipes: readonly {
+    readonly name: string;
+    readonly from: string;
+    readonly to: string;
+    readonly diameter: Measure | number;
+    readonly startInvert: Measure | number;
+    readonly endInvert: Measure | number;
+  }[];
+}
+
 export interface CivilImportLandXmlPipeNetworksSpec {
   readonly landXml: string;
   readonly level?: string;
@@ -625,6 +652,8 @@ export interface CivilSitePlanGraphicsSpec {
   readonly showParkingStriping?: boolean;
   /** Show swept paths by default on site plans. On grading plans, opt in to saved terrain checks. */
   readonly showSweptPath?: boolean;
+  /** Grading plan: draw the live ponding result for this proposed surface; null clears it. */
+  readonly pondingSurfaceId?: string | null;
   /** E&SC: show only this construction stage's BMPs (`construction_stage` id). */
   readonly escStageId?: string;
   /** Draw the compact legend (and, on grading, the elevation datum note). Default true. */
@@ -651,7 +680,7 @@ export interface CivilSitePlanGraphicsSpec {
   readonly zoneStyles?: Readonly<Record<string, { readonly colour?: string; readonly weight?: "thin" | "medium" | "wide" | "heavy" }>>;
 }
 
-const CIVIL_SITE_PLAN_KEYS = ["mode", "maskBuildingInterior", "showMetesAndBounds", "showParkingStriping", "showSweptPath", "escStageId", "showLegend", "elevations", "finishedFloorSlabId", "showFills", "showOutlines", "showHatching", "showZoneLabels", "zoneStyles"] as const;
+const CIVIL_SITE_PLAN_KEYS = ["mode", "maskBuildingInterior", "showMetesAndBounds", "showParkingStriping", "showSweptPath", "pondingSurfaceId", "escStageId", "showLegend", "elevations", "finishedFloorSlabId", "showFills", "showOutlines", "showHatching", "showZoneLabels", "zoneStyles"] as const;
 
 /** A hash of the exact native record visible to this script. It does not sign it or assert authorship. */
 export interface CivilSiteEvidencePin { readonly id: string; readonly sha256: string }
@@ -712,6 +741,27 @@ function siteConstraintIn(rule: CivilSiteConstraint) {
 }
 
 export const civil = {
+  /** Lay out straight RCP reaches at surveyed coordinates. Elevations use the model datum, bare lengths are mm. */
+  layoutStorm(ctx: ScriptContext, spec: CivilStormLayoutSpec): void {
+    ctx.edit({
+      type: "civil.layout_storm",
+      name: spec.name,
+      ...(spec.level !== undefined ? { levelId: levelOf(ctx, spec.level) } : {}),
+      ...(spec.idPrefix !== undefined ? { idPrefix: spec.idPrefix } : {}),
+      structures: spec.structures.map(s => ({
+        name: s.name, kind: s.kind, x: lengthMm(s.x, "Easting"), y: lengthMm(s.y, "Northing"),
+        width: lengthMm(s.width, "Structure width"), rim: lengthMm(s.rim, "Rim elevation"),
+        ...(s.length !== undefined ? { length: lengthMm(s.length, "Structure length") } : {}),
+        ...(s.sump !== undefined ? { sump: lengthMm(s.sump, "Sump elevation") } : {}),
+        ...(s.orificeDiameter !== undefined ? { orificeDiameter: lengthMm(s.orificeDiameter, "Orifice diameter") } : {}),
+      })),
+      pipes: spec.pipes.map(p => ({
+        name: p.name, from: p.from, to: p.to, diameter: lengthMm(p.diameter, "Pipe diameter"),
+        startInvert: lengthMm(p.startInvert, "Upstream invert"), endInvert: lengthMm(p.endInvert, "Downstream invert"),
+      })),
+    } as PackCommand);
+  },
+
   /** Imports LandXML 1.2 TIN surfaces into the model as `civil.grading_surface` elements. */
   importLandXml(ctx: ScriptContext, spec: CivilImportLandXmlSpec): void {
     const levelId = spec.level !== undefined ? levelOf(ctx, spec.level) : undefined;
@@ -793,6 +843,13 @@ export const civil = {
 
   /** Triangulates feature lines and spot elevations into a Constrained Delaunay TIN (`civil.grading_surface`) with optional pad exclusions and surface compositing; returns its element id. An existing-ground surface (`role: "existing"`) is created in the first phase. What is built flush with a surface shows over it in 3D views and stills. */
   buildGradingSurface(ctx: ScriptContext, spec: CivilBuildGradingSurfaceSpec): string {
+    // An implicit selection is repeated against the full model at apply.
+    // A partial read cannot promise that the preview saw the same breaklines.
+    const slice = sliceOf(ctx);
+    if (spec.featureLineIds === undefined && slice && !sliceHoldsAll(slice, "civil.feature_line")) {
+      if (slice.areaOnly) throw new ScriptRunError("To grade from all feature lines, run without a level or zone filter. Otherwise supply featureLineIds, or [] for none.");
+      throw new ScriptRunError('To grade from all feature lines, add "civil.feature_line" to reads.kinds. Otherwise supply featureLineIds, or [] for none.');
+    }
     const id = spec.id ?? slugId("gs", spec.name);
     const levelId = spec.level !== undefined ? levelOf(ctx, spec.level) : undefined;
     const mapPoly = (pts: readonly { readonly x: Measure | number; readonly y: Measure | number }[], label: string) =>
@@ -862,8 +919,9 @@ export const civil = {
    * grading/ADA compliance findings (`civil.grading_diagnostics`). Request `elevations: "datum"` to read
    * spots in a tied vertical datum. Existing reads use project elevations.
    */
-  gradingDiagnostics(ctx: ScriptContext, options: { readonly surfaceId?: string; readonly elevations?: "datum" | "project" } = {}): unknown {
+  gradingDiagnostics(ctx: ScriptContext, options: { readonly surfaceId?: string; readonly elevations?: "datum" | "project"; readonly minPondingDepthMm?: number } = {}): unknown {
     if (options.elevations !== undefined && options.elevations !== "datum" && options.elevations !== "project") throw new ScriptRunError('civil.gradingDiagnostics: elevations must be "datum" or "project".');
+    if (options.minPondingDepthMm !== undefined && (!Number.isFinite(options.minPondingDepthMm) || options.minPondingDepthMm < 0)) throw new ScriptRunError("civil.gradingDiagnostics: minPondingDepthMm must be a finite non-negative number.");
     return ctx.read("civil.grading_diagnostics", options);
   },
 
