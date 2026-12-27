@@ -1,7 +1,7 @@
 import { isReadonlyArray } from "../is-readonly-array";
 import { PARTS_SAVED_SLIDER_FEATURE, savedSliderProblem, sliderOwners, storedSliderParentRef } from "../straight-slider";
 import { refuse, registerEditHook } from "../command-core";
-import { stepAllowed, type SchemaStep } from "../schema-version/registry";
+import { stepAllowed, writerReads, type SchemaStep } from "../schema-version/registry";
 import { legacyLinkShape, type ServiceLink } from "../connections/types";
 import { isHungHosting, PARTS_HUNG_HOSTING_FEATURE, LEGACY_PART_CONNECTOR_LIMIT, LEGACY_PART_GEOMETRY_LIMIT, PARTS_EXTENDED_CONNECTORS_FEATURE, PARTS_EXTENDED_GEOMETRY_FEATURE, PARTS_DATUM_FRAMES_FEATURE, PARTS_SUPPORT_SOLIDS_FEATURE, marksSupports, storedFormulas, type PartConnector } from "../parts";
 import type { BimElement, ElementId, PartTypeElement } from "../types";
@@ -203,6 +203,10 @@ const LOST_CONNECTORS_NAMED = 6;
 /** Connector values named for one connector; it can hold 40. */
 const LOST_VALUES_NAMED = 4;
 
+/** The refusal of a save that would drop what its older app or script server never read. */
+const droppedUnread = (name: string, what: string): string =>
+  `${name} can't be saved from this older version, because it would drop ${what}. Nothing was saved. Update the app or script server you are saving from, then save again`;
+
 /** `values (plumb.bowl_length, param.air_gap)`, with the rest counted. */
 function lostValuesText(values: NonNullable<PartConnector["values"]>): string {
   const keys = Object.keys(values);
@@ -212,14 +216,15 @@ function lostValuesText(values: NonNullable<PartConnector["values"]>): string {
 
 /**
  * What this save would take off the stored connectors without anyone asking. An app or script server from before a
- * connector field drops it when it reads the type, then saves the whole type. Leaving out a value the peer can't read
- * is that loss. A peer that reads the field may clear it, and a connector left out altogether is the person's own edit.
+ * connector field drops it when it reads the type, then saves the whole type. Leaving out a value the writer can't read
+ * is that loss, whoever else is connected. A writer that reads the field may clear it, and a connector left out
+ * altogether is the person's own edit.
  */
 function lostConnectorValues(next: readonly PartConnector[], before: ReadonlyMap<string, PartConnector>): string | null {
-  const readsRole = peerReads(CONNECTOR_ROLE_FEATURE);
-  const readsEndType = peerReads(CONNECTOR_END_TYPES_FEATURE);
-  const readsOpen = peerReads(PARTS_CONNECTOR_DISPOSITIONS_FEATURE);
-  const readsValues = peerReads(PARTS_CONNECTOR_VALUES_FEATURE);
+  const readsRole = writerReads(CONNECTOR_ROLE_FEATURE);
+  const readsEndType = writerReads(CONNECTOR_END_TYPES_FEATURE);
+  const readsOpen = writerReads(PARTS_CONNECTOR_DISPOSITIONS_FEATURE);
+  const readsValues = writerReads(PARTS_CONNECTOR_VALUES_FEATURE);
   if (readsRole && readsEndType && readsOpen && readsValues) return null;
   const lost = next.flatMap((c) => {
     const was = before.get(c.id);
@@ -237,7 +242,7 @@ function lostConnectorValues(next: readonly PartConnector[], before: ReadonlyMap
   return lost.slice(0, LOST_CONNECTORS_NAMED).join("; ") + (more > 0 ? `; and ${more} more connector${more === 1 ? "" : "s"}` : "");
 }
 
-/** A part type's connectors this command added or changed: their domain must be drawable, and new `values` / `endType` / `role` / `openAsDesigned` need the peer to read them, and so does leaving out a stored one. Shipped starter/showcase types downgrade cleanly for older peers, matching `linkForPeer`. */
+/** A part type's connectors this command added or changed: their domain must be drawable, and new `values` / `endType` / `role` / `openAsDesigned` need the peer to read them. Leaving out a stored one needs the writer to. Shipped starter/showcase types downgrade cleanly for older peers, matching `linkForPeer`. */
 function checkConnectors(working: Record<string, BimElement>, next: Extract<BimElement, { kind: "part_type" }>, prior: BimElement | undefined): void {
   const before = new Map<string, PartConnector>(prior?.kind === "part_type" ? prior.definition.connectors.map((c) => [c.id, c]) : []);
   // The kernel's own connector domains draw whichever add-ons are on; a row may add a domain of its own.
@@ -271,7 +276,7 @@ function checkConnectors(working: Record<string, BimElement>, next: Extract<BimE
   }
   const lost = lostConnectorValues(downgraded.connectors, before);
   if (lost) {
-    refuse("invalid_value", `${name} can't be saved from this older version, because it would drop connector settings it doesn't store. ${lost}. Nothing was saved. Update the app or script server you are saving from, then save again`, [next.id]);
+    refuse("invalid_value", droppedUnread(name, `connector settings it doesn't store. ${lost}`), [next.id]);
   }
   if (downgraded !== next.definition) working[next.id] = { ...next, definition: downgraded };
 }
@@ -284,17 +289,20 @@ interface PartFeatureGate {
   readonly needed: (def: PartTypeElement["definition"], prior?: PartTypeElement["definition"]) => boolean;
   readonly unchanged: (next: PartTypeElement["definition"], prior: PartTypeElement["definition"]) => boolean;
   readonly cant: string;
+  /** What this save leaves out of the stored type, in words, or null. Refused when its writer doesn't read the feature. */
+  readonly drops?: (def: PartTypeElement["definition"], prior: PartTypeElement["definition"]) => string | null;
 }
 
 const PART_FEATURE_GATES: readonly PartFeatureGate[] = [
   {
     feature: PARTS_HUNG_HOSTING_FEATURE,
     guardUndo: true,
-    // Old whole-record editors may omit the mounting. Permit an explicit
-    // change to a familiar mode, never an implicit loss of the saved one.
-    needed: (d, prior) => isHungHosting(d.hosting) || (d.hosting === undefined && isHungHosting(prior?.hosting)),
+    needed: (d) => isHungHosting(d.hosting),
     unchanged: (n, p) => n.hosting === p.hosting,
     cant: "doesn't store parts that hang below a ceiling or go above it",
+    // Old whole-record editors may omit the mounting. Permit an explicit
+    // change to a familiar mode, never an implicit loss of the saved one.
+    drops: (d, prior) => (d.hosting === undefined && isHungHosting(prior.hosting) ? `how it is mounted (${prior.hosting})` : null),
   },
   {
     feature: PARTS_SUPPORT_SOLIDS_FEATURE,
@@ -397,8 +405,9 @@ const PART_FEATURE_GATES: readonly PartFeatureGate[] = [
 
 /** Check the actual part-type transition, including inverses restored by
  * Undo. The caller supplies the negotiated policy because schema upgrades
- * are disabled while the inverse is constructed. */
-export function partTypeFeatureRefusal(next: BimElement | undefined, prior: BimElement | undefined, reads: (feature: string) => boolean, operation: "write" | "undo" = "write"): string | null {
+ * are disabled while the inverse is constructed. `writer`: what the app that
+ * wrote the edit reads; an undo has no writer of its own. */
+export function partTypeFeatureRefusal(next: BimElement | undefined, prior: BimElement | undefined, reads: (feature: string) => boolean, operation: "write" | "undo" = "write", writer: (feature: string) => boolean = reads): string | null {
   const before = prior?.kind === "part_type" ? prior.definition : undefined;
   const after = next?.kind === "part_type" ? next.definition : undefined;
   if (!before && !after) return null;
@@ -409,7 +418,12 @@ export function partTypeFeatureRefusal(next: BimElement | undefined, prior: BimE
   if (!after || !next) return null;
   for (const gate of PART_FEATURE_GATES) {
     if (operation === "undo" && !gate.guardUndo) continue;
-    if (!gate.needed(after, before) || (before && gate.unchanged(after, before)) || reads(gate.feature)) continue;
+    const dropped = before && gate.drops?.(after, before);
+    if (dropped && operation === "write") {
+      if (!writer(gate.feature)) return droppedUnread(recordName(next), dropped);
+      continue;
+    }
+    if (!(dropped || gate.needed(after, before)) || (before && gate.unchanged(after, before)) || reads(gate.feature)) continue;
     return `${recordName(next)} can't be saved yet: the model server this model is open on is an older version that ${gate.cant}. Try again once the server is updated`;
   }
   return null;
@@ -470,7 +484,7 @@ function checkTouched(base: Readonly<Record<string, BimElement>>, working: Recor
     if (!next) continue;
     if (next.kind === "part_type") {
       checkConnectors(working, next, base[id]);
-      const refusal = partTypeFeatureRefusal(next, base[id], peerReadsServiceFeature);
+      const refusal = partTypeFeatureRefusal(next, base[id], peerReadsServiceFeature, "write", writerReads);
       if (refusal) refuse("invalid_value", refusal, [id]);
     }
     if (next.kind === "part") {
