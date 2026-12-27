@@ -337,6 +337,7 @@ import { resolveDrawingOwner, resolveSheetElement } from "./sheet-reference";
 import { checkKeynoteConsistency } from "./keynote-consistency";
 import { onCompleteWorking, onUneditedInput, onWorking, onWorkingWithTouched, sliceOf, withWorkingEdits } from "./working";
 import { DESIGN_OPTION_SHEET_ID, placeOptionComparisonSpec, type PlaceOptionComparisonSpec } from "./kit-design-options";
+import { DESIGN_VALUE_SHEET_ID, designValue, placeDesignValueSpec, type DesignValueLedger, type DesignValueSpec, type PlaceDesignValueSpec } from "./kit-design-value";
 import { SITE_SUMMARY_CONTROLS, siteSummary, siteSummaryNoteCommands, type ProFormaInput, type SiteSummary, type SiteSummaryControl, type SiteSummarySource, type SiteSummaryZoningRead } from "@permitzip/bim-pack-development";
 import { cost } from "./kit-cost";
 import { bcfQuestionsForExport, readBcfTopics } from "./kit-bcf";
@@ -6545,6 +6546,26 @@ export const documents = {
     return documents.placeCalcBlock(ctx, sheetRef, DESIGN_OPTION_SHEET_ID, read.spec.at, {
       ...(read.spec.id !== undefined ? { id: read.spec.id } : {}),
       title: read.spec.title ?? "DESIGN OPTIONS SIDE BY SIDE",
+      options: read.options,
+    });
+  },
+  /**
+   * A design value report: each design decision you pick (its Storybook record, and the two states it was
+   * chosen between: `"model"` or a `ScenarioOverlay`) with its first cost change (your own price book), annual
+   * energy change (`thermal.compareScenarios`), annual energy cost change (your own energy price) and simple
+   * payback, all from one model revision. A column that can't be read is `notCompared` with the reason; no
+   * saving is reported as such, never infinite. Totals name the decisions left out. Reads the whole model;
+   * writes nothing and stores no price.
+   */
+  designValue(ctx: ScriptContext, spec: DesignValueSpec): DesignValueLedger {
+    return designValue(ctx, spec);
+  },
+  /** Puts the design value report on a sheet as a live calculation block: decisions stored on the block, read from the model each time it is drawn. Amounts print only with `showAmounts: true`. Returns the block id. */
+  placeDesignValue(ctx: ScriptContext, sheetRef: string, spec: PlaceDesignValueSpec): string {
+    const read = placeDesignValueSpec("documents.placeDesignValue", spec);
+    return documents.placeCalcBlock(ctx, sheetRef, DESIGN_VALUE_SHEET_ID, read.spec.at, {
+      ...(read.spec.id !== undefined ? { id: read.spec.id } : {}),
+      title: read.spec.title ?? "DESIGN VALUE REPORT",
       options: read.options,
     });
   },

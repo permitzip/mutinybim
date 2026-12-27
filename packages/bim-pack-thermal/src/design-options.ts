@@ -70,6 +70,10 @@ export interface DesignOptionEnergy {
   readonly siteEuiKbtuPerFt2Yr: number;
   readonly siteEuiKwhPerM2Yr: number;
   readonly annualSiteKwh: number;
+  /** The electricity part of the annual site energy (`annualEnergy.endUses.electricityTotalKwh`). */
+  readonly electricityKwh: number;
+  /** The fuel part (gas, oil) of the annual site energy (`annualEnergy.endUses.fuelTotalKwh`). */
+  readonly fuelKwh: number;
   readonly annualEnergyCostUsd: number;
   readonly peakCoolingW: number;
   readonly peakHeatingW: number;
@@ -167,6 +171,8 @@ function energyOf(entry: ScenarioEvaluationEntry): DesignOptionEnergy {
     siteEuiKbtuPerFt2Yr: entry.annualEnergy.siteEuiKbtuPerFt2Yr,
     siteEuiKwhPerM2Yr: entry.annualEnergy.siteEuiKwhPerM2Yr,
     annualSiteKwh: entry.annualEnergy.totalSiteKwh,
+    electricityKwh: entry.annualEnergy.endUses.electricityTotalKwh,
+    fuelKwh: entry.annualEnergy.endUses.fuelTotalKwh,
     annualEnergyCostUsd: entry.annualEnergy.estimatedAnnualEnergyCostUsd,
     peakCoolingW: entry.peakCoolingW,
     peakHeatingW: entry.peakHeatingW,

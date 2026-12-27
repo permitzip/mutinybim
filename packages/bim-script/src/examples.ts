@@ -1185,6 +1185,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["design options", "compare options", "energy vs cost", "first cost", "triple glazing", "scenario overlay", "not compared", "live sheet"],
   },
   {
+    name: "design-value-report",
+    title: "Design value report",
+    builds: "One office unit and three recorded window decisions (triple glazing, a window the price book has no rate for, a shading film): each decision's first cost with the script's own book, annual energy and energy cost at its own made-up prices, a simple payback, \"not compared\" with a reason where a column can't be read, totals that name what they leave out, and the report on a sheet as a live block.",
+    topics: ["design value", "design decisions", "decision ledger", "payback", "simple payback", "first cost", "energy cost", "what each decision changed", "storybook decisions", "not compared", "live sheet"],
+  },
+  {
     name: "design-option-brief",
     title: "Review a typed native plan brief",
     builds: "Measures the selected native spaces and retained slab outline on Showcase G-905. Reports required and preferred area outcomes without editing the model.",

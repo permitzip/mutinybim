@@ -65,7 +65,7 @@ import { MECHANICAL_DETAIL_SYMBOLS } from "./detail-symbols";
 import { MECHANICAL_DETAIL_ASSEMBLIES } from "./annotation/detail-assemblies";
 import { MECHANICAL_LINKED_PLAN_DISPLAY } from "./linked-plan-display";
 import { CALC_SHEET_POINT } from "@permitzip/bim-kernel/calc-sheets";
-import { DESIGN_OPTION_SHEET } from "@permitzip/bim-pack-thermal";
+import { DESIGN_OPTION_SHEET, DESIGN_VALUE_SHEET } from "@permitzip/bim-pack-thermal";
 import { MECHANICAL_LINKED_REFERENCE } from "./linked-reference";
 import { MECHANICAL_SCHEDULE_TEMPLATES } from "./schedules/templates";
 import { MECHANICAL_KEYNOTE_TABLES } from "./keynotes";
@@ -301,7 +301,7 @@ export const MECHANICAL_CONTRIBUTIONS: readonly ErasedContribution[] = [
   contribute(LIBRARY_ROWS_POINT, [...MECHANICAL_SCHEDULE_TEMPLATES, ...MECHANICAL_KEYNOTE_TABLES]),
   contribute(MATERIAL_POINT, MECHANICAL_MATERIALS),
   contribute(USABLE_SOURCE_POINT, [MECHANICAL_USABLES]),
-  contribute(CALC_SHEET_POINT, [DESIGN_OPTION_SHEET]),
+  contribute(CALC_SHEET_POINT, [DESIGN_OPTION_SHEET, DESIGN_VALUE_SHEET]),
 ];
 
 export const MECHANICAL_PACK: Pack = definePack(MECHANICAL_MANIFEST, MECHANICAL_CONTRIBUTIONS);
