@@ -44,6 +44,10 @@ export default defineScript({
   reads: { levels: true, kinds: ["part", "view", "view_template", "sheet", "viewport", "drawing_item", "run_segment", "mep_system"] },
   parameters: {},
   run(ctx) {
+    const evidenceIds = ["w-l1-core", "grid-a"] as const;
+    ctx.export({ target: "ifc", scope: { kind: "model" }, label: "Record evidence", recordEvidenceIds: evidenceIds });
+    // @ts-expect-error The writer takes exact record IDs, not numeric positions.
+    ctx.export({ target: "ifc", scope: { kind: "model" }, label: "Invalid evidence", recordEvidenceIds: [1] });
     const map: FundingMap = { ...fundingMap, classificationSystem: "firm:uniformat_ii" };
     const funding = cost.reviewFunding(ctx, estimate, { map, digest: cost.fundingMapDigest(map) }, budget);
     const fundingRows = funding.rows.map(row => ({
@@ -135,6 +139,8 @@ const CHECKS: readonly (readonly [string, string])[] = [
   ["mirrorSkin", "Same<Parameters<typeof K.parts.mirrorSkin>[1], Parameters<typeof R.parts.mirrorSkin>[1]>"],
   ["ComponentRatingReview", "Same<K.ComponentRatingReview, ReturnType<typeof R.documents.reviewComponentRatings>>"],
   ["WallGapEnd", "Same<K.WallGapEnd, G.WallGapEnd>"],
+  ["AreaAllowance", "Same<K.AreaAllowance, R.AreaAllowance>"],
+  ["HandoffAreaBasis", "Same<K.HandoffAreaBasis, G.HandoffAreaBasis>"],
   ["RunAngleConstraintsInput", "Same<K.RunAngleConstraintsInput, G.RunAngleConstraintsInput>"],
   ["LegalRunAngles", "Same<K.LegalRunAngles, G.LegalRunAngles>"],
   ["ViewTemplateSummary", "Same<K.ViewTemplateSummary, R.ViewTemplateSummary>"],
@@ -148,6 +154,8 @@ const CHECKS: readonly (readonly [string, string])[] = [
   ["LinkedDetailRef", "Same<K.LinkedDetailRef, G.LinkedDetailRef>"],
   ["LinkedDetailElementRef", "Same<K.LinkedDetailElementRef, G.LinkedDetailElementRef>"],
   ["SheetLayoutInspection", "Same<K.SheetLayoutInspection, R.SheetLayoutInspection>"],
+  ["ScriptExportEvidence", 'Same<Pick<K.ScriptExportRequest, "recordEvidenceIds">, Pick<R.ScriptExportRequest, "recordEvidenceIds">>'],
+  ["ExportModelSpec", "Same<K.ExportModelSpec, NonNullable<Parameters<typeof R.documents.exportModel>[1]>>"],
   ["SheetLayoutItemBox", "Same<K.SheetLayoutItemBox, R.SheetLayoutItemBox>"],
   ["InsertDisconnectSpec", "Same<K.InsertDisconnectSpec, R.InsertDisconnectSpec>"],
   ["InsertDisconnectResult", "Same<K.InsertDisconnectResult, R.InsertDisconnectResult>"],

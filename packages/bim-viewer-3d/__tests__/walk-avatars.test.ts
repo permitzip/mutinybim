@@ -12,6 +12,7 @@ import { DEFAULT_GAME_WALK_CONFIG, GameWalkController } from "../src/game-walk";
 import { partTypeMeshes, partTypeSkins } from "../src/native-geometry";
 import { WalkAvatars, Wardrobe, type WardrobeHost } from "../src/walk-avatars";
 import { WalkHands } from "../src/walk-hands";
+import { madeHands } from "./made-hands";
 import { initialsOf, PersonFigure } from "../src/walk-person";
 import { WalkCourseRun } from "../src/walk-course";
 import { WalkTogether, type Walker } from "../src/walk-together";
@@ -209,6 +210,41 @@ describe("a type nobody wore yet", () => {
     share.dispose();
   });
 
+  it("that breaks as it is made leaves the walk going and its wearer as they were, tried and told of once", () => {
+    const { from } = host({ costume, bad: { ...costume, typeName: "Broken costume" } });
+    let tries = 0;
+    const wardrobe = new Wardrobe({
+      ...from,
+      meshes: (definition) => {
+        if (definition.typeName !== "Broken costume") return from.meshes(definition);
+        tries++;
+        throw new Error("no such body");
+      },
+    });
+    const told = jest.spyOn(console, "error").mockImplementation(() => {});
+    const share = new WalkTogether(new THREE.Scene(), jest.fn(), jest.fn(), undefined, undefined, wardrobe);
+    const frames = () => {
+      for (let i = 0; i < 100; i++) {
+        wardrobe.step(() => true);
+        share.step(controller, camera, 0.016, 0);
+      }
+    };
+    share.receive("a", walker("a", "bad"), 0);
+    share.receive("b", walker("b", "costume"), 0);
+    frames();
+    const bodies = [...share.group.children];
+    expect(bodies.map((body) => Boolean(body.getObjectByName("Vest")))).toEqual([true, false]);
+    // Not when they leave and come back in it, either.
+    share.receive("a", null);
+    share.receive("a", walker("a", "bad"), 0);
+    frames();
+    expect(tries).toBe(1);
+    expect(told).toHaveBeenCalledTimes(1);
+    expect(told.mock.calls[0]?.[0]).toContain("Broken costume");
+    told.mockRestore();
+    share.dispose();
+  });
+
   describe("beside others nobody wore yet", () => {
     const six = Array.from({ length: 6 }, (_, i) => `t${i}`);
     const crowd = () => {
@@ -305,6 +341,7 @@ describe("what a walker wears themselves", () => {
   });
 
   it("sees hands in the avatar's own colours, or in their own as the default person", () => {
+    madeHands();
     const mine = new WalkAvatars(host({ costume, clawed: { ...costume, behaviors: [{ kind: "avatar", hands: { hand: "#2f9157", sleeve: "#c4453a" } }] } }).from);
     expect(mine.hands()).toBeNull();
     mine.wear("clawed");
@@ -336,12 +373,13 @@ describe("what a walker wears themselves", () => {
     };
     expect(eyes()).toBeCloseTo(1.2, 2);
     mine.tryOn(controller, "You");
-    expect(mine.group.children).toHaveLength(1);
+    const standing = () => mine.group.children.filter(({ name }) => name === "Walk together").length;
+    expect(standing()).toBe(1);
     // It stands there until what it wears is made, however long that takes, and for its few seconds after that.
     mine.wardrobe.step(() => true);
     expect(mine.step(0.1, camera)).toBe(true);
     mine.step(10, camera);
-    expect(mine.group.children).toHaveLength(0);
+    expect(standing()).toBe(0);
     expect(mine.step(0.1, camera)).toBe(false);
     mine.wear(null);
     expect(eyes()).toBeCloseTo(DEFAULT_GAME_WALK_CONFIG.eyeHeightM, 2);

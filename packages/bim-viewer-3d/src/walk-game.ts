@@ -3,6 +3,7 @@ import {
   bindWalkGame,
   DEFAULT_WALKER_BODY,
   DEFAULT_WALK_RADIUS_MM,
+  DRIVE_USE_ID,
   GAME_SOUND_RANGE,
   heardFrom,
   hearingAt,
@@ -372,7 +373,7 @@ export class WalkGameRun {
   }
 
   /** Advance one frame. True while the game draws something that moves. */
-  step(pose: WalkPose | null, camera: THREE.Camera, dt: number): boolean {
+  step(pose: WalkPose | null, camera: THREE.Camera, dt: number, deferFrame = false): boolean {
     this.camera = camera;
     this.pose = pose;
     const was = this.play?.playing() ?? false;
@@ -396,15 +397,23 @@ export class WalkGameRun {
     this.sounds?.follow();
     const talking = this.said.length > 0 || this.signs.length > 0;
     if (this.hush(dt, camera)) this.shownSecond = -1;
-    for (const [id, body] of this.npcs) this.pace(play, id, body, camera, dt);
+    for (const [id, body] of this.npcs) this.pace(play, id, body, camera, dt, deferFrame);
     this.hold(play);
     this.mark(play, dt);
     if (play.revision() !== this.shownRevision || Math.floor(play.secondsPlayed()) !== this.shownSecond) this.show();
     return was || talking;
   }
 
+  /** Only the drawing changes. What the walker hears and can use still goes by their eyes. */
+  frame(camera: THREE.Camera): void {
+    for (const body of this.npcs.values()) body.frame(camera);
+    for (const { sign } of this.signs) sign.frame(camera);
+  }
+
   /** The prompt for a part the walker faces, saying so when a lock keeps it shut. */
   prompted(prompt: WalkPrompt | null): WalkPrompt | null {
+    // A lock can prevent boarding, but must never prevent getting off.
+    if (prompt?.interactionId === DRIVE_USE_ID && this.parts.driving() !== null) return prompt;
     if (!prompt || !this.locked(prompt.partId, prompt.interactionId, false)) return prompt;
     const { text: _shown, ...rest } = prompt;
     return { ...rest, action: WALK_LOCKED };
@@ -444,7 +453,8 @@ export class WalkGameRun {
   holding(pose: WalkPose | null): Held | null {
     const { play, seat } = this;
     const carried = play && seat !== null ? play.carriedBy(seat) : null;
-    return carried && pose && this.thing(carried.partId).carry(pose);
+    const thing = carried && this.carried.get(carried.partId);
+    return pose && thing?.drawn() ? thing.carry(pose) : null;
   }
 
   /** How far the game says voices carry to someone standing here. Undefined when it doesn't say, or the round is over. */
@@ -469,11 +479,18 @@ export class WalkGameRun {
       this.change(this.game);
       if (held && !this.host.elements()[held.partId]) this.say(`${held.name} is no longer visible in the model.`, null, 4);
     }
+    const carried = this.seat === null ? null : this.play?.carriedBy(this.seat);
     for (const [id, before] of this.carried) {
       const away = before.away();
-      const next = away ? new CarriedPart(this.drawing, id) : null;
+      const inHand = carried?.partId === id;
+      const next = away || inHand ? new CarriedPart(this.drawing, id) : null;
       if (next?.drawn()) {
-        next.follow(before, this.group);
+        if (away) next.follow(before, this.group);
+        else next.lift(this.group, this.pose?.yaw ?? 0);
+        this.carried.set(id, next);
+      } else if (next && inHand) {
+        // Keep the round intact. An undo can restore the drawing and its grip on the next redraw.
+        if (away) this.say(`${carried.name} is no longer visible in the model.`, null, 4);
         this.carried.set(id, next);
       } else {
         next?.dispose(false);
@@ -638,11 +655,11 @@ export class WalkGameRun {
     return 0;
   }
 
-  private pace(play: WalkGamePlay, id: string, body: ReturnType<typeof avatar>, camera: THREE.Camera, dt: number): void {
+  private pace(play: WalkGamePlay, id: string, body: ReturnType<typeof avatar>, camera: THREE.Camera, dt: number, deferFrame: boolean): void {
     const npc = play.npc(id);
     if (!npc || !walkIsFor(npc, this.calm)) {
       this.unseen.add(id);
-      body.root.visible = false;
+      body.hide();
       body.dress(dt);
       return;
     }
@@ -650,7 +667,7 @@ export class WalkGameRun {
     body.target = { ...body.target, x, y, z, yaw: yawTo(npc.heading) };
     // Back in the game: there at once.
     if (this.unseen.delete(id)) body.root.position.set(x, y, z);
-    body.step(dt, camera);
+    body.step(dt, camera, null, deferFrame);
   }
 
   /** What NPCs and other people hold goes with them. The walker's goes with their hands. */

@@ -121,6 +121,40 @@ describe("a change that was brought", () => {
     expect([a.sees(), b.sees()]).toEqual([[], []]);
   });
 
+  it("shows its person alone where it is approved, and never beside a newer change", async () => {
+    const { a, b, mine } = await brought();
+    const [ask] = a.sees();
+    const ready = (result: string) => mine.client.reportAsk(ask?.id ?? "", { state: "ready", change: "Add a level", result });
+    await ready("first");
+    expect(await mine.client.reportApproval({ result: "other", at: "https://bim.example/approvals/0" })).toBe(false);
+    expect(await mine.client.reportApproval({ result: "first", at: "https://bim.example/approvals/1" })).toBe(true);
+    expect(a.sees()).toMatchObject([{ approval: "https://bim.example/approvals/1" }]);
+    expect(b.sees()).toMatchObject([{ state: "ready" }]);
+    expect(JSON.stringify(b.sees())).not.toContain("approvals");
+    // The assistant changed its mind. The first is still waiting, and even has the same name.
+    await ready("second");
+    expect(a.sees()[0]).not.toHaveProperty("approval");
+    expect(await mine.client.reportApproval({ result: "first", at: "https://bim.example/approvals/1" })).toBe(false);
+    expect(a.sees()[0]).not.toHaveProperty("approval");
+  });
+
+  it("goes with the answer given where the app asked, though the assistant never hears it", async () => {
+    const { hub, a, b, mine } = await brought();
+    const [ask] = a.sees();
+    await mine.client.reportAsk(ask?.id ?? "", { state: "ready", change: "Add a level", result: "first" });
+    await mine.client.reportApproval({ result: "first", at: "https://bim.example/approvals/1" });
+    hub.approvalAnswered("2", false);
+    expect(b.sees()).toMatchObject([{ state: "ready", change: "Add a level" }]);
+    hub.approvalAnswered("1", false);
+    expect(b.sees()).toEqual([{ id: ask?.id, from: "a", state: "stopped", text: ask?.text }]);
+    expect(a.sees()).toEqual(b.sees());
+    // A new one brought for the same request, and saved from the page.
+    await mine.client.reportAsk(ask?.id ?? "", { state: "ready", change: "Add a level", result: "second" });
+    await mine.client.reportApproval({ result: "second", at: "https://bim.example/approvals/3" });
+    hub.approvalAnswered("3", true);
+    expect([a.sees(), b.sees()]).toEqual([[], []]);
+  });
+
   it("is over when the assistant that brought it listens again, saved or not", async () => {
     const { hub, a, b, mine } = await brought();
     const another = connect(hub, assistantOf(avery, "run-2"), "agent-2");
@@ -163,6 +197,39 @@ describe("what a ready change would do", () => {
     }
   });
 
+  it("restores the drawing for everyone when the person who asked returns", async () => {
+    const { a, b, id } = await ready(batch(level("L9", 30_000)));
+    await a.say({ kind: "leave" });
+    expect(b.sees()).toEqual([]);
+    await a.say({ kind: "join", start: false });
+    for (const p of [a, b]) {
+      expect(p.sees()).toMatchObject([{ id, state: "ready" }]);
+      expect(p.changes()).toHaveLength(2);
+      expect(p.changes()[1]).toEqual(p.changes()[0]);
+    }
+  });
+
+  it("lets the first report claim a waiting request and keeps its drawing with that run", async () => {
+    const { hub, a, b } = await meeting();
+    const mine = connect(hub, assistantOf(avery), "agent-a");
+    const other = connect(hub, assistantOf(avery, "run-2"), "agent-2");
+    await settle();
+    await a.say({ kind: "ask", text: "a level" });
+    const id = a.sees()[0]?.id ?? "";
+    expect(await mine.client.reportAsk(id, { state: "ready", change: "One", command: batch(level("L9", 30_000)) })).toBe(true);
+    await settle();
+    expect(b.changes()).toMatchObject([{ id, drawn: { elements: [{ id: "L9" }] } }]);
+    const plan = jest.spyOn(Sequencer.prototype, "propose");
+    expect(await other.client.reportAsk(id, { state: "ready", change: "Two", command: batch(level("L10", 33_000)) })).toBe(false);
+    await settle();
+    expect(plan).not.toHaveBeenCalled();
+    expect((await other.client.listenForAsks(0)).asks).toEqual([]);
+    expect(b.sees()).toMatchObject([{ id, state: "ready", change: "One" }]);
+    expect(b.changes()).toHaveLength(1);
+    await mine.client.listenForAsks(0);
+    expect(b.sees()).toEqual([]);
+  });
+
   it("is worked out again when somebody edits what it touches, and left alone otherwise", async () => {
     const { a, b, id } = await ready(batch({ type: "update_level", levelId: "L1", name: "Lobby" } as Command));
     expect(a.changes()).toMatchObject([{ id, count: 1, drawn: { elements: [{ id: "L1", name: "Lobby" }] } }]);
@@ -185,6 +252,13 @@ describe("what a ready change would do", () => {
     expect(ids).toContain("down");
     expect(ids).not.toContain("up");
     expect(seen?.count).toBe(ids.length);
+    b.client.setInterest({ areas: [{ level: "L1" }, { level: "L9" }] });
+    await settle();
+    expect(b.changes().at(-1)?.drawn?.elements.map((el) => el.id)).toContain("up");
+    b.client.setInterest({ areas: [{ level: "L1" }] });
+    await settle();
+    expect(b.changes().at(-1)).toEqual(seen);
+    expect(a.changes()).toHaveLength(1);
   });
 
   /** Every plan waits until the test finishes it. The first one made is `plans[0]`. */
@@ -283,6 +357,7 @@ it("leaves a request with the assistant that took it, when the person has two", 
   await settle();
   await a.say({ kind: "ask", text: "a slide" });
   expect((await first.client.listenForAsks(0)).asks).toHaveLength(1);
+  expect(await second.client.reportAsk(a.sees()[0]?.id ?? "", { state: "working" })).toBe(false);
   for (let i = 0; i < 3; i++) expect((await second.client.listenForAsks(0)).asks).toEqual([]);
   expect(a.sees()).toMatchObject([{ state: "working" }]);
 });
@@ -350,6 +425,21 @@ describe("without a hub", () => {
     };
     return { asks, sent, listen, later: (ms: number) => { now += ms; } };
   }
+
+  it("goes from a quiet room once it is too old", () => {
+    jest.useFakeTimers();
+    try {
+      const host = person("a");
+      const { asks, sent, later } = book([host]);
+      asks.act(host, { kind: "ask", text: "add a door" });
+      expect(sent.get("a")).toHaveLength(1);
+      later(31 * 60_000);
+      jest.advanceTimersByTime(31 * 60_000);
+      expect(sent.get("a")).toEqual([]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 
   it("tells a guest nothing of it", () => {
     const [host, guest] = [person("a"), person("g", { guest: true })];

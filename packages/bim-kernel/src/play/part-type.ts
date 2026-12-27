@@ -1,4 +1,6 @@
 import { avatarOf, AVATAR_BEHAVIOR, partAvatarSchema, type AvatarPose } from "../part-model/avatar";
+import { broughtPictures } from "../materials/part-materials";
+import { MESH_FILE_FORMAT } from "../part-model/mesh-file";
 import { formulaNames, parseFormula } from "../part-model/formula";
 import type { AnyPartModel } from "../part-model/schema-3";
 import { PART_BEHAVIOR_POINT } from "../part-model/behavior-point";
@@ -6,13 +8,13 @@ import type { PartBehavior } from "../part-model/behaviors";
 import type { PartPosition } from "../part-model/clearance";
 import { activePackSet } from "../packs/scope";
 import type { PackSet } from "../packs/set";
-import { OPENING_ACCESSORY_PARAM, referencedParams, storedPartTypeDefinitionSchema, WALL_RECESS_OFFSET, WALL_RECESS_PARAMS, type ParamDef, type PartConnector, type PartTypeDefinition } from "../parts";
+import { OPENING_ACCESSORY_PARAM, OPENING_WRAP_OFFSET, OPENING_WRAP_PARAMS, referencedParams, storedPartTypeDefinitionSchema, WALL_RECESS_OFFSET, WALL_RECESS_PARAMS, type ParamDef, type PartConnector, type PartTypeDefinition } from "../parts";
 import { playMaterial } from "./material";
 import { namedOnly, sentOf, travels, type Decided } from "./named";
 import { playValueKept } from "./values";
 
 /** Parameters code looks up by name, whatever the part's drawing says. */
-const NAMED: readonly string[] = [OPENING_ACCESSORY_PARAM.name, WALL_RECESS_OFFSET.name, ...WALL_RECESS_PARAMS.map((p) => p.name), "material_id"];
+const NAMED: readonly string[] = [OPENING_ACCESSORY_PARAM.name, OPENING_WRAP_OFFSET.name, WALL_RECESS_OFFSET.name, ...[...OPENING_WRAP_PARAMS, ...WALL_RECESS_PARAMS].map((p) => p.name), "material_id"];
 
 /** Its label is a note to whoever fills the part in, so the name stands in for it. */
 const PARAM: Decided<ParamDef> = {
@@ -29,14 +31,14 @@ function connector(from: PartConnector): Record<string, unknown> {
   return out;
 }
 
-/** Every text in some JSON: its words and its keys. */
-export function wordsIn(value: unknown, out: Set<string> = new Set()): Set<string> {
+/** Every text in some JSON: its words and, unless `keys` is false, its keys. */
+export function wordsIn(value: unknown, out: Set<string> = new Set(), keys = true): Set<string> {
   if (typeof value === "string") out.add(value);
-  else if (Array.isArray(value)) for (const v of value) wordsIn(v, out);
+  else if (Array.isArray(value)) for (const v of value) wordsIn(v, out, keys);
   else if (typeof value === "object" && value !== null) {
     for (const [key, v] of Object.entries(value)) {
-      out.add(key);
-      wordsIn(v, out);
+      if (keys) out.add(key);
+      wordsIn(v, out, keys);
     }
   }
   return out;
@@ -53,7 +55,7 @@ function unnamed<T>(value: T): T {
 
 /**
  * The part's drawing without its names, its table of sizes, its plan symbols
- * or where an imported body's file is kept: the file's digest says which one
+ * or where a file that shapes it is kept: the file's digest says which one
  * it is. Its sketches and features are hundreds of fields deep and nearly all
  * of them draw, so what is sent is what the drawing's schema names, less
  * these. The play copy's test lists every text in that schema.
@@ -64,7 +66,9 @@ function playedModel(model: AnyPartModel): AnyPartModel {
     ...unnamed(model),
     types: [],
     ...("symbols" in model ? { symbols: [] } : {}),
-    features: features.map((f) => (f.kind === "imported" ? { ...unnamed(f), body: { ...f.body, fileId: "guest" } } : unnamed(f))),
+    features: features.map((f) => f.kind === "imported" ? { ...unnamed(f), body: { ...f.body, fileId: "guest" } }
+      : f.kind === "skin" && f.surface ? { ...unnamed(f), surface: { ...f.surface, fileId: "guest" } }
+      : unnamed(f)),
   } as AnyPartModel;
 }
 
@@ -92,9 +96,13 @@ function playedBehaviors(stored: readonly PartBehavior[]): PartBehavior[] {
   });
 }
 
-/** A mesh drawn over the part that a guest can't fetch yet: only one that travels inside the definition is sent. */
-export function hasOutsideFile(def: PartTypeDefinition): boolean {
-  return (def.visualAsset !== undefined && !travels(def.visualAsset.uri)) || (def.model?.features.some((f) => f.kind === "imported") ?? false);
+/**
+ * Drawn all or partly from a file guests can't have. They get what travels inside the definition, and a stored file the
+ * model's own record names (`given`), a solid's or a surface's that bends, which their page asks for by its digest.
+ */
+export function hasOutsideFile(def: PartTypeDefinition, given: (digest: string) => boolean): boolean {
+  if (def.visualAsset !== undefined && !travels(def.visualAsset.uri)) return true;
+  return def.model?.features.some((f) => (f.kind === "skin" ? f.surface !== undefined && !given(f.surface.contentHash) : f.kind === "imported" && !(f.body.format === MESH_FILE_FORMAT && given(f.body.contentHash)))) ?? false;
 }
 
 interface PlayedPartType {
@@ -117,6 +125,7 @@ export function playPartType(def: PartTypeDefinition, words: ReadonlySet<string>
   if (made?.words === words && made.packs === packs) return made.type;
   const { hosting, datumFrames, visualAsset, model, positions, interactions, behaviors, materials } = def;
   const does = behaviors && playedBehaviors(behaviors);
+  const brought = broughtPictures(def);
   const drawn = namedOnly(storedPartTypeDefinitionSchema, {
     // People pick who to walk as by name. Any other part shows what its interactions are called, never its product.
     ...(avatarOf(def) ? { familyName: def.familyName, typeName: def.typeName } : { familyName: "Part", typeName: "Part" }),
@@ -135,7 +144,7 @@ export function playPartType(def: PartTypeDefinition, words: ReadonlySet<string>
     ...(datumFrames ? { datumFrames } : {}),
     ...(positions ? { positions: positions.map((p) => ({ ...sentOf(p, POSITION), envelopes: [] })) } : {}),
     ...(interactions ? { interactions } : {}),
-    ...(materials ? { materials: materials.map(playMaterial) } : {}),
+    ...(materials ? { materials: materials.map((m) => playMaterial(m, brought)) } : {}),
   }) as PartTypeDefinition;
   const params = new Map([...def.typeParams, ...def.instanceParams].map((p) => [p.name, p]));
   const kept = new Set<string>();

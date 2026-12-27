@@ -1,11 +1,13 @@
 import {
   ForkHistoryError,
+  changedSettingsKeys,
   elementsOfKind,
   lastMergeInto,
   mergeIntoBase,
   planBranchMergeInto,
   settingsAt,
   stateAt,
+  withUpgradePolicy,
   type Actor,
   type BimElement,
   type BranchMergeIntoPlan,
@@ -16,8 +18,12 @@ import {
   type MergeIntoResolutionInput,
   type ModelSettings,
   type ModelState,
+  type UpgradePolicy,
 } from "@permitzip/bim-kernel";
+import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { netConnectionChanges } from "@permitzip/bim-kernel/lineages";
+import { thisServerReads } from "../upgrade-policy";
+import type { LineageRow } from "../lineages/rights";
 import type { HistoryReader } from "./history";
 
 /**
@@ -37,15 +43,24 @@ export interface BranchLine {
 export interface BranchMergeIntoHost {
   /** The line of a branch, by id. */
   line(branchId: string): Promise<BranchLine>;
+  /** What everyone on a branch can store, as its own landings are checked. Absent or undefined (not open here): what this server reads. */
+  upgradePolicy?(branchId: string): Promise<UpgradePolicy | undefined>;
+  /** Wait for any rebase already running on a branch, so its record and its line agree. */
+  decided(branchId: string): Promise<void>;
+  /** After landing, close only the previewed source, in its own queue. Null leaves the target merge intact. */
+  closeSource?(source: BranchRef, revision: number, mayClose: (rows: readonly LineageRow[]) => boolean): Promise<BranchRef | null>;
   /** Land a plan on the target as one revision attributed to `actor`, recording the source and its head. */
   land(input: {
     readonly target: BranchRef;
     readonly source: BranchRef;
     readonly actor: Actor;
     readonly plan: BranchMergeIntoPlan;
-    readonly sourceRevision: number;
+    /** Partial landings leave the whole-branch merge base at its previous revision. */
+    readonly sourceRevision?: number;
     readonly targetHead: number;
     readonly label: string;
+    /** Ask this in the target's commit queue, just before the write. A reason means nothing is written. */
+    readonly recheck: () => Promise<string | null>;
   }): Promise<{ readonly ok: true; readonly revision: number } | { readonly ok: false; readonly message: string }>;
 }
 
@@ -57,6 +72,9 @@ export interface ComputeBranchMergeIntoInput {
   readonly sourceLine: BranchLine;
   readonly targetLine: BranchLine;
   readonly resolutions?: readonly MergeIntoResolutionInput[];
+  readonly includeIds?: readonly ElementId[];
+  /** What the target's peers can store: a selection tries its landing under it. Absent: what this server reads. */
+  readonly upgradePolicy?: UpgradePolicy | undefined;
 }
 
 export interface ComputedBranchMergeInto {
@@ -101,7 +119,8 @@ export async function computeBranchMergeInto(input: ComputeBranchMergeIntoInput)
   const targetHead = targetModel.revision;
   const ancestor = Math.min(input.ancestorRevision, sourceHead, targetHead);
   const targetSince = await input.targetLine.history.changesBetween(ancestor, targetHead);
-  const base = mergeIntoBase(ancestor, lastMergeInto(targetSince, input.source.modelId));
+  const last = lastMergeInto(targetSince, input.source.modelId);
+  const base = mergeIntoBase(ancestor, last, { head: sourceHead, fork: input.source });
   const sourceChanges = await input.sourceLine.history.changesBetween(base.sourceRevision, sourceHead);
   const targetChanges = targetSince.filter((cs) => cs.revision > base.targetFrom);
   const onSource = touched(sourceChanges);
@@ -109,12 +128,19 @@ export async function computeBranchMergeInto(input: ComputeBranchMergeIntoInput)
   const all = [...new Set<ElementId>([...onSource, ...onTarget])];
   const atBase = await readAt(sourceModel, input.sourceLine.history, base.sourceRevision, sourceChanges, all);
   const baseSettings = await settingsOn(sourceModel, input.sourceLine.history, base.sourceRevision, sourceChanges);
-  const plan = planBranchMergeInto({
+  const reviewReverts = last !== null && base.kind === "fork";
+  // The model's own add-ons say what its catalog records are named by.
+  const plan = withUpgradePolicy(input.upgradePolicy ?? thisServerReads, () => withModelStatePacks(targetModel, () => planBranchMergeInto({
     base: (id) => atBase[id] ?? null,
     target: (id) => targetModel.elements[id] ?? null,
     source: (id) => sourceModel.elements[id] ?? null,
     changedOnSource: onSource,
+    ...(input.includeIds !== undefined ? { includeIds: input.includeIds } : {}),
     changedOnTarget: onTarget,
+    reviewReverts,
+    ...(reviewReverts ? { targetSettingsTouched: new Set(targetChanges.flatMap(cs =>
+      cs.settings ? changedSettingsKeys(baseSettings, cs.settings) : [],
+    )) } : {}),
     connections: {
       source: netConnectionChanges(sourceChanges, base.sourceRevision, sourceHead),
       target: netConnectionChanges(targetChanges, base.targetFrom, targetHead),
@@ -126,6 +152,6 @@ export async function computeBranchMergeInto(input: ComputeBranchMergeIntoInput)
     targetModel,
     // Conflict words name both branches, never Main (a branch-to-branch merge never touches Main).
     sides: { receiving: `"${input.target.name}"`, incoming: `"${input.source.name}"` },
-  });
+  })));
   return { base, sourceHead, targetHead, plan };
 }

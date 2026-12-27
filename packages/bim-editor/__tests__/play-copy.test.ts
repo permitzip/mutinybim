@@ -4,10 +4,10 @@
  * building to look at and use, and nothing else that was written in it.
  */
 import { z } from "zod";
-import { AvatarGait, avatarOf, canonicalJson, elementsOfKind, elementValues, GLOBAL_LEVEL, partDrawnSkins, partOwnMaterial, partPoser, type PartTypeDefinition, playCopy, simulateWalkGame, storedPartTypeDefinitionSchema, updatePlayCopy, usablesOf, walkGameSchema, type BimElement, type ModelState, type PartMaterial, type WalkGame } from "@permitzip/bim-kernel";
+import { asElementId, AvatarGait, avatarOf, type BimElement, canonicalJson, displayContextOf, driveOf, elementsOfKind, elementValues, forkLoadOf, GLOBAL_LEVEL, GuestViewUnavailable, type ModelState, partDrawnSkins, type PartMaterial, partOwnMaterial, partPoser, type PartTypeDefinition, playCopy, simulateWalkGame, storedPartTypeDefinitionSchema, updatePlayCopy, usablesOf, view3dShows, viewElementDisplay, type WalkGame, walkGameSchema } from "@permitzip/bim-kernel";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
-import { liveView, modelSolids, type Solid } from "@permitzip/bim-viewer-3d";
+import { liveDisplayOf, liveView, modelSolids, type Solid } from "@permitzip/bim-viewer-3d";
 
 installFirstPartyAddOns();
 
@@ -22,6 +22,9 @@ const ring = { kind: "ring", x: 32, y: 32, count: 12 };
 /** Drawn and written, with a picture file laid straight on it and one inside a ring. */
 const PAINTED = { fit: "once", faces: ["top"], paint: { color: { width: 64, height: 64, marks: [picture, words, { ...ring, marks: [picture, dot] }] }, glow: { width: 64, height: 64, marks: [picture] } } };
 const PAINT_FOR_GUESTS = { fit: "once", faces: ["top"], paint: { color: { width: 64, height: 64, marks: [words, { ...ring, marks: [dot] }] } } };
+/** A walk like the ones people save, and one that shows every group and phase. */
+const RECEPTION = "view-3d-walkthrough-reception" as BimElement["id"];
+const EVERYTHING = "view-everything" as BimElement["id"];
 /** The Showcase, and what a project can hold that it doesn't. */
 function withMore(from: ModelState): ModelState {
   const [wall] = elementsOfKind(from.elements, "wall");
@@ -35,7 +38,10 @@ function withMore(from: ModelState): ModelState {
   const worn = animal && avatarOf(animal.definition);
   if (!animal || !worn?.motions || !worn.look) throw new Error("the Showcase lost the avatar whose skin bends");
   const square = [{ x: 0, y: 0 }, { x: 9000, y: 0 }, { x: 9000, y: 9000 }];
+  const view = from.elements[RECEPTION];
+  if (view?.kind !== "view") throw new Error("the Showcase lost its walk");
   const more = [
+    { ...view, id: EVERYTHING, name: "Everything", props: { cropView: false, phaseId: "phase-2-data-center", phaseFilterId: "pf-all", groupDisplay: Object.fromEntries(elementsOfKind(from.elements, "organization").filter((el) => el.entry.type === "group").map((el) => [el.id, "show"])) } },
     // It says which level it is on by a name no level has.
     { ...wall, id: "lost-wall", levelId: undefined, placement: undefined, partition: { ...wall.partition, level: "Behind the bar", discipline: "firm:behind_the_bar" } },
     { ...group, id: "typical-group", entry: { ...group.entry, typical: { label: "Unit", mark: "001", basePoint: { x: 0, y: 0 }, copies: [{ id: "c2", mark: "002", offset: { x: 9000, y: 0 }, rotationDeg: 0 }] } } },
@@ -44,8 +50,10 @@ function withMore(from: ModelState): ModelState {
       scatterGroups: [{ id: "s1", assetId: "tree", label: "Oaks we may cut", instances: [{ x: 1, y: 2 }] }],
       imageryDrape: { uri: "https://tiles.example/photo" }, decals: [{ id: "d1", label: "Sign", imageUri: "/api/files/9" }],
     } },
-    { ...material, id: "pictured", entry: { ...material.entry, id: "project.pictured", textures: { albedo: "https://pictures.example/a.png", normal: "/api/files/7", roughness: "preset:brushed" } } },
-    { ...material, id: "painted", entry: { ...material.entry, id: "project.painted", textures: PAINTED } },
+    // Give the test finishes their own names. The first material in Showcase can itself be glass.
+    { ...material, id: "private-glazing", entry: { ...material.entry, id: "project.glazing", name: "Behind the bar glass", category: "glazing", textures: undefined } },
+    { ...material, id: "pictured", entry: { ...material.entry, id: "project.pictured", name: "Behind the bar", category: "Vinyl", textures: { albedo: "https://pictures.example/a.png", normal: "/api/files/7", roughness: "preset:brushed" } } },
+    { ...material, id: "painted", entry: { ...material.entry, id: "project.painted", name: "Behind the bar", category: "Vinyl", textures: PAINTED } },
     { ...type, id: "painted-type", definition: { ...type.definition, materials: [{ id: "part.seat", name: "Behind the bar", category: "Vinyl", color: "#223344", textures: PAINTED }] } },
     { ...seat, id: "painted-part", typeId: "painted-type" },
     // One whose poses and small movements say what they are called.
@@ -62,7 +70,7 @@ function withMore(from: ModelState): ModelState {
 
 beforeAll(() => {
   model = withMore(createShowcaseDemoModel());
-  copy = playCopy(model, "view-3d-walkthrough-reception");
+  copy = playCopy(model, EVERYTHING);
 }, 180_000);
 
 /** The solids by what they belong to, without the names nobody sees. */
@@ -82,6 +90,14 @@ function differences(full: ReadonlyMap<string, string>, own: ReadonlyMap<string,
   return [...new Set([...full.keys(), ...own.keys()])].filter((id) => full.get(id) !== own.get(id)).map((id) => `${of.elements[id]?.kind} ${id}: ${full.get(id)?.slice(0, 160)} | ${own.get(id)?.slice(0, 160)}`);
 }
 
+/** What even that view doesn't draw. */
+const unseen = (of: ModelState) => {
+  const view = of.elements[EVERYTHING];
+  if (view?.kind !== "view") throw new Error("no view of everything");
+  const look = viewElementDisplay(of, displayContextOf(view), view);
+  return elementValues(of.elements).filter((el) => !look(el).visible).map((el) => el.id);
+};
+
 test("a guest's copy draws exactly what the model does, but for files they can't fetch", () => {
   const full = drawn(modelSolids(model));
   const own = drawn(modelSolids(copy.model));
@@ -89,9 +105,50 @@ test("a guest's copy draws exactly what the model does, but for files they can't
     const type = el.kind === "part" ? model.elements[el.typeId] : undefined;
     return type?.kind === "part_type" && ((type.definition.visualAsset && !type.definition.visualAsset.uri.startsWith("data:")) || type.definition.model?.features.some((f) => f.kind === "imported"));
   }).map((el) => el.id));
-  for (const id of fromFile) for (const map of [full, own]) map.delete(id);
+  for (const id of [...fromFile, ...unseen(model)]) for (const map of [full, own]) map.delete(id);
+  // It ends at a demolished wall this view doesn't draw, so a guest hasn't got that wall and their stub ends 75 mm on.
+  for (const map of [full, own]) expect(map.delete("a1103-stub")).toBe(true);
   expect(differences(full, own, model)).toEqual([]);
   expect(full.size).toBeGreaterThan(500);
+});
+
+test("a guest gets framing geometry only for the set, wall and openings it belongs to", () => {
+  const frame = model.elements["s607-f-north"];
+  const wall = model.elements["s607-w-north"];
+  const window = model.elements["s607-w1"];
+  const door = model.elements["s607-d1"];
+  if (frame?.kind !== "component" || wall?.kind !== "wall" || window?.kind !== "opening" || door?.kind !== "opening") throw new Error("missing S-607 framing");
+  const secret = "Private project note";
+  const overrides = JSON.stringify({
+    [window.id]: { header_size: "2-2x12", jacks_per_side: 2 },
+    [door.id]: { header_size: "2-2x8" }, [secret]: { skip: true },
+  });
+  const values = { ...frame.values, "struct.framing_openings": overrides, "struct.framing_header_size": secret, "struct.framing_future": secret };
+  const example = (extra: object, classId = frame.classId) => {
+    const set = { ...frame, classId, values: { ...values, ...extra } };
+    return { ...model, elements: { [frame.id]: set, [wall.id]: wall, [window.id]: window, [door.id]: door } } as ModelState;
+  };
+  const sent = (own: ModelState) => {
+    const el = own.elements[frame.id];
+    if (el?.kind !== "component") throw new Error("missing framing set");
+    expect(JSON.stringify(el)).not.toContain(secret);
+    return el.values;
+  };
+  const from = example({});
+  const guest = playCopy(from);
+  expect(sent(guest.model)?.["struct.framing_openings"]).toBe(JSON.stringify({ [window.id]: { header_size: "2-2x12", jacks_per_side: 2 } }));
+  expect(sent(playCopy(example({}, "arch.component")).model)).toEqual({});
+  expect(sent(playCopy(example({ "struct.framing_wall_id": secret })).model)).toEqual({});
+  expect(sent(playCopy(example({ "struct.framing_wall_id": door.id })).model)).toEqual({});
+  expect(sent(playCopy(example({ "struct.framing_openings": JSON.stringify({ [window.id]: { header_size: secret } }) })).model)?.["struct.framing_openings"]).toBeDefined();
+  const saved = sent(playCopy(example({ "struct.framing_saved": secret })).model);
+  expect(saved?.["struct.framing_saved"]).toBe("saved");
+  expect(saved?.["struct.framing_openings"]).toBeUndefined();
+  // An opening moved to another wall no longer belongs in the projection.
+  const moved = { ...from, elements: { ...from.elements, [window.id]: { ...window, hostId: door.hostId } } };
+  const update = updatePlayCopy(guest, moved, [window.id]);
+  expect(update).not.toBeNull();
+  expect(sent(guest.model)?.["struct.framing_openings"]).toBeUndefined();
 });
 
 test("a finish that looks different is seen to be different, and never shares its number", () => {
@@ -148,15 +205,23 @@ test("a part whose drawing can't be read is counted, never lost in silence", () 
 });
 
 test("the view a guest starts in shows the same levels", () => {
-  const view = model.elements[copy.startViewId ?? ""];
-  const own = copy.model.elements[copy.startViewId ?? ""];
+  const walk = playCopy(model, RECEPTION);
+  const view = model.elements[RECEPTION];
+  const own = walk.model.elements[RECEPTION];
   if (view?.kind !== "view" || own?.kind !== "view") throw new Error("no starting view");
   const shown = (of: ModelState, v: typeof view) => new Set(modelSolids(of, undefined, liveView(of, v).levels ?? undefined).map((s) => s.elementId));
-  expect(shown(copy.model, own)).toEqual(shown(model, view));
+  const everyone = shown(model, view);
+  const guests = shown(walk.model, own);
+  expect([...guests].filter((id) => !everyone.has(id))).toEqual([]);
+  // What they don't get, a print of the same view doesn't show either.
+  const printed = view3dShows(model, view);
+  expect([...everyone].filter((id) => { const el = model.elements[id]; return !guests.has(id) && el && printed(el); })).toEqual([]);
+  expect(guests.size).toBeGreaterThan(100);
+  expect(Object.keys(walk.model.elements).length).toBeLessThan(Object.keys(copy.model.elements).length);
   expect(own.name).toBe("Walk");
   // Nothing asked for and nothing saved for them: what everyone sees who opens the 3D model.
   expect(playCopy({ ...model, elements: { [view.id]: view } } as ModelState).startViewId).toBeNull();
-  expect(playCopy({ ...model, elements: { [view.id]: view, "guest-start": { ...view, id: "guest-start" } } } as ModelState, "nowhere").startViewId).toBe("guest-start");
+  expect(playCopy({ ...model, elements: { [view.id]: view, "guest-start": { ...view, id: "guest-start" } } } as ModelState).startViewId).toBe("guest-start");
 });
 
 test("everything people can use works the same", () => {
@@ -167,7 +232,10 @@ test("everything people can use works the same", () => {
   const full = uses(model);
   // A part that isn't placed yet isn't there to be used.
   for (const id of full.keys()) if ((model.elements[id] as { planned?: boolean }).planned) full.delete(id);
-  expect(differences(full, uses(copy.model), model)).toEqual([]);
+  const own = uses(copy.model);
+  // Not drawn for the host either. A guest may have one all the same, when the wall it is in is drawn and needs the hole.
+  for (const id of unseen(model)) for (const map of [full, own]) map.delete(id);
+  expect(differences(full, own, model)).toEqual([]);
   expect(full.size).toBeGreaterThan(20);
 });
 
@@ -189,7 +257,7 @@ test("skins are drawn, follow and move for a guest as they do for members", () =
       const worn = avatarOf(of);
       const gait = worn && new AvatarGait(of, worn);
       const pose = partPoser(of);
-      return gait && pose && Array.from({ length: 12 }, () => pose(gait.step({ seconds: 0.1, movedMm: 90, crouched: false, airborne: false, reach: 0, lookDeg: 5 })));
+      return gait && pose && Array.from({ length: 12 }, () => pose(gait.step({ seconds: 0.1, movedMm: 90, crouched: false, airborne: false, reach: 0, lookDeg: 5 }))?.map((body) => ({ ...body, name: body.id })));
     };
     expect(strides(own.definition)).toEqual(strides(definition));
   }
@@ -267,13 +335,15 @@ test("no other text in the model reaches a guest, in any field of any kind", () 
   look({ ...own, elements: undefined }, "model");
   for (const el of elementValues(own.elements)) look(el, el.kind);
   expect([...found]).toEqual([]);
-  // The marker must not have broken the copy: it holds as much as the real one does.
-  expect(elementValues(own.elements).length).toBe(elementValues(copy.model.elements).length);
+  // The marker must not have broken the copy: it holds as much as the real one does. What the add-ons answer is made from
+  // the very words it spoils, so guest-lamps.test.ts looks for those in the answers.
+  const records = (of: ModelState) => elementValues(of.elements).filter((el) => (el.kind as string) !== "walk_answer").length;
+  expect(records(own)).toBe(records(copy.model));
 });
 
 const GAME_VIEW = "view-g443-walk-game";
-const gameOf = (of: ModelState): WalkGame => {
-  const view = of.elements[GAME_VIEW as BimElement["id"]];
+const gameOf = (of: ModelState, id: string = GAME_VIEW): WalkGame => {
+  const view = of.elements[id as BimElement["id"]];
   if (view?.kind !== "view" || !view.props?.walkGame) throw new Error("the Showcase lost its walk game");
   return view.props.walkGame;
 };
@@ -286,6 +356,85 @@ test("a guest who starts in a game gets all of it, and playing it goes the same 
   const round = simulateWalkGame(gameOf(own.model), own.model.elements);
   expect(round).toEqual(simulateWalkGame(gameOf(model), model.elements));
   expect(round.score).toBeGreaterThan(0);
+});
+
+test("a guest gets every game, whichever view they start in, and of those views only what a player sees", () => {
+  const played = elementsOfKind(model.elements, "view").filter((view) => view.props?.walkGame);
+  expect(played.length).toBeGreaterThan(1);
+  const [first] = played;
+  if (!first?.props) throw new Error("no game");
+  const views = {
+    "own-view": { ...first, id: "own-view", props: { ...first.props, workingFor: "ana" } },
+    "old-game": { ...first, id: "old-game", deleted: true },
+    "marked-up": { ...first, id: "marked-up", name: MARK, props: { ...first.props, scale: 48, browserGroup: MARK, detailSource: { note: MARK }, hiddenElementIds: ["lost-wall"], atmosphere: { darkness: 0.5 } } },
+  };
+  const given = { ...model, elements: { ...model.elements, ...views } } as unknown as ModelState;
+  const own = playCopy(given, copy.startViewId).model;
+  expect(new Set(elementsOfKind(own.elements, "view").map((view) => view.id as string))).toEqual(new Set([copy.startViewId, "marked-up", ...played.map((view) => view.id)]));
+  for (const { id } of played) expect(gameOf(own, id)).toEqual(gameOf(model, id));
+  const view = own.elements["marked-up" as BimElement["id"]];
+  if (view?.kind !== "view") throw new Error("not sent");
+  expect(view.name).toBe("Walk");
+  expect(view.props).toMatchObject({ hiddenElementIds: ["lost-wall"], atmosphere: { darkness: 0.5 } });
+  // Nobody arrives there, so where it looks from stays behind with the rest.
+  expect(Object.keys(view.props ?? {}).filter((key) => ["camera3d", "scale", "browserGroup", "detailSource", "viewTemplateId"].includes(key))).toEqual([]);
+  expect(JSON.stringify(view)).not.toContain(MARK);
+});
+
+test("a game's view hides, fades and crops the same for a guest as for the host", () => {
+  const [game] = elementsOfKind(model.elements, "view").filter((view) => view.props?.walkGame);
+  if (!game) throw new Error("no game");
+  const like = (id: string, props: object) => [id, { ...game, id, props: { ...game.props, ...props } }] as const;
+  const views = Object.fromEntries([like("whole", { cropView: false }), like("pipes", { discipline: "plumbing" }), like("all-trades", { discipline: undefined }), like("made-up", { discipline: "firm:behind_the_bar" })]);
+  const given = { ...model, elements: { ...model.elements, ...views } } as unknown as ModelState;
+  const own = playCopy(given, copy.startViewId).model;
+  const played = elementsOfKind(given.elements, "view").filter((view) => view.props?.walkGame);
+  // What is of a discipline somebody made up counts as general for a guest, so a view for the general trade doesn't fade it for them.
+  const bodies = [...new Set(modelSolids(copy.model).map((s) => s.elementId))].filter((id) => !given.elements[id]?.partition?.discipline?.startsWith("firm:"));
+  const looks = (of: ModelState, id: string) => {
+    const view = of.elements[asElementId(id)];
+    if (view?.kind !== "view") throw new Error(`${id} wasn't sent`);
+    const resolve = liveDisplayOf(of, displayContextOf(view), view);
+    return { crops: view.props?.cropView !== false, looks: bodies.map((body) => {
+      const el = of.elements[body];
+      const { visible, halftone } = (el && resolve?.(el)) ?? { visible: true, halftone: false };
+      return `${body} ${!visible ? "hidden" : halftone ? "faded" : "plain"}`;
+    }) };
+  };
+  const wrong = played.map(({ id }) => {
+    const host = looks(given, id), guest = looks(own, id);
+    return [id, host.crops === guest.crops, host.looks.filter((look, i) => look !== guest.looks[i]).length];
+  });
+  // What somebody called their own discipline stays behind, so whatever is general is plain with it. Nothing else is.
+  expect(wrong.filter(([id]) => id !== "made-up")).toEqual(played.filter(({ id }) => id !== "made-up").map(({ id }) => [id, true, 0]));
+  expect(new Set(looks(own, "pipes").looks.map((look) => look.split(" ").at(-1)))).toEqual(new Set(["hidden", "faded", "plain"]));
+  expect(JSON.stringify(own.elements[asElementId("made-up")])).not.toContain("behind_the_bar");
+});
+
+test("a game saved, changed or taken away while guests are in the building gives them a fresh copy", () => {
+  const plain = elementsOfKind(model.elements, "view").find((view) => view.viewType === "three_d" && !view.props?.walkGame && view.id !== copy.startViewId);
+  if (!plain) throw new Error("no view without a game");
+  const own = playCopy(model, copy.startViewId);
+  const withGame = { ...plain, props: { ...plain.props, walkGame: gameOf(model) } } as BimElement;
+  const after = (view: BimElement) => updatePlayCopy(own, { ...model, elements: { ...model.elements, [view.id]: view } } as ModelState, [view.id]);
+  expect(after(withGame)).toBeNull();
+  const game = model.elements[GAME_VIEW as BimElement["id"]];
+  expect(after({ ...game, props: {} } as BimElement)).toBeNull();
+  // A view without one is still no business of theirs.
+  expect(after({ ...plain, name: "Renamed" })?.change).toEqual({ put: [], removed: [] });
+});
+
+test("a game brings the parameters it asks for by name, and none that are only called what one of its own fields is", () => {
+  const sent = elementsOfKind(playCopy(model, GAME_VIEW).model.elements, "part");
+  const [type] = elementsOfKind(model.elements, "part_type").filter((el) => sent.some((part) => part.typeId === el.id));
+  const view = model.elements[GAME_VIEW as BimElement["id"]];
+  if (!type || view?.kind !== "view") throw new Error("the Showcase lost its parts or its game");
+  const param = (name: string) => ({ name, label: name, kind: "text", default: "" });
+  const definition = { ...type.definition, typeParams: ["text", "role", "dial"].map(param), typeValues: { text: MARK, role: MARK, dial: "9" } };
+  const game = { ...gameOf(model), rules: [{ id: "r", when: [{ kind: "reading", part: "p", interaction: "dial", atLeast: 1, role: "x" }], do: [{ kind: "say", text: "Done" }] }] };
+  const given = { ...model, elements: { ...model.elements, [type.id]: { ...type, definition }, [view.id]: { ...view, props: { ...view.props, walkGame: game } } } } as unknown as ModelState;
+  const own = playCopy(given, GAME_VIEW).model.elements[type.id];
+  expect(own?.kind === "part_type" && own.definition.typeValues).toEqual({ dial: "9" });
 });
 
 /** Every kind of word, objective and move, and beside each something a guest isn't sent. */
@@ -323,8 +472,8 @@ test("a game keeps its words and names, and leaves behind sounds at an address a
     // A sky at an address stays behind; the light it goes with doesn't.
     const look = { kind: "look", atmosphere: { darkness: 0.8, flicker: 0.5, hdriMode: spoil ? "custom" : "auto", hdriUri: spoil ? `https://skies.example/${MARK}.hdr` : null, fog: { ...fog, ...extra }, flashlight: { on: true, ...extra }, ...extra } };
     return walkGameSchema.parse({
-      version: 1, title: "Lights out", intro: "Find the key.", timeLimitSeconds: 90, ordered: true, pointsPerSecondLeft: 1, ...extra,
-      bindings: { ...extra, levels: { floor: "L1" }, parts: { door: "d1", key: null }, places: { hall: { level: "floor", x: 1, y: 2, radiusMm: 900, ...extra } }, aisles: more([{ level: "floor", points: more([{ x: 0, y: 0 }, { x: 1, y: 1 }]) }]) },
+      version: 1, title: "Lights out", intro: "Find the key.", timeLimitSeconds: 90, ordered: true, pointsPerSecondLeft: 1, hearing: { fullWithinMm: 2000, faintFromMm: 20_000, ...extra }, ...extra,
+      bindings: { ...extra, levels: { floor: "L1" }, parts: { door: "d1", key: null }, places: { hall: { level: "floor", x: 1, y: 2, radiusMm: 900, hearing: { faintFromMm: 6000, ...extra }, ...extra } }, aisles: more([{ level: "floor", points: more([{ x: 0, y: 0 }, { x: 1, y: 1 }]) }]) },
       counters: more([{ id: "found", label: "Found", start: 0 }]),
       roles: more([{ id: "me", name: "Guard", start: "hall", avatar: "person", speedMmPerSec: 900, npc: false, does: [...more([...moves, ...does]), { ...loud, ...extra }, ...strange] },
         { id: "it", name: "Shadow", start: "hall", npc: true, away: true, chases: { roles: ["me"], seesMm: 9000, nearMm: 500, speedMmPerSec: 3000, lookSeconds: 3, avoids: ["hall"], if: [...more(holds), ...strange], ...extra } }]),
@@ -348,8 +497,8 @@ test("a game keeps its words and names, and leaves behind sounds at an address a
   expect(JSON.stringify(own.model)).not.toContain(MARK);
   // One in a rule and one in what a role does.
   expect(own.leftOut.sounds).toBe(2);
-  // In any other view it isn't sent at all, so nothing of it is missing.
-  expect(playCopy(given, copy.startViewId).leftOut.sounds).toBe(0);
+  // Guests can play it from any other view too, so the host is told the same.
+  expect(playCopy(given, copy.startViewId).leftOut.sounds).toBe(2);
 });
 
 /** Where a schema takes text a person could have written, and where it takes anything at all. */
@@ -375,13 +524,14 @@ function textsOf(schema: unknown, at: string, out: Map<string, string>, seen: re
 const PART_TEXTS = {
   "datumFrames[]": "name",
   "geometry[]": "material",
-  "interactions[]": "body how{} (anything) id mover name signal trigger",
+  // moves contains local interaction IDs. Guests need them to work linked controls.
+  "interactions[]": "body how{} (anything) id mover moves[] name signal trigger",
   "interactions[].grip": "kind",
   "interactions[].level": "unit",
   "interactions[].states[]": "action name values{}",
   "interactions[].turns": "off",
   "materials[]": "category color id name planCutFill",
-  ...Object.fromEntries(["color", "relief", "roughness", "glow"].flatMap((layer) => ["marks[]", "marks[].marks[]"].flatMap((marks) => {
+  ...Object.fromEntries(["color", "relief", "roughness", "glow", "normal", "shine"].flatMap((layer) => ["marks[]", "marks[].marks[]"].flatMap((marks) => {
     const at = `materials[].textures.paint.${layer}.${marks}`;
     return [[at, "colors[] fill stroke text"], [`${at}.fill`, "from to"], [`${at}.picture`, "contentHash fileId"]];
   }))),
@@ -400,6 +550,7 @@ const PART_TEXTS = {
   "model.features[].patches[].materials[]": "material",
   "model.features[].path": "edges[] sketch",
   "model.features[].regions[]": "body",
+  "model.features[].surface": "bones[] contentHash fileId materials[]",
   "model.joints[]": "child id name parent",
   "model.profiles[]": "id name sketch",
   "model.profiles[].holes[]": "edges[]",
@@ -414,6 +565,15 @@ const PART_TEXTS = {
   "model.types[]": "name values{}",
   "visualAsset": "digest uri",
 };
+
+test("a guest's lever moves the closer and swing of that same door", () => {
+  const door = copy.model.elements["showcase-hardware-door-type"];
+  if (door?.kind !== "part_type") throw new Error("The guest is missing the working door type");
+  const controls = door.definition.interactions ?? [];
+  const targets = controls.find((i) => i.id === "inside_lever")?.moves;
+  expect(targets).toEqual(["closer", "swing"]);
+  expect(controls.map((i) => i.id)).toEqual(expect.arrayContaining(["closer", "swing"]));
+});
 
 test("a guest keeps a skin's body and material references without its private feature name", () => {
   const truck = model.elements["showcase-drive-truck"];
@@ -464,12 +624,13 @@ test("the project's words about its own site, groups, levels and pictures stay b
     surroundingMassing: [{ id: "m1", outline: [{ x: 0, y: 0 }, { x: 9000, y: 0 }, { x: 9000, y: 9000 }], heightMm: 9000 }],
     scatterGroups: [{ id: "s1", assetId: "tree", instances: [{ x: 1, y: 2 }] }],
   });
+  expect(own("private-glazing")).toMatchObject({ entry: { id: "project.glazing", name: "glass", category: "glazing" } });
   expect(own("pictured")).toMatchObject({ entry: { id: "project.pictured", name: "Material" } });
   // A painting goes without its picture files, wherever in it they are.
   expect(own("painted")).toMatchObject({ entry: { id: "project.painted", name: "Material", textures: PAINT_FOR_GUESTS } });
   expect(own("painted-type")).toMatchObject({ definition: { materials: [{ id: "part.seat", name: "Material", color: "#223344", textures: PAINT_FOR_GUESTS }] } });
   expect(own("unplaced-type")).toBeUndefined();
-  // Two on the first finish, and three on each of the others.
+  // Two on the first finish, three on each of the others. What the newt's own file brings comes along with that file.
   expect(copy.leftOut.pictures).toBe(8);
   expect(JSON.stringify(copy.model)).not.toMatch(/pictures\.example|tiles\.example|\/api\/files|file-of-the-project|sha384:a{96}|Behind the bar|Vinyl/);
 });
@@ -513,7 +674,8 @@ test("after any edit a guest's copy is the one they would get afresh, or they ar
   expect(own.model.elements["lost-wall" as BimElement["id"]]?.partition?.level).toBe(other.id);
   edit("another level", "loft", { ...other, id: "loft", name: "Loft" } as BimElement);
   for (const [kind, all] of kinds) {
-    const el = all.at(-1);
+    // Delete another view here, so the incremental comparison can continue through all kinds.
+    const el = all.findLast((candidate) => candidate.id !== copy.startViewId);
     if (!el) continue;
     if (["part", "wall", "opening"].includes(kind)) edit(`${kind} given a value`, el.id, again(el, { values: { ...(el as { values?: object }).values, "use.locked": true, note: "x" } }));
     edit(`${kind} deleted`, el.id, undefined);
@@ -526,14 +688,34 @@ test("after any edit a guest's copy is the one they would get afresh, or they ar
   edit("an add-on switched off", "org:addon:x", { ...addOn, id: "org:addon:x", entry: { type: "addon", packId: "acme", version: "1.0.0", on: false } } as unknown as BimElement);
   expect(fresh).toEqual(expect.arrayContaining(["level deleted", "an add-on switched off"]));
   expect(followed).toBeGreaterThan(20);
+  const { [EVERYTHING]: _removed, ...remaining } = now.elements;
+  const lost = { ...now, elements: remaining };
+  expect(updatePlayCopy(own, lost, [EVERYTHING])).toBeNull();
+  expect(() => playCopy(lost, EVERYTHING)).toThrow(GuestViewUnavailable);
 }, 600_000);
 
-test("only what someone can use keeps its mark, and only who someone can walk as keeps its name", () => {
+test("a guest gets the same forklift and loads as everyone else", () => {
+  const typeOf = ({ elements }: Pick<ModelState, "elements">, id: string) => {
+    const part = elements[asElementId(id)];
+    const type = part?.kind === "part" ? elements[part.typeId] : undefined;
+    if (part?.kind !== "part" || type?.kind !== "part_type") throw new Error(`the Showcase lost ${id}`);
+    return { mark: part.mark, drive: driveOf(type.definition), load: forkLoadOf(type.definition) };
+  };
+  for (const id of ["showcase-carry-truck", "showcase-carry-crate-1", "showcase-carry-crate-4"]) expect(typeOf(copy.model, id)).toEqual(typeOf(model, id));
+  expect(typeOf(copy.model, "showcase-carry-truck").drive?.forks).toEqual({ body: "forks", capacityKg: 2000 });
+  expect(typeOf(copy.model, "showcase-carry-crate-4")).toMatchObject({ mark: "CRATE-4", load: { massKg: 3400 } });
+  // What only stands in the way still keeps what it is called to itself.
+  expect(typeOf(copy.model, "showcase-carry-gate").mark).toBe("");
+});
+
+test("only what someone can use or lift keeps its mark, and only who someone can walk as keeps its name", () => {
   let marks = 0;
   let names = 0;
   for (const el of elementValues(copy.model.elements)) {
     if ((el.kind === "part" || el.kind === "opening") && el.mark) {
-      expect([el.id, usablesOf(model.elements, el.id).length > 0]).toEqual([el.id, true]);
+      const type = el.kind === "part" ? model.elements[el.typeId] : undefined;
+      const lifts = type?.kind === "part_type" && forkLoadOf(type.definition) !== null;
+      expect([el.id, lifts || usablesOf(model.elements, el.id).length > 0]).toEqual([el.id, true]);
       marks += 1;
     }
     if (el.kind === "part_type" && el.definition.typeName !== "Part") {
@@ -547,10 +729,20 @@ test("only what someone can use keeps its mark, and only who someone can walk as
 
 test("the copy says what it leaves out, and has none of the project's paperwork", () => {
   expect(copy.leftOut.kinds).toEqual({});
-  expect(copy.leftOut.fileParts).toBeGreaterThan(0);
+  // Its imported objects and the rigged newt are drawn from stored files, which guests can fetch.
+  expect(copy.meshFiles.size).toBeGreaterThan(0);
+  const fromSurfaces = elementValues(model.elements).filter((el) => {
+    const type = el.kind === "part" ? model.elements[el.typeId] : undefined;
+    return type?.kind === "part_type" && type.definition.model?.features.some((f) => f.kind === "skin" && f.surface !== undefined);
+  });
+  expect(fromSurfaces).toHaveLength(1);
+  const newt = model.elements[asElementId((fromSurfaces[0] as { typeId: string }).typeId)];
+  const file = newt?.kind === "part_type" ? newt.definition.model?.features.find((f) => f.kind === "skin")?.surface : undefined;
+  expect([...copy.meshFiles]).toContain(file?.contentHash);
+  expect(copy.leftOut.fileParts).toBe(0);
   const strange = { id: "thing", kind: "acme.thing", version: 1, authoredRev: {}, note: "x" } as unknown as ModelState["elements"][string];
-  expect(playCopy({ ...model, elements: { ...model.elements, thing: strange } }).leftOut.kinds).toEqual({ "acme.thing": 1 });
-  expect(new Set(elementValues(copy.model.elements).filter((el) => el.kind === "view").map((el) => el.id))).toEqual(new Set([copy.startViewId]));
+  expect(playCopy({ ...model, elements: { ...model.elements, thing: strange } }, EVERYTHING).leftOut.kinds).toEqual({ "acme.thing": 1 });
+  expect(elementsOfKind(copy.model.elements, "view").filter((view) => view.id !== copy.startViewId && !view.props?.walkGame)).toEqual([]);
   for (const kind of ["sheet", "annotation", "issue", "record", "zone", "drawing"]) expect(elementValues(copy.model.elements).some((el) => (el.kind as string) === kind)).toBe(false);
   expect(copy.model.modelId).toBe("play");
 });

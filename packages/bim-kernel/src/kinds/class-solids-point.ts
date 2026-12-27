@@ -1,4 +1,5 @@
 import type { FramedSettings } from "../hosting/framed-layout";
+import { glazingMaterialOf } from "../materials/registry";
 import { defineExtensionPoint } from "../packs/contract";
 import { activePackSet } from "../packs/scope";
 import type { PackSet } from "../packs/set";
@@ -24,10 +25,20 @@ import type { BimElement, SectionPoint } from "../types";
  */
 
 /** How one part of a class body looks in 3D. Absent: `solid`. */
-export const SOLID_LOOKS = ["solid", "glazing", "closure"] as const;
+export const SOLID_LOOKS = ["solid", "glazing", "closure", "translucent"] as const;
 export type SolidLook = (typeof SOLID_LOOKS)[number];
 
+/** Optional presentation motion from the authored pose to fully open. Coordinates
+ * are world mm, positive rotation is counterclockwise about model Z. Parts
+ * sharing a motion move together. No pose is stored in the document. */
+export type OpenMotion =
+  | { readonly pivotMm: { readonly x: number; readonly y: number }; readonly angleDeg: number;
+      /** A sliding hinge on a folding pair travels toward its fixed hinge as the pair folds. */
+      readonly foldTowardMm?: { readonly x: number; readonly y: number } }
+  | { readonly shiftMm: { readonly x: number; readonly y: number; readonly z: number } };
+
 export interface ClassSolidPart {
+  readonly openMotion?: OpenMotion;
   readonly shape: KindSolidShape;
   readonly look?: SolidLook;
   /** Contract 1.20.0. This part's own material (a storefront's bars beside its glass). Absent: the record's. */
@@ -167,6 +178,13 @@ export function classFramingOf(el: BimElement, elements: Readonly<Record<string,
 
 export type ClassSolidPurpose = "display" | "check";
 
+/** Glass takes the material `el` or its type names for it, whatever its class. A row's own finish for the glass stands until one does. */
+function glazed(el: BimElement, elements: Readonly<Record<string, BimElement>>, parts: readonly ClassSolidPart[]): readonly ClassSolidPart[] {
+  if (!parts.some((p) => p.look === "glazing")) return parts;
+  const materialId = glazingMaterialOf(elements, el)?.id;
+  return materialId === undefined ? parts : parts.map((p) => (p.look === "glazing" ? { ...p, materialId } : p));
+}
+
 /**
  * A missing row or null lets the kind supply its ordinary geometry. A class
  * can return [] to allow a display fallback while declining to supply a body
@@ -174,7 +192,8 @@ export type ClassSolidPurpose = "display" | "check";
  */
 export function classSolidsOf(el: BimElement, ctx: KindSolidContext, registry: Registry, purpose: ClassSolidPurpose = "display"): readonly ClassSolidPart[] | null {
   const face = classSolidsFace(el, ctx.elements, registry);
-  const parts = face ? face(el, ctx) : null;
+  const built = face ? face(el, ctx) : null;
+  const parts = built && glazed(el, ctx.elements, built);
   return purpose === "display" && parts?.length === 0 ? null : parts;
 }
 

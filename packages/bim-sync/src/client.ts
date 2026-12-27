@@ -27,7 +27,7 @@ import {
 } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { PointReadsBuilder } from "./point-reads-idle";
-import { ASK_SERVER_TYPES, type AskClientMessage, type AskReport, type AskServerMessage, type HeardAsks } from "./meetings/ask-agent";
+import { ASK_SERVER_TYPES, type AskApproval, type AskClientMessage, type AskReport, type AskServerMessage, type HeardAsks } from "./meetings/ask-agent";
 import { ASKS_FEATURE } from "./meetings/ask-protocol";
 import { MEETINGS_FEATURE, meetingServerMessageSchema, type MeetingAct, type MeetingServerMessage } from "./meetings/protocol";
 import { presenceSchema, type ClientMessage, type Presence, type ServerMessage } from "./protocol";
@@ -35,7 +35,7 @@ import { clientProtocol, peerHas, PROTOCOL_FEATURES, type Protocol } from "./pro
 import { commandDigest } from "./command-digest";
 import { decideWithUpgrades } from "./upgrade-policy";
 import { SCHEDULE_SERVER_TYPES, type ScheduleClientMessage, type ScheduleServerMessage } from "./schedules/protocol";
-import { BRANCH_SERVER_TYPES, BRANCHES_DISCARD_CHANGES_FEATURE, BRANCHES_MERGE_INTO_FEATURE, BRANCHES_SESSIONS_FEATURE, HISTORY_REVISION_READS_FEATURE, HISTORY_UNDO_READS_FEATURE, type BranchClientMessage, type BranchServerMessage } from "./branches/protocol";
+import { BRANCH_SERVER_TYPES, BRANCHES_DISCARD_CHANGES_FEATURE, BRANCHES_MERGE_INTO_FEATURE, MERGE_SELECTION_FEATURE, BRANCHES_SESSIONS_FEATURE, HISTORY_REVISION_READS_FEATURE, HISTORY_UNDO_READS_FEATURE, type BranchClientMessage, type BranchServerMessage } from "./branches/protocol";
 import { HISTORY_COVERAGE_READ_FEATURE } from "./branches/coverage";
 import { MERGE_FEATURE, type MergeClientMessage, type MergeServerMessage } from "./merge/messages";
 import { QUANTITY_DELTA_FEATURE, type QuantityDeltaRequest, type QuantityDeltaServerMessage } from "./delta/messages";
@@ -203,6 +203,11 @@ function presenceFor(server: Protocol | undefined, activity: Presence["activity"
     const { round: _round, ...alone } = activity.walk;
     return presenceFor(server, { ...activity, walk: alone });
   }
+  if (!peerHas(server, PROTOCOL_FEATURES.walkOrderedUses) && (activity.walk.orderedWalk || activity.walk.history || activity.walk.historyPage || activity.walk.historyRequest || activity.walk.action?.order || activity.walk.states?.some(s => s.ordered))) {
+    const { orderedWalk: _orderedWalk, history: _history, historyPage: _historyPage, historyRequest: _historyRequest, action, states, ...walk } = activity.walk;
+    const legacy = action && (({ order: _order, ...rest }) => rest)(action);
+    return presenceFor(server, { ...activity, walk: { ...walk, ...(legacy ? { action: legacy } : {}), ...(states ? { states: states.map(({ ordered: _ordered, ...state }) => state) } : {}) } });
+  }
   const { states, action, ...walk } = activity.walk;
   if (!peerHas(server, PROTOCOL_FEATURES.walkUses)) {
     if (action?.kind === undefined) return { ...activity, walk };
@@ -335,6 +340,8 @@ export class SyncClient implements SyncAdapter {
   private pendingArea: AreaMessage | null = null;
   /** Predictions for one confirmed head + pending list; re-running them per call is O(edits × model). */
   private viewCache: { readonly confirmed: ModelState; readonly pending: readonly CommandRequest[]; readonly view: ModelState } | null = null;
+  /** What `onView` was last given. */
+  private told: { readonly view: ModelState; readonly confirmed: ModelState | null; readonly pending: number } | null = null;
   /** After an edit, the point index its first check skipped is built from an idle callback (on the confirmed head, else the view). */
   private readonly pointReads = new PointReadsBuilder(() => {
     const confirmed = this.confirmed;
@@ -500,6 +507,9 @@ export class SyncClient implements SyncAdapter {
    * refusal arrives as a `request_refused` answer, not a rejection.
    */
   request(msg: BranchRequest, timeoutMs = BRANCH_REQUEST_TIMEOUT_MS): Promise<BranchServerMessage> {
+    if (msg.type === "branch_merge_into" && msg.includeIds !== undefined && !peerHas(this.serverProtocol, MERGE_SELECTION_FEATURE)) {
+      return Promise.resolve({ type: "request_refused", requestId: "", reason: "This server cannot merge selected elements. Upgrade it before using includeIds." });
+    }
     // Older clients assume every listed branch lands on Main.
     const request = msg.type === "branch_list" && this.mergeIntoAvailable() ? { includeNested: true, ...msg } : msg;
     return this.ask(request, timeoutMs, isBranchAnswer);
@@ -518,8 +528,17 @@ export class SyncClient implements SyncAdapter {
   }
 
   /** For an assistant: how the change its person asked for is going. False when they no longer want it. */
-  async reportAsk(id: string | null, report: AskReport): Promise<boolean> {
-    const answer = await this.ask({ type: "ask_report", ...(id === null ? {} : { id }), ...report }, BRANCH_REQUEST_TIMEOUT_MS, (a): a is Extract<RequestAnswer, { type: "ask_reported" | "request_refused" }> => a.type === "ask_reported" || a.type === "request_refused");
+  reportAsk(id: string | null, report: AskReport): Promise<boolean> {
+    return this.tellAsk({ type: "ask_report", ...(id === null ? {} : { id }), ...report });
+  }
+
+  /** For an assistant: where the app waits for its person to approve what it brought. False when no open request matches. */
+  reportApproval(approval: AskApproval): Promise<boolean> {
+    return this.tellAsk({ type: "ask_approval", ...approval });
+  }
+
+  private async tellAsk(msg: WithoutRequestId<Extract<AskClientMessage, { type: "ask_report" | "ask_approval" }>>): Promise<boolean> {
+    const answer = await this.ask(msg, BRANCH_REQUEST_TIMEOUT_MS, (a): a is Extract<RequestAnswer, { type: "ask_reported" | "request_refused" }> => a.type === "ask_reported" || a.type === "request_refused");
     return answer.type === "ask_reported" && answer.open;
   }
 
@@ -666,10 +685,11 @@ export class SyncClient implements SyncAdapter {
           msg.branch !== undefined &&
           priorWelcomedBase.modelId === msg.branch.modelId &&
           priorWelcomedBase.baseRevision !== msg.branch.baseRevision;
-        if (msg.actor) {
-          this.actor = msg.actor;
-          this.pending = this.pending.map((req) => ({ ...req, actor: msg.actor! }));
-          for (const [k, req] of this.submitted) this.submitted.set(k, { ...req, actor: msg.actor });
+        const { actor } = msg;
+        if (actor) {
+          this.actor = actor;
+          this.pending = this.pending.map((req) => ({ ...req, actor }));
+          for (const [k, req] of this.submitted) this.submitted.set(k, { ...req, actor });
         }
         this.events.onWriteAccess?.(msg.canWrite, msg.canManage);
         const heldRevision = this.confirmed?.revision;
@@ -716,7 +736,10 @@ export class SyncClient implements SyncAdapter {
       case "model_access":
         this.events.onWriteAccess?.(msg.canWrite, msg.canManage);
         if (this.markReceiptOnly(msg.canWrite)) {
-          for (const key of this.receiptOnly) this.readReceipt(this.submitted.get(key)!);
+          for (const key of this.receiptOnly) {
+            const request = this.submitted.get(key);
+            if (request) this.readReceipt(request);
+          }
           this.emitView();
           this.emitSaveState();
         }
@@ -1265,7 +1288,13 @@ export class SyncClient implements SyncAdapter {
     const onView = this.events.onView;
     if (onView) {
       const view = this.view();
-      if (view) onView(view, { confirmedRevision: this.confirmedRevision(), pending: this.pending.length });
+      // The answer that an edit is saved comes after the edit itself. It changes neither model,
+      // and a listener draws the whole building.
+      const { confirmed, told } = this;
+      if (view && !(told && told.view === view && told.confirmed === confirmed && told.pending === this.pending.length)) {
+        this.told = { view, confirmed, pending: this.pending.length };
+        onView(view, { confirmedRevision: this.confirmedRevision(), pending: this.pending.length });
+      }
     }
     this.emitSaveState();
   }

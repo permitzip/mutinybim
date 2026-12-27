@@ -15,6 +15,7 @@ import {
   markupOwnerWarning,
   resolveThreeWayMerge,
   settingsAt,
+  sinceLandings,
   stateAt,
   threeWayMerge,
   threeWayMergeSettings,
@@ -31,12 +32,11 @@ import {
   type ModelState,
   type UpgradePolicy,
 } from "@permitzip/bim-kernel";
+import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { netConnectionChanges } from "@permitzip/bim-kernel/lineages";
-import { peerHas, serverProtocol } from "../protocol-version";
+import { thisServerReads } from "../upgrade-policy";
 import { targetSinceFork, type HistoryReader, type MergeFork } from "./history";
 import { BranchRefusal } from "./registry";
-
-const defaultServerUpgradePolicy: UpgradePolicy = (feature) => peerHas(serverProtocol(), feature);
 
 /**
  * Host-independent branch rebase engine: pulls the parent's (Main's) latest
@@ -243,16 +243,6 @@ export async function computeBranchRebase(input: ComputeBranchRebaseInput): Prom
   const readMain = (id: ElementId): BimElement | null => mainHeadModel.elements[id] ?? null;
   const readBranch = (id: ElementId): BimElement | null => atBranch[id] ?? null;
 
-  const connChanges = {
-    branch: netConnectionChanges(branchChanges, oldBase, branchHead),
-    main: fork ? fork.connections : netConnectionChanges(mainChanges, oldBase, mainHead),
-  };
-  const mainDocElements = elementsOfKind(mainHeadModel.elements, "view", "viewport", "drawing_item");
-  const merged =
-    input.resolutions && input.resolutions.length > 0
-      ? resolveThreeWayMerge(readBase, readMain, readBranch, onBranch, onMain, input.resolutions, connChanges, mainDocElements)
-      : threeWayMerge(readBase, readMain, readBranch, onBranch, onMain, connChanges, mainDocElements);
-
   let baseSettings: ModelSettings;
   try {
     if (fork) {
@@ -269,11 +259,26 @@ export async function computeBranchRebase(input: ComputeBranchRebaseInput): Prom
       baseSettings = firstBranchSettings ?? mainHeadModel.settings;
     }
   }
+  // A part of this branch that already landed moved where the two sides last agreed.
+  const since = sinceLandings({
+    branchModelId: branch.modelId, baseRevision: oldBase, base: readBase, baseSettings, targetChanges: mainChanges, branchChanges,
+    connections: {
+      branch: netConnectionChanges(branchChanges, oldBase, branchHead),
+      main: fork ? fork.connections : netConnectionChanges(mainChanges, oldBase, mainHead),
+    },
+  });
+  const mainDocElements = elementsOfKind(mainHeadModel.elements, "view", "viewport", "drawing_item");
+  // The model's own add-ons say what its catalog records are named by.
+  const merged = withModelStatePacks(mainHeadModel, () =>
+    input.resolutions && input.resolutions.length > 0
+      ? resolveThreeWayMerge(since.base, readMain, readBranch, onBranch, onMain, input.resolutions, since.connections, mainDocElements)
+      : threeWayMerge(since.base, readMain, readBranch, onBranch, onMain, since.connections, mainDocElements));
+
   const branchSettings: ModelSettings =
     branchHeadModel?.settings ??
     [...branchChanges].reverse().find((cs) => cs.settings !== undefined)?.settings ??
     baseSettings;
-  const settingsMerged = threeWayMergeSettings(baseSettings, mainHeadModel.settings, branchSettings, input.resolutions);
+  const settingsMerged = threeWayMergeSettings(since.settings, mainHeadModel.settings, branchSettings, input.resolutions);
 
   const autoMergedIds: ElementId[] = [
     ...(merged.autoMerged ?? []),
@@ -319,7 +324,7 @@ export async function computeBranchRebase(input: ComputeBranchRebaseInput): Prom
     };
   }
 
-  const policy = input.upgradePolicy ?? defaultServerUpgradePolicy;
+  const policy = input.upgradePolicy ?? thisServerReads;
   const land = (asStored: readonly ElementId[]) => withUpgradePolicy(policy, () =>
     planCommit(
       baseBranch,
@@ -362,7 +367,11 @@ export async function computeBranchRebase(input: ComputeBranchRebaseInput): Prom
     const own = carried;
     if (ids.length === 0 || ids.some((id) => !own.has(id) || kept.includes(id))) break;
     const words = decision.error.message;
-    if (!ids.every((id) => storedProblem(branchHeadModel, id, own.get(id)!, policy, words))) break;
+    const refusedAsStored = (id: ElementId): boolean => {
+      const record = own.get(id);
+      return record !== undefined && storedProblem(branchHeadModel, id, record, policy, words);
+    };
+    if (!ids.every(refusedAsStored)) break;
     warnings.push({ elementIds: ids, words });
     kept.push(...ids);
     decision = land(kept);
