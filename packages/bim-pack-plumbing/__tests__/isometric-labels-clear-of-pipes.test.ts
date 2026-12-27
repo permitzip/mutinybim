@@ -12,6 +12,7 @@ const FT = 304.8;
 type P3 = readonly [x: number, y: number, z: number];
 type Line = Extract<OneLineItem, { shape: "line" }>;
 type Text = Extract<OneLineItem, { shape: "text" }>;
+type Leader = Extract<OneLineItem, { shape: "polyline" }>;
 interface Box { readonly name: string; readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number }
 
 const at = ([x, y, z]: P3) => ({ x: x * FT, y: y * FT, z: z * FT });
@@ -39,6 +40,7 @@ const under = (box: Box, { points: [a, b] }: Line): boolean => {
 };
 const labels = (items: readonly OneLineItem[]) => items.filter((i): i is Text => i.shape === "text").map(backing);
 const pipes = (items: readonly OneLineItem[]) => items.filter((i): i is Line => i.shape === "line" && i.nodeId.startsWith("pipe:") && i.weight !== "thin");
+const leaders = (items: readonly OneLineItem[]) => items.filter((i): i is Leader => i.shape === "polyline" && i.endDot === true);
 const covered = (items: readonly OneLineItem[]) => labels(items).flatMap((box) => pipes(items).filter((p) => under(box, p)).map((p) => `${box.name} over ${p.nodeId}`));
 const overlapping = (items: readonly OneLineItem[]) => {
   const all = labels(items);
@@ -77,7 +79,7 @@ describe("labels on a piping isometric", () => {
     // Level with the symbol, so it needs no leader.
     expect((name.y0 + name.y1) / 2).toBeCloseTo(end.y, 1);
     expect(Math.min(Math.abs(name.x0 - end.x), Math.abs(name.x1 - end.x))).toBeLessThan(4);
-    expect(items.some((i) => i.shape === "line" && i.nodeId === "end")).toBe(false);
+    expect(leaders(items)).toEqual([]);
   });
 
   it("joins a label moved up or down to what it names with a leader", () => {
@@ -86,9 +88,13 @@ describe("labels on a piping isometric", () => {
     const { items, nodes } = layoutPipingIsometric([station("co", "device", "CO", [0, 0, 0])], [level], { azimuth: "sw" });
     expect(covered(items)).toEqual([]);
     const at0 = nodes[0]?.center;
-    const leader = items.find((i): i is Line => i.shape === "line" && i.nodeId === "co");
-    if (!at0 || !leader) throw new Error("The cleanout has no leader");
-    expect(leader.points[0].y).toBeCloseTo(at0.y, 1);
-    expect(Math.abs(leader.points[1].y - at0.y)).toBeGreaterThan(3);
+    const [leader] = leaders(items);
+    const [from, to] = leader?.points ?? [];
+    if (!at0 || !leader || !from || !to) throw new Error("The cleanout has no leader");
+    expect(Math.hypot(to.x - at0.x, to.y - at0.y)).toBeLessThan(1.5);
+    expect(Math.abs(from.y - at0.y)).toBeGreaterThan(3);
+    // Right after its label and under the same id, which is how the editor knows to move it with the label.
+    const name = items[items.indexOf(leader) - 1];
+    expect(name).toMatchObject({ shape: "text", nodeId: leader.nodeId });
   });
 });
