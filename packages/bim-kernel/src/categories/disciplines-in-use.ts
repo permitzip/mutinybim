@@ -11,8 +11,8 @@ import { activeCategoryRegistry, type CategoryRegistry } from "./registry";
  *
  * An element with no class (a type record, a viewport, an organisation row, a
  * run profile no class recognizes) is counted under `unclassified` by kind, not
- * dropped, so a reader can tell "no electrical elements" from "electrical
- * elements this registry can't place".
+ * dropped. A zero count in one discipline cannot rule out elements the
+ * registry could not place.
  */
 
 type Elements = ModelState["elements"];

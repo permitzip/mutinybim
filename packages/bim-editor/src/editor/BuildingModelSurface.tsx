@@ -70,6 +70,7 @@ import { RunEndMeasurement, type RunEndPins } from './RunEndMeasurement'
 import { createModelForIdsSelector, createSurfaceChromeSelector } from './surface-selectors-chrome'
 import { createCatalogSelector, createSystemsSelector, sameCounts, selectAddons, selectModelLevelNames, selectPlannedCounts, selectSite } from './state/surface-selectors'
 import { useModelSelector } from './use-model-selector'
+import { useContributionsVersion } from './contributions/AddonComponent'
 import { useRibbonFocus } from './layout/use-focused-ribbon'
 import { ModelFromStore } from './state/model-from-store'
 import { reloadPage, STALE_CHUNK_RELOAD_ACTION } from './contributions/chunk-error'
@@ -407,6 +408,18 @@ function RibbonTrailing({ targetId, children }: { targetId: string; children: Re
 /** The project's black-only printing choice (Sheets › Black only), re-read only when the model changes. */
 const printBlackOnlySelector: ModelSelector<boolean> = (snapshot) => (snapshot.model ? organizationOf(snapshot.model).printBlackOnly : false)
 
+// Resolve the model's disciplines below LayoutPrefsProviderFrom, and only for the mounted
+// controls. A panel width or collapse change need not render the whole model surface.
+function ModelRibbon({ store, ...props }: Omit<ComponentProps<typeof MemoRibbon>, 'focus'> & { store: ModelStore }) {
+  const focus = useRibbonFocus(store)
+  return <MemoRibbon {...props} focus={focus} />
+}
+
+function ModelToolDock({ store, ...props }: Omit<ComponentProps<typeof ToolDock>, 'focus'> & { store: ModelStore }) {
+  const focus = useRibbonFocus(store)
+  return <ToolDock {...props} focus={focus} />
+}
+
 export function BuildingModelSurface({ projectId, projectName, projectNumber, userName, userId, initialView, initialSheetNumber, initialHubSection, workspaceActions, openViewId, sidebarShortcuts, onSignOut, onOpenedNewWindow, onBranchChange, compareMergeItems, publishedReview, onClosePublishedReview, onPublishedReviewDetails, publishedReviewDetailsLabel }: Props) {
   const host = useEditorHost()
   const { openConfig: openModelConfig, getAccessToken } = host.session
@@ -561,7 +574,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const [sessionChromeStore] = useState(() => new SessionChromeStore<SurfaceSyncChannel, BranchRef>())
   const sessionChrome = useSessionChrome(sessionChromeStore)
   // An add-on's workflow code arriving (or failing) changes what its ribbon commands say.
-  const ribbonFocus = useRibbonFocus(modelStore)
+  useContributionsVersion()
   /**
    * The model for the surface's own chrome (levels, part types, systems, the site, documents,
    * organization), refreshed only by an edit to those: an ordinary edit doesn't re-render the surface.
@@ -4451,7 +4464,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     >
       <div className={partEditor || shapeEditor ? 'hidden' : 'contents'} inert={!!partEditor || !!shapeEditor}>
       {hosted && HostHeaderTrailing ? <HostHeaderTrailing>{headerStatus}</HostHeaderTrailing> : null}
-      {!studio && <MemoRibbon showBrand={presentation === 'standalone'} tabs={ribbonTabs} quick={ribbonQuick} value={ribbonTab} onValueChange={onRibbonTab} trailingSlotId={hosted ? undefined : ribbonTrailingId} focus={ribbonFocus} />}
+      {!studio && <ModelRibbon store={modelStore} showBrand={presentation === 'standalone'} tabs={ribbonTabs} quick={ribbonQuick} value={ribbonTab} onValueChange={onRibbonTab} trailingSlotId={hosted ? undefined : ribbonTrailingId} />}
       {hosted || studio ? null : (
         <RibbonTrailing targetId={ribbonTrailingId}>
           <div className="flex min-w-0 items-center">
@@ -4474,7 +4487,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
 
       <Workspace className="relative flex min-h-0 flex-1">
         <NewVersionNotice port={host.data.pageBuild} connected={socketLive || status === 'read_only'} sendPaused={() => sessionRef.current?.flushNudge()} waitReason={reloadWait} />
-        {studio && <ToolDock libraryOpen={libraryOpen} openLibrary={() => libraryOpen ? setLibraryOpen(false) : browseLibrary('parts')} tabs={ribbonTabs} value={ribbonTab} onValueChange={id => { setLibraryOpen(false); onRibbonTab(id) }} quick={ribbonQuick} focus={ribbonFocus} />}
+        {studio && <ModelToolDock store={modelStore} libraryOpen={libraryOpen} openLibrary={() => libraryOpen ? setLibraryOpen(false) : browseLibrary('parts')} tabs={ribbonTabs} value={ribbonTab} onValueChange={id => { setLibraryOpen(false); onRibbonTab(id) }} quick={ribbonQuick} />}
         {libraryOpen && (
           <PartLibrary
             section={librarySection}
