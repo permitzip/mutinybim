@@ -44,6 +44,12 @@ it("finds the bowed east wall beyond 10 mm and the west wall within", () => {
   expect(rows.find((r) => r.no === String(west + 1))?.status).toBe("Within 10 mm");
 });
 
+it("reports the chosen tolerance for each candidate", () => {
+  const rows = showcaseScanDeviationRows(showcaseScanCloud(), showcaseScanCandidates(), 20);
+  expect(rows).toHaveLength(6);
+  expect(rows.every((row) => row.status?.endsWith("20 mm"))).toBe(true);
+});
+
 it("prints G-928 with both tables in the Showcase", () => {
   const model = copyOfShowcase("showcase-scan");
   const sheet = model.elements[SCAN_SHOWCASE_SHEET];

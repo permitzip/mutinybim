@@ -1237,8 +1237,9 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
           const got = await helpers.pointClouds(extra, args.project_id, head.modelId, wantedClouds);
           pointClouds = got.clouds;
           if (got.note) say(got.note);
-        } catch (err) {
-          say(`Linked point clouds could not be read (${err instanceof Error ? err.message : String(err)}); building.scanLinks saw none.`);
+        } catch {
+          // Host errors can include a private filesystem path.
+          say("Linked point clouds could not be read. Check access and the linked files. building.scanLinks saw none.");
         }
       }
     }

@@ -125,7 +125,7 @@ export function showcaseScanDeviationRows(cloud: ScanCloud = showcaseScanCloud()
     p95: d.p95Mm === null ? "" : d.p95Mm.toFixed(1),
     max: d.maxMm === null ? "" : d.maxMm.toFixed(1),
     beyond: String(d.beyondTolerance),
-    status: d.status === "within" ? "Within 10 mm" : d.status === "beyond" ? "Beyond 10 mm" : "No points",
+    status: d.status === "within" ? `Within ${toleranceMm} mm` : d.status === "beyond" ? `Beyond ${toleranceMm} mm` : "No points",
   }));
 }
 
@@ -175,7 +175,7 @@ export function showcaseScanToWallsSheet(): Command[] {
   return [
     table(CANDIDATES, "Wall candidates fitted to the scan at 1.2 m", CANDIDATE_COLUMNS, showcaseScanCandidateRows(candidates), [
       `A 100 mm cut at 1.2 m above Level 1 through a ${cloud.points.length / 3}-point sample of the ${cloud.pointCount}-point file. Coordinates are in the model, after the stated placement.`,
-      "Two faces a wall's thickness apart make one candidate on the line between them. The partition's door splits it in two.",
+      "Two faces a wall's thickness apart make one candidate on the line between them. CONFIDENCE scores the geometric fit from 0 to 1. Review both faces before placement.",
     ]),
     table(DEVIATION, "Deviation from the scan, tolerance 10 mm", DEVIATION_COLUMNS, showcaseScanDeviationRows(cloud, candidates), [
       "Each candidate as if placed from the floor to 2.7 m. A scan point counts for the wall whose face it is nearest, floor and ceiling left out.",

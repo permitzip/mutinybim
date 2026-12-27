@@ -57,3 +57,23 @@ it("names a link it doesn't have and refuses a file that no longer matches its d
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+it("does not disclose the host file path when a linked scan is unavailable", async () => {
+  const file = path.join(tmpdir(), "private-survey-folder", "missing.las");
+  const provider = localPointClouds([{ link: SCAN_SHOWCASE_LINK, file }]);
+  const got = await provider({}, "p", "m", true);
+  expect(got.clouds).toEqual([]);
+  expect(got.note).toContain("showcase-scan");
+  expect(got.note).not.toContain("private-survey-folder");
+  expect(got.note).not.toContain("missing.las");
+});
+
+it("keeps a linked scan scoped to the selected model and project even after caching", async () => {
+  const demo = demoPointCloudLinks(REPO_ROOT)[0]!;
+  const custom = { ...demo, link: { ...demo.link, id: "field-scan" } };
+  const provider = localPointClouds([{ ...custom, target: { projectId: "p", modelId: "m" } }]);
+  expect((await provider({}, "p", "m", true)).clouds).toHaveLength(1);
+  expect(await provider({}, "p", "other", true)).toEqual({ clouds: [], note: null });
+  expect(await provider({}, "other", "m", ["field-scan"])).toEqual({ clouds: [], note: "No point cloud is linked as field-scan here." });
+  expect(await localPointClouds([custom])({}, "p", "m", true)).toEqual({ clouds: [], note: null });
+});

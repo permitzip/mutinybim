@@ -60,7 +60,7 @@ export interface LocalHostOptions {
   readonly linkedSurfaces?: BimToolHost["linkedSurfaces"];
   /**
    * Point clouds linked to the models served here, for `reads.pointClouds` (#2272). Default: the local demo's
-   * synthetic Showcase scan (`demoPointCloudLinks`), offered to every model. An empty list links none.
+   * synthetic Showcase scan (`demoPointCloudLinks`), offered to every model. Set a project and model target for each custom scan.
    */
   readonly pointClouds?: readonly LocalPointCloudLink[];
 }

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFile, stat } from "node:fs/promises";
+import { open } from "node:fs/promises";
 import { join } from "node:path";
 import { SCAN_SHOWCASE_FILE, SCAN_SHOWCASE_LINK } from "@permitzip/bim-first-party/seed";
 import { readScanCloud, ScanReadError, SCAN_LIMITS, scanLinkProblem, type ScanCloud, type ScanLink } from "@permitzip/bim-kernel";
@@ -14,6 +14,8 @@ export interface LocalPointCloudLink {
   readonly link: ScanLink;
   /** The file on this computer. */
   readonly file: string;
+  /** Required for private scans. Only the bundled synthetic fixture is available without a target. */
+  readonly target?: { readonly projectId: string; readonly modelId: string };
 }
 
 /** The local demo's links: the Showcase's synthetic room scan, from the kit's example fixtures. Offered to every model. */
@@ -27,20 +29,43 @@ export function localPointClouds(links: readonly LocalPointCloudLink[]): NonNull
   const load = async ({ link, file }: LocalPointCloudLink): Promise<ScanCloud> => {
     const problem = scanLinkProblem(link);
     if (problem) throw new ScanReadError(problem);
-    const size = (await stat(file)).size;
-    if (size > SCAN_LIMITS.bytes) throw new ScanReadError(`Point cloud ${link.id} is over 250 MB.`);
-    const bytes = await readFile(file);
-    const digest = `sha384:${createHash("sha384").update(bytes).digest("hex")}`;
-    if (digest !== link.digest) throw new ScanReadError(`Point cloud ${link.id}: the file no longer matches the digest it was linked with. Link it again.`);
-    const cached = decoded.get(link);
-    if (cached) return cached;
-    const cloud = readScanCloud(bytes, link);
-    decoded.set(link, cloud);
-    return cloud;
+    const handle = await open(file, "r");
+    try {
+      const info = await handle.stat();
+      if (!info.isFile()) throw new ScanReadError(`Point cloud ${link.id} must be a regular file.`);
+      if (info.size > SCAN_LIMITS.bytes) throw new ScanReadError(`Point cloud ${link.id} is over 250 MB.`);
+      // Keep only a bounded scratch buffer on repeat reads. Always hash the actual bytes,
+      // even if a replacement has the same size and timestamp as the previous scan.
+      const cached = decoded.get(link);
+      const blockSize = 1024 * 1024;
+      const bytes = Buffer.alloc(cached ? Math.min(info.size, blockSize) : info.size);
+      const hash = createHash("sha384");
+      let offset = 0;
+      while (offset < info.size) {
+        const start = cached ? 0 : offset;
+        const { bytesRead } = await handle.read(bytes, start, Math.min(blockSize, info.size - offset), offset);
+        if (!bytesRead) break;
+        hash.update(bytes.subarray(start, start + bytesRead));
+        offset += bytesRead;
+      }
+      if (offset !== info.size || (await handle.stat()).size !== info.size || `sha384:${hash.digest("hex")}` !== link.digest) {
+        throw new ScanReadError(`Point cloud ${link.id}: the file no longer matches the digest it was linked with. Link it again.`);
+      }
+      if (cached) return cached;
+      const cloud = readScanCloud(bytes, link);
+      decoded.set(link, cloud);
+      return cloud;
+    } finally {
+      await handle.close();
+    }
   };
-  return async (_extra, _projectId, _modelId, wanted) => {
-    const chosen = wanted === true ? links : links.filter((l) => wanted.includes(l.link.id));
-    const missing = wanted === true ? [] : wanted.filter((id) => !links.some((l) => l.link.id === id));
+  return async (_extra, projectId, modelId, wanted) => {
+    // Check before opening a file or reporting its existence. Working copies have distinct model ids.
+    const visible = links.filter(({ link, target }) => target
+      ? target.projectId === projectId && target.modelId === modelId
+      : link === SCAN_SHOWCASE_LINK);
+    const chosen = wanted === true ? visible : visible.filter((l) => wanted.includes(l.link.id));
+    const missing = wanted === true ? [] : wanted.filter((id) => !visible.some((l) => l.link.id === id));
     const clouds: ScanCloud[] = [];
     const notes: string[] = [];
     if (missing.length) notes.push(`No point cloud is linked as ${missing.join(", ")} here.`);
@@ -48,7 +73,7 @@ export function localPointClouds(links: readonly LocalPointCloudLink[]): NonNull
       try {
         clouds.push(await load(l));
       } catch (err) {
-        notes.push(err instanceof ScanReadError ? err.message : `Point cloud ${l.link.id} could not be read: ${err instanceof Error ? err.message : String(err)}`);
+        notes.push(err instanceof ScanReadError ? err.message : `Point cloud ${l.link.id} could not be read. Check the file and its permissions on this computer.`);
       }
     }
     if (clouds.some((c) => c.synthetic)) notes.push("A linked point cloud here is synthetic (made up for the demo), not a survey of a real building.");
