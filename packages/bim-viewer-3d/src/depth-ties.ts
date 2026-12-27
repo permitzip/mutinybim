@@ -12,26 +12,77 @@ import { CLOSEST_NEAR_M } from "./near-limit";
  * ceiling. The first step counts double in depth units, for two faces that each round the wrong way.
  */
 const TIE_STEPS: Partial<Readonly<Record<RenderGroup, number>>> = { structure: 2, slab: 3 };
-const SOFTWARE_STEP_PX = 1 / 32;
+
+/** One step, in pixels of the surface's own slope: a graphics card rounds corners to 1/256 of a pixel. A whole pixel of a roof seen at a low angle is inches deep. */
+const TIE_STEP_PX = 1 / 256;
 
 /**
- * One step, in pixels of the surface's own slope. A corner is rounded to a fraction of a
- * pixel: 1/256 on graphics cards, 1/16 in Chrome's software renderer. WebGL can report 1/16
- * for both, so the renderer's name has to tell them apart. A whole pixel of a roof seen at a
- * low angle is inches deep.
+ * The steps with `drawAtTrueDepth`, which leaves only floating point's error in a corner. The
+ * renderer still rounds the corners it makes itself, where the window's edge cuts a face, so a
+ * step is also `STEP_BACK_M` deep. A slab's two steps, with the offset, stay under 1/16 in.
  */
-export function tieStepPx(rendererName: string | null): number {
-  return /swiftshader/i.test(rendererName ?? "") ? SOFTWARE_STEP_PX : 1 / 256;
+const TRUE_DEPTH_STEPS: Partial<Readonly<Record<RenderGroup, number>>> = { structure: 1, slab: 2 };
+const TRUE_DEPTH_STEP_PX = 1 / 1024, STEP_BACK_M = 0.00045;
+
+/**
+ * Chrome's software renderer rounds corners to 1/16 of a pixel. On a low roof that moves a face
+ * farther than the real gap under it, so no offset can tell a flush face from a separate layer.
+ * Its materials need `drawAtTrueDepth`. WebGL can report 1/16 for graphics cards too, so go by the name.
+ */
+export function roundsCoarsely(rendererName: string | null): boolean {
+  return /swiftshader/i.test(rendererName ?? "");
 }
 
 /** The offset that sets a group's faces behind the faces flush with them. Absent: it wins every tie. */
-export function tieOffset(group: RenderGroup, stepPx: number): { readonly factor: number; readonly units: number } | undefined {
-  const steps = TIE_STEPS[group];
-  if (steps === undefined) return undefined;
-  // Software rounds corners coarsely. Split the available slope offset equally on both sides
-  // of a column so a flush floor edge stays behind it without pushing a thin roof farther back.
-  const slopeSteps = stepPx === SOFTWARE_STEP_PX && group === "structure" ? 1.5 : steps;
-  return { factor: slopeSteps * stepPx, units: steps };
+export function tieOffset(group: RenderGroup, coarse: boolean): { readonly factor: number; readonly units: number } | undefined {
+  const steps = (coarse ? TRUE_DEPTH_STEPS : TIE_STEPS)[group];
+  return steps === undefined ? undefined : { factor: steps * (coarse ? TRUE_DEPTH_STEP_PX : TIE_STEP_PX), units: steps };
+}
+
+const drawnSize = new THREE.Vector2();
+
+function readDrawnSize(renderer: THREE.WebGLRenderer): THREE.Vector2 {
+  const target = renderer.getRenderTarget();
+  return target ? drawnSize.set(target.width, target.height) : renderer.getDrawingBufferSize(drawnSize);
+}
+
+/**
+ * Keeps a lit material's faces in their true planes on a renderer that rounds coarsely. Rounding
+ * slides a corner sideways on screen and leaves its depth alone, which tilts the face. This rounds
+ * the corner first, in the same way, and moves its depth along the face to match. A corner seen
+ * almost edge-on isn't moved: there the smallest slide is yards deep. It also sets the group's
+ * faces back a little, so flush faces keep their order.
+ */
+export function drawAtTrueDepth(material: THREE.MeshStandardMaterial, group: RenderGroup): void {
+  const size = { value: new THREE.Vector2(1, 1) }, unproject = { value: new THREE.Matrix4() }, setBack = { value: (TRUE_DEPTH_STEPS[group] ?? 0) * STEP_BACK_M };
+  const { onBeforeCompile, onBeforeRender } = material;
+  const key = material.customProgramCacheKey();
+  material.onBeforeCompile = (shader, renderer) => {
+    onBeforeCompile.call(material, shader, renderer);
+    Object.assign(shader.uniforms, { trueSize: size, trueUnproject: unproject, trueSetBack: setBack });
+    shader.vertexShader = shader.vertexShader
+      .replace("void main() {", "uniform vec2 trueSize;\nuniform mat4 trueUnproject;\nuniform float trueSetBack;\nvoid main() {")
+      .replace("#include <project_vertex>", `#include <project_vertex>
+	vec3 faceNormal = normalize(transformedNormal);
+	vec3 toEye = isOrthographic ? vec3(0.0, 0.0, 1.0) : normalize(-mvPosition.xyz);
+	float facing = dot(faceNormal, toEye);
+	vec4 facePlane = vec4(faceNormal, -dot(faceNormal, mvPosition.xyz)) * trueUnproject;
+	float back = facing < 0.0 ? -trueSetBack : trueSetBack;
+	vec2 corner = gl_Position.xy / gl_Position.w;
+	// Far outside the window or behind the eye a corner is never drawn: the face is cut before it.
+	if (gl_Position.w > 0.0 && max(abs(corner.x), abs(corner.y)) < 4.0) {
+		vec2 rounded = floor((corner * 0.5 + 0.5) * trueSize * 16.0 + 0.5) / 16.0 / trueSize * 2.0 - 1.0;
+		if (abs(facing) > 0.01) back += dot(facePlane.xy, rounded - corner) * gl_Position.w;
+		gl_Position.xy = rounded * gl_Position.w;
+	}
+	if (abs(facePlane.z) > 1e-6) gl_Position.z -= back / facePlane.z;`);
+  };
+  material.customProgramCacheKey = () => `${key}:true-depth`;
+  material.onBeforeRender = (renderer, scene, camera, geometry, object, drawn) => {
+    onBeforeRender.call(material, renderer, scene, camera, geometry, object, drawn);
+    size.value.copy(readDrawnSize(renderer));
+    unproject.value.copy(camera.projectionMatrixInverse);
+  };
 }
 
 /** A line covers pixels up to half a pixel off its true place, and antialiasing samples a little farther out. */
@@ -57,8 +108,6 @@ export function linePull(plane: THREE.Plane, camera: THREE.Camera, widthPx: numb
   return Math.min(max, (Number.isFinite(slope) ? slope : max) * LINE_REACH_PX + LINE_ROUNDING);
 }
 
-const drawnSize = new THREE.Vector2();
-
 /** Draws `lines` just in front of the face they lie on, in every view. */
 export function drawOnFace(lines: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>, plane: THREE.Plane): void {
   const pull = { value: 0 };
@@ -74,9 +123,7 @@ export function drawOnFace(lines: THREE.LineSegments<THREE.BufferGeometry, THREE
   };
   material.customProgramCacheKey = () => `${key}:on-face`;
   lines.onBeforeRender = (renderer, _scene, camera) => {
-    const target = renderer.getRenderTarget();
-    if (target) drawnSize.set(target.width, target.height);
-    else renderer.getDrawingBufferSize(drawnSize);
-    pull.value = linePull(plane, camera, Math.max(1, drawnSize.x), Math.max(1, drawnSize.y));
+    const { x, y } = readDrawnSize(renderer);
+    pull.value = linePull(plane, camera, Math.max(1, x), Math.max(1, y));
   };
 }

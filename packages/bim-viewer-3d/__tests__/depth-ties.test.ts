@@ -5,11 +5,11 @@
  * faces lying in one plane was measured in whole pixels of slope, so at any angle but straight
  * down a roof drew behind a body 1/16 in. under it. These draw real triangles with the viewer's
  * own materials, the way WebGL computes depth: corners rounded to a fraction of a pixel, and a
- * 24-bit depth.
+ * 24-bit depth. `depth-ties-webgl.test.ts` draws the same bodies with Chrome's software WebGL.
  */
 import * as THREE from "three";
 import { asElementId } from "@permitzip/bim-kernel";
-import { linePull, tieStepPx } from "../src/depth-ties";
+import { linePull, roundsCoarsely } from "../src/depth-ties";
 import type { RenderGroup } from "../src/native-geometry";
 import { nearLimit } from "../src/near-limit";
 import { prismsSolid, type PrismBlock } from "../src/prism-mesh";
@@ -55,8 +55,15 @@ function drawing(bodies: readonly Body[], camera: THREE.PerspectiveCamera): THRE
 }
 
 function viewerMaterial(group: RenderGroup, renderer: Renderer): THREE.MeshStandardMaterial {
-  const viewer = Object.assign(Object.create(ModelViewer3D.prototype) as { material(g: RenderGroup): THREE.MeshStandardMaterial }, { visualStyle: "shaded", materials: new Map(), lastAuthored: null, tieStep: tieStepPx(renderer.name) });
+  const viewer = Object.assign(Object.create(ModelViewer3D.prototype) as { material(g: RenderGroup): THREE.MeshStandardMaterial }, { visualStyle: "shaded", materials: new Map(), lastAuthored: null, coarseCorners: roundsCoarsely(renderer.name) });
   return viewer.material(group);
+}
+
+/** How far back (m) a material's own shader sets a face, once it has undone the rounding. Null: it has no such shader. */
+function trueSetBack(material: THREE.MeshStandardMaterial): number | null {
+  const shader = { uniforms: {} as Record<string, { value: number }>, vertexShader: "", fragmentShader: "" };
+  material.onBeforeCompile(shader as unknown as THREE.WebGLProgramParametersWithUniforms, {} as THREE.WebGLRenderer);
+  return shader.uniforms.trueSetBack?.value ?? null;
 }
 
 /** How many sampled pixels each body shows in. */
@@ -69,19 +76,26 @@ function draw(bodies: readonly Body[], camera: THREE.PerspectiveCamera, renderer
     if (!solid?.mesh) throw new Error("expected a mesh");
     const { positions, indices } = solid.mesh;
     const material = viewerMaterial(group, renderer);
+    const setBack = trueSetBack(material);
     const [factor, units] = material.polygonOffset ? [material.polygonOffsetFactor, material.polygonOffsetUnits] : [0, 0];
-    const corner = (i: number) => {
-      const p = new THREE.Vector3().fromArray(positions, (indices[i] ?? 0) * 3).add(new THREE.Vector3(...solid.center)).project(camera);
+    const place = (i: number) => new THREE.Vector3().fromArray(positions, (indices[i] ?? 0) * 3).add(new THREE.Vector3(...solid.center));
+    const corner = (i: number, faceNormal: THREE.Vector3) => {
+      const at = place(i), ray = at.clone().sub(camera.position).normalize();
+      const p = at.addScaledVector(ray, (setBack ?? 0) / Math.abs(ray.dot(faceNormal))).project(camera);
       const snap = (v: number) => Math.round(v * renderer.cornersPerPx) / renderer.cornersPerPx;
-      return { x: snap(((p.x + 1) / 2) * WIDTH), y: snap(((p.y + 1) / 2) * HEIGHT), z: Math.fround((p.z + 1) / 2) };
+      const x = ((p.x + 1) / 2) * WIDTH, y = ((p.y + 1) / 2) * HEIGHT;
+      return { x: snap(x), y: snap(y), z: Math.fround((p.z + 1) / 2), slidX: snap(x) - x, slidY: snap(y) - y };
     };
     for (let t = 0; t < indices.length; t += 3) {
-      const [a, b, c] = [corner(t), corner(t + 1), corner(t + 2)];
+      const faceNormal = new THREE.Triangle(place(t), place(t + 1), place(t + 2)).getNormal(new THREE.Vector3());
+      const [a, b, c] = [corner(t, faceNormal), corner(t + 1, faceNormal), corner(t + 2, faceNormal)];
       const area = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
       if (area <= 0) continue;
-      const dx = ((b.z - a.z) * (c.y - a.y) - (c.z - a.z) * (b.y - a.y)) / area;
-      const dy = ((c.z - a.z) * (b.x - a.x) - (b.z - a.z) * (c.x - a.x)) / area;
+      const slope = (k: "z" | "slidX" | "slidY") => [((b[k] - a[k]) * (c.y - a.y) - (c[k] - a[k]) * (b.y - a.y)) / area, ((c[k] - a[k]) * (b.x - a.x) - (b[k] - a[k]) * (c.x - a.x)) / area] as const;
+      const [dx, dy] = slope("z"), [xx, xy] = slope("slidX"), [yx, yy] = slope("slidY");
       const offset = Math.max(Math.abs(dx), Math.abs(dy)) * factor + units * ONE_DEPTH_STEP;
+      /** The depth lost to rounding, which the shader gives back: how far this point slid, times the face's slope. */
+      const lost = (x: number, y: number) => (setBack === null ? 0 : dx * (a.slidX + xx * (x - a.x) + xy * (y - a.y)) + dy * (a.slidY + yx * (x - a.x) + yy * (y - a.y)));
       const cells = (lo: number, hi: number, count: number) => [Math.max(0, Math.ceil((lo - 0.5) / STEP)), Math.min(count - 1, Math.floor((hi - 0.5) / STEP))] as const;
       const [col0, col1] = cells(Math.min(a.x, b.x, c.x), Math.max(a.x, b.x, c.x), cols);
       const [row0, row1] = cells(Math.min(a.y, b.y, c.y), Math.max(a.y, b.y, c.y), rows);
@@ -89,7 +103,7 @@ function draw(bodies: readonly Body[], camera: THREE.PerspectiveCamera, renderer
       for (let row = row0; row <= row1; row++) for (let col = col0; col <= col1; col++) {
         const x = col * STEP + 0.5, y = row * STEP + 0.5;
         if (!right(a, b, x, y) || !right(b, c, x, y) || !right(c, a, x, y)) continue;
-        const depth = Math.round((a.z + dx * (x - a.x) + dy * (y - a.y) + offset) / ONE_DEPTH_STEP) * ONE_DEPTH_STEP;
+        const depth = Math.round((a.z + dx * (x - a.x) + dy * (y - a.y) + lost(x, y) + offset) / ONE_DEPTH_STEP) * ONE_DEPTH_STEP;
         const at = row * cols + col;
         if (depth <= nearest[at]!) { nearest[at] = depth; shown[at] = body; }
       }
@@ -106,8 +120,8 @@ describe("a roof plate with a body 1/16 in. under its top", () => {
 
   it.each([["low", 10], ["middle", 35], ["high", 70], ["straight above", 90]])("shows the roof alone from a %s angle", (_, elevation) => {
     const camera = look([6000, 4000, 5000], elevation, 20);
-    for (const group of ["slab", "structure"] as const) {
-      const [roof, body] = draw([plate(group), under], camera, CARD);
+    for (const renderer of [CARD, SOFTWARE]) for (const group of ["slab", "structure"] as const) {
+      const [roof, body] = draw([plate(group), under], camera, renderer);
       expect(roof).toBeGreaterThan(500);
       expect(body).toBe(0);
     }
@@ -119,10 +133,10 @@ describe("a 1.5 mm roof membrane 0.3 mm above tapered insulation", () => {
   const membrane = (group: RenderGroup): Body => ({ group, block: { outline: rect(0, 0, 24000, 16000), z0: 6000.3, z1: 6001.8, tilt0: tilt, tilt1: tilt } });
   const insulation: Body = { group: "furnishing", block: { outline: rect(300, 300, 23700, 15700), z0: 5995, z1: 6000, tilt0: tilt, tilt1: tilt } };
 
-  it.each([20, 30, 45, 60, 90])("shows alone from %d m away", (distance) => {
+  it.each([20, 30, 45, 60, 90].flatMap((distance) => [CARD, SOFTWARE].map((renderer) => [distance, renderer] as const)))("shows alone from %d m away on $name", (distance, renderer) => {
     for (const group of ["slab", "structure"] as const) for (const elevation of [10, 25, 55, 90]) {
       const bodies = [membrane(group), insulation];
-      const [roof, body] = draw(bodies, drawing(bodies, look([12000, 8000, 6170], elevation, distance)), CARD);
+      const [roof, body] = draw(bodies, drawing(bodies, look([12000, 8000, 6170], elevation, distance)), renderer);
       expect(roof).toBeGreaterThan(80);
       expect(body! / roof!).toBeLessThan(0.01);
     }
@@ -131,7 +145,7 @@ describe("a 1.5 mm roof membrane 0.3 mm above tapered insulation", () => {
 
 describe.each(["fixed", "adaptive"])("faces in one plane keep their order with a %s near limit", (limit) => {
   const angles = [8, 25, 50, 90];
-  /** `front` covers part of `back`'s face in the same plane, and shows whichever is drawn first. A few pixels differ along its outline, and more in software, which rounds coarsely. */
+  /** `front` covers part of `back`'s face in the same plane, and shows whichever is drawn first. A few pixels differ along its outline. */
   function settles(front: Body, back: Body, at: THREE.Vector3Tuple, elevations: readonly number[]) {
     for (const renderer of [CARD, SOFTWARE]) for (const elevation of elevations) for (const distance of [15, 30]) {
       const camera = look(at, elevation, distance);

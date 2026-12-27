@@ -1,0 +1,121 @@
+/**
+ * @jest-environment node
+ *
+ * What Chrome's software WebGL really shows where two bodies lie close together: a thin roof
+ * layer must hide the one under it, and a face must hide another in the same plane. The real
+ * viewer draws them in a headless Chrome and the pixels are read back. Without Chrome this is
+ * skipped; `depth-ties.test.ts` works the same cases out by hand everywhere.
+ */
+import { spawn, type ChildProcess } from "node:child_process";
+import { once } from "node:events";
+import { existsSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { build } from "esbuild";
+import * as z from "zod";
+import type { Body, Seen, Shot } from "./fixtures/depth-ties-page";
+
+const chrome = [process.env.CHROME_PATH, "/usr/bin/google-chrome", "/usr/bin/chromium", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"].find((path) => path && existsSync(path));
+
+/** Usually 10 to 20 seconds, and far more on a busy machine. */
+const DRAWING_MS = 240_000;
+
+const seenSchema: z.ZodType<Seen> = z.object({ renderer: z.string(), near: z.array(z.number()), shots: z.array(z.tuple([z.number(), z.number()])) });
+
+/** Draws the shots in Chrome: how many pixels show the first body, and how many the second. */
+async function drawInChrome(shots: readonly Shot[]): Promise<Seen> {
+  const folder = await mkdtemp(join(tmpdir(), "depth-ties-"));
+  const { outputFiles } = await build({
+    stdin: {
+      contents: `import { drawShots } from "./depth-ties-page";
+        const answer = (body) => fetch("/answer", { method: "POST", body });
+        addEventListener("error", (event) => answer("failed: " + event.message));
+        drawShots(${JSON.stringify(shots)}).then((seen) => answer(JSON.stringify(seen)), (error) => answer("failed: " + (error?.stack ?? error)));`,
+      resolveDir: resolve(__dirname, "fixtures"), loader: "ts",
+    },
+    bundle: true, write: false, minify: true, format: "esm", platform: "browser", target: "es2022", logLevel: "silent",
+    external: ["node:*", "fs", "path", "module"], loader: { ".png": "dataurl", ".wasm": "dataurl" }, define: { "process.env.NODE_ENV": '"production"' },
+  });
+  let browser: ChildProcess | null = null;
+  const server = createServer();
+  try {
+    const answer = await new Promise<string>((done, fail) => {
+      server.on("request", (request, response) => {
+        if (request.method === "POST") {
+          const parts: Buffer[] = [];
+          request.on("data", (part: Buffer) => parts.push(part)).on("end", () => { response.end(); done(Buffer.concat(parts).toString()); });
+        } else if (request.url === "/page.js") response.setHeader("content-type", "text/javascript").end(outputFiles[0]!.contents);
+        else response.setHeader("content-type", "text/html").end('<!doctype html><meta charset="utf-8"><body><script type="module" src="/page.js"></script>');
+      });
+      server.listen(0, "127.0.0.1", () => {
+        browser = spawn(chrome!, [
+          "--headless=new", "--no-sandbox", "--disable-dev-shm-usage", "--no-first-run", "--no-proxy-server", "--force-device-scale-factor=1", "--window-size=1300,1000",
+          "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--disable-gpu-watchdog", `--user-data-dir=${folder}`, `http://127.0.0.1:${(server.address() as AddressInfo).port}/`,
+        ], { stdio: "ignore", timeout: DRAWING_MS });
+        browser.on("error", fail).on("exit", (code) => fail(new Error(`Chrome stopped (${code}) before it drew the bodies.`)));
+      });
+    });
+    if (!answer.startsWith("{")) throw new Error(`Chrome could not draw the bodies. ${answer}`);
+    return seenSchema.parse(JSON.parse(answer));
+  } finally {
+    const open = browser as ChildProcess | null;
+    if (open && open.exitCode === null) { open.removeAllListeners("exit"); const gone = once(open, "exit"); open.kill(); await gone; }
+    server.close();
+    server.closeAllConnections();
+    await rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+}
+
+const rect = (x0: number, y0: number, x1: number, y1: number) => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
+const tilt = { at: { x: 0, y: 0 }, rise: { x: 0, y: 1 / 48 } };
+const membrane = (group: Body["group"]): Body => ({ group, block: { outline: rect(0, 0, 24000, 16000), z0: 6000.3, z1: 6001.8, tilt0: tilt, tilt1: tilt } });
+const insulation: Body = { group: "furnishing", block: { outline: rect(300, 300, 23700, 15700), z0: 5995, z1: 6000, tilt0: tilt, tilt1: tilt } };
+const floor: Body = { group: "slab", block: { outline: rect(0, 0, 12000, 8000), z0: -300, z1: 0 } };
+const wall: Body = { group: "wall", block: { outline: rect(1300, 0, 9100, 200), z0: -290, z1: 3000 } };
+
+const LAYERS = (["slab", "structure"] as const).flatMap((group) => [10, 25, 55].flatMap((elevationDeg) => [5, 30, 60, 90].map((distanceM) => ({ group, elevationDeg, distanceM }))));
+/** From 3 m and 8 m the bodies run past the window's edge, or behind the camera, and are cut there. */
+const FLUSH = [
+  { name: "a finish over a floor of the same height", front: { group: "furnishing", block: { outline: rect(2100, 1300, 9700, 6100), z0: -10, z1: 0 } } as Body, back: floor, at: [6000, 4000, 0] as const },
+  { name: "a wall's outside face over a floor's edge", front: wall, back: floor, at: [6000, 0, 1000] as const },
+  { name: "a wall's outside face over a flush beam", front: wall, back: { ...floor, group: "structure" } as Body, at: [6000, 0, 1000] as const },
+  { name: "a column's face over a floor's edge", front: { group: "structure", block: { outline: rect(3000, 0, 5600, 600), z0: -290, z1: 3000 } } as Body, back: floor, at: [6000, 0, 1000] as const },
+].flatMap((faces) => [true, false].flatMap((closeBy) => [[10, 30], [25, 30], [10, 3], [25, 3], [10, 8]].map(([elevationDeg, distanceM]) => ({ ...faces, closeBy, elevationDeg: elevationDeg!, distanceM: distanceM! }))));
+/** Far off to the side, so the other body is drawn alone. */
+const nowhere: Body = { group: "duct", block: { outline: rect(-9_000_000, 0, -8_999_000, 1000), z0: 0, z1: 1000 } };
+
+(chrome ? describe : describe.skip)("in Chrome's software WebGL", () => {
+  let seen: Seen;
+  beforeAll(async () => {
+    seen = await drawInChrome([
+      ...LAYERS.map(({ group, elevationDeg, distanceM }): Shot => ({ first: insulation, second: membrane(group), look: { at: [12000, 8000, 6170], elevationDeg, distanceM, closeBy: false } })),
+      ...FLUSH.flatMap(({ front, back, at, closeBy, elevationDeg, distanceM }): Shot[] => {
+        const look = { at, elevationDeg, distanceM, closeBy };
+        return [{ first: front, second: nowhere, look }, { first: front, second: back, look }, { first: back, second: front, look }];
+      }),
+    ]);
+  }, DRAWING_MS + 20_000);
+
+  it("draws with the renderer that rounds corners coarsely, and with both near limits", () => {
+    expect(seen.renderer).toMatch(/swiftshader/i);
+    expect(Math.min(...seen.near)).toBe(0.15);
+    expect(Math.max(...seen.near)).toBeGreaterThan(3);
+  });
+
+  it.each(LAYERS.map((layer, i) => ({ ...layer, i })))("a $group membrane hides the insulation 0.3 mm under it, $elevationDeg degrees up and $distanceM m away", ({ i }) => {
+    // From far off, the smoothed edge row of the roof is about 1% of it.
+    const [insulationShown, roof] = seen.shots[i]!;
+    expect(roof).toBeGreaterThan(5000);
+    expect(insulationShown / (insulationShown + roof)).toBeLessThan(0.02);
+  });
+
+  it.each(FLUSH.map((faces, i) => ({ ...faces, limit: faces.closeBy ? "closest" : "adaptive", i })))("$name, $elevationDeg degrees up and $distanceM m away with the $limit near limit, whichever is drawn first", ({ i }) => {
+    const [alone, first, second] = seen.shots.slice(LAYERS.length + i * 3);
+    expect(alone![0]).toBeGreaterThan(5000);
+    expect(first![0] / alone![0]).toBeGreaterThan(0.95);
+    expect(second![1] / alone![0]).toBeGreaterThan(0.95);
+  });
+});
