@@ -239,7 +239,7 @@ export function mergeDependencies(records: ReadonlyMap<ElementId, BimElement | n
   return new Map([...deps].map(([id, on]) => [id, [...on]]));
 }
 
-/** A removed catalog record waits for the changes that stop naming it (a feeder's type, a door's hardware set). */
+/** A removed catalog record waits for the changes that stop naming it (a load's connection type, a door's hardware set). */
 function catalogRemovalDependencies(records: ReadonlyMap<ElementId, BimElement | null>, targetOf: (id: ElementId) => BimElement | null | undefined, add: (from: ElementId, to: ElementId) => void): void {
   const removed = [...records].flatMap(([id, written]) => {
     const target = liveOrNull(written) ? null : liveOrNull(targetOf(id));

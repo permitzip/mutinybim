@@ -174,7 +174,7 @@ export function danglingReferenceConflicts(input: ReferenceCheckInput): Referenc
     }
     kept[id] = record;
   }
-  // The same two cases for a catalog record that others name rather than point at: a feeder type, a hardware set.
+  // The same two cases for a catalog record that others name rather than point at: a connection type, a hardware set.
   for (const [removed, record] of removing) {
     const known = new Set(usersOf.get(removed));
     for (const id of catalogRecordUses(record, kept)) if (!known.has(id) && id !== removed) use(removed, id);
