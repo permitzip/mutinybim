@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useMemo, useState } from 'react'
-import { ArrowUpDown, Box, ChartColumn, ChevronDown, ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Compass, FileText, Folder, FolderOpen, Layers, MoreHorizontal, Network, PenLine, Plus, Printer, Scissors, Search, SquareDashed, Stamp, TableProperties, type LucideIcon } from 'lucide-react'
+import { ArrowUpDown, Box, ChartColumn, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Compass, FileText, Folder, FolderOpen, Layers, MoreHorizontal, Network, PenLine, Plus, Printer, Scissors, Search, SquareDashed, Stamp, TableProperties, type LucideIcon } from 'lucide-react'
 import { MAY_BE_ON_SEVERAL_SHEETS, canonicalViewLevel, compareSheetNumbers, compareViews, compareViewsByLevel, disciplineLabel, documentIndex, formScheduleSupport, linkedDetailStaleness, listDisciplines, resolveViewProps, sheetsByNumber, type ModelState, type Sheet, type StoredDiagramKind, type ViewElement } from '@permitzip/bim-kernel'
 import { Badge } from '../../ui/badge'
 import { Button } from '../../ui/button'
@@ -358,12 +358,7 @@ export function ViewsSheetsPanel({ model, canEdit, blockedReason, open, onOpen, 
     groupState(parent ? `folder:${JSON.stringify([parent, label])}` : `views:${viewGroupBy}:${label}`, visibleViews.length <= 20 || (open.kind === 'view' && items.some((v) => v.id === open.id)))
   const sheetGroup = (label: string, items: readonly Sheet[]) =>
     groupState(`sheets:${label}`, sheets.length <= 20 || (open.kind === 'sheet' && items.some((s) => s.id === open.id)))
-  // Page in exactly the same order as the tree, including grouped drawing sets.
-  const sequence = useMemo(() => sheetGroups?.flatMap(group => group.items) ?? sheets, [sheets, sheetGroups])
-  const position = open.kind === 'sheet' ? sequence.findIndex(sheet => sheet.id === open.id) : -1
-  const current = sequence[position]
-  const previous = sequence[position - 1]
-  const next = sequence[position + 1]
+
   const terms = query.trim().toLowerCase()
   const results = useMemo(() => {
     if (!terms) return null
@@ -473,20 +468,6 @@ export function ViewsSheetsPanel({ model, canEdit, blockedReason, open, onOpen, 
         </div>
       ) : (
         <>
-          {current && sequence.length > 1 && (
-            <div className="flex items-center gap-1 rounded-lg border bg-(--mutiny-panel) p-1" role="group" aria-label="Browse drawing set">
-              <Button variant="ghost" size="icon-sm" aria-label="Previous sheet" title={previous?.number} disabled={!previous} onClick={() => previous && onOpen({ kind: 'sheet', id: previous.id })}>
-                <ChevronLeft />
-              </Button>
-              <div className="min-w-0 flex-1 truncate text-center text-xs tabular-nums">
-                <strong>{current.number}</strong>
-                <span className="ml-2 text-muted-foreground">{position + 1} of {sequence.length}</span>
-              </div>
-              <Button variant="ghost" size="icon-sm" aria-label="Next sheet" title={next?.number} disabled={!next} onClick={() => next && onOpen({ kind: 'sheet', id: next.id })}>
-                <ChevronRight />
-              </Button>
-            </div>
-          )}
           <Collapsible {...viewsState} data-testid="views-section">
             <div className="flex items-center justify-between gap-1" data-testid="views-browser-controls">
               <CollapsibleTrigger asChild>
@@ -889,6 +870,7 @@ function SheetRow({
           size="sm"
           className="h-auto min-h-8 min-w-0 flex-1 justify-start gap-2 overflow-hidden px-1 py-1.5 text-xs font-normal hover:bg-transparent"
           aria-current={active ? 'page' : undefined}
+          data-sheet-link=""
           onClick={onOpen}
         >
           <span className={cn('shrink-0 font-mono text-xs font-semibold', active && 'text-(--mutiny-text)')}>{sheet.number}</span>
