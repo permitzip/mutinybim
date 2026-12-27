@@ -3,20 +3,37 @@
  *
  * After a restart, the same apply finds what it saved in the branch's own
  * history. That answer is kept and read again like any other, so it is bound
- * to the same branch, branch start and permissions as the answer of a run.
+ * to the same branch, branch start and permissions as the answer of a run,
+ * whichever way the edit was saved.
  */
 import { resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
+import type { LinkedSurfaceSource } from "@permitzip/bim-kernel";
 import { LOCAL_SCHEMAS, createBimToolServer, outputHash, type BimToolHost } from "../src";
 import { createLocalHost, startInMemoryModelServer, starterModel, type LocalModelServer } from "../src/local";
 
 type Body = Record<string, unknown>;
 
-const script = (body: string, reads = "levels: true") => `import { branches, defineScript } from "@permitzip/bim-script";
+const script = (body: string, reads = "levels: true") => `import { branches, defineScript, documents } from "@permitzip/bim-script";
 export default defineScript({ kind: "layout", reads: { ${reads} }, parameters: {}, run(ctx) { ${body} } });`;
 const level = (id: string, elevationMm: number, reads?: string) => script(`ctx.edit({ type: "create_level", levelId: "${id}", name: "${id}", elevationMm: ${elevationMm} });`, reads);
+
+const LINKED: LinkedSurfaceSource = {
+  modelId: "ifc-made-up", label: "Made-up structure.ifc", revision: "rev-1", discipline: "structure", storeys: [{ name: "Level 1", elevationMm: 0 }],
+  elements: [{ globalId: "linked-wall", name: "Linked wall", ifcClass: "IfcWall", kind: "wall", storey: "Level 1", box: [90_000, 0, 0, 90_200, 8000, 3000] }],
+};
+
+/** An outside client's call: it ran the script itself. */
+function outsideCall(target: Body, base_revision: number): Body {
+  const label = "Add the loft";
+  const output = { kind: "edits" as const, label, steps: 1, batches: [{ type: "batch_edits" as const, label, commands: [{ type: "create_level" as const, levelId: "loft", name: "Loft", elevationMm: 15_000 }] }] };
+  return {
+    ...target, base_revision, output, provenance: { script_hash: `sha256:${"a".repeat(64)}`, kit_version: "0.1.0", client: "test-outside" },
+    output_hash: outputHash(output), label, steps: 1, changes: { creates: 1, edits: 0, deletes: 0 }, approval: "ask_every_time",
+  };
+}
 
 describe("an apply recovered from the branch's history after a restart", () => {
   let models: LocalModelServer;
@@ -25,6 +42,10 @@ describe("an apply recovered from the branch's history after a restart", () => {
   const allowed = { script: true, privateNotes: true };
   /** Scripts run, by any server. */
   let runs = 0;
+  /** The key each edit was saved under. */
+  const saveKeys: (string | undefined)[] = [];
+  /** What happens between the check of the next edit and its save. */
+  let beforeSave: (() => Promise<unknown>) | undefined;
   const clients: Client[] = [];
 
   /** A server with nothing kept in memory, on the same models: what a restart leaves. */
@@ -35,6 +56,14 @@ describe("an apply recovered from the branch's history after a restart", () => {
       runner: () => ({ ...runner, run: (...asked) => { runs += 1; return runner.run(...asked); } }),
       authorize: async () => allowed.script ? { ok: true } : { ok: false, reason: "Scripts were turned off for you." },
       includePrivateNotes: async () => allowed.privateNotes,
+      linkedSurfaces: async () => ({ sources: [LINKED], note: null }),
+      edit: async (...asked) => {
+        const first = beforeSave;
+        beforeSave = undefined;
+        await first?.();
+        saveKeys.push(asked[2].save_key);
+        return host.edit(...asked);
+      },
     };
     const client = new Client({ name: "apply-recovered", version: "1.0.0" });
     clients.push(client);
@@ -46,15 +75,15 @@ describe("an apply recovered from the branch's history after a restart", () => {
       return text.trimStart().startsWith("{") ? JSON.parse(text) as Body : { message: text };
     };
     const apply = (args: Body) => call("bim_apply_output", args);
-    const preview = async (target: Body, source: string) => {
-      const made = await call("bim_run_script", { ...target, script: { source } });
+    const preview = async (target: Body, source: string | Body) => {
+      const made = await call("bim_run_script", { ...target, script: typeof source === "string" ? { source } : source });
       expect(made).toMatchObject({ status: "previewed" });
       return (made.apply_with as { args: Body }).args;
     };
     /** `older`: the arguments an earlier version gave, which didn't say whether the preview read private notes. */
     const save = async (target: Body, source: string, older = false) => {
       const { private_notes, ...rest } = await preview(target, source);
-      const args: Body = older ? rest : { ...rest, private_notes };
+      const args: Body = older || private_notes === undefined ? rest : { ...rest, private_notes };
       const saved = await apply(args);
       expect(saved).toMatchObject({ status: "saved" });
       return { args, saved };
@@ -86,6 +115,17 @@ describe("an apply recovered from the branch's history after a restart", () => {
     const restarted = await start();
     runs = 0;
     return { main, branch, args, saved, restarted };
+  }
+  /** A new branch, and what it holds. */
+  async function newBranch() {
+    const at = await savedThenRestarted(level("own", 3000));
+    // Named as a preview names it: a reviewed action is bound to the model id its preview was given.
+    const branch = { model_id: `${at.branch.model_id}~${at.branch.branch}` };
+    const head = async () => {
+      const model = await models.head(branch.model_id);
+      return { revision: model?.revision, attic: model?.elements.attic !== undefined, loft: model?.elements.loft !== undefined };
+    };
+    return { branch, revision: Number(at.saved.revision), head };
   }
 
   const recovered = (saved: Body) => ({ status: "saved", already_saved: true, revision: saved.revision, changedIds: saved.changedIds });
@@ -213,6 +253,130 @@ describe("an apply recovered from the branch's history after a restart", () => {
     expect(await session.apply(unsaved)).toMatchObject({ status: "refused", nothing_changed: true, message: expect.stringContaining("internal notes") });
   }, 180_000);
 
+  const reviewed = script('ctx.edit({ type: "create_level", levelId: "attic", name: "attic", elevationMm: 9000 }); ctx.reviewActions();');
+  const LIBRARY = { key: "sample.add_attic", version: "1.0.0" };
+
+  /** Every way a script's edit is saved under the key of its apply. */
+  const ways: Record<string, (session: Awaited<ReturnType<typeof start>>, branch: Body) => Promise<Body>> = {
+    "a script sent whole": async (session, branch) => ({ ...await session.preview(branch, level("attic", 9000)), script: { source: level("attic", 9000) }, values: {} }),
+    "a library script": async (session, branch) => {
+      const lib = await host.library(undefined);
+      await lib.saveScript("firm", {
+        id: LIBRARY.key, revision: 1, ...LIBRARY, name: "Add the attic", language: "typescript", kit: ">=0.1.0", license: "Apache-2.0",
+        manifest: { kind: "layout", reads: { levels: true }, parameters: {}, presets: [] }, source: level("attic", 9000), authors: [host.author(undefined, lib.callerId)],
+      });
+      return session.preview(branch, LIBRARY);
+    },
+    "a reviewed action": async (session, branch) => {
+      const args = await session.preview(branch, reviewed);
+      expect(args.action_receipt_id).toEqual(expect.any(String));
+      return args;
+    },
+    "a script that reads linked models": (session, branch) => session.preview(branch, level("attic", 9000, "levels: true, linked: true")),
+    "an edit run again because the branch moved as it saved": async (session, branch) => {
+      const args = await session.preview(branch, level("attic", 9000));
+      beforeSave = async () => (await start()).save(branch, level("meanwhile", 6000));
+      return args;
+    },
+  };
+
+  it.each(Object.keys(ways))("recovers %s with the notes it read, and only for someone who can read them", async (way) => {
+    const { branch, revision } = await newBranch();
+    const session = await start();
+    const args = await ways[way]!(session, branch);
+    expect(args).toMatchObject({ private_notes: true, base_revision: revision });
+    const saved = await session.apply(args);
+    expect(saved).toMatchObject({ status: "saved", revision: revision + (way.includes("moved") ? 2 : 1), changedIds: ["attic"] });
+    const restarted = await start();
+    runs = 0;
+    const { lostBefore, readable, lostAfter } = await readAroundALoss({ args, restarted });
+    await withheld(Promise.resolve(lostBefore));
+    await withheld(Promise.resolve(lostAfter));
+    expect(readable).toMatchObject(recovered(saved));
+    expect(JSON.stringify(readable)).not.toMatch(/linked-wall|Linked wall|Made-up structure/);
+    expect(runs).toBe(0);
+  }, 180_000);
+
+  it.each([["read them", true], ["didn't", false]])("saves no reviewed action that %s when its call says otherwise", async (_, open) => {
+    const { branch, revision, head } = await newBranch();
+    allowed.privateNotes = open;
+    const session = await start();
+    const args = await session.preview(branch, reviewed);
+    expect(args.private_notes).toBe(open);
+    const before = saveKeys.length;
+    expect(await session.apply({ ...args, private_notes: !open })).toMatchObject({
+      status: "stale_preview", nothing_changed: true, message: expect.stringContaining("private_notes"), next: expect.stringContaining("bim_run_script again"),
+      action_receipt: { status: "unattempted" },
+    });
+    expect(saveKeys).toHaveLength(before);
+    expect(await head()).toEqual({ revision, attic: false, loft: false });
+
+    const saved = await session.apply(args);
+    expect(saved).toMatchObject({ status: "saved", revision: revision + 1 });
+    const restarted = await start();
+    runs = 0;
+    expect(await restarted.apply(args)).toMatchObject(recovered(saved));
+    expect(runs).toBe(0);
+  }, 180_000);
+
+  it("saves a shared-only reviewed action, and one that doesn't say counts as having read the notes", async () => {
+    const shared = await newBranch();
+    const session = await start();
+    const args = await session.preview(shared.branch, reviewed.replace("levels: true", "levels: true, sharedOnly: true"));
+    expect(args.private_notes).toBe(false);
+    const saved = await session.apply(args);
+    expect(saved).toMatchObject({ status: "saved" });
+    for (const answer of Object.values(await readAroundALoss({ args, restarted: await start() }))) expect(answer).toMatchObject(recovered(saved));
+
+    allowed.privateNotes = true;
+    const older = await newBranch();
+    const { private_notes: _said, ...unsaid } = await session.preview(older.branch, reviewed);
+    const kept = await session.apply(unsaid);
+    expect(kept).toMatchObject({ status: "saved" });
+    const { lostBefore, readable, lostAfter } = await readAroundALoss({ args: unsaid, restarted: await start() });
+    await withheld(Promise.resolve(lostBefore));
+    await withheld(Promise.resolve(lostAfter));
+    expect(readable).toMatchObject(recovered(kept));
+  }, 180_000);
+
+  it("saves no outside output whose call says the server read notes for it", async () => {
+    const { branch, revision, head } = await newBranch();
+    const session = await start();
+    const args = outsideCall(branch, revision);
+    expect(await session.apply({ ...args, private_notes: true })).toMatchObject({ status: "stale_preview", nothing_changed: true, message: expect.stringContaining("private_notes") });
+    expect(await head()).toEqual({ revision, attic: false, loft: false });
+    expect(await session.apply({ ...args, private_notes: false })).toMatchObject({ status: "saved", revision: revision + 1 });
+  }, 120_000);
+
+  it("holds nothing from another branch whose questions the script read", async () => {
+    const { main, branch } = await savedThenRestarted(level("own", 3000));
+    const session = await start();
+    const { saved: made } = await session.save(main, script('branches.create(ctx, { name: "Asking" });'));
+    const asking = { model_id: main.model_id, branch: (made.branch as { id: string }).id };
+    await session.save(asking, script('documents.addQuestion(ctx, { id: "q-1", text: "Which side is the disconnect?", askOf: "Mechanical", elementIds: [ctx.model.levels()[0].id] });'));
+    const { args, saved } = await session.save(branch, script(`const read = branches.questions(ctx);
+      if (!JSON.stringify(read).includes("disconnect")) throw new Error("the question wasn't read");
+      ctx.report("read", read); ctx.edit({ type: "create_level", levelId: "attic", name: "attic", elevationMm: 9000 });`, "levels: true, branchQuestions: true"));
+    runs = 0;
+    const answer = await (await start()).apply(args);
+    expect(answer).toMatchObject(recovered(saved));
+    expect(JSON.stringify(answer)).not.toMatch(/disconnect|q-1|Asking/);
+    expect(Object.keys(answer).filter((key) => !["status", "already_saved", "revision", "rebased", "changedIds", "message", "note", "model_id", "landed_on"].includes(key))).toEqual([]);
+    expect(runs).toBe(0);
+  }, 180_000);
+
+  it("runs a branch action again, because it isn't saved under the apply's key", async () => {
+    const { main } = await savedThenRestarted();
+    const session = await start();
+    const before = saveKeys.length;
+    const { args } = await session.save(main, script('branches.create(ctx, { name: "Second" });'));
+    expect(args).not.toHaveProperty("private_notes");
+    expect(saveKeys).toHaveLength(before);
+    runs = 0;
+    expect(await (await start()).apply(args)).not.toHaveProperty("already_saved");
+    expect(runs).toBeGreaterThan(0);
+  }, 120_000);
+
   it("asks only for what the call read: no notes for a shared-only script, no script permission for an outside output", async () => {
     const shared = await savedThenRestarted(level("attic", 9000, "levels: true, sharedOnly: true"));
     expect(await shared.restarted.apply(shared.args)).toMatchObject(recovered(shared.saved));
@@ -220,12 +384,7 @@ describe("an apply recovered from the branch's history after a restart", () => {
     expect(await shared.restarted.apply(shared.args)).toMatchObject(recovered(shared.saved));
 
     const { branch, saved } = shared;
-    const label = "Add the loft";
-    const output = { kind: "edits" as const, label, steps: 1, batches: [{ type: "batch_edits" as const, label, commands: [{ type: "create_level" as const, levelId: "loft", name: "Loft", elevationMm: 15_000 }] }] };
-    const outside = {
-      ...branch, base_revision: saved.revision, output, provenance: { script_hash: `sha256:${"a".repeat(64)}`, kit_version: "0.1.0", client: "test-outside" },
-      output_hash: outputHash(output), label, steps: 1, changes: { creates: 1, edits: 0, deletes: 0 }, approval: "ask_every_time",
-    };
+    const outside = outsideCall(branch, Number(saved.revision));
     const landed = await shared.restarted.apply(outside);
     expect(landed).toMatchObject({ status: "saved" });
     allowed.script = false;

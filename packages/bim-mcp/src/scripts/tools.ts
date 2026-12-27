@@ -3251,6 +3251,8 @@ interface RetriedApply {
   readonly branch?: string;
   readonly base_revision: number;
   readonly script?: ScriptArg | undefined;
+  /** An outside client's output: the call runs no script, even when it names one. */
+  readonly output?: Readonly<Record<string, unknown>> | undefined;
   readonly private_notes?: boolean | undefined;
 }
 
@@ -3300,7 +3302,8 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
     });
   }
   /**
-   * What an earlier try of the apply now running saved, read from the model's own history. No records are sent for it,
+   * What an earlier try of the apply now running saved, read from the model's own history. It holds that change alone: its
+   * revision, ids, settings and connection counts. Nothing the script read is in it: no report, other line or linked model. No records are sent for it,
    * so it is cheap on a large model. Its answer is bound to the same line and permissions as a run's, and read under the same check.
    */
   async function savedByEarlierTry(args: RetriedApply, extra: unknown): Promise<ToolResult | null> {
@@ -3324,7 +3327,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
     if (!found) return null;
     // It saved: from here it answers or is withheld, and never runs again.
     try {
-      const access = { ...found.line, script: args.script !== undefined, privateNotes: await needsPrivateNotes(args, extra) };
+      const access = { ...found.line, script: args.output === undefined, privateNotes: await needsPrivateNotes(args, extra) };
       pinApplyAccess(access);
       const allowed = await canReplayLanding(helpers, extra, found.model, access);
       return allowed === false ? refusedReplay("unknown") : replayedResult(found.result, allowed);
@@ -3339,7 +3342,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
    * An apply previewed before the arguments said it counts as one that did, unless its script reads shared notes only.
    */
   async function needsPrivateNotes(args: RetriedApply, extra: unknown): Promise<boolean> {
-    if (args.script === undefined || !helpers.includePrivateNotes) return false;
+    if (args.output !== undefined || args.script === undefined || !helpers.includePrivateNotes) return false;
     if (args.private_notes !== undefined) return args.private_notes;
     const resolved = await resolveScript(helpers, extra, await helpers.library(extra), args.script);
     return !(resolved.ok && resolved.script.reads.sharedOnly === true);
@@ -5005,11 +5008,13 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           if (branchRule && !(await branchRuleFor(helpers, extra, normArgs.project_id, runForAttempt.head.modelId))) {
             return { editResult: json({ status: "refused", message: RULE_CHANGED, nothing_changed: true }), mismatchObserved: null };
           }
+          const key = keyForSave(args, { privateNotes: runForAttempt.slice.includePrivateNotes === true, files: exportsForAttempt.length + analysesForAttempt.length > 0 });
+          if (!key.ok) return { editResult: key.answer, mismatchObserved: null };
           const editResult = await stage("save", () => helpers.edit(
             SCRIPT_APPLY_TOOL,
             extra,
             // The person may have decided slowly: nothing saves if a rebase renumbered the branch meanwhile.
-            { ...editModelArgs, ...(runForAttempt.branchStart ? { branch_start: runForAttempt.branchStart } : {}), save_key: exportsForAttempt.length || analysesForAttempt.length ? undefined : applySaveKey() },
+            { ...editModelArgs, ...(runForAttempt.branchStart ? { branch_start: runForAttempt.branchStart } : {}), save_key: key.save_key },
             editModelArgs,
             (model) => {
               const lostPin = pin && checkAssistantSelection(pin, normArgs.project_id, model);
@@ -5332,7 +5337,7 @@ async function libraryAnswer(
   return json({ key: item.key, version: item.version, name: item.name, manifest: item.manifest, source: item.source, run_with: { key: item.key, version: item.version } });
 }
 
-type ApplyArgs = ModelArgs & { base_revision: number; output?: Record<string, unknown>; provenance?: { script_hash: string; kit_version: string; client: string }; output_hash: string; branch_start?: string | undefined; label: string; steps: number; changes: { creates: number; edits: number; deletes: number }; approval: "session_allowed" | "ask_every_time" };
+type ApplyArgs = ModelArgs & { base_revision: number; output?: Record<string, unknown>; provenance?: { script_hash: string; kit_version: string; client: string }; output_hash: string; branch_start?: string | undefined; private_notes?: boolean | undefined; label: string; steps: number; changes: { creates: number; edits: number; deletes: number }; approval: "session_allowed" | "ask_every_time" };
 
 /**
  * An outside client's change set (product decision, Nov 4, "one sealed script path",
@@ -5461,10 +5466,13 @@ async function applyOutsideOutput(helpers: ScriptToolHelpers, server: McpServer,
   const outsideAccess = () => ({ modelId: activeHead.modelId, branch: activeBranch, branchStart: activeBranchStart, script: false, privateNotes: false });
   const attemptOutsideEdit = async (headForAttempt: typeof activeHead, revForAttempt: number, verifyForAttempt: ReturnType<typeof verificationAfterSave> | undefined) => {
     let mismatchObserved: { readonly currentRevision: number; readonly modelChanged: boolean } | null = null;
+    // The server ran no script here, so it read no notes for this call.
+    const key = keyForSave(args, { privateNotes: outsideAccess().privateNotes, files: exports.length + analyses.length > 0 });
+    if (!key.ok) return { savedResult: key.answer, mismatchObserved: null };
     const savedResult = await helpers.edit(
       SCRIPT_APPLY_TOOL,
       extra,
-      { ...editArgs, ...(activeBranchStart ? { branch_start: activeBranchStart } : {}), save_key: exports.length || analyses.length ? undefined : applySaveKey() },
+      { ...editArgs, ...(activeBranchStart ? { branch_start: activeBranchStart } : {}), save_key: key.save_key },
       editArgs,
       (model) => {
         if (model.revision === revForAttempt && model.modelId === headForAttempt.modelId) {
@@ -5752,6 +5760,22 @@ function differingFields(args: { label: string; steps: number; changes: { create
   return out;
 }
 
+/** Why a call can't save when it says something else about private notes than its run read. A call that doesn't say has nothing to check. */
+function notesProblem(args: { readonly private_notes?: boolean | undefined }, readNotes: boolean) {
+  if (args.private_notes === undefined || args.private_notes === readNotes) return null;
+  return { status: "stale_preview" as const, message: `private_notes says the preview ${args.private_notes ? "read" : "didn't read"} this model's internal notes, and this run ${readNotes ? "read" : "didn't read"} them.`, next: RERUN_PREVIEW };
+}
+
+/**
+ * The one place an edit gets the key its save is found by after a restart. The recovery knows only the call's arguments,
+ * so the key is given only when they say what the run really read. `files`: an edit that also writes files or runs an
+ * analysis has no key, because those aren't in the history.
+ */
+function keyForSave(args: { readonly private_notes?: boolean | undefined }, read: { readonly privateNotes: boolean; readonly files: boolean }) {
+  const problem = notesProblem(args, read.privateNotes);
+  return problem ? { ok: false as const, answer: json({ ...problem, nothing_changed: true }) } : { ok: true as const, save_key: read.files ? undefined : applySaveKey() };
+}
+
 /**
  * Why an approved call doesn't land, or null. When the model moved forward
  * cleanly (`HEAD > base_revision`) without `selection_context` or
@@ -5763,12 +5787,14 @@ function differingFields(args: { label: string; steps: number; changes: { create
  * (label, steps, changes, approval) is refused and named: send apply_with.args
  * unchanged.
  */
-function mismatch(args: { output_hash: string; label: string; steps: number; changes: { creates: number; edits: number; deletes: number }; approval: string; base_revision: number; selection_context?: AssistantSelectionContext | undefined; action_receipt_id?: string | undefined; linked_revisions?: readonly string[] | undefined; branch_start?: string | undefined }, got: Checked, run: RunOnModel, strictRevisionOverride = false, reads?: ScriptReads): { status: "stale_preview" | "refused"; code?: "stale_base" | "stale_linked_revisions" | "branch_rebased"; expected_revision?: number; current_revision?: number; current_linked_revisions?: readonly string[]; message: string; next: string; conflicting_element_ids?: readonly string[] } | null {
+function mismatch(args: { output_hash: string; label: string; steps: number; changes: { creates: number; edits: number; deletes: number }; approval: string; base_revision: number; selection_context?: AssistantSelectionContext | undefined; action_receipt_id?: string | undefined; linked_revisions?: readonly string[] | undefined; branch_start?: string | undefined; private_notes?: boolean | undefined }, got: Checked, run: RunOnModel, strictRevisionOverride = false, reads?: ScriptReads): { status: "stale_preview" | "refused"; code?: "stale_base" | "stale_linked_revisions" | "branch_rebased"; expected_revision?: number; current_revision?: number; current_linked_revisions?: readonly string[]; message: string; next: string; conflicting_element_ids?: readonly string[] } | null {
   const rerun = RERUN_PREVIEW;
   const strictRevision = strictRevisionOverride || args.selection_context !== undefined || args.action_receipt_id !== undefined;
   if (args.branch_start !== undefined && args.branch_start !== run.branchStart) {
     return { status: "stale_preview", code: "branch_rebased", current_revision: run.slice.revision, message: BRANCH_REBASED, next: rerun };
   }
+  const notes = notesProblem(args, run.slice.includePrivateNotes === true);
+  if (notes) return notes;
   if (run.slice.revision < args.base_revision || (strictRevision && run.slice.revision !== args.base_revision)) {
     return {
       status: "stale_preview",
