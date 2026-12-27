@@ -3269,10 +3269,10 @@ export const mechanical = {
     // From an air source, each member takes its air through one of its air duct connectors: say which member can't, and pick the one it can when that's unambiguous.
     // A control signal from one (a unit's own controller) carries no air, so any device can be on it.
     const signal = isControlDesign(spec.design) && isAirSource(ctx, sourceId);
-    const members = signal ? listed : airLinkMembers(ctx, sourceId, listed);
+    const sourcePort = spec.sourcePort?.trim() || undefined;
+    const members = signal ? listed : airLinkMembers(ctx, sourceId, listed, sourcePort);
     const adapter = signal ? "controls" : "mechanical";
 
-    const sourcePort = spec.sourcePort?.trim() || undefined;
     const role = spec.role?.trim() || undefined;
     const description = spec.description?.trim().slice(0, 120) || undefined;
     const linkId = spec.id?.trim() || ctx.id("mlink");
