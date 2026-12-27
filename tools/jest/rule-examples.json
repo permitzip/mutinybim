@@ -54,6 +54,10 @@
     "open-run-end",
     "outside-building"
   ],
+  "packages/bim-lint/__tests__/ceiling-crossings.test.ts": [
+    "ceiling-no-opening",
+    "ceiling-riser-opening"
+  ],
   "packages/bim-lint/__tests__/ceiling-devices.test.ts": [
     "no-host"
   ],
