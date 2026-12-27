@@ -3,28 +3,37 @@
  *
  * The check after a save reads the clashes of the model before it and after it. The second index takes over the body
  * of each part the save left alone, which is most of what an index costs. It must answer exactly as an index built from
- * nothing: the same bodies, and the same findings in the same order, whatever the edit was.
+ * nothing: the same bodies, and the same findings in the same order, whatever the edit was. So must an index that is
+ * moved along by the edit.
  */
 import type { TriangleMesh } from "@permitzip/bim-geometry";
 import { addImportedBodyFallback, exampleFoldingLeaves, isPartModel3, type PartTypeDefinition, CLASS_POINT, CLASS_SOLIDS_POINT, DEFAULT_SETTINGS, executeCommand, importedBodiesChanged, withUpgradePolicy, type BimElement, type Command, type LinkedSurfaceSource, type ModelState } from "@permitzip/bim-kernel";
 import { modelInForce, contribute, definePack, PACK_CONTRACT_VERSION, PackSet, setModelStateBinder, withModelStatePacks } from "@permitzip/bim-kernel/packs";
-import { finish, LintEngine } from "@permitzip/bim-lint";
+import { finish, lintEdit, LintEngine, readLintConfig } from "@permitzip/bim-lint";
 import { landedDiff, verifyLanded, verifyLandedInTurns, type VerifyLandedInput } from "../src";
 import { clashSteps, type ClashIndexReuse } from "../src/kit-checks";
 
 /** Enough for the index to pause at least once. */
 const PARTS = 40;
 
+/** Where the brace was each time it was worked out. */
+const drawnAt: number[] = [];
+
+const standsAt = (record: unknown) => (record as { standsAt?: string } | undefined)?.standsAt;
+
 /** An add-on whose bracing stands wherever the wall it names stands: its body reads a record its own does not hold. */
 const bracing = (reachMm: number) => PackSet.create([definePack({ id: "zzbr", name: "ZZ bracing", version: "1.0.0", kernel: `^${PACK_CONTRACT_VERSION}` }, [
   contribute(CLASS_POINT, [{ id: "zzbr.brace", label: "Brace (test)", parent: "arch.component", discipline: "structure" }]),
   contribute(CLASS_SOLIDS_POINT, [{
     classId: "zzbr.brace", label: "Brace",
-    solids: (_el, ctx) => {
-      const wall = ctx.elements["w1"];
+    solids: (el, ctx) => {
+      // The wall it names, or the one that wall sends it on to.
+      const first = standsAt(el) ?? "w1";
+      const wall = ctx.elements[standsAt(ctx.elements[first]) ?? first];
       if (wall?.kind !== "wall") return null;
       const { x, y } = wall.start;
-      return [{ shape: { form: "prism", role: "structure", category: "structure", outline: [{ x, y }, { x: x + reachMm, y }, { x: x + reachMm, y: y + 200 }, { x, y: y + 200 }], holes: [], baseMm: 0, topMm: 2000 } } as never];
+      drawnAt.push(x);
+      return [{ shape: { form: "prism", role: "architecture", category: "structure", outline: [{ x, y }, { x: x + reachMm, y }, { x: x + reachMm, y: y + 200 }, { x, y: y + 200 }], z0: ctx.floorMm, z1: ctx.floorMm + 2000 } }];
     },
   }]),
 ])]);
@@ -93,13 +102,13 @@ const LINKED: LinkedSurfaceSource[] = [{
 
 function check(model: ModelState, scope: "touched" | "all", ids: readonly string[], linked: LinkedSurfaceSource[] | undefined, reuse: ClashIndexReuse) {
   const findings = withModelStatePacks(model, () => finish(clashSteps(model, { ...OPTIONS, scope }, ids.filter((id) => id in model.elements), undefined, linked, reuse)));
-  const engine = reuse.last;
-  const bodies = Object.keys(model.elements).flatMap((id) => {
-    const body = engine?.localBody(id);
-    return body ? [{ id, kind: body.kind, layer: body.layer, box: body.box }] : [];
-  });
-  return { findings, bodies };
+  return { findings, bodies: bodiesIn(reuse.last, model) };
 }
+
+const bodiesIn = (engine: LintEngine | undefined, model: ModelState) => Object.keys(model.elements).flatMap((id) => {
+  const body = engine?.localBody(id);
+  return body ? [{ id, kind: body.kind, layer: body.layer, box: body.box }] : [];
+});
 
 const first = (model: ModelState): ModelState => {
   const added = apply(model, place("a-first", 300, 300));
@@ -109,6 +118,8 @@ const first = (model: ModelState): ModelState => {
 const moveAll = (model: ModelState) => changed(model, (records) => {
   for (const [id, record] of Object.entries(records)) if (record.kind === "part") record.position = { x: Number(id.replace(/\D/g, "") || 9) * 560, y: 40 };
 });
+
+const put = (record: Record<string, unknown> | undefined, x: number, y: number) => Object.assign(record ?? {}, { start: { x, y }, end: { x: x + 4000, y } });
 
 /** The edit, and how many parts it leaves alone. */
 const EDITS: [name: string, edit: (model: ModelState) => ModelState, kept: number][] = [
@@ -123,7 +134,7 @@ const EDITS: [name: string, edit: (model: ModelState) => ModelState, kept: numbe
   ["a view cropped", (m) => apply(m, { type: "create_view", viewId: "v1", name: "Plan", viewType: "floor_plan", crop: { min: { x: 0, y: 0 }, max: { x: 9000, y: 9000 } }, props: { level: "Level 1", scale: 96 } }), PARTS + 1],
   ["a part demolished in a phase", (m) => changed(m, (r) => { if (r["p-3"]) r["p-3"].phaseDemolished = "phase-new"; }), PARTS],
   ["a part given a structural class", (m) => changed(m, (r) => { if (r["p-3"]) r["p-3"].classId = "structure"; }), PARTS],
-  ["the wall an add-on's body stands on moved", (m) => changed(m, (r) => { if (r.w1) { r.w1.start = { x: 900, y: 5400 }; r.w1.end = { x: 4900, y: 5400 }; } }), PARTS + 1],
+  ["the wall an add-on's body stands on moved", (m) => changed(m, (r) => { put(r.w1, 900, 5400); }), PARTS + 1],
   ["an add-on switched", (m) => changed(m, (r) => { r.long = { ...r.l2, id: "long", name: "Level 3", elevationMm: 8000 }; }), 0],
   ["every part moved, as a merge might", moveAll, 0],
 ];
@@ -158,6 +169,79 @@ describe.each(["touched", "all"] as const)("an index that takes over the parts a
     const all = count();
     const parts = Object.values(after.elements).filter((el) => el.kind === "part").length;
     expect(count(reuse)).toBe(all - (all / parts) * kept);
+  });
+});
+
+describe("an index moved along by an edit", () => {
+  const config = readLintConfig({ ruleset: "coordination" });
+  const answer = (engine: LintEngine, model: ModelState) => ({ findings: engine.check({ config }), bodies: bodiesIn(engine, model) });
+  const built = (model: ModelState) => {
+    const engine = new LintEngine();
+    engine.build(model);
+    return engine;
+  };
+  const idsBetween = (before: ModelState, after: ModelState) => {
+    const diff = landedDiff(before, after);
+    return [...diff.created, ...diff.changed, ...diff.deleted, ...diff.stillDeleted];
+  };
+
+  it.each(EDITS)("stands where one built from nothing does after %s, and after undoing it", (_name, edit) => {
+    const after = edit(base);
+    const engine = built(base);
+    // What a check works out is kept for the next one.
+    answer(engine, base);
+    for (const [from, to] of [[base, after], [after, base], [base, after]] as const) {
+      engine.advance(to, idsBetween(from, to));
+      expect(answer(engine, to)).toEqual(answer(built(reread(to)), to));
+    }
+  });
+
+  it("counts a body among those an edit moves only when it did", () => {
+    const wall = changed(base, (r) => { put(r.w1, 900, 5400); });
+    const taller = changed(base, (r) => { if (r.w1) r.w1.height = 3500; });
+    const engine = built(base);
+    expect(engine.withTypedInstances(["w1"], base, wall)).toEqual(["w1", "brace"]);
+    // The brace reads this wall too, but stands where it did.
+    expect(engine.withTypedInstances(["w1"], base, taller)).toEqual(["w1"]);
+    // Asking moved nothing.
+    expect(answer(engine, base)).toEqual(answer(built(base), base));
+  });
+
+  it.each([
+    ["it is changed to stand on another wall", "brace"],
+    ["its wall sends it on to another", "w1"],
+  ] as const)("follows what a body reads now, once %s", (_name, id) => {
+    const start = changed(base, (r) => { r.w2 = put({ ...r.w1, id: "w2" }, 0, 9000); });
+    const turned = changed(start, (r) => { Object.assign(r[id] ?? {}, { standsAt: "w2" }); });
+    const wall = changed(turned, (r) => { put(r.w2, 900, 5400); });
+    const engine = built(start);
+    engine.advance(turned, [id]);
+    expect(answer(engine, turned)).toEqual(answer(built(reread(turned)), turned));
+    engine.advance(wall, ["w2"]);
+    expect(answer(engine, wall)).toEqual(answer(built(reread(wall)), wall));
+    expect(engine.localBody("brace")?.box.min).toMatchObject({ x: 900, y: 5400 });
+  });
+
+  it("knows a body at its new height after its level moves", () => {
+    const raised = changed(base, (r) => { Object.assign(r.l1 ?? {}, { elevationMm: 200 }); Object.assign(r.w1 ?? {}, { height: 3200 }); });
+    const taller = changed(raised, (r) => { Object.assign(r.w1 ?? {}, { height: 3500 }); });
+    const engine = built(base);
+    engine.advance(raised, ["l1", "w1"]);
+    expect(engine.localBody("brace")?.box.min.z).toBe(200);
+    expect(engine.withTypedInstances(["w1"], raised, taller)).toEqual(["w1"]);
+  });
+
+  it("can take the first move's work ahead of it", () => {
+    const wall = changed(base, (r) => { put(r.w1, 900, 5400); });
+    const engine = built(base);
+    drawnAt.length = 0;
+    finish(engine.readyToMoveSteps());
+    expect(drawnAt).toEqual([0]);
+    engine.advance(wall, ["w1"]);
+    // Nothing was read at the old place again.
+    expect(drawnAt.slice(1)).not.toContain(0);
+    expect(drawnAt).toContain(900);
+    expect(answer(engine, wall)).toEqual(answer(built(reread(wall)), wall));
   });
 });
 
@@ -256,6 +340,30 @@ it("updates a clash box when a vendor body becomes available in this model witho
     expect(mixed.localBody("p-by-wall")?.box).toEqual(before.localBody("p-by-wall")?.box);
     expect(read(mixed).localBody("p-0")?.box).toEqual(before.localBody("p-0")?.box);
     expect(read(after).localBody("p-0")?.box).toEqual(before.localBody("p-0")?.box);
+    // An index moved along by an edit elsewhere takes the file up too, and so does one whose model has not changed.
+    const moved = changed(demo, (records) => { if (records.w1) records.w1.height = 3100; });
+    for (const [to, ids] of [[moved, ["w1"]], [demo, []]] as const) {
+      loadedFor = null;
+      const kept = read();
+      loadedFor = demo.modelId;
+      kept.advance(to, ids);
+      expect(kept.localBody("p-0")?.box).toEqual(expected);
+      loadedFor = null;
+      kept.advance(demo, ids);
+      expect(kept.localBody("p-0")?.box).toEqual(before.localBody("p-0")?.box);
+    }
+    // The check of an edit has it on both sides, so what the file brought is not laid to the edit.
+    const kept = read();
+    loadedFor = demo.modelId;
+    const boxes: number[] = [];
+    const run = LintEngine.prototype.run;
+    const watching = jest.spyOn(LintEngine.prototype, "run").mockImplementation(function (this: LintEngine, ...args) {
+      boxes.push(this.localBody("p-0")?.box.max.x ?? 0);
+      return run.apply(this, args);
+    });
+    lintEdit(kept, { before: demo, after: { ...moved, revision: (demo.revision + 1) as ModelState["revision"] }, changedIds: ["w1"], options: { config: readLintConfig({ ruleset: "coordination" }) }, budgetMs: 60_000 });
+    watching.mockRestore();
+    expect(boxes).toEqual([9010, 9010]);
   } finally {
     release();
   }
