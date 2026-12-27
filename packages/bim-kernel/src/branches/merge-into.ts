@@ -6,7 +6,7 @@ import { keptPlacementConflicts, resolveMergeConflicts, sameMergeContent, threeW
 import { mergeTargetLocks } from "./merge-locks";
 import { danglingReferenceConflicts, mergeElementName, requiredMergeIds, resolvedJointConflicts } from "./merge-refs";
 import { identifyMergeConflicts } from "./merge-conflict-summary";
-import { boundedConflict, hasMergeResolutionValue, MODEL_SETTINGS_MERGE_ID, type ConnectionChanges, type ElementAt, type MergeConflict, type MergeIntoResolutionInput, type MergeResolution, type MergeResolutionOutcome, type MergeSideNames, type MergeWrite } from "./merge-types";
+import { boundedConflict, hasMergeResolutionValue, MODEL_SETTINGS_MERGE_ID, type ConnectionChanges, type ElementAt, type MergeConflict, type MergeIntoResolutionInput, type MergeResolution, type MergeResolutionOutcome, type MergeSideNames, type MergeWrite, type RecordNotDeleted } from "./merge-types";
 import type { Connection } from "../types";
 import type { BranchRef } from "./types";
 
@@ -20,6 +20,8 @@ import type { BranchRef } from "./types";
  * - the source's head at the last merge from source into target, when the
  *   target's history since their common ancestor records one; else
  * - their common ancestor (the fork point), from the copies' parent pins.
+ * Work that reached the target through other branches moves the base of the
+ * records it brought (`receivedThrough`).
  *
  * The merge record is the landing changeset itself (`merge_branch_part`
  * with `sourceRevision`), so the next merge between the two reads it from
@@ -102,6 +104,8 @@ export interface BranchMergeIntoInput {
   readonly changedOnSource: readonly ElementId[];
   /** Ids the target changed since the base (or since the last merge). */
   readonly changedOnTarget: readonly ElementId[];
+  /** Records whose last source version provably reached the target, by any way (`receivedThrough`). */
+  readonly settled?: ReadonlySet<ElementId>;
   /** A prior merge exists but its source line is no longer known. Do not restore reverted target work silently. */
   readonly reviewReverts?: boolean;
   /** Settings that differed from the fork at least once on the target. */
@@ -200,6 +204,11 @@ export interface BranchMergeIntoPlan {
   readonly edits: readonly ElementId[];
   /** Ids removed from the target. */
   readonly deletes: readonly ElementId[];
+  /**
+   * Records the source made and deleted that the target holds, where the history can't show the target got them from
+   * the source. The merge leaves them, so a person has to look: never a deletion on a guess, and never unsaid.
+   */
+  readonly notDeleted: readonly RecordNotDeleted[];
   readonly autoMergedIds: readonly ElementId[];
   readonly conflicts: readonly MergeConflict[];
   /** What became of each supplied resolution, in the order given (empty when none were supplied). */
@@ -210,6 +219,29 @@ export interface BranchMergeIntoPlan {
 
 function isLive(el: BimElement | null): el is BimElement {
   return el !== null && !("deleted" in el && el.deleted === true);
+}
+
+/**
+ * Records the source made and deleted since the base that the target holds, with no proof of where the target got them.
+ * A `settled` one doesn't count: the target kept it knowing the source had deleted it.
+ */
+export function recordsNotDeleted({ base, target, source, changedOnSource, settled }: Pick<BranchMergeIntoInput, "base" | "target" | "source" | "changedOnSource" | "settled">): readonly RecordNotDeleted[] {
+  return [...new Set(changedOnSource)].flatMap((id) => {
+    const held = target(id);
+    return isLive(held) && !settled?.has(id) && !isLive(base(id)) && !isLive(source(id)) ? [{ elementId: id, name: mergeElementName(held, id) }] : [];
+  });
+}
+
+/** Records named in full in one sentence; the answer lists them all. */
+const NOT_DELETED_IN_WORDS = 5;
+
+/** What a merge leaves in place, and what to do about it. `from` and `on` name the two sides as conflict words do. */
+export function notDeletedWords(records: readonly RecordNotDeleted[], from: string, on: string): string {
+  if (records.length === 0) return "";
+  const one = records.length === 1;
+  const named = records.slice(0, NOT_DELETED_IN_WORDS).map((r) => (r.name.includes(r.elementId) ? r.name : `${r.name} (${r.elementId})`)).join(", ");
+  const more = records.length > NOT_DELETED_IN_WORDS ? ` and ${records.length - NOT_DELETED_IN_WORDS} more` : "";
+  return `${from} deleted ${records.length} record${one ? "" : "s"} that ${on} still has: ${named}${more}. The history doesn't show that ${on} got ${one ? "it" : "them"} from ${from}, so this merge leaves ${one ? "it" : "them"}. Delete ${one ? "it" : "them"} on ${on} if ${one ? "it" : "they"} should go.`;
 }
 
 /** Whether `c` connects to any of `ids`. */
@@ -371,6 +403,7 @@ export function planBranchMergeInto(input: BranchMergeIntoInput): BranchMergeInt
     creates,
     edits,
     deletes,
+    notDeleted: recordsNotDeleted(input),
     autoMergedIds: [...autoMerged, ...(settings && settings.autoMergedKeys.length > 0 ? [MODEL_SETTINGS_MERGE_ID] : [])],
     conflicts: identifyMergeConflicts([...conflicts, ...(settings?.conflict ? [settings.conflict] : [])].map(boundedConflict), (id) => input.source(id) ?? input.target(id) ?? input.base(id)),
     resolutions: outcomes,

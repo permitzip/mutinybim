@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { mergeResolutionInputSchema, mergeIncludeIdsSchema, mergeIntoResolutionsInputSchema, mergeResolutionsInputSchema } from "@permitzip/bim-kernel";
-import type { BimElement, BranchApprovals, BranchBase, BranchRef, Changeset, HistoryCommitSummary, MergeConflict, MergeResolutionOutcome, SavedVersion } from "@permitzip/bim-kernel";
+import type { BimElement, BranchApprovals, BranchBase, BranchRef, Changeset, HistoryCommitSummary, MergeConflict, MergeResolutionOutcome, RecordNotDeleted, SavedVersion } from "@permitzip/bim-kernel";
 import { coverageCheckSchema, type CoverageResult } from "./coverage";
 import { STATE_AT_MAX_IDS, UNDO_HISTORY_MAX_CHANGESETS } from "./limits";
 
@@ -190,6 +190,13 @@ export interface BranchMergeIntoResult {
   readonly revision?: number;
   /** `merged` with `closeSource`: the source as saved (closed). */
   readonly sourceClosed?: boolean;
+  /**
+   * Records the source made and deleted that the target still has, where the history can't show the target got them
+   * from the source. The merge leaves them, whatever the status: a person decides. Absent when there are none, and from older servers.
+   */
+  readonly notDeleted?: readonly RecordNotDeleted[];
+  /** Work reached the target through more branches than one merge follows, so a deletion may be listed, or a change may conflict, that a full check would settle. */
+  readonly checkCutShort?: boolean;
   readonly message: string;
 }
 

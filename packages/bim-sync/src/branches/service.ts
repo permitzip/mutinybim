@@ -6,6 +6,7 @@ import {
   MergeSelectionError,
   mergeIntoConflictWords,
   mergeResolutionWords,
+  notDeletedWords,
   asElementId,
   branchAcceptsEdits,
   branchApprovalsOf,
@@ -28,7 +29,7 @@ import { BRANCH_EDIT_REQUIRED, type BranchClientMessage, type BranchServerMessag
 import { answerUndoHistory } from "./undo-history";
 import { idsChangedBetween, idsChangedMainVsBranch, type HistoryReader } from "./history";
 import { BranchRefusal, type BranchRegistry } from "./registry";
-import { computeBranchMergeInto, type BranchMergeIntoHost } from "./merge-into";
+import { computeBranchMergeInto, MAX_CARRYING_BRANCHES, type BranchMergeIntoHost, type CarryingBranch } from "./merge-into";
 import { createChildLineage } from "../lineages/registry";
 import type { PrincipalLineage } from "../authorization";
 import { lineageAsBranchRef } from "../lineages/protocol";
@@ -539,18 +540,34 @@ export class BranchService {
     } else if (!who.canWrite) {
       throw new BranchRefusal(BRANCH_EDIT_REQUIRED);
     }
-    const ancestor = commonAncestor(lineageLookup(rows.map((r) => r.lineage)), source.branchId, target.branchId);
+    const lookup = lineageLookup(rows.map((r) => r.lineage));
+    const ancestor = commonAncestor(lookup, source.branchId, target.branchId);
     const decided = () => Promise.all([host.decided(source.branchId), host.decided(target.branchId)]);
     await decided();
     const [sourceLine, targetLine, upgradePolicy] = await Promise.all([host.line(source.branchId), host.line(target.branchId), host.upgradePolicy?.(target.branchId)]);
-    const computed = await computeBranchMergeInto({ source, target, ancestorRevision: ancestor.revision, sourceLine, targetLine, upgradePolicy, ...(msg.includeIds ? { includeIds: msg.includeIds.map(asElementId) } : {}), ...(msg.resolutions && msg.resolutions.length > 0 ? { resolutions: msg.resolutions } : {}) });
+    // Branches that brought work to the target are read for what they had of the source. Their names never reach the answer: the caller may not be able to open them.
+    const followed: string[] = [];
+    const carrying = async (modelId: string): Promise<CarryingBranch | null> => {
+      const row = rows.find((r) => lineageModelId(this.baseModelId, r.lineage) === modelId);
+      if (!row?.lineage.parent) return null;
+      const { id, parent } = row.lineage;
+      await host.decided(id);
+      const line = await host.line(id);
+      followed.push(id);
+      return {
+        start: { baseRevision: parent.revision, ...(rows.find((r) => r.lineage.id === parent.lineageId)?.lineage.parent ? { parentBranchId: parent.lineageId } : {}) },
+        sharedRevision: commonAncestor(lookup, source.branchId, id).revision,
+        history: line.history,
+      };
+    };
+    const computed = await computeBranchMergeInto({ source, target, ancestorRevision: ancestor.revision, sourceLine, targetLine, upgradePolicy, carrying, ...(msg.includeIds ? { includeIds: msg.includeIds.map(asElementId) } : {}), ...(msg.resolutions && msg.resolutions.length > 0 ? { resolutions: msg.resolutions } : {}) });
     // The ancestor came from `rows`. A rebase since then would pair it, or a record, with other work.
     const rebased = async (...ids: readonly string[]) => {
       const now = await registry.rows(this.baseModelId);
       return ids.some((id) => startIn(now, id) !== startIn(rows, id));
     };
     await decided();
-    if (await rebased(source.branchId, target.branchId)) throw new BranchRefusal(msg.preview ? MERGE_INTO_REBASED : MERGE_INTO_STALE);
+    if (await rebased(source.branchId, target.branchId, ...followed)) throw new BranchRefusal(msg.preview ? MERGE_INTO_REBASED : MERGE_INTO_STALE);
     const starts = { sourceStart: startIn(rows, source.branchId), targetStart: startIn(rows, target.branchId) };
     const { expect } = msg;
     if (!msg.preview && expect && (expect.sourceHead !== computed.sourceHead || expect.targetHead !== computed.targetHead ||
@@ -581,16 +598,23 @@ export class BranchService {
       ...(connectionCounts ? { connectionCounts } : {}),
       conflicts: plan.conflicts,
       ...(plan.resolutions.length > 0 ? { resolutions: plan.resolutions } : {}),
+      ...(plan.notDeleted.length > 0 ? { notDeleted: plan.notDeleted } : {}),
+      ...(computed.cutShort ? { checkCutShort: true } : {}),
     };
     // What the supplied resolutions did: applied, not applied, or naming nothing in this merge.
-    const resolved = plan.resolutions.length > 0 ? ` ${mergeResolutionWords(plan.resolutions)}` : "";
+    const settled = plan.resolutions.length > 0 ? ` ${mergeResolutionWords(plan.resolutions)}` : "";
+    // Then what this merge can't settle, in every answer.
+    const left = notDeletedWords(plan.notDeleted, `"${source.name}"`, `"${target.name}"`);
+    const cut = computed.cutShort ? ` Work reached "${target.name}" through more than ${MAX_CARRYING_BRANCHES} other branches, so the check of where its records came from stopped early.` : "";
+    const resolved = `${settled}${left ? ` ${left}` : ""}${cut}`;
     if (plan.conflicts.length > 0) {
       return { ...answer, status: "conflict", message: `Merging ${where} has ${plan.conflicts.length} conflict${plan.conflicts.length === 1 ? "" : "s"}. Nothing was changed. ${mergeIntoConflictWords(plan.conflicts, target.name, source.name)}${resolved}` };
     }
     if (!mergeIntoPlanHasWrites(plan)) {
       const why = plan.resolutions.some((r) => r.outcome === "applied")
         ? "The selected resolutions leave no changes to merge."
-        : msg.includeIds ? "The selected elements have no changes to merge." : `"${target.name}" already has everything from "${source.name}". Nothing to merge.`;
+        : msg.includeIds ? "The selected elements have no changes to merge."
+        : left || cut ? `"${source.name}" has nothing this merge would change on "${target.name}".` : `"${target.name}" already has everything from "${source.name}". Nothing to merge.`;
       return { ...answer, status: "up_to_date", message: why + resolved };
     }
     if (msg.preview) {

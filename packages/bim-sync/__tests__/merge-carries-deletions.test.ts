@@ -1,0 +1,255 @@
+/**
+ * @jest-environment node
+ *
+ * Merging X into B when B already has X's work through other branches: X into
+ * A, then A into B, or A into Main before B started. Compared with the fork,
+ * X deleting one of those records read as no change at all, so B kept it and
+ * the answer said B had everything. X or B changing one read as two separate
+ * additions.
+ */
+import type { BimElement, Command, MergeApprovalRecord } from "@permitzip/bim-kernel";
+import { InMemoryBranchHost, MAX_CARRYING_BRANCHES, type ApprovalSnapshot, type MergeApprovalSource, type ProposalSnapshot } from "../src";
+import { attach, avery, expectAnswer, settle, type Attached } from "./support/b8-branch-host";
+import { createDemoModel } from "@permitzip/bim-pack-mechanical/seed";
+
+const lead = { ref: "user-lead", label: "Model owner" };
+
+async function project() {
+  const approvals: MergeApprovalRecord[] = [];
+  const proposals = new Map<string, string>();
+  const snapshot = (): ApprovalSnapshot => ({ responsibilities: [], approvals: [...approvals], leads: [lead], rules: {} });
+  const source: MergeApprovalSource = {
+    responsibilitiesFor: async () => snapshot(),
+    proposalFor: async ({ proposalId }): Promise<ProposalSnapshot | null> => {
+      const branchId = proposals.get(proposalId);
+      return branchId ? { ...snapshot(), proposal: { id: proposalId, baseModelId: "site-1", branchId, status: "open", proposedBy: avery.id } } : null;
+    },
+  };
+  const host = await InMemoryBranchHost.start(createDemoModel("site-1"), {}, source);
+  const main = attach(host.main.hub, avery, "main", { modelId: "site-1" });
+  await settle();
+  const send = async (to: Attached, ...commands: readonly Command[]) => {
+    for (const command of commands) {
+      const n = to.outcomes.length;
+      to.client.submit(command);
+      for (let i = 0; i < 20 && to.outcomes.length === n; i++) await settle();
+      if (to.outcomes[n]?.status !== "committed") throw new Error(`edit not saved: ${JSON.stringify(to.outcomes[n])}`);
+    }
+  };
+  const fork = async (name: string) => {
+    const { branch } = expectAnswer(await main.client.request({ type: "branch_create", name }), "branch_saved");
+    const served = await host.open(branch.modelId);
+    if (!served) throw new Error("branch not served");
+    const at = attach(served.hub, avery, name, { modelId: branch.modelId });
+    await settle();
+    return { id: branch.branchId, at, record: async (id: string): Promise<BimElement | undefined> => (await served.store.head()).elements[id] };
+  };
+  type Branch = Awaited<ReturnType<typeof fork>>;
+  const ask = async (from: Branch, to: Branch, extra: object = {}) => expectAnswer(await main.client.request({ type: "branch_merge_into", source: from.id, target: to.id, ...extra }), "branch_merge_into_result");
+  const merge = async (from: Branch, to: Branch) => {
+    const preview = await ask(from, to, { preview: true });
+    return ask(from, to, { expect: { sourceHead: preview.sourceHead, targetHead: preview.targetHead } });
+  };
+  const toMain = async (from: Branch) => {
+    const proposal = "11111111-1111-4111-8111-111111111111";
+    proposals.set(proposal, from.id);
+    const shown = await from.at.client.mergeRequest({ type: "merge_preview" });
+    if (shown.type !== "merge_preview_result") throw new Error(JSON.stringify(shown));
+    for (const part of shown.preview.parts) approvals.push({ responsibilityId: null, approverRef: lead.ref, approverLabel: lead.label, decision: "approved", seenBranchHead: shown.preview.branchHead, decidedAt: "2026-11-01T06:05:00Z", deltaDigest: part.deltaDigest });
+    const applied = await from.at.client.mergeRequest({ type: "merge_apply", proposalId: proposal });
+    if (applied.type !== "merge_apply_result" || !applied.allLanded) throw new Error(JSON.stringify(applied));
+  };
+  return { host, main, send, fork, ask, merge, toMain };
+}
+
+const room = (id: string): Command => ({ type: "create_space", spaces: [{ spaceId: id, number: id, name: "Office" }] }) as Command;
+const rename = (id: string, name: string): Command => ({ type: "edit_space", spaceId: id, name }) as Command;
+const remove = (...ids: string[]): Command => ({ type: "delete_spaces", spaceIds: ids }) as Command;
+
+type Project = Awaited<ReturnType<typeof project>>;
+const preview = (p: Project, x: Parameters<Project["ask"]>[0], b: Parameters<Project["ask"]>[1]) => p.ask(x, b, { preview: true });
+
+/** X makes three rooms. They reach B through A. */
+async function through(via: "a branch" | "Main") {
+  const p = await project();
+  const x = await p.fork("X");
+  const a = await p.fork("A");
+  const early = via === "a branch" ? await p.fork("B") : null;
+  await p.send(x.at, room("101"), room("102"), room("103"));
+  await p.merge(x, a);
+  if (early) await p.merge(a, early);
+  else await p.toMain(a);
+  const b = early ?? (await p.fork("B"));
+  expect(await b.record("101")).toBeDefined();
+  return { ...p, x, a, b };
+}
+
+describe.each(["a branch", "Main"] as const)("X's work came to B through %s", (via) => {
+  it("X deleted a record: the merge deletes it, and one undo brings it back", async () => {
+    const p = await through(via);
+    await p.send(p.x.at, remove("101", "102"));
+    expect(await preview(p, p.x, p.b)).toMatchObject({ status: "preview", creates: [], edits: [], deletes: ["101", "102"], conflicts: [] });
+    const landed = await p.merge(p.x, p.b);
+    expect(landed).toMatchObject({ status: "merged", deletes: ["101", "102"] });
+    expect(landed.notDeleted).toBeUndefined();
+    expect(await p.b.record("101")).toBeUndefined();
+    expect(await p.b.record("103")).toBeDefined();
+    if (landed.revision === undefined) throw new Error("no revision");
+    await p.send(p.b.at, { type: "undo", revision: landed.revision } as Command);
+    expect(await p.b.record("101")).toBeDefined();
+    expect(await p.b.record("102")).toBeDefined();
+  });
+
+  it("B changed it, then X deleted it: a conflict a person decides", async () => {
+    const p = await through(via);
+    await p.send(p.b.at, rename("101", "Lab"));
+    await p.send(p.x.at, remove("101"));
+    const seen = await preview(p, p.x, p.b);
+    expect(seen).toMatchObject({ status: "conflict", deletes: [], conflicts: [{ elementId: "101", kind: "deleted_on_branch" }] });
+  });
+
+  it("X changed it and B didn't: a plain change, no conflict", async () => {
+    const p = await through(via);
+    await p.send(p.x.at, rename("102", "Lab"));
+    expect(await preview(p, p.x, p.b)).toMatchObject({ status: "preview", creates: [], edits: ["102"], conflicts: [] });
+  });
+
+  it("B deleted it and X didn't touch it since: it stays deleted", async () => {
+    const p = await through(via);
+    await p.send(p.b.at, remove("103"));
+    expect(await preview(p, p.x, p.b)).toMatchObject({ status: "up_to_date", creates: [], message: '"B" already has everything from "X". Nothing to merge.' });
+  });
+
+  it("X deleted it and made it again with the same id: a change, not a second record", async () => {
+    const p = await through(via);
+    await p.send(p.x.at, remove("101"), room("101"), rename("101", "Lab"));
+    expect(await preview(p, p.x, p.b)).toMatchObject({ status: "preview", creates: [], edits: ["101"], deletes: [], conflicts: [] });
+  });
+});
+
+it("follows work through two branches in a row", async () => {
+  const p = await project();
+  const [x, a, c, b] = [await p.fork("X"), await p.fork("A"), await p.fork("C"), await p.fork("B")];
+  await p.send(x.at, room("101"), room("102"));
+  await p.merge(x, a);
+  await p.merge(a, c);
+  await p.merge(c, b);
+  await p.send(x.at, remove("101"));
+  expect(await preview(p, x, b)).toMatchObject({ status: "preview", deletes: ["101"], conflicts: [] });
+});
+
+it("carries X going back to an earlier version of a record B got changed", async () => {
+  const p = await project();
+  await p.send(p.main, room("101"));
+  const [x, a, b] = [await p.fork("X"), await p.fork("A"), await p.fork("B")];
+  await p.send(x.at, rename("101", "Lab"));
+  await p.merge(x, a);
+  await p.merge(a, b);
+  await p.send(x.at, rename("101", "Office"));
+  expect(await preview(p, x, b)).toMatchObject({ status: "preview", edits: ["101"], conflicts: [] });
+});
+
+it("leaves a record A chose to keep after X deleted it, and doesn't ask again", async () => {
+  const p = await project();
+  const [x, a, b] = [await p.fork("X"), await p.fork("A"), await p.fork("B")];
+  await p.send(x.at, room("101"), room("102"));
+  await p.merge(x, a);
+  await p.send(x.at, remove("101"), rename("102", "Lab"));
+  const keep = { resolutions: [{ elementId: "101", choose: "ours" }] };
+  const seen = await p.ask(x, a, { preview: true, ...keep });
+  await p.ask(x, a, { ...keep, expect: { sourceHead: seen.sourceHead, targetHead: seen.targetHead } });
+  expect(await a.record("101")).toBeDefined();
+  await p.merge(a, b);
+  const answer = await preview(p, x, b);
+  expect(answer).toMatchObject({ status: "up_to_date", deletes: [], conflicts: [] });
+  expect(answer.notDeleted).toBeUndefined();
+});
+
+describe("when the history can't prove it, the merge deletes nothing and says what is left", () => {
+  const left = { status: "up_to_date", deletes: [], conflicts: [], notDeleted: [{ elementId: "101", name: "Office" }] };
+
+  it("A carried picked records only", async () => {
+    const p = await project();
+    const [x, a, b] = [await p.fork("X"), await p.fork("A"), await p.fork("B")];
+    await p.send(x.at, room("101"), room("102"));
+    await p.ask(x, a, { includeIds: ["101"] });
+    await p.merge(a, b);
+    await p.send(x.at, remove("101", "102"));
+    const answer = await preview(p, x, b);
+    expect(answer).toMatchObject(left);
+    expect(answer.message).not.toContain("already has everything");
+    expect(answer.message).toContain('"X" deleted 1 record that "B" still has: Office (101).');
+    expect(answer.message).toContain('Delete it on "B" if it should go.');
+  });
+
+  it("picked records came straight from X", async () => {
+    const p = await project();
+    const [x, b] = [await p.fork("X"), await p.fork("B")];
+    await p.send(x.at, room("101"), room("102"));
+    await p.ask(x, b, { includeIds: ["101"] });
+    await p.send(x.at, remove("101", "102"));
+    expect(await preview(p, x, b)).toMatchObject(left);
+  });
+
+  it("A moved to a new start after it was merged", async () => {
+    const p = await project();
+    const [x, a, b] = [await p.fork("X"), await p.fork("A"), await p.fork("B")];
+    await p.send(x.at, room("101"), room("102"));
+    await p.merge(x, a);
+    await p.merge(a, b);
+    await p.send(p.main, room("201"));
+    expect(expectAnswer(await a.at.client.request({ type: "branch_rebase" }), "branch_rebase_result").status).toBe("rebased");
+    await p.send(x.at, remove("101"));
+    expect(await preview(p, x, b)).toMatchObject(left);
+  });
+
+  it("the list comes with what the merge does change", async () => {
+    const p = await project();
+    const [x, b] = [await p.fork("X"), await p.fork("B")];
+    await p.send(x.at, room("101"));
+    await p.ask(x, b, { includeIds: ["101"] });
+    await p.send(x.at, remove("101"), room("301"));
+    expect(await preview(p, x, b)).toMatchObject({ ...left, status: "preview", creates: ["301"] });
+    expect(await p.merge(x, b)).toMatchObject({ ...left, status: "merged" });
+    expect(await b.record("101")).toBeDefined();
+  });
+
+  it("follows eight branches, then says the check was cut short", async () => {
+    const p = await project();
+    const x = await p.fork("X");
+    const b = await p.fork("B");
+    const ids = Array.from({ length: MAX_CARRYING_BRANCHES + 1 }, (_, i) => `${501 + i}`);
+    for (const id of ids) {
+      await p.send(x.at, room(id));
+      const a = await p.fork(`A${id}`);
+      // Each brings one new room: the rooms before it are on B already.
+      await p.merge(x, a);
+      await p.merge(a, b);
+    }
+    await p.send(x.at, remove(...ids));
+    const answer = await preview(p, x, b);
+    expect(answer.checkCutShort).toBe(true);
+    expect(answer.message).toContain("stopped early");
+    expect(answer.deletes).toEqual(ids.slice(0, MAX_CARRYING_BRANCHES));
+    expect(answer.notDeleted).toEqual([{ elementId: ids.at(-1), name: "Office" }]);
+  }, 60_000);
+});
+
+it("a merge into Main lists what the branch deleted and Main still has", async () => {
+  const p = await through("Main");
+  await p.send(p.x.at, remove("101"));
+  const shown = await p.x.at.client.mergeRequest({ type: "merge_preview" });
+  if (shown.type !== "merge_preview_result") throw new Error(JSON.stringify(shown));
+  expect(shown.preview).toMatchObject({ parts: [], conflicts: [], notDeleted: [{ elementId: "101", name: "Office" }] });
+});
+
+it("reads no other branch when nothing X changed came through one", async () => {
+  const p = await project();
+  const [x, a, b] = [await p.fork("X"), await p.fork("A"), await p.fork("B")];
+  await p.send(a.at, room("201"));
+  await p.merge(a, b);
+  await p.send(x.at, room("101"));
+  const line = jest.spyOn(p.host, "line");
+  expect(await preview(p, x, b)).toMatchObject({ status: "preview", creates: ["101"] });
+  expect(line.mock.calls.map(([id]) => id).sort()).toEqual([x.id, b.id].sort());
+});
