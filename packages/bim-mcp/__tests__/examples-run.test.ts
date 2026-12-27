@@ -3550,11 +3550,12 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(r.report?.find((x) => x.label === "Asks first")?.value).toEqual(["Changes 2 of 3 items on this row. 1 is locked and stays as it is."]);
   }, 120_000);
 
-  it("drawing-index: a live list of the sheets, its numbers and titles on the left", async () => {
+  it("drawing-index: a live list of the sheets in set order, under discipline headings, its numbers and titles on the left", async () => {
     const r = await run("drawing-index");
-    expect(r.report?.find((x) => x.label === "Drawing index")?.value).toEqual([["A-901", "First floor plan"], ["A-902", "North and south exterior elevations"], ["G-001", "Cover and drawing index"]]);
+    expect(r.report?.find((x) => x.label === "Drawing index")?.value).toEqual([["G-001", "Cover and drawing index"], ["S-901", "Foundation plan"], ["A-901", "First floor plan"], ["A-902", "North and south exterior elevations"]]);
     const saved = r.model.elements["sched-drawing-index"];
     expect(saved?.kind === "view" ? saved.props?.scheduleV2?.columns.map((c) => c.align) : null).toEqual(["left", "left", undefined]);
+    expect(saved?.kind === "view" ? saved.props?.scheduleV2?.groups.map((g) => [g.path, g.header]) : null).toEqual([["discipline", true]]);
   }, 120_000);
 
   it("schedule-pick-values on Showcase: in keeps the picked stacks, not_in the others (#1296)", async () => {

@@ -1,6 +1,5 @@
-import { PARAM_UNIT_BINDINGS } from "@permitzip/bim-units";
 import { disciplineOnDrawings } from "../../disciplines/registry";
-import { compareSheetReportOrder, suggestSheetDiscipline } from "../../drawing/set-order";
+import { setOrder, suggestSheetDiscipline } from "../../drawing/set-order";
 import { activePackSet } from "../../packs/scope";
 import type { PackSet } from "../../packs/set";
 import type { FieldProvider, FieldReadContext } from "../../registry/types";
@@ -33,24 +32,23 @@ interface SetPlaces {
 
 const placesByModel = new WeakMap<FieldReadContext["elements"], SetPlaces>();
 
-/** Every sheet's place, sorted once per model state and add-on set. */
+/** Every sheet's place in the printed set (`setOrder`, as the PDF's pages), sorted once per model state and add-on set. */
 function setPlaces(elements: FieldReadContext["elements"]): SetPlaces {
   const set = activePackSet();
   const known = placesByModel.get(elements);
   if (known?.set === set) return known;
-  const sheets = elementsOfKind(elements, "sheet")
-    .filter((s) => !s.deleted)
-    .map((s) => ({ id: s.id, number: s.number, sortOrder: s.props?.sortOrder ?? null, discipline: disciplineOf(s) }))
-    .sort(compareSheetReportOrder);
+  const sheets = setOrder(elementsOfKind(elements, "sheet").filter((s) => !s.deleted));
   const byDiscipline = new Map<string | null, number>();
   sheets.forEach((s, i) => {
-    if (!byDiscipline.has(s.discipline)) byDiscipline.set(s.discipline, i + 1);
+    const discipline = disciplineOf(s);
+    if (!byDiscipline.has(discipline)) byDiscipline.set(discipline, i + 1);
   });
   const places: SetPlaces = { set, bySheet: new Map(sheets.map((s, i) => [s.id, i + 1])), byDiscipline };
   placesByModel.set(elements, places);
   return places;
 }
 
+const placeOf = (el: BimElement, ctx: FieldReadContext): number | null => setPlaces(ctx.elements).bySheet.get(el.id) ?? null;
 const asSheet = (el: BimElement): Sheet | null => (el.kind === "sheet" ? el : null);
 const onSheets = { classes: ["doc.sheet"], group: "Identity", deps: { elementKinds: ["sheet"] } } as const;
 
@@ -78,12 +76,12 @@ export const SHEET_FIELD_PROVIDER: FieldProvider = {
       ...onSheets,
       path: "set_order",
       label: "SET ORDER",
-      valueType: "quantity",
-      ...PARAM_UNIT_BINDINGS.none,
-      aggregation: "none",
-      writer: locked("It follows the sheets' numbers and sort order."),
-      description: "The sheet's place in the set, from 1: a sort order given to a sheet first, then discipline and number as the set prints.",
-      read: (el, ctx) => setPlaces(ctx.elements).bySheet.get(el.id) ?? null,
+      // A page number, not an amount: it prints "4", carries no unit and has no total.
+      valueType: "text",
+      writer: locked("It follows the order the set prints in."),
+      description: "The sheet's page when the whole set prints, from 1.",
+      sortBy: placeOf,
+      read: (el, ctx) => placeOf(el, ctx)?.toString() ?? null,
     },
   ],
 };

@@ -5,12 +5,13 @@
  * heading for each discipline. It could only sort by number (A before C before
  * G) and refused both fields.
  */
-import { buildSheetSceneFor, commandSchema, DEFAULT_SETTINGS, executeCommand, fieldProviderRegistry, type ModelState, type Primitive, type ScheduleDefinitionV2 } from "../src";
+import { buildSheetSceneFor, commandSchema, DEFAULT_SETTINGS, documentIndex, executeCommand, fieldProviderRegistry, setOrder, type ModelState, type Primitive, type ScheduleDefinitionV2 } from "../src";
+import { buildRowSet, openSchedule } from "../src/schedules/engine";
 import { evaluateScheduleV2 } from "../src/schedules/paper";
 import { scheduleRowsOf } from "../src/schedules/rows";
 
 function run(model: ModelState, command: unknown): ModelState {
-  const r = executeCommand(model, commandSchema.parse(command), { id: "a", kind: "human", name: "A" });
+  const r = executeCommand(model, commandSchema.parse(command));
   if (!r.ok) throw new Error(r.error.message);
   return { ...r.model, revision: (model.revision + 1) as ModelState["revision"] };
 }
@@ -54,11 +55,13 @@ function read(m: ModelState, def: ScheduleDefinitionV2): string[] {
 }
 
 describe("a live sheet list by discipline and set order", () => {
-  it("sorts by the set, not by letter, and puts a sheet given its own order first", () => {
+  it("sorts as the set's pages do, not by letter, whatever order the sheets were made or ranked in", () => {
     expect(read(set(), list({ sort: [{ path: "number", direction: "asc" }] }))[0]).toBe("A-10");
     expect(read(set(), list())).toEqual(["G-001", "C-101", "S-101", "A-10", "A-101", "A-201", "Z-9"]);
-    const own = set([...SET, ["A-001", "Read me first", { sortOrder: 1 }]]);
-    expect(read(own, list())[0]).toBe("A-001");
+    // A report ranks sheets by `sortOrder`; the printed set doesn't, so neither does its index.
+    const ranked = set([...SET, ["A-001", "Notes", { sortOrder: 1 }]]);
+    expect(read(ranked, list())).toEqual(setOrder(documentIndex(ranked).sheets).map((s) => s.number));
+    expect(read(run(ranked, { type: "delete_sheet", sheetId: "C-101" }), list())).toEqual(["G-001", "S-101", "A-001", "A-10", "A-101", "A-201", "Z-9"]);
   });
 
   it("heads each discipline by the name people read, in set order, and keeps a sheet that has none", () => {
@@ -72,8 +75,6 @@ describe("a live sheet list by discipline and set order", () => {
     const headings = (model: ModelState) => words(model).filter((t) => ["GENERAL", "CIVIL", "STRUCTURAL", "ARCHITECTURAL", "OTHER"].includes(t));
     expect(headings(m)).toEqual(["GENERAL", "CIVIL", "STRUCTURAL", "ARCHITECTURAL", "OTHER"]);
     expect(words(m).join(" ")).not.toMatch(/DISCIPLINE:|\(NONE\)/);
-    // A new sheet takes its place in the printed list.
-    expect(words(run(m, { type: "create_sheet", sheetId: "S-001", number: "S-001", name: "Structural notes" }))).toContain("S-001");
   });
 
   it("keeps the headings in set order when the sheets inside go by title", () => {
@@ -90,6 +91,31 @@ describe("a live sheet list by discipline and set order", () => {
     const def = list({ columns, filters: [{ path: "discipline", op: "equals", value: "architectural" }] });
     expect(evaluateScheduleV2(rowsOf(set(), def), def).rows).toEqual([["4", "Architectural", "A-10"], ["5", "Architectural", "A-101"], ["6", "Architectural", "A-201"]]);
     expect(() => rowsOf(set(), list({ columns: [{ id: "at", kind: "field", path: "set_order", total: true }] }))).toThrow(/total/i);
+    // Places compare as numbers: 9 before 10, and "less than 10" keeps 9.
+    const many = set(Array.from({ length: 12 }, (_, i) => [`A-${101 + i}`, "Plan"] as const));
+    expect(read(many, list()).slice(8, 11)).toEqual(["A-109", "A-110", "A-111"]);
+    expect(read(many, list({ filters: [{ path: "set_order", op: "less_than", value: "10" }] }))).toHaveLength(9);
+  });
+
+  it("follows each change to a sheet as a list built from scratch would", () => {
+    let m = set();
+    const def = list({ groups: HEADINGS });
+    const ctx = { viewId: "v", registry: fieldProviderRegistry() };
+    const session = openSchedule(m, def, { ...ctx, revision: m.revision });
+    const edits = [
+      { type: "create_sheet", sheetId: "G-000", number: "G-000", name: "Title sheet" },
+      { type: "set_sheet_properties", sheetId: "A-101", number: "C-001" },
+      { type: "set_sheet_properties", sheetId: "Z-9", discipline: "mechanical" },
+      { type: "delete_sheet", sheetId: "C-101" },
+    ];
+    for (const edit of edits) {
+      const next = run(m, edit);
+      session.apply({ model: next, changedIds: [edit.sheetId], revision: next.revision });
+      const fresh = buildRowSet(next, def, { ...ctx, revision: next.revision });
+      expect([session.rows().rowKeys, session.rows().groups]).toEqual([fresh.rowKeys, fresh.groups]);
+      m = next;
+    }
+    expect(read(m, def)).toEqual(["# General", "G-000", "G-001", "# Civil", "A-101", "# Structural", "S-101", "# Architectural", "A-10", "A-201", "# Mechanical", "Z-9"]);
   });
 
   it("offers both fields for sheets, and only for sheets", () => {

@@ -2451,7 +2451,7 @@ describe("createShowcaseDemoModel", () => {
         expect(scene.textBlocks?.some((block) => block.itemId === "note-c120-site-safety-zones")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-063") {
-        // One live table: the G-0 sheets, its own row among them (showcase-drawing-index-g063.test.ts).
+        // Two live tables: the G-0 sheets, its own row among them, and the plans by discipline (showcase-drawing-index-g063.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
         expect(scene.primitives.some((p) => p.kind === "text" && p.text === "LIVE DRAWING INDEX" && p.anchor === "start")).toBe(true);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-g063-drawing-index")).toBe(true);
