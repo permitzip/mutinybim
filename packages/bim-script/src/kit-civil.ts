@@ -115,6 +115,7 @@ export interface CivilSiteZoneSpec {
 }
 
 export interface CivilSiteStatisticsSpec {
+  readonly parcelId?: string;
   readonly maxFar?: number;
   readonly maxImperviousPct?: number;
   readonly minOpenSpacePct?: number;
@@ -476,6 +477,16 @@ export interface CivilInletCapacitySpec {
   readonly head?: Measure | number;
 }
 
+export interface CivilDesignStormSpec {
+  readonly durationMin: number;
+  /** Block length in whole minutes. Default 5. */
+  readonly stepMin?: number;
+  /** Reads the pack's synthetic rainfall table. Give this or `depths`. */
+  readonly returnPeriodYr?: number;
+  /** Published depths for one return period, such as NOAA Atlas 14 at the site. A plain number is inches. */
+  readonly depths?: readonly { readonly durationMin: number; readonly depth: Measure | number }[];
+}
+
 export interface CivilDetentionRoutingSpec {
   readonly area: Measure | number;
   readonly rainfallIn: number;
@@ -602,7 +613,11 @@ export interface CivilSitePlanGraphicsSpec {
    * `"photometrics"` (halftoned civil context), or `"off"`. Absent: keeps the view's current mode.
    */
   readonly mode?: CivilSitePlanMode;
-  /** Mask the building interior with a white fill and bold footprint, titled with the selected finished floor when given. Default true. */
+  /**
+   * Mask the building interior with a white fill and bold footprint, titled with the selected finished floor when given. Default true.
+   * On a site plan the title prints the gross floor area, as `civil.site_statistics` counts it: the floors in use, not a roof
+   * deck over them or a pad at a door. A slab with a room, a space or a storey of wall on it is always a floor.
+   */
   readonly maskBuildingInterior?: boolean;
   /** Draw parcel boundary bearing/distance labels (`L1..Ln`) on the plan (site_plan). Default true. */
   readonly showMetesAndBounds?: boolean;
@@ -621,9 +636,22 @@ export interface CivilSitePlanGraphicsSpec {
   readonly elevations?: "datum" | "project";
   /** Flat slab whose top is the finished floor. Omit to keep the current selection or pass null to clear it. */
   readonly finishedFloorSlabId?: string | null;
+  /** Draw zone fills and shading. Default true. */
+  readonly showFills?: boolean;
+  /** Draw zone outlines, the parcel boundary included. Default true. */
+  readonly showOutlines?: boolean;
+  /** Draw zone hatching (easements, planting beds, stockpiles). Default true. */
+  readonly showHatching?: boolean;
+  /** Draw the overlay's zone labels and bearings. Default true. */
+  readonly showZoneLabels?: boolean;
+  /**
+   * One zone's own colour (`#rrggbb`) and outline pen, by zone id. Beats the view's category colour and pen for
+   * its class. Replaces the view's whole map; `{}` clears it.
+   */
+  readonly zoneStyles?: Readonly<Record<string, { readonly colour?: string; readonly weight?: "thin" | "medium" | "wide" | "heavy" }>>;
 }
 
-const CIVIL_SITE_PLAN_KEYS = ["mode", "maskBuildingInterior", "showMetesAndBounds", "showParkingStriping", "showSweptPath", "escStageId", "showLegend", "elevations", "finishedFloorSlabId"] as const;
+const CIVIL_SITE_PLAN_KEYS = ["mode", "maskBuildingInterior", "showMetesAndBounds", "showParkingStriping", "showSweptPath", "escStageId", "showLegend", "elevations", "finishedFloorSlabId", "showFills", "showOutlines", "showHatching", "showZoneLabels", "zoneStyles"] as const;
 
 /** A hash of the exact native record visible to this script. It does not sign it or assert authorship. */
 export interface CivilSiteEvidencePin { readonly id: string; readonly sha256: string }
@@ -911,6 +939,24 @@ export const civil = {
     });
   },
 
+  /**
+   * Builds an alternating-block design storm from rainfall depths by duration (`civil.design_storm`), so every
+   * shorter duration inside it holds its published depth. `total_depth_in` is the rainfall for `civil.detentionRouting`.
+   */
+  designStorm(ctx: ScriptContext, spec: CivilDesignStormSpec): RunResult {
+    return ctx.calc({
+      calc: "civil.design_storm",
+      inputs: {
+        duration_min: spec.durationMin,
+        ...(spec.stepMin !== undefined ? { step_min: spec.stepMin } : {}),
+        ...(spec.returnPeriodYr !== undefined ? { return_period_yr: spec.returnPeriodYr } : {}),
+        ...(spec.depths !== undefined
+          ? { depths: spec.depths.map((d) => ({ duration_min: d.durationMin, depth_in: lengthIn(d.depth, `${d.durationMin}-minute rainfall depth`) })) }
+          : {}),
+      },
+    });
+  },
+
   /** Runs TR-55 CN runoff and Modified Puls detention pond or underground chamber routing (`civil.detention_routing`). */
   detentionRouting(ctx: ScriptContext, spec: CivilDetentionRoutingSpec): RunResult {
     return ctx.calc({
@@ -1109,11 +1155,12 @@ export const civil = {
     return zoneId;
   },
 
-  /** Computes live Site Statistics, Zoning Compliance (FAR/impervious/open-space), Metes-and-Bounds, Parking/2010 ADA §208.2, and ITE Trip Generation (`civil.site_statistics`). */
+  /** Computes live Site Statistics, Zoning Compliance (FAR/impervious/open-space), Metes-and-Bounds, Parking/2010 ADA §208.2, and ITE Trip Generation (`civil.site_statistics`). A warning names each zoning limit nobody set, where a built-in value stands in. */
   siteStatistics(ctx: ScriptContext, options: CivilSiteStatisticsSpec = {}): RunResult {
     return ctx.calc({
       calc: "civil.site_statistics",
       inputs: {
+        ...(options.parcelId !== undefined ? { parcelId: options.parcelId } : {}),
         ...(options.maxFar !== undefined ? { maxFar: options.maxFar } : {}),
         ...(options.maxImperviousPct !== undefined ? { maxImperviousPct: options.maxImperviousPct } : {}),
         ...(options.minOpenSpacePct !== undefined ? { minOpenSpacePct: options.minOpenSpacePct } : {}),

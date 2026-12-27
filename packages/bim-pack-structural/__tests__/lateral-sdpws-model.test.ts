@@ -137,6 +137,14 @@ describe("SDPWS design of a modeled house", () => {
     expect(wide.capacity.filter((c) => c.what === "unit_shear" || c.what === "drift").every((c) => c.status === "refused")).toBe(true);
     expect(wide.deflections).toEqual([]);
   });
+  it("does not pass drift when the missing hold-down location prevents sharing line forces", async () => {
+    const model = await rewrite(stated, () => ({ wall: { nail: { size: "10d common", edgeIn: 4, fieldIn: 12 } } }));
+    const r = read(apply(model, [record("2021")]));
+    const checks = r.capacity.filter(c => c.what === "drift");
+    expect(checks.length).toBeGreaterThan(0);
+    expect(checks.every(c => c.status === "refused" && c.how?.includes("holdDownFace"))).toBe(true);
+    expect(r.deflections).toEqual([]);
+  });
   it("seismic drift from ASD forces is refused, never quietly compared", async () => {
     const r = read(apply(await rewrite(stated, () => ({ options: { drift: { seismic: { maxRatio: 0.02, cd: 4, ie: 1, source: "test: ASCE 7 Table 12.12-1" } } } })), [record("2021")]));
     expect(r.capacity.filter((c) => c.what === "drift").map((c) => c.status)).toEqual(expect.arrayContaining(["refused"]));
