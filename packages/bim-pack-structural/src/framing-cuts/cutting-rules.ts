@@ -10,7 +10,7 @@
  * on notches and holes are prescriptive: passing them says nothing about the
  * member's strength, and a designed member can need more.
  */
-export type CutMemberKind = "stud" | "top_plate" | "bottom_plate" | "joist" | "engineered" | "other";
+export type CutMemberKind = "stud" | "top_plate" | "bottom_plate" | "joist" | "engineered" | "steel" | "other";
 /** `bore`: wood left on both sides. `notch`: open at one edge. `severed`: nothing left. */
 export interface MemberCut {
   readonly shape: "bore" | "notch" | "severed";
@@ -107,13 +107,17 @@ function joist(m: CutMember, c: MemberCut, say: SayLength): CutVerdict {
   return { status: "ok", clause, why: `hole ${say(size)} (${say(m.depthIn / 3)} allowed), ${say(edge)} from the edge`, ...fits };
 }
 
+/** The clause a cut right through or along a member breaks. Cold-formed steel isn't under the wood framing clauses. */
+export const cutClause = (kind: CutMemberKind): string => kind === "stud" ? "R602.6" : kind === "engineered" ? "R502.8.2" : kind === "steel" ? "" : "R502.8.1";
+
 export function judgeCut(m: CutMember, c: MemberCut, say: SayLength = SAY_INCHES): CutVerdict {
-  if (c.shape === "severed" && m.kind !== "top_plate" && m.kind !== "bottom_plate") return { status: "over", clause: m.kind === "stud" ? "R602.6" : m.kind === "engineered" ? "R502.8.2" : "R502.8.1", why: "it cuts the member right through" };
+  if (c.shape === "severed" && m.kind !== "top_plate" && m.kind !== "bottom_plate") return { status: "over", clause: cutClause(m.kind), why: "it cuts the member right through" };
   switch (m.kind) {
     case "stud": return stud(m, c, say);
     case "top_plate": case "bottom_plate": return plate(m, c);
     case "joist": return joist(m, c, say);
     case "engineered": return { status: "review", clause: "R502.8.2", why: "engineered wood isn't cut, notched or bored except as its manufacturer allows, or as its design considers" };
+    case "steel": return { status: "review", clause: "", why: "it is cold-formed steel: the limits for wood don't apply, so the hole is checked with the steel design" };
     default: return { status: "not_covered", clause: "", why: "the code gives this member no limit" };
   }
 }
