@@ -539,6 +539,21 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   }, 120_000);
 
+  it("equipment-interface-registration finds the turned board on G-457, and asks for the Showcase on a new model", async () => {
+    const blank = await run("equipment-interface-registration");
+    expect(blank.steps).toBe(0);
+    expect(blank.report).toMatchObject([{ label: "Open Showcase", value: expect.stringContaining("G-457") }]);
+
+    const result = await runExample(KIT_EXAMPLE_SOURCES["equipment-interface-registration"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(result.steps).toBe(0);
+    expect(result.report).toMatchObject([
+      { label: "Checked", value: { fail: 3, unknown: 0, pass: 3, allowed: { mm: 0.1, degrees: 1 } } },
+      { label: "BOARD-B power", value: { result: "fail", offByMm: 72.111, turnedDeg: 180 } },
+      ...["network", "sensors"].map((plug) => ({ label: `BOARD-B ${plug}`, value: { result: "fail" } })),
+      ...["power", "network", "sensors"].map((plug) => ({ label: `BOARD-A ${plug}`, value: { result: "pass", offByMm: 0, turnedDeg: 0 } })),
+    ]);
+  }, 120_000);
+
   it("hollow-part-clash finds HB-1's opening clear and a pipe through its side, as the clashes option does", async () => {
     const { preview } = await runScriptThroughCoreTools(freshShowcase(), KIT_EXAMPLE_SOURCES["hollow-part-clash"] ?? "", {
       repoRoot: REPO_ROOT, apply: false, clashes: { scope: "touched", only_rules: ["clash-hard"], detail: "compact" },
@@ -2106,6 +2121,15 @@ describe("examples: every showcase script runs through the core tools", () => {
   it.each(["pipe clearance", "nominal pipe diameter"])("%s finds the coordination check", (query) => {
     expect(searchReference(query, 5).map(hit => hit.name)).toContain("checks.clashes");
   });
+
+  it("ceiling-crossings reports the ladder through the ceiling with the opening it needs, and nothing once that is cut", async () => {
+    const { report } = await run("ceiling-crossings");
+    expect(report).toEqual([
+      { label: "As drawn", value: expect.objectContaining({ total: 1, by_rule: { "ceiling-no-opening": 1 }, by_severity: { error: 0, warning: 1, info: 0 } }) },
+      { label: "With the opening cut", value: expect.objectContaining({ total: 0 }) },
+    ]);
+    expect(((report?.[0]?.value as ClashReport).findings ?? []).map((f) => f.message)).toEqual(["L-1 passes through ceiling crossing-ceiling at 9'-0\" with no opening: it needs one at least 1'-8\" x 0'-2 1/2\""]);
+  }, 120_000);
 
   it("shell-crossings reports the ceiling through the roof, the truss through the brick and the tray through the sloped wall, and nothing once all three are fixed", async () => {
     const { report } = await run("shell-crossings");

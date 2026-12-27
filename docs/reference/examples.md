@@ -1459,6 +1459,92 @@ export default defineScript({
 });
 ```
 
+## Does the plug line up? Equipment fit by connector position and direction
+
+Checks named connectors on a placed part against their places in its enclosure: how far off each one lands, and how far it is turned from the way it should face. By default it checks the two circuit boards on Showcase sheet G-457, where one went in turned around and its power plug lands 72 mm from its opening. What fails comes first. Changes nothing. It doesn't check the wiring, how deep a plug goes in, tolerances or room under the lid.
+
+Run it: `npm run example -- equipment-interface-registration --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/equipment-interface-registration.ts`](../../packages/bim-script/examples/equipment-interface-registration.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Does each plug on a piece of equipment line up with its place in the
+ * enclosure? You name the pairs; a name alone never makes one. On the
+ * equipment, the connector is the mouth of the plug, looking out. On the
+ * enclosure, it is where that mouth belongs: an opening's looks out the same
+ * way, and a socket's looks back at the plug.
+ *
+ * It checks where a plug lands and which way it faces, and nothing else.
+ */
+import { defineScript, parts, units, type ConnectorPoseRead, type ScriptContext } from "@permitzip/bim-script";
+
+/** The two boards in their boxes on Showcase sheet G-457. */
+const SHOWCASE = [["showcase-plug-board-a", "showcase-plug-box-a"], ["showcase-plug-board-b", "showcase-plug-box-b"]] as const;
+const ALLOWED = { mm: 0.1, degrees: 1 };
+const NOT_CHECKED = "Size and roll of the plug, the opening itself, wiring, how deep it goes in, tolerances, room under a lid, and the way in.";
+/** What needs a look comes first. */
+const ORDER = ["fail", "unknown", "pass"] as const;
+
+/** To 0.001 mm, as the kit reads it: converting back to millimeters leaves noise far below that. */
+const mm = (m: ConnectorPoseRead["x"]) => Math.round(units.in_(m, "mm") * 1000) / 1000;
+/** A blank keeps its place, so what comes after it still pairs with what you put across from it. */
+const names = (text: string) => text.split(",").map((name) => name.trim());
+const place = ({ x, y, elevation }: ConnectorPoseRead) => [mm(x), mm(y), mm(elevation)];
+
+function check(ctx: ScriptContext, partId: string, plug: string, hostId: string, home: string, facing: "same" | "opposed") {
+  if (!plug || !home) return { result: "unknown" as const, reason: `The ${plug ? "enclosure" : "equipment"}'s list is blank here.` };
+  const { result, reason, offBy, turnedDeg, from, to } = parts.connectorFit(ctx, {
+    from: { partId, connectorId: plug }, to: { partId: hostId, connectorId: home }, facing, within: units.mm(ALLOWED.mm), withinDeg: ALLOWED.degrees,
+  });
+  return {
+    result, ...(reason ? { reason } : {}),
+    ...(offBy && from && to ? { offByMm: mm(offBy), turnedDeg, landsAtMm: place(from), belongsAtMm: place(to) } : {}),
+  };
+}
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["part", "part_type", "level"] },
+  parameters: {
+    equipment_id: { type: "text", label: "Equipment part ID (empty: the boards on Showcase G-457)", default: "", maxLength: 160 },
+    equipment_connectors: { type: "text", label: "Its connector IDs, with commas between", default: "power, network, sensors", maxLength: 400 },
+    host_id: { type: "text", label: "Enclosure part ID", default: "", maxLength: 160 },
+    host_connectors: { type: "text", label: "The enclosure's connector IDs, in the same order", default: "power, network, sensors", maxLength: 400 },
+    facing: {
+      type: "choice", label: "The enclosure's connectors look", default: "same",
+      choices: [{ value: "same", label: "Out, the same way as the plug (an opening)" }, { value: "opposed", label: "Back at the plug (a socket)" }],
+    },
+  },
+  run(ctx, values) {
+    const own = values.equipment_id !== "" || values.host_id !== "";
+    const pairs = own ? [[values.equipment_id, values.host_id] as const] : SHOWCASE;
+    if (!own && !pairs.flat().some((id) => ctx.model.find(id))) {
+      ctx.report("Open Showcase", "Use the two boards on G-457, or give the IDs of your own equipment and its enclosure.");
+      return;
+    }
+    const plugs = names(values.equipment_connectors), homes = names(values.host_connectors);
+    if (plugs.length !== homes.length || ![...plugs, ...homes].some(Boolean)) {
+      ctx.report("Nothing checked", "Give one enclosure connector for each equipment connector, in the same order.");
+      return;
+    }
+    const facing = values.facing === "opposed" ? "opposed" : "same";
+    const rows = pairs.flatMap(([partId, hostId]) => {
+      const part = ctx.model.find(partId);
+      const name = (part?.kind === "part" && part.mark) || partId;
+      return plugs.map((id, i) => {
+        const plug = id || `(blank, number ${i + 1})`;
+        // The plug again beside the label, which is cut at 120 characters and can lose it after a long mark.
+        return { label: `${name} ${plug}`, answer: { plug, ...check(ctx, partId, id, hostId, homes[i] ?? "", facing) } };
+      });
+    });
+    const sorted = ORDER.map((result) => rows.filter(({ answer }) => answer.result === result));
+    // First, because a run keeps 50 reports: the count is whole even when the list is cut.
+    ctx.report("Checked", { ...Object.fromEntries(ORDER.map((result, i) => [result, sorted[i]?.length ?? 0])), allowed: ALLOWED, notChecked: NOT_CHECKED });
+    for (const { label, answer } of sorted.flat()) ctx.report(label, answer);
+  },
+});
+```
+
 ## Check a pipe through a part's opening
 
 On G-909 a pipe runs through the opening cut in block HB-1 and is clear of it. A trial pipe through the block's side is a hard clash. Preview it and discard the trial pipe.
@@ -31956,6 +32042,83 @@ export default defineScript({
       ctx.note({ publicNote: "Checked the low wall against the lowered slab and restored its designed 20 mm clearance." });
     }
     ctx.label("Check the wall head below its slab");
+  },
+});
+```
+
+## Cut the ceiling opening a roof ladder needs
+
+Draws a 24 x 12 ft room with a 9 ft lay-in ceiling and a 14 ft ladder that goes straight through the tiles. The hard clash check reports it (ceiling-no-opening) with the smallest opening that fits, 1'-8" x 0'-2 1/2", and leaves a 4 in. post alone because a cover plate hides that joint. Cutting the opening with 2 in. to spare all round clears it.
+
+Run it: `npm run example -- ceiling-crossings`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/ceiling-crossings.ts`](../../packages/bim-script/examples/ceiling-crossings.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A roof ladder through a lay-in ceiling, found by the hard clash check and
+ * given the opening it needs.
+ *
+ * One 24 x 12 ft room with a 9 ft lay-in ceiling, and a 14 ft ladder against
+ * its north wall. The ladder goes straight through the tiles, so the check
+ * reports it (rule `ceiling-no-opening`), with the ceiling, the place and the
+ * smallest opening that fits it. A 4 in. post beside it is left alone: a cover
+ * plate hides that joint.
+ *
+ * The fix: cut the opening with 2 in. to spare all round. The same check then
+ * reports nothing.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- ceiling-crossings`.
+ */
+import { building, checks, defineScript, equipment, parts, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+/** Far from anything else in the model, in feet. */
+const X0 = 3000;
+const Y0 = 1500;
+const at = (x: number, y: number) => ({ x: ft(X0 + x), y: ft(Y0 + y) });
+const rect = (x0: number, y0: number, x1: number, y1: number) => [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)];
+const HEIGHT_FT = 14;
+/** The ladder's middle, 9 in. off the north wall, and its size over all at the ceiling. */
+const LADDER = { x: 8, y: 11.25, widthIn: 20, depthIn: 2.5 };
+const ROOM_IN = 2;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "slab", "ceiling", "part", "part_type"] },
+  parameters: {},
+  notes: { publicNote: "Find a roof ladder that goes through a ceiling, then cut the opening it needs." },
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+
+    // 1. The room: a floor, its north wall and a lay-in ceiling at 9 ft.
+    const floor = building.floor(ctx, { level, points: rect(0, 0, 24, 12.5), thickness: inch(6), mark: "S-1" });
+    const wall = building.wall(ctx, { level, from: at(0, 12.25), to: at(24, 12.25), thickness: inch(6), height: ft(HEIGHT_FT), values: { mark: "NORTH" } });
+    const ceiling = building.ceiling(ctx, { id: "crossing-ceiling", level, outline: rect(0, 0, 24, 12), height: ft(9), grid: { preset: "2x4", origin: at(0, 0) } });
+
+    // 2. A ladder of two rails and a rung every foot, and a 4 in. post.
+    const ladder = parts.part("Example roof ladder", { type: "20 in. x 14 ft", category: "generic", hosting: "free" });
+    const railX = LADDER.widthIn / 2 - 0.1875;
+    for (const x of [-railX, railX]) ladder.box({ length: inch(0.375), width: inch(LADDER.depthIn), height: ft(HEIGHT_FT) }, { x: inch(x) });
+    for (let rung = 1; rung < HEIGHT_FT; rung += 1) ladder.box({ length: inch(LADDER.widthIn - 0.75), width: inch(0.75), height: inch(0.75) }, { base: ft(rung) });
+    const post = parts.part("Example post", { type: "4 x 4", category: "generic", hosting: "free" });
+    post.box({ length: inch(4), width: inch(4), height: ft(HEIGHT_FT) });
+    ctx.edit({ type: "save_part_types", label: "Example ladder and post", types: [{ typeId: "example.roof-ladder", definition: ladder.build() }, { typeId: "example.ceiling-post", definition: post.build() }] });
+    const placed = [
+      equipment.place(ctx, { level, type: "example.roof-ladder", at: at(LADDER.x, LADDER.y), height: ft(0), mark: "L-1" }),
+      equipment.place(ctx, { level, type: "example.ceiling-post", at: at(16, LADDER.y), height: ft(0), mark: "P-1" }),
+    ];
+
+    const ids = [floor, wall, ceiling, ...placed.map((p) => p.id)];
+    const check = () => checks.clashReport(ctx, { ids, involving: true, types: ["hard"], detail: "full" });
+    ctx.report("As drawn", check());
+
+    // 3. Cut the opening the finding asks for, with room for the trim.
+    const halfX = (LADDER.widthIn / 2 + ROOM_IN) / 12, halfY = (LADDER.depthIn / 2 + ROOM_IN) / 12;
+    const hole = rect(LADDER.x - halfX, LADDER.y - halfY, LADDER.x + halfX, LADDER.y + halfY);
+    ctx.edit({ type: "edit_ceiling", ceilingId: ceiling, holes: [hole.map((p) => ({ x: units.in_(p.x, "mm"), y: units.in_(p.y, "mm") }))] });
+    ctx.report("With the opening cut", check());
+    ctx.label("Cut the ceiling opening a roof ladder needs");
   },
 });
 ```
