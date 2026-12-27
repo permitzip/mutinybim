@@ -121,6 +121,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["rectangular transition", "duct transition", "reducer", "taper", "offset transition", "flat faces", "flat sides", "creased faces", "twisted faces", "sheet metal", "rectangle to rectangle", "PartBuilder.transition", "PartBuilder.loft", "loft", "G-909"] },
   { name: "check-door-travel", title: "Check the Showcase hinge door", fixture: "showcase",
     builds: "Reports the first contact bracket for HD-1 from its saved angle to the end of its swing.", topics: ["hinge", "travel", "first contact"] },
+  { name: "work-door-hardware", title: "Work the door hardware with the inside lever, outside lever, thumbturn and key", fixture: "showcase",
+    builds: "Works each control on DOOR-1 on G-455, latched and bolted, and reports how far its latch and bolt drew and how far the leaf opened. It uses the door by the walk's own rules, reads the values its formulas give, and changes nothing.",
+    topics: ["door hardware", "door lever", "inside lever", "outside lever", "mortise lock", "deadbolt", "latch", "lever", "thumbturn", "key", "closer", "interaction", "moves", "part formula", "use.play", "G-455"] },
   { name: "rtu-drawings", title: "Generate Building Automation drawings", fixture: "showcase",
     builds: "Create five coordinated RTU-1 sheets with a controls schematic, sequence, alarms, commissioning, BACnet objects, trends and state points.",
     topics: ["automation.drawings", "RTU", "controls flow diagram", "BAS", "Building Automation", "HVAC controls", "BA-101", "sheet generator"] },
@@ -322,6 +325,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "railing-pieces", title: "A railing of many pieces keeps each piece's shape",
     builds: "Saves a stair railing that climbs 30 degrees over 3 m as one part type of six solids built with parts.pieceAlong (two posts, a 50 mm rail on the slope, three balusters), places it, and runs two 2 in. pipes across it: one under the rail between a post and a baluster (inside the railing's box, clear of every piece: no clash) and one through the rail (a hard clash). A solid pushed along its own direction is an oriented_extrusion; 3D, sections, clash, mesh and IFC export read each piece where it is. An IFC railing drawn as separate solids comes in the same way, or stays linked saying which piece isn't exact.",
     topics: ["railing", "stair railing", "handrail", "guardrail", "balustrade", "baluster", "post", "rail", "sloped rail", "raked", "pieces", "several solids", "many solids", "oriented_extrusion", "parts.pieceAlong", "pushed along", "part type", "equipment.place", "clash", "checks.clashes", "bounding box", "IfcRailing", "IFC railing"] },
+  { name: "room-area-totals", title: "Room area totals", builds: "Schedules two 20 square metre rooms and reads their combined area using string columns.",
+    topics: ["schedule", "area", "totals", "room", "quantity"] },
   { name: "effective-device-load", title: "Effective device load", fixture: "showcase",
     builds: "Report R-01 on Showcase E-001 beside the connected load its circuit counts, including any connection type override.",
     topics: ["device load", "circuit load", "connection type", "receptacle"] },
@@ -614,6 +619,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["documents.siteSummarySheet", "site summary", "go no-go", "zoning fit", "site yield", "pro forma", "embodied carbon", "print proof", "G-011"],
   },
   {
+    name: "view-default-crops",
+    title: "A plan and a section framed to what they draw",
+    builds: "A plan of an empty Level 6 fits the grid lines and columns passing through it. The section reaches the roof of the six-storey frame. After adding a penthouse, the script fits the section again with documents.setCrop(ctx, view, { fit: true }).",
+    topics: ["crop", "default crop", "fit crop to content", "blank plan", "grid lines cut off", "tall building section", "section cut off at the top", "building section", "column plan", "setCrop"],
+  },
+  {
     name: "print-proof",
     title: "Proof a printed sheet against the model",
     builds: "Print Proof locates two overlapping room labels and a sheet note printed across the left border (note_overhang).",
@@ -685,6 +696,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Undo a local trial and place a custom wall device",
     builds: "Mount a synthetic pull station with an inline definition on a new wall. Discard a trial placement before preview and put the box back face at the insertion origin.",
     topics: ["local trial", "discard trial", "local history", "wall face", "inline definition", "pull station", "equipment.place"],
+  },
+  {
+    name: "one-short-elbow",
+    title: "Point elbows",
+    builds: "Report both elbows on a 400 mm duct where only the 300 mm drop needs a compact elbow.",
+    topics: ["point fitting", "short elbow", "diffuser drop", "per point elbow"],
   },
   {
     name: "reviewed-title-block",
@@ -1951,6 +1968,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Check for coincident elements and duplicate pipes",
     builds: "Review overlapping slabs, two diffusers and parallel pipes. The clear option separates the placements.",
     topics: ["duplicate footprint", "coincident elements", "slab overlap", "duplicate pipe", "double counting", "nearby family", "duplicate review", "same category"],
+  },
+  {
+    name: "delete-open-ends",
+    title: "Remove a pipe extension and settle the end it opens",
+    builds: "Draws a cold-water main with an extension, removes the extension, and caps, leaves or refuses to open the main's end (routes.deleteRun openEnds). Reports the main's open ends.",
+    topics: ["open end", "delete run", "remove branch", "cap end", "leave open", "refuse delete", "openEnds", "teardown"],
   },
   {
     name: "passage-widths",

@@ -158,6 +158,17 @@ describe("examples: every showcase script runs through the core tools", () => {
     });
   });
 
+  it("delete-open-ends caps, leaves or refuses the end a removed extension opens on the main", async () => {
+    const source = KIT_EXAMPLE_SOURCES["delete-open-ends"] ?? "";
+    const capped = await run("delete-open-ends");
+    expect(capped.report?.[0]?.value).toMatchObject({ total: 1, runEnds: [{ port: "start" }] });
+    expect(ofKind(capped.model, "run_fitting").map((f) => field<string>(f, "fittingType"))).toContain("cap");
+    const left = await runScriptThroughCoreTools(starterModel("open-ends-leave"), source, { repoRoot: REPO_ROOT, apply: false, values: { openEnds: "leave" } });
+    expect((left.preview?.report as { value: unknown }[] | undefined)?.[0]?.value).toMatchObject({ total: 2 });
+    const refused = await runScriptThroughCoreTools(starterModel("open-ends-refuse"), source, { repoRoot: REPO_ROOT, apply: false, values: { openEnds: "refuse" } });
+    expect(refused.preview).toMatchObject({ status: "stopped", nothing_changed: true, message: expect.stringContaining("Nothing deleted: this would leave 1 open end") });
+  });
+
   it("duct-dogleg follows both specified bends to the side of the trunk", async () => {
     const { model } = await run("duct-dogleg");
     const path = Object.values(model.elements).filter((e) => e.kind === "run_segment" && e.id.startsWith("sample-path-"));
@@ -254,6 +265,16 @@ describe("examples: every showcase script runs through the core tools", () => {
   // which the kernel refuses ("There is already a level named Level 1").
   it.each(KIT_EXAMPLES.map((x) => x.name))("%s also runs on a new model, using the Level 1 it starts with", async (name) => {
     const { model: m, savedPartIds } = await runExample(KIT_EXAMPLE_SOURCES[name] ?? "", { repoRoot: REPO_ROOT, modelId: name, start: "starter" });
+    if (name === "view-default-crops") {
+      const views = ofKind(m, "view");
+      const plan = views.find(v => v.kind === "view" && v.viewType === "floor_plan");
+      const section = views.find(v => v.kind === "view" && v.viewType === "section");
+      if (plan?.kind !== "view" || section?.kind !== "view") throw new Error("Expected a plan and section");
+      // Level 6 has no slab. The 100 ft grid plus the margins should fill the plan.
+      expect((plan.cropMax.x - plan.cropMin.x) / 304.8).toBeCloseTo(120, 2);
+      // Six 13 ft storeys, the 12 ft penthouse added after creation and 10 ft of headroom.
+      expect(section.cropMax.y / 304.8).toBeCloseTo(100, 2);
+    }
     if (name === "equipment-assembly") {
       expect(savedPartIds).toEqual(["example.supply-cabinet"]);
       expect(ofKind(m, "part_type")).toHaveLength(0);
@@ -1387,6 +1408,24 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(result.report).toMatchObject([{ label: "HD-1 swing", value: {
       kind: "contact-bracket", obstacleId: "showcase-hinge-stop",
     } }]);
+  }, 120_000);
+
+  it("work-door-hardware opens the door with either lever, and only from inside once it is bolted", async () => {
+    const source = KIT_EXAMPLE_SOURCES["work-door-hardware"] ?? "";
+    const result = await runExample(source, { repoRoot: REPO_ROOT, start: freshShowcase() });
+    const shut = { leafOpenDeg: 0 }, open = { latchDrawnMm: 19, boltDrawnMm: 25, leafOpenDeg: 90 };
+    expect(Object.fromEntries((result.report as readonly { label: string; value: unknown }[]).map(({ label, value }) => [label, value]))).toEqual({
+      "Inside lever, latched": open, "Inside lever, bolted": open,
+      "Outside lever, latched": open, "Outside lever, bolted": { ...shut, latchDrawnMm: 19, boltDrawnMm: 0 },
+      "Thumbturn, latched": { ...shut, latchDrawnMm: 0, boltDrawnMm: 0 }, "Thumbturn, bolted": { ...shut, latchDrawnMm: 0, boltDrawnMm: 25 },
+      "Key, latched": { ...shut, latchDrawnMm: 0, boltDrawnMm: 0 }, "Key, bolted": { ...shut, latchDrawnMm: 0, boltDrawnMm: 25 },
+    });
+    expect(result.steps).toBe(0);
+    const blank = await runExample(source, { repoRoot: REPO_ROOT });
+    expect(blank).toMatchObject({ steps: 0, report: [{ label: "Open Showcase" }] });
+    // Renamed all through the type, so the door still works: the example says what it can't find, and never that an open door is shut.
+    const renamed = Object.fromEntries(Object.entries(result.model.elements).map(([id, el]) => [id, id === "showcase-hardware-door-type" ? JSON.parse(JSON.stringify(el).replaceAll("leaf_turn", "leaf_angle")) as typeof el : el]));
+    await expect(runExample(source, { repoRoot: REPO_ROOT, start: { ...result.model, elements: renamed } })).rejects.toThrow(/no number called leaf_turn/);
   }, 120_000);
 
   it("work-big-machines reads both ends of every control on G-454 and works three machines without saving", async () => {
