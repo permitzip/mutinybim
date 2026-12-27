@@ -248,6 +248,13 @@ describe.each(ENDS)("what carries the plate under a rafter end %s", (_, y, gap, 
     expect(says("RF-1")).toEqual(["warning struct.beam_end_unsupported: RF-1's start rests on PL-0, which only ST-24 carries: nothing is under it on the other side within 4'-0\""]);
   });
 
+  it("keeps the open-side warning when a nearby stud stands past the end of the plate", async () => {
+    // The plate starts at -1 in. A 1.5 in stud centred at -3 in leaves 1.25 in of air.
+    const { says, notes } = await frame((ctx, l) => { plateOn(ctx, l, [[-3], [48]]); rafter(ctx, l); });
+    expect(says("RF-1")).toEqual(["warning struct.beam_end_unsupported: RF-1's start rests on PL-0, which only ST-48 carries: nothing is under it on the other side within 4'-0\""]);
+    expect(notes("PL-0")).toEqual([]);
+  });
+
   it("still counts a stud just beside the end at the end of a wall", async () => {
     const { says, carriedBy } = await frame((ctx, l) => { plateOn(ctx, l, [[33]]); rafter(ctx, l); });
     expect(carriedBy("RF-1")).toBe("ST-33");

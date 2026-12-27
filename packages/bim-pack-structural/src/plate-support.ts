@@ -1,4 +1,4 @@
-import type { Vec2 } from "@permitzip/bim-kernel";
+import { clipPolygonToConvex, convexHullCcw, signedPolygonArea, type Vec2 } from "@permitzip/bim-kernel";
 import type { BimElement, ModelState } from "@permitzip/bim-kernel/types";
 import { growAabb, type BodyRecord, type Convex, type RuleContext } from "@permitzip/bim-pack/runtime";
 import { CONTACT_MM, NEAR_MISS_MM } from "./load-path";
@@ -69,7 +69,8 @@ interface Below {
   readonly id: string;
   readonly kind: BimElement["kind"];
   readonly topMm: number;
-  /** Where it is along the plate. */
+  readonly centre: number;
+  /** Where its footprint bears along the plate. */
   readonly at: readonly [number, number];
 }
 
@@ -101,6 +102,7 @@ function readStack(ctx: RuleContext, top: PlateBody, root: SupportChain): Stack 
     seen.add(key);
     const pieces = plate.body.pieces();
     const width = range(pieces, offset);
+    const faces = pieces.map((piece) => convexHullCcw(piece.points));
     const below: Below[] = [];
     for (const near of ctx.obstaclesNear(growAabb(plate.body.box, NEAR_MISS_MM))) {
       const el = near.elementId ? ctx.model.elements[near.elementId] : undefined;
@@ -112,6 +114,20 @@ function readStack(ctx: RuleContext, top: PlateBody, root: SupportChain): Stack 
         if (bottomMm >= plate.bottomMm - OVERLAP_MM || topMm < plate.bottomMm - NEAR_MISS_MM || !overlaps(range([piece], offset), width)) continue;
         // A beam that comes up past the underside lies on the plate or beside it: a rafter sloping down into the room.
         if (el.kind === "beam" && topMm > plate.bottomMm + CONTACT_MM) continue;
+        // A nearby stud can line up across the plate yet stand completely past
+        // its end. Only the actual shared footprint can carry the plate.
+        const footprint = convexHullCcw(piece.points);
+        let lo = Infinity, hi = -Infinity;
+        for (const face of faces) {
+          const contact = clipPolygonToConvex(footprint, face);
+          if (Math.abs(signedPolygonArea(contact)) <= OVERLAP_MM * OVERLAP_MM) continue;
+          for (const p of contact) {
+            const alongMm = station(p);
+            lo = Math.min(lo, alongMm);
+            hi = Math.max(hi, alongMm);
+          }
+        }
+        if (hi - lo <= OVERLAP_MM) continue;
         const touches = topMm >= plate.bottomMm - CONTACT_MM;
         if (el.kind !== "beam" && el.kind !== "column" && el.kind !== "wall" && el.kind !== "slab") {
           if (touches && near.kind === "structure") unknown = true;
@@ -119,7 +135,7 @@ function readStack(ctx: RuleContext, top: PlateBody, root: SupportChain): Stack 
         }
         const next = extendChain(ctx.model, el.id, chain);
         if (!next) continue;
-        const item = { id: el.id, kind: el.kind, topMm, at };
+        const item: Below = { id: el.id, kind: el.kind, topMm, at: [lo, hi], centre: (at[0] + at[1]) / 2 };
         below.push(item);
         if (!touches) continue;
         const lower = plateOf(ctx.model, el, near);
@@ -164,7 +180,6 @@ export function plateSupportAt(ctx: RuleContext, beamId: string, plate: PlateBod
   }
   if (gap) return gap;
 
-  const centre = (b: Below) => (b.at[0] + b.at[1]) / 2;
   let left: Below | null = null;
   let right: Below | null = null;
   for (const c of stack.carriers) {
@@ -172,6 +187,6 @@ export function plateSupportAt(ctx: RuleContext, beamId: string, plate: PlateBod
     if (c.at[0] >= band[1] && c.at[0] < band[1] + PLATE_REACH_MM && (!right || c.at[0] < right.at[0])) right = c;
   }
   // A long wall or header has its near edge as its place, a stud its middle.
-  if (left && right) return { kind: "between", plates, spacingMm: (right.kind === "column" ? centre(right) : right.at[0]) - (left.kind === "column" ? centre(left) : left.at[1]) };
+  if (left && right) return { kind: "between", plates, spacingMm: (right.kind === "column" ? right.centre : right.at[0]) - (left.kind === "column" ? left.centre : left.at[1]) };
   return { kind: "loose", carriedBy: (left ?? right)?.id ?? null };
 }
