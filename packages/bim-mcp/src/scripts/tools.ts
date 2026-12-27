@@ -3290,7 +3290,8 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
     const saveKey = applySaveKey();
     if (saveKey === undefined) return null;
     try {
-      return await helpers.withModel(extra, withoutElements(validateBranchModelArgs(args)), async (session) => {
+      const model: ModelArgs = validateBranchModelArgs(args);
+      return await helpers.withModel(extra, withoutElements(model), async (session) => {
         const earlier = await savedEarlier(session, saveKey, args.base_revision);
         return earlier && withLandedOn(earlier, { head: session.model(), branchRef: session.branch?.() ?? null });
       });
