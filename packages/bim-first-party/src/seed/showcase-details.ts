@@ -16,6 +16,7 @@ import {
   type Revision,
   type Vec2,
 } from "@permitzip/bim-kernel";
+import { PIPE_GRADE_SYSTEM } from "./showcase-pipe-grade";
 
 import { dischargeProjection } from "@permitzip/bim-pack-plumbing";
 import { measure, measureIn } from "@permitzip/bim-units";
@@ -748,8 +749,8 @@ export function appendShowcasePlumbingDetails(model: ModelState): ModelState {
           block: {
             template: "Legend",
             title: "PLUMBING LEGEND",
-            // The S-627 test bays, G-938 imported drain and P-118 vents are outside the building, as on its plumbing riser.
-            table: { kind: "legend", discipline: "plumbing", excludeSystemIds: [...SERVICE_COORDINATION_WATER, IFC_PITCHED_REDUCER_SYSTEM_ID, VENT_OPEN_ENDS_SYSTEM, VENT_OPEN_ENDS_DRAIN_SYSTEM] },
+            // S-627, G-938, P-117 and P-119 are separate studies outside the building's plumbing network.
+            table: { kind: "legend", discipline: "plumbing", excludeSystemIds: [...SERVICE_COORDINATION_WATER, IFC_PITCHED_REDUCER_SYSTEM_ID, PIPE_GRADE_SYSTEM, VENT_OPEN_ENDS_SYSTEM, VENT_OPEN_ENDS_DRAIN_SYSTEM] },
           },
         },
       ]

@@ -17,6 +17,7 @@ import { checkVentLayout, plumbingRules, type VentLayoutFinding } from "../src";
 import { FT, IN, PVC, SAN, VENT, VentBuilding, aavType, fixtureType } from "./issue-1128-fixtures";
 
 const RULE = "vent-roof-terminal";
+const REVIEW = "vent-roof-review";
 const LAV = fixtureType("Lavatory", { dfu: 1, wasteIn: 1.25, vent: true, ventZMm: 0, rimMm: 150 });
 const trunkZ = (x: number): number => -12 * IN - (x / FT) * 0.25 * IN;
 /** The roof slab is 200 mm thick; its top is its base offset plus that. */
@@ -53,11 +54,11 @@ function roof(b: VentBuilding, id: string, x0: number, x1: number, baseMm: numbe
   } as Command);
 }
 
-const found = (m: ModelState): readonly VentLayoutFinding[] => checkVentLayout(m).filter((f) => f.rule === RULE);
+const found = (m: ModelState): readonly VentLayoutFinding[] => checkVentLayout(m).filter((f) => f.rule === RULE || f.rule === REVIEW);
 const lint = (m: ModelState): Finding[] => {
   const e = new LintEngine(plumbingRules);
   e.build(m);
-  return e.check({ config: { ...DEFAULT_LINT_CONFIG, ruleset: "issue" } }).filter((f) => f.rule === RULE);
+  return e.check({ config: { ...DEFAULT_LINT_CONFIG, ruleset: "issue" } }).filter((f) => f.rule === RULE || f.rule === REVIEW);
 };
 /** One lavatory with a VTR outlet at 9 ft and a roof over it whose top is `topMm` above the floor (no roof when null). */
 function scene(topMm: number | null): VentBuilding {
@@ -101,6 +102,17 @@ describe("vent-roof-terminal: a declared roof vent outlet against the roof model
     const b = scene(null);
     roof(b, "far", 20 * FT, 22 * FT, 9 * FT);
     expect(found(b.head).map((f) => f.code)).toEqual(["vent_terminal_roof_unverified"]);
+  });
+
+  it("reports a missing roof separately from a terminal that fails to clear its roof", () => {
+    const b = scene(10 * FT);
+    lavWithVent(b, "lav-2", 15 * FT, "vtr");
+    const hits = lint(b.head);
+    expect(hits).toHaveLength(2);
+    expect(hits).toEqual(expect.arrayContaining([
+      expect.objectContaining({ rule: RULE, severity: "error", subject: "vent_terminal_below_roof", elementIds: ["lav-1-out"] }),
+      expect.objectContaining({ rule: REVIEW, severity: "warning", subject: "vent_terminal_roof_unverified", elementIds: ["lav-2-out"] }),
+    ]));
   });
 
   it("two outlets on one vent system with no roof are one finding naming both", () => {
@@ -152,7 +164,7 @@ describe("vent-roof-terminal: a declared roof vent outlet against the roof model
  * Fails on the old code: the check read only parts declared as a roof outlet, so
  * a stack left open in an attic or over a ceiling drew no finding.
  */
-describe("vent-roof-terminal: a vent pipe that ends open", () => {
+describe("vent-roof-review: a vent pipe that ends open", () => {
   /** A lavatory whose vent pipe ends open at 9 ft, with a roof whose top is `topMm` over it (no roof when null). */
   function openVent(topMm: number | null): VentBuilding {
     const b = new VentBuilding();
@@ -172,7 +184,7 @@ describe("vent-roof-terminal: a vent pipe that ends open", () => {
   it("in an attic, below the roof: a warning on that pipe, with the distance", () => {
     const b = openVent(13 * FT);
     const hits = lint(b.head);
-    expect(hits).toMatchObject([{ rule: RULE, subject: "vent_pipe_open_below_roof", severity: "warning", elementIds: [riserOf(b).id] }]);
+    expect(hits).toMatchObject([{ rule: REVIEW, subject: "vent_pipe_open_below_roof", severity: "warning", elementIds: [riserOf(b).id] }]);
     expect(hits[0]?.message).toMatch(/ends open 4'-0" below the top of the roof modeled over it/);
     expect(hits[0]?.message).not.toMatch(/\bIPC\b|\bcode\b/i);
   });
@@ -232,7 +244,7 @@ describe("with air admittance valves on the same vent", () => {
   it("the valve check keeps its own roof review and this rule does not repeat it", () => {
     const b = withValve();
     expect(all(b.head, "air-admittance-valve-check")).toContain("aav_open_air_unverified");
-    expect(all(b.head, RULE)).toEqual([]);
+    expect(found(b.head)).toEqual([]);
   });
 
   it("a pipe handed off above the roof cannot establish an outdoor path for a valve", () => {
@@ -242,7 +254,7 @@ describe("with air admittance valves on the same vent", () => {
     expect(all(b.head, "air-admittance-valve-check")).not.toContain("aav_open_air_unverified");
     b.ok({ type: "create_load_point", points: [{ hostId: "lav-2-v-s3", port: "end", connectionType: "", mark: "By others" }] } as Command);
     expect(all(b.head, "air-admittance-valve-check")).toContain("aav_open_air_unverified");
-    expect(all(b.head, RULE)).not.toContain("vent_pipe_open_below_roof");
+    expect(all(b.head, REVIEW)).not.toContain("vent_pipe_open_below_roof");
   });
 
   it("a proven outdoor path on the same drain cannot hide a separate outlet with no roof", () => {
