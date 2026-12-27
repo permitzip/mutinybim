@@ -55,8 +55,8 @@ test("a missing or private start view never opens a broader view", () => {
   const model = b.log.head;
   expect(playCopy(model).model.elements.secret).toBeDefined();
   expect(playCopy(model, VIEW).model.elements.secret).toBeUndefined();
-  const arrival = { ...view(model), id: "guest-start", props: {} };
-  const fallback = { ...model, elements: { ...model.elements, "guest-start": arrival } } as ModelState;
+  b.log.ok({ type: "create_view", viewId: "guest-start", name: "Guest", viewType: "three_d", props: { cropView: false } });
+  const fallback = b.log.head;
   expect(playCopy(fallback).startViewId).toBe("guest-start");
   for (const id of ["gone", "front", ""]) {
     expect(() => playCopy(model, id)).toThrow(GuestViewUnavailable);

@@ -743,10 +743,12 @@ test("a link that closes while the building is being made leaves nothing behind,
 });
 
 test("losing the saved arrival view on a branch replacement cannot expose a default copy", async () => {
-  const { host } = await start(false);
-  const original = await host.main.store.head();
-  const arrival = { id: "guest-start", kind: "view", viewType: "three_d", name: "Guest", props: { cropView: false } };
-  let model = { ...original, elements: { ...original.elements, "guest-start": arrival } } as ModelState;
+  const { a, head } = await start(false);
+  const original = await head();
+  const command = { type: "create_view", viewId: "guest-start", name: "Guest", viewType: "three_d", props: { cropView: false } };
+  await a.say({ type: "command", request: { command, actor: avery, baseRevision: original.revision, idempotencyKey: "save-guest-start" } });
+  expect(a.of("outcome").at(-1)?.outcome.status).toBe("committed");
+  let model = await head();
   const copies = new PlayCopies({ head: () => Promise.resolve(model), changed: () => {}, replaced: () => {} });
   await copies.open(null);
   expect(copies.has("guest-start")).toBe(true);
