@@ -5,14 +5,15 @@
  * sill bolts and hold-downs. The sheet prints clean, nothing is left
  * unchecked, and one hold-down anchor fails on purpose.
  */
-import { createShowcaseDemoModel } from "../src/seed/showcase";
-import { FOUNDATION_DEPTH_IDS, FOUNDATION_DEPTH_SHEET_ID_S618 } from "../src/seed/showcase-foundation-depth";
+import { GUEST_STUDY, guestStudy } from "../testing/showcase";
+import { FOUNDATION_LAYOUT_GROUP } from "../src/seed/showcase-foundation-layout";
+import { FOUNDATION_DEPTH_GROUP, FOUNDATION_DEPTH_IDS, FOUNDATION_DEPTH_SHEET_ID_S618 } from "../src/seed/showcase-foundation-depth";
 import { buildSheetBaseScene, executeCommand, playCopy, sheetProof, updatePlayCopy, withUpgradePolicy, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { FOUNDATION_BOLTS_DRAWN_KEY, foundationDepthOf, readDrawnBolts } from "@permitzip/bim-pack-structural";
 
-const model = createShowcaseDemoModel("showcase-s618");
+const model = guestStudy("showcase-s630", FOUNDATION_LAYOUT_GROUP, FOUNDATION_DEPTH_GROUP);
 const read = withModelStatePacks(model, () => foundationDepthOf(model.elements, model.elements[FOUNDATION_DEPTH_IDS.review]!)!);
 
 describe("Showcase S-630", () => {
@@ -73,7 +74,7 @@ describe("Showcase S-630", () => {
     expect(read.bolts.every((b) => b.intoId?.startsWith("s617-s-"))).toBe(true);
   });
   it("gives a guest where the bolts are and none of the site's words", () => {
-    const guest = withModelStatePacks(model, () => playCopy(model)).model.elements[FOUNDATION_DEPTH_IDS.review]!;
+    const guest = withModelStatePacks(model, () => playCopy(model, GUEST_STUDY)).model.elements[FOUNDATION_DEPTH_IDS.review]!;
     expect(readDrawnBolts(guest)).toHaveLength(read.bolts.length + read.holdDowns.length);
     expect(guest.kind === "component" && Object.keys(guest.values ?? {})).toEqual([FOUNDATION_BOLTS_DRAWN_KEY]);
   });
@@ -82,10 +83,10 @@ describe("Showcase S-630", () => {
       const door: Command = { type: "create_hosted", elementId: "s618-test-door", kind: "opening", openingType: "door", hostId: FOUNDATION_DEPTH_IDS.walls[0], s: 3600, side: 1, size: { widthMm: 1800, heightMm: 2100 } } as Command;
       const done = withUpgradePolicy(() => true, () => executeCommand(model, door));
       if (!done.ok) throw new Error(done.error.message);
-      const kept = updatePlayCopy(playCopy(model), done.model, ["s618-test-door"])?.copy;
+      const kept = updatePlayCopy(playCopy(model, GUEST_STUDY), done.model, ["s618-test-door"])?.copy;
       const drawn = (m: ModelState) => readDrawnBolts(m.elements[FOUNDATION_DEPTH_IDS.review]!);
-      const fresh = drawn(playCopy(done.model).model);
-      expect(fresh).not.toEqual(drawn(playCopy(model).model));
+      const fresh = drawn(playCopy(done.model, GUEST_STUDY).model);
+      expect(fresh).not.toEqual(drawn(playCopy(model, GUEST_STUDY).model));
       expect(kept && drawn(kept.model)).toEqual(fresh);
     });
   });

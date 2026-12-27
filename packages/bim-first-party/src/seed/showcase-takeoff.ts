@@ -66,6 +66,7 @@ import { OWN_SECTION_GROUP } from "./showcase-own-sections";
 import { SHOWCASE_STEEL_GROUP } from "./showcase-steel-connectivity";
 import { EXCLUDE_SECONDARY_GIRDER } from "./showcase-secondary-girder";
 import { EXCLUDE_GENERIC_IMPORT_STUDY } from "./showcase-generic-import-category";
+import { BUILDING_STARTER_GROUP } from "./showcase-building-starter";
 import { PLAN_READ_GROUP } from "./showcase-plan-read";
 import { DOOR_CLEARANCE_GROUP } from "./showcase-door-clearance";
 
@@ -86,6 +87,7 @@ export const EXCLUDE_FRAMING_STUDIES = {
     LATERAL_SHOWCASE_GROUP,
     RESIDENTIAL_DESIGN_GROUP,
     HOUSE_GROUP,
+    BUILDING_STARTER_GROUP,
     PORTAL_FRAMES_GROUP,
     CONCEALED_SPACES_GROUP,
     LOAD_PATH_GROUP,
@@ -93,8 +95,8 @@ export const EXCLUDE_FRAMING_STUDIES = {
     HOUSE_SETUP_LOADS_GROUP,
     FLOOR_OPENINGS_GROUP,
     WOOD_PRODUCTS_GROUP,
-    FEEDBACK_LOG_GROUP,
     STEEL_FRAMING_GROUP,
+    FEEDBACK_LOG_GROUP,
     MASONRY_GROUP,
     FOUNDATION_LAYOUT_GROUP,
     FOUNDATION_DEPTH_GROUP,
