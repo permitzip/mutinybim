@@ -9,7 +9,8 @@ import os from "node:os";
 import path from "node:path";
 import { MESH_FILE_MAX_BYTES, meshFileOf } from "@permitzip/bim-kernel";
 import { diskObjectStore } from "@permitzip/bim-object-store/disk";
-import { storedContent, type ModelContent } from "../src/model-content";
+import { smallCharacter } from "../__fixtures__/small-character";
+import { contentDigest, storedContent, type ModelContent } from "../src/model-content";
 import { copyMeshFiles, keepMeshFile } from "../src/model-mesh-files";
 import { hostedStandIn, type OnWrite } from "./hosted-content";
 
@@ -117,6 +118,15 @@ describe.each<[string, () => Host | Promise<Host>]>([
     await expect(keepMeshFile(content, "owner", "m1", digest, text)).rejects.toThrow(/isn't a mesh file/);
     await expect(keepMeshFile(content, "owner", "m1", digest, new Uint8Array(MESH_FILE_MAX_BYTES + 1))).rejects.toThrow(/at most/);
     expect(await host.stored()).toEqual([]);
+  });
+
+  test("a character is kept as a solid is; one that is damaged never reaches the store", async () => {
+    const reed = smallCharacter();
+    await expect(keepMeshFile(content, "editor", "m1", reed.info.digest, reed.bytes)).resolves.toBe("kept");
+    expect(Buffer.from((await content.read("m1", reed.info.digest))!).equals(Buffer.from(reed.bytes))).toBe(true);
+    const cut = reed.bytes.slice(0, -4);
+    await expect(keepMeshFile(content, "editor", "m1", contentDigest(cut), cut)).rejects.toThrow(/length doesn't match/);
+    expect(await host.stored()).toHaveLength(1);
   });
 
   test("someone who may not edit the model, and a model that is gone, store nothing", async () => {

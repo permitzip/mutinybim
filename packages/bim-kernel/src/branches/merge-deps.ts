@@ -15,6 +15,7 @@ import { catalogRecordUses } from "../catalog/record-uses";
 import { serviceNeighbours } from "../connections/links";
 import { projectAssetRecordRefs } from "../materials/record-refs";
 import { networkOf } from "../network";
+import { meshFileIdsOf } from "../part-model/mesh-file";
 import { linksOf } from "../routing/geometry";
 import { routingNeighbours } from "../routing/validate";
 import { isLiveElement } from "../store";
@@ -88,7 +89,7 @@ function namedElements(el: BimElement): ElementId[] {
 /**
  * What a record stands on: its host, type, system and level, what it tags,
  * measures or is planned for, the guide its saved slider travels on, the
- * level its placement, anchor or partition names, and the project materials and layer sets it names. Paper references (a markup's sheet, a tag's view) are left out: the
+ * level its placement, anchor or partition names, the project materials and layer sets it names, and the stored files a type is drawn from. Paper references (a markup's sheet, a tag's view) are left out: the
  * kernel keeps such a record and reports it as orphaned (#1180), so a merge
  * does the same.
  */
@@ -119,6 +120,7 @@ export function mergeReferencedIds(el: BimElement): ElementId[] {
   // A partition names its level by id (or, on older records, by name: a name never matches a removed id).
   if (el.partition?.level) out.add(asElementId(el.partition.level));
   for (const id of projectAssetRecordRefs(el)) out.add(id);
+  if (el.kind === "part_type") for (const id of meshFileIdsOf(el.definition)) out.add(id);
   out.delete(el.id);
   return [...out];
 }
