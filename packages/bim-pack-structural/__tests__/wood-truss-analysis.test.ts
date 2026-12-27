@@ -33,6 +33,21 @@ describe("struct.wood_truss_analysis", () => {
     expect(Math.abs(one.reactions.find((x) => x.joint === "A")?.rightLb ?? 0)).toBeCloseTo(270, 3);
     expect(one.reactions.find((x) => x.joint === "C")?.rightLb).toBeCloseTo(0, 6);
   });
+  it("never puts chord loads on a web or drops them from an empty group", () => {
+    for (const role of ["top_chord", "bottom_chord"] as const) {
+      const id = role + "s";
+      const renamed = run({ members: base.members.map((m) => m.id === "W1" ? { ...m, id } : m) });
+      expect(renamed.errors).toContain(id + " is reserved");
+      expect(renamed.r).toBeNull();
+      const empty = run({ members: base.members.filter((m) => m.role !== role) });
+      expect(empty.errors).toContain(id + " isn't in the truss");
+      expect(empty.r).toBeNull();
+    }
+    const { r } = run();
+    const total = (c: string) => r.reactions.filter((x) => x.set === "Balanced snow" && x.case === c).reduce((sum, x) => sum + x.downLb, 0);
+    expect(total("S")).toBeCloseTo(960, 4);
+    expect(total("D")).toBeCloseTo(720, 4);
+  });
   it("never passes without the plate maker's values", () => {
     const { status, errors, r } = run();
     expect(status).toBe("incomplete");
