@@ -63,26 +63,34 @@ export interface InstallSequenceInput {
 
 const idsOf = (ids: readonly string[]): string[] => [...new Set(ids.map((id) => id.trim()).filter((id) => id !== ""))];
 
+// Script input can include sparse arrays. Iteration visits every slot.
+function strings(value: unknown): value is readonly string[] {
+  if (!Array.isArray(value)) return false;
+  for (const id of value as readonly unknown[]) if (typeof id !== "string") return false;
+  return true;
+}
+
 /** What is wrong with an input in itself, in words; null when it can be stored. */
 export function installSequenceProblem(input: InstallSequenceInput): string | null {
   if (input === null || typeof input !== "object") return "give the sequence as an object ({ assembly, members, steps })";
   if (typeof input.assembly !== "string" || input.assembly.trim() === "") return "name the assembly (assembly)";
   if (input.assembly.trim().length > NAME_CHARS) return `the assembly's name is at most ${NAME_CHARS} characters`;
-  if (!Array.isArray(input.members) || (input.members as readonly unknown[]).some((m) => typeof m !== "string")) return "list the assembly's members as element ids (members)";
+  if (!strings(input.members)) return "list the assembly's members as element ids (members)";
   const members = idsOf(input.members);
   if (members.length === 0) return "an assembly has at least one member (members is empty)";
   if (members.some((id) => id.includes(","))) return "a member id cannot contain a comma (the separator between members)";
   if (members.join(",").length > INSTALL_SEQUENCE_OPTION_CHARS) return `the members list is ${members.join(",").length} characters; a block stores at most ${INSTALL_SEQUENCE_OPTION_CHARS} (split the assembly)`;
+  const steps: readonly InstallStepInput[] = input.steps;
   if (!Array.isArray(input.steps) || input.steps.length === 0) return "an install sequence has at least one step (steps is empty)";
   if (input.steps.length > INSTALL_SEQUENCE_MAX_STEPS) return `one sheet holds at most ${INSTALL_SEQUENCE_MAX_STEPS} steps; this sequence has ${input.steps.length}`;
-  for (const [i, step] of input.steps.entries()) {
+  for (const [i, step] of steps.entries()) {
     const n = i + 1;
     if (step === null || typeof step !== "object") return `step ${n} must be an object ({ title, elements, note })`;
     const unknown = Object.keys(step).filter((k) => !["title", "elements", "note"].includes(k));
     if (unknown.length > 0) return `step ${n}: ${unknown.join(", ")} isn't a step field; use title, elements and note`;
     if (typeof step.title !== "string" || step.title.trim() === "") return `step ${n} has no title`;
     if (step.title.trim().length > NAME_CHARS) return `step ${n}'s title is at most ${NAME_CHARS} characters`;
-    if (!Array.isArray(step.elements) || (step.elements as readonly unknown[]).some((e) => typeof e !== "string")) return `step ${n}: list its elements as element ids`;
+    if (!strings(step.elements)) return `step ${n}: list its elements as element ids`;
     const elements = idsOf(step.elements);
     if (elements.length === 0) return `step ${n} (${step.title.trim()}) names no elements`;
     if (elements.some((id) => id.includes(","))) return `step ${n}: an element id cannot contain a comma (the separator between elements)`;
