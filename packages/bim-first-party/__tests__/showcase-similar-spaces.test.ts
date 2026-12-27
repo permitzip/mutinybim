@@ -84,7 +84,7 @@ describe("G-965 rooms like this one", () => {
     expect(b?.ASSEMBLIES).toMatch(/^0\.\d\d: walls 0\.\d\d, floor 1\.00, above MISSING$/);
     expect(b?.MISSING).toContain("above assembly (both)");
     // A data hall room drawn as an outline: no walls to compare, the same slab under it.
-    const outline = rows.slice(1).find((r) => r.ids[0] !== "sp-219b" && r.ASSEMBLIES.includes("floor 1.00"));
+    const outline = rows.slice(1).find((r) => r.ids[0] !== "sp-219b" && (r.ASSEMBLIES ?? "").includes("floor 1.00"));
     expect(outline?.ASSEMBLIES).toContain("walls MISSING");
     expect(outline?.MISSING).toContain("walls assembly (match)");
     const read = similarSpaces(model.elements, asElementId(SIMILAR_SPACES_SHOWCASE_QUERY), { weights: SIMILAR_SPACES_FORM_WEIGHTS, limit: 5 });

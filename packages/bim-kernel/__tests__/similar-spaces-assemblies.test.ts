@@ -109,7 +109,7 @@ describe("similar spaces by assemblies (#2265)", () => {
     const e = assemblies(r, "s-e");
     expect(e?.parts?.find((p) => p.part === "walls")?.close).toBe(round((1 / 3 + 1 + 16 / 384) / 3));
     expect(e?.close).toBe(round((layerSetCloseness(SETS.stud, SETS.cmu).close + 2) / 3));
-    expect(r.results.map((m) => m.spaceId).indexOf("s-e")).toBeGreaterThan(0);
+    expect(r.results.map((m) => m.spaceId).indexOf(asElementId("s-e"))).toBeGreaterThan(0);
   });
 
   it("matches share with share: the same build-ups in other shares are not the same", () => {
