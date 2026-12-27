@@ -2,6 +2,7 @@ import { faultCurrentKA, interruptingRatingA } from "../calc/fault-current";
 import { hasIncompleteLoad } from "../connections/engine";
 import { electricalLinkDesign, linkConstruction } from "../catalog/feeder-types";
 import { linkServing, serviceLinkName, paperLengthText, type ConductorSet, type ServiceLink, formatParam, paramValue, type BimElement, type ElementId, type ParamValue, type PartInstance, type PartTypeElement, formatFieldTemplateAt, type FieldOptions, type FieldPathInfo, type FieldResolverDef, type FieldScalar, type ResolvedField } from "@permitzip/bim-kernel";
+import { circuitThroughHost, deviceSupplyLink } from "../connections/host-supply";
 import { circuitLoadClassOverride, electricalLoadOf } from "../connections/loads";
 import { loadClassLabel } from "../catalog/load-classes";
 import { measureIn } from "@permitzip/bim-units";
@@ -390,7 +391,7 @@ function circuitOf(elements: Elements, part: PartInstance): ServiceLink | null {
     const link = linkServing(elements, part.id, connector);
     if (link && link.role === "branch") return link;
   }
-  return null;
+  return circuitThroughHost(elements, part);
 }
 
 function feederOfPart(elements: Elements, part: PartInstance, info: DistributionInfo | null): ServiceLink | null {
@@ -638,7 +639,7 @@ function loadField(elements: Elements, part: PartInstance, field: string): Field
   if (!LOAD_FIELDS.has(field)) return null;
   const connector = electricalConnectorIds(elements, part)[0];
   if (!connector) return null;
-  const link = linkServing(elements, part.id, connector);
+  const link = deviceSupplyLink(elements, part, connector);
   const demand = electricalConnectorOf(elements, part, connector);
   switch (field) {
     case "load":
