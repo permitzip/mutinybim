@@ -107,16 +107,21 @@ export function studLoads(wall: Pick<WallResult, "packs" | "pointLoads">, spacin
   const windows = new Map<string, CaseForces>();
   let sum = NO_FORCE;
   let lo = 0, hi = 0;
-  while (lo < loads.length) {
+  for (let first = loads[lo]; first; first = loads[lo]) {
     const enter = loads[hi]?.station ?? Infinity;
-    const leave = loads[lo]!.station + spacing;
+    const leave = first.station + spacing;
     // A reaction on the far boundary belongs to the next stud.
     if (leave <= enter) {
-      const at = loads[lo]!.station;
-      while (lo < hi && loads[lo]!.station === at) sum = addForces(sum, scaleForces(loads[lo++]!.load, -1));
+      for (let p = loads[lo]; lo < hi && p?.station === first.station; p = loads[lo]) {
+        sum = addForces(sum, scaleForces(p.load, -1));
+        lo++;
+      }
     }
     if (enter <= leave) {
-      while (hi < loads.length && loads[hi]!.station === enter) sum = addForces(sum, loads[hi++]!.load);
+      for (let p = loads[hi]; p && p.station === enter; p = loads[hi]) {
+        sum = addForces(sum, p.load);
+        hi++;
+      }
     }
     if (hi > lo) windows.set(JSON.stringify(axialOf(sum)), sum);
   }
