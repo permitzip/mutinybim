@@ -22,7 +22,7 @@ import { mergedPhaseOrderProblem } from "../organization/phase-order";
 import { currentSchemaVersion, schemaSteps, schemaVersionOf } from "../schema-version/registry";
 import { draftElements } from "../store";
 import { treeNetwork } from "../tree-network";
-import { MAX_VIEW_HIDDEN_ELEMENTS, type DrawingItem, type Viewport } from "../documents";
+import { MAX_VIEW_HIDDEN_ELEMENTS, MAY_BE_ON_SEVERAL_SHEETS, type DrawingItem, type Viewport } from "../documents";
 import { viewVisibilitySchema } from "../view-visibility";
 import { noteText } from "../annotation/rich-text";
 import { textBlockFor } from "../annotation/text-note";
@@ -33,6 +33,7 @@ import { danglingReferenceConflicts, mergeElementName, resolvedJointConflicts } 
 export { mergeElementName } from "./merge-refs";
 import { identifyMergeConflicts } from "./merge-conflict-summary";
 import { boundedConflict, hasMergeResolutionValue, MODEL_SETTINGS_MERGE_ID, type ConnectionChanges, type ElementAt, type MergeBase, type MergeConflict, type MergeConflictKind, type MergeFieldConflict, type MergePart, type MergeResolution, type MergeSideNames, type MergeWrite, type SettingsMergeResult, type ThreeWayMerge } from "./merge-types";
+import { rebuilt, storedFields, type StoredFields } from "../stored-record";
 
 const IGNORED_MERGE_KEYS = new Set(["version", "authoredRev"]);
 
@@ -44,11 +45,11 @@ const IGNORED_MERGE_KEYS = new Set(["version", "authoredRev"]);
  */
 function derivedTotalKeysOf(el: BimElement): ReadonlySet<string> {
   const keys = new Set<string>();
-  const rec = el as unknown as Record<string, unknown>;
+  const rec = storedFields(el);
   for (const total of treeNetwork().totals) {
     const stored = total.stored(el);
     if (stored === undefined) continue;
-    const probe = total.withTotal(el, stored + 1) as unknown as Record<string, unknown>;
+    const probe = storedFields(total.withTotal(el, stored + 1));
     for (const key of Object.keys(probe)) {
       if (probe[key] !== rec[key]) keys.add(key);
     }
@@ -108,9 +109,9 @@ function sameValue(a: unknown, b: unknown): boolean {
 }
 
 function collectGraphCouplingConflictFields(
-  baseObj: Record<string, unknown>,
-  oursObj: Record<string, unknown>,
-  theirsObj: Record<string, unknown>,
+  baseObj: StoredFields,
+  oursObj: StoredFields,
+  theirsObj: StoredFields,
 ): MergeFieldConflict[] {
   let oursChanged = false;
   let theirsChanged = false;
@@ -166,14 +167,15 @@ function mergeById(base: unknown = {}, ours: unknown = {}, theirs: unknown = {})
  * Disjoint edits merge cleanly; conflicting edits on the same leaf path are collected into `conflicts`.
  */
 function mergeObjectThreeWay(
-  baseObj: Record<string, unknown>,
-  oursObj: Record<string, unknown>,
-  theirsObj: Record<string, unknown>,
+  baseObj: StoredFields,
+  oursObj: StoredFields,
+  theirsObj: StoredFields,
   prefix: string,
   conflicts: MergeFieldConflict[],
   skipIgnoredTopLevel: boolean,
   derivedKeys?: ReadonlySet<string>,
   viewProps = false,
+  reviewReverts = false,
 ): Record<string, unknown> {
   const keys = new Set<string>([...Object.keys(baseObj), ...Object.keys(oursObj), ...Object.keys(theirsObj)]);
   const out: Record<string, unknown> = {};
@@ -198,6 +200,13 @@ function mergeObjectThreeWay(
       continue;
     }
     if (!oursChanged) {
+      // The target touched this record, but the prior source line cannot be verified.
+      // A field equal to the fork may be a deliberate restoration after landing.
+      if (reviewReverts) {
+        conflicts.push({ path, base: bv ?? null, ours: ov ?? null, theirs: tv ?? null });
+        if (oHas) out[key] = ov;
+        continue;
+      }
       if (tHas) out[key] = tv;
       continue;
     }
@@ -205,9 +214,11 @@ function mergeObjectThreeWay(
       if (oHas) out[key] = ov;
       continue;
     }
+    // One member of a set or map may have been deliberately restored
+    // even though the rest of the field differs from the fork.
     if (viewProps && key === "hiddenElementIds") {
       const ids = mergeHiddenIds(bv, ov, tv);
-      if (ids) {
+      if (ids && (!reviewReverts || sameValue(ids, ov))) {
         if (ids.length) out[key] = ids;
         continue;
       }
@@ -217,19 +228,19 @@ function mergeObjectThreeWay(
     const partLinks = skipIgnoredTopLevel && baseObj.kind === "part" && key === "links";
     if (partLinks || (viewProps && key === "references")) {
       const entries = mergeById(bv, ov, tv);
-      if (entries) {
+      if (entries && (!reviewReverts || sameValue(entries, ov))) {
         if (!partLinks || Object.keys(entries).length) out[key] = entries;
         continue;
       }
     }
     if (skipIgnoredTopLevel && baseObj.kind === "view" && key === "props" &&
         (bv === undefined || isPlainRecord(bv)) && isPlainRecord(ov) && isPlainRecord(tv)) {
-      out[key] = mergeObjectThreeWay(bv ?? {}, ov, tv, path, conflicts, false, undefined, true);
+      out[key] = mergeObjectThreeWay(bv ?? {}, ov, tv, path, conflicts, false, undefined, true, reviewReverts);
       continue;
     }
     // Both sides changed this key differently — recurse into nested plain maps (`values`, `props`, `fields`)
     if (isPlainRecord(bv) && isPlainRecord(ov) && isPlainRecord(tv) && (key === "values" || key === "props" || key === "fields" || key === "typeValues")) {
-      out[key] = mergeObjectThreeWay(bv, ov, tv, path, conflicts, false);
+      out[key] = mergeObjectThreeWay(bv, ov, tv, path, conflicts, false, undefined, false, reviewReverts);
       continue;
     }
     conflicts.push({ path, base: bv ?? null, ours: ov ?? null, theirs: tv ?? null });
@@ -251,7 +262,7 @@ function setFieldAtPath(obj: Record<string, unknown>, path: string, value: unkno
   return { ...obj, [head!]: setFieldAtPath(child, rest.join("."), value) };
 }
 
-function getFieldAtPath(obj: Record<string, unknown> | null, path: string): unknown {
+function getFieldAtPath(obj: StoredFields | null, path: string): unknown {
   if (!obj) return undefined;
   let cur: unknown = obj;
   for (const part of path.split(".")) {
@@ -580,7 +591,7 @@ export type DuplicateViewportReason = "same_view" | "duplicate_schedule_on_sheet
 
 /**
  * Find an existing live viewport duplicated or stacked over by `candidate`:
- * - same `viewId` (one view can sit on at most one sheet),
+ * - same `viewId` on the same sheet, or on any sheet when views of its type go on only one,
  * - same `sheetId` + equivalent schedule view,
  * - same `sheetId` + same schedule category/kind with overlapping frames, OR
  * - same `sheetId` + schedule viewports heavily overlapping on paper (>= 25% of smaller frame or centers within 25 mm).
@@ -594,7 +605,7 @@ export function findDuplicateOrOverlappingViewport(
   if (candidate.deleted) return null;
   for (const existing of existingViewports) {
     if (existing.id === candidate.id || existing.deleted) continue;
-    if (existing.viewId === candidate.viewId) {
+    if (existing.viewId === candidate.viewId && (existing.sheetId === candidate.sheetId || !candidateView || !MAY_BE_ON_SEVERAL_SHEETS[candidateView.viewType])) {
       return { viewport: existing, reason: "same_view" };
     }
     if (existing.sheetId !== candidate.sheetId) continue;
@@ -657,6 +668,42 @@ function mixedScheduleTitle(a: Placement, b: Placement, readView: ElementAt): st
   const { width, height } = block.layout;
   const center = { x: block.origin.x + width / 2, y: block.origin.y + height / 2 };
   return framesOverlap(vp, { center, size: { x: width, y: height } }, 0.25) ? table.title : null;
+}
+
+/**
+ * New schedules and placed views in `writes` that would sit on one the merge
+ * keeps after all: `kept` lists records whose removal or move from the incoming
+ * side does not land. The first comparison counted them as gone or moved.
+ */
+export function keptPlacementConflicts(kept: Iterable<ElementId>, main: ElementAt, incoming: ElementAt, writes: readonly MergeWrite[], sides?: MergeSideNames): MergeConflict[] {
+  const viewports: Viewport[] = [];
+  const schedules: ViewElement[] = [];
+  for (const id of kept) {
+    const el = main(id);
+    if (el?.kind === "viewport" && !el.deleted) viewports.push(el);
+    else if (el?.kind === "view" && el.viewType === "schedule" && !el.deleted) schedules.push(el);
+  }
+  if (viewports.length === 0 && schedules.length === 0) return [];
+  const { r, i, onI } = sideNames(sides);
+  const viewOf = (at: ElementAt) => (id: ElementId): ViewElement | null => {
+    const el = at(id);
+    return el?.kind === "view" && !el.deleted ? el : null;
+  };
+  const conflicts: MergeConflict[] = [];
+  for (const { elementId, record } of writes) {
+    if (!isNewlyAddedLiveRecord(main(elementId), record)) continue;
+    if (record?.kind === "view") {
+      const dup = findDuplicateScheduleView(record, schedules);
+      if (dup) conflicts.push({ elementId, kind: "duplicate_document", duplicateOfElementId: dup.id, words: `${r} keeps schedule view "${dup.name}" (${dup.id}); adding "${record.name}" (${elementId}) from ${i} would create a duplicate schedule. Remove the duplicate ${onI} or resolve the conflict before merging.` });
+    } else if (record?.kind === "viewport") {
+      const view = viewOf(incoming)(record.viewId) ?? viewOf(main)(record.viewId);
+      const dup = findDuplicateOrOverlappingViewport(record, view, viewports, viewOf(main));
+      const sheet = main(record.sheetId);
+      const sheetLabel = `sheet ${sheet?.kind === "sheet" ? sheet.number : record.sheetId}`;
+      if (dup) conflicts.push({ elementId, kind: "duplicate_document", duplicateOfElementId: dup.viewport.id, words: duplicateViewportWords(record, view, dup.viewport, viewOf(main)(dup.viewport.viewId), sheetLabel, dup.reason, sides) });
+    }
+  }
+  return conflicts;
 }
 
 /** Compare incoming paper placements with retained Main placements after all
@@ -740,6 +787,7 @@ export function threeWayMerge(
   connections?: { readonly branch: ConnectionChanges; readonly main: ConnectionChanges },
   mainElements?: Iterable<BimElement>,
   sides?: MergeSideNames,
+  reviewReverts = false,
 ): ThreeWayMerge {
   const { r: receiving, i: incoming, onI: onIncoming } = sideNames(sides);
   const mainSet: ReadonlySet<ElementId> = changedOnMain instanceof Set ? changedOnMain : new Set(changedOnMain);
@@ -768,6 +816,29 @@ export function threeWayMerge(
     for (const el of mainElements) collectMainDoc(el);
   }
   for (const mid of mainSet) collectMainDoc(main(mid));
+  // Compare with the paper as this merge leaves it. A view the branch took off a sheet and placed again under a new id
+  // is one placement, and a schedule it moved is no longer in the old spot.
+  const landed = new Set<ElementId>();
+  const removedPlacements = new Set<string>();
+  for (const id of changedOnBranch) {
+    if (base.uncertainLandings?.has(id) || (reviewReverts && mainSet.has(id))) continue;
+    const before = base(id);
+    if (before?.kind !== "viewport" && before?.kind !== "view") continue;
+    // Changed on both sides: the merge below decides, so Main's stands.
+    if (mainSet.has(id) && content(main(id)) !== content(before)) continue;
+    const after = branch(id);
+    landed.add(id);
+    if (after?.kind === "viewport" && !after.deleted) {
+      if (mainViewportById.has(id)) mainViewportById.set(id, after);
+    } else if (before.kind === "viewport") {
+      mainViewportById.delete(id);
+      removedPlacements.add(`${before.sheetId}|${before.viewId}`);
+    } else if (after?.kind === "view" && !after.deleted && after.viewType === "schedule") {
+      if (mainScheduleViewById.has(id)) mainScheduleViewById.set(id, after);
+    } else {
+      mainScheduleViewById.delete(id);
+    }
+  }
   const lookupMainView = (vid: ElementId): ViewElement | null => {
     const cached = mainScheduleViewById.get(vid);
     if (cached) return cached;
@@ -800,6 +871,16 @@ export function threeWayMerge(
     // touched this id. Restoring a document still needs the duplicate checks.
     const ours = mainSet.has(id) ? main(id) : baseEl;
     if (ours === baseEl || content(baseEl) === content(ours)) {
+      // After a source rebase we may be comparing from before a prior landing.
+      // A net-zero edit can then be the target removing work it received.
+      if (reviewReverts && mainSet.has(id)) {
+        conflicts.push({
+          elementId: id,
+          kind: ours === null ? "deleted_on_main" : "both_modified",
+          words: `${receiving} restored ${id} to its earlier state. The previous merge base cannot be verified. Keep that choice or explicitly accept the change from ${incoming}.`,
+        });
+        continue;
+      }
       if (isNewlyAddedLiveRecord(baseEl, theirs) && theirs !== null) {
         if (theirs.kind === "view" && theirs.viewType === "schedule") {
           const dup = findDuplicateScheduleView(theirs, [...mainScheduleViewById.values()]);
@@ -831,6 +912,7 @@ export function threeWayMerge(
           if (branchView?.viewType === "schedule" && mainSheetEl?.kind === "sheet" && !mainSheetEl.deleted) {
             let dupSheetView: ViewElement | null = null;
             for (const vid of mainSheetEl.viewIds) {
+              if (removedPlacements.has(`${mainSheetEl.id}|${vid}`)) continue;
               const existingView = lookupMainView(vid);
               if (existingView && (vid === theirs.viewId || isEquivalentScheduleView(existingView, branchView))) {
                 dupSheetView = existingView;
@@ -862,9 +944,9 @@ export function threeWayMerge(
       const cmpBase = sameSchema ? baseEl : (normalizeSchemaForMerge(baseEl) ?? baseEl);
       const cmpOurs = sameSchema ? ours : (normalizeSchemaForMerge(ours) ?? ours);
       const cmpTheirs = sameSchema ? theirs : (normalizeSchemaForMerge(theirs) ?? theirs);
-      const baseRec = cmpBase as unknown as Record<string, unknown>;
-      const oursRec = cmpOurs as unknown as Record<string, unknown>;
-      const theirsRec = cmpTheirs as unknown as Record<string, unknown>;
+      const baseRec = storedFields(cmpBase);
+      const oursRec = storedFields(cmpOurs);
+      const theirsRec = storedFields(cmpTheirs);
       const graphFields = collectGraphCouplingConflictFields(baseRec, oursRec, theirsRec);
       if (graphFields.length > 0) {
         conflicts.push({
@@ -877,7 +959,7 @@ export function threeWayMerge(
       }
       const fieldConflicts: MergeFieldConflict[] = [];
       const derivedKeys = derivedTotalKeysOf(ours);
-      const mergedRecord = mergeObjectThreeWay(
+      const mergedRecord = rebuilt(ours, mergeObjectThreeWay(
         baseRec,
         oursRec,
         theirsRec,
@@ -885,7 +967,9 @@ export function threeWayMerge(
         fieldConflicts,
         true,
         derivedKeys,
-      ) as unknown as BimElement;
+        false,
+        reviewReverts,
+      ));
       if (fieldConflicts.length === 0) {
         if (content(mergedRecord) === content(ours)) {
           alreadyOnMain.push(id);
@@ -920,8 +1004,14 @@ export function threeWayMerge(
   const refs = danglingReferenceConflicts({ base, ours: main, changedOnOurs: mainSet, writes, alreadyConflicting: new Set(conflicts.map((c) => c.elementId)), ...(sides ? { sides } : {}) });
   if (refs.conflicts.length > 0) {
     conflicts.push(...refs.conflicts);
-    for (let i = writes.length - 1; i >= 0; i--) if (refs.blocked.has(writes[i]!.elementId)) writes.splice(i, 1);
-    for (let i = autoMerged.length - 1; i >= 0; i--) if (refs.blocked.has(autoMerged[i]!)) autoMerged.splice(i, 1);
+    const blocked = new Set<ElementId>(refs.blocked);
+    for (const c of keptPlacementConflicts([...refs.blocked].filter((id) => landed.has(id)), main, branch, writes, sides)) {
+      if (blocked.has(c.elementId)) continue;
+      conflicts.push(c);
+      blocked.add(c.elementId);
+    }
+    for (let i = writes.length - 1; i >= 0; i--) if (blocked.has(writes[i]!.elementId)) writes.splice(i, 1);
+    for (let i = autoMerged.length - 1; i >= 0; i--) if (blocked.has(autoMerged[i]!)) autoMerged.splice(i, 1);
   }
   const merged = connections ? mergeConnections(base, main, connections.branch, connections.main, conflicts, sides) : { add: [], remove: [] };
   return {
@@ -997,7 +1087,7 @@ export function resolveMergeConflicts(
     byElement.set(r.elementId, list);
   }
 
-  const writes: MergeWrite[] = [...initial.writes];
+  let writes: MergeWrite[] = [...initial.writes];
   const alreadyOnMain: ElementId[] = [...initial.alreadyOnMain];
   const autoMerged: ElementId[] = [...(initial.autoMerged ?? [])];
   const remainingConflicts: MergeConflict[] = [];
@@ -1057,9 +1147,9 @@ export function resolveMergeConflicts(
     if (baseEl && ours && theirs && conflict.fields && conflict.fields.length > 0) {
       const dummy: MergeFieldConflict[] = [];
       let merged = mergeObjectThreeWay(
-        baseEl as unknown as Record<string, unknown>,
-        ours as unknown as Record<string, unknown>,
-        theirs as unknown as Record<string, unknown>,
+        storedFields(baseEl),
+        storedFields(ours),
+        storedFields(theirs),
         "",
         dummy,
         true,
@@ -1073,9 +1163,9 @@ export function resolveMergeConflicts(
         }
         const chosen =
           match.choose === "ours"
-            ? getFieldAtPath(ours as unknown as Record<string, unknown>, fc.path)
+            ? getFieldAtPath(storedFields(ours), fc.path)
             : match.choose === "theirs"
-              ? getFieldAtPath(theirs as unknown as Record<string, unknown>, fc.path)
+              ? getFieldAtPath(storedFields(theirs), fc.path)
               : match.value;
         merged = setFieldAtPath(merged, fc.path, chosen);
       }
@@ -1088,7 +1178,7 @@ export function resolveMergeConflicts(
           if (merged.kind === "view" && invalidVisibility(merged.props)) continue;
         }
         autoMerged.push(conflict.elementId);
-        writes.push({ elementId: conflict.elementId, record: merged as unknown as BimElement });
+        writes.push({ elementId: conflict.elementId, record: rebuilt(ours, merged) });
       } else {
         remainingConflicts.push({ ...conflict, fields: unresolvedFields });
       }
@@ -1142,6 +1232,24 @@ export function resolveMergeConflicts(
     remainingConflicts.push(...refs.conflicts);
     for (let i = writes.length - 1; i >= 0; i--) if (refs.blocked.has(writes[i]!.elementId)) writes.splice(i, 1);
     for (let i = autoMerged.length - 1; i >= 0; i--) if (refs.blocked.has(autoMerged[i]!)) autoMerged.splice(i, 1);
+  }
+  // A move that looked certain can itself conflict (for example with a
+  // legacy table). Compare added schedules against the actual positions
+  // left by the choices, including a custom move or a move kept out.
+  const retained = new Map<ElementId, BimElement | null>();
+  for (const { elementId } of initial.conflicts) {
+    const prior = main(elementId);
+    if (prior?.kind === "viewport" || (prior?.kind === "view" && prior.viewType === "schedule")) retained.set(elementId, prior);
+  }
+  if (retained.size) {
+    for (const { elementId, record } of writes) if (retained.has(elementId)) retained.set(elementId, record);
+    const effective: ElementAt = (id) => retained.has(id) ? retained.get(id) ?? null : main(id);
+    const overlap = keptPlacementConflicts(retained.keys(), effective, branch, writes, sides);
+    if (overlap.length) {
+      remainingConflicts.push(...overlap);
+      const blocked = new Set(overlap.map((c) => c.elementId));
+      writes = writes.filter((w) => !blocked.has(w.elementId));
+    }
   }
   return {
     writes,
@@ -1256,6 +1364,7 @@ export function threeWayMergeSettings(
   theirs: ModelSettings,
   resolutions: readonly MergeResolution[] = [],
   sides?: MergeSideNames,
+  reviewRestoredKeys?: ReadonlySet<string>,
 ): SettingsMergeResult {
   const resList = resolutions.filter((r) => r.elementId === MODEL_SETTINGS_MERGE_ID && hasMergeResolutionValue(r));
   const wholeRes = resList.find((r) => !r.field);
@@ -1280,7 +1389,7 @@ export function threeWayMergeSettings(
       else delete rawOut[key];
       continue;
     }
-    if (!oChanged) {
+    if (!oChanged && !reviewRestoredKeys?.has(key)) {
       if (theirs[key] !== undefined) rawOut[key] = theirs[key];
       else delete rawOut[key];
       changedKeys.push(key);
