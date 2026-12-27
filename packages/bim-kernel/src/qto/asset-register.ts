@@ -158,7 +158,7 @@ export interface AssetCareInput {
   readonly warrantyStartPerUnit?: boolean;
 }
 
-const CARE_KEYS = ["warrantyStart", "warrantyYears", "expectedLifeYears", "maintenance", "warrantyStartPerUnit"] as const;
+export const ASSET_CARE_KEYS = Object.freeze(["warrantyStart", "warrantyYears", "expectedLifeYears", "maintenance", "warrantyStartPerUnit"] as const satisfies readonly (keyof AssetCareInput)[]);
 
 /** Why a warranty start can't be stored, or null. */
 export function warrantyStartProblem(value: unknown): string | null {
@@ -170,9 +170,9 @@ export function warrantyStartProblem(value: unknown): string | null {
 /** Check asset care before it is stored. Returns the reason it is refused, or null. */
 export function assetCareProblem(definition: PartTypeDefinition, input: AssetCareInput): string | null {
   if (input === null || typeof input !== "object") return "give the warranty, life or maintenance to store";
-  const unknown = Object.keys(input).filter((k) => !(CARE_KEYS as readonly string[]).includes(k));
-  if (unknown.length) return `${unknown.join(", ")} isn't asset care; use ${CARE_KEYS.join(", ")}`;
-  if (!CARE_KEYS.some((k) => input[k] !== undefined)) return "give at least one of warrantyStart, warrantyYears, expectedLifeYears, maintenance or warrantyStartPerUnit";
+  const unknown = Object.keys(input).filter((k) => !(ASSET_CARE_KEYS as readonly string[]).includes(k));
+  if (unknown.length) return `${unknown.join(", ")} isn't asset care; use ${ASSET_CARE_KEYS.join(", ")}`;
+  if (!ASSET_CARE_KEYS.some((k) => input[k] !== undefined)) return "give at least one of warrantyStart, warrantyYears, expectedLifeYears, maintenance or warrantyStartPerUnit";
   if (input.warrantyStartPerUnit !== undefined && input.warrantyStartPerUnit !== true) return "warrantyStartPerUnit can only be true: a start already kept per unit stays per unit";
   const perUnit = input.warrantyStartPerUnit === true || definition.instanceParams.some((p) => p.name === WARRANTY_START_PARAM);
   if (input.warrantyStart !== undefined) {
