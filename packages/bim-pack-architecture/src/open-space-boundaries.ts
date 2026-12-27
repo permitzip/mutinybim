@@ -191,7 +191,12 @@ function passage({ start, end }: Edge, a: Region, b: Region, evidence: Evidence)
     // deliberate transition. A slab ending at the floor is support.
     if (solid.box.max.z <= evidence.z || !evidence.present(el)) continue;
     if (el?.kind === "slab" && FLOOR_CLASSES.includes(el.classId ?? "") && solid.box.max.z <= evidence.z + STEP_MM) continue;
-    const pieces = solid.pieces();
+    let pieces;
+    try {
+      pieces = solid.pieces();
+    } catch {
+      return `Cannot resolve the geometry of ${solid.id} beside the shared edge.`;
+    }
     // The index sees the entire body. A low end outside this crossing must
     // not turn the high end of a sloping member into a divider.
     for (const piece of pieces) {
@@ -297,16 +302,16 @@ export function checkOpenSpaceBoundaries(model: ModelState, spec: OpenSpaceBound
       const edge = shared(first, second);
       if (!edge) continue;
       if (!evidence) {
-        let unresolved: string | undefined;
-        const scene = modelScene(model, el => {
+        const { scene, unread } = modelScene(model, "absence");
+        const unresolved = unread.find(({ el }) => {
           if (!present(el) || (el.kind === "part" && el.planned !== undefined)) return;
           // Hosted openings and inline accessories can have no independent
           // clash body. Their wall or segment is tested in full.
           if (el.kind === "opening" && elements[el.hostId]?.kind === "wall" && present(elements[el.hostId])) return;
           if (el.kind === "run_fitting" && !el.ports.length && el.host && present(elements[el.host.segmentId])) return;
-          unresolved ??= el.id;
+          return true;
         });
-        if (unresolved) return unknown(`Cannot resolve the geometry of ${unresolved}. Check the saved element.`);
+        if (unresolved) return unknown(`Cannot resolve the geometry of ${unresolved.el.id}. Check the saved element.`);
         evidence = { scene, floor: { id: slab.id, outline: slab.outline, holes: p.holes }, z: level.elevationMm, barriers, unsized, present };
       }
       const run = passage(edge, a, b, evidence);
