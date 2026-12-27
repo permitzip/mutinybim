@@ -9,6 +9,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
+import { cutBoxesOf, memberSolids } from "@permitzip/bim-pack-structural";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { DEFAULT_SETTINGS, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, executeCommand, GEOMETRY_SOLID_PROGRAM_2_FEATURE, KINDS_ADDON_OWNED_FEATURE, PARTS_PACK_VALUES_FEATURE, withUpgradePolicy, type Command, type LinkedSurfaceSource, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { DEFAULT_LINT_CONFIG, linkedIndexesFromSources, LintEngine } from "@permitzip/bim-lint";
@@ -35,7 +36,7 @@ async function run(model: ModelState, body: (ctx: ScriptContext) => void, linked
 const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
 
 /** A pipe, a duct and a fitting, in feet, written in the unit asked for. */
-interface Piece { readonly type: string; readonly name: string; readonly guid: string; readonly from: readonly [number, number, number]; readonly long: number; readonly round?: number; readonly rect?: readonly [number, number] }
+interface Piece { readonly vertical?: boolean; readonly type: string; readonly name: string; readonly guid: string; readonly from: readonly [number, number, number]; readonly long: number; readonly round?: number; readonly rect?: readonly [number, number] }
 function ifc(unit: "ft" | "m", pieces: readonly Piece[]): string {
   const k = unit === "ft" ? 1 : 0.3048, f = (v: number) => (v * k).toFixed(6);
   let next = 100;
@@ -44,7 +45,7 @@ function ifc(unit: "ft" | "m", pieces: readonly Piece[]): string {
     const profile = p.round ? add(`IFCCIRCLEPROFILEDEF(.AREA.,$,#42,${f(p.round / 2)})`) : add(`IFCRECTANGLEPROFILEDEF(.AREA.,$,#42,${f(p.rect![0])},${f(p.rect![1])})`);
     const o = add(`IFCCARTESIANPOINT((${p.from.map(f).join(",")}))`);
     // Swept along X, its width along Y.
-    const axes = add(`IFCAXIS2PLACEMENT3D(#${o},#12,#43)`);
+    const axes = add(`IFCAXIS2PLACEMENT3D(#${o},${p.vertical ? "#11,#12" : "#12,#43"})`);
     const solid = add(`IFCEXTRUDEDAREASOLID(#${profile},#${axes},#11,${f(p.long)})`);
     const body = add(`IFCSHAPEREPRESENTATION(#15,'Body','SweptSolid',(#${solid}))`), shape = add(`IFCPRODUCTDEFINITIONSHAPE($,$,(#${body}))`), local = add("IFCLOCALPLACEMENT(#35,#13)");
     return add(`${p.type}('${p.guid}',#5,'${p.name}',$,$,#${local},#${shape},$,$)`);
@@ -251,4 +252,33 @@ it("invalidates a linked result when a native hole changes its spacing", async (
   expect(tally(near)["Water pipe"]).toContain("prohibited_cut");
   expect(near.stale).toEqual([expect.stringContaining("nearby cuts")]);
   expect((await contacts(await withPipe(240), linked, { since: first.basis })).stale).toEqual([]);
+}, 120_000);
+
+it("measures a turned upright IFC duct and checks the required gap when only a box is available", async () => {
+  const joist = cutBoxesOf(house.elements, house.elements[floor]!).boxes.find((b) => Math.abs(b.l.y) > 0.99 && b.corner.x > 1000 && b.corner.x < 3000);
+  if (!joist) throw new Error("Expected an interior joist along Y");
+  const right = Math.max(...memberSolids(joist, []).flatMap((s) => s.points.map((p) => p.x)));
+  await convert("upright", ifc("ft", [{ type: "IFCDUCTSEGMENT", name: "Vertical", guid: DUCT, from: [0, 0, 7], long: 3, rect: [4 / 12, 2 / 12], vertical: true }]));
+  const placed = async (angle: number, gap: number, boxOnly = false) => {
+    const half = (angle ? 3 * Math.SQRT1_2 : 2) * 25.4;
+    const sources = await link("upright", { x: (right + gap + half) / 1000, y: 1.8288, z: 0, rotationDeg: angle });
+    const element = sources[0]?.elements.find((e) => e.globalId === DUCT);
+    expect(element?.straight?.shape).toBe("rect");
+    expect(element!.box[0] - right).toBeCloseTo(gap, 1);
+    const known = boxOnly ? sources.map((s) => ({ ...s, elements: s.elements.map(({ straight: _straight, ...e }) => e) })) : sources;
+    return contacts(house, known, { clearance: units.mm(25) });
+  };
+  const rotated = await placed(45, 5);
+  expect(rotated.links[0]).toMatchObject({ measured: 1, near: 1 });
+  expect(rotated.contacts).toContainEqual(expect.objectContaining({ member: joist.key, class: "clearance" }));
+  const turned = await placed(45, 5, true);
+  expect(turned.links[0]).toMatchObject({ measured: 0, near: 1 });
+  expect(turned.contacts).toContainEqual(expect.objectContaining({ member: joist.key, class: "insufficient" }));
+  expect(turned.notChecked.length).toBeGreaterThan(0);
+  const aligned = await placed(0, 5);
+  expect(aligned.links[0]).toMatchObject({ measured: 1, near: 1 });
+  expect(aligned.contacts).toContainEqual(expect.objectContaining({ member: joist.key, class: "clearance" }));
+  const far = await placed(45, 10_000, true);
+  expect(far.contacts).toEqual([]);
+  expect(far.links[0]).toMatchObject({ measured: 0, near: 0 });
 }, 120_000);

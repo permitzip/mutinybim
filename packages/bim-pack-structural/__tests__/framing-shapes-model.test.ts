@@ -7,7 +7,7 @@
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { DEFAULT_SETTINGS, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, executeCommand, playCopy, GEOMETRY_SOLID_PROGRAM_2_FEATURE, KINDS_ADDON_OWNED_FEATURE, PARTS_PACK_VALUES_FEATURE, WALLS_SURFACE_BINDING_FEATURE, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { building, defineScript, runScript, sliceModel, structural, units, type FrameFloorSpec, type FrameWallSpec, type GravityTransferSpec, type ScriptContext } from "@permitzip/bim-script";
-import { floorFramingOf, gravityTransferOf, roofFramingOf, STRUCTURAL_MATERIAL, WALL_FRAMING_BODY, wallFramingOf } from "../src";
+import { floorFramingOf, gravityTransferOf, lateralSystemOf, roofFramingOf, STRUCTURAL_MATERIAL, WALL_FRAMING_BODY, wallFramingOf } from "../src";
 
 installFirstPartyAddOns();
 const FEATURES: string[] = [ELEMENTS_CREATE_FEATURE, ELEMENTS_CORE_FEATURE, GEOMETRY_SOLID_PROGRAM_2_FEATURE, PARTS_PACK_VALUES_FEATURE, KINDS_ADDON_OWNED_FEATURE, WALLS_SURFACE_BINDING_FEATURE, "kinds:addon_shapes", "parts:unit_codes", "parts:long_text"];
@@ -216,6 +216,29 @@ const wallOf = (m: ModelState) => wallFramingOf(m.elements, m.elements.WF!, "imp
 const plateUnder = (u: number) => 96 + 0.5 * Math.min(u, 288 - u) - 3 * Math.sqrt(1.25);
 
 describe("a wall with a raked top", () => {
+  it("weighs the gable above the common panel and deducts the opening only once", async () => {
+    const build = (opening: boolean) => gable({}, (ctx) => {
+      if (opening) building.wallOpening(ctx, { wall: "G-1", along: inch(144), sill: inch(0), width: ft(3), height: ft(7), mark: "D1" });
+      structural.lateralSystem(ctx, {
+        id: "LS", basis: { basis: "asd", source: "Synthetic" },
+        diaphragms: [{ id: "RF", distribution: "flexible", forces: {} }],
+        lines: [{ id: "A", direction: "y", supports: "RF", walls: [{ wall: "G-1", type: "T" }] }],
+        wallTypes: { T: {} },
+        options: { loads: { seismic: { cs: 0.1, k: 1, floorPsf: 20, roofPsf: 15, wallPsf: 10, source: "Synthetic" } } },
+      });
+    });
+    const model = await build(false);
+    const wall = model.elements["G-1"];
+    if (wall?.kind !== "wall") throw new Error("missing wall");
+    const { bodyProfile: _profile, ...flat } = wall;
+    const read = (model: ModelState) => lateralSystemOf(model.elements, model.elements.LS!, "imperial")!;
+    const force = (model: ModelState) => read(model).settings.diaphragms[0]!.forces.x?.seismic?.lb;
+    const base = force({ ...model, elements: { ...model.elements, "G-1": { ...flat, height: 96 * IN } } });
+    // 480 sf roof at 15 psf. Only the upper half of the wall weight goes to the roof.
+    expect(base).toBeCloseTo((480 * 15 + 192 * 10 / 2) * 0.1, 0);
+    expect(force(model)).toBeCloseTo((480 * 15 + 264 * 10 / 2) * 0.1, 0);
+    expect(force(await build(true))).toBeCloseTo((480 * 15 + (264 - 21) * 10 / 2) * 0.1, 1);
+  });
   it("slopes its plates, mitred at the peak, and bevels each stud to them", async () => {
     const model = await gable();
     const r = wallOf(model);

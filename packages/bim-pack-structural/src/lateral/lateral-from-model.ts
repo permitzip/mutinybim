@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { elementsOfKind, hostedIds, lengthText, levelOf, planHostHoles, surfaceFaceRow, wallBodyProfile, type BimElement, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
+import { elementsOfKind, hostedIds, lengthText, levelOf, measuredValue, planHostHoles, surfaceFaceRow, wallBodyProfile, type BimElement, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
 import { resolveStructuralEdition } from "@permitzip/bim-pack/runtime";
 import { codeRecordFor, codeRecordIds, type CodeRecordRead } from "../code-record";
 import { frameSupportsOf, type FrameFooting } from "../frame";
@@ -436,6 +436,7 @@ function workedForces(elements: Elements, settings: LateralSettings, dependsOn: 
   const listed = new Set(settings.lines.flatMap((l) => l.walls.map((w) => w.wall)));
   const weighs = loads.seismic?.wallPsf !== undefined;
   const bases: number[] = [];
+  const unmeasured: string[] = [];
   const walls = elementsOfKind(elements, "wall").flatMap((w) => {
     if (w.kind !== "wall" || (w.placement && w.placement.kind !== "line")) return [];
     const g = wallGeom(elements, w);
@@ -445,11 +446,22 @@ function workedForces(elements: Elements, settings: LateralSettings, dependsOn: 
     if (!weighs || wallCarriers(diaphragms, { at, ...g }).length === 0) return [];
     dependsOn.add(w.id);
     for (const h of hostedIds(elements, w.id)) dependsOn.add(h);
-    const cut = openingsOf(elements, w).reduce((a, o) => a + o.widthMm * o.heightMm, 0);
-    return [{ id: w.id, at, baseZ: g.baseZ, topZ: g.topZ, areaMm2: Math.max(0, g.length * (g.topZ - g.baseZ) - cut) }];
+    // The common panel height locates the carriers. Weight follows the whole
+    // face, including rakes and base steps, less the clipped union of its voids.
+    const netM2 = measuredValue(elements, w.id, "qto.area_net");
+    if (netM2 === null) {
+      unmeasured.push(w.id);
+      return [];
+    }
+    return [{ id: w.id, at, baseZ: g.baseZ, topZ: g.topZ, areaMm2: netM2 * 1e6 }];
   });
   if (!bases.length) return { forces: [], findings: [] };
-  return storyForces({ loads, diaphragms, walls, baseZ: Math.min(...bases) });
+  const result = storyForces({ loads: unmeasured.length ? { wind: loads.wind } : loads, diaphragms, walls, baseZ: Math.min(...bases) });
+  if (!unmeasured.length) return result;
+  return { forces: result.forces, findings: [...result.findings, {
+    code: "loads-wall-unmeasured", severity: "error", ids: unmeasured,
+    message: "The net area of these walls could not be measured. Check their profiles and openings before calculating seismic forces.",
+  }] };
 }
 
 interface WallHit { readonly id: string; readonly a: Vec2; readonly b: Vec2; readonly baseZ: number; readonly topZ: number; readonly half: number }
