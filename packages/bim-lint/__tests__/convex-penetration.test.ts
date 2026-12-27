@@ -76,3 +76,17 @@ describe("two bodies in many pieces", () => {
     }
   });
 });
+
+test.each([
+  ["corner", { points: [undefined] }, /missing vertex/],
+  ["face direction", { normals: [undefined] }, /missing face or edge direction/],
+  ["edge direction", { edges: [undefined] }, /missing face or edge direction/],
+])("a damaged solid with a missing %s stops the check and says why, on either side", (_what, damage, why) => {
+  const sound = boxConvex({ min: p3(0, 0, 0), max: p3(10, 10, 10) });
+  const other = boxConvex({ min: p3(8, 3, 4), max: p3(18, 13, 14) });
+  // Assign past the types: a build step gone wrong would leave the same gap.
+  const damaged: Convex = Object.assign({ ...other }, damage);
+  expect(penetration(sound, other)).toBe(2);
+  expect(() => penetration(sound, damaged)).toThrow(why);
+  expect(() => penetration(damaged, sound)).toThrow(why);
+});
