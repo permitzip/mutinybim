@@ -1,3 +1,4 @@
+import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { partMountState, isReadonlyArray, elementsOfKind, type ModelState, type ParamValue, type ViewElement, type ViewProps } from "@permitzip/bim-kernel";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { DEMAND_FACT_NAME, type RunResult } from "@permitzip/bim-calc";
@@ -354,9 +355,16 @@ export interface BoxFillSpec {
   readonly necEdition?: "2020" | "2023";
 }
 
+const BOX_FILL_OPTIONS = knownOptionKeys<BoxFillSpec>({
+  box: true, boxVolume: true, volumeSource: true, conductors: true, devices: true,
+  internalClamps: true, luminaireStuds: true, luminaireHickeys: true, equipmentGrounds: true,
+  terminalBlocks: true, necEdition: true,
+});
+
 export const electrical = {
   /** Checks one box's volume against what NEC 314.16(B) asks for its contents (`nec.box_fill`). Reads nothing from the model and edits nothing. */
   boxFill(ctx: ScriptContext, spec: BoxFillSpec): RunResult {
+    assertKnownOptions(spec, BOX_FILL_OPTIONS, "electrical.boxFill");
     if (spec.boxVolume !== undefined && spec.boxVolume.kind !== "volume") throw new ScriptRunError(`electrical.boxFill: boxVolume must be a volume, such as units.of("volume", 21, "in3"), not a ${spec.boxVolume.kind}.`);
     const connected = <T extends { readonly largestConductor?: string }>({ largestConductor, ...rest }: T) => ({ ...rest, largest_conductor: largestConductor });
     return ctx.calc({

@@ -32,6 +32,8 @@ describe("electrical.boxFill", () => {
   });
 
   it("refuses a length for a volume, and asks for an edition when the project records none", async () => {
+    const typo = { box: "J-1", internalClamp: 1 };
+    await expect(check(typo)).rejects.toThrow(/internalClamp/);
     await expect(check({ boxVolume: units.ft(1) })).rejects.toThrow(/boxVolume must be a volume/);
     expect(await check({})).toMatchObject({ ok: false, reason: expect.stringContaining("which NEC edition") });
   });

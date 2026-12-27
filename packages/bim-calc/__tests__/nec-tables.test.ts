@@ -114,7 +114,11 @@ describe("Table 250.122 and the other lookups", () => {
   });
 
   it("every table carries a source note", () => {
-    for (const s of Object.values(necTables.SOURCES)) expect(s.note).toMatch(/Transcribed 2026-10-2\d/);
+    // The December addition uses a cross-check against secondary sources.
+    const { boxFill, ...october } = necTables.SOURCES;
+    for (const s of Object.values(october)) expect(s.note).toMatch(/Transcribed 2026-10-2\d/);
+    expect(boxFill.table).toContain("314.16(B)");
+    expect(boxFill.note).toMatch(/^Recorded 2026-12-25\..*IRC E3905\.12.*Electrical Contractor, October 2022/);
   });
 });
 
