@@ -261,6 +261,24 @@ describe("one index for many trial copies", () => {
     expect(built).toHaveBeenCalledTimes(1);
   });
 
+  it("answers for the linked models each check was given, and takes a new set of them without building again", () => {
+    const cube = Object.values(base.elements).find((e) => e.id === "p-3");
+    if (cube?.kind !== "part") throw new Error("Expected a cabinet");
+    const linkAt = (dx: number): readonly LinkedSurfaceSource[] => {
+      const x = cube.position.x + dx, y = cube.position.y;
+      return [{ modelId: "linked", label: "Linked", elements: [{ globalId: "G1", name: "Beam", ifcClass: "IFCBEAM", kind: "beam", box: [x - 100, y - 100, 100, x + 100, y + 100, 300] }] }];
+    };
+    const on = linkAt(0), off = linkAt(90_000);
+    const moved = apply(base, { type: "move_elements", ids: ["p-3"], delta: { x: 200, y: 0 } });
+    const expected = ([[base, on], [moved, on], [moved, off], [base, on], [base, undefined]] as const).map(([model, links]) => [model, links, withModelStatePacks(model, () => evaluateClashes(model, options(model), [], undefined, links))] as const);
+    const about = expected.map(([, , found]) => found.filter((f) => f.linked?.length).length > 0);
+    expect(about).toEqual([true, true, false, true, false]);
+    const built = jest.spyOn(LintEngine.prototype, "buildSteps");
+    const trials: TrialClashIndex = {};
+    for (const [model, links, found] of expected) expect(withModelStatePacks(model, () => evaluateTrialClashes(model, options(model), trials, links))).toEqual(found);
+    expect(built).toHaveBeenCalledTimes(1);
+  });
+
   it("starts over after a check that stopped partway", () => {
     const trials: TrialClashIndex = {};
     tried(base, trials);

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  canonicalJson, convexHull2D, elementsOfKind, evaluateRoutingZones, executeCommand, fineLengthText, fittingBody, isGravity, isPumpedSegment, levelOf, linksOf, orthogonalPaths, reachesPlanBox, sha256HexOf, unitSystemOf,
-  type BimElement, type Command, type ModelState, type Vec2,
+  canonicalJson, convexHull2D, elementsOfKind, evaluateRoutingZones, executeCommand, fineLengthText, fittingBody, isGravity, isPumpedSegment, levelOf, linkedServiceKind, linksOf, orthogonalPaths, reachesPlanBox, sha256HexOf, unitSystemOf,
+  type BimElement, type Command, type LinkedSurfaceSource, type ModelState, type Vec2,
 } from "@permitzip/bim-kernel";
-import { aabbOfPoints, aabbOverlap, bodiesNear, elementShape, growAabb, isNotChecked, isTangentJoint, measurePair, pointsInBand, type Aabb, type Convex, type NearbyBody } from "@permitzip/bim-lint";
+import { aabbOfPoints, aabbOverlap, bodiesNear, boxConvex, elementShape, growAabb, isNotChecked, isTangentJoint, linkedStraightSolid, measurePair, pointsInBand, type Aabb, type Convex, type NearbyBody } from "@permitzip/bim-lint";
 import { boxSolid, CONTACT_LABELS, cutBoxesOf, isContactHost, isWoodFramingSet, isWoodTruss, savedFramingMember, serviceBodyOf, serviceContactsOf, trussPiecesOf, type FramingService, type HoleRule } from "@permitzip/bim-pack-structural";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
@@ -11,7 +11,7 @@ import { evaluateTrialClashes, type TrialClashIndex } from "./kit-checks";
 import { contactInfo, holeRuleRows, type HoleRuleSpec, type ServiceContactInfo } from "./kit-framing-cuts";
 import { slopeInPerFt, type Slope } from "./kit-routes";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
-import { onCompleteWorking, withWorkingEdits } from "./working";
+import { onCompleteWorking, sliceOf, withWorkingEdits } from "./working";
 
 /**
  * structural.suggestServiceRoutes / useServiceRoute: ways to take one run past
@@ -153,8 +153,12 @@ export function bendRoom(model: ModelState, run: Run, drain: boolean): number | 
 /** What stands within reach of a run, read once: the framing, and every other body. */
 export interface Around {
   readonly hosts: readonly string[];
-  /** Services whose holes count toward the spacing between holes. */
+  /** Services whose holes count toward the spacing between holes. The linked models' own pipes, ducts and conduits are here too. */
   readonly bodies: readonly NearbyBody[];
+  /** The linked models this script was given, for the clash rules. */
+  readonly linked: readonly LinkedSurfaceSource[];
+  /** Everything of theirs within reach, as it stands now: what a route worked out beside them rests on. */
+  readonly linkedNear: readonly (readonly unknown[])[];
   readonly unread: readonly { readonly id: string; readonly name: string; readonly why: string }[];
   /** What the run goes through now that isn't a service: any other way between the same ends may have to as well. */
   readonly through: ReadonlySet<string>;
@@ -171,6 +175,23 @@ const WELL_CLEAR_MM = 600;
 export const isService = (e: BimElement | undefined): e is FramingService => e?.kind === "run_segment" || e?.kind === "run_fitting" || e?.kind === "part";
 const hosted = (e: BimElement | undefined) => e?.kind === "run_fitting" && e.host !== undefined;
 const PASSED_THROUGH: ReadonlySet<string> = new Set(["wall", "slab", "ceiling", "roof"]);
+
+/** What stands within reach in the linked models. Each placement of a file is its own: two of the same one hold the same GlobalIds. */
+function linkedAround(linked: readonly LinkedSurfaceSource[], near: Aabb): Pick<Around, "bodies" | "linkedNear"> {
+  const bodies: NearbyBody[] = [], linkedNear: (readonly unknown[])[] = [];
+  for (const source of linked) for (const e of source.elements) {
+    const [x0, y0, z0, x1, y1, z1] = e.box, box: Aabb = { min: { x: x0, y: y0, z: z0 }, max: { x: x1, y: y1, z: z1 } };
+    // A room is no body: the clash rules pass it by too.
+    if (e.kind === "space" || !aabbOverlap(box, near)) continue;
+    const key = `linked:${source.linkId ?? source.modelId}:${e.globalId}`;
+    linkedNear.push([key, e.ifcClass, e.box, e.straight ?? null, e.hull ?? null]);
+    // Walls, beams and the rest of the building are the clash rules' to judge. A service is kept clear of like one of ours.
+    if (!linkedServiceKind(e.ifcClass)) continue;
+    const own = e.straight ? linkedStraightSolid(e.straight) : null;
+    bodies.push({ id: key, name: `${e.name || e.ifcClass} (linked, ${source.label})`, pieces: [own ?? boxConvex(box)], outer: own === null });
+  }
+  return { bodies, linkedNear: linkedNear.sort((a, b) => (String(a[0]) < String(b[0]) ? -1 : 1)) };
+}
 
 export function aroundOf(ctx: ScriptContext, model: ModelState, runs: readonly BimElement[], near: Aabb, clearMm: number): Around {
   const { elements } = model;
@@ -191,9 +212,10 @@ export function aroundOf(ctx: ScriptContext, model: ModelState, runs: readonly B
   const services = [...elementsOfKind(elements, "run_segment"), ...elementsOfKind(elements, "run_fitting"), ...elementsOfKind(elements, "part")];
   let trials = trialsOf.get(ctx);
   if (!trials) trialsOf.set(ctx, trials = {});
+  const linked = sliceOf(ctx)?.linkedSources ?? [], theirs = linkedAround(linked, near);
   const loaded = new Set(ctx.model.linkedElements().map((e) => e.linkedModelId));
   return {
-    hosts: hosts.map((h) => h.id), bodies: found.bodies, trials,
+    hosts: hosts.map((h) => h.id), bodies: [...found.bodies, ...theirs.bodies], linked, linkedNear: theirs.linkedNear, trials,
     // One with no box, or one being moved, is always read.
     clear: new Set(services.filter((s) => { const box = mine.has(s.id) ? undefined : boxOf(s); return box !== undefined && !framing.some((f) => aabbOverlap(f, box)); })),
     // A tee or tap on a pipe is drawn with its pipe, which is measured.
@@ -243,7 +265,7 @@ export function readBuilt(built: { readonly model: ModelState; readonly ids: rea
   if (checkedProjectRules) {
     const segments = pieces.filter((p) => p.kind === "run_segment").map((p) => p.id);
     for (const v of evaluateRoutingZones(model, { segmentIds: segments }).violations) other(ids, `zone|${v.message}`, v.message);
-    for (const f of evaluateTrialClashes(model, { ids: [...ids], types: ["hard", "clearance", "dedicated_space"], includeLinked: true }, around.trials)) {
+    for (const f of evaluateTrialClashes(model, { ids: [...ids], types: ["hard", "clearance", "dedicated_space"], includeLinked: true }, around.trials, around.linked)) {
       if (f.elementIds.some((id) => around.through.has(id) || around.hosts.includes(id))) continue;
       other(f.elementIds.filter((id) => ids.includes(id)), `clash|${f.rule}|${f.elementIds.filter((id) => !ids.includes(id)).join(",")}|${(f.linked ?? []).map((l) => l.globalId).join(",")}`, isNotChecked(f) ? `not known: ${f.message}` : f.message);
     }
