@@ -4,6 +4,7 @@ import {
   elementsOfKind,
   isReadonlyArray,
   outlineAreaMm2,
+  segmentWithinOutline,
   polygonBounds,
   type BimElement,
   type ModelState,
@@ -275,6 +276,11 @@ export function polygonsOverlap(polyA: readonly Vec2[], polyB: readonly Vec2[]):
   for (const p of polyA) if (pointInPolygon(p, polyB)) return true;
   for (const p of polyB) if (pointInPolygon(p, polyA)) return true;
   return false;
+}
+
+/** The same 1 mm boundary allowance as pointInPolygon, over every edge including notches. */
+function reachesOutside(footprint: readonly Vec2[], envelope: readonly Vec2[]): boolean {
+  return footprint.some((from, i) => !segmentWithinOutline(envelope, from, footprint[(i + 1) % footprint.length] ?? from, 1));
 }
 
 export function polygonCentroid(poly: readonly Vec2[]): Vec2 {
@@ -857,7 +863,7 @@ export function evaluateSiteStatistics(
   const passAda = providedAda >= adaReq.ada && providedAdaVan >= adaReq.van;
   const passLoading = providedLoading >= requiredLoading;
 
-  // Setback encroachment check: every vertex of a ground building footprint must lie inside the drawn buildable setback envelope
+  // Setback encroachment check: a ground building footprint must lie wholly inside the drawn buildable setback envelope
   const setbackZones = zones.filter((z) => isZoneOfCivilClass(z, SITE_LAYOUT_CLASS.setback));
   const encroachments: { readonly setbackId: string; readonly buildingId: string; readonly buildingName: string }[] = [];
   let checkedEnvelopes = 0;
@@ -866,8 +872,7 @@ export function evaluateSiteStatistics(
     if (!sbOut) continue;
     if (outlineAreaMm2(sbOut) > 0) checkedEnvelopes++;
     for (const fp of building.groundFootprints) {
-      const outside = fp.outline.some((v) => !pointInPolygon(v, sbOut));
-      if (outside) {
+      if (reachesOutside(fp.outline, sbOut)) {
         encroachments.push({ setbackId: sb.id, buildingId: fp.elementId, buildingName: fp.name });
       }
     }
@@ -1061,7 +1066,7 @@ export const siteStatisticsInput = z
 
 export const SITE_STATISTICS_CALC = defineCalc({
   id: "civil.site_statistics",
-  version: "1.1.1",
+  version: "1.1.2",
   domain: "civil",
   title: "Live site statistics, zoning compliance, open space, parking/ADA & ITE trip generation",
   summary:

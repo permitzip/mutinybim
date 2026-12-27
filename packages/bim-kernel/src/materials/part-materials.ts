@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { skinWears } from "../part-model/schema-2";
 import type { PartTypeDefinition } from "../parts";
 import type { MayLack } from "../stored-record";
 import type { MaterialDef } from "./contract";
@@ -119,11 +120,7 @@ export function partBodyMaterials({ geometry, model }: MayLack<Pick<PartTypeDefi
   geometry?.forEach(wears);
   for (const f of model?.features ?? []) {
     wears(f);
-    if (f.kind !== "skin") continue;
-    for (const patch of f.patches) {
-      wears(patch);
-      patch.materials?.forEach(wears);
-    }
+    if (f.kind === "skin") for (const m of skinWears(f)) if (m !== undefined) names.add(m);
   }
   return [...names];
 }
@@ -169,7 +166,8 @@ export function paintPart(definition: PartTypeDefinition, material: PartMaterial
   const features = model?.features.map((f) => {
     if (!("operation" in f) || f.operation !== "join" || (within && !within.has(f.id))) return f;
     if (f.kind !== "skin") return worn(f);
-    return worn({ ...f, patches: f.patches.map((p) => named({ ...p, ...(p.materials ? { materials: p.materials.map(named) } : {}) })) });
+    const surface = f.surface && { ...f.surface, ...(f.surface.materials ? { materials: f.surface.materials.map((m) => (takes(m) ? material.id : m)) } : {}) };
+    return worn({ ...f, ...(surface ? { surface } : {}), patches: f.patches.map((p) => named({ ...p, ...(p.materials ? { materials: p.materials.map(named) } : {}) })) });
   });
   const geometry = definition.geometry.map((solid) => (!within && takes(solid.material) ? { ...solid, material: material.id } : solid));
   if (found === 0) return null;
