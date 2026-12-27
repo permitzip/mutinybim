@@ -181,6 +181,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "lined-return-elbow-sound", title: "Lined return elbow: sound taken off, room noise and speech between offices",
     builds: "Draws two shop-built return elbows, each up from a ceiling grille, through a 90° turn and over, with a 1 in. liner. Reads one elbow's attenuation per octave band and the noise a ceiling unit leaves in the office (NC, with a limit on dBA) with mechanical.ductAcoustics, from entered sound power, then the speech carried to the next office up one elbow, across the ceiling space and down the other with mechanical.roomCrosstalk. Bands with no published value are withheld in words.",
     topics: ["acoustics", "sound", "noise", "duct noise", "sound attenuation", "attenuation", "octave band", "lined duct", "duct liner", "acoustic liner", "return elbow", "lined elbow", "sound boot", "transfer duct", "return air", "plenum return", "crosstalk", "speech privacy", "NC", "noise criteria", "dBA", "insertion loss", "sound power", "STC", "CAC", "silencer", "mechanical.ductAcoustics", "mechanical.roomCrosstalk", "M-405"] },
+  { name: "condensate-schematic", title: "Condensate drain schematic with a trap and an indirect waste receptor",
+    builds: "Plans a cooling unit, a trap and a receptor. Shows only the logical condensate links in a live HVAC schematic. Leaves pipe routing, slope, trap dimensions and the physical air gap to the piping design.",
+    topics: ["condensate", "condensate schematic", "condensate drain", "pan", "gravity drain", "indirect waste", "trap", "mechanical.linkSystems", "mechanical.createSchematicView"] },
   { name: "hydronic-outlet", title: "Connect a water outlet on equipment with air ducts",
     builds: "Plans a heater and coil and connects their heating water ports with mechanical.linkSystems. The link is logical and makes no pipe runs.",
     topics: ["mechanical.linkSystems", "hydronic outlet", "water outlet", "heating water supply", "sourcePort", "mixed air and water", "pipe connector", "hydronic link"] },
@@ -826,6 +829,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["asset register", "handover", "closeout", "cobie", "warranty", "maintenance", "expected life", "equipment list", "o&m", "facilities", "schedule"],
   },
   {
+    name: "install-progress",
+    title: "Installed status and progress against the 4D plan",
+    builds: "Draws four walls, puts them in two dated construction stages with a hand-entered percent, records two walls installed and one inspected with schedule.setInstallStatus, reads progress on a day with schedule.progress (plan state, % by count and by length, the recorded percent and whether they disagree, the late walls), reads one wall's status back, and places the same table on a new sheet as a live block.",
+    topics: ["installed", "install status", "progress", "4d", "construction stage", "late", "percent complete", "inspected", "site", "live block"],
+  },
+  {
     name: "install-sheet",
     title: "Install sheet for one assembly",
     builds: "Places a rooftop unit on its curb with a supply duct, a disconnect and a condensate trap, writes three install steps (each naming its elements and an instruction), reads them with documents.installSequence (each step's parts list; the trap is reported as in no step) and puts them on a new sheet M-731 with documents.installSheet: a live block and one isometric per step.",
@@ -1081,6 +1090,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Change a wall's type",
     builds: "Draws two 4 7/8 in partitions and retypes one to the 8 in CMU with building.setType: it takes the CMU's name and its 7 5/8 in (194 mm) thickness. Reports both walls.",
     topics: ["walls", "wall type", "retype", "type swap", "thickness", "cmu", "partition", "architecture"],
+  },
+  {
+    name: "door-type-ratings",
+    title: "Check a door type swap against every rating",
+    builds: "Draws a 1-hour STC 50 partition with two 45-minute STC 46 doors. building.ratings shows a fire-only replacement type would drop the STC, so that door is kept; the other is retyped to a 60-minute STC 46 type that keeps both. Reports the wall's ratings, the loss and the retyped door.",
+    topics: ["door type", "retype", "type swap", "rating", "fire rating", "sound", "acoustic", "stc", "barrier", "architecture"],
   },
   {
     name: "action-receipt-review",
@@ -2106,6 +2121,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["layout points", "point file", "total station", "robotic total station", "layout tool", "stakeout", "set out", "field layout", "northing easting", "site coordinates", "state plane", "grid intersections", "sleeves", "csv", "layout-points-csv", "survey basis", "documents.layoutPoints", "G-945"],
   },
   {
+    name: "site-safety-zones",
+    title: "Site safety zones as GeoJSON for a tracking system",
+    fixture: "showcase",
+    builds: "Lists every restricted area, hazard, muster point and floor outline marked in the model with its floor range, time window and centre in the saved survey system, and writes them as GeoJSON in that system for a worker or equipment tracking system (C-120 on Showcase). A model with no survey basis gets the zones and what to set, with no file.",
+    topics: ["site safety", "safety zones", "restricted area", "exclusion zone", "hazard", "muster point", "assembly point", "level boundary", "worker tracking", "equipment tracking", "geofence", "geojson", "site-zones-geojson", "survey basis", "civil.safetyZones", "civil.markSafetyZone", "C-120"],
+  },
+  {
     name: "questions-bcf",
     title: "Questions as a BCF 3.0 file",
     fixture: "showcase",
@@ -2531,6 +2553,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Reads the imported supply duct on Showcase G-937: the end cap on its start, read from a one-opening fitting the file left the kind of unsaid, and its two takeoffs, each set off the centre of the face it leaves through, with how far along the duct and across the face. Then reads which way an upright duct beside it is turned. Makes no edits.",
     fixture: "showcase",
     topics: ["ifc", "import", "imported", "fitting", "end cap", "takeoff", "tap", "tap offset", "IfcDuctFitting", "duct", "duct branches", "G-937", "upright duct", "which way is the riser turned"],
+  },
+  {
+    name: "ifc-pitched-reducer",
+    title: "Read the pitched drain reducer an imported drain came in with on sheet G-938",
+    builds: "Reads the imported 100 PVC drain on Showcase G-938, which falls 1/4\" per ft into a manhole's level inlet through a straight reducer laid along the drain: the transition on the drain's end, with the IFC file's GlobalId and its pitch in inches per foot. Makes no edits.",
+    fixture: "showcase",
+    topics: ["ifc", "import", "imported", "fitting", "reducer", "transition", "pitched", "drain", "sanitary", "manhole", "IfcPipeFitting", "round trip", "G-938", "pitched reducer", "reducer into a manhole"],
   },
   {
     name: "room-wall-finishes",

@@ -179,6 +179,34 @@ const KIT_ENTRIES_ALL: readonly KitEntry[] = [
     example: kitExampleSource("asset-register"),
   },
   {
+    name: "schedule.setInstallStatus",
+    summary: "Record elements installed or inspected on a day (status, on YYYY-MM-DD, by: who recorded it), through the normal edit spine: synced, merged, in history, one undo step per 500 elements. Each step keeps its own day, so recording the inspection keeps the install. A step already recorded with another day or name is refused unless replace: true; an inspection needs the install and can't predate it; status not_started (no on, no by) is a correction and needs replace: true. Refused while a peer doesn't read installed status. Not a design value: no geometry or quantity changes.",
+    signature: "setInstallStatus(ctx: ScriptContext, elementIds: readonly string[], spec: SetInstallStatusSpec): void",
+    topics: ["installed", "install status", "progress", "4d", "site", "inspected", "construction", "percent complete", "schedule"],
+    example: kitExampleSource("install-progress"),
+  },
+  {
+    name: "schedule.installStatus",
+    summary: "Each element's recorded installed status (not_started, installed, inspected) with each step's day and recorder, as of on (YYYY-MM-DD) when given: a step recorded after that day doesn't count. Ids not in the model are listed in missing; a stored record it can't read is named in problem.",
+    signature: "installStatus(ctx: ScriptContext, elementIds: readonly string[], options?: { on?: string }): InstallStatusRead",
+    topics: ["installed", "install status", "inspected", "site", "read back"],
+    example: kitExampleSource("install-progress"),
+  },
+  {
+    name: "schedule.progress",
+    summary: "Progress against the 4D plan on a day (on, YYYY-MM-DD; never the clock): per construction stage the plan's state and share of its span, elements installed and inspected by then, % by count and by the stage's measured quantity (the takeoff's measure rules; null with mixed measures, see quantities), the stage's hand-entered percent beside it with disagreement when more than disagreeOver points apart (default 10; exactly that agrees), late elements (due done, not installed) and those recorded after the day. stages omitted reads all, empty none; unknown ids are refused. Unmeasured elements and unreadable records are named, never dropped. Needs reads: { all: true }.",
+    signature: "progress(ctx: ScriptContext, options: ScheduleProgressOptions): InstallProgress",
+    topics: ["progress", "installed", "4d", "earned", "behind schedule", "late", "percent complete", "construction stage", "plan vs actual", "site"],
+    example: kitExampleSource("install-progress"),
+  },
+  {
+    name: "schedule.progressBlock",
+    summary: "A live installed-progress block for a sheet: pass template and options to documents.placeCalcBlock. It stores only the day (and stages, disagreeOver when given) and reads the stages and records again on every draw, so a status edit or its undo reprints it. Same table as schedule.progress.",
+    signature: "progressBlock(options: ScheduleProgressOptions): ProgressBlock",
+    topics: ["progress", "installed", "live block", "calc block", "sheet", "4d"],
+    example: kitExampleSource("install-progress"),
+  },
+  {
     name: "parts.setAssetCare",
     summary: "Store handover care on a part type in the model: warrantyStart (YYYY-MM-DD), warrantyYears (whole months), expectedLifeYears and maintenance tasks ({ task, intervalMonths, reference }). Fields left out keep what is stored; an empty task list clears them. warrantyStartPerUnit: true keeps the start on each unit (parts.setWarrantyStart). Plain type values; geometry and every other value are kept.",
     signature: "setAssetCare(ctx: ScriptContext, partTypeRef: string, input: AssetCareInput): { readonly typeId: string }",
@@ -2702,6 +2730,18 @@ export default defineScript({
     signature: "setType(ctx: ScriptContext, elementIds: string | readonly string[], typeId: string | null): void",
     example: layout(`    const wall = building.wall(ctx, { level: "L1", from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(20), y: units.ft(0) }, typeId: "architecture.type.interior_partition" });\n    building.setType(ctx, wall, "architecture.type.exterior_cmu_8");\n    const after = ctx.model.get(wall);\n    ctx.report("Retyped wall", { thicknessMm: after.kind === "wall" ? after.thickness : null });`),
     topics: ["type", "wall type", "roof type", "retype", "swap", "thickness", "cmu", "partition", "architecture"],
+  },
+  {
+    name: "building.ratings",
+    summary: "Every assembly rating an element carries (fire resistance, smoke barrier, sound class STC, and any rating an add-on registers), read from the element, then its type. Pass `typeId` to see each rating after a retype and the ones it would lose or lower, before you call `building.setType`: a door swapped for a type with the same fire rating can still drop its STC. A type the swap could not take (wrong kind, a window type on a door) is refused, and an element whose type is outside the read is refused rather than read as unrated (add \"element_type\" to reads.kinds). The A-1140 Showcase sheet prints the same rows live. Changes nothing.",
+    signature: "ratings(ctx: ScriptContext, elementId: string, opts?: { typeId?: string | null }): ElementRatingsReport",
+    example: layout(`    ctx.edit({ type: "create_element_type", typeId: "dt-45-stc46", name: "HM door 45 min STC 46", forKinds: ["opening"], values: { "arch.fire_rating": "45 min", "architecture.acoustic_rating": "STC 46" } });
+    ctx.edit({ type: "create_element_type", typeId: "dt-45", name: "HM door 45 min", forKinds: ["opening"], values: { "arch.fire_rating": "45 min" } });
+    const wall = building.wall(ctx, { level: "L1", from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(20), y: units.ft(0) } });
+    const door = building.door(ctx, { wall, along: units.ft(6), width: units.in(36), height: units.in(84), typeId: "dt-45-stc46" });
+    const swap = building.ratings(ctx, door, { typeId: "dt-45" });
+    ctx.report("Fire-only door swap", { now: swap.ratings.map((r) => r.label + ": " + (r.text ?? "none")), losses: swap.losses });`, '{ levels: true, kinds: ["wall", "opening", "element_type"] }'),
+    topics: ["rating", "fire rating", "sound", "acoustic", "stc", "smoke barrier", "door type", "retype", "swap", "barrier", "architecture"],
   },
   {
     name: "building.lock",
@@ -5415,7 +5455,7 @@ export default defineScript({
 
   {
     name: "documents.sheetsForElements",
-    summary: "Find every drawing sheet depicting any of `elementIds` via plan/section/3D viewports, linked details, or direct anchors.",
+    summary: "Find every drawing sheet that draws any of `elementIds`: a placed plan, section or 3D view of its discipline that would print it (its level and view range, crop or cut, groups, phase, hidden categories and elements), a detail that links it, or the sheet itself.",
     signature: "sheetsForElements(ctx: ScriptContext, elementIds: readonly string[]): readonly SheetElementMatch[]",
     example: layout(`    const ids = ctx.model.ofKind("part").slice(0, 2).map((p) => p.id);\n    const sheets = documents.sheetsForElements(ctx, ids);\n    ctx.report("Sheets", sheets.map((s) => s.sheetNumber));`, '{ levels: true, kinds: ["part", "sheet", "view"] }'),
     topics: ["sheets", "viewport", "traceability", "elements", "rfi", "submittal"],
@@ -6392,6 +6432,25 @@ export default defineScript({
     topics: ["civil", "landxml", "tin", "grading", "surface", "topography"],
   },
   {
+    name: "civil.safetyZones",
+    summary: "Site safety zones for a worker or equipment tracking system: every zone, space or slab marked with the value `site_safety.zone` (restricted, hazard, muster or level_boundary; civil.markSafetyZone), with its outlines in model millimetres, its level, its floor range (a zone outline's own bottom and top, otherwise the level's floor up to the next storey level, null when there is none) and its time window (`site_safety.from` / `site_safety.to`, ISO 8601). A zone of spaces on several levels is one zone per level; every boundary slab on a level is one level boundary. `site` gives each centre and the floor range in the saved survey system and its unit; without a survey basis it is null and `basisProblem` says what to set. Marked elements that can't be read are named in `skipped`, never dropped. `include` and `levels` filter (omitted: all; an empty or unknown entry is refused). Write the file with documents.exportModel(ctx, { format: \"site-zones-geojson\", zones }): GeoJSON in the saved projected CRS (easting, northing; never WGS 84), muster points as points, refused without a survey basis; the file names the model revision and its metadata records the SHA-256. Reads every level, site, zone, space, room and slab; a level or zone filtered run is refused. See site-safety-zones.",
+    signature: "safetyZones(ctx: ScriptContext, spec?: { include?: readonly (\"restricted\" | \"hazard\" | \"muster\" | \"level_boundary\")[]; levels?: readonly string[] }): SafetyZoneSet",
+    example: layout(`    const zones = civil.safetyZones(ctx, { include: ["restricted", "muster"] });
+    ctx.report("Site safety zones", zones.items.map((z) => ({ zone: z.name, kind: z.kind, level: z.levelName, ...(z.site?.centre ?? {}) })));
+    if (zones.items.length && !zones.basisProblem) documents.exportModel(ctx, { format: "site-zones-geojson", zones, fileName: "site-zones.geojson" });`, '{ levels: true, kinds: ["site", "zone", "space", "room", "slab"] }'),
+    topics: ["site safety", "safety zones", "restricted area", "exclusion zone", "hazard zone", "muster point", "assembly point", "level boundary", "floor boundary", "worker tracking", "equipment tracking", "geofence", "geojson", "site-zones-geojson", "site logistics", "crane swing", "survey basis", "C-120"],
+  },
+  {
+    name: "civil.markSafetyZone",
+    summary: "Marks zones, spaces or slabs as site safety zones for civil.safetyZones: sets `site_safety.zone` to restricted, hazard, muster or level_boundary (a slab only marks a level boundary), and an optional time window `from` / `to` (ISO 8601 date or date-time, from before to). A different kind or window already stored is refused unless `replace: true`; a window left out keeps the one stored. Returns the ids it marked.",
+    signature: "markSafetyZone(ctx: ScriptContext, spec: { ids: readonly string[]; kind: \"restricted\" | \"hazard\" | \"muster\" | \"level_boundary\"; from?: string; to?: string; replace?: boolean }): readonly string[]",
+    example: layout(`    const level = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.ft(0) });
+    const p = (x: number, y: number) => ({ x: x * 304.8, y: y * 304.8 });
+    ctx.edit({ type: "create_zone", zoneId: "crane-tc1", name: "Crane swing TC-1", purpose: "firm:site_logistics", outline: { levelId: level, outline: [p(0, 0), p(30, 0), p(30, 30), p(0, 30)] } });
+    civil.markSafetyZone(ctx, { ids: ["crane-tc1"], kind: "restricted", from: "2027-03-01", to: "2027-09-30" });`),
+    topics: ["site safety", "mark safety zone", "restricted area", "hazard zone", "muster point", "level boundary", "time window", "site_safety.zone", "site logistics"],
+  },
+  {
     name: "civil.featureLine",
     summary: "Authors a 3D grading feature line (`civil.feature_line`) with absolute elevations, grade-from-previous vertices, or surface-relative offsets. Use sweptPathTerrain on a swept_path line to enable terrain lint. Returns its element id.",
     signature: "featureLine(ctx: ScriptContext, spec: CivilFeatureLineSpec): string",
@@ -7081,10 +7140,10 @@ export default defineScript({
   },
   {
     name: "ifc.fittings",
-    summary: "The fittings on a pipe or duct run: an elbow, transition or cap at its `start` or `end`, and its branches (tap, tee, wye) along it, each with `fittingType`, `label`, the IFC file's `ifcGlobalId` (null: drawn here) and where it is (`at`, mm). For a measured cap, `at` gives the closing face. The run end stays at the joint. A branch also gives `branch.s` along the run from its start, the `face` it leaves through (`left`, `right`, `top`, `bottom`, or `level` off a riser with `dir`) and `t` across that face from its centre line (0: on it). For a measured tap, `tapDepthMm` gives the distance from that face to the straight branch, otherwise null. Include `run_fitting` in `reads.kinds`. Read-only.",
+    summary: "The fittings on a pipe or duct run: an elbow, transition or cap at its `start` or `end`, and its branches (tap, tee, wye) along it, each with `fittingType`, `label`, the IFC file's `ifcGlobalId` (null: drawn here) and where it is (`at`, mm). For a measured cap, `at` gives the closing face. The run end stays at the joint. A branch also gives `branch.s` along the run from its start, the `face` it leaves through (`left`, `right`, `top`, `bottom`, or `level` off a riser with `dir`) and `t` across that face from its centre line (0: on it). For a measured tap, `tapDepthMm` gives the distance from that face to the straight branch, otherwise null. An elbow, transition or cap on the start or end also gives `pitchInPerFt`: rise per foot of plan of its steepest non-plumb opening (a reducer laid along a draining run reports the run's fall; see ifc-pitched-reducer, G-938). Include `run_fitting` in `reads.kinds`. Read-only.",
     signature: "fittings(ctx: ScriptContext, runId: string): IfcRunFittingsRead",
     example: kitExampleSource("ifc-fittings"),
-    searchPhrases: ["fittings on an imported duct", "end cap from the IFC file", "takeoff off the centre of a duct", "where does the tap sit on the run", "imported pipe fittings and their GlobalIds"],
+    searchPhrases: ["fittings on an imported duct", "end cap from the IFC file", "takeoff off the centre of a duct", "where does the tap sit on the run", "imported pipe fittings and their GlobalIds", "pitched reducer into a manhole from IFC"],
     topics: ["ifc", "import", "imported", "fitting", "IfcDuctFitting", "IfcPipeFitting", "end cap", "cap", "tap", "takeoff", "branch", "tap offset", "elbow", "transition"],
   },
   {

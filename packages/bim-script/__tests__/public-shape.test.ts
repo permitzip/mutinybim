@@ -20,14 +20,16 @@ const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
 function kitShape(): string {
   const functions = KIT_ENTRIES.map((e) => `${e.name} :: ${oneLine(e.signature)}`).sort();
   const commands = [...new Set(scriptCommands().map((c) => `${c.type} (${c.from})`))].sort();
+  // Keep the inventory mergeable when independent changes add distinct rows.
+  // The complete sorted lists below already capture additions and removals.
   return [
     "# Script kit public shape. Written by packages/bim-script/__tests__/public-shape.test.ts;",
     "# rewrite with UPDATE_GOLDEN=1 and commit the result. See docs/COMPATIBILITY.md.",
     "",
-    `## Kit functions (${functions.length}: name :: signature)`,
+    "## Kit functions (name :: signature)",
     ...functions,
     "",
-    `## Edit commands (${commands.length}: type (from))`,
+    "## Edit commands (type (from))",
     ...commands,
     "",
   ].join("\n");

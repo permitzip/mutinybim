@@ -3341,6 +3341,50 @@ export default defineScript({
 });
 ```
 
+## Condensate drain schematic with a trap and an indirect waste receptor
+
+Plans a cooling unit, a trap and a receptor. Shows only the logical condensate links in a live HVAC schematic. Leaves pipe routing, slope, trap dimensions and the physical air gap to the piping design.
+
+Run it: `npm run example -- condensate-schematic`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/condensate-schematic.ts`](../../packages/bim-script/examples/condensate-schematic.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Logical drainage only. The receptor's inlet represents the receiving side of an indirect discharge. */
+import { building, defineScript, documents, mechanical, parts, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "route",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Plan the condensate path from a cooling unit through a trap to an indirect waste receptor." });
+    const mm = units.mm;
+    building.level(ctx, { name: "Drainage example", elevation: mm(0) });
+    const pipe = { domain: "pipe", systemKind: "condensate", diameter: units.in(1), shape: "round" } as const;
+    for (const [partId, name, mark] of [
+      ["cd-unit", "Cooling unit", "CU-1"], ["cd-trap", "Condensate trap", "TRAP-1"], ["cd-receptor", "Indirect waste receptor", "IW-1"],
+    ] as const) {
+      const part = parts.part(name, { type: "Example", category: partId === "cd-unit" ? "mechanical_equipment" : partId === "cd-trap" ? "pipe_accessory" : "plumbing_fixture" });
+      part.box({ length: mm(450), width: mm(400), height: mm(400) });
+      if (partId === "cd-unit") {
+        part.connector("left", { id: "air", label: "Air", domain: "duct", systemKind: "return_air", diameter: mm(250), shape: "round", flowDirection: "in" });
+      } else {
+        part.connector("left", { ...pipe, id: "in", label: "In", flowDirection: "in" });
+      }
+      if (partId !== "cd-receptor") part.connector("right", { ...pipe, id: "drain", label: "Drain", flowDirection: "out" });
+      ctx.edit({ type: "plan_part", partId, typeId: "example." + partId, partType: part.build(), mark });
+    }
+    mechanical.linkSystems(ctx, { id: "cd-pan-link", sourceId: "cd-unit", sourcePort: "drain", members: [{ elementId: "cd-trap", connector: "in" }],
+      design: { kind: "flow", pipeSize: "1 in" } });
+    mechanical.linkSystems(ctx, { id: "cd-trap-link", sourceId: "cd-trap", sourcePort: "drain", members: [{ elementId: "cd-receptor", connector: "in" }],
+      design: { kind: "flow", service: "condensate", label: "Indirect discharge", dashed: true } });
+    const view = mechanical.createSchematicView(ctx, { id: "cd-view", kind: "hvac_system_schematic", systemScope: "condensate", name: "Cooling unit condensate" });
+    ctx.report("Condensate schematic", documents.printedSize(ctx, view.viewId));
+    ctx.label("Plan a condensate drain and draw the logical connections");
+  },
+});
+```
+
 ## Connect a water outlet on equipment with air ducts
 
 Plans a heater and coil and connects their heating water ports with mechanical.linkSystems. The link is logical and makes no pipe runs.
@@ -18428,6 +18472,86 @@ export default defineScript({
 });
 ```
 
+## Installed status and progress against the 4D plan
+
+Draws four walls, puts them in two dated construction stages with a hand-entered percent, records two walls installed and one inspected with schedule.setInstallStatus, reads progress on a day with schedule.progress (plan state, % by count and by length, the recorded percent and whether they disagree, the late walls), reads one wall's status back, and places the same table on a new sheet as a live block.
+
+Run it: `npm run example -- install-progress`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/install-progress.ts`](../../packages/bim-script/examples/install-progress.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Installed status per element, and progress against the 4D plan (#2291).
+ *
+ * The script draws four walls and puts them in two dated construction
+ * stages: the east walls from 2027-01-04 to 2027-01-29, with 20% complete
+ * entered by hand, and the west walls through February. It records two east
+ * walls installed on 2027-01-10 and one of them inspected on 2027-01-20, then
+ * reads progress on 2027-01-31.
+ *
+ * Counted by hand: the east stage is due done by then and two of its three
+ * walls are installed, so 66.7% by count and by length (the walls are the
+ * same length). That is more than 10 points from the 20% entered, so the read
+ * says they disagree. The third east wall is late. The west stage hasn't
+ * started, so nothing there is late.
+ *
+ * Each step keeps its own day, so the inspection doesn't erase the install.
+ * Recording the install again with another day is refused unless you pass
+ * replace: true. The stage's entered percent is never changed.
+ *
+ * Last, it places the same table on a new sheet as a live block: the block
+ * stores only the day, and reads the model each time the sheet draws.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- install-progress`.
+ */
+import { building, defineScript, documents, schedule, units } from "@permitzip/bim-script";
+
+const { m, mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    on: { type: "text", label: "Day to read progress on (YYYY-MM-DD)", default: "2027-01-31", maxLength: 10 },
+  },
+  notes: { publicNote: "Worked example: walls recorded installed and inspected, read against two dated stages, and a live progress table on a sheet." },
+  run(ctx, { on }) {
+    // Far from anything else, so it also runs on a model that already has a building (the Showcase).
+    const at = (x: number, y: number) => ({ x: mm(260_000 + x), y: mm(y) });
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: m(0) });
+    const wall = (x: number) => building.wall(ctx, { level, from: at(x, 0), to: at(x, 4000), thickness: mm(150), height: m(3) });
+    const east = [wall(0), wall(3000), wall(6000)];
+    const west = [wall(9000)];
+
+    const eastStage = schedule.addStage(ctx, { name: "Example east walls", plannedStart: "2027-01-04", plannedFinish: "2027-01-29", percentComplete: 20, elementIds: east });
+    const westStage = schedule.addStage(ctx, { name: "Example west walls", plannedStart: "2027-02-01", plannedFinish: "2027-02-26", elementIds: west });
+
+    schedule.setInstallStatus(ctx, [east[0]!, east[1]!], { status: "installed", on: "2027-01-10", by: "Framing crew" });
+    schedule.setInstallStatus(ctx, [east[0]!], { status: "inspected", on: "2027-01-20", by: "Site inspector" });
+
+    const progress = schedule.progress(ctx, { on, stages: [eastStage, westStage] });
+    ctx.report("Progress", progress.stages.map((s) => ({
+      stage: s.name,
+      plan: `${s.plannedState} (${s.plannedPercent ?? "-"}% of its span)`,
+      installed: `${s.installed} of ${s.elementCount} (${s.inspected} inspected)`,
+      byCount: s.percentByCount,
+      byQuantity: s.percentByQuantity,
+      recorded: s.recordedPercent,
+      disagree: s.disagreement ? `${s.disagreement.difference} points apart` : "no",
+      late: s.late,
+    })));
+    ctx.report("Totals", progress.totals);
+    ctx.report("East wall 1, read back", schedule.installStatus(ctx, [east[0]!]).rows[0]);
+
+    const block = schedule.progressBlock({ on, stages: [eastStage, westStage] });
+    const sheet = documents.sheet(ctx, { number: "G-989", name: "EXAMPLE INSTALLED PROGRESS (LIVE)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(19), y: units.mm(40) }, { title: `INSTALLED AGAINST PLAN ON ${on}`, options: block.options, textSize: units.mm(1.8) });
+    ctx.label(`Recorded 2 walls installed; progress on ${on} placed live on G-989`);
+  },
+});
+```
+
 ## Install sheet for one assembly
 
 Places a rooftop unit on its curb with a supply duct, a disconnect and a condensate trap, writes three install steps (each naming its elements and an instruction), reads them with documents.installSequence (each step's parts list; the trap is reported as in no step) and puts them on a new sheet M-731 with documents.installSheet: a live block and one isometric per step.
@@ -20774,6 +20898,63 @@ export default defineScript({
     ctx.label("Type swap: partition to 8 in CMU");
     ctx.note({ publicNote: "Demonstrate a wall type change: a partition retyped to the 8 in CMU takes the CMU's thickness and name." });
     ctx.report("Wall type swap", { before, after, unchanged: read(kept) });
+  },
+});
+```
+
+## Check a door type swap against every rating
+
+Draws a 1-hour STC 50 partition with two 45-minute STC 46 doors. building.ratings shows a fire-only replacement type would drop the STC, so that door is kept; the other is retyped to a 60-minute STC 46 type that keeps both. Reports the wall's ratings, the loss and the retyped door.
+
+Run it: `npm run example -- door-type-ratings`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/door-type-ratings.ts`](../../packages/bim-script/examples/door-type-ratings.ts).
+
+```ts
+/**
+ * Checks what a door type swap does to every rating before making it.
+ * A 1-hour STC 50 partition hosts a 45-minute STC 46 door. The proposed
+ * replacement type keeps the fire rating but has no sound class:
+ * `building.ratings` with `typeId` reports the STC the swap would lose, so the
+ * script keeps the door as it is and says why. A second door, whose type
+ * swap keeps both ratings, is retyped. The run is one undo step.
+ *
+ * Run locally with `npm run example -- door-type-ratings`.
+ */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "element_type"] },
+  parameters: {},
+  run(ctx) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { id: "L1", name: "Level 1", elevation: ft(0) });
+
+    // 1. Rated types: one wall, three doors (fire and sound in the same schema).
+    ctx.edit({ type: "create_element_type", typeId: "rated-wall-1h-stc50", name: "Partition 1 h STC 50", forKinds: ["wall"], values: { "arch.fire_resistance": 1, "architecture.acoustic_rating": "STC 50" } });
+    ctx.edit({ type: "create_element_type", typeId: "rated-door-45-stc46", name: "HM door 45 min STC 46", forKinds: ["opening"], values: { "arch.fire_rating": "45 min", "architecture.acoustic_rating": "STC 46" } });
+    ctx.edit({ type: "create_element_type", typeId: "rated-door-45", name: "HM door 45 min", forKinds: ["opening"], values: { "arch.fire_rating": "45 min" } });
+    ctx.edit({ type: "create_element_type", typeId: "rated-door-60-stc46", name: "HM door 60 min STC 46", forKinds: ["opening"], values: { "arch.fire_rating": "60 min", "architecture.acoustic_rating": "STC 46" } });
+
+    // 2. The wall and two doors of the same type.
+    const wall = building.wall(ctx, { id: "rated-wall", level, from: { x: ft(0), y: ft(-44) }, to: { x: ft(24), y: ft(-44) }, typeId: "rated-wall-1h-stc50" });
+    const kept = building.door(ctx, { id: "rated-door-a", wall, along: ft(6), width: units.in(36), height: units.in(84), mark: "R1", typeId: "rated-door-45-stc46" });
+    const swapped = building.door(ctx, { id: "rated-door-b", wall, along: ft(16), width: units.in(36), height: units.in(84), mark: "R2", typeId: "rated-door-45-stc46" });
+
+    // 3. A fire-only swap would drop the STC: report it and keep the door.
+    const fireOnly = building.ratings(ctx, kept, { typeId: "rated-door-45" });
+    // 4. This swap keeps both ratings (and raises the fire rating): make it.
+    const upgrade = building.ratings(ctx, swapped, { typeId: "rated-door-60-stc46" });
+    if (upgrade.losses.length === 0) building.setType(ctx, swapped, "rated-door-60-stc46");
+
+    const words = (r: ReturnType<typeof building.ratings>) => r.ratings.filter((x) => x.text !== null).map((x) => `${x.label}: ${x.text}`);
+    ctx.label("Door type swap, checked against every rating");
+    ctx.note({ publicNote: "Compare a door type swap against fire, smoke and sound ratings before retyping: a fire-only swap that drops the STC is kept back." });
+    ctx.report("Door type ratings", {
+      wall: words(building.ratings(ctx, wall)),
+      keptBack: { door: "R1", wouldLose: fireOnly.losses },
+      retyped: { door: "R2", losses: upgrade.losses, now: words(building.ratings(ctx, swapped)) },
+    });
   },
 });
 ```
@@ -36061,6 +36242,62 @@ export default defineScript({
 });
 ```
 
+## Site safety zones as GeoJSON for a tracking system
+
+Lists every restricted area, hazard, muster point and floor outline marked in the model with its floor range, time window and centre in the saved survey system, and writes them as GeoJSON in that system for a worker or equipment tracking system (C-120 on Showcase). A model with no survey basis gets the zones and what to set, with no file.
+
+Run it: `npm run example -- site-safety-zones --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/site-safety-zones.ts`](../../packages/bim-script/examples/site-safety-zones.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Site safety zones for a worker or equipment tracking system: restricted
+ * areas, hazards, muster points and the outline of each floor, written as
+ * GeoJSON in the model's saved survey system so the tracking system can load
+ * them as geofences. On Showcase, sheet C-120 lists the same zones.
+ *
+ * A zone, space or slab is a site safety zone when its value
+ * `site_safety.zone` says which kind (civil.markSafetyZone sets it, with an
+ * optional time window). Each zone carries its floor range: an outline zone's
+ * own bottom and top, otherwise its level's floor up to the next storey.
+ *
+ * The coordinates are easting and northing in the saved projected coordinate
+ * system, never WGS 84: the file names the system, its unit, the vertical
+ * datum and the model revision, and its metadata records its SHA-256. A model
+ * with no saved survey basis gets the zones and a sentence saying what to set,
+ * and no file.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- site-safety-zones --showcase`.
+ */
+import { civil, defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["site", "zone", "space", "room", "slab"] },
+  parameters: {},
+  run(ctx) {
+    const zones = civil.safetyZones(ctx);
+    ctx.report("Site safety zones", zones.items.map((z) => ({
+      zone: z.name, kind: z.kind, level: z.levelName, outlines: z.polygons.length,
+      window: z.window ? `${z.window.from ?? "..."} to ${z.window.to ?? "..."}` : "always",
+      ...(z.site ? { easting: z.site.centre.easting, northing: z.site.centre.northing, bottom: z.site.bottom, top: z.site.top ?? "open" } : {}),
+    })));
+    if (zones.skipped.length) ctx.report("Not exported", zones.skipped);
+    if (zones.basisProblem) {
+      ctx.report("Zone file", zones.basisProblem);
+      return;
+    }
+    if (zones.items.length === 0) {
+      ctx.report("Zone file", "Nothing is marked as a site safety zone. Mark a zone, space or slab with civil.markSafetyZone.");
+      return;
+    }
+    ctx.report("Survey basis", `${zones.basis} (${zones.unit})`);
+    documents.exportModel(ctx, { format: "site-zones-geojson", zones, fileName: "site-safety-zones.geojson", label: "Site safety zones (GeoJSON)" });
+  },
+});
+```
+
 ## Questions as a BCF 3.0 file
 
 Lists every question as the BCF 3.0 topic it becomes (comments from answers and replies, subject elements, the saved 3D view's camera, private notes left out) and writes them as a .bcf file for a coordination tool, subject elements named by the IFC export's GlobalIds (G-980 on Showcase). A model with no questions gets a sentence and no file.
@@ -40038,6 +40275,52 @@ export default defineScript({
       const { size, plumb, widthAxis } = routes.section(ctx, RISER);
       ctx.report("Upright duct", { size, plumb, widthAxis });
     }
+  },
+});
+```
+
+## Read the pitched drain reducer an imported drain came in with on sheet G-938
+
+Reads the imported 100 PVC drain on Showcase G-938, which falls 1/4" per ft into a manhole's level inlet through a straight reducer laid along the drain: the transition on the drain's end, with the IFC file's GlobalId and its pitch in inches per foot. Makes no edits.
+
+Run it: `npm run example -- ifc-pitched-reducer --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/ifc-pitched-reducer.ts`](../../packages/bim-script/examples/ifc-pitched-reducer.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- ifc-pitched-reducer --showcase
+ *
+ * Reads the reducer an imported drain came in with. Showcase sheet G-938 has a
+ * 100 PVC drain from an IFC file falling 1/4" per foot into a manhole's level
+ * 150 inlet through a straight reducer. The route lays the reducer along the
+ * drain, so both of its connection points in the file point along the fall.
+ * The import keeps that pitch when both points confirm it, and the reducer
+ * comes in as a native transition instead of staying linked as a turn.
+ *
+ * `ifc.fittings` reads the drain's fittings: the transition on its end, with
+ * the file's GlobalId and `pitchInPerFt` (the drain's fall). On a model
+ * without G-938 the drain isn't there, so the script reports that and stops.
+ * Makes no edits.
+ */
+import { defineScript, ifc } from "@permitzip/bim-script";
+
+const DRAIN = "imp.showcase-ifc-pitched-reducer.2pItChDDrAiN0dQX3x8vUa";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["run_segment", "run_fitting"] },
+  parameters: {},
+  run(ctx) {
+    if (!ctx.model.find(DRAIN)) {
+      ctx.report("No imported drain", "This model has no imported drain from G-938. Run with --showcase.");
+      return;
+    }
+    const run = ifc.fittings(ctx, DRAIN);
+    const reducer = run.fittings.find((f) => f.fittingType === "transition");
+    ctx.report("Drain fittings", run.fittings.map((f) => ({ kind: f.fittingType, on: f.on, globalId: f.ifcGlobalId, at: f.at, pitchInPerFt: f.pitchInPerFt ?? null })));
+    ctx.report("Reducer", reducer
+      ? `A native ${reducer.label} on the drain's ${reducer.on}, pitched ${reducer.pitchInPerFt ?? 0}" per ft along the drain (GlobalId ${reducer.ifcGlobalId ?? "none"}).`
+      : "The drain has no transition: the reducer stayed linked.");
   },
 });
 ```

@@ -49,6 +49,7 @@ import {
   isHydronicSupplyKind,
   isSchematicLoopKind,
   isSchematicCategory,
+  type MechanicalLogicalLink,
 } from "../connections/couplings";
 import { controlsIndexOf } from "../controls/resolve";
 import { airflowText, airPressureText, isReturnAirStream } from "../connections/air-link-flow";
@@ -513,16 +514,31 @@ function discoverRoutedSystemEdges(
   return { edges, orphanRunElementId, partIds };
 }
 
+/** Only explicit gravity drain links. A description alone cannot turn a duct or a waste connector into a drain port. */
+function condensateLink(elements: Elements, entry: MechanicalLogicalLink): boolean {
+  if (entry.service !== "condensate" || entry.kind !== "flow") return false;
+  const drainPort = (id: ElementId, port: string, wrongWay: "in" | "out"): boolean => {
+    const part = elements[id];
+    if (part?.kind !== "part") return false;
+    const def = partDefOf(elements, part);
+    const c = def && resolveConnectors(def, part.values, port)[0];
+    return c?.domain === "pipe" && c.systemKind === "condensate" && c.flowDirection !== wrongWay;
+  };
+  return drainPort(entry.sourceId, entry.sourcePort, "in") && drainPort(entry.targetId, entry.targetPort, "out");
+}
+
 type ParsedScope =
   | { readonly mode: "all" }
   | { readonly mode: "air" }
   | { readonly mode: "hydronic" }
+  | { readonly mode: "condensate" }
   | { readonly mode: "focus"; readonly query: string };
 
 function parseScope(scope?: string): ParsedScope {
   if (!scope) return { mode: "all" };
   const s = scope.trim().toLowerCase();
   if (s === "" || s === "all" || s === "coupled") return { mode: "all" };
+  if (s === "condensate") return { mode: "condensate" };
   if (s === "air" || s === "airside" || s === "air_side") return { mode: "air" };
   if (s === "hydronic" || s === "plant" || s === "waterside") return { mode: "hydronic" };
   return { mode: "focus", query: s };
@@ -534,9 +550,12 @@ function parseScope(scope?: string): ParsedScope {
  */
 export function hvacSystemSchematicGraph(elements: Elements, hints: DiagramHints = {}, context: DiagramBuildContext = { units: "imperial" }): DiagramGraph {
   const hidden = new Set<string>(hints.hidden ?? []);
-  const showControls = hints.showControls !== false;
   const wantKinds = hints.systemKinds && hints.systemKinds.length > 0 ? new Set(hints.systemKinds) : null;
   const scope = parseScope(hints.systemScope);
+  // Open gravity drains do not take part in air or closed water loops.
+  const drains = scope.mode === "condensate" || (wantKinds?.size === 1 && wantKinds.has("condensate"));
+  if (drains && (scope.mode === "air" || scope.mode === "hydronic")) return { roots: [], warnings: [], reads: [] };
+  const showControls = !drains && hints.showControls !== false;
 
   const reads = new Set<ElementId>();
   const warnings: DiagramGraph["warnings"][number][] = [];
@@ -553,7 +572,7 @@ export function hvacSystemSchematicGraph(elements: Elements, hints: DiagramHints
   };
 
   // 1. Walk routed air + hydronic MEP systems
-  const systems = elementsOfKind(elements, "mep_system")
+  const systems = drains ? [] : elementsOfKind(elements, "mep_system")
     .filter((s) => {
       if (hidden.has(s.id)) return false;
       if (wantKinds && !wantKinds.has(s.systemKind)) return false;
@@ -568,7 +587,7 @@ export function hvacSystemSchematicGraph(elements: Elements, hints: DiagramHints
     .sort((a, b) => cmp(a.name, b.name) || cmp(a.id, b.id));
 
   const runIdsBySystem = new Map<ElementId, ElementId[]>();
-  for (const el of elementsOfKind(elements, "run_segment", "run_fitting")) {
+  for (const el of drains ? [] : elementsOfKind(elements, "run_segment", "run_fitting")) {
     if (!el.systemId) continue;
     let list = runIdsBySystem.get(el.systemId);
     if (!list) {
@@ -583,7 +602,7 @@ export function hvacSystemSchematicGraph(elements: Elements, hints: DiagramHints
   }));
   // A shared controller or logical link must not bring back equipment on a hidden
   // system. Equipment also connected to a visible run stays on the drawing.
-  if (hidden.size > 0) {
+  if (!drains && hidden.size > 0) {
     const shown = new Set(routed.flatMap(({ disc }) => [...disc.partIds]));
     for (const sys of elementsOfKind(elements, "mep_system")) {
       if (!hidden.has(sys.id)) continue;
@@ -686,7 +705,7 @@ export function hvacSystemSchematicGraph(elements: Elements, hints: DiagramHints
   }
 
   // 2. Include unrouted modular HVAC / hydronic equipment parts
-  for (const part of elementsOfKind(elements, "part")) {
+  for (const part of drains ? [] : elementsOfKind(elements, "part")) {
     if (hidden.has(part.id)) continue;
     if (!isPartHvacRelevant(elements, part)) continue;
     const band = classifyHvacKind(elements, part);
@@ -703,11 +722,13 @@ export function hvacSystemSchematicGraph(elements: Elements, hints: DiagramHints
   // 3. Follow equipment links and their connected control networks.
   appendSchematicLinks(logical, {
     elements, partIds, reads, edges: rawEdges, routedKeySet, serviceCode: streamCode,
-    includesService: (entry) =>
-      isHvacSystemKind(entry.service) &&
-      (!wantKinds || wantKinds.has(entry.service)) &&
-      (scope.mode !== "air" || !isSchematicLoopKind(entry.service)) &&
-      (scope.mode !== "hydronic" || !isAirSystemKind(entry.service)),
+    includesService: (entry) => {
+      if (wantKinds && !wantKinds.has(entry.service)) return false;
+      if (drains) return condensateLink(elements, entry);
+      return isHvacSystemKind(entry.service) &&
+        (scope.mode !== "air" || !isSchematicLoopKind(entry.service)) &&
+        (scope.mode !== "hydronic" || !isAirSystemKind(entry.service));
+    },
   });
 
   // 3b. Control points bring in the device they are on and the controller they land on, whatever trade either is.
@@ -782,16 +803,25 @@ export function hvacSystemSchematicGraph(elements: Elements, hints: DiagramHints
     }
   }
 
+  // Use the three existing left-to-right columns for the source, inline devices and receptor.
+  // A drain receptor is a receiving port, even when its part is a plumbing fixture.
+  const incoming = new Set(drains ? rawEdges.map((e) => e.toNodeId) : []);
+  const outgoing = new Set(drains ? rawEdges.map((e) => e.fromNodeId) : []);
+  const column = (part: PartInstance): HvacBandKind => {
+    if (!drains) return classifyHvacKind(elements, part);
+    return !incoming.has(part.id) ? "air_handler" : outgoing.has(part.id) ? "air_zone" : "air_terminal";
+  };
+
   // 5. Build deterministic DiagramNodes
   const entries = [...includedPartIds]
     .map((id) => elements[id])
     .filter((el): el is PartInstance => el?.kind === "part")
-    .filter((part) => showControls || classifyHvacKind(elements, part) !== "controls")
     .map((part) => ({
       part,
-      band: classifyHvacKind(elements, part),
+      band: column(part),
       name: partLabelOf(elements, part),
     }))
+    .filter(({ band }) => showControls || band !== "controls")
     .sort(
       (a, b) =>
         BAND_ORDER[a.band] - BAND_ORDER[b.band] ||
@@ -823,10 +853,10 @@ export function hvacSystemSchematicGraph(elements: Elements, hints: DiagramHints
     roots.push({
       id: part.id,
       elementId: part.id,
-      kind: band,
+      kind: drains ? "condensate" : band,
       labelKind: "equipment",
       name,
-      lines: buildHvacEquipmentLines(
+      lines: drains ? [{ text: name, bold: true }] : buildHvacEquipmentLines(
         elements,
         part,
         liveCfmByPart.get(part.id) ?? 0,
@@ -834,7 +864,7 @@ export function hvacSystemSchematicGraph(elements: Elements, hints: DiagramHints
         context.units,
       ),
       levelId: part.levelId,
-      service: primaryService,
+      service: drains ? "condensate" : primaryService,
       children: [],
       role,
       ...(sections.length > 0 ? { sections } : {}),
@@ -1039,7 +1069,7 @@ function measureHvacNode(elements: Elements, node: DiagramNode, showInternalSect
         values: mergedValues,
         showInternalSections,
       });
-      const airStates = probe.sectionBoxes.length > 0 ? unitAirStates(elements, el, def, units) : null;
+      const airStates = node.kind !== "condensate" && probe.sectionBoxes.length > 0 ? unitAirStates(elements, el, def, units) : null;
       return {
         def,
         values: mergedValues,
@@ -1065,7 +1095,7 @@ function measureHvacNode(elements: Elements, node: DiagramNode, showInternalSect
 export function layoutHvacSystemSchematic(input: DiagramGraphLayoutInput): DiagramGraphLayoutResult {
   const { elements, graph, roots, hints } = input;
   const showInternalSections = hints.showInternalSections !== false;
-  const showControls = hints.showControls !== false;
+  const showControls = hints.showControls !== false && roots[0]?.kind !== "condensate";
 
   const items: OneLineItem[] = [];
   const nodes: DiagramLayoutNode[] = [];
@@ -1086,6 +1116,10 @@ export function layoutHvacSystemSchematic(input: DiagramGraphLayoutInput): Diagr
     controls: [],
   };
   for (const r of roots) {
+    if (r.kind === "condensate") {
+      byBand[r.role === "source" ? "air_handler" : r.role === "device" ? "air_zone" : "air_terminal"].push(r);
+      continue;
+    }
     const k: HvacBandKind =
       r.kind === "air_handler" ||
       r.kind === "air_zone" ||
@@ -1655,6 +1689,7 @@ export const HVAC_SYSTEM_SCHEMATIC_GRAPH_ROW: DiagramGraphDef = {
     schematicHints: true,
     scopePresets: [
       { id: "all", label: "Coupled air + hydronic plant", scope: undefined },
+      { id: "condensate", label: "Condensate drain links", scope: "condensate" },
       { id: "air", label: "Air-side only", scope: "air" },
       { id: "hydronic", label: "Hydronic plant only", scope: "hydronic" },
     ],
