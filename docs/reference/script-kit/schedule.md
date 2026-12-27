@@ -6,7 +6,7 @@
 
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
-- [`schedule.assetRegister`](#scheduleassetregister): Asset register for handover: one row per placed part the filter takes (categories, families, spaces; omitted takes all, an empty list none) with its stable id, type, level, the space found by location, the systems of joined runs, manufacturer, model, warranty end, expected life and maintenance tasks.
+- [`schedule.assetRegister`](#scheduleassetregister): Asset register for handover: one row per placed part the filter takes (categories, families, spaces; omitted takes all, an empty list none) with its stable id, type, level, the space found by location, its systems (joined runs' systems, and for a panel, transformer, switchboard or device the power feeder chain read up its served-from circuit and feeders: 'Power: MDP-2,4,6 > T-1'), manufacturer, model, warranty end, expected life and maintenance tasks.
 - [`schedule.billOfMaterials`](#schedulebillofmaterials): Bill of materials by product type: one row per part type with placed parts, with its count, product (or "Generic, not selected"), cut sheet, selection basis, linked submittals and the lead time stored with parts.setLeadTime. longLeadOver flags a type whose stored lead time, with its source, is over it.
 - [`schedule.playback`](#scheduleplayback): Read a planned 4D playback frame for YYYY-MM-DD.
 - [`schedule.stages`](#schedulestages): List all 4D construction stages and milestones in sequence order with element counts, planned/baseline dates, dependencies, split segments, and recorded % complete.
@@ -20,13 +20,13 @@ Every example below is a complete script that passes the kit's checks; the kit's
 
 ## schedule.assetRegister
 
-Asset register for handover: one row per placed part the filter takes (categories, families, spaces; omitted takes all, an empty list none) with its stable id, type, level, the space found by location, the systems of joined runs, manufacturer, model, warranty end, expected life and maintenance tasks. Each value has a basis: type, instance, inferred or missing. missing counts each field; summary says what share of rows lacks it; problems lists stored values it can't read and parts whose type is gone. Nothing is guessed. Reads part, part_type, level, space, room, run_segment, run_fitting and mep_system.
+Asset register for handover: one row per placed part the filter takes (categories, families, spaces; omitted takes all, an empty list none) with its stable id, type, level, the space found by location, its systems (joined runs' systems, and for a panel, transformer, switchboard or device the power feeder chain read up its served-from circuit and feeders: 'Power: MDP-2,4,6 > T-1'), manufacturer, model, warranty end, expected life and maintenance tasks. Each value has a basis: type, instance, inferred or missing. missing counts each field; summary says what share of rows lacks it; problems lists stored values it can't read, served-from links it can't read (gone, or not listing the part back) or chains that stop early, and parts whose type is gone. Nothing is guessed. Reads part, part_type, level, space, room, run_segment, run_fitting, mep_system and service_link.
 
 ```ts
 assetRegister(ctx: ScriptContext, options?: AssetRegisterReadOptions): AssetRegister
 ```
 
-Topics: asset register, handover, closeout, cobie, warranty, maintenance, expected life, equipment list, o&m, basis, missing
+Topics: asset register, handover, closeout, cobie, warranty, maintenance, expected life, equipment list, o&m, basis, missing, fed from, feeder chain, electrical system
 
 <details><summary>Example script</summary>
 
@@ -37,12 +37,16 @@ Topics: asset register, handover, closeout, cobie, warranty, maintenance, expect
  *
  * The script draws a plant room and places three units in it: a water heater
  * with a product, a pump whose warranty starts on its own day, and a panel
- * with no model yet. It stores each type's warranty, expected life and
+ * with no model yet. It adds a switchboard and a transformer fed from it by a
+ * served-from feeder. It stores each type's warranty, expected life and
  * maintenance tasks as type values, gives the pump its own start date, then
  * reads the register and makes a live schedule of it.
  *
  * Each value says where it came from: `type` (the part type), `instance` (the
- * unit itself), `inferred` (the space found by location) or `missing`. The
+ * unit itself), `inferred` (the space found by location, the system read from
+ * joined runs or up the served-from feeders) or `missing`. The transformer's
+ * system is the feeder chain above it ("Power: MDP-2,4,6"); the switchboard is
+ * fed by nothing in the model, so its system is missing, not guessed. The
  * panel's model is missing on purpose, so the register counts it and says
  * what share of rows lack it. Nothing is guessed.
  *
@@ -58,7 +62,7 @@ const at = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["level", "part", "part_type", "space", "room", "run_segment", "run_fitting", "mep_system"] },
+  reads: { levels: true, kinds: ["level", "part", "part_type", "space", "room", "run_segment", "run_fitting", "mep_system", "service_link"] },
   parameters: {},
   notes: { publicNote: "Worked example: an asset register with each value's basis and the missing counts, and a live schedule of it." },
   run(ctx) {
@@ -86,6 +90,10 @@ export default defineScript({
     equipment.place(ctx, { level, type: "example.water-heater", at: at(1000, 1000), mark: "WH-1" });
     equipment.place(ctx, { level, type: "example.pump", at: at(3000, 1000), mark: "P-1" });
     equipment.place(ctx, { level, type: "example.panel", at: at(6000, 5500), mark: "LP-1" });
+    // A switchboard feeding a transformer from slots 2, 4 and 6: the register reads the transformer's system up that feeder.
+    const mdp = equipment.place(ctx, { level, type: "builtin:switchboard-800-480@3", at: at(1500, 4500), mark: "MDP" });
+    const xfmr = equipment.place(ctx, { level, type: "builtin:transformer-75kva@1", at: at(4000, 4500), mark: "T-1" });
+    ctx.edit({ type: "create_service_link", linkId: "fdr-t1", sourceId: mdp.id, positions: [2, 4, 6], members: [{ elementId: xfmr.id }], electrical: { ratingA: 125 }, description: "Feeder to T-1" });
 
     // Type values: every unit of the type shares them.
     parts.setAssetCare(ctx, "example.water-heater", {
@@ -100,6 +108,7 @@ export default defineScript({
     const reg = schedule.assetRegister(ctx, { spaces: [plant] });
     ctx.report("Asset register", reg.rows.map((r) => ({
       mark: r.mark, type: r.type.label, space: r.space.value?.number ?? null,
+      system: r.system.value ? `${r.system.value.map((s) => s.name).join(", ")} (${r.system.basis})` : "MISSING",
       manufacturer: `${r.manufacturer.value ?? "MISSING"} (${r.manufacturer.basis})`,
       model: `${r.model.value ?? "MISSING"} (${r.model.basis})`,
       warrantyEnd: `${r.warrantyEnd.value ?? "MISSING"} (${r.warrantyEnd.basis})`,

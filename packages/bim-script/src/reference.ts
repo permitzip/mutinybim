@@ -12365,8 +12365,10 @@ export interface AssetValue<T> { readonly value: T | null; readonly basis: Asset
 export interface MaintenanceTask { readonly task: string; readonly intervalMonths: number; readonly reference: string | null }
 /** The space an asset stands in (by location). */
 export interface AssetSpace { readonly id: string; readonly kind: "space" | "room"; readonly number: string | null; readonly name: string }
-/** A system an asset is joined to through a run on one of its connectors. */
-export interface AssetSystem { readonly id: string; readonly name: string; readonly connectors: readonly string[] }
+/** One feeder chain step: a link (circuit or feeder) written "MDP-2,4,6" or "T-1 to LP-1", and the equipment it comes from (source: its mark). */
+export interface AssetFeedStep { readonly linkId: string; readonly link: string; readonly role: string; readonly sourceId: string; readonly source: string }
+/** A system an asset is on. via "run": a joined run's mep system. via "served_from": the power circuit serving it (id: the link) with chain (its link first, then each feeder up) and name "Power: MDP-2,4,6 > T-1"; complete false when the chain stopped early (problems say why). */
+export interface AssetSystem { readonly id: string; readonly name: string; readonly connectors: readonly string[]; readonly via: "run" | "served_from"; readonly chain?: readonly AssetFeedStep[]; readonly complete?: boolean }
 export type AssetRegisterField = "level" | "space" | "system" | "manufacturer" | "model" | "warrantyEnd" | "expectedLifeYears" | "maintenance";
 /** One asset. assetId: the part's element id (stable). missing: the fields with no value, in register order. */
 export interface AssetRegisterRow {

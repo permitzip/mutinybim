@@ -2,6 +2,9 @@
 import { levelOf, roomOf } from "../fields/providers/level-room";
 import type { PartTypeDefinition } from "../parts";
 import type { BimElement, ParamValue, PartInstance, PartTypeElement } from "../types";
+import { assetPowerSystems, type AssetFeedStep } from "./asset-power";
+
+export * from "./asset-power";
 
 /**
  * One placed part as a handover asset (#2263): what it is, where it is, the
@@ -11,8 +14,9 @@ import type { BimElement, ParamValue, PartInstance, PartTypeElement } from "../t
  * - `type`: a value on the part type (every unit of the type shares it);
  * - `instance`: a value on this part (a parameter the type declares per unit);
  * - `inferred`: worked out from the model (the space whose outline holds the
- *   part's plan point, the system of a run joined to one of its connectors),
- *   with what it was worked out from;
+ *   part's plan point, the system of a run joined to one of its connectors,
+ *   the circuit and feeders a served-from link gives it), with what it was
+ *   worked out from;
  * - `missing`: none of these. A stored value that can't be read (a date that
  *   isn't one, a negative life) is missing too, and its problem is reported.
  *
@@ -185,12 +189,24 @@ export interface AssetSpace {
   readonly name: string;
 }
 
-/** A system an asset is joined to, through a run on one of its connectors. */
+/**
+ * A system an asset is on. `run`: the mep system of a run joined to one of
+ * its connectors. `served_from`: the power circuit or feeder serving one of
+ * its connectors, with the feeder chain above it (`assetPowerSystems`).
+ */
 export interface AssetSystem {
+  /** The mep system's id (`run`), or the serving link's id (`served_from`). */
   readonly id: string;
+  /** The mep system's name, or `Power: MDP-2,4,6 > T-1` for a feeder chain, top down. */
   readonly name: string;
   /** The connectors it was read from. */
   readonly connectors: readonly string[];
+  /** Where it was read from. */
+  readonly via: "run" | "served_from";
+  /** `served_from` only: the serving link first, then each feeder above it. */
+  readonly chain?: readonly AssetFeedStep[];
+  /** `served_from` only: false when the chain stopped before a source nothing feeds (the problems say why). */
+  readonly complete?: boolean;
 }
 
 /** One asset's values, before the register adds its row identity. */
@@ -198,7 +214,7 @@ export interface AssetValues {
   readonly level: AssetValue<{ readonly id: string; readonly name: string }>;
   /** `inferred`: the space whose outline holds the part's plan point, on its level. `from` says so. */
   readonly space: AssetValue<AssetSpace> & { readonly from?: string };
-  /** `inferred`: the systems of runs joined to its connectors. */
+  /** `inferred`: the systems of runs joined to its connectors, and the power circuits and feeders serving it. */
   readonly system: AssetValue<readonly AssetSystem[]> & { readonly from?: string };
   readonly manufacturer: AssetValue<string>;
   readonly model: AssetValue<string>;
@@ -213,9 +229,10 @@ export interface AssetValues {
 }
 
 const SPACE_FROM = "the space whose outline holds the part's plan point on its level";
-const SYSTEM_FROM = "the runs joined to its connectors";
+const RUN_FROM = "the runs joined to its connectors";
+const POWER_FROM = "the served-from circuit and feeders that power it";
 
-function systemsOf(elements: Elements, part: PartInstance): readonly AssetSystem[] {
+function runSystemsOf(elements: Elements, part: PartInstance): readonly AssetSystem[] {
   const byId = new Map<string, { name: string; connectors: string[] }>();
   for (const connector of Object.keys(part.links ?? {}).sort()) {
     const link = part.links?.[connector];
@@ -227,7 +244,16 @@ function systemsOf(elements: Elements, part: PartInstance): readonly AssetSystem
     entry.connectors.push(connector);
     byId.set(sys.id, entry);
   }
-  return [...byId].map(([id, e]) => ({ id, name: e.name, connectors: e.connectors })).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  return [...byId].map(([id, e]) => ({ id, name: e.name, connectors: e.connectors, via: "run" as const }));
+}
+
+/** Joined runs' systems and served-from power systems, by name. Problems reading links are pushed onto `problems`. */
+function systemsOf(elements: Elements, part: PartInstance, problems: string[]): { readonly systems: readonly AssetSystem[]; readonly from: string } {
+  const runs = runSystemsOf(elements, part);
+  const power: AssetSystem[] = assetPowerSystems(elements, part, problems).map((p) => ({ ...p, via: "served_from" as const }));
+  const systems = [...runs, ...power].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  const from = [runs.length ? RUN_FROM : null, power.length ? POWER_FROM : null].filter((x) => x !== null).join("; ");
+  return { systems, from };
 }
 
 const cache = new WeakMap<Elements, WeakMap<PartInstance, AssetValues>>();
@@ -281,8 +307,12 @@ function compute(elements: Elements, part: PartInstance, type: PartTypeElement):
   const space: AssetValues["space"] = room
     ? { value: { id: room.id, kind: roomKind === "space" ? "space" : "room", number: nonBlank(room.number), name: room.name }, basis: "inferred", from: SPACE_FROM }
     : MISSING;
-  const systems = systemsOf(elements, part);
-  const system: AssetValues["system"] = systems.length > 0 ? { value: systems, basis: "inferred", from: SYSTEM_FROM } : MISSING;
+  const linkProblems: string[] = [];
+  const { systems, from } = systemsOf(elements, part, linkProblems);
+  problems.push(...linkProblems);
+  // A link it can't read is said on the value too, as a stored value it can't read is.
+  const systemProblem = linkProblems.length ? { problem: linkProblems.join("; ") } : {};
+  const system: AssetValues["system"] = systems.length > 0 ? { value: systems, basis: "inferred", from, ...systemProblem } : { ...MISSING, ...systemProblem };
 
   const manufacturer = text("manufacturer");
   // The same rule the bill of materials reads: model_number, else a model that isn't "generic".
