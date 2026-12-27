@@ -156,6 +156,14 @@ describe("examples: every showcase script runs through the core tools", () => {
     });
   });
 
+  it("duct-dogleg follows both specified bends to the side of the trunk", async () => {
+    const { model } = await run("duct-dogleg");
+    const path = Object.values(model.elements).filter((e) => e.kind === "run_segment" && e.id.startsWith("sample-path-"));
+    expect(path.map((e) => e.kind === "run_segment" && [e.end.x, e.end.y])).toEqual([
+      [-32050, -29197.6], [-32450, -29597.6], [-32450, -29847.6],
+    ]);
+  });
+
   it("every file in the examples folder is in the catalogue, with its source", () => {
     const files = readdirSync(DIR).filter((f) => f.endsWith(".ts")).map((f) => f.replace(/\.ts$/, "")).sort();
     requireCurrentExamples(DIR, files, KIT_EXAMPLE_SOURCES, KIT_EXAMPLES.map((x) => x.name));
@@ -2099,6 +2107,15 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(searchReference(query, 5).map(hit => hit.name)).toContain("checks.clashes");
   });
 
+  it("ceiling-crossings reports the ladder through the ceiling with the opening it needs, and nothing once that is cut", async () => {
+    const { report } = await run("ceiling-crossings");
+    expect(report).toEqual([
+      { label: "As drawn", value: expect.objectContaining({ total: 1, by_rule: { "ceiling-no-opening": 1 }, by_severity: { error: 0, warning: 1, info: 0 } }) },
+      { label: "With the opening cut", value: expect.objectContaining({ total: 0 }) },
+    ]);
+    expect(((report?.[0]?.value as ClashReport).findings ?? []).map((f) => f.message)).toEqual(["L-1 passes through ceiling crossing-ceiling at 9'-0\" with no opening: it needs one at least 1'-8\" x 0'-2 1/2\""]);
+  }, 120_000);
+
   it("shell-crossings reports the ceiling through the roof, the truss through the brick and the tray through the sloped wall, and nothing once all three are fixed", async () => {
     const { report } = await run("shell-crossings");
     expect(report).toEqual([
@@ -2564,6 +2581,23 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
       totalVolume: expect.closeTo((192 + 1 / 3 + 80) * 0.3048 ** 3, 9),
     } }]);
     expect(label).toBe("Create a precast piece-mark schedule");
+  }, 120_000);
+
+  it("reviewed-layout protects the Showcase print room only after recording its review", async () => {
+    const start = freshShowcase("reviewed-layout");
+    const changeLoad = (model: ModelState) => withUpgradePolicy(() => true, () => executeCommand(model, {
+      type: "set_element_values", elementIds: ["sp-105"], values: { "mechanical.lighting_w_per_m2": 8 },
+    }));
+    expect(start.settings.strictProvenance).toBe(true);
+    expect(changeLoad(start).ok).toBe(true);
+    const result = await runScriptThroughCoreTools(start, KIT_EXAMPLE_SOURCES["reviewed-layout"]!, {
+      repoRoot: REPO_ROOT, apply: true, values: { record: true },
+    });
+    expect(result.ok).toBe(true);
+    expect(result.preview).toMatchObject({ status: "previewed", client_review: { coverage: "recorded_scopes_only", total: 1 } });
+    expect(changeLoad(result.model)).toMatchObject({
+      ok: false, error: { code: "forbidden", message: expect.stringContaining("Print room quads") },
+    });
   }, 120_000);
 
   it("guarded-space-redraw reviews Showcase scope without editing", async () => {

@@ -1,4 +1,4 @@
-import { type Command, type ViewElement, type ViewProps } from "@permitzip/bim-kernel";
+import { type Command, type PackCommand, type ViewElement, type ViewProps } from "@permitzip/bim-kernel";
 import { type RunResult } from "@permitzip/bim-calc";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
@@ -205,6 +205,9 @@ const PLANT_OPTIONS = knownOptionKeys<CivilPlantSpec>({ ...SITE_PLACEMENT_KEYS, 
 const AMENITY_OPTIONS = knownOptionKeys<CivilAmenitySpec>({ ...SITE_PLACEMENT_KEYS, item: true, open: true });
 const FIGURE_OPTIONS = knownOptionKeys<CivilScaleFigureSpec>({ ...SITE_PLACEMENT_KEYS, pose: true });
 const LIGHT_OPTIONS = knownOptionKeys<CivilSiteLightSpec>({ ...SITE_PLACEMENT_KEYS, item: true, onWall: true, height: true, span: true, hangHeight: true, sag: true });
+const STORM_LAYOUT_OPTIONS = knownOptionKeys<CivilStormLayoutSpec>({ name: true, level: true, idPrefix: true, structures: true, pipes: true });
+const STORM_STRUCTURE_OPTIONS = knownOptionKeys<CivilStormLayoutSpec["structures"][number]>({ name: true, kind: true, x: true, y: true, rim: true, width: true, length: true, sump: true, orificeDiameter: true });
+const STORM_PIPE_OPTIONS = knownOptionKeys<CivilStormLayoutSpec["pipes"][number]>({ name: true, from: true, to: true, diameter: true, startInvert: true, endInvert: true });
 const GROUNDCOVER_OPTIONS = knownOptionKeys<CivilGroundcoverSpec>({ level: true, points: true, holes: true, depth: true, top: true, species: true, mark: true, id: true });
 
 /** The Civil add-on's landscape library ids (`landscape-library.ts`). Stored in models: never renamed. */
@@ -589,6 +592,31 @@ export interface CivilSiteUtilitiesSpec {
   readonly minVerticalSep?: Measure | number;
 }
 
+export interface CivilStormLayoutSpec {
+  readonly name: string;
+  readonly level?: string;
+  readonly idPrefix?: string;
+  readonly structures: readonly {
+    readonly name: string;
+    readonly kind: "catchBasin" | "manhole" | "tee" | "chamber" | "outfall";
+    readonly x: Measure | number;
+    readonly y: Measure | number;
+    readonly rim: Measure | number;
+    readonly width: Measure | number;
+    readonly length?: Measure | number;
+    readonly sump?: Measure | number;
+    readonly orificeDiameter?: Measure | number;
+  }[];
+  readonly pipes: readonly {
+    readonly name: string;
+    readonly from: string;
+    readonly to: string;
+    readonly diameter: Measure | number;
+    readonly startInvert: Measure | number;
+    readonly endInvert: Measure | number;
+  }[];
+}
+
 export interface CivilImportLandXmlPipeNetworksSpec {
   readonly landXml: string;
   readonly level?: string;
@@ -713,6 +741,30 @@ function siteConstraintIn(rule: CivilSiteConstraint) {
 }
 
 export const civil = {
+  /** Lay out straight RCP reaches at surveyed coordinates. Elevations use the model datum, bare lengths are mm. */
+  layoutStorm(ctx: ScriptContext, spec: CivilStormLayoutSpec): void {
+    assertKnownOptions(spec, STORM_LAYOUT_OPTIONS, "civil.layoutStorm");
+    for (const s of spec.structures) assertKnownOptions(s, STORM_STRUCTURE_OPTIONS, "civil.layoutStorm structure");
+    for (const p of spec.pipes) assertKnownOptions(p, STORM_PIPE_OPTIONS, "civil.layoutStorm pipe");
+    ctx.edit({
+      type: "civil.layout_storm",
+      name: spec.name,
+      ...(spec.level !== undefined ? { levelId: levelOf(ctx, spec.level) } : {}),
+      ...(spec.idPrefix !== undefined ? { idPrefix: spec.idPrefix } : {}),
+      structures: spec.structures.map(s => ({
+        name: s.name, kind: s.kind, x: lengthMm(s.x, "Easting"), y: lengthMm(s.y, "Northing"),
+        width: lengthMm(s.width, "Structure width"), rim: lengthMm(s.rim, "Rim elevation"),
+        ...(s.length !== undefined ? { length: lengthMm(s.length, "Structure length") } : {}),
+        ...(s.sump !== undefined ? { sump: lengthMm(s.sump, "Sump elevation") } : {}),
+        ...(s.orificeDiameter !== undefined ? { orificeDiameter: lengthMm(s.orificeDiameter, "Orifice diameter") } : {}),
+      })),
+      pipes: spec.pipes.map(p => ({
+        name: p.name, from: p.from, to: p.to, diameter: lengthMm(p.diameter, "Pipe diameter"),
+        startInvert: lengthMm(p.startInvert, "Upstream invert"), endInvert: lengthMm(p.endInvert, "Downstream invert"),
+      })),
+    } as PackCommand);
+  },
+
   /** Imports LandXML 1.2 TIN surfaces into the model as `civil.grading_surface` elements. */
   importLandXml(ctx: ScriptContext, spec: CivilImportLandXmlSpec): void {
     const levelId = spec.level !== undefined ? levelOf(ctx, spec.level) : undefined;
