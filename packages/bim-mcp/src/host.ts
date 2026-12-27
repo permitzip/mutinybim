@@ -50,6 +50,8 @@ export interface ScriptRenderedImage {
   readonly heightPx: number;
   readonly dpi: number;
   readonly regionMm: { readonly min: { readonly x: number; readonly y: number }; readonly max: { readonly x: number; readonly y: number } };
+  /** Placed PDF pages shown as labeled frames inside this PNG crop. */
+  readonly pdfPlaceholderCount?: number;
   readonly png: Buffer;
 }
 
