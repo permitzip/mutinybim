@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
   asElementId,
+  chartSeriesLabels,
   defineChartSource,
   elementsOfKind,
   isLiveElement,
@@ -63,21 +64,6 @@ function roomsOf(model: ModelState, { rooms, unit }: Params): ReadonlySet<Elemen
   return all.size > 0 ? all : null;
 }
 
-/** A chart groups by the printed text, so two rooms or days must never share a series label. */
-function seriesNames(names: Map<string, string>): Map<string, string> {
-  const counts = new Map<string, number>();
-  for (const label of names.values()) counts.set(label, (counts.get(label) ?? 0) + 1);
-  for (const [id, label] of names) {
-    if (counts.get(label) === 1) continue;
-    let distinct = `${label} (${id})`;
-    // A user may already have given another room that exact name.
-    while (counts.has(distinct)) distinct += "*";
-    counts.set(distinct, 1);
-    names.set(id, distinct);
-  }
-  return names;
-}
-
 export const COOLING_HOURS_SOURCE = defineChartSource({
   id: COOLING_HOURS_SOURCE_ID,
   label: "Cooling load by hour",
@@ -102,8 +88,8 @@ export const COOLING_HOURS_SOURCE = defineChartSource({
     const { spaces, activeCooling } = evaluateAnalyticalDesignDaySpaces({ model, allowedSpaceIds: rooms });
     if (spaces.length === 0) return refuse("None of these rooms has walls and a ceiling to work a load from");
 
-    const dayName = seriesNames(new Map(activeCooling.map((c) => [c.id, c.label])));
-    const roomNames = params.by === "room" ? seriesNames(new Map(spaces.map((s) => [s.spaceId, roomName(model.elements, s.spaceId)]))) : null;
+    const dayName = chartSeriesLabels(new Map<string, string>(activeCooling.map((c) => [c.id, c.label])));
+    const roomNames = params.by === "room" ? chartSeriesLabels(new Map<string, string>(spaces.map((s) => [s.spaceId, roomName(model.elements, s.spaceId)]))) : null;
     interface Row { readonly room: ElementId | null; readonly day: string; readonly hour: number; readonly sensibleW: number; readonly latentW: number }
     const each: Row[] = spaces.flatMap((s) => s.coolingHours.map((h) => ({ room: s.spaceId, day: h.conditionId, hour: h.hour, sensibleW: h.roomSensibleW, latentW: h.roomLatentW })));
     const sums = new Map<string, Row>();

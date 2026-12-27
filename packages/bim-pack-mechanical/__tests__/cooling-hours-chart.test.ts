@@ -110,7 +110,7 @@ describe("the cooling load by hour", () => {
     });
     const result = withPackSet(PackSet.create([MECHANICAL_PACK]), () => evaluateChart(renamed, def));
     if ("refused" in result) throw new Error(result.refused);
-    expect(result.drawing.series.map((s) => s.label).sort()).toEqual(["Office (sp-201)", "Office (sp-203)"]);
+    expect(result.drawing.series.map((s) => s.label).sort()).toEqual(["Office (1)", "Office (2)"]);
     expect(numbers(read(renamed, { rooms: ROOMS }), "total")).toEqual(numbers(read(model, { rooms: ROOMS }), "total"));
   });
 
