@@ -53,10 +53,15 @@ describe("#2273 documents.exportModel bcf", () => {
     expect(out.exports?.[2]).not.toHaveProperty("questions");
   });
 
-  it("rejects IFC evidence in a question archive", async () => {
+  it.each(["bcf", "glb", "dwg"])("uses the same IFC evidence scope refusal for %s through either export API", async (format) => {
+    const error = "Record evidence applies only to a full IFC export or an IFC element selection.";
+    const recordEvidenceIds = ["lvl-1"];
     await expect(run((ctx) => {
-      documents.exportModel(ctx, { format: "bcf", recordEvidenceIds: ["lvl-1"] });
-    })).rejects.toThrow(/recordEvidenceIds requires/);
+      documents.exportModel(ctx, { format, recordEvidenceIds });
+    })).rejects.toThrow(error);
+    await expect(run((ctx) => {
+      ctx.export({ target: format, scope: { kind: "model" }, label: "Evidence", recordEvidenceIds });
+    })).rejects.toThrow(error);
   });
 
   it("queues one bcf export naming the questions by id, and bcfTopics reads the same plan", async () => {
