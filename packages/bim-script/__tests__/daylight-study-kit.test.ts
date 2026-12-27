@@ -209,7 +209,7 @@ describe("building.daylight", () => {
   it("follows the model: a deleted window changes the study, and undo brings back the same", async () => {
     const window = Object.values(bare.elements).find((e) => e.kind === "opening")!;
     const before = evaluateDaylightStudy(bare, { rooms: ["office"] });
-    const gone = apply(bare, [{ type: "delete_elements", ids: [window.id] } as Command]);
+    const gone = apply(bare, [{ type: "delete_elements", ids: [window.id], policy: "cascade" }]);
     expect(evaluateDaylightStudy(gone, { rooms: ["office"] }).rooms[0]).toMatchObject({ state: "not_checked", reasons: [{ code: "no_glazing" }] });
     expect(evaluateDaylightStudy(bare, { rooms: ["office"] })).toEqual(before);
   });

@@ -3,6 +3,8 @@ import { builtinFormTemplate, type Command } from "@permitzip/bim-kernel";
 
 export const DAYLIGHT_STUDY_SHOWCASE_SHEET = "sheet-a1125-daylight-study";
 export const DAYLIGHT_STUDY_SHOWCASE_VIEW = "view-a1125-daylight-study";
+export const DAYLIGHT_STUDY_SHOWCASE_PLAN = "view-a1125-daylight-plan";
+const FT = 304.8;
 
 /** A-1125 (#2292): Level 1's rooms in a live daylight study, the rooms it can't study listed with why. */
 export function showcaseDaylightStudySheet(): Command[] {
@@ -12,6 +14,12 @@ export function showcaseDaylightStudySheet(): Command[] {
     {
       type: "create_view", viewId: DAYLIGHT_STUDY_SHOWCASE_VIEW, name: "Daylight study: Level 1", viewType: "schedule",
       props: { discipline: "architecture", formSchedule: { kind, elementId: "L1", template: builtinFormTemplate(kind), textSizeMm: 2 } },
+    },
+    {
+      // The main building's Level 1, where the studied rooms' windows are.
+      type: "create_view", viewId: DAYLIGHT_STUDY_SHOWCASE_PLAN, name: "Level 1, main building", viewType: "floor_plan",
+      crop: { min: { x: -11 * FT, y: -11 * FT }, max: { x: 67 * FT, y: 39 * FT } },
+      props: { level: "Level 1", discipline: "architecture", scale: 192, viewTemplateId: "vt-arch-plan" },
     },
     { type: "create_sheet", sheetId: SHEET, number: "A-1125", name: "DAYLIGHT STUDY", discipline: "architecture", group: "Architectural", sortOrder: 1125, titleBlock: "ansi_b_mutinybim" },
     {
@@ -23,6 +31,7 @@ export function showcaseDaylightStudySheet(): Command[] {
         { runs: [{ text: "Run it: building.daylight(ctx, { level: \"Level 1\", threshold: { daylightFactor: 0.02 } }) gives the same rooms as measures, and a sunny sky placed from the site at a date and time (the daylight-study example)." }] },
       ],
     },
-    { type: "place_viewport", viewportId: "vp-a1125-daylight-study", sheetId: SHEET, viewId: DAYLIGHT_STUDY_SHOWCASE_VIEW, center: { x: 175, y: 150 }, title: "none" },
+    { type: "place_viewport", viewportId: "vp-a1125-daylight-study", sheetId: SHEET, viewId: DAYLIGHT_STUDY_SHOWCASE_VIEW, center: { x: 112, y: 160 }, title: "none" },
+    { type: "place_viewport", viewportId: "vp-a1125-daylight-plan", sheetId: SHEET, viewId: DAYLIGHT_STUDY_SHOWCASE_PLAN, center: { x: 278, y: 150 }, northArrowOffsetMm: { x: -24, y: 0 } },
   ];
 }

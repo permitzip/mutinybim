@@ -188,7 +188,9 @@ function resolveAsks(model: ModelState, asks: readonly string[]): Candidate[] {
         out.push({ ask, id: null, reason: { code: "ambiguous", message: `"${key}" is the number of ${hits.map((h) => h.id).join(", ")}; ask by id.` } });
         continue;
       }
-      id = hits[0]!.id;
+      const [only] = hits;
+      if (!only) continue;
+      id = only.id;
     }
     if (seen.has(id)) continue;
     seen.add(id);
@@ -265,7 +267,8 @@ export function evaluateDaylightStudy(model: ModelState, options: DaylightStudyO
     throw new DaylightStudyError("A daylight factor is a ratio under an overcast sky; under a sunny sky give threshold.illuminance instead.");
   }
   const levels = new Map<string, Level>(elementsOfKind(model.elements, "level").map((l) => [l.id, l] as const));
-  if (options.level !== undefined && ![...levels.values()].some((l) => levelMatches(l, options.level!))) {
+  const levelAsk = options.level;
+  if (levelAsk !== undefined && ![...levels.values()].some((l) => levelMatches(l, levelAsk))) {
     throw new DaylightStudyError(`No level "${options.level}". Levels: ${[...levels.values()].map((l) => l.name).join(", ") || "none"}.`);
   }
 
@@ -297,11 +300,11 @@ export function evaluateDaylightStudy(model: ModelState, options: DaylightStudyO
 
   // Which rooms: asked for, else every room the engine finds on the level.
   const anyLevel = collectModelSpaces(model);
-  const all = options.level === undefined ? anyLevel : anyLevel.filter((p) => levelMatches(levels.get(p.levelId), options.level!));
+  const all = levelAsk === undefined ? anyLevel : anyLevel.filter((p) => levelMatches(levels.get(p.levelId), levelAsk));
   const byId = new Map(all.map((p) => [p.id, p] as const));
   const elsewhere = new Map(anyLevel.filter((p) => !byId.has(p.id)).map((p) => [p.id, p] as const));
   const candidates: Candidate[] = options.rooms !== undefined ? resolveAsks(model, options.rooms) : all.map((p) => ({ ask: p.id, id: p.id }));
-  const studied = candidates.filter((c) => c.id !== null && byId.has(c.id)).map((c) => c.id!);
+  const studied = candidates.flatMap((c) => (c.id !== null && byId.has(c.id) ? [c.id] : []));
 
   const summaries = new Map<string, SpacePhotometricSummary>();
   if (studied.length > 0) {
@@ -342,20 +345,21 @@ export function evaluateDaylightStudy(model: ModelState, options: DaylightStudyO
       ({ ...base, ...extra, state: "not_checked", reasons });
     if (c.reason) return notChecked([c.reason]);
     const summary = c.id ? summaries.get(c.id) : undefined;
-    if (!poly || !summary || !c.id) return notChecked([dropReason(model, c.id ?? c.ask, c.id ? elsewhere.get(c.id) : undefined, options.level)]);
+    if (!poly || !summary || !c.id || !occlusion) return notChecked([dropReason(model, c.id ?? c.ask, c.id ? elsewhere.get(c.id) : undefined, options.level)]);
 
     const floorZ = poly.levelElevationMm;
     const topZ = floorZ + poly.ceilingHeightMm;
-    const glazedWallIds = glazedWallsInto(occlusion!, poly.outline, floorZ, topZ);
+    const glazedWallIds = glazedWallsInto(occlusion, poly.outline, floorZ, topZ);
     const pts = summary.gridPoints;
     let clearUp = 0;
     let anyUp = false;
     for (const p of pts) {
-      const t = occlusion!.rayTransmittance(p.xMm, p.yMm, p.zMm, p.xMm, p.yMm, p.zMm + SKY_RAY_MM, { includeCeilings: true, includeStairs: true, includeFurniture: false });
+      const t = occlusion.rayTransmittance(p.xMm, p.yMm, p.zMm, p.xMm, p.yMm, p.zMm + SKY_RAY_MM, { includeCeilings: true, includeStairs: true, includeFurniture: false });
       if (t > 0.01) anyUp = true;
       if (t >= 0.999) clearUp++;
     }
-    const roofLight = anyUp;
+    // Light from above through a cover (a roof light), not a room with no cover at all.
+    const roofLight = anyUp && clearUp < pts.length;
     const found = { glazedWallIds, roofLight };
     const reasons: { code: DaylightRoomReasonCode; message: string }[] = [];
     if (workplaneMm >= poly.ceilingHeightMm || pts.length === 0) {
