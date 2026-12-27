@@ -63,6 +63,7 @@ From an add-on.
 | `civil.ada_slope_violation` | error | 1 | `default`, `issue` | none | ADA accessible stall, route, or ramp exceeds maximum slope |
 | `civil.pad_drainage_toward_building` | error | 1 | `default`, `issue` | none | Proposed grade slopes toward building pad instead of away |
 | `civil.daylight_outside_parcel` | error | 1 | `default`, `issue` | none | Daylight grading extends outside the parcel boundary |
+| `civil.water_trapped` | warning | 1 | `default`, `issue` | [`minPondingDepthMm`](#civilwater_trapped) | Potential trapped surface water or incomplete ponding evidence |
 | `civil.terrain_wall_contact` | warning | 1 | `default`, `coordination`, `issue` | none | Terrain does not meet its designated wall face |
 | `civil.terrain_wall_grade` | warning | 1 | `default`, `coordination`, `issue` | none | Terrain differs from the intended height along a wall |
 | `civil.hgl_surcharge` | warning | 1 | `default`, `issue` | none | Storm HGL surcharges pipe crown or violates rim freeboard |
@@ -140,7 +141,7 @@ Built in.
 | `labels-collide-on-sheet` | warning | 1 | `default`, `documents`, `issue` | none | Printed labels on a sheet land on top of each other, or the sheet couldn't be checked |
 | `edited-operator-view` | warning | 1 | `default`, `documents`, `issue` | none | The agent changed a person's own working view |
 | `linked-detail-stale` | warning | 1 | `default`, `documents`, `issue` | none | A drafting or detail view whose linked elements or systems changed or were deleted |
-| `annotation-lost-anchor` | warning | 1 | `default`, `documents`, `issue` | none | A note, tag or dimension on a 3D view whose element was deleted or is not drawn there, or a dimension that no longer reads true |
+| `annotation-lost-anchor` | warning | 1 | `default`, `documents`, `issue` | none | A dimension that stopped following its element, or a note, tag or dimension on a 3D view whose element was deleted or is not drawn there |
 | `question-anchor-gone` | warning | 1 | `default`, `documents`, `issue` | none | A question or assumption pinned to elements that were deleted |
 | `typicals-over-contract` | warning | 1 | `default`, `documents`, `issue` | none | More typical types than the contract covers |
 
@@ -440,6 +441,14 @@ Open parking garage tier with openings under 20% of the perimeter wall area or 4
 | `min_open_sides` | number | `2` | sides | 1 to 4 | Fewest sides (N, E, S, W) the openings are spread over (IBC 2021 406.5.2). |
 | `band_in` | number | `24` | in | 0 to 72 | How far either side of the deck edge a spandrel, wall, column or beam counts as perimeter construction. |
 | `vehicle_area_words` | string list | `parking`, `garage`, `ramp`, `vehicle`, `drive aisle` |  |  | Words that mark a slab as a vehicle area: matched against the slab's mark, live-load use and other text values, and its type's name. |
+
+### civil.water_trapped
+
+Potential trapped surface water or incomplete ponding evidence. Pack `civil`, warning.
+
+| Parameter | Type | Default | Unit | Range | What it changes |
+| --- | --- | --- | --- | --- | --- |
+| `minPondingDepthMm` | number | `25` | mm | 0 to … | Report trapped water deeper than this drafting threshold (not a code limit). |
 
 ### wall-top-structure-gap
 

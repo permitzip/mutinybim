@@ -76,8 +76,10 @@ import { activityMapShowcaseCommands } from "./activity-map-showcase";
 import { showcaseBudgetReview } from "./showcase-budget-review";
 import { sourceIntakeShowcaseCommands } from "./source-intake-showcase";
 import { showcaseDeliverableMatrix } from "./showcase-deliverable-matrix";
+import { PONDING_GROUP, showcasePonding } from "./showcase-ponding";
 import { showcaseSweptSolids } from "./showcase-swept-solids";
 import { showcaseSweptTerrain } from "./showcase-swept-terrain";
+import { showcaseSiteYield } from "./showcase-site-yield";
 import { showcaseSiteSummary, SITE_SUMMARY_PARCEL } from "./showcase-site-summary";
 import { showcaseCivilTypes } from "./showcase-civil-parts";
 import { EXCLUDE_FRAMING_STUDIES, EXCLUDE_SHOWCASE_STUDIES, isShowcaseStudyGroup, showcaseTakeoffSchedule, WALL_DEVICE_TRIAL_GROUP } from "./showcase-takeoff";
@@ -208,12 +210,14 @@ import { EXCLUDE_PLAYABLE_PARTS, showcasePlayablePartsSheet } from "./showcase-p
 import { showcaseAvatarsSheet } from "./showcase-avatars";
 import { showcaseChaseGameSheet } from "./showcase-chase-game";
 import { showcasePaintedPartsSheet } from "./showcase-painted-trampoline";
+import { showcasePlugCheckParts, showcasePlugCheckSheet } from "./showcase-plug-check";
 import { showcaseSiteVehiclesSheet } from "./showcase-site-vehicles";
 import { showcaseSkinsSheet } from "./showcase-skins";
 import { EXCLUDE_WALK_GAME, showcaseWalkGameSheet } from "./showcase-walk-game";
 import { showcaseMovesSheet } from "./showcase-moves";
 import { showcaseCarrySheet } from "./showcase-carry";
 import { showcaseYardSheet } from "./showcase-yard";
+import { showcaseDiggerSheet } from "./showcase-digger";
 import { POWERED_ROOM, POWERED_ROOM_GROUP, showcasePoweredRoomSheet } from "./showcase-powered-room";
 import { showcasePlenumRooftopSheet } from "./showcase-plenum-rooftop";
 import { showcaseSchoolVentilationSheet } from "./showcase-school-ventilation";
@@ -266,6 +270,7 @@ import { showcaseKeptIfcDataSheet, showcaseKeptIfcWall } from "./showcase-kept-i
 import { showcaseIfcHoles, showcaseIfcHolesSheet } from "./showcase-ifc-holes";
 import { showcaseQuantityAllowanceSheet } from "./showcase-quantity-allowance";
 import { showcaseLinkedRoomDataSheet } from "./showcase-linked-rooms";
+import { showcaseScanToWallsSheet } from "./showcase-scan";
 import { showcaseIfcRooms, showcaseIfcRoomsSheet } from "./showcase-ifc-rooms";
 import { showcaseHiddenLinkedElementsSheet } from "./showcase-hidden-linked-elements";
 import { showcaseLocalLinkedObjectsSheet } from "./showcase-local-linked-objects";
@@ -1444,7 +1449,8 @@ function buildShowcase(modelId: string): ModelState {
     { type: "create_element", elementId: "col-l1-4c", levelId: "L1", kind: "column", classId: "struct.column_steel", typeId: "type-col-w8x31", material: "steel", placement: { kind: "point", position: pt(W_ALL, D_ALL) }, size: { widthMm: 203, depthMm: 203 }, topLevelId: "L2", topOffsetMm: -Math.round(4 * IN), values: { mark: "C4C" } },
     // Explicit fixed-height exterior balcony columns supporting L2 South Terrace (11'-4" clear underside)
     { type: "create_element", elementId: "col-l1-2s", levelId: "L1", kind: "column", classId: "struct.column_steel", typeId: "type-col-w8x31", material: "steel", placement: { kind: "point", position: pt(W_WEST, -4.5 * FT) }, size: { widthMm: 203, depthMm: 203, heightMm: H1 - Math.round(8 * IN) }, values: { mark: "C2S" } },
-    { type: "create_element", elementId: "col-l1-3s", levelId: "L1", kind: "column", classId: "struct.column_steel", typeId: "type-col-w8x31", material: "steel", placement: { kind: "point", position: pt(W_MAIN, -4.5 * FT) }, size: { widthMm: 203, depthMm: 203, heightMm: H1 - Math.round(8 * IN) }, values: { mark: "C3S" } },
+    // C3S is stored at its nominal 8 in. (203.2 mm), the other W8×31 columns at the catalogue's rounded 203 mm. Both print 0'-8" on S-301.
+    { type: "create_element", elementId: "col-l1-3s", levelId: "L1", kind: "column", classId: "struct.column_steel", typeId: "type-col-w8x31", material: "steel", placement: { kind: "point", position: pt(W_MAIN, -4.5 * FT) }, size: { widthMm: 203.2, depthMm: 203.2, heightMm: H1 - Math.round(8 * IN) }, values: { mark: "C3S" } },
 
     // Level 2 West Wing steel columns (spliced above L2 floor, top tied to ROOF underside)
     { type: "create_element", elementId: "col-l2-1a", levelId: "L2", kind: "column", classId: "struct.column_steel", typeId: "type-col-w8x31", material: "steel", placement: { kind: "point", position: pt(0, 0) }, size: { widthMm: 203, depthMm: 203 }, topLevelId: "ROOF", topOffsetMm: -Math.round(4 * IN), values: { mark: "C1A-2" } },
@@ -1961,6 +1967,16 @@ function buildShowcase(modelId: string): ModelState {
             : t.definition,
         })),
         ...civilTypes,
+        {
+          typeId: "site-reader-type",
+          definition: {
+            familyName: "Site card reader", typeName: "Pedestal mount", typeMark: "RDR", category: "electrical_device",
+            geometry: [{ kind: "box", center: [0, 20, 0], size: [80, 40, 120] }],
+            symbol: [{ kind: "rect", center: [0, 20], size: [80, 40] }],
+            connectors: [], typeParams: [], instanceParams: [], typeValues: {}, tagFields: ["mark"],
+            source: { kind: "builtin", libraryVersion: "1.0.0" },
+          },
+        },
         {
           typeId: "elec-site-pole-20ft-led",
           definition: siteLight("pole", CIVIL_MATERIAL.darkBronzeMetal),
@@ -3681,6 +3697,20 @@ function buildShowcase(modelId: string): ModelState {
     },
     {
       type: "create_3d_view",
+      viewId: "view-3d-walkthrough-door",
+      name: "3D Walkthrough — D101",
+      projection: "perspective",
+      camera: {
+        // Stand on the slab so Walk keeps the saved position instead of picking a room.
+        eye: { x: Math.round(9 * FT), y: 1750, z: 1650 },
+        target: { x: Math.round(9 * FT), y: 0, z: 1300 },
+        up: { x: 0, y: 0, z: 1 },
+        fovDeg: 70,
+        orthoHeightMm: 3000,
+      },
+    },
+    {
+      type: "create_3d_view",
       viewId: "view-3d-walkthrough-reception",
       name: "3D Walkthrough — Reception & Lounge (Realistic Eye-Level)",
       projection: "perspective",
@@ -4101,7 +4131,8 @@ function buildShowcase(modelId: string): ModelState {
     {
       type: "create_text_note", itemId: "note-a103-resize", ownerId: "sheet-a103",
       at: { x: 125, y: 581 }, width: 215, textSize: 2.5,
-      paragraphs: [{ runs: [{ text: "Preview resize-door with showcase set to true on a copy. Compare D102 in the door schedule after approval. Its mark, centre and wall stay the same." }] }],
+      paragraphs: [{ runs: [{ text: "Preview resize-door with showcase set to true on a copy. Compare D102 in the door schedule after approval. Its mark, centre and wall stay the same." }] },
+        { runs: [{ text: "Open 3D Walkthrough — D101. Face the doorway and press E to open or close both leaves. Esc ends the walk." }] }],
     },
     { type: "place_viewport", viewportId: "vp-sched-windows", sheetId: "sheet-a103", viewId: "view-sched-windows", center: { x: 605, y: 175 } },
     { type: "place_viewport", viewportId: "vp-sched-walls", sheetId: "sheet-a103", viewId: "view-sched-walls", center: { x: 605, y: 408 } },
@@ -4217,9 +4248,9 @@ function buildShowcase(modelId: string): ModelState {
     { type: "place_viewport", viewportId: "vp-elev-south", sheetId: "sheet-a301", viewId: "view-elev-south", center: { x: 390, y: 185 } },
     { type: "place_viewport", viewportId: "vp-elev-east", sheetId: "sheet-a301", viewId: "view-elev-east", center: { x: 390, y: 430 } },
     // A-301's own keynotes. The air devices inside carry M1 to M3 (M-101): both elevations reach them, and the walls hide them, so this list leaves them off.
-    ...([["w-l2-s-cedar", "A1", 38, 18.7], ["rail-l2-balcony", "A2", 26, 13.6], ["roof-west-shed", "A3", 27, 26.8]] as const).flatMap(([elementId, keynote, uFt, vFt]): Command[] => [
+    ...([["w-l2-s-cedar", "A1", 47, 19.5], ["rail-l2-balcony", "A2", 21.5, 14.5], ["roof-west-shed", "A3", 47, 26]] as const).flatMap(([elementId, keynote, uFt, vFt]): Command[] => [
       { type: "set_element_values", elementIds: [elementId], values: { keynote } },
-      { type: "add_drawing_item", itemId: `ktag-a301-${keynote.toLowerCase()}`, ownerId: "view-elev-south", shape: "tag", points: [pt(uFt * FT, vFt * FT)], tag: { elementId, template: "fields", fields: ["keynote"], leader: false } },
+      { type: "add_drawing_item", itemId: `ktag-a301-${keynote.toLowerCase()}`, ownerId: "view-elev-south", shape: "tag", points: [pt(uFt * FT, vFt * FT)], tag: { elementId, template: "fields", fields: ["keynote"], leader: true } },
     ]),
     {
       type: "add_field_block", itemId: "keynotes-a301", sheetId: "sheet-a301", at: { x: 560, y: 400 }, textSize: 2.3,
@@ -4335,6 +4366,7 @@ function buildShowcase(modelId: string): ModelState {
     // Piece schedule by section (itemize off, grouped): QTY counts each section's pieces and TOTAL LENGTH,
     // a total column, shows the sum of their lengths on the grouped row; HEIGHT has no total, so it reads <varies>
     // where the pieces differ.
+    // WIDTH: C3S is stored 203.2 mm wide and the other W8×31 pieces 203 mm. All print 0'-8", so the row prints 0'-8".
     {
       type: "create_view",
       viewId: "view-sched-column-pieces",
@@ -4355,6 +4387,7 @@ function buildShowcase(modelId: string): ModelState {
             { id: "section", kind: "field", path: "section", heading: "SECTION" },
             { id: "grade", kind: "field", path: "grade", heading: "GRADE" },
             { id: "count", kind: "field", path: "count", heading: "QTY", total: true },
+            { id: "width", kind: "field", path: "width", heading: "WIDTH" },
             { id: "height", kind: "field", path: "height", heading: "HEIGHT" },
             { id: "total_length", kind: "field", path: "qto.length", heading: "TOTAL LENGTH", total: true },
           ],
@@ -6666,10 +6699,10 @@ function buildShowcase(modelId: string): ModelState {
         },
       },
     },
-    { type: "create_view", viewId: "view-sched-civil-structures", name: "Storm Structure Schedule", viewType: "schedule", props: { discipline: "civil", scheduleV2: STORM_STRUCTURE_SCHEDULE } },
+    { type: "create_view", viewId: "view-sched-civil-structures", name: "Storm Structure Schedule", viewType: "schedule", props: { discipline: "civil", scheduleV2: { ...STORM_STRUCTURE_SCHEDULE, filters: [...STORM_STRUCTURE_SCHEDULE.filters, { path: "group_id", op: "not_in", value: [PONDING_GROUP] }] } } },
     { type: "create_view", viewId: "view-sched-civil-pipes", name: "Storm Pipe Schedule", viewType: "schedule", props: { discipline: "civil", scheduleV2: STORM_PIPE_SCHEDULE } },
     { type: "create_view", viewId: "view-sched-civil-catchments", name: "Storm Catchment Schedule", viewType: "schedule", props: { discipline: "civil", scheduleV2: STORM_CATCHMENT_SCHEDULE } },
-    { type: "create_view", viewId: "view-sched-civil-surfaces", name: "Grading Surface Schedule", viewType: "schedule", props: { discipline: "civil", scheduleV2: GRADING_SURFACE_SCHEDULE } },
+    { type: "create_view", viewId: "view-sched-civil-surfaces", name: "Grading Surface Schedule", viewType: "schedule", props: { discipline: "civil", scheduleV2: { ...GRADING_SURFACE_SCHEDULE, filters: [...GRADING_SURFACE_SCHEDULE.filters, { path: "group_id", op: "not_in", value: [PONDING_GROUP] }] } } },
     // Keep this long storm size tag clear of the finished-grade contour in both unit systems.
     {
       type: "add_drawing_item",
@@ -7288,6 +7321,12 @@ function buildShowcase(modelId: string): ModelState {
     { type: "place_part", partId: "site-de-1", typeId: "civil-dumpster-enclosure", levelId: "L1", discipline: "civil", position: pt(78 * FT, 46 * FT), offsetMm: 0, rotationDeg: 0, mark: "DE-1" },
     { type: "place_part", partId: "site-cr-1", typeId: "civil-ada-curb-ramp", levelId: "L1", discipline: "civil", position: pt(30 * FT, -8 * FT), offsetMm: 0, rotationDeg: 0, mark: "CR-1" },
     { type: "place_part", partId: "site-bol-1", typeId: "civil-site-bollard", levelId: "L1", discipline: "civil", position: pt(71.5 * FT, 38.5 * FT), offsetMm: 0, rotationDeg: 0, mark: "BOL-1" },
+    { type: "place_part", partId: "site-reader", typeId: "site-reader-type", levelId: "L1", discipline: "civil", position: pt(71.5 * FT, 38.5 * FT + 85), mark: "RDR-1",
+      host: { kind: "part", elementId: "site-bol-1", at: { x: 0, y: 85 }, heightMm: 900 } },
+    { type: "create_element", kind: "component", elementId: "site-point-post", levelId: "L1", label: "Access pedestal",
+      placement: { kind: "point", position: pt(74.5 * FT, 38.5 * FT) }, size: { widthMm: 130, depthMm: 130 } },
+    { type: "place_part", partId: "site-point-reader", typeId: "site-reader-type", levelId: "L1", discipline: "civil", position: pt(74.5 * FT, 38.5 * FT + 85), mark: "RDR-2",
+      host: { kind: "point_component", elementId: "site-point-post", at: { x: 0, y: 85 }, heightMm: 900 } },
     { type: "place_part", partId: "site-bol-2", typeId: "civil-site-bollard", levelId: "L1", discipline: "civil", position: pt(84.5 * FT, 38.5 * FT), offsetMm: 0, rotationDeg: 0, mark: "BOL-2" },
     { type: "set_element_class", elementIds: ["site-de-1"], classId: SITE_LAYOUT_CLASS.dumpsterEnclosure },
     { type: "set_element_class", elementIds: ["site-cr-1"], classId: SITE_LAYOUT_CLASS.adaCurbRamp },
@@ -7655,6 +7694,8 @@ function buildShowcase(modelId: string): ModelState {
       },
     },
     { type: "create_sheet", sheetId: "sheet-c100", number: "C-100", name: "SITE PLAN & ZONING COMPLIANCE", discipline: "civil", group: "Civil", sortOrder: 49 },
+    { type: "create_text_note", itemId: "site-reader-note", ownerId: "sheet-c100", at: { x: 55, y: 490 }, width: 420, textSize: 4,
+      paragraphs: [{ runs: [{ text: "BOL-1 carries card reader RDR-1. The access pedestal beside it, a point component, carries RDR-2. Move either post and its reader follows at 900 mm." }] }] },
     { type: "place_viewport", viewportId: "vp-civil-site-plan", sheetId: "sheet-c100", viewId: "view-civil-site-plan", center: { x: 255, y: 235 } },
     { type: "place_viewport", viewportId: "vp-sched-civil-parking", sheetId: "sheet-c100", viewId: "view-sched-civil-parking", center: { x: 650, y: 120 } },
     { type: "place_viewport", viewportId: "vp-sched-civil-easements", sheetId: "sheet-c100", viewId: "view-sched-civil-easements", center: { x: 650, y: 245 } },
@@ -8720,8 +8761,13 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseMovesSheet());
   // G-452: forklifts and dumpers to race round a yard whose short way goes under a low beam.
   m = runCmds(m, showcaseYardSheet());
+  // G-453: a digger to drive in a walk: boom, stick, bucket and slew on keys, rams that stay on their pins, and a test weight that hangs plumb.
+  m = runCmds(m, showcaseDiggerSheet());
   // G-456: crates to lift with a forklift, and a gate it passes empty and not with the long one on.
   m = runCmds(m, showcaseCarrySheet());
+  // G-457: two circuit boards in their boxes, one turned around, and how far each plug lands from its opening.
+  m = runCmds(m, showcasePlugCheckParts());
+  m = runCmds(m, showcasePlugCheckSheet());
   // G-061: sheet edits a script makes with the kit: a viewport moved down the sheet, a static table's rows edited, a sheet note on the frame, a custom title block.
   m = runCmds(m, showcaseSheetScripting());
   // Every view title on the set prints in this text type: edit it once (Annotate › Text styles) and all of them follow.
@@ -9063,7 +9109,10 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseRooftopFootprint());
   m = runCmds(m, showcaseRooftopFootprintSheet());
   m = runCmds(m, showcaseSweptTerrain());
+  m = runCmds(m, showcasePonding());
   m = runCmds(m, showcaseSweptSolids());
+  // C-118: the site yield of Parcel B-1 from stated zoning controls; the unverified FAR leaves it not checked.
+  m = runCmds(m, showcaseSiteYield(m, CIVIL_C100_SITE_PLAN_HIDE));
   // M-214: roof exhaust fans curb-mounted over shaft openings in their host cap slabs; a host with an opening is not a host that is gone.
   m = runCmds(m, showcaseFanOverShaft());
   m = runCmds(m, showcaseFanOverShaftSheet());
@@ -9080,7 +9129,7 @@ function buildShowcase(modelId: string): ModelState {
   {
     const before = m.elements;
     m = runCmds(m, showcaseRoofOpenings());
-    m = runCmds(m, showcaseRoofOpeningsSheet(Object.values(m.elements).filter((el) => !before[el.id] && ["architecture.roof", "part", "run_segment", "run_fitting"].includes(String(el.kind))).map((el) => el.id)));
+    m = runCmds(m, showcaseRoofOpeningsSheet(m, runCmds, Object.values(m.elements).filter((el) => !before[el.id] && ["architecture.roof", "part", "run_segment", "run_fitting"].includes(String(el.kind))).map((el) => el.id)));
   }
   // G-940: open clashes and open questions counted by room and shaded on a plan by density.
   {
@@ -9747,6 +9796,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseLocalLinkedObjectsSheet());
   // Sheet G-923: a linked element with no properties; the panel's advice names the program the file says wrote it.
   m = runCmds(m, showcaseLinkedPropertiesAdviceSheet());
+  // Sheet G-928: a made-up point cloud linked as a reference, cut at 1.2 m, with the straight wall candidates fitted to the
+  // cut and how far each would sit from the scan. Nothing is placed.
+  m = runCmds(m, showcaseScanToWallsSheet());
   // Sheet G-924 (#1933): a linked stair's code check at each stage: linked, brought in, and the link updated after that.
   m = runCmds(m, showcaseLinkedStairsSheet(m));
   // Sheet G-914: a wall and a slab from an IFC file whose openings nothing fills, landed as the importer lands them:

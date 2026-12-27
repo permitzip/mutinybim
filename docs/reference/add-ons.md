@@ -20,7 +20,7 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Agent tools | 17 |
 | Block dependencies | 1 |
 | Block hops | 1 |
-| Built-in part types | 139 |
+| Built-in part types | 151 |
 | Calculations | 11 |
 | Catalog record types | 5 |
 | Commands | 2 |
@@ -227,7 +227,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Block dependencies | 13 |
 | Bodies by class | 18 |
 | Calculation sheets | 15 |
-| Calculations | 27 |
+| Calculations | 28 |
 | Catalog record types | 1 |
 | Commands | 6 |
 | Derived-zone rules | 1 |
@@ -245,6 +245,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Pack reads | 2 |
 | Parameter sets | 1 |
 | Parametric detail components | 17 |
+| Part behaviours | 1 |
 | Plan graphics by class | 21 |
 | Section parameters | 1 |
 | Services | 1 |
@@ -267,7 +268,9 @@ Storm catchments, inlets, manholes, outfalls and alignments; rational-method run
 | What it contributes | Items |
 | --- | --- |
 | Add-on library rows | 11 |
+| Block dependencies | 1 |
 | Built-in part types | 17 |
+| Calculation sheets | 1 |
 | Calculations | 17 |
 | Commands | 7 |
 | Element classes | 48 |
@@ -275,11 +278,11 @@ Storm catchments, inlets, manholes, outfalls and alignments; rational-method run
 | Existing conditions | 2 |
 | Field providers | 1 |
 | Form schedules | 3 |
-| Lint rules | 26 |
+| Lint rules | 27 |
 | Materials | 35 |
 | Measure rules | 3 |
 | Network adapters | 1 |
-| Pack reads | 12 |
+| Pack reads | 13 |
 | Parameter sets | 11 |
 | Pipe materials | 7 |
 | Services | 7 |
