@@ -372,8 +372,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Separates two stacked pipes by 3 mm on paper and attaches each size leader to its own displayed line. Both pipes keep their original coordinates.",
     topics: ["stacked pipes", "pipe size tag", "tag leader", "anchorT", "offsetStackedRuns", "stackedRunSpacingMm"] },
   { name: "pipe-plan-offset", title: "Pipe plan offset",
-    builds: "Draws a domestic-water offset with a 45 degree elbow and a detail on P-904. Set rise to try offset_run with 100 mm of straight pipe before a 127 mm rise. Set off_angle to test the refused direct leg.",
-    topics: ["pipe", "offset", "routing", "elbow", "refusal", "offset_run", "pipe offset", "short straight pipe"] },
+    builds: "Draws a level domestic-water offset with a continuous 45 degree PEX field bend at 8 times the outside diameter and a tangent diagram on P-904. Set rise to use a jointed elbow and try offset_run with 100 mm of straight pipe before a 127 mm rise. Set off_angle to test the refused direct leg.",
+    topics: ["pipe", "pipe plan offset", "PEX field bend", "offset", "routing", "elbow", "refusal", "offset_run", "pipe offset", "short straight pipe"] },
   { name: "ai-summary-check", title: "Check an Ask AI summary", fixture: "showcase",
     builds: "Read level names and the wall count on the same saved revision. Check the browser or CLI answer without a provider, a key or any model edits.",
     topics: ["Ask AI", "AI summary", "agent", "level names", "wall count", "model summary", "check an AI answer", "compare the AI with the model", "verify an AI answer", "saved level names and wall count"] },
@@ -841,6 +841,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Source intake and alias review",
     builds: "Reviews synthetic mount witnesses, ambiguous sources and per-row copy/link destination collisions. Run report-only or preview an unissued review sheet. No source filesystem access.",
     topics: ["source mount", "relink", "intake", "immutable originals", "alias", "copy", "link", "collision"],
+  },
+  {
+    name: "quantity-allowance",
+    title: "Waste and full boxes on a wall's face area",
+    builds: "A 5 m wall with a door, then cost.areaAllowance: 15 m² gross, 2 m² deducted, 13 m² net, 14.3 m² after 10 % waste and 5 boxes of 2.88 m².",
+    topics: ["waste", "waste factor", "allowance", "packages", "boxes", "order quantity", "wall area", "net area", "openings deducted", "takeoff"],
   },
   {
     name: "quantity-handoff",
@@ -2262,6 +2268,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "A rooftop unit's cooling tables as the maker prints them, with estimated cells marked",
     builds: "Two classrooms on a made-up two-stage rooftop unit. Its catalog tables are blank where the wet bulb would be above the dry bulb, print subcooling at 80 °F and hot gas reheat at 75 °F entering dry bulb with the coil's bypass factors, and have many reheat rows with sensible below zero. One impossible row is left out and estimated. Reports what isn't the maker's own (PartBuilder.coolingTableReport), what the unit selection and the load report say about it, and the reheat EnergyPlus runs from a humidity setpoint stated only in the sequence. Sheet M-615 prints the tables live with the cells marked.",
     topics: ["capacity table", "catalog table", "blank cell", "missing cell", "extrapolate", "estimate", "bypass factor", "dry bulb correction", "wet bulb above dry bulb", "negative sensible", "hot gas reheat", "subcooling", "rooftop unit", "product data", "submittal", "coolingTableReport", "extrapolateMissing", "dryBulbCorrection", "EnergyPlus", "M-615", "M-317"],
+  },
+  {
+    name: "staged-unit-run",
+    title: "A rooftop unit run in whole compressor stages in EnergyPlus",
+    builds: "A meeting room and an office on one made-up two-stage rooftop unit with an economizer, subcooling and hot gas reheat. Compiles it to run the way its controls do (thermal.compileEpJson with stagedUnits): whole stages at each stage's airflow, minimum run and off times, free cooling first, and reheat called by the room's humidity, all from its operating model and published tables. Reports the settings used and where each is stated, queues that run and an ordinary one to compare, and places charts that fill in when a run is saved: minutes in each mode, room temperature and humidity.",
+    topics: ["staged run", "whole stages", "compressor stages", "short cycling", "minimum run time", "minimum off time", "part load", "hot gas reheat", "subcooling", "dehumidification", "economizer", "rooftop unit", "EnergyPlus", "stagedUnits", "stagedRunResult", "placeStagedRunChart", "M-616", "M-319"],
   },
   {
     name: "path-of-travel",
