@@ -109,6 +109,9 @@ const ADDED_JUNCTIONS = ["wall-junction-target", "wall-junction-coverage", "wall
 const ADDED_TYPE_SIZES = ["wall-thickness-differs-from-type"];
 const ADDED_DOOR_CLEARANCE = ["architecture.door_clearance", "architecture.exterior_door_landing"];
 
+/** The Architecture add-on's check that a hollow metal frame was worked for the wall it stands in, after the door clearance rules. */
+const HOLLOW_METAL_WALL = "architecture.hollow_metal_wall";
+
 /** IBC 2021 stair, guard and parking garage geometry rules (#1227), Architecture's add-on rules, run together in this order. */
 const ADDED_BUILDING_CODE = [
   "architecture.stair_riser_tread",
@@ -187,7 +190,7 @@ describe("c6x-lint-order", () => {
       .filter((r) => !ADDED_AFTER_5C.includes(r.id) && !ADDED_ROUND_14.includes(r.id) && !ADDED_DRAWINGS.includes(r.id) && !ADDED_OPPOSED_TAKEOFFS.includes(r.id) && !ADDED_STRUCTURE_1226.includes(r.id) && !ADDED_ANCHOR_ASSEMBLY.includes(r.id) && !ADDED_WALL_FRAMING.includes(r.id) && !ADDED_PLUMBING_WS2.includes(r.id) && !ADDED_PLUMBING_DWV_VENTS.includes(r.id) && !ADDED_PLUMBING_VENT_LAYOUT.includes(r.id) && !ADDED_PHOTOMETRICS.includes(r.id) && r.id !== "electrical.demand_area_review" && r.id !== "electrical.load_evidence" && !ADDED_CIVIL.includes(r.id) && !ADDED_WS6.includes(r.id) && !ADDED_PRINT_PROOF.includes(r.id) && r.id !== OPEN_RUN_END && r.id !== OPEN_PART_CONNECTOR && r.id !== ORPHANED_FITTING && r.id !== PENETRATION && !ADDED_ENVELOPE.includes(r.id) && !ADDED_JUNCTIONS.includes(r.id) && !ADDED_BUILDING_CODE.includes(r.id))
       .filter((r) => r.id !== "client-layout-drift")
       .filter((r) => r.id !== DUPLICATE_FOOTPRINT && r.id !== CLASH_OUTLINE)
-      .filter((r) => !ADDED_DOOR_CLEARANCE.includes(r.id))
+      .filter((r) => !ADDED_DOOR_CLEARANCE.includes(r.id) && r.id !== HOLLOW_METAL_WALL)
       .filter((r) => !ADDED_TYPE_SIZES.includes(r.id))
       .filter((r) => !ADDED_BARRIERS.includes(r.id))
       .map((r): Row => [r.id, r.severity, r.pack, r.version, r.reads, r.title]);
@@ -210,13 +213,14 @@ describe("c6x-lint-order", () => {
     const expected = WITH_LOST_ANCHOR.map((row): Row => {
       // A framing part through a roof or an exterior wall, any part through a roof, and what stands in a wall's studs.
       // Then parts with cuts, slopes and bends measured as their real shape, and what lies along a slope inside a roof.
-      if (row[0] === "clash-hard") return [row[0], row[1], row[2], 11, row[4], row[5]];
-      if (row[0] === "clash-self") return [row[0], row[1], row[2], 2, row[4], row[5]];
-      if (row[0] === "clash-soft") return [row[0], row[1], row[2], 10, row[4], row[5]];
+      // Circular sections at square ends and parallel barrels use the actual outside radius.
+      if (row[0] === "clash-hard") return [row[0], row[1], row[2], 12, row[4], row[5]];
+      if (row[0] === "clash-self") return [row[0], row[1], row[2], 3, row[4], row[5]];
+      if (row[0] === "clash-soft") return [row[0], row[1], row[2], 11, row[4], row[5]];
       if (row[0] === "clearance-intrusion") return [row[0], row[1], row[2], 3, row[4], "Something inside a part's clearance or an opening's fixed keep-out zone"];
-      if (row[0] === "outside-building") return [row[0], row[1], row[2], 6, ["wall", "room", "space"], row[5]];
+      if (row[0] === "outside-building") return [row[0], row[1], row[2], 7, ["wall", "room", "space"], row[5]];
       if (row[0] === "no-host") return [row[0], row[1], row[2], 4, ["ceiling", "organization"], "A device made for a ceiling, or an air terminal, that is above the ceiling or has no ceiling, slab or roof at its height"];
-      if (row[0] === "floating-equipment") return [row[0], row[1], row[2], 4, ["space"], row[5]];
+      if (row[0] === "floating-equipment") return [row[0], row[1], row[2], 5, ["space"], row[5]];
       if (row[0] === "zero-flow-terminal" || row[0] === "view-shows-nothing") return [row[0], row[1], row[2], 2, row[4], row[5]];
       if (row[0] === "dedicated-space-intrusion") return [row[0], row[1], row[2], row[3], row[4], "A duct, pipe or other foreign system in the dedicated space for electrical equipment (NEC 110.26(E))"];
       if (row[0] === "empty-schedule-on-sheet") return [row[0], row[1], row[2], row[3], row[4], "A schedule placed on a sheet with no rows, or one that couldn't be checked"];
