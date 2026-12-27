@@ -251,9 +251,20 @@ function readTopic(entries: ReadonlyMap<string, Uint8Array>, folder: string, fil
     }
     viewpoints += 1;
     const comps = child(vis, "Components");
+    // BCF 3.0 visinfo.xsd: DefaultVisibility defaults to false. Exceptions
+    // invert it for this viewpoint only. A hidden id must not reserve its
+    // place in the topic-wide set before another viewpoint selects it.
+    const visibility = child(comps, "Visibility");
+    const mode = visibility?.attributes.DefaultVisibility?.trim() ?? "false";
+    const visibleByDefault = mode === "true" || mode === "1";
+    const known = visibleByDefault || mode === "false" || mode === "0";
+    if (!known) problems.push(`Viewpoint ${quoted(file)} has an invalid DefaultVisibility. Its visibility exceptions were ignored.`);
+    const exceptions = childrenNamed(child(visibility, "Exceptions"), "Component");
+    const exceptionIds = new Set(exceptions.map((c) => c.attributes.IfcGuid?.trim()));
+
     const lists: [BcfReadComponent["from"], readonly XmlElement[]][] = [
       ["selection", childrenNamed(child(comps, "Selection"), "Component")],
-      ["visibility", childrenNamed(child(child(comps, "Visibility"), "Exceptions"), "Component")],
+      ["visibility", known && !visibleByDefault ? exceptions : []],
       ["coloring", childrenNamed(child(comps, "Coloring"), "Color").flatMap((c) => childrenNamed(c.children.find((x) => x.name === "Components") ?? c, "Component"))],
     ];
     for (const [from, nodes] of lists) {
@@ -264,6 +275,7 @@ function readTopic(entries: ReadonlyMap<string, Uint8Array>, folder: string, fil
           problems.push(`Viewpoint ${quoted(file)} names the component ${quoted(raw)}, which isn't an IFC GlobalId.`);
           continue;
         }
+        if (visibility && known && visibleByDefault === exceptionIds.has(raw)) continue;
         if (seen.has(raw)) continue;
         if (components.length >= BCF_IMPORT_LIMITS.maxComponentsPerTopic) {
           cut = true;

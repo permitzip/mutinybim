@@ -230,6 +230,32 @@ describe("#2273 BCF import plan", () => {
     return readBcfEntries(entries);
   }
 
+  it("keeps hidden exceptions out of both the preview and the imported anchors", () => {
+    const m = model();
+    const xml = markup(T_NEW, { viewpoint: true });
+    const view = (ids: string[], mode: string) => visinfo(ids).replace('<Visibility DefaultVisibility="true"/>',
+      '<Visibility' + mode + '><Exceptions><Component IfcGuid="' + gid("S102") + '"/></Exceptions></Visibility>');
+    for (const mode of [' DefaultVisibility="true"', ' DefaultVisibility="1"']) {
+      const f = file([[T_NEW, xml, view([gid("S101"), gid("S102")], mode)]]);
+      const plan = bcfImportPlan(m, f, { projectId: PROJECT });
+      expect(plan.topics[0]?.elements.map((e) => e.elementId)).toEqual(["S101"]);
+      const commands = bcfImportCommands(plan, () => "q-visible");
+      expect(commands[0]).toMatchObject({ questions: [{ anchor: { elementIds: ["S101"] } }] });
+      expect(file([[T_NEW, xml, view([], mode)]]).topics[0]?.components).toEqual([]);
+    }
+    for (const mode of ["", ' DefaultVisibility="false"', ' DefaultVisibility="0"']) {
+      expect(file([[T_NEW, xml, view([], mode)]]).topics[0]?.components.map((c) => c.globalId)).toEqual([gid("S102")]);
+    }
+    const second = '<ViewPoint Guid="99999999-2222-4333-8444-555555555556"><Viewpoint>second.bcfv</Viewpoint></ViewPoint>';
+    const archive = new Map([
+      ["bcf.version", enc.encode(VERSION)],
+      [T_NEW + "/markup.bcf", enc.encode(xml.replace("</Viewpoints>", second + "</Viewpoints>"))],
+      [T_NEW + "/viewpoint.bcfv", enc.encode(view([], ' DefaultVisibility="true"'))],
+      [T_NEW + "/second.bcfv", enc.encode(visinfo([gid("S102")]))],
+    ]);
+    expect(readBcfEntries(archive).topics[0]?.components).toEqual([{ globalId: gid("S102"), viewpoint: "second.bcfv", from: "selection" }]);
+  });
+
   it("matches a topic to its question by the export's GUID; comments already in the thread are named, new ones become replies; a status is reported, not applied", () => {
     const m = model();
     const reply = Object.values(m.elements).find((e) => (e.kind as string) === "question_reply")!;
