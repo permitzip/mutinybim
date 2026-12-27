@@ -330,7 +330,8 @@ export const schedule = {
     if (!Array.isArray(ids) || ids.some((id) => typeof id !== "string")) throw new ScriptRunError(`${helper}(ctx, ids) takes a list of element ids.`);
     return onWorking(ctx, helper, (model) => {
       // A run that loaded part of the model can't tell a missing element from one it didn't load.
-      const whole = sliceOf(ctx)?.complete === true;
+      const slice = sliceOf(ctx);
+      const whole = slice?.complete === true && !slice.areaOnly;
       const read = stageAtRowsInModel(model.elements, ids);
       if (read.rows.length === 0) throw new ScriptRunError(`${helper}: name at least one element id.`);
       return { rows: whole ? read.rows : read.rows.map((r) => (r.state === "absent" ? { id: r.id, state: "unread" as const } : r)), notAssessed: read.notAssessed };

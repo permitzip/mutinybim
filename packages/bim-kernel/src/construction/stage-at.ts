@@ -63,6 +63,7 @@ function element(records: StageAtRecords, id: string): StageAtRow | { readonly i
   const row = records[id];
   if (row === null) return { id, state: "absent" };
   if (typeof row !== "object" || row.id !== id || typeof row.kind !== "string" || (row.kind as string) === "") return { id, state: "unread" };
+  if ("deleted" in row && row.deleted === true) return { id, state: "absent" };
   // A stored stage id that isn't a plain, bounded string is unreadable, not "no stage".
   if (Object.hasOwn(row, "constructionStageId")) {
     const stored: unknown = (row as { readonly constructionStageId?: unknown }).constructionStageId;
@@ -74,7 +75,7 @@ function element(records: StageAtRecords, id: string): StageAtRow | { readonly i
 /** The stage record `id` at the same revision, or null when it is missing or doesn't read as a stage. */
 export function stageAtDefinition(records: StageAtRecords, id: string): StageAtStage | null {
   const row = Object.hasOwn(records, id) ? records[id] ?? undefined : undefined;
-  if (!isConstructionStage(row) || row.id !== id) return null;
+  if (!isConstructionStage(row) || row.id !== id || ("deleted" in row && row.deleted === true)) return null;
   const stage = row.stage as Partial<typeof row.stage> | undefined;
   if (!stage || typeof stage.name !== "string" || stage.name.trim() === "" ||
       !Number.isSafeInteger(stage.order) || (stage.order as number) < 0 ||

@@ -139,10 +139,13 @@ test('missing history never appears as no assignments', async () => {
   expect(screen.getByText(/history back to version/)).toBeVisible()
 })
 
-test('keeps a confirmed assignment distinct from absent records and an unavailable stage definition', async () => {
+test.each(['revision', 'malformed'])('keeps a confirmed assignment when saved details fail (%s)', async (failure) => {
   const { props, shared, head, select } = await fixture()
   const request = jest.fn(async (msg: BranchRequest): Promise<BranchServerMessage> => {
     if (msg.type !== 'state_at') throw new Error('Expected only historical reads')
+    if (msg.ids.includes('shell') && failure === 'malformed') {
+      return { type: 'state_at_result', requestId: 'bad', revision: Number(msg.revision), elements: null } as unknown as BranchServerMessage
+    }
     if (msg.ids.includes('shell')) return { type: 'state_at_result', requestId: 'bad', revision: Number(msg.revision) + 1, elements: { shell: head.elements.shell! } }
     const wall = head.elements['wall-a']
     if (wall?.kind !== 'wall') throw new Error('Missing fixture wall')

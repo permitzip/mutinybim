@@ -20,6 +20,14 @@ describe("stage read (#2350)", () => {
     shell: stage("shell", { name: "Shell", order: 2, plannedStart: "2027-01-05", plannedFinish: "2027-02-20" }),
   };
 
+  it("excludes retained deleted items and deleted stage definitions", () => {
+    const old = el({ id: "n", kind: "drawing_item", deleted: true, constructionStageId: "shell" });
+    const gone = el({ ...stages.shell, deleted: true });
+    const read = stageAtRows({ ...records, n: old }, { shell: gone }, ["n", "w-1"]);
+    expect(read.rows[0]).toEqual({ id: "n", state: "absent" });
+    expect(read.rows[1]).toMatchObject({ state: "assigned", stage: null });
+  });
+
   it("tells assigned, unassigned, absent and unread apart", () => {
     const { rows } = stageAtRows(records, stages, ["w-1", "w-2", "w-3", "w-4", "w-bad", "w-blank", "w-wrong", "not-returned"]);
     expect(rows).toEqual([
@@ -67,6 +75,15 @@ describe("stage read (#2350)", () => {
 });
 
 describe("stage membership block (#2350)", () => {
+  it("preserves all 40 long ids within the flat option limit and refuses missing pieces", () => {
+    const ids = Array.from({ length: 40 }, (_, i) => "floor-level-stage-element-000000000000-" + i);
+    const parts = stageMembershipSheetOptions(ids);
+    expect(Object.values(parts).every(s => s.length <= 400)).toBe(true);
+    expect(stageMembershipIdsFromOptions(parts)).toEqual(ids);
+    expect(stageMembershipIdsFromOptions({ ...parts, ids1: null })).toHaveProperty("refused");
+    expect(stageMembershipIdsFromOptions({ ...parts, ids: "other" })).toHaveProperty("refused");
+  });
+
   it("round-trips its ids and refuses empty or too many", () => {
     expect(stageMembershipIdsFromOptions(stageMembershipSheetOptions(["a", " b ", "a"]))).toEqual(["a", "b"]);
     expect(stageMembershipIdsFromOptions({})).toEqual({ refused: expect.stringContaining("names the elements") });

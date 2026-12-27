@@ -23,7 +23,7 @@ export const STAGE_MEMBERSHIP_IDS = ["esc-lod-1", "esc-ce-1", "esc-ps-1", "fl-es
 /** Sheet G-995: what the table shows, and the live stage block. */
 export function showcaseStageMembershipSheet(): Command[] {
   return [
-    { type: "create_sheet", sheetId: STAGE_MEMBERSHIP_SHEET, number: "G-995", name: "CONSTRUCTION STAGE OF SELECTED ELEMENTS", discipline: "general", group: "Coordination", sortOrder: 995, titleBlock: "ansi_b_mutinybim" },
+    { type: "create_sheet", sheetId: STAGE_MEMBERSHIP_SHEET, number: "G-995", name: "SELECTED STAGES", discipline: "general", group: "Coordination", sortOrder: 995, titleBlock: "ansi_b_mutinybim" },
     {
       type: "create_text_note", itemId: "note-g995-stage-membership", ownerId: STAGE_MEMBERSHIP_SHEET, at: { x: 19, y: 21 }, width: 300, textSize: 2.5,
       paragraphs: [

@@ -1,3 +1,4 @@
+import { CALC_OPTION_LENGTH, optionPieces, readOptionPieces } from "../blocks/option-text";
 import type { PackRefusal } from "../packs/points";
 import { stageAtIds, stageAtRowsInModel, STAGE_AT_LIMIT, type StageAtRow } from "../construction/stage-at";
 import type { BimElement, ElementId, ModelState } from "../types";
@@ -14,7 +15,7 @@ import type { CalcSheetSpec } from "./types";
  *
  * It is the model as it stands, not a saved revision: those live in a model
  * server's history, which a sheet can't read while it draws. The block says so
- * in its own rows; the Versions panel and `schedule.stageAt` read saved
+ * in its own rows; Versions and `schedule.stageAt` read saved
  * revisions.
  *
  * The kernel's own template, so it needs no add-on. Placed by scripts with
@@ -25,12 +26,16 @@ export const STAGE_MEMBERSHIP_SHEET_ID = "kernel.stage_membership";
 
 /** A block's flat options for `ids` (the ids are one comma-separated string). */
 export function stageMembershipSheetOptions(ids: readonly string[]): Readonly<Record<string, string>> {
-  return { ids: ids.join(",") };
+  const text = ids.join(",");
+  return text.length <= CALC_OPTION_LENGTH ? { ids: text } : optionPieces("ids", text);
 }
 
 /** The ids back from a block's options, or the reason in words. */
 export function stageMembershipIdsFromOptions(options: Readonly<Record<string, unknown>> | undefined): readonly string[] | PackRefusal {
-  const raw = typeof options?.ids === "string" ? options.ids : "";
+  const pieces = readOptionPieces(options ?? {}, "ids");
+  if (pieces !== null && typeof pieces !== "string") return pieces;
+  if (pieces !== null && options?.ids !== undefined) return { refused: "Provide either ids or numbered id pieces." };
+  const raw = pieces ?? (typeof options?.ids === "string" ? options.ids : "");
   const { assessed, notAssessed } = stageAtIds(raw.split(","));
   if (assessed.length === 0) return { refused: "A stage membership block names the elements it shows (option ids, separated by commas)." };
   if (notAssessed.length > 0) return { refused: `A stage membership block names at most ${STAGE_AT_LIMIT} elements; this one names ${assessed.length + notAssessed.length}.` };
@@ -71,7 +76,7 @@ export function stageMembershipSheetSpec(model: Pick<ModelState, "elements">, id
     title: "Construction stage of the named elements",
     inputs: [{
       key: "assigned", label: "Elements with a stage", unit: "1", bind: { from: "typed", value: assigned },
-      basis: `${read.rows.length} named element${read.rows.length === 1 ? "" : "s"}, as they are in the model now; not a saved revision (the Versions panel and schedule.stageAt read those)`,
+      basis: `${read.rows.length} named element${read.rows.length === 1 ? "" : "s"}, as they are in the model now; not a saved revision (Versions and schedule.stageAt read those)`,
     }],
     lookups: [],
     steps: [],
