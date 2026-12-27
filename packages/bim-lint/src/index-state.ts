@@ -1,4 +1,4 @@
-import { elementLevel, elementsOfKind, elementValues, faceExtent, faceHoldsUp, hostedIds, hostIdOf, hostVoidRow, isCeiling, isOpenToStructure, linksOf, modelLevels, normalizeLevelName, partGeometryEpoch, recordsOfKinds, spaceLabel, surfaceFaceKinds, surfaceFaceRow, type BimElement, type Component, type ModelState, type RunPoint, type SurfaceFaceRole, type Vec2 } from "@permitzip/bim-kernel";
+import { elementLevel, elementsOfKind, elementValues, faceExtent, faceHoldsUp, hostedIds, hostIdOf, hostVoidRow, isCeiling, isOpenToStructure, linksOf, modelLevels, normalizeLevelName, partGeometryEpoch, partShapeSources, recordsOfKinds, spaceLabel, surfaceFaceKinds, surfaceFaceRow, type BimElement, type Component, type ModelState, type RunPoint, type SurfaceFaceRole, type Vec2 } from "@permitzip/bim-kernel";
 import { activePackSet } from "@permitzip/bim-kernel/packs";
 import { clearanceReach } from "./clearance-reach";
 import { aabbOfPoints, boxConvex, p3, prismConvex, type Aabb, type Convex, type PairMeasure } from "./geometry/convex";
@@ -261,7 +261,7 @@ export class IndexState {
   private readonly pairsOf = new Map<string, Set<string>>();
   private bulkDepth = 0;
   /** The add-ons, geometry engine and shape files every part body here was read with. Null: not known to be the same for all. */
-  private partsReadWith: { readonly packs: unknown; readonly geometry: string } | null = null;
+  private partsReadWith: { readonly packs: unknown; readonly geometry: string; readonly sources: ReadonlyMap<string, string | null> } | null = null;
 
   constructor(private elements: Elements) {}
 
@@ -548,7 +548,8 @@ export class IndexState {
     this.beginBulk();
     try {
       this.levelElevations = this.elevationsIn(this.elements);
-      const readWith = { packs: activePackSet(), geometry: partGeometryEpoch() };
+      const sources = new Map<string, string | null>();
+      const readWith = { packs: activePackSet(), geometry: partGeometryEpoch(), sources };
       const stillReadWith = (then: IndexState["partsReadWith"]) => then?.packs === activePackSet() && then.geometry === partGeometryEpoch();
       let from = before && stillReadWith(before.state.partsReadWith) ? before : undefined;
       let n = 0;
@@ -559,7 +560,25 @@ export class IndexState {
           if (from && !stillReadWith(from.state.partsReadWith)) from = undefined;
         }
         this.indexEndAttachments(el, true);
-        this.put(el, from);
+        // A vendor file can become available to this model alone without advancing the global epoch.
+        // Record the source when we read the box. A type seen with two sources cannot be reused.
+        let prior = from;
+        if (el.kind === "part") {
+          const type = this.elements[el.typeId];
+          if (type?.kind === "part_type" && type.definition?.model) {
+            let key: string | null;
+            try {
+              key = partShapeSources(type.definition.model);
+            } catch {
+              // not skipped: disable reuse so the ordinary shape reader reports the invalid body.
+              key = null;
+            }
+            const seen = sources.get(el.typeId);
+            sources.set(el.typeId, seen === undefined || seen === key ? key : null);
+            if (key === null || from?.state.partsReadWith?.sources.get(el.typeId) !== key) prior = undefined;
+          }
+        }
+        this.put(el, prior);
       }
       if (stillReadWith(readWith)) this.partsReadWith = readWith;
       if (linked.length > 0) {

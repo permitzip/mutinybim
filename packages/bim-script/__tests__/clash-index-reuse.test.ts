@@ -5,8 +5,9 @@
  * of each part the save left alone, which is most of what an index costs. It must answer exactly as an index built from
  * nothing: the same bodies, and the same findings in the same order, whatever the edit was.
  */
-import { CLASS_POINT, CLASS_SOLIDS_POINT, DEFAULT_SETTINGS, executeCommand, importedBodiesChanged, withUpgradePolicy, type BimElement, type Command, type LinkedSurfaceSource, type ModelState } from "@permitzip/bim-kernel";
-import { contribute, definePack, PACK_CONTRACT_VERSION, PackSet, setModelStateBinder, withModelStatePacks } from "@permitzip/bim-kernel/packs";
+import type { TriangleMesh } from "@permitzip/bim-geometry";
+import { addImportedBodyFallback, exampleFoldingLeaves, isPartModel3, type PartTypeDefinition, CLASS_POINT, CLASS_SOLIDS_POINT, DEFAULT_SETTINGS, executeCommand, importedBodiesChanged, withUpgradePolicy, type BimElement, type Command, type LinkedSurfaceSource, type ModelState } from "@permitzip/bim-kernel";
+import { modelInForce, contribute, definePack, PACK_CONTRACT_VERSION, PackSet, setModelStateBinder, withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { finish, LintEngine } from "@permitzip/bim-lint";
 import { landedDiff, verifyLanded, verifyLandedInTurns, type VerifyLandedInput } from "../src";
 import { clashSteps, type ClashIndexReuse } from "../src/kit-checks";
@@ -209,4 +210,43 @@ describe("the check after a save", () => {
     expect(verified.findings.note).toContain("The clash check did not finish");
     expect(verified.summary).toContain("saved, not checked for clashes");
   });
+});
+
+it("updates a clash box when a vendor body becomes available in this model without a global file event", () => {
+  const folding = exampleFoldingLeaves();
+  const { model } = folding;
+  if (!model || !isPartModel3(model)) throw new Error("folding leaves have bodies");
+  const ref = { fileId: "file-1", format: "gltf" as const, contentHash: "sha256:fan", mmPerUnit: 1 };
+  const def: PartTypeDefinition = { ...folding, model: { ...model, features: [...model.features, { kind: "imported", id: "fan", name: "Fan", operation: "join", body: ref, at: { x: 9000, y: 0, z: 0 } }], bodies: model.bodies.map((b) => (b.id === "second" ? { ...b, features: [...b.features, "fan"] } : b)) } };
+  const fan: TriangleMesh = { positions: new Float32Array([0, 0, 0, 10, 0, 0, 0, 10, 0, 0, 0, 10]), indices: new Uint32Array([0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3]), triangleCount: 4, bounds: { min: [0, 0, 0], max: [10, 10, 10] } };
+  // The file arrives without a word, as a previewed vendor body does, and only one of the two models holds it.
+  let loadedFor: string | null = null;
+  const release = addImportedBodyFallback({ body: () => (loadedFor !== null && modelInForce() === loadedFor ? fan : null) });
+  try {
+    const demo = changed(base, (records) => {
+      if (records.cabinet) records.cabinet.definition = def;
+    });
+    const read = (previous?: LintEngine) => withModelStatePacks(demo, () => {
+      const engine = new LintEngine();
+      finish(engine.buildSteps(demo, [], previous && { engine: previous, changedIds: new Set<string>() }));
+      return engine;
+    });
+    const before = read();
+    expect(before.localBody("p-0")?.box.max.x).toBe(2400);
+    loadedFor = demo.modelId;
+    const expected = read().localBody("p-0")?.box;
+    expect(expected?.max.x).toBe(9010);
+    const after = read(before);
+    expect(after.localBody("p-0")?.box).toEqual(expected);
+    // A source can also switch while indexing. Never reuse that type's mixed boxes on the next pass.
+    const mixed = new LintEngine();
+    const steps = mixed.buildSteps(demo);
+    expect(steps.next().done).toBe(false);
+    loadedFor = null;
+    finish(steps);
+    expect(read(mixed).localBody("p-0")?.box).toEqual(before.localBody("p-0")?.box);
+    expect(read(after).localBody("p-0")?.box).toEqual(before.localBody("p-0")?.box);
+  } finally {
+    release();
+  }
 });
