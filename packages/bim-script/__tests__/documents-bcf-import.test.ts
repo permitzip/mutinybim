@@ -8,6 +8,7 @@
  * empty topic list, unknown topic GUIDs and text that isn't base64 are
  * refused in words.
  */
+import { runInNewContext } from "node:vm";
 import { writeBcf } from "@permitzip/bim-ifc";
 import { DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { defineScript, documents, runScript, sliceModel, type ScriptContext } from "../src/index";
@@ -47,6 +48,17 @@ describe("#2273 documents.previewBcfImport / applyBcfImport", () => {
     expect(() => bcfFileBytes("data:text/plain,hello", "t")).toThrow("only when it carries base64");
     expect(() => bcfFileBytes(42, "t")).toThrow("as bytes");
     expect(() => bcfFileBytes("A".repeat(12_000_000), "t")).toThrow("at most");
+  });
+
+  it("accepts a sliced Uint8Array constructed inside the script VM for preview and apply", async () => {
+    const view: Uint8Array = runInNewContext("new Uint8Array([0, ...bytes, 0]).subarray(1, bytes.length + 1)", { bytes: Array.from(file) });
+    expect(view).not.toBeInstanceOf(Uint8Array);
+    const result = await run((ctx) => {
+      const preview = documents.previewBcfImport(ctx, view);
+      const actual = documents.applyBcfImport(ctx, view);
+      ctx.report("plan", [preview.topics.length, actual.created.length, actual.replies]);
+    });
+    expect(result.report?.[0]?.value).toEqual([1, 0, 0]);
   });
 
   it("previews our own export as matched with nothing new, and queues nothing", async () => {

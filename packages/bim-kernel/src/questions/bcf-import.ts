@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { IFC_GUID_PATTERN, importedIfcGlobalId, isIfcGuid, isUuid, projectNamespace, ifcProjectGlobalId, uuidToIfcGuid, derivedIfcGuid, uuidV5 } from "../ifc-ids";
+import { elementValues } from "../store";
 import type { ModelState } from "../types";
 import type { Command } from "../commands";
 import { BcfArchiveError, bcfEntryNameProblem, readBcfArchive } from "./bcf-archive";
@@ -7,7 +8,7 @@ import { isBcfDateTime } from "./bcf-topics";
 import { child, childText, childrenNamed, parseXml, type XmlElement } from "./bcf-xml";
 import { questionsIn } from "./element";
 import { questionThread } from "./thread";
-import { QUESTION_TYPES, type Question, type QuestionStatus } from "./types";
+import { QUESTION_LIMITS, QUESTION_TYPES, type Question, type QuestionStatus } from "./types";
 
 /**
  * Reading a BCF 3.0 file back (#2273): what each topic would do to this model,
@@ -34,6 +35,7 @@ import { QUESTION_TYPES, type Question, type QuestionStatus } from "./types";
 
 /** `externalRefs` provider on a question made from a BCF topic; `ref` is the topic GUID in lower case. */
 export const BCF_TOPIC_PROVIDER = "bcf-topic";
+const BCF_COMMENT_PROVIDER = "bcf-comment";
 
 /** The topic GUID the `bcf` export gives a question in a project namespace. */
 export const bcfTopicGuidIn = (namespace: string, questionId: string): string => uuidV5(namespace, `bcf-topic:${questionId}`);
@@ -408,7 +410,7 @@ export function bcfImportPlan(model: Pick<ModelState, "elements" | "modelId">, f
   };
   const wanted = new Set(file.topics.flatMap((t) => t.components.map((c) => c.globalId)));
   if (wanted.size > 0) {
-    for (const el of Object.values(model.elements)) {
+    for (const el of elementValues(model.elements)) {
       if (!live(el)) continue;
       const imported = importedIfcGlobalId(el);
       if (imported && wanted.has(imported)) claim(imported, el.id);
@@ -430,7 +432,7 @@ export function bcfImportPlan(model: Pick<ModelState, "elements" | "modelId">, f
     exported.set(bcfTopicGuidIn(ns, q.id), q);
   }
 
-  const unmatchedAll: string[] = [];
+  const unmatchedAll = new Set<string>();
   const topics: BcfImportTopic[] = file.topics.map((t) => {
     const elements: BcfImportElement[] = [];
     const unmatched: string[] = [];
@@ -439,7 +441,7 @@ export function bcfImportPlan(model: Pick<ModelState, "elements" | "modelId">, f
       const ids = byGlobalId.get(c.globalId) ?? [];
       if (ids.length === 0) {
         unmatched.push(c.globalId);
-        if (!unmatchedAll.includes(c.globalId)) unmatchedAll.push(c.globalId);
+        unmatchedAll.add(c.globalId);
       } else if (ids.length > 1) ambiguous.push({ globalId: c.globalId, elementIds: [...ids].sort() });
       else if (ids[0] !== undefined) elements.push({ globalId: c.globalId, elementId: ids[0], kind: model.elements[ids[0]]?.kind ?? "record" });
     }
@@ -459,11 +461,17 @@ export function bcfImportPlan(model: Pick<ModelState, "elements" | "modelId">, f
     const byExport = exported.get(t.guid);
     const hit = storedHits[0] ? { q: storedHits[0], by: "stored topic GUID" as const } : byExport ? { q: byExport, by: "export topic GUID" as const } : null;
     const seenText = new Set<string>();
+    const seenGuids = new Set<string>();
+    const repeated = (reply: string, guid: string | null) => {
+      const known = seenText.has(reply) || (guid !== null && seenGuids.has(guid));
+      seenText.add(reply);
+      if (guid) seenGuids.add(guid);
+      return known;
+    };
     if (!hit) {
       const comments = t.comments.map((c) => {
         const replyText = replyTextOf(c);
-        const repeat = seenText.has(replyText);
-        seenText.add(replyText);
+        const repeat = repeated(replyText, c.guid);
         return { ...c, replyText, inModel: null, repeat };
       });
       if (elements.length === 0) {
@@ -472,6 +480,15 @@ export function bcfImportPlan(model: Pick<ModelState, "elements" | "modelId">, f
           : `None of its IFC objects is in this model (${[...unmatched, ...ambiguous.map((a) => a.globalId)].join(", ")}), and a new question needs a subject element here. Ask it with documents.addQuestion and name the element.`;
         return { ...base, question: null, action: "refused" as const, why, comments, differences: [] };
       }
+      const count = new Set(elements.map((el) => el.elementId)).size;
+      const budget = QUESTION_LIMITS.text - unresolvedText(base).length;
+      if (count > QUESTION_LIMITS.subjects || budget < 1) {
+        const why = count > QUESTION_LIMITS.subjects
+          ? `This topic has ${count} subjects. A question holds at most ${QUESTION_LIMITS.subjects}. Split the topic before importing it.`
+          : "The unmatched IFC object IDs cannot all fit in one question. Split the topic before importing it.";
+        return { ...base, question: null, action: "refused" as const, why, comments, differences: [], problems: [...base.problems, why] };
+      }
+      if (topicText(base).length > budget) base.problems = [...base.problems, "The question text will be shortened to fit. All unmatched IFC object IDs are retained."];
       return { ...base, question: null, action: "create" as const, why: `No question here has topic ${t.guid}, so it becomes a new question on ${elements.map((e) => e.elementId).join(", ")}${comments.length ? `, with ${comments.filter((c) => !c.repeat).length} repl${comments.filter((c) => !c.repeat).length === 1 ? "y" : "ies"}` : ""}.`, comments, differences: [] };
     }
 
@@ -482,14 +499,18 @@ export function bcfImportPlan(model: Pick<ModelState, "elements" | "modelId">, f
     const byText = new Map<string, string>();
     for (const e of thread) {
       byGuid.set(bcfCommentGuidIn(ns, e.id), e.id);
+      if (e.kind === "reply") {
+        for (const source of e.record.reply.externalRefs ?? []) {
+          if (source.provider === BCF_COMMENT_PROVIDER) byGuid.set(source.ref.toLowerCase(), e.id);
+        }
+      }
       const said = e.kind === "reply" ? e.record.reply.text : e.record.answer.text;
       if (said.trim()) byText.set(said.trim(), e.id);
     }
     const comments = t.comments.map((c) => {
       const replyText = replyTextOf(c);
       const inModel = (c.guid ? byGuid.get(c.guid) : undefined) ?? byText.get(replyText) ?? byText.get(c.text.trim()) ?? null;
-      const repeat = inModel === null && seenText.has(replyText);
-      seenText.add(replyText);
+      const repeat = repeated(replyText, c.guid) && inModel === null;
       return { ...c, replyText, inModel, repeat };
     });
     const differences: string[] = [];
@@ -506,14 +527,14 @@ export function bcfImportPlan(model: Pick<ModelState, "elements" | "modelId">, f
   });
 
   return {
-    version: file.version, projectId, fileProjects, projectMatch, topics, unmatchedGlobalIds: unmatchedAll, problems,
+    version: file.version, projectId, fileProjects, projectMatch, topics, unmatchedGlobalIds: [...unmatchedAll], problems,
     counts: {
       topics: topics.length,
       existing: topics.filter((t) => t.question !== null).length,
       create: topics.filter((t) => t.action === "create").length,
       refused: topics.filter((t) => t.action === "refused").length,
       newComments: topics.filter((t) => t.action === "create" || t.action === "reply").reduce((n, t) => n + t.comments.filter((c) => c.inModel === null && !c.repeat).length, 0),
-      unmatchedGlobalIds: unmatchedAll.length,
+      unmatchedGlobalIds: unmatchedAll.size,
     },
   };
 }
@@ -522,13 +543,22 @@ const TYPE_OF: Readonly<Record<string, (typeof QUESTION_TYPES)[number]>> = { que
 
 const cut = (s: string, max: number): string => (s.length <= max ? s : `${s.slice(0, max - 1).trimEnd()}…`);
 
-/** The text a new question from a topic gets: its title, its description, and the IFC objects this model doesn't have (so an apply drops none). */
-export function bcfQuestionText(t: Pick<BcfImportTopic, "title" | "topicGuid" | "description" | "unmatchedGlobalIds" | "ambiguousGlobalIds">): string {
-  const lines = [t.title || `BCF topic ${t.topicGuid}`];
-  if (t.description) lines.push(t.description);
-  const notHere = [...t.unmatchedGlobalIds, ...t.ambiguousGlobalIds.map((a) => a.globalId)];
-  if (notHere.length) lines.push(`IFC objects not matched in this model: ${notHere.join(", ")}.`);
-  return cut(lines.join("\n"), 1000);
+type ImportedQuestionText = Pick<BcfImportTopic, "title" | "topicGuid" | "description" | "unmatchedGlobalIds" | "ambiguousGlobalIds">;
+
+function topicText(t: ImportedQuestionText): string {
+  return [t.title || `BCF topic ${t.topicGuid}`, ...(t.description ? [t.description] : [])].join("\n");
+}
+
+function unresolvedText(t: ImportedQuestionText): string {
+  const ids = [...t.unmatchedGlobalIds, ...t.ambiguousGlobalIds.map((a) => a.globalId)];
+  return ids.length ? `\nIFC objects not matched in this model: ${ids.join(", ")}.` : "";
+}
+
+/** Reserve all unresolved IDs before shortening the topic prose. */
+export function bcfQuestionText(t: ImportedQuestionText): string {
+  const suffix = unresolvedText(t);
+  if (suffix.length >= QUESTION_LIMITS.text) throw new BcfArchiveError("Split the topic so its unmatched IFC object IDs fit in a question.");
+  return cut(topicText(t), QUESTION_LIMITS.text - suffix.length) + suffix;
 }
 
 /**
@@ -543,8 +573,9 @@ export function bcfImportCommands(plan: BcfImportPlan, newQuestionId: (topicGuid
   for (const t of plan.topics) {
     if (topics && !topics.has(t.topicGuid)) continue;
     const fresh = t.comments.filter((c) => c.inModel === null && !c.repeat);
+    const questionId = t.action === "create" ? newQuestionId(t.topicGuid) : t.question?.questionId;
+    if (questionId === undefined) continue;
     if (t.action === "create") {
-      const questionId = newQuestionId(t.topicGuid);
       const type = TYPE_OF[t.topicType?.trim().toLowerCase() ?? ""];
       out.push({
         type: "add_question",
@@ -553,13 +584,16 @@ export function bcfImportCommands(plan: BcfImportPlan, newQuestionId: (topicGuid
           ...(type ? { type } : {}),
           text: bcfQuestionText(t),
           askOf: cut(t.assignedTo?.trim() || "Not assigned in the BCF file", 60),
-          anchor: { elementIds: [...new Set(t.elements.map((e) => e.elementId))].slice(0, 200) },
+          anchor: { elementIds: [...new Set(t.elements.map((e) => e.elementId))] },
           externalRefs: [{ provider: BCF_TOPIC_PROVIDER, ref: t.topicGuid }],
         }],
       } as Command);
-      for (const c of fresh) out.push({ type: "reply_question", questionId, text: c.replyText } as Command);
-    } else if (t.action === "reply" && t.question) {
-      for (const c of fresh) out.push({ type: "reply_question", questionId: t.question.questionId, text: c.replyText } as Command);
+    } else if (t.action !== "reply" || !t.question) continue;
+    for (const c of fresh) {
+      out.push({
+        type: "reply_question", questionId, text: c.replyText,
+        ...(c.guid ? { externalRefs: [{ provider: BCF_COMMENT_PROVIDER, ref: c.guid }] } : {}),
+      } as Command);
     }
   }
   return out;

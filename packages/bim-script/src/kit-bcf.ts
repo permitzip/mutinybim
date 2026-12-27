@@ -51,7 +51,11 @@ const B64_INDEX: ReadonlyMap<string, number> = new Map([...B64].map((c, i) => [c
  * is bigger than a BCF file read here may be.
  */
 export function bcfFileBytes(file: unknown, helper: string): Uint8Array {
-  if (file instanceof Uint8Array) return file;
+  // A script-created byte view belongs to its VM realm. Preserve just the
+  // selected range, not any neighbouring bytes from the backing buffer.
+  if (ArrayBuffer.isView(file) && Object.prototype.toString.call(file) === "[object Uint8Array]") {
+    return new Uint8Array(file.buffer, file.byteOffset, file.byteLength);
+  }
   if (typeof file !== "string") throw new ScriptRunError(`${helper} reads a BCF file given as bytes (a Uint8Array), base64 text or a data: URI with base64.`);
   let text = file.trim();
   const uri = /^data:[^,]*;base64,/i.exec(text);

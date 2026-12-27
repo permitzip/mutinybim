@@ -158,6 +158,9 @@ export function readBcfArchive(bytes: Uint8Array): BcfArchiveRead {
       problems.push(`Entry ${quoted(name)} was not read: its data runs past the end of the file.`);
       continue;
     }
+    // Charge the bounded work before decoding. Neither a damaged DEFLATE
+    // stream nor a failed checksum gives that budget back.
+    total += size;
     const raw = bytes.subarray(dataAt, dataAt + packed);
     let data: Uint8Array;
     try {
@@ -174,7 +177,6 @@ export function readBcfArchive(bytes: Uint8Array): BcfArchiveRead {
       problems.push(`Entry ${quoted(name)} was not read: its checksum doesn't match, so it is damaged.`);
       continue;
     }
-    total += size;
     entries.set(name, data);
   }
   return { entries, problems };

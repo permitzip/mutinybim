@@ -10,7 +10,7 @@
  */
 import { deflateRawSync } from "node:zlib";
 import {
-  BCF_ARCHIVE_LIMITS, BCF_TOPIC_PROVIDER, bcfCommentGuidIn, bcfImportCommands, bcfImportPlan, bcfTopicGuidIn, commandSchema, derivedIfcGuid,
+  BCF_ARCHIVE_LIMITS, BCF_TOPIC_PROVIDER, bcfQuestionText, bcfCommentGuidIn, bcfImportCommands, bcfImportPlan, bcfTopicGuidIn, commandSchema, derivedIfcGuid,
   executeCommand, ifcProjectGlobalId, projectNamespace, readBcfArchive, readBcfEntries, readBcfFile, uuidToIfcGuid, withUpgradePolicy,
   type Actor, type Command, type ModelState,
 } from "../src";
@@ -146,6 +146,14 @@ describe("#2273 BCF archive: untrusted ZIP", () => {
     expect(read.problems.join("\n")).toContain(`"huge.xml" was not read: it unpacks to ${BCF_ARCHIVE_LIMITS.maxEntryBytes + 1} bytes, over the`);
   });
 
+  it("accounts for work on rejected entries before decoding another entry", () => {
+    const { maxTotalBytes, maxEntryBytes } = BCF_ARCHIVE_LIMITS;
+    const rejected = Array.from({ length: maxTotalBytes / maxEntryBytes }, (_, i) => ({ name: `item-${i}.xml`, data: "x", declaredSize: maxEntryBytes }));
+    const result = readBcfArchive(zip([...rejected, { name: "extra.xml", data: "extra" }]));
+    expect(result.entries.size).toBe(0);
+    expect(result.problems.at(-1)).toContain("the archive would unpack to more than");
+  });
+
   it("names encrypted and damaged entries; throws only for what isn't a ZIP", () => {
     const good = zip([{ name: "x.txt", data: "hello hello hello", method: 0 }]);
     const damaged = good.slice();
@@ -236,7 +244,7 @@ describe("#2273 BCF import plan", () => {
     expect(t!.comments.map((c) => [c.inModel, c.repeat])).toEqual([[reply.id, false], [null, false], [null, true]]);
     expect(t!.differences).toEqual(["The file says Closed; RFI-7 stays open. Answer, decline or withdraw it here to change that."]);
     const commands = bcfImportCommands(plan, () => "unused");
-    expect(commands).toEqual([{ type: "reply_question", questionId: "q-a", text: "K. Ito in BCF, 2026-12-21T09:00:00+01:00: Yes, an office." }]);
+    expect(commands).toEqual([{ type: "reply_question", questionId: "q-a", text: "K. Ito in BCF, 2026-12-21T09:00:00+01:00: Yes, an office.", externalRefs: [{ provider: "bcf-comment", ref: "44444444-2222-4333-8444-555555555555" }] }]);
     // Applied, the same file again changes nothing.
     const after = commands.reduce(run, m);
     const again = bcfImportPlan(after, f, { projectId: PROJECT });
@@ -257,7 +265,7 @@ describe("#2273 BCF import plan", () => {
       type: "add_question",
       questions: [{ questionId: "q-bcf-11111111", text: `Door clash\nFrom the coordination tool & its review.\nIFC objects not matched in this model: ${NOT_HERE}.`, askOf: "Architect", anchor: { elementIds: ["S102"] }, externalRefs: [{ provider: BCF_TOPIC_PROVIDER, ref: T_NEW }] }],
     });
-    expect(commands[1]).toEqual({ type: "reply_question", questionId: "q-bcf-11111111", text: "K. Ito in BCF, 2026-12-21T09:00:00+01:00: Please check." });
+    expect(commands[1]).toEqual({ type: "reply_question", questionId: "q-bcf-11111111", text: "K. Ito in BCF, 2026-12-21T09:00:00+01:00: Please check.", externalRefs: [{ provider: "bcf-comment", ref: "66666666-2222-4333-8444-555555555555" }] });
     const after = commands.reduce(run, m);
     const again = bcfImportPlan(after, f, { projectId: PROJECT });
     expect(again.topics[0]).toMatchObject({ action: "nothing", question: { questionId: "q-bcf-11111111", by: "stored topic GUID" } });
@@ -275,6 +283,30 @@ describe("#2273 BCF import plan", () => {
     expect(plan.topics[0]!.why).toContain(`None of its IFC objects is in this model (${gid("S102")})`);
     expect(plan.topics[1]!.why).toContain("It names no IFC object");
     expect(bcfImportCommands(plan, () => "x")).toEqual([]);
+  });
+
+  it("recognises a corrected third-party comment by its source GUID", () => {
+    const original = model();
+    const source = "88888888-2222-4333-8444-555555555555";
+    const plan = (m: ModelState, text: string) => bcfImportPlan(m, file([[T_NEW, markup(T_NEW, { viewpoint: true, comments: comment(source, text) }), visinfo([gid("S102")])]]), { projectId: PROJECT });
+    const applied = bcfImportCommands(plan(original, "Check this."), () => "q-checked").reduce(run, original);
+    expect(plan(applied, "Check this wall.").topics[0]?.action).toBe("nothing");
+  });
+
+  it("reserves space for missing IDs and refuses an overfull anchor before any edit", () => {
+    const original = model();
+    const long = markup(T_NEW, { viewpoint: true }).replace("From the coordination tool &amp; its review.", "x".repeat(1200));
+    const [topic] = bcfImportPlan(original, file([[T_NEW, long, visinfo([gid("S102"), NOT_HERE])]]), { projectId: PROJECT }).topics;
+    expect(topic?.action).toBe("create");
+    expect(bcfQuestionText(topic!)).toContain(NOT_HERE);
+    expect(bcfQuestionText(topic!).length).toBeLessThanOrEqual(1000);
+    const ids = Array.from({ length: 201 }, (_, i) => `room-${i}`);
+    const elements = Object.fromEntries(ids.map((id) => [id, { ...original.elements.S101!, id }]));
+    const overfull = file([[T_NEW, markup(T_NEW, { viewpoint: true }), visinfo(ids.map(gid))]]);
+    const plan = bcfImportPlan({ ...original, elements } as ModelState, overfull, { projectId: PROJECT });
+    expect(plan.topics[0]?.action).toBe("refused");
+    expect(plan.topics[0]?.why).toContain("201 subjects");
+    expect(bcfImportCommands(plan, () => "unused")).toEqual([]);
   });
 
   it("names a GlobalId two records claim and uses it for neither; matches a UUID id whatever the project", () => {
