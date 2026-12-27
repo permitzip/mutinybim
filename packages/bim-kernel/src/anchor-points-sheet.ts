@@ -3,7 +3,7 @@ import { z } from "zod";
 import { ELEMENT_ID_MAX_LENGTH } from "./ids";
 import { formatLengthImperial } from "./parts";
 import { formatSharedFt } from "./site";
-import { supportAnchorPoints, type AnchorPoint, type AnchorPointSet } from "./anchor-points";
+import { ANCHOR_EDGE_ZONE_MM, supportAnchorPoints, type AnchorPoint, type AnchorPointSet } from "./anchor-points";
 import type { FieldResolverDef } from "./fields/resolver";
 import type { ViewGraphicsContext, ViewGraphicsRow } from "./layout/view-graphics-point";
 import { DEFAULT_SETTINGS, type BimElement, type ModelState, type Revision } from "./types";
@@ -19,6 +19,31 @@ import { DEFAULT_SETTINGS, type BimElement, type ModelState, type Revision } fro
 
 /** The field path a block or tag reads a support's anchor points by. */
 export const ANCHOR_POINTS_FIELD = "anchor_points";
+/** Keep the actual distances in the live field, including after model reload.
+ * Field segments accept letters, digits and underscores. Use the round-trip
+ * decimal spelling in mm so a hole on a boundary never changes sides. */
+function zoneSegment(mm: number): string {
+  if (!Number.isFinite(mm) || mm < 0) throw new RangeError("Expected a nonnegative anchor distance in mm.");
+  return String(mm).replace(".", "_").replace("e-", "em").replace("e+", "ep");
+}
+
+export function anchorPointsFieldPath(edgeZoneMm = ANCHOR_EDGE_ZONE_MM, beamZoneMm = ANCHOR_EDGE_ZONE_MM): string {
+  if (edgeZoneMm === ANCHOR_EDGE_ZONE_MM && beamZoneMm === ANCHOR_EDGE_ZONE_MM) return ANCHOR_POINTS_FIELD;
+  return `${ANCHOR_POINTS_FIELD}.edgeMm${zoneSegment(edgeZoneMm)}.beamMm${zoneSegment(beamZoneMm)}`;
+}
+
+function fieldZones(path: string) {
+  if (path === ANCHOR_POINTS_FIELD) return {};
+  if (!path.startsWith("anchor_points.")) return null;
+  const match = /^anchor_points\.edgeMm([0-9_emp]+)\.beamMm([0-9_emp]+)$/.exec(path);
+  if (!match) return null;
+  const read = (s: string) => Number(s.replace("_", ".").replace("em", "e-").replace("ep", "e+"));
+  const edgeZoneMm = read(match[1]!);
+  const beamZoneMm = read(match[2]!);
+  if (!Number.isFinite(edgeZoneMm) || !Number.isFinite(beamZoneMm) || anchorPointsFieldPath(edgeZoneMm, beamZoneMm) !== path) return null;
+  return { edgeZoneMm, beamZoneMm };
+}
+
 /** The view setting (`ViewProps`) that turns the rings on. */
 export const ANCHOR_POINTS_HINTS_KEY = "anchorPoints";
 
@@ -55,13 +80,14 @@ export const ANCHOR_POINTS_FIELD_RESOLVER: FieldResolverDef = {
   listRank: 80,
   // Not listed for tag and column pickers: it is a block's multi-line list, not a one-value field.
   paths: [],
-  resolvable: (path) => path === ANCHOR_POINTS_FIELD,
+  resolvable: (path) => fieldZones(path) !== null,
   computedBare: new Set([ANCHOR_POINTS_FIELD]),
   resolve(elements, elementId, path) {
-    if (path !== ANCHOR_POINTS_FIELD) return null;
+    const zones = fieldZones(path);
+    if (!zones) return null;
     const part = elements[elementId];
     if (part?.kind !== "part") return { value: null, text: "" };
-    const lines = anchorPointLines(supportAnchorPoints(modelOf(elements), { supportIds: [elementId] }));
+    const lines = anchorPointLines(supportAnchorPoints(modelOf(elements), { supportIds: [elementId], ...zones }));
     if (part.supportedRunId && lines.length) lines.unshift(`${part.mark || part.id} carries ${part.supportedRunId}.`);
     const text = lines.join("\n");
     return { value: text || null, text };

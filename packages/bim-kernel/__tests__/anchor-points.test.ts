@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { anchorPointLines, asElementId, DEFAULT_SETTINGS, partTypeDefinitionSchema, supportAnchorPoints, type BimElement, type ModelState } from "../src";
+import { anchorPointsFieldPath, isResolvableFieldPath, resolveField, parseFieldTemplate, anchorPointLines, asElementId, DEFAULT_SETTINGS, partTypeDefinitionSchema, supportAnchorPoints, type BimElement, type ModelState } from "../src";
 
 const ver = { version: 1, authoredRev: {} };
 const part = (level: string) => ({ ...ver, partition: { level, zone: "Z1", discipline: "mechanical" as const } });
@@ -46,6 +46,20 @@ const trapezeType = type("trapeze", [{ kind: "box", center: [0, 0, 0], size: [90
 const hangerType = type("clevis", [{ kind: "box", center: [0, 0, 0], size: [80, 80, 40] }]);
 
 describe("support anchor points", () => {
+  it("keeps the chosen review distance on a live sheet after reload", () => {
+    const model = frame([hangerType, support("h1", "clevis", { x: 200, y: 3000 })]);
+    const path = anchorPointsFieldPath(304.8, 0);
+    expect(parseFieldTemplate(`{${path}}`).ok).toBe(true);
+    expect(isResolvableFieldPath(path)).toBe(true);
+    expect(isResolvableFieldPath("anchor_points.edgeMm1e999.beamMm0")).toBe(false);
+    const reloaded = JSON.parse(JSON.stringify({ model, path })) as { model: ModelState; path: string };
+    for (const row of [{ model, path }, reloaded]) {
+      expect(resolveField(row.model.elements, "h1", row.path).text).toContain("SLAB EDGE");
+      expect(resolveField(row.model.elements, "h1", anchorPointsFieldPath()).text).toContain("clear");
+      expect(resolveField(row.model.elements, "h1", anchorPointsFieldPath(200, 0)).text).toContain("clear");
+    }
+  });
+
   it("projects each rod of a two-rod trapeze to the slab underside, turned with the part", () => {
     const m = frame([trapezeType, support("t1", "trapeze", { x: 2000, y: 2000 }, { rotationDeg: 90 })]);
     const set = supportAnchorPoints(m);

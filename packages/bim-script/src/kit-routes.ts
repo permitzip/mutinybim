@@ -25,7 +25,7 @@ import {
   routeFittingSlotsFor,
   segmentWidthAxis,
   collectHeightChange,
-  ANCHOR_POINTS_FIELD,
+  anchorPointsFieldPath,
   ANCHOR_POINTS_HINTS_KEY,
   type AnchorPointSet,
   type BranchCollection,
@@ -392,7 +392,7 @@ function zoneMm(m: Measure | undefined, name: string): number | undefined {
 }
 
 /** What `routes.placeAnchorPoints` puts on a sheet. */
-export interface PlaceAnchorPointsSpec {
+export interface PlaceAnchorPointsSpec extends Pick<AnchorPointsOptions, "edgeZone" | "beamZone"> {
   /** The support (a placed part id) whose holes the block lists. */
   readonly support: string;
   /** The sheet (id or number) the block goes on. */
@@ -409,7 +409,7 @@ export interface PlaceAnchorPointsSpec {
   readonly id?: string;
 }
 
-const PLACE_ANCHOR_OPTIONS = knownOptionKeys<PlaceAnchorPointsSpec>({ support: true, sheet: true, at: true, view: true, title: true, textSize: true, id: true });
+const PLACE_ANCHOR_OPTIONS = knownOptionKeys<PlaceAnchorPointsSpec>({ edgeZone: true, beamZone: true, support: true, sheet: true, at: true, view: true, title: true, textSize: true, id: true });
 
 const TRIM_EXTEND_OPTIONS = knownOptionKeys<TrimExtendRunsOptions>({
   mode: true, primaryId: true, targetIds: true, keepSide: true, end: true, toHeight: true, by: true, toFitting: true, closeWith: true, cap: true, id: true,
@@ -640,7 +640,7 @@ export const routes = {
       at: { x: measureIn(spec.at.x, "mm"), y: measureIn(spec.at.y, "mm") },
       ...(spec.textSize !== undefined ? { textSize: measureIn(spec.textSize, "mm") } : {}),
       block: {
-        template: `{${ANCHOR_POINTS_FIELD}}`,
+        template: `{${anchorPointsFieldPath(zoneMm(spec.edgeZone, "edgeZone"), zoneMm(spec.beamZone, "beamZone"))}}`,
         title: spec.title ?? `${mark.toUpperCase()} ANCHOR POINTS`,
         subjectId: spec.support,
       },
