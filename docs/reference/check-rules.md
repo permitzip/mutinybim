@@ -78,7 +78,7 @@ From an add-on.
 | `civil.esc_inlet_protection_missing` | error | 1 | `default`, `issue` | none | Storm inlet inside Limit of Disturbance (LOD) lacks inlet protection (IP) |
 | `civil.esc_perimeter_control_missing` | error | 1 | `default`, `issue` | none | Disturbed area (LOD) exceeds threshold with no perimeter sediment control |
 | `civil.landscape_compliance` | warning | 1 | `default`, `issue` | none | Site parking lot landscaping area or peripheral buffer tree count below ordinance minimum |
-| `civil.swept_path_conflict` | error | 1 | `default`, `issue` | none | Vehicle swept-path envelope clips curb, island, parking bay, or building footprint |
+| `civil.swept_path_conflict` | error | 2 | `default`, `issue` | none | Vehicle swept-path envelope clips a curb, island, parking bay, building footprint or a solid above the pavement |
 | `civil.swept_path_terrain` | error | 2 | `default`, `issue` | none | Vehicle exceeds a terrain limit or lacks ground coverage |
 
 ## clearance
@@ -90,6 +90,7 @@ Built in.
 | `clearance-intrusion` | error | 3 | `default`, `coordination`, `issue` | none | Something inside a part's clearance or an opening's fixed keep-out zone |
 | `dedicated-space-intrusion` | error | 1 | `default`, `coordination`, `issue` | none | A duct, pipe or other foreign system in the dedicated space for electrical equipment (NEC 110.26(E)) |
 | `duct-ceiling-clearance` | warning | 3 | `default`, `coordination`, `issue` | none | A ceiling, soffit or step is too close to a duct or its outer wrap |
+| `equipment-air-clearance-missing` | warning | 1 | `default`, `coordination`, `issue` | none | Standing equipment that takes in outdoor air or rejects heat, with no clearance declared where that air enters or leaves |
 | `typical-copy-intake-near-exhaust` | warning | 1 | `default`, `coordination`, `issue` | none | A typical copy's outdoor-air intake lands within 10 ft of another copy's exhaust or plumbing vent |
 
 ## coordination
@@ -176,6 +177,7 @@ Built in.
 | `no-host` | warning | 3 | `default`, `coordination`, `issue` | none | A device made for a ceiling, or an air terminal, that is above the ceiling or has no ceiling, slab or roof at its height |
 | `slab-opening-invalid` | warning | 1 | `default`, `coordination`, `issue` | none | A slab opening outside the slab, duplicated, overlapping another or crossing itself |
 | `lighting-control-plan-symbol` | warning | 1 | `default`, `coordination`, `issue` | none | A lighting control with no plan symbol at any detail level |
+| `client-layout-drift` | warning | 1 | `default`, `coordination`, `issue` | none | Room layout differs from the client review or cannot be verified |
 
 ## process
 
@@ -228,6 +230,9 @@ From an add-on.
 | `struct.wall_bracing_length` | error | 1 | `default`, `issue` | limits: Methods LIB, DWB, WSP, SFB, GB, PBS, PCP, HPS and CS-WSP. Portal frames, alternate panels, veneer over the first story, cripple walls and foundation anchorage are not checked. | A braced wall line with too little bracing, or panels too far from its ends or from each other (IRC 2021 R602.10) |
 | `struct.framing_cut_limits` | error | 1 | `default`, `coordination`, `issue` | limits: Straight runs through wall, floor and roof framing sets, by the run's outside size. Judged only under a confirmed IRC 2021 Code of Record; without one, only a member cut right through or lengthwise is reported. Truss parts, flexible runs and the member's strength aren't checked. Nothing is moved or cut. | A pipe, duct or conduit cutting a stud, plate, joist, beam or rafter past the 2021 IRC's limits, right through it, or lengthwise |
 | `struct.framing_cut_review` | warning | 1 | `default`, `coordination`, `issue` | limits: Only under a confirmed IRC 2021 Code of Record. It can't see ties, plates or a manufacturer's hole chart, so accept the finding once one is in place. | A pipe, duct or conduit through wood framing that the 2021 IRC allows only with a tie, doubled studs, a shield plate, the manufacturer's word or a stated nonbearing wall |
+| `struct.cfs_wall_inputs` | error | 1 | `default`, `issue` | limits: Only the walls, sizes and loads an engineer states. Strength covers what struct.cfs_member and the systems stated for the wall check, to AISI S100-16, S240-15 and S400-15. | Steel wall framing that can't be framed, or a member over its strength |
+| `struct.cfs_wall_review` | warning | 1 | `default`, `issue` | limits: Track, headers as assembled, uplift, anchors and bracing panels are worked out from the wall once the engineer states their loads and connection strengths (struct.cfs_systems). Each stays open until its own checks are made or the engineer says where it is settled. Connections other than those are always the engineer's to state. | Steel wall framing to review: an unframed opening or corner, a member not checked, a size accepted for other loads, or a section the roll former can't make |
+| `struct.cfs_wall_clash` | error | 1 | `default`, `coordination`, `issue` | limits: One finding for each thing met. A punchout counts as open only as the engineer states it, and insulation, grommets and separation of metals are not checked. Nothing is cut or moved. | A pipe, duct, conduit, part, beam or column through a steel wall's studs, track or bridging |
 | `struct.footing_outline_invalid` | error | 1 | `default`, `issue` | none | Footing with an outline that can't be used |
 | `struct.footing_butt_inactive` | warning | 1 | `default`, `issue` | none | Strip footing whose link to a pad no longer applies |
 | `struct.beam_section_unresolved` | warning | 1 | `default`, `coordination`, `issue` | none | Beam section isn't in the steel catalogue |
