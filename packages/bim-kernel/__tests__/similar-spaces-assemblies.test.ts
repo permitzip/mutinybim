@@ -92,6 +92,29 @@ describe("similar spaces by assemblies (#2265)", () => {
     expect(read.above.assemblies?.map((x) => [x.layerSetId, x.elementIds])).toEqual([[SETS.roof.id, ["slab-2"]]]);
   });
 
+  it("probes the floor and roof at the followed room's floor height", () => {
+    const a = model.elements["s-a"];
+    const slab = model.elements["slab-1"];
+    if (a?.kind !== "space" || a.bounds.kind !== "bounded" || !a.levelId || slab?.kind !== "slab" || slab.placement?.kind !== "area") throw new Error("fixture");
+    const id = asElementId("raised");
+    const outline = a.bounds.outline;
+    const room: BimElement = { id, kind: "room", version: 1, authoredRev: {}, partition: a.partition, number: "101", name: "Raised", areaSqM: 24, outline, placement: { ...slab.placement, outline, levelId: a.levelId, offsetMm: 450 } };
+    const space = { ...a, bounds: { kind: "rooms" as const, roomIds: [id] } };
+    const elements = { ...model.elements, [id]: room, "slab-1": { ...slab, placement: { ...slab.placement, offsetMm: 450 } } };
+    const result = spaceAssemblies(elements, space, []);
+    expect(result.floor.assemblies?.[0]?.elementIds).toEqual(["slab-1"]);
+    expect(result.above.assemblies?.[0]?.elementIds).toEqual(["slab-2"]);
+  });
+
+  it("does not let equal-score catalog order change the ranking", () => {
+    const x = (id: string, names: string[]): SpaceAssembly => ({ layerSetId: id, name: id, thicknessMm: 100, share: 0.5, elementIds: [], layers: names.map((materialId) => ({ materialId, thicknessMm: 100 / names.length })) });
+    const a = [x("a", ["X"]), x("b", ["Y"])];
+    const b = [x("c", ["X","Y"]), x("d", ["X","Z"])];
+    const score = partCloseness(a, b);
+    expect(partCloseness(a, [...b].reverse())).toBeCloseTo(score, 9);
+    expect(partCloseness(b, [...a].reverse())).toBeCloseTo(score, 9);
+  });
+
   it("ranks the room with the same build-ups first, every part at 1", () => {
     const r = read(model, "s-a", { assemblies: 1 });
     expect(r.results[0]?.spaceId).toBe("s-c");

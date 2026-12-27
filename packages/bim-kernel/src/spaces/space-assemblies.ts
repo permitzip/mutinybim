@@ -6,7 +6,8 @@ import { surfacesAt, type SurfaceAt } from "../surfaces/surfaces-at";
 import type { BimElement, ElementId, MaterialLayerSet, ModelState } from "../types";
 import { pointInside } from "./boundaries/face-walk";
 import type { BoundaryFact } from "./boundary-facts";
-import { outlineAreaMm2, outlineFault, spaceOutlines } from "./space-geometry";
+import { roomBody, roomFloorPlacement } from "./room-body";
+import { outlineAreaMm2, outlineFault, roomsOfSpace, spaceOutlines } from "./space-geometry";
 import type { Space } from "./types";
 
 /**
@@ -149,15 +150,20 @@ function surfaceAssemblies(elements: Elements, space: Space, part: Pick2): Space
   if (b.kind === "rooms" && b.roomIds.some((id) => elements[id]?.kind !== "room")) return missingPart("a room it follows is gone");
   const levelId = space.levelId;
   if (!levelId || elements[levelId]?.kind !== "level") return missingPart(levelId ? `its level ${levelId} is gone` : "it is on no level");
-  const outlines = spaceOutlines(elements, space);
+  // A single space can follow several rooms with different finish elevations.
+  const outlines = b.kind === "rooms"
+    ? roomsOfSpace(elements, space).map((room) => ({ outline: room.outline, level: roomFloorPlacement(room)?.levelId ?? levelId, offset: roomBody(room).floorOffsetMm }))
+    : spaceOutlines(elements, space).map((outline) => ({ outline, level: levelId, offset: 0 }));
   if (!outlines.length) return missingPart("not drawn yet");
   const model = { elements } as Pick<ModelState, "elements"> as ModelState;
   const entries: { set: MaterialLayerSet; elementId: ElementId; amount: number }[] = [];
-  for (const outline of outlines) {
+  for (const { outline, level, offset } of outlines) {
+    const floor = elements[level];
+    if (floor?.kind !== "level") return missingPart("a room's level is gone");
     if (outlineFault(outline, 0)) return missingPart("its outline can't be read");
     const at = pointInside(outline);
     if (!at) return missingPart("its outline has no inside");
-    const read = surfacesAt(model, { point: at, levelId });
+    const read = surfacesAt(model, { point: at, levelId: level, elevationMm: floor.elevationMm + offset });
     if (!read.ok) return missingPart(read.reason);
     const hit: SurfaceAt | null = part === "floor" ? read.floor : read.structureAbove;
     if (!hit) return missingPart(part === "floor" ? "nothing under it" : "no slab or roof over it");
@@ -259,7 +265,23 @@ export function partCloseness(a: readonly SpaceAssembly[], b: readonly SpaceAsse
   const right = norm(b);
   const pairs: { i: number; j: number; close: number }[] = [];
   a.forEach((x, i) => b.forEach((y, j) => pairs.push({ i, j, close: layerCloseness(x.layers, y.layers).close })));
-  pairs.sort((p, q) => q.close - p.close || p.i - q.i || p.j - q.j);
+  // Tie-break on the compared layers, never the catalog row or its name.
+  // Order the two ends symmetrically so swapping rooms gives the same score.
+  const key = (x: SpaceAssembly) => JSON.stringify(x.layers.map(({ materialId, thicknessMm }) => [materialId, thicknessMm]));
+  const ak = a.map(key);
+  const bk = b.map(key);
+  const compare = (x: string, y: string) => x < y ? -1 : x > y ? 1 : 0;
+  const ends = ({ i, j }: { i: number; j: number }) => {
+    const x = ak[i] ?? "";
+    const y = bk[j] ?? "";
+    return x < y ? [x, y] as const : [y, x] as const;
+  };
+  pairs.sort((p, q) => {
+    if (p.close !== q.close) return q.close - p.close;
+    const [u, v] = ends(p);
+    const [x, y] = ends(q);
+    return compare(u, x) || compare(v, y);
+  });
   let sum = 0;
   for (const { i, j, close } of pairs) {
     const moved = Math.min(left[i] ?? 0, right[j] ?? 0);
