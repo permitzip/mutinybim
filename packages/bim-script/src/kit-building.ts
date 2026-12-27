@@ -293,7 +293,11 @@ function openingHost(el: BimElement): { readonly holes: readonly (readonly Vec2[
 /** The elements whose own opening in this host a plan point is in (a door in a wall, a skylight in a roof), by mark and id. */
 function hostedOpeningsAt(elements: ModelState["elements"], host: BimElement, at: Vec2): string[] {
   const line = hostLineOf(host, elements);
-  const along = line && ((at.x - line.start.x) * (line.end.x - line.start.x) + (at.y - line.start.y) * (line.end.y - line.start.y)) / Math.hypot(line.end.x - line.start.x, line.end.y - line.start.y);
+  const [dx, dy] = line ? [line.end.x - line.start.x, line.end.y - line.start.y] : [0, 0];
+  const run = Math.hypot(dx, dy);
+  const along = line && ((at.x - line.start.x) * dx + (at.y - line.start.y) * dy) / run;
+  // Beside the wall, not in it: a hosted opening is as deep as its host. 1 mm for whole-millimetre points.
+  if (line && Math.abs((at.x - line.start.x) * dy - (at.y - line.start.y) * dx) / run > line.widthMm / 2 + 1) return [];
   return hostVoidsOf(elements, host.id).flatMap(({ elementId, profile }) => {
     const xs = profile.map((p) => p.x);
     // On a line host the profile runs along it and up, so a plan point says only how far along.

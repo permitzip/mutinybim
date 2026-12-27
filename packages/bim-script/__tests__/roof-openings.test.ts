@@ -270,15 +270,16 @@ describe("openings and the shape of a roof", () => {
         const level = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.mm(0) });
         const wall = building.wall(ctx, { id: "wall", level, from: point(0, 0), to: point(6000, 0), thickness: units.mm(200), height: units.mm(3000) });
         building.door(ctx, { id: "door", wall, along: units.mm(2000), width: units.mm(900), height: units.mm(2100), mark: "101" });
-        const close = (x: number) => { try { building.removeOpening(ctx, { host: wall, at: point(x, 0) }); return "closed"; } catch (e) { return (e as Error).message; } };
-        ctx.report("said", [close(2000), close(5000)]);
+        const close = (x: number, y = 0) => { try { building.removeOpening(ctx, { host: wall, at: point(x, y) }); return "closed"; } catch (e) { return (e as Error).message; } };
+        // In the door, at the wall's face, 5 m from the wall in front of the door, just off its face, and further along the wall.
+        ctx.report("said", [close(2000), close(2000, 100), close(2000, 5000), close(2000, -150), close(5000)]);
       },
     });
     const empty: ModelState = { modelId: "wall", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS };
     const out = await runScript(made, { slice: sliceModel(empty, made.manifest.reads, [], serverProtocol().features), values: {}, scriptHash: "sha256:wall-opening" });
     expect(out).toMatchObject({ kind: "edits", report: [{ label: "said", value: [
-      expect.stringMatching(/^The opening in \S+ at \(2000, 0\) mm belongs to door 101 \(\S+\)\. Delete or move that element, and its opening goes with it\.$/),
-      expect.stringMatching(/is a wall\. Give the id of a floor slab or a roof\.$/),
+      ...["2000, 0", "2000, 100"].map((where) => expect.stringMatching(new RegExp(`^The opening in \\S+ at \\(${where}\\) mm belongs to door 101 \\(\\S+\\)\\. Delete or move that element, and its opening goes with it\\.$`))),
+      ...[1, 2, 3].map(() => expect.stringMatching(/^\S+ is a wall\. Give the id of a floor slab or a roof\.$/)),
     ] }] });
   });
 
