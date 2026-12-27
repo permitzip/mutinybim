@@ -53,6 +53,8 @@ export const GRID_ARC_MIN_RADIUS_MM = 10;
 export const GRID_ARC_MAX_RADIUS_MM = 10_000_000;
 /** Pieces of one stored path within this of the same centre and radius are one arc (points are stored to 0.001 mm). */
 const SAME_ARC_MM = 1;
+/** Independent grids can have very close centres. Allow only half a stored coordinate step for rounding. */
+const CENTRE_EPS_MM = 0.0005;
 /** A crossing this close past an arc's end is on it. */
 const ON_ARC_MM = 0.5;
 const SAME_POINT_MM = 0.01;
@@ -279,10 +281,13 @@ export function gridArcCrossing(a: GridCurve, b: GridCurve, names: readonly [str
 /** Where two arcs meet, on both as drawn; circles within 0.001 mm of touching touch once. */
 function arcArcHits(a: GridArc, b: GridArc): { readonly point: Vec2 }[] {
   const d = dist(a.center, b.center);
-  if (d < SAME_ARC_MM) return [];
-  const along = (d * d + a.radiusMm * a.radiusMm - b.radiusMm * b.radiusMm) / (2 * d);
+  if (d < CENTRE_EPS_MM) return [];
+  // Factor the difference of squares so a small centre offset survives even for large equal radii.
+  const along = (d + ((a.radiusMm - b.radiusMm) * (a.radiusMm + b.radiusMm)) / d) / 2;
   const h2 = a.radiusMm * a.radiusMm - along * along;
-  const touch = Math.abs(d - (a.radiusMm + b.radiusMm)) < 0.001 || Math.abs(d - Math.abs(a.radiusMm - b.radiusMm)) < 0.001;
+  // Near-coincident circles can have a long common chord. Its midpoint must be on the rims for a tangent.
+  const touch = Math.abs(d - (a.radiusMm + b.radiusMm)) < 0.001 ||
+    (Math.abs(d - Math.abs(a.radiusMm - b.radiusMm)) < 0.001 && Math.abs(Math.abs(along) - a.radiusMm) < 0.001);
   if (h2 < 0 && !touch) return [];
   const u = { x: (b.center.x - a.center.x) / d, y: (b.center.y - a.center.y) / d };
   const h = touch ? 0 : Math.sqrt(h2);
@@ -316,7 +321,7 @@ export function gridArcSnapPoints(curves: readonly GridCurve[]): Vec2[] {
 function arcArcCrossing(a: GridArc, b: GridArc, names: readonly [string, string], options: GridCrossingOptions): GridCrossing {
   const d = dist(a.center, b.center);
   const which = `Arc grid lines ${names[0]} and ${names[1]}`;
-  if (d < SAME_ARC_MM) return { ok: false, reason: `${which} share a centre, so they never cross` };
+  if (d < CENTRE_EPS_MM) return { ok: false, reason: `${which} share a centre, so they never cross` };
   if (d > a.radiusMm + b.radiusMm + 0.001 || d < Math.abs(a.radiusMm - b.radiusMm) - 0.001) return { ok: false, reason: `${which} don't reach each other, so they don't cross` };
   const hits = arcArcHits(a, b);
   if (hits.length === 0) return { ok: false, reason: `${which} cross only where one of them isn't drawn` };

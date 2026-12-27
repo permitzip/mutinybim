@@ -19,6 +19,7 @@ import {
   elementPlacementOf,
   gridArcMeetings,
   gridArcOf,
+  gridArcSnapPoints,
   gridCurveOf,
   gridIntersection,
   GRIDS_ARC_FEATURE,
@@ -240,6 +241,31 @@ describe("an arc grid line on a plan", () => {
 
 describe("where an arc grid line crosses another", () => {
   const cross = (m: Log, a: string, b: string, near?: Vec2) => gridIntersection(m.head.elements, id(a), id(b), near ? { near } : {});
+
+  it("keeps both crossings of equal rings whose centres are half a millimetre apart", () => {
+    const m = twoLevels("close-rings");
+    const draw = (name: string, x: number, radiusMm: number) => {
+      m.ok({ type: "create_element", elementId: name, kind: "grid", levelId: "L1", placement: { kind: "arc", center: { x, y: 0 }, radiusMm, startAngleDeg: 0, sweepDeg: 360 } });
+      return gridCurveOf(grid(m.head, name));
+    };
+    const a = draw("a", 0, 1000);
+    const b = draw("b", 0.5, 1000);
+    const snaps = gridArcSnapPoints([a, b]).sort((p, q) => p.y - q.y);
+    expect(snaps).toHaveLength(2);
+    const ambiguous = cross(m, "a", "b");
+    expect(!ambiguous.ok && ambiguous.reason).toContain("cross twice");
+    for (const [i, sign] of [-1, 1].entries()) {
+      const y = sign * Math.sqrt(1000 ** 2 - 0.25 ** 2);
+      expect(snaps[i]?.x).toBeCloseTo(0.25, 8);
+      expect(snaps[i]?.y).toBeCloseTo(y, 8);
+      const chosen = cross(m, "a", "b", { x: 0, y: sign * 1200 });
+      expect(chosen.ok && chosen.point).toEqual(snaps[i]);
+    }
+    const concentric = draw("c", 0, 900);
+    expect(gridArcSnapPoints([a, concentric])).toEqual([]);
+    const none = cross(m, "a", "c", { x: 0, y: 1000 });
+    expect(!none.ok && none.reason).toContain("share a centre");
+  });
 
   it("meets each radial once, at the ring's radius on the radial's side", () => {
     const m = round();
