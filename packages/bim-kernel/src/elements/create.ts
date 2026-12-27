@@ -126,6 +126,9 @@ const drawPlacementSchema = z.discriminatedUnion("kind", [
     .strict(),
 ]);
 
+export const ELEMENT_LABEL_MAX_LENGTH = 120;
+export const CREATE_MAX_BASE_OFFSET_MM = 100_000;
+
 const common = {
   kind: kindSchema,
   /** Optional explicit class id (`zz.partition`). Absent: recognised from kind and values. */
@@ -135,7 +138,7 @@ const common = {
   values: drawValuesSchema.optional(),
   size: sizeSchema.optional(),
   /** A name or label (a grid's "A", a wall's mark, a beam's section name, a component's type name). Absent: a grid takes the next label. */
-  label: z.string().trim().min(1).max(120).optional(),
+  label: z.string().trim().min(1).max(ELEMENT_LABEL_MAX_LENGTH).optional(),
   /** Component category when `kind: "component"`. */
   category: z.string().trim().min(1).max(60).optional(),
   /** Material name when `kind: "column"`. */
@@ -149,7 +152,7 @@ const common = {
   /** Line-drawn kinds with a height: the base stands on the floor under the line (or one element's face). */
   baseSurface: surfaceBindingSchema.optional(),
   /** Elevation offset above the element's level, mm (never beside baseSurface, which carries its own offset). A sloped beam: its start's. */
-  baseOffsetMm: z.number().finite().min(-100_000).max(100_000).optional(),
+  baseOffsetMm: z.number().finite().min(-CREATE_MAX_BASE_OFFSET_MM).max(CREATE_MAX_BASE_OFFSET_MM).optional(),
   /** A sloped beam: its end's offset above the level, mm, when it differs from the start's (`baseOffsetMm`). Beams drawn one at a time only. */
   endOffsetMm: z.number().finite().min(-100_000).max(100_000).optional(),
   /**

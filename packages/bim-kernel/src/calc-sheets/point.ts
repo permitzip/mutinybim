@@ -8,6 +8,7 @@ import { evaluateSheet } from "./evaluate";
 import type { CalcSheetEvaluation, CalcSheetSpec, CalcTableSource } from "./types";
 import { QUANTITY_CHANGE_SHEET } from "./quantity-change";
 import { BID_PACKAGES_SHEET } from "./bid-packages";
+import { INSTALL_SEQUENCE_SHEET } from "./install-sequence";
 
 /**
  * Calculation sheet templates (contract 1.10.0, `kernel.calc_sheet` v1).
@@ -90,6 +91,7 @@ const tableOf = (set: PackSet): ReadonlyMap<string, CalcSheetTemplateRow> => new
 const KERNEL_CALC_SHEETS: ReadonlyMap<string, CalcSheetTemplateRow> = new Map([
   [QUANTITY_CHANGE_SHEET.id, QUANTITY_CHANGE_SHEET],
   [BID_PACKAGES_SHEET.id, BID_PACKAGES_SHEET],
+  [INSTALL_SEQUENCE_SHEET.id, INSTALL_SEQUENCE_SHEET],
 ]);
 
 export function calcSheetTemplate(id: string): CalcSheetTemplateRow | null {
