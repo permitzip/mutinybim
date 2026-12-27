@@ -204,6 +204,7 @@ export interface CivilGroundcoverSpec {
 const SITE_PLACEMENT_KEYS = { level: true, at: true, rotationDeg: true, onSlab: true, mark: true, id: true } as const;
 const STORM_DEPTH_OPTIONS = knownOptionKeys<NonNullable<CivilDesignStormSpec["depths"]>[number]>({ durationMin: true, depth: true });
 const DESIGN_STORM_OPTIONS = knownOptionKeys<CivilDesignStormSpec>({ durationMin: true, stepMin: true, returnPeriodYr: true, depths: true });
+const PLANT_SPREAD_OPTIONS = knownOptionKeys<CivilPlantSpreadSpec>({ plantIds: true, parcelIds: true });
 const PLANT_OPTIONS = knownOptionKeys<CivilPlantSpec>({ ...SITE_PLACEMENT_KEYS, species: true, trunkHeight: true, frondLength: true, plantHeight: true, length: true, width: true });
 const AMENITY_OPTIONS = knownOptionKeys<CivilAmenitySpec>({ ...SITE_PLACEMENT_KEYS, item: true, open: true });
 const FIGURE_OPTIONS = knownOptionKeys<CivilScaleFigureSpec>({ ...SITE_PLACEMENT_KEYS, pose: true });
@@ -1606,6 +1607,7 @@ export const civil = {
    * matters is the designer's call. Changes nothing.
    */
   plantSpread(ctx: ScriptContext, spec: CivilPlantSpreadSpec = {}): CivilPlantSpreadReview {
+    assertKnownOptions(spec, PLANT_SPREAD_OPTIONS, "civil.plantSpread");
     return ctx.read<CivilPlantSpreadReview>("civil.plant_spread", spec);
   },
 

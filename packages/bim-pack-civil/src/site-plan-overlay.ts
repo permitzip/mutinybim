@@ -951,11 +951,12 @@ function drawCivilSiteOverlay(ctx: ViewGraphicsContext, rawHints: unknown): void
       const spFl = featureLines.find((fl) => fl.role === "swept_path");
       if (spFl) {
         const sp = evaluateSweptPath(ctx.model, { vehicle: "fire_apparatus", featureLineId: spFl.id, checkModelObstacles: false });
-        if (sp.clearanceEnvelopeMm.length >= 3) {
-          drawClosedPoly(prims, ctx, sp.clearanceEnvelopeMm, { pen: "thin", color: "#ef4444", dash: [1.6, 1.2], fill: "#fef2f2", grey: 0.96 });
+        for (const ring of sp.clearanceRingsMm) {
+          // Do not paint over a loop's unswept interior.
+          drawClosedPoly(prims, ctx, ring, { pen: "thin", color: "#ef4444", dash: [1.6, 1.2], ...(sp.clearanceRingsMm.length === 1 ? { fill: "#fef2f2", grey: 0.96 } : {}) });
         }
-        if (sp.bodyEnvelopeMm.length >= 3) {
-          drawClosedPoly(prims, ctx, sp.bodyEnvelopeMm, { pen: "medium", color: "#b91c1c" });
+        for (const ring of sp.bodyRingsMm) {
+          drawClosedPoly(prims, ctx, ring, { pen: "medium", color: "#b91c1c" });
         }
         // Inner & outer wheel tracks
         for (const track of [sp.leftTireTrackMm, sp.rightTireTrackMm]) {
@@ -978,7 +979,7 @@ function drawCivilSiteOverlay(ctx: ViewGraphicsContext, rawHints: unknown): void
           color: CIVIL_INK.fireLane,
           dash: [3.2, 1.4],
         });
-        const spBounds = polyBounds(sp.bodyEnvelopeMm);
+        const spBounds = polyBounds(sp.bodyRingsMm.flat());
         if (spBounds) {
           const mid = ctx.toPaper({ x: spBounds.cx, y: spBounds.cy });
           prims.push({
@@ -1328,7 +1329,7 @@ function drawCivilSiteOverlay(ctx: ViewGraphicsContext, rawHints: unknown): void
         const start = plan.centerlineMm[0]!;
         const first = terrain.conflicts[0];
         const witness = first ? plan.poses.find(p => p.stationMm === first.stationMm) : plan.poses.at(-1);
-        drawClosedPoly(prims, ctx, plan.bodyEnvelopeMm, { pen: "medium" });
+        for (const ring of plan.bodyRingsMm) drawClosedPoly(prims, ctx, ring, { pen: "medium" });
         if (witness) {
           drawClosedPoly(prims, ctx, witness.tractorCorners, { pen: "wide" });
           const [left, right] = witness.tractorCorners;

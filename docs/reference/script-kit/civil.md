@@ -1445,7 +1445,7 @@ export default defineScript({
 
 ## civil.plantSpread
 
-Where plants' stored mature spreads (the Mature spread (ft) value) overlap each other or cross a parcel line, in mm, with the parcel sides crossed. Pairs that just meet are listed as touching. Plants with no usable spread are listed as unassessed with the reason, never guessed from the symbol or species. An overlap is information, not a violation: no planting rule is applied. Changes nothing (civil.plant_spread).
+Where plants' stored mature spreads (the Mature spread (ft) value) overlap each other or cross a parcel line, in mm, with the parcel sides crossed. Pairs that just meet are listed as touching. Plants with no usable spread are listed as unassessed with the reason, never guessed from the symbol or species. An overlap is information, not a violation: no planting rule is applied. Narrow the selection with plantIds or parcelIds if there are more than 5000 plants, parcels, overlapping or touching pairs, or parcel crossings. The read refuses oversized results and never reports partial totals. Changes nothing (civil.plant_spread).
 
 ```ts
 plantSpread(ctx: ScriptContext, spec?: CivilPlantSpreadSpec): CivilPlantSpreadReview

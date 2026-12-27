@@ -104,3 +104,45 @@ describe("plant spread", () => {
     expect(CIVIL_PLANT_SPREAD_READ.run(model, {}, { complete: false, holdsAll: (kind: string) => kind === "part" })).toEqual({ refused: expect.stringMatching(/every plant and parcel/) });
   });
 });
+
+describe("bounded plant spread reports", () => {
+  const base = site([{ id: "tree", at: [0, 0], spread: 10 }], { lot: [pt(0, 0), pt(100, 0), pt(100, 1500), pt(0, 1500)] });
+  function grove(count: number, at: (i: number) => Vec2): ModelState {
+    const tree = base.elements["tree"];
+    if (tree?.kind !== "part") throw new Error("no tree");
+    return { ...base, elements: Object.fromEntries(Array.from({ length: count }, (_, i) => {
+      const id = `tree-${i}`;
+      return [id, { ...tree, id, position: at(i) }];
+    })) };
+  }
+
+  it("refuses the first excess pair including touching plants, without claiming totals", () => {
+    // 100 coincident plants give 4,950 overlaps. Each isolated touching pair adds one.
+    const at = (i: number) => pt(i < 100 ? 0 : 100 + Math.floor(i / 2) * 30 + (i % 2) * 10, 0);
+    const exact = review(grove(200, at));
+    expect(exact.overlaps).toHaveLength(4950);
+    expect(exact.touching).toHaveLength(50);
+    expect(reviewPlantSpread(grove(202, at))).toEqual({ refused: expect.stringMatching(/5000.*plantIds/) });
+  });
+
+  it("checks a full sparse row and bounds unfiltered reads", () => {
+    const at = (i: number) => pt(0, i * 12);
+    expect(review(grove(5000, at))).toMatchObject({ plants: 5000, overlaps: [], touching: [] });
+    const large = grove(5001, at);
+    expect(reviewPlantSpread(large)).toEqual({ refused: expect.stringMatching(/5000.*plantIds/) });
+    expect(review(large, { plantIds: ["tree-1", "tree-2"] }).plants).toBe(2);
+  });
+
+  it("bounds parcel crossings before allocating all plant and parcel combinations", () => {
+    const lot = base.elements["lot"];
+    if (lot?.kind !== "zone") throw new Error("no lot");
+    const row = grove(100, (i) => pt(1, 1 + i * 12));
+    const lots = Object.fromEntries(Array.from({ length: 51 }, (_, i) => {
+      const id = `lot-${i}`;
+      return [id, { ...lot, id }];
+    }));
+    const model = { ...row, elements: { ...row.elements, ...lots } };
+    expect(reviewPlantSpread(model)).toEqual({ refused: expect.stringMatching(/5000.*parcelIds/) });
+    expect(review(model, { parcelIds: ["lot-1"] }).boundary.crossings).toHaveLength(100);
+  });
+});

@@ -12,6 +12,12 @@ import { isZoneOfCivilClass, zoneOutlineOf } from "./site-zoning";
  */
 
 const FT_MM = 304.8;
+// Match the explicit selection limit even for unfiltered reads. Refuse
+// the first excess result instead of sorting and returning a partial list.
+const LIMIT = 5000;
+const tooMany = (what: string, keys: string) => ({
+  refused: `More than ${LIMIT} ${what}. Narrow the selection with ${keys}.`,
+});
 /** The model keeps positions to the whole millimetre, so spreads this close to meeting exactly count as touching, mm. */
 export const SPREAD_TOUCH_MM = 2;
 
@@ -104,15 +110,20 @@ export function reviewPlantSpread(model: Pick<ModelState, "elements">, options: 
     const zone = model.elements[id];
     if (zone?.kind !== "zone" || !isZoneOfCivilClass(zone, SITE_LAYOUT_CLASS.parcel) || !zoneOutlineOf(zone)) return { refused: `"${id}" isn't a parcel with an outline in this model.` };
   }
-  const parcels = [...elementsOfKind(model.elements, "zone")].flatMap((zone) => {
-    const outline = isZoneOfCivilClass(zone, SITE_LAYOUT_CLASS.parcel) ? zoneOutlineOf(zone) : null;
-    return outline && (!parcelIds || parcelIds.has(zone.id)) ? [{ id: zone.id, outline }] : [];
-  });
+  const parcels: { id: string; outline: readonly Vec2[] }[] = [];
+  for (const zone of elementsOfKind(model.elements, "zone")) {
+    if ((parcelIds && !parcelIds.has(zone.id)) || !isZoneOfCivilClass(zone, SITE_LAYOUT_CLASS.parcel)) continue;
+    const outline = zoneOutlineOf(zone);
+    if (!outline) continue;
+    if (parcels.length >= LIMIT) return tooMany("parcels", "parcelIds");
+    parcels.push({ id: zone.id, outline });
+  }
 
-  const looked = [...elementsOfKind(model.elements, "part")].filter((p) => (!wanted || wanted.has(p.id)) && isSitePlant(p));
   const assessed: { readonly part: PartInstance; readonly r: number }[] = [];
   const unassessed: PlantSpreadReview["unassessed"][number][] = [];
-  for (const part of looked) {
+  for (const part of elementsOfKind(model.elements, "part")) {
+    if ((wanted && !wanted.has(part.id)) || !isSitePlant(part)) continue;
+    if (assessed.length + unassessed.length >= LIMIT) return tooMany("plants", "plantIds");
     const spread = spreadOf(part);
     if (typeof spread === "number") assessed.push({ part, r: spread / 2 });
     else unassessed.push({ plantId: part.id, mark: part.mark || null, reason: spread });
@@ -140,7 +151,7 @@ export function reviewPlantSpread(model: Pick<ModelState, "elements">, options: 
     const axis = maxX - minX >= maxY - minY ? "x" : "y";
     const other = axis === "x" ? "y" : "x";
     row.sort((p, q) => p.part.position[axis] - p.r - (q.part.position[axis] - q.r));
-    row.forEach((p, i) => {
+    for (const [i, p] of row.entries()) {
       const end = p.part.position[axis] + p.r + SPREAD_TOUCH_MM;
       for (let j = i + 1; j < row.length; j++) {
         const q = row[j];
@@ -149,24 +160,29 @@ export function reviewPlantSpread(model: Pick<ModelState, "elements">, options: 
         const centres = distance(p.part.position, q.part.position);
         const overlap = p.r + q.r - centres;
         if (overlap < -SPREAD_TOUCH_MM) continue;
+        if (overlaps.length + touching.length >= LIMIT) return tooMany("plant pairs", "plantIds");
         const [a, b] = p.part.id < q.part.id ? [p.part.id, q.part.id] : [q.part.id, p.part.id];
         (overlap > SPREAD_TOUCH_MM ? overlaps : touching).push({ a, b, centresMm: mm(centres), radiiMm: mm(p.r + q.r), overlapMm: mm(overlap) });
       }
-    });
+    }
   }
   const order = (p: PlantSpreadPair, q: PlantSpreadPair): number => q.overlapMm - p.overlapMm || p.a.localeCompare(q.a) || p.b.localeCompare(q.b);
 
-  const crossings = assessed.flatMap(({ part, r }) => parcels.flatMap((parcel): PlantBoundaryCrossing[] => {
-    const to = distanceToOutline(part.position, parcel.outline);
-    if (r - to <= SPREAD_TOUCH_MM) return [];
-    return [{
-      plantId: part.id, parcelId: parcel.id, standsInside: pointInOutline(part.position, parcel.outline),
-      radiusMm: mm(r), toBoundaryMm: mm(to), beyondMm: mm(r - to), sides: sidesWithin(part.position, r - SPREAD_TOUCH_MM, parcel.outline),
-    }];
-  }));
+  const crossings: PlantBoundaryCrossing[] = [];
+  for (const { part, r } of assessed) {
+    for (const parcel of parcels) {
+      const to = distanceToOutline(part.position, parcel.outline);
+      if (r - to <= SPREAD_TOUCH_MM) continue;
+      if (crossings.length >= LIMIT) return tooMany("parcel crossings", "plantIds or parcelIds");
+      crossings.push({
+        plantId: part.id, parcelId: parcel.id, standsInside: pointInOutline(part.position, parcel.outline),
+        radiusMm: mm(r), toBoundaryMm: mm(to), beyondMm: mm(r - to), sides: sidesWithin(part.position, r - SPREAD_TOUCH_MM, parcel.outline),
+      });
+    }
+  }
 
   return {
-    plants: looked.length,
+    plants: assessed.length + unassessed.length,
     assessed: assessed.map(({ part, r }) => ({ plantId: part.id, mark: part.mark || null, spreadMm: mm(r * 2) })),
     unassessed,
     overlaps: overlaps.sort(order),
@@ -183,7 +199,7 @@ function sidesWithin(at: Vec2, reach: number, outline: readonly Vec2[]): number[
   });
 }
 
-const ids = z.array(z.string().min(1)).min(1).max(5000);
+const ids = z.array(z.string().min(1)).min(1).max(LIMIT);
 const plantSpreadInput = z.strictObject({ plantIds: ids.optional(), parcelIds: ids.optional() });
 
 export const CIVIL_PLANT_SPREAD_READ: PackReadDef = {
