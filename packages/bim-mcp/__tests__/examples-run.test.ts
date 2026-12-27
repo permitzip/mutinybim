@@ -27,7 +27,7 @@ import { evaluateClashReport, KIT_EXAMPLES, KIT_EXAMPLE_SOURCES, referenceTopic,
 import { OPT_IN_EXAMPLE_SOURCES } from "../../bim-script/src/examples.generated";
 import { runExample as runExampleWith, runScriptThroughCoreTools as runScriptWith, type ExampleRun } from "../src/examples";
 import { starterModel } from "../src/cli";
-import { withSuiteRunner } from "../testing/local-runner";
+import { UNTIMED_LANDED_CHECK, withSuiteRunner } from "../testing/local-runner";
 import { decodePng, readZip } from "../testing/render-files";
 import { requireCurrentExamples } from "./example-sources";
 
@@ -961,7 +961,10 @@ describe("examples: every showcase script runs through the core tools", () => {
     const clashes = { scope: "touched", types: ["hard"], detail: "compact", compare: true };
     const pair = ["g911-cornice", "g911-pergola-1"];
     const sorted = (ids: readonly string[]) => [...ids].sort();
-    const lowered = await runScriptThroughCoreTools(freshShowcase("type-edit-reach"), source, { repoRoot: REPO_ROOT, apply: true, clashes });
+    // The answer once the check has run, however slow the machine; a check cut short says why in its note.
+    const options = { repoRoot: REPO_ROOT, apply: true, clashes, landedCheckLimits: UNTIMED_LANDED_CHECK };
+    const noteOf = (run: { applied: Record<string, unknown> | null }) => (run.applied?.verification as { findings: { note?: string } } | undefined)?.findings.note;
+    const lowered = await runScriptThroughCoreTools(freshShowcase("type-edit-reach"), source, options);
     expect(lowered.preview).toMatchObject({ status: "previewed", clashes: { scope: "touched", total: 1, by_rule: { "clash-hard": 1 } } });
     expect(lowered.preview?.report).toContainEqual({ label: "G-911 | touched-scope clashes", value: [pair] });
     const changes = (lowered.preview?.clashes as ClashReport).changes;
@@ -969,14 +972,16 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(lowered.preview?.report).toContainEqual({ label: "G-911 | clash changes", value: changes });
     const shown = (lowered.preview?.clashes as ClashReport).findings ?? [];
     expect(shown.map((f) => sorted("elements" in f ? f.elements : f.elementIds))).toEqual([pair]);
+    expect(noteOf(lowered)).toBeUndefined();
     expect(lowered.applied).toMatchObject({ status: "saved", verification: { verdict: "verified with new findings", findings: { resolved: 0 } } });
     const introduced = (lowered.applied?.verification as { findings: { introduced: { rule: string; element_ids: string[] }[] } }).findings.introduced;
     expect(introduced.map((f) => [f.rule, sorted(f.element_ids)])).toEqual([["clash-hard", pair]]);
 
-    const raised = await runScriptThroughCoreTools(lowered.model, source, { repoRoot: REPO_ROOT, apply: true, clashes, values: { lower_mm: -300 } });
+    const raised = await runScriptThroughCoreTools(lowered.model, source, { ...options, values: { lower_mm: -300 } });
     expect(raised.preview).toMatchObject({ status: "previewed", clashes: { total: 0, changes: {
       introduced: 0, retained: 0, resolved: 1, findings: [{ change: "resolved", elementIds: expect.arrayContaining(pair) }],
     } } });
+    expect(noteOf(raised)).toBeUndefined();
     expect(raised.applied).toMatchObject({ status: "saved", verification: { verdict: "verified", findings: { introduced: [], resolved: 1 } } });
   }, 180_000);
 
