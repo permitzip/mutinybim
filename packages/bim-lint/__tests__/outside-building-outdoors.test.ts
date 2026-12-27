@@ -62,7 +62,8 @@ describe("a part that stands clear of the building", () => {
   });
 
   it("is no finding once the part or its type says it belongs on the site", () => {
-    for (const says of [{ values: { site: true } }, { typeValues: { site: true } }, { values: { location: "site" } }]) {
+    const outdoors: readonly { values?: Values; typeValues?: Values }[] = [{ values: { site: true } }, { typeValues: { site: true } }, { values: { location: "site" } }];
+    for (const says of outdoors) {
       expect(place(roofed(), LIGHT, [70, -30, -200], { category: "lighting_fixture", ...says })).toEqual([]);
       // A downspout 2 1/2 in. past the eave.
       expect(place(roofed(), boxes([[0, 0, -1500], [75, 75, 3000]]), [10, -2.5 / 12, -300], says)).toEqual([]);
