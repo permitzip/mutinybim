@@ -9,6 +9,7 @@ import { parseBranchModelId } from "../branches/types";
 import { modelInForce } from "../packs/scope";
 import type { PartTypeDefinition } from "../parts";
 import { PART_MODEL_SCHEMA_2, type ImportedBodyRef, type PartModel2 } from "./schema-2";
+import { storedField } from "../stored-record";
 
 /**
  * Mesh files: a part's exact shape as triangles, kept beside the model and named by its content digest, never inline.
@@ -68,7 +69,7 @@ export interface MeshFileInfo {
   readonly areaMm2: number;
 }
 
-/** A mesh file the model names (a record outside the element union, `kinds/records/rows.ts`). */
+/** A mesh file the model names (kept through a kind row, `kinds/records/rows.ts`). */
 export interface MeshFileRecord extends ModelElementBase {
   readonly kind: typeof MESH_FILE_KIND;
   /**
@@ -427,16 +428,14 @@ export function meshFileOf(mesh: MeshFileMesh): { readonly bytes: Uint8Array; re
 }
 
 /** The record naming a mesh file: the same record for the same file, whoever adds it. */
-export function meshFileRecord(info: MeshFileInfo, partition?: ModelElementBase["partition"]): BimElement {
-  const record: MeshFileRecord = { id: meshFileId(info.digest), kind: MESH_FILE_KIND, version: 0, authoredRev: {}, ...(partition ? { partition } : {}), mesh: info };
-  // A record kind outside the element union (`kinds/records/rows.ts`), stored like the others there.
-  return record as unknown as BimElement;
+export function meshFileRecord(info: MeshFileInfo, partition?: ModelElementBase["partition"]): MeshFileRecord {
+  return { id: meshFileId(info.digest), kind: MESH_FILE_KIND, version: 0, authoredRev: {}, ...(partition ? { partition } : {}), mesh: info };
 }
 
 /** What a `mesh_file` record keeps, when `el` is one. */
-export function meshFileInfoOf(el: BimElement | undefined): MeshFileInfo | null {
-  if (!el || String(el.kind) !== MESH_FILE_KIND) return null;
-  const mesh: unknown = Reflect.get(el, "mesh");
+export function meshFileInfoOf(el: object | undefined): MeshFileInfo | null {
+  if (!el || String(storedField(el, "kind")) !== MESH_FILE_KIND) return null;
+  const mesh = storedField(el, "mesh");
   if (typeof mesh !== "object" || mesh === null) return null;
   const digest: unknown = Reflect.get(mesh, "digest");
   return typeof digest === "string" && parseContentDigest(digest) ? (mesh as MeshFileInfo) : null;
