@@ -1,15 +1,16 @@
 /** @jest-environment node */
 import { lineJoinsOf } from "../src";
+import { hostSolidBlocks } from "../src/hosting/voids";
 import { twoLevels } from "./a13a-fixtures";
 
-function junction(left: number, right: number, stem: number, reversed = false, offset = 0, skew = 0) {
+function junction(left: number, right: number, stem: number, reversed = false, offset = 0, skew = 0, leftLength = 3000) {
   const m = twoLevels();
   const wall = (elementId: string, x: number, y: number, u: number, v: number, thicknessMm: number) => {
     const a = { x, y }, b = { x: u, y: v };
     m.ok({ type: "create_element", kind: "wall", elementId, levelId: "L1",
       placement: { kind: "line", start: reversed ? b : a, end: reversed ? a : b }, size: { thicknessMm, heightMm: 2700 } });
   };
-  wall("left", -3000, 0, 0, 0, left);
+  wall("left", -leftLength, 0, 0, 0, left);
   wall("right", 0, 0, 3000, 0, right);
   wall("stem", offset + skew, -2000, offset, 0, stem);
   const outline = (id: string) => lineJoinsOf(m.head.elements, id)!.outline;
@@ -37,6 +38,20 @@ describe("a partition meeting two walls end to end", () => {
       const corners = outline(id).filter(p => Math.abs(p.x) < 200);
       expect(corners).toHaveLength(2);
       for (const p of corners) expect((4 * p.x - 3 * p.y) / 5).toBeCloseTo(-50);
+    }
+  });
+
+  it.each([false, true])("keeps both arms square if a sloped cut consumes one face (reversed: %s)", reversed => {
+    // The stem face crosses y = ±100 at x = −50 and −200. A cut there
+    // would turn one edge of the 160 mm wall back through its free end.
+    const { m, bounds, outline } = junction(200, 300, 200, reversed, 0, -1500, 160);
+    expect(bounds()).toEqual({ leftEnd: 0, rightStart: 0, stemEnd: -150 });
+    for (const id of ["left", "right"]) {
+      const wall = m.head.elements[id]!;
+      const { faces } = lineJoinsOf(m.head.elements, id)!;
+      expect(faces.endLeft).toBeGreaterThan(faces.startLeft);
+      expect(faces.endRight).toBeGreaterThan(faces.startRight);
+      expect(hostSolidBlocks(m.head.elements, wall, 2700)).toEqual([{ outline: outline(id), z0: 0, z1: 2700 }]);
     }
   });
 

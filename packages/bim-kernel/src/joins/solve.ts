@@ -585,7 +585,25 @@ function solveEnd(ctx: Ctx, me: Frame, end: End): EndSolve {
   const across = mostAcross(top, meets);
   if (!across) return { style: "cross", with: ids, left: at, right: at };
   const near = faceToward(across, d);
-  return result("cross", stopAt(across, top === me ? (-near as 1 | -1) : near));
+  const side = top === me ? (-near as 1 | -1) : near;
+  const cut = stopAt(across, side);
+  // An oblique cut can pass the free end of a short continuation on
+  // just one face. Both arms must then keep the square joint, or the
+  // longer arm would run into the one that could not take the cut.
+  const fits = (arm: Frame, joint: End, l: number | null, r: number | null) => {
+    if (l === null || r === null) return false;
+    const station = joint === "start" ? 0 : arm.length;
+    if (Math.abs(l - station) > reach || Math.abs(r - station) > reach) return false;
+    return joint === "start" ? Math.max(l, r) < arm.length : Math.min(l, r) > 0;
+  };
+  for (const other of meets) {
+    if (!other.end || !inLine(top, other.frame)) continue;
+    if (!cut || !fits(me, end, cut.left, cut.right) ||
+        !fits(other.frame, other.end, faceMeet(other.frame, 1, across, side), faceMeet(other.frame, -1, across, side))) {
+      return { style: "cross", with: ids, left: at, right: at };
+    }
+  }
+  return result("cross", cut);
 }
 
 /** One joined line: its frame, how each end is cleaned up and where each face starts and ends. */
