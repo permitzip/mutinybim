@@ -1183,6 +1183,11 @@ const opening: ImportRuleDef = {
     const offset = extent.offset + (into?.along ?? 0);
     const bottom = b.min.z + (into?.up ?? 0);
     if (offset - width / 2 < -1 || offset + width / 2 > length + 1) return fail("it doesn't fit on the wall it is in");
+    // The model takes nothing past a wall's end, and would drop the wall with it. Bring back onto the wall what the
+    // 1 mm above and the rounding below put past it.
+    const wide = Math.min(round(width), length);
+    const onWall = (at: number): number => Math.min(Math.max(at, wide / 2), length - wide / 2);
+    const middle = onWall(offset);
     // One the file turns round in its wall opens toward its own +y, with its left and right as seen from there, and so
     // does one whose file says it does. The wall can have come in running the other way, so the side is read against the
     // wall as it is here. One that only stands along its wall says no side, as before.
@@ -1198,11 +1203,11 @@ const opening: ImportRuleDef = {
       openingType,
       mark: importedMark(ctx, p),
       hostId: host.id,
-      offset: round(offset),
-      width: round(width),
+      offset: onWall(round(middle)),
+      width: wide,
       height: round(height),
       // Derived from the host and offset on the edit.
-      position: roundPlan({ x: host.start.x + (dx / length) * offset, y: host.start.y + (dy / length) * offset }),
+      position: roundPlan({ x: host.start.x + (dx / length) * middle, y: host.start.y + (dy / length) * middle }),
     };
     const sill = sillFromFile(p, ctx, bottom, host, level, plain);
     let placed = sill === null ? plain : { ...plain, values: { ...plain.values, [OPENING_SILL_KEY]: sill } };

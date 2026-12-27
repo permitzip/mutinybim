@@ -5940,6 +5940,40 @@ export type FloorFinishCoverage =
       readonly uncoveredArea: Measure;
       readonly regions: readonly { readonly outline: readonly PlanPoint[]; readonly area: Measure }[];
     };
+export interface ServicesInRegion { readonly from: Measure; readonly to: Measure; readonly bottom: Measure; readonly top: Measure }
+export type ServicesInSpec =
+  | { readonly wall: string; readonly face?: "left" | "right"; readonly region?: ServicesInRegion; readonly behind?: Measure; readonly margin?: Measure }
+  | { readonly opening: string; readonly face?: "left" | "right"; readonly margin?: Measure }
+  | { readonly box: { readonly min: Point3Spec; readonly max: Point3Spec }; readonly margin?: Measure };
+export interface ServiceCircuit { readonly linkId: string; readonly circuit: string; readonly panel: string; readonly panelId: string; readonly positions: readonly number[] }
+export interface ServiceInZone {
+  readonly id: string;
+  readonly element: string;
+  /** pipe, duct, conduit or profile for runs; a part's category. */
+  readonly kind: string;
+  readonly name: string;
+  readonly system: string | null;
+  readonly systemId: string | null;
+  readonly carries: string | null;
+  readonly size: string | null;
+  readonly depthFromFace: Measure | null;
+  readonly gap: Measure;
+  readonly circuits: readonly ServiceCircuit[];
+}
+export interface ServicesInResult {
+  readonly zone: {
+    readonly kind: "wall" | "opening" | "box";
+    readonly wallId: string | null;
+    readonly openingId: string | null;
+    readonly face: "left" | "right" | null;
+    readonly min: { readonly x: Measure; readonly y: Measure; readonly z: Measure };
+    readonly max: { readonly x: Measure; readonly y: Measure; readonly z: Measure };
+  };
+  readonly margin: Measure;
+  readonly items: readonly ServiceInZone[];
+  readonly notChecked: readonly { readonly id: string; readonly element: string; readonly reason: string }[];
+  readonly note: string;
+}
 export interface InsulationPenetrationSpec {
   readonly insulationId: string;
   readonly counterpartId: string;

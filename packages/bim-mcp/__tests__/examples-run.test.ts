@@ -250,6 +250,17 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(named.map((l) => l.id)).toEqual(["level-1"]);
   }, 120_000);
 
+  it("services-in-wall lists the conduit on LP-1-3 a planned opening would cut, and the whole wall's services", async () => {
+    const result = await run("services-in-wall");
+    expect(ofKind(result.model, "opening")).toHaveLength(1);
+    const report = Object.fromEntries((result.report ?? []).map((r) => [r.label, r.value]));
+    expect(report["This opening would cut"]).toEqual([expect.objectContaining({ kind: "conduit", carries: "Power", circuits: ["LP-1-3"] })]);
+    const wall = report["Inside the wall, or within 4 in. of it, from the north face"] as { kind: string; circuits: string[] }[];
+    expect(wall.map((i) => i.kind).sort()).toEqual(["conduit", "duct", "electrical_device", "pipe"]);
+    expect(wall.find((i) => i.kind === "electrical_device")?.circuits).toEqual(["LP-1-3"]);
+    expect(String(report.Note)).toMatch(/Confirm on site/);
+  }, 120_000);
+
   // #2272: the host checks the linked scan against its digest and sends its sample; the script opens no file.
   it("scan-to-walls fits six walls to the linked synthetic scan, places them and finds the bowed one beyond 10 mm", async () => {
     const result = await run("scan-to-walls");
@@ -1484,6 +1495,16 @@ describe("examples: every showcase script runs through the core tools", () => {
       walls: ofKind(result.model, "wall").length,
     } }]);
   }, 120_000);
+
+  it("track-supply saves two heads with one shared branch", async () => {
+    const { model, report } = await run("track-supply");
+    expect(report?.filter(row => row.label === "Track circuit")).toMatchObject([{ value: { linkId: "sample-track", inventory: { va: 100 } } }]);
+    expect(report?.find(row => row.label === "Track circuit")?.value).not.toHaveProperty("incomplete");
+    expect(model.elements["sample-track"]).toMatchObject({ members: [{ elementId: "sample-rail" }] });
+    for (const id of ["sample-head-1", "sample-head-2"]) {
+      expect(model.elements[id]).toMatchObject({ host: { kind: "part", elementId: "sample-rail" }, values: { "electrical.supply_from_host": true } });
+    }
+  });
 
   it("effective-device-load converts the selected connection type and refuses an incomplete catalog", async () => {
     const changed = withUpgradePolicy(() => true, () => executeCommand(freshShowcase(), {
