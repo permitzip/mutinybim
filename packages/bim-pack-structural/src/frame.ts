@@ -220,6 +220,24 @@ export function beamDepthMm(elements: Elements, el: Extract<BimElement, { kind: 
 /** What another member can rest on or hang from: a beam's line, and the size of the body round it. */
 export type BeamBody = Pick<FrameBeam, "id" | "start" | "end" | "startZMm" | "endZMm" | "depthMm" | "widthMm" | "dropMm">;
 
+/** What choosing the support for a beam's end reads: its body, its name and level, and the girders it names. */
+export type LinkedBeam = BeamBody & Pick<FrameBeam, "label" | "levelId" | "startSupportId" | "endSupportId" | "invalidStartSupport" | "invalidEndSupport">;
+
+export function linkedBeamOf(elements: Elements, b: Extract<BimElement, { kind: "beam" }>, p: Parameters<typeof beamBodyOf>[2] & { readonly levelId: ElementId }, z0: number): LinkedBeam {
+  const startRaw = b.values?.[STRUCT_KEYS.startSupport];
+  const endRaw = b.values?.[STRUCT_KEYS.endSupport];
+  const supportId = (v: unknown): string | null => typeof v === "string" && v.trim() ? v.trim() : null;
+  return {
+    ...beamBodyOf(elements, b, p, z0),
+    label: nameOf(b, b.id),
+    levelId: p.levelId,
+    startSupportId: supportId(startRaw),
+    endSupportId: supportId(endRaw),
+    invalidStartSupport: startRaw !== undefined && startRaw !== null && typeof startRaw !== "string",
+    invalidEndSupport: endRaw !== undefined && endRaw !== null && typeof endRaw !== "string",
+  };
+}
+
 /** A placed beam's body, `z0` its level's elevation. */
 export function beamBodyOf(elements: Elements, b: Extract<BimElement, { kind: "beam" }>, p: { readonly startOffsetMm: number; readonly endOffsetMm: number; readonly vertical: "top" | "center" | "bottom" }, z0: number): BeamBody {
   const depthMm = beamDepthMm(elements, b);
@@ -362,22 +380,13 @@ function read(elements: Elements): Frame {
       return typeof v === "number" && Number.isFinite(v) && v > 0;
     };
     const deflectionRequested = limitStated(STRUCT_KEYS.relativeDeflectionLimit) || limitStated(STRUCT_KEYS.absoluteDeflectionLimit);
-    const startRaw = b.values?.[STRUCT_KEYS.startSupport];
-    const endRaw = b.values?.[STRUCT_KEYS.endSupport];
-    const supportId = (v: unknown): string | null => typeof v === "string" && v.trim() ? v.trim() : null;
     beams.push({
-      ...beamBodyOf(elements, b, p, at.z0),
-      label: nameOf(b, b.id),
-      levelId: p.levelId,
+      ...linkedBeamOf(elements, b, p, at.z0),
       sectionName,
       section: sectionAt(memberSectionOf(elements, b), elementTypeValue(elements, b, STRUCT_KEYS.flangeWidth)),
       elasticModulus,
       invalidElasticModulus,
       deflectionRequested,
-      startSupportId: supportId(startRaw),
-      endSupportId: supportId(endRaw),
-      invalidStartSupport: startRaw !== undefined && startRaw !== null && typeof startRaw !== "string",
-      invalidEndSupport: endRaw !== undefined && endRaw !== null && typeof endRaw !== "string",
     });
   }
 

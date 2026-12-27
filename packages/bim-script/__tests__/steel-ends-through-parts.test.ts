@@ -100,6 +100,21 @@ describe("a girt, strut or rod along its own wall", () => {
     expect(await ends("GIRT", past(3))).toEqual(["end", "start"].map((end) => `error: GIRT's ${end} passes 4" beside C-${end === "end" ? 2 : 1}: its centerline connects to nothing`));
   });
 
+  it("is judged alike beside a column a link names and one it finds, and reports two as rivals in either order", async () => {
+    // A 2 in. girt that passes 1.5 in. clear of the side of each 8 in. column.
+    const beside = (columns: readonly (readonly [string, number])[], values: Record<string, string> = {}, gap = 1.5) => (s: ReturnType<typeof stage>) => {
+      for (const [mark, side] of columns) s.column(mark, 240, side * (5 + gap));
+      s.beam("GIRT", [0, 0], [240, 0], 120, { values: { "struct.end_condition_start": "free", ...values } });
+    };
+    expect(await ends("GIRT", beside([["C-1", 1]]))).toEqual([]);
+    expect(await ends("GIRT", beside([["C-1", 1]], { "struct.end_support": "C-1" }))).toEqual([]);
+    expect(await ends("GIRT", beside([["C-1", 1]], { "struct.end_support": "C-1" }, 3))).toEqual([expect.stringMatching(/^error: GIRT's end passes 4" beside C-1: /)]);
+    for (const columns of [[["C-1", 1], ["C-2", -1]], [["C-2", -1], ["C-1", 1]]] as const) {
+      expect(await ends("GIRT", beside(columns))).toEqual([expect.stringMatching(/^warning: GIRT's end .*C-1.*C-2/)]);
+      expect(await ends("GIRT", beside(columns, { "struct.end_support": "C-2" }))).toEqual([]);
+    }
+  });
+
   it("is an unsupported end, and no error about the wall, where nothing else is near", async () => {
     const both = (mark: string) => ["end", "start"].map((end) => `warning: ${mark} has no verified support at its ${end}. Check for a missing seat, connection or cantilever.`);
     expect(await ends("GIRT", (s) => { wall(s); s.beam("GIRT", [1, 0], [479, 0], 120); })).toEqual(both("GIRT"));
@@ -131,6 +146,50 @@ describe("a girt, strut or rod along its own wall", () => {
     expect(await ends("B", lintel(92, 200))).toEqual(["end", "start"].map((end) => expect.stringContaining(`B has no verified support at its ${end}`)));
     expect(await ends("B", (s) => { s.wall("W-1", [-120, 0], [0, 0]); s.wall("W-2", [246, 0], [360, 0]); s.beam("B", [1, 0], [239, 0], 120); }))
       .toEqual([`error: B's end stops 7" from the face of wall Wall: its centerline connects to nothing`]);
+  });
+});
+
+describe("what never stands at the same time", () => {
+  const existing = (s: ReturnType<typeof stage>, ids: readonly string[], demolished?: string) => building.setPhases(s.ctx, ids, { created: "phase-existing", ...(demolished ? { demolished } : {}) });
+
+  it("carries no frame: a rafter taken down before the post under it goes up", async () => {
+    const frame = (post: "phase-existing" | "phase-new") => (s: ReturnType<typeof stage>) => {
+      const p = s.plate("POST", [0.5, 24, 91], [600, 0], 0);
+      const shim = s.plate("SHIM", [12, 24, 0.5], [600, 0], 91);
+      const rafter = s.plate("RAFTER", [0.5, 200, 20], [600, 0], 91.5);
+      s.beam("ROD", [400, 0], [600, 0], 20, { z2: 110, size: [1, 1], values: { "struct.end_condition_start": "free" } });
+      existing(s, ["ROD", shim]);
+      existing(s, [rafter], "phase-new");
+      building.setPhases(s.ctx, [p], { created: post });
+    };
+    expect(await ends("ROD", frame("phase-existing"))).toEqual([]);
+    expect(await ends("ROD", frame("phase-new"))).toEqual([expect.stringMatching(NOTHING)]);
+  });
+
+  it("joins no members: a clip taken down before the beam it would reach goes up", async () => {
+    const clipped = (jamb: "phase-existing" | "phase-new") => (s: ReturnType<typeof stage>) => {
+      s.beam("JAMB", [240, -60], [240, 60], 120);
+      s.beam("PURLIN", [0, 0], [236.5, 0], 120, { values: { "struct.end_condition_start": "free" } });
+      const clip = s.plate("CLIP", [5.5, 0.25, 6], [236.25, 1.125], 113);
+      existing(s, ["PURLIN"]);
+      existing(s, [clip], "phase-new");
+      building.setPhases(s.ctx, ["JAMB"], { created: jamb });
+    };
+    expect(await ends("PURLIN", clipped("phase-existing"))).toEqual([]);
+    expect(await ends("PURLIN", clipped("phase-new"))).toEqual([expect.stringMatching(NOTHING)]);
+  });
+
+  it("makes no lintel: an opening filled in before the beam is placed", async () => {
+    const lintel = (filled: boolean) => (s: ReturnType<typeof stage>) => {
+      const w = s.wall("W", [0, 0], [360, 0]);
+      const o = building.opening(s.ctx, { wall: w, along: inch(180), width: inch(120), height: inch(84), sill: inch(0) });
+      s.beam("B", [112, 0], [248, 0], 92);
+      existing(s, [w]);
+      existing(s, [o], filled ? "phase-new" : undefined);
+      building.setPhases(s.ctx, ["B"], { created: "phase-new" });
+    };
+    expect(await ends("B", lintel(false))).toEqual([]);
+    expect(await ends("B", lintel(true))).toEqual(["end", "start"].map((end) => expect.stringContaining(`B has no verified support at its ${end}`)));
   });
 });
 

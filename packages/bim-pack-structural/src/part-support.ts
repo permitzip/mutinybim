@@ -1,18 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
 import { activeClassRegistry, elementClass, isAnalyticalStandIn } from "@permitzip/bim-kernel";
 import type { BimElement } from "@permitzip/bim-kernel/types";
-import { aabbOfPoints, aabbOverlap, elementTypeValue, growAabb, partApproximation, piecesBetween, piecesTouch, type BodyRecord, type Convex, type MemberFrame, type RuleContext } from "@permitzip/bim-pack/runtime";
+import { aabbOfPoints, aabbOverlap, growAabb, partApproximation, piecesBetween, piecesTouch, type BodyRecord, type Convex, type MemberFrame, type RuleContext } from "@permitzip/bim-pack/runtime";
 import { ANCHOR_ASSEMBLY_CLASS } from "./anchorage";
 import { FRAMING_PART_CLASS_ID } from "./catalog";
-import { sameStructureAs, SEPARATION_GROUP_KEY } from "./support-chain";
+import { extendChain, type SupportChain } from "./support-chain";
 
 /**
  * Following a steel beam's end through the framing parts it meets: a clip to the next member, a gusset or a frame's web
  * to the ground.
  *
+ * Everything on the way must stand at the same time and belong to one structure, not just each two that touch: a
+ * rafter taken down before the post under it goes up carries nothing. A `SupportChain` holds that along each path.
+ *
  * Only contact counts, measured between the solids at each step, so small gaps never add up. What isn't known to touch
- * isn't followed: a part drawn from boxes round its features or a mesh, a phase or a separate structure it doesn't
- * share, or a wall, whose solid also holds the framing it encloses. Contact says nothing about bolts, welds, strength
+ * isn't followed: a part drawn from boxes round its features or a mesh, or a wall, whose solid also holds the framing it encloses. Contact says nothing about bolts, welds, strength
  * or restraint.
  */
 
@@ -64,7 +66,7 @@ export interface PartSupportQuery {
   readonly seatGapMm: number;
   /** The framing parts near the beam. */
   readonly parts: readonly BodyRecord[];
-  /** Another member's solid, when it can support this beam; null for a wall, a slab, or anything in another structure or phase. */
+  /** Another member's solid, when it is a kind that can support this beam; null for a wall or a slab. */
   readonly member: (id: string) => (EndMember & { readonly kind: "beam" | "column" }) | null;
   /** Whether a beam's end is said to be free: the tip of a cantilever can carry what is clipped to it. */
   readonly freeTip: (id: string, end: "start" | "end") => boolean;
@@ -78,31 +80,33 @@ export interface PartSupport {
 
 /** Every support this end reaches through a part it touches, in name order. Empty when the parts it touches hold on to nothing else. */
 export function supportsThroughParts(ctx: RuleContext, q: PartSupportQuery): readonly PartSupport[] {
-  if (!q.parts.length) return [];
+  const own = q.parts.length ? extendChain(ctx.model, q.beam.id) : null;
+  if (!own) return [];
   const mine = endPieces(q.beam, q.end, q.endZoneMm);
   const reach = growAabb(aabbOfPoints(mine.flatMap((p) => p.points)), PART_CONTACT_MM);
   const found: PartSupport[] = [];
   for (const near of q.parts) {
     const partId = near.elementId;
-    if (!partId || !aabbOverlap(reach, near.box) || !isFramingPart(ctx, partId) || !sameStructureAs(ctx.model, q.beam.id, partId)) continue;
-    const part = solidOf(ctx, partId);
+    if (!partId || !aabbOverlap(reach, near.box) || !isFramingPart(ctx, partId)) continue;
+    const chain = extendChain(ctx.model, partId, own);
+    const part = chain && solidOf(ctx, partId);
     if (!part || !piecesTouch(mine, part.pieces(), PART_CONTACT_MM)) continue;
-    found.push(...heldBy(ctx, q, partId, part).map((supportId) => ({ partId, supportId })));
-    if (stands(ctx, q, partId)) found.push({ partId, supportId: partId });
+    found.push(...heldBy(ctx, q, chain, part).map((supportId) => ({ partId, supportId })));
+    if (stands(ctx, q, partId, chain)) found.push({ partId, supportId: partId });
   }
   return found.sort((a, b) => (a.partId === b.partId ? 0 : a.partId < b.partId ? -1 : 1));
 }
 
 /** The members a clip joins the beam to: a column, or a beam it touches away from that beam's own ends. Two ends on one loose clip hold nothing up. */
-function heldBy(ctx: RuleContext, q: PartSupportQuery, partId: string, part: BodyRecord): string[] {
+function heldBy(ctx: RuleContext, q: PartSupportQuery, chain: SupportChain, part: BodyRecord): string[] {
   const { min, max } = part.box;
   if (Math.max(max.x - min.x, max.y - min.y, max.z - min.z) > CLIP_LONGEST_MM) return [];
   const held = new Set<string>();
   for (const near of ctx.obstaclesNear(growAabb(part.box, PART_CONTACT_MM))) {
     const id = near.elementId;
-    if (!id || id === q.beam.id || held.has(id) || !layersMeet(part, near) || !sameStructureAs(ctx.model, partId, id)) continue;
+    if (!id || id === q.beam.id || held.has(id) || !layersMeet(part, near)) continue;
     const m = q.member(id);
-    if (!m || !piecesTouch(part.pieces(), m.pieces, PART_CONTACT_MM)) continue;
+    if (!m || !extendChain(ctx.model, id, chain) || !piecesTouch(part.pieces(), m.pieces, PART_CONTACT_MM)) continue;
     const atEnd = m.kind === "beam" && (["start", "end"] as const).some((end) => !q.freeTip(id, end) && piecesTouch(part.pieces(), endPieces(m, end, q.endZoneMm), PART_CONTACT_MM));
     if (!atEnd) held.add(id);
   }
@@ -111,44 +115,46 @@ function heldBy(ctx: RuleContext, q: PartSupportQuery, partId: string, part: Bod
 
 /**
  * Whether a part belongs to a frame that stands: from part to touching part, one of them is on a native column, a
- * footing or a floor, or rises from its own level as a post. Each group of touching parts is walked once per check run
- * for the members that share the beam's phases and structure.
+ * footing or a floor, or rises from its own level as a post, all of it standing together with `chain`. The answer is
+ * kept for a part and what its path so far allows, so a group of parts is walked once per check run where phases and
+ * structures don't differ.
  */
-function stands(ctx: RuleContext, q: PartSupportQuery, partId: string): boolean {
-  const el = ctx.model.elements[q.beam.id];
-  const group = JSON.stringify([el?.phaseCreated, el?.phaseDemolished, separationOf(ctx, q.beam.id), q.seatGapMm]);
-  const known = ctx.once(`struct.standing_parts:${group}`, () => new Map<string, boolean>());
-  const answer = known.get(partId);
+function stands(ctx: RuleContext, q: PartSupportQuery, partId: string, chain: SupportChain): boolean {
+  const known = ctx.once(`struct.standing_parts:${q.seatGapMm}`, () => new Map<string, boolean>());
+  const keyOf = (id: string, at: SupportChain) => `${id}\n${at.key}`;
+  const start = keyOf(partId, chain);
+  const answer = known.get(start);
   if (answer !== undefined) return answer;
-  const seen = new Set([partId]);
-  const queue = [partId];
+  const seen = new Map([[start, chain]]);
+  const queue = [{ id: partId, chain }];
   let standing = false;
-  for (let id = queue.pop(); id !== undefined && !standing; id = queue.pop()) {
+  for (let at = queue.pop(); at !== undefined && !standing; at = queue.pop()) {
+    const { id, chain: path } = at;
     const part = solidOf(ctx, id);
     if (!part) continue;
     standing = onItsLevel(ctx, id, part, q.seatGapMm);
     for (const near of standing ? [] : ctx.obstaclesNear(growAabb(part.box, Math.max(PART_CONTACT_MM, q.seatGapMm)))) {
       const other = near.elementId;
-      if (!other || other === q.beam.id || seen.has(other) || !layersMeet(part, near) || !sameStructureAs(ctx.model, id, other) || !sameStructureAs(ctx.model, q.beam.id, other)) continue;
+      if (!other || other === q.beam.id || !layersMeet(part, near)) continue;
+      const next = extendChain(ctx.model, other, path);
+      if (!next) continue;
       if (isFramingPart(ctx, other)) {
-        const next = solidOf(ctx, other);
-        if (!next || !piecesTouch(part.pieces(), next.pieces(), PART_CONTACT_MM)) continue;
-        if (known.get(other) === true) { standing = true; break; }
-        seen.add(other);
-        queue.push(other);
+        const key = keyOf(other, next);
+        const body = seen.has(key) ? null : solidOf(ctx, other);
+        if (!body || !piecesTouch(part.pieces(), body.pieces(), PART_CONTACT_MM)) continue;
+        const stood = known.get(key);
+        if (stood) { standing = true; break; }
+        if (stood === false) continue;
+        seen.set(key, next);
+        queue.push({ id: other, chain: next });
       } else if (carriesFrame(ctx, ctx.model.elements[other], part, near, q.seatGapMm)) { standing = true; break; }
     }
   }
-  // A walk that ends on nothing has seen the whole group; one that finds a footing answers for every part on the way.
-  for (const id of seen) known.set(id, standing);
+  // A walk that ends on nothing answers for all it saw. One that finds a footing answers for the parts it reached with
+  // nothing more to allow for, since touching runs both ways; one reached through a phase may stand only the other way.
+  for (const [key, path] of seen) if (!standing || path.key === chain.key) known.set(key, standing);
   return standing;
 }
-
-const separationOf = (ctx: RuleContext, id: string): string => {
-  const el = ctx.model.elements[id];
-  const value = el ? elementTypeValue(ctx.model.elements, el, SEPARATION_GROUP_KEY) : undefined;
-  return typeof value === "string" ? value.trim() : "";
-};
 
 /** What a frame stands on: a native column it touches, or a footing, pedestal, base plate or floor under its foot. */
 function carriesFrame(ctx: RuleContext, el: BimElement | undefined, part: BodyRecord, body: BodyRecord, seatGapMm: number): boolean {

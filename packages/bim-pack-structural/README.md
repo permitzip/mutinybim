@@ -199,9 +199,12 @@ crossing alone:
   counts where the member lies on its top or against its face, where it bears a
   lintel, or where a link names it.
 - To a column that its solid passes within the tolerance, such as a girt bolted
-  across the outside of its columns.
+  across the outside of its columns. A column that a link names is measured the
+  same way, and two columns in reach are reported as rivals until a link names one.
 - Through parts classed `struct.framing_part`, by contact. The solids must be
-  within 1 mm (about 1/32 in.) at every step. A clip up to 24 in. long joins the
+  within 1 mm (about 1/32 in.) at every step, and everything on the way must
+  stand at the same time: a rafter taken down before the post under it goes up
+  carries nothing. A clip up to 24 in. long joins the
   end to a column, or to a beam anywhere but at that beam's own end. A larger
   part, such as a rafter in a frame drawn as parts, must lead by contact to a
   column, footing, pedestal, anchor assembly or floor, or stand on its own level
