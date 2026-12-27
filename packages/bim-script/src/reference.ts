@@ -14735,6 +14735,12 @@ export interface RenderingRealisticViewSpec {
 export interface WalkerBodySpec {
   /** True starts the walk seen from behind the walker, false from their eyes. Default: the way that person last chose. They can switch with 2. */
   readonly startBehind?: boolean;
+  /**
+   * Who people look like when they chose no avatar: ids of part types with an avatar (PartBuilder.avatar), built-in ones, or people the host offers,
+   * such as "people.construction-man". Each person keeps one of them. One nobody here has is passed over. []: the plain person.
+   * Default: the host's own, people in work clothes on MutinyBIM.
+   */
+  readonly wear?: readonly string[];
   /** Up to 16 probe heights above the floor. Obstacles between samples may be missed. Default: tested near the eyes. */
   readonly bands?: readonly Measure[];
   /** The highest riser or threshold it steps over. Default 450 mm. */

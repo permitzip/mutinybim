@@ -11,7 +11,7 @@ import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeome
 import type { HighlightLook } from "./adaptive-ink";
 import CameraControls from "camera-controls";
 import { FragmentsModels, type FragmentsModel } from "@thatopen/fragments";
-import { asElementId, cameraPoseHeightMm, type BimElement, DEFAULT_SITE, elementEntries, elementsOfKind, isIdentityMaterialUvTransform, MATERIAL_ID_KEY, recordsOfKinds, partBaseMm, partClearances, partFloorMm, partSweep, placeClearance, resolveElementMaterialUvTransform, resolveElementPlanarReflection, siteOf, type Aabb3, type CameraPath, type CropBox3d, type CropFace, type Flythrough, type DisplayContext, type ElementId, type ModelState, type ParamValue, type PartInstance, type PartTypeElement, type PlacedClearance, type Point3, type RouteJoin, type SampledCameraPose, type StillRenderSpec, type View3dCamera, type ViewAtmosphere, findLevelByName, walkStart, normalizeLevelName, samePoint, unitSystemOf } from "@permitzip/bim-kernel";
+import { asElementId, cameraPoseHeightMm, type BimElement, DEFAULT_SITE, elementEntries, elementsOfKind, isIdentityMaterialUvTransform, MATERIAL_ID_KEY, recordsOfKinds, partBaseMm, partClearances, partFloorMm, partSweep, placeClearance, resolveElementMaterialUvTransform, resolveElementPlanarReflection, siteOf, type Aabb3, type CameraPath, type CropBox3d, type CropFace, type Flythrough, type DisplayContext, type ElementId, type ModelState, type ParamValue, type PartInstance, type PartTypeDefinition, type PartTypeElement, type PlacedClearance, type Point3, type RouteJoin, type SampledCameraPose, type StillRenderSpec, type View3dCamera, type ViewAtmosphere, findLevelByName, walkStart, normalizeLevelName, samePoint, unitSystemOf } from "@permitzip/bim-kernel";
 import { atmosphereStateFromView, atmosphereWithLook, viewAtmosphereFromState } from "./view-atmosphere-sync";
 import { reflectSkyLight } from "./ambient-reflection";
 import { RoomLight } from "./room-light";
@@ -118,7 +118,7 @@ import { ClimbingHands } from "./walk-climbing";
 import type { Held } from "./walk-grip";
 import { WalkUse, walkTargets, type WalkTarget } from "./walk-use";
 import type { WalkMover, WalkMoverMotion, WalkRider } from "./walk-mover-point";
-import { WalkAvatars, type AvatarChoice } from "./walk-avatars";
+import { WalkAvatars, type AvatarChoice, type OfferedLooks } from "./walk-avatars";
 import { WalkBehind, type WalkAim, type WalkSelf } from "./walk-behind";
 import { SkinShapes } from "./skin-meshes";
 import { WalkCourseRun } from "./walk-course";
@@ -239,6 +239,8 @@ export interface ViewerOptions {
   readonly colors?: Partial<ViewerColors>;
   /** Reads the picture files paintings name. Without it they show their other marks. */
   readonly pictures?: PictureReader;
+  /** People the host offers to whoever walks. Without them, whoever chose nobody is drawn plain. */
+  readonly walkPeople?: OfferedLooks | undefined;
   /** Told once for each picture that can't be drawn, and why. */
   readonly onPictureProblem?: (ref: PictureRef, why: string) => void;
   /** False draws every solid on its own, however many there are: the way out where a browser draws groups of them wrong. Slow in a big building. */
@@ -710,13 +712,15 @@ export class ModelViewer3D {
       return type?.kind === "part_type" ? type.definition : null;
     },
     types: () => (this.lastAuthored ? elementsOfKind(this.lastAuthored.view.elements, "part_type").map((type) => [type.id, type.definition] as const) : []),
-    meshes: (definition) => (this.lastAuthored ? partTypeMeshes(definition, this.lastAuthored.view.modelId) : []),
-    skins: (definition) => (this.lastAuthored ? partTypeSkins(definition, this.lastAuthored.view.modelId) : []),
-    skinSteps: (definition) => (this.lastAuthored ? partTypeSkinSteps(definition, this.lastAuthored.view.modelId) : null),
+    meshes: (definition) => (this.lastAuthored ? partTypeMeshes(definition, this.filesOf(definition, this.lastAuthored.view)) : []),
+    skins: (definition) => (this.lastAuthored ? partTypeSkins(definition, this.filesOf(definition, this.lastAuthored.view)) : []),
+    skinSteps: (definition) => (this.lastAuthored ? partTypeSkinSteps(definition, this.filesOf(definition, this.lastAuthored.view)) : null),
     material: (of) => this.material(of.group, undefined, of),
     textures: (of) => this.finishOf(of)?.textures,
     floorUnder: (at, reachM) => this.gameWalk.floorUnder(at, reachM),
+    offered: () => this.options.walkPeople,
   });
+  private stopHearingPeople?: () => void;
   private readonly behind = new WalkBehind(this.avatars);
   /** What is painted on the model's materials. None until the first painted material is drawn. */
   private paintings?: PaintTextures;
@@ -5127,12 +5131,33 @@ export class ModelViewer3D {
     return { at: sceneToPoint(pose), ...(hit ? { toward: sceneToPoint(hit.point) } : {}), ...(elementId ? { elementId } : {}) };
   }
 
-  /** The part types a person can wear while walking: the model's own and the built-in ones. */
+  /** Who a person can be while walking: the model's own part types, the built-in ones and the people the host offers. */
   avatarChoices(): AvatarChoice[] {
-    return this.avatars.wardrobe.choices();
+    return this.avatars.choices();
   }
 
-  /** Wear a part type (null: the default person) on this walk and the next. Others see it from the next moment; `preview` also stands it in front of the wearer for a few seconds, under this name. */
+  /** The model whose files this type is shaped by: the drawn one, or the host's people. */
+  private filesOf(definition: PartTypeDefinition, view: ModelState): string {
+    return this.options.walkPeople?.filesOf(definition) ?? view.modelId;
+  }
+
+  /** What this person is drawn as now, whether or not they chose it. Null: the plain person. */
+  avatarNow(): string | null {
+    return this.avatars.worn() ?? null;
+  }
+
+  /** Whether this computer shows the plain person for what they are drawn as elsewhere. */
+  avatarPlainHere(): boolean {
+    const worn = this.avatars.worn();
+    return worn !== undefined && this.avatars.wardrobe.plainHere(worn);
+  }
+
+  /** Hear when who there is to choose, or who someone who chose nobody is, becomes known. Returns an unsubscribe. */
+  onAvatarsChange(listener: () => void): () => void {
+    return this.options.walkPeople?.onChange(listener) ?? (() => undefined);
+  }
+
+  /** Wear a part type (null: whoever the walk gives them, `PLAIN_PERSON`: the plain person) on this walk and the next. Others see it from the next moment; `preview` also stands it in front of the wearer for a few seconds, under this name. */
   wearAvatar(typeId: string | null, preview?: string): void {
     this.avatars.wear(typeId);
     this.dressWalker();
@@ -5180,6 +5205,7 @@ export class ModelViewer3D {
     if (!this.gameWalkOn) return;
     this.gameWalkOn = this.drawsWalk = false;
     this.behind.stop();
+    this.stopHearingPeople?.();
     this.shadersAhead?.expect();
     this.walkUse?.dispose();
     this.walkUse = undefined;
@@ -5220,6 +5246,7 @@ export class ModelViewer3D {
     this.setGameWalk(false);
     this.gameWalk = next;
     this.walkProfile = profile;
+    this.avatars.viewWears(this.walkBody()?.wear);
   }
 
   private walkBody(): WalkProfile | undefined {
@@ -5276,6 +5303,7 @@ export class ModelViewer3D {
     } : null;
     if (this.disposed) return;
     const profile = this.walkBody();
+    this.avatars.viewWears(profile?.wear);
     this.gameWalk.setBody(profile && gameWalkConfig(profile));
     this.gameWalk.setSpeedScale(this.walk.speedScale);
     if (this.gameWalkOn && !this.viewSetsEyes()) this.avatars.fitEyes(this.gameWalk);
@@ -5314,6 +5342,11 @@ export class ModelViewer3D {
       this.walkDetail?.begin();
       this.releaseGameWalkMode = this.claimCameraMode("game-walk", () => this.finishGameWalk());
       this.gameWalkOn = true;
+      this.options.walkPeople?.begin();
+      this.stopHearingPeople = this.options.walkPeople?.onChange(() => {
+        this.dressWalker();
+        this.renderDirty = true;
+      });
       // A walk brings lights of its own, and every lit shader is built for a number of lights.
       this.shadersAhead?.expect();
       this.controls.enabled = false;
@@ -5379,6 +5412,7 @@ export class ModelViewer3D {
   /** Whose walk this is, so they see themselves in the colour and with the face others do. */
   nameWalker(self: WalkSelf): void {
     this.behind.name(self);
+    this.avatars.who(self.id);
   }
 
   /** Only flight mode transitions, independent of position updates. */
@@ -6771,7 +6805,7 @@ export const READS: ReadonlySet<string> = new Set([
   "batchedNear", "modelNear", "drawnNow", "looksOf", "canDraw", "wholeDrawing", "layerMaterial", "buildPicture", "aimInside", "hitElementId", "inModel", "markOf", "usablesNow", "rideOn", "batchOf", "planSymbolCount", "cadUnderlaySegmentCount", "getMode", "getProjection", "getFovDeg", "getOrthoHeightMm",
   "getRenderQuality", "getLightingPreset", "getAtmosphere", "litBy", "walkLight", "onWalkLightChange", "onWalkInside", "getCameraEnclosure", "levelElevationMm", "canvasPointOf", "workRectMm",
   "onAtmosphereChange", "onCameraChange", "onCameraSettled", "onCameraModeChange", "onWalkChange", "onWalkSpeedChange", "onGameWalkChange",
-  "onGameFlightChange", "avatarChoices", "onPassThroughChange", "onSurfaceHit", "cameraMode", "walking", "walkSpeed", "gameWalking", "walkBehind", "onWalkBehindChange", "onWalkAim", "isCameraAerial",
+  "onGameFlightChange", "avatarChoices", "avatarNow", "avatarPlainHere", "onAvatarsChange", "filesOf", "onPassThroughChange", "onSurfaceHit", "cameraMode", "walking", "walkSpeed", "gameWalking", "walkBehind", "onWalkBehindChange", "onWalkAim", "isCameraAerial",
   "cropGrips", "sceneExtentMm", "camera3dState", "planCameraState", "sceneBox", "referencesBox", "orbitsAboutModel", "hasOrbitPoint",
   "orbitPointScreen", "orbiting", "nativeAlong", "linkedAlong", "castLinked", "authoredBox", "workBox", "planFitHolds", "orientation",
   "sceneRectMm", "usesDepthAwareOriginAxes", "originGizmoScreen", "originHandleAt", "screenPointOf", "clientPointOf", "orbitPoint",

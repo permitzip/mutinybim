@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { WalkAvatarPicker } from '../src/editor/orientation/WalkAvatarPicker'
 
 beforeAll(() => {
@@ -40,4 +40,30 @@ it('lists an avatar saved while the walk runs, and shows the default person wher
   viewer.avatarChoices.mockReturnValue([{ id: 'type-Dragon', name: 'Dragon' }])
   open()
   expect(await screen.findByRole('menuitemradio', { name: 'Dragon' })).toHaveAttribute('aria-checked', 'true')
+})
+
+it('shows whoever chose nobody who they are, as soon as it is known, and leaves them free to be somebody else', async () => {
+  let given: string | null = null
+  const heard = new Set<() => void>()
+  const viewer = {
+    avatarChoices: () => [...(given ? [{ id: 'plain-person', name: 'Plain person' }] : []), { id: 'people.ann', name: 'Woman in work clothes' }],
+    wearAvatar: jest.fn(), avatarNow: () => given, avatarPlainHere: () => given !== null, onAvatarsChange: (tell: () => void) => { heard.add(tell); return () => { heard.delete(tell) } },
+  }
+  const { unmount } = render(<WalkAvatarPicker viewer={viewer} />)
+  const button = () => screen.getByRole('button', { name: 'Avatar' })
+  expect(button()).toHaveTextContent('Default person')
+  given = 'people.ann'
+  act(() => heard.forEach((tell) => tell()))
+  expect(button()).toHaveTextContent('Woman in work clothes')
+  open()
+  expect(await screen.findByRole('menuitemradio', { name: 'Default: Woman in work clothes' })).toHaveAttribute('aria-checked', 'true')
+  // This computer can't draw them, and says so.
+  expect(screen.getByText(/you see the plain person/)).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('menuitemradio', { name: 'Plain person' }))
+  expect(viewer.wearAvatar).toHaveBeenLastCalledWith('plain-person', 'You')
+  expect(button()).toHaveTextContent('Plain person')
+  unmount()
+  expect(heard.size).toBe(0)
+  render(<WalkAvatarPicker viewer={viewer} />)
+  expect(viewer.wearAvatar).toHaveBeenLastCalledWith('plain-person')
 })

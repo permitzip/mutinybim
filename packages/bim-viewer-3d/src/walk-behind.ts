@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { PartTypeDefinition } from "@permitzip/bim-kernel";
 import { WALK_VIEW_KEY } from "@permitzip/bim-kernel/walk-keys";
 import type { WalkInteraction } from "@permitzip/bim-sync";
 import { POINT_REACH_M, type GameWalkController } from "./game-walk";
@@ -39,7 +40,7 @@ const MAX_LEAN = 0.16;
 const STANDING_MPS = 0.35;
 /** Further than this in one frame is a jump to somewhere else, not a walk. */
 const ELSEWHERE_M = 4;
-const DRESS_AGAIN_SECONDS = 1;
+const DRESS_AGAIN_SECONDS = 0.25;
 /** The frame rests this long after the view and the body last moved, when their arms and legs have settled too. */
 const SETTLE_SECONDS = 1;
 const SHADOW_M = 0.42;
@@ -103,7 +104,9 @@ export class WalkBehind {
   private walking = false;
   private self: WalkSelf = { id: "you", name: "" };
   private figure: Figure | null = null;
-  private wears: unknown = null;
+  private wears: PartTypeDefinition | null = null;
+  /** Gives up what they wait for. Null when they wait for nothing. */
+  private waiting: (() => void) | null = null;
   /** Seconds until what they wear, still loading, is tried again. */
   private again = Infinity;
   private readonly root = new THREE.Group();
@@ -225,7 +228,13 @@ export class WalkBehind {
     return this.root.visible;
   }
 
+  private stopWaiting(): void {
+    this.waiting?.();
+    this.waiting = null;
+  }
+
   private undress(): void {
+    this.stopWaiting();
     this.figure?.dispose();
     this.figure = null;
     this.wears = null;
@@ -238,13 +247,20 @@ export class WalkBehind {
     const wears = wardrobe.wearable(this.avatars.worn());
     this.again -= seconds;
     if (this.figure && wears === this.wears && this.again > 0) return this.figure;
+    // Asked for before the last is given up: it can be the same.
+    const claim = wears && wardrobe.claim(wears);
+    this.stopWaiting();
+    this.waiting = claim;
+    this.wears = wears;
     const worn = wears && wardrobe.figure(wears);
+    if (worn) this.stopWaiting();
+    this.again = wears && !worn ? DRESS_AGAIN_SECONDS : Infinity;
+    // Until what they put on is made they stay as they were, so they change once.
+    if (this.figure && wears && !worn) return this.figure;
     const next = worn ?? new PersonFigure({ name: this.self.name, color: walkerAccent(this.self.id) });
     this.figure?.dispose();
     this.still = 0;
     this.switched = true;
-    this.wears = wears;
-    this.again = wears && !worn ? DRESS_AGAIN_SECONDS : Infinity;
     this.root.add(next.root);
     return (this.figure = next);
   }

@@ -6,8 +6,8 @@ import type { ModelViewer3D } from '@permitzip/bim-viewer-3d'
 import { Button } from '../../ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '../../ui/dropdown-menu'
 
-/** Older viewers and test doubles have neither. */
-export type AvatarViewer = Partial<Pick<ModelViewer3D, 'avatarChoices' | 'wearAvatar'>>
+/** Older viewers and test doubles lack some of these. */
+export type AvatarViewer = Partial<Pick<ModelViewer3D, 'avatarChoices' | 'wearAvatar' | 'avatarNow' | 'avatarPlainHere' | 'onAvatarsChange'>>
 
 /** The part type this person last chose to walk as, on this device. It applies in any model that has it. */
 const STORAGE_KEY = 'mutinybim:walk-avatar:v1'
@@ -38,8 +38,15 @@ export function WalkAvatarPicker({ viewer }: { viewer: AvatarViewer }) {
   const [chosen, setChosen] = useState(readChoice)
   // Read when the menu opens too: a script may have just saved a new avatar.
   const [choices, setChoices] = useState(() => viewer.avatarChoices?.() ?? [])
+  const [now, setNow] = useState(() => viewer.avatarNow?.() ?? null)
   useEffect(() => {
+    const look = () => {
+      setChoices(viewer.avatarChoices?.() ?? [])
+      setNow(viewer.avatarNow?.() ?? null)
+    }
     viewer.wearAvatar?.(readChoice())
+    look()
+    return viewer.onAvatarsChange?.(look)
   }, [viewer])
   if (!viewer.avatarChoices || !viewer.wearAvatar) return null
   const worn = choices.find((c) => c.id === chosen)
@@ -48,13 +55,16 @@ export function WalkAvatarPicker({ viewer }: { viewer: AvatarViewer }) {
     setChosen(id)
     rememberChoice(id)
     viewer.wearAvatar?.(id, 'You')
+    setNow(viewer.avatarNow?.() ?? null)
   }
+  // Whoever chose nobody is one of the everyday people, and sees here which.
+  const given = worn ? undefined : choices.find((c) => c.id === now)
   return (
     <DropdownMenu onOpenChange={(open) => open && setChoices(viewer.avatarChoices?.() ?? [])}>
       <DropdownMenuTrigger asChild>
         <Button size="sm" variant="outline" className="mt-2 w-full" aria-label="Avatar">
           <PersonStanding data-icon="inline-start" />
-          <span className="truncate">{worn?.name ?? 'Default person'}</span>
+          <span className="truncate">{worn?.name ?? given?.name ?? 'Default person'}</span>
           <ChevronDown data-icon="inline-end" />
         </Button>
       </DropdownMenuTrigger>
@@ -69,8 +79,11 @@ export function WalkAvatarPicker({ viewer }: { viewer: AvatarViewer }) {
       >
         <DropdownMenuGroup>
           <DropdownMenuLabel>Avatar</DropdownMenuLabel>
+          {viewer.avatarPlainHere?.() && (
+            <p className="px-2 pb-1.5 text-xs text-muted-foreground">This computer can’t draw this avatar, so you see the plain person. Others may see it in full.</p>
+          )}
           <DropdownMenuRadioGroup value={worn?.id ?? DEFAULT} onValueChange={wear}>
-            <DropdownMenuRadioItem value={DEFAULT}>Default person</DropdownMenuRadioItem>
+            <DropdownMenuRadioItem value={DEFAULT}>{given ? `Default: ${given.name}` : 'Default person'}</DropdownMenuRadioItem>
             {choices.map((c) => (
               <DropdownMenuRadioItem key={c.id} value={c.id}>
                 {c.name}

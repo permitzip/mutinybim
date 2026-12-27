@@ -191,3 +191,20 @@ it("a part whose file isn't loaded is in the way at the size its record says, an
   expect(near(0)).toEqual([{ id: "p1" }]);
   expect(near(5 * (max[0] - min[0]) + 5000)).toEqual([]);
 });
+
+it("a file for figures of no building leaves drawings made so far as they are, and is found only by name", () => {
+  const close = meshFileBodies.open(owner.modelId), closeApart = meshFileBodies.open("figures", { apart: true });
+  const before = importedBodiesEpoch();
+  expect(meshFileBodies.add("figures", priv.info.digest, priv.bytes)).toBeNull();
+  expect(importedBodiesEpoch()).toBe(before);
+  const def = definitionOf(owner);
+  expect(withModelInForce("figures", () => partMesh(def)?.indices.length)).toBe(12);
+  expect(withModelInForce(owner.modelId, () => meshFileLoaded(def))).toBe(false);
+  // The same file for a building does redraw it.
+  expect(meshFileBodies.add(owner.modelId, priv.info.digest, priv.bytes)).toBeNull();
+  expect(importedBodiesEpoch()).not.toBe(before);
+  const after = importedBodiesEpoch();
+  closeApart();
+  expect(importedBodiesEpoch()).toBe(after);
+  close();
+});
