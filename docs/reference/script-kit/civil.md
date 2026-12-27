@@ -11,7 +11,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`civil.spotElevation`](#civilspotelevation): Places a spot elevation (`civil.spot_elevation`): finished grade, meet existing or top of curb, with its elevation, where it came from (survey shot or design) and a label (FG, ME or TC by default).
 - [`civil.terrainWallContact`](#civilterrainwallcontact): Declares which terrain must reach the left or right face of a straight wall, between two plan points along it.
 - [`civil.terrainWallFindings`](#civilterrainwallfindings): Checks one saved terrain-to-wall contact with a length tolerance.
-- [`civil.buildGradingSurface`](#civilbuildgradingsurface): Triangulates feature lines and spot elevations into a Constrained Delaunay TIN (`civil.grading_surface`) with breaklines, pad exclusions, and surface compositing; returns its element id.
+- [`civil.buildGradingSurface`](#civilbuildgradingsurface): Triangulates feature lines and spot elevations into a Constrained Delaunay TIN (`civil.grading_surface`) with breaklines, pad exclusions, and surface compositing.
 - [`civil.earthwork`](#civilearthwork): Computes prismoidal cut/fill earthwork balance (`civil.earthwork_balance`) with topsoil strip, cut shrink / fill swell factors, subgrade strata, and phase/zone breakdowns.
 - [`civil.gradingDiagnostics`](#civilgradingdiagnostics): Reads authored feature lines, live grading spot/slope annotations (`spot_count`, `spot_labels`, `elevation_datum`), and drainage/ADA compliance findings (`civil.grading_diagnostics`).
 - [`civil.timeOfConcentration`](#civiltimeofconcentration): Computes catchment Time of Concentration using Kirpich or multi-segment TR-55 (sheet, shallow concentrated, open channel) with optional IDF rainfall intensity and composite C (`civil.time_of_concentration`).
@@ -182,7 +182,7 @@ export default defineScript({
 
 ## civil.buildGradingSurface
 
-Triangulates feature lines and spot elevations into a Constrained Delaunay TIN (`civil.grading_surface`) with breaklines, pad exclusions, and surface compositing; returns its element id. A `role: "existing"` surface is existing ground: it is created in the first phase (Existing), so plans of later phases still draw its contours. A slab, walk or pavement whose top is flush with the surface shows over it in 3D views and rendered stills.
+Triangulates feature lines and spot elevations into a Constrained Delaunay TIN (`civil.grading_surface`) with breaklines, pad exclusions, and surface compositing. Returns its element id. Supply `featureLineIds` (empty for none) or include `civil.feature_line` in reads.kinds to use all grading lines. A `role: "existing"` surface is existing ground: it is created in the first phase (Existing), so plans of later phases still draw its contours. A slab, walk or pavement whose top is flush with the surface shows over it in 3D views and rendered stills.
 
 ```ts
 buildGradingSurface(ctx: ScriptContext, spec: CivilBuildGradingSurfaceSpec): string
@@ -241,13 +241,13 @@ export default defineScript({
 
 ## civil.gradingDiagnostics
 
-Reads authored feature lines, live grading spot/slope annotations (`spot_count`, `spot_labels`, `elevation_datum`), and drainage/ADA compliance findings (`civil.grading_diagnostics`). Spot labels use project elevations by default. Request `elevations: "datum"` for a tied datum. Feature line limits stay in project feet.
+Reads authored feature lines, live grading spot/slope annotations (`spot_count`, `spot_labels`, `elevation_datum`), and drainage/ADA compliance findings (`civil.grading_diagnostics`). Spot labels use project elevations by default. Request `elevations: "datum"` for a tied datum. Feature line limits stay in project feet. Ponding needs civil.grading_surface, part and slab in reads.kinds. Results use mm, mm² and mm³; minPondingDepthMm defaults to 25 mm (drafting choice), not a code limit. Leaving the surface is not proven downstream drainage.
 
 ```ts
-gradingDiagnostics(ctx: ScriptContext, options?: { readonly surfaceId?: string; readonly elevations?: "datum" | "project" }): unknown
+gradingDiagnostics(ctx: ScriptContext, options?: { readonly surfaceId?: string; readonly elevations?: "datum" | "project"; readonly minPondingDepthMm?: number }): unknown
 ```
 
-Topics: civil, grading, ada, slope, spot elevation, diagnostics, drainage
+Topics: civil, grading, ada, slope, spot elevation, diagnostics, drainage, ponding, trapped water
 
 <details><summary>Example script</summary>
 
@@ -255,7 +255,7 @@ Topics: civil, grading, ada, slope, spot elevation, diagnostics, drainage
 import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["civil.feature_line", "civil.grading_surface"] },
+  reads: { levels: true, kinds: ["civil.feature_line", "civil.grading_surface", "part", "slab"] },
   parameters: {},
   run(ctx) {
     civil.featureLine(ctx, { name: "Walk", role: "ada_route", level: "L1", vertices: [{ x: units.ft(0), y: units.ft(0), elevation: units.ft(100) }, { x: units.ft(30), y: units.ft(0), elevation: units.ft(100.6) }] });
@@ -1162,13 +1162,13 @@ export default defineScript({
 
 ## civil.setSitePlanGraphics
 
-Sets a floor plan's civil graphics (site_plan, grading, esc, landscaping, utilities, photometrics or off). On grading plans, showSweptPath displays terrain results on configured routes. Grading and site plans use project elevations by default. Choose `elevations: "datum"` for contours and spot grades when the site's vertical datum is tied to a nonzero project elevation with `building.setSiteCrs`. Supply `finishedFloorSlabId` only when that visible flat slab's top is the actual finished floor. Pass null to clear it. Turn zone `showFills`, `showOutlines`, `showHatching` and `showZoneLabels` off per view. Colour and line weight per civil class (`civil.parcel`, `civil.setback`, `civil.easement`, `civil.pavement_area`, …, and `civil.grading_surface` for contours) come from the view's category overrides (`documents.setView` `categoryOverrides`, which replaces the view's whole map: pass the entries you want to keep too); `zoneStyles` overrides one zone. See the civil-site-graphics example. Merges current view settings and returns the view id.
+Sets a floor plan's civil graphics (site_plan, grading, esc, landscaping, utilities, photometrics or off). On grading plans, showSweptPath displays terrain results on configured routes. Set pondingSurfaceId to show a proposed surface’s live ponding outline and spill markers when known, or pass null to clear it. Grading and site plans use project elevations by default. Choose `elevations: "datum"` for contours and spot grades when the site's vertical datum is tied to a nonzero project elevation with `building.setSiteCrs`. Supply `finishedFloorSlabId` only when that visible flat slab's top is the actual finished floor. Pass null to clear it. Turn zone `showFills`, `showOutlines`, `showHatching` and `showZoneLabels` off per view. Colour and line weight per civil class (`civil.parcel`, `civil.setback`, `civil.easement`, `civil.pavement_area`, …, and `civil.grading_surface` for contours) come from the view's category overrides (`documents.setView` `categoryOverrides`, which replaces the view's whole map: pass the entries you want to keep too); `zoneStyles` overrides one zone. See the civil-site-graphics example. Merges current view settings and returns the view id.
 
 ```ts
 setSitePlanGraphics(ctx: ScriptContext, view: string, spec: CivilSitePlanGraphicsSpec): string
 ```
 
-Topics: civil, site controls, site plan, grading plan, plan graphics, view overlay, civilSite, esc plan, landscape plan, utility plan, metes and bounds, parking striping, swept path, contours, ffe, finished floor elevation, vertical datum, navd88, datum elevations, project elevations, spot grades, view settings
+Topics: civil, site controls, site plan, grading plan, plan graphics, view overlay, civilSite, esc plan, landscape plan, utility plan, metes and bounds, parking striping, swept path, ponding, puddles, contours, ffe, finished floor elevation, vertical datum, navd88, datum elevations, project elevations, spot grades, view settings
 
 <details><summary>Example script</summary>
 

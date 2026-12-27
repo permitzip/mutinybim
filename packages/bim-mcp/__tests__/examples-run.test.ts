@@ -250,6 +250,17 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(named.map((l) => l.id)).toEqual(["level-1"]);
   }, 120_000);
 
+  // #2272: the host checks the linked scan against its digest and sends its sample; the script opens no file.
+  it("scan-to-walls fits six walls to the linked synthetic scan, places them and finds the bowed one beyond 10 mm", async () => {
+    const result = await run("scan-to-walls");
+    const walls = ofKind(result.model, "wall");
+    expect(walls).toHaveLength(6);
+    const linked = result.report?.find((r) => r.label === "Linked scan")?.value;
+    expect(linked).toMatchObject({ synthetic: true, units: "m", basis: { kind: "stated" }, crs: "none cited", points: 16915 });
+    const deviation = result.report?.find((r) => r.label.startsWith("Deviation"))?.value as { status: string }[];
+    expect(deviation.map((d) => d.status).sort()).toEqual(["beyond", "beyond", "within", "within", "within", "within"]);
+  }, 120_000);
+
   // #2657: a Showcase sheet note that names an example ("Example: control-points", "Fetch the
   // action-receipt-review script") sends a reader to run it there. Each one previews on a fresh Showcase,
   // preview only, with nothing refused as already there. An example on this list is left out, with its reason.
@@ -1424,6 +1435,22 @@ describe("examples: every showcase script runs through the core tools", () => {
     } }]);
   }, 120_000);
 
+  it("bollard-reader moves the device with its post", async () => {
+    const { model } = await run("bollard-reader");
+    expect(model.elements["demo-reader"]).toMatchObject({
+      position: { x: -19500, y: 2095 }, offsetMm: 900,
+      host: { kind: "part", elementId: "demo-post", at: { x: 0, y: 95 }, heightMm: 900 },
+    });
+  });
+
+  it("point-component-reader moves the device with its point component", async () => {
+    const { model } = await run("point-component-reader");
+    expect(model.elements["point-reader"]).toMatchObject({
+      position: { x: -19500, y: 4095 }, offsetMm: 1000,
+      host: { kind: "point_component", elementId: "point-post", at: { x: 0, y: 95 }, heightMm: 900 },
+    });
+  });
+
   it("spot-elevation reports a duct midpoint and diffuser at +22 ft", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["spot-elevation"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),
@@ -1733,6 +1760,15 @@ describe("examples: every showcase script runs through the core tools", () => {
     const result = await run("part-on-its-side");
     expect(result.report).toEqual([{ label: "L unit on its side", value: { "OS-1 in the open corner": 0, "OS-2 through the foot": 1 } }]);
     expect(ofKind(result.model, "part").map((p) => field<string>(p, "mount"))).toEqual(["on_side"]);
+  }, 120_000);
+
+  it("turned-part-clearance: the space a panel keeps clear is above, below or beside it as the panel is placed", async () => {
+    const result = await run("turned-part-clearance");
+    expect(result.report).toEqual([
+      { label: "CP-1, as drawn", value: { "pipe in the space is reported": true } },
+      { label: "CP-2, turned_over", value: { "pipe in the space is reported": true, "pipe over it as drawn is reported": false } },
+      { label: "CP-3, on_side", value: { "pipe in the space is reported": true, "pipe over it as drawn is reported": false } },
+    ]);
   }, 120_000);
 
   it("rect-duct-transition: the preview draws one trapezoid in plan, no crease across a side", async () => {
@@ -2475,6 +2511,16 @@ describe("examples: every showcase script runs through the core tools", () => {
     const { model, report } = await run("roof-opening");
     expect(model.elements["courtyard-roof"]).toMatchObject({ typeId: "courtyard-r2", thicknessMm: 240 });
     expect(report).toEqual([{ label: "Roof coverage", value: { courtyardOpen: true, deckPresent: true } }]);
+  }, 120_000);
+
+  it("skylight-energy reads a skylight, a hatch, a duct and an empty opening in the energy model", async () => {
+    const { report } = await run("skylight-energy");
+    const value = report?.find((r) => r.label === "Roof openings in the energy model")?.value as { roofGrossM2: number; roofNetM2: number; openings: Record<string, unknown>[]; countedAsRoof: Record<string, unknown>[]; envelope: Record<string, unknown>[] };
+    expect(value.openings.map((o) => [o.in, o.as, o.u, o.shgc])).toEqual([["SK-1", "skylight", 2.8, 0.35], ["RH-1", "door", 1.1, null]]);
+    expect(value.countedAsRoof.map((o) => [o.in === "nothing", o.why]).sort()).toEqual([[false, "unstated"], [true, "empty"]]);
+    // Two 4 x 4 ft openings come out of the roof; the duct's and the empty one stay in it.
+    expect(value.roofGrossM2 - value.roofNetM2).toBeCloseTo(2 * 16 * 0.3048 ** 2, 2);
+    expect(value.envelope.map((r) => r.category)).toEqual(["Roof", "Skylight", "Exterior Door"]);
   }, 120_000);
 
   it("roof-drains saves a roof whose four slope zones fall to the drain", async () => {

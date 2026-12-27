@@ -540,6 +540,19 @@ export function modelAnchor(model: Pick<ModelState, "elements">, ref: AnchorRef)
   return pointOf(model, el);
 }
 
+/**
+ * Can this end follow that point in principle? Room outlines can be incomplete, and a valid
+ * target can be outside today's view cut. Drawing items use the actual resolver because
+ * center, mid and end ignore the point index while the other anchors require it.
+ */
+export function canFollowAnchor(model: Pick<ModelState, "elements">, ref: AnchorRef): boolean {
+  const el = model.elements[ref.elementId];
+  if (!el || ("deleted" in el && el.deleted)) return false;
+  if (el.kind === "room" || el.kind === "space") return !(BOX_EDGE_ANCHORS as readonly string[]).includes(ref.anchor);
+  if (el.kind === "drawing_item") return anchorInView(model, null, ref) !== null;
+  return modelAnchor(model, ref) !== null;
+}
+
 /** Where a reference sits in a view's drawing frame (plan x/y, section along-cut/elevation, detail model mm). */
 export function anchorInView(model: Pick<ModelState, "elements">, view: ViewElement | null, ref: AnchorRef): Vec2 | null {
   const el = model.elements[ref.elementId];

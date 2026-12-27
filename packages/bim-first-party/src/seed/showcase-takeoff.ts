@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { takeoffScheduleDefinition } from "@permitzip/bim-kernel";
+import { PONDING_GROUP } from "./showcase-ponding";
 import { WOOD_TRUSS_GROUP } from "./showcase-wood-trusses";
 import { WALL_FRAMING_GROUP } from "./showcase-wall-framing";
 import { WOOD_DESIGN_GROUP } from "./showcase-wood-design";
@@ -62,6 +63,7 @@ export const EXCLUDE_SHOWCASE_STUDIES = {
   op: "not_in",
   value: [
     WALL_DEVICE_TRIAL_GROUP,
+    PONDING_GROUP,
     FURNITURE_PLANS_GROUP,
     CEILING_PLAN_HEADERS_GROUP,
     CEILING_CLEARANCE_GROUP,

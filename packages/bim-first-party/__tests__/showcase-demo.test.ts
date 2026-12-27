@@ -24,7 +24,7 @@ import { HUNG_PANELS_IDS } from "../src/seed/showcase-hung-panels";
 import { asElementId, buildSheetSceneFor, builtinFormTemplate, evaluateFormSchedule, hostedPipeLayout, hostedSlidePlan, straightPiece, openEndsOf, projectIssueVariant, sheetProof, buildViewScene, calloutHead, ceilingGridCellCenter, checkDetailView, clipSegment, columnVerticalSpan, documentIndex, viewPlacement, elementValues, frameForViewport, openingCutOf, openingKeepOutZones, hostVoidsOf, evaluateDiagram, orphanedFittingReason, paperTextWidth, planAutoPartMarks, pointInPolygon, resolveElementMaterial, resolveSymbol, resolveViewProps, sceneToSvg, scheduleV2Paper, sheetPaper, sheetViewports, sliceModel, tagLines, TILE_2FT_MM, TILE_4FT_MM, unitSystemOf, validateModel, visiblePlanParts, visibleViewLevelElements } from "@permitzip/bim-kernel";
 import { asRailing, asStair, railingCompliance, railingSpec, stairGeometry, stairLayout } from "@permitzip/bim-pack-architecture";
 import { activeLintRules, DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
-import { decodeFeatureLineRecord, discoverBuildingGeometry } from "@permitzip/bim-pack-civil";
+import { decodeFeatureLineRecord, discoverBuildingGeometry, readSurfacePonding } from "@permitzip/bim-pack-civil";
 import { circuitHomeRunsOnPaper, circuitJoinsOnPaper, collectPlacedLuminaires, ELECTRICAL_SCRIPT_READS, evaluateEgressPhotometrics, evaluateNormalPhotometrics, modelCodeOutsideNec, outageFrom, standbyReport } from "@permitzip/bim-pack-electrical";
 import { createDemoModel } from "@permitzip/bim-pack-mechanical/seed";
 import { plumbingDiagramGraph } from "@permitzip/bim-pack-plumbing";
@@ -1352,6 +1352,7 @@ describe("createShowcaseDemoModel", () => {
       "C-106",
       "C-107",
       "C-108",
+      "C-110",
       "C-111",
       "C-301",
       "C-302",
@@ -1434,6 +1435,7 @@ describe("createShowcaseDemoModel", () => {
       "G-922",
       "G-923",
       "G-924",
+      "G-928",
       "G-931",
       "G-940",
       "G-945",
@@ -1965,6 +1967,10 @@ describe("createShowcaseDemoModel", () => {
         const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
         expect(text.match(/PASS: Stair landing 1/g)).toHaveLength(2);
         expect(text.match(/UNVERIFIED: 2 linked stair/g)).toHaveLength(2);
+      } else if (sh.number === "G-928") {
+        // Two tables read from the linked scan (its wall candidates, then their deviation), plus the note: no drawn views.
+        expect(scene.primitives.length).toBeGreaterThan(50);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("SCAN");
       } else if (sh.number === "G-923") {
         // One table of what the advice for a linked element with no properties says, file by file, plus the note: no drawn views.
         expect(scene.primitives.length).toBeGreaterThan(50);
@@ -2426,6 +2432,26 @@ describe("createShowcaseDemoModel", () => {
         expect(plain).toContain("B  /  SU-30  /  TERRAIN CONFLICT  /  12.0% peak");
         // At 7.8 m the rise is 576 mm. At 8.1 m it is 612 mm, over 10% of 6096 mm.
         expect(plain).toContain("STA 0+26.57 ft  /  GRADE EXCEEDED");
+      }
+      if (sh.number === "C-110") {
+        expect(svg.replace(/\u00a0/g, " ")).toContain("Where does the yard hold water?");
+        const yards = readSurfacePonding(model.elements);
+        const closed = yards.find(p => p.surfaceId === "gs-c110-yard")?.result;
+        expect(closed?.status).toBe("ok");
+        expect(closed?.pockets).toHaveLength(1);
+        // Sum 120 triangular sectors, then use the pyramid volume formula.
+        const area = 60 * 10_000 ** 2 * Math.sin(Math.PI / 60);
+        const pocket = closed?.pockets[0];
+        expect(pocket?.depthMm).toBeCloseTo(900, 5);
+        expect(pocket?.areaMm2).toBeCloseTo(area, 1);
+        expect(pocket?.volumeMm3).toBeCloseTo(area * 900 / 3, 0);
+        expect(yards.find(p => p.surfaceId === "gs-c110-open")?.result).toMatchObject({ status: "ok", pockets: [] });
+        const unknown = yards.find(p => p.surfaceId === "gs-c110-unknown")?.result;
+        expect(unknown?.pockets).toHaveLength(1);
+        expect(unknown?.pockets[0]).toMatchObject({ classification: "not-proven", unknownReasons: [expect.stringContaining("unknown rim")] });
+        expect(svg).toContain("PONDING");
+        expect(svg).toContain("NO MODELLED POCKET");
+        expect(svg).toContain("NOT PROVEN");
       }
       if (sh.number === "C-108") {
         const plain = svg.replace(/\u00a0/g, " ");
