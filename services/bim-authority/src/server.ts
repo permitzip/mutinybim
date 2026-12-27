@@ -32,6 +32,7 @@ import {
   type MainLander,
   parseClientMessage,
   percentiles,
+  presenceSender,
   type BranchRegistry,
   type ConnectionPrincipal,
   type MergeApprovalSource,
@@ -824,6 +825,7 @@ function onConnection(socket: WebSocket, req: IncomingMessage, urlModel: string 
     clearTimeout(authTimer);
     authTimer = null;
   };
+  const send = presenceSender(socket, req.socket);
   const hubConn = {
     id,
     send: (data: string) => {
@@ -831,7 +833,7 @@ function onConnection(socket: WebSocket, req: IncomingMessage, urlModel: string 
         welcomed = true;
         sample(cold ? timings.joinColdMs : timings.joinWarmMs, performance.now() - helloAt);
       }
-      socket.send(data);
+      send(data);
     },
   };
   let queue: Promise<void> = Promise.resolve();

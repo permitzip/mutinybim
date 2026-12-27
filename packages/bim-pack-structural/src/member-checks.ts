@@ -234,7 +234,7 @@ function measurePair(ctx: RuleContext, a: Member, b: Member, tolMm: number, endZ
   const opening = wallEl?.kind === "wall" && memberEl ? solidInWallOpening(ctx.model, member.pieces, wallEl, wall.body.box, memberEl) : null;
   if (opening) return "fit" in opening ? null : { kind: "through", depthMm, missed: opening.missed };
   const inStuds = wallEl?.kind === "wall" && memberEl ? fitInStudSpace(ctx.model, memberEl, member.pieces, wallEl, wall.body.box) : null;
-  if (!inStuds) return { kind: "through", depthMm };
+  if (!inStuds || "leaves" in inStuds) return { kind: "through", depthMm };
   return "fits" in inStuds ? null : { kind: "through", depthMm, studs: { memberId: member.id, wallId: wall.id, over: inStuds.over } };
 }
 
