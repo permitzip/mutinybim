@@ -888,6 +888,14 @@ export function layoutHydronicSchematic(input: DiagramGraphLayoutInput): Diagram
 
   // Emit multigraph edges (supply, return, bypass, control) with orthogonal non-colliding lanes
   const allEdges = graph.edges ?? [];
+  // Count only supply branches. Returns, bypasses and controls use separate lanes.
+  const incoming = new Map<string, number>();
+  const outgoing = new Map<string, number>();
+  for (const edge of allEdges) {
+    if ((edge.kind ?? "flow") !== "flow") continue;
+    incoming.set(edge.toNodeId, (incoming.get(edge.toNodeId) ?? 0) + 1);
+    outgoing.set(edge.fromNodeId, (outgoing.get(edge.fromNodeId) ?? 0) + 1);
+  }
   const obstacles: ObstacleBox[] = [];
   for (const [id, comp] of composedById.entries()) {
     obstacles.push({ id, minX: comp.bounds.min.x, maxX: comp.bounds.max.x, minY: comp.bounds.min.y, maxY: comp.bounds.max.y });
@@ -952,8 +960,6 @@ export function layoutHydronicSchematic(input: DiagramGraphLayoutInput): Diagram
       labelX = midX + 2;
       labelLineY = (startPt.y + endPt.y) / 2;
     } else {
-      // Supply / primary flow: jog near the source column so each destination coil gets its own
-      // clear horizontal run and never piles its label onto a sibling branch.
       const dx = Math.abs(endPt.x - startPt.x);
       if (Math.abs(startPt.y - endPt.y) < 0.2 && dx > 2) {
         polyPoints = [startPt, endPt];
@@ -966,19 +972,23 @@ export function layoutHydronicSchematic(input: DiagramGraphLayoutInput): Diagram
         labelRoomMm = Math.max(24, rightX - safeLeftX - 4);
         arrowAt = pt(r2((safeLeftX + rightX) / 2), startPt.y);
       } else {
-        const dir: 1 | -1 = endPt.x >= startPt.x ? 1 : -1;
-        const preferredX = r2(startPt.x + dir * (12 + (supplyLane % 4) * 4.5));
+        // Jog at the shared end so the label and arrow sit on the individual branch.
+        // Keep the pipe points and arrow direction in flow order even for converging supplies.
+        const atSource = (incoming.get(edge.toNodeId) ?? 0) > 1 && outgoing.get(edge.fromNodeId) === 1;
+        const jog = atSource ? endPt : startPt;
+        const branch = atSource ? startPt : endPt;
+        const dir: 1 | -1 = branch.x >= jog.x ? 1 : -1;
+        const preferredX = r2(jog.x + dir * (12 + (supplyLane % 4) * 4.5));
         const midX = findClearVerticalX(preferredX, startPt.y, endPt.y, obstacles, ignore, dir, 3.5);
         supplyLane += 1;
         polyPoints = [startPt, pt(midX, startPt.y), pt(midX, endPt.y), endPt];
         // Start label past all vertical supply tracks so no sibling riser strikes through the text.
-        const safeLeftX = dir > 0 ? Math.max(midX + 3, startPt.x + 28) : Math.min(midX, endPt.x) + 3;
-        const segRightX = Math.max(midX, endPt.x);
-        const segLen = Math.max(24, segRightX - safeLeftX - 3);
+        const safeLeftX = dir > 0 ? Math.max(midX + 3, jog.x + 28) : Math.min(midX, branch.x) + 3;
+        const segRightX = Math.max(midX, branch.x);
         labelX = r2(safeLeftX);
-        labelLineY = endPt.y;
-        labelRoomMm = segLen;
-        arrowAt = pt(r2((safeLeftX + segRightX) / 2), endPt.y);
+        labelLineY = branch.y;
+        labelRoomMm = Math.max(24, segRightX - safeLeftX - 3);
+        arrowAt = pt(r2((safeLeftX + segRightX) / 2), branch.y);
       }
       arrowDir = endPt.x >= startPt.x ? 1 : -1;
     }
