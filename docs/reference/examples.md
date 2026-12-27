@@ -12752,7 +12752,9 @@ Run it: `npm run example -- ladder-and-trips`, or paste it to an assistant conne
  *
  * The ladder's type says that it leans: carry it to the wall, look up at the
  * edge and press E to stand it there, then walk into it to climb. The bag and
- * the motor go one in each hand, on a second trip.
+ * the motor go one in each hand by their handles, on a second trip. The bag's
+ * type says where its handle is and that it is flat, so the fingers close on
+ * its sides. The motor's says nothing, and its handle is found by its shape.
  *
  * It asks both questions without a walk too: does the ladder get someone up
  * there, and how many trips is it.
@@ -12779,13 +12781,22 @@ function box(name: string, [long, deep, high]: readonly [number, number, number]
   return made;
 }
 
+/** A box with a handle over the middle of it. */
+function withHandle(name: string, size: readonly [number, number, number], color: string): PartBuilder {
+  const made = box(name, size, color), half = size[0] * 0.3, top = size[2];
+  for (const [i, x] of [-half, half].entries()) made.box({ length: mm(20), width: mm(20), height: mm(70) }, { x: mm(x), base: mm(top), id: `post_${i}`, material: "#24272b" });
+  return made.box({ length: mm(2 * half + 20), width: mm(34), height: mm(18) }, { base: mm(top + 70), id: "handle", material: "#24272b" });
+}
+
 export default defineScript({
   kind: "layout",
   notes: { publicNote: "Made a roof to get a tool bag and a fan motor up to, two ladders and a game of doing it." },
   reads: { levels: true, kinds: ["slab"] },
   parameters: { roofFt: { type: "number", default: 12, min: 8, max: 20, label: "Roof height, ft" } },
   run(ctx, { roofFt }) {
-    const types = { "ladder-20": ladder(20), "ladder-10": ladder(10), bag: box("Tool bag", [450, 230, 260], "#8a5a2b"), motor: box("Fan motor", [330, 200, 250], "#2f5f8f"), compressor: box("Compressor", [360, 360, 480], "#24272b") };
+    // The middle of the handle, the side the palm goes on, the way it runs, and its section: 34 mm wide and 18 mm deep.
+    const bagType = withHandle("Tool bag", [450, 230, 260], "#8a5a2b").interaction({ id: "carry", name: "Handle", trigger: "carry", grip: { kind: "bar", at: [mm(0), mm(0), mm(339)], out: [0, 0, 1], along: [1, 0, 0], thickness: mm(34), depth: mm(18) } });
+    const types = { "ladder-20": ladder(20), "ladder-10": ladder(10), bag: bagType, motor: withHandle("Fan motor", [330, 200, 250], "#2f5f8f"), compressor: box("Compressor", [360, 360, 480], "#24272b") };
     ctx.edit({ type: "save_part_types", types: Object.entries(types).map(([name, part]) => ({ typeId: `example.trips-${name}`, definition: part.build() })) });
 
     // North of the floors already here, so it never lands in a building.
@@ -41705,7 +41716,7 @@ export default defineScript({
 
 ## Steel analytical connectivity
 
-Builds a conceptual steel bay (material steel, no catalogue section) whose beams stop short of their supports for their connections, with a filler beam 9 in. short of its girder and a cantilever said to be free. The structure check reports only struct.steel_connectivity on the short end, even when a nominated post touches the underside. Review the candidate separately. The script removes the post and runs the filler to the girder.
+Builds a conceptual steel bay (material steel, no catalogue section) whose beams stop short of their supports for their connections, with a filler beam 9 in. short of its girder and a cantilever said to be free. The structure check reports only struct.steel_connectivity on the short end, even when a nominated post touches the underside. Review the candidate separately. The script removes the post and runs the filler to the girder. A second beam is held by clips classed struct.framing_part: an end is reported while its clip stands 1/16 in. off the beam, and not once the clip touches both.
 
 Run it: `npm run example -- steel-connectivity-check`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/steel-connectivity-check.ts`](../../packages/bim-script/examples/steel-connectivity-check.ts).
 
@@ -41719,6 +41730,13 @@ Run it: `npm run example -- steel-connectivity-check`, or paste it to an assista
  * The filler beam first stops 9 in. short of one girder. The structure check
  * reports it under `struct.steel_connectivity`, not as a short precast seat.
  * The script runs it to the girder and checks again.
+ *
+ * A second beam, SB-3, stops 4 in. short of both girders and is held by clips.
+ * The check follows an end through parts classed `struct.framing_part`
+ * (`equipment.setClass`) by contact: each clip must touch the beam and the
+ * girder. The first clip stands 1/16 in. off the beam, so that end is still
+ * reported until the clip is moved against it. Read `part` and `part_type`, or
+ * the check can't see the clips.
  *
  * Statements a model can make when geometry isn't enough, as beam values:
  * - `struct.end_condition_start` / `_end`: "seated" (measure the seat with
@@ -41740,7 +41758,7 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["beam", "column", "wall", "slab", "element_type", "part", "part_type"] },
   parameters: {},
-  notes: { publicNote: "Check a conceptual steel bay's connectivity, then run the short filler beam to its girder." },
+  notes: { publicNote: "Check a conceptual steel bay's connectivity, then run the short filler beam to its girder and move a clip against the beam it holds." },
   run(ctx) {
     // Far from anything else, so it also runs on a model that already has a building (the Showcase).
     const X = 700, Y = 0;
@@ -41760,6 +41778,17 @@ export default defineScript({
       // A cantilever past SC-4, said to be free at its tip.
       steel("SB-2", [20.5, 12], [24, 12], { "struct.end_condition_end": "free" }),
     ];
+    // Held 4 in. clear of each girder by a clip: 6 in. long, from the girder's face and along the beam's side.
+    const clipped = steel("SB-3", [14, 7 / 12], [14, 12 - 7 / 12]);
+    const plate = parts.part("Beam clip", { type: "3/8 x 9 in. plate", category: "generic", hosting: "free" });
+    plate.box({ length: inch(3 / 8), width: inch(6), height: inch(9) });
+    const clipType = ctx.id("beam-clip");
+    ctx.edit({ type: "save_part_types", label: "Beam clip", types: [{ typeId: clipType, definition: plate.build() }] });
+    const clip = (mark: string, y: number, gapIn: number) =>
+      equipment.place(ctx, { level: l2, type: clipType, at: at(14 + (3 + 3 / 16 + gapIn) / 12, y), height: inch(-12), mark });
+    const loose = clip("CL-1", 6 / 12, 1 / 16), tight = clip("CL-2", 12 - 6 / 12, 0);
+    equipment.setClass(ctx, { parts: [loose.id, tight.id], classId: "struct.framing_part" });
+    members.push(clipped);
     let filler = steel("SB-1", [7, 4 / 12], [7, 11]);
 
     const structure = () => checks.clashReport(ctx, { ids: [...members, filler], types: ["structure"], detail: "full" });
@@ -41775,8 +41804,9 @@ export default defineScript({
       ruleParams: { "struct.beam_end_unsupported": { candidate_part_ids: [candidate.id] } } });
     ctx.report("Review the candidate separately", review.map((f) => [f.severity, f.message]));
 
-    ctx.edit({ type: "delete_elements", ids: [filler, candidate.id], policy: "disconnect" });
+    ctx.edit({ type: "delete_elements", ids: [filler, candidate.id, loose.id], policy: "disconnect" });
     filler = steel("SB-1A", [7, 4 / 12], [7, 12 - 4 / 12]);
+    equipment.setClass(ctx, { parts: [clip("CL-1A", 6 / 12, 0).id], classId: "struct.framing_part" });
     ctx.report("After: structure against structure", structure());
     ctx.label("Check steel connectivity");
   },
