@@ -35,6 +35,12 @@ export interface DependencyContext {
    * Absent: only what the branch's records need is ordered, not what a removal would strand.
    */
   targetOf?(id: ElementId): BimElement | null;
+  /**
+   * Changed elements a conflict holds back, with their branch records. They
+   * land nothing here: a wall and a part mounted on it wait for each other
+   * even when only one of them conflicts.
+   */
+  readonly conflicted?: ReadonlyMap<ElementId, BimElement | null>;
   /** Legacy add-on pins on the receiving side, before incoming setup edits. */
   readonly targetSettings?: Pick<ModelState["settings"], "packs"> | undefined;
   /** Add-ons the merge's model settings turn on, by the id their switch would have (`addonsPinnedBy`). */
@@ -200,19 +206,27 @@ function changedPorts(before: BimElement, after: BimElement, bind: (other: Eleme
 }
 
 /**
- * The wall a part is mounted on, when the branch moved both. A wall that lands
- * alone carries the part from its old station and pulls on the runs joined to
- * it, though the branch may have kept the part exactly where it was.
+ * Each part mounted on a wall, with that wall, when the branch moved both. A
+ * wall that lands alone carries the part from its old station and pulls on the
+ * runs joined to it, though the branch may have kept the part exactly where it was.
  */
-function movedWallOf(before: BimElement, after: BimElement, records: ReadonlyMap<ElementId, BimElement | null>, targetOf: (id: ElementId) => BimElement | null): ElementId | null {
-  if (before.kind !== "part" || after.kind !== "part") return null;
-  if (before.host?.kind !== "wall_face" || after.host?.kind !== "wall_face" || before.host.elementId !== after.host.elementId) return null;
-  if (sameCanonicalJson([before.host, before.position], [after.host, after.position])) return null;
-  const wallId = asElementId(after.host.elementId);
-  const was = liveOrNull(targetOf(wallId));
-  const now = liveOrNull(records.get(wallId));
-  if (was?.kind !== "wall" || now?.kind !== "wall") return null;
-  return sameCanonicalJson([was.start, was.end, was.thickness], [now.start, now.end, now.thickness]) ? null : wallId;
+function* mountsMovedWithWall(
+  records: ReadonlyMap<ElementId, BimElement | null>,
+  conflicted: ReadonlyMap<ElementId, BimElement | null> | undefined,
+  targetOf: (id: ElementId) => BimElement | null,
+): Generator<readonly [part: ElementId, wall: ElementId]> {
+  const branchRecord = (id: ElementId) => liveOrNull(records.get(id) ?? conflicted?.get(id));
+  for (const [id, record] of [...records, ...(conflicted ?? [])]) {
+    const after = liveOrNull(record);
+    if (after?.kind !== "part" || after.host?.kind !== "wall_face") continue;
+    const before = liveOrNull(targetOf(id));
+    if (before?.kind !== "part" || before.host?.kind !== "wall_face" || before.host.elementId !== after.host.elementId) continue;
+    if (sameCanonicalJson([before.host, before.position], [after.host, after.position])) continue;
+    const wallId = asElementId(after.host.elementId);
+    const was = liveOrNull(targetOf(wallId)), now = branchRecord(wallId);
+    if (was?.kind !== "wall" || now?.kind !== "wall") continue;
+    if (!sameCanonicalJson([was.start, was.end, was.thickness], [now.start, now.end, now.thickness])) yield [id, wallId];
+  }
 }
 
 const liveOrNull = (el: BimElement | null | undefined): BimElement | null => (el && isLiveElement(el) ? el : null);
@@ -229,7 +243,7 @@ const liveOrNull = (el: BimElement | null | undefined): BimElement | null => (el
  * that record. A joint stored on both ends that the branch made or cut binds
  * both ends. A joint both sides already have binds nothing new, so either
  * end can still land alone. A wall and a part mounted on it bind both ways
- * when the branch moved both.
+ * when the branch moved both, also when a conflict holds one of them back.
  */
 export function mergeDependencies(records: ReadonlyMap<ElementId, BimElement | null>, ctx: DependencyContext): Map<ElementId, ElementId[]> {
   const deps = new Map<ElementId, Set<ElementId>>();
@@ -281,10 +295,11 @@ export function mergeDependencies(records: ReadonlyMap<ElementId, BimElement | n
     for (const other of was) if (!now.has(other)) bind(other);
     for (const other of now) if (!was.has(other)) bind(other);
     if (target && record && was.size && now.size) changedPorts(target, record, bind);
-    const wall = target && record ? movedWallOf(target, record, records, ctx.targetOf) : null;
-    if (wall) bind(wall);
   }
   if (ctx.targetOf) {
+    for (const [part, wall] of mountsMovedWithWall(records, ctx.conflicted, ctx.targetOf)) {
+      for (const [from, to] of [[part, wall], [wall, part]] as const) deps.set(from, (deps.get(from) ?? new Set()).add(to));
+    }
     placementDependencies(records, ctx.targetOf, add);
     catalogDependencies(records, ctx.targetOf, add);
   }
