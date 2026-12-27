@@ -48,7 +48,6 @@ import { ELECTRICAL_AGENT_TOOLS, ELECTRICAL_PACK_READS } from "./agent-tools";
 import { MODELED_CONDUIT_FILL_READ } from "./calc/modeled-fill";
 import { ELECTRICAL_SCRIPT_READS } from "./script-reads";
 import { LOAD_SCENARIO_SHEET } from "./load-scenarios-sheet";
-import { CALC_SHEET_POINT } from "@permitzip/bim-kernel/calc-sheets";
 import { CONDUIT_FITTINGS } from "./conduit/fittings";
 import { declaredPoint, type KnownPoint } from "@permitzip/bim-pack/runtime";
 import { necRuleSets } from "./calc/aggregation-rules";
@@ -67,6 +66,8 @@ import { CLASS_POINT } from "@permitzip/bim-pack/runtime";
 import { ELECTRICAL_KEYNOTE_TABLES } from "./keynotes";
 import { LIBRARY_ROWS_POINT, PARAMETER_SET_POINT, type PackParameterSet } from "@permitzip/bim-kernel";
 import { ELECTRICAL_LAMPS, ELECTRICAL_PHOTOMETRICS_PARAMETER_SET, PHOTOMETRIC_GRID_ROW } from "./photometrics";
+import { LIGHTING_SHEET_CHECK } from "./photometrics/sheet-check";
+import { CALC_SHEET_POINT } from "@permitzip/bim-kernel/calc-sheets";
 import { STANDBY_ROLE_PARAMETERS } from "./connections/standby-role";
 import { ELECTRICAL_CONTROL_ZONE_PARAMETER_SET } from "./controls/values";
 import { ELECTRICAL_SUPPLY_PARAMETER_SET } from "./connections/host-supply";
@@ -384,6 +385,7 @@ export const ELECTRICAL_CONTRIBUTIONS: readonly ErasedContribution[] = [
   contribute(CONNECTION_FIELD_POINT, ELECTRICAL_CONNECTION_FIELDS),
   contribute(DIAGRAM_LAYOUT_POINT, [ONE_LINE_LAYOUT_ROW, CONTROLS_DIAGRAM_LAYOUT_ROW]),
   contribute(VIEW_GRAPHICS_POINT, [CIRCUIT_GRAPHICS_ROW, PHOTOMETRIC_GRID_ROW]),
+  contribute(CALC_SHEET_POINT, [LIGHTING_SHEET_CHECK, LOAD_SCENARIO_SHEET]),
   contribute(LOAD_SECTION_POINT, [ELECTRICAL_LOAD_SECTION]),
   contribute(SERVICE_POINT, [...ELECTRICAL_SERVICE_ROWS, ...ELECTRICAL_PROFILE_SERVICE_ROWS, CONTROL_SERVICE, BATTERY_DC_SERVICE]),
   contribute(FITTING_FAMILY_POINT, [...ELECTRICAL_PROFILE_FITTINGS, ...CONDUIT_FITTINGS]),
@@ -402,7 +404,6 @@ export const ELECTRICAL_CONTRIBUTIONS: readonly ErasedContribution[] = [
   contribute(POSITION_POLICY_POINT, [{ id: "electrical", groups: (spaces, occupied, poles, valid) => freePositionGroups(spaces, occupied, poles, valid), lockedRefusal: existingCircuitRefusal }]),
   contribute(DEMAND_RULE_SET_POINT, necRuleSets()),
   contribute(CALC_POINT, ELECTRICAL_CALCS),
-  contribute(CALC_SHEET_POINT, [LOAD_SCENARIO_SHEET]),
   contribute(PREVIEW_CALC_POINT, PREVIEW_ELECTRICAL_CALCS),
   contribute(SOURCE_SUPPLY_POINT, [SOURCE_SUPPLY]),
   contribute(PART_TYPE_POINT, PART_TYPES),
