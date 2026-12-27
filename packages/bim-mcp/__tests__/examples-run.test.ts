@@ -1745,6 +1745,20 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   }, 120_000);
 
+  it("ifc-pipe-choices reads what the person chose for the imported pipes on Showcase G-919, without edits", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["ifc-pipe-choices"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.steps).toBe(0);
+    const report = Object.fromEntries((result.report ?? []).map((r) => [r.label, r.value]));
+    expect(report["Runs that came in by a choice"]).toEqual([
+      { run: "imp.g919.g919-d1", file: "g919-d1", chosen: ['PVC DWV, schedule 40 for "Plastic"'] },
+      { run: "imp.g919.g919-d2", file: "g919-d2", chosen: ['PVC DWV, schedule 40 for "Plastic"'] },
+      { run: "imp.g919.g919-w1", file: "g919-w1", chosen: ["Copper tube, type L 12.7 mm, drawn 12.7 mm across, now 15.875 mm"] },
+    ]);
+    expect(report["First one's size in the model"]).toEqual({ shape: "pipe", nominalMm: 38.1, material: "pvc", spec: "dwv_sch40" });
+  }, 120_000);
+
   it("ifc-kept reads what the imported partition on Showcase G-912 kept from its IFC file, without edits", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["ifc-kept"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),
@@ -3884,6 +3898,29 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(exported).toBeUndefined();
     expect(String(report?.find((r) => r.label === "Point file")?.value)).toMatch(/no saved survey basis/);
   }, 120_000);
+
+  it("similar-spaces ranks Showcase's rooms like 219A, explains each property and names what a room can't give", async () => {
+    const { report, model } = await runExample(KIT_EXAMPLE_SOURCES["similar-spaces"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(model.revision).toBe(freshShowcase().revision);
+    const query = report?.find((r) => r.label === "Query")?.value as Record<string, unknown>;
+    expect(query).toMatchObject({ room: "219A OPS OFFICE & BREAK", use: "office_space", doors: 1 });
+    const rows = report?.find((r) => r.label === "Rooms like it")?.value as { room: string; weighted: number; close: Record<string, number | string> }[];
+    expect(rows).toHaveLength(5);
+    expect(rows[0]?.room).toBe("219B OPS OFFICE & BREAK");
+    expect(rows.map((r) => r.weighted)).toEqual([...rows.map((r) => r.weighted)].sort((a, b) => b - a));
+    expect(String(rows[1]?.close.doors)).toMatch(/^missing \(match\): not bounded by walls/);
+    expect(report?.find((r) => r.label === "Compared")?.value).toMatchObject({ leftOut: [{ spaceId: "sp-219", reason: "the query sits inside it" }] });
+  }, 120_000);
+
+  it("similar-spaces refuses a partial read, an empty or omitted weight list and an unknown room, in words", async () => {
+    const script = (reads: string, call: string) => `import { building, defineScript } from "@permitzip/bim-script";
+      export default defineScript({ kind: "layout", reads: ${reads}, parameters: {}, run(ctx) { ctx.report("r", building.similarSpaces(ctx, ${call})); } });`;
+    await expect(runExample(script(`{ kinds: ["space"] }`, `{ to: "219A", by: { use: 1 } }`), { repoRoot: REPO_ROOT, start: freshShowcase() })).rejects.toThrow(/needs the whole model: set reads: \{ all: true \}/);
+    await expect(runExample(script("{ all: true }", `{ to: "219A", by: {} }`), { repoRoot: REPO_ROOT, start: freshShowcase() })).rejects.toThrow(/at least one weight above 0/);
+    await expect(runExample(script("{ all: true }", `{ to: "219A" }`), { repoRoot: REPO_ROOT, start: freshShowcase() })).rejects.toThrow(/Give the weights/);
+    await expect(runExample(script("{ all: true }", `{ to: "999Z", by: { use: 1 } }`), { repoRoot: REPO_ROOT, start: freshShowcase() })).rejects.toThrow(/there is no space .{0,4}999Z/);
+    await expect(runExample(script("{ all: true }", `{ to: "219A", by: { use: 1 }, weights: { use: 1 } }`), { repoRoot: REPO_ROOT, start: freshShowcase() })).rejects.toThrow(/weights/);
+  }, 240_000);
 
   it("schedule-footer-notes: sets, patches, and removes list schedule footer notes in one undo step (#1334)", async () => {
     const { model: m, report, label } = await run("schedule-footer-notes");

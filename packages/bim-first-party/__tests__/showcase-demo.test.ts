@@ -26,7 +26,7 @@ import { asElementId, buildSheetSceneFor, builtinFormTemplate, evaluateFormSched
 import { asRailing, asStair, railingCompliance, railingSpec, stairGeometry, stairLayout } from "@permitzip/bim-pack-architecture";
 import { activeLintRules, DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { decodeFeatureLineRecord, discoverBuildingGeometry, readSurfacePonding } from "@permitzip/bim-pack-civil";
-import { circuitHomeRunsOnPaper, circuitJoinsOnPaper, collectPlacedLuminaires, ELECTRICAL_SCRIPT_READS, evaluateEgressPhotometrics, evaluateNormalPhotometrics, modelCodeOutsideNec, outageFrom, standbyReport } from "@permitzip/bim-pack-electrical";
+import { circuitHomeRunsOnPaper, circuitJoinsOnPaper, collectPlacedLuminaires, ELECTRICAL_SCRIPT_READS, evaluateEgressPhotometrics, evaluateNormalPhotometrics, modelCodeOutsideNec, outageFrom, standbyReport, circuitServing, circuitTextMismatch } from "@permitzip/bim-pack-electrical";
 import { createDemoModel } from "@permitzip/bim-pack-mechanical/seed";
 import { plumbingDiagramGraph } from "@permitzip/bim-pack-plumbing";
 import { BEAM_SCHEDULE, COLUMN_SCHEDULE, beamStrips, footingUnsupportedAll, frameOf, structuralLoadPath } from "@permitzip/bim-pack-structural";
@@ -1156,7 +1156,11 @@ describe("createShowcaseDemoModel", () => {
     expect(hasMember("disc-rtu-1", "rtu-1")).toBe(true);
     expect(hasMember("hp-1", "wh-1")).toBe(true);
     expect(hasMember("hp-1", "wp-1")).toBe(true);
-    expect(hasMember("lp-1", "ef-1")).toBe(true);
+    expect(hasMember("lp-1", "disc-ef-1")).toBe(true);
+    expect(hasMember("disc-ef-1", "ef-1")).toBe(true);
+    expect(model.elements["ckt-lp-ef1"]).toMatchObject({ role: "feeder", source: { positions: [7] } });
+    expect(circuitServing(model.elements, "ef-1")?.id).toBe("ckt-disc-ef1");
+    expect(circuitTextMismatch(model.elements, "ef-1")).toBeNull();
 
     const views = active.filter((el): el is Extract<typeof el, { kind: "view" }> => el.kind === "view");
     const view3d = views.find((v) => v.id === "view-3d-hero");
@@ -1479,6 +1483,7 @@ describe("createShowcaseDemoModel", () => {
       "G-916",
       "G-917",
       "G-918",
+      "G-919",
       "G-920",
       "G-921",
       "G-922",
@@ -1492,6 +1497,7 @@ describe("createShowcaseDemoModel", () => {
       "G-945",
       "G-946",
       "G-950",
+      "G-965",
       "G-970",
       "G-975",
       "M-101",
@@ -2140,6 +2146,10 @@ describe("createShowcaseDemoModel", () => {
         // One small plan (three walls and a slab) beside the layers read from the model and the note.
         expect(scene.primitives.length).toBeGreaterThan(50);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("LAYERS KEPT FROM THE IFC FILE");
+      } else if (sh.number === "G-919") {
+        // One small plan (three pipes) beside each pipe's choice read from the model and the note.
+        expect(scene.primitives.length).toBeGreaterThan(50);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("WHAT EACH PIPE CAME IN AS");
       } else if (sh.number === "A-106") {
         // Roof plan: roof, deck and framing plus Roof Mechanical R1, a sparser sheet than the floor plans.
         expect(scene.primitives.length).toBeGreaterThan(100);
@@ -2249,6 +2259,10 @@ describe("createShowcaseDemoModel", () => {
         // One live schedule: the bill of materials, with two long-lead rows (showcase-bill-of-materials.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-e153-bill-of-materials")).toBe(true);
+      } else if (sh.number === "G-965") {
+        // One live schedule: 219A and the five rooms most like it (showcase-similar-spaces.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(100);
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-g965-similar-spaces")).toBe(true);
       } else if (sh.number === "G-946") {
         // A guide and a bar chart with a printed count for every discipline.
         const ids = new Set(scene.textBlocks?.map(block => block.itemId));
@@ -3147,6 +3161,11 @@ describe("createShowcaseDemoModel", () => {
     expect(e101Svg).toContain("240V");
     expect(e101Svg).toContain("#10 CU");
     expect(e101Svg).toContain("(BL)");
+    // The opaque controls callout used to cover the new disconnect mark on the upper floor.
+    const fanSwitch = e101.primitives.find((p) => p.kind === "text" && p.text === "SD-EF-1");
+    const fanControl = e101.primitives.find((p) => p.kind === "text" && p.text === "DDC-1 to EF-1");
+    if (fanSwitch?.kind !== "text" || fanControl?.kind !== "text") throw new Error("E-101 needs both the fan disconnect and control labels.");
+    expect(fanControl.at.y - fanControl.size).toBeGreaterThan(fanSwitch.at.y);
     const powerView = model.elements["view-elec-power"];
     expect(powerView?.kind).toBe("view");
     if (powerView?.kind === "view") {
