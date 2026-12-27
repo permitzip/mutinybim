@@ -294,6 +294,7 @@ import { HUNG_PANELS_SYSTEM, showcaseHungPanels } from "./showcase-hung-panels";
 import { showcaseWallHeadGap } from "./showcase-wall-head-gap";
 import { showcaseGivenStair, showcaseGivenStairSheet } from "./showcase-stair-given-sizes";
 import { showcaseConstructabilitySheet } from "./showcase-constructability";
+import { EXCLUDE_RATING_SWAP, showcaseRatingSwap } from "./showcase-rating-swap";
 import { showcaseLightingSheetCheck } from "./showcase-lighting-sheet-check";
 import { showcaseGroupedFindingsSheet } from "./showcase-grouped-findings";
 import { showcaseBuildingCodeGarage, showcaseBuildingCodeSheet } from "./showcase-building-code";
@@ -318,6 +319,7 @@ import { showcaseHiddenLinkedElementsSheet } from "./showcase-hidden-linked-elem
 import { showcaseLocalLinkedObjectsSheet } from "./showcase-local-linked-objects";
 import { showcaseLinkedPropertiesAdviceSheet } from "./showcase-linked-properties-advice";
 import { showcaseLayoutPointsSheet } from "./showcase-layout-points";
+import { showcaseSiteSafetyZones } from "./showcase-site-safety-zones";
 import { showcaseSimilarSpacesSheet } from "./showcase-similar-spaces";
 import { showcaseBcfTopicsSheet } from "./showcase-bcf-topics";
 import { showcaseFocusedLayout } from "./showcase-focused-layout";
@@ -4200,7 +4202,7 @@ function buildShowcase(modelId: string): ModelState {
         { id: "trim", kind: "formula", heading: "EST. TRIM", expression: "round(2 * round({height}, 1 in) + round({width}, 1 in), 1 ft)", precision: { kind: "decimals", digits: 2 } },
       ],
       // The isolated framing studies' doors and windows (S-607) aren't the building's.
-      filters: [...DOOR_SCHEDULE.filters, EXCLUDE_RENOVATION_PHASES, EXCLUDE_STOREFRONT, EXCLUDE_PLAYABLE_PARTS, EXCLUDE_WALK_GAME, EXCLUDE_INDOOR_DECKS, EXCLUDE_FRAMING_STUDIES],
+      filters: [...DOOR_SCHEDULE.filters, EXCLUDE_RATING_SWAP, EXCLUDE_RENOVATION_PHASES, EXCLUDE_STOREFRONT, EXCLUDE_PLAYABLE_PARTS, EXCLUDE_WALK_GAME, EXCLUDE_INDOOR_DECKS, EXCLUDE_FRAMING_STUDIES],
     } } },
     { type: "create_view", viewId: "view-sched-windows", name: "Window Schedule", viewType: "schedule", props: { discipline: "architecture", scheduleV2: { ...WINDOW_SCHEDULE, filters: [...WINDOW_SCHEDULE.filters, EXCLUDE_STOREFRONT, EXCLUDE_INDOOR_DECKS, EXCLUDE_FRAMING_STUDIES] } } },
     { type: "create_view", viewId: "view-sched-walls", name: "Wall Type Schedule", viewType: "schedule", props: { discipline: "architecture", scheduleV2: {
@@ -9495,6 +9497,8 @@ function buildShowcase(modelId: string): ModelState {
   }
   // G-955: the constructability rule set over the whole model, drawn live by level and category.
   m = runCmds(m, showcaseConstructabilitySheet());
+  // A-1140 (#2324): a door type swap read live against every rating; the fire-only type would drop the door's STC.
+  m = runCmds(m, showcaseRatingSwap());
   // E-209 (#2389): every lighting sheet drawn live with and without its photometric overlay, and its summary schedule's rows.
   m = runCmds(m, showcaseLightingSheetCheck());
   // G-957 (#2351): coordination findings grouped by rule and level, with the first page of one group, drawn live.
@@ -10379,6 +10383,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseStagedUnitSheet());
   // G-970 (#2263): room 101's equipment as a live asset register, with illustrative warranty and maintenance on three types.
   m = runCmds(m, showcaseAssetRegister(m));
+  // Sheet C-120 (#2283): site safety zones marked on the model, listed live as the GeoJSON zone file writes them.
+  m = runCmds(m, showcaseSiteSafetyZones(H1));
   // G-988 (#2291): Building B's recorded installs against the 4D plan on 2026-12-20, as a live progress block.
   m = runCmds(m, showcaseInstallProgress(m));
   // M-730 (#2288): RTU-1's install sheet, three steps a person wrote, each step's parts read live from the model.
