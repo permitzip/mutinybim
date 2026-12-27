@@ -222,9 +222,9 @@ describe("the model around it", () => {
     expect(steelCutRows(mixed, "metric").map((r) => r.slice(3))).toEqual([["16.67%", "1"], ["9.5°", "2"]]);
     expect(steelCutRows(mixed, "imperial").map((r) => r.slice(3))).toEqual([["2/12", "3"]]);
     const square = mixed[0]!;
-    const cuts = [square, { ...square, skewDeg: [0, 18.4] as const }];
+    const skewCuts = [square, { ...square, skewDeg: [0, 18.4] as const }];
     for (const units of ["imperial", "metric"] as const) {
-      expect(steelCutRows(cuts, units).map((r) => r.slice(-2))).toEqual([["-", "1"], ["0° / 18.4°", "1"]]);
+      expect(steelCutRows(skewCuts, units).map((r) => r.slice(-2))).toEqual([["-", "1"], ["0° / 18.4°", "1"]]);
     }
   });
 
