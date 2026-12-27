@@ -24,7 +24,7 @@ export function connectorCatalogSheetSpec(model: ModelState, request: CalcSheetB
   const uses = catalogUses(model.elements, el.id, isConnectorSet);
   const limits = (name: string) => {
     const r = catalog.records[name];
-    return [r?.limits?.skewDeg === undefined ? "" : `skew ${r.limits.skewDeg} deg`, r?.limits?.slopeDeg === undefined ? "" : `slope ${r.limits.slopeDeg} deg`, r?.limits?.service?.join(", ") ?? "", ...(r?.restrictions ?? [])].filter(Boolean).join("; ") || "none stated";
+    return [r?.limits?.skewDeg === undefined ? "" : `skew ${r.limits.skewDeg} deg`, r?.limits?.slopeDeg === undefined ? "" : `slope ${r.limits.slopeDeg} deg`, r?.limits?.service?.length === 0 ? "no permitted service" : r?.limits?.service?.join(", ") ?? "", ...(r?.restrictions ?? [])].filter(Boolean).join("; ") || "none stated";
   };
   return {
     template: CONNECTOR_CATALOG_SHEET_ID,

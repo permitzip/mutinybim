@@ -100,7 +100,7 @@ function recordOf(at: Readonly<Record<string, string>>): MemberRecord | string {
   if (!limitations) return "malformed limitations list";
   return {
     values: values as MemberRecord["values"], table: at.table ?? "",
-    verification: at.compared_on ? { status: "compared_with_document", on: at.compared_on } : { status: "not_compared" }, ...(limitations.length ? { limitations } : {}),
+    verification: at.compared_on ? { status: "compared_with_document", on: at.compared_on } : { status: "not_compared" }, ...(at.limitations ? { limitations } : {}),
   };
 }
 
