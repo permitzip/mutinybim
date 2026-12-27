@@ -1,3 +1,6 @@
+import { pointInOutline } from "../geometry";
+import { isBuildingSurfaceSlab } from "../placement/building-floor";
+import { inspectPlanRings } from "../placement/plan-rings";
 import { levelOf } from "../fields/providers/level-room";
 import { OutlineGrid } from "../outline-grid";
 import { elementsOfKind } from "../store";
@@ -9,6 +12,7 @@ type Wall = Extract<BimElement, { readonly kind: "wall" }>;
 interface Footprint {
   readonly floorMm: number;
   readonly outline: readonly Vec2[];
+  readonly holes?: readonly (readonly Vec2[])[];
 }
 
 interface Footprints {
@@ -20,16 +24,6 @@ interface Footprints {
 const CELL_MM = 8000;
 const cache = new WeakMap<ModelState["elements"], Footprints>();
 
-function insideOutline(outline: readonly Vec2[], at: Vec2): boolean {
-  let inside = false;
-  let q = outline[outline.length - 1];
-  for (const p of outline) {
-    if (q && p.y > at.y !== q.y > at.y && at.x < ((q.x - p.x) * (at.y - p.y)) / (q.y - p.y) + p.x) inside = !inside;
-    q = p;
-  }
-  return inside;
-}
-
 /** The floor an element stands on; storeys nobody recorded an elevation for are told apart by their number. */
 function floorMmOf(elements: ModelState["elements"], el: BimElement): number {
   const level = levelOf(elements, el);
@@ -40,14 +34,18 @@ function floorMmOf(elements: ModelState["elements"], el: BimElement): number {
 function footprintsOf(elements: ModelState["elements"]): Footprints {
   const hit = cache.get(elements);
   if (hit) return hit;
-  const grid = () => new OutlineGrid<Footprint>(CELL_MM, insideOutline);
+  const grid = () => new OutlineGrid<Footprint>(CELL_MM, (outline, at) => pointInOutline(at, outline));
   const out: Footprints = { rooms: grid(), spaces: grid(), slabs: grid() };
   const add = (to: OutlineGrid<Footprint>, el: BimElement, outline: readonly Vec2[] | null) => {
     if (outline && outline.length >= 3) to.add({ floorMm: floorMmOf(elements, el), outline });
   };
   for (const el of elementsOfKind(elements, "room")) add(out.rooms, el, el.outline);
   for (const el of elementsOfKind(elements, "space")) add(out.spaces, el, el.bounds.kind === "outline" || el.bounds.kind === "bounded" ? el.bounds.outline : null);
-  for (const el of elementsOfKind(elements, "slab")) if (el.partition?.discipline !== "civil") add(out.slabs, el, el.outline);
+  for (const el of elementsOfKind(elements, "slab")) {
+    if (!isBuildingSurfaceSlab(el)) continue;
+    const holes = el.placement?.kind === "area" && el.placement.holes?.length ? inspectPlanRings(el)?.holes : undefined;
+    out.slabs.add({ floorMm: floorMmOf(elements, el), outline: el.outline, holes });
+  }
   cache.set(elements, out);
   return out;
 }
@@ -71,7 +69,7 @@ export function wallExteriorSide(model: Pick<ModelState, "elements">, wall: Wall
   const floorMm = floorMmOf(model.elements, wall);
   const { rooms, spaces, slabs } = footprintsOf(model.elements);
   for (const [grid, tolerance] of [[rooms, 150], [spaces, 150], [slabs, 200]] as const) {
-    const inside = (at: Vec2) => grid.at(at).some((f) => Math.abs(f.floorMm - floorMm) <= tolerance);
+    const inside = (at: Vec2) => grid.at(at).some((f) => Math.abs(f.floorMm - floorMm) <= tolerance && !f.holes?.some((hole) => pointInOutline(at, hole)));
     const leftInside = inside(left);
     if (leftInside !== inside(right)) return leftInside ? "right" : "left";
   }
