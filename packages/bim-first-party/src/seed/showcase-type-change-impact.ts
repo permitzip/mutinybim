@@ -32,14 +32,15 @@ export function showcaseTypeChangeImpactNote(model: ModelState): Command {
   const reads = first ? first.changes.map((c) => `${c.label} ${String(c.before)} to ${String(c.after)}${c.unit ? ` ${c.unit}` : ""}`).join(", ") : "nothing";
   const type = model.elements[TYPE_CHANGE_IMPACT_TYPE];
   const mounts = type?.kind === "part_type" ? partHosting(type.id, type.definition)?.mode : undefined;
+  // On the last line, not one of its own: the track light's note starts right below.
+  const mounting = mounts ? ` F3 mounts as "${mounts}", so the ceiling check asks for no ceiling over it (native-ceiling-hosts).` : "";
   const where = [...byLevel].map(([level, marks]) => `${levelName(level)}: ${marks.join(", ")}`).join("; ");
   return {
     type: "create_text_note", itemId: TYPE_CHANGE_IMPACT_NOTE, ownerId: "sheet-e102", at: { x: 45, y: 40 }, width: 720, textSize: 2.8,
     paragraphs: [
       { runs: [{ bold: true, text: `TYPE CHANGE CHECK, F3 ${impact.typeName}  |  Snapshot at model creation. The type is unchanged.` }] },
       { runs: [{ text: `Raising the type's input power to ${TYPE_CHANGE_IMPACT_TRY.watts} W would reach ${impact.changed.length} of ${impact.instanceCount} placed pendants (${where}). Each would read ${reads}. ${impact.unchanged.length} would read the same.` }] },
-      { runs: [{ text: "Check a shared type before editing it with parts.typeChangeImpact, as in the type-change-impact example." }] },
-      ...(mounts ? [{ runs: [{ text: `Mounting: ${mounts}, as the library says. F3 hangs from its stems at any height, so the ceiling check doesn't ask it for a ceiling. Read it with parts.hosting, as in native-ceiling-hosts.` }] }] : []),
+      { runs: [{ text: `Check a shared type before editing it with parts.typeChangeImpact, as in the type-change-impact example.${mounting}` }] },
     ],
   };
 }
