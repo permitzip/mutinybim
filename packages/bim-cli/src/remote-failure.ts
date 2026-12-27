@@ -29,7 +29,7 @@ const SESSION: typeof CONNECTION = {
 const CERTIFICATE = new Set(["CERT_HAS_EXPIRED", "CERT_NOT_YET_VALID", "DEPTH_ZERO_SELF_SIGNED_CERT", "SELF_SIGNED_CERT_IN_CHAIN",
   "UNABLE_TO_GET_ISSUER_CERT_LOCALLY", "UNABLE_TO_VERIFY_LEAF_SIGNATURE", "ERR_TLS_CERT_ALTNAME_INVALID"]);
 /** The command could not load its own code: an incomplete install, or files from two versions. */
-const NOT_LOADED = new Set(["ERR_MODULE_NOT_FOUND", "MODULE_NOT_FOUND", "ERR_PACKAGE_PATH_NOT_EXPORTED"]);
+const NOT_LOADED = new Set(["ERR_MODULE_NOT_FOUND", "MODULE_NOT_FOUND", "ERR_PACKAGE_PATH_NOT_EXPORTED", "KEYCHAIN_LOAD_FAILED"]);
 /** Match before loading optional diagnostics. Never include paths or export names. */
 export function moduleLoadFailure(error: unknown): string | undefined {
   const { name, code, message } = (error ?? {}) as { name?: unknown; code?: unknown; message?: unknown };
