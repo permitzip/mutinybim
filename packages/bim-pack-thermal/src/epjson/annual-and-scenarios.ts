@@ -95,9 +95,10 @@ export type TwelveMonthNumbers = readonly [
 
 export interface AnnualEnergyReport {
   /**
-   * Months (January = 1) with no energy reading after EnergyPlus fallbacks.
-   * Their monthlyKwh entries are placeholders or estimates. A month with
-   * even one fuel reading counts as reported. Omitted for analytical estimates.
+   * Months (January = 1) without a usable monthly energy value after EnergyPlus
+   * fallbacks. Their monthlyKwh entries are placeholders or estimates. A short
+   * meter file needs every fuel in a row. A verified year can keep a partial
+   * row, so check incompleteYear separately. Omitted for analytical estimates.
    */
   readonly missingMonths?: readonly number[];
   /** Missing or partial readings with no independent annual total must not be ranked as a full year. */
