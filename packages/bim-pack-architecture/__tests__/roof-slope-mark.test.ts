@@ -19,7 +19,7 @@ const rect = (x0: number, y0: number, x1: number, y1: number): Vec2[] => [{ x: x
 interface Drawn { readonly id: string; readonly outline: readonly Vec2[]; readonly form: string; readonly up: number; readonly baseFt?: number; readonly holes?: readonly (readonly Vec2[])[] }
 
 /** What a roof plan of these roofs prints. */
-function printed(roofs: readonly Drawn[], scale: number): readonly Primitive[] {
+function printed(roofs: readonly Drawn[], scale: number, eastFt = 80): readonly Primitive[] {
   return inPack(() => {
     let model: ModelState = { modelId: "slope-mark", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS };
     const commands = [
@@ -28,7 +28,7 @@ function printed(roofs: readonly Drawn[], scale: number): readonly Primitive[] {
         type: "create_element", elementId: r.id, levelId: "R", kind: "architecture.roof", placement: { kind: "area", outline: r.outline, ...(r.holes ? { holes: r.holes } : {}) }, size: { thicknessMm: 250 },
         values: { "architecture.base_offset_mm": (r.baseFt ?? 0) * FT, "architecture.roof_form": r.form, "architecture.slope_rise": 4 / 12, "architecture.slope_direction_deg": r.up },
       })),
-      { type: "create_view", viewId: "plan", name: "Plan", viewType: "floor_plan", crop: { min: { x: -30 * FT, y: -30 * FT }, max: { x: 80 * FT, y: 80 * FT } }, props: { level: "Roof", scale, cutHeightMm: 40 * FT } },
+      { type: "create_view", viewId: "plan", name: "Plan", viewType: "floor_plan", crop: { min: { x: -30 * FT, y: -30 * FT }, max: { x: eastFt * FT, y: 80 * FT } }, props: { level: "Roof", scale, cutHeightMm: 40 * FT } },
     ];
     for (const command of commands) {
       const done = executeCommand(model, commandSchema.parse(command) as Command);
@@ -89,9 +89,10 @@ describe("a roof's slope mark on a plan", () => {
   });
 
   it.each([180, 90])("turns the pitch along a strip too narrow for it, rising toward %i degrees", (up) => {
-    // 2.8 ft of the lean-to shows: the pitch is wider than that at this scale.
+    // 2.8 ft of the lean-to shows: the pitch is wider than that at this scale. The crop ends just past it, where the
+    // turned pitch fits and a level one would not: it was measured as level, and left out.
     const main = { id: "main", outline: rect(0, 0, 40, 30), form: "gable", up: 90, baseFt: 6 };
-    const prims = printed([main, { id: "lean", outline: rect(39.5, 5, 42.8, 25), form: "shed", up }], 96);
+    const prims = printed([main, { id: "lean", outline: rect(39.5, 5, 42.8, 25), form: "shed", up }], 96, 42.9);
     const turned = prims.flatMap((p) => (p.kind === "text" && p.rotate ? [p] : []));
     expect(turned).toHaveLength(1);
     expect(arrows(prims)).toHaveLength(2);
