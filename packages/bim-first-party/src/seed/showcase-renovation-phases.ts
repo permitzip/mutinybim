@@ -42,7 +42,7 @@ export function showcaseRenovationPhases(): readonly Command[] {
   const doors = (viewId: string, name: string, phaseId: string): Command => ({
     type: "create_view", viewType: "schedule", viewId, name,
     props: {
-      phaseId, phaseFilterId: "pf-complete",
+      discipline: "architecture", phaseId, phaseFilterId: "pf-complete",
       scheduleV2: {
         name, source: { kind: "classes", classes: ["arch.door"], includeSubclasses: true },
         columns: [{ id: "mark", kind: "field", path: "mark", heading: "MARK", widthMm: 60 }],
