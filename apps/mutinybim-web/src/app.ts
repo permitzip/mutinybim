@@ -6,7 +6,7 @@
  * One Node process, no framework; see README.md.
  */
 import { GuestLinks, guestClosing, type Admission } from "./guest-links";
-import { GUEST_CLOSED, GUEST_LINE, shapeAsked } from "./walk-contract";
+import { GUEST_CLOSED, GUEST_LINE, personAsked, shapeAsked } from "./walk-contract";
 import { byteRange, mediaType, uploadInput } from "./uploads";
 import { copyMeshFiles, GUEST_FILE_READS, hasMeshFile, MESH_FILE_READS, meshFilesToCopy, MeshFileReads, namedMeshFile, type ModelMeshFiles } from "./model-mesh-files";
 import { showcaseMeshFile } from "@permitzip/bim-first-party/seed";
@@ -1211,6 +1211,37 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     return redirect(res, `${returnTo}${returnTo.includes("?") ? "&" : "?"}linked_models=${provider.id}`, { "set-cookie": clearBind });
   }
 
+  /** Count a guest's read for them and for their link, until its answer is sent. Refuses when either reads too much. */
+  function startGuestRead(guest: { readonly guest: string; readonly model: string }, res: ServerResponse): void {
+    const done = guestFileAsks.allow(guest.guest) && linkFileAsks.allow(guest.model) ? guestFileReads.start(guest.guest) : null;
+    if (done) res.once("close", done);
+    const linkDone = done && linkFileReads.start(guest.model);
+    if (!linkDone) {
+      res.setHeader("retry-after", "1");
+      throw new Refusal(429, "Too many shapes were asked for at once. Wait a moment, then try again.");
+    }
+    res.once("close", linkDone);
+  }
+
+  /** The people offered to whoever walks, or one of them. `named`: they may have one the list doesn't offer to everyone. `still`: whether they may still read it once it has been found. */
+  async function sendPerson(res: ServerResponse, { id, file, named, still, cache, has }: { readonly id: string | undefined; readonly file: boolean; readonly named: boolean; readonly still: () => Promise<boolean>; readonly cache: string; readonly has?: string | undefined }): Promise<void> {
+    if (!file || id === undefined) {
+      const answer = id === undefined ? await figures?.forWalks() ?? { everyday: [], figures: [] } : { definition: await figures?.lookFor(id, named) ?? null };
+      if (!await still()) throw new Refusal(404, NO_FILE);
+      return json(res, 200, answer);
+    }
+    const found = await figures?.lookFile(id, named);
+    if (!found || !await still()) throw new Refusal(404, NO_FILE);
+    const headers = { "cache-control": cache, etag: `"${found.digest}"`, "x-content-type-options": "nosniff" };
+    if (hasMeshFile(has, found.digest)) {
+      res.writeHead(304, headers).end();
+      return;
+    }
+    res.writeHead(200, { ...headers, "content-type": "application/octet-stream", "content-length": found.bytes.byteLength,
+      "content-disposition": "attachment", "cross-origin-resource-policy": "same-origin" });
+    res.end(found.bytes);
+  }
+
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? "/", config.origin);
     const { pathname } = url;
@@ -1239,14 +1270,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       // Every refusal reads the same, so an answer never says that a file, a link or a model exists.
       const guest = await guestLinks.inside(session);
       if (!guest) throw new Refusal(404, NO_FILE);
-      const done = guestFileAsks.allow(guest.guest) && linkFileAsks.allow(guest.model) ? guestFileReads.start(guest.guest) : null;
-      if (done) res.once("close", done);
-      const linkDone = done && linkFileReads.start(guest.model);
-      if (!linkDone) {
-        res.setHeader("retry-after", "1");
-        throw new Refusal(429, "Too many shapes were asked for at once. Wait a moment, then try again.");
-      }
-      res.once("close", linkDone);
+      startGuestRead(guest, res);
       const allowed = async () => (await guestLinks.inside(session))?.guest === guest.guest && await guest.names(digest);
       // Both have to name it: the building guests have now, and the model's own record.
       if (!await guest.names(digest)) throw new Refusal(404, NO_FILE);
@@ -1257,6 +1281,20 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         "content-length": bytes.byteLength, "content-disposition": "attachment", "cross-origin-resource-policy": "same-origin" });
       res.end(bytes);
       return;
+    }
+    // Who a guest may walk as: the people offered to everyone who walks, and those the building's own walks name.
+    if (method === "POST" && pathname === "/api/walk/people") {
+      let input: unknown;
+      try { input = JSON.parse(await readBody(req)); }
+      catch { throw new Refusal(400, "Open the link again."); }
+      const asked = personAsked.safeParse(input);
+      if (!asked.success) throw new Refusal(400, "Open the link again.");
+      const { session, id, file = false } = asked.data;
+      const guest = await guestLinks.inside(session);
+      if (!guest) throw new Refusal(404, NO_FILE);
+      startGuestRead(guest, res);
+      const still = async () => (await guestLinks.inside(session))?.guest === guest.guest;
+      return sendPerson(res, { id, file, named: id !== undefined && await guest.wears(id), still, cache: "no-store" });
     }
     if (method === "POST" && (pathname === "/api/walk/join" || pathname === "/api/walk/ice")) {
       if (!joins.allow(ipOf(req))) throw new Refusal(429, "Too many guests at once. Try again in one minute.");
@@ -1300,6 +1338,18 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       const result = await guestLinks.copy({ base, model: session, owner: user.id, hub, body });
       if ("error" in result) throw new Refusal(result.status, result.error);
       return told(result);
+    }
+
+    // Who a signed-in person may walk as. A script can place any of them by name, so none is kept from them.
+    if (method === "GET" && pathname === "/api/walk-people") {
+      if (!user) return json(res, 401, { error: "Sign in first." });
+      const readDone = meshFileAsks.allow(user.id) ? meshFileReads.start(user.id) : null;
+      if (!readDone) {
+        res.setHeader("retry-after", "1");
+        throw new Refusal(429, "Too many shapes were asked for at once. Wait a moment, then try again.");
+      }
+      res.once("close", readDone);
+      return sendPerson(res, { id: url.searchParams.get("id") ?? undefined, file: url.searchParams.has("file"), named: true, still: async () => true, cache: "private, no-cache", has: req.headers["if-none-match"] });
     }
 
     // An imported object's exact shape, for someone who can open the copy of the model that names it.
