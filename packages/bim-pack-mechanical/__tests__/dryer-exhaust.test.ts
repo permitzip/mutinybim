@@ -4,7 +4,7 @@
  * Dryer exhaust length against sums worked by hand. The limits and allowances
  * are made up for these tests: the calc has none of its own.
  */
-import { DEFAULT_SETTINGS, executeCommand, type Command, type ModelState, type PartTypeDefinition, type Revision } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, asElementId, executeCommand, shortestRunPath, type Command, type ModelState, type PartTypeDefinition, type Revision } from "@permitzip/bim-kernel";
 import { CalcRegistry } from "@permitzip/bim-calc";
 import { dryerExhaust, dryerExhaustCalc, dryerExhaustInput } from "../src/calc/dryer-exhaust";
 
@@ -50,6 +50,11 @@ const ask = (over: Record<string, unknown> = {}, m: ModelState | null = model) =
 const STRAIGHT = 8 - 0.5 + (12 - 0.5) + 0.5;
 
 describe("a route read from the model", () => {
+  it("keeps the actual connected ports on both ends of the run", () => {
+    expect(shortestRunPath(model.elements, "dryer", "cap")).toEqual(["dryer#exhaust", "dx-s1", expect.any(String), "dx-s2", "cap#inlet"]);
+    expect(shortestRunPath(base.elements, "dryer", "cap")).toBeNull();
+  });
+
   it("measures straight duct between fitting faces and adds the elbow's allowance once", () => {
     const r = ask();
     expect(r).toMatchObject({ status: "within_limit", straightFt: expect.closeTo(STRAIGHT, 4), fittingAllowanceFt: 4, developedFt: expect.closeTo(STRAIGHT + 4, 4), allowableFt: 30, missing: [], unsupported: [] });
@@ -103,6 +108,14 @@ describe("a route read from the model", () => {
     }]);
     const r = ask({}, branched);
     expect(r).toMatchObject({ status: "unverified", developedFt: null, countedFt: expect.closeTo(STRAIGHT + 4, 4), unsupported: [expect.stringContaining("also joins this duct")] });
+    const trunk = branched.elements["dx-s2"];
+    if (trunk?.kind !== "run_segment") throw new Error("Missing trunk");
+    const tap = branched.elements[trunk.branches[0] ?? ""];
+    if (tap?.kind !== "run_fitting") throw new Error("Missing takeoff");
+    const elements = { ...branched.elements, [tap.id]: { ...tap, systemId: asElementId("ea-other") } };
+    expect(shortestRunPath(elements, "dryer", tap.id)).toBeNull();
+    expect(shortestRunPath(elements, "dryer", tap.id, { acrossSystems: true })).toContain(tap.id);
+    expect(ask({}, { ...branched, elements })).toMatchObject({ status: "unverified", developedFt: null, unsupported: [expect.stringContaining("also joins this duct")] });
   });
 
   it("doesn't measure from partway along", () => {
@@ -131,6 +144,12 @@ describe("a fan in the duct", () => {
     from: { kind: "part", partId: from, connectorId: fromPort }, to: { kind: "part", partId: to, connectorId: toPort },
   })));
   const power = { ...basis, kind: "power_ventilator_manufacturer" as const };
+
+  it.each(["start_id", "terminal_id"])("doesn't let an inline fan shorten the route via %s", (key) => {
+    expect(ask({ route: { ...route, [key]: "fan" } }, boosted)).toMatchObject({
+      status: "unverified", developedFt: null, unsupported: [expect.stringContaining("in line with more duct")],
+    });
+  });
 
   it("needs its maker's basis and its name, and then counts the distance through it", () => {
     expect(ask({}, boosted)).toMatchObject({ status: "unverified", unsupported: [expect.stringContaining("power_ventilator_id")] });

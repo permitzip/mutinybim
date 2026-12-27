@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { defineCalc, methodCite, round, type CalcIssue, type CalcStep, type CalcValue, type Citation } from "@permitzip/bim-calc";
-import { elbowFrame, fittingBody, len3, lengthText, partLabelOf, partNode, runLabel, runNeighbours, straightPiece, sub3, unitSystemOf, type BimElement, type ModelState, type RunPoint, type RunSize } from "@permitzip/bim-kernel";
+import { elbowFrame, fittingBody, len3, lengthText, partLabelOf, runLabel, runNeighbours, runNodeElementId, shortestRunPath, straightPiece, sub3, unitSystemOf, type BimElement, type ModelState, type RunPoint, type RunSize } from "@permitzip/bim-kernel";
 import { z } from "zod";
 
 /**
@@ -113,26 +113,6 @@ interface ModelRoute {
   readonly sizes: readonly RunSize[];
 }
 
-type Elements = Readonly<Record<string, BimElement>>;
-const elementIdOf = (node: string): string => node.split("#")[0] ?? node;
-
-/** The one chain of nodes from start to terminal, both ends included. Null when they aren't connected. */
-function walk(elements: Elements, startId: string, terminalId: string): readonly string[] | null {
-  const start = elements[startId];
-  const first = start?.kind === "part" ? Object.keys(start.links ?? {}).map((c) => partNode(startId, c)) : [startId];
-  const from = new Map<string, string | null>(first.map((n) => [n, null]));
-  const queue = [...first];
-  for (let node = queue.shift(); node !== undefined; node = queue.shift()) {
-    if (elementIdOf(node) === terminalId) {
-      const path: string[] = [];
-      for (let at: string | null | undefined = node; at; at = from.get(at)) path.unshift(at);
-      return path;
-    }
-    for (const next of runNeighbours(elements, node)) if (!from.has(next)) from.set(next, node), queue.push(next);
-  }
-  return null;
-}
-
 /** Where a run touches the part it is linked to. */
 function endAt(el: BimElement | undefined, partId: string): RunPoint | null {
   if (el?.kind === "run_segment") return el.links.start?.elementId === partId ? el.start : el.links.end?.elementId === partId ? el.end : null;
@@ -150,7 +130,7 @@ function readRoute(model: ModelState, input: DryerExhaustInput, out: Findings): 
   const start = elements[route.start_id];
   const terminal = elements[route.terminal_id];
   const named = (el: BimElement | undefined, node: string): string =>
-    el?.kind === "run_segment" || el?.kind === "run_fitting" ? `${runLabel(elements, el)} (${el.id})` : el?.kind === "part" ? `${partLabelOf(elements, el)} (${el.id})` : elementIdOf(node);
+    el?.kind === "run_segment" || el?.kind === "run_fitting" ? `${runLabel(elements, el)} (${el.id})` : el?.kind === "part" ? `${partLabelOf(elements, el)} (${el.id})` : runNodeElementId(node);
   if (start?.kind !== "part" && start?.kind !== "run_segment") out.missing.push(`route.start_id: ${route.start_id} isn't a placed part or duct in this model`);
   if (terminal?.kind !== "part") out.missing.push(`route.terminal_id: ${route.terminal_id} isn't a placed part in this model, so the route has no outlet terminal`);
   if (route.terminal_duct_ft === undefined) out.missing.push("route.terminal_duct_ft");
@@ -159,7 +139,7 @@ function readRoute(model: ModelState, input: DryerExhaustInput, out: Findings): 
     out.missing.push("a different start_id and terminal_id");
     return null;
   }
-  const path = walk(elements, route.start_id, route.terminal_id);
+  const path = shortestRunPath(elements, route.start_id, route.terminal_id);
   if (!path) {
     out.missing.push(`a connected duct from ${route.start_id} to ${route.terminal_id}. Join the open ends`);
     return null;
@@ -173,11 +153,18 @@ function readRoute(model: ModelState, input: DryerExhaustInput, out: Findings): 
   let rigidSeen = false;
   const crossed = new Set<string>();
   for (const [i, node] of path.entries()) {
-    const el = elements[elementIdOf(node)];
+    const el = elements[runNodeElementId(node)];
     // A second way in or out is a shared duct, a loop, or a route that starts further back than start_id.
-    for (const next of runNeighbours(elements, node)) {
-      const other = elements[elementIdOf(next)];
-      if (onPath.has(next) || other?.id === el?.id || other?.kind === "load_point") continue;
+    for (const next of runNeighbours(elements, node, { acrossSystems: true })) {
+      const other = elements[runNodeElementId(next)];
+      if (onPath.has(next) || other?.kind === "load_point") continue;
+      if (el?.kind === "part" && other?.id === el.id) {
+        // A linked through connector is a continuation even when the part was named as an endpoint.
+        if (ends.has(el.id) && runNeighbours(elements, next).some((n) => runNodeElementId(n) !== el.id)) {
+          out.unsupported.push(`${named(el, node)} is in line with more duct. Name the two ends of the entire route.`);
+        }
+        continue;
+      }
       out.unsupported.push(
         i === 0 && el?.kind === "run_segment" && !el.branches.some((b) => b === next)
           ? `The duct goes on past the start to ${named(other, next)}. Start the route at the dryer, or at the first duct after its transition duct.`
@@ -192,8 +179,8 @@ function readRoute(model: ModelState, input: DryerExhaustInput, out: Findings): 
         out.unsupported.push(`${named(el, node)} is in the duct. A fan needs the power ventilator maker's basis and its id in power_ventilator_id. Nothing else can be checked in line.`);
         continue;
       }
-      const a = endAt(elements[elementIdOf(path[i - 1] ?? "")], el.id);
-      const b = endAt(elements[elementIdOf(path.slice(i).find((n) => elementIdOf(n) !== el.id) ?? "")], el.id);
+      const a = endAt(elements[runNodeElementId(path[i - 1] ?? "")], el.id);
+      const b = endAt(elements[runNodeElementId(path.slice(i).find((n) => runNodeElementId(n) !== el.id) ?? "")], el.id);
       const mm = a && b ? len3(sub3(b, a)) : null;
       if (mm === null) out.unsupported.push(`The distance through ${named(el, node)} can't be measured. Join duct to both of its sides.`);
       pieces.push({ kind: "straight", label: `Through ${partLabelOf(elements, el)}`, elementId: el.id, lengthFt: mm === null ? null : mm / MM_PER_FT, countedFt: mm === null ? null : mm / MM_PER_FT });
@@ -207,13 +194,13 @@ function readRoute(model: ModelState, input: DryerExhaustInput, out: Findings): 
       const mm = straightPiece(elements, el).lengthMm;
       if (mm < -0.01) out.unsupported.push(`The fittings at the ends of ${named(el, node)} overlap by ${lengthText(-mm, units)}. Move them apart.`);
       const lengthFt = Math.max(0, mm) / MM_PER_FT;
+      sizes.push(el.size);
       if (el.flex && !rigidSeen) {
         transitionMm = (transitionMm ?? 0) + Math.max(0, mm);
         continue;
       }
       if (el.flex) out.unsupported.push(`${named(el, node)} is flexible duct past the start of the route. Only the transition duct at the dryer can be flexible here.`);
       rigidSeen = true;
-      sizes.push(el.size);
       pieces.push({ kind: "straight", label: runLabel(elements, el), elementId: el.id, lengthFt, countedFt: lengthFt });
       continue;
     }
@@ -233,6 +220,7 @@ function readRoute(model: ModelState, input: DryerExhaustInput, out: Findings): 
       ...(radiusMm === null ? {} : { radiusIn: radiusMm / MM_PER_IN }),
     });
   }
+  if (!sizes.length) out.missing.push("a modeled duct with a known diameter between the two ends");
   if (route.power_ventilator_id !== undefined && !crossed.has(route.power_ventilator_id)) out.missing.push(`route.power_ventilator_id: ${route.power_ventilator_id} isn't between the two ends`);
   if (route.terminal_duct_ft) pieces.push({ kind: "straight", label: `Inside ${partLabelOf(elements, terminal)}`, elementId: terminal.id, lengthFt: route.terminal_duct_ft, countedFt: route.terminal_duct_ft });
   return { pieces, transitionMm, sizes };
