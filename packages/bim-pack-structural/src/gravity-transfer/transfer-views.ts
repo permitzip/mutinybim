@@ -68,11 +68,11 @@ export const GRAVITY_TRANSFER_PLAN_GRAPHICS: ClassPlanGraphicsRow = {
       const edge = read.edges.find((e) => e.from === w.id) ?? read.edges.find((e) => e.to === w.id);
       if (!edge || !anyShown(edge.z)) continue;
       if (!onStorey(edge.z)) {
-        out.push({ form: "line", a: el2.start, b: el2.end, pen: "medium", dash: "12 6", tone: "halftone" });
+        out.push({ form: "line", a: el2.start, b: el2.end, pen: "medium", dash: "dashed", tone: "halftone" });
         continue;
       }
       const length = Math.hypot(el2.end.x - el2.start.x, el2.end.y - el2.start.y);
-      out.push({ form: "line", a: el2.start, b: el2.end, pen: "wide", dash: "12 6" });
+      out.push({ form: "line", a: el2.start, b: el2.end, pen: "wide", dash: "dashed" });
       const mid = { x: (el2.start.x + el2.end.x) / 2, y: (el2.start.y + el2.end.y) / 2 };
       label(mid, `${w.label}: ${byCase(w.received, length)}`, false, -3);
     }
@@ -122,7 +122,7 @@ export const GRAVITY_TRANSFER_PLAN_GRAPHICS: ClassPlanGraphicsRow = {
     }
     for (const p of read.result.proposals) {
       if (p.kind === "support" || p.kind === "blocking" || !anyShown(p.z)) continue;
-      out.push({ form: "arc", center: p.at, radiusMm: h * 1.4, startDeg: 0, sweepDeg: 360, pen: "thin", dash: "4 4" });
+      out.push({ form: "arc", center: p.at, radiusMm: h * 1.4, startDeg: 0, sweepDeg: 360, pen: "thin", dash: "hidden" });
       label(p.at, p.kind === "post" ? "POST NEEDED?" : "HEADER FOR POINT LOAD?", false, 10);
     }
     return out;

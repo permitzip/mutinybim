@@ -45,6 +45,13 @@ const settings = z.strictObject({
 export type LumberOrderSettings = z.output<typeof settings>;
 export type LumberOrderInput = z.input<typeof settings>;
 
+/** An order's material id is local. Match physical stock across orders by the full
+ * specification, including optional treatment. Lengths keep delimiters in free
+ * text unambiguous without exceeding the purchase item's 512-character limit. */
+export function lumberStockKey(material: LumberOrderSettings["materials"][number], size: string): string {
+  return [material.id, size, material.species, material.grade, material.treatment ?? ""].map((part) => `${part.length}:${part}`).join("/");
+}
+
 const FIELD: JsonField<LumberOrderSettings> = {
   key: "struct.lumber_order", max: 6400, label: "Lumber order", property: "LumberOrder", schema: settings,
   description: "JSON: { sets, kerfIn, materials: [{ id, sizes, roles?, sets?, species, grade, treatment?, stockIn, source, spare?: { percent, source } }], joined?: { roles, minPieceIn, source } }. The wood and the lengths sold are typed by the engineer with a source. None is assumed.",
