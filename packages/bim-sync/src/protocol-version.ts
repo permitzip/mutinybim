@@ -26,9 +26,9 @@ import { HISTORY_COVERAGE_READ_FEATURE } from "./branches/coverage";
 import { MERGE_FEATURE } from "./merge/messages";
 import { QUANTITY_DELTA_FEATURE } from "./delta/messages";
 import { REFERENCE_MEASUREMENTS_FEATURE, UNDERLAYS_CAD_3D_FEATURE } from "@permitzip/bim-kernel";
-import { VIEW_FLYTHROUGH_FEATURE, VIEW_LINKED_HIDDEN_ELEMENTS_FEATURE, VIEW_WALK_COURSE_FEATURE, VIEW_WALK_GAME_FEATURE, VIEW_WALKER_FEATURE } from "@permitzip/bim-kernel";
+import { VIEW_FLYTHROUGH_FEATURE, VIEW_LINKED_HIDDEN_ELEMENTS_FEATURE, VIEW_WALK_COURSE_FEATURE, VIEW_WALK_GAME_FEATURE, VIEW_WALKER_FEATURE, VIEW_WALK_BEHIND_FEATURE } from "@permitzip/bim-kernel";
 import { SHEET_PDF_FEATURE, SHEET_INLINE_IMAGES_FEATURE, TITLE_BLOCK_BORDERS_FEATURE } from "@permitzip/bim-kernel";
-import { DIMENSION_TEXT_FEATURE, PLACEMENT_ANCHORS_FEATURE, VIEW_LINK_CORNER_RADIUS_FEATURE, VIEW_LINK_LOAD_LINES_FEATURE } from "@permitzip/bim-kernel";
+import { DIMENSION_FIXED_UNITS_FEATURE, DIMENSION_TEXT_FEATURE, PLACEMENT_ANCHORS_FEATURE, VIEW_LINK_CORNER_RADIUS_FEATURE, VIEW_LINK_LOAD_LINES_FEATURE } from "@permitzip/bim-kernel";
 
 /**
  * Wire protocol version and features (MIGRATION-PLAN §3, "Protocol").
@@ -315,6 +315,8 @@ export const PROTOCOL_FEATURES = {
   tagsStructuralStyles: TAGS_STRUCTURAL_STYLES_FEATURE,
   /** Batch 16-D: a dimension point anchored to a linked model's element by its key (`linked:<model>:<GlobalId>`). No new records; advertised by both peers. */
   annotationLinkedAnchors: ANNOTATION_LINKED_ANCHORS_FEATURE,
+  /** Dec 2026: a dimension style's `fixedUnits` (it prints in its own units on a model of either system). No new records; advertised by both peers. */
+  annotationDimensionFixedUnits: DIMENSION_FIXED_UNITS_FEATURE,
   /** Batch 16-D: an element copied from a linked model carries where it came from (`set_element_linked_copy`) and is kept in step on review. Advertised by both peers. */
   elementsLinkedCopy: ELEMENTS_LINKED_COPY_FEATURE,
   /** Round 16 s5a: `ensure_starter_level`, an empty model's Level 1 (`Level.starter`). An older server refuses it in words; the client then asks nothing. Advertised by both peers. */
@@ -429,6 +431,8 @@ export const PROTOCOL_FEATURES = {
   viewsWalkCourse: VIEW_WALK_COURSE_FEATURE,
   /** The body a view gives its walkers (`walkProfile`: speeds, gravity, what they may do) and what a course's guide wears. An older peer parses both strictly, so writers refuse first. Advertised by both peers. */
   viewsWalker: VIEW_WALKER_FEATURE,
+  /** A walk starts from its own eyes or from behind; old pages receive the profile without this local preference. */
+  viewsWalkBehind: VIEW_WALK_BEHIND_FEATURE,
   /** Dec 2026: games to play while walking, on 3D views (`ViewProps.walkGame`). Both peers must read the view record. */
   viewsWalkGame: VIEW_WALK_GAME_FEATURE,
   /** Dec 2026: pictures kept in the model as PNG/JPEG `data:` URIs (a sheet figure's `image.uri`, a title block graphic panel's `images`). An older peer's strict schemas refuse them, so writers refuse first. Advertised by both peers. */
@@ -540,6 +544,7 @@ export const CLIENT_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.wallsSurfaceBinding,
   PROTOCOL_FEATURES.wallsEndAttachment,
   PROTOCOL_FEATURES.annotationLinkedAnchors,
+  PROTOCOL_FEATURES.annotationDimensionFixedUnits,
   PROTOCOL_FEATURES.elementsLinkedCopy,
   PROTOCOL_FEATURES.levelsStarter,
   PROTOCOL_FEATURES.levelsBuildingStory,
@@ -610,6 +615,7 @@ export const CLIENT_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.viewsFlythrough,
   PROTOCOL_FEATURES.viewsWalkCourse,
   PROTOCOL_FEATURES.viewsWalker,
+  PROTOCOL_FEATURES.viewsWalkBehind,
   PROTOCOL_FEATURES.viewsWalkGame,
   PROTOCOL_FEATURES.documentsSheetInlineImages,
   PROTOCOL_FEATURES.documentsSheetPdf,
@@ -697,6 +703,7 @@ export const SERVER_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.wallsSurfaceBinding,
   PROTOCOL_FEATURES.wallsEndAttachment,
   PROTOCOL_FEATURES.annotationLinkedAnchors,
+  PROTOCOL_FEATURES.annotationDimensionFixedUnits,
   PROTOCOL_FEATURES.elementsLinkedCopy,
   PROTOCOL_FEATURES.levelsStarter,
   PROTOCOL_FEATURES.levelsBuildingStory,
@@ -767,6 +774,7 @@ export const SERVER_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.viewsFlythrough,
   PROTOCOL_FEATURES.viewsWalkCourse,
   PROTOCOL_FEATURES.viewsWalker,
+  PROTOCOL_FEATURES.viewsWalkBehind,
   PROTOCOL_FEATURES.viewsWalkGame,
   PROTOCOL_FEATURES.documentsSheetInlineImages,
   PROTOCOL_FEATURES.documentsSheetPdf,
