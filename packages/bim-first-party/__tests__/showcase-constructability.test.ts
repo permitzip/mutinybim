@@ -59,7 +59,16 @@ describe("Showcase G-955: constructability review", () => {
       const selected = constructabilityReview(model, options);
       const spec = constructabilitySheetSpec(model, { options });
       if ("refused" in spec) throw new Error(spec.refused);
-      expect(spec.sections?.find((section) => section.title === "Elsewhere")?.rows[0]?.[0]).toBe(String(all.total - selected.total));
+      const outside = all.total - selected.total;
+      expect(spec.sections?.find((section) => section.title === "Elsewhere")?.rows[0]?.[0]).toBe(String(outside));
+      const sheetId = "scope-review";
+      const empty = commit(model, { type: "create_sheet", sheetId, number: "G-955-A", name: "Scoped review" });
+      const placed = commit(empty.model, {
+        type: "add_field_block", sheetId, itemId: "review", at: { x: 30, y: 30 }, textSize: 1.4,
+        block: { template: "Constructability review", title: "Scope", calc: { template: CONSTRUCTABILITY_SHEET_ID, options } },
+      });
+      const printed = textOf(sceneToSvg(buildSheetSceneFor(placed.model, sheetId, { projectName: "Showcase" }))).replace(/\s+/g, " ");
+      expect(printed).toContain(`ELSEWHERE FINDINGS OUTSIDE THESE LEVELS TREATMENT ${outside} not counted above`);
     }
   });
 

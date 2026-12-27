@@ -80,7 +80,7 @@ export function constructabilitySheetSpec(model: ModelState, request: CalcSheetB
         headers: ["Level", ...shown.map((c) => SHORT[c]), "Total"],
         rows: [...review.byLevel.map((r) => [printable(r.level), ...shown.map((c) => String(r.byCategory[c])), String(r.total)]), ["All", ...shown.map((c) => String(review.byCategory[c])), String(review.total)]],
       },
-      ...(review.outside !== undefined ? [{ title: "Elsewhere", headers: ["Findings on other levels or none", ""], rows: [[String(review.outside), "not counted above"]] }] : []),
+      ...(review.outside !== undefined ? [{ title: "Elsewhere", headers: ["Findings outside these levels", "Treatment"], rows: [[String(review.outside), "not counted above"]] }] : []),
       {
         title: review.total > review.shown ? `Findings (first ${review.shown} of ${review.total})` : "Findings",
         headers: ["Category", "Level", "Elements", "Finding"],
