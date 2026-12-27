@@ -261,6 +261,7 @@ import { showcaseLateral, showcaseLateralSheet } from "./showcase-lateral";
 import { showcaseFoundationDepth, showcaseFoundationDepthSheet } from "./showcase-foundation-depth";
 import { showcaseFoundationChecks, showcaseFoundationLayout, showcaseFoundationLayoutSheet } from "./showcase-foundation-layout";
 import { showcaseMasonry, showcaseMasonrySheet } from "./showcase-masonry";
+import { showcaseMasonrySupports, showcaseMasonrySupportsSheet } from "./showcase-masonry-supports";
 import { showcaseSteelFraming, showcaseSteelFramingSheet } from "./showcase-steel-framing";
 import { showcaseSteelDecks, showcaseSteelDeckSheets } from "./showcase-steel-decks";
 import { showcaseResidentialChoices, showcaseResidentialConnectors, showcaseResidentialDesign, showcaseResidentialDesignSheets } from "./showcase-residential-design";
@@ -9088,6 +9089,9 @@ function buildShowcase(modelId: string): ModelState {
   // S-632: a small garage in reinforced concrete masonry on strip footings, checked to TMS 402-16 from stated synthetic loads.
   m = runCmds(m, showcaseMasonry());
   m = runCmds(m, showcaseMasonrySheet());
+  // S-633: masonry on a stepped footing and on another masonry wall, with what holds each one's base and top.
+  m = runCmds(m, showcaseMasonrySupports());
+  m = runCmds(m, showcaseMasonrySupportsSheet());
   // S-629: a house's footings, stem walls, pads and pedestals laid out and checked under the walls and posts named as bearing.
   m = runCmds(m, showcaseFoundationLayout());
   m = runCmds(m, showcaseFoundationChecks(m));
