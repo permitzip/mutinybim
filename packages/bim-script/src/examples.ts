@@ -587,7 +587,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "print-proof",
     title: "Proof a printed sheet against the model",
-    builds: "Print Proof locates two overlapping room labels and a sheet note printed across the left border (note_overhang).",
+    builds: "Print Proof locates two overlapping room labels, and a sheet note and a keynote list that print across the border (note_overhang).",
     topics: ["sheets", "print proof", "labels", "collisions", "checks", "review"],
   },
   {
