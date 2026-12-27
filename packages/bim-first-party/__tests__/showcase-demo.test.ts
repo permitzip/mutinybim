@@ -1535,6 +1535,7 @@ describe("createShowcaseDemoModel", () => {
       "G-970",
       "G-975",
       "G-980",
+      "G-985",
       "G-988",
       "G-995",
       "M-101",
@@ -2424,6 +2425,11 @@ describe("createShowcaseDemoModel", () => {
         // One live schedule: the design metrics, area by use and level (showcase-design-metrics.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-g012-design-metrics")).toBe(true);
+      } else if (sh.number === "G-985") {
+        // One live block: the as-built record set check of A-101 and A-106 (showcase-record-set.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(60);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("RECORD SET CHECK — AS-BUILT A-101 AND A-106");
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-011") {
         // Text only: the site summary's title, four blocks and footer, with no drawing behind them.
         expect(scene.textBlocks?.filter((block) => block.itemId?.startsWith("g011-"))).toHaveLength(7);
