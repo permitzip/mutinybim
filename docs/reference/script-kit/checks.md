@@ -12,12 +12,15 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`checks.exitWidth`](#checksexitwidth): Compare assigned occupants per exit with supplied width factors, physical minima and a per-exit credit cap.
 - [`checks.openSpaceBoundaries`](#checksopenspaceboundaries): Ask whether two adjacent rooms or spaces share an intentional split.
 - [`checks.floorFinishCoverage`](#checksfloorfinishcoverage): Find gaps in a floor finish before staging edits.
+- [`checks.servicesIn`](#checksservicesin): What is inside or behind a wall before anyone cuts or cores it.
 - [`checks.insulationPenetration`](#checksinsulationpenetration): Check one selected insulation proxy against one solid of any material.
 - [`checks.insulationFit`](#checksinsulationfit): Check a selected insulation and lining pair over a convex plan outline on the insulation top or underside.
 - [`checks.stairArrival`](#checksstairarrival): Read a native stair by ID.
+- [`checks.partialApplyPlan`](#checkspartialapplyplan): Keep some of a proposal's changes and drop the rest: runs the commands in memory on the working model, then checks the kept changes alone the way the editor's review queue does before applying them. missingDependencies names each kept change that needs a dropped one (a door in a new wall, a tag on a new part, joined pieces of run): keep both or drop both. ok is true only when the reduced change also passes the kernel's validation; same is true when every change is kept.
 - [`checks.blockingInputs`](#checksblockinginputs): Count, per missing input, how many of a run's results it holds back, and name the one to ask for first.
 - [`checks.buildingCode`](#checksbuildingcode): Building-code geometry checks on the whole model (IBC 2021 limits by default, each a typed rule parameter that checks.configureRules changes for the project or firm).
 - [`checks.fallHazards`](#checksfallhazards): A fall-hazard design review of slabs and roofs: walks every outer edge and opening edge, measures the drop to the surface below (the highest floor, roof deck or stair within reach outward, else grade), and finds what stands at the edge (walls, parapets, railings within band of it, stacked from the walking surface up).
+- [`checks.disciplinesInUse`](#checksdisciplinesinuse): Which disciplines the whole model draws: one row per discipline with at least one element (its id, its words from the discipline registry and the element count), in registry order.
 - [`checks.rules`](#checksrules): List the check rules this model's add-ons provide: each rule's id (what onlyRules, skipRules and a finding's rule say), what it flags with its code clause, version, group (pack), source (kernel or add-on) and the rule sets that run it; its shipped severity (defaultSeverity) and the severity in force; whether it runs on this model (enabled); which stored layers changed it (setBy: firm, project); each declared parameter with its type, default, unit, range, description and the value in force; and limits, where the limits it checks against are set when they are not its own parameters (struct.beam_end_unsupported's seat settings are struct.bearing_length's).
 - [`checks.inspectDecision`](#checksinspectdecision): Inspect a hard clash between two local solids on the complete working model (reads.all).
 - [`checks.surfaceContacts`](#checkssurfacecontacts): Test 1–1024 supplied zero-thickness triangles against an axis-aligned box in the same coordinates.
@@ -306,6 +309,88 @@ export default defineScript({
 
 </details>
 
+## checks.servicesIn
+
+What is inside or behind a wall before anyone cuts or cores it. Give { wall, face?, region?, behind? } for a stretch of a wall (region: from and to along it from its start, bottom and top up from its base; face "left" or "right" of its start-to-end line, default left), { opening } for a wall opening saved or planned earlier in the same script (lists what it would cut), or { box: { min, max } } in model coordinates. Lists every pipe, duct, conduit, cable tray, fitting and service part (not generic parts) whose body passes through the zone or comes within margin (default 1 in.), nearest the face first: kind, system, what it carries, size, depthFromFace (measured on the part of its body inside the zone), gap, and the panel circuits it is on (panel, circuit name such as LP-1-3, slot positions). A sloped or stepped wall is read over its whole height along the stretch; a round opening by its circle. A service whose body can't be read, and that may be near, is listed in notChecked with the reason, never left out of both lists. Reads the model as the script has it, its own edits included. Needs reads: { all: true }, so a run left out of the slice never reads as nothing there. Read only. It never says a circuit is off; confirm on site. Structure, linked models and slab or ceiling openings are not read yet.
+
+```ts
+servicesIn(ctx: ScriptContext, spec: ServicesInSpec): ServicesInResult
+```
+
+Topics: hidden services, what is inside the wall, behind the wall, before cutting, before coring, cut a wall, core drill, wall opening, planned opening, pipes in wall, ducts in wall, conduit in wall, live cable, circuit, panel, depth from face, services in zone, zone read, penetration, chase wall
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * Before cutting a wall: what is inside it. An 8 in. wall with a cold water
+ * pipe through it, a 3/4 in. conduit and a receptacle on panel circuit LP-1-3 in
+ * it, and a supply duct running 3 in. off its north face. The script plans a
+ * 12 in. square opening where a new duct should pass and lists what that
+ * opening would cut, then reads the whole wall from its north face.
+ *
+ * checks.servicesIn reads the model only. It names the circuit an item is on
+ * but never says the circuit is off: confirm that on site.
+ *
+ * Run locally with `npm run example -- services-in-wall`.
+ */
+import { building, checks, defineScript, equipment, routes, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Plan a duct opening in a wall and list the services it would cut." });
+    const p = (x: number, y: number) => ({ x: ft(640 + x), y: ft(y) });
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const wall = building.wall(ctx, { level, from: p(0, 0), to: p(20, 0), thickness: inch(8), height: ft(10) });
+
+    routes.along(ctx, {
+      level, domain: "pipe", size: routes.pipe(inch(1), "copper"), height: ft(4), insulation: null,
+      system: { id: "services-in-dcw", kind: "domestic_cold_water", name: "Domestic cold water" },
+      points: [p(5, -3), p(5, 3)],
+    });
+    const conduit = routes.along(ctx, {
+      level, domain: "conduit", size: routes.conduit(inch(0.75), "emt"), height: ft(4.5),
+      system: { id: "services-in-power", kind: "power", name: "Receptacle branch" },
+      points: [p(6, 0), p(16, 0)],
+    }).segment(1);
+    routes.along(ctx, {
+      level, domain: "duct", size: routes.round(inch(6)), height: ft(7),
+      system: { id: "services-in-sa", kind: "supply_air", name: "Supply air" },
+      points: [p(2, 10 / 12), p(18, 10 / 12)],
+    });
+    const panel = equipment.place(ctx, { level, type: "builtin:panelboard-225@1", mark: "LP-1", at: p(30, 10) });
+    const outlet = equipment.place(ctx, { level, type: "builtin:gfci-receptacle@1", mark: "GFCI-1", at: p(16, 0), height: ft(4) });
+    const circuit = ctx.id("lp-1-3");
+    ctx.edit({ type: "create_service_link", linkId: circuit, sourceId: panel.id, positions: [3], electrical: { ratingA: 20 }, description: "Receptacles", members: [{ elementId: outlet.id }] });
+    // The conduit carries that circuit.
+    routes.assignServiceRuns(ctx, circuit, [conduit]);
+
+    // The planned opening: 12 in. square, centred 6 ft along and 4 ft 6 in. up.
+    const opening = building.wallOpening(ctx, { wall, along: ft(6), sill: ft(4), width: inch(12), height: inch(12), mark: "NEW-DUCT" });
+    const cut = checks.servicesIn(ctx, { opening, margin: inch(0) });
+    const wholeWall = checks.servicesIn(ctx, { wall, face: "left", margin: inch(4) });
+
+    const row = (i: (typeof cut.items)[number]) => ({
+      id: i.id, kind: i.kind, carries: i.carries ?? i.name, size: i.size,
+      // A length's value is in metres.
+      depthFromFaceIn: i.depthFromFace ? Math.round((i.depthFromFace.value / 0.0254) * 10) / 10 : null,
+      circuits: i.circuits.map((c) => c.circuit),
+    });
+    ctx.report("This opening would cut", cut.items.map(row));
+    ctx.report("Inside the wall, or within 4 in. of it, from the north face", wholeWall.items.map(row));
+    ctx.report("Note", cut.note);
+    ctx.label(`Plan a wall opening: it would cut ${cut.items.length} service item(s)`);
+  },
+});
+```
+
+</details>
+
 ## checks.insulationPenetration
 
 Check one selected insulation proxy against one solid of any material. Use convex flat or shed roofs or flat slabs with optional openings, or a dimensioned rectangular counterpart beam. Use 3 to 64 corners without redundant points. Class-specific beam bodies are unsupported. Read both IDs and their referenced types. Use reads.levels for the complete level list. A legacy partition must identify one level unambiguously. If an add-on registers cutters for either solid, read the complete model without a level or zone filter. Reports the deepest convex piece overlap across separating axes. An ambiguous split at the threshold returns not_verified. Collision requires overlap above tolerance (default 1 mm, plus 0.000001 mm for rounding). Shared faces and overlapping bounds alone are clear. Missing or unsupported geometry returns not_verified. Reports both IDs, penetrationMm and toleranceMm. No edits or automatic selection.
@@ -460,6 +545,66 @@ export default defineScript({
       ctx.note({ publicNote: "Checked the stair arrival before and after extending the opening, then restored the flush edge." });
     }
     ctx.label("Check a stair against its upper slab and repair a 500 mm gap");
+  },
+});
+```
+
+</details>
+
+## checks.partialApplyPlan
+
+Keep some of a proposal's changes and drop the rest: runs the commands in memory on the working model, then checks the kept changes alone the way the editor's review queue does before applying them. missingDependencies names each kept change that needs a dropped one (a door in a new wall, a tag on a new part, joined pieces of run): keep both or drop both. ok is true only when the reduced change also passes the kernel's validation; same is true when every change is kept. Needs reads: { all: true }. Reads only; nothing is saved.
+
+```ts
+partialApplyPlan(ctx: ScriptContext, spec: { commands: readonly Record<string, unknown>[]; keep: readonly string[] }): { ok: boolean; same: boolean; changes: readonly { id: string; kind: string; label: string; status: "added" | "modified" | "removed"; kept: boolean }[]; kept: readonly string[]; dropped: readonly string[]; unknown: readonly string[]; missingDependencies: readonly { kept: string; needs: string }[]; problem?: string; writes: readonly { elementId: string; removed: boolean }[] }
+```
+
+Topics: review, proposal, keep, drop, partial apply, approve in part, dependency, hosted door, assistant changes
+
+Search phrases: keep some changes, review each change, drop one change, partial approval
+
+<details><summary>Example script</summary>
+
+```ts
+/** Keep some of a proposal's changes: a door can't be kept without its new partition; three independent changes can. */
+import { checks, defineScript } from "@permitzip/bim-script";
+
+const FT = 304.8;
+const IN = 25.4;
+const at = (x: number, y: number) => ({ x: Math.round(x), y: Math.round(y) });
+
+// The Showcase review queue's "Studio phone room and glazing pass" (sheet G-731), staged here in memory.
+const PROPOSAL = [
+  {
+    type: "create_element", elementId: "w-phone-room", levelId: "L1", kind: "wall", typeId: "type-wall-interior",
+    placement: { kind: "line", start: at(40 * FT, 20.5 * FT), end: at(47 * FT, 20.5 * FT) },
+    size: { thicknessMm: Math.round(5 * IN), heightMm: Math.round(12 * FT) },
+  },
+  {
+    type: "add_architecture", levelId: "L1", walls: [], rooms: [], casework: [],
+    openings: [{ openingId: "d-phone-room", wallId: "w-phone-room", kind: "door", offsetMm: Math.round(3.5 * FT), widthMm: Math.round(3 * FT), heightMm: Math.round(7 * FT), mark: "D108" }],
+  },
+  { type: "set_element_values", elementIds: ["d-104"], values: { "architecture.door_operation": "SINGLE_SWING_LEFT" } },
+  { type: "set_element_values", elementIds: ["win-101"], values: { "architecture.shgc": 0.28 } },
+  { type: "set_element_values", elementIds: ["win-102"], values: { "architecture.shgc": 0.28 } },
+];
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  run(ctx) {
+    // The reviewer keeps the door but drops its partition: refused, naming what the door needs.
+    const doorAlone = checks.partialApplyPlan(ctx, { commands: PROPOSAL, keep: ["d-phone-room", "d-104"] });
+    ctx.report("Changes", doorAlone.changes.map((c) => `${c.status} ${c.kind} ${c.label}`));
+    ctx.report("Door without its partition", { ok: doorAlone.ok, missing: doorAlone.missingDependencies, problem: doorAlone.problem });
+
+    // Drop both, keep the three independent changes: they pass the model checks on their own.
+    const independent = checks.partialApplyPlan(ctx, { commands: PROPOSAL, keep: ["d-104", "win-101", "win-102"] });
+    ctx.report("Three independent changes", { ok: independent.ok, kept: `${independent.kept.length} of ${independent.changes.length}`, dropped: independent.dropped, writes: independent.writes });
+
+    // Keeping every change is the same as applying the whole proposal.
+    const all = checks.partialApplyPlan(ctx, { commands: PROPOSAL, keep: doorAlone.changes.map((c) => c.id) });
+    ctx.report("Everything kept", { ok: all.ok, same: all.same });
   },
 });
 ```
@@ -714,6 +859,61 @@ export default defineScript({
     })));
     ctx.report("Fall hazards: guarded length per surface", review.surfaces.map((s) => ({ surface: s.id, kind: s.kind, guarded_ft: feet(s.guardedMm), unguarded_ft: feet(s.unguardedMm), guards: s.guardIds.join(", ") })));
     if (review.skipped.length > 0) ctx.report("Fall hazards: left out", review.skipped);
+  },
+});
+```
+
+</details>
+
+## checks.disciplinesInUse
+
+Which disciplines the whole model draws: one row per discipline with at least one element (its id, its words from the discipline registry and the element count), in registry order. Each element counts once, for the discipline of its class (ObjectClass.discipline), so an add-on's or firm's classes count for the discipline they name. Elements no class recognizes (type records, viewports, organisation rows, run profiles with no class) are counted under unclassified by kind, never dropped; removed records are left out. elements is the total read. The editor's Focused layout reads the same to show a trade's tab only when the model draws that trade. Takes no options. Needs reads: { all: true }: a partial read is refused rather than reported as fewer trades. Read-only.
+
+```ts
+disciplinesInUse(ctx: ScriptContext): DisciplinesInUseReport
+```
+
+Topics: disciplines, discipline, trades, trade, disciplines in use, which trades, element classes, class discipline, focused layout, trade tabs, model summary, unclassified
+
+Search phrases: which trades does this model use, disciplines in the model
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Which disciplines a model draws. checks.disciplinesInUse reads each
+ * element's class and counts the elements of every discipline; elements no
+ * class covers (type records, viewports) are counted by kind, not dropped.
+ *
+ * The editor's Focused layout reads the same thing: it shows a trade's tab
+ * only when the model draws that trade. This script reads a blank model (no
+ * trade yet), draws one wall (and a level, if there is none), and reads
+ * again: Architecture joins the list, so Focused would now show the
+ * Architecture tab. A level is a datum, counted under General.
+ *
+ * Run locally with `npm run example -- disciplines-in-use`.
+ */
+import { building, checks, defineScript, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+const inch = units.in;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Read the disciplines the model draws, draw a wall, read again");
+    const before = checks.disciplinesInUse(ctx);
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    building.wall(ctx, { level, from: { x: ft(0), y: ft(0) }, to: { x: ft(20), y: ft(0) }, thickness: inch(6), height: ft(10) });
+    const after = checks.disciplinesInUse(ctx);
+    const words = (r: typeof before) => r.disciplines.map((d) => `${d.label}: ${d.elements}`);
+    ctx.report("Disciplines before the wall", { disciplines: words(before), unclassified: before.unclassified });
+    ctx.report("Disciplines after the wall", { disciplines: words(after), unclassified: after.unclassified });
+    const joined = after.disciplines.filter((d) => !before.disciplines.some((b) => b.discipline === d.discipline)).map((d) => d.label);
+    ctx.report("Newly drawn disciplines", joined.length > 0 ? joined : ["none"]);
   },
 });
 ```
