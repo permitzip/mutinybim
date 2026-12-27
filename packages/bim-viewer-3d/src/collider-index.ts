@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import { isInstancedMesh, isMesh } from "./scene-objects";
+import { SolidBatch } from "./solid-batch";
 
-const CELL_M = 4;
+export const CELL_M = 4;
 /** A collider over more cells than this is tested by its bounds on every query instead of being listed in each cell. */
 const MAX_CELLS = 4096;
 /** Meshes with more triangles than this are split, so a ray near one wall never reads the rest of its storey. */
@@ -10,25 +11,27 @@ const SPLIT_TRIANGLES = 96;
 const AXIS = 2 ** 21;
 const MAX_CHUNK_LEVEL = 20;
 
-const cellKey = (cx: number, cz: number) => (cx + AXIS / 2) * AXIS + (cz + AXIS / 2);
+export const cellKey = (cx: number, cz: number) => (cx + AXIS / 2) * AXIS + (cz + AXIS / 2);
 
 // Only interaction picks need the mesh and triangle that were drawn. Keep the stand-in and its
 // world transform intact for motion sweeps, which use its local face normals.
-const instanceOwners = new WeakMap<THREE.Object3D, { object: THREE.InstancedMesh; instanceId: number }>();
+const instanceOwners = new WeakMap<THREE.Object3D, { object: THREE.InstancedMesh | SolidBatch; piece: number }>();
 /** The mesh a piece was cut from, and that mesh's number for each of the piece's triangles. */
 const pieceOwners = new WeakMap<THREE.Object3D, { object: THREE.Mesh; faces: readonly number[] }>();
 
 export function interactionHit(hit: THREE.Intersection | undefined): THREE.Intersection | undefined {
   if (!hit) return;
-  const owner = instanceOwners.get(hit.object);
-  if (owner) return { ...hit, ...owner };
-  const piece = pieceOwners.get(hit.object);
-  return piece ? { ...hit, object: piece.object, faceIndex: piece.faces[hit.faceIndex ?? -1] ?? null } : hit;
+  const cut = pieceOwners.get(hit.object);
+  const whole = cut ? { ...hit, object: cut.object, faceIndex: cut.faces[hit.faceIndex ?? -1] ?? null } : hit;
+  const owner = instanceOwners.get(whole.object);
+  if (!owner) return whole;
+  const { object, piece } = owner;
+  return { ...whole, object, ...(object instanceof SolidBatch ? { batchId: piece } : { instanceId: piece }) };
 }
 
-/** What a target from `ColliderSpatialIndex.query` was drawn as: the instanced mesh and its slot, or the mesh itself. */
-export function colliderSource(target: THREE.Object3D): { readonly object: THREE.Object3D; readonly instanceId?: number } {
-  return instanceOwners.get(target) ?? { object: target };
+/** What a target from `ColliderSpatialIndex.query` was drawn as: one of many in a draw and its place there, or the mesh itself. */
+export function colliderSource(target: THREE.Object3D): { readonly object: THREE.Object3D; readonly piece?: number } {
+  return instanceOwners.get(pieceOwners.get(target)?.object ?? target) ?? { object: target };
 }
 
 /** One collider's plan bounds. Its raycast target is only made when a walker comes near it. */
@@ -65,6 +68,9 @@ class Entry {
   shown(): boolean {
     const { source, instance } = this;
     if (!source.visible) return false;
+    const owner = instanceOwners.get(source);
+    if (owner?.object instanceof SolidBatch) return owner.object.visible && owner.object.getVisibleAt(owner.piece);
+    if (source instanceof SolidBatch) return source.getVisibleAt(instance);
     if (instance < 0 || !isInstancedMesh(source)) return true;
     // One instance is hidden by shrinking it to nothing.
     const { array } = source.instanceMatrix;
@@ -79,11 +85,12 @@ class Entry {
   private build(): readonly THREE.Object3D[] {
     const { source, instance, corners, faces } = this;
     if (corners) return pieces(source, this.material, corners, faces);
+    if (source instanceof SolidBatch) return [standInFor(source, instance)];
     if (instance >= 0 && isInstancedMesh(source)) {
       const world = new THREE.Matrix4();
       source.getMatrixAt(instance, world);
       const collider = standIn(source, source.geometry, source.material, world.premultiply(source.matrixWorld));
-      instanceOwners.set(collider, { object: source, instanceId: instance });
+      instanceOwners.set(collider, { object: source, piece: instance });
       return [collider];
     }
     return [source];
@@ -97,6 +104,30 @@ function standIn(source: THREE.Mesh, geometry: THREE.BufferGeometry, material: T
   mesh.matrixWorld.copy(world);
   mesh.layers.mask = source.layers.mask;
   mesh.userData = source.userData;
+  return mesh;
+}
+
+/** Ranges a mesh raycast checks. A single material covers the draw range.
+ * With an array, only the assigned groups inside that range contribute. */
+export function forEachColliderRange(mesh: THREE.Mesh, count: number, visit: (first: number, last: number, material: THREE.Material) => void): void {
+  const { geometry, material } = mesh;
+  const first = Math.max(0, geometry.drawRange.start);
+  const last = Math.min(count, first + geometry.drawRange.count);
+  if (!Array.isArray(material)) {
+    if (material) visit(first, last, material);
+    return;
+  }
+  for (const group of geometry.groups) {
+    const assigned = material[group.materialIndex ?? 0];
+    const from = Math.max(first, group.start), to = Math.min(last, group.start + group.count);
+    if (assigned && from < to) visit(from, to, assigned);
+  }
+}
+
+/** One piece of a batch as a mesh of its own. */
+function standInFor(batch: SolidBatch, piece: number): THREE.Mesh {
+  const mesh = standIn(batch, batch.shapeOf(piece), batch.material, batch.worldOf(piece, new THREE.Matrix4()));
+  instanceOwners.set(mesh, { object: batch, piece });
   return mesh;
 }
 
@@ -141,9 +172,6 @@ function split(mesh: THREE.Mesh): Entry[] {
   const { geometry, matrixWorld } = mesh;
   const position = geometry.getAttribute("position");
   const index = geometry.getIndex();
-  const count = index?.count ?? position.count;
-  const first = Math.max(0, geometry.drawRange.start);
-  const last = Math.min(count, first + geometry.drawRange.count);
   const x = new Float64Array(position.count);
   const z = new Float64Array(position.count);
   // Plan coordinates only: a storey can hold a million vertices, and this runs again after each edit.
@@ -156,13 +184,7 @@ function split(mesh: THREE.Mesh): Entry[] {
     z[i] = m2 * px + m6 * py + m10 * pz + m14;
   }
   const out: Entry[] = [];
-  const materials = mesh.material;
-  // As three draws it: with several materials, only the triangles in a group exist.
-  const groups = Array.isArray(materials)
-    ? geometry.groups.map((g) => ({ from: Math.max(first, g.start), to: Math.min(last, g.start + g.count), material: materials[g.materialIndex ?? 0] }))
-    : [{ from: first, to: last, material: materials }];
-  for (const { from, to, material } of groups) {
-    if (!material) continue;
+  forEachColliderRange(mesh, index?.count ?? position.count, (from, to, material) => {
     const chunks = new Map<number, Entry>();
     for (let i = from; i + 2 < to; i += 3) {
       const a = index ? index.getX(i) : i;
@@ -188,7 +210,7 @@ function split(mesh: THREE.Mesh): Entry[] {
       chunk.include(minX, minZ);
       chunk.include(maxX, maxZ);
     }
-  }
+  });
   return out;
 }
 
@@ -307,6 +329,7 @@ export class ColliderSpatialIndex {
     this.clear();
     this.builds++;
     const box = new THREE.Box3();
+    const pieceBox = new THREE.Box3();
     const instance = new THREE.Matrix4();
     const whole = (mesh: THREE.Mesh, at: number, bounds: THREE.Box3, world: THREE.Matrix4) => {
       box.copy(bounds).applyMatrix4(world);
@@ -318,6 +341,21 @@ export class ColliderSpatialIndex {
     const visit = (obj: THREE.Object3D) => {
       if (!obj.visible || obj.userData?.nonPickable === true) return;
       if (isMesh(obj) && obj.geometry) {
+        if (obj instanceof SolidBatch) {
+          obj.solids.forEach((_, piece) => {
+            const id = obj.getGeometryIdAt(piece);
+            const long = obj.getGeometryRangeAt(id).count > SPLIT_TRIANGLES * 3;
+            if (!long) {
+              const bounds = obj.getBoundingBoxAt(id, pieceBox);
+              if (bounds) whole(obj, piece, bounds, obj.worldOf(piece, instance));
+              return;
+            }
+            let added = false;
+            for (const chunk of split(standInFor(obj, piece))) added = this.insert(chunk) || added;
+            if (added) this.meshCount++;
+          });
+          return;
+        }
         if (!obj.geometry.boundingBox) obj.geometry.computeBoundingBox();
         const bounds = obj.geometry.boundingBox;
         if (!bounds) return;

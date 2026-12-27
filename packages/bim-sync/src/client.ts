@@ -27,7 +27,8 @@ import {
 } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { PointReadsBuilder } from "./point-reads-idle";
-import { ASK_SERVER_TYPES, ASKS_FEATURE, type AskClientMessage, type AskServerMessage, type HeardAsks } from "./meetings/ask-protocol";
+import { ASK_SERVER_TYPES, type AskApproval, type AskClientMessage, type AskReport, type AskServerMessage, type HeardAsks } from "./meetings/ask-agent";
+import { ASKS_FEATURE } from "./meetings/ask-protocol";
 import { MEETINGS_FEATURE, meetingServerMessageSchema, type MeetingAct, type MeetingServerMessage } from "./meetings/protocol";
 import { presenceSchema, type ClientMessage, type Presence, type ServerMessage } from "./protocol";
 import { clientProtocol, peerHas, PROTOCOL_FEATURES, type Protocol } from "./protocol-version";
@@ -334,6 +335,8 @@ export class SyncClient implements SyncAdapter {
   private pendingArea: AreaMessage | null = null;
   /** Predictions for one confirmed head + pending list; re-running them per call is O(edits × model). */
   private viewCache: { readonly confirmed: ModelState; readonly pending: readonly CommandRequest[]; readonly view: ModelState } | null = null;
+  /** What `onView` was last given. */
+  private told: { readonly view: ModelState; readonly confirmed: ModelState | null; readonly pending: number } | null = null;
   /** After an edit, the point index its first check skipped is built from an idle callback (on the confirmed head, else the view). */
   private readonly pointReads = new PointReadsBuilder(() => {
     const confirmed = this.confirmed;
@@ -517,8 +520,17 @@ export class SyncClient implements SyncAdapter {
   }
 
   /** For an assistant: how the change its person asked for is going. False when they no longer want it. */
-  async reportAsk(id: string, state: "working" | "ready", change?: string): Promise<boolean> {
-    const answer = await this.ask({ type: "ask_report", id, state, ...(change ? { change } : {}) }, BRANCH_REQUEST_TIMEOUT_MS, (a): a is Extract<RequestAnswer, { type: "ask_reported" | "request_refused" }> => a.type === "ask_reported" || a.type === "request_refused");
+  reportAsk(id: string | null, report: AskReport): Promise<boolean> {
+    return this.tellAsk({ type: "ask_report", ...(id === null ? {} : { id }), ...report });
+  }
+
+  /** For an assistant: where the app waits for its person to approve what it brought. False when no open request matches. */
+  reportApproval(approval: AskApproval): Promise<boolean> {
+    return this.tellAsk({ type: "ask_approval", ...approval });
+  }
+
+  private async tellAsk(msg: WithoutRequestId<Extract<AskClientMessage, { type: "ask_report" | "ask_approval" }>>): Promise<boolean> {
+    const answer = await this.ask(msg, BRANCH_REQUEST_TIMEOUT_MS, (a): a is Extract<RequestAnswer, { type: "ask_reported" | "request_refused" }> => a.type === "ask_reported" || a.type === "request_refused");
     return answer.type === "ask_reported" && answer.open;
   }
 
@@ -1264,7 +1276,13 @@ export class SyncClient implements SyncAdapter {
     const onView = this.events.onView;
     if (onView) {
       const view = this.view();
-      if (view) onView(view, { confirmedRevision: this.confirmedRevision(), pending: this.pending.length });
+      // The answer that an edit is saved comes after the edit itself. It changes neither model,
+      // and a listener draws the whole building.
+      const { confirmed, told } = this;
+      if (view && !(told && told.view === view && told.confirmed === confirmed && told.pending === this.pending.length)) {
+        this.told = { view, confirmed, pending: this.pending.length };
+        onView(view, { confirmedRevision: this.confirmedRevision(), pending: this.pending.length });
+      }
     }
     this.emitSaveState();
   }

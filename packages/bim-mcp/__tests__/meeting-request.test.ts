@@ -9,9 +9,9 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { createBimToolServer, LOCAL_SCHEMAS } from "@permitzip/bim-mcp";
+import { createBimToolServer, LOCAL_SCHEMAS, type ApprovalGate } from "@permitzip/bim-mcp";
 import { createLocalHost, LOCAL_RUNS_WHERE, startInMemoryModelServer, starterModel, type LocalModelServer } from "@permitzip/bim-mcp/local";
-import { SyncClient, type MeetingAct, type MeetingAsk } from "@permitzip/bim-sync";
+import { SyncClient, type AskChange, type MeetingAct, type MeetingAsk } from "@permitzip/bim-sync";
 import { z } from "zod";
 
 const SOURCE = [
@@ -43,6 +43,7 @@ async function until(done: () => boolean): Promise<void> {
 /** Somebody with the model open, in its meeting. */
 async function inMeeting() {
   let asks: readonly MeetingAsk[] = [];
+  let change: AskChange | null = null;
   let live = false;
   let joined = false;
   const client: SyncClient = new SyncClient(
@@ -53,6 +54,7 @@ async function inMeeting() {
       onMeeting: (m) => {
         if (m.type !== "meeting") return;
         if (m.event.kind === "asks") asks = m.event.asks;
+        if (m.event.kind === "ask_change") change = m.event;
         if (m.event.kind === "state") joined = true;
       },
     },
@@ -62,11 +64,12 @@ async function inMeeting() {
   await until(() => live);
   client.meet({ kind: "join", start: true });
   await until(() => joined);
-  return { say: (act: MeetingAct) => client.meet(act), sees: () => asks, leave: () => client.dispose() };
+  return { say: (act: MeetingAct) => client.meet(act), sees: () => asks, change: (): AskChange | null => change, leave: () => client.dispose() };
 }
 
-async function assistant(approve: () => Promise<boolean>) {
-  const host = createLocalHost({ server: models, repoRoot: resolve(__dirname, "../../.."), approve: "ask" });
+async function assistant(approve: () => Promise<boolean>, { mode = "ask", approvals }: { readonly mode?: "ask" | "auto"; readonly approvals?: ApprovalGate } = {}) {
+  const local = createLocalHost({ server: models, repoRoot: resolve(__dirname, "../../.."), approve: mode });
+  const host = approvals ? { ...local, approvals } : local;
   const client = new Client({ name: "assistant", version: "1.0.0" }, { capabilities: { elicitation: {} } });
   client.setRequestHandler(ElicitRequestSchema, async () => (await approve() ? { action: "accept", content: { approve: true } } : { action: "decline" }));
   const [ours, theirs] = InMemoryTransport.createLinkedPair();
@@ -96,8 +99,11 @@ it("goes from the person's words to a change they approve, and saves nothing bef
 
   const preview = await call("bim_run_script", { model_id: "demo", script: { source: SOURCE, reads: { levels: true } }, request: request?.id });
   expect(preview).toMatchObject({ status: "previewed", request: expect.stringContaining("told it is ready") });
+  expect(preview.next).toContain("unchanged now. That only asks them");
   await until(() => person.sees()[0]?.state === "ready");
   expect(person.sees()[0]?.change).toBe("Add a level");
+  await until(() => person.change() !== null);
+  expect(person.change()).toMatchObject({ id: request?.id, count: 1, drawn: { elements: [{ id: "level-2", kind: "level", elevationMm: 4000 }], removed: [] } });
   expect(await models.head("demo")).toEqual(before);
 
   // The approval is asked exactly as without a meeting: the request isn't even part of what is applied.
@@ -128,7 +134,51 @@ it("says so when the person took the request back, and the preview still works",
   await client.close();
 }, 60_000);
 
-it("ends a request whose change they declined when the assistant listens again", async () => {
+/** One request, previewed. */
+async function brought(person: Awaited<ReturnType<typeof inMeeting>>, call: Awaited<ReturnType<typeof assistant>>["call"]) {
+  const listening = call("bim_model_summary", { model_id: "demo", wait_for_requests: true });
+  person.say({ kind: "ask", text: "a level" });
+  const { requests: [request] } = z.looseObject({ requests: z.array(z.looseObject({ id: z.string() })) }).parse(await listening);
+  const preview = await call("bim_run_script", { model_id: "demo", script: { source: SOURCE, reads: { levels: true } }, request: request?.id });
+  return { preview, ...z.object({ tool: z.string(), args: z.record(z.string(), z.unknown()) }).parse(preview.apply_with) };
+}
+
+it("never says to send it before they have looked where sending it saves it", async () => {
+  const person = await inMeeting();
+  const { client, call } = await assistant(() => Promise.resolve(false), { mode: "auto" });
+  const { preview } = await brought(person, call);
+  expect(preview).toMatchObject({ status: "previewed", approval_asks: "not_asked", request: expect.stringContaining("told it is ready"), next: expect.stringMatching(/^Show the person what it does\. To land it call/) });
+  expect(preview.next).not.toContain("now");
+  person.leave();
+  await client.close();
+}, 60_000);
+
+it("shows them in the meeting where the app waits for their yes, and the app alone decides", async () => {
+  const before = await models.head("demo");
+  const at = "https://bim.example/approvals/one";
+  const says = Promise.withResolvers<boolean>();
+  const approvals: ApprovalGate = {
+    mode: "elicitation",
+    async decide(_extra, _proposal, io) {
+      io.waiting?.({ url: at, message: "Waiting" });
+      return await says.promise ? { approved: true, by: "person" } : { approved: false, declined: true, message: "They declined it." };
+    },
+  };
+  const person = await inMeeting();
+  const { client, call } = await assistant(() => Promise.resolve(false), { approvals });
+  const { args } = await brought(person, call);
+  expect(person.sees()[0]).not.toHaveProperty("approval");
+  const applying = call("bim_apply_output", args);
+  await until(() => person.sees()[0]?.approval === at);
+  expect(await models.head("demo")).toEqual(before);
+  says.resolve(true);
+  expect(await applying).toMatchObject({ status: "saved" });
+  await until(() => person.sees().length === 0);
+  person.leave();
+  await client.close();
+}, 60_000);
+
+it("takes a declined change out of the meeting at once, without the assistant listening again", async () => {
   const before = await models.head("demo");
   const person = await inMeeting();
   const { client, call } = await assistant(() => Promise.resolve(false));
@@ -137,13 +187,10 @@ it("ends a request whose change they declined when the assistant listens again",
   const { requests: [request] } = z.looseObject({ requests: z.array(z.looseObject({ id: z.string() })) }).parse(await listening);
   const preview = await call("bim_run_script", { model_id: "demo", script: { source: SOURCE, reads: { levels: true } }, request: request?.id });
   const { args } = z.object({ tool: z.string(), args: z.record(z.string(), z.unknown()) }).parse(preview.apply_with);
-  await call("bim_apply_output", args);
-  expect(person.sees()).toMatchObject([{ state: "ready" }]);
-  const stop = new AbortController();
-  const again = call("bim_model_summary", { model_id: "demo", wait_for_requests: true }, stop.signal);
-  await until(() => person.sees().length === 0);
-  stop.abort();
-  await expect(again).rejects.toThrow();
+  await until(() => person.sees()[0]?.state === "ready");
+  expect(await call("bim_apply_output", args)).toMatchObject({ status: "not_approved" });
+  await until(() => person.sees()[0]?.state === "stopped");
+  expect(person.sees()[0]).not.toHaveProperty("change");
   expect(await models.head("demo")).toEqual(before);
   person.leave();
   await client.close();

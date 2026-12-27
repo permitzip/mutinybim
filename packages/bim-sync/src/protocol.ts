@@ -1,12 +1,12 @@
 import { z } from "zod";
-import { actorSchema, commandRequestSchema, driveControlValuesSchema, driveFloorSchema, drivePoseSchema, interestSchema, WALK_USE_MAX_CHARS, type BimElement, type Connection, type Interest } from "@permitzip/bim-kernel";
+import { actorSchema, commandRequestSchema, driveControlValuesSchema, driveFloorSchema, drivePoseSchema, interestSchema, saidLoadsSchema, WALK_USE_MAX_CHARS, type BimElement, type Connection, type Interest } from "@permitzip/bim-kernel";
 import { protocolSchema, type Protocol } from "./protocol-version";
 import { scheduleClientMessageSchemas, type ScheduleServerMessage } from "./schedules/protocol";
 import { branchClientMessageSchemas, type BranchServerMessage } from "./branches/protocol";
 import { mergeClientMessageSchemas, type MergeServerMessage } from "./merge/messages";
 import { quantityDeltaRequestSchema, type QuantityDeltaServerMessage } from "./delta/messages";
 import { lineageClientMessageSchemas, type LineageServerMessage } from "./lineages/protocol";
-import { askClientMessageSchemas, type AskServerMessage } from "./meetings/ask-protocol";
+import { askClientMessageSchemas, type AskServerMessage } from "./meetings/ask-agent";
 import { meetingClientMessageSchema, type MeetingServerMessage } from "./meetings/protocol";
 
 /** The names a walk action had before anything could be used by any add-on. A new reader still takes them, with the limits they had. */
@@ -25,7 +25,15 @@ const walkStateSchema = z.object({
    * floor its driver has under it there, its controls, and the steering they hold, 1 left to -1 right. Its `value` is 1 while the sender is at the wheel, else 0.
    * The hub lets one walker at a time be there (walk-leases.ts).
    */
-  drive: z.object({ pose: drivePoseSchema, floor: driveFloorSchema, controls: driveControlValuesSchema.optional(), steer: z.number().min(-1).max(1).optional() }).optional(),
+  drive: z.object({ pose: drivePoseSchema, floor: driveFloorSchema, controls: driveControlValuesSchema.optional(),
+    steer: z.number().min(-1).max(1).optional(),
+    /**
+     * Loads its forks have moved. Someone at the wheel of a truck with forks always says this, so an empty list means
+     * nothing is on them. An older server or page drops it and shows loads where the model has them, and an older page
+     * never says it: absent means nothing is known. Anyone may say where a truck set loads down, also of one that
+     * someone else drives. What is on its forks is its driver's to say.
+     */
+    loads: saidLoadsSchema.optional().catch(undefined) }).optional(),
 });
 export type WalkState = z.infer<typeof walkStateSchema>;
 export const MAX_WALK_STATES = 256;
@@ -157,7 +165,7 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("presence"), presence: presenceSchema }),
   /** The meeting on this model (meetings/protocol.ts): never persisted, never a model edit. */
   meetingClientMessageSchema,
-  /** An assistant hearing what its person asked for in a meeting (meetings/ask-protocol.ts). */
+  /** An assistant hearing what its person asked for in a meeting (meetings/ask-agent.ts). */
   ...askClientMessageSchemas,
   /** What this session measured (regional sessions); the server logs it and shows totals on /metrics. */
   z.object({ type: z.literal("report"), report: z.lazy(() => sessionReportSchema) }),

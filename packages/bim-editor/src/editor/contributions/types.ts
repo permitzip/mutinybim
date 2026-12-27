@@ -1,6 +1,6 @@
 import type { ComponentType, ReactNode } from 'react'
 import type { Command, ElementId, IntakeChoice, ModelState, PartInstance, PartMount, PartTypeDefinition, RunFitting, RunSegment, RunSize, Sheet, StoredDiagramKind, Vec2, ViewElement } from '@permitzip/bim-kernel'
-import type { ModelViewer3D, ScalarHeatmapOverlay, SceneLightEmitter, SceneLightingPreset } from '@permitzip/bim-viewer-3d'
+import type { ModelViewer3D, ScalarHeatmapOverlay, SceneLightingPreset } from '@permitzip/bim-viewer-3d'
 import type { BuildingModelRibbonContext } from '../building-model-ribbon'
 import type { ClickHandler, ProposalGhost } from '../model-session'
 import type { RibbonCommand, RibbonGroup, RibbonTab } from '../ribbon/types'
@@ -49,6 +49,8 @@ export interface RibbonTabContribution extends ContributionBase {
   readonly plan?: string
   /** What New schedule… starts on from this tab. */
   readonly scheduleStart?: string
+  /** The discipline (a class registry discipline id) the tab is for: the Focused layout shows it only when the model has elements of that discipline. */
+  readonly discipline?: string
   /** A secondary tab can offer its own analysis commands. */
   readonly inheritAnalyze?: boolean
 }
@@ -230,8 +232,6 @@ export interface WorkflowServices {
   readonly view3d?: Pick<ModelViewer3D, 'canvasPointOf' | 'onProjectionChange'>
   /** Display or clear a trade-agnostic 3D false-color scalar heatmap overlay over floors/workplanes. */
   readonly setScalarHeatmap?: (overlay: ScalarHeatmapOverlay | null) => void
-  /** Set active 3D scene light emitters (glowing emitter lenses + physical spotlights rendered in evening/night/blackout presets). */
-  readonly setLightEmitters?: (emitters: readonly SceneLightEmitter[]) => void
   /** Switch 3D time-of-day lighting preset (`morning`, `noon`, `afternoon`, `evening`, `night`, `night_blackout`, `no_shadows`). */
   readonly setLightingPreset?: (preset: SceneLightingPreset) => void
   /** Current 3D time-of-day lighting preset. */
@@ -331,6 +331,8 @@ export interface AddonUiManifest {
     readonly plan?: string
     /** What New schedule… starts on from this tab. */
     readonly scheduleStart?: string
+    /** The discipline the tab is for (`ObjectClass.discipline`); a tab with none is always shown in the Focused layout. */
+    readonly discipline?: string
     /** A secondary tab can offer its own analysis commands. */
     readonly inheritAnalyze?: boolean
   }[]

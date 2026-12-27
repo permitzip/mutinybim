@@ -22,7 +22,7 @@ function still() {
     .map(name => [name, new THREE.Group()]));
   const view = Object.create(ModelViewer3D.prototype) as ModelViewer3D;
   Object.assign(view, {
-    mode: "3d", visualStyle: "shaded", activeBackend: null, realisticStyle: null, pace, renderDirty: false, referenceMaterialFrames: 0,
+    mode: "3d", visualStyle: "shaded", activeBackend: null, realisticStyle: null, pace, renderDirty: false, referenceMaterialFrames: 0, bareBatches: [],
     controls: { update: noop, getTarget: noop }, stepWalk: noop, camera: () => camera, size: () => ({ width: 800, height: 600 }),
     origin: { visible: false, position: new THREE.Vector3() }, originAxes: {}, cropOutline: { object: { visible: false } }, planarReflectionController: { activePlaneCount: () => 0 },
     lastRenderedCamPos: camera.position.clone(), lastRenderedCamQuat: camera.quaternion.clone(), lastRenderedZoom: camera.zoom,
@@ -79,6 +79,11 @@ test("changes nobody touched the page for are drawn in the next frame", () => {
   // Reading does not wake it.
   view.getMode();
   view.hasReference("ref");
+  // Audio placement and every incoming pose used to wake a whole building,
+  // even for an editor that has not joined Walk.
+  Object.assign(view, { gameWalk: { pose: () => null } });
+  view.hearWalker("peer");
+  view.updateWalker("peer", { id: "b", name: "Bea", pose: { x: 0, y: 0, z: 8, yaw: 0, pitch: 0, eyeHeight: 1.65 } });
   expect(frame()).toBe(0);
 });
 
