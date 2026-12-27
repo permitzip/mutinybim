@@ -37,7 +37,8 @@ The requirement is one of:
   when the property is missing or empty (`missing-property`), when its value
   has another IFC type (`different-data-type`), or when the text differs
   (`different-value`). It doesn't check a door whose value it can't pin down:
-  two sets with the same name in one place, a property listed twice, a quantity
+  a missing property or set record, two sets with the same name in one place,
+  a property listed twice, a quantity
   set with that name, or anything other than a single value. Those give
   `not-checked`, never a pass.
 

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { isIfcGuid, readStep, type ReadEntity, type StepFile, type StepToken } from "@permitzip/bim-ifc";
+import { isIfcGuid, readStep, type ReadEntity, type StepFile, type StepToken } from "@permitzip/bim-ifc/step-reader";
 import { SaxesParser } from "saxes";
 
 const IDS_NS = "http://standards.buildingsmart.org/IDS";
@@ -143,8 +143,15 @@ function readRule(root: Element): Rule {
 
 class NotCheckable extends Error {}
 
-const refs = (token: StepToken | undefined): number[] =>
-  token?.kind === "ref" ? [token.id] : token?.kind === "list" ? token.items.flatMap((item) => item.kind === "ref" ? [item.id] : []) : [];
+/** An unreadable link must not turn into an absent override and allow a type default. */
+function refs(token: StepToken | undefined): number[] {
+  if (token?.kind === "ref") return [token.id];
+  if (token?.kind === "list" && token.items.length > 0) return token.items.map((item) => {
+    if (item.kind !== "ref") throw new NotCheckable("An IFC relationship contains an unreadable reference.");
+    return item.id;
+  });
+  throw new NotCheckable("An IFC relationship has no readable references.");
+}
 
 /**
  * The door's property sets the way IDS reads them: sets attached to the
@@ -156,22 +163,42 @@ const refs = (token: StepToken | undefined): number[] =>
 function propertyIndex(step: StepFile) {
   const occurrenceSets = new Map<number, number[]>();
   const typeOf = new Map<number, number[]>();
+  const resolve = (id: number): ReadEntity => {
+    const item = step.entities.get(id);
+    if (!item) throw new NotCheckable("A door's property or type refers to a missing record.");
+    return item;
+  };
   for (const entity of step.entities.values()) {
-    if (entity.type === "IFCRELDEFINESBYPROPERTIES") {
-      for (const object of refs(entity.args[4])) occurrenceSets.set(object, [...occurrenceSets.get(object) ?? [], ...refs(entity.args[5])]);
-    } else if (entity.type === "IFCRELDEFINESBYTYPE") {
-      for (const object of refs(entity.args[4])) typeOf.set(object, [...typeOf.get(object) ?? [], ...refs(entity.args[5])]);
+    const byType = entity.type === "IFCRELDEFINESBYTYPE";
+    if (!byType && entity.type !== "IFCRELDEFINESBYPROPERTIES") continue;
+    const index = byType ? typeOf : occurrenceSets;
+    const link = entity.args[5];
+    for (const object of refs(entity.args[4])) {
+      if (step.entities.get(object)?.type !== IFC_ENTITY) continue;
+      const items = index.get(object) ?? [];
+      if (!byType && link?.kind === "typed" && link.type === "IFCPROPERTYSETDEFINITIONSET") {
+        for (const id of refs(link.value)) items.push(id);
+      } else if (link?.kind === "ref") items.push(link.id);
+      else throw new NotCheckable("A door's property set or type cannot be read.");
+      index.set(object, items);
     }
   }
   const named = (setIds: readonly number[], setName: string) => {
-    const hits = setIds.map((id) => step.entities.get(id)).filter((set) => set?.args[2]?.kind === "string" && set.args[2].value === setName);
+    const hits = setIds.map(resolve).filter((set) => {
+      if (set.args[2]?.kind !== "string") throw new NotCheckable("A door's property set name cannot be read.");
+      return set.args[2].value === setName;
+    });
     if (hits.some((set) => set?.type === "IFCELEMENTQUANTITY")) throw new NotCheckable("A quantity set has the required property set name. Quantities aren't checked.");
     if (hits.length > 1) throw new NotCheckable("A door has two property sets with the required name in one place.");
-    return hits[0]?.type === "IFCPROPERTYSET" ? hits[0] : undefined;
+    if (hits[0] && hits[0].type !== "IFCPROPERTYSET") throw new NotCheckable("The named set is not an IFC property set.");
+    return hits[0];
   };
   const propertyIn = (set: ReadEntity | undefined, baseName: string) => {
     if (!set) return undefined;
-    const hits = refs(set.args[4]).map((id) => step.entities.get(id)).filter((item) => item?.args[0]?.kind === "string" && item.args[0].value === baseName);
+    const hits = refs(set.args[4]).map(resolve).filter((item) => {
+      if (item.args[0]?.kind !== "string") throw new NotCheckable("A door's property name cannot be read.");
+      return item.args[0].value === baseName;
+    });
     if (hits.length > 1) throw new NotCheckable("A property set holds the required property twice.");
     if (hits[0] && hits[0].type !== "IFCPROPERTYSINGLEVALUE") throw new NotCheckable("The required property isn't a single value. Only single values are checked.");
     return hits[0];
@@ -179,7 +206,9 @@ function propertyIndex(step: StepFile) {
   return (objectId: number, rule: Extract<Rule, { facet: "property" }>) => {
     const types = typeOf.get(objectId) ?? [];
     if (types.length > 1) throw new NotCheckable("A door is assigned to more than one type.");
-    const typeSets = types[0] === undefined ? [] : refs(step.entities.get(types[0])?.args[5]);
+    const type = types[0] === undefined ? undefined : resolve(types[0]);
+    if (type && type.type !== "IFCDOORTYPE" && type.type !== "IFCDOORSTYLE") throw new NotCheckable("The assigned type is not a door type.");
+    const typeSets = !type || type.args[5]?.kind === "null" ? [] : refs(type.args[5]);
     return propertyIn(named(occurrenceSets.get(objectId) ?? [], rule.propertySet), rule.baseName)
       ?? propertyIn(named(typeSets, rule.propertySet), rule.baseName);
   };

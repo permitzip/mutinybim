@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import * as THREE from "three";
 import type { ViewFlashlight, ViewFog, ViewMood } from "@permitzip/bim-kernel";
-import type { ScenePresetConfig } from "./scene-lighting";
+import type { SceneFog, ScenePresetConfig } from "./scene-lighting";
 
 /** Clear air, in the light of day. */
 const FOG_HEX = 0xc6ced4;
@@ -13,9 +13,45 @@ function dim(hex: number, by: number): number {
 }
 
 /**
+ * Eyes open up in the dark. With this, darker never looks brighter anywhere:
+ * daylight falls by more than the picture gains.
+ */
+const EYES_OPEN = 3;
+/** Opening up takes a second or two. They close at once, so lights that come on don't dazzle. */
+const EYES_OPEN_S = 0.6;
+
+/**
+ * How far eyes are open, 1 in full light. They go by how dark the place is set,
+ * never by what is in the picture, so a flashlight swept across a wall changes nothing.
+ */
+export class Eyes {
+  private aim = 1;
+  private now = 1;
+
+  get open(): number {
+    return this.now;
+  }
+
+  /** The place is this dark now. `atOnce` for a picture nobody walked into. */
+  see(open: number, atOnce: boolean): void {
+    this.aim = open;
+    this.now = atOnce ? open : Math.min(this.now, open);
+  }
+
+  /** One frame. True when they opened further. */
+  step(dt: number): boolean {
+    if (this.now === this.aim) return false;
+    this.now += (this.aim - this.now) * (1 - Math.exp(-dt / EYES_OPEN_S));
+    if (this.aim - this.now < 0.01) this.now = this.aim;
+    return true;
+  }
+}
+
+/**
  * The light settings of a view with its mood taken into account. Darkness takes
  * away what comes from outdoors (sun, sky, fill, what surfaces reflect of it)
- * and leaves every lamp alone. Fog is as light as the day it hangs in.
+ * and leaves every lamp alone, and eyes open up for what is left. Fog is as
+ * light as the day it hangs in.
  */
 export function moodLight(cfg: ScenePresetConfig, mood: Pick<ViewMood, "darkness" | "fog">): ScenePresetConfig {
   const darkness = Math.min(1, Math.max(0, mood.darkness ?? 0));
@@ -24,6 +60,7 @@ export function moodLight(cfg: ScenePresetConfig, mood: Pick<ViewMood, "darkness
   const day = 1 - darkness;
   const lit: ScenePresetConfig = darkness === 0 ? cfg : {
     ...cfg,
+    eyesOpen: 1 + EYES_OPEN * darkness ** 2,
     daylight: day,
     backgroundHex: dim(cfg.backgroundHex, day),
     envIntensity: cfg.envIntensity * day,
@@ -34,12 +71,17 @@ export function moodLight(cfg: ScenePresetConfig, mood: Pick<ViewMood, "darkness
   return fog ? { ...lit, fog: fogOf(fog, cfg, day) } : lit;
 }
 
-function fogOf(fog: ViewFog, cfg: ScenePresetConfig, day: number): { readonly colorHex: number; readonly density: number } {
+/** The same light, seen with `offset` added to the exposure: more is brighter. */
+export function exposedBy(cfg: ScenePresetConfig, offset: number): ScenePresetConfig {
+  return offset === 0 ? cfg : { ...cfg, exposure: Math.max(0, cfg.exposure + offset) };
+}
+
+function fogOf(fog: ViewFog, cfg: ScenePresetConfig, day: number): SceneFog {
   // The fog of a dark preset is dark too, unless the view says its color.
   const color = new THREE.Color(fog.color ?? FOG_HEX);
   if (!fog.color && cfg.mood !== "day") color.multiply(new THREE.Color(cfg.backgroundHex));
   // three.js fades by 1 - exp(-(density x distance)²).
-  return { colorHex: color.multiplyScalar(day).getHex(), density: Math.sqrt(-Math.log(LOST_AT)) / (fog.visibilityMm / 1000) };
+  return { colorHex: color.multiplyScalar(day).getHex(), density: Math.sqrt(-Math.log(LOST_AT)) / (fog.visibilityMm / 1000), ...(fog.sky ? { sky: true } : {}) };
 }
 
 /** Lamps flicker in this many groups, so a room doesn't blink as one and a thousand lamps cost the same as four. */

@@ -22,7 +22,7 @@ function still() {
     .map(name => [name, new THREE.Group()]));
   const view = Object.create(ModelViewer3D.prototype) as ModelViewer3D;
   Object.assign(view, {
-    mode: "3d", visualStyle: "shaded", activeBackend: null, realisticStyle: null, pace, renderDirty: false, referenceMaterialFrames: 0,
+    mode: "3d", visualStyle: "shaded", activeBackend: null, realisticStyle: null, pace, renderDirty: false, referenceMaterialFrames: 0, bareBatches: [],
     controls: { update: noop, getTarget: noop }, stepWalk: noop, camera: () => camera, size: () => ({ width: 800, height: 600 }),
     origin: { visible: false, position: new THREE.Vector3() }, originAxes: {}, cropOutline: { object: { visible: false } }, planarReflectionController: { activePlaneCount: () => 0 },
     lastRenderedCamPos: camera.position.clone(), lastRenderedCamQuat: camera.quaternion.clone(), lastRenderedZoom: camera.zoom,
@@ -115,7 +115,7 @@ test("a walker's flashlight is in the reflections as well as the frame, so the n
   const pass = () => { lights.push(scene.children.filter((o) => o instanceof THREE.SpotLight && o.visible).length); };
   Object.assign(view, {
     scene, camera: () => camera, gameWalkOn: true, walkUse: undefined,
-    company: { step: noop }, gameWalk: { step: noop, pose: noop }, walkPlay: { step: noop }, avatars: { step: noop, group: {} }, marks: { step: noop, group: {} },
+    company: { step: noop }, gameWalk: { step: noop, pose: noop }, walkEffects: { reading: false }, walkPlay: { step: noop }, avatars: { step: noop, group: {} }, marks: { step: noop, group: {} },
     walkLighting: { step: noop, show: (on: boolean, from?: THREE.Camera) => flashlight.show(on, from) },
     planarReflectionController: { activePlaneCount: () => 1, render: pass }, renderer: { render: pass, info: { reset: noop } },
   });

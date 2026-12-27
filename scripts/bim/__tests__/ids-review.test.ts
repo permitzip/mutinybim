@@ -201,6 +201,18 @@ describe("a literal text property requirement", () => {
     expect(checkStatus(encode(withRecords(issued.text, typed(door, "EXISTING"))))).toMatchObject({ status: "pass", checked: 1 });
   });
 
+  it("does not pass by inheriting from a type through broken occurrence evidence", () => {
+    const issued = issueSyntheticIfc(["Entrée & Est"]);
+    const { door, line } = statusLineOf(issued.text, issued.report.globalIds["door-0"]!);
+    const missingProperty = issued.text.replace(line, "");
+    const missingSet = withRecords(issued.text, `#99906=IFCRELDEFINESBYPROPERTIES('1AAAAAAAAAAAAAAAAAAAA5',$,$,$,(#${door}),#99905);`);
+    for (const broken of [missingProperty, missingSet]) {
+      expect(checkStatus(encode(withRecords(broken, typed(door, "NEW"))))).toMatchObject({
+        status: "not-checked", code: "unsupported-ifc",
+      });
+    }
+  });
+
   it("refuses property rules and IFC data it can't read without guessing", () => {
     const { bytes, text, report } = issueSyntheticIfc(["Entrée & Est"]);
     const source = statusIds.toString("utf8");
