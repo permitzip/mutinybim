@@ -94,13 +94,13 @@ export function showcaseRenovationPhases(): readonly Command[] {
         { runs: [{ text: "Run the phasing example to set up a renovation like this one." }] },
       ],
     },
-    { type: "place_viewport", viewportId: "vp-a1103-doors-before", sheetId, viewId: "view-a1103-doors-before", center: { x: 60, y: 244 }, title: "none" },
-    { type: "place_viewport", viewportId: "vp-a1103-doors-after", sheetId, viewId: "view-a1103-doors-after", center: { x: 130, y: 244 }, title: "none" },
     { type: "place_viewport", viewportId: "vp-a1103-existing", sheetId, viewId: "view-a1103-existing", center: { x: 95, y: 90 }, scale: 100 },
     { type: "place_viewport", viewportId: "vp-a1103-demolition", sheetId, viewId: "view-a1103-demolition", center: { x: 250, y: 90 }, scale: 100 },
     { type: "place_viewport", viewportId: "vp-a1103-new", sheetId, viewId: "view-a1103-new", center: { x: 95, y: 178 }, scale: 100 },
     { type: "place_viewport", viewportId: "vp-a1103-existing-south", sheetId, viewId: "view-a1103-existing-south", center: { x: 234, y: 166 }, scale: 125 },
     { type: "place_viewport", viewportId: "vp-a1103-new-south", sheetId, viewId: "view-a1103-new-south", center: { x: 234, y: 216 }, scale: 125 },
+    { type: "place_viewport", viewportId: "vp-a1103-doors-before", sheetId, viewId: "view-a1103-doors-before", center: { x: 55, y: 244 }, title: "none" },
+    { type: "place_viewport", viewportId: "vp-a1103-doors-after", sheetId, viewId: "view-a1103-doors-after", center: { x: 125, y: 244 }, title: "none" },
   ];
 }
 
