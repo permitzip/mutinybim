@@ -73,6 +73,8 @@ export type ScheduleModel = Pick<ModelState, "elements"> & {
 };
 
 export interface ScheduleEngineContext {
+  /** Group by grid precision for interactive reads and edits. Other consumers use the printed schedule. */
+  readonly grid?: boolean;
   readonly viewId: string;
   readonly revision: number;
   /** Classes, fields and relationships. Absent: the kernel's built-in registry. */
@@ -164,6 +166,8 @@ export interface ScheduleSession {
   readonly definition: ScheduleDefinitionV2;
   /** What the rows and their fields read off the model; absent: nothing beyond the definition (a static table). */
   reads?(): ScheduleReads;
+  /** Non-total member values that differ despite matching rendered text. For exact numeric reads. */
+  rawDifferences?(key: RowKey): ReadonlySet<ColumnId>;
   rows(): RowSet;
   /** `count` rows from `offset` at the current revision (a scroll fetch); cost is the window, not the schedule. Groups and totals stay whole. */
   window(offset: number, count: number): RowSet;
@@ -728,6 +732,7 @@ class Session implements ScheduleSession {
     private readonly viewId: string,
     revision: number,
     registry: Registry,
+    grid = false,
   ) {
     this.registry = registry;
     this.elements = model.elements;
@@ -799,7 +804,8 @@ class Session implements ScheduleSession {
     const parameterPaths = new Set(definition.columns.flatMap((c) => (c.kind === "parameter" ? [c.path] : [])));
     this.sortSpecs = sortSpecs.map((s) => ({ path: s.path, reader: planner.reader(s.path, undefined, parameterPaths.has(s.path)), desc: s.direction === "desc" }));
     this.groupReaders = groupPaths.map((p) => planner.reader(p, undefined, parameterPaths.has(p)));
-    this.texts = plans.map((p) => columnText(p.out, p.def, this.profile));
+    const display = grid && definition.display.profile === V1_SCHEDULE_PROFILE_ID ? PROFILE_US_FEET_INCHES : this.profile;
+    this.texts = plans.map((p) => columnText(p.out, p.def, display, grid));
     this.groupTexts = groupPaths.map((path, g) => {
       const kind = this.groupReaders[g]?.type.kind;
       const shown = this.texts[plans.findIndex((p) => p.path === path && p.kind !== undefined)];
@@ -1305,6 +1311,18 @@ class Session implements ScheduleSession {
 
   // ------------------------------------------------------------ public
 
+  rawDifferences(key: RowKey): ReadonlySet<ColumnId> {
+    const row = this.outByKey.get(key);
+    if (!row || row.elementIds.length < 2) return EMPTY_VARYING;
+    const differences = new Set<ColumnId>();
+    this.plans.forEach((p, i) => {
+      if (i === this.countColumn || p.expand || (p.totalRule && p.kind) || row.varying.has(p.def.id)) return;
+      const value = row.cells[i] ?? null;
+      if (row.elementIds.some((id) => !sameCell(this.rowsByKey.get(id)?.cells[i] ?? null, value))) differences.add(p.def.id);
+    });
+    return differences;
+  }
+
   rows(): RowSet {
     return this.slice(this.out, null);
   }
@@ -1608,7 +1626,7 @@ const CATALOGS: Readonly<Record<string, (elements: Elements) => BimElement[]>> =
 /** Open a schedule: build every row once and keep what each row read, for `apply`. Throws `ScheduleDefinitionError` naming every problem. */
 export function openSchedule(model: ScheduleModel, definition: ScheduleDefinitionV2, ctx: ScheduleEngineContext): ScheduleSession {
   if (isStaticScheduleDefinition(definition)) return openStaticSchedule(definition, ctx, unitSystemOf(model));
-  return new Session(model, definition, ctx.viewId, ctx.revision, ctx.registry ?? builtinRegistry());
+  return new Session(model, definition, ctx.viewId, ctx.revision, ctx.registry ?? builtinRegistry(), ctx.grid);
 }
 
 /**
