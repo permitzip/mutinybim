@@ -93,8 +93,8 @@ function entryFooting(): readonly Command[] {
   return [
     { type: "create_element", elementId: DOOR_CLEARANCE_IDS.footing, levelId: "L1", kind: "component", category: "footing", classId: "struct.footing_pad", placement: { kind: "point", position: at(7, 0) },
       size: { widthMm: Math.round(5 * FT), depthMm: Math.round(5 * FT) }, baseOffsetMm: Math.round(-8 * IN), values: { "struct.footing_thickness_mm": Math.round(12 * IN), mark: "P109-F1" } },
-    bar(x1, false, -16, -16.6875, "P109-F1-X1"), bar(x2, false, 16, -16.6875, "P109-F1-X2"),
-    bar(y1, true, -16, -16.0625, "P109-F1-Y1"), bar(y2, true, 16, -16.0625, "P109-F1-Y2"),
+    bar(x1, false, -21, -16.6875, "P109-F1-X1"), bar(x2, false, 21, -16.6875, "P109-F1-X2"),
+    bar(y1, true, -24, -16.0625, "P109-F1-Y1"), bar(y2, true, 24, -16.0625, "P109-F1-Y2"),
   ];
 }
 
