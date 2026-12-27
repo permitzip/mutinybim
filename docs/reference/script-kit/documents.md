@@ -214,7 +214,7 @@ Live design metrics of the whole model: gross floor area (total, by use from eac
 designMetrics(ctx: ScriptContext, options?: { occupancyKey?: string; cost?: DesignMetricsCostInput }): DesignMetricsRead
 ```
 
-Topics: design metrics, gross area, gross floor area, gfa, gsf, area by use, area by level, element counts, live cost, cost per area, price list, massing, feasibility
+Topics: design metrics, gross area, gfa, gsf, area by use, area by level, element counts, live cost, cost per area, price list, massing, feasibility
 
 <details><summary>Example script</summary>
 

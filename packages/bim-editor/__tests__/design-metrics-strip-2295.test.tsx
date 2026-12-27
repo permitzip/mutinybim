@@ -81,6 +81,7 @@ describe('design metrics strip (#2295)', () => {
     fireEvent.change(screen.getByTestId('design-metrics-book'), { target: { value: 'b1' } })
     await screen.findByTestId('design-metrics-cost-total')
     const first = screen.getByTestId('design-metrics-cost').textContent
+    fireEvent.click(screen.getByTestId('design-metrics-set-baseline'))
     // The book changes on the server; reload reads it again and the cost follows.
     book = { ...book, rates: [rate('F1', 3_000)] }
     await act(async () => {
@@ -88,6 +89,7 @@ describe('design metrics strip (#2295)', () => {
     })
     await waitFor(() => expect(reads).toHaveLength(2))
     await waitFor(() => expect(screen.getByTestId('design-metrics-cost').textContent).not.toBe(first))
+    expect(screen.getByTestId('design-metrics-change')).toHaveTextContent(/different bases/)
     fireEvent.change(screen.getByTestId('design-metrics-book'), { target: { value: '__no_cost__' } })
     expect(screen.getByTestId('design-metrics-cost')).toHaveTextContent(/No cost basis/)
   })

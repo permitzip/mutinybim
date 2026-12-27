@@ -201,11 +201,22 @@ describe("design metrics (#2295)", () => {
   it("takes a priced takeoff's total and names what it couldn't price", () => {
     const priced = {
       source: { id: "firm:budget", party: { kind: "owner", id: "o", label: "Owner" }, basis: "estimate", currency: "USD", effectiveDate: "2026-12-01" },
-      lines: [], unpriced: [{ takeoffKey: "k", groupLabel: "Walls", measure: "qto.area", reason: "no rate", elementCount: 3 }],
+      rateSnapshot: "rates-1", lines: [], unpriced: [{ takeoffKey: "k", groupLabel: "Walls", measure: "qto.area", reason: "no rate", elementCount: 3 }],
       noRate: [], total: usd(1_234), coverage: { status: "partial", pricedCount: 1, unpricedCount: 1 }, totalProvenance: { lines: [] },
     } as unknown as PricedTakeoff;
     const c = designMetricsCost(designMetrics(massing()), { priced });
     expect(c).toMatchObject({ state: "priced", from: "price_list", total: usd(1_234), coverage: "partial", unpriced: [{ what: "Walls", elementCount: 3 }] });
+    const metrics = designMetrics(massing());
+    const read = (p: PricedTakeoff) => ({ ...metrics, cost: designMetricsCost(metrics, { priced: p }) });
+    const first = read(priced);
+    const delta = (p: PricedTakeoff) => designMetricsChange(first, read(p)).cost;
+    expect(delta({ ...priced, total: usd(1_235) })).toEqual({ amount: usd(1) });
+    expect(delta({ ...priced, rateSnapshot: "rates-2" })).toHaveProperty("withheld");
+    expect(delta({ ...priced, source: { ...priced.source, currency: "EUR" } })).toHaveProperty("withheld");
+    expect(delta({ ...priced, unpriced: priced.unpriced.map(u => ({ ...u, groupLabel: "Exterior walls" })) })).toEqual({ amount: usd(0) });
+    expect(delta({ ...priced, unpriced: priced.unpriced.map(u => ({ ...u, stageId: "stage-2" })) })).toHaveProperty("withheld");
+    const missing = (stageId: string) => read({ ...priced, unpriced: [], noRate: [{ system: "sys", code: "W", stageId, groupLabel: "Walls", elementCount: 3 }] });
+    expect(designMetricsChange(missing("a"), missing("b")).cost).toHaveProperty("withheld");
   });
 
   it("compares like with like: the change is withheld across models, use keys or cost bases", () => {
@@ -223,6 +234,7 @@ describe("design metrics (#2295)", () => {
     const dearer: DesignMetricsRates = { currency: "USD", uses: { residential: { hardCost: { amount: usd(250), per: "ft2" } } } };
     expect(designMetricsChange(priced(a), priced(b, dearer)).cost).toMatchObject({ withheld: expect.stringMatching(/different bases/) });
     expect(designMetricsChange(a, b).cost).toMatchObject({ withheld: expect.stringMatching(/both sides/) });
+    expect(designMetricsChange(priced(a), priced({ ...a, occupancyKey: "program.use" })).cost).toMatchObject({ withheld: expect.stringMatching(/program.use/) });
     expect(designMetricsChange(a, designMetrics(now(), { occupancyKey: "zz.program" })).grossArea).toMatchObject({ withheld: expect.stringMatching(/zz.program/) });
     expect(designMetricsChange(a, designMetrics(massing("another"))).grossArea).toMatchObject({ withheld: expect.stringMatching(/two models/) });
   });

@@ -1,8 +1,10 @@
+import { sha256HexOf } from "@permitzip/bim-authorship";
+import { canonicalJson } from "../canonical";
 import { addMoney, convert, isCurrencyCode, measure, multiplyMoney, unitAllowed, zeroMoney, type Measure, type MoneyAmount, type UnitCode } from "@permitzip/bim-units";
 import type { PricedTakeoff } from "../cost/price";
 import { organizationOf } from "../organization/model";
 import { activePackSet, withDefaultModelStatePacks } from "../packs/scope";
-import type { PackSet } from "../packs/set";
+import { packSetReadsRecorded, type PackSet } from "../packs/set";
 import { registerRevisionCarry } from "../revision-carry";
 import { storedField } from "../stored-record";
 import { elementsOfKind, elementValues } from "../store";
@@ -249,8 +251,9 @@ function derive(index: MetricsIndex, from: Elements, to: Elements, changedIds: r
 
 function indexFor(elements: Elements, key: string): MetricsIndex {
   const set = activePackSet();
+  if (packSetReadsRecorded()) return build(elements, set, key);
   let byKey = indexes.get(elements);
-  if (!byKey) indexes.set(elements, (byKey = new Map()));
+  if (!byKey) indexes.set(elements, (byKey = new Map<string, MetricsIndex>()));
   let index = byKey.get(key);
   if (!index || index.set !== set) {
     index = build(elements, set, key);
@@ -262,9 +265,9 @@ function indexFor(elements: Elements, key: string): MetricsIndex {
 /** Make `to`'s index from `from`'s, for each use key read on `from`. No-op when nothing read `from`. */
 export function carryDesignMetrics(from: Elements, to: Elements, changedIds: readonly string[]): void {
   const byKey = indexes.get(from);
-  if (!byKey || from === to) return;
+  if (!byKey || from === to || packSetReadsRecorded()) return;
   let next = indexes.get(to);
-  if (!next) indexes.set(to, (next = new Map()));
+  if (!next) indexes.set(to, (next = new Map<string, MetricsIndex>()));
   for (const [key, index] of byKey) if (!next.has(key)) next.set(key, derive(index, from, to, changedIds));
 }
 
@@ -306,7 +309,7 @@ export function designMetricsOf(elements: Elements, options: DesignMetricsOption
   const set = activePackSet();
   let byKey = reads.get(elements);
   const hit = byKey?.get(key);
-  if (hit && hit.set === set) return hit.core;
+  if (hit && hit.set === set && !packSetReadsRecorded()) return hit.core;
   const index = indexFor(elements, key);
   // The phases are read only when some floor names a demolition phase.
   let org: ReturnType<typeof organizationOf> | null = null;
@@ -392,7 +395,8 @@ export function designMetricsOf(elements: Elements, options: DesignMetricsOption
     },
     counts: { total: index.total, byKind: Object.fromEntries([...index.kinds].sort((a, b) => cmp(a[0], b[0]))) },
   };
-  if (!byKey) reads.set(elements, (byKey = new Map()));
+  if (packSetReadsRecorded()) return core;
+  if (!byKey) reads.set(elements, (byKey = new Map<string, { readonly set: PackSet; readonly core: DesignMetricsCore }>()));
   byKey.set(key, { set, core });
   return core;
 }
@@ -421,6 +425,8 @@ export interface DesignMetricsCostUseLine {
 }
 
 export interface DesignMetricsUnpriced {
+  /** Stable pricing identity, independent of the label or order of display. */
+  readonly identity?: string;
   /** The use, or the price list's group, that has no price. */
   readonly what: string;
   readonly reason: string;
@@ -432,7 +438,7 @@ export type DesignMetricsCost =
   | {
       readonly state: "priced";
       readonly from: "rates" | "price_list";
-      /** The price list's id and date (from a price list), or the rates' digest of uses and amounts (from rates): two costs compare only when this matches. */
+      /** Price list and rate snapshot or per-use rates. Empty if the snapshot was unavailable. */
       readonly basisKey: string;
       readonly currency: string;
       /** The priced lines added. Never includes what has no price. */
@@ -469,9 +475,9 @@ export function designMetricsRatesProblem(rates: unknown): string | null {
 function ratesKey(r: DesignMetricsRates): string {
   const uses = Object.keys(r.uses).sort(cmp).map((u) => {
     const h = r.uses[u]?.hardCost;
-    return h ? `${u}=${h.amount.minor}/${h.per}` : `${u}=`;
+    return [u, h?.amount.minor, h?.per];
   });
-  return `rates:${r.currency}:${uses.join(";")}`;
+  return `rates:${sha256HexOf(canonicalJson([r.currency, uses]))}`;
 }
 
 /** The cost of the metrics under what the reader bound; `not_bound`, in words, when nothing is. */
@@ -487,7 +493,7 @@ export function designMetricsCost(metrics: Pick<DesignMetrics, "grossArea">, bas
   for (const line of metrics.grossArea.byUse) {
     const h = r.uses[line.use]?.hardCost;
     if (!h) {
-      unpriced.push({ what: line.use, reason: r.uses[line.use] ? "its rates give no hardCost" : "the rates name no cost for this use", elementCount: line.floors });
+      unpriced.push({ identity: `use:${line.use}`, what: line.use, reason: r.uses[line.use] ? "its rates give no hardCost" : "the rates name no cost for this use", elementCount: line.floors });
       continue;
     }
     const amount = multiplyMoney(h.amount, convert(line.area.value, "m2", h.per as UnitCode));
@@ -495,7 +501,7 @@ export function designMetricsCost(metrics: Pick<DesignMetrics, "grossArea">, bas
     byUse.push({ use: line.use, area: line.area, rate: { amount: h.amount, per: h.per }, amount });
   }
   const untagged = metrics.grossArea.untagged;
-  if (untagged.count > 0) unpriced.push({ what: "floors with no use", reason: "a floor needs a use to take a rate", elementCount: untagged.count });
+  if (untagged.count > 0) unpriced.push({ identity: "untagged", what: "floors with no use", reason: "a floor needs a use to take a rate", elementCount: untagged.count });
   const coverage = unpriced.length === 0 ? "complete" : byUse.length === 0 ? "unpriced" : "partial";
   return {
     state: "priced", from: "rates", basisKey: ratesKey(r), currency: r.currency, total, coverage, byUse, unpriced,
@@ -505,12 +511,14 @@ export function designMetricsCost(metrics: Pick<DesignMetrics, "grossArea">, bas
 
 function costFromPriced(p: PricedTakeoff): DesignMetricsCost {
   const unpriced: DesignMetricsUnpriced[] = [
-    ...p.unpriced.map((u) => ({ what: u.groupLabel, reason: u.reason, ...(u.elementCount !== undefined ? { elementCount: u.elementCount } : {}) })),
-    ...p.noRate.map((n) => ({ what: n.groupLabel, reason: `the price list has no rate for ${n.system} ${n.code}`, elementCount: n.elementCount })),
+    ...p.unpriced.map((u) => ({ identity: canonicalJson(["unpriced", u.takeoffKey, u.work, u.system, u.code, u.measure, u.stageId, u.typeId, u.classId, u.systemId, u.systemKind, u.sizeGroup]),
+      what: u.groupLabel, reason: u.reason, ...(u.elementCount !== undefined ? { elementCount: u.elementCount } : {}) })),
+    ...p.noRate.map((n) => ({ identity: canonicalJson(["no_rate", n.work, n.system, n.code, n.stageId, n.systemId, n.systemKind, n.sizeGroup]),
+      what: n.groupLabel, reason: `the price list has no rate for ${n.system} ${n.code}`, elementCount: n.elementCount })),
   ];
   const total: MoneyAmount = { minor: p.total.minor, currency: p.total.currency };
   return {
-    state: "priced", from: "price_list", basisKey: `price_list:${p.source.id}:${p.source.effectiveDate}:${p.phaseId ?? ""}`, currency: p.source.currency, total,
+    state: "priced", from: "price_list", basisKey: p.rateSnapshot ? `price_list:${canonicalJson([p.source.id, p.source.effectiveDate, p.source.currency, p.phaseId, p.rateSnapshot])}` : "", currency: p.source.currency, total,
     coverage: p.coverage.status, byUse: [], unpriced,
     message: p.coverage.status === "complete" ? `Every measured group is priced with ${p.source.id}.` : `${unpriced.length} group${unpriced.length === 1 ? " has" : "s have"} no price in ${p.source.id}: the total leaves ${unpriced.length === 1 ? "it" : "them"} out, never as zero.`,
   };
@@ -569,8 +577,10 @@ export function designMetricsChange(
   const a = after.cost;
   if (!sameModel) cost = { withheld: notModel };
   else if (!b || !a || b.state !== "priced" || a.state !== "priced") cost = { withheld: "A cost needs a cost basis bound on both sides." };
-  else if (b.basisKey !== a.basisKey) cost = { withheld: "The two were priced on different bases (rates or price list changed), so their difference isn't a change in the design." };
-  else if (b.coverage !== a.coverage || JSON.stringify(b.unpriced.map((u) => u.what)) !== JSON.stringify(a.unpriced.map((u) => u.what))) {
+  else if (b.from === "rates" && a.from === "rates" && before.occupancyKey !== after.occupancyKey) cost = { withheld: `Uses were read from ${before.occupancyKey} before and ${after.occupancyKey} after.` };
+  else if (!b.basisKey || !a.basisKey) cost = { withheld: "The price list's rate snapshot is missing, so the rates cannot be compared." };
+  else if (b.currency !== a.currency || b.basisKey !== a.basisKey) cost = { withheld: "The two were priced on different bases (rates or price list changed), so their difference isn't a change in the design." };
+  else if (b.coverage !== a.coverage || JSON.stringify(b.unpriced.map((u) => u.identity ?? u.what).sort(cmp)) !== JSON.stringify(a.unpriced.map((u) => u.identity ?? u.what).sort(cmp))) {
     cost = { withheld: "What has no price differs between the two, so the totals don't cover the same work." };
   } else cost = { amount: { minor: a.total.minor - b.total.minor, currency: a.currency } };
   return { from: before.basis, to: after.basis, grossArea, counts, cost };
