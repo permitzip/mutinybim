@@ -201,14 +201,13 @@ export function mergeDependencies(records: ReadonlyMap<ElementId, BimElement | n
     if (on) on.add(to);
     else deps.set(from, new Set([to]));
   };
+  // An edit to a material both sides have holds nothing back: only a missing one is refused.
+  const inPlace = (ref: ElementId) => liveOrNull(records.get(ref))?.kind === "service_catalog" && liveOrNull(ctx.targetOf?.(ref)) !== null;
   for (const [id, written] of records) {
     const record = liveOrNull(written);
     // Require the same physical supports that a removal would otherwise strand.
     const needs = new Set(record ? [...recordRefs(record), ...mergeReferencedIds(record), ...(ctx.extraRefsOf?.(record) ?? [])] : []);
-    // An edit to a material both sides have holds nothing back: only a missing one is refused.
-    const has = (ref: ElementId) => liveOrNull(records.get(ref)) !== null && liveOrNull(ctx.targetOf?.(ref)) !== null;
-    const inPlace = new Set(record ? projectAssetRecordRefs(record).filter(has) : []);
-    for (const ref of needs) if (!inPlace.has(ref)) add(id, ref);
+    for (const ref of needs) if (!inPlace(ref)) add(id, ref);
     for (const c of ctx.connectionsOf(id)) {
       const other = c.a.elementId === id ? c.b.elementId : c.a.elementId;
       add(id, other);
