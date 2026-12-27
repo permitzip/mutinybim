@@ -3215,6 +3215,8 @@ export const documents = {
   proofSheet(ctx: ScriptContext, sheet: string, spec: ProofSheetSpec = {}): ProofSheetReport {
     return onCompleteWorking(ctx, "documents.proofSheet", (model) => {
       const r = kernelSheetProof(model, resolveSheetElement(ctx, model, sheet).id, {
+        // The hash below needs the full base drawing. Proof overlays review marks without changing that base.
+        preparePrint: true,
         ...(spec.projectName !== undefined ? { projectName: spec.projectName } : {}),
         ...(spec.labelsOnly !== undefined ? { labelsOnly: spec.labelsOnly } : {}),
       });
