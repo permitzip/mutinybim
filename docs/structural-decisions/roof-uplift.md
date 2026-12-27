@@ -31,6 +31,7 @@ The choices behind how roof uplift and shear wall overturning are carried to the
 | UPL-25, 2026-12-27 | A member over three or more supports is lifted as a continuous beam of one section on supports that don't settle, like its gravity load | Rejected: a simple span between its ends, which puts nothing on the middle support | Purlin and valley seats are joints that need a tie (`end: "between"`), and it is checked bent both ways | Proposed | Supports that give are wanted |
 | UPL-26, 2026-12-27 | Over a support between its ends a member keeps the limit of its unbraced edge | There the squeezed edge is the top one, which the sheathing holds. Rejected: the higher limit, which needs that stated | Some members read closer to their limit than they are | Proposed | Top edge bracing is stated |
 | UPL-27, 2026-12-27 | Wind-up loads added by hand to the gravity path are carried in every uplift case | The path doesn't say which way that wind blows. Rejected: leaving them out | A case can carry more than its own direction brings | Proposed | An added load names its direction |
+| UPL-28, 2026-12-27 | Each bay of a continuous member is held to its own deflection limit; a tail, to twice its length | Rejected: the largest rise against the longest bay, which could pass a short bay beside a long one | The worst bay is named in the check | Proposed | - |
 
 ## Sources
 
