@@ -2,7 +2,7 @@
  * @jest-environment node
  *
  * `receivedThrough` against a slow model of the truth. Random forks, edits,
- * deletes, merges, undos and rebases over five branches. The model carries,
+ * deletes, connections, merges, undos and rebases over five branches. The model carries,
  * for every branch and record, each version that ever reached it. The rule may
  * prove less than that. It must never say a branch received a version it
  * didn't. Seeded: a failure names its seed.
@@ -11,6 +11,9 @@ import { asElementId, receivedThrough, startStillNamed, type BimElement, type Br
 import { commonAncestor, lineageChain, lineageLookup, type Lineage } from "@permitzip/bim-kernel/lineages";
 
 const IDS = ["r1", "r2", "r3", "r4"].map(asElementId);
+/** Connections: made or cut. */
+const JOINTS = ["j1", "j2"].map(asElementId);
+const isJoint = (id: ElementId) => JOINTS.includes(id);
 const NAMES = ["a", "b", "c", "d", "e"];
 const MAIN = "main";
 const modelOf = (name: string) => (name === MAIN ? "m" : `m~${name}`);
@@ -26,7 +29,7 @@ function random(seed: number): () => number {
   };
 }
 
-/** One write of a record: `mark` is unique, for a deletion too. */
+/** One write of a record or a connection: `mark` is unique, for a deletion or a cut too. */
 interface Version {
   readonly mark: number;
   readonly record: BimElement | null;
@@ -62,6 +65,8 @@ function world(seed: number) {
   const chance = (p: number) => next() < p;
   let clock = Date.parse("2026-11-01T06:00:00Z");
   let marks = 0;
+  /** What each version of a record says. */
+  const content = new Map<number, string>();
   const all = new Map<string, Branch>([[MAIN, { name: MAIN, parent: null, state: "open", own: [], now: new Map(), reached: new Map(), before: new Map() }]]);
   const get = (name: string): Branch => {
     const hit = all.get(name);
@@ -77,8 +82,10 @@ function world(seed: number) {
   ];
   const changeset = (revision: number, command: object, wrote: ReadonlyMap<ElementId, Version>): Changeset => ({
     revision, command, committedAt: new Date((clock += 1000)).toISOString(),
-    elements: [...wrote.values()].flatMap((v) => (v.record ? [v.record] : [])),
-    removedIds: [...wrote].flatMap(([id, v]) => (v.record ? [] : [id])),
+    elements: [...wrote].flatMap(([id, v]) => (v.record && !isJoint(id) ? [v.record] : [])),
+    removedIds: [...wrote].flatMap(([id, v]) => (v.record || isJoint(id) ? [] : [id])),
+    addedConnections: [...wrote].flatMap(([id, v]) => (v.record && isJoint(id) ? [v.record] : [])),
+    removedConnections: [...wrote].flatMap(([id, v]) => (v.record || !isJoint(id) ? [] : [{ id }])),
   }) as unknown as Changeset;
   const write = (b: Branch, command: object, wrote: ReadonlyMap<ElementId, Version>) => {
     b.own.push({ cs: changeset(head(b) + 1, command, wrote), wrote });
@@ -86,11 +93,12 @@ function world(seed: number) {
   };
 
   const edit = (b: Branch) => {
-    const id = pick(IDS);
+    const id = pick(chance(0.35) ? JOINTS : IDS);
     const was = b.now.get(id)?.record;
     const mark = ++marks;
     // A few marks repeat, as when someone puts an earlier value back.
-    const record = was && chance(0.4) ? null : ({ id, kind: "part", version: mark, authoredRev: {}, typeId: "pt", values: {}, mark: chance(0.15) ? "again" : `${mark}` } as unknown as BimElement);
+    const record = isJoint(id) ? (was ? null : ({ id } as unknown as BimElement)) : was && chance(0.4) ? null : ({ id, kind: "part", version: mark, authoredRev: {}, typeId: "pt", values: {}, mark: chance(0.15) ? "again" : `${mark}` } as unknown as BimElement);
+    if (record && !isJoint(id)) content.set(mark, (record as unknown as { mark: string }).mark);
     const kept = { now: new Map(b.now), reached: b.reached };
     write(b, { type: "set_parameters" }, new Map([[id, { mark, record }]]));
     b.before.set(head(b), kept);
@@ -102,11 +110,14 @@ function world(seed: number) {
   /** What a merge would write: the source's version of a record the target never saw. A person sometimes keeps the target's instead. */
   const incoming = (from: Branch, to: Branch, ids: readonly ElementId[]) => new Map(ids.flatMap((id): [ElementId, Version][] => {
     const theirs = from.now.get(id);
+    // One both hold, or neither does, has nothing to write.
+    if (isJoint(id) && !theirs?.record === !to.now.get(id)?.record) return [];
     return theirs && !to.reached.get(id)?.has(theirs.mark) && !chance(0.2) ? [[id, theirs]] : [];
   }));
   const merge = (from: Branch, to: Branch) => {
     const partOnly = to.name === MAIN || chance(0.2);
-    const ids = partOnly ? IDS.filter(() => chance(0.6)) : IDS;
+    const both = [...IDS, ...JOINTS];
+    const ids = partOnly ? both.filter(() => chance(0.6)) : both;
     const wrote = incoming(from, to, ids);
     if (partOnly && wrote.size === 0) return;
     const kept = { now: new Map(to.now), reached: to.reached };
@@ -160,13 +171,13 @@ function world(seed: number) {
 
   const lineages = [...all.values()].map((b) => ({ id: b.name, parent: b.parent && { lineageId: b.parent.name, revision: b.parent.revision }, state: b.state }) as unknown as Lineage);
   const lookup = lineageLookup(lineages);
-  return { all, get, head, line, startOf, lookup };
+  return { all, get, head, line, startOf, lookup, content };
 }
 
 /** Checks every merge the host could be asked for as it stands. Answers how much was proven. */
-function check(seed: number): { readonly proven: number; readonly deletions: number } {
+function check(seed: number): { readonly proven: number; readonly deletions: number; readonly joints: number } {
   const w = world(seed);
-  let proven = 0, deletions = 0;
+  let proven = 0, deletions = 0, joints = 0;
   const open = [...w.all.values()].filter((b) => b.state === "open" && b.name !== MAIN);
   const named = (b: Branch) => startStillNamed(lineageChain(w.lookup, b.name));
   for (const x of open) for (const b of open) {
@@ -187,32 +198,40 @@ function check(seed: number): { readonly proven: number; readonly deletions: num
       for (const modelId of out.missing) {
         const a = w.get(modelId.slice(2));
         const shared = commonAncestor(w.lookup, x.name, a.name).revision;
-        lines.set(modelId, named(a) ? { start: w.startOf(a), sharedRevision: shared, changes: since(w.line(a), shared) } : null);
+        lines.set(modelId, named(a) ? { start: w.startOf(a), head: w.head(a), sharedRevision: shared, changes: since(w.line(a), shared) } : null);
       }
       out = receivedThrough(input);
     }
-    for (const [id, revision] of out.revisions) {
+    for (const [id, revision] of [...out.revisions, ...[...out.connectionRevisions].map(([id, at]) => [asElementId(id), at] as const)]) {
       const claimed = versionAt(id, revision);
       if (!claimed) continue;
       proven++;
       if (!claimed.record) deletions++;
       const where = `seed ${seed}: ${x.name} into ${b.name}, ${id} at Rev ${revision}`;
-      if (!b.reached.get(id)?.has(claimed.mark)) throw new Error(`${where} never reached it (version ${claimed.mark})`);
+      // Two people can write the same value. Then either one is the same base. A deletion has to be the very one.
+      const arrived = (was: number) => [...(b.reached.get(id) ?? [])].some((mark) => mark === was || (w.content.has(was) && w.content.get(mark) === w.content.get(was)));
+      if (!arrived(claimed.mark)) throw new Error(`${where} never reached it (version ${claimed.mark})`);
+      if (isJoint(id)) {
+        joints++;
+        continue;
+      }
       expect(out.records.get(id) ?? null).toBe(claimed.record);
-      if (out.settled.has(id) && !b.reached.get(id)?.has(x.now.get(id)?.mark ?? -1)) throw new Error(`${where} isn't settled`);
+      if (out.settled.has(id) && !arrived(x.now.get(id)?.mark ?? -1)) throw new Error(`${where} isn't settled`);
     }
   }
-  return { proven, deletions };
+  return { proven, deletions, joints };
 }
 
 it("never claims a version a branch didn't receive", () => {
-  let proven = 0, deletions = 0;
+  let proven = 0, deletions = 0, joints = 0;
   for (let seed = 1; seed <= 3000; seed++) {
     const seen = check(seed);
     proven += seen.proven;
     deletions += seen.deletions;
+    joints += seen.joints;
   }
   // Enough was proven for the check to mean something.
   expect(proven).toBeGreaterThan(500);
   expect(deletions).toBeGreaterThan(50);
+  expect(joints).toBeGreaterThan(50);
 });

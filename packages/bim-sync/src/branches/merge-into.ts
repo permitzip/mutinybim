@@ -151,7 +151,8 @@ async function receivedByTarget(input: ComputeBranchMergeIntoInput, sides: Pick<
       }
       followed++;
       const { start, sharedRevision, history } = carrying;
-      lines.set(modelId, { start, sharedRevision, changes: await history.changesBetween(sharedRevision, await history.headRevision()) });
+      const head = await history.headRevision();
+      lines.set(modelId, { start, head, sharedRevision, changes: await history.changesBetween(sharedRevision, head) });
     }
   }
 }

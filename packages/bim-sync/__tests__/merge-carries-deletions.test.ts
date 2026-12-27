@@ -7,8 +7,8 @@
  * the answer said B had everything. X or B changing one read as two separate
  * additions.
  */
-import type { BimElement, Command, MergeApprovalRecord } from "@permitzip/bim-kernel";
-import { InMemoryBranchHost, MAX_CARRYING_BRANCHES, type ApprovalSnapshot, type MergeApprovalSource, type ProposalSnapshot } from "../src";
+import type { BimElement, BranchRef, Changeset, Command, MergeApprovalRecord, ModelState } from "@permitzip/bim-kernel";
+import { computeBranchMergeInto, InMemoryBranchHost, MAX_CARRYING_BRANCHES, type ApprovalSnapshot, type MergeApprovalSource, type ProposalSnapshot } from "../src";
 import { attach, avery, expectAnswer, settle, type Attached } from "./support/b8-branch-host";
 import { createDemoModel } from "@permitzip/bim-pack-mechanical/seed";
 
@@ -305,6 +305,32 @@ describe("A started from P, and P is rebased once A is closed: A's start then na
     });
     const reply = await p.main.client.request({ type: "branch_merge_into", source: p.x.id, target: p.b.id, preview: true });
     expect(reply).toMatchObject({ type: "request_refused", reason: expect.stringContaining("Preview") });
+  });
+});
+
+describe("the target deleted a record in a merge from A, numbered before A moved to B", () => {
+  const el = (mark: string): BimElement => ({ id: "p1", kind: "space", name: mark, number: "p1", version: 1, authoredRev: {} }) as unknown as BimElement;
+  const at = (revision: number, was: string | null, now: string | null, command: object = { type: "edit_space" }): Changeset =>
+    ({ revision, committedAt: "2026-11-01T06:00:00Z", command, elements: now ? [el(now)] : [], removedIds: now ? [] : ["p1"], before: { p1: was ? el(was) : null } }) as unknown as Changeset;
+  const line = (changes: Changeset[], head: number, now: string | null) => {
+    const seed = createDemoModel("site-1");
+    const { p1: _, ...others } = { ...seed.elements, p1: null };
+    const model = { ...seed, revision: head, elements: now ? { ...others, p1: el(now) } : others } as unknown as ModelState;
+    return { head: async () => model, history: { headRevision: async () => head, elementsAt: async () => ({}), settingsAt: async () => model.settings, changesBetween: async (from: number, to: number) => changes.filter((c) => c.revision > from && c.revision <= to) } };
+  };
+  const branch = (id: string, over: object) => ({ branchId: id, modelId: `site-1~${id}`, baseModelId: "site-1", name: id, state: "open", createdBy: "avery", createdAt: "", ...over }) as unknown as BranchRef;
+
+  // B's own work deleted the same record. X and A both start from B now, and X made it again.
+  it.each([["below A's start", 11], ["at A's start", 12], ["above A's head", 14]])("%s: X making it again is a conflict, not a new record", async (_, sourceRevision) => {
+    const landed = at(11, "Office", null, { type: "merge_branch_part", branchModelId: "site-1~a", discipline: "branch", label: "Merge", sourceRevision });
+    const { plan } = await computeBranchMergeInto({
+      source: branch("x", { baseRevision: 12, parentBranchId: "b" }), target: branch("t", { baseRevision: 11 }), ancestorRevision: 10,
+      sourceLine: line([at(11, "Office", null), { ...at(12, null, null), removedIds: [], before: {} }, at(13, null, "Lab")], 13, "Lab"),
+      targetLine: line([landed], 11, null),
+      carrying: async () => ({ start: { baseRevision: 12, parentBranchId: "b" }, sharedRevision: 12, history: line([], 12, null).history }),
+    });
+    expect(plan.creates).toEqual([]);
+    expect(plan.conflicts).toMatchObject([{ elementId: "p1" }]);
   });
 });
 

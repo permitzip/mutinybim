@@ -16,8 +16,8 @@
  * branch that has moved to a new start since proves nothing. Neither does one
  * older than the changes its revision names now: the numbers were used again
  * after a rebase. Landings on Main, and older ones, don't say where the branch
- * started: those count only for a record the branch's line still holds, at that
- * revision, exactly as it landed.
+ * started: those count only at one of the branch's own revisions now, and for a
+ * record its line still holds there exactly as it landed.
  *
  * The histories in between are the host's to read. `missing` names the ones
  * needed next, so it reads each once, and none when no record needs it.
@@ -44,6 +44,7 @@ export interface ReceivingLine {
 
 /** A line work may have come through. */
 export interface CarryingLine extends ReceivingLine {
+  readonly head: number;
   readonly start: BranchStart;
 }
 
@@ -74,6 +75,8 @@ export interface ReceivedThrough {
   readonly records: ReadonlyMap<ElementId, BimElement | null>;
   /** The source revision each of those was read at. */
   readonly revisions: ReadonlyMap<ElementId, number>;
+  /** The same for each connection. */
+  readonly connectionRevisions: ReadonlyMap<string, number>;
   /** Those the source hasn't changed since: whatever the target holds now, it already had the source's last word. */
   readonly settled: ReadonlySet<ElementId>;
   /** Connections the source had made and cut by the revisions the target received. */
@@ -83,7 +86,7 @@ export interface ReceivedThrough {
 }
 
 /** No proof of anything. */
-export const NOTHING_RECEIVED: ReceivedThrough = { records: new Map(), revisions: new Map(), settled: new Set(), connections: { added: [], removed: [] }, missing: [] };
+export const NOTHING_RECEIVED: ReceivedThrough = { records: new Map(), revisions: new Map(), connectionRevisions: new Map(), settled: new Set(), connections: { added: [], removed: [] }, missing: [] };
 
 /**
  * Whether every revision a branch's chain starts at still names the work it started from. An open branch keeps its
@@ -300,7 +303,8 @@ export function receivedThrough(input: ReceivedThroughInput): ReceivedThrough {
     };
     for (const landing of landings) {
       if (landing.start && !sameStart(landing.start, start)) continue;
-      if (!line && landing.revision > source.head) continue;
+      // Outside the branch's own revisions now: it was numbered from an earlier start, and names other work.
+      if (landing.revision > (line ?? source).head || (!landing.start && landing.revision <= start.baseRevision)) continue;
       const held = heldAt(landing.revision);
       if (landing.start) {
         for (const id of ids) put(out.records, id, held.record(id));
@@ -332,12 +336,12 @@ export function receivedThrough(input: ReceivedThroughInput): ReceivedThrough {
   // The connections the source had made and cut by the revision that arrived, one revision at a time.
   const added: ConnectionChanges["added"][number][] = [];
   const removed: ConnectionChanges["removed"][number][] = [];
-  for (const revision of new Set(proven.connections.values())) {
-    if (revision <= source.from) continue;
+  const connectionRevisions = new Map([...proven.connections].filter(([, revision]) => revision > source.from));
+  for (const revision of new Set(connectionRevisions.values())) {
     const net = netConnectionChanges(source.changes, source.from, revision);
-    const arrived = (c: { readonly id: string }) => proven.connections.get(c.id) === revision;
+    const arrived = (c: { readonly id: string }) => connectionRevisions.get(c.id) === revision;
     added.push(...net.added.filter(arrived));
     removed.push(...net.removed.filter(arrived));
   }
-  return { records, revisions, settled, connections: { added, removed }, missing: [...missing] };
+  return { records, revisions, connectionRevisions, settled, connections: { added, removed }, missing: [...missing] };
 }

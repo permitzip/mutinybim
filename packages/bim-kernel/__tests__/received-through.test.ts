@@ -18,7 +18,7 @@ const undo = (revision: number, undone: number, over: object) => cs(revision, { 
 const joint = (cid: string) => ({ id: cid, a: { elementId: "p1", connectorId: "a" }, b: { elementId: "p2", connectorId: "b" } }) as unknown as Connection;
 
 function received(source: Changeset[], target: Changeset[], a: Changeset[] | null, now: { source?: BimElement; target?: BimElement } = { target: el("p1", "1") }) {
-  const lines = new Map<string, CarryingLine | null>([[A, a && { start, sharedRevision: 10, changes: a }]]);
+  const lines = new Map<string, CarryingLine | null>([[A, a && { start, head: a.at(-1)?.revision ?? 10, sharedRevision: 10, changes: a }]]);
   return receivedThrough({
     source: { modelId: X, start, head: 20, from: 10, base: () => null, changes: source, now: () => now.source ?? null },
     target: { sharedRevision: 10, after: 10, changes: target, now: () => now.target ?? null },
@@ -52,6 +52,29 @@ it("a landing from a branch that started somewhere else then, or can't be read n
   expect(received([made, gone], [moved], [intoA]).records.size).toBe(0);
   expect(received([made, gone], [landing(11, A, 11, { elements: [el("p1", "1")] })], null)).toMatchObject({ missing: [] });
   expect(received([made, gone], [landing(11, A, 11, { elements: [el("p1", "1")] })], null).records.size).toBe(0);
+});
+
+describe("a landing without a start, numbered before the branch moved, proves nothing even where that revision now holds the same", () => {
+  /** The branch now starts at Rev 13 of B's line. B's own work there: p1 made, then deleted, all before the landing. */
+  const others = [cs(11, { elements: [el("p1", "1")] }), cs(12, { removedIds: ["p1"] }), cs(13, { elements: [el("p2", "1")] })];
+  const moved = { baseRevision: 13, parentBranchId: "b" };
+  const target = (revision: number, from: string) => ({ sharedRevision: 10, after: 10, changes: [landing(11, from, revision, { removedIds: ["p1"] }, null)], now: () => null });
+  const again = cs(14, { elements: [el("p1", "2")] });
+
+  it.each([["below its start", 12], ["at its start", 13]])("%s, from X itself, which made the record again since", (_, revision) => {
+    const out = receivedThrough({
+      source: { modelId: X, start: moved, head: 14, from: 10, base: () => null, changes: [...others, again], now: () => el("p1", "2") },
+      target: target(revision, X),
+      lines: new Map(),
+    });
+    expect(out.records.size).toBe(0);
+  });
+
+  it.each([["below its start", 12, [again]], ["at its start", 13, [again]], ["above its head, with nothing of its own left", 15, []]])("%s, from the branch in between", (_, revision, own) => {
+    const source = { modelId: X, start: { baseRevision: 13, parentBranchId: "b" }, head: 14, from: 10, base: () => null, changes: [...others, again], now: () => el("p1", "2") };
+    const line: CarryingLine = { start: moved, head: 13 + own.length, sharedRevision: 13, changes: own };
+    expect(receivedThrough({ source, target: target(revision, A), lines: new Map([[A, line]]) }).records.size).toBe(0);
+  });
 });
 
 it("an undone landing counts for nothing, on the target or on the branch in between", () => {
