@@ -1,7 +1,7 @@
 # Script kit public shape. Written by packages/bim-script/__tests__/public-shape.test.ts;
 # rewrite with UPDATE_GOLDEN=1 and commit the result. See docs/COMPATIBILITY.md.
 
-## Kit functions (1109: name :: signature)
+## Kit functions (1113: name :: signature)
 PartBuilder.airPressureDrop :: airPressureDrop(spec: AirPressureDrop): PartBuilder
 PartBuilder.avatar :: avatar(spec?: PartAvatarSpec): PartBuilder
 PartBuilder.behavior :: behavior(spec: PartBehavior): PartBuilder
@@ -906,9 +906,13 @@ schedule.assetRegister :: assetRegister(ctx: ScriptContext, options?: AssetRegis
 schedule.assignElements :: assignElements(ctx: ScriptContext, stageId: string | null, elementIds: readonly string[]): void
 schedule.billOfMaterials :: billOfMaterials(ctx: ScriptContext, options?: BillOfMaterialsReadOptions): BillOfMaterials
 schedule.editStage :: editStage(ctx: ScriptContext, stageId: string, patch: EditScheduleStagePatch): void
+schedule.installStatus :: installStatus(ctx: ScriptContext, elementIds: readonly string[], options?: { on?: string }): InstallStatusRead
 schedule.playback :: playback(ctx: ScriptContext, on: string): SchedulePlayback
 schedule.previewCascadeShift :: previewCascadeShift(ctx: ScriptContext, stageId: string, deltaDays: number): CascadeShiftPreview
+schedule.progress :: progress(ctx: ScriptContext, options: ScheduleProgressOptions): InstallProgress
+schedule.progressBlock :: progressBlock(options: ScheduleProgressOptions): ProgressBlock
 schedule.reorderStages :: reorderStages(ctx: ScriptContext, stageIds: readonly string[]): void
+schedule.setInstallStatus :: setInstallStatus(ctx: ScriptContext, elementIds: readonly string[], spec: SetInstallStatusSpec): void
 schedule.shiftStage :: shiftStage(ctx: ScriptContext, stageId: string, deltaDays: number, options?: { readonly cascade?: boolean }): CascadeShiftPreview
 schedule.stages :: stages(ctx: ScriptContext, options?: { readonly on?: string }): readonly ScheduleStageSummary[]
 scriptRefusalOf :: function scriptRefusalOf(err: unknown, options?: { readonly repairHint?: boolean }): ScriptRefusal | undefined
@@ -1112,7 +1116,7 @@ use.set :: set(ctx: ScriptContext, target: UseTarget, change: UseChange): void
 workcells.checkSavedSlide :: checkSavedSlide(ctx: ScriptContext, childId: string): Promise<SavedSliderRead>
 workcells.inspectSavedSlide :: inspectSavedSlide(ctx: ScriptContext, childId: string): SavedSliderStatus
 
-## Edit commands (271: type (from))
+## Edit commands (272: type (from))
 accept_derived_zone (kernel)
 add_architecture (kernel)
 add_construction_stage (kernel)
@@ -1303,6 +1307,7 @@ set_element_type (kernel)
 set_element_values (kernel)
 set_fitting_coefficient (kernel)
 set_group_typical (kernel)
+set_install_status (kernel)
 set_level_linked_storey (kernel)
 set_load_allocation_policy (kernel)
 set_model_addon (kernel)
