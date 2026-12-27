@@ -76,6 +76,7 @@ import { gasPressurePair, partInventoryOf, requiredFixturesOf, densityLoads, noT
 import { assignDataHallMepStageCommands, showcaseDataHall } from "./showcase-data-hall";
 import { showcaseBillOfMaterials } from "./showcase-bill-of-materials";
 import { showcaseAssetRegister } from "./showcase-asset-register";
+import { showcaseInstallProgress } from "./showcase-install-progress";
 import { showcaseInstallSheet } from "./showcase-install-sheet";
 import { activityMapShowcaseCommands } from "./activity-map-showcase";
 import { showcaseBudgetReview } from "./showcase-budget-review";
@@ -10375,6 +10376,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseStagedUnitSheet());
   // G-970 (#2263): room 101's equipment as a live asset register, with illustrative warranty and maintenance on three types.
   m = runCmds(m, showcaseAssetRegister(m));
+  // G-988 (#2291): Building B's recorded installs against the 4D plan on 2026-12-20, as a live progress block.
+  m = runCmds(m, showcaseInstallProgress(m));
   // M-730 (#2288): RTU-1's install sheet, three steps a person wrote, each step's parts read live from the model.
   m = runCmds(m, showcaseInstallSheet(m));
   // BA-105: RTU-1's recorded EnergyPlus run. The recorded runs come last, so they are of the finished campus.
