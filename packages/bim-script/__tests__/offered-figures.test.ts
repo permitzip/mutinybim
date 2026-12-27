@@ -1,9 +1,10 @@
 /** @jest-environment node */
 // SPDX-License-Identifier: Apache-2.0
 /** People offered by name: a list is data, and a file is read only for somebody a script names. */
-import { figureListSchema, readFigureList } from "@permitzip/bim-library";
+import { figureListSchema, PEOPLE, readFigureList } from "@permitzip/bim-library";
+import { withPeople } from "@permitzip/bim-library/node";
 import { meshFileDigestsIn } from "@permitzip/bim-kernel";
-import { OfferedFigures, type OfferedFile } from "../src/offered-figures";
+import { figuresFrom, OfferedFigures, type OfferedFile } from "../src/offered-figures";
 import { listOf, offered, smallFigure } from "./support/small-figure";
 
 const [reed, sedge] = [smallFigure(1700), smallFigure(1500)];
@@ -34,6 +35,16 @@ it("says when somebody named can't be had, and leaves out one a pattern only mat
   expect("partTypes" in some && Object.keys(some.partTypes)).toEqual(["firm.sedge"]);
   expect(log).toHaveBeenCalled();
   log.mockRestore();
+});
+
+it("gets files from a folder alone, from nowhere, or from those that come with MutinyBIM", async () => {
+  const folder = { ...files(reed), list: async () => listOf(offered("firm.reed", reed)) };
+  const [office] = PEOPLE.figures.filter((f) => f.id === "people.office-man");
+  const has = async (figures: OfferedFigures, digest = "") => (await figures.file(digest))?.info.digest === digest;
+  const only = await figuresFrom(folder), none = await figuresFrom(null), both = await figuresFrom(folder, withPeople(folder)), ours = await figuresFrom(null, withPeople());
+  expect(await Promise.all([only, both].map((f) => has(f, reed.info.digest)))).toEqual([true, true]);
+  expect(await Promise.all([only, none, both, ours].map((f) => has(f, office?.digest)))).toEqual([false, false, true, true]);
+  expect(await none.partTypes(["people.office-man"])).toEqual({ refused: expect.stringMatching(/doesn't have the file yet/) });
 });
 
 it("takes the later of two lists for one id, and hands a model server only files it offers", async () => {
