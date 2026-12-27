@@ -390,7 +390,7 @@ function unpricedReasonForGroup(
 
 /** Rooms and spaces are areas to read, not work a code list leaves out. A list that rates them by class still prices them. */
 export function isSpaceLine(line: TakeoffTotal, sourceKind?: string): boolean {
-  // Code and class grouping can hide a room's kind, particularly without the architecture pack.
+  // Code and class grouping can hide the original element kind when a class falls back to a generic type.
   if (sourceKind === "room" || sourceKind === "space") return true;
   const entity = line.classId ? activeClassRegistry().getClass(line.classId)?.ifc?.entity : undefined;
   return entity === "IfcSpace" || line.group.key === "kind:room" || line.group.key === "kind:space";
