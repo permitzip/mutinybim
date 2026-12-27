@@ -20,7 +20,11 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`cost.proForma`](#costproforma): A schematic development pro forma of the working model, one column per design phase (phaseCreated), 4D construction stage, building or the whole project: gross floor area by use from each floor's use tag (struct.occupancy, measured as cost.takeoff measures it), dwelling units (elements tagged development.unit_type) and parking stalls (development.parking_stalls or civil.stall_count) from the model when drawn, else from the inputs; then hard cost (per ft2/m2, per unit or per stall), soft cost, land, total development cost, gross potential rent, vacancy, EGI, opex, NOI, yield on cost, value at the cap rate, profit, margin and residual land value. `sources` says whether each count came from the model or an input; `warnings` names untagged or unmapped floors, zero areas, inputs in conflict with the model's counts, and opex, vacancy or soft cost nobody gave (the figures then include none; give 0 to mean none); `table` is a printable summary.
 - [`cost.price`](#costprice): Price the working model's QTO quantities in-memory with one party's private CostSourceDef (supports Material, Crew Labor Hours, Equipment, Subcontract, Indirects & OH&P breakdowns).
 - [`cost.priceDelta`](#costpricedelta): Price a change order's quantity lines (`+184 ft of 26 25 00`) with one party's private CostSourceDef, in memory.
+- [`cost.caseworkRuns`](#costcaseworkruns): Total length of casework (cabinet) runs, in mm: pieces that stand end to end on one line with the same depth, height and base become one run, with their element ids in order.
 - [`cost.layerTakeoff`](#costlayertakeoff): Measure each material layer of the walls, slabs and roofs: areaM2 and volumes in m³ by material, layer function, thickness and element kind, with the source elementIds.
+- [`cost.versionDelta`](#costversiondelta): The quantity change between two saved versions of this model (what changed between issue 1 and issue 2 of a set).
+- [`cost.quantityChange`](#costquantitychange): The quantity change some elements make to the model as it stands: the model without them against the model with them (what an issue that added a storm network adds).
+- [`cost.quantityChangeBlock`](#costquantitychangeblock): A live quantity change table for a sheet (Showcase G-935).
 - [`cost.roofEdges`](#costroofedges): Measure ridge, hip, valley, eave and rake lengths of roofs, in mm along the slope, less the roof's own openings.
 - [`cost.roomTrim`](#costroomtrim): Measure baseboard and crown molding lengths by room, in mm, along the inside wall faces.
 - [`cost.repeatingAssembly`](#costrepeatingassembly): Count slats, boards or baffles at regular spacing on a flat, axis-aligned ceiling or slab without openings.
@@ -694,6 +698,53 @@ export default defineScript({
 
 </details>
 
+## cost.caseworkRuns
+
+Total length of casework (cabinet) runs, in mm: pieces that stand end to end on one line with the same depth, height and base become one run, with their element ids in order. Base cabinets on the floor and uppers above it are separate runs with separate totals. Rotated runs work. Gaps up to gapsUpTo (default 1 m) are reported, not bridged. Corners, steps in depth or height, pieces that face opposite ways and overlaps are listed under joints. A piece with no height of its own is listed under notMeasured. It names no product, price, fabrication or countertop. Needs reads: { all: true }. Changes nothing.
+
+```ts
+caseworkRuns(ctx: ScriptContext, spec?: CaseworkRunsSpec): CaseworkRuns
+```
+
+Topics: casework, cabinet run, cabinets, base cabinets, upper cabinets, wall cabinets, millwork, linear feet, cabinet length, quantity takeoff, filler gap, kitchen
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * Cabinet runs from the boxes as placed. Three 600 mm bases make one 1,800 mm run. A 50 mm gap starts a new one,
+ * the uppers are measured apart, and the return round the corner is reported as a corner, not added on.
+ */
+import { building, cost, defineScript, units } from "@permitzip/bim-script";
+
+const mm = units.mm;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: mm(0) });
+    const base = (id: string, x: number, y: number, rotationDeg = 0) =>
+      building.furniture(ctx, { id, category: "casework", level, at: { x: mm(x), y: mm(y) }, width: mm(600), depth: mm(600), height: mm(900), rotationDeg, label: "Base cabinet" });
+    base("base-1", 300, 0);
+    base("base-2", 900, 0);
+    base("base-3", 1500, 0);
+    base("base-4", 2150, 0); // 50 mm after base-3
+    base("return-1", 0 - 300, 0, 90); // round the corner, against the side of base-1
+    for (const [i, x] of [450, 1350].entries()) {
+      building.furniture(ctx, { id: `upper-${i + 1}`, category: "casework", level, at: { x: mm(x), y: mm(150) }, width: mm(900), depth: mm(300), height: mm(750), baseOffset: mm(1400), label: "Upper cabinet" });
+    }
+    const turn = (30 * Math.PI) / 180;
+    for (const i of [0, 1, 2]) base(`turned-${i + 1}`, 5000 + Math.cos(turn) * 600 * i, Math.sin(turn) * 600 * i, 30);
+
+    ctx.report("Casework runs", cost.caseworkRuns(ctx));
+  },
+});
+```
+
+</details>
+
 ## cost.layerTakeoff
 
 Measure each material layer of the walls, slabs and roofs: areaM2 and volumes in m³ by material, layer function, thickness and element kind, with the source elementIds. A layer listed twice in its set counts twice. `space` says whether a layer is solid, framed (studs with space between) or an air-gap cavity. solidVolumeM3 is given for solid layers only; nominalVolumeM3 of a framed layer or cavity is the space, not framing or insulation material. Layers that miss the element's thickness by more than 10 mm or 2 % keep their areas, lose their volumes and are listed in thicknessMismatch. notMeasured names each element left out and why. Needs reads: { all: true }. Reads only, and overlaps cost.takeoff, so never add the two. Ceilings are not included.
@@ -739,6 +790,195 @@ export default defineScript({
     ctx.report("No layers named", problems.notMeasured);
     ctx.label("Measure the material layers of a small room");
     ctx.note({ publicNote: "Net quantities with no waste. These lines overlap the ordinary takeoff, so do not add the two." });
+  },
+});
+```
+
+</details>
+
+## cost.versionDelta
+
+The quantity change between two saved versions of this model (what changed between issue 1 and issue 2 of a set). Declare reads: { versionDelta: { from, to } } with each version's id or exact name from the Versions panel, earlier first; the host reads the model's history before the script runs, never a full diff. Returns the versions resolved, changedCount, one line per measure and group (+98 ft of 15" reinforced concrete pipe) with the elements behind it, and the lines' digest. Quantities only: pass lines to cost.priceDelta with your own book. Measured with the model's add-ons in force. Refuses another model's version, a backwards pair, more than 20,000 changed elements or 5,000 lines, and a run loaded with a level or zone, in words.
+
+```ts
+versionDelta(ctx: ScriptContext, spec?: VersionDeltaSpec): VersionDelta
+```
+
+Topics: cost, change summary, what changed, saved version, versions, issue, revision, quantity delta, quantity change, delta, compare versions, change order, reissue, 5d
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * What changed between two saved versions, in quantities (#2274).
+ *
+ * Save a version named "Issue 1" in the Versions panel, make the revision,
+ * then save "Issue 2". This script reads the quantity change between them:
+ * the host resolves both names through the model's saved versions and reads
+ * only the elements that changed, before the script runs. Each line names
+ * the elements behind it. Nothing is priced: pass `change.lines` to
+ * `cost.priceDelta` with your own book when you want money. Saves nothing.
+ *
+ * On a model server without saved versions (or before both are saved) the
+ * script reports why, in words.
+ *
+ * Read-only start: npm run example -- version-delta --showcase
+ */
+import { cost, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { versionDelta: { from: "Issue 1", to: "Issue 2" } },
+  notes: { publicNote: "Read the quantity change between two saved versions of the model. Quantities only." },
+  parameters: {},
+  run(ctx) {
+    let change;
+    try {
+      change = cost.versionDelta(ctx, { from: "Issue 1", to: "Issue 2" });
+    } catch (err) {
+      ctx.report("Version change", { compared: false, reason: err instanceof Error ? err.message : String(err) });
+      return;
+    }
+    ctx.report("Version change", {
+      compared: true,
+      from: `${change.fromName} (version ${change.fromRevision})`,
+      to: `${change.toName} (version ${change.toRevision})`,
+      changedElements: change.changedCount,
+      lines: change.lines.map((line) => ({ change: line.label, elements: (line.contributors ?? []).map((c) => c.elementId) })),
+      digest: change.digest,
+    });
+  },
+});
+```
+
+</details>
+
+## cost.quantityChange
+
+The quantity change some elements make to the model as it stands: the model without them against the model with them (what an issue that added a storm network adds). Pass added: the element ids. Returns present and missing ids, one line per measure and group (+98 ft of 15" reinforced concrete pipe) with the elements behind it, and the lines' digest. Worked from the elements' current records, so it follows every edit; the same lines a live quantity change block prints (cost.quantityChangeBlock). Not saved versions: that is cost.versionDelta. Quantities only. Needs reads: { all: true }.
+
+```ts
+quantityChange(ctx: ScriptContext, spec: QuantityChangeSpec): QuantityChangeRead
+```
+
+Topics: cost, change summary, what changed, issue, quantity delta, quantity change, delta, added elements, live, sheet, 5d
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * A live quantity change table on a sheet (#2274, Showcase G-935).
+ *
+ * Reads the quantity change the named elements make to the model as it stands
+ * (cost.quantityChange): the model without them against the model with them.
+ * Then it puts the same table on a new sheet as a live block
+ * (cost.quantityChangeBlock with documents.placeCalcBlock). The block keeps
+ * only the two issue names and the element ids; each time the sheet draws or
+ * prints it measures them again, so an edit to one of them, or its undo,
+ * changes the printed lines. The earlier issue is the model without those
+ * elements, not a saved copy: cost.versionDelta compares saved versions (the
+ * version-delta example). Quantities only.
+ *
+ * The default elements are the Showcase's C-101 storm network.
+ *
+ * Run it: npm run example -- quantity-change-block --showcase
+ */
+import { cost, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  notes: { publicNote: "A live table of the quantities some elements add, on a new sheet. Quantities only." },
+  parameters: {
+    added: { type: "text", label: "Elements the later issue added (ids, comma-separated)", default: "ci-1,ci-2,smh-1,of-1,st-101-s1,st-102-s1,st-103-s1", maxLength: 400 },
+    from: { type: "text", label: "Earlier issue's name", default: "Issue 1", maxLength: 80 },
+    to: { type: "text", label: "Later issue's name", default: "Issue 2", maxLength: 80 },
+  },
+  run(ctx, { added, from, to }) {
+    const ids = added.split(",").map((id) => id.trim()).filter((id) => id !== "");
+    const change = cost.quantityChange(ctx, { added: ids });
+    ctx.report("Quantity change", {
+      from: `${from} (this model without the elements below)`,
+      to,
+      elements: change.present,
+      notInModel: change.missing,
+      lines: change.lines.map((line) => ({ change: line.label, elements: (line.contributors ?? []).map((c) => c.elementId) })),
+      digest: change.digest,
+    });
+    if (change.present.length === 0) {
+      ctx.label("None of the named elements is in this model: nothing placed");
+      return;
+    }
+    const block = cost.quantityChangeBlock({ from, to, added: ids });
+    const sheet = documents.sheet(ctx, { number: "G-936", name: "QUANTITY CHANGE (LIVE)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(19), y: units.mm(40) }, { title: `QUANTITY CHANGE FROM ${from.toUpperCase()} TO ${to.toUpperCase()}`, options: block.options, textSize: units.mm(2.6) });
+    ctx.label(`Live quantity change table for ${change.present.length} elements on G-936`);
+  },
+});
+```
+
+</details>
+
+## cost.quantityChangeBlock
+
+A live quantity change table for a sheet (Showcase G-935). Pass from and to (the two issue names it prints) and added (the elements the later issue added); hand the returned template and options to documents.placeCalcBlock. The block stores only those, and measures the elements again each time the sheet draws or prints, so an edit to one of them, or its undo, changes the printed lines. It says on the sheet that the earlier issue is the model without those elements, not a saved copy. Quantities only.
+
+```ts
+quantityChangeBlock(spec: QuantityChangeBlockSpec): QuantityChangeBlock
+```
+
+Topics: cost, change summary, quantity change, issue, live block, calc block, sheet, placeCalcBlock, G-935, delta
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * A live quantity change table on a sheet (#2274, Showcase G-935).
+ *
+ * Reads the quantity change the named elements make to the model as it stands
+ * (cost.quantityChange): the model without them against the model with them.
+ * Then it puts the same table on a new sheet as a live block
+ * (cost.quantityChangeBlock with documents.placeCalcBlock). The block keeps
+ * only the two issue names and the element ids; each time the sheet draws or
+ * prints it measures them again, so an edit to one of them, or its undo,
+ * changes the printed lines. The earlier issue is the model without those
+ * elements, not a saved copy: cost.versionDelta compares saved versions (the
+ * version-delta example). Quantities only.
+ *
+ * The default elements are the Showcase's C-101 storm network.
+ *
+ * Run it: npm run example -- quantity-change-block --showcase
+ */
+import { cost, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  notes: { publicNote: "A live table of the quantities some elements add, on a new sheet. Quantities only." },
+  parameters: {
+    added: { type: "text", label: "Elements the later issue added (ids, comma-separated)", default: "ci-1,ci-2,smh-1,of-1,st-101-s1,st-102-s1,st-103-s1", maxLength: 400 },
+    from: { type: "text", label: "Earlier issue's name", default: "Issue 1", maxLength: 80 },
+    to: { type: "text", label: "Later issue's name", default: "Issue 2", maxLength: 80 },
+  },
+  run(ctx, { added, from, to }) {
+    const ids = added.split(",").map((id) => id.trim()).filter((id) => id !== "");
+    const change = cost.quantityChange(ctx, { added: ids });
+    ctx.report("Quantity change", {
+      from: `${from} (this model without the elements below)`,
+      to,
+      elements: change.present,
+      notInModel: change.missing,
+      lines: change.lines.map((line) => ({ change: line.label, elements: (line.contributors ?? []).map((c) => c.elementId) })),
+      digest: change.digest,
+    });
+    if (change.present.length === 0) {
+      ctx.label("None of the named elements is in this model: nothing placed");
+      return;
+    }
+    const block = cost.quantityChangeBlock({ from, to, added: ids });
+    const sheet = documents.sheet(ctx, { number: "G-936", name: "QUANTITY CHANGE (LIVE)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(19), y: units.mm(40) }, { title: `QUANTITY CHANGE FROM ${from.toUpperCase()} TO ${to.toUpperCase()}`, options: block.options, textSize: units.mm(2.6) });
+    ctx.label(`Live quantity change table for ${change.present.length} elements on G-936`);
   },
 });
 ```

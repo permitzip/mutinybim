@@ -5,7 +5,7 @@ import { PackSet, withPackSet } from "@permitzip/bim-kernel/packs";
 import { LintEngine, readLintConfig, ruleParamDefaults } from "@permitzip/bim-lint";
 import {
   ARCHITECTURE_PACK, BUILDING_CODE_CHECKS, BUILDING_CODE_RULES, BUILDING_CODE_UNVERIFIED_RULE, GARAGE_CLEAR_HEIGHT_RULE, GARAGE_OPENNESS_RULE, GARAGE_VEHICLE_BARRIER_RULE, GUARD_HEIGHT_RULE,
-  STAIR_FLIGHT_RISE_RULE, STAIR_HEADROOM_RULE, STAIR_RISER_TREAD_RULE, STAIR_WIDTH_RULE, reviewBuildingCode, type CodeCheckItem, type CodeParams,
+  STAIR_FLIGHT_RISE_RULE, STAIR_HEADROOM_RULE, STAIR_LANDING_RULE, STAIR_RISER_TREAD_RULE, STAIR_WIDTH_RULE, reviewBuildingCode, type CodeCheckItem, type CodeParams,
 } from "../src";
 
 import { vehicleDeckGroups } from "../src/building-code";
@@ -67,6 +67,31 @@ describe("IBC 2021 1011 stairs", () => {
     const engine = new LintEngine();
     engine.build(model);
     return engine.check({ config: readLintConfig({ ruleset: "issue" }), onlyRules });
+  });
+
+  it("does not pass a saved short landing just because the older layout drew it deeper", () => {
+    // A saved record from before measured treads. Its 60 in wide U still draws a 60 in landing.
+    const original = tower(22, 22 * 6.6, "u_shape");
+    const saved = (depth: number, model = original) => ({
+      ...model, elements: { ...model.elements, st: { ...model.elements.st!, landingDepthMm: depth } },
+    });
+    const rule = STAIR_LANDING_RULE;
+    const old = saved(24 * IN);
+    const [item] = review(old, [rule]);
+    expect(item).toMatchObject({
+      status: "unverified", subject: "landing 1", required: 60, unit: "in",
+      values: { saved_depth_in: 24, drawn_depth_in: 60 },
+      message: expect.stringMatching(/saved.*24 in.*drawn.*60 in.*IBC 2021 1011\.6\)\.$/i),
+    });
+    expect(check(old, BUILDING_CODE_UNVERIFIED_RULE)).toContainEqual(expect.objectContaining({
+      severity: "info", elementIds: ["st"], subject: rule + " landing 1 unverified", message: item!.message,
+      fix: expect.objectContaining({ hint: expect.stringMatching(/tread and landing depths/) }),
+    }));
+    expect(review(saved(60 * IN - 2), [rule])).toMatchObject([{ status: "pass", measured: 60 }]);
+    expect(review(original, [rule])).toMatchObject([{ status: "pass", measured: 60 }]);
+    // The 48 in cap makes both the saved and drawn depths sufficient on a straight stair.
+    const straight = tower(22, 22 * 6.6, "straight");
+    expect(review(saved(50 * IN, straight), [rule])).toMatchObject([{ status: "pass", required: 48, measured: 60 }]);
   });
 
   it("reports steep risers and excessive flight rise on the stair itself", () => {

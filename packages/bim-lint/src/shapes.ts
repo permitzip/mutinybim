@@ -9,6 +9,7 @@ import {
   columnVerticalSpan,
   elementViewCategory,
   fittingBody,
+  measuredTapDepth,
   insulationEnvelope,
   kindRowOf,
   slabTop,
@@ -869,6 +870,11 @@ export function isSweptElbow(el: RunFitting): boolean {
   return el.fittingType === "elbow" && !!el.family && el.ports.every(port => len3(sub3(el.position, port.position)) < 1);
 }
 
+/** These fittings own part of the straight run. Check their rings and trim the adjoining segment together. */
+export function usesFittingRings(el: RunFitting): boolean {
+  return isSweptElbow(el) || measuredTapDepth(el) !== null;
+}
+
 /**
  * Back-to-back swept bends meet at one tangent point. The straight between
  * their axes has no body of its own. Overlapping takeoffs and malformed
@@ -908,17 +914,18 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
         pieces: () => {
           // A riser with flat sides is tested the way it is drawn (the kernel's width axis), not always square to plan.
           const across = outer.shape === "rect" || outer.shape === "oval" ? segmentWidthAxis(elements, el) : undefined;
-          // Keep the full box for the broad phase. The bend owns the arc between
-          // tangent points. Other fitting shapes can still rely on their pipe legs.
+          // Keep the full box for the broad phase. Only trim ends whose fitting
+          // is checked separately using the same kernel geometry.
           const start = el.links.start && elements[el.links.start.elementId];
           const end = el.links.end && elements[el.links.end.elementId];
-          const trimStart = start?.kind === "run_fitting" && isSweptElbow(start);
-          const trimEnd = end?.kind === "run_fitting" && isSweptElbow(end);
+          const trimStart = start?.kind === "run_fitting" && usesFittingRings(start);
+          const trimEnd = end?.kind === "run_fitting" && usesFittingRings(end);
           const piece = trimStart || trimEnd ? straightPiece(elements, el) : null;
           if (piece && (trimStart ? piece.cutStart : 0) + (trimEnd ? piece.cutEnd : 0) >= len3(along) - 1e-6) return [];
           const from = trimStart && piece ? p3(piece.start.x, piece.start.y, piece.start.z + z) : a;
           const to = trimEnd && piece ? p3(piece.end.x, piece.end.y, piece.end.z + z) : b;
-          return [loftConvex(ring(from, along, outer, across), ring(to, along, outer, across))];
+          const solid = loftConvex(ring(from, along, outer, across), ring(to, along, outer, across));
+          return [outer.shape === "round" ? { ...solid, cylinder: { from, to, radiusMm: outer.diameter / 2 } } : solid];
         },
       };
     }
@@ -927,10 +934,9 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
       const center = { x: el.position.x, y: el.position.y, z: el.position.z + z };
       const ports = el.ports.map((port) => ({ at: { x: port.position.x, y: port.position.y, z: port.position.z + z }, own: port.position, size: clashSize(port.size, el.insulation) }));
       if (ports.length === 0) return null;
-      // A modelled bend often has both ports at the centreline intersection.
-      // Its port legs have zero length. The actual fitting follows the kernel's
-      // section rings, including the outer wrap but excluding internal lining.
-      if (isSweptElbow(el)) {
+      // A bend's port legs can have zero length. A measured tap collar extends
+      // out from the trunk face, while its port leg points back into the trunk.
+      if (usesFittingRings(el)) {
         const tubes = el.insulation?.kind === "wrap" ? insulationEnvelope({ elements }, el) : fittingBody(elements, el).tubes;
         if (tubes.some(t => t.rings.length > 1)) {
           const bounds: P3[] = [];
