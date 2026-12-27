@@ -262,6 +262,8 @@ export { AvatarFooting, groundTouch, type BodyPoints, type GroundTouch } from ".
 export { AvatarReach, type HeldPoint, type HeldPoints } from "./part-model/avatar-reach";
 export * from "./spatial";
 export * from "./commands/spatial";
+export * from "./anchor-points";
+export * from "./anchor-points-sheet";
 export * from "./annotation/callouts";
 export * from "./annotation/grid-heads";
 export * from "./drawing/polygon-clip";
