@@ -79,6 +79,8 @@ export interface HeldMemory {
   release(): void;
   /** Ends the box when others need its memory more. The reason's message is what the script is refused with. */
   readonly stop?: AbortSignal;
+  /** Follows what the box holds: this process and every process under it (bubblewrap, the supervisor and the script's own). Called once it has started; what it returns ends the watch. */
+  watch?(pid: number | undefined): () => void;
 }
 
 /**
@@ -313,8 +315,13 @@ export class ScriptSandbox {
       const stop = held?.stop;
       const onStop = () => done({ kind: "none", message: stop?.reason instanceof Error ? stop.reason.message : "the script was stopped", signal: null });
       // A box that was told to end still holds its memory until it has.
-      if (held && child.pid !== undefined) child.once("exit", () => held.release());
-      else held?.release();
+      const unwatch = child.pid === undefined ? undefined : held?.watch?.(child.pid);
+      const ended = () => {
+        unwatch?.();
+        held?.release();
+      };
+      if (child.pid === undefined) ended();
+      else child.once("exit", ended);
       let out = "";
       let err = "";
       let settled = false;

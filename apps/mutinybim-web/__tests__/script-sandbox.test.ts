@@ -102,11 +102,18 @@ describe("script-sandbox", () => {
       const asleep = path.join(dir, "asleep");
       await writeFile(asleep, "#!/bin/sh\nexec sleep 60\n", { mode: 0o755 });
       const stop = new AbortController();
-      const stopped = box(hold(stop.signal), asleep).run("sam", request);
+      const watched: string[] = [];
+      const measured = async () => ({ ...await hold(stop.signal)(), watch: (pid: number | undefined) => {
+        watched.push(typeof pid);
+        return () => { watched.push(held === 0 ? "too late" : "ended"); };
+      } });
+      const stopped = box(measured, asleep).run("sam", request);
       setTimeout(() => stop.abort(new Error("The server is short of memory.")), 100);
       expect(await stopped).toMatchObject({ ok: false, code: "runner_error", message: "The server is short of memory." });
       while (held > 0) await new Promise((next) => setTimeout(next, 5));
       expect([runs, held]).toEqual([3, 0]);
+      // The host is told which process to measure, until it has ended.
+      expect(watched).toEqual(["number", "ended"]);
       expect(await box(() => Promise.reject(new Error("The server is short of memory."))).run("sam", request))
         .toMatchObject({ ok: false, code: "runner_error", message: "The server is short of memory." });
     } finally {

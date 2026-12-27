@@ -8,7 +8,7 @@
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { builtinCategoryRegistry, type ModelState } from "@permitzip/bim-kernel";
-import { CHILD_MEMORY, CHILD_SHARES, ChildMemory, childMemoryLimitMb, execNodeWithin, ShortOfMemoryError, VIEW_RENDER_LIMITS, ViewRenderers, type MemoryAsk, type MemoryShare } from "@permitzip/bim-mcp";
+import { CHILD_MEMORY, CHILD_SHARES, ChildMemory, childMemoryLimitMb, execNodeWithin, residentMb, residentTreeMb, ShortOfMemoryError, VIEW_RENDER_LIMITS, ViewRenderers, type MemoryAsk, type MemoryShare } from "@permitzip/bim-mcp";
 import { starterModel } from "@permitzip/bim-mcp/local";
 
 const until = async (ready: () => boolean) => {
@@ -217,6 +217,38 @@ describe("the budget", () => {
     // Nothing else is left to stop, so its own size never stops it.
     conversion.grown(4000);
     expect(conversion.stop.aborted).toBe(false);
+  });
+
+  it("follows what a script's box holds, and stops it before a conversion when it passes its share", async () => {
+    const memory = new ChildMemory(CHILD_MEMORY.leastMb);
+    const { started, ask, settle } = line(memory);
+    const conversion = await memory.take(CHILD_SHARES.ifcConversion);
+    const script = await memory.take(CHILD_SHARES.script);
+    let holds = 900;
+    const unwatch = script.watch(1, () => holds);
+    void ask("plan", CHILD_SHARES.linkedPlan);
+    await new Promise((next) => setTimeout(next, 300));
+    expect([memory.heldMb, script.stop.aborted]).toEqual([2304, false]);
+    holds = 1536;
+    await until(() => script.stop.aborted);
+    // Until the box is gone, all of it counts and nothing new starts on it.
+    expect([memory.heldMb, conversion.stop.aborted, started.length]).toEqual([2560, false, 0]);
+    unwatch();
+    script.release();
+    await settle();
+    expect([memory.heldMb, started]).toEqual([1792, ["plan"]]);
+  });
+
+  (process.platform === "linux" ? it : it.skip)("measures a process with every process it started", async () => {
+    const holding = 'const held = Buffer.alloc(150 * 1048576, 1); console.log("ready"); setInterval(() => held.length, 1000);';
+    const child = spawn(process.execPath, ["-e", `require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(holding)}], { stdio: "inherit" }); setInterval(() => {}, 1000);`], { stdio: ["ignore", "pipe", "ignore"], detached: true });
+    try {
+      await new Promise((ready) => child.stdout.once("data", ready));
+      expect(residentTreeMb(child.pid)! - residentMb(child.pid)!).toBeGreaterThan(150);
+      expect(residentTreeMb(undefined)).toBeNull();
+    } finally {
+      process.kill(-child.pid!, "SIGKILL");
+    }
   });
 
   it("runs an IFC conversion and a script alone on the smallest budget, and starts both together", async () => {

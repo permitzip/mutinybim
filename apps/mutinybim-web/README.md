@@ -1206,7 +1206,8 @@ after the web process's heap limit and 0.5 GB to spare, 2.25 GB at least.
 
 - **Work takes its share before its process starts**, and gives it back when
   the process has ended, not when it is told to end. The share grows with the
-  process and counts all it holds.
+  process and counts all it holds, for a script the whole box. Only Linux says
+  how much that is.
 - **Work that doesn't fit waits.** People's requests go first, then background
   work (the small pictures of models, and a branch's checks), each in the order
   it came. Background work that keeps someone waiting for 5 s is stopped and
@@ -1216,6 +1217,9 @@ after the web process's heap limit and 0.5 GB to spare, 2.25 GB at least.
   doing nothing ends first, then background work, then the request started
   last, then a script. An IFC conversion can take minutes, so it is stopped
   only when nothing else is left to stop. Its own size alone never stops it.
+- **Not counted:** the short check at the start that the script box is sealed,
+  the build of the small scripts for a few pages, and presentation renders that
+  run on this machine, which are threads of the web process.
 - **In the log**, each of these is one line that starts with `[mutinybim] short
   of memory:` and says which it was, how much memory the machine had free and
   what the processes held. It never names a model or a person.

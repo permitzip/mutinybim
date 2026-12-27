@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 import { execFile, type ChildProcess, type ExecFileOptions } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { totalmem } from "node:os";
 import { promisify } from "node:util";
 import { getHeapStatistics } from "node:v8";
 import { ShortOfMemoryError } from "./render/words";
 
 /**
- * One memory budget for every process a server starts: pictures and PDFs,
- * linked plans and surfaces, IFC conversions, scripts in its own box. Each
+ * One memory budget for the work a server does in processes of their own:
+ * pictures and PDFs, linked plans and surfaces, IFC conversions, scripts in
+ * its own box. Each
  * kind has a limit of its own, but together those limits pass what the
  * machine has, and then the system ends a process of its choice, which can be
  * the server.
@@ -39,7 +40,7 @@ export const CHILD_SHARES = {
   linkedSurfaces: { startMb: 512, mostMb: 1280, waitMs: 15_000 },
   /** Minutes of someone's upload, so everything else is stopped before it. Only its heap has a limit: it can pass the most. */
   ifcConversion: { startMb: 1024, mostMb: 2304, waitMs: 60_000, givesWay: "last" },
-  /** The box holds a script to 1,024 MB; the rest is the process that watches it. */
+  /** The script's heap has a limit of 1,024 MB; the rest is for the process that watches it. The whole box is measured. */
   script: { startMb: 1280, mostMb: 1280, waitMs: 30_000, givesWay: "late" },
 } as const satisfies Record<string, MemoryAsk>;
 
@@ -52,6 +53,30 @@ export function residentMb(pid: number | undefined): number | null {
   } catch {
     return null; // It ended as we looked.
   }
+}
+
+/** Memory a process holds with every process it started, MB. A script's box is several. Pages they share count for each of them. */
+export function residentTreeMb(pid: number | undefined): number | null {
+  const own = residentMb(pid);
+  if (own === null || pid === undefined) return null;
+  const startedBy = new Map<number, number[]>();
+  for (const name of readdirSync("/proc")) {
+    const one = Number(name);
+    if (!Number.isInteger(one)) continue;
+    try {
+      // "pid (name) state parent": the name can hold anything, a bracket too.
+      const stat = readFileSync(`/proc/${one}/stat`, "utf8");
+      const parent = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]);
+      startedBy.set(parent, [...startedBy.get(parent) ?? [], one]);
+    } catch { /* It ended as we looked. */ }
+  }
+  let sum = own;
+  const next = [...startedBy.get(pid) ?? []];
+  for (const one of next) {
+    sum += residentMb(one) ?? 0;
+    next.push(...startedBy.get(one) ?? []);
+  }
+  return sum;
 }
 
 /** Memory the whole machine still has to give, MB; null where the system doesn't say. */
@@ -109,9 +134,9 @@ export class MemoryShare {
     this.budget.changed();
   }
 
-  /** Follows what a process holds. Returns what ends the watch. */
-  watch(pid: number | undefined): () => void {
-    const timer = setInterval(() => this.grown(residentMb(pid) ?? 0), WATCH_MS).unref();
+  /** Follows what a process and those it started hold. Returns what ends the watch. */
+  watch(pid: number | undefined, measure: (pid: number | undefined) => number | null = residentTreeMb): () => void {
+    const timer = setInterval(() => this.grown(measure(pid) ?? 0), WATCH_MS).unref();
     return () => clearInterval(timer);
   }
 
