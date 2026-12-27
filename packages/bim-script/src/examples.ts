@@ -1793,16 +1793,58 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural", "cold-formed steel", "light gauge", "steel stud", "track", "CFS", "AISI S100", "AISI S240", "framing", "header", "bridging", "punchout", "cut list", "joist", "screw"],
   },
   {
+    name: "steel-floor-framing",
+    title: "Cold-formed steel floor framing",
+    builds: "Two floors framed in cold-formed steel from their outlines: joists, rim and band track, a stair hole's headers, trimmers and tails, a girder on posts, blocking and strap bridging in one, and an L-shaped floor turned 30 degrees whose joists hang on a flush W10 beam. Members checked to AISI S100-16 from stated SAMPLE loads, connections kept open until their strength is stated, an acceptance that a heavier load makes stale, a wood set on the same floor refused, and the framing saved as parts.",
+    topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "floor framing", "joist", "rim track", "girder", "header", "trimmer", "tail joist", "flush beam", "blocking", "bridging", "L-shaped", "cut list"],
+  },
+  {
+    name: "steel-trusses",
+    title: "Supplier-designed steel trusses",
+    builds: "A gable roof and a floor on cold-formed steel trusses entered from SAMPLE shop drawings, checked for height, spacing, bearing and openings. The loads the project asks for are compared with those the drawings state, and the seat strengths with the supplier's reactions. A drawing that leaves out its snow load is reported as not checked, and a drawing revised for less load as over.",
+    topics: ["structural", "cold-formed steel", "light gauge", "CFS", "steel truss", "roof truss", "floor truss", "supplier", "shop drawing", "bearing", "uplift", "truss schedule"],
+  },
+  {
+    name: "steel-roof-framing",
+    title: "Cold-formed steel roof framing",
+    builds: "Roofs framed in cold-formed steel from their planes: a gable on a ridge beam and posts, a hip roof with doubled hips and jacks, and a shed roof with a skylight's headers and trimmers. Rafters stay whole at the wall and are held by a stated connection, checked for load along and across the slope and for net uplift to AISI S100-16 from SAMPLE loads. Then gables that cross on valley members, one built over another, and one on rafter ties.",
+    topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "roof framing", "rafter", "jack rafter", "hip", "ridge beam", "gable", "shed roof", "skylight", "uplift", "valley", "cut list"],
+  },
+  {
     name: "reinforced-masonry-walls",
     title: "Reinforced masonry walls on footings",
     builds: "A small masonry garage on strip footings: concrete block in running bond with interlocked corners, grouted lintels and one precast, bond beams carried round the corners by bent bars, grouted cells, bars and dowels, a low wall with a wood-framed wall bolted on top, and a wall with a movement joint, joint reinforcement, brick veneer and a short wall tied to it. Reads units, mortar, grout and bar quantities, checks the walls, the strips beside openings, a shear wall segment, the lintels, the bolts, the dowels in their footing and the junction to TMS 402-16, by strength and by allowable stress, from stated SAMPLE loads, and records an acceptance with the reason it was given while something was open.",
     topics: ["structural", "masonry", "CMU", "concrete block", "TMS 402", "running bond", "lintel", "bond beam", "rebar", "footing", "shear wall", "anchor bolt", "movement joint", "brick veneer", "joint reinforcement", "takeoff", "residential", "commercial"],
   },
   {
+    name: "masonry-wall-supports",
+    title: "What masonry walls stand on and what holds their tops",
+    builds: "A concrete block wall whose base steps up 16 in on two strip footings, and a block wall standing on another with brick outside. Each length is checked at its own height, its dowels in its own footing, and the strips' bending and soil bearing by the wall footing calculation. The upper wall's dowels are developed and lapped in the lower one, which is checked against the load it receives. Anchor bolts, the plate and the top connection are compared with the strengths their sources state. A plain opening has a lintel with stirrups, the brick has edge ties, flashing, end dams and weeps, and each wall's seismic design category and possible arching are reported. Every value is a sample.",
+    topics: ["structural", "masonry", "CMU", "TMS 402", "stepped footing", "strip footing", "dowel", "stacked wall", "anchor bolt", "plate", "diaphragm", "connection", "stirrup", "lintel", "brick veneer", "flashing", "weep", "tie", "seismic", "arching"],
+  },
+  {
     name: "steel-stud-systems",
     title: "A cold-formed steel wall and its systems",
     builds: "A 28 ft steel stud bearing wall taken all the way from stated SAMPLE loads: a selected maker's stud, joists between studs bending the top track, the box header as assembled, head and sill track, uplift to its anchors, a tall strap-braced bay and a sheathed panel, with what changes when the joists or the uplift do. Then continuous spans, built-up columns, a Type II shear wall, weak-axis bending and torsion, and the prescriptive standard for a house.",
     topics: ["structural", "cold-formed steel", "light gauge", "steel stud", "track", "CFS", "AISI S100", "AISI S240", "AISI S400", "AISI S230", "header", "uplift", "hold-down", "strap", "shear wall", "Type II", "built-up", "continuous", "torsion", "prescriptive"],
+  },
+  {
+    name: "residential-foundation-layout",
+    title: "House footings laid out from named bearing walls and posts",
+    builds: "The foundation of a small house from the walls and posts named as bearing: strip footings that butt at corners and tees so concrete is counted once, 8 in stem walls, pads with pedestals under two posts, and a footing that steps down under a garden wall. Reads the concrete, checks soil pressure and footing strength from stated SAMPLE soil, bars and loads, shows a layout it refuses, and leaves an unnamed partition alone.",
+    topics: ["structural", "foundation", "footing", "strip footing", "continuous footing", "pad footing", "stem wall", "pedestal", "bearing wall", "stepped footing", "soil bearing", "concrete", "takeoff", "residential", "layout"],
+  },
+  {
+    name: "foundation-frost-depth",
+    title: "Footing depth against frost and grade, and sill bolts",
+    builds: "The foundation of a small house on sloping ground: each footing's depth below the lowest ground beside it, measured from the ground surfaces, against a confirmed frost depth and the IRC 2021 least depth, a heated-space exception stated with its source, and anchor bolts laid out through the sill plates by IRC 2021 R403.1.6, clear of the studs, in plates cut to 16 ft, each bolt checked where it stands to ACI 318-19 and the NDS under stated loads. Shows that an informational frost depth checks nothing, that a footing in low ground comes up short, and what a bank near a footing (IRC R403.1.7) and twice the shear do. SAMPLE values.",
+    topics: ["structural", "foundation", "frost", "frost depth", "frost line", "embedment", "footing depth", "grade", "terrain", "anchor bolt", "sill plate", "slope setback", "plate washer", "concrete breakout", "ACI 318", "NDS", "IRC", "residential"],
+  },
+  {
+    name: "foundation-under-framing",
+    title: "Footings that take their loads from the framing above",
+    builds: "A small framed floor on two walls, a wing wall leaving a corner at an angle, and two porch posts on one pad. The footings take a line load under the joists and a point load under each door jamb from the gravity transfer, each with the members it came from; the walls' own weight and the wind are stated. Checks soil pressure, uplift, plain concrete, bending along the strip on soil springs and the shared pad to ACI 318-19 on SAMPLE values, shows what a load left out does, and lays the plan again wider on the same footings.",
+    topics: ["structural", "foundation", "footing", "strip footing", "combined footing", "plain concrete", "gravity load", "load path", "uplift", "soil bearing", "subgrade reaction", "ASCE 7", "ACI 318", "replace", "residential"],
   },
   {
     name: "residential-wood-design",

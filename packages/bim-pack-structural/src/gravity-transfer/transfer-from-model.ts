@@ -6,9 +6,10 @@ import { foundationPad, foundationsUnder } from "../load-path";
 import { beamSectionBox, floorFramingOf, type PlacedFloorMember } from "../wood-floor/floor-framing-from-model";
 import { isFloorFraming, readFloorSettings } from "../wood-floor/floor-framing-settings";
 import { openingsOf } from "../wood-framing/wall-framing-from-model";
-import { roofFramingOf, type PlacedRoofMember, type RoofLoadedArea, type RoofTrussFit } from "../wood-roof/roof-framing-from-model";
+import { roofFramingOf, type PlacedRoofMember, type RoofLoadedArea } from "../wood-roof/roof-framing-from-model";
 import { framedSurfaceOf } from "../wood-roof/framed-surface";
 import { planeZ, type RoofPlane } from "../wood-roof/roof-framing-members";
+import type { RoofTrussFit } from "../truss-fit";
 import { isRoofFraming, readRoofSettings } from "../wood-roof/roof-framing-settings";
 import {
   addForces, byCase, NO_FORCE, scaleForces, solveTransfer, TRANSFER_CASES,
