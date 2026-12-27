@@ -14,6 +14,7 @@ import {
   sheetProof,
   view3dShows,
   viewLevelNames,
+  withSheetFieldValues,
   type BimElement,
   type ModelState,
   type Sheet,
@@ -50,8 +51,9 @@ function storeyMatches(storeys: ReadonlyArray<{ name: string; elevationMm: numbe
 }
 
 function sheetTexts(model: ModelState, sheet: Sheet, projectName: string): string[] {
-  // The title block alone: a model holding only the sheet draws its border, title block and nothing else.
-  const scene = buildSheetSceneFor({ ...model, elements: { [sheet.id]: sheet } }, sheet.id, { projectName });
+  // Resolve project fields before isolating the title block from the rest of the drawing.
+  const title = withSheetFieldValues(model, sheet);
+  const scene = buildSheetSceneFor({ ...model, elements: { [sheet.id]: title } }, sheet.id, { projectName });
   const printed = scene.primitives.flatMap((p) => (p.kind === "text" ? [p.text.toUpperCase().trim()] : []));
   // A value wrapped onto two lines still prints whole; one cut short with "…" does not (Print Proof names it).
   for (const fit of scene.titleBlockFits ?? []) if (fit.fits && fit.lines.length > 1) printed.push(fit.text.toUpperCase().trim());
@@ -172,7 +174,7 @@ export const documentRules: readonly RuleDef[] = [
       if (el.kind !== "sheet" || el.deleted) return;
       const fields = el.props?.fields ?? {};
       const set = Object.entries(fields).filter(([, v]) => typeof v === "string" && v.trim() !== "");
-      const projectName = ctx.projectName ?? ctx.model.modelId;
+      const projectName = ctx.projectName ?? "";
       let texts: string[];
       try {
         texts = sheetTexts(ctx.model, el, projectName);
@@ -241,7 +243,7 @@ export const documentRules: readonly RuleDef[] = [
       if (el.kind !== "sheet" || el.deleted) return;
       let proof: ReturnType<typeof sheetProof>;
       try {
-        proof = sheetProof(ctx.model, el.id, { projectName: ctx.projectName ?? ctx.model.modelId, labelsOnly: true });
+        proof = sheetProof(ctx.model, el.id, { projectName: ctx.projectName ?? "", labelsOnly: true });
       } catch (err) {
         console.error("[bim-lint] a sheet could not be proofed for label collisions", { sheetId: el.id, err });
         emitNotChecked(ctx, "labels-collide-on-sheet", el.id, `Sheet ${clip(el.number || el.id, 60)} not checked for label collisions`, err);
