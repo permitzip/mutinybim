@@ -5,7 +5,7 @@ import { CIVIL_CLASS } from "./ids";
 import { CIVIL_MATERIAL } from "./materials";
 import { extractGradingContours } from "./contours";
 import { degenerateFace } from "./tin-clip";
-import { duplicateTinFootprint } from "./tin-face-footprints";
+import { duplicateTinFootprint, overlappingTinFaces } from "./tin-face-footprints";
 import { civilViewElevationFrame } from "./vertical-datum";
 
 /**
@@ -71,7 +71,7 @@ export interface StoredTinFace {
   readonly c: number;
 }
 
-export type DecodedSurface = { readonly ok: true; readonly surface: GradingSurface } | { readonly ok: false; readonly reason: string };
+export type DecodedSurface = { readonly ok: true; readonly surface: GradingSurface } | { readonly ok: false; readonly reason: string; readonly overlappingFaces?: true };
 
 function isRole(value: unknown): value is SurfaceRole {
   return value === "existing" || value === "proposed" || value === "unassigned";
@@ -136,8 +136,16 @@ export function decodeGradingRecord(record: object): DecodedSurface {
     faces.push(f);
   }
   const duplicate = duplicateTinFootprint(points, faces);
-  if (duplicate) return { ok: false, reason: `${raw.name}: ${duplicate}` };
+  if (duplicate) return { ok: false, overlappingFaces: true, reason: `${raw.name}: ${duplicate}` };
   const unit = raw.linearUnit;
+  const vertices: TinVertex[] = points.map((p) => ({
+    id: p.id,
+    easting: qty("length", p.easting, unit),
+    northing: qty("length", p.northing, unit),
+    elevation: qty("length", p.elevation, unit),
+  }));
+  const overlap = overlappingTinFaces(vertices, faces);
+  if (overlap) return { ok: false, overlappingFaces: true, reason: `${raw.name}: ${overlap}` };
   const source = typeof raw.sourceLinearUnit === "string" && raw.sourceLinearUnit.trim() !== "" ? raw.sourceLinearUnit : unit;
   return {
     ok: true,
@@ -148,12 +156,7 @@ export function decodeGradingRecord(record: object): DecodedSurface {
       linearUnit: unit,
       sourceLinearUnit: source,
       ...(typeof raw.sourceNotice === "string" ? { sourceNotice: raw.sourceNotice } : {}),
-      points: points.map((p) => ({
-        id: p.id,
-        easting: qty("length", p.easting, unit),
-        northing: qty("length", p.northing, unit),
-        elevation: qty("length", p.elevation, unit),
-      })),
+      points: vertices,
       faces,
     },
   };
