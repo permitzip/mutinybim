@@ -580,9 +580,12 @@ function solveEnd(ctx: Ctx, me: Frame, end: End): EndSolve {
   if (meets.some((m) => inLine(me, m.frame) && priorityOf(ctx, m.frame) === priorityOf(ctx, me))) {
     return { style: "cross", with: ids, left: at, right: at };
   }
-  // Run to the outer face of the one most across it.
-  const across = mostAcross(me, meets);
-  return across ? result("cross", stopAt(across, (-faceToward(across, d)) as 1 | -1)) : { style: "cross", with: ids, left: at, right: at };
+  // Only the winning arm spans the stem. Its lower-priority continuation
+  // meets it at that same face, or both arms occupy the full crossing.
+  const across = mostAcross(top, meets);
+  if (!across) return { style: "cross", with: ids, left: at, right: at };
+  const near = faceToward(across, d);
+  return result("cross", stopAt(across, top === me ? (-near as 1 | -1) : near));
 }
 
 /** One joined line: its frame, how each end is cleaned up and where each face starts and ends. */
