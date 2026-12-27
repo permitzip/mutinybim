@@ -24,13 +24,15 @@ import type { FieldPathInfo, FieldResolverDef, FieldScalar } from "./resolver";
 
 type Elements = Readonly<Record<string, BimElement>>;
 
+const RECORD_KINDS = ["question", "determination", FINDING_DISPOSITION_KIND] as const;
+
 export const RECORD_FIELD_PATHS: readonly FieldPathInfo[] = [
-  { path: "record.label", label: "Record: number or title", example: "Q-14", on: "any" },
-  { path: "record.status", label: "Record: status", example: "Answered", on: "any" },
-  { path: "record.date", label: "Record: date", example: "2026-11-04", on: "any" },
-  { path: "record.by", label: "Record: by", example: "K. Example", on: "any" },
-  { path: "record.text", label: "Record: text", example: "Can the run pass under the beam?", on: "any" },
-  { path: "record.answer", label: "Record: answer", example: "Lower the run to clear the beam.", on: "any" },
+  { path: "record.label", label: "Record: number or title", example: "Q-14", on: "record", kinds: RECORD_KINDS },
+  { path: "record.status", label: "Record: status", example: "Answered", on: "record", kinds: RECORD_KINDS },
+  { path: "record.date", label: "Record: date", example: "2026-11-04", on: "record", kinds: RECORD_KINDS },
+  { path: "record.by", label: "Record: by", example: "K. Example", on: "record", kinds: RECORD_KINDS },
+  { path: "record.text", label: "Record: text", example: "Can the run pass under the beam?", on: "record", kinds: RECORD_KINDS },
+  { path: "record.answer", label: "Record: answer", example: "Lower the run to clear the beam.", on: "record", kinds: ["question"] },
 ];
 
 const PATHS = new Set(RECORD_FIELD_PATHS.map((p) => p.path));

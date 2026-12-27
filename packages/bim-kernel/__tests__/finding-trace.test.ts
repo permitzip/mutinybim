@@ -10,7 +10,7 @@
  * (whole word only), as does a typed link, and a determination linked to a
  * cited question answers it. Unreadable decisions are counted, not dropped.
  */
-import { asRevision, DEFAULT_SETTINGS, executeCommand, renderFieldBlock, withUpgradePolicy, type BimElement, type Command, type FindingRef, type ModelState } from "../src";
+import { asElementId, blockFieldChoices, asRevision, DEFAULT_SETTINGS, executeCommand, renderFieldBlock, withUpgradePolicy, type BimElement, type Command, type FindingRef, type ModelState } from "../src";
 import { coordinationTraceWithFindings, decisionReach, findingIdSubjects, findingTrace, namesWord } from "../src/findings/api";
 import { RECORD_FIELD_PATHS } from "../src/fields/records";
 
@@ -190,6 +190,11 @@ describe("record field paths (#2261)", () => {
     const fd = Object.values(m.elements).find((e) => String(e.kind) === "finding_disposition");
     expect(block(m, fd!.id, "{record.label}|{record.status}|{record.date}|{record.by}")).toBe("clash-hard|Accepted|2026-11-04|K. Example");
     expect(block(m, "col-a", "{record.label}")).toBe("—");
+    const offered = (id: string) => blockFieldChoices(m, asElementId(id)).map((field) => field.path).filter((p) => p.startsWith("record."));
+    expect(offered("q-12")).toEqual(RECORD_FIELD_PATHS.map((p) => p.path));
+    expect(offered("det-1")).toEqual(RECORD_FIELD_PATHS.slice(0, 5).map((p) => p.path));
+    expect(offered(fd!.id)).toEqual(offered("det-1"));
+    expect(offered("col-a")).toEqual([]);
     const taken = run(m, [decide(CLASH_AB, "retracted", "Check the clash again after the grid move.", "2026-11-06T08:00:00.000Z")]);
     expect(block(taken, fd!.id, "{record.status} {record.date}")).toBe("Taken back 2026-11-06");
   });

@@ -52,6 +52,8 @@ export type FieldPathInfo = {
   readonly example: string;
 } & (
   | { readonly on: "device" | "panel" | "circuit" | "feeder" | "any" | "load_point" | "pipe" }
+  /** Record fields resolve by element kind because questions and decisions have no physical class. */
+  | { readonly on: "record"; readonly kinds: readonly [string, ...string[]] }
   /** Pack-owned fields only apply to the stated classes. A formatted tag can name its underlying field. */
   | { readonly on: "class"; readonly classes: readonly [string, ...string[]]; readonly sourcePath?: string }
 );
