@@ -6,6 +6,7 @@ import type { SprinkleredReport } from "@permitzip/bim-pack-architecture";
 export type { ExitMeasurement, ExitWidthSpec, ExitWidthRow, ExitWidthReport } from "@permitzip/bim-pack-architecture";
 import { evaluateExitWidth, type ExitWidthReport, type ExitWidthSpec } from "@permitzip/bim-pack-architecture";
 import {
+  checkGutterCoverage, type GutterCoverage, type GutterCoverageSpec,
   checkOpenSpaceBoundaries, type OpenSpaceBoundariesSpec, type OpenSpaceBoundary, type OpenSpaceBoundariesResult,
   asStair, checkInsulationFit, checkInsulationPenetration, checkStairArrival, DOOR_CLEARANCE_RULES, STAIR_ARRIVAL_RULE,
   type DoorLandingBasis, type StairArrivalResult, type InsulationFitResult, type InsulationFitSpec,
@@ -85,13 +86,17 @@ import { orphanRuns, type OrphanRunsOptions, type OrphanRunsReport } from "./kit
 import { whichChanged, type WhichChangedReport, type WhichChangedSpec } from "./which-changed";
 import { evaluateBuildingCode, type BuildingCodeReport, type BuildingCodeSpec } from "./kit-building-code";
 import { assertFallHazardsSpec, readFallHazards, type FallHazardsSpec } from "./kit-fall-hazards";
+import { disciplinesInUseRead } from "./kit-disciplines";
 import type { FallHazardReport } from "@permitzip/bim-pack-architecture";
 import { evaluateGroupedLint, type GroupedLintOptions, type GroupedLintReport } from "./grouped-lint";
+import { partialApplyPlan, type PartialApplyPlanReport, type PartialApplyPlanSpec } from "./kit-partial-apply";
+export type { PartialApplyChange, PartialApplyPlanReport, PartialApplyPlanSpec } from "./kit-partial-apply";
 import { RISK_BUCKETS, RISK_SOURCES, evaluateRiskReport, openQuestionsOf, type RiskFindingInput, type RiskReport, type RiskReportOptions, type RiskSource } from "./risk-report";
 export type { GroupedLintOptions, GroupedLintReport, LintFindingGroup, LintFindingSample, LintRuleCheck } from "./grouped-lint";
 export { evaluateRiskReport, RISK_SOURCES } from "./risk-report";
 export type { RiskBucket, RiskBucketKind, RiskLocatedBy, RiskReport, RiskSource } from "./risk-report";
 
+export type { GutterCoverage, GutterCoverageSpec };
 export type { OpenSpaceBoundariesSpec, OpenSpaceBoundary, OpenSpaceBoundariesResult };
 export type { FloorFinishCoverage, FloorFinishCoverageSpec } from "./floor-finish-coverage";
 export type { ServiceCircuit, ServiceInZone, ServicesInRegion, ServicesInResult, ServicesInSpec } from "./services-in";
@@ -589,6 +594,9 @@ export function clashRulesTurnedOff(model: ModelState, options: RawClashReportOp
   const only = options.onlyRules ? new Set(options.onlyRules) : null;
   return rulesTurnedOff(model, config, activeLintRules().filter((r) => (!types || types.has(r.id)) && (!only || only.has(r.id))));
 }
+
+/** The rules behind some clash types: what a finding's `rule` can say. */
+export const clashRuleIds = (types: readonly ClashType[]): ReadonlySet<string> => allowedRules(types) ?? new Set();
 
 function allowedRules(types: readonly ClashType[] | undefined): ReadonlySet<string> | null {
   if (!types || types.length === 0) return null;
@@ -1366,7 +1374,7 @@ export interface SetRoutingZoneRulesResult {
 
 // A level or zone read may omit a cutter hosted from elsewhere even with
 // reads.all or reads.kinds. Levels are global, cutters need a complete slice.
-function insulationReads(ctx: ScriptContext) {
+function solidReads(ctx: ScriptContext) {
   const slice = sliceOf(ctx);
   return (kind: string) => !slice || slice.complete === true || (kind === "level" && sliceHoldsAll(slice, kind));
 }
@@ -1398,6 +1406,14 @@ export interface ConfigureRulesResult {
 }
 
 const LAYER_NAME: Readonly<Record<RuleSettingLayer, "Project" | "Firm">> = { project: "Project", firm: "Firm" };
+
+const gutterOptions = knownOptionKeys<GutterCoverageSpec>({
+  roofId: true, facetIndex: true, eave: true, gutterIds: true, exclusions: true, rim: true,
+  alignmentTolerance: true, elevationTolerance: true, gapTolerance: true,
+});
+
+const gutterRimOptions = knownOptionKeys<NonNullable<GutterCoverageSpec["rim"]>>({ outward: true, above: true });
+const gutterExclusionOptions = knownOptionKeys<NonNullable<GutterCoverageSpec["exclusions"]>[number]>({ from: true, to: true });
 
 export interface SurfaceContactsSpec {
   readonly min: Point3Spec;
@@ -1477,6 +1493,23 @@ export const checks = {
   },
   /** Compare a saved room or explicit zone with the named finish areas, before any script edits. */
   floorFinishCoverage,
+  /** Measure gaps along the explicitly selected eave of a saved roof. */
+  gutterCoverage(ctx: ScriptContext, spec: GutterCoverageSpec): GutterCoverage {
+    if (spec) {
+      assertKnownOptions(spec, gutterOptions, "checks.gutterCoverage");
+      if (spec.rim) assertKnownOptions(spec.rim, gutterRimOptions, "checks.gutterCoverage rim");
+      if (Array.isArray(spec.exclusions)) {
+        for (const gap of spec.exclusions) if (gap) assertKnownOptions(gap, gutterExclusionOptions, "checks.gutterCoverage exclusion");
+      }
+    }
+    return onUneditedInput(ctx, "checks.gutterCoverage", (model, slice) => {
+      if (!model || !slice) return { status: "not_verified", reason: "Check the saved roof and gutters before staging any edits." };
+      if (!spec) {
+        return { status: "not_verified", reason: "Give a roofId, facetIndex, eave, gutterIds and only a supported rim, exclusions and tolerances." };
+      }
+      return checkGutterCoverage(model.elements, spec, solidReads(ctx));
+    });
+  },
   /**
    * What runs inside a wall, behind its face, or in a box: every pipe, duct, conduit, fitting and service part whose body
    * passes through the zone (or comes within `margin`, default 1 in.), nearest the face first, with its system, what it
@@ -1487,12 +1520,12 @@ export const checks = {
   /** Check a selected insulation proxy against one solid, without inferring material or intent. */
   insulationPenetration(ctx: ScriptContext, spec: InsulationPenetrationSpec): InsulationPenetrationResult {
     return onWorking(ctx, "checks.insulationPenetration", model =>
-      checkInsulationPenetration(model.elements, spec, insulationReads(ctx)));
+      checkInsulationPenetration(model.elements, spec, solidReads(ctx)));
   },
   /** Check an explicit contact or air gap over the requested planar patch. */
   insulationFit(ctx: ScriptContext, spec: InsulationFitSpec): InsulationFitResult {
     return onWorking(ctx, "checks.insulationFit", model =>
-      checkInsulationFit(model.elements, spec, insulationReads(ctx)));
+      checkInsulationFit(model.elements, spec, solidReads(ctx)));
   },
   /**
    * Stage a change to the check rule settings kept in the model: turn a rule
@@ -1560,6 +1593,12 @@ export const checks = {
     return onCompleteWorking(ctx, "checks.fallHazards", (model) => readFallHazards(model, spec));
   },
   /**
+   * Which disciplines the whole model draws, by each element's class, with element counts and the elements no
+   * class recognizes (by kind). The editor's Focused layout reads the same to choose its trade tabs.
+   */
+  disciplinesInUse: disciplinesInUseRead,
+
+  /**
    * The check rules this model runs: each rule's id, what it flags (with its code clause), pack, version
    * and the rule sets that run it; its shipped severity and the one in force; whether it runs here; the
    * stored layers that changed it (firm, project); and each declared parameter with its default and the
@@ -1607,7 +1646,8 @@ export const checks = {
   },
   /**
    * Beams, pipes, ducts, fittings, accessories, parts and floor-standing components in a door's clear floor: its leaf swing
-   * (native doors) and the landing on each side (native and linked IFC doors), below the door head. The
+   * (native doors) and the landing on each side (native and linked IFC doors), below the door head. A component counts
+   * where it stands: a footing, its bars or a pile under the floor doesn't, and one that rises through the floor does. The
    * `architecture.door_clearance` (warning) and `architecture.exterior_door_landing` (error) rules, run alone with these
    * parameters for this check only.
    */
@@ -1746,6 +1786,16 @@ export const checks = {
           "checks.rebaseCommands needs a complete working model when head is omitted. Set reads: { all: true } or supply the full head snapshot.",
         )
       : onWorkingWithTouched(ctx, "checks.rebaseCommands", runRebase);
+  },
+  /**
+   * Keep some of a proposal's changes and drop the rest (#2267): runs the
+   * commands in memory, then checks the kept changes alone the way the review
+   * queue does (what each stands on, and the kernel's validation of the
+   * reduced change). `missingDependencies` names each kept change that needs a
+   * dropped one. Reads only.
+   */
+  partialApplyPlan(ctx: ScriptContext, spec: PartialApplyPlanSpec): PartialApplyPlanReport {
+    return partialApplyPlan(ctx, spec);
   },
   /**
    * Per missing input, how many of a run's results it holds back, and the
