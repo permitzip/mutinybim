@@ -215,6 +215,7 @@ import { EXCLUDE_WALK_GAME, showcaseWalkGameSheet } from "./showcase-walk-game";
 import { showcaseMovesSheet } from "./showcase-moves";
 import { showcaseCarrySheet } from "./showcase-carry";
 import { showcaseYardSheet } from "./showcase-yard";
+import { showcaseDiggerSheet } from "./showcase-digger";
 import { POWERED_ROOM, POWERED_ROOM_GROUP, showcasePoweredRoomSheet } from "./showcase-powered-room";
 import { showcasePlenumRooftopSheet } from "./showcase-plenum-rooftop";
 import { showcaseSchoolVentilationSheet } from "./showcase-school-ventilation";
@@ -3683,6 +3684,20 @@ function buildShowcase(modelId: string): ModelState {
     },
     {
       type: "create_3d_view",
+      viewId: "view-3d-walkthrough-door",
+      name: "3D Walkthrough — D101",
+      projection: "perspective",
+      camera: {
+        // Stand on the slab so Walk keeps the saved position instead of picking a room.
+        eye: { x: Math.round(9 * FT), y: 1750, z: 1650 },
+        target: { x: Math.round(9 * FT), y: 0, z: 1300 },
+        up: { x: 0, y: 0, z: 1 },
+        fovDeg: 70,
+        orthoHeightMm: 3000,
+      },
+    },
+    {
+      type: "create_3d_view",
       viewId: "view-3d-walkthrough-reception",
       name: "3D Walkthrough — Reception & Lounge (Realistic Eye-Level)",
       projection: "perspective",
@@ -4103,7 +4118,8 @@ function buildShowcase(modelId: string): ModelState {
     {
       type: "create_text_note", itemId: "note-a103-resize", ownerId: "sheet-a103",
       at: { x: 125, y: 581 }, width: 215, textSize: 2.5,
-      paragraphs: [{ runs: [{ text: "Preview resize-door with showcase set to true on a copy. Compare D102 in the door schedule after approval. Its mark, centre and wall stay the same." }] }],
+      paragraphs: [{ runs: [{ text: "Preview resize-door with showcase set to true on a copy. Compare D102 in the door schedule after approval. Its mark, centre and wall stay the same." }] },
+        { runs: [{ text: "Open 3D Walkthrough — D101. Face the doorway and press E to open or close both leaves. Esc ends the walk." }] }],
     },
     { type: "place_viewport", viewportId: "vp-sched-windows", sheetId: "sheet-a103", viewId: "view-sched-windows", center: { x: 605, y: 175 } },
     { type: "place_viewport", viewportId: "vp-sched-walls", sheetId: "sheet-a103", viewId: "view-sched-walls", center: { x: 605, y: 408 } },
@@ -4219,9 +4235,9 @@ function buildShowcase(modelId: string): ModelState {
     { type: "place_viewport", viewportId: "vp-elev-south", sheetId: "sheet-a301", viewId: "view-elev-south", center: { x: 390, y: 185 } },
     { type: "place_viewport", viewportId: "vp-elev-east", sheetId: "sheet-a301", viewId: "view-elev-east", center: { x: 390, y: 430 } },
     // A-301's own keynotes. The air devices inside carry M1 to M3 (M-101): both elevations reach them, and the walls hide them, so this list leaves them off.
-    ...([["w-l2-s-cedar", "A1", 38, 18.7], ["rail-l2-balcony", "A2", 26, 13.6], ["roof-west-shed", "A3", 27, 26.8]] as const).flatMap(([elementId, keynote, uFt, vFt]): Command[] => [
+    ...([["w-l2-s-cedar", "A1", 47, 19.5], ["rail-l2-balcony", "A2", 21.5, 14.5], ["roof-west-shed", "A3", 47, 26]] as const).flatMap(([elementId, keynote, uFt, vFt]): Command[] => [
       { type: "set_element_values", elementIds: [elementId], values: { keynote } },
-      { type: "add_drawing_item", itemId: `ktag-a301-${keynote.toLowerCase()}`, ownerId: "view-elev-south", shape: "tag", points: [pt(uFt * FT, vFt * FT)], tag: { elementId, template: "fields", fields: ["keynote"], leader: false } },
+      { type: "add_drawing_item", itemId: `ktag-a301-${keynote.toLowerCase()}`, ownerId: "view-elev-south", shape: "tag", points: [pt(uFt * FT, vFt * FT)], tag: { elementId, template: "fields", fields: ["keynote"], leader: true } },
     ]),
     {
       type: "add_field_block", itemId: "keynotes-a301", sheetId: "sheet-a301", at: { x: 560, y: 400 }, textSize: 2.3,
@@ -8724,6 +8740,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseMovesSheet());
   // G-452: forklifts and dumpers to race round a yard whose short way goes under a low beam.
   m = runCmds(m, showcaseYardSheet());
+  // G-453: a digger to drive in a walk: boom, stick, bucket and slew on keys, rams that stay on their pins, and a test weight that hangs plumb.
+  m = runCmds(m, showcaseDiggerSheet());
   // G-456: crates to lift with a forklift, and a gate it passes empty and not with the long one on.
   m = runCmds(m, showcaseCarrySheet());
   // G-457: two circuit boards in their boxes, one turned around, and how far each plug lands from its opening.

@@ -24,6 +24,7 @@ import { ModelFileBytes, writeParts } from "./model-file-bytes";
 import { adoptStarterTemplate } from "./starter-template";
 import { canonicalJson, DEFAULT_SETTINGS, executeCommand, parseBranchModelId, timedWork, type ModelState } from "@permitzip/bim-kernel";
 import { lineageChain, lineageModelId, lineageRole, mergeTarget, type Lineage } from "@permitzip/bim-kernel/lineages";
+import type { ProposalCheckRunner } from "@permitzip/bim-lint";
 import { FIRST_PARTY_ADDONS } from "@permitzip/bim-first-party";
 import { copyOfShowcase, prepareShowcaseCopies, SHOWCASE_OUTLINE, starterOutlineOf, type StarterOutline } from "@permitzip/bim-first-party/seed";
 import { InMemoryBranchHost, type InMemoryHostSnapshot, type PrincipalLineage, type SyncHub } from "@permitzip/bim-sync";
@@ -318,6 +319,8 @@ export class ModelStore {
     private readonly db?: Db,
     /** False turns voice off in every project's meetings. */
     private readonly meetingVoice = true,
+    /** Who runs the checks of a branch. Absent: this process. */
+    private readonly runChecks?: ProposalCheckRunner,
   ) {}
 
   private file(modelId: string): string {
@@ -430,7 +433,7 @@ export class ModelStore {
       });
       opened.saving = writing.then(() => {}, () => {});
       return writing;
-    }, records => { opened.records = records; }) : null;
+    }, records => { opened.records = records; }, this.runChecks) : null;
     // An edit is durable, and its author answered, once the write that holds it has landed (#519).
     const host = await InMemoryBranchHost.start(saved.head, { meetingVoice: this.meetingVoice }, merges?.bind ?? null, {
       pullRules: () => opened.records.protection,

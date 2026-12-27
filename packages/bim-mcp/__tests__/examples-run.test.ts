@@ -14,10 +14,12 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
+import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
+import { IFC_MESH_PART_IDS } from "../../bim-first-party/src/seed/showcase-ifc-mesh";
 import { withShowcaseFixture } from "../../bim-first-party/testing/showcase";
 import { parseCadFile } from "@permitzip/bim-cad";
 import { danglingReferences, entityCounts, exportIfc, importIfc, readStep, type StepToken } from "@permitzip/bim-ifc";
-import { buildSheetSceneFor, buildViewScene, builtinPartType, dimensionLabels, elementsAabb, executeCommand, fieldText, landImport, lengthText, measureElement, partConnector, ringPoint, runNeighbours, sceneToSvg, segmentRings, sheetDrawingArea, withUpgradePolicy, type BimElement, type DrawingItem, type ModelState } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, buildViewScene, builtinPartType, dimensionLabels, elementsAabb, executeCommand, fieldText, landImport, lengthText, measureElement, meshFileBodyOf, partConnector, ringPoint, runNeighbours, sceneToSvg, segmentRings, sheetDrawingArea, withUpgradePolicy, type BimElement, type DrawingItem, type ModelState } from "@permitzip/bim-kernel";
 import { openScheduleWithFallback } from "@permitzip/bim-kernel/schedules";
 import { renderLoadReportTable } from "@permitzip/bim-pack-mechanical";
 import { structuralLoadPath } from "../../bim-pack-structural/src/load-path";
@@ -1329,6 +1331,39 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   }, 120_000);
 
+  it("digger-stress reports a refusal instead of zero percent when the ram passes through its pin", async () => {
+    const model = freshShowcase();
+    const type = model.elements["showcase-digger-type"];
+    if (type?.kind !== "part_type") throw new Error("Missing Showcase digger type");
+    const behaviors = (type.definition.behaviors ?? []).map((behavior) => {
+      if (behavior.kind !== "struct.arm") return behavior;
+      const links = behavior.links as readonly { pin: readonly number[]; ram: Record<string, unknown> }[];
+      return { ...behavior, links: links.map((link, i) => i === 0 ? { ...link, ram: { ...link.ram, base: link.pin } } : link) };
+    });
+    const changed = { ...type, definition: { ...type.definition, behaviors } };
+    const start = { ...model, elements: { ...model.elements, [type.id]: changed } };
+    const result = await runExample(KIT_EXAMPLE_SOURCES["digger-stress"] ?? "", { repoRoot: REPO_ROOT, start });
+    expect(result.steps).toBe(0);
+    expect(result.report).toHaveLength(3);
+    for (const row of result.report as readonly { value: unknown }[]) {
+      expect(row.value).toMatchObject({ noReading: expect.stringContaining("passes too close to Boom's pin") });
+      expect(row.value).not.toHaveProperty("shareOfYield");
+    }
+  }, 120_000);
+
+  it("digger-stress works out the arm on G-453 far out and held close without saving", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["digger-stress"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.steps).toBe(0);
+    // The arm's own test works these out by hand and a second way.
+    expect(result.report).toMatchObject([
+      { label: "DIGGER-1, as placed", value: { boomMpa: 50.735, stickMpa: 27.632, liftRamsKn: 487.85 } },
+      { label: "DIGGER-1, load far out", value: { boomMpa: 75.885, stickMpa: 78.564, stickRamKn: -243.7, leavesOut: expect.stringContaining("Not a rating.") } },
+      { label: "DIGGER-1, load held close", value: { boomMpa: 32.497, stickMpa: 13.195, liftRamsKn: 338.97, stickRamKn: 38.66 } },
+    ].map(({ label, value }) => ({ label, value: Object.fromEntries(Object.entries(value).map(([key, v]) => [key, typeof v === "number" ? expect.closeTo(v, 2) : v])) })));
+  }, 120_000);
+
   it("inspect-decision records four Showcase clash decisions across three edits", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["inspect-decision"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),
@@ -2544,6 +2579,50 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
       ] },
     } }] });
     expect(read.model).toEqual(model);
+  }, 120_000);
+
+  it("room-split reviews a door on A-101 and an open pair through the same core tools", async () => {
+    const source = KIT_EXAMPLE_SOURCES["room-split"];
+    if (!source) throw new Error("Missing room-split example");
+    const review = async (start: ModelState) => {
+      const result = await runScriptThroughCoreTools(start, source, { repoRoot: REPO_ROOT, apply: false, acceptReports: true });
+      expect(result.ok).toBe(true);
+      expect(result.preview).toMatchObject({ status: "reported", nothing_changed: true });
+      expect(result.preview?.apply_with).toBeUndefined();
+      return result.preview?.report;
+    };
+    const showcase = freshShowcase();
+    expect(await review(showcase)).toMatchObject([{ value: { status: "checked", findings: [] } }]);
+
+    const rect = (x: number, w: number) => [{ x, y: 0 }, { x: x + w, y: 0 }, { x: x + w, y: 3000 }, { x, y: 3000 }];
+    const pair = twoLevels("open-pair");
+    pair.ok({
+      type: "create_element", kind: "slab", elementId: "slab-l1-main", levelId: "L1",
+      placement: { kind: "area", outline: rect(0, 6000) }, size: { thicknessMm: 200 },
+    });
+    pair.ok({ type: "create_space", spaces: [
+      { spaceId: "sp-103", number: "103", name: "West", levelId: "L1", outline: rect(0, 3000) },
+      { spaceId: "sp-104", number: "104", name: "East", levelId: "L1", outline: rect(3000, 3000) },
+    ] });
+    expect(await review(pair.head)).toMatchObject([{ value: { status: "checked", findings: [
+      { severity: "info", subjects: ["sp-103", "sp-104"], words: expect.stringContaining("Is the split intentional?") },
+    ] } }]);
+
+    // The runner receives the mesh record but not its triangles. The distant
+    // Showcase planter above must not affect A-101. Across the only remaining
+    // metre of this crossing, its bounds alone cannot prove a clear passage.
+    pair.ok({ type: "create_element", kind: "wall", levelId: "L1", elementId: "partial",
+      placement: { kind: "line", start: { x: 3000, y: 0 }, end: { x: 3000, y: 2000 } },
+      size: { thicknessMm: 150, heightMm: 3000 } });
+    const planter = showcase.elements[IFC_MESH_PART_IDS[1]];
+    const type = planter?.kind === "part" && showcase.elements[planter.typeId];
+    const body = type && type.kind === "part_type" && meshFileBodyOf(type.definition);
+    const file = body && showcase.elements[body.fileId];
+    if (planter?.kind !== "part" || !type || !file) throw new Error("Missing planter mesh");
+    const elements = { ...pair.head.elements, [file.id]: file, [type.id]: type,
+      [planter.id]: { ...planter, position: { x: 3000, y: 2500 } } };
+    expect(await review({ ...pair.head, elements })).toMatchObject([{ value: { status: "not_verified",
+      reason: expect.stringContaining(planter.id) } }]);
   }, 120_000);
 
   it("room-rejoin-review previews both restroom deletions and the A-103 split on a fresh Showcase without edits", async () => {
