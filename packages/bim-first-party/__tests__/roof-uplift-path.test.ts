@@ -121,6 +121,12 @@ describe("two stories of shear walls with the roof's uplift", () => {
       expect(lb(chords + ties)).toBeCloseTo(lb(all), 1);
     }
   });
+  it("don't let a connector's demand at the other load level through", () => {
+    expect(pathOf(whole).unresolved.join(" ")).not.toMatch(/LRFD/);
+    const m = chosen(connectors(whole, (c) => ({ ...c, connections: c.connections.map((x) => (x.id === "GT" ? { ...x, demands: [{ direction: "up", lb: 1, basis: "lrfd", timeEffect: 1, source: src }] } : x)) } as Connectors))), p = pathOf(m);
+    expect(p.unresolved.join(" ")).toMatch(/a demand on it is LRFD, not this set's level/);
+    expect(p.resolved).toBe(false);
+  });
   it("lose nothing on the way down", () => { for (const m of [whole, model(true)]) for (const b of checksOf(m).balance) expect(Math.abs(lb(b.residual))).toBeLessThan(0.5); });
   it("bend the footing as a strip cut into slices does", () => {
     // A second method: 26 ft of footing 2 ft wide and 10 in. thick under 3 ft of soil as 26,000 slices, the soil's straight line found from two sums.
