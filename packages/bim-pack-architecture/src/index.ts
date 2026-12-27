@@ -13,6 +13,7 @@ export { checkStairArrival, type StairArrivalResult } from "./stair-arrival";
 export { STAIR_ARRIVAL_RULE } from "./stair-arrival-rule";
 export { INSULATION_THICKNESS, RAFTER_INSULATION_KIND } from "./rafter-insulation";
 export { DOOR_CLEARANCE_RULE, DOOR_CLEARANCE_RULES, EXTERIOR_DOOR_LANDING_RULE, DOOR_LANDING_BASES, doorLandingOf, recordedLandingBasis, type DoorLandingBasis } from "./door-clearance-rule";
+export { CONSTRUCTABILITY_SHEET, CONSTRUCTABILITY_SHEET_ID, constructabilitySheetSpec } from "./constructability-sheet";
 export {
   BUILDING_CODE_CHECKS, CODE_EDITION, GARAGE_CLEAR_HEIGHT_RULE, GARAGE_OPENNESS_RULE, GARAGE_VEHICLE_BARRIER_RULE, GUARD_HEIGHT_RULE,
   STAIR_FLIGHT_RISE_RULE, STAIR_HEADROOM_RULE, STAIR_LANDING_RULE, STAIR_RISER_TREAD_RULE, STAIR_WIDTH_RULE, isVehicleSlab, scanEdge, scanEdgeStations, tierOpenness, vehicleDeckGroups,
@@ -20,6 +21,7 @@ export {
 } from "./building-code";
 export { LAYER_THICKNESS_RULE, layerThicknessRule } from "./layer-thickness-rule";
 export { fallHazards, FALL_HAZARD_NOTE, type FallHazardEdge, type FallHazardNearby, type FallHazardOpening, type FallHazardReport, type FallHazardSpec, type FallHazardSurface } from "./fall-hazards";
+export { SIMILAR_SPACES_FORM, SIMILAR_SPACES_FORM_WEIGHTS } from "./similar-spaces-form";
 export { BUILDING_CODE_RULES, BUILDING_CODE_UNVERIFIED_RULE, reviewBuildingCode, type BuildingCodeReviewOptions } from "./building-code-rules";
 export { lintScene, modelScene, spansAt, type CodeScene, type CodeSolid } from "./building-code-geometry";
 export { ARCHITECTURE_PACK, ARCHITECTURE_CONTRIBUTIONS, ARCHITECTURE_KIND_ROWS } from "./pack";
@@ -67,6 +69,9 @@ export { roomResponse, previewImpulse, type ResponsePreview } from "./room-respo
 export { MAX_WAVE_BYTES, readMonoWave, earlyTrace, octaveDecay, type MonoWave } from "./response-import";
 export { listeningMap, compareListeningMaps, samePositions, type ListeningMap, type ListeningStudy, type ListeningChange } from "./listening-map";
 export { readFieldSummary, checkReadingFile, reviewReading, compareDecay, type FieldReading } from "./field-review";
+
+export { SWEEP_WALL_BINDING_KEY, encodeSweepWallBinding, sweepWallBindingOf, sweepWallFrame, type SweepWallBinding, type SweepWallFrame } from "./sweep-wall";
+export { SWEEP_WALL_RULE, sweepWallRule } from "./sweep-wall-rule";
 export {
   BARRIER_BONDS, BARRIER_CONTROLS, BARRIER_EDGES, BARRIER_END_KIND, BARRIER_ENDS, BARRIER_LAP_KIND, BARRIER_PIECE_KIND, STATE_BARRIERS, readBarriers,
   type BarrierBond, type BarrierControl, type BarrierEdge, type BarrierEnd, type BarrierEndKind, type BarrierLap, type BarrierPiece, type StateBarriers,
@@ -74,3 +79,11 @@ export {
 export { BARRIER_RULES } from "./barriers/rules";
 export { barriersOf, type BarrierFinding, type BarrierNotChecked, type BarrierRule, type BarrierSolution, type EdgeRun, type InstallStep, type MeasuredLap } from "./barriers/solve";
 export type { NamedEdge, PieceShape } from "./barriers/shapes";
+export {
+  HOLLOW_METAL_DEFAULT, hollowMetalDetail, hollowMetalForLeaf, hollowMetalKeySide, hollowMetalLatch, hollowMetalOpeningSchema,
+  type FaceId, type FlatHole, type FoldedCut, type HollowMetalDetail, type HollowMetalFitting, type HollowMetalHand, type HollowMetalLatch,
+  type HollowMetalMechanism, type HollowMetalMember, type HollowMetalOpening, type HollowMetalPiece, type HollowMetalPrep, type HollowMetalProfile,
+  type HollowMetalResult, type HollowMetalSize, type MemberId, type ProfileBend, type ProfileFace,
+} from "./hollow-metal";
+export { HOLLOW_METAL_BODY, HOLLOW_METAL_DATA_PARAM, HOLLOW_METAL_FRAME_GROUP, hollowMetalApartType, hollowMetalOpeningType, readHollowMetal } from "./hollow-metal-part";
+export { HOLLOW_METAL_CUT_LIST, HOLLOW_METAL_OPTIONAL_PIECES, HOLLOW_METAL_PIECE_GROUP, hollowMetalPieceTypes, hollowMetalTypeIs, type HollowMetalPieceType } from "./hollow-metal-pieces";
