@@ -100,6 +100,8 @@ export interface FindingTraceSpec {
   readonly findings?: readonly FindingRef[];
   /** The source kinds `findings` covers in full for these elements (["lint_rule"]), so a decision on one they don't hold reads `found: false`. */
   readonly givenSources?: readonly string[];
+  /** A host may have checked only part of a source. Attempted checks still appear in sourcesRead. */
+  readonly coversFinding?: (findingId: string, subjects: readonly string[]) => boolean;
   /** Only findings that still need someone (open, re-opened by a new check version, or a lapsed deferral). */
   readonly open?: boolean;
   readonly lineage?: LineageView;
@@ -131,9 +133,15 @@ function setRows(model: ModelState): readonly FindingSourceRow[] {
 export function findingIdSubjects(findingId: string, model: Pick<ModelState, "elements">, alsoIds: ReadonlySet<string> = new Set()): string[] {
   const at = findingId.indexOf(":");
   if (at < 0) return [];
+  const local = findingId.slice(at + 1);
+  const lint = findingId.slice(0, at) === "lint_rule";
+  const rule = local.indexOf(":");
+  // Long lint IDs have a truncated suffix and hash. Even a valid prefix
+  // could be the start of a longer id, so never infer local references.
+  if (lint && (rule < 1 || /^.{150}#[0-9a-f]{1,8}$/.test(local))) return [];
   const out = new Set<string>();
-  for (const part of findingId.slice(at + 1).split(/[:|]/)) {
-    if (!part) continue;
+  for (const part of lint ? local.slice(rule + 1).split("|") : [local]) {
+    if (!part || (lint && (part.startsWith("linked:") || part.startsWith("subject:")))) continue;
     if (Object.hasOwn(model.elements, part) || alsoIds.has(part)) out.add(part);
   }
   return [...out].sort();
@@ -150,7 +158,17 @@ export function namesWord(text: string, word: string): boolean {
   return new RegExp(`(?<![A-Za-z0-9_-])${escapeRegExp(w)}(?![A-Za-z0-9_-])`).test(text);
 }
 
+function absent(spec: FindingTraceSpec, read: ReadonlySet<string>, id: string, subjects: readonly string[]): false | null {
+  if (!read.has(findingSourceKindOf(id)) || spec.coversFinding?.(id, subjects) === false) return null;
+  return false;
+}
+
+function sameCopy(target: { readonly lineageId?: string }, lineage: string): boolean {
+  return target.lineageId === undefined || target.lineageId === lineage;
+}
+
 interface LinkIndex {
+  readonly lineage: string;
   readonly questions: readonly Question[];
   readonly questionById: ReadonlyMap<string, Question>;
   readonly determinations: readonly DeterminationElement[];
@@ -163,9 +181,9 @@ interface LinkIndex {
 
 const linkIndexes = new WeakMap<object, LinkIndex>();
 
-function linkIndex(model: Pick<ModelState, "elements">): LinkIndex {
+function linkIndex(model: Pick<ModelState, "elements">, lineage: string): LinkIndex {
   const hit = linkIndexes.get(model.elements);
-  if (hit) return hit;
+  if (hit?.lineage === lineage) return hit;
   const questions = allQuestions(model.elements);
   const determinations = recordsOfKinds(model.elements, ["determination"]).filter((el): el is DeterminationElement => isLiveElement(el) && isDeterminationRecord(el));
   const toFinding = new Map<string, { readonly kind: "question" | "determination"; readonly id: string }[]>();
@@ -178,15 +196,17 @@ function linkIndex(model: Pick<ModelState, "elements">): LinkIndex {
   for (const q of questions) {
     const el = model.elements[q.id];
     if (!el) continue;
-    for (const l of linksOfRecord(el)) if (l.target.kind === FINDING_LINK_TARGET_KIND) push(toFinding, l.target.id, { kind: "question", id: q.id });
+    for (const l of linksOfRecord(el)) if (sameCopy(l.target, lineage) && l.target.kind === FINDING_LINK_TARGET_KIND) push(toFinding, l.target.id, { kind: "question", id: q.id });
   }
   for (const d of determinations) {
     for (const l of linksOfRecord(d)) {
+      if (!sameCopy(l.target, lineage)) continue;
       if (l.target.kind === FINDING_LINK_TARGET_KIND) push(toFinding, l.target.id, { kind: "determination", id: d.id });
       else if (l.target.kind === "question") push(answering, l.target.id, d.id);
     }
   }
   const built: LinkIndex = {
+    lineage,
     questions,
     questionById: new Map(questions.map((q) => [q.id as string, q])),
     determinations,
@@ -293,7 +313,7 @@ export function findingTrace(model: ModelState, spec: FindingTraceSpec = {}): Fi
 
   const about = (subjects: readonly string[]) => askedSet === null || subjects.some((s) => askedSet.has(s));
   const index = dispositionIndex(model.elements);
-  const links = linkIndex(model);
+  const links = linkIndex(model, view.lineageId);
   const entries: FindingTraceEntry[] = [];
   const seen = new Set<string>();
   for (const f of refs.values()) {
@@ -306,8 +326,7 @@ export function findingTrace(model: ModelState, spec: FindingTraceSpec = {}): Fi
     const subjects = findingIdSubjects(findingId, model, askedSet ?? new Set());
     if (!about(subjects)) continue;
     seen.add(findingId);
-    const kind = findingSourceKindOf(findingId);
-    entries.push(entryFor(findingId, null, read.has(kind) ? false : null, subjects, index, view, options, links));
+    entries.push(entryFor(findingId, null, absent(spec, read, findingId, subjects), subjects, index, view, options, links));
   }
   const kept = spec.open === true ? entries.filter((e) => e.standing === "open" || e.standing === "earlier_version" || e.standing === "lapsed") : entries;
   kept.sort((a, b) => (a.findingId < b.findingId ? -1 : a.findingId > b.findingId ? 1 : 0));
@@ -365,7 +384,7 @@ function determinationElementIds(d: DeterminationElement): string[] {
  * One hop: the records it links and the records that link it, never a chain.
  */
 export function decisionReach(model: ModelState, target: DecisionReachTarget, spec: Omit<FindingTraceSpec, "elementIds" | "open"> = {}): DecisionReach | null {
-  const links = linkIndex(model);
+  const links = linkIndex(model, (spec.lineage ?? MAIN_VIEW).lineageId);
   const trace = findingTrace(model, { ...spec, sources: spec.sources ?? [] });
   const touched = new Set<string>();
   let record: FindingRecordLink;
@@ -391,7 +410,7 @@ export function decisionReach(model: ModelState, target: DecisionReachTarget, sp
     for (const id of determinationElementIds(d)) touched.add(id);
     const qids = new Set<string>();
     for (const l of linksOfRecord(d)) {
-      if (l.target.kind !== "question") continue;
+      if (!sameCopy(l.target, links.lineage) || l.target.kind !== "question") continue;
       const q = links.questionById.get(l.target.id);
       if (!q || qids.has(q.id)) continue;
       qids.add(q.id);
@@ -411,13 +430,19 @@ export function decisionReach(model: ModelState, target: DecisionReachTarget, sp
   }
   // A finding the record (or a record it links) links to by a typed link, that no source reported and nobody decided.
   const near = new Set<string>([record.id, ...questions.map((r) => r.id), ...determinations.map((r) => r.id)]);
+  const reported = new Map(trace.entries.map((e) => [e.findingId, e]));
   const listed = new Set(findings.map((f) => f.findingId));
   const read = new Set(trace.sourcesRead);
   const index = dispositionIndex(model.elements);
   for (const [findingId, from] of links.toFinding) {
     if (listed.has(findingId) || !from.some((r) => near.has(r.id))) continue;
-    const kind = findingSourceKindOf(findingId);
-    findings.push(entryFor(findingId, null, read.has(kind) ? false : null, findingIdSubjects(findingId, model), index, spec.lineage ?? MAIN_VIEW, spec.standing ?? {}, links));
+    const existing = reported.get(findingId);
+    if (existing) {
+      findings.push(existing);
+      continue;
+    }
+    const subjects = findingIdSubjects(findingId, model);
+    findings.push(entryFor(findingId, null, absent(spec, read, findingId, subjects), subjects, index, spec.lineage ?? MAIN_VIEW, spec.standing ?? {}, links));
   }
   findings.sort((a, b) => (a.findingId < b.findingId ? -1 : a.findingId > b.findingId ? 1 : 0));
   for (const f of findings) for (const s of f.subjects) touched.add(s);

@@ -1,7 +1,7 @@
 import { questionByNumber, type FindingRef, type ModelState } from "@permitzip/bim-kernel";
 import { decisionReach, findingSourceIds, findingTrace, lintFindingRef, type DecisionReach, type FindingTrace } from "@permitzip/bim-kernel/findings";
 import type { ScriptContext } from "./context";
-import { checks } from "./kit-checks";
+import { runClashCheck } from "./kit-checks";
 import { assertKnownOptions, knownOptionKeys, nearestOf } from "./option-keys";
 import { ScriptBuildError, onCompleteWorking, onWorking, sliceOf } from "./working";
 
@@ -64,7 +64,7 @@ function planOf(model: ModelState, spec: FindingLedgerSpec, helper: string): Pla
 }
 
 /** The clash check's findings as the ledger reads them: near the live ids among `elementIds` and naming one, or over the whole model. */
-function clashRefs(ctx: ScriptContext, model: ModelState, elementIds: readonly string[] | undefined): FindingRef[] {
+function clashRefs(ctx: ScriptContext, model: ModelState, elementIds: readonly string[] | undefined, checked: Set<string>): FindingRef[] {
   let found;
   if (elementIds) {
     const live = elementIds.filter((id) => {
@@ -73,8 +73,8 @@ function clashRefs(ctx: ScriptContext, model: ModelState, elementIds: readonly s
     });
     // Nothing left to check near: a clash can't name an element that is gone.
     if (live.length === 0) return [];
-    found = checks.clashes(ctx, { ids: live, involving: true, scope: "all" });
-  } else found = checks.clashes(ctx, {});
+    found = runClashCheck(ctx, { ids: live, involving: true, scope: "all" }, checked);
+  } else found = runClashCheck(ctx, {}, checked);
   return found.map((f) => lintFindingRef(f, model, "main"));
 }
 
@@ -82,12 +82,20 @@ function clashRefs(ctx: ScriptContext, model: ModelState, elementIds: readonly s
 export function readFindingLedger(ctx: ScriptContext, spec: FindingLedgerSpec, helper = "checks.findingLedger", clashes?: boolean): FindingTrace {
   const planned = onCompleteWorking(ctx, helper, (model) => planOf(model, spec, helper), `${helper}: ${PARTIAL_FINDINGS_WORDS}`);
   const plan = clashes === undefined ? planned : { ...planned, clashes };
-  const findings = plan.clashes ? onWorking(ctx, helper, (model) => clashRefs(ctx, model, plan.elementIds)) : [];
+  const checked = new Set<string>();
+  const findings = plan.clashes ? onWorking(ctx, helper, (model) => clashRefs(ctx, model, plan.elementIds, checked)) : [];
   return onCompleteWorking(ctx, helper, (model) => findingTrace(model, {
     ...(plan.elementIds ? { elementIds: plan.elementIds } : {}),
     ...(plan.rows ? { sources: plan.rows } : {}),
     findings,
     givenSources: plan.clashes ? [CLASH_FINDING_SOURCE] : [],
+    coversFinding(id, subjects) {
+      if (!id.startsWith("lint_rule:")) return true;
+      const [, rule, body] = /^lint_rule:([^:]+):(.+)$/.exec(id) ?? [];
+      if (!rule || !body || !checked.has(rule) || subjects.length === 0) return false;
+      // Linked bodies and missing elements cannot prove absence on the native model.
+      return body.split("|").every((part) => part.startsWith("subject:") || (subjects.includes(part) && Object.hasOwn(model.elements, part)));
+    },
     open: plan.open,
   }), `${helper}: ${PARTIAL_FINDINGS_WORDS}`);
 }

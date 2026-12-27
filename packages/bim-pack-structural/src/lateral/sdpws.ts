@@ -22,9 +22,12 @@ import { z } from "zod";
  * Every rule names its section. Units are the standard's own: pounds, feet,
  * inches, plf, psi, kips/in.
  *
- * Not covered, and refused or left out: perforated shear walls, force transfer
- * around openings, sheathing on both faces, other sheathing materials, panels
- * over gypsum, cantilevered and open-front diaphragms, high-load diaphragms.
+ * Perforated walls and force transfer around openings are in
+ * `shear-wall-methods.ts`; cantilevered diaphragms, torsional irregularity,
+ * story strength and story drift are here and in `lateral-stories.ts`.
+ *
+ * Not covered, and refused or left out: sheathing on both faces, other
+ * sheathing materials, panels over gypsum, high-load diaphragms.
  */
 
 export const SDPWS_RULE = "struct.sdpws_wood_structural_panels";
@@ -118,6 +121,12 @@ export const gravityFactor = (gv: number, table: string): Factor => ({ name: `sp
 
 /** Table 4.3.3: the greatest height to width of a wood structural panel wall. */
 export const wallAspectLimit = (blocked: boolean): number => (blocked ? 3.5 : 2);
+/** §4.3.2.3: the most a perforated wall's sheathing may be counted for, and its greatest height. */
+export const SDPWS_PERFORATED = { maxNominalPlf: 2435, maxHeightFt: 20 } as const;
+/** §4.3.2.2(2). */
+export const SDPWS_FTAO_MIN_PIER_FT = 2;
+/** §4.2.6.1: a diaphragm edge no farther than this past its outer line is not held to the open front rules. */
+export const OPEN_FRONT_EXEMPT_FT = 6;
 /** Table 4.2.2: the greatest length to width of a wood structural panel diaphragm. */
 export const diaphragmAspectLimit = (blocked: boolean): number => (blocked ? 4 : 3);
 
@@ -254,6 +263,16 @@ export function diaphragmConditions(d: SdpwsDiaphragm, dir: "x" | "y"): Conditio
   // Whatever the nailing, a vn read for a 3 in face is not this assembly's where a 2 in face is nailed.
   if (edge !== undefined && edge < 3 && face === 3) add("nominal-face", "error", tenD ? `${ITEM} exception` : "Table 4.2A", `the vn stated for load in ${dir} is for a 3 in nominal nailed face, and ${edge} in is stated at panel edges: use the table's value for 2 in`);
   return out;
+}
+
+/** Eq. 4.2-2 (Table 4.2.3), the free end of a uniformly loaded cantilever: 3vL'³/(EAW') + 0.5vL'/(1000Ga) + Σ(x'Δc)/W'. */
+export function cantileverDeflection(d: SdpwsDiaphragm, at: { readonly dir: "x" | "y"; readonly vPlf: number; readonly lFt: number; readonly wFt: number }): DeflectionResult {
+  const ga = d.nominal[at.dir]?.ga;
+  const missing = [...(ga ? [] : [`ga for load in ${at.dir}`]), ...(d.chord ? [] : ["chord"]), ...(!d.splices ? ["splices (an empty list says there are none)"] : d.splices.length ? ["each splice's distance to the free end, which is not stated"] : [])];
+  if (!ga || !d.chord || missing.length) return { ok: false, missing };
+  const bending = (3 * at.vPlf * at.lFt ** 3) / (d.chord.ePsi * d.chord.areaIn2 * at.wFt);
+  const shear = (0.5 * at.vPlf * at.lFt) / (1000 * ga);
+  return { ok: true, bending, shear, slip: 0, total: bending + shear };
 }
 
 export interface Deflection {

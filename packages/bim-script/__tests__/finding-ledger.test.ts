@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { DEFAULT_SETTINGS, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { SERVER_FEATURES } from "@permitzip/bim-sync";
 import { building, checkScriptOutput, checks, defineScript, documents, routes, runScript, sliceModel, units, type ScriptContext, type ScriptDefinition } from "../src";
 
@@ -139,4 +139,28 @@ describe("documents.coordinationTrace findings", () => {
     expect(partial.findingsNotRead).toMatch(/whole model|reads: \{ all: true \}/);
     expect(await refusal((ctx) => documents.coordinationTrace(ctx, [duct], { clash: true } as never))).toMatch(/clashes/);
   });
+});
+
+it("never claims a disabled or unrun finding is gone from the live inventory", async () => {
+  const orphan = `lint_rule:orphaned-fitting:${duct}`;
+  let saved = model;
+  for (const findingId of [clashId(), orphan]) {
+    const result = withUpgradePolicy(() => true, () => executeCommand(saved, {
+      type: "record_finding_disposition", findingId, sourceVersion: "1", action: "accepted_known",
+      reason: "Reviewed on site.", at: "2026-11-04T15:00:00.000Z",
+    }, { actorId: "reviewer", actor: { id: "reviewer", name: "Reviewer", kind: "human" } }));
+    if (!result.ok) throw new Error(result.error.message);
+    saved = result.model;
+  }
+  const script = defineScript({
+    kind: "layout", reads: { all: true }, parameters: {},
+    run(ctx) {
+      const found = (id: string) => checks.findingLedger(ctx, { elementIds: [duct], sources: ["lint_rule"] }).entries.find((entry) => entry.findingId === id)?.found;
+      expect(found(clashId())).toBe(true);
+      expect(found(orphan)).toBeNull();
+      checks.configureRules(ctx, { layer: "project", rules: { "clash-hard": { enabled: false } }, note: "This check is temporarily disabled." });
+      expect(found(clashId())).toBeNull();
+    },
+  });
+  await execute(saved, script);
 });

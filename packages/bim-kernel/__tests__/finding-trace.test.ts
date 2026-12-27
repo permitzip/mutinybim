@@ -194,3 +194,35 @@ describe("record field paths (#2261)", () => {
     expect(block(taken, fd!.id, "{record.status} {record.date}")).toBe("Taken back 2026-11-06");
   });
 });
+
+describe("record links and saved finding identity", () => {
+  it("keeps complete native IDs and never guesses from rule, link, subject or hash fragments", () => {
+    const m = base();
+    const ids = new Set(["wall:A", "beam:B", "part:a", "a", "b", "clash-hard", "plate", "X", "subject"]);
+    expect(findingIdSubjects("lint_rule:clash-hard:wall:A|beam:B", m, ids)).toEqual(["beam:B", "wall:A"]);
+    expect(findingIdSubjects("lint_rule:clash-hard:part:a|b", m, ids)).toEqual(["b", "part:a"]);
+    expect(findingIdSubjects("lint_rule:clash-hard:b|linked:X|subject:plate", m, ids)).toEqual(["b"]);
+    expect(findingIdSubjects("lint_rule:clash-hard:b", m, ids)).toEqual(["b"]);
+    expect(findingIdSubjects("lint_rule:" + "clash-hard:b|".padEnd(150, "c") + "#ab12", m, ids)).toEqual([]);
+  });
+
+  it("reuses a reported finding reached only through an answering determination", () => {
+    const m = run(base(), [
+      decide(CLASH_CD, "accepted_known", "The columns are intentional.", "2026-11-04T15:00:00.000Z"),
+      { type: "link_records", recordId: "det-1", link: { target: { kind: "finding", id: CLASH_CD }, relation: "resolves" } } as Command,
+    ]);
+    const reach = decisionReach(m, { questionId: "q-12" }, { findings: [ref(CLASH_CD, "2")], givenSources: ["lint_rule"] });
+    expect(reach?.findings).toEqual([expect.objectContaining({ findingId: CLASH_CD, found: true, rule: "clash-hard", standing: "earlier_version" })]);
+    const partial = decisionReach(m, { questionId: "q-12" }, { givenSources: ["lint_rule"], coversFinding: () => false });
+    expect(partial?.findings[0]?.found).toBeNull();
+  });
+
+  it("resolves only links to the current copy, in both directions", () => {
+    const m = run(base(), [
+      { type: "link_records", recordId: "det-1", link: { target: { kind: "question", id: "q-1", lineageId: "other" }, relation: "decided_from" } } as Command,
+      { type: "link_records", recordId: "q-1", link: { target: { kind: "finding", id: CLASH_CD, lineageId: "other" }, relation: "about" } } as Command,
+    ]);
+    expect(decisionReach(m, { questionId: "q-1" })).toMatchObject({ findings: [], determinations: [] });
+    expect(decisionReach(m, { determinationId: "det-1" })?.questions.map((q) => q.id)).toEqual(["q-12"]);
+  });
+});

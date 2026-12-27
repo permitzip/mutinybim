@@ -8,8 +8,10 @@ import {
   resolveDim,
   driveControlLimits,
   driveControls,
+  driveAtRest,
   driveHeading,
   driveOf,
+  driverStands,
   DRIVE_USE_ID,
   forkLoadOf,
   type EffectRun,
@@ -47,11 +49,13 @@ import { HAND_LEAD_SECONDS, handGrip, holdSeconds } from "./walk-hold";
 import type { WalkRider } from "./walk-mover-point";
 import { findRoom, roomAt, type ClimbedPart } from "./walk-climb";
 import { DrivenPart } from "./walk-drive";
+import { movingBodies, rollingHeightBand, stationaryContact, straightControl, type HeightBand } from "./walk-contact-depth";
 import type { DriveCheck } from "./walk-guard";
 import { clearOfPeople, turnedBox } from "./walk-people";
 import { isTyping } from "./walk-keys";
 import { WalkLoads, type LoadPage } from "./walk-load";
 import { WalkNear, type WalkUsable } from "./walk-near";
+import { WalkPaint } from "./walk-paint";
 import type { SharedDriving, WalkSender } from "./walk-together";
 import { pieceBoxes } from "./walk-touch";
 
@@ -123,6 +127,7 @@ interface Ride {
   rolling: boolean;
   /** The model was drawn again since the last frame. */
   redrawn: boolean;
+  contactStop: string | null;
   readonly stop: () => void;
 }
 
@@ -183,13 +188,15 @@ export interface WalkPlayHost {
   riders?(id: string, restore: (() => void)[]): readonly WalkRider[];
   /** Hide the part's still drawing. Returns what brings it back; empty when nothing of it is showing. */
   hide(id: string): readonly (() => void)[];
+  /** Whether shadows are drawn again while things move, and not only once they settle. */
+  shadowsFollow?(): boolean;
   /** A part came to rest somewhere new, or its drawing was swapped. */
   settled(): void;
   /** An exact check for a part being driven, in the model as it stands. Absent or null: the walk's own look around is all there is. */
   driveCheck?(id: string): DriveCheck | null;
   /** The elements drawn within `radiusM` of a place in plan. */
   drawnNear?(x: number, z: number, radiusM: number): Iterable<string>;
-  /** What people call an element. */
+  /** What to call an element a driver met, in words they know. */
   nameOf?(id: string): string;
 }
 
@@ -237,6 +244,7 @@ class Rig {
   /** The values that put them there. */
   values: PartInstance["values"] = {};
   private readonly poser: ReturnType<typeof partPoser>;
+  private readonly rollingHeights = new Map<THREE.Mesh, HeightBand | null>();
   private readonly skins: { readonly shapes: SkinShapes; readonly worn: WornSkins } | null;
 
   constructor(private readonly host: WalkPlayHost, readonly part: PartInstance, readonly definition: PartTypeDefinition) {
@@ -328,6 +336,16 @@ class Rig {
     this.placeSkins();
   }
 
+  /** From a body's own points to the part's frame as drawn, millimetres. */
+  get toDrawn(): THREE.Matrix4 {
+    return this.unplace;
+  }
+
+  /** What draws a body, without what another part draws on it. */
+  meshesOf(bodyId: string): readonly THREE.Mesh[] {
+    return this.bodies.get(bodyId)?.filter((mesh) => mesh.userData.carriedBy === undefined) ?? [];
+  }
+
   /** The part's own frame, millimetres, to the scene where it was placed. */
   get partToScene(): THREE.Matrix4 | null {
     return this.placed && new THREE.Matrix4().multiplyMatrices(this.placed, this.place);
@@ -347,6 +365,18 @@ class Rig {
       for (const { min, max } of drawnBounds) box.union(new THREE.Box3(new THREE.Vector3(...min), new THREE.Vector3(...max)).applyMatrix4(toScene));
     }
     return box;
+  }
+
+  /** The mesh keeps this bound for the entire horizontal roll, irrespective
+   * of the current angle. A carried rig or other part's mesh isn't admitted. */
+  rollHeight(mesh: THREE.Mesh): HeightBand | null {
+    if (this.carried || !this.placed) return null;
+    if (!this.rollingHeights.has(mesh)) {
+      const body: unknown = mesh.userData.bodyId;
+      const frame = this.partToScene;
+      this.rollingHeights.set(mesh, typeof body === "string" && frame ? rollingHeightBand(this.definition, body, frame, mesh, this.placed) : null);
+    }
+    return this.rollingHeights.get(mesh) ?? null;
   }
 
   boxes(sceneToFrame: THREE.Matrix4): THREE.Box3[] {
@@ -424,7 +454,7 @@ class Rig {
     return this.meshes.flatMap((mesh) => (this.uncarried.has(mesh) ? pieceBoxes(mesh.geometry).filter((box) => !box.isEmpty()).map(() => own.includes(mesh) && mesh.userData.carriedBy === undefined) : []));
   }
 
-  /** A shadow is drawn again only when something settles, so what is rolling has none. */
+  /** Where a shadow is drawn again only when something settles, what is rolling has none. */
   castShadows(on: boolean): void {
     for (const mesh of this.meshes) mesh.castShadow = on;
     this.skins?.worn.castShadows(on);
@@ -537,6 +567,8 @@ export class WalkPlay implements SharedDriving {
   /** Whether this walker may use something by hand now. Null: always. */
   allows: ((id: string, useId: string) => boolean) | null = null;
   play: PartPlay;
+  /** Color on what this walker drives. */
+  readonly paint = new WalkPaint();
   /** What the model's links turn on and off in this walk. */
   private links: EffectRun | null = null;
   private readonly rigs = new Map<string, Rig>();
@@ -559,7 +591,7 @@ export class WalkPlay implements SharedDriving {
   private followers: readonly { readonly id: string; readonly x: number; readonly z: number }[] | null = null;
   /** Parts someone else has moved that are not at rest here yet, or that they still drive. */
   private readonly peers = new Map<string, PeerDrive>();
-  /** Parts nobody drives any more whose wheels are still coming straight. */
+  /** Parts nobody drives any more whose wheels are still coming straight, or whose last stroke is not done. */
   private readonly straightening = new Set<string>();
   /** What this walker last said of a part they drove. */
   private lastSaid: WalkState | undefined;
@@ -735,9 +767,10 @@ export class WalkPlay implements SharedDriving {
   private driveState(driven: DrivenPart, value: 0 | 1, page?: LoadPage): WalkState | undefined {
     const { ride } = this;
     const { id, drive } = driven;
-    const { xMm, yMm, headingDeg } = this.peers.get(id)?.to ?? driven.state;
+    const peer = drive.topSpeedMmPerSec === 0 ? undefined : this.peers.get(id);
+    const { xMm, yMm, headingDeg } = peer?.to ?? driven.state;
     const heard = this.peers.get(id)?.controls ?? {};
-    const { backMm, frontMm } = this.peers.get(id)?.floor ?? driven.floorNow();
+    const { backMm, frontMm } = peer?.floor ?? driven.floorNow();
     const hundredth = (n: number) => Math.round(n * 100) / 100;
     const controls = Object.fromEntries((drive.controls ?? []).flatMap(({ param }) => {
       // Where it is going, not where it is: this may be the last word on something still moving.
@@ -771,13 +804,6 @@ export class WalkPlay implements SharedDriving {
       const driven = rig && (this.driven.get(id) ?? this.approached.get(id) ?? DrivenPart.of(id, drive, rig));
       const definition = this.host.part(id)?.definition;
       if (!rig || !driven || !definition) continue;
-      const shown = rig.shown();
-      if (!rig.show(this.root)) continue;
-      if (!shown) {
-        // Whatever goes along with it is drawn now, and is as tall as it is.
-        this.fit(driven, rig);
-        this.host.settled();
-      }
       if (aboard && !theirs) this.left(from.connection);
       const first = known?.first ?? !this.driven.has(id);
       this.driven.set(id, driven);
@@ -805,7 +831,7 @@ export class WalkPlay implements SharedDriving {
   seatOf(connection: string): ReturnType<SharedDriving["seatOf"]> {
     for (const [id, { by, first }] of this.peers) {
       const driven = by?.connection === connection && !first ? this.driven.get(id) : undefined;
-      if (driven) return { eyes: driven.eye(this.eye), topM: driven.topM(), standing: driven.drive.standing === true, hands: driven.hands };
+      if (driven) return { eyes: driven.eye(this.eye), topM: driven.topM(), standing: driverStands(driven.drive), onFoot: driven.drive.onFoot === true, hands: driven.hands };
     }
     return null;
   }
@@ -822,17 +848,30 @@ export class WalkPlay implements SharedDriving {
         this.peers.delete(id);
         continue;
       }
+      if (!rig.shown()) {
+        // Its still drawing is solid until now, and the one that moves is from the end of this step: nobody falls through in between.
+        if (!rig.show(this.root)) {
+          this.peers.delete(id);
+          this.driven.delete(id);
+          continue;
+        }
+        // Whatever goes along with it is drawn now, and is as tall as it is.
+        this.fit(driven, rig);
+        this.host.settled();
+        any = true;
+      }
+      const was = this.play.valuesOf(id);
       const worked = this.followControls(id, peer, rig, seconds);
       if (worked) this.fit(driven, rig);
       const from = driven.state;
       const moved = driven.follow(peer.to, peer.floor, seconds, peer.first);
       if (moved) rig.carry(driven.carry);
       if (moved || worked) this.loads.follow(id);
-      const turned = this.turnWheels(driven, rig, peer.first ? { rolledMm: 0, seconds, steer: 0 } : { from, to: driven.state, seconds, steer: peer.steer });
+      const turned = this.turnWheels(driven, rig, peer.first ? { rolledMm: 0, seconds, steer: 0 } : { from, to: driven.state, seconds, steer: peer.steer }, was);
       const rolling = moved || turned;
       if (rolling !== peer.rolling) {
         peer.rolling = rolling;
-        rig.castShadows(!rolling);
+        rig.castShadows(!rolling || this.host.shadowsFollow?.() === true);
         this.host.settled();
       }
       peer.first = false;
@@ -857,13 +896,14 @@ export class WalkPlay implements SharedDriving {
 
   /**
    * What the drive sets by itself as it goes: by what its driver's step
-   * covered, or by where someone watching saw it go. True when something turned.
+   * covered, or by where someone watching saw it go, and by how its controls
+   * rose since they stood at `was`. True when something turned.
    */
-  private turnWheels(driven: DrivenPart, rig: Rig, move: DriveOwnMove | DriveSeenMove): boolean {
+  private turnWheels(driven: DrivenPart, rig: Rig, move: DriveOwnMove | DriveSeenMove, was?: PartInstance["values"]): boolean {
     const { id, drive, followers } = driven;
     if (!followers) return false;
     const values = this.play.valuesOf(id);
-    const next = stepDriveFollowers(drive, followers, values, move);
+    const next = stepDriveFollowers(drive, followers, values, move, was);
     if (!next || !rig.pose({ ...values, ...next })) return false;
     this.play.put(id, next);
     // A hand can be on the wheel that steers, and a cab on the piece it steers.
@@ -873,10 +913,12 @@ export class WalkPlay implements SharedDriving {
 
   /**
    * Read a part's bodies again after one moved. What it bumps into is measured
-   * with its wheels straight, so steering beside a wall can't wedge it there.
+   * with its wheels straight and its strokes at rest, so steering beside a wall
+   * can't wedge it there.
    */
   private fit(driven: DrivenPart, rig: Rig): boolean {
     driven.bear(this.loads.cargo(driven, rig));
+    driven.lifts = this.liftsWith(driven, rig);
     const { values } = rig;
     const straight = this.straight(driven);
     const turned = Object.entries(straight).some(([param, at]) => values[param] !== undefined && values[param] !== at);
@@ -887,9 +929,17 @@ export class WalkPlay implements SharedDriving {
     return fits;
   }
 
+  private liftsWith({ drive: { forks } }: DrivenPart, rig: Rig): DrivenPart["lifts"] {
+    if (!forks) return null;
+    let pieces: readonly boolean[] | undefined;
+    return {
+      pieces: () => (pieces ??= rig.piecesOf(forks.body)),
+      loadOf: (hit) => { const id = this.host.partIdOf(hit); return id !== null && forkLoadOf(this.host.part(id)?.definition ?? {}) ? id : null; },
+    };
+  }
+
   private straight({ followers }: DrivenPart): Record<string, number> {
-    const { rolled, steered } = followers ?? {};
-    return { ...(rolled ? { [rolled.param]: rolled.start } : {}), ...(steered ? { [steered.param]: 0 } : {}) };
+    return followers ? driveAtRest(followers) : {};
   }
 
   private followControls(id: string, peer: PeerDrive, rig: Rig, seconds: number): boolean {
@@ -952,13 +1002,12 @@ export class WalkPlay implements SharedDriving {
     this.loads.boarded();
     if (peer) {
       // It was still on its way to where they left it.
-      driven.follow(peer.to, peer.floor, 0, true);
-      rig.carry(driven.carry);
+      if (driven.follow(peer.to, peer.floor, 0, true)) rig.carry(driven.carry);
       rig.castShadows(true);
       this.peers.delete(id);
     }
     this.ride = {
-      driven, keys, controls: driveControls(drive), from: camera.position.clone(), aboard: 0, yaw: driven.yaw(), steer: 0, eye: new THREE.Vector3(Infinity, Infinity, Infinity), rolling: false, redrawn: false,
+      driven, keys, controls: driveControls(drive), from: camera.position.clone(), aboard: 0, yaw: driven.yaw(), steer: 0, eye: new THREE.Vector3(Infinity, Infinity, Infinity), rolling: false, redrawn: false, contactStop: null,
       stop: () => {
         page?.removeEventListener("keydown", press);
         page?.removeEventListener("keyup", release);
@@ -968,10 +1017,19 @@ export class WalkPlay implements SharedDriving {
     // What it runs into doesn't include itself.
     walker.setMovers(this.movers());
     driven.putHere([...this.loads.fromOthers(id)].flatMap((load) => this.rigs.get(load)?.meshes ?? []));
-    driven.start((radius) => this.around(driven, walker, radius));
+    driven.people = this.others();
+    if (!driven.start((radius) => this.around(driven, walker, radius))) {
+      this.endRide(walker);
+      return false;
+    }
     walker.ride(driven.yaw());
     this.sinceAim = Infinity;
     return true;
+  }
+
+  /** Where the other people in the walk stand. */
+  private others(): readonly THREE.Vector3[] {
+    return (this.host.people?.() ?? []).map(({ feet }) => feet);
   }
 
   /** Step down beside it, wherever there is room to stand. False when there is none. */
@@ -1002,6 +1060,11 @@ export class WalkPlay implements SharedDriving {
       }
       return null;
     };
+    if (driven.drive.onFoot) {
+      const here = driven.footing(this.eye).clone();
+      const room = roomAt(walker.collidersNear(here.x, here.z, 0.5), here, body);
+      if (room) return room;
+    }
     const { footUp } = driven;
     const down = footUp > CLIMB_DOWN_M ? null : beside(from, 0, [BESIDE_M]);
     if (down || footUp < STEP_DOWN_M) return down;
@@ -1018,7 +1081,7 @@ export class WalkPlay implements SharedDriving {
     ride.stop();
     ride.driven.state = { ...ride.driven.state, speedMmPerSec: 0 };
     this.lastSaid = this.driveState(ride.driven, 0);
-    if (walker && ride.driven.followers?.steered) this.straightening.add(ride.driven.id);
+    if (walker && (ride.driven.followers?.steered || ride.driven.followers?.strokes)) this.straightening.add(ride.driven.id);
     if (ride.rolling) this.rig(ride.driven.id)?.castShadows(true);
     if (!walker) return;
     if (ride.rolling) this.host.settled();
@@ -1051,11 +1114,14 @@ export class WalkPlay implements SharedDriving {
     const rig = this.rig(id);
     if (!rig) return false;
     const near = (radius: number) => this.around(driven, walker, radius);
-    driven.people = (this.host.people?.() ?? []).map(({ feet }) => feet);
+    driven.people = this.others();
     driven.guard = this.guardOf(driven, rig);
     const straight = this.straight(driven);
+    const was = this.play.valuesOf(id);
     if (ride.redrawn) driven.lookRound(near);
     let worked = false;
+    const oldStop = ride.contactStop;
+    ride.contactStop = null;
     const forks = driven.drive.forks && driven.guard ? this.host.driveCheck?.(id)?.forks : null;
     for (const control of controls) {
       const direction = Number(keys.has(`Key${control.keys[0]}`)) - Number(keys.has(`Key${control.keys[1]}`));
@@ -1078,15 +1144,21 @@ export class WalkPlay implements SharedDriving {
       }) : null;
       const next = met ? value + (free - value) * met.share : free;
       // Something is in its way, or its joints won't go there: it stays.
+      const stationary = driven.drive.topSpeedMmPerSec === 0;
+      const before = stationary ? rig.meshes.map((mesh) => mesh.matrixWorld.clone()) : [];
+      const priorReach = driven.reach();
       const were = driven.pieces();
       const goes = next !== value && rig.pose({ ...values, [control.param]: next });
       if (goes) this.fit(driven, rig);
-      const went = goes && driven.mayWork(were, near, met?.answered);
+      const linear = stationary && !!definition && straightControl(definition, control.param);
+      const contact = goes && stationary ? stationaryContact(rig.meshes, before, near(Math.max(priorReach, driven.reach())), linear, !linear && definition ? movingBodies(definition, control.param) : undefined, (mesh) => rig.rollHeight(mesh)) : "allowed";
+      const went = goes && contact === "allowed" && driven.mayWork(were, near, met?.answered);
       if (went) {
         this.play.put(id, { [control.param]: next });
         this.loads.follow(id);
         worked = true;
       } else if (goes) {
+        if (contact !== "allowed") ride.contactStop = contact === "unknown" ? "Stopped: contact depth not proven" : "Stopped: control would deepen contact";
         rig.pose(values);
         this.fit(driven, rig);
         this.loads.stopped(driven.against !== null && "side" in driven.against && driven.against.side === "under");
@@ -1102,6 +1174,7 @@ export class WalkPlay implements SharedDriving {
         worked = true;
       }
     }
+    if (ride.contactStop !== oldStop) this.sinceAim = Infinity;
     if (ride.redrawn || worked) driven.recheckStop(near);
     ride.redrawn = false;
     const { throttle, steer, brake } = walker.steering();
@@ -1112,11 +1185,11 @@ export class WalkPlay implements SharedDriving {
       this.loads.follow(id);
       if (driven.state.speedMmPerSec !== 0) this.loads.rolled();
     }
-    const turned = this.turnWheels(driven, rig, { ...driven.travel, steer });
+    const turned = this.turnWheels(driven, rig, { ...driven.travel, steer }, was);
     const rolling = driven.state.speedMmPerSec !== 0 || turned;
     if (rolling !== ride.rolling) {
       ride.rolling = rolling;
-      rig.castShadows(!rolling);
+      rig.castShadows(!rolling || this.host.shadowsFollow?.() === true);
       this.host.settled();
     }
     const boarding = ride.aboard < 1;
@@ -1139,17 +1212,19 @@ export class WalkPlay implements SharedDriving {
   }
 
   /** What stopped the part being driven. Without an exact check nothing is said, as before. */
-  private stoppedBy({ against, guard, state }: DrivenPart): string | null {
+  private stoppedBy({ id: truck, drive, against, guard, state }: DrivenPart): string | null {
     if (!against || !guard) return null;
-    const named = (id: string) => this.host.nameOf?.(id) || id;
+    const named = (id: string) => this.host.nameOf?.(id) || "something";
     if ("found" in against) {
       const { obstacleId, loadId } = against.found;
-      const piece = loadId === undefined ? against.found.piece : named(loadId);
+      // A piece can be named for one thing or several, so its line has no verb to agree with it.
+      const what = loadId === undefined ? `${against.found.piece} against` : `${named(loadId)} meets`;
       const away = Math.round(Math.hypot(state.xMm, state.yMm)).toLocaleString("en-US");
-      return `${piece.charAt(0).toUpperCase()}${piece.slice(1)} meets ${named(obstacleId)}, ${away} mm from where it was placed`;
+      return `${what.charAt(0).toUpperCase()}${what.slice(1)} ${named(obstacleId)}, ${away} mm from where it was placed`;
     }
     const id = this.host.partIdOf(against.hit);
     const what = id === null ? "something" : named(id);
+    if (against.side === "over" && id !== null && drive.forks && forkLoadOf(this.host.part(id)?.definition ?? {}) && !this.host.driveCheck?.(truck)?.forks) return `Moves can't read these forks exactly, so they don't lift ${what}`;
     return against.side === "over" ? `Stopped under ${what}` : against.side === "under" ? `Stopped on ${what}` : `Stopped at ${what}. Moves can't say exactly where they touch`;
   }
 
@@ -1220,11 +1295,13 @@ export class WalkPlay implements SharedDriving {
       this.runNear(camera.position);
       this.aim(walker, camera);
     }
-    return drove || followed || moved.length > 0;
+    const painted = this.paint.follow(this.ride && this.rig(this.ride.driven.id), this.ride?.driven.floorNow());
+    return painted || drove || followed || moved.length > 0;
   }
 
   /** The model was drawn again: put the parts still in use back where play has them. */
   redraw(walker: GameWalkController): void {
+    this.paint.drop();
     for (const rig of this.rigs.values()) rig.dispose(false);
     this.rigs.clear();
     this.standable = null;
@@ -1238,7 +1315,8 @@ export class WalkPlay implements SharedDriving {
       const rig = drive && this.rig(id);
       const driven = drive && rig && (was.drivenBy(drive, rig.definition) ? was : DrivenPart.of(id, drive, rig)?.goOnFrom(was));
       if (rig && driven && this.fit(driven, rig) && rig.show(this.root) && this.fit(driven, rig)) {
-        rig.carry(driven.carry);
+        // A fixed base stays in its placed frame. Marking it as carried would invalidate its rolling height.
+        if (driven.drive.topSpeedMmPerSec !== 0) rig.carry(driven.carry);
         this.driven.set(id, driven);
         if (this.ride?.driven === was) this.ride = { ...this.ride, driven, controls: driveControls(drive), rolling: false, redrawn: true };
         continue;
@@ -1277,6 +1355,7 @@ export class WalkPlay implements SharedDriving {
 
   stop(): void {
     this.endRide(null);
+    this.paint.drop();
     this.straightening.clear();
     this.lastSaid = undefined;
     this.peers.clear();
@@ -1349,11 +1428,11 @@ export class WalkPlay implements SharedDriving {
     this.sinceAim = 0;
     const eye = camera.position;
     if (this.ride) {
-      const { driven: { id, drive }, controls } = this.ride;
+      const { driven: { id, drive }, controls, contactStop } = this.ride;
       const keys = controls.map((c) => ` · ${c.keys.join(" / ")} ${c.name}`).join("");
-      const stopped = this.loads.note ?? this.stoppedBy(this.ride.driven);
+      const stopped = contactStop ?? this.loads.note ?? this.stoppedBy(this.ride.driven);
       const load = this.loads.on(id);
-      this.prompt = { partId: id, interactionId: DRIVE_USE_ID, name: `${drive.name}${load === null ? "" : ` with ${this.host.nameOf?.(load) || load}`}${keys} · Space Brake`, action: "Get off", at: eye.clone(), ...(stopped ? { text: `Get off · ${stopped}` } : {}) };
+      this.prompt = { partId: id, interactionId: DRIVE_USE_ID, name: `${drive.name}${load === null ? "" : ` with ${this.host.nameOf?.(load) || load}`}${keys}${drive.topSpeedMmPerSec === 0 ? "" : " · Space Brake"}`, action: "Get off", at: eye.clone(), ...(stopped ? { text: `Get off · ${stopped}` } : {}) };
       return;
     }
     this.ray.set(eye, camera.getWorldDirection(this.direction));
@@ -1375,7 +1454,7 @@ export class WalkPlay implements SharedDriving {
       return;
     }
     if (ahead) {
-      this.prompt = { partId: ahead.id, interactionId: DRIVE_USE_ID, name: ahead.drive.name, action: "Drive", at: eye.clone().addScaledVector(this.direction, ahead.away) };
+      this.prompt = { partId: ahead.id, interactionId: DRIVE_USE_ID, name: ahead.drive.name, action: ahead.drive.topSpeedMmPerSec === 0 ? "Operate" : "Drive", at: eye.clone().addScaledVector(this.direction, ahead.away) };
       return;
     }
     if (!hit || id === null || !interaction) {

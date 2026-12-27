@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
+import { segmentDeflection } from "./lateral-stories";
 import { LB_N, PLF_N_PER_MM } from "./lateral-demand";
 import { notRectangular, type LateralDirection } from "./lateral-geometry";
 import type { CapacityCheck, ForceKind, LateralFinding, LateralLine, LateralSegment, LateralSystemRead } from "./lateral-from-model";
 import type { LateralDiaphragmSpec, LateralSettings, LateralWallType } from "./lateral-settings";
-import { conditionsRefusal, diaphragmAspectLimit, diaphragmCapacity, diaphragmConditions, diaphragmDeflection, wallAdjustments, wallCapacity, wallConditions, wallDeflection, type SdpwsDiaphragm } from "./sdpws";
+import { conditionsRefusal, diaphragmAspectLimit, diaphragmCapacity, diaphragmConditions, diaphragmDeflection, SDPWS_PERFORATED, wallAdjustments, wallCapacity, wallConditions, type SdpwsDiaphragm } from "./sdpws";
 
 /**
  * The SDPWS part of a lateral system's read: how a line's force is shared by
@@ -19,13 +20,13 @@ const EDGE_MM = FT;
 /** Each segment's share of its line's force (adding to 1 over the counted ones). */
 export function lineShares(line: Pick<LateralLine, "segments" | "countedLengthMm">, typeOf: (id: string) => LateralWallType | undefined, sdpwsOk: boolean): ReadonlyMap<string, number> {
   const counted = line.segments.filter((s) => s.counted);
-  const byLength = new Map(counted.map((s) => [s.id, s.lengthMm / (line.countedLengthMm || 1)]));
+  const byLength = new Map(counted.map((s) => [s.id, s.effectiveMm / (line.countedLengthMm || 1)]));
   if (!sdpwsOk || !counted.length || !counted.every((s) => typeOf(s.typeId)?.sdpws)) return byLength;
   // §4.3.5.5.1 exception 1: in proportion to capacity, a wall over 2:1 reduced by 2b/h.
   const weights = counted.map((s) => {
     const wall = typeOf(s.typeId)?.sdpws;
-    const adj = wall ? wallAdjustments(wall, s.aspect, counted.length > 1) : null;
-    return adj?.ok ? adj.nominal * s.lengthMm : null;
+    const adj = wall ? wallAdjustments(wall, s.whole ? 1 : s.aspect, counted.length > 1) : null;
+    return adj?.ok ? adj.nominal * s.effectiveMm : null;
   });
   if (weights.some((w) => w === null)) return byLength;
   const total = weights.reduce<number>((t, w) => t + (w ?? 0), 0);
@@ -53,6 +54,9 @@ export interface SdpwsDesign {
 export const usesSdpws = (s: Pick<LateralSettings, "wallTypes" | "diaphragms">): boolean =>
   Object.values(s.wallTypes).some((t) => t.sdpws) || s.diaphragms.some((d) => d.sdpws);
 
+/** A sloped chord's length over its plan: 1/cosθ. */
+const climb = (slope: number) => Math.hypot(1, slope);
+const wholeText = (s: LateralSegment): string => (s.whole?.method === "perforated" ? `; perforated wall, demand V/(Co ${s.whole.co.toFixed(2)} x sum of b ${(s.whole.sumBMm / FT).toFixed(2)} ft) (Eq. 4.3-9)` : s.whole ? `; force transfer around openings, demand at ${s.whole.governs}` : "");
 const most = (xs: readonly number[]) => xs.reduce((m, x) => Math.max(m, x), 0);
 
 export function sdpwsDesign(input: Pick<LateralSystemRead, "id" | "settings" | "cases" | "diaphragms" | "lines" | "segments" | "demands" | "lineResults" | "spans"> & {
@@ -83,6 +87,10 @@ export function sdpwsDesign(input: Pick<LateralSystemRead, "id" | "settings" | "
     const some = counted.some(wallOf);
     const mixed = some && !counted.every(wallOf);
     if (mixed) find({ code: "sdpws-mixed-line", severity: "error", ids: [input.id, ...l.walls], message: `Line ${l.id} mixes SDPWS walls with walls of a stated allowable: SDPWS 4.3.5.5 shares a line's force only among walls of the same sheathing material. Its walls are not checked.` });
+    // §4.3.3.4 takes the sharing exceptions of 4.3.5.5.1 away from perforated walls, and nothing says how a force transfer wall shares.
+    const whole = counted.find((s) => s.whole);
+    const crowded = whole !== undefined && counted.length > 1;
+    if (crowded) find({ code: "sdpws-whole-shares", severity: "error", ids: [input.id, ...l.walls], message: `Line ${l.id} has a ${whole.whole?.method === "ftao" ? "force transfer" : "perforated"} wall and another wall: they share its force only by equal deflection (SDPWS 4.3.5.5.1, 4.3.3.4), which is not worked out. Its walls are not checked. Put the wall on a line of its own.` });
     for (const s of counted) {
       const w = wallOf(s);
       if (!w) continue;
@@ -95,10 +103,13 @@ export function sdpwsDesign(input: Pick<LateralSystemRead, "id" | "settings" | "
       }
       for (const kind of kinds) {
         const v = most(demands.filter((d) => d.segmentId === s.id && kindOf(d.caseId) === kind).map((d) => d.unitShear)) / PLF_N_PER_MM;
-        const cap = wallCapacity(w, { basis: basis ?? "asd", kind, aspect: s.aspect, sharesLine: counted.length > 1 });
-        const why = mixed ? "its line mixes SDPWS walls with walls of a stated allowable" : cap.ok ? unfit ?? undefined : cap.why;
+        const cap = wallCapacity(w, { basis: basis ?? "asd", kind, aspect: s.whole ? 1 : s.aspect, sharesLine: counted.length > 1 });
+        const high = s.whole?.method === "perforated" && w.nominal.plf > SDPWS_PERFORATED.maxNominalPlf ? `vn of ${w.nominal.plf} plf is over the ${SDPWS_PERFORATED.maxNominalPlf} plf a perforated wall may use (SDPWS 4.3.2.3(4))` : null;
+        const why = mixed ? "its line mixes SDPWS walls with walls of a stated allowable" : crowded ? "its line shares its force between a wall with openings taken whole and another" : high ?? (cap.ok ? unfit ?? undefined : cap.why);
+        if (high) find({ code: "sdpws-perforated-vn", severity: "error", ids: [input.id, s.wallId], message: `Shear wall ${type}: ${high}.` });
         if (!cap.ok) find({ code: "sdpws-incomplete", severity: "error", ids: [input.id, s.wallId], message: `Shear wall ${type} is not checked: ${cap.why}.` });
-        push({ what: "unit_shear", subject: s.id, elementId: s.wallId, kind, demand: v, capacity: cap.ok ? cap.plf : null, unit: "plf", source: `SDPWS-2021; vn: ${w.nominal.source}`, how: cap.ok ? cap.how : null }, why);
+        push({ what: "unit_shear", subject: s.id, elementId: s.wallId, kind, demand: v, capacity: cap.ok ? cap.plf : null, unit: "plf", source: `SDPWS-2021; vn: ${w.nominal.source}`, how: cap.ok ? `${cap.how}${wholeText(s)}` : null }, why);
+        if (s.whole) wholeChecks(s, kind, v, why);
 
         // Deflection (Eq. 4.3-1) and drift.
         const limit = settings.options.drift?.[kind];
@@ -107,7 +118,7 @@ export function sdpwsDesign(input: Pick<LateralSystemRead, "id" | "settings" | "
           if (limit) push({ what: "drift", subject: s.id, elementId: s.wallId, kind, demand: 0, capacity: null, unit: "in", source: limit.source, how: null }, why);
           continue;
         }
-        const d = wallDeflection(w, { vPlf: v, hFt: s.heightMm / FT, bFt: s.lengthMm / FT });
+        const d = segmentDeflection(s, w, v);
         if (d.ok) deflections.push({ segmentId: s.id, kind, bending: d.bending, shear: d.shear, slip: d.slip, total: d.total });
         if (!limit) {
           if (d.ok) find({ code: "drift-unstated", severity: "info", ids: [input.id], message: `No ${kind} drift limit is stated: the shear walls' deflections are reported and not compared.` });
@@ -125,18 +136,33 @@ export function sdpwsDesign(input: Pick<LateralSystemRead, "id" | "settings" | "
     }
   }
 
+  /** What a wall taken whole needs besides its sheathing: a perforated wall's plate anchorage, a force transfer wall's straps. */
+  function wholeChecks(s: LateralSegment, kind: ForceKind, v: number, why: string | undefined): void {
+    const t = settings.wallTypes[s.typeId];
+    const at = { subject: s.id, elementId: s.wallId, kind };
+    if (s.whole?.method === "perforated") {
+      push({ ...at, what: "plate_uplift", demand: v, capacity: t?.plateUplift?.plf ?? null, unit: "plf", source: t?.plateUplift?.source ?? null, how: "uniform uplift along the bottom plate at full-height sheathing, equal to the greatest unit shear (SDPWS 4.3.6.4.2.1)" }, why);
+      find({ code: "perforated-posts", severity: "info", ids: [input.id, s.wallId], message: `Perforated wall ${s.id}: each end of every full-height segment in it needs a post for its chord compression (SDPWS 4.3.6.1.3), not only the two ends of the wall. No dead load is counted against its uplift.` });
+    } else if (s.whole) {
+      const force = most(demands.filter((d) => d.segmentId === s.id && kindOf(d.caseId) === kind).map((d) => d.shear)) / LB_N;
+      push({ ...at, what: "opening_strap", demand: force * s.whole.strapMost, capacity: t?.openingStrap?.lb ?? null, unit: "lb", source: t?.openingStrap?.source ?? null, how: "greatest force at an opening's corners, Diekmann's method (APA T555); carry the strap and blocking into the piers far enough to develop it (SDPWS 4.3.2)" }, why);
+    }
+  }
+
   for (const d of settings.diaphragms) diaphragm(d);
   function diaphragm(d: LateralDiaphragmSpec): void {
     const spec = d.sdpws;
     const own = lines.filter((l) => l.diaphragmId === d.id);
+    const slope = input.diaphragms.find((x) => x.id === d.id)?.chordSlope;
+    if (slope && input.spans.some((s) => s.diaphragmId === d.id && slope[s.dir] > 0)) find({ code: "chord-sloped", severity: "warning", ids: [input.id, d.id], message: `Roof diaphragm ${d.id} has sloped edge chords (up to ${(12 * Math.max(slope.x, slope.y)).toFixed(1)} in 12): their axial force is the plan chord force over the slope's cosine, and its vertical part, up to ${Math.round(most(input.spans.filter((s) => s.diaphragmId === d.id).map((s) => s.chord * slope[s.dir])) / LB_N)} lb, acts where the chord's slope changes and at its ends. Add it to the member and its connections there.` });
     // The stated chord and collector capacities stand on their own: SDPWS 4.1.9 asks for boundary elements, not their size.
     for (const [what, stated] of [["chord", d.chordCapacity], ["collector", d.collectorCapacity]] as const) {
       if (!stated) continue;
       for (const kind of ["wind", "seismic"] as const) {
         const forces = what === "chord"
-          ? input.spans.filter((s) => s.diaphragmId === d.id && kindOf(s.caseId) === kind).map((s) => s.chord)
+          ? input.spans.filter((s) => s.diaphragmId === d.id && kindOf(s.caseId) === kind).map((s) => s.chord * climb(slope?.[s.dir] ?? 0))
           : input.lineResults.filter((r) => own.some((l) => l.id === r.lineId) && kindOf(r.caseId) === kind).flatMap((r) => (r.collector ? [r.collector.force] : []));
-        if (forces.length) push({ what, subject: d.id, elementId: d.id, kind, demand: most(forces) / LB_N, capacity: stated.lb, unit: "lb", source: stated.source, how: null });
+        if (forces.length) push({ what, subject: d.id, elementId: d.id, kind, demand: most(forces) / LB_N, capacity: stated.lb, unit: "lb", source: stated.source, how: what === "chord" && slope ? `along the slope: the plan chord force x ${most((["x", "y"] as const).map((k) => climb(slope[k]))).toFixed(3)} at most (1/cos of the edge's slope)` : null });
       }
     }
     if (!spec) return;
@@ -162,9 +188,6 @@ export function sdpwsDesign(input: Pick<LateralSystemRead, "id" | "settings" | "
       for (const s of spans.filter((x, i, all) => all.findIndex((y) => y.c0 === x.c0 && y.c1 === x.c1) === i)) {
         const limit = diaphragmAspectLimit(spec.blocked);
         push({ what: "diaphragm_aspect", subject: `${d.id} (${s.from} to ${s.to})`, elementId: d.id, kind: "any", demand: (s.c1 - s.c0) / s.depth, capacity: limit, unit: "ratio", source: "SDPWS-2021 Table 4.2.2", how: `${spec.blocked ? "blocked" : "unblocked"} wood structural panel, L/W at most ${limit}` });
-      }
-      if (input.spans.some((s) => s.diaphragmId === d.id && s.dir === dir && (s.from === null || s.to === null) && s.c1 - s.c0 > EDGE_MM)) {
-        find({ code: "sdpws-cantilever", severity: "warning", ids: [input.id, d.id], message: `Diaphragm ${d.id} runs past its outer line for load in ${dir}: SDPWS 4.2.6 cantilevered diaphragm rules (aspect ratio, deflection, torsion) are not worked out here. Check the overhang by hand.` });
       }
     }
   }
