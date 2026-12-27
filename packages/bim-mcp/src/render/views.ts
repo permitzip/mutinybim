@@ -2,7 +2,7 @@
 import type { ChildProcess } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { Socket } from "node:net";
-import { builtinCategoryRegistry, elementEntries, encodeMeshFile, meshFileBodies, meshFileDigestsOf, type CategoryRegistry, type LinkedSurfaceElement, type LinkedSurfaceSource, type ModelState, type ViewBackgrounds } from "@permitzip/bim-kernel";
+import { builtinCategoryRegistry, elementEntries, meshFileBodies, meshFileDigestsOf, type CategoryRegistry, type LinkedSurfaceElement, type LinkedSurfaceSource, type ModelState, type ViewBackgrounds } from "@permitzip/bim-kernel";
 import type { ExportedArtifact } from "@permitzip/bim-kernel/formats";
 import { modelStatePackSet } from "@permitzip/bim-kernel/packs";
 import { mergeProposalChecksSchema, type MergeProposalChecks, type ProposalCheckInput } from "@permitzip/bim-lint";
@@ -574,9 +574,9 @@ export class ViewRenderers implements SavedDrawings {
   private async sendMeshFiles(child: ChildProcess, modelId: string, digests: readonly string[], stopped: () => boolean): Promise<void> {
     for (const digest of digests) {
       if (stopped()) return;
-      const mesh = meshFileBodies.exactMesh(modelId, digest);
-      if (!mesh) continue;
-      await post(child, { digest, meshFile: encodeMeshFile(mesh.positions, mesh.indices) });
+      const meshFile = meshFileBodies.file(modelId, digest);
+      if (!meshFile) continue;
+      await post(child, { digest, meshFile });
       await breathe();
     }
     if (!stopped()) await post(child, { draw: true });
