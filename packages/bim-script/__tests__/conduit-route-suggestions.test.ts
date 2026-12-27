@@ -135,6 +135,21 @@ describe("routes.suggestConduit", () => {
     expect(read.suggestions.map(s => s.bends)).toEqual([4, 4]);
   });
 
+  it("requires geometry from each placement of the same linked model", async () => {
+    const east: LinkedSurfaceSource = { modelId: "arch", linkId: "east", label: "East", elements: [
+      { globalId: "gC", name: "Column", ifcClass: "IFCCOLUMN", kind: "column", box: [2800, -300, 0, 3200, 100, 3600] },
+    ] };
+    const west: LinkedSurfaceSource = { modelId: "arch", linkId: "west", label: "West", elements: [] };
+    const partial = await suggest(build([]), {}, [east, west]);
+    expect(partial).toMatchObject({ status: "unknown", suggestions: [] });
+    expect(partial.rejected[0]?.reasons.join(" ")).toContain("West (west)");
+    const full = await suggest(build([]), {}, [east, { ...west, elements: [
+      { globalId: "gC", name: "Column", ifcClass: "IFCCOLUMN", kind: "column", box: [-9000, -300, 0, -8600, 100, 3600] },
+    ] }]);
+    expect(full.suggestions.map(s => s.bends)).toEqual([4, 4]);
+    expect(full.rejected[0]?.near).toContainEqual(expect.objectContaining({ id: "gC", linkedPlacementId: "east" }));
+  });
+
   it("keeps away from a linked element's box, and calls a route clear only when every link was read", async () => {
     const link: LinkedSurfaceSource = { modelId: "arch", label: "Architecture", elements: [
       { globalId: "gC", name: "Column", ifcClass: "IFCCOLUMN", kind: "column", box: [2800, -300, 0, 3200, 100, 3600] },
