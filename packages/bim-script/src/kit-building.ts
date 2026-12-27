@@ -21,7 +21,7 @@ import { buttFooting as buttFootingImpl, unbuttFooting as unbuttFootingImpl, typ
 import { assignFoundationType as assignFoundationTypeImpl, duplicateFoundationType as duplicateFoundationTypeImpl, foundationType as foundationTypeImpl, previewFoundationTypes as previewFoundationTypesImpl, renameFoundationType as renameFoundationTypeImpl, type FoundationTypeSpec } from "./kit-foundation-types";
 import { placeWoodTrusses as placeWoodTrussesImpl, setWoodTrussData as setWoodTrussDataImpl, woodTruss as woodTrussImpl, woodTrussData as woodTrussDataImpl, type PlaceWoodTrussesSpec, type WoodTrussInfo, type WoodTrussRecord, type WoodTrussSpec } from "./kit-wood-truss";
 import type { WoodTrussData } from "@permitzip/bim-pack-structural";
-import { hollowMetalFrame as hollowMetalFrameImpl, type HollowMetalFrameInfo, type HollowMetalFrameSpec } from "./kit-hollow-metal";
+import { changeHollowMetalWall, hollowMetalFrame as hollowMetalFrameImpl, type HollowMetalFrameInfo, type HollowMetalFrameSpec, type HollowMetalWallFrameInfo } from "./kit-hollow-metal";
 import { alignWall as alignWallImpl, type AlignWallSpec, stemWall as stemWallImpl, stemWallRun as stemWallRunImpl, setWallSupport as setWallSupportImpl, wallSupport as wallSupportImpl, type SetWallSupportSpec, type StemWallRunSpec, type StemWallSpec } from "./kit-stem-walls";
 import { fitWalls as fitWallsImpl, scanDeviation as scanDeviationImpl, scanLinks as scanLinksImpl, scanSlice as scanSliceImpl, type FitWallsSpec, type ScanDeviationReport, type ScanDeviationSpec, type ScanLinkRead, type ScanSlice, type WallCandidate } from "./kit-scan";
 import { joinFootings as joinFootingsImpl, type JoinFootingsResult, type JoinFootingsSpec } from "./kit-footing-join";
@@ -2414,6 +2414,10 @@ export const building = {
    */
   hollowMetalFrame(ctx: ScriptContext, spec: HollowMetalFrameSpec): HollowMetalFrameInfo {
     return hollowMetalFrameImpl(ctx, spec);
+  },
+  /** Change the wall, the hollow metal frames in it and their shop drawing. Requires a complete model. */
+  hollowMetalWallChange(ctx: ScriptContext, wallId: string, thickness: Measure): readonly HollowMetalWallFrameInfo[] {
+    return changeHollowMetalWall(ctx, wallId, thickness);
   },
   /**
    * A concrete stem wall over a continuous footing: it runs along the footing, its base at the footing's top, `thickness`

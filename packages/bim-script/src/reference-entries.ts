@@ -461,6 +461,27 @@ export default defineScript({
     example: kitExampleSource("layer-takeoff"),
   },
   {
+    name: "cost.versionDelta",
+    summary: "The quantity change between two saved versions of this model (what changed between issue 1 and issue 2 of a set). Declare reads: { versionDelta: { from, to } } with each version's id or exact name from the Versions panel, earlier first; the host reads the model's history before the script runs, never a full diff. Returns the versions resolved, changedCount, one line per measure and group (+98 ft of 15\" reinforced concrete pipe) with the elements behind it, and the lines' digest. Quantities only: pass lines to cost.priceDelta with your own book. Measured with the model's add-ons in force. Refuses another model's version, a backwards pair, more than 20,000 changed elements or 5,000 lines, and a run loaded with a level or zone, in words.",
+    signature: "versionDelta(ctx: ScriptContext, spec?: VersionDeltaSpec): VersionDelta",
+    topics: ["cost", "change summary", "what changed", "saved version", "versions", "issue", "revision", "quantity delta", "quantity change", "delta", "compare versions", "change order", "reissue", "5d"],
+    example: kitExampleSource("version-delta"),
+  },
+  {
+    name: "cost.quantityChange",
+    summary: "The quantity change some elements make to the model as it stands: the model without them against the model with them (what an issue that added a storm network adds). Pass added: the element ids. Returns present and missing ids, one line per measure and group (+98 ft of 15\" reinforced concrete pipe) with the elements behind it, and the lines' digest. Worked from the elements' current records, so it follows every edit; the same lines a live quantity change block prints (cost.quantityChangeBlock). Not saved versions: that is cost.versionDelta. Quantities only. Needs reads: { all: true }.",
+    signature: "quantityChange(ctx: ScriptContext, spec: QuantityChangeSpec): QuantityChangeRead",
+    topics: ["cost", "change summary", "what changed", "issue", "quantity delta", "quantity change", "delta", "added elements", "live", "sheet", "5d"],
+    example: kitExampleSource("quantity-change-block"),
+  },
+  {
+    name: "cost.quantityChangeBlock",
+    summary: "A live quantity change table for a sheet (Showcase G-935). Pass from and to (the two issue names it prints) and added (the elements the later issue added); hand the returned template and options to documents.placeCalcBlock. The block stores only those, and measures the elements again each time the sheet draws or prints, so an edit to one of them, or its undo, changes the printed lines. It says on the sheet that the earlier issue is the model without those elements, not a saved copy. Quantities only.",
+    signature: "quantityChangeBlock(spec: QuantityChangeBlockSpec): QuantityChangeBlock",
+    topics: ["cost", "change summary", "quantity change", "issue", "live block", "calc block", "sheet", "placeCalcBlock", "G-935", "delta"],
+    example: kitExampleSource("quantity-change-block"),
+  },
+  {
     name: "cost.roofEdges",
     summary: "Measure ridge, hip, valley, eave and rake lengths of roofs, in mm along the slope, less the roof's own openings. For ridge cap, valley metal, eave drip edge and rake trim. Works on flat, shed, gable, hip and slope-zone roofs. totalsMm adds each kind; edges gives every one with its plan ends, plan length and the length openings took out. A shed's high side is high_edge and a face with no slope has flat_edge. Edges that fit none have kind null with a reason: pitch_change, step or skew_edge, and add up in unclassifiedMm. A step is where two faces part in height. They can slope differently along it, so it has a plan length only: lengthMm is null, and steps add up in stepPlanMm instead. Each roof is measured alone: where two roofs meet no valley is invented, and roofsNearby names the other roofs over the same plan to check by hand. notMeasured names a roof whose faces don't match its outline, such as a hip on an L shape. Opening perimeters, flashing laps and waste are not included. Needs reads: { all: true }. Reads only.",
     signature: "roofEdges(ctx: ScriptContext, spec?: { readonly roofIds?: readonly string[] }): RoofEdgeTakeoff",
@@ -2240,6 +2261,13 @@ export default defineScript({
     signature: "hollowMetalFrame(ctx: ScriptContext, spec: HollowMetalFrameSpec): HollowMetalFrameInfo",
     example: layout(`    const frame = building.hollowMetalFrame(ctx, { mark: "HM-1", hand: "LHR", wall: units.mm(124) });\n    const wall = building.wall(ctx, { level: "L1", from: { x: units.mm(-1500), y: frame.wallCenter }, to: { x: units.mm(1500), y: frame.wallCenter }, thickness: units.mm(124), height: units.mm(2700) });\n    building.wallOpening(ctx, { wall, along: units.mm(1500), width: frame.holeWidth, height: frame.holeHeight, sill: units.mm(0) });\n    equipment.place(ctx, { level: "L1", type: frame.opening, mark: "HM-1", at: { x: units.mm(0), y: units.mm(0) } });\n    ctx.report("Cut list", frame.pieces.map((p) => p.qty + " x " + p.mark + " " + p.name));`, "{ levels: true, kinds: [\"wall\", \"opening\", \"part\", \"part_type\"] }"),
     topics: ["hollow metal", "hollow metal frame", "hollow metal door", "pressed steel frame", "steel door frame", "door frame", "frame shop drawing", "door shop drawing", "throat", "jamb depth", "rabbet", "soffit", "flat blank", "flat pattern", "bend allowance", "k-factor", "brake", "sheet metal", "cut list", "hinge prep", "strike prep", "hardware prep", "mortise lock prep", "anchor", "welded frame", "handing", "LHR", "RHR"],
+  },
+  {
+    name: "building.hollowMetalWallChange",
+    summary: "Change the thickness of a straight, center-placed wall together with its hollow metal frames, flat steel, cut list and generated shop drawing. Use `reads: { all: true }` so the planner can see all placements and drawings. Pass the wall id and a length. Returns each affected frame’s part id, mark and blank widths before and after. A wall with no frame changes on its own. Type-controlled and layered walls, shared openings placed elsewhere and conflicting hand edits are refused. Check hand-added dimensions separately and verify sizes with the shop.",
+    signature: "hollowMetalWallChange(ctx: ScriptContext, wallId: string, thickness: Measure): readonly HollowMetalWallFrameInfo[]",
+    example: layout(`    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });\n    const frame = building.hollowMetalFrame(ctx, { mark: "HM-CHANGE", wall: units.mm(124) });\n    const wall = building.wall(ctx, { level, from: { x: units.mm(-1500), y: frame.wallCenter }, to: { x: units.mm(1500), y: frame.wallCenter }, thickness: units.mm(124), height: units.mm(2700) });\n    building.wallOpening(ctx, { wall, along: units.mm(1500), width: frame.holeWidth, height: frame.holeHeight, sill: units.mm(0) });\n    equipment.place(ctx, { level, type: frame.opening, mark: "HM-CHANGE", at: { x: units.mm(0), y: units.mm(0) } });\n    const changed = building.hollowMetalWallChange(ctx, wall, units.mm(190));\n    ctx.report("New blank widths in mm", changed.map((f) => units.in_(f.afterBlankWidth, "mm")));`, "{ all: true }"),
+    topics: ["change wall thickness", "hollow metal", "door frame", "shop drawing", "cut list", "blank width", "resize frame", "jamb depth"],
   },
   {
     name: "building.stemWall",
