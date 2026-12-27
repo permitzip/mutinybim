@@ -17,7 +17,10 @@ export function woodPurchaseSheet(model: ModelState, request: CalcSheetBuildRequ
   const units = unitSystemOf(model);
   const r = el ? woodPurchaseOf(model.elements, el, units) : null;
   if (!r) return { refused: "Pick a wood purchase list for this block." };
-  const used = r.lines.flatMap((l) => (l.price.row ? [{ l, p: l.price.row }] : []));
+  // Match supplier rows to the purchase list even when a long description wraps
+  // or clips in a narrow column. The full machine key belongs in the CSV.
+  const item = (l: PurchaseLine, index: number) => print(`#${index + 1} ${l.item}`);
+  const used = r.lines.flatMap((l, i) => (l.price.row ? [{ label: item(l, i), p: l.price.row }] : []));
   return {
     template: WOOD_PURCHASE_SHEET_ID, title: `Wood purchase list: ${r.complete ? "every quantity counted" : "INCOMPLETE"}${r.priced ? "" : ", NOT FULLY PRICED"}`,
     inputs: [{ key: "lines", label: "Lines with a price that stands", unit: "1", bind: { from: "typed", value: r.lines.filter((l) => l.price.status === "priced").length }, basis: `of ${r.lines.length}${r.prices ? `, on ${r.prices.asOf}` : ""}` }], lookups: [], steps: [], checks: [],
@@ -27,9 +30,9 @@ export function woodPurchaseSheet(model: ModelState, request: CalcSheetBuildRequ
       { section: "Not covered", note: WOOD_PURCHASE_NOT_COVERED },
     ],
     sections: [
-      { title: "To buy", headers: ["Group", "Item", "In model", "Buy", "Spare", "Amount"], rows: r.lines.length ? r.lines.map((l) => [PURCHASE_GROUP_LABELS[l.group], print(l.item), said(l.measured.quantity, l.measured.unit, units), said(l.buy, l.unit, units), String(l.allowance || "-"), priceText(l)]) : [["-", "nothing to buy", "", "", "", ""]] },
+      { title: "To buy", headers: ["Group", "Item", "In model", "Buy", "Spare", "Amount"], rows: r.lines.length ? r.lines.map((l, i) => [PURCHASE_GROUP_LABELS[l.group], item(l, i), said(l.measured.quantity, l.measured.unit, units), said(l.buy, l.unit, units), String(l.allowance || "-"), priceText(l)]) : [["-", "nothing to buy", "", "", "", ""]] },
       { title: "Priced lines, by kind of price", headers: ["Kind", "Currency", "Lines", "Sum"], rows: r.totals.length ? r.totals.map((t) => [t.kind === "quote" ? "Supplier quotation" : t.kind === "list" ? "List price" : "Estimate", t.currency, String(t.lines), formatMoney(t.amount)]) : [["-", "", "0", "no price stated"]] },
-      { title: "Prices used", headers: ["Item", "Supplier", "Price", "Date", "Source"], rows: used.length ? used.map(({ l, p }) => [print(l.key), print([p.supplier, p.productId].filter(Boolean).join(", ")), `${p.price} ${p.currency} / ${p.unit === "pack" ? `pack of ${p.perPack}` : p.unit.replace("_", " ")}`, p.date, print([p.source, p.revision].filter(Boolean).join(", "))]) : [["-", "none", "", "", ""]] },
+      { title: "Prices used", headers: ["Item", "Supplier", "Price", "Date", "Source"], rows: used.length ? used.map(({ label, p }) => [label, print([p.supplier, p.productId].filter(Boolean).join(", ")), `${p.price} ${p.currency} / ${p.unit === "pack" ? `pack of ${p.perPack}` : p.unit.replace("_", " ")}`, p.date, print([p.source, p.revision].filter(Boolean).join(", "))]) : [["-", "none", "", "", ""]] },
       { title: "Open items", headers: ["Severity", "Item"], rows: r.findings.length ? r.findings.slice(0, 20).map((f) => [f.severity, print(f.message)]) : [["-", "none"]] },
     ],
     result: { key: "lines", label: "Lines with a price that stands (a list to check, not a quotation)" },
