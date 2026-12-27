@@ -1,7 +1,7 @@
 # Script kit public shape. Written by packages/bim-script/__tests__/public-shape.test.ts;
 # rewrite with UPDATE_GOLDEN=1 and commit the result. See docs/COMPATIBILITY.md.
 
-## Kit functions (1038: name :: signature)
+## Kit functions (1040: name :: signature)
 PartBuilder.airPressureDrop :: airPressureDrop(spec: AirPressureDrop): PartBuilder
 PartBuilder.avatar :: avatar(spec?: PartAvatarSpec): PartBuilder
 PartBuilder.behavior :: behavior(spec: PartBehavior): PartBuilder
@@ -227,7 +227,7 @@ building.space :: space(ctx: ScriptContext, spec: { level: string; number: strin
 building.spaceBoundaries :: spaceBoundaries<T extends string | undefined = undefined>(ctx: ScriptContext, spaceId?: T): T extends string ? SpaceAnalyticalBoundaries : BuildingSpaceBoundariesReport
 building.spaceInWalls :: spaceInWalls(ctx: ScriptContext, spec: { level: string; inside: PlanPoint; number?: string; name?: string; use?: SpaceUseInput; occupants?: number; occupantsBasis?: OccupantsBasis; id?: string }): string
 building.spaceUses :: spaceUses(ctx: ScriptContext): readonly SpaceUseSummary[]
-building.stair :: stair(ctx: ScriptContext, spec: { readonly level: string; readonly from: PlanPoint; readonly to: PlanPoint; readonly width?: Measure; readonly topLevel?: string; readonly arrivalSlabId?: string; readonly risers?: number; readonly flightRisers?: readonly [number, number]; readonly flight1Risers?: number; readonly form?: 'straight' | 'l_shape' | 'u_shape'; readonly turn?: 'left' | 'right'; readonly landingDepth?: Measure; readonly wellGap?: Measure; readonly material?: string; readonly id?: string }): string
+building.stair :: stair(ctx: ScriptContext, spec: { readonly level: string; readonly from: PlanPoint; readonly to: PlanPoint; readonly width?: Measure; readonly topLevel?: string; readonly arrivalSlabId?: string; readonly risers?: number; readonly flightRisers?: readonly [number, number]; readonly flight1Risers?: number; readonly tread?: Measure; readonly form?: 'straight' | 'l_shape' | 'u_shape'; readonly turn?: 'left' | 'right'; readonly landingDepth?: Measure; readonly wellGap?: Measure; readonly material?: string; readonly id?: string }): string
 building.stemWall :: stemWall(ctx: ScriptContext, spec: StemWallSpec): string
 building.stemWallRun :: stemWallRun(ctx: ScriptContext, spec: StemWallRunSpec): readonly string[]
 building.stile :: stile(ctx: ScriptContext, doorId: string): number
@@ -275,6 +275,7 @@ checks.disciplinesInUse :: disciplinesInUse(ctx: ScriptContext): DisciplinesInUs
 checks.doorClearance :: doorClearance(ctx: ScriptContext, spec?: DoorClearanceSpec): readonly Finding[]
 checks.exitWidth :: exitWidth(ctx: ScriptContext, spec: ExitWidthSpec): ExitWidthReport
 checks.fallHazards :: fallHazards(ctx: ScriptContext, spec: FallHazardsSpec): FallHazardReport
+checks.findingLedger :: findingLedger(ctx: ScriptContext, spec?: FindingLedgerSpec): FindingTrace
 checks.floorFinishCoverage :: floorFinishCoverage(ctx: ScriptContext, spec: FloorFinishCoverageSpec): FloorFinishCoverage
 checks.groupedClashReport :: groupedClashReport(ctx: ScriptContext, spec?: GroupedLintOptions): GroupedLintReport
 checks.gutterCoverage :: gutterCoverage(ctx: ScriptContext, spec: GutterCoverageSpec): GutterCoverage
@@ -453,7 +454,8 @@ documents.componentFootprints :: componentFootprints(ctx: ScriptContext, viewId:
 documents.conflictTable :: conflictTable(ctx: ScriptContext): ConflictTable
 documents.coordinationForSheet :: coordinationForSheet(ctx: ScriptContext, sheetId: string): SheetCoordinationLinks | null
 documents.coordinationImpacts :: coordinationImpacts(ctx: ScriptContext, touchedIds: readonly string[], removedIds?: readonly string[]): readonly CoordinationImpact[]
-documents.coordinationTrace :: coordinationTrace(ctx: ScriptContext, elementIds: readonly string[]): ElementCoordinationTrace
+documents.coordinationTrace :: coordinationTrace(ctx: ScriptContext, elementIds: readonly string[], options?: CoordinationTraceOptions): CoordinationTraceWithFindings
+documents.decisionReach :: decisionReach(ctx: ScriptContext, spec: DecisionReachSpec): DecisionReach
 documents.deleteTagStyle :: deleteTagStyle(ctx: ScriptContext, styleId: string): void
 documents.deleteTextStyle :: deleteTextStyle(ctx: ScriptContext, styleId: string): void
 documents.deleteViewTemplate :: deleteViewTemplate(ctx: ScriptContext, templateRef: string): void

@@ -612,8 +612,9 @@ function annotationsOf(net: NetworkIndex, working: Readonly<Record<string, BimEl
   return out;
 }
 
-/** A load on a run end re-derives its pipe; an estimate, a row or a device load is on no pipe. */
+/** Refresh the connected network for a load on a pipe or joined directly to a part. */
 function addRunEnd(seeds: Set<ElementId>, lp: LoadRecord): void {
   const at = runEndOf(lp);
   if (at) seeds.add(at.elementId);
+  else if (lp.joinedTo) seeds.add(lp.id);
 }

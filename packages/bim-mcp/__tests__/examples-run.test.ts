@@ -2655,6 +2655,19 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(ofKind(model, "sheet").map((s) => field<string>(s, "number"))).toEqual(["G-994"]);
   }, 120_000);
 
+  it("finding-trace reads the duct-through-beam clash open, linked to its RFI and the determination answering it, and the RFI reaches the clash (#2261)", async () => {
+    const { report, model } = await run("finding-trace");
+    const ledger = report?.find((r) => r.label === "Finding ledger")?.value as { finding: string; rule: string; standing: string; decidedBy: string | null; questions: string[]; determinations: string[] }[];
+    expect(ledger).toHaveLength(1);
+    expect(ledger[0]).toMatchObject({ rule: "clash-hard", standing: "Open", decidedBy: null, questions: ["TRACE-RFI-1 (linked)"], determinations: ["Duct drops 300 mm under beam B-1 (answers)"] });
+    const reach = report?.find((r) => r.label === "What the RFI reached")?.value as { elements: string[]; findings: string[]; determinations: string[] };
+    expect(reach.findings).toEqual([ledger[0]?.finding]);
+    expect(reach.elements.map((id) => ofKind(model, "beam").some((b) => b.id === id) ? "beam" : ofKind(model, "run_segment").some((r) => r.id === id) ? "duct" : id)).toEqual(["beam", "duct"]);
+    expect(reach.determinations).toEqual(["Duct drops 300 mm under beam B-1"]);
+    // Nobody decided it: a script never records a decision on a finding.
+    expect(ofKind(model, "finding_disposition")).toEqual([]);
+  }, 120_000);
+
   it("duct-through-wall-opening: ducts in openings made for them are penetrations; a duct at a too-small opening is still a hard clash", async () => {
     const { report, label } = await run("duct-through-wall-opening");
     const ducts = report?.find((r) => r.label === "Ducts")?.value as { outsideAir: string; exhaust: string; tooBig: string };
@@ -2844,6 +2857,20 @@ describe("examples: every showcase script runs through the core tools", () => {
     });
     const slab = model.elements["arrival-slab"];
     expect(slab?.kind === "slab" && slab.placement?.kind === "area" && slab.placement.holes?.[0]?.[1]?.x).toBe(4760);
+  }, 120_000);
+
+  it("stair-given-sizes draws 9 + 15 risers at the sizes measured and reports the treads", async () => {
+    const { model, report } = await run("stair-given-sizes");
+    // Flight 1's 8 treads of 10 in. set the run, whatever length `to` gave the direction.
+    const saved = model.elements["existing-stair"] as unknown as { start: { x: number }; end: { x: number } };
+    expect(saved.end.x - saved.start.x).toBeCloseTo(8 * 254, 1);
+    expect(saved).toMatchObject({
+      widthMm: 1219.2, landingDepthMm: 1219.2, wellGapMm: 101.6, risers: 24, flight1Risers: 9,
+      values: { "architecture.tread_depth_mm": 254 },
+    });
+    expect(report?.find((r) => r.label === "Under today's code")?.value).toEqual([
+      "Stair flight 1: treads 10 in. are under 11 in. (IBC 2021 1011.5.2).", "Stair flight 2: treads 10 in. are under 11 in. (IBC 2021 1011.5.2).",
+    ]);
   }, 120_000);
 
   it("project-materials-assemblies saves project materials and assemblies, assigns them, and reports R/U against its declared targets", async () => {
