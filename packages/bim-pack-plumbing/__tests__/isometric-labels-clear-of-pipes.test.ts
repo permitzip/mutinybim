@@ -82,6 +82,17 @@ describe("labels on a piping isometric", () => {
     expect(leaders(items)).toEqual([]);
   });
 
+  it("keeps a wrapped pipe tag's full backing off the pipe beside another stack", () => {
+    const first = pipe("named", [0, 0, 0], [0, 0, 20]);
+    const second = pipe("parallel", [8 / 12, -8 / 12, 0], [8 / 12, -8 / 12, 20]);
+    const wc = station("wc", "terminal", "WC-1", [0, 0, 20], "named");
+    if (!wc.feed) throw new Error("Missing connection");
+    const label = '3" PVC SAN';
+    const { items } = layoutPipingIsometric([{ ...wc, feed: { ...wc.feed, label } }], [first, second]);
+    expect(labels(items).map((l) => l.name)).toContain(label);
+    expect(covered(items)).toEqual([]);
+  });
+
   it("joins a label moved up or down to what it names with a leader", () => {
     // A pipe passes on through the cleanout, level across the sheet: there is no room on either side.
     const level = pipe("level", [-10, 10, 0], [10, -10, 0]);
