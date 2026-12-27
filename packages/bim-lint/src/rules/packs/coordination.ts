@@ -7,8 +7,10 @@ import { middleBase, voidBase, voidBox } from "../../geometry/wall-cuts";
 import { boxGap, measureBodyPair } from "../../measure-bodies";
 import type { BodyRecord } from "../../index-state";
 import { clashSize, boreEntries, convexHull2, isHollowBody, isHollowPart, partApproximation, levelElevation, roofOpeningPieces, wallHeightsAt } from "../../shapes";
+import { linkedMountOf, type LinkedMount } from "../../linked-mount";
 import { FIT_SLACK_MM, fitInStudSpace, studOverrunWords, withinWallHeights, type StudOverrun } from "../../stud-space";
 import { clip, feet } from "../format";
+import { emitNotChecked } from "../not-checked";
 import type { RuleContext, RuleDef } from "../registry";
 import { finish, type Steps } from "../../turns";
 import { linkedDrawingRules } from "./linked-drawings";
@@ -75,6 +77,11 @@ import { framingThroughShell } from "./shell-crossings";
  * What stands wholly in the studs of a wall that states its layers (a riser, a
  * device box) meets no wall either: `fitInStudSpace`. One that doesn't fit is
  * clash-hard, and says how far it stands into which layer.
+ *
+ * A linked wall states no layers and takes no recess of ours. A part mounted
+ * on its face (`linked_wall_face`) meets no wall while its body stays between
+ * the wall's faces, ends, base and top: `linkedMountOf`. One that leaves the
+ * wall, or is off the face where the link has it now, is still a clash.
  */
 
 const MM_PER_IN = 25.4;
@@ -95,6 +102,8 @@ interface PairResult {
   readonly studs?: StudOverrun;
   /** It misses the pocket its type declares in the wall it is mounted on. */
   readonly pocket?: PocketMiss;
+  /** It is mounted on this linked wall, but leaves the wall or isn't on its face. */
+  readonly linkedMount?: Exclude<LinkedMount, "inside">;
 }
 
 /** Numerical contact epsilon (mm) so flush tangent faces never false-positive as service hard clashes. */
@@ -125,10 +134,15 @@ function isSurfaceKind(b: BodyRecord, ctx: RuleContext): boolean {
   return false;
 }
 
+/** A linked floor or deck, including the slabs a linked roof is made of. An IfcRoof's own body is not one. */
+function isLinkedDeck(b: BodyRecord): boolean {
+  return b.linkedKind === "slab" || (b.linkedKind === "roof" && /^IFCSLAB/i.test(b.linked?.ifcClass ?? ""));
+}
+
 /** Supports and finishes can meet a body by design. Review overlap beyond
  * tolerance without inventing a separation at a bearing or mounting face. */
 function linkedContact(el: BimElement, other: BodyRecord): boolean {
-  return other.linkedKind === "covering" || ((el.kind === "component" || el.kind === "slab") && other.linkedKind === "slab") ||
+  return other.linkedKind === "covering" || ((el.kind === "component" || el.kind === "slab") && isLinkedDeck(other)) ||
     (el.kind === "part" && (other.linkedKind === "roof" || other.linkedKind === "slab"));
 }
 
@@ -584,7 +598,7 @@ function* pairSteps(ctx: RuleContext, el: BimElement): Steps<PairResult[]> {
   const far = Math.max(soft, structure, 1);
   const isPart = el.kind === "part";
   for (const other of ctx.obstaclesNear(checkDeck ? body.box : growAabb(body.box, far))) {
-    if (checkDeck && other.linkedKind !== "slab") continue;
+    if (checkDeck && !isLinkedDeck(other)) continue;
     if (other.key === body.key) continue;
     // Two elements whose heights are both assumed from different level names can't be compared in height.
     if (body.layer !== null && other.layer !== null && body.layer !== other.layer) continue;
@@ -641,6 +655,9 @@ function* pairSteps(ctx: RuleContext, el: BimElement): Steps<PairResult[]> {
     if (inOpening && "fit" in inOpening) continue;
     // Mounted on a face of this wall: it meets the wall by design, so touching it or standing into it within the tolerance is no clash.
     if (obstacle && wallMountStation(el, obstacle) !== undefined && !(measure.kind === "overlap" && exceedsTolerance(measure.depthMm, ctx.config.tolerance_in * MM_PER_IN, other.box))) continue;
+    // The same for the linked wall it is mounted on, and its body may stand anywhere in that wall that doesn't leave it.
+    const linkedMount = isPart ? linkedMountOf(ctx.model, ctx.linked, el, body.pieces(), other) : null;
+    if (linkedMount === "inside" || (linkedMount === "past" && !(measure.kind === "overlap" && exceedsTolerance(measure.depthMm, ctx.config.tolerance_in * MM_PER_IN, other.box)))) continue;
     const pocket = obstacle?.kind === "wall" && isPart ? fitInPocket(ctx, body.pieces(), obstacle, other.box, el) : null;
     if (pocket === "fits") continue;
     // Placed free outside the footprint and bearing on this wall's outside face (an eave bracket row, a pergola's ledger): the same,
@@ -671,6 +688,7 @@ function* pairSteps(ctx: RuleContext, el: BimElement): Steps<PairResult[]> {
       ...(linkedFace !== undefined ? { linkedFace } : {}),
       ...(studs ? { studs: studs.over } : {}),
       ...(pocket ? { pocket } : {}),
+      ...(linkedMount ? { linkedMount } : {}),
       ...(inOpening ? ("missed" in inOpening ? inOpening : { crossing: inOpening }) : {}),
       // A part through a roof with no opening for it goes through, however thin its own walls are.
       clipsHole: floor?.kind === "slab" || (shell && (obstacle?.kind === "wall" || obstacle?.kind === "slab" || other.kind === "roof")) || (isPart && other.kind === "roof" && !opened),
@@ -813,6 +831,15 @@ function hardOrSelf(ctx: RuleContext, el: BimElement, wantSelf: boolean): void {
     if (p.pocket) {
       const { message, hint } = pocketMissWords(p.pocket, a, b, units);
       emitPair(ctx, rule, "error", el, p, message, hint, "bim_run_script");
+      continue;
+    }
+    if (p.linkedMount) {
+      emitPair(ctx, rule, "error", el, p, p.linkedMount === "past"
+        ? `${a} passes ${depth} into ${b}, the wall it is mounted on, and comes out of it`
+        : `${a} passes ${depth} into ${b}, and isn't on the face it was mounted on`,
+      p.linkedMount === "past"
+        ? "use a shallower or smaller body, move it along the wall, or get an opening for it in the linked model"
+        : "mount it again where the link has the wall now (equipment.hostOnLinkedWall), then check again", "bim_run_script");
       continue;
     }
     const sectionHint = compoundSectionHint(p);
@@ -1006,6 +1033,11 @@ function plannedCount(model: ModelState): number {
   return n;
 }
 
+// The edit receipt matches failed checks by rule. An unread solid prevents both
+// overlap and clearance checks, even when the user enabled only one of them.
+const unreadClash = (rule: "clash-hard" | "clash-soft"): NonNullable<RuleDef["onUnreadBody"]> =>
+  (ctx, el, err) => emitNotChecked(ctx, rule, el.id, `${clip(ctx.name(el.id), 60)} not checked for clashes`, err);
+
 export const coordinationRules: readonly RuleDef[] = [
   {
     // Planned parts have no location, so the clash rules never see them; this says so instead of staying silent.
@@ -1032,7 +1064,7 @@ export const coordinationRules: readonly RuleDef[] = [
   },
   {
     id: "clash-hard",
-    version: 7,
+    version: 8,
     pack: "coordination",
     pairsOnly: true,
     severity: "error",
@@ -1041,6 +1073,7 @@ export const coordinationRules: readonly RuleDef[] = [
     kinds: ["run_segment", "run_fitting", "part", "duct_segment", "equipment", "slab", "component", "beam"],
     pairObstacles: { kinds: ["slab", "component", "beam"] },
     prepare: pairSteps,
+    onUnreadBody: unreadClash("clash-hard"),
     run: (ctx, el) => {
       hardOrSelf(ctx, el, false);
       framingThroughShell(ctx, el, solidInWallOpening);
@@ -1092,7 +1125,7 @@ export const coordinationRules: readonly RuleDef[] = [
   },
   {
     id: "clash-soft",
-    version: 6,
+    version: 7,
     pack: "coordination",
     pairsOnly: true,
     severity: "warning",
@@ -1100,6 +1133,7 @@ export const coordinationRules: readonly RuleDef[] = [
     scope: "element",
     kinds: ["run_segment", "run_fitting", "part", "duct_segment", "equipment"],
     prepare: pairSteps,
+    onUnreadBody: unreadClash("clash-soft"),
     run: (ctx, el) => {
       const tol = ctx.config.tolerance_in * MM_PER_IN;
       const units = unitSystemOf(ctx.model);

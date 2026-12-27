@@ -6,6 +6,7 @@ Making part types: a part's bodies, connectors and parameters.
 
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
+- [`parts.setLeadTime`](#partssetleadtime): Store a lead time on a part type in the model: weeks from order to delivery, where the figure came from (required: a lead time with no source is refused), and optionally its basis rung.
 - [`parts.previewTypeReload`](#partspreviewtypereload): Review one explicitly selected instance before replacing its current project part type with a supplied native library definition.
 - [`parts.typeChangeImpact`](#partstypechangeimpact): Before changing a part type's values (`set_parameters` with `scope: "type"`): every placed part of the type, with each parameter and connector flow, voltage or size that part would read differently, and the parts that would read the same.
 - [`parts.part`](#partspart): Build a part such as a rooftop unit with optional sizes, plan graphics and an assembly of components.
@@ -26,8 +27,71 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`parts.starterTypes`](#partsstartertypes): Search the starter library before authoring a custom type.
 - [`parts.refreshBuiltins`](#partsrefreshbuiltins): Upgrades stale built-in part types already pinned in an existing model to the latest library symbols and missing wall hosting (`mode: "symbols"`, default) or full definitions (`mode: "full"`) as one atomic edit, leaving placed parts and custom types untouched.
 - [`parts.connectorAt`](#partsconnectorat): Reads one connector of a placed part in model terms: its centre (`x`, `y` in plan, `z` above the part's level, `elevation` above project zero), the unit `direction` it faces with its plan `headingDeg` (null facing up or down), its `size` (and, for a rectangular opening, the unit `widthAxis` its width lies along as placed), `domain`, `systemKind`, what it is `joinedTo`, and the part's placement (`part.base` is the base height above the level).
+- [`parts.connectorFit`](#partsconnectorfit): Checks that one named connector on a placed part lands on another and faces the right way: `result` pass, fail or unknown, `offBy`, `turnedDeg`, and where both are.
 - [`parts.placement`](#partsplacement): Reads where a placed part stands: `x`, `y` (insertion point in plan), `base` (its base height above its level: `equipment.place`'s `height`, stored as `offsetMm`), `levelId`, `levelElevation`, `baseElevation` above project zero, `rotationDeg` counter-clockwise from east, `typeId` and `mark`.
 - [`parts.setConnectorDisposition`](#partssetconnectordisposition): Marks one connector on a placed part as intentionally open (`open_as_designed`, `capped`, or `future`) with an optional reason.
+
+## parts.setLeadTime
+
+Store a lead time on a part type in the model: weeks from order to delivery, where the figure came from (required: a lead time with no source is refused), and optionally its basis rung. Kept on the type as type values; every other value and the geometry are kept.
+
+```ts
+setLeadTime(ctx: ScriptContext, partTypeRef: string, input: LeadTimeInput): { readonly typeId: string }
+```
+
+Topics: lead time, long lead, procurement, bill of materials, part type, basis
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A bill of materials by product type, with long-lead flags and linked cut
+ * sheets. Two equipment types are placed: a switchboard with its
+ * manufacturer, model and a cut sheet reference, and a generic exhaust fan
+ * with no product chosen. A person enters the switchboard's lead time with
+ * where the figure came from (here a synthetic quote); the read and the
+ * schedule both flag it long-lead because it is over the 12 weeks the script
+ * gives. The fan reads "Generic, not selected" and has no lead time: none is
+ * guessed, and a lead time with no source is refused.
+ */
+import { building, defineScript, documents, equipment, parts, schedule, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["part", "part_type", "submittal"] },
+  parameters: {},
+  notes: { publicNote: "Worked example: a bill of materials by product type with a long-lead flag from a stored lead time." },
+  run(ctx) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+
+    const board = parts.part("Switchboard", { category: "electrical_equipment", type: "800 A, synthetic" });
+    board.box({ length: units.mm(1500), width: units.mm(600), height: units.mm(2200) });
+    board.param("manufacturer", { label: "Manufacturer", value: "Example Electric" });
+    board.param("model_number", { label: "Model / series", value: "SB-800" });
+    board.param("cut_sheet", { label: "Manufacturer literature", value: "cut-sheet:example-sb-800" });
+    const fan = parts.part("Exhaust fan", { category: "mechanical_equipment", type: "Generic, 500 cfm" });
+    fan.box({ length: units.mm(600), width: units.mm(600), height: units.mm(400) });
+    ctx.edit({ type: "save_part_types", types: [{ typeId: "example.switchboard", definition: board.build() }, { typeId: "example.exhaust-fan", definition: fan.build() }] });
+
+    equipment.place(ctx, { level, type: "example.switchboard", at: { x: units.mm(0), y: units.mm(0) }, mark: "SB-1" });
+    equipment.place(ctx, { level, type: "example.switchboard", at: { x: units.mm(3000), y: units.mm(0) }, mark: "SB-2" });
+    equipment.place(ctx, { level, type: "example.exhaust-fan", at: { x: units.mm(0), y: units.mm(4000) }, mark: "EF-1" });
+
+    // Entered by a person, with its source. No source: refused.
+    parts.setLeadTime(ctx, "example.switchboard", { weeks: 30, source: "Synthetic quote Q-100 (example)", basis: "selected" });
+
+    const bom = schedule.billOfMaterials(ctx, { longLeadOver: { weeks: 12 } });
+    ctx.report("Bill of materials", bom.rows.map((r) => ({ type: r.label, quantity: r.quantity, product: r.product, cutSheet: r.cutSheet, leadTimeWeeks: r.leadTime?.weeks ?? null, longLead: r.longLead })));
+    ctx.report("Not selected", bom.notSelected);
+
+    const view = documents.billOfMaterialsSchedule(ctx, { name: "Bill of materials", longLeadOver: { weeks: 12 } });
+    ctx.report("Schedule", view);
+  },
+});
+```
+
+</details>
 
 ## parts.previewTypeReload
 
@@ -866,6 +930,102 @@ export default defineScript({
       from: unit.connector("condensate"),
       points: [drain.ahead(units.ft(2)), drain.ahead(units.ft(2), units.ft(4)), drain.ahead(units.ft(8), units.ft(4))],
     });
+  },
+});
+```
+
+</details>
+
+## parts.connectorFit
+
+Checks that one named connector on a placed part lands on another and faces the right way: `result` pass, fail or unknown, `offBy`, `turnedDeg`, and where both are. Pass `facing: "same"` for a plug's mouth and the opening it comes out through, or `"opposed"` for two ports that meet. Turn, mount, height and level are applied. Too close to a limit to say, a part, connector or level that isn't there, or a connector whose position is missing or whose formula cannot be evaluated, is `unknown` with a `reason`, never a pass. It never picks a pair, joins anything, or checks service, size or roll: `equipment.reviewSubsystem` checks service, size and the saved join of ports that meet. Read the part, part_type and level kinds.
+
+```ts
+connectorFit(ctx: ScriptContext, input: ConnectorFitInput): ConnectorFitRead
+```
+
+Topics: connector alignment, plug, socket, opening, enclosure, equipment fit, turned around, line up, circuit board, port
+
+Search phrases: does the plug line up with its opening, do two connectors line up
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Does each plug on a piece of equipment line up with its place in the
+ * enclosure? You name the pairs; a name alone never makes one. On the
+ * equipment, the connector is the mouth of the plug, looking out. On the
+ * enclosure, it is where that mouth belongs: an opening's looks out the same
+ * way, and a socket's looks back at the plug.
+ *
+ * It checks where a plug lands and which way it faces, and nothing else.
+ */
+import { defineScript, parts, units, type ConnectorPoseRead, type ScriptContext } from "@permitzip/bim-script";
+
+/** The two boards in their boxes on Showcase sheet G-457. */
+const SHOWCASE = [["showcase-plug-board-a", "showcase-plug-box-a"], ["showcase-plug-board-b", "showcase-plug-box-b"]] as const;
+const ALLOWED = { mm: 0.1, degrees: 1 };
+const NOT_CHECKED = "Size and roll of the plug, the opening itself, wiring, how deep it goes in, tolerances, room under a lid, and the way in.";
+/** What needs a look comes first. */
+const ORDER = ["fail", "unknown", "pass"] as const;
+
+/** To 0.001 mm, as the kit reads it: converting back to millimeters leaves noise far below that. */
+const mm = (m: ConnectorPoseRead["x"]) => Math.round(units.in_(m, "mm") * 1000) / 1000;
+/** A blank keeps its place, so what comes after it still pairs with what you put across from it. */
+const names = (text: string) => text.split(",").map((name) => name.trim());
+const place = ({ x, y, elevation }: ConnectorPoseRead) => [mm(x), mm(y), mm(elevation)];
+
+function check(ctx: ScriptContext, partId: string, plug: string, hostId: string, home: string, facing: "same" | "opposed") {
+  if (!plug || !home) return { result: "unknown" as const, reason: `The ${plug ? "enclosure" : "equipment"}'s list is blank here.` };
+  const { result, reason, offBy, turnedDeg, from, to } = parts.connectorFit(ctx, {
+    from: { partId, connectorId: plug }, to: { partId: hostId, connectorId: home }, facing, within: units.mm(ALLOWED.mm), withinDeg: ALLOWED.degrees,
+  });
+  return {
+    result, ...(reason ? { reason } : {}),
+    ...(offBy && from && to ? { offByMm: mm(offBy), turnedDeg, landsAtMm: place(from), belongsAtMm: place(to) } : {}),
+  };
+}
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["part", "part_type", "level"] },
+  parameters: {
+    equipment_id: { type: "text", label: "Equipment part ID (empty: the boards on Showcase G-457)", default: "", maxLength: 160 },
+    equipment_connectors: { type: "text", label: "Its connector IDs, with commas between", default: "power, network, sensors", maxLength: 400 },
+    host_id: { type: "text", label: "Enclosure part ID", default: "", maxLength: 160 },
+    host_connectors: { type: "text", label: "The enclosure's connector IDs, in the same order", default: "power, network, sensors", maxLength: 400 },
+    facing: {
+      type: "choice", label: "The enclosure's connectors look", default: "same",
+      choices: [{ value: "same", label: "Out, the same way as the plug (an opening)" }, { value: "opposed", label: "Back at the plug (a socket)" }],
+    },
+  },
+  run(ctx, values) {
+    const own = values.equipment_id !== "" || values.host_id !== "";
+    const pairs = own ? [[values.equipment_id, values.host_id] as const] : SHOWCASE;
+    if (!own && !pairs.flat().some((id) => ctx.model.find(id))) {
+      ctx.report("Open Showcase", "Use the two boards on G-457, or give the IDs of your own equipment and its enclosure.");
+      return;
+    }
+    const plugs = names(values.equipment_connectors), homes = names(values.host_connectors);
+    if (plugs.length !== homes.length || ![...plugs, ...homes].some(Boolean)) {
+      ctx.report("Nothing checked", "Give one enclosure connector for each equipment connector, in the same order.");
+      return;
+    }
+    const facing = values.facing === "opposed" ? "opposed" : "same";
+    const rows = pairs.flatMap(([partId, hostId]) => {
+      const part = ctx.model.find(partId);
+      const name = (part?.kind === "part" && part.mark) || partId;
+      return plugs.map((id, i) => {
+        const plug = id || `(blank, number ${i + 1})`;
+        // The plug again beside the label, which is cut at 120 characters and can lose it after a long mark.
+        return { label: `${name} ${plug}`, answer: { plug, ...check(ctx, partId, id, hostId, homes[i] ?? "", facing) } };
+      });
+    });
+    const sorted = ORDER.map((result) => rows.filter(({ answer }) => answer.result === result));
+    // First, because a run keeps 50 reports: the count is whole even when the list is cut.
+    ctx.report("Checked", { ...Object.fromEntries(ORDER.map((result, i) => [result, sorted[i]?.length ?? 0])), allowed: ALLOWED, notChecked: NOT_CHECKED });
+    for (const { label, answer } of sorted.flat()) ctx.report(label, answer);
   },
 });
 ```
