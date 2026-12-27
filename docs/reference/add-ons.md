@@ -68,7 +68,7 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Add-on library rows | 4 |
 | Agent tools | 3 |
 | Block tables | 1 |
-| Built-in part types | 118 |
+| Built-in part types | 119 |
 | Calculation sheets | 5 |
 | Calculations | 16 |
 | Catalog record types | 2 |
@@ -104,7 +104,7 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Services that allow intentional open ends | 2 |
 | Services that branch off other services | 2 |
 | Sheet chart kinds | 2 |
-| Starter connection types | 91 |
+| Starter connection types | 92 |
 | System words | 1 |
 | Tag style presets | 10 |
 | Values a guest's walk reads | 1 |
@@ -197,19 +197,21 @@ Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and sta
 | Assembly rating kinds | 2 |
 | Bodies by class | 6 |
 | Built-in part types | 3 |
+| Commands | 1 |
 | Derived-zone rules | 1 |
-| Element classes | 15 |
-| Element kinds | 5 |
+| Element classes | 18 |
+| Element kinds | 8 |
 | Field providers | 1 |
 | Form schedules | 1 |
 | IFC import rules | 3 |
 | IFC relationships | 3 |
 | Linked model categories in plans | 5 |
-| Lint rules | 14 |
+| Lint rules | 24 |
 | Material layer sets | 9 |
 | Materials | 42 |
 | Measure rules | 1 |
-| Parameter sets | 1 |
+| Pack reads | 1 |
+| Parameter sets | 2 |
 | Plan graphics by class | 4 |
 | Starter element types | 7 |
 | Surface faces | 1 |
@@ -230,7 +232,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Block dependencies | 14 |
 | Bodies by class | 19 |
 | Calculation sheets | 16 |
-| Calculations | 40 |
+| Calculations | 41 |
 | Catalog record types | 1 |
 | Commands | 6 |
 | Derived-zone rules | 1 |
@@ -285,7 +287,7 @@ Storm catchments, inlets, manholes, outfalls and alignments; rational-method run
 | Materials | 35 |
 | Measure rules | 3 |
 | Network adapters | 1 |
-| Pack reads | 13 |
+| Pack reads | 15 |
 | Parameter sets | 11 |
 | Pipe materials | 7 |
 | Services | 7 |
