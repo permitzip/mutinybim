@@ -13913,6 +13913,53 @@ export default defineScript({
 });
 ```
 
+## Place people by name
+
+Somebody stands at an 8 ft counter and somebody walks past it, both named from the list of people the host offers (people.office-man, people.casual-woman) and placed like any part. Each one's file is read only then and stays with the model. Where no files are offered, a plain post stands in each person's place and the result says so.
+
+Run it: `npm run example -- people-by-name`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/people-by-name.ts`](../../packages/bim-script/examples/people-by-name.ts).
+
+```ts
+/**
+ * People by name: somebody stands at a counter and somebody walks past it.
+ *
+ * A host offers people by name. A script names the ones it wants in
+ * `reads.partTypes` and places each like any part. The person's file is read
+ * only then, and stays with the model. Where the files aren't there yet, this
+ * script stands a plain post in each person's place and says so.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- people-by-name`.
+ */
+import { defineScript, units, parts, building, equipment } from "@permitzip/bim-script";
+
+const ft = units.ft;
+
+export default defineScript({
+  kind: "layout",
+  // A pattern offers whoever is there. Name one exactly, "people.office-man", and the run stops with the reason when they can't be had.
+  reads: { partTypes: ["people.*"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Lobby", elevation: ft(0) });
+    ctx.edit({ type: "save_part_types", label: "Counter", types: [{ typeId: "example.counter", definition: parts.part("Counter", { type: "8 ft", category: "generic" }).box({ length: ft(8), width: ft(2), height: units.in(42) }).build() }] });
+    equipment.place(ctx, { level, type: "example.counter", at: { x: ft(10), y: ft(10) } });
+
+    const missing: string[] = [];
+    for (const [type, x, y, rotationDeg] of [["people.office-man", 10, 7, 90], ["people.casual-woman", 16, 6, 180]] as const) {
+      let person: string = type;
+      if (!ctx.model.libraryPart(type)) {
+        missing.push(type);
+        person = `example.stand-in.${type}`;
+        ctx.edit({ type: "save_part_types", label: "Stand-in", types: [{ typeId: person, definition: parts.part("Stand-in", { type, category: "generic" }).box({ length: ft(1), width: ft(1.5), height: ft(5.75) }).build() }] });
+      }
+      equipment.place(ctx, { level, type: person, at: { x: ft(x), y: ft(y) }, rotationDeg });
+    }
+    ctx.label(missing.length > 0 ? `This server doesn't have the files of ${missing.join(" and ")} yet, so a post stands in for each.` : "Two people in the lobby.");
+  },
+});
+```
+
 ## Make a room something people can play with
 
 A bare room gets a door, a caretaker with a look of its own who walks a round through it, and a toy chest that opens when anyone comes close. The plan and its sheet show the same door and chest. All in one script, tried out without a viewer.
@@ -23578,7 +23625,7 @@ function buildBay(ctx: ScriptContext): void {
 
 ## Structural 3D discipline context
 
-Creates synthetic W-beam, wall and packaged-unit examples, then saves a Structural 3D view. The beam is shown in ink; architecture and mechanical context stay visible as halftone. Category visibility overrides remain available, and the script performs no design check.
+Creates synthetic W-beam, wall and packaged-unit examples, then saves a Structural 3D view. The beam is shown in ink; architecture and mechanical context stay visible as halftone. Someone walking in the view sees the wall solid and the unit still see-through, as a category override asks. Category visibility overrides remain available, and the script performs no design check.
 
 Run it: `npm run example -- structural-3d-discipline`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/structural-3d-discipline.ts`](../../packages/bim-script/examples/structural-3d-discipline.ts).
 
@@ -23587,6 +23634,8 @@ Run it: `npm run example -- structural-3d-discipline`, or paste it to an assista
 /**
  * Show structural work in ink and other disciplines as halftone context in a
  * saved 3D view. Category visibility overrides still control hidden lines.
+ * Someone who walks in this view sees the wall solid, as they stand beside it.
+ * The unit stays see-through for them too, because the view asks for that.
  * The W beam and mechanical unit are synthetic and carry no design inputs.
  */
 import { building, defineScript, documents, equipment, parts, units } from "@permitzip/bim-script";
@@ -23621,13 +23670,13 @@ export default defineScript({
     const unit = equipment.place(ctx, { level, type: typeId, at: { x: units.ft(20), y: units.ft(8) }, height: units.ft(10), mark: "RTU-1" });
 
     const view = documents.view3d(ctx, { name: "Structural work with discipline context", projection: "orthographic", lookFrom: "south_west" });
-    documents.setView(ctx, view, { discipline: "structure" });
+    documents.setView(ctx, view, { discipline: "structure", categoryOverrides: { equipment: { halftone: true } } });
     ctx.report("Structural 3D discipline", {
       beam,
       architectureContext: wall,
       mechanicalContext: unit.id,
       view: documents.viewSettings(ctx, view),
-      note: "The beam is in ink; the wall and packaged unit remain visible as halftone context. This demonstrates view display only, not a design check.",
+      note: "The beam is in ink; the wall and packaged unit remain visible as halftone context. In a walk only the unit does. This demonstrates view display only, not a design check.",
     });
     ctx.label("Show structural work with visible discipline context");
   },
@@ -34926,6 +34975,57 @@ export default defineScript({
     }
     ctx.report("Survey basis", `${pts.basis} (${pts.unit})`);
     documents.exportModel(ctx, { format: "layout-points-csv", points: pts, fileName: "L1-layout.csv", label: "Level 1 layout points (CSV)" });
+  },
+});
+```
+
+## Questions as a BCF 3.0 file
+
+Lists every question as the BCF 3.0 topic it becomes (comments from answers and replies, subject elements, the saved 3D view's camera, private notes left out) and writes them as a .bcf file for a coordination tool, subject elements named by the IFC export's GlobalIds (G-980 on Showcase). A model with no questions gets a sentence and no file.
+
+Run it: `npm run example -- questions-bcf --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/questions-bcf.ts`](../../packages/bim-script/examples/questions-bcf.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Questions as a BCF 3.0 file for a coordination tool: one topic per
+ * question, with its answers and replies as comments (oldest first), its
+ * subject elements as the IFC GlobalIds the IFC export gives them, and the
+ * camera of the saved 3D view it names as the viewpoint. On Showcase, sheet
+ * G-980 lists the same topics; RFI-104 opens on its orthographic view of D104.
+ *
+ * Only what an outside reader may see goes in: private notes are left out (a
+ * script never reads them; sheet G-980 counts them). A subject the model
+ * lost, or one the IFC file can't hold, is named in the topic, never dropped.
+ * Name questions by id or number to send some of them; leave the list out to
+ * send every question. The file is written from the saved model when the
+ * person approves the export.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- questions-bcf --showcase`.
+ */
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const topics = documents.bcfTopics(ctx);
+    ctx.report("BCF topics", topics.map((t) => ({
+      topic: t.title,
+      status: t.topicStatus,
+      comments: t.comments.length,
+      subjects: t.elementIds,
+      missing: t.missingElementIds,
+      viewpoint: t.viewpoint ? `${t.viewpoint.viewName} (${t.viewpoint.camera.kind})` : t.viewpointProblem ?? "none",
+      privateNotesLeftOut: t.privateNotesLeftOut,
+    })));
+    if (topics.length === 0) {
+      ctx.report("BCF file", "This model has no questions yet, so there is nothing to send.");
+      return;
+    }
+    documents.exportModel(ctx, { format: "bcf", questions: topics.map((t) => t.questionId), fileName: "questions.bcf", label: "Questions (BCF 3.0)" });
   },
 });
 ```
