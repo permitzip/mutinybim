@@ -22,6 +22,7 @@ it("draws the sun's shadows again for a frame of a video, once the camera has le
   const camera = new THREE.PerspectiveCamera();
   const viewer = Object.assign(Object.create(ModelViewer3D.prototype) as Films, {
     mode: "3d",
+    bareBatches: [],
     visualStyle: "realistic",
     realisticStyle: DEFAULT_REALISTIC_RENDER_STYLE,
     atmosphere: {},
@@ -74,6 +75,9 @@ it("has solids drawn many at a time cast and take shadows in a realistic picture
     viewer.aimLights(camera, realistic);
     // Shaped pieces always did.
     expect([shaped.castShadow, shaped.receiveShadow]).toEqual([true, true]);
+    // Nothing changes in a plain 3D view, so there the thin ones stay in too.
+    const shaded = realistic || viewer.gameWalkOn;
+    expect([paving.leaveOutThin, shaped.leaveOutThin]).toEqual([shaded, shaded]);
     return [paving.castShadow, paving.receiveShadow, glass.castShadow, glass.receiveShadow, shadowMap.needsUpdate];
   };
   expect(seen(false)).toEqual([false, false, false, false, false]);
