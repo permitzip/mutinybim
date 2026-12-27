@@ -20,6 +20,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`cost.proForma`](#costproforma): A schematic development pro forma of the working model, one column per design phase (phaseCreated), 4D construction stage, building or the whole project: gross floor area by use from each floor's use tag (struct.occupancy, measured as cost.takeoff measures it), dwelling units (elements tagged development.unit_type) and parking stalls (development.parking_stalls or civil.stall_count) from the model when drawn, else from the inputs; then hard cost (per ft2/m2, per unit or per stall), soft cost, land, total development cost, gross potential rent, vacancy, EGI, opex, NOI, yield on cost, value at the cap rate, profit, margin and residual land value. `sources` says whether each count came from the model or an input; `warnings` names untagged or unmapped floors, zero areas, inputs in conflict with the model's counts, and opex, vacancy or soft cost nobody gave (the figures then include none; give 0 to mean none); `table` is a printable summary.
 - [`cost.price`](#costprice): Price the working model's QTO quantities in-memory with one party's private CostSourceDef (supports Material, Crew Labor Hours, Equipment, Subcontract, Indirects & OH&P breakdowns).
 - [`cost.priceDelta`](#costpricedelta): Price a change order's quantity lines (`+184 ft of 26 25 00`) with one party's private CostSourceDef, in memory.
+- [`cost.caseworkRuns`](#costcaseworkruns): Total length of casework (cabinet) runs, in mm: pieces that stand end to end on one line with the same depth, height and base become one run, with their element ids in order.
 - [`cost.layerTakeoff`](#costlayertakeoff): Measure each material layer of the walls, slabs and roofs: areaM2 and volumes in m³ by material, layer function, thickness and element kind, with the source elementIds.
 - [`cost.roofEdges`](#costroofedges): Measure ridge, hip, valley, eave and rake lengths of roofs, in mm along the slope, less the roof's own openings.
 - [`cost.roomTrim`](#costroomtrim): Measure baseboard and crown molding lengths by room, in mm, along the inside wall faces.
@@ -688,6 +689,53 @@ export default defineScript({
     ];
     const priced = cost.priceDelta(ctx, deltas, "owner-csi", "owner-1", { sources: [book] });
     ctx.report("Change order priced", { coverage: priced.coverage.status, total: priced.total, noPrice: priced.noRate.map((l) => l.label) });
+  },
+});
+```
+
+</details>
+
+## cost.caseworkRuns
+
+Total length of casework (cabinet) runs, in mm: pieces that stand end to end on one line with the same depth, height and base become one run, with their element ids in order. Base cabinets on the floor and uppers above it are separate runs with separate totals. Rotated runs work. Gaps up to gapsUpTo (default 1 m) are reported, not bridged. Corners, steps in depth or height, pieces that face opposite ways and overlaps are listed under joints. A piece with no height of its own is listed under notMeasured. It names no product, price, fabrication or countertop. Needs reads: { all: true }. Changes nothing.
+
+```ts
+caseworkRuns(ctx: ScriptContext, spec?: CaseworkRunsSpec): CaseworkRuns
+```
+
+Topics: casework, cabinet run, cabinets, base cabinets, upper cabinets, wall cabinets, millwork, linear feet, cabinet length, quantity takeoff, filler gap, kitchen
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * Cabinet runs from the boxes as placed. Three 600 mm bases make one 1,800 mm run. A 50 mm gap starts a new one,
+ * the uppers are measured apart, and the return round the corner is reported as a corner, not added on.
+ */
+import { building, cost, defineScript, units } from "@permitzip/bim-script";
+
+const mm = units.mm;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: mm(0) });
+    const base = (id: string, x: number, y: number, rotationDeg = 0) =>
+      building.furniture(ctx, { id, category: "casework", level, at: { x: mm(x), y: mm(y) }, width: mm(600), depth: mm(600), height: mm(900), rotationDeg, label: "Base cabinet" });
+    base("base-1", 300, 0);
+    base("base-2", 900, 0);
+    base("base-3", 1500, 0);
+    base("base-4", 2150, 0); // 50 mm after base-3
+    base("return-1", 0 - 300, 0, 90); // round the corner, against the side of base-1
+    for (const [i, x] of [450, 1350].entries()) {
+      building.furniture(ctx, { id: `upper-${i + 1}`, category: "casework", level, at: { x: mm(x), y: mm(150) }, width: mm(900), depth: mm(300), height: mm(750), baseOffset: mm(1400), label: "Upper cabinet" });
+    }
+    const turn = (30 * Math.PI) / 180;
+    for (const i of [0, 1, 2]) base(`turned-${i + 1}`, 5000 + Math.cos(turn) * 600 * i, Math.sin(turn) * 600 * i, 30);
+
+    ctx.report("Casework runs", cost.caseworkRuns(ctx));
   },
 });
 ```
