@@ -12,6 +12,9 @@ import { diskObjectStore } from "@permitzip/bim-object-store/disk";
 import { smallCharacter } from "../__fixtures__/small-character";
 import { contentDigest, storedContent, type ModelContent } from "../src/model-content";
 import { copyMeshFiles, keepMeshFile } from "../src/model-mesh-files";
+import { OfferedFigures } from "@permitzip/bim-script/offered-figures";
+import { listOf, offered, smallFigure } from "../../../packages/bim-script/__tests__/support/small-figure";
+import { figureBringer } from "../src/offered-figures";
 import { hostedStandIn, type OnWrite } from "./hosted-content";
 
 const solid = (size: number) => meshFileOf({ positions: Float64Array.from([0, 0, 0, size, 0, 0, 0, size, 0, 0, 0, size]), indices: Uint32Array.from([0, 2, 1, 0, 1, 3, 1, 2, 3, 0, 3, 2]) });
@@ -86,7 +89,7 @@ describe.each<[string, () => Host | Promise<Host>]>([
   ["hosted uploads, the included store", () => uploads(false)],
   ["hosted uploads, the owner's own bucket", () => uploads(true)],
   ["a server's own disk", disk],
-])("%s", (_name, make) => {
+])("%s", (name, make) => {
   let host: Host, content: ModelContent;
   let log: jest.SpyInstance;
   beforeEach(async () => {
@@ -114,7 +117,7 @@ describe.each<[string, () => Host | Promise<Host>]>([
   test("bytes that aren't the digest's, aren't a mesh file or are too big never reach the store", async () => {
     const text = new TextEncoder().encode("not a mesh file at all");
     await expect(keepMeshFile(content, "owner", "m1", digest, bench.bytes)).rejects.toThrow(/its digest names/);
-    await expect(content.keep("owner", "m1", "sha256:" + "0".repeat(64), stone.bytes)).rejects.toThrow(/its digest names/);
+    await expect(content.keep("owner", "m1", [{ digest: "sha256:" + "0".repeat(64), size: stone.bytes.length, read: async () => stone.bytes }])).rejects.toThrow(/its digest names/);
     await expect(keepMeshFile(content, "owner", "m1", digest, text)).rejects.toThrow(/isn't a mesh file/);
     await expect(keepMeshFile(content, "owner", "m1", digest, new Uint8Array(MESH_FILE_MAX_BYTES + 1))).rejects.toThrow(/at most/);
     expect(await host.stored()).toEqual([]);
@@ -144,6 +147,39 @@ describe.each<[string, () => Host | Promise<Host>]>([
     host.room(stone.bytes.length);
     await expect(content.hasRoom("owner", stone.bytes.length)).resolves.toBe(true);
     await expect(keep()).resolves.toBe("kept");
+  });
+
+  test("files that come together are all kept or none, and what the model had stays", async () => {
+    const had = solid(500), read = jest.fn();
+    const set = [stone, bench].map(({ info, bytes }) => ({ digest: info.digest, size: bytes.length, read: async () => { read(info.digest); return bytes; } }));
+    const keepSet = () => content.keep("editor", "m1", [...set, ...set]);
+    const onlyHad = async () => {
+      expect(await host.stored()).toHaveLength(1);
+      expect((await content.read("m1", had.info.digest))?.byteLength).toBe(had.bytes.length);
+      for (const one of set) await expect(content.read("m1", one.digest)).resolves.toBeNull();
+    };
+    expect(await keepMeshFile(content, "editor", "m1", had.info.digest, had.bytes)).toBe("kept");
+    if (host.room) {
+      // The hosted limit counts what is there; a disk says what is left.
+      const used = name.startsWith("hosted") ? had.bytes.length : 0;
+      host.room(used + stone.bytes.length + bench.bytes.length - 1);
+      await expect(keepSet()).resolves.toBe("full");
+      expect(read).not.toHaveBeenCalled();
+      await onlyHad();
+      host.room(used + stone.bytes.length + bench.bytes.length);
+    }
+    let writes = 0;
+    host.onWrite((bytes) => (++writes === 2 ? null : bytes));
+    await expect(keepSet()).rejects.toThrow();
+    await onlyHad();
+    writes = 0;
+    host.onWrite((bytes) => { if (++writes === 2) editors.delete("editor"); return bytes; });
+    await expect(keepSet()).resolves.toBe("denied");
+    await onlyHad();
+    editors.add("editor");
+    host.onWrite(null);
+    await expect(keepSet()).resolves.toBe("kept");
+    expect(await host.stored()).toHaveLength(3);
   });
 
   test("a write that fails, or that stores other bytes, or an access that ends meanwhile, keeps nothing", async () => {
@@ -211,6 +247,21 @@ describe("hosted uploads", () => {
     expect(await list("m1")).toEqual([]);
     expect(await find("m1", state.rows[0]!.id)).toBeNull();
     expect(await find("m1", state.rows[0]!.id, "owner")).toBeNull();
+  });
+
+  test("two people placed at once with room for one use no storage, and both fit once there is room", async () => {
+    const { state, open } = host();
+    const { content, usage } = open();
+    const [reed, sedge] = [smallFigure(1700), smallFigure(1500)];
+    const figures = new OfferedFigures([listOf(offered("firm.reed", reed), offered("firm.sedge", sedge))], { get: async (d) => [reed, sedge].find((f) => f.info.digest === d)?.bytes ?? null });
+    const bring = figureBringer(figures, content, { modelById: async (id: string) => ({ id, owner_id: "owner", name: id, created_at: "", updated_at: "", is_template: false }) });
+    const digests = [reed.info.digest, sedge.info.digest], both = reed.bytes.length + sedge.bytes.length;
+    state.quota = both - 1;
+    expect(await bring("m1", digests)).toEqual({ refused: expect.stringMatching(/isn't enough storage/) });
+    expect(await usage("owner")).toMatchObject({ used: 0, reserved: 0 });
+    state.quota = both;
+    expect(await bring("m1", digests)).toEqual(new Map([[reed.info.digest, reed.info], [sedge.info.digest, sedge.info]]));
+    expect(await usage("owner")).toMatchObject({ used: both, reserved: 0 });
   });
 
   test("a file goes in the owner's own bucket, never in that of whoever brings it, and counts against nobody", async () => {

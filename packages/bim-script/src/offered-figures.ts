@@ -16,6 +16,13 @@ export interface FigureFiles {
   get(digest: string): Promise<Uint8Array | null>;
 }
 
+/** An offered file a model needs. It is read when it is stored. */
+export interface OfferedFile {
+  readonly digest: string;
+  readonly size: number;
+  read(): Promise<Uint8Array>;
+}
+
 /** What a script's `reads.partTypes` asked for, or why it can't be had, in words for a person. */
 export type OfferedPartTypes = { readonly partTypes: Readonly<Record<string, PartTypeDefinition>> } | { readonly refused: string };
 
@@ -70,18 +77,28 @@ export class OfferedFigures {
   /**
    * For the model server that decides an edit (`Sequencer.setFileBringer`):
    * the offered ones among the files it needs, kept beside the model first.
-   * `keep` answers null once a file is kept, and otherwise why it can't be.
+   * `keep` gets them together, so it can keep all or none. It answers null
+   * once they are kept, and otherwise why they can't be.
    */
-  async bring(digests: readonly string[], keep: (digest: string, bytes: Uint8Array) => Promise<string | null>): Promise<ReadonlyMap<string, SkinFileInfo> | { readonly refused: string }> {
+  async bring(digests: readonly string[], keep: (files: readonly OfferedFile[]) => Promise<string | null>): Promise<ReadonlyMap<string, SkinFileInfo> | { readonly refused: string }> {
     const kept = new Map<string, SkinFileInfo>();
-    for (const digest of digests) {
+    const files: OfferedFile[] = [];
+    // Only the last one read is held in memory: with one file, the usual case, it isn't read twice.
+    let held: { readonly digest: string; readonly bytes: Uint8Array } | null = null;
+    for (const digest of new Set(digests)) {
       const file = await this.file(digest);
       if (!file) continue;
-      const refused = await keep(digest, file.bytes);
-      if (refused !== null) return { refused };
       kept.set(digest, file.info);
+      held = { digest, bytes: file.bytes };
+      files.push({ digest, size: file.bytes.length, read: async () => {
+        if (held?.digest === digest) return held.bytes;
+        const again = await this.file(digest);
+        if (!again) throw new Error(`the offered file ${digest} is gone`);
+        return again.bytes;
+      } });
     }
-    return kept;
+    const refused = files.length > 0 ? await keep(files) : null;
+    return refused === null ? kept : { refused };
   }
 
   private async read(figure: OfferedFigure): Promise<SkinFile | string> {

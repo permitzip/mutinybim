@@ -33,7 +33,7 @@ export async function keepMeshFile(content: ModelContent, actor: string, modelId
   if (bytes.byteLength > MESH_FILE_MAX_BYTES) throw new Error(`a mesh file is at most ${MESH_FILE_MAX_BYTES} bytes`);
   const read = isSkinFile(bytes) ? readSkinFile(digest, bytes, await skinPictureDigests(bytes)) : decodeMeshFile(bytes);
   if (typeof read === "string") throw new Error(`the mesh file can't be stored: ${read}`);
-  return content.keep(actor, modelId, digest, bytes);
+  return content.keep(actor, modelId, [{ digest, size: bytes.byteLength, read: async () => bytes }]);
 }
 
 /** The files a copy of this model has to be given: those its records name, but the sample's, which every host has. */
@@ -53,7 +53,7 @@ export async function copyMeshFiles(content: ModelContent, actor: string, from: 
   for (const { digest } of files) {
     const bytes = await content.read(from, digest);
     if (!bytes) continue;
-    const kept = await content.keep(actor, to, digest, bytes);
+    const kept = await content.keep(actor, to, [{ digest, size: bytes.byteLength, read: async () => bytes }]);
     if (kept !== "kept") return kept;
   }
   return "kept";

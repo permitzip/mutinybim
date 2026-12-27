@@ -61,18 +61,18 @@ export function offeredLists(setting: string | undefined): readonly FigureList[]
 }
 
 const NOT_KEPT: Record<Exclude<ContentKept, "kept">, string> = {
-  busy: "This person's file is being stored for this project right now. Try again in a moment. Nothing was changed.",
-  full: "There isn't enough storage left for this person's file. The project's owner can free some, then try again. Nothing was changed.",
+  busy: "A person's file is being stored for this project right now. Try again in a moment. Nothing was changed.",
+  full: "There isn't enough storage left for the files of the people placed. The project's owner can free some, then try again. Nothing was changed.",
   denied: "This project is no longer available.",
   off: "This server can't store files for projects yet, so nobody can be placed by name. Nothing was changed.",
 };
 
-/** Puts the file of somebody just placed in the model's own storage, on its owner's account. */
+/** Puts the files of those just placed in the model's own storage, on its owner's account: all of them or none. */
 export function figureBringer(figures: OfferedFigures, content: ModelContent, db: Pick<Db, "modelById">): FileBringer {
-  return (modelId, digests) => figures.bring(digests, async (digest, bytes) => {
+  return (modelId, digests) => figures.bring(digests, async (files) => {
     const baseId = parseBranchModelId(modelId)?.baseModelId ?? modelId;
     const model = await db.modelById(baseId);
-    const kept = model ? await content.keep(model.owner_id, baseId, digest, bytes) : "denied";
+    const kept = model ? await content.keep(model.owner_id, baseId, files) : "denied";
     return kept === "kept" ? null : NOT_KEPT[kept];
   });
 }

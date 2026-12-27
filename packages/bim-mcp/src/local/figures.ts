@@ -11,5 +11,11 @@ export function localFigures(): Promise<OfferedFigures> {
 
 /** Their files for models served in this process, which keeps a model's files in memory. */
 export function bringsHere(figures: OfferedFigures): NonNullable<InMemoryModelServerOptions["bringFiles"]> {
-  return (modelId, digests) => figures.bring(digests, async (digest, bytes) => (meshFileBodies.has(modelId, digest) ? null : meshFileBodies.add(modelId, digest, bytes)));
+  return (modelId, digests) => figures.bring(digests, async (files) => {
+    for (const { digest, read } of files) {
+      const refused = meshFileBodies.has(modelId, digest) ? null : meshFileBodies.add(modelId, digest, await read());
+      if (refused !== null) return refused;
+    }
+    return null;
+  });
 }

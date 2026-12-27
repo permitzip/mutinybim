@@ -17,7 +17,7 @@ export { previewTypeChangeImpact, type TypeChangeImpact, type TypeChangeImpactSp
 export * from "./types-table";
 export { connectorPlacementWarnings, partConnectorWarnings, type PlacedConnectorFrame, type PlacementBox } from "./connector-placement";
 export { exampleFloorDrain, exampleFoldingLeaves, exampleRooftopUnit, rectangleOnPlanes } from "./examples";
-export { PART_VIEWS, partViewLinework, partViewProjector, partViewSvg, type PartView, type PartViewLinework, type Seg } from "./preview";
+export { PART_VIEWS, partViewEdges, partViewLinework, partViewProjector, partViewSvg, type PartView, type PartViewLinework, type Seg } from "./preview";
 export { partSymbolLines } from "./symbols";
 export { firstRigidContact, type RigidContactMotion, type RigidContactObstacle, type RigidContactResult } from "./rigid-contact";
 export { unloadedMeshBoundsMm } from "./travel-obstacles";

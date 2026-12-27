@@ -152,9 +152,9 @@ let meshFiles: import("./mesh-files").LocalMeshFiles | null = null;
 const figures = await figuresFrom(process.env.MUTINYBIM_FIGURES_DIR ? figureFolder(process.env.MUTINYBIM_FIGURES_DIR) : null);
 const models = await InMemoryBranchHost.start(startingModel, { schedules: kernelScheduleEvaluator() }, localMerges, {
   // Somebody placed by name brings a file, kept with this computer's other mesh files.
-  bringFiles: (modelId, digests) => figures.bring(digests, async (digest, bytes) => {
+  bringFiles: (modelId, digests) => figures.bring(digests, async (files) => {
     if (!meshFiles) return "This server keeps no files, so nobody can be placed by name. Nothing was changed.";
-    await meshFiles.put(digest, bytes, modelId);
+    for (const { digest, read } of files) await meshFiles.put(digest, await read(), modelId);
     return null;
   }),
 });

@@ -3,7 +3,7 @@
 /** People offered by name: a list is data, and a file is read only for somebody a script names. */
 import { figureListSchema, readFigureList } from "@permitzip/bim-library";
 import { meshFileDigestsIn } from "@permitzip/bim-kernel";
-import { OfferedFigures } from "../src/offered-figures";
+import { OfferedFigures, type OfferedFile } from "../src/offered-figures";
 import { listOf, offered, smallFigure } from "./support/small-figure";
 
 const [reed, sedge] = [smallFigure(1700), smallFigure(1500)];
@@ -40,7 +40,7 @@ it("takes the later of two lists for one id, and hands a model server only files
   const figures = new OfferedFigures([listOf(offered("people.guide", reed)), listOf(offered("people.guide", sedge))], files(reed, sedge));
   expect(figures.list.map((f) => f.digest)).toEqual([sedge.info.digest]);
   const kept: string[] = [];
-  const keep = async (digest: string) => { kept.push(digest); return null; };
+  const keep = async (files: readonly OfferedFile[]) => { for (const f of files) { kept.push(f.digest); expect((await f.read()).length).toBe(f.size); } return null; };
   expect(await figures.bring([reed.info.digest, sedge.info.digest], keep)).toEqual(new Map([[sedge.info.digest, sedge.info]]));
   expect(kept).toEqual([sedge.info.digest]);
   expect(await figures.bring([sedge.info.digest], async () => "There is no room.")).toEqual({ refused: "There is no room." });
