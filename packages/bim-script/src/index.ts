@@ -8,6 +8,7 @@ export {
   SLICE_FORMAT,
   MAX_SLICE_LIBRARY_PARTS,
   MAX_SLICE_UNDO_CHANGESETS,
+  MAX_SLICE_VERSION_DELTA_LINES,
   RECENT_UNDO_CHANGESETS,
   modelAddOns,
   modelSliceSchema,
@@ -33,6 +34,8 @@ export {
   type SliceModelOptions,
   type SliceReader,
   type ScriptUndoHistory,
+  type ScriptVersionDelta,
+  type ScriptSavedVersion,
 } from "./slice";
 export * from "./output";
 export * from "./consequences";
@@ -55,7 +58,7 @@ export type { ConduitRouteCandidate, ConduitRouteEnd, ConduitRouteNeighbour, Con
 export * from "./kit-building";
 export type { PlaceWoodTrussesSpec, WoodTrussBearingSpec, WoodTrussChordSpec, WoodTrussDesignLoads, WoodTrussInfo, WoodTrussLumber, WoodTrussMemberInfo, WoodTrussPlateSpec, WoodTrussPoint, WoodTrussRecord, WoodTrussSpec, WoodTrussWebSpec } from "./kit-wood-truss";
 export type { FitWallsSpec, ScanDeviationReport, ScanDeviationSpec, ScanLinkRead, ScanSlice, WallCandidate } from "./kit-scan";
-export type { HollowMetalFrameInfo, HollowMetalFramePiece, HollowMetalFramePrep, HollowMetalFrameSpec } from "./kit-hollow-metal";
+export type { HollowMetalFrameInfo, HollowMetalFramePiece, HollowMetalFramePrep, HollowMetalFrameSpec, HollowMetalWallFrameInfo } from "./kit-hollow-metal";
 export type { AnchorSpec, AnchorRead } from "./kit-foundation-anchors";
 export type { StoreyWallFacePartCopyBasis, StoreyWallFacePartCopySpec, StoreyWallFacePartCopyReview } from "./storey-wall-face-part-copy";
 export type { PathOfTravelFrom, PathOfTravelKeepOut, PathOfTravelNarrowest, PathOfTravelPlace, PathOfTravelResult, PathOfTravelRoute, PathOfTravelSpec } from "./kit-path-of-travel";
@@ -76,6 +79,7 @@ export type { ViewAtmosphere, WalkGame, WalkGameEffect, WalkGameLogEntry, WalkGa
 export type { StraightSliderAttachment, SavedSliderStatus } from "@permitzip/bim-kernel";
 export { inTurns, type Steps } from "@permitzip/bim-lint";
 export * from "./kit-checks";
+export * from "./kit-starters";
 export type { CompareRegistersSpec, RegisterCell, RegisterComparison, RegisterDifference, RegisterRow, RegisterSide } from "@permitzip/bim-kernel";
 export * from "./landed";
 export { BUILDING_CODE_RULE_IDS, evaluateBuildingCode, type BuildingCodeReport, type BuildingCodeRuleState, type BuildingCodeSpec } from "./kit-building-code";
@@ -108,6 +112,7 @@ export type { FrameRoofSpec, RoofFramingInfo, RoofMemberDesignInfo, RoofMemberDe
 export type { AddedLoadSpec, GravityTransferInfo, GravityTransferSpec, StatedLoad, TransferForces } from "./kit-gravity-transfer";
 export type { LateralSystemInfo, LateralSystemSpec } from "./kit-lateral";
 export type { ConnectorPointInfo, ConnectorSetInfo, ConnectorSetSpec } from "./kit-connectors";
+export type { WoodProductCatalogInfo, WoodProductCatalogSpec, WoodProductChangeInfo, WoodProductComparisonInfo, WoodProductFilter, WoodProductInfo } from "./kit-wood-products";
 export type { MasonryCheckInput, MasonryWallInfo, MasonryWallSpec } from "./kit-masonry";
 export type { SteelProfile, SteelWallInfo, SteelWallSpec } from "./kit-steel-framing";
 export type { FireBlockingInfo, FireBlockingSpec } from "./kit-fire-blocking";

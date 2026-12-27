@@ -2,8 +2,8 @@ import { keepDrawnFaces } from "./section-covered";
 import { placedTagFilter } from "../annotation/keynotes";
 import { annotationWindow, inAnnotationWindow, type AnnotationWindow } from "./annotation-window";
 import { ceilingInSection, sectionFrame, slabSectionCuts } from "./section-cuts";
-import { organizationDisplay, organizationStanding, levelElements, viewFloor, ownFloor, otherLevelReach, elementHeightRange, planAutoTopLimit, leftOutOfDisciplineView, visibleViewLevelElements, planViewRangeExcludes, planHeightRangeExcludes, planCutLeavesOut, planCutHeightMm, planAutoTopLimitForLevels, planReachRange, otherLevelElementsInRange, planTagDrawn } from "./view-visibility";
-export { leftOutOfDisciplineView, viewLevelElements, visibleViewLevelElements, planHeightRange, planViewRangeExcludes, planCutLeavesOut, planAutoTopLimitForLevels, planReachRange, otherLevelElementsInRange, planTagDrawn } from "./view-visibility";
+import { disciplineTone, viewElementDisplay, organizationDisplay, organizationStanding, levelElements, viewFloor, ownFloor, otherLevelReach, elementHeightRange, STOREY_REACH_MM, planAutoTopLimit, leftOutOfDisciplineView, visibleViewLevelElements, planViewRangeExcludes, planHeightRangeExcludes, planCutLeavesOut, planCutHeightMm, planAutoTopLimitForLevels, planReachRange, otherLevelElementsInRange, planTagDrawn } from "./view-visibility";
+export { disciplineTone, viewElementDisplay, leftOutOfDisciplineView, viewLevelElements, visibleViewLevelElements, planHeightRange, planViewRangeExcludes, planCutLeavesOut, planAutoTopLimitForLevels, planReachRange, otherLevelElementsInRange, planTagDrawn } from "./view-visibility";
 import { elevationText, lengthText, paperSizeText, unitSystemOf, type UnitSystem } from "../display-units";
 import { activeCategoryRegistry, isRepetitiveDevicePartCategory, type CategoryRegistry } from "../categories/registry";
 import { activePackSet, modelInForce, withModelInForce, withModelStatePacks } from "../packs/scope";
@@ -51,7 +51,7 @@ import { chartReadsChange, chartViewPrimitives } from "../charts/view";
 import { figureFrame, figurePrimitives, type SheetImage } from "../annotation/figures";
 import { layoutMarkupLabels, markupBounds, markupToPrimitives, type MarkupLabel } from "../annotation/markups";
 import { DOCUMENT_ZONE, partitionOf } from "../partition";
-import { resolveTextStyle, type DisplayResolver } from "../organization/model";
+import { displayContextOf, resolveTextStyle, type DisplayResolver } from "../organization/model";
 import type { PhaseStanding } from "../organization/standing";
 import { clipSegment } from "../reference";
 import { applyReferenceDisplayForView, resolveReferenceDisplay } from "../reference-display";
@@ -59,7 +59,7 @@ import { elementsOfKind, readonlyElementValues } from "../store";
 import { DEFAULT_PARTITION, type BimElement, type Level, type ModelState, type Sheet, type Vec2, type ViewElement } from "../types";
 import { facesInSight, paintOrder } from "./paint-order";
 import { joinConvexPieces } from "../placement/join-pieces";
-import { FaceIndex, isoProjector, planProjector, projectSolid, projectSolidFaces, splitHidden, type Face, type ProjEdge, type ProjectedSolid, type Projector } from "./projection";
+import { FaceIndex, atDrawingScale, isoProjector, planProjector, projectSolid, projectSolidFaces, splitHidden, type Face, type ProjEdge, type ProjectedSolid, type Projector } from "./projection";
 import { dashOf, fillHexToGrey, graphicSegments, penOf, planGraphicsContext, planGraphicsOf } from "./plan-graphics";
 import { isProjectAssetRecord, resolveElementFaceMaterials, resolveElementMaterial } from "../materials";
 import { kindRowOf, storedField } from "../kinds";
@@ -105,7 +105,7 @@ import { PartLabelIndex, drawPartClearancesBatch, drawPartSymbol, drawRunFitting
 import { boxAround, boxCorners, halfInModel, pageAxes, pageBoxInWindow, pageCornersInModel, pageIsSquare, UNTURNED, type PageAxes } from "./page-axes";
 import { partClearances } from "../spatial";
 import { clearanceLabel, type PlacedClearance } from "../part-model/clearance";
-import { importedBodiesEpoch } from "../part-model/bodies";
+import { partGeometryEpoch } from "../part-model/mesh-provider";
 import { marksSupports } from "../parts";
 import { textUnderColour } from "./text-over-colour";
 import { flexPlanPoints, flexPoints } from "../routing/flex";
@@ -120,10 +120,10 @@ import { lineJoinsOf } from "../joins/solve";
 import { BUILDING_ROLE, drawnSolid, elementSolid, hull2, kindHasBody, planPointsOf, solidInFinishes, viewSolid3d, type ElementSolid, type SolidRole } from "./solids";
 import { slabSlopeGradient } from "../placement/slab-top";
 import { readSlabEdgeThickenings } from "../placement/slab-edge-thickening";
-import { solidInPlanBox, reachesPlanBox, type PlanBox } from "./plan-bounds";
+import { planBoxesMeet, planBoxOf, solidInPlanBox, reachesPlanBox, type PlanBox } from "./plan-bounds";
 import { cameraProjector, projectSolidInBox } from "./view3d-drawing";
 import { SurfaceInks, type FaceInk } from "./surface-ink";
-import { boxAabb, boxKeepPlanes, boxOverRect, elementFloorMm, viewCropBox3d } from "../view3d";
+import { boxAabb, boxAtEveryHeight, boxKeepPlanes, boxOverRect, defaultCamera, elementFloorMm, viewCropBox3d } from "../view3d";
 import type { LinkedSurfaceSource } from "../surfaces/surfaces-at";
 import { linkedContextSolids } from "./linked-3d";
 import { drawViewGraphics } from "../layout/view-graphics-point";
@@ -531,14 +531,6 @@ function patternDash(look: CategoryLook): readonly number[] | undefined {
 
 /** Dash for elements a view's phase filter draws dashed (demolished, by default), paper mm. */
 export const PHASE_DASH: readonly number[] = [2.5, 1.5];
-
-/** The view discipline's default tone for an element; shared by printed and live 3D views. */
-export function disciplineTone(view: Pick<ViewElement, "props">, el: BimElement): "ink" | "halftone" {
-  const discipline = view.props?.discipline;
-  if (!discipline) return "ink";
-  // A view of a parent discipline (Fire protection) keeps its children (fire alarm and the rest) in ink.
-  return disciplineCovers(discipline, (el.partition ?? DEFAULT_PARTITION).discipline) ? "ink" : "halftone";
-}
 
 /**
  * A plan drawn for one discipline prints another discipline's members (beams,
@@ -2963,7 +2955,7 @@ function drawProjected(p: Painter, projected: readonly ProjectedSolid[], tones: 
       if (display.dashed(category)) lineIn(p, { x: a.u, y: a.v }, { x: b.u, y: b.v }, "thin", tone, HIDDEN_DASH);
       return;
     }
-    const split = splitHidden(a, b, index, undefined, edge?.facing === "front" ? (f) => f.owner === edge.owner && f.piece === edge.piece : undefined);
+    const split = splitHidden(a, b, index, undefined, edge?.facing === "front" ? (f) => f.owner === edge.owner && f.piece === edge.piece : undefined, projector.minEdgeMm);
     for (const [q0, q1] of split.visible) lineIn(p, { x: q0.u, y: q0.v }, { x: q1.u, y: q1.v }, pen, tone);
     if (display.dashed(category)) for (const [q0, q1] of split.hidden) lineIn(p, { x: q0.u, y: q0.v }, { x: q1.u, y: q1.v }, "thin", tone, HIDDEN_DASH);
   };
@@ -2996,7 +2988,7 @@ function drawProjected(p: Painter, projected: readonly ProjectedSolid[], tones: 
           continue;
         }
         if (e.facing === "back") continue;
-        const split = splitHidden(e.a, e.b, ci, undefined, e.facing === "front" ? (f) => f.owner === e.owner && f.piece === e.piece : undefined);
+        const split = splitHidden(e.a, e.b, ci, undefined, e.facing === "front" ? (f) => f.owner === e.owner && f.piece === e.piece : undefined, projector.minEdgeMm);
         for (const [q0, q1] of split.visible) lineIn(p, { x: q0.u, y: q0.v }, { x: q1.u, y: q1.v }, pen, "halftone");
       }
       // Where the crop box cuts through it: its outline, light.
@@ -3365,7 +3357,7 @@ function drawIso(model: ModelState, view: ViewElement, p: Painter, display: Disp
   const inCrop = (q: Vec2) => q.x >= p.crop.min.x && q.x <= p.crop.max.x && q.y >= p.crop.min.y && q.y <= p.crop.max.y;
   const crop: PlanBox = { minX: p.crop.min.x, minY: p.crop.min.y, maxX: p.crop.max.x, maxY: p.crop.max.y };
   const floor = viewFloor(model, view);
-  const projector = isoProjector();
+  const projector = atDrawingScale(isoProjector(), p.scale, display.detail);
   // The isometric window is laid out with the level at z = 0.
   const lowered: Projector = { ...projector, project: (q) => projector.project({ x: q.x, y: q.y, z: q.z - floor }) };
   const projected: ProjectedSolid[] = [];
@@ -3440,13 +3432,41 @@ export function view3dShows(model: ModelState, view: ViewElement): (el: BimEleme
   const planes = boxKeepPlanes(box);
   const candidate = camera3dCandidate(model, view, boxAabb(box));
   const projector = cameraProjector(camera);
-  const shownAs = organizationDisplay(model, view);
+  const drawnAs = viewElementDisplay(model, displayContextOf(view), view);
   const standing = organizationStanding(model, view);
   const display = displayOf(model, view);
   return ({ id }) => {
     const el = model.elements[id];
-    return !!el && candidate(el) && !hidden(model, view, el) && shownAs(el).visible
+    return !!el && candidate(el) && drawnAs(el).visible
       && solidKeptIn3d(model, el, projector, planes, standing, detailFor(model, view, el, display)) !== null;
+  };
+}
+
+/**
+ * Whether the box a 3D view crops to keeps any of an element, by the solid the
+ * view prints (`solidKeptIn3d`). Null when the view doesn't crop, so it keeps
+ * all of them. A view with only a plan crop keeps every height of it. What has
+ * no solid (a room) is kept where its outline and its storey reach the box.
+ */
+export function view3dKeeps(model: ModelState, view: ViewElement): ((el: BimElement) => boolean) | null {
+  if (view.viewType !== "three_d" || view.props?.cropView === false) return null;
+  const own = view.props?.cropBox3d;
+  const box = own ?? boxAtEveryHeight({ min: view.cropMin, max: view.cropMax });
+  const planes = boxKeepPlanes(box);
+  const { min, max } = boxAabb(box);
+  const inPlan: PlanBox = { minX: min.x, minY: min.y, maxX: max.x, maxY: max.y };
+  const reach = withRejectMargin(inPlan);
+  const projector = cameraProjector(view.props?.camera3d ?? defaultCamera(box));
+  const standing = organizationStanding(model, view);
+  return (el) => {
+    if (reachesPlanBox(model, el, reach) === false) return false;
+    const at = planPointsOf(el);
+    if (!own && at.some((q) => planBoxesMeet(planBoxOf([q]), inPlan))) return true;
+    const floor = elementFloorMm(model, el);
+    if (viewSolid3d(model, el, floor, standing)) return solidKeptIn3d(model, el, projector, planes, standing) !== null;
+    if (own && (floor > max.z || floor + STOREY_REACH_MM < min.z)) return false;
+    const outline = el.kind === "space" ? spaceOutlines(model.elements, el).flat() : at;
+    return outline.length === 0 || planBoxesMeet(planBoxOf(outline), inPlan);
   };
 }
 
@@ -3472,7 +3492,7 @@ function drawCamera3d(model: ModelState, view: ViewElement, p: Painter, display:
   const planes = boxKeepPlanes(box);
   const bounds = boxAabb(box);
   const candidate = camera3dCandidate(model, view, bounds);
-  const projector = cameraProjector(camera);
+  const projector = atDrawingScale(cameraProjector(camera), p.scale, display.detail);
   const projected: ProjectedSolid[] = [];
   const tones = new Map<string, Tone>();
   const dashed = new Set<string>();
@@ -4309,13 +4329,15 @@ export function sheetDependsOn(
     if (item.shape === "figure" && item.figure?.kind === "chart") charts.push(() => true);
     // A block reads the distribution it summarises (its subtree only, never the model); a live legend reads the whole model.
     if (item.shape === "field_block" && item.block) {
-      // A project-wide calculation (no subject, such as a review of the whole model) can read any element and lists none.
-      if (item.block.table?.kind === "legend" || (item.block.calc && item.block.subjectId === undefined)) {
+      const calc = item.block.calc;
+      const template = calc && calcSheetTemplate(calc.template);
+      const additional = template?.additionalReads?.(model, { subjectId: item.block.subjectId, options: calc?.options });
+      if (additional) newReads.push(additional);
+      if (item.block.table?.kind === "legend" || (calc && item.block.subjectId === undefined && !additional)) {
         allLevels = true;
         allDisciplines = true;
       }
-      // A calculation that reads the whole model (it says so) can change with any element.
-      if (item.block.calc && calcSheetTemplate(item.block.calc.template)?.readsWholeModel === true) charts.push(() => true);
+      if (template?.readsWholeModel === true) charts.push(() => true);
       for (const id of renderFieldBlock(model, item.block).dependsOn) {
         owned.add(id);
         blockReads.add(id);
@@ -4725,7 +4747,7 @@ function buildSheetBaseSceneInScope(
   }
   const categories = activeCategoryRegistry();
   const packs = activePackSet();
-  const importedBodies = importedBodiesEpoch();
+  const importedBodies = partGeometryEpoch();
   const sourceKey = linked3dKey(opts.linked3d);
   let perSheet = sheetBaseCache.get(model.elements);
   const existing = perSheet?.get(sheetId);

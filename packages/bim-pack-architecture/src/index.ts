@@ -27,6 +27,11 @@ export { BUILDING_CODE_RULES, BUILDING_CODE_UNVERIFIED_RULE, reviewBuildingCode,
 export { lintScene, modelScene, spansAt, type CodeScene, type CodeSolid } from "./building-code-geometry";
 export { ARCHITECTURE_PACK, ARCHITECTURE_CONTRIBUTIONS, ARCHITECTURE_KIND_ROWS } from "./pack";
 export {
+  STARTER_FIELDS, STARTER_FIELD_NAMES, STARTER_ID_PATTERN, STARTER_RULE_SOURCES, STARTER_SAME_WITHIN_MM, STARTER_TRACE_FORM, STARTER_TRACE_KEY, STARTER_TRACE_VERSION,
+  encodeStarterStamp, extendStarterStamp, readStarterStamp, readStarterTrace, starterRuleProblems, starterValueBasis, starterValueText,
+  type StarterField, type StarterRule, type StarterRuleSource, type StarterStamp, type StarterStampField, type StarterTraceEntry, type StarterTraceRead, type StarterTraceRow, type StarterTraceStatus, type StarterValueKind,
+} from "./building-starters";
+export {
   ARCHITECTURE_LINKED_PLAN_DISPLAY,
   DEFAULT_DOOR_OPERATION_SYMBOL_MAP,
   DEFAULT_LINKED_DOOR_SYMBOL_CONFIG,
@@ -88,3 +93,6 @@ export {
 } from "./hollow-metal";
 export { HOLLOW_METAL_BODY, HOLLOW_METAL_DATA_PARAM, HOLLOW_METAL_FRAME_GROUP, hollowMetalApartType, hollowMetalOpeningType, readHollowMetal } from "./hollow-metal-part";
 export { HOLLOW_METAL_CUT_LIST, HOLLOW_METAL_OPTIONAL_PIECES, HOLLOW_METAL_PIECE_GROUP, hollowMetalPieceTypes, hollowMetalTypeIs, type HollowMetalPieceType } from "./hollow-metal-pieces";
+export { hollowMetalWallChange, type HollowMetalFrameChange, type HollowMetalWallChange } from "./hollow-metal-follow";
+export { HOLLOW_METAL_WALL_RULE } from "./hollow-metal-rule";
+export { HOLLOW_METAL_APART_X, HOLLOW_METAL_SHEET_DEEPEST, hollowMetalSheetCommands, hollowMetalSheetId, hollowMetalViewIds, type HollowMetalSheetCommands, type HollowMetalSheetPlace } from "./hollow-metal-sheet";
