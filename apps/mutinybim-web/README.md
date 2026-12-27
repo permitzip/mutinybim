@@ -631,6 +631,40 @@ expired or revoked token gets 401, and a file outside the grant gets the same
 - Deleting a model deletes its rows and its stored sets. The model's own
   snapshot is still only set aside, as before.
 
+### Model pictures
+
+The app keeps one small picture of each model (a PNG, 640 px on its longer
+side), so a page can show which building a model is. My models doesn't use them
+yet.
+
+- `GET /models/<id>/picture` answers with it for anyone who can open the model:
+  the owner, personal shares and team shares, view-only included. Anyone else,
+  someone invited who hasn't accepted yet included, gets the same 404 as for a
+  model that doesn't exist. Access is checked on every request: the browser may
+  keep the picture but must ask again before showing it (`ETag`, 304).
+- The picture is the first 3D view, else the first floor plan, else the first
+  sheet, else a blank sheet. Views with nothing in them are passed over.
+  `PICTURE_CHOICES` in `src/model-pictures.ts` is that order. Within each type,
+  first means first in the model's own order, the same for everyone. Someone
+  who groups or sorts their list in the editor can see another one on top.
+- It shows Main only, without private notes, review markups or linked models.
+  Nobody's own working 3D view is used, since the editor lists it for that
+  person alone.
+- Pictures live in `<data>/model-pictures/<id>.png`. They aren't on the Files
+  page and don't count toward anyone's storage. Deleting a model deletes its
+  picture. Deleting the folder is safe: each picture is drawn again when
+  somebody next asks for it.
+- A model is drawn a minute after its last edit, or every ten minutes while
+  the edits don't stop, and never before a save is answered. A model with no
+  picture yet, or an old one, is drawn when somebody asks for it: until then
+  the answer is the old picture, or a 404 with `Retry-After`.
+- Models are drawn one at a time, in the process and within the limits of
+  [Sheet and view pictures](#sheet-and-view-pictures-and-pdfs). That process
+  reads the saved model itself, so the server doesn't load a model to have it
+  drawn. When a drawing fails or runs out of time the last picture stays, and
+  the model is left alone for ten minutes. A model whose first 3D view is
+  always too heavy to draw has no picture.
+
 ### Imported 3D shapes
 
 The exact shapes of imported objects (mesh files) are named by their sha384
@@ -1161,19 +1195,27 @@ the web process's own work, and holds it for up to 3 s on a branch that size.
 - **Memory.** Checks add nothing to the 4 GB above. They take the place of a
   print, so one or the other runs, beside one picture at most. That made-up
   branch takes 0.9 to 1.2 GB. They also give way: they don't start unless the machine has
-  3 GB free (2 GB for them and 1 GB to spare), and stop if less than 1 GB is
-  left, whatever took it. The answer is then "The server is short of memory,
-  so it couldn't check the branch."
+  3 GB free (2 GB for them and 1 GB to spare), or 2 GB for a branch that changes
+  at most 100 elements and 25 sheets (measured at 0.65 to 0.8 GB). They stop if
+  less than 1 GB is left, whatever took it. The answer is then "The server is
+  short of memory, so it couldn't check the branch."
 - **Time.** 10 minutes for one run (`checkTimeoutMs`), not counting its wait
   for a turn. People who ask about the same branch head share one run. A PDF
   asked for behind a very long check can run out of time waiting, as it can
   behind a long set, and says so.
+- **Asking for them** never outlasts a proxy. A pull request opens within
+  about 5 s (`CHECKS_READ_MS`), with "Checks running" until they end. Creating
+  or refreshing one says after 40 s (`CHECKS_ANSWER_MS`) that they are still
+  running, and to try again. An assistant's call then answers `pending`, and the
+  same call again reads the result. The checks run once, however often they are
+  asked for, and other reviews of the model don't wait for them.
 - **When they can't finish** (short of memory, a crash, a limit, add-ons that
   differ from the server's) the answer says "The checks could not finish" and
   why. It never counts as passed. They can run again after a minute if memory
   was short, otherwise after 5, or as soon as the branch changes. Nothing runs
   them again by itself for a pull request that already holds the answer: its
-  author or owner chooses **Recheck revisions**, as the answer says.
+  author or owner chooses **Recheck revisions** or has an assistant propose the
+  branch again, as the answer says.
 - **A save on the branch** stops the run and starts one for the new head. **A
   restart** stops it as well. Nothing is saved, and whoever waits loses the
   connection, so they ask again once the server is back.
