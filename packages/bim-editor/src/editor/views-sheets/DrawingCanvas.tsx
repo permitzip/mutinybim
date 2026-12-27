@@ -910,7 +910,7 @@ export function DrawingCanvas({ target, model, shapes, modelCoverage = 'visible-
         toast(`${lockMessage(lock, selfActorId)}. You can edit it when that's finished.`)
         return
       }
-      const resolved = resolveNote(item)
+      const resolved = resolveNote(item, unitSystemOf(model))
       const block = blocks.get(item.id)
       if (!resolved || !block) return
       setNoteEdit({
@@ -931,7 +931,7 @@ export function DrawingCanvas({ target, model, shapes, modelCoverage = 'visible-
       setSelection({ kind: 'item', id: item.id })
       setTool('select')
     },
-    [canEdit, blockedReason, locks, blocks, setTool, selfActorId],
+    [canEdit, blockedReason, locks, blocks, setTool, selfActorId, model],
   )
 
   /** Save the open note: one create, or one edit (plus a resize if its box changed while open). A refusal keeps the editor open with your text. */
