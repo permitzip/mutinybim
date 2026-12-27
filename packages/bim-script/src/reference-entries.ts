@@ -7,14 +7,12 @@
  *
  * A kit file that adds a function adds its entry here in the same change.
  */
-import { CALC_CODE_OF_RECORD_DISCIPLINES, supportedCodeOfRecordEditions } from "@permitzip/bim-calc";
-import { MAX_MERGE_INTO_CHOICES, MAX_MERGE_RESOLUTIONS } from "@permitzip/bim-kernel";
 import { kitExampleSource } from "./example-source";
+import { REFERENCE_SOURCE } from "./reference-source";
+
+const { calcCodeEditions: CALC_CODE_EDITION_WORDS, maxMergeIntoChoices: MAX_MERGE_INTO_CHOICES, maxMergeResolutions: MAX_MERGE_RESOLUTIONS } = REFERENCE_SOURCE;
 
 const resolutionLimit = `Supply up to ${MAX_MERGE_RESOLUTIONS} resolutions in one request within the script output size limit. Older servers may still allow only 500.`;
-
-/** The code editions calculations have tables for, from bim-calc's own lists: "electrical: NFPA 70 (NEC) 2020 or NFPA 70 (NEC) 2023; …". */
-const CALC_CODE_EDITION_WORDS = CALC_CODE_OF_RECORD_DISCIPLINES.map((d) => `${d}: ${supportedCodeOfRecordEditions(d).map((o) => o.label).join(" or ")}`).join("; ");
 
 /** Whole queries that request a kit namespace. Opt in explicitly because a
  * namespace name can also be a trade term (for example, "check valve"). */
@@ -440,6 +438,20 @@ export default defineScript({
   },
 });
 `,
+  },
+  {
+    name: "cost.roofEdges",
+    summary: "Measure ridge, hip, valley, eave and rake lengths of roofs, in mm along the slope, less the roof's own openings. For ridge cap, valley metal, eave drip edge and rake trim. Works on flat, shed, gable, hip and slope-zone roofs. totalsMm adds each kind; edges gives every one with its plan ends, plan length and the length openings took out. A shed's high side is high_edge and a face with no slope has flat_edge. Edges that fit none have kind null with a reason: pitch_change, step or skew_edge, and add up in unclassifiedMm. A step is where two faces part in height. They can slope differently along it, so it has a plan length only: lengthMm is null, and steps add up in stepPlanMm instead. Each roof is measured alone: where two roofs meet no valley is invented, and roofsNearby names the other roofs over the same plan to check by hand. notMeasured names a roof whose faces don't match its outline, such as a hip on an L shape. Opening perimeters, flashing laps and waste are not included. Needs reads: { all: true }. Reads only.",
+    signature: "roofEdges(ctx: ScriptContext, spec?: { readonly roofIds?: readonly string[] }): RoofEdgeTakeoff",
+    topics: ["roof takeoff", "ridge length", "hip length", "valley length", "eave length", "rake length", "ridge cap", "drip edge", "roof trim", "roof edge", "fascia length", "shed roof", "gable roof", "hip roof", "quantity takeoff"],
+    example: kitExampleSource("roof-edges"),
+  },
+  {
+    name: "cost.roomTrim",
+    summary: "Measure baseboard and crown molding lengths by room, in mm, along the inside wall faces. Each run gives grossMm, deductedMm and netMm with its wall sourceIds and openings. Heights are above the room's level: baseboardHeight, and crown { top, height? }. An opening is deducted where it reaches the trim's height, by the width its outline has there, so a door breaks the baseboard, a window above it doesn't, and overlapping openings count once. Separation lines have no wall and are reported as virtualMm. netMm is null, with an unknown_opening or unsupported_host issue, when an opening can't be placed. A wall that doesn't cover the trim's height is left out and listed as wall_misses_trim. Only rooms found from their walls (building.spaceInWalls) have wall edges; notMeasured names the others. A room split by separation lines overlaps its parts, so don't add them. No waste, mitres, casework or free-standing columns. Needs reads: { all: true }. Reads only: it draws no trim.",
+    signature: "roomTrim(ctx: ScriptContext, spec: RoomTrimSpec): RoomTrimTakeoff",
+    topics: ["baseboard", "skirting", "crown molding", "cornice", "room trim", "trim length", "millwork takeoff", "wall base", "linear feet", "room perimeter", "quantity takeoff", "door deduction"],
+    example: kitExampleSource("room-trim"),
   },
   {
     name: "cost.repeatingAssembly",
@@ -2111,10 +2123,10 @@ export default defineScript({
   },
   {
     name: "building.grid",
-    summary: "A structural column grid line (`grid`, e.g. `1`, `A`) drawn with Revit circular bubbles across every plan, RCP, and building section; returns its id.",
-    signature: "grid(ctx: ScriptContext, spec: { readonly level: string; readonly from: PlanPoint; readonly to: PlanPoint; readonly label?: string; readonly id?: string }): string",
-    example: layout(`    building.grid(ctx, { level: "L1", label: "1", from: { x: units.ft(0), y: units.ft(-4) }, to: { x: units.ft(0), y: units.ft(34) } });`),
-    topics: ["grid", "datum", "structure", "architecture"],
+    summary: "A structural column grid line (`grid`, e.g. `1`, `A`) drawn with Revit circular bubbles across every plan, RCP, and building section; returns its id. Straight `from` one point `to` another, or on a circular `arc` (a ring grid line of a round building): `center`, `radius`, `startDeg` (counter-clockwise from east, default 0) and `sweepDeg` (1 to 360 either way, negative clockwise; default 360, a full circle). A ring is drawn, picked, crossed, sectioned and exported (IFC, DXF, DWG) as the true arc. Automatic dimension strings, trim and align work to straight lines and refuse an arc in words.",
+    signature: "grid(ctx: ScriptContext, spec: GridSpec): string",
+    example: layout(`    building.grid(ctx, { level: "L1", label: "1", from: { x: units.ft(0), y: units.ft(-4) }, to: { x: units.ft(0), y: units.ft(34) } });\n    building.grid(ctx, { level: "L1", label: "RA", arc: { center: { x: units.ft(0), y: units.ft(15) }, radius: units.ft(12) } });`),
+    topics: ["grid", "datum", "structure", "architecture", "arc grid", "ring grid", "curved grid", "radial grid", "circular grid", "round building"],
   },
   {
     name: "building.column",
@@ -2442,10 +2454,10 @@ export default defineScript({
   },
   {
     name: "building.gridIntersection",
-    summary: "Where two grid lines cross, as infinite lines, as a plan point (lengths). Throws, with the reason, when an id doesn't exist or isn't a grid line, is repeated, or the two lines are parallel. Reads the script's own grid lines too. To place something that follows the intersection, anchor it with `{ kind: \"grid_intersection\", grids }`.",
-    signature: "gridIntersection(ctx: ScriptContext, a: string, b: string): { readonly x: Measure; readonly y: Measure }",
+    summary: "Where two grid lines cross, as a plan point (lengths): straight ones as infinite lines, an arc over the sweep it is drawn. A radial line meets a ring once, on its own side of the centre; where they cross twice, `near` picks the crossing nearest a point. Throws, with the reason, when an id doesn't exist or isn't a grid line, is repeated, the two lines don't cross, or they cross twice with no `near`. Reads the script's own grid lines too. To place something that follows the intersection, anchor it with `{ kind: \"grid_intersection\", grids }`.",
+    signature: "gridIntersection(ctx: ScriptContext, a: string, b: string, options?: { readonly near?: PlanPoint }): { readonly x: Measure; readonly y: Measure }",
     example: layout(`${FOUNDATION_GRID}\n    ctx.report("1/A", building.gridIntersection(ctx, g1, gA));`),
-    topics: ["grid intersection", "where grids cross", "grid crossing point", "column at grid", "grid point"],
+    topics: ["grid intersection", "where grids cross", "grid crossing point", "ring grid crossing", "radial grid intersection", "column at grid", "grid point"],
   },
   {
     name: "building.furniture",
@@ -2476,6 +2488,13 @@ export default defineScript({
     signature: "materialFlow(ctx: ScriptContext, spec: MaterialFlowSpec): MaterialFlowReport",
     example: layout(`    const report = building.materialFlow(ctx, { zones: [{ id: "receiving", role: "receiving", spaceId: "receiving-room", label: "Receiving" }], routes: [], equipment: [] });\n    ctx.report("Handling layout", report);`, '{ ids: ["receiving-room"], levels: true }'),
     topics: ["material flow", "production", "storage", "room", "receiving", "dispatch", "layout"],
+  },
+  {
+    name: "building.turningSpace",
+    summary: "The largest unobstructed circle in a room at a band of heights, and whether the diameter you ask for fits (a wheelchair turning circle, a cart, a service clearance). Uses the room's outline and the bodies standing in the band: walls, columns, furniture, casework, equipment. Gives centre, diameterMm { found, atMost }, tolerance and what limits it, in mm. result is fits, too_small (proven), uncertain (the bounds fall either side, or a body wasn't read) or no_outline. You supply the diameter and the band: it isn't an accessibility check and knows no code. Door swings aren't read. Needs reads: { all: true }. Changes nothing.",
+    signature: "turningSpace(ctx: ScriptContext, spec: TurningSpaceSpec): TurningSpace",
+    topics: ["turning space", "turning circle", "wheelchair turning", "clear floor space", "largest circle", "room clearance", "restroom layout", "obstruction", "furniture", "column", "circulation"],
+    example: kitExampleSource("turning-space"),
   },
   {
     name: "building.pathOfTravel",
@@ -2609,7 +2628,7 @@ export default defineScript({
   },
   {
     name: "building.door",
-    summary: "A door in a wall with its centre `along` the wall from its start. Returns its id. Use `pocket: true` for a sliding leaf that enters the wall: it slides left unless `hinge` or `operation` says otherwise. Use `glazedLeaf: true` for glass in a swinging leaf, single or double, or false for a solid one. Left out, it follows the door type, then the wall: glazed in a storefront, solid elsewhere. A leaf has one pane by default. On a single swing door add `glazingDividers` to divide it into separate panes with opaque bars. See `building.setGlazingDividers` for position rules. `bottomRail` sets the height of the rail under the glass (see `building.setBottomRail`). `material` is the frame and leaf, `glazingMaterial` the glass. Supports `operation` (all IFC4 types: `SINGLE_SWING_LEFT`, `SINGLE_SWING_RIGHT`, `DOUBLE_DOOR_SINGLE_SWING`, `DOUBLE_SWING_LEFT`/`RIGHT`, `DOUBLE_DOOR_DOUBLE_SWING`, `SLIDING_TO_LEFT`/`RIGHT`, `DOUBLE_DOOR_SLIDING`, `FOLDING_TO_LEFT`/`RIGHT`, `DOUBLE_DOOR_FOLDING`, `ROLLINGUP`, `REVOLVING`, `SWING_FIXED_LEFT`/`RIGHT`, plus lowercase aliases like `double`, `sliding_left`, `overhead`), `hinge` (`\"left\" | \"right\"`), `swing` (`\"inward\" | \"outward\"`) / `side` (`1 | -1`), `handing` (`\"LH\" | \"RH\" | \"LHR\" | \"RHR\"`), `fireRating`, and `frameDepth`. Face along the host wall from start to end. `inward` opens to your left (`side: 1`) and `outward` to your right (`side: -1`), regardless of which side contains the room. From `(0, 0)` to `(10, 0)`, left is +Y. Reverse the wall and left is −Y. An explicit `side` overrides `swing`. Schedules use classes: [\"arch.door\"] and the fire_rating column, not category: door.",
+    summary: "A door in a wall with its centre `along` the wall from its start. Returns its id. Use `pocket: true` for a sliding leaf that enters the wall: it slides left unless `hinge` or `operation` says otherwise. Use `glazedLeaf: true` for glass in a swinging leaf, single or double, or false for a solid one. Left out, it follows the door type, then the wall: glazed in a storefront, solid elsewhere. A leaf has one pane by default. On a single swing door add `glazingDividers` to divide it into separate panes with opaque bars. See `building.setGlazingDividers` for position rules. `bottomRail` sets the height of the rail under the glass, and `stile` the width of the uprights beside it (see `building.setBottomRail` and `building.setStile`). `material` is the frame and leaf, `glazingMaterial` the glass. Supports `operation` (all IFC4 types: `SINGLE_SWING_LEFT`, `SINGLE_SWING_RIGHT`, `DOUBLE_DOOR_SINGLE_SWING`, `DOUBLE_SWING_LEFT`/`RIGHT`, `DOUBLE_DOOR_DOUBLE_SWING`, `SLIDING_TO_LEFT`/`RIGHT`, `DOUBLE_DOOR_SLIDING`, `FOLDING_TO_LEFT`/`RIGHT`, `DOUBLE_DOOR_FOLDING`, `ROLLINGUP`, `REVOLVING`, `SWING_FIXED_LEFT`/`RIGHT`, plus lowercase aliases like `double`, `sliding_left`, `overhead`), `hinge` (`\"left\" | \"right\"`), `swing` (`\"inward\" | \"outward\"`) / `side` (`1 | -1`), `handing` (`\"LH\" | \"RH\" | \"LHR\" | \"RHR\"`), `fireRating`, and `frameDepth`. Face along the host wall from start to end. `inward` opens to your left (`side: 1`) and `outward` to your right (`side: -1`), regardless of which side contains the room. From `(0, 0)` to `(10, 0)`, left is +Y. Reverse the wall and left is −Y. An explicit `side` overrides `swing`. Schedules use classes: [\"arch.door\"] and the fire_rating column, not category: door.",
     signature: "door(ctx: ScriptContext, spec: DoorSpec): string",
     example: layout(`${WALLS}\n    building.door(ctx, { wall: walls.element(1), along: units.ft(5), width: units.in(36), height: units.in(84), mark: "101", operation: "SINGLE_SWING_RIGHT", swing: "inward", glazedLeaf: true, glazingDividers: { horizontal: [0.4], vertical: [0.5] } });\n    building.door(ctx, { wall: walls.element(3), along: units.ft(10), width: units.ft(6), height: units.ft(7), mark: "102", operation: "DOUBLE_DOOR_SINGLE_SWING", swing: "outward" });`),
     topics: ["door", "opening", "architecture", "swing", "handing", "operation", "double door", "sliding door", "pocket door", "overhead door", "glass door", "glazed swing door", "door glazing", "balcony door", "glazedLeaf", "divided glazing", "divided light door", "glass panes", "glass material"],
@@ -2669,6 +2688,20 @@ export default defineScript({
     signature: "bottomRail(ctx: ScriptContext, doorId: string): number",
     example: layout(`${WALLS}\n    const door = building.door(ctx, { wall: walls.element(1), along: units.ft(5), width: units.in(36), glazedLeaf: true, bottomRail: units.in(10) });\n    ctx.report("Bottom rail (mm)", building.bottomRail(ctx, door));`),
     topics: ["door", "read bottom rail", "bottom rail height", "glazed leaf"],
+  },
+  {
+    name: "building.setStile",
+    summary: "Set the width of the stiles, the uprights beside the glass of glazed or sliding doors. The rail over the glass matches it. Give door ids, door type ids (every door of the type follows, unless it has its own) or both. null clears it, so a door follows its type again and a type goes back to 60 mm. Plan, 3D, elevations, sections and IFC draw the one width, and glazing dividers keep their fractions of the glass that is left. Refused: under 20 mm, or so wide that no glass or divider fits. Or give `stile` to `building.door`. Makers sell aluminum entrance doors as narrow, medium and wide stile, often near 2 1/8, 3 1/2 and 5 in. Use the chosen product's own sizes.",
+    signature: "setStile(ctx: ScriptContext, ids: string | readonly string[], width: Measure | null): void",
+    example: layout(`${WALLS}\n    const door = building.door(ctx, { wall: walls.element(1), along: units.ft(5), width: units.in(36), glazedLeaf: true });\n    building.setStile(ctx, door, units.in(3.5));\n    ctx.report("Stile (mm)", building.stile(ctx, door));`),
+    topics: ["door", "stile", "stile width", "narrow stile", "medium stile", "wide stile", "top rail", "door rail", "glass door", "glazed leaf", "storefront door", "door type"],
+  },
+  {
+    name: "building.stile",
+    summary: "Read the width of the stiles beside a glazed or sliding door's glass, which the rail over it matches, mm, as it is drawn: the door's own, else its type's, else 60 mm. Include the door and `element_type` in reads.",
+    signature: "stile(ctx: ScriptContext, doorId: string): number",
+    example: layout(`${WALLS}\n    const door = building.door(ctx, { wall: walls.element(1), along: units.ft(5), width: units.in(36), glazedLeaf: true, stile: units.in(5) });\n    ctx.report("Stile (mm)", building.stile(ctx, door));`),
+    topics: ["door", "read stile width", "stile width", "glazed leaf"],
   },
   {
     name: "building.sectionalDoor",
@@ -3122,7 +3155,7 @@ export default defineScript({
     summary: "Points placed equipment at another type. Each part stays where it is, with its mark and its connections. The new type supplies the geometry, the parameters and, for electrical equipment, the single-line symbol. A terminal whose new neck doesn't fit its run is refused; swap it with its run in one edit with `routes.resize({ retypeEnd })` (example `swap-terminal-neck-size`).",
     signature: "changeType(ctx: ScriptContext, spec: { parts: string | readonly string[]; type: string }): void",
     example: layout(`    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });\n    const placed = equipment.place(ctx, { level, type: "builtin:disconnect-fused-60-480@1", at: { x: units.ft(8), y: units.ft(4) }, mark: "P2", values: { panel_name: "P2" } });\n    equipment.changeType(ctx, { parts: placed.id, type: "builtin:panelboard-225-mcb@3" });`),
-    topics: ["change type", "panelboard", "swap disconnect", "single line", "symbol", "equipment type"],
+    topics: ["change type", "change part type", "switch part type", "retype a part", "change part family", "replace equipment", "values left out", "panelboard", "swap disconnect", "single line", "symbol", "equipment type"],
   },
   {
     name: "equipment.setHost",
@@ -6847,7 +6880,7 @@ export default defineScript({
   },
   {
     name: "rendering.attachVisualAsset",
-    summary: "Attaches a validated glTF/GLB (including Draco/KTX2 compressed) visualAsset mesh to an existing part_type while keeping its parametric fallback geometry, connectors, and params intact.",
+    summary: "Attaches a validated glTF/GLB (including Draco/KTX2 compressed) visualAsset mesh to an existing part_type while keeping its parametric fallback geometry, connectors, and params intact. A glTF material with `extras: { finish: \"architecture.walnut_wood\" }` wears that material, at its real size, in a Realistic view.",
     signature: "attachVisualAsset(ctx: ScriptContext, partTypeId: string, asset: RenderingVisualAssetSpec): void",
     example: layout(`    const b = parts.part("Lounge Chair", { type: "Accent", category: "generic" });\n    b.box({ length: units.mm(780), width: units.mm(820), height: units.mm(760) });\n    ctx.edit({ type: "save_part_types", types: [{ typeId: "studio:lounge-chair@1", definition: b.build() }] });\n    rendering.attachVisualAsset(ctx, "studio:lounge-chair@1", {\n      uri: "https://assets.example.com/models/lounge-chair.glb",\n      format: "glb",\n      scale: 1,\n    });`, "{}"),
     topics: ["rendering", "gltf", "glb", "draco", "ktx2", "visual asset", "furniture", "mesh", "part_type", "realistic"],
@@ -7021,6 +7054,19 @@ function defineRecipes<const Name extends string>(rows: readonly (KitRecipe & { 
 }
 
 const authoredRecipes = defineRecipes([
+  {
+    name: "Meet in a project or make a personal meeting lobby",
+    task: "meeting lobby",
+    summary: "For a design review, open the project and press Meet. To host a separate gathering, build a lobby in a blank model belonging to the host.",
+    steps: [
+      "A project meeting needs no script. Open the right model and branch and press Meet. The people in the call can walk to the work together.",
+      "For a personal lobby, preview the meeting-lobby example in a new blank model. It adds a room and a plan sheet. It never grants access.",
+      "After applying the preview, the owner shares that model with the intended participants. Press Meet in it. Each owner's model has its own invitations and meeting.",
+    ],
+    uses: ["building.floor", "building.walls", "building.spaceInWalls", "documents.planView"],
+    topics: ["meeting lobby", "personal lobby", "conference room", "OAC meeting", "project review", "walk together"],
+    example: kitExampleSource("meeting-lobby"),
+  },
   {
     name: "Make something people can play with",
     task: "games and characters",
