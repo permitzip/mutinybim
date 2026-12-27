@@ -1,13 +1,13 @@
 /** @jest-environment node */
 // SPDX-License-Identifier: Apache-2.0
-/** Showcase S-534: ring grid lines are true arcs, labelled at their open ends, and the footings at their crossings follow a redrawn ring. */
+/** Showcase S-539: ring grid lines are true arcs, labelled at their open ends, and the footings at their crossings follow a redrawn ring. */
 import { buildSheetSceneFor, buildViewScene, gridArcOf, sceneToSvg, sheetProof, type ModelState } from "@permitzip/bim-kernel";
 import { Log } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { createShowcaseDemoModel } from "../src/seed";
 import { RING_GRID_CENTER as C, RING_GRID_IDS, RING_GRID_PLAN_VIEW, RING_GRID_SHEET } from "../src/seed/showcase-ring-grid";
 
 const FT = 304.8;
-const model: ModelState = createShowcaseDemoModel("showcase-s534");
+const model: ModelState = createShowcaseDemoModel("showcase-s539");
 const fromCentre = (m: ModelState, id: string) => {
   const el = m.elements[id];
   if (el?.kind !== "component") throw new Error(`no footing ${id}`);
@@ -32,12 +32,13 @@ it("carries the footings when ring RB is redrawn", () => {
   for (const id of RING_GRID_IDS.footings) expect(fromCentre(log.head, id)).toBeCloseTo(r, 0);
 });
 
-it("draws one bubble on the full ring and one at each open end, only on S-534, with no label over another", () => {
+it("draws one bubble on the full ring and one at each open end, only on S-539, with no label over another", () => {
   const { scene } = buildViewScene(model, RING_GRID_PLAN_VIEW);
   const count = (label: string) => scene.primitives.filter((p) => p.kind === "text" && p.text === label).length;
   expect(["RA", "RB", "RC", "R1"].map(count)).toEqual([1, 2, 2, 2]);
   const page = (sheet: string) => sceneToSvg(buildSheetSceneFor(model, sheet, { projectName: "Showcase" }));
   expect(page(RING_GRID_SHEET)).toContain(">RB<");
   expect(page("sheet-s520")).not.toContain(">RB<");
+  expect(page("sheet-s534")).not.toContain(">RB<");
   expect(sheetProof(model, RING_GRID_SHEET, { labelsOnly: true }).findings.filter((f) => f.kind === "collision")).toEqual([]);
 });

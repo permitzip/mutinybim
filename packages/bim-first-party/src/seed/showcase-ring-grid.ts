@@ -2,12 +2,12 @@
 import type { Command, ModelState } from "@permitzip/bim-kernel";
 
 /**
- * S-534: ring and radial grid lines of a round building, with a footing at each crossing of the middle ring.
+ * S-539: ring and radial grid lines of a round building, with a footing at each crossing of the middle ring.
  *
  * A grid line can be a circular arc (`create_element` kind `grid` with an `arc` placement; `building.grid` with an
  * `arc` in a script): RA is a full circle with one bubble, RB is open 20 degrees at the entrance and RC runs 200
  * degrees, each with a bubble at both ends. R1 to R6 are straight. The footings are anchored to the crossings
- * (`building.anchor`), so redrawing RB carries them. Synthetic, in its own group, shown only on S-534.
+ * (`building.anchor`), so redrawing RB carries them. Synthetic, in its own group, shown only on S-539.
  */
 
 const FT = 304.8;
@@ -19,9 +19,9 @@ const RINGS_FT = { "x-ring-a": 16, "x-ring-b": 28, "x-ring-c": 40 } as const;
 const RADIALS = [0, 60, 120, 180, 240, 300] as const;
 const polar = (radiusFt: number, deg: number) => ({ x: X0 + radiusFt * FT * Math.cos((deg * Math.PI) / 180), y: Y0 + radiusFt * FT * Math.sin((deg * Math.PI) / 180) });
 
-export const RING_GRID_GROUP = "group-s534-ring-grid";
-export const RING_GRID_SHEET = "sheet-s534";
-export const RING_GRID_PLAN_VIEW = "view-s534-plan";
+export const RING_GRID_GROUP = "group-s539-ring-grid";
+export const RING_GRID_SHEET = "sheet-s539";
+export const RING_GRID_PLAN_VIEW = "view-s539-plan";
 export const RING_GRID_CENTER = { x: X0, y: Y0 } as const;
 export const RING_GRID_IDS = {
   rings: ["x-ring-a", "x-ring-b", "x-ring-c"],
@@ -49,12 +49,12 @@ export function showcaseRingGrid(): readonly Command[] {
   ];
 }
 
-/** The plan and sheet S-534. Run after `showcaseRingGrid`. */
+/** The plan and sheet S-539. Run after `showcaseRingGrid`. */
 export function showcaseRingGridSheet(model: ModelState): readonly Command[] {
   const ids = [...RING_GRID_IDS.rings, ...RING_GRID_IDS.radials, ...RING_GRID_IDS.footings].filter((id) => model.elements[id] !== undefined);
   const half = 56 * FT;
   return [
-    { type: "create_group", groupId: RING_GRID_GROUP, name: "S-534 Ring grid", description: "Ring and radial grid lines, shown only on S-534.", defaultVisibility: "hide" },
+    { type: "create_group", groupId: RING_GRID_GROUP, name: "S-539 Ring grid", description: "Ring and radial grid lines, shown only on S-539.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", ids, groupId: RING_GRID_GROUP },
     {
       type: "create_view",
@@ -64,11 +64,11 @@ export function showcaseRingGridSheet(model: ModelState): readonly Command[] {
       crop: { min: { x: X0 - half, y: Y0 - half }, max: { x: X0 + half, y: Y0 + half } },
       props: { level: "Level 1", scale: PLAN_SCALE, discipline: "structure", groupDisplay: { [RING_GRID_GROUP]: "show" as const } },
     },
-    { type: "create_sheet", sheetId: RING_GRID_SHEET, number: "S-534", name: "RING AND RADIAL GRID LINES", discipline: "structure", group: "Structural", sortOrder: 378 },
-    { type: "place_viewport", viewportId: "vp-s534-plan", sheetId: RING_GRID_SHEET, viewId: RING_GRID_PLAN_VIEW, center: { x: 480, y: 270 } },
+    { type: "create_sheet", sheetId: RING_GRID_SHEET, number: "S-539", name: "RING AND RADIAL GRID LINES", discipline: "structure", group: "Structural", sortOrder: 539 },
+    { type: "place_viewport", viewportId: "vp-s539-plan", sheetId: RING_GRID_SHEET, viewId: RING_GRID_PLAN_VIEW, center: { x: 480, y: 270 } },
     {
       type: "create_text_note",
-      itemId: "note-s534-basis",
+      itemId: "note-s539-basis",
       ownerId: RING_GRID_SHEET,
       at: { x: 40, y: 400 },
       width: 230,

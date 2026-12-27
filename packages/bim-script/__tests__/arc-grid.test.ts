@@ -8,7 +8,7 @@
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { DEFAULT_SETTINGS, GRIDS_ARC_FEATURE, asRevision, gatedRecordFeatures, gridArcOf, type ElementId, type ModelState } from "@permitzip/bim-kernel";
 import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
-import { building, defineScript, runScript, sliceModel, units, type ScriptContext, type ScriptOutput } from "../src";
+import { building, defineScript, runScript, searchReference, sliceModel, units, type ScriptContext, type ScriptOutput } from "../src";
 import { Log } from "../../bim-kernel/__tests__/a13a-fixtures";
 
 installFirstPartyAddOns();
@@ -33,6 +33,12 @@ const grid = (model: ModelState, id: string) => {
 };
 
 describe("building.grid on an arc", () => {
+  it("finds ring grids and their crossings in the script reference", () => {
+    expect(searchReference("circular grid", 3).map(hit => hit.name)).toContain("building.grid");
+    expect(searchReference("where grids cross", 3).map(hit => hit.name)).toContain("building.gridIntersection");
+    expect(searchReference("ring-grid", 3).map(hit => hit.name)).toContain("ring-grid");
+  });
+
   it("draws a full ring by default and a part ring by its sweep, and leaves a straight grid a straight grid", async () => {
     const { model } = await run((ctx, level) => {
       building.grid(ctx, { level, id: "ring", arc: { center, radius: mm(6000) } });

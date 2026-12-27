@@ -1,5 +1,6 @@
 import { gridArcLineCrossings, gridCurveLength, gridCurvePoint, gridCurveSegments, type GridArc } from "../datums/grid-curve";
 import type { Vec2 } from "../types";
+import { GRID_MARGIN_MM } from "../view-extents";
 import { GRID_BUBBLE_RADIUS_MM } from "./callouts";
 
 /**
@@ -18,8 +19,6 @@ export interface GridArcMark {
 export const GRID_LINE_DASH: readonly number[] = [6, 1.5, 1, 1.5];
 /** How far a stroke's joining lines may leave the arc, mm on paper (finer than a thin pen is wide). */
 const SAG_PAPER_MM = 0.02;
-/** How far past the window a grid line reaches into the annotation margin, mm on paper (as a straight one does). */
-const MARGIN_PAPER_MM = 22;
 /** Below this length on paper a line carries one bubble, not two (as a straight one does). */
 const TWO_BUBBLES_PAPER_MM = 65;
 
@@ -68,7 +67,7 @@ export function gridArcStretches(arc: GridArc, poly: readonly Vec2[]): (readonly
 
 /** Each part of the arc the window shows, with its strokes and bubbles; empty when it shows none. */
 export function gridArcMarks(arc: GridArc, w: GridArcWindow): GridArcMark[] {
-  const pad = MARGIN_PAPER_MM * w.scale;
+  const pad = GRID_MARGIN_MM * w.scale;
   const shown = gridArcStretches(arc, corners({ x: w.min.x - pad, y: w.min.y - pad }, { x: w.max.x + pad, y: w.max.y + pad }));
   // The margin alone holds no model: a stretch counts where it enters the window (or its polygon crop) itself.
   const seen = gridArcStretches(arc, w.clipPoly ?? corners(w.min, w.max));
