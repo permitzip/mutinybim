@@ -1422,15 +1422,15 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
 const EXTRA_MECHANICAL_ENTRIES: readonly KitEntry[] = [
   {
     name: "mechanical.linkSystems",
-    summary: "Queue a logical or control mechanical `create_service_link` (`adapter: \"mechanical\"`) connecting upstream equipment (DOAS, Chiller, Boiler, BMS Controller) to downstream equipment (AHU coils, VAV reheat, terminals) with optional `sourcePort`, `role`, and `design` metadata. For equipment with ducts and water pipes, name the outgoing hydronic `sourcePort` and the member’s matching pipe `connector` (example `hydronic-outlet`). For an air link each member takes its air through one of its own air duct connectors: a member with none (a wall control, a part with no duct connection) is refused, naming the member, the connectors it has and the ways out (give its type a duct connector, leave it off, or, for a control signal, link it with `design: { kind: \"control\" }` or `controls.link`). A member named by its placed part with several air connectors gets the one the source can serve when only one carries an air the source offers and is not open to outdoors by design (a wall cap's or intake hood's duct collar, not its mouth); otherwise name it with `{ part, connector }`. A source that is not an air source (a chiller, a controller) makes a logical link, unchecked. A control or signal link carries no air, so its members need no duct connector.",
+    summary: "Queue a logical or control mechanical `create_service_link` (`adapter: \"mechanical\"`) connecting upstream equipment (DOAS, Chiller, Boiler, BMS Controller) to downstream equipment (AHU coils, VAV reheat, terminals) with optional `sourcePort`, `role`, and `design` metadata. For equipment with ducts and water pipes, name the outgoing hydronic or condensate `sourcePort` and the member’s matching pipe `connector` (example `hydronic-outlet`). For an air link each member takes its air through one of its own air duct connectors: a member with none (a wall control, a part with no duct connection) is refused, naming the member, the connectors it has and the ways out (give its type a duct connector, leave it off, or, for a control signal, link it with `design: { kind: \"control\" }` or `controls.link`). A member named by its placed part with several air connectors gets the one the source can serve when only one carries an air the source offers and is not open to outdoors by design (a wall cap's or intake hood's duct collar, not its mouth); otherwise name it with `{ part, connector }`. A source that is not an air source (a chiller, a controller) makes a logical link, unchecked. A control or signal link carries no air, so its members need no duct connector.",
     topics: ["mechanical", "hvac", "link", "service_link", "doas", "ahu", "chiller", "boiler", "bms", "controls", "hydronic", "schematic", "topology", "coupling", "erv", "ventilation", "served by", "wall cap", "intake hood", "no mechanical connector to serve", "link member", "air source"],
     signature: "linkSystems(ctx: ScriptContext, spec: LinkMechanicalSystemsSpec): LinkMechanicalSystemsResult",
     example: `import { defineScript, equipment, mechanical, units } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "route",\n  reads: { levels: true },\n  parameters: {},\n  run(ctx) {\n    const rtu = equipment.place(ctx, { level: "L1", type: "builtin:rtu-5-ton@1", at: { x: units.ft(10), y: units.ft(10) }, mark: "RTU-1" });\n    const vav = equipment.place(ctx, { level: "L1", type: "builtin:vav-8@1", at: { x: units.ft(25), y: units.ft(10) }, mark: "VAV-1" });\n    mechanical.linkSystems(ctx, { sourceId: rtu.id, sourcePort: "supply", members: [{ elementId: vav.id, connector: "inlet" }], description: "Primary air feed", design: { kind: "flow", service: "supply_air", flowCfm: 1200, label: "SA" } });\n  },\n});\n`,
   },
   {
     name: "mechanical.createSchematicView",
-    summary: "Create a live composable mechanical schematic view (`\"hydronic_schematic\"` or `\"hvac_system_schematic\"`) via `create_view` with `showInternalSections`, `showControls`, and `systemScope` diagram hints. A unit whose part has an air path (`parts.unitAirPath`) draws as a cutaway; one that keeps its design load (`mechanical.selectUnit` with `saveToUnit`) also gets numbered air states, airflows at its openings and a table of them, solved from its capacity tables each time. The HVAC system schematic also tags the model's control points (`controls.addPoints`) at their devices, with a signal line to each controller.",
-    topics: ["airside schematic", "unit schematic", "state points", "air states", "mechanical", "hvac", "schematic", "diagram", "hydronic_schematic", "hvac_system_schematic", "cutaway", "sections", "controls", "control point tags", "view"],
+    summary: "Create a live composable mechanical schematic view (`\"hydronic_schematic\"` or `\"hvac_system_schematic\"`) via `create_view` with `showInternalSections`, `showControls`, and `systemScope` diagram hints. For logical condensate links use an HVAC schematic with `systemScope: \"condensate\"`. To isolate one connected drain, use the equipment ID as `systemScope` with `hints: { systemKinds: [\"condensate\"] }`. See `condensate-schematic`. A unit whose part has an air path (`parts.unitAirPath`) draws as a cutaway; one that keeps its design load (`mechanical.selectUnit` with `saveToUnit`) also gets numbered air states, airflows at its openings and a table of them, solved from its capacity tables each time. The HVAC system schematic also tags the model's control points (`controls.addPoints`) at their devices, with a signal line to each controller.",
+    topics: ["condensate schematic", "condensate drain", "airside schematic", "unit schematic", "state points", "air states", "mechanical", "hvac", "schematic", "diagram", "hydronic_schematic", "hvac_system_schematic", "cutaway", "sections", "controls", "control point tags", "view"],
     signature: "createSchematicView(ctx: ScriptContext, spec: CreateMechanicalSchematicViewSpec): CreateMechanicalSchematicViewResult",
     example: `import { defineScript, mechanical } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: { levels: true },\n  parameters: {},\n  run(ctx) {\n    mechanical.createSchematicView(ctx, { kind: "hvac_system_schematic", name: "HVAC System Schematic", showInternalSections: true, showControls: true });\n  },\n});\n`,
   },
@@ -13207,6 +13207,37 @@ export interface BillOfMaterialsRow {
 export interface BillOfMaterialsProblem { readonly typeId: string; readonly message: string }
 /** notSelected: type ids with no manufacturer. problems: stored values not used (a lead time with no source). */
 export interface BillOfMaterials { readonly rows: readonly BillOfMaterialsRow[]; readonly notSelected: readonly string[]; readonly longLeadOverWeeks: number | null; readonly problems: readonly BillOfMaterialsProblem[] }
+/** An element's installed status (#2291). not_started: nothing recorded (or nothing by the day read). */
+export type InstallStatus = "not_started" | "installed" | "inspected";
+/** schedule.setInstallStatus. on: YYYY-MM-DD, required for installed and inspected, left out for not_started. replace: change a step already recorded, or go back to not started. */
+export interface SetInstallStatusSpec { readonly status: InstallStatus; readonly on?: string; readonly by?: string; readonly replace?: boolean }
+/** One element's recorded status. problem: why its stored record can't be read (it then reads not_started). */
+export interface InstallStatusRow { readonly id: string; readonly status: InstallStatus; readonly installed: { readonly on: string; readonly by?: string } | null; readonly inspected: { readonly on: string; readonly by?: string } | null; readonly problem?: string }
+/** missing: ids asked for that aren't in the model. */
+export interface InstallStatusRead { readonly rows: readonly InstallStatusRow[]; readonly missing: readonly string[] }
+/** schedule.progress / schedule.progressBlock. on: YYYY-MM-DD (the kit never reads the clock). stages omitted: every stage; empty: none. disagreeOver: percentage points, default 10. */
+export interface ScheduleProgressOptions { readonly on: string; readonly stages?: readonly string[]; readonly disagreeOver?: number }
+/** One measure of a stage's elements, in SI (unit). installed: those installed by the day. */
+export interface InstallQuantity { readonly key: string; readonly label: string; readonly unit: string; readonly planned: number; readonly installed: number; readonly elementCount: number }
+/** A stage on the day. plannedState "complete" means due done (finish on or before the day). percentByQuantity null with several measures (see quantities). disagreement: recorded and counted percents further apart than disagreeOver. late: due done, not recorded installed by the day. recordedAfter: installed only after the day, not counted. */
+export interface StageInstallProgress {
+  readonly stageId: string; readonly name: string; readonly kind: "task" | "milestone";
+  readonly plannedStart: string | null; readonly plannedFinish: string | null;
+  readonly plannedState: "not-started" | "in-progress" | "complete" | "undated"; readonly plannedPercent: number | null;
+  readonly elementCount: number; readonly installed: number; readonly inspected: number;
+  readonly percentByCount: number | null; readonly percentByQuantity: number | null; readonly quantities: readonly InstallQuantity[]; readonly unmeasured: readonly string[];
+  readonly recordedPercent: number | null; readonly disagreement: { readonly recorded: number; readonly counted: number; readonly difference: number } | null;
+  readonly late: readonly string[]; readonly recordedAfter: readonly string[];
+}
+export interface InstallProgressProblem { readonly elementId: string; readonly message: string }
+/** totals: over the stages read. unstaged: with every stage read, elements recorded installed in no stage. problems: records that can't be read (counted not installed). */
+export interface InstallProgress {
+  readonly on: string; readonly disagreeOver: number; readonly stages: readonly StageInstallProgress[];
+  readonly totals: { readonly elements: number; readonly installed: number; readonly inspected: number; readonly late: number; readonly percentByCount: number | null };
+  readonly unstaged: readonly string[]; readonly problems: readonly InstallProgressProblem[];
+}
+/** Pass template and options to documents.placeCalcBlock. */
+export interface ProgressBlock { readonly template: string; readonly options: Readonly<Record<string, string | number>> }
 export interface CascadeShiftItem {
   readonly stageId: string; readonly name: string; readonly beforeStart: string; readonly beforeFinish: string;
   readonly afterStart: string; readonly afterFinish: string; readonly deltaDays: number; readonly reason: string;
@@ -14883,6 +14914,8 @@ export interface IfcRunFitting {
   readonly elementId: string; readonly fittingType: string; readonly label: string; readonly ifcGlobalId: string | null;
   readonly at: { readonly x: number; readonly y: number; readonly z: number }; readonly on: "start" | "end" | "branch";
   readonly branch?: { readonly s: number; readonly face: string; readonly t: number; readonly dir?: { readonly x: number; readonly y: number } };
+  /** An elbow, transition or cap on the start or end: rise per foot of plan of its steepest non-plumb opening, inches (0: level). Absent on a branch or when every opening is plumb. */
+  readonly pitchInPerFt?: number;
 }
 export interface IfcRunFittingsRead { readonly runId: string; readonly ifcGlobalId: string | null; readonly fittings: readonly IfcRunFitting[] }
 export interface SightlineTableSpec { readonly study: SightlineStudyResult; readonly name?: string; readonly discipline?: string; readonly id?: string }

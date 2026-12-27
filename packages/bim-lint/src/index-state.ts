@@ -1,5 +1,6 @@
 import { elementLevel, elementsOfKind, elementValues, faceExtent, faceHoldsUp, hostedIds, hostIdOf, hostVoidRow, isCeiling, isOpenToStructure, linksOf, modelLevels, normalizeLevelName, recordsOfKinds, spaceLabel, surfaceFaceKinds, surfaceFaceRow, type BimElement, type Component, type LinkedStraightBody, type ModelState, type RunPoint, type SurfaceFaceRole, type Vec2, partGeometryEpoch, partShapeSources } from "@permitzip/bim-kernel";
 import { activePackSet } from "@permitzip/bim-kernel/packs";
+import { BodySources } from "./body-sources";
 import { clearanceReach } from "./clearance-reach";
 import { aabbOfPoints, boxConvex, p3, prismConvex, type Aabb, type Convex, type PairMeasure } from "./geometry/convex";
 import { convexHull2, elementName, elementShape, hasFlatSides, usesFittingRings, levelElevation, linkedStraightSolid, placedFloor, type BodyRole, partBodyRole, type ElementShape } from "./shapes";
@@ -204,6 +205,9 @@ export function pointInPolygon(x: number, y: number, poly: ReadonlyArray<{ reado
 /** Elements indexed between two pauses of `buildSteps`: a few milliseconds of ordinary parts. */
 const ELEMENTS_PER_STEP = 32;
 
+const elevationIn = (levels: ReadonlyMap<string, number>, name: string): number | null =>
+  levels.get(name) ?? levels.get(`~${normalizeLevelName(name)}`) ?? null;
+
 /** An index just built on a model, and every record the next model changes, adds or drops against it. */
 export interface IndexedBefore {
   readonly state: IndexState;
@@ -264,7 +268,11 @@ export class IndexState {
   private readonly pairsOf = new Map<string, Set<string>>();
   private bulkDepth = 0;
   /** The add-ons, geometry engine and shape files every part body here was read with. Null: not known to be the same for all. */
-  private partsReadWith: { readonly packs: unknown; readonly geometry: string; readonly sources: ReadonlyMap<string, string | null> } | null = null;
+  private partsReadWith: { readonly packs: unknown; readonly geometry: string } | null = null;
+  /** The solid engine and shape files each part type's bodies here were read with (`partShapeSources`). Null: not all with the same. */
+  private readonly shapeSources = new Map<string, string | null>();
+  /** What the bodies an edit can move without changing their elements were read from. */
+  private readonly bodySources = new BodySources();
 
   constructor(private elements: Elements) {}
 
@@ -499,7 +507,7 @@ export class IndexState {
   }
 
   elevationOfLevel(name: string): number | null {
-    return this.levelElevations.get(name) ?? this.levelElevations.get(`~${normalizeLevelName(name)}`) ?? null;
+    return elevationIn(this.levelElevations, name);
   }
 
   // ---- clash measurement cache
@@ -554,8 +562,7 @@ export class IndexState {
     this.beginBulk();
     try {
       this.levelElevations = this.elevationsIn(this.elements);
-      const sources = new Map<string, string | null>();
-      const readWith = { packs: activePackSet(), geometry: partGeometryEpoch(), sources };
+      const readWith = { packs: activePackSet(), geometry: partGeometryEpoch() };
       const stillReadWith = (then: IndexState["partsReadWith"]) => then?.packs === activePackSet() && then.geometry === partGeometryEpoch();
       let from = before && stillReadWith(before.state.partsReadWith) ? before : undefined;
       let n = 0;
@@ -566,25 +573,7 @@ export class IndexState {
           if (from && !stillReadWith(from.state.partsReadWith)) from = undefined;
         }
         this.indexEndAttachments(el, true);
-        // A vendor file can become available to this model alone without advancing the global epoch.
-        // Record the source when we read the box. A type seen with two sources cannot be reused.
-        let prior = from;
-        if (el.kind === "part") {
-          const type = this.elements[el.typeId];
-          if (type?.kind === "part_type" && type.definition?.model) {
-            let key: string | null;
-            try {
-              key = partShapeSources(type.definition.model);
-            } catch {
-              // not skipped: disable reuse so the ordinary shape reader reports the invalid body.
-              key = null;
-            }
-            const seen = sources.get(el.typeId);
-            sources.set(el.typeId, seen === undefined || seen === key ? key : null);
-            if (key === null || from?.state.partsReadWith?.sources.get(el.typeId) !== key) prior = undefined;
-          }
-        }
-        this.put(el, prior);
+        this.put(el, from);
       }
       if (stillReadWith(readWith)) this.partsReadWith = readWith;
       if (linked.length > 0) {
@@ -629,7 +618,48 @@ export class IndexState {
       (out ??= new Set(ids)).add(id);
       for (const leg of joinedRunIds(el)) if (next[leg]?.kind === "run_segment") out.add(leg);
     }
+    // An add-on's body can be drawn from any of these.
+    for (const id of this.bodySources.movedBy(prev, next, ids, (n) => this.elevationOfLevel(n), () => {
+      const levels = this.elevationsIn(next);
+      return (n) => elevationIn(levels, n);
+    })) (out ??= new Set(ids)).add(id);
     return out ? [...out] : ids;
+  }
+
+  /** Do ahead, in small steps, what the first `apply` has to do. */
+  *readyToMoveSteps(): Steps<void> {
+    const at = this.elements;
+    yield* this.bodySources.noteSteps(at, (n) => this.elevationOfLevel(n), () => this.elements === at);
+  }
+
+  /**
+   * Read again the parts whose solid engine or shape files are no longer the ones they were read with. A file can load
+   * between two edits, and can become available to this model alone, with nothing in the model to say so.
+   */
+  readNewShapes(): void {
+    for (const [typeId, instances] of this.byTypeId) {
+      const source = this.shapeSourceOf(typeId);
+      if (source === undefined || this.shapeSources.get(typeId) === source) continue;
+      this.shapeSources.set(typeId, source);
+      for (const id of [...instances]) {
+        const el = this.elements[id];
+        if (el?.kind !== "part") continue;
+        this.forgetPairs(id);
+        this.put(el);
+      }
+    }
+  }
+
+  /** `partShapeSources` of a part type now. Undefined: not a modeled part type. Null: its model can't be read. */
+  private shapeSourceOf(typeId: string): string | null | undefined {
+    const type = this.elements[typeId];
+    if (type?.kind !== "part_type" || !type.definition?.model) return undefined;
+    try {
+      return partShapeSources(type.definition.model);
+    } catch {
+      // not skipped: the ordinary shape reader reports the invalid body.
+      return null;
+    }
   }
 
   /** The model moved to `next` with only `changedIds` changed or removed. */
@@ -639,6 +669,8 @@ export class IndexState {
     const ids = this.withBodyDependents([...changedIds], prev, next);
     const kindChanged = (kind: BimElement["kind"]) => ids.some((id) => prev[id]?.kind === kind || next[id]?.kind === kind);
     this.elements = next;
+    this.bodySources.land(prev, next);
+    this.readNewShapes();
     if (kindChanged("level")) {
       // A level edit moves what stands on that level: re-read only the bodies and surfaces whose height it gives.
       const before = this.levelElevations;
@@ -809,7 +841,18 @@ export class IndexState {
     if (isCeiling(el) && !isOpenToStructure(el)) this.ceilingPanels.add(id);
     else this.ceilingPanels.delete(id);
     this.unread.delete(id);
-    const shape = before?.state.unchangedPart(this.elements, el, before.changedIds)
+    let from = before;
+    if (el.kind === "part") {
+      // A vendor file can become available to this model alone without advancing the global epoch.
+      // Record the source when we read the box. A type seen with two sources cannot be reused.
+      const source = this.shapeSourceOf(el.typeId);
+      if (source !== undefined) {
+        const seen = this.shapeSources.get(el.typeId);
+        this.shapeSources.set(el.typeId, seen === undefined || seen === source ? source : null);
+        if (source === null || before?.state.shapeSources.get(el.typeId) !== source) from = undefined;
+      }
+    }
+    const shape = from?.state.unchangedPart(this.elements, el, from.changedIds)
       ?? elementShape(this.elements, el, (n) => this.elevationOfLevel(n), (err) => this.unread.set(id, err));
     if (!shape) {
       this.dropBody(id);
