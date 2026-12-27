@@ -674,6 +674,9 @@ export function collectModelSpaces(
     // Keep each grid and its reflected light inside one physical room. A
     // multi-room Space selects all its grids, ordered independently of roomIds.
     if (spaceRoleOf(space) === "plenum" || !matchesLevelFilter(level, levelFilter)) continue;
+    // Bounded spaces keep their last outline so the broken edge can be
+    // located, but it no longer encloses a workplane for any light study.
+    if (space.bounds.kind === "bounded" && space.bounds.open) continue;
     const grouped = space.bounds.kind === "rooms" && new Set(space.bounds.roomIds).size > 1;
     if (idSet && !idSet.has(space.id) && !grouped) continue;
     const pieces = space.bounds.kind === "rooms"

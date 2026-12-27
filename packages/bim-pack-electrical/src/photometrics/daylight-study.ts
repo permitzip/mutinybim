@@ -3,6 +3,7 @@ import {
   computeSolarPosition,
   elementsOfKind,
   normalizeLevelName,
+  notClosedWords,
   pointInPolygon2D,
   polygonAreaAndCentroid,
   siteOf,
@@ -213,6 +214,8 @@ function dropReason(model: ModelState, id: string, sources: Sources, assigned: L
   const space = sources.covered.get(id);
   if (space) return { code: "covered_by_space", message: `Space ${space.number || space.id} (${space.id}) wraps this room; it is studied as that space.` };
   if (el?.kind === "space" && spaceRoleOf(el) === "plenum") return { code: "plenum", message: "A ceiling plenum is not a room to light." };
+  const open = el?.kind === "space" ? notClosedWords(model.elements, el) : null;
+  if (open) return { code: "no_outline", message: open + ". Restore the boundary to recalculate daylight." };
   return { code: "no_outline", message: "It has no closed outline of at least 0.01 m² to put a workplane in." };
 }
 

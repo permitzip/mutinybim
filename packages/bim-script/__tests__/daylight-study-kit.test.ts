@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { asElementId, DEFAULT_SETTINGS, builtinFormTemplate, evaluateFormSchedule, executeCommand, withUpgradePolicy, type Command, type Room, type Space, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { asElementId, commandSchema, planCommit, DEFAULT_SETTINGS, builtinFormTemplate, evaluateFormSchedule, executeCommand, withUpgradePolicy, type Command, type Room, type Space, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { evaluateDaylightStudy, evaluateNormalPhotometrics } from "@permitzip/bim-pack-electrical";
 import { building, defineScript, electrical, runScript, sliceModel, units, type DaylightStudy, type ScriptContext, type ScriptDefinition, type ScriptOutput } from "@permitzip/bim-script";
 import { serverProtocol } from "@permitzip/bim-sync";
@@ -73,6 +73,35 @@ describe("building.daylight", () => {
     const [overcast, sunny] = out.report!.map((r) => r.value) as [{ state: string; why: string }[], { used: string; sunAltitudeDeg: number }];
     expect(overcast.map((r) => r.state)).toEqual(["checked", "not_checked", "not_checked"]);
     expect(sunny).toMatchObject({ used: "sunny", sunAltitudeDeg: 52.2 });
+  });
+
+  it("drops a stale wall boundary, keeps a drawn outline, and restores the grid on undo", () => {
+    const office = bare.elements.office;
+    if (office?.kind !== "space" || office.bounds.kind !== "bounded") throw new Error("Missing office");
+    const north = Object.values(bare.elements).find((e) => e.kind === "wall" && e.start.y === 5000 && e.end.y === 5000)!;
+    const study = (m: ModelState) => evaluateDaylightStudy(m, { rooms: ["office"] }).rooms[0]!;
+    const before = study(bare);
+    expect(before.state).toBe("checked");
+    const actor = { id: "agent:test", name: "Test", kind: "agent" as const };
+    const moved = withUpgradePolicy(() => true, () => planCommit(bare, [], {
+      actor, idempotencyKey: "north-out", baseRevision: bare.revision,
+      command: commandSchema.parse({ type: "move_wall", wallId: north.id, delta: { x: 0, y: 1000 }, disjoin: true }),
+    }));
+    if (!moved.ok) throw new Error(moved.error.message);
+    expect(moved.model.elements.office).toMatchObject({ bounds: { kind: "bounded", open: expect.anything(), outline: office.bounds.outline } });
+    expect(study(moved.model)).toMatchObject({
+      state: "not_checked", reasons: [{ code: "no_outline", message: expect.stringContaining("no longer closed") }],
+      points: [], areaMm2: null, workplaneElevationMm: null, minLux: null, meanLux: null, maxLux: null,
+    });
+    expect(evaluateNormalPhotometrics(moved.model, { spaceIds: ["office"] }).spaces).toHaveLength(0);
+    const manual: Space = { ...office, bounds: { kind: "outline", outline: office.bounds.outline } };
+    expect(study({ ...moved.model, elements: { ...moved.model.elements, office: manual } }).state).toBe("checked");
+    const undo = withUpgradePolicy(() => true, () => planCommit(moved.model, [], {
+      actor, idempotencyKey: "north-back", baseRevision: moved.model.revision,
+      command: commandSchema.parse({ type: "undo", revision: moved.changeset.revision }),
+    }, undefined, [moved.changeset]));
+    if (!undo.ok) throw new Error(undo.error.message);
+    expect(study(undo.model)).toEqual(before);
   });
 
   it("studies every room in a space even when only the last one has windows", async () => {
