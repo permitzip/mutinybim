@@ -631,7 +631,7 @@ export function parseAnnualEnergyResults(
           if (!Number.isFinite(kwh)) continue;
           hasEnergyCell = true;
           if (hLower.includes("electricity")) rowElec = (rowElec ?? 0) + kwh;
-          else if (hLower.includes("gas") || hLower.includes("fuel") || hLower.includes("propane") || hLower.includes("diesel")) rowFuel += kwh;
+          else if (/gas|fuel|propane|diesel|\bcoal\b/.test(hLower)) rowFuel += kwh;
           else rowOther += kwh;
         }
         const rowTotal = (rowElec ?? 0) + rowFuel + rowOther;
