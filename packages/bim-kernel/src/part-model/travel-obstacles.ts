@@ -44,9 +44,10 @@ function unloadedBoxes(elements: ModelState["elements"], def: PartTypeDefinition
     const file = surface ?? whole;
     // A saved file is in millimetres with z up, and so is a body that names one.
     if (!surface && (whole?.mmPerUnit !== 1 || whole.upAxis !== "z")) return null;
-    const record = file && elements[asElementId(file.fileId)];
+    if (!file) return null;
+    const record = elements[asElementId(file.fileId)];
     const info = storedFileInfoOf(record);
-    if (!info || record?.id !== file?.fileId || info.digest !== file?.contentHash || info.unit !== "mm" || !isSize(info.bounds)) return null;
+    if (!info || record?.id !== file.fileId || info.digest !== file.contentHash || info.unit !== "mm" || !isSize(info.bounds)) return null;
     // A surface's points are each a mean of where the bodies they follow would put them, so inside the box round them all.
     const corners = boxCorners(info.bounds);
     const followed = surface ? bodies.filter((b) => surface.bones.includes(b.id)) : [];
