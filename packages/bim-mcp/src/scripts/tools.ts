@@ -97,6 +97,7 @@ import {
   type ScriptVersionDelta,
   type ScriptStageAt,
   type SelfClashReport,
+  MAX_SLICE_UNREAD_LINKS,
   MAX_SLICE_VERSION_DELTA_LINES,
 } from "@permitzip/bim-script";
 import { PROTOCOL_FEATURES, readSavedStageAt, readSavedVersionDelta, type AgentSession } from "@permitzip/bim-sync";
@@ -141,6 +142,7 @@ import { buildLineExcerpt, buildReplaceFailedExcerpt, extractErrorLineNumber, gr
 import { savedEarlier } from "./saved-earlier";
 import { withNextAfterBranchSave } from "./model-pull-nudge";
 import { SCRIPT_APPLY_TOOL, SCRIPT_SAVE_PART_TYPE_TOOL, scriptRunAllowed } from "./tier";
+import { LINKED_READS_BUSY } from "../linked-ifc/busy";
 import { readOrderedVariants } from "../ordered-variants";
 import { canStillReadLines, quotedLines, readBranchQuestions, SCRIPT_BRANCH_QUESTION_LIMITS } from "../branch-questions";
 import { abandonedRunSignal, applyApprovalHooks, applySaveKey, createApplyLedger, duringBranchChecks, pinApplyAccess, pinApplyLines, pinRunFreshness, refusedReplay, setApplyPhase, type ApplyAccess } from "./apply-ledger";
@@ -1062,6 +1064,7 @@ async function scriptReadSlice(
 }
 
 const MAX_SLICE_LINKED_SOURCES = 32;
+const labelsOf = (unread: readonly { readonly label: string }[] = []): readonly string[] => unread.map((link) => link.label);
 const MAX_SLICE_LINKED_ELEMENTS = 20_000;
 // A render option such as { linkedModels: false } does not read ctx.model.linkedModels().
 const LINKED_SCRIPT_USAGE_RE = /\b(?:linkedModels(?!\s*:)|linkedWalls|linkedOpenings|linkedSpaces|linkedElements|snapToLinkedWall|surfacesAt|thermalShellFromLink)\b|\bchecks\s*\.\s*(?:clashes|clashReport|doorClearance|buildingCode)\b/;
@@ -1215,6 +1218,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
     let hostLinkedSources: readonly LinkedSurfaceSource[] | undefined;
     let linkedNote: string | undefined;
     let linkedIncomplete = false;
+    let linkedUnread: readonly string[] = [];
     let linkedSamples: ModelSlice["linkedSamples"];
     let verifyLinks: (() => Promise<boolean>) | undefined;
     let noLinks = false;
@@ -1236,6 +1240,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
           linkedSamples = fetched.samples;
           hostLinkedSources = fetched.sources;
           currentRevisions = fetched.currentRevisions;
+          linkedUnread = labelsOf(fetched.unread);
           noLinks = fetched.registrationEmpty === true && fetched.sources.length === 0 && fetched.note === null;
           if (noLinks && !pins) verifyLinks = fetched.verify;
           if (fetched.sources.length > 0) {
@@ -1254,7 +1259,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
           }
           // Nothing read and a note why, or more read than a script can hold.
           linkedIncomplete = fetched.sources.length === 0 ? fetched.note !== null && fetched.registrationEmpty !== true
-            : linkedSliceCoverage(fetched.sources, linkedSources) !== undefined;
+            : linkedUnread.length > 0 || linkedSliceCoverage(fetched.sources, linkedSources) !== undefined;
         } catch (err) {
           const reason = err instanceof Error ? err.message : String(err);
           linkedNote = `Linked surface loading failed (${reason}); ctx.model.linked* queries saw 0 linked elements.`;
@@ -1281,7 +1286,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
     }
     if (pins && !verifyLinks) {
       // Only a host that admitted the caller says what the registration is now.
-      if (!currentRevisions) throw new ScriptToolRefusal("Unable to verify all linked revisions on this copy. Check access and read the current host revisions on Main.", "linked_revisions_unverified");
+      if (!currentRevisions) throw new ScriptToolRefusal(`Unable to verify all linked revisions on this copy. ${linkedUnread.length ? `${linkedNote} Pins need every linked model read.` : linkedNote === LINKED_READS_BUSY ? linkedNote : "Check access and read the current host revisions on Main."}`, "linked_revisions_unverified");
       throw new ScriptToolRefusal(currentRevisions.length
         ? `The linked models changed since reads.linkedRevisions was read. Main now registers ${revisionWords(currentRevisions)}. Preview again with reads.linkedRevisions set to exactly that, or with reads: { linked: true } to read what is current.`
         : "Main registers no linked model now. Remove reads.linkedRevisions and preview again.", "stale_linked_revisions");
@@ -1319,6 +1324,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
         ...(args.seedRevision !== undefined ? { seedRevision: args.seedRevision } : {}),
         ...(linkedSources ? { linkedSources } : {}),
         ...(linkedIncomplete ? { linkedIncomplete: true as const } : {}),
+        ...(linkedUnread.length ? { linkedUnread: linkedUnread.slice(0, MAX_SLICE_UNREAD_LINKS) } : {}),
         ...(noLinks ? { moveLinkInventoryComplete: true as const } : {}),
         ...(linkedSamples ? { linkedSamples } : {}),
         ...(pointClouds ? { pointClouds } : {}),
@@ -1627,6 +1633,7 @@ async function checkRun(
   let placement: PlacementReport | undefined;
   let clashLinkedSources: readonly LinkedSurfaceSource[] | undefined;
   let clashLinkedNote: string | undefined;
+  let clashUnread = run.slice.linkedUnread;
   const resolveClashLinkedSources = async (): Promise<readonly LinkedSurfaceSource[]> => {
     if (!clashOptions || clashOptions.includeLinked === false) return [];
     if (clashLinkedSources !== undefined) return clashLinkedSources;
@@ -1642,6 +1649,7 @@ async function checkRun(
     try {
       const fetched = await readLinked(helpers, clashContext.extra, clashContext.projectId, run.head.modelId);
       clashLinkedSources = fetched.sources;
+      clashUnread = labelsOf(fetched.unread);
       if (fetched.note) {
         clashLinkedNote = fetched.note;
       }
@@ -1681,7 +1689,7 @@ async function checkRun(
                 before = surfaces.before ?? before;
               }
               const linkedForClashes = await resolveClashLinkedSources();
-              return oneClashCheckAtATime(() => inTurns(clashReportSteps(model, clashOptions, touchedIds, before, linkedForClashes), signal));
+              return oneClashCheckAtATime(() => inTurns(clashReportSteps(model, { ...clashOptions, linkedUnread: clashUnread }, touchedIds, before, linkedForClashes), signal));
             };
           },
         }
@@ -1710,7 +1718,7 @@ async function checkRun(
       model = (await run.readSurfaces(run.head, elementValues(run.head.elements), { includeSlabSubjects: false, reportLevel: clashOptions.level })).model;
     }
     const linkedForClashes = await resolveClashLinkedSources();
-    clashes = await oneClashCheckAtATime(() => inTurns(clashReportSteps(model, clashOptions, [], run.head, linkedForClashes), signal));
+    clashes = await oneClashCheckAtATime(() => inTurns(clashReportSteps(model, { ...clashOptions, linkedUnread: clashUnread }, [], run.head, linkedForClashes), signal));
   }
   const change = timedWork("describe a script's edits", undefined, () => withModelStatePacks(run.head, () => editsChange(run.head, output, run.slice, branchBase)));
   if ("refused" in change) return change;

@@ -9130,6 +9130,8 @@ export interface ClashReport {
   readonly revision?: number;
   readonly include_linked?: boolean;
   readonly linked_models?: number;
+  /** Linked models the host couldn't read, by name, so a 0 says nothing about them. */
+  readonly linked_unread?: readonly string[];
   readonly by_severity: { readonly error: number; readonly warning: number; readonly info: number };
   readonly by_rule: Readonly<Record<string, number>>;
   /** With ids: "near" (default) or "involving", how many were given, and ids the model doesn't have. */

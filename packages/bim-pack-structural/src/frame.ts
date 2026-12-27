@@ -1,5 +1,5 @@
 import { readFootingOutline } from "./footing-outline";
-import { beamSizeComponents, elementsOfKind, kindsWrittenSince, memberSectionOutline, paramValue } from "@permitzip/bim-kernel";
+import { beamVerticalDepthMm, beamSizeComponents, elementsOfKind, kindsWrittenSince, memberSectionOutline, paramValue } from "@permitzip/bim-kernel";
 import { elementPlacementOf, elementTypeValue } from "@permitzip/bim-pack/runtime";
 import type { BimElement, ElementId, ModelState, PartInstance, PartTypeElement, Vec2 } from "@permitzip/bim-kernel/types";
 import { fromCanonical, qty, STANDARD_GRAVITY, to, type Quantity } from "@permitzip/bim-units";
@@ -81,9 +81,11 @@ export interface FrameBeam {
   readonly deflectionRequested: boolean;
   /** Its section's or own stated depth, mm; null when it states none. */
   readonly depthMm: number | null;
+  /** How deep its plumb ends are, mm: the stated depth, or more where that depth is square to a sloped beam. */
+  readonly verticalDepthMm: number | null;
   /** Its section's or own stated width, mm; null when it states none. */
   readonly widthMm: number | null;
-  /** How far its underside is below `startZMm` and `endZMm`, mm: its depth when it is placed by its top. Null when it states no depth. */
+  /** How far its underside is below `startZMm` and `endZMm`, mm: its vertical depth when it is placed by its top. Null when it states no depth. */
   readonly dropMm: number | null;
   /** Explicit receiving member id, stored on the beam instance; absent means no named girder support. */
   readonly startSupportId: string | null;
@@ -218,7 +220,7 @@ export function beamDepthMm(elements: Elements, el: Extract<BimElement, { kind: 
 }
 
 /** What another member can rest on or hang from: a beam's line, and the size of the body round it. */
-export type BeamBody = Pick<FrameBeam, "id" | "start" | "end" | "startZMm" | "endZMm" | "depthMm" | "widthMm" | "dropMm">;
+export type BeamBody = Pick<FrameBeam, "id" | "start" | "end" | "startZMm" | "endZMm" | "depthMm" | "verticalDepthMm" | "widthMm" | "dropMm">;
 
 /** What choosing the support for a beam's end reads: its body, its name and level, and the girders it names. */
 export type LinkedBeam = BeamBody & Pick<FrameBeam, "label" | "levelId" | "startSupportId" | "endSupportId" | "invalidStartSupport" | "invalidEndSupport">;
@@ -241,11 +243,12 @@ export function linkedBeamOf(elements: Elements, b: Extract<BimElement, { kind: 
 /** A placed beam's body, `z0` its level's elevation. */
 export function beamBodyOf(elements: Elements, b: Extract<BimElement, { kind: "beam" }>, p: { readonly startOffsetMm: number; readonly endOffsetMm: number; readonly vertical: "top" | "center" | "bottom" }, z0: number): BeamBody {
   const depthMm = beamDepthMm(elements, b);
+  const verticalDepthMm = depthMm === null ? null : beamVerticalDepthMm(b, depthMm);
   const section = memberSectionOutline(b) ? null : memberSectionOf(elements, b);
   return {
-    id: b.id, start: b.start, end: b.end, startZMm: z0 + p.startOffsetMm, endZMm: z0 + p.endOffsetMm, depthMm,
+    id: b.id, start: b.start, end: b.end, startZMm: z0 + p.startOffsetMm, endZMm: z0 + p.endOffsetMm, depthMm, verticalDepthMm,
     widthMm: section ? to(isPrecastSection(section) ? section.width : section.flangeWidth, "mm") : (beamSizeComponents(elements, b).widthMm ?? null),
-    dropMm: depthMm === null ? null : p.vertical === "bottom" ? 0 : p.vertical === "center" ? depthMm / 2 : depthMm,
+    dropMm: verticalDepthMm === null ? null : p.vertical === "bottom" ? 0 : p.vertical === "center" ? verticalDepthMm / 2 : verticalDepthMm,
   };
 }
 
