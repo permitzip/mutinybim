@@ -1406,6 +1406,9 @@ const gutterOptions = knownOptionKeys<GutterCoverageSpec>({
   alignmentTolerance: true, elevationTolerance: true, gapTolerance: true,
 });
 
+const gutterRimOptions = knownOptionKeys<NonNullable<GutterCoverageSpec["rim"]>>({ outward: true, above: true });
+const gutterExclusionOptions = knownOptionKeys<NonNullable<GutterCoverageSpec["exclusions"]>[number]>({ from: true, to: true });
+
 export interface SurfaceContactsSpec {
   readonly min: Point3Spec;
   readonly max: Point3Spec;
@@ -1486,9 +1489,16 @@ export const checks = {
   floorFinishCoverage,
   /** Measure gaps along the explicitly selected eave of a saved roof. */
   gutterCoverage(ctx: ScriptContext, spec: GutterCoverageSpec): GutterCoverage {
+    if (spec) {
+      assertKnownOptions(spec, gutterOptions, "checks.gutterCoverage");
+      if (spec.rim) assertKnownOptions(spec.rim, gutterRimOptions, "checks.gutterCoverage rim");
+      if (Array.isArray(spec.exclusions)) {
+        for (const gap of spec.exclusions) if (gap) assertKnownOptions(gap, gutterExclusionOptions, "checks.gutterCoverage exclusion");
+      }
+    }
     return onUneditedInput(ctx, "checks.gutterCoverage", (model, slice) => {
       if (!model || !slice) return { status: "not_verified", reason: "Check the saved roof and gutters before staging any edits." };
-      if (!spec || Object.keys(spec).some(k => !gutterOptions.has(k))) {
+      if (!spec) {
         return { status: "not_verified", reason: "Give a roofId, facetIndex, eave, gutterIds and only a supported rim, exclusions and tolerances." };
       }
       return checkGutterCoverage(model.elements, spec, solidReads(ctx));

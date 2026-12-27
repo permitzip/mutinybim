@@ -165,6 +165,15 @@ it("withholds a verdict when the saved extrusion is missing its axis", async () 
   expect(await check(full, { all: true }, damaged)).toMatchObject(unknown);
 });
 
+it("refuses misspelt tolerances, rim offsets and exclusion distances", async () => {
+  const typo = { ...full, gapTolerence: mm(80) };
+  const rimTypo = { outward: mm(90), above: mm(150), abvoe: mm(40) };
+  const gapTypo = { ...interval(100, 200), form: mm(50) };
+  await expect(check(typo)).rejects.toThrow(/"gapTolerence".*"gapTolerance"/);
+  await expect(check({ ...full, rim: rimTypo })).rejects.toThrow(/"abvoe".*"above"/);
+  await expect(check({ ...full, exclusions: [gapTypo] })).rejects.toThrow(/"form".*"from"/);
+});
+
 it("refuses invalid exclusions and tolerances even when a piece spans the edge", async () => {
   for (const exclusion of [interval(100, 0), interval(-1, 100), interval(0, 4001)]) {
     expect(await check({ ...full, exclusions: [exclusion] })).toMatchObject(unknown);
