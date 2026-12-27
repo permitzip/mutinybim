@@ -219,4 +219,24 @@ describe("annual facility meters with more than one reporting frequency", () => 
       expect(full.incompleteYear).toBeUndefined();
     }
   });
+
+  it("does not fill missing steam with a monthly electricity table", () => {
+    const tabularCsv = "Monthly Electricity\n,Month,Electricity:Facility [kWh]\n,February,100";
+    const months = "January February March April May June July August September October November December".split(" ");
+    function report(february: string | null, summaryJson?: { monthlyKwh: number[] }) {
+      const meterCsv = [
+        "Date/Time,Electricity:Facility [kWh](Monthly),DistrictHeatingSteam:Facility [kWh](Monthly)",
+        ...months.flatMap((month) => month === "February" && february === null ? [] : [`${month},100,${month === "February" ? february : 50}`]),
+      ].join("\n");
+      return parseAnnualEnergyResults({ meterCsv, tabularCsv, summaryJson }, 100);
+    }
+    for (const absent of ["", null]) {
+      expect(report(absent)).toMatchObject({ incompleteYear: true, totalSiteKwh: 1750 });
+      const restored = report(absent, { monthlyKwh: [150, 150] });
+      expect(restored.totalSiteKwh).toBe(1800);
+      expect(restored.incompleteYear).toBeUndefined();
+    }
+    expect(report("0").totalSiteKwh).toBe(1750);
+    expect(report("0").incompleteYear).toBeUndefined();
+  });
 });

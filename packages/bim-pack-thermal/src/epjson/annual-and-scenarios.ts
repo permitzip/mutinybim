@@ -784,6 +784,14 @@ export function parseAnnualEnergyResults(
         mtrGas += gVal;
       }
 
+      // A tabular electricity bill can fill an electricity gap, but it cannot
+      // account for missing steam, gas or district cooling. This also covers
+      // a whole missing CSV row, where there is no cell to inspect.
+      if (meters.some((i) => i !== elecIdx)) {
+        for (const month of tabularMonths) {
+          if (!meterMonthly.has(month)) partialMeterMonths.add(month);
+        }
+      }
       // Overlay only the reported months. A partial CSV must not erase the rest of the profile.
       for (const [month, kwh] of meterMonthly) {
         // Keep the site reading when only some of its fuels are metered.
