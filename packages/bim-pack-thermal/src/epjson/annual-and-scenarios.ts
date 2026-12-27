@@ -794,19 +794,26 @@ export function parseAnnualEnergyResults(
           ? `Skipped ${headers[i]} because readings are missing. Check the full weather year.`
           : `Could not verify a full weather year for ${headers[i]}. Check for missing or repeated dates.`);
       }
-      if (intervals) {
+      // Monthly-only files also identify the twelve reporting rows. A table
+      // for one fuel must not conceal a blank in another facility meter.
+      if (year) {
         for (const i of monthlyMeters) {
           const months = new Set<number>();
-          for (const row of intervals.monthEnds) {
+          for (const row of year) {
             const cells = splitCsvLine(lines[row] ?? "");
             if (isConsumption(finiteNum(cells[i], Number.NaN))) continue;
             const month = parseMonthIndexFromLabel(cells[0] ?? "");
             if (month !== null) months.add(month);
           }
           if (!months.size) continue;
-          const column = candidates.find((j) => names[j] === names[i] && intervals.complete.has(j));
+          const column = candidates.find((j) => names[j] === names[i] && intervals?.complete.has(j));
           if (column === undefined) {
-            for (const month of months) partialMeterMonths.add(month);
+            for (const month of months) {
+              // A validated electricity bill already fills this gap in an all-electric
+              // profile. It cannot establish the total for a multi-fuel month.
+              if (meters.length === 1 && i === elecIdx && tabularMonths.has(month) && tabularElectricity.has(month)) continue;
+              partialMeterMonths.add(month);
+            }
             warnings.push(`Missing readings in ${headers[i]}. Supply a complete monthly, daily or hourly series for this meter.`);
           } else {
             fallback.set(i, { column, months });
@@ -849,8 +856,9 @@ export function parseAnnualEnergyResults(
           const reading = kwh(cells, i);
           const value = isConsumption(reading) ? reading : Number.NaN;
           // Missing readings in a verified interval year have already been
-          // flagged. Keep independent fuels. Partial CSV rows still need all cells.
-          if (intervals && !Number.isFinite(value)) continue;
+          // flagged, as have blanks in a verified monthly file. Keep the
+          // other fuels in those rows. Partial CSV rows still need all cells.
+          if (year && !Number.isFinite(value)) continue;
           mTotal = (mTotal ?? 0) + value;
           if (meter === elecIdx) eVal = value;
           if (meter === gasIdx) gVal = value;

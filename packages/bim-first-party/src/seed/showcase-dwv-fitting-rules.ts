@@ -82,7 +82,7 @@ export function showcaseDwvFittingRuleSheet(model: ModelState): readonly Command
     { type: "assign_elements_to_group", ids: ["p001-dwv-co-trunk", "p001-dwv-co-branch"], groupId: DWV_RULES_GROUP },
     {
       type: "create_text_note", itemId: "note-p001-signed-fall", ownerId: "sheet-p001",
-      at: { x: 45, y: 204 }, width: 340,
+      at: { x: 45, y: 176 }, width: 340,
       paragraphs: [
         { runs: [{ text: "DRAIN FALL EXERCISE / SANITARY FITTING RULES", bold: true }] },
         { runs: [{ text: `Drain ${drain.id}, start to end. Drop ${fall.modelledDropMm} mm over ${fall.planMm} mm horizontal. Model against design — ${fall.modelAgainstDesign}.` }] },
