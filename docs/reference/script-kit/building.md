@@ -112,6 +112,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.slabEdges`](#buildingslabedges): Read only.
 - [`building.wallOpening`](#buildingwallopening): A plain opening in a wall that nothing fills (a sleeve or framed hole for a pipe or duct), its centre `along` the wall from its start and its bottom `sill` above the wall's floor; a straight duct, pipe or conduit whose whole section passes through it, or ends inside it at a louver or wall cap, is listed as a `penetration`, not a `clash-hard`, and a part seated in it (a packaged unit's wall plenum in a louver opening, a wall cap's or intake hood's sleeve, a sidewall register's boot) meets no wall, whatever stands outside the wall's faces (a cap's hood, a register's face) being left out; a run or part that clips its rim is still a `clash-hard` that says the opening is too small or off-centre (example `duct-through-wall-opening`).
 - [`building.window`](#buildingwindow): A window in a wall, its centre `along` the wall from its start, its bottom `sill` above the wall's floor (stored as `opening.sill_mm`, the one sill every reader takes; the type's sill, else 900 mm, when left out; the kernel refuses a sill that puts the head above the wall; a `values` key such as `architecture.sill_height` is refused, and `building.setOpeningSill` changes it later); supports `partitioning` (`SINGLE_PANEL`, `DOUBLE_PANEL_VERTICAL`, `DOUBLE_PANEL_HORIZONTAL`/`"double_hung"`, `TRIPLE_PANEL_VERTICAL`, etc.), `frameDepth`, and `external`; `material` is the frame, and `glazingMaterial` the glass (category `glazing`; left out, its type's, then its storefront's, else the usual glass); returns its id.
+- [`building.matchSchedule`](#buildingmatchschedule): Joins schedule rows (a finish or door schedule read from a specification, one object per row) to rooms or spaces by number, or openings by mark, and reconciles the counts both ways: rows that name nothing in the model, rows with no mark, rooms, spaces or openings no row names, and marks repeated on rows or on elements.
 - [`building.spaceUses`](#buildingspaceuses): Lists the built-in and add-on space uses with what each sets: occupant density per 1,000 ft², outdoor air per person and per ft², exhaust per ft², a recirculation limit where the room must be exhausted, and `ventilationCite`, the table row to cite.
 - [`building.occupancy`](#buildingoccupancy): Each space's people beside the code table's count for its use: `density` with its citation, `tablePeople`, `designPeople`, `relation` (`table`, `equal`, `above`, `below`, or `unknown` with `unknownReason`), the recorded reason, `approval`, and `needsApproval` with `approvalClause` when fewer people than the table are designed for.
 - [`building.space`](#buildingspace): A space (room) with its number, name, optional `use` (catalog id like `"office_space"` / `"conference_meeting"` or explicit `PinnedSpaceUse`), and explicit `occupants` override on a level, with `occupantsBasis` saying why it differs from the use's table count; returns its id.
@@ -141,7 +142,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.siteLocation`](#buildingsitelocation): Reads the model's site geographic location, climate/weather reference, design-day conditions, Plan North vs True North (`trueNorthDeg`, `planNorthLabel`, `isRotatedFromTrueNorth`), and derived ISA barometric pressure.
 - [`building.setSiteLocation`](#buildingsetsitelocation): Sets or updates geographic location (WGS84 lat/lon/elevation/timeZone), pinned climate/weather ref, and summer/winter design-day conditions on the model's site (`set_site_location`).
 - [`building.spaceBoundaries`](#buildingspaceboundaries): Extracts deterministic 3D analytical space boundaries (walls, floors, roofs/ceilings, virtual air-walls / adiabatic overrides via `boundaryOverride` & `adjacency.kind === "air_boundary"`, Open-to-Below voids via `spaceRole === "void_open_to_below"` + `verticalVoidLinks` + `excludedVoidAreaM2` / `occupiedFloorAreaM2`, hosted window/door sub-surfaces, outward normals, net/gross areas, WWR, watertight closure, reflex corners, and shading overhangs) for one space or the whole model.
-- [`building.envelopeAudit`](#buildingenvelopeaudit): Audits all extracted 3D space boundaries for EnergyPlus/thermal readiness: flags non-convex spaces (reflex corners), unclosed spaces, ambiguous default heights, legacy text thermal values (U-values/SHGC), out-of-bounds or overlapping hosted openings, and overall WWR.
+- [`building.envelopeAudit`](#buildingenvelopeaudit): Audits all extracted 3D space boundaries for EnergyPlus/thermal readiness: flags non-convex spaces (reflex corners), unclosed spaces, ambiguous default heights, legacy text thermal values (U-values/SHGC), out-of-bounds or overlapping hosted openings, openings to outdoors with nothing in them (`unfilledOpenings`), and overall WWR.
 - [`building.setUnitSystem`](#buildingsetunitsystem): Sets the model display unit system (`"imperial"` or `"metric"`) via `set_model_unit_system`, reading the current unit system automatically and acting as a no-op when already set.
 - [`building.setSiteCrs`](#buildingsetsitecrs): Sets projected CRS (`crsCode`, `crsLabel`), horizontal/vertical datum (`NAD83`/`NAVD88`), linear unit (`m`/`ft`/`ftUS`), combined grid-to-ground scale factor, and survey benchmarks on the project site. `projectBaseElevation` ties project zero to the vertical datum (`units.ft(15)`: model z = 0 reads 15.00' NAVD88), for datum views.
 - [`building.siteCrs`](#buildingsitecrs): Reads the project site's projected CRS, horizontal/vertical datum, grid scale factor, and benchmarks (`null` when unset).
@@ -3004,7 +3005,7 @@ export default defineScript({
 
 ## building.curtainWall
 
-A glazed architectural storefront / curtain wall from `from` to `to` with its own mullions and glass in plan, elevation, section, 3D and stills, and optional `mullionMaterial` and `glazingMaterial`; returns its id. A view at coarse detail draws the wall as one block. Host doors and windows in it: mullions land at each jamb, a bar at each head and raised sill, and no mullion, track or glass crosses them. A swinging door in it has a glazed leaf in the mullions' finish; `glazedLeaf: false` keeps it solid. `mullions` sets the spacing, positions, face width and transoms (see `building.setMullions`).
+A glazed architectural storefront / curtain wall from `from` to `to` with its own mullions and glass in plan, elevation, section, 3D and stills, and optional `mullionMaterial` and `glazingMaterial`; returns its id. A view at coarse detail draws the wall as one block. Host doors and windows in it: mullions land at each jamb, a bar at each head and raised sill, and no mullion, track or glass crosses them. A swinging door in it has a glazed leaf in the mullions' finish; `glazedLeaf: false` keeps it solid. `mullions` sets the spacing, positions, face width and transoms (see `building.setMullions`). Set in a `building.wallOpening` of another wall, it counts as that wall's glass in the envelope and load tools, with `architecture.thermal_transmittance` (W/(m²·K)) and `architecture.shgc` from its `values` (example `storefront-in-wall-opening`).
 
 ```ts
 curtainWall(ctx: ScriptContext, spec: WallSpec & { readonly mullionMaterial?: string; readonly glazingMaterial?: string; readonly mullions?: MullionSpec }): string
@@ -4022,7 +4023,7 @@ export default defineScript({
 
 ## building.wallOpening
 
-A plain opening in a wall that nothing fills (a sleeve or framed hole for a pipe or duct), its centre `along` the wall from its start and its bottom `sill` above the wall's floor; a straight duct, pipe or conduit whose whole section passes through it, or ends inside it at a louver or wall cap, is listed as a `penetration`, not a `clash-hard`, and a part seated in it (a packaged unit's wall plenum in a louver opening, a wall cap's or intake hood's sleeve, a sidewall register's boot) meets no wall, whatever stands outside the wall's faces (a cap's hood, a register's face) being left out; a run or part that clips its rim is still a `clash-hard` that says the opening is too small or off-centre (example `duct-through-wall-opening`). Cut as a beam pocket, a girder or column passing through it meets no wall in `struct.member_clash`, and one too big for it still clashes (example `beam-pocket-check`). Use `diameter` for a round bore or `width` and `height` for a rectangle. Returns its id.
+A plain opening in a wall that nothing fills (a sleeve or framed hole for a pipe or duct), its centre `along` the wall from its start and its bottom `sill` above the wall's floor; a straight duct, pipe or conduit whose whole section passes through it, or ends inside it at a louver or wall cap, is listed as a `penetration`, not a `clash-hard`, and a part seated in it (a packaged unit's wall plenum in a louver opening, a wall cap's or intake hood's sleeve, a sidewall register's boot) meets no wall, whatever stands outside the wall's faces (a cap's hood, a register's face) being left out; a run or part that clips its rim is still a `clash-hard` that says the opening is too small or off-centre (example `duct-through-wall-opening`). Cut as a beam pocket, a girder or column passing through it meets no wall in `struct.member_clash`, and one too big for it still clashes (example `beam-pocket-check`). To outdoors with nothing in it, it is not glass: the loads count it as wall, and `building.envelopeAudit` names it. Use `diameter` for a round bore or `width` and `height` for a rectangle. Returns its id.
 
 ```ts
 wallOpening(ctx: ScriptContext, spec: WallOpeningSpec): string
@@ -4068,6 +4069,34 @@ export default defineScript({
   run(ctx) {
     const walls = building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], closed: true, thickness: units.in(8), height: units.ft(10) });
     building.window(ctx, { wall: walls.element(2), along: units.ft(10), width: units.in(48), height: units.in(48), sill: units.ft(3), partitioning: "DOUBLE_PANEL_HORIZONTAL", glazingMaterial: "architecture.clear_glazing" });
+  },
+});
+```
+
+</details>
+
+## building.matchSchedule
+
+Joins schedule rows (a finish or door schedule read from a specification, one object per row) to rooms or spaces by number, or openings by mark, and reconciles the counts both ways: rows that name nothing in the model, rows with no mark, rooms, spaces or openings no row names, and marks repeated on rows or on elements. Marks match without case or surrounding spaces. Supply elementIds to compare a selection. Use documents.readDrawingSchedule for a linked vector specification. Include the target kind in reads.kinds.
+
+```ts
+matchSchedule(ctx: ScriptContext, spec: ScheduleMatchSpec): ScheduleMatch
+```
+
+Topics: schedule, finish schedule, door schedule, specification, join, reconcile, room number, mark, unmatched
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["room"] },
+  parameters: {},
+  run(ctx) {
+    const finishes = [{ room: "101", floor: "Sealed concrete" }, { room: "102", floor: "Resilient sheet" }, { room: "105", floor: "Ceramic tile" }];
+    const join = building.matchSchedule(ctx, { rows: finishes, key: "room", to: "room" });
+    ctx.report("Finish schedule against the rooms", { summary: join.summary, unmatchedRows: join.unmatchedRows, unscheduled: join.unscheduled });
   },
 });
 ```
@@ -5522,13 +5551,13 @@ export default defineScript({
 
 ## building.envelopeAudit
 
-Audits all extracted 3D space boundaries for EnergyPlus/thermal readiness: flags non-convex spaces (reflex corners), unclosed spaces, ambiguous default heights, legacy text thermal values (U-values/SHGC), out-of-bounds or overlapping hosted openings, and overall WWR.
+Audits all extracted 3D space boundaries for EnergyPlus/thermal readiness: flags non-convex spaces (reflex corners), unclosed spaces, ambiguous default heights, legacy text thermal values (U-values/SHGC), out-of-bounds or overlapping hosted openings, openings to outdoors with nothing in them (`unfilledOpenings`), and overall WWR. A storefront set in a wall opening counts as glass of that wall.
 
 ```ts
 envelopeAudit(ctx: ScriptContext): EnvelopeAuditReport
 ```
 
-Topics: envelope, audit, non-convex, reflex, unclosed, u-value, legacy text, wwr, energyplus, thermal readiness
+Topics: envelope, audit, non-convex, reflex, unclosed, u-value, legacy text, wwr, storefront, empty opening, energyplus, thermal readiness
 
 <details><summary>Example script</summary>
 
@@ -5768,28 +5797,48 @@ const distribution: Basis = {
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["grid", "part", "part_type"] },
-  parameters: {},
-  run(ctx) {
-    const level = building.level(ctx, { name: "Asset generation example", elevation: units.mm(0) });
-    const status = [greenhouse, distribution].map((basis) => {
+  reads: { levels: true, kinds: ["grid", "part", "part_type", "organization"] },
+  parameters: {
+    initialOnly: { type: "boolean", label: "Save the initial candidate without regrading it", default: false },
+    regenerateOnly: { type: "boolean", label: "Regrade just one member on the saved candidate", default: false },
+    tryLocked: { type: "boolean", label: "Control: try to move a held frame leg", default: false },
+  },
+  run(ctx, { initialOnly, regenerateOnly, tryLocked }) {
+    if (initialOnly && regenerateOnly) throw new Error("Choose either initial placement or a saved-candidate regeneration.");
+    if (tryLocked && !regenerateOnly) throw new Error("The held-frame control runs only on a saved candidate.");
+    const levelId = "asset-generation-sample-level";
+    const level = regenerateOnly ? levelId : building.level(ctx, { id: levelId, name: "Asset generation example", elevation: units.mm(0) });
+    const status = regenerateOnly ? [] : [greenhouse, distribution].map((basis) => {
       const proof = building.previewAssetBasis(basis);
       const placed = building.placeAssetBasis(ctx, basis, { level, reviewedSha256: proof.sha256 });
       const slope = proof.members[0]?.slope;
       return `${proof.name}: ${proof.grids.length} datum lines, ${placed.placed.length} member bodies, first axis slope ${slope}, ${proof.provisional.length} provisional`;
     });
+    if (!initialOnly) {
+      // Regrade the stated member only. The leg and annex are explicitly held.
+      const regraded: Basis = { ...greenhouse, revision: "basis-regraded", members: greenhouse.members.map((m) =>
+        m.id === "grade" ? { ...m, b: { ...m.b, height: 2.9 } } :
+        tryLocked && m.id === "leg" ? { ...m, b: { ...m.b, height: 3.12 } } : m) };
+      const regenerated = building.placeAssetBasis(ctx, regraded, { level, reviewedSha256: building.previewAssetBasis(regraded).sha256,
+        previous: greenhouse, locked: ["sample-growing-hall-zone-service", "sample-growing-hall-member-leg"] });
+      ctx.report("Native regeneration", { regenerated: regenerated.regenerated, retained: regenerated.retained, locked: regenerated.locked });
+      status.push(`regraded ${regenerated.regenerated.length} member, kept ${regenerated.retained.length} unchanged`);
+    }
     const revised = { ...greenhouse, revision: "basis-two", zones: greenhouse.zones.map((zone) => zone.id === "service" ? { ...zone, top: 3.40 } : zone) };
     const diff = building.compareAssetBases(greenhouse, revised);
     ctx.report("Proposed revision, not applied", diff);
-    // Leave 10 ft around the outermost grid lines for their labels.
-    const corner = (x: number, y: number) => ({ x: units.ft(originFt + x), y: units.ft(originFt + y) });
-    const plan = documents.planView(ctx, {
-      level, name: "Two design bases", scale: 75, viewTop: units.ft(15),
-      crop: { from: corner(-10, -10), to: corner(125, 62) },
-    });
-    const sheet = documents.sheet(ctx, { number: "G-060", name: "Asset generation proof" });
-    documents.place(ctx, sheet, plan, { x: units.mm(370), y: units.mm(310) });
-    ctx.note({ publicNote: "Build the declared datum grids and rectangular member candidates for two synthetic asset bases." });
+    if (!regenerateOnly) {
+      // Leave 10 ft around the outermost grid lines for their labels.
+      const corner = (x: number, y: number) => ({ x: units.ft(originFt + x), y: units.ft(originFt + y) });
+      const plan = documents.planView(ctx, {
+        level, name: "Two design bases", scale: 75, viewTop: units.ft(15),
+        crop: { from: corner(-10, -10), to: corner(125, 62) },
+      });
+      const sheet = documents.sheet(ctx, { number: "G-060", name: "Asset generation proof" });
+      documents.place(ctx, sheet, plan, { x: units.mm(370), y: units.mm(310) });
+    }
+    ctx.note({ publicNote: regenerateOnly ? "Regenerate only the reviewed candidate member. Retain the datum lines, leg and annex." :
+      "Build the declared datum grids and rectangular member candidates for two synthetic asset bases." });
     ctx.label(status.join("; "));
   },
 });
@@ -5858,28 +5907,48 @@ const distribution: Basis = {
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["grid", "part", "part_type"] },
-  parameters: {},
-  run(ctx) {
-    const level = building.level(ctx, { name: "Asset generation example", elevation: units.mm(0) });
-    const status = [greenhouse, distribution].map((basis) => {
+  reads: { levels: true, kinds: ["grid", "part", "part_type", "organization"] },
+  parameters: {
+    initialOnly: { type: "boolean", label: "Save the initial candidate without regrading it", default: false },
+    regenerateOnly: { type: "boolean", label: "Regrade just one member on the saved candidate", default: false },
+    tryLocked: { type: "boolean", label: "Control: try to move a held frame leg", default: false },
+  },
+  run(ctx, { initialOnly, regenerateOnly, tryLocked }) {
+    if (initialOnly && regenerateOnly) throw new Error("Choose either initial placement or a saved-candidate regeneration.");
+    if (tryLocked && !regenerateOnly) throw new Error("The held-frame control runs only on a saved candidate.");
+    const levelId = "asset-generation-sample-level";
+    const level = regenerateOnly ? levelId : building.level(ctx, { id: levelId, name: "Asset generation example", elevation: units.mm(0) });
+    const status = regenerateOnly ? [] : [greenhouse, distribution].map((basis) => {
       const proof = building.previewAssetBasis(basis);
       const placed = building.placeAssetBasis(ctx, basis, { level, reviewedSha256: proof.sha256 });
       const slope = proof.members[0]?.slope;
       return `${proof.name}: ${proof.grids.length} datum lines, ${placed.placed.length} member bodies, first axis slope ${slope}, ${proof.provisional.length} provisional`;
     });
+    if (!initialOnly) {
+      // Regrade the stated member only. The leg and annex are explicitly held.
+      const regraded: Basis = { ...greenhouse, revision: "basis-regraded", members: greenhouse.members.map((m) =>
+        m.id === "grade" ? { ...m, b: { ...m.b, height: 2.9 } } :
+        tryLocked && m.id === "leg" ? { ...m, b: { ...m.b, height: 3.12 } } : m) };
+      const regenerated = building.placeAssetBasis(ctx, regraded, { level, reviewedSha256: building.previewAssetBasis(regraded).sha256,
+        previous: greenhouse, locked: ["sample-growing-hall-zone-service", "sample-growing-hall-member-leg"] });
+      ctx.report("Native regeneration", { regenerated: regenerated.regenerated, retained: regenerated.retained, locked: regenerated.locked });
+      status.push(`regraded ${regenerated.regenerated.length} member, kept ${regenerated.retained.length} unchanged`);
+    }
     const revised = { ...greenhouse, revision: "basis-two", zones: greenhouse.zones.map((zone) => zone.id === "service" ? { ...zone, top: 3.40 } : zone) };
     const diff = building.compareAssetBases(greenhouse, revised);
     ctx.report("Proposed revision, not applied", diff);
-    // Leave 10 ft around the outermost grid lines for their labels.
-    const corner = (x: number, y: number) => ({ x: units.ft(originFt + x), y: units.ft(originFt + y) });
-    const plan = documents.planView(ctx, {
-      level, name: "Two design bases", scale: 75, viewTop: units.ft(15),
-      crop: { from: corner(-10, -10), to: corner(125, 62) },
-    });
-    const sheet = documents.sheet(ctx, { number: "G-060", name: "Asset generation proof" });
-    documents.place(ctx, sheet, plan, { x: units.mm(370), y: units.mm(310) });
-    ctx.note({ publicNote: "Build the declared datum grids and rectangular member candidates for two synthetic asset bases." });
+    if (!regenerateOnly) {
+      // Leave 10 ft around the outermost grid lines for their labels.
+      const corner = (x: number, y: number) => ({ x: units.ft(originFt + x), y: units.ft(originFt + y) });
+      const plan = documents.planView(ctx, {
+        level, name: "Two design bases", scale: 75, viewTop: units.ft(15),
+        crop: { from: corner(-10, -10), to: corner(125, 62) },
+      });
+      const sheet = documents.sheet(ctx, { number: "G-060", name: "Asset generation proof" });
+      documents.place(ctx, sheet, plan, { x: units.mm(370), y: units.mm(310) });
+    }
+    ctx.note({ publicNote: regenerateOnly ? "Regenerate only the reviewed candidate member. Retain the datum lines, leg and annex." :
+      "Build the declared datum grids and rectangular member candidates for two synthetic asset bases." });
     ctx.label(status.join("; "));
   },
 });
@@ -5889,10 +5958,10 @@ export default defineScript({
 
 ## building.placeAssetBasis
 
-Stages new native model-local gridlines and fully specified rectangular members using an exact reviewed preview digest. Report-only geometry is not placed, and an existing authored model is not regenerated or overwritten. Apply only through the usual model preview and approval.
+Stages new native model-local gridlines and fully specified rectangular members using an exact reviewed preview digest. Report-only geometry is not placed. Pass the earlier placed basis as `previous` to regenerate only changed members in place under their stable IDs; IDs in `locked` (a frame or annex) must be unchanged, and a changed frame, datum line or ID set is refused. Apply only through the usual model preview and approval. Regeneration reads grid, part, part_type and organization records and verifies the previous saved geometry, exclusive type usage and locks before staging. Zone and section revisions are returned as basis evidence, not native edits.
 
 ```ts
-placeAssetBasis(ctx: ScriptContext, basis: AssetDesignBasis, spec: { level: string; reviewedSha256: string }): { gridIds: readonly string[]; placed: readonly string[]; referenceOnly: readonly string[]; proof: GeneratedAssetBasis }
+placeAssetBasis(ctx: ScriptContext, basis: AssetDesignBasis, spec: { level: string; reviewedSha256: string; previous?: AssetDesignBasis; locked?: readonly string[] }): { gridIds: readonly string[]; placed: readonly string[]; regenerated: readonly string[]; retained: readonly string[]; referenceOnly: readonly string[]; locked: readonly string[]; changed: readonly string[]; proof: GeneratedAssetBasis }
 ```
 
 Topics: parametric generation, asset basis, member placement, candidate geometry, model-local
@@ -5948,28 +6017,48 @@ const distribution: Basis = {
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["grid", "part", "part_type"] },
-  parameters: {},
-  run(ctx) {
-    const level = building.level(ctx, { name: "Asset generation example", elevation: units.mm(0) });
-    const status = [greenhouse, distribution].map((basis) => {
+  reads: { levels: true, kinds: ["grid", "part", "part_type", "organization"] },
+  parameters: {
+    initialOnly: { type: "boolean", label: "Save the initial candidate without regrading it", default: false },
+    regenerateOnly: { type: "boolean", label: "Regrade just one member on the saved candidate", default: false },
+    tryLocked: { type: "boolean", label: "Control: try to move a held frame leg", default: false },
+  },
+  run(ctx, { initialOnly, regenerateOnly, tryLocked }) {
+    if (initialOnly && regenerateOnly) throw new Error("Choose either initial placement or a saved-candidate regeneration.");
+    if (tryLocked && !regenerateOnly) throw new Error("The held-frame control runs only on a saved candidate.");
+    const levelId = "asset-generation-sample-level";
+    const level = regenerateOnly ? levelId : building.level(ctx, { id: levelId, name: "Asset generation example", elevation: units.mm(0) });
+    const status = regenerateOnly ? [] : [greenhouse, distribution].map((basis) => {
       const proof = building.previewAssetBasis(basis);
       const placed = building.placeAssetBasis(ctx, basis, { level, reviewedSha256: proof.sha256 });
       const slope = proof.members[0]?.slope;
       return `${proof.name}: ${proof.grids.length} datum lines, ${placed.placed.length} member bodies, first axis slope ${slope}, ${proof.provisional.length} provisional`;
     });
+    if (!initialOnly) {
+      // Regrade the stated member only. The leg and annex are explicitly held.
+      const regraded: Basis = { ...greenhouse, revision: "basis-regraded", members: greenhouse.members.map((m) =>
+        m.id === "grade" ? { ...m, b: { ...m.b, height: 2.9 } } :
+        tryLocked && m.id === "leg" ? { ...m, b: { ...m.b, height: 3.12 } } : m) };
+      const regenerated = building.placeAssetBasis(ctx, regraded, { level, reviewedSha256: building.previewAssetBasis(regraded).sha256,
+        previous: greenhouse, locked: ["sample-growing-hall-zone-service", "sample-growing-hall-member-leg"] });
+      ctx.report("Native regeneration", { regenerated: regenerated.regenerated, retained: regenerated.retained, locked: regenerated.locked });
+      status.push(`regraded ${regenerated.regenerated.length} member, kept ${regenerated.retained.length} unchanged`);
+    }
     const revised = { ...greenhouse, revision: "basis-two", zones: greenhouse.zones.map((zone) => zone.id === "service" ? { ...zone, top: 3.40 } : zone) };
     const diff = building.compareAssetBases(greenhouse, revised);
     ctx.report("Proposed revision, not applied", diff);
-    // Leave 10 ft around the outermost grid lines for their labels.
-    const corner = (x: number, y: number) => ({ x: units.ft(originFt + x), y: units.ft(originFt + y) });
-    const plan = documents.planView(ctx, {
-      level, name: "Two design bases", scale: 75, viewTop: units.ft(15),
-      crop: { from: corner(-10, -10), to: corner(125, 62) },
-    });
-    const sheet = documents.sheet(ctx, { number: "G-060", name: "Asset generation proof" });
-    documents.place(ctx, sheet, plan, { x: units.mm(370), y: units.mm(310) });
-    ctx.note({ publicNote: "Build the declared datum grids and rectangular member candidates for two synthetic asset bases." });
+    if (!regenerateOnly) {
+      // Leave 10 ft around the outermost grid lines for their labels.
+      const corner = (x: number, y: number) => ({ x: units.ft(originFt + x), y: units.ft(originFt + y) });
+      const plan = documents.planView(ctx, {
+        level, name: "Two design bases", scale: 75, viewTop: units.ft(15),
+        crop: { from: corner(-10, -10), to: corner(125, 62) },
+      });
+      const sheet = documents.sheet(ctx, { number: "G-060", name: "Asset generation proof" });
+      documents.place(ctx, sheet, plan, { x: units.mm(370), y: units.mm(310) });
+    }
+    ctx.note({ publicNote: regenerateOnly ? "Regenerate only the reviewed candidate member. Retain the datum lines, leg and annex." :
+      "Build the declared datum grids and rectangular member candidates for two synthetic asset bases." });
     ctx.label(status.join("; "));
   },
 });
