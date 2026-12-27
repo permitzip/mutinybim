@@ -2,7 +2,7 @@
 /**
  * @jest-environment node
  *
- * M-321 (#2505): the cooling load of the rooms on RTU-1 by hour, live, added
+ * M-322 (#2505): the cooling load of the rooms on RTU-1 by hour, live, added
  * at the same hour and room by room.
  */
 import { buildSheetSceneFor, commandSchema, evaluateChart, executeCommand, findImpactedSheets, withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
@@ -25,7 +25,7 @@ function chartOf(model: ModelState, id: string) {
   return result.drawing;
 }
 
-describe("Showcase M-321 cooling load by hour", () => {
+describe("Showcase M-322 cooling load by hour", () => {
   const model = createShowcaseDemoModel();
   const rooms = (m: ModelState) => chartOf(m, COOLING_HOURS_CHARTS.rooms).series;
 

@@ -9862,7 +9862,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseUnitSchematicView());
   m = runCmds(m, showcaseUnitSchematicSheet(m));
   m = runCmds(m, showcasePsychrometric());
-  // M-321: the cooling load of RTU-1's rooms by hour, live from the quick estimate.
+  // M-322: the cooling load of RTU-1's rooms by hour, live from the quick estimate.
   m = runCmds(m, showcaseCoolingHours());
   // M-317: a rooftop unit's capacity tables typed in as a maker prints them, with every cell that isn't the maker's own marked.
   m = runCmds(m, showcaseCapacityTableSheet());
