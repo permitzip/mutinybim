@@ -56,6 +56,8 @@ it("leaves the flex linked, with the reason, when its axis is missing or contrad
   });
   const axis = ifcFlexAxis();
   const cases: ReadonlyArray<readonly [ReturnType<typeof changed>, RegExp]> = [
+    [changed((p) => ({ ...p, geometry: { ...p.geometry, meshes: undefined } })), /does not match the tube/],
+    [changed((p) => ({ ...p, geometry: { ...p.geometry, axis: axis.map((q, i) => i === Math.floor(axis.length / 2) ? { ...q, y: 470600 } : q) } })), /does not match the tube/],
     [changed((p) => ({ ...p, geometry: { ...p.geometry, axis: undefined } })), /no readable three-dimensional axis/],
     [changed((p) => ({ ...p, geometry: { ...p.geometry, axis: axis.map((q, i) => (i === 3 ? { ...q, z: q.z + 900 } : q)) } })), /axis leaves the body bounds/],
     [changed((p) => ({ ...p, geometry: { ...p.geometry, axis: [{ ...axis[0]!, x: axis[0]!.x - 50 }, ...axis.slice(1)] } })), /axis does not meet the two port centres/],

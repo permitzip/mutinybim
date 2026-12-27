@@ -11,7 +11,7 @@ import type { Beam, BimElement, Column, Component, ElementId, Level, MepSystem, 
 import { checkCeilingHole, checkCeilingOutline, type HoleFault } from "../ceilings/outline";
 import { CEILING_HEIGHT_MAX_MM, CEILING_HOLES_MAX, CEILING_OUTLINE_MAX_POINTS, CEILING_THICKNESS_MAX_MM, type Ceiling } from "../ceilings/types";
 import { AIR_RUN_DOMAIN, FITTING_TYPES, RUN_DOMAINS, type FittingType, type HostedOn, type RunPoint, type RunPort } from "../routing/types";
-import { angleBetween, dir3, dist3, dot3, hostedPoints, segmentAxis, segmentLength3, sub3 } from "../routing/geometry";
+import { angleBetween, dir3, dist3, dot3, hostedPoints, segmentAxis, segmentLength3, sub3, unit3 } from "../routing/geometry";
 import { FLEX_DOMAIN, FLEX_LENGTH_LIMIT_MM } from "../routing/flex";
 import { hasSides, onItsSide } from "../routing/orientation";
 import { matchesBranchHeading, OPPOSITE_BRANCH_PORT, oppositeHostedOn } from "../routing/hosted-double";
@@ -60,7 +60,7 @@ import { TURNED_APART, namedAsJoined, turnedFromEachOther, uprightWidthAxis } fr
 import { selfIntersects } from "../spaces/space-geometry";
 import { bodyHeightProblem, roomRings, statedHeightNotes } from "./room-import";
 import { cutBody, cutFoot, cutTop, footSpan, withoutTopCuts, type CutBody } from "./wall-top";
-import { FOOT_CUTS, OUTLINE_WITH_HOLES, TOP_CUTS, UNCLASSED_OPTION, type ImportExtrusion, type ImportFeature, type ImportGroup, type ImportJoin, type ImportPoint, type ImportPort, type ImportProduct, type ImportRuleResult } from "./types";
+import { FOOT_CUTS, MESH_GEOMETRY, OUTLINE_WITH_HOLES, TOP_CUTS, UNCLASSED_OPTION, type ImportExtrusion, type ImportFeature, type ImportGroup, type ImportJoin, type ImportPoint, type ImportPort, type ImportProduct, type ImportRuleResult } from "./types";
 
 /**
  * The kernel's import rules: one per generic kind, reading only geometry and
@@ -1684,6 +1684,39 @@ function trimmedRunEnd(ctx: ImportRuleContext, p: ImportProduct, face: ImportPoi
   return Math.hypot(v.x - along * axis.x, v.y - along * axis.y, v.z - along * axis.z) <= MEET_MM ? at : face;
 }
 
+/** The native writer gives each axis station one circular ring. Check in world coordinates
+ * so a rotated placement can turn the ring's seam without changing its centre or radius.
+ * A vertex rounded to 0.01 mm in the file can move by up to sqrt(3) * 0.005 mm.
+ */
+function matchesFlexTube(p: ImportProduct, axis: readonly ImportPoint[], radius: number): boolean {
+  const { meshes, extrusions, sweptDisks, unread } = p.geometry;
+  const mesh = meshes?.[0];
+  const sides = 32;
+  if (!mesh || meshes?.length !== 1 || extrusions.length || sweptDisks?.length || (unread && unread !== MESH_GEOMETRY) ||
+      mesh.positionsMm.length !== axis.length * sides * 3 || mesh.indices.length !== (axis.length - 1) * sides * 6) return false;
+  const v = mesh.positionsMm;
+  const chord = 2 * radius * Math.sin(Math.PI / sides);
+  for (const [i, centre] of axis.entries()) {
+    const tangent = unit3(sub3(axis[i + 1] ?? centre, axis[i - 1] ?? centre));
+    if (!(dot3(tangent, tangent) > 0.99)) return false;
+    const point = (j: number) => {
+      const k = 3 * (i * sides + j % sides);
+      return { x: v[k] ?? NaN, y: v[k + 1] ?? NaN, z: v[k + 2] ?? NaN };
+    };
+    for (let j = 0; j < sides; j++) {
+      const q = point(j);
+      if (!(Math.abs(dist3(centre, q) - radius) <= 0.01 &&
+          Math.abs(dot3(sub3(q, centre), tangent)) <= 0.01 &&
+          Math.abs(dist3(q, point(j + 1)) - chord) <= 0.02 &&
+          Math.abs(dist3(q, point(j + sides / 2)) - 2 * radius) <= 0.02)) return false;
+      if (i === 0) continue;
+      const a = (i - 1) * sides + j, b = (i - 1) * sides + (j + 1) % sides;
+      if ([a, b, a + sides, b, b + sides, a + sides].some((index, k) => mesh.indices[a * 6 + k] !== index)) return false;
+    }
+  }
+  return true;
+}
+
 /** Read explicit flex only. A curved mesh or a chord is not an editable centreline. */
 function flexAxis(p: ImportProduct): { readonly points: readonly ImportPoint[]; readonly diameter: number } | string {
   const { axis, bounds } = p.geometry;
@@ -1706,6 +1739,7 @@ function flexAxis(p: ImportProduct): { readonly points: readonly ImportPoint[]; 
   const matches = (at: ImportPoint, other: ImportPoint) => dist3(at, start) <= MEET_MM && dist3(other, end) <= MEET_MM;
   if (!matches(a.position, b.position) && !matches(b.position, a.position)) return "its flexible axis does not meet the two port centres";
   if (a.size?.shape !== "round" || b.size?.shape !== "round" || !Number.isFinite(a.size.diameter) || !Number.isFinite(b.size.diameter) || a.size.diameter <= 0 || b.size.diameter <= 0 || Math.abs(a.size.diameter - b.size.diameter) > 0.01) return "its flex ports do not say the same round size";
+  if (!matchesFlexTube(p, axis, a.size.diameter / 2)) return "its flexible axis or diameter does not match the tube";
   return { points: axis, diameter: a.size.diameter };
 }
 

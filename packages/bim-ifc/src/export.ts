@@ -1045,6 +1045,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       console.error(`[bim-ifc] a record's writer threw; the record ${what} left out of the file`, { elementId: el.id, kind: el.kind, err });
       g.dropFrom(from);
       geo.dropFrom(from);
+      if (axisContext && axisContext.ref > from) axisContext = undefined;
       guids.undo();
       warnings.length = warned;
       Object.assign(counts, before);

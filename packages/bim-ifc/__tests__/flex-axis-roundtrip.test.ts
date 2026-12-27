@@ -1,7 +1,8 @@
 /** @jest-environment node */
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
-import { asRevision, DEFAULT_SETTINGS, flexPoints, landImport, portInfo, withUpgradePolicy, type ModelState, type RunSegment } from "@permitzip/bim-kernel";
-import { exportIfc, importIfc, readIfcSource, readStep } from "../src";
+import { asElementId, asRevision, DEFAULT_SETTINGS, flexPoints, landImport, portInfo, withUpgradePolicy, type ModelState, type RunSegment } from "@permitzip/bim-kernel";
+import { syntheticModel, PROJECT_ID, TIME_STAMP } from "./c5i-model";
+import { danglingReferences, exportIfc, importIfc, readIfcSource, readStep } from "../src";
 import { ofType, ref, refs, text } from "./a13a-ifc-support";
 
 const target: ModelState = { modelId: "readback", revision: asRevision(0), elements: {}, connections: [], settings: DEFAULT_SETTINGS };
@@ -47,6 +48,24 @@ it("lands all native flex centreline samples, dimensions and reciprocal joins fr
     }
   }
 }, 120_000);
+
+it("drops a failed first flex and still writes the next run's Axis context", () => {
+  const sample = flex[0]!;
+  const run = { ...sample, links: {}, levelId: asElementId("lvl-1"), systemId: asElementId("sys-sa") };
+  const broken = { ...run, id: asElementId("aa-broken"), insulation: { kind: "wrap" as const, thicknessMm: 20, material: "synthetic" } };
+  Reflect.set(broken.insulation, "material", 12);
+  const good = { ...run, id: asElementId("zz-good") };
+  const log = jest.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const out = exportIfc({ model: syntheticModel([broken, good]), project: { id: PROJECT_ID, name: "Rollback" }, timeStamp: TIME_STAMP });
+    expect(out.report.globalIds[broken.id]).toBeUndefined();
+    expect(out.report.globalIds[good.id]).toBeDefined();
+    expect(danglingReferences(readStep(out.text))).toEqual([]);
+    expect(readIfcSource(out.text, input).products.find((p) => p.sourceId === out.report.globalIds[good.id])?.geometry.axis).toHaveLength(flexPoints(good).length);
+  } finally {
+    log.mockRestore();
+  }
+});
 
 function firstFlex() {
   const parsed = readStep(file.text);

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { flexCurve, landImport, planIfcImport, type Command, type ImportExtrusion, type ImportGroup, type ImportPoint, type ImportPort, type ImportProduct, type ImportSource, type ModelState } from "@permitzip/bim-kernel";
+import { fittingMesh, flexCurve, flexRings, landImport, planIfcImport, type Command, type ImportExtrusion, type ImportGroup, type ImportPoint, type ImportPort, type ImportProduct, type ImportSource, type ModelState } from "@permitzip/bim-kernel";
 
 /**
  * M-720 (#2332): a flex duct read back from an IFC file the way MutinyBIM writes one.
@@ -106,13 +106,15 @@ export function ifcFlexSource(): ImportSource {
       port(p(G.duct, "end"), "End", FLEX_START, { x: 1, y: 0, z: 0 }, p(G.flex, "start")),
     ],
   };
-  // The tube is a mesh the reader keeps only as its box; the axis is what the flex is read from.
+  // Keep the tube as well as the Axis so the importer can check each cross-section.
   const axis = ifcFlexAxis();
   const flexBounds = boundsOf(axis, DIAMETER / 2);
+  const rings = flexRings({ start: FLEX_START, end: FLEX_END, flex: { path: axis.slice(1, -1) }, size: { shape: "round", diameter: DIAMETER } });
+  const mesh = fittingMesh({ family: null, tubes: [{ rings, faceted: false }], plates: [], faces: {}, takeoffs: {} });
   const flex: ImportProduct = {
     ...base(G.flex, "203.2 mm round Supply Air flex", flexBounds),
     predefinedType: "FLEXIBLESEGMENT",
-    geometry: { extrusions: [], axis, bounds: flexBounds, unread: null },
+    geometry: { extrusions: [], axis, bounds: flexBounds, meshes: [{ positionsMm: mesh.positions, indices: mesh.indices }], unread: "a mesh" },
     ports: [
       port(p(G.flex, "start"), "Start", FLEX_START, { x: -1, y: 0, z: 0 }, p(G.duct, "end")),
       port(p(G.flex, "end"), "End", FLEX_END, { x: 0, y: 0, z: -1 }, null),
