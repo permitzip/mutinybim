@@ -49,7 +49,7 @@ it("runs no rule of a type the report leaves out, and proofs sheets when it is n
   const all = rulesRun(() => evaluateClashReport(model, { ruleset: "issue" }));
   expect(all.runs["labels-collide-on-sheet"]).toBe(3);
   const hard = rulesRun(() => evaluateClashReport(model, { ruleset: "issue", types: ["hard"] }));
-  expect(Object.keys(hard.runs)).toEqual(["clash-hard"]);
+  expect(Object.keys(hard.runs)).toEqual(["clash-hard", "clash-outline"]);
   expect(hard.report.total).toBe(6);
   const placement = rulesRun(() => evaluateClashReport(model, { ruleset: "issue", types: ["placement"] }));
   expect(Object.keys(placement.runs).filter((id) => !["outside-building", "floating-equipment", "buried-equipment", "no-host"].includes(id))).toEqual([]);
