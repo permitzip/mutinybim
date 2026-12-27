@@ -946,14 +946,14 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       });
     },
     calcs() {
-      return withPackSet(input.packs, () => scriptCalcs.list()).map((c) => ({ id: c.id, title: c.title, domain: c.domain, summary: c.summary, readsModel: c.needsModel }));
+      return withPackSet(input.packs, () => scriptCalcs.list()).map((c) => ({ id: c.id, title: c.title, domain: c.domain, summary: c.summary, readsModel: c.needsModel || c.readsGivenModel === true }));
     },
     calc(asked) {
       const request = withCodeEditionNames(asked);
       // A calc that reads the model answers from all of it or not at all: the slice was made for it
       // (reads.calc), or the script reads every kind it declares. Else the run stops, naming what to add.
       const info = withPackSet(input.packs, () => scriptCalcs.get(request.calc))?.info;
-      const readsModel = info?.needsModel === true;
+      const readsModel = info?.needsModel === true || info?.readsGivenModel === true;
       const incomplete = readsModel ? calcReadIssue(input.slice, info) : null;
       if (incomplete) throw new ScriptReadError(incomplete);
       // Derive project adopted code editions & jurisdiction from active model-level
@@ -1201,6 +1201,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
     },
     // Removing a named target can leave a finding on the record that referred to it.
     packs: input.packs, touchedIds: () => [...touched, ...deletedModelIds], features, slice: input.slice,
+    queuedRenderCount: () => renders.length,
     queueAutoCrop(request, crop) {
       const index = renders.length;
       ctx.render(request);

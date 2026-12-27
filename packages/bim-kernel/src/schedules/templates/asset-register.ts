@@ -35,7 +35,9 @@ const missingOr = (id: string, heading: string, path: string, widthMm: number): 
 export function assetRegisterScheduleDefinition(options: AssetRegisterScheduleOptions = {}): ScheduleDefinitionV2 {
   const unknown = (options.categories ?? []).filter((c) => !(PART_CATEGORIES as readonly string[]).includes(c));
   if (unknown.length) throw new Error(`${unknown.map((c) => `"${c}"`).join(", ")} isn't a part category`);
-  const categories = options.categories ?? PART_CATEGORIES;
+  // A schedule always needs a source class. The placement filter below
+  // excludes all rows when the caller selected no categories.
+  const categories = options.categories?.length ? options.categories : PART_CATEGORIES;
   const filters: ScheduleFilter[] = [{ path: "placement", op: "equals", value: PLACEMENT_PLACED }];
   const list = (values: readonly string[] | undefined, path: string) => {
     if (values === undefined) return;

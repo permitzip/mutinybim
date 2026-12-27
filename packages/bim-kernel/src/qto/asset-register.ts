@@ -29,7 +29,7 @@ export * from "./asset-values";
 
 /** Which placed parts the register lists. Each list: omitted means no limit; an empty list takes nothing. */
 export interface AssetRegisterOptions {
-  /** Part categories (`mechanical_equipment`, `electrical_equipment`, `plumbing_fixture`…). */
+  /** Part categories to include. Omit for all, or pass an empty list for none. */
   readonly categories?: readonly PartCategory[];
   /** Family names, case-insensitive. */
   readonly families?: readonly string[];

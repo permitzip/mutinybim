@@ -315,6 +315,16 @@ Tags on elements in a plan view.
 
 Uses: `documents.planView`, `documents.autoTag`, `documents.tag`
 
+## Dimension a grid and its envelope, safe to rerun
+
+Task: dimensions
+
+One named set of dimensions: a chain across the grid lines and one along each wall, all tied to the elements they measure. Run it again and it leaves equivalent saved dimensions alone, adding only what now needs a dimension. Declare drawing_item in reads.kinds to check the saved view.
+
+1. Find the plan by name (make it only when absent); documents.autoDimension with mode chain for the grid lines and mode each for the walls, both with skipExisting: true; report what it added and what was already there, so a rerun that adds nothing still says so.
+
+Uses: `building.grid`, `documents.planView`, `documents.autoDimension`
+
 ## Dimensions
 
 Task: dimensions

@@ -7,7 +7,7 @@ import { z } from "zod";
 import { paperTextWidth, readableAngleDeg } from "./text-layout";
 export { paperTextWidth, readableAngleDeg } from "./text-layout";
 import { sizeLabel } from "../routing/rules";
-import { segmentAxisLengthMm } from "../routing/geometry";
+import { segmentAxisLengthMm, segmentAxisMidpoint } from "../routing/geometry";
 import { pipeMaterialOf, pipeMaterialShortCode } from "../routing/pipe/material-rows";
 import { systemLineCode } from "../routing/service-line-code";
 import { insulatedSizeLabel, insulationLabel } from "../routing/run-insulation";
@@ -18,12 +18,14 @@ import type { DrawingItem } from "../documents";
 import type { Primitive } from "../drawing/sheet";
 import type { BimElement, ElementId, ModelSettings, ModelState, Vec2, ViewElement } from "../types";
 import { DEFAULT_UNIT_SYSTEM, elevationText, paperLengthText, quantityText, roundedMark, unitSystemOf, type UnitSystem } from "../display-units";
+import { isPlaced } from "../placement/types";
 import { querySurfaceElevation } from "../placement/terrain-query";
 import { organizationOf, resolveTextStyle, type TagLeaderEnd, type TagStyleBox, type TagStyleCategory, type TagStyleUnits } from "../organization/model";
 import { fieldProviderRegistry } from "../fields/providers";
 import { directClassesOf } from "../registry/recognition";
 import { fieldPaths, fieldText, isListedFieldPath, isRelationshipField, isResolvableFieldPath } from "../fields/resolver";
 import { fillTemplate, parseFieldTemplate, type TemplatePart } from "../fields/template";
+import { drawnTarget, landsOnBody } from "./drawn-target";
 import { elbowLeaderPath, elbowLeaderSegments } from "./elbow-leader";
 import { kindFieldValue } from "../kinds";
 import { openingBottomOffsetMm } from "../hosting/voids";
@@ -268,8 +270,11 @@ function levelZ(model: Pick<ModelState, "elements">, levelId: string): number {
 /** An element's straight centreline (3D), when it has one. */
 function lineOf(model: Pick<ModelState, "elements">, el: BimElement): [Point3, Point3] | null {
   switch (el.kind) {
-    case "run_segment":
-      return [el.start, el.end];
+    case "run_segment": {
+      // A route stores both endpoints relative to its own level, even on a sloped leg.
+      const datum = levelZ(model, el.levelId);
+      return [{ ...el.start, z: datum + el.start.z }, { ...el.end, z: datum + el.end.z }];
+    }
     case "wall":
     case "grid":
       return [
@@ -439,6 +444,7 @@ export function isPointInsideHostArea(model: Pick<ModelState, "elements">, eleme
 function pointOf(model: Pick<ModelState, "elements">, el: BimElement): Point3 | null {
   switch (el.kind) {
     case "part":
+      if (!isPlaced(el)) return null;
       return { ...el.position, z: levelZ(model, el.levelId) + el.offsetMm };
     case "column": {
       const fallback = viewModelLevel(model, el.partition?.level)?.elevationMm ?? 0;
@@ -459,7 +465,7 @@ function pointOf(model: Pick<ModelState, "elements">, el: BimElement): Point3 | 
       return { ...el.position, z: hostZ + openingBottomOffsetMm(el, model.elements) + el.height / 2 };
     }
     case "run_fitting":
-      return el.position;
+      return { ...el.position, z: levelZ(model, el.levelId) + el.position.z };
     case "slab": {
       // A slab (a deck, a flange) anchors at its outline's centroid, on its top face.
       const at = outlineCentroid(el.placement?.kind === "area" ? el.placement.outline : el.outline);
@@ -505,6 +511,10 @@ export function modelAnchor(model: Pick<ModelState, "elements">, ref: AnchorRef)
   const el = model.elements[ref.elementId];
   if (!el || ("deleted" in el && el.deleted)) return null;
   if ((BOX_EDGE_ANCHORS as readonly string[]).includes(ref.anchor)) return boxEdgeAnchor(model, el, ref.anchor);
+  if (el.kind === "run_segment" && el.flex && (ref.anchor === "mid" || ref.anchor === "center" || ref.anchor === "insertion")) {
+    const mid = segmentAxisMidpoint(el);
+    return { ...mid, z: levelZ(model, el.levelId) + mid.z };
+  }
   const line = lineOf(model, el);
   if (line) {
     const [a, b] = line;
@@ -877,7 +887,9 @@ export function dimensionValues(model: Pick<ModelState, "elements">, view: ViewE
     case "spot_elevation": {
       const ref = spec.refs?.[0];
       const z = ref ? modelAnchor(model, ref)?.z : undefined;
-      if (z !== undefined && z !== UNELEVATED_Z_MM) return [z];
+      // A real project elevation can equal the legacy fallback (9 ft). Keep it over terrain.
+      const host = ref && model.elements[ref.elementId];
+      if (z !== undefined && (z !== UNELEVATED_Z_MM || host?.kind === "run_segment" || host?.kind === "run_fitting" || host?.kind === "part")) return [z];
       // Only a plan's points are places on the ground. A section's or an elevation's second number is already the height, and a detail has none.
       if (view?.viewType === "section" || view?.viewType === "elevation") return [p0.y];
       if (view?.viewType === "detail") return z !== undefined ? [z] : [];
@@ -1741,8 +1753,17 @@ function symbolRimPoint(outline: readonly PlanOutline[], from: Vec2, to: Vec2): 
   return best > 0 ? { x: from.x + dx * best, y: from.y + dy * best } : null;
 }
 
-/** The tag's element anchor in the view frame (its centreline middle, or insertion). */
-export function tagTarget(model: Pick<ModelState, "elements">, view: ViewElement | null, spec: TagSpec): Vec2 | null {
+/**
+ * The place a tag points at in the view frame: its element's anchor (its centreline middle, or insertion). In a section
+ * or elevation, for a wall, roof, railing or other body, the place nearest `towardModel` where the view shows it; null
+ * when the view shows none of it.
+ */
+export function tagTarget(model: Pick<ModelState, "elements">, view: ViewElement | null, spec: TagSpec, towardModel?: Vec2): Vec2 | null {
+  const el = model.elements[spec.elementId];
+  if (towardModel && el && landsOnBody(el) && (view?.viewType === "section" || view?.viewType === "elevation")) {
+    const shown = drawnTarget(model as ModelState, view, el.id, towardModel);
+    if (shown !== undefined) return shown;
+  }
   return anchorInView(model, view, { elementId: spec.elementId, anchor: "mid" });
 }
 
@@ -1843,9 +1864,10 @@ export function snapPointToPartRim(model: Pick<ModelState, "elements">, view: Vi
  *   through a symbol down to its wall-face insertion point.
  * - For a part on a section or elevation: snaps to the drawn body's edge facing the tag,
  *   so a cabinet's leader meets the cabinet rather than the floor under it.
+ * - For a wall, roof, railing or other body there: the nearest place that shows (`tagTarget`).
  */
 export function tagLeaderTarget(model: Pick<ModelState, "elements">, view: ViewElement | null, spec: TagSpec, towardModel?: Vec2, offset?: Vec2 | null): Vec2 | null {
-  const origin = tagTarget(model, view, spec);
+  const origin = tagTarget(model, view, spec, towardModel);
   if (!origin) return null;
   const base = offset ? add(origin, offset) : origin;
   const el = model.elements[spec.elementId];

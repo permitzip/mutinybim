@@ -26,6 +26,8 @@ export interface FireBlockingInfo {
   readonly places: readonly { readonly at: string; readonly kind: string; readonly section: string; readonly status: "met" | "blocked" | "input" | "noted"; readonly text: string; readonly spaces: number }[];
   readonly blocks: readonly { readonly id: string; readonly key: string; readonly place: string; readonly wall: string; readonly size: string; readonly length: Measure }[];
   readonly cutList: readonly { readonly size: string; readonly length: Measure; readonly count: number }[];
+  /** Laid out beside the joists where the engineer decided "block" at a floor's draftstop place (R302.12). */
+  readonly draftstops: readonly { readonly place: string; readonly length: Measure; readonly height: Measure }[];
   /** Face area of the fireblocking material over every place blocked. */
   readonly materialArea: Measure;
   readonly structuralBlocking: number;
@@ -49,6 +51,7 @@ function info(ctx: ScriptContext, el: BimElement): FireBlockingInfo {
     places: r.places.map((p) => ({ at: p.key, kind: p.kind, section: p.section, status: p.status, text: p.text, spaces: p.spaces })),
     blocks: r.blocks.map((b) => ({ id: b.id, key: b.key, place: b.place, wall: b.wallId, size: b.size, length: mm(b.lengthMm) })),
     cutList: fireBlockCuts(r.blocks).map((c) => ({ size: c.size, length: mm(c.lengthMm), count: c.count })),
+    draftstops: r.draftstops.map((d) => ({ place: d.place, length: mm(d.lengthMm), height: mm(d.top - d.under) })),
     materialArea: measure("area", Math.round(r.materialFaceMm2) / 1e6, "m2"),
     findings: r.findings.map((f) => ({ severity: f.severity, code: f.code, message: f.message, ids: f.ids })),
   };

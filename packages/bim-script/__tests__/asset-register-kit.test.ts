@@ -72,6 +72,8 @@ describe("asset register in the kit (#2263)", () => {
       const space = place(ctx);
       expect(schedule.assetRegister(ctx).rows).toHaveLength(3);
       expect(schedule.assetRegister(ctx, { categories: [] }).rows).toEqual([]);
+      const empty = documents.assetRegisterSchedule(ctx, { categories: [], id: "empty-assets" });
+      expect(documents.scheduleRows(ctx, empty).rows).toEqual([]);
       expect(schedule.assetRegister(ctx, { spaces: [] }).rows).toEqual([]);
       expect(schedule.assetRegister(ctx, { spaces: [space] }).rows.map((r) => r.mark)).toEqual(["P-1", "P-2"]);
       for (const [i, spaces] of [[], ["  "], [space]].entries()) {
