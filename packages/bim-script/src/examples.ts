@@ -428,6 +428,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "storefront-mullions", title: "Storefront mullion settings", builds: "A storefront with exact mullion positions, a 50 mm face width, two transoms and a single glazed door, and one with even bays of 1500 mm or less and no transom.", topics: ["storefront", "curtain wall", "mullion spacing", "mullion positions", "transom", "glazed door"] },
   { name: "window-glass", title: "Glass materials", builds: "Three windows and a glazed door: the usual glass, clear glass from the window type, a tinted glass saved in the model, and clear glass in the door. Each frame keeps its own finish.", topics: ["window", "glass material", "glazing", "clear glass", "tinted glass", "door", "materials"] },
   { name: "sectional-door", title: "High-lift sectional door clearance", builds: "A synthetic 15 in high-lift door with six panels, fixed clearance zones and a duct that clears the modeled track by 70 mm while entering headroom by 200 mm.", topics: ["sectional door", "overhead door", "clearance", "headroom", "duct", "coordination"] },
+  {
+    name: "cross-sheet-keynotes",
+    title: "Compare keynotes across sheets",
+    builds: "Two synthetic plan sheets print conflicting descriptions for an exact shared keynote table and key; the report identifies both sheets and native drawing blocks.",
+    topics: ["sheets", "keynotes", "coordination", "contradictions", "drawing review", "keynote conflict", "cross-sheet"],
+  },
   { name: "technical-room-fit", title: "Technical room fit",
     builds: "One fixed equipment instance and two native room outlines. Compares its footprint, named inlet and service envelope while leaving an unmeasurable clearance explicit.",
     topics: ["technical room", "equipment fit", "service clearance", "space", "variants", "coordination"] },
@@ -819,6 +825,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["change order", "cost", "price book", "quantity delta", "owner", "gc", "no price", "5d"],
   },
   {
+    name: "renovation-pricing",
+    title: "Renovation priced by phase, with demolition rates",
+    builds: "Draws existing walls, a partition demolished in Phase 1 and a new wall in Phase 2, then prices them with cost.price: new work at normal rates, demolition at rates marked work: \"demolition\", existing work only listed. Shows one phase priced alone, and demolition named as unpriced when the book has no rate for it.",
+    topics: ["cost", "price", "price book", "demolition", "demolition rate", "renovation", "existing", "phase", "phasing", "no price", "5d"],
+  },
+  {
     name: "source-intake-review",
     title: "Source intake and alias review",
     builds: "Reviews synthetic mount witnesses, ambiguous sources and per-row copy/link destination collisions. Run report-only or preview an unissued review sheet. No source filesystem access.",
@@ -931,6 +943,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Automated checks on a merge proposal",
     builds: "Reports source branch checks and the base and target revisions when available. Rebase and refresh to include target changes. Lists branches proposed for review (each branch's `proposal` on branches.list) with the automated checks the host ran when it was proposed (clashes around the changed elements, validation issues naming them, Print Proof on the sheets it changed): counts by severity and the top findings. Step \"propose\" previews current branch checks in proposal.check_results before submission on hosted MutinyBIM. The target branch can require complete checks with no errors on the latest revision.",
     topics: ["merge proposal", "pull request", "ci", "checks", "proposal checks", "source branch checks", "target changes", "merge check scope", "check revisions", "rebase and refresh", "propose merge", "clashes", "validation", "print proof", "review", "branch", "branches"],
+  },
+  {
+    name: "electrical-riser-fit",
+    title: "Fit an electrical riser to its sheet",
+    builds: "Builds one service (a meter, a panel and twelve hardwired equipment connections with no mark) and draws its live riser with documents.diagram({ kind: \"electrical_riser\" }) three ways: as drawn, fitted with maxWidthMm (the columns tighten, then wrap onto rows joined by lettered marks that name the panel they come from), and fitted with only the loads on 40 A breakers and up (hints.minLoadRatingA). documents.printedSize reports each size and places it.",
+    topics: ["electrical riser", "electrical_riser", "riser diagram", "maxWidthMm", "fit to sheet", "too wide", "wider than the sheet", "compact", "showLoads", "minLoadRatingA", "breaker label", "equipment connection", "hardwired", "printedSize"],
   },
   {
     name: "demolition-one-line",
@@ -1196,6 +1214,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Inspect the shared coffee table on Showcase A-101 or attach a replacement GLB while retaining its fallback geometry and plan symbol.",
     fixture: "showcase",
     topics: ["coffee table", "draco", "glb", "visual asset", "rendering", "furniture", "showcase"],
+  },
+  {
+    name: "finish-schedule-join",
+    title: "Finish schedule joined to rooms",
+    builds: "Three rooms (101, 102, 103), then a four-row finish schedule read from a linked synthetic vector PDF and joined to them by room number with building.matchSchedule: three rows match, row 105 names no room, and the report reconciles the counts both ways.",
+    topics: ["schedule", "finish schedule", "specification", "join", "reconcile", "room number", "matchSchedule", "unmatched"],
   },
   {
     name: "undo-delete-keeps-phase",
@@ -1881,6 +1905,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["wall symbol", "hidden receptacle", "overhead mask", "paper symbol", "wall-mounted symbol", "wall annotation", "missing outlet", "duct masking", "annotation visibility", "wall symbol under run"],
   },
   {
+    name: "layer-thickness-check",
+    title: "Check wall, roof and slab layers against their thickness",
+    builds: "Saves a 118 mm partition build-up and gives it to walls 118, 128 and 150 mm thick. The check flags only the 150 mm wall, because 128 mm is exactly at the 10 mm tolerance.",
+    topics: ["architecture.layer_thickness", "material layers", "layer thickness check", "wall thickness mismatch", "slab layers", "roof layers", "layers do not add up", "layer set", "layer sum", "assembly thickness", "build-up", "checks.clashes", "building.layers"],
+  },
+  {
     name: "wall-rating-metadata",
     title: "Check wall fire rating metadata",
     fixture: "showcase",
@@ -2140,7 +2170,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "printed-3d-floors",
     title: "Printed 3D views of floors, roofs and ceilings",
-    builds: "Draws a two-storey building with a Level 2 floor that overhangs the walls and has a stair hole, a gable roof, a Level 1 ceiling and two partitions, then saves and renders two 3D views: from the south-west, and Level 2 cut 4 ft above its floor from above. The floor, roof and ceiling print as solids: their edges print and they hide what is behind them, so the partition under the floor is hidden and the one under the stair hole shows through it. The Level 2 walls run up to the roof and the south wall has a door and a window: each wall face prints as one, with no line over or under an opening or down from the ridge.",
+    builds: "Draws a two-storey building with a Level 2 floor that overhangs the walls and has a stair hole and a pipe chase in line with it, a gable roof, a Level 1 ceiling and two partitions, then saves and renders two 3D views: from the south-west, and Level 2 cut 4 ft above its floor from above. The floor, roof and ceiling print as solids: their edges print and they hide what is behind them, so the partition under the floor is hidden and the one under the stair hole shows through it. The floor prints as one body, with no line between its two openings. The Level 2 walls run up to the roof and the south wall has a door and a window: each wall face prints as one, with no line over or under an opening or down from the ridge.",
     topics: ["3d view", "printed 3d view", "wall seam", "line above door", "gable wall", "hidden line", "hidden lines", "floor", "slab", "floor opening", "stair hole", "roof", "gable roof", "ceiling", "section box", "cut from above", "render view", "construction documents"],
   },
   {
@@ -2212,7 +2242,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "control-points",
     title: "Control points: tags on the schematic and a points list, from the same records",
-    builds: "Two rooftop units with their own controllers, a relay panel, a shared exhaust fan that starts on either supply fan's proof and a toilet fan started by a ceiling occupancy sensor. Each unit gets starter points from the sections it has (controls.starterPoints, controls.addPoints), the devices are wired with controls.link, and sheet M-701 shows the tagged HVAC system schematic beside the live points list (controls.pointsList).",
+    builds: "Two rooftop units with their own controllers, a relay panel, a shared exhaust fan that starts on either supply fan's proof and a toilet fan started by a ceiling occupancy sensor. Each unit gets starter points from the sections it has (controls.starterPoints, controls.addPoints), the devices are wired with controls.link, and sheet M-702 shows the tagged HVAC system schematic beside a live points list of only its own points (controls.pointsList with a group).",
     topics: ["controls", "control points", "points list", "point schedule", "BAS", "BMS", "DDC", "sequence of operations", "economizer", "CO2 sensor", "demand control ventilation", "exhaust interlock", "occupancy sensor", "relay panel", "rooftop unit", "controls schematic", "signal lines"],
   },
   {
