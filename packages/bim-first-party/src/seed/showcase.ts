@@ -72,6 +72,7 @@ import { PACK_READ_POINT, PackSet, WHOLE_MODEL_READ_SCOPE, isPackRefusal, withMo
 import { gasPressurePair, partInventoryOf, requiredFixturesOf, densityLoads, noTablesForCode, pinSpaceUse, pinnedUseForCommand, recordedCodeOutsideNec } from "@permitzip/bim-calc";
 import { assignDataHallMepStageCommands, showcaseDataHall } from "./showcase-data-hall";
 import { showcaseBillOfMaterials } from "./showcase-bill-of-materials";
+import { showcaseAssetRegister } from "./showcase-asset-register";
 import { activityMapShowcaseCommands } from "./activity-map-showcase";
 import { showcaseBudgetReview } from "./showcase-budget-review";
 import { sourceIntakeShowcaseCommands } from "./source-intake-showcase";
@@ -6779,6 +6780,15 @@ function buildShowcase(modelId: string): ModelState {
       points: [pt(27 * FT, -22 * FT)],
       tag: { elementId: "st-101-s1", template: "pipe_size", leader: true, mask: true, textSizeMm: 2 },
     },
+    // The lawn wall's label, printed as its mark.
+    {
+      type: "add_drawing_item",
+      itemId: "tag-north-lawn-wall",
+      ownerId: "view-civil-site",
+      shape: "tag",
+      points: [pt(14 * FT, 56 * FT)],
+      tag: { elementId: "w-north-lawn", template: "mark", leader: true, mask: true, textSizeMm: 2 },
+    },
     // Movable kernel spot-elevation annotations on the Civil Site plan — live-sampled from the proposed TIN surface via querySurfaceElevation.
     ...([
       { id: "spot-civil-fg-ne", prefix: "FG ", at: pt(66 * FT, 38 * FT), head: pt(71 * FT, 43 * FT) },
@@ -10068,6 +10078,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseCo2ControlSheet());
   // M-319: RTU-81 in whole compressor stages, charted from a recorded EnergyPlus run.
   m = runCmds(m, showcaseStagedUnitSheet());
+  // G-970 (#2263): room 101's equipment as a live asset register, with illustrative warranty and maintenance on three types.
+  m = runCmds(m, showcaseAssetRegister(m));
   // BA-105: RTU-1's recorded EnergyPlus run. The recorded runs come last, so they are of the finished campus.
   m = runCmds(m, showcaseUnitEnergy(m));
   // Sheet G-945: Level 1 grid intersections and sleeves named and in site coordinates, as the layout point file has them.

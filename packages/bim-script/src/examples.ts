@@ -741,6 +741,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["IFC4", "interchange", "shared coordinates", "opening geometry", "wall", "door", "window"],
   },
   {
+    name: "asset-register",
+    title: "Asset register for handover",
+    builds: "Draws a plant room with a water heater, a pump and a panel, stores each type's warranty, expected life and maintenance tasks, gives the pump its own warranty start, then reads the register (each value with its basis, the missing counts and a summary) and creates a live asset register schedule.",
+    topics: ["asset register", "handover", "closeout", "cobie", "warranty", "maintenance", "expected life", "equipment list", "o&m", "facilities", "schedule"],
+  },
+  {
     name: "bill-of-materials",
     title: "Bill of materials by product type",
     builds: "Places two switchboards with a product and a cut sheet reference and one generic fan, stores the switchboard's lead time with its source, then reads the bill and creates a live schedule that flags it long-lead and says the fan is generic, not selected.",
@@ -954,6 +960,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Review a short wall gap",
     builds: "Draws an open room with a short wall-end gap and reports one verified extension, leaving the walls as drawn for review.",
     topics: ["walls", "room from walls", "wall gap", "repair preview", "architecture"],
+  },
+  {
+    name: "wall-marks",
+    title: "Wall schedule and plan tags from wall labels",
+    builds: "Four walls round a 9 m by 6 m room, each given its mark with label: two in one building.walls run, one building.wall and one building.curtainWall. A plan tags every wall by its mark and a wall schedule lists the marks, both on sheet A-111.",
+    topics: ["wall", "wall label", "wall mark", "name a wall", "tag walls", "wall tags", "wall schedule", "autoTag"],
   },
   {
     name: "wall-type-swap",
