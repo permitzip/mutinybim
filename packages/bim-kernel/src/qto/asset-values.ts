@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
+import { activePackSet } from "../packs/scope";
 import { levelOf, roomOf } from "../fields/providers/level-room";
 import type { PartTypeDefinition } from "../parts";
 import type { BimElement, ParamValue, PartInstance, PartTypeElement } from "../types";
+import { assetSupplySystems, type AssetFeedStep } from "./asset-supply";
+
+export * from "./asset-supply";
 
 /**
  * One placed part as a handover asset (#2263): what it is, where it is, the
@@ -11,8 +15,9 @@ import type { BimElement, ParamValue, PartInstance, PartTypeElement } from "../t
  * - `type`: a value on the part type (every unit of the type shares it);
  * - `instance`: a value on this part (a parameter the type declares per unit);
  * - `inferred`: worked out from the model (the space whose outline holds the
- *   part's plan point, the system of a run joined to one of its connectors),
- *   with what it was worked out from;
+ *   part's plan point, the system of a run joined to one of its connectors,
+ *   its upstream supply links), with what it was
+ *   worked out from;
  * - `missing`: none of these. A stored value that can't be read (a date that
  *   isn't one, a negative life) is missing too, and its problem is reported.
  *
@@ -185,12 +190,24 @@ export interface AssetSpace {
   readonly name: string;
 }
 
-/** A system an asset is joined to, through a run on one of its connectors. */
+/**
+ * A system an asset is on. `run`: the mep system of a run joined to one of
+ * its connectors. `served_from`: the supply link serving one of
+ * its connectors, with the supply chain above it (`assetSupplySystems`).
+ */
 export interface AssetSystem {
+  /** The mep system's id (`run`), or the serving link's id (`served_from`). */
   readonly id: string;
+  /** The mep system's name, or `Power: MDP-2,4,6 > T-1` for a supply chain, top down. */
   readonly name: string;
   /** The connectors it was read from. */
   readonly connectors: readonly string[];
+  /** Where it was read from. */
+  readonly via: "run" | "served_from";
+  /** `served_from` only: the serving link first, then each link above it. */
+  readonly chain?: readonly AssetFeedStep[];
+  /** `served_from` only: false when the chain stopped before a source nothing feeds (the problems say why). */
+  readonly complete?: boolean;
 }
 
 /** One asset's values, before the register adds its row identity. */
@@ -198,7 +215,7 @@ export interface AssetValues {
   readonly level: AssetValue<{ readonly id: string; readonly name: string }>;
   /** `inferred`: the space whose outline holds the part's plan point, on its level. `from` says so. */
   readonly space: AssetValue<AssetSpace> & { readonly from?: string };
-  /** `inferred`: the systems of runs joined to its connectors. */
+  /** `inferred`: the systems of runs joined to its connectors, and the links serving it. */
   readonly system: AssetValue<readonly AssetSystem[]> & { readonly from?: string };
   readonly manufacturer: AssetValue<string>;
   readonly model: AssetValue<string>;
@@ -213,9 +230,10 @@ export interface AssetValues {
 }
 
 const SPACE_FROM = "the space whose outline holds the part's plan point on its level";
-const SYSTEM_FROM = "the runs joined to its connectors";
+const RUN_FROM = "the runs joined to its connectors";
 
-function systemsOf(elements: Elements, part: PartInstance): readonly AssetSystem[] {
+
+function runSystemsOf(elements: Elements, part: PartInstance): readonly AssetSystem[] {
   const byId = new Map<string, { name: string; connectors: string[] }>();
   for (const connector of Object.keys(part.links ?? {}).sort()) {
     const link = part.links?.[connector];
@@ -227,28 +245,46 @@ function systemsOf(elements: Elements, part: PartInstance): readonly AssetSystem
     entry.connectors.push(connector);
     byId.set(sys.id, entry);
   }
-  return [...byId].map(([id, e]) => ({ id, name: e.name, connectors: e.connectors })).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  return [...byId].map(([id, e]) => ({ id, name: e.name, connectors: e.connectors, via: "run" as const }));
 }
 
-const cache = new WeakMap<Elements, WeakMap<PartInstance, AssetValues>>();
+/** Joined runs' systems and served-from power systems, by name. Problems reading links are pushed onto `problems`. */
+function systemsOf(elements: Elements, part: PartInstance, problems: string[], reads?: Set<string>): { readonly systems: readonly AssetSystem[]; readonly from: string } {
+  const runs = runSystemsOf(elements, part);
+  const { systems: links, bases } = assetSupplySystems(elements, part, problems, reads);
+  const supplies: AssetSystem[] = links.map((p) => ({ ...p, via: "served_from" as const }));
+  const systems = [...runs, ...supplies].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  const from = [runs.length ? RUN_FROM : null, ...bases].filter((x) => x !== null).join("; ");
+  return { systems, from };
+}
+
+// Keep the exact supply reads with the cached result. An earlier non-schedule
+// reader or a different asset column may already have populated the cache.
+const supplyReads = new WeakMap<AssetValues, ReadonlySet<string>>();
+const valueCache = () => new WeakMap<Elements, WeakMap<PartInstance, AssetValues>>();
 
 /** A placed part's asset values, from its type and itself. Null when its type isn't in the model (the register reports that part). */
-export function assetValuesOf(elements: Elements, part: PartInstance): AssetValues | null {
+export function assetValuesOf(elements: Elements, part: PartInstance, trackRead?: (id: string) => void): AssetValues | null {
+  const cache = activePackSet().memo("kernel.assets#values", valueCache);
   let byPart = cache.get(elements);
   if (!byPart) {
     byPart = new WeakMap();
     cache.set(elements, byPart);
   }
-  const known = byPart.get(part);
-  if (known) return known;
-  const type = elements[part.typeId];
-  if (type?.kind !== "part_type") return null;
-  const out = compute(elements, part, type);
-  byPart.set(part, out);
+  let out = byPart.get(part);
+  if (!out) {
+    const type = elements[part.typeId];
+    if (type?.kind !== "part_type") return null;
+    const reads = part.served ? new Set<string>() : undefined;
+    out = compute(elements, part, type, reads);
+    if (reads?.size) supplyReads.set(out, reads);
+    byPart.set(part, out);
+  }
+  if (trackRead) supplyReads.get(out)?.forEach(trackRead);
   return out;
 }
 
-function compute(elements: Elements, part: PartInstance, type: PartTypeElement): AssetValues {
+function compute(elements: Elements, part: PartInstance, type: PartTypeElement, reads?: Set<string>): AssetValues {
   const def = type.definition;
   const problems: string[] = [];
   const text = (name: string): AssetValue<string> => {
@@ -281,8 +317,12 @@ function compute(elements: Elements, part: PartInstance, type: PartTypeElement):
   const space: AssetValues["space"] = room
     ? { value: { id: room.id, kind: roomKind === "space" ? "space" : "room", number: nonBlank(room.number), name: room.name }, basis: "inferred", from: SPACE_FROM }
     : MISSING;
-  const systems = systemsOf(elements, part);
-  const system: AssetValues["system"] = systems.length > 0 ? { value: systems, basis: "inferred", from: SYSTEM_FROM } : MISSING;
+  const linkProblems: string[] = [];
+  const { systems, from } = systemsOf(elements, part, linkProblems, reads);
+  problems.push(...linkProblems);
+  // A link it can't read is said on the value too, as a stored value it can't read is.
+  const systemProblem = linkProblems.length ? { problem: linkProblems.join("; ") } : {};
+  const system: AssetValues["system"] = systems.length > 0 ? { value: systems, basis: "inferred", from, ...systemProblem } : { ...MISSING, ...systemProblem };
 
   const manufacturer = text("manufacturer");
   // The same rule the bill of materials reads: model_number, else a model that isn't "generic".

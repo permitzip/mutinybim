@@ -270,6 +270,7 @@ import { showcaseResidentialChoices, showcaseResidentialConnectors, showcaseResi
 import { showcaseConcealedSpaces } from "./showcase-concealed-spaces";
 import { showcaseLumberOrder } from "./showcase-lumber-order";
 import { showcaseWoodHouseStatus } from "./showcase-wood-house-status";
+import { showcaseWoodEngineering, showcaseWoodEngineeringChecks, showcaseWoodEngineeringSheets } from "./showcase-wood-engineering";
 import { showcaseWoodPanels, showcaseWoodPanelsSheets } from "./showcase-wood-panels";
 import { showcaseHouseSetup, showcaseHouseSetupFraming, showcaseHouseSetupSheet } from "./showcase-house-setup";
 import { showcaseFloorOpenings } from "./showcase-floor-openings";
@@ -457,6 +458,7 @@ import { EXCLUDE_GENERIC_IMPORT_STUDY, showcaseGenericImportCategoryCommands } f
 import { showcaseStructural3dDisciplineCommands } from "./showcase-structural-3d-discipline";
 import { zoningLimitNote } from "./showcase-zoning-limits";
 
+import { showcaseGroupedRowLocksSheet } from "./showcase-grouped-row-locks";
 /**
  * MutinyBIM flagship default showcase model:
  * **Two-Story Creative Office & Architecture Studio** (56'-0" × 28'-0", ~2,600 sq ft)
@@ -9093,6 +9095,10 @@ function buildShowcase(modelId: string): ModelState {
   // S-641 and S-642: S-613's house sheathed, its nails counted, and what to buy for it with prices.
   m = runCmds(m, showcaseWoodPanels());
   m = runCmds(m, showcaseWoodPanelsSheets(m));
+  // S-643 to S-645: a joist at its pipes, a bolt group, a truss analysis, and a floor with a stair opening.
+  m = runCmds(m, showcaseWoodEngineering());
+  m = runCmds(m, showcaseWoodEngineeringChecks(m));
+  m = runCmds(m, showcaseWoodEngineeringSheets(m));
   // S-631: a room framed in cold-formed steel, with one wood wall, checked to AISI S100-16 from stated synthetic loads.
   m = runCmds(m, showcaseSteelFraming());
   m = runCmds(m, showcaseSteelFramingSheet());
@@ -10376,6 +10382,8 @@ function buildShowcase(modelId: string): ModelState {
   // Sheet G-980: the questions as the BCF 3.0 topics the bcf export writes, read from the questions each time it prints.
   m = runCmds(m, showcaseBcfTopicsSheet());
   m = runCmds(m, showcaseCo2Control(m));
+  // G-466 (#2317): a grouped schedule row with one locked marker; editing the row changes the other two.
+  m = runCmds(m, showcaseGroupedRowLocksSheet());
   // G-011: Parcel B-1's one-page site summary (zoning fit, yield, cost, carbon). Last, so it reads the finished campus.
   return runCmds(m, showcaseSiteSummary(m));
 }

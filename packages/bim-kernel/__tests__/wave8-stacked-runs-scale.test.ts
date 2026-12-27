@@ -172,6 +172,39 @@ function buildWallClusterWorkload(groupCount: number): {
 }
 
 describe("stacked-runs spatial part grid and multi-trade parity (#1068)", () => {
+  it("only checks wall and part obstacles when a stack can use them", () => {
+    const { input } = buildWallClusterWorkload(2);
+    const draw = (candidates: readonly BimElement[], scale: number) => {
+      const checks: string[] = [];
+      const layout = computePlanRunLayout({
+        ...input, candidates, scale,
+        isIncluded(el) {
+          if (el.kind === "wall" || el.kind === "part") checks.push(el.id);
+          return input.isIncluded(el);
+        },
+      });
+      return { groups: layout.groups.map(g => g.wallCleared), checks };
+    };
+    const noStack = { groups: [], checks: [] };
+    const obstacles = input.candidates.filter(el => el.kind !== "run_segment");
+    expect(draw(obstacles, 48)).toEqual(noStack);
+    const separate = input.candidates.filter(el => !el.id.startsWith("rb-"));
+    expect(draw(separate, 48)).toEqual(noStack);
+    // At 1:100 the stacks still draw but never consult walls for a clearer side.
+    expect(draw(input.candidates, 100)).toEqual({ groups: [false, false], checks: [] });
+    expect(draw(input.candidates, 96)).toEqual({ groups: [true, true], checks: obstacles.map(el => el.id) });
+  });
+
+  it("keeps excluded and hidden walls out of the stack clearance check", () => {
+    const { input } = buildWallClusterWorkload(3);
+    const layout = computePlanRunLayout({
+      ...input,
+      isIncluded: el => el.id !== "w-0",
+      lookOf: el => el.id === "w-1" ? { visible: false } : input.lookOf(el),
+    });
+    expect(layout.groups.map(group => group.wallCleared)).toEqual([false, false, true]);
+  });
+
   it.each(["pipe", "conduit"] as const)("fans a wall stack away from an overlapping parallel %s run", (domain) => {
     const size: RunSize = domain === "pipe" ? { shape: "pipe", nominalMm: 20, material: "copper" } : { shape: "conduit", tradeSizeMm: 20, conduitType: "emt" };
     const wall = makeWall("wall", 0, 1000, 3000, 1000, 150);
