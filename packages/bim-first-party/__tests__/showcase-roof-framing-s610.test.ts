@@ -45,6 +45,16 @@ describe("Showcase S-610: wood roof framing", () => {
     expect(findings(model).map((f) => `${f.rule}: ${f.message}`)).toEqual([]);
   });
 
+  it("lists each pitch as a rise in 12, and in degrees in a metric model", () => {
+    const pitches = (m: ModelState) => withModelStatePacks(m, () => {
+      const spec = roofFramingSheetSpec(m, { subjectId: ids.framing } as Parameters<typeof roofFramingSheetSpec>[1]);
+      if ("refused" in spec) throw new Error(spec.refused);
+      return new Set((spec.sections ?? []).flatMap((s) => { const at = s.headers.indexOf("Pitch"); return at < 0 ? [] : s.rows.map((r) => r[at]); }));
+    });
+    expect(pitches(model)).toEqual(new Set(["6/12", "level"]));
+    expect(pitches({ ...model, settings: { ...model.settings, unitSystem: "metric" } })).toEqual(new Set(["26.6°", "level"]));
+  });
+
   it("reports an unstated spacing as an error and a wall too low to seat the rafters", () => {
     const f = el(model, ids.framing);
     if (f.kind !== "component") throw new Error("S-610 framing changed kind");

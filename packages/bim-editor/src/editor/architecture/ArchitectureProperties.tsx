@@ -1,6 +1,6 @@
 'use client'
 
-import { boundsRooms, elementsOfKind, keepsOwnHeight, elementValueSource, lengthText, ROOM_BOUNDING_INSTANCE_KEY, starterElementTypes, unitSystemOf, type BimElement, type ElementTypeElement, type ModelState, type Opening, type ParamValue } from '@permitzip/bim-kernel'
+import { boundsRooms, elementsOfKind, keepsOwnHeight, elementValueSource, lengthText, pitchText, ROOM_BOUNDING_INSTANCE_KEY, starterElementTypes, unitSystemOf, type BimElement, type ElementTypeElement, type ModelState, type Opening, type ParamValue } from '@permitzip/bim-kernel'
 import { asRoof, asStair, stairGeometry, stairLayout, stairLandingDepth, doorLeafSizes, GLAZED_LEAF_KEY, GLAZING_DIVIDERS_KEY, hasGlazedLeaf, hasLeafSizes, resolveDoorOperation } from '@permitzip/bim-pack-architecture'
 import { formatRating, ratingKindRow, ratingOf, ratingSourceOf } from '@permitzip/bim-kernel/rated-routes'
 import { useState, type KeyboardEvent, type ReactNode } from 'react'
@@ -468,7 +468,7 @@ function ArchAddonInspector({ model, el, submit, editBlocked, notify }: { readon
     const roof = asRoof(el)
     const rise = roof?.slope?.rise ?? 0
     const form = roof?.zones ? 'falls to drains' : (roof?.form ?? (rise > 0 ? 'shed' : 'flat'))
-    const pitch = roof?.zones ? `${roof.zones.length} slope zones` : rise > 0 ? `${Math.round(rise * 120) / 10} in 12` : 'Flat (0 in 12)'
+    const pitch = roof?.zones ? `${roof.zones.length} slope zones` : rise > 0 ? pitchText(rise, unitSystemOf(model)) : unitSystemOf(model) === 'metric' ? 'Flat' : 'Flat (0 in 12)'
     return (
       <FieldGroup data-testid="architecture-roof-properties">
         <Field orientation="horizontal">

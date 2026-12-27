@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { lengthText, unitSystemOf, type ModelState } from "@permitzip/bim-kernel";
+import { lengthText, pitchText, unitSystemOf, type ModelState, type UnitSystem } from "@permitzip/bim-kernel";
 import type { BlockDependencyDef } from "@permitzip/bim-pack/runtime";
 import type { CalcSheetBuildRequest, CalcSheetSpec, CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
 import { printableCalcText } from "../calc-words";
@@ -17,7 +17,7 @@ import { isRoofFraming } from "./roof-framing-settings";
 
 export const ROOF_FRAMING_SHEET_ID = "struct.roof_framing_schedule";
 
-const pitch = (slope: number) => (slope > 0 ? `${Math.round(slope * 12 * 100) / 100}/12` : "level");
+const pitch = (slope: number, units: UnitSystem) => (slope <= 0 ? "level" : units === "metric" ? pitchText(slope, units) : `${Math.round(slope * 12 * 100) / 100}/12`);
 const words = (role: string) => role.replace(/_/g, " ");
 
 export function roofFramingSheetSpec(model: ModelState, request: CalcSheetBuildRequest): CalcSheetSpec | { readonly refused: string } {
@@ -48,9 +48,9 @@ export function roofFramingSheetSpec(model: ModelState, request: CalcSheetBuildR
     lookups: [], steps: [], checks: [],
     citations: [{ section: "Framing layout only", note: "Nothing on this schedule is sized or checked for strength, and no truss is designed here. Member designs are separate blocks; trusses are designed by their supplier." }],
     sections: [
-      { title: "Roof planes", headers: ["Plane", "Pitch", "Uphill (deg)"], rows: read.facets.map((f) => [f.id, pitch(f.slope), String(f.uphillDeg)]) },
+      { title: "Roof planes", headers: ["Plane", "Pitch", "Uphill (deg)"], rows: read.facets.map((f) => [f.id, pitch(f.slope, unitSystemOf(model)), String(f.uphillDeg)]) },
       { title: "Member schedule", headers: ["Role", "Size", "Count", "Total length"], rows: schedule.map((r) => [words(r.role), r.size, String(r.count), lengthText(r.totalLengthMm, unitSystemOf(model))]) },
-      { title: unitSystemOf(model) === "metric" ? "Cut list (to the nearest millimetre)" : "Cut list (to the nearest 1/8 in.)", headers: ["Size", "Role", "Length", "Pitch", "Count"], rows: cuts.map((c) => [c.size, words(c.role), lengthText(c.lengthMm, unitSystemOf(model)), pitch(c.slope), String(c.count)]) },
+      { title: unitSystemOf(model) === "metric" ? "Cut list (to the nearest millimetre)" : "Cut list (to the nearest 1/8 in.)", headers: ["Size", "Role", "Length", "Pitch", "Count"], rows: cuts.map((c) => [c.size, words(c.role), lengthText(c.lengthMm, unitSystemOf(model)), pitch(c.slope, unitSystemOf(model)), String(c.count)]) },
       { title: "Seats (birdsmouth at the low bearing)", headers: ["On", "Role", "Size", "Seat", "Heel", "Overhang", "Count"], rows: [...seats].map(([k, n]) => [...k.split("|"), String(n)]) },
       { title: "Openings", headers: ["Hole", "Header plies", "Trimmer plies"], rows: read.openings.map((o) => [o.id, String(o.headerPlies), String(o.trimmerPlies)]) },
       ...(trusses ? [{ title: "Trusses (designed by their supplier)", headers: ["Part", "Mark", "Span", "Plies", "Bearings", "Supplier"], rows: read.trusses.map((t) => [t.partId, t.mark, lengthText(t.spanMm, unitSystemOf(model)), String(t.plies), t.bearings.map((b) => `${b.id}: ${b.on ?? "none"}`).join(", "), t.supplier ?? "not stated"]) }] : []),
