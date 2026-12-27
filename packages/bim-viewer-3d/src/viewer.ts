@@ -67,6 +67,7 @@ import { KeptDraws, settled, type Draw } from "./kept-draws";
 import { batchOwnerAt, groupMeshSolids, joinMeshSolids, type MeshBatch } from "./mesh-batches";
 import { bySquare, drawnAlike, outlineNearest, placeOfHit, SolidBatch, type Piece } from "./solid-batch";
 import { frameShare, within } from "./frame-time";
+import { handShapeWithin } from "./walk-hand-shape";
 import { buildShaders, ShadersAhead, shadersOf } from "./shaders-ahead";
 import { layingKey } from "./paint-uvs";
 import { paintedGeometry } from "./paint-geometry";
@@ -101,7 +102,7 @@ import { WalkEffects } from "./walk-effects";
 import { metName, type DriveCheck, type DriveGuard } from "./walk-guard";
 import type { DrivePaint } from "./walk-paint";
 import { WalkPlay, type WalkPlayHost } from "./walk-play";
-import { colliderSource, interactionHit } from "./collider-index";
+import { interactionHit } from "./collider-index";
 import { withModelPacks } from "@permitzip/bim-kernel/packs";
 import { asksToPlay, GROUND_BODY, rideOn, staysPut, UsableIndex, hearingRange, type Heard, type Ride, type Usable, type UseEvent, type WalkCourse, type WalkGame, type WalkMark, type WalkProfile, displayContextOf, resolveViewProps, viewCropBox3d, type ViewElement } from "@permitzip/bim-kernel";
 import { ClimbingHands } from "./walk-climbing";
@@ -786,6 +787,8 @@ export class ModelViewer3D {
   /** `drawnIn` is the authored draw that last used the material (`authoredDraw`). */
   private readonly materials = new Map<string, { group: RenderGroup; tint?: number; material: THREE.MeshStandardMaterial; drawnIn: number }>();
   private authoredDraw = 0;
+  /** The last of them that was on screen. */
+  private authoredShown = 0;
   private readonly hiddenGroups = new Set<RenderGroup>();
   /** Phase, phase filter and group settings of what is open (null: everything shows). */
   private displayContext: DisplayContext | null = null;
@@ -1182,6 +1185,16 @@ export class ModelViewer3D {
     return this.shadersAhead.has(detail, () => shadersOf(renderer), () => activeBackend.prepareDetail?.(frame, detail), within(SHADERS_MS));
   }
 
+  /** What a walk needs beside the picture, a little in each frame: the walker's hands, also before anyone walks, and what they could bump into further off. Never before the building itself is on screen. */
+  private walkAhead(more: () => boolean): void {
+    if (this.mode !== "3d" || !this.authoredDraw || this.authoredShown !== this.authoredDraw) return;
+    const unmade = !handShapeWithin(() => false);
+    if (!handShapeWithin(more)) return;
+    // They show from the next picture on.
+    if (unmade) this.renderDirty = true;
+    if (this.gameWalkOn) this.gameWalk.readAhead(more);
+  }
+
   private tick() {
     if (this.disposed || this.paused || this.contextLost) return;
     // Cached assets can replace many fallback bodies between frames. Refresh
@@ -1220,7 +1233,9 @@ export class ModelViewer3D {
       Math.abs(cam.quaternion.dot(this.lastRenderedCamQuat)) < 0.9999995 ||
       cam.zoom !== this.lastRenderedZoom;
     // Someone standing still doesn't notice a longer frame, and sees the lines sooner.
-    this.outlineBatches(within(camMoved ? frameShare(delta) : Math.max(STILL_FRAME_MS, delta * 333)));
+    const more = within(camMoved ? frameShare(delta) : Math.max(STILL_FRAME_MS, delta * 333));
+    this.outlineBatches(more);
+    this.walkAhead(more);
     const realisticFrame = this.mode === "3d" && this.visualStyle === "realistic" && this.activeBackend && this.realisticStyle;
     // A realistic view gets better with every frame, and a new link is toned over several frames. What moves in a walk said so above.
     const changing = this.renderDirty || this.redrawAsked || camMoved || Boolean(realisticFrame) || this.referenceMaterialFrames > 0;
@@ -1281,6 +1296,7 @@ export class ModelViewer3D {
       this.renderer.clippingPlanes = planes;
     }
     this.pace.drew();
+    this.authoredShown = this.authoredDraw;
     this.fpsWindow.push(delta);
     if (this.fpsWindow.length > 60) this.fpsWindow.shift();
     if (++this.frameCount % 30 === 0 && this.options.onStats) this.options.onStats(this.stats());
@@ -4362,8 +4378,7 @@ export class ModelViewer3D {
   /** The elements drawn near a point in plan, in metres. */
   private drawnNear({ x, z, reach }: { readonly x: number; readonly z: number; readonly reach: number }): Set<string> {
     const ids = new Set<string>();
-    for (const target of this.gameWalk.collidersNear(x, z, reach)) {
-      const { object, piece } = colliderSource(target);
+    for (const { object, piece } of this.gameWalk.drawnNear(x, z, reach)) {
       const id: unknown = object instanceof SolidBatch ? object.elementAt(piece) : object.userData.elementId;
       if (typeof id === "string") ids.add(id);
     }
@@ -6265,7 +6280,7 @@ function shownInScene(object: THREE.Object3D): boolean {
 export const READS: ReadonlySet<string> = new Set([
   // The shared walk decides during step whether a received pose changes the picture.
   "updateWalker", "hearWalker",
-  "requestRedraw", "tick", "walkLightInFrame", "peopleInFrame", "waitsForShaders", "backendFrame", "stepBuilt", "outlineBatches", "aimLights", "shadowsFollow", "followWithShadows", "renderScene", "nextFrameDelta", "stepWalk", "toneNewReferenceMaterials", "size", "camera", "camera3d", "stats",
+  "requestRedraw", "tick", "walkLightInFrame", "peopleInFrame", "waitsForShaders", "backendFrame", "stepBuilt", "outlineBatches", "walkAhead", "aimLights", "shadowsFollow", "followWithShadows", "renderScene", "nextFrameDelta", "stepWalk", "toneNewReferenceMaterials", "size", "camera", "camera3d", "stats",
   "hasReference", "referenceShown", "referenceToneOf", "categoryItems", "referenceProperties", "hiddenElementCount", "hasTravelGhost",
   "authoredScreenBoxes", "elementScreenBox", "getVisualStyle", "getRenderStyle", "progressiveStudio", "renderProgress", "exportGlb",
   "batchedNear", "hitElementId", "inModel", "markOf", "usablesNow", "rideOn", "batchOf", "planSymbolCount", "cadUnderlaySegmentCount", "getMode", "getProjection", "getFovDeg", "getOrthoHeightMm",
