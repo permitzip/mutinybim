@@ -22,6 +22,7 @@ import { WOOD_PANELS_CLASS, woodPanelsParameters } from "./wood-panels/panel-set
 import { WOOD_PURCHASE_CLASS, woodPurchaseParameters } from "./wood-purchase/purchase-settings";
 import { CFS_WALL_CLASS, cfsWallParameters } from "./cfs/cfs-wall-settings";
 import { foundationParameters } from "./foundation-layout/foundation-parameters";
+import { FOUNDATION_DEPTH_CLASS, foundationDepthParameters } from "./foundation-depth/foundation-depth-settings";
 import { MASONRY_WALL_CLASS, masonryWallParameters } from "./masonry/masonry-wall-settings";
 import { LATERAL_SYSTEM_CLASS, lateralSystemParameters } from "./lateral/lateral-settings";
 
@@ -73,6 +74,7 @@ export const STRUCT_CLASSES: readonly PackClass[] = [
   { id: WOOD_PURCHASE_CLASS, label: "Wood purchase list", discipline: "structure", parent: "arch.component", ifc: { entity: "IfcElementAssembly", predefinedType: "USERDEFINED", typeEntity: "IfcElementAssemblyType", exportOnly: true }, drawsUnder: "structure", description: "What to buy for wood framing, and what suppliers say it costs: the lumber orders, panel layouts and connector sets it reads, the fastening schedule between members as the engineer states it, and prices with their supplier, date and source. Quantities are worked out on every read. No price is built in." },
   { id: CFS_WALL_CLASS, label: "Steel wall framing", discipline: "structure", parent: "arch.component", ifc: { entity: "IfcElementAssembly", predefinedType: "USERDEFINED", typeEntity: "IfcElementAssemblyType", exportOnly: true }, drawsUnder: "structure", description: "The cold-formed steel framing of one straight wall: tracks, studs, kings, jacks, headers, sills, cripples and bridging, worked out from the wall and its openings on every read. Every section, spacing and load is stated by the engineer, and bearing is stated, never assumed. Members are checked to AISI S100-16 where the project records that edition." },
   { id: MASONRY_WALL_CLASS, label: "Masonry wall", discipline: "structure", parent: "arch.component", ifc: { entity: "IfcElementAssembly", predefinedType: "USERDEFINED", typeEntity: "IfcElementAssemblyType", exportOnly: true }, drawsUnder: "structure", description: "The concrete masonry of one straight wall: units in running or stack bond with cut, half and half-high units, movement joints, joint reinforcement, a veneer, lintels, bond beams, grouted cells, bars, dowels and anchor bolts, worked out from the wall and its openings on every read. Units, bars, support and loads are stated by the engineer, and bearing is stated, never assumed. Strength is checked to the edition of TMS 402 the project records." },
+  { id: FOUNDATION_DEPTH_CLASS, label: "Foundation depth review", discipline: "structure", parent: "arch.component", ifc: { entity: "IfcElementAssembly", predefinedType: "USERDEFINED", typeEntity: "IfcElementAssemblyType", exportOnly: true }, drawsUnder: "structure", description: "How deep the listed footings bear below the ground beside them, against the frost depth and least depth an engineer states with a source, and the anchor bolts through the sill plates of listed framed walls. Depths and bolts are worked out from the model on every read. A frost depth marked informational checks nothing, and an exception is stated, never assumed." },
   { id: WOOD_TRUSS_CLASS, label: "Wood trusses", discipline: "structure", parent: FRAMING_PART_CLASS_ID, ifc: { entity: "IfcElementAssembly", predefinedType: "TRUSS", typeEntity: "IfcElementAssemblyType", exportOnly: true }, recognize: { elementKinds: ["part"], where: [{ path: `type.param.${WOOD_TRUSS_DATA_PARAM}`, op: "present" }] }, drawsUnder: "structure", drawsJoints: true, description: "A prefabricated wood truss with metal connector plates, made from its shop drawing with building.woodTruss: its chords, webs, plates and bearings, and the reactions and loads its supplier states." },
 ];
 
@@ -211,6 +213,7 @@ export const STRUCT_PARAMETER_SET: PackParameterSet = {
     ...woodPurchaseParameters(),
     ...cfsWallParameters(),
     ...masonryWallParameters(),
+    ...foundationDepthParameters(),
     ...foundationParameters(),
     { key: "struct.footing_thickness_mm", label: "Footing thickness", classes: ["struct.footing"], valueType: "quantity", kind: "length", unit: "mm", group: "Structural", description: "Thickness of a concrete footing below its top of footing elevation (a pad footing without one is 18 in.).", ifc: { pset: "MutinyBIM_Structural", property: "FootingThickness" } },
     ...padDesignParameters(),
