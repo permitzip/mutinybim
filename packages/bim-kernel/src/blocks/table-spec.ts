@@ -304,8 +304,9 @@ export function blockTableSpec(input: BlockTableInput): BlockTableSpec {
     };
   }
   if (input.kind === "record_set") {
-    // Copied whole: the record is what was planned or issued, and the signature covers its exact bytes.
-    return { kind: "record_set", record: structuredClone(input.record), ...(input.signature !== undefined ? { signature: structuredClone(input.signature) } : {}) } as RecordSetTableSpec;
+    // Store a detached copy of the entire JSON wire value in the model's
+    // realm. Host structuredClone may return foreign objects in an embedded editor.
+    return JSON.parse(JSON.stringify(input)) as RecordSetTableSpec;
   }
   if (input.kind === "spec_sheet") {
     const graphics = cleanSheetTableGraphics(input.graphics);

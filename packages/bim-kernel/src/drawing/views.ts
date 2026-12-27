@@ -4384,7 +4384,12 @@ export function sheetDependsOn(
       }
       if (template?.readsWholeModel === true) charts.push(() => true);
       // A record set check prints how other sheets print now, which can read any record.
-      if (item.block.table?.kind === "record_set") charts.push(() => true);
+      if (item.block.table?.kind === "record_set") {
+        // Every change already invalidates it. Avoid reprinting each page
+        // a second time merely to collect a subset of those dependencies.
+        charts.push(() => true);
+        continue;
+      }
       for (const id of renderFieldBlock(model, item.block).dependsOn) {
         owned.add(id);
         blockReads.add(id);
@@ -5732,7 +5737,6 @@ function drawTitleBlockFor(prims: Primitive[], sheet: Sheet, paper: Vec2, opts: 
   centered("sheet_number", sheet.number, bottom - 14, small ? 10 : 14);
   return fits;
 }
-
 
 /** The print hash of a sheet drawn from `model`, in colour or black only as its project prints. */
 export function sheetPrintHash(model: ModelState, sheetId: string, projectName = ""): ContentDigest {

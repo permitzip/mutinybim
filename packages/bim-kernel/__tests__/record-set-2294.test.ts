@@ -79,6 +79,15 @@ describe("record set plan", () => {
     expect(plan.sheets[1]!.pageFingerprint).toMatch(/^sha384:[0-9a-f]{96}$/);
   });
 
+  it("retains the title block name used for the issued page fingerprint", () => {
+    const model = base();
+    const plan = recordSetPlan(model, { from: "as_built", sheets: ["A-101"], projectName: "Showcase" });
+    const fingerprint = plan.sheets[0]!.pageFingerprint;
+    expect(fingerprint).toBe(sheetPrintHash(model, "sheet-a", "Showcase"));
+    expect(fingerprint).not.toBe(sheetPrintHash(model, "sheet-a"));
+    expect(recordSetChanges(model, recordSetDraft(plan))[0]?.status).toBe("matches");
+  });
+
   it("takes every sheet when sheets is omitted, and none (not ready) when it is empty", () => {
     const model = base();
     expect(recordSetPlan(model, { from: "as_built" }).sheets.map((s) => s.number)).toEqual(["A-101", "A-102"]);

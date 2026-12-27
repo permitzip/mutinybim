@@ -15,7 +15,7 @@ export const SHOWCASE_RECORD_SET_BLOCK_ID = "note-g985-record-set";
  * `documents.verifyRecordSet` checks it.
  */
 export function showcaseRecordSet(model: ModelState): readonly Command[] {
-  const plan = recordSetPlan(model, { from: "as_built", sheets: ["A-101", "A-106"] });
+  const plan = recordSetPlan(model, { from: "as_built", projectName: "Showcase", sheets: ["A-101", "A-106"] });
   if (!plan.ready) throw new Error(`showcase: the G-985 record set can't be planned: ${plan.problems.join(" ")}`);
   return [
     { type: "create_sheet", sheetId: SHOWCASE_RECORD_SET_SHEET_ID, number: "G-985", name: "RECORD SET CHECK", discipline: "general", group: "General", sortOrder: 985 },

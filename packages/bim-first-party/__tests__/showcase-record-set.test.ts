@@ -40,7 +40,12 @@ describe("Showcase G-985: record set check", () => {
     expect(table.record.kind).toBe("mutiny.record_set_draft");
     expect(table.record.source).toEqual({ kind: "as_built" });
     expect(table.record.sheets.map((s) => s.number)).toEqual(["A-101", "A-106"]);
-    expect(table.record.sheets[0]!.pageFingerprint).toBe(sheetPrintHash(model, "sheet-a101"));
+    expect(table.record.projectName).toBe("Showcase");
+    expect(table.record.sheets[0]!.pageFingerprint).toBe(sheetPrintHash(model, "sheet-a101", "Showcase"));
+    expect(Object.getPrototypeOf(table.record)).toBe(Object.prototype);
+    expect(Object.getPrototypeOf(table.record.source)).toBe(Object.prototype);
+    expect(Object.getPrototypeOf(table.record.sheets)).toBe(Array.prototype);
+    for (const page of table.record.sheets) expect(Object.getPrototypeOf(page)).toBe(Object.prototype);
   });
 
   it("prints both sheets as matching the record, unsigned because not issued", () => {

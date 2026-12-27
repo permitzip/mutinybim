@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
   RecordSetError,
+  assertRecordSetOptions,
   blockTableInputSchema,
   recordSetDraft,
   recordSetPlan,
@@ -27,6 +28,11 @@ export type { RecordSetCheck, RecordSetManifest, RecordSetPlan, RecordSetPlanOpt
 
 /** `documents.recordSetPlan`: the sheets, each page's sha384 fingerprint as it prints now, and what stops the issue. Reads the whole model. */
 export function recordSetPlanRead(ctx: ScriptContext, options: RecordSetPlanOptions): RecordSetPlan {
+  try {
+    assertRecordSetOptions(options);
+  } catch (err) {
+    throw new ScriptRunError(`documents.recordSetPlan: ${err instanceof Error ? err.message : String(err)}`);
+  }
   return onCompleteWorking(
     ctx,
     "documents.recordSetPlan",
@@ -63,7 +69,7 @@ export function recordSetCheck(ctx: ScriptContext, input: RecordSetCheckInput): 
   if (unknown.length > 0) throw new ScriptRunError(`${helper}: ${unknown.join(", ")} isn't an option; use sheet, record, signature, at or id.`);
   const record = input.record as RecordSetPlan | RecordSetDraft | RecordSetManifest;
   let stored: RecordSetDraft | RecordSetManifest;
-  if (record && typeof record === "object" && "ready" in record) {
+  if (record && typeof record === "object" && !("kind" in record) && "ready" in record) {
     try {
       stored = recordSetDraft(record);
     } catch (err) {

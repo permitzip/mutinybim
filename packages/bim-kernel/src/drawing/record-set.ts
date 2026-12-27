@@ -117,14 +117,19 @@ function asModel(model: Pick<ModelState, "elements"> & Partial<ModelState>): Mod
   return { modelId: "", revision: asRevision(0), connections: [], settings: DEFAULT_SETTINGS, ...model } as ModelState;
 }
 
+/** Check the request before BIMScript asks for a full model. */
+export function assertRecordSetOptions(options: RecordSetPlanOptions): void {
+  if (options === null || typeof options !== "object" || Array.isArray(options)) throw new RecordSetError("Give the record set options as an object ({ from, sheets, projectName }).");
+  const unknown = Object.keys(options).filter((k) => !PLAN_KEYS.has(k));
+  if (unknown.length > 0) throw new RecordSetError(`${unknown.join(", ")} isn't a record set option; use from, sheets or projectName.`);
+}
+
 /**
  * Plan a record set: the sheets it would hold, each page's fingerprint as it
  * prints now, and what stops it being issued. Reads only; signs nothing.
  */
 export function recordSetPlanWithHash(sheetPrintHash: SheetHash, model: ModelState, options: RecordSetPlanOptions): RecordSetPlan {
-  if (options === null || typeof options !== "object" || Array.isArray(options)) throw new RecordSetError("Give the record set options as an object ({ from, sheets, projectName }).");
-  const unknown = Object.keys(options).filter((k) => !PLAN_KEYS.has(k));
-  if (unknown.length > 0) throw new RecordSetError(`${unknown.join(", ")} isn't a record set option; use from, sheets or projectName.`);
+  assertRecordSetOptions(options);
   const source = sourceOf(options.from);
   if (options.projectName !== undefined && typeof options.projectName !== "string") throw new RecordSetError("projectName must be words.");
   const projectName = options.projectName ?? "";
