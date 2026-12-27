@@ -6,6 +6,7 @@
  */
 import { DEFAULT_SETTINGS, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, executeCommand, GEOMETRY_SOLID_PROGRAM_2_FEATURE, KINDS_ADDON_OWNED_FEATURE, PARTS_PACK_VALUES_FEATURE, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { building, defineScript, equipment, routes, runScript, sliceModel, structural, units, type NetworkRouteCandidate, type NetworkRoutesSpec, type NetworkRouteSuggestions, type ScriptContext } from "@permitzip/bim-script";
+import { serviceContactsOf } from "@permitzip/bim-pack-structural";
 import { installFirstPartyAddOns } from "../src";
 import { Log } from "../../bim-kernel/__tests__/a13a-fixtures";
 
@@ -231,3 +232,19 @@ it("answers for a house's worth of framing and services, and only copies what is
   // 24 times the services: far from 24 times as long.
   expect(many.ms).toBeLessThan(10_000);
 }, 120_000);
+
+it("measures a service that stands clear of the framing once, not once a try, and still reads one that was moved", async () => {
+  const m = await run(house, (ctx) => { branched(ctx, 5, water("s-n", "N")); });
+  const main = runsOf(m, "s-n").find((r) => Math.abs(r.start.z - r.end.z) < 1 && Math.abs(r.start.x - r.end.x) > 1)!;
+  const contacts = (elements: ModelState["elements"], knownClear?: ReadonlySet<ModelState["elements"][string]>) => serviceContactsOf(elements, [ids.floor!], "imperial", knownClear ? { knownClear } : {}).contacts.filter((c) => c.serviceId === main.id);
+  expect(contacts(m.elements).length).toBeGreaterThan(0);
+  // Marked as clear, the same run isn't measured again; a changed copy of it is another object, so it is.
+  const marked = new Set([m.elements[main.id]!]);
+  expect(contacts({ ...m.elements }, marked)).toEqual([]);
+  expect(contacts({ ...m.elements, [main.id]: { ...main } }, marked)).toEqual(contacts(m.elements));
+  // The search marks what stands well away, and answers as it does without it there.
+  const far = await run(m, (ctx) => { for (let i = 0; i < 6; i++) branched(ctx, 60 + i * 4, water(`s-far-${i}`, `Far ${i}`)); });
+  const [near, crowded] = [await suggest(m, "N"), await suggest(far, "N")];
+  expect(near.status).toBe("found");
+  expect(crowded.suggestions.map((s) => [s.rank, s.changes, s.holes, s.reasons])).toEqual(near.suggestions.map((s) => [s.rank, s.changes, s.holes, s.reasons]));
+}, 90_000);

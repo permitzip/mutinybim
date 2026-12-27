@@ -49,6 +49,11 @@ async function frame(build: (ctx: ScriptContext, l: Levels) => void) {
     notes: (mark: string) => (found.findings ?? []).filter((f) => f.severity === "info" && f.message.includes(mark)).map((f) => f.message),
     /** What the checks say of a mark's start, as "severity rule: message". */
     says: (mark: string) => (found.findings ?? []).filter((f) => f.message.includes(mark) && f.message.includes("start")).map((f) => `${f.severity} ${f.rule}: ${f.message}`),
+    /** The marks of the studs a plate shares a beam's start between, and each one's part. */
+    shared: (mark: string) => {
+      const support = path.beams.find((b) => marks.get(b.id) === mark)?.startSupport;
+      return support?.kind === "plate" ? support.columns.map((c) => [marks.get(c.id), Number(c.share.toFixed(6))]) : [];
+    },
     /** The mark of the column the load path gives a beam's start to. */
     carriedBy: (mark: string) => {
       const beam = path.beams.find((b) => marks.get(b.id) === mark);
@@ -230,11 +235,11 @@ const ENDS = [["squarely on the plate", 0, 0, 1 / 3], ["lifted by its slope", -1
 describe.each(ENDS)("what carries the plate under a rafter end %s", (_, y, gap, slope) => {
   const rafter = (ctx: ScriptContext, l: Levels) => over(ctx, l, "RF-1", y, gap, { slope });
 
-  it("reports nothing between two studs of an ordinary wall, and gives neither the load", async () => {
-    const { says, notes, carriedBy } = await frame((ctx, l) => { plateOn(ctx, l, [[28], [44]]); rafter(ctx, l); });
+  it("reports nothing between two studs of an ordinary wall, and shares the load between them", async () => {
+    const { says, notes, shared } = await frame((ctx, l) => { plateOn(ctx, l, [[28], [40]]); rafter(ctx, l); });
     expect(says("RF-1")).toEqual([]);
     expect(notes("PL-0")).toEqual([]);
-    expect(carriedBy("RF-1")).toBeNull();
+    expect(shared("RF-1")).toEqual([["ST-28", 0.333333], ["ST-40", 0.666667]]);
   });
 
   it("warns when the left stud is demolished before the right stud stands", async () => {
@@ -259,6 +264,18 @@ describe.each(ENDS)("what carries the plate under a rafter end %s", (_, y, gap, 
     const { says, carriedBy } = await frame((ctx, l) => { plateOn(ctx, l, [[33, 0, "A"], [39, 0, "B"]]); rafter(ctx, l); });
     expect(carriedBy("RF-1")).toBeNull();
     expect(says("RF-1")).toEqual([expect.stringContaining("warning struct.beam_end_unsupported")]);
+  });
+
+  it.each([1, 2])("shares the end between two nearby studs, one on each side, through %i plate(s)", async (plates) => {
+    const { says, shared } = await frame((ctx, l) => { plateOn(ctx, l, [[33], [39]], plates); rafter(ctx, l); });
+    expect(shared("RF-1")).toEqual([["ST-33", 0.5], ["ST-39", 0.5]]);
+    expect(says("RF-1")).toEqual([]);
+  });
+
+  it("keeps the warning, and shares nothing, when both nearby studs are on one side", async () => {
+    const { says, carriedBy, shared } = await frame((ctx, l) => { plateOn(ctx, l, [[33], [34.4]]); rafter(ctx, l); });
+    expect([carriedBy("RF-1"), shared("RF-1")]).toEqual([null, []]);
+    expect(says("RF-1")).toEqual([expect.stringContaining("which only ST-34.4 carries: nothing is under it on the other side")]);
   });
 
   it("still counts a stud just beside the end when the stud on the other side is another structure's", async () => {
