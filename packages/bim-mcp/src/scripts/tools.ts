@@ -5,7 +5,7 @@ import { cappedElementIds, stringifyToolJson } from "../answers";
 import { createHash, randomUUID } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { withTypeInstances, DEFAULT_SETTINGS, DISCARD_ON_MAIN, branchApprovalsOf, MAX_EDIT_BATCH_STEPS, assistantSelectionContextSchema, branchAcceptsEdits, commandSchema, parseBranchModelId, modelSetupHostPacks, canonicalJson, checkAssistantSelection, draftElements, elementCount, elementLevel, elementValues, executeCommand, gatedRecordFeatures, HOST_VOID_POINT, hostedIds, inInterest, isDeterminationRecord, orphanedMarkups, markupOwnerWarning, elementsOfKind, partitionOf, recordsOfKinds, renameLevelReferences, slabCutKinds, summarizeMergeConflicts, surfaceBoundPlacement, withUpgradePolicy, type AssistantSelectionContext, type BimElement, type BranchBase, type BranchRef, type Command, type LinkedSurfaceSource, type MergeConflict, type ModelState, type ScanCloud, MAIN_LINE_ID, partWithoutPictures, picturesLeftWords, timedWork } from "@permitzip/bim-kernel";
+import { asRevision, withTypeInstances, DEFAULT_SETTINGS, DISCARD_ON_MAIN, branchApprovalsOf, MAX_EDIT_BATCH_STEPS, assistantSelectionContextSchema, branchAcceptsEdits, commandSchema, parseBranchModelId, modelSetupHostPacks, canonicalJson, checkAssistantSelection, draftElements, elementCount, elementLevel, elementValues, executeCommand, gatedRecordFeatures, HOST_VOID_POINT, hostedIds, inInterest, isDeterminationRecord, orphanedMarkups, markupOwnerWarning, elementsOfKind, partitionOf, recordsOfKinds, renameLevelReferences, slabCutKinds, summarizeMergeConflicts, surfaceBoundPlacement, withUpgradePolicy, type AssistantSelectionContext, type BimElement, type BranchBase, type BranchRef, type Command, type LinkedSurfaceSource, type MergeConflict, type ModelState, type ScanCloud, MAIN_LINE_ID, partWithoutPictures, picturesLeftWords, timedWork } from "@permitzip/bim-kernel";
 import { renderNeedsLinked3d } from "./render-images";
 import { contentHashOf, makeItem, scriptItemSchema, scriptReadsSchema, type ScriptItem, type ScriptReads } from "@permitzip/bim-library";
 import { installedFirstPartyPacks, activePackSet, PackSet, withModelStatePacks, withPackSet } from "@permitzip/bim-kernel/packs";
@@ -94,9 +94,11 @@ import {
   type ScriptOutput,
   type ScriptRunResult,
   type ScriptUndoHistory,
+  type ScriptVersionDelta,
   type SelfClashReport,
+  MAX_SLICE_VERSION_DELTA_LINES,
 } from "@permitzip/bim-script";
-import { PROTOCOL_FEATURES, type AgentSession } from "@permitzip/bim-sync";
+import { PROTOCOL_FEATURES, readSavedVersionDelta, type AgentSession } from "@permitzip/bim-sync";
 import { CHANGING_TOOL, READ_ONLY_TOOL } from "../annotations";
 import { interestOf, NO_AREA, withoutElements } from "../area";
 import { BRANCH_RULE_NOTE, MAX_TOUCHED_IDS, approvalAsks, APPROVAL_ANSWER_MS, APPROVAL_IN_CALL_MS, boxAnswer, gateFor, type ApprovalIo, type ApprovalProposal, type BranchRuleGrant } from "../approvals";
@@ -136,7 +138,9 @@ import { SCRIPT_EXPIRED_WORDS, applyReplacements, keepScript, keptScriptId, note
 import { compactGovernance } from "./governance-summary";
 import { buildLineExcerpt, buildReplaceFailedExcerpt, extractErrorLineNumber, grepScriptSource, sliceScriptSource, type ScriptSourceRange } from "./source-inspect";
 import { savedEarlier } from "./saved-earlier";
+import { withNextAfterBranchSave } from "./model-pull-nudge";
 import { SCRIPT_APPLY_TOOL, SCRIPT_SAVE_PART_TYPE_TOOL, scriptRunAllowed } from "./tier";
+import { readOrderedVariants } from "../ordered-variants";
 import { canStillReadLines, quotedLines, readBranchQuestions, SCRIPT_BRANCH_QUESTION_LIMITS } from "../branch-questions";
 import { abandonedRunSignal, applyApprovalHooks, applySaveKey, createApplyLedger, duringBranchChecks, pinApplyAccess, pinApplyLines, pinRunFreshness, refusedReplay, setApplyPhase, type ApplyAccess } from "./apply-ledger";
 import { APPROVAL_STAGE, noteScriptMs, stage, withStages } from "./stages";
@@ -451,9 +455,27 @@ export function validateScriptArg(raw: unknown): { readonly ok: true; readonly s
 /** The reads a script's text declares as plain values: valid, or what is wrong with them; null when they aren't plain values. */
 function readDeclaredReads(source: string): DeclaredReads | null {
   if (typeof source !== "string") return null;
-  // One inner object level admits literal { xMm, yMm } points. Keep parsing data only.
-  const literal = /\breads\s*:\s*(\{(?:[^{}]|\{[^{}]*\})*\})/.exec(source)?.[1];
-  if (!literal) return null;
+  // A saved variant pin is four objects deep. Scan a bounded literal in one
+  // pass, then parse as data only. A brace in a quoted id cannot close a read.
+  const opening = /\breads\s*:\s*\{/.exec(source);
+  if (!opening) return null;
+  const start = opening.index + opening[0].length - 1;
+  let end = start + 1;
+  let depth = 1;
+  let quote = "";
+  for (; depth && end < source.length; end++) {
+    const c = source[end];
+    if (quote) {
+      if (c === "\\") end++;
+      else if (c === quote) quote = "";
+    } else if (c === '"' || c === "'") quote = c;
+    else if (c === "{") {
+      depth++;
+      if (depth > 4) return null;
+    } else if (c === "}") depth--;
+  }
+  if (depth !== 0) return null;
+  const literal = source.slice(start, end);
   const asJson = literal
     .replace(/'/g, '"')
     .replace(/([{,]\s*)([A-Za-z_]\w*)\s*:/g, '$1"$2":')
@@ -800,7 +822,8 @@ function reportLevelContacts(
 
 /** A scoped session cannot tell whether an absent surface was deleted or is on another storey. */
 function scopedSurfaceReader(helpers: ScriptToolHelpers, extra: unknown, args: ModelArgs, base: ModelState): ReadBoundSurfaces | undefined {
-  if (!args.level && !args.zone) return undefined;
+  // Match interestOf: a zone only limits the read within a named level.
+  if (!args.level) return undefined;
   const cutKinds = withModelStatePacks(base, slabCutKinds);
   const junctions = withModelStatePacks(base, junctionInputRules);
   const junctionKinds = new Set<string>(junctions.flatMap(rule => rule.kinds));
@@ -1256,12 +1279,16 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
     const pullRequests = script.reads.pullRequests !== undefined && helpers.pullRequests
       ? await readPullRequests(helpers, head.modelId, script.reads.pullRequests)
       : undefined;
+    const orderedVariants = script.reads.orderedVariants && branchesAvailable
+      ? await readOrderedVariants(helpers, extra, args.project_id, head.modelId, script.reads.orderedVariants)
+      : undefined;
     const asked = script.reads.branchQuestions !== undefined && branchesAvailable
       ? await readBranchQuestions(helpers, extra, args, session, liveBranches, script.reads.branchQuestions, SCRIPT_BRANCH_QUESTION_LIMITS)
       : undefined;
     if (asked?.ok === false) throw new ScriptToolRefusal(asked.message);
     if (asked) pinApplyLines(quotedLines(asked.read.questions, session.branch?.()?.branchId ?? MAIN_LINE_ID));
     const undo = script.reads.undo !== undefined ? await readUndoHistory(session, script.reads.undo, head.revision, branchRef?.baseRevision) : undefined;
+    const versionDelta = script.reads.versionDelta ? await readVersionDelta(session, script.reads.versionDelta, branchesAvailable) : undefined;
     // A branch's open merge proposal and its automated checks ride on `branches.list` / `branches.current`.
     const proposals = branchesAvailable && PROPOSALS_SCRIPT_USAGE_RE.test(script.source)
       ? await waitingProposals(helpers, extra, args.project_id, session, liveBranches)
@@ -1271,7 +1298,9 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
       sliceModel(model, script.reads, pin?.element_ids ?? args.selection ?? [], features, library, {
         includePrivateNotes, arrivalLevelReaders, areaOnly: args.level !== undefined || args.zone !== undefined,
         ...(undo ? { undo } : {}),
+        ...(versionDelta ? { versionDelta } : {}),
         ...(pullRequests ? { pullRequests } : {}),
+        ...(orderedVariants ? { orderedVariants } : {}),
         ...(asked ? { branchQuestions: asked.read } : {}),
         ...(branchesAvailable ? sliceBranchContext(branchRef, liveBranches, proposals) : {}),
         ...(args.seedRevision !== undefined ? { seedRevision: args.seedRevision } : {}),
@@ -1324,6 +1353,21 @@ async function readUndoHistory(session: AgentSession, declared: number | true, h
   }
 }
 
+/**
+ * `reads.versionDelta` (#2274): the quantity change between two saved versions of
+ * this session's model, read through its `version_list`, `changed_between` and
+ * `state_at` reads, or the server's reason in words. Quantities only.
+ */
+async function readVersionDelta(session: AgentSession, spec: NonNullable<ScriptReads["versionDelta"]>, branchesAvailable: boolean): Promise<ScriptVersionDelta> {
+  if (!branchesAvailable || typeof session.request !== "function") return { refused: "This model server doesn't keep saved versions, so there is nothing to compare. Save versions on a model server with the Versions panel." };
+  try {
+    // The lines ride in the runner's slice, so never more than it carries.
+    return await readSavedVersionDelta(session, spec, { maxLines: MAX_SLICE_VERSION_DELTA_LINES });
+  } catch (err) {
+    return { refused: `The model server didn't answer the saved-version read (${err instanceof Error ? err.message : String(err)}). Try again.` };
+  }
+}
+
 /** The discard a raw runner output is, when it is exactly one discard step (#1335). */
 function discardOfRawOutput(raw: unknown): ReturnType<typeof discardOfBatch> {
   const batches = (raw as { readonly kind?: unknown; readonly batches?: unknown } | null)?.batches;
@@ -1368,6 +1412,22 @@ async function runScriptInput(helpers: ScriptToolHelpers, extra: unknown, args: 
   if (!allowed.ok) throw new ScriptToolRefusal(`The script wasn't run: ${allowed.reason}`);
   const result = await stage("wait for a script turn", () => helpers.runner(extra).run({ source: script.source, scriptHash: script.seed, values, slice: input.slice }, helpers.scope(extra, args.project_id)));
   noteScriptMs(result.ms);
+  if (script.reads.orderedVariants) {
+    if (result.ok) {
+      const output = withModelStatePacks(input.head, () => parseScriptOutput(result.output));
+      if (output.kind !== "edits" || output.steps || output.batches.length || output.reviewActions ||
+          output.renders?.length || output.exports?.length || output.analyses?.length) {
+        throw new ScriptToolRefusal("Saved variant review supports reports only. Run other work separately.");
+      }
+    }
+    // A changed head or revoked permission must not leave a successful receipt in the result.
+    if (input.slice.orderedVariants) {
+      const current = await readOrderedVariants(helpers, extra, args.project_id, input.head.modelId, script.reads.orderedVariants);
+      if (canonicalJson(current) !== canonicalJson(input.slice.orderedVariants)) {
+        throw new ScriptToolRefusal("The saved choices or your access changed. Read the options again.");
+      }
+    }
+  }
   if (input.verifyLinks) {
     if (!await input.verifyLinks()) throw new ScriptToolRefusal("IFC access or registration changed during the run. Read Main again.");
     // Pinned sheet output is cut from Main's linked plans at exactly these revisions. An edit is
@@ -1453,7 +1513,7 @@ type RunClashesInput =
       readonly enabled?: boolean;
       readonly compare?: boolean;
       readonly scope?: (typeof CLASH_SCOPES)[number];
-      readonly ruleset?: "default" | "coordination" | "documents" | "issue";
+      readonly ruleset?: "default" | "coordination" | "documents" | "issue" | "constructability";
       readonly types?: readonly (typeof CLASH_TYPES)[number][];
       readonly min_severity?: (typeof CLASH_SEVERITIES)[number];
       readonly detail?: (typeof CLASH_DETAIL_LEVELS)[number];
@@ -1525,6 +1585,14 @@ async function checkRun(
   const result = run.result;
   if (!result.ok) return { stopped: result };
   const signal = abandonedRunSignal();
+  // Named dependencies can fill out a slice without proving that the host
+  // has every cutter or neighbour. Trust only a certified complete read of
+  // the same records.
+  if (clashOptions && run.readSurfaces && (!run.slice.complete ||
+      elementCount(run.head.elements) !== elementCount(run.slice.elements) ||
+      run.head.connections.length !== run.slice.connections.length)) {
+    clashOptions = { ...clashOptions, partialModel: true };
+  }
   const output = withModelStatePacks(run.head, () => parseScriptOutput(result.output));
   // Before anything is checked, and for the run's pictures and files after it: without the engine a modeled part is its feature boxes, so the first check after a start would answer differently from the next.
   await drawingEngine(helpers);
@@ -2085,20 +2153,26 @@ function withRebasedField(result: ToolResult, rebasedFrom: number | undefined): 
   return rebasedFrom === undefined ? result : withSavedFields(result, { rebased_from_revision: rebasedFrom });
 }
 
+/** The JSON object a tool answered with, or null when its text isn't one. */
+function answerFields(text: string): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return typeof parsed === "object" && parsed !== null ? { ...parsed } : null;
+  } catch {
+    return null;
+  }
+}
+
 function withSavedFields(result: ToolResult, fields: Record<string, unknown>): ToolResult {
   if (result.isError) return result;
   const first = result.content[0];
   if (!first || first.type !== "text") return result;
-  try {
-    const parsed = JSON.parse(first.text) as Record<string, unknown>;
-    if (parsed.status !== "saved") return result;
-    return {
-      ...result,
-      content: [{ type: "text", text: stringifyToolJson({ ...parsed, ...fields }) }, ...result.content.slice(1)],
-    };
-  } catch {
-    return result;
-  }
+  const parsed = answerFields(first.text);
+  if (parsed?.status !== "saved") return result;
+  return {
+    ...result,
+    content: [{ type: "text", text: stringifyToolJson({ ...parsed, ...fields }) }, ...result.content.slice(1)],
+  };
 }
 
 function checkLines(check: OutputCheck, liveProblem?: string | null) {
@@ -2447,7 +2521,7 @@ function indexAnswer(index: ReturnType<typeof optInHint> & {
 const referenceIndex = (keepsScripts: boolean, kit: string[], recipes: ReturnType<typeof allKitRecipes>, reads = scriptAddOnReads()) => ({
   start_here: '{example:"<name>"}',
   examples: exampleIndex(KIT_EXAMPLES),
-  workflow: "bim_check_output->bim_run_script->bim_apply_output",
+  workflow: "bim_check_output->bim_run_script->bim_apply_output. Model branch work finished: stop, run branches.proposeMerge so the person can review it; don't keep adding to the branch",
   ...(keepsScripts ? { send_once: `script_id:{id}|{id,replace:[{old,new}]}; topic:"${SENDING_SCRIPTS.name}"` } : {}),
   read_more: "stage|namespace(+search)|search|topic|command",
   module: `@permitzip/bim-script: ${scriptExport}`,
@@ -2592,30 +2666,26 @@ function parseSavedEditResult(result: ToolResult): { readonly saved: true; reado
   if (result.isError) {
     return { saved: false, reason: rawText || "Writeback edit returned an error." };
   }
-  try {
-    const parsed = JSON.parse(rawText) as Record<string, unknown>;
-    if (parsed.status === "saved") {
-      return {
-        saved: true,
-        ...(typeof parsed.revision === "number" ? { revision: parsed.revision } : {}),
-      };
-    }
-    const msg = typeof parsed.message === "string" ? parsed.message : `Writeback edit returned status "${String(parsed.status ?? "unknown")}".`;
-    return { saved: false, reason: msg };
-  } catch {
-    return { saved: false, reason: rawText || "Writeback edit returned a non-JSON response." };
+  const parsed = answerFields(rawText);
+  if (!parsed) return { saved: false, reason: rawText || "Writeback edit returned a non-JSON response." };
+  if (parsed.status === "saved") {
+    return {
+      saved: true,
+      ...(typeof parsed.revision === "number" ? { revision: parsed.revision } : {}),
+    };
   }
+  const said = parsed.status ?? "unknown";
+  const status = typeof said === "object" ? "unreadable" : String(said);
+  const msg = typeof parsed.message === "string" ? parsed.message : `Writeback edit returned status "${status}".`;
+  return { saved: false, reason: msg };
 }
 
 function extractDeclinedMessage(declined: ToolResult): string | undefined {
   const first = declined.content[0];
   if (!first || first.type !== "text") return undefined;
-  try {
-    const parsed = JSON.parse(first.text) as Record<string, unknown>;
-    return typeof parsed.message === "string" ? parsed.message : undefined;
-  } catch {
-    return first.text;
-  }
+  const parsed = answerFields(first.text);
+  if (!parsed) return first.text;
+  return typeof parsed.message === "string" ? parsed.message : undefined;
 }
 
 async function applyAnalysisWritebacks(args: {
@@ -2754,7 +2824,7 @@ async function applyAnalysisWritebacks(args: {
         committedCount += chunkLen;
         const nextRev = outcome.revision ?? Number(expectedRev) + 1;
         lastSavedRevision = outcome.revision ?? nextRev;
-        currentRevision = (nextRev as unknown) as typeof currentRevision;
+        currentRevision = asRevision(nextRev);
       } else {
         chunkWarnings.push(
           chunks.length > 1
@@ -3004,11 +3074,7 @@ async function replayLanding(helpers: ScriptToolHost, extra: unknown, args: Mode
 function toolResultStatus(result: ToolResult): unknown {
   const first = result.content[0];
   if (!first || first.type !== "text") return undefined;
-  try {
-    return (JSON.parse(first.text) as Record<string, unknown>).status;
-  } catch {
-    return undefined;
-  }
+  return answerFields(first.text)?.status;
 }
 
 function isSavedToolResult(result: ToolResult): boolean {
@@ -3488,7 +3554,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
       enabled: z.boolean().optional(),
       compare: z.boolean().optional(),
       scope: z.enum(CLASH_SCOPES).optional(),
-      ruleset: z.enum(["default", "coordination", "documents", "issue"]).optional(),
+      ruleset: z.enum(["default", "coordination", "documents", "issue", "constructability"]).optional(),
       types: z.array(z.enum(CLASH_TYPES)).max(CLASH_TYPES.length).optional(),
       min_severity: z.enum(CLASH_SEVERITIES).optional(),
       detail: z.enum(CLASH_DETAIL_LEVELS).optional(),
@@ -3705,6 +3771,9 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
                 signal: extra.signal,
                 onNote: (words) => { renderNote = [renderNote, words].filter(Boolean).join(" "); },
               });
+              if (renderedImages.some(im => im.pdfPlaceholderCount)) {
+                renderNote = [renderNote, "PNGs with pdf_placeholder_count show placed PDF pages as labeled frames. Open the sheet in the editor or inspect the exported PDF to check the page content."].filter(Boolean).join(" ");
+              }
             } catch (err) {
               renderNote = `Sheet/view image rendering failed: ${err instanceof Error ? err.message : String(err)}`;
             }
@@ -3721,7 +3790,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
               ...(pinnedSheet ? { pinnedSheet } : {}),
               // A presentation render lives beyond one call. Its presence
               // must not make an unapproved PDF in the batch uncancellable.
-              ...(!exportRequests.some((r) => r.render) || exportRequests.some((r) => r.target === "pdf") ? { signal: extra.signal } : {}),
+              ...(!exportRequests.some((r) => r.render) || exportRequests.some((r) => r.target === "pdf" || r.zip) ? { signal: extra.signal } : {}),
             });
           } catch (err) {
             exportNote = `File export failed: ${err instanceof Error ? err.message : String(err)}`;
@@ -3816,6 +3885,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
                     height_px: im.heightPx,
                     dpi: im.dpi,
                     region_mm: im.regionMm,
+                    ...(im.pdfPlaceholderCount ? { pdf_placeholder_count: im.pdfPlaceholderCount } : {}),
                   })),
                 }
               : {}),
@@ -4207,7 +4277,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
     async (args, extra) => applyOnce(args, extra, async () => {
       // The line the apply ran on, so a saved answer says where it landed (`landed_on`).
       let ranOn: LandingLine | undefined;
-      return withLandedOn(await (async (): Promise<ToolResult> => {
+      return withNextAfterBranchSave(helpers, extra, args.project_id, withLandedOn(await (async (): Promise<ToolResult> => {
       const unattempted = args.action_receipt_id ? { action_receipt: { id: args.action_receipt_id, status: "unattempted", actual: { model: "unattempted", file_writes: [] } } } : {};
       let sendingReviewedAction = false;
       let finishWriteback: (() => void) | undefined;
@@ -4908,7 +4978,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
       } finally {
         finishWriteback?.();
       }
-      })(), ranOn);
+      })(), ranOn));
     }),
   );
 
@@ -5371,13 +5441,8 @@ type LandingLine = { readonly head: { readonly modelId: string }; readonly branc
 function withLandedOn(result: ToolResult, ran: LandingLine | undefined): ToolResult {
   const first = result.content[0];
   if (!ran || result.isError || !first || first.type !== "text" || !first.text.trimStart().startsWith("{")) return result;
-  let body: Record<string, unknown>;
-  try {
-    body = JSON.parse(first.text) as Record<string, unknown>;
-  } catch {
-    return result;
-  }
-  if (body.status !== "saved" || "landed_on" in body) return result;
+  const body = answerFields(first.text);
+  if (body?.status !== "saved" || "landed_on" in body) return result;
   // A discussion has its own pull_id and version. Posting there edits neither model.
   if (body.kind === "branch_action" && body.action === "pull_comment") return result;
   const modelId = ran.head.modelId;

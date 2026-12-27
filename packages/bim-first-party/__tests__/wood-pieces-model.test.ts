@@ -97,6 +97,28 @@ describe("an issue", () => {
     for (const p of r.pieces) if (issued.has(p.mark)) expect(p.digest).toBe(issued.get(p.mark));
     for (const p of r.pieces.filter((x) => x.revision === "new")) expect(issued.has(p.mark)).toBe(false);
   });
+  it("keeps J2 retired through an issue, model reload and a new jack length", () => {
+    const current = list(house);
+    const jacks = current.pieces.filter((p) => p.role === "jack_rafter");
+    expect(jacks.length).toBeGreaterThan(1);
+    const first = { ...jacks[0]!, mark: "J1" };
+    const second = { ...jacks[1]!, mark: "J2", digest: "retired" };
+    // Revision A uses the original persisted form, before lastNumbers existed.
+    const a = withValues(house, id, woodFabricationIssueValues({
+      revision: "A", date: "2026-12-25", marks: [[first.mark, first.digest, first.count], [second.mark, second.digest, second.count]],
+    }));
+    const b = issueOf({ ...list(a), pieces: [first] }, { revision: "B", date: "2026-12-26" });
+    const saved = withValues(a, id, woodFabricationIssueValues(b));
+    const loaded = JSON.parse(JSON.stringify(saved)) as ModelState;
+    const next = list(loaded);
+    expect(next.issued?.marks.map(([mark]) => mark)).toEqual(["J1"]);
+    expect(next.pieces.find((p) => p.digest === first.digest)?.mark).toBe("J1");
+    expect(next.pieces.find((p) => p.digest === jacks[1]!.digest)?.mark).toBe("J3");
+    expect(next.pieces.some((p) => p.mark === "J2")).toBe(false);
+    const c = issueNow(loaded, "C");
+    expect(list(c).issued?.lastNumbers?.J).toBeGreaterThanOrEqual(3);
+    expect(list(c).stale).toBe(false);
+  });
   it("is reported by the check until it is issued again", () => {
     expect(rules(house).some((f) => /changed since revision A/.test(f.message))).toBe(true);
     const again = issueNow(house);

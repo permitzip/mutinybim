@@ -10,7 +10,7 @@ import { GLOBAL_PARTITION } from "../partition";
 import type { Beam, BimElement, Column, Component, ElementId, Level, MepSystem, Opening, ParamValue, PartInstance, PartTypeElement, Room, RunDomain, RunFitting, RunSegment, RunSize, Slab, Vec2, Wall } from "../types";
 import { checkCeilingHole, checkCeilingOutline, type HoleFault } from "../ceilings/outline";
 import { CEILING_HEIGHT_MAX_MM, CEILING_HOLES_MAX, CEILING_OUTLINE_MAX_POINTS, CEILING_THICKNESS_MAX_MM, type Ceiling } from "../ceilings/types";
-import { FITTING_TYPES, RUN_DOMAINS, type FittingType, type HostedOn, type RunPoint, type RunPort } from "../routing/types";
+import { AIR_RUN_DOMAIN, FITTING_TYPES, RUN_DOMAINS, type FittingType, type HostedOn, type RunPoint, type RunPort } from "../routing/types";
 import { angleBetween, dir3, dist3, dot3, hostedPoints, segmentAxis, segmentLength3, sub3 } from "../routing/geometry";
 import { hasSides, onItsSide } from "../routing/orientation";
 import { matchesBranchHeading, OPPOSITE_BRANCH_PORT, oppositeHostedOn } from "../routing/hosted-double";
@@ -50,7 +50,8 @@ import { boxFromEvidence, matchesPartBox } from "./box-evidence";
 import { DEPTH_FIELD_OPTION, OUTLINE_PROPERTY_OPTION, footingBlock, statedOutlineBlock } from "./footing-block";
 import { LINKED_CURTAIN_WALL, LINKED_HOST, NO_HOST_IN_FILE, NO_WALL_HOLDS_IT, besideWall, openingMeshSpan, placeInWall } from "./host-from-shape";
 import { beamOutline, columnOutline, matchesCatalogueOutline, withNamedSectionChecked } from "./member-outline";
-import { holedPrism, type HoledPrism, lyingSweep, outlineArea, outlineCentre, rectangleAxis, roundPlan, runSweep, shortPiece, straightPieceAxis, straightSweep, verticalPrism, pieceRun, type PieceRun, type PlanAxis, layerStack } from "./shape";
+import { capFace } from "./fitting-kinds";
+import { holedPrism, type HoledPrism, lyingSweep, outlineArea, outlineCentre, rectangleAxis, roundPlan, seatCoordinate, seatPosition, runSweep, shortPiece, straightPieceAxis, straightSweep, verticalPrism, pieceRun, type PieceRun, type PlanAxis, layerStack } from "./shape";
 import { LYING_FRAMING, prismFromEvidence } from "./prism-evidence";
 import { joinedBoxes, solidFromPiece } from "./piece-evidence";
 import { unevenLayers } from "./uneven-layers";
@@ -75,8 +76,7 @@ const typeNameOf = (p: ImportProduct, fallback: string): string => (p.typeName?.
 /** To 0.1 mm; a rounded-away negative reads 0, never -0. */
 const round = (n: number): number => Math.round(n * 10) / 10 + 0;
 
-/** Keep fractional plate and grout seats through a round trip. Remove only frame arithmetic noise. */
-const pointOffset = (z: number, level: Level): number => Math.round((z - level.elevationMm) * 1e6) / 1e6 + 0;
+const pointOffset = (z: number, level: Level): number => seatCoordinate(z - level.elevationMm);
 
 /**
  * To 0.1 mm, steadily: float noise is taken out first (to a millionth of a millimetre), so one length read through
@@ -952,7 +952,7 @@ const column: ImportRuleDef = {
     if (own && "reason" in own) return fail(own.reason);
     if (!turn && !own) return fail("its section isn't a rectangle");
     const material = p.material?.trim().slice(0, 80);
-    const position = own ? own.position : roundPlan(outlineCentre(prism.outline));
+    const position = own ? own.position : seatPosition(outlineCentre(prism.outline));
     const top = p.topStoreyId ? ctx.levelForStorey?.(p.topStoreyId) : null;
     const record: Column = {
       ...memberBase(ctx, p, level),
@@ -1702,7 +1702,7 @@ const runSegment: ImportRuleDef = {
       return fail("the run section doesn't match the envelope for its stated trade size and type");
     }
     const size: RunSize | string = sweep.section.shape === "round"
-      ? domain === "pipe" ? importedPipeSize(p, sweep.section.diameter, ctx.reviewPipeSize)
+      ? domain === "pipe" ? importedPipeSize(p, sweep.section.diameter, ctx.reviewPipeSize, ctx.choosePipeMaterial)
         : trade ?? { shape: "round", diameter: round(sweep.section.diameter) }
       : { shape: "rect", width: round(sweep.section.width), height: round(sweep.section.height) };
     if (typeof size === "string") return fail(size);
@@ -1980,11 +1980,21 @@ function pointFitting(p: ImportProduct, ctx: ImportRuleContext, level: Level, sh
   const ids = openingIds(p.ports);
   const ports: RunPort[] = sizedEnds.map((e, i) => ({ id: ids[i] ?? String(i), position: e.at, direction: e.away, size: e.size, link: e.link }));
   const make = fileMake(p, { fittingType: shape, domain, sizes: sizedEnds.map((e) => e.size), systemKind: system.systemKind, ...(angleDeg !== undefined ? { angleDeg } : {}) });
+  // A finite cap has two useful points. The connection remains at the end of the measured
+  // straight run. The fitting owns the material from there to its closing face.
+  let position = a.at;
+  if (shape === CAP_SHAPE && !make) {
+    const sweep = runSweep(run.product.geometry, run.product.runLength);
+    const out = { x: -a.away.x, y: -a.away.y, z: -a.away.z };
+    const joint = { ...a.at, z: a.at.z + level.elevationMm };
+    const face = sweep && typeof sweep !== "string" && capFace(p, run.product, joint, out, sweep);
+    if (face) position = importedRunPoint(face, level.elevationMm, runSize);
+  }
   const record: RunFitting = {
     ...fittingBase(ctx, p, level, run.segment, system),
     fittingType: shape,
     label: (p.name?.trim() || fittingLabel(shape, systemRules(system.systemKind), null, angleDeg)).slice(0, 120),
-    position: a.at,
+    position,
     ...(angleDeg !== undefined ? { angleDeg } : {}),
     ports,
     ...(make ? { family: make.family.id, ...(make.params ? { params: make.params } : {}) } : {}),
@@ -2124,6 +2134,7 @@ function branchFitting(p: ImportProduct, ctx: ImportRuleContext, level: Level): 
       ...(branch2 && second ? [{ id: OPPOSITE_BRANCH_PORT, position: second.branch, direction: second.outward, size: branch2.segment.size, link: { elementId: branch2.segment.id, port: branch2.end } }] : []),
     ],
     ...angle,
+    ...(!make && shape === SIDE_BRANCH && host.domain === AIR_RUN_DOMAIN && ctx.tapDepthMm !== undefined && { tapDepthMm: ctx.tapDepthMm }),
     host: hosted.angleDeg === undefined ? hosted : { ...hosted, dir: { x: at.outward.x, y: at.outward.y } },
     ...(make ? { family: make.family.id, ...(make.params ? { params: make.params } : {}) } : {}),
   };
@@ -3150,7 +3161,7 @@ function footingRecord(p: ImportProduct, ctx: ImportRuleContext, level: Level, b
       const { origin: o, outline, depthMm, bottomZ, rotationDeg: turned } = drawn.block;
       const xs = outline.map((c) => c.x);
       const ys = outline.map((c) => c.y);
-      const position = roundPlan(o);
+      const position = seatPosition(o);
       const rotation = Math.round(turned * 1000) / 1000;
       const field = ctx.options[DEPTH_FIELD_OPTION];
       const record = memberBase(ctx, p, level);
@@ -3172,7 +3183,7 @@ function footingRecord(p: ImportProduct, ctx: ImportRuleContext, level: Level, b
   const found = footingBlock(p, b.max.z - b.min.z, (q) => (q.placement && q.placement.zAxis.z >= UPRIGHT_COS ? (Math.atan2(q.placement.xAxis.y, q.placement.xAxis.x) * 180) / Math.PI : null));
   if ("reason" in found) return fail(found.reason);
   const { origin, size } = found.block;
-  const position = roundPlan(origin);
+  const position = seatPosition(origin);
   const deg = Math.round(found.block.rotationDeg * 1000) / 1000;
   const rotationDeg = ((deg % 360) + 360) % 360;
   const depthField = ctx.options[DEPTH_FIELD_OPTION];

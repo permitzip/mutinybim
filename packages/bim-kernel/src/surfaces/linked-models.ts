@@ -29,10 +29,10 @@ const linkedServices = new Map<string, LinkedServiceKind>([
   ...["IFCPIPESEGMENT", "IFCDUCTSEGMENT", "IFCCABLESEGMENT", "IFCCABLECARRIERSEGMENT", "IFCFLOWSEGMENT"].map((c) => [c, "run"] as const),
   ...["IFCPIPEFITTING", "IFCDUCTFITTING", "IFCCABLEFITTING", "IFCCABLECARRIERFITTING", "IFCFLOWFITTING", "IFCJUNCTIONBOX"].map((c) => [c, "fitting"] as const),
   ...["IFCVALVE", "IFCDAMPER", "IFCAIRTERMINAL", "IFCAIRTERMINALBOX", "IFCSANITARYTERMINAL", "IFCWASTETERMINAL", "IFCFIRESUPPRESSIONTERMINAL", "IFCOUTLET", "IFCSWITCHINGDEVICE", "IFCLIGHTFIXTURE", "IFCFAN", "IFCPUMP",
-    "IFCDUCTSILENCER", "IFCTANK", "IFCUNITARYEQUIPMENT", "IFCELECTRICDISTRIBUTIONBOARD", "IFCFLOWTERMINAL", "IFCFLOWCONTROLLER", "IFCFLOWMOVINGDEVICE", "IFCFLOWSTORAGEDEVICE", "IFCFLOWTREATMENTDEVICE", "IFCENERGYCONVERSIONDEVICE"].map((c) => [c, "equipment"] as const),
+    "IFCDUCTSILENCER", "IFCTANK", "IFCUNITARYEQUIPMENT", "IFCELECTRICDISTRIBUTIONBOARD", "IFCFLOWTERMINAL", "IFCFLOWCONTROLLER", "IFCFLOWMOVINGDEVICE", "IFCFLOWSTORAGEDEVICE", "IFCFLOWTREATMENTDEVICE", "IFCENERGYCONVERSIONDEVICE"].map((c) => [c, "device"] as const),
 ]);
-export type LinkedServiceKind = "run" | "fitting" | "equipment";
-/** What a linked pipe, duct, conduit, fitting or unit is, by its occurrence class; null for anything else. */
+export type LinkedServiceKind = "run" | "fitting" | "device";
+/** A linked service’s role from its IFC occurrence class. Type objects have no physical role. */
 export function linkedServiceKind(ifcClass: string): LinkedServiceKind | null {
   return linkedServices.get(ifcClass.toUpperCase()) ?? null;
 }

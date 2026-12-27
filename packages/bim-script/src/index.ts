@@ -8,6 +8,7 @@ export {
   SLICE_FORMAT,
   MAX_SLICE_LIBRARY_PARTS,
   MAX_SLICE_UNDO_CHANGESETS,
+  MAX_SLICE_VERSION_DELTA_LINES,
   RECENT_UNDO_CHANGESETS,
   modelAddOns,
   modelSliceSchema,
@@ -28,10 +29,13 @@ export {
   type ModelSlice,
   type ScriptAddOn,
   type SliceBranchInfo,
+  type SliceVariantReview,
   type SliceBranchProposal,
   type SliceModelOptions,
   type SliceReader,
   type ScriptUndoHistory,
+  type ScriptVersionDelta,
+  type ScriptSavedVersion,
 } from "./slice";
 export * from "./output";
 export * from "./consequences";
@@ -54,7 +58,7 @@ export type { ConduitRouteCandidate, ConduitRouteEnd, ConduitRouteNeighbour, Con
 export * from "./kit-building";
 export type { PlaceWoodTrussesSpec, WoodTrussBearingSpec, WoodTrussChordSpec, WoodTrussDesignLoads, WoodTrussInfo, WoodTrussLumber, WoodTrussMemberInfo, WoodTrussPlateSpec, WoodTrussPoint, WoodTrussRecord, WoodTrussSpec, WoodTrussWebSpec } from "./kit-wood-truss";
 export type { FitWallsSpec, ScanDeviationReport, ScanDeviationSpec, ScanLinkRead, ScanSlice, WallCandidate } from "./kit-scan";
-export type { HollowMetalFrameInfo, HollowMetalFramePiece, HollowMetalFramePrep, HollowMetalFrameSpec } from "./kit-hollow-metal";
+export type { HollowMetalFrameInfo, HollowMetalFramePiece, HollowMetalFramePrep, HollowMetalFrameSpec, HollowMetalWallFrameInfo } from "./kit-hollow-metal";
 export type { AnchorSpec, AnchorRead } from "./kit-foundation-anchors";
 export type { StoreyWallFacePartCopyBasis, StoreyWallFacePartCopySpec, StoreyWallFacePartCopyReview } from "./storey-wall-face-part-copy";
 export type { PathOfTravelFrom, PathOfTravelKeepOut, PathOfTravelNarrowest, PathOfTravelPlace, PathOfTravelResult, PathOfTravelRoute, PathOfTravelSpec } from "./kit-path-of-travel";
@@ -84,6 +88,8 @@ export type { OrphanRunsOptions, OrphanRunsReport, ReachableFromOptions, RunReac
 export type { BlockedResultInput, BlockingInput, BlockingInputsReport } from "@permitzip/bim-kernel";
 export type { DuctBlankRow, DuctCutListReport, DuctCutListSettings, ExportDuctBlanksSpec, SavedDuctCutList } from "./kit-duct-blanks";
 export type { FabricDuctBodySpec, FabricDuctOutletsResult, FabricDuctOutletsSpec, FabricDuctResult, FabricDuctRowResult, FabricDuctRowSpec, FabricDuctSpec, SourcedValue } from "./kit-fabric-duct";
+export type { DwellingVentilationAdjustment, DwellingVentilationSpec } from "./kit-dwelling-ventilation";
+export type { DryerElbowConstruction, DryerExhaustSpec } from "./kit-dryer-exhaust";
 export type { ClearDuctSize, DuctAcousticsResult, DuctAcousticsSpec, OctaveBandHz, OctaveBandLevels, OctaveBandValues, RoomCrosstalkResult, RoomCrosstalkSpec, SoundAbsorption, SoundIssue, SoundPathPiece, SoundPathResult, SoundRoomSpec, SoundSurfaceSpec } from "./kit-duct-acoustics";
 export type { AirCleanerRemoval, AirCleanerSpec, AreaEmissionUnit, ConcentrationUnit, ContaminantEmission, EmissionUnit, IaqAirResult, IaqOutcome, IaqTable, IndoorAirQualityReport, IndoorAirQualitySpec, IndoorContaminantSpec, KnownContaminantId } from "./kit-indoor-air-quality";
 export type { ScheduledFlowSource, UnitFlowLoadPoint, UnitFlowRow, UnitFlowTerminal, UnitFlowsOptions, UnitFlowsReport } from "./kit-unit-flow";

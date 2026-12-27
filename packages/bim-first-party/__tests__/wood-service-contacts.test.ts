@@ -59,6 +59,16 @@ describe("engineered wood, by the maker's stated rows", () => {
     expect(judge(hole(20.1), rules, unknown).status).toBe("insufficient");
     expect(judge(hole(60.1), rules, unknown).status).toBe("over");
   });
+  it("gives the same answer with the setback-free row listed first", () => {
+    const rules = [{ ...ROW, max_mm: 20, from_support_mm: 0 }, { ...ROW, max_mm: 60, from_support_mm: 300 }];
+    const unknown = { ...joist, bearingMm: null };
+    const hole = (mm: number) => bore({ from: 4, to: 4 + mm / IN, alongTo: 40 + mm / IN });
+    expect(judge(hole(15), rules, unknown).status).toBe("ok");
+    expect(judge(hole(50), rules, unknown)).toMatchObject({ status: "insufficient", missing: "the member's supports" });
+    expect(judge(hole(60.1), rules, unknown).status).toBe("over");
+    // Known supports: the 50 mm hole 40 in along clears the 300 mm setback, so the wider row passes it.
+    expect(judge(hole(50), rules).status).toBe("ok");
+  });
   it("with no rule stated it is missing information, and names the maker's document", () => {
     expect(judge(bore(), [])).toMatchObject({ status: "insufficient", missing: `Example Wood Co. SAMPLE: hole chart for ${JOIST}, with its revision` });
     expect(judge(bore(), [{ ...ROW, members: ["another"] }])).toMatchObject({ status: "insufficient" });
@@ -191,6 +201,19 @@ describe("in the model", () => {
     expect(picked.contacts[0]).toMatchObject({ class: "prohibited_cut", why: expect.stringMatching(/another hole/) });
     expect(picked.dependsOn).toContain(ids.a2);
     expect(picked.options.every((o) => o.serviceId === ids.a1)).toBe(true);
+    // A linked run arrives as a measured service, never as a model element.
+    const elements = { ...m.elements };
+    const external = elements[ids.a1!];
+    if (external?.kind !== "run_segment") throw new Error("Missing pipe");
+    delete elements[external.id];
+    const linked = contacts({ ...m, elements }, [ids.ijoist!], { services: [external] });
+    expect(linked.contacts).toEqual(picked.contacts);
+    expect(linked.dependsOn).toContain(ids.a2);
+    // Either one alone: each still sees the other's hole.
+    const other = contacts(m, [ids.ijoist!], { services: [m.elements[ids.a2!] as never] });
+    expect(other.contacts).toEqual(full.contacts.filter((c) => c.serviceId === ids.a2));
+    expect(other.contacts[0]).toMatchObject({ class: "prohibited_cut", why: expect.stringMatching(/another hole/) });
+    expect(other.dependsOn).toContain(ids.a1);
   });
 
   it("keeps separate bores on the same system when only their bounds overlap", async () => {

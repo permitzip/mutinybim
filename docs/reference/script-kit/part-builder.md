@@ -59,6 +59,7 @@ Exact `endType` IDs declared by the active first-party add-ons (read from `conne
 | Domain | `endType` ID | Label | Joins via |
 | --- | --- | --- | --- |
 | `pipe` | `plumbing_gas.threaded` | Threaded (NPT) | — |
+| `pipe` | `plumbing_gas.grooved` | Grooved coupling | — |
 | `pipe` | `plumbing_gas.bspp` | BSP parallel thread (G) | — |
 | `pipe` | `plumbing_gas.flanged` | Flanged | — |
 | `pipe` | `plumbing_gas.compression` | Compression | — |

@@ -36,6 +36,7 @@ import {
   type AudienceWithheld,
   type BimElement,
   type Changeset,
+  type QuantityDeltaEvidence,
   type Connection,
   type Level,
   type LinkedModelSummary,
@@ -67,6 +68,12 @@ import type { MergeProposalChecks } from "@permitzip/bim-lint";
  */
 
 export const SLICE_FORMAT = "mutinybim-slice";
+
+const variantReviewSchema = z.discriminatedUnion("state", [
+  z.object({ state: z.literal("verified_prefix"), purpose: z.literal("review_only") }).strict(),
+  z.object({ state: z.literal("not_reviewed"), reason: z.enum(["selection", "unavailable", "saved_head", "lineage"]) }).strict(),
+]);
+export type SliceVariantReview = z.infer<typeof variantReviewSchema>;
 
 /** Hosted branch metadata carried on a script slice when the model server supports branches. */
 export interface SliceBranchInfo {
@@ -171,6 +178,8 @@ export interface ModelSlice {
   readonly pullRequests?: readonly ScriptPullRequest[];
   /** `reads.branchQuestions`, as far as the caller may read. Absent on a host without branches or without this read. */
   readonly branchQuestions?: SliceBranchQuestions;
+  /** Only the verdict crosses the sandbox. The caller supplied the pins. */
+  readonly orderedVariants?: SliceVariantReview;
   /**
    * Optional revision used to seed deterministic `ctx.id(...)` / `ctx.random()` values.
    * When rebasing a previewed script onto a newer disjoint HEAD, passing the preview's
@@ -190,7 +199,33 @@ export interface ModelSlice {
   readonly pointClouds?: readonly ScanCloud[];
   /** `reads.undo`: the history an undo step is decided on, read by the host on this slice's branch, or why it couldn't be read. */
   readonly undo?: ScriptUndoHistory;
+  /** `reads.versionDelta`: the quantity change between two saved versions, read by the host, or why it couldn't be read (#2274). */
+  readonly versionDelta?: ScriptVersionDelta;
 }
+
+/** One end of `reads.versionDelta`: the saved version it resolved to. */
+export interface ScriptSavedVersion {
+  readonly versionId: string;
+  readonly name: string;
+  readonly revision: number;
+}
+
+/**
+ * What `reads.versionDelta` gives a run: the saved versions it resolved, how
+ * many elements changed between them, one quantity line per measure and group
+ * (with the elements that account for it) and the lines' digest; or the
+ * host's reason, in words, that it couldn't read them.
+ */
+export type ScriptVersionDelta =
+  | {
+      readonly modelId: string;
+      readonly from: ScriptSavedVersion;
+      readonly to: ScriptSavedVersion;
+      readonly changedCount: number;
+      readonly lines: readonly QuantityDeltaEvidence[];
+      readonly digest: string;
+    }
+  | { readonly refused: string };
 
 /** Most changesets a slice carries for `reads.undo` (the model server's own `undo_history` limit). */
 export const MAX_SLICE_UNDO_CHANGESETS = 300;
@@ -227,6 +262,8 @@ export interface SliceModelOptions {
   readonly pullRequests?: readonly ScriptPullRequest[];
   /** `reads.branchQuestions`: the elements its questions are pinned to that this model has join the slice, so a reply can be pinned to them. */
   readonly branchQuestions?: SliceBranchQuestions;
+  /** Only the verdict crosses the sandbox. The caller supplied the pins. */
+  readonly orderedVariants?: SliceVariantReview;
   /** Optional revision used to seed deterministic IDs during disjoint HEAD rebase. */
   readonly seedRevision?: number;
   /** Linked architectural/IFC surface sources to expose via `ctx.model.linked*` and `ctx.model.snapToLinkedWall`. */
@@ -241,6 +278,8 @@ export interface SliceModelOptions {
    * changesets touched joins the slice, so the undo restores and removes against what stands now.
    */
   readonly undo?: ScriptUndoHistory;
+  /** `reads.versionDelta`: what the host read between the two saved versions (or why it couldn't). */
+  readonly versionDelta?: ScriptVersionDelta;
 }
 
 /** The calculation registry scripts run (pure: no files, no network). */
@@ -358,6 +397,9 @@ const linkedSurfaceSourceSchema = z.object({
   storeys: z.array(z.object({ name: z.string().max(200), elevationMm: z.number().finite() })).max(500).optional(),
 });
 
+/** Most quantity lines a slice carries for `reads.versionDelta`; the host refuses more in words before it builds the slice. */
+export const MAX_SLICE_VERSION_DELTA_LINES = 5000;
+const savedVersionSchema = z.object({ versionId: z.string().min(1).max(200), name: z.string().max(200), revision: z.number().int().min(0) });
 const scanTriple = z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]);
 /** A linked point cloud's sample as a host sends it (`ScanCloud` in the kernel). */
 const scanCloudSchema = z.looseObject({
@@ -416,6 +458,7 @@ export const modelSliceSchema = z.object({
   branches: z.array(sliceBranchInfoSchema).max(500).optional(),
   pullRequests: z.array(scriptPullRequestSchema).optional(),
   branchQuestions: sliceBranchQuestionsSchema.optional(),
+  orderedVariants: variantReviewSchema.optional(),
   seedRevision: z.number().int().min(0).optional(),
   moveLinkInventoryComplete: z.literal(true).optional(),
   linkedSources: z.array(linkedSurfaceSourceSchema).max(32).optional(),
@@ -425,6 +468,17 @@ export const modelSliceSchema = z.object({
     z.object({
       actorId: z.string().min(1).max(300),
       history: z.array(z.custom<Changeset>((v) => typeof v === "object" && v !== null && typeof (v as { revision?: unknown }).revision === "number")).max(MAX_SLICE_UNDO_CHANGESETS),
+    }),
+    z.object({ refused: z.string().min(1).max(2000) }),
+  ]).optional(),
+  versionDelta: z.union([
+    z.object({
+      modelId: z.string().min(1).max(200),
+      from: savedVersionSchema,
+      to: savedVersionSchema,
+      changedCount: z.number().int().min(0),
+      lines: z.array(z.custom<QuantityDeltaEvidence>((v) => typeof v === "object" && v !== null && typeof (v as { measure?: unknown }).measure === "string" && typeof (v as { delta?: unknown }).delta === "number")).max(MAX_SLICE_VERSION_DELTA_LINES),
+      digest: z.string().min(1).max(200),
     }),
     z.object({ refused: z.string().min(1).max(2000) }),
   ]).optional(),
@@ -946,6 +1000,7 @@ function sliceNow(
     ...(sliceWithheld ? { audienceWithheld: sliceWithheld } : {}),
     ...(options.branch !== undefined ? { branch: options.branch } : {}),
     ...(options.pullRequests !== undefined ? { pullRequests: options.pullRequests } : {}),
+    ...(options.orderedVariants ? { orderedVariants: options.orderedVariants } : {}),
     ...(options.branchQuestions !== undefined ? { branchQuestions: options.branchQuestions } : {}),
     ...(options.branches !== undefined ? { branches: [...options.branches] } : {}),
     ...(options.seedRevision !== undefined ? { seedRevision: options.seedRevision } : {}),
@@ -954,6 +1009,7 @@ function sliceNow(
     ...(reads.linkedPoints && options.linkedSamples ? { linkedSamples: options.linkedSamples } : {}),
     ...(reads.pointClouds && options.pointClouds ? { pointClouds: options.pointClouds } : {}),
     ...(undo ? { undo: "history" in undo ? { actorId: undo.actorId, history: undo.history.map((cs) => historyForSlice(cs, includePrivateNotes)) } : undo } : {}),
+    ...(reads.versionDelta && options.versionDelta ? { versionDelta: options.versionDelta } : {}),
   };
 }
 
@@ -962,12 +1018,15 @@ function undoTouched(cs: Changeset): string[] {
   return [...cs.elements.map((el) => el.id), ...(cs.removedIds ?? []), ...Object.keys(cs.before ?? {})];
 }
 
+/** The same changeset with its notes taken out: only that it is still an object with its element list. */
+const projectedChangeset = z.custom<Changeset>((v) => typeof v === "object" && v !== null && "elements" in v && Array.isArray(v.elements));
+
 /** Project one revision at a time so a long history never needs a single large JSON string. */
 function historyForSlice(cs: Changeset, includePrivateNotes: boolean): Changeset {
   if (includePrivateNotes && !cs.privateNoteOrigin) return cs;
   const frame = JSON.stringify(cs);
   const visible = withoutInternalNotesOnWire(frame, includePrivateNotes);
-  return visible === frame ? cs : JSON.parse(visible) as Changeset;
+  return visible === frame ? cs : projectedChangeset.parse(JSON.parse(visible));
 }
 
 /**

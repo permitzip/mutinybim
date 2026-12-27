@@ -34,7 +34,7 @@ import { faceHoldsUp, isRoofSlab, surfaceFaceKinds, surfaceFaceRow, type FacePai
  * comes from the space index.
  */
 
-/** A straight pipe, duct or conduit of a linked file, fitted to its own faces by the host. Host mm. */
+/** A straight service segment fitted to its linked faces in host millimetres. */
 export interface LinkedStraightBody {
   readonly from: readonly [number, number, number];
   readonly to: readonly [number, number, number];

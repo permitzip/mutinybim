@@ -4,6 +4,7 @@ import { asElementId, PartPlay, type Usable } from "@permitzip/bim-kernel";
 import { findWalkTarget, WalkUse, type WalkTarget } from "../src/walk-use";
 import { WalkThermostat } from "../src/walk-thermostat";
 import { WalkDoor } from "../src/walk-door";
+import type { WalkPrompt } from "../src/walk-play";
 
 const camera = new THREE.PerspectiveCamera(60, 1.6, .01, 100);
 camera.position.y = 1.6;
@@ -312,6 +313,28 @@ it("shuts a door again when a game starts over, and the same key opens it afterw
     expect([use.states(), restore.mock.calls.length]).toEqual([[], 1]);
     key();
     expect([play.stateOf("door", "door"), open.mock.calls.length]).toEqual(["Open", 2]);
+  } finally { use.dispose(); }
+});
+
+it("reports changed machine controls and identity even when the prompt words stay the same, and clears them on leave", () => {
+  const at = new THREE.Vector3(0, 1.5, -1);
+  const driving = { partId: "truck", name: "Truck", travels: true, controls: [{ name: "Forks", keys: ["R", "F"] as const }], stopped: null };
+  let facing: WalkPrompt | null = { partId: "truck", interactionId: "drive", name: "Truck", action: "Get off", at, driving };
+  const report = jest.fn();
+  const use = new WalkUse(new THREE.Scene(), camera, document.createElement("canvas"), () => true, report, { facing: () => facing, use: () => null, receive: () => false });
+  try {
+    use.step(.1);
+    expect(report).toHaveBeenLastCalledWith("Get off · Truck", true, driving);
+    const next = { ...driving, partId: "other-truck", travels: false };
+    facing = { ...facing, partId: next.partId, driving: next };
+    use.step(.1);
+    expect(report).toHaveBeenLastCalledWith("Get off · Truck", true, next);
+    const calls = report.mock.calls.length;
+    use.step(.1);
+    expect(report).toHaveBeenCalledTimes(calls);
+    facing = null;
+    use.step(.1);
+    expect(report).toHaveBeenLastCalledWith("", false);
   } finally { use.dispose(); }
 });
 

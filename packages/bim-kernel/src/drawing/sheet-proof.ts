@@ -8,7 +8,7 @@
  *
  * - `collision`: two printed labels (tags, marks, space labels, dimension
  *   text, notes) land on top of each other (#718), or a sheet note covers
- *   text in a schedule. Their boxes cross by at least 1 mm both ways,
+ *   a viewport title, north arrow or schedule text. Their boxes cross by at least 1 mm both ways,
  *   or one is at least half covered. `tight`: they
  *   cross by 0.3 to 1 mm, touching rather than illegible. Text boxes are
  *   estimated from the kernel's glyph widths, not measured from a font, so a
@@ -50,14 +50,14 @@
  */
 import { drawTag, tagHasLeader } from "../annotation/annotations";
 import { sheetDrawingBounds, sidePast, type SheetSide } from "../layout/sheet-layout";
-import { boxToPaper, type TextBlock } from "../annotation/text-note";
+import { boxToPaper, textBlockMaskRect, type TextBlock } from "../annotation/text-note";
 import type { Rect } from "../crop";
-import { printedSheetItems, type PrintedSheetItem } from "./printed-items";
+import { printedNoteInk, printedSheetItems, type PrintedSheetItem } from "./printed-items";
 import { elementLook, hiddenById } from "../categories/element";
 import { documentIndex } from "../commands/views";
 import { resolveViewElement, type Viewport } from "../documents";
 import { fineLengthText, unitSystemOf } from "../display-units";
-import { convexIntersectionArea, signedPolygonArea } from "../placement/area-pieces";
+import { convexIntersection, signedPolygonArea } from "../placement/area-pieces";
 import { viewModelLevel } from "../levels";
 import { elementsOfKind } from "../store";
 import { formatScheduleCell } from "../schedules/cell-links";
@@ -67,7 +67,7 @@ import { spaceOutlines } from "../spaces/space-geometry";
 import { spacesOnLevel } from "../spaces/space-index";
 import type { BimElement, ModelState, Vec2, ViewElement } from "../types";
 import { pointInPolygon } from "./polygon-clip";
-import { proofViewports, ProofViewports, withoutHiddenLines, type ProofViewport } from "./proof-viewports";
+import { proofViewports, ProofViewports, viewportTextAt, withoutHiddenLines, type ProofViewport } from "./proof-viewports";
 import { sheetPaintOrder, type Primitive, type SheetScene } from "./sheet";
 import { estimatedTextBox } from "./printed-text";
 export { estimatedTextBox } from "./printed-text";
@@ -123,7 +123,11 @@ type TextPrim = Extract<Primitive, { kind: "text" }>;
 
 type OwnerKind = "tag" | "space_label" | "part_mark" | "dimension" | "note" | "grid" | "element_tag" | "view";
 
+type LabelBox = Pick<PrintedText, "poly" | "box">;
+
 interface PrintedText {
+  /** Unmasked notes use their printed lines inside the box used for sorting. */
+  readonly lines?: readonly LabelBox[];
   readonly text: string;
   readonly poly: readonly Vec2[];
   readonly center: Vec2;
@@ -276,6 +280,23 @@ function noteBox(origin: Vec2, w: number, h: number, rotation: number): Vec2[] {
   ].map((p) => ({ x: origin.x + p.x * c - p.y * s, y: origin.y + p.x * s + p.y * c }));
 }
 
+/** Keep one label per note. A white mask covers the gaps between lines too. */
+function noteLabel(block: TextBlock, viewId: string | null, vp: number, item?: PrintedSheetItem): PrintedText {
+  const label = { text: "note", owner: block.itemId, ownerKind: "note" as const, viewId, vp };
+  const mask = block.mask && textBlockMaskRect(block);
+  if (mask) {
+    const poly = noteBox(boxToPaper(block, mask), mask.width, mask.height, block.rotation);
+    return { ...label, poly, center: centerOf(poly), box: bboxOf(poly) };
+  }
+  const ink = item ?? printedNoteInk(block);
+  const lines = ink?.lines ?? [];
+  const poly = lines[0] ?? [];
+  if (lines.length === 1) return { ...label, poly, center: centerOf(poly), box: bboxOf(poly) };
+  const box = ink ? bboxOf([ink.box.min, ink.box.max]) : bboxOf([block.origin]);
+  const byTop = lines.map(line => ({ poly: line, box: bboxOf(line) })).sort((a, b) => a.box.minY - b.box.minY);
+  return { ...label, poly, center: block.origin, box, lines: byTop };
+}
+
 const isPlan = (v: ViewElement) => v.viewType === "floor_plan" || v.viewType === "ceiling_plan";
 
 /** Imperial units in printed text, by family. */
@@ -332,14 +353,16 @@ export function sheetProof(model: ModelState, sheetId: string, opts: SheetProofO
   const findings: SheetProofFinding[] = [];
   const labels: PrintedText[] = [];
   const allTexts: PrintedText[] = [];
-  const scheduleCells: PrintedText[] = [];
+  const sheetInk: PrintedText[] = [];
+  const noteLines: PrintedText[] = [];
   const viewTextKeys = new Set<string>();
   const index = documentIndex(model);
-  const hasSheetNotes = index.itemsByOwner.get(sheet.id)?.some((item) => item.shape === "text");
 
   const collected = new ProofViewports();
   const sceneOptions = { ...drawOpts, includeMarkups: true, [proofViewports]: collected, [withoutHiddenLines]: true };
   const scene = buildSheetSceneFor(model, sheetId, sceneOptions);
+  const sheetItems = printedSheetItems(model, sheet, scene);
+  const hasSheetNotes = sheetItems.some(item => item.lines?.length);
 
   // A cached sheet has no per-viewport boundaries or original text blocks.
   function drawForProof(viewport: Viewport, rawView: ViewElement): ProofViewport {
@@ -376,7 +399,7 @@ export function sheetProof(model: ModelState, sheetId: string, opts: SheetProofO
       texts.forEach((t, i) => {
         const rowIds = rows[i];
         const cell = { ...printed(t, null, "view", view.id, vp), ...(rowIds ? { rowIds } : {}) };
-        if (hasSheetNotes && t.text.trim()) scheduleCells.push(cell);
+        if (hasSheetNotes && t.text.trim()) sheetInk.push(cell);
         if (!opts.labelsOnly) allTexts.push(cell);
       });
       continue;
@@ -391,11 +414,7 @@ export function sheetProof(model: ModelState, sheetId: string, opts: SheetProofO
       allTexts.push(pt);
       labels.push(pt);
     });
-    // Notes in the view: one box each (their own lines are laid out together).
-    for (const b of blocks) {
-      const poly = noteBox(b.origin, b.layout.width, b.layout.height, b.rotation);
-      labels.push({ text: "note", poly, center: centerOf(poly), box: bboxOf(poly), owner: b.itemId, ownerKind: "note", viewId: view.id, vp });
-    }
+    for (const b of blocks) labels.push(noteLabel(b, view.id, vp));
 
     viewIds[vp] = view.id;
     if (opts.labelsOnly) continue;
@@ -403,7 +422,7 @@ export function sheetProof(model: ModelState, sheetId: string, opts: SheetProofO
     tagValueProof(model, view, labels.filter((l) => l.vp === vp), tags, findings);
   }
 
-  // The whole printed sheet (titles, title block, sheet tables) for units; sheet notes join the overlap check as boxes.
+  // The whole printed sheet (titles, title block, sheet tables) for units; sheet notes join the overlap check below.
   for (const p of scene.primitives) {
     if (p.kind !== "stroke" || !p.markupLabel?.coversText) continue;
     const label = p.markupLabel;
@@ -414,22 +433,36 @@ export function sheetProof(model: ModelState, sheetId: string, opts: SheetProofO
   }
   coveredDimensions(model, scene, findings);
   for (const p of scene.primitives) {
-    if (p.kind !== "text" || viewTextKeys.has(key(p.text, p.at))) continue;
+    if (p.kind !== "text") continue;
+    if (hasSheetNotes && p.text.trim()) {
+      const annotation = viewportTextAt.get(p.at);
+      if (annotation?.arrow) {
+        const { min, max } = annotation.arrow;
+        const poly = noteBox(min, max.x - min.x, max.y - min.y, 0);
+        sheetInk.push({ text: "north arrow", poly, center: centerOf(poly), box: bboxOf(poly), owner: null, ownerKind: "view", viewId: annotation.viewId, vp: -1 });
+      } else if (annotation) sheetInk.push(printed(p, null, "view", annotation.viewId, -1));
+    }
+    if (viewTextKeys.has(key(p.text, p.at))) continue;
     allTexts.push(printed(p, null, "view", null, -1));
   }
+  const sheetNotes = new Map<string, PrintedSheetItem>(sheetItems.map(item => [item.item.id, item]));
   const viewNotes = new Map<string | null, PrintedText>();
   for (const l of labels) if (l.ownerKind === "note") viewNotes.set(l.owner, l);
   for (const b of scene.textBlocks ?? []) {
     const inView = viewNotes.get(b.itemId);
-    if (!inView) {
-      const poly = noteBox(b.origin, b.layout.width, b.layout.height, b.rotation);
-      labels.push({ text: "note", poly, center: centerOf(poly), box: bboxOf(poly), owner: b.itemId, ownerKind: "note", viewId: null, vp: -1 });
-    }
+    if (!inView) labels.push(noteLabel(b, null, -1, sheetNotes.get(b.itemId)));
     // Units read every text box the finished sheet prints, a view's and the sheet's own. A note the sheet turned into a table is not among them: its cells are text primitives, read above.
     if (!opts.labelsOnly) allTexts.push(...blockLines(model, b, inView?.viewId ?? null, inView?.vp ?? -1));
   }
 
-  const crowded = overlaps(labels, scheduleCells, tol, findings);
+  if (sheetInk.length) {
+    for (const { item, lines } of sheetItems) {
+      for (const poly of lines ?? []) {
+        noteLines.push({ text: "note", poly, center: centerOf(poly), box: bboxOf(poly), owner: item.id, ownerKind: "note", viewId: null, vp: -1 });
+      }
+    }
+  }
+  const crowded = overlaps(labels, sheetInk, noteLines, tol, findings);
   const views: SheetProofView[] = [];
   viewIds.forEach((viewId, vp) => {
     if (!viewId) return;
@@ -485,7 +518,7 @@ export function sheetProof(model: ModelState, sheetId: string, opts: SheetProofO
       findings.push({ kind: "viewport_overlap", ids: [...o.viewportIds, ...o.viewIds], at: round({ x: (o.box.min.x + o.box.max.x) / 2, y: (o.box.min.y + o.box.max.y) / 2 }), message: o.message });
     }
     const area = sheetDrawingBounds(sheet);
-    for (const printed of printedSheetItems(model, sheet, scene)) {
+    for (const printed of sheetItems) {
       const side = sidePast(printed.box, area);
       if (!side) continue;
       findings.push({
@@ -624,8 +657,41 @@ function safeMarks(model: ModelState, view: ViewElement, frame: ViewFrame) {
   }
 }
 
+function boxOverlap(a: LabelBox, b: LabelBox, tol: number) {
+  const depth = penetration(a.poly, b.poly);
+  if (depth <= tol) return;
+  const overlap = convexIntersection(a.poly, b.poly);
+  if (!overlap.length) return;
+  const covered = Math.abs(signedPolygonArea(overlap)) / Math.max(1e-9, Math.min(Math.abs(signedPolygonArea(a.poly)), Math.abs(signedPolygonArea(b.poly))));
+  const collides = depth >= COLLISION_DEPTH_MM || covered >= COLLISION_COVERED_SHARE;
+  return { collides, covered, overlap };
+}
+
+/** Sweep printed lines from the top. Report a pair once, preferring a collision to an earlier near miss. */
+function labelOverlap(a: PrintedText, b: PrintedText, tol: number) {
+  if (!a.lines && !b.lines) return boxOverlap(a, b, tol);
+  const lines = b.lines ?? [b];
+  let first = 0;
+  let tight: ReturnType<typeof boxOverlap>;
+  for (const left of a.lines ?? [a]) {
+    for (let i = first; i < lines.length; i++) {
+      const right = lines[i];
+      if (!right || right.box.minY > left.box.maxY - tol) break;
+      if (right.box.maxY < left.box.minY + tol) {
+        if (i === first) first++;
+        continue;
+      }
+      if (right.box.minX > left.box.maxX - tol || right.box.maxX < left.box.minX + tol) continue;
+      const hit = boxOverlap(left, right, tol);
+      if (hit?.collides) return hit;
+      tight ??= hit;
+    }
+  }
+  return tight;
+}
+
 /** Text boxes that cross by more than the tolerance, as collisions or tight pairs; returns the labels in a collision. A label's own lines and a note's own text never count. */
-function overlaps(labels: readonly PrintedText[], scheduleCells: PrintedText[], tol: number, findings: SheetProofFinding[]): Set<PrintedText> {
+function overlaps(labels: readonly PrintedText[], sheetInk: PrintedText[], noteLines: PrintedText[], tol: number, findings: SheetProofFinding[]): Set<PrintedText> {
   const crowded = new Set<PrintedText>();
   const sorted = [...labels].sort((a, b) => a.box.minX - b.box.minX);
   for (const [i, a] of sorted.entries()) {
@@ -635,14 +701,14 @@ function overlaps(labels: readonly PrintedText[], scheduleCells: PrintedText[], 
       compare(a, b);
     }
   }
-  // A note can use blank table space. Sweep down the paper, comparing
-  // each printed cell only with nearby sheet notes, never with other cells.
-  if (scheduleCells.length) {
+  // A sheet note may use blank space. Compare its printed lines only to nearby
+  // schedule cells and viewport annotations, never those objects to each other.
+  if (sheetInk.length) {
     const byTop = (a: PrintedText, b: PrintedText) => a.box.minY - b.box.minY;
-    const notes = labels.filter((l) => l.vp === -1 && l.ownerKind === "note").sort(byTop);
+    const notes = noteLines.sort(byTop);
     const active = new Set<PrintedText>();
     let next = 0;
-    for (const cell of scheduleCells.sort(byTop)) {
+    for (const cell of sheetInk.sort(byTop)) {
       while (next < notes.length) {
         const note = notes[next];
         if (!note || note.box.minY > cell.box.maxY - tol) break;
@@ -662,10 +728,9 @@ function overlaps(labels: readonly PrintedText[], scheduleCells: PrintedText[], 
     if (a.owner !== null && a.owner === b.owner) return;
     // The same words printed twice in place (a mask pass under the ink) are one label, unless two different owners print them.
     if (a.text === b.text && (a.owner === null || b.owner === null) && Math.hypot(a.center.x - b.center.x, a.center.y - b.center.y) < 0.05) return;
-    const depth = penetration(a.poly, b.poly);
-    if (depth <= tol) return;
-    const covered = convexIntersectionArea(a.poly, b.poly) / Math.max(1e-9, Math.min(Math.abs(signedPolygonArea(a.poly)), Math.abs(signedPolygonArea(b.poly))));
-    const collides = depth >= COLLISION_DEPTH_MM || covered >= COLLISION_COVERED_SHARE;
+    const hit = labelOverlap(a, b, tol);
+    if (!hit) return;
+    const { collides, covered, overlap } = hit;
     if (collides) {
       crowded.add(a);
       crowded.add(b);
@@ -674,7 +739,7 @@ function overlaps(labels: readonly PrintedText[], scheduleCells: PrintedText[], 
     findings.push({
       kind: collides ? "collision" : "tight",
       ids,
-      at: round({ x: (a.center.x + b.center.x) / 2, y: (a.center.y + b.center.y) / 2 }),
+      at: round(centerOf(overlap)),
       message: `estimated boxes of ${describe(a)} and ${describe(b)} ${collides ? "collide" : "touch"}: ${Math.round(covered * 100)} % covered`,
       ...(a.vp === b.vp && a.viewId ? { viewId: a.viewId } : {}),
     });

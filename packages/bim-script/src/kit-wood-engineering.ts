@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { elementsOfKind, type BimElement } from "@permitzip/bim-kernel";
 import {
-  ENGINEERING_KINDS, isWoodEngineering, MODEL_GIVES, ndsBasisOf, ndsCodeOfRecord, runEngineering, runWoodSlopedMember, trussBearingCases, trussResultOf, withFeed, WOOD_ENGINEERING_CATEGORY, WOOD_ENGINEERING_CLASS,
+  ENGINEERING_KINDS, isWoodEngineering, MODEL_GIVES, ndsBasisOf, ndsCodeOfRecord, runEngineering, runWoodSlopedMember, mapTrussReactions, trussBearingCases, trussResultOf, withFeed, WOOD_ENGINEERING_CATEGORY, WOOD_ENGINEERING_CLASS,
   woodEngineeringOf, woodEngineeringRecords, woodEngineeringValues, type EngineeringKind, type EngineeringRun, type TrussBearingCases,
 } from "@permitzip/bim-pack-structural";
 import { ScriptRunError, type ScriptContext } from "./context";
@@ -128,14 +128,12 @@ export const woodEngineering = {
     if ("refused" in cases && typeof cases.refused === "string") return fail(call, cases.refused);
     const by = cases as TrussBearingCases;
     const { data } = woodTrussData(ctx, spec.truss);
-    const joints = Object.keys(by).sort().join(", ");
-    if (Object.keys(spec.bearings).sort().join(", ") !== joints) fail(call, `say which bearing each support is: the analysis has ${joints}.`);
-    if (new Set(Object.values(spec.bearings)).size !== data.bearings.length || Object.values(spec.bearings).some((b) => !data.bearings.some((x) => x.id === b))) fail(call, `the truss's bearings are ${data.bearings.map((b) => b.id).join(", ")}: give each of them one support.`);
+    const mapped = mapTrussReactions(by, data.bearings, spec.bearings);
+    if (mapped.refused !== undefined) return fail(call, mapped.refused);
     if (!spec.replace && data.bearings.some((b) => b.cases?.length)) fail(call, `${data.mark} already has reactions (${data.source ?? "no source"}). Pass { replace: true } to put these in their place.`);
-    const jointOf = Object.fromEntries(Object.entries(spec.bearings).map(([j, b]) => [b, j]));
-    setWoodTrussData(ctx, spec.truss, { ...data, source: `struct.wood_truss_analysis: ${spec.check}, revision ${r.record.revision}, ${spec.set}`.slice(0, 200), bearings: data.bearings.map((b) => ({ ...b, cases: (by[jointOf[b.id] ?? ""] ?? []).map((c) => ({ ...c })) })) });
     const linked = withFeed(el, { truss: spec.truss, set: spec.set, bearings: { ...spec.bearings } });
     if ("refused" in linked) return fail(call, linked.refused);
+    setWoodTrussData(ctx, spec.truss, { ...data, source: `struct.wood_truss_analysis: ${spec.check}, revision ${r.record.revision}, ${spec.set}`.slice(0, 200), bearings: mapped.bearings });
     ctx.edit({ type: "set_element_values", elementIds: [el.id], values: linked.values });
     return by;
   },

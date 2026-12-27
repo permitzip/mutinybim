@@ -2,9 +2,9 @@ import { add, dot, perp, scale, sub, unit } from "../geometry";
 import { paperTextWidth } from "../annotation/text-layout";
 import { partToWorld, type ResolvedSymbol } from "../parts";
 import { flexPlanLines, flexPlanPoints } from "../routing/flex";
-import { FaceIndex, planProjector, projectSolid, splitHidden } from "./projection";
+import { FaceIndex, atDrawingScale, planProjector, projectSolid, splitHidden } from "./projection";
 import { elementSolid, ringPoints, type ElementSolid } from "./solids";
-import { fittingBody, segmentRings, segmentWidthAxis, straightPiece, type Ring } from "../routing/fittings/geometry";
+import { cutsStraightEnd, drawsLibraryBody, fittingBody, segmentRings, segmentWidthAxis, straightPiece, type Ring } from "../routing/fittings/geometry";
 import { resolveFitting } from "../routing/fittings/library";
 import { resolveSegmentFlowDirection } from "../routing/flow-direction";
 import { pipeBranchStyle, type PipeBranchStyle } from "../routing/pipe/families";
@@ -1017,7 +1017,7 @@ export function drawRunSegment(model: ModelState, seg: RunSegment, line: LineFn,
   // Library fittings take real length: the straight piece stops where their bodies begin.
   const fromLibrary = [seg.links.start, seg.links.end].some((l) => {
     const f = l ? model.elements[l.elementId] : undefined;
-    return f?.kind === "run_fitting" && f.family !== undefined;
+    return f?.kind === "run_fitting" && cutsStraightEnd(f);
   });
   const piece = !singleLine && fromLibrary ? straightPiece(model.elements, seg) : null;
   const u = unit(sub(b, a));
@@ -1491,7 +1491,7 @@ export function drawRunFitting(model: ModelState, f: RunFitting, line: LineFn, v
   }
   const rd = classifyRiseDrop(model, f);
   if (!singleLine && rd) {
-    if (f.family !== undefined) drawBody(model, f, line, vanes);
+    if (drawsLibraryBody(f)) drawBody(model, f, line, vanes);
     const fSize = fittingSize(model, f);
     const isRect = fSize?.shape === "rect";
     const physR = fSize ? Math.max((isRect ? fSize.width : drawnWidth(fSize)) / 2, 0.8 * scaleMmPerPaperMm) : SCHEMATIC_NODE_RADIUS_MM * scaleMmPerPaperMm;
@@ -1511,7 +1511,7 @@ export function drawRunFitting(model: ModelState, f: RunFitting, line: LineFn, v
     });
     return;
   }
-  if (!singleLine && f.family !== undefined && drawBody(model, f, line, vanes)) return;
+  if (!singleLine && drawsLibraryBody(f) && drawBody(model, f, line, vanes)) return;
   const p = plan(f.position);
   const [pa, pb] = f.ports;
   const flat = (d: { z: number }) => Math.abs(d.z) < 1e-6;
@@ -1575,15 +1575,16 @@ export function drawRunFitting(model: ModelState, f: RunFitting, line: LineFn, v
 }
 
 /** A modeled part seen from above: its sharp and outline edges, with the ones it hides itself left out. */
-function drawPartModelPlan(model: ModelState, part: PartInstance, line: LineFn, detail: DetailLevel): void {
+function drawPartModelPlan(model: ModelState, part: PartInstance, line: LineFn, detail: DetailLevel, scale: number): void {
   const solid = elementSolid(model, part, 0, "display", undefined, detail);
   if (!solid?.mesh) return;
-  const projected = projectSolid(solid, planProjector(false));
+  const projector = atDrawingScale(planProjector(false), scale, detail);
+  const projected = projectSolid(solid, projector);
   if (projected.faces.length === 0) return;
   const index = new FaceIndex();
   for (const f of projected.faces) index.add(f);
   for (const e of projected.edges) {
-    for (const [a, b] of splitHidden(e.a, e.b, index).visible) line({ x: a.u, y: a.v }, { x: b.u, y: b.v }, "medium");
+    for (const [a, b] of splitHidden(e.a, e.b, index, undefined, undefined, projector.minEdgeMm).visible) line({ x: a.u, y: a.v }, { x: b.u, y: b.v }, "medium");
   }
 }
 
@@ -1801,7 +1802,7 @@ export function drawPartSymbol(
   const resolved = opts.resolvedPlan === undefined ? resolvePartPlan(model, part, planSymbol, detail, viewScale, symScale) : opts.resolvedPlan;
   if (!resolved) return;
   const w = (q: Vec2) => partToWorld(part, q);
-  if (!opts.noHiddenLines && (resolved.planDisplay === "model" || resolved.planDisplay === "both")) drawPartModelPlan(model, part, line, detail);
+  if (!opts.noHiddenLines && (resolved.planDisplay === "model" || resolved.planDisplay === "both")) drawPartModelPlan(model, part, line, detail, viewScale);
   const symbols = resolved.symbols;
   const fill = opts.fill;
   // What the symbol takes up on the page: its mark goes beside that.

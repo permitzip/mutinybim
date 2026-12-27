@@ -11,6 +11,7 @@
  * receiving side still stands on (`targetOf`). Cost: the changed set, what it
  * names and its connections; never a model scan.
  */
+import { catalogRecordUses } from "../catalog/record-uses";
 import { serviceNeighbours } from "../connections/links";
 import { projectAssetRecordRefs } from "../materials/record-refs";
 import { networkOf } from "../network";
@@ -74,10 +75,20 @@ function hostRefs(el: BimElement): ElementId[] {
   return out;
 }
 
+/** The elements a tag, a dimension or a part not placed yet can't be saved without: what it tags or measures, and the level and space it is planned for. */
+function namedElements(el: BimElement): ElementId[] {
+  const [from, keys]: readonly [unknown, readonly string[]] =
+    el.kind === "tag" ? [el, ["targetId"]]
+    : el.kind === "dimension" ? [el, ["aId", "bId"]]
+    : el.kind === "part" ? [el.planned, ["levelHint", "spaceHint"]]
+    : [null, []];
+  return keys.flatMap((key) => idAt(from, key) ?? []);
+}
+
 /**
- * What a record stands on: its host, type, system and level, the guide its
- * saved slider travels on, the level its placement, anchor or partition
- * names, and the project materials and layer sets it names. Paper references (a markup's sheet, a tag's view) are left out: the
+ * What a record stands on: its host, type, system and level, what it tags,
+ * measures or is planned for, the guide its saved slider travels on, the
+ * level its placement, anchor or partition names, and the project materials and layer sets it names. Paper references (a markup's sheet, a tag's view) are left out: the
  * kernel keeps such a record and reports it as orphaned (#1180), so a merge
  * does the same.
  */
@@ -86,6 +97,7 @@ export function mergeReferencedIds(el: BimElement): ElementId[] {
   if (el.kind === "part" && el.supportedRunId) out.add(el.supportedRunId);
   const guide = el.kind === "part" ? idAt(storedSliderParentRef(el), "partId") : null;
   if (guide) out.add(guide);
+  for (const id of namedElements(el)) out.add(id);
   for (const key of ["levelId", "typeId", "systemId"]) {
     const id = idAt(el, key);
     if (id) out.add(id);
@@ -231,8 +243,36 @@ export function mergeDependencies(records: ReadonlyMap<ElementId, BimElement | n
     for (const other of now) if (!was.has(other)) bind(other);
     if (target && record && was.size && now.size) changedPorts(target, record, bind);
   }
-  if (ctx.targetOf) placementDependencies(records, ctx.targetOf, add);
+  if (ctx.targetOf) {
+    placementDependencies(records, ctx.targetOf, add);
+    catalogDependencies(records, ctx.targetOf, add);
+  }
   return new Map([...deps].map(([id, on]) => [id, [...on]]));
+}
+
+/** Follow the catalog row's own name matching in both directions. A use needs its new
+ * record first. A removal needs the changes that release the old name first. */
+function catalogDependencies(records: ReadonlyMap<ElementId, BimElement | null>, targetOf: (id: ElementId) => BimElement | null | undefined, add: (from: ElementId, to: ElementId) => void): void {
+  const added: BimElement[] = [];
+  const removed: BimElement[] = [];
+  for (const [id, written] of records) {
+    const next = liveOrNull(written);
+    if (next && next.kind !== "service_catalog") continue;
+    const target = liveOrNull(targetOf(id));
+    if (next && !target) added.push(next);
+    if (!next && target?.kind === "service_catalog") removed.push(target);
+  }
+  if (!added.length && !removed.length) return;
+  const before: Record<string, BimElement> = {};
+  const after: Record<string, BimElement> = {};
+  for (const [id, written] of records) {
+    const target = removed.length ? liveOrNull(targetOf(id)) : null;
+    if (target) before[id] = target;
+    const next = added.length ? liveOrNull(written) : null;
+    if (next) after[id] = next;
+  }
+  for (const record of added) for (const user of catalogRecordUses(record, after)) add(user, record.id);
+  for (const record of removed) for (const user of catalogRecordUses(record, before)) add(record.id, user);
 }
 
 /**

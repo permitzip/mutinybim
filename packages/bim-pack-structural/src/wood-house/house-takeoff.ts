@@ -113,7 +113,21 @@ export function woodTakeoffOf(elements: Elements, framing: readonly string[], un
   const cut = woodOrderOf(elements, [...ids, ...fire.map((f) => f.id)]);
   dep(cut.dependsOn);
   for (const n of cut.notes) if (/incomplete/.test(n)) missing.push({ group: "lumber", why: n });
-  const orders = sets(isLumberOrder, (el) => lumberOrderOf(elements, el, units)).filter((o) => o.r.settings?.sets.some((s) => house.has(s)));
+  const scope = new Set([...ids, ...fire.map((f) => f.id)]);
+  const bought = new Set<string>();
+  // A yard order can list more than one house or repeat some framing on a second
+  // order. Re-cut only the selected sets, and report any overlap instead of buying twice.
+  const orders = sets(isLumberOrder, (el) => lumberOrderOf(elements, el, units)).flatMap(({ id, r }) => {
+    const all = r.settings?.sets ?? [];
+    const own = all.filter((key) => scope.has(key));
+    const selected = new Set(own.filter((key) => !bought.has(key)));
+    if (selected.size < own.length) missing.push({ group: "lumber", why: `Order ${id} repeats framing from another order. Each set is counted once, in the first order by ID.` });
+    const order = elements[id];
+    if (!selected.size || !order) return [];
+    for (const key of selected) bought.add(key);
+    const scoped = selected.size === all.length ? r : lumberOrderOf(elements, order, units, selected);
+    return scoped ? [{ id, r: scoped }] : [];
+  });
   if (orders.length === 0) {
     const size = new Map<string, { n: number; mm: number }>();
     for (const c of cut.cuts) { const s = size.get(c.size) ?? { n: 0, mm: 0 }; s.n += c.count; s.mm += c.count * c.lengthMm; size.set(c.size, s); }
@@ -130,9 +144,9 @@ export function woodTakeoffOf(elements: Elements, framing: readonly string[], un
       else { for (const p of g.pieces) planned.add(`${p.set}|${p.member}`); lines.push({ group: "engineered_wood", item, unit: "mm", quantity: g.buy.reduce((n, b) => n + b.stockMm * (b.count + b.spare), 0), from: [id], basis: `to buy: ${lengths}`, ordered: true }); }
     }
     if (r.count.leftOut) missing.push({ group: "lumber", why: `${r.count.leftOut} of ${r.count.framing} members are left out of lumber order ${id}.` });
-    const lost = ids.filter((s) => !r.settings?.sets.includes(s));
-    if (lost.length && orders.length === 1) missing.push({ group: "lumber", why: `Lumber order ${id} does not list ${lost.slice(0, 4).join(", ")}${lost.length > 4 ? ` and ${lost.length - 4} more` : ""}.` });
   }
+  const lost = ids.filter((id) => !bought.has(id));
+  if (lost.length && orders.length) missing.push({ group: "lumber", why: `No lumber order lists ${lost.slice(0, 4).join(", ")}${lost.length > 4 ? " and others" : ""}.` });
   const made = new Map<string, { n: number; mm: number }>();
   const sawn = new Set(cut.cuts.map((c) => c.size));
   for (const p of cut.pieces) if (!sawn.has(p.size) && !planned.has(`${p.source}|${p.key}`)) { const s = made.get(p.size) ?? { n: 0, mm: 0 }; s.n += 1; s.mm += p.lengthMm; made.set(p.size, s); }

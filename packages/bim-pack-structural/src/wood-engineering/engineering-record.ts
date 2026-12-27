@@ -138,12 +138,27 @@ export function trussBearingCases(result: Pick<WoodTrussAnalysisResult, "reactio
   if (lost.length) return { refused: `the load path has no case for ${lost.join(", ")}: rain and seismic reactions are carried by hand` };
   // A wind case that lifts the truss as a whole is the load path's uplift case, whatever it was called.
   const lifts = !mine.some((r) => r.case === "Wu") && mine.filter((r) => r.case === "W").reduce((t, r) => t + r.downLb, 0) < 0;
-  const out: Record<string, { case: TrussReactionCase; verticalN: number; horizontalN?: number }[]> = {};
+  const out = Object.create(null) as Record<string, TrussBearingCases[string][number][]>;
   for (const r of mine) (out[r.joint] ??= []).push({ case: r.case === "W" && lifts ? "wind_up" : (CASES[r.case] as TrussReactionCase), verticalN: Math.round(r.downLb * LB * 10) / 10, ...(Math.abs(r.rightLb) > 0.5 ? { horizontalN: Math.round(r.rightLb * LB * 10) / 10 } : {}) });
   return out;
 }
 const isTruss = (o: Output | null): WoodTrussAnalysisResult | null => (o?.detail && typeof o.detail === "object" && "reactions" in o.detail ? (o.detail as WoodTrussAnalysisResult) : null);
 export const trussResultOf = (r: Pick<WoodEngineeringRead, "output">): WoodTrussAnalysisResult | null => isTruss(r.output);
+
+/** A support transfers all of its cases to exactly one physical bearing.
+ * Validate both directions for new transfers and recorded links. */
+export function mapTrussReactions(cases: TrussBearingCases, bearings: WoodTrussData["bearings"], destinations: Readonly<Record<string, string>>) {
+  const joints = Object.keys(cases);
+  if (Object.keys(destinations).length !== joints.length || joints.some((j) => !Object.hasOwn(destinations, j))) {
+    return { refused: `say which bearing each support is: the analysis has ${joints.join(", ")}.` } as const;
+  }
+  const ids = bearings.map((b) => b.id);
+  const mapped = new Map(Object.entries(destinations).map(([joint, id]) => [id, cases[joint]]));
+  if (new Set(ids).size !== ids.length || mapped.size !== joints.length || mapped.size !== ids.length || ids.some((id) => !mapped.has(id))) {
+    return { refused: `the truss's bearings are ${ids.join(", ")}: give each of them exactly one support.` } as const;
+  }
+  return { bearings: bearings.map((b) => ({ ...b, cases: (mapped.get(b.id) ?? []).map((c) => ({ ...c })) })) } as const;
+}
 
 const differs = (a: NonNullable<WoodTrussData["bearings"][number]["cases"]>, b: TrussBearingCases[string]): boolean => {
   const near = (x = 0, y = 0) => Math.abs(x - y) <= Math.max(1, 0.001 * Math.abs(y));
@@ -190,8 +205,10 @@ function work(elements: Elements, self: string, stored: EngineeringRecord, state
     if (!read?.ok) { say("warning", "reactions", `the truss ${f.truss} it hands its reactions to can't be read`); continue; }
     if ("refused" in want && typeof want.refused === "string") { say("warning", "reactions", `it can't hand its reactions to ${read.data.mark}: ${want.refused}`, [f.truss]); continue; }
     const cases = want as TrussBearingCases;
-    const off = Object.entries(f.bearings).filter(([joint, b]) => differs(read.data.bearings.find((x) => x.id === b)?.cases ?? [], cases[joint] ?? []));
-    if (off.length) say("warning", "reactions", `truss ${read.data.mark}'s reactions at ${off.map(([, b]) => b).join(", ")} aren't this analysis's any more. Hand them on again, or take the link out`, [f.truss]);
+    const mapped = mapTrussReactions(cases, read.data.bearings, f.bearings);
+    if (mapped.refused !== undefined) { say("warning", "reactions", `it can't hand its reactions to ${read.data.mark}: ${mapped.refused}`, [f.truss]); continue; }
+    const off = mapped.bearings.filter((b, i) => differs(read.data.bearings[i]?.cases ?? [], b.cases));
+    if (off.length) say("warning", "reactions", `truss ${read.data.mark}'s reactions at ${off.map((b) => b.id).join(", ")} aren't this analysis's any more. Hand them on again, or take the link out`, [f.truss]);
   }
   return { record: stored, stated, input: run.input, digest: run.digest, output: run.output, status: run.status, governing: run.governing, utilisation: run.utilisation, notPermitted: run.notPermitted, stale, findings, dependsOn: [...dependsOn] };
 }

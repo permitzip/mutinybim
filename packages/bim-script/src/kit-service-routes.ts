@@ -329,11 +329,16 @@ export function searchRun(ctx: ScriptContext, model: ModelState, { spec, clearMm
     const own = drain || Math.abs(z - z0) < 0.5;
     const at = (p: Vec2) => ({ ...p, z });
     const wrap = (path: readonly Vec2[], a: number, b: number) => drain || own && Math.abs(z0 - z1) < 0.5 ? path.map(at) : [{ x: 0, y: 0, z: z0 }, { x: a, y: 0, z: z0 }, ...path.map(at), { x: L - b, y: 0, z: z1 }, { x: L, y: 0, z: z1 }];
+    // The section at this height is independent of the two jogs. If no
+    // framing reaches the band, the two plan searches are identical.
+    const fixed = outlines([...trusses, ...other], z);
+    const wood = outlines(members.map((m) => m.solid), z);
+    const plans = wood.length ? [fixed, [...fixed, ...wood]] : [fixed];
     for (const { a, b } of own ? [{ a: 0, b: 0 }] : jogs) {
       const search = { start: { x: a, y: 0 }, end: { x: L - b, y: 0 }, region: { min: { x: 0, y: -reach }, max: { x: L, y: reach } }, keepMm: w / 2 + clearMm, bendRadiusMm: bend, minLegMm: leg, maxBends: Math.min(maxBends, 6), maxPaths: 4 };
       add(wrap([search.start, search.end], a, b));
-      for (const inWay of [[...trusses, ...other], [...trusses, ...other, ...members.map((m) => m.solid)]]) {
-        for (const path of orthogonalPaths({ ...search, obstacles: outlines(inWay, z), ...(own && joined.size ? { leave: { x: 1, y: 0 }, endFaces: { x: -1, y: 0 } } : {}) }).paths) add(wrap(path.points, a, b));
+      for (const obstacles of plans) {
+        for (const path of orthogonalPaths({ ...search, obstacles, ...(own && joined.size ? { leave: { x: 1, y: 0 }, endFaces: { x: -1, y: 0 } } : {}) }).paths) add(wrap(path.points, a, b));
       }
     }
     for (const y of lines) if (y !== 0) for (const { a, b } of jogs) add([{ x: 0, y: 0, z: z0 }, { x: a, y: 0, z: z0 }, { x: a, y, z: z0 }, { x: a, y, z }, { x: L - b, y, z }, { x: L - b, y, z: z1 }, { x: L - b, y: 0, z: z1 }, { x: L, y: 0, z: z1 }].map((p) => (drain ? { ...p, z } : p)));

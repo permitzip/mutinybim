@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { lengthText, type UnitSystem } from "@permitzip/bim-kernel";
-import { isComplete, type FramingFinding, type FramingMember, type FramingResult, type FramingSettings, type Lumber } from "./wall-framing-members";
+import { isComplete, isUprightRole, type FramingFinding, type FramingMember, type FramingResult, type FramingSettings, type Lumber } from "./wall-framing-members";
 
 /**
  * A wall whose top slopes: a gable end, a wall under a shed roof, a dormer's cheek. It is framed first as a wall as
@@ -57,7 +57,9 @@ export function rakeWall(framed: FramingResult, input: { readonly heightMm: numb
   const headerTops = framed.members.filter((m) => m.role === "header");
   for (const m of framed.members) {
     if (m.role === "top_plate") continue;
-    const upright = Math.abs(m.z1 - flatUnder) <= EPS;
+    // An opening header can land exactly at flatUnder. It still spans the
+    // opening, and jacks and pocket studs must keep their bearing elevations.
+    const upright = isUprightRole(m.role) && m.role !== "jack_stud" && m.role !== "pocket_stud" && Math.abs(m.z1 - flatUnder) <= EPS;
     if (!upright) {
       if (m.z1 > lowest(m.u0, m.u1) + EPS) { refuse(m, m.role.replace("_", " ")); continue; }
       members.push(m);

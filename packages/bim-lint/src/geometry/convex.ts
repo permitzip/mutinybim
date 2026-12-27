@@ -25,7 +25,15 @@ export interface P3 {
   readonly z: number;
 }
 
+interface Cylinder {
+  readonly from: P3;
+  readonly to: P3;
+  readonly radiusMm: number;
+}
+
 export interface Convex {
+  /** Exact round section when this loft represents a straight cylinder. */
+  readonly cylinder?: Cylinder;
   readonly points: readonly P3[];
   /** Unit face normals (one per distinct face direction is enough). */
   readonly normals: readonly P3[];
@@ -166,8 +174,8 @@ export function visitConvexEdges(piece: ConvexCorners, visit: (i: number, j: num
     }
   } else {
     for (let i = 0; i + 2 < topology.length; i += 3) {
-      const a = topology[i]!, b = topology[i + 1]!, c = topology[i + 2]!;
-      if (!points[a] || !points[b] || !points[c]) return false;
+      const a = topology[i], b = topology[i + 1], c = topology[i + 2];
+      if (a === undefined || b === undefined || c === undefined || !points[a] || !points[b] || !points[c]) return false;
       visit(a, b);
       visit(b, c);
       visit(c, a);
@@ -195,10 +203,17 @@ export function pointsInBand(piece: ConvexCorners, depth: (p: P3) => number, hal
   });
   if (hi <= -half + contactMm || lo >= half - contactMm) return [];
   if (!topology || (lo >= -half && hi <= half)) return points;
-  const out = points.filter((_, i) => Math.abs(depths[i]!) <= half);
+  const out = points.filter((_, i) => {
+    const d = depths[i];
+    return d !== undefined && Math.abs(d) <= half;
+  });
   const cut = (i: number, j: number) => {
-    const a = depths[i]!, b = depths[j]!;
-    const at = (d: number) => add(points[i]!, scale(sub(points[j]!, points[i]!), (d - a) / (b - a)));
+    const a = depths[i], b = depths[j];
+    if (a === undefined || b === undefined) missingVertex();
+    const at = (d: number) => {
+      const from = points[i] ?? missingVertex();
+      return add(from, scale(sub(points[j] ?? missingVertex(), from), (d - a) / (b - a)));
+    };
     if (Math.min(a, b) < -half && Math.max(a, b) > -half) out.push(at(-half));
     if (Math.min(a, b) < half && Math.max(a, b) > half) out.push(at(half));
   };
@@ -446,21 +461,25 @@ export function penetration(a: Convex, b: Convex, mode: DepthMode = "intersectio
   const bp = b.points;
   let least = Infinity;
   for (let i = 0; i < a.normals.length; i++) {
-    const n = a.normals[i]!;
+    const n = a.normals[i];
+    if (n === undefined) missingDirection();
     const overlap = axisOverlap(ap, bp, n.x, n.y, n.z, mode);
     if (overlap < least) least = overlap;
     if (!(overlap > enough)) return least;
   }
   for (let i = 0; i < b.normals.length; i++) {
-    const n = b.normals[i]!;
+    const n = b.normals[i];
+    if (n === undefined) missingDirection();
     const overlap = axisOverlap(ap, bp, n.x, n.y, n.z, mode);
     if (overlap < least) least = overlap;
     if (!(overlap > enough)) return least;
   }
   for (let i = 0; i < a.edges.length; i++) {
-    const ea = a.edges[i]!;
+    const ea = a.edges[i];
+    if (ea === undefined) missingDirection();
     for (let j = 0; j < b.edges.length; j++) {
-      const eb = b.edges[j]!;
+      const eb = b.edges[j];
+      if (eb === undefined) missingDirection();
       let cx = ea.y * eb.z - ea.z * eb.y;
       let cy = ea.z * eb.x - ea.x * eb.z;
       let cz = ea.x * eb.y - ea.y * eb.x;
@@ -491,16 +510,20 @@ export function penetration(a: Convex, b: Convex, mode: DepthMode = "intersectio
 function axisOverlap(ap: readonly P3[], bp: readonly P3[], x: number, y: number, z: number, mode: DepthMode): number {
   let a0 = Infinity;
   let a1 = -Infinity;
-  for (let i = 0; i < ap.length; i++) {
-    const p = ap[i]!;
+  // The innermost loops of every clash check. The missing-corner checks add 15 to 20% to this test alone,
+  // and a few percent at most, within the noise, to a whole clash check. `!p` and `for...of` were no faster.
+  for (let i = 0, n = ap.length; i < n; i++) {
+    const p = ap[i];
+    if (p === undefined) missingVertex();
     const d = p.x * x + p.y * y + p.z * z;
     if (d < a0) a0 = d;
     if (d > a1) a1 = d;
   }
   let b0 = Infinity;
   let b1 = -Infinity;
-  for (let i = 0; i < bp.length; i++) {
-    const p = bp[i]!;
+  for (let i = 0, n = bp.length; i < n; i++) {
+    const p = bp[i];
+    if (p === undefined) missingVertex();
     const d = p.x * x + p.y * y + p.z * z;
     if (d < b0) b0 = d;
     if (d > b1) b1 = d;
@@ -516,6 +539,10 @@ function axisOverlap(ap: readonly P3[], bp: readonly P3[], x: number, y: number,
 
 function missingVertex(): never {
   throw new Error("A convex piece has a missing vertex.");
+}
+
+function missingDirection(): never {
+  throw new Error("A convex piece has a missing face or edge direction.");
 }
 
 function support(c: Convex, d: P3): P3 {
@@ -641,6 +668,43 @@ export function distance(a: Convex, b: Convex): number {
 
 /** `atLeast`: the bodies are proved to be this deep, and may be deeper. */
 export type PairMeasure = { readonly kind: "overlap"; readonly depthMm: number; readonly atLeast?: true } | { readonly kind: "gap"; readonly gapMm: number };
+
+/** Two finite straight cylinders, after any end cuts. Keep using the sampled
+ * pieces for positive clearances, skew axes and crossings near both ends. */
+export function cylinderOverlap(a: Cylinder, b: Cylinder): PairMeasure | undefined {
+  const u = sub(a.to, a.from), v = sub(b.to, b.from), offset = sub(b.from, a.from);
+  const x = unit(u), y = unit(v);
+  if (!x || !y) return;
+  const alongA = dot(offset, x);
+  let depth: number;
+  // Subtracting translated endpoints can perturb a right angle. Only accept
+  // roundoff when the resulting displacement stays below a nanometre.
+  const angularNoise = Math.min(64 * Number.EPSILON, 1e-6 / Math.max(len(u), len(v)));
+  if (len(cross(x, y)) <= angularNoise) {
+    // Intersect the *finite* ranges even when the two axes run opposite ways.
+    const end = alongA + dot(v, x);
+    const axial = Math.min(len(u), Math.max(alongA, end)) - Math.max(0, Math.min(alongA, end));
+    const radial = a.radiusMm + b.radiusMm - len(cross(offset, x));
+    depth = Math.min(axial, radial, 2 * a.radiusMm, 2 * b.radiusMm);
+  } else if (Math.abs(dot(x, y)) <= angularNoise) {
+    // Looking down a cylinder spanning the other one's diameter, we see a
+    // disk and a rectangle. The rectangle reaches its full width at the
+    // centre plane. Its ends are square, so count the distance past each end.
+    const alongB = -dot(offset, y);
+    const apart = Math.abs(dot(offset, cross(x, y)));
+    const atSide = (disk: Cylinder, side: Cylinder, at: number, station: number) => {
+      if (at < side.radiusMm || at > len(sub(disk.to, disk.from)) - side.radiusMm) return;
+      const length = len(sub(side.to, side.from));
+      const offEnd = Math.max(0, -station, station - length);
+      const distance = Math.hypot(offEnd, Math.max(0, apart - side.radiusMm));
+      return distance > 0 ? Math.min(disk.radiusMm - distance, 2 * side.radiusMm, length) : undefined;
+    };
+    const through = atSide(a, b, alongA, alongB) ?? atSide(b, a, alongB, alongA);
+    if (through === undefined) return;
+    depth = through;
+  } else return;
+  return depth >= 0 ? { kind: "overlap", depthMm: depth } : undefined;
+}
 
 /** The largest ball round the middle of a piece that stays inside it: the piece is at least twice as thick. */
 function innerRadius(piece: Convex): number {
