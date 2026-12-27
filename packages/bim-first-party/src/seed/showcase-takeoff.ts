@@ -18,9 +18,11 @@ import { FLOOR_OPENINGS_GROUP } from "./showcase-floor-openings";
 import { LOAD_PATH_GROUP } from "./showcase-load-path";
 import { WOOD_PRODUCTS_GROUP } from "./showcase-wood-products";
 import { PORTAL_FRAMES_GROUP } from "./showcase-portal-frames";
+import { FOUNDATION_DEPTH_GROUP } from "./showcase-foundation-depth";
 import { FOUNDATION_LAYOUT_GROUP } from "./showcase-foundation-layout";
 import { MASONRY_GROUP } from "./showcase-masonry";
 import { STEEL_FRAMING_GROUP } from "./showcase-steel-framing";
+import { STEEL_DECKS_GROUP } from "./showcase-steel-decks";
 import { FEEDBACK_LOG_GROUP } from "./showcase-finding-trace";
 import { SHELL_CROSSINGS_GROUP } from "./showcase-shell-crossings";
 import { BARRIER_GROUP } from "./showcase-barrier-laps";
@@ -34,6 +36,7 @@ import { BIG_MOVERS_GROUP } from "./showcase-big-movers";
 import { MOVES_GROUP } from "./showcase-moves";
 import { CARRY_GROUP } from "./showcase-carry";
 import { SERVICE_GROUP } from "./showcase-service";
+import { SHOWCASE_INSIDE } from "./showcase-see-inside";
 import { YARD_GROUP } from "./showcase-yard";
 import { DIGGER_GROUP } from "./showcase-digger";
 import { EXCLUDE_PLAYABLE_PARTS } from "./showcase-playable-parts";
@@ -95,9 +98,11 @@ export const EXCLUDE_FRAMING_STUDIES = {
     FLOOR_OPENINGS_GROUP,
     WOOD_PRODUCTS_GROUP,
     STEEL_FRAMING_GROUP,
+    STEEL_DECKS_GROUP,
     FEEDBACK_LOG_GROUP,
     MASONRY_GROUP,
     FOUNDATION_LAYOUT_GROUP,
+    FOUNDATION_DEPTH_GROUP,
     SHELL_CROSSINGS_GROUP,
     STUD_SPACE_GROUP,
     RAFTER_PLATES_GROUP,
@@ -157,6 +162,7 @@ export const EXCLUDE_SHOWCASE_STUDIES = {
     CARRY_GROUP,
     DIGGER_GROUP,
     SERVICE_GROUP,
+    SHOWCASE_INSIDE.group,
     HOLLOW_METAL_GROUP,
     HOLLOW_METAL_HOLE_GROUP,
   ],
