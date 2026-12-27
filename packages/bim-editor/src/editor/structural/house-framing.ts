@@ -95,7 +95,7 @@ export function houseSpecOf(model: ModelState, draft: HouseDraft): HouseFramingS
   if (!read.floors && !read.roofs && !read.walls) return { refused: 'State the stock for floors, roofs or walls.' }
   const text = (part: Part, key: string) => (typeof read[part]?.[key] === 'string' ? (read[part]?.[key] as string) : undefined)
   const num = (part: Part, key: string) => (typeof read[part]?.[key] === 'number' ? (read[part]?.[key] as number) : undefined)
-  const some = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T
+  const some = <const T extends object>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T
   const spec: { floors?: HouseFramingSpec['floors']; roofs?: HouseFramingSpec['roofs']; walls?: HouseFramingSpec['walls'] } = {}
   if (read.floors) {
     const girder = [text('floors', 'girderSize'), text('floors', 'girderPost'), num('floors', 'girderPostSpacing'), num('floors', 'girderPostBase')] as const

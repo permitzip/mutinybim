@@ -7,7 +7,7 @@
  */
 import { componentBaseMm, componentHeightMm, componentPlanOutline, elementValues, faceExtent, isLiveElement, kindBodyBox, kindHasBody, levelOf, modelLevels, normalizeLevelName, reachesPlanBox, surfaceFaceRow, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { aabbOfPoints, aabbOverlap, prismConvex, type Aabb, type Convex } from "./geometry/convex";
-import { convexHull2, elementName, elementShape, partApproximation } from "./shapes";
+import { convexHull2, elementName, elementShape, isTangentJoint, partShapeBasis } from "./shapes";
 
 export interface NearbyBody {
   readonly id: string;
@@ -58,6 +58,7 @@ export function bodiesNear(model: ModelState, box: Aabb, skip: ReadonlySet<strin
         if (shape.layer !== undefined) { missing(`its level "${shape.layer}" isn't in the model, so its height isn't known`); continue; }
         if (!aabbOverlap(shape.box, box)) continue;
         pieces = shape.pieces();
+        if (!pieces.length && isTangentJoint(elements, el)) continue;
       } else if (el.kind === "component") {
         const drawn = componentPieces(model, el, box);
         if (drawn) { if (drawn.length) bodies.push({ id: el.id, name: elementName(elements, el), pieces: drawn, outer: true }); continue; }
@@ -68,8 +69,8 @@ export function bodiesNear(model: ModelState, box: Aabb, skip: ReadonlySet<strin
       continue;
     }
     if (pieces?.length) {
-      const basis = partApproximation(pieces);
-      if (basis === "feature boxes") missing("its modeled shape can't be worked out");
+      const basis = partShapeBasis(pieces);
+      if (basis === "features") missing("its modeled shape can't be worked out");
       else bodies.push({ id: el.id, name: elementName(elements, el), pieces, outer: basis !== undefined });
       continue;
     }

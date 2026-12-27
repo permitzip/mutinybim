@@ -8,9 +8,9 @@ import { roofFramingOf } from "../wood-roof/roof-framing-from-model";
 import { isRoofFraming } from "../wood-roof/roof-framing-settings";
 import { wallFramingOf } from "../wood-framing/wall-framing-from-model";
 import { isWallFraming } from "../wood-framing/wall-framing-settings";
-import { cutsTooClose, judgeCut, SHIELD_EDGE_IN, type CutMember, type CutMemberKind, type CutStatus, type MemberCut, cutClause } from "./cutting-rules";
-import { judgeEngineered, readHoleRules, type EngineeredMember, type HoleRule } from "./hole-rules";
 import { parseCfsDesignation } from "../cfs/cfs-section";
+import { cutClause, cutsTooClose, judgeCut, SHIELD_EDGE_IN, type CutMember, type CutMemberKind, type CutStatus, type MemberCut } from "./cutting-rules";
+import { judgeEngineered, readHoleRules, type EngineeredMember, type HoleRule } from "./hole-rules";
 
 /**
  * What the services cut out of a wood framing set: each pipe, duct, conduit,
@@ -306,7 +306,13 @@ export function cutOf(box: CutBox, run: RunLine): { readonly shape: FramingCut["
     const [d0, d1] = range(at("d", part[0]), at("d", part[1]), box.d);
     if (Math.min(l1, box.length) - Math.max(l0, 0) <= CONTACT_MM || Math.min(d1, box.depth) - Math.max(d0, 0) <= CONTACT_MM) return null;
     const low = d0 <= CONTACT_MM, high = d1 >= box.depth - CONTACT_MM;
+    // Cutting a cylinder by a plane at angle theta from normal stretches
+    // the major axis by 1 / cos(theta), even when its vertical extent is unchanged.
+    const bore = run.round && !low && !high && (Math.abs(dt) < 1 - 1e-9 || (l0 >= 0 && l1 <= box.length))
+      ? { diameterIn: run.w / IN, faceSpanIn: Math.abs(dt) >= 1 - 1e-9 ? run.w / IN : run.w / IN / Math.abs(dt) }
+      : undefined;
     const cut: MemberCut = {
+      ...(bore ? { bore } : {}),
       shape: low && high ? "severed" : low || high ? "notch" : "bore", round: run.round, ...(low !== high ? { edge: low ? "bottom" as const : "top" as const } : {}),
       from: Math.max(0, d0) / IN, to: Math.min(box.depth, d1) / IN, alongFrom: Math.max(0, l0) / IN, alongTo: Math.min(box.length, l1) / IN,
     };
@@ -333,10 +339,20 @@ export function cutOf(box: CutBox, run: RunLine): { readonly shape: FramingCut["
 
 const RANK: Record<FramingCut["status"], number> = { over: 5, insufficient: 4, review: 3, not_checked: 2, not_covered: 1, ok: 0 };
 
-/** Two cuts that meet, both ways, are one hole. */
-const meets = (a: MemberCut, b: MemberCut) => Math.max(a.alongFrom, b.alongFrom) <= Math.min(a.alongTo, b.alongTo) + 0.05 && Math.max(a.from, b.from) <= Math.min(a.to, b.to) + 0.05;
-/** `a` lies inside `b`, give or take an eighth of an inch. */
-const inside = (a: MemberCut, b: MemberCut) => a.from >= b.from - 0.125 && a.to <= b.to + 0.125 && a.alongFrom >= b.alongFrom - 0.125 && a.alongTo <= b.alongTo + 0.125;
+/** Only a fitting at a run end and entirely inside its through bore can share
+ * it. A common system or overlapping bounds alone say nothing about spacing. */
+function insideBore(box: CutBox, fitting: ServiceBody, pipe: ServiceBody, cut: MemberCut): boolean {
+  const line = pipe.line, bore = cut.bore;
+  if (fitting.service.kind !== "run_fitting" || pipe.service.kind !== "run_segment" || !line || !bore || bore.faceSpanIn !== bore.diameterIn) return false;
+  const { start, end } = pipe.service.links;
+  if (start?.elementId !== fitting.service.id && end?.elementId !== fitting.service.id) return false;
+  const along = (cut.alongFrom + cut.alongTo) * IN / 2;
+  const across = (cut.from + cut.to) * IN / 2;
+  return fitting.pieces().every((piece) => pointsInBand(piece, (q) => dot(sub(q, box.corner), box.t) - box.thickness / 2, box.thickness / 2, 0).every((point) => {
+    const p = sub(point, box.corner);
+    return Math.hypot(dot(p, box.l) - along, dot(p, box.d) - across) <= line.w / 2 + 1e-6;
+  }));
+}
 
 /** Every service's cuts in one framing set. Sentences print in `units`. */
 export function framingCutsOf(elements: Elements, set: BimElement, units: UnitSystem = "imperial", options: FramingCutOptions = {}): FramingCutsRead | null {
@@ -363,17 +379,31 @@ export function framingCutsOf(elements: Elements, set: BimElement, units: UnitSy
       if (hit) all.push({ body, box, hit });
     });
   }
-  // A coupling or an elbow in a hole its own pipe already makes is the same hole.
-  const isFolded = (f: Found) => f.body.service.kind === "run_fitting" && all.some((o) => o.box === f.box && o.body.systemId === f.body.systemId && o.body.service.kind === "run_segment" && o.hit.shape !== "lengthwise" && inside(f.hit.cut, o.hit.cut));
-  const found = all.filter((f) => !isFolded(f));
+  // Check spacing within each member, independent of the services' systems.
+  // Index both ways so each cut only scans its own member's neighbors.
+  const byMember = new Map<CutBox, Found[]>();
+  const byBody = new Map<ServiceBody, Found[]>();
+  for (const f of all) {
+    const onMember = byMember.get(f.box);
+    if (onMember) onMember.push(f);
+    else byMember.set(f.box, [f]);
+  }
+  for (const [box, hits] of byMember) {
+    const kept = hits.filter((f) => f.body.service.kind !== "run_fitting" || !hits.some((o) => o.body.systemId === f.body.systemId && insideBore(box, f.body, o.body, o.hit.cut)));
+    byMember.set(box, kept);
+    for (const f of kept) {
+      const onBody = byBody.get(f.body);
+      if (onBody) onBody.push(f);
+      else byBody.set(f.body, [f]);
+    }
+  }
   const groups: FramingCutGroup[] = [];
-  for (const body of new Set(found.map((f) => f.body))) {
-    const mine = found.filter((f) => f.body === body);
+  for (const [body, mine] of byBody) {
     const bands: { diameterIn: number; from: number; to: number; stud: boolean }[] = [];
     const cuts = mine.map(({ box, hit }): FramingCut => {
       const { cut } = hit;
       const member: CutMember = { kind: box.kind, bearing: box.bearing, depthIn: box.depth / IN, thicknessIn: box.thickness / IN, lengthIn: box.length / IN, ...(box.span ? { span: box.span === "several" ? box.span : [box.span[0] / IN, box.span[1] / IN] as const } : {}) };
-      const others = found.filter((o) => o.body !== body && o.box === box && o.hit.shape !== "lengthwise" && o.hit.shape !== "stands_in" && !(o.body.systemId === body.systemId && meets(cut, o.hit.cut))).map((o) => o.hit.cut);
+      const others = (byMember.get(box) ?? []).filter((o) => o.body !== body && o.hit.shape !== "lengthwise" && o.hit.shape !== "stands_in").map((o) => o.hit.cut);
       const base = {
         member: box.key, role: box.role, size: box.size, shape: hit.shape, cutMm: (cut.to - cut.from) * IN, edgeMm: Math.max(0, Math.min(cut.from, member.depthIn - cut.to)) * IN, depthMm: box.depth, at: hit.at, inMember: cut,
         shieldPlate: false, ...(body.approximation ? { approximation: body.approximation } : {}),
