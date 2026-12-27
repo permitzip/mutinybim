@@ -13937,6 +13937,94 @@ export interface PlaceOptionComparisonSpec {
   readonly title?: string;
   readonly id?: string;
 }
+export type MeasuredEnergyFuel = "electricity" | "natural_gas" | "district_heating" | "district_cooling" | "propane" | "fuel_oil";
+export type MeasuredEnergyUnit = "kWh" | "MWh" | "MJ" | "GJ" | "therm" | "kBtu" | "MMBtu";
+/** A bill page or an export file, with its digest (sha384:, sha512: or sha256:) when there is one. */
+export type ReadingSource = string | { readonly ref: string; readonly digest?: string };
+/** A month's reading; null when the meter has no reading. A month left out has none either. */
+export type MeasuredReading = number | null | { readonly value: number | null; readonly source?: ReadingSource };
+export interface MeasuredSeries {
+  /** A label, or { element } for a meter in the model (by id or mark). */
+  readonly meter: string | { readonly element: string };
+  readonly fuel: MeasuredEnergyFuel;
+  readonly unit: MeasuredEnergyUnit;
+  /** What the meter measures. Default "whole building"; it must match what the prediction covers. */
+  readonly scope?: string;
+  /** The source of every month that gives none of its own. A reading with no source is not compared. */
+  readonly source?: ReadingSource;
+  /** "YYYY-MM" readings of one calendar year. */
+  readonly months: Readonly<Record<string, MeasuredReading>>;
+}
+export interface PredictedFuelSeries {
+  readonly fuel: MeasuredEnergyFuel;
+  readonly unit: MeasuredEnergyUnit;
+  /** Twelve values, January to December; null where the run reported none. */
+  readonly months: readonly (number | null)[];
+}
+export interface PredictedRun {
+  readonly run: string;
+  readonly weatherFile: string;
+  /** The weather's year, or "typical" for a typical-year file. */
+  readonly weatherYear: number | "typical";
+  /** What the run covers. Default "whole building". */
+  readonly scope?: string;
+  readonly fuels: readonly PredictedFuelSeries[];
+}
+export interface CompareMeasuredSpec {
+  /** A run's monthly results, or "model_estimate" for the model's analytical annual estimate (reads the whole model). */
+  readonly predicted: PredictedRun | "model_estimate";
+  /** At least one meter series. */
+  readonly measured: readonly MeasuredSeries[];
+}
+export interface MeasuredEnergySource { readonly meter: string; readonly ref: string; readonly digest?: string }
+export interface MeasuredEnergyMonth {
+  readonly month: string;
+  readonly fuel: MeasuredEnergyFuel;
+  readonly predictedKwh: number;
+  readonly measuredKwh: number;
+  /** Measured less predicted. */
+  readonly differenceKwh: number;
+  /** Null when predicted is zero. */
+  readonly percent: number | null;
+  readonly sources: readonly MeasuredEnergySource[];
+}
+export interface MeasuredEnergySkipped { readonly month: string; readonly fuel: MeasuredEnergyFuel; readonly meter?: string; readonly reason: string }
+export interface MeasuredEnergyAnnual {
+  readonly fuel: MeasuredEnergyFuel;
+  /** Totals of the compared months only. */
+  readonly predictedKwh: number;
+  readonly measuredKwh: number;
+  readonly differenceKwh: number;
+  readonly percent: number | null;
+  readonly monthsCompared: number;
+  readonly fullYear: boolean;
+}
+export interface MeasuredEnergyMeter {
+  readonly label: string;
+  readonly fuel: MeasuredEnergyFuel;
+  readonly unit: MeasuredEnergyUnit;
+  readonly scope: string;
+  readonly element?: { readonly id: string; readonly label: string } | { readonly id: string; readonly missing: true };
+}
+export interface MeasuredEnergyWithheld { readonly fuel: MeasuredEnergyFuel; readonly reason: string }
+export interface MeasuredEnergyComparison {
+  readonly predicted: { readonly run: string; readonly weatherFile: string; readonly weatherYear: number | "typical"; readonly scope: string; readonly from: "supplied" | "model_estimate" };
+  readonly measuredYear: number;
+  readonly weatherMismatch: { readonly reason: string } | null;
+  readonly meters: readonly MeasuredEnergyMeter[];
+  readonly months: readonly MeasuredEnergyMonth[];
+  readonly annual: readonly MeasuredEnergyAnnual[];
+  readonly skippedMonths: readonly MeasuredEnergySkipped[];
+  readonly withheld: readonly MeasuredEnergyWithheld[];
+  readonly notes: readonly string[];
+}
+export interface PlaceMeasuredEnergySpec {
+  /** One meter's series, stored on the block. */
+  readonly measured: MeasuredSeries;
+  readonly at: { readonly x: Measure; readonly y: Measure };
+  readonly title?: string;
+  readonly id?: string;
+}
 export interface ApplyScenarioResult {
   readonly scenarioId: string;
   readonly label: string;

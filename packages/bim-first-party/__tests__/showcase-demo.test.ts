@@ -1575,6 +1575,7 @@ describe("createShowcaseDemoModel", () => {
       "M-320",
       "M-321",
       "M-322",
+      "M-330",
       "M-401",
       "M-402",
       "M-403",
@@ -2390,6 +2391,11 @@ describe("createShowcaseDemoModel", () => {
         expect(scene.textBlocks?.some((block) => block.itemId === "note-g970-asset-register")).toBe(true);
       } else if (sh.number === "G-975") {
         // One live block: design options side by side, with every column it can't compare named (showcase-design-options.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(120);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("NOT COMPARED, AND WHY");
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "M-330") {
+        // Two live blocks: synthetic utility years against the model's estimate, month by month (showcase-measured-energy.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(120);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("NOT COMPARED, AND WHY");
         expect(sheetProof(model, sh.id).findings).toEqual([]);
