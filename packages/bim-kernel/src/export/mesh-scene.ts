@@ -228,14 +228,14 @@ function elementDisplayName(model: ModelState, el: BimElement): string {
   return `${el.kind}_${el.id}`;
 }
 
+// Grouped and ungrouped positions must retain world precision until the
+// scene origin is known. The target decides whether to narrow them.
+type WorldMeshNode = Omit<ExportMeshNode, "positions"> & { readonly positions: number[] | Float64Array };
+
 /** What a piece of a body says of its own surface; `elementSurfaces` decides what it shows. */
 type PieceRef = { readonly [K in keyof Pick<SurfacePiece, "group" | "materialId">]?: SurfacePiece[K] | undefined };
 
 /** Mutable triangle soup accumulator in millimetres (Z-up) with explicit per-vertex normals. */
-// Keep grouped and ungrouped vertices in the same world-space precision
-// until the scene origin is known. Shift once, then cast each vertex once.
-type WorldMeshNode = Omit<ExportMeshNode, "positions"> & { readonly positions: number[] | Float64Array };
-
 class MeshBuilder {
   readonly pos: number[] = [];
   readonly nrm: number[] = [];
@@ -804,21 +804,21 @@ function appendPartTypeDefinition(
   appendResolvedPrimitives(builder, resolveGeometry(el.definition, el.definition.typeValues), radialSegments, toLocal);
 }
 
-const GROUP_NAME: ReadonlyMap<SurfaceGroup, string> = new Map([
-  ["pipe", "Pipe default"],
-  ["wall", "Wall default"],
-  ["slab", "Slab default"],
-  ["structure", "Structure default"],
-  ["ground", "Ground default"],
-  ["riser", "Riser default"],
-  ["furnishing", "Part default"],
-  ["insulation", "Insulation default"],
-  ["mounting_plane", "Mounting plane default"],
-  ["filler", "Frame default"],
-  ["closure", "Door leaf default"],
-  ["translucent", "See-through envelope"],
-  ["glazing", "Glass"],
-]);
+const GROUP_NAME: Readonly<Record<SurfaceGroup, string>> = {
+  pipe: "Pipe default",
+  wall: "Wall default",
+  slab: "Slab default",
+  structure: "Structure default",
+  ground: "Ground default",
+  riser: "Riser default",
+  furnishing: "Part default",
+  insulation: "Insulation default",
+  mounting_plane: "Mounting plane default",
+  filler: "Frame default",
+  closure: "Door leaf default",
+  translucent: "See-through envelope",
+  glazing: "Glass",
+};
 
 /** Systems of one service share its color, so its material carries the service's name; a system with its own color carries its own. */
 function systemColorName(system: MepSystem): string {
@@ -836,9 +836,10 @@ function exportMaterialOf(model: ModelState, el: BimElement, surface: Surface): 
   const apart = surface.group === "translucent" || look.opacity !== mat?.opacity;
   const base = mat ? `${apart ? `${surface.group}:` : ""}mat:${mat.id}` : `default:${surface.group}`;
   const alpha = clamp01(look.opacity ?? 1, 1);
+  const groupLabel = Object.hasOwn(GROUP_NAME, surface.group) ? GROUP_NAME[surface.group] : networkSurfaceName(surface.group);
   return {
     id: surface.tint === undefined ? base : `system:${hexColor}:${base}`,
-    name: system?.kind === "mep_system" ? systemColorName(system) : (mat?.name ?? GROUP_NAME.get(surface.group) ?? networkSurfaceName(surface.group) ?? surface.group),
+    name: system?.kind === "mep_system" ? systemColorName(system) : (mat?.name ?? groupLabel ?? surface.group),
     hexColor,
     baseColorFactor: [...hexToLinearRgb(hexColor), alpha],
     metallicFactor: clamp01(look.metalness, 0),
