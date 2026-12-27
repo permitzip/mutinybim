@@ -15,6 +15,7 @@
  * those lines, at another height or with more turns isn't tried.
  */
 import { segmentOutlineDistance } from "../circulation/path-of-travel";
+import { polygonBounds } from "../drawing/polygon-clip";
 import type { Vec2 } from "../types";
 
 export interface OrthogonalPathObstacle {
@@ -72,9 +73,9 @@ const DIRS = [{ x: 1, y: 0 }, { x: 0, y: 1 }, { x: -1, y: 0 }, { x: 0, y: -1 }] 
 interface Boxed { readonly outline: readonly Vec2[]; readonly joins?: "start" | "end"; readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number }
 interface Label { readonly i: number; readonly j: number; readonly dir: number; readonly bends: number; readonly length: number; /** No path through here is shorter than this. */ readonly atLeast: number; /** Length between the first and last bends. */ readonly middle: number; readonly side: readonly number[]; readonly from: Label | null }
 
-const boxed = (o: OrthogonalPathObstacle): Boxed => {
-  const xs = o.outline.map((p) => p.x), ys = o.outline.map((p) => p.y);
-  return { ...o, x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+const boxed = (o: OrthogonalPathObstacle): Boxed[] => {
+  const bounds = polygonBounds(o.outline);
+  return bounds ? [{ ...o, x0: bounds.min.x, y0: bounds.min.y, x1: bounds.max.x, y1: bounds.max.y }] : [];
 };
 
 function lines(values: readonly number[], lo: number, hi: number, exact: readonly number[]): number[] {
@@ -140,7 +141,7 @@ export function orthogonalPaths(input: OrthogonalPathInput): OrthogonalPaths {
   const insideRegion = (p: Vec2) => p.x >= region.min.x - EPS && p.x <= region.max.x + EPS && p.y >= region.min.y - EPS && p.y <= region.max.y + EPS;
   if (!insideRegion(start) || !insideRegion(end) || maxPaths < 1) return nothing;
 
-  const obstacles = input.obstacles.map(boxed).filter((o) => o.x1 >= region.min.x - keep && o.x0 <= region.max.x + keep && o.y1 >= region.min.y - keep && o.y0 <= region.max.y + keep);
+  const obstacles = input.obstacles.flatMap(boxed).filter((o) => o.x1 >= region.min.x - keep && o.x0 <= region.max.x + keep && o.y1 >= region.min.y - keep && o.y0 <= region.max.y + keep);
   // Lines stand this far off an outline: the distance kept, and what a bend's chords cut inside its arc.
   const off = keep + radius * CHORD_CUT;
   // Where both legs of a bend stand `corner` off a corner, or one stands `off` it and the other `wide`, the arc keeps its distance.

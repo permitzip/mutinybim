@@ -2,7 +2,7 @@
 /** @jest-environment node */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { DEFAULT_SETTINGS, asRevision, autoRoutePaths, executeCommand, segmentOutlineDistance, withUpgradePolicy, type Command, type LinkedSurfaceSource, type ModelState, type RunSize, type Vec2 } from "@permitzip/bim-kernel";
-import { measurePair, elementShape } from "@permitzip/bim-lint";
+import { bodiesNear, isTangentJoint, measurePair, elementShape } from "@permitzip/bim-lint";
 import { defineScript, routes, runScript, sliceModel, units, type ConduitRouteSuggestions, type ConduitRouteSuggestionSpec, type ScriptContext } from "../src";
 import type { Measure } from "@permitzip/bim-units";
 
@@ -108,6 +108,9 @@ describe("routes.suggestConduit", () => {
     expect(r.status).toBe("none_found");
     expect(r.rejected[0]).toMatchObject({ status: "too_close", near: [{ id: "C1" }] });
     expect(inMm(r.rejected[0]?.near[0]?.gap)).toBeCloseTo(60, 0);
+    // A gap that rounds to the same display value still falls short of the stated clearance.
+    expect((await suggest(near, { clearance: mm(60.05), maxBends: 0 })).rejected[0]?.status).toBe("too_close");
+    expect((await suggest(near, { clearance: mm(60), maxBends: 0 })).suggestions[0]?.status).toBe("clear");
     expect((await suggest(near, { clearance: mm(50) })).suggestions[0]).toMatchObject({ rank: 1, bends: 0 });
   });
 
@@ -174,6 +177,12 @@ describe("routes.suggestConduit", () => {
     const shape = (id: string) => elementShape(r.model.elements, r.model.elements[id]!, () => 0)!.pieces();
     const gaps = Object.keys(r.model.elements).filter((id) => id.startsWith("picked-")).map((id) => measurePair(shape(id), shape("C1"), 10_000));
     expect(gaps.length).toBe(9);
-    for (const g of gaps) expect(g.kind === "gap" && g.gapMm >= 99.9).toBe(true);
+    const tangents = Object.values(r.model.elements).filter((e) => isTangentJoint(r.model.elements, e));
+    expect(tangents).toHaveLength(2);
+    const region = { min: { x: -100, y: -500, z: 0 }, max: { x: 6100, y: 500, z: 3500 } };
+    const near = bodiesNear(r.model, region);
+    expect(near.unread).toEqual([]);
+    expect(near.bodies.filter((b) => b.id.startsWith("picked-"))).toHaveLength(7); // 3 straights + 4 measured bends
+    for (const g of gaps) expect(g.kind === "gap" && g.gapMm >= 100 - 1e-6).toBe(true);
   });
 });

@@ -64,17 +64,17 @@ export function showcaseConduitRoutesSheet(model: ModelState): readonly Command[
     "THE SEARCH IS LIMITED: ONE HEIGHT, SQUARE BENDS, UP TO 4 BENDS, INSIDE A 22 BY 12 FT REGION.",
     "EACH ROUTE WAS BUILT ON A COPY WITH THE MODEL'S OWN BENDS. THE CONDUIT'S OUTSIDE WAS THEN MEASURED AGAINST THE COLUMN.",
     "LENGTH IS ALONG THE CONDUIT, ROUND EACH BEND. THE 3 IN. CLEARANCE IS AN EXAMPLE INPUT.",
-    "A PERSON PICKS THE ROUTE. SUPPORTS, PULL POINTS, FILL, FIRE-RATED WALLS AND CODE RULES ARE NOT CHECKED.",
+    "A PERSON PICKS THE ROUTE. CHECK RATED PENETRATIONS. SUPPORTS, PULL POINTS, FILL AND OTHER CODE RULES ARE NOT CHECKED.",
   ];
   return [
     { type: "create_group", groupId: CONDUIT_ROUTES_GROUP, name: "E-207 Conduit routes", description: "A conduit taken round a column. Shown only on E-207.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", ids, groupId: CONDUIT_ROUTES_GROUP },
     {
       type: "create_view", viewId: PLAN, name: "Conduit round a column", viewType: "floor_plan", crop: { min: at(-1, 6), max: at(21, 13) },
-      props: { level: "Level 1", discipline: "electrical", scale: 24, showLineCodes: false, groupDisplay: { [CONDUIT_ROUTES_GROUP]: "show" } },
+      props: { level: "Level 1", discipline: "electrical", scale: 12, showLineCodes: false, groupDisplay: { [CONDUIT_ROUTES_GROUP]: "show" } },
     },
     { type: "create_sheet", sheetId: CONDUIT_ROUTES_SHEET, number: "E-207", name: "CONDUIT ROUTE SUGGESTIONS", discipline: "electrical", group: "Electrical", sortOrder: 509 },
-    { type: "place_viewport", viewportId: "vp-e207-plan", sheetId: CONDUIT_ROUTES_SHEET, viewId: PLAN, center: { x: 300, y: 320 } },
+    { type: "place_viewport", viewportId: "vp-e207-plan", sheetId: CONDUIT_ROUTES_SHEET, viewId: PLAN, center: { x: 402, y: 330 } },
     showcaseTable(CONDUIT_ROUTES_SHEET, CONDUIT_ROUTES_TABLE, 5, 45, 45, 520, "1 IN. EMT ROUND A 24 IN. COLUMN, 3 IN. CLEAR", [
       "Route | Result | Length (ft) | Bends | Total bend (deg)",
       ...CONDUIT_ROUTES_ROWS.map((r) => `${r.route} | ${r.result} | ${r.length} | ${r.bends} | ${r.bendDeg}`),
