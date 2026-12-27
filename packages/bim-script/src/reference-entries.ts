@@ -5451,7 +5451,7 @@ export default defineScript({
 
   {
     name: "documents.sheetsForElements",
-    summary: "Find every drawing sheet depicting any of `elementIds` via plan/section/3D viewports, linked details, or direct anchors.",
+    summary: "Find every drawing sheet that draws any of `elementIds`: a placed plan, section or 3D view of its discipline that would print it (its level and view range, crop or cut, groups, phase, hidden categories and elements), a detail that links it, or the sheet itself.",
     signature: "sheetsForElements(ctx: ScriptContext, elementIds: readonly string[]): readonly SheetElementMatch[]",
     example: layout(`    const ids = ctx.model.ofKind("part").slice(0, 2).map((p) => p.id);\n    const sheets = documents.sheetsForElements(ctx, ids);\n    ctx.report("Sheets", sheets.map((s) => s.sheetNumber));`, '{ levels: true, kinds: ["part", "sheet", "view"] }'),
     topics: ["sheets", "viewport", "traceability", "elements", "rfi", "submittal"],
