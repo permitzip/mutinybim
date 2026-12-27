@@ -355,6 +355,7 @@ export type { ReadDrawingScheduleSpec, DrawingScheduleRead } from "./underlay-sc
 import { readDrawingTags, type ReadDrawingTagsSpec, type DrawingTagRead } from "./underlay-reads";
 import { billOfMaterialsSchedule } from "./kit-bill-of-materials";
 import { assetRegisterSchedule } from "./kit-asset-register";
+import { installSequenceRead, installSheet } from "./kit-install-sheet";
 import { designMetricsChangeOf, designMetricsRead, designMetricsSchedule } from "./kit-design-metrics";
 export type { DrawingTag, DrawingTagRead, ReadDrawingTagsSpec } from "./underlay-reads";
 
@@ -3363,6 +3364,10 @@ export const documents = {
   billOfMaterialsSchedule,
   /** Creates a live asset register schedule: one row per placed part, MISSING for each value the model doesn't hold, gaps totalled. */
   assetRegisterSchedule,
+  /** Reads an assembly's install sequence against the model: each step's parts list, and what doesn't add up. */
+  installSequence: installSequenceRead,
+  /** One new sheet per assembly: the live install sequence block and one 3D picture per step. */
+  installSheet,
   /**
    * Live design metrics: gross floor area by use and by level, floors left out and why, element counts by kind and,
    * when you bind one, a cost (your rates per area by use, or a price list you may read). The cost basis is yours

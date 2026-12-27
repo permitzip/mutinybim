@@ -6158,7 +6158,15 @@ export interface SpaceOccupancy {
   readonly statement: string;
 }
 /** \`building.similarSpaces\`: what to compare. Weights 0 or above, at least one above 0; none ship as the right ones. */
-export type SimilarSpaceProperty = "use" | "area" | "aspect" | "ceilingHeight" | "exteriorWallLength" | "doors";
+export type SimilarSpaceProperty = "use" | "area" | "aspect" | "ceilingHeight" | "exteriorWallLength" | "doors" | "assemblies";
+/** The parts of the assemblies around a room: the walls along its edges, the slab under it, the slab or roof over it. */
+export type SpaceAssemblyPart = "walls" | "floor" | "above";
+/** One layer set around a room: its layers (exterior or top first, 0 mm left out), the elements it was read from and its share of the part (wall length or floor area). */
+export interface SpaceAssembly { readonly layerSetId: string; readonly name: string; readonly thicknessMm: number; readonly layers: readonly { readonly materialId: string; readonly thicknessMm: number }[]; readonly elementIds: readonly string[]; readonly share: number }
+/** One part of a room's assemblies, or why it can't be read (a wall with no layer set, one the model doesn't have, no slab under it). */
+export type SpaceAssemblyRead = { readonly assemblies: readonly SpaceAssembly[]; readonly missing?: undefined } | { readonly assemblies: null; readonly missing: string };
+/** One part beside the query's: close 0 to 1 (share matched with the most alike share, by layers, thickness and materials), null with \`missing\` when either room can't give it. */
+export interface SimilarAssemblyPart { readonly part: SpaceAssemblyPart; readonly query: readonly SpaceAssembly[] | null; readonly match: readonly SpaceAssembly[] | null; readonly close: number | null; readonly missing?: { readonly side: "query" | "match" | "both"; readonly reason: string } }
 export interface SimilarSpacesSpec { readonly to: string; readonly by: Readonly<Partial<Record<SimilarSpaceProperty, number>>>; readonly limit?: number }
 /** One property of one room: its value (use id, m2, long/short ratio, mm, m, count), or why it has none. */
 export type SpaceTrait = { readonly value: number | string; readonly missing?: undefined } | { readonly value: null; readonly missing: string };
@@ -6167,12 +6175,15 @@ export interface SpaceTraits {
   readonly spaceId: string; readonly number: string; readonly name: string; readonly levelId: string | null;
   readonly traits: Readonly<Record<SimilarSpaceProperty, SpaceTrait>>;
   readonly wallTypes: readonly string[]; readonly partTypes: readonly string[]; readonly openQuestions: readonly SimilarSpaceQuestion[];
+  readonly assemblies: Readonly<Record<SpaceAssemblyPart, SpaceAssemblyRead>>;
 }
 /** One property of a match beside the query: close 0 to 1 (1 the same), null with \`missing\` when either room can't give it. */
 export interface SimilarSpaceComparison {
   readonly name: SimilarSpaceProperty; readonly unit: string; readonly weight: number;
   readonly query: number | string | null; readonly match: number | string | null; readonly close: number | null;
   readonly missing?: { readonly side: "query" | "match" | "both"; readonly reason: string };
+  /** On \`assemblies\` only: walls, floor and the slab or roof above, each beside the query's. A part either room can't give counts 0. */
+  readonly parts?: readonly SimilarAssemblyPart[];
 }
 export interface SimilarSpaceMatch {
   readonly spaceId: string; readonly number: string; readonly name: string; readonly levelId: string | null;
@@ -12676,6 +12687,28 @@ export interface AssetCareInput {
   readonly maintenance?: readonly { readonly task: string; readonly intervalMonths: number; readonly reference?: string }[];
   readonly warrantyStartPerUnit?: boolean;
 }
+/** One install step as a person writes it (documents.installSequence / documents.installSheet). note: the instruction in plain words. */
+export interface InstallStepInput { readonly title: string; readonly elements: readonly string[]; readonly note?: string }
+/** An assembly's install sequence: its name, every member element, and the steps in the person's order (1 to 8). */
+export interface InstallSequenceSpec { readonly assembly: string; readonly members: readonly string[]; readonly steps: readonly InstallStepInput[] }
+/** documents.installSheet input: the sequence and the new sheet. A sheet number already in the model is refused. pictures: one isometric per step (default true). */
+export interface InstallSheetSpec extends InstallSequenceSpec { readonly number: string; readonly name?: string; readonly pictures?: boolean; readonly titleBlock?: string }
+/** One line of a step's parts list. lengthMm: total for duct and pipe. quantity: as printed ("1 ea", "5'-3\" (2 pc)"). */
+export interface InstallPartLine { readonly item: string; readonly size: string; readonly count: number; readonly lengthMm?: number; readonly quantity: string; readonly elementIds: readonly string[]; readonly marks: readonly string[] }
+/** One step read against the model. elementIds: its elements in the model, in the order named. */
+export interface InstallStep { readonly number: number; readonly title: string; readonly note: string; readonly elementIds: readonly string[]; readonly parts: readonly InstallPartLine[] }
+/** An element whose quantity can't be read (a part whose type is gone, a run with no length): listed, never dropped. */
+export interface InstallUnreadable { readonly id: string; readonly step: number; readonly reason: string }
+/** The sequence as the model stands. unknown: step elements that aren't members. unassigned: members no step names. repeated: in more than one step. missing: not in the model (steps empty for a member). complete: none of these. */
+export interface InstallSequence {
+  readonly assembly: string; readonly steps: readonly InstallStep[];
+  readonly unknown: readonly { readonly id: string; readonly step: number }[]; readonly unassigned: readonly string[];
+  readonly repeated: readonly { readonly id: string; readonly steps: readonly number[] }[];
+  readonly missing: readonly { readonly id: string; readonly steps: readonly number[] }[];
+  readonly unreadable: readonly InstallUnreadable[]; readonly complete: boolean;
+}
+/** What documents.installSheet made. viewIds: one 3D view per step, empty when pictures is false. */
+export interface InstallSheetResult { readonly sheetId: string; readonly blockId: string; readonly viewIds: readonly string[]; readonly viewportIds: readonly string[]; readonly sequence: InstallSequence; readonly unassigned: readonly string[]; readonly unknown: readonly string[] }
 /** A lead time to store on a part type (parts.setLeadTime). source is required: a lead time with no source is refused. basis: a value basis rung id. */
 export interface LeadTimeInput { readonly weeks: number; readonly source: string; readonly basis?: string }
 /** schedule.billOfMaterials / documents.billOfMaterialsSchedule options. Absent longLeadOver: nothing is flagged. families: case-insensitive. */
