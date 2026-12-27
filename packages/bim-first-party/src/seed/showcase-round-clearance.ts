@@ -87,7 +87,7 @@ export function showcaseRoundClearanceSheet(ids: string[]): readonly Command[] {
       crop: { min: at(-1, -1000), max: at(21, 4500) },
       props: { level: "Level 1", discipline: "mechanical", scale: 48, showLineCodes: false, groupDisplay: { [ROUND_CLEARANCE_GROUP]: "show" }, showReferenceDisciplines: ["all"] },
     },
-    { type: "create_sheet", sheetId: ROUND_CLEARANCE_SHEET, number: "G-464", name: "ROUND SECTIONS NEAR THE CLEARANCE", discipline: "general", group: "Coordination", sortOrder: 8464, titleBlock: "ansi_b_mutinybim" },
+    { type: "create_sheet", sheetId: ROUND_CLEARANCE_SHEET, number: "G-464", name: "ROUND DUCT CLEARANCE", discipline: "general", group: "Coordination", sortOrder: 8464, titleBlock: "ansi_b_mutinybim" },
     { type: "place_viewport", viewportId: "vp-g464-plan", sheetId: ROUND_CLEARANCE_SHEET, viewId: ROUND_CLEARANCE_PLAN, center: { x: 97, y: 140 } },
     block(ROUND_CLEARANCE_BLOCKS.underBeam, ROUND_CLEARANCE_DUCTS.underBeam, "RA-1 UNDER BEAM B-1", 50),
     block(ROUND_CLEARANCE_BLOCKS.besideSupply, ROUND_CLEARANCE_DUCTS.besideSupply, "RA-2 BESIDE THE SUPPLY DUCT", 95),
