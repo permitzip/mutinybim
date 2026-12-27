@@ -23,6 +23,10 @@ const OUTPUT = {
   batches: [{ type: "batch_edits" as const, label: "Add Level 909", commands: [{ type: "create_level" as const, levelId: "level-909", name: "Level 909", elevationMm: 9090 }] }],
 };
 
+// Kept from before the clock is faked.
+const realTimeout = setTimeout;
+const realNow = Date.now;
+
 let models: LocalModelServer;
 let client: Client;
 let answer: (result: ElicitResult) => void;
@@ -65,8 +69,15 @@ function start() {
   const run = runConnectedScript(client, { model_id: "demo", project_id: LOCAL_PROJECT_ID }, SOURCE, { apply: true });
   let ended = false;
   void run.finally(() => { ended = true; });
-  /** Moves the clock until `done`, however many steps real work takes. */
-  const until = async (done: () => boolean) => { for (let i = 0; i < 300 && !done(); i++) await pass(100); };
+  /** Waits for `done`. Real time and the fake clock move together, so slow real work can't use up a time limit. */
+  const until = async (done: () => boolean) => {
+    const giveUp = realNow() + 20_000;
+    while (!done() && realNow() < giveUp) {
+      await jest.advanceTimersByTimeAsync(10);
+      await new Promise((next) => { realTimeout(next, 5); });
+    }
+    expect(done()).toBe(true);
+  };
   let open = false;
   void asked.then(() => { open = true; });
   return { run, opened: () => until(() => open), finished: () => until(() => ended), over: () => ended };
