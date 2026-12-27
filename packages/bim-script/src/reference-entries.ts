@@ -205,6 +205,20 @@ const KIT_ENTRIES_ALL: readonly KitEntry[] = [
     example: kitExampleSource("asset-register"),
   },
   {
+    name: "documents.installSequence",
+    summary: "Read an assembly's install sequence against the model. Pass assembly (its name), members (every element it is made of) and steps ({ title, elements, note }, 1 to 8, in the person's order). Returns each step's parts list (parts by type with a count, duct and pipe by size with their length, fittings by name, with marks) and what doesn't add up: unknown (a step names a non-member), unassigned (a member no step names), repeated (in two steps), missing (no longer in the model) and unreadable (a quantity it can't read). Nothing proposes or changes the order. Needs reads: { all: true }.",
+    signature: "installSequence(ctx: ScriptContext, spec: InstallSequenceSpec): InstallSequence",
+    topics: ["install sheet", "install sequence", "installation steps", "assembly", "erection sequence", "parts list", "step by step", "method statement", "unassigned", "rooftop unit"],
+    example: kitExampleSource("install-sheet"),
+  },
+  {
+    name: "documents.installSheet",
+    summary: "One new sheet per assembly (Showcase M-730): the install sequence as a live block (each step's title, instruction and parts list with quantities, then CHECK rows for unknown, unassigned, repeated, missing and unreadable elements) and, unless pictures: false, one isometric per step showing the assembly once that step is done (later steps hidden). The block stores the steps only and reads the model each time the sheet draws or prints, so an edit, or its undo, changes the print. A sheet number already in the model is refused, never overwritten. Needs reads: { all: true }.",
+    signature: "installSheet(ctx: ScriptContext, spec: InstallSheetSpec): InstallSheetResult",
+    topics: ["install sheet", "install sequence", "assembly", "installation steps", "staged view", "parts list", "live block", "sheet", "M-730", "crew", "prefab"],
+    example: kitExampleSource("install-sheet"),
+  },
+  {
     name: "schedule.billOfMaterials",
     summary: "Bill of materials by product type: one row per part type with placed parts, with its count, product (or \"Generic, not selected\"), cut sheet, selection basis, linked submittals and the lead time stored with parts.setLeadTime. longLeadOver flags a type whose stored lead time, with its source, is over it. Nothing is guessed; reads part, part_type and submittal.",
     signature: "billOfMaterials(ctx: ScriptContext, options?: BillOfMaterialsReadOptions): BillOfMaterials",
@@ -2935,11 +2949,11 @@ export default defineScript({
   },
   {
     name: "building.similarSpaces",
-    summary: "Ranks the model's other rooms by how like one room they are (`to`: its id or number), on the properties and weights you state in `by`: `use`, `area` (m2), `aspect` (long side over short side of the smallest rectangle around it), `ceilingHeight` (mm), `exteriorWallLength` (m, edges with no room beyond) and `doors`. Weights are 0 or above, at least one above 0; none ship as the right ones, and an empty `by` is refused. Each match lists every weighted property's `query` and `match` values and `close` (0 to 1, 1 the same; numbers the smaller over the larger). A property either room can't give is `missing` with its side (`query`, `match`, `both`) and reason (not drawn, no ceiling height, not bounded by walls, an edge whose wall is gone) and counts as no match. `weighted` is the order, printed: the weighted mean of the closeness figures. `extra` lists the wall types and part types it has that the query hasn't, and its open questions. Rooms the query sits inside, or that sit inside it, are in `excluded` with the reason. `limit` 1 to 50 (default 5). Needs reads: { all: true }. Saves nothing. See similar-spaces.",
+    summary: "Ranks the model's other rooms by how like one room they are (`to`: its id or number), on the properties and weights you state in `by`: `use`, `area` (m2), `aspect` (long side over short side of the smallest rectangle around it), `ceilingHeight` (mm), `exteriorWallLength` (m, edges with no room beyond), `doors` and `assemblies` (the layer sets of the walls along its edges, the slab under it and the slab or roof over it: each pair compared by layer order, total thickness and materials, share of wall length or floor area matched with the most alike share; `parts` gives walls, floor and above beside the query's, a part either room can't give counts 0 and is named with its reason, a wall or slab with no layer set or one the model doesn't have; with no part on both sides the property is missing). Weights are 0 or above, at least one above 0; none ship as the right ones, and an empty `by` is refused. Each match lists every weighted property's `query` and `match` values and `close` (0 to 1, 1 the same; numbers the smaller over the larger). A property either room can't give is `missing` with its side (`query`, `match`, `both`) and reason (not drawn, no ceiling height, not bounded by walls, an edge whose wall is gone) and counts as no match. `weighted` is the order, printed: the weighted mean of the closeness figures. `extra` lists the wall types and part types it has that the query hasn't, and its open questions. Rooms the query sits inside, or that sit inside it, are in `excluded` with the reason. `limit` 1 to 50 (default 5). Needs reads: { all: true }. Saves nothing. See similar-spaces.",
     signature: "similarSpaces(ctx: ScriptContext, spec: SimilarSpacesSpec): SimilarSpaces",
     example: kitExampleSource("similar-spaces"),
-    searchPhrases: ["find rooms like this one", "which rooms are similar to this room", "rank rooms by similarity"],
-    topics: ["similar rooms", "similar spaces", "rooms like this one", "precedent", "compare rooms", "room comparison", "similarity", "weights", "missing property", "wall types", "space use", "area", "aspect ratio", "ceiling height", "exterior wall", "doors"],
+    searchPhrases: ["find rooms like this one", "which rooms are similar to this room", "rank rooms by similarity", "rooms with the same wall and slab assemblies"],
+    topics: ["similar rooms", "similar spaces", "rooms like this one", "precedent", "compare rooms", "room comparison", "similarity", "weights", "missing property", "wall types", "space use", "area", "aspect ratio", "ceiling height", "exterior wall", "doors", "assemblies", "layer sets", "wall assemblies", "build-up", "compare assemblies", "slab", "roof"],
   },
   {
     name: "building.occupancy",

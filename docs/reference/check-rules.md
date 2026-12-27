@@ -183,6 +183,7 @@ From an add-on.
 | `photometrics-normal-illuminance` | warning | 2 | `default`, `issue` | none | Space normal illuminance or LPD fails IES / ASHRAE 90.1 target |
 | `photometrics-egress-compliance` | error | 2 | `default`, `issue` | none | Egress path fails NFPA 101 §7.9.2.1 / IBC §1008.3.5 emergency lighting criteria |
 | `electrical.site_spill_light` | warning | 1 | `default`, `issue` | none | Exterior site lighting exceeds property-line spill light limit (IES/IDA MLO) |
+| `photometric-sheet-incomplete` | warning | 1 | `default`, `issue` | none | A lighting sheet's normal photometrics overlay draws nothing, or the sheet has no photometric summary schedule with rows |
 
 ## placement
 

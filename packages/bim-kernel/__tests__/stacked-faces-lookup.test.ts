@@ -84,3 +84,45 @@ describe("faces stacked one behind another, as a row of like trusses seen from i
     expect(hidden).toBeGreaterThan(500);
   });
 });
+
+describe("hidden lines through repeated sloping screens", () => {
+  const at = (u: number): ProjPoint => ({ u, v: 20, near: 0 });
+
+  it("stops once two touching faces cover the line in either order", () => {
+    const left = board("left", 0, 0, 80, 35);
+    const right = board("right", 100, 0, 100, -25);
+    for (const pair of [[left, right], [right, left]]) {
+      const index = new EveryFace();
+      for (const f of pair) index.add(f);
+      for (let i = 0; i < 70; i++) index.add(board("behind", i, 0, 20));
+      let visited = 0;
+      const split = splitHidden(at(10), at(190), index, undefined, () => { visited++; return false; });
+      expect(split).toEqual({ visible: [], hidden: [[at(10), at(190)]] });
+      expect(visited).toBe(2);
+    }
+  });
+
+  it("keeps a real gap between the faces even when it is narrower than the inset", () => {
+    const index = new FaceIndex();
+    index.add(board("right", 100.25, 0, 100, -25));
+    index.add(board("left", 0, 0, 80, 35));
+    const split = splitHidden(at(10), at(190), index, undefined, undefined, 0.1);
+    expect(split.visible).toHaveLength(1);
+    expect(split.visible[0]?.[0].u).toBeCloseTo(99.5, 9);
+    expect(split.visible[0]?.[1].u).toBeCloseTo(100.75, 9);
+  });
+
+  it("measures the sides of a projected face once across many edges", () => {
+    const index = new FaceIndex();
+    index.add(board("panel", 0, 0, 100, 35));
+    const lengths = jest.spyOn(Math, "hypot");
+    let sides: number;
+    try {
+      for (let i = 1; i <= 70; i++) splitHidden(at(-i), at(120 + i), index);
+      sides = lengths.mock.calls.filter(([du, dv]) => Math.abs(du ?? 0) === 100 && dv === 0).length;
+    } finally {
+      lengths.mockRestore();
+    }
+    expect(sides).toBe(2);
+  });
+});

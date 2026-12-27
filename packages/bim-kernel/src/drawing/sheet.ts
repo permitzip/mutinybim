@@ -1,3 +1,4 @@
+import { clipPolygonToPieces, clipSegmentToPolygon, decomposePolygonConvex } from "./polygon-clip";
 import type { TitleBlockFitRecord } from "./title-block-fit";
 import type { DimensionStyle } from "../annotation/annotations";
 import type { SheetImage } from "../annotation/figures";
@@ -111,6 +112,23 @@ export interface SheetClipRegion {
   readonly min: Vec2;
   readonly max: Vec2;
   readonly polygon?: readonly Vec2[];
+}
+
+/** Test a paper stroke against the same rectangular and polygon crop used by print. */
+export function visibleStroke(a: Vec2, b: Vec2, region?: SheetClipRegion): boolean {
+  const segment = region ? clipSegment(a, b, region.min, region.max) : [a, b] as const;
+  if (!segment) return false;
+  const parts = region?.polygon ? clipSegmentToPolygon(segment[0], segment[1], region.polygon) : [segment];
+  return parts.some(([p, q]) => Math.hypot(q.x - p.x, q.y - p.y) > 1e-6);
+}
+
+/** Clip the filled footprint, including a crop wholly inside the fill. */
+export function visibleFill(points: readonly Vec2[], region?: SheetClipRegion): boolean {
+  if (!region) return points.length > 2;
+  const { min, max, polygon } = region;
+  const box = [min, { x: max.x, y: min.y }, max, { x: min.x, y: max.y }];
+  const pieces = clipPolygonToPieces(points, decomposePolygonConvex(box));
+  return polygon ? pieces.some(piece => clipPolygonToPieces(piece, decomposePolygonConvex(polygon)).length > 0) : pieces.length > 0;
 }
 
 export type Primitive =
