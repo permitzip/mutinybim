@@ -139,7 +139,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Element classes | 3 |
 | Element kinds | 9 |
 | Export formats | 1 |
-| Field providers | 4 |
+| Field providers | 5 |
 | Fitting families | 20 |
 | Form schedules | 7 |
 | Linked model categories in plans | 5 |

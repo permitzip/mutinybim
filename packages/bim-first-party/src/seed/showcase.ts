@@ -435,6 +435,7 @@ import { ROOFTOP_FOOTPRINT_IDS, showcaseRooftopFootprint, showcaseRooftopFootpri
 import { ROOF_OPENINGS_SYSTEMS, showcaseRoofEdgesNote, showcaseRoofOpenings, showcaseRoofOpeningsSheet } from "./showcase-roof-openings";
 import { RISK_REPORT_SYSTEMS, showcaseRiskReport, showcaseRiskReportSheet } from "./showcase-risk-report";
 import { FEEDBACK_LOG_SYSTEM, showcaseFindingTrace, showcaseFindingTraceSheet } from "./showcase-finding-trace";
+import { ROUND_CLEARANCE_SYSTEMS, showcaseRoundClearance, showcaseRoundClearanceSheet } from "./showcase-round-clearance";
 import { showcaseBuildingStarter, showcaseBuildingStarterSheet } from "./showcase-building-starter";
 import { showcaseDesignOptionsSheet } from "./showcase-design-options";
 import { showcaseWindowTrim, showcaseWindowTrimSheet } from "./showcase-window-trim";
@@ -543,6 +544,8 @@ const STANDALONE_AIR_SYSTEMS = [
   ...RISK_REPORT_SYSTEMS,
   // G-962's duct through a beam.
   FEEDBACK_LOG_SYSTEM,
+  // G-464's two round return-air ducts near a beam and a supply duct.
+  ...ROUND_CLEARANCE_SYSTEMS,
   ...UNIT_DROP_SCHEMATIC_HIDDEN,
   ...Object.values(SMALL_AIR_TERMINALS_SYSTEMS),
   // S-604's two trial ducts across a frame bay.
@@ -9462,6 +9465,12 @@ function buildShowcase(modelId: string): ModelState {
   // G-962 (#2261): a duct through a beam, the RFI on both, the determination answering it and the clash accepted citing the RFI, printed as live log blocks.
   m = runCmds(m, showcaseFindingTrace());
   m = runCmds(m, showcaseFindingTraceSheet());
+  // G-464 (#2316): two round return-air ducts whose 12 corners clear the clearance and whose real surface doesn't, read live as a range.
+  {
+    const before = m.elements;
+    m = runCmds(m, showcaseRoundClearance());
+    m = runCmds(m, showcaseRoundClearanceSheet(Object.values(m.elements).filter((el) => !before[el.id] && ["beam", "run_segment", "run_fitting"].includes(String(el.kind))).map((el) => el.id)));
+  }
   // A-1120: a four-bay warehouse from the warehouse starter, and the live trace of which rule or given value set each value.
   {
     const before = m.elements;
