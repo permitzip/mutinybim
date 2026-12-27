@@ -94,9 +94,11 @@ import {
   type ScriptOutput,
   type ScriptRunResult,
   type ScriptUndoHistory,
+  type ScriptVersionDelta,
   type SelfClashReport,
+  MAX_SLICE_VERSION_DELTA_LINES,
 } from "@permitzip/bim-script";
-import { PROTOCOL_FEATURES, type AgentSession } from "@permitzip/bim-sync";
+import { PROTOCOL_FEATURES, readSavedVersionDelta, type AgentSession } from "@permitzip/bim-sync";
 import { CHANGING_TOOL, READ_ONLY_TOOL } from "../annotations";
 import { interestOf, NO_AREA, withoutElements } from "../area";
 import { BRANCH_RULE_NOTE, MAX_TOUCHED_IDS, approvalAsks, APPROVAL_ANSWER_MS, APPROVAL_IN_CALL_MS, boxAnswer, gateFor, type ApprovalIo, type ApprovalProposal, type BranchRuleGrant } from "../approvals";
@@ -1286,6 +1288,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
     if (asked?.ok === false) throw new ScriptToolRefusal(asked.message);
     if (asked) pinApplyLines(quotedLines(asked.read.questions, session.branch?.()?.branchId ?? MAIN_LINE_ID));
     const undo = script.reads.undo !== undefined ? await readUndoHistory(session, script.reads.undo, head.revision, branchRef?.baseRevision) : undefined;
+    const versionDelta = script.reads.versionDelta ? await readVersionDelta(session, script.reads.versionDelta, branchesAvailable) : undefined;
     // A branch's open merge proposal and its automated checks ride on `branches.list` / `branches.current`.
     const proposals = branchesAvailable && PROPOSALS_SCRIPT_USAGE_RE.test(script.source)
       ? await waitingProposals(helpers, extra, args.project_id, session, liveBranches)
@@ -1295,6 +1298,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
       sliceModel(model, script.reads, pin?.element_ids ?? args.selection ?? [], features, library, {
         includePrivateNotes, arrivalLevelReaders, areaOnly: args.level !== undefined || args.zone !== undefined,
         ...(undo ? { undo } : {}),
+        ...(versionDelta ? { versionDelta } : {}),
         ...(pullRequests ? { pullRequests } : {}),
         ...(orderedVariants ? { orderedVariants } : {}),
         ...(asked ? { branchQuestions: asked.read } : {}),
@@ -1346,6 +1350,21 @@ async function readUndoHistory(session: AgentSession, declared: number | true, h
     return { actorId: session.actorId(), history: read.changesets.filter((cs) => cs.revision <= head) };
   } catch (err) {
     return { refused: `The model server didn't answer the history read (${err instanceof Error ? err.message : String(err)}). Try again.` };
+  }
+}
+
+/**
+ * `reads.versionDelta` (#2274): the quantity change between two saved versions of
+ * this session's model, read through its `version_list`, `changed_between` and
+ * `state_at` reads, or the server's reason in words. Quantities only.
+ */
+async function readVersionDelta(session: AgentSession, spec: NonNullable<ScriptReads["versionDelta"]>, branchesAvailable: boolean): Promise<ScriptVersionDelta> {
+  if (!branchesAvailable || typeof session.request !== "function") return { refused: "This model server doesn't keep saved versions, so there is nothing to compare. Save versions on a model server with the Versions panel." };
+  try {
+    // The lines ride in the runner's slice, so never more than it carries.
+    return await readSavedVersionDelta(session, spec, { maxLines: MAX_SLICE_VERSION_DELTA_LINES });
+  } catch (err) {
+    return { refused: `The model server didn't answer the saved-version read (${err instanceof Error ? err.message : String(err)}). Try again.` };
   }
 }
 
@@ -3754,6 +3773,9 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
                 signal: extra.signal,
                 onNote: (words) => { renderNote = [renderNote, words].filter(Boolean).join(" "); },
               });
+              if (renderedImages.some(im => im.pdfPlaceholderCount)) {
+                renderNote = [renderNote, "PNGs with pdf_placeholder_count show placed PDF pages as labeled frames. Open the sheet in the editor or inspect the exported PDF to check the page content."].filter(Boolean).join(" ");
+              }
             } catch (err) {
               renderNote = `Sheet/view image rendering failed: ${err instanceof Error ? err.message : String(err)}`;
             }
@@ -3770,7 +3792,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
               ...(pinnedSheet ? { pinnedSheet } : {}),
               // A presentation render lives beyond one call. Its presence
               // must not make an unapproved PDF in the batch uncancellable.
-              ...(!exportRequests.some((r) => r.render) || exportRequests.some((r) => r.target === "pdf") ? { signal: extra.signal } : {}),
+              ...(!exportRequests.some((r) => r.render) || exportRequests.some((r) => r.target === "pdf" || r.zip) ? { signal: extra.signal } : {}),
             });
           } catch (err) {
             exportNote = `File export failed: ${err instanceof Error ? err.message : String(err)}`;
@@ -3865,6 +3887,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
                     height_px: im.heightPx,
                     dpi: im.dpi,
                     region_mm: im.regionMm,
+                    ...(im.pdfPlaceholderCount ? { pdf_placeholder_count: im.pdfPlaceholderCount } : {}),
                   })),
                 }
               : {}),

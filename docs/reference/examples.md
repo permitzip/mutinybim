@@ -16242,6 +16242,80 @@ export default defineScript({
 });
 ```
 
+## Trace a clash to its RFI and the determination answering it
+
+A supply duct through a steel beam between two columns, an RFI on both linked to the clash, and a determination answering it. Reads the clash's standing, the RFI it links to and the determination with checks.findingLedger, then everything the RFI reached with documents.decisionReach.
+
+Run it: `npm run example -- finding-trace`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/finding-trace.ts`](../../packages/bim-script/examples/finding-trace.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Why is this duct here? A supply duct runs through a steel beam between two
+ * columns. Someone asks about it (an RFI on the duct and the beam, linked to
+ * the clash), and an engineer answers with a determination: drop the duct
+ * 300 mm under the beam. `checks.findingLedger` then reads the clash with its
+ * standing (open: nobody has decided it yet), the RFI it links to and the
+ * determination that answers the RFI. `documents.decisionReach` from the
+ * RFI lists every element, finding and determination it reached.
+ *
+ * A person records the decision on the clash (accept it as known, citing the
+ * RFI, with `record_finding_disposition`); a script never does. The Showcase
+ * sheet G-962 shows the same story with that decision recorded, printed as
+ * a live feedback log.
+ *
+ * Run locally with `npm run example -- finding-trace`.
+ */
+import { building, checks, defineScript, documents, routes, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+const X0 = 1100;
+const at = (x: number, y: number) => ({ x: ft(X0 + x), y: ft(y) });
+
+export default defineScript({
+  kind: "layout",
+  // The ledger reads every decision on file, so it needs the whole model.
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Trace a clash to its RFI and the determination answering it");
+    ctx.note({ publicNote: "Read where a duct-through-beam clash stands, the RFI it links to and the determination that answers it." });
+    const level = building.level(ctx, { id: "trace-sample-level", name: "Trace sample level", elevation: ft(600) });
+    building.column(ctx, { level, at: at(0, -10), width: ft(1), depth: ft(1), height: ft(12), material: "steel", mark: "C-1" });
+    building.column(ctx, { level, at: at(0, 10), width: ft(1), depth: ft(1), height: ft(12), material: "steel", mark: "C-2" });
+    const beam = building.beam(ctx, { level, from: at(0, -10), to: at(0, 10), width: units.in(8), depth: units.in(18), baseOffset: ft(10), material: "steel", mark: "B-1" });
+    const duct = routes.along(ctx, {
+      level, domain: "duct", size: routes.rect(units.in(12), units.in(8)), height: ft(9),
+      system: { id: "trace-supply", kind: "supply_air", name: "Trace supply" }, points: [at(-10, 0), at(10, 0)],
+    }).segment(1);
+
+    // The clash before anyone has asked about it.
+    const before = checks.findingLedger(ctx, { elementIds: [duct, beam], sources: ["lint_rule"] });
+    const clash = before.entries.find((e) => e.rule === "clash-hard");
+    if (!clash) throw new Error("Expected the duct to clash with the beam.");
+
+    const rfi = documents.addQuestion(ctx, { id: "trace-rfi", number: "TRACE-RFI-1", text: "The supply duct runs through beam B-1. Can it pass under the beam?", askOf: "Structural", elementIds: [duct, beam] });
+    documents.linkRecords(ctx, rfi, { target: { kind: "finding", id: clash.findingId }, relation: "about", note: "The clash this RFI asks about." });
+    ctx.edit({
+      type: "record_determination", determinationId: "trace-det", subject: { kind: "element", id: duct }, key: "routing.duct_under_beam",
+      value: "300 mm below the beam", title: "Duct drops 300 mm under beam B-1",
+      reasoning: "The beam can't take a hole that size near its support; the ceiling has room 300 mm lower.",
+      decidedBy: "R. Example", decidedAt: "2026-11-03T10:00:00.000Z", confidence: "high",
+      links: [{ target: { kind: "question", id: rfi }, relation: "decided_from" }],
+    });
+    ctx.edit({ type: "answer_question", questionId: rfi, answer: "Yes. Drop the duct 300 mm under the beam; see the determination.", at: "2026-11-03T11:00:00.000Z" });
+
+    const ledger = checks.findingLedger(ctx, { elementIds: [duct, beam], sources: ["lint_rule"] });
+    ctx.report("Finding ledger", ledger.entries.map((e) => ({
+      finding: e.findingId, rule: e.rule, standing: e.standingWords, decidedBy: e.decision?.decidedBy ?? null,
+      questions: e.links.questions.map((q) => `${q.label} (${q.how})`), determinations: e.links.determinations.map((d) => `${d.label} (${d.how})`),
+    })));
+    const reach = documents.decisionReach(ctx, { questionId: "TRACE-RFI-1" });
+    ctx.report("What the RFI reached", { elements: reach.elements, findings: reach.findings.map((f) => f.findingId), determinations: reach.determinations.map((d) => d.label), sheets: reach.sheets.map((s) => s.sheetNumber) });
+  },
+});
+```
+
 ## Check rule settings
 
 Two rooms whose labels print on the same spot, then a project setting that makes that check an error and loosens one tolerance. Lists the changed rules with their defaults and the values in force. The setting is one staged edit kept in the model.
@@ -16853,7 +16927,7 @@ export default defineScript({
 
 ## Draw a wireway on an electrical one-line
 
-A CT cabinet feeds a native wire trough with separate leads to two disconnects. The live E-601 one-line follows the trough name and dimensions.
+A CT cabinet feeds a native wire trough. Model the shared feeder to the trough, then create separate feeders to two disconnects. The live E-601 one-line follows the trough name and dimensions.
 
 Run it: `npm run example -- wireway`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wireway.ts`](../../packages/bim-script/examples/wireway.ts).
 
@@ -19408,6 +19482,113 @@ export default defineScript({
         existing: (priced.existing ?? []).map((l) => `${l.elementCount} × ${l.code}`),
       });
     }
+  },
+});
+```
+
+## Live quantity change table on a sheet
+
+Reads the quantity change some elements make to the model as it stands with cost.quantityChange (the Showcase storm network by default), then places the same table on a new sheet G-936 as a live block with cost.quantityChangeBlock and documents.placeCalcBlock. The block stores only the issue names and the element ids and measures them again each time the sheet draws or prints. Quantities only.
+
+Run it: `npm run example -- quantity-change-block`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/quantity-change-block.ts`](../../packages/bim-script/examples/quantity-change-block.ts).
+
+```ts
+/**
+ * A live quantity change table on a sheet (#2274, Showcase G-935).
+ *
+ * Reads the quantity change the named elements make to the model as it stands
+ * (cost.quantityChange): the model without them against the model with them.
+ * Then it puts the same table on a new sheet as a live block
+ * (cost.quantityChangeBlock with documents.placeCalcBlock). The block keeps
+ * only the two issue names and the element ids; each time the sheet draws or
+ * prints it measures them again, so an edit to one of them, or its undo,
+ * changes the printed lines. The earlier issue is the model without those
+ * elements, not a saved copy: cost.versionDelta compares saved versions (the
+ * version-delta example). Quantities only.
+ *
+ * The default elements are the Showcase's C-101 storm network.
+ *
+ * Run it: npm run example -- quantity-change-block --showcase
+ */
+import { cost, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  notes: { publicNote: "A live table of the quantities some elements add, on a new sheet. Quantities only." },
+  parameters: {
+    added: { type: "text", label: "Elements the later issue added (ids, comma-separated)", default: "ci-1,ci-2,smh-1,of-1,st-101-s1,st-102-s1,st-103-s1", maxLength: 400 },
+    from: { type: "text", label: "Earlier issue's name", default: "Issue 1", maxLength: 80 },
+    to: { type: "text", label: "Later issue's name", default: "Issue 2", maxLength: 80 },
+  },
+  run(ctx, { added, from, to }) {
+    const ids = added.split(",").map((id) => id.trim()).filter((id) => id !== "");
+    const change = cost.quantityChange(ctx, { added: ids });
+    ctx.report("Quantity change", {
+      from: `${from} (this model without the elements below)`,
+      to,
+      elements: change.present,
+      notInModel: change.missing,
+      lines: change.lines.map((line) => ({ change: line.label, elements: (line.contributors ?? []).map((c) => c.elementId) })),
+      digest: change.digest,
+    });
+    if (change.present.length === 0) {
+      ctx.label("None of the named elements is in this model: nothing placed");
+      return;
+    }
+    const block = cost.quantityChangeBlock({ from, to, added: ids });
+    const sheet = documents.sheet(ctx, { number: "G-936", name: "QUANTITY CHANGE (LIVE)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(19), y: units.mm(40) }, { title: `QUANTITY CHANGE FROM ${from.toUpperCase()} TO ${to.toUpperCase()}`, options: block.options, textSize: units.mm(2.6) });
+    ctx.label(`Live quantity change table for ${change.present.length} elements on G-936`);
+  },
+});
+```
+
+## Quantity change between two saved versions
+
+Reads the quantity change between the saved versions named Issue 1 and Issue 2 with cost.versionDelta: the versions it resolved, how many elements changed, and one line per measure and group with the elements behind it. Quantities only; pass the lines to cost.priceDelta with your own book. Reports why when the model server keeps no saved versions. Saves nothing.
+
+Run it: `npm run example -- version-delta`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/version-delta.ts`](../../packages/bim-script/examples/version-delta.ts).
+
+```ts
+/**
+ * What changed between two saved versions, in quantities (#2274).
+ *
+ * Save a version named "Issue 1" in the Versions panel, make the revision,
+ * then save "Issue 2". This script reads the quantity change between them:
+ * the host resolves both names through the model's saved versions and reads
+ * only the elements that changed, before the script runs. Each line names
+ * the elements behind it. Nothing is priced: pass `change.lines` to
+ * `cost.priceDelta` with your own book when you want money. Saves nothing.
+ *
+ * On a model server without saved versions (or before both are saved) the
+ * script reports why, in words.
+ *
+ * Read-only start: npm run example -- version-delta --showcase
+ */
+import { cost, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { versionDelta: { from: "Issue 1", to: "Issue 2" } },
+  notes: { publicNote: "Read the quantity change between two saved versions of the model. Quantities only." },
+  parameters: {},
+  run(ctx) {
+    let change;
+    try {
+      change = cost.versionDelta(ctx, { from: "Issue 1", to: "Issue 2" });
+    } catch (err) {
+      ctx.report("Version change", { compared: false, reason: err instanceof Error ? err.message : String(err) });
+      return;
+    }
+    ctx.report("Version change", {
+      compared: true,
+      from: `${change.fromName} (version ${change.fromRevision})`,
+      to: `${change.toName} (version ${change.toRevision})`,
+      changedElements: change.changedCount,
+      lines: change.lines.map((line) => ({ change: line.label, elements: (line.contributors ?? []).map((c) => c.elementId) })),
+      digest: change.digest,
+    });
   },
 });
 ```
@@ -22905,6 +23086,44 @@ export default defineScript({
     ctx.report("LP-1 loads", { rules: loads.rules.label, connectedVa: Math.round(loads.connectedVa), demandVa: Math.round(loads.demand.demandVa), notes: loads.demand.notes });
     ctx.report("LP-1 under an edition asked for", { rules: asked.rules.label, note: asked.codeNote ?? "none" });
     ctx.label(`LP-1: ${Math.round(loads.connectedVa)} VA connected. ${loads.rules.label}`);
+  },
+});
+```
+
+## Medium voltage switchgear one-line
+
+Two 4160 V three-phase, three-wire sections share a service link. Read the connected load inventory and draw the live one-line. This example records the voltage without sizing a circuit.
+
+Run it: `npm run example -- switchgear-voltage`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/switchgear-voltage.ts`](../../packages/bim-script/examples/switchgear-voltage.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Two synthetic switchgear sections. The voltage is a nameplate, with no sizing implied. */
+import { building, defineScript, documents, equipment, parts, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Place two 4160 V sections and draw their live one-line." },
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const mm = units.mm;
+    const level = building.level(ctx, { name: "Level 1", elevation: mm(0) });
+    const gear = parts.part("Switchgear", { type: "Three-wire section", category: "electrical_equipment" });
+    gear.box({ length: mm(900), width: mm(600), height: mm(2200) });
+    gear.param("voltage_system", { label: "Voltage system", value: "4160 V 3P 3W" });
+    gear.param("bus_rating", { label: "Bus rating", value: 600, unit: "a" });
+    gear.param("circuits", { label: "Positions", value: 12, unit: "count" });
+    gear.connector("top", { id: "feeder", label: "Feeder", domain: "electrical", systemKind: "power", shape: "none", voltage: 4160, poles: 3 });
+    const type = ctx.id("gear");
+    ctx.edit({ type: "save_part_types", label: "Three-wire switchgear", types: [{ typeId: type, definition: gear.build() }] });
+    const source = equipment.place(ctx, { level, type, mark: "MV-A", at: { x: mm(360000), y: mm(264000) } });
+    const target = equipment.place(ctx, { level, type, mark: "MV-B", at: { x: mm(362000), y: mm(264000) } });
+    ctx.edit({ type: "create_service_link", linkId: ctx.id("feed"), sourceId: source.id, members: [{ elementId: target.id }] });
+    const view = documents.oneLine(ctx, { name: "Switchgear", live: "one_line", hints: { roots: [source.id], utility: false } });
+    const sheet = documents.sheet(ctx, { number: "E-612", name: "Switchgear one-line", discipline: "electrical" });
+    documents.place(ctx, sheet, view, { x: mm(300), y: mm(200) }, 1);
+    ctx.report("Source inventory", ctx.read("electrical.load_inventory", { panel: source.id }));
   },
 });
 ```
@@ -31354,6 +31573,8 @@ export default defineScript({
     const gasRiser = documents.diagram(ctx, {
       name: "Fuel Gas Riser Diagram",
       kind: "plumbing_riser",
+      // Omit empty floors outside the gas runs. Floors the pipes cross stay visible.
+      hints: { hidden: ctx.model.levels().filter(l => l.id !== L1).slice(0, 400).map(l => l.id) },
     });
     const applianceSchedule = documents.schedule(ctx, {
       name: "Gas Appliance Schedule",
@@ -34891,6 +35112,33 @@ export default defineScript({
       return;
     }
     documents.exportModel(ctx, { format: "pdf", scope: { sheet: sheet.id } });
+  },
+});
+```
+
+## Export a sheet to DWG or DXF
+
+Save Showcase P-501, or the first saved sheet of your own model, as a DWG: a layout with a page setup and a viewport to scale for each view, full-size views in model space, live dimensions, notes that wrap, hatches, lineweights and layers. Use format dxf for the same drawing as DXF. Turn on zip to try G-075 with its logo, title block picture and cropped PDF page. Extract the files together.
+
+Run it: `npm run example -- export-sheet-dwg`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/export-sheet-dwg.ts`](../../packages/bim-script/examples/export-sheet-dwg.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** One sheet as a DWG: a layout to plot, with its views at full size in model space. */
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { zip: { type: "boolean", label: "Include pictures and PDF pages in a ZIP", default: false } },
+  run(ctx, { zip }) {
+    const saved = ctx.model.ofKind("sheet");
+    const sheet = saved.find(s => s.number === (zip ? "G-075" : "P-501")) ?? saved[0];
+    if (!sheet) {
+      ctx.report("DWG sheet", "Save a sheet to try this example.");
+      return;
+    }
+    documents.exportModel(ctx, { format: "dwg", scope: { sheet: sheet.id }, unit: "in", zip, fileName: sheet.number });
   },
 });
 ```

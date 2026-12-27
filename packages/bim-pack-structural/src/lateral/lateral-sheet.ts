@@ -142,7 +142,7 @@ function shownSections<S extends { readonly title: string }>(all: readonly S[], 
   // A second column can carry all the code factors, drift and review notes.
   // Split by the capacity section itself so every following section survives,
   // including findings on a system without SDPWS deflections.
-  if (checks >= 0 && show === "governing_capacity") return all.slice(checks, checks + 1);
+  if (checks >= 0 && (show === "capacity" || show === "governing_capacity")) return all.slice(checks, checks + 1);
   if (checks >= 0 && show === "check_details") return all.slice(checks + 1);
   return show === "walls" ? all.slice(0, cut) : show === "reactions" ? all.slice(cut) : show === "forces" ? all.slice(cut, checks) : show === "checks" || show === "governing" ? all.slice(checks) : all;
 }
