@@ -1,4 +1,4 @@
-import { asElementId, evaluateDiagram, type DiagramHints, type View } from "@permitzip/bim-kernel";
+import { asElementId, evaluateDiagram, type DiagramHints } from "@permitzip/bim-kernel";
 import { COPPER, CW, K15Model, PVC, SAN } from "../../bim-kernel/__tests__/k15-fixtures";
 
 function tower() {
@@ -62,7 +62,9 @@ it("leaves a hidden floor unmarked on an isometric, even where a riser keeps it 
   m.ok({ type: "route_run", idPrefix: "stack", levelId: "lvl-1", domain: "pipe", size: COPPER(1), system: CW,
     elevationMm: -500, points: [{ x: 0, y: 0 }, { x: 0, y: 0, elevationMm: 7700 }] });
   const floors = (hints: DiagramHints) => {
-    const view = { ...m.el("Riser"), id: asElementId("iso"), props: { diagram: { kind: "plumbing_isometric", hints: { showFloorDatums: true, ...hints } } } } as View;
+    const saved = m.el("Riser");
+    if (saved.kind !== "view") throw new Error("Missing riser");
+    const view = { ...saved, id: asElementId("iso"), props: { diagram: { kind: "plumbing_isometric", hints: { showFloorDatums: true, ...hints } } } };
     return evaluateDiagram(m.head.elements, view, "imperial")?.texts.map(t => t.text.toUpperCase()).filter(s => s.startsWith("LEVEL ")).map(s => s.replace(/ \(.*/, "")).sort();
   };
   expect(riser(m, "Riser", ["lvl-2"]).labels).toContain("LEVEL 2");
