@@ -14,7 +14,8 @@ import { convert } from "@permitzip/bim-units";
  * gives the type and the areas less the openings. The skylight's type states
  * an SHGC and the hatch's a U-value, so the energy model reads one as glass and
  * the other as opaque; the note gives the result for a room under the roof.
- * Synthetic, far outside the campus.
+ * A narrow lean-to runs under the west gable end: its slope mark keeps to the
+ * strip of it that shows. Synthetic, far outside the campus.
  */
 const FT = 304.8;
 const IN = 25.4;
@@ -33,7 +34,7 @@ export const ROOF_OPENINGS_VIEWS = {
   body: "view-a1109-3d",
   area: "view-a1109-roof-area",
 } as const;
-export const ROOF_OPENINGS_IDS = { type: "a1109-roof-type", roof: "a1109-roof", hatch: "a1109-hatch-curb", skylight: "a1109-skylight-curb" } as const;
+export const ROOF_OPENINGS_IDS = { type: "a1109-roof-type", roof: "a1109-roof", leanTo: "a1109-lean-to", hatch: "a1109-hatch-curb", skylight: "a1109-skylight-curb" } as const;
 export const ROOF_OPENINGS_DUCTS = { rect: "a1109-supply", round: "a1109-exhaust", chaseEast: "a1109-chase-east", chaseNorth: "a1109-chase-north" } as const;
 const GROUP = "group-a1109-roof-openings";
 const SYSTEMS = { rect: "sys-a1109-supply", round: "sys-a1109-exhaust", chaseEast: "sys-a1109-chase-east", chaseNorth: "sys-a1109-chase-north" } as const;
@@ -54,6 +55,9 @@ export const ROOF_OPENINGS = {
   hatch: { x: 32, y: 6, widthIn: 38, depthIn: 32 },
   skylight: { x: 25, y: D / 2, widthIn: 50, depthIn: 50 },
 } as const;
+
+/** The lean-to under the west gable end, ft from the same corner: 5 ft wide, its last 6 in under the main roof. */
+export const ROOF_LEAN_TO = { x0: -4.5, x1: 0.5, y0: 4, y1: 20, belowFt: 2.5, risePerRun: 1 / 6 } as const;
 
 /** The L-shaped chase: its corners, ft from the same corner, and the 12 in riser in each leg. */
 export const ROOF_OPENINGS_CHASE = {
@@ -125,6 +129,11 @@ export function showcaseRoofOpenings(): readonly Command[] {
       placement: { kind: "area", outline: rect(0, 0, W, D), holes: [...Object.values(ROOF_OPENINGS).map((o) => around(o.x, o.y, o.widthIn, o.depthIn)), ROOF_OPENINGS_CHASE.corners.map(([x, y]) => at(x, y))] },
       values: { "architecture.roof_form": "gable", "architecture.slope_rise": RISE, "architecture.slope_direction_deg": 90 },
     },
+    {
+      type: "create_element", kind: "architecture.roof", elementId: ROOF_OPENINGS_IDS.leanTo, levelId: "ROOF", typeId: ROOF_OPENINGS_IDS.type,
+      placement: { kind: "area", outline: rect(ROOF_LEAN_TO.x0, ROOF_LEAN_TO.y0, ROOF_LEAN_TO.x1, ROOF_LEAN_TO.y1) },
+      values: { "architecture.roof_form": "shed", "architecture.base_offset_mm": mm(-ROOF_LEAN_TO.belowFt), "architecture.slope_rise": ROOF_LEAN_TO.risePerRun, "architecture.slope_direction_deg": 0 },
+    },
     // Rectangular duct sides run with the plan axes: 20 in along x, 14 in along y.
     riser(ROOF_OPENINGS_DUCTS.rect, { id: SYSTEMS.rect, kind: "supply_air", name: "A-1109 supply" }, { shape: "rect", width: Math.round(14 * IN), height: Math.round(20 * IN) }, supply),
     riser(ROOF_OPENINGS_DUCTS.round, { id: SYSTEMS.round, kind: "exhaust_air", name: "A-1109 exhaust" }, { shape: "round", diameter: Math.round(12 * IN) }, round),
@@ -186,13 +195,13 @@ export function showcaseRoofOpeningsSheet(model: ModelState, run: SeedRunner, id
     { type: "assign_elements_to_group", ids: [...ids], groupId: GROUP },
     {
       type: "create_view", viewId: ROOF_OPENINGS_VIEWS.plan, name: "Roof openings plan", viewType: "floor_plan",
-      crop: { min: at(-3, -7), max: at(W + 3, D + 3) }, props: { level: "Roof", discipline: "architecture", scale: 96, showLineCodes: false, groupDisplay: show },
+      crop: { min: at(-6, -7), max: at(W + 3, D + 3) }, props: { level: "Roof", discipline: "architecture", scale: 96, showLineCodes: false, groupDisplay: show },
     },
     section(ROOF_OPENINGS_VIEWS.ducts, "Section through the ducts", ROOF_OPENINGS.rect.x),
     section(ROOF_OPENINGS_VIEWS.ridge, "Section at the ridge skylight", ROOF_OPENINGS.skylight.x + 1.5),
     {
       type: "create_3d_view", viewId: ROOF_OPENINGS_VIEWS.body, name: "Roof openings from the south-west", lookFrom: "south_west", projection: "orthographic", showCropBox: false,
-      cropBox: { center: { ...at(W / 2, D / 2), z: mm(26) }, halfSize: { x: mm(W / 2 + 2), y: mm(D / 2 + 2), z: mm(7) }, rotationDeg: 0 },
+      cropBox: { center: { ...at(W / 2 - 1.5, D / 2), z: mm(26) }, halfSize: { x: mm(W / 2 + 3.5), y: mm(D / 2 + 2), z: mm(7) }, rotationDeg: 0 },
     },
     // No discipline: an architecture one would fade the ducts out of the live view.
     { type: "set_view_properties", viewId: ROOF_OPENINGS_VIEWS.body, props: { detailLevel: "fine", groupDisplay: show } },
@@ -204,7 +213,7 @@ export function showcaseRoofOpeningsSheet(model: ModelState, run: SeedRunner, id
       },
     },
     { type: "create_sheet", sheetId: ROOF_OPENINGS_SHEET, number: "A-1109", name: "ROOF OPENINGS", discipline: "architecture", group: "Architectural", sortOrder: 1109, titleBlock: "ansi_b_mutinybim" },
-    { type: "place_viewport", viewportId: "vp-a1109-plan", sheetId: ROOF_OPENINGS_SHEET, viewId: ROOF_OPENINGS_VIEWS.plan, center: { x: 262, y: 74 } },
+    { type: "place_viewport", viewportId: "vp-a1109-plan", sheetId: ROOF_OPENINGS_SHEET, viewId: ROOF_OPENINGS_VIEWS.plan, center: { x: 257, y: 74 } },
     { type: "place_viewport", viewportId: "vp-a1109-ducts", sheetId: ROOF_OPENINGS_SHEET, viewId: ROOF_OPENINGS_VIEWS.ducts, center: { x: 98, y: 205 } },
     { type: "place_viewport", viewportId: "vp-a1109-ridge", sheetId: ROOF_OPENINGS_SHEET, viewId: ROOF_OPENINGS_VIEWS.ridge, center: { x: 262, y: 205 } },
     { type: "place_viewport", viewportId: "vp-a1109-3d", sheetId: ROOF_OPENINGS_SHEET, viewId: ROOF_OPENINGS_VIEWS.body, center: { x: 98, y: 112 }, scale: 128 },
@@ -215,7 +224,7 @@ export function showcaseRoofOpeningsSheet(model: ModelState, run: SeedRunner, id
         { runs: [{ text: "SHOWCASE: OPENINGS THROUGH A PITCHED ROOF", bold: true }] },
         { runs: [{ text: "A flat, shed, gable or hip roof hosts openings as a floor slab does. Each opening is cut plumb, and its size is level, as a curb is measured, not along the slope." }] },
         { runs: [{ text: "READ IT ON THE SHEET", bold: true }] },
-        { runs: [{ text: "1. Plan: five openings, one an L-shaped chase for two ducts. The ridge line stops at the skylight and carries on past it." }] },
+        { runs: [{ text: "1. Plan: five openings, one an L-shaped chase for two ducts. The ridge line stops at the skylight and carries on past it. Slope marks stay clear of edges, on the lean-to too." }] },
         { runs: [{ text: "2. Sections: each duct and curb comes up through its opening with at least 1 in clear, so the clash check has no finding for it." }] },
         { runs: [{ text: "3. Schedule: areas less the openings. The roof's type, R-1, gives the 10 in thickness." }] },
         { runs: [{ text: energyWords(model, run) }] },
