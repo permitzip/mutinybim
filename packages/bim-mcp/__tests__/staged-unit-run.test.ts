@@ -230,6 +230,18 @@ describe("A unit run in whole stages", () => {
       expect(Object.keys(doc.Zone ?? {}).filter((z) => /S103/.test(z))).toHaveLength(1);
     }
     expect(compile().stagedUnits?.units[0]?.limits.join(" ")).not.toMatch(/Restroom/);
+    // The same with the restroom on another level than the unit's diffusers, in the whole building and on its level alone.
+    const [ground] = elementsOfKind(model.elements, "level").filter((l) => l.name === "Staged unit demo");
+    const upper = asElementId("test-upper");
+    const apart = change(model, (e) => (e.kind === "space" && e.number === "S103" ? ({ ...e, levelId: upper, bounds: { ...e.bounds, levelId: upper } } as typeof e) : e.kind === "part" && e.mark === "SE-1" ? { ...e, levelId: upper } : e));
+    const split = { ...apart, elements: { ...apart.elements, [upper]: { ...ground!, id: upper, name: "Upper", elevationMm: ground!.elevationMm + 4000 } } };
+    const alone = compileModelToEpJson(split, { hvacMode: "auto", levelId: upper });
+    for (const out of [compile(split), alone]) {
+      expect(out.hvacTopology?.zoneEquipments.filter((z) => z.equipmentKind === "exhaust_only").map((z) => z.zoneName)).toEqual([expect.stringMatching(/^Zone_S103/)]);
+      const doc = out.epJson as unknown as Doc;
+      expect(JSON.stringify([doc["AirTerminal:SingleDuct:ConstantVolume:NoReheat"], doc["EnergyManagementSystem:Program"], doc["ZoneHVAC:IdealLoadsAirSystem"]])).not.toContain("S103");
+    }
+    expect(refusal(split, { levelId: upper })).toEqual([expect.stringMatching(/RTU-S1 isn't in the simulation|RTU-S1 isn't a unit in this simulation/)]);
     // Without the grille the restroom may only be unfinished. Its unit has no airflow left for it.
     const bare = change(model, (e) => (e.kind === "part" && e.mark === "SE-1" ? null : e));
     expect(refusal(bare)).toEqual([expect.stringMatching(/^RTU-S1: the airflow to S103 Restroom isn't stated.*reaches no supply diffuser there.*If the room is only exhausted, place its exhaust grille/)]);

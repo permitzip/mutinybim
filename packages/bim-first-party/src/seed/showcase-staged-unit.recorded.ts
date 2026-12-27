@@ -4,7 +4,7 @@ import type { RecordedStagedDay } from "./showcase-staged-unit";
 
 export const RECORDED_STAGED_UNIT: { readonly engineVersion: string; readonly ranAt: string; readonly timestepsPerHour: number; readonly days: readonly RecordedStagedDay[] } = {
   engineVersion: "26.1.0",
-  ranAt: "2026-12-27T03:54:54.863Z",
+  ranAt: "2026-12-27T04:25:12.521Z",
   timestepsPerHour: 60,
   days: [
     {

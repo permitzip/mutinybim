@@ -1731,12 +1731,14 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
         ...(Array.isArray(opts.stagedUnits) ? { stagedUnits: opts.stagedUnits } : {}),
       })
     : undefined;
+  let nothingToSize = false;
   if (hvacCompiled) {
     // Nothing conditions a room that is only exhausted. EnergyPlus stops on a thermostat there, and can't size it.
     for (const { zoneName, equipmentKind } of hvacCompiled.summary.zoneEquipments) {
       if (equipmentKind !== "exhaust_only") continue;
       delete thermostatObj[`Thermostat_${zoneName}`];
       delete sizingZoneObj[`SizingZone_${zoneName}`];
+      nothingToSize = Object.keys(sizingZoneObj).length === 0;
     }
     // IdealLoads reads the zone's own DSOA even when other rooms have real equipment.
     // Put this ahead of per-surface notices so a capped script report retains the warning.
@@ -1797,8 +1799,8 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
     },
     SimulationControl: {
       "SimulationControl 1": {
-        // A level with only exhaust rooms has no conditioned zones for EnergyPlus to size.
-        do_zone_sizing_calculation: Object.keys(sizingZoneObj).length ? simCtrlOverrides?.do_zone_sizing_calculation ?? "Yes" : "No",
+        // A level with only exhaust-only rooms has no conditioned zones for EnergyPlus to size.
+        do_zone_sizing_calculation: nothingToSize ? "No" : simCtrlOverrides?.do_zone_sizing_calculation ?? "Yes",
         do_system_sizing_calculation: simCtrlOverrides?.do_system_sizing_calculation ?? "No",
         do_plant_sizing_calculation: simCtrlOverrides?.do_plant_sizing_calculation ?? "No",
         run_simulation_for_sizing_periods: "Yes",

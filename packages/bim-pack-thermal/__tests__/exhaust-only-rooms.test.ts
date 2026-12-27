@@ -174,15 +174,19 @@ describe("a room that stays on the unit", () => {
   });
 });
 
-it("keeps an exhaust-only room unconditioned when all supply diffusers are on another level", () => {
-  const seed = compile(...DUCTED, EXHAUST).model;
+/** RTU-1's offices and diffusers on L2, and the restroom on L1 with its exhaust grille. */
+function twoLevels(...more: BimElement[]): ModelState {
+  const seed = compile(...DUCTED, EXHAUST, ...more).model;
   const upper = id("L2");
   const upstairs = new Set(["A", "B", "sd-a", "sd-b"]);
-  const records = Object.values(seed.elements).map((e) => upstairs.has(e.id) ? { ...e, levelId: upper } : e);
-  const model = { ...seed, elements: {
-    ...Object.fromEntries(records.map((e) => [e.id, e])),
+  return { ...seed, elements: {
+    ...Object.fromEntries(Object.values(seed.elements).map((e) => [e.id, upstairs.has(e.id) ? { ...e, levelId: upper } : e])),
     [upper]: { ...core, id: upper, kind: "level", name: "L2", elevationMm: 3200, buildingStory: true } as BimElement,
   } };
+}
+
+it("keeps an exhaust-only room unconditioned when all supply diffusers are on another level", () => {
+  const model = twoLevels();
   for (const scope of [{}, { levelId: id("L1") }]) {
     const out = compileModelToEpJson(model, { hvacMode: "auto", ...scope });
     const doc = out.epJson as Doc;
@@ -197,4 +201,30 @@ it("keeps an exhaust-only room unconditioned when all supply diffusers are on an
       expect(JSON.stringify(doc[kind] ?? {})).not.toContain(zoneOf("R"));
     }
   }
+});
+
+it("reads the same rooms on one level when the unit is on another", () => {
+  const model = twoLevels();
+  const moved = { ...model, elements: { ...model.elements, [id("rtu-1")]: { ...model.elements[id("rtu-1")]!, levelId: id("L2") } } } as ModelState;
+  const out = compileModelToEpJson(moved, { hvacMode: "auto", levelId: id("L1") });
+  expect(out.hvacTopology?.zoneEquipments.find((z) => z.zoneName === zoneOf("R"))?.equipmentKind).toBe("exhaust_only");
+  expect(out.warnings[0]).toMatch(/^R Restroom has an exhaust grille and no supply diffuser from RTU-1/);
+});
+
+it("keeps the supply another unit gives the room, on either export", () => {
+  const model = twoLevels(place("RTU-2", "unit", 45), place("SD-R", "diffuser", "R", { airflow: 1000 }), supplies("rtu-2", "sd-r"));
+  for (const scope of [{}, { levelId: id("L1") }]) {
+    const out = compileModelToEpJson(model, { hvacMode: "auto", ...scope });
+    const row = (mark: string) => out.hvacTopology?.equipment.find((e) => e.equipmentMark === mark);
+    expect(row("RTU-1")?.exhaustOnlyZoneNames).toEqual([zoneOf("R")]);
+    expect(row("RTU-2")?.zoneNames).toEqual([zoneOf("R")]);
+    expect(out.warnings[0]).toMatch(/Other equipment there is still simulated/);
+  }
+});
+
+it("leaves the export of a level with no rooms as it was", () => {
+  const model = twoLevels();
+  const empty = { ...model, elements: { ...model.elements, [id("L3")]: { ...model.elements[id("L2")]!, id: id("L3"), name: "L3", elevationMm: 6400 } } } as ModelState;
+  const doc = compileModelToEpJson(empty, { hvacMode: "auto", levelId: id("L3") }).epJson as Doc;
+  expect(doc.SimulationControl?.["SimulationControl 1"]?.do_zone_sizing_calculation).toBe("Yes");
 });
