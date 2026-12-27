@@ -1,6 +1,6 @@
 import { landsOnBody, registerDrawnTarget } from "../annotation/drawn-target";
 import { activeCategoryRegistry } from "../categories/registry";
-import { elementLook } from "../categories/element";
+import { elementIsEmbedded, elementLook } from "../categories/element";
 import { documentIndex, viewContentItems } from "../commands/views";
 import { effectiveCrop } from "../crop";
 import { add, scale, sub, unit } from "../geometry";
@@ -8,13 +8,15 @@ import { kindRowOf } from "../kinds";
 import { activePackSet } from "../packs/scope";
 import { isLiveElement } from "../store";
 import type { BimElement, ModelState, Vec2, ViewElement } from "../types";
+import { resolveElementMaterial } from "../materials";
 import { reachesPlanBox } from "./plan-bounds";
 import { clipSegmentToPolygon } from "./polygon-clip";
+import { CutBodies, drawsEmbedded } from "./embedded";
 import { cutOutlineFaces, cutShapeFaces, FaceIndex, projectSolid, projectSolidFaces, sectionProjector, splitHidden, type Face, type ProjPoint } from "./projection";
 import { seenCut } from "../section-cut";
 import { drawsCentreline } from "./runs";
-import { ceilingInSection } from "./section-cuts";
-import { elementSolid } from "./solids";
+import { ceilingInSection, slabSectionCuts } from "./section-cuts";
+import { BUILDING_ROLE, elementSolid, viewSolid3d } from "./solids";
 import { levelElements, organizationStanding, ownFloor, viewFloor, visibleViewLevelElements } from "./view-visibility";
 
 /** Showing by less than this, mm, is not showing. */
@@ -231,6 +233,20 @@ function shownInSection(model: ModelState, view: ViewElement, candidates: readon
 
   let bodies: Map<string, ReturnType<typeof bodyOf>> | undefined;
   const ownBodies = () => (bodies ??= new Map(candidates.map((el) => [el.id, bodyOf(el)])));
+  /** The view's elements that could stand in front of a strip from `u0` to `u1` along the cut, `far` deep. */
+  const nearStrip = (u0: number, u1: number, far: number): BimElement[] => {
+    const axis = unit(sub(cut.end, cut.start));
+    const look = { x: -axis.y * cut.direction, y: axis.x * cut.direction };
+    const strip = [u0, u1].flatMap((u) => [0, far].map((d) => add(add(cut.start, scale(axis, u)), scale(look, d))));
+    const box = {
+      minX: Math.min(...strip.map((q) => q.x)) - BODY_REACH_MM,
+      minY: Math.min(...strip.map((q) => q.y)) - BODY_REACH_MM,
+      maxX: Math.max(...strip.map((q) => q.x)) + BODY_REACH_MM,
+      maxY: Math.max(...strip.map((q) => q.y)) + BODY_REACH_MM,
+    };
+    const near = levelElements(model, view).filter((el) => !kindRowOf(el.kind)?.sectionGraphics && reachesPlanBox(model, el, box));
+    return visibleViewLevelElements(model, view, new Set(near.map((x) => x.id)));
+  };
   const read = () => {
     const own = ownBodies();
     if (drawn) return { own, front: hidesNothing ? new FaceIndex() : drawn };
@@ -246,23 +262,53 @@ function shownInSection(model: ModelState, view: ViewElement, candidates: readon
       }
     }
     if (u0 > u1 || hidesNothing) return { own, front };
-    const axis = unit(sub(cut.end, cut.start));
-    const look = { x: -axis.y * cut.direction, y: axis.x * cut.direction };
-    const strip = [u0, u1].flatMap((u) => [0, far].map((d) => add(add(cut.start, scale(axis, u)), scale(look, d))));
-    const box = {
-      minX: Math.min(...strip.map((q) => q.x)) - BODY_REACH_MM,
-      minY: Math.min(...strip.map((q) => q.y)) - BODY_REACH_MM,
-      maxX: Math.max(...strip.map((q) => q.x)) + BODY_REACH_MM,
-      maxY: Math.max(...strip.map((q) => q.y)) + BODY_REACH_MM,
-    };
-    const near = levelElements(model, view).filter((el) => !kindRowOf(el.kind)?.sectionGraphics && reachesPlanBox(model, el, box));
-    for (const el of visibleViewLevelElements(model, view, new Set(near.map((x) => x.id)))) {
+    for (const el of nearStrip(u0, u1, far)) {
       const body = own.get(el.id) ?? bodyOf(el, true);
       for (const f of body?.faces ?? []) if (f.maxU > u0 && f.minU < u1) front.add(f);
     }
     return { own, front };
   };
 
+  const detailOf = (el: BimElement) => elementLook(model, view, el).detailLevel ?? props.detailLevel ?? "medium";
+  const solidOf = (el: BimElement) => elementSolid(model, el, ownFloor(model, el, floor), "display", standing, detailOf(el));
+  /** The embedded candidates a view outlines past the cut, inside what it cuts (`embeddedBeyond`), where every other body leaves some of them in sight. */
+  const readInside = (): ReadonlySet<BimElement> => {
+    const edges = new Map<BimElement, readonly Segment[]>();
+    if (props.embeddedBeyond === true) {
+      for (const el of candidates) {
+        if (!drawsEmbedded(props.scale ?? 48, detailOf(el)) || !elementIsEmbedded(model.elements, el)) continue;
+        const solid = solidOf(el);
+        const lines = solid ? projectSolid(solid, projector).edges.map((e) => [e.a, e.b] as const) : [];
+        if (lines.length > 0) edges.set(el, lines);
+      }
+    }
+    if (edges.size === 0) return new Set();
+    let u0 = Infinity;
+    let u1 = -Infinity;
+    let far = 0;
+    for (const q of [...edges.values()].flat(2)) {
+      u0 = Math.min(u0, q.u);
+      u1 = Math.max(u1, q.u);
+      far = Math.max(far, -q.near);
+    }
+    const bodies = new CutBodies(projector);
+    const others = new FaceIndex();
+    for (const x of nearStrip(u0, u1, far)) {
+      if (x.kind === "slab") {
+        const cuts = resolveElementMaterial(model, x)?.pattern === "water" ? [] : slabSectionCuts(x, cut, ownFloor(model, x, floor));
+        if (cuts.length > 0) bodies.add(x.id, cuts, () => viewSolid3d(model, x, ownFloor(model, x, floor), standing));
+        continue;
+      }
+      const solid = x.kind === "ceiling" ? null : solidOf(x);
+      const seen = solid?.role === BUILDING_ROLE && !elementIsEmbedded(model.elements, x) ? projectSolid(solid, projector) : null;
+      const cuts = seen ? [...seen.cuts, ...seen.cutFills].map((shape) => shape.map((q) => ({ x: q.u, y: q.v }))) : [];
+      if (solid && cuts.length > 0) bodies.add(x.id, cuts, () => solid);
+      else for (const f of bodyOf(x, true)?.faces ?? []) others.add(f);
+    }
+    return new Set([...edges].filter(([, lines]) => lines.some(([a, b]) => bodies.split(a, b).inside.some((line) => lineShows(line, others)))).map(([el]) => el));
+  };
+
+  let insideShown: ReadonlySet<BimElement> | undefined;
   let scene: ReturnType<typeof read> | undefined;
   return {
     covered(el) {
@@ -271,7 +317,7 @@ function shownInSection(model: ModelState, view: ViewElement, candidates: readon
       const body = scene.own.get(el.id);
       if (!body || body.dashed || (body.faces.length === 0 && body.lines.length === 0)) return false;
       const { front } = scene;
-      return !body.faces.some((f) => faceShows(f, front)) && !body.lines.some((line) => lineShows(line, front));
+      return !body.faces.some((f) => faceShows(f, front)) && !body.lines.some((line) => lineShows(line, front)) && !(insideShown ??= readInside()).has(el);
     },
     nearest(el, toward) {
       scene ??= read();

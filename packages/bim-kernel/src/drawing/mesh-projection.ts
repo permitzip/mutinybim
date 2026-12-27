@@ -139,6 +139,44 @@ function openEdgesMeet({ positions, indices, edges }: WorldMesh): boolean {
   return runs.size === 0;
 }
 
+const roundedMeshes = new WeakMap<Uint32Array, readonly MeshEdge[]>();
+
+/**
+ * The mesh with only its creases sharper than `turnDeg` drawn: a bar or rod made of flats reads as round, by its outline.
+ * Triangles that keep their own corners meet where those corners are. Worked out once per index buffer, as the edges are.
+ */
+export function roundedMesh(mesh: WorldMesh, turnDeg: number): WorldMesh {
+  const hit = roundedMeshes.get(mesh.indices);
+  if (hit) return { ...mesh, edges: hit };
+  const softCos = Math.cos((turnDeg * Math.PI) / 180);
+  const { positions, indices } = mesh;
+  const place = (i: number) => `${positions[3 * i]},${positions[3 * i + 1]},${positions[3 * i + 2]}`;
+  const soft = (t0: number, t1: number) => {
+    const n0 = triNormal(positions, indices, t0);
+    const n1 = triNormal(positions, indices, t1);
+    return n0.x * n1.x + n0.y * n1.y + n0.z * n1.z > softCos;
+  };
+  const loose = new Map<string, MeshEdge[]>();
+  const edges: MeshEdge[] = [];
+  for (const e of mesh.edges) {
+    if (e.t1 >= 0) {
+      edges.push(e.sharp && soft(e.t0, e.t1) ? { ...e, sharp: false } : e);
+      continue;
+    }
+    const key = [place(e.a), place(e.b)].sort().join(" ");
+    const met = loose.get(key);
+    if (met) met.push(e);
+    else loose.set(key, [e]);
+  }
+  for (const met of loose.values()) {
+    const [first, second] = met;
+    if (first && second && met.length === 2) edges.push({ ...first, t1: second.t0, sharp: !soft(first.t0, second.t0) });
+    else edges.push(...met);
+  }
+  roundedMeshes.set(indices, edges);
+  return { ...mesh, edges };
+}
+
 export function worldTriNormal(mesh: WorldMesh, t: number): RunPoint {
   return triNormal(mesh.positions, mesh.indices, t);
 }

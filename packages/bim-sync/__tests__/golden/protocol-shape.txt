@@ -178,6 +178,7 @@ viewportTitle = documents:viewport_title
 viewsAnnotated3d = views:annotated_3d
 viewsComponentFootprints = views:component_footprints
 viewsCutFill = views:cut_fill
+viewsEmbeddedBeyond = views:embedded_beyond
 viewsFloorUnderlay = views:floor_underlay
 viewsFlythrough = views:flythrough
 viewsGridHeads = views:grid_heads
@@ -360,6 +361,7 @@ views:annotated_3d
 views:chart
 views:component_footprints
 views:cut_fill
+views:embedded_beyond
 views:floor_underlay
 views:flythrough
 views:grid_heads
@@ -543,6 +545,7 @@ views:annotated_3d
 views:chart
 views:component_footprints
 views:cut_fill
+views:embedded_beyond
 views:floor_underlay
 views:flythrough
 views:grid_heads

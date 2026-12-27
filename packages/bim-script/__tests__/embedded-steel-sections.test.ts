@@ -1,0 +1,224 @@
+/**
+ * @jest-environment node
+ *
+ * Steel cast in concrete, in a section that cuts the concrete. The concrete's one gray fill covered it: a bar, rod or
+ * tie the cut goes through didn't show, and nothing past the cut could.
+ *
+ * The section runs west to east along y = 0 and looks north, 600 mm deep. A 125 mm slab (top at 0) is cast on a 1500 mm
+ * footing 475 mm thick, so the two touch at -125.
+ */
+import { buildViewPickIndex, buildViewScene, elementsAabb, measureElement, paperToModel, pickAt, resolveViewProps, tagLeaderTarget, VIEW_EMBEDDED_BEYOND_FEATURE, type BimElement, type ModelState, type Vec2, type ViewElement } from "@permitzip/bim-kernel";
+import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
+import { exportIfc } from "@permitzip/bim-ifc";
+import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
+import { coveredInSection } from "../../bim-kernel/src/drawing/section-covered";
+import { twoLevels, type Log } from "../../bim-kernel/__tests__/a13a-fixtures";
+import { ANCHOR_ASSEMBLY_CLASS, ANCHOR_KEYS, CAST_IN_PART_CLASS_ID, encodeRods, FRAMING_PART_CLASS_ID } from "@permitzip/bim-pack-structural";
+import { clashesOf } from "../../bim-pack-structural/__tests__/masonry-model-kit";
+
+beforeAll(() => installFirstPartyAddOns());
+
+const component = (elementId: string, category: string, classId: string, x: number, y: number, more: object) =>
+  ({ type: "create_element", elementId, levelId: "L1", kind: "component", category, classId, placement: { kind: "point", position: { x, y } }, ...more });
+/** A 16 mm bar 1200 long with its axis at `z`, running north when `across`, else east. */
+const bar = (id: string, x: number, y: number, z: number, across = false) => ({
+  ...component(id, "rebar", "struct.rebar", x, y, { baseOffsetMm: z, size: { widthMm: 1200, depthMm: 16 } }),
+  placement: { kind: "point", position: { x, y }, ...(across ? { rotationDeg: 90 } : {}) },
+});
+const box = (center: readonly number[], size: readonly number[]) => ({ kind: "box", center, size });
+/** A closed tie, 300 wide, from 50 below the slab's top to 400 below it: through the slab and into the footing. */
+const TIE = {
+  familyName: "Tie", typeName: "300 x 350", category: "generic", typeParams: [], typeValues: {}, instanceParams: [], connectors: [], tagFields: [], source: { kind: "script", key: "test" },
+  symbol: [{ kind: "polyline", closed: false, points: [[0, 0], [100, 0]] }],
+  geometry: [box([-150, 0, -225], [10, 10, 350]), box([150, 0, -225], [10, 10, 350]), box([0, 0, -55], [290, 10, 10]), box([0, 0, -395], [290, 10, 10])],
+};
+/** A plate 1400 wide and 60 high, its middle 500 below the slab's top. */
+const EMBED = { ...TIE, familyName: "Embedded plate", typeName: "1400 x 60", geometry: [box([0, 0, -500], [1400, 10, 60])] };
+const part = (partId: string, x: number, y: number, classId: string | null = CAST_IN_PART_CLASS_ID, partType: object = TIE) => [
+  { type: "place_part", partId, typeId: `type-${partId}`, partType, levelId: "L1", position: { x, y }, offsetMm: 0, mark: partId },
+  ...(classId ? [{ type: "set_element_class", elementIds: [partId], classId }] : []),
+];
+const plate = (id: string, y: number) => component(id, "anchor_assembly", ANCHOR_ASSEMBLY_CLASS, 0, y, {
+  baseOffsetMm: 0, size: { widthMm: 400, depthMm: 300 },
+  values: { [ANCHOR_KEYS.plateThickness]: 25, [ANCHOR_KEYS.holeDiameter]: 22, [ANCHOR_KEYS.rodDiameter]: 20, [ANCHOR_KEYS.rodLength]: 450, [ANCHOR_KEYS.rodEmbedment]: 300, [ANCHOR_KEYS.rods]: encodeRods([{ x: -125, y: 0 }, { x: 125, y: 0 }]), [ANCHOR_KEYS.rodCount]: 2 },
+});
+
+function model(commands: readonly object[], props: object = {}): Log {
+  const m = twoLevels("embedded-steel");
+  m.ok({ type: "create_element", elementId: "slab", kind: "slab", levelId: "L1", size: { thicknessMm: 125 }, placement: { kind: "area", outline: [{ x: -2000, y: -1500 }, { x: 2000, y: -1500 }, { x: 2000, y: 1500 }, { x: -2000, y: 1500 }] } });
+  m.ok(component("ftg", "footing", "struct.footing", 0, 0, { baseOffsetMm: -125, size: { widthMm: 1500, depthMm: 1500 }, values: { "struct.footing_thickness_mm": 475 } }));
+  for (const c of commands) m.ok(c as { type: string });
+  m.ok({ type: "create_view", viewId: "cut", name: "Cut", viewType: "section", crop: { min: { x: 0, y: -900 }, max: { x: 4000, y: 600 } }, props: { scale: 16, detailLevel: "medium", section: { start: { x: -2000, y: 0 }, end: { x: 2000, y: 0 }, direction: 1, depthMm: 600 }, ...props } });
+  return m;
+}
+
+interface Range { readonly x: readonly [number, number]; readonly z: readonly [number, number] }
+/** What a reader sees of one element: its solid black cuts and the lines no later fill covers, in mm along the cut from x = 0 and above Level 1. */
+function drawn(m: Log, id: string): { solid: Range[]; lines: Range[] } {
+  return withModelStatePacks(m.head, () => {
+    const { scene, frame } = buildViewScene(m.head, "cut", [], { traceSources: true });
+    const range = (points: readonly Vec2[]): Range => {
+      const at = points.map((q) => paperToModel(frame, q));
+      const span = (of: (q: Vec2) => number) => [Math.round(Math.min(...at.map(of))), Math.round(Math.max(...at.map(of)))] as const;
+      return { x: span((q) => q.x - 2000), z: span((q) => q.y) };
+    };
+    const inside = (at: Vec2, ring: readonly Vec2[]) => ring.reduce((odd, a, i) => {
+      const b = ring[(i + 1) % ring.length]!;
+      return a.y > at.y !== b.y > at.y && at.x < ((b.x - a.x) * (at.y - a.y)) / (b.y - a.y) + a.x ? !odd : odd;
+    }, false);
+    const under = (p: { readonly a: Vec2; readonly b: Vec2 }, index: number) =>
+      scene.primitives.some((f, i) => i > index && f.kind === "fill" && f.source?.elementId !== id && inside({ x: (p.a.x + p.b.x) / 2, y: (p.a.y + p.b.y) / 2 }, f.points));
+    const own = scene.primitives.filter((p, i) => p.source?.elementId === id && !(p.kind === "line" && under(p, i)));
+    return {
+      solid: own.flatMap((p) => (p.kind === "fill" && p.grey < 0.3 ? [range(p.points)] : [])),
+      lines: own.flatMap((p) => (p.kind === "line" ? [range([p.a, p.b])] : [])),
+    };
+  });
+}
+/** The one range over all of these: a round fill prints as strips. */
+const whole = (ranges: readonly Range[]): Range => ({ x: [Math.min(...ranges.map((r) => r.x[0])), Math.max(...ranges.map((r) => r.x[1]))], z: [Math.min(...ranges.map((r) => r.z[0])), Math.max(...ranges.map((r) => r.z[1]))] });
+const lowest = (ranges: readonly Range[]) => Math.min(...ranges.map((r) => r.z[0]));
+/** Whose each primitive is, in the order they print. */
+const order = (m: Log) => withModelStatePacks(m.head, () => buildViewScene(m.head, "cut", [], { traceSources: true }).scene.primitives.map((p) => p.source?.elementId));
+
+describe("steel the cut goes through", () => {
+  it("prints a bar solid, over the footing's fill", () => {
+    const m = model([bar("b", 300, 0, -500, true)]);
+    expect(whole(drawn(m, "b").solid)).toEqual({ x: [292, 308], z: [-508, -492] });
+    const printed = order(m);
+    expect(printed.lastIndexOf("b")).toBeGreaterThan(printed.lastIndexOf("ftg"));
+  });
+
+  it("prints a rod alike above, inside and under two bodies cast together, and its plate as before", () => {
+    const m = model([plate("bp", 0)]);
+    // Each rod runs from 150 above the slab, through it, 175 into the footing.
+    expect(drawn(m, "bp").solid).toEqual([{ x: [-135, -115], z: [-300, 150] }, { x: [115, 135], z: [-300, 150] }]);
+  });
+
+  it("prints a placed part once it is classed as cast in, whole", () => {
+    expect(drawn(model(part("t", 0, 0)), "t").solid).toHaveLength(4);
+    expect(drawn(model(part("t", 0, 0, null)), "t").solid).toEqual([]);
+  });
+
+  it.each([[{ detailLevel: "coarse" }], [{ scale: 48 }], [{ hiddenCategories: ["structure"] }], [{ hiddenElementIds: ["b"] }], [{ categoryOverrides: { "struct.rebar": { visible: false } } }]])("leaves it out with %j", (props) => {
+    expect(drawn(model([bar("b", 300, 0, -500, true)], props), "b").solid).toEqual([]);
+  });
+
+  it("leaves steel in the open as any cut is drawn", () => {
+    const m = model([bar("b", 300, 0, 200, true)]);
+    expect(drawn(m, "b").solid).toEqual([]);
+    expect(drawn(m, "b").lines.length).toBeGreaterThan(0);
+  });
+});
+
+describe("steel past the cut", () => {
+  const beyond = { embeddedBeyond: true };
+
+  it("is outlined inside the concrete only when the view asks", () => {
+    const commands = [bar("b", 0, 200, -500)];
+    expect(drawn(model(commands), "b").lines).toEqual([]);
+    const { lines } = drawn(model(commands, beyond), "b");
+    expect(lines.some((l) => l.x[0] === -600 && l.x[1] === 600)).toBe(true);
+    expect(lines.every((l) => l.z[0] >= -508 && l.z[1] <= -492)).toBe(true);
+  });
+
+  it("shows through a slab and the footing it touches, and above them as before", () => {
+    const rods = [plate("bp", 200)];
+    expect(lowest(drawn(model(rods), "bp").lines)).toBeGreaterThanOrEqual(-1);
+    const { lines, solid } = drawn(model(rods, beyond), "bp");
+    expect(solid).toEqual([]);
+    expect(lowest(lines)).toBe(-300);
+    expect(Math.max(...lines.map((l) => l.z[1]))).toBe(150);
+    expect(lowest(drawn(model(part("t", 0, 200), beyond), "t").lines)).toBe(-400);
+  });
+
+  it("stays hidden behind concrete it isn't in, past a gap and past the view's depth", () => {
+    const wall = (id: string, y: number) => ({ type: "create_elements", idPrefix: id, kind: "wall", levelId: "L1", points: [{ x: -1500, y }, { x: 1500, y }], closed: false, size: { thicknessMm: 200, heightMm: 500 } });
+    // A bar in the open behind the cut wall, then one in a second wall past a gap.
+    expect(drawn(model([wall("w", 0), bar("b", 0, 300, 250)], beyond), "b").lines).toEqual([]);
+    expect(drawn(model([wall("w", 0), wall("far", 400), bar("b", 0, 400, 250)], beyond), "b").lines).toEqual([]);
+    expect(drawn(model([wall("w", 0), bar("b", 0, 50, 250)], beyond), "b").lines).not.toEqual([]);
+    expect(drawn(model([bar("b", 0, 650, -500)], beyond), "b").lines).toEqual([]);
+  });
+
+  it("stops where the bar leaves the concrete, where the open part shows as before", () => {
+    // From 300 inside the footing's east side (x = 750) to 300 past it, under the slab's edge.
+    const { lines } = drawn(model([bar("b", 750, 200, -500)], beyond), "b");
+    expect(Math.min(...lines.map((l) => l.x[0]))).toBe(150);
+    expect(Math.max(...lines.map((l) => l.x[1]))).toBe(1350);
+  });
+
+  it("hides behind nearer steel", () => {
+    const m = model([...part("front", 0, 100, CAST_IN_PART_CLASS_ID, EMBED), bar("back", 0, 200, -500)], beyond);
+    expect(drawn(m, "back").lines).toEqual([]);
+    expect(drawn(m, "front").lines).not.toEqual([]);
+  });
+});
+
+describe("tags on it", () => {
+  const cut = (m: ModelState) => m.elements.cut as ViewElement;
+  const target = (m: Log, id: string) => withModelStatePacks(m.head, () => tagLeaderTarget(m.head, cut(m.head), { elementId: id, template: "mark", leader: true }, { x: 3500, y: 400 }));
+
+  it("end their leaders on the steel, cut or past the cut", () => {
+    const at = target(model([bar("b", 300, 0, -500, true)]), "b");
+    expect(Math.abs((at?.x ?? 0) - 2300)).toBeLessThanOrEqual(8);
+    expect(Math.abs((at?.y ?? 0) + 500)).toBeLessThanOrEqual(8);
+    const past = target(model([bar("b", 0, 200, -500)], { embeddedBeyond: true }), "b");
+    expect(Math.abs((past?.y ?? 0) + 500)).toBeLessThanOrEqual(8);
+  });
+
+  it("and a keynote list read steel past the cut as in sight only where the view shows it", () => {
+    const covered = (props: object) => {
+      const m = model([bar("b", 0, 200, -500)], props).head;
+      const b = m.elements.b as BimElement;
+      return withModelStatePacks(m, () => coveredInSection(m, cut(m), [b])(b));
+    };
+    expect(covered({})).toBe(true);
+    expect(covered({ embeddedBeyond: true })).toBe(false);
+  });
+});
+
+describe("the view setting", () => {
+  it("is a section's own or its template's, and waits for a server that reads it", () => {
+    const m = model([]);
+    expect(m.refused({ type: "set_view_properties", viewId: "cut", props: { embeddedBeyond: true } }, (f) => f !== VIEW_EMBEDDED_BEYOND_FEATURE)).toMatch(/older version/);
+    m.ok({ type: "create_view_template", viewTemplateId: "t", name: "Details", locks: ["detail_level"], props: { embeddedBeyond: true } });
+    m.ok({ type: "set_view_properties", viewId: "cut", props: { viewTemplateId: "t" } });
+    expect(resolveViewProps(m.head.elements, m.head.elements.cut as ViewElement).props.embeddedBeyond).toBe(true);
+  });
+});
+
+describe("everything else reads it as before", () => {
+  const all = (classId: string) => model([plate("bp", 0), bar("b", 300, 0, -500, true), ...part("t", 0, 0, classId)]).head;
+
+  it("counts, clashes and exports a cast-in part as a framing part", async () => {
+    const [cast, frame] = [all(CAST_IN_PART_CLASS_ID), all(FRAMING_PART_CLASS_ID)];
+    const read = (m: ModelState) => withModelStatePacks(m, () => {
+      return {
+        quantities: ["t", "b", "bp", "ftg"].map((id) => measureElement(m.elements, m.elements[id] as BimElement)?.values),
+        box: ["t", "b", "bp"].map((id) => elementsAabb(m, [id])),
+        ifc: exportIfc({ model: m, project: { id: "0b7f4c52-6a1e-4d2b-9a43-5d2f0c9e7a11", name: "Sample", number: "1" }, timeStamp: "2026-11-04T00:00:00" }).text.replaceAll(CAST_IN_PART_CLASS_ID, FRAMING_PART_CLASS_ID),
+      };
+    });
+    const [a, b] = [read(cast), read(frame)];
+    expect(a.quantities).toEqual(b.quantities);
+    expect(a.quantities.every((q) => q !== undefined)).toBe(true);
+    for (const id of ["t", "b", "bp"]) expect(await clashesOf(cast, [id])).toEqual(await clashesOf(frame, [id]));
+    expect(a.box).toEqual(b.box);
+    expect(a.ifc).toBe(b.ifc);
+  });
+
+  it("picks steel first where the section shows it, and the concrete round it elsewhere", () => {
+    const first = (m: Log, x: number, y: number) => withModelStatePacks(m.head, () => pickAt(buildViewPickIndex(m.head, m.head.elements.cut as ViewElement), { x: x + 2000, y }, 2)[0]);
+    const cut = [bar("b", 300, 0, -500, true)];
+    expect(first(model(cut), 300, -500)).toBe("b");
+    expect(first(model(cut), 200, -500)).toBe("ftg");
+    expect(first(model(cut, { scale: 48 }), 300, -500)).toBe("ftg");
+    // Between two rods, the concrete is what is there.
+    expect(first(model([plate("bp", 0)]), 125, -250)).toBe("bp");
+    expect(first(model([plate("bp", 0)]), 0, -250)).toBe("ftg");
+    const past = [bar("b", 0, 200, -500)];
+    expect(first(model(past), 0, -500)).toBe("ftg");
+    expect(first(model(past, { embeddedBeyond: true }), 0, -500)).toBe("b");
+  });
+});
