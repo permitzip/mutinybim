@@ -1375,8 +1375,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "structural-3d-discipline",
     title: "Structural 3D discipline context",
-    builds: "Creates synthetic W-beam, wall and packaged-unit examples, then saves a Structural 3D view. The beam is shown in ink; architecture and mechanical context stay visible as halftone. Category visibility overrides remain available, and the script performs no design check.",
-    topics: ["structural", "3D view", "discipline", "halftone", "visibility", "category override"],
+    builds: "Creates synthetic W-beam, wall and packaged-unit examples, then saves a Structural 3D view. The beam is shown in ink; architecture and mechanical context stay visible as halftone. Someone walking in the view sees the wall solid and the unit still see-through, as a category override asks. Category visibility overrides remain available, and the script performs no design check.",
+    topics: ["structural", "3D view", "discipline", "halftone", "visibility", "category override", "see-through in a walk"],
   },
   {
     name: "swap-terminal-neck-size",

@@ -23578,7 +23578,7 @@ function buildBay(ctx: ScriptContext): void {
 
 ## Structural 3D discipline context
 
-Creates synthetic W-beam, wall and packaged-unit examples, then saves a Structural 3D view. The beam is shown in ink; architecture and mechanical context stay visible as halftone. Category visibility overrides remain available, and the script performs no design check.
+Creates synthetic W-beam, wall and packaged-unit examples, then saves a Structural 3D view. The beam is shown in ink; architecture and mechanical context stay visible as halftone. Someone walking in the view sees the wall solid and the unit still see-through, as a category override asks. Category visibility overrides remain available, and the script performs no design check.
 
 Run it: `npm run example -- structural-3d-discipline`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/structural-3d-discipline.ts`](../../packages/bim-script/examples/structural-3d-discipline.ts).
 
@@ -23587,6 +23587,8 @@ Run it: `npm run example -- structural-3d-discipline`, or paste it to an assista
 /**
  * Show structural work in ink and other disciplines as halftone context in a
  * saved 3D view. Category visibility overrides still control hidden lines.
+ * Someone who walks in this view sees the wall solid, as they stand beside it.
+ * The unit stays see-through for them too, because the view asks for that.
  * The W beam and mechanical unit are synthetic and carry no design inputs.
  */
 import { building, defineScript, documents, equipment, parts, units } from "@permitzip/bim-script";
@@ -23621,13 +23623,13 @@ export default defineScript({
     const unit = equipment.place(ctx, { level, type: typeId, at: { x: units.ft(20), y: units.ft(8) }, height: units.ft(10), mark: "RTU-1" });
 
     const view = documents.view3d(ctx, { name: "Structural work with discipline context", projection: "orthographic", lookFrom: "south_west" });
-    documents.setView(ctx, view, { discipline: "structure" });
+    documents.setView(ctx, view, { discipline: "structure", categoryOverrides: { equipment: { halftone: true } } });
     ctx.report("Structural 3D discipline", {
       beam,
       architectureContext: wall,
       mechanicalContext: unit.id,
       view: documents.viewSettings(ctx, view),
-      note: "The beam is in ink; the wall and packaged unit remain visible as halftone context. This demonstrates view display only, not a design check.",
+      note: "The beam is in ink; the wall and packaged unit remain visible as halftone context. In a walk only the unit does. This demonstrates view display only, not a design check.",
     });
     ctx.label("Show structural work with visible discipline context");
   },
