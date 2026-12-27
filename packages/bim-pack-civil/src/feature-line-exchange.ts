@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { isLiveElement, recordsOfKinds, unitSystemOf, type BimElement, type ElementId, type ModelState } from "@permitzip/bim-kernel";
+import { isLiveElement, readOptionPieces, recordsOfKinds, unitSystemOf, type BimElement, type ElementId, type ModelState } from "@permitzip/bim-kernel";
 import type { CalcSheetSpec, CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
 import type { PackReadDef, PackReadScope } from "@permitzip/bim-pack/runtime";
 import { FEATURE_LINE_KIND, featureLineExchangePath } from "./feature-lines";
@@ -160,9 +160,20 @@ export const FEATURE_LINE_EXCHANGE_SHEET: CalcSheetTemplateRow = {
   label: "Feature lines in an IFC file",
   discipline: "civil",
   build(model: ModelState, request) {
-    const raw = request.options?.featureLineIds;
-    // Block options are flat: a list of ids is stored as comma-separated text.
-    const ids = typeof raw === "string" ? raw.split(",").map((s) => s.trim()).filter((s) => s !== "") : undefined;
+    const options = request.options ?? {};
+    const chunks = readOptionPieces(options, "featureLineIds");
+    if (chunks !== null && typeof chunks !== "string") return chunks;
+    const raw = options.featureLineIds;
+    let ids: unknown;
+    if (chunks !== null) {
+      if (raw !== undefined) return { refused: "The block has two feature line filters." };
+      try { ids = JSON.parse(chunks); } catch { ids = null; }
+      if (!Array.isArray(ids)) return { refused: "The block's feature line list is incomplete or unreadable." };
+    } else if (raw !== undefined) {
+      // Older blocks store the selection as comma-separated text.
+      if (typeof raw !== "string") return { refused: "The block's feature line filter must be text." };
+      ids = raw.split(",").map((s) => s.trim()).filter((s) => s !== "");
+    }
     const result = evaluateFeatureLineExchange(model, ids === undefined ? {} : { featureLineIds: ids }, { complete: true, holdsAll: () => true });
     if ("refused" in result) return { refused: `Feature lines in an IFC file: ${result.refused}` };
     return { ...featureLineExchangeSheetSpec(result, unitSystemOf(model)), reads: result.lines.map((l) => l.id as ElementId) };

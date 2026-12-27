@@ -1,4 +1,4 @@
-import { type Command, type PackCommand, type ViewElement, type ViewProps } from "@permitzip/bim-kernel";
+import { optionPieces, type Command, type PackCommand, type ViewElement, type ViewProps } from "@permitzip/bim-kernel";
 import { type RunResult } from "@permitzip/bim-calc";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
@@ -1011,8 +1011,14 @@ const FEATURE_LINE_EXCHANGE_BLOCK_OPTIONS = knownOptionKeys<NonNullable<Paramete
 
 function featureLineIdsIn(ids: unknown, fn: string): readonly string[] | undefined {
   if (ids === undefined) return undefined;
-  if (!Array.isArray(ids) || !ids.every((id: unknown): id is string => typeof id === "string" && id.trim() !== "")) throw new ScriptRunError(`${fn}: featureLineIds must be a list of feature line ids, or [] for none.`);
-  return ids.map((id) => id.trim());
+  const invalid = () => new ScriptRunError(`${fn}: featureLineIds must be a list of feature line ids, or [] for none.`);
+  if (!Array.isArray(ids)) throw invalid();
+  const normalized: string[] = [];
+  for (const id of ids) {
+    if (typeof id !== "string" || id.trim() === "") throw invalid();
+    normalized.push(id.trim());
+  }
+  return normalized;
 }
 
 const YIELD_BLOCK_OPTIONS = knownOptionKeys<NonNullable<Parameters<typeof civil.placeYieldStudy>[5]>>({ id: true, title: true, textSize: true });
@@ -1557,11 +1563,10 @@ export const civil = {
   ): string {
     assertKnownOptions(options, FEATURE_LINE_EXCHANGE_BLOCK_OPTIONS, "civil.placeFeatureLineExchange");
     const ids = featureLineIdsIn(options.featureLineIds, "civil.placeFeatureLineExchange");
-    if (ids?.some((id) => id.includes(","))) throw new ScriptRunError("civil.placeFeatureLineExchange: a feature line id cannot contain a comma.");
     return documents.placeCalcBlock(ctx, sheet, "civil.feature_line_exchange", at, {
       title: options.title ?? "FEATURE LINES IN AN IFC FILE",
       caption: "Feature lines in an IFC file",
-      ...(ids !== undefined ? { options: { featureLineIds: ids.join(",") } } : {}),
+      ...(ids !== undefined ? { options: optionPieces("featureLineIds", JSON.stringify(ids)) } : {}),
       ...(options.id !== undefined ? { id: options.id } : {}),
       ...(options.textSize !== undefined ? { textSize: options.textSize } : {}),
     });
