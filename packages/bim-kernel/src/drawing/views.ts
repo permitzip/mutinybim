@@ -1212,10 +1212,17 @@ function drawPlan(
   // 0: slabs & ceilings, 1: walls & columns (poché masks slab/ceiling centerlines), 2: openings, 3: everything else, 4: grids.
   const layerBuckets: [BimElement[], BimElement[], BimElement[], BimElement[], BimElement[]] = [[], [], [], [], []];
   const near = nearWindow(model, p);
+  const floorUnderlay = ceiling && view.props?.showFloorUnderlay === true;
+  const underlayParts = floorUnderlay ? new Set<string>() : undefined;
   const pushLayered = (list: readonly BimElement[]) => {
     for (const el of list) {
       // Looking down, what is above the cut isn't there: no lines, no mark, and nothing hidden under it.
       if (!near(el) || (!ceiling && aboveCut?.(el)) || runOutsideRange(el, reached, outsideRange)) continue;
+      if (el.kind === "part") {
+        const range = planPartRange(model, view, el, reached, outsideRange, floor);
+        if (range === "hidden") continue;
+        if (range === "screened") underlayParts?.add(el.id);
+      }
       const k = el.kind;
       const bucket = k === "slab" || k === "ceiling" ? 0 : k === "wall" || k === "column" ? 1 : k === "opening" ? 2 : k === "grid" ? 4 : 3;
       layerBuckets[bucket].push(el);
@@ -1248,7 +1255,6 @@ function drawPlan(
   const runOffsets = runLayout.offsets;
   const stackedCalloutsOn = view.props?.stackedRunCallout === true && runsLabeled && runLayout.groups.length > 0;
   const fittingOffsetOf = (f: RunFitting): Vec2 | undefined => runLayout.fittingOffsets.get(f.id);
-  const floorUnderlay = ceiling && view.props?.showFloorUnderlay === true;
   const cutZ = floor + planCutHeightMm(view);
   const rcpBottomZ =
     ceiling && view.props?.viewBottomMm !== undefined
@@ -1258,9 +1264,9 @@ function drawPlan(
     if (leftOutOfDisciplineView(view, el)) continue;
     const look = elementLook(model, view, el);
     if (!look.visible) continue;
-    // Runs passed this test before layout. Parts and openings can still appear as underlays.
-    let excluded = el.kind !== "run_segment" && !reached.has(el.id) && outsideRange?.(el) === true;
-    let isUnderlayBelow = false;
+    // Runs and parts passed the range test before label layout.
+    let excluded = el.kind !== "run_segment" && el.kind !== "part" && !reached.has(el.id) && outsideRange?.(el) === true;
+    let isUnderlayBelow = underlayParts?.has(el.id) ?? false;
     if (ceiling && !reached.has(el.id) && el.kind === "opening") {
       const sill = openingSillMm(el, model.elements);
       const topZ = ownFloor(model, el, floor) + sill + el.height;
@@ -1269,12 +1275,6 @@ function drawPlan(
         if (floorUnderlay && topZ >= floor - 10) isUnderlayBelow = true;
       } else if (floorUnderlay && excluded && topZ <= cutZ + 1 && topZ >= floor - 10) {
         isUnderlayBelow = true;
-      }
-    } else if (floorUnderlay && excluded && el.kind === "part") {
-      const ownDiscipline = Boolean(view.props?.discipline && disciplineCovers(view.props.discipline, (el.partition ?? DEFAULT_PARTITION).discipline));
-      if (!ownDiscipline) {
-        const z = elementHeightRange(model, el, floor);
-        if (z !== null && z[1] <= cutZ + 1 && z[1] >= floor - 10) isUnderlayBelow = true;
       }
     }
     if (excluded && !isUnderlayBelow) continue;
@@ -4932,6 +4932,19 @@ export interface AutoPartMarkHit {
   readonly allowLeader?: boolean;
 }
 
+/** Printed marks and their pick targets reserve space for the same parts.
+ * Other levels have already passed the range test on their own floor. */
+function planPartRange(
+  model: ModelState, view: ViewElement, part: PartInstance, reached: ReadonlyMap<string, number>,
+  outsideRange: ReturnType<typeof planHeightRangeExcludes>, floor: number,
+): "visible" | "screened" | "hidden" {
+  if (reached.has(part.id) || !outsideRange?.(part)) return "visible";
+  if (view.viewType !== "ceiling_plan" || !view.props?.showFloorUnderlay) return "hidden";
+  if (view.props.discipline && disciplineCovers(view.props.discipline, (part.partition ?? DEFAULT_PARTITION).discipline)) return "hidden";
+  const z = elementHeightRange(model, part, floor);
+  return z && z[1] <= floor + planCutHeightMm(view) + 1 && z[1] >= floor - 10 ? "screened" : "hidden";
+}
+
 /** Exclude runs before stacking and mark placement. Other levels' runs already
  * passed the range test using their own floor in otherLevelReach. */
 function runOutsideRange(el: BimElement, reached: ReadonlyMap<string, number>, outsideRange: ReturnType<typeof planHeightRangeExcludes>): boolean {
@@ -5157,12 +5170,15 @@ export function planAutoPartMarks(model: ModelState, rawView: ViewElement, frame
   const aboveCut = needCandidates ? planCutLeavesOut(model, view) : null;
   const listed = others.length === 0 ? own : [...own, ...others];
   const outsideRange = needCandidates ? planHeightRangeExcludes(model, view) : null;
-  const candidates = aboveCut || outsideRange ? listed.filter((el) => !aboveCut?.(el) && !runOutsideRange(el, reached, outsideRange)) : listed;
+  const level = viewModelLevel(model, view.props?.level, view.props?.levelElevationMm);
+  const floor = level?.elevationMm ?? view.props?.levelElevationMm ?? 0;
+  const candidates = aboveCut || outsideRange ? listed.filter((el) =>
+    !aboveCut?.(el) && !runOutsideRange(el, reached, outsideRange) &&
+    (el.kind !== "part" || planPartRange(model, view, el, reached, outsideRange, floor) !== "hidden"),
+  ) : listed;
   const display = displayOf(model, view);
   const shownAs = organizationDisplay(model, view);
   const symScale = view.props?.symbolScale ?? 1;
-  const level = viewModelLevel(model, view.props?.level, view.props?.levelElevationMm);
-  const floor = level?.elevationMm ?? view.props?.levelElevationMm ?? 0;
   const taken = new PartLabelIndex(frame.scale);
   const toPaper = toPaperOverride ?? ((q: Vec2): Vec2 => modelToPaper(frame, q));
   const p = painter([], [], [], frame, view, viewCropAndWindow(model, view).crop, []);
