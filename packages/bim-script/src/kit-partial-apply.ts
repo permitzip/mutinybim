@@ -2,6 +2,7 @@ import {
   commandSchema,
   compareModels,
   executeCommand,
+  isPartialApplySelection,
   partialApplyPlan as kernelPartialApplyPlan,
   type Command,
   type ModelState,
@@ -59,7 +60,7 @@ export function partialApplyPlan(ctx: ScriptContext, spec: PartialApplyPlanSpec)
   if (!spec || typeof spec !== "object") throw new Error("checks.partialApplyPlan: give { commands, keep }.");
   assertKnownOptions(spec, SPEC_KEYS, "checks.partialApplyPlan");
   if (!Array.isArray(spec.commands) || spec.commands.length === 0) throw new Error("checks.partialApplyPlan: commands must list at least one command.");
-  if (!Array.isArray(spec.keep) || spec.keep.some((id) => typeof id !== "string")) throw new Error("checks.partialApplyPlan: keep must be a list of element ids.");
+  if (!isPartialApplySelection(spec.keep)) throw new Error("checks.partialApplyPlan: keep must be a list of element ids.");
   return onCompleteWorking(
     ctx,
     "checks.partialApplyPlan",

@@ -21,6 +21,13 @@ import { landMergePart } from "./merge";
 import { mergeDependencies, topologyConnections } from "./merge-deps";
 import type { MergeWrite } from "./merge-types";
 
+/** A malformed selection must never silently turn into a smaller set of changes. */
+export function isPartialApplySelection(value: unknown): value is readonly string[] {
+  if (!Array.isArray(value)) return false;
+  for (const id of value) if (typeof id !== "string" || !id.trim()) return false;
+  return true;
+}
+
 export interface PartialApplyInput {
   /** The model the kept changes land on: the head the proposal's diff was read against. */
   readonly before: ModelState;

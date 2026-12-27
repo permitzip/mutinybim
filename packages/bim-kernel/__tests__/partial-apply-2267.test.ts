@@ -5,7 +5,7 @@
  * own through the kernel's validation; a kept change that stands on a
  * dropped one (a door in a new wall) is refused, naming both.
  */
-import { executeCommand, partialApplyPlan as plainPlan, withUpgradePolicy, type ModelState } from "../src";
+import { executeCommand, isPartialApplySelection, partialApplyPlan as plainPlan, withUpgradePolicy, type ModelState } from "../src";
 import { twoLevels } from "./a13a-fixtures";
 
 type RawCommand = { readonly type: string } & Readonly<Record<string, unknown>>;
@@ -41,6 +41,14 @@ describe("partialApplyPlan (#2267)", () => {
     wall("w-east", 10000),
   ];
   const after = apply(start, proposal);
+
+  it("validates the entire selection before either preview or apply", () => {
+    expect(isPartialApplySelection(["d-104", "win-101"])).toBe(true);
+    for (const invalid of [null, "", " ", 0, {}]) {
+      expect(isPartialApplySelection(["d-104", invalid])).toBe(false);
+    }
+    expect(isPartialApplySelection("d-104")).toBe(false);
+  });
 
   it("lands independent kept changes alone and leaves the dropped ones out", () => {
     const plan = partialApplyPlan({ before: start, after, keep: ["w-south", "w-east"] });
