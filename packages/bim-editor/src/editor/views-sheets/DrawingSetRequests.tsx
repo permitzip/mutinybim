@@ -28,6 +28,7 @@ export function DrawingSetRequests({
   onRequest,
   projectId,
   projectName = '',
+  projectNumber = null,
   modelId,
   model,
   sheets,
@@ -43,8 +44,9 @@ export function DrawingSetRequests({
   onDone: () => void
   onRequest: (request: PanelRequest) => void
   projectId: string
-  /** Project name used by the 3D export dialog. */
+  /** Project details used for IFC and 3D exports. */
   projectName?: string
+  projectNumber?: string | null
   /** Null when no model server serves this project (fixtures only). */
   modelId: string | null
   model: ModelState | null
@@ -107,6 +109,7 @@ export function DrawingSetRequests({
         <IssueSetDialog projectId={projectId} modelId={modelId} model={model} save={save} canIssue={canEdit} blockedReason={blockedReason} onCancel={onDone} onPrintAgain={() => onRequest({ kind: 'print_set' })} />
       ) : null
     case 'export_ifc':
+      return <IfcExportDialog projectId={projectId} modelId={modelId} pendingEdits={save.pending} readSavedModel={() => readSavedExportModel(model.modelId)} projectName={projectName} projectNumber={projectNumber} onClose={onDone} />
     default:
       return null
   }
