@@ -50,12 +50,12 @@ function spanAt(f: Face, v: number): readonly [number, number] | null {
 }
 
 /** The heights where the outlines of two faces cross. */
-function crossingHeights(f: Face, g: Face): number[] {
+function crossingHeights(f: readonly Pick<ProjPoint, "u" | "v">[], g: readonly Pick<ProjPoint, "u" | "v">[]): number[] {
   const out: number[] = [];
-  f.poly.forEach((a, i) => {
-    const b = f.poly[(i + 1) % f.poly.length] ?? a;
-    g.poly.forEach((c, j) => {
-      const d = g.poly[(j + 1) % g.poly.length] ?? c;
+  f.forEach((a, i) => {
+    const b = f[(i + 1) % f.length] ?? a;
+    g.forEach((c, j) => {
+      const d = g[(j + 1) % g.length] ?? c;
       const cross = (b.u - a.u) * (d.v - c.v) - (b.v - a.v) * (d.u - c.u);
       if (Math.abs(cross) < 1e-9) return;
       const t = ((c.u - a.u) * (d.v - c.v) - (c.v - a.v) * (d.u - c.u)) / cross;
@@ -128,6 +128,13 @@ function shownInSection(model: ModelState, view: ViewElement, candidates: readon
   const lineShows = (line: Segment, front: FaceIndex): boolean =>
     shownStretches(line, front).some((inside) => inside.reduce((mm, [s, e]) => mm + Math.hypot(e.x - s.x, e.y - s.y), 0) > SLIVER_MM);
   const window = [min, { x: max.x, y: min.y }, max, { x: min.x, y: max.y }];
+  const frame = window.map(({ x: u, y: v }) => ({ u, v }));
+  const shape = polygon?.map(({ x: u, y: v }) => ({ u, v }));
+  const cropStops = shape ? [...shape.map((p) => p.v), ...crossingHeights(frame, shape)] : [];
+  const cropCrossings = (f: Face) => {
+    const sides = f.minU < min.x || f.maxU > max.x ? crossingHeights(f.poly, frame) : [];
+    return shape ? sides.concat(crossingHeights(f.poly, shape)) : sides;
+  };
   const clipToCrop = (a: { x: number; y: number }, b: { x: number; y: number }) => {
     const pieces = clipSegmentToPolygon(a, b, window);
     return polygon ? pieces.flatMap(([p, q]) => clipSegmentToPolygon(p, q, polygon)) : pieces;
@@ -148,9 +155,10 @@ function shownInSection(model: ModelState, view: ViewElement, candidates: readon
     });
     if (covered) return null;
     // What is in front changes only at the heights of its corners and where outlines cross: one look between each two.
-    const heights = [v0, v1, ...face.poly.map((q) => q.v)];
-    for (const f of nearer) heights.push(...f.poly.map((q) => q.v), ...crossingHeights(face, f));
-    for (const q of polygon ?? []) heights.push(q.y);
+    // A crop edge can cross a face or a foreground screen between their vertices.
+    // Split there too so the head cannot pull the only probe outside a visible wedge.
+    const heights = [v0, v1, ...face.poly.map((q) => q.v), ...cropStops, ...cropCrossings(face)];
+    for (const f of nearer) heights.push(...f.poly.map((q) => q.v), ...crossingHeights(face.poly, f.poly), ...cropCrossings(f));
     const stops = heights.filter((v) => v >= v0 && v <= v1).sort((a, b) => a - b);
     let bands = stops.slice(1).map((v, i) => [stops[i] ?? v, v] as const).filter(([a, b]) => b - a > SLIVER_MM);
     if (bands.length > MAX_SCANS) bands = bands.sort((a, b) => b[1] - b[0] - (a[1] - a[0])).slice(0, MAX_SCANS);

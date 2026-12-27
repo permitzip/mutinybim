@@ -106,6 +106,20 @@ describe("a tag's leader in an elevation", () => {
     expect(end(m, "roof", { x: 5000, y: 4500 })).toBeNull();
   });
 
+  it("keeps the dot on the visible wall below a sloping crop as the head moves", () => {
+    const cropPolygon = [{ x: 0, y: 0 }, { x: 5000, y: 0 }, { x: 0, y: 3000 }];
+    const m = building({ cropPolygon });
+    for (const y of [900, 2300, 2500, 2800]) {
+      const target = end(m, "lower", { x: 200, y });
+      within(target, { x: 1000, y: 0 }, { x: 5000, y: 2400 });
+      expect((target?.x ?? Infinity) * 0.6 + (target?.y ?? Infinity)).toBeLessThan(3000);
+    }
+    addTag(m, "lower", { x: 200, y: 2800 });
+    const printed = dots(m);
+    expect(printed).toHaveLength(1);
+    within(printed[0], { x: 1000, y: 0 }, { x: 5000, y: 2400 });
+  });
+
   it("follows a crop that is only being tried out, before the model is saved with it", () => {
     const m = building();
     const saved = viewOf(m.head);
