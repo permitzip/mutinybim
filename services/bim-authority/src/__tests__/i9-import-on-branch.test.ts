@@ -16,6 +16,7 @@ import { InMemoryBranchHost, PROTOCOL_FEATURES } from "@permitzip/bim-sync";
 import { exportIfc, readIfcSource, readStep } from "@permitzip/bim-ifc";
 import { runScript, sliceModel } from "@permitzip/bim-script";
 import { createHash } from "node:crypto";
+import { createServer } from "node:http";
 import { Log, twoLevels } from "../../../../packages/bim-kernel/__tests__/a13a-fixtures";
 import { ofType, ref, refs } from "../../../../packages/bim-ifc/__tests__/a13a-ifc-support";
 import { architectureAndStructure, hostModel, IfcText } from "../../../../packages/bim-ifc/__tests__/i9-fixtures";
@@ -412,14 +413,95 @@ describe("i9 import service", () => {
     expect(await host.main.store.head()).toEqual(before);
   });
 
+  it("does not submit any records if the branch cannot be recorded before the first chunk", async () => {
+    const host = await InMemoryBranchHost.start(main());
+    const runs = new InMemoryImportRuns();
+    const update = runs.update.bind(runs);
+    const base = depsFor(host);
+    const openBranch = jest.fn(base.openBranch);
+    const closeBranch = jest.fn(base.closeBranch);
+    runs.update = async (id, patch) => {
+      if (patch.branchModelId) throw new Error("cannot store the proposal id");
+      await update(id, patch);
+    };
+    const open = () => new ImportService({
+      runs,
+      verify: async (token) => ({ userId: token }),
+      canRead: async () => true,
+      servedModelId: (m) => m,
+      mainHead: () => host.main.store.head(),
+      landDeps: () => ({ ...base, openBranch, closeBranch }),
+      convert: ({ read }): RunningConvert => ({
+        result: Promise.resolve(source(read.collectObjectEvidence ?? false)), cancel: () => {},
+      }),
+      allowedSource: () => true,
+    });
+    const owner = { userId: rao.id };
+    const id = await open().start("site-1", owner, {
+      name: "Proposal", personName: "J. Rao", referenceId: "ref-arch", versionId: "ver-arch-1", label: "Main St shell",
+      disciplines: ["architecture"], sourceUrl: "https://example.invalid/storage/v1/object/sign/x", sha256: "b".repeat(64),
+    });
+    for (let i = 0; i < 20 && runs.rows.get(id)?.status !== "failed"; i++) await settle();
+    expect(openBranch).not.toHaveBeenCalled();
+    expect(closeBranch).toHaveBeenCalledTimes(1);
+    expect(await runs.get(id)).toMatchObject({ status: "failed", landed: 0, branchModelId: null });
+    expect(await runs.ownsProposal(closeBranch.mock.calls[0]![0], owner.userId)).toBe(false);
+  });
+
+  it.each([1, 2, 3])("recovers a completed proposal after %i missed final writes without replaying it", async (failures) => {
+    const host = await InMemoryBranchHost.start(main());
+    const runs = new InMemoryImportRuns();
+    const update = runs.update.bind(runs);
+    let attempts = 0;
+    runs.update = async (id, patch) => {
+      if (patch.status === "done" && ++attempts <= failures) throw new Error("receipt unavailable");
+      await update(id, patch);
+    };
+    const open = () => new ImportService({
+      runs,
+      verify: async (token) => ({ userId: token }),
+      canRead: async () => true,
+      servedModelId: (m) => m,
+      mainHead: () => host.main.store.head(),
+      landDeps: () => depsFor(host),
+      convert: ({ read }): RunningConvert => ({
+        result: Promise.resolve(source(read.collectObjectEvidence ?? false)), cancel: () => {},
+      }),
+      allowedSource: () => true,
+    });
+    const owner = { userId: rao.id };
+    const id = await open().start("site-1", owner, {
+      name: "Proposal", personName: "J. Rao", referenceId: "ref-arch", versionId: "ver-arch-1", label: "Main St shell",
+      disciplines: ["architecture"], sourceUrl: "https://example.invalid/storage/v1/object/sign/x", sha256: "b".repeat(64),
+    });
+    for (let i = 0; i < 20 && attempts < 2; i++) await settle();
+    expect(attempts).toBe(2);
+    const modelId = runs.rows.get(id)?.branchModelId ?? "";
+    expect(await runs.ownsProposal(modelId, rao.id)).toBe(failures === 1);
+    const reopened = open();
+    expect(await reopened.progress(id, { userId: "other" })).toBeNull();
+    expect(await reopened.progress(id, owner, "different-project")).toBeNull();
+    if (failures === 3) {
+      expect(await reopened.progress(id, owner)).toMatchObject({ status: "landing", report: null });
+      expect(await runs.ownsProposal(modelId, rao.id)).toBe(false);
+    }
+    expect(await reopened.progress(id, owner)).toMatchObject({ status: "done", landed: 10, branch: { modelId }, report: { converted: 9 } });
+    expect(await runs.get(id)).toMatchObject({ status: "done", branchModelId: modelId, report: { converted: 9 } });
+    expect(await proposalOwnerCanWrite(runs, { modelId, ...owner, canRead: true, canWrite: false })).toBe(true);
+    expect(await proposalOwnerCanWrite(runs, { modelId, ...owner, canRead: false, canWrite: false })).toBe(false);
+    expect(await proposalOwnerCanWrite(runs, { modelId, userId: "other", canRead: true, canWrite: false })).toBe(false);
+    expect(await host.registry.list("site-1")).toHaveLength(1);
+  });
+
   it("runs a conversion to a branch, reports progress to its starter only, and Cancel during conversion makes no branch", async () => {
     const host = await InMemoryBranchHost.start(main());
     const runs = new InMemoryImportRuns();
     let release: (() => void) | null = null;
+    let mayRead = true;
     const service = new ImportService({
       runs,
       verify: async (token) => ({ userId: token }),
-      canRead: async () => true,
+      canRead: async () => mayRead,
       servedModelId: (m) => m,
       mainHead: () => host.main.store.head(),
       landDeps: () => depsFor(host),
@@ -453,8 +535,30 @@ describe("i9 import service", () => {
     // The host's own record of the import is kept with the run, under its current or its earlier wire name.
     const second = await service.start("site-1", { userId: rao.id }, { ...body, name: "Second", hoursJobId: "job-earlier-name" });
     expect(runs.rows.get(second)?.hostJobId).toBe("job-earlier-name");
-    expect(service.cancel(second, { userId: "user-other" })).toBe(false);
-    expect(service.cancel(second, { userId: rao.id })).toBe(true);
+    const server = createServer((req, res) => {
+      void service.handle(req, res, new URL(req.url ?? "/", "http://localhost")).catch(() => res.destroy());
+    });
+    await new Promise<void>((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
+    try {
+      const address = server.address();
+      if (!address || typeof address === "string") throw new Error("No HTTP listener");
+      const cancel = async (model: string, user: string) => {
+        const response = await fetch(`http://127.0.0.1:${address.port}/models/${model}/import/${second}/cancel`, {
+          method: "POST", headers: { authorization: `Bearer ${user}` },
+        });
+        await response.text();
+        return response.status;
+      };
+      expect(await cancel("site-1", "user-other")).toBe(404);
+      expect(await cancel("site-2", rao.id)).toBe(404);
+      mayRead = false;
+      expect(await cancel("site-1", rao.id)).toBe(404);
+      expect((await service.progress(second, { userId: rao.id }))?.status).toBe("converting");
+      mayRead = true;
+      expect(await cancel("site-1", rao.id)).toBe(200);
+    } finally {
+      await new Promise<void>(resolve => server.close(() => resolve()));
+    }
     for (let i = 0; i < 20 && (await service.progress(second, { userId: rao.id }))?.status === "converting"; i++) await settle();
     expect(await service.progress(second, { userId: rao.id })).toMatchObject({ status: "cancelled", branch: null, error: "Stopped. Nothing was converted and Main didn't change." });
     expect((await host.registry.list("site-1")).map((b) => b.name)).toEqual(["Proposal"]);
