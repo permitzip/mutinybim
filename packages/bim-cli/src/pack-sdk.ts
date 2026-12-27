@@ -547,7 +547,8 @@ async function cmdVerify(io: MutinyIo, a: Args): Promise<{ body: unknown; text: 
   const keys = await trustedKeys(io, a.named.get("trust"));
   const { path, files } = await readPackage(io, a.positional[0]);
   const v = await verifyPackage(files, { identity: registryFor(keys) });
-  const checks = Object.entries(v.checks).map(([name, c]) => ({ name, status: c.status, problems: c.problems, notes: c.notes }));
+  // A record literal keeps Object.entries typed as PackageCheck for every named check.
+  const checks = Object.entries({ ...v.checks }).map(([name, c]) => ({ name, status: c.status, problems: c.problems, notes: c.notes }));
   const lines = [
     `${path}: ${v.ok ? "every check passes" : "some checks fail"}${v.manifest ? ` (${v.manifest.name} ${v.manifest.version}, ${v.digest})` : ""}.`,
     ...checks.map((c) => `  ${c.name}: ${c.status}${c.problems.length > 0 ? ` - ${c.problems.join(" ")}` : ""}`),

@@ -11,7 +11,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { IdentityProviderRegistry, createMlDsa87Provider, type MlDsa87PublicKey } from "@permitzip/bim-kernel";
+import { IdentityProviderRegistry, createMlDsa87Provider, mlDsa87KeyId, type MlDsa87PublicKey } from "@permitzip/bim-kernel";
 import { RegistryClient, packPackageTgz, readPackageTar, unpackPackageTgz, type PackageCodec } from "@permitzip/bim-library";
 import { checkOutsidePackage } from "@permitzip/bim-pack/install";
 import { runMutiny, type MutinyIo } from "../src/cli";
@@ -112,6 +112,25 @@ describe("mutiny pack, scaffold to registry", () => {
     expect(manifest.contents[0].hash).toMatch(/^sha512:[0-9a-f]{128}$/);
     expect([...files.keys()].some((p) => p.startsWith("signatures/"))).toBe(false);
     expect((await pack("build", at("broken"))).err).toMatch(/Not built/);
+  });
+
+  it("reports the failed signature separately from passing file checks on an unsigned build", async () => {
+    // No signature exists to verify, so the provider never imports this fixture as a key.
+    const bytes = Uint8Array.of(1, 2, 3);
+    const trust = at("unused.pub.json");
+    writeFileSync(trust, JSON.stringify({
+      format: "mutinybim-pack-public-key", alg: "ml-dsa-87", provider: "pack-key", subject: "garden-author",
+      publicKey: Buffer.from(bytes).toString("base64url"), keyId: mlDsa87KeyId(bytes),
+    }));
+    const result = await pack("verify", tgz(), "--trust", trust);
+    expect(result.code).toBe(1);
+    expect(result.json).toMatchObject({
+      ok: false,
+      checks: expect.arrayContaining([
+        expect.objectContaining({ name: "hashes", status: "pass", problems: [] }),
+        expect.objectContaining({ name: "signature", status: "fail", problems: [expect.stringContaining("Nobody signed")] }),
+      ]),
+    });
   });
 
   it("refuses to publish an unsigned package", async () => {
