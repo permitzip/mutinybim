@@ -87,8 +87,11 @@ function carriesFraming(ctx: RuleContext, wall: Wall, station: WallHeadStation, 
   const side = wall.thickness / 2;
   const at = (along: number, across: number) => ({ x: wall.start.x + ux * along - uy * across, y: wall.start.y + uy * along + ux * across });
   const stretch = [at(from, -side), at(to, -side), at(to, side), at(from, side)];
-  const seat = prismConvex(stretch, low, low + fitMm);
-  const underside = prismConvex(stretch, high - fitMm, high);
+  // Penetration must exceed round-off. Include contact at the exact fit
+  // limit, even when the project sets zero allowance.
+  const probeDepth = fitMm + 2 * ROUND_OFF_MM;
+  const seat = prismConvex(stretch, low, low + probeDepth);
+  const underside = prismConvex(stretch, high - probeDepth, high);
   const box: Aabb = {
     min: { x: Math.min(...stretch.map((p) => p.x)), y: Math.min(...stretch.map((p) => p.y)), z: low },
     max: { x: Math.max(...stretch.map((p) => p.x)), y: Math.max(...stretch.map((p) => p.y)), z: high },
@@ -99,7 +102,7 @@ function carriesFraming(ctx: RuleContext, wall: Wall, station: WallHeadStation, 
     if (member === undefined || (member && !phaseCoversOverlap(organizationOf(ctx.model), member, wall, station.structure.element))) continue;
     for (const piece of body.pieces()) {
       // A stud or a column that runs on down past the wall top stands beside the wall.
-      if (piece.points.some((p) => p.z < low - fitMm)) continue;
+      if (piece.points.some((p) => p.z < low - fitMm - ROUND_OFF_MM)) continue;
       if (penetration(piece, seat) > ROUND_OFF_MM && penetration(piece, underside) > ROUND_OFF_MM) return true;
     }
   }
@@ -137,7 +140,7 @@ export const wallTopStructureGapRule: RuleDef = {
     for (const station of wallHeadStations(ctx.model, wall)) {
       if (!station.structureFlat || station.gapMm <= minMm + ROUND_OFF_MM || station.gapMm > maxMm + ROUND_OFF_MM) continue;
       if (worst && station.gapMm <= worst.gapMm) continue;
-      if (underMember(ctx, wall, station) || carriesFraming(ctx, wall, station, Math.max(minMm, 1))) continue;
+      if (underMember(ctx, wall, station) || carriesFraming(ctx, wall, station, minMm)) continue;
       worst = station;
     }
     if (!worst) return;

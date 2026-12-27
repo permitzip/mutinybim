@@ -11,10 +11,13 @@ import { structural, units, type ScriptContext } from "@permitzip/bim-script";
 import { edit, floor, wall, WALL_TOP } from "../../bim-pack-structural/__tests__/fixtures/steel-deck";
 
 const { in: inch } = units;
-const short = (model: ModelState) => withModelStatePacks(model, () => {
+const short = (model: ModelState, minGapIn?: number) => withModelStatePacks(model, () => {
   const engine = new LintEngine();
   engine.build(model, []);
-  return engine.check({ config: DEFAULT_LINT_CONFIG }).filter((f) => f.rule === "wall-top-structure-gap").map((f) => f.elementIds.find((id) => id !== "FL2")).sort();
+  const config = minGapIn === undefined ? DEFAULT_LINT_CONFIG : {
+    ...DEFAULT_LINT_CONFIG, rule_overrides: { "wall-top-structure-gap": { params: { min_gap_in: minGapIn } } },
+  };
+  return engine.check({ config }).filter((f) => f.rule === "wall-top-structure-gap").map((f) => f.elementIds.find((id) => id !== "FL2")).sort();
 });
 const bearing = (top = WALL_TOP) => (ctx: ScriptContext) => { wall(ctx, "wW", [2.75, 0], [2.75, 144], top); wall(ctx, "wE", [189.25, 0], [189.25, 144], top); };
 /** 2x10 joists are 9-1/4 in deep. */
@@ -42,5 +45,12 @@ describe("wall tops under a framed floor", () => {
 
   it("still reports bearing walls that stop an inch below their joists", async () => {
     expect(short(await floor({ holes: [], walls: bearing(WALL_TOP - 1) }))).toEqual(["wE-1", "wW-1"]);
+  });
+
+  it("honors a fit allowance smaller than a millimeter where joists meet a wall", async () => {
+    const below = await floor({ holes: [], walls: bearing(WALL_TOP - 0.02) });
+    expect(short(below, 0.01)).toEqual(["wE-1", "wW-1"]);
+    expect(short(below, 0.02)).toEqual([]);
+    expect(short(await floor({ holes: [] }), 0)).toEqual([]);
   });
 });
