@@ -2,7 +2,7 @@ import type { ConvexPieceOptions, ConvexPieces, SolidProgram, TriangleMesh } fro
 import { canonicalJson } from "../canonical";
 import type { ParamValue } from "../types";
 import { timedWork } from "../work-clock";
-import { fileShapeKeys, shapesFromFiles } from "./bodies";
+import { fileShapeKeys, importedBodiesEpoch, shapesFromFiles } from "./bodies";
 import type { DetailLevel } from "./schema";
 import { isSolidProgramModel, type AnyPartModel } from "./schema-3";
 import { skinText } from "./skin";
@@ -15,6 +15,11 @@ export interface PartMeshProvider {
 
 export let partMeshProvider: PartMeshProvider | null = null;
 export let partMeshProviderGeneration = 0;
+
+/** Both the host engine and its imported files can become available after a drawing is cached. */
+export function partGeometryEpoch(): string {
+  return `${partMeshProviderGeneration}|${importedBodiesEpoch()}`;
+}
 
 export function registerPartMeshProvider(next: PartMeshProvider | null): void {
   partMeshProvider = next && {

@@ -16,7 +16,7 @@ import { resolve } from "node:path";
 import { promisify } from "node:util";
 import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { IFC_MESH_PART_IDS } from "../../bim-first-party/src/seed/showcase-ifc-mesh";
-import { withShowcaseFixture } from "../../bim-first-party/testing/showcase";
+import { cutTo, withShowcaseFixture } from "../../bim-first-party/testing/showcase";
 import { parseCadFile } from "@permitzip/bim-cad";
 import { danglingReferences, entityCounts, exportIfc, importIfc, readStep, type StepToken } from "@permitzip/bim-ifc";
 import { buildSheetSceneFor, buildViewScene, builtinPartType, dimensionLabels, elementsAabb, executeCommand, fieldText, gridArcOf, landImport, lengthText, measureElement, meshFileBodyOf, partConnector, ringPoint, runNeighbours, sceneToSvg, segmentRings, sheetDrawingArea, withUpgradePolicy, type BimElement, type DrawingItem, type ModelState } from "@permitzip/bim-kernel";
@@ -961,7 +961,15 @@ describe("examples: every showcase script runs through the core tools", () => {
     const clashes = { scope: "touched", types: ["hard"], detail: "compact", compare: true };
     const pair = ["g911-cornice", "g911-pergola-1"];
     const sorted = (ids: readonly string[]) => [...ids].sort();
-    const lowered = await runScriptThroughCoreTools(freshShowcase("type-edit-reach"), source, { repoRoot: REPO_ROOT, apply: true, clashes });
+    // Sibling showcase-type-edit-reach-g911.test.ts checks the whole campus
+    // for neighbours and the same single collision. Keep the complete G-911
+    // study and its dependencies within the real post-save check budget.
+    const campus = freshShowcase("type-edit-reach");
+    const study = cutTo(campus, Object.keys(campus.elements).filter((id) => id.includes("g911")));
+    for (const id of ["g911-pergola-1", "g911-pergola-2"]) {
+      expect(study.elements[id]).toMatchObject({ kind: "part", typeId: "g911-pergola-type" });
+    }
+    const lowered = await runScriptThroughCoreTools(study, source, { repoRoot: REPO_ROOT, apply: true, clashes });
     expect(lowered.preview).toMatchObject({ status: "previewed", clashes: { scope: "touched", total: 1, by_rule: { "clash-hard": 1 } } });
     expect(lowered.preview?.report).toContainEqual({ label: "G-911 | touched-scope clashes", value: [pair] });
     const changes = (lowered.preview?.clashes as ClashReport).changes;
@@ -970,6 +978,7 @@ describe("examples: every showcase script runs through the core tools", () => {
     const shown = (lowered.preview?.clashes as ClashReport).findings ?? [];
     expect(shown.map((f) => sorted("elements" in f ? f.elements : f.elementIds))).toEqual([pair]);
     expect(lowered.applied).toMatchObject({ status: "saved", verification: { verdict: "verified with new findings", findings: { resolved: 0 } } });
+    expect(lowered.applied?.verification).not.toHaveProperty("findings.note");
     const introduced = (lowered.applied?.verification as { findings: { introduced: { rule: string; element_ids: string[] }[] } }).findings.introduced;
     expect(introduced.map((f) => [f.rule, sorted(f.element_ids)])).toEqual([["clash-hard", pair]]);
 
@@ -978,6 +987,7 @@ describe("examples: every showcase script runs through the core tools", () => {
       introduced: 0, retained: 0, resolved: 1, findings: [{ change: "resolved", elementIds: expect.arrayContaining(pair) }],
     } } });
     expect(raised.applied).toMatchObject({ status: "saved", verification: { verdict: "verified", findings: { introduced: [], resolved: 1 } } });
+    expect(raised.applied?.verification).not.toHaveProperty("findings.note");
   }, 180_000);
 
   it("footing-clash previews strict Showcase trials separately from existing clashes", async () => {
@@ -2171,6 +2181,24 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   }, 120_000);
 
+  it("version-delta says why it can't compare on a model server without saved versions, without applying anything (#2274)", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["version-delta"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(result.steps).toBe(0);
+    expect(result.report).toEqual([{ label: "Version change", value: { compared: false, reason: expect.stringContaining("doesn't keep saved versions") } }]);
+  }, 120_000);
+
+  it("quantity-change-block with showcase reads the storm network's quantity change and places it as a live block on G-936 (version-delta, #2274)", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["quantity-change-block"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    const [read] = result.report as unknown as [{ label: string; value: { notInModel: string[]; lines: { change: string; elements: string[] }[] } }];
+    expect(read.label).toBe("Quantity change");
+    expect(read.value.notInModel).toEqual([]);
+    expect(read.value.lines.map((l) => l.change)).toEqual(["+1 manhole", "+1 outfall", "+2 storm inlet", '+106 ft of 15" reinforced concrete pipe', '+18 ft of 18" reinforced concrete pipe']);
+    const sheet = Object.values(result.model.elements).find((e) => e.kind === "sheet" && (e as { number?: string }).number === "G-936");
+    expect(sheet).toBeDefined();
+    const placed = Object.values(result.model.elements).find((e) => e.kind === "drawing_item" && (e as { block?: { calc?: { template?: string } } }).block?.calc?.template === "kernel.quantity_change" && e.id !== "block-g935-version-change");
+    expect((placed as { block: { calc: { options: Record<string, string> } } }).block.calc.options).toEqual({ from: "Issue 1", to: "Issue 2", added: "ci-1,ci-2,smh-1,of-1,st-101-s1,st-102-s1,st-103-s1" });
+  }, 120_000);
+
   it("blocking-input asks for the pad height every option waits on and ranks none, without applying anything", async () => {
     const result = await run("blocking-input");
     expect(result.steps).toBe(0);
@@ -2717,10 +2745,11 @@ describe("examples: every showcase script runs through the core tools", () => {
 
   it("facade-bracket-placement: a free bracket row bearing on a turned facade's outside face is in the building; 300 mm off, it is not", async () => {
     const { report, label } = await run("facade-bracket-placement");
-    const parts = report?.find((r) => r.label === "Parts")?.value as { onFace: string; offWall: string; bench: string };
+    const parts = report?.find((r) => r.label === "Parts")?.value as { onFace: string; offWall: string; bench: string; fascia: string; siteLight: string };
     const found = report?.find((r) => r.label === "Findings")?.value as { rule: string; elements: string[]; message: string }[];
     const of = (id: string) => found.filter((f) => f.elements.includes(id)).map((f) => f.rule);
     expect(of(parts.onFace)).toEqual([]);
+    expect([...of(parts.fascia), ...of(parts.siteLight)]).toEqual([]);
     expect(of(parts.offWall)).toEqual(["outside-building"]);
     expect(found.find((f) => f.elements.includes(parts.offWall))?.message).toMatch(/^EB-2 is outside the modeled footprint/);
     expect(of(parts.bench)).toEqual(["outside-building"]);
