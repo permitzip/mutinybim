@@ -125,3 +125,22 @@ describe("where a roof ends", () => {
     expect(clashes(m, hood, 3000, 0)).toEqual(["clash-hard a"]);
   });
 });
+
+test("a high-side support cuts through the slope even when the whole part's center is above it", () => {
+  // The roof top at the middle is 200 mm above datum and 700 mm under the uphill leg.
+  const support = (foot: number): Geometry => [
+    { kind: "box", center: [0, 0, 1000], size: [200, 2200, 100] },
+    { kind: "box", center: [0, 1000, (foot + 950) / 2], size: [200, 200, 950 - foot] },
+  ];
+  expect(clashes(roofed("eave"), support(250), 3000, 0)).toEqual(["clash-hard a"]);
+  expect(clashes(roofed("eave"), support(590), 3000, 0)).toEqual([]);
+});
+
+test("a downhill post can pierce both faces below the center elevation, but a hanger stays clear", () => {
+  const post = (top: number): Geometry => [
+    { kind: "box", center: [0, 0, -1000], size: [200, 2200, 100] },
+    { kind: "box", center: [0, -1000, (top - 950) / 2], size: [200, 200, top + 950] },
+  ];
+  expect(clashes(roofed("eave"), post(-200), 3000, 0)).toEqual(["clash-hard a"]);
+  expect(clashes(roofed("eave"), post(-410), 3000, 0)).toEqual([]);
+});

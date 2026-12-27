@@ -16,7 +16,7 @@ import { finish, type Steps } from "../../turns";
 import { linkedDrawingRules } from "./linked-drawings";
 import { bearsOnThisWall } from "./footprint";
 import { bearingContact } from "./bearing-contact";
-import { CLASH_OUTLINE, framingThroughShell, goesUnderRoof } from "./shell-crossings";
+import { CLASH_OUTLINE, framingThroughShell, crossesRoofFace } from "./shell-crossings";
 
 /**
  * Clashes between solids: ours against ours, ours against linked models.
@@ -34,8 +34,8 @@ import { CLASH_OUTLINE, framingThroughShell, goesUnderRoof } from "./shell-cross
  * A body can also intersect a linked roof or slab away from its base.
  * A part that comes up through one of our roofs (a connector, a sleeve, a
  * support) is clash-hard unless it fits an opening there. One that stands on
- * the roof is not (`comesThroughRoof`), nor is one that lies along its slope
- * and stays above its underside, such as a valley flashing (`goesUnderRoof`).
+ * the roof is not, nor is one that lies along its slope
+ * and stays above its underside, such as a valley flashing (`crossesRoofFace`).
  * An analytical stand-in (`analytical.stand_in`, the kernel's
  * `isAnalyticalStandIn`) repeats a linked model's element so loads can read
  * it: it is in no pair, on either side. The linked element is the solid.
@@ -229,21 +229,17 @@ function underOpening(ctx: RuleContext, body: BodyRecord, host: BimElement): boo
 }
 
 /**
- * Whether a part comes up through this roof, read at the part's middle. One that stands on the roof, by the rule
- * placement reads (`faceHoldsUp`: from the roof's underside up), doesn't. A curb or a sleeve that starts below the roof
- * does, however high it goes. A solid part must reach the roof's top too: what stops short of it (a hanger, a joist, an
- * attic unit) is fixed to the roof or under it, not through it. The middle alone can't tell for a part that lies along a
- * slope: `goesUnderRoof` settles that once the pair is known to meet.
+ * At a support or sleeve's center, apply the same seating test as placement.
+ * This can establish that the part spans the roof, but cannot rule a crossing
+ * out: on a slope a different leg may pierce both faces away from the center.
  */
-function comesThroughRoof(ctx: RuleContext, part: Extract<BimElement, { kind: "part" }>, body: BodyRecord, roofId: string): boolean {
-  const roof = ctx.model.elements[roofId];
-  const row = roof ? surfaceFaceRow(roof.kind) : null;
-  if (!roof || !row) return false;
+function spansAtCenter(ctx: RuleContext, body: BodyRecord, roof: BimElement): boolean {
+  const row = surfaceFaceRow(roof.kind);
+  if (!row) return false;
   const { min, max } = body.box;
   const tolMm = ctx.config.tolerance_in * MM_PER_IN;
   const face = row.faceAt(roof, ctx.model.elements, { x: (min.x + max.x) / 2, y: (min.y + max.y) / 2 });
-  if (face === null || faceHoldsUp(row.role, face, min.z, tolMm)) return false;
-  return max.z >= face.top - tolMm || isHollowPart(ctx.model.elements, part);
+  return face !== null && !faceHoldsUp(row.role, face, min.z, tolMm) && max.z >= face.top - tolMm;
 }
 
 interface WallFootprint {
@@ -610,7 +606,7 @@ function* pairSteps(ctx: RuleContext, el: BimElement): Steps<PairResult[]> {
       // part (a curb, a connector, a support) that comes up through it, but not equipment or a curb seated on the roof.
       if (other.kind === "roof") {
         if (el.kind !== "run_segment" && el.kind !== "run_fitting" && el.kind !== "duct_segment" &&
-          !(el.kind === "part" && comesThroughRoof(ctx, el, body, other.elementId))) continue;
+          !(isPart && body.box.min.z < other.box.max.z && body.box.max.z >= other.box.min.z)) continue;
       } else if (!OUR_OBSTACLES.has(other.kind)) continue;
       if (isAnalyticalStandIn(ctx.model.elements[other.elementId])) continue;
       if (ctx.joined(el.id, other.elementId)) continue;
@@ -650,8 +646,11 @@ function* pairSteps(ctx: RuleContext, el: BimElement): Steps<PairResult[]> {
       ? linkedFaceCrossing(body.pieces(), other.box, other.trianglesMm, ctx.config.tolerance_in * MM_PER_IN)
       : undefined;
     if (!linkedFace && measure.kind === "gap" && measure.gapMm >= clearanceMm) continue;
-    // Read at its middle it starts below the roof, but what lies along a slope (a valley flashing) never leaves the roof's thickness.
-    if (isPart && other.kind === "roof" && obstacle && !goesUnderRoof(ctx, body.pieces(), obstacle)) continue;
+    // Keep a flashing in the thickness clear. An offset leg can still cross a sloped roof on its own.
+    if (isPart && other.kind === "roof" && obstacle) {
+      const spans = spansAtCenter(ctx, body, obstacle) || isHollowPart(ctx.model.elements, el);
+      if (!crossesRoofFace(ctx, body.pieces(), obstacle, spans)) continue;
+    }
     const shell = isPart && isHollowBody(body.pieces());
     // A part in a wall opening (a unit's wall plenum in its louver opening, a sleeve in its bore) never meets the wall.
     // Cache the opening result with the measured pair so hard, soft and
