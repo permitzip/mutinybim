@@ -34,7 +34,8 @@ import { GEOMETRY_PART_MECHANISM_1_FEATURE, partModelHasFileSkins, partModelHasS
 import { PARTS_POSITION_VALUES_FEATURE } from "./part-model/clearance";
 import { PARTS_INTERACTION_GRIPS_FEATURE } from "./part-model/grips";
 import { partBehaviorIssues, partBehaviorsSchema } from "./part-model/behavior-point";
-import { isPartMaterialRef, partBodyMaterials, PARTS_MATERIALS_FEATURE, partMaterialsSchema, partOwnMaterial } from "./materials/part-materials";
+import { MATERIALS_PAINT_2_FEATURE } from "./materials/painting";
+import { isPartMaterialRef, materialsNeedPaint2, partBodyMaterials, PARTS_MATERIALS_FEATURE, partMaterialsSchema, partOwnMaterial } from "./materials/part-materials";
 import { PARTS_BEHAVIORS_FEATURE, type PartBehaviorSubject } from "./part-model/behaviors";
 import { CARRY_TRIGGER, interactionNeedsFeature2, PARTS_INTERACTIONS_2_FEATURE, PARTS_INTERACTIONS_FEATURE, partInteractionsSchema } from "./part-model/interactions";
 import { PARTS_SECTIONS_FEATURE, partSectionCurveRefSchema, partSectionIssues, partSectionLinkSchema, partSectionLinksIssues, partSectionSchema } from "./part-model/sections";
@@ -2124,6 +2125,7 @@ export function partTypeProtocolFeatures(def: PartTypeDefinition): string[] {
   if (def.interactions?.some(interactionNeedsFeature2)) out.push(PARTS_INTERACTIONS_2_FEATURE);
   if (def.behaviors) out.push(PARTS_BEHAVIORS_FEATURE);
   if (def.materials) out.push(PARTS_MATERIALS_FEATURE);
+  if (materialsNeedPaint2(def.materials)) out.push(MATERIALS_PAINT_2_FEATURE);
   if ((def.sections && def.sections.length > 0) || (def.curves && Object.keys(def.curves).length > 0) || def.scheduleKey) {
     out.push(PARTS_SECTIONS_FEATURE);
   }

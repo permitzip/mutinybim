@@ -3,7 +3,7 @@ import { skinWears } from "../part-model/schema-2";
 import type { PartTypeDefinition } from "../parts";
 import type { MaterialDef } from "./contract";
 import { MATERIAL_FIELDS } from "./material-fields";
-import { contentKey, PAINT_LAYERS, PAINT_LIMITS, paintingCost, paintPictures, texturesWithoutPictures, type PictureKept, type PictureRef } from "./painting";
+import { contentKey, PAINT_LAYERS, PAINT_LIMITS, paintingCost, paintPictures, texturesNeedPaint2, texturesWithoutPictures, type PictureKept, type PictureRef } from "./painting";
 
 /**
  * Materials a part type brings with it. A saved part, and one a person wears,
@@ -32,14 +32,22 @@ export type PartMaterial = z.infer<typeof partMaterialSchema>;
 export const partMaterialsSchema = z.array(partMaterialSchema).max(PART_MATERIAL_LIMITS.materials).superRefine((materials, ctx) => {
   const seen = new Set<string>();
   const total = { coords: 0, pixels: 0, drawn: 0, filled: 0, pictures: 0 };
-  for (const { id, textures } of materials) {
+  // Materials that show the same painting share one drawing of it, so its pixels count once.
+  const drawnOnce = new Set<string>();
+  for (const { id, color, roughness, textures } of materials) {
     if (seen.has(id)) ctx.addIssue({ code: "custom", message: `The part has two materials called ${id}` });
     seen.add(id);
     for (const layer of PAINT_LAYERS) {
       const painting = textures?.paint?.[layer];
       if (!painting) continue;
       const cost = paintingCost(painting);
-      for (const key of ["coords", "drawn", "filled", "pictures"] as const) total[key] += cost[key];
+      total.coords += cost.coords;
+      total.pictures += cost.pictures;
+      const key = [layer, layer === "color" ? color : layer === "roughness" ? roughness : "", textures?.cutout !== undefined, contentKey(painting)].join("|");
+      if (drawnOnce.has(key)) continue;
+      drawnOnce.add(key);
+      total.drawn += cost.drawn;
+      total.filled += cost.filled;
       total.pixels += painting.width * painting.height;
     }
   }
@@ -48,6 +56,14 @@ export const partMaterialsSchema = z.array(partMaterialSchema).max(PART_MATERIAL
     if (total[key] > PART_MATERIAL_LIMITS[key]) ctx.addIssue({ code: "custom", message: `The part's paintings hold ${Math.ceil(total[key])} ${what[key]} together; the most is ${PART_MATERIAL_LIMITS[key]}` });
   }
 });
+
+/** Whether a part type's own materials need a peer that reads `materials:paint_2`. */
+export function materialsNeedPaint2(materials: readonly PartMaterial[] | undefined): boolean {
+  if (!materials) return false;
+  // An older peer counts a painting for every material that shows it.
+  const counted = materials.reduce((sum, { textures }) => sum + PAINT_LAYERS.reduce((all, layer) => all + (textures?.paint?.[layer]?.width ?? 0) * (textures?.paint?.[layer]?.height ?? 0), 0), 0);
+  return counted > PART_MATERIAL_LIMITS.pixels || materials.some((m) => texturesNeedPaint2(m.textures));
+}
 
 export interface OwnsMaterials {
   readonly materials?: readonly PartMaterial[] | undefined;

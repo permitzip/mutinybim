@@ -15,9 +15,9 @@ describe("a rigged file", () => {
     expect([...rig.boneIndex.slice(8, 12)]).toEqual([1, 0, 0, 0]);
     expect(near(rig.boneWeight.slice(8, 12))).toEqual([0.75, 0.25, 0, 0]);
     expect(rig.pieces).toEqual([{ material: 0, from: 0, count: 6 }]);
-    expect(rig.materials).toEqual([{ name: "Cloth", color: "#ff8000", metalness: 0, roughness: 0.8, bothSides: true, picture: 0 }]);
-    expect(rig.pictures.map((p) => [p.type, p.bytes.length])).toEqual([["image/png", 24]]);
-    expect(rig.notes).toEqual([expect.stringContaining("normal maps")]);
+    expect(rig.materials).toEqual([{ name: "Cloth", color: "#ff8000", metalness: 0, roughness: 0.8, bothSides: true, picture: 0, normal: 1, normalScale: 0.5, shine: 1 }]);
+    expect(rig.pictures.map((p) => [p.type, p.bytes.length])).toEqual([["image/png", 24], ["image/png", 24]]);
+    expect(rig.notes).toEqual(["1 material tints its picture; the picture is shown as it is"]);
   });
 
   it("stands as the file does when it's opened, not as it was bound", () => {
@@ -65,11 +65,64 @@ describe("a rigged file", () => {
     expect(rig.pieces).toEqual([{ material: 0, from: 0, count: 6 }, { material: 1, from: 6, count: 6 }]);
   });
 
+  it.each([
+    ["cut where its picture is clear", { alphaMode: "MASK", alphaCutoff: 0.4, pbrMetallicRoughness: { baseColorTexture: { index: 0 } } }, { cutout: 0.4 }],
+    ["cut low on a soft edge, so the ends of hairs stay", { alphaMode: "BLEND", pbrMetallicRoughness: { baseColorTexture: { index: 0 } } }, { cutout: 0.35 }],
+    ["seen through all over", { alphaMode: "BLEND", pbrMetallicRoughness: { baseColorFactor: [1, 1, 1, 0.3] } }, { opacity: 0.3 }],
+  ])("reads a material %s", (_, material, want) => {
+    const [read] = readRiggedGltf(arm({ doc: { materials: [material] } })).materials;
+    expect({ cutout: read?.cutout, opacity: read?.opacity }).toEqual({ cutout: undefined, opacity: undefined, ...want });
+  });
+
   it("says what it left out", () => {
-    const { notes } = readRiggedGltf(arm({ prim: { targets: [{}] }, doc: { animations: [{}, {}], cameras: [{}], materials: [{ alphaMode: "BLEND" }] } }));
-    expect(notes.join("\n")).toMatch(/2 movements didn't come in.*PartBuilder.avatar/);
+    const { notes } = readRiggedGltf(arm({ prim: { targets: [{}] }, doc: { animations: [{ name: "Blink", channels: [], samplers: [] }], cameras: [{}], materials: [{ alphaMode: "BLEND", pbrMetallicRoughness: { baseColorTexture: { index: 0 }, baseColorFactor: [0.5, 1, 1, 1] } }] } }));
+    expect(notes.join("\n")).toMatch(/movement Blink didn't come in/);
     expect(notes.join("\n")).toMatch(/face shapes/);
-    expect(notes.join("\n")).toMatch(/1 see-through material came in solid/);
+    expect(notes.join("\n")).toMatch(/1 material with a soft see-through edge has a clean one here/);
+    expect(notes.join("\n")).toMatch(/1 material tints its picture/);
+  });
+
+  /** The upper bone turns a quarter about the file's front and back, while the lower one goes a metre forward or slides back under it. */
+  const moving = (name: string, along: number, times: readonly number[] = [0, 1, 2]) => arm({
+    doc: { animations: [{ name, channels: [{ sampler: 0, target: { node: 2, path: "rotation" } }, { sampler: 1, target: { node: 1, path: "translation" } }, { sampler: 1, target: { node: 0, path: "weights" } }], samplers: [{ input: 9, output: 10 }, { input: 9, output: 11 }] }] },
+    more: [["SCALAR", 5126, times], ["VEC4", 5126, [0, 0, 0, 1, 0, 0, Math.SQRT1_2, Math.SQRT1_2, 0, 0, 0, 1]], ["VEC3", 5126, [0, 0, 0, 0, 0.1, along / 2, 0, 0, along]]],
+  });
+
+  it("brings its movements as the positions its bones go through", () => {
+    const { moves: [walk], notes } = readRiggedGltf(moving("Walk", 1));
+    expect(notes).toEqual(["1 material tints its picture; the picture is shown as it is"]);
+    expect(walk).toMatchObject({ name: "Walk", seconds: 2, center: 0, travelMm: 1000 });
+    // Only the bone that turns beside the one it hangs from, about the part's forward axis.
+    expect(walk?.turns.map((t) => t.bone)).toEqual([1]);
+    const by = walk?.turns[0]?.by ?? [];
+    expect(by).toHaveLength(48);
+    expect([0, 4, 8, 12].map((p) => by.slice(p * 3, p * 3 + 3))).toEqual([[0, 0, 0], [45, 0, 0], [90, 0, 0], [45, 0, 0]]);
+    // It rises 100 mm half way, and the metre it covers is the ground's, not the figure's.
+    expect(walk?.shift.slice(8 * 3, 8 * 3 + 3)).toEqual([0, 0, 100]);
+    expect(readRiggedGltf(moving("Walk", 1), { moves: [] }).moves).toEqual([]);
+    expect(() => readRiggedGltf(moving("Walk", 1), { moves: ["Run"] })).toThrow(/no movement "Run".*are Walk/);
+    expect(() => readRiggedGltf(moving("Walk", 1, [0, 2, 1]))).toThrow(/keys that don't match/);
+  });
+
+  it("doesn't give a second back to what the file already draws from both sides", () => {
+    const thin = { doc: { materials: [{ name: "Hair", doubleSided: true }] } };
+    const once = readRiggedGltf(arm(thin));
+    expect(once.materials[0]?.bothSides).toBe(true);
+    const [a = 0, b = 0, c = 0] = [...once.indices];
+    const twice = arm({ doc: { ...thin.doc, meshes: [{ primitives: [{ attributes: { POSITION: 0, NORMAL: 1, TEXCOORD_0: 2, JOINTS_0: 3, WEIGHTS_0: 4 }, indices: 9, material: 0 }] }] }, more: [["SCALAR", 5123, [a, b, c, a, c, b]]] });
+    expect(readRiggedGltf(twice).materials[0]?.bothSides).toBe(false);
+  });
+
+  it("stands as one of its movements begins when asked, not as it was drawn", () => {
+    // The movement starts with the upper bone already turned a quarter.
+    const turned = [0, 0, Math.SQRT1_2, Math.SQRT1_2];
+    const file = arm({ doc: { animations: [{ name: "Rest", channels: [{ sampler: 0, target: { node: 2, path: "rotation" } }], samplers: [{ input: 9, output: 10 }] }] }, more: [["SCALAR", 5126, [0, 1]], ["VEC4", 5126, [...turned, ...turned]]] });
+    const standing = readRiggedGltf(file, { stand: "Rest" });
+    expect([...standing.positions]).toEqual([...readRiggedGltf(arm({ upper: { rotation: turned } })).positions]);
+    expect([...standing.positions]).not.toEqual([...readRiggedGltf(file).positions]);
+    // Nothing is left for its joints to do.
+    expect(standing.moves[0]?.turns ?? []).toEqual([]);
+    expect(() => readRiggedGltf(file, { stand: "Run" })).toThrow(/no movement "Run" to stand as.*are Rest/);
   });
 
   it.each([
