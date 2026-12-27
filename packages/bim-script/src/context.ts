@@ -515,6 +515,10 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
   const seed: RunSeed = { scriptHash: input.scriptHash, values: input.values, revision: input.slice.seedRevision ?? input.slice.revision };
   const random = seededRandom(seed);
   let counter = 0;
+  // A shared-only script never runs on a slice that carries private notes, whichever host built it.
+  if (definition.manifest.reads.sharedOnly === true && input.slice.includePrivateNotes === true) {
+    throw new ScriptRunError("This script drafts from the shared view only (reads: { sharedOnly: true }), but its model slice included private notes. Nothing was run. Run it again where the host leaves private notes out.");
+  }
   const hostAllowsPrivateNotes = input.slice.includePrivateNotes === true;
   const allowPrivate = (requested?: boolean): boolean => hostAllowsPrivateNotes && requested !== false;
   const rawInitialModel: ModelState = sliceAsModel(input.slice);
@@ -1261,7 +1265,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
     const defaultBranchLabel =
       chosen.action === "pull_comment" ? "Post a model pull request comment"
         : chosen.action === "merge_into"
-        ? `Merge ${chosen.source ? `branch "${chosen.source}"` : "the current branch"} into branch "${chosen.target}"${chosen.summary ? `: ${chosen.summary}` : ""}`
+        ? `Merge ${chosen.includeIds ? "selected elements from " : ""}${chosen.source ? `branch "${chosen.source}"` : "the current branch"} into branch "${chosen.target}"${chosen.summary ? `: ${chosen.summary}` : ""}`
         : chosen.action === "rebase"
           ? `Rebase current branch onto ${chosen.onto === "main" ? "Main" : "its parent"}${chosen.summary ? `: ${chosen.summary}` : ""}`
         : chosen.action === "create"

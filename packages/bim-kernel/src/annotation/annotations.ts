@@ -40,7 +40,7 @@ import { outlineAreaMm2, spaceAreaM2, spaceOutlines } from "../spaces/space-geom
 import { designOccupants } from "../spaces/space-use";
 import { ceilingHeightAtPoint, ceilingHeightText } from "../ceilings/read";
 import { columnVerticalSpan } from "../placement/top-tie";
-import { partPlanOutline, type PlanOutline } from "../drawing/part-outline";
+import { partTagOutline, type PlanOutline } from "../drawing/part-outline";
 import { verticalRunDirection } from "../routing/run-direction";
 import { parseLinkedElementKey } from "../reference-geometry/index-geometry";
 import { linkedAnchorInSection, linkedAnchorItem, linkedAnchorPoint, missingLinkedAnchorWords } from "../reference-geometry/linked-anchors";
@@ -93,6 +93,8 @@ export interface DimensionStyle {
   readonly terminator: (typeof TERMINATORS)[number];
   /** Cap height of the value, paper mm. */
   readonly textSizeMm: number;
+  /** Print in `units` on a model of either system: a shop drawing in millimetres in a feet-and-inches model. Absent: units from the other system read as their pair. */
+  readonly fixedUnits?: boolean;
 }
 
 export const DEFAULT_DIMENSION_STYLE: DimensionStyle = { units: "ft_in", roundTo: 0.125, terminator: "tick", textSizeMm: 2.4 };
@@ -184,7 +186,7 @@ export const LEADER_ARROWS = ["arrow", "filled_arrow", "dot", "filled_dot", "tic
 const vec2 = z.object({ x: z.number().finite(), y: z.number().finite() });
 export const anchorRefSchema = z.object({ elementId: z.string().min(1).max(ELEMENT_ID_MAX_LENGTH), anchor: z.enum(ANCHORS), index: z.number().int().min(0).max(49).optional() }).strict();
 export const dimensionStyleSchema = z
-  .object({ units: z.enum(DIMENSION_UNITS), roundTo: z.number().positive().max(1000), terminator: z.enum(TERMINATORS), textSizeMm: z.number().min(1.5).max(10) })
+  .object({ units: z.enum(DIMENSION_UNITS), roundTo: z.number().positive().max(1000), terminator: z.enum(TERMINATORS), textSizeMm: z.number().min(1.5).max(10), fixedUnits: z.boolean() })
   .partial()
   .strict();
 export const DIMENSION_MAX_OFFSET_MM = 200;
@@ -718,7 +720,8 @@ export function formatLength(mm: number, style: DimensionStyle): string {
       return `${fraction(Math.round(abs / 25.4 / step) * step, step)}"`;
     }
     case "mm":
-      return `${Math.round(abs / style.roundTo) * style.roundTo}`;
+      // Six places drop what the multiplication leaves behind (0.1 x 3), and no more than any step needs.
+      return String(Number((Math.round(abs / style.roundTo) * style.roundTo).toFixed(6)));
     case "m":
       return `${(Math.round(abs / style.roundTo) * style.roundTo / 1000).toFixed(3)}`;
   }
@@ -758,10 +761,12 @@ export function dimensionUnitsOf(system: UnitSystem): readonly DimensionStyle["u
  * units follows the model's (`units`): whole millimetres on a metric model,
  * feet and inches otherwise. Units the style names from the model's own
  * system win; units from the other system read as their pair, so a model
- * switched to metric prints its dimensions in metric.
+ * switched to metric prints its dimensions in metric. A style with
+ * `fixedUnits` keeps the units it names on either.
  */
 export function styleOf(spec: Pick<DimSpec, "style"> | undefined, units: UnitSystem = DEFAULT_UNIT_SYSTEM): DimensionStyle {
   const own = spec?.style ?? {};
+  if (own.fixedUnits && own.units !== undefined) return { ...DEFAULT_DIMENSION_STYLE, ...dimensionUnitStyle(own.units), ...own };
   const base = units === "metric" && own.units === undefined ? METRIC_DIMENSION_STYLE : DEFAULT_DIMENSION_STYLE;
   const pair = own.units === undefined ? undefined : DIMENSION_UNIT_PAIR[units][own.units];
   return pair ? { ...base, ...own, ...dimensionUnitStyle(pair) } : { ...base, ...own };
@@ -1818,20 +1823,30 @@ export function tagHeadBox(itemId: string, lines: readonly string[], at: Vec2, t
   return tagBoxForSize(itemId, w, h, at, rotationDeg, shape);
 }
 
+/** Measure the same words for placement, leader clearance and printing. */
+function tagHeadLayout(model: Pick<ModelState, "elements">, spec: TagSpec) {
+  const tagStyle = styleOfTag(model, spec);
+  const host = model.elements[spec.elementId];
+  const isSpaceTag = host?.kind === "room" || host?.kind === "space";
+  const textLook = resolveTextStyle(model, isSpaceTag ? "space_label" : "tag", tagStyle?.textStyleId);
+  const size = tagTextSizeMm(model, spec);
+  const words = (values: string[]) => textLook?.uppercase || isSpaceTag ? values.map((s) => s.toUpperCase()) : values;
+  const rawColumns = tagColumns(model, spec);
+  const columns = rawColumns ? words(rawColumns) : null;
+  const lines = columns ? [] : words(tagLines(model, spec) ?? ["?"]);
+  const colLayout = columns ? tagColumnLayout(columns, size) : null;
+  const { w, h } = colLayout ?? tagHeadSize(lines, size);
+  return { tagStyle, isSpaceTag, textLook, size, columns, lines, colLayout, w, h };
+}
+
 /** A tag's paper box as drawn in a view: its words, style, shape and turn. Null without a head. */
 export function tagItemBox(model: Pick<ModelState, "elements">, view: ViewElement | null, item: DrawingItem, toPaper: (p: Vec2) => Vec2): AnnotationBox | null {
   const spec = item.tag;
   const head = item.points[0];
   if (!spec || !head) return null;
-  const size = tagTextSizeMm(model, spec);
+  const { w, h } = tagHeadLayout(model, spec);
   const rotation = tagRotationDeg(model, view, spec, toPaper);
-  const shape = tagShape(model, spec);
-  const cols = tagColumns(model, spec);
-  if (cols && cols.length > 0) {
-    const { w, h } = tagColumnLayout(cols, size);
-    return tagBoxForSize(item.id, w, h, toPaper(head), rotation, shape);
-  }
-  return tagHeadBox(item.id, tagLines(model, spec) ?? ["?"], toPaper(head), size, rotation, shape);
+  return tagBoxForSize(item.id, w, h, toPaper(head), rotation, tagShape(model, spec));
 }
 
 /** Outermost crossing of ray `from -> to` with a part's rendered plan symbol outline (model mm); null when none. */
@@ -1956,11 +1971,7 @@ function partDrawnOutline(model: Pick<ModelState, "elements">, view: ViewElement
 
 /** Nearest point on a part's plan outline (used when dragging a leader dot around a part rim). */
 export function snapPointToPartRim(model: Pick<ModelState, "elements">, view: ViewElement, part: Extract<BimElement, { kind: "part" }>, targetModel: Vec2): Vec2 | null {
-  const { outline, bounds } = partPlanOutline(model as ModelState, part, {
-    scale: view.props?.scale ?? 48,
-    symbolScale: view.props?.symbolScale ?? 1,
-    detail: view.props?.detailLevel ?? "medium",
-  });
+  const { outline, bounds } = partTagOutline(model, view, part);
   if (!bounds || outline.length === 0) return null;
   const center = { x: (bounds.min.x + bounds.max.x) / 2, y: (bounds.min.y + bounds.max.y) / 2 };
   const dx = targetModel.x - center.x;
@@ -2092,11 +2103,7 @@ export function tagLeaderTarget(model: Pick<ModelState, "elements">, view: ViewE
     return snapPointToPartRim(model, view, el, spec.anchorPoint) ?? base;
   }
   if (!towardModel) return base;
-  const { outline, bounds } = partPlanOutline(model as ModelState, el, {
-    scale: view.props?.scale ?? 48,
-    symbolScale: view.props?.symbolScale ?? 1,
-    detail: view.props?.detailLevel ?? "medium",
-  });
+  const { outline, bounds } = partTagOutline(model, view, el);
   if (!bounds || outline.length === 0) return base;
   const center = { x: (bounds.min.x + bounds.max.x) / 2, y: (bounds.min.y + bounds.max.y) / 2 };
   return symbolRimPoint(outline, center, towardModel) ?? center;
@@ -2106,21 +2113,11 @@ export function drawTag(ctx: AnnotationDrawContext, item: DrawingItem): Annotati
   const spec = item.tag;
   const head = item.points[0];
   if (!spec || !head) return [];
-  const tagStyle = styleOfTag(ctx.model, spec);
-  const hostEl = ctx.model.elements[spec.elementId];
-  const isSpaceTag = hostEl !== undefined && (hostEl.kind === "room" || hostEl.kind === "space");
-  const textLook = resolveTextStyle(ctx.model, isSpaceTag ? "space_label" : "tag", tagStyle?.textStyleId);
-  const size = tagTextSizeMm(ctx.model, spec);
+  const { tagStyle, isSpaceTag, textLook, size, columns, lines, colLayout, w, h } = tagHeadLayout(ctx.model, spec);
   const leader = tagHasLeader(ctx.model, spec);
-  const rawColumns = tagColumns(ctx.model, spec);
-  const columns = rawColumns ? (textLook?.uppercase || isSpaceTag ? rawColumns.map((c) => c.toUpperCase()) : rawColumns) : null;
-  const rawLines = columns ? null : (tagLines(ctx.model, spec) ?? ["?"]);
-  const lines = rawLines ? (textLook?.uppercase || isSpaceTag ? rawLines.map((l) => l.toUpperCase()) : rawLines) : [];
   const at = ctx.toPaper(head);
   const rotation = tagRotationDeg(ctx.model, ctx.view, spec, ctx.toPaper);
   const shape = tagShape(ctx.model, spec);
-  const colLayout = columns ? tagColumnLayout(columns, size) : null;
-  const { w, h } = colLayout ? { w: colLayout.w, h: colLayout.h } : tagHeadSize(lines, size);
   const box = tagBoxForSize(item.id, w, h, at, rotation, shape);
   const masked = spec.mask ?? tagStyle?.mask ?? (textLook ? textLook.mask : isSpaceTag);
   // The mask goes down first so the outline and words print over it and the linework drawn before it is hidden.
@@ -2194,8 +2191,8 @@ export function drawTag(ctx: AnnotationDrawContext, item: DrawingItem): Annotati
           if (end !== "none") terminator(ctx.prims, tip, sub(tip, last), end);
         }
       } else {
-        const from = edgePoint(box, to);
-        if (len(sub(to, from)) > 1.5) {
+        const from = straightLeaderStart(box, to);
+        if (from) {
           ctx.prims.push({ kind: "line", a: from, b: to, pen: "thin" });
           const end = leaderEndOf(ctx.model, spec);
           if (end !== "none") terminator(ctx.prims, to, sub(to, from), end);
@@ -2245,6 +2242,12 @@ export function tagArrowSegments(at: Vec2, dir: Vec2, lengthMm: number): Array<[
     [tip, add(back, mul(n, head * 0.45))],
     [tip, sub(back, mul(n, head * 0.45))],
   ];
+}
+
+/** A straight leader starts at the box edge and needs more than 1.5 paper mm to print. */
+export function straightLeaderStart(box: AnnotationBox, to: Vec2): Vec2 | null {
+  const from = edgePoint(box, to);
+  return len(sub(to, from)) > 1.5 ? from : null;
 }
 
 /** Where a line from a box's centre to `to` leaves the box. */
