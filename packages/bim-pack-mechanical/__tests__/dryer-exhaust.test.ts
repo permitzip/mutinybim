@@ -128,6 +128,16 @@ describe("a route read from the model", () => {
 });
 
 describe("the transition duct", () => {
+  it("compares the size of a modeled transition with the selected basis", () => {
+    const riser = model.elements["dx-s1"];
+    if (riser?.kind !== "run_segment") throw new Error("Missing riser");
+    const flex = { ...riser, flex: { path: [] }, size: { ...round4, diameter: 3 * IN } };
+    const m = { ...model, elements: { ...model.elements, [riser.id]: flex } };
+    expect(ask({ transition_duct_ft: undefined, basis: { ...basis, transition_counts: false } }, m)).toMatchObject({
+      status: "unverified", developedFt: null, unsupported: [expect.stringContaining("3 in")],
+    });
+  });
+
   it("counts only when the basis says so, and has its own limit", () => {
     const at = (transition_counts: boolean, max_transition_ft = 8) => ask({ transition_duct_ft: 6, basis: { ...basis, transition_counts, max_transition_ft } });
     expect(at(false)).toMatchObject({ status: "within_limit", transitionFt: 6, developedFt: expect.closeTo(STRAIGHT + 4, 4) });
