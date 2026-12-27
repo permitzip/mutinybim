@@ -195,6 +195,33 @@ describe("view title text type", () => {
     expect(sheetViewportOverhangs(out.model, "sh-1")).toEqual([]);
   });
 
+  it.each(["pack", "grid"] as const)("Arrange (%s) reserves the printed reach of a standard heading and arrow past a short rule", (mode) => {
+    const arrange = (name: string) => {
+      const model = run([
+        ...emptySheet, ...narrow("1", name), ...narrow("2"),
+        ...["1", "2"].map((id): Command => ({ type: "set_viewport_title", viewportId: `vp-${id}`, titleRuleMm: 34 })),
+      ]);
+      const { layout: planned, command } = sheetLayoutCommand(model, "sh-1", { mode, gapMm: 12 });
+      expect(planned.unplaced).toEqual([]);
+      if (!command) throw new Error("Nothing moved");
+      const out = executeCommand(model, command);
+      if (!out.ok) throw new Error(out.error.message);
+      return out.model;
+    };
+    const model = arrange("Main Building West Wing Level 1");
+    const heading = text(model, /MAIN BUILDING/);
+    const next = text(model, /LEVEL 2 PLAN/);
+    const title = layout(model);
+    expect(title.ruleEndX - title.ruleStartX).toBeCloseTo(34);
+    expect(heading.at.y).toBeCloseTo(next.at.y);
+    expect(title.northArrowCenter.x - 6).toBeGreaterThan(heading.at.x + paperTextWidth(heading.text, heading.size, true));
+    expect(next.at.x - (title.northArrowCenter.x + 6)).toBeGreaterThanOrEqual(11.99);
+    expect(sheetViewportOverlaps(model, "sh-1")).toEqual([]);
+    expect(sheetViewportOverhangs(model, "sh-1")).toEqual([]);
+    const short = arrange("Ground");
+    expect(text(short, /LEVEL 2 PLAN/).at.x - text(short, /GROUND/).at.x).toBeCloseTo(112);
+  });
+
   it("Arrange says when a title is wider than the sheet, even for one view", () => {
     const model = run([...emptySheet, ...narrow("1", "Enlarged Mechanical Equipment Room Plan, North and South Wings"), style({ textSizeMm: 20, fontFamily: "Courier New" })]);
     const { moves, unplaced } = layoutSheet(model, "sh-1", { mode: "pack" });
