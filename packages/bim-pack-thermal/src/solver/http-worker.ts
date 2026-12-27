@@ -242,12 +242,13 @@ export class HttpThermalSolver implements ThermalSolver {
         })
         : undefined;
       const parsed = parseEnergyPlusSummaryOutput(compiled, summarySource, tabularCsv, variablesEso);
-      // Hosts show only the first warnings. Keep the worker's reason for an omitted
-      // time series with the load coverage, ahead of construction and zone notes.
-      const loadWarnings = [...parsed.warnings];
-      const otherWarnings = [...compiled.warnings];
+      // Keep the leading coverage warning first. Even the parsed zone notes alone
+      // can fill the host's warning limit, so insert an omission reason before them.
+      const loadWarnings = parsed.warnings.slice(0, 1);
+      const otherWarnings = [...parsed.warnings.slice(1), ...compiled.warnings];
+      const missingSeries = !variablesEso?.trim();
       for (const warning of remoteWarnings) {
-        if (!variablesEso && warning.includes("eplusout.eso")) loadWarnings.push(warning);
+        if (missingSeries && warning.includes("eplusout.eso")) loadWarnings.push(warning);
         else otherWarnings.push(warning);
       }
       return {

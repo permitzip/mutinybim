@@ -363,6 +363,21 @@ describe("eplusout.eso reader", () => {
   });
 });
 
+it("keeps the worker's explanation visible even when parsed zone warnings exceed the host display limit", async () => {
+  const reason = "EnergyPlus wrote no eplusout.eso although the document asked for report variables.";
+  const summaryJson = { zones: [
+    ...zones.map(({ zoneName }) => ({ zoneName, coolingSensibleW: 600, heatingTotalW: 500 })),
+    ...Array.from({ length: 35 }, (_, i) => ({ zoneName: `Unmapped ${i}` })),
+  ] };
+  const fetched: typeof fetch = async () => Response.json({ status: "succeeded", summaryJson, variablesEso: "  ", warnings: [reason] });
+  const solver = new HttpThermalSolver({ endpoint: "http://localhost:8090", fetchFn: fetched });
+  const result = await solver.solve({ model, compileOptions: { hvacMode: "ideal_loads" } });
+  expect(result.status).toBe("succeeded");
+  expect(result.warnings.slice(0, 30)).toContain(reason);
+  expect(result.warnings.filter((w) => w.includes("unknown zone"))).toHaveLength(35);
+  expect(result.totals).toMatchObject({ loadBasis: "zone", coolingLatentW: null, coolingTotalW: null });
+});
+
 it.each([
   "eplusout.eso is 5120 bytes, over the 4096-byte limit (THERMAL_WORKER_MAX_ESO_BYTES).",
   "EnergyPlus wrote no eplusout.eso although the document asked for report variables.",
