@@ -1987,6 +1987,10 @@ describe("createShowcaseDemoModel", () => {
         // One live schedule: the bill of materials, with two long-lead rows (showcase-bill-of-materials.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-e153-bill-of-materials")).toBe(true);
+      } else if (sh.number === "G-980") {
+        // One live schedule: the questions as BCF 3.0 topics (showcase-bcf-topics.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(60);
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-g980-bcf-topics")).toBe(true);
       } else if (sh.number === "G-011") {
         // Text only: the site summary's title, four blocks and footer, with no drawing behind them.
         expect(scene.textBlocks?.filter((block) => block.itemId?.startsWith("g011-"))).toHaveLength(7);

@@ -29,7 +29,9 @@ const ALL_KINDS = ["question", "question_answer", "question_reply", "view"];
 async function run(body: (ctx: ScriptContext) => void, opts: { kinds?: string[]; model?: ModelState } = {}) {
   const script = defineScript({ kind: "layout", reads: { kinds: opts.kinds ?? ALL_KINDS }, parameters: {}, run: body });
   const slice = sliceModel(opts.model ?? makeModel(), script.manifest.reads, [], []);
-  return runScript(script, { slice, values: {}, scriptHash: `bcf-${Math.random()}` });
+  const out = await runScript(script, { slice, values: {}, scriptHash: `bcf-${Math.random()}` });
+  if (out.kind === "branch_action") throw new Error("Expected a layout output.");
+  return out;
 }
 
 describe("#2273 documents.exportModel bcf", () => {

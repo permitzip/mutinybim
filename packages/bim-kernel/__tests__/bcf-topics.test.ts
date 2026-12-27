@@ -58,9 +58,8 @@ describe("#2273 BCF topic plans", () => {
 
   it("names a comment date the model can't read rather than inventing one", () => {
     let m = run(model(), { type: "reply_question", questionId: "q-a", text: "See the plan." } as Command);
-    const reply = Object.values(m.elements).find((e) => e.kind === "question_reply")!;
-    const body = Reflect.get(reply, "reply") as Record<string, unknown>;
-    m = { ...m, elements: { ...m.elements, [reply.id]: { ...reply, reply: { ...body, at: "last tuesday" } } as never } };
+    const reply = Object.values(m.elements).find((e) => (e.kind as string) === "question_reply") as unknown as { id: string; reply: Record<string, unknown> };
+    m = { ...m, elements: { ...m.elements, [reply.id]: { ...reply, reply: { ...reply.reply, at: "last tuesday" } } as never } };
     const [topic] = bcfTopicPlans(m, { questions: ["q-a"] });
     expect(topic!.comments).toEqual([expect.objectContaining({ text: "See the plan.", date: null, author: "J. Rao" })]);
     expect(topic!.problems.join(" ")).toContain("last tuesday");
