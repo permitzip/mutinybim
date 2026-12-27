@@ -157,3 +157,77 @@ it("asks one question for each find that was called, once", async () => {
   expect(question?.text).toContain(one.says);
   expect(reported(await run(ask, after, { called: String(one.number) }), "Asked before")).toEqual([one.number]);
 });
+
+describe("what a game moves and removes", () => {
+  const gameOf = (spec: Partial<FindingGameSpec> & { readonly name: string }) => defineScript({
+    kind: "layout", notes: { publicNote: "Made a game." }, reads: { all: true }, parameters: {},
+    run(ctx) { ctx.report("Game", games.fromFindings(ctx, { level: "find-level", ...spec })); },
+  });
+  const made = async (spec: Partial<FindingGameSpec> & { readonly name: string }, model: ModelState) => {
+    const out = await run(gameOf(spec), model);
+    return { game: reported(out, "Game") as FindingGame, model: applied(model, out) };
+  };
+  const rebound = (model: ModelState, view: string, parts: Readonly<Record<string, string>>): ModelState => {
+    const el = model.elements[view];
+    if (el?.kind !== "view" || !el.props?.walkGame) throw new Error("no game");
+    const game = el.props.walkGame;
+    return edit(model, [{ type: "set_view_properties", viewId: view, props: { walkGame: { ...game, bindings: { ...game.bindings, parts: { ...game.bindings.parts, ...parts } } } } }]);
+  };
+  const pump = { type: "place_part", partId: "game-x-pump", typeId: "example.find-pump", levelId: "find-level", position: { x: 3000, y: 6000 }, mark: "P-9" } as const;
+
+  it("leaves a game someone wrote by hand, and the part it calls find-1, as they are", async () => {
+    const byHand = defineScript({
+      kind: "layout", notes: { publicNote: "Wrote a game by hand." }, reads: { all: true }, parameters: {},
+      run(ctx) { games.save(ctx, { id: "game-x", name: "X", level: "find-level", parts: { "find-1": "game-x-pump" }, roles: [{ id: "one", name: "One", start: { x: units.mm(2000), y: units.mm(4800) } }] }); },
+    });
+    const with9 = edit(built, [pump]);
+    const model = applied(with9, await run(byHand, with9));
+    await expect(run(gameOf({ name: "X" }), model)).rejects.toThrow("already holds a game that wasn't made here");
+  });
+
+  it("leaves a real part alone that a game of its own came to call a stand, and says so", async () => {
+    const { game, model } = await made({ name: "X" }, edit(built, [pump]));
+    const last = game.finds.at(-1);
+    if (!last) throw new Error("nothing found");
+    const again = await made({ name: "X" }, rebound(model, "game-x", { [`find-${last.number}`]: "game-x-pump", "find-77": "find-p-2" }));
+    for (const id of ["find-p-2", "game-x-pump"]) expect(again.model.elements[id]).toEqual(model.elements[id]);
+    expect(again.game.leftAlone).toEqual(["find-p-2", "game-x-pump"]);
+    // Its own stand, which the game had lost, has its number again.
+    expect(again.game.finds).toEqual(game.finds);
+    expect(again.game.gone).toEqual([]);
+  });
+
+  it.each(["its own stand", "a stand of another type"])("removes %s once nothing stands behind it, and keeps one turned into something else", async (which) => {
+    // The author's own type: a stand under another name, which holds no game's id.
+    const type = built.elements["games.call-stand"];
+    if (type?.kind !== "part_type") throw new Error("no stand type");
+    const { instanceParams, ...rest } = type.definition;
+    const other = edit(built, [{ type: "save_part_types", types: [{ typeId: "my.stand", definition: { ...rest, familyName: "My stand", instanceParams: instanceParams.filter((p) => p.name !== "made_for") } }] }]);
+    const spec = { name: "X", ...(which === "its own stand" ? {} : { stand: { type: "my.stand", interaction: "call", state: "Called" } }) };
+    const { game, model } = await made(spec, other);
+    const [gone, ...rest2] = game.finds.filter((f) => f.finding?.rule === "clearance-intrusion");
+    if (!gone || rest2.length > 0) throw new Error("no clearance find");
+    const fixed = edit(model, [{ type: "move_elements", ids: ["find-cr-1"], delta: { x: -2200, y: -2500 } }]);
+    const again = await made(spec, fixed);
+    expect(again.game.gone).toEqual([gone.number]);
+    expect(again.model.elements[gone.stand]).toBeUndefined();
+    expect(again.game.leftAlone).toEqual([]);
+    // Someone made a crate of it since: it is theirs now.
+    const theirs = edit(fixed, [{ type: "set_part_type", partIds: [gone.stand], typeId: "example.find-crate" }]);
+    const kept = await made(spec, theirs);
+    expect(kept.model.elements[gone.stand]).toEqual(theirs.elements[gone.stand]);
+    expect(kept.game.leftAlone).toEqual([gone.stand]);
+  });
+
+  it("puts no stand on top of another game's", async () => {
+    const one = await made({ name: "One" }, built);
+    const two = await made({ name: "Two" }, one.model);
+    const at = (model: ModelState, id: string) => { const el = model.elements[id]; if (el?.kind !== "part") throw new Error(id); return el.position; };
+    const [ones, twos] = [one, two].map(({ game }) => [...game.finds, ...game.decoys].map((s) => at(two.model, s.stand)));
+    expect(twos?.length).toBeGreaterThan(3);
+    for (const a of ones ?? []) for (const b of twos ?? []) expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(240);
+    // And each is still about the building, not about the other's stands.
+    const all = new Set(stands(two.model).map((p): string => p.id));
+    expect([...two.game.finds.flatMap((f) => f.elementIds), ...two.game.decoys.map((d) => d.element)].filter((id) => all.has(id))).toEqual([]);
+  });
+});

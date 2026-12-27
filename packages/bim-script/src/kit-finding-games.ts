@@ -124,8 +124,10 @@ export interface FindingGame {
   readonly findings: number;
   /** Findings looked at and left out, by why. */
   readonly leftOut: Readonly<Record<StandingSpotRefusal, number>>;
-  /** Your own that got no stand, by their place in the list, and why. `not_there`: nothing has that id or mark. */
-  readonly ownLeftOut: readonly { readonly index: number; readonly why: StandingSpotRefusal | "not_there" }[];
+  /** Your own that got no stand, by their place in the list, and why. `not_there`: nothing has that id or mark. `taken`: something else has its stand's id. */
+  readonly ownLeftOut: readonly { readonly index: number; readonly why: StandingSpotRefusal | "not_there" | "taken" }[];
+  /** Things the game named as stands that weren't made for it, or no longer look it. They were left as they are, and the game no longer names them. */
+  readonly leftAlone: readonly string[];
 }
 
 export interface GameFindStatus {
@@ -156,8 +158,14 @@ const EASY_TO_SEE_MM = 2400;
 const SEVERITIES = ["error", "warning", "info"];
 /** How the key of one of the author's own begins. */
 const OWN = "own-";
+const KEY = new RegExp(`^(${OWN})?[0-9a-f]{10}$`);
+/** What every game made here has, whatever it finds. */
+const ROLE = "finder";
+const FOUND = "found";
 const RIGHT = "Right: ";
 const STAND_TYPE = "games.call-stand";
+/** The stand's own record of the game it was made for: the id of its view. */
+const MADE_FOR = "made_for";
 const STAND: GameStandSpec = { type: STAND_TYPE, interaction: "call", state: "Called" };
 /** Things too big to stand beside and mean. */
 const DECOY_MAX_MM = 3000;
@@ -182,6 +190,7 @@ function whole(value: number | undefined, fallback: number, least: number, most:
 function standType(): PartTypeDefinition {
   const stand = parts.part("Call stand", { type: "With a flag", category: "generic" });
   stand.instanceParam("flag", { label: "Flag", kind: "angle", min: 0, max: 90, default: 0 });
+  stand.instanceParam(MADE_FOR, { label: "Made for the game", kind: "text", default: "" });
   stand.cylinder({ diameter: mm(240), height: mm(20) }, { id: "base", material: "#3b3f46" });
   stand.cylinder({ diameter: mm(36), height: mm(1080) }, { base: mm(20), id: "post", material: "#c9ccd1" });
   stand.box({ length: mm(180), width: mm(16), height: mm(120) }, { y: mm(-26), base: mm(960), id: "plate", material: "#f4c430" });
@@ -273,14 +282,60 @@ const middleOf = ({ min, max }: Extent): LookPoint["at"] => ({ x: (min.x + max.x
 
 interface Stand { readonly number: number; readonly find: boolean; readonly id: string; readonly key: string; readonly part: PartInstance | undefined }
 
-/** The stands a game has, from the names it gave them. */
-function standsOf(model: ModelState, view: string, game: WalkGame | undefined): Stand[] {
-  return Object.entries(game?.bindings.parts ?? {}).flatMap(([name, id]) => {
-    const [, kind, number] = /^(find|decoy)-(\d+)$/.exec(name) ?? [];
-    if (!kind || !id?.startsWith(`${view}-`)) return [];
-    const el = model.elements[id];
-    return [{ number: Number(number), find: kind === "find", id, key: id.slice(view.length + 1), part: el?.kind === "part" ? el : undefined }];
-  });
+interface Stands { readonly made: Stand[]; readonly others: { readonly number: number; readonly id: string }[] }
+
+/** What the game names as a stand: the ones made here for it, and the rest, which someone else put there. */
+function namedStands(model: ModelState, view: string, game: WalkGame | undefined): Stands {
+  const made: Stands["made"] = [], others: Stands["others"] = [];
+  for (const [name, id] of Object.entries(game?.bindings.parts ?? {})) {
+    const [, kind, digits] = /^(find|decoy)-(\d+)$/.exec(name) ?? [];
+    if (!kind || !id) continue;
+    const number = Number(digits), el = model.elements[id], key = id.startsWith(`${view}-`) ? id.slice(view.length + 1) : "";
+    // Gone already: only its number is left to keep.
+    if (KEY.test(key) && (!el || (el.kind === "part" && madeFor(model, el, view, number, game?.rules?.find((r) => r.id === name)?.when)))) {
+      made.push({ number, find: kind === "find", id, key, part: el?.kind === "part" ? el : undefined });
+    } else others.push({ number, id });
+  }
+  return { made, others };
+}
+
+/** The same, with the stands that are the game's own though it no longer names them: they hold its id, at the id they were given here. */
+function standsOf(model: ModelState, view: string, game: WalkGame | undefined): Stands {
+  const { made, others } = namedStands(model, view, game);
+  const known = new Set(made.map((s) => s.id)), numbers = new Set(made.map((s) => s.number));
+  if (game) for (const part of elementsOfKind(model.elements, "part")) {
+    if (part.typeId !== STAND_TYPE || part.values[MADE_FOR] !== view || known.has(part.id) || !part.id.startsWith(`${view}-`)) continue;
+    const number = Number(part.mark), key = part.id.slice(view.length + 1);
+    if (!KEY.test(key) || !Number.isInteger(number) || number < 1 || numbers.has(number)) continue;
+    numbers.add(number);
+    made.push({ number, find: game.rules?.some((r) => r.id === `find-${number}`) ?? false, id: part.id, key, part });
+  }
+  return { made, others };
+}
+
+/** The part says itself that it was made for this game. The stand made here holds the game's id. Another type has its number for a mark, and does what the game's rule waits for. */
+function madeFor(model: ModelState, part: PartInstance, view: string, number: number, waits: NonNullable<WalkGame["rules"]>[number]["when"] = []): boolean {
+  if (part.typeId === STAND_TYPE) return part.values[MADE_FOR] === view;
+  const type = model.elements[part.typeId];
+  const does = new Set((type?.kind === "part_type" ? type.definition.interactions ?? [] : []).map((i) => i.id));
+  return part.mark === String(number) && waits.some((w) => "interaction" in w && typeof w.interaction === "string" && does.has(w.interaction));
+}
+
+/** Every game's stands. No finding or decoy is about one of them. */
+function standsOfAll(model: ModelState): ReadonlySet<string> {
+  return new Set([
+    ...elementsOfKind(model.elements, "part").filter((p) => p.typeId === STAND_TYPE).map((p): string => p.id),
+    ...elementsOfKind(model.elements, "view").flatMap((v) => (v.deleted ? [] : namedStands(model, v.id, v.props?.walkGame).made.map((s) => s.id))),
+  ]);
+}
+
+/** A game someone wrote by hand is theirs: it is never written over. */
+function mayReplace(model: ModelState, view: string, caller: string): void {
+  const game = gameOn(model, view);
+  if (!game) return;
+  const { made, others } = standsOf(model, view, game);
+  const like = game.roles.some((r) => r.id === ROLE) && game.counters?.some((c) => c.id === FOUND);
+  if (!like || (others.length > 0 && made.length === 0)) throw new ScriptRunError(`${caller}: "${view}" already holds a game that wasn't made here, so it was left as it is. Give this one another id or name.`);
 }
 
 const gameOn = (model: ModelState, view: string): WalkGame | undefined => {
@@ -330,7 +385,7 @@ export function gameFromFindings(ctx: ScriptContext, spec: FindingGameSpec, save
   const stand = spec.stand ?? STAND;
 
   // The one check. What it says about the game's own stands is not a mistake in the design.
-  const level = onCompleteWorking(ctx, caller, (model) => levelName(model, levelId), `${caller} looks for what stands in the way and what no finding names. Set reads: { all: true } and run the script again.`);
+  const level = onCompleteWorking(ctx, caller, (model) => { mayReplace(model, view, caller); return levelName(model, levelId); }, `${caller} looks for what stands in the way and what no finding names. Set reads: { all: true } and run the script again.`);
   const found = runCheck(ctx, level, spec.check);
 
   if (!spec.stand && onCompleteWorking(ctx, caller, (model) => !model.elements[STAND_TYPE])) ctx.edit({ type: "save_part_types", types: [{ typeId: STAND_TYPE, definition: standType() }] });
@@ -340,11 +395,13 @@ export function gameFromFindings(ctx: ScriptContext, spec: FindingGameSpec, save
     const type = elements[stand.type];
     if (type?.kind !== "part_type") throw new ScriptRunError(`${caller} stand: no part type "${stand.type}" here.`);
     const size = localBounds(resolveGeometry(type.definition));
-    const had = standsOf(model, view, gameOn(model, view));
-    const ours = new Set([...had.map((s) => s.id), ...elementsOfKind(elements, "part").filter((p) => p.typeId === STAND_TYPE).map((p) => p.id)]);
-    const findings = found.filter((f) => !f.elementIds.some((id) => ours.has(id)));
+    const { made: had, others } = standsOf(model, view, gameOn(model, view));
+    const stands = standsOfAll(model);
+    const findings = found.filter((f) => !f.elementIds.some((id) => stands.has(id)));
     const point = (f: Finding): LookPoint => ({ id: f.id, at: { x: f.at.x_ft * MM_PER_FT, y: f.at.y_ft * MM_PER_FT, z: f.at.z_ft * MM_PER_FT }, of: f.elementIds });
     const kept = new Map(had.map((s) => [s.key, s] as const));
+    // Something else has the id a stand here would get.
+    const taken = (key: string) => elements[`${view}-${key}`] !== undefined && !kept.get(key)?.part;
     const was = (key: string, p: LookPoint): LookPoint => { const part = kept.get(key)?.part; return part ? { ...p, was: part.position } : p; };
     const keptFirst = <T extends LookPoint>(list: readonly T[], find: boolean) => {
       const mine = (p: T) => kept.get(keyOf(p.id))?.find === find;
@@ -359,13 +416,14 @@ export function gameFromFindings(ctx: ScriptContext, spec: FindingGameSpec, save
     const group = (f: Finding) => `${[...new Set(f.elementIds.map((id) => disciplineOf(elements[id]) ?? ""))].sort().join("+")} ${f.rule}`;
     const read = planObstaclesInBand(model, levelId, STANDING_SPOTS_BAND);
     const floorMm = read.bandMm.bottom - STANDING_SPOTS_BAND.bottomMm;
-    const wanted = keptFirst(worstFirst(inPlay, floorMm / MM_PER_FT, group).map((f) => was(keyOf(f.id), point(f))), true);
+    const wanted = keptFirst(worstFirst(inPlay, floorMm / MM_PER_FT, group).filter((f) => !taken(keyOf(f.id))).map((f) => was(keyOf(f.id), point(f))), true);
 
     // The author's own, by key: that is their id in the search.
     const ids = named(model, own.flatMap((o) => (o.about ? [o.about] : [])));
     const bodies = extents(read.obstacles, floorMm);
-    const ownLeftOut: { index: number; why: StandingSpotRefusal | "not_there" }[] = [];
+    const ownLeftOut: { index: number; why: StandingSpotRefusal | "not_there" | "taken" }[] = [];
     const ownPoints = own.flatMap((o): LookPoint[] => {
+      if (taken(o.key)) { ownLeftOut.push({ index: o.index, why: "taken" }); return []; }
       const those = o.about === undefined ? [] : ids.get(o.about) ?? [];
       // The one on this level, when several have the name.
       const id = those.find((it) => bodies.has(it)) ?? those[0];
@@ -378,10 +436,11 @@ export function gameFromFindings(ctx: ScriptContext, spec: FindingGameSpec, save
 
     const all = [...findings.map(point), ...ownPoints];
     const plain = decoyCount > 0
-      ? plainThings(model, bodies, floorMm, new Set([...ours, ...all.flatMap((p) => p.of)]), all, apartMm)
+      ? plainThings(model, bodies, floorMm, new Set([...stands, ...all.flatMap((p) => p.of)]), all, apartMm).filter((p) => !taken(keyOf(p.id)))
       : [];
+    // Only this game's own stands are out of the way: they move. Another game's stay where they are.
     const placed = standingSpots(model, {
-      read, ...(start ? { start } : {}), ignore: ours, apartMm, widthMm, doorWidthMm,
+      read, ...(start ? { start } : {}), ignore: new Set(had.map((s) => s.id)), apartMm, widthMm, doorWidthMm,
       sizeMm: Math.hypot(size.max[0] - size.min[0], size.max[1] - size.min[1]), heightMm: size.max[2],
       wanted: [{ points: [...ownPoints, ...wanted], count: Math.max(count, ownPoints.length) }, { points: keptFirst(plain.map((p) => was(keyOf(p.id), p)), false), count: decoyCount }],
     });
@@ -394,7 +453,7 @@ export function gameFromFindings(ctx: ScriptContext, spec: FindingGameSpec, save
     const spots = [...finds.map((spot) => ({ spot, find: true })), ...(finds.length > 0 ? decoys.map((spot) => ({ spot, find: false })) : [])].map((s) => ({ ...s, key: mine.has(s.spot.id) ? s.spot.id : keyOf(s.spot.id) }));
     const numbers = new Map(spots.flatMap(({ key }) => { const n = kept.get(key)?.number; return n === undefined ? [] : [[key, n] as const]; }));
     // A number that goes this time isn't given out again now: someone may still have it written down.
-    let next = Math.max(0, ...had.map((s) => s.number));
+    let next = Math.max(0, ...[...had, ...others].map((s) => s.number));
     for (const { key } of [...spots].sort((a, b) => (a.key < b.key ? -1 : 1))) if (!numbers.has(key)) numbers.set(key, ++next);
     const byId = new Map(inPlay.map((f) => [f.id, f] as const));
     const behind = (id: string): Pick<GameFind, "says" | "elementIds" | "finding"> | undefined => {
@@ -403,7 +462,7 @@ export function gameFromFindings(ctx: ScriptContext, spec: FindingGameSpec, save
       return finding && { says: spec.say?.(finding) ?? finding.message, elementIds: finding.elementIds, finding };
     };
     return {
-      had, start: placed.start, ownLeftOut: ownLeftOut.sort((a, b) => a.index - b.index), findings: inPlay.length, refused: placed.refused, inPlay: new Set(inPlay.map((f) => f.id)),
+      had, leftAlone: [...new Set(others.filter(({ id }) => elements[id]).map(({ id }) => id))].sort(), start: placed.start, ownLeftOut: ownLeftOut.sort((a, b) => a.index - b.index), findings: inPlay.length, refused: placed.refused, inPlay: new Set(inPlay.map((f) => f.id)),
       spots: spots.map(({ spot, find, key }) => ({ spot, find, key, number: numbers.get(key) ?? 0, behind: find ? behind(spot.id) : undefined, part: kept.get(key)?.part, name: elements[spot.id] ? elementName(elements, elements[spot.id] as BimElement) : "" })),
     };
   });
@@ -415,12 +474,12 @@ export function gameFromFindings(ctx: ScriptContext, spec: FindingGameSpec, save
   const old = made.had.filter((s) => !now.has(s.key));
   const finds = made.spots.flatMap(({ behind, number, key }): GameFind[] => (behind ? [{ number, stand: standId(key), key, ...behind }] : [])).sort((a, b) => a.number - b.number);
   const decoys = made.spots.flatMap(({ find, spot, number, key, name }) => (find ? [] : [{ number, stand: standId(key), element: spot.id, name }])).sort((a, b) => a.number - b.number);
-  const result = { finds, decoys: decoys.map(({ name: _, ...decoy }) => decoy), gone: old.filter((s) => s.find).map((s) => s.number).sort((a, b) => a - b), findings: made.findings, leftOut, ownLeftOut: made.ownLeftOut };
+  const result = { finds, decoys: decoys.map(({ name: _, ...decoy }) => decoy), gone: old.filter((s) => s.find).map((s) => s.number).sort((a, b) => a - b), findings: made.findings, leftOut, ownLeftOut: made.ownLeftOut, leftAlone: made.leftAlone };
   const { start: begin } = made;
   if (!begin && (made.had.length > 0 || made.findings > 0 || own.length > made.ownLeftOut.length)) throw new ScriptRunError(`${caller}: nothing on "${level}" to walk on. Give start: { x, y }.`);
   if (!begin || (finds.length === 0 && made.had.length === 0)) return { view: null, ...result };
 
-  for (const { spot, key, number, part } of made.spots) stands(ctx, stand.type, levelId, standId(key), spot, number, part);
+  for (const { spot, key, number, part } of made.spots) stands(ctx, view, stand.type, levelId, standId(key), spot, number, part);
 
   const called = (name: string) => ({ part: name, interaction: stand.interaction, state: stand.state });
   const name = (find: boolean, number: number) => `${find ? "find" : "decoy"}-${number}`;
@@ -431,7 +490,7 @@ export function gameFromFindings(ctx: ScriptContext, spec: FindingGameSpec, save
   const rules: GameRuleSpec[] = [
     ...finds.map((f): GameRuleSpec => ({
       id: name(true, f.number), when: { kind: "used", ...called(name(true, f.number)) }, times: 1,
-      do: [{ kind: "count", counter: "score", by: spec.points ?? 10 }, { kind: "count", counter: "found", by: 1 }, { kind: "sound", sound: "chime" }, { kind: "say", text: words(f.number, RIGHT + f.says), seconds: 12 }],
+      do: [{ kind: "count", counter: "score", by: spec.points ?? 10 }, { kind: "count", counter: FOUND, by: 1 }, { kind: "sound", sound: "chime" }, { kind: "say", text: words(f.number, RIGHT + f.says), seconds: 12 }],
     })),
     ...decoys.map((d): GameRuleSpec => ({
       id: name(false, d.number), when: { kind: "used", ...called(name(false, d.number)) }, times: 1,
@@ -442,9 +501,9 @@ export function gameFromFindings(ctx: ScriptContext, spec: FindingGameSpec, save
     id: view, name: spec.name, ...(spec.title ? { title: spec.title } : {}), level: levelId, timeLimitSeconds: spec.timeLimitSeconds ?? 600,
     intro: finds.length === 0 ? "Everything this game had to find is fixed." : spec.intro ?? `${finds.length} of the ${names.length} stands are by something that is wrong. Look around each one and call it if you see it. A wrong call costs points.`,
     parts: Object.fromEntries([...names.map((n) => [n.name, n.id] as const), ...abouts]),
-    roles: [{ id: "finder", name: "Finder", many: 8, start: { x: mm(begin.x), y: mm(begin.y) } }],
-    counters: [{ id: "found", label: "Found" }],
-    ...(finds.length > 0 ? { objectives: [{ id: "all", label: finds.length === 1 ? "Find what is wrong" : `Find all ${finds.length}`, role: "finder", kind: "event", when: { kind: "counter", counter: "found", atLeast: finds.length } }] } : {}),
+    roles: [{ id: ROLE, name: "Finder", many: 8, start: { x: mm(begin.x), y: mm(begin.y) } }],
+    counters: [{ id: FOUND, label: "Found" }],
+    ...(finds.length > 0 ? { objectives: [{ id: "all", label: finds.length === 1 ? "Find what is wrong" : `Find all ${finds.length}`, role: ROLE, kind: "event", when: { kind: "counter", counter: FOUND, atLeast: finds.length } }] } : {}),
     ...(decoys.length > 0 ? { penalties: [{ id: "wrong", label: "Called something no finding names", points: spec.wrongPoints ?? 5, when: decoys.map((d) => ({ kind: "used" as const, ...called(name(false, d.number)) })) }] } : {}),
     locks: names.map((n) => ({ part: n.name, if: [{ kind: "state" as const, ...called(n.name), not: true }], say: "Already called." })),
     rules,
@@ -456,11 +515,11 @@ export function gameFromFindings(ctx: ScriptContext, spec: FindingGameSpec, save
 }
 
 /** Put a stand where it goes: a new one, or the one that is there. */
-function stands(ctx: ScriptContext, type: string, level: string, id: string, spot: StandingSpot, number: number, there: PartInstance | undefined): void {
+function stands(ctx: ScriptContext, view: string, type: string, level: string, id: string, spot: StandingSpot, number: number, there: PartInstance | undefined): void {
   // Its front, -y, is where someone stands to look past it at the point.
   const turn = (((spot.turnDeg + 90) % 360) + 360) % 360;
   if (!there) {
-    equipment.place(ctx, { id, type, level, mark: String(number), at: { x: mm(spot.at.x), y: mm(spot.at.y) }, rotationDeg: turn });
+    equipment.place(ctx, { id, type, level, mark: String(number), at: { x: mm(spot.at.x), y: mm(spot.at.y) }, rotationDeg: turn, ...(type === STAND_TYPE ? { values: { [MADE_FOR]: view } } : {}) });
     return;
   }
   const delta = { x: spot.at.x - there.position.x, y: spot.at.y - there.position.y };
@@ -479,7 +538,7 @@ export function findsOfGame(ctx: ScriptContext, view: string, check?: GameCheckS
     const game = found?.props?.walkGame;
     const [levelId] = Object.values(game?.bindings.levels ?? {});
     if (!found || !game || !levelId) throw new ScriptRunError(`${caller}: no view "${view}" holds a game made by games.fromFindings.`);
-    const finds = standsOf(model, found.id, game).filter((s) => s.find).map((s) => {
+    const finds = standsOf(model, found.id, game).made.filter((s) => s.find).map((s) => {
       const about = game.bindings.parts?.[`about-${s.number}`];
       return { ...s, says: saidBy(game, s.number), about: about ? [about] : [], there: !about || model.elements[about] !== undefined };
     });

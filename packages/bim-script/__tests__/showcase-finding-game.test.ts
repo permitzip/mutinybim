@@ -39,7 +39,7 @@ beforeAll(() => {
 
 const make = defineScript({
   kind: "layout", notes: { publicNote: "Made the Showcase's game from findings." }, reads: { all: true }, parameters: {},
-  run(ctx) { ctx.report("Game", games.fromFindings(ctx, { id: FINDING_GAME_VIEW, name: "Find the mistakes", level: "Level 1", own: [{ about: "P109-C1", why: "This sink cabinet is the first thing anyone sees from the entry." }], apart: units.mm(1500), decoys: 1, timeLimitSeconds: 180 })); },
+  run(ctx) { ctx.report("Game", games.fromFindings(ctx, { id: FINDING_GAME_VIEW, name: "Mistakes at two doors", level: "Level 1", own: [{ about: "P109-C1", why: "This sink cabinet is the first thing anyone sees from the entry." }], apart: units.mm(1500), decoys: 1, timeLimitSeconds: 180 })); },
 });
 
 it("records the game the kit makes at P-109's doors", async () => {

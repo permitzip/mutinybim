@@ -30,7 +30,7 @@ const at = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
 
 /** A plant room on a roof that nobody has coordinated yet. */
 function sampleRoom(ctx: ScriptContext): string {
-  const level = building.level(ctx, { id: "find-level", name: "Roof", elevation: mm(6000) });
+  const level = building.level(ctx, { id: "find-level", name: "Sample plant room", elevation: mm(6000) });
   building.floor(ctx, { level, points: [at(-150, -5000), at(12150, -5000), at(12150, 9150), at(-150, 9150)], thickness: mm(200) });
   const wall = (id: string, from: { x: number; y: number }, to: { x: number; y: number }) => building.wall(ctx, { id, level, from: at(from.x, from.y), to: at(to.x, to.y), thickness: mm(200), height: mm(3600) });
   const south = wall("find-south", { x: 0, y: 0 }, { x: 12000, y: 0 });

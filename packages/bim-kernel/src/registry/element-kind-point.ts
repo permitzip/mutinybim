@@ -4,7 +4,7 @@ import type { KernelErrorCode } from "../model";
 import { defineExtensionPoint } from "../packs/contract";
 import { activePackSet } from "../packs/scope";
 import type { PackSet } from "../packs/set";
-import type { BimElement, ConnectorEnd, ElementId, ElementTypeSize, ModelSettings, ParamValue, Vec2 } from "../types";
+import type { BimElement, ConnectorEnd, ElementId, ElementTypeSize, ModelElementBase, ModelSettings, ParamValue, Vec2 } from "../types";
 import type { RunPoint } from "../routing/types";
 import type { ObjectClass } from "./types";
 import { kindRowFaceProblems, type KindPickShapeFace, type KindPlanGraphicsFace, type KindSectionGraphicsFace, type KindCreateFace, type KindSolidFace, type KindSurfaceQueryFace, type KindMoveObstacleFace, type KindSymbolFace, type KindTagTextFace } from "./kind-row-faces";
@@ -234,6 +234,10 @@ export interface ElementKindItem {
    * Null or absent: keep the class hint. Names are IFC schema identifiers.
    */
   ifcPredefinedType?(el: BimElement, cls: ObjectClass): { readonly entity: string; readonly predefinedType: string } | null;
+  /** Schema-named occurrence attributes for the resolved IFC entity. The kind translates its
+   * own parameters, the IFC writer validates supported attributes and converts units. Lengths
+   * are in mm. Return null or omit a field if no single value describes this occurrence. */
+  ifcAttributes?(el: BimElement, entity: string): Readonly<Record<string, number | string | undefined>> | null;
   /** Contract 1.11.0: how `create_element` draws one record (registry/kind-row-faces.ts). Absent: it isn't drawn by command. */
   readonly create?: KindCreateFace;
   /**
@@ -290,9 +294,36 @@ export function kindShapeAccepts(item: ElementKindItem, record: object): boolean
   if (shape.accepts !== undefined) return shape.accepts(record);
   for (const field of shape.fields) {
     if (field.optional) continue;
-    if (!(field.name in record)) return false;
+    if (!Object.prototype.propertyIsEnumerable.call(record, field.name)) return false;
   }
   return true;
+}
+
+/**
+ * Admit an add-on's own typed record at the boundary with the store. Dynamic
+ * kinds are absent from the built-in union. Require their owner to check the
+ * payload, even when constructing a record outside an active model scope.
+ * Model writes still go through the normal command, peer and access checks.
+ */
+function assertPackRecord(rows: readonly ElementKindItem[], record: ModelElementBase & { readonly kind: string }): asserts record is BimElement {
+  const row = rows.find(item => item.kind === record.kind);
+  if (!row || !NAMESPACED.test(row.kind) || !row.read) throw new TypeError(`No add-on reader declared for "${record.kind}".`);
+  const revisions = record.authoredRev;
+  if (!["kind", "id", "version", "authoredRev"].every(key => Object.prototype.propertyIsEnumerable.call(record, key)) ||
+      typeof record.id !== "string" || !record.id.trim() || !Number.isSafeInteger(record.version) || record.version < 0 ||
+      !revisions || typeof revisions !== "object" || Array.isArray(revisions) ||
+      !Object.values(revisions).every(revision => Number.isSafeInteger(revision) && revision >= 0) ||
+      !kindShapeAccepts(row, record)) {
+    throw new TypeError(`Invalid record for "${row.kind}".`);
+  }
+  const result = row.read(record);
+  if (!result.ok) throw new TypeError(result.reason);
+}
+
+/** Return the same record and its custom fields after validating it against the owning add-on. */
+export function packElementRecord<T extends ModelElementBase & { readonly kind: string }>(rows: readonly ElementKindItem[], record: T): BimElement {
+  assertPackRecord(rows, record);
+  return record;
 }
 
 export const ELEMENT_KIND_POINT = defineExtensionPoint<ElementKindItem>({
