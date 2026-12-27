@@ -671,6 +671,9 @@ function execUpdateBearing(model: ModelState, command: PackCommand): ExecuteResu
     ...(d.presetOffsetMm !== undefined ? { presetOffsetMm: d.presetOffsetMm } : {}),
     ...(d.dof !== undefined ? { dof: d.dof } : {}),
   };
+  if (nextSpec.dof === undefined && nextSpec.presetOffsetMm !== undefined) {
+    refuse("invalid_value", "Set the bearing movement setting before applying a preset.", [id]);
+  }
   const nextRec: BridgeBearingRecord = {
     ...existing,
     version: existing.version + 1,
