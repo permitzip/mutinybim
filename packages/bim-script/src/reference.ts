@@ -5185,6 +5185,8 @@ export interface ViewChanges {
   /** "Discipline heading / Subfolder" nests under a matching heading. A plain label stays top-level. null clears. A folder or sort change on its own preserves sheet placement. */
   browserGroup?: string | null; sortOrder?: number | null;
   viewBottom?: Measure | null; viewDepth?: Measure; showFloorUnderlay?: boolean;
+  /** Sections and elevations: "material" fills each layer of a cut wall, slab or roof by its own material, at fine detail and 1:50 or larger. Default "solid". */
+  cutFill?: "solid" | "material";
   /** Floor plans: the site aerial under the linework, printed on sheets. true: 60% colour; { opacityPct 10–100, halftone }; false/null: off. */
   siteImagery?: boolean | { opacityPct?: number; halftone?: boolean } | null;
   detailLevel?: "coarse" | "medium" | "fine";
@@ -5251,7 +5253,7 @@ export interface ViewTemplateSpec {
   detailLevel?: "coarse" | "medium" | "fine";
   visualStyle?: "wireframe" | "hidden_line" | "shaded" | "shaded_edges" | "realistic";
   showHiddenLines?: boolean; hiddenLineCategories?: readonly string[];
-  cutPattern?: "cross" | "solid" | "hatch";
+  cutPattern?: "cross" | "solid" | "hatch"; cutFill?: "solid" | "material";
   lineWeights?: Readonly<Record<string, { readonly cut?: SystemLineWeight; readonly projection?: SystemLineWeight }>>;
   showLineCodes?: boolean; offsetStackedRuns?: boolean; stackedRunSpacingMm?: number; stackedRunCallout?: boolean;
   showReferenceDisciplines?: readonly string[]; symbolScale?: number;
@@ -7486,7 +7488,7 @@ export interface ViewSettingsReport {
     readonly cutHeightMm: number | null; readonly viewBottomMm: number | null; readonly viewDepthMm: number | null; readonly showFloorUnderlay: boolean;
     readonly effectiveLowMm: number | null; readonly effectiveHighMm: number | null; readonly autoTopDescription: string | null;
   };
-  readonly detailLevel: DetailLevel | null; readonly visualStyle: "wireframe" | "hidden_line" | "shaded" | "shaded_edges" | "realistic" | null;
+  readonly detailLevel: DetailLevel | null; readonly visualStyle: "wireframe" | "hidden_line" | "shaded" | "shaded_edges" | "realistic" | null; readonly cutFill: "solid" | "material";
   readonly offsetStackedRuns: boolean; readonly stackedRunSpacingMm: number; readonly stackedRunCallout: boolean;
   readonly hiddenCategories: readonly ViewCategory[]; readonly hiddenElementIds: readonly string[];
   readonly categoryOverrides: Readonly<Record<string, ViewCategoryOverride>>;
