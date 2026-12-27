@@ -383,6 +383,24 @@ function hollowTubeMesh(rings: readonly Ring[], inner: readonly Ring[], origin: 
 }
 
 /**
+ * A fitting mesh without the triangles that collapse to no area at the 0.01 mm the file keeps. A sharp mitre's
+ * inner corner repeats one point on both rings, and a reader refuses a face set holding a face of no area.
+ */
+function withoutCollapsedTriangles(positions: readonly number[], indices: readonly number[]): { positions: readonly number[]; indices: readonly number[] } {
+  const at = (i: number) => Math.round((positions[i] ?? 0) * 100) / 100;
+  const kept: number[] = [];
+  for (let t = 0; t + 2 < indices.length; t += 3) {
+    const i = indices[t], j = indices[t + 1], k = indices[t + 2];
+    if (i === undefined || j === undefined || k === undefined) continue;
+    const a = 3 * i, b = 3 * j, c = 3 * k;
+    const u = [at(b) - at(a), at(b + 1) - at(a + 1), at(b + 2) - at(a + 2)] as const;
+    const v = [at(c) - at(a), at(c + 1) - at(a + 1), at(c + 2) - at(a + 2)] as const;
+    if (Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]) > 0) kept.push(i, j, k);
+  }
+  return { positions, indices: kept.length === indices.length ? indices : kept };
+}
+
+/**
  * What a pipe carries, where its stored flow counts in something other than a flow rate:
  * fixture units where a fixture's are (`MutinyBIM_FixtureUnits`), a gas load as the power it is. A flow in gallons
  * per minute is its ports' `VolumetricFlowRate` instead, as a duct's airflow is.
@@ -1999,7 +2017,8 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
           fittingFaces.set(el.id, resolved.faces);
         } else if (!hasCapDepth(el)) {
           const mesh = fittingMesh(resolved);
-          body = geo.mesh(mesh.positions.map((v, i) => v - (i % 3 === 0 ? at.x : i % 3 === 1 ? at.y : at.z)), mesh.indices, false);
+          const local = withoutCollapsedTriangles(mesh.positions.map((v, i) => v - (i % 3 === 0 ? at.x : i % 3 === 1 ? at.y : at.z)), mesh.indices);
+          body = geo.mesh(local.positions, local.indices, false);
         }
         if (el.domain === "profile" || el.domain === "conduit") fittingFaces.set(el.id, resolved.faces);
       } catch (err) {

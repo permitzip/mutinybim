@@ -718,6 +718,7 @@ ifc.importChoices :: importChoices(ctx: ScriptContext, elementId?: string): read
 ifc.keptSets :: keptSets(ctx: ScriptContext, elementId: string): IfcKeptSetsRead
 ifc.keptValue :: keptValue(ctx: ScriptContext, elementId: string, set: string, name: string): IfcKeptValue | null
 ifc.mesh :: mesh(ctx: ScriptContext, elementId: string): IfcMeshRead | null
+ifc.profileRun :: profileRun(ctx: ScriptContext, runId: string): IfcProfileRunRead | null
 ifc.roomBody :: roomBody(ctx: ScriptContext, roomId: string): IfcRoomBodyRead
 markups.add :: add(ctx: ScriptContext, sheetRef: string, spec: AddSheetMarkupSpec): string
 markups.arrow :: arrow(ctx: ScriptContext, sheetRef: string, spec: ArrowMarkupSpec): string
@@ -815,6 +816,7 @@ plumbing.markOpenEnd :: markOpenEnd(ctx: ScriptContext, spec: MarkOpenEndSpec): 
 plumbing.moveStack :: moveStack(ctx: ScriptContext, spec: MoveStackSpec): MovedRiser
 plumbing.outfallReport :: outfallReport(ctx: ScriptContext, outfallOrOpts?: string | OutfallReportOptions, opts?: OutfallReportOptions): OutfallReport
 plumbing.placeAccessory :: placeAccessory(ctx: ScriptContext, spec: PlacePlumbingAccessorySpec): PlacePlumbingAccessoryResult
+plumbing.previewPipeGrade :: previewPipeGrade(ctx: ScriptContext, opts: SlopeRunOptions): PipeGradePreview
 plumbing.proposeCleanouts :: proposeCleanouts(ctx: ScriptContext, spec?: ProposeCleanoutsSpec): ProposeCleanoutsResult
 plumbing.readFixtureSymbols :: readFixtureSymbols(ctx: ScriptContext, drawingRef: string, spec?: ReadFixtureSymbolsSpec): FixtureSymbolRead
 plumbing.requiredFixtures :: requiredFixtures(ctx: ScriptContext, spec: RequiredFixturesSpec): RequiredFixturesResult

@@ -24,6 +24,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "envelope-compiler-notes", title: "Where the EnergyPlus input uses defaults", fixture: "showcase",
+    builds: "Reads the Showcase envelope schedule and lists the EnergyPlus compiler's notes: surfaces on a category default construction, and doors and windows on the default U-factor or SHGC or left off adiabatic surfaces, each with a count and at most five element ids. The number of notes is on sheet M-303. Runs no solver and changes nothing.",
+    topics: ["envelope", "energyplus", "compiler notes", "compilerWarnings", "default construction", "default U-factor", "default SHGC", "door", "window", "M-303"] },
   { name: "thermal-coverage", title: "Require thermal data on every layer",
     builds: "Rates a proposed wall with a project material and requireComplete, then reports which layer of a second proposal has no thermal data. Saves one project material and draws nothing.",
     topics: ["envelope", "assemblyThermal", "requireComplete", "conductivity", "thermal", "incomplete", "project material"] },
@@ -1254,6 +1257,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Site drain slope",
     builds: "A 12 in. site storm drain in two reaches that falls at 0.5% from its first point, 6.00 ft down to 6.50 ft over 100 ft, with the slope read back from the site utilities.",
     topics: ["civil", "site storm", "storm drain", "sanitary sewer", "slope", "percent slope", "civil.storm", "civil.sanitary", "invert"],
+  },
+  {
+    name: "pipe-grade-chain",
+    title: "Pipe grade with a fixed end",
+    builds: "A level vent header in two pieces: the invert at both ends before and after a 1/4 in. per ft grade with the drainage end held, read with plumbing.previewPipeGrade, then the same grade made with routes.slope.",
+    topics: ["plumbing", "pipe grade", "slope", "invert", "fixed end", "preview"],
   },
   {
     name: "signed-drain-fall",
@@ -2571,6 +2580,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Reads the imported wall and floor slab on Showcase G-914, whose IFC openings nothing fills: the wall's own openings (each with the file's GlobalId) along it and above its base, and the slab's holes as corners and area. Makes no edits.",
     fixture: "showcase",
     topics: ["ifc", "import", "imported", "opening", "empty opening", "IfcOpeningElement", "hole", "slab hole", "shaft", "pass-through"],
+  },
+  {
+    name: "ifc-profiles",
+    title: "Check imported cable tray and busway profiles on G-941",
+    builds: "Reads each section and checks that two straights meet through a native bend, with two intentional open ends. Makes no edits.",
+    fixture: "showcase",
+    topics: ["ifc", "tray", "busway", "profiles", "import", "round trip", "G-941"],
   },
   {
     name: "ifc-fittings",
