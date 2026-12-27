@@ -6,7 +6,9 @@ import {
   lengthText,
   nominalInOf,
   placedConnectors,
+  runLabel,
   runNeighbours,
+  runOpenEnds,
   serviceOf,
   unitSystemOf,
   worldConnector,
@@ -124,6 +126,7 @@ export type VentLayoutCode =
   | "aav_no_open_air_vent"
   | "vent_terminal_below_roof"
   | "vent_terminal_roof_unverified"
+  | "vent_pipe_open_below_roof"
   | "vent_header_limit_unknown"
   | "vent_header_undersized"
   | "double_sanitary_tee_back_to_back_wc";
@@ -1410,6 +1413,29 @@ function checkDryVentRise(net: Dwv, of: ReadonlyMap<string, VentComponent>, out:
   }
 }
 
+/** The free top of a vertical vent pipe against the roof modeled over it (see `checkVentRoofTerminals`). */
+function checkOpenVentPipe(net: Dwv, comp: VentComponent, t: VentComponent["terminals"][number], out: VentLayoutFinding[], roofAt: (point: P3) => number | null): void {
+  const pipe = net.els[t.node];
+  if (pipe?.kind !== "run_segment") return;
+  const top = roofAt(t.at);
+  if (top === null || t.at.z > top) return;
+  const port = pipe.end.z >= pipe.start.z ? "end" : "start";
+  if (!runOpenEnds(net.els, pipe).some((e) => e.port === port)) return;
+  const below = top - t.at.z;
+  out.push({
+    rule: "vent-roof-terminal",
+    code: "vent_pipe_open_below_roof",
+    severity: "warning",
+    elementIds: [pipe.id],
+    anchorId: pipe.id,
+    systemId: comp.systemId,
+    at: t.at,
+    message: `${runLabel(net.els, pipe)} ends open ${below > 1 ? `${net.len(below)} below` : "level with"} the top of the roof modeled over it, so the vent does not go through the roof`,
+    cite: `${net.rules.codeBasis} / modeled roof top (height above the roof is not checked)`,
+    fixHint: "extend the vent up through the roof or join it to a vent that does; cap it if it is for later, or put a connection point on it if it goes on in another model",
+  });
+}
+
 /**
  * A vent outlet the placed part declares as through the roof (`default_connection_type` VTR) must stand
  * above the roof modeled over it, whether or not the system has an air admittance valve. The roof is the
@@ -1419,6 +1445,11 @@ function checkDryVentRise(net: Dwv, of: ReadonlyMap<string, VentComponent>, out:
  * system however many outlets it has. A vent whose air admittance valves already ask for that review under
  * `aavRequireOpenAirVent` is not asked twice. This is a location check only: it applies no height above
  * the roof and no distance from openings, which depend on the adopted code and the project.
+ *
+ * A vent pipe whose open top has nothing on it is read against the same roof: at or below that top it is
+ * a warning, since the pipe doesn't say where it was meant to end. An end that is capped, marked open on
+ * purpose or joined to a connection point is left out (`runOpenEnds`), and so is one with no roof modeled
+ * over it, where there is nothing to compare.
  */
 function checkVentRoofTerminals(net: Dwv, comps: readonly VentComponent[], out: VentLayoutFinding[], roofAt: (point: P3) => number | null, flagged: ReadonlySet<PartInstance>): void {
   const unverified = new Map<string | null, { readonly part: PartInstance; readonly at: P3 }[]>();
@@ -1427,7 +1458,11 @@ function checkVentRoofTerminals(net: Dwv, comps: readonly VentComponent[], out: 
     // A system whose valves already ask for review of the same outlets is not asked twice.
     const askedByValves = comp.aavs.some((valve) => flagged.has(valve));
     for (const t of comp.terminals) {
-      if (t.unverifiedPart !== false) continue;
+      if (t.unverifiedPart === undefined) {
+        checkOpenVentPipe(net, comp, t, out, roofAt);
+        continue;
+      }
+      if (t.unverifiedPart) continue;
       const part = net.els[idOfNode(t.node)];
       if (part?.kind !== "part" || seen.has(part.id)) continue;
       seen.add(part.id);

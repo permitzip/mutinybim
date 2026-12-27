@@ -6,10 +6,12 @@
  * valve. Above the roof's top: quiet. At or below it: the vent does not clear the roof. No roof
  * modeled there: unverified, once per vent system. No height above the roof is applied.
  *
+ * A vent pipe that ends open with no part on it is a warning when the roof over it is higher.
+ *
  * Fails on the old code: only the air-admittance-valve check read the roof, and only for a system
  * with a valve, so a VTR below its roof drew no finding.
  */
-import { highestRoofTopAt, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { elementsOfKind, highestRoofTopAt, type Command, type ModelState, type RunSegment } from "@permitzip/bim-kernel";
 import { DEFAULT_LINT_CONFIG, LintEngine, type Finding } from "@permitzip/bim-lint";
 import { checkVentLayout, plumbingRules, type VentLayoutFinding } from "../src";
 import { FT, IN, PVC, SAN, VENT, VentBuilding, aavType, fixtureType } from "./issue-1128-fixtures";
@@ -25,11 +27,11 @@ function trunk(b: VentBuilding): void {
 }
 
 /** A lavatory 2 ft off the trunk at `x`, dry-vented up 4 ft over to a 9 ft outlet of the given kind. */
-function lavWithVent(b: VentBuilding, id: string, x: number, end: "vtr" | "closed-cap" | "open"): void {
+function lavWithVent(b: VentBuilding, id: string, x: number, end: "vtr" | "closed-cap" | "open" | "capped"): void {
   b.place(id, "pt-lav", LAV, { x, y: -2 * FT }, 2.5 * FT);
   b.ok({ type: "route_run", idPrefix: `${id}-d`, levelId: "lvl-1", domain: "pipe", size: PVC(1.5), elevationMm: trunkZ(x) + 0.5 * IN, slopeInPerFt: 0.25, system: SAN, from: { kind: "part", partId: id, connectorId: "waste" }, to: { kind: "run_branch", segmentId: "trunk-s1" }, points: [{ x, y: -2 * FT }, { x, y: 0 }] } as Command);
   const at = { x, y: -6 * FT };
-  const attached = end !== "open";
+  const attached = end === "vtr" || end === "closed-cap";
   const outlet = `${id}-out`;
   if (attached) {
     b.place(outlet, `pt-${outlet}`, { ...aavType(), familyName: end === "vtr" ? "Vent through roof" : "Closed test cap", typeValues: end === "vtr" ? { default_connection_type: "VTR" } : {} }, at, 9 * FT);
@@ -38,7 +40,7 @@ function lavWithVent(b: VentBuilding, id: string, x: number, end: "vtr" | "close
   if (!attached) points.push({ ...at, elevationMm: 9 * FT });
   b.ok({
     type: "route_run", idPrefix: `${id}-v`, levelId: "lvl-1", domain: "pipe", size: PVC(1.5), elevationMm: 7 * FT, system: VENT, from: { kind: "part", partId: id, connectorId: "v" }, points,
-    ...(attached ? { to: { kind: "part" as const, partId: outlet, connectorId: "vent_in" } } : { capEnd: false }),
+    ...(attached ? { to: { kind: "part" as const, partId: outlet, connectorId: "vent_in" } } : { capEnd: end === "capped" }),
   } as Command);
 }
 
@@ -136,18 +138,81 @@ describe("vent-roof-terminal: a declared roof vent outlet against the roof model
     expect(found(b.head).map((f) => [f.code, f.elementIds])).toEqual([["vent_terminal_below_roof", ["lav-2-out"]]]);
   });
 
-  it("an open pipe end or a closed cap is not a declared roof outlet, even under a roof that is higher", () => {
-    for (const end of ["open", "closed-cap"] as const) {
-      const b = new VentBuilding();
-      trunk(b);
-      lavWithVent(b, "lav-1", 5 * FT, end);
-      roof(b, "roof", 4 * FT, 6 * FT, 10 * FT);
-      expect(found(b.head)).toEqual([]);
-      const bare = new VentBuilding();
-      trunk(bare);
-      lavWithVent(bare, "lav-1", 5 * FT, end);
-      expect(found(bare.head)).toEqual([]);
-    }
+  it("a closed cap part is not a roof outlet, even under a roof that is higher", () => {
+    const b = new VentBuilding();
+    trunk(b);
+    lavWithVent(b, "lav-1", 5 * FT, "closed-cap");
+    roof(b, "roof", 4 * FT, 6 * FT, 10 * FT);
+    expect(found(b.head)).toEqual([]);
+  });
+});
+
+/**
+ * A vent pipe drawn with a bare open top is read against the roof over it too.
+ * Fails on the old code: the check read only parts declared as a roof outlet, so
+ * a stack left open in an attic or over a ceiling drew no finding.
+ */
+describe("vent-roof-terminal: a vent pipe that ends open", () => {
+  /** A lavatory whose vent pipe ends open at 9 ft, with a roof whose top is `topMm` over it (no roof when null). */
+  function openVent(topMm: number | null): VentBuilding {
+    const b = new VentBuilding();
+    trunk(b);
+    lavWithVent(b, "lav-1", 5 * FT, "open");
+    if (topMm !== null) roof(b, "roof", 4 * FT, 6 * FT, topMm - ROOF_THICKNESS);
+    return b;
+  }
+  /** The vertical vent pipe whose top is the open end: the highest of the lavatory's vent pipes. */
+  const riserOf = (b: VentBuilding) => {
+    const top = (s: RunSegment) => Math.max(s.start.z, s.end.z);
+    const [riser] = elementsOfKind(b.head.elements, "run_segment").filter((s) => s.id.startsWith("lav-1-v")).sort((p, q) => top(q) - top(p));
+    if (!riser) throw new Error("no open vent pipe");
+    return { id: riser.id, end: riser.start.z > riser.end.z ? "start" : "end" };
+  };
+
+  it("in an attic, below the roof: a warning on that pipe, with the distance", () => {
+    const b = openVent(13 * FT);
+    const hits = lint(b.head);
+    expect(hits).toMatchObject([{ rule: RULE, subject: "vent_pipe_open_below_roof", severity: "warning", elementIds: [riserOf(b).id] }]);
+    expect(hits[0]?.message).toMatch(/ends open 4'-0" below the top of the roof modeled over it/);
+    expect(hits[0]?.message).not.toMatch(/\bIPC\b|\bcode\b/i);
+  });
+
+  it("under a ceiling with the roof above: the same warning", () => {
+    const b = openVent(13 * FT);
+    b.ok({ type: "create_ceiling", ceilings: [{ ceilingId: "clg", levelId: "lvl-1", outline: [{ x: 4 * FT, y: -9 * FT }, { x: 6 * FT, y: -9 * FT }, { x: 6 * FT, y: -3 * FT }, { x: 4 * FT, y: -3 * FT }], heightMm: 9.5 * FT }] } as Command);
+    expect(lint(b.head).map((f) => f.subject)).toEqual(["vent_pipe_open_below_roof"]);
+  });
+
+  it("through the roof: no finding", () => {
+    expect(lint(openVent(9 * FT - 100).head)).toEqual([]);
+  });
+
+  it("with no roof modeled over it: nothing to compare, so no finding", () => {
+    expect(lint(openVent(null).head)).toEqual([]);
+  });
+
+  it("capped for later: no finding", () => {
+    const b = new VentBuilding();
+    trunk(b);
+    lavWithVent(b, "lav-1", 5 * FT, "capped");
+    roof(b, "roof", 4 * FT, 6 * FT, 13 * FT - ROOF_THICKNESS);
+    expect(lint(b.head)).toEqual([]);
+  });
+
+  it("joined to a connection point for piping outside this model: no finding", () => {
+    const b = openVent(13 * FT);
+    const riser = riserOf(b);
+    b.ok({ type: "create_load_point", points: [{ hostId: riser.id, port: riser.end, connectionType: "", mark: "By others" }] } as Command);
+    expect(lint(b.head)).toEqual([]);
+  });
+
+  it("one finding per open pipe, also for one drawn from its open top down", () => {
+    const b = openVent(13 * FT);
+    b.ok({ type: "route_run", idPrefix: "down", levelId: "lvl-1", domain: "pipe", size: PVC(2), elevationMm: 9 * FT, system: VENT, points: [{ x: 15 * FT, y: -6 * FT, elevationMm: 9 * FT }, { x: 15 * FT, y: -6 * FT, elevationMm: 4 * FT }], capEnd: true } as Command);
+    roof(b, "roof-2", 14 * FT, 16 * FT, 13 * FT - ROOF_THICKNESS);
+    const hits = lint(b.head);
+    expect(hits.map((f) => f.elementIds)).toEqual(expect.arrayContaining([[riserOf(b).id], ["down-s1"]]));
+    expect(hits).toHaveLength(2);
   });
 });
 
