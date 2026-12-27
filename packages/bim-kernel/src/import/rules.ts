@@ -10,7 +10,7 @@ import { GLOBAL_PARTITION } from "../partition";
 import type { Beam, BimElement, Column, Component, ElementId, Level, MepSystem, Opening, ParamValue, PartInstance, PartTypeElement, Room, RunDomain, RunFitting, RunSegment, RunSize, Slab, Vec2, Wall } from "../types";
 import { checkCeilingHole, checkCeilingOutline, type HoleFault } from "../ceilings/outline";
 import { CEILING_HEIGHT_MAX_MM, CEILING_HOLES_MAX, CEILING_OUTLINE_MAX_POINTS, CEILING_THICKNESS_MAX_MM, type Ceiling } from "../ceilings/types";
-import { FITTING_TYPES, RUN_DOMAINS, type FittingType, type HostedOn, type RunPoint, type RunPort } from "../routing/types";
+import { AIR_RUN_DOMAIN, FITTING_TYPES, RUN_DOMAINS, type FittingType, type HostedOn, type RunPoint, type RunPort } from "../routing/types";
 import { angleBetween, dir3, dist3, dot3, hostedPoints, segmentAxis, segmentLength3, sub3 } from "../routing/geometry";
 import { hasSides, onItsSide } from "../routing/orientation";
 import { matchesBranchHeading, OPPOSITE_BRANCH_PORT, oppositeHostedOn } from "../routing/hosted-double";
@@ -50,6 +50,7 @@ import { boxFromEvidence, matchesPartBox } from "./box-evidence";
 import { DEPTH_FIELD_OPTION, OUTLINE_PROPERTY_OPTION, footingBlock, statedOutlineBlock } from "./footing-block";
 import { LINKED_CURTAIN_WALL, LINKED_HOST, NO_HOST_IN_FILE, NO_WALL_HOLDS_IT, besideWall, openingMeshSpan, placeInWall } from "./host-from-shape";
 import { beamOutline, columnOutline, matchesCatalogueOutline, withNamedSectionChecked } from "./member-outline";
+import { capFace } from "./fitting-kinds";
 import { holedPrism, type HoledPrism, lyingSweep, outlineArea, outlineCentre, rectangleAxis, roundPlan, runSweep, shortPiece, straightPieceAxis, straightSweep, verticalPrism, pieceRun, type PieceRun, type PlanAxis, layerStack } from "./shape";
 import { LYING_FRAMING, prismFromEvidence } from "./prism-evidence";
 import { joinedBoxes, solidFromPiece } from "./piece-evidence";
@@ -1980,11 +1981,21 @@ function pointFitting(p: ImportProduct, ctx: ImportRuleContext, level: Level, sh
   const ids = openingIds(p.ports);
   const ports: RunPort[] = sizedEnds.map((e, i) => ({ id: ids[i] ?? String(i), position: e.at, direction: e.away, size: e.size, link: e.link }));
   const make = fileMake(p, { fittingType: shape, domain, sizes: sizedEnds.map((e) => e.size), systemKind: system.systemKind, ...(angleDeg !== undefined ? { angleDeg } : {}) });
+  // A finite cap has two useful points. The connection remains at the end of the measured
+  // straight run. The fitting owns the material from there to its closing face.
+  let position = a.at;
+  if (shape === CAP_SHAPE && !make) {
+    const sweep = runSweep(run.product.geometry, run.product.runLength);
+    const out = { x: -a.away.x, y: -a.away.y, z: -a.away.z };
+    const joint = { ...a.at, z: a.at.z + level.elevationMm };
+    const face = sweep && typeof sweep !== "string" && capFace(p, run.product, joint, out, sweep);
+    if (face) position = importedRunPoint(face, level.elevationMm, runSize);
+  }
   const record: RunFitting = {
     ...fittingBase(ctx, p, level, run.segment, system),
     fittingType: shape,
     label: (p.name?.trim() || fittingLabel(shape, systemRules(system.systemKind), null, angleDeg)).slice(0, 120),
-    position: a.at,
+    position,
     ...(angleDeg !== undefined ? { angleDeg } : {}),
     ports,
     ...(make ? { family: make.family.id, ...(make.params ? { params: make.params } : {}) } : {}),
@@ -2124,6 +2135,7 @@ function branchFitting(p: ImportProduct, ctx: ImportRuleContext, level: Level): 
       ...(branch2 && second ? [{ id: OPPOSITE_BRANCH_PORT, position: second.branch, direction: second.outward, size: branch2.segment.size, link: { elementId: branch2.segment.id, port: branch2.end } }] : []),
     ],
     ...angle,
+    ...(!make && shape === SIDE_BRANCH && host.domain === AIR_RUN_DOMAIN && ctx.tapDepthMm !== undefined && { tapDepthMm: ctx.tapDepthMm }),
     host: hosted.angleDeg === undefined ? hosted : { ...hosted, dir: { x: at.outward.x, y: at.outward.y } },
     ...(make ? { family: make.family.id, ...(make.params ? { params: make.params } : {}) } : {}),
   };

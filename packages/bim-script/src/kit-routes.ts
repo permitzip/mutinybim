@@ -44,6 +44,7 @@ import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { levelOf } from "./levels";
 import { runReachability, type ReachableFromOptions, type RunReachability } from "./kit-reachability";
+import { suggestConduitRoutes, type ConduitRouteSuggestions, type ConduitRouteSuggestionSpec } from "./kit-conduit-routes";
 import { onWorking } from "./working";
 import { partTypeRef } from "./part-type-ref";
 
@@ -612,9 +613,10 @@ export const routes = {
    * Which way a straight piece's cross-section lies, as every view draws it
    * (3D, plan, sections, clash checks, exports): its size and the unit
    * directions of its width and height. A level or sloped piece carries its
-   * width level and square to travel. A plumb piece (a riser, a drop) takes
-   * its width from the run it continues or the elbow that turns into it;
-   * where neither decides, from the rectangular opening of the part it
+   * width level and square to travel. A plumb piece (a riser, a drop) lies the
+   * way its record says when it keeps one (an imported duct keeps the file's);
+   * else it takes its width from the run it continues or the elbow that turns
+   * into it; where neither decides, from the rectangular opening of the part it
    * reaches (a drop straight out of a unit into the piece below lies on the
    * openings: `parts.connectorAt(...).widthAxis`); else north-south. Reads
    * `run_segment`, `run_fitting`, `part` and `part_type`, and sees the
@@ -660,6 +662,11 @@ export const routes = {
   along(ctx: ScriptContext, spec: RouteSpec): RouteHandle {
     assertKnownOptions(spec, ROUTE_OPTIONS, "routes.along");
     return send(ctx, command(ctx, spec));
+  },
+
+  /** Level, square routes for one conduit between two known ends, built on a copy and measured. Draws nothing: a person picks one for `routes.along`. */
+  suggestConduit(ctx: ScriptContext, spec: ConduitRouteSuggestionSpec): ConduitRouteSuggestions {
+    return suggestConduitRoutes(ctx, spec, (route) => command(ctx, route));
   },
 
   /**
