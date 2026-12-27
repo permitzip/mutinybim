@@ -368,7 +368,7 @@ function landsOn(under: BeamBody, at: Vec2, run: Vec2, lengthMm: number, undersi
  * load on the plate, a simple span, it would go to the studs at the plate's two ends. With `share`, an end on a wood
  * plate that no single column takes gets that plate and the studs on both sides of it (`plateShares`).
  */
-function columnsThrough<C extends FrameSupportColumn>(model: StructureModel, beam: BeamBody, end: "start" | "end", beamsNear: (p: Vec2) => readonly BeamBody[], columns: Buckets<C>, share = false): { readonly columns: readonly C[]; readonly through: readonly string[]; readonly plate?: Extract<MemberSupport, { kind: "plate" }> | "differs" | "ambiguous" } {
+function columnsThrough<C extends FrameSupportColumn>(model: StructureModel, beam: BeamBody, end: "start" | "end", beamsNear: (p: Vec2) => readonly BeamBody[], columns: Buckets<C>, share = false): { readonly columns: readonly C[]; readonly through: readonly string[]; readonly plate?: Extract<MemberSupport, { kind: "plate" | "column" }> | "differs" | "ambiguous" } {
   const found = new Map<string, C>();
   const through: string[] = [];
   const { dropMm } = beam;
@@ -426,7 +426,12 @@ function columnsThrough<C extends FrameSupportColumn>(model: StructureModel, bea
     const nearest = landings.filter(({ landing }) => landing.gapMm <= nearestMm + CONTACT_MM).sort((a, b) => (a.under.id < b.under.id ? -1 : 1));
     for (const { under, landing } of nearest) {
       const shares = plateShares(model, under, at, run, (beam.widthMm ?? 0) / 2, root, beamsNear(landing.at).filter((b) => b.id !== beam.id), columns.near(landing.at));
-      if (shares) return { columns: [...found.values()], through, plate: typeof shares === "string" ? shares : { kind: "plate", id: under.id, columns: shares } };
+      if (shares) {
+        const plate = typeof shares === "string" ? shares
+          : shares.length === 1 ? { kind: "column" as const, id: shares[0].id }
+          : { kind: "plate" as const, id: under.id, columns: shares };
+        return { columns: [...found.values()], through, plate };
+      }
     }
   }
   return { columns: [...found.values()], through };

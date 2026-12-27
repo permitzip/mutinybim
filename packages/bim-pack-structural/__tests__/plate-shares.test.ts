@@ -78,14 +78,26 @@ describe("a rafter end on a plate between two studs", () => {
   });
 
   it("gives a stud right under the end all of it, and its neighbours none", () => {
-    const { rafter, stud } = read(wall([{ x: 20 }, { x: 36 }, { x: 52 }]));
+    const { rafter, stud, footing } = read(wall([{ x: 20 }, { x: 36 }, { x: 52 }]));
+    expect([footing(20), footing(36), footing(52)]).toEqual([0, 750, 0]);
     expect([stud(20), stud(36), stud(52)]).toEqual([0, 750, 0]);
     expect(rafter.startSupport).toEqual({ kind: "column", id: "S36" });
   });
 
-  it.each([true, false])("does not choose a coincident stud by record order (duplicate first: %s)", (first) => {
-    const model = wall([{ x: 28 }, { x: 44 }]);
-    const duplicate = { ...model.elements.S28!, id: id("second") };
+  it.each([33, 39])("gives only the centred stud the reaction with a near neighbour at %i in", (x) => {
+    const { rafter, unsupported, stud, footing } = read(wall([{ x: 36 }, { x }]));
+    expect(unsupported).toEqual([]);
+    expect(rafter.startSupport).toEqual({ kind: "column", id: "S36" });
+    expect([stud(36), stud(x)]).toEqual([750, 0]);
+    // At 3 in centres both 6 in pads touch each stud. Do not choose a pad on a tie.
+    expect([footing(36), footing(x)]).toEqual([0, 0]);
+  });
+
+  it.each([[28, true], [28, false], [36, true], [36, false]] as const)("does not choose between coincident studs at %i in (duplicate first: %s)", (x, first) => {
+    const model = wall([{ x }, { x: 44 }]);
+    const original = model.elements[`S${x}`];
+    if (!original) throw new Error("Missing test stud");
+    const duplicate = { ...original, id: id("second") };
     const elements = first ? { second: duplicate, ...model.elements } : { ...model.elements, second: duplicate };
     const { rafter, problems, unsupported } = read({ ...model, elements });
     expect(rafter.startSupport).toBeNull();

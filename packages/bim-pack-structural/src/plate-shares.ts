@@ -37,7 +37,8 @@ function isPlate(model: StructureModel, b: BeamBody): b is LevelBody {
 }
 
 /**
- * The two studs that share a beam end resting on a wood plate between them, as the plate would share it as a simple span:
+ * A stud directly under the end takes the whole reaction. Otherwise, return
+ * the two studs that share a beam end resting on a wood plate between them, as the plate would share it as a simple span:
  * the nearer stud takes more. Null when a stud is missing on either side within `PLATE_REACH_MM`, when another beam (a
  * header) carries the plate first, or when a stud right under the end stops short of the plate, which is a gap to close.
  * "ambiguous" when more than one stud is equally near at the same bearing station.
@@ -49,7 +50,7 @@ function isPlate(model: StructureModel, b: BeamBody): b is LevelBody {
 export function plateShares(
   model: StructureModel, plate: BeamBody, at: Vec2, run: Vec2, halfMm: number, chain: SupportChain,
   beams: readonly BeamBody[], columns: readonly FrameSupportColumn[],
-): readonly [ColumnShare, ColumnShare] | "differs" | "ambiguous" | null {
+): readonly [ColumnShare] | readonly [ColumnShare, ColumnShare] | "differs" | "ambiguous" | null {
   const length = Math.hypot(plate.end.x - plate.start.x, plate.end.y - plate.start.y);
   if (!(length > 0) || !isPlate(model, plate)) return null;
   const u = { x: (plate.end.x - plate.start.x) / length, y: (plate.end.y - plate.start.y) / length };
@@ -115,25 +116,39 @@ export function plateShares(
 
   const root = extendChain(model, plate.id, chain);
   if (!root) return null;
+  // Station projections in mm can differ by roundoff on a rotated plate.
+  const sameStation = (x: number, y: number) => Math.abs(x - y) <= 1e-6;
+  let centred: Stud | null = null;
   let pair: readonly [Stud, Stud] | null = null;
   for (const stands of momentsOf(model, root, [...studs, ...others].map((x) => x.chain).concat(short))) {
     if (short.some(stands)) continue;
     const here = studs.filter((c) => stands(c.chain));
-    const left = here.filter((c) => c.x <= s && c.x >= s - PLATE_REACH_MM);
+    const onAxis = here.filter((c) => sameStation(c.x, s));
+    const direct = onAxis[0];
+    if (direct) {
+      if (others.some((o) => stands(o.chain) && o.span[0] <= s && o.span[1] >= s)) continue;
+      if (onAxis.some((c) => c.id !== direct.id)) return "ambiguous";
+      if (pair || (centred && centred.id !== direct.id)) return "differs";
+      centred = direct;
+      continue;
+    }
+    const left = here.filter((c) => c.x < s && c.x >= s - PLATE_REACH_MM);
     const right = here.filter((c) => c.x > s && c.x <= s + PLATE_REACH_MM);
     const pairs = left.flatMap((a) => right.filter((b) => chainsCoexist(model, a.chain, b.chain)).map((b) => [a, b] as const)).sort((p, q) => p[1].x - p[0].x - (q[1].x - q[0].x));
     const nearest = pairs[0];
     if (!nearest || others.some((o) => stands(o.chain) && o.span[1] > nearest[0].x && o.span[0] < nearest[1].x)) continue;
+    if (centred) return "differs";
     const group = nearest[0].chain.group || nearest[1].chain.group;
     if (pairs.some((p) => p.some((c) => c.chain.group && group && c.chain.group !== group))) return "differs";
     // Tied stations give no basis for picking one stud by insertion order.
     // Reaching the same two studs through two plates is still one pair.
     const span = nearest[1].x - nearest[0].x;
-    if (pairs.some(([a, b]) => Math.abs(b.x - a.x - span) <= 1e-6 &&
+    if (pairs.some(([a, b]) => sameStation(b.x - a.x, span) &&
         (a.id !== nearest[0].id || b.id !== nearest[1].id))) return "ambiguous";
     if (pair && (pair[0].id !== nearest[0].id || pair[1].id !== nearest[1].id)) return "differs";
     pair = nearest;
   }
+  if (centred) return [{ id: centred.id, share: 1 }];
   if (!pair) return null;
   const [a, b] = pair;
   const share = (s - a.x) / (b.x - a.x);
