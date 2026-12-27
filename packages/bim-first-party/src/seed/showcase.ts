@@ -6758,6 +6758,15 @@ function buildShowcase(modelId: string): ModelState {
       points: [pt(27 * FT, -22 * FT)],
       tag: { elementId: "st-101-s1", template: "pipe_size", leader: true, mask: true, textSizeMm: 2 },
     },
+    // The lawn wall's label, printed as its mark.
+    {
+      type: "add_drawing_item",
+      itemId: "tag-north-lawn-wall",
+      ownerId: "view-civil-site",
+      shape: "tag",
+      points: [pt(14 * FT, 56 * FT)],
+      tag: { elementId: "w-north-lawn", template: "mark", leader: true, mask: true, textSizeMm: 2 },
+    },
     // Movable kernel spot-elevation annotations on the Civil Site plan — live-sampled from the proposed TIN surface via querySurfaceElevation.
     ...([
       { id: "spot-civil-fg-ne", prefix: "FG ", at: pt(66 * FT, 38 * FT), head: pt(71 * FT, 43 * FT) },
