@@ -1492,6 +1492,7 @@ describe("createShowcaseDemoModel", () => {
       "G-945",
       "G-946",
       "G-950",
+      "G-965",
       "G-970",
       "G-975",
       "M-101",
@@ -1563,6 +1564,7 @@ describe("createShowcaseDemoModel", () => {
       "P-112",
       "P-113",
       "P-114",
+      "P-115",
       "P-116",
       "P-501",
       "Q-001",
@@ -2131,6 +2133,10 @@ describe("createShowcaseDemoModel", () => {
         const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
         expect(text).toContain("IFC GLOBALID");
         expect(text).toContain("Hidden by GlobalId");
+      } else if (sh.number === "P-115") {
+        // One small plan of the linked staff-room sheet beside the table of what the read returns, and the note.
+        expect(scene.primitives.length).toBeGreaterThan(100);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("FIXTURE AND LOCKER SYMBOLS READ FROM THE LINKED A-102");
       } else if (sh.number === "P-114") {
         // One small plan of the two linked PDFs beside the table of what the reads return, and the note.
         expect(scene.primitives.length).toBeGreaterThan(100);
@@ -2251,6 +2257,10 @@ describe("createShowcaseDemoModel", () => {
         // One live schedule: the bill of materials, with two long-lead rows (showcase-bill-of-materials.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-e153-bill-of-materials")).toBe(true);
+      } else if (sh.number === "G-965") {
+        // One live schedule: 219A and the five rooms most like it (showcase-similar-spaces.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(100);
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-g965-similar-spaces")).toBe(true);
       } else if (sh.number === "G-946") {
         // A guide and a bar chart with a printed count for every discipline.
         const ids = new Set(scene.textBlocks?.map(block => block.itemId));

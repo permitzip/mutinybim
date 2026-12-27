@@ -12643,81 +12643,36 @@ Run it: `npm run example -- rigged-character --showcase`, or paste it to an assi
 // SPDX-License-Identifier: Apache-2.0
 /**
  * A character drawn in another program, made to move here: the Showcase's
- * newt, a rigged file with 20 bones and a picture of its markings. The script
- * says which body each bone goes with, hangs the bodies from joints where the
- * bones turn, and gives it a walk, so anyone can wear it or stand it in a
- * model.
+ * newt, a rigged file with 20 bones, pictures of its hide and two movements
+ * of its own. The script says which movement is which, and anyone can wear it
+ * or stand it in a model.
  *
  * Run it: `npm run example -- rigged-character --showcase`. For a character
  * of your own, first bring its .glb in on the computer that runs the model:
  *
- *   curl --data-binary @fox.glb "http://localhost:3000/api/local/skin-files?title=Fox&author=You&license=CC0-1.0"
+ *   curl --data-binary @fox.glb "http://localhost:3000/api/local/skin-files?title=Fox&author=You&license=CC0-1.0&stand=Idle"
  *
- * It answers with the file's bones. Put their names in `BODIES`.
+ * `stand` is the movement it stands in when nothing moves it; without it, it
+ * stands as it was drawn, often with its arms held out. It answers with the
+ * file's bones, materials and movements. For a file with
+ * no movements, or a machine whose joints you want to name yourself, make the
+ * bodies with `mechanism` and dress them with `PartBuilder.skinFile`.
  */
 import { defineScript, parts, units, type SkinFileRead } from "@permitzip/bim-script";
 
 const mm = units.mm;
 
-/**
- * This part's bodies: the one each hangs from, the file's bone it takes and turns
- * about, which way, and by what. Bones not named here go with the one they hang from.
- */
-const BODIES: readonly (readonly [body: string, from: string, bone: string, along: "y" | "z", by: string])[] = [
-  ["hips", "ground", "Hips", "z", "0 - sway"],
-  ["chest", "hips", "Spine_1", "z", "sway * 1.6"],
-  ["shoulders", "chest", "Spine_2", "z", "sway * 0.4"],
-  ["neck", "shoulders", "Head", "z", "aside - sway"],
-  ["head", "neck", "Head", "y", "0 - gaze"],
-  ["tail_1", "hips", "Tail_1", "z", "tail * 0.8"],
-  ["tail_2", "tail_1", "Tail_2", "z", "tail"],
-  ["tail_3", "tail_2", "Tail_3", "z", "tail * 1.2"],
-  ["tail_4", "tail_3", "Tail_4", "z", "tail * 1.4"],
-  ...([["Front", "shoulders"], ["Hind", "hips"]] as const).flatMap(([leg, from]) => (["l", "r"] as const).flatMap((side) => {
-    const [name, bone, out] = [`${leg.toLowerCase()}_${side}`, (part: string) => `${leg}_${part}_${side.toUpperCase()}`, side === "l" ? 1 : -1];
-    return [
-      [`${name}_swing`, from, bone("Upper"), "z", `${name} * ${-out}`],
-      [`${name}_shin`, `${name}_swing`, bone("Lower"), "z", `${name} * ${0.5 * out}`],
-      [`${name}_foot`, `${name}_shin`, bone("Foot"), "z", `${name} * ${0.5 * out}`],
-    ] as const;
-  })),
-];
-
 function character(file: SkinFileRead) {
-  const b = parts.part("Newt", { type: "River", category: "generic", description: `${file.source.title}, by ${file.source.author} (${file.source.license}).` });
-  const angle = (name: string, label: string, most: number) => b.instanceParam(name, { label, kind: "angle", default: 0, min: -most, max: most });
-  angle("sway", "Sway", 25);
-  angle("tail", "Tail", 30);
-  angle("gaze", "Look up", 20);
-  angle("aside", "Look aside", 30);
-  for (const leg of ["front_l", "front_r", "hind_l", "hind_r"]) angle(leg, `${leg.replace("_l", " left").replace("_r", " right")} leg`, 40);
-
-  b.mechanism({
-    bodies: BODIES.map(([id]) => ({ id, name: id.replaceAll("_", " "), features: [] })),
-    joints: BODIES.map(([id, from, bone, along, by]) => {
-      const turns = file.bones.find((x) => x.name === bone);
-      if (!turns) throw new Error(`The file has no bone ${bone}. Its bones: ${file.bones.map((x) => x.name).join(", ")}.`);
-      const [x, y, z] = turns.at;
-      return { kind: "revolute", id: `${id}_joint`, name: id, parent: from, child: id, axis: { at: { x, y, z }, along }, value: { formula: by } };
-    }),
-    closures: [],
-  });
-  // The last body named for a bone has it: the head nods on the neck.
-  b.skinFile(file, { id: "hide", bodies: Object.fromEntries(BODIES.map(([id, , bone]) => [bone, id])) });
-
-  // Opposite feet step together, and the body bends towards the pair that is back.
-  const step = (i: number) => {
-    const [swing, bend] = [[26, 0, -26, 0][i] ?? 0, [9, 0, -9, 0][i] ?? 0];
-    return { front_l: swing, hind_r: swing, front_r: -swing, hind_l: -swing, sway: bend, tail: [6, 12, -6, -12][i] ?? 0 };
-  };
-  b.avatar({
-    eyeHeight: mm(620), look: "gaze", turn: "aside", hands: { hand: "#35543f", sleeve: "#2f4d3c" },
-    motions: [
-      { when: "still", seconds: 5, poses: [{ values: { tail: 9, sway: 1 } }, { values: { tail: -9, sway: -1 } }] },
-      { when: "walk", stride: mm(620), poses: [0, 1, 2, 3].map((i) => ({ values: step(i) })) },
-    ],
-  });
-  return b.build();
+  return parts.part("Newt", { type: "River", category: "generic", description: `${file.source.title}, by ${file.source.author} (${file.source.license}).` })
+    .skinFigure(file, {
+      id: "hide",
+      // The names are in `file.moves`.
+      motions: { still: "Rest", walk: "Walk" },
+      head: "Head",
+      eyeHeight: mm(620),
+      hands: { hand: "#35543f", sleeve: "#2f4d3c" },
+    })
+    .build();
 }
 
 export default defineScript({
@@ -12727,7 +12682,7 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     const files = parts.skinFiles(ctx);
-    ctx.report("Characters in files", files.map((f) => ({ title: f.source.title, by: f.source.author, license: f.source.license, bones: f.bones.length, materials: f.materials.map((m) => m.name) })));
+    ctx.report("Characters in files", files.map((f) => ({ title: f.source.title, by: f.source.author, license: f.source.license, bones: f.bones.length, materials: f.materials.map((m) => m.name), moves: f.moves.map((m) => m.name) })));
     const file = files.find((f) => f.source.title === "River newt");
     if (!file) {
       ctx.report("No newt", "This model has no file called River newt. Run with --showcase, or bring in a character of your own.");
@@ -33099,6 +33054,64 @@ export default defineScript({
 });
 ```
 
+## Rooms like this one
+
+Ranks the model's other rooms by how like office 219A they are on use, area, aspect, ceiling height, exterior wall length and doors, with weights the script chooses (G-965 on Showcase). Each match lists every property's closeness, names a property a room can't give as missing with the reason, and lists the wall types, part types and open questions it has that 219A hasn't.
+
+Run it: `npm run example -- similar-spaces --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/similar-spaces.ts`](../../packages/bim-script/examples/similar-spaces.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Rooms like this one: the model's other rooms ranked by how like one room
+ * they are, on properties and weights the script states. On Showcase the
+ * query is office 219A; sheet G-965 shows the same comparison with every
+ * weight 1.
+ *
+ * Each match lists, property by property, its value beside the query's and
+ * how close it is (1 the same, 0 nothing alike). A property either room
+ * can't give is named as missing with the reason and counts as no match:
+ * only rooms made from their walls give exterior wall length and doors.
+ * `weighted` is the order, the weighted mean of the closeness figures;
+ * there is no hidden score. Each match also lists the wall types, part types
+ * and open questions it has that the query hasn't. The read saves nothing.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- similar-spaces --showcase`.
+ */
+import { building, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    // Showcase's office 219A; on a model without it, say so and stop.
+    if (!ctx.model.ofKind("space").some((s) => s.number === "219A")) {
+      ctx.report("Rooms like it", "This model has no room 219A to compare with. Give building.similarSpaces the id or number of one of yours.");
+      return;
+    }
+    // Weights are yours to choose: use and area count most here, the walls and doors less.
+    const like = building.similarSpaces(ctx, {
+      to: "219A",
+      by: { use: 1, area: 1, aspect: 0.5, ceilingHeight: 0.5, exteriorWallLength: 0.5, doors: 0.25 },
+      limit: 5,
+    });
+    ctx.report("Query", { room: `${like.query.number} ${like.query.name}`, ...Object.fromEntries(Object.entries(like.query.traits).map(([k, t]) => [k, t.value ?? `missing: ${t.missing}`])) });
+    ctx.report(
+      "Rooms like it",
+      like.results.map((m) => ({
+        room: `${m.number} ${m.name}`,
+        weighted: m.weighted,
+        close: Object.fromEntries(m.properties.map((p) => [p.name, p.close ?? `missing (${p.missing?.side}): ${p.missing?.reason}`])),
+        hasThatQueryHasnt: m.extra,
+      })),
+    );
+    ctx.report("Compared", { rooms: like.compared, leftOut: like.excluded });
+  },
+});
+```
+
 ## Export the model as IFC 4.3
 
 Write the saved model as one IFC 4.3 file, with what it holds and each kind of record it left out, and why, in metadata.skipped.
@@ -33139,6 +33152,123 @@ export default defineScript({
       return;
     }
     documents.exportModel(ctx, { format: "ifc", fileName: "model.ifc" });
+  },
+});
+```
+
+## Plumbing fixtures and lockers on a staff room plan
+
+Recognise a double sink, lavatory, WC, shower and floor drain from calibrated vectors. Connect five fixtures to a sanitary branch and report six lockers separately.
+
+Run it: `npm run example -- fixture-symbols`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/fixture-symbols.ts`](../../packages/bim-script/examples/fixture-symbols.ts).
+
+```ts
+/**
+ * Read the fixture legend on a synthetic 1:50 staff-room plan. Place
+ * five plumbing fixtures, connect their waste ports to a demonstration
+ * branch and count the six lockers separately. These symbols describe
+ * this drawing convention only. Check the notes against the source sheet.
+ */
+import { defineScript, building, documents, equipment, routes, plumbing, units } from "@permitzip/bim-script";
+
+/** Model millimetres per PDF point at 1:50. */
+const MM_PER_PT = (25.4 / 72) * 50;
+/** A plan point in millimetres, as a PDF point on the sheet (the plan's corner 100 pt in from the sheet's). */
+const pt = (xMm: number, yMm: number) => ({ x: 100 + xMm / MM_PER_PT, y: 100 + yMm / MM_PER_PT });
+const line = (layer: string, a: readonly [number, number], b: readonly [number, number]) => {
+  const p = pt(a[0], a[1]);
+  const q = pt(b[0], b[1]);
+  return { x1: p.x, y1: p.y, x2: q.x, y2: q.y, layer };
+};
+const box = (layer: string, x: number, y: number, w: number, h: number) => [
+  line(layer, [x, y], [x + w, y]),
+  line(layer, [x + w, y], [x + w, y + h]),
+  line(layer, [x + w, y + h], [x, y + h]),
+  line(layer, [x, y + h], [x, y]),
+];
+/** A circle the way a PDF reader hands it over: sixteen short connected lines. */
+const circle = (layer: string, cx: number, cy: number, r: number) =>
+  Array.from({ length: 16 }, (_, i) => {
+    const a = (i * Math.PI) / 8;
+    const b = ((i + 1) * Math.PI) / 8;
+    return line(layer, [cx + r * Math.cos(a), cy + r * Math.sin(a)], [cx + r * Math.cos(b), cy + r * Math.sin(b)]);
+  });
+
+const FIXT = "A-FIXT";
+
+export default defineScript({
+  kind: "route",
+  parameters: {},
+  reads: { levels: true, kinds: ["drawing_underlay", "part_type"] },
+  run(ctx) {
+    const level = building.level(ctx, { name: "Symbol exercise", elevation: units.mm(30000) });
+    const sheet = documents.linkCad(ctx, {
+      name: "A-102 Staff Room.pdf",
+      format: "pdf",
+      page: 1,
+      host: { kind: "level", level },
+      paperScale: "1:50",
+      vectors: {
+        layers: [{ name: "A-WALL" }, { name: FIXT }],
+        segments: [
+          ...box("A-WALL", 0, 0, 10000, 4000), // the room
+          // Double-bowl kitchen sink: the counter outline, two bowls, a drain in each.
+          ...box(FIXT, 1000, 200, 1200, 600),
+          ...box(FIXT, 1060, 300, 500, 400),
+          ...box(FIXT, 1640, 300, 500, 400),
+          ...circle(FIXT, 1310, 500, 30),
+          ...circle(FIXT, 1890, 500, 30),
+          // Basin with a centred drain, then a WC with a tank and offset bowl.
+          ...box(FIXT, 2900, 275, 600, 450),
+          ...circle(FIXT, 3200, 500, 160), ...circle(FIXT, 3200, 500, 30),
+          ...box(FIXT, 4450, 275, 700, 450),
+          line(FIXT, [4630, 275], [4630, 725]),
+          ...circle(FIXT, 4900, 500, 160), ...circle(FIXT, 4900, 500, 35),
+          // A shower tray and a floor grate share the crossed outline.
+          ...[ [6400, 450], [8000, 75] ].flatMap(([x = 0, r = 0]) => [
+            ...box(FIXT, x - r, 500 - r, 2 * r, 2 * r),
+            line(FIXT, [x - r, 500 - r], [x + r, 500 + r]),
+            line(FIXT, [x + r, 500 - r], [x - r, 500 + r]),
+            ...circle(FIXT, x, 500, 30),
+          ]),
+          // Six lockers, 300 mm wide and 450 mm deep, drawn as one outline split by five lines.
+          ...box(FIXT, 3000, 3400, 1800, 450),
+          ...[1, 2, 3, 4, 5].map((n) => line(FIXT, [3000 + 300 * n, 3400], [3000 + 300 * n, 3850])),
+        ],
+      },
+    });
+
+    const read = plumbing.readFixtureSymbols(ctx, sheet, { layers: [FIXT] });
+    const sinks = read.symbols.filter((s) => s.kind === "sink");
+    const types = {
+      sink: ["SK", "sink"], water_closet: ["WC", "wc-flush-tank"],
+      lavatory: ["LAV", "lavatory"], shower: ["SH", "shower"], floor_drain: ["FD", "floor-drain"],
+    } as const;
+    const fixtures = read.symbols.flatMap((s) => {
+      if (s.kind === "locker_bank") return [];
+      const [prefix, slug] = types[s.kind];
+      const type = "builtin:plumbing-" + (s.kind === "sink" ? "sink-" + s.bowls : slug) + "@1";
+      // A starter fixture keeps its back on local +y. A water closet's long side is its depth, so turn it to put
+      // its tank where the drawing shows it. The others' long side is their width (local x), as the outline's is.
+      const rotationDeg = s.kind === "water_closet" && s.backDeg !== undefined ? s.backDeg - 90 : s.rotationDeg;
+      const part = equipment.place(ctx, { level: read.levelId, type, at: s.at, rotationDeg, mark: prefix + "-1" });
+      return [{ id: part.id, kind: s.kind }];
+    });
+    const branch = routes.along(ctx, {
+      level, domain: "pipe", size: routes.pipe(units.in(4), "pvc"),
+      system: { id: "fixture-symbol-sanitary", kind: "sanitary", name: "Symbol exercise waste" },
+      height: units.mm(-305), slope: { rise: units.in(0.25), per: units.ft(1) }, flow: "with_points",
+      points: [10500, 500].map((x) => ({ x: units.mm(x), y: units.mm(-110) })),
+    });
+    routes.connectInto(ctx, { from: fixtures.map((f) => ({ elementId: f.id, port: "w" })), into: branch.segment(1) });
+    ctx.note({ publicNote: "Read staff room symbols and connect the five fixtures to a sanitary branch." });
+    ctx.label("Read staff room fixtures and count lockers separately");
+    ctx.report("Fixture symbols read", {
+      fixtures,
+      sinks: sinks.map((s) => ({ bowls: s.bowls, evidence: s.evidence })),
+      lockerBanks: read.symbols.filter((s) => s.kind === "locker_bank").map((s) => ({ leaves: s.leaves, evidence: s.evidence })),
+      notes: read.notes,
+    });
   },
 });
 ```

@@ -1750,7 +1750,7 @@ export default defineScript({
   },
   {
     name: "parts.skinFiles",
-    summary: "The characters, animals and other surfaces that bend which were drawn in another program and brought into this model: each file's id, maker and licence, its bones (name, the one each hangs from, where it turns in millimetres), its materials, box and size. The file itself never enters a script. A person brings one in on the computer that runs the model: POST the rigged .glb (glTF 2.0) to /api/local/skin-files on the local server with title, author and license (and url, mmPerUnit), and it answers with the bones and what it left out. Limits: 25 MB, 120,000 points, 80,000 triangles, 256 bones, 4 pictures, everything inside the one file; its own movements, face shapes and bump pictures don't come in. The hosted app can't take one yet. Needs reads: { kinds: [\"mesh_file\"] }.",
+    summary: "The characters, animals and other surfaces that bend which were drawn in another program and brought into this model: each file's id, maker and licence, its bones (name, the one each hangs from, where it turns in millimetres), its materials, its own movements (name, seconds, ground covered), box and size. The file itself never enters a script. A person brings one in on the computer that runs the model: POST the rigged .glb (glTF 2.0) to /api/local/skin-files on the local server with title, author and license (and url, mmPerUnit), and it answers with the bones and what it left out. Limits: a file of 25 MB that comes to 15 MB with its pictures (save them as JPEG), 120,000 points, 80,000 triangles, 256 bones, 16 pictures, everything inside the one file. Its movements come as 16 positions each, as many as twelve; add moves=Idle,Walk to the address to bring only those. Add stand=Idle for it to stand as that movement begins wherever nothing moves it: most characters are drawn with their arms held out, and their hands look natural only this way. Face shapes don't come in. The hosted app can't take one yet. Needs reads: { kinds: [\"mesh_file\"] }.",
     signature: "skinFiles(ctx: ScriptContext): readonly SkinFileRead[]",
     example: kitExampleSource("rigged-character"),
     searchPhrases: ["import a rigged character", "bring in a glb character", "use a glTF avatar", "character made in Blender", "list the bones of a character"],
@@ -1758,11 +1758,30 @@ export default defineScript({
   },
   {
     name: "PartBuilder.skinFile",
-    summary: "Dresses a part in a surface from parts.skinFiles: bodies says which of the part's bodies each of the file's bones goes with, by the bone's name. A bone left out goes with the nearest one it hangs from that is named, so a hand's fingers can go with the hand. Give each body a joint where its bone turns (file.bones), then it moves like any part: positions, interactions, PartBuilder.avatar to be worn, a walking character. The file's materials and their pictures become materials of the part's own (part.<name>) that parts.paint can change; materials swaps one by name for another. Everyone who places or wears it shares the one file, and further off it is drawn with fewer points.",
+    summary: "Dresses a part whose joints you make yourself in a surface from parts.skinFiles (for a figure that has movements of its own, PartBuilder.skinFigure does it all): bodies says which of the part's bodies each of the file's bones goes with, by the bone's name. A bone left out goes with the nearest one it hangs from that is named, so a hand's fingers can go with the hand. Give each body a joint where its bone turns (file.bones), then it moves like any part: positions, interactions, PartBuilder.avatar to be worn, a walking character. The file's materials with their pictures (colors, fine bumps, what shines) become materials of the part's own (part.<name>) that parts.paint can change; Hair and lashes with a see-through picture are cut to its outline. materials swaps one by name for another. A part holds as many painted pixels as four 2048 px pictures; past that the largest are halved until they fit, colors last. Everyone who places or wears it shares the one file, and further off it is drawn with fewer points.",
     signature: "skinFile(file: SkinFileRead, spec: { bodies: Record<string, string>; materials?: Record<string, string>; bothSides?: boolean; show?: readonly DetailLevel[]; id?: string }): PartBuilder",
-    example: kitExampleSource("rigged-character"),
+    example: layout(`    const [file] = parts.skinFiles(ctx);
+    const elbow = file?.bones.find((bone) => bone.parent !== null);
+    if (!file || !elbow) {
+      ctx.report("No character", "Bring one in first.");
+      return;
+    }
+    const [x, y, z] = elbow.at;
+    const b = parts.part("Arm", { type: "From a file", category: "generic" });
+    b.instanceParam("bend", { label: "Bend", kind: "angle", default: 0, min: 0, max: 90 });
+    b.mechanism({ bodies: [{ id: "arm", name: "Arm", features: [] }], joints: [{ kind: "revolute", id: "elbow", name: "Elbow", parent: "ground", child: "arm", axis: { at: { x, y, z }, along: "y" }, value: { param: "bend" } }], closures: [] });
+    b.skinFile(file, { bodies: { [file.bones[0]?.name ?? ""]: "ground", [elbow.name]: "arm" } });
+    ctx.edit({ type: "save_part_types", types: [{ typeId: "acme.arm", definition: b.build() }] });`, '{ kinds: ["mesh_file"] }'),
     searchPhrases: ["wear a character from a file", "map bones to bodies", "make an imported character move"],
     topics: ["glb", "gltf", "rigged", "bones", "bodies", "joints", "character", "avatar", "npc", "skin", "weights", "import", "costume"],
+  },
+  {
+    name: "PartBuilder.skinFigure",
+    summary: "A whole character from a file that has its own movements (parts.skinFiles, file.moves): makes the bodies, joints and angles its bones need, dresses them in its surface and materials, and says which movement it does when: motions: { still: \"Idle\", walk: \"Walk\", crouch, air, climb, sit, use }. The body and feet keep the file's own steps; the walk goes by the ground covered, as the file has it unless stride says. head names the bone that then follows where its wearer looks. A part holds so many joints, so the turns that carry the most of it are kept (up to 70 joints) and small ones, often fingers, go with the bone they hang from, as the file stands them (bring it in with stand=Idle, so they rest as a hand does). bones names some to keep whatever they do, for things of your own to hang from. Each angle is a parameter named for its bone (upper_arm_l_by_y), so interactions, positions and layers can use it. It takes the part's one mechanism and its avatar.",
+    signature: "skinFigure(file: SkinFileRead, spec?: { motions?: Partial<Record<\"still\" | \"walk\" | \"crouch\" | \"air\" | \"climb\" | \"sit\" | \"use\", string>>; stride?: Length; head?: string; bones?: readonly string[]; eyeHeight?: Length; hands?: { hand: string; sleeve?: string }; holds?: PartAvatarSpec[\"holds\"]; layers?: PartAvatarSpec[\"layers\"]; materials?: Record<string, string>; bothSides?: boolean; show?: readonly DetailLevel[]; id?: string }): PartBuilder",
+    example: kitExampleSource("rigged-character"),
+    searchPhrases: ["use a character's own animation", "walk cycle from a glb", "animated character", "import an animation", "make a realistic person walk", "mocap walk"],
+    topics: ["glb", "gltf", "rigged", "animation", "movement", "walk", "idle", "character", "avatar", "npc", "person", "import", "blender"],
   },
   {
     name: "parts.skinRing",
@@ -2837,6 +2856,14 @@ export default defineScript({
     signature: "spaceUses(ctx: ScriptContext): readonly SpaceUseSummary[]",
     example: layout(`    const school = building.spaceUses(ctx).filter((u) => u.category === "Education");\n    ctx.report("School space uses", school.map((u) => ({ id: u.id, people: u.occupantsPer1000Ft2, rp: u.outdoorAirCfmPerPerson, ra: u.outdoorAirCfmPerFt2, exhaust: u.exhaustCfmPerFt2, recirculation: u.recirculation?.maxSupplyFraction, cite: u.ventilationCite })));`),
     topics: ["space use", "space uses", "occupancy", "occupants", "density", "space", "room", "ashrae 62.1", "imc", "table 403.3.1.1", "school", "k-8", "classroom", "art room", "science lab", "gym", "gymnasium", "locker room", "auditorium", "media center", "lobby", "outdoor air rate", "exhaust rate", "recirculation", "citation"],
+  },
+  {
+    name: "building.similarSpaces",
+    summary: "Ranks the model's other rooms by how like one room they are (`to`: its id or number), on the properties and weights you state in `by`: `use`, `area` (m2), `aspect` (long side over short side of the smallest rectangle around it), `ceilingHeight` (mm), `exteriorWallLength` (m, edges with no room beyond) and `doors`. Weights are 0 or above, at least one above 0; none ship as the right ones, and an empty `by` is refused. Each match lists every weighted property's `query` and `match` values and `close` (0 to 1, 1 the same; numbers the smaller over the larger). A property either room can't give is `missing` with its side (`query`, `match`, `both`) and reason (not drawn, no ceiling height, not bounded by walls, an edge whose wall is gone) and counts as no match. `weighted` is the order, printed: the weighted mean of the closeness figures. `extra` lists the wall types and part types it has that the query hasn't, and its open questions. Rooms the query sits inside, or that sit inside it, are in `excluded` with the reason. `limit` 1 to 50 (default 5). Needs reads: { all: true }. Saves nothing. See similar-spaces.",
+    signature: "similarSpaces(ctx: ScriptContext, spec: SimilarSpacesSpec): SimilarSpaces",
+    example: kitExampleSource("similar-spaces"),
+    searchPhrases: ["find rooms like this one", "which rooms are similar to this room", "rank rooms by similarity"],
+    topics: ["similar rooms", "similar spaces", "rooms like this one", "precedent", "compare rooms", "room comparison", "similarity", "weights", "missing property", "wall types", "space use", "area", "aspect ratio", "ceiling height", "exterior wall", "doors"],
   },
   {
     name: "building.occupancy",
@@ -4297,6 +4324,14 @@ export default defineScript({
     signature: 'orphaned(ctx: ScriptContext): readonly { readonly code: "orphaned_markup"; readonly markupId: string; readonly ownerId: string; readonly status: MarkupStatus; readonly reason: "missing" | "deleted" | "not_sheet"; readonly elementIds: readonly string[]; readonly message: string }[]',
     example: layout(`    const missing = markups.orphaned(ctx);\n    ctx.report("Review markup owners", { count: missing.length, first: missing.slice(0, 10) });`, "{ all: true }"),
     topics: ["orphaned markups", "missing sheet", "retired sheet", "orphan callouts", "unprinted notes", "review preflight", "markup owners", "deleted sheet", "omitted markups"],
+  },
+  {
+    name: "plumbing.readFixtureSymbols",
+    summary: "Read a calibrated fixture layer for sinks, lockers, water closets, lavatories, showers and floor drains in the fixture-symbols drawing convention. Check evidence and unresolved outlines before placing parts.",
+    signature: "readFixtureSymbols(ctx: ScriptContext, drawingRef: string, spec?: ReadFixtureSymbolsSpec): FixtureSymbolRead",
+    example: layout(`    const sheet = ctx.model.ofKind("drawing_underlay")[0];\n    if (!sheet) { ctx.report("Symbols", "Link the sheet first."); return; }\n    const read = plumbing.readFixtureSymbols(ctx, sheet.id, { layers: ["A-FIXT"] });\n    for (const s of read.symbols) if (s.kind === "sink") equipment.place(ctx, { level: read.levelId, type: \`builtin:plumbing-sink-\${s.bowls}@1\`, at: s.at, rotationDeg: s.rotationDeg });\n    ctx.report("Symbols", read);`, '{ levels: true, kinds: ["drawing_underlay", "part_type"] }'),
+    topics: ["sink", "shower", "water closet", "lavatory", "floor drain", "lockers", "fixture symbols", "pdf", "plan read", "furniture", "import"],
+    searchPhrases: ["recognise plumbing fixtures", "recognize plumbing fixtures", "count lockers", "locker bank"],
   },
   {
     name: "documents.readDrawingSchedule",
