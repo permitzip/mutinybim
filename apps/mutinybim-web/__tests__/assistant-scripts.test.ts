@@ -28,7 +28,7 @@ import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
-import { prepareStarterTemplates } from "../src/models";
+import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
 import { outputHash, toolFamily } from "@permitzip/bim-mcp";
 import { KIT_EXAMPLE_SOURCES, parseScriptOutput, starterScriptItems } from "@permitzip/bim-script";
 import { LocalScriptRunner } from "@permitzip/bim-script-runner/local";
@@ -49,6 +49,7 @@ import { ifcReferences } from "../src/ifc-references";
 import { managedFiles } from "../src/managed-files";
 import { createUploads, type Upload } from "../src/uploads";
 import { createLocalWebStorage } from "../src/web-storage";
+import { roomyStorage } from "./support/roomy-storage";
 import { hostedPlans } from "../src/ifc-plan-backgrounds";
 import { hostedSurfaces, registeredRevisions } from "@permitzip/bim-mcp/linked-ifc";
 import type { IfcReference } from "@permitzip/bim-script/model-files";
@@ -81,7 +82,7 @@ async function start(approvalWaitMs = 1_500, applyAnswerMs?: number): Promise<vo
     port = address.port;
     await probe.close();
   }
-  app = createApp(config(port), { editor: false, approvalWaitMs, scripts, ...(applyAnswerMs !== undefined ? { applyAnswerMs } : {}) });
+  app = createApp(config(port), { editor: false, approvalWaitMs, scripts, storage: roomyStorage, ...(applyAnswerMs !== undefined ? { applyAnswerMs } : {}) });
   await app.listen();
   base = `http://127.0.0.1:${port}`;
 }
@@ -2738,8 +2739,8 @@ test("CLI saves only to the approved copy or explicitly authorized Main", async 
       const reason = stderr.includes("timed out") ? "timeout"
         : stderr.includes("Cannot read the CLI account") ? "account request failed"
         : stderr.includes("Unexpected response") ? "unexpected response"
-        // The CLI writes this line from safe facts only: a code or an HTTP status, never a message or address.
-        : /^Remote command failed.*$/m.exec(stderr)?.[0] ?? "no JSON output";
+        // The CLI writes these lines from safe facts only: a code or an HTTP status, never a message or address.
+        : /^(?:Remote command failed|File operation failed|Could not parse the input).*$/m.exec(stderr)?.[0] ?? "no JSON output";
       throw new Error(`CLI on ${onMain ? "Main" : "the copy"} failed ${step}: ${reason}`);
     }
     expect(failure).toMatchObject({ code: 1, stdout: expect.stringContaining("not_approved") });
@@ -2758,9 +2759,9 @@ async function cli(access: string | undefined, ...argv: string[]) {
   return JSON.parse(stdout);
 }
 
-describe("CLI sample export", () => {
-  // Follow server startup so the test uses the same ready-to-copy sample template.
-  beforeAll(() => { prepareStarterTemplates(); });
+describe("with the sample project", () => {
+  // A run builds the Showcase once, for whichever file asks first. That takes longer than the exports, so it isn't on their clock.
+  beforeAll(() => { createShowcaseDemoModel(); }, 180_000);
 
   test("a read grant exports Showcase IFC and a sheet from the selected model", async () => {
     const owner = await signUp("exports@example.test", "Exporter");
