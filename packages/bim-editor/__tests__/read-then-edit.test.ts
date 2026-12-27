@@ -56,7 +56,7 @@ test.each([['to another branch', [BRANCH]], ['to another branch and back', [BRAN
   const done = start()
   moves.forEach(go)
   arrive()
-  expect(await done).toMatch(/moved to another copy/)
+  expect(await done).toMatch(/opened, or this one was reloaded/)
   expect(edit).not.toHaveBeenCalled()
   expect(sent).toEqual([])
 })
@@ -66,7 +66,7 @@ test('nor in a page that was opened again', async () => {
   const done = own.start()
   own.replace(again.session)
   own.arrive()
-  expect(await done).toMatch(/moved to another copy/)
+  expect(await done).toMatch(/opened, or this one was reloaded/)
   expect([own.sent, again.sent]).toEqual([[], []])
 })
 

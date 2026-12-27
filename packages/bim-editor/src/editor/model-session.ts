@@ -1309,7 +1309,8 @@ export class ModelSession {
   }
 
   /**
-   * The copy that is open, as it was opened: another one after every switch, also after a switch back, and after a reload.
+   * The copy that is open, as it was opened: another one after every switch, also after a switch back, and after the
+   * server put the model back to an earlier state.
    * Take it before waiting for something, and compare before editing.
    */
   openedCopy(): symbol {
@@ -1491,6 +1492,8 @@ export class ModelSession {
         onModelReset: (info) => {
           // The client dropped every unsaved edit without answering them one by one.
           this.predictedIds.clear()
+          this.opened = Symbol('copy')
+          this.answerAll('The model was reloaded before this was saved. Try again.')
           this.emitted = null
           this.events.onActivity(
             info.droppedEdits > 0
@@ -3227,6 +3230,13 @@ export class ModelSession {
       redoStack: this.redoStack,
       undoSeq: this.undoSeq,
     })
+  }
+
+  /** For when no answer can come any more. */
+  private answerAll(refused: string) {
+    const waiting = [...this.hearing.values()]
+    this.hearing.clear()
+    for (const { hear } of waiting) hear(refused)
   }
 
   private tellHearer(key: string, refused: string | null) {
@@ -5845,8 +5855,7 @@ export class ModelSession {
   dispose() {
     if (this.disposed) return
     this.disposed = true
-    for (const { hear } of this.hearing.values()) hear('The model was closed before it answered.')
-    this.hearing.clear()
+    this.answerAll('The model was closed before it answered.')
     this.abortInFlightReferences()
     for (const request of this.unplacedReads.values()) request.abort()
     this.unplacedReads.clear()

@@ -4603,7 +4603,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                       },
                     })
                     if (refused !== null) toast.error(`${asset.name} wasn't attached to ${typeName}.`, { id: shown, description: refused })
-                    else toast.success(`Attached ${asset.name} to ${typeName}.`, { id: shown, action: { label: 'Undo', onClick: undo } })
+                    else toast.success(`Attached ${asset.name} to ${typeName}.`, { id: shown })
                   }}
                   onScatterAsset={(asset) => {
                     if (!canEdit) return

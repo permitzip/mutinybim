@@ -14,7 +14,7 @@ export interface ReadThenEdit<Read> {
 
 /**
  * An edit that waits for something first. It is made only in the copy of the model it was asked for in: somebody who has
- * moved to another branch meanwhile, or there and back, hears that nothing happened. Answers when the model server has,
+ * moved to another branch meanwhile, or there and back, or whose model was reset, hears that nothing happened. Answers when the model server has,
  * null when it is saved, else why not in words. The caller shows them, and nobody else does.
  */
 export async function readThenEdit<Read>({ session, read, edit }: ReadThenEdit<Read>): Promise<string | null> {
@@ -23,7 +23,7 @@ export async function readThenEdit<Read>({ session, read, edit }: ReadThenEdit<R
     const got = await read()
     const now = session()
     if (!now || before === undefined) return "The model isn't open. Try again in a moment."
-    if (now.openedCopy() !== before) return 'You moved to another copy of the model in the meantime. Go back to it and try again.'
+    if (now.openedCopy() !== before) return 'Another copy of the model was opened, or this one was reloaded, in the meantime. Try again in the copy you want it in.'
     const made = edit(got, (id) => now.element(id))
     return typeof made === 'string' ? made : await now.submitAndHear(made.command, made.label, { tells: true })
   } catch (err) {
