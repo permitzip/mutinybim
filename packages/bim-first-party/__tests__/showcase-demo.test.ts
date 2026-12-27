@@ -223,6 +223,49 @@ describe("createShowcaseDemoModel", () => {
     expect(loads.y + loads.h).toBeLessThan(scene.paper.y);
   });
 
+  it("routes the skew C-101 storm branch directly between its C-301 inverts", () => {
+    const run = model.elements["st-102-s1"];
+    if (run?.kind !== "run_segment") throw new Error("Missing storm branch");
+    expect(run.start.x).not.toBe(run.end.x);
+    // The seed rounds plan coordinates to the nearest millimetre.
+    expect(run.start.x).toBe(Math.round((-14 - 52 * Math.sin(7 * Math.PI / 180)) * 304.8));
+    expect(run.start.y).toBe(Math.round((-14 + 52 * Math.cos(7 * Math.PI / 180)) * 304.8));
+    expect(run.start.z - 381 / 2).toBe(Math.round(-4.45 * 304.8));
+    expect(run.end.z - 381 / 2).toBe(Math.round(-4.75 * 304.8));
+    const engine = new LintEngine(activeLintRules().filter(rule => rule.id === "clash-self"));
+    engine.build(model);
+    expect(engine.check({ config: DEFAULT_LINT_CONFIG }).filter(f => f.elementIds.includes("st-102-s1") && f.elementIds.includes("st-103-s1"))).toEqual([]);
+    // The C-103 inlet protection moves with the inlet it protects.
+    const inlet = model.elements["ci-2"];
+    const protection = model.elements["esc-ip-2"];
+    if (inlet?.kind !== "part" || protection?.kind !== "part") throw new Error("Missing CI-2 or IP-2");
+    expect(protection.position).toEqual(inlet.position);
+  });
+
+  it("prints the same grade for each storm pipe on the C-101 schedule and the C-301 profile", () => {
+    const view = model.elements["view-sched-civil-pipes"];
+    const schedule = view?.kind === "view" ? view.props?.scheduleV2 : undefined;
+    if (!schedule) throw new Error("Missing C-101 storm pipe schedule");
+    const paper = scheduleV2Paper(model, schedule);
+    if (paper.kind !== "list") throw new Error("Expected a list of storm pipes");
+    const { headings, rows, elementIds } = paper.table.evaluated;
+    const slopeColumn = headings.indexOf("SLOPE (%)");
+    const scheduleSlope = (pipeId: string) => rows[elementIds.findIndex((ids) => ids.includes(`${pipeId}-s1`))]?.[slopeColumn];
+    const profileSlopes = new Map<string, string | undefined>();
+    for (const viewId of ["view-civil-profile-main", "view-civil-profile-branch"]) {
+      const profileView = model.elements[viewId];
+      const profile = profileView?.kind === "view" ? profileView.props?.profile : undefined;
+      if (!profile) throw new Error(`Missing C-301 profile ${viewId}`);
+      for (const run of profile.runs ?? []) profileSlopes.set(run.id, run.slopeLabel);
+    }
+    for (const pipeId of ["st-101", "st-102", "st-103"]) {
+      expect(scheduleSlope(pipeId)).toBeDefined();
+      expect(profileSlopes.get(pipeId)).toBe(scheduleSlope(pipeId));
+    }
+    // 91 mm of fall over 5,487 mm: the modelled whole-millimetre inverts, not the 0.30 ft design drop.
+    expect(profileSlopes.get("st-103")).toBe("1.66%");
+  });
+
   it("checks ground contact and the specified finish grade on the south face of the north lawn wall on C-101", () => {
     const sheet = buildSheetSceneFor(model, "sheet-c101", { projectName: "Showcase" });
     expect(sceneToSvg(sheet).replace(/\u00a0/g, " ")).toContain("along the middle 8 ft of its south face");
@@ -772,6 +815,12 @@ describe("createShowcaseDemoModel", () => {
     ]);
   });
 
+  it("finds the curb on C-111 path A and nothing else on a vehicle path", () => {
+    const engine = new LintEngine(activeLintRules().filter(r => r.id === "civil.swept_path_conflict"));
+    engine.build(model);
+    expect(engine.check({ config: DEFAULT_LINT_CONFIG }).map(f => f.elementIds)).toEqual([["fl-c111-a", "sweep-c111-a"]]);
+  });
+
   it("shows the core wall meeting the Level 2 slab on A-201 and flags a shortened wall", () => {
     const sheet = buildSheetSceneFor(model, "sheet-a201", { projectName: "Showcase" });
     expect(sceneToSvg(sheet).replace(/\u00a0/g, " ")).toContain("At grid 2, its head meets the underside of the Level 2 slab.");
@@ -1272,6 +1321,7 @@ describe("createShowcaseDemoModel", () => {
       "C-106",
       "C-107",
       "C-108",
+      "C-111",
       "C-301",
       "C-302",
       "E-001",
@@ -1374,6 +1424,7 @@ describe("createShowcaseDemoModel", () => {
       "M-219",
       "M-220",
       "M-221",
+      "M-223",
       "M-301",
       "M-302",
       "M-303",

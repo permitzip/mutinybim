@@ -153,6 +153,13 @@ describe("a rule asked for by name that can't run", () => {
     });
   });
 
+  it("files equipment the air clearance rule skipped under clearance, the type that runs it", () => {
+    const m = new Model();
+    m.ok({ type: "place_part", partId: "unit", typeId: "test:unit", partType: { ...SAYS_NOTHING, category: "mechanical_equipment", connectors: [] }, levelId: "lvl-1", position: { x: 1000, y: 1000 }, offsetMm: 0, mark: "AH-1" });
+    const rule = "equipment-air-clearance-missing";
+    expect(evaluateClashReport(m.head, { onlyRules: [rule] }).not_checked).toEqual([expect.objectContaining({ type: "clearance", rule, elementIds: ["unit"] })]);
+  });
+
   it("is reported by checks.clashes too, once", async () => {
     const script = defineScript({
       kind: "report", reads: { all: true }, parameters: {},
