@@ -963,12 +963,12 @@ export function bearingLengthRule(pack: string): RuleDef {
     pairsOnly: true,
     pairObstacles: SUPPORT_OBSTACLES,
     severity: "error",
-    title: "Precast beam end (or a steel end said to be seated) on less than its minimum bearing (ACI 318-19 16.2.6.2: clear span/180, at least 3 in.), or a non-steel end apart from a column tied to its level",
+    title: "Precast beam end (or a steel end said to be seated) on less than its minimum bearing (ACI 318-19 16.2.6.2: clear span/180, at least 3 in.), or a non-steel end apart from the column, or the plate on it, that should carry it",
     scope: "element",
     kinds: ["beam"],
     reads: ["element_type", "service_catalog"],
     params: BEARING_PARAMS,
-    limits: "The ACI criterion is for precast seats. An explicitly seated steel end or check_steel uses the threshold only to request a connection review. It establishes no connection capacity. Other steel ends are struct.steel_connectivity's.",
+    limits: "The ACI criterion is for precast seats. An explicitly seated steel end or check_steel uses the threshold only to request a connection review. It establishes no connection capacity. Other steel ends are struct.steel_connectivity's. An end on a plate, itself a beam, needs only to meet it: the length of a timber seat, a birdsmouth and a tie are not checked. A column more than 12 in. below the member and not tied to its level is not read as its support.",
     partialReadIssue: membersReadIssue(BEARING_LENGTH_RULE_ID),
     run: runBearingLength,
   };
@@ -994,7 +994,7 @@ export function beamEndUnsupportedRule(pack: string): RuleDef {
         description: "Also review these generic part instance IDs at unresolved beam ends. No change to classes, clash roles, support or capacity.",
       },
     },
-    limits: `What counts as a seat or a framed end is set on ${BEARING_LENGTH_RULE_ID} (seat_gap_in, end_zone_in, check_steel) with the check's clash tolerance, and a steel end's reach on ${STEEL_CONNECTIVITY_RULE_ID}, so the rules read each beam end alike. An end said to be free (struct.end_condition_start or _end), or one tip of a Cantilever with a supported root, is not reported. Declaring both ends free does not establish support. Include part and part_type in script reads to identify structural parts or selected generic instances near the underside. Proximity does not establish bearing or capacity. Turn this rule off to stop reporting free ends.`,
+    limits: `What counts as a seat or a framed end is set on ${BEARING_LENGTH_RULE_ID} (seat_gap_in, end_zone_in, check_steel) with the check's clash tolerance, and a steel end's reach on ${STEEL_CONNECTIVITY_RULE_ID}, so the rules read each beam end alike. An end said to be free (struct.end_condition_start or _end), or one tip of a Cantilever with a supported root, is not reported. Declaring both ends free does not establish support. Include part and part_type in script reads to identify structural parts or selected generic instances near the underside, or against the end face of a member that is not steel. Proximity does not establish bearing or capacity. Turn this rule off to stop reporting free ends.`,
     partialReadIssue: membersReadIssue(BEAM_END_UNSUPPORTED_RULE_ID),
     run: runBeamEndUnsupported,
   };

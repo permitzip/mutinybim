@@ -410,19 +410,28 @@ export type Bearing = { readonly kind: "footing" | "pedestal" | "column"; readon
 
 const supportBucketCache = new WeakMap<FrameSupports, Buckets<FrameSupportColumn>>();
 
-const rawBeamCache = new WeakMap<ModelState["elements"], BeamBuckets<Extract<BimElement, { kind: "beam" }>>>();
+type BeamElement = Extract<BimElement, { kind: "beam" }>;
+const bodiesByRecord = new WeakMap<ModelState["elements"], (p: Vec2) => BeamBody[]>();
 
-/** The placed beams near a point, for a check that has no whole frame. Indexed once per elements record, and only when asked. */
-function beamBodiesNear(elements: ModelState["elements"], p: Vec2): BeamBody[] {
-  let index = rawBeamCache.get(elements);
-  if (!index) {
-    index = new BeamBuckets(elementsOfKind(elements, "beam"), 2000);
-    rawBeamCache.set(elements, index);
-  }
-  return index.near(p).flatMap((b) => placedBody(elements, b) ?? []);
+/**
+ * The placed beams near a point, for a check that has no whole frame. Indexed once per elements record, and only when an
+ * end has no column straight under it. Each beam's body is read once, when a search first reaches it.
+ */
+function beamBodiesNear(elements: ModelState["elements"]): (p: Vec2) => BeamBody[] {
+  const cached = bodiesByRecord.get(elements);
+  if (cached) return cached;
+  const index = new BeamBuckets(elementsOfKind(elements, "beam"), 2000);
+  const bodies = new Map<string, BeamBody | null>();
+  const near = (p: Vec2) => index.near(p).flatMap((b) => {
+    let body = bodies.get(b.id);
+    if (body === undefined) bodies.set(b.id, body = placedBody(elements, b));
+    return body ?? [];
+  });
+  bodiesByRecord.set(elements, near);
+  return near;
 }
 
-function placedBody(elements: ModelState["elements"], el: Extract<BimElement, { kind: "beam" }>): BeamBody | null {
+function placedBody(elements: ModelState["elements"], el: BeamElement): BeamBody | null {
   const view = elementPlacementOf(elements, el);
   const p = view?.placement;
   const level = p ? elements[p.levelId] : undefined;
@@ -462,7 +471,7 @@ export function beamEndColumnFit(model: Pick<ModelState, "elements">, beamId: st
   const z = end === "start" ? body.startZMm : body.endZMm;
   const bearing = nearestColumn(buckets, at, (c) => columnBearingDistanceMm(c, body.dropMm, at, z));
   if (bearing) return { column: bearing, fit: "bears" };
-  const { columns, through } = columnsThrough(body, end, (p) => beamBodiesNear(model.elements, p), buckets);
+  const { columns, through } = columnsThrough(body, end, (p) => beamBodiesNear(model.elements)(p), buckets);
   const [below] = [...columns].sort((a, b) => dist(a.position, at) - dist(b.position, at));
   if (below) return { column: below, fit: "bears", through };
   const levelId = elementPlacementOf(model.elements, el)?.placement?.levelId;
