@@ -206,14 +206,16 @@ import { showcaseAcoustics } from "./showcase-acoustics";
 import { showcaseReceivingHall } from "./showcase-receiving-hall";
 import { showcaseSavedSliderSheet } from "./showcase-saved-slider";
 import { showcaseDrivablePartsSheet } from "./showcase-drivable-parts";
+import { showcaseBigMoversSheet } from "./showcase-big-movers";
 import { showcasePlaceLookSheet } from "./showcase-place-look";
 import { EXCLUDE_PLAYABLE_PARTS, showcasePlayablePartsSheet } from "./showcase-playable-parts";
 import { showcaseAvatarsSheet } from "./showcase-avatars";
 import { showcaseChaseGameSheet } from "./showcase-chase-game";
 import { showcasePaintedPartsSheet } from "./showcase-painted-trampoline";
 import { showcasePlugCheckParts, showcasePlugCheckSheet } from "./showcase-plug-check";
+import { showcaseWinterSheet, showcaseWinterViews } from "./showcase-winter-site";
 import { showcaseSiteVehiclesSheet } from "./showcase-site-vehicles";
-import { showcaseSkinsSheet } from "./showcase-skins";
+import { showcaseSkinsSheet, withSkinFiles } from "./showcase-skins";
 import { EXCLUDE_WALK_GAME, showcaseWalkGameSheet } from "./showcase-walk-game";
 import { showcaseMovesSheet } from "./showcase-moves";
 import { showcaseCarrySheet } from "./showcase-carry";
@@ -252,6 +254,7 @@ import { HOUSE_IDS, showcaseHouse, showcaseHouseChoices, showcaseHouseConnectors
 import { STRUCTURAL_FRAME_PARTS_SYSTEMS, showcaseStructuralFrameParts } from "./showcase-structural-frame-parts";
 import { showcaseSecondaryGirder } from "./showcase-secondary-girder";
 import { showcaseShellCrossings } from "./showcase-shell-crossings";
+import { showcaseServiceSpace } from "./showcase-service-space";
 import { showcaseStudSpace } from "./showcase-stud-space";
 import { EXCLUDE_INDOOR_DECKS, showcaseIndoorDecks } from "./showcase-indoor-decks";
 import { CEILING_CLEARANCE_SYSTEM, showcaseCeilingClearance } from "./showcase-ceiling-clearance";
@@ -333,6 +336,7 @@ import { showcaseBeamConcreteSheet, showcaseConcreteTieBeams, showcaseTieBeamChe
 import { EXCLUDE_FOOTING_BODIES, showcaseFootingBodies, showcaseFootingBodiesSheet } from "./showcase-footing-bodies";
 import { showcaseSlabEdges, showcaseSlabEdgesSheet } from "./showcase-slab-edges";
 import { EXCLUDE_FOUNDATION_ANCHORS, showcaseFoundationAnchors, showcaseFoundationAnchorsSheet } from "./showcase-foundation-anchors";
+import { showcaseDimensionText } from "./showcase-dimension-text";
 import { showcaseSectionOutlines, showcaseSectionOutlinesSheet } from "./showcase-section-outlines";
 import { showcaseHssTubes, showcaseHssTubesSheet } from "./showcase-hss-tubes";
 import { showcaseTypicalDetailSheet, showcaseTypicalDetailSource } from "./showcase-typical-details";
@@ -5882,6 +5886,36 @@ function buildShowcase(modelId: string): ModelState {
       ],
       leaders: [{ to: pt(3.2 * FT, 6.2 * FT), elbow: pt(-1.2 * FT, 13.5 * FT) }],
     },
+    // The R-01 exercise starts at the device rating. Select a connection type in Properties to update this row.
+    ...[600, 720].map((loadVa): Command => ({
+      type: "save_catalog_entry",
+      entry: { type: "connection_type", designator: "E." + loadVa, description: "Demo receptacle " + loadVa + " VA",
+        connection: "Receptacle", loadVa, voltage: 120, poles: 1, loadClass: "receptacle", continuous: false, comments: "" },
+    })),
+    {
+      type: "create_view", viewId: "view-device-load", name: "R-01 circuit load", viewType: "schedule",
+      props: { discipline: "electrical", scheduleV2: {
+        name: "RECEPTACLE LOAD CHECK",
+        source: { kind: "classes", classes: ["mep.electrical_device"], includeSubclasses: true },
+        columns: [
+          { kind: "field", id: "mark", path: "mark", heading: "DEVICE" },
+          { kind: "field", id: "circuit", path: "circuit", heading: "CIRCUIT" },
+          { kind: "field", id: "load", path: "load", heading: "LOAD" },
+        ],
+        filters: [{ path: "mark", op: "equals", value: "R-01" }],
+        sort: [], groups: [], grandTotals: false, itemize: true, presentation: { kind: "list" },
+        display: { textSizeMm: 3, emptyText: "NONE" },
+      } },
+    },
+    { type: "place_viewport", viewportId: "vp-device-load", sheetId: "sheet-e001", viewId: "view-device-load", center: { x: 150, y: 370 } },
+    {
+      type: "create_text_note", itemId: "note-device-load", ownerId: "sheet-e001", at: { x: 410, y: 360 }, width: 290,
+      paragraphs: [
+        { runs: [{ text: "SHOWCASE   /   DEVICE LOAD", bold: true }] },
+        { runs: [{ text: "Select R-01 on the Level 1 power plan. In Electrical properties, choose connection type E.600, then E.720, then None." }] },
+        { runs: [{ text: "Compare Needs with the live row at left and the effective-device-load script. The load returns to 180 VA when cleared." }] },
+      ],
+    },
     // Standard Electrical General Notes & Demolition Notes from the shared @permitzip/bim-library catalog placed on Sheet E-001
     {
       type: "create_text_note",
@@ -8787,7 +8821,7 @@ function buildShowcase(modelId: string): ModelState {
   // G-447: a room whose switch, breakers, power door and fan work the way its circuits and control link say.
   m = runCmds(m, showcasePoweredRoomSheet());
   // G-449: hoses that bend with an arm, and a fox to wear, each one surface that follows several bodies.
-  m = runCmds(m, showcaseSkinsSheet());
+  m = runCmds(withSkinFiles(m), showcaseSkinsSheet());
   // G-450: one spot walked on a June afternoon, and after hours in the dark with fog, warm lamps and a flashlight.
   m = runCmds(m, showcasePlaceLookSheet());
   // G-451: what Moves finds when a forklift drives ahead, a door swings and a truck turns, checked by the check-showcase-moves script.
@@ -8796,6 +8830,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseYardSheet());
   // G-453: a digger to drive in a walk: boom, stick, bucket and slew on keys, rams that stay on their pins, and a test weight that hangs plumb.
   m = runCmds(m, showcaseDiggerSheet());
+  // G-454: a hangar door, a counterweight bridge, a gantry crane and a jib crane to walk up to and work.
+  m = runCmds(m, showcaseBigMoversSheet());
   // G-456: crates to lift with a forklift, and a gate it passes empty and not with the long one on.
   m = runCmds(m, showcaseCarrySheet());
   // G-457: two circuit boards in their boxes, one turned around, and how far each plug lands from its opening.
@@ -8891,6 +8927,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseCeilingCrossings());
   // M-318: ceiling panels on their own wires, the space above them measured from the housing.
   m = runCmds(m, showcaseHungPanels());
+  // M-321: air handlers between trusses and over a closed ceiling with no room to service them, each beside a clear one.
+  m = runCmds(m, showcaseServiceSpace());
   m = runCmds(m, showcaseBuildingCodeGarage());
   m = runCmds(m, showcaseBuildingCodeSheet(m));
   // A-1081: unguarded edges and openings of the Level 2 floor, terrace and east roof, against a supplied guard height and drop.
@@ -9012,6 +9050,8 @@ function buildShowcase(modelId: string): ModelState {
   // S-520: footings anchored to a column and a grid intersection (a combined footing left free), with dimensions that follow them.
   m = runCmds(m, showcaseFoundationAnchors());
   m = runCmds(m, showcaseFoundationAnchorsSheet(m));
+  // S-534: the same grids and footings, with dimension text moved off a grid line, masking it, and extension lines that stop at a detail's crop.
+  m = runCmds(m, showcaseDimensionText());
   m = runCmds(m, showcaseSectionOutlines());
   m = runCmds(m, showcaseSectionOutlinesSheet(m));
   // S-510: square and rectangular steel tubes drawn hollow (a void inside the section outline).
@@ -9396,6 +9436,9 @@ function buildShowcase(modelId: string): ModelState {
       ],
     },
   ]);
+  // G-463 adds winter pines to the existing site context, leaving the campus trees in place.
+  m = runCmds(m, showcaseWinterViews());
+  m = runCmds(m, showcaseWinterSheet(m));
   // U3 hinge acceptance: one rectangular door leaf rotating about its left
   // vertical edge, with a native rectangular stop in its swept path.
   const hingeDoor = exampleFoldingLeaves();

@@ -578,7 +578,7 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
     const clashes = preview?.clashes as ClashReport;
     expect(clashes.findings?.filter((f) => f.elementIds.includes("g909-hollow"))).toEqual([
-      expect.objectContaining({ elementIds: ["g909-hollow", trial], message: expect.stringContaining("Approximate (mesh hulls)") }),
+      expect.objectContaining({ elementIds: ["g909-hollow", trial], message: expect.not.stringMatching(/Approximate|outline box/) }),
     ]);
   }, 120_000);
 
@@ -1359,6 +1359,29 @@ describe("examples: every showcase script runs through the core tools", () => {
     } }]);
   }, 120_000);
 
+  it("work-big-machines reads both ends of every control on G-454 and works three machines without saving", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["work-big-machines"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(result.steps).toBe(0);
+    // By hand: 2 x (1,260 + 6,300 - 1,259); 420 + 6,000 sin 70; 1,180 + 10,000 cos 10 and cos 75; 5,600 + 10,000 sin 10 and sin 75. The hook stops 2,700 under the first of those: 4,636.5.
+    expect(result.report).toEqual([
+      { label: "HANGAR DOOR-1", value: { open: [{ open: 0, clearWayMm: 2 }, { open: 6300, clearWayMm: 12_602 }] } },
+      { label: "BRIDGE-1", value: { raise: [{ raise: 0, leafEndUpMm: 420, weightDownMm: 0 }, { raise: 70, leafEndUpMm: 6058.2, weightDownMm: 6828.5 }] } },
+      { label: "GANTRY-1", value: {
+        travel: [{ travel: -4000, loadAlongRailsMm: -4000 }, { travel: 4000, loadAlongRailsMm: 4000 }],
+        trolley: [{ trolley: -4300, loadAlongGirdersMm: -4300 }, { trolley: 4300, loadAlongGirdersMm: 4300 }],
+        raise: [{ raise: 0, loadUpMm: 0 }, { raise: 3600, loadUpMm: 3600 }],
+      } },
+      { label: "JIB CRANE-1", value: {
+        luff: [{ luff: 10, hookReachMm: 11_028.1, headUpMm: 7336.5 }, { luff: 75, hookReachMm: 3768.2, headUpMm: 15_259.3 }],
+        slew: [{ slew: -180, turnedDeg: -180 }, { slew: 180, turnedDeg: 180 }],
+        hook: [{ hook: 500, hookUpMmAtLuff10: 500, hookUpMmAtLuff75: 500 }, { hook: 10_000, hookUpMmAtLuff10: 4636.5, hookUpMmAtLuff75: 10_000 }],
+      } },
+      { label: "Worked HANGAR DOOR-1", value: { went: ["Open", "Shut"], stopped: 0 } },
+      { label: "Worked BRIDGE-1", value: { went: ["Up", "Down"], stopped: 0 } },
+      { label: "Worked GANTRY-1", value: { went: ["Far end", "Near end", "Middle", "Middle", "Other end", "Cab end", "Up", "Down", "Halfway"], stopped: 0 } },
+    ]);
+  }, 120_000);
+
   it("check-showcase-moves names what stops each move on G-451 without saving", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["check-showcase-moves"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),
@@ -1471,6 +1494,46 @@ describe("examples: every showcase script runs through the core tools", () => {
       expect(model.elements[id]).toMatchObject({ host: { kind: "part", elementId: "sample-rail" }, values: { "electrical.supply_from_host": true } });
     }
   });
+
+  it("effective-device-load converts the selected connection type and refuses an incomplete catalog", async () => {
+    const changed = withUpgradePolicy(() => true, () => executeCommand(freshShowcase(), {
+      type: "set_parameters", id: "rec-105", scope: "instance", values: { connection_type: "E.600" },
+    }));
+    if (!changed.ok) throw new Error(changed.error.message);
+    const panel = changed.model.elements["lp-1"];
+    if (panel?.kind !== "part") throw new Error("Missing Showcase panel");
+    // A parameter named load is not evidence of a device's apparent power.
+    const start = { ...changed.model, elements: {
+      ...changed.model.elements, [panel.id]: { ...panel, values: { ...panel.values, load: 89 } },
+    } };
+    const source = `import { defineScript, electrical, units } from "@permitzip/bim-script";
+      export default defineScript({
+        kind: "layout",
+        reads: { kinds: ["part", "part_type", "service_link", "service_catalog"] },
+        parameters: {},
+        run(ctx) {
+          const load = electrical.deviceLoadVa(ctx, "rec-105");
+          ctx.report("Load", {
+            kind: load?.kind,
+            kva: load === null ? null : units.in_(load, "kVA"),
+            panel: electrical.deviceLoadVa(ctx, "lp-1"),
+          });
+        },
+      });`;
+    const demo = await runExample(source, { repoRoot: REPO_ROOT, start });
+    expect(demo.steps).toBe(0);
+    expect(demo.report?.[0]?.value).toEqual({ kind: "power_apparent", kva: 0.6, panel: null });
+    const partial = source.replace(', "service_catalog"', "");
+    await expect(runExample(partial, { repoRoot: REPO_ROOT, start })).rejects.toThrow(/service_catalog/);
+  }, 120_000);
+
+  it("effective-device-load reads the same VA as the Showcase circuit without edits", async () => {
+    const demo = await runExample(KIT_EXAMPLE_SOURCES["effective-device-load"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(demo.steps).toBe(0);
+    expect(demo.report?.[0]?.value).toEqual({ device: "rec-105", needsVa: 180, circuitId: "ckt-lp-rec", memberVa: 180 });
+  }, 120_000);
 
   it("bollard-reader moves the device with its post", async () => {
     const { model } = await run("bollard-reader");
@@ -2267,6 +2330,17 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
     expect(((report?.[0]?.value as ClashReport).findings ?? []).map((f) => f.message)).toEqual(["L-1 passes through ceiling crossing-ceiling at 9'-0\" with no opening: it needs one at least 1'-8\" x 0'-2 1/2\""]);
   }, 120_000);
+
+  it("equipment-service-space reports the unit between trusses and the ceiling through filter access, and nothing once both are fixed", async () => {
+    const { report } = await run("equipment-service-space");
+    expect(report).toEqual([
+      { label: "As drawn", value: expect.objectContaining({ total: 2, by_rule: { "equipment-service-space": 2 } }) },
+      { label: "Both fixed", value: expect.objectContaining({ total: 0 }) },
+    ]);
+    const messages = ((report?.[0]?.value as ClashReport).findings ?? []).map((f) => f.message).join("\n");
+    expect(messages).toContain(`AH-1 has no clear 2'-6" x 2'-6" service space beside or below it`);
+    expect(messages).toContain("cuts through AH-2's filter access");
+  });
 
   it("shell-crossings reports the ceiling through the roof, the truss through the brick and the tray through the sloped wall, and nothing once all three are fixed", async () => {
     const { report } = await run("shell-crossings");
