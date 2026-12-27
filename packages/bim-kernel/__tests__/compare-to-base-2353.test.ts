@@ -26,6 +26,23 @@ describe("compareElementsToBase (#2353)", () => {
     expect(JSON.stringify(result)).not.toMatch(/5300|t2|"x"/);
   });
 
+  it("uses the same live records as model diff and keeps unread interfaces unresolved", () => {
+    const live = el({ id: "note", kind: "text_note" });
+    const deleted = el({ ...live, deleted: true });
+    const compare = (a: BimElement | null | undefined, b: BimElement | null | undefined) =>
+      compareElementsToBase({ note: a }, { note: b }, ["note"], [{ id: "g", label: "Notes", elementIds: ["note"] }]);
+    const changed = [{ state: "changed", changedIds: ["note"] }];
+    expect(compare(live, deleted)).toMatchObject({ removed: ["note"], changed: [], interfaces: changed });
+    expect(compare(deleted, live)).toMatchObject({ added: ["note"], changed: [], interfaces: changed });
+    expect(compare(live, el({ ...live, deleted: false }))).toMatchObject({ unchanged: ["note"] });
+    for (const other of [null, deleted]) {
+      expect(compare(deleted, other)).toMatchObject({ unresolved: [{ reason: "absent_both" }], interfaces: [{ state: "unresolved", unresolvedIds: ["note"] }] });
+    }
+    for (const other of [undefined, el({ ...deleted, id: "different" })]) {
+      expect(compare(other, deleted)).toMatchObject({ unresolved: [{ reason: "unread" }] });
+    }
+  });
+
   it("leaves private notes out of the comparison", () => {
     const note = (privateNote: string) => el({ id: "d1", kind: "determination", determination: { status: "open", subject: "Door", privateNote } });
     expect(compareElementsToBase({ d1: note("first") }, { d1: note("second, secret") }, ["d1"])).toMatchObject({ changed: [], unchanged: ["d1"] });
