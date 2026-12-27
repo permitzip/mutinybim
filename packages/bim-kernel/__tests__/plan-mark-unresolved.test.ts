@@ -24,6 +24,8 @@ import {
   buildViewScene,
   drawPartSymbol,
   executeCommand,
+  printSceneHash,
+  sheetProof,
   type Command,
   type ModelState,
   type PartInstance,
@@ -206,6 +208,16 @@ describe("unresolved part marks when all candidates fail markFits (#2402)", () =
     ]);
     const sheetScene = buildSheetSceneFor(onSheet, "sheet-1", { projectName: "Synthetic", projectNumber: "2402", firmName: "Test" });
     expect(sheetScene.unresolvedPartMarks).toEqual(built.scene.unresolvedPartMarks);
+    const proof = sheetProof(onSheet, "sheet-1");
+    expect(proof.counts.part_mark_omitted).toBe(2);
+    expect(proof.findings.filter((f) => f.kind === "part_mark_omitted")).toMatchObject([
+      { ids: ["sd"], viewId: "plan", at: { x: 200, y: 200 }, message: expect.stringContaining("DIFFUSER-101") },
+      { ids: ["vd"], viewId: "plan", at: { x: 200, y: 196.9 }, message: expect.stringContaining("DAMPER-101") },
+    ]);
+    expect(sheetProof(onSheet, "sheet-1", { labelsOnly: true }).counts.part_mark_omitted).toBe(0);
+    const { unresolvedPartMarks, ...ink } = sheetScene;
+    expect(unresolvedPartMarks).toHaveLength(2);
+    expect(printSceneHash(sheetScene)).toBe(printSceneHash(ink));
 
     // Insert and place plan-b before plan-a to verify secondary sorting by viewId and retention of both omissions per part.
     const twoViews = withPlanView(withPlanView(basePair(), crop, {}, "plan-b", "Plan B"), crop, {}, "plan-a", "Plan A");
@@ -215,6 +227,7 @@ describe("unresolved part marks when all candidates fail markFits (#2402)", () =
       { type: "place_viewport", viewportId: "vp-a", sheetId: "sheet-2", viewId: "plan-a", center: { x: 300, y: 200 } },
     ]);
     const multiScene = buildSheetSceneFor(twoViewsSheet, "sheet-2", { projectName: "Synthetic", projectNumber: "2402", firmName: "Test" });
+    expect(sheetProof(twoViewsSheet, "sheet-2").counts.part_mark_omitted).toBe(4);
     expect(multiScene.unresolvedPartMarks).toEqual([
       {
         partId: "sd",
@@ -269,6 +282,7 @@ describe("unresolved part marks when all candidates fail markFits (#2402)", () =
       { type: "create_sheet", sheetId: "sheet-1", number: "M-101", name: "Sparse Control" },
       { type: "place_viewport", viewportId: "vp-1", sheetId: "sheet-1", viewId: "plan", center: { x: 200, y: 200 } },
     ]);
+    expect(sheetProof(sparseOnSheet, "sheet-1").counts.part_mark_omitted).toBe(0);
     expect(buildSheetSceneFor(sparseOnSheet, "sheet-1", { projectName: "Synthetic", projectNumber: "2402", firmName: "Test" }).unresolvedPartMarks).toBeUndefined();
   });
 });

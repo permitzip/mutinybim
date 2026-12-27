@@ -2381,7 +2381,7 @@ export default defineScript({
   },
   {
     name: "building.curtainWall",
-    summary: "A glazed architectural storefront / curtain wall from `from` to `to` with its own mullions and glass in plan, elevation, section, 3D and stills, and optional `mullionMaterial` and `glazingMaterial`; returns its id. A view at coarse detail draws the wall as one block. Host doors and windows in it: mullions land at each jamb, a bar at each head and raised sill, and no mullion, track or glass crosses them. A swinging door in it has a glazed leaf in the mullions' finish; `glazedLeaf: false` keeps it solid. `mullions` sets the spacing, positions, face width and transoms (see `building.setMullions`).",
+    summary: "A glazed architectural storefront / curtain wall from `from` to `to` with its own mullions and glass in plan, elevation, section, 3D and stills, and optional `mullionMaterial` and `glazingMaterial`; returns its id. A view at coarse detail draws the wall as one block. Host doors and windows in it: mullions land at each jamb, a bar at each head and raised sill, and no mullion, track or glass crosses them. A swinging door in it has a glazed leaf in the mullions' finish; `glazedLeaf: false` keeps it solid. `mullions` sets the spacing, positions, face width and transoms (see `building.setMullions`). Set in a `building.wallOpening` of another wall, it counts as that wall's glass in the envelope and load tools, with `architecture.thermal_transmittance` (W/(m²·K)) and `architecture.shgc` from its `values` (example `storefront-in-wall-opening`).",
     signature: "curtainWall(ctx: ScriptContext, spec: WallSpec & { readonly mullionMaterial?: string; readonly glazingMaterial?: string; readonly mullions?: MullionSpec }): string",
     example: layout(`    building.curtainWall(ctx, { level: "L1", from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(20), y: units.ft(0) }, thickness: units.in(5), height: units.ft(11), mullionMaterial: "architecture.bronze_mullion", glazingMaterial: "architecture.clear_glazing" });`),
     topics: ["curtain wall", "storefront", "storefront door", "glazing", "facade", "mullion", "glass material", "architecture"],
@@ -2647,7 +2647,7 @@ export default defineScript({
   },
   {
     name: "building.wallOpening",
-    summary: "A plain opening in a wall that nothing fills (a sleeve or framed hole for a pipe or duct), its centre `along` the wall from its start and its bottom `sill` above the wall's floor; a straight duct, pipe or conduit whose whole section passes through it, or ends inside it at a louver or wall cap, is listed as a `penetration`, not a `clash-hard`, and a part seated in it (a packaged unit's wall plenum in a louver opening, a wall cap's or intake hood's sleeve, a sidewall register's boot) meets no wall, whatever stands outside the wall's faces (a cap's hood, a register's face) being left out; a run or part that clips its rim is still a `clash-hard` that says the opening is too small or off-centre (example `duct-through-wall-opening`). Cut as a beam pocket, a girder or column passing through it meets no wall in `struct.member_clash`, and one too big for it still clashes (example `beam-pocket-check`). Use `diameter` for a round bore or `width` and `height` for a rectangle. Returns its id.",
+    summary: "A plain opening in a wall that nothing fills (a sleeve or framed hole for a pipe or duct), its centre `along` the wall from its start and its bottom `sill` above the wall's floor; a straight duct, pipe or conduit whose whole section passes through it, or ends inside it at a louver or wall cap, is listed as a `penetration`, not a `clash-hard`, and a part seated in it (a packaged unit's wall plenum in a louver opening, a wall cap's or intake hood's sleeve, a sidewall register's boot) meets no wall, whatever stands outside the wall's faces (a cap's hood, a register's face) being left out; a run or part that clips its rim is still a `clash-hard` that says the opening is too small or off-centre (example `duct-through-wall-opening`). Cut as a beam pocket, a girder or column passing through it meets no wall in `struct.member_clash`, and one too big for it still clashes (example `beam-pocket-check`). To outdoors with nothing in it, it is not glass: the loads count it as wall, and `building.envelopeAudit` names it. Use `diameter` for a round bore or `width` and `height` for a rectangle. Returns its id.",
     signature: "wallOpening(ctx: ScriptContext, spec: WallOpeningSpec): string",
     example: layout(`${WALLS}\n    building.wallOpening(ctx, { wall: walls.element(1), along: units.ft(6), diameter: units.in(4), sill: units.ft(3), mark: "SL-1" });`),
     topics: ["round wall bore", "core drill wall", "opening", "sleeve", "penetration", "wall opening", "pipe through wall", "duct through wall", "louver opening", "wall cap", "opening too small", "beam pocket", "girder pocket", "architecture", "coordination"],
@@ -2889,17 +2889,17 @@ export default defineScript({
   },
   {
     name: "building.spaceBoundaries",
-    summary: "Extracts deterministic 3D analytical space boundaries (walls, floors, roofs/ceilings, hosted window/door sub-surfaces, outward normals, net/gross areas, WWR, watertight closure, reflex corners, and shading overhangs) for one space or the whole model.",
+    summary: "Extracts deterministic 3D analytical space boundaries (walls, floors, roofs/ceilings, hosted window/door sub-surfaces, outward normals, net/gross areas, WWR, watertight closure, reflex corners, and shading overhangs) for one space or the whole model. A storefront (`building.curtainWall`) standing in a `building.wallOpening` of another wall is a `curtain_wall` sub-surface of that wall, with its own U-value and SHGC; its doors and windows are their own sub-surfaces.",
     signature: "spaceBoundaries<T extends string | undefined = undefined>(ctx: ScriptContext, spaceId?: T): T extends string ? SpaceAnalyticalBoundaries : BuildingSpaceBoundariesReport",
     example: layout(`    const bounds = building.spaceBoundaries(ctx);\n    ctx.report("Envelope totals", bounds.totals);`, '{ levels: true, kinds: ["space", "wall", "slab", "opening"] }'),
-    topics: ["space", "boundaries", "3d surfaces", "envelope", "wwr", "window to wall ratio", "watertight", "convexity", "shading", "energyplus", "thermal"],
+    topics: ["space", "boundaries", "3d surfaces", "envelope", "wwr", "window to wall ratio", "storefront", "curtain wall", "watertight", "convexity", "shading", "energyplus", "thermal"],
   },
   {
     name: "building.envelopeAudit",
-    summary: "Audits all extracted 3D space boundaries for EnergyPlus/thermal readiness: flags non-convex spaces (reflex corners), unclosed spaces, ambiguous default heights, legacy text thermal values (U-values/SHGC), out-of-bounds or overlapping hosted openings, and overall WWR.",
+    summary: "Audits all extracted 3D space boundaries for EnergyPlus/thermal readiness: flags non-convex spaces (reflex corners), unclosed spaces, ambiguous default heights, legacy text thermal values (U-values/SHGC), out-of-bounds or overlapping hosted openings, openings to outdoors with nothing in them (`unfilledOpenings`), and overall WWR. A storefront set in a wall opening counts as glass of that wall.",
     signature: "envelopeAudit(ctx: ScriptContext): EnvelopeAuditReport",
     example: layout(`    const audit = building.envelopeAudit(ctx);\n    ctx.report("Envelope audit", { totals: audit.totals, nonConvex: audit.nonConvexSpaces.length, legacyThermal: audit.legacyThermalValues.length });`, '{ levels: true, kinds: ["space", "wall", "slab", "opening"] }'),
-    topics: ["envelope", "audit", "non-convex", "reflex", "unclosed", "u-value", "legacy text", "wwr", "energyplus", "thermal readiness"],
+    topics: ["envelope", "audit", "non-convex", "reflex", "unclosed", "u-value", "legacy text", "wwr", "storefront", "empty opening", "energyplus", "thermal readiness"],
   },
   {
     name: "equipment.setPosition",
@@ -4268,10 +4268,10 @@ export default defineScript({
   },
   {
     name: "documents.proofSheet",
-    summary: "Print Proof: check one sheet against the model that printed it. Needs reads: { all: true } (bim_check_output warns before the run when the reads are partial). `printHash` is a sha384 of the native drawing as it prints. It leaves out reference-model backgrounds, stored picture bytes and the finished PDF. Reports review notes that cover printed text when no clear spot was found, labels that collide (estimated text boxes), space labels printed outside their outline, printed values that disagree with the model (each schedule value is read in its own row and column, so two rows printing each other's values are both reported, with the row and its elements), lengths a metric model prints in feet and inches, title block values too long for their slot even wrapped and shrunk to 1.8 mm text (title_block_overflow; a value that wrapped or shrank to fit is fine), sheet notes that print across a border or into the title block (note_overhang), viewports that run past the drawing area (viewport_overhang, the same rule as the warning an edit gets), and viewports whose printed frames overlap (viewport_overlap; a schedule's frame includes its totals and footer notes). Use kinds to select details before maxFindings limits the list. Counts and totalFindings stay complete. Read-only.",
+    summary: "Print Proof: check one sheet against the model that printed it. Needs reads: { all: true } (bim_check_output warns before the run when the reads are partial). `printHash` is a sha384 of the native drawing as it prints. It leaves out reference-model backgrounds, stored picture bytes and the finished PDF. Reports review notes that cover printed text when no clear spot was found, labels that collide (estimated text boxes), omitted automatic marks (part_mark_omitted, at the part), space labels printed outside their outline, printed values that disagree with the model (each schedule value is read in its own row and column, so two rows printing each other's values are both reported, with the row and its elements), lengths a metric model prints in feet and inches, title block values too long for their slot even wrapped and shrunk to 1.8 mm text (title_block_overflow; a value that wrapped or shrank to fit is fine), sheet notes that print across a border or into the title block (note_overhang), viewports that run past the drawing area (viewport_overhang, the same rule as the warning an edit gets), and viewports whose printed frames overlap (viewport_overlap; a schedule's frame includes its totals and footer notes). Use kinds to select details before maxFindings limits the list. Counts and totalFindings stay complete. Read-only.",
     signature: "proofSheet(ctx: ScriptContext, sheet: string, spec?: { projectName?: string; labelsOnly?: boolean; kinds?: readonly SheetProofKind[]; maxFindings?: number }): ProofSheetReport",
     example: kitExampleSource("print-proof"),
-    topics: ["sheets", "print proof", "labels", "collisions", "review label overlap", "markup covers text", "hidden schedule values", "swapped schedule values", "schedule row mismatch", "units", "checks", "title block overflow", "long project name", "text fit", "sheet note margin", "note overhang", "viewport overhang", "viewport overlap", "schedule footer notes", "drawing area", "issuable", "print hash", "reissue"],
+    topics: ["sheets", "print proof", "labels", "collisions", "missing part marks", "review label overlap", "markup covers text", "hidden schedule values", "swapped schedule values", "schedule row mismatch", "units", "checks", "title block overflow", "long project name", "text fit", "sheet note margin", "note overhang", "viewport overhang", "viewport overlap", "schedule footer notes", "drawing area", "issuable", "print hash", "reissue"],
   },
   {
     name: "documents.siteSummarySheet",
@@ -5072,10 +5072,10 @@ export default defineScript({
   },
   {
     name: "documents.autoDimension",
-    summary: "Dimensions runs, walls or grid lines in a plan or section as one edit: each (one dimension along every element) or chain (one string across them). Every dimension follows its elements. A chain of grid lines in a plan sits just inside the grid bubbles, outside the structure: along the top (horizontal) or down the left (vertical) unless `side` picks \"bottom\" or \"right\", or `at` names a plan point the string passes through; each line is measured at its end nearer the string. `overall: true` adds the first-to-last dimension as a second string further out. `overallSpacing` sets the paper distance between strings (default 3/8 inch). On a side, `offset` is the paper gap in from the bubbles (default 1/4\"); other chains run through the centrelines, `offset` from them (default 3/8\").",
-    signature: "autoDimension(ctx: ScriptContext, spec: { view: string; elements: readonly string[]; mode: \"each\" | \"chain\"; direction?: \"horizontal\" | \"vertical\"; offset?: Measure; side?: \"top\" | \"bottom\" | \"left\" | \"right\"; at?: PlanPoint; overall?: boolean; overallSpacing?: Measure }): void",
+    summary: "Dimensions runs, walls or grid lines in a plan or section as one edit: each (one dimension along every element) or chain (one string across them). Every dimension follows its elements. A chain of grid lines in a plan sits just inside the grid bubbles, outside the structure: along the top (horizontal) or down the left (vertical) unless `side` picks \"bottom\" or \"right\", or `at` names a plan point the string passes through; each line is measured at its end nearer the string. `overall: true` adds the first-to-last dimension as a second string further out. `overallSpacing` sets the paper distance between strings (default 3/8 inch). On a side, `offset` is the paper gap in from the bubbles (default 1/4\"); other chains run through the centrelines, `offset` from them (default 3/8\"). `skipExisting: true` leaves out what the view already dimensions the same way (declare drawing_item in reads.kinds), so a rerun adds nothing; returns { added, skipped }.",
+    signature: "autoDimension(ctx: ScriptContext, spec: { view: string; elements: readonly string[]; mode: \"each\" | \"chain\"; direction?: \"horizontal\" | \"vertical\"; offset?: Measure; side?: \"top\" | \"bottom\" | \"left\" | \"right\"; at?: PlanPoint; overall?: boolean; overallSpacing?: Measure; skipExisting?: boolean }): { added: number; skipped: readonly string[] }",
     example: layout(`${WALLS}\n${PLAN}\n    documents.autoDimension(ctx, { view: plan, elements: [walls.element(1), walls.element(2)], mode: "each" });\n    const g1 = building.grid(ctx, { level: "L1", label: "1", from: { x: units.ft(0), y: units.ft(-6) }, to: { x: units.ft(0), y: units.ft(26) } });\n    const g2 = building.grid(ctx, { level: "L1", label: "2", from: { x: units.ft(15), y: units.ft(-6) }, to: { x: units.ft(15), y: units.ft(26) } });\n    const g3 = building.grid(ctx, { level: "L1", label: "3", from: { x: units.ft(30), y: units.ft(-6) }, to: { x: units.ft(30), y: units.ft(26) } });\n    documents.autoDimension(ctx, { view: plan, elements: [g1, g2, g3], mode: "chain", side: "top", overall: true });`),
-    topics: ["auto dimension", "dimension walls", "dimension string", "chain dimension", "dimensions", "grid dimensions", "dimension grid lines", "grid bubbles", "overall dimension", "framing plan", "bay dimensions", "side", "string position"],
+    topics: ["auto dimension", "dimension walls", "dimension string", "chain dimension", "dimensions", "grid dimensions", "dimension grid lines", "grid bubbles", "overall dimension", "framing plan", "bay dimensions", "side", "string position", "rerun", "no duplicates"],
   },
   {
     name: "documents.packSheet",
@@ -5735,6 +5735,29 @@ export default defineScript({
     signature: "saveIndoorAirQualityDesign(ctx: ScriptContext, name: string, design: IndoorAirQualitySpec): string",
     example: kitExampleSource("indoor-air-quality"),
     topics: ["indoor air quality", "IAQ", "save", "design record", "engineered ventilation", "air cleaner", "sources"],
+  },
+  {
+    name: "mechanical.ductCutList",
+    summary: "Lays modeled rectangular duct flat for a sheet metal shop: straight duct split into joints of `jointLength`, each one wrap with the seam at a corner, and flat-sided transitions as four sides. Each row is a mark with its quantity, size, finished length, gauge, blank size, area and weight. Identical pieces share a mark. Gauge, thickness, density, joint length, seam pocket and flange, connector allowance and corner notch are the shop's own: give each one, since none has a default, and check them against the shop's standard. Round, flat oval and flexible duct, elbows, taps, and any joint with a tap's opening in it aren't laid out: each is in `notLaidOut` with the reason, so read that before calling a list complete. Measured at the modeled metal size with no bend deduction. Pass settings to try them, or `{ saved: name }`. In a script that doesn't read everything, include `run_segment`, `run_fitting`, `mep_system` and `service_catalog` in reads.kinds.",
+    signature: "ductCutList(ctx: ScriptContext, list: DuctCutListSettings | { readonly saved: string }): DuctCutListReport",
+    example: kitExampleSource("duct-flat-patterns"),
+    searchPhrases: ["duct fabrication cut list", "unfold rectangular duct into flat blanks", "sheet metal shop drawing for duct", "how much sheet metal is in this duct"],
+    topics: ["mechanical", "hvac", "fabrication", "sheet metal", "flat pattern", "unfold", "blank", "cut list", "duct joint", "transition", "Pittsburgh seam", "TDC", "gauge", "weight", "spool", "shop drawing", "LOD 400"],
+  },
+  {
+    name: "mechanical.saveDuctCutList",
+    summary: "Keeps a duct cut list's settings in the project under `name` (up to 40 characters) and returns its `id` and the `report`. The blanks aren't stored: the list, its sheet and its export are worked out from the duct each time, so they follow a resize. For a live sheet, make a view with `diagram: { kind: \"mechanical.duct_cut_list\", hints: { roots: [id] } }`; eight blanks fit a page, and `sheetIndex` picks the page. Saving the same name again replaces it. Refuses a list with nothing to cut. Only a model manager can apply it.",
+    signature: "saveDuctCutList(ctx: ScriptContext, name: string, list: DuctCutListSettings): SavedDuctCutList",
+    example: kitExampleSource("duct-flat-patterns"),
+    topics: ["mechanical", "fabrication", "sheet metal", "cut list", "flat pattern", "save", "mechanical.duct_cut_list", "live view", "shop drawing"],
+  },
+  {
+    name: "mechanical.exportDuctBlanks",
+    summary: "Queues a saved duct cut list as one ZIP: a true-size DXF for each mark, `cut-list.csv`, `settings.txt`, and `no-blank.csv` when something couldn't be laid flat. Each DXF is AutoCAD R12 with layers `CUT` (closed outline and slits), `BEND` and `MARK` (the piece mark as text), in inches or millimeters. These are flat shapes, not machine code: the shop's own machine software nests them and makes the cutting code. MAJ files (Autodesk Fabrication) are a proprietary format and aren't written.",
+    signature: "exportDuctBlanks(ctx: ScriptContext, spec: ExportDuctBlanksSpec): ScriptExportRequest",
+    example: kitExampleSource("duct-flat-patterns"),
+    searchPhrases: ["export duct for plasma cutter", "DXF for duct fabrication machine", "MAJ file for CAMduct", "send ductwork to the sheet metal shop"],
+    topics: ["mechanical", "fabrication", "sheet metal", "export", "DXF", "plasma", "laser", "coil line", "CNC", "nesting", "MAJ", "CAMduct", "Autodesk Fabrication", "flat pattern", "ZIP", "cut list"],
   },
   {
     name: "mechanical.fabricDuct",
@@ -7045,6 +7068,15 @@ const authoredRecipes = defineRecipes([
     uses: ["documents.planView", "documents.autoTag", "documents.tag"],
     topics: ["tag", "tags", "label elements", "annotate", "tag structural members", "piece marks", "framing plan"],
     example: layout(`${WALLS}\n${PLAN}\n    for (const n of [1, 2]) documents.tag(ctx, { view: plan, element: walls.element(n), at: { x: units.ft(5 * n), y: units.ft(-3) } });`),
+  },
+  {
+    name: "Dimension a grid and its envelope, safe to rerun",
+    task: "dimensions",
+    summary: "One named set of dimensions: a chain across the grid lines and one along each wall, all tied to the elements they measure. Run it again and it leaves equivalent saved dimensions alone, adding only what now needs a dimension. Declare drawing_item in reads.kinds to check the saved view.",
+    steps: ["Find the plan by name (make it only when absent); documents.autoDimension with mode chain for the grid lines and mode each for the walls, both with skipExisting: true; report what it added and what was already there, so a rerun that adds nothing still says so."],
+    uses: ["building.grid", "documents.planView", "documents.autoDimension"],
+    topics: ["dimension", "dimensions", "grid", "envelope", "rerun", "no duplicates"],
+    example: layout(`    const plan = ctx.model.ofKind("view").find((v) => v.name === "Level 1 - Plan")?.id ?? documents.planView(ctx, { level: "L1", name: "Level 1 - Plan", scale: 48 });\n    if (ctx.model.ofKind("grid").length === 0) for (const [label, x] of [["1", 0], ["2", 15], ["3", 30]] as const) building.grid(ctx, { level: "L1", label, from: { x: units.ft(x), y: units.ft(-4) }, to: { x: units.ft(x), y: units.ft(24) } });\n    if (ctx.model.ofKind("wall").length === 0) building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], closed: true, thickness: units.in(8), height: units.ft(10) });\n    const chain = documents.autoDimension(ctx, { view: plan, elements: ctx.model.ofKind("grid").map((g) => g.id), mode: "chain", skipExisting: true });\n    const each = documents.autoDimension(ctx, { view: plan, elements: ctx.model.ofKind("wall").map((w) => w.id), mode: "each", skipExisting: true });\n    ctx.report("Dimensions", { added: chain.added + each.added, alreadyDimensioned: [...chain.skipped, ...each.skipped] });\n    ctx.label(\`\${chain.added + each.added} dimensions added, \${chain.skipped.length + each.skipped.length} elements already dimensioned\`);`, '{ levels: true, kinds: ["grid", "wall", "view", "drawing_item"] }'),
   },
   {
     name: "Dimensions",

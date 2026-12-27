@@ -6,7 +6,7 @@
  * Code of Record. The sheets print clean, in both units, and a guest gets boxes only.
  */
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
-import { buildSheetBaseScene, buildViewScene, commandSchema, executeCommand, playCopy, sheetProof, withUpgradePolicy, type BimElement, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { buildSheetBaseScene, buildViewScene, commandSchema, executeCommand, playCopy, sheetProof, updatePlayCopy, withUpgradePolicy, type BimElement, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { connectorSetOf, fireBlockingOf, lateralSystemOf } from "@permitzip/bim-pack-structural";
 import { createShowcaseDemoModel } from "../src/seed/showcase";
@@ -86,5 +86,19 @@ describe("Showcase S-613 and S-614", () => {
     const keys = (id: string) => { const e = el(guest, id); return e.kind === "component" ? Object.keys(e.values ?? {}) : []; };
     expect([keys(ids.connectors), keys(ids.fireBlocking), keys(ids.lateral)]).toEqual([["struct.connectors_drawn"], ["struct.fire_blocks_drawn"], ["struct.lateral_hold_downs_drawn"]]);
     expect(JSON.stringify([ids.connectors, ids.fireBlocking, ids.lateral].map((id) => el(guest, id)))).not.toMatch(/Synthetic|HU210|IRC|SDPWS/);
+  });
+  it.each([
+    ["an opening in a braced wall", "opening", ids.door, "s613-new", (e: object) => ({ ...e, offset: (e as { offset: number }).offset + 1500 }), [ids.lateral, ids.connectors]],
+    ["a second framing set that comes first", "component", ids.wallFraming[4], "a-new", (e: object) => e, [ids.fireBlocking]],
+  ] as const)("gives a guest what %s changes, for every set that reads it", (_what, kind, like, id, make, moved) => {
+    // None of them read a record that wasn't there yet: they listed its kind.
+    const added = { ...make(el(model, like)), id } as BimElement;
+    expect(added.kind).toBe(kind);
+    const now: ModelState = { ...model, elements: { ...model.elements, [id]: added } };
+    const drawn = (m: ModelState) => Object.fromEntries([ids.lateral, ids.connectors, ids.fireBlocking].map((set) => { const e = el(m, set); return [set, e.kind === "component" ? e.values : null]; }));
+    const before = playCopy(model);
+    const [was, want] = [drawn(before.model), drawn(playCopy(now).model)];
+    for (const set of moved) expect(want[set]).not.toEqual(was[set]);
+    expect(drawn(updatePlayCopy(before, now, [id])!.copy.model)).toEqual(want);
   });
 });
