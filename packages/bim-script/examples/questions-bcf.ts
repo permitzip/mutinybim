@@ -20,7 +20,7 @@ import { defineScript, documents } from "@permitzip/bim-script";
 
 export default defineScript({
   kind: "layout",
-  reads: { kinds: ["question", "question_answer", "question_reply", "view"] },
+  reads: { all: true },
   parameters: {},
   run(ctx) {
     const topics = documents.bcfTopics(ctx);

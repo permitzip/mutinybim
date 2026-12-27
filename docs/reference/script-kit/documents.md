@@ -3584,7 +3584,7 @@ export default defineScript({
 
 ## documents.bcfTopics
 
-What a BCF 3.0 file of the model's questions would hold, one topic per question, without writing it: title (number and first line), type, status, who asked (display name only) and who is asked, the description, answers and replies as comments oldest first, the subject elements (and `missingElementIds` the model no longer has, never dropped), the camera of the first saved 3D view the question names as the viewpoint (`viewpointProblem` says why a view gives none), and `privateNotesLeftOut`. Only what an outside reader may see goes in: private notes are never written. `privateNotesLeftOut` counts the notes left out of what this reader holds: a script never reads private notes, so it is 0 here (the G-980 sheet counts them from the model). Omit `questions` for every question, or name ids or numbers; an empty list or an unknown question is refused. Write the file with documents.exportModel(ctx, { format: "bcf", questions }): a .bcf ZIP with bcf.version 3.0, extensions.xml and one markup.bcf per topic (and viewpoint.bcfv with its camera), subject elements as the IFC GlobalIds the IFC export gives the same model; a subject the IFC file can't hold is named in the topic and in metadata.warnings. The file is written from the saved model when the person approves. Read kinds question, question_answer, question_reply and view (or all). See questions-bcf.
+What a BCF 3.0 file of the model's questions would hold, one topic per question, without writing it: title (number and first line), type, status, who asked (display name only) and who is asked, the description, answers and replies as comments oldest first, the subject elements (and `missingElementIds` the model no longer has, never dropped), the camera of the first saved 3D view the question names as the viewpoint (`viewpointProblem` says why a view gives none), and `privateNotesLeftOut`. Only what an outside reader may see goes in: private notes are never written. `privateNotesLeftOut` counts the notes left out of what this reader holds: a script never reads private notes, so it is 0 here (the G-980 sheet counts them from the model). Omit `questions` for every question, or name ids or numbers; an empty list or an unknown question is refused. Write the file with documents.exportModel(ctx, { format: "bcf", questions }): a .bcf ZIP with bcf.version 3.0, extensions.xml and one markup.bcf per topic (and viewpoint.bcfv with its camera), subject elements as the IFC GlobalIds the IFC export gives the same model; a subject the IFC file can't hold is named in the topic and in metadata.warnings. The file is written from the saved model. Read all: a read without question, question_answer, question_reply and view is refused, and so is a partial read that doesn't hold a subject element a question names (it can't tell deleted from unread). See questions-bcf.
 
 ```ts
 bcfTopics(ctx: ScriptContext, opts?: { questions?: readonly string[] }): readonly BcfTopicPlan[]
@@ -3598,7 +3598,7 @@ Topics: bcf, bcf 3.0, bcfzip, bcf export, issues, coordination issues, rfi expor
 import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
-  reads: { kinds: ["question", "question_answer", "question_reply", "view"] },
+  reads: { all: true },
   parameters: {},
   run(ctx) {
     const topics = documents.bcfTopics(ctx);

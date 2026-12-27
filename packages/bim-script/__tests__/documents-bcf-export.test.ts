@@ -27,7 +27,7 @@ function makeModel(withQuestion = true): ModelState {
 const ALL_KINDS = ["question", "question_answer", "question_reply", "view"];
 
 async function run(body: (ctx: ScriptContext) => void, opts: { kinds?: string[]; model?: ModelState } = {}) {
-  const script = defineScript({ kind: "layout", reads: { kinds: opts.kinds ?? ALL_KINDS }, parameters: {}, run: body });
+  const script = defineScript({ kind: "layout", reads: opts.kinds ? { kinds: opts.kinds } : { all: true }, parameters: {}, run: body });
   const slice = sliceModel(opts.model ?? makeModel(), script.manifest.reads, [], []);
   const out = await runScript(script, { slice, values: {}, scriptHash: `bcf-${Math.random()}` });
   if (out.kind === "branch_action") throw new Error("Expected a layout output.");
@@ -57,5 +57,12 @@ describe("#2273 documents.exportModel bcf", () => {
   it("refuses a read that leaves replies or views out, naming the kinds to add", async () => {
     await expect(run((ctx) => { documents.bcfTopics(ctx); }, { kinds: ["question"] })).rejects.toThrow('"question_answer", "question_reply", "view"');
     await expect(run((ctx) => { documents.exportModel(ctx, { format: "bcf" }); }, { kinds: ["question", "question_answer", "question_reply"] })).rejects.toThrow('Add "view" to reads.kinds');
+  });
+
+  it("refuses to call an unread subject deleted: a read of the question kinds alone can't tell", async () => {
+    await expect(run((ctx) => { documents.bcfTopics(ctx); }, { kinds: ALL_KINDS })).rejects.toThrow("can't tell whether these subject elements were deleted or only not read: lvl-1");
+    // With everything read, a subject that really is gone is named as missing.
+    const gone = run((ctx) => { ctx.report("missing", documents.bcfTopics(ctx)[0]!.missingElementIds); }, { model: (() => { const m = makeModel(); const { "lvl-1": _lvl, ...rest } = m.elements; return { ...m, elements: rest as ModelState["elements"] }; })() });
+    await expect(gone.then((o) => o.report?.[0]?.value)).resolves.toEqual(["lvl-1"]);
   });
 });

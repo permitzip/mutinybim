@@ -325,7 +325,7 @@ import { resolveDrawingOwner, resolveSheetElement } from "./sheet-reference";
 import { onCompleteWorking, onUneditedInput, onWorking, onWorkingWithTouched, sliceOf, withWorkingEdits } from "./working";
 import { SITE_SUMMARY_CONTROLS, siteSummary, siteSummaryNoteCommands, type ProFormaInput, type SiteSummary, type SiteSummaryControl, type SiteSummarySource, type SiteSummaryZoningRead } from "@permitzip/bim-pack-development";
 import { cost } from "./kit-cost";
-import { bcfQuestionsForExport, requireBcfReads } from "./kit-bcf";
+import { bcfQuestionsForExport, requireBcfReads, requireReadSubjects } from "./kit-bcf";
 import { layoutPoints, layoutPointsForExport, type LayoutPointRow, type LayoutPointSet, type LayoutPointsSpec } from "./kit-layout-points";
 import { isModel3dTarget, pictureMeasures, resolveModel3dTarget, view3dForAnnotation, type BodySpot, type Model3dTarget, type ModelPoint3 } from "./view3d-targets";
 import { clarificationEvidenceReview, type ClarificationEvidenceReview, type ClarificationEvidenceReviewSpec } from "./clarification-evidence";
@@ -4608,17 +4608,18 @@ export const documents = {
    * who asked and is asked, answers and replies as comments oldest first, subject elements (and any the model no
    * longer has), the camera of the first saved 3D view the question names, and how many private notes are left
    * out. Write the file with documents.exportModel(ctx, { format: "bcf", questions }). Omit questions for every
-   * question; an empty list is refused. Read kinds question, question_answer, question_reply and view (or all).
+   * question; an empty list is refused. Read all: a partial read can't tell a deleted subject from an unread one, and is refused when a question names one it didn't read.
    */
   bcfTopics(ctx: ScriptContext, opts: { readonly questions?: readonly string[] } = {}): readonly BcfTopicPlan[] {
     requireBcfReads(ctx, "documents.bcfTopics");
-    return onWorking(ctx, "documents.bcfTopics", (model) => {
+    const plans = onWorking(ctx, "documents.bcfTopics", (model) => {
       try {
         return bcfTopicPlans(model, opts.questions === undefined ? {} : { questions: opts.questions });
       } catch (err) {
         throw new ScriptRunError(err instanceof Error ? err.message : String(err));
       }
     });
+    return requireReadSubjects(ctx, plans, "documents.bcfTopics");
   },
   /** Draft a portable answer from a verified packet, without reading or editing a model. */
   prepareQuestionExchangeResponse(packet: unknown, claimedResponder: string, message: string): QuestionExchangeResponse {

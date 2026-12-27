@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { bcfTopicPlans, QUESTION_ANSWER_KIND, QUESTION_KIND, QUESTION_REPLY_KIND } from "@permitzip/bim-kernel";
+import { bcfTopicPlans, QUESTION_ANSWER_KIND, QUESTION_KIND, QUESTION_REPLY_KIND, type BcfTopicPlan } from "@permitzip/bim-kernel";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { ScriptReadError, sliceHoldsAll } from "./slice";
 import { onWorking, sliceOf } from "./working";
@@ -42,4 +42,18 @@ export function bcfQuestionsForExport(ctx: ScriptContext, questions: readonly st
     if (plans.length === 0) throw new ScriptRunError("This model has no questions, so there is no BCF topic to write. Ask one first (documents.addQuestion).");
     return questions === undefined ? undefined : plans.map((p) => p.questionId);
   });
+}
+
+/**
+ * A partial read can't tell a deleted subject from one it didn't read, so it
+ * refuses rather than call an unread element "no longer in the model". The
+ * written file is unaffected: the host writes it from the saved model.
+ */
+export function requireReadSubjects(ctx: ScriptContext, plans: readonly BcfTopicPlan[], helper: string): readonly BcfTopicPlan[] {
+  const slice = sliceOf(ctx);
+  if (!slice || slice.complete || slice.reads.all) return plans;
+  const unsure = [...new Set(plans.flatMap((p) => p.missingElementIds))];
+  if (unsure.length === 0) return plans;
+  const shown = unsure.slice(0, 12).join(", ") + (unsure.length > 12 ? ` and ${unsure.length - 12} more` : "");
+  throw new ScriptReadError(`${helper} can't tell whether these subject elements were deleted or only not read: ${shown}. Read all (reads: { all: true }) or add their ids to reads.ids, and run the script again.`);
 }
