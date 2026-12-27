@@ -60,39 +60,25 @@ BEGIN
 END $$;
 
 -- Only the server calls this, after it has read the stored bytes back and they match the digest.
--- Publish a whole edit at once. The only accepted retry is for the same model and digest.
-CREATE FUNCTION public.web_commit_model_content(p_actor text, p_model text, p_files jsonb)
+CREATE FUNCTION public.web_commit_model_content(p_id uuid, p_actor text, p_model text, p_digest text)
 RETURNS boolean LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
 DECLARE
+  item public.storage_uploads;
   access jsonb;
   owner text;
-  matched bigint;
-  pending uuid[];
-  charge bigint;
 BEGIN
-  IF jsonb_typeof(p_files) IS DISTINCT FROM 'array' OR p_files = '[]'::jsonb THEN RETURN false; END IF;
-  SELECT owner_id INTO owner FROM public.models WHERE id = p_model FOR SHARE;
+  SELECT owner_id INTO owner FROM public.models WHERE id = p_model FOR KEY SHARE;
   IF NOT FOUND THEN RETURN false; END IF;
-  PERFORM 1 FROM public.storage_accounts WHERE user_id = owner FOR UPDATE;
-  IF NOT FOUND THEN RETURN false; END IF;
-  -- Lock every matching row before publishing any of them. IN counts a repeated
-  -- reservation only once, so duplicate ids cannot mask a missing or mismatched file.
-  WITH locked AS (
-    SELECT id, size_bytes, counts_toward_quota, committed, expires_at
-      FROM public.storage_uploads
-      WHERE model_id = p_model AND user_id = owner AND NOT cancelled
-        AND (id, content_digest) IN (SELECT id, digest FROM jsonb_to_recordset(p_files) AS f(id uuid, digest text))
-      ORDER BY id FOR UPDATE
-  )
-  SELECT count(*), array_agg(id) FILTER (WHERE NOT committed),
-         coalesce(sum(size_bytes) FILTER (WHERE NOT committed AND counts_toward_quota), 0)
-    INTO matched, pending, charge FROM locked WHERE committed OR expires_at > clock_timestamp();
-  IF matched <> jsonb_array_length(p_files) THEN RETURN false; END IF;
   access := public.web_access_to(p_actor, p_model);
   IF access IS NULL OR (access->>'owner_id' IS DISTINCT FROM p_actor AND access->>'role' IS DISTINCT FROM 'edit') THEN RETURN false; END IF;
-  UPDATE public.storage_uploads SET committed = true WHERE id = ANY(pending);
-  UPDATE public.storage_accounts SET reserved_bytes = reserved_bytes - charge, used_bytes = used_bytes + charge
-    WHERE user_id = owner AND charge > 0;
+  PERFORM 1 FROM public.storage_accounts WHERE user_id = owner FOR UPDATE;
+  SELECT * INTO item FROM public.storage_uploads WHERE id = p_id AND model_id = p_model AND content_digest = p_digest FOR UPDATE;
+  IF NOT FOUND OR item.cancelled THEN RETURN false; END IF;
+  IF item.committed THEN RETURN true; END IF;
+  IF item.expires_at <= clock_timestamp() THEN RETURN false; END IF;
+  UPDATE public.storage_uploads SET committed = true WHERE id = p_id;
+  UPDATE public.storage_accounts SET reserved_bytes = reserved_bytes - item.size_bytes, used_bytes = used_bytes + item.size_bytes
+    WHERE user_id = item.user_id AND item.counts_toward_quota;
   RETURN true;
 END $$;
 
@@ -119,6 +105,6 @@ CREATE TRIGGER model_content_follows_owner AFTER UPDATE OF owner_id ON public.mo
 FOR EACH ROW WHEN (OLD.owner_id IS DISTINCT FROM NEW.owner_id) EXECUTE FUNCTION public.web_model_content_follows_owner();
 
 REVOKE ALL ON FUNCTION public.web_reserve_model_content(uuid,text,text,text,text,bigint),
-  public.web_commit_model_content(text,text,jsonb), public.web_model_content_follows_owner() FROM PUBLIC, anon, authenticated;
+  public.web_commit_model_content(uuid,text,text,text), public.web_model_content_follows_owner() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.web_reserve_model_content(uuid,text,text,text,text,bigint),
-  public.web_commit_model_content(text,text,jsonb), public.web_model_content_follows_owner() TO service_role;
+  public.web_commit_model_content(uuid,text,text,text), public.web_model_content_follows_owner() TO service_role;

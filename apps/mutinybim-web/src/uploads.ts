@@ -102,7 +102,7 @@ export function createUploads(db: WebRest, current: UploadBackend, previous: rea
     try { return await work(); }
     catch (error) {
       if (!(error instanceof RestError && MISSING.has(error.code))) throw error;
-      if (!toldOff) console.error("[mutinybim-web] imported 3D shapes can't be stored: the database is missing db/migrations/20261227000000_model_mesh_files.sql. Apply it; no restart is needed. Everything else works.");
+      if (!toldOff) console.error("[mutinybim-web] imported 3D shapes can't be stored: the database is missing db/migrations/20261227000000_model_mesh_files.sql or 20261227000001_model_files_together.sql. Apply what is missing; no restart is needed. Everything else works.");
       toldOff = true;
       return off;
     }

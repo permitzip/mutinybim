@@ -1,6 +1,6 @@
 /**
  * A stand-in for the hosted database and its included store, for the files a model's records name. It keeps the rules
- * of `db/migrations/20261227000000_model_mesh_files.sql`; `db/tests/model-mesh-files.sql` checks the real ones.
+ * of `db/migrations/20261227000000_model_mesh_files.sql` and `20261227000001_model_files_together.sql`; `db/tests/model-mesh-files.sql` checks the real ones.
  */
 import { memoryObjectStore } from "@permitzip/bim-object-store/memory";
 import type { ObjectStore } from "@permitzip/bim-object-store";

@@ -706,9 +706,9 @@ retention and removal in its own backend.
 #### Managed storage and IFC references
 
 The hosted Fly configuration sets `MUTINYBIM_WEB_UPLOAD_BACKEND=managed-v1`.
-Apply every web migration, through `20261227000000_model_mesh_files.sql`, before
-deploying. Without the last one everything works except storing imported 3D
-shapes, and the log says so at startup. Configure Supabase Postgres and Auth as
+Apply every web migration, through `20261227000001_model_files_together.sql`,
+before deploying. Without the last two everything works except storing imported
+3D shapes, and the log says so. Configure Supabase Postgres and Auth as
 above. The server uses its
 existing Supabase secret to provision and verify a private `mutinybim-files`
 bucket at startup and retry on first write. No client receives this secret. Do not grant direct
