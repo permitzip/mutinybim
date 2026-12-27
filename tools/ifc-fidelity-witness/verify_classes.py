@@ -1,9 +1,7 @@
 """Moved to packages/bim-ifc-witness/fidelity/verify_classes.py. This shim keeps the old command working."""
-import runpy
-import sys
 from pathlib import Path
+import runpy
 
-target = Path(__file__).resolve().parents[2] / "packages" / "bim-ifc-witness" / "fidelity" / "verify_classes.py"
-sys.path.insert(0, str(target.parent))
-sys.argv[0] = str(target)
-globals().update((k, v) for k, v in runpy.run_path(str(target), run_name=__name__).items() if not k.startswith("__"))
+_source = Path(__file__).resolve()
+_load = runpy.run_path(str(_source.parents[1] / "ifc_witness_shim.py"))["load"]
+globals().update(_load(_source, __name__))
