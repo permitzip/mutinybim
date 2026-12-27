@@ -693,6 +693,14 @@ export function evaluateClashes(
   return finish(clashSteps(model, options, touchedIds, input, linkedSources));
 }
 
+/** Lets the check of one state of a model take what it can from the index of the state checked just before it. */
+export interface ClashIndexReuse {
+  /** Every record that differs between the two states. */
+  readonly changedIds: ReadonlySet<string>;
+  /** Set by each check for the next one. */
+  last?: LintEngine;
+}
+
 /** `evaluateClashes` in small steps, for a host that must let other work in between. */
 export function* clashSteps(
   model: ModelState,
@@ -700,9 +708,10 @@ export function* clashSteps(
   touchedIds: readonly string[] = [],
   input?: ModelSlice | ModelState,
   linkedSources?: readonly LinkedSurfaceSource[],
+  reuse?: ClashIndexReuse,
 ): Steps<readonly Finding[]> {
   const scoped = touchedScopeOf(model, options, touchedIds)?.ids ?? touchedIds;
-  return yield* scopedClashSteps(model, options, scoped, input, linkedSources);
+  return yield* scopedClashSteps(model, options, scoped, input, linkedSources, undefined, undefined, undefined, reuse);
 }
 
 // Re-expanding a bounded scope would add the next page of instances while
@@ -716,6 +725,7 @@ function* scopedClashSteps(
   unavailable?: RuleNotRun[],
   belowThreshold?: Set<string>,
   checked?: Set<string>,
+  reuse?: ClashIndexReuse,
 ): Steps<readonly Finding[]> {
   const scope: ClashScope = options.scope ?? "all";
   const ids =
@@ -791,7 +801,8 @@ function* scopedClashSteps(
     ? (fixed ?? withDefaultModelStatePacks(model, activeLintRules)).map((rule) => rule.id).filter((id) => rules.has(id) && (!only || only.includes(id)))
     : only;
   yield;
-  yield* engine.buildSteps(model, linkedIndexes);
+  yield* engine.buildSteps(model, linkedIndexes, reuse?.last && { engine: reuse.last, changedIds: reuse.changedIds });
+  if (reuse) reuse.last = engine;
   const coverage = { partial: !!options.partialModel || (!!slice && !slice.complete) };
   const raw = yield* engine.checkSteps({
     config, ...coverage,

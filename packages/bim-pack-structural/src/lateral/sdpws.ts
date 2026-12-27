@@ -30,8 +30,12 @@ import { z } from "zod";
  * both, or on one with gypsum wallboard on the other. Each face's vn and Ga
  * are stated; how they add up is worked out here.
  *
+ * A wall of gypsum board alone (§4.3.7.5) and a high-load blocked diaphragm
+ * (§4.2.8.1.2, Table 4.2B) are the same: the values are stated, the limits and
+ * conditions are checked.
+ *
  * Not covered, and refused or left out: other sheathing materials, two faces
- * that are both unblocked, panels over gypsum, high-load diaphragms.
+ * that are both unblocked, panels over gypsum.
  */
 
 export const SDPWS_RULE = "struct.sdpws_wood_structural_panels";
@@ -46,6 +50,8 @@ const nail = z.strictObject({
   edgeIn: positive(12),
   fieldIn: positive(24),
 });
+/** Any fastener: a gypsum board wall's are named by Table 4.3C, not by the panel tables. */
+const fastener = z.strictObject({ size: z.string().trim().min(2).max(80), edgeIn: positive(12), fieldIn: positive(24) });
 const chord = z.strictObject({ areaIn2: positive(500), ePsi: positive(5_000_000), source });
 /** Specific gravity of the framing, NDS Table 12.3.3A. */
 const g = z.strictObject({ value: z.number().finite().min(0.3).max(0.8), source });
@@ -65,8 +71,18 @@ const otherFace = z.discriminatedUnion("kind", [
 export const sdpwsWallSchema = z.strictObject({
   panel: z.string().trim().min(2).max(60),
   thicknessIn: positive(1.5),
-  nail,
+  nail: fastener,
   blocked: z.boolean(),
+  /**
+   * The wall is sheathed with gypsum board and nothing else counts (§4.3.7.5): vn and Ga are then Table 4.3C's row for
+   * this board, blocking, stud spacing and fastener, with nothing more to multiply them by.
+   */
+  gypsum: z.strictObject({
+    /** Courses laid across the studs have their end joints staggered. */
+    endJointsStaggered: z.boolean(),
+    /** From the fasteners to the board's edges and ends. */
+    edgeDistanceIn: positive(3),
+  }).optional(),
   studSpacingIn: positive(48),
   /** Nominal width of the framing at adjoining panel edges, inches: 2, 3, or two 2x (stated as 4). */
   edgeFramingIn: z.number().finite().min(1).max(8),
@@ -83,7 +99,15 @@ export const sdpwsWallSchema = z.strictObject({
   otherFace: otherFace.optional(),
   chord: chord.optional(),
   /** Eq. 4.3-1's Δa: the overturning anchorage's vertical deformation (slip, elongation, shrinkage) plus the compression deformation at the other end, at the induced unit shear. */
-  anchorSlip: z.strictObject({ in: z.number().finite().nonnegative().max(4), source }).optional(),
+  anchorSlip: z.strictObject({
+    in: z.number().finite().nonnegative().max(4),
+    /** The uplift that slip is for. Stated, the slip is taken in proportion to the force; force transfer walls need it, since each pier has its own. */
+    atLb: positive(1_000_000).optional(),
+    source,
+  }).optional(),
+}).superRefine((w, ctx) => {
+  if (!w.gypsum && !nail.shape.size.safeParse(w.nail.size).success) ctx.addIssue({ code: "custom", path: ["nail", "size"], message: "is a nail the wood structural panel tables name, such as \"8d common\"" });
+  if (w.gypsum && w.otherFace?.kind === "wood_structural_panel") ctx.addIssue({ code: "custom", path: ["otherFace"], message: "state the wood structural panels as the first face and the gypsum as the other" });
 });
 export type SdpwsWall = z.infer<typeof sdpwsWallSchema>;
 
@@ -99,6 +123,18 @@ export const sdpwsDiaphragmSchema = z.strictObject({
   thicknessIn: positive(1.5),
   nail,
   blocked: z.boolean(),
+  /** A high-load diaphragm (§4.2.8.1.2): vn and Ga are Table 4.2B's for these lines of nails. */
+  highLoad: z.strictObject({
+    nailLines: z.union([z.literal(2), z.literal(3)]),
+    /** Lines equally spaced, and nails staggered in each line where they are 3 in or closer. */
+    linesEvenAndStaggered: z.boolean(),
+    edgeDistanceIn: positive(3),
+    /** Nominal depth of the framing and blocking the nails go into, and the nominal width of their nailed face at boundaries and at adjoining panel edges. */
+    framingDepthIn: positive(24),
+    boundaryFramingIn: positive(12),
+    /** No panel under 4 x 8 ft but at boundaries and changes in framing. */
+    fullPanels: z.boolean(),
+  }).optional(),
   framingSpacingIn: positive(48),
   /** Nominal width of the framing and blocking at adjoining panel edges, inches. Close edge nailing needs 3 (4.2.8.1.1(3)). */
   edgeFramingIn: z.number().finite().min(1).max(8).optional(),
@@ -114,7 +150,7 @@ export const sdpwsDiaphragmSchema = z.strictObject({
   /** Chord splices along the span: distance to the nearest support, and slip at the induced unit shear. An empty list says there are none. */
   splices: z.array(z.strictObject({ xFt: z.number().finite().nonnegative().max(500), slipIn: z.number().finite().nonnegative().max(2) })).max(12).optional(),
   maxDeflection: z.strictObject({ in: positive(24), source }).optional(),
-});
+}).refine((d) => !d.highLoad || d.blocked, { path: ["blocked"], message: "a high-load diaphragm is blocked" });
 export type SdpwsDiaphragm = z.infer<typeof sdpwsDiaphragmSchema>;
 
 export type SdpwsBasis = "asd" | "strength";
@@ -138,6 +174,8 @@ export const gravityFactor = (gv: number, table: string): Factor => ({ name: `sp
 
 /** Table 4.3.3: the greatest height to width of a wood structural panel wall. */
 export const wallAspectLimit = (blocked: boolean): number => (blocked ? 3.5 : 2);
+/** The same for a stated wall: gypsum board alone is held to 2:1, and over 1.5:1 it has to be blocked (note 1). */
+export const wallAspectOf = (w: SdpwsWall): number => (w.gypsum ? (w.blocked ? 2 : 1.5) : wallAspectLimit(wallBlocked(w)));
 /** §4.3.2.3: the most a perforated wall's sheathing may be counted for, and its greatest height. */
 export const SDPWS_PERFORATED = { maxNominalPlf: 2435, maxHeightFt: 20 } as const;
 /** §4.3.2.2(2). */
@@ -176,6 +214,8 @@ type Adjusted = { readonly ok: true; readonly factors: readonly Factor[] } | { r
 /** What one wood structural panel face's vn is multiplied by. */
 function faceFactors(w: SdpwsWall, face: { readonly nail: SdpwsWall["nail"]; readonly blocked: boolean }): Adjusted {
   const factors: Factor[] = [];
+  // Table 4.3C's rows are for their own blocking and spacing, and it has no footnote on G.
+  if (w.gypsum) return { ok: true, factors };
   const sg = gravityFactor(w.g.value, "Table 4.3A");
   if (sg.value < 1) factors.push(sg);
   if (/^10d common$/.test(face.nail.size)) {
@@ -213,6 +253,12 @@ export function combineFaces(w: SdpwsWall, first: number, second: number, kind: 
     const k = Math.min(first / g1, second / g2);
     return { plf: k * (g1 + g2), ga: g1 + g2, alike: true, how: `faces of ${each}, Ga ${g1} and ${g2} kips/in: ${round(k, 2)} x ${round(g1 + g2, 2)}`, section: "4.3.5.4.1" };
   }
+  // Gypsum board on both faces, blocked alike.
+  if (w.gypsum && o.kind === "gypsum_wallboard" && w.blocked === o.blocked) {
+    if (g1 === null || g2 === null) return { why: "state ga for each face: the shear two like faces take together turns on it (Eq. 4.3-4)" };
+    const k = Math.min(first / g1, second / g2);
+    return { plf: k * (g1 + g2), ga: g1 + g2, alike: true, how: `gypsum faces of ${each}, Ga ${g1} and ${g2} kips/in: ${round(k, 2)} x ${round(g1 + g2, 2)}`, section: "4.3.5.4.1" };
+  }
   const firstWeaker = first < second;
   const [weak, strong] = firstWeaker ? [first, second] : [second, first];
   const twice = 2 * weak >= strong;
@@ -220,7 +266,7 @@ export function combineFaces(w: SdpwsWall, first: number, second: number, kind: 
   const governs = (twice ? firstWeaker : !firstWeaker) ? w : o;
   const own = twice ? gWeak : gStrong;
   const ga = governs.blocked || o.kind === "gypsum_wallboard" ? own && own * (twice ? 2 : 1) : null;
-  if (kind === "wind" && o.kind === "gypsum_wallboard") return { plf: first + second, ga, alike: false, how: `panels ${round(first, 1)} + gypsum ${round(second, 1)} plf in wind`, section: "4.3.5.4.2 exception" };
+  if (kind === "wind" && o.kind === "gypsum_wallboard" && !w.gypsum) return { plf: first + second, ga, alike: false, how: `panels ${round(first, 1)} + gypsum ${round(second, 1)} plf in wind`, section: "4.3.5.4.2 exception" };
   return { plf: Math.max(2 * weak, strong), ga, alike: false, how: `unlike faces of ${each}: ${twice ? "twice the weaker" : "the stronger alone"}`, section: "4.3.5.4.2" };
 }
 /** The wall's nominal unit shear as the tables give it, both faces together: what the standard's caps on vn are read against. */
@@ -238,13 +284,18 @@ export function wallAdjustments(w: SdpwsWall, aspect: number, sharesLine: boolea
   const own = faceFactors(w, w);
   if (!own.ok) return own;
   const blocked = wallBlocked(w);
-  if (aspect > wallAspectLimit(blocked) + 1e-9) return { ok: false, why: `its aspect ratio ${round(aspect, 2)} is over the ${wallAspectLimit(blocked)}:1 of Table 4.3.3 for ${blocked ? "a blocked" : "an unblocked"} wall` };
+  if (w.gypsum) {
+    if (use.whole) return { ok: false, why: "a wall taken whole with its openings is for wood structural panels (SDPWS 4.3.2.2, 4.3.2.3), and this one is gypsum board" };
+    if (aspect > wallAspectOf(w) + 1e-9) return { ok: false, why: `its aspect ratio ${round(aspect, 2)} is over the ${wallAspectOf(w)}:1 of Table 4.3.3 for ${w.blocked ? "a" : "an unblocked"} gypsum board wall` };
+    if (kind === "seismic" && use.sdc === null) return { ok: false, why: "state the Seismic Design Category: SDPWS 4.3.7.5 allows a gypsum board wall seismic force only in A to D" };
+    if (kind === "seismic" && use.sdc && /^[EF]/.test(use.sdc)) return { ok: false, why: `SDPWS 4.3.7.5 gives a gypsum board wall no seismic force in Seismic Design Category ${use.sdc}` };
+  } else if (aspect > wallAspectLimit(blocked) + 1e-9) return { ok: false, why: `its aspect ratio ${round(aspect, 2)} is over the ${wallAspectLimit(blocked)}:1 of Table 4.3.3 for ${blocked ? "a blocked" : "an unblocked"} wall` };
   const af = aspectFactor(aspect, sharesLine);
   const times = (v: number, f: readonly Factor[]) => f.reduce((p, x) => p * x.value, v);
   const single = (note = ""): WallAdjustments => { const factors = [...own.factors, ...(af ? [af] : [])]; return { ok: true, factors, nominal: times(w.nominal.plf, factors), from: w.nominal.plf, how: `vn ${w.nominal.plf} plf${note}` }; };
   const o = w.otherFace;
   if (!o) return single();
-  if (o.kind === "gypsum_wallboard") {
+  if (o.kind === "gypsum_wallboard" && !w.gypsum) {
     if (use.whole) return { ok: false, why: "gypsum wallboard opposite the panels isn't worked out for a wall taken whole with its openings: leave the gypsum face out" };
     // Table 4.3.3 and its notes: gypsum's own limit, but 3.5 in wind opposite blocked panels.
     const most = kind === "wind" && w.blocked ? 3.5 : o.blocked ? 2 : 1.5;
@@ -272,7 +323,7 @@ export function wallCapacity(w: SdpwsWall, at: { readonly basis: SdpwsBasis; rea
 export function diaphragmCapacity(d: SdpwsDiaphragm, at: { readonly basis: SdpwsBasis; readonly kind: SdpwsKind; readonly dir: "x" | "y" }): Capacity {
   const n = d.nominal[at.dir];
   if (!n) return { ok: false, why: `no nominal unit shear is stated for load in ${at.dir}` };
-  const sg = gravityFactor(d.g.value, d.blocked ? "Table 4.2A" : "Table 4.2C");
+  const sg = gravityFactor(d.g.value, d.highLoad ? "Table 4.2B" : d.blocked ? "Table 4.2A" : "Table 4.2C");
   const factors = [...(sg.value < 1 ? [sg] : []), designFactor(at.basis, at.kind)];
   return { ok: true, plf: factors.reduce((v, f) => v * f.value, n.plf), factors, how: howText(`vn ${n.plf} plf`, factors) };
 }
@@ -290,6 +341,11 @@ export function wallConditions(w: SdpwsWall, at: { readonly heightFt: number; re
   const other = w.otherFace?.kind === "wood_structural_panel" ? w.otherFace : null;
   if (w.studSpacingIn > 24 + 1e-9) add("stud-spacing", "error", "4.3.7.1(6)", `studs at ${w.studSpacingIn} in are over the 24 in maximum`);
   if (w.edgeFramingIn < 2) add("edge-framing", "error", "4.3.6.1", "framing under 2 in nominal is not permitted");
+  if (w.gypsum) {
+    if (!w.gypsum.endJointsStaggered) add("gypsum-joints", "error", "4.3.7.5", "the end joints of its gypsum courses are not staggered");
+    if (w.gypsum.edgeDistanceIn < 0.375 - 1e-9) add("gypsum-edge", "error", "4.3.7.5", `its fasteners are ${w.gypsum.edgeDistanceIn} in from the board's edges, under 3/8 in`);
+    return out;
+  }
   for (const [face, on] of [[w, ""], ...(other ? [[other, " on the other face"] as const] : [])] as const) {
     if (face.nail.edgeIn > 6 + 1e-9) add("edge-nailing", "error", "4.3.7.1(2)", `panel edge nails at ${face.nail.edgeIn} in${on} are over the 6 in maximum`);
     const field = face.thicknessIn > 7 / 16 + 1e-9 || w.studSpacingIn < 24 - 1e-9 ? 12 : 6;
@@ -361,6 +417,20 @@ export function diaphragmConditions(d: SdpwsDiaphragm, dir: "x" | "y"): Conditio
   const add = (code: string, severity: Condition["severity"], section: string, message: string) => out.push({ code, severity, section, message });
   if (d.nail.edgeIn > 6 + 1e-9) add("edge-nailing", "error", "4.2.8.1.1(2)", `panel edge nails at ${d.nail.edgeIn} in are over the 6 in maximum`);
   const field = d.framingSpacingIn >= 48 - 1e-9 ? 6 : 12;
+  const h = d.highLoad;
+  if (h) {
+    const AT = "4.2.8.1.2";
+    const wide = d.framingSpacingIn > 32 + 1e-9 ? 6 : 12;
+    if (d.nail.fieldIn > wide + 1e-9) add("field-nailing", "error", `${AT}(2)`, `intermediate nails at ${d.nail.fieldIn} in are over the ${wide} in maximum for framing at ${d.framingSpacingIn} in`);
+    if (!h.fullPanels) add("panel-size", "error", `${AT}(1)`, "panels under 4 x 8 ft are allowed only at boundaries and changes in framing");
+    if (h.edgeDistanceIn < 0.375 - 1e-9) add("edge-distance", "error", `${AT}(2)`, `nails ${h.edgeDistanceIn} in from the panel edges are under 3/8 in`);
+    if (!h.linesEvenAndStaggered) add("nail-lines", "error", `${AT}(3)`, "the lines of nails have to be equally spaced, with nails at 3 in or less staggered in each line");
+    if (h.framingDepthIn < 3) add("framing-depth", "error", `${AT}(4)`, `framing ${h.framingDepthIn} in deep is under the 3 in nominal the nails need`);
+    if (h.boundaryFramingIn < 3) add("edge-framing", "error", `${AT}(5)`, `${h.boundaryFramingIn} in nominal framing at boundaries is under 3 in`);
+    if (d.edgeFramingIn === undefined) add("edge-framing-unstated", "warning", `${AT}(5)`, "a high-load diaphragm needs 3 in nominal framing at adjoining panel edges: state edgeFramingIn");
+    else if (d.edgeFramingIn < 3) add("edge-framing", "error", `${AT}(5)`, `${d.edgeFramingIn} in nominal framing at adjoining panel edges is under 3 in`);
+    return out;
+  }
   if (d.nail.fieldIn > field + 1e-9) add("field-nailing", "error", "4.2.8.1.1(2)", `intermediate nails at ${d.nail.fieldIn} in are over the ${field} in maximum for framing at ${d.framingSpacingIn} in`);
 
   const edge = d.edgeFramingIn;
@@ -420,14 +490,30 @@ export function wallDeflection(w: SdpwsWall, at: { readonly vPlf: number; readon
   const both = w.otherFace ? combineFaces(w, w.nominal.plf, w.otherFace.nominal.plf, "seismic") : null;
   const ga = both ? ("plf" in both ? both.ga : null) : w.ga?.kipsPerIn ?? null;
   const missing = [...(ga ? [] : [both ? "each face's ga, with the governing face blocked" : "ga"]), ...(w.chord ? [] : ["chord"]), ...(w.anchorSlip ? [] : ["anchorSlip"])];
-  const ub = w.blocked || both ? null : unblockedFactor(w.studSpacingIn, w.nail.fieldIn);
-  if (!w.blocked && !both && !ub) missing.push("an unblocked factor");
+  const ub = w.blocked || both || w.gypsum ? null : unblockedFactor(w.studSpacingIn, w.nail.fieldIn);
+  if (!w.blocked && !both && !w.gypsum && !ub) missing.push("an unblocked factor");
   if (!ga || !w.chord || !w.anchorSlip || missing.length) return { ok: false, missing };
   const v = at.vPlf / (ub?.value ?? 1);
   const bending = (8 * v * at.hFt ** 3) / (w.chord.ePsi * w.chord.areaIn2 * at.bFt);
   const shear = (v * at.hFt) / (1000 * ga);
-  const slip = (at.hFt * w.anchorSlip.in) / at.bFt;
+  // Stated for its own uplift, the slip grows with the force; stated alone, it is already at this wall's.
+  const slip = (at.hFt * w.anchorSlip.in * (w.anchorSlip.atLb ? (at.vPlf * at.hFt) / w.anchorSlip.atLb : 1)) / at.bFt;
   return { ok: true, bending, shear, slip, total: bending + shear + slip };
+}
+
+/**
+ * A force transfer wall, which SDPWS gives no equation for: APA form T555 averages every pier's own Eq. 4.3-1, pushed
+ * each way. A pier pushed away from the sheathing under an opening racks over the wall's height; pushed toward it, over
+ * the height from that sheathing's top to the top of the wall. `piers`: each one's length and unit shear.
+ */
+export function ftaoDeflection(w: SdpwsWall, at: { readonly hFt: number; readonly sillFt: number; readonly piers: readonly { readonly bFt: number; readonly vPlf: number }[] }): DeflectionResult {
+  if (w.anchorSlip && !w.anchorSlip.atLb) return { ok: false, missing: ["the uplift its anchorSlip is for (atLb): each pier of a force transfer wall has its own"] };
+  const last = at.piers.length - 1;
+  const ways = at.piers.flatMap((p, k) => [k === last, k === 0].map((away) => wallDeflection(w, { vPlf: p.vPlf, hFt: away ? at.hFt : at.hFt - at.sillFt, bFt: p.bFt })));
+  const missing = ways.flatMap((r) => (r.ok ? [] : r.missing));
+  if (missing.length || !ways.length) return { ok: false, missing: [...new Set(missing)] };
+  const mean = (of: (r: Deflection) => number) => ways.reduce((t, r) => t + (r.ok ? of(r) : 0), 0) / ways.length;
+  return { ok: true, bending: mean((r) => r.bending), shear: mean((r) => r.shear), slip: mean((r) => r.slip), total: mean((r) => r.total) };
 }
 
 /** Eq. 4.2-1 (Table 4.2.3), a uniformly loaded simple span: 5vL³/(8EAW) + 0.25vL/(1000Ga) + Σ(xΔc)/(2W). */
