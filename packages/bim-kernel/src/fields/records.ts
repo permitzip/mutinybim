@@ -1,6 +1,8 @@
 import { authorWords } from "../authorship/author";
 import { FINDING_DISPOSITION_KIND, readFindingDisposition, RETRACTED_ACTION } from "../findings/disposition";
 import { readDeterminationBody } from "../graph/records";
+import { isQuestion } from "../questions/element";
+import type { Question } from "../questions/types";
 import { questionThread } from "../questions/thread";
 import type { BimElement } from "../types";
 import type { FieldPathInfo, FieldResolverDef, FieldScalar } from "./resolver";
@@ -55,11 +57,10 @@ function text(v: unknown): string {
   return typeof v === "string" ? v.trim() : "";
 }
 
-function questionField(elements: Elements, el: BimElement, field: string): string {
-  const q = { number: Reflect.get(el, "number"), status: Reflect.get(el, "status"), text: Reflect.get(el, "text"), answer: Reflect.get(el, "answer"), askedBy: Reflect.get(el, "askedBy") };
+function questionField(elements: Elements, q: Question, field: string): string {
   switch (field) {
     case "label":
-      return text(q.number) || el.id;
+      return text(q.number) || q.id;
     case "status":
       return words(text(q.status));
     case "text":
@@ -71,7 +72,7 @@ function questionField(elements: Elements, el: BimElement, field: string): strin
     case "date": {
       // The day it was answered; an open (asked again), withdrawn or declined question has none.
       if (q.status !== "answered" && q.status !== "assumed") return "";
-      const answers = (questionThread(elements, el.id)?.entries ?? []).filter((e) => e.kind === "answer");
+      const answers = (questionThread(elements, q.id)?.entries ?? []).filter((e) => e.kind === "answer");
       return day(answers[answers.length - 1]?.at);
     }
     default:
@@ -127,7 +128,7 @@ function recordField(elements: Elements, elementId: string, path: string): { rea
   if (!el || ("deleted" in el && (el as { deleted?: boolean }).deleted === true)) return null;
   const field = path.slice("record.".length);
   let out: string;
-  if (el.kind === "question") out = questionField(elements, el, field);
+  if (isQuestion(el)) out = questionField(elements, el, field);
   else if (el.kind === "determination") out = determinationField(el, field);
   else if (String(el.kind) === FINDING_DISPOSITION_KIND) out = decisionField(el, field);
   else return null;
