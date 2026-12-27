@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import { isCodeRecordOf } from "../code-record";
-import { elementsOfKind, unitSystemOf, lengthText, quantityText, type ClassPlanGraphicsRow, type ClassSolidPart, type ClassSolidsRow, type ModelState, type PlanGraphic, type Vec2 } from "@permitzip/bim-kernel";
+import { areaText, elementsOfKind, unitSystemOf, lengthText, quantityText, type ClassPlanGraphicsRow, type ClassSolidPart, type ClassSolidsRow, type ModelState, type PlanGraphic, type Vec2 } from "@permitzip/bim-kernel";
 import type { CalcSheetBuildRequest, CalcSheetSpec, CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
 import type { BlockDependencyDef, PlayValuesRow } from "@permitzip/bim-pack/runtime";
-import { printableCalcText as print } from "../calc-words";
-import { fireBlockCuts, fireBlockingOf, type FireBlock } from "./fire-blocking-from-model";
+import { printableCalcText as print, stockThickness } from "../calc-words";
+import { DRAFTSTOP_FT2, fireBlockCuts, fireBlockingOf, type FireBlock } from "./fire-blocking-from-model";
 import { FIRE_BLOCKING_CLASS, FIRE_BLOCKS_DRAWN_KEY, FIREBLOCK_MATERIALS, isFireBlocking, readDrawnBlocks } from "./fire-blocking-settings";
 
 /**
@@ -78,7 +78,7 @@ export function fireBlockingSheetSpec(model: ModelState, request: CalcSheetBuild
     template: FIRE_BLOCKING_SHEET_ID, title: `Fire blocking ${el.id}: ${!read.record.ok ? "NOT WORKED OUT" : open || !read.complete ? `${open} PLACES TO DECIDE` : "every place found is met, blocked or noted"}`,
     inputs: [{ key: "blocks", label: "Fire blocks", unit: "1", bind: { from: "typed", value: read.blocks.length }, basis: "one per open stud space" }], lookups: [], steps: [], checks: [],
     citations: [
-      { section: "IRC 2021 R302.11, R302.11.1, R302.12", note: "Fireblocking locations 1, 2, 3 and 6, its materials, and draftstopping over 1,000 sq ft. Item 4 (openings around services) is the model check struct.fire_blocking_services; item 5 (chimneys, R1003.19) is not covered." },
+      { section: "IRC 2021 R302.11, R302.11.1, R302.12", note: `Fireblocking locations 1, 2, 3 and 6, its materials, and draftstopping over ${areaText(DRAFTSTOP_FT2 * 304.8 ** 2, units)}. Item 4 (openings around services) is the model check struct.fire_blocking_services; item 5 (chimneys, R1003.19) is not covered.` },
       { section: "Not a rating", note: "Fireblocking slows fire in concealed spaces. It is not a tested fire-resistance rating or a listed penetration firestop, and none is stated here." },
     ],
     sections: [
@@ -91,7 +91,7 @@ export function fireBlockingSheetSpec(model: ModelState, request: CalcSheetBuild
       ] },
       { title: "Places", headers: ["Place", "Section", "Status", "Spaces"], rows: read.places.slice(0, 60).map((p) => [print(p.text), p.section, p.status === "input" ? "TO DECIDE" : p.status, p.spaces ? String(p.spaces) : "-"]) },
       { title: "Fire block cut list", headers: ["Size", "Length", "Count"], rows: read.blocks.length ? fireBlockCuts(read.blocks).map((r) => [r.size, lengthText(r.lengthMm, units), String(r.count)]) : [["-", read.materialFaceMm2 ? `${quantityText(units, "area", read.materialFaceMm2 / 1e6)} of material` : "none", "-"]] },
-      ...(read.draftstops.length ? [{ title: "Draftstops (1/2 in gypsum board, 3/8 in wood structural panel or another R302.12.1 material, fastened to the framing)", headers: ["Draftstop", "Floor framing", "Length", "Height"], rows: read.draftstops.map((d, i) => [`D${i + 1}`, print(d.place.split("/")[0] ?? ""), lengthText(d.lengthMm, units), lengthText(d.top - d.under, units)]) }] : []),
+      ...(read.draftstops.length ? [{ title: `Draftstops (${stockThickness(25.4 / 2, units)} gypsum board, ${stockThickness(25.4 * 3 / 8, units)} wood structural panel or another R302.12.1 material, fastened to the framing)`, headers: ["Draftstop", "Floor framing", "Length", "Height"], rows: read.draftstops.map((d, i) => [`D${i + 1}`, print(d.place.split("/")[0] ?? ""), lengthText(d.lengthMm, units), lengthText(d.top - d.under, units)]) }] : []),
       { title: "Findings", headers: ["Severity", "Finding"], rows: read.findings.length ? read.findings.slice(0, 40).map((f) => [f.severity, print(f.message)]) : [["-", "none"]] },
     ],
     result: { key: "blocks", label: "Fire blocks (locations and quantities, not a fire-resistance rating)" },
