@@ -16242,6 +16242,80 @@ export default defineScript({
 });
 ```
 
+## Trace a clash to its RFI and the determination answering it
+
+A supply duct through a steel beam between two columns, an RFI on both linked to the clash, and a determination answering it. Reads the clash's standing, the RFI it links to and the determination with checks.findingLedger, then everything the RFI reached with documents.decisionReach.
+
+Run it: `npm run example -- finding-trace`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/finding-trace.ts`](../../packages/bim-script/examples/finding-trace.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Why is this duct here? A supply duct runs through a steel beam between two
+ * columns. Someone asks about it (an RFI on the duct and the beam, linked to
+ * the clash), and an engineer answers with a determination: drop the duct
+ * 300 mm under the beam. `checks.findingLedger` then reads the clash with its
+ * standing (open: nobody has decided it yet), the RFI it links to and the
+ * determination that answers the RFI. `documents.decisionReach` from the
+ * RFI lists every element, finding and determination it reached.
+ *
+ * A person records the decision on the clash (accept it as known, citing the
+ * RFI, with `record_finding_disposition`); a script never does. The Showcase
+ * sheet G-962 shows the same story with that decision recorded, printed as
+ * a live feedback log.
+ *
+ * Run locally with `npm run example -- finding-trace`.
+ */
+import { building, checks, defineScript, documents, routes, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+const X0 = 1100;
+const at = (x: number, y: number) => ({ x: ft(X0 + x), y: ft(y) });
+
+export default defineScript({
+  kind: "layout",
+  // The ledger reads every decision on file, so it needs the whole model.
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Trace a clash to its RFI and the determination answering it");
+    ctx.note({ publicNote: "Read where a duct-through-beam clash stands, the RFI it links to and the determination that answers it." });
+    const level = building.level(ctx, { id: "trace-sample-level", name: "Trace sample level", elevation: ft(600) });
+    building.column(ctx, { level, at: at(0, -10), width: ft(1), depth: ft(1), height: ft(12), material: "steel", mark: "C-1" });
+    building.column(ctx, { level, at: at(0, 10), width: ft(1), depth: ft(1), height: ft(12), material: "steel", mark: "C-2" });
+    const beam = building.beam(ctx, { level, from: at(0, -10), to: at(0, 10), width: units.in(8), depth: units.in(18), baseOffset: ft(10), material: "steel", mark: "B-1" });
+    const duct = routes.along(ctx, {
+      level, domain: "duct", size: routes.rect(units.in(12), units.in(8)), height: ft(9),
+      system: { id: "trace-supply", kind: "supply_air", name: "Trace supply" }, points: [at(-10, 0), at(10, 0)],
+    }).segment(1);
+
+    // The clash before anyone has asked about it.
+    const before = checks.findingLedger(ctx, { elementIds: [duct, beam], sources: ["lint_rule"] });
+    const clash = before.entries.find((e) => e.rule === "clash-hard");
+    if (!clash) throw new Error("Expected the duct to clash with the beam.");
+
+    const rfi = documents.addQuestion(ctx, { id: "trace-rfi", number: "TRACE-RFI-1", text: "The supply duct runs through beam B-1. Can it pass under the beam?", askOf: "Structural", elementIds: [duct, beam] });
+    documents.linkRecords(ctx, rfi, { target: { kind: "finding", id: clash.findingId }, relation: "about", note: "The clash this RFI asks about." });
+    ctx.edit({
+      type: "record_determination", determinationId: "trace-det", subject: { kind: "element", id: duct }, key: "routing.duct_under_beam",
+      value: "300 mm below the beam", title: "Duct drops 300 mm under beam B-1",
+      reasoning: "The beam can't take a hole that size near its support; the ceiling has room 300 mm lower.",
+      decidedBy: "R. Example", decidedAt: "2026-11-03T10:00:00.000Z", confidence: "high",
+      links: [{ target: { kind: "question", id: rfi }, relation: "decided_from" }],
+    });
+    ctx.edit({ type: "answer_question", questionId: rfi, answer: "Yes. Drop the duct 300 mm under the beam; see the determination.", at: "2026-11-03T11:00:00.000Z" });
+
+    const ledger = checks.findingLedger(ctx, { elementIds: [duct, beam], sources: ["lint_rule"] });
+    ctx.report("Finding ledger", ledger.entries.map((e) => ({
+      finding: e.findingId, rule: e.rule, standing: e.standingWords, decidedBy: e.decision?.decidedBy ?? null,
+      questions: e.links.questions.map((q) => `${q.label} (${q.how})`), determinations: e.links.determinations.map((d) => `${d.label} (${d.how})`),
+    })));
+    const reach = documents.decisionReach(ctx, { questionId: "TRACE-RFI-1" });
+    ctx.report("What the RFI reached", { elements: reach.elements, findings: reach.findings.map((f) => f.findingId), determinations: reach.determinations.map((d) => d.label), sheets: reach.sheets.map((s) => s.sheetNumber) });
+  },
+});
+```
+
 ## Check rule settings
 
 Two rooms whose labels print on the same spot, then a project setting that makes that check an error and loosens one tolerance. Lists the changed rules with their defaults and the values in force. The setting is one staged edit kept in the model.
@@ -19408,6 +19482,113 @@ export default defineScript({
         existing: (priced.existing ?? []).map((l) => `${l.elementCount} × ${l.code}`),
       });
     }
+  },
+});
+```
+
+## Live quantity change table on a sheet
+
+Reads the quantity change some elements make to the model as it stands with cost.quantityChange (the Showcase storm network by default), then places the same table on a new sheet G-936 as a live block with cost.quantityChangeBlock and documents.placeCalcBlock. The block stores only the issue names and the element ids and measures them again each time the sheet draws or prints. Quantities only.
+
+Run it: `npm run example -- quantity-change-block`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/quantity-change-block.ts`](../../packages/bim-script/examples/quantity-change-block.ts).
+
+```ts
+/**
+ * A live quantity change table on a sheet (#2274, Showcase G-935).
+ *
+ * Reads the quantity change the named elements make to the model as it stands
+ * (cost.quantityChange): the model without them against the model with them.
+ * Then it puts the same table on a new sheet as a live block
+ * (cost.quantityChangeBlock with documents.placeCalcBlock). The block keeps
+ * only the two issue names and the element ids; each time the sheet draws or
+ * prints it measures them again, so an edit to one of them, or its undo,
+ * changes the printed lines. The earlier issue is the model without those
+ * elements, not a saved copy: cost.versionDelta compares saved versions (the
+ * version-delta example). Quantities only.
+ *
+ * The default elements are the Showcase's C-101 storm network.
+ *
+ * Run it: npm run example -- quantity-change-block --showcase
+ */
+import { cost, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  notes: { publicNote: "A live table of the quantities some elements add, on a new sheet. Quantities only." },
+  parameters: {
+    added: { type: "text", label: "Elements the later issue added (ids, comma-separated)", default: "ci-1,ci-2,smh-1,of-1,st-101-s1,st-102-s1,st-103-s1", maxLength: 400 },
+    from: { type: "text", label: "Earlier issue's name", default: "Issue 1", maxLength: 80 },
+    to: { type: "text", label: "Later issue's name", default: "Issue 2", maxLength: 80 },
+  },
+  run(ctx, { added, from, to }) {
+    const ids = added.split(",").map((id) => id.trim()).filter((id) => id !== "");
+    const change = cost.quantityChange(ctx, { added: ids });
+    ctx.report("Quantity change", {
+      from: `${from} (this model without the elements below)`,
+      to,
+      elements: change.present,
+      notInModel: change.missing,
+      lines: change.lines.map((line) => ({ change: line.label, elements: (line.contributors ?? []).map((c) => c.elementId) })),
+      digest: change.digest,
+    });
+    if (change.present.length === 0) {
+      ctx.label("None of the named elements is in this model: nothing placed");
+      return;
+    }
+    const block = cost.quantityChangeBlock({ from, to, added: ids });
+    const sheet = documents.sheet(ctx, { number: "G-936", name: "QUANTITY CHANGE (LIVE)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(19), y: units.mm(40) }, { title: `QUANTITY CHANGE FROM ${from.toUpperCase()} TO ${to.toUpperCase()}`, options: block.options, textSize: units.mm(2.6) });
+    ctx.label(`Live quantity change table for ${change.present.length} elements on G-936`);
+  },
+});
+```
+
+## Quantity change between two saved versions
+
+Reads the quantity change between the saved versions named Issue 1 and Issue 2 with cost.versionDelta: the versions it resolved, how many elements changed, and one line per measure and group with the elements behind it. Quantities only; pass the lines to cost.priceDelta with your own book. Reports why when the model server keeps no saved versions. Saves nothing.
+
+Run it: `npm run example -- version-delta`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/version-delta.ts`](../../packages/bim-script/examples/version-delta.ts).
+
+```ts
+/**
+ * What changed between two saved versions, in quantities (#2274).
+ *
+ * Save a version named "Issue 1" in the Versions panel, make the revision,
+ * then save "Issue 2". This script reads the quantity change between them:
+ * the host resolves both names through the model's saved versions and reads
+ * only the elements that changed, before the script runs. Each line names
+ * the elements behind it. Nothing is priced: pass `change.lines` to
+ * `cost.priceDelta` with your own book when you want money. Saves nothing.
+ *
+ * On a model server without saved versions (or before both are saved) the
+ * script reports why, in words.
+ *
+ * Read-only start: npm run example -- version-delta --showcase
+ */
+import { cost, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { versionDelta: { from: "Issue 1", to: "Issue 2" } },
+  notes: { publicNote: "Read the quantity change between two saved versions of the model. Quantities only." },
+  parameters: {},
+  run(ctx) {
+    let change;
+    try {
+      change = cost.versionDelta(ctx, { from: "Issue 1", to: "Issue 2" });
+    } catch (err) {
+      ctx.report("Version change", { compared: false, reason: err instanceof Error ? err.message : String(err) });
+      return;
+    }
+    ctx.report("Version change", {
+      compared: true,
+      from: `${change.fromName} (version ${change.fromRevision})`,
+      to: `${change.toName} (version ${change.toRevision})`,
+      changedElements: change.changedCount,
+      lines: change.lines.map((line) => ({ change: line.label, elements: (line.contributors ?? []).map((c) => c.elementId) })),
+      digest: change.digest,
+    });
   },
 });
 ```
@@ -26404,9 +26585,9 @@ export default defineScript({
 });
 ```
 
-## Wood connections and bearing: ledger bolts, a toe-nail and a post on a beam (NDS 2018)
+## Wood connections and bearing: ledger bolts, a toe-nail, the wood beside the bolts and a post on a beam (NDS 2018)
 
-Checks a 2x ledger's 1/2 in. bolts on a rim with struct.wood_connection (yield limits, geometry and group action factors), shows the same bolts refused when they are too close to the loaded edge, checks a toe-nailed block, and checks a post on a beam with struct.wood_bearing on both sides of the joint: the beam across its grain and the post's end. Report only. Sample properties and loads; not for construction.
+Checks a 2x ledger's 1/2 in. bolts on a rim with struct.wood_connection (yield limits, geometry and group action factors), shows the same bolts refused when they are too close to the loaded edge, checks a toe-nailed block, and checks a post on a beam with struct.wood_bearing on both sides of the joint: the beam across its grain and the post's end. Checks the wood beside three bolts in tension (net section, row tear-out) and a joist's shear at its end bolts with struct.wood_connected_member, each beside the bolts' own value. Report only. Sample properties and loads; not for construction.
 
 Run it: `npm run example -- wood-connections`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wood-connections.ts`](../../packages/bim-script/examples/wood-connections.ts).
 
@@ -26414,7 +26595,8 @@ Run it: `npm run example -- wood-connections`, or paste it to an assistant conne
 // SPDX-License-Identifier: Apache-2.0
 /**
  * The connections and bearings of a wood deck ledger and its posts, checked by
- * the 2018 NDS (structural.checkWoodConnection and checkWoodBearing).
+ * the 2018 NDS (structural.checkWoodConnection, checkWoodConnectedMember
+ * and checkWoodBearing).
  *
  * 1. The NDS Code of Record. A model with none gets a SAMPLE NDS 2018 record.
  * 2. A 2x ledger on a 2x rim with 1/2 in. bolts, loaded across the grain: the
@@ -26423,6 +26605,10 @@ Run it: `npm run example -- wood-connections`, or paste it to an assistant conne
  * 4. A blocking piece toe-nailed at its end.
  * 5. A post's end on a beam: the beam in bearing across its grain, and the
  *    post's own end. Both sides of a joint are checked.
+ * 6. Two studs pulled up by three bolts: the net section and row tear-out of
+ *    the wood beside the bolts' own value. Bunched up, the wood governs. With
+ *    no value for the bolts it is incomplete, never a pass.
+ * 7. A joist held by bolts near its end: the shear left above them.
  *
  * Every size, property and load is a SAMPLE number with a stated source. The
  * calc has no built-in table. A design aid: compare it with your own check.
@@ -26446,6 +26632,16 @@ const TOE_NAIL = {
   fastener: { type: "nail", diameter_in: 0.131, length_in: 2.5, head_diameter_in: 0.281, bending_yield_psi: 100_000, source: SAMPLE },
   main: lumber(5.5, 0), side: lumber(1.5, 0), shear: "single", installation: "toe_nail", rows: 1, per_row: 2, splitting_prevented: true,
   lateral_lb: 150, withdrawal_lb: 0, load_source: SAMPLE, load_duration_factor: 1.6, service: "dry",
+};
+
+const STUD_VALUES = {
+  family: "sawn_lumber", id: "sample-stud", species: "SAMPLE species", grade: "SAMPLE grade", fb_psi: 875, fv_psi: 135, fc_psi: 1150, fc_perp_psi: 425, e_psi: 1_400_000, emin_psi: 510_000,
+  size_factors: { "2x6": { fb: 1.3, fc: 1.1 }, "2x10": { fb: 1.1, fc: 1 } }, source: { document: SAMPLE, edition: "sample", table: "sample" },
+};
+const HOLES = { ft_psi: 585, ft_source: SAMPLE, hole_in: 0.6875, rows: [3], spacing_in_row_in: 3, end_distance_in: 7, goes_through: true, off_center: "none" };
+const TIE = {
+  mark: "Studs at the tie", method: "ASD", values: STUD_VALUES, nominal: "2x6", plies: 2, tension: HOLES, across_grain: "none",
+  fastener: { what: "Three 5/8 in. bolts", source: SAMPLE }, demands: [{ name: "Wind uplift", lb: 3000, load_factor: 1.6, fastener_lb: 4200, source: SAMPLE }],
 };
 
 export default defineScript({
@@ -26474,7 +26670,80 @@ export default defineScript({
       beam: show(structural.checkWoodBearing(ctx, { mark: "Beam under post", ...load, load_to_grain_deg: 90, end_distance_in: 24, fc_perp_psi: 625 })),
       post: show(structural.checkWoodBearing(ctx, { mark: "Post end", ...load, load_to_grain_deg: 0, fc_psi: 1350, load_duration_factor: 1, size_factor: 1 })),
     });
-    ctx.label("Ledger bolts, a toe-nailed block and a post's bearing by the 2018 NDS. SAMPLE values, not for construction.");
+
+    ctx.report("6. The wood beside three bolts", {
+      "3 in. apart": show(structural.checkWoodConnectedMember(ctx, TIE)),
+      "1-7/8 in. apart, 4-1/2 in. from the end": show(structural.checkWoodConnectedMember(ctx, { ...TIE, tension: { ...HOLES, spacing_in_row_in: 1.875, end_distance_in: 4.5 } })),
+      "no value for the bolts": structural.checkWoodConnectedMember(ctx, { ...TIE, fastener: undefined, demands: [{ ...TIE.demands[0], fastener_lb: undefined }] }).problems,
+    });
+    ctx.report("7. A joist bolted near its end", show(structural.checkWoodConnectedMember(ctx, {
+      mark: "Joist end", method: "ASD", values: STUD_VALUES, nominal: "2x10", shear: { held_by: "fasteners", effective_depth_in: 6.5, from_end_in: 3 }, across_grain: "none",
+      fastener: { what: "Two 1/2 in. bolts", source: SAMPLE }, demands: [{ name: "D + L", lb: 420, load_factor: 1, fastener_lb: 600, source: SAMPLE }],
+    })));
+    ctx.label("Ledger bolts, a toe-nailed block, a post's bearing and the wood at two connections by the 2018 NDS. SAMPLE values, not for construction.");
+  },
+});
+```
+
+## Anchors in concrete under wood framing: sill bolts, a hold-down and a post base (ACI 318-19)
+
+Checks four sill bolts on a stem wall under shear along the wall, a hold-down's rod in the wall's end and in a wider footing, and a post base's rod under uplift and shear at once with struct.wood_anchorage (steel, breakout, pullout, side-face blowout, pryout, interaction, spacing and edge distance). Shows what it names as not checked: a seismic load in Seismic Design Category D, a hooked bolt's pullout, and ASD loads. Report only. Sample values; not for construction.
+
+Run it: `npm run example -- wood-anchors`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wood-anchors.ts`](../../packages/bim-script/examples/wood-anchors.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Cast-in anchors under wood framing, checked by ACI 318-19 Chapter 17
+ * (structural.checkWoodAnchorage).
+ *
+ * 1. The ACI 318 Code of Record. A model with none gets a SAMPLE one.
+ * 2. Four sill bolts on an 8 in. stem wall, pushed along the wall. The bolts
+ *    stand far enough apart to be checked one at a time.
+ * 3. A hold-down's rod in the end of the same wall, first 10 in. deep, where
+ *    it breaks the concrete out, then in a wider footing.
+ * 4. A post base's rod under uplift and shear at once.
+ * 5. What it can't check says so: a seismic load in Seismic Design Category D,
+ *    a hooked bolt pulled up, and a load given at ASD.
+ *
+ * Loads are strength level. Every size, property and load is a SAMPLE number.
+ *
+ * Run it: `npm run example -- wood-anchors`.
+ */
+import { defineScript, structural } from "@permitzip/bim-script";
+
+const SAMPLE = "SAMPLE value for this example";
+const concrete = (thickness: number, along: [number, number], across: [number, number]) => ({ fc_psi: 3000, lambda: 1, cracked: true, thickness_in: thickness, edges_in: { along, across }, cover_in: 1.5, aggregate_in: 0.75, source: SAMPLE });
+const rod = { type: "cast_in_headed", diameter_in: 0.625, stress_area_in2: 0.226, bearing_area_in2: 0.671, fya_psi: 36_000, futa_psi: 58_000, ductile: true, torqued: false, in_shear: 1, source: SAMPLE };
+const common = { seismic: { sdc: "B", source: SAMPLE }, concentric: true, load_level: "strength" };
+const wind = (loads: object) => [{ name: "0.9D + 1.0W", kind: "wind", source: SAMPLE, ...loads }];
+
+const SILL = { mark: "Sill bolts", ...common, concrete: concrete(24, [12, 12], [2.75, 5.25]), anchors: { ...rod, embedment_in: 7, along: { count: 4, spacing_in: 48 }, in_shear: 4 }, demands: wind({ along_lb: 6000 }) };
+const HOLD_DOWN = { mark: "Hold-down rod", ...common, concrete: concrete(24, [6, 200], [4, 4]), anchors: { ...rod, embedment_in: 10 }, demands: wind({ tension_lb: 5200 }) };
+const POST_BASE = { mark: "Post base", ...common, concrete: concrete(12, [12, 12], [12, 12]), anchors: { ...rod, embedment_in: 8 }, demands: wind({ tension_lb: 2500, across_lb: 900 }) };
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["determination"] },
+  parameters: {},
+  notes: { publicNote: "Check SAMPLE sill bolts, a hold-down's rod and a post base's rod in concrete by ACI 318-19 Chapter 17, and name what is not checked." },
+  run(ctx) {
+    const recorded = ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === "code_of_record.structural.aci318");
+    if (!recorded) ctx.edit({
+      type: "record_determination", determinationId: "det-code-structural-aci318-sample", subject: { kind: "model" }, key: "code_of_record.structural.aci318", title: "Structural Code of Record: ACI 318-19 (SAMPLE)", value: "ACI 318-19",
+      inputs: [{ key: "instrument", value: "ACI 318" }, { key: "edition", value: "2019" }, { key: "source_reference", value: "SAMPLE record for this example; replace with the project's adoption record" }],
+      reasoning: "SAMPLE record so the example runs on a model with none. Not an adoption finding.", decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition: "2019", confidence: "low",
+    });
+    const show = (spec: Readonly<Record<string, unknown>>) => { const r = structural.checkWoodAnchorage(ctx, spec); return { status: r.status, governing: r.governing, demandOverLimit: r.maxUtilisation, checks: r.checks.map((c) => `${c.label}: ${c.words}`), problems: r.problems }; };
+    ctx.report("2. Sill bolts along the wall", show(SILL));
+    ctx.report("3. Hold-down rod", { "in the 8 in. wall's end": show(HOLD_DOWN), "in a 24 in. wide footing": show({ ...HOLD_DOWN, concrete: concrete(24, [12, 200], [12, 12]) }) });
+    ctx.report("4. Post base", show(POST_BASE));
+    ctx.report("5. Not checked", {
+      "seismic, SDC D": show({ ...HOLD_DOWN, concrete: concrete(24, [12, 200], [12, 12]), seismic: { sdc: "D", source: SAMPLE }, demands: [{ ...HOLD_DOWN.demands[0], name: "0.9D + 1.0E", kind: "seismic" }] }).problems,
+      "a hooked bolt pulled up": show({ ...POST_BASE, anchors: { ...POST_BASE.anchors, type: "cast_in_hooked" } }).problems,
+      "ASD loads": show({ ...HOLD_DOWN, load_level: "asd" }).problems,
+    });
+    ctx.label("Anchors in concrete under wood framing by ACI 318-19. SAMPLE values, not for construction.");
   },
 });
 ```
@@ -27194,6 +27463,133 @@ export default defineScript({
       ctx.report("4. Review", { reviewed: reviewed.review.state, verified: reviewed.bearings.filter((b) => b.basis === "verified").length, afterTheLoadChanged: changed.review.state, changed: changed.review.changed });
     }
     ctx.label(`Gravity load path: ${path.foundations.length} foundations reached, ${path.missing.length} loads reaching no support. SAMPLE loads, not for construction.`);
+  },
+});
+```
+
+## Lumber and engineered wood values from a document: read, compare, design, revise
+
+Reads a made-up table of lumber, LVL and I-joist design values (CSV) into a catalog with its document, revision and terms of use, leaving out one bad row with its reason. Tries the lumber grades on a framed floor's girder, designs and saves it with the one picked, reads the I-joist's hole rows for two spans, then previews a revision that lowers a value, writes it and shows the saved girder stale. SAMPLE values throughout.
+
+Run it: `npm run example -- wood-product-catalog`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wood-product-catalog.ts`](../../packages/bim-script/examples/wood-product-catalog.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Lumber and engineered wood from a document the project may use: read,
+ * searched, compared on a real girder, used in a saved design, and what
+ * happens when the document is revised.
+ *
+ * A 24 ft x 16 ft framed floor on two bearing walls, with a girder and a post
+ * at mid-depth.
+ *
+ * 1. structural.woodProductRecords reads a table of design values. One row in
+ *    it is wrong on purpose: it is left out and named, not guessed.
+ * 2. structural.woodProductCatalog keeps the rest with the document they are
+ *    from, its revision and the terms the project has them on, and adds a
+ *    maker's hole table to an I-joist.
+ * 3. structural.findWoodProducts searches it, and
+ *    structural.compareWoodProducts tries the lumber grades on the girder.
+ * 4. structural.woodProductValues gives a design its values. The girder is
+ *    designed and saved with them.
+ * 5. structural.woodHoleRules reads the hole rows that hold for one span.
+ * 6. A revision lowers Fb. structural.woodProductChanges tells what it
+ *    touches before it is written. Written, it changes no design: the saved
+ *    girder reads as stale until it is designed again.
+ *
+ * The maker, the documents and every value are made up. Never use them.
+ *
+ * Run it: `npm run example -- wood-product-catalog`.
+ */
+import { building, defineScript, structural, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const X0 = 1700 * 12;
+const Y0 = -420 * 12;
+const at = (xIn: number, yIn: number) => ({ x: inch(X0 + xIn), y: inch(Y0 + yIn) });
+const W = 288;
+const D = 192;
+const T = 2.75;
+const SAMPLE = "SAMPLE: stated by the engineer for this example";
+
+/** SAMPLE table: one row for each grade or product. The last row's shear value can't be read. */
+const TABLE = `record,family,table,compared_on,species,grade,product,fb_psi,fv_psi,fc_psi,fc_perp_psi,e_psi,emin_psi,size_factors,thicknesses_in,volume_factors,depth_in,flange_width_in,moment_ftlb,shear_lb,end_reactions,ei_lb_in2,shear_stiffness_lb,limitations
+SAMPLE No. 1,sawn_lumber,Table S1,2026-12-01,SAMPLE species,No. 1,,1100,150,1400,500,1600000,580000,2x10 fb 1.1 fc 1; 2x12 fb 1 fc 1,,,,,,,,,,
+SAMPLE No. 2,sawn_lumber,Table S1,2026-12-01,SAMPLE species,No. 2,,800,150,1300,500,1500000,550000,2x10 fb 1.1 fc 1; 2x12 fb 1 fc 1,,,,,,,,,,
+SAMPLE LVL 2.0E,lvl,Table S2,,,,2.0E,2600,285,2500,750,2000000,1016000,,1.75,9.25: 1.04; 11.875: 1,,,,,,,,Dry service only
+SAMPLE J-20,i_joist,Table S3,2026-12-01,,,J-20,,,,,,,,,,11.875,2.5,4000,1500,1.75: 1000; 3.5 with stiffeners: 1300,300000000,6000000,Dry service only; Flanges are never cut
+SAMPLE bad row,sawn_lumber,Table S1,,SAMPLE species,No. 3,,500,about 150,800,500,1300000,470000,2x10 fb 1.1,,,,,,,,,,
+`;
+const HOLES = {
+  source: "Table S4, uniform loads", measuredFrom: "support_face" as const, measuredTo: "hole_edge" as const, minSpacing: { timesLarger: 2 }, minEdgeIn: 0.25, conditions: ["Flanges are never cut"],
+  rows: [{ shape: "round" as const, maxHeightIn: 4, minFromSupportIn: 12 }, { shape: "round" as const, maxHeightIn: 8, minFromSupportIn: 48, maxSpanFt: 18 }, { shape: "rectangular" as const, maxHeightIn: 6, maxWidthIn: 12, minFromSupportIn: 60, maxSpanFt: 18, zone: "middle third of the span" }],
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "slab", "architecture.roof", "beam", "column", "component", "part", "determination", "struct.wood_design_record"] },
+  parameters: {},
+  notes: { publicNote: "Frame a small floor, read a SAMPLE table of wood design values into a catalog, compare the grades on the girder, design and save it, then revise the catalog and see which design is stale." },
+  run(ctx) {
+    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["nds", "NDS", "2024", "NDS 2024"]] as const) {
+      if (ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`)) continue;
+      ctx.edit({
+        type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
+        inputs: [{ key: "instrument", value: instrument }, { key: "edition", value: edition }, { key: "source_reference", value: "SAMPLE record for this example; replace with the project's adoption record" }],
+        reasoning: "SAMPLE record so the example runs on a model with none. Not an adoption finding.", decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition, confidence: "low",
+      });
+    }
+    const l1 = building.level(ctx, { name: "WP Level 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "WP Level 2", elevation: ft(10) });
+    const wall = (from: [number, number], to: [number, number]) => building.wall(ctx, { level: l1, from: at(...from), to: at(...to), thickness: inch(5.5), height: inch(110) });
+    const walls = [wall([T, T], [W - T, T]), wall([T, D - T], [W - T, D - T]), wall([T, T], [T, D - T]), wall([W - T, T], [W - T, D - T])];
+    for (const [i, y] of [T, D - T].entries()) building.footing(ctx, { level: l1, at: at(W / 2, y), width: inch(W + 24), depth: inch(24), thickness: inch(10), mark: `F${i + 1}` });
+    for (const [i, x] of [T, W - T].entries()) building.footing(ctx, { level: l1, at: at(x, D / 2), width: inch(24), depth: inch(D - 24), thickness: inch(10), mark: `F${i + 3}` });
+    building.footing(ctx, { level: l1, at: at(W / 2, D / 2), width: inch(36), thickness: inch(12), mark: "P1" });
+    for (const w of walls) structural.frameWall(ctx, { wall: w, studSize: "2x6", studSpacing: inch(16), topPlates: 2, bearing: "bearing" });
+    const deck = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [at(0, 0), at(W, 0), at(W, D), at(0, D)] });
+    const floor = structural.frameFloor(ctx, { floor: deck, joistSize: "2x10", spacing: inch(16), direction: 90, supports: walls, girders: [{ id: "G1", through: at(W / 2, D / 2), size: "4-2x10", posts: [ft(12)], postSize: "4x4", postBaseBelowJoists: inch(119.25) }], blockingAtSupports: true });
+    const transfer = structural.gravityTransfer(ctx, { framing: [floor], floorLoads: { dead: { psf: 10, source: "SAMPLE dead load takeoff" }, live: { psf: 40, source: "SAMPLE: ASCE 7-22 Table 4.3-1" } } });
+
+    // 1 and 2. The table, and the catalog it makes.
+    const read = structural.woodProductRecords(ctx, TABLE);
+    const joist = read.records["SAMPLE J-20"];
+    const records: typeof read.records = { ...read.records, ...(joist ? { "SAMPLE J-20": { ...joist, holes: HOLES } } : {}) };
+    const source = {
+      maker: "Sample Wood Co. (made up)", document: "SAMPLE design values 0000", revision: "Rev A, 2026-01",
+      obtained: { how: "typed_from_document" as const, statement: "Made up for this example. State here how the project came by the values and may use them." },
+    };
+    const catalog = structural.woodProductCatalog(ctx, { level: l1, source, records });
+    ctx.report("1. Records read", { read: Object.keys(records), refused: read.refused.map((r) => `row ${r.row}, ${r.record}: ${r.why}`) });
+
+    // 3. Search, then try the lumber on one piece of the girder.
+    const lumber = structural.findWoodProducts(ctx, { family: "sawn_lumber", size: "2x10" });
+    const beam = structural.pathMembers(ctx, transfer).find((k) => k.startsWith("beam:") && k.includes("G1")) ?? "";
+    const member = { transfer, member: beam, method: "ASD", bearing_length_in: 3.5, self_weight: "in_loads", top_edge: "continuously_braced", bottom_edge: "at_supports", live_deflection_limit: 360, total_deflection_limit: 240, creep_factor: 1.5, load_source: SAMPLE };
+    const compared = structural.compareWoodProducts(ctx, lumber.map((x) => ({ catalog: x.catalog, record: x.record })), { member });
+    ctx.report("2. Compared on the girder", compared.map((r) => `${r.record}: ${r.design?.status}${r.design?.maxUtilisation == null ? "" : ` at ${r.design.maxUtilisation}, ${r.design.governing}`}${r.design?.problems.length ? ` (${r.design.problems.join("; ")})` : ""}`));
+
+    // 4. The engineer's own pick: here the first that passes.
+    const pick = compared.find((r) => r.design?.status === "passes") ?? compared[0];
+    if (!pick) return;
+    const design = () => structural.designPathMember(ctx, { ...member, values: structural.woodProductValues(ctx, { catalog, record: pick.record }) });
+    structural.saveWoodDesign(ctx, design(), { revision: "A", savedAt: "2026-12-26" });
+    const status = () => structural.woodProductCatalogs(ctx).flatMap((c) => c.uses).map((u) => `${u.member}: ${u.record}, ${u.stale ? "stale" : u.status}${u.issue ? `. ${u.issue}` : ""}`);
+    ctx.report("3. Designed and saved", status());
+
+    // 5. The hole rows for a joist of this product, by its span.
+    const joistValues = structural.woodProductValues(ctx, { catalog, record: "SAMPLE J-20" });
+    const holes = (spanFt: number) => { const r = structural.woodHoleRules(ctx, joistValues, { depthIn: 11.875, spanFt }); return r.state === "stated" ? [...r.rules.rows.map((x) => `${x.shape} up to ${x.maxHeightIn} in.: ${x.minFromSupportIn} in. from a support`), ...r.rules.notes] : [r.why]; };
+    ctx.report("4. Holes", { "16 ft": holes(16), "20 ft": holes(20) });
+
+    // 6. Revision B lowers the bending value.
+    const old = records[pick.record];
+    if (!old) return;
+    const next = { source: { ...source, revision: "Rev B, 2026-09" }, records: { ...records, [pick.record]: { ...old, values: { ...old.values, fb_psi: 750 } } } };
+    ctx.report("5. What Rev B would change", structural.woodProductChanges(ctx, catalog, next).map((c) => `${c.record}: ${c.change} ${c.fields.join(", ")}. ${c.lower.join("; ")}. Used by ${c.affects.join(", ") || "nothing"}`));
+    structural.woodProductCatalog(ctx, { id: catalog, ...next });
+    ctx.report("6. Written, and no design changed", status());
+    ctx.label(`Wood member catalog: ${Object.keys(records).length} SAMPLE records, ${lumber.length} tried on the girder. Made-up values, not for construction.`);
   },
 });
 ```
@@ -28838,7 +29234,7 @@ export default defineScript({
 
 ## Residential wood design: SDPWS shear walls, connectors and fire blocking
 
-Builds a 24 ft x 16 ft wood house (2x6 walls on strip footings, a framed second floor with a stair hole, a stair hall wall framed past the floor) and designs it under its own Codes of Record: shear walls and a floor diaphragm by SDPWS 2021 from a stated panel assembly and nominal unit shear, with aspect ratio, deflection and drift; a library of the engineer's own SAMPLE connectors matched to the reactions at hung headers, tail joists and hold-downs, each chosen explicitly and going stale when a load changes; and fire blocks by IRC 2021 R302.11 where the hall wall's stud spaces pass the floor, saved as parts. Every value is a sample.
+Builds a 24 ft x 16 ft wood house (2x6 walls on strip footings, a framed second floor with a stair hole, a stair hall wall framed past the floor) and designs it under its own Codes of Record: shear walls and a floor diaphragm by SDPWS 2021 from a stated panel assembly and nominal unit shear, with aspect ratio, deflection and drift; a library of the engineer's own SAMPLE connectors matched to the reactions at hung headers, tail joists and hold-downs, each chosen explicitly and going stale when a load changes, with the wood at the hold-downs and the anchors in the footing checked beside the product; and fire blocks by IRC 2021 R302.11 where the hall wall's stud spaces pass the floor, saved as parts. Every value is a sample.
 
 Run it: `npm run example -- residential-wood-design`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/residential-wood-design.ts`](../../packages/bim-script/examples/residential-wood-design.ts).
 
@@ -28852,7 +29248,8 @@ Run it: `npm run example -- residential-wood-design`, or paste it to an assistan
  * (2x10 joists on the long walls, a stair hole with hung headers) and, beside
  * the hole, a stair hall wall framed in one height past the floor.
  *
- * 1. Records: ASCE 7-22, SDPWS 2021 and IRC 2021, SAMPLE ones where the model
+ * 1. Records: ASCE 7-22, SDPWS 2021, IRC 2021, NDS 2018 and
+ *    ACI 318-19, SAMPLE ones where the model
  *    has none. Without them nothing below is worked out.
  * 2. Shear walls and the floor diaphragm (structural.lateralSystem with
  *    sdpws): the engineer states each assembly and its nominal unit shear
@@ -28861,8 +29258,10 @@ Run it: `npm run example -- residential-wood-design`, or paste it to an assistan
  * 3. Connectors (structural.connectors): a library of the engineer's own
  *    SAMPLE products, the places that need one (structural.connectorPoints),
  *    the products that pass (structural.connectorOptions), and an explicit
- *    choice (structural.chooseConnector). Then a heavier floor load makes the
- *    choices stale.
+ *    choice (structural.chooseConnector). The wood at the hold-downs is
+ *    checked beside the product (structural.connectionMember), and the anchors
+ *    in the footing under them (structural.connectorAnchorage). Then a heavier
+ *    floor load makes the choices stale.
  * 4. Fire blocking (structural.fireBlocking): the stair hall wall needs
  *    blocks at the ceiling and floor levels; the other walls' plates close
  *    theirs. The blocks are saved as parts.
@@ -28884,6 +29283,10 @@ const T = 2.75;
 /** Level 2 less the 3/4 in. deck and a 2x10. */
 const L1_WALL = 108 - 10;
 const SAMPLE = "SAMPLE: stated by the engineer for this example";
+const HF = {
+  family: "sawn_lumber", id: "sample-post", species: "SAMPLE species", grade: "SAMPLE grade", fb_psi: 850, fv_psi: 150, fc_psi: 1300, fc_perp_psi: 405, e_psi: 1_300_000, emin_psi: 470_000,
+  size_factors: { "2x6": { fb: 1.3, fc: 1.1 } }, source: { document: SAMPLE, edition: "sample", table: "sample" },
+} as const;
 
 export default defineScript({
   kind: "layout",
@@ -28892,7 +29295,7 @@ export default defineScript({
   notes: { publicNote: "Build a small two-level wood house and design its shear walls by SDPWS 2021, choose SAMPLE connectors for its hung headers and hold-downs, and fire block its stair hall wall by IRC 2021." },
   run(ctx) {
     // 1. Codes of Record. Only a model without one gets a SAMPLE.
-    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["sdpws", "SDPWS", "2021", "SDPWS 2021"], ["irc", "IRC", "2021", "IRC 2021"]] as const) {
+    for (const [key, instrument, edition, name] of [["asce7", "ASCE 7", "2022", "ASCE 7-22"], ["sdpws", "SDPWS", "2021", "SDPWS 2021"], ["irc", "IRC", "2021", "IRC 2021"], ["nds", "NDS", "2018", "NDS 2018"], ["aci318", "ACI 318", "2019", "ACI 318-19"]] as const) {
       const has = ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`);
       if (!has) ctx.edit({
         type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
@@ -28976,20 +29379,40 @@ export default defineScript({
     structural.connectors(ctx, { id: set, scope, library, connections: [
       { id: "H1", at: { framing: floorSet, members: headers, end: "both" } },
       ...(["a", "b"] as const).flatMap((end) => { const members = tails.filter((p) => p.end === end).map((p) => p.key); return members.length ? [{ id: `H2${end}`, at: { framing: floorSet, members, end } }] : []; }),
-      { id: "HD1", at: { lateral: system, chords: lifting.map((p) => p.key) }, anchorage: { basis: "asd", up: 4500, source: "SAMPLE anchorage calculation (ACI 318 Chapter 17)" } },
+      { id: "HD1", at: { lateral: system, chords: lifting.map((p) => p.key) } },
     ] });
+    // The anchors under them. The lateral forces are ASD and ACI 318 wants strength level, so those loads are stated.
+    const concrete = { fc_psi: 3000, lambda: 1, cracked: true, thickness_in: 24, cover_in: 1.5, aggregate_in: 0.75, source: "SAMPLE: concrete notes" };
+    const rod = { type: "cast_in_headed", diameter_in: 0.625, stress_area_in2: 0.226, bearing_area_in2: 0.671, fya_psi: 36_000, futa_psi: 58_000, ductile: true, torqued: false, source: "SAMPLE rod" } as const;
+    const seismic = { sdc: "B", source: SAMPLE } as const;
+    const up = Math.max(...lifting.flatMap((p) => p.demands.map((d) => d.lb)));
+    const anchors = [
+      structural.connectorAnchorage(ctx, set, {
+        id: "AB1", at: { connection: "HD1" }, demands: [{ name: "0.9D + 1.0W", kind: "wind", tension_lb: Math.ceil(up / 0.6), source: "SAMPLE: wind uplift at strength level, stated" }],
+        anchorage: { concrete: { ...concrete, edges_in: { along: [12, 120], across: [12, 12] } }, anchors: { ...rod, embedment_in: 10, in_shear: 1 }, seismic, concentric: true },
+      }),
+      structural.connectorAnchorage(ctx, set, {
+        id: "AB2", at: { sill: lateral.segments.filter((x) => x.counted).slice(0, 1).map((x) => x.id) }, demands: [{ name: "1.0W", kind: "wind", along_lb: 3600, source: "SAMPLE: wall shear at strength level, stated" }],
+        anchorage: { concrete: { ...concrete, edges_in: { along: [12, 12], across: [12, 12] } }, anchors: { ...rod, embedment_in: 7, along: { count: 3, spacing_in: 32 }, in_shear: 3 }, seismic, concentric: true },
+      }),
+    ];
     const tried = structural.connectorsOf(ctx, set).connections.map((c) => {
       const options = structural.connectorOptions(ctx, set, c.id);
       const first = options.find((o) => o.fits);
       if (first) structural.chooseConnector(ctx, set, { connection: c.id, product: first.productId });
       return `${c.id}, ${c.places.length} places: ${options.map((o) => (o.fits ? `${o.productId} passes at ${Math.round((o.worst ?? 0) * 100) / 100}` : `${o.productId} no: ${o.why[0] ?? ""}`)).join("; ")}`;
     });
+    // The wood at the hold-down: two 2x6 with three 5/8 in. bolts. The loads and the hold-down's own capacity are the set's.
+    const post = structural.connectionMember(ctx, set, { connection: "HD1", direction: "up", member: {
+      values: HF, nominal: "2x6", plies: 2, across_grain: "none",
+      tension: { ft_psi: 680, ft_source: SAMPLE, hole_in: 0.6875, rows: [3], spacing_in_row_in: 3, end_distance_in: 7, goes_through: true, off_center: { checked_in: "SAMPLE: end post design" } },
+    } });
     const chosen = structural.connectorsOf(ctx, set);
     // What a choice was made for is remembered: a heavier floor makes it stale, and putting the load back makes it current.
     structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(100) });
     const heavier = structural.connectorsOf(ctx, set).connections.map((c) => `${c.id}: ${c.choice}, ${c.status}`);
     structural.gravityTransfer(ctx, { id: transfer, framing: [floorSet], floorLoads: loads(40) });
-    ctx.report("3. Connectors", { tried, complete: chosen.complete, chosen: chosen.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), atA100PsfFloor: heavier, findings: chosen.findings.map((f) => `${f.severity}: ${f.message}`) });
+    ctx.report("3. Connectors", { tried, anchors: anchors.map((a) => a && `${a.id}: ${a.status}, ${a.governing} at ${a.worst}${a.open.length ? `; ${a.open.join(" ")}` : ""}`), holdDownPost: post && { product: post.fastenerRatio, wood: post.memberRatio, worse: post.governs, connection: chosen.connections.find((c) => c.id === "HD1")?.overall }, complete: chosen.complete, chosen: chosen.connections.map((c) => `${c.id}: ${c.model}, ${c.status} at ${c.worst}, ${c.choice}`), atA100PsfFloor: heavier, findings: chosen.findings.map((f) => `${f.severity}: ${f.message}`) });
 
     // 4. Fire blocking.
     const fire = structural.fireBlocking(ctx, {
@@ -33590,6 +34013,52 @@ export default defineScript({
       return;
     }
     documents.exportModel(ctx, { format: "ifc", fileName: "model.ifc" });
+  },
+});
+```
+
+## Check records made it into an IFC file
+
+Export the saved model as IFC 4.3 and get, for a wall, a grid line and a sheet, each one's GlobalId in the file or why it has none, in metadata.record_evidence.
+
+Run it: `npm run example -- ifc-record-evidence`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/ifc-record-evidence.ts`](../../packages/bim-script/examples/ifc-record-evidence.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Check that chosen records made it into an IFC file, and with which GlobalId.
+ *
+ * A read-only script exports the saved model as IFC 4.3 and names up to 32
+ * exact native record IDs in `recordEvidenceIds`. The answer's
+ * `exported_files[0].metadata.record_evidence` has one row per ID, in order:
+ *
+ * - `checked`: the file has the record's own IFC object, with its GlobalId;
+ * - `not_checked`: a drawing or document, not written as its own object;
+ * - `not_found`: no record the file could hold has that ID;
+ * - `not_read`: the writer could not use the record;
+ * - `unsupported`: written, but not as an object of its own (a grid line is
+ *   one axis of the IFC grid).
+ *
+ * It does not check the IFC schema, geometry, properties or relationships.
+ * On Showcase, sheet G-930 lists the same check for a wall, a grid line and
+ * a sheet. Run it: `npm run example -- ifc-record-evidence --showcase`.
+ */
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "grid", "sheet"] },
+  parameters: {},
+  run(ctx) {
+    const firstId = (kind: string) => ctx.model.ofKind(kind).map((e) => e.id).sort()[0];
+    const ids = [firstId("wall"), firstId("grid"), firstId("sheet")].filter((id) => id !== undefined);
+    if (ids.length === 0) {
+      ctx.report("IFC record evidence", "Save a wall, a grid line or a sheet to try this example.");
+      return;
+    }
+    // Exact saved IDs, not labels or marks. An ID nothing has comes back not_found.
+    documents.exportModel(ctx, { format: "ifc", fileName: "record-evidence.ifc", recordEvidenceIds: [...ids, "no-such-record"] });
+    ctx.report("IFC record evidence", { requested: [...ids, "no-such-record"] });
   },
 });
 ```
@@ -38436,7 +38905,7 @@ export default defineScript({
 
 ## Eave bracket row bearing on a facade
 
-A building turned 0.4 degrees off the grid and an eave bracket row placed free (no host) against its facade's outside face. The coordination check reads a part whose body touches the outside face of a wall, within tolerance_in, as held up by the wall: not outside the building, not floating, no soft clash. The same row 300 mm off the face and a bench in the parking lot are still outside the building.
+A building turned 0.4 degrees off the grid and an eave bracket row placed free (no host) against its facade's outside face. The coordination check reads a part whose body touches the outside face of a wall, within tolerance_in, as held up by the wall: not outside the building, not floating, no soft clash. A fascia that touches the roof's edge is held up by the roof, and a site light whose type has a `site` parameter set to true belongs outdoors. The same row 300 mm off the face and a bench in the parking lot are still outside the building.
 
 Run it: `npm run example -- facade-bracket-placement`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/facade-bracket-placement.ts`](../../packages/bim-script/examples/facade-bracket-placement.ts).
 
@@ -38458,6 +38927,10 @@ Run it: `npm run example -- facade-bracket-placement`, or paste it to an assista
  * the slab's edge, and touching the face is no `clash-soft`. The wall is
  * measured on its own turned body (centreline, thickness and direction), so
  * a building a fraction of a degree off the grid reads the same.
+ *
+ * A part that touches a roof's edge the same way (a fascia, rake trim, a
+ * gutter) is held up by the roof. What belongs outdoors and touches nothing,
+ * such as a site light, says so on its type: `param("site", { value: true })`.
  *
  * Still found: the same row 300 mm off the face (near the wall, not on it)
  * and a bench standing in mid-air out in the parking lot: each is
@@ -38483,7 +38956,7 @@ const BRACKET = { width: 150, out: 300, height: 250, base: 2600, along: [-1800, 
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["wall", "slab", "part", "part_type"] },
+  reads: { levels: true, kinds: ["wall", "slab", "architecture.roof", "part", "part_type"] },
   parameters: {},
   run(ctx) {
     ctx.note({ publicNote: "Compare a synthetic eave bracket row against the placement and clash checks. Check its fixings to the wall separately." });
@@ -38502,12 +38975,19 @@ export default defineScript({
     for (const x of BRACKET.along) row.box({ length: mm(BRACKET.width), width: mm(BRACKET.out), height: mm(BRACKET.height) }, { x: mm(x), y: mm(BRACKET.out / 2), base: mm(0) });
     const bench = parts.part("Bench", { type: "Free-standing, 1200 mm", category: "generic" });
     bench.box({ length: mm(1200), width: mm(400), height: mm(450) });
+    const fascia = parts.part("Fascia board", { type: "4 m long, 25 x 250 mm", category: "generic", hosting: "free" });
+    fascia.box({ length: mm(4000), width: mm(25), height: mm(250) }, { x: mm(0), y: mm(12.5), base: mm(0) });
+    const light = parts.part("Site light", { type: "4 m pole", category: "lighting_fixture" });
+    light.box({ length: mm(150), width: mm(150), height: mm(4000) });
+    light.param("site", { label: "Belongs outdoors", value: true });
     ctx.edit({
       type: "save_part_types",
-      label: "Eave bracket row and a bench",
+      label: "Eave bracket row, fascia, site light and a bench",
       types: [
         { typeId: "example.eave-bracket-row", definition: row.build() },
         { typeId: "example.bench", definition: bench.build() },
+        { typeId: "example.fascia", definition: fascia.build() },
+        { typeId: "example.site-light", definition: light.build() },
       ],
     });
 
@@ -38520,9 +39000,14 @@ export default defineScript({
     // A bench out in the parking lot, 1 m off the ground, on nothing.
     const out = equipment.place(ctx, { level, type: "example.bench", at: at(3000, -6000), height: mm(1000), mark: "BN-1" });
 
-    const findings = checks.clashes(ctx, { ids: [onFace.id, offWall.id, out.id], involving: true, types: ["placement", "hard", "soft"] });
-    ctx.report("Parts", { onFace: onFace.id, offWall: offWall.id, bench: out.id, facade });
-    // Expect two: EB-2 and BN-1 outside the building. EB-1 bears on the facade: none.
+    // A flat roof to the walls' outside faces, with a fascia on its south edge, over the wall.
+    building.roof(ctx, { level, points: [at(-h, -h), at(LENGTH + h, -h), at(LENGTH + h, DEPTH + h), at(-h, DEPTH + h)], form: "flat", thickness: mm(200), baseOffset: mm(HEIGHT) });
+    const edge = equipment.place(ctx, { level, type: "example.fascia", at: at(6000, -h), rotationDeg: TURN_DEG + 180, height: mm(HEIGHT + 10), mark: "FB-1" });
+    const siteLight = equipment.place(ctx, { level, type: "example.site-light", at: at(9000, -9000), mark: "SL-1" });
+
+    const findings = checks.clashes(ctx, { ids: [onFace.id, offWall.id, out.id, edge.id, siteLight.id], involving: true, types: ["placement", "hard", "soft"] });
+    ctx.report("Parts", { onFace: onFace.id, offWall: offWall.id, bench: out.id, fascia: edge.id, siteLight: siteLight.id, facade });
+    // Expect two: EB-2 and BN-1 outside the building. EB-1 bears on the facade, FB-1 on the roof's edge, and SL-1 belongs outdoors: none.
     ctx.report("Findings", findings.map((f) => ({ rule: f.rule, severity: f.severity, elements: f.elementIds, message: f.message })));
     ctx.label(`Eave bracket row on a facade's outside face: ${findings.length} finding(s)`);
   },
@@ -41601,8 +42086,9 @@ export default defineScript({
 
     // An eye-level view from each viewpoint, sections along two critical sightlines, and the verdict table.
     const views = sightlines.viewpoints(ctx, { study, target: "ST-RTU-1" });
-    const near = sightlines.section(ctx, { result: study.viewpoints[0]!, target: "ST-RTU-1" });
-    const far = sightlines.section(ctx, { result: study.viewpoints[1]!, target: "ST-RTU-1" });
+    // Keep the section marks off other disciplines' plans.
+    const near = sightlines.section(ctx, { result: study.viewpoints[0]!, target: "ST-RTU-1", showInDisciplines: ["architecture"] });
+    const far = sightlines.section(ctx, { result: study.viewpoints[1]!, target: "ST-RTU-1", showInDisciplines: ["architecture"] });
     const table = sightlines.table(ctx, { study, name: "Sightline example results" });
 
     // Sections down the left; the eye-level views at 1/16" = 1'-0" (a printed 3D view draws square to the camera); the table below them.
