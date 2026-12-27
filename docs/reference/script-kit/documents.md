@@ -216,6 +216,8 @@ designMetrics(ctx: ScriptContext, options?: { occupancyKey?: string; cost?: Desi
 
 Topics: design metrics, gross area, gfa, gsf, area by use, area by level, element counts, live cost, cost per area, price list, massing, feasibility
 
+Search phrases: gross floor area
+
 <details><summary>Example script</summary>
 
 ```ts
