@@ -2013,9 +2013,12 @@ export class ModelViewer3D {
     this.palette.edge.depthWrite = !instance;
     // A detailed model takes the place of everything drawn for its element.
     const modeled = new Set(rest.filter((s) => s.visualAsset).map((s) => s.elementId));
+    const planted = new Set(rest.filter((s) => s.mesh?.soft).map((s) => s.elementId));
     const alone = (s: Solid, material: THREE.Material, outline: boolean, dashed = false) => draws.push(this.soloDraw(s, material, outline, dashed, meshes, modeled.has(s.elementId)));
     if (instance) {
-      const drawnAlone = (s: Solid, material: THREE.Material) => this.options?.groupSolids === false || needsIndividualSolid(s) || (s.shape === "mesh" && (
+      const drawnAlone = (s: Solid, material: THREE.Material) => this.options?.groupSolids === false || needsIndividualSolid(s) ||
+        // A detailed model hides every solid of its element, so none of them can be part of a group, whatever its shape. Plants stay grouped: a site has too many.
+        (modeled.has(s.elementId) && !planted.has(s.elementId)) || (s.shape === "mesh" && (
         // See-through shapes are sorted by distance one by one, and a dashed outline is measured along each.
         // A crown is grouped like the drums it stands for.
         !s.mesh || material.transparent || tones.get(s.elementId) === "dashed" || (modeled.has(s.elementId) && !s.mesh.soft) ||

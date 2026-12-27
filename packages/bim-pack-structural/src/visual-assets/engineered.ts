@@ -140,7 +140,7 @@ export const ENGINEERED_PIECES: readonly Piece[] = [
     },
   },
   {
-    slug: "built-up-column", name: "Built-up nailed column", category: "Engineered wood", component: "Column", materials: [M.framingLumber], tags: ["built-up column", "stud pack", "post"],
+    slug: "built-up-column", name: "Built-up nailed column", category: "Dimensional lumber", component: "Column", materials: [M.framingLumber], tags: ["built-up column", "stud pack", "post"],
     description: "Three studs nailed face to face as one column, in staggered rows.", origin: UPRIGHT_ORIGIN, hosting: "floor", preview: { height: 520 },
     params: [each("height", "Height", 92.625 * IN, 300, 7400), size("depth", "Depth", 5.5 * IN, 80, 300), size("width", "Overall thickness", 4.5 * IN, 90, 200)],
     body: [0, 1, 2].map((i) => box(M.framingLumber, `-width/2 + ${i}*width/3`, `-width/2 + ${i + 1}*width/3`, "-depth/2", "depth/2", 0, "height")), plan: columnPlan,

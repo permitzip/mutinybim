@@ -60,6 +60,7 @@ import {
   spaceOutlines,
   viewAtmosphereSchema,
   visualAssetOf,
+  PART_VISUAL_PARAM,
   withPartVisual,
   type Command,
   type DemElevationGrid,
@@ -2183,6 +2184,8 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
       const existing = partTypeToDress(cleanId, "rendering.attachLibraryAsset");
       const drawn = onWorking(ctx, "rendering.attachLibraryAsset", () => withPartVisual(existing.definition, asset.partVisualId ?? ""));
       if (!drawn.ok) throw new ScriptRunError(`rendering.attachLibraryAsset: ${drawn.problem}`);
+      // It may wear it already, as a copy of a library piece does.
+      if (existing.definition.visualAsset === undefined && existing.definition.typeValues[PART_VISUAL_PARAM.name] === asset.partVisualId) return;
       ctx.edit({ type: "save_part_types", types: [{ typeId: cleanId, definition: drawn.definition }] });
       return;
     }

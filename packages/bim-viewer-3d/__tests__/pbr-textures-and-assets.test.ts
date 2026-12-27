@@ -269,6 +269,22 @@ describe("buildProceduralGlb, glbToDataUri, and VisualAssetManager", () => {
     expect(parsed.success).toBe(true);
   });
 
+  it("keeps every file that is drawn, and drops the oldest that isn't", async () => {
+    const manager = new VisualAssetManager(2);
+    const root = new THREE.Group();
+    const uris = [1, 2, 3, 4].map((n) => glbToDataUri(buildProceduralGlb(makeSampleMeshes().map((m) => ({ ...m, name: `${m.name}-${n}` })))));
+    const mount = (uri: string) => new Promise<THREE.Group>((resolve) => { const holder: THREE.Group = manager.mount(root, uri.slice(-9), { format: "glb", uri }, { position: [0, 0, 0], yawRad: 0 }, () => queueMicrotask(() => resolve(holder))); });
+    const disposed: number[] = [];
+    const watch = (holder: THREE.Group, n: number) => holder.traverse((o) => { if (o instanceof THREE.Mesh) (o.geometry as THREE.BufferGeometry).addEventListener("dispose", () => disposed.push(n)); });
+    for (const [i, uri] of uris.slice(0, 3).entries()) watch(await mount(uri), i + 1);
+    // Three are drawn and two fit: none goes while it is drawn.
+    expect(disposed).toEqual([]);
+    root.clear();
+    await mount(uris[3] ?? "");
+    expect([...new Set(disposed)].sort()).toEqual([1, 2]);
+    manager.dispose();
+  });
+
   it("mounts a procedural GLB via VisualAssetManager, stamps picking metadata and shadows, and disposes cleanly", async () => {
     const bytes = buildProceduralGlb(makeSampleMeshes());
     const uri = glbToDataUri(bytes);

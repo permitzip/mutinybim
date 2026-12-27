@@ -2681,6 +2681,15 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(ofKind(model, "part").map((p) => field<string>(p, "classId"))).toEqual(Array(10).fill("struct.framing_part"));
   }, 120_000);
 
+  it("structural-visual-assets: a bay of parts drawn in detail at their own sizes, and a detail that doesn't fit refused", async () => {
+    const { report, model } = await run("structural-visual-assets");
+    const value = (label: string) => report?.find((r) => r.label === label)?.value;
+    expect(value("Placed")).toMatchObject({ parts: 15, joists: 5 });
+    expect(value("Structural pieces by category")).toMatchObject({ "Dimensional lumber": 22, Trusses: 5, "Connection hardware": 14 });
+    expect(value("Refused")).toMatch(/can't show "Post cap"/);
+    expect(ofKind(model, "part")).toHaveLength(15);
+  }, 120_000);
+
   it("wood-trusses: nine trusses and a two-ply girder from their drawings, and every truss follows a revised web", async () => {
     const { report, model } = await run("wood-trusses");
     expect(report?.find((r) => r.label === "T1")?.value).toMatchObject({ placed: 9, check: [], members: { W2: expect.stringMatching(/^2x6/) } });

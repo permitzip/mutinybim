@@ -5,20 +5,22 @@ import { circle, frame, grain, inFrame, layers, neg, nest, plain, rect, strands,
 
 /** What structural pieces are made of and how each is cut, bent, cast and fastened, for display meshes only. */
 
-const wood = (name: string, finish: string, roughness: number, ...colors: string[]): Paint[] => colors.map((color, i) => ({ name: `${name}_${i + 1}`, color, roughness, metalness: 0, finish }));
+// A Realistic view lays a finish's picture over the paint. Only long sawn faces take one: a picture of plain grain
+// would hide the layers, strands, glue lines and end grain that tell the other woods apart.
+const wood = (name: string, finish: string | null, roughness: number, ...colors: string[]): Paint[] => colors.map((color, i) => ({ name: `${name}_${i + 1}`, color, roughness, metalness: 0, ...(finish ? { finish } : {}) }));
 const F = STRUCTURAL_MATERIAL;
 
 const SAWN = wood("sawn_lumber", F.framingLumber, 0.82, "#dcc293", "#d5b885", "#cfae7a", "#e0c99e", "#c8a46e");
-const SAWN_END = wood("sawn_end", F.framingLumber, 0.9, "#c9a874", "#bb9660", "#d2b484");
-const TREATED = wood("treated_lumber", F.framingLumber, 0.86, "#aba377", "#a0986c", "#b3ab82", "#989063");
-const VENEER = wood("veneer_face", F.framingLumber, 0.7, "#c99d65", "#c2955c", "#d0a670");
-const VENEER_EDGE = wood("veneer_edge", F.framingLumber, 0.78, "#d9b680", "#a87a45", "#cda56b", "#b98a53");
-const PSL = wood("parallel_strand", F.glulamTimber, 0.72, "#ba8550", "#a87243", "#c9975f", "#96643a", "#b27b48");
-const LSL = wood("laminated_strand", F.framingLumber, 0.74, "#d2b17d", "#c49e67", "#dcc092", "#b8905a");
-const OSB = wood("strand_board", F.framingLumber, 0.8, "#c9a973", "#ba975f", "#d6bb89", "#ab8952", "#ceb27e");
-const LAM = wood("lamination", F.glulamTimber, 0.62, "#c4945e", "#b7864f", "#cda06b", "#be8d57");
-const GLUE: Paint = { name: "glue_line", color: "#7d5733", roughness: 0.6, metalness: 0, finish: F.glulamTimber };
-const PLYWOOD = wood("plywood_edge", F.framingLumber, 0.85, "#c9a56e", "#9c7646");
+const SAWN_END = wood("sawn_end", null, 0.9, "#c9a874", "#bb9660", "#d2b484");
+const TREATED = wood("treated_lumber", null, 0.86, "#aba377", "#a0986c", "#b3ab82", "#989063");
+const VENEER = wood("veneer_face", null, 0.7, "#cda878", "#c8a272", "#d2af80");
+const VENEER_EDGE = wood("veneer_edge", null, 0.78, "#d9b680", "#a87a45", "#cda56b", "#b98a53");
+const PSL = wood("parallel_strand", null, 0.72, "#ba8550", "#a87243", "#c9975f", "#96643a", "#b27b48");
+const LSL = wood("laminated_strand", null, 0.74, "#d2b17d", "#c49e67", "#dcc092", "#b8905a");
+const OSB = wood("strand_board", null, 0.8, "#d2b684", "#c9ab78", "#d9c092", "#c0a06d", "#d5ba8a");
+const LAM = wood("lamination", null, 0.62, "#c4945e", "#b7864f", "#cda06b", "#be8d57");
+const GLUE: Paint = { name: "glue_line", color: "#7d5733", roughness: 0.6, metalness: 0 };
+const PLYWOOD = wood("plywood_edge", null, 0.85, "#c9a56e", "#9c7646");
 
 export const GALVANIZED: Paint = { name: "galvanized_sheet", color: "#b4bbc0", roughness: 0.46, metalness: 0.55, finish: F.connectorPlate };
 export const ZINC: Paint = { name: "zinc_fastener", color: "#8f969b", roughness: 0.4, metalness: 0.6, finish: F.connectorPlate };
@@ -31,7 +33,7 @@ export const REBAR: Paint = { name: "reinforcing_bar", color: "#735245", roughne
 export const GROUT: Paint = { name: "grout_bed", color: "#96948e", roughness: 0.92, metalness: 0 };
 export const SEAL: Paint = { name: "sill_seal", color: "#8fa3ae", roughness: 0.95, metalness: 0 };
 const CONCRETE: readonly Paint[] = ["#b7b4ac", "#b3b0a8", "#bab7af"].map((color, i) => ({ name: `cast_concrete_${i + 1}`, color, roughness: 0.93, metalness: 0, finish: F.castConcrete }));
-const CAST_LINE: Paint = { name: "form_joint", color: "#a19e96", roughness: 0.95, metalness: 0, finish: F.castConcrete };
+const CAST_LINE: Paint = { name: "form_joint", color: "#a19e96", roughness: 0.95, metalness: 0 };
 
 /** The faces of a length of stock: its wide side, its narrow side, and its cut end. Each is drawn with x along the piece (an end's x along its depth). */
 export interface Stock {

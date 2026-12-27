@@ -197,7 +197,7 @@ export const LUMBER_PIECES: readonly Piece[] = [
     draw: (s, n) => board(s, sawn, 0, n("length"), -n("width") / 2, n("width") / 2, 0, n("depth"), 26),
   },
   {
-    slug: "rim-board", name: "Strand rim board", category: "Dimensional lumber", component: "Rim board", materials: lumber, tags: ["rim board", "band joist", "floor framing"],
+    slug: "rim-board", name: "Strand rim board", category: "Engineered wood", component: "Rim board", materials: lumber, tags: ["rim board", "band joist", "floor framing"],
     description: "A thin pressed-strand rim board with nails into each joist end.", origin: LEVEL_ORIGIN, hosting: "free", preview: { length: 800 },
     params: [each("length", "Length", 8 * FT, 300, 7400), size("depth", "Depth", D10, 88, 610), size("width", "Thickness", 1.125 * IN, 19, 50), size("spacing", "Joist spacing", 16 * IN, 200, 900)],
     body: [box(M.framingLumber, 0, "length", "-width/2", "width/2", 0, "depth")], plan: [0, "length", "-width/2", "width/2"],

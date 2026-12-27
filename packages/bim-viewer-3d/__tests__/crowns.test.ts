@@ -143,3 +143,15 @@ it("draws many plants of a kind at once, also when a 3D file can take their plac
   // One for the crowns and one for the stems of each square of the site, and not 1200. Four squares can meet here.
   expect(bodies().length).toBeLessThanOrEqual(8);
 });
+
+it("draws a part that has a 3D file by itself in a model of any size, whatever its body's shape, so the file can take its place", () => {
+  const { view, bodies } = viewer("shaded_edges"), visualAsset = { uri: "/post.glb", format: "glb" } as const;
+  // More plain posts than are drawn one by one, and one with a file.
+  const { model } = planted(bollard, Array.from({ length: 2100 }, (_, i) => ({ x: (i % 50) * 1000, y: Math.floor(i / 50) * 1000 })));
+  const filed = planted({ ...bollard, visualAsset }, [{ x: -5000, y: 0 }]).model;
+  const rename = (el: BimElement | undefined, id: string, more: object = {}) => ({ [id]: { ...el, id, ...more } as unknown as BimElement });
+  view.setAuthored({ ...model, elements: { ...model.elements, ...rename(filed.elements.kind, "filed"), ...rename(filed.elements.p0, "with-file", { typeId: "filed" }) } });
+  const own = bodies().filter((o) => o.userData.elementId === "with-file");
+  expect(own).toHaveLength(bollard.geometry.length);
+  expect(bodies().filter((o) => typeof o.userData.elementId === "string" && o.userData.elementId.startsWith("p"))).toHaveLength(0);
+});

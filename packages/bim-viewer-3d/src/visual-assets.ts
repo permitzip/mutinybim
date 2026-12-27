@@ -598,7 +598,7 @@ function attachClonedAsset(
 
 /**
  * Asynchronous glTF / GLB visual asset loader with an LRU scene cache (bounded
- * to 48 entries with full GPU geometry, material, and texture disposal) and
+ * to 48 entries beside those being drawn, with full GPU geometry, material, and texture disposal) and
  * seamless element picking metadata stamping.
  */
 export class VisualAssetManager {
@@ -607,6 +607,8 @@ export class VisualAssetManager {
   private ktx2Loader: KTX2Loader | null = null;
   private readonly cache = new Map<string, THREE.Group>();
   private readonly inflight = new Map<string, Promise<THREE.Group | null>>();
+  /** What stands on each file. A drawn file is not dropped: disposing it would only send it to the card again, and nothing would free it after that. */
+  private readonly holders = new Map<string, Set<THREE.Group>>();
   private readonly maxEntries: number;
   private disposed = false;
 
@@ -695,6 +697,9 @@ export class VisualAssetManager {
       return holder;
     }
 
+    const standing = this.holders.get(asset.uri) ?? new Set();
+    this.holders.set(asset.uri, standing.add(holder));
+
     const cached = this.getCached(asset.uri);
     if (cached) {
       attachClonedAsset(holder, cached, elementId, asset, overrideMaterial, finishById);
@@ -715,6 +720,7 @@ export class VisualAssetManager {
   dispose(): void {
     this.disposed = true;
     this.inflight.clear();
+    this.holders.clear();
     for (const scene of this.cache.values()) {
       disposeSceneResources(scene);
     }
@@ -746,13 +752,23 @@ export class VisualAssetManager {
     this.cache.delete(uri);
     this.cache.set(uri, scene);
 
-    while (this.cache.size > this.maxEntries) {
-      const oldest = this.cache.keys().next();
-      if (oldest.done) break;
-      const evicted = this.cache.get(oldest.value);
-      this.cache.delete(oldest.value);
-      if (evicted) disposeSceneResources(evicted);
+    if (this.cache.size <= this.maxEntries) return;
+    for (const [oldest, evicted] of this.cache) {
+      if (this.cache.size <= this.maxEntries) break;
+      if (oldest === uri || this.inUse(oldest)) continue;
+      this.cache.delete(oldest);
+      disposeSceneResources(evicted);
     }
+  }
+
+  private inUse(uri: string): boolean {
+    const holders = this.holders.get(uri);
+    for (const holder of holders ?? []) {
+      if (holder.parent !== null) return true;
+      holders?.delete(holder);
+    }
+    this.holders.delete(uri);
+    return false;
   }
 
   private loadAssetScene(uri: string): Promise<THREE.Group | null> {
