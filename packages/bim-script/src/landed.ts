@@ -231,13 +231,13 @@ function* withinTime<T>(steps: Steps<T>, limit: Required<LandedTurnOptions>): St
 }
 
 /**
- * The saved records whose clashes could have changed: not the ones that differ only by a keynote or their version.
+ * The saved records whose clashes could have changed: not the ones that differ only by a drawing note or their version.
  * Every one of them when a joint or a model setting changed too, since those can decide a clash without the record changing.
  */
 function idsForClashCheck(before: ModelState, after: ModelState, diff: LandedDiff): string[] {
   const differs = (was: unknown, now: unknown) => was !== now && canonicalJson(was) !== canonicalJson(now);
   if (differs(before.connections, after.connections) || differs(before.settings, after.settings)) return differingIds(diff);
-  return differingIds(diff).filter((id) => !sameForClashChecks(before.elements[id], after.elements[id]));
+  return differingIds(diff).filter((id) => !sameForClashChecks(before.elements[id], after.elements[id], before.elements, after.elements));
 }
 
 /** Whether the clash check could answer differently after this save. When not, a host need not read the linked models. */

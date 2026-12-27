@@ -68,8 +68,16 @@ it("only a change to those fields counts as no change", () => {
   if (part?.kind !== "part") throw new Error("the Showcase has no part without a keynote");
   const change = (more: object) => ({ ...part, ...more }) as BimElement;
   const { values: _values, ...bare } = part;
-  expect(sameForClashChecks(part, change({ version: 99, values: { ...part.values, keynote: "M1" } }))).toBe(true);
-  expect(sameForClashChecks(bare as BimElement, change({ values: { keynote: "M1" } }))).toBe(true);
+  expect(sameForClashChecks(part, change({ version: 99, values: { ...part.values, keynote: "M1" } }), model.elements, model.elements)).toBe(true);
+  expect(sameForClashChecks(bare as BimElement, change({ values: { keynote: "M1" } }), model.elements, model.elements)).toBe(true);
+  // Even text can be a part parameter. Without a definition we cannot tell.
+  const noted = change({ values: { ...part.values, keynote: "M1" } });
+  expect(sameForClashChecks(part, noted)).toBe(false);
+  const type = model.elements[part.typeId];
+  if (type?.kind !== "part_type") throw new Error("missing part type");
+  const definition = { ...type.definition, instanceParams: [...type.definition.instanceParams, { name: "keynote", label: "Finish", kind: "text" as const }] };
+  const declared = { [part.typeId]: { ...type, definition } };
+  expect(sameForClashChecks(part, noted, declared, declared)).toBe(false);
   expect(sameForClashChecks(part, change({ values: { ...part.values, width: 12_345 } }))).toBe(false);
   // A field this list doesn't know is checked.
   expect(sameForClashChecks(part, change({ somethingNew: true }))).toBe(false);
