@@ -89,6 +89,16 @@ describe("sc15 Columns panel: one step per change", () => {
     ]);
   });
 
+  it("shows a typed-in table's own alignment, and can center over it", () => {
+    const { steps, panel } = open({
+      definition: { ...DEF, source: { kind: "static", columns: [{ key: "item", label: "Item", align: "left" }], rows: [{ item: "Snow" }] }, columns: [{ id: "item", kind: "field", path: "item", heading: "Item" }], groups: [], sort: [] },
+    });
+    const item = within(panel).getByRole("combobox", { name: "Text of Item on paper" });
+    expect(item).toHaveDisplayValue("Left");
+    fireEvent.change(item, { target: { value: "center" } });
+    expect(steps).toEqual([{ op: "align_column", columnId: "item", align: "center" }]);
+  });
+
   it("says why a text column has no total and why the last column stays; shows a refusal in words", () => {
     const { panel } = open({ definition: { ...DEF, columns: [DEF.columns[0] ?? { id: "mark", kind: "field", path: "mark" }] }, onStep: () => "the model server is offline" });
     const mark = within(panel).getByTestId("schedule-column-mark");
