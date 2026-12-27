@@ -1,21 +1,22 @@
 /** @jest-environment node */
-import { DEFAULT_SETTINGS, asRevision, executeCommand, type ModelState } from "@permitzip/bim-kernel";
-import { SERVER_FEATURES } from "@permitzip/bim-sync";
+// SPDX-License-Identifier: Apache-2.0
+import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { defineScript, runScript, sliceModel, thermal } from "../src";
 
-it("points a partial meter read at the supported ids key", async () => {
-  const model: ModelState = { modelId: "meter", revision: asRevision(0), elements: {}, connections: [], settings: DEFAULT_SETTINGS };
-  const level = executeCommand(model, { type: "create_level", levelId: "m-1", name: "Level 1", elevationMm: 0 });
-  if (!level.ok) throw new Error(level.error.message);
+it("names the supported read key for a meter outside a partial comparison", async () => {
+  const model = twoLevels().head;
   const script = defineScript({
-    kind: "layout", reads: { kinds: ["opening"] }, parameters: {},
+    kind: "layout", reads: { ids: ["L1"] }, parameters: {},
     run(ctx) {
       thermal.compareMeasured(ctx, {
-        predicted: { run: "annual", weatherFile: "sample.epw", weatherYear: 2026, fuels: [{ fuel: "electricity", unit: "kWh", months: Array.from({ length: 12 }, () => 10) }] },
-        measured: [{ meter: { element: "m-1" }, fuel: "electricity", unit: "kWh", months: { "2026-01": 12 }, source: "sample" }],
+        predicted: {
+          run: "synthetic", weatherFile: "example.epw", weatherYear: 2026,
+          fuels: [{ fuel: "electricity", unit: "kWh", months: Array.from({ length: 12 }, () => 100) }],
+        },
+        measured: [{ meter: { element: "em-1" }, fuel: "electricity", unit: "kWh", source: "bill", months: { "2026-01": 100 } }],
       });
     },
   });
-  const slice = sliceModel(level.model, script.manifest.reads, [], SERVER_FEATURES);
-  await expect(runScript(script, { slice, values: {}, scriptHash: "sample" })).rejects.toThrow("to reads.ids");
+  await expect(runScript(script, { slice: sliceModel(model, script.manifest.reads), values: {}, scriptHash: "meter" }))
+    .rejects.toThrow(/em-1.*reads\.ids/);
 });

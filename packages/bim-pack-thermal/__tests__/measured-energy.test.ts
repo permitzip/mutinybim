@@ -92,6 +92,30 @@ describe("compareMeasuredEnergy", () => {
     expect(cmp.withheld).toEqual([{ fuel: "district_heating", reason: 'The prediction "eplus-run-2026-08" has no district_heating series, so DH-1 can\'t be compared.' }]);
   });
 
+  it("never counts a sourced reading twice by ID, alias or label, but accepts distinct meters and split bills", () => {
+    const meter = (element: string, months: MeasuredSeries["months"] = { "2026-01": 100 }) => elec({ meter: { element }, months });
+    const compare = (...measured: MeasuredSeries[]) => compareMeasuredEnergy({ predicted: run(), measured }, {
+      meterElement: (ref) => ({ id: ref === "EM-1" ? "m1" : ref, label: "EM-1" }),
+    });
+    for (const other of ["m1", "EM-1"]) {
+      expect(() => compare(meter("m1"), meter(other))).toThrow(/Duplicate reading.*2026-01/);
+    }
+    expect(() => compare(elec(), elec())).toThrow(/Duplicate reading/);
+    expect(compare(meter("m1"), meter("m2")).months[0]?.measuredKwh).toBe(200);
+    expect(compare(meter("m1"), meter("EM-1", { "2026-02": 50 })).months.map((m) => m.measuredKwh)).toEqual([100, 50]);
+    expect(compare(meter("m1"), { ...meter("EM-1"), source: undefined }).months[0]?.measuredKwh).toBe(100);
+    expect(compare(meter("m1"), { ...meter("EM-1"), fuel: "natural_gas" }).months).toHaveLength(2);
+  });
+
+  it("keeps the calendar year of an entirely missing series through a live sheet block", () => {
+    const block = measuredEnergyBlockOptions(elec({ months: year(() => null) }));
+    const report = compareMeasuredEnergy({ predicted: run(), measured: [readMeasuredEnergyBlockOptions(block)] });
+    expect(report.measuredYear).toBe(2026);
+    expect(report.skippedMonths).toHaveLength(12);
+    expect(report.months).toHaveLength(0);
+    expect(() => measuredEnergyBlockOptions(elec({ months: { "2026-01": 90, "2025-03": null } }))).toThrow("one calendar year");
+  });
+
   it("adds two meters of one fuel only in months both read, naming the one that didn't", () => {
     const cmp = compareMeasuredEnergy({ predicted: run(), measured: [elec(), elec({ meter: "EM-2", months: year((m) => (m === 0 ? null : 50)) })] });
     expect(cmp.months).toHaveLength(11);
@@ -177,16 +201,6 @@ describe("the analytical estimate by fuel", () => {
 });
 
 describe("block options", () => {
-  it("preserves the calendar year when all twelve readings are missing", () => {
-    const series = elec({ months: year(() => null) });
-    const read = readMeasuredEnergyBlockOptions(measuredEnergyBlockOptions(series));
-    const cmp = compareMeasuredEnergy({ predicted: run(), measured: [read] });
-    expect(cmp.measuredYear).toBe(2026);
-    expect(cmp.skippedMonths).toHaveLength(12);
-    expect(cmp.months).toEqual([]);
-    expect(() => measuredEnergyBlockOptions(elec({ months: { "2025-01": null, "2026-02": 10 } }))).toThrow("one calendar year");
-  });
-
   it("round-trips a series through block options, leaving null months out", () => {
     const series: MeasuredSeries = {
       meter: { element: "gm-1" },

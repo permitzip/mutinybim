@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { ElementId, ModelState } from "@permitzip/bim-kernel";
+import { readonlyElementValues, type BimElement, type ElementId, type ModelState } from "@permitzip/bim-kernel";
 import { resolveSiteWeatherStation } from "./climate";
 import { compareScenarios } from "./epjson/annual-and-scenarios";
 
@@ -364,26 +364,36 @@ export function compareMeasuredEnergy(
       }
       let measured = 0;
       const sources: MeasuredEnergySource[] = [];
-      const reasons: MeasuredEnergySkipped[] = [];
+      // An ID and a mark may name one meter. Require one sourced reading
+      // per physical meter, allowing a new bill series to start mid-year.
+      const credited = new Set<string>();
+      const reasons = new Map<string, MeasuredEnergySkipped>();
       for (const i of idx) {
         const s = series[i] as ReadSeries;
         const label = meters[i]?.label ?? s.label;
+        const element = meters[i]?.element;
+        const identity = element ? `element:${element.id}` : `label:${label}`;
         const reading = s.months.get(m);
         const mv = usable(reading?.raw);
         if ("why" in mv) {
-          reasons.push({ month: key, fuel, meter: label, reason: mv.why });
+          reasons.set(identity, { month: key, fuel, meter: label, reason: mv.why });
           continue;
         }
         const source = reading?.source ?? s.source;
         if (!source) {
-          reasons.push({ month: key, fuel, meter: label, reason: "no source for the reading" });
+          reasons.set(identity, { month: key, fuel, meter: label, reason: "no source for the reading" });
           continue;
         }
+        if (credited.has(identity)) {
+          throw new Error(`Duplicate reading for meter "${label}" (${fuel}, ${key}). Give one sourced reading for each meter per month.`);
+        }
+        credited.add(identity);
         measured += mv.value * MEASURED_ENERGY_UNIT_KWH[s.unit];
         sources.push({ meter: label, ref: source.ref, ...(source.digest ? { digest: source.digest } : {}) });
       }
-      if (reasons.length > 0) {
-        skipped.push(...reasons);
+      for (const identity of credited) reasons.delete(identity);
+      if (reasons.size > 0) {
+        skipped.push(...reasons.values());
         continue;
       }
       const predictedKwh = pv.value * MEASURED_ENERGY_UNIT_KWH[predicted.unit];
@@ -433,15 +443,30 @@ export function compareMeasuredEnergy(
   };
 }
 
-/** The label a model element prints under: its mark, then its name, then its id. */
-function elementLabel(model: ModelState, ref: string): { readonly id: string; readonly label: string } | null {
-  const byId = model.elements[ref as ElementId];
-  const el = byId ?? Object.values(model.elements).find((e) => Reflect.get(e, "mark") === ref);
-  if (!el || el.kind === "sheet" || el.kind === "drawing_item") return null;
-  const mark: unknown = Reflect.get(el, "mark");
-  const name: unknown = Reflect.get(el, "name");
-  const label = typeof mark === "string" && mark.trim() ? mark : typeof name === "string" && name.trim() ? name : el.id;
-  return { id: el.id, label };
+/** Look up IDs directly. Build a mark index only if needed, once per comparison. */
+function meterLookup(model: ModelState): MeterElementLookup {
+  let marks: Map<string, BimElement | null> | undefined;
+  return (ref) => {
+    let el = Object.prototype.hasOwnProperty.call(model.elements, ref) ? model.elements[ref as ElementId] : undefined;
+    if (!el) {
+      if (!marks) {
+        marks = new Map<string, BimElement | null>();
+        for (const entry of readonlyElementValues(model.elements)) {
+          if (entry.kind === "sheet" || entry.kind === "drawing_item") continue;
+          const mark: unknown = Reflect.get(entry, "mark");
+          if (typeof mark === "string" && mark.trim()) marks.set(mark, marks.has(mark) ? null : entry);
+        }
+      }
+      const found = marks.get(ref);
+      if (found === null) throw new Error(`Meter mark "${ref}" matches multiple elements. Give the meter's element ID.`);
+      el = found;
+    }
+    if (!el || el.kind === "sheet" || el.kind === "drawing_item") return null;
+    const mark: unknown = Reflect.get(el, "mark");
+    const name: unknown = Reflect.get(el, "name");
+    const label = typeof mark === "string" && mark.trim() ? mark : typeof name === "string" && name.trim() ? name : el.id;
+    return { id: el.id, label };
+  };
 }
 
 /** The model's own analytical annual estimate as a prediction: electricity, and heating and water heating as natural gas. */
@@ -480,6 +505,7 @@ export function compareMeasuredEnergyInModel(
   if (input.predicted === undefined) throw new Error(`predicted is required: a run's monthly results, or "model_estimate" for the model's analytical estimate.`);
   const estimate = input.predicted === "model_estimate" ? modelEstimatePrediction(model) : null;
   const reads: ElementId[] = [];
+  const resolve = meterLookup(model);
   const cmp = compareMeasuredEnergy(
     { predicted: estimate ? estimate.run : (input.predicted as PredictedRun), measured: input.measured },
     {
@@ -487,7 +513,7 @@ export function compareMeasuredEnergyInModel(
       ...(estimate ? { notes: estimate.notes } : {}),
       meterElement: (ref) => {
         reads.push(ref as ElementId);
-        const found = elementLabel(model, ref);
+        const found = resolve(ref);
         if (found && found.id !== ref) reads.push(found.id as ElementId);
         return found;
       },
