@@ -3,7 +3,7 @@ import { statedBeamDimensions } from "../elements/read";
 import { elementTypeValue } from "../elements/types";
 import { elementsOfKind } from "../store";
 import { activePackSet } from "../packs/scope";
-import type { PackSet } from "../packs/set";
+import { packSetReadsRecorded, type PackSet } from "../packs/set";
 import { lineLengthsMm, polygonAreaAndCentroid, profileAreaMm2 } from "../placement/geometric-math";
 import { measuredPlanRings } from "../placement/plan-rings";
 import { slabSlopeGradient } from "../placement/slab-top";
@@ -11,6 +11,7 @@ import { readSlabEdgeThickenings } from "../placement/slab-edge-thickening";
 import { columnVerticalSpan } from "../placement/top-tie";
 import { memberSectionAreaMm2 } from "../elements/member-section";
 import { activeClassRegistry } from "../registry";
+import { segmentAxisLengthMm } from "../routing/geometry";
 import { spaceAreaM2 } from "../spaces/space-geometry";
 import type { BimElement, Wall } from "../types";
 import { hostVoidsOf, netWallFaceM2 } from "../hosting/voids";
@@ -326,7 +327,7 @@ const RUN_RULE: MeasureRuleDef = {
   measures: [primary({ ...LENGTH, from: "centreline length, slope included" }), COUNT, MASS_LINEAR],
   measure(el, elements) {
     if (el.kind !== "run_segment") return {};
-    const length = Math.hypot(el.end.x - el.start.x, el.end.y - el.start.y, el.end.z - el.start.z) / MM_PER_M;
+    const length = segmentAxisLengthMm(el) / MM_PER_M;
     const out: Record<string, number> = { "qto.length": length, "qto.count": 1 };
     withLinearMass(out, elements, el, length);
     return out;
@@ -447,6 +448,13 @@ function readIdsOf(rule: MeasureRuleDef | null, el: BimElement, elements: Elemen
     }
   }
   return ids;
+}
+
+/** The records an element's measure reads beyond itself (its type, then what its rule names), without measuring it. */
+export function measureReadIds(elements: Elements, el: BimElement, set: PackSet = activePackSet()): readonly string[] {
+  const hit = cache.get(el);
+  const rule = hit?.set === set && !packSetReadsRecorded() && hit.measure ? hit.measure.rule : measureRuleFor(elements, el, set);
+  return readIdsOf(rule, el, elements);
 }
 
 function stillValid(hit: Cached, set: PackSet, el: BimElement, elements: Elements): boolean {

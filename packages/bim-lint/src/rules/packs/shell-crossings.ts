@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
+  organizationOf, phaseCoversOverlap, phaseStatusAt,
   areaConvexPieces, asCeiling, ceilingHeightAtPoint, clipPolygonToConvex, elementMarkText, isAnalyticalStandIn, isOpenToStructure,
-  lengthText, sampleWallProfileMm, slabCutKinds, storedCeilingThicknessMm, surfaceFaceKinds, surfaceFaceRow, unitSystemOf, wallBaseAtMm,
+  lengthText, slabCutKinds, storedCeilingThicknessMm, surfaceFaceKinds, surfaceFaceRow, unitSystemOf,
   type BimElement, type Vec2, type Wall,
 } from "@permitzip/bim-kernel";
 import { activePackSet } from "@permitzip/bim-kernel/packs";
 import { aabbOfPoints, aabbOverlap, loftConvex, p3, penetration, pointsInBand, type Aabb, type Convex, type P3 } from "../../geometry/convex";
 import type { BodyRecord, Surface } from "../../index-state";
-import { convexHull2, partApproximation, roofRegions } from "../../shapes";
+import { convexHull2, measuredFinding, measuredOnOutline, roofRegions, wallHeightsAt } from "../../shapes";
 import { clip, feet } from "../format";
 import type { LintElementKind, RuleContext, RuleDef } from "../registry";
 import type { solidInWallOpening } from "./coordination";
@@ -34,6 +35,8 @@ import { isSiteSlabName, standsOn } from "./footprint";
  */
 
 export const CEILING_THROUGH_ROOF = "ceiling-through-roof";
+/** What `clash-hard` says of a part measured on its outline box, under an id of its own. */
+export const CLASH_OUTLINE = "clash-outline";
 
 const MM_PER_IN = 25.4;
 /** Rounding between faces that are drawn flush. */
@@ -165,7 +168,9 @@ function ceilingThroughRoof(ctx: RuleContext, el: BimElement): void {
     }
     if (!hit) continue;
     // Wholly above this roof: a storey standing on it, or a room with its own roof over it, is where it belongs.
-    if (clearAbove && (headroom < ROOFED_STOREY_MM || covered(ctx, ceiling.id, hit.at, underAt(hit.at)))) continue;
+    if (clearAbove && headroom < ROOFED_STOREY_MM) continue;
+    const exposure = clearAbove ? missingCover(ctx, el, roof, hit.at, underAt(hit.at)) : null;
+    if (clearAbove && exposure === null) continue;
     const units = unitSystemOf(ctx.model);
     const len = (mm: number) => lengthText(mm, units);
     const name = capital(called("Ceiling", ceiling));
@@ -173,8 +178,8 @@ function ceilingThroughRoof(ctx: RuleContext, el: BimElement): void {
     const by = lengthText(hit.pastUndersideMm, units, { round: "up" });
     ctx.emit({
       rule: CEILING_THROUGH_ROOF, severity: "error", elementIds: [ceiling.id, roofId],
-      message: clip(clearAbove
-        ? `${name} is above ${over}, ${len(hit.pastTopMm - own)} over its top, with no roof or floor over it`
+      message: clip(exposure !== null
+        ? `${name} is above ${over}, ${len(hit.pastTopMm - own)} over its top, ${exposure}`
         : hit.pastTopMm > fit
           ? `${name} comes out through ${over}: it reaches ${len(hit.pastTopMm)} above the roof's top`
           : `${name} runs ${len(hit.pastUndersideMm)} into the underside of ${over}`),
@@ -184,10 +189,27 @@ function ceilingThroughRoof(ctx: RuleContext, el: BimElement): void {
   }
 }
 
-/** Another roof, or a floor, stands over the ceiling here. */
-function covered(ctx: RuleContext, ceilingId: string, at: Vec2, z: number): boolean {
-  return ctx.surfacesAt(at.x, at.y).some((s) => (s.kind === "roof" || s.kind === "slab") && s.bottom >= z - CEILING_FIT_MM
-    && (s.elementId === null || ctx.coexists(ceilingId, s.elementId)));
+/** Why the ceiling is exposed, or null if another roof or floor covers it throughout the overlap. */
+function missingCover(ctx: RuleContext, ceiling: BimElement, roof: BimElement, at: Vec2, z: number): string | null {
+  const org = organizationOf(ctx.model);
+  const partial: BimElement[] = [];
+  for (const s of ctx.surfacesAt(at.x, at.y)) {
+    if ((s.kind !== "roof" && s.kind !== "slab") || s.bottom < z - CEILING_FIT_MM) continue;
+    if (s.elementId === null) return null; // Linked surfaces have no local phases.
+    const cover = ctx.model.elements[s.elementId];
+    if (!cover || isAnalyticalStandIn(cover)) continue;
+    if (phaseCoversOverlap(org, cover, ceiling, roof)) return null;
+    partial.push(cover);
+  }
+  const reason = "with no roof or floor over it";
+  if (!partial.length) return reason;
+  // An old roof can give way to a new one without leaving an uncovered phase.
+  const stands = (el: BimElement, index: number) => {
+    const status = phaseStatusAt(org, el, index);
+    return status === "existing" || status === "new" || status === "temporary";
+  };
+  const gap = org.phases.find((_, i) => stands(ceiling, i) && stands(roof, i) && !partial.some((cover) => stands(cover, i)));
+  return gap ? `${reason} in phase ${gap.entry.name}` : null;
 }
 
 /** A ceiling has no clash body, so a change to its roof, its level or a floor over it reaches the rule through these kinds. */
@@ -203,7 +225,7 @@ function ceilingReads(): readonly LintElementKind[] {
 export const ceilingThroughRoofRule: RuleDef = {
   id: CEILING_THROUGH_ROOF,
   title: "A ceiling comes out through a roof, or lies above it",
-  version: 1,
+  version: 2,
   pack: "coordination",
   hardClash: true,
   severity: "error",
@@ -250,11 +272,11 @@ interface Piece {
 }
 
 function emitFraming(ctx: RuleContext, el: BimElement, body: BodyRecord, otherId: string, at: P3, message: string, hint: string): void {
-  const basis = partApproximation(body.pieces());
+  const found = measuredFinding("error", message, [body.pieces()]);
   ctx.emit({
-    rule: "clash-hard", severity: "error", elementIds: [el.id, otherId],
+    rule: measuredOnOutline(body.pieces()) ? CLASH_OUTLINE : "clash-hard", severity: found.severity, elementIds: [el.id, otherId],
     at: { level: ctx.levelNameOf(el), x_ft: feet(at.x), y_ft: feet(at.y), z_ft: feet(at.z) },
-    message: clip(basis ? `Approximate (${basis}): ${message}` : message),
+    message: clip(found.message),
     fix: { tool: "bim_move_elements", hint: clip(hint, 120) },
   });
 }
@@ -370,12 +392,6 @@ function framingThroughWall(ctx: RuleContext, el: BimElement, body: BodyRecord, 
   const half = wall.thickness / 2;
   const tol = toleranceMm(ctx) + CONTACT_MM;
   const across = (p: P3) => ((p.x - wall.start.x) * -dy + (p.y - wall.start.y) * dx) / length;
-  const level = wallBody.box.min.z - wallBaseAtMm(wall, length / 2);
-  // The clash body is one prism. A wall under a sloped roof has a different top at each station.
-  const heightAt = (station: number) => {
-    const { baseMm, topMm } = sampleWallProfileMm(wall, station, wallBody.box.max.z - wallBody.box.min.z);
-    return { base: level + baseMm, top: level + topMm };
-  };
   const through: Convex[] = [];
   let at: { readonly station: number; readonly z: number } | null = null;
   const past = { left: 0, right: 0 };
@@ -390,12 +406,12 @@ function framingThroughWall(ctx: RuleContext, el: BimElement, body: BodyRecord, 
     const seen = convexHull2(pointsInBand(solid, across, half, CONTACT_MM).map((p) => ({ x: ((p.x - wall.start.x) * dx + (p.y - wall.start.y) * dy) / length, y: p.z })));
     const x0 = Math.max(0, Math.min(...seen.map((p) => p.x))), x1 = Math.min(length, Math.max(...seen.map((p) => p.x)));
     if (seen.length < 3 || x1 - x0 <= CONTACT_MM) continue;
-    const h0 = heightAt(x0), h1 = heightAt(x1);
-    const met = clipPolygonToConvex(seen, [{ x: x0, y: h0.base }, { x: x1, y: h1.base }, { x: x1, y: h1.top }, { x: x0, y: h0.top }]);
+    const h0 = wallHeightsAt(wall, wallBody, x0), h1 = wallHeightsAt(wall, wallBody, x1);
+    const met = clipPolygonToConvex(seen, [{ x: x0, y: h0.baseMm }, { x: x1, y: h1.baseMm }, { x: x1, y: h1.topMm }, { x: x0, y: h0.topMm }]);
     if (met.length < 3) continue;
     const u = (p: Vec2) => (p.x - x0) / (x1 - x0);
-    const belowTop = Math.max(...met.map((p) => h0.top + (h1.top - h0.top) * u(p) - p.y));
-    const aboveBase = Math.max(...met.map((p) => p.y - h0.base - (h1.base - h0.base) * u(p)));
+    const belowTop = Math.max(...met.map((p) => h0.topMm + (h1.topMm - h0.topMm) * u(p) - p.y));
+    const aboveBase = Math.max(...met.map((p) => p.y - h0.baseMm - (h1.baseMm - h0.baseMm) * u(p)));
     if (belowTop <= SEAT_MM + CONTACT_MM || aboveBase <= tol) continue;
     through.push(solid);
     past.left = Math.max(past.left, hi - half);
@@ -421,13 +437,13 @@ function framingThroughWall(ctx: RuleContext, el: BimElement, body: BodyRecord, 
 }
 
 /**
- * `clash-hard` for a beam or a part in the structure role. It starts no clash
+ * `clash-hard` (or `clash-outline`) for a beam or a part in the structure role. It starts no clash
  * with services, other framing or partitions: only with the shell. A beam is
  * checked against roofs only: `struct.member_clash` reads it against walls
  * and slabs. `inOpening` is the clash rules' own test for a part in a wall
  * opening.
  */
-export function framingThroughShell(ctx: RuleContext, el: BimElement, inOpening: typeof solidInWallOpening): void {
+export function framingThroughShell(ctx: RuleContext, el: BimElement, inOpening: typeof solidInWallOpening, rule: "clash-hard" | typeof CLASH_OUTLINE): void {
   if ((el.kind !== "part" && el.kind !== "beam") || (ctx.pairsFrom !== null && !ctx.pairsFrom.has(el.id)) || isAnalyticalStandIn(el)) return;
   const body = ctx.body(el.id);
   if (body?.kind !== "structure") return;
@@ -436,6 +452,7 @@ export function framingThroughShell(ctx: RuleContext, el: BimElement, inOpening:
     const met = other.elementId ? ctx.model.elements[other.elementId] : undefined;
     if (!met || (other.kind !== "roof" && (met.kind !== "wall" || el.kind === "beam")) || isAnalyticalStandIn(met) || !ctx.coexists(el.id, met.id)) continue;
     if (body.layer !== null && other.layer !== null && body.layer !== other.layer) continue;
+    if (measuredOnOutline(body.pieces()) !== (rule === CLASH_OUTLINE)) return;
     pieces ??= body.pieces().map((solid) => ({ solid, box: aabbOfPoints(solid.points) }));
     if (met.kind === "wall") framingThroughWall(ctx, el, body, pieces, met, other, inOpening);
     else framingThroughRoof(ctx, el, body, pieces, met);

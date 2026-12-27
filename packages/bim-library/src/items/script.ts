@@ -95,8 +95,18 @@ export const scriptReadsSchema = z
     linkedRevisions: z.array(z.string().refine((v) => /^[a-f0-9]{64}$/.test(v) || CONTENT_DIGEST_RE.test(v), "isn't a linked model revision (copy it from ctx.model.linkedModels() or a preview's linked_revisions)")).min(1).max(8).optional(),
     /** Hosted model pull requests. true lists visible summaries. A UUID requests one full discussion. */
     pullRequests: z.union([z.literal(true), z.string().uuid()]).optional(),
+    /**
+     * Questions and replies on the model's other branches (`branches.questions`): true for Main and the
+     * newest open branches, or the branches to read by id or name ("main" for Main).
+     */
+    branchQuestions: z.union([z.literal(true), z.array(text(80)).min(1).max(20)]).optional(),
     /** Vertical mesh samples at explicit world XY points in mm. The host samples before the script runs. */
     linkedPoints: z.array(z.object({ xMm: z.number().finite(), yMm: z.number().finite() }).strict()).min(1).max(32).optional(),
+    /**
+     * Linked point clouds (#2272): `true` reads every cloud the host links to the model, or name them by link id.
+     * The host checks each file against its digest and sends a bounded sample (`building.scanSlice`, `fitWalls`).
+     */
+    pointClouds: z.union([z.literal(true), z.array(z.string().regex(/^[a-z0-9][a-z0-9._-]{0,63}$/, "a point cloud link id such as site-scan")).min(1).max(8)]).optional(),
     /**
      * History for `ctx.edit({ type: "undo", revision })` (#1335): a revision number reads this
      * branch's history from that revision on; `true` reads its recent history (the last 100 saves).

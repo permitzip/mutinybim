@@ -12,7 +12,8 @@ import { titleBlockRowSchema, type Command, type TitleBlockRow } from "@permitzi
  *   then one `set_view_properties` with the edited rows);
  * - `drafting.note` on the sheet (`create_text_note`, `at` its top-left corner);
  * - a custom title block strip, which `documents.inspectSheet` reports by its
- *   own name rather than the built-in ANSI B the sheet also stores.
+ *   own name rather than the built-in ANSI B the sheet also stores, and which
+ *   `documents.titleBlocksInUse` offers to the next sheet.
  */
 export const SHOWCASE_SHEET_SCRIPTING_SHEET_ID = "sheet-g061-sheet-scripting";
 
@@ -38,7 +39,8 @@ export const showcaseSheetScriptingTitleBlock: TitleBlockRow = titleBlockRowSche
       displayBold: { family: "Liberation Sans", weight: 700, file: "/mutinybim/fonts/LiberationSans-Bold.ttf", capHeight: 0.716 },
       body: { family: "Liberation Sans", weight: 400, file: "/mutinybim/fonts/LiberationSans-Regular.ttf", capHeight: 0.716 },
     },
-    lines: { borderMm: 0.7, dividerMm: 0.35, ruleMm: 0.18, accentRuleMm: 0.5 },
+    // Borderless print sample. The sheet data grid still uses its own rule width.
+    lines: { borderMm: 0, dividerMm: 0, ruleMm: 0.18, accentRuleMm: 0.5 },
     slots: [
       {
         kind: "graphic",
@@ -167,6 +169,7 @@ export function showcaseSheetScripting(): readonly Command[] {
         { runs: [{ text: "Design criteria rows edited with documents.editStaticTable." }] },
         { runs: [{ text: "This note: drafting.note on the sheet, at its top-left corner (238, 150)." }] },
         { runs: [{ text: "Try the sheet-layout-edits example." }] },
+        { runs: [{ text: "The next sheet can match this set: documents.titleBlocksInUse, example sheet-matching-set." }] },
       ],
     },
   ];
