@@ -4181,7 +4181,7 @@ export interface LinkedServiceContactsOptions {
   readonly since?: LinkedContactsBasis;
 }
 /** What an answer was read from: each link's revision (its file version and its placement here) and each host's own members. */
-export interface LinkedContactsBasis { readonly links: Readonly<Record<string, string>>; readonly hosts: Readonly<Record<string, string>> }
+export interface LinkedContactsBasis { readonly links: Readonly<Record<string, string>>; readonly hosts: Readonly<Record<string, string>>; readonly findings?: string }
 export interface LinkedServiceContactsInfo {
   readonly contacts: readonly LinkedServiceContactInfo[];
   /** Each link read: its revision, its pipes, ducts, conduits, fittings and units, and how many of them were measured by their own shape. */
