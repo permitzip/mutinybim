@@ -118,6 +118,16 @@ export function headroomUnder(shape: StairShape, p: Vec2, size: string | null): 
   for (const l of shape.landings) if (pointInPolygon(p, l.outline, EPS)) take(l.zBot);
   return least;
 }
+/** Where in plan the space under the stair is higher than this over its level: what a ceiling hung at that height closes off. */
+export function footprintsOver(shape: StairShape, heightMm: number, size: string | null): (readonly Vec2[])[] {
+  return [
+    ...shape.flights.flatMap((f) => {
+      const from = Math.max(0, ((heightMm - (undersideMm(f, 0, size) - shape.baseMm)) * f.treadMm) / f.riserMm);
+      return from < f.runMm - EPS ? [flightOutline(f, from)] : [];
+    }),
+    ...shape.landings.flatMap((l) => (l.zBot - shape.baseMm > heightMm ? [l.outline] : [])),
+  ];
+}
 /** The area of the surface under the stair that faces the space below it: each flight up its slope from where it leaves the floor, and each landing. `within`: only the part over that outline, sampled to about 1 in. */
 export function undersideArea(shape: StairShape, size: string | null, within?: readonly Vec2[]): number {
   let area = 0;
