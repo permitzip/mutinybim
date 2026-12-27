@@ -739,7 +739,7 @@ export function appendShowcasePlumbingDetails(model: ModelState): ModelState {
           type: "add_field_block",
           itemId: "legend-plumbing",
           sheetId: "sheet-p001",
-          at: { x: 45, y: 245 },
+          at: { x: 45, y: 196 },
           textSize: 1.9,
           block: {
             template: "Legend",
