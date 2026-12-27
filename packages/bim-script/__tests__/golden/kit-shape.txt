@@ -1,7 +1,7 @@
 # Script kit public shape. Written by packages/bim-script/__tests__/public-shape.test.ts;
 # rewrite with UPDATE_GOLDEN=1 and commit the result. See docs/COMPATIBILITY.md.
 
-## Kit functions (983: name :: signature)
+## Kit functions (991: name :: signature)
 PartBuilder.airPressureDrop :: airPressureDrop(spec: AirPressureDrop): PartBuilder
 PartBuilder.avatar :: avatar(spec?: PartAvatarSpec): PartBuilder
 PartBuilder.behavior :: behavior(spec: PartBehavior): PartBuilder
@@ -38,6 +38,7 @@ PartBuilder.preserveInstanceParams :: preserveInstanceParams(existing: Pick<Part
 PartBuilder.revolve :: revolve(profile: Profile, spec: { on?: View; at?: Length; axis: [[Length, Length], [Length, Length]]; angle?: number; startAngle?: number } & BodyOptions): PartBuilder
 PartBuilder.rides :: rides(spec: { body?: string; piece?: string; stays?: true }): PartBuilder
 PartBuilder.skin :: skin(spec: { patches: readonly { rings: readonly ({ points: readonly (readonly [Length, Length, Length])[]; follow?: string | Record<string, number | readonly number[]>; sharp?: boolean } | { at: readonly [Length, Length, Length]; radius: Length; across?: Length; facing?: readonly [x: number, y: number, z: number]; toward?: readonly [x: number, y: number, z: number]; follow?: string | Record<string, number | readonly number[]>; sharp?: boolean })[]; around?: number; sheet?: boolean; ends?: "open" | "closed" | "first" | "last" | "joined"; holes?: readonly { rings?: readonly [from: number, to: number]; points?: readonly [from: number, to: number] }[]; material?: string; materials?: readonly { material: string; rings?: readonly [from: number, to: number]; points?: readonly [from: number, to: number] }[] }[]; follow?: readonly string[]; regions?: readonly { body: string; at: readonly [Length, Length, Length]; radius: Length | readonly [Length, Length, Length]; strength?: number }[]; smooth?: number; bothSides?: boolean; material?: string; show?: readonly DetailLevel[]; id?: string }): PartBuilder
+PartBuilder.skinFile :: skinFile(file: SkinFileRead, spec: { bodies: Record<string, string>; materials?: Record<string, string>; bothSides?: boolean; show?: readonly DetailLevel[]; id?: string }): PartBuilder
 PartBuilder.still :: still(): PartBuilder
 PartBuilder.sweep :: sweep(profile: Profile, path: SweepPath, opts?: BodyOptions): PartBuilder
 PartBuilder.symbol :: symbol(levels: DetailLevel | DetailLevel[], draw: { shapes?: Profile[]; lines?: [[Length, Length], [Length, Length]][]; texts?: { at: [Length, Length]; text: string; heightMm?: number; anchor?: "start" | "middle" | "end" }[]; units?: "model" | "paper"; minPaperMm?: number; pen?: "thin" | "medium" | "wide" | "heavy"; filled?: boolean; mask?: boolean }, view?: "plan" | "below"): PartBuilder
@@ -405,11 +406,12 @@ documents.alignmentGuides :: alignmentGuides(ctx: ScriptContext, sheet: string):
 documents.applyDecisionTemplate :: applyDecisionTemplate(ctx: ScriptContext, template: DecisionTemplateItem, spec: { readonly id?: string; readonly subject?: { readonly kind: "model" | "space" | "zone" | "element"; readonly id?: string }; readonly value?: string | number | boolean; readonly decidedBy: string; readonly decidedAt?: string; readonly firmPartyId?: string; readonly publicNote?: string; readonly links?: readonly RecordLink[]; readonly evidence?: readonly DocumentEvidenceAnchor[] }): string
 documents.applyNativeStageDateRebase :: applyNativeStageDateRebase(ctx: ScriptContext, input: unknown, reviewedDigest: string): NativeStageDateRebaseReview
 documents.applyViewTemplate :: applyViewTemplate(ctx: ScriptContext, viewRef: string | readonly string[], templateRef: string | null, opts?: DetachViewTemplateOptions): void
+documents.assetRegisterSchedule :: assetRegisterSchedule(ctx: ScriptContext, input?: AssetRegisterReadOptions & { name?: string; id?: string }): string
 documents.assignTagStyle :: assignTagStyle(ctx: ScriptContext, tagIds: string | readonly string[], styleId: string | null): number
 documents.attachEvidence :: attachEvidence(ctx: ScriptContext, recordId: string, evidence: DocumentEvidenceAnchor, options?: { readonly remove?: boolean }): string
 documents.attachQuestionExchangeResponse :: attachQuestionExchangeResponse(ctx: ScriptContext, exchange: QuestionExchangeReplyInput): "queued" | "duplicate"
 documents.audienceWithheld :: audienceWithheld(ctx: ScriptContext, readerPartyId?: string | null): { readonly records: number; readonly notes: number }
-documents.autoDimension :: autoDimension(ctx: ScriptContext, spec: { view: string; elements: readonly string[]; mode: "each" | "chain"; direction?: "horizontal" | "vertical"; offset?: Measure; side?: "top" | "bottom" | "left" | "right"; at?: PlanPoint; overall?: boolean; overallSpacing?: Measure; skipExisting?: boolean }): { added: number; skipped: readonly string[] }
+documents.autoDimension :: autoDimension(ctx: ScriptContext, spec: { view: string; elements: readonly string[]; mode: "each" | "chain"; direction?: "horizontal" | "vertical"; offset?: Measure; side?: "top" | "bottom" | "left" | "right"; at?: PlanPoint; overall?: boolean; overallSpacing?: Measure; mask?: boolean; skipExisting?: boolean }): { added: number; skipped: readonly string[] }
 documents.autoTag :: autoTag(ctx: ScriptContext, spec: { view: string; categories: readonly AutoTagCategory[]; leaders?: "always" | "never" | "when_away"; includeTagged?: boolean; only?: readonly string[]; textHeight?: Measure; styleId?: string; dedupeBy?: string }): { tagged: number; skipped: readonly { elementId: string; reason: string; code?: "no_mark" | "same_piece" }[]; crossing: readonly { elementId: string; crosses: readonly string[] }[] }
 documents.billOfMaterialsSchedule :: billOfMaterialsSchedule(ctx: ScriptContext, input?: BillOfMaterialsReadOptions & { name?: string; id?: string }): string
 documents.bindReviewedTitleBlock :: bindReviewedTitleBlock(ctx: ScriptContext, sheetId: string, profile: ReviewedTitleProfile): void
@@ -440,7 +442,7 @@ documents.detailLinkedElements :: detailLinkedElements(ctx: ScriptContext, detai
 documents.detailView :: detailView(ctx: ScriptContext, spec: DetailViewSpec): string
 documents.diagram :: diagram(ctx: ScriptContext, spec: { name: string; kind: string; hints?: DiagramHints; id?: string } & DiagramPaginationHints): string
 documents.diagramKinds :: diagramKinds(ctx: ScriptContext): readonly { kind: string; label: string }[]
-documents.dimension :: dimension(ctx: ScriptContext, spec: { view: string; from: PlanPoint; to: PlanPoint; refs?: ({ elementId: string; anchor: string } | null)[]; offset?: Measure; kind?: "linear" | "aligned"; direction?: "horizontal" | "vertical"; id?: string } | Dimension3dSpec): string
+documents.dimension :: dimension(ctx: ScriptContext, spec: { view: string; from: PlanPoint; to: PlanPoint; refs?: ({ elementId: string; anchor: string } | null)[]; offset?: Measure; kind?: "linear" | "aligned"; direction?: "horizontal" | "vertical"; textMove?: DimensionTextMove | readonly (DimensionTextMove | null)[]; mask?: boolean; id?: string } | Dimension3dSpec): string
 documents.drawDesignOptionPair :: drawDesignOptionPair(ctx: ScriptContext, input: { readonly brief: DesignOptionBrief; readonly base: DesignOptionEvidence; readonly left: DesignOptionEvidence; readonly right: DesignOptionEvidence; readonly titles: readonly [string, string]; readonly number: string }): string | null
 documents.duplicateView :: duplicateView(ctx: ScriptContext, viewId: string, name: string, id?: string): string
 documents.editSchedule :: editSchedule(ctx: ScriptContext, viewId: string, steps: ScheduleEditStep[]): void
@@ -582,6 +584,7 @@ documents.titleBlocksInUse :: titleBlocksInUse(ctx: ScriptContext): readonly { t
 documents.underlays :: underlays(ctx: ScriptContext): readonly UnderlaySummary[]
 documents.unifiedStorybook :: unifiedStorybook(ctx: ScriptContext, options?: UnifiedStorybookOptions): UnifiedStorybookResult
 documents.updateCalcBlock :: updateCalcBlock(ctx: ScriptContext, itemId: string, changes: Pick<PlaceCalcBlockOptions, 'title' | 'subjectId' | 'useBuiltinFallback' | 'options'> & { readonly graphics?: { readonly border?: "box" | "header_only" | "none"; readonly rowDivider?: "solid" | "hairline" | "none"; readonly columnDivider?: "solid" | "hairline" | "none"; readonly headerFill?: "none" | "light" | "solid"; readonly zebraStripe?: boolean; readonly titleAlign?: "left" | "center"; readonly textSizeMm?: number; readonly maxWidthMm?: number; readonly columns?: 1 | 2; readonly cellPaddingMm?: number } | null }): void
+documents.updateDimensionText :: updateDimensionText(ctx: ScriptContext, dimensionId: string, changes: { textMove?: { along?: Measure; off?: Measure } | readonly ({ along?: Measure; off?: Measure } | null)[] | null; mask?: boolean | null }): void
 documents.updateKeynoteList :: updateKeynoteList(ctx: ScriptContext, itemId: string, changes: { readonly title?: string; readonly tableName?: string; readonly keynotes?: readonly { readonly key: string; readonly text: string; readonly group?: string }[]; readonly upsertKeynotes?: readonly { readonly key: string; readonly text: string; readonly group?: string }[]; readonly removeKeynotes?: readonly string[]; readonly keynoteReplace?: readonly { readonly key: string; readonly replace: readonly TextReplaceOp[] }[]; readonly keyScope?: "visible" | "visible_defined" | "all_defined"; readonly keyBadge?: "box" | "hex" | "circle" | "plain"; readonly showGroups?: boolean; readonly showColumnHeaders?: boolean; readonly graphics?: { readonly border?: "box" | "header_only" | "none"; readonly rowDivider?: "solid" | "hairline" | "none"; readonly columnDivider?: "solid" | "hairline" | "none"; readonly headerFill?: "none" | "light" | "solid"; readonly zebraStripe?: boolean; readonly titleAlign?: "left" | "center"; readonly textSizeMm?: number; readonly maxWidthMm?: number; readonly columns?: 1 | 2; readonly cellPaddingMm?: number } | null }): void
 documents.updateLegend :: updateLegend(ctx: ScriptContext, itemId: string, changes: Omit<PlaceLegendOptions, "id" | "textSize" | "graphics"> & { readonly graphics?: { readonly border?: "box" | "header_only" | "none"; readonly rowDivider?: "solid" | "hairline" | "none"; readonly columnDivider?: "solid" | "hairline" | "none"; readonly headerFill?: "none" | "light" | "solid"; readonly zebraStripe?: boolean; readonly titleAlign?: "left" | "center"; readonly textSizeMm?: number; readonly maxWidthMm?: number; readonly columns?: 1 | 2; readonly cellPaddingMm?: number } | null }): void
 documents.updatePlacedDetail :: updatePlacedDetail(ctx: ScriptContext, viewRef: string, definition: DetailAssemblyDef, source: DetailSourceInput, opts?: { replaceLocalChanges?: boolean }): { itemCount: number }
@@ -602,7 +605,7 @@ drafting.check :: check(ctx: ScriptContext, view: string): DetailAudit
 drafting.circle :: circle(ctx: ScriptContext, spec: DraftStyleSpec & { view: string; center: PlanPoint; radius: Measure; id?: string }): string
 drafting.component :: component(ctx: ScriptContext, spec: DraftStyleSpec & { view: string; symbol: string; at: PlanPoint; width?: Measure; height?: Measure; rotationDeg?: number; mirror?: boolean; options?: Readonly<Record<string, string | number | boolean | Measure>>; id?: string }): string
 drafting.detailTitle :: detailTitle(ctx: ScriptContext, spec: { view: string; at: PlanPoint; title: string; subtitle?: string; width?: Measure; ruleLength?: Measure; textHeight?: Measure; underline?: boolean; id?: string }): { readonly titleId: string; readonly ruleId?: string; readonly subtitleId?: string }
-drafting.dimension :: dimension(ctx: ScriptContext, spec: { view: string; from?: PlanPoint; to?: PlanPoint; points?: readonly PlanPoint[]; chain?: "continuous" | "baseline"; offset?: Measure; kind?: "linear" | "aligned"; direction?: "horizontal" | "vertical"; prefix?: string; suffix?: string; textOverride?: string; refs?: unknown; style?: unknown; id?: string }): string
+drafting.dimension :: dimension(ctx: ScriptContext, spec: { view: string; from?: PlanPoint; to?: PlanPoint; points?: readonly PlanPoint[]; chain?: "continuous" | "baseline"; offset?: Measure; kind?: "linear" | "aligned"; direction?: "horizontal" | "vertical"; prefix?: string; suffix?: string; textOverride?: string; refs?: unknown; style?: unknown; textMove?: DimensionTextMove | readonly (DimensionTextMove | null)[]; mask?: boolean; id?: string }): string
 drafting.editNote :: editNote(ctx: ScriptContext, spec: DraftEditNoteSpec): void
 drafting.fitCrop :: fitCrop(ctx: ScriptContext, view: string, opts?: { margin?: Measure; modelMargin?: Measure }): { readonly min: { readonly x: number; readonly y: number }; readonly max: { readonly x: number; readonly y: number }; readonly itemCount: number }
 drafting.group :: group(ctx: ScriptContext, spec: { view: string; items: readonly string[]; group: string }): void
@@ -623,6 +626,7 @@ effects.handles :: handles(ctx: ScriptContext, part?: string | PlacedPart): read
 effects.simulate :: simulate(ctx: ScriptContext, steps: readonly EffectStep[]): EffectOutcome
 electrical.applyLibraryDemandProfile :: applyLibraryDemandProfile(ctx: ScriptContext, item: DemandProfileItem, spec?: { edition?: string; description?: string }): string
 electrical.comparePowerVariants :: comparePowerVariants(ctx: ScriptContext, input: PowerVariantComparisonSpec): PowerVariantComparison
+electrical.deviceLoadVa :: deviceLoadVa(ctx: ScriptContext, partId: string): Measure | null
 electrical.enablePhotometricOverlay :: enablePhotometricOverlay(ctx: ScriptContext, viewRef: string, spec: PhotometricOverlaySpec): void
 electrical.exportRadiance :: exportRadiance<T = unknown>(ctx: ScriptContext, spec?: RadianceExportSpec): T
 electrical.insertDisconnect :: insertDisconnect(ctx: ScriptContext, equipmentRef: PlacedPart | string, spec?: InsertDisconnectSpec): InsertDisconnectResult
@@ -733,9 +737,12 @@ parts.previewParameterDefinitions :: previewParameterDefinitions(ctx: ScriptCont
 parts.previewTypeReload :: previewTypeReload(ctx: ScriptContext, spec: PartTypeReloadSpec): PartReloadImpact
 parts.rect :: rect(width: Length, height: Length, opts?: { center?: [Length, Length]; fillet?: Length; chamfer?: Length }): Profile
 parts.refreshBuiltins :: refreshBuiltins(ctx: ScriptContext, opts?: { typeIds?: readonly string[]; mode?: "symbols" | "full" }): readonly { typeId: string; familyName: string; typeName: string }[]
+parts.setAssetCare :: setAssetCare(ctx: ScriptContext, partTypeRef: string, input: AssetCareInput): { readonly typeId: string }
 parts.setConnectorDisposition :: setConnectorDisposition(ctx: ScriptContext, partId: string, connectorId: string, disposition: ConnectorDisposition | null): void
 parts.setLeadTime :: setLeadTime(ctx: ScriptContext, partTypeRef: string, input: LeadTimeInput): { readonly typeId: string }
 parts.setPlanSymbol :: setPlanSymbol(ctx: ScriptContext, partTypeRef: string, primitives: readonly PlanSymbolPrimitive[], opts?: { planDisplay?: "symbol" | "model" | "both" }): { typeId: string }
+parts.setWarrantyStart :: setWarrantyStart(ctx: ScriptContext, partRef: string, date: string | null): { readonly partId: string }
+parts.skinFiles :: skinFiles(ctx: ScriptContext): readonly SkinFileRead[]
 parts.skinRing :: skinRing(outline: readonly (readonly [Length, Length])[], place: { at: readonly [Length, Length, Length]; facing?: readonly [x: number, y: number, z: number]; toward?: readonly [x: number, y: number, z: number]; follow?: string | Record<string, number | readonly number[]>; sharp?: boolean }): PartSkinRing
 parts.starterTypes :: starterTypes(ctx: ScriptContext, words?: string): readonly StarterType[]
 parts.systemKinds :: systemKinds(domain?: string): readonly RegisteredSystemKind[]
@@ -844,6 +851,7 @@ routes.tracePath :: tracePath(ctx: ScriptContext, segmentIds: readonly string[])
 routes.trimExtend :: trimExtend(ctx: ScriptContext, opts: TrimExtendRunsOptions): void
 schedule.addStage :: addStage(ctx: ScriptContext, spec: AddScheduleStageSpec): string
 schedule.analyzeGantt :: analyzeGantt(ctx: ScriptContext, options?: { readonly dataDate?: string }): GanttScheduleAnalysis
+schedule.assetRegister :: assetRegister(ctx: ScriptContext, options?: AssetRegisterReadOptions): AssetRegister
 schedule.assignElements :: assignElements(ctx: ScriptContext, stageId: string | null, elementIds: readonly string[]): void
 schedule.billOfMaterials :: billOfMaterials(ctx: ScriptContext, options?: BillOfMaterialsReadOptions): BillOfMaterials
 schedule.editStage :: editStage(ctx: ScriptContext, stageId: string, patch: EditScheduleStagePatch): void

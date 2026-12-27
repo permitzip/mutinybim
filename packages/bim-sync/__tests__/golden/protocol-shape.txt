@@ -22,6 +22,7 @@ diagramsFilters = diagrams:filters
 diagramsLinkLoads = diagrams:link_loads
 diagramsOpenKinds = diagrams:open_kinds
 diagramsSchematicHints = diagrams:schematic_hints
+dimensionText = annotation:dimension_text
 disciplinesRegistry = disciplines:registry
 documentsAlignmentGuides = documents:alignment_guides
 documentsPrintBlackOnly = documents:print_black_only
@@ -47,6 +48,7 @@ findingsLedger = findings:ledger
 gatesRecords = gates:records
 geometryPartMechanism1 = geometry:part_mechanism_1
 geometryPartSkin1 = geometry:part_skin_1
+geometryPartSkin2 = geometry:part_skin_2
 geometrySolidProgram2 = geometry:solid_program_2
 graphDeterminations = graph:determinations
 historyCoverageRead = history:coverage_read
@@ -193,6 +195,7 @@ welcomeParts = model:welcome_parts
 ack:unknown_message
 actors:provider
 analysis:results
+annotation:dimension_text
 annotation:linked_anchors
 annotation:tag_mask_leader
 annotation:tag_slope_arrow
@@ -231,6 +234,7 @@ elements:types
 gates:records
 geometry:part_mechanism_1
 geometry:part_skin_1
+geometry:part_skin_2
 geometry:solid_program_2
 graph:determinations
 graph:document_evidence
@@ -358,6 +362,7 @@ walls:top_constraint
 ack:unknown_message
 actors:provider
 analysis:results
+annotation:dimension_text
 annotation:linked_anchors
 annotation:tag_mask_leader
 annotation:tag_slope_arrow
@@ -397,6 +402,7 @@ elements:types
 gates:records
 geometry:part_mechanism_1
 geometry:part_skin_1
+geometry:part_skin_2
 geometry:solid_program_2
 graph:determinations
 graph:document_evidence
