@@ -11,6 +11,7 @@ const at = (xFt: number, yFt: number) => pt(Math.round(X0 + xFt * FT), Math.roun
 
 export const DOOR_CLEARANCE_SHEET = "sheet-p109-door-clearance";
 export const DOOR_CLEARANCE_VIEW = "view-p109-door-clearance";
+export const DOOR_CLEARANCE_GROUP = "group-p109-door-clearance";
 export const DOOR_CLEARANCE_SYSTEM = "sys-p109-door-clearance";
 /** The exterior entry door with a drain stack in its landing (an error). */
 export const DOOR_CLEARANCE_ENTRY = "p109-entry-door";
@@ -105,7 +106,7 @@ function entryFooting(): readonly Command[] {
  * its own system, far outside the campus and hidden in every other view.
  */
 export function showcaseDoorClearance(model: ModelState): readonly Command[] {
-  const groupId = "group-p109-door-clearance";
+  const groupId = DOOR_CLEARANCE_GROUP;
   const entryWall = "p109-entry-wall";
   const interiorWall = "p109-interior-wall";
   return [
@@ -142,7 +143,7 @@ export function showcaseDoorClearance(model: ModelState): readonly Command[] {
 
 /** P-109's group, plan, sheet and note. Run after `showcaseDoorClearance`. */
 export function showcaseDoorClearanceSheet(model: ModelState): readonly Command[] {
-  const groupId = "group-p109-door-clearance";
+  const groupId = DOOR_CLEARANCE_GROUP;
   const ids = Object.values(model.elements).filter((el) => el.id.startsWith("p109-")).map((el) => el.id);
   return [
     { type: "assign_elements_to_group", ids, groupId },
