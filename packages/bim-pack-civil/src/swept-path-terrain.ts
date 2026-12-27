@@ -1,4 +1,4 @@
-import { gradingSurfaceQuery, GRADING_SURFACE_KIND } from "./surfaces";
+import { decodeGradingRecord, gradingSurfaceQuery, GRADING_SURFACE_KIND } from "./surfaces";
 import { footprintRise } from "./swept-footprint";
 import { z } from "zod";
 import { asElementId, type BimElement, type Vec2 } from "@permitzip/bim-kernel";
@@ -193,6 +193,10 @@ export function evaluateSweptPathTerrain(
   const elementId = asElementId(surfaceId);
   const selected = elements[elementId];
   const terrain = selected && String(selected.kind) === GRADING_SURFACE_KIND ? gradingSurfaceQuery(selected) : null;
+  // Distinguish a rejected double-covered surface from an absent one once,
+  // before walking the stations. Neither can provide a usable wheel height.
+  const rejected = !terrain && selected && String(selected.kind) === GRADING_SURFACE_KIND ? decodeGradingRecord(selected) : null;
+  const ambiguous = rejected && !rejected.ok && rejected.overlappingFaces;
   // The kernel batch preserves uncovered slots and visits only the selected surface.
   const sample = (path: Vec2[]) => querySurfaceElevations(elements, path, {
     elementId, includeSlope: false,
@@ -204,7 +208,7 @@ export function evaluateSweptPathTerrain(
     const flag = (body: SweptPathTerrainConflict["body"]) => (kind: ConflictKind, marginMm: number) => {
       if (marginMm < -1e-6) conflicts.push({ stationMm, body, surfaceId, kind, marginMm });
     };
-    const tractorCheck = checkBody(vehicle, pose.rearAxle, pose.headingRad, undefined, !vehicle.trailer, limits, sample, terrain, flag("tractor"));
+    const tractorCheck = ambiguous ? "ambiguous_surface" : checkBody(vehicle, pose.rearAxle, pose.headingRad, undefined, !vehicle.trailer, limits, sample, terrain, flag("tractor"));
     const tractor = typeof tractorCheck === "string" ? null : tractorCheck;
     // Keep the first witness on ties within the terrain margin tolerance.
     if (tractor && tractor.wheelGapMm > (peakWheelMismatch?.gapMm ?? 0) + 1e-6) {
