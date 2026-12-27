@@ -12752,7 +12752,9 @@ Run it: `npm run example -- ladder-and-trips`, or paste it to an assistant conne
  *
  * The ladder's type says that it leans: carry it to the wall, look up at the
  * edge and press E to stand it there, then walk into it to climb. The bag and
- * the motor go one in each hand, on a second trip.
+ * the motor go one in each hand by their handles, on a second trip. The bag's
+ * type says where its handle is and that it is flat, so the fingers close on
+ * its sides. The motor's says nothing, and its handle is found by its shape.
  *
  * It asks both questions without a walk too: does the ladder get someone up
  * there, and how many trips is it.
@@ -12779,13 +12781,22 @@ function box(name: string, [long, deep, high]: readonly [number, number, number]
   return made;
 }
 
+/** A box with a handle over the middle of it. */
+function withHandle(name: string, size: readonly [number, number, number], color: string): PartBuilder {
+  const made = box(name, size, color), half = size[0] * 0.3, top = size[2];
+  for (const [i, x] of [-half, half].entries()) made.box({ length: mm(20), width: mm(20), height: mm(70) }, { x: mm(x), base: mm(top), id: `post_${i}`, material: "#24272b" });
+  return made.box({ length: mm(2 * half + 20), width: mm(34), height: mm(18) }, { base: mm(top + 70), id: "handle", material: "#24272b" });
+}
+
 export default defineScript({
   kind: "layout",
   notes: { publicNote: "Made a roof to get a tool bag and a fan motor up to, two ladders and a game of doing it." },
   reads: { levels: true, kinds: ["slab"] },
   parameters: { roofFt: { type: "number", default: 12, min: 8, max: 20, label: "Roof height, ft" } },
   run(ctx, { roofFt }) {
-    const types = { "ladder-20": ladder(20), "ladder-10": ladder(10), bag: box("Tool bag", [450, 230, 260], "#8a5a2b"), motor: box("Fan motor", [330, 200, 250], "#2f5f8f"), compressor: box("Compressor", [360, 360, 480], "#24272b") };
+    // The middle of the handle, the side the palm goes on, the way it runs, and its section: 34 mm wide and 18 mm deep.
+    const bagType = withHandle("Tool bag", [450, 230, 260], "#8a5a2b").interaction({ id: "carry", name: "Handle", trigger: "carry", grip: { kind: "bar", at: [mm(0), mm(0), mm(339)], out: [0, 0, 1], along: [1, 0, 0], thickness: mm(34), depth: mm(18) } });
+    const types = { "ladder-20": ladder(20), "ladder-10": ladder(10), bag: bagType, motor: withHandle("Fan motor", [330, 200, 250], "#2f5f8f"), compressor: box("Compressor", [360, 360, 480], "#24272b") };
     ctx.edit({ type: "save_part_types", types: Object.entries(types).map(([name, part]) => ({ typeId: `example.trips-${name}`, definition: part.build() })) });
 
     // North of the floors already here, so it never lands in a building.
@@ -36660,9 +36671,10 @@ export default defineScript({
 
     // Open one view per person on the same branch, then Walk. You see each other.
     // This one starts from behind you, so guests see who they are first. Press 2 for your own eyes.
+    // `wear` sets the crew: whoever chose no avatar is one of these, people the host offers by name.
     const partnerWalk = rendering.walkthroughPreset(ctx, {
       id: "guest-start", roomId: deck, name: "Walkthrough - Deck partner", startOffset: [units.m(-4), units.m(0)], lookDirectionDeg: 0,
-      walkProfile: { startBehind: true },
+      walkProfile: { startBehind: true, wear: ["people.construction-woman", "people.construction-man"] },
       course: {
         radius: units.m(0.8),
         guide: { name: "Deck guide", speedMps: 1.4 },
@@ -45075,7 +45087,7 @@ export default defineScript({
 
 ## A rooftop unit run in whole compressor stages in EnergyPlus
 
-A meeting room, an office and a restroom on one made-up two-stage rooftop unit with an economizer, subcooling and hot gas reheat. The restroom has only an exhaust grille, so the simulation gives it no supply air and says so. Compiles it to run the way its controls do (thermal.compileEpJson with stagedUnits): whole stages at each stage's airflow, minimum run and off times, free cooling first, and reheat called by the room's humidity, all from its operating model and published tables. Reports the settings used and where each is stated, queues that run and an ordinary one to compare, and places charts that fill in when a run is saved: minutes in each mode, room temperature and humidity.
+A meeting room, an office and a restroom on one made-up two-stage rooftop unit with an economizer, subcooling and hot gas reheat. The restroom has only an exhaust grille, so the simulation gives it no supply air and says so. Compiles it to run the way its controls do (thermal.compileEpJson with stagedUnits): whole stages at each stage's airflow, minimum run and off times, free cooling first and only below an outdoor dry bulb and an outdoor enthalpy limit, and reheat called by the room's humidity, all from its operating model and published tables. Reports the settings used and where each is stated, queues that run and an ordinary one to compare, and places charts that fill in when a run is saved: minutes in each mode, room temperature and humidity.
 
 Run it: `npm run example -- staged-unit-run`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/staged-unit-run.ts`](../../packages/bim-script/examples/staged-unit-run.ts).
 
@@ -45096,6 +45108,10 @@ Run it: `npm run example -- staged-unit-run`, or paste it to an assistant connec
  *   publishes subcooling only at stage 2 runs both compressors for it: give
  *   the tables for the stages it dries with, and no others;
  * - outdoor air stays at its stated minimum at every stage.
+ *
+ * Free cooling closes above the unit's outdoor dry bulb limit. Cool air can
+ * still be wetter than the room, so the sequence adds an outdoor enthalpy limit
+ * (`ehh`). Both print in the economizer step, and the run uses both.
  *
  * Everything comes from `thermal.unitOperatingModel`: the unit's data, its
  * published tables and its sequence of operation. A setting nobody states stops
@@ -45148,12 +45164,13 @@ export default defineScript({
   reads: { all: true },
   parameters: {
     humidity_setpoint: { type: "number", label: "Room humidity that starts reheat, %", default: 55 },
+    enthalpy_limit: { type: "number", label: "Outdoor enthalpy free cooling stops above, Btu/lb", default: 28 },
     minimum_on: { type: "number", label: "Least time a compressor runs, s", default: 240 },
     room_heat: { type: "number", label: "Heat a room holds, times its air's", default: 3 },
     room_moisture: { type: "number", label: "Moisture a room holds, times its air's", default: 10 },
     minimum_off: { type: "number", label: "Least time a compressor stays off, s", default: 300 },
   },
-  run(ctx, { humidity_setpoint, minimum_on, minimum_off, room_heat, room_moisture }) {
+  run(ctx, { humidity_setpoint, enthalpy_limit, minimum_on, minimum_off, room_heat, room_moisture }) {
     // A model with no weather yet gets a made-up site; one with its own keeps it.
     if (thermal.compileEpJson(ctx, { includeEpJson: false }).summary.defaultDesignDays) {
       building.setSiteLocation(ctx, {
@@ -45205,7 +45222,8 @@ export default defineScript({
 
     // 3. Its sequence of operation: every time and differential the run needs.
     controls.addPoints(ctx, { device: unit, points: controls.starterPoints(ctx, unit) });
-    sequence.addStarter(ctx, unit, { setpoints: { uhsp: "62", ucsp: "84", hdif: "1", cdif: "1", cs2t: "300", cs2d: "2", con: String(minimum_on), coff: String(minimum_off), rhsp: String(humidity_setpoint), rhrel: String(humidity_setpoint - 5), edly: "300" } });
+    sequence.addStarter(ctx, unit, { setpoints: { uhsp: "62", ucsp: "84", hdif: "1", cdif: "1", cs2t: "300", cs2d: "2", con: String(minimum_on), coff: String(minimum_off), rhsp: String(humidity_setpoint), rhrel: String(humidity_setpoint - 5), edly: "300", ehh: String(enthalpy_limit) } });
+    ctx.report("Free cooling", sequence.review(ctx, unit).steps.find((s) => s.starter === "economizer")?.text);
 
     // 4. The energy model in whole stages. It throws, and says what is missing, if a setting isn't stated.
     const stagedUnits = ["RTU-S1"];

@@ -394,6 +394,24 @@ describe("energyplus-staged-units", () => {
       expect(dayOf(main.units, "DRY").compressors[1]?.hours).toBe(0);
     });
 
+    it("keeps the damper at its minimum on cool, damp air once the sequence states an outdoor enthalpy limit", async () => {
+      // 64 °F to 72 °F and near saturation: under a 75 °F dry bulb limit all day, and wetter than a room held at 55% RH.
+      const damp = await example((s) => s
+        .replace("economizerHighLimitF: 65", "economizerHighLimitF: 75")
+        .replace(/dryBulb: degF\(78\), wetBulb: degF\(75\)/, "dryBulb: degF(72), wetBulb: degF(70.6)"));
+      const alone = withSettings(damp, { "economizer.high_limit_enthalpy": null });
+      const [open, held] = [simulate(alone, {}, watchAll), simulate(damp, {}, watchAll)];
+      const day = (ran: Ran) => dayOf(ran.units, "HUMID");
+      expect(day(open).freeCoolingHours).toBeGreaterThan(3);
+      // The air it let in was wetter than the return air it took the place of.
+      const n = nodes(open.doc);
+      const wetter = open.steps("HUMID").filter((i) => /free/.test(open.mode(i)) && open.at(n.outdoor, W, i) > open.at(n.back, W, i));
+      expect(wetter.length).toBeGreaterThan(60);
+      expect(day(held).freeCoolingHours).toBe(0);
+      // A dry day keeps its free cooling.
+      expect(dayOf(held.units, "DRY").freeCoolingHours).toBeGreaterThan(1);
+    });
+
     it("dries a room an ordinary run leaves humid, at about the same temperature", () => {
       const plain = simulate(model, { stagedUnits: undefined as unknown as readonly string[], timestepsPerHour: 60 }, (doc, zones) => [
         ...Object.keys(doc["Coil:Cooling:DX"] ?? {}).flatMap((k) => ["Cooling Coil Total Cooling Rate", "Cooling Coil Sensible Cooling Rate"].map((v) => [k, v] as const)),

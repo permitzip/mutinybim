@@ -353,7 +353,7 @@ function landsOn(under: BeamBody, at: Vec2, run: Vec2, lengthMm: number, undersi
   for (const distance of [from, to]) {
     const line = lineAt(station + along * distance);
     const underside = undersideMm(distance);
-    const top = under.dropMm === null || under.depthMm === null ? line : line - under.dropMm + under.depthMm;
+    const top = under.dropMm === null || under.verticalDepthMm === null ? line : line - under.dropMm + under.verticalDepthMm;
     const bottom = under.dropMm === null ? -Infinity : line - under.dropMm;
     if (bottom < underside - HEIGHT_ROUNDOFF_MM) gapMm = Math.min(gapMm, Math.max(0, underside - top));
   }

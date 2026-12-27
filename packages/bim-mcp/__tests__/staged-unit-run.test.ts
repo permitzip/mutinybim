@@ -84,7 +84,7 @@ describe("A unit run in whole stages", () => {
     expect(unit).toMatchObject({ stages: 2, minimumOnMinutes: 4, minimumOffMinutes: 5, humiditySetpointPct: 55, gaps: [] });
     expect(unit.controls.map((c) => [c.id, c.text])).toEqual([
       ["cooling.differential", "1 °F"], ["cooling.minimum_on", "240 s"], ["cooling.minimum_off", "300 s"], ["cooling.stage_2_delay", "300 s"], ["cooling.stage_2_differential", "2 °F"], ["heating.differential", "1 °F"],
-      ["space.humidity_setpoint", "55% RH"], ["space.humidity_release", "50% RH"], ["economizer.high_limit", "65 °F"], ["economizer.compressor_delay", "300 s"],
+      ["space.humidity_setpoint", "55% RH"], ["space.humidity_release", "50% RH"], ["economizer.high_limit", "65 °F"], ["economizer.high_limit_enthalpy", "28 Btu/lb"], ["economizer.compressor_delay", "300 s"],
     ]);
     expect(unit.limits.join(" ")).toMatch(/no start-up loss.*Compressor power isn't in EnergyPlus's electricity totals/s);
     const heatless = staged(withType(model, (d) => ({ ...d, typeValues: { ...d.typeValues, heating_capacity_btuh: undefined } })));
@@ -196,8 +196,29 @@ describe("A unit run in whole stages", () => {
     }
     const all = refusal(withSettings(model, Object.fromEntries(needed.map((id) => [id, null]))));
     expect(all).toHaveLength(needed.length);
-    const limitless = withType(model, (d) => ({ ...d, sections: (d.sections ?? []).map((s) => (s.params?.economizer ? { ...s, params: { control: "modulating", economizer: true } } : s)) }));
+    const limitless = withType(withSettings(model, { "economizer.high_limit_enthalpy": null }), (d) => ({ ...d, sections: (d.sections ?? []).map((s) => (s.params?.economizer ? { ...s, params: { control: "modulating", economizer: true } } : s)) }));
     expect(refusal(limitless)).toEqual([expect.stringMatching(/economizer.*high limit|high limit.*economizer/i)]);
+  });
+
+  it("closes free cooling at an outdoor enthalpy only the sequence states, and warns once when there is none", () => {
+    const damp = /Free cooling closes on outdoor dry bulb alone \(65 °F\)/;
+    const enthalpy = "economizer.high_limit_enthalpy";
+    const program = (out: ReturnType<typeof compile>) => (Object.values((out.epJson as unknown as Doc)["EnergyManagementSystem:Program"]?.Staged1_Control ?? {})[0] as { program_line: string }[]).map((l) => l.program_line).join("\n");
+    const typed = elementsOfKind(model.elements, "part_type").find((e) => String(e.id) === "example.staged-rtu");
+    expect(JSON.stringify(typed)).not.toContain("economizer_high_limit_btu_lb");
+    const stated = compile();
+    // 28 Btu/lb: (28 - 7.687) x 2.326 = 47.25 kJ/kg on EnergyPlus's scale.
+    const [limit] = [...program(stated).matchAll(/OutdoorHeat <= ([\d.]+)/g)].map((m) => Number(m[1]));
+    expect(limit).toBeCloseTo(47_264, -2);
+    expect(stated.warnings.filter((w) => damp.test(w))).toEqual([]);
+    const alone = compile(withSettings(model, { [enthalpy]: null }));
+    expect(program(alone)).not.toContain("OutdoorHeat");
+    expect(alone.stagedUnits?.units[0]?.limits.filter((l) => damp.test(l))).toHaveLength(1);
+    expect(alone.warnings.filter((w) => damp.test(w))).toHaveLength(1);
+    // Listed with no value: the run goes by the dry bulb, and says the other is blank.
+    const blank = staged(withSettings(model, { [enthalpy]: "" }));
+    expect(blank.gaps).toEqual([expect.stringMatching(/enthalpy.*no value/i)]);
+    expect(blank.limits.filter((l) => damp.test(l))).toHaveLength(1);
   });
 
   it("refuses what it can't simulate, in words", () => {
