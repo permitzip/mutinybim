@@ -43,8 +43,10 @@ const corners = (b: Box): readonly Vec2[] => [b.min, { x: b.max.x, y: b.min.y },
 
 /** The box on the page around a box square to the model. */
 export const boxOnPage = (axes: PageAxes, box: Box): Box => (axes.turnDeg ? boxAround(corners(box).map(axes.to)) : box);
+/** All four corners in paint order. A diagonal alone misses extrema after rotation. */
+export const pageCornersInModel = (axes: PageAxes, box: Box): readonly Vec2[] => corners(box).map(axes.from);
 /** The box in the model around a box on the page. */
-export const boxInModel = (axes: PageAxes, box: Box): Box => (axes.turnDeg ? boxAround(corners(box).map(axes.from)) : box);
+export const boxInModel = (axes: PageAxes, box: Box): Box => (axes.turnDeg ? boxAround(pageCornersInModel(axes, box)) : box);
 /** Whether a box square to the model stays square to the page. */
 export const pageIsSquare = (axes: PageAxes): boolean => axes.turnDeg % 90 === 0;
 

@@ -1,3 +1,4 @@
+import { keepDrawnFaces } from "./section-covered";
 import { placedTagFilter } from "../annotation/keynotes";
 import { annotationWindow, inAnnotationWindow, type AnnotationWindow } from "./annotation-window";
 import { ceilingInSection, slabSectionCuts } from "./section-cuts";
@@ -97,7 +98,7 @@ import type { SheetRevision } from "../documents";
 import type { RunFitting } from "../routing/types";
 import { paddedLabelBox, PageExtent, resolvePartPlan } from "./part-outline";
 import { PartLabelIndex, drawPartClearancesBatch, drawPartSymbol, drawRunFitting, drawRunSegment, drawsCentreline, isSingleLineRun, partPlanOutline, systemLine, type BatchedClearanceZone, type PartLabelBox, type TextDrawStyle, type UnresolvedPartMark } from "./runs";
-import { halfInModel, pageAxes, pageBoxInWindow, UNTURNED, type PageAxes } from "./page-axes";
+import { halfInModel, pageAxes, pageBoxInWindow, pageCornersInModel, UNTURNED, type PageAxes } from "./page-axes";
 import { partClearances } from "../spatial";
 import { clearanceLabel, type PlacedClearance } from "../part-model/clearance";
 import { importedBodiesEpoch } from "../part-model/bodies";
@@ -115,7 +116,7 @@ import { lineJoinsOf } from "../joins/solve";
 import { BUILDING_ROLE, drawnSolid, elementSolid, hull2, kindHasBody, planPointsOf, viewSolid3d, type ElementSolid, type SolidRole } from "./solids";
 import { slabSlopeGradient, slabTopRange } from "../placement/slab-top";
 import { readSlabEdgeThickenings } from "../placement/slab-edge-thickening";
-import { reachesPlanBox, type PlanBox } from "./plan-bounds";
+import { solidInPlanBox, reachesPlanBox, type PlanBox } from "./plan-bounds";
 import { cameraProjector, projectSolidInBox } from "./view3d-drawing";
 import { boxAabb, boxKeepPlanes, boxOverRect, elementFloorMm, viewCropBox3d } from "../view3d";
 import type { LinkedSurfaceSource } from "../surfaces/surfaces-at";
@@ -124,8 +125,8 @@ import { drawViewGraphics } from "../layout/view-graphics-point";
 import { GRID_HEAD_STUB_MM, gridHeadKey, layoutGridHeads, type GridHeadLayout, type GridHeadInput } from "../annotation/grid-heads";
 import { drawCallout, drawElevationMark, drawSectionMark, gridBubbleEndpoints, planReferenceClip, planReferenceViews, referencingSheet, viewTitleInk } from "../annotation/callouts";
 import { clipPolygonToConvex, clipPolygonToPieces, clipSegmentToPolygon, pointInPolygon } from "./polygon-clip";
+import { proofViewports, withoutHiddenLines, type ProofViewports, type ProofViewport } from "./proof-viewports";
 import { cutHatchLines, cutRegionsOf, type CutRegion } from "./cut-materials";
-import { proofViewports, type ProofViewports, type ProofViewport } from "./proof-viewports";
 import { inkGreyTextOnFills } from "./text-ground";
 import { typicalCopiesOf } from "../organization/typicals";
 import { fieldBlockTextBlock, type FrozenBlocks } from "../blocks/sheet-block";
@@ -263,6 +264,8 @@ interface Painter extends AnnotationWindow {
   dash: readonly number[] | undefined;
   /** Primitives intentionally drawn into the annotation margin past the model crop box (e.g. grid bubbles). */
   readonly unclipped?: Set<Primitive>;
+  /** Leave out every line that would have to be tested for what hides it (`withoutHiddenLines`). */
+  readonly noHiddenLines?: boolean;
 }
 
 function painter(prims: Primitive[], fills: Primitive[], tags: TagPlacement[], frame: ViewFrame, view: ViewElement, crop: Rect, blocks: TextBlock[], unclipped?: Set<Primitive>): Painter {
@@ -1161,6 +1164,7 @@ function drawPlan(
         const showHidden = display.dashed(elementViewCategory(model.elements, dp.el));
         const ignoreSelf = (f: Face) => f.owner === dp.el.id;
         partLine = (a, b, pen, dash) => {
+          if (p.noHiddenLines) return;
           const split = splitHidden({ u: a.x, v: a.y, near }, { u: b.x, v: b.y, near }, occlude.index, () => near, ignoreSelf);
           for (const [q0, q1] of split.visible) lineIn(p, { x: q0.u, y: q0.v }, { x: q1.u, y: q1.v }, dp.projectionPen(pen), dp.tone, dash ?? dp.elementDash);
           if (showHidden) {
@@ -1195,6 +1199,7 @@ function drawPlan(
           scale: frame.scale,
           symbolScale: symScale,
           resolvedPlan: dp.resolved,
+          noHiddenLines: p.noHiddenLines,
           showMark: showPartMark,
           markFits: (at, text, size, width) => textFits(p, at, text, size, "middle", width),
           onMarkUnresolved,
@@ -1605,6 +1610,8 @@ function drawPlan(
     emitRunLabels();
     return idx;
   }
+  // Only what the lines hide behind each other is worked out below: an inline label is still kept or dropped by what covers it.
+  if (p.noHiddenLines) pending.length = 0;
   // Check double-line overhead runs up front: when a hidden-line plan has no shaded fills,
   // no pending edges/inline labels to occlude, and no double-line runs to mask against,
   // projecting 3D occlusion faces for every body produces nothing and can be skipped cleanly.
@@ -2708,6 +2715,7 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
   }
   drawProjected(p, [...ceilings, ...projected], tones, display, projector, slabCuts, dashed, true, (pa, occluderIndex) => {
     for (const cs of customSections) drawCustomSectionGraphics(pa, cs.el, cs.items, cs.tone, display, occluderIndex);
+    if (occluderIndex) keepDrawnFaces(model, view, occluderIndex);
     drawSectionClearances(pa, clearances, view.props?.showClearanceLabels !== false, occluderIndex);
   }, [], cutMaterials);
   drawLayerCuts(p, projected, layerCuts, tones, dashed);
@@ -2764,6 +2772,7 @@ function drawSectionClearances(p: Painter, zones: readonly SectionClearance[], l
       name,
       corners,
       line: (a, b, pen, dash) => {
+        if (p.noHiddenLines) return;
         for (const [q0, q1] of visible(a, b)) lineIn(p, q0, q1, pen, tone, dash);
       },
       text: (at, text, size, anchor, style) => {
@@ -2880,7 +2889,7 @@ function drawProjected(p: Painter, projected: readonly ProjectedSolid[], tones: 
     if (display.dashed(category)) for (const [q0, q1] of split.hidden) lineIn(p, { x: q0.u, y: q0.v }, { x: q1.u, y: q1.v }, "thin", tone, HIDDEN_DASH);
   };
 
-  if (drawsEdges(style)) {
+  if (drawsEdges(style) && !p.noHiddenLines) {
     for (const x of projected) {
       const s = x.solid;
       const tone = toneOf(s.owner);
@@ -2895,7 +2904,7 @@ function drawProjected(p: Painter, projected: readonly ProjectedSolid[], tones: 
     }
   }
 
-  if (contextIndex && drawsEdges(style)) {
+  if (contextIndex && drawsEdges(style) && !p.noHiddenLines) {
     const ci = contextIndex;
     p.dash = undefined;
     for (const x of context) {
@@ -3217,6 +3226,7 @@ function drawCustomSectionGraphics(p: Painter, el: BimElement, items: readonly S
     return;
   }
   const emitOccluded = (a: Vec2, b: Vec2, near: number, pen: Pen, lineTone: Tone, dash?: readonly number[]) => {
+    if (p.noHiddenLines) return;
     const split = splitHidden({ u: a.x, v: a.y, near }, { u: b.x, v: b.y, near }, occluderIndex);
     for (const [q0, q1] of split.visible) lineIn(p, { x: q0.u, y: q0.v }, { x: q1.u, y: q1.v }, pen, lineTone, dash);
   };
@@ -3276,11 +3286,14 @@ function drawIso(model: ModelState, view: ViewElement, p: Painter, display: Disp
     if (hidden(model, view, el)) continue;
     const shown = shownAs(el);
     if (!shown.visible) continue;
-    // A run or an area is in by an end or a corner; anything placed by a point is in by its body.
-    if (!planPointsOf(el).some(inCrop) && !("position" in el && reachesPlanBox(model, el, crop))) continue;
+    // A placement point or path can miss a cornered body, or pass through the gap beside an offset profile.
+    // Keep native runs and areas on their existing end/corner policy.
+    const byBody = !isKernelElementKind(el.kind) && kindRowOf(el.kind)?.solid !== undefined &&
+      ("position" in el || ("start" in el && "end" in el));
+    if (byBody || "position" in el ? !reachesPlanBox(model, el, crop) : !planPointsOf(el).some(inCrop)) continue;
     // Floors and ceilings draw whole and hide what is under or over them.
     const solid = viewSolid3d(model, el, ownFloor(model, el, floor), standing, detailFor(model, view, el, display));
-    if (!solid) continue;
+    if (!solid || (byBody && !solidInPlanBox(solid, crop))) continue;
     projected.push(projectSolid(solid, lowered));
     display.note(el);
     tones.set(el.id, projectedTone(model, view, el, solid.role, shown.halftone));
@@ -3734,10 +3747,11 @@ export function drawView(
   linked3d: readonly LinkedSurfaceSource[] = [],
   images?: SheetImage[],
   unresolvedMarks?: UnresolvedPartMark[],
+  noHiddenLines = false,
 ): void {
   const view = resolveViewElement(model.elements, rawView);
   // A print carries the linked elements its dimensions name: they resolve from those, not only the page's loaded links.
-  withLinkedReferenceModels(linkedAnchorModelsOf(backgrounds), () => drawViewBody(prims, tags, model, view, frame, backgrounds, blocks, clipRegions, linked3d, images, unresolvedMarks));
+  withLinkedReferenceModels(linkedAnchorModelsOf(backgrounds), () => drawViewBody(prims, tags, model, view, frame, backgrounds, blocks, clipRegions, linked3d, images, unresolvedMarks, noHiddenLines));
 }
 
 /** Paper mm the site imagery credit line sits in from the crop's lower-left corner. */
@@ -3818,12 +3832,13 @@ function drawViewBody(
   linked3d: readonly LinkedSurfaceSource[] = [],
   images?: SheetImage[],
   unresolvedMarks?: UnresolvedPartMark[],
+  noHiddenLines = false,
 ): void {
   const body: Primitive[] = [];
   const fills: Primitive[] = [];
   const planJunctions: Vec2[] = [];
   const unclipped = new Set<Primitive>();
-  const p = painter(body, fills, tags, frame, view, viewCropAndWindow(model, view).crop, blocks, unclipped);
+  const p: Painter = { ...painter(body, fills, tags, frame, view, viewCropAndWindow(model, view).crop, blocks, unclipped), noHiddenLines };
   const display = displayOf(model, view);
   const shouldClipModel =
     clipRegions !== undefined &&
@@ -4256,7 +4271,15 @@ function linked3dKey(sources: readonly LinkedSurfaceSource[] | undefined): symbo
   return key;
 }
 
+/** What only Print Proof asks of a sheet's drawing. */
+interface ProofDrawOptions {
+  readonly [proofViewports]?: ProofViewports;
+  readonly [withoutHiddenLines]?: boolean;
+}
+
 interface SheetBaseCacheEntry {
+  /** Drawn `withoutHiddenLines`: only for a caller that asked for that. */
+  readonly noHiddenLines: boolean;
   readonly linked3dKey: symbol | undefined;
   readonly sheetId: string;
   readonly modelId: string;
@@ -4443,7 +4466,7 @@ export function sheetMarkupPrimitives(
   return out;
 }
 
-function buildPrintableSheetSceneUncached(model: ModelState, sheetId: string, opts: SheetDrawOptions & { readonly [proofViewports]?: ProofViewports }): SheetScene {
+function buildPrintableSheetSceneUncached(model: ModelState, sheetId: string, opts: SheetDrawOptions & ProofDrawOptions): SheetScene {
   const stored = model.elements[sheetId];
   if (!stored || stored.kind !== "sheet" || stored.deleted) throw new Error(`Sheet ${sheetId} does not exist`);
   // The title block prints the project's facts where the sheet states none (`project-parameters.ts`).
@@ -4470,7 +4493,7 @@ function buildPrintableSheetSceneUncached(model: ModelState, sheetId: string, op
     const firstTag = tags.length;
     const firstBlock = blocks.length;
     const firstImage = images.length;
-    drawView(prims, tags, model, view, frame, opts.backgrounds?.[view.id] ?? [], blocks, clipRegions, opts.linked3d ?? [], images, unresolvedPartMarks);
+    drawView(prims, tags, model, view, frame, opts.backgrounds?.[view.id] ?? [], blocks, clipRegions, opts.linked3d ?? [], images, unresolvedPartMarks, opts[withoutHiddenLines]);
     // Capture just this view, before titles and structured table expansion.
     // Clipping linework doesn't change labels. Leave clipped text and views
     // with imagery to proof's standalone draw, which has neither output.
@@ -4569,7 +4592,7 @@ function buildPrintableSheetSceneUncached(model: ModelState, sheetId: string, op
 export function buildSheetBaseScene(
   model: ModelState,
   sheetId: string,
-  opts: Omit<SheetDrawOptions, "includeMarkups" | "includeResolvedMarkups">,
+  opts: Omit<SheetDrawOptions, "includeMarkups" | "includeResolvedMarkups"> & ProofDrawOptions,
 ): SheetScene {
   // Resolve model-specific fields before choosing the sheet cache key.
   return withModelStatePacks(model, () => buildSheetBaseSceneInScope(model, sheetId, opts));
@@ -4578,7 +4601,7 @@ export function buildSheetBaseScene(
 function buildSheetBaseSceneInScope(
   model: ModelState,
   sheetId: string,
-  opts: Omit<SheetDrawOptions, "includeMarkups" | "includeResolvedMarkups">,
+  opts: Omit<SheetDrawOptions, "includeMarkups" | "includeResolvedMarkups"> & ProofDrawOptions,
 ): SheetScene {
   const stored = model.elements[sheetId];
   if (!stored || stored.kind !== "sheet" || stored.deleted) throw new Error(`Sheet ${sheetId} does not exist`);
@@ -4592,6 +4615,7 @@ function buildSheetBaseSceneInScope(
     for (let i = 0; i < existing.length; i++) {
       const e = existing[i]!;
       if (
+        (!e.noHiddenLines || opts[withoutHiddenLines]) &&
         e.modelId === model.modelId &&
         e.projectName === opts.projectName &&
         e.projectNumber === opts.projectNumber &&
@@ -4619,6 +4643,7 @@ function buildSheetBaseSceneInScope(
   const printable = buildPrintableSheetSceneUncached(model, sheetId, { ...opts, includeMarkups: false });
   const scene = { ...printable, primitives: inkGreyTextOnFills(printable.primitives) };
   const entry: SheetBaseCacheEntry = {
+    noHiddenLines: opts[withoutHiddenLines] === true,
     linked3dKey: sourceKey,
     sheetId,
     modelId: model.modelId,
@@ -4639,7 +4664,8 @@ function buildSheetBaseSceneInScope(
     perSheet = new Map();
     sheetBaseCache.set(model.elements, perSheet);
   }
-  const bucket = perSheet.get(sheetId) ?? [];
+  // One drawn without hidden lines gives way to the next: it never takes a finished drawing's place.
+  const bucket = (perSheet.get(sheetId) ?? []).filter((e) => !e.noHiddenLines);
   const nextBucket =
     bucket.length >= MAX_SHEET_BASE_VARIANTS
       ? [...bucket.slice(-(MAX_SHEET_BASE_VARIANTS - 1)), entry]
@@ -4655,7 +4681,7 @@ function buildSheetBaseSceneInScope(
 }
 
 /** The sheet as drawn and printed: border, viewports at scale with titles, sheet notes and linework, title block, plus optional review markups. */
-export function buildSheetSceneFor(model: ModelState, sheetId: string, opts: SheetDrawOptions): SheetScene {
+export function buildSheetSceneFor(model: ModelState, sheetId: string, opts: SheetDrawOptions & ProofDrawOptions): SheetScene {
   const base = buildSheetBaseScene(model, sheetId, opts);
   if (!opts.includeMarkups) {
     return base.revision === model.revision ? base : { ...base, revision: model.revision };
@@ -5174,8 +5200,7 @@ function drawStackedRunCallouts(
   // Laid out on the page, where its rows are level.
   const { page } = taken;
   const boxFitsCrop = (box: PartLabelBox): boolean =>
-    inside(p, page.from({ x: box.min.x - cropMargin, y: box.min.y - cropMargin })) &&
-    inside(p, page.from({ x: box.max.x + cropMargin, y: box.max.y + cropMargin }));
+    pageCornersInModel(page, grown(box, cropMargin, cropMargin)).every((q) => inside(p, q));
 
   for (const group of groups) {
     const lines = buildStackedRunCalloutLines(model, group);
@@ -5212,17 +5237,26 @@ function drawStackedRunCallouts(
     }
 
     let chosen: Vec2 | null = null;
+    let firstInside: Vec2 | undefined;
     for (const c of candidates) {
       const box = boxAt(c);
       if (!boxFitsCrop(box)) continue;
+      firstInside ??= c;
       if (!taken.overlaps(box)) {
         chosen = c;
         break;
       }
     }
     if (!chosen) {
-      // Fallback: pick first candidate fully inside the view crop even in ultra-dense areas.
-      chosen = candidates.find((c) => boxFitsCrop(boxAt(c))) ?? candidates[0]!;
+      // In a tight crop the regular leader lengths may all overshoot.
+      // Shorten the first leader before giving up on a complete callout.
+      const h = halfInModel(page, halfW + cropMargin, halfH + cropMargin);
+      const target = page.from(candidates[0]!);
+      chosen = firstInside ?? page.to({
+        x: Math.min(p.noteMax.x - h.x, Math.max(p.noteMin.x + h.x, target.x)),
+        y: Math.min(p.noteMax.y - h.y, Math.max(p.noteMin.y + h.y, target.y)),
+      });
+      if (!boxFitsCrop(boxAt(chosen))) continue;
     }
     const chosenBox = boxAt(chosen);
     taken.add(chosenBox);
@@ -5236,12 +5270,7 @@ function drawStackedRunCallouts(
     circleIn(p, group.calloutAnchor, 0.4 * scaleMmPerPaperMm, "thin", tone);
 
     // Opaque white mask + crisp thin frame in paper coordinates.
-    const corners: readonly Vec2[] = [
-      { x: chosenBox.min.x, y: chosenBox.min.y },
-      { x: chosenBox.max.x, y: chosenBox.min.y },
-      { x: chosenBox.max.x, y: chosenBox.max.y },
-      { x: chosenBox.min.x, y: chosenBox.max.y },
-    ].map(page.from);
+    const corners = pageCornersInModel(page, chosenBox);
     p.prims.push({ kind: "fill", points: corners.map((q) => p.toPaper(q)), grey: 1 });
     for (let i = 0; i < 4; i++) {
       lineIn(p, corners[i]!, corners[(i + 1) % 4]!, "thin", tone);
