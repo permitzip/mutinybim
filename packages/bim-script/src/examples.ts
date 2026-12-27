@@ -1980,8 +1980,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "wall-stud-space",
     title: "Posts and pipes inside a stud wall",
-    builds: "A 2x6 wall whose layer set marks its stud layer with studSpace: true. The hard clash check leaves a post and a pipe that fit between the studs' faces alone, and says how far a deeper post and an off-centre pipe stand into which layer. A smaller post and a pipe moved 1 in. clear both.",
-    topics: ["stud wall", "stud space", "studSpace", "pipe in wall", "pipe inside a stud wall", "post in wall", "header in wall", "built-up post", "recessed box", "washer box", "in-wall piping", "clash with its own wall", "false clash", "clash-hard", "struct.member_clash", "layer set", "framing"],
+    builds: "A 2x6 wall whose layer set marks its stud layer with studSpace: true. The hard clash check leaves a post and a pipe that fit between the studs' faces alone, and a drain arm that comes in through one face and turns down between them. It says how far a deeper post and an off-centre pipe stand into which layer. A smaller post and a pipe moved 1 in. clear both.",
+    topics: ["stud wall", "stud space", "studSpace", "pipe in wall", "pipe inside a stud wall", "post in wall", "header in wall", "built-up post", "recessed box", "washer box", "in-wall piping", "trap arm", "drain arm", "supply stub", "stub-out", "pipe ends in wall", "hose bibb", "clash with its own wall", "false clash", "clash-hard", "struct.member_clash", "layer set", "framing"],
   },
   {
     name: "raise-walls-to-slab",

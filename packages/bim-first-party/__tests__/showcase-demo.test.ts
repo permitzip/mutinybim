@@ -2149,7 +2149,7 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "A-204") {
         // Four walls in plan, what stands in them, and what the check says.
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
-        for (const mark of ["W-1", "W-2", "W-3", "W-4", "BUP-1", "HDR-1", "CD-1", "CD-2", "CD-3", "BX-1", "BX-2", "BX-3", "BX-4"]) expect(printed).toContain(mark);
+        for (const mark of ["W-1", "W-2", "W-3", "W-4", "BUP-1", "HDR-1", "CD-1", "CD-2", "CD-3", "CD-4", "CD-5", "BX-1", "BX-2", "BX-3", "BX-4"]) expect(printed).toContain(mark);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-a204-studs")).toBe(true);
       } else if (sh.number === "M-316") {
         // Four ducts in one section, the ceilings over them, and what the check says.
