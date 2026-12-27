@@ -6,7 +6,7 @@
  */
 import { drawPartClearancesBatch, renderStructuredTablePrimitives, type Vec2 } from "../src";
 import { meshCutLoops } from "../src/drawing/mesh-projection";
-import { clipPolygonToConvex, pointInPolygon, triangulateSimplePolygon } from "../src/drawing/polygon-clip";
+import { cleanPolygon, clipPolygonToConvex, clipSegmentToPolygon, pointInPolygon, polygonBounds, triangulateSimplePolygon, uncoveredPolygonPieces } from "../src/drawing/polygon-clip";
 import { convexPrismMesh } from "../src/drawing/prism-mesh";
 import { meshAabbCorners } from "../src/drawing/solids";
 
@@ -81,6 +81,18 @@ describe("drawing loops at their edges", () => {
     expect(() => clipPolygonToConvex(outside, damaged)).toThrow(message);
     expect(() => clipPolygonToConvex(damaged, rect(-20, -20, 20, 20))).toThrow(message);
     expect(() => pointInPolygon({ x: 2, y: 1 }, damaged)).toThrow(message);
+  });
+
+  test.each([0, 1, 2, 3])("reports missing corner %i wherever it falls in a closed outline", (i) => {
+    const damaged = rect(0, 0, 10, 10);
+    Reflect.deleteProperty(damaged, i); // a sparse ring has length four but just three points
+    const message = "An outline is missing one of its corners.";
+    expect(() => polygonBounds(damaged)).toThrow(message);
+    expect(() => cleanPolygon(damaged)).toThrow(message);
+    expect(() => pointInPolygon({ x: 2, y: 1 }, damaged)).toThrow(message);
+    expect(() => pointInPolygon({ x: 0, y: 5 }, damaged)).toThrow(message);
+    expect(() => clipSegmentToPolygon({ x: -1, y: 2 }, { x: 11, y: 2 }, damaged)).toThrow(message);
+    expect(uncoveredPolygonPieces(damaged, [])).toBeNull();
   });
 
   test("a mesh's box still counts the coordinates it has when one is absent", () => {

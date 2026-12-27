@@ -24,7 +24,8 @@ export function polygonBounds(poly: readonly Vec2[]): { readonly min: Vec2; read
   let minY = Infinity;
   let maxX = -Infinity;
   let maxY = -Infinity;
-  for (const p of poly) {
+  for (let i = 0; i < poly.length; i++) {
+    const p = cornerAt(poly, i);
     if (p.x < minX) minX = p.x;
     if (p.y < minY) minY = p.y;
     if (p.x > maxX) maxX = p.x;
@@ -36,7 +37,8 @@ export function polygonBounds(poly: readonly Vec2[]): { readonly min: Vec2; read
 /** Remove consecutive duplicate vertices and collinear redundant vertices from a closed polygon. */
 export function cleanPolygon(poly: readonly Vec2[], eps = 0.5): Vec2[] {
   const dedup: Vec2[] = [];
-  for (const p of poly) {
+  for (let i = 0; i < poly.length; i++) {
+    const p = cornerAt(poly, i);
     const prev = dedup[dedup.length - 1];
     if (!prev || Math.hypot(p.x - prev.x, p.y - prev.y) > eps) dedup.push(p);
   }
@@ -101,15 +103,19 @@ export function pointInPolygon(p: Vec2, poly: readonly Vec2[], boundaryTol = 1e-
   let a = cornerAt(poly, poly.length - 1);
   const tolSq = boundaryTol * boundaryTol;
   let inside = false;
-  for (const b of poly) {
-    if (pointToSegmentDistSq(p, a, b) <= tolSq) return true;
+  let boundary = false;
+  for (let i = 0; i < poly.length; i++) {
+    const b = cornerAt(poly, i);
+    // A point on an early edge does not make a damaged ring valid. Keep checking the remaining corners.
+    if (boundary) continue;
+    if (pointToSegmentDistSq(p, a, b) <= tolSq) boundary = true;
     if (a.y > p.y !== b.y > p.y) {
       const xHit = ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x;
       if (p.x < xHit) inside = !inside;
     }
     a = b;
   }
-  return inside;
+  return boundary || inside;
 }
 
 /**
@@ -125,7 +131,8 @@ export function clipSegmentToPolygon(a: Vec2, b: Vec2, poly: readonly Vec2[]): A
 
   const ts: number[] = [0, 1];
   let corner = cornerAt(poly, poly.length - 1);
-  for (const d of poly) {
+  for (let i = 0; i < poly.length; i++) {
+    const d = cornerAt(poly, i);
     const c = corner;
     corner = d;
     const ex = d.x - c.x;
@@ -393,7 +400,7 @@ export function uncoveredPolygonPieces(outline: readonly Vec2[], cuts: readonly 
     let prev = ring.at(-1);
     if (!prev) return null;
     for (const point of ring) {
-      if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return null;
+      if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return null;
       stops.add(point.y);
       if (point.y !== prev.y) {
         const [low, high] = point.y < prev.y ? [point, prev] : [prev, point];
