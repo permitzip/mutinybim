@@ -1224,6 +1224,13 @@ export interface BuildingEnvelopeScheduleResult {
   readonly spaceAssumptions: readonly SpaceLoadAssumption[];
   readonly simulationBasis: Record<string, unknown> | null;
   readonly totals: Record<string, unknown> | null;
+  /**
+   * The EnergyPlus compiler's notes on default values, for the rooms this schedule covers: how many surfaces used a
+   * category default construction or could not use their layer set (and why), and how many door and window
+   * instances used the default U-factor or SHGC or were left off adiabatic or ground surfaces. One line per reason,
+   * each with at most five element ids, so the list does not grow with the model. Empty when nothing used a default.
+   */
+  readonly compilerWarnings: readonly string[];
   readonly issues: readonly { readonly severity: string; readonly message: string }[];
   readonly raw: ReturnType<ScriptContext["calc"]>;
 }
@@ -3028,6 +3035,7 @@ export const mechanical = {
         spaceAssumptions: [],
         simulationBasis: null,
         totals: null,
+        compilerWarnings: [],
         issues: [{ severity: "error", message: res.reason }],
         raw: res,
       };
@@ -3051,6 +3059,9 @@ export const mechanical = {
       spaceAssumptions: Array.isArray(detailRec?.spaceAssumptions) ? (detailRec.spaceAssumptions as SpaceLoadAssumption[]) : [],
       simulationBasis: asRecord(detailRec?.simulationBasis),
       totals: asRecord(detailRec?.totals),
+      compilerWarnings: Array.isArray(detailRec?.compilerNotes)
+        ? detailRec.compilerNotes.filter((note): note is string => typeof note === "string")
+        : [],
       issues: res.run.issues.map((i) => ({ severity: i.severity, message: i.message })),
       raw: res,
     };
