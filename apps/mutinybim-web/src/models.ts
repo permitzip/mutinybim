@@ -24,7 +24,7 @@ import path from "node:path";
 import type { Db } from "./db";
 import { HostedMerges, type BranchChecks, type MergeRecords } from "./hosted-merges";
 import { ModelFileBytes, writeParts } from "./model-file-bytes";
-import { fileStamp, ModelRecords, sameStamp, summarize, type FileStamp, type ModelSummary, type SummaryOfFile } from "./model-summary";
+import { fileStamp, ModelRecords, sameStamp, summarize, type ModelSummary, type SummaryOfFile } from "./model-summary";
 import { inMiB, ModelsBusy, OPEN_MODEL_LIMITS, type OpenModelLimits } from "./open-models";
 import { adoptStarterTemplate } from "./starter-template";
 import { SummaryReader } from "./summary-reader";
@@ -810,31 +810,34 @@ export class ModelStore {
    */
   async summaryOf(modelId: string): Promise<ModelSummary> {
     const isClosed = () => !this.open.has(modelId) && !this.removing.has(modelId);
-    if (isClosed()) {
-      const now = await stat(this.file(modelId), { bigint: true }).then(fileStamp, () => null);
-      const known = now && await this.savedSummary(modelId, now);
-      if (known && isClosed()) return known;
+    for (let attempt = 0; attempt < 3 && isClosed(); attempt++) {
+      const file = this.file(modelId);
+      const now = await stat(file, { bigint: true }).then(fileStamp, () => null);
+      if (!now || !isClosed()) break;
+      const known = this.summaries.get(modelId);
+      if (known && sameStamp(known.stamp, now)) return known.summary;
+
+      const recorded = await this.records.read(modelId, now);
+      const made = recorded ? { stamp: now, summary: recorded } : await this.readSummary(modelId);
+      if (!made || !isClosed()) break;
+      // A replacement may have landed during either read, including a worker shared with an earlier list.
+      // A completed removal leaves no file to stat and must never recreate a record.
+      const current = fileStamp(await stat(file, { bigint: true }));
+      if (!isClosed()) break;
+      if (!sameStamp(current, made.stamp)) continue;
+      this.summaries.set(modelId, made);
+      if (!recorded) void this.records.write(modelId, made);
+      return made.summary;
     }
     return summarize(await this.head(modelId));
   }
 
   /** Null when the file can't be read apart: opening the model then says what is wrong with it. */
-  private async savedSummary(modelId: string, now: FileStamp): Promise<ModelSummary | null> {
-    const known = this.summaries.get(modelId);
-    if (known && sameStamp(known.stamp, now)) return known.summary;
-    const recorded = await this.records.read(modelId, now);
-    if (recorded) {
-      this.summaries.set(modelId, { stamp: now, summary: recorded });
-      return recorded;
-    }
+  private async readSummary(modelId: string): Promise<SummaryOfFile | null> {
     const reading = this.summarizing.get(modelId) ?? this.summaryReader.read(this.file(modelId)).finally(() => this.summarizing.delete(modelId));
     this.summarizing.set(modelId, reading);
     try {
-      const made = await reading;
-      if (this.removing.has(modelId)) return null;
-      this.summaries.set(modelId, made);
-      void this.records.write(modelId, made);
-      return made.summary;
+      return await reading;
     } catch (err) {
       console.warn("[mutinybim-web] a model's summary couldn't be made apart; the model is opened for it", { modelId, err });
       return null;
@@ -874,7 +877,9 @@ export class ModelStore {
         await opened.saving;
         opened.bytes.release();
       }
-      await this.records.remove(modelId);
+      // A disposable record must never prevent archiving the model or mask a failure to rename it.
+      try { await this.records.remove(modelId); }
+      catch (err) { console.warn("[mutinybim-web] a deleted model's record couldn't be removed", { modelId, err }); }
       await rename(this.file(modelId), `${this.file(modelId)}.deleted-${Date.now()}`);
     } finally {
       this.removing.delete(modelId);

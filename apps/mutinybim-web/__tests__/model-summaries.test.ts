@@ -5,11 +5,13 @@
  * model whole on the server's own thread. A record that is missing, damaged or about another file never counts, and never
  * reads as an empty model.
  */
-import { copyFile, mkdtemp, open, readFile, readdir, rm, stat, truncate, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, open, readFile, readdir, rename, rm, stat, truncate, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { Actor, Command } from "@permitzip/bim-kernel";
 import { ModelStore } from "../src/models";
+import { ModelRecords } from "../src/model-summary";
+import { SummaryReader } from "../src/summary-reader";
 import { mainOf, partOf } from "../src/saved-part";
 
 const sam: Actor = { id: "sam", name: "Sam", kind: "human" };
@@ -127,6 +129,71 @@ test("removing a model removes its record", async () => {
   await saved("m-record-004", 1);
   await start().remove("m-record-004");
   await expect(stat(recordOf("m-record-004"))).rejects.toThrow("ENOENT");
+});
+
+/** Hold the result after the worker has finished with the original file. */
+function holdFirstSummary() {
+  const ready = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  jest.spyOn(SummaryReader.prototype, "read").mockImplementationOnce(async function (this: SummaryReader, file: string) {
+    // The one-shot mock has been consumed. Run the real reader and delay delivery only.
+    const made = await this.read(file);
+    ready.resolve();
+    await release.promise;
+    return made;
+  });
+  return { ready: ready.promise, release: release.resolve };
+}
+
+test("a second list cannot use a shared result from before a replacement", async () => {
+  const id = "m-replace-01";
+  const next = fileOf(id) + ".next";
+  await saved(id, 2);
+  await rename(fileOf(id), next);
+  await saved(id, 1);
+  await rm(recordOf(id));
+  const store = start();
+  const held = holdFirstSummary();
+  const first = store.summaryOf(id);
+  await held.ready;
+  await rename(next, fileOf(id));
+
+  // Let the second request stat the new file and look for its record before the first result arrives.
+  const checked = Promise.withResolvers<void>();
+  jest.spyOn(ModelRecords.prototype, "read").mockImplementationOnce(async () => {
+    checked.resolve();
+    return null;
+  });
+  const second = store.summaryOf(id);
+  await checked.promise;
+  held.release();
+  await expect(Promise.all([first, second])).resolves.toMatchObject([{ revision: 2 }, { revision: 2 }]);
+  await store.flush();
+  expect(JSON.parse(await readFile(recordOf(id), "utf8"))).toMatchObject({ summary: { revision: 2 } });
+}, 60_000);
+
+test("a worker finishing after deletion cannot publish the old summary again", async () => {
+  const id = "m-removed-01";
+  const store = start();
+  await store.create(id, "blank");
+  const held = holdFirstSummary();
+  const listing = store.summaryOf(id);
+  await held.ready;
+  await store.remove(id);
+  held.release();
+  await expect(listing).rejects.toMatchObject({ code: "ENOENT" });
+  await store.flush();
+  await expect(stat(recordOf(id))).rejects.toMatchObject({ code: "ENOENT" });
+}, 60_000);
+
+test("a broken records directory cannot prevent archiving or hide an archive error", async () => {
+  const id = "m-archive-01";
+  const store = start();
+  await store.create(id, "blank");
+  await writeFile(path.join(dir, "records"), "not a directory");
+  await store.remove(id);
+  expect((await readdir(dir)).some((name) => name.startsWith(id + ".json.deleted-"))).toBe(true);
+  await expect(store.remove(id)).rejects.toMatchObject({ code: "ENOENT", syscall: "rename" });
 });
 
 describe("finding Main in a file", () => {
