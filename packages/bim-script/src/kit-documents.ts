@@ -2943,7 +2943,7 @@ export type LinkCadUnderlaySpec = {
   readonly modelAt?: { readonly x: Measure; readonly y: Measure };
   /** Rotation in the host plane (degrees counter-clockwise). */
   readonly rotationDeg?: number;
-  /** Bind this underlay to one specific view id/name only (Revit "Current view only"). Omitted = visible in 3D and all matching views. */
+  /** Bind this underlay to one specific view id/name only (Revit "Current view only"). Omitted = visible in 3D (not in a Realistic view) and all matching views. */
   readonly viewOnly?: string;
   /** Draw behind model elements (`"background"`, default) or over them (`"foreground"`). */
   readonly displayMode?: UnderlayDisplayMode;
@@ -4730,7 +4730,7 @@ export const documents = {
   decisionReach(ctx: ScriptContext, spec: DecisionReachSpec): DecisionReach {
     return readDecisionReach(ctx, spec);
   },
-  /** Find every drawing sheet depicting any of `elementIds` (via plan/3D/section viewports, linked details, or direct anchors). */
+  /** Find every drawing sheet that draws any of `elementIds`: a placed view that would print it (level, view range, crop or cut, groups, phase, hidden categories), a detail that links it, or the sheet itself. */
   sheetsForElements(ctx: ScriptContext, elementIds: readonly string[]) {
     return onWorking(ctx, "documents.sheetsForElements", (model) => sheetsShowingElements(model, elementIds));
   },

@@ -289,6 +289,14 @@ export function standsAboveCut(model: ModelState, view: Pick<ViewElement, "viewT
   };
 }
 
+/** A part below the view range can still be drawn as a screened floor reference. */
+export function screenedFloorUnderlay(model: ModelState, view: Pick<ViewElement, "viewType" | "props">, el: BimElement, floor: number): boolean {
+  if (el.kind !== "part" || view.viewType !== "ceiling_plan" || !view.props?.showFloorUnderlay) return false;
+  if (view.props.discipline && disciplineCovers(view.props.discipline, partitionOf(el).discipline)) return false;
+  const z = elementHeightRange(model, el, floor);
+  return !!z && z[1] <= floor + planCutHeightMm(view) + 1 && z[1] >= floor - 10;
+}
+
 /**
  * What a plan leaves out by height, as one test, shared by the printed plan, picking and the live
  * model so they always agree: outside its view range (`planHeightRangeExcludes`), or a cover or framing above its cut (`planCutLeavesOut`).
@@ -296,7 +304,9 @@ export function standsAboveCut(model: ModelState, view: Pick<ViewElement, "viewT
 export function planViewRangeExcludes(model: ModelState, view: Pick<ViewElement, "viewType" | "props">): ((el: BimElement) => boolean) | null {
   const range = planHeightRangeExcludes(model, view);
   const aboveCut = planCutLeavesOut(model, view);
-  return range && aboveCut ? (el) => range(el) || aboveCut(el) : (range ?? aboveCut);
+  if (!range) return aboveCut;
+  const floor = viewFloor(model, view);
+  return el => !!aboveCut?.(el) || (range(el) && !screenedFloorUnderlay(model, view, el, floor));
 }
 
 /**

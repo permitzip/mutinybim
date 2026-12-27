@@ -14,7 +14,7 @@ import type { SyncHub } from "@permitzip/bim-sync";
 import type { WebConfig } from "./config";
 import type { ifcReferences } from "./ifc-references";
 import { storedContent, type ModelContent } from "./model-content";
-import { figureBringer, storedFigures } from "./offered-figures";
+import { figureBringer, storedFigures, withOurPeople } from "./offered-figures";
 import type { WebUploads } from "./uploads";
 import type { Db } from "./db";
 import { createJsonFileLibraryAssetRepository, createLibraryAssetStore, type LibraryAssetStore, type LibraryCatalog, type LibraryBlobStore } from "./library-asset-store";
@@ -111,7 +111,7 @@ export function createLocalWebStorage({ config, db }: WebStorageContext, bucket?
     read: async (modelId, digest) => await uploaded.read(modelId, digest) ?? own.read(modelId, digest),
     async remove(modelId) { await uploaded.remove(modelId); await own.remove(modelId); },
   } : own;
-  const figures = offered ?? new OfferedFigures([PEOPLE], storedFigures(fileStore));
+  const figures = offered ?? new OfferedFigures([PEOPLE], withOurPeople(storedFigures(fileStore)));
   models.setFileBringer(figureBringer(figures, content, db));
   const files = createModelFileStore({
     store: fileStore, files: db.files, origin: config.origin,
