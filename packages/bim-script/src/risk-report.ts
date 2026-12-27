@@ -33,8 +33,8 @@ export const RISK_BUCKETS = ["room", "level"] as const;
 export type RiskBucketKind = (typeof RISK_BUCKETS)[number];
 
 /** A finding source: `"clashes"` (the coordination check), `"ruleset:<name>"` (one lint rule set) or `"questions:open"`. */
-export type RiskSource = "clashes" | "questions:open" | `ruleset:${"default" | "coordination" | "documents" | "issue"}`;
-export const RISK_SOURCES: readonly RiskSource[] = ["clashes", "questions:open", "ruleset:default", "ruleset:coordination", "ruleset:documents", "ruleset:issue"];
+export type RiskSource = "clashes" | "questions:open" | `ruleset:${"default" | "coordination" | "documents" | "issue" | "constructability"}`;
+export const RISK_SOURCES: readonly RiskSource[] = ["clashes", "questions:open", "ruleset:default", "ruleset:coordination", "ruleset:documents", "ruleset:issue", "ruleset:constructability"];
 
 export type RiskLocatedBy = "point" | "element" | "level";
 

@@ -435,7 +435,7 @@ function turnDepthMm(system: MepSystem, size: RunSize, domain: RouteRun["domain"
 }
 
 /** Nodes of the route in 3D, anchors included, before fittings are chosen. */
-function routeNodes(b: RouteBuilder, start: Anchor | null, end: Anchor | null, source: Map<RunPoint, number>, turnDepth: (a: Anchor) => number, slopeAngles: readonly number[] = [45], heightGiven = false): RunPoint[] {
+function routeNodes(b: RouteBuilder, start: Anchor | null, end: Anchor | null, source: Map<RunPoint, number>, turnDepth: (a: Anchor) => number, slopeAngles: readonly number[], heightGiven: boolean, graded: boolean): RunPoint[] {
   const { cmd } = b;
   const tol = b.model.settings.connectorToleranceMm;
   const len = (mm: number): string => lengthText(mm, unitSystemOf(b.model));
@@ -495,6 +495,11 @@ function routeNodes(b: RouteBuilder, start: Anchor | null, end: Anchor | null, s
       return [P, round3(p3(P.x, P.y, elev))];
     }
     if (Math.abs(P.z - elev) > tol) {
+      // The starting height of a graded straight does not set the far port's
+      // height. Keep both ports fixed and let pitchNodes check the fall.
+      if (graded && a === end && start?.ref && !isVertical(start.outward) && !lastRise &&
+          (plan.length === 0 || (plan.length === 1 && plan[0] && samePlan(plan[0], P))) &&
+          isPitchedOrLevel({ start: start.position, end: P })) return [P];
       // A waypoint sets the final height independently of the route's
       // starting height. Omitting the latter cannot change that waypoint.
       const fixedEnd = a === end && lastRise !== undefined;
@@ -729,18 +734,6 @@ function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "rou
   // Keep the source index separate from persisted coordinates, including when a route doubles back.
   const source = new Map<RunPoint, number>();
   const freeHeading = arbitraryPipeHeadings(cmd.domain, system.systemKind);
-  // Two fixed ports determine the pitch and bearing of a straight reach.
-  let nodes = freeHeading && start && end && cmd.from?.kind === "part" && cmd.to?.kind === "part" && cmd.points.length === 0
-    ? [start.position, end.position]
-    : routeNodes(b, start, end, source, turnDepth, riseSlopes, given.elevationMm !== undefined);
-  const ownAt = (point: RunPoint | undefined) => {
-    const index = point && source.get(point);
-    return index === undefined ? undefined : cmd.points[index]?.fitting;
-  };
-  if (nodes.length < 2) refuse("invalid_value", "A route needs at least two points far enough apart");
-  if (profile && (b.otherLevels.size > 0 || nodes.some((point) => Math.abs(point.z - (nodes[0]?.z ?? point.z)) > 0.001))) {
-    refuse("unsupported_geometry", "A profile path stays level. Use separate level runs instead of a riser or slope");
-  }
   const minStraight = model.settings.minStraightMm;
   const pipe = cmd.domain === "pipe";
   const autoPumped =
@@ -764,6 +757,19 @@ function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "rou
     refuse("invalid_value", `${system.name} stays level unless you give a slope; give the slope with the flow (1/8" per ft, say) so it drains back by gravity`);
   }
   const graded = gravity || (onRequest && cmd.slopeInPerFt !== undefined);
+
+  // Two fixed ports determine the pitch and bearing of a straight reach.
+  let nodes = freeHeading && start && end && cmd.from?.kind === "part" && cmd.to?.kind === "part" && cmd.points.length === 0
+    ? [start.position, end.position]
+    : routeNodes(b, start, end, source, turnDepth, riseSlopes, given.elevationMm !== undefined, graded);
+  const ownAt = (point: RunPoint | undefined) => {
+    const index = point && source.get(point);
+    return index === undefined ? undefined : cmd.points[index]?.fitting;
+  };
+  if (nodes.length < 2) refuse("invalid_value", "A route needs at least two points far enough apart");
+  if (profile && (b.otherLevels.size > 0 || nodes.some((point) => Math.abs(point.z - (nodes[0]?.z ?? point.z)) > 0.001))) {
+    refuse("unsupported_geometry", "A profile path stays level. Use separate level runs instead of a riser or slope");
+  }
 
   // Gravity liquid, and a system given a slope it takes on request: level legs fall towards the downstream end. A fixed connection keeps its height; a branch on a stack finds its own.
   if (graded && cmd.size.shape === "pipe") {

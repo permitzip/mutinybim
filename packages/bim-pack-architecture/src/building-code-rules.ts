@@ -33,7 +33,7 @@ function notMeasured(el: BimElement, rule: string, section: string, words: strin
   return { rule, section, status: "unverified", elementIds: [el.id], subject: "check failed", at: { level: "", x_ft: 0, y_ft: 0, z_ft: 0 }, message: clip(`${words}: ${reasonOf(err)}`) };
 }
 
-const measured = BUILDING_CODE_CHECKS.map((check): RuleDef => ({
+const measuredRule = (check: BuildingCodeCheck): RuleDef => ({
   id: check.id,
   title: check.title,
   version: 1,
@@ -61,15 +61,16 @@ const measured = BUILDING_CODE_CHECKS.map((check): RuleDef => ({
       });
     }
   },
-}));
+});
+const measured = BUILDING_CODE_CHECKS.map((check) => ({ check, rule: measuredRule(check) }));
 
 // Accepting missing evidence must never suppress a later measured violation.
 // Several checks can lack evidence on the very same slab, so keep the check
 // id in the subject. The originating check owns all limits and its off switch.
 export const BUILDING_CODE_UNVERIFIED_RULE = "architecture.building_code_unverified";
-const enabledChecks = (ctx: RuleContext) => ctx.once("architecture.code.enabled", () => measured.flatMap((rule, index) => {
+const enabledChecks = (ctx: RuleContext) => ctx.once("architecture.code.enabled", () => measured.flatMap(({ check, rule }) => {
   const { enabled, params } = resolveRuleConfig(rule, ctx.config);
-  return enabled ? [{ check: BUILDING_CODE_CHECKS[index]!, params }] : [];
+  return enabled ? [{ check, params }] : [];
 }));
 const unverified: RuleDef = {
   id: BUILDING_CODE_UNVERIFIED_RULE,
@@ -78,7 +79,7 @@ const unverified: RuleDef = {
   pack: "architecture",
   severity: "info",
   scope: "element",
-  kinds: [...new Set(measured.flatMap((rule) => rule.kinds ?? []))],
+  kinds: [...new Set(measured.flatMap(({ rule }) => rule.kinds ?? []))],
   reads: ["level"],
   limits: "Uses the enabled building-code checks and their configured limits. checks.buildingCode lists missing evidence alongside passes and failures.",
   // A linked stair is no element of ours to run on.
@@ -111,7 +112,7 @@ const unverified: RuleDef = {
   },
 };
 
-export const BUILDING_CODE_RULES: readonly RuleDef[] = [...measured, unverified];
+export const BUILDING_CODE_RULES: readonly RuleDef[] = [...measured.map(({ rule }) => rule), unverified];
 
 export interface BuildingCodeReviewOptions {
   /** The parameters in force for a rule id (declared defaults with stored settings over them). */

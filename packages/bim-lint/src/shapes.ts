@@ -328,18 +328,23 @@ function placedCells(blocks: readonly CutBlock[], part: PartInstance, baseMm: nu
 }
 
 /** Mark only a fallback actually used by the narrow phase, for reporting. */
-const approximations = new WeakMap<readonly Convex[], "mesh" | "features" | "loft envelopes">();
+type PartApproximation = "mesh" | "features" | "loft envelopes";
+const approximations = new WeakMap<readonly Convex[], PartApproximation>();
+/** The fallback used for these pieces, independent of how a finding describes it. */
+export function partShapeBasis(pieces: readonly Convex[]): PartApproximation | undefined {
+  return approximations.get(pieces);
+}
 export function usesMeshHulls(pieces: readonly Convex[]): boolean {
-  return approximations.get(pieces) === "mesh";
+  return partShapeBasis(pieces) === "mesh";
 }
 function partApproximation(pieces: readonly Convex[]): string | undefined {
-  const source = approximations.get(pieces);
+  const source = partShapeBasis(pieces);
   return source === "mesh" ? "mesh hulls" : source === "features" ? "feature boxes" : source;
 }
 
 /** Whether a part was measured on boxes round its features, holes filled, and not on its own shape. */
 export function measuredOnOutline(pieces: readonly Convex[]): boolean {
-  const source = approximations.get(pieces);
+  const source = partShapeBasis(pieces);
   return source === "features" || source === "loft envelopes";
 }
 
@@ -864,6 +869,19 @@ export function isSweptElbow(el: RunFitting): boolean {
   return el.fittingType === "elbow" && !!el.family && el.ports.every(port => len3(sub3(el.position, port.position)) < 1);
 }
 
+/**
+ * Back-to-back swept bends meet at one tangent point. The straight between
+ * their axes has no body of its own. Overlapping takeoffs and malformed
+ * segments stay unread, so an empty shape alone never proves clearance.
+ */
+export function isTangentJoint(elements: Elements, el: BimElement): boolean {
+  if (el.kind !== "run_segment" || el.flex || !el.links.start || !el.links.end) return false;
+  const a = elements[el.links.start.elementId], b = elements[el.links.end.elementId];
+  if (a?.kind !== "run_fitting" || b?.kind !== "run_fitting" || !isSweptElbow(a) || !isSweptElbow(b)) return false;
+  const piece = straightPiece(elements, el);
+  return piece.cutStart > 0 && piece.cutEnd > 0 && Math.abs(piece.lengthMm) <= 1e-6;
+}
+
 /** The element as a body, or null when it has no body the lint tests (annotations, documents, systems). */
 export function elementShape(elements: Elements, el: BimElement, levelElevationByName: (name: string) => number | null, onUnread?: (err: unknown) => void): ElementShape | null {
   switch (el.kind) {
@@ -1072,7 +1090,8 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
         return { role: "structure", ...(named === null ? { layer: el.partition?.level ?? "" } : {}), box: aabbOfPoints(pieces.flatMap((c) => c.points)), pieces: () => pieces };
       }
       const rad = el.placement?.kind === "point" && el.placement.rotationDeg ? (el.placement.rotationDeg * Math.PI) / 180 : 0;
-      if (Math.abs(rad) > 1e-6) {
+      // Every turn counts: a long column turned by a hair still reaches past its square outline, and 3D draws it turned.
+      if (rad !== 0) {
         const cos = Math.cos(rad);
         const sin = Math.sin(rad);
         const hx = el.size.x / 2;
