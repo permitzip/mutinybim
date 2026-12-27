@@ -321,6 +321,8 @@ describe("sheetProof", () => {
       const hits = (model: ModelState) => sheetProof(model, "s-1", { labelsOnly }).findings.filter((f) => f.kind === "collision");
       expect(hits(m)).toEqual([]);
       const expected = [expect.objectContaining({ ids: expect.arrayContaining(["check", "v-plan"]), message: expect.stringContaining(heading.text) })];
+      // Proof can reuse the cached full print, which lacks the optional proof inputs.
+      buildSheetSceneFor(covered, "s-1", { projectName: "" });
       expect(hits(covered)).toEqual(expected);
       expect(hits(covered)).toEqual(expected);
       expect(hits(shifted)).toEqual([]);

@@ -143,6 +143,12 @@ export interface CallerBranchActions {
    * no proposals leaves it out.
    */
   proposals?(input: { readonly session: AgentSession; readonly branches?: readonly BranchRef[] }): Promise<readonly MergeProposalRecord[] | BranchProposalsRead>;
+  /**
+   * The branch revision the session's branch is up for review at, null when it has no open merge proposal, or
+   * undefined when `proposeMerge` would be refused or the host can't tell. A save's answer asks this, so it reads
+   * the stored record only and never the model. Optional: without it a save says nothing about proposals.
+   */
+  submittedHead?(input: { readonly session: AgentSession }): Promise<number | null | undefined>;
 }
 
 /** A proposal as the host's review store would save it: the branch and target heads and the parts it pins. */
@@ -656,6 +662,7 @@ export interface MergeIntoSessionInput {
   readonly target: string;
   readonly summary?: string;
   readonly resolutions?: readonly ScriptBranchMergeIntoResolution[];
+  readonly includeIds?: readonly string[];
   readonly closeSource?: boolean;
   /** true: plan only, nothing saved. */
   readonly preview: boolean;
@@ -705,6 +712,7 @@ export async function mergeIntoBranchSession(input: MergeIntoSessionInput): Prom
     ...(input.preview ? { preview: true } : {}),
     ...(input.summary ? { summary: input.summary } : {}),
     ...(input.resolutions && input.resolutions.length > 0 ? { resolutions: input.resolutions.map(r => "elementIds" in r ? { choose: r.choose, elementIds: [...r.elementIds] } : r) } : {}),
+    ...(input.includeIds !== undefined ? { includeIds: [...input.includeIds] } : {}),
     ...(input.closeSource ? { closeSource: true } : {}),
     ...(input.expect ? { expect: input.expect } : {}),
   });
@@ -832,9 +840,7 @@ export function sessionBranchActions(store?: ActiveBranchStore, proposals: Merge
         });
       },
 
-      async mergeInto(input) {
-        return mergeIntoBranchSession(input);
-      },
+      mergeInto: mergeIntoBranchSession,
 
       async close({ session, target, reason }) {
         const result = await closeBranchSession({ session, target, ...(reason !== undefined ? { reason } : {}) });
@@ -915,6 +921,13 @@ export function sessionBranchActions(store?: ActiveBranchStore, proposals: Merge
 
       async proposals({ session }) {
         return proposals.list(proposalScope(session));
+      },
+
+      async submittedHead({ session }) {
+        const branch = session.branch();
+        if (!branch || !session.mergeAvailable()) return undefined;
+        const open = proposals.list(proposalScope(session)).find((p) => p.branchId === branch.branchId);
+        return open ? open.branchHead : null;
       },
     };
   };

@@ -6,7 +6,7 @@ import { DEFAULT_ANNOTATION_CROP_OFFSET_MM, dualScaleLabel, resolveViewElement, 
 import { cleanPolygon, isAxisAlignedRectPolygon, polygonBounds } from "../drawing/polygon-clip";
 import { NORTH_ARROW_RADIUS_MM, drawNorthArrow, viewportNorthArrow } from "../drawing/north";
 import { STANDARD_SHEET_CAP_RATIO, printedTextBox, textMaskReach, usesCourier } from "../drawing/printed-text";
-import { viewportAnnotation } from "../drawing/proof-viewports";
+import { viewportTextAt } from "../drawing/proof-viewports";
 import type { Primitive } from "../drawing/sheet";
 import { normalizeLevelName, viewLevelNames } from "../levels";
 import { resolveTextStyle, type ResolvedTextLook } from "../organization/model";
@@ -926,7 +926,7 @@ export function viewTitleInk(
     // needs to be clear, even where its N does not reach the note.
     for (let i = from; i < to; i++) {
       const p = prims[i];
-      if (p?.kind === "text") Object.assign(p, { [viewportAnnotation]: { viewId: view.id, ...(part === "north arrow" ? { arrow: box } : {}) } });
+      if (p?.kind === "text") viewportTextAt.set(p.at, { viewId: view.id, ...(part === "north arrow" ? { arrow: box } : {}) });
     }
     return [{ part, min: box.min, max: box.max }];
   });
@@ -1034,6 +1034,8 @@ export interface EnlargedPlanCommandInput {
   readonly scale?: number;
   /** Optional head label overriding the automatic detail number. */
   readonly label?: string;
+  /** Print the enlarged view name beside the bubble (default true). */
+  readonly showLabel?: boolean;
   /** Optional callout head bubble position in model mm; defaults just outside the upper-left corner. */
   readonly head?: Vec2;
   /** Optional discipline override; defaults to the parent plan's discipline. */
@@ -1111,6 +1113,7 @@ export function enlargedPlanCommands(model: Pick<ModelState, "elements">, input:
       callout: {
         viewId: input.viewId,
         ...(input.label?.trim() ? { label: input.label.trim() } : {}),
+        ...(input.showLabel !== undefined ? { showLabel: input.showLabel } : {}),
         ...(useCustomPoly && cleanedPoly ? { boundary: cleanedPoly } : {}),
       },
     },
