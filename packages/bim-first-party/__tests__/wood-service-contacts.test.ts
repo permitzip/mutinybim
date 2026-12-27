@@ -50,6 +50,15 @@ describe("engineered wood, by the maker's stated rows", () => {
   const bore = (o: Partial<MemberCut> = {}): MemberCut => ({ shape: "bore", from: 2.75, to: 6.75, alongFrom: 40, alongTo: 44, round: true, ...o });
   const words = (mm: number) => `${Math.round((mm / IN) * 100) / 100} in`;
   const judge = (c: MemberCut, rules: readonly HoleRule[] = [ROW], m = joist, others: readonly MemberCut[] = []) => judgeEngineered(m, c, others, rules, words);
+  it("requires evidence of bearing only for rows that could authorize this hole", () => {
+    const rules = [{ ...ROW, max_mm: 60, from_support_mm: 300 }, { ...ROW, max_mm: 20, from_support_mm: 0 }];
+    const unknown = { ...joist, bearingMm: null };
+    const hole = (mm: number) => bore({ from: 4, to: 4 + mm / IN, alongTo: 40 + mm / IN });
+    expect(judge(hole(50), rules, unknown)).toMatchObject({ status: "insufficient", missing: "the member's supports" });
+    expect(judge(hole(15), rules, unknown).status).toBe("ok");
+    expect(judge(hole(20.1), rules, unknown).status).toBe("insufficient");
+    expect(judge(hole(60.1), rules, unknown).status).toBe("over");
+  });
   it("with no rule stated it is missing information, and names the maker's document", () => {
     expect(judge(bore(), [])).toMatchObject({ status: "insufficient", missing: `Example Wood Co. SAMPLE: hole chart for ${JOIST}, with its revision` });
     expect(judge(bore(), [{ ...ROW, members: ["another"] }])).toMatchObject({ status: "insufficient" });
@@ -170,6 +179,20 @@ describe("in the model", () => {
   }, 60_000);
 
   const rows: HoleRuleSpec[] = [{ members: [JOIST], shape: "round", max: inch(6), fromSupport: inch(12), spacing: inch(8), flange: inch(1.5), source: "SAMPLE hole chart", revision: "A" }];
+  it("keeps the other holes on a joist in the spacing check when one service is selected", async () => {
+    const m = await run(house, (ctx) => {
+      ids.a1 = pipe(ctx, "A1", 4, 46, 98 + 4.75);
+      ids.a2 = pipe(ctx, "A2", 4, 46 + 10 / 12, 98 + 4.75);
+      structural.holeRules(ctx, ids.ijoist!, rows);
+    });
+    const full = contacts(m, [ids.ijoist!]);
+    const picked = contacts(m, [ids.ijoist!], { services: [m.elements[ids.a1!] as never] });
+    expect(picked.contacts).toEqual(full.contacts.filter((c) => c.serviceId === ids.a1));
+    expect(picked.contacts[0]).toMatchObject({ class: "prohibited_cut", why: expect.stringMatching(/another hole/) });
+    expect(picked.dependsOn).toContain(ids.a2);
+    expect(picked.options.every((o) => o.serviceId === ids.a1)).toBe(true);
+  });
+
   it("an I-joist's web asks for the hole chart until its row is stated; a flange is never cut", async () => {
     const m = await run(house, (ctx) => { ids.w = pipe(ctx, "W", 4, 46, 98 + 4.75); });
     expect(contacts(m, [ids.ijoist!]).contacts[0]).toMatchObject({ class: "insufficient", clause: "R502.8.2", missing: `Example Wood Co. SAMPLE: hole chart for ${JOIST}, with its revision` });
@@ -233,6 +256,7 @@ describe("in the model", () => {
     const only = { services: [m.elements[ids.u!] as never] };
     expect(contacts(m, [ids.floor!], only).contacts).toEqual([]);
     expect(contacts(m, [ids.floor!], { ...only, clearanceMm: IN }).contacts).toMatchObject([{ class: "clearance", gapMm: expect.closeTo(0.4375 * IN, 1) }]);
+    expect(contacts(m, [ids.floor!], { ...only, clearanceMm: 0.4375 * IN + 0.1 }).contacts[0]?.class).toBe("clearance");
     expect(contacts(m, [ids.floor!], { ...only, clearanceMm: 0.4 * IN }).contacts).toEqual([]);
   });
 

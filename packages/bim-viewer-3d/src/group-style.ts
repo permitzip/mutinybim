@@ -13,14 +13,21 @@ export const GROUP_STYLE: Record<RenderGroup, { color: number; roughness: number
   wall: { color: 0xdedbd5, roughness: 0.9, metalness: 0 },
   slab: { color: 0xc9c6c0, roughness: 0.95, metalness: 0 },
   structure: { color: 0x9aa3ab, roughness: 0.8, metalness: 0.1 },
+  ground: { color: 0x9aa3ab, roughness: 0.8, metalness: 0.1 },
   riser: { color: 0x7a5bd8, roughness: 0.45, metalness: 0.3 },
   furnishing: { color: 0xb59a7a, roughness: 0.85, metalness: 0 },
   insulation: { color: 0xe8d9a8, roughness: 0.95, metalness: 0, opacity: 0.35 },
   mounting_plane: { color: 0x8fb3d9, roughness: 0.9, metalness: 0, opacity: 0.25 },
   filler: { color: 0x3c3a37, roughness: 0.42, metalness: 0.32 },
   closure: { color: 0xb7b1a6, roughness: 0.5, metalness: 0 },
+  translucent: { color: 0xb8c0c8, roughness: 0.78, metalness: 0.05, opacity: 0.28 },
   glazing: { color: 0x7ba9c4, roughness: 0.06, metalness: 0.28, opacity: 0.36 },
 };
+
+/** A see-through envelope must not shadow the parts inside it, drawn alone or in a batch. */
+export function castsShadow(group: RenderGroup | undefined): boolean {
+  return group !== "glazing" && group !== "translucent" && group !== "mounting_plane";
+}
 
 export const PART_GROUP: Readonly<Record<PartCategory, RenderGroup>> = {
   mechanical_equipment: "equipment",

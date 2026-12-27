@@ -35,6 +35,12 @@ export type AnchorageSpec = Omit<WoodAnchorageInput, "aci" | "load_level" | "dem
 
 interface Load { readonly name: string; readonly kind: AnchorDemand["kind"] | null; readonly basis: "asd" | "lrfd"; tension_lb: number; along_lb: number; across_lb: number; readonly source: string }
 
+// One row must cover the entire simultaneous demand. Taking a scalar maximum
+// per direction would discard tension + shear interaction and the seismic case.
+function covers(row: AnchorDemand, load: Pick<Load, "kind" | "tension_lb" | "along_lb" | "across_lb">): boolean {
+  return row.kind === load.kind && row.tension_lb >= load.tension_lb && row.along_lb >= load.along_lb && row.across_lb >= load.across_lb;
+}
+
 export function anchorageOf(elements: Readonly<Record<string, BimElement>>, s: AnchorageSetting, points: readonly { readonly id: string; readonly demands: readonly ConnectorDemand[]; readonly to: { readonly kind: string } }[], lateral: LateralSystemRead | null): AnchorageRead {
   const open: string[] = [];
   const loads: Load[] = [];
@@ -65,25 +71,32 @@ export function anchorageOf(elements: Readonly<Record<string, BimElement>>, s: A
   const code = codeRecordFor(elements, "aci318", WOOD_ANCHORAGE_CALC_ID, WOOD_ANCHORAGE_RULES);
   if (!code.ok) open.push(code.reason);
   const r = Math.round;
-  const signature = inputDigest([s.anchorage, s.at, s.kind ?? null, s.demands ?? null, code.ok ? code.record.edition : null, loads.map((l) => [l.name, l.kind, l.basis, r(l.tension_lb), r(l.along_lb), r(l.across_lb)])]);
+  const signature = inputDigest([s.anchorage, s.at, s.kind ?? null, s.demands ?? null, code.ok ? code.record.edition : null, loads.map((l) => [l.name, l.kind, l.basis, l.tension_lb, l.along_lb, l.across_lb])]);
   let demands: AnchorDemand[] = [];
   if (s.demands) {
     demands = [...s.demands];
-    // A stated load may not leave out, or come under, what the model already puts on the anchors.
-    for (const [k, way] of [["tension_lb", "uplift"], ["along_lb", "shear along"], ["across_lb", "shear across"]] as const) {
-      const [own, stated] = [Math.max(0, ...loads.map((l) => l[k])), Math.max(...demands.map((d) => d[k]))];
-      if (own > stated + 1) open.push(`the loads stated for it have ${r(stated)} lb of ${way}, less than the ${r(own)} lb the model itself has. State strength-level loads that cover it`);
+    for (const l of loads) {
+      if (!l.kind) {
+        open.push(`say what kind of load ${l.name} is: gravity, wind or seismic (kind)`);
+        break;
+      }
+      if (demands.some((d) => covers(d, l))) continue;
+      const same = demands.filter((d) => d.kind === l.kind);
+      const short = ([["tension_lb", "uplift"], ["along_lb", "shear along"], ["across_lb", "shear across"]] as const).find(([k]) => same.every((d) => d[k] < l[k]));
+      const reason = short && same.length ? `${r(Math.max(...same.map((d) => d[short[0]])))} lb of ${short[1]}, less than the ${r(l[short[0]])} lb in the model. ` : "";
+      open.push(`${reason}State one strength-level ${l.kind} load covering ${l.name} with its uplift and both shears together.`);
+      break;
     }
   }
   else if (!loads.length) open.push("nothing in the model lifts it or pushes it sideways: state the strength-level loads in demands");
   else if (loads.some((l) => l.basis === "asd")) open.push("its loads are ASD, and ACI 318 anchors take strength-level loads. None is converted: state the strength-level loads in demands");
   else for (const l of loads) {
     if (!l.kind) { open.push(`say what kind of load ${l.name} is: gravity, wind or seismic (kind)`); break; }
-    demands.push({ name: l.name, kind: l.kind, tension_lb: Math.round(l.tension_lb * 10) / 10, along_lb: Math.round(l.along_lb * 10) / 10, across_lb: Math.round(l.across_lb * 10) / 10, source: l.source });
+    demands.push({ name: l.name, kind: l.kind, tension_lb: l.tension_lb, along_lb: l.along_lb, across_lb: l.across_lb, source: l.source });
   }
-  const use = (d: AnchorDemand) => Math.max(d.tension_lb, d.along_lb, d.across_lb);
-  // The calc takes 60: the ones left out are no larger in any direction than one that is in.
-  demands = demands.filter((d, k) => !demands.some((o, j) => j !== k && o.kind === d.kind && o.tension_lb >= d.tension_lb && o.along_lb >= d.along_lb && o.across_lb >= d.across_lb && (use(o) > use(d) || o.tension_lb + o.along_lb + o.across_lb > d.tension_lb + d.along_lb + d.across_lb || j < k)));
+  // The calc takes 60. Retain every non-dominated demand, preferring the
+  // first of any duplicates.
+  demands = demands.filter((d, k) => !demands.some((o, j) => j !== k && covers(o, d) && (j < k || !covers(d, o))));
   const base = { id: s.id, connection: "connection" in s.at ? s.at.connection : null, segments: "sill" in s.at ? s.at.sill : [], signature, state: !s.checkedFor ? "unrecorded" : s.checkedFor === signature ? "current" : "stale" } as const;
   if (open.length || !code.ok) return { ...base, status: "incomplete", result: null, open, input: null };
   const input = { ...s.anchorage, mark: s.id, aci: { edition: code.record.edition, source_reference: code.record.source }, load_level: "strength", demands } as WoodAnchorageInput;

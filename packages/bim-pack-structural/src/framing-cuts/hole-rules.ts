@@ -82,7 +82,7 @@ export interface HoleVerdict {
   readonly source?: string;
 }
 const IN = 25.4;
-const EPS = 0.25;
+const EPS = 1e-6; // Numerical noise in mm, not an allowance on a manufacturer limit.
 
 /** One cut in an engineered member against the maker's stated rows. `others`: the member's other cuts. */
 export function judgeEngineered(m: EngineeredMember, c: MemberCut, others: readonly MemberCut[], rules: readonly HoleRule[], words: (mm: number) => string, problems: readonly string[] = []): HoleVerdict {
@@ -102,10 +102,8 @@ export function judgeEngineered(m: EngineeredMember, c: MemberCut, others: reado
   const rows = mine.filter((r) => r.shape === shape);
   if (rows.length === 0) return { status: "insufficient", why: `the rules stated for ${m.label} have no ${shape} hole`, missing: chart };
   if (m.pastSupport) return { status: "insufficient", why: "it reaches past a support, or runs over one between its ends, and a hole's distance from that one isn't worked out here", missing: `${m.maker ?? `the maker of ${m.label}`}: its rule for a hole in a continuous or cantilevered ${m.label}` };
-  if (m.bearingMm === null && rows.every((r) => r.from_support_mm > 0)) return { status: "insufficient", why: "the framing doesn't say what carries this member, so its distance from a support isn't known", missing: "the member's supports" };
   const size = to - from;
-  const [b0, b1] = m.bearingMm ?? [0, 0];
-  const fromSupport = Math.min(a - b0, m.lengthMm - b1 - b);
+  const fromSupport = m.bearingMm === null ? null : Math.min(a - m.bearingMm[0], m.lengthMm - m.bearingMm[1] - b);
   // Two cuts that meet along the member are one hole here, and it is judged as big as both by its own reader.
   const gap = others.reduce((least, o) => Math.min(least, Math.max(a, o.alongFrom * IN) - Math.min(b, o.alongTo * IN)), Infinity);
   const fails = (r: HoleRule): string[] => {
@@ -115,14 +113,18 @@ export function judgeEngineered(m: EngineeredMember, c: MemberCut, others: reado
       ...(size > r.max_mm + EPS ? [`${words(size)} ${shape === "round" ? "across" : "high"}, over ${words(r.max_mm)}`] : []),
       ...(shape === "rectangular" && r.max_length_mm === undefined ? ["the row gives no length for a rectangular hole"] : []),
       ...(shape === "rectangular" && r.max_length_mm !== undefined && b - a > r.max_length_mm + EPS ? [`${words(b - a)} long, over ${words(r.max_length_mm)}`] : []),
-      ...(fromSupport < r.from_support_mm - EPS ? [`${words(Math.max(0, fromSupport))} from a support: ${words(r.from_support_mm)} is the least`] : []),
+      ...(fromSupport !== null && fromSupport < r.from_support_mm - EPS ? [`${words(Math.max(0, fromSupport))} from a support: ${words(r.from_support_mm)} is the least`] : []),
       ...(gap < r.spacing_mm - EPS ? [`${words(Math.max(0, gap))} from another hole: ${words(r.spacing_mm)} is the least`] : []),
       ...(within(zone?.depth_from, zone?.depth_to, from, to, m.depthMm) ? [] : ["outside the part of the depth the maker allows"]),
       ...(within(zone?.span_from, zone?.span_to, a, b, m.lengthMm) ? [] : ["outside the part of the span the maker allows"]),
     ];
   };
   const tried = rows.map((r) => ({ r, why: fails(r) })).sort((x, y) => x.why.length - y.why.length);
-  const [best] = tried;
+  // A row waiving the setback cannot waive it for a larger hole on another row.
+  // Prefer an independently demonstrable pass, regardless of table order.
+  const supported = (r: HoleRule) => fromSupport !== null || r.from_support_mm === 0;
+  const best = tried.find(({ r, why }) => supported(r) && !why.length) ?? tried[0];
+  if (best && !best.why.length && !supported(best.r)) return { status: "insufficient", why: "the framing doesn't say what carries this member, so its distance from a support isn't known", missing: "the member's supports" };
   if (!best) return { status: "insufficient", why: `no hole rule is stated for ${m.label}`, missing: chart };
   const source = `${best.r.source}, ${best.r.revision}`;
   return best.why.length ? { status: "over", why: `outside the maker's stated rule: ${best.why.join("; ")}`, source } : { status: "ok", why: `${words(size)} ${shape} hole within the maker's stated rule (${source})`, source };

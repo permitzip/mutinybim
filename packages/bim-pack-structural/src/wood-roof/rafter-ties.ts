@@ -95,7 +95,9 @@ export function rafterTieForces(v: z.output<typeof rafterTiesSchema>): RafterTie
     for (const x of [at, ...(w > 0 ? [Math.min(at, r / w), Math.min(run, Math.max(at, (r - push * rise) / w))] : [])]) if (Math.abs(moment(x)) > Math.abs(worst.m)) worst = { m: moment(x), x };
   }
   const up = v.net_uplift_psf === undefined ? null : v.net_uplift_psf * width;
-  const pull = up === null ? null : (up * ((a + b) / 2) ** 2) / 2 / ridge;
+  // Uniform reversing load: each seat takes up * (a + b) / 2.
+  // Taking moments about the ridge leaves up * a * b / 2 on either side.
+  const pull = up === null ? null : (up * a * b) / (2 * ridge);
   return { tieLb: push * v.every, reactionsLb: [va, vb], rafterMomentLbFt: worst.m, momentAtFt: worst.x, ridgePullLb: pull === null ? null : pull * (v.collar_every ?? 1), inLowerThird: v.tie_above_plate_in <= v.ridge_above_plate_in * LOWER_THIRD + 1e-9 };
 }
 

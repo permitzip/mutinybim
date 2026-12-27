@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { unitSystemOf, type BimElement, type ModelState, type UnitSystem } from "@permitzip/bim-kernel";
 import {
-  beamPocketValue, cutList, fixtureBackingValue, FRAMING_KEYS, plateSpliceValue, openingOverrideValues, framingSetsByWall, headerOf, lumberOf, planWallFramingSave, planWallFramingUnsave, readFramingSettings, savedFramingPartIds,
+  beamPocketValue, cutList, fixtureBackingValue, FRAMING_KEYS, plateSpliceValue, openingOverrideValues, framingSetsByWall, headerOf, lumberOf, otherWallMaterial, planWallFramingSave, planWallFramingUnsave, readFramingSettings, savedFramingPartIds,
   WALL_FRAMING_CATEGORY, WALL_FRAMING_CLASS, wallFramingOf, type FramingRole, type OpeningOverride,
 } from "@permitzip/bim-pack-structural";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
@@ -339,6 +339,8 @@ export const wallFraming = {
       ...(overrides ?? {}),
       ...detailValues(call, spec),
     };
+    const other = otherWallMaterial(elements, wall.id, "wood");
+    if (other) fail(call, `${other.words}.`);
     const existing = framingSetsByWall(elements).get(wall.id)?.[0];
     if (existing) {
       if (spec.id !== undefined && spec.id !== existing.id) fail(call, `wall ${wall.id} is already framed by ${existing.id}. Change that set (leave id out), or delete it first.`);

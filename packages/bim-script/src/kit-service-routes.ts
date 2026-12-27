@@ -202,7 +202,7 @@ function readBuilt(built: { readonly model: ModelState; readonly ids: readonly s
       const m = measurePair(s.pieces, body.pieces, clearMm + 1);
       gap = Math.min(gap, m.kind === "overlap" ? 0 : m.gapMm);
     }
-    if (gap >= clearMm - 0.1) continue;
+    if (gap > 0 && gap >= clearMm - 1e-6) continue;
     if (around.through.has(body.id)) notes.add(`It meets ${body.name}, as the run does now.`);
     else reasons.push(body.outer ? `not known: only a shape round ${body.name} is known, and the route is near it` : gap <= 0 ? `it runs into ${body.name}` : `${fineLengthText(gap, units)} from ${body.name}: ${fineLengthText(clearMm, units)} is the clearance stated`);
   }

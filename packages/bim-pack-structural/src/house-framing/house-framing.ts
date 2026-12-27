@@ -3,7 +3,8 @@ import { beamTopZ, clipPolygonToConvex, elementsOfKind, lengthText, levelOf, sig
 import { FLOOR_ZONE_MM } from "../gravity-transfer/transfer-from-model";
 import { BEARING_TOLERANCE_MM, beamSectionBox, floorFramingOf, floorSetsByFloor, type FloorFramingRead } from "../wood-floor/floor-framing-from-model";
 import { FLOOR_FRAMING_CATEGORY, FLOOR_FRAMING_CLASS, FLOOR_KEYS, floorSettingValues, sawnStock, type FloorGirderSetting } from "../wood-floor/floor-framing-settings";
-import { framingSetsByWall, wallFramingOf } from "../wood-framing/wall-framing-from-model";
+import { framingSetsByWall } from "../wall-material";
+import { wallFramingOf } from "../wood-framing/wall-framing-from-model";
 import { FRAMING_KEYS, WALL_FRAMING_CATEGORY, WALL_FRAMING_CLASS } from "../wood-framing/wall-framing-settings";
 import { roofFramingOf, roofSetsByRoof, type RoofFramingRead } from "../wood-roof/roof-framing-from-model";
 import { isConvex } from "../wood-roof/roof-framing-members";

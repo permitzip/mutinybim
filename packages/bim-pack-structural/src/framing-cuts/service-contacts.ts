@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { elementsOfKind, fineLengthText, type BimElement, type UnitSystem } from "@permitzip/bim-kernel";
+import { elementsOfKind, fineLengthText, organizationOf, phasesCoexist, type BimElement, type UnitSystem } from "@permitzip/bim-kernel";
 import { aabbOverlap, growAabb, measurePair, type P3 } from "@permitzip/bim-pack/runtime";
 import { roofFramingOf } from "../wood-roof/roof-framing-from-model";
 import { isRoofFraming } from "../wood-roof/roof-framing-settings";
@@ -67,7 +67,7 @@ export const trussContactsAsContacts = (r: TrussContactsRead, units: UnitSystem,
   const judged: { class: ServiceContactClass; why: string } = c.gapMm === null
     ? { class: "prohibited_cut", why: `it touches ${piece}${c.also.length ? ` and ${c.also.length} more` : ""} of truss ${r.mark}. A truss member or plate is not cut or moved: ask ${r.supplier}` }
     : clearanceMm === undefined ? { class: "review", why: `through the open web of truss ${r.mark}, nearest ${piece}: no clearance is stated to compare that with` }
-      : c.gapMm < clearanceMm - 0.5 ? { class: "clearance", why: `through the open web of truss ${r.mark}, nearest ${piece}: ${fineLengthText(clearanceMm, units)} is the clearance stated` }
+      : c.gapMm < clearanceMm - 1e-6 ? { class: "clearance", why: `through the open web of truss ${r.mark}, nearest ${piece}: ${fineLengthText(clearanceMm, units)} is the clearance stated` }
         : { class: "permitted", why: `through the open web of truss ${r.mark}, nearest ${piece} (${fineLengthText(clearanceMm, units)} stated)` };
   return { serviceId: c.serviceId, systemId: c.systemId, hostId: r.trussId, member: c.piece.id, role: c.piece.kind, size: c.piece.size, clause: "", at: c.at, supplier: r.supplier, ...judged, ...(c.gapMm !== null ? { gapMm: c.gapMm } : {}), ...(c.approximation ? { approximation: c.approximation } : {}) };
 });
@@ -90,7 +90,10 @@ export function serviceContactsOf(elements: Elements, hostIds: readonly string[]
   const contacts: ServiceContact[] = [];
   const notChecked: string[] = [NOT_CHECKED];
   const dependsOn = new Set<string>();
-  const services = options.services ?? [...elementsOfKind(elements, "run_segment"), ...elementsOfKind(elements, "run_fitting"), ...elementsOfKind(elements, "part")];
+  // A selection limits the answer, never the set of cuts affecting a hole.
+  const nearby = [...elementsOfKind(elements, "run_segment"), ...elementsOfKind(elements, "run_fitting"), ...elementsOfKind(elements, "part")];
+  const services = options.services ?? nearby;
+  const selected = options.services && new Set<string>(options.services.map((s) => s.id));
   const clear = options.clearanceMm;
   const advice: { serviceId: string; hostId: string; owner: "trade" | "structural"; text: string }[] = [];
   const hosts = new Set(hostIds.flatMap((id) => { const el = elements[id]; return [id, ...(el && isRoofFraming(el) ? roofFramingOf(elements, el, units)?.trusses.map((t) => t.partId) ?? [] : [])]; }));
@@ -108,8 +111,9 @@ export function serviceContactsOf(elements: Elements, hostIds: readonly string[]
       }
       continue;
     }
-    const read = isWoodFramingSet(host) ? framingCutsOf(elements, host, units, { ...options, services }) : null;
+    const read = isWoodFramingSet(host) ? framingCutsOf(elements, host, units, { ...options, services: nearby }) : null;
     if (!read) { notChecked.push(`${id} is not wood framing or a wood truss`); continue; }
+    for (const g of read.groups) dependsOn.add(g.runId);
     for (const d of read.dependsOn) dependsOn.add(d);
     if (read.stale) notChecked.push(`${id} was saved as parts and has changed since: this reads the framing as it would be now, not the saved parts`);
     for (const g of read.groups) for (const o of g.options) advice.push({ serviceId: g.runId, hostId: id, ...o });
@@ -117,20 +121,22 @@ export function serviceContactsOf(elements: Elements, hostIds: readonly string[]
     contacts.push(...besideMembers(elements, host, units, services, new Set([...read.groups.map((g) => g.runId), ...read.folded]), clear));
   }
   contacts.sort((a, b) => rank(a.class) - rank(b.class) || (a.serviceId < b.serviceId ? -1 : a.serviceId > b.serviceId ? 1 : a.member < b.member ? -1 : 1));
-  return { contacts, options: advice, notChecked: [...new Set(notChecked)], dependsOn: [...dependsOn] };
+  return { contacts: selected ? contacts.filter((c) => selected.has(c.serviceId)) : contacts, options: selected ? advice.filter((o) => selected.has(o.serviceId)) : advice, notChecked: [...new Set(notChecked)], dependsOn: [...dependsOn] };
 }
 
 /** Services that cut nothing in a set, and touch a member or come within the stated clearance: each one's nearest member. */
 function besideMembers(elements: Elements, set: BimElement, units: UnitSystem, services: readonly FramingService[], cutting: ReadonlySet<string>, clearanceMm: number | undefined): ServiceContact[] {
+  const org = organizationOf({ elements, connections: [] });
   const far = Math.max(1, clearanceMm ?? 0);
   const solids = cutBoxesOf(elements, set, units).boxes.map((box) => { const solid = boxSolid(box); const p = solid.points; const of = (k: "x" | "y" | "z", f: (...v: number[]) => number) => f(...p.map((q) => q[k])); return { box, solid, aabb: { min: { x: of("x", Math.min), y: of("y", Math.min), z: of("z", Math.min) }, max: { x: of("x", Math.max), y: of("y", Math.max), z: of("z", Math.max) } } }; });
   return services.flatMap((service): ServiceContact[] => {
+    if (!phasesCoexist(org, set, service)) return [];
     const body = cutting.has(service.id) ? null : serviceBodyOf(elements, service);
     if (!body) return [];
     const near = solids.filter((s) => aabbOverlap(growAabb(s.aabb, far), body.box)).map((s) => { const m = measurePair(body.pieces(), [s.solid], far + 1); return { ...s, gap: m.kind === "overlap" ? 0 : m.gapMm }; }).sort((a, b) => a.gap - b.gap)[0];
     if (!near || near.gap > far) return [];
-    const touches = near.gap <= 1;
-    if (!touches && (clearanceMm === undefined || near.gap >= clearanceMm - 0.5)) return [];
+    const touches = near.gap <= 1e-6 && !clearanceMm;
+    if (!touches && (clearanceMm === undefined || near.gap >= clearanceMm - 1e-6)) return [];
     const at = { x: (Math.max(near.aabb.min.x, body.box.min.x) + Math.min(near.aabb.max.x, body.box.max.x)) / 2, y: (Math.max(near.aabb.min.y, body.box.min.y) + Math.min(near.aabb.max.y, body.box.max.y)) / 2, z: (Math.max(near.aabb.min.z, body.box.min.z) + Math.min(near.aabb.max.z, body.box.max.z)) / 2 };
     return [{
       serviceId: service.id, systemId: body.systemId, hostId: set.id, member: near.box.key, role: near.box.role, size: near.box.size, clause: "", at, gapMm: near.gap, ...(body.approximation ? { approximation: body.approximation } : {}),
