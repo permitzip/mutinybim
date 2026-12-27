@@ -10405,7 +10405,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseStagedUnit(m));
   // Sheet G-980: the questions as the BCF 3.0 topics the bcf export writes, read from the questions each time it prints.
   m = runCmds(m, showcaseBcfTopicsSheet());
-  // Sheet G-993 (#2298): the starter metric set read from the model each time it prints, with its values digest.
+  // Sheet G-997 (#2298): the starter metric set read from the model each time it prints, with its values digest.
   m = runCmds(m, showcaseMetricsPackageSheet());
   m = runCmds(m, showcaseCo2Control(m));
   // G-466 (#2317): a grouped schedule row with one locked marker; editing the row changes the other two.

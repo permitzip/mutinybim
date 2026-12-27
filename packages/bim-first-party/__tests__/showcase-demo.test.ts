@@ -1536,8 +1536,8 @@ describe("createShowcaseDemoModel", () => {
       "G-980",
       "G-985",
       "G-988",
-      "G-993",
       "G-995",
+      "G-997",
       "M-101",
       "M-152",
       "M-153",
@@ -2404,9 +2404,9 @@ describe("createShowcaseDemoModel", () => {
         // One live schedule: room 101's asset register (showcase-asset-register.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-g970-asset-register")).toBe(true);
-      } else if (sh.number === "G-993") {
+      } else if (sh.number === "G-997") {
         // One five-row schedule. Check the actual metric labels, missing value and digest.
-        expect(scene.textBlocks?.some((block) => block.itemId === "note-g993-metrics-package")).toBe(true);
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-g997-metrics-package")).toBe(true);
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
         for (const text of ["Starter metrics, 4 of 5 computed", "Slab plan area", "Open questions", "NOT AVAILABLE", "Values digest sha512:"]) {
           expect(printed).toContain(text);

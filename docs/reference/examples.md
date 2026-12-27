@@ -36745,7 +36745,7 @@ export default defineScript({
 
 ## Metrics package for a performance-based contract
 
-Computes an agreed metric set on the saved revision (slab plan area, rooms, open questions, a saved RTU-1 analysis value and the site's energy use intensity), each value with its unit, source and state, and the set and result digests both parties can compare; writes the package as a JSON file (G-993 on Showcase). The site EUI has no saved run, so it reads not_available with the reason, never filled in.
+Computes an agreed metric set on the saved revision (slab plan area, rooms, open questions, a saved RTU-1 analysis value and the site's energy use intensity), each value with its unit, source and state, and the set and result digests both parties can compare; writes the package as a JSON file (G-997 on Showcase). The site EUI has no saved run, so it reads not_available with the reason, never filled in.
 
 Run it: `npm run example -- metrics-package --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/metrics-package.ts`](../../packages/bim-script/examples/metrics-package.ts).
 
@@ -36755,7 +36755,7 @@ Run it: `npm run example -- metrics-package --showcase`, or paste it to an assis
  * A metrics package for a performance-based or integrated-delivery
  * contract: the metric set the parties agreed, computed on the saved
  * revision this script opened, each value with its unit, source and state,
- * and digests both parties can compare. On Showcase, sheet G-993 prints the
+ * and digests both parties can compare. On Showcase, sheet G-997 prints the
  * starter set live from the model.
  *
  * A metric set is data: each metric names a read of the model and that

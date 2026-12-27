@@ -3,7 +3,7 @@
  * A metrics package for a performance-based or integrated-delivery
  * contract: the metric set the parties agreed, computed on the saved
  * revision this script opened, each value with its unit, source and state,
- * and digests both parties can compare. On Showcase, sheet G-993 prints the
+ * and digests both parties can compare. On Showcase, sheet G-997 prints the
  * starter set live from the model.
  *
  * A metric set is data: each metric names a read of the model and that

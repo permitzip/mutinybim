@@ -8,7 +8,7 @@ import { onCompleteWorking } from "./working";
  * A metrics package for performance-based and integrated-delivery contracts
  * (#2298): the agreed metric set computed on the saved revision this script
  * opened, each value with its unit, source and state, and digests the parties
- * can compare. The same reads print on Showcase sheet G-993 and go into the
+ * can compare. The same reads print on Showcase sheet G-997 and go into the
  * `metrics-json` export.
  */
 

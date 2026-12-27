@@ -18,10 +18,10 @@ function table(m: ModelState) {
   return evaluateFormSchedule(m, view.props.formSchedule);
 }
 
-describe("G-993 metrics package", () => {
-  it("puts G-993 in the sheet list once, with the starter metrics table on it", () => {
-    expect(model.elements[METRICS_PACKAGE_SHOWCASE_SHEET]).toMatchObject({ kind: "sheet", number: "G-993", title: "METRICS PACKAGE" });
-    expect(Object.values(model.elements).filter((e) => e.kind === "sheet" && Reflect.get(e, "number") === "G-993")).toHaveLength(1);
+describe("G-997 metrics package", () => {
+  it("puts G-997 in the sheet list once, with the starter metrics table on it", () => {
+    expect(model.elements[METRICS_PACKAGE_SHOWCASE_SHEET]).toMatchObject({ kind: "sheet", number: "G-997", title: "METRICS PACKAGE" });
+    expect(Object.values(model.elements).filter((e) => e.kind === "sheet" && Reflect.get(e, "number") === "G-997")).toHaveLength(1);
     const placed = Object.values(model.elements).filter((e) => e.kind === "viewport" && Reflect.get(e, "sheetId") === METRICS_PACKAGE_SHOWCASE_SHEET).map((e) => Reflect.get(e, "viewId"));
     expect(placed).toEqual([METRICS_PACKAGE_SHOWCASE_VIEW]);
     const svg = print(model);
@@ -48,7 +48,7 @@ describe("G-993 metrics package", () => {
     const actor = { id: "campus-eor", name: "Campus EOR", kind: "human" as const };
     const commit = (head: ModelState, command: Command, history: readonly Changeset[] = []) => {
       const result = withUpgradePolicy(() => true, () => planCommit(head, [], {
-        idempotencyKey: "g993-" + command.type, baseRevision: head.revision, actor, command,
+        idempotencyKey: "g997-" + command.type, baseRevision: head.revision, actor, command,
       }, () => "2026-12-27T10:00:00.000Z", history));
       if (!result.ok) throw new Error(result.error.message);
       return result;
