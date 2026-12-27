@@ -547,7 +547,7 @@ function checkMarkerLevel(reader: TrackedReader, viewType: ViewElement["viewType
   if (viewType !== "section" && viewType !== "elevation") fail("Only a section or elevation can clear its level or set a separate marker level.", [viewId]);
   if (patch.markerLevelId != null) {
     if (!peerReads(VIEW_MARKER_LEVEL_FEATURE)) fail(MARKER_LEVEL_UNREAD, [viewId]);
-    live(reader, patch.markerLevelId, "level", "The marker level");
+    live(reader, patch.markerLevelId, "level", "Marker level");
   }
 }
 

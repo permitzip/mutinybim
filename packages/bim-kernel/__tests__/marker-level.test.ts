@@ -46,7 +46,7 @@ it("rejects an invalid floor, a plan and older peers, including on restoration",
   expect(m.refused(create, older)).toMatch(/older version/);
   m.ok(create);
   const stored = toDocumentRecord(m.head.elements.cut as ViewElement);
-  expect(m.refused(patch({ markerLevelId: "p1" }))).toMatch(/level/i);
+  expect(m.refused(patch({ markerLevelId: "p1" }))).toMatch(/not a marker level/i);
   expect(m.refused({ type: "duplicate_view", viewId: "cut", newViewId: "dup" }, older)).toMatch(/older version/);
   expect(m.refused({ type: "create_view_template", viewTemplateId: "tpl", name: "Template", locks: ["pack_props"], props: { markerLevelId: "L2" } })).toMatch(/section/);
   expect(m.refused(patch({ markerLevelId: "L1" }), older)).toMatch(/older version/);
