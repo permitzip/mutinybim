@@ -356,6 +356,7 @@ import { PARTS_ON_SIDE_SYSTEM, showcasePartsOnSide, showcasePartsOnSideSheet } f
 import { showcaseRailingPieces, showcaseRailingPiecesSheet } from "./showcase-railing-pieces";
 import { showcaseTypeEditReach, showcaseTypeEditReachSheet } from "./showcase-type-edit-reach";
 import { landIfcLayers, showcaseIfcLayersSheet } from "./showcase-ifc-layers";
+import { showcaseDefaultCropFrame, showcaseDefaultCropSheet, showcaseDefaultCropViews } from "./showcase-default-crops";
 import { showcaseSunkenBasin, showcaseSunkenBasinSheet } from "./showcase-sunken-basin";
 import { RISER_TAKEOFF_SYSTEM, showcaseDuctRiserTakeoffRuns, showcaseDuctRiserTakeoffSheet, showcaseRiserDamper } from "./showcase-duct-riser-takeoffs";
 import { showcaseTurnedPlan } from "./showcase-turned-plan";
@@ -9792,6 +9793,11 @@ function buildShowcase(modelId: string): ModelState {
   // model's default 3D box (a foot past its deepest body) printed from the model as it stands here.
   m = runCmds(m, showcaseSunkenBasin());
   m = runCmds(m, showcaseSunkenBasinSheet(m));
+
+  // A-1117: new views measure the height of the decks and the reach of the passing grids.
+  m = runCmds(m, showcaseDefaultCropFrame());
+  m = runCmds(m, showcaseDefaultCropViews(m));
+  m = runCmds(m, showcaseDefaultCropSheet(m));
 
   // M-404: a supply fan's external static pressure with the sound attenuator, balancing damper and diffuser on
   // the path counted from the pressure drop entered for each, and the diffuser with nothing entered named instead.

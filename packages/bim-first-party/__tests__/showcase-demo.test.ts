@@ -928,7 +928,7 @@ describe("createShowcaseDemoModel", () => {
     for (const axis of hallAxes) {
       expect(model.elements[`propagation-hall-axis-${axis}`]).toMatchObject({ kind: "grid", label: `H-${axis.slice(2).toUpperCase()}` });
     }
-    expect(count("grid")).toBe(30 + hallAxes.length);
+    expect(count("grid")).toBe(30 + hallAxes.length + 4); // A-1117 adds four radial grid lines.
     // Three building roofs plus the P-001 vent detail, M-212 wing, A-202 partition,
     // A-501 cool roof, A-1097 gable roof, A-1110 clay barrel tile gable, the M-307 stand-in roof, A-203's five bays, the one A-204's
     // sloped wall follows, A-205's three, the A-1109 gable roof with openings
@@ -1572,6 +1572,7 @@ describe("createShowcaseDemoModel", () => {
       mullionSheet,
       glassSheet,
       storefrontInWallSheet,
+      "A-1117",
       wallOpeningSheet,
       regionSheet,
       connectorSheet,
