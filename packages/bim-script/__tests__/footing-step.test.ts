@@ -229,6 +229,17 @@ describe("building.footingStep", () => {
 });
 
 describe("the struct.footing_step rule", () => {
+  it("reads a leg under a flush strip as buried only with full plan and elevation contact", async () => {
+    const m = await abrupt(12);
+    const cover = (width: number, depth: number, thickness: number) => apply(m, (ctx) => {
+      building.footing(ctx, { id: "CAP", level: "L1", at: p(20 + width / 2, 0), width: units.ft(width), depth: units.ft(depth), thickness: units.in(thickness), baseOffset: units.in(-12), mark: "CAP" });
+    });
+    expect(findFootingSteps((await cover(20, 2, 12)).elements)).toEqual([]);
+    for (const candidate of [await cover(19, 2, 12), await cover(20, 1.98, 12), await cover(20, 2, 11)]) {
+      expect(findFootingSteps(candidate.elements)).toEqual([expect.objectContaining({ highId: "HI", lowId: "LO" })]);
+    }
+  });
+
   it("says an abrupt step has its bottom dropping right at the riser", async () => {
     const findings = stepFindings(await abrupt(16));
     expect(findings).toHaveLength(1);

@@ -4,7 +4,7 @@
  * S-541: the typical footing step. The detail is drawn from the planner, the model holds the same step, and the
  * footing-step rule finds nothing wrong with it.
  */
-import { buildSheetSceneFor, sceneToSvg, type ModelState } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, sceneToSvg, sheetProof, type ModelState } from "@permitzip/bim-kernel";
 import { installedFirstPartyPacks, PackSet, runPackLint } from "@permitzip/bim-pack";
 import { FOOTING_STEP_RULE_ID, findFootingSteps, readFootingSteps } from "@permitzip/bim-pack-structural";
 import { createShowcaseDemoModel } from "../src/seed/showcase";
@@ -40,11 +40,13 @@ describe("S-541 typical footing step", () => {
     // Two risers: the higher footing to the one between, and that one to the lowest.
     expect(found).toHaveLength(2);
     const set = PackSet.create([...installedFirstPartyPacks()]);
-    const findings = runPackLint(model, set).filter((f) => f.rule === FOOTING_STEP_RULE_ID);
+    // S-629 deliberately includes a failed garden wall step, checked on that sheet.
+    const findings = runPackLint(model, set).filter((f) => f.rule === FOOTING_STEP_RULE_ID && f.elementIds.some((id) => ours.includes(id)));
     expect(findings).toEqual([]);
   });
 
   it("draws the detail with the drops, the run and the notes of the typical step, and saves it as a reusable detail", () => {
+    expect(sheetProof(model, FOOTING_STEP_SHEET).findings).toEqual([]);
     const svg = sceneToSvg(buildSheetSceneFor(model, FOOTING_STEP_SHEET, { projectName: "Showcase" })).replace(/\u00a0/g, " ").replace(/&quot;/g, '"').replace(/&#39;|&#x27;|&apos;/g, "'");
     const missing = ['TYP FOOTING STEP', "2X STEP", "MIN", "2'-0\" MAX", "STEPS SHALL ALIGN", "WITH CMU COURSING", "LAP LENGTH", "REF SCHED", "TYP FTG REINF", "TOF EL", "REF PLAN", 'TYP FOOTING STEP', "NOT A CODE REQUIREMENT"].filter((text) => !svg.includes(text));
     expect(missing).toEqual([]);

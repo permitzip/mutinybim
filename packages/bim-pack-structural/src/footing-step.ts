@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { BimElement } from "@permitzip/bim-kernel";
+import { planAreaCoverage, type BimElement } from "@permitzip/bim-kernel";
+import { readFootingButts } from "./footing-butt";
 import type { Vec2 } from "@permitzip/bim-kernel/types";
 import { drawnFootingThicknessMm, footingPlanOutline, footingTopMm } from "./bodies";
 import { readFootingSteps, toWorld } from "./footing-outline";
@@ -289,6 +290,24 @@ function matchingEnds(strips: Iterable<Strip>) {
   };
 }
 
+/** A leg under a continuous top is concrete below the strip, not another
+ * exposed top. Only a same-phase, flush slab covering the entire lower
+ * footprint proves this. A gap, a cut or a partial overlap keeps the check. */
+function buriedEnd(elements: Elements, high: Strip, low: Strip, neighbors: readonly StripEnd[]): boolean {
+  for (const { strip: cap } of neighbors) {
+    if (cap === low || Math.abs(cap.topMm - high.topMm) > TOL_MM) continue;
+    if (cap.el.phaseCreated !== low.el.phaseCreated || cap.el.phaseDemolished !== low.el.phaseDemolished) continue;
+    if (readFootingSteps(cap.el.values).kind !== "none" || readFootingButts(cap.el.values).kind !== "none") continue;
+    const thickness = drawnFootingThicknessMm(elements, cap.el);
+    if (thickness === null || Math.abs(cap.topMm - thickness - low.topMm) > 1e-5) continue;
+    const target = footingPlanOutline(low.el), cover = footingPlanOutline(cap.el);
+    if (!target || !cover) continue;
+    const measured = planAreaCoverage({ outline: target }, [], [{ outline: cover }]);
+    if (typeof measured !== "string" && measured.uncoveredArea.value === 0) return true;
+  }
+  return false;
+}
+
 /**
  * Every place two straight continuous footings meet end to end, in line and of one width, with tops of footing that
  * differ: the higher one's bottom against the lower one's. Footings that are not straight runs, that meet at an angle
@@ -344,10 +363,12 @@ export function findFootingSteps(elements: Elements): FootingStepFound[] {
   const found: FootingStepFound[] = [];
   for (const strip of runs) {
     for (const end of [0, 1] as const) {
-      for (const other of matches(strip, end)) {
+      const neighbors = [...matches(strip, end)];
+      for (const other of neighbors) {
         // Each joint is reported just once, from its higher strip.
         const riseMm = strip.topMm - other.strip.topMm;
         if (riseMm <= TOL_MM) continue;
+        if (neighbors.length > 1 && buriedEnd(elements, strip, other.strip, neighbors)) continue;
         const profile = profileOf(elements, { strip, end }, other);
         if (profile) found.push({ highId: strip.id, lowId: other.strip.id, riseMm, profile,
           at: mid(strip.ends[end], other.strip.ends[other.end]) });

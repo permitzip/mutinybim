@@ -163,12 +163,12 @@ function detail(): DetailBuilder {
     sector(180, 270);
     if (side === "right") {
       thin(P(cx + 21, cy), P(270, cy));
-      label(cx + 24, cy - 5, "TOF EL", "left");
-      label(cx + 24, cy + 21, "REF PLAN", "left");
+      label(cx + 24, cy - 9, "TOF EL", "left");
+      label(cx + 24, cy + 25, "REF PLAN", "left");
     } else {
       thin(P(cx - 21, cy), P(1012, cy));
-      label(cx - 24 - pxWide("REF PLAN"), cy - 5, "TOF EL", "left");
-      label(cx - 24 - pxWide("REF PLAN"), cy + 21, "REF PLAN", "left");
+      label(cx - 24 - pxWide("REF PLAN"), cy - 9, "TOF EL", "left");
+      label(cx - 24 - pxWide("REF PLAN"), cy + 25, "REF PLAN", "left");
     }
   };
   mark(83, 202, "right");
