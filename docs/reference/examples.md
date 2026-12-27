@@ -15196,7 +15196,7 @@ export default defineScript({
 });
 ```
 
-## VAV drawn path
+## VAV duct connection on a drawn path
 
 A VAV box sits 400 mm clear of a supply trunk. Two waypoints steer a 45-degree dogleg into the trunk's side.
 

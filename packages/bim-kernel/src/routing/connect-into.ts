@@ -353,10 +353,20 @@ function attemptsFor(model: ModelState, end: SourceEnd, trunk: RunSegment, prefi
     const last = drawn[drawn.length - 1];
     if (!last) return [];
     const { at: H, z } = onTrunk(last);
-    const path = off(last, H) <= tol ? drawn : [...drawn, H];
-    if (upDown) return [route(path, firstHeight ?? z)];
-    if (firstHeight !== undefined) return [route(path)];
-    return levelWays(path, z, [...drawn].reverse());
+    const path: readonly PlanPoint[] = off(last, H) <= tol ? drawn : [...drawn, H];
+    const initial = upDown ? firstHeight ?? z : undefined;
+    const ways = [route(path, initial)];
+    // The last point locates the tap. Only free waypoints after the last
+    // specified bend can carry the final rise. Keep the tap and each explicit
+    // height intact, even when the same plan coordinate is visited twice.
+    const tap = path.at(-1)?.elevationMm;
+    if (tap !== undefined && Math.abs(tap - z) > tol) return ways;
+    for (let i = path.length - 2; i >= 0; i--) {
+      if (path[i]?.elevationMm !== undefined) break;
+      // Only construct the next path if the previous one failed.
+      ways.push({ commands: (m) => route(path.map((p, j) => (j === i ? { ...p, elevationMm: r3(z) } : p)), initial).commands(m) });
+    }
+    return ways;
   }
 
   if (upDown) {

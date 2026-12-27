@@ -207,6 +207,29 @@ describe("a drawn connection into a duct", () => {
     expect(validateModel(m.head)).toEqual([]);
   });
 
+  it.each([true, false])("can rise at an unlabelled bend without moving a fixed height (terminal supplied: %s)", (terminal) => {
+    const m = new K15Model();
+    m.ok({ ...host, elevationMm: 4000, points: [{ x: 0, y: 0 }, axis] });
+    m.ok({ ...duct, idPrefix: "stub", elevationMm: 3000, points: [{ x: 1000, y: 5000 }, { x: 2000, y: 5000 }] });
+    const start = { x: 3000, y: 5000, elevationMm: 3000 };
+    const bend = { x: 4000, y: 4000 };
+    const end = terminal ? [{ x: 4000, y: 0, elevationMm: 4000 }] : [];
+    expect(m.refused({ ...join, points: [start, { ...bend, elevationMm: 3000 }, ...end] })).toMatch(/can't join/);
+    // Undo and redo advance the host's version even when its geometry and links are restored.
+    const contents = () => Object.values(m.head.elements).map((el) => ({ ...el, version: 0 }));
+    const before = contents();
+    const cs = m.ok({ ...join, points: [start, bend, ...end] });
+    expect(m.seg("join-1-s3")).toMatchObject({ start: { ...bend, z: 3000 }, end: { ...bend, z: 4000 } });
+    expect(m.takeoffsOn(join.into)[0]?.host?.s).toBe(4000);
+    expect(validateModel(m.head)).toEqual([]);
+    const after = contents();
+    const undo = m.ok({ type: "undo", revision: cs.revision });
+    expect(contents()).toEqual(before);
+    m.ok({ type: "undo", revision: undo.revision });
+    expect(contents()).toEqual(after);
+    expect(validateModel(m.head)).toEqual([]);
+  });
+
   it("keeps a legal square tap closer to the end than automatic routing would choose", () => {
     const m = new K15Model();
     m.head = { ...m.head, settings: { ...m.head.settings, minStraightMm: 300 } };
