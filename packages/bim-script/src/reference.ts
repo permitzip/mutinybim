@@ -10600,6 +10600,54 @@ export type IndirectWasteReview = {
   readonly gap: Measure; readonly edgeMargin: Measure; readonly offsetX: Measure; readonly offsetY: Measure;
 });
 
+export interface ApplianceVentRule {
+  /** The maker's instructions and page. It is printed beside the result. */
+  readonly source: string;
+  /** The longest pipe allowed, with elbows counted. */
+  readonly maxLength?: Measure;
+  /** The nominal pipe size that length is for. */
+  readonly diameter?: Measure;
+  /** What each elbow counts for. Give family for one kind of elbow only, such as a long sweep. */
+  readonly elbows?: readonly { readonly angleDeg: number; readonly counts: Measure; readonly family?: string }[];
+  /** How the exhaust has to rise on its way out, so what condenses runs back: { rise: units.in(0.25), per: units.ft(1) }. */
+  readonly minRise?: { readonly rise: Measure; readonly per: Measure };
+}
+export interface ApplianceVentSpec {
+  readonly appliance: string;
+  readonly rule: ApplianceVentRule;
+  /** For the combustion air pipe, when its limits differ from rule. */
+  readonly airRule?: ApplianceVentRule;
+  /** Only needed when the part's connectors don't say which one it is. */
+  readonly exhaustConnector?: string;
+  readonly airConnector?: string;
+  /** The least distance the maker allows between the two open ends. */
+  readonly minSeparation?: Measure;
+}
+export interface ApplianceVentReview {
+  readonly appliance: string; readonly mark: string;
+  readonly runs: readonly {
+    readonly kind: "exhaust" | "air"; readonly connector: string; readonly source: string;
+    readonly straight: Measure;
+    readonly elbows: readonly { readonly angleDeg: number; readonly family: string | null; readonly count: number; readonly each: Measure | null }[];
+    /** Straight pipe and every elbow's allowance. Null when something on the way couldn't be counted. */
+    readonly equivalentLength: Measure | null;
+    readonly maxLength: Measure | null;
+    readonly diameters: readonly Measure[];
+    readonly endsAt: { readonly x: Measure; readonly y: Measure; readonly z: Measure } | null;
+    /** The part at the end, such as a vent cap. */
+    readonly terminal: string | null;
+    /** The least any level leg rises on its way out, as a ratio. Negative: it falls. Null: no level leg. */
+    readonly leastRise: number | null;
+    readonly status: "within_limit" | "too_long" | "not_known";
+  }[];
+  readonly separation: Measure | null;
+  readonly problems: readonly {
+    readonly problem: "not_connected" | "shared" | "in_line_part" | "fitting_not_counted" | "wrong_size" | "too_long" | "limit_missing" | "elbow_missing" | "falls_away" | "rise_too_small" | "rise_not_drawn" | "too_close";
+    readonly elementIds: readonly string[]; readonly message: string;
+  }[];
+  readonly notChecked: readonly string[];
+}
+
 export interface MarkOpenEndSpec {
   readonly segment: string; readonly end: "start" | "end";
   /** Why it stays open. At most 200 characters. */
