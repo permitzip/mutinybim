@@ -21,10 +21,10 @@ import { OWN_SECTION_IDS } from "../src/seed/showcase-own-sections";
 import { SHELL_CROSSINGS_IDS } from "../src/seed/showcase-shell-crossings";
 import { STUD_SPACE_IDS } from "../src/seed/showcase-stud-space";
 import { HUNG_PANELS_IDS } from "../src/seed/showcase-hung-panels";
-import { asElementId, buildSheetSceneFor, builtinFormTemplate, evaluateFormSchedule, hostedPipeLayout, hostedSlidePlan, straightPiece, openEndsOf, projectIssueVariant, sheetProof, buildViewScene, calloutHead, ceilingGridCellCenter, checkDetailView, clipSegment, columnVerticalSpan, documentIndex, elementValues, frameForViewport, openingCutOf, openingKeepOutZones, hostVoidsOf, evaluateDiagram, orphanedFittingReason, paperTextWidth, planAutoPartMarks, pointInPolygon, resolveElementMaterial, resolveSymbol, resolveViewProps, sceneToSvg, scheduleV2Paper, sheetPaper, sheetViewports, sliceModel, tagLines, TILE_2FT_MM, TILE_4FT_MM, unitSystemOf, validateModel, visiblePlanParts, visibleViewLevelElements } from "@permitzip/bim-kernel";
+import { asElementId, buildSheetSceneFor, builtinFormTemplate, evaluateFormSchedule, hostedPipeLayout, hostedSlidePlan, straightPiece, openEndsOf, projectIssueVariant, sheetProof, buildViewScene, calloutHead, ceilingGridCellCenter, checkDetailView, clipSegment, columnVerticalSpan, documentIndex, viewPlacement, elementValues, frameForViewport, openingCutOf, openingKeepOutZones, hostVoidsOf, evaluateDiagram, orphanedFittingReason, paperTextWidth, planAutoPartMarks, pointInPolygon, resolveElementMaterial, resolveSymbol, resolveViewProps, sceneToSvg, scheduleV2Paper, sheetPaper, sheetViewports, sliceModel, tagLines, TILE_2FT_MM, TILE_4FT_MM, unitSystemOf, validateModel, visiblePlanParts, visibleViewLevelElements } from "@permitzip/bim-kernel";
 import { asRailing, asStair, railingCompliance, railingSpec, stairGeometry, stairLayout } from "@permitzip/bim-pack-architecture";
 import { activeLintRules, DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
-import { decodeFeatureLineRecord, discoverBuildingGeometry } from "@permitzip/bim-pack-civil";
+import { decodeFeatureLineRecord, discoverBuildingGeometry, readSurfacePonding } from "@permitzip/bim-pack-civil";
 import { circuitHomeRunsOnPaper, circuitJoinsOnPaper, collectPlacedLuminaires, ELECTRICAL_SCRIPT_READS, evaluateEgressPhotometrics, evaluateNormalPhotometrics, modelCodeOutsideNec, outageFrom, standbyReport } from "@permitzip/bim-pack-electrical";
 import { createDemoModel } from "@permitzip/bim-pack-mechanical/seed";
 import { plumbingDiagramGraph } from "@permitzip/bim-pack-plumbing";
@@ -676,14 +676,14 @@ describe("createShowcaseDemoModel", () => {
     expect(widths.filter((w) => Math.abs(w - cutOnPaper) < 0.5).length).toBeGreaterThanOrEqual(2);
     expect(widths.filter((w) => Math.abs(w - toOpeningOnPaper) < 0.5).length).toBeGreaterThanOrEqual(1);
     expect(widths.filter((w) => Math.abs(w - cutOnPaper) < 0.5 || Math.abs(w - toOpeningOnPaper) < 0.5).length).toBeGreaterThanOrEqual(3);
-    expect(documentIndex(model).viewportByView.get("view-sec-partial-west")?.sheetId).toBe("sheet-a201");
+    expect(viewPlacement(documentIndex(model), "view-sec-partial-west")?.sheetId).toBe("sheet-a201");
   });
 
   it("labels the architect's rooms Stair 1 on A-101 and Roof Mechanical on the A-106 roof plan (#61 IFC room bodies)", () => {
     const svgOf = (sheetId: string) => sceneToSvg(buildSheetSceneFor(model, sheetId, { projectName: "Showcase" })).replace(/ /g, " ");
     expect(svgOf("sheet-a101")).toContain("STAIR 1");
     expect(svgOf("sheet-a106")).toContain("ROOF MECHANICAL");
-    expect(documentIndex(model).viewportByView.get("view-plan-roof")?.sheetId).toBe("sheet-a106");
+    expect(viewPlacement(documentIndex(model), "view-plan-roof")?.sheetId).toBe("sheet-a106");
   });
 
   it("keeps A-103’s room schedule clear of the Print Room 105 note", () => {
@@ -732,7 +732,7 @@ describe("createShowcaseDemoModel", () => {
     };
     expect(thick("type-swap-partition")).toEqual(["architecture.type.interior_partition", 124, 'Interior partition 4 7/8"']);
     expect(thick("type-swap-cmu")).toEqual(["architecture.type.exterior_cmu_8", 194, 'Exterior 8" CMU']);
-    expect(documentIndex(model).viewportByView.get("view-type-swap")?.sheetId).toBe("sheet-a103");
+    expect(viewPlacement(documentIndex(model), "view-type-swap")?.sheetId).toBe("sheet-a103");
     const svg = sceneToSvg(buildSheetSceneFor(model, "sheet-a103", { projectName: "Showcase" })).replace(/ /g, " ");
     expect(svg).toContain("TYPE SWAP: PARTITION TO 8&quot; CMU");
   });
@@ -1352,7 +1352,9 @@ describe("createShowcaseDemoModel", () => {
       "C-106",
       "C-107",
       "C-108",
+      "C-110",
       "C-111",
+      "C-118",
       "C-301",
       "C-302",
       "E-001",
@@ -1379,6 +1381,7 @@ describe("createShowcaseDemoModel", () => {
       "G-030",
       "G-031",
       "G-032",
+      "G-033",
       "G-057",
       "G-058",
       "G-059",
@@ -1432,6 +1435,7 @@ describe("createShowcaseDemoModel", () => {
       "G-922",
       "G-923",
       "G-924",
+      "G-928",
       "G-931",
       "G-935",
       "G-940",
@@ -1478,6 +1482,7 @@ describe("createShowcaseDemoModel", () => {
       "M-317",
       "M-318",
       "M-319",
+      "M-320",
       "M-401",
       "M-402",
       "M-403",
@@ -1960,6 +1965,10 @@ describe("createShowcaseDemoModel", () => {
         const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
         expect(text.match(/PASS: Stair landing 1/g)).toHaveLength(2);
         expect(text.match(/UNVERIFIED: 2 linked stair/g)).toHaveLength(2);
+      } else if (sh.number === "G-928") {
+        // Two tables read from the linked scan (its wall candidates, then their deviation), plus the note: no drawn views.
+        expect(scene.primitives.length).toBeGreaterThan(50);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("SCAN");
       } else if (sh.number === "G-923") {
         // One table of what the advice for a linked element with no properties says, file by file, plus the note: no drawn views.
         expect(scene.primitives.length).toBeGreaterThan(50);
@@ -2145,6 +2154,11 @@ describe("createShowcaseDemoModel", () => {
         // Text only: the site summary's title, four blocks and footer, with no drawing behind them.
         expect(scene.textBlocks?.filter((block) => block.itemId?.startsWith("g011-"))).toHaveLength(7);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "G-033") {
+        // One bar chart, also on G-032, and a note (showcase-live-charts.test.ts compares the two).
+        expect(scene.primitives.length).toBeGreaterThan(50);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("Room area by use");
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-g033-charts")).toBe(true);
       } else if (sh.number !== "Q-211") {
         expect(scene.primitives.length).toBeGreaterThan(200);
       }
@@ -2424,6 +2438,26 @@ describe("createShowcaseDemoModel", () => {
         // At 7.8 m the rise is 576 mm. At 8.1 m it is 612 mm, over 10% of 6096 mm.
         expect(plain).toContain("STA 0+26.57 ft  /  GRADE EXCEEDED");
       }
+      if (sh.number === "C-110") {
+        expect(svg.replace(/\u00a0/g, " ")).toContain("Where does the yard hold water?");
+        const yards = readSurfacePonding(model.elements);
+        const closed = yards.find(p => p.surfaceId === "gs-c110-yard")?.result;
+        expect(closed?.status).toBe("ok");
+        expect(closed?.pockets).toHaveLength(1);
+        // Sum 120 triangular sectors, then use the pyramid volume formula.
+        const area = 60 * 10_000 ** 2 * Math.sin(Math.PI / 60);
+        const pocket = closed?.pockets[0];
+        expect(pocket?.depthMm).toBeCloseTo(900, 5);
+        expect(pocket?.areaMm2).toBeCloseTo(area, 1);
+        expect(pocket?.volumeMm3).toBeCloseTo(area * 900 / 3, 0);
+        expect(yards.find(p => p.surfaceId === "gs-c110-open")?.result).toMatchObject({ status: "ok", pockets: [] });
+        const unknown = yards.find(p => p.surfaceId === "gs-c110-unknown")?.result;
+        expect(unknown?.pockets).toHaveLength(1);
+        expect(unknown?.pockets[0]).toMatchObject({ classification: "not-proven", unknownReasons: [expect.stringContaining("unknown rim")] });
+        expect(svg).toContain("PONDING");
+        expect(svg).toContain("NO MODELLED POCKET");
+        expect(svg).toContain("NOT PROVEN");
+      }
       if (sh.number === "C-108") {
         const plain = svg.replace(/\u00a0/g, " ");
         for (const issue of ["CROSS SLOPE EXCEEDED", "HIGH CENTRED", "FRONT OVERHANG STRIKE", "REAR OVERHANG STRIKE"]) {
@@ -2431,7 +2465,13 @@ describe("createShowcaseDemoModel", () => {
         }
         expect(plain).toContain("STA 0+11.81 ft  /  GRADE EXCEEDED");
         expect(plain).toContain("880 mm trench");
-        expect(plain).not.toContain("NOT EVALUATED");
+        // The mixed lane keeps its witnessed grade conflict despite missing ground;
+        // the mild lane has no such witness and must remain unevaluated.
+        expect(plain).toContain("SU-30  /  10% grade + gap  /  TERRAIN CONFLICT");
+        expect(plain).toContain("STA 0+00.00 ft  /  GRADE EXCEEDED");
+        expect(plain).toContain("SU-30  /  2% grade + gap  /  TERRAIN NOT EVALUATED");
+        expect(plain).toContain("STA 0+00.00 ft  /  OFF SURFACE");
+        expect(plain.match(/TERRAIN NOT EVALUATED/g)).toHaveLength(1);
       }
       if (sh.number === "C-001") {
         const text = svg.replace(/\u00a0/g, " ");

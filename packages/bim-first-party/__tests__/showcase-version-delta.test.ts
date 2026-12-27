@@ -43,15 +43,26 @@ function commit(head: ModelState, command: Command, history: readonly Changeset[
 describe("Showcase G-935: quantity change between issues", () => {
   it("measures the storm structures and pipes Issue 2 adds, each line with its elements", () => {
     const lines = showcaseVersionDelta(model);
+    // From C-301, CI-1 is 54 ft east of SMH-1, CI-2 is 52 ft away at
+    // 7 degrees west of north, and OF-1 is 18 ft west. The model snaps
+    // each port to whole mm before measuring the three sloped runs.
+    const mm = (feet: number) => Math.round(feet * 304.8);
+    const skew = 7 * Math.PI / 180;
+    const branch = (direction: number) => mm(-14 + 52 * direction) - mm(-14);
+    const east = Math.hypot(mm(40) - mm(-14), mm(-4.40) - mm(-4.85));
+    const north = Math.hypot(branch(-Math.sin(skew)), branch(Math.cos(skew)), mm(-4.45) - mm(-4.75));
+    const west = Math.hypot(mm(-14) - mm(-32), mm(-4.95) - mm(-5.25));
+    expect(lines[3]?.delta).toBeCloseTo((east + north) / 1000, 6);
+    expect(lines[4]?.delta).toBeCloseTo(west / 1000, 6);
     expect(lines.map((l) => l.label)).toEqual([
       "+1 manhole",
       "+1 outfall",
       "+2 storm inlet",
-      '+98 ft of 15" reinforced concrete pipe',
-      '+14 ft of 18" reinforced concrete pipe',
+      '+106 ft of 15" reinforced concrete pipe',
+      '+18 ft of 18" reinforced concrete pipe',
     ]);
     expect(lines.every((l) => !/pipe pipe/i.test(l.label))).toBe(true);
-    expect(lines.find((l) => l.label.startsWith("+98"))?.contributors?.map((c) => c.elementId)).toEqual(["st-101-s1", "st-102-s1"]);
+    expect(lines.find((l) => l.label.startsWith("+106"))?.contributors?.map((c) => c.elementId)).toEqual(["st-101-s1", "st-102-s1"]);
     expect(lines.find((l) => l.label === "+2 storm inlet")?.contributors?.map((c) => c.elementId)).toEqual(["ci-1", "ci-2"]);
   });
 
@@ -73,7 +84,7 @@ describe("Showcase G-935: quantity change between issues", () => {
     expect(JSON.stringify(item)).not.toContain("reinforced concrete pipe");
     expect(model.elements["note-g935-version-change-table"]).toBeUndefined();
     const text = block(model);
-    expect(text).toContain('+98 ft of 15" reinforced concrete pipe | Length | ');
+    expect(text).toContain('+106 ft of 15" reinforced concrete pipe | Length | ');
     expect(text).toContain("+2 storm inlet | Count | CI-1, CI-2");
     expect(text).toContain("Issue 1 (site, before storm) is this model without them, not a saved copy");
     const svg = page(model);
@@ -94,13 +105,13 @@ describe("Showcase G-935: quantity change between issues", () => {
 
   it("prints new lines after a storm pipe is deleted, and the same page again after the undo", () => {
     const before = page(model);
-    expect(before).toContain('+14 ft of 18" reinforced concrete pipe');
+    expect(before).toContain('+18 ft of 18" reinforced concrete pipe');
     const { model: edited, changeset } = commit(model, { type: "delete_elements", ids: ["st-103-s1"], policy: "disconnect" } as Command);
     expect(edited.elements["st-103-s1"]).toBeUndefined();
-    expect(showcaseVersionDelta(edited).map((l) => l.label)).toEqual(["+1 manhole", "+1 outfall", "+2 storm inlet", '+98 ft of 15" reinforced concrete pipe']);
+    expect(showcaseVersionDelta(edited).map((l) => l.label)).toEqual(["+1 manhole", "+1 outfall", "+2 storm inlet", '+106 ft of 15" reinforced concrete pipe']);
     const after = page(edited);
     expect(after).not.toBe(before);
-    expect(after).not.toContain('+14 ft of 18" reinforced concrete pipe');
+    expect(after).not.toContain('+18 ft of 18" reinforced concrete pipe');
     expect(block(edited)).toContain("no longer in the model: st-103-s1");
 
     const { model: undone } = commit(edited, { type: "undo", revision: changeset.revision }, [changeset]);
