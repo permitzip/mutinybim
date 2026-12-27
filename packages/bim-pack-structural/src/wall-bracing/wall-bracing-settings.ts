@@ -87,7 +87,10 @@ const alternate = z.strictObject({
   /** Table R602.10.6.1 (ABW) or Figure R602.10.6.2 (PFH), and the device's allowable load. */
   holdDown: z.strictObject({ needLb: pounds, wallFt: feet(20), haveLb: pounds, source }).optional(),
   /** Table R602.10.6.4, and the strap's allowable load. */
-  strap: z.strictObject({ needLb: pounds, openingFt: feet(20), wallFt: feet(20), ponyFt: z.number().finite().min(0).max(10), haveLb: pounds, source }).optional(),
+  strap: z.strictObject({ needLb: pounds, openingFt: feet(20), wallFt: feet(20), ponyFt: z.number().finite().min(0).max(10), haveLb: pounds, source,
+    /** The wind and the studs its row is for. Without them the reading isn't tied to the basis, and the panel doesn't count. */
+    mph: z.number().finite().min(80).max(250).optional(), exposure: z.enum(["B", "C", "D"]).optional(), studs: z.enum(["2x4", "2x6"]).optional(),
+  }).optional(),
   /** A note kept from before the figure's items were checked one by one. It verifies nothing. */
   figure: z.strictObject({ text: z.string().trim().min(3).max(200), source }).optional(),
   /** Method BV-WSP: why Table R602.10.6.5.4 asks for no hold-down here. */
@@ -136,7 +139,7 @@ export type WallBracingLine = z.infer<typeof line>;
 const BASIS: JsonField<WallBracingBasis> = { key: "struct.wall_bracing_basis", max: 2400, label: "Wall bracing basis", property: "Basis", schema: basis, description: "JSON: dwelling, wind { mph, exposure }, seismic { sdc }, veneer, dead?, upliftPath?, alsoDesigned? { lateral }, each with its source." };
 const STORIES: JsonField<WallBracingStory[]> = { key: "struct.wall_bracing_stories", max: 2400, label: "Wall bracing stories", property: "Stories", schema: z.array(story).min(1).max(5), description: "JSON list: { level, supports: roof | roof_1_floor | roof_2_floors, heightFt, eaveToRidgeFt, source, cripple? }." };
 const LINES: JsonField<WallBracingLine[]> = { key: "struct.wall_bracing_lines", max: 16000, label: "Braced wall lines", property: "Lines", schema: z.array(line).min(1).max(30), description: "JSON list: { id, direction, walls: [{ wall, method, sides?, connection?, panels?, construction?, alternate? }], wind?, seismic?, minPanelIn?, gypsumInside, blocked, holdDown800?, gypsumAt4In?, ends?, designed? }. The table lengths are the engineer's reading, with their source." };
-const CONSTRUCTIONS: JsonField<PanelConstruction[]> = { key: "struct.wall_bracing_constructions", max: 8000, label: "Braced panel constructions", property: "Constructions", schema: z.array(panelConstructionSchema).max(12), description: "JSON list, each named by a wall's construction: { id, source, sheathing?, fasteners?, header?, posts?, bolts?, foundation?, smallHoldDownLb? }. What the engineer states of how a panel is built, checked against the code's least." };
+const CONSTRUCTIONS: JsonField<PanelConstruction[]> = { key: "struct.wall_bracing_constructions", max: 8000, label: "Braced panel constructions", property: "Constructions", schema: z.array(panelConstructionSchema).max(12), description: "JSON list, each named by a wall's construction: { id, source, sheathing?, fasteners?, header?, posts?, bolts?, foundation?, smallHoldDownLb?, details? { header?, studs?, strap?, holdDowns?, bolts?, support? } }. What the engineer states of how a panel is built, checked against the code's least." };
 
 export const wallBracingParameters = (): PackParameterSet["parameters"] => jsonParameters([BASIS, STORIES, LINES, CONSTRUCTIONS], { classId: WALL_BRACING_CLASS, group: "Wall bracing", pset: "MutinyBIM_WallBracing" });
 export const isWallBracing = (el: BimElement | undefined): boolean => el?.kind === "component" && el.classId === WALL_BRACING_CLASS;
