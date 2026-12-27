@@ -1353,6 +1353,7 @@ describe("createShowcaseDemoModel", () => {
       "C-106",
       "C-107",
       "C-108",
+      "C-109",
       "C-110",
       "C-111",
       "C-118",
@@ -2466,6 +2467,13 @@ describe("createShowcaseDemoModel", () => {
         expect(plain).toContain("SU-30  /  2% grade + gap  /  TERRAIN NOT EVALUATED");
         expect(plain).toContain("STA 0+00.00 ft  /  OFF SURFACE");
         expect(plain.match(/TERRAIN NOT EVALUATED/g)).toHaveLength(1);
+      }
+      if (sh.number === "C-109") {
+        const plain = svg.replace(/\u00a0/g, " ");
+        // The pad runs from 0.98 to 1.97 ft. Every lower contour is ground the bucket took.
+        for (const label of ["FG 0'", "FG -1'", "FG -2'"]) expect(plain).toContain(">" + label + "<");
+        expect(plain).toContain("First pass   /   4 bites, 12.0 yd³ in place, 2 truck loads   /   9.17 m³ in place");
+        expect(plain).toContain("Second pass   /   2 bites, 6.0 yd³ in place, 1 truck load   /   4.59 m³ in place");
       }
       if (sh.number === "C-001") {
         const text = svg.replace(/\u00a0/g, " ");

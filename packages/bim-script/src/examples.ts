@@ -1371,6 +1371,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["landscape", "planting", "palm", "royal palm", "sabal palm", "foxtail palm", "date palm", "hedge", "shrub", "ornamental grass", "groundcover", "pool deck", "amenity deck", "chaise lounge", "umbrella", "cabana", "fire pit", "scale figure", "people", "uplight", "string lights", "pool light", "emissive", "dusk", "civil.plant", "civil.amenity", "civil.siteLight"],
   },
   {
+    name: "planting-layout",
+    title: "Fill a planting bed at a set spacing",
+    builds: "An L-shaped groundcover bed with a hole and a palm, a preview of ornamental grass at 3 ft triangular spacing with an 18 in. edge setback and a path kept clear, then the plants themselves with their plant schedule values, and a second run that places nothing.",
+    topics: ["landscape", "planting", "planting layout", "plant spacing", "planting bed", "triangular spacing", "square spacing", "exclusion", "plant schedule", "preview", "civil.plantingLayout", "civil.plant"],
+  },
+  {
     name: "water-features",
     title: "Pool, fountain and pond with water materials",
     builds: "A pool (a recessed tiled floor under a slab of civil.water_pool at its water line), a raised fountain basin (civil.water_fountain) and a pond (civil.water_pond over a gravel bottom, banked by a lawn), a plan deep enough to show the pool floor and the water symbol, and a realistic view that sees through the pool to its tile.",
@@ -1433,6 +1439,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Spot elevations that build a TIN",
     builds: "Places a top of curb, a finished-grade and a meet-existing spot elevation, builds a proposed TIN from the three, reads its elevation at their centroid, and prints their project elevations on a civil plan (C-111).",
     topics: ["civil", "spot elevation", "grading", "tin", "top of curb", "survey", "site plan"],
+  },
+  {
+    name: "civil-bucket-cut",
+    title: "Bucket cuts in a pad, with truck loads",
+    builds: "Builds a proposed pad, cuts four bucket bites out of it, totals the in-place and loose volume and the truck loads, and prints the pad's contours on a civil plan (C-112).",
+    topics: ["civil", "excavation", "bucket", "earthwork", "haul", "truck loads", "grading", "tin"],
   },
   {
     name: "concrete-foundation-design",

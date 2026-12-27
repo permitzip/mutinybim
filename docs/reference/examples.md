@@ -22915,6 +22915,70 @@ export default defineScript({
 });
 ```
 
+## Fill a planting bed at a set spacing
+
+An L-shaped groundcover bed with a hole and a palm, a preview of ornamental grass at 3 ft triangular spacing with an 18 in. edge setback and a path kept clear, then the plants themselves with their plant schedule values, and a second run that places nothing.
+
+Run it: `npm run example -- planting-layout`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/planting-layout.ts`](../../packages/bim-script/examples/planting-layout.ts).
+
+```ts
+/**
+ * Fill one planting bed at a set spacing, look at the places first, then plant them.
+ *
+ * `civil.plantingLayout` works on one bed the script names: a landscape bed zone or a slab, here a
+ * `civil.groundcover` area with a hole in it. The spacing, the edge setback and the pattern are the script's own;
+ * the helper knows no planting rule. Without `create: true` it changes nothing and returns every place.
+ *
+ * With `create: true` the plants are ordinary `civil.plant` parts carrying the plant schedule's values, so they
+ * appear in the schedule. Each id comes from the bed, the plant, the row and the column. Running it again places
+ * nothing twice: a place with a plant closer than one spacing reports as taken.
+ *
+ * Run it: `npm run example -- planting-layout`.
+ */
+import { building, civil, defineScript, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    plant: { type: "boolean", default: true, label: "Place the plants (off: preview only)" },
+  },
+  run(ctx, p) {
+    ctx.note({ publicNote: "Lay out ornamental grass in an entry bed around a tree and a path." });
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    // An L-shaped bed with a hole for a utility box.
+    const bed = civil.groundcover(ctx, {
+      level, id: "entry-bed", species: "Asiatic jasmine",
+      points: [at(0, 0), at(30, 0), at(30, 10), at(12, 10), at(12, 24), at(0, 24)],
+      holes: [[at(4, 14), at(8, 14), at(8, 18), at(4, 18)]],
+    });
+    // One tree already stands in the bed, and a 4 ft path crosses its east end.
+    civil.plant(ctx, { species: "foxtail_palm", level, at: at(6, 6), onSlab: bed, id: "entry-palm", mark: "FP-1" });
+    const layout = {
+      bed,
+      plant: { species: "ornamental_grass", plantHeight: ft(3), mark: "MC" },
+      spacing: ft(3),
+      edgeSetback: ft(1.5),
+      pattern: "triangular",
+      exclusions: [[at(22, -1), at(26, -1), at(26, 11), at(22, 11)]],
+      maxPlants: 100,
+      schedule: { container: "#3 Cont." },
+    } as const;
+
+    const preview = civil.plantingLayout(ctx, layout);
+    ctx.report("Preview", { fits: preview.count, open: preview.open, taken: preview.places.filter((q) => q.status === "taken").map((q) => ({ place: q.id, takenBy: q.takenBy })) });
+    if (!p.plant) return;
+
+    const planted = civil.plantingLayout(ctx, { ...layout, create: true });
+    const again = civil.plantingLayout(ctx, { ...layout, create: true });
+    ctx.report("Planted", { placed: planted.created.length, placedByASecondRun: again.created.length, open: again.open });
+  },
+});
+```
+
 ## Pool, fountain and pond with water materials
 
 A pool (a recessed tiled floor under a slab of civil.water_pool at its water line), a raised fountain basin (civil.water_fountain) and a pond (civil.water_pond over a gravel bottom, banked by a lawn), a plan deep enough to show the pool floor and the water symbol, and a realistic view that sees through the pool to its tile.
@@ -23670,6 +23734,61 @@ export default defineScript({
     const plan = documents.planView(ctx, {
       level, name: "Spot elevations relative to project zero", scale: 48, discipline: "civil",
       crop: { from: { x: ft(290), y: ft(-10) }, to: { x: ft(352), y: ft(40) } },
+    });
+    documents.place(ctx, sheet, plan, { x: units.mm(400), y: units.mm(285) });
+  },
+});
+```
+
+## Bucket cuts in a pad, with truck loads
+
+Builds a proposed pad, cuts four bucket bites out of it, totals the in-place and loose volume and the truck loads, and prints the pad's contours on a civil plan (C-112).
+
+Run it: `npm run example -- civil-bucket-cut`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/civil-bucket-cut.ts`](../../packages/bim-script/examples/civil-bucket-cut.ts).
+
+```ts
+/**
+ * Four bucket bites taken out of a proposed pad, with their truck loads.
+ *
+ * Each bite is 6 ft by 9 ft and tapers to 4.5 ft deep at its centre, so it
+ * holds 3 cubic yards in place. The pad's contours show the cuts on sheet
+ * C-112, and the report totals what was hauled. A bite over a pipe, or over
+ * missing ground, stops the script.
+ *
+ * Run it: `npm run example -- civil-bucket-cut`.
+ */
+import { building, civil, defineScript, documents, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+
+export default defineScript({
+  kind: "layout",
+  // The cut stops at pipes, so the script has to read all of them.
+  reads: { levels: true, kinds: ["civil.grading_surface", "run_segment", "run_fitting", "part"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Cut four bucket bites out of a pad and total the truck loads on C-112." });
+    ctx.label("Cut four bucket bites out of a proposed pad and report the haul");
+    const level = building.level(ctx, { id: "bucket-demo-site", name: "Bucket cut site", elevation: ft(0) });
+
+    // A synthetic pad 400 ft east of the model origin, falling 1 ft to the south.
+    const corner = (x: number, y: number, elevation: number) => ({ x: ft(x), y: ft(y), elevation: ft(elevation) });
+    const pad = civil.buildGradingSurface(ctx, {
+      id: "gs-bucket-demo", name: "Bucket demo pad", role: "proposed", level, featureLineIds: [],
+      spotPoints: [corner(400, 0, 100), corner(440, 0, 100), corner(440, 30, 101), corner(400, 30, 101)],
+    });
+
+    // Made-up site figures. Use your own soil's and your own truck's.
+    const haul = { swellLow: 1.2, swellHigh: 1.35, bankKgPerM3: 1780, payloadKg: 10000, bodyM3: 7.6 };
+    for (const x of [411, 417, 423, 429]) {
+      civil.bucketCut(ctx, { surfaceId: pad, at: { x: ft(x), y: ft(15) }, width: ft(6), length: ft(9), depth: ft(4.5), label: "Footing pad", haul });
+    }
+    ctx.report("Haul", ctx.read("civil.grading_surfaces"));
+
+    const sheet = documents.sheet(ctx, { number: "C-112", name: "Bucket Cuts", discipline: "civil", group: "Civil" });
+    const plan = documents.planView(ctx, {
+      level, name: "Pad after four bucket bites", scale: 48, discipline: "civil",
+      crop: { from: { x: ft(396), y: ft(-4) }, to: { x: ft(444), y: ft(34) } },
     });
     documents.place(ctx, sheet, plan, { x: units.mm(400), y: units.mm(285) });
   },
