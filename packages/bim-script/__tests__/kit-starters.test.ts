@@ -46,6 +46,25 @@ type Line = { element: string; field: string; value: string; from: string; basis
 type Rule = { rule: string; from: string; value: string; set: number; overridden?: true };
 
 describe("the warehouse starter", () => {
+  it.each([1, 2])("keeps the office in the first bay even without a room record (%i bays)", async (bays) => {
+    await expect(run(warehouse, EMPTY, { bays, bayWidth: units.ft(15), officeRoom: false }))
+      .rejects.toThrow(/bayWidth.*office.*first bay/);
+  });
+
+  it("checks the partition against the end wall only when the office is in the last bay", async () => {
+    // A single bay leaves 6 inches between wall axes. Half of each wall takes 6.5 inches.
+    await expect(run(warehouse, EMPTY, { bays: 1, bayWidth: units.in(246), officeRoom: false }))
+      .rejects.toThrow(/bayWidth.*office/);
+    const { model } = await run(warehouse, EMPTY, { bays: 2, bayWidth: units.ft(20), officeRoom: false });
+    expect(model.elements["wh-office-wall-east-1"]?.kind).toBe("wall");
+    expect(model.elements["wh-office"]).toBeUndefined();
+  });
+
+  it("checks that the shell is tall enough for the dock doors and office walls", async () => {
+    await expect(run(warehouse, EMPTY, { clearHeight: units.ft(9), officeRoom: false }))
+      .rejects.toThrow(/clearHeight.*dock doors.*office walls/);
+  });
+
   it("traces every value it writes once, from the rule unless the person gave it", async () => {
     const { model, report } = await run(warehouse, EMPTY);
     const trace = report("Rule trace") as Line[];

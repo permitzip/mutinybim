@@ -81,12 +81,20 @@ export default defineScript({
     const at = (x: number, y: number) => ({ x: units.mm(x0 + x), y: units.mm(y0 + y) });
     const id = (what: string) => `${p.prefix}-${what}`;
 
-    // The model's Level 1 when it has one, else its first level, else a new one.
-    const levels = ctx.model.levels();
-    const level = (levels.find((l) => l.name === "Level 1") ?? levels[0])?.id ?? building.level(ctx, { id: id("level-1"), name: "Level 1", elevation: ft(0) });
     const bays = s.value("bay.count") as number;
     const W = mm("bay.width");
     const D = mm("bay.depth");
+    const OW = mm("office.width");
+    // The partitions stay even when officeRoom is false. In a single bay the east partition
+    // and the end wall run side by side, so their centre lines must also allow for both faces.
+    const minWidth = OW + (bays === 1 ? (mm("partition.thickness") + mm("wall.thickness")) / 2 : 0);
+    if (W < minWidth) throw new Error(`Increase bayWidth to at least ${minWidth.toFixed(1)} mm to fit the office in the first bay.`);
+    const minHeight = Math.max(mm("dock.door_height"), mm("office.wall_height"));
+    if (mm("bay.clear_height") < minHeight) throw new Error(`Increase clearHeight to at least ${minHeight} mm to fit the dock doors and office walls.`);
+
+    // The model's Level 1 when it has one, else its first level, else a new one.
+    const levels = ctx.model.levels();
+    const level = (levels.find((l) => l.name === "Level 1") ?? levels[0])?.id ?? building.level(ctx, { id: id("level-1"), name: "Level 1", elevation: ft(0) });
     const wall = (what: string, from: [number, number], to: [number, number], lengthId: string, heightId: string, thicknessId: string) => {
       const wallId = building.wall(ctx, { level, from: at(...from), to: at(...to), height: len(heightId), thickness: len(thicknessId), id: id(what) });
       s.set(wallId, "length", lengthId);
@@ -120,7 +128,6 @@ export default defineScript({
     }
 
     // The office in the back corner of the first bay: two partitions, a door, and (unless officeRoom is false) the room traced from its walls.
-    const OW = mm("office.width");
     const OD = mm("office.depth");
     wall("office-wall-east", [OW, D], [OW, D - OD], "office.depth", "office.wall_height", "partition.thickness");
     const front = wall("office-wall-south", [OW, D - OD], [0, D - OD], "office.width", "office.wall_height", "partition.thickness");
