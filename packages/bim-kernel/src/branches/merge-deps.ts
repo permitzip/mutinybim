@@ -74,10 +74,20 @@ function hostRefs(el: BimElement): ElementId[] {
   return out;
 }
 
+/** The elements a tag, a dimension or a part not placed yet can't be saved without: what it tags or measures, and the level and space it is planned for. */
+function namedElements(el: BimElement): ElementId[] {
+  const [from, keys]: readonly [unknown, readonly string[]] =
+    el.kind === "tag" ? [el, ["targetId"]]
+    : el.kind === "dimension" ? [el, ["aId", "bId"]]
+    : el.kind === "part" ? [el.planned, ["levelHint", "spaceHint"]]
+    : [null, []];
+  return keys.flatMap((key) => idAt(from, key) ?? []);
+}
+
 /**
- * What a record stands on: its host, type, system and level, the guide its
- * saved slider travels on, the level its placement, anchor or partition
- * names, and the project materials and layer sets it names. Paper references (a markup's sheet, a tag's view) are left out: the
+ * What a record stands on: its host, type, system and level, what it tags,
+ * measures or is planned for, the guide its saved slider travels on, the
+ * level its placement, anchor or partition names, and the project materials and layer sets it names. Paper references (a markup's sheet, a tag's view) are left out: the
  * kernel keeps such a record and reports it as orphaned (#1180), so a merge
  * does the same.
  */
@@ -86,6 +96,7 @@ export function mergeReferencedIds(el: BimElement): ElementId[] {
   if (el.kind === "part" && el.supportedRunId) out.add(el.supportedRunId);
   const guide = el.kind === "part" ? idAt(storedSliderParentRef(el), "partId") : null;
   if (guide) out.add(guide);
+  for (const id of namedElements(el)) out.add(id);
   for (const key of ["levelId", "typeId", "systemId"]) {
     const id = idAt(el, key);
     if (id) out.add(id);
