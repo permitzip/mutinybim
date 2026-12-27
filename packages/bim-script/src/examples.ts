@@ -475,6 +475,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "rigged-character", title: "Make a rigged character from a file walk", fixture: "showcase", builds: "The Showcase's newt, a character kept as a rigged file with 20 bones and a picture of its markings, becomes a part that sways, looks about and walks, to wear or to place. Lists the characters the model has files of, with who made them. Says so if the newt isn't there.", topics: ["glb", "gltf", "rigged", "bones", "skeleton", "import", "character", "animal", "npc", "avatar", "skin", "joints", "game"] },
   { name: "person", title: "A person in work clothes", builds: "A made-up site worker to wear while walking or to stand in a model: a simple, friendly face whose eyes blink, gloved hands that grip what they hold, cloth with folds, a hi-vis vest and a hard hat. Change a table to make someone else.", topics: ["skin", "person", "character", "npc", "avatar", "face", "eyes", "hand", "clothes", "cloth", "folds", "hard hat", "hi-vis", "gloves", "game", "drive", "walk", "wear"] },
   { name: "meeting-lobby", title: "A personal meeting lobby", builds: "A walkable room with three windows and a plan sheet in a blank model. Its owner chooses who can join. For a live project review, use Meet directly in the project.", topics: ["meeting lobby", "personal lobby", "conference room", "meet", "walk", "OAC", "project review"] },
+  { name: "people-by-name", title: "Place people by name", builds: "Somebody stands at an 8 ft counter and somebody walks past it, both named from the list of people the host offers (people.office-man, people.casual-woman) and placed like any part. Each one's file is read only then and stays with the model. Where no files are offered, a plain post stands in each person's place and the result says so.", topics: ["person", "people", "by name", "character", "npc", "figure", "human", "partTypes", "offered people", "walk", "game"] },
   { name: "play-in-a-room", title: "Make a room something people can play with", builds: "A bare room gets a door, a caretaker with a look of its own who walks a round through it, and a toy chest that opens when anyone comes close. The plan and its sheet show the same door and chest. All in one script, tried out without a viewer.", topics: ["game", "play", "character", "npc", "avatar", "toy", "react", "door", "walk", "meeting", "sheet", "make a game", "bring to life"] },
   { name: "walk-game", title: "A game to play in the building", builds: "A small kitchen and dining room with a dinner service to play in it: a chef roasts and plates a turkey, a server takes it to the table, and both race a clock. Also plays it through with NPCs and reports how far each one walked.", topics: ["game", "play", "npc", "role", "score", "timer", "kitchen", "restaurant", "chef", "server", "training", "simulation", "walk", "soft opening"] },
   { name: "haunted-gym", title: "Haunted gym: chasers, hiding places and a floor that gives way", builds: "An old trampoline hall and a spooky game in it: find a key, get the power back on and get out before the mascots tag you. The chasers see you, chase you and lose you; two trampolines creak and let go; wardrobes hide you; a music box makes them stop. Never gory, with a gentle setting. Name another gym's parts and places to play it there, and other avatars to change who chases you. Plays itself through to prove it can be won.", topics: ["game", "haunted", "spooky", "scary", "horror", "jump scare", "chase", "hide", "npc", "monster", "mascot", "ghost", "trampoline", "gym", "falling", "key", "locked door", "lights", "dark", "flashlight", "escape", "walk", "avatar"] },
@@ -1375,8 +1376,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "structural-3d-discipline",
     title: "Structural 3D discipline context",
-    builds: "Creates synthetic W-beam, wall and packaged-unit examples, then saves a Structural 3D view. The beam is shown in ink; architecture and mechanical context stay visible as halftone. Category visibility overrides remain available, and the script performs no design check.",
-    topics: ["structural", "3D view", "discipline", "halftone", "visibility", "category override"],
+    builds: "Creates synthetic W-beam, wall and packaged-unit examples, then saves a Structural 3D view. The beam is shown in ink; architecture and mechanical context stay visible as halftone. Someone walking in the view sees the wall solid and the unit still see-through, as a category override asks. Category visibility overrides remain available, and the script performs no design check.",
+    topics: ["structural", "3D view", "discipline", "halftone", "visibility", "category override", "see-through in a walk"],
   },
   {
     name: "swap-terminal-neck-size",
@@ -2133,6 +2134,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     fixture: "showcase",
     builds: "Lists every grid intersection and wall sleeve on Level 1 by name with its northing, easting and elevation in the saved survey system, and writes them as a CSV point file for a total station or layout tool (G-945 on Showcase). A model with no survey basis gets the points and what to set, with no file.",
     topics: ["layout points", "point file", "total station", "robotic total station", "layout tool", "stakeout", "set out", "field layout", "northing easting", "site coordinates", "state plane", "grid intersections", "sleeves", "csv", "layout-points-csv", "survey basis", "documents.layoutPoints", "G-945"],
+  },
+  {
+    name: "questions-bcf",
+    title: "Questions as a BCF 3.0 file",
+    fixture: "showcase",
+    builds: "Lists every question as the BCF 3.0 topic it becomes (comments from answers and replies, subject elements, the saved 3D view's camera, private notes left out) and writes them as a .bcf file for a coordination tool, subject elements named by the IFC export's GlobalIds (G-980 on Showcase). A model with no questions gets a sentence and no file.",
+    topics: ["bcf", "bcf 3.0", "bcf export", "issues", "coordination", "rfi", "questions", "topics", "viewpoint", "ifc globalid", "solibri", "navisworks", "bimcollab", "documents.bcfTopics", "G-980"],
   },
   {
     name: "similar-spaces",
