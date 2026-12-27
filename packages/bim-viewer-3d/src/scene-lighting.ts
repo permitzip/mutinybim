@@ -7,6 +7,7 @@ import { MM, kernelToScene } from "./coords";
 import { luminance } from "./adaptive-ink";
 import { buildMoodEnvironment, disposeEnvironmentTexture, environmentLight } from "./procedural-textures";
 import { LAMP_DECAY, LampGrid, LampsNear, lampHeadroom, lampReachM, type RoomLamp } from "./room-lamps";
+import { brighter, type RoomsLit } from "./room-light";
 import { lampWhiteness, usedToLamps } from "./lamp-white";
 import { buildIesSpotTexture, buildIesSpotTexture2d } from "./ies-cookie";
 
@@ -338,10 +339,6 @@ const SURROUNDINGS_IN = 0.6;
 
 /** Eyes see less color in the dark: in the deepest they get used to this much less of a lamp's, so a dark mood keeps its glow. */
 const DARK_KEEPS = 0.5;
-
-function brighter(color: THREE.Color, than: THREE.Color): void {
-  color.setRGB(Math.max(color.r, than.r), Math.max(color.g, than.g), Math.max(color.b, than.b));
-}
 
 /** Ceiling lamps nearer each other than this on one storey share their light out. */
 const CROWDED_MM = 3200;
@@ -768,6 +765,12 @@ export function computeSpotTextureBudget(opts: {
   return { maxSpotShadows, maxIesSpotMaps };
 }
 
+function lampsIndoors(lamps: readonly PrecomputedSpotCandidate[]): LampGrid<RoomLamp> {
+  const grid = new LampGrid<RoomLamp>(ROOM_CELL_M);
+  for (const lamp of lamps) if (!lamp.isExterior) grid.add(lamp.pos[0], lamp.pos[2], lamp);
+  return grid;
+}
+
 export class SceneLightingController {
   private preset: SceneLightingPreset = "noon";
   private customConfig: ScenePresetConfig | null = null;
@@ -805,9 +808,13 @@ export class SceneLightingController {
   private lit: ScenePresetConfig | null = null;
   /** The lamps of rooms, by where they are. Null while they don't light the rooms. */
   private roomLamps: LampGrid<RoomLamp> | null = null;
+  /** The same with those that are switched off. */
+  private hungLamps: LampGrid<RoomLamp> | null = null;
   /** Whether the room gives light back of them. By day that is lost in the daylight, and would show outdoors. */
   private roomGivesBack = false;
   private readonly lampsNear = new LampsNear();
+  /** Counts up with every change of what `roomsLit` says. */
+  private roomsVersion = 0;
   /** Where the room round someone was last lit from. */
   private readonly litFrom = new THREE.Vector3(Number.NaN, 0, 0);
   private readonly roomColor = new THREE.Color();
@@ -1110,6 +1117,7 @@ export class SceneLightingController {
    * no material is built again. Grows with the lamps near the camera.
    */
   private lightRoom(): void {
+    this.roomsVersion++;
     const { lit, roomLamps, hemiLight, roomColor } = this;
     const inside = 1 - this.openSky;
     const lamps = this.roomGivesBack && roomLamps && !Number.isNaN(this.litFrom.x);
@@ -1159,8 +1167,7 @@ export class SceneLightingController {
   }
 
   /** Set the light from above and below to the sky's own, or `inside` of the way to what is left of it in a room. */
-  private daylight(lit: ScenePresetConfig, inside: number): { sky: THREE.Color; ground: THREE.Color } {
-    const { color: sky, groundColor: ground } = this.hemiLight;
+  private daylight(lit: ScenePresetConfig, inside: number, { color: sky, groundColor: ground }: { readonly color: THREE.Color; readonly groundColor: THREE.Color } = this.hemiLight): { sky: THREE.Color; ground: THREE.Color } {
     sky.setHex(lit.hemiSkyHex).multiplyScalar(lit.hemiIntensity);
     ground.setHex(lit.hemiGroundHex).multiplyScalar(lit.hemiIntensity);
     if (inside > 0) {
@@ -1176,6 +1183,32 @@ export class SceneLightingController {
       }
     }
     return { sky, ground };
+  }
+
+  /** How each room is lit, whoever looks at it from wherever. Null while rooms have no light of their own. */
+  roomsLit(): RoomsLit | null {
+    const { lit } = this;
+    if (!lit?.lightsRooms) return null;
+    return {
+      version: this.roomsVersion,
+      lamps: this.roomGivesBack ? this.roomLamps : null,
+      hung: this.roomGivesBack && this.roomLamps ? this.hungLamps : null,
+      drawn: (lamp) => (this.spotShown as readonly (RoomLamp | null)[]).includes(lamp),
+      level: (group) => this.lampLevel(group),
+      seen: this.eyes.lamps,
+      day: (sky, ground) => {
+        this.daylight(lit, 1, { color: sky, groundColor: ground });
+        if (!this.standInWanted || this.scene.environment) return;
+        sky.add(this.dayColor.copy(this.standInLight.color).multiplyScalar(this.standInLight.intensity));
+        ground.add(this.dayColor.copy(this.standInLight.groundColor).multiplyScalar(this.standInLight.intensity));
+      },
+      fromAbove: FROM_ABOVE,
+    };
+  }
+
+  /** The share of the surroundings' light and reflections there is in the scene now that is left in rooms. */
+  leftInRooms(): number {
+    return (1 - SURROUNDINGS_IN) / (this.surroundings === null ? 1 : 1 - SURROUNDINGS_IN * (1 - this.openSky));
   }
 
   /** How much of the sky is open over the camera, 1 outdoors to 0 deep inside. It only shows where rooms have a light of their own (`lightsRooms`). */
@@ -1203,7 +1236,7 @@ export class SceneLightingController {
 
   /** Back to the sky's light alone, with no room's in it. */
   private unlightRoom(): void {
-    this.roomLamps = null;
+    this.roomLamps = this.hungLamps = null;
     this.lightSky();
   }
 
@@ -1223,7 +1256,10 @@ export class SceneLightingController {
     applyCandidateToSpot(spot, cand, i < this.maxIesSpotMaps);
     spot.intensity *= this.lampLevel(cand.group);
     this.seenAs(spot.color, cand.whiteness);
-    if (changed) spot.shadow.needsUpdate = true;
+    if (changed) {
+      spot.shadow.needsUpdate = true;
+      this.roomsVersion++;
+    }
     return changed && spot.castShadow;
   }
 
@@ -1352,8 +1388,8 @@ export class SceneLightingController {
     this.spotCandidates = spotCandidates;
     this.roomGivesBack = poolMood !== "day";
     if (cfg.lightsRooms) {
-      this.roomLamps = new LampGrid<RoomLamp>(ROOM_CELL_M);
-      for (const lamp of spotCandidates) if (!lamp.isExterior) this.roomLamps.add(lamp.pos[0], lamp.pos[2], lamp);
+      this.hungLamps = lampsIndoors(all.spotCandidates);
+      this.roomLamps = spotCandidates === all.spotCandidates ? this.hungLamps : lampsIndoors(spotCandidates);
       if (!Number.isNaN(this.litFrom.x)) this.lampsNear.gather(this.roomLamps, this.litFrom);
     }
     this.seeLamps();
@@ -1541,6 +1577,7 @@ export class SceneLightingController {
         if (this.showSpot(spot, shownSpots, slot.cand)) shadowsMoved = true;
       } else {
         // Fewer lamps near than there are lights: the rest would show a lamp twice, or one left behind.
+        if (this.spotShown[shownSpots]) this.roomsVersion++;
         this.spotShown[shownSpots] = null;
         spot.intensity = 0;
       }

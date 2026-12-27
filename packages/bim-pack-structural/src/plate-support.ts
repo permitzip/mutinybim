@@ -1,19 +1,14 @@
 import { clipPolygonToConvex, convexHullCcw, signedPolygonArea, type Vec2 } from "@permitzip/bim-kernel";
 import type { BimElement, ModelState } from "@permitzip/bim-kernel/types";
 import { growAabb, type BodyRecord, type Convex, type RuleContext } from "@permitzip/bim-pack/runtime";
-import { CONTACT_MM, NEAR_MISS_MM } from "./load-path";
 import { memberMaterial } from "./member-material";
-import { chainsCoexist, extendChain, type SupportChain } from "./support-chain";
+import { chainsCoexist, CONTACT_MM, extendChain, NEAR_MISS_MM, PLATE_REACH_MM, PLATE_THICKEST_MM, type SupportChain } from "./support-chain";
 
 /**
  * What carries a wall plate where a beam end rests on it: the stud under the end, or the supports on both sides of it.
  * Position only. Whether the plate can span between them isn't checked.
  */
 
-/** A plate lies flat and is no thicker than this, mm. */
-const PLATE_THICKEST_MM = 4 * 25.4;
-/** How far to each side of an end a plate's support is looked for, mm: as far as the bearing rules look again after an edit. */
-export const PLATE_REACH_MM = 48 * 25.4;
 /** A beam or wall further than this under a plate (a header below cripple studs) isn't what the plate was meant to rest on, mm. */
 const OTHER_NEAR_MISS_MM = 50;
 /** Studs further apart than this, centre to centre, get a note, mm: 16 in. and what rounding adds. Not a code limit. */
