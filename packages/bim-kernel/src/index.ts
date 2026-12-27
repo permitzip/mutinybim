@@ -310,6 +310,7 @@ export * from "./drawing/deliverable-approval";
 export * from "./drawing/phase-readiness";
 // Authoring helpers for add-ons: field-provider writers and readers, form-schedule grids, room-outline geometry.
 export { pushTo } from "./collections";
+export { csvCells, csvLine, csvList, csvListItems, csvPlain, csvTable } from "./csv-cells";
 export * as fieldProviderSupport from "./fields/providers/support";
 export * as formScheduleSupport from "./schedules/forms/support";
 export * as outlineGeometry from "./propose/perimeter";

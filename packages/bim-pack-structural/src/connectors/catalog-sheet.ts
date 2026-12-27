@@ -108,7 +108,8 @@ export const CONNECTOR_CATALOG_BLOCK_DEPENDENCY: BlockDependencyDef = {
 };
 export const CONNECTOR_COMPARISON_BLOCK_DEPENDENCY: BlockDependencyDef = {
   id: CONNECTOR_COMPARISON_SHEET_ID,
-  collect(elements, id, out) {
+  collect(elements, id, out, opts) {
+    if (opts?.calc !== CONNECTOR_COMPARISON_SHEET_ID) return false;
     const el = elements[id];
     if (!el || !isConnectorSet(el)) return false;
     out.add(el.id);
@@ -116,5 +117,5 @@ export const CONNECTOR_COMPARISON_BLOCK_DEPENDENCY: BlockDependencyDef = {
     for (const c of connectorCatalogs(elements)) out.add(c.id);
     return true;
   },
-  couldRead: (elements, id, candidate) => isConnectorSet(elements[id]) && ["wall", "component", "beam", "column", "determination"].includes(candidate.kind),
+  couldRead: (elements, id, candidate, opts) => opts?.calc === CONNECTOR_COMPARISON_SHEET_ID && isConnectorSet(elements[id]) && isConnectorCatalog(candidate),
 };
