@@ -5858,6 +5858,9 @@ export type ConduitRouteStatus = "clear" | "too_close" | "blocked" | "unknown" |
 
 export interface ConduitRouteNeighbour {
   readonly id: string;
+  /** A linked obstacle keeps its source and its placement, even if its IFC ID matches a local element. */
+  readonly linkedModelId?: string;
+  readonly linkedPlacementId?: string;
   readonly name: string;
   /** Clear distance to the conduit's outside. Null when they overlap. */
   readonly gap: Measure | null;

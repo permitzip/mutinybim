@@ -124,6 +124,18 @@ describe("routes.suggestConduit", () => {
     expect(r.rejected[0]?.reasons.join(" ")).toMatch(/can't be measured/);
   });
 
+  it("keeps a linked column with the same ID as a trial member in the clearance check", async () => {
+    const globalId = "conduit-route-trial-s1";
+    const link: LinkedSurfaceSource = { modelId: "arch", linkId: "east", label: "Architecture", elements: [
+      { globalId, name: "Column", ifcClass: "IFCCOLUMN", kind: "column", box: [2800, -300, 0, 3200, 100, 3600] },
+    ] };
+    const read = await suggest(build([]), {}, [link]);
+    expect(read.rejected[0]?.near).toContainEqual(expect.objectContaining({
+      id: globalId, linkedModelId: "arch", linkedPlacementId: "east", gap: null,
+    }));
+    expect(read.suggestions.map(s => s.bends)).toEqual([4, 4]);
+  });
+
   it("keeps away from a linked element's box, and calls a route clear only when every link was read", async () => {
     const link: LinkedSurfaceSource = { modelId: "arch", label: "Architecture", elements: [
       { globalId: "gC", name: "Column", ifcClass: "IFCCOLUMN", kind: "column", box: [2800, -300, 0, 3200, 100, 3600] },
