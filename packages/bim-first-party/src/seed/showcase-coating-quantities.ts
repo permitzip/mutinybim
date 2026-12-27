@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { coatingQuantities, spaceAreaM2, unitSystemOf, type CoatingProduct, type CoatingQuantity, type Command, type ModelState } from "@permitzip/bim-kernel";
-import { measure, measureIn, type Measure } from "@permitzip/bim-units";
+import { coatingQuantities, quantityRun, spaceAreaM2, unitSystemOf, type CoatingProduct, type CoatingQuantity, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { measure, type Measure } from "@permitzip/bim-units";
 
 /**
  * A-1115: how much floor coating office 219 takes. The two areas are measured from its rooms; the coats, coverage, waste
@@ -37,15 +37,18 @@ export function showcaseCoating(model: ModelState): CoatingQuantity {
 export function showcaseCoatingSheet(model: ModelState): readonly Command[] {
   const q = showcaseCoating(model);
   const units = unitSystemOf(model);
-  const unit = units === "imperial" ? "gal" : "L";
-  const volume = (m: Measure): string => `${measureIn(m, unit).toFixed(2)} ${unit}`;
-  const area = (m: Measure): string => (units === "imperial" ? `${measureIn(m, "ft2").toFixed(1)} sq ft` : `${measureIn(m, "m2").toFixed(1)} m²`);
-  const size = measureIn(q.input.containerVolume ?? measure("volume", 0, "L"), unit).toFixed(unit === "gal" ? 0 : 1);
+  const runs = (...parts: (string | Measure)[]) => parts.map(part => typeof part === "string" ? { text: part } : quantityRun(part, units));
+  const [a, b] = q.areas;
+  if (!a || !b || !q.containers || !q.input.containerVolume) throw new Error("A-1115 needs two rooms and a container size.");
   const lines = [
-    `MEASURED FLOOR: ${q.areas.map((a) => `${a.label} ${area(a.area)}`).join(" + ")} = ${area(q.area)}. THE WALL DOWN THE MIDDLE OF THE PLAN IS A STEM WALL BELOW THE FLOOR.`,
-    `EXAMPLE INPUTS, NOT PRODUCT DATA: ${q.input.coats} COATS, ${area(q.input.coverage.area)} A COAT PER ${volume(q.input.coverage.volume)}, ${Math.round(q.input.waste.value * 100)} % WASTE, ${size} ${unit} CONTAINERS.`,
-    `AREA × COATS ÷ COVERAGE = ${volume(q.appliedVolume)}. WASTE ${volume(q.wasteVolume)}. REQUIRED ${volume(q.requiredVolume)}, NOT ROUNDED.`,
-    `BUY ${q.containers?.count} CONTAINER${q.containers?.count === 1 ? "" : "S"}: ${volume(q.containers?.purchaseVolume ?? q.requiredVolume)}. ROUNDED ONCE FOR THE PRODUCT; ROUNDING EACH ROOM (${q.areas.map((a) => volume(a.requiredVolume)).join(" AND ")}) WOULD BUY ONE FOR EACH.`,
+    runs(`1. MEASURED FLOOR: ${a.label} `, a.area, ` + ${b.label} `, b.area, " = ", q.area,
+      ". THE WALL DOWN THE MIDDLE OF THE PLAN IS A STEM WALL BELOW THE FLOOR."),
+    runs(`2. EXAMPLE INPUTS, NOT PRODUCT DATA: ${q.input.coats} COATS, `, q.input.coverage.area, " A COAT PER ", q.input.coverage.volume,
+      `, ${Math.round(q.input.waste.value * 100)} % WASTE, `, q.input.containerVolume, " CONTAINERS."),
+    runs("3. AREA × COATS ÷ COVERAGE = ", q.appliedVolume, ". WASTE ", q.wasteVolume, ". REQUIRED ", q.requiredVolume,
+      ", NOT ROUNDED TO WHOLE CONTAINERS."),
+    runs(`4. BUY ${q.containers.count} CONTAINER${q.containers.count === 1 ? "" : "S"}: `, q.containers.purchaseVolume,
+      ". ROUNDED ONCE FOR THE PRODUCT. ROUNDING EACH ROOM (", a.requiredVolume, " AND ", b.requiredVolume, ") WOULD BUY ONE FOR EACH."),
   ];
   return [
     {
@@ -58,7 +61,7 @@ export function showcaseCoatingSheet(model: ModelState): readonly Command[] {
       type: "create_text_note", itemId: COATING_NOTE, ownerId: COATING_SHEET, at: { x: 330, y: 240 }, width: 400, textSize: 2.7,
       paragraphs: [
         { runs: [{ text: "FLOOR COATING FOR OFFICE 219, FROM THE ROOMS AT SETUP", bold: true }] },
-        ...lines.map((line, i) => ({ runs: [{ text: `${i + 1}. ${line}` }] })),
+        ...lines.map((line) => ({ runs: line })),
       ],
     },
   ];
