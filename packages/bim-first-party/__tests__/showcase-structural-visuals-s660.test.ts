@@ -7,7 +7,7 @@ import { buildSheetSceneFor, partVisual, playCopy, sceneToSvg, sheetProof, type 
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { STRUCTURAL_VISUAL_PIECES } from "@permitzip/bim-pack-structural";
 import { createShowcaseDemoModel } from "../src/seed/showcase";
-import { STRUCTURAL_VISUALS_GROUP, STRUCTURAL_VISUALS_PARTS, STRUCTURAL_VISUALS_SHEET, STRUCTURAL_VISUALS_VIEWS } from "../src/seed/showcase-structural-visuals";
+import { STRUCTURAL_VISUALS_GROUP, STRUCTURAL_VISUALS_PARTS, STRUCTURAL_VISUALS_PIECES_GROUP, STRUCTURAL_VISUALS_SHEET, STRUCTURAL_VISUALS_VIEWS } from "../src/seed/showcase-structural-visuals";
 
 const model = createShowcaseDemoModel("showcase-s660");
 const ids = [...STRUCTURAL_VISUALS_PARTS.slice, ...STRUCTURAL_VISUALS_PARTS.pieces];
@@ -23,7 +23,7 @@ describe("Showcase S-660: structural pieces in detail", () => {
   it("places every piece of the library, each drawn in detail and out of sight on other sheets", () => {
     expect(STRUCTURAL_VISUALS_PARTS.pieces).toHaveLength(STRUCTURAL_VISUAL_PIECES.length);
     for (const id of ids) expect([id, fileOf(model, id)?.uri.slice(0, 29)]).toEqual([id, "data:model/gltf-binary;base64"]);
-    expect(model.elements[STRUCTURAL_VISUALS_GROUP]).toMatchObject({ entry: { type: "group", defaultVisibility: "hide" } });
+    for (const group of [STRUCTURAL_VISUALS_GROUP, STRUCTURAL_VISUALS_PIECES_GROUP]) expect(model.elements[group]).toMatchObject({ entry: { type: "group", defaultVisibility: "hide" } });
   });
 
   it("shows the same framing in detail and as plain bodies", () => {

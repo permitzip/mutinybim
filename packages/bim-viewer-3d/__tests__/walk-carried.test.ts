@@ -9,8 +9,9 @@ import { CarriedPart } from "../src/walk-carried";
 import type { WalkPlayHost } from "../src/walk-play";
 
 /** A part drawn as these boxes (metres, middle and size), standing off somewhere in the scene. */
-function carried(boxes: readonly (readonly [at: readonly [number, number, number], size: readonly [number, number, number]])[], interactions: readonly PartInteraction[] = []) {
+function carried(boxes: readonly (readonly [at: readonly [number, number, number], size: readonly [number, number, number]])[], interactions: readonly PartInteraction[] = [], file?: WalkPlayHost["file"]) {
   const host = {
+    file,
     part: () => ({ part: { values: {} }, definition: { interactions, typeParams: [], instanceParams: [] } }),
     solids: () => boxes,
     mesh: ([at, size]: (typeof boxes)[number]) => {
@@ -69,4 +70,24 @@ test("a part's own word on how it is carried comes first", () => {
   const mug = carried(pot, [handle("handle", 230)]);
   mug.lift();
   expect(mug.hands().map((hand) => hand?.at ?? null)).toEqual([null, [0.23, 1.23, 0.54]]);
+});
+
+test("a part is carried as its 3D file draws it, held by its plain body, and gives the file's shapes back unharmed", () => {
+  const shape = new THREE.BoxGeometry(0.5, 0.3, 0.3).translate(0, 0.15, 0), gone = jest.fn();
+  shape.addEventListener("dispose", gone);
+  const file = new THREE.InstancedMesh(shape, new THREE.MeshBasicMaterial(), 1);
+  file.matrixAutoUpdate = false;
+  file.setMatrixAt(0, new THREE.Matrix4().makeTranslation(12, 0.9, -7));
+  const { thing, lift, hands } = carried([[[0, 0.15, 0], [0.5, 0.3, 0.3]]], [], () => [file]);
+  const plain = thing.group.children.filter((child) => child !== file);
+  lift();
+  expect(hands()).toEqual([{ at: [-0.25, 1.2, 0.49], out: [-1, 0, 0] }, { at: [0.25, 1.2, 0.49], out: [1, 0, 0] }]);
+  expect(plain.map(({ visible }) => visible)).toEqual([false]);
+  thing.group.updateMatrixWorld(true);
+  const seen = new THREE.Box3().setFromObject(file), held = new THREE.Box3().setFromObject(plain[0] as THREE.Mesh);
+  expect(seen.min.distanceTo(held.min)).toBeLessThan(1e-5);
+  expect(seen.max.distanceTo(held.max)).toBeLessThan(1e-5);
+  thing.dispose(false);
+  expect(file.parent).toBeNull();
+  expect(gone).not.toHaveBeenCalled();
 });

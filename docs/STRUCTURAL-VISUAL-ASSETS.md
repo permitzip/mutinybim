@@ -78,8 +78,8 @@ None does today.
 - Native beams, columns, walls and footings keep their own shapes. This library
   adds parts; it doesn't dress those elements.
 - W-section and HSS sizes are illustrative.
+- In a model of more than a few thousand solids, a part shows its detail only when the camera is near it, and its plain body from afar. On S-660, "Beam, Hangers and Post Cap" shows the detail; the wide views mostly show plain bodies.
 - A part drawn in detail costs its own draw calls. The framed slice on S-660
-  took 10% more than its plain bodies. A whole building of such parts was not
-  measured.
+  cost about 10% more draw calls than its plain bodies when everything was drawn in detail. A whole building of such parts was not measured.
 
 [Decisions and their reasons](structural-decisions/visual-assets.md).

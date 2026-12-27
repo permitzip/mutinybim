@@ -20,6 +20,7 @@ const Y0 = 900_000;
 
 export const STRUCTURAL_VISUALS_SHEET = "sheet-s660-structural-visuals";
 export const STRUCTURAL_VISUALS_GROUP = "group-s660-structural-visuals";
+export const STRUCTURAL_VISUALS_PIECES_GROUP = "group-s660-every-piece";
 export const STRUCTURAL_VISUALS_VIEWS = { plan: "view-s660-plan", detailed: "view-s660-detailed", plain: "view-s660-plain", connectors: "view-s660-connectors", pieces: "view-s660-pieces" } as const;
 /** Types this sheet sizes for itself: the same pieces with other section sizes, still drawn in detail. */
 export const STRUCTURAL_VISUALS_TYPES = { hanger: "s660-i-joist-hanger", rim: "s660-rim-board" } as const;
@@ -137,19 +138,22 @@ export const STRUCTURAL_VISUALS_PARTS = { slice: SLICE.map((p) => p.id), pieces:
 
 export function showcaseStructuralVisuals(): readonly Command[] {
   const views = STRUCTURAL_VISUALS_VIEWS;
+  // Each view shows its own group, so the slice has nothing else standing near it.
   const show = { groupDisplay: { [STRUCTURAL_VISUALS_GROUP]: "show" as const }, discipline: "structure" as const };
+  const showPieces = { groupDisplay: { [STRUCTURAL_VISUALS_PIECES_GROUP]: "show" as const }, discipline: "structure" as const };
   const resized = (typeId: string, slug: string, typeName: string, values: Readonly<Record<string, number>>) => {
     const definition = typeOf(slug);
     return { typeId, definition: { ...definition, typeName, typeValues: { ...definition.typeValues, ...values } } };
   };
   const placed = [...SLICE, ...pieces()];
-  const three = (viewId: string, name: string, eye: readonly [number, number, number], target: readonly [number, number, number], fovDeg: number, box: readonly [number, number, number, number, number, number], props: { readonly visualStyle: "realistic" | "hidden_line" }): Command[] => [
+  const three = (viewId: string, name: string, eye: readonly [number, number, number], target: readonly [number, number, number], fovDeg: number, box: readonly [number, number, number, number, number, number] | null, props: { readonly visualStyle: "realistic" | "hidden_line" }, display: { readonly groupDisplay: Readonly<Record<string, "show">>; readonly discipline: "structure" } = show): Command[] => [
     {
       type: "create_3d_view", viewId, name, projection: "perspective", showCropBox: false,
       camera: { eye: { ...at(eye[0], eye[1]), z: eye[2] }, target: { ...at(target[0], target[1]), z: target[2] }, up: { x: 0, y: 0, z: 1 }, fovDeg, orthoHeightMm: 9000 },
-      cropBox: { center: { ...at((box[0] + box[3]) / 2, (box[1] + box[4]) / 2), z: (box[2] + box[5]) / 2 }, halfSize: { x: (box[3] - box[0]) / 2, y: (box[4] - box[1]) / 2, z: (box[5] - box[2]) / 2 }, rotationDeg: 0 },
+      // A large model draws no 3D files in a cropped view, so only the printed one is cropped. Nothing else stands near.
+      ...(box ? { cropBox: { center: { ...at((box[0] + box[3]) / 2, (box[1] + box[4]) / 2), z: (box[2] + box[5]) / 2 }, halfSize: { x: (box[3] - box[0]) / 2, y: (box[4] - box[1]) / 2, z: (box[5] - box[2]) / 2 }, rotationDeg: 0 } } : {}),
     },
-    { type: "set_view_properties", viewId, props: { ...show, detailLevel: "fine", ...props } },
+    { type: "set_view_properties", viewId, props: { ...display, detailLevel: "fine", ...props } },
   ];
   const whole = [-3 * FT, -4 * FT, -1 * FT, LENGTH + 3 * FT, DEPTH + 4 * FT, 24 * FT] as const;
   return [
@@ -165,12 +169,14 @@ export function showcaseStructuralVisuals(): readonly Command[] {
       };
     }),
     { type: "create_group", groupId: STRUCTURAL_VISUALS_GROUP, name: "S-660 Structural Visual Library", description: "A made-up framed slice of a house and one of every structural piece; shown only on S-660.", defaultVisibility: "hide" },
-    { type: "assign_elements_to_group", groupId: STRUCTURAL_VISUALS_GROUP, ids: placed.map((p) => p.id) },
+    { type: "assign_elements_to_group", groupId: STRUCTURAL_VISUALS_GROUP, ids: SLICE.map((p) => p.id) },
+    { type: "create_group", groupId: STRUCTURAL_VISUALS_PIECES_GROUP, name: "S-660 One of Every Piece", description: "One of each piece of the structural visual library; shown only in its own 3D view.", defaultVisibility: "hide" },
+    { type: "assign_elements_to_group", groupId: STRUCTURAL_VISUALS_PIECES_GROUP, ids: pieces().map((p) => p.id) },
     { type: "create_view", viewId: views.plan, name: "Framed Slice, Plan", viewType: "floor_plan", crop: { min: at(-2 * FT, -3 * FT), max: at(LENGTH + 2 * FT, DEPTH + 3 * FT) }, props: { ...show, level: "Level 1", scale: 64, detailLevel: "medium" } },
-    ...three(views.detailed, "Framed Slice, Detailed", [-19 * FT, -24 * FT, 18 * FT], [7.5 * FT, 11 * FT, 8.5 * FT], 38, whole, { visualStyle: "realistic" }),
+    ...three(views.detailed, "Framed Slice, Detailed", [-19 * FT, -24 * FT, 18 * FT], [7.5 * FT, 11 * FT, 8.5 * FT], 38, null, { visualStyle: "realistic" }),
     ...three(views.plain, "Framed Slice, Plain Bodies", [-19 * FT, -24 * FT, 18 * FT], [7.5 * FT, 11 * FT, 8.5 * FT], 38, whole, { visualStyle: "hidden_line" }),
-    ...three(views.connectors, "Beam, Hangers and Post Cap", [4.2 * FT, 7.2 * FT, 3.6 * FT], [1.5 * FT, 11.8 * FT, 4.6 * FT], 46, whole, { visualStyle: "realistic" }),
-    ...three(views.pieces, "One of Every Piece", [30 * FT, 17 * FT, 27 * FT], [30 * FT, 49 * FT, -1 * FT], 68, [-3 * FT, (ROWS_Y - 6) * FT, -4 * FT, 80 * FT, (ROWS_Y + 50) * FT, 16 * FT], { visualStyle: "realistic" }),
+    ...three(views.connectors, "Beam, Hangers and Post Cap", [4.2 * FT, 7.2 * FT, 3.6 * FT], [1.5 * FT, 11.8 * FT, 4.6 * FT], 46, null, { visualStyle: "realistic" }),
+    ...three(views.pieces, "One of Every Piece", [30 * FT, 22 * FT, 13 * FT], [30 * FT, 52 * FT, 1 * FT], 72, null, { visualStyle: "realistic" }, showPieces),
     { type: "create_sheet", sheetId: STRUCTURAL_VISUALS_SHEET, number: "S-660", name: "STRUCTURAL VISUAL LIBRARY", discipline: "structure", group: "Structural", sortOrder: 367.99999895 },
     { type: "place_viewport", viewportId: "vp-s660-plain", sheetId: STRUCTURAL_VISUALS_SHEET, viewId: views.plain, center: { x: 200, y: 150 }, scale: 48 },
     { type: "place_viewport", viewportId: "vp-s660-plan", sheetId: STRUCTURAL_VISUALS_SHEET, viewId: views.plan, center: { x: 470, y: 150 } },
