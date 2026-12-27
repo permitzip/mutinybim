@@ -100,7 +100,10 @@ export function serviceContactsOf(elements: Elements, hostIds: readonly string[]
   const dependsOn = new Set<string>();
   // A selection limits the answer, never the set of cuts affecting a hole.
   const nearby = [...elementsOfKind(elements, "run_segment"), ...elementsOfKind(elements, "run_fitting"), ...elementsOfKind(elements, "part")];
+  // Linked runs are supplied in model coordinates but are never model elements.
+  // Check their holes together with every native hole before filtering the result.
   const services = options.services ?? nearby;
+  for (const service of options.services ?? []) if (!elements[service.id]) nearby.push(service);
   const selected = options.services && new Set<string>(options.services.map((s) => s.id));
   const clear = options.clearanceMm;
   const advice: { serviceId: string; hostId: string; owner: "trade" | "structural"; text: string }[] = [];
