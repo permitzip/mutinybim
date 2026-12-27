@@ -9,6 +9,7 @@ import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { DEFAULT_SETTINGS, withUpgradePolicy, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { building, checks, defineScript, equipment, parts, runScript, sliceModel, units, type ClashReport, type ScriptContext } from "@permitzip/bim-script";
 import { serverProtocol } from "@permitzip/bim-sync";
+import * as partSupport from "../../bim-pack-structural/src/part-support";
 
 installFirstPartyAddOns();
 
@@ -44,7 +45,7 @@ function stage(ctx: ScriptContext) {
       id: mark, mark, level, from: at(from), to: at(to), startOffset: inch(z), endOffset: inch(z2), classId: "struct.beam_steel", values,
       outline: [[-size[0] / 2, 0], [size[0] / 2, 0], [size[0] / 2, -size[1]], [-size[0] / 2, -size[1]]].map(([x = 0, y = 0]) => ({ x: inch(x), y: inch(y) })),
     }),
-    column: (mark: string, x: number, y: number) => building.column(ctx, { id: mark, mark, level, at: at([x, y]), width: inch(8), depth: inch(8), height: ft(20), columnMaterial: "steel" }),
+    column: (mark: string, x: number, y: number, height = 240) => building.column(ctx, { id: mark, mark, level, at: at([x, y]), width: inch(8), depth: inch(8), height: inch(height), columnMaterial: "steel" }),
     wall: (id: string, from: Pt, to: Pt, height = 240) => building.wall(ctx, { id, level, from: at(from), to: at(to), thickness: inch(7), height: inch(height) }),
     /** A plate as a framing part, its middle at `x`, `y` and its foot `z` inches up. */
     plate: (id: string, [length, thickness, height]: Size, [x, y]: Pt, z: number, classed = true) => {
@@ -237,6 +238,99 @@ describe("a member held by a clip", () => {
     };
     expect(await ends("PURLIN", linked("JAMB"))).toEqual([]);
     expect(await ends("PURLIN", linked("C-9"))).toEqual([expect.stringMatching(/from the face of C-9: its centerline connects to nothing/)]);
+  });
+});
+
+describe("a member held through several pieces", () => {
+  type Column = readonly [id: string, x: number, y: number];
+  /** The beam ends at x = 240 and each 2 in. plate touches the next thing: beam, plate, plate, column. */
+  const chain = (columns: readonly Column[] = [["C-1", 248, 0]], { named, second = 243, plates = "in order" }: { named?: string; second?: number; plates?: "in order" | "reversed" } = {}) => (s: ReturnType<typeof stage>) => {
+    for (const [id, x, y] of columns) s.column(id, x, y);
+    const placed = [["P-1", 241], ["P-2", second]] as const;
+    for (const [id, x] of plates === "reversed" ? [...placed].reverse() : placed) s.plate(id, [2, 2, 6], [x, 0], 113);
+    s.beam("B", [0, 0], [240, 0], 120, { values: { "struct.end_condition_start": "free", ...(named ? { "struct.end_support": named } : {}) } });
+  };
+  const MISS = (to: string) => [expect.stringMatching(new RegExp(`^error: B's end .* ${to}: its centerline connects to nothing`))];
+
+  it("is connected to the column they lead to, found or named", async () => {
+    expect(await ends("B", chain())).toEqual([]);
+    expect(await ends("B", chain(undefined, { named: "C-1" }))).toEqual([]);
+    expect(await ends("B", chain(undefined, { named: "C-1", plates: "reversed" }))).toEqual([]);
+  });
+
+  it("is still an error past a gap, or where a link names a column they don't lead to", async () => {
+    // The second plate stands 1/16 in. clear of the first, and then of the column.
+    for (const second of [243.0625, 242.9375]) for (const named of [undefined, "C-1"]) {
+      const columns: Column[] = [["C-1", second > 243 ? 248.0625 : 248, 0]];
+      expect([second, named, await ends("B", chain(columns, { second, ...(named ? { named } : {}) }))]).toEqual([second, named, MISS("C-1")]);
+    }
+    expect(await ends("B", chain([["C-1", 248, 0], ["C-2", 248, 60]], { named: "C-2" }))).toEqual(MISS("C-2"));
+  });
+
+  it("leads to each column it touches, whichever was added first", async () => {
+    // Two columns side by side, each touched by the second plate: named, either will do.
+    const both: Column[] = [["C-1", 248, 4], ["C-2", 248, -4]];
+    for (const columns of [both, [...both].reverse()]) for (const plates of ["in order", "reversed"] as const) for (const named of [undefined, "C-1", "C-2"]) {
+      expect([columns[0]?.[0], plates, named, await ends("B", chain(columns, { plates, ...(named ? { named } : {}) }))]).toEqual([columns[0]?.[0], plates, named, []]);
+    }
+  });
+
+  it("reports the columns, never the plate that leads to them, in the same order each time", async () => {
+    const walk = jest.spyOn(partSupport, "supportsThroughParts");
+    const found = async (columns: readonly Column[], plates: "in order" | "reversed") => {
+      walk.mockClear();
+      await ends("B", chain(columns, { plates }));
+      return walk.mock.results.map((r) => r.value as unknown).filter((v) => Array.isArray(v) && v.length > 0);
+    };
+    try {
+      const both: Column[] = [["C-1", 248, 4], ["C-2", 248, -4]];
+      for (const plates of ["in order", "reversed"] as const) {
+        expect(await found([["C-1", 248, 0]], plates)).toEqual([[{ partId: "P-1", supportId: "C-1" }]]);
+        for (const columns of [both, [...both].reverse()]) {
+          expect(await found(columns, plates)).toEqual([[{ partId: "P-1", supportId: "C-1" }, { partId: "P-1", supportId: "C-2" }]]);
+        }
+      }
+    } finally {
+      walk.mockRestore();
+    }
+  });
+
+  it("holds every member on the same pieces alike, whichever is checked first", async () => {
+    const pair = (first: "A" | "B") => (s: ReturnType<typeof stage>) => {
+      const other = () => s.beam("A", [242, 100], [242, 1], 120, { values: { "struct.end_condition_start": "free", "struct.end_support": "C-1" } });
+      if (first === "A") other();
+      chain(undefined, { named: "C-1" })(s);
+      if (first === "B") other();
+    };
+    for (const first of ["A", "B"] as const) for (const about of ["A", "B"]) expect([first, about, await ends(about, pair(first))]).toEqual([first, about, []]);
+  });
+
+  it("doesn't count a column that goes up after a piece on the way is taken down", async () => {
+    const phased = (post: "phase-existing" | "phase-new") => (s: ReturnType<typeof stage>) => {
+      chain(undefined, { named: "C-1" })(s);
+      building.setPhases(s.ctx, ["B", "P-2"], { created: "phase-existing" });
+      building.setPhases(s.ctx, ["P-1"], { created: "phase-existing", demolished: "phase-new" });
+      building.setPhases(s.ctx, ["C-1"], { created: post });
+    };
+    expect(await ends("B", phased("phase-existing"))).toEqual([]);
+    expect(await ends("B", phased("phase-new"))).toEqual(MISS("C-1"));
+  });
+});
+
+describe("a column near the end of a member", () => {
+  it("is never refused by a link that names it where it is accepted without one", async () => {
+    const answers: string[] = [];
+    // Under the end, beside it and past it, stopping below the member, at its underside and above it.
+    for (const x of [228, 236, 243, 244, 246]) for (const y of [0, 4, 5.5]) for (const top of [110, 111.5, 112, 240]) {
+      const at = (named: boolean) => ends("B", (s) => {
+        s.column("C-1", x, y, top);
+        s.beam("B", [0, 0], [240, 0], 120, { values: { "struct.end_condition_start": "free", ...(named ? { "struct.end_support": "C-1" } : {}) } });
+      });
+      const found = await at(false), linked = await at(true);
+      answers.push(found.length ? "refused" : "accepted");
+      if (found.length === 0 && linked.length > 0) answers.push(`${x}, ${y}, top ${top}: ${linked.join()}`);
+    }
+    expect([...new Set(answers)].sort()).toEqual(["accepted", "refused"]);
   });
 });
 
