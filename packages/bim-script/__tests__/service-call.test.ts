@@ -143,6 +143,22 @@ it.each([["the blocked way first", false], ["the clear way first", true]])("know
   expect(played.ways?.find(({ label }) => label === "In the open")?.state).toBe("done");
 });
 
+it("measures the design, not what a game left standing in it", async () => {
+  const { model } = await built();
+  const spot = { x: units.in(80), y: units.mm(100_000 + 60 * 25.4) }, there = { ...spot, level: "Service roof" };
+  const open = [{ label: "In the open", steps: [{ label: "Open RTU-1", open: partOf(model, "RTU-1"), stand: spot }] }];
+  // A ladder of its own and one of another game's lie where someone will stand.
+  const things = [{ name: "Ladder", ladder: units.ft(6), at: there }];
+  const first = await call(model, { id: "job", ways: [roof], things }), second = await call(first.model, { id: "other", name: "Other", ways: [roof], things });
+  const once = await call(second.model, { id: "job", ways: open }), twice = await call(once.model, { id: "job", ways: open });
+  expect(once.answer?.stops).toEqual([]);
+  expect(twice.answer).toEqual(once.answer);
+  expect(gameOf(twice.model, "job")).toEqual(gameOf(once.model, "job"));
+  // Someone else's part there is in the way, both times.
+  const crate = await edited(second.model, (ctx) => { equipment.place(ctx, { id: "job-thing-crate", type: "games.ladder-1829", mount: "on_side", height: units.mm(225), at: spot, level: "Service roof", mark: "the crate" }); });
+  for (const from of [crate, (await call(crate, { id: "job", ways: open })).model]) expect((await call(from, { id: "job", ways: open })).answer?.stops).toMatchObject([{ elementIds: ["job-thing-crate"] }]);
+});
+
 it("says what is too heavy, too short, or has nobody's room to stand", async () => {
   const { model } = await built();
   const { answer, model: after } = await call(model, {

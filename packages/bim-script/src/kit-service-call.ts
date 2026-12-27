@@ -6,7 +6,7 @@ import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { equipment, type PlacedPart, type PlanPoint } from "./kit-building";
 import type { GameCarriesSpec, GameItemSpec, GameObjectiveSpec, GamePenaltySpec, GameRuleSpec, GameSpec, GameStopSpec, GameWaySpec } from "./kit-games";
-import { uses, type UseCheckSpec } from "./kit-move";
+import { usesWithout, type UseCheckSpec } from "./kit-move";
 import { parts } from "./kit-parts";
 import { levelOf } from "./levels";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
@@ -211,6 +211,12 @@ function board(choices: readonly ServiceChoice[]): PartTypeDefinition {
 /** How the saved game names what it put there itself. */
 const madeName = (view: string, id: string): string | null => (id.startsWith(`${view}-`) ? `made-${id.slice(view.length + 1)}` : null);
 
+/** What this view's game put there itself. An id that only looks like one of its own is someone else's. */
+function madeBy(elements: ModelState["elements"], view: string): string[] {
+  const saved = elements[view], named = saved?.kind === "view" ? saved.props?.walkGame?.bindings.parts ?? {} : {};
+  return Object.entries(named).flatMap(([name, id]) => (id !== null && name === madeName(view, id) && elements[id] ? [id] : []));
+}
+
 /** What a script asked for, with every name looked up and each step given an id. */
 interface Step { readonly id: string; readonly after?: string; readonly spec: ServiceStep; readonly kind: StepKind }
 interface Way { readonly id: string; readonly label: string; readonly needs?: readonly string[]; readonly steps: readonly Step[] }
@@ -271,17 +277,19 @@ export async function serviceCall(ctx: ScriptContext, spec: ServiceCallSpec, sav
   const ways = readWays(spec.ways, names, caller);
   const steps = ways.flatMap((way) => way.steps);
 
-  // First what the design allows, before anything of the game stands in it.
+  // First what the design allows, without what any of these games put in it, on this visit or an earlier one.
   const asked = steps.flatMap(({ id, spec: step }) => ("open" in step ? [{ id, step }] : []));
-  const answers = await uses(ctx, asked.map(({ step }): UseCheckSpec => ({
+  const answers = await usesWithout(ctx, asked.map(({ step }): UseCheckSpec => ({
     part: step.open, ...(step.use === undefined ? {} : { use: step.use }), ...(step.state === undefined ? {} : { to: step.state }), ...(step.stand ? { person: { at: step.stand } } : {}),
-  })));
+  })), ({ elements }) => {
+    const props = new Set(elementsOfKind(elements, "view").flatMap(({ id }) => madeBy(elements, id)));
+    for (const { step } of asked) props.delete(idOf(step.open));
+    return props;
+  });
   const opens = new Map(asked.map(({ id }, i) => [id, answers[i]] as const));
 
   const before = onCompleteWorking(ctx, caller, ({ elements }) => {
-    // The saved game names what it put there. An id that only looks like one of its own is someone else's.
-    const saved = elements[view], named = saved?.kind === "view" ? saved.props?.walkGame?.bindings.parts ?? {} : {};
-    const ours = new Map(Object.entries(named).flatMap(([name, id]) => { const el = id !== null && name === madeName(view, id) ? elements[id] : undefined; return el ? [[String(el.id), el] as const] : []; }));
+    const ours = new Map(madeBy(elements, view).flatMap((id) => { const el = elements[id]; return el ? [[id, el] as const] : []; }));
     return { ours, taken: new Set(Object.keys(elements)), types: new Set<string>(elementsOfKind(elements, "part_type").map((t) => t.id)) };
   });
   const define = (typeId: string, make: () => PartTypeDefinition) => {
