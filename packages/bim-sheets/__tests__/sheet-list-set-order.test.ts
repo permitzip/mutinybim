@@ -6,6 +6,7 @@
  */
 import { commandSchema, DEFAULT_SETTINGS, executeCommand, type ModelState, type ScheduleDefinitionV2 } from "@permitzip/bim-kernel";
 import { openScheduleWithFallback } from "@permitzip/bim-kernel/schedules";
+import { nodeNoteFonts } from "../src/pdf";
 import { renderDrawingSet } from "../src/set-issue";
 
 it("numbers each sheet by its page in the printed set, whatever a report ranks first", async () => {
@@ -36,7 +37,7 @@ it("numbers each sheet by its page in the printed set, whatever a report ranks f
   };
   const rows = openScheduleWithFallback(model, index, { viewId: "index", revision: model.revision }).rows();
   const column = (id: string) => { const v = rows.values.get(id); return v?.type === "text" ? [...v.values] : []; };
-  const { sheets } = await renderDrawingSet(model, { projectName: "Test", title: "Set", snapshotSha256: "a".repeat(64), renderer: "test" });
+  const { sheets } = await renderDrawingSet(model, { projectName: "Test", title: "Set", snapshotSha256: "a".repeat(64), renderer: "test", noteFonts: nodeNoteFonts() });
 
   expect(sheets.map((s) => s.number)).toEqual(["G-001", "S-101", "A-9", "A-10", "A-102", "E-101", "Z-9"]);
   expect(column("number")).toEqual(sheets.map((s) => s.number));
