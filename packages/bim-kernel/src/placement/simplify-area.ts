@@ -1,3 +1,4 @@
+import { cornerAt, signedPolygonArea } from "./area-pieces";
 import type { Vec2 } from "../types";
 import { areaRingsProblem } from "./area-holes";
 
@@ -29,22 +30,6 @@ export interface SimplifiedArea {
 
 /** The steps tried, mm, smallest first. Each is used only while it is within the caller's tolerance. */
 const STEPS_MM = [0.01, 0.1, 0.5, 1, 2, 5, 10, 20, 50];
-
-function cornerAt(points: readonly Vec2[], i: number): Vec2 {
-  const p = points[i];
-  if (!p) throw new Error(`This ring has no corner ${i + 1}.`);
-  return p;
-}
-
-function signedArea(ring: readonly Vec2[]): number {
-  let s = 0;
-  for (let i = 0; i < ring.length; i++) {
-    const a = cornerAt(ring, i);
-    const b = cornerAt(ring, (i + 1) % ring.length);
-    s += a.x * b.y - b.x * a.y;
-  }
-  return s / 2;
-}
 
 function toSegment(p: Vec2, a: Vec2, b: Vec2): number {
   const dx = b.x - a.x;
@@ -113,7 +98,7 @@ function deviation(points: readonly Vec2[], kept: readonly Vec2[], limit: number
   return worst;
 }
 
-const net = (outline: readonly Vec2[], holes: readonly (readonly Vec2[])[]): number => Math.abs(signedArea(outline)) - holes.reduce((s, h) => s + Math.abs(signedArea(h)), 0);
+const net = (outline: readonly Vec2[], holes: readonly (readonly Vec2[])[]): number => Math.abs(signedPolygonArea(outline)) - holes.reduce((s, h) => s + Math.abs(signedPolygonArea(h)), 0);
 
 export function simplifyArea(outline: readonly Vec2[], holes: readonly (readonly Vec2[])[], limits: SimplifyAreaLimits): SimplifiedArea | null {
   const before = net(outline, holes);

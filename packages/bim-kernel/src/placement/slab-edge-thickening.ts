@@ -1,3 +1,4 @@
+import { cornerAt, signedPolygonArea } from "./area-pieces";
 import { DEFAULT_UNIT_SYSTEM, fineLengthText, lengthText, type UnitSystem } from "../display-units";
 import { distanceToOutline } from "../geometry";
 import { pointInPolygon } from "../drawing/polygon-clip";
@@ -98,31 +99,15 @@ const sub = (a: Vec2, b: Vec2): Vec2 => ({ x: a.x - b.x, y: a.y - b.y });
 const dot = (a: Vec2, b: Vec2): number => a.x * b.x + a.y * b.y;
 const cross = (a: Vec2, b: Vec2): number => a.x * b.y - a.y * b.x;
 
-function cornerAt(points: readonly Vec2[], i: number): Vec2 {
-  const p = points[i];
-  if (!p) throw new Error(`A slab edge names corner ${i + 1}, which its outline doesn't have.`);
-  return p;
-}
-
-function signedArea(ring: readonly Vec2[]): number {
-  let twice = 0;
-  for (let i = 0; i < ring.length; i++) {
-    const a = cornerAt(ring, i);
-    const b = cornerAt(ring, (i + 1) % ring.length);
-    twice += a.x * b.y - b.x * a.y;
-  }
-  return twice / 2;
-}
-
 /** The outline walked counter-clockwise (interior on the left of every edge); the stored order when it already is. */
 export function outlineCcw(outline: readonly Vec2[]): Vec2[] {
-  return signedArea(outline) < 0 ? [...outline].reverse() : [...outline];
+  return signedPolygonArea(outline) < 0 ? [...outline].reverse() : [...outline];
 }
 
 /** Which counter-clockwise edge a stored edge is (a clockwise outline is walked backwards), or the stored index itself. */
 export function ccwEdgeOfStored(outline: readonly Vec2[], stored: number): number {
   const n = outline.length;
-  return signedArea(outline) < 0 ? (((n - 2 - stored) % n) + n) % n : stored;
+  return signedPolygonArea(outline) < 0 ? (((n - 2 - stored) % n) + n) % n : stored;
 }
 
 const near = (a: Vec2, b: Vec2): boolean => Math.hypot(a.x - b.x, a.y - b.y) <= VERTEX_TOL_MM;
@@ -161,7 +146,9 @@ function resolveRun(ring: readonly Vec2[], run: SlabEdgeRun): Resolution | null 
     const count = (j - i + n) % n;
     return { edges: edgesFrom(i, count, n) };
   }
-  if (n === run.vertexCount && run.edgeCount >= 1 && run.edgeCount < n && Number.isInteger(run.ordinal) && run.ordinal >= 0 && run.ordinal < n) {
+  if (n === run.vertexCount &&
+      Number.isInteger(run.edgeCount) && run.edgeCount >= 1 && run.edgeCount < n &&
+      Number.isInteger(run.ordinal) && run.ordinal >= 0 && run.ordinal < n) {
     return { edges: edgesFrom(run.ordinal, run.edgeCount, n), rebound: "ordinal" };
   }
   return null;
@@ -389,7 +376,7 @@ function build(
     innerBotB: cornerAt(bottom, i + 1),
   }));
   // The band's plan changes by a square law between its underside and bottom: Simpson's rule on three plans is exact.
-  const area = (poly: readonly Vec2[]) => Math.abs(signedArea(poly));
+  const area = (poly: readonly Vec2[]) => Math.abs(signedPolygonArea(poly));
   const volumeMm3 = (t.depthMm / 6) * (area(topPlan) + 4 * area(stripPlan(outer, mid)) + area(bottomPlan));
   let lengthMm = 0;
   for (const e of along) lengthMm += e.len;
@@ -498,7 +485,7 @@ export function runFromStoredEdges(outline: readonly Vec2[], first: number, coun
   if (count >= n) return `A run covers at most ${n - 1} of the slab's ${n} edges; thicken the whole edge in two runs`;
   const ring = outlineCcw(outline);
   // The run's first counter-clockwise edge: a clockwise outline is walked backwards, so its last stored edge is the run's first.
-  const ccwFirst = ccwEdgeOfStored(outline, signedArea(outline) < 0 ? (first + count - 1) % n : first);
+  const ccwFirst = ccwEdgeOfStored(outline, signedPolygonArea(outline) < 0 ? (first + count - 1) % n : first);
   for (let k = 0; k < count; k++) if (!edgeOf(ring, (ccwFirst + k) % n)) return `edge ${(first + k) % n} has no length`;
   return bindEdgeRun(ring, ccwFirst, count);
 }
