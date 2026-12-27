@@ -35,7 +35,8 @@ export const CHILD_MEMORY = {
 /** What each kind of work asks for: at its start, and at most. The process's own limits hold it to the most. */
 export const CHILD_SHARES = {
   linkedPlan: { startMb: 768, mostMb: 1792, waitMs: 30_000 },
-  linkedSurfaces: { startMb: 512, mostMb: 1280, waitMs: 30_000 },
+  /** All of a run's links get 30 s together, so one gives up on memory well before that and says the server is busy. */
+  linkedSurfaces: { startMb: 512, mostMb: 1280, waitMs: 15_000 },
   ifcConversion: { startMb: 1024, mostMb: 2304, waitMs: 60_000 },
   /** The box holds a script to 1,024 MB; the rest is the process that watches it. */
   script: { startMb: 1280, mostMb: 1280, waitMs: 30_000, steady: true },
@@ -269,16 +270,16 @@ export class ChildMemory {
 /** This server's one budget. */
 export const childMemory = new ChildMemory();
 
-/** Runs Node on a file within the budget. Rejects with `ShortOfMemoryError` when it can't start in time, or has to stop for others. */
+/** Runs Node on a file within the budget. `ask.signal` ends the wait and the process. Rejects with `ShortOfMemoryError` when it can't start in time, or has to stop for others. */
 export async function execNodeWithin(ask: MemoryAsk, args: readonly string[], options: Omit<ExecFileOptions, "signal" | "encoding" | "killSignal">, budget = childMemory): Promise<{ readonly stdout: string; readonly stderr: string }> {
   const share = await budget.take(ask);
   let unwatch = () => {};
   try {
-    const running = promisify(execFile)(process.execPath, [...args], { ...options, encoding: "utf8", killSignal: "SIGKILL", signal: share.stop });
+    const running = promisify(execFile)(process.execPath, [...args], { ...options, encoding: "utf8", killSignal: "SIGKILL", signal: ask.signal ? AbortSignal.any([ask.signal, share.stop]) : share.stop });
     unwatch = share.watch(running.child.pid);
     return await running;
   } catch (err) {
-    throw share.stop.aborted ? new ShortOfMemoryError(SHORT_FOR_NOW) : err;
+    throw share.stop.aborted && !ask.signal?.aborted ? new ShortOfMemoryError(SHORT_FOR_NOW) : err;
   } finally {
     unwatch();
     share.release();

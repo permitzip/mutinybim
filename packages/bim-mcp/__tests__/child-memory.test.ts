@@ -182,6 +182,18 @@ describe("processes that together would pass it", () => {
     expect(memory.stats()).toMatchObject({ heldMb: 0, processes: 0 });
   });
 
+  it("end with the caller, waiting or running", async () => {
+    const memory = new ChildMemory(1000);
+    const gone = new AbortController();
+    const running = execNodeWithin(job(800, { signal: gone.signal }), ["-e", "setInterval(() => {}, 1000)"], {}, memory);
+    const waiting = execNodeWithin(job(800, { signal: gone.signal }), ["-e", ""], {}, memory);
+    const ended = Promise.all([expect(running).rejects.toThrow("aborted"), expect(waiting).rejects.toThrow("Nobody is waiting")]);
+    await until(() => memory.stats().processes === 1);
+    gone.abort();
+    await ended;
+    expect(memory.stats()).toMatchObject({ heldMb: 0, processes: 0, waiting: 0 });
+  });
+
   const small: ModelState = starterModel("child-memory");
   /** Renderers that answer each picture after `ms`. */
   const pool = (memory: ChildMemory, ms: number, limits: ConstructorParameters<typeof ViewRenderers>[0] = {}) => {

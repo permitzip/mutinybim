@@ -56,6 +56,7 @@ import { createThermalWorkerFetch } from "./thermal-fetch";
 import { messagesNamed, startRequest } from "./loop-delay";
 import { esc, formatWhen, setWaitingApprovals, type Flash } from "./ui";
 import { DEFAULT_STARTER, type ModelStore, isStarterKind, previewOfStarter, summarize, TEMPLATE_START } from "./models";
+import { ModelsBusy } from "./open-models";
 import { createLocalWebStorage, type WebModelHub, type WebModels, type WebStorage, type WebStorageFactory } from "./web-storage";
 import { watchReview } from "./review-watch";
 import { parseReviewPublicationRequest, parseReviewPublicationResponse } from "./model-reviews";
@@ -498,6 +499,9 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
   const afterReply = new Set<Promise<void>>();
   const ipOf = (req: IncomingMessage): string => clientIp(req, Boolean(config.trustProxy));
   const syncUrl = `${config.origin.replace(/^http/, "ws")}/sync`;
+  const summaryOf = async (modelId: string) => models.summaryOf ? models.summaryOf(modelId) : summarize(await models.head(modelId));
+  const revisionOf = async (baseModelId: string, modelId: string) => models.revisionOf
+    ? models.revisionOf(baseModelId, modelId) : (await models.headFor(baseModelId, modelId))?.revision ?? null;
   const canReviewPlan = async (personId: string, modelId: string): Promise<boolean> => {
     const baseId = baseModelOf(modelId);
     const found = await db.accessTo(personId, baseId);
@@ -811,9 +815,9 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         !await models.copyAdmission(model.id, requested, user.id, access !== "view"))) {
       throw new Refusal(404, NOT_YOURS);
     }
-    const head = await models.headFor(model.id, requested);
-    if (!head) throw new Refusal(404, NOT_YOURS);
-    return head.revision;
+    const revision = await revisionOf(model.id, requested);
+    if (revision === null) throw new Refusal(404, NOT_YOURS);
+    return revision;
   }
 
   /** Renaming, deleting and sharing are the owner's alone. */
@@ -1996,7 +2000,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     const forkRoute = pathname.match(/^\/models\/([a-z0-9-]+)\/fork$/);
     if (user && forkRoute?.[1] && (method === "GET" || method === "POST")) {
       const source = await ownModel(user, forkRoute[1]);
-      if (method === "GET") return html(res, 200, forkPage(config, user, source, (await models.head(source.id)).revision));
+      if (method === "GET") return html(res, 200, forkPage(config, user, source, (await summaryOf(source.id)).revision));
       const form = await readForm(req);
       const nonce = form.get("creation_key") ?? "";
       const name = (form.get("name") ?? "").trim();
@@ -2607,7 +2611,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       let summary = null;
       if (chosen) {
         try {
-          summary = summarize(await models.head(chosen.id));
+          summary = await summaryOf(chosen.id);
         } catch (err) {
           console.error("[mutinybim-web] the quote page couldn't read the model summary; showing the page without it", { modelId: chosen.id, err });
         }
@@ -2850,7 +2854,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     const summaryRoute = pathname.match(/^\/api\/hosted\/models\/([a-z0-9-]+)\/summary$/);
     if (user && method === "GET" && summaryRoute?.[1]) {
       const { model } = await reachableModel(user, summaryRoute[1]);
-      return json(res, 200, summarize(await models.head(model.id)));
+      return json(res, 200, await summaryOf(model.id));
     }
     const buildingModel = pathname.match(/^\/api\/projects\/([^/]+)\/building-model$/);
     if (user && method === "GET" && buildingModel?.[1]) {
@@ -2986,6 +2990,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     if (closing) { res.destroy(); return; }
     const answered = startRequest(req);
     track(requestWithSession(req, res).finally(answered).catch(async (err: unknown) => {
+      if (err instanceof ModelsBusy) err = new Refusal(503, err.message);
       if (err instanceof Refusal) {
         const user = await sessionUser(req).catch(() => null);
         if ((req.url ?? "").startsWith("/api/")) return json(res, err.status, { error: err.words });
@@ -3323,7 +3328,15 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
             console.warn("[mutinybim-web] a model connection asked for a model its person can't reach", { userId: person.id, actorId: resolvedActorId });
             return deny(NOT_YOURS);
           }
-          const admitted = await models.copyAdmission(base, requested, person.id, found.access !== "view");
+          // The first read of the model opens it. With no room for it now, the page or assistant hears why, and tries again.
+          const admitted = await models.copyAdmission(base, requested, person.id, found.access !== "view")
+            .catch((err: unknown) => {
+              if (!(err instanceof ModelsBusy)) throw err;
+              conn.send(JSON.stringify({ type: "error", message: err.message }));
+              endpoint.close(1013, err.message);
+              return undefined;
+            });
+          if (admitted === undefined) return;
           if (!admitted) return deny("That branch was closed or no longer exists. Switch back to Main.");
           const hub = await models.hubFor(base, requested);
           if (!hub) return deny("That branch was closed or no longer exists. Switch back to Main.");
