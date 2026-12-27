@@ -644,6 +644,7 @@ export interface ChainSpec {
   /** A class the kind can take, such as `struct.wall` for a structural concrete wall; absent: recognized from the kind and values (an architectural wall). */
   readonly classId?: string;
   readonly values?: Values;
+  /** Each wall in the run stores this label as its mark (`values.mark`) for tags and schedules. */
   readonly label?: string;
   /** Ids start with this: `<id>-1`, `<id>-2`…, each at most 200 characters whole, so leave room for the last `-<n>`; absent: a fresh id from the run's seed. */
   readonly id?: string;
@@ -1377,7 +1378,7 @@ export interface SpaceSpec {
   readonly level: string;
   readonly number: string;
   readonly name: string;
-  /** Its outline on plan; absent: the kernel finds the room the walls enclose at `origin`. */
+  /** One ring with no holes. Omit for an undrawn space, or use `building.spaceInWalls` to trace a room. */
   readonly outline?: readonly PlanPoint[];
   readonly ceilingHeight?: Measure;
   readonly occupants?: number;
@@ -1650,6 +1651,7 @@ const TRIM_PROFILE_OPTIONS = knownOptionKeys<{ readonly projection?: Measure; re
 const LEVEL_OPTIONS = knownOptionKeys<LevelSpec>({ name: true, elevation: true, buildingStory: true, id: true });
 const SPACE_IN_WALLS_OPTIONS = knownOptionKeys<SpaceInWallsSpec>({ level: true, inside: true, number: true, name: true, use: true, occupants: true, occupantsBasis: true, id: true });
 const CHAIN_OPTIONS = knownOptionKeys<ChainSpec>({ level: true, points: true, closed: true, typeId: true, thickness: true, height: true, top: true, base: true, topLevel: true, topOffset: true, material: true, classId: true, values: true, label: true, id: true });
+const SPACE_EDIT_OPTIONS = knownOptionKeys<SpaceEditSpec>({ retrace: true, number: true, name: true, level: true, outline: true, use: true, occupants: true, occupantsBasis: true, ceilingHeight: true, slabToSlab: true, note: true });
 const WALL_OPTIONS = knownOptionKeys<WallSpec>({ level: true, from: true, to: true, typeId: true, thickness: true, height: true, top: true, base: true, topLevel: true, topOffset: true, material: true, classId: true, values: true, label: true, id: true });
 const STRUCTURAL_WALL_OPTIONS = knownOptionKeys<StructuralWallSpec>({ level: true, from: true, to: true, typeId: true, thickness: true, height: true, top: true, base: true, topLevel: true, topOffset: true, material: true, values: true, label: true, id: true, kind: true, mark: true, fc: true, reinforcementNotes: true });
 const GRID_OPTIONS = knownOptionKeys<Parameters<typeof building.grid>[1]>({ level: true, from: true, to: true, label: true, id: true });
@@ -1658,6 +1660,24 @@ const STAIR_OPTIONS = knownOptionKeys<Parameters<typeof building.stair>[1]>({
   flightRisers: true, flight1Risers: true, form: true, turn: true,
   landingDepth: true, wellGap: true, material: true, id: true,
 });
+const ROOF_TYPE_OPTIONS = knownOptionKeys<RoofTypeSpec>({ id: true, name: true, thickness: true, values: true });
+const ROOM_OPTIONS = knownOptionKeys<RoomSpec>({ level: true, number: true, name: true, outline: true, id: true });
+const SPACE_OPTIONS = knownOptionKeys<SpaceSpec>({ level: true, number: true, name: true, outline: true, ceilingHeight: true, occupants: true, occupantsBasis: true, use: true, id: true });
+const CEILING_OPTIONS = knownOptionKeys<CeilingSpec>({ level: true, outline: true, height: true, thickness: true, space: true, holes: true, slope: true, reference: true, form: true, grid: true, typeId: true, material: true, id: true });
+const ASSET_BASIS_OPTIONS = knownOptionKeys<Parameters<typeof building.placeAssetBasis>[2]>({ level: true, reviewedSha256: true, previous: true, locked: true });
+const WALL_GAP_OPTIONS = knownOptionKeys<Parameters<typeof building.wallGapRepairPreview>[1]>({ level: true, inside: true });
+const FLOOR_OPTIONS = knownOptionKeys<Parameters<typeof building.floor>[1]>({ level: true, points: true, holes: true, typeId: true, classId: true, thickness: true, height: true, baseOffset: true, slope: true, spanDirectionDeg: true, material: true, occupancy: true, values: true, mark: true, label: true, id: true });
+const ROOF_OPTIONS = knownOptionKeys<Parameters<typeof building.roof>[1]>({ level: true, points: true, holes: true, form: true, slopeRise: true, slopeDirectionDeg: true, zones: true, typeId: true, classId: true, thickness: true, height: true, baseOffset: true, material: true, values: true, label: true, id: true });
+const RAILING_OPTIONS = knownOptionKeys<Parameters<typeof building.railing>[1]>({ level: true, from: true, to: true, points: true, closed: true, height: true, style: true, postSpacing: true, balusterSpacing: true, handrail: true, baseOffset: true, material: true, id: true });
+const COLUMN_OPTIONS = knownOptionKeys<Parameters<typeof building.column>[1]>({ level: true, at: true, width: true, depth: true, height: true, topLevel: true, topOffset: true, baseOffset: true, rotationDeg: true, typeId: true, classId: true, section: true, grade: true, mark: true, columnMaterial: true, material: true, outline: true, sectionHole: true, values: true, id: true });
+const BEAM_OPTIONS = knownOptionKeys<Parameters<typeof building.beam>[1]>({ level: true, from: true, to: true, width: true, depth: true, section: true, grade: true, elasticModulus: true, camber: true, mark: true, baseOffset: true, startOffset: true, endOffset: true, blockouts: true, typeId: true, classId: true, material: true, outline: true, sectionHole: true, label: true, values: true, id: true });
+const FOOTING_OPTIONS = knownOptionKeys<Parameters<typeof building.footing>[1]>({ level: true, at: true, width: true, depth: true, outline: true, thickness: true, rotationDeg: true, baseOffset: true, mark: true, label: true, typeId: true, classId: true, material: true, values: true, id: true });
+const PILE_OPTIONS = knownOptionKeys<Parameters<typeof building.pile>[1]>({ level: true, at: true, diameter: true, length: true, baseOffset: true, mark: true, label: true, typeId: true, material: true, values: true, id: true });
+const PEDESTAL_OPTIONS = knownOptionKeys<Parameters<typeof building.pedestal>[1]>({ level: true, at: true, width: true, depth: true, height: true, shape: true, rotationDeg: true, baseOffset: true, mark: true, label: true, typeId: true, material: true, values: true, id: true });
+const FURNITURE_OPTIONS = knownOptionKeys<Parameters<typeof building.furniture>[1]>({ level: true, at: true, width: true, depth: true, height: true, baseOffset: true, category: true, rotationDeg: true, label: true, typeId: true, values: true, id: true });
+const STEM_WALL_OPTIONS = knownOptionKeys<StemWallSpec>({ footing: true, thickness: true, height: true, topElevation: true, align: true, offset: true, from: true, to: true, associative: true, kind: true, mark: true, fc: true, reinforcementNotes: true, label: true, id: true });
+const STEM_WALL_RUN_OPTIONS = knownOptionKeys<StemWallRunSpec>({ footings: true, closed: true, thickness: true, height: true, topElevation: true, align: true, offset: true, associative: true, kind: true, mark: true, fc: true, reinforcementNotes: true, label: true, id: true });
+const CURTAIN_WALL_OPTIONS = knownOptionKeys<Parameters<typeof building.curtainWall>[1]>({ level: true, from: true, to: true, typeId: true, thickness: true, height: true, top: true, base: true, topLevel: true, topOffset: true, material: true, classId: true, values: true, label: true, id: true, mullionMaterial: true, glazingMaterial: true, mullions: true });
 /** Rough cut dimensions include the jambs and head. */
 export interface CasedOpeningSpec extends OpeningSpec {
   readonly width: Measure;
@@ -1951,6 +1971,7 @@ export const building = {
   placeAssetBasis(ctx: ScriptContext, basis: AssetDesignBasis, spec: {
     readonly level: string; readonly reviewedSha256: string; readonly previous?: AssetDesignBasis; readonly locked?: readonly string[];
   }) {
+    assertKnownOptions(spec, ASSET_BASIS_OPTIONS, "placeAssetBasis");
     const proof = generateAssetBasis(basis);
     if (proof.sha256 !== spec.reviewedSha256) throw new ScriptRunError("The design basis changed since review. Preview the new revision before placing datum lines.");
     if (spec.previous) {
@@ -2036,6 +2057,7 @@ export const building = {
   },
   /** A room (number, name, outline) on a level, as the architect's room: what receptacle spacing, room schedules and room templates read. Returns its id. */
   room(ctx: ScriptContext, spec: RoomSpec): string {
+    assertKnownOptions(spec, ROOM_OPTIONS, "room");
     const roomId = spec.id ?? ctx.id("room");
     ctx.edit({ type: "add_architecture", levelId: levelOf(ctx, spec.level), walls: [], openings: [], casework: [], rooms: [{ roomId, number: spec.number, name: spec.name, outline: spec.outline.map((p, i) => planMm(p, `Room corner ${i + 1}`)) }] });
     return roomId;
@@ -2208,6 +2230,7 @@ export const building = {
   },
   /** One short straight wall extension that closes the room at the point, or why none can be offered. Never writes. */
   wallGapRepairPreview(ctx: ScriptContext, spec: Pick<SpaceInWallsSpec, "level" | "inside">): WallGapRepairPreview {
+    assertKnownOptions(spec, WALL_GAP_OPTIONS, "wallGapRepairPreview");
     // A partial slice could hide a second candidate, a hosted opening or a
     // room that opens when the wall moves. Don't infer uniqueness from it.
     if (sliceOf(ctx)?.complete !== true) {
@@ -2272,10 +2295,12 @@ export const building = {
    * and `to`). `kind: "structural"` makes a structural concrete wall instead of a stem wall. Returns the wall's id.
    */
   stemWall(ctx: ScriptContext, spec: StemWallSpec): string {
+    assertKnownOptions(spec, STEM_WALL_OPTIONS, "stemWall");
     return stemWallImpl(ctx, spec);
   },
   /** A connected run of stem walls over consecutive footings (`closed` for a perimeter): neighbours end where their centerlines cross, so corners are one joined corner. Returns the wall ids in order. */
   stemWallRun(ctx: ScriptContext, spec: StemWallRunSpec): readonly string[] {
+    assertKnownOptions(spec, STEM_WALL_RUN_OPTIONS, "stemWallRun");
     return stemWallRunImpl(ctx, spec);
   },
   /** Stand a structural wall on a footing (associative or fixed), or free it with `footing: null` (it stays exactly where it is). Returns its support status. */
@@ -2458,6 +2483,7 @@ export const building = {
       readonly mark?: string;
     },
   ): string {
+    assertKnownOptions(spec, FLOOR_OPTIONS, "floor");
     const size = sizeMm({ thickness: spec.thickness });
     const slope = spec.slope ? floorSlope(spec.slope) : undefined;
     const mergedValues =
@@ -2493,6 +2519,7 @@ export const building = {
   },
   /** A shared roof assembly for building.roof and building.setType; returns its type id. */
   roofType(ctx: ScriptContext, spec: RoofTypeSpec): string {
+    assertKnownOptions(spec, ROOF_TYPE_OPTIONS, "roofType");
     const typeId = spec.id ?? ctx.id("roof-type");
     ctx.edit({
       type: "create_element_type",
@@ -2518,6 +2545,7 @@ export const building = {
       readonly zones?: readonly { readonly points: readonly PlanPoint[]; readonly slopeRise: number; readonly slopeDirectionDeg: number }[];
     },
   ): string {
+    assertKnownOptions(spec, ROOF_OPTIONS, "roof");
     const size = sizeMm({ thickness: spec.thickness });
     // One value per zone (a value holds at most 400 characters): architecture.slope_zone_1, _2, ...
     const zones = spec.zones
@@ -2695,6 +2723,7 @@ export const building = {
       readonly id?: string;
     },
   ): string {
+    assertKnownOptions(spec, RAILING_OPTIONS, "railing");
     const given = spec.points && spec.points.length >= 2 ? spec.points.map((p, i) => planMm(p, `Railing point ${i + 1}`)) : null;
     if (spec.closed === true && !given) throw new Error("building.railing: closed: true needs points, the corners of the loop in order");
     const poly = given ? railingPathForDrawing(given, spec.closed) : null;
@@ -2945,6 +2974,7 @@ export const building = {
       readonly id?: string;
     },
   ): string {
+    assertKnownOptions(spec, COLUMN_OPTIONS, "column");
     const tube = typeof spec.section === "string" ? parseHssDesignation(spec.section) : null;
     if (tube) {
       if (tube.shape !== "HSS_RECT") throw new ScriptRunError("building.column: a tube must be square or rectangular.");
@@ -3067,6 +3097,7 @@ export const building = {
       readonly id?: string;
     },
   ): string {
+    assertKnownOptions(spec, BEAM_OPTIONS, "beam");
     if (spec.sectionHole && !spec.outline) throw new ScriptRunError("building.beam: a sectionHole requires its outer outline.");
     if (spec.outline && (spec.width !== undefined || spec.depth !== undefined)) throw new ScriptRunError("building.beam: an outline sets the beam's width and depth; leave width and depth out.");
     if (spec.values?.["struct.flange_width"] !== undefined) throw new ScriptRunError("building.beam: set a double tee's flange width with width and section so its dimensions can be checked.");
@@ -3293,6 +3324,7 @@ export const building = {
       readonly id?: string;
     },
   ): string {
+    assertKnownOptions(spec, FOOTING_OPTIONS, "footing");
     let outlineValue: string | undefined;
     let size: ElementSize | undefined;
     if (spec.outline) {
@@ -3402,6 +3434,7 @@ export const building = {
       readonly id?: string;
     },
   ): string {
+    assertKnownOptions(spec, PILE_OPTIONS, "pile");
     const diameterMm = mm(spec.diameter, "Pile diameter");
     if (!(diameterMm > 0)) throw new Error("Pile diameter must be more than zero. Give the pile's width across, for example units.in(16).");
     const lengthMm = spec.length !== undefined ? mm(spec.length, "Pile length") : undefined;
@@ -3463,6 +3496,7 @@ export const building = {
       readonly id?: string;
     },
   ): string {
+    assertKnownOptions(spec, PEDESTAL_OPTIONS, "pedestal");
     const widthMm = mm(spec.width, "Pedestal width");
     const heightMm = mm(spec.height, "Pedestal height");
     if (!(widthMm > 0)) throw new Error("Pedestal width must be more than zero. Give the width across, for example units.in(24).");
@@ -3517,6 +3551,7 @@ export const building = {
       readonly id?: string;
     },
   ): string {
+    assertKnownOptions(spec, FURNITURE_OPTIONS, "furniture");
     const size = sizeMm({ width: spec.width, depth: spec.depth ?? spec.width, height: spec.height });
     const command: CreateElement = {
       type: "create_element",
@@ -3589,6 +3624,7 @@ export const building = {
   },
   /** A glazed architectural storefront / curtain wall from `from` to `to`; returns its id. It frames the doors and windows hosted in it: mullions at each jamb, a bar at each head and raised sill. */
   curtainWall(ctx: ScriptContext, spec: WallSpec & { readonly mullionMaterial?: string; readonly glazingMaterial?: string; readonly mullions?: MullionSpec }): string {
+    assertKnownOptions(spec, CURTAIN_WALL_OPTIONS, "curtainWall");
     const { from, to, values, material, mullionMaterial, glazingMaterial, mullions, ...rest } = spec;
     const framing = Object.entries(mullions ? mullionValuesOf(mullions, onWorking(ctx, "building.curtainWall", unitSystemOf)) : {}).flatMap(([k, v]) => (v === null ? [] : [[k, v] as const]));
     return chain(ctx, "wall", {
@@ -3990,6 +4026,7 @@ export const building = {
   },
   /** Any kind the registry draws on a line (a beam, a grid line, a pack's own kind), by its id. */
   elements(ctx: ScriptContext, kind: string, spec: ChainSpec): ChainHandle {
+    assertKnownOptions(spec, CHAIN_OPTIONS, "elements");
     return chain(ctx, kind, spec);
   },
   /** A door in a wall with full operation, swing direction, hinge side, handing, and fire rating support; returns its id. */
@@ -4317,6 +4354,7 @@ export const building = {
   },
   /** A space (room) on a level, with its number, name, optional space use and occupants; returns its id. */
   space(ctx: ScriptContext, spec: SpaceSpec): string {
+    assertKnownOptions(spec, SPACE_OPTIONS, "space");
     const spaceId = spec.id ?? ctx.id("space");
     const use = spec.use !== undefined ? resolveSpaceUse(ctx, spec.use) : undefined;
     const space: CreateSpace["spaces"][number] = {
@@ -4437,13 +4475,14 @@ export const building = {
     if (planned.step) ctx.edit(planned.step);
     return planned.report;
   },
-  /** Edits an existing space's number, name, level, outline, pinned use (`null` clears), occupants (`null` reverts to use default), heights, or note. */
   /** Compare exact native hosted ceiling evidence across one saved zone. */
   zoneCeilingAssembly(ctx: ScriptContext, spec: ZoneCeilingAssemblySpec): ZoneCeilingAssemblyReport {
     return zoneCeilingAssembly(ctx, spec);
   },
 
+  /** Edits an existing space's number, name, level, outline, pinned use (`null` clears), occupants (`null` reverts to use default), heights, or note. */
   editSpace(ctx: ScriptContext, spaceId: string, changes: SpaceEditSpec): void {
+    assertKnownOptions(changes, SPACE_EDIT_OPTIONS, "editSpace");
     const use = changes.use === undefined ? undefined : changes.use === null ? null : resolveSpaceUse(ctx, changes.use);
     const command: EditSpace = {
       type: "edit_space",
@@ -4474,6 +4513,7 @@ export const building = {
   },
   /** A ceiling at a height above its level, flat or sloped; returns its id. Pass `grid` for a real-scale configurable ACT tile grid (`2x4`, `2x2`, or custom pitch/origin/rotation). */
   ceiling(ctx: ScriptContext, spec: CeilingSpec): string {
+    assertKnownOptions(spec, CEILING_OPTIONS, "ceiling");
     const ceilingId = spec.id ?? ctx.id("ceiling");
     const ceiling: CreateCeiling["ceilings"][number] = {
       ceilingId,
