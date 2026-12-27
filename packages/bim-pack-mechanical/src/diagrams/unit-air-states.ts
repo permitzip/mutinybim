@@ -48,7 +48,7 @@ const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 export function unitAirStates(elements: Readonly<Record<string, BimElement>>, part: PartInstance, def: PartTypeDefinition, units: UnitSystem = "imperial"): UnitAirStates | null {
   const u = UNITS[units];
   const cells = (label: string, s: SelectionState): string[] => [label, whole(u.airflow(s.airflowCfm)), u.temperature(s.dryBulbF), u.temperature(s.wetBulbF), u.moisture(s.humidityRatio), `${s.relativeHumidityPct.toFixed(0)}%`];
-  const ran = selectionFromUnit(elements, { def, values: part.values, label: partLabelOf(elements, part) });
+  const ran = selectionFromUnit(elements, { def, values: part.values, label: partLabelOf(elements, part) }, units === "metric");
   if (!ran) return null;
   if ("refused" in ran) return { title: "AIR STATES: NOT KNOWN", header: u.header, rows: [], notes: [ran.refused], airflow: null };
   const { result } = ran;
@@ -59,21 +59,19 @@ export function unitAirStates(elements: Readonly<Record<string, BimElement>>, pa
   for (const m of dry?.modes ?? []) if (m.leaving) rows.push({ tag: null, point: "mode", cells: cells(`Leaving, ${m.label}`, m.leaving) });
 
   const flow = (cfm: number): string => `${whole(u.airflow(cfm))} ${u.flow}`;
-  const read = (n: string): number => Number(n.replaceAll(",", ""));
-  // The check's own notes state heat in Btu/h and air in cfm.
-  const inUnits = (text: string): string => text.replace(/([\d,]+) Btu\/h/g, (_, n: string) => u.power(read(n))).replace(/([\d,]+) cfm/g, (_, n: string) => flow(read(n)));
   const notes: string[] = [`Selection: ${result.verdict.replace("_", " ").toUpperCase()}. Capacity from ${ran.source}.`];
   for (const c of result.checks) {
     if (c.status === "fail") notes.push(`${c.label} is short by ${u.power(-(c.marginBtuh ?? 0))}.`);
     else if (c.status === "not_verified") {
       const why = c.note ?? "outside the published table";
       const said = result.checks.find((o) => o.status === "not_verified" && o.note === c.note) !== c;
-      notes.push(said ? `${c.label} is not verified, for the same reason.` : `${c.label} is not verified: ${inUnits(why).replace(/\.$/, "")}.`);
+      notes.push(said ? `${c.label} is not verified, for the same reason.` : `${c.label} is not verified: ${why.replace(/\.$/, "")}.`);
     }
-    else if (c.note) notes.push(inUnits(c.note));
+    else if (c.note) notes.push(c.note);
   }
-  // A stage whose table is held at its nearest airflow, whatever its check says.
-  for (const s of result.stages) if (s.availableTotalBtuh !== null && s.reason && !result.checks.some((c) => c.status === "not_verified" && c.note?.includes(s.reason ?? ""))) notes.push(`${inUnits(s.reason)}.`);
+  // A stage or a dehumidification mode whose table is held at its nearest airflow, once, whatever its check says.
+  const held = [...result.stages.filter((s) => s.availableTotalBtuh !== null), ...(dry?.modes ?? []).filter((m) => m.totalBtuh !== null)].flatMap((s) => (s.reason ? [s.reason] : []));
+  for (const reason of new Set(held)) if (!notes.some((n) => n.includes(reason))) notes.push(`${reason}.`);
   if (dry?.called) {
     const runs = dry.modes.map((m) => `${m.label} ${m.runShare === null ? "not known" : `${(m.runShare * 100).toFixed(0)}%`}`).join(", ");
     // The shares and each mode's leaving air are at the humidity setpoint, or where the room settles when the unit can't hold it.

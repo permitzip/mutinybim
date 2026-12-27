@@ -84,12 +84,13 @@ interface UnitType {
 }
 
 /** The check itself, for the calc and for a drawing that shows its air states. */
-function runUnitSelection(elements: ModelState["elements"], unit: UnitType, args: UnitSelectionArgs): { readonly result: UnitSelectionResult; readonly tables: CoolingCapacityTables } | { readonly refused: string } {
+function runUnitSelection(elements: ModelState["elements"], unit: UnitType, args: UnitSelectionArgs, metric = false): { readonly result: UnitSelectionResult; readonly tables: CoolingCapacityTables } | { readonly refused: string } {
   const { tables, issues } = readCoolingCapacityTables(unit);
   if (!tables) return { refused: issues[0] ? `${unit.label}: ${issues[0]}` : `${unit.label} has no published cooling capacity table. Add it to the part type with PartBuilder.coolingCapacityTables.` };
   try {
     const result = selectUnit({
       tables,
+      metric,
       ...(args.table_pressure ? { tablePressure: args.table_pressure } : {}),
       barometricPressurePa: args.barometric_pressure_pa ?? siteBarometricPressurePa(siteOf({ elements })),
       cooling: {
@@ -132,11 +133,13 @@ function runUnitSelection(elements: ModelState["elements"], unit: UnitType, args
 /**
  * The check run from the design load kept on a placed unit (`design_*`
  * parameters). Null when the unit keeps none; otherwise a result, or why there
- * is none: a missing value is named, never assumed.
+ * is none: a missing value is named, never assumed. `metric`: the units its
+ * notes are written in.
  */
 export function selectionFromUnit(
   elements: ModelState["elements"],
   unit: UnitType,
+  metric = false,
 ): { readonly result: UnitSelectionResult; readonly source: string; readonly outdoor: { readonly dryBulbF: number; readonly wetBulbF: number } } | { readonly refused: string } | null {
   const own = (key: SelectionBasisKey): unknown => {
     const v = paramValue(unit.def, unit.values, selectionBasisParam(key));
@@ -155,7 +158,7 @@ export function selectionFromUnit(
     const label = (keys as readonly string[]).includes(key) ? labelOf(key as SelectionBasisKey) : key === "humidity_setpoint_pct" ? "Dehumidification setpoint" : "A design value";
     return { refused: `${label} on the unit is out of range.` };
   }
-  const ran = runUnitSelection(elements, unit, args.data);
+  const ran = runUnitSelection(elements, unit, args.data, metric);
   return "refused" in ran ? ran : { result: ran.result, source: ran.tables.source, outdoor: { dryBulbF: args.data.outdoor_db_f, wetBulbF: args.data.outdoor_wb_f } };
 }
 

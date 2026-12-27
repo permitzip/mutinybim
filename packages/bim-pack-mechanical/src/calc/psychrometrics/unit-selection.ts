@@ -41,6 +41,14 @@ const BTUH_W = convert(1, "Btu/h", "W");
 const CFM_M3S = convert(1, "cfm", "m3/s");
 const toF = (c: number): number => convert(c, "degC", "degF");
 
+/** Numbers as the notes print them. */
+const inWords = (metric = false) => ({
+  heat: (btuh: number): string => (metric ? `${(convert(btuh, "Btu/h", "W") / 1000).toFixed(1)} kW` : `${Math.round(btuh).toLocaleString("en-US")} Btu/h`),
+  airflow: (cfm: number): string => (metric ? `${Math.round(convert(cfm, "cfm", "L/s"))} L/s` : `${Math.round(cfm)} cfm`),
+  temperature: (c: number): string => (metric ? `${c.toFixed(1)} °C` : `${toF(c).toFixed(1)} °F`),
+  drift: (f: number): string => (metric ? `${(f / 1.8).toFixed(1)} °C` : `${f.toFixed(1)} °F`),
+});
+
 export interface UnitSelectionCooling {
   readonly outdoorDryBulbC: number;
   readonly outdoorWetBulbC: number;
@@ -86,6 +94,8 @@ export interface UnitSelectionInput {
   readonly tablePressure?: { readonly minPa: number; readonly maxPa: number; readonly source: string };
   readonly cooling: UnitSelectionCooling;
   readonly heating?: UnitSelectionHeating;
+  /** True: the notes and reasons are written in SI units. The numbers are the same either way. */
+  readonly metric?: boolean;
 }
 
 export type SelectionStatus = "pass" | "fail" | "not_verified";
@@ -201,12 +211,13 @@ function heatDryBulb(state: PsychrometricState, watts: number, massKgS: number):
 /** Solve every state for one airflow and room humidity. Returns the reason when the load can't be carried by any supply air. */
 function solvePass(input: UnitSelectionInput, cfm: number, fanW: number, roomRh: number, roomC = input.cooling.roomDryBulbC): Pass | string {
   const c = input.cooling;
+  const say = inWords(input.metric);
   const roomSensibleBtuh = c.roomSensibleBtuh + (c.roomUaBtuhPerF ?? 0) * 1.8 * (c.roomDryBulbC - roomC);
   const p = input.barometricPressurePa;
   const kgPerCfm = CFM_M3S * (p / (R_DA * 293.15));
   const m = cfm * kgPerCfm;
   const mOa = c.outdoorAirCfm * kgPerCfm;
-  if (mOa > m) return `outdoor air (${Math.round(c.outdoorAirCfm)} cfm) is more than the supply airflow (${Math.round(cfm)} cfm)`;
+  if (mOa > m) return `outdoor air (${say.airflow(c.outdoorAirCfm)}) is more than the supply airflow (${say.airflow(cfm)})`;
   const room = psychrometricState({ dryBulbC: roomC, relativeHumidity: roomRh, barometricPressurePa: p });
   const outdoor = psychrometricState({ dryBulbC: c.outdoorDryBulbC, wetBulbC: c.outdoorWetBulbC, barometricPressurePa: p });
   const mRet = m - mOa;
@@ -218,10 +229,10 @@ function solvePass(input: UnitSelectionInput, cfm: number, fanW: number, roomRh:
   const entering = c.fanPosition === "blow_through" ? heatDryBulb(mixed, fanW, m) : mixed;
   // The supply air that carries the room's sensible and latent load.
   const wNeeded = room.humidityRatioKgPerKg - (c.roomLatentBtuh * BTUH_W) / (m * (H_G0 + CP_WV * room.dryBulbC));
-  if (wNeeded <= 0) return `the latent load needs supply air with no moisture at ${Math.round(cfm)} cfm; more airflow is needed`;
+  if (wNeeded <= 0) return `the latent load needs supply air with no moisture at ${say.airflow(cfm)}; more airflow is needed`;
   const tSupply = room.dryBulbC - (roomSensibleBtuh * BTUH_W) / (m * cp(wNeeded));
   const tLeaving = c.fanPosition === "draw_through" ? tSupply - fanW / (m * cp(wNeeded)) : tSupply;
-  if (tLeaving <= 0) return `the sensible load needs ${toF(tLeaving).toFixed(1)} °F air off the coil at ${Math.round(cfm)} cfm; more airflow is needed`;
+  if (tLeaving <= 0) return `the sensible load needs ${say.temperature(tLeaving)} air off the coil at ${say.airflow(cfm)}; more airflow is needed`;
   // Clamped to saturation when the coil must take out more moisture than the room needs.
   const leavingNeeded = psychrometricState({ dryBulbC: tLeaving, humidityRatioKgPerKg: Math.min(wNeeded, entering.humidityRatioKgPerKg), barometricPressurePa: p });
   const supplyNeeded = c.fanPosition === "draw_through" ? heatDryBulb(leavingNeeded, fanW, m) : leavingNeeded;
@@ -231,18 +242,18 @@ function solvePass(input: UnitSelectionInput, cfm: number, fanW: number, roomRh:
   return { massKgS: m, room, outdoor, ret, mixed, entering, leavingNeeded, supplyNeeded, needSensible, needLatent, supplyDryerThanPossible: wNeeded > wl + 1e-9 };
 }
 
-const pastAirflow = (table: CoolingModeTable): string | null => {
-  const past = airflowPastTable(table);
+const pastAirflow = (table: CoolingModeTable, metric?: boolean): string | null => {
+  const past = airflowPastTable(table, metric);
   return past === null ? null : `${past.charAt(0).toUpperCase()}${past.slice(1)}`;
 };
 type Read = ({ readonly ok: true; /** Its airflow is outside the table, which is held at its nearest one. */ readonly past?: string } & CoolingCapacityValue) | { readonly ok: false; readonly reason: string };
 
-function readTable(stage: CoolingModeTable, pass: Pass, outdoorDryBulbC: number): Read {
+function readTable(stage: CoolingModeTable, pass: Pass, outdoorDryBulbC: number, metric?: boolean): Read {
   const { entering } = pass;
-  const at = coolingCapacityAt(stage, { airflowCfm: stage.airflowCfm, edbF: toF(entering.dryBulbC), ewbF: toF(entering.wetBulbC), odbF: toF(outdoorDryBulbC) });
+  const at = coolingCapacityAt(stage, { airflowCfm: stage.airflowCfm, edbF: toF(entering.dryBulbC), ewbF: toF(entering.wetBulbC), odbF: toF(outdoorDryBulbC) }, metric);
   const value = at.ok ? at : at.held;
   if (!value) return { ok: false, reason: at.ok ? "" : at.reason };
-  const past = pastAirflow(stage);
+  const past = pastAirflow(stage, metric);
   const got: Extract<Read, { ok: true }> = { ...value, ok: true, ...(past ? { past } : {}) };
   const off = leavingAir(pass, got.grossSensibleBtuh, got.grossLatentBtuh);
   if (off?.supersaturated) return { ok: false, reason: "The published total and sensible capacities put the leaving air above saturation. Check the table and airflow." };
@@ -311,8 +322,6 @@ function sharesForBoth(caps: readonly ModeCapacity[], needS: number, needL: numb
   return (best as { shares: Shares } | null)?.shares ?? null;
 }
 
-const btuh = (v: number): string => `${Math.round(v).toLocaleString("en-US")} Btu/h`;
-
 function check(id: SelectionCheck["id"], label: string, required: number, available: number | null, note?: string): SelectionCheck {
   const difference = available === null ? null : available - required;
   // Eliminate floating point noise in a solved balance, not a real shortfall.
@@ -364,6 +373,7 @@ function tablePressureIssue({ tables, tablePressure, barometricPressurePa }: Uni
 export function selectUnit(input: UnitSelectionInput): UnitSelectionResult {
   assertInput(input);
   const c = input.cooling;
+  const say = inWords(input.metric);
   const top = topCoolingStage(input.tables);
   const duties = new Map<number, number>();
   for (const { stage, watts } of c.stageFanWatts ?? []) {
@@ -393,7 +403,7 @@ export function selectUnit(input: UnitSelectionInput): UnitSelectionResult {
     }
     const pass = solvePass(input, stage.airflowCfm, fanW, c.roomRelativeHumidity);
     if (typeof pass === "string") return { stage: stage.stage, airflowCfm: stage.airflowCfm, requiredTotalBtuh: null, requiredSensibleBtuh: null, requiredLatentBtuh: null, ...none, reason: pass, pass: null };
-    const got = altitude ? { ok: false, reason: altitude } as const : readTable(stage, pass, c.outdoorDryBulbC);
+    const got = altitude ? { ok: false, reason: altitude } as const : readTable(stage, pass, c.outdoorDryBulbC, input.metric);
     reported(stage, got);
     return {
       stage: stage.stage,
@@ -510,7 +520,7 @@ export function selectUnit(input: UnitSelectionInput): UnitSelectionResult {
       const tooWet = at !== null && Math.max(...at.caps.map((k) => k.l)) < at.pass.needLatent;
       const drift = roomDrift as SelectionDehumidification["roomDrift"];
       balanceRh = settled;
-      note = `The hour is too short to hold ${pct(setpoint)} RH and the thermostat. Thermostat first, ${settled === null ? "the humidity settles outside the published tables" : `the room settles at ${pct(settled)} RH`}. Humidistat first, ${drift ? `the room drifts ${Math.abs(drift.driftF).toFixed(1)} °F ${drift.driftF > 0 ? "warmer" : "cooler"}` : tooWet ? "no mode takes out enough moisture even running the whole hour" : "the room drifts outside the published tables"}.`;
+      note = `The hour is too short to hold ${pct(setpoint)} RH and the thermostat. Thermostat first, ${settled === null ? "the humidity settles outside the published tables" : `the room settles at ${pct(settled)} RH`}. Humidistat first, ${drift ? `the room drifts ${say.drift(Math.abs(drift.driftF))} ${drift.driftF > 0 ? "warmer" : "cooler"}` : tooWet ? "no mode takes out enough moisture even running the whole hour" : "the room drifts outside the published tables"}.`;
       balanceNote = note;
     }
     let shown: Partial<Record<CoolingMode, number>> | null = shares;
@@ -532,7 +542,7 @@ export function selectUnit(input: UnitSelectionInput): UnitSelectionResult {
         const base = { mode: t.mode, label: COOLING_MODE_LABELS[t.mode], runShare: shown ? (shown[t.mode] ?? 0) : null };
         const none = { totalBtuh: null, sensibleBtuh: null, latentBtuh: null, leaving: null };
         if (typeof atMode === "string") return { ...base, ...none, reason: atMode };
-        const got = readTable(t, atMode, c.outdoorDryBulbC);
+        const got = readTable(t, atMode, c.outdoorDryBulbC, input.metric);
         if (!got.ok) return { ...base, ...none, reason: got.reason };
         reported(t, got);
         const off = leavingAir(atMode, got.grossSensibleBtuh, got.grossLatentBtuh);
@@ -566,7 +576,7 @@ export function selectUnit(input: UnitSelectionInput): UnitSelectionResult {
           : driestShares(there.caps, there.pass.needSensible)?.latent ?? null;
         const label = `Latent at ${Number((balanceRh * 100).toFixed(1))}% RH`;
         latent = check("cooling_latent", label, there.pass.needLatent, delivered,
-          `Design moisture shortfall ${btuh(pass.needLatent - latentDelivered)} at ${Number((c.roomRelativeHumidity * 100).toFixed(1))}% RH. ${note.charAt(0).toUpperCase()}${note.slice(1)}.`);
+          `Design moisture shortfall ${say.heat(pass.needLatent - latentDelivered)} at ${Number((c.roomRelativeHumidity * 100).toFixed(1))}% RH. ${note.charAt(0).toUpperCase()}${note.slice(1)}.`);
       }
     }
   }
@@ -576,8 +586,8 @@ export function selectUnit(input: UnitSelectionInput): UnitSelectionResult {
     latent = check("cooling_latent", "Humidity setpoint", pass.needLatent, null, dehumidification.note);
   }
   // Outside the published airflows nothing passes. A shortfall stays one: the numbers it is short by are the table's nearest.
-  const topPast = pastAirflow(top);
-  const past = topPast ?? (dehumidification?.called ? (reheat.map(pastAirflow).find((v) => v !== null) ?? null) : null);
+  const topPast = pastAirflow(top, input.metric);
+  const past = topPast ?? (dehumidification?.called ? (reheat.map((t) => pastAirflow(t, input.metric)).find((v) => v !== null) ?? null) : null);
   const unverified = (c: SelectionCheck, by: string | null): SelectionCheck =>
     by === null || c.availableBtuh === null ? c : { ...c, status: c.status === "pass" ? "not_verified" : c.status, note: `${c.note ? `${c.note.replace(/\.$/, "")}. ` : ""}${by}` };
   const checks: SelectionCheck[] = [
@@ -625,9 +635,9 @@ export function selectUnit(input: UnitSelectionInput): UnitSelectionResult {
   const verdict: SelectionStatus = failed.length > 0 ? "fail" : unknown.length > 0 ? "not_verified" : "pass";
   const summary =
     verdict === "pass"
-      ? `Passes: ${checks.map((k) => (k.marginBtuh !== null && k.marginBtuh >= 0 ? `${k.label.toLowerCase()} +${btuh(k.marginBtuh)}` : `${k.label.toLowerCase()}: ${k.note ?? ""}`)).join("; ")}.`
+      ? `Passes: ${checks.map((k) => (k.marginBtuh !== null && k.marginBtuh >= 0 ? `${k.label.toLowerCase()} +${say.heat(k.marginBtuh)}` : `${k.label.toLowerCase()}: ${k.note ?? ""}`)).join("; ")}.`
       : verdict === "fail"
-        ? `Fails: ${failed.map((k) => `${k.label.toLowerCase()} is short by ${btuh(-(k.marginBtuh ?? 0))}${k.id === "cooling_latent" && k.note ? ` (${k.note})` : ""}`).join("; ")}.`
+        ? `Fails: ${failed.map((k) => `${k.label.toLowerCase()} is short by ${say.heat(-(k.marginBtuh ?? 0))}${k.id === "cooling_latent" && k.note ? ` (${k.note})` : ""}`).join("; ")}.`
         : `Not verified: ${unknown[0]?.note ?? full.reason ?? "the published table does not cover this condition"}.`;
   return {
     verdict,

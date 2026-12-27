@@ -181,11 +181,18 @@ export type CoolingCapacityReading =
   | { readonly ok: false; readonly reason: string; readonly held?: CoolingCapacityValue };
 
 const AXES = [
-  { key: "airflowCfm", variable: "airflow", unit: "cfm", label: "airflow", suffix: " cfm" },
-  { key: "ewbF", variable: "entering_wet_bulb", unit: "degF", label: "entering wet bulb", suffix: " °F" },
-  { key: "edbF", variable: "entering_dry_bulb", unit: "degF", label: "entering dry bulb", suffix: " °F" },
-  { key: "odbF", variable: "outdoor_dry_bulb", unit: "degF", label: "outdoor temperature", suffix: " °F" },
+  { key: "airflowCfm", variable: "airflow", unit: "cfm", label: "airflow" },
+  { key: "ewbF", variable: "entering_wet_bulb", unit: "degF", label: "entering wet bulb" },
+  { key: "edbF", variable: "entering_dry_bulb", unit: "degF", label: "entering dry bulb" },
+  { key: "odbF", variable: "outdoor_dry_bulb", unit: "degF", label: "outdoor temperature" },
 ] as const;
+
+/** A condition as it prints: "1,090.5 cfm" or "515 L/s", "67 °F" or "19.4 °C". */
+const axisText = (key: AxisKey, v: number, metric: boolean): string => `${axisNumber(key, v, metric)} ${axisUnit(key, metric)}`;
+type AxisKey = (typeof AXES)[number]["key"];
+const axisUnit = (key: AxisKey, metric: boolean): string => (key === "airflowCfm" ? (metric ? "L/s" : "cfm") : metric ? "°C" : "°F");
+const axisNumber = (key: AxisKey, v: number, metric: boolean): string =>
+  !metric ? n1(v) : key === "airflowCfm" ? Math.round(convert(v, "cfm", "L/s")).toLocaleString("en-US") : n1(convert(v, "degF", "degC"));
 
 const ascending = (values: Iterable<number>): number[] => [...new Set(values)].sort((a, b) => a - b);
 const pos = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v > 0;
@@ -542,7 +549,7 @@ const smallPct = (v: number): string => (v > 0 && v < 0.05 ? "under 0.1%" : `${v
 export function airflowPastTable(table: CoolingModeTable, metric = false): string | null {
   const edge = airflowEdge(table, table.airflowCfm);
   if (!edge?.close) return null;
-  const flow = (cfm: number): string => (metric ? `${convert(cfm, "cfm", "L/s").toFixed(0)} L/s` : `${n1(cfm)} cfm`);
+  const flow = (cfm: number): string => axisText("airflowCfm", cfm, metric);
   const grid = gridOf(table.total);
   const flows = grid.airflowCfm;
   const low = edge.heldAtCfm === flows[0];
@@ -614,23 +621,23 @@ export function topCoolingStage(tables: CoolingCapacityTables): CoolingCapacityS
 /** A saturated state worked out or printed to two decimals can have its wet bulb this far above its dry bulb, °F. */
 const SATURATION_ROUNDING_F = 0.05;
 
-/** Gross total and sensible capacity at one condition, interpolated between published points; refused outside them and where the air can't exist. */
-export function coolingCapacityAt(stage: CoolingModeTable, at: CoolingConditions): CoolingCapacityReading {
+/** Gross total and sensible capacity at one condition, interpolated between published points; refused outside them and where the air can't exist. `metric`: the units of a refusal's words. */
+export function coolingCapacityAt(stage: CoolingModeTable, at: CoolingConditions, metric = false): CoolingCapacityReading {
   if (at.ewbF > at.edbF + SATURATION_ROUNDING_F) {
-    return { ok: false, reason: `stage ${stage.stage}${stage.mode === "cooling" ? "" : ` ${COOLING_MODE_LABELS[stage.mode]}`}: entering wet bulb ${n1(at.ewbF)} °F is above entering dry bulb ${n1(at.edbF)} °F, which can't happen` };
+    return { ok: false, reason: `stage ${stage.stage}${stage.mode === "cooling" ? "" : ` ${COOLING_MODE_LABELS[stage.mode]}`}: entering wet bulb ${axisText("ewbF", at.ewbF, metric)} is above entering dry bulb ${axisText("edbF", at.edbF, metric)}, which can't happen` };
   }
-  return gridCapacityAt(stage, at);
+  return gridCapacityAt(stage, at, metric);
 }
 
 /** As `coolingCapacityAt`, at any point of the grid. The EnergyPlus curves need values at its filled cells too. */
-function gridCapacityAt(stage: CoolingModeTable, at: CoolingConditions): CoolingCapacityReading {
+function gridCapacityAt(stage: CoolingModeTable, at: CoolingConditions, metric = false): CoolingCapacityReading {
   const outside: string[] = [];
   const edge = airflowEdge(stage, at.airflowCfm);
   AXES.forEach((a, k) => {
     const v = at[a.key];
     const { lo, hi } = published(stage, k);
     const how = edge && k === 0 ? `, ${smallPct(edge.pastPct)} ${edge.side}` : "";
-    if (isOutside(v, lo, hi)) outside.push(`${a.label} ${n1(v)}${a.suffix} is outside the published ${lo === hi ? n1(lo) : `${n1(lo)} to ${n1(hi)}`}${a.suffix}${how}`);
+    if (isOutside(v, lo, hi)) outside.push(`${a.label} ${axisText(a.key, v, metric)} is outside the published ${lo === hi ? "" : `${axisNumber(a.key, lo, metric)} to `}${axisText(a.key, hi, metric)}${how}`);
   });
   if (outside.length > 0) {
     const reason = `stage ${stage.stage}${stage.mode === "cooling" ? "" : ` ${COOLING_MODE_LABELS[stage.mode]}`}: ${outside.join("; ")}`;
