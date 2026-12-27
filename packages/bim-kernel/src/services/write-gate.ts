@@ -1,4 +1,5 @@
 import { isReadonlyArray } from "../is-readonly-array";
+import { sameCanonicalJson } from "../canonical";
 import { PARTS_SAVED_SLIDER_FEATURE, savedSliderProblem, sliderOwners, storedSliderParentRef } from "../straight-slider";
 import { refuse, registerEditHook } from "../command-core";
 import { stepAllowed, writerReads, type SchemaStep } from "../schema-version/registry";
@@ -293,7 +294,45 @@ interface PartFeatureGate {
   readonly drops?: (def: PartTypeElement["definition"], prior: PartTypeElement["definition"]) => string | null;
 }
 
+type PartDefinition = PartTypeElement["definition"];
+
+/** Each solid of a type: its feature id where it has one, whether it is marked a support, and the rest of it. */
+function supportSolids(def: PartDefinition): readonly { readonly id: string | null; readonly marked: boolean; readonly solid: object }[] {
+  const read = (from: object, id: string | null) => {
+    const { support, ...solid } = from as { readonly support?: boolean };
+    return { id, marked: support === true, solid };
+  };
+  return [...def.geometry.map((g) => read(g, null)), ...(def.model?.features ?? []).map((f) => read(f, f.id))];
+}
+
+/** How many stored support marks a save leaves out. A solid with no id is only known to be the same one while nothing about it changed. */
+function lostSupports(next: PartDefinition, prior: PartDefinition): number {
+  const kept = supportSolids(next).filter((s) => s.marked);
+  return supportSolids(prior).filter((s) => {
+    if (!s.marked) return false;
+    const same = kept.findIndex((k) => (s.id === null ? k.id === null && sameCanonicalJson(k.solid, s.solid) : k.id === s.id));
+    if (same >= 0) kept.splice(same, 1);
+    return same < 0;
+  }).length;
+}
+
+/** The stored frames a save leaves out, by name. */
+const lostDatumFrames = (next: PartDefinition, prior: PartDefinition) =>
+  (prior.datumFrames ?? []).filter((was) => !next.datumFrames?.some((f) => f.name === was.name));
+
 const PART_FEATURE_GATES: readonly PartFeatureGate[] = [
+  {
+    feature: PARTS_DATUM_FRAMES_FEATURE,
+    guardUndo: true,
+    // A frame added, moved or put in another order. Taking one off writes nothing new.
+    needed: (d, prior) => !sameJson(d.datumFrames ?? [], (prior?.datumFrames ?? []).filter((was) => d.datumFrames?.some((f) => f.name === was.name))),
+    unchanged: (n, p) => sameJson(n.datumFrames ?? [], p.datumFrames ?? []),
+    cant: "doesn't store named datum frames",
+    drops: (d, prior) => {
+      const lost = lostDatumFrames(d, prior).map((f) => f.name);
+      return lost.length ? `its named datum frame${lost.length === 1 ? "" : "s"} (${lost.slice(0, LOST_VALUES_NAMED).join(", ")}${lost.length > LOST_VALUES_NAMED ? ` and ${lost.length - LOST_VALUES_NAMED} more` : ""})` : null;
+    },
+  },
   {
     feature: PARTS_HUNG_HOSTING_FEATURE,
     guardUndo: true,
@@ -306,10 +345,14 @@ const PART_FEATURE_GATES: readonly PartFeatureGate[] = [
   },
   {
     feature: PARTS_SUPPORT_SOLIDS_FEATURE,
-    // A whole replacement from an older editor can omit every support mark.
-    needed: (d, prior) => marksSupports(d) || (prior !== undefined && marksSupports(prior)),
+    needed: (d) => marksSupports(d),
     unchanged: (n, p) => sameJson(p.model, n.model) && sameJson(p.geometry, n.geometry),
     cant: "doesn't store which solids are supports",
+    // A whole replacement from an older editor can omit every support mark.
+    drops: (d, prior) => {
+      const lost = lostSupports(d, prior);
+      return lost > 0 ? `the mark${lost === 1 ? "" : "s"} saying which solids are supports (${lost})` : null;
+    },
   },
   {
     feature: PARTS_EXTENDED_CONNECTORS_FEATURE,
@@ -411,19 +454,17 @@ export function partTypeFeatureRefusal(next: BimElement | undefined, prior: BimE
   const before = prior?.kind === "part_type" ? prior.definition : undefined;
   const after = next?.kind === "part_type" ? next.definition : undefined;
   if (!before && !after) return null;
-  // An old editor's whole replacement must not strip a newer datum.
-  if (!sameJson(after?.datumFrames ?? [], before?.datumFrames ?? []) && !reads(PARTS_DATUM_FRAMES_FEATURE)) {
-    return "Named datum frames can't be changed from this older model version. Update the server and connected peers before editing datum frames";
+  // Undoing the save that made a type takes its frames with it, so an older app may not.
+  if (!after && before?.datumFrames?.length && !reads(PARTS_DATUM_FRAMES_FEATURE)) {
+    return "This type's named datum frames can't be removed while an older app or model server is connected. Update it, then try again";
   }
   if (!after || !next) return null;
   for (const gate of PART_FEATURE_GATES) {
     if (operation === "undo" && !gate.guardUndo) continue;
     const dropped = before && gate.drops?.(after, before);
-    if (dropped && operation === "write") {
-      if (!writer(gate.feature)) return droppedUnread(recordName(next), dropped);
-      continue;
-    }
-    if (!(dropped || gate.needed(after, before)) || (before && gate.unchanged(after, before)) || reads(gate.feature)) continue;
+    // Leaving a stored value out is the writer's to do. Anything new in the same save still asks everyone.
+    if (dropped && operation === "write" && !writer(gate.feature)) return droppedUnread(recordName(next), dropped);
+    if (!((dropped && operation === "undo") || gate.needed(after, before)) || (before && gate.unchanged(after, before)) || reads(gate.feature)) continue;
     return `${recordName(next)} can't be saved yet: the model server this model is open on is an older version that ${gate.cant}. Try again once the server is updated`;
   }
   return null;
