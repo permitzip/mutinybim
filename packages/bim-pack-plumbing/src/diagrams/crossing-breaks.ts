@@ -1,4 +1,4 @@
-import type { DiagramNode, OneLineItem, Pen, RiserLevel, Vec2 } from "@permitzip/bim-kernel";
+import { visitDiagramNodes, type DiagramNode, type OneLineItem, type Pen, type RiserLevel, type Vec2 } from "@permitzip/bim-kernel";
 
 const round = (p: Vec2): Vec2 => ({ x: Math.round(p.x * 100) / 100, y: Math.round(p.y * 100) / 100 });
 
@@ -45,15 +45,14 @@ export function filterRiserLevels(
   roots: readonly DiagramNode[],
   nonStoryIds?: ReadonlySet<string>,
 ): RiserLevel[] {
-  if (levels.length <= 1) return [...levels];
   const anchoredLevelIds = new Set<string>();
-  const walk = (n: DiagramNode) => {
+  visitDiagramNodes({ roots }, (n) => {
+    if (levels.length <= 1) return;
     const u = n.name.toUpperCase();
     const isRealNode = u !== "OPEN END" && u !== "CAP" && (n.role !== "device" || n.lines.length > 0) && n.role !== "branch";
     if (isRealNode && n.levelId) anchoredLevelIds.add(n.levelId);
-    for (const c of n.children) walk(c);
-  };
-  for (const r of roots) walk(r);
+  });
+  if (levels.length <= 1) return [...levels];
 
   const isCeilingLike = (lvl: RiserLevel): boolean => {
     if (/\broof\b/i.test(lvl.name)) return false;
