@@ -65,7 +65,7 @@ import { paintedGeometry } from "./paint-geometry";
 import { PaintTextures, type PictureReader } from "./paint-textures";
 import { cleanEdgesGeometry } from "./feature-edges";
 import { applyCeilingGridUVs, applyMaterialUvTransform, buildStudioEnvironment, disposeEnvironmentTexture, ensureBoxUVs, inflateAlongNormals, proceduralPatternsOverLimit } from "./procedural-textures";
-import { isProjectAssetRef, materialFingerprint, materialIn, parseHexColor, SURFACE_GROUP_LOOK, surfaceLook, type MaterialDef, type MaterialTextureMaps, type PictureRef } from "@permitzip/bim-kernel";
+import { isProjectAssetRef, materialFingerprint, materialIn, SURFACE_GROUP_LOOK, surfaceLook, type MaterialDef, type MaterialTextureMaps, type PictureRef } from "@permitzip/bim-kernel";
 import { readAuthoringTool, readReferenceItem, type ReferenceItemProperties } from "./item-properties";
 import { nearestTurn, type Orientation, type PlanRectMm } from "./orientation";
 import { screenBoxes, type ScreenRect } from "./box-select";
@@ -1852,6 +1852,9 @@ export class ModelViewer3D {
     if (!entry) {
       const style = SURFACE_GROUP_LOOK[group];
       const material = new THREE.MeshStandardMaterial({ color: tint ?? style.color, roughness: style.roughness, metalness: style.metalness, transparent: true, opacity: tone === "halftone" ? 0.35 : 0.15, depthWrite: false });
+      // Faded existing ground stays behind a new slab flush with it.
+      const tie = group === "ground" ? tieOffset(group, this.tieStep) : undefined;
+      if (tie) Object.assign(material, { polygonOffset: true, polygonOffsetFactor: tie.factor, polygonOffsetUnits: tie.units });
       entry = { group, tone, material, ...(tint !== undefined ? { tint } : {}) };
       this.styleToneMaterial(entry);
       this.toneMaterials.set(key, entry);

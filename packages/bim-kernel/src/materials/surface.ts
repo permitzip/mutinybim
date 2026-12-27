@@ -33,6 +33,8 @@ export type SurfaceGroup =
   | "wall"
   | "slab"
   | "structure"
+  /** Ground: a kind that answers `surfaceQuery` (graded terrain). The 3D editor shows what is built flush with it. */
+  | "ground"
   | "riser"
   | "furnishing"
   /** The outside face of wrapped duct, see-through over the metal. */
@@ -67,6 +69,7 @@ export const SURFACE_GROUP_LOOK: Readonly<Record<SurfaceGroup, SurfaceLook>> = {
   wall: { color: 0xdedbd5, roughness: 0.9, metalness: 0 },
   slab: { color: 0xc9c6c0, roughness: 0.95, metalness: 0 },
   structure: { color: 0x9aa3ab, roughness: 0.8, metalness: 0.1 },
+  ground: { color: 0x9aa3ab, roughness: 0.8, metalness: 0.1 },
   riser: { color: 0x7a5bd8, roughness: 0.45, metalness: 0.3 },
   furnishing: { color: 0xb59a7a, roughness: 0.85, metalness: 0 },
   insulation: { color: 0xe8d9a8, roughness: 0.95, metalness: 0, opacity: 0.35 },

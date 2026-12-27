@@ -22,7 +22,7 @@ import { elementDrawsJoints, elementViewCategory } from "../categories/element";
 import { sizeHeight, sizeWidth } from "../routing/rules";
 import type { RunPoint, RunSize } from "../routing/types";
 import type { BimElement, ModelState, Vec2 } from "../types";
-import { modelFinishes, partMaterialMeshes, partMesh, partModelReady, singleLoftPrism } from "../part-model/engine";
+import { modelFinishes, partMaterialMeshes, partMesh, partModelReady, singleDrawingPrism } from "../part-model/engine";
 import { meshFileBodyOf, meshFileLoaded } from "../part-model/mesh-file";
 import { meshEdges, type WorldMesh } from "./mesh-projection";
 import { areaConvexPieces, isConvexRing } from "../placement/area-pieces";
@@ -261,8 +261,8 @@ export function elementSolid(model: ModelState, el: BimElement, floorMm: number,
         curb.push(prism(outline, z + b.min[2] - el.curbMm, z + b.min[2]));
       }
       const ready = partModelReady(type.definition);
-      const loftRings = ready ? null : singleLoftPrism(type.definition, el.values);
-      const modeled = ready || loftRings !== null;
+      const prismRings = ready ? null : singleDrawingPrism(type.definition, el.values);
+      const modeled = ready || prismRings !== null;
       const pieces: Piece[] = [...curb];
       const world = (x: number, y: number) => partToWorld(el, { x, y });
       let mesh: { readonly positions: Float64Array; readonly indices: Uint32Array } | null = null;
@@ -323,9 +323,9 @@ export function elementSolid(model: ModelState, el: BimElement, floorMm: number,
       const joints = pieces.length > 1 && elementDrawsJoints(model.elements, el) ? { joints: true } : {};
       if (mesh) return { owner: el.id, category, role, pieces, ...joints, mesh: { ...mesh, edges: meshEdges(mesh.positions, mesh.indices), ...(meshSurface ? { surfaces: { list: [meshSurface] } } : {}) } };
       // A part shaped by a mesh file this host hasn't loaded draws nothing, never a box in its place.
-      if (modeled && !loftRings && meshFileBodyOf(type.definition) && !meshFileLoaded(type.definition)) return { owner: el.id, category, role, pieces };
+      if (modeled && !prismRings && meshFileBodyOf(type.definition) && !meshFileLoaded(type.definition)) return { owner: el.id, category, role, pieces };
       if (modeled) {
-        const local = loftRings ? convexPrismMesh(loftRings) : partMesh(type.definition, el.values, detail);
+        const local = prismRings ? convexPrismMesh(prismRings) : partMesh(type.definition, el.values, detail);
         const placed = (own: { readonly positions: Float32Array | Float64Array }) => {
           const mounted = mountedPositions(own.positions, el.mount);
           const positions = new Float64Array(mounted.length);

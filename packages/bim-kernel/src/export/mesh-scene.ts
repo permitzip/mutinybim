@@ -791,6 +791,7 @@ const GROUP_NAME: Readonly<Record<SurfaceGroup, string>> = {
   wall: "Wall default",
   slab: "Slab default",
   structure: "Structure default",
+  ground: "Ground default",
   riser: "Riser default",
   furnishing: "Part default",
   insulation: "Insulation default",
