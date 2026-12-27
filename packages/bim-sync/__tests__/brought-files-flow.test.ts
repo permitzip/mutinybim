@@ -262,6 +262,19 @@ describe("who can't make the server copy a file", () => {
     expect((await host.main.sequencer.head()).revision).toBe(start.revision);
   });
 
+  test("rechecks before copying a missing file and again before saving the edit", async () => {
+    const files = atOnce();
+    const host = await InMemoryBranchHost.start(start, {}, null, { bringFiles: files.bring });
+    upgraded(host.main.hub, host.main);
+    const send = (idempotencyKey: string, recheck: () => Promise<string | null>) =>
+      host.main.sequencer.submit({ idempotencyKey, baseRevision: start.revision, actor: avery, command: place("rock-1") }, { recheck });
+    expect(await send("key-revoked-before", async () => "Access changed")).toMatchObject({ status: "rejected" });
+    expect(files.asked).toEqual([]);
+    expect(await send("key-revoked-during", async () => files.asked.length ? "Access changed" : null)).toMatchObject({ status: "rejected" });
+    expect(files.asked).toEqual([start.modelId]);
+    expect((await host.main.sequencer.head()).revision).toBe(start.revision);
+  });
+
   test("somebody on a protected Main or a closed branch", async () => {
     const files = atOnce();
     const host = await InMemoryBranchHost.start(start, {}, null, { bringFiles: files.bring, pullRules: () => locked });

@@ -53,3 +53,18 @@ it("reads a list somebody wrote, and says what is wrong with one", () => {
   expect(() => readFigureList(JSON.stringify(listOf({ ...offered("firm.reed", reed), digest: "md5:0" })), "our list")).toThrow(/our list can't be read.*sha384/s);
   expect(figureListSchema.safeParse(listOf(offered("a.b", reed), offered("a.b", sedge))).success).toBe(false);
 });
+
+it("refuses the whole batch if a previewed figure disappears or changes before save", async () => {
+  for (const replacement of [null, sedge.bytes]) {
+    let source: Uint8Array | null = reed.bytes;
+    const figures = new OfferedFigures([listOf(offered("firm.reed", reed), offered("firm.sedge", sedge))], {
+      get: async (digest) => digest === sedge.info.digest ? sedge.bytes : source,
+    });
+    expect(await figures.partTypes(["firm.reed"])).toHaveProperty(["partTypes", "firm.reed"]);
+    source = replacement;
+    let saves = 0;
+    const result = await figures.bring([sedge.info.digest, reed.info.digest], async () => { saves++; return null; });
+    expect(result).toEqual({ refused: expect.stringContaining("firm.reed") });
+    expect(saves).toBe(0);
+  }
+});
