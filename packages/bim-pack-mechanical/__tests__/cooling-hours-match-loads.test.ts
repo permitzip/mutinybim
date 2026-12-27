@@ -23,7 +23,7 @@
  *                 20:00   1,350 + 0      = 1,350
  *   Latent, W      7:00   0,  9:00  500,  14:00  250,  20:00  250
  *
- *   The most at once is 9:00: 3,700 W. The rooms' own peaks, 3,200 at 9:00 and
+ *   The most at once is 3,700 W, from 8:00 until 12:00. The rooms' own peaks, 3,200 at 9:00 and
  *   2,000 at 14:00, add to 5,200 W.
  *
  * The walls' and roof's heat is the same with and without those gains, so the
@@ -125,7 +125,7 @@ describe("the cooling load by hour", () => {
     expect(Math.abs(at(full).latent - at(empty).latent - latent)).toBeLessThan(1);
   });
 
-  it("puts the most at once at 9:00, 3,700 W, not the 5,200 W the rooms' own peaks add to", () => {
+  it("puts the most at once at 3,700 W from 8:00, not the 5,200 W the rooms' own peaks add to", () => {
     const added = full.map((r, i) => r.total - (empty[i]?.total ?? NaN));
     expect(Math.abs(Math.max(...added) - 3700)).toBeLessThan(1);
     expect(added.findIndex((w) => Math.abs(w - 3700) < 1)).toBe(8);
