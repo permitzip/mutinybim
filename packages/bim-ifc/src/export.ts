@@ -1450,6 +1450,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
 
   // ---------------------------------------------------------------- building elements
   const products = new Map<string, Product>();
+  const nativeRoundParts = new Set<string>();
   const materialMembers = new Map<string, StepRef[]>();
   /** One IfcMaterial per name, shared by the plain associations and the layer sets. */
   const materialRefs = new Map<string, StepRef>();
@@ -1741,7 +1742,38 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
         let body: StepRef | null = null;
         if (type) {
           try {
-            if (type.definition.model && partModelReady(type.definition)) {
+            const rules = cls.classId === el.classId && cls.classId ? registry.getClass(cls.classId)?.ifc?.import?.options : undefined;
+            const nativeSystem = rules?.nativeRoundPartSystem;
+            const native = typeof nativeSystem === "string" && rules?.nativeRoundPartCategory === type.definition.category &&
+              !type.definition.model && !el.mount;
+            const shape = native ? resolveGeometry(type.definition, el.values) : [];
+            const primitive = shape.length === 1 ? shape[0] : undefined;
+            const connectors = native ? resolveConnectors(type.definition, el.values) : [];
+            const service = typeof nativeSystem === "string" ? services.byId.get(nativeSystem) : undefined;
+            if (primitive?.kind === "cylinder" && primitive.axis === "z" && service?.ifc.system === "IfcDistributionSystem" &&
+                predefinedTypes("IfcDistributionSystem").has(service.ifc.predefinedType) && connectors.length > 0 &&
+                connectors.length === type.definition.connectors.length && connectors.every((c) => c.domain === service.connector &&
+                  c.systemKind === nativeSystem && c.shape === "round" && (c.diameter ?? 0) > 0)) {
+              const [x, y, z] = primitive.center;
+              body = geo.sweep({ x, y, z: z - primitive.height / 2 }, { x, y, z: z + primitive.height / 2 },
+                { diameter: primitive.radius * 2 });
+              if (body && cls.classId) {
+                nativeRoundParts.add(el.id);
+                bag.set("MutinyBIM_Element", { kind: "text", name: "Class", value: cls.classId });
+                bag.set("MutinyBIM_Part", { kind: "text", name: "Class", value: cls.classId });
+                bag.set("MutinyBIM_Part", { kind: "text", name: "Category", value: type.definition.category });
+                bag.set("MutinyBIM_Part", { kind: "number", name: "ConnectorCount", value: connectors.length });
+                // The class has its own instance fields beside the part type's parameters.
+                const classValues: Record<string, ParamValue> = {};
+                for (const field of parameterRegistry.fieldsFor(cls.classId)) {
+                  if (!field.key || field.binding !== "instance" || !field.ifc || !("pset" in field.ifc)) continue;
+                  const value = el.values[field.key];
+                  if (value !== undefined) classValues[field.key] = value;
+                }
+                parameterValues(bag, classValues, undefined, cls.entity);
+              }
+            }
+            if (!body && type.definition.model && partModelReady(type.definition)) {
               // The same solid the screen, sheets and clash read; its feature boxes are for picking only.
               // One item per rigid piece: a part that doesn't move has one, a part that moves one per body.
               const bodies = partBodyMeshes(type.definition, el.values, "fine");
@@ -1751,7 +1783,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
               if (file && !fileMesh) throw new Error("Its mesh file has no body to write.");
               body = fileMesh ? geo.meshes([{ positions: mountedPositions(fileMesh.positions, el.mount), indices: fileMesh.indices }], true, true)
                 : geo.meshes(bodies.map((b) => ({ positions: mountedPositions(b.mesh.positions, el.mount), indices: b.mesh.indices })), true);
-            } else {
+            } else if (!body) {
               if (type.definition.model) warn(`${el.id}: the geometry engine isn't loaded, so its modeled body is written as its box`);
               const solids = resolveGeometry(type.definition, el.values);
               // One upright prism or cylinder, placed as drawn, is written as itself; anything else as its box.
@@ -2922,6 +2954,12 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
           props.push({ kind: "text", name: RATED_VOLTAGES, value: ratings });
         }
         sharePortSet(port, CONNECTOR_SET, props);
+        if (nativeRoundParts.has(el.id)) {
+          sharePortSet(port, "MutinyBIM_Port", [
+            { kind: "text", name: "ConnectorId", value: c.id },
+            { kind: "text", name: "SystemKind", value: c.systemKind },
+          ]);
+        }
       }
       for (const [connector, link] of Object.entries(el.links ?? {}).sort(([a], [b]) => (a < b ? -1 : 1))) connections.push([`${el.id}|${connector}`, `${link.elementId}|${link.port}`]);
     } else if (el.kind === "run_segment") {

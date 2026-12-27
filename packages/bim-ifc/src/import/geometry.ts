@@ -652,6 +652,14 @@ export class GeometryReader {
     return items.length === 1 && this.readsRectangularSolid(items[0]);
   }
 
+  readsCircularBody(t: StepToken | undefined): boolean {
+    const items = this.bodyItems(t);
+    const profile = items.length === 1 ? this.extrusionProfile(items[0]) : null;
+    return profile?.type === "IFCCIRCLEPROFILEDEF" && profile.args.length === 4
+      && (profile.args[2]?.kind === "null" || this.readsAxisPlacement(profile.args[2], 2))
+      && this.positive(profile.args[3]);
+  }
+
   private extrusionProfile(t: StepToken | undefined): ReadEntity | null {
     const solid = this.entity(t);
     if (solid?.type !== "IFCEXTRUDEDAREASOLID" || solid.args.length !== 4) return null;

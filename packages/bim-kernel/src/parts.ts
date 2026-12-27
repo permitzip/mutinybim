@@ -470,6 +470,7 @@ export const partSourceSchema = z.discriminatedUnion("kind", [
     /** Where the type came from (project number, file). Never client data in git. */
     origin: z.string().max(200).optional(),
     /** True when no real geometry was available and the box came from the type's bounding box. */
+    /** False for a measured native primitive. Older box imports always store true. */
     boundingBoxGeometry: z.boolean(),
   }),
   /** Drafted from a manufacturer's cut sheet (a PDF on a project). */
@@ -496,7 +497,7 @@ export const partSourceSchema = z.discriminatedUnion("kind", [
     predefinedType: z.string().min(1).max(80).optional(),
     exportClass: partExportClassSchema.optional(),
     typeName: z.string().min(1).max(200),
-    boundingBoxGeometry: z.literal(true),
+    boundingBoxGeometry: z.boolean(),
   }),
 ]);
 

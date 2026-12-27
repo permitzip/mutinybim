@@ -1434,6 +1434,24 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
       const name = set?.type === "IFCPROPERTYSET" ? (str(set.args[2]) ?? "") : null;
       return set && name !== null && (named ? named.has(name) : name.startsWith(PORT_SETS)) ? [set] : [];
     });
+  /** One explicit occurrence set with unique property names. Never take native identity from a type or conflicting set. */
+  const nativeSet = (id: number, name: string): ReadonlyMap<string, ParamValue> | null => {
+    const sets = (psetsOf.get(id) ?? []).flatMap((setId) => {
+      const set = file.entities.get(setId);
+      return set?.type === "IFCPROPERTYSET" && str(set.args[2]) === name ? [set] : [];
+    });
+    const set = sets.length === 1 ? sets[0] : undefined;
+    if (!set) return null;
+    const out = new Map<string, ParamValue>();
+    for (const ref of refs(set.args[4])) {
+      const prop = file.entities.get(ref);
+      const key = prop ? str(prop.args[0]) : null;
+      const raw = prop?.type === "IFCPROPERTYSINGLEVALUE" && prop.args[3]?.kind === "null" ? value(prop.args[2]) : null;
+      if (key === null || raw === null || out.has(key)) return null;
+      out.set(key, raw);
+    }
+    return out;
+  };
   /** What a port's standard property sets say it connects to, when they all say the same. Null: none says, or they disagree. */
   const portSetConnects = (pid: number): string | null => {
     const said = new Set(portSets(pid).flatMap((set) => PORT_SET_CONNECTS.find(([end]) => (str(set.args[2]) ?? "").endsWith(end))?.[1] ?? []));
@@ -1558,6 +1576,8 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     const systemType = enumOf(port.args[9]);
     // What it connects to is its own PredefinedType; a port with none (IFC2X3) may still say it by the standard set it carries.
     const domain = PORT_CONNECTS[enumOf(port.args[8]) ?? ""] ?? portSetConnects(pid);
+    const exact = nativeSet(pid, "MutinyBIM_Port");
+    const connectorId = exact?.get("ConnectorId"), systemKind = exact?.get("SystemKind");
     return [
       {
         id,
@@ -1569,6 +1589,8 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
         across: frame && stated(2) ? frame.x : null,
         domain,
         systemType: unset(systemType) ? null : systemType,
+        ...(typeof connectorId === "string" && typeof systemKind === "string" && geo.readsLocalPlacement(port.args[5]) ?
+          { statedConnector: { id: connectorId, systemKind } } : {}),
         ...portFacts(pid, domain),
       },
     ];
@@ -1841,6 +1863,8 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     const materialId = sets[UNMAPPED_PARAMETER_SET]?.[MATERIAL_ID_KEY] ?? sets.MutinyBIM_Type?.[MATERIAL_ID_KEY];
     const lengths = readLengths(runValues);
     const statedClassId = statedClassOf(sets[ELEMENT_SET]);
+    const exactPart = nativeSet(e.id, "MutinyBIM_Part");
+    const partClass = exactPart?.get("Class"), category = exactPart?.get("Category"), connectorCount = exactPart?.get("ConnectorCount");
     // A straight piece's stated length: it says which way a piece drawn as a box runs.
     const run = pipe || entity === "IfcDuctSegment" || general.includes("IfcDuctSegment") || general.includes("IfcFlowSegment");
     const stated = run ? statedRunLengthMm(ownRunValues, typeRunValues, lengthMetres) : undefined;
@@ -1969,6 +1993,9 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
       ...(["Catalogue", "Stated"].includes(String(sets[PLACEMENT_SET]?.SectionSource)) ? { catalogueProfile: true } : {}),
       ...(entity === "IfcColumn" && typeof topStorey === "string" && topStorey ? { topStoreyId: topStorey } : {}),
       ...(statedClassId ? { statedClassId } : {}),
+      ...(typeof partClass === "string" && typeof category === "string" && typeof connectorCount === "number" &&
+        geo.readsLocalPlacement(e.args[5]) && geo.readsCircularBody(e.args[6]) ?
+        { statedPart: { classId: partClass, category, connectorCount } } : {}),
       properties: sets,
       ...(keptSets.length > 0 ? { keptSets } : {}),
       ...(enumAttributes ? { enumAttributes } : {}),
