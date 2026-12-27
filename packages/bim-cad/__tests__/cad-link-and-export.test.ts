@@ -582,6 +582,7 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
       ["group-s628-floor-openings", 5],
       ["group-s631-steel-framing", 4],
       ["group-s632-masonry", 6],
+      ["group-s617-foundation", 32],
       ["group-s643-wood-engineering", 6],
       ["group-s646-roof-shapes", 12],
       ["group-s647-shaped-floors", 4],
