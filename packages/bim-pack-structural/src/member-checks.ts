@@ -1,4 +1,4 @@
-import { sameStructureAs } from "./support-chain";
+import { PLATE_REACH_MM, sameStructureAs } from "./support-chain";
 import { clipPolygonToConvex, convexHullCcw, fineLengthText, isAnalyticalStandIn, lengthText, organizationOf, phaseCoversOverlap, signedPolygonArea, unitSystemOf, wallSpan, type UnitSystem } from "@permitzip/bim-kernel";
 import type { BimElement, Wall } from "@permitzip/bim-kernel/types";
 import { infer, nearly, reaches, reachTo, type AnalyticalSupport, type Reach } from "./analytical";
@@ -6,7 +6,7 @@ import { deepestOverlap, distance, effectiveRuleParams, elementPlacementOf, elem
 import type { FrameSupportColumn } from "./frame";
 import { beamEndColumn, beamEndColumnFit, BEARING_SLACK_MM, type ColumnFit } from "./load-path";
 import { memberMaterial, type MemberMaterial } from "./member-material";
-import { PLATE_REACH_MM, plateOf, plateSupportAt, WIDE_SPACING_MM, type PlateSupport } from "./plate-support";
+import { plateOf, plateSupportAt, WIDE_SPACING_MM, type PlateSupport } from "./plate-support";
 
 /**
  * Structure against structure (#1226): the coordination check's clash rules

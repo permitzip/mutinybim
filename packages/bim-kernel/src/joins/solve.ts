@@ -521,6 +521,33 @@ function mostAcross(me: Frame, meets: readonly Meeting[]): Frame | null {
   return across;
 }
 
+type Arm = { frame: Frame; end: End; dir: Vec2 };
+
+/** At a shallow bend, neither equal arm can run across the other:
+ * the longest face cut (half width times tan of half the angle) is
+ * beyond reach. Let the stem span the joint, each corner reaching
+ * the far face of the arm on its own side. Decide for all three ends
+ * together so the same surfaces meet in any drawing or ID order. */
+function bendCut(me: Frame, stem: Arm, a: Arm, b: Arm, reach: number,
+  fits: (f: Frame, end: End, left: number | null, right: number | null) => boolean) {
+  const cosine = dot(a.dir, b.dir);
+  if (cosine >= 0 || a.frame.half * (1 - cosine) <= reach * Math.abs(cross(a.dir, b.dir))) return null;
+  const side = faceToward(stem.frame, a.dir);
+  if (side === faceToward(stem.frame, b.dir)) return null;
+  const face = (arm: Arm, s: 1 | -1) => {
+    if (arm !== stem) return faceMeet(arm.frame, s, stem.frame, faceToward(stem.frame, arm.dir));
+    const other = s === side ? a.frame : b.frame;
+    return faceMeet(stem.frame, s, other, -faceToward(other, stem.dir) as 1 | -1);
+  };
+  let own: { left: number; right: number } | null = null;
+  for (const arm of [stem, a, b]) {
+    const left = face(arm, 1), right = face(arm, -1);
+    if (left === null || right === null || !fits(arm.frame, arm.end, left, right)) return null;
+    if (arm.frame === me) own = { left, right };
+  }
+  return own;
+}
+
 function solveEnd(ctx: Ctx, me: Frame, end: End, checkOpposite = true): EndSolve {
   const at = end === "start" ? 0 : me.length;
   const free: EndSolve = { style: "free", with: [], left: at, right: at };
@@ -590,18 +617,6 @@ function solveEnd(ctx: Ctx, me: Frame, end: End, checkOpposite = true): EndSolve
   const topP = priorityOf(ctx, top);
   const collinear = all.find((a) => priorityOf(ctx, a) === topP && all.some((b) => b !== a && inLine(a, b) && priorityOf(ctx, b) === topP));
   if (collinear) top = collinear;
-  const runsThrough = top === me || (inLine(me, top) && through.length === 0);
-  if (!runsThrough) return result("cross", stopAt(top, faceToward(top, d)));
-  if (meets.some((m) => inLine(me, m.frame) && priorityOf(ctx, m.frame) === priorityOf(ctx, me))) {
-    return { style: "cross", with: ids, left: at, right: at };
-  }
-  // Only the winning arm spans the stem. Its lower-priority continuation
-  // meets it at that same face, or both arms occupy the full crossing.
-  const across = mostAcross(top, meets);
-  if (!across) return { style: "cross", with: ids, left: at, right: at };
-  const near = faceToward(across, d);
-  const side = top === me ? (-near as 1 | -1) : near;
-  const cut = stopAt(across, side);
   // An oblique cut can pass the free end of a short continuation on
   // just one face. Both arms must then keep the square joint, or the
   // longer arm would run into the one that could not take the cut.
@@ -619,6 +634,30 @@ function solveEnd(ctx: Ctx, me: Frame, end: End, checkOpposite = true): EndSolve
     const opposite = solveEnd(ctx, arm, start ? "end" : "start", false);
     return start ? l < opposite.left && r < opposite.right : l > opposite.left && r > opposite.right;
   };
+  const [first, second] = meets;
+  if (!collinear && meets.length === 2 && first?.end && second?.end &&
+      all.every(f => f.line.kind === me.line.kind && f.half === me.half && priorityOf(ctx, f) === topP) &&
+      dist(first.frame.line[first.end], p) === 0 && dist(second.frame.line[second.end], p) === 0) {
+    const one = { frame: me, end, dir: d };
+    const two = { frame: first.frame, end: first.end, dir: bodyDir(first.frame, first.end) };
+    const three = { frame: second.frame, end: second.end, dir: bodyDir(second.frame, second.end) };
+    const bent = bendCut(me, one, two, three, reach, fits)
+      ?? bendCut(me, two, three, one, reach, fits)
+      ?? bendCut(me, three, one, two, reach, fits);
+    if (bent) return result("cross", bent);
+  }
+  const runsThrough = top === me || (inLine(me, top) && through.length === 0);
+  if (!runsThrough) return result("cross", stopAt(top, faceToward(top, d)));
+  if (meets.some((m) => inLine(me, m.frame) && priorityOf(ctx, m.frame) === priorityOf(ctx, me))) {
+    return { style: "cross", with: ids, left: at, right: at };
+  }
+  // Only the winning arm spans the stem. Its lower-priority continuation
+  // meets it at that same face, or both arms occupy the full crossing.
+  const across = mostAcross(top, meets);
+  if (!across) return { style: "cross", with: ids, left: at, right: at };
+  const near = faceToward(across, d);
+  const side = top === me ? (-near as 1 | -1) : near;
+  const cut = stopAt(across, side);
   for (const other of meets) {
     if (!other.end || !inLine(top, other.frame)) continue;
     if (!cut || !fits(me, end, cut.left, cut.right) ||
