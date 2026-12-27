@@ -704,6 +704,27 @@ export default defineScript({
 `,
   },
   {
+    name: "schedule.stageAt",
+    summary: "Which construction stage some elements were in at one saved revision of this model, without restoring it. Declare reads: { stageAt: { ids, at } } with the element ids and each revision as a saved version's id or exact name from the Versions panel, or a revision number (at most 10); the host reads only those elements, and the stages they store, from the model's history before the script runs. Pass at (one declared revision) and optionally ids (some declared ids). Each row is assigned (stageId, and stage: its name, order and planned start and finish as saved then, or null when that stage record can't be read), unassigned, absent (the element didn't exist then) or unread. The first 40 ids are read; the rest come back in notAssessed. Refuses an undeclared revision or id, an unknown or ambiguous version name, another model's version and a revision not saved yet, in words. Compare two calls to list elements that changed stage.",
+    signature: "stageAt(ctx: ScriptContext, spec: StageAtSpec): StageAtResult",
+    topics: ["schedule", "4d", "construction stage", "saved version", "versions", "revision", "stage history", "stage changed", "playback", "what changed", "as saved"],
+    example: kitExampleSource("stage-at"),
+  },
+  {
+    name: "schedule.stageNow",
+    summary: "The same rows as schedule.stageAt for the model as it stands: the stage each named element stores now, with the stage's name, order and planned dates from its record. The first 40 ids are read; the rest come back in notAssessed. An element the model doesn't hold reads absent when the run read the whole model, otherwise unread. Reads only.",
+    signature: "stageNow(ctx: ScriptContext, ids: readonly string[]): StageNowResult",
+    topics: ["schedule", "4d", "construction stage", "stage of element", "which stage", "stage membership"],
+    example: kitExampleSource("stage-at"),
+  },
+  {
+    name: "schedule.stageBlock",
+    summary: "A live construction stage table for a sheet: pass template and options to documents.placeCalcBlock. The block stores only the element ids (at most 40, no commas in an id); each time the sheet draws or prints it reads their stage again (schedule.stageNow), so moving an element to another stage, renaming or rescheduling the stage, or the undo of either changes the print. It shows the model as it stands, not a saved revision, and says so in its own rows.",
+    signature: "stageBlock(ids: readonly string[]): { template: string; options: Record<string, string> }",
+    topics: ["schedule", "4d", "construction stage", "live block", "calc block", "sheet", "stage table"],
+    example: kitExampleSource("stage-at"),
+  },
+  {
     name: "cost.fundingBasis",
     summary: "Read the saved model ID and revision to retain alongside exact quantity evidence. Do not mix with unsaved edits.",
     signature: "fundingBasis(ctx: ScriptContext): { readonly id: string; readonly revision: number }",
