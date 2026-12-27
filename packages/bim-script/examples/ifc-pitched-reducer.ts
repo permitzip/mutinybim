@@ -16,7 +16,7 @@
  */
 import { defineScript, ifc } from "@permitzip/bim-script";
 
-const DRAIN = "imp.showcase-ifc-pitched-reducer.2pItChEdDrAiN0dQX3x8vUa";
+const DRAIN = "imp.showcase-ifc-pitched-reducer.2pItChDDrAiN0dQX3x8vUa";
 
 export default defineScript({
   kind: "layout",

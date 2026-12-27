@@ -25,9 +25,9 @@ const STOREY = "showcase-ifc-pitched-reducer-level-1";
 const SYSTEM = "showcase-ifc-pitched-reducer-sanitary";
 
 const G = {
-  manhole: "2pItChEdMaNhOlE0dQX3x8v",
-  reducer: "2pItChEdReDuCeR0dQX3x8v",
-  drain: "2pItChEdDrAiN0dQX3x8vUa",
+  manhole: "2pItChDMaNhOlE0dQX3x8v",
+  reducer: "2pItChDReDuCeR0dQX3x8v",
+  drain: "2pItChDDrAiN0dQX3x8vUa",
 } as const;
 const id = (g: string) => `imp.${SOURCE_KEY}.${g}`;
 export const IFC_PITCHED_REDUCER_ID = id(G.reducer);
