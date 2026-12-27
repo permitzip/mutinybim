@@ -55,7 +55,7 @@ type Output = CalcOutput<unknown>;
 export const MODEL_GIVES: Readonly<Record<EngineeringKind, readonly string[]>> = {
   cut_section: ["nds", "length_in", "nominal", "plies", "thickness_in", "depth_in", "cut_source"], fastener_group: ["nds"], truss_analysis: ["nds"],
 };
-const RUN: Readonly<Record<EngineeringKind, (raw: unknown) => Output>> = { cut_section: runWoodCutSection, fastener_group: runWoodFastenerGroup, truss_analysis: runWoodTrussAnalysis };
+const RUN: Readonly<Record<EngineeringKind, (raw: unknown, units: UnitSystem) => Output>> = { cut_section: runWoodCutSection, fastener_group: runWoodFastenerGroup, truss_analysis: runWoodTrussAnalysis };
 export const ENGINEERING_CALCS: Readonly<Record<EngineeringKind, string>> = { cut_section: "struct.wood_cut_section", fastener_group: "struct.wood_fastener_group", truss_analysis: "struct.wood_truss_analysis" };
 
 export interface EngineeringFinding { readonly severity: "error" | "warning"; readonly code: "unreadable" | "fails" | "incomplete" | "stale" | "reactions"; readonly message: string; readonly ids: readonly string[] }
@@ -219,7 +219,7 @@ export function runEngineering(elements: Elements, kind: EngineeringKind, name: 
   const { input, problems, dependsOn } = fill(elements, kind, name, member, stated, units);
   const digest = inputDigest(input);
   if (problems.length) return { input, digest, output: null, status: "incomplete", governing: null, utilisation: null, notPermitted: null, open: problems, dependsOn };
-  const output = RUN[kind](input);
+  const output = RUN[kind](input, units);
   const value = (key: string) => output.values.find((v) => v.key === key)?.value;
   const status = value("status");
   const worst = value("max_utilisation"), governing = value("governing"), barred = value("not_permitted");

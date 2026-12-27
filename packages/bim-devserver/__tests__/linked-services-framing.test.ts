@@ -222,3 +222,20 @@ it("a pipe of ours through a linked one is a clash by their own shapes, not by t
   // Two feet to the side is well inside the box round a pipe that lies at 45 degrees.
   expect(await crossing(610)).toBe(0);
 }, 60_000);
+
+it("invalidates a linked result when a native hole changes its spacing", async () => {
+  const linked = await link("feet"), first = await contacts(house, linked);
+  const withPipe = async (offset: number) => run(house, (ctx) => {
+    const level = Object.values(house.elements).find((e) => e.kind === "level")!.id;
+    routes.along(ctx, {
+      level, domain: "pipe", size: routes.pipe(inch(1), "copper"),
+      system: { id: "s-parallel", kind: "domestic_cold_water", name: "Parallel" },
+      height: inch(mid * 12), points: [24, 144].map((x) => ({ x: inch(x), y: inch(72 + offset) })),
+    });
+  });
+  const near = await contacts(await withPipe(2), linked, { since: first.basis });
+  expect(tally(first)["Water pipe"]).toEqual(["permitted"]);
+  expect(tally(near)["Water pipe"]).toContain("prohibited_cut");
+  expect(near.stale).toEqual([expect.stringContaining("nearby cuts")]);
+  expect((await contacts(await withPipe(240), linked, { since: first.basis })).stale).toEqual([]);
+}, 120_000);

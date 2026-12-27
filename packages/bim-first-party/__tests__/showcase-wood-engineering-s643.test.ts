@@ -4,7 +4,7 @@
  * S-643 to S-645: they print clean, a cut the NDS bars is named, the truss carries the analysis's reactions, and the
  * floor's load path reaches its footings.
  */
-import { sheetProof } from "@permitzip/bim-kernel";
+import { commandSchema, executeCommand, sheetProof } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { lateralSheetSpec, woodEngineeringOf } from "@permitzip/bim-pack-structural";
 import { createShowcaseDemoModel } from "../src/seed/showcase";
@@ -17,6 +17,14 @@ const read = (id: string) => { const el = model.elements[id]; const r = el && in
 describe("Showcase S-643 to S-645", () => {
   it.each(Object.values(WOOD_ENGINEERING_SHEETS))("prints %s clean", (sheet) => {
     expect(inPack(() => sheetProof(model, sheet).findings)).toEqual([]);
+  });
+  it("prints the measured cuts and check details in metric while leaving the stated load source intact", () => {
+    const r = inPack(() => executeCommand(model, commandSchema.parse({ type: "set_model_unit_system", unitSystem: "metric", expected: "imperial" })));
+    if (!r.ok) throw new Error(r.error.message);
+    for (const sheet of [WOOD_ENGINEERING_SHEETS.member, WOOD_ENGINEERING_SHEETS.truss]) {
+      const proof = inPack(() => sheetProof(r.model, sheet));
+      expect(proof.findings.filter((f) => f.kind !== "unit_leak" || f.source !== "typed")).toEqual([]);
+    }
   });
   it("names the notch in the joist's middle third, though its strength is within the limit", () => {
     const r = read(IDS.joist);
