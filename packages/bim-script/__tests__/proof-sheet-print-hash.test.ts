@@ -10,7 +10,7 @@
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { sheetBaseSceneStats, sheetProof, sheetPrintHash, printSceneHash, buildSheetSceneFor, DEFAULT_SETTINGS, asRevision, executeCommand, withUpgradePolicy, type ModelState, type SheetScene } from "@permitzip/bim-kernel";
 import { SERVER_FEATURES } from "@permitzip/bim-sync";
-import { building, defineScript, documents, runScript, sliceModel, units, type ScriptContext, type ScriptOutput } from "../src";
+import { building, defineScript, documents, drafting, parts, runScript, sliceModel, units, type ScriptContext, type ScriptOutput } from "../src";
 
 installFirstPartyAddOns();
 
@@ -62,6 +62,49 @@ async function twoSheets(): Promise<ModelState> {
 }
 
 describe("documents.proofSheet gives each sheet a print hash", () => {
+  it.each(["shaded_edges", "realistic", "hidden_line"] as const)("limits sheet note collisions to shaded 3D faces (%s)", async visualStyle => {
+    const { mm } = units;
+    const at = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+    const { reports } = await run(await twoSheets(), ctx => {
+      const wall = building.wall(ctx, { level: "L1", from: at(0, 0), to: at(2000, 0), height: mm(1600), thickness: mm(500) });
+      const view = documents.view3d(ctx, { name: "Assembly", lookFrom: "south_west", projection: "orthographic", showCropBox: false, fitElements: [wall] });
+      documents.setView(ctx, view, { locked: true, visualStyle });
+      const sheet = documents.sheet(ctx, { number: "A-303", name: "Assembly" });
+      documents.place(ctx, sheet, view, at(300, 250), 24, "none");
+      const note = drafting.note(ctx, { view: sheet, at: at(276, 307), width: mm(120), text: "VERIFY FINISH" });
+      // The unused width extends into the wall. The word prints in an empty corner of the face's bounds.
+      drafting.note(ctx, { view: sheet, at: at(264, 268), width: mm(120), text: "CLEAR" });
+      ctx.report("ids", [note, view]);
+      ctx.report("full", documents.proofSheet(ctx, sheet));
+      ctx.report("warm", documents.proofSheet(ctx, sheet, { labelsOnly: true }));
+      ctx.report("layout", documents.inspectSheetLayout(ctx, sheet));
+    });
+    expect(reports.get("layout")).toMatchObject({ overlaps: [expect.anything(), expect.anything()], outOfBounds: [] });
+    const findings = visualStyle === "hidden_line" ? [] : [expect.objectContaining({ kind: "collision", ids: reports.get("ids") })];
+    for (const mode of ["full", "warm"]) expect(reports.get(mode)).toMatchObject({ findings });
+  });
+
+  it("reports one hit for a rotated note across several faces of a part", async () => {
+    const { mm } = units;
+    const { reports } = await run(await twoSheets(), ctx => {
+      const panel = parts.part("Panel", { type: "Solid", category: "generic" });
+      panel.box({ length: mm(2000), width: mm(500), height: mm(1600) });
+      ctx.edit({ type: "place_part", partId: "panel", typeId: "panel-type", partType: panel.build(), position: { x: 1000, y: 0 }, levelId: "L1" });
+      const view = documents.view3d(ctx, { name: "Panel", lookFrom: "south_west", projection: "orthographic", showCropBox: false, fitElements: ["panel"] });
+      documents.setView(ctx, view, { visualStyle: "shaded", locked: true });
+      const sheet = documents.sheet(ctx, { number: "A-304", name: "Panel" });
+      documents.place(ctx, sheet, view, { x: mm(300), y: mm(250) }, 24, "none");
+      ctx.edit({ type: "create_text_note", itemId: "rotated", ownerId: sheet, at: { x: 285, y: 263 }, rotation: 90, width: 110, textSize: 3,
+        paragraphs: [{ runs: [{ text: "VERIFY PANEL FINISH" }] }, { runs: [{ text: "SEE SAMPLE" }] }] });
+      ctx.report("view", view);
+      ctx.report("proof", documents.proofSheet(ctx, sheet));
+    });
+    expect(reports.get("proof")).toMatchObject({
+      findings: [expect.objectContaining({ kind: "collision", ids: ["rotated", reports.get("view")] })],
+      crowdedLabels: 1,
+    });
+  });
+
   it.each([false, true])("builds the printable sheet once, keeping markups in the proof only (labelsOnly=%s)", async labelsOnly => {
     const projectName = "Sample building";
     const { model } = await run(await twoSheets(), ctx => {

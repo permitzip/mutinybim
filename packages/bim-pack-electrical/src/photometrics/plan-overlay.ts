@@ -219,6 +219,9 @@ function formatFcValue(fc: number, mode: "normal" | "egress" | "site"): string {
   return fc >= 100 ? Math.round(fc).toString() : fc.toFixed(1);
 }
 
+// In-memory proof metadata survives the renderer's clip copies. No PDF, SVG or model fields change.
+export const measuredOverlay = Symbol("measuredOverlay");
+
 function drawPhotometricOverlay(ctx: ViewGraphicsContext, rawHints: unknown): void {
   const hints = (rawHints ?? {}) as PhotometricsViewProps;
   const mode = hints.photometricsMode ?? "off";
@@ -329,6 +332,7 @@ function drawPhotometricOverlay(ctx: ViewGraphicsContext, rawHints: unknown): vo
     }
   }
 
+  const firstReading = prims.length;
   // 1. Iso-contour lines (marching squares)
   if (showContours) {
     const levels = hints.contourLevels ?? (mode === "egress" ? DEFAULT_EGRESS_CONTOURS : mode === "site" ? DEFAULT_SITE_CONTOURS : DEFAULT_NORMAL_CONTOURS);
@@ -438,6 +442,14 @@ function drawPhotometricOverlay(ctx: ViewGraphicsContext, rawHints: unknown): vo
         taken.add(box);
         prims.push(label);
       }
+    }
+  }
+
+  // Only measured ink counts. Exclude the legend and the separate site fixture symbols.
+  if (mode === "normal") {
+    for (let i = firstReading; i < prims.length; i++) {
+      const primitive = prims[i];
+      if (primitive) Object.assign(primitive, { [measuredOverlay]: ctx.view.id });
     }
   }
 
