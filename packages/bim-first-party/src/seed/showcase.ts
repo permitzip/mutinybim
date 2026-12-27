@@ -7,6 +7,8 @@ import { lengthLabelText, modelAnchor, OPENING_SHAPE_KEY, OPENING_SILL_KEY, revi
 import { showcaseSiteDem } from "./showcase-site-dem";
 import {
   AUTO_TAG_CATEGORIES,
+  serviceById,
+  systemLineCode,
   builtinFormTemplate,
   builtinPartType,
   buildSiteImageryDrapeFromGeoBounds,
@@ -259,6 +261,7 @@ import { showcaseLateral, showcaseLateralSheet } from "./showcase-lateral";
 import { showcaseFoundationDepth, showcaseFoundationDepthSheet } from "./showcase-foundation-depth";
 import { showcaseFoundationChecks, showcaseFoundationLayout, showcaseFoundationLayoutSheet } from "./showcase-foundation-layout";
 import { showcaseMasonry, showcaseMasonrySheet } from "./showcase-masonry";
+import { showcaseMasonrySupports, showcaseMasonrySupportsSheet } from "./showcase-masonry-supports";
 import { showcaseSteelFraming, showcaseSteelFramingSheet } from "./showcase-steel-framing";
 import { showcaseSteelDecks, showcaseSteelDeckSheets } from "./showcase-steel-decks";
 import { showcaseResidentialChoices, showcaseResidentialConnectors, showcaseResidentialDesign, showcaseResidentialDesignSheets } from "./showcase-residential-design";
@@ -3671,6 +3674,9 @@ function buildShowcase(modelId: string): ModelState {
   const kitchenDrain = findSeg(m, "san-ks1", (s) => s.start.z < 0 && Math.abs(s.end.x - s.start.x) > 500);
   const kitchenDrainTurn = findSeg(m, "san-ks1", (s) => s.start.z < 0 && Math.abs(s.end.y - s.start.y) > 500);
 
+  const steamSupply = serviceById("mechanical.steam_supply")?.lineCode;
+  const steamReturn = serviceById("mechanical.steam_condensate_return")?.lineCode;
+  const condensateDrain = systemLineCode(m.elements, "sys-cond");
   m = runCmds(m, [
     // ---- First-Class View Templates (Kernel Bedrock — live-bound across discipline plans) ----
     {
@@ -5572,6 +5578,7 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: "SHOWCASE   /   FIND PLUMBING STACKS", bold: true }] },
         { runs: [{ text: 'Open a plan with nothing selected. Press /, type "condensate stack" and press Enter to open Stacks.' }] },
         { runs: [{ text: "Compare the list with the condensate-stack script. The short drop from CN-1 does not cross a floor, so it stays off the list." }] },
+        ...(steamSupply && steamReturn && condensateDrain ? [{ runs: [{ text: `Run steam-service-kinds in a demo copy. ${steamSupply} supplies steam to HX-1. ${steamReturn} returns steam condensate. ${condensateDrain} marks the separate gravity drain.` }] }] : []),
       ],
     },
     {
@@ -9058,6 +9065,9 @@ function buildShowcase(modelId: string): ModelState {
   // S-632: a small garage in reinforced concrete masonry on strip footings, checked to TMS 402-16 from stated synthetic loads.
   m = runCmds(m, showcaseMasonry());
   m = runCmds(m, showcaseMasonrySheet());
+  // S-633: masonry on a stepped footing and on another masonry wall, with what holds each one's base and top.
+  m = runCmds(m, showcaseMasonrySupports());
+  m = runCmds(m, showcaseMasonrySupportsSheet());
   // S-629: a house's footings, stem walls, pads and pedestals laid out and checked under the walls and posts named as bearing.
   m = runCmds(m, showcaseFoundationLayout());
   m = runCmds(m, showcaseFoundationChecks(m));
