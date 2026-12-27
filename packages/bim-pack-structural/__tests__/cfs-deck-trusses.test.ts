@@ -233,6 +233,31 @@ describe("a steel floor on supplier trusses", () => {
     }
   });
 
+  it("checks the whole tapered deck, including strips before, between and beyond all truss spans", async () => {
+    for (const [length, farHeight, offsets, missing] of [
+      [48, 11, [0], true], [24, 9.5, [0], false], [48, 8, [288], true], [49, 8, [0, 300], true], [48, 8, [0, 288], false],
+    ] as const) {
+      const seats = offsets.flatMap(offset => [offset + 2.75, offset + 285.25]);
+      const base = await floor({ skipFrame: true, holes: [], outline: [[0, 0], [length, 0], [length, farHeight], [0, 8]], walls: ctx => {
+        seats.forEach((x, i) => wall(ctx, "bearing" + i, [x, -6], [x, 102], top));
+      } });
+      const model = await edit(base, ctx => {
+        const t = building.steelTruss(ctx, { ...FT1, span: ft(24), bearings: [bearing(0, 900, 0), bearing(282.5, 900, 0)] });
+        const place = (id: string, x: number, y: number, count: number) => building.placeWoodTrusses(ctx, {
+          truss: t.type, id, level: "L1", at: { x: inch(x), y: inch(y) }, spacing: inch(24), height: inch(top), count,
+        });
+        structural.steelFloor(ctx, { floor: "FL2", id: "SF", trusses: {
+          ...ASK, parts: offsets.flatMap((x, index) => place("bay" + index, x, 0, 5)), supports: seats.map((_, i) => "bearing" + i + "-1"),
+          loads: { topLivePsf: 40, topDeadPsf: 15, source: "Synthetic criteria" },
+        } });
+      });
+      const deck = read(model, "SF");
+      const edges = deck.findings.filter(f => f.code === "truss-edge");
+      expect(edges).toHaveLength(missing ? 1 : 0);
+      if (missing) expect(edges[0]?.message).toMatch(/No listed truss spans/);
+    }
+  });
+
   it("uses actual adjacent spans for staggered, touching and partly overlapping 24 ft bays", async () => {
     // A has rows at 0/48/96 in, B at 24/72 in. Only a full-length B closes every 48 in gap.
     for (const offset of [300, 288, 144, 0]) {
