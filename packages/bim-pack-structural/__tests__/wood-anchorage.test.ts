@@ -93,7 +93,6 @@ describe("what it can't check is named, and never passes", () => {
     incomplete({ seismic: { sdc: "D", source: "test" }, demands: up(1000, { kind: "seismic" }) }, /Design Category D \(17\.10\)/);
     incomplete({ anchors: anchors({ type: "cast_in_hooked", bearing_area_in2: undefined }) }, /Pullout of a hooked bolt/);
     incomplete({ anchors: anchors({ type: "post_installed" }) }, /installed after the pour/);
-    incomplete({ anchors: anchors({ ductile: false }) }, /not a ductile element/);
     incomplete({ anchors: anchors({ along: { count: 2, spacing_in: 6 }, in_shear: 2 }), concentric: false }, /off the middle/);
     incomplete({ concrete: concrete({ thickness_in: 40 }), anchors: anchors({ embedment_in: 26 }) }, /over 25 in/);
     // Wind in SDC D, and seismic in SDC B, are not 17.10's.
@@ -113,6 +112,111 @@ describe("what it can't check is named, and never passes", () => {
     // 4da = 2.5 in.; twice the aggregate is 1.5 in.
     expect(run({ ...base, anchors: anchors({ along: { count: 2, spacing_in: 2.4 }, in_shear: 2 }) }).errors).toMatch(/Anchor spacing is over/);
     expect(run({ ...base, concrete: concrete({ edges_in: { along: [100, 100], across: [1.4, 100] } }) }).errors).toMatch(/Anchor edge distance is over/);
+  });
+});
+
+describe("hooks, brittle steel and loads off the middle", () => {
+  it("a hooked bolt: 0.9 f'c eh da", () => {
+    // 0.70 x 0.9 x 3,000 x 2.5 x 0.625 = 2,953.
+    const hook = { ...base, anchors: anchors({ type: "cast_in_hooked", bearing_area_in2: undefined, hook_in: 2.5 }) };
+    expect(cap(hook, "pullout")).toBeCloseTo(2953.1, 1);
+    expect(run(hook).value("status")).toBe("passes");
+    expect(run({ ...hook, anchors: { ...hook.anchors, hook_in: 3 } }).errors).toMatch(/3 to 4.5 diameters/);
+  });
+  it("steel that isn't ductile: 0.65 and 0.60", () => {
+    const brittle = { ...base, anchors: anchors({ ductile: false }), demands: up(1000, { across_lb: 1000 }) };
+    expect(cap(brittle, "steel_tension")).toBeCloseTo(0.65 * 0.226 * 58_000, 1);
+    expect(cap(brittle, "steel_shear")).toBeCloseTo(0.6 * 0.6 * 0.226 * 58_000, 1);
+  });
+  const pair = (o: Partial<Anchors> = {}) => anchors({ along: { count: 2, spacing_in: 12 }, in_shear: 2, ...o });
+  it("a pull off the middle of a pair", () => {
+    const off = (e: number) => ({ ...base, concentric: false, anchors: pair(), demands: up(1000, { off_center: { tension_along_in: e } }) });
+    // 2 in. of 12: 1/2 + 2 x 6/72 = 0.6667 on one. The group: 1/(1 + 2/12) = 0.857.
+    expect(cap(off(2), "steel_tension", 2 / 3)).toBeCloseTo(9831, 0);
+    expect(cap(off(2), "breakout_tension")).toBeCloseTo((1.5 / (1 + 2 / 12)) * 0.7 * 24 * ROOT * 8 ** 1.5, 1);
+    expect(run(off(2)).value("status")).toBe("passes");
+    // Past 6 in. the far anchor isn't pulled.
+    expect(run(off(7)).errors).toMatch(/some anchors aren't pulled/);
+    expect(run({ ...base, concentric: false, anchors: pair(), demands: up(1000, { off_center: { tension_across_in: 1 } }) }).errors).toMatch(/single line of anchors/);
+  });
+  it("a shear off to the side of a pair, toward the edge ahead", () => {
+    const at = { ...base, concentric: false, concrete: concrete({ edges_in: { along: [100, 100], across: [6, 100] } }), anchors: pair(), demands: [{ name: "V", kind: "wind" as const, across_lb: 1000, off_center: { shear_across_in: 1.5 }, source: "test" }] };
+    const even = { ...at, concentric: true, demands: [{ name: "V", kind: "wind" as const, across_lb: 1000, source: "test" }] };
+    expect(cap(at, "breakout_shear_across_ahead") / cap(even, "breakout_shear_across_ahead")).toBeCloseTo(1 / (1 + 1.5 / 9), 6);
+    // 1/2 + 1.5 x 6/72 = 0.625 on one.
+    expect(cap(at, "steel_shear", 0.625)).toBeCloseTo(5112.1, 0);
+    expect(run({ ...at, demands: [{ name: "V", kind: "wind", along_lb: 1000, off_center: { shear_along_in: 1 }, source: "test" }] }).errors).toMatch(/nothing beside it to hold the twist/);
+  });
+});
+
+describe("an earthquake in SDC C to F (17.10)", () => {
+  const D = (o: Partial<WoodAnchorageInput["seismic"]>, d = {}): WoodAnchorageInput => ({ ...base, seismic: { sdc: "D", source: "test", ...o }, demands: up(1000, { kind: "seismic", earthquake: { tension_lb: 800 }, ...d }) });
+  const omega = { by: "overstrength" as const, omega_o: 2.5, source: "test" };
+  it("0.75 on the concrete, and the earthquake's part times the overstrength factor", () => {
+    // 1,000 + 1.5 x 800 = 2,200.
+    const r = D({ tension: omega });
+    expect(cap(r, "breakout_tension", 2.2)).toBeCloseTo(0.75 * 0.7 * 24 * ROOT * 8 ** 1.5, 1);
+    expect(cap(r, "pullout", 2.2)).toBeCloseTo(0.75 * 11272.8, 1);
+    expect(cap(r, "steel_tension", 2.2)).toBeCloseTo(9831, 0);
+    expect(run(r).value("status")).toBe("passes");
+  });
+  it("leaves 17.10 out where the earthquake is a fifth of the load or less", () => {
+    const small = D({}, { earthquake: { tension_lb: 200 } });
+    expect(run(small).value("status")).toBe("passes");
+    expect(cap(small, "breakout_tension")).toBeCloseTo(0.7 * 24 * ROOT * 8 ** 1.5, 1);
+  });
+  it("ductile steel: the concrete outlasts 1.2 times the steel, and the rod can stretch", () => {
+    const steel = { by: "ductile_steel" as const, stretch_length_in: 6, held_against_buckling: true, threaded_full_length: true, source: "test" };
+    const r = run(D({ tension: steel }));
+    // 1.2 x 0.226 x 58,000 = 15,730 against a nominal pullout of 16,104.
+    expect(r.r?.checks.find((c) => c.key === "ductile_pullout")?.utilisation).toBeCloseTo(15729.6 / 16104, 4);
+    expect(r.value("status")).toBe("passes");
+    expect(run(D({ tension: { ...steel, stretch_length_in: 4 } })).errors).toMatch(/free to stretch is over/);
+    expect(run(D({ tension: { ...steel, held_against_buckling: false } })).errors).toMatch(/against buckling/);
+  });
+  it("the most the attachment can deliver replaces the load", () => {
+    expect(cap(D({ tension: { by: "attachment", attachment: "yields", most_lb: 3000, source: "test" } }), "steel_tension", 3)).toBeCloseTo(9831, 0);
+  });
+  it("names what isn't stated", () => {
+    expect(run(D({})).errors).toMatch(/17\.10\.5\.3/);
+    expect(run(D({ tension: omega }, { along_lb: 500, earthquake: { tension_lb: 800, along_lb: 400 } })).errors).toMatch(/17\.10\.6\.3/);
+    expect(run({ ...D({ tension: omega }), concrete: concrete({ cracked: false }) }).errors).toMatch(/takes it as cracked/);
+  });
+});
+
+describe("anchors installed after the pour, on stated values", () => {
+  // SAMPLE values, not a product's.
+  const report = { product: "SAMPLE anchor", report: { id: "SAMPLE-1", date: "2026-01", standard: "ACI 355.2" as const }, mechanism: "expansion" as const, category: 1 as const, cracked_qualified: true, k: 17, critical_edge_in: 16, pullout: { np_lb: 6000 }, load_bearing_length_in: 5, least: { spacing_in: 4, edge_in: 4, thickness_in: 10 }, source: "SAMPLE" };
+  const post = (o = {}, c = {}): WoodAnchorageInput => ({ ...base, concrete: concrete(c), anchors: anchors({ type: "post_installed", bearing_area_in2: undefined, embedment_in: 4, qualification: { ...report, ...o } }) });
+  it("k, the category's factor and the report's pullout", () => {
+    // 0.65 x 17 x 54.772 x 4^1.5 = 4,841.9; 0.65 x 6,000 = 3,900.
+    expect(cap(post(), "breakout_tension")).toBeCloseTo(4841.9, 0);
+    expect(cap(post(), "pullout")).toBeCloseTo(3900, 1);
+    expect(cap(post({ category: 3 }), "pullout")).toBeCloseTo(2700, 1);
+    expect(run(post()).value("status")).toBe("passes");
+    expect(JSON.stringify(run(post()).out)).toContain("SAMPLE-1");
+  });
+  it("splitting near an edge in uncracked concrete", () => {
+    // ca 8 of cac 16, 1.5 hef = 6: 8/16.
+    const near = post({}, { cracked: false, edges_in: { along: [100, 100], across: [8, 100] } });
+    expect(cap(near, "breakout_tension")).toBeCloseTo(4841.9 / 2, 0);
+  });
+  it("an adhesive anchor's bond, alone and always loaded", () => {
+    const glue = post({ mechanism: "adhesive", report: { ...report.report, standard: "ACI 355.4" }, pullout: undefined, bond: { tau_psi: 600, tau_uncracked_psi: 1100 } });
+    const always = { ...glue, demands: up(1000, { sustained_lb: 500 }) };
+    // pi x 0.625 x 4 x 600 = 4,712.4.
+    expect(cap(always, "bond")).toBeCloseTo(0.65 * 4712.4, 0);
+    expect(cap(always, "bond_sustained", 0.5)).toBeCloseTo(0.55 * 0.65 * 4712.4, 0);
+    expect(run(glue).errors).toMatch(/always there/);
+  });
+  it("never works out what the report has to give", () => {
+    expect(run(post({ pullout: undefined })).errors).toMatch(/never worked out/);
+    expect(run(post({ cracked_qualified: false })).errors).toMatch(/does not qualify/);
+    expect(run({ ...post(), seismic: { sdc: "D", source: "test" } }).errors).toMatch(/simulated seismic tests/);
+    expect(run(post({ least: { ...report.least, thickness_in: 30 } })).errors).toMatch(/Concrete thickness is over/);
+  });
+  it("every citation still says what the clauses were read in", () => {
+    expect(run(post()).out.issues.some((x) => /not the licensed ACI 318-19/.test(x.message))).toBe(true);
   });
 });
 

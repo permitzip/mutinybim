@@ -19,6 +19,9 @@ import { LOAD_PATH_GROUP } from "./showcase-load-path";
 import { SERVICE_COORDINATION_GROUP } from "./showcase-service-coordination";
 import { WOOD_PRODUCTS_GROUP } from "./showcase-wood-products";
 import { PORTAL_FRAMES_GROUP } from "./showcase-portal-frames";
+import { LUMBER_ORDER_GROUP } from "./showcase-lumber-order";
+import { WOOD_PANELS_GROUP } from "./showcase-wood-panels";
+import { WOOD_ENGINEERING_GROUP } from "./showcase-wood-engineering";
 import { FOUNDATION_DEPTH_GROUP } from "./showcase-foundation-depth";
 import { FOUNDATION_LAYOUT_GROUP } from "./showcase-foundation-layout";
 import { MASONRY_GROUP } from "./showcase-masonry";
@@ -83,6 +86,8 @@ export const EXCLUDE_FRAMING_STUDIES = {
   op: "not_in",
   value: [
     WOOD_TRUSS_GROUP,
+    WOOD_ENGINEERING_GROUP,
+    WOOD_PANELS_GROUP,
     WALL_FRAMING_GROUP,
     WOOD_DESIGN_GROUP,
     FLOOR_FRAMING_GROUP,
@@ -96,6 +101,7 @@ export const EXCLUDE_FRAMING_STUDIES = {
     PORTAL_FRAMES_GROUP,
     CONCEALED_SPACES_GROUP,
     LOAD_PATH_GROUP,
+    LUMBER_ORDER_GROUP,
     HOUSE_SETUP_GROUP,
     HOUSE_SETUP_LOADS_GROUP,
     FLOOR_OPENINGS_GROUP,

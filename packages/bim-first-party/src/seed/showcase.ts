@@ -267,6 +267,10 @@ import { showcaseSteelFraming, showcaseSteelFramingSheet } from "./showcase-stee
 import { showcaseSteelDecks, showcaseSteelDeckSheets } from "./showcase-steel-decks";
 import { showcaseResidentialChoices, showcaseResidentialConnectors, showcaseResidentialDesign, showcaseResidentialDesignSheets } from "./showcase-residential-design";
 import { showcaseConcealedSpaces } from "./showcase-concealed-spaces";
+import { showcaseLumberOrder } from "./showcase-lumber-order";
+import { showcaseWoodHouseStatus } from "./showcase-wood-house-status";
+import { showcaseWoodEngineering, showcaseWoodEngineeringChecks, showcaseWoodEngineeringSheets } from "./showcase-wood-engineering";
+import { showcaseWoodPanels, showcaseWoodPanelsSheets } from "./showcase-wood-panels";
 import { showcaseHouseSetup, showcaseHouseSetupFraming, showcaseHouseSetupSheet } from "./showcase-house-setup";
 import { showcaseFloorOpenings } from "./showcase-floor-openings";
 import { showcaseLoadPath, showcaseLoadPathSheet } from "./showcase-load-path";
@@ -453,6 +457,7 @@ import { EXCLUDE_GENERIC_IMPORT_STUDY, showcaseGenericImportCategoryCommands } f
 import { showcaseStructural3dDisciplineCommands } from "./showcase-structural-3d-discipline";
 import { zoningLimitNote } from "./showcase-zoning-limits";
 
+import { showcaseGroupedRowLocksSheet } from "./showcase-grouped-row-locks";
 /**
  * MutinyBIM flagship default showcase model:
  * **Two-Story Creative Office & Architecture Studio** (56'-0" × 28'-0", ~2,600 sq ft)
@@ -736,6 +741,13 @@ function landingLightingStudy() {
   ];
 }
 
+/** The 2020 school lighting minimum for 1,000 square feet, as Sheet E-204 prints it. */
+function schoolLightingVaPer1000Ft2(): number {
+  const [line] = densityLoads(SCHOOL_LIGHTING_2020, SPACE_USE_RATE_TARGETS, { areaM2: measure("area", 1000, "ft2").value, occupants: null }).lines;
+  if (!line) throw new Error("showcase: the 2020 school lighting rate gave no load");
+  return Math.round(line.value);
+}
+
 function mustBuiltin(id: string) {
   const entry = builtinPartType(id);
   if (!entry) throw new Error(`showcase: missing built-in part type ${id}`);
@@ -838,10 +850,8 @@ function buildShowcaseCivilLandXml(): string {
   const makeSurface = (name: string, zAt: (ix: number, iy: number, x: number, y: number) => number): string => {
     const pnts: string[] = [];
     let id = 1;
-    for (let iy = 0; iy < ys.length; iy++) {
-      for (let ix = 0; ix < xs.length; ix++) {
-        const x = xs[ix]!;
-        const y = ys[iy]!;
+    for (const [iy, y] of ys.entries()) {
+      for (const [ix, x] of xs.entries()) {
         pnts.push(`<P id="${id++}">${y} ${x} ${zAt(ix, iy, x, y).toFixed(2)}</P>`);
       }
     }
@@ -858,7 +868,12 @@ function buildShowcaseCivilLandXml(): string {
     }
     return `<Surface name="${name}"><Definition surfType="TIN"><Pnts>${pnts.join("")}</Pnts><Faces>${faces.join("")}</Faces></Definition></Surface>`;
   };
-  return `<?xml version="1.0"?><LandXML version="1.2"><Units><Imperial linearUnit="foot"/></Units><Surfaces>${makeSurface("Existing Grade", (_ix, _iy, x, y) => existingZ(x, y))}${makeSurface("Proposed Pad", (ix, iy) => proposedGrid[iy]![ix]!)}</Surfaces></LandXML>`;
+  const proposedZ = (ix: number, iy: number): number => {
+    const z = proposedGrid[iy]?.[ix];
+    if (z === undefined) throw new Error("showcase: the proposed grade is missing a grid point");
+    return z;
+  };
+  return `<?xml version="1.0"?><LandXML version="1.2"><Units><Imperial linearUnit="foot"/></Units><Surfaces>${makeSurface("Existing Grade", (_ix, _iy, x, y) => existingZ(x, y))}${makeSurface("Proposed Pad", proposedZ)}</Surfaces></LandXML>`;
 }
 
 const ARCH_HIDE_MEP = {
@@ -1192,7 +1207,9 @@ function addShowcasePacks(model: ModelState, packs: readonly Pack[]): ModelState
 }
 
 function buildShowcase(modelId: string): ModelState {
-  const halfFlange = to(sectionById("W12x26")!.flangeWidth, "mm") / 2;
+  const bayBeam = sectionById("W12x26");
+  if (!bayBeam) throw new Error("showcase: missing the W12x26 section");
+  const halfFlange = to(bayBeam.flangeWidth, "mm") / 2;
   const bayLeft = Math.round(W_MAIN) + halfFlange, bayRight = Math.round(W_ALL) - halfFlange;
   const wall = (
     elementId: string,
@@ -5474,7 +5491,7 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: "SHOWCASE EXERCISE: A PROJECT PROFILE", bold: true }] },
         { runs: [{ text: "Run the demand-profile example, or read HP-1 with ctx.read(\"electrical.loads\", { panel: \"HP-1\", nec_edition: \"2023\", profile }). Give a profile derived from nec-2023 with one line changed and a reason; the reason prints as that line's citation. Nothing is saved by the read. To keep one, save it as a demand_profile catalog record: its name is what a schedule stores." }] },
         { runs: [{ text: "A panel can also name its own profile with a reason (select the panel; in its Electrical properties, the Demand profile control takes the profile and its reason). Panel LP-1 does: its schedule on E-101 prints the profile and the reason. Without a reason the profile is not used, and the schedule says so. Demand facts typed on a panel feed a profile that reads them. They are written like floor_area=120; laundry_circuits=1 (made-up example values; no Showcase panel sets any)." }] },
-        { runs: [{ text: `Separate school example  /  NEC 2020 Table 220.12  /  1,000 ft² gives ${Math.round(densityLoads(SCHOOL_LIGHTING_2020, SPACE_USE_RATE_TARGETS, { areaM2: measure("area", 1000, "ft2").value, occupants: null }).lines[0]!.value)} VA minimum including continuous loading. Verify the adopted rate. Run school-lighting to check another area.` }] },
+        { runs: [{ text: `Separate school example  /  NEC 2020 Table 220.12  /  1,000 ft² gives ${schoolLightingVaPer1000Ft2()} VA minimum including continuous loading. Verify the adopted rate. Run school-lighting to check another area.` }] },
         { runs: [{ text: "The figures in a project profile are the engineer's decision, not code values. A profile whose values are not yet checked against its source says UNVERIFIED on every schedule that uses it." }] },
       ],
     },
@@ -6681,7 +6698,8 @@ function buildShowcase(modelId: string): ModelState {
   const dbSpacing = 7.5 * IN;
   const dbOffset = (by: number) => {
     const dirs = dbCentre.slice(1).map((b, i) => {
-      const a = dbCentre[i]!;
+      const a = dbCentre[i];
+      if (!a) throw new Error("showcase: the duct bank's centreline is missing a point");
       const l = Math.hypot(b.x - a.x, b.y - a.y);
       return { x: (b.x - a.x) / l, y: (b.y - a.y) / l };
     });
@@ -6689,7 +6707,9 @@ function buildShowcase(modelId: string): ModelState {
       const ns = [dirs[i - 1], dirs[i]].filter((d): d is { x: number; y: number } => d !== undefined).map((d) => ({ x: -d.y, y: d.x }));
       const m = { x: ns.reduce((t, n) => t + n.x, 0), y: ns.reduce((t, n) => t + n.y, 0) };
       const ml = Math.hypot(m.x, m.y);
-      const cos = (m.x * ns[0]!.x + m.y * ns[0]!.y) / ml;
+      const [side] = ns;
+      if (!side) throw new Error("showcase: the duct bank's centreline has no direction");
+      const cos = (m.x * side.x + m.y * side.y) / ml;
       return { x: Math.round((p.x + (m.x / ml) * (by / cos)) * 1000) / 1000, y: Math.round((p.y + (m.y / ml) * (by / cos)) * 1000) / 1000 };
     });
   };
@@ -9047,6 +9067,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseHouseConnectors(m));
   m = runCmds(m, showcaseHouseChoices(m));
   m = runCmds(m, showcaseHouseSheets(m));
+  // S-621: the lumber to buy for S-613's house, and how to cut it.
+  m = runCmds(m, showcaseLumberOrder());
   // S-622: a garage braced by portal frames and alternate panels (IRC 2021 R602.10.6).
   m = runCmds(m, showcasePortalFrames());
   // S-623: a soffit, a chimney and a chase the model doesn't draw (IRC 2021 R302.11).
@@ -9067,6 +9089,15 @@ function buildShowcase(modelId: string): ModelState {
   // S-627: pipes and ducts through joists, I-joists and a truss, and what each contact is.
   m = runCmds(m, showcaseServiceCoordination());
   m = runCmds(m, showcaseServiceCoordinationSheet());
+  // S-639: how far S-613's and S-615's houses have got, stage by stage, and what they are built from.
+  m = runCmds(m, showcaseWoodHouseStatus());
+  // S-641 and S-642: S-613's house sheathed, its nails counted, and what to buy for it with prices.
+  m = runCmds(m, showcaseWoodPanels());
+  m = runCmds(m, showcaseWoodPanelsSheets(m));
+  // S-643 to S-645: a joist at its pipes, a bolt group, a truss analysis, and a floor with a stair opening.
+  m = runCmds(m, showcaseWoodEngineering());
+  m = runCmds(m, showcaseWoodEngineeringChecks(m));
+  m = runCmds(m, showcaseWoodEngineeringSheets(m));
   // S-631: a room framed in cold-formed steel, with one wood wall, checked to AISI S100-16 from stated synthetic loads.
   m = runCmds(m, showcaseSteelFraming());
   m = runCmds(m, showcaseSteelFramingSheet());
@@ -10347,6 +10378,8 @@ function buildShowcase(modelId: string): ModelState {
   // Sheet G-980: the questions as the BCF 3.0 topics the bcf export writes, read from the questions each time it prints.
   m = runCmds(m, showcaseBcfTopicsSheet());
   m = runCmds(m, showcaseCo2Control(m));
+  // G-466 (#2317): a grouped schedule row with one locked marker; editing the row changes the other two.
+  m = runCmds(m, showcaseGroupedRowLocksSheet());
   // G-011: Parcel B-1's one-page site summary (zoning fit, yield, cost, carbon). Last, so it reads the finished campus.
   return runCmds(m, showcaseSiteSummary(m));
 }
@@ -10401,7 +10434,8 @@ function addPresentationFlythrough(model: ModelState): ModelState {
       fadeOutSec: 2.5,
     },
   });
-  const first = flythrough.shots[0]!;
+  const [first] = flythrough.shots;
+  if (!first) throw new Error("showcase: the flythrough has no shots");
   const hero = model.elements["view-3d-hero"];
   if (hero?.kind !== "view") throw new Error("showcase: missing view-3d-hero");
   const shotLines = SHOWCASE_FLYTHROUGH_SHOTS.map((shot, i) => ({ runs: [{ text: `${i + 1}. ${shot.label}${shot.holdSec ? ` (hold ${shot.holdSec} s)` : ""}: "${shot.caption}"` }] }));

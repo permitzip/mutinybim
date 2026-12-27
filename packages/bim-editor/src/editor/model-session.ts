@@ -765,6 +765,7 @@ export class ModelSession {
   private loadingRefLabel: string | null = null
   /** True while a 2D drawing, sheet, or schedule covers the 3D canvas: route previews skip 3D mesh rebuilds. */
   private is2dDrawingActive = false
+  private showPendingSheet: (() => void) | null = null
   /** Element ids touched by the active live preview (`executeCommand`'s `changedIds`), so 2D overlays avoid full-model scans. */
   private previewChangedIds: readonly string[] | null = null
 
@@ -870,6 +871,7 @@ export class ModelSession {
   set2dDrawingActive(active: boolean): void {
     if (this.is2dDrawingActive === active) return
     this.is2dDrawingActive = active
+    if (active && !this.disposed) this.showPendingSheet?.()
     if (!active && !this.disposed) {
       if (this.accepted && this.view) {
         this.viewer?.setAuthored(this.accepted, this.preview ?? this.view)
@@ -1340,6 +1342,7 @@ export class ModelSession {
 
   /** Close the line to the model server (socket, client, timers) and nothing else. */
   private closeLine() {
+    this.showPendingSheet = null
     this.clearConnectTimer()
     if (this.livenessTimer) clearInterval(this.livenessTimer)
     this.livenessTimer = null
@@ -1372,6 +1375,29 @@ export class ModelSession {
       this.undoSeq = Math.max(this.undoSeq, restored.undoSeq)
       this.emitUndoState()
     }
+    /** The first model, until the shapes in it are worked out. The session is meanwhile as if it hadn't come, and the page answers. */
+    let arriving: ModelState | null = null
+    const show = (view: ModelState) => {
+      arriving = null
+      this.showPendingSheet = null
+      const firstModel = this.view === null
+      this.view = view
+      this.accepted = client.confirmedModel()
+      if (firstModel && this.loadingRefIds.size > 0) this.events.onPhase('')
+      this.redraw()
+      this.askStarterLevel()
+    }
+    const arrive = async (viewer: ModelViewer3D) => {
+      const cancelled = () => client !== this.client || this.disposed || arriving === null
+      this.showPendingSheet = () => { if (arriving && !cancelled()) show(arriving) }
+      // An edit that comes meanwhile leaves little to do again.
+      for (let done: ModelState | null = null; arriving !== null && arriving !== done;) {
+        done = arriving
+        await this.shapesAhead(viewer, done, cancelled)
+        if (cancelled()) return
+      }
+      if (arriving !== null && client === this.client && !this.disposed) show(arriving)
+    }
     const client = new sync.SyncClient(
       {
         send: (data) => {
@@ -1397,12 +1423,10 @@ export class ModelSession {
           if (Date.now() - this.openedAt >= LOADING_SHOWN_AFTER_MS) this.events.onProblem(modelArriving(share))
         },
         onView: (view) => {
-          const firstModel = this.view === null
-          this.view = view
-          this.accepted = client.confirmedModel()
-          if (firstModel && this.loadingRefIds.size > 0) this.events.onPhase('')
-          this.redraw()
-          this.askStarterLevel()
+          if (this.view !== null || !this.viewer || this.is2dDrawingActive) return show(view)
+          const waits = arriving !== null
+          arriving = view
+          if (!waits) void arrive(this.viewer)
         },
         onStatus: (status) => {
           this.status = status
@@ -1749,14 +1773,33 @@ export class ModelSession {
     import('../contracts/bim/part-geometry')
       .then((m) => m.initPartGeometry())
       .then(
-        () => {
-          if (!this.disposed) this.redraw()
-        },
+        () => this.redrawShaped(),
         (err: unknown) => {
           console.error('[model-session] geometry engine failed to load', err)
           if (!this.disposed) this.events.onActivity(`Modeled parts show as boxes: the geometry engine didn't load (${err instanceof Error ? err.message : String(err)}). Reload the page to try again.`)
         },
       )
+  }
+
+  /** Redraw once the shapes that changed are worked out. For what comes by itself: an edit is drawn at once. */
+  private async redrawShaped(): Promise<void> {
+    const { viewer, view } = this
+    if (viewer && view && !this.is2dDrawingActive) {
+      const cancelled = () => this.disposed || this.viewer !== viewer || this.view !== view || this.is2dDrawingActive
+      await this.shapesAhead(viewer, view, cancelled)
+      // An edit that came meanwhile has shown them. A sheet opened meanwhile still has to hear of them.
+      if (this.view !== view) return
+    }
+    if (!this.disposed) this.redraw()
+  }
+
+  /** Works out a model's shapes while the page answers. Whatever goes wrong with one is said when it is drawn. */
+  private async shapesAhead(viewer: ModelViewer3D, model: ModelState, cancelled: () => boolean): Promise<void> {
+    try {
+      await viewer.shapesAhead(model, cancelled)
+    } catch (err: unknown) {
+      console.error('[model-session] shapes were not worked out ahead', err)
+    }
   }
 
   /** The elements whose mesh files were last looked for, so a redraw asks again only after the model changes. */
@@ -1801,7 +1844,7 @@ export class ModelSession {
       ({ loaded, missing: all }) => {
         if (!current()) return
         const missing = all.filter((m) => asking.has(m.digest))
-        if (loaded > 0) this.redraw()
+        if (loaded > 0) void this.redrawShaped()
         if (missing.length > 0) {
           console.error('[model-session] mesh files missing', missing)
           this.events.onActivity(`${missing.length === 1 ? '1 imported shape' : `${missing.length} imported shapes`} couldn't be loaded (${missing[0]?.why ?? 'missing'}), so ${missing.length === 1 ? 'its parts are' : 'their parts are'} not drawn.`)
