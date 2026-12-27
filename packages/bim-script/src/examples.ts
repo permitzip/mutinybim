@@ -930,6 +930,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["merge proposal", "pull request", "ci", "checks", "proposal checks", "source branch checks", "target changes", "merge check scope", "check revisions", "rebase and refresh", "propose merge", "clashes", "validation", "print proof", "review", "branch", "branches"],
   },
   {
+    name: "electrical-riser-fit",
+    title: "Fit an electrical riser to its sheet",
+    builds: "Builds one service (a meter, a panel and twelve hardwired equipment connections with no mark) and draws its live riser with documents.diagram({ kind: \"electrical_riser\" }) three ways: as drawn, fitted with maxWidthMm (the columns tighten, then wrap onto rows joined by lettered marks that name the panel they come from), and fitted with only the loads on 40 A breakers and up (hints.minLoadRatingA). documents.printedSize reports each size and places it.",
+    topics: ["electrical riser", "electrical_riser", "riser diagram", "maxWidthMm", "fit to sheet", "too wide", "wider than the sheet", "compact", "showLoads", "minLoadRatingA", "breaker label", "equipment connection", "hardwired", "printedSize"],
+  },
+  {
     name: "demolition-one-line",
     title: "Electrical demolition one-line",
     builds: "Draw a meter, two breakers and panel buses with dotted linework on ED-601. For live one-lines, the model phases determine which equipment and feeders to dot.",
