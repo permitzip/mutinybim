@@ -724,6 +724,25 @@ test("the sleeve bends at the elbow and never wrings, whichever way the hand is 
   }
 });
 
+test.each([["a box", 0.25, 1.2, 0.45, 0], ["a ladder on its side", 0.35, 1.05, 0.4, 0], ["a bag by its handle", 0.2, 0.95, 0.35, 0]])("arms that carry %s stay a believable size, however far down someone looks", (_, aside, height, ahead) => {
+  const here = rig(false, 60);
+  const { hands, camera, step } = here;
+  const holds = ([-1, 1] as const).map((side) => hold("carry", v(side * aside, height, -ahead), { out: v(side, 0, 0), along: v(0, 0, -1) }, Infinity));
+  const keep = () => hands.keep([holds[0] ?? null, holds[1] ?? null], camera);
+  for (const down of [0, 20, 40, 60, 75]) {
+    camera.rotation.x = THREE.MathUtils.degToRad(-down);
+    camera.updateMatrixWorld();
+    step(0.6, keep);
+    // The shoulders stay on the body: they don't come down to the eyes with the head, which drew a sleeve as thick as a leg.
+    for (const side of [-1, 1]) {
+      const { near, share, elbowUp } = sleeve(here, side);
+      expect(near).toBeGreaterThan(0.33);
+      expect(share).toBeLessThan(0.15);
+      expect(elbowUp).toBeLessThan(0.15);
+    }
+  }
+});
+
 test("a sleeve never comes so near the eye that the view cuts it open", () => {
   const camera = new THREE.PerspectiveCamera(45, 1.6, 0.15);
   camera.updateMatrixWorld();
