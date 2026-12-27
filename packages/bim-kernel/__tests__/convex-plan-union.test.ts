@@ -40,3 +40,13 @@ it("bridges the same moving corner while preserving a separate part and the insi
   const around = [box(0, 0, 2, 2), box(0, 10, 2, 2), box(10, 10, 2, 2)];
   expect(sweptPlanRings([around, [box(6, 1, 1, 1)]]).map(signedPolygonArea)).toEqual([44, 1]);
 });
+
+it("unions a second track inside or crossing the bridge between two poses", () => {
+  const diagonal = [box(0, 0, 10, 10), box(5, 5, 10, 10)];
+  // Across the lower bridge y = x - 10, exactly half the 2 by 2 box lies outside.
+  for (const [part, area] of [[box(11, 3, 1, 1), 200], [box(11, 1, 2, 2), 202]] as const) {
+    for (const tracks of [[diagonal, [part]], [[part], diagonal]]) {
+      expect(sweptPlanRings(tracks).map(signedPolygonArea)).toEqual([area]);
+    }
+  }
+});

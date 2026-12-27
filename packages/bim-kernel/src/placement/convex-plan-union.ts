@@ -2,7 +2,7 @@
 import { polygonBounds } from "../drawing/polygon-clip";
 import { convexHullCcw } from "../geometry";
 import type { Vec2 } from "../types";
-import { convexIntersectionArea, signedPolygonArea } from "./area-pieces";
+import { convexIntersection, signedPolygonArea } from "./area-pieces";
 
 type Bounds = { min: Vec2; max: Vec2 };
 type Side = { a: Vec2; b: Vec2; dx: number; dy: number; length: number };
@@ -181,23 +181,38 @@ export function convexPlanUnionRings(footprints: readonly (readonly Vec2[])[]): 
  */
 export function sweptPlanRings(tracks: readonly (readonly (readonly Vec2[])[])[]): Vec2[][] {
   const shapes: (readonly Vec2[])[] = [];
-  const next = new Map<Vec2, Vec2>();
   for (const track of tracks) {
     let previous: readonly Vec2[] | undefined;
     for (const footprint of track) {
       if (previous) {
         if (previous.length !== footprint.length) throw new RangeError("Swept footprints need corresponding corners.");
-        if (convexIntersectionArea(previous, footprint) === 0) shapes.push([...previous, ...footprint]);
-        for (let i = 0; i < previous.length; i++) next.set(required(previous, i), required(footprint, i));
+        const overlap = convexIntersection(previous, footprint);
+        if (signedPolygonArea(overlap) === 0) shapes.push([...previous, ...footprint]);
+        else addBridges(previous, footprint, overlap, shapes);
       }
       shapes.push(footprint);
       previous = footprint;
     }
   }
-  return convexPlanUnionRings(shapes).map(loop => loop.filter((b, i) => {
-    const a = required(loop, (i + loop.length - 1) % loop.length);
-    const c = required(loop, (i + 1) % loop.length);
-    if (next.get(a) !== c && next.get(c) !== a) return true;
-    return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) >= 0;
-  }));
+  return convexPlanUnionRings(shapes);
+}
+
+// Find steps on one pair in isolation. Another track can cover a corner,
+// cross the bridge or sit entirely inside it. Clip all of them together
+// once the triangles are known. A full hull here would widen a turning
+// part by connecting unrelated corners across a long side.
+function addBridges(from: readonly Vec2[], to: readonly Vec2[], overlap: readonly Vec2[], shapes: (readonly Vec2[])[]): void {
+  for (const loop of convexPlanUnionRings([from, to])) {
+    for (let i = 0; i < loop.length; i++) {
+      const a = required(loop, (i + loop.length - 1) % loop.length);
+      const b = required(loop, i);
+      const c = required(loop, (i + 1) % loop.length);
+      if ((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) >= 0) continue;
+      if (to[from.indexOf(a)] !== c && to[from.indexOf(c)] !== a) continue;
+      // Overlap the boundary slightly instead of relying on cancelling
+      // nearly coincident seams. These extra points are inside both poses.
+      const inset = overlap.map(p => ({ x: b.x + (p.x - b.x) * 0.0001, y: b.y + (p.y - b.y) * 0.0001 }));
+      shapes.push([a, b, c, ...inset]);
+    }
+  }
 }
