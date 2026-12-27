@@ -48,7 +48,10 @@ describe("each length at its own height", () => {
     expect([tall.status, short.status]).toEqual(["ok", "ok"]);
     // A metric project reads the same lengths in millimetres.
     const metric = withModelStatePacks(model, () => masonryWallOf(model.elements, model.elements[set]!, "metric")!);
-    expect(metric.design.map((x) => x.target).filter((t) => /^Wall, .* to /.test(t))).toEqual([expect.stringMatching(/^Wall, 0 mm to 3\s048 mm, each foot/), expect.stringMatching(/^Wall, 3\s048 mm to 6\s096 mm, each foot/)]);
+    expect(metric.design.map((x) => x.target).filter((t) => t.includes("out of plane"))).toEqual([
+      "0 mm-3 048 mm: out of plane per 304.8 mm",
+      "3 048 mm-6 096 mm: out of plane per 304.8 mm",
+    ]);
     expect(row(r, /Segment low/).result).not.toBeNull();
     expect(row(r, /Segment across/)).toMatchObject({ status: "not_checked", why: expect.stringMatching(/steps inside this segment/) });
   });
