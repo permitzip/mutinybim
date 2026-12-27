@@ -973,8 +973,9 @@ describe("createShowcaseDemoModel", () => {
     // Three building roofs plus the P-001 vent detail, M-212 wing, A-202 partition,
     // A-501 cool roof, A-1097 gable roof, A-1110 clay barrel tile gable, the M-307 stand-in roof, A-203's five bays, the one A-204's
     // sloped wall follows, A-205's three, the A-1109 gable roof with openings and the lean-to beside it,
-    // S-610's framed gable, S-611's two-story house, S-612's, S-613's, S-615's and S-624's, S-625's four, six on S-646 to S-648 three steel roofs on S-637 and S-638, and P-118's flat roof.
-    expect(count("architecture.roof")).toBe(40);
+    // S-610's framed gable, S-611's two-story house, S-612's, S-613's, S-615's and S-624's, S-625's four, six on S-646 to S-648, three steel roofs on S-637 and S-638, and P-118's flat roof.
+    // S-656 adds two crossed roofs, S-640 and S-634 one each.
+    expect(count("architecture.roof")).toBe(44);
     // The building's own, S-623's framed bay and A-1118's measured stair.
     expect(count("architecture.stair")).toBe(3);
     expect(count("part")).toBeGreaterThanOrEqual(70);
@@ -1417,6 +1418,7 @@ describe("createShowcaseDemoModel", () => {
       "C-110",
       "C-111",
       "C-118",
+      "C-120",
       "C-301",
       "C-302",
       "E-001",
@@ -1532,6 +1534,7 @@ describe("createShowcaseDemoModel", () => {
       "G-975",
       "G-980",
       "G-988",
+      "G-995",
       "M-101",
       "M-152",
       "M-153",
@@ -1678,11 +1681,13 @@ describe("createShowcaseDemoModel", () => {
       "S-633",
       "S-629",
       "S-630",
+      "S-634",
       "S-635",
       "S-636",
       "S-637",
       "S-638",
       "S-639",
+      "S-640",
       "S-641",
       "S-642",
       "S-643",
@@ -1694,6 +1699,7 @@ describe("createShowcaseDemoModel", () => {
       "S-649",
       "S-650",
       "S-651",
+      "S-656",
       doorHoleSheet,
       storefrontSheet,
       mullionSheet,
@@ -1702,6 +1708,7 @@ describe("createShowcaseDemoModel", () => {
       "A-1117",
       "A-1118",
       "A-1120",
+      "A-1140",
       wallOpeningSheet,
       regionSheet,
       connectorSheet,
@@ -2406,6 +2413,9 @@ describe("createShowcaseDemoModel", () => {
         expect(scene.primitives.length).toBeGreaterThan(60);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("BY STAGE");
         expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "G-995") {
+        // One live block: the construction stage of four E&SC elements, read from the model as it stands (showcase-stage-membership.test.ts).
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("CONSTRUCTION STAGE (LIVE FROM THE MODEL)");
       } else if (sh.number === "G-975") {
         // One live block: design options side by side, with every column it can't compare named (showcase-design-options.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(120);
@@ -2422,6 +2432,11 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "G-962") {
         // A small plan of one duct and beam and three live log blocks (showcase-finding-trace.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "C-120") {
+        // One live table: the site safety zones as the GeoJSON zone file writes them (showcase-site-safety-zones.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(60);
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-c120-site-safety-zones")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "E-209") {
         // One live block: the lighting sheet check, drawn from E-203 (showcase-lighting-sheet-check.test.ts).
