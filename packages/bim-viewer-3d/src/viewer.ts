@@ -1763,7 +1763,7 @@ export class ModelViewer3D {
     // Sloped beams used to instance as boxes. Batch their plumb-ended meshes like
     // joined walls, keeping the same threshold for the remaining primitives.
     let batchedBeams = 0;
-    const { groups, rest } = groupMeshSolids(solids, (s) => {
+    const { groups, origins, rest } = groupMeshSolids(solids, (s) => {
       const el = view.elements[s.elementId];
       const beam = s.group === "structure" && el?.kind === "beam" && solids.length > INSTANCE_THRESHOLD;
       if (!beam && s.group !== "wall") return null;
@@ -1772,9 +1772,9 @@ export class ModelViewer3D {
       if (s.tint !== undefined || provisional.has(s.elementId) || tones.has(s.elementId) || needsIndividualSolid(s) || skip(s)) return null;
       if (beam) batchedBeams++;
       return `${el?.partition?.level ?? ""}:${s.group}:${s.materialId ?? ""}`;
-    });
+    }, "auto");
     const instance = rest.length + batchedBeams > INSTANCE_THRESHOLD;
-    const draws: Draw<NativeEntry>[] = [...groups].map(([key, list]) => this.joinedDraw(key, list, list[0].group === "wall" || !instance));
+    const draws: Draw<NativeEntry>[] = [...groups].map(([key, list]) => this.joinedDraw(key, list, list[0].group === "wall" || !instance, origins.get(key)));
 
     const meshes = new DrawMeshes();
     // Edge lines are see-through and all alike, so where none hides another the picture is the same in any order.
@@ -3188,11 +3188,11 @@ export class ModelViewer3D {
   }
 
   /** One draw per level and material. Large beam sets omit edges like the instanced boxes. */
-  private joinedDraw(key: string, list: Parameters<typeof joinMeshSolids>[1], outline: boolean): Draw<NativeEntry> {
+  private joinedDraw(key: string, list: Parameters<typeof joinMeshSolids>[1], outline: boolean, originM?: Vec3Tuple): Draw<NativeEntry> {
     const [first] = list;
     const of = first.materialId ? { materialId: first.materialId } : {};
     const material = this.material(first.group, undefined, of);
-    return { solids: list, material, look: `joined|${outline}|${layingKey(this.finishOf(of)?.textures)}`, make: () => this.drawBatch(joinMeshSolids(key, list), first.elementId, material, outline) };
+    return { solids: list, material, look: `joined|${originM ?? ""}|${outline}|${layingKey(this.finishOf(of)?.textures)}`, make: () => this.drawBatch(joinMeshSolids(key, list, originM), first.elementId, material, outline) };
   }
 
   private drawBatch(b: MeshBatch, elementId: ElementId, material: THREE.Material, outline: boolean): NativeEntry {
@@ -3203,6 +3203,8 @@ export class ModelViewer3D {
     const geometry = paintedGeometry(joined, this.finishOf(b)?.textures);
     ensureBoxUVs(geometry);
     const mesh = new THREE.Mesh(geometry, material);
+    // Keep both triangle picks and child outlines in the same world frame.
+    if (b.originM) mesh.position.set(...b.originM);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.userData.group = b.group;

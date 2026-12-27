@@ -1252,6 +1252,15 @@ own words. Every name is trade-neutral.
   groups and a default material resolver. Systems tint runs unless `useSystemColor`
   is false. `insulation` maps domains to wrap materials. Use unique group names.
   Earlier installed mappings take precedence. The adapter extension point stays v1.
+- 1.40.0, additive. The kernel exposes alignment and sectioned solid geometry.
+  An element kind can supply `ifcParameters(el)` for
+  occurrence parameters derived from its own record. Return a map of
+  parameter keys to values in their stored units. The IFC writer uses
+  each key's usual property mapping, falling back to `MutinyBIM_Parameters`.
+  A derived value takes precedence over the same key in `el.values` on
+  export only. Returning `null` or omitting the function keeps the stored
+  values. Parts and load points keep their own exporters.
+
 - 1.39.0, additive. Class solids may use swept disks and a translucent finish.
   An element kind can use `ifcAttributes(el, entity)` to map its own
   fields to IFC occurrence attributes for the resolved entity. For `IfcReinforcingBar`,
@@ -1332,6 +1341,7 @@ own words. Every name is trade-neutral.
 - 1.14.0: IFC occurrence subtypes and synthetic-object placement.
 - 1.18.0: joints and IFC pieces of an assembled part.
 - 1.41.0: network surface defaults across print, 3D and export.
+- 1.40.0: linear geometry and derived IFC occurrence parameters.
 - 1.39.0: swept disks, translucent solids and IFC occurrence attributes.
 - 1.38.0: the lamps a 3D view is lit by.
 - 1.37.0: how far apart two people in a game are, and who can see whom.
