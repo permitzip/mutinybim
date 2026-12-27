@@ -775,8 +775,16 @@ export class ModelSession {
     private readonly capabilities?: EditorHostCapabilities | null,
     private readonly visualAssetDecoderConfig?: VisualAssetDecoderConfig,
     /** Reads a picture file of the project, for what is painted on its parts. */
-    readonly readPicture?: (fileId: string, signal: AbortSignal) => Promise<Uint8Array>,
+    private readonly projectPicture?: (fileId: string, signal: AbortSignal) => Promise<Uint8Array>,
   ) {}
+
+  /** A picture painted on something: one a loaded surface brings with it, or a file of the project. */
+  readonly readPicture = async (fileId: string, signal: AbortSignal): Promise<Uint8Array> => {
+    const own = this.kernel?.meshFileBodies.picture(this.meshFilesOpen?.modelId ?? null, fileId)
+    if (own) return own
+    if (!this.projectPicture) throw new Error('this app keeps no pictures')
+    return this.projectPicture(fileId, signal)
+  }
 
   /** Why linked models can't be shown here, in words a person can act on. */
   private referencesUnavailable(): string {
@@ -897,13 +905,12 @@ export class ModelSession {
   }
 
   private createViewer(viewerModule: ViewerModule): ModelViewer3D {
-    const { readPicture } = this
     const viewer = new viewerModule.ModelViewer3D(this.container, {
       workerUrl: '/api/building-model/fragments-worker',
       visualAssetDecoderConfig: this.visualAssetDecoderConfig,
       onStats: (stats) => this.events.onStats(stats),
       colors: this.viewerColors,
-      ...(readPicture ? { pictures: ({ fileId }, signal) => readPicture(fileId, signal) } : {}),
+      pictures: ({ fileId }, signal) => this.readPicture(fileId, signal),
       onPictureProblem: ({ fileId }, why) => {
         console.error('[model-session] a painted picture failed to load', { fileId, why })
         this.events.onActivity(`A picture painted in this model can't be shown (${why}), so the color under it shows instead.`)
@@ -1392,7 +1399,8 @@ export class ModelSession {
         onStatus: (status) => {
           this.status = status
           if (status === 'offline') {
-            this.copyCanWrite = undefined
+            // Someone who can only view still can't edit while the line is down. The next welcome says it again.
+            if (this.copyCanWrite) this.copyCanWrite = undefined
             if (this.copyCanManage !== undefined) this.copyCanManage = null
             // Presence is keyed by server connection ID. A fresh socket receives a fresh roster.
             this.people.clear()
@@ -1507,8 +1515,8 @@ export class ModelSession {
 
   /** Why Move, Place, Route, Split, drags and nudges are off right now; null while the line is up (or before the model first arrives, which `canEdit` covers). */
   editPausedReason(): string | null {
+    if (this.copyCanWrite === false) return MODEL_VIEW_ONLY
     if (this.capabilities?.requireWriteGrant) {
-      if (this.copyCanWrite === false) return MODEL_VIEW_ONLY
       if (!this.copyCanWrite || !this.accepted || (this.status !== 'live' && this.status !== 'degraded')) return AWAITING_WRITE_ACCESS
     }
     const client = this.client
@@ -1876,7 +1884,7 @@ export class ModelSession {
    * when they can't be known (onModel then reports null until the edit is answered).
    */
   private sendToClient(client: SyncClient, command: Command, changed?: readonly ElementId[] | null): ReturnType<SyncClient['submit']> {
-    if (this.capabilities?.requireWriteGrant) {
+    if (this.capabilities?.requireWriteGrant || this.copyCanWrite === false) {
       const reason = this.editPausedReason()
       if (reason) return { ok: false, error: { code: 'forbidden', message: reason, elementIds: [] } }
     }
@@ -3435,7 +3443,7 @@ export class ModelSession {
     }
     const linkedCandidates = this.linkedNear(target.levelId, target.raw)
     const wallHit =
-      !this.shiftHeld && !target.planeId && this.view && kernel.isWallFaceMountable(spec.definition)
+      !this.shiftHeld && !target.planeId && this.view && kernel.snapsToWall(spec.typeId, spec.definition)
         ? placementFaceAt(this.view, target.levelId, target.raw, linkedCandidates, undefined, undefined, target.offsetMm)
         : null
     if (typeof wallHit === 'string') {

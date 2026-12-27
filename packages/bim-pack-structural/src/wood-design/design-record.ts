@@ -275,6 +275,7 @@ export function floorMemberGeometryOf(elements: Elements, framing: BimElement, m
   if (!m) return { refused: `Floor framing ${framing.id} has no member ${memberKey} now.` };
   if (!(FLOOR_DESIGN_ROLES as readonly string[]).includes(m.role)) return { refused: `${memberKey} is a ${m.role.replace("_", " ")}: only joists, tail joists, trimmers, headers and girder pieces are designed here.` };
   const joist = read.settings.settings.joist;
+  if (joist?.kind === "cfs" && m.role !== "girder") return { refused: `${memberKey} is ${joist.label}, cold-formed steel: check it with struct.cfs_member.` };
   const product = m.role !== "girder" && joist && joist.kind !== "sawn" ? joist : null;
   const kind = product ? ENGINEERED_KINDS.find((x) => x === product.kind) : undefined;
   if (product && !kind) return { refused: `${memberKey} is ${product.label}, a ${product.kind.replace("_", " ")}: it is not designed as a floor member here.` };
@@ -309,6 +310,8 @@ export function roofMemberGeometryOf(elements: Elements, framing: BimElement, me
   if (read.system === "trusses") return { refused: `Roof ${read.roofId ?? ""} is framed with manufactured trusses: they are designed by their supplier, and not here.` };
   const m = read.members.find((x) => x.key === memberKey);
   if (!m) return { refused: `Roof framing ${framing.id} has no member ${memberKey} now.` };
+  const rafter = read.settings.settings.rafter;
+  if (rafter?.kind === "cfs" && m.role !== "ridge_beam") return { refused: `${memberKey} is ${rafter.label}, cold-formed steel: check it with struct.cfs_member.` };
   if (m.role === "hip_rafter" || m.role === "jack_rafter") return { refused: `${memberKey} is a ${m.role.replace("_", " ")}: hips and jacks are not designed here (a hip carries the jacks' point loads on a skew).` };
   if (!(ROOF_DESIGN_ROLES as readonly string[]).includes(m.role)) return { refused: `${memberKey} is a ${m.role.replace("_", " ")}: only rafters, tail rafters, trimmers, headers and ridge beam pieces are designed here.` };
   if (m.bearsOn?.some((on) => /^RG\d/.test(on))) return { refused: `${memberKey} leans on a ridge board: its thrust needs rafter ties or ceiling joists, which are not framed, so it is not designed here. Make the ridge a beam to design the rafters as beams.` };
@@ -537,6 +540,7 @@ export const SAVE_WOOD_DESIGN_COMMAND: PackCommandDef = {
       if (isRefused(now)) return refuse("invalid_value", now.refused);
       const geometry: Record<string, unknown> = { ...now };
       const differs = (c.member === "path_member" ? Object.keys(geometry).filter((k) => k !== SIDE_WIDTH) : GEOMETRY_KEYS[c.member]).filter((k) => JSON.stringify(c.member === "path_member" ? statedOnPath(c.input, k) : c.input[k]) !== JSON.stringify(geometry[k]));
+      if (c.member === "path_member" && !("axial_windows" in geometry) && c.input.axial_windows !== undefined) differs.push("axial_windows");
       if (differs.length > 0) refuse("invalid_value", `The design's ${differs.join(", ")} differ from the framing (${differs.map((k) => `${k} ${JSON.stringify(geometry[k])}`).join(", ")}). Design again from the framing as it is.`);
       const code = ndsCodeOfRecord(model.elements);
       if (!code.ok) return refuse("invalid_value", code.reason);
