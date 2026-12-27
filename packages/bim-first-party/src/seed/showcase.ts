@@ -4078,7 +4078,7 @@ function buildShowcase(modelId: string): ModelState {
         section: { start: pt(24 * FT, -4 * FT), end: pt(24 * FT, D_ALL + 4 * FT), depthMm: Math.round(22 * FT), direction: -1, referencingViewId: "view-plan-l1", showInDisciplines: ["architecture"] },
       },
     },
-    // A partial section: its cut line starts and ends inside the floor plate, and the slabs still draw for the stretch under it.
+    // Mark the partial cut on Level 1 only. Both storeys and the slabs under the cut still draw on A-201.
     {
       type: "create_view",
       viewId: "view-sec-partial-west",
@@ -4088,6 +4088,7 @@ function buildShowcase(modelId: string): ModelState {
       props: {
         scale: 64,
         discipline: "architecture",
+        markerLevelId: "L1",
         section: { start: pt(6 * FT, 20 * FT), end: pt(28 * FT, 20 * FT), depthMm: Math.round(8 * FT), direction: 1, referencingViewId: "view-plan-l1", showInDisciplines: ["architecture"] },
       },
     },
