@@ -61,7 +61,7 @@ From an add-on.
 | `civil.turf_slope_too_flat` | warning | 1 | `default`, `issue` | none | Turf or swale grading flatter than 2.0% minimum slope |
 | `civil.slope_too_steep` | warning | 1 | `default`, `issue` | none | Cut or fill grading slope steeper than 3:1 maximum |
 | `civil.ada_slope_violation` | error | 1 | `default`, `issue` | none | ADA accessible stall, route, or ramp exceeds maximum slope |
-| `civil.pad_drainage_toward_building` | error | 1 | `default`, `issue` | none | Proposed grade slopes toward building pad instead of away |
+| `civil.pad_drainage_toward_building` | error | 2 | `default`, `issue` | none | Proposed grade slopes toward building pad instead of away |
 | `civil.daylight_outside_parcel` | error | 1 | `default`, `issue` | none | Daylight grading extends outside the parcel boundary |
 | `civil.water_trapped` | warning | 1 | `default`, `issue` | [`minPondingDepthMm`](#civilwater_trapped) | Potential trapped surface water or incomplete ponding evidence |
 | `civil.terrain_wall_contact` | warning | 1 | `default`, `coordination`, `issue` | none | Terrain does not meet its designated wall face |

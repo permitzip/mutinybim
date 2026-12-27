@@ -2675,7 +2675,7 @@ export default defineScript({
     // 3. The same list on a sheet. It is worked out from the duct each time it is drawn.
     const viewId = ctx.id("view");
     ctx.edit({ type: "create_view", viewId, name: "Supply SA-1 duct cut list", viewType: "detail", props: { discipline: "mechanical", diagram: { kind: "mechanical.duct_cut_list", hints: { roots: [id] } } } });
-    const sheet = documents.sheet(ctx, { number: "M-701", name: "DUCT CUT LIST AND FLAT PATTERNS", discipline: "mechanical" });
+    const sheet = documents.sheet(ctx, { number: "M-791", name: "DUCT CUT LIST AND FLAT PATTERNS", discipline: "mechanical" });
     documents.place(ctx, sheet, viewId, { x: units.mm(407), y: units.mm(305) });
 
     // 4. The files for the shop.
@@ -11945,6 +11945,112 @@ export default defineScript({
 });
 ```
 
+## Make a rigged character from a file walk
+
+The Showcase's newt, a character kept as a rigged file with 20 bones and a picture of its markings, becomes a part that sways, looks about and walks, to wear or to place. Lists the characters the model has files of, with who made them. Says so if the newt isn't there.
+
+Run it: `npm run example -- rigged-character --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/rigged-character.ts`](../../packages/bim-script/examples/rigged-character.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A character drawn in another program, made to move here: the Showcase's
+ * newt, a rigged file with 20 bones and a picture of its markings. The script
+ * says which body each bone goes with, hangs the bodies from joints where the
+ * bones turn, and gives it a walk, so anyone can wear it or stand it in a
+ * model.
+ *
+ * Run it: `npm run example -- rigged-character --showcase`. For a character
+ * of your own, first bring its .glb in on the computer that runs the model:
+ *
+ *   curl --data-binary @fox.glb "http://localhost:3000/api/local/skin-files?title=Fox&author=You&license=CC0-1.0"
+ *
+ * It answers with the file's bones. Put their names in `BODIES`.
+ */
+import { defineScript, parts, units, type SkinFileRead } from "@permitzip/bim-script";
+
+const mm = units.mm;
+
+/**
+ * This part's bodies: the one each hangs from, the file's bone it takes and turns
+ * about, which way, and by what. Bones not named here go with the one they hang from.
+ */
+const BODIES: readonly (readonly [body: string, from: string, bone: string, along: "y" | "z", by: string])[] = [
+  ["hips", "ground", "Hips", "z", "0 - sway"],
+  ["chest", "hips", "Spine_1", "z", "sway * 1.6"],
+  ["shoulders", "chest", "Spine_2", "z", "sway * 0.4"],
+  ["neck", "shoulders", "Head", "z", "aside - sway"],
+  ["head", "neck", "Head", "y", "0 - gaze"],
+  ["tail_1", "hips", "Tail_1", "z", "tail * 0.8"],
+  ["tail_2", "tail_1", "Tail_2", "z", "tail"],
+  ["tail_3", "tail_2", "Tail_3", "z", "tail * 1.2"],
+  ["tail_4", "tail_3", "Tail_4", "z", "tail * 1.4"],
+  ...([["Front", "shoulders"], ["Hind", "hips"]] as const).flatMap(([leg, from]) => (["l", "r"] as const).flatMap((side) => {
+    const [name, bone, out] = [`${leg.toLowerCase()}_${side}`, (part: string) => `${leg}_${part}_${side.toUpperCase()}`, side === "l" ? 1 : -1];
+    return [
+      [`${name}_swing`, from, bone("Upper"), "z", `${name} * ${-out}`],
+      [`${name}_shin`, `${name}_swing`, bone("Lower"), "z", `${name} * ${0.5 * out}`],
+      [`${name}_foot`, `${name}_shin`, bone("Foot"), "z", `${name} * ${0.5 * out}`],
+    ] as const;
+  })),
+];
+
+function character(file: SkinFileRead) {
+  const b = parts.part("Newt", { type: "River", category: "generic", description: `${file.source.title}, by ${file.source.author} (${file.source.license}).` });
+  const angle = (name: string, label: string, most: number) => b.instanceParam(name, { label, kind: "angle", default: 0, min: -most, max: most });
+  angle("sway", "Sway", 25);
+  angle("tail", "Tail", 30);
+  angle("gaze", "Look up", 20);
+  angle("aside", "Look aside", 30);
+  for (const leg of ["front_l", "front_r", "hind_l", "hind_r"]) angle(leg, `${leg.replace("_l", " left").replace("_r", " right")} leg`, 40);
+
+  b.mechanism({
+    bodies: BODIES.map(([id]) => ({ id, name: id.replaceAll("_", " "), features: [] })),
+    joints: BODIES.map(([id, from, bone, along, by]) => {
+      const turns = file.bones.find((x) => x.name === bone);
+      if (!turns) throw new Error(`The file has no bone ${bone}. Its bones: ${file.bones.map((x) => x.name).join(", ")}.`);
+      const [x, y, z] = turns.at;
+      return { kind: "revolute", id: `${id}_joint`, name: id, parent: from, child: id, axis: { at: { x, y, z }, along }, value: { formula: by } };
+    }),
+    closures: [],
+  });
+  // The last body named for a bone has it: the head nods on the neck.
+  b.skinFile(file, { id: "hide", bodies: Object.fromEntries(BODIES.map(([id, , bone]) => [bone, id])) });
+
+  // Opposite feet step together, and the body bends towards the pair that is back.
+  const step = (i: number) => {
+    const [swing, bend] = [[26, 0, -26, 0][i] ?? 0, [9, 0, -9, 0][i] ?? 0];
+    return { front_l: swing, hind_r: swing, front_r: -swing, hind_l: -swing, sway: bend, tail: [6, 12, -6, -12][i] ?? 0 };
+  };
+  b.avatar({
+    eyeHeight: mm(620), look: "gaze", turn: "aside", hands: { hand: "#35543f", sleeve: "#2f4d3c" },
+    motions: [
+      { when: "still", seconds: 5, poses: [{ values: { tail: 9, sway: 1 } }, { values: { tail: -9, sway: -1 } }] },
+      { when: "walk", stride: mm(620), poses: [0, 1, 2, 3].map((i) => ({ values: step(i) })) },
+    ],
+  });
+  return b.build();
+}
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Made a newt that walks from a rigged file already in the model." },
+  reads: { kinds: ["mesh_file"] },
+  parameters: {},
+  run(ctx) {
+    const files = parts.skinFiles(ctx);
+    ctx.report("Characters in files", files.map((f) => ({ title: f.source.title, by: f.source.author, license: f.source.license, bones: f.bones.length, materials: f.materials.map((m) => m.name) })));
+    const file = files.find((f) => f.source.title === "River newt");
+    if (!file) {
+      ctx.report("No newt", "This model has no file called River newt. Run with --showcase, or bring in a character of your own.");
+      return;
+    }
+    ctx.edit({ type: "save_part_types", types: [{ typeId: "example.avatar-newt", definition: character(file) }] });
+    ctx.label("Make a newt from its file: press W in 3D and choose it under Avatar");
+  },
+});
+```
+
 ## A person in work clothes
 
 A made-up site worker to wear while walking or to stand in a model: a simple, friendly face whose eyes blink, gloved hands that grip what they hold, cloth with folds, a hi-vis vest and a hard hat. Change a table to make someone else.
@@ -15275,6 +15381,56 @@ export default defineScript({
     const sheet = documents.sheet(ctx, { number: "S-101", name: "LEVEL 1 FRAMING PLAN", discipline: "structure" });
     documents.place(ctx, sheet, plan, { x: units.mm(400), y: units.mm(300) });
     ctx.report(`${numbered.length} numbered and ${lettered.length} lettered grid lines dimensioned on ${plan}`, { plan, sheet, bottom, bays: BAYS, overallFt: east });
+  },
+});
+```
+
+## Dimension text clear of the grid lines
+
+Two overall dimensions across a middle grid line, one with its text moved along the line and one with an opaque background that breaks the grid behind it, and a cropped column detail dimensioned to a grid line whose ends are far outside the crop.
+
+Run it: `npm run example -- dimension-text`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/dimension-text.ts`](../../packages/bim-script/examples/dimension-text.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Keep dimension text readable: an overall dimension across three grid lines
+ * would print its text on the middle one, so one string has its text moved
+ * along the line and another gets an opaque background that breaks the grid
+ * behind it. A cropped detail then dimensions a column to a grid line whose
+ * ends are far outside the crop; the extension line starts at the crop's edge.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+const BAY_FT = 24;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["grid", "column", "view", "drawing_item"] },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Dimension text clear of the grid lines");
+    ctx.note({ publicNote: "Synthetic two-bay grid with one column beside grid T1." });
+    const at = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });
+    const level = building.level(ctx, { name: "Dimension Text Level", elevation: units.ft(0) });
+    const [g1, , g3] = ["T1", "T2", "T3"].map((label, i) => building.grid(ctx, { level, label, from: at(i * BAY_FT, -10), to: at(i * BAY_FT, 40) }));
+    const column = building.column(ctx, { level, at: at(1, 0), width: units.in(12), depth: units.in(12), height: units.ft(12) });
+
+    const plan = documents.planView(ctx, { level, name: "Dimension Text Plan", scale: 96, discipline: "structure" });
+    const overall = { view: plan, from: at(0, -10), to: at(2 * BAY_FT, -10), refs: [{ elementId: g1!, anchor: "start" as const }, { elementId: g3!, anchor: "start" as const }], kind: "linear" as const, direction: "horizontal" as const };
+    // Half an inch along the line, clear of grid T2.
+    const moved = documents.dimension(ctx, { ...overall, offset: units.in(-0.5), textMove: { along: units.in(0.5) } });
+    // In the middle, with the grid hidden behind the text.
+    const masked = documents.dimension(ctx, { ...overall, offset: units.in(-0.9), mask: true });
+
+    const detail = documents.planView(ctx, { level, name: "Column at Grid T1", scale: 12, discipline: "structure" });
+    documents.setCrop(ctx, detail, { from: at(-1, -1.5), to: at(2.5, 1.5) });
+    const toGrid = documents.dimension(ctx, { view: detail, from: at(1, 0), to: at(0, -10), refs: [{ elementId: column, anchor: "center" }, { elementId: g1!, anchor: "start" }], kind: "linear", direction: "horizontal", offset: units.in(1) });
+
+    const sheet = documents.sheet(ctx, { number: "S-990", name: "DIMENSION TEXT", discipline: "structure" });
+    documents.place(ctx, sheet, plan, { x: units.mm(250), y: units.mm(250) });
+    documents.place(ctx, sheet, detail, { x: units.mm(560), y: units.mm(250) });
+    ctx.report("Two overall dimensions read clear of grid T2, and a column detail dimensioned to grid T1", { plan, detail, sheet, moved, masked, toGrid });
   },
 });
 ```
@@ -19354,6 +19510,111 @@ export default defineScript({
 
     // What the script made, for the agent: it comes back as `report` beside the preview.
     ctx.report("Levels and rooms", made);
+  },
+});
+```
+
+## Design options side by side
+
+One office unit as it stands (double glazing) against triple glazing and a window type the price book has no rate for: energy, quantity changes and first cost from one model revision, "not compared" with a reason where a metric can't run, and the same comparison on a sheet as a live block.
+
+Run it: `npm run example -- design-options-side-by-side`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/design-options-side-by-side.ts`](../../packages/bim-script/examples/design-options-side-by-side.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Design options side by side: one small office unit as it stands (double
+ * glazing) against triple glazing, and against a window type the price book
+ * has no rate for.
+ *
+ * `checks.compareOptions` reads every column from the same model revision:
+ * energy is `thermal.compareScenarios` (the analytical annual estimate), the
+ * quantity changes come from the model, and first cost prices the baseline
+ * and each option's forked model with this script's own book. The book is
+ * made up and stays in the script; it is never stored. An option the book
+ * can't price reads "not compared" with the reason, never $0. Carbon and
+ * maintenance read "not compared" until there is data for them. Ranking is
+ * per metric; there is no blended score.
+ *
+ * `documents.placeOptionComparison` puts the same comparison on a sheet as a
+ * live block: it is drawn from the model each time, so an edit to a window
+ * reprints it. First cost reads "not compared" there, since a shared sheet
+ * has no reader for a private book.
+ *
+ * Run it: `npm run example -- design-options-side-by-side`.
+ */
+import { building, checks, defineScript, documents, units, type CostSourceDef, type ScenarioOverlay } from "@permitzip/bim-script";
+
+const { mm } = units;
+// Clear of the building in the Showcase demo.
+const at = (x: number, y: number) => ({ x: mm(250000 + x), y: mm(240000 + y) });
+
+const DOUBLE = "dso-window-double";
+const TRIPLE = "dso-window-triple";
+const SPECIAL = "dso-window-special";
+
+/** A made-up price book: a rate per window type, by count. It has no rate for the special window. */
+const book: CostSourceDef = {
+  id: "dso-estimate",
+  party: { kind: "owner", id: "owner-1", label: "Owner" },
+  basis: "estimate",
+  currency: "USD",
+  effectiveDate: "2026-12-01",
+  visibility: { kind: "party_only" },
+  rates: () =>
+    ([[DOUBLE, 85_000], [TRIPLE, 125_000]] as const).map(([typeId, minor]) => ({
+      typeId,
+      unitRate: { minor, currency: "USD" },
+      measure: "qto.count",
+      per: "ea",
+      provenance: { ownedBy: { party: "owner-1" }, source: "dso-estimate", date: "2026-12-01" },
+    })),
+};
+
+const options: ScenarioOverlay[] = [
+  { scenario: { id: "triple", label: "Triple glazing", kind: "alternative" }, selectors: [{ where: { typeId: DOUBLE }, typeId: TRIPLE }] },
+  { scenario: { id: "special", label: "Special window", kind: "alternative" }, selectors: [{ where: { typeId: DOUBLE }, typeId: SPECIAL }] },
+];
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Compare a synthetic office unit's double glazing with two window options on energy, quantities and first cost." });
+    // Only seed an unlocated model. Station references and coordinates may
+    // already determine the climate even without a typed climate zone.
+    const site = building.siteLocation(ctx);
+    if (!site.climate && !site.location) building.setSiteLocation(ctx, { climate: { climateZone: "4A" } });
+    for (const [typeId, name, u, shgc] of [[DOUBLE, "Double glazed window", 2.8, 0.4], [TRIPLE, "Triple glazed window", 1.0, 0.25], [SPECIAL, "Special glazed window", 0.8, 0.2]] as const) {
+      ctx.edit({ type: "create_element_type", typeId, name, forKinds: ["opening"], values: { "architecture.thermal_transmittance": u, "architecture.shgc": shgc } });
+    }
+    const level = building.level(ctx, { name: "Options level", elevation: mm(0) });
+    const outline = [at(0, 0), at(9000, 0), at(9000, 7000), at(0, 7000)];
+    const walls = building.walls(ctx, { level, points: outline, closed: true, thickness: mm(278), height: mm(3000), values: { "material.layer_set": "architecture.ext_wall_stucco_r20", "architecture.is_external": true } });
+    building.roof(ctx, { level, form: "flat", baseOffset: mm(3000), points: outline, values: { "material.layer_set": "architecture.roof_standing_seam_r30" } });
+    for (const along of [1500, 4500, 7500]) building.window(ctx, { wall: walls.element(1), along: mm(along), width: mm(1800), height: mm(1500), sill: mm(900), typeId: DOUBLE });
+    building.spaceInWalls(ctx, { level, inside: at(4500, 3500), number: "101", name: "Office" });
+
+    const table = checks.compareOptions(ctx, { options, cost: { source: book } });
+    const usd = (minor: number) => `$${(minor / 100).toLocaleString("en-US")}`;
+    ctx.report("Design options side by side", {
+      basis: table.basis,
+      rows: [table.baseline, ...table.rows].map((r) => ({
+        option: r.label,
+        euiKbtuFt2: r.energy ? Number(r.energy.siteEuiKbtuPerFt2Yr.toFixed(2)) : "not compared",
+        annualEnergyCost: r.energy ? `$${Math.round(r.energy.annualEnergyCostUsd)}` : "not compared",
+        firstCost: r.cost ? usd(r.cost.totalMinor) : "not compared",
+        costDelta: r.cost ? usd(r.cost.deltaMinor) : "not compared",
+        changed: r.changedIds.length,
+        notCompared: r.notCompared.map((n) => `${n.metric}: ${n.reason}`),
+      })),
+      rankedBy: table.rankedBy,
+    });
+    const sheet = documents.sheet(ctx, { number: "M-262", name: "Design options side by side" });
+    documents.placeOptionComparison(ctx, sheet, { options, at: { x: mm(40), y: mm(30) } });
+    const triple = table.rows.find((r) => r.option === "triple");
+    ctx.label(`Triple glazing: ${triple?.cost ? usd(triple.cost.deltaMinor) : "cost not compared"} first cost; special window: cost ${table.rows.find((r) => r.option === "special")?.cost ? "compared" : "not compared"}`);
   },
 });
 ```

@@ -7,7 +7,7 @@ import { profileLayoutMetrics } from "./drawing/profile-view";
 import { boxOverRect, cameraWindow, viewCropBox3d } from "./view3d";
 import { distance, round, roundVec } from "./geometry";
 import { levelElevationsMm, planContentExtent, sectionContentHeights } from "./drawing/view-content";
-import { levelContentExtent, type Rect } from "./view-extents";
+import { cropIsOn, levelContentExtent, viewCrop, type Rect } from "./view-extents";
 import { scheduleViewSize } from "./schedules/view";
 import type { ModelState, Vec2, ViewElement } from "./types";
 
@@ -20,7 +20,7 @@ import type { ModelState, Vec2, ViewElement } from "./types";
  * viewport's scale, so the crop and the frame are one thing.
  */
 
-export { levelContentExtent, type Rect } from "./view-extents";
+export { cropIsOn, GRID_MARGIN_MM, levelContentExtent, viewCrop, type Rect } from "./view-extents";
 export { planContentExtent } from "./drawing/view-content";
 
 const FT = 304.8;
@@ -47,15 +47,6 @@ export function rectCenter(r: Rect): Vec2 {
 
 export function rectSize(r: Rect): Vec2 {
   return { x: r.max.x - r.min.x, y: r.max.y - r.min.y };
-}
-
-export function viewCrop(view: ViewElement): Rect {
-  return { min: view.cropMin, max: view.cropMax };
-}
-
-export function cropIsOn(view: ViewElement): boolean {
-  // A schedule is always as big as its rows; a profile view follows its station/elevation bounds; a live diagram as big as what it draws (a stored crop never clips it).
-  return view.viewType !== "schedule" && view.viewType !== "profile" && view.viewType !== "chart" && !view.props?.diagram && view.props?.cropView !== false;
 }
 
 /** Extent of a detail view's drawn lines, notes and dimensions, with a margin; null when nothing is drawn. */
