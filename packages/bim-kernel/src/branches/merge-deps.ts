@@ -15,7 +15,7 @@ import { catalogRecordUses } from "../catalog/record-uses";
 import { serviceNeighbours } from "../connections/links";
 import { projectAssetRecordRefs } from "../materials/record-refs";
 import { networkOf } from "../network";
-import { setupIdsNeeded, turnsOnSetup } from "../organization/setup";
+import { addonSetupId, setupIdsNeeded, turnsOnSetup } from "../organization/setup";
 import { linksOf } from "../routing/geometry";
 import { routingNeighbours } from "../routing/validate";
 import { isLiveElement } from "../store";
@@ -33,6 +33,8 @@ export interface DependencyContext {
    * Absent: only what the branch's records need is ordered, not what a removal would strand.
    */
   targetOf?(id: ElementId): BimElement | null;
+  /** Legacy add-on pins on the receiving side, before incoming setup edits. */
+  readonly targetSettings?: Pick<ModelState["settings"], "packs"> | undefined;
   /** Add-ons the merge's model settings turn on, by the id their switch would have (`addonsPinnedBy`). */
   readonly addonsInSettings?: readonly string[];
   /** A pack's own references, beyond the generic ones. */
@@ -210,6 +212,7 @@ const liveOrNull = (el: BimElement | null | undefined): BimElement | null => (el
  */
 export function mergeDependencies(records: ReadonlyMap<ElementId, BimElement | null>, ctx: DependencyContext): Map<ElementId, ElementId[]> {
   const deps = new Map<ElementId, Set<ElementId>>();
+  const pinned = new Set(ctx.targetSettings?.packs?.map((p) => addonSetupId(p.id)));
   const add = (from: ElementId, to: ElementId) => {
     if (from === to || !records.has(to)) return;
     const on = deps.get(from);
@@ -226,8 +229,14 @@ export function mergeDependencies(records: ReadonlyMap<ElementId, BimElement | n
     // A discipline or an add-on the same merge turns on goes first: the receiving side refuses what it doesn't know yet.
     for (const name of record ? setupIdsNeeded(record) : []) {
       const setup = asElementId(name);
-      if (ctx.addonsInSettings?.includes(name)) deps.set(id, (deps.get(id) ?? new Set()).add(MODEL_SETTINGS_MERGE_ID));
-      if (turnsOnSetup(records.get(setup)) && !turnsOnSetup(ctx.targetOf?.(setup))) add(id, setup);
+      const activated = turnsOnSetup(records.get(setup));
+      const newlyPinned = ctx.addonsInSettings?.includes(name);
+      if (!activated && !newlyPinned) continue;
+      // A live switch takes precedence over an older settings pin, even when off.
+      const target = liveOrNull(ctx.targetOf?.(setup));
+      if (target ? turnsOnSetup(target) : pinned.has(name)) continue;
+      if (newlyPinned) deps.set(id, (deps.get(id) ?? new Set()).add(MODEL_SETTINGS_MERGE_ID));
+      if (activated) add(id, setup);
     }
     for (const c of ctx.connectionsOf(id)) {
       const other = c.a.elementId === id ? c.b.elementId : c.a.elementId;

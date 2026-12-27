@@ -310,6 +310,7 @@ function mergeOf(sides: MergeSides, snapshot: ApprovalSnapshot, held: {
   const records = new Map<ElementId, BimElement | null>(merged.writes.map((w) => [w.elementId, w.record]));
   const deps = withModelStatePacks(sides.branchHead, () => mergeDependencies(records, {
     connectionsOf: topologyConnections(sides.branchHead), targetOf: read(atMain),
+    targetSettings: mainSettings,
     addonsInSettings: settingsMerged.nextSettings ? addonsPinnedBy(mainSettings, settingsMerged.nextSettings) : [],
   }));
   return {

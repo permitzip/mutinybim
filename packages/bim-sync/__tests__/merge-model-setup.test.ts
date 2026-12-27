@@ -36,9 +36,9 @@ const pin: Command = { type: "pin_firm_discipline", discipline: LOW_VOLTAGE };
 const switchOn: Command = { type: "set_model_addon", packId: "vt", version: "1.0.0", on: true };
 const view = (viewId: string, discipline: string): Command => ({ type: "create_view", viewId, name: `Plan ${viewId}`, viewType: "floor_plan", props: { level: "L1", scale: 48, discipline } });
 
-async function project(branches: number, before: readonly Command[] = []) {
+async function project(branches: number, before: readonly Command[] = [], settings: ModelSettings = DEFAULT_SETTINGS) {
   let sidesNow: (() => Promise<MergeSides>) | undefined;
-  const empty: ModelState = { modelId: "site-1", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+  const empty: ModelState = { modelId: "site-1", revision: 0 as Revision, elements: {}, connections: [], settings };
   const host = await InMemoryBranchHost.start(empty, {}, (session) => {
     sidesNow = session.sides;
     return async (msg) => ({ type: "merge_refused", requestId: msg.requestId, message: "unused" });
@@ -67,8 +67,8 @@ async function project(branches: number, before: readonly Command[] = []) {
   } };
 }
 
-async function mergeToMain(edits: readonly Command[], unapproved: readonly string[] = [], before: readonly Command[] = [], branchPacks?: readonly PackPin[]) {
-  const p = await project(1, before);
+async function mergeToMain(edits: readonly Command[], unapproved: readonly string[] = [], before: readonly Command[] = [], branchPacks?: readonly PackPin[], settings?: ModelSettings) {
+  const p = await project(1, before, settings);
   const [line] = p.lines;
   if (!line) throw new Error("no branch");
   if (branchPacks) openWithAddon(line.modelId);
@@ -152,6 +152,24 @@ it("a record of an add-on's own kind waits for the switch that turns that add-on
 
 describe("work filed under an add-on the branch's model settings turn on", () => {
   const pins = [{ id: "vt", version: "1.0.0" }];
+
+  const switchOff: Command = { ...switchOn, on: false };
+  const legacy = { ...DEFAULT_SETTINGS, packs: pins };
+
+  it("lands a plan under Main's existing settings pin while the redundant switch waits", async () => {
+    const out = await mergeToMain([switchOff, switchOn, view("v", "vt.elevators")], ["architecture"], [], undefined, legacy);
+    expect(out.landed).toEqual(["vt.elevators"]);
+    expect(out.head.elements.v?.partition?.discipline).toBe("vt.elevators");
+    expect(out.head.elements["setup-addon:vt"]).toBeUndefined();
+    expect(out.waiting.map((w) => w.discipline)).toEqual(["architecture"]);
+  });
+
+  it("respects Main's off switch over its older settings pin until approved", async () => {
+    const out = await mergeToMain([switchOn, view("v", "vt.elevators")], ["architecture"], [switchOff], undefined, legacy);
+    expect(out.landed).toEqual([]);
+    expect(out.head.elements.v).toBeUndefined();
+    expect(out.waiting.find((w) => w.discipline === "vt.elevators")?.words).toContain("depends on vt add-on");
+  });
 
   it("lands after the settings", async () => {
     const out = await mergeToMain([view("v", "vt.elevators")], [], [], pins);
