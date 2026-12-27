@@ -740,6 +740,7 @@ export function parseAnnualEnergyResults(
       });
       const elecIdx = monthlyMeterIndex(headers, /^electricity:facility\b/i);
       const gasIdx = monthlyMeterIndex(headers, /^(?:natural)?gas:facility\b/i);
+      const propaneIdx = monthlyMeterIndex(headers, /^propane:facility\b/i);
       const distCoolIdx = monthlyMeterIndex(headers, /^districtcooling:facility\b/i);
       // Water and steam are independent facility meters. Use the older
       // combined meter only when neither split meter is present.
@@ -754,7 +755,7 @@ export function parseAnnualEnergyResults(
         if (header === undefined) throw new Error(`The EnergyPlus meter file has no heading for column ${i + 1}.`);
         return finiteNum(cells[i], Number.NaN) * unitScaleToKwh(header);
       };
-      const meters = [elecIdx, gasIdx, distCoolIdx, ...splitHeat].filter((i) => i >= 0);
+      const meters = [elecIdx, gasIdx, propaneIdx, distCoolIdx, ...splitHeat].filter((i) => i >= 0);
       const monthlyMeters = meters.filter((i) => /\(monthly\)$/i.test(headers[i] ?? ""));
       // A monthly column can have a blank even when the same meter has a full
       // interval series. Keep those alternatives separate by facility meter.
@@ -823,7 +824,7 @@ export function parseAnnualEnergyResults(
       }
       let mtrElec = 0;
       let hasMeterElectricity = false;
-      let mtrGas = 0;
+      let meterFuelKwh = 0;
 
       for (let r = 1; meters.length && r < lines.length; r += 1) {
         if (year && !fallback.size && monthlyMeters.length === meters.length && !year.has(r)) continue;
@@ -841,7 +842,7 @@ export function parseAnnualEnergyResults(
         // does not establish that an hourly column spans the year.
         let mTotal: number | undefined;
         let eVal: number | undefined;
-        let gVal = 0;
+        let fuelKwh = 0;
         for (const meter of meters) {
           const substitute = fallback.get(meter);
           const i = substitute?.months.has(mIdx) ? substitute.column : meter;
@@ -861,13 +862,14 @@ export function parseAnnualEnergyResults(
           if (year && !Number.isFinite(value)) continue;
           mTotal = (mTotal ?? 0) + value;
           if (meter === elecIdx) eVal = value;
-          if (meter === gasIdx) gVal = value;
+          // Match the fuel total in the annual End Uses table.
+          if (meter === gasIdx || meter === propaneIdx) fuelKwh += value;
         }
         if (mTotal === undefined || !Number.isFinite(mTotal)) continue;
         meterMonthly.set(mIdx, (meterMonthly.get(mIdx) ?? 0) + mTotal);
         if (eVal !== undefined) hasMeterElectricity = true;
         mtrElec += eVal ?? 0;
-        mtrGas += gVal;
+        meterFuelKwh += fuelKwh;
       }
 
       // A tabular electricity bill can fill an electricity gap, but it cannot
@@ -902,7 +904,7 @@ export function parseAnnualEnergyResults(
         }
         electricityTotalKwh = mtrElec;
       }
-      if (fuelTotalKwh === 0 && mtrGas > 0) fuelTotalKwh = mtrGas;
+      if (fuelTotalKwh === 0 && meterFuelKwh > 0) fuelTotalKwh = meterFuelKwh;
     }
   }
 
