@@ -245,6 +245,7 @@ describe("#2291 installProgress", () => {
     expect(onlyB.totals.installed).toBe(0);
     expect(onlyB.unstaged).toEqual([]);
     expect(installProgressOptionsProblem(m.elements, "2027-01-31", { stageIds: ["st-z"] })).toMatch(/There is no construction stage st-z/);
+    expect(installProgressOptionsProblem(m.elements, "2027-01-31", { stageIds: ["st-a", 3] } as never)).toMatch(/stageIds is a list/);
     expect(installProgressOptionsProblem(m.elements, "31/01/2027")).toMatch(/is not a date/);
     expect(installProgressOptionsProblem(m.elements, "2027-01-31", { disagreeOver: -1 })).toMatch(/disagreeOver/);
     expect(installProgressOptionsProblem(m.elements, "2027-01-31", { stages: ["st-a"] } as never)).toMatch(/stages isn't an option/);
@@ -277,7 +278,7 @@ describe("#2291 live progress block (kernel.install_progress)", () => {
   it("is a kernel template whose block options round-trip, empty stages reading none", () => {
     expect(calcSheetTemplate(INSTALL_PROGRESS_SHEET_ID)?.readsWholeModel).toBe(true);
     expect(installProgressInputFromOptions(installProgressSheetOptions({ on: "2027-01-31", stageIds: ["st-a", "st-b"], disagreeOver: 5 }))).toEqual({ on: "2027-01-31", stageIds: ["st-a", "st-b"], disagreeOver: 5 });
-    const special = { on: "2027-01-31", stageIds: ["st-a,st-b", "[handoff]"] };
+    const special = { on: "2027-01-31", stageIds: ["st-a,st-b", "[handoff]", " east "] };
     expect(installProgressInputFromOptions(installProgressSheetOptions(special))).toEqual(special);
     expect(installProgressInputFromOptions({ on: special.on, stages: "[1]" })).toHaveProperty("refused");
     expect(installProgressInputFromOptions({ on: "2027-01-31", stages: "" })).toEqual({ on: "2027-01-31", stageIds: [] });

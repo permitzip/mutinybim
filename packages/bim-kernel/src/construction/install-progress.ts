@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { z } from "zod";
 import { activePackSet } from "../packs/scope";
 import { measureElement } from "../qto/measure";
 import { constructionStageIdOf } from "../qto/group";
@@ -24,6 +25,8 @@ type Elements = Readonly<Record<string, BimElement>>;
 
 /** Recorded and computed percents further apart than this, in percentage points, disagree. */
 export const DEFAULT_DISAGREE_OVER = 10;
+
+export const installProgressStageIds: z.ZodType<readonly string[]> = z.array(z.string().refine(id => id.trim().length > 0));
 
 export interface InstallProgressOptions {
   /** Stage ids to read. Omitted: every stage; empty: none. */
@@ -115,9 +118,10 @@ export function installProgressOptionsProblem(elements: Elements, on: unknown, o
     return "disagreeOver is percentage points from 0 to 100";
   }
   if (options.stageIds !== undefined) {
-    if (!Array.isArray(options.stageIds) || options.stageIds.some((s) => typeof s !== "string")) return "stageIds is a list of stage ids";
+    const ids = installProgressStageIds.safeParse(options.stageIds);
+    if (!ids.success) return "stageIds is a list of stage ids";
     const known = new Set(constructionStages(elements).map((s) => String(s.id)));
-    const missing = options.stageIds.filter((s) => !known.has(s));
+    const missing = ids.data.filter((s) => !known.has(s));
     if (missing.length > 0) return `There is no construction stage ${missing.join(", ")}. Read schedule.stages for the model's stages`;
   }
   return null;

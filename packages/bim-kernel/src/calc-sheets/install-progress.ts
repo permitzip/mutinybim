@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-import { z } from "zod";
 import { CALC_OPTION_LENGTH, optionPieces, readOptionPieces } from "../blocks/option-text";
 import { convert, unitCandidates, type UnitCode } from "@permitzip/bim-units";
 import { unitSystemOf } from "../display-units";
-import { DEFAULT_DISAGREE_OVER, installProgress, installProgressOptionsProblem, type InstallProgressOptions, type InstallQuantity } from "../construction/install-progress";
+import { DEFAULT_DISAGREE_OVER, installProgress, installProgressOptionsProblem, installProgressStageIds, type InstallProgressOptions, type InstallQuantity } from "../construction/install-progress";
 import type { PackRefusal } from "../packs/points";
 import type { ModelState } from "../types";
 import type { CalcSheetBuildRequest, CalcSheetTemplateRow } from "./point";
@@ -38,7 +37,7 @@ const LATE_ROWS = 12;
 export function installProgressSheetOptions(input: InstallProgressBlockInput): Readonly<Record<string, string | number>> {
   const ids = input.stageIds;
   // One id such as "west,east" must never turn into two other stages on paper.
-  const stages = ids?.some(id => id.includes(",") || id.startsWith("[")) ? JSON.stringify(ids) : ids?.join(",");
+  const stages = ids?.some(id => id.includes(",") || id.startsWith("[") || id.trim() !== id) ? JSON.stringify(ids) : ids?.join(",");
   const filter = stages === undefined ? {} : stages.length <= CALC_OPTION_LENGTH ? { stages } : optionPieces("s", JSON.stringify(ids));
   return {
     on: input.on,
@@ -65,7 +64,7 @@ export function installProgressInputFromOptions(options: Readonly<Record<string,
     if (chunks !== null || text.startsWith("[")) {
       let ids: unknown;
       try { ids = JSON.parse(text); } catch { ids = null; }
-      const list = z.array(z.string().trim().min(1)).safeParse(ids);
+      const list = installProgressStageIds.safeParse(ids);
       if (!list.success) return { refused: "The block's stored stage list is incomplete or unreadable." };
       stageIds = [...new Set(list.data)];
     } else {
