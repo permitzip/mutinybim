@@ -487,7 +487,9 @@ Say that parts mounted on another part (`equipment.place({ onPart })`: heads on 
 supplyFromHost(ctx: ScriptContext, parts: string | PlacedPart | readonly (string | PlacedPart)[], on?: boolean): readonly string[]
 ```
 
-Topics: track lighting, track head, powered rail, busway plug, supply from host, fixture on a rail, circuit through host, part on part, uncircuited
+Topics: track lighting, track head, powered rail, busway, supply from host, fixture on a rail, circuit through host, part on part, uncircuited
+
+Search phrases: busway plug
 
 <details><summary>Example script</summary>
 

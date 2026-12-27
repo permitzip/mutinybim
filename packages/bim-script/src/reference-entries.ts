@@ -3878,7 +3878,8 @@ export default defineScript({
     summary: "Say that parts mounted on another part (`equipment.place({ onPart })`: heads on a powered track rail, a fixture on a busway plug) take their supply from it (`electrical.supply_from_host`). They are then on the circuit feeding the part they hang on, appear as supplied when the head has one power input and the host has a single branch circuit, and their load counts on that circuit and panel (`ctx.read(\"electrical.loads\")` lists them with `throughHost`). A head with a circuit of its own counts there instead. Circuit multi-input devices directly. For a passive rail, declare load_va as zero to distinguish it from a missing load. `on: false` clears it.",
     signature: "supplyFromHost(ctx: ScriptContext, parts: string | PlacedPart | readonly (string | PlacedPart)[], on?: boolean): readonly string[]",
     example: kitExampleSource("track-supply"),
-    topics: ["track lighting", "track head", "powered rail", "busway plug", "supply from host", "fixture on a rail", "circuit through host", "part on part", "uncircuited"],
+    topics: ["track lighting", "track head", "powered rail", "busway", "supply from host", "fixture on a rail", "circuit through host", "part on part", "uncircuited"],
+    searchPhrases: ["busway plug"],
   },
   {
     name: "electrical.insertDisconnect",
