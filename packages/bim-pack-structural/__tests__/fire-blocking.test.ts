@@ -11,6 +11,8 @@ import { DEFAULT_SETTINGS, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, execu
 import { building, defineScript, runScript, sliceModel, structural, units, type FireBlockingSpec, type ScriptContext } from "@permitzip/bim-script";
 import { FIRE_BLOCKING_BODY, FIRE_BLOCKING_PLAN_GRAPHICS, FIRE_BLOCKING_PLAY_VALUES, FIRE_BLOCKING_SHEET_ID, fireBlockingOf, fireBlockingSets, fireBlockingSheetSpec, openPlateLengths, savedBlockIds, studBays, wallFramingOf, draftstopLayout } from "../src";
 
+import { woodOrderSheetSpec, WOOD_ORDER_SHEET_ID } from "../src/wood-order/wood-order-sheet";
+
 installFirstPartyAddOns();
 const { ft, in: inch } = units;
 const FEATURES = [ELEMENTS_CREATE_FEATURE, ELEMENTS_CORE_FEATURE, GEOMETRY_SOLID_PROGRAM_2_FEATURE, PARTS_PACK_VALUES_FEATURE, KINDS_ADDON_OWNED_FEATURE, "kinds:addon_shapes", "parts:unit_codes", "parts:long_text_values", "graph:determinations", "elements:ceilings"];
@@ -224,6 +226,16 @@ describe("saving, and what else reads it", () => {
     const pick = (r: ReturnType<typeof read>) => JSON.stringify([r.places, r.blocks, r.findings, r.signature]);
     expect(pick(read(m))).toBe(pick(read(JSON.parse(JSON.stringify(m)) as ModelState)));
     expect(pick(read(m))).not.toBe(pick(read(house)));
+  });
+  it("prints the code threshold and stock in the model units without rounding away the saw kerf", () => {
+    const metric: ModelState = { ...house, settings: { ...house.settings, unitSystem: "metric" } };
+    const request = { template: WOOD_ORDER_SHEET_ID, subjectId: ids.fb! };
+    const stock = JSON.stringify(woodOrderSheetSpec(metric, request as never));
+    expect(stock).toContain("Stock length (mm)");
+    expect(stock.replace(/\s/g, "")).toContain("2438.4");
+    expect(stock).toContain("3.175 mm");
+    expect(JSON.stringify(woodOrderSheetSpec(house, request as never))).toContain("Stock length (ft)");
+    expect(JSON.stringify(fireBlockingSheetSpec(metric, { ...request, template: FIRE_BLOCKING_SHEET_ID } as never))).toContain("92.90 m");
   });
   it("draws on the floor's own plan, prints, and gives a guest only the boxes", () => {
     const el = fireBlockingSets(house.elements)[0]!;
