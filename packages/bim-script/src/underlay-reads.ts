@@ -9,7 +9,7 @@ import {
   type ModelState,
   type UnderlayVectorData,
 } from "@permitzip/bim-kernel";
-import { fixtureSymbolsFromLinework, type FixtureSymbol } from "@permitzip/bim-pack-plumbing";
+import { fixtureSymbolsFromLinework, type FixtureSymbol } from "@permitzip/bim-calc";
 import { measure } from "@permitzip/bim-units";
 import { ScriptRunError } from "./context";
 import type { PlanPoint } from "./kit-building";
@@ -199,7 +199,7 @@ export interface ReadFixtureSymbolsSpec {
   readonly layers?: readonly string[];
 }
 
-export type { FixtureSymbol } from "@permitzip/bim-pack-plumbing";
+export type { FixtureSymbol } from "@permitzip/bim-calc";
 
 export interface FixtureSymbolRead {
   readonly underlayId: string;

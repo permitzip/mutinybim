@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { fixtureSymbolsFromLinework, type FixtureSymbol } from "@permitzip/bim-pack-plumbing";
+import { fixtureSymbolsFromLinework, type FixtureSymbol } from "@permitzip/bim-calc";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import type { Command } from "@permitzip/bim-kernel";
 

@@ -664,6 +664,7 @@ export interface MoveStackSpec {
 }
 
 const MOVE_STACK_OPTIONS = knownOptionKeys<MoveStackSpec>({ stack: true, to: true, by: true });
+const READ_FIXTURE_SYMBOLS_OPTIONS = knownOptionKeys<ReadFixtureSymbolsSpec>({ layers: true });
 
 export type ManageStackSpec =
   | { readonly action: "name" | "create"; readonly stacks: readonly StackEntrySpec[] }
@@ -1421,6 +1422,7 @@ export const plumbing = {
    * Check the evidence and notes against the sheet before placing parts.
    */
   readFixtureSymbols(ctx: ScriptContext, drawingRef: string, spec: ReadFixtureSymbolsSpec = {}): FixtureSymbolRead {
+    assertKnownOptions(spec, READ_FIXTURE_SYMBOLS_OPTIONS, "plumbing.readFixtureSymbols");
     return onWorking(ctx, "plumbing.readFixtureSymbols", (model) => readFixtureSymbols(model, drawingRef, spec));
   },
   /**

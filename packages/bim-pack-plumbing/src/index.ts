@@ -74,4 +74,3 @@ export * from "./plumbing/expansion-tank";
 export * from "./checks/velocity-band";
 export * from "./checks/wet-vent";
 export { PLUMBING_MATERIAL, PLUMBING_MATERIALS } from "./materials";
-export { fixtureSymbolsFromLinework, type FixtureSymbol } from "./fixture-symbols";
