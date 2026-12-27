@@ -11,6 +11,7 @@ export const scene = new T.Scene(),
   cam = new T.PerspectiveCamera(68, 1, 0.045, 125);
 export const ren = new T.WebGLRenderer({
   antialias: true,
+  preserveDrawingBuffer: true, // Keep the scenery outside a moving guest’s redraw area.
   canvas: document.querySelector("canvas"),
   powerPreference: "high-performance",
 });
