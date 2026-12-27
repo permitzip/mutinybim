@@ -332,6 +332,8 @@ export class ElectricalLoadEngine {
       for (const hung of partsHostedOnParts(elements, elements, new Set([member.id]))) {
         // A type edit can enable inheritance by changing two power inputs to one.
         deps.push([hung.id, hung], [hung.typeId, elements[hung.typeId]]);
+        // Different level elevations affect whether the fixture still meets its supply host.
+        if (hung.levelId !== member.levelId) deps.push([hung.levelId, elements[hung.levelId]], [member.levelId, elements[member.levelId]]);
       }
       for (const head of loadsThroughHost(elements, member)) {
         const connection = head.values.connection_type;
@@ -424,7 +426,7 @@ export class ElectricalLoadEngine {
         [next, next[id]],
       ] as const) {
         if (!el) continue;
-        if (el.kind === "part_type" || el.kind === "service_catalog") typeChanged = true;
+        if (el.kind === "part_type" || el.kind === "service_catalog" || el.kind === "level") typeChanged = true;
         else if (el.kind === "service_link") stale.add(el.source.elementId);
         else if (el.kind === "space" || el.kind === "zone") {
           // An estimate spread over it (area, occupants, which devices are inside) counts at its source.

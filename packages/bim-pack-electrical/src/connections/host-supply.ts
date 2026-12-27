@@ -1,4 +1,4 @@
-import { linkServing, partsHostedOnParts, type ModelState, type PackParameterSet, type PartInstance, type ServiceLink } from "@permitzip/bim-kernel";
+import { partMountState, linkServing, partsHostedOnParts, type ModelState, type PackParameterSet, type PartInstance, type ServiceLink } from "@permitzip/bim-kernel";
 import { isDemolished } from "./loads";
 import { electricalConnectorIds } from "./systems";
 
@@ -36,7 +36,7 @@ type Elements = ModelState["elements"];
 export function supplyHostOf(elements: Elements, part: PartInstance): PartInstance | null {
   if (part.values[SUPPLY_FROM_HOST_KEY] !== true || part.planned !== undefined || part.host?.kind !== "part") return null;
   const host = elements[part.host.elementId];
-  return host?.kind === "part" && host.planned === undefined && !isDemolished(elements, host) ? host : null;
+  return host?.kind === "part" && host.planned === undefined && !isDemolished(elements, host) && partMountState({ elements }, part)?.status === "seated" ? host : null;
 }
 
 /** Parts mounted on `hostId` that take their supply from it, in id order. */

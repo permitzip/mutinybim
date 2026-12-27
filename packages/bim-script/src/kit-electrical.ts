@@ -1,4 +1,4 @@
-import { isReadonlyArray, elementsOfKind, type ModelState, type ParamValue, type ViewElement, type ViewProps } from "@permitzip/bim-kernel";
+import { partMountState, isReadonlyArray, elementsOfKind, type ModelState, type ParamValue, type ViewElement, type ViewProps } from "@permitzip/bim-kernel";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { DEMAND_FACT_NAME, type RunResult } from "@permitzip/bim-calc";
 import { schoolLightingMinimum2020 } from "@permitzip/bim-library/bim-calc";
@@ -684,6 +684,7 @@ export const electrical = {
       if (on && el.host?.kind === "part") {
         const carrier = m.elements[el.host.elementId];
         if (carrier?.kind !== "part" || carrier.planned !== undefined) throw new Error(`${el.mark || el.id} needs a placed supply host. Restore or replace ${el.host.elementId} first.`);
+        if (partMountState(m, el)?.status !== "seated") throw new Error(`Seat ${el.mark || el.id} on ${carrier.mark || carrier.id} before supplying it from that part.`);
       }
       if (on && el.host?.kind !== "part") throw new Error(`${el.mark || el.id} isn't mounted on another part, so it has no part to take its supply from. Place it with equipment.place({ onPart }) first.`);
       return el.id;

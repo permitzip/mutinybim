@@ -136,6 +136,47 @@ describe("a part takes its circuit from the part it hangs on (idea #242)", () =>
     expect(branches.map(l => l.inventory.va)).toEqual([0, 0]);
   });
 
+  it("keeps an unseated fixture off the assigned rail until it is seated, including undo", () => {
+    const b = railWithHeads(true);
+    const cached = new ElectricalLoadEngine(CONNECTED_LOAD_ONLY);
+    const check = (seated: boolean) => {
+      const head = b.el("hd-1");
+      if (head.kind !== "part") throw new Error("Missing head");
+      expect(circuitThroughHost(b.head.elements, head)?.id ?? null).toBe(seated ? "c-track" : null);
+      expect(uncircuitedLoads(b.head).some((p) => p.id === head.id)).toBe(!seated);
+      for (const engine of [cached, new ElectricalLoadEngine(CONNECTED_LOAD_ONLY)]) {
+        expect(report(engine, b).links.find((l) => l.linkId === "c-track")?.inventory.va).toBe(seated ? 100 : 50);
+      }
+    };
+    check(true);
+    for (const [x, heightMm] of [[-300, -50], [-600, -100]] as const) {
+      const change = withUpgradePolicy(ALL, () => b.ok({ type: "set_part_host", ids: ["hd-1"], seat: false,
+        host: { kind: "part", elementId: "rail", at: { x, y: 0 }, heightMm } }));
+      cached.advance(b.head, change.elements.map((e) => e.id));
+      check(false);
+      const undo = withUpgradePolicy(ALL, () => b.ok({ type: "undo", revision: change.revision }));
+      cached.advance(b.head, undo.elements.map((e) => e.id));
+      check(true);
+    }
+  });
+
+  it("rechecks both the rail and a provisional load when only the fixture level changes elevation", () => {
+    const b = railWithHeads(true);
+    b.ok({ type: "create_level", levelId: "lvl-2", name: "Level 2", elevationMm: 3000 });
+    b.ok({ type: "create_load", loads: [{ id: "estimate", anchor: { kind: "part", partId: "hd-1" }, values: { va: 50 }, servedBy: "h1" }] } as Command);
+    const level = b.el("lvl-2");
+    const fixture = b.el("hd-1");
+    if (level.kind !== "level" || fixture.kind !== "part") throw new Error("Missing test fixture");
+    const mounted = { ...fixture, levelId: level.id, offsetMm: fixture.offsetMm - level.elevationMm };
+    const cached = new ElectricalLoadEngine(CONNECTED_LOAD_ONLY);
+    for (const elevationMm of [3000, 3100, 3000]) {
+      const model = { ...b.head, elements: { ...b.head.elements, [fixture.id]: mounted, [level.id]: { ...level, elevationMm } } };
+      cached.advance(model, [level.id]);
+      expect(cached.report(model, "l1")?.connectedVa).toBe(elevationMm === 3000 ? 100 : 50);
+      expect(cached.report(model, "h1")?.connectedVa).toBe(elevationMm === 3000 ? 0 : 50);
+    }
+  });
+
   it("stops supplying live heads when only the rail is demolished and restores them on undo", () => {
     const b = railWithHeads(true);
     withUpgradePolicy(ALL, () => b.ok({ type: "set_element_phases", ids: ["rail"], phaseCreated: "phase-existing" }));

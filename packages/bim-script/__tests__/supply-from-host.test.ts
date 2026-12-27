@@ -88,6 +88,14 @@ describe("electrical.supplyFromHost (idea #242)", () => {
     });
   });
 
+  it("refuses a supply through an assigned rail that the head has not reached", async () => {
+    const out = await preview(base(), (ctx) => layout(ctx, false));
+    if (out.kind !== "edits") throw new Error("Missing layout");
+    const model = apply(base(), [...out.batches, { type: "set_part_host", ids: ["th-1"], seat: false,
+      host: { kind: "part", elementId: "rail", at: { x: 0, y: 0 }, heightMm: -50 } }]);
+    await expect(preview(model, (ctx) => { electrical.supplyFromHost(ctx, "th-1"); })).rejects.toThrow("Seat TH-1");
+  });
+
   it("without it the heads are loads on no circuit, and a part on no host is refused with what to do", async () => {
     const out = await preview(base(), (ctx) => layout(ctx, false));
     if (out.kind !== "edits") throw new Error(JSON.stringify(out));

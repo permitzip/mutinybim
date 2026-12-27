@@ -91,6 +91,7 @@ export function estimatesAt(elements: Elements, nodeId: string, phaseCount: numb
       deps.push([device.typeId, elements[device.typeId]], [hostId, host]);
       if (host?.kind === "part") {
         deps.push([host.typeId, elements[host.typeId]]);
+        if (device.levelId !== host.levelId) deps.push([device.levelId, elements[device.levelId]], [host.levelId, elements[host.levelId]]);
         for (const id of Object.values(host.served ?? {})) deps.push([id, elements[id]]);
       }
     }
