@@ -1,6 +1,7 @@
 import { partInventoryOf, type PartInventoryReport, type PartInventorySpec } from "@permitzip/bim-calc";
 export type { PartInventoryReport, PartInventorySpec } from "@permitzip/bim-calc";
 import { readSprinklered } from "./sprinklered";
+import { compareOptions, type CompareOptionsSpec, type DesignOptionComparison } from "./kit-design-options";
 import type { SprinkleredReport } from "@permitzip/bim-pack-architecture";
 export type { ExitMeasurement, ExitWidthSpec, ExitWidthRow, ExitWidthReport } from "@permitzip/bim-pack-architecture";
 import { evaluateExitWidth, type ExitWidthReport, type ExitWidthSpec } from "@permitzip/bim-pack-architecture";
@@ -75,7 +76,7 @@ import { measureIn, type Measure } from "@permitzip/bim-units";
 import type { Point3Spec } from "./kit-documents";
 import type { ScriptContext } from "./context";
 import { assertKnownOptions, knownOptionKeys, nearestOf } from "./option-keys";
-import { move } from "./kit-move";
+import { move, uses } from "./kit-move";
 import { ScriptReadError, sliceAsModel, sliceHoldsAll, type ModelSlice } from "./slice";
 import { ScriptBuildError, comparingResults, onCompleteWorking, onUneditedInput, onWorking, onWorkingWithTouched, reportKeys, sliceOf } from "./working";
 import { floorFinishCoverage } from "./floor-finish-coverage";
@@ -1410,7 +1411,7 @@ function contactPointMm(p: Point3Spec) {
   return { x: measureIn(p.x, "mm"), y: measureIn(p.y, "mm"), z: measureIn(p.z, "mm") };
 }
 
-export type { DriveSegmentSpec, MoveCheckSpec, ObstacleSpec, SlideCheckSpec, TurnCheckSpec, VehicleCheckSpec, VehiclePieceSpec } from "./kit-move";
+export type { DriveSegmentSpec, MoveCheckSpec, ObstacleSpec, SlideCheckSpec, TurnCheckSpec, UseCheckSpec, VehicleCheckSpec, VehiclePieceSpec } from "./kit-move";
 
 /** `checks.riskReport`: which findings to count, how to bucket them, and where to look. */
 export interface RiskReportSpec extends RiskReportOptions {
@@ -1441,6 +1442,7 @@ export const checks = {
       return checkOpenSpaceBoundaries(model, spec);
     });
   },
+  uses,
   /** Attach the current sprinkler evidence tag to every dependent code note. */
   sprinklered(ctx: ScriptContext, notes: readonly string[] = []): SprinkleredReport {
     return readSprinklered(ctx, notes);
@@ -1810,6 +1812,15 @@ export const checks = {
     };
     return onWorking(ctx, "checks.riskReport", (model) =>
       evaluateRiskReport(model, inputs, sources.has("questions:open") ? openQuestionsOf(model) : null, options));
+  },
+  /**
+   * Design options side by side: the baseline and one to four `ScenarioOverlay` options on energy
+   * (`thermal.compareScenarios`, value for value), quantity changes and first cost with your own price book,
+   * all from one model revision. A metric that can't run for a row is `notCompared` with the reason; ranking
+   * is per metric, never a blended score. Reads the whole model; writes nothing.
+   */
+  compareOptions(ctx: ScriptContext, spec: CompareOptionsSpec): DesignOptionComparison {
+    return compareOptions(ctx, spec);
   },
   /** Collapse consecutive repetitive micro-commits on the same lane & actor into expandable groups while preserving tips, tags, fork points, and merge endpoints. */
   collapseHistoryRows(
