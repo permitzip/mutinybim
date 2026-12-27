@@ -92,7 +92,11 @@ export interface RuleContext {
    * start it with the rule's or the add-on's own name. Nothing is kept between runs.
    */
   once<T>(key: string, compute: () => T): T;
-  emit(f: Omit<Finding, "id" | "elementIds"> & { readonly elementIds: readonly string[]; readonly linked?: readonly LinkedRef[] }): void;
+  /**
+   * `groupIds`: every element of a finding whose `elementIds` lists only the first few (`firstOf` makes both). The id
+   * covers them all, so accepting a group accepts nothing that joins it later.
+   */
+  emit(f: Omit<Finding, "id" | "elementIds"> & { readonly elementIds: readonly string[]; readonly groupIds?: readonly string[]; readonly linked?: readonly LinkedRef[] }): void;
 }
 
 export interface AvailabilityContext {
@@ -574,6 +578,12 @@ export function severityLowered(from: Severity, to: Severity | undefined): boole
  */
 export function citesCodeClause(title: string): boolean {
   return /\b[A-Z]{2,}[A-Z0-9-]*\s+(?:\d{4}\s+)?(?:Table\s+)?\d+(?:\.\d+)*\b|§\s*\d/.test(title);
+}
+
+/** A grouped finding's elements: any `lead`, then the first `max` of `ids` to show, and all of them for its id when that leaves some out. */
+export function firstOf(ids: readonly string[], max: number, lead: readonly string[] = []): { readonly elementIds: readonly string[]; readonly groupIds?: readonly string[] } {
+  if (ids.length <= max) return { elementIds: [...lead, ...ids] };
+  return { elementIds: [...lead, ...ids.slice(0, max)], groupIds: [...lead, ...ids] };
 }
 
 const MAX_ID = 160;

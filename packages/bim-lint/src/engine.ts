@@ -960,9 +960,9 @@ export class LintEngine {
       emit: (f) => {
         const elementIds = [...new Set(f.elementIds)].sort();
         const linked: LinkedRef[] | undefined = f.linked ? [...f.linked] : undefined;
-        const { subject: said, ...rest } = f;
+        const { subject: said, groupIds, ...rest } = f;
         const subject = said?.trim();
-        const id = findingId(f.rule, elementIds, linked ?? [], subject);
+        const id = findingId(f.rule, groupIds ? [...new Set(groupIds)] : elementIds, linked ?? [], subject);
         const key = linked?.length ? clashComparisonKey({ id, linked, ruleVersion: f.ruleVersion }) : id;
         if (found.has(key)) return;
         found.set(key, { ...rest, id, elementIds, ...(linked ? { linked } : {}), ...(subject ? { subject } : {}) });

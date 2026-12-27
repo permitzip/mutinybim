@@ -17,6 +17,7 @@ export {
   type RuleNotChecked,
   clashComparisonKey,
   findingId,
+  firstOf,
   inspectLintRules,
   mergeRuleOverrides,
   resolveRuleConfig,
