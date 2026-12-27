@@ -297,6 +297,39 @@ export interface RunNeighbourOptions {
   readonly acrossSystems?: boolean;
 }
 
+/** Parts contribute one node per connector. Segments and fittings use their IDs directly. */
+export function runNodeElementId(node: RunGraphNode): string {
+  const hash = node.indexOf("#");
+  return hash < 0 ? node : node.slice(0, hash);
+}
+
+/**
+ * Fewest run graph edges between two elements, including the endpoint nodes.
+ * This returns one path. Callers that require an unbranched run must inspect
+ * its neighbours. It does not measure length or choose a system by proximity.
+ */
+export function shortestRunPath(elements: Readonly<Elements>, startId: string, endId: string, opts?: RunNeighbourOptions): readonly RunGraphNode[] | null {
+  const start = elements[startId];
+  if (!start || !elements[endId]) return null;
+  const queue = start.kind === "part" ? Object.keys(start.links ?? {}).map((c) => partNode(startId, c)) : [startId];
+  const from = new Map<RunGraphNode, RunGraphNode | null>(queue.map((n) => [n, null]));
+  for (let i = 0; i < queue.length; i++) {
+    const node = queue[i];
+    if (node === undefined) continue;
+    if (runNodeElementId(node) === endId) {
+      const path: RunGraphNode[] = [];
+      for (let at: RunGraphNode | null | undefined = node; at != null; at = from.get(at)) path.push(at);
+      return path.reverse();
+    }
+    for (const next of runNeighbours(elements, node, opts)) {
+      if (from.has(next)) continue;
+      from.set(next, node);
+      queue.push(next);
+    }
+  }
+  return null;
+}
+
 /**
  * What a run graph node joins. A takeoff hosted on another system's run, or an
  * end joined to one (a service a `SERVICE_BRANCH_POINT` row lets leave that
