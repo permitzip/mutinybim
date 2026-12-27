@@ -3,8 +3,9 @@ import { pointInPolygon } from "../drawing/polygon-clip";
 import { displayProfileOf, unitSystemOf } from "../display-units";
 import { missingAddOnWords } from "../organization/setup";
 import { activePackSet, withDefaultModelStatePacks } from "../packs/scope";
+import { clipSegment } from "../reference";
 import type { ModelState, Vec2 } from "../types";
-import { categoryAxis, type ChartAxisScale, isCount, linearAxis, logAxis, timeAxis } from "./axis";
+import { axisPosition, categoryAxis, type ChartAxisScale, isCount, linearAxis, logAxis, timeAxis } from "./axis";
 import type { ChartChannel, ChartColumn, ChartFrame, ChartGridLine, ChartReads, ChartRows, ChartSource, ChartSourceResult, ChartSpace, ChartSpaceAxis, ChartStatus } from "./contract";
 import { CHART_MARKS, CHART_SIZE_MM, type ChartAggregate, type ChartAxisDefinition, type ChartDefinition, type ChartLayer, type ChartMark, type ChartNamed, type ChartReference, type ChartStyle } from "./definition";
 import { chartSource, chartSpace } from "./registry";
@@ -599,7 +600,14 @@ function drawPlaced(def: ChartDefinition, space: ChartSpace, frame: ChartFrame &
   }
   seriesLimit(series);
   const guides = space.guides ?? [];
-  const inPlot = (p: Vec2) => p.x >= x.min && p.x <= x.max && p.y >= y.min && p.y <= y.max;
+  // As the drawing clips it: a line can cross the plot with every point of it outside.
+  const inUnits = (p: Vec2): Vec2 => ({ x: axisPosition(x, p.x), y: axisPosition(y, p.y) });
+  const crossesPlot = (path: readonly Vec2[]) =>
+    path.some((b, i) => {
+      const a = path[i - 1];
+      const seg = a && clipSegment(inUnits(a), inUnits(b), { x: 0, y: 0 }, { x: 1, y: 1 });
+      return seg ? Math.hypot(seg[1].x - seg[0].x, seg[1].y - seg[0].y) > 1e-9 : false;
+    });
   const references = (def.references ?? []).map((r): ChartReferenceDrawn => {
     const id = axisOf(r, guides);
     const rest = { ...(r.label ? { label: r.label } : {}), ...(r.style ? { style: r.style } : {}) };
@@ -612,7 +620,7 @@ function drawPlaced(def: ChartDefinition, space: ChartSpace, frame: ChartFrame &
     const guide = guides.find((g) => g.id === id) ?? refuse(`${referenceName(r)} follows "${id}", which ${space.label.toLowerCase()} doesn't have`);
     const at = referenceValue(r, guide.kind, sources);
     const path = frame.guide?.(id, at) ?? refuse(`${referenceName(r)}: there is no ${guide.label.toLowerCase()} line at that value`);
-    if (!path.some(inPlot)) notes.push(`${referenceName(r)} is off the chart`);
+    if (!crossesPlot(path)) notes.push(`${referenceName(r)} is off the chart`);
     return { axis: id, at, path, unit: ("value" in r.at && r.at.unit !== undefined ? axisUnit(guide.label, guide.kind, r.at.unit) : undefined) ?? displayUnit(guide.kind, displayProfileOf(model)), ...rest };
   });
   return { x, y: { ...y, ...(frame.axes.y.side ? { side: frame.axes.y.side } : {}) }, series, references, barsLieDown: false, barSlots: 0, noValue: [] };

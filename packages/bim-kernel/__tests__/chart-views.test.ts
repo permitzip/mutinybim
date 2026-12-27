@@ -659,6 +659,21 @@ describe("sources and axes from an add-on, with no kernel edit", () => {
     });
   });
 
+  it("says a reference is off the chart only when none of it is drawn", () => {
+    withPackSet(set, () => {
+      // The curve's points are at 0, 1 and 2 m³/s, all outside this plot.
+      const window = { x: { unit: "m3/s", min: 0.2, max: 0.8 }, y: { unit: "Pa", min: 0, max: 100 } };
+      const plot = (value: number) => chart({ ...def, axes: window, references: [{ id: "r", axis: "system", at: { value, unit: "Pa" }, label: "LIMIT", style: { color: "#112233" } }] });
+      const inked = (value: number) => drawChart(evaluateChart(emptyModel(), plot(value)), { x: 0, y: 0 }, { x: 200, y: 130 }).filter((p) => "color" in p && p.color === "#112233").length;
+      const said = (value: number) => drawn(plot(value)).notes.filter((n) => n === "LIMIT is off the chart").length;
+      // At 200 Pa it runs from 10 to 40 Pa across the plot. At 4,000 Pa it is above the plot all the way.
+      expect(inked(200)).toBeGreaterThan(0);
+      expect(said(200)).toBe(0);
+      expect(inked(4000)).toBe(0);
+      expect(said(4000)).toBe(1);
+    });
+  });
+
   it("sorts a line by x around the rows it can't place", () => {
     const line = (rows: readonly (readonly Cell[])[], order?: "x" | "rows") =>
       withPackSet(set, () => drawn(chart({ space: "acme.fan", spaceOptions: { flow: 4 }, sources: [table([{ id: "q", label: "Q", unit: "m3/s" }, { id: "p", label: "P", unit: "in_wc" }], rows)], layers: [{ mark: "line", ...(order ? { order } : {}), fields: { flow: "q", pressure: "p" } }] })).series[0]?.points.map((p) => p && Math.round(p.x)));

@@ -139,3 +139,17 @@ describe("what the chart leaves off and refuses", () => {
     expect(space?.positions.map((p) => p.map((c) => c.id).join("+"))).toEqual(["dry_bulb+humidity_ratio", "dry_bulb+wet_bulb", "dry_bulb+relative_humidity", "dry_bulb+dew_point"]);
   });
 });
+
+describe("a limit whose ends are both outside the chart", () => {
+  const limit = (dewPointF: number) => drawn(siteAt(0), definition("wet_bulb", ["degF", "degF"], [[75, 62]], { axes: { x: { unit: "degF", min: 30, max: 110 }, y: { unit: "gr/lb", min: 0, max: 100 } }, references: [{ id: "r", axis: "dew_point", at: { value: dewPointF, unit: "degF" }, label: "LIMIT" }] })).notes.filter((n) => n.includes("off the chart"));
+
+  it("isn't called off the chart when it crosses it", () => {
+    // Air at a 20 °F dew point starts at 20 °F dry bulb, left of the plot, and runs past its right edge.
+    expect(limit(20)).toEqual([]);
+  });
+
+  it("is called off the chart when it misses it", () => {
+    // Saturated air at 85 °F holds about 185 gr/lb, above the plot.
+    expect(limit(85)).toEqual(["LIMIT is off the chart"]);
+  });
+});
