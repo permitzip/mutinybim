@@ -4,7 +4,7 @@
  * A grouped finding lists its first eight elements. Its id covers all of them, so an accepted warning never hides a
  * vent that joined the group later.
  */
-import { DEFAULT_LINT_CONFIG, LintEngine, type Finding } from "@permitzip/bim-lint";
+import { DEFAULT_LINT_CONFIG, findingIdElementIds, LintEngine, type Finding } from "@permitzip/bim-lint";
 import { plumbingRules } from "../src";
 import { FT, VentBuilding } from "./issue-1128-fixtures";
 import { lavWithVent, trunk } from "./vent-roof-scene";
@@ -51,4 +51,13 @@ it("a group of eight or fewer keeps the id it always had, so what was accepted s
   for (const n of [1, 7, 8]) {
     expect(review(vents(names(n))).map((f) => f.id)).toEqual([`vent-roof-review:${names(n).map(out).join("|")}|subject:vent_terminal_roof_unverified`]);
   }
+});
+
+it("a group past eight is found again from the elements its id names, without a check of the whole model", () => {
+  const engine = vents(names(10));
+  const [group] = review(engine);
+  if (!group) throw new Error("no finding");
+  const ids = findingIdElementIds(group.id);
+  expect(names(10).map(out)).toEqual(expect.arrayContaining(ids));
+  expect(engine.check({ config: { ...DEFAULT_LINT_CONFIG, ruleset: "issue" }, ids }).map((f) => f.id)).toContain(group.id);
 });

@@ -22,7 +22,7 @@ import {
   type RunFitting,
   type UnitSystem,
 } from "@permitzip/bim-kernel";
-import { firstOf, type LinkedGap } from "@permitzip/bim-lint";
+import { firstOf, type FindingGroup, type LinkedGap } from "@permitzip/bim-lint";
 import { dist, lerp, ventPipeIndex, type P3, type SegInfo, type Tap } from "./vent-pipe-index";
 import { ventByTable } from "../calc/plumbing/vent-table";
 import { projectPlumbingSettings } from "../routing/pipe/plumbing-catalog";
@@ -145,7 +145,7 @@ export interface VentLayoutFinding {
   readonly severity: "error" | "warning";
   readonly elementIds: readonly string[];
   /** Every element of a group too long for `elementIds`, which then lists its first few. */
-  readonly groupIds?: readonly string[];
+  readonly group?: FindingGroup;
   /** The linked model's roof the finding was read against. */
   readonly linkedRoof?: NonNullable<RoofTopAt["linked"]>;
   readonly anchorId: string;

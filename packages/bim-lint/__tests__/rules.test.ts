@@ -565,6 +565,27 @@ describe("documents", () => {
     expect(read(pile(11))[0]?.id).toBe(findingId("labels-collide-on-sheet", ["s-1", ..."abcdefghijk"].map((c) => (c === "s-1" ? c : `note-${c}`))));
   });
 
+  it("labels-collide-on-sheet: a note named like two others can't stand in for them, whichever was accepted", () => {
+    const pile = (last: readonly string[]) => {
+      const m = new Model();
+      m.put(sheet("s-1"));
+      [...Array.from({ length: 10 }, (_, i) => `a${i}`), ...last].forEach((itemId, i) => m.ok({ type: "add_drawing_item", itemId, ownerId: "s-1", shape: "text", points: [{ x: 60 + i / 10, y: 60 }], text: "VERIFY IN FIELD" } as Command));
+      return m.head;
+    };
+    const read = (m: ModelState, accepted: readonly Finding[] = []) => engineFor(m).check({ config: config({ ruleset: "issue" }), accepted: new Set(accepted.map((f) => f.id)) }).filter((f) => f.rule === "labels-collide-on-sheet");
+    // Twelve elements fit the list; thirteen don't. Then the same with both groups past it.
+    for (const [one, two] of [[["y|z"], ["y", "z"]], [["b", "y|z"], ["b", "y", "z"]], [["b", "y|z", "w"], ["b", "y", "z|w"]]] as const) {
+      for (const [was, now] of [[one, two], [two, one]] as const) {
+        const accepted = read(pile(was));
+        expect(accepted).toHaveLength(1);
+        expect(read(pile(was), accepted)).toEqual([]);
+        expect(read(pile(now), accepted)).toHaveLength(1);
+      }
+    }
+    // A group that fits keeps the id it always had, odd names and all.
+    expect(read(pile(["y|z"]))[0]?.id).toBe("labels-collide-on-sheet:a0|a1|a2|a3|a4|a5|a6|a7|a8|a9|s-1|y|z");
+  });
+
   it("viewport-off-sheet: a viewport hanging off the paper, and two overlapping; near miss: two side by side", () => {
     const m = new Model();
     m.put(view("v-a"), view("v-b"), view("v-c"), sheet("s-1"), viewport("vp-a", "s-1", "v-a", { x: 900, y: 300 }), viewport("vp-b", "s-1", "v-b", { x: 200, y: 200 }), viewport("vp-c", "s-1", "v-c", { x: 300, y: 250 }));
