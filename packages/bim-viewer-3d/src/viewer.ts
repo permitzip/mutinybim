@@ -2381,7 +2381,7 @@ export class ModelViewer3D {
   /** Find the saved objects once per scrub, including every primitive in a shared instance batch and its share of a merged mesh. */
   private hidePartForPreview(id: ElementId): Array<() => void> {
     const restore = this.hideDrawing(id);
-    if (restore.length > 0 && this.nearFiles) restore.push(this.nearFiles.hold(id));
+    if (restore.length > 0 && this.nearFiles?.has(id)) restore.push(this.nearFiles.hold(id));
     return restore;
   }
 

@@ -314,6 +314,11 @@ export class NearFiles {
     if (own?.size === 0) this.draws.delete(draw.part.asset);
   }
 
+  /** Whether this part has a file to show near by. */
+  has(id: ElementId): boolean {
+    return this.byId.has(id);
+  }
+
   /** Something else draws this part, or nothing does. Its file is gone from the next picture until the answer is called. */
   hold(id: ElementId): () => void {
     const own = Symbol(id);
