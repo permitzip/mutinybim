@@ -5251,7 +5251,7 @@ export default defineScript({
 
 ## documents.scheduleRows
 
-A schedule's rows as numbers and formatted display strings, on the model as the script has it so far: `rows[i].cells` (quantities in canonical SI by default, or converted into each column's resolved display unit when `{ units: "display" }` is passed), `rows[i].display` (formatted display-unit strings), `columns[i].unit` (resolved display unit), grand `totals` and formatted `displayTotals`, and `totalRows`. Form schedules (panels, feeders) are add-on reads (`electrical.loads`).
+A schedule's rows as numbers and formatted display strings, on the model as the script has it so far: `rows[i].cells` (quantities in canonical SI by default, or converted into each column's resolved display unit when `{ units: "display" }` is passed), `rows[i].display` (formatted display-unit strings), `columns[i].unit` (resolved display unit), grand `totals` and formatted `displayTotals`, and `totalRows`. Lists cover all phases unless you set a phase or phase filter on the schedule view. For completed work set `phaseId` and `phaseFilterId` (pf-complete) via `set_view_properties` as in the phasing example. This filters before grouping and needs organization records in reads. Form schedules (panels, feeders) are add-on reads (`electrical.loads`).
 
 ```ts
 scheduleRows(ctx: ScriptContext, schedule: string, window?: ScheduleRowsOptions): ScheduleRows
