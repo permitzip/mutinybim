@@ -35,6 +35,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.sheet`](#documentssheet): Creates a sheet (number, name, `titleBlock` or `titleBlockRow`, title block `fields`, optional `discipline`, `group`, `sortOrder`); returns its id.
 - [`documents.setSheet`](#documentssetsheet): Updates a sheet's number, name, `titleBlock`, `titleBlockRow` (`null` clears custom row), fields, revisions, or `discipline` / `group` / `sortOrder`.
 - [`documents.inspectSheet`](#documentsinspectsheet): Returns normalized `SheetSummary` metadata for one sheet looked up by id, number, or title, reading `sheet.props` cleanly (`id`, `number`, `title`, `discipline`, `group`, `sortOrder`, `titleBlock`, `titleBlockSource`, `titleBlockRow`, `paperMm`, `fields`, `viewportCount`). `titleBlock` is the title block the sheet prints with: an attached library or custom title block's name (`titleBlockSource: "library"`, with its `titleBlockRow` id and revision), else the built-in id such as `arch_d_mutinybim`.
+- [`documents.issuedAgain`](#documentsissuedagain): Lists the next issue of each sheet from the hosted Files page on Main.
 - [`documents.sheets`](#documentssheets): Lists normalized `SheetSummary` metadata (`id`, `number`, `title`, `discipline`, `group`, `sortOrder`, `titleBlock` (the one it prints with: a library title block's name, else the built-in id), `titleBlockSource`, `titleBlockRow`, `paperMm`, `fields`, `viewportCount`) for every live sheet.
 - [`documents.planView`](#documentsplanview): With no `crop`, a level’s first plan fits its visible work and nearby grid lines, columns and stairs passing through it.
 - [`documents.planPicks`](#documentsplanpicks): Lists the authored elements a saved floor or reflected ceiling plan's drawing can pick at a model point, best first, using its crop and visibility.
@@ -1701,6 +1702,32 @@ export default defineScript({
     documents.sheet(ctx, { number: "M-101", name: "Mechanical plan, Level 1", discipline: "mechanical", group: "Mechanical", sortOrder: 401 });
     const info = documents.inspectSheet(ctx, "M-101");
     ctx.report("Sheet metadata", { id: info.id, discipline: info.discipline, group: info.group, viewportCount: info.viewportCount });
+  },
+});
+```
+
+</details>
+
+## documents.issuedAgain
+
+Lists the next issue of each sheet from the hosted Files page on Main. Declare reads.issuedAgain: true. Each row gives the earlier id and name, nextId, nextName and issuedAt of the later set, sheet numbers and whether every earlier sheet was issued again. Returns [] when no reissues match and null when the host does not supply issue history. The host checks access and compares complete issued manifests only.
+
+```ts
+issuedAgain(ctx: ScriptContext): readonly IssuedAgainRow[] | null
+```
+
+Topics: issued again, reissue sheet, drawing history, issued sets, Files page, superseded sheets
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { issuedAgain: true },
+  parameters: {},
+  run(ctx) {
+    ctx.report("Issued again", documents.issuedAgain(ctx));
   },
 });
 ```

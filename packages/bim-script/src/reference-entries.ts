@@ -3473,6 +3473,13 @@ export default defineScript({
     topics: ["sheet", "inspect sheet", "sheet metadata", "discipline", "sheet group", "sort order", "viewport count", "title block", "custom title block", "library title block", "paper size"],
   },
   {
+    name: "documents.issuedAgain",
+    summary: "Lists the next issue of each sheet from the hosted Files page on Main. Declare reads.issuedAgain: true. Each row gives the earlier id and name, nextId, nextName and issuedAt of the later set, sheet numbers and whether every earlier sheet was issued again. Returns [] when no reissues match and null when the host does not supply issue history. The host checks access and compares complete issued manifests only.",
+    signature: "issuedAgain(ctx: ScriptContext): readonly IssuedAgainRow[] | null",
+    example: layout(`    ctx.report("Issued again", documents.issuedAgain(ctx));`, "{ issuedAgain: true }"),
+    topics: ["issued again", "reissue sheet", "drawing history", "issued sets", "Files page", "superseded sheets"],
+  },
+  {
     name: "documents.sheets",
     summary: "Lists normalized `SheetSummary` metadata (`id`, `number`, `title`, `discipline`, `group`, `sortOrder`, `titleBlock` (the one it prints with: a library title block's name, else the built-in id), `titleBlockSource`, `titleBlockRow`, `paperMm`, `fields`, `viewportCount`) for every live sheet. Default report order puts explicit `sortOrder` values first. Ties and unranked sheets follow drawing-set order. Use `{ order: \"number\" }` to match the sheet browser and default print order throughout.",
     signature: "sheets(ctx: ScriptContext, options?: { readonly order: \"report\" | \"number\" }): readonly SheetSummary[]",

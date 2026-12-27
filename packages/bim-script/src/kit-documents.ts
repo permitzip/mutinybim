@@ -348,7 +348,7 @@ import { clarificationEvidenceReview, type ClarificationEvidenceReview, type Cla
 import { conflictOf, conflictQuestionText, conflictRefs, conflictTable, type ConflictSpec, type ConflictTable } from "./conflicts";
 export type { ConflictRow, ConflictSource, ConflictSpec, ConflictTable } from "./conflicts";
 import { openingReviewSchedule, planOpeningReview, type OpeningReviewSchedule, type OpeningReviewSpec } from "./opening-review";
-import { ScriptReadError, sliceAsModel, sliceHoldsAll, type ModelSlice } from "./slice";
+import { type IssuedAgainRow, ScriptReadError, sliceAsModel, sliceHoldsAll, type ModelSlice } from "./slice";
 import { underlayControlReview, type UnderlayControlReview, type UnderlayControlReviewSpec } from "./underlay-controls";
 import { readDrawingSchedule, type ReadDrawingScheduleSpec, type DrawingScheduleRead } from "./underlay-schedule";
 export type { ReadDrawingScheduleSpec, DrawingScheduleRead } from "./underlay-schedule";
@@ -3101,6 +3101,13 @@ function requireConflictQuestions(ctx: ScriptContext): void {
 }
 
 export const documents = {
+  /** The Files page's next issue per sheet. Null when the host does not supply issued sets. */
+  issuedAgain(ctx: ScriptContext): readonly IssuedAgainRow[] | null {
+    const slice = sliceOf(ctx);
+    if (!slice?.reads.issuedAgain) throw new ScriptReadError("Declare reads.issuedAgain: true to compare issued drawing sets.");
+    return slice.issuedAgain ?? null;
+  },
+
   /**
    * Named layout points on one level for a total station or layout tool: grid intersections (`A-3`), both ends of named
    * walls (`<wall>-S`, `<wall>-E`) and the centre of every wall sleeve, each with its model position and its site

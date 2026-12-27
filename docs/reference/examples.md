@@ -1988,7 +1988,7 @@ export default defineScript({
 
 ## Prepare the issued-again exercise on G-034
 
-Reads Showcase G-034's number and revision table and adds revision 2, Reissued for coordination, before G-034 is issued again. The hosted Files page then lists G-034 as issued again on the earlier set, matched by sheet number. Running it again adds nothing.
+Lists the hosted Files page reissues with documents.issuedAgain when available. Reads Showcase G-034's number and revision table and adds revision 2, Reissued for coordination, before G-034 is issued again. The hosted Files page then lists G-034 as issued again on the earlier set, matched by sheet number. Running it again adds nothing.
 
 Run it: `npm run example -- issued-again-exercise --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/issued-again-exercise.ts`](../../packages/bim-script/examples/issued-again-exercise.ts).
 
@@ -2005,9 +2005,11 @@ import { defineScript, documents } from "@permitzip/bim-script";
  */
 export default defineScript({
   kind: "layout",
-  reads: { kinds: ["sheet"] },
+  reads: { issuedAgain: true, kinds: ["sheet"] },
   parameters: {},
   run(ctx) {
+    const history = documents.issuedAgain(ctx);
+    if (history !== null) ctx.report("Issued again", history);
     const found = documents.sheets(ctx).find((s) => s.number === "G-034");
     if (!found) {
       ctx.report("Open Showcase", "G-034 is the issued-again exercise sheet. Run this on a Showcase model.");

@@ -3341,6 +3341,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     modelHead: modelId => models.headFor(baseModelOf(modelId), modelId),
     canPublishFilesFrom: (modelId) => models.filesCanPublishFrom(modelId),
     bearerExportDownloads: !options.withVerifiedSession,
+    describeFiles: fileStore.describe,
     setFiles: (personId) => fileStore.setFilesFor(personId), saveExport: (input) => fileStore.saveExport(input),
     ...(renderer ? { renderer } : {}),
     ...(ifc ? { ifcPlans: ifc.plans, ifcSurfaces: ifc.surfaces, ifcRegistrationEmpty: ifc.registrationEmpty, ifcRevisions: ifc.revisions } : {}),

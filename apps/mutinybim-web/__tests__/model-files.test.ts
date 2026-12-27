@@ -58,8 +58,8 @@ const BUILDING = `projects/${HOSTED_PROJECT_ID}/building-model`;
 /** A model file store's disk folder, linked as the app links it. */
 const onDisk = (root: string) => ({ store: diskObjectStore(root), localFileUrl: (key: string) => valueOrThrow(diskFileUrl(root, key)) });
 
-async function start(bucket?: ObjectStore, hosted?: Parameters<typeof createLocalWebStorage>[2]): Promise<App> {
-  const config = (port: number): WebConfig => ({ port, host: "127.0.0.1", origin: `http://127.0.0.1:${port}`, dataDir, modelLimit: 5, signupOpen: true, providers: [], quote: null, secure: false });
+async function start(bucket?: ObjectStore, hosted?: Parameters<typeof createLocalWebStorage>[2], localScripts = false): Promise<App> {
+  const config = (port: number): WebConfig => ({ ...(localScripts ? { scripts: { mode: "local" as const } } : {}), port, host: "127.0.0.1", origin: `http://127.0.0.1:${port}`, dataDir, modelLimit: 5, signupOpen: true, providers: [], quote: null, secure: false });
   const storage = (context: WebStorageContext) => createLocalWebStorage(context, bucket, hosted);
   const probe = createApp(config(0), { editor: false, storage });
   await probe.listen();
@@ -141,7 +141,7 @@ async function connectAssistant(cookie: string, family: string): Promise<Client>
   const tokens = (await (await fetch(`${base}/oauth/token`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ grant_type: "authorization_code", code, redirect_uri: REDIRECT, client_id: registered.client_id, code_verifier: verifier, resource }).toString() })).json()) as { access_token: string };
   const client = new Client({ name: "test-assistant", version: "1.0.0" });
-  await client.connect(new StreamableHTTPClientTransport(new URL(`/packs/${family}/mcp`, base), { requestInit: { headers: { authorization: `Bearer ${tokens.access_token}` } } }));
+  await client.connect(new StreamableHTTPClientTransport(new URL(family ? `/packs/${family}/mcp` : "/mcp", base), { requestInit: { headers: { authorization: `Bearer ${tokens.access_token}` } } }));
   return client;
 }
 
@@ -1165,7 +1165,7 @@ test("an issued set lists the sheets a later issued set issued again, and stays 
 });
 
 test("the Files page describes later exact issues only for model members, leaving both downloads intact", async () => {
-  const running = await start();
+  const running = await start(undefined, undefined, true);
   const ownerEmail = "engineer@firm-a.example";
   const reviewerEmail = "coordinator@firm-b.example";
   const owner = await signUp(ownerEmail, "Firm A Engineer");
@@ -1206,6 +1206,27 @@ test("the Files page describes later exact issues only for model members, leavin
     // One of the two sheets was issued again, so the first set is not marked as wholly issued again.
     expect(text).not.toContain('data-testid="model-file-issued-again-badge"');
   }
+  const source = `import { defineScript, documents } from "@permitzip/bim-script";
+    export default defineScript({ kind: "layout", reads: { issuedAgain: true }, parameters: {},
+      run(ctx) { ctx.report("History", documents.issuedAgain(ctx)); } });`;
+  const call = (client: Client) => client.callTool({ name: "bim_run_script", arguments: { project_id: HOSTED_PROJECT_ID, model_id: modelId, script: { source } } });
+  const reader = await connectAssistant(reviewer, "");
+  const stranger = await connectAssistant(outsider, "");
+  const warnings = jest.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const report = answerOf(await call(reader));
+    expect(report).toMatchObject({ status: "reported", report: [{ label: "History", value: [{
+      every: false, name: "Issued for coordination", nextName: "Reissued for coordination", sheets: ["M-102"],
+    }] }] });
+    expect(JSON.stringify(report)).not.toMatch(/storage_key|manifest.json|Wrong manifest|Oversize/);
+    expect(warnings).toHaveBeenCalledWith(expect.stringContaining("invalid issue manifest"), expect.objectContaining({
+      key: expect.stringContaining("11111111-2222-4333-8444-555555555555/manifest.json"),
+    }));
+    expect(JSON.stringify(await call(stranger))).not.toContain("Reissued for coordination");
+    const noAccess = jest.spyOn(running.db, "accessTo").mockResolvedValue(null);
+    try { expect(JSON.stringify(await call(reader))).not.toContain("Reissued for coordination"); }
+    finally { noAccess.mockRestore(); }
+  } finally { warnings.mockRestore(); await reader.close(); await stranger.close(); }
   // Both exact URLs retain their own bytes. Neither is a redirect or grants model access.
   const firstRow = rows("SELECT id FROM model_files WHERE model_id = ? AND name = 'Issued for coordination'", modelId)[0];
   const laterRow = rows("SELECT id FROM model_files WHERE model_id = ? AND name = 'Reissued for coordination'", modelId)[0];
@@ -1244,7 +1265,7 @@ test("the Files page describes later exact issues only for model members, leavin
   expect(text.match(/data-testid="model-file-issued-again-badge"/g)).toHaveLength(2);
   expect(text).toContain("Every sheet was issued again later: M-102 in “Reissued for coordination”");
   expect(text).toContain("; M-101 in “Issued for construction”");
-});
+}, 120_000);
 
 test("a hosted reissue keeps both original generated artifact identities", async () => {
   const running = await start();

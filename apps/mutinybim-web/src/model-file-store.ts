@@ -18,6 +18,7 @@
  * Everything is kept in one ObjectStore (@permitzip/bim-object-store): a disk
  * folder by default (`<data>/assistant-files`).
  */
+import { z } from "zod";
 import { createHash } from "node:crypto";
 import { parseBranchModelId } from "@permitzip/bim-kernel";
 import type { ObjectStore, StoredObject } from "@permitzip/bim-object-store";
@@ -198,20 +199,28 @@ function detailOf(parsed: unknown): ModelFileDetail | null {
   return { sheets, madeWith: words(parsed.printedByName, 120) ?? words(parsed.issuedByName, 120) };
 }
 
-/** An issue summary can label the card, but only the exact manifest can support a reissue claim. */
-function issueNumbersOf(manifest: unknown, file: ModelFile, issueId: string): string[] | undefined {
-  if (!isRecord(manifest) || manifest.kind !== "drawing_set" || manifest.issueId !== issueId
-      || manifest.modelId !== file.model_id || manifest.modelRevision !== file.revision
-      || manifest.pdfFile !== file.storage_key.slice(file.storage_key.lastIndexOf("/") + 1) || manifest.pdfSha256 !== file.sha256
-      || typeof manifest.capturedAt !== "string" || Date.parse(manifest.capturedAt) !== Date.parse(file.created_at)
-      || !Array.isArray(manifest.sheets) || manifest.sheets.length === 0 || manifest.sheets.length > SHEETS_SHOWN) return undefined;
-  const numbers = new Set<string>();
-  for (const sheet of manifest.sheets) {
-    const number = isRecord(sheet) && typeof sheet.number === "string" ? sheet.number.trim() : "";
-    if (!number || number.length > 60 || numbers.has(number)) return undefined;
-    numbers.add(number);
+/** Only the exact stored main-model manifest may support a reissue claim. */
+const issueManifestSchema = z.object({
+  kind: z.literal("drawing_set"), issueId: z.string().min(1), modelId: z.string().min(1),
+  modelRevision: z.number().int().nonnegative(), pdfFile: z.string().min(1), pdfSha256: z.string().regex(/^[a-f0-9]{64}$/),
+  capturedAt: z.string().refine(value => Number.isFinite(Date.parse(value))),
+  sheets: z.array(z.object({ number: z.string().trim().min(1).max(60) })).min(1).max(SHEETS_SHOWN)
+    .refine(rows => new Set(rows.map(row => row.number)).size === rows.length),
+});
+
+function issueNumbersOf(bytes: Uint8Array, key: string, file: ModelFile, issueId: string): string[] | undefined {
+  let raw: unknown;
+  try { raw = JSON.parse(new TextDecoder().decode(bytes)); } catch { raw = null; }
+  const parsed = issueManifestSchema.safeParse(raw);
+  if (!parsed.success) {
+    console.warn("[mutinybim-web] Skipping invalid issue manifest", { key, fields: parsed.error.issues.map(issue => issue.path) });
+    return undefined;
   }
-  return [...numbers];
+  const manifest = parsed.data;
+  if (manifest.issueId !== issueId || manifest.modelId !== file.model_id || manifest.modelRevision !== file.revision
+      || manifest.pdfFile !== file.storage_key.slice(file.storage_key.lastIndexOf("/") + 1) || manifest.pdfSha256 !== file.sha256
+      || Date.parse(manifest.capturedAt) !== Date.parse(file.created_at)) return undefined;
+  return manifest.sheets.map(sheet => sheet.number);
 }
 
 /**
@@ -418,10 +427,10 @@ export function createModelFileStore(options: ModelFileStoreOptions): ModelFileS
           details.set(file.id, detail);
           if (file.kind === "issued_set" && stored[3]) {
             // The issued set's own manifest sits next to its PDF in the same object store.
-            const bytes = storedOrNull(await store.getBytes(`${file.storage_key.slice(0, file.storage_key.lastIndexOf("/"))}/manifest.json`));
+            const key = `${file.storage_key.slice(0, file.storage_key.lastIndexOf("/"))}/manifest.json`;
+            const bytes = storedOrNull(await store.getBytes(key));
             if (!bytes) return;
-            const manifest: unknown = JSON.parse(new TextDecoder().decode(bytes));
-            const issueSheetNumbers = issueNumbersOf(manifest, file, stored[3]);
+            const issueSheetNumbers = issueNumbersOf(bytes, key, file, stored[3]);
             if (issueSheetNumbers) details.set(file.id, { ...detail, issueSheetNumbers });
           }
         } catch (err) {

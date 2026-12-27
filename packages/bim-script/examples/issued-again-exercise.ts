@@ -10,9 +10,11 @@ import { defineScript, documents } from "@permitzip/bim-script";
  */
 export default defineScript({
   kind: "layout",
-  reads: { kinds: ["sheet"] },
+  reads: { issuedAgain: true, kinds: ["sheet"] },
   parameters: {},
   run(ctx) {
+    const history = documents.issuedAgain(ctx);
+    if (history !== null) ctx.report("Issued again", history);
     const found = documents.sheets(ctx).find((s) => s.number === "G-034");
     if (!found) {
       ctx.report("Open Showcase", "G-034 is the issued-again exercise sheet. Run this on a Showcase model.");
