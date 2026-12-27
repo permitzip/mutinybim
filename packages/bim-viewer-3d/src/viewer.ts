@@ -55,6 +55,7 @@ import { POINT_REACH_M, gameWalkConfig, GameWalkController, resolveGroundHeight 
 import { renderBackendFactory, type RenderBackend, type RenderBackendFrame, type RenderBackendProgress } from "./render-backend";
 import type { RenderStyleDef } from "./render-style-point";
 import { TuftField, growsTufts } from "./tufts";
+import { NearFiles, type FileHost, type FilePart } from "./near-files";
 import type { VisualAssetDecoderConfig, VisualAssetManager } from "./visual-assets";
 import type { PhysicalSkyController, SunCsmController } from "./realistic-pipeline";
 import { drawAtTrueDepth, roundsCoarsely, tieOffset } from "./depth-ties";
@@ -265,6 +266,8 @@ const SHOW_ARRIVALS_MS = 250;
 const STILL_FRAME_MS = 24;
 /** Shaders that are ready are taken into use for this long in one frame. A browser that can't say which are ready may take longer over the last of them. */
 const SHADERS_MS = 12;
+/** How long a frame may work on a 3D file that just came. */
+const FILE_MS = 4;
 /** A shape and a line as a window cuts them, to build shaders for. */
 const PROBE = windowFace({ at: new THREE.Vector3(), axis: new THREE.Vector3(0, 0, -1), u: new THREE.Vector3(1, 0, 0), v: new THREE.Vector3(0, 1, 0), radius: 0, depth: 0 }, 0, 0, 0);
 const PROBE_LINE = new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array(6), 3));
@@ -526,6 +529,9 @@ export class ModelViewer3D {
   });
   /** What covers bodies whose material is cut-out tufts, like leaves. Only a Realistic view has any. */
   private readonly tufts = new TuftField((id) => this.assetFinish("furnishing", id));
+  /** The 3D files of what is drawn in groups, near the camera. */
+  private readonly nearFiles = new NearFiles(this.fileHost());
+  private readonly fileShaders = new ShadersAhead();
   private tuftsDue = false;
   private readonly surfaceDecalRenderer = new SurfaceDecalRenderer({
     onNeedsRender: () => {
@@ -648,6 +654,7 @@ export class ModelViewer3D {
       const skins = view && type?.kind === "part_type" ? partTypeSkins(type.definition, view.modelId, part.values) : [];
       return skins.length > 0 ? new SkinShapes(skins, (of) => this.material(of.group, undefined, of), (of) => this.finishOf(of)?.textures) : null;
     },
+    file: (id) => this.nearFiles.apart(asElementId(id)),
     hide: (id) => this.hidePartForPreview(asElementId(id)),
     settled: () => {
       this.syncCropCaps();
@@ -1068,7 +1075,7 @@ export class ModelViewer3D {
     // The scene and the model's drawings stay where they are put, so a frame doesn't work out thousands of places again.
     this.scene.matrixAutoUpdate = this.nativeRoot.matrixAutoUpdate = false;
     this.visualAssetRoot.name = "visual-asset-root";
-    this.scene.add(this.referenceRoot, this.nativeRoot, this.visualAssetRoot, this.siteContextRenderer.group, this.tufts.group, this.surfaceDecalRenderer.group, this.planarReflectionController.group, this.markerRoot, this.ghostRoot, this.positionPreviewRoot, this.walkPlay.root, this.avatars.group, this.marks.group, this.travelGhostRoot, this.redlineBeforeRoot, this.redlineAfterRoot, this.proposedGoesRoot, this.proposedComesRoot, this.groupRoot, this.highlightRoot, this.xrayRoot, this.joinRoot, this.planSymbolRoot, this.cadUnderlayRoot, this.scalarHeatmapRoot, this.lightEmitterRoot, this.selectedRoot, this.referencePickRoot, this.originAxes, this.origin);
+    this.scene.add(this.referenceRoot, this.nativeRoot, this.visualAssetRoot, this.siteContextRenderer.group, this.tufts.group, this.nearFiles.group, this.surfaceDecalRenderer.group, this.planarReflectionController.group, this.markerRoot, this.ghostRoot, this.positionPreviewRoot, this.walkPlay.root, this.avatars.group, this.marks.group, this.travelGhostRoot, this.redlineBeforeRoot, this.redlineAfterRoot, this.proposedGoesRoot, this.proposedComesRoot, this.groupRoot, this.highlightRoot, this.xrayRoot, this.joinRoot, this.planSymbolRoot, this.cadUnderlayRoot, this.scalarHeatmapRoot, this.lightEmitterRoot, this.selectedRoot, this.referencePickRoot, this.originAxes, this.origin);
 
     const { width, height } = this.size();
     this.perspective = new THREE.PerspectiveCamera(45, width / height, CLOSEST_NEAR_M, 3000);
@@ -1234,6 +1241,7 @@ export class ModelViewer3D {
 
   /** For whoever needs the whole drawing now: a still, a video, a file. */
   private finishDrawing(): void {
+    this.nearFiles?.clear();
     this.waiting?.retry();
     this.makeDraws();
     this.outlineDraws();
@@ -2013,12 +2021,18 @@ export class ModelViewer3D {
     this.palette.edge.depthWrite = !instance;
     // A detailed model takes the place of everything drawn for its element.
     const modeled = new Set(rest.filter((s) => s.visualAsset).map((s) => s.elementId));
-    const alone = (s: Solid, material: THREE.Material, outline: boolean, dashed = false) => draws.push(this.soloDraw(s, material, outline, dashed, meshes, modeled.has(s.elementId)));
+    const single = new Set<ElementId>();
+    const alone = (s: Solid, material: THREE.Material, outline: boolean, dashed = false) => {
+      single.add(s.elementId);
+      draws.push(this.soloDraw(s, material, outline, dashed, meshes, modeled.has(s.elementId)));
+    };
     if (instance) {
+      // One that starts with a box or a pipe is drawn in groups, all of it, and has its detailed model near by only (`nearFiles`).
+      const always = new Set(rest.filter((s) => s.visualAsset && s.shape === "mesh" && !s.mesh?.soft).map((s) => s.elementId));
       const drawnAlone = (s: Solid, material: THREE.Material) => this.options?.groupSolids === false || needsIndividualSolid(s) || (s.shape === "mesh" && (
         // See-through shapes are sorted by distance one by one, and a dashed outline is measured along each.
         // A crown is grouped like the drums it stands for.
-        !s.mesh || material.transparent || tones.get(s.elementId) === "dashed" || (modeled.has(s.elementId) && !s.mesh.soft) ||
+        !s.mesh || material.transparent || tones.get(s.elementId) === "dashed" || (always.has(s.elementId) && !s.mesh.soft) ||
         view.elements[s.elementId]?.kind === "ceiling" || hasPlanarReflectionFlag(material)));
       const drawn = rest.filter((s) => !provisional.has(s.elementId) && !skip(s)).map((s) => ({ s, material: materialFor(s) }));
       draws.push(...this.groupedDraws(drawn.filter(({ s, material }) => !drawnAlone(s, material)), meshes));
@@ -2030,7 +2044,9 @@ export class ModelViewer3D {
         alone(s, provisional.has(s.elementId) ? this.palette.provisional : materialFor(s), true, tones.get(s.elementId) === "dashed");
       }
     }
+    this.nearFiles?.clear();
     this.redrawNative(draws);
+    this.nearFiles?.set(instance ? this.fileParts(rest, (s) => single.has(s.elementId) || tones.has(s.elementId) || skip(s)) : []);
     this.tuftsDue = true;
     if (preview && view.elements[preview.part.id] === preview.part && view.elements[preview.part.typeId] === previousView?.elements[preview.part.typeId]) {
       this.setPositionPreview(preview.part.id, preview.pose);
@@ -2076,6 +2092,24 @@ export class ModelViewer3D {
     // Previews (a drag, a route being drawn) leave the orbit point alone; it follows the model once the edit lands.
     if (this.walkUse) this.refreshWalkTargets();
     if (view === accepted) void this.refreshOrbitFallback();
+  }
+
+  /** The parts among `solids` that have a 3D file to show near by, in a live Realistic view. Grows with the solids. */
+  private fileParts(solids: readonly Solid[], not: (s: Solid) => boolean): FilePart[] {
+    if (this.visualStyle !== "realistic") return [];
+    const leaves = getDeviceBudgets().realPictures;
+    return solids.flatMap((s) => {
+      const { elementId: id, visualAsset: asset, visualAnchor: anchor } = s;
+      if (!asset || !anchor || not(s)) return [];
+      const own = this.solidsById.get(id) ?? [s];
+      // Leaves grow on a plant's plain body, near by too.
+      if (leaves && own.some((solid) => this.finishOf(solid)?.textures?.tufts)) return [];
+      const [x, y, z] = anchor.position;
+      const radius = Math.max(...own.map(({ center, size }) => Math.hypot(center[0] - x, center[1] - y, center[2] - z) + Math.hypot(...size) / 2));
+      const el = this.lastAuthored?.view.elements[id], values: Readonly<Record<string, unknown>> = el && "values" in el ? el.values ?? {} : {};
+      const wears = [values[MATERIAL_ID_KEY], values.material_id].find((value) => typeof value === "string");
+      return [{ id, asset, placement: { position: anchor.position, yawRad: anchor.yaw, mount: anchor.mount }, radius, wears }];
+    });
   }
 
   /**
@@ -2346,6 +2380,12 @@ export class ModelViewer3D {
 
   /** Find the saved objects once per scrub, including every primitive in a shared instance batch and its share of a merged mesh. */
   private hidePartForPreview(id: ElementId): Array<() => void> {
+    const restore = this.hideDrawing(id);
+    if (restore.length > 0 && this.nearFiles) restore.push(this.nearFiles.hold(id));
+    return restore;
+  }
+
+  private hideDrawing(id: ElementId): Array<() => void> {
     const restore: Array<() => void> = [];
     this.wholeDrawing(id);
     const covered = (object: THREE.Object3D) => {
@@ -3112,6 +3152,7 @@ export class ModelViewer3D {
    * a picture that is kept, with nothing left for later.
    */
   private aimLights(cam: THREE.Camera, sunCascades: boolean, whole = false): void {
+    this.lookNear(cam, whole);
     this.dressTufts(cam);
     if (this.mode !== "3d" || !this.lightingController) return this.roomLight?.light(cam.position, null);
     const shaded = sunCascades || this.gameWalkOn;
@@ -3140,12 +3181,63 @@ export class ModelViewer3D {
     this.renderDirty = true;
   }
 
+  private fileHost(): FileHost {
+    return {
+      load: async ({ uri }) => {
+        const mod = await this.loadVisualAssetModule();
+        if (this.disposed) return null;
+        const scene = await this.ensureVisualAssetManager(mod).file(uri);
+        return scene && mod.meshesOfFile(scene);
+      },
+      look: (mesh, { id, asset, wears }) => {
+        const group = this.solidsById.get(id)?.[0]?.group ?? "generic";
+        return mesh.look(asset.scale ?? 1, wears === undefined ? undefined : this.assetFinish(group, wears), (finish) => this.assetFinish(group, finish));
+      },
+      cover: (id, covered) => {
+        const pieces = this.piecesByElement.get(id);
+        if (covered && (!pieces || this.waiting?.has(id) || this.nativeEntriesByElement.has(id))) return false;
+        for (const { batch, piece } of pieces ?? []) batch.cover(piece, covered);
+        return true;
+      },
+      ready: (meshes) => this.fileReady(meshes),
+      moved: (mesh) => { if (this.tufts?.covers(mesh)) this.tuftsDue = true; },
+      redraw: () => { this.renderDirty = true; },
+    };
+  }
+
+  /** Show the 3D files of what is near. A picture that is kept shows plain bodies: it can't depend on what has loaded, or on where someone was before. */
+  private lookNear(cam: THREE.Camera, whole: boolean): void {
+    const { nearFiles } = this;
+    if (!nearFiles) return;
+    const was = nearFiles.size;
+    if (whole || this.mode !== "3d" || this.visualStyle !== "realistic" || this.focusSavedMaterials.size > 0 || this.cropCaps) nearFiles.clear();
+    else if (!nearFiles.look(cam.position, within(FILE_MS))) return;
+    if (was === 0 && nearFiles.size === 0) return;
+    this.activeBackend?.resetAccumulation();
+    this.invalidateShadows();
+  }
+
+  /** Whether files that just came can be drawn without a stop. The first time starts on their shaders. */
+  private fileReady(meshes: readonly THREE.InstancedMesh[]): boolean {
+    const { renderer, perspective } = this;
+    return this.fileShaders.has(meshes[0] ?? meshes, () => shadersOf(renderer), () => {
+      const { width, height } = this.size();
+      const show = (shown: boolean) => { for (const mesh of meshes) mesh.visible = shown; };
+      this.patchSceneMaterialsForCsm();
+      show(true);
+      this.walkLightInFrame(this.gameWalkOn, perspective);
+      this.buildPicture(perspective, this.activeBackend ? this.backendFrame(perspective, width, height, false, this.walkDetail.shown) : null);
+      this.walkLightInFrame(false, perspective);
+      show(false);
+    }, within(SHADERS_MS));
+  }
+
   /** Cover what became due since the last picture, and choose how finely each body is drawn from here. */
   private dressTufts(cam: THREE.Camera): void {
     if (this.tuftsDue && this.tufts) {
       this.tuftsDue = false;
       const grown = this.mode === "3d" && this.visualStyle === "realistic" && this.focusSavedMaterials.size === 0 && [...this.materials.values()].some(({ material }) => growsTufts(material));
-      if (this.tufts.sync(grown ? [this.nativeRoot, this.visualAssetRoot, this.siteContextRenderer.group, this.positionPreviewRoot] : [])) {
+      if (this.tufts.sync(grown ? [this.nativeRoot, this.visualAssetRoot, ...(this.nearFiles ? [this.nearFiles.group] : []), this.siteContextRenderer.group, this.positionPreviewRoot] : [])) {
         this.shadersAhead.expect();
         this.patchSceneMaterialsForCsm();
         this.activeBackend?.resetAccumulation();
@@ -3217,7 +3309,7 @@ export class ModelViewer3D {
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
       for (const m of mats) csm.setupMaterial(m);
     });
-    for (const root of [this.siteContextRenderer?.group, this.tufts?.group, this.surfaceDecalRenderer?.group]) {
+    for (const root of [this.siteContextRenderer?.group, this.tufts?.group, this.nearFiles?.group, this.surfaceDecalRenderer?.group]) {
       root?.traverse((obj) => {
         if (!isMesh(obj)) return;
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
@@ -3445,7 +3537,10 @@ export class ModelViewer3D {
     const { object, batch, solids, elementId, lines } = entry;
     if (lines?.bare) this.bareDraws.push(lines);
     if (batch) for (const id of batch.owners) listed(this.nativeEntriesByElement, id, entry);
-    else if (object instanceof SolidBatch) solids.forEach((solid, piece) => { listed(this.piecesByElement, solid.elementId, { batch: object, piece }); });
+    else if (object instanceof SolidBatch) {
+      solids.forEach((solid, piece) => { listed(this.piecesByElement, solid.elementId, { batch: object, piece }); });
+      this.nearFiles?.again();
+    }
     else listed(this.nativeEntriesByElement, elementId, entry);
   }
 
@@ -3573,7 +3668,7 @@ export class ModelViewer3D {
           this.visualAssetRoot,
           s.elementId,
           asset,
-          { position: anchor.position, yawRad: anchor.yaw },
+          { position: anchor.position, yawRad: anchor.yaw, mount: anchor.mount },
           () => {
             if (this.disposed || mesh.parent !== this.nativeRoot) return;
             this.tuftsDue = true;
@@ -6611,6 +6706,7 @@ export class ModelViewer3D {
     this.sunCsm = null;
     this.physicalSky?.dispose();
     this.physicalSky = null;
+    this.nearFiles?.dispose();
     this.visualAssetManager?.dispose();
     this.visualAssetManager = null;
     this.visualFallbackMeshes.clear();
@@ -6765,7 +6861,7 @@ function shownInScene(object: THREE.Object3D): boolean {
 export const READS: ReadonlySet<string> = new Set([
   // The shared walk decides during step whether a received pose changes the picture.
   "updateWalker", "hearWalker",
-  "requestRedraw", "tick", "walkLightInFrame", "peopleInFrame", "waitsForShaders", "backendFrame", "stepBuilt", "outlineDraws", "makeDraws", "finishDrawing", "walkAhead", "coverFloors", "aimLights", "dressTufts", "shadowsFollow", "followWithShadows", "renderScene", "nextFrameDelta", "stepWalk", "toneNewReferenceMaterials", "size", "camera", "camera3d", "stats",
+  "requestRedraw", "tick", "walkLightInFrame", "peopleInFrame", "waitsForShaders", "backendFrame", "stepBuilt", "outlineDraws", "makeDraws", "finishDrawing", "walkAhead", "coverFloors", "aimLights", "lookNear", "fileHost", "fileReady", "fileParts", "dressTufts", "shadowsFollow", "followWithShadows", "renderScene", "nextFrameDelta", "stepWalk", "toneNewReferenceMaterials", "size", "camera", "camera3d", "stats",
   "hasReference", "referenceShown", "referenceToneOf", "categoryItems", "referenceProperties", "hiddenElementCount", "hasTravelGhost",
   "authoredScreenBoxes", "elementScreenBox", "getVisualStyle", "getRenderStyle", "progressiveStudio", "renderProgress", "exportGlb",
   "batchedNear", "modelNear", "drawnNow", "looksOf", "canDraw", "wholeDrawing", "layerMaterial", "buildPicture", "aimInside", "hitElementId", "inModel", "markOf", "usablesNow", "rideOn", "batchOf", "planSymbolCount", "cadUnderlaySegmentCount", "getMode", "getProjection", "getFovDeg", "getOrthoHeightMm",

@@ -162,8 +162,8 @@ export interface Solid {
   readonly partYaw?: number;
   /** Optional high-fidelity visual glTF/GLB asset mounted in 3D shaded/realistic modes instead of the fallback solid. */
   readonly visualAsset?: PartVisualAsset;
-  /** Anchor position (scene metres) & plan yaw (radians) for mounting `visualAsset` at the part's true insertion point. */
-  readonly visualAnchor?: { readonly position: Vec3Tuple; readonly yaw: number };
+  /** Anchor position (scene metres), plan yaw (radians) and how the part sits, for mounting `visualAsset` at the part's true insertion point. */
+  readonly visualAnchor?: { readonly position: Vec3Tuple; readonly yaw: number; readonly mount?: PartInstance["mount"] };
 }
 
 export interface ElevationRules {
@@ -245,6 +245,7 @@ export function partSolids(part: PartInstance, type: PartTypeElement, levelEleva
     const visualAnchor = {
       position: kernelToScene(part.position.x, part.position.y, levelElevationMm + part.offsetMm),
       yaw: (part.rotationDeg * Math.PI) / 180,
+      ...(part.mount ? { mount: part.mount } : {}),
     };
     out[0] = { ...out[0], visualAsset, visualAnchor };
   }
