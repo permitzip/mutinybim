@@ -8847,7 +8847,37 @@ export interface ClashReport {
 export interface GroupedLintOptions {
   readonly ruleset?: "default" | "coordination" | "documents" | "issue" | "constructability";
   readonly skipRules?: readonly string[];
+  /** Stop the lint pass after this many ms (above 0, at most 10,000). A cut-off says so: evaluation "time_budget_exceeded", no total, no page. */
+  readonly budgetMs?: number;
+  /** A page of the findings themselves, for one rule and level or for all. */
+  readonly page?: LintFindingPageRequest;
 }
+/** Pass a page's next back as page.after. A cursor from another revision or a changed list is refused (stale_cursor). */
+export interface LintFindingPageCursor {
+  readonly revision: number;
+  readonly offset: number;
+  readonly lastId: string;
+}
+export interface LintFindingPageRequest {
+  /** One rule on one level, as groups names them. Absent: every finding. An unknown rule or level is refused. */
+  readonly group?: { readonly rule: string; readonly level: string };
+  /** 1 to 50, default 20. A page also stops before about 4 KB of rows; next carries on. */
+  readonly limit?: number;
+  readonly after?: LintFindingPageCursor;
+}
+export interface LintFindingRow {
+  readonly id: string;
+  readonly rule: string;
+  readonly level: string;
+  readonly severity: "error" | "warning" | "info";
+  readonly elements: readonly string[];
+  readonly message: string;
+}
+export type LintFindingPage =
+  | { readonly status: "available"; readonly total: number; readonly offset: number; readonly revision: number; readonly findings: readonly LintFindingRow[]; readonly next?: LintFindingPageCursor }
+  | { readonly status: "stale_cursor"; readonly reason: "model_changed" | "list_changed" | "past_end"; readonly revision: number }
+  | { readonly status: "time_budget_exceeded" }
+  | { readonly status: "oversized_finding"; readonly findingId: string; readonly total: number; readonly offset: number; readonly revision: number; readonly next?: LintFindingPageCursor };
 export interface LintFindingSample {
   readonly id: string;
   readonly severity: "error" | "warning" | "info";
@@ -8863,20 +8893,26 @@ export interface LintFindingGroup {
 }
 export type LintRuleCheck =
   | { readonly rule: string; readonly status: "checked"; readonly subjects: number }
-  | { readonly rule: string; readonly status: "skipped"; readonly reason: "disabled" | "outside_ruleset" | "no_targets" }
+  | { readonly rule: string; readonly status: "partial"; readonly subjects: number }
+  | { readonly rule: string; readonly status: "skipped"; readonly reason: "disabled" | "outside_ruleset" | "no_targets" | "time_budget_exceeded" }
   | { readonly rule: string; readonly status: "unsupported"; readonly reason: string };
 export interface GroupedLintReport {
   readonly ruleset: "default" | "coordination" | "documents" | "issue" | "constructability";
   readonly modelCoverage: "complete_native_model" | "script_slice_only";
   readonly linkedModels: "excluded";
-  readonly total: number;
+  readonly evaluation: "finished" | "time_budget_exceeded";
+  /** Null when the pass was cut off. */
+  readonly total: number | null;
   readonly groups: readonly LintFindingGroup[];
   readonly omittedGroups: number;
   readonly omittedFindings: number;
+  /** Only when page was asked for. */
+  readonly page?: LintFindingPage;
   readonly coverage: {
     readonly checked: number;
     readonly skipped: number;
     readonly unsupported: number;
+    readonly partial: number;
     readonly rules: readonly LintRuleCheck[];
     readonly omittedRules: number;
   };

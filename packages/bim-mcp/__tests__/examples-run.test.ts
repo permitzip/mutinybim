@@ -24,6 +24,8 @@ import { openScheduleWithFallback } from "@permitzip/bim-kernel/schedules";
 import { renderLoadReportTable } from "@permitzip/bim-pack-mechanical";
 import { structuralLoadPath } from "../../bim-pack-structural/src/load-path";
 import { evaluateClashReport, KIT_EXAMPLES, KIT_EXAMPLE_SOURCES, referenceTopic, searchReference, sliceModel, units, type ClashReport } from "@permitzip/bim-script";
+import { evaluateGroupedLint } from "@permitzip/bim-lint";
+import { withDefaultModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { OPT_IN_EXAMPLE_SOURCES } from "../../bim-script/src/examples.generated";
 import { runExample as runExampleWith, runScriptThroughCoreTools as runScriptWith, type ExampleRun } from "../src/examples";
 import { starterModel } from "../src/cli";
@@ -602,6 +604,27 @@ describe("examples: every showcase script runs through the core tools", () => {
       expect.objectContaining({ value: { total: 2, pairs: expect.arrayContaining([["s604-br-1", "s604-sa-high-s1"], ["s604-fc-5", "s604-w-1"]]) } }),
     ]);
   }, 120_000);
+
+  it("grouped-clash-pages reads the groups, then two pages of Level 2's hard clashes that join without a gap", async () => {
+    const model = freshShowcase();
+    const result = await runExample(KIT_EXAMPLE_SOURCES["grouped-clash-pages"] ?? "", { repoRoot: REPO_ROOT, start: model });
+    expect(result.steps).toBe(0);
+    const expected = withDefaultModelStatePacks(model, () => evaluateGroupedLint(model, { page: { group: { rule: "clash-hard", level: "Level 2" }, limit: 4 } }, true)).page;
+    if (expected?.status !== "available") throw new Error("No Showcase page");
+    const [groups, first, second] = result.report ?? [];
+    expect(groups).toMatchObject({ label: "Groups", value: { groups: expect.arrayContaining([{ rule: "clash-hard", level: "Level 2", count: expected.total }]) } });
+    expect(first).toMatchObject({ label: "First page", value: { total: expected.total, more: true } });
+    expect(second).toMatchObject({ label: "Second page", value: { offset: 2 } });
+    const ids = [...(first?.value as { ids: string[] }).ids, ...(second?.value as { ids: string[] }).ids];
+    expect(ids).toEqual(expected.findings.map((f) => f.id));
+
+    const blank = await run("grouped-clash-pages");
+    expect(blank.report).toMatchObject([
+      { label: "Groups" },
+      { label: "First page", value: { total: 3, ids: [expect.any(String), expect.any(String)], more: true } },
+      { label: "Second page", value: { offset: 2, ids: [expect.any(String)], more: false } },
+    ]);
+  }, 180_000);
 
   it("equipment-interface-registration finds the turned board on G-457, and asks for the Showcase on a new model", async () => {
     const blank = await run("equipment-interface-registration");
