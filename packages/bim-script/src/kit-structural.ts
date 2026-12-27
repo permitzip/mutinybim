@@ -16,6 +16,7 @@ import { serviceRoutes } from "./kit-service-routes";
 import { woodOrder } from "./kit-wood-order";
 import { lumberOrder } from "./kit-lumber-order";
 import { woodHouse } from "./kit-wood-house";
+import { foundationLayout } from "./kit-foundation-layout";
 import { masonry } from "./kit-masonry";
 import { steelFraming } from "./kit-steel-framing";
 import { woodDesign } from "./kit-wood-design";
@@ -229,4 +230,4 @@ function equipmentMass(ctx: ScriptContext, partId: string): Measure | null {
 }
 
 /** Structural script kit. Reads are subject to the script's declared model slice. */
-export const structural = Object.freeze({ loadCriteria, simpleBeamFromCriteria, equipmentMass, equipmentWeight, ...padFooting, ...wallFraming, ...woodDesign, ...woodMembers, ...woodProducts, ...floorFraming, ...roofFraming, ...gravityTransfer, ...lateralSystem, ...connectors, ...fireBlocking, ...lumberOrder, ...wallBracing, ...framingCuts, ...serviceRoutes, ...woodOrder, ...woodHouse, ...houseFraming, ...steelFraming, ...masonry });
+export const structural = Object.freeze({ loadCriteria, simpleBeamFromCriteria, equipmentMass, equipmentWeight, ...padFooting, ...wallFraming, ...woodDesign, ...woodMembers, ...woodProducts, ...floorFraming, ...roofFraming, ...gravityTransfer, ...lateralSystem, ...connectors, ...fireBlocking, ...lumberOrder, ...wallBracing, ...framingCuts, ...serviceRoutes, ...woodOrder, ...woodHouse, ...houseFraming, ...steelFraming, ...foundationLayout, ...masonry });

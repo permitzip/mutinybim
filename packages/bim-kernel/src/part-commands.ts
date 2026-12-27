@@ -180,6 +180,8 @@ export const partCommandSchemas = [
      * on purpose.
      */
     openEnds: z.enum(["refuse", "cap", "leave"]).optional(),
+    /** Refuse collateral tag removal when replacing a target without a unique successor. */
+    preserveTags: z.boolean().optional(),
   }),
   z.object({
     type: z.literal("set_parameters"),
@@ -1116,6 +1118,16 @@ function deleteElements(model: ModelState, command: Extract<PartCommand, { type:
       }
     }
     runPlan = planRunDelete(reader, plan.removed);
+  }
+  // Recheck in the command, including tags added since preview and tags on
+  // fittings pruned by the disconnect. Explicitly requested tags may still go.
+  if (command.preserveTags) {
+    const requested = new Set(ids);
+    const tags = [...plan.removed].filter((id) => {
+      const item = model.elements[id];
+      return item?.kind === "drawing_item" && item.shape === "tag" && !requested.has(id);
+    });
+    if (tags.length) refuse("has_dependents", `Nothing deleted: this would remove ${plural(tags.length, "drawing tag")} (${tags.slice(0, 5).join(", ")}). Reassign or remove the tags before replacing their targets.`, tags);
   }
   const working = draftElements(model.elements);
   for (const id of plan.removed) delete working[id];
