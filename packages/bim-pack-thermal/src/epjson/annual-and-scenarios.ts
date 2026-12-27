@@ -327,10 +327,16 @@ function calendarMeterRows(lines: readonly string[], meters: readonly number[]):
   let format: "name" | "date" | "clock" | undefined;
   for (let r = lines.length - 1; r > 0; r -= 1) {
     const cells = splitCsvLine(lines[r] ?? "");
-    if (meters.every((i) => !cells[i])) continue;
     const label = cells[0] ?? "";
+    const named = /^[a-z]+$/i.test(label);
+    if (!named && meters.every((i) => !cells[i])) continue;
     const month = 11 - rows.size;
-    if (parseMonthIndexFromLabel(label) !== month) return null;
+    const reported = parseMonthIndexFromLabel(label);
+    // EnergyPlus native CSV groups sizing days by month, before the weather
+    // reading. The last row of each named month is the weather run, even
+    // when blank. Still require the whole ordered year before using it.
+    if (format === "name" && named && reported === month + 1) continue;
+    if (reported !== month) return null;
     const stamp = /^\d{1,2}\/(\d{1,2})(\s+24:00:00)?$/.exec(label);
     const kind = !stamp ? "name" : stamp[2] ? "clock" : "date";
     format ??= kind;
@@ -338,7 +344,7 @@ function calendarMeterRows(lines: readonly string[], meters: readonly number[]):
     if (stamp) {
       const day = Number(stamp[1]);
       if (day !== MONTH_ENDS[month] && !(month === 1 && day === 29)) return null;
-    } else if (!/^[a-z]+$/i.test(label) || isDesignDayOrSizingTimestamp(label)) {
+    } else if (!named || isDesignDayOrSizingTimestamp(label)) {
       return null;
     }
     rows.add(r);

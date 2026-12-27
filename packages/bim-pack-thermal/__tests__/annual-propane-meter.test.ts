@@ -51,3 +51,23 @@ it("adds metered propane to a gas-only summary without counting either fuel twic
     expect(result.estimatedAnnualEnergyCostUsd).toBe(657);
   }
 });
+
+it("excludes design days interleaved with the weather year in EnergyPlus native monthly CSV", () => {
+  // 500 W all year. Native CSV sorts the January and July design-day
+  // readings before the matching month, unlike ReadVarsESO's prefix.
+  const names = "January February March April May June July August September October November December".split(" ");
+  const rows = (missing: boolean) => read([
+    "Date/Time,Propane:Facility [J](Monthly)",
+    ...names.flatMap((label, i) => [
+      ...(i === 0 || i === 6 ? [` ${label},43200000.0`] : []),
+      ` ${label},${i === 6 && missing ? "" : (days[i] ?? 0) * 43200000}`,
+    ]),
+  ]);
+  const full = rows(false);
+  expect(full.endUses.fuelTotalKwh).toBe(4380);
+  expect(full.monthlyKwh).toEqual(days.map((d) => d * 12));
+  expect(full.incompleteYear).toBeUndefined();
+  const gap = rows(true);
+  expect(gap.incompleteYear).toBe(true);
+  expect(gap.endUses.fuelTotalKwh).toBe(4380 - 31 * 12);
+});
