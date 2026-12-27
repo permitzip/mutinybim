@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { lengthText, type BimElement, type UnitSystem } from "@permitzip/bim-kernel";
+import { lengthText, planStock, type StockPlan, type BimElement, type UnitSystem } from "@permitzip/bim-kernel";
 import { fireBlockingOf } from "../fire-blocking/fire-blocking-from-model";
 import { isFireBlocking } from "../fire-blocking/fire-blocking-settings";
 import { floorFramingOf } from "../wood-floor/floor-framing-from-model";
@@ -10,7 +10,6 @@ import { isWallFraming } from "../wood-framing/wall-framing-settings";
 import { roofFramingOf } from "../wood-roof/roof-framing-from-model";
 import { isRoofFraming } from "../wood-roof/roof-framing-settings";
 import { isLumberOrder, lumberOrders, readLumberOrderSettings, type LumberOrderSettings } from "./lumber-order-settings";
-import { planStock, type StockPlan } from "./stock-plan";
 
 /**
  * What to buy for the wood framing as it is now, and how to cut it.
@@ -66,8 +65,10 @@ export interface LumberOrderRead {
 export const LUMBER_ORDER_NOT_COVERED = "Prices, delivery, offcuts already on site, how many of a length the yard has, sheathing, trusses, steel studs and fasteners. Cuts are square: two bevelled ends are never nested. Lumber is taken as long as it is sold, with no trimming of its ends.";
 
 const cache = new WeakMap<Elements, Map<string, LumberOrderRead>>();
-export function lumberOrderOf(elements: Elements, el: BimElement, units: UnitSystem = "imperial"): LumberOrderRead | null {
+export function lumberOrderOf(elements: Elements, el: BimElement, units: UnitSystem = "imperial", only?: ReadonlySet<string>): LumberOrderRead | null {
   if (!isLumberOrder(el)) return null;
+  // A partial takeoff has its own cuts and spares. Never replace the complete order in the cache.
+  if (only) return readOrder(elements, el, units, only);
   let by = cache.get(elements);
   if (!by) cache.set(elements, (by = new Map<string, LumberOrderRead>()));
   const key = `${el.id}|${units}`;
@@ -112,8 +113,9 @@ function sourceOf(elements: Elements, id: string, units: UnitSystem): Source | n
   return null;
 }
 
-function readOrder(elements: Elements, el: BimElement, units: UnitSystem): LumberOrderRead {
-  const { settings: s, problems } = readLumberOrderSettings(el);
+function readOrder(elements: Elements, el: BimElement, units: UnitSystem, only?: ReadonlySet<string>): LumberOrderRead {
+  const { settings, problems } = readLumberOrderSettings(el);
+  const s = only && settings ? { ...settings, sets: settings.sets.filter((id) => only.has(id)) } : settings;
   const findings: OrderFinding[] = [];
   const find = (code: string, severity: OrderFinding["severity"], ids: readonly string[], message: string) => findings.push({ code, severity, ids: [el.id, ...ids], message });
   const deps = new Set<string>();

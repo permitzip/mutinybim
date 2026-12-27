@@ -165,6 +165,7 @@ export * from "./routing/pipe/run-checks";
 export * from "./routing/system-label";
 export * from "./routing/pipe/commands";
 export * from "./routing/system-graphics";
+export * from "./routing/set-system-graphics";
 export * from "./annotation/rich-text";
 export * from "./annotation/text-patch";
 export * from "./annotation/text-layout";
@@ -397,6 +398,8 @@ export { lineEndCommandSchemas, isLineEndCommand, type LineEndCommand } from "./
 export { joinedEndFollowers, carryJoinedEndsOfReshape } from "./joins/carry";
 // Shared material definitions (`kernel.material` v1): 2D plan/section poché and 3D appearance.
 export * from "./materials";
+export * from "./materials/surface";
+export { wallExteriorSide } from "./materials/wall-side";
 export { drawingCommand, drawOnPart, finishPainting, ownTypeName, paintRoom, partFinish, partFinishes, strokeMark, type DrawnFor, type PaintBrush, type PartDrawing } from "./materials/draw-on-part";
 export { PICTURE_LIMITS, readPictureFile, type PictureFile, type PictureMime } from "./picture-bytes";
 // Sheet review markups: non-printing felt-tip marker & highlighter ink on sheets (`documents:sheet_markups`).
@@ -502,6 +505,7 @@ export {
   OUTLINE_MIN_VERTICES as PLAN_OUTLINE_MIN_VERTICES, OUTLINE_MAX_VERTICES as PLAN_OUTLINE_MAX_VERTICES,
   MIN_AREA_MM2 as PLAN_OUTLINE_MIN_AREA_MM2, type UnionResult as PlanUnionResult, type RegionResult as PlanRegionResult,
 } from "./placement/outline-union";
+export { planStock, type StockInput, type StockPiece, type StockPlan, type StockStick } from "./stock/stock-plan";
 export { areaConvexPieces, clipConvexHalfPlane, convexIntersectionArea, isConvexRing, signedPolygonArea, subtractPlanPrisms, type PlanPrism, type PlanPoint } from "./placement/area-pieces";
 export { joinPlanPieces, wholePlates } from "./placement/join-pieces";
 export { coverFace, type CoveredFace } from "./drawing/cap-triangles";

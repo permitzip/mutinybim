@@ -4,6 +4,7 @@ import { addMoney, currencyMinorDigits, moneyFromMajor, zeroMoney, type MoneyAmo
 import { csvCells } from "../csv-cells";
 import { lumberOrderOf } from "../lumber-order/lumber-order-from-model";
 import { woodTakeoffOf } from "../wood-house/house-takeoff";
+import { panelStockKey } from "../wood-panels/panel-settings";
 import { woodPanelsOf } from "../wood-panels/panels-from-model";
 import { fasteningOf } from "./fastening";
 import { isWoodPurchase, readWoodPurchase, woodPriceSchema, woodPurchases, type PriceUnit, type PurchasePrice, type WoodPrices, type WoodPurchaseSettings } from "./purchase-settings";
@@ -140,7 +141,7 @@ function compute(elements: Elements, el: BimElement, units: UnitSystem): WoodPur
     for (const b of r.buy) {
       const p = b.panel, n = b.sheets + b.spare;
       add({
-        key: `panel/${p.name}/${p.thicknessIn}/${p.lengthIn}x${p.widthIn}${p.treatment ? `/${p.treatment}` : ""}`, group: "panels", item: [p.name, p.grade, p.treatment, `${p.thicknessIn} in. x ${p.widthIn} in. x ${p.lengthIn} in.`].filter(Boolean).join(", "),
+        key: panelStockKey(p), group: "panels", item: [p.name, p.grade, p.treatment, `${p.thicknessIn} in. x ${p.widthIn} in. x ${p.lengthIn} in.`].filter(Boolean).join(", "),
         measured: { quantity: b.netMm2 / SQFT, unit: "sq ft" }, buy: n, allowance: b.spare, unit: "ea", inUnits: { ea: n, sq_ft: (n * p.lengthIn * p.widthIn) / 144 },
         basis: `layout and cutting plan of ${id}: ${b.pieces} pieces`, from: [id],
       });

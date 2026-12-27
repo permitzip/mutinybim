@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { BimElement } from "@permitzip/bim-kernel";
+import { planStock, type BimElement } from "@permitzip/bim-kernel";
 import { fireBlockingOf } from "../fire-blocking/fire-blocking-from-model";
 import { isFireBlocking } from "../fire-blocking/fire-blocking-settings";
 import { parseCfsDesignation } from "../cfs/cfs-section";
@@ -9,14 +9,13 @@ import { roofFramingOf } from "../wood-roof/roof-framing-from-model";
 import { isRoofFraming } from "../wood-roof/roof-framing-settings";
 import { wallFramingOf } from "../wood-framing/wall-framing-from-model";
 import { isWallFraming } from "../wood-framing/wall-framing-settings";
-import { planStock } from "../lumber-order/stock-plan";
 
 /**
  * One lumber list for a house: every member of its wall, floor and roof
  * framing and its fire blocks, cut from stock lengths. The cuts are the
  * framing's own, so moving an opening or changing a joist changes the list.
  *
- * The boards come from the lumber order's own planner (lumber-order/stock-plan.ts),
+ * The boards come from the same kernel stock planner as the lumber order,
  * so the two never disagree on what to buy. This is the quick look at any
  * framing, on common lengths and one wood; structural.lumberOrder is the order,
  * with the species, treatment and lengths sold stated. A piece longer than the longest

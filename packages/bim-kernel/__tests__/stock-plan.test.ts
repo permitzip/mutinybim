@@ -4,7 +4,7 @@
  * Cutting pieces from bought lengths, against plans worked by hand and
  * against a plain search of every plan. Whole pieces only.
  */
-import { planStock, type StockPiece, type StockPlan } from "../src/lumber-order/stock-plan";
+import { planStock, type StockPiece, type StockPlan } from "../src/stock/stock-plan";
 
 const IN = 25.4;
 const FT = 304.8;
@@ -131,4 +131,19 @@ it("matches a search of every plan on 60 small lists", () => {
     expect(rough.boundMm).toBeLessThanOrEqual(p.boughtMm + 1e-6);
     if (rough.least) expect(rough.boughtMm).toBeCloseTo(p.boughtMm, 6);
   }
+});
+
+it("packs a large pipe cutting list without a dense size matrix, preserves every cut and reports the bound", () => {
+  const pieces = Array.from({ length: 4000 }, (_, i) => ({ key: `run-${i}`, lengthMm: 2500 + i / 10, count: 1 }));
+  const input = { pieces, stockMm: [3000, 6000], kerfMm: 3 };
+  const result = planStock(input);
+  sound(result, pieces, 3 / IN);
+  expect(result.sticks).toHaveLength(2000);
+  expect(result.least).toBe(false);
+  expect(result.boundMm).toBe(result.netMm);
+  expect(planStock({ ...input, pieces: [...pieces].reverse() }).sticks.map((s) => s.pieces[0]?.key)).toEqual(result.sticks.map((s) => s.pieces[0]?.key));
+});
+
+it("refuses nonfinite or partial quantities before expanding a material list", () => {
+  for (const count of [Infinity, 1.5, -1, NaN]) expect(() => plan(pcs([42, count]), [8])).toThrow(/whole/);
 });

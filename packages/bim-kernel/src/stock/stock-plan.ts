@@ -62,7 +62,7 @@ function reachable(need: number, costs: readonly number[]): number {
   const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a);
   const unit = costs.reduce(gcd);
   const steps = Math.ceil(need / unit - 1e-9);
-  const most = Math.max(...costs) / unit;
+  const most = costs.reduce((a, b) => Math.max(a, b), 0) / unit;
   // Odd lengths have no useful common step: the plain bound stands.
   if (steps > 200_000 || most > 200_000) return need;
   const can = new Uint8Array(steps + most + 1);
@@ -183,9 +183,52 @@ function solve(p: Problem, count: readonly number[], effort: number): { plan: re
   return { plan: r.plan, bound: r.whole ? cost : Math.min(floor, cost), least: r.whole || cost <= floor };
 }
 
+function required<T>(value: T | undefined): T {
+  if (value === undefined) throw new Error("Cutting plan references missing stock");
+  return value;
+}
+
+type Cut = { key: string; lengthMm: number };
+type Board = { cost: number; pieces: Cut[] };
+
+/** Very diverse schedules need linear memory, not one column per distinct length on
+ * each board. Longest cuts first, into the earliest stick with room. The tree
+ * keeps the most room in each half, so finding the next stick is logarithmic.
+ * After cutting, choose the shortest sold length that holds each pattern. */
+function manyCuts(sizes: readonly number[], bySize: ReadonlyMap<number, Cut[]>, stock: Problem["stock"], count: number): Board[] {
+  const width = 2 ** Math.ceil(Math.log2(count));
+  const room = new Float64Array(2 * width);
+  const longest = required(stock[stock.length - 1]).room;
+  const boards: Board[] = [];
+  for (const size of sizes) for (const piece of bySize.get(size) ?? []) {
+    let i = 1;
+    if ((room[i] ?? 0) < size) {
+      i = width + boards.length;
+      boards.push({ cost: 0, pieces: [] });
+      room[i] = longest;
+    } else {
+      while (i < width) i = 2 * i + ((room[2 * i] ?? 0) < size ? 1 : 0);
+    }
+    const board = required(boards[i - width]);
+    board.pieces.push(piece);
+    board.cost += size;
+    room[i] = (room[i] ?? 0) - size;
+    while (i > 1) {
+      i = Math.floor(i / 2);
+      room[i] = Math.max(room[2 * i] ?? 0, room[2 * i + 1] ?? 0);
+    }
+  }
+  for (const board of boards) board.cost = required(stock.find((s) => s.room >= board.cost)).cost;
+  return boards;
+}
+
+/** A single profile at a time, in millimetres. Callers retain material and usage rules. */
 export function planStock(input: StockInput): StockPlan {
-  const kerf = nm(Math.max(0, input.kerfMm));
-  const stock = [...new Set(input.stockMm.filter((s) => s > 0).map(nm))].sort((a, b) => a - b).map((cost) => ({ cost, room: cost + kerf }));
+  if (!Number.isFinite(input.kerfMm) || input.kerfMm < 0) throw new RangeError("Saw kerf must be finite and nonnegative");
+  if (input.pieces.some((p) => !Number.isSafeInteger(p.count) || p.count < 0)) throw new RangeError("Cut quantities must be nonnegative whole numbers");
+  if (input.pieces.some((p) => p.count && (!Number.isSafeInteger(nm(p.lengthMm)) || !nm(p.lengthMm)))) throw new RangeError("Cut lengths must be finite and positive");
+  const kerf = nm(input.kerfMm);
+  const stock = [...new Set(input.stockMm.map(nm).filter((s) => Number.isSafeInteger(s) && s > 0))].sort((a, b) => a - b).map((cost) => ({ cost, room: cost + kerf }));
   const longest = stock[stock.length - 1]?.cost ?? 0;
   const real = input.pieces.filter((x) => x.count > 0 && x.lengthMm > 0);
   const tooLong = real.filter((x) => nm(x.lengthMm) > longest);
@@ -201,10 +244,15 @@ export function planStock(input: StockInput): StockPlan {
   const none = { sticks: [], tooLong, netMm: 0, boughtMm: 0, kerfMm: 0, offcutMm: 0, boundMm: 0, least: true };
   if (!sizes.length) return none;
   const p: Problem = { sizes, stock };
-  const r = solve(p, sizes.map((s) => bySize.get(s)?.length ?? 0), input.effort ?? EFFORT);
-  const sticks = r.plan.map((x): StockStick => {
-    const pieces = x.take.flatMap((n, i) => (bySize.get(sizes[i] ?? 0) ?? []).splice(0, n));
-    const own = stock[x.stock]?.cost ?? 0;
+  const counts = sizes.map((s) => bySize.get(s)?.length ?? 0);
+  const count = counts.reduce((a, b) => a + b, 0);
+  // Bound the dense price matrix and search depth independently of model size.
+  const r = sizes.length <= 256 && count <= 2048 ? solve(p, counts, input.effort ?? EFFORT) : null;
+  const boards = r ? r.plan.map((x): Board => ({
+    cost: required(stock[x.stock]).cost,
+    pieces: x.take.flatMap((n, i) => (bySize.get(sizes[i] ?? 0) ?? []).splice(0, n)),
+  })) : manyCuts(sizes, bySize, stock, count);
+  const sticks = boards.map(({ cost: own, pieces }): StockStick => {
     const net = pieces.reduce((n, q) => n + nm(q.lengthMm), 0);
     const between = (pieces.length - 1) * kerf;
     // The cut after the last piece takes what is there, up to one saw cut.
@@ -212,8 +260,12 @@ export function planStock(input: StockInput): StockPlan {
     return { stockMm: own / NM, pieces, kerfMm: (between + last) / NM, offcutMm: (own - net - between - last) / NM };
   }).sort((a, b) => b.stockMm - a.stockMm || a.offcutMm - b.offcutMm || (a.pieces.map((q) => q.key).join() < b.pieces.map((q) => q.key).join() ? -1 : 1));
   const sum = (f: (s: StockStick) => number) => Math.round(sticks.reduce((n, s) => n + f(s), 0) * NM) / NM;
+  const netMm = sum((s) => s.pieces.reduce((n, q) => n + nm(q.lengthMm) / NM, 0));
+  const boughtMm = sum((s) => s.stockMm);
+  // Even without the dense solver every purchase must cover the net piece length.
+  const boundMm = r ? r.bound / NM : netMm;
   return {
-    sticks, tooLong, netMm: sum((s) => s.pieces.reduce((n, q) => n + nm(q.lengthMm) / NM, 0)), boughtMm: sum((s) => s.stockMm), kerfMm: sum((s) => s.kerfMm), offcutMm: sum((s) => s.offcutMm),
-    boundMm: r.bound / NM, least: r.least,
+    sticks, tooLong, netMm, boughtMm, kerfMm: sum((s) => s.kerfMm), offcutMm: sum((s) => s.offcutMm),
+    boundMm, least: r?.least ?? (boughtMm === boundMm),
   };
 }
