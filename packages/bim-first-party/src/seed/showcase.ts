@@ -231,6 +231,7 @@ import { showcaseDoorHardwareSheet } from "./showcase-door-hardware";
 import { showcaseMovesSheet } from "./showcase-moves";
 import { showcaseCarrySheet } from "./showcase-carry";
 import { showcaseServiceSheet } from "./showcase-service";
+import { showcaseLadderSheet } from "./showcase-ladder";
 import { SEE_INSIDE_AIR_SYSTEM, SEE_INSIDE_WATER_SYSTEM, showcaseSeeInsideSheet } from "./showcase-see-inside";
 import { showcaseYardSheet } from "./showcase-yard";
 import { showcaseDiggerSheet } from "./showcase-digger";
@@ -322,6 +323,7 @@ import { showcaseLayoutPointsSheet } from "./showcase-layout-points";
 import { showcaseSiteSafetyZones } from "./showcase-site-safety-zones";
 import { showcaseSimilarSpacesSheet } from "./showcase-similar-spaces";
 import { showcaseBcfTopicsSheet } from "./showcase-bcf-topics";
+import { showcaseRecordSet } from "./showcase-record-set";
 import { showcaseFocusedLayout } from "./showcase-focused-layout";
 import { showcaseLinkedStairsSheet } from "./showcase-linked-stairs";
 import { IFC_FITTINGS_SYSTEM_ID, showcaseIfcFittings, showcaseIfcFittingsSheet } from "./showcase-ifc-fittings";
@@ -339,6 +341,7 @@ import { showcaseLoadReportSheet } from "./showcase-load-report";
 import { showcaseHeatingDutyNote } from "./showcase-heating-duty";
 import { showcaseTypeChangeImpactNote } from "./showcase-type-change-impact";
 import { showcaseVersionDeltaSheet } from "./showcase-version-delta";
+import { showcaseStageMembershipSheet } from "./showcase-stage-membership";
 import { showcaseHvacZonesSheet } from "./showcase-hvac-zones";
 import { showcaseEnergyCodeEdits, showcaseEnergyCodeSheet } from "./showcase-energy-code";
 import { showcaseHiddenServicesSheet } from "./showcase-hidden-services";
@@ -9004,6 +9007,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseHollowMetalSheet());
   // G-459: two of the same rooftop unit behind a screen, one with room to open its panels and one without.
   m = runCmds(m, showcaseServiceSheet());
+  // G-462: that same roof, a ladder to fetch, stand against it and climb, and more to bring up than one person carries at once.
+  m = runCmds(m, showcaseLadderSheet());
   // G-461: three walls and a ceiling to look into while walking, with and without what a wall usually has in it.
   m = runCmds(m, showcaseSeeInsideSheet());
   // G-061: sheet edits a script makes with the kit: a viewport moved down the sheet, a static table's rows edited, a sheet note on the frame, a custom title block.
@@ -9121,7 +9126,7 @@ function buildShowcase(modelId: string): ModelState {
   // S-630: how deep that foundation bears below sloping ground, against a stated frost depth, and its sill bolts.
   m = runCmds(m, showcaseFoundationDepth());
   m = runCmds(m, showcaseFoundationDepthSheet());
-  // S-635, S-636, S-637 and S-638: floors and roofs framed in cold-formed steel, checked under S-631's AISI records.
+  // S-634 to S-638, S-640 and S-656: floors and roofs framed in cold-formed steel, checked under S-631's AISI records.
   m = runCmds(m, showcaseSteelDecks());
   m = runCmds(m, showcaseSteelDeckSheets());
   // A-202: partitions whose tops stop short of the slab or flat roof over them (wall-top-structure-gap).
@@ -10243,6 +10248,9 @@ function buildShowcase(modelId: string): ModelState {
   // that works the lines again from the storm elements each time the sheet draws, with the measure cost.versionDelta
   // reads between saved versions; quantities only.
   m = runCmds(m, showcaseVersionDeltaSheet());
+  // G-995: the construction stage of four E&SC elements, a live block read again each time the sheet draws; the
+  // Versions panel and schedule.stageAt read the same rows at a saved revision.
+  m = runCmds(m, showcaseStageMembershipSheet());
   // M-304: the finished envelope checked against IECC 2021 C402 as a Group R building in climate zone 1A (an alternate).
   m = runCmds(m, showcaseEnvelopeCodeSheet(m, ARCH_HIDE_MEP, { min: pt(-2 * FT, -2 * FT), max: pt(W_ALL + 2 * FT, D_ALL + 2 * FT) }));
   // Model the ceiling return over room 103 before the M-309 and M-305 energy snapshots.
@@ -10402,6 +10410,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseCo2Control(m));
   // G-466 (#2317): a grouped schedule row with one locked marker; editing the row changes the other two.
   m = runCmds(m, showcaseGroupedRowLocksSheet());
+  // G-985 (#2294): an as-built record set of A-101 and A-106, checked live against how they print. Late, so the record is of the finished sheets.
+  m = runCmds(m, showcaseRecordSet(m));
   // G-011: Parcel B-1's one-page site summary (zoning fit, yield, cost, carbon). Last, so it reads the finished campus.
   return runCmds(m, showcaseSiteSummary(m));
 }

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { PCF_MAX_CHARS, PCF_MAX_LISTED, PCF_MAX_PIPES, PcfReadError, pcfUnderlayFrame, readPcfLinework, renderPcfLineworkBlock } from "../src/coordination/pcf-reference";
 import { blockTableInputSchema, blockTableProblem, blockTableSpec, PCF_BLOCK_MAX_CHARS } from "../src/blocks/table-spec";
-import { renderTableBlock } from "../src/blocks/table-block";
+import { renderTableBlock } from "../src/drawing/views";
 import type { BimElement } from "../src/types";
 
 const pcf = (body: string, units = "UNITS-CO-ORDS MM-HUNDREDTHS\nUNITS-BORE INCH-SIXTEENTH") =>

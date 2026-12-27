@@ -11,6 +11,7 @@ export { SHOWCASE_CARRY } from "./showcase-carry";
 export { SHOWCASE_INSIDE } from "./showcase-see-inside";
 export { SHOWCASE_DIGGER } from "./showcase-digger";
 export { SHOWCASE_SERVICE } from "./showcase-service";
+export { SHOWCASE_LADDER } from "./showcase-ladder";
 export { RED_OXIDE_STEEL, WINTER_LIGHT, winterBlocks, winterPines, winterSite, winterSiteOffice, type WinterSiteBounds, type WinterSiteOptions } from "./winter-site";
 export { showcaseVehicleType } from "./showcase-site-vehicles";
 export { SHOWCASE_BIG_MOVERS } from "./showcase-big-movers";
