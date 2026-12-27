@@ -89,6 +89,16 @@ describe("asset register in the kit (#2263)", () => {
       .rejects.toThrow(/parts\.setAssetCare option "expectedLifeYear" .*did you mean "expectedLifeYears"/);
   });
 
+  it("requires the placed ID when two units share a mark", async () => {
+    await expect(run((ctx) => {
+      place(ctx);
+      parts.setAssetCare(ctx, "t.pump", { warrantyStartPerUnit: true });
+      const pump = equipment.place(ctx, { level: "L1", type: "t.pump", at: at(3500, 1000), mark: "P-1" });
+      expect(parts.setWarrantyStart(ctx, pump.id, "2027-01-01")).toEqual({ partId: pump.id });
+      parts.setWarrantyStart(ctx, "P-1", "2027-06-01");
+    })).rejects.toThrow(/more than one placed part has mark/);
+  });
+
   it("refuses bad input in words", async () => {
     await expect(run((ctx) => { place(ctx); parts.setAssetCare(ctx, "t.pump", { warrantyStart: "soon" }); })).rejects.toThrow(/parts\.setAssetCare: Pump Inline: "soon" isn't a date written YYYY-MM-DD/);
     await expect(run((ctx) => { place(ctx); parts.setWarrantyStart(ctx, "P-1", "2027-01-01"); })).rejects.toThrow(/keeps one warranty start for every unit/);

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { activeServiceRegistry, type ServiceRegistry } from "../services/registry";
+import { activePackSet } from "../packs/scope";
 import { levelOf, roomOf } from "../fields/providers/level-room";
 import type { PartTypeDefinition } from "../parts";
 import type { BimElement, ParamValue, PartInstance, PartTypeElement } from "../types";
@@ -249,40 +249,42 @@ function runSystemsOf(elements: Elements, part: PartInstance): readonly AssetSys
 }
 
 /** Joined runs' systems and served-from power systems, by name. Problems reading links are pushed onto `problems`. */
-function systemsOf(elements: Elements, part: PartInstance, problems: string[]): { readonly systems: readonly AssetSystem[]; readonly from: string } {
+function systemsOf(elements: Elements, part: PartInstance, problems: string[], reads?: Set<string>): { readonly systems: readonly AssetSystem[]; readonly from: string } {
   const runs = runSystemsOf(elements, part);
-  const { systems: links, bases } = assetSupplySystems(elements, part, problems);
+  const { systems: links, bases } = assetSupplySystems(elements, part, problems, reads);
   const supplies: AssetSystem[] = links.map((p) => ({ ...p, via: "served_from" as const }));
   const systems = [...runs, ...supplies].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   const from = [runs.length ? RUN_FROM : null, ...bases].filter((x) => x !== null).join("; ");
   return { systems, from };
 }
 
-const byServices = new WeakMap<ServiceRegistry, WeakMap<Elements, WeakMap<PartInstance, AssetValues>>>();
+// Keep the exact supply reads with the cached result. An earlier non-schedule
+// reader or a different asset column may already have populated the cache.
+const supplyReads = new WeakMap<AssetValues, ReadonlySet<string>>();
+const valueCache = () => new WeakMap<Elements, WeakMap<PartInstance, AssetValues>>();
 
 /** A placed part's asset values, from its type and itself. Null when its type isn't in the model (the register reports that part). */
-export function assetValuesOf(elements: Elements, part: PartInstance): AssetValues | null {
-  const registry = activeServiceRegistry();
-  let cache = byServices.get(registry);
-  if (!cache) {
-    cache = new WeakMap();
-    byServices.set(registry, cache);
-  }
+export function assetValuesOf(elements: Elements, part: PartInstance, trackRead?: (id: string) => void): AssetValues | null {
+  const cache = activePackSet().memo("kernel.assets#values", valueCache);
   let byPart = cache.get(elements);
   if (!byPart) {
     byPart = new WeakMap();
     cache.set(elements, byPart);
   }
-  const known = byPart.get(part);
-  if (known) return known;
-  const type = elements[part.typeId];
-  if (type?.kind !== "part_type") return null;
-  const out = compute(elements, part, type);
-  byPart.set(part, out);
+  let out = byPart.get(part);
+  if (!out) {
+    const type = elements[part.typeId];
+    if (type?.kind !== "part_type") return null;
+    const reads = part.served ? new Set<string>() : undefined;
+    out = compute(elements, part, type, reads);
+    if (reads?.size) supplyReads.set(out, reads);
+    byPart.set(part, out);
+  }
+  if (trackRead) supplyReads.get(out)?.forEach(trackRead);
   return out;
 }
 
-function compute(elements: Elements, part: PartInstance, type: PartTypeElement): AssetValues {
+function compute(elements: Elements, part: PartInstance, type: PartTypeElement, reads?: Set<string>): AssetValues {
   const def = type.definition;
   const problems: string[] = [];
   const text = (name: string): AssetValue<string> => {
@@ -316,7 +318,7 @@ function compute(elements: Elements, part: PartInstance, type: PartTypeElement):
     ? { value: { id: room.id, kind: roomKind === "space" ? "space" : "room", number: nonBlank(room.number), name: room.name }, basis: "inferred", from: SPACE_FROM }
     : MISSING;
   const linkProblems: string[] = [];
-  const { systems, from } = systemsOf(elements, part, linkProblems);
+  const { systems, from } = systemsOf(elements, part, linkProblems, reads);
   problems.push(...linkProblems);
   // A link it can't read is said on the value too, as a stored value it can't read is.
   const systemProblem = linkProblems.length ? { problem: linkProblems.join("; ") } : {};

@@ -19,6 +19,7 @@ import {
   type PartTypeDefinition,
   type Revision,
 } from "../src";
+import { NETWORK_ADAPTER_POINT } from "../src/connections/adapter-point";
 import { contribute, definePack, PACK_CONTRACT_VERSION, PackSet, withPackSet } from "../src/packs";
 import { openScheduleWithFallback } from "../src/schedules/engine";
 
@@ -207,15 +208,17 @@ describe("asset register: electrical systems from served-from links (#2263)", ()
     const base = serviceById("domestic_cold_water");
     if (!base) throw new Error("Missing reference service");
     const adapter = "zzasset.utility";
-    const service = { ...base, id: "zzasset.water", adapter, label: "Utility", assetSupplyBasis: "the utility supply links" };
+    const service = { ...base, id: "zzasset.water", adapter, label: "Utility" };
+    const assetSupply = { serviceId: service.id, basis: "the utility supply links" };
     const addOn = definePack({ id: "zzasset", name: "Test supply", version: "1.0.0", kernel: `^${PACK_CONTRACT_VERSION}` }, [
       contribute(SERVICE_POINT, [service]),
+      contribute(NETWORK_ADAPTER_POINT, [{ id: adapter, assetSupply }]),
     ]);
     const m = model([], { "f-lp1": { adapter } });
     expect(row(m, "lp-1").system.basis).toBe("missing");
     withPackSet(PackSet.create([addOn]), () => {
       expect(row(m, "lp-1").system).toMatchObject({
-        from: service.assetSupplyBasis, value: [{ name: "Utility: T-1 to LP-1", complete: true }],
+        from: assetSupply.basis, value: [{ name: "Utility: T-1 to LP-1", complete: true }],
       });
     });
     expect(row(m, "lp-1").system.basis).toBe("missing");
@@ -246,5 +249,64 @@ describe("asset register schedule: the power system prints live (#2263)", () => 
     expect(systemColumn(model())).toEqual({ swbd: "MISSING", "t-1": "Power: SWBD-2,4,6", "lp-1": "Power: SWBD-2,4,6 > T-1 to LP-1" });
     const moved = model([], { "f-t1": { ...model()["f-t1"], source: { elementId: "swbd", port: "bus", positions: [8, 10, 12] } } });
     expect(systemColumn(moved)).toMatchObject({ "lp-1": "Power: SWBD-8,10,12 > T-1 to LP-1" });
+  });
+
+  it("invalidates only exact upstream reads after a move, source rename, and link change", () => {
+    const extra = Array.from({ length: 100 }, (_, n) => part(`extra${n}`, `P-${n}`, "t.panel"));
+    const definition = assetRegisterScheduleDefinition({ categories: ["electrical_equipment"] });
+    const session = openScheduleWithFallback(state(model(extra)), definition, { viewId: "v", revision: 1 as Revision });
+    expect(session.reads?.().kinds).toEqual(expect.arrayContaining(["service_link", "part"]));
+    const touched = new Set<string>();
+    const apply = (revision: number, id: string, elements: Record<string, BimElement>) => {
+      touched.clear();
+      const observed = { ...elements };
+      for (const { id } of extra) {
+        const current = elements[id];
+        if (current?.kind !== "part") throw new Error("Missing test panel");
+        observed[id] = { ...current, get mark() { touched.add(id); return current.mark; } };
+      }
+      session.apply({ model: state(observed), revision, changedIds: [id] });
+      const grid = session.rows();
+      const col = grid.values.get("system");
+      return col?.type === "text" ? col.values[grid.elementIds.indexOf("lp-1")] : null;
+    };
+    const moved = model(extra, { extra5: { position: { x: 4000, y: 2000 } } });
+    apply(2, "extra5", moved);
+    expect([...touched]).toEqual(["extra5"]);
+    const renamed = { ...moved, swbd: part("swbd", "MAIN", "t.swbd", { feeds: ["f-t1"] }) };
+    expect(apply(3, "swbd", renamed)).toBe("Power: MAIN-2,4,6 > T-1 to LP-1");
+    expect(touched.size).toBe(0);
+    const feeder = link("f-t1", "swbd", [["t-1", "primary"]]);
+    expect(apply(4, "f-t1", { ...renamed, "f-t1": feeder })).toBe("Power: MAIN to T-1 > T-1 to LP-1");
+    expect(touched.size).toBe(0);
+  });
+
+  it("recomputes the gaps total when a feeder disappears, then repairs the same rows", () => {
+    const session = openScheduleWithFallback(state(model()), assetRegisterScheduleDefinition({ categories: ["electrical_equipment"] }), { viewId: "v", revision: 1 as Revision });
+    const original = session.rows().totals?.get("missing_count")?.value;
+    if (original === undefined) throw new Error("Missing register total");
+    const elements = model();
+    delete elements["f-t1"];
+    const remove = session.apply({ model: state(elements), revision: 2, changedIds: [], removedIds: ["f-t1"] });
+    expect(remove.upserts.map((row) => row.rowKey).sort()).toEqual(["lp-1", "t-1"]);
+    expect(remove.totals?.missing_count?.value).toBe(original + 1);
+    const restore = session.apply({ model: state(model()), revision: 3, changedIds: ["f-t1"] });
+    expect(restore.totals?.missing_count?.value).toBe(original);
+  });
+
+  it("readmits a filtered-out asset when its missing upstream link appears", () => {
+    const definition = assetRegisterScheduleDefinition({ categories: ["electrical_equipment"] });
+    const elements = model();
+    delete elements["f-t1"];
+    const session = openScheduleWithFallback(state(elements), {
+      ...definition, filters: [...definition.filters, { path: "asset_system", op: "equals", value: "Power: SWBD-2,4,6 > T-1 to LP-1" }],
+    }, { viewId: "v", revision: 1 as Revision });
+    expect(session.rows().elementIds).toEqual([]);
+    session.apply({ model: state(model()), revision: 2, changedIds: ["f-t1"] });
+    expect(session.rows().elementIds).toEqual(["lp-1"]);
+    session.apply({ model: state(model([], { swbd: { mark: "MAIN" } })), revision: 3, changedIds: ["swbd"] });
+    expect(session.rows().elementIds).toEqual([]);
+    session.apply({ model: state(model()), revision: 4, changedIds: ["swbd"] });
+    expect(session.rows().elementIds).toEqual(["lp-1"]);
   });
 });

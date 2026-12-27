@@ -1,5 +1,6 @@
 import {
   builtinPartType,
+  elementsOfKind,
   withLeadTime,
   type LeadTimeInput,
   ASSET_CARE_KEYS,
@@ -3235,8 +3236,11 @@ export const parts = {
    */
   setWarrantyStart(ctx: ScriptContext, partRef: string, date: string | null): { readonly partId: string } {
     const partId = onWorking(ctx, "parts.setWarrantyStart", (model) => {
+      const exact = model.elements[partRef];
       const low = partRef.trim().toLowerCase();
-      const part = Object.values(model.elements).find((e): e is Extract<typeof e, { kind: "part" }> => e.kind === "part" && (e.id === partRef || e.mark.trim().toLowerCase() === low));
+      const matches = exact?.kind === "part" ? [exact] : low ? elementsOfKind(model.elements, "part").filter((e) => e.mark.trim().toLowerCase() === low) : [];
+      if (matches.length > 1) throw new ScriptRunError(`parts.setWarrantyStart: more than one placed part has mark "${partRef}". Pass the part ID instead.`);
+      const part = matches[0];
       if (!part) throw new ScriptRunError(`parts.setWarrantyStart: no placed part "${partRef}" (by id or mark).`);
       const type = model.elements[part.typeId];
       if (type?.kind !== "part_type" || !type.definition.instanceParams.some((p) => p.name === WARRANTY_START_PARAM)) {

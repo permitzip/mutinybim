@@ -19,11 +19,11 @@ const asset = {
   writer: locked(EDIT_TYPE),
 } as const;
 /** Fields that read the system: also the served-from links and the parts up the supply chain (their marks name it). */
-const withLinks = { deps: { elementKinds: [...asset.deps.elementKinds, "service_link", "part"], connections: true, sources: true } } as const;
+const withLinks = { deps: { ...asset.deps, trackedKinds: ["service_link", "part"] } } as const;
 
 const read = (f: (v: AssetValues) => string | number | null): FieldReader => (el, ctx) => {
   if (el.kind !== "part" || el.planned !== undefined) return null;
-  const v = assetValuesOf(ctx.elements, el);
+  const v = assetValuesOf(ctx.elements, el, ctx.trackRead);
   return v ? f(v) : null;
 };
 

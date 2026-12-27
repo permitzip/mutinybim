@@ -10,7 +10,7 @@
  * system is the power chain read up their served-from feeders.
  */
 import {
-  assetRegister, buildSheetSceneFor, planCommit, sceneToSvg, withUpgradePolicy,
+  assetRegister, buildSheetSceneFor, planCommit, sceneToSvg, sheetProof, withUpgradePolicy,
   EXPECTED_LIFE_YEARS_PARAM, WARRANTY_START_PARAM,
   type Changeset, type Command, type ModelState,
 } from "@permitzip/bim-kernel";
@@ -83,6 +83,8 @@ describe("Showcase G-970: asset register for handover", () => {
   it("prints the register: MISSING for values not held, gaps totalled", () => {
     const w = words(model);
     expect(w.join(" ")).toContain("WARRANTY TO");
+    expect(sheetProof(model, ASSET_REGISTER_SHEET, { projectName: "Showcase" }).counts.value_mismatch).toBe(0);
+    expect(w.join(" ")).toContain("Power: MDP-1,3,5 > HP-1-2,4,6");
     expect(w).toEqual(expect.arrayContaining(["2028-09-01", "2029-08-15", "A.O. Smith", "DRE-52-18", "GAPS"]));
     expect(w.join(" ")).toContain("Power: MDP-2,4,6 > T-1 to LP-1");
     expect(w.filter((t) => t === "MISSING").length).toBeGreaterThan(30);
@@ -112,6 +114,7 @@ describe("Showcase G-970: asset register for handover", () => {
     expect(after).not.toBe(before);
     expect(words(edited).join(" ")).toContain("MDP-14,16,18");
     expect(words(edited).join(" ")).not.toContain("MDP-2,4,6");
+    expect(sheetProof(edited, ASSET_REGISTER_SHEET, { projectName: "Showcase" }).counts.value_mismatch).toBe(0);
     const { model: restored } = commit(edited, { type: "undo", revision: changeset.revision }, [changeset]);
     expect(print(restored)).toBe(before);
   });
