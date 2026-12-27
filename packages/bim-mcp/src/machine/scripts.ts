@@ -189,18 +189,26 @@ export function createScriptMachineService(options: ScriptMachineServiceOptions)
   let running = 0;
 
   const short = (id: string) => id.slice(0, 8);
-  const taken = () => [...runs.values()].filter((r) => r.status !== "done").length;
-  const waiting = () => queue.filter((r) => r.status === "queued").length;
+  // Forgetting a running script drops its result address, but the box is still busy.
+  const taken = () => running + [...runs.values()].filter((r) => r.status === "receiving" || r.status === "queued").length;
+  const releaseRequest = (run: Run) => {
+    if (run.status === "queued") {
+      const at = queue.indexOf(run);
+      if (at >= 0) queue.splice(at, 1);
+    }
+    delete run.request;
+  };
   const notify = (run: Run) => {
     for (const wake of [...run.waiters]) wake();
   };
   const settle = (run: Run, result: ScriptRunResult) => {
     if (run.status === "done") return;
     clearTimeout(run.expire);
+    releaseRequest(run);
     run.status = "done";
     run.result = result;
-    delete run.request;
     notify(run);
+    if (runs.get(run.id) !== run) return; // A forgotten run needs no result retention timer.
     run.forget = setTimeout(() => {
       if (runs.get(run.id) === run) runs.delete(run.id);
     }, SCRIPT_MACHINE_LIMITS.keepResultMs);
@@ -269,8 +277,8 @@ export function createScriptMachineService(options: ScriptMachineServiceOptions)
     }
     if (taken() >= maxRunning + maxQueued) {
       req.resume();
-      log(`run ${short(id)} refused: busy (${running} running, ${waiting()} waiting)`);
-      return reply.refuse(503, "busy", BUSY_WORDS(running, waiting()));
+      log(`run ${short(id)} refused: busy (${running} running, ${queue.length} waiting)`);
+      return reply.refuse(503, "busy", BUSY_WORDS(running, queue.length));
     }
     const run: Run = { id, status: "receiving", queuedAt: now(), inBytes: 0, waiters: new Set() };
     runs.set(id, run);
@@ -317,11 +325,11 @@ export function createScriptMachineService(options: ScriptMachineServiceOptions)
       // A run that can't get a turn soon is refused as busy rather than left waiting past its client.
       run.expire = setTimeout(() => {
         if (run.status !== "queued") return;
-        settle(run, { ok: false, code: "runner_error", message: BUSY_WORDS(running, waiting() - 1), ms: 0 });
+        settle(run, { ok: false, code: "runner_error", message: BUSY_WORDS(running, queue.length - 1), ms: 0 });
         log(`run ${short(id)} waited ${maxQueueWaitMs} ms for a turn; refused as busy`);
       }, maxQueueWaitMs);
       run.expire.unref();
-      log(`run ${short(id)} accepted: ${body.length} bytes (${inflated.length} unpacked), ${running} running, ${waiting()} waiting`);
+      log(`run ${short(id)} accepted: ${body.length} bytes (${inflated.length} unpacked), ${running} running, ${queue.length} waiting`);
       pump();
       return reply.json(202, answerOf(run));
     } catch (err) {
@@ -358,6 +366,7 @@ export function createScriptMachineService(options: ScriptMachineServiceOptions)
     if (run) {
       clearTimeout(run.forget);
       clearTimeout(run.expire);
+      releaseRequest(run);
       runs.delete(id);
       if (run.status !== "done") log(`run ${short(id)} forgotten by its client`);
     }
@@ -440,7 +449,7 @@ export function createScriptMachineService(options: ScriptMachineServiceOptions)
         plain(res, 500, "failed", "The script machine couldn't answer. Nothing was saved.");
       });
     },
-    stats: () => ({ running, queued: waiting(), kept: runs.size }),
+    stats: () => ({ running, queued: queue.length, kept: runs.size }),
     close() {
       for (const run of runs.values()) {
         clearTimeout(run.forget);
