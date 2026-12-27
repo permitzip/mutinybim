@@ -256,7 +256,7 @@ export { PLAY_MODEL_ID, makePlayCopy, playCopy, playStartView, updatePlayCopy, t
 export * from "./use/settings";
 export * from "./use/ride-schema";
 export * from "./use/ride";
-export { ReadIndex, readingKinds, withElementReads, type ElementReads } from "./elements/reads";
+export { notingReads, ReadIndex, readingKinds, withElementReads, type ElementReads } from "./elements/reads";
 export * from "./part-model/avatar";
 export * from "./part-model/avatar-gait";
 export { avatarSteps } from "./part-model/avatar-cycle";
@@ -342,6 +342,7 @@ export * from "./spaces/nesting";
 export * from "./spaces/separators";
 export * from "./spaces/boundary-facts";
 export * from "./spaces/similar-spaces";
+export * from "./spaces/space-assemblies";
 export * from "./export/ifc-relation-point";
 export * from "./connections/connector-faces";
 export * from "./catalog/connection-field-point";

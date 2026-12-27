@@ -832,6 +832,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["commissioning", "commissioning checklist", "functional test", "start-up", "fan", "pump", "design target", "airflow at design", "equipment checklist", "live block", "handover"],
   },
   {
+    name: "install-progress",
+    title: "Installed status and progress against the 4D plan",
+    builds: "Draws four walls, puts them in two dated construction stages with a hand-entered percent, records two walls installed and one inspected with schedule.setInstallStatus, reads progress on a day with schedule.progress (plan state, % by count and by length, the recorded percent and whether they disagree, the late walls), reads one wall's status back, and places the same table on a new sheet as a live block.",
+    topics: ["installed", "install status", "progress", "4d", "construction stage", "late", "percent complete", "inspected", "site", "live block"],
+  },
+  {
     name: "install-sheet",
     title: "Install sheet for one assembly",
     builds: "Places a rooftop unit on its curb with a supply duct, a disconnect and a condensate trap, writes three install steps (each naming its elements and an instruction), reads them with documents.installSequence (each step's parts list; the trap is reported as in no step) and puts them on a new sheet M-731 with documents.installSheet: a live block and one isometric per step.",
@@ -2122,8 +2128,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     name: "similar-spaces",
     title: "Rooms like this one",
     fixture: "showcase",
-    builds: "Ranks the model's other rooms by how like office 219A they are on use, area, aspect, ceiling height, exterior wall length and doors, with weights the script chooses (G-965 on Showcase). Each match lists every property's closeness, names a property a room can't give as missing with the reason, and lists the wall types, part types and open questions it has that 219A hasn't.",
-    topics: ["similar rooms", "similar spaces", "rooms like this one", "find similar rooms", "precedent", "compare rooms", "room comparison", "same use", "like this room", "reuse what worked", "building.similarSpaces", "G-965"],
+    builds: "Ranks the model's other rooms by how like office 219A they are on use, area, aspect, ceiling height, exterior wall length, doors and assemblies (the layer sets of the walls, the slab under and the slab or roof over each room), with weights the script chooses (G-965 on Showcase). Each match lists every property's closeness, names a property a room can't give as missing with the reason, and lists the wall types, part types and open questions it has that 219A hasn't.",
+    topics: ["similar rooms", "similar spaces", "rooms like this one", "find similar rooms", "precedent", "compare rooms", "room comparison", "same use", "like this room", "reuse what worked", "building.similarSpaces", "G-965", "same wall assemblies", "layer sets", "compare assemblies"],
   },
   {
     name: "export-ifc",
@@ -2537,6 +2543,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Reads the imported supply duct on Showcase G-937: the end cap on its start, read from a one-opening fitting the file left the kind of unsaid, and its two takeoffs, each set off the centre of the face it leaves through, with how far along the duct and across the face. Then reads which way an upright duct beside it is turned. Makes no edits.",
     fixture: "showcase",
     topics: ["ifc", "import", "imported", "fitting", "end cap", "takeoff", "tap", "tap offset", "IfcDuctFitting", "duct", "duct branches", "G-937", "upright duct", "which way is the riser turned"],
+  },
+  {
+    name: "ifc-pitched-reducer",
+    title: "Read the pitched drain reducer an imported drain came in with on sheet G-938",
+    builds: "Reads the imported 100 PVC drain on Showcase G-938, which falls 1/4\" per ft into a manhole's level inlet through a straight reducer laid along the drain: the transition on the drain's end, with the IFC file's GlobalId and its pitch in inches per foot. Makes no edits.",
+    fixture: "showcase",
+    topics: ["ifc", "import", "imported", "fitting", "reducer", "transition", "pitched", "drain", "sanitary", "manhole", "IfcPipeFitting", "round trip", "G-938", "pitched reducer", "reducer into a manhole"],
   },
   {
     name: "room-wall-finishes",

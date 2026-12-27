@@ -8,6 +8,7 @@ import { evaluateSheet } from "./evaluate";
 import type { CalcSheetEvaluation, CalcSheetSpec, CalcTableSource } from "./types";
 import { QUANTITY_CHANGE_SHEET } from "./quantity-change";
 import { COMMISSIONING_CHECKLIST_SHEET } from "./commissioning-checklist";
+import { INSTALL_PROGRESS_SHEET } from "./install-progress";
 import { INSTALL_SEQUENCE_SHEET } from "./install-sequence";
 
 /**
@@ -91,6 +92,7 @@ const tableOf = (set: PackSet): ReadonlyMap<string, CalcSheetTemplateRow> => new
 const KERNEL_CALC_SHEETS: ReadonlyMap<string, CalcSheetTemplateRow> = new Map([
   [QUANTITY_CHANGE_SHEET.id, QUANTITY_CHANGE_SHEET],
   [COMMISSIONING_CHECKLIST_SHEET.id, COMMISSIONING_CHECKLIST_SHEET],
+  [INSTALL_PROGRESS_SHEET.id, INSTALL_PROGRESS_SHEET],
   [INSTALL_SEQUENCE_SHEET.id, INSTALL_SEQUENCE_SHEET],
 ]);
 

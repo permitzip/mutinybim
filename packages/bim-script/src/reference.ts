@@ -6158,7 +6158,15 @@ export interface SpaceOccupancy {
   readonly statement: string;
 }
 /** \`building.similarSpaces\`: what to compare. Weights 0 or above, at least one above 0; none ship as the right ones. */
-export type SimilarSpaceProperty = "use" | "area" | "aspect" | "ceilingHeight" | "exteriorWallLength" | "doors";
+export type SimilarSpaceProperty = "use" | "area" | "aspect" | "ceilingHeight" | "exteriorWallLength" | "doors" | "assemblies";
+/** The parts of the assemblies around a room: the walls along its edges, the slab under it, the slab or roof over it. */
+export type SpaceAssemblyPart = "walls" | "floor" | "above";
+/** One layer set around a room: its layers (exterior or top first, 0 mm left out), the elements it was read from and its share of the part (wall length or floor area). */
+export interface SpaceAssembly { readonly layerSetId: string; readonly name: string; readonly thicknessMm: number; readonly layers: readonly { readonly materialId: string; readonly thicknessMm: number }[]; readonly elementIds: readonly string[]; readonly share: number }
+/** One part of a room's assemblies, or why it can't be read (a wall with no layer set, one the model doesn't have, no slab under it). */
+export type SpaceAssemblyRead = { readonly assemblies: readonly SpaceAssembly[]; readonly missing?: undefined } | { readonly assemblies: null; readonly missing: string };
+/** One part beside the query's: close 0 to 1 (share matched with the most alike share, by layers, thickness and materials), null with \`missing\` when either room can't give it. */
+export interface SimilarAssemblyPart { readonly part: SpaceAssemblyPart; readonly query: readonly SpaceAssembly[] | null; readonly match: readonly SpaceAssembly[] | null; readonly close: number | null; readonly missing?: { readonly side: "query" | "match" | "both"; readonly reason: string } }
 export interface SimilarSpacesSpec { readonly to: string; readonly by: Readonly<Partial<Record<SimilarSpaceProperty, number>>>; readonly limit?: number }
 /** One property of one room: its value (use id, m2, long/short ratio, mm, m, count), or why it has none. */
 export type SpaceTrait = { readonly value: number | string; readonly missing?: undefined } | { readonly value: null; readonly missing: string };
@@ -6167,12 +6175,15 @@ export interface SpaceTraits {
   readonly spaceId: string; readonly number: string; readonly name: string; readonly levelId: string | null;
   readonly traits: Readonly<Record<SimilarSpaceProperty, SpaceTrait>>;
   readonly wallTypes: readonly string[]; readonly partTypes: readonly string[]; readonly openQuestions: readonly SimilarSpaceQuestion[];
+  readonly assemblies: Readonly<Record<SpaceAssemblyPart, SpaceAssemblyRead>>;
 }
 /** One property of a match beside the query: close 0 to 1 (1 the same), null with \`missing\` when either room can't give it. */
 export interface SimilarSpaceComparison {
   readonly name: SimilarSpaceProperty; readonly unit: string; readonly weight: number;
   readonly query: number | string | null; readonly match: number | string | null; readonly close: number | null;
   readonly missing?: { readonly side: "query" | "match" | "both"; readonly reason: string };
+  /** On \`assemblies\` only: walls, floor and the slab or roof above, each beside the query's. A part either room can't give counts 0. */
+  readonly parts?: readonly SimilarAssemblyPart[];
 }
 export interface SimilarSpaceMatch {
   readonly spaceId: string; readonly number: string; readonly name: string; readonly levelId: string | null;
@@ -12737,6 +12748,37 @@ export interface BillOfMaterialsRow {
 export interface BillOfMaterialsProblem { readonly typeId: string; readonly message: string }
 /** notSelected: type ids with no manufacturer. problems: stored values not used (a lead time with no source). */
 export interface BillOfMaterials { readonly rows: readonly BillOfMaterialsRow[]; readonly notSelected: readonly string[]; readonly longLeadOverWeeks: number | null; readonly problems: readonly BillOfMaterialsProblem[] }
+/** An element's installed status (#2291). not_started: nothing recorded (or nothing by the day read). */
+export type InstallStatus = "not_started" | "installed" | "inspected";
+/** schedule.setInstallStatus. on: YYYY-MM-DD, required for installed and inspected, left out for not_started. replace: change a step already recorded, or go back to not started. */
+export interface SetInstallStatusSpec { readonly status: InstallStatus; readonly on?: string; readonly by?: string; readonly replace?: boolean }
+/** One element's recorded status. problem: why its stored record can't be read (it then reads not_started). */
+export interface InstallStatusRow { readonly id: string; readonly status: InstallStatus; readonly installed: { readonly on: string; readonly by?: string } | null; readonly inspected: { readonly on: string; readonly by?: string } | null; readonly problem?: string }
+/** missing: ids asked for that aren't in the model. */
+export interface InstallStatusRead { readonly rows: readonly InstallStatusRow[]; readonly missing: readonly string[] }
+/** schedule.progress / schedule.progressBlock. on: YYYY-MM-DD (the kit never reads the clock). stages omitted: every stage; empty: none. disagreeOver: percentage points, default 10. */
+export interface ScheduleProgressOptions { readonly on: string; readonly stages?: readonly string[]; readonly disagreeOver?: number }
+/** One measure of a stage's elements, in SI (unit). installed: those installed by the day. */
+export interface InstallQuantity { readonly key: string; readonly label: string; readonly unit: string; readonly planned: number; readonly installed: number; readonly elementCount: number }
+/** A stage on the day. plannedState "complete" means due done (finish on or before the day). percentByQuantity null with several measures (see quantities). disagreement: recorded and counted percents further apart than disagreeOver. late: due done, not recorded installed by the day. recordedAfter: installed only after the day, not counted. */
+export interface StageInstallProgress {
+  readonly stageId: string; readonly name: string; readonly kind: "task" | "milestone";
+  readonly plannedStart: string | null; readonly plannedFinish: string | null;
+  readonly plannedState: "not-started" | "in-progress" | "complete" | "undated"; readonly plannedPercent: number | null;
+  readonly elementCount: number; readonly installed: number; readonly inspected: number;
+  readonly percentByCount: number | null; readonly percentByQuantity: number | null; readonly quantities: readonly InstallQuantity[]; readonly unmeasured: readonly string[];
+  readonly recordedPercent: number | null; readonly disagreement: { readonly recorded: number; readonly counted: number; readonly difference: number } | null;
+  readonly late: readonly string[]; readonly recordedAfter: readonly string[];
+}
+export interface InstallProgressProblem { readonly elementId: string; readonly message: string }
+/** totals: over the stages read. unstaged: with every stage read, elements recorded installed in no stage. problems: records that can't be read (counted not installed). */
+export interface InstallProgress {
+  readonly on: string; readonly disagreeOver: number; readonly stages: readonly StageInstallProgress[];
+  readonly totals: { readonly elements: number; readonly installed: number; readonly inspected: number; readonly late: number; readonly percentByCount: number | null };
+  readonly unstaged: readonly string[]; readonly problems: readonly InstallProgressProblem[];
+}
+/** Pass template and options to documents.placeCalcBlock. */
+export interface ProgressBlock { readonly template: string; readonly options: Readonly<Record<string, string | number>> }
 export interface CascadeShiftItem {
   readonly stageId: string; readonly name: string; readonly beforeStart: string; readonly beforeFinish: string;
   readonly afterStart: string; readonly afterFinish: string; readonly deltaDays: number; readonly reason: string;
@@ -14413,6 +14455,8 @@ export interface IfcRunFitting {
   readonly elementId: string; readonly fittingType: string; readonly label: string; readonly ifcGlobalId: string | null;
   readonly at: { readonly x: number; readonly y: number; readonly z: number }; readonly on: "start" | "end" | "branch";
   readonly branch?: { readonly s: number; readonly face: string; readonly t: number; readonly dir?: { readonly x: number; readonly y: number } };
+  /** An elbow, transition or cap on the start or end: rise per foot of plan of its steepest non-plumb opening, inches (0: level). Absent on a branch or when every opening is plumb. */
+  readonly pitchInPerFt?: number;
 }
 export interface IfcRunFittingsRead { readonly runId: string; readonly ifcGlobalId: string | null; readonly fittings: readonly IfcRunFitting[] }
 export interface SightlineTableSpec { readonly study: SightlineStudyResult; readonly name?: string; readonly discipline?: string; readonly id?: string }
