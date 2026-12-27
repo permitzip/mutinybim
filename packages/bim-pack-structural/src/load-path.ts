@@ -506,7 +506,7 @@ export function beamEndColumnFit(model: StructureModel, beamId: string, end: "st
   const at = end === "start" ? body.start : body.end;
   const z = end === "start" ? body.startZMm : body.endZMm;
   const bearings = columnSupportCandidates(model, buckets, body, at, z);
-  const [bearing] = bearings.sort((a, b) => planDistanceMm(a, at)! - planDistanceMm(b, at)!);
+  const [bearing] = bearings.sort((a, b) => dist(a.position, at) - dist(b.position, at));
   if (bearing) return { column: bearing, fit: "bears", ...(bearings.length > 1 ? { ambiguous: true } : {}) };
   const { columns, through } = columnsThrough(model, body, end, (p) => beamBodiesNear(model.elements)(p), buckets);
   const [below] = [...columns].sort((a, b) => dist(a.position, at) - dist(b.position, at));
