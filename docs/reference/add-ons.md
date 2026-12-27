@@ -239,7 +239,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Derived-zone rules | 1 |
 | Element classes | 33 |
 | Element kinds | 3 |
-| Field providers | 3 |
+| Field providers | 4 |
 | Field resolvers | 4 |
 | IFC relationships | 1 |
 | Linked model categories in plans | 1 |
@@ -261,7 +261,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Surface faces | 1 |
 | Symbols | 17 |
 | Tag style presets | 6 |
-| Values a guest's walk reads | 8 |
+| Values a guest's walk reads | 10 |
 | View graphics | 1 |
 | Zone purposes | 1 |
 
