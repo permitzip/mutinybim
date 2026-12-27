@@ -62,7 +62,9 @@ it("merging sub-rooms back plans their units for the room", () => {
 
 it("delete_elements refuses while a unit is planned for the room, or lets the unit go on without it", () => {
   const m = office();
-  expect(m.refused({ type: "delete_elements", ids: ["s-101"], policy: "refuse" })).toMatch(/1 planned part that names it \(P1\)/);
+  const refusal = m.refused({ type: "delete_elements", ids: ["s-101"], policy: "refuse" });
+  expect(refusal).toMatch(/1 planned part that names it \(P1\)/);
+  expect(refusal).toContain("Use disconnect to keep the planned parts and clear their room assignment");
   for (const policy of ["disconnect", "cascade"] as const) {
     const each = office();
     each.ok({ type: "delete_elements", ids: ["s-101"], policy });
@@ -72,4 +74,13 @@ it("delete_elements refuses while a unit is planned for the room, or lets the un
   // Both at once: nothing is left to rewrite.
   m.ok({ type: "delete_elements", ids: ["s-101", "in-room"], policy: "refuse" });
   expect(m.head.elements["in-room"]).toBeUndefined();
+});
+
+it("counts each planned unit just once when deleting both the room and the unit type", () => {
+  const m = office();
+  const result = executeCommand(m.head, { type: "delete_elements", ids: ["s-101", "type-panel208"], policy: "refuse" });
+  if (result.ok) throw new Error("the type still has units");
+  expect(result.error.elementIds.filter((id) => id === "in-room")).toHaveLength(1);
+  expect(result.error.message).not.toContain("1 planned part that names it");
+  expect(planned(m, "in-room")?.spaceHint).toBe("s-101");
 });

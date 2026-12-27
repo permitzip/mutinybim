@@ -1090,7 +1090,12 @@ function deleteElements(model: ModelState, command: Extract<PartCommand, { type:
   const zoneRefs = zonesNaming(model, plan.removed);
   // Parts planned for a room that is going, which stay.
   const goingSpaces = new Set([...plan.removed].filter((id) => model.elements[id]?.kind === "space"));
-  const plannedRefs = goingSpaces.size === 0 ? [] : plannedForSpaces(model.elements, goingSpaces).filter((part) => !plan.removed.has(part.id));
+  const plannedRefs: PartInstance[] = [];
+  if (goingSpaces.size > 0) {
+    // A unit may already be a hard dependent of a type being deleted in the same operation.
+    const accounted = new Set([...plan.removed, ...plan.blocking]);
+    for (const part of plannedForSpaces(model.elements, goingSpaces)) if (!accounted.has(part.id)) plannedRefs.push(part);
+  }
   const described = descriptionsOf(descriptions, plan.removed, new Set(ids));
   const recordRefs = described.filter((el) => !plan.removed.has(el.id));
   if (plan.blocking.length > 0 || (command.policy === "refuse" && (cutsOutside.length > 0 || zoneRefs.length > 0 || plannedRefs.length > 0 || recordRefs.length > 0))) {
@@ -1111,7 +1116,12 @@ function deleteElements(model: ModelState, command: Extract<PartCommand, { type:
     if (command.policy === "refuse" && recordRefs.length > 0) {
       what.push(`${plural(recordRefs.length, "record")} that ${recordRefs.length === 1 ? "describes" : "describe"} it (${describedRecordList(recordRefs)})`);
     }
-    const options = command.policy === "refuse" ? "Delete them too, or cut the connections and keep the rest" : "Delete them too";
+    let options = command.policy === "refuse" ? "Delete them too, or cut the connections and keep the rest" : "Delete them too";
+    if (command.policy === "refuse" && plannedRefs.length > 0) {
+      options = plan.blocking.length > 0
+        ? "Review the dependent items before using cascade. The room assignment alone never deletes a planned part"
+        : "Use disconnect to keep the planned parts and clear their room assignment";
+    }
     const zoneIds = command.policy === "refuse" ? [...zoneRefs, ...plannedRefs, ...recordRefs].map((el) => el.id) : [];
     refuse("has_dependents", `Nothing deleted: this would leave ${what.join(" and ")} pointing at nothing. ${options}.`, [...plan.blocking, ...zoneIds, ...ids]);
   }
