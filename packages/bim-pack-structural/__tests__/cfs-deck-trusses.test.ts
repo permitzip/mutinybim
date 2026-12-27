@@ -225,7 +225,7 @@ describe("a steel floor on supplier trusses", () => {
         } });
       });
       const deck = read(model, "SF");
-      expect(errorsOf(deck)).toEqual([]);
+      expect(errorsOf(deck)).toEqual(offset ? ["design-over: Truss FT1: Spacing 48 against 24.5 in."] : []);
       expect(deck.findings.filter(f => f.code === "truss-spacing")).toHaveLength(offset ? 3 : 0);
       const design = row(deck, "Truss FT1");
       expect(design.checks.find(c => c.key === "spacing")?.ratio).toBeCloseTo((offset ? 48 : 24) / (24 + 13 / 25.4));
