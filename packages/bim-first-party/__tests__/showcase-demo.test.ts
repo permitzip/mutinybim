@@ -957,9 +957,9 @@ describe("createShowcaseDemoModel", () => {
     expect(count("grid")).toBe(30 + hallAxes.length + DEFAULT_CROP_GRIDS.length + RING_GRID_IDS.rings.length + RING_GRID_IDS.radials.length);
     // Three building roofs plus the P-001 vent detail, M-212 wing, A-202 partition,
     // A-501 cool roof, A-1097 gable roof, A-1110 clay barrel tile gable, the M-307 stand-in roof, A-203's five bays, the one A-204's
-    // sloped wall follows, A-205's three, the A-1109 gable roof with openings
+    // sloped wall follows, A-205's three, the A-1109 gable roof with openings and the lean-to beside it,
     // S-610's framed gable, S-611's two-story house, S-612's, S-613's, S-615's and S-624's, and S-625's four.
-    expect(count("architecture.roof")).toBe(29);
+    expect(count("architecture.roof")).toBe(30);
     // The building's own, and the one in S-623's framed bay.
     expect(count("architecture.stair")).toBe(2);
     expect(count("part")).toBeGreaterThanOrEqual(70);
@@ -1418,6 +1418,7 @@ describe("createShowcaseDemoModel", () => {
       "E-204",
       "E-205",
       "E-206",
+      "E-207",
       "G-011",
       "G-023",
       "G-024",
@@ -1501,6 +1502,7 @@ describe("createShowcaseDemoModel", () => {
       "G-945",
       "G-946",
       "G-950",
+      "G-955",
       "G-965",
       "G-970",
       "G-975",
@@ -2270,6 +2272,11 @@ describe("createShowcaseDemoModel", () => {
         // A small cropped ceiling plan: RS-1's two holes ringed live and listed in a live block (no hand-drawn rings).
         expect(scene.primitives.filter((p) => p.kind === "text" && /^A[12]$/.test(p.text))).toHaveLength(2);
         expect(scene.textBlocks?.some((block) => block.itemId === "block-e105-anchor-points")).toBe(true);
+      } else if (sh.number === "E-207") {
+        // A conduit drawn round a column, and the table of routes it was picked from.
+        const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        for (const text of ["1\" EMT", "North of the column", "21.1", "Runs into the column"]) expect(printed.replace(/&quot;/g, '"')).toContain(text);
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-e207-basis")).toBe(true);
       } else if (sh.number === "M-408") {
         // One table of worked airflows and what they leave out.
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
@@ -3022,8 +3029,8 @@ describe("createShowcaseDemoModel", () => {
     }
     expect([...lp.problems].sort()).toEqual(SHOWCASE_LOAD_PATH_WARNINGS);
     expect(lp.beams.length).toBeGreaterThanOrEqual(68);
-    expect(lp.columns.filter((c) => !bay.has(c.id)).length).toBe(62); // 48 campus columns + S-501's four PC24X24s + two on S-507 + two on S-533 + S-603's PC-6 through the tees' joint + A-203's four posts + A-204's one
-    expect(lp.footings.filter((f) => !bay.has(f.id)).length).toBe(44); // 38 campus pads + one pile cap + S-501's four + S-603's F-5
+    expect(lp.columns.filter((c) => !bay.has(c.id)).length).toBe(63); // E-207's one + 48 campus columns + S-501's four PC24X24s + two on S-507 + two on S-533 + S-603's PC-6 through the tees' joint + A-203's four posts + A-204's one
+    expect(lp.footings.filter((f) => !bay.has(f.id)).length).toBe(45); // E-207's one + 38 campus pads + one pile cap + S-501's four + S-603's F-5
     // S-531's strip footings carry walls, not columns: the column load path has nothing to give them.
     for (const f of lp.footings.filter((x) => !bay.has(x.id))) {
       expect(f.load.total).toBeGreaterThan(0);

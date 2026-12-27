@@ -49,6 +49,7 @@ import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { levelOf } from "./levels";
 import { runReachability, type ReachableFromOptions, type RunReachability } from "./kit-reachability";
+import { suggestConduitRoutes, type ConduitRouteSuggestions, type ConduitRouteSuggestionSpec } from "./kit-conduit-routes";
 import { onCompleteWorking, onWorking } from "./working";
 import { partTypeRef } from "./part-type-ref";
 import { resolveSheetElement } from "./sheet-reference";
@@ -771,6 +772,11 @@ export const routes = {
   along(ctx: ScriptContext, spec: RouteSpec): RouteHandle {
     assertKnownOptions(spec, ROUTE_OPTIONS, "routes.along");
     return send(ctx, command(ctx, spec));
+  },
+
+  /** Level, square routes for one conduit between two known ends, built on a copy and measured. Draws nothing: a person picks one for `routes.along`. */
+  suggestConduit(ctx: ScriptContext, spec: ConduitRouteSuggestionSpec): ConduitRouteSuggestions {
+    return suggestConduitRoutes(ctx, spec, (route) => command(ctx, route));
   },
 
   /**
