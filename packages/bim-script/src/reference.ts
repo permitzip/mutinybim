@@ -3730,7 +3730,7 @@ export interface ConnectorProduct {
 }
 export interface ConnectorConnection {
   readonly id: string; readonly product?: string;
-  readonly at: { readonly framing: string; readonly members: readonly string[]; readonly end: "a" | "b" | "both" | "top" | "base" } | { readonly lateral: string; readonly chords: readonly string[] }
+  readonly at: { readonly framing: string; readonly members: readonly string[]; readonly end: "a" | "b" | "both" | "between" | "top" | "base" } | { readonly lateral: string; readonly chords: readonly string[] }
     /** Stud lines and trusses a roof uplift set lifts. */
     | { readonly uplift: string; readonly walls: readonly string[]; readonly end: "top" | "base"; readonly where?: "jambs" | "field" } | { readonly uplift: string; readonly trusses: "all" | readonly string[] };
   readonly service?: string; readonly fasteners?: readonly ConnectorFastener[];

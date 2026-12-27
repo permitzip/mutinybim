@@ -3,7 +3,7 @@
  *
  * Wind pressure and members bent up, each against arithmetic worked out here.
  */
-import { upActions, upBending, upPlate, upPlies, upStability, upTension, windEdgeWidth, windKe, windKz, windUplift, type WindSite } from "../src/roof-uplift";
+import { upActions, upBending, upContinuous, upPlate, upPlies, upStability, upTension, windEdgeWidth, windKe, windKz, windUplift, type WindSite } from "../src/roof-uplift";
 
 const site: WindSite = { speedMph: 115, exposure: "C", meanRoofHeightFt: 15, leastWidthFt: 24, enclosure: "enclosed", kzt: 1 };
 
@@ -71,6 +71,21 @@ describe("bent up", () => {
   });
   it("bends the overhang on its own", () => {
     expect(upActions({ lengthIn: 100, pli: 2, points: [], overhangIn: 24 }).overhangMoment).toBe(576);
+  });
+  it("does the statics of a member over three supports, and of one past its last", () => {
+    // Two equal spans L under w: 9wL²/128 between, wL²/8 over the middle, 5wL/8 of shear, 0.00541 wL⁴/EI.
+    const two = upContinuous({ supportsIn: [0, 100, 200], lines: [{ fromIn: 0, toIn: 200, pli: 2 }], points: [] })!;
+    expect(two.moment).toBeCloseTo((9 * 2 * 100 ** 2) / 128, 3);
+    expect(two.overhangMoment).toBeCloseTo((2 * 100 ** 2) / 8, 6);
+    expect(two.shear).toBeCloseTo((5 * 2 * 100) / 8, 6);
+    expect(two.deflectionEI / ((2 * 100 ** 4) / 184.6)).toBeCloseTo(1, 2);
+    // A 24 in. tail before a 100 in. span: wa²/2 at the support, w(L² - a²)²/8L² between.
+    const tail = upContinuous({ supportsIn: [0, 100], lines: [{ fromIn: -24, toIn: 100, pli: 2 }], points: [] })!;
+    expect(tail.overhangMoment).toBeCloseTo(576, 6);
+    expect(tail.moment).toBeCloseTo((2 * (100 ** 2 - 24 ** 2) ** 2) / (8 * 100 ** 2), 3);
+    // Pushed down it bends the other way, and two supports in one place can't be solved.
+    expect(upContinuous({ supportsIn: [0, 100], lines: [{ fromIn: 0, toIn: 100, pli: -2 }], points: [] })!.moment).toBeCloseTo(0, 6);
+    expect(upContinuous({ supportsIn: [0, 100, 100], lines: [{ fromIn: 0, toIn: 100, pli: 2 }], points: [] })).toBeNull();
   });
   it("needs the bottom edge braced: sheathing on the top does not help", () => {
     const v = { fb: 900, fv: 180, e: 1_600_000, emin: 580_000, cd: 1.6, cf: 1.2, cr: 1.15 }, a = upActions({ lengthIn: 144, pli: 2, points: [] });

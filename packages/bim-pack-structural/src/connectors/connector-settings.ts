@@ -91,7 +91,7 @@ const demand = z.strictObject({
 export type StatedDemand = z.infer<typeof demand>;
 const ident = z.string().trim().min(1).max(200);
 const at = z.union([
-  z.strictObject({ framing: ident, members: z.array(z.string().trim().min(1).max(200)).min(1).max(120), end: z.enum(["a", "b", "both", "top", "base"]) }),
+  z.strictObject({ framing: ident, members: z.array(z.string().trim().min(1).max(200)).min(1).max(120), end: z.enum(["a", "b", "both", "between", "top", "base"]) }),
   z.strictObject({ lateral: ident, chords: z.array(short).min(1).max(80) }),
   /** Every stud line a roof uplift set pulls on, into the top or out of the base of these walls; jambs are the sides of openings, field the rest. */
   z.strictObject({ uplift: ident, walls: z.array(ident).min(1).max(30), end: z.enum(["top", "base"]), where: z.enum(["jambs", "field"]).optional() }),

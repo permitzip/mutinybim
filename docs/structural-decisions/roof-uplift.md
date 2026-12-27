@@ -28,6 +28,9 @@ The choices behind how roof uplift and shear wall overturning are carried to the
 | UPL-22, 2026-12-27 | A footing's own bending is checked only for a single rectangle | No checked method for other shapes | Shaped and joined footings stay unresolved | Proposed | A method is added |
 | UPL-23, 2026-12-27 | A hold-down's strength without its anchor's doesn't settle the link | The anchor is a separate link | Some sets now read unresolved | Proposed | Anchor data is joined |
 | UPL-24, 2026-12-27 | A strap seat nobody states is a note, not a stop | Not every strap has one | A seat can be missed | Proposed | Seats are made required |
+| UPL-25, 2026-12-27 | A member over three or more supports is lifted as a continuous beam of one section on supports that don't settle, like its gravity load | Rejected: a simple span between its ends, which puts nothing on the middle support | Purlin and valley seats are joints that need a tie (`end: "between"`), and it is checked bent both ways | Proposed | Supports that give are wanted |
+| UPL-26, 2026-12-27 | Over a support between its ends a member keeps the limit of its unbraced edge | There the squeezed edge is the top one, which the sheathing holds. Rejected: the higher limit, which needs that stated | Some members read closer to their limit than they are | Proposed | Top edge bracing is stated |
+| UPL-27, 2026-12-27 | Wind-up loads added by hand to the gravity path are carried in every uplift case | The path doesn't say which way that wind blows. Rejected: leaving them out | A case can carry more than its own direction brings | Proposed | An added load names its direction |
 
 ## Sources
 

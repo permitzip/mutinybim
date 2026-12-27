@@ -9,7 +9,7 @@ import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { DEFAULT_SETTINGS, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, executeCommand, GEOMETRY_SOLID_PROGRAM_2_FEATURE, KINDS_ADDON_OWNED_FEATURE, PARTS_PACK_VALUES_FEATURE, withUpgradePolicy, type BimElement, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import {
-  connectorSetOf, connectorSets, gravityTransferSets, readRoofUpliftSettings, ROOF_UPLIFT_BLOCK_DEPENDENCY, ROOF_UPLIFT_PATH_RULE_ID, ROOF_UPLIFT_PLAN_GRAPHICS, ROOF_UPLIFT_REVIEW_RULE_ID, roofUpliftOf, roofUpliftSets, roofUpliftSheet, roofUpliftValues,
+  connectorSetOf, connectorSets, connectorSettingValues, gravityTransferSets, readRoofUpliftSettings, ROOF_UPLIFT_BLOCK_DEPENDENCY, ROOF_UPLIFT_PATH_RULE_ID, ROOF_UPLIFT_PLAN_GRAPHICS, ROOF_UPLIFT_REVIEW_RULE_ID, roofUpliftOf, roofUpliftSets, roofUpliftSheet, roofUpliftValues, upliftChecksOf,
   type RoofUpliftInput, type RoofUpliftRead,
 } from "@permitzip/bim-pack-structural";
 import { building, defineScript, runScript, sliceModel, structural, units, type ScriptContext } from "@permitzip/bim-script";
@@ -216,6 +216,59 @@ describe("a truss roof", () => {
     const other = up(await build(310, "strength"));
     expect(other.findings.map((f) => f.code)).toContain("basis-mismatch");
     expect(other.joints).toEqual([]);
+  }, 90_000);
+});
+
+describe("rafters that run on over a purlin", () => {
+  let m: ModelState;
+  beforeAll(async () => {
+    m = await run(house, (ctx) => {
+      const roof = structural.roofFraming(ctx, framing).roof ?? "", walls = stated().wallWeight.slice(0, 2).map((w) => w.wall);
+      structural.frameRoof(ctx, {
+        id: framing, roof, rafterSize: "2x8", spacing: inch(16), supports: walls, ridge: { kind: "beam", size: "3-2x12", posts: [inch(2.75), ft(12), inch(288 - 2.75)], postSize: "6x6", postBase: ft(0) },
+        purlins: [{ plane: "f0", up: inch(72), size: "2x8", posts: [2, 72, 144, 216, 286].map((x) => inch(x)), postSize: "2-2x4", postBase: ft(0) }],
+      });
+    });
+  }, 90_000);
+  it("lifts all three supports as a continuous beam does, not as a simple span or as its gravity load", () => {
+    const r = read(m), w1 = r.solved[0]!, on = w1.spans.find((n) => n.keys?.includes("R6-f0"))!, got = w1.result.spans.find((n) => n.id === on.id)!;
+    // 24 psf on 16 in. of roof, in plan, from the eave to the ridge line, half the beam past the rafter's seat; three moments, with both tails.
+    const w = (24 * 16) / 12, f = (mm: number) => mm / 304.8, tail = -f(on.ownPieces![0]!.from), L1 = f(got.between[0]!.station), L2 = f(got.spanMm) - L1, past = f(on.ownPieces![on.ownPieces!.length - 1]!.to) - L1 - L2;
+    const Ma = (-w * tail ** 2) / 2, Mc = (-w * past ** 2) / 2, Mb = (-(w * (L1 ** 3 + L2 ** 3)) / 4 - Ma * L1 - Mc * L2) / (2 * (L1 + L2));
+    const ra = w * tail + (w * L1) / 2 + (Mb - Ma) / L1, rc = w * past + (w * L2) / 2 + (Mb - Mc) / L2, rb = w * (tail + L1 + L2 + past) - ra - rc;
+    expect(Math.min(tail, L1, L2)).toBeGreaterThan(0.9);
+    expect(past * 12).toBeCloseTo(2.25, 0);
+    expect([got.reactionA, got.between[0]!.reaction, got.reactionB].map((x) => lb(x.snow))).toEqual([ra, rb, rc].map((x) => expect.closeTo(x, 0)));
+    const mid = joint(r, `${framing}/R6-f0/m1`);
+    expect(lb(mid.forces.find((x) => x.case === "W1")!.wind)).toBeCloseTo(rb, 0);
+    expect(mid.to).toMatchObject({ kind: "member" });
+  });
+  it("loses nothing on the way, and bends each way: up between supports, the other way over them", () => {
+    const r = read(m);
+    for (const b of r.balance) expect(Math.abs(lb(b.rows.find((x) => x.what === "residual")!.wind))).toBeLessThan(0.5);
+    const items = upliftChecksOf(m.elements, m.elements[set]!)!.members.find((x) => x.id === "rafters")!.items;
+    expect(items.map((i) => i.label)).toEqual(expect.arrayContaining(["Bending up", "Bending over a support or at a tail", "Shear"]));
+  });
+  it("counts the purlin's seats as joints to be tied, and takes a connector there", () => {
+    const place = (end: "between" | "a") => {
+      const c = connectorSetOf(m.elements, connectorSets(m.elements)[0]!)!.settings, v = connectorSettingValues({ ...c, connections: [...c.connections.filter((x) => x.id !== "MID"), { id: "MID", at: { framing, members: ["R6-f0"], end }, product: "TIE2" }] } as Parameters<typeof connectorSettingValues>[0]);
+      if ("refused" in v) throw new Error(v.refused);
+      const id = connectorSets(m.elements)[0]!.id;
+      const next = { ...m, elements: { ...m.elements, [id]: { ...m.elements[id]!, values: Object.fromEntries(Object.entries(v.values).filter(([, x]) => x !== null)) } as BimElement } };
+      return connectorSetOf(next.elements, next.elements[id]!)!.connections.find((x) => x.id === "MID")!;
+    };
+    const mid = place("between");
+    expect(mid.points.map((p) => p.id)).toEqual([`${framing}/R6-f0/m1`]);
+    expect(Math.max(...mid.points[0]!.demands.filter((d) => d.direction === "up").map((d) => d.lb))).toBeCloseTo(lb(joint(read(m), `${framing}/R6-f0/m1`).worst.net), 0);
+    expect(place("a").points[0]!.id).toBe(`${framing}/R6-f0/a`);
+  });
+  it("carries a wind-up load added by hand in every case, and says so", async () => {
+    const gt = stated().gravityTransfer, before = lb(read(house).balance[0]!.rows.find((x) => x.what === "applied")!.wind);
+    const with_ = await run(house, (ctx) => { const g = structural.gravityTransferOf(ctx, gt); expect(g).toBeTruthy(); structural.gravityTransfer(ctx, { id: gt, framing: [framing], roofLoads: { dead: { psf: 15, source: "SAMPLE" }, roofLive: { psf: 20, source: "SAMPLE" } }, addedLoads: [{ id: "CANOPY", on: south, case: "wind_up", lb: 500, at: ft(3), source: "SAMPLE canopy" }] }); });
+    const r = read(with_);
+    for (const [i, b] of r.balance.entries()) expect(lb(b.rows.find((x) => x.what === "applied")!.wind) - lb(read(house).balance[i]!.rows.find((x) => x.what === "applied")!.wind)).toBeCloseTo(500, 1);
+    expect(before).toBeGreaterThan(0);
+    expect(r.findings.map((f) => f.code)).toContain("added-uplift");
   }, 90_000);
 });
 

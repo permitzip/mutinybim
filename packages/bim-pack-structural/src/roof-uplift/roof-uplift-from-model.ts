@@ -95,7 +95,7 @@ export interface RoofUpliftRead {
   /** Whether tornado loads apply; null before the loading standard is known. */
   readonly tornado: ReturnType<typeof tornadoLoads> | null;
   /** Each case as carried down the path, with W, N and D apart: for what is checked with it. */
-  readonly solved: readonly { readonly name: string; readonly method: "directional" | "envelope" | "components" | null; readonly result: TransferResult }[];
+  readonly solved: readonly { readonly name: string; readonly method: "directional" | "envelope" | "components" | null; readonly spans: readonly SpanNode[]; readonly result: TransferResult }[];
   /** The path's members and posts, and its walls. */
   readonly nodes: readonly (SpanNode | PostNode)[];
   readonly wall: (id: string) => WallNode | null;
@@ -233,10 +233,14 @@ function readSet(elements: Elements, el: BimElement, units: UnitSystem): RoofUpl
   // Each case on its own. Trusses bring theirs into every one.
   const deadOf = new Map(s.resistingDead.map((d) => [d.framing, d.psf]));
   const cases: RoofUpliftSettings["cases"] = s.cases.length ? s.cases : [{ name: "truss supplier", roofs: [] }];
+  // Wind-up loads the gravity path has by hand are uplift too: they are on in every case, whichever way it blows.
+  const byHand = gravity.path.addedUplift.map((a): AppliedLoad => ({ from: a.id, to: a.target, at: a.at, z: a.z, load: force(-a.load.wind_up, 0, 0) }));
+  if (byHand.length) find({ code: "added-uplift", severity: "info", ids: [el.id, gravity.id], message: `The wind-up loads added by hand to gravity transfer ${gravity.id} (${quantityText(units, "force", byHand.reduce((n, a) => n + a.load[W], 0))} in all) are carried in every case here.` });
   const solved = cases.map((c) => {
     const psf = (n: SpanNode) => c.roofs.reduce((v, r) => (r.framing === n.setId && (!r.members || r.members.some((m) => n.keys?.includes(m))) ? psfOf.get(r) ?? 0 : v), 0);
-    const { result, weights } = carry(gravity.path, (n) => { const a = gravity.path.areas.get(n.id) ?? 0; return force(psf(n) * PSF * a, 0, (deadOf.get(n.setId) ?? 0) * PSF * a); }, reactions, s.wallWeight);
-    return { name: c.name, method: c.method ?? null, result, weights };
+    const own = (n: SpanNode) => { const a = gravity.path.areas.get(n.id) ?? 0; return force(psf(n) * PSF * a, 0, (deadOf.get(n.setId) ?? 0) * PSF * a); };
+    const { result, weights } = carry(gravity.path, own, [...reactions, ...byHand], s.wallWeight);
+    return { name: c.name, method: c.method ?? null, spans: gravity.path.loaded(own), result, weights };
   });
   for (const d of gravity.path.dependsOn) deps.add(d);
   for (const w of s.wallWeight) if (!gravity.path.wall(w.wall)) find({ code: "wall-lost", severity: "error", ids: [el.id, w.wall], message: `Weight is stated for ${w.wall}, which is not a straight wall in the model.` });
@@ -260,6 +264,9 @@ function readSet(elements: Elements, el: BimElement, units: UnitSystem): RoofUpl
         const p = end === "a" ? n.a : n.b;
         put({ id: `${n.setId}/${n.keys?.[0] ?? n.id}/${end}`, kind: "member_end", in: n.setId, label: `${n.label} ${end}`, at: p, z: n.baseZ, dir: unit(p, end === "a" ? n.b : n.a), jamb: false, to: say(n.supports[i]) }, name, end === "a" ? r.reactionA : r.reactionB);
       }
+      // A member that runs on over supports between its ends lifts off those too.
+      const length = Math.hypot(n.b.x - n.a.x, n.b.y - n.a.y) || 1;
+      r.between.forEach((m, i) => put({ id: `${n.setId}/${n.keys?.[0] ?? n.id}/m${i + 1}`, kind: "member_end", in: n.setId, label: `${n.label} over support ${i + 1}`, at: { x: n.a.x + ((n.b.x - n.a.x) * m.station) / length, y: n.a.y + ((n.b.y - n.a.y) * m.station) / length }, z: n.baseZ, dir: unit(n.a, n.b), jamb: false, to: say(m.target) }, name, m.reaction));
     }
     for (const p of result.posts) {
       const n = byId.get(p.id);
@@ -308,7 +315,7 @@ function readSet(elements: Elements, el: BimElement, units: UnitSystem): RoofUpl
   // With the footings stated, their own check says it (uplift-checks.ts).
   if (!s.footings) for (const x of held) if (x.worst.net > LEAST_N) find({ code: "footing-lifts", severity: "warning", ids: [el.id, x.id], message: `${x.id} is pulled up by ${quantityText(units, "force", x.worst.net)} (${x.worst.case}) before its own weight. Check that the footing and what is on it stay down.` });
   return done({
-    combination: f.text, trusses, foundations: held, pressures, tornado: storm, solved: solved.map(({ name, method, result }) => ({ name, method, result })), nodes: gravity.nodes, wall: gravity.path.wall,
+    combination: f.text, trusses, foundations: held, pressures, tornado: storm, solved: solved.map(({ name, method, spans: on, result }) => ({ name, method, spans: on, result })), nodes: gravity.nodes, wall: gravity.path.wall,
     joints: [...joints.values()].map((j) => ({ ...j, worst: worst(j.forces) })),
     balance: solved.map(({ name, result: { equilibrium: q } }) => ({ case: name, rows: [row("applied", q.applied), row("foundations", q.atFoundations), row("other", q.handedOff), row("nothing", q.missing), row("residual", q.residual)] })),
   });

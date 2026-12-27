@@ -19,7 +19,7 @@ import { REACH, roofUpliftOf, type RoofUpliftRead, type UpliftFinding, type Upli
 import { isRoofUplift, type FootingJoint, type RoofUpliftSettings, type UpliftMemberCheck } from "./roof-uplift-settings";
 import { sheathingUplift } from "./sheathing-uplift";
 import { solePlateIssues } from "./sole-plate-detail";
-import { made, missing, upActions, upBearing, upBending, upJoist, upPlate, upPlies, upTension, type UpCheck, type UpSection } from "./uplift-member";
+import { made, missing, upActions, upBearing, upBending, upContinuous, upJoist, upPlate, upPlies, upTension, type UpActions, type UpCheck, type UpSection } from "./uplift-member";
 
 /**
  * What a roof uplift does along with the rest of the building.
@@ -507,12 +507,13 @@ function membersUp(ctx: Ctx, chords: readonly ChordUplift[]): MemberUplift[] {
         const depth = r ? r.depthMm : fl ? fl.z1 - fl.z0 : null;
         const sec: UpSection | null = m.section ?? (/^\d+x\d+$/.test(size) && depth && n.widthMm ? { thicknessIn: n.widthMm / plies / IN, depthIn: depth / IN, plies } : null);
         for (const c of read.solved) {
-          const got = c.result.spans.find((x) => x.id === n.id);
-          if (!got) continue;
-          const cos = 1 / Math.hypot(1, r?.slope ?? 0), { span, lengthIn } = upSpanOf(ctx, n, got, cos), a = upActions(span);
+          const got = c.result.spans.find((x) => x.id === n.id), loaded = c.spans.find((x) => x.id === n.id);
+          if (!got || !loaded) continue;
+          const cos = 1 / Math.hypot(1, r?.slope ?? 0), { actions: a, lengthIn } = upSpanOf(ctx, loaded, got, cos);
+          if (!a) { turned.add(n.id); worst.put(missing("bending_up", "Bending up", "statics", "its supports can't be worked out as a continuous member's"), n.label, c.name); continue; }
           if (a.moment <= 0 && a.overhangMoment <= 0) continue;
           turned.add(n.id);
-          const endLb = Math.max(ctx.net(got.reactionA), ctx.net(got.reactionB)) / LB_N;
+          const endLb = Math.max(ctx.net(got.reactionA), ctx.net(got.reactionB), ...got.between.map((x) => ctx.net(x.reaction))) / LB_N;
           if (m.family === "i_joist") { for (const k of upJoist(a, endLb, lengthIn, m.reversed, brace, m.deflection)) worst.put(k, n.label, c.name); continue; }
           // Not a sawn size, and nobody says what it is: steel, or an engineered product.
           if (size && !/^\d+x\d+$/.test(size) && !m.family) { worst.put(missing("section", "Section", "", `it is ${size}: state its family. Steel is not checked here`), n.label, c.name); continue; }
@@ -576,7 +577,7 @@ function membersUp(ctx: Ctx, chords: readonly ChordUplift[]): MemberUplift[] {
   }
   // What bends or is pulled up and nobody asked about.
   const left = new Map<string, number>(), add = (k: string) => left.set(k, (left.get(k) ?? 0) + 1);
-  for (const n of spans) if (!covered.has(n.id) && read.solved.some((c) => { const g = c.result.spans.find((x) => x.id === n.id); return g && upActions(upSpanOf(ctx, n, g, 1).span).moment > 12; })) add(`members of ${n.setId} bent up`);
+  for (const n of spans) if (!covered.has(n.id) && read.solved.some((c) => { const g = c.result.spans.find((x) => x.id === n.id), on = c.spans.find((x) => x.id === n.id); if (!g || !on) return false; const a = upSpanOf(ctx, on, g, 1).actions; return !a || a.moment > 12 || (a.continuous && a.overhangMoment > 12); })) add(`members of ${n.setId} bent up`);
   for (const c of read.solved) for (const w of c.result.walls) for (const h of w.headers) if (!covered.has(`${w.id}|headers`) && Math.max(ctx.net(h.reactions[0]), ctx.net(h.reactions[1])) > LEAST_N && !covered.has(h.openingId)) { covered.add(h.openingId); add(`headers in ${w.id} bent up`); }
   for (const j of read.joints) if (j.worst.net > LEAST_N) {
     if (j.kind === "wall_top" && !covered.has(`${j.in}|${j.jamb ? "jambs" : "studs"}`)) add(`${j.jamb ? "jambs" : "stud lines"} of ${j.in} pulled up`);
@@ -588,14 +589,17 @@ function membersUp(ctx: Ctx, chords: readonly ChordUplift[]): MemberUplift[] {
   return out;
 }
 
-/** One member's load in one case, square to it. */
-function upSpanOf(ctx: Ctx, n: SpanNode, got: SpanResult, cos: number) {
-  const plan = got.spanMm, over = Math.max(0, -(n.loaded?.[0] ?? 0)), loaded = Math.max(plan, n.loaded ? n.loaded[1] - n.loaded[0] : 0);
-  const wind = (ctx.fw * got.applied[W] + got.applied[N]) / loaded, dead = (ctx.fd * got.applied[D]) / loaded;
-  return {
-    lengthIn: plan / cos / IN,
-    span: { lengthIn: plan / cos / IN, pli: ((wind - dead * cos * cos) / LB_N) * IN, overhangIn: over / cos / IN, points: got.pointLoads.map((p) => ({ atIn: p.station / cos / IN, lb: (ctx.net(p.load) * cos) / LB_N })) },
-  };
+/** One member's load in one case, square to it, and what it does to it; null where a continuous member's supports can't be solved. */
+function upSpanOf(ctx: Ctx, n: SpanNode, got: SpanResult, cos: number): { readonly lengthIn: number; readonly actions: UpActions | null } {
+  const plan = got.spanMm, along = (mm: number) => mm / cos / IN, square = (l: CaseForces, long: number) => (((ctx.fw * l[W] + l[N] - ctx.fd * l[D] * cos * cos) / long) / LB_N) * IN;
+  const points = got.pointLoads.map((p) => ({ atIn: along(p.station), lb: (ctx.net(p.load) * cos) / LB_N }));
+  if (n.continuous) {
+    const stops = [0, ...n.continuous.between.map((b) => b.station), plan];
+    // Between two supports the longest is what its deflection and bracing are measured by.
+    return { lengthIn: along(Math.max(...stops.slice(1).map((x, i) => x - (stops[i] ?? 0)))), actions: upContinuous({ supportsIn: stops.map(along), lines: n.continuous.pieces.map((p) => ({ fromIn: along(p.from), toIn: along(p.to), pli: square(p.load, p.to - p.from) })), points }) };
+  }
+  const from = Math.min(0, ...(n.ownPieces ?? []).map((p) => p.from)), to = Math.max(from, ...(n.ownPieces ?? []).map((p) => p.to)), loaded = Math.max(plan, to - from);
+  return { lengthIn: along(plan), actions: upActions({ lengthIn: along(plan), pli: square(got.applied, loaded), overhangIn: along(-from), points }) };
 }
 
 /** The combined forces a connector set checks a chord for, when this set works with its lateral system. */

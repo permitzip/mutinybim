@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { beamStabilityFactor, effectiveLength } from "../wood-beam";
+import { analyseBeam, BeamAnalysisError, beamNodes, largestBetween, type BeamLoad } from "../wood-member/beam-analysis";
 
 /**
  * Wood members pulled the wrong way: a rafter, joist, ridge or header bent up
@@ -26,6 +27,30 @@ export interface UpActions {
   readonly shear: number;
   /** Deflection up times EI, lb-in3. */
   readonly deflectionEI: number;
+  /** It runs on over supports between its ends: `overhangMoment` is then the greatest the other way, over one of them or at a tail. */
+  readonly continuous?: true;
+}
+
+/** A member over three or more supports, or cantilevered past one, along its slope from its first support: loads up positive, some of them past an end. */
+export interface UpRun {
+  readonly supportsIn: readonly number[];
+  readonly lines: readonly { readonly fromIn: number; readonly toIn: number; readonly pli: number }[];
+  readonly points: readonly { readonly atIn: number; readonly lb: number }[];
+}
+/** The run as one section on supports that don't settle and hold both ways; null where its supports can't be solved. */
+export function upContinuous(r: UpRun): UpActions | null {
+  const xs = [...r.supportsIn, ...r.lines.flatMap((l) => [l.fromIn, l.toIn]), ...r.points.map((p) => p.atIn)], lo = Math.min(...xs), hi = Math.max(...xs);
+  const loads: BeamLoad[] = [...r.lines.filter((l) => l.toIn - l.fromIn > 1e-6).map((l) => ({ kind: "line" as const, fromIn: l.fromIn - lo, toIn: l.toIn - lo, startPli: l.pli, endPli: l.pli })), ...r.points.map((p) => ({ kind: "point" as const, atIn: p.atIn - lo, lb: p.lb }))];
+  const geometry = { lengthIn: hi - lo, ei: 1, supports: r.supportsIn.map((x) => ({ atIn: x - lo })) };
+  try {
+    const got = analyseBeam(geometry, [loads])[0];
+    if (!got) return null;
+    const nodes = beamNodes(geometry, loads), most = (f: (x: number, side: -1 | 1) => number) => Math.max(0, ...nodes.slice(1).map((b, i) => { const a = nodes[i] ?? 0; return Math.max(f(a, 1), f(b, -1), largestBetween((x) => f(x, x >= b ? -1 : 1), a, b).value); }));
+    return { moment: most((x, s) => got.at(x, s).m), overhangMoment: most((x, s) => -got.at(x, s).m), shear: most((x, s) => Math.abs(got.at(x, s).v)), deflectionEI: most((x, s) => got.at(x, s).y), continuous: true };
+  } catch (e) {
+    if (e instanceof BeamAnalysisError) return null;
+    throw e;
+  }
 }
 /** Statics of the span. The overhang's relief is not taken: the span is worked out as if it were not there. */
 export function upActions(s: UpSpan): UpActions {
@@ -86,8 +111,8 @@ export function upBending(a: UpActions, spanIn: number, sec: UpSection, v: UpVal
     else {
       const k = Math.min(cl, cv, 1);
       out.push(made("bending_up", "Bending up", a.moment / sx, star * k, "psi", `${bend}, CL ${cl.toFixed(2)}${v.cv === undefined ? "" : `, CV ${cv.toFixed(2)}, the less of the two`}`));
-      // The tail is short and its bottom edge is free: braced only at the support.
-      if (a.overhangMoment > 0) out.push(made("overhang", "Bending up of the overhang", a.overhangMoment / sx, star * k, "psi", bend));
+      // The tail is short and its bottom edge is free: braced only at the support. Over a support between its ends the same limit is kept, which is the lower one.
+      if (a.overhangMoment > 0) out.push(made("overhang", a.continuous ? "Bending over a support or at a tail" : "Bending up of the overhang", a.overhangMoment / sx, star * k, "psi", bend));
     }
   }
   out.push(v.fv === undefined ? missing("shear", "Shear", "NDS 2018 3.4", "state Fv") : made("shear", "Shear", (1.5 * a.shear) / (b * d), v.fv * v.cd * other, "psi", "NDS 2018 3.4, at the support"));

@@ -110,6 +110,10 @@ export interface TransferPath {
   /** Net tributary area by member, mm². */
   readonly areas: ReadonlyMap<string, number>;
   readonly wall: (id: string) => WallNode | null;
+  /** Wind-up loads added by hand to the gravity path: uplift too, for whoever solves it with other loads. */
+  readonly addedUplift: readonly AddedLoad[];
+  /** The members with another load on them, spread over their own area. */
+  readonly loaded: (own: (n: SpanNode) => CaseForces) => readonly SpanNode[];
   readonly solve: (own: (n: SpanNode) => CaseForces, applied?: readonly AppliedLoad[]) => TransferResult;
   /** Everything read so far to answer; it grows as `solve` reaches more. */
   readonly dependsOn: ReadonlySet<string>;
@@ -1044,16 +1048,18 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
   // Reuse geometry, never the original gravity forces, for an independent load case.
   // Supplier reactions arrive through the stated bearings below exactly once.
   const path: TransferPath = {
-    areas, dependsOn, wall: (id) => wallNode(id),
-    solve(own, applied = []) {
-      const alternate = spans.map((n): SpanNode => {
+    areas, dependsOn, wall: (id) => wallNode(id), addedUplift: added.filter((a) => a.load.wind_up !== 0),
+    loaded(own) {
+      return spans.map((n): SpanNode => {
         const ownLoad = own(n);
         const area = areas.get(n.id) ?? 0;
         const pieces = n.ownPieces?.map((p) => ({ ...p, load: area ? scaleForces(ownLoad, (p.area ?? 0) / area) : NO_FORCE }));
         return { ...n, ownLoad, ownPieces: pieces, ...(n.continuous ? { continuous: { ...n.continuous, pieces: pieces ?? [] } } : {}) };
       });
+    },
+    solve(own, applied = []) {
       const reactions = applied.map((l) => ({ id: l.from, label: l.from, at: l.at, z: l.z, target: l.to, load: l.load, concentrated: false }));
-      return solveTransfer({ nodes: [...alternate, ...posts], added: reactions, foundations: foundationLabels, handoffs: handoffLabels, below, wall: (id) => wallNode(id) }, { force, length: len });
+      return solveTransfer({ nodes: [...path.loaded(own), ...posts], added: reactions, foundations: foundationLabels, handoffs: handoffLabels, below, wall: (id) => wallNode(id) }, { force, length: len });
     },
   };
 

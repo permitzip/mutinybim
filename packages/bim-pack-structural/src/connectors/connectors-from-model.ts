@@ -151,22 +151,24 @@ function upliftPoint(src: Source, u: RoofUpliftRead, j: UpliftJoint): PlacedPoin
   };
 }
 
-function spanEnd(src: Source, n: SpanNode, end: 0 | 1): PlacedPoint {
-  const at = end === 0 ? n.a : n.b;
-  const { to, dir } = landing(src, n.supports[end]);
+/** Where a member bears: an end, or `mid`, the count of a support it runs on over between them. */
+function spanEnd(src: Source, n: SpanNode, end: 0 | 1, mid?: number): PlacedPoint {
   const own = unit({ x: n.b.x - n.a.x, y: n.b.y - n.a.y });
   const res = src.transfer?.result.spans.find((s) => s.id === n.id);
-  const g = n.allToA && end === 1 ? { demands: [], none: "a ridge board takes no reaction in this transfer" } : gravity(src, end === 0 ? res?.reactionA : res?.reactionB);
+  const over = mid === undefined ? undefined : res?.between[mid], t = over ? over.station / (Math.hypot(n.b.x - n.a.x, n.b.y - n.a.y) || 1) : 0;
+  const at = over ? { x: n.a.x + (n.b.x - n.a.x) * t, y: n.a.y + (n.b.y - n.a.y) * t } : end === 0 ? n.a : n.b;
+  const { to, dir } = landing(src, over?.target ?? n.supports[end]);
+  const g = over ? gravity(src, over.reaction) : n.allToA && end === 1 ? { demands: [], none: "a ridge board takes no reaction in this transfer" } : gravity(src, end === 0 ? res?.reactionA : res?.reactionB);
   // A rafter's section depth is square to it, so it comes from the framing, not from its top and bottom.
   const set = src.elements[n.setId];
   const m = set && isRoofFraming(set) ? roofFramingOf(src.elements, set, src.units)?.members.find((x) => x.id === n.id) : undefined;
   const depth = m ? m.depthMm : n.topZ - n.baseZ;
-  const id = `${n.setId}/${n.keys?.[0] ?? n.id}/${end === 0 ? "a" : "b"}`;
+  const id = `${n.setId}/${n.keys?.[0] ?? n.id}/${mid !== undefined ? `m${mid + 1}` : end === 0 ? "a" : "b"}`;
   const lift = src.up.get(id);
   const up = upliftDemands(src, lift);
   return {
-    id, kind: "member_end", label: `${n.label} ${end === 0 ? "a" : "b"}`,
-    widthIn: n.widthMm ? n.widthMm / IN : null, depthIn: depth / IN, to, hung: n.vias[end] === "hung",
+    id, kind: "member_end", label: mid !== undefined ? `${n.label} over support ${mid + 1}` : `${n.label} ${end === 0 ? "a" : "b"}`,
+    widthIn: n.widthMm ? n.widthMm / IN : null, depthIn: depth / IN, to, hung: mid === undefined && n.vias[end] === "hung",
     skewDeg: dir ? 90 - (Math.acos(Math.min(1, Math.abs(own.x * dir.x + own.y * dir.y))) * 180) / Math.PI : to.kind === "post" ? 0 : null,
     slopeDeg: m ? (Math.atan(Math.abs(m.slope)) * 180) / Math.PI : 0,
     demands: [...g.demands, ...up], noDemand: up.length ? null : g.none, ...(src.uplift && lift && held(src.uplift, lift) ? { heldDown: true } : {}), at, z: n.baseZ, dir: end === 0 ? own : { x: -own.x, y: -own.y },
@@ -273,7 +275,9 @@ function pointsOf(src: Source, c: Pick<ConnectorConnection, "at">): { readonly p
     const n = src.byKey.get(`${framing}/${key}`);
     const post = end === "top" || end === "base";
     if (!n || (n.kind === "post") !== post) { lost.push(key); continue; }
-    const found = n.kind === "post" ? [postEnd(src, n, end as "top" | "base")] : (end === "both" ? [0, 1] as const : [end === "a" ? 0 as const : 1 as const]).map((e) => spanEnd(src, n, e));
+    const over = n.kind === "span" ? n.continuous?.between.length ?? 0 : 0;
+    if (end === "between" && !over) { lost.push(key); continue; }
+    const found = n.kind === "post" ? [postEnd(src, n, end as "top" | "base")] : end === "between" ? Array.from({ length: over }, (_, i) => spanEnd(src, n, 0, i)) : (end === "both" ? [0, 1] as const : [end === "a" ? 0 as const : 1 as const]).map((e) => spanEnd(src, n, e));
     for (const p of found) points.set(p.id, p);
   }
   return { points: [...points.values()], lost };
