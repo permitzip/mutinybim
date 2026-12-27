@@ -12,6 +12,7 @@ import { ancestorAnchor, assertActAllowed, lineageChain, type LineageLookup } fr
 import { lineageDelta, lineageDeltaDigest, type LineageSide } from "./compare";
 import { LINEAGE_WORDS, LineageError, type LineageAct, type LineageAnchor, type ReviewOutcomeId } from "./types";
 import { withModelStatePacks } from "../packs/scope";
+import { acceptBackRefusal, newRecordsNeeded } from "./record-words";
 
 /**
  * Review and accept back (D1), as signed sign-off chain events. Both target
@@ -200,7 +201,8 @@ export interface AcceptBackInput {
 
 export type AcceptBackResult =
   | { readonly ok: true; readonly act: LineageAct; readonly anchor: LineageAnchor; readonly landing: ExecuteResult }
-  | { readonly ok: false; readonly conflicts: readonly MergeConflict[]; readonly anchor: LineageAnchor };
+  /** `words`: what a person reads, with the records named. */
+  | { readonly ok: false; readonly conflicts: readonly MergeConflict[]; readonly words: string; readonly anchor: LineageAnchor };
 
 /**
  * Accept chosen records from a child back onto an ancestor (`target`), as
@@ -241,14 +243,18 @@ export function acceptBack(input: AcceptBackInput): AcceptBackResult {
     branch: touching(netConnectionChanges(child.changes, anchor.revision, child.head.revision), chosen),
     main: netConnectionChanges(target.changes, anchor.revision, target.head.revision),
   }));
-  if (merge.conflicts.length > 0) return { ok: false, conflicts: merge.conflicts, anchor };
+  if (merge.conflicts.length > 0) {
+    const targetName = lookup(target.lineageId)?.name ?? target.lineageId;
+    const words = acceptBackRefusal(merge.conflicts, { base: baseAt, target: targetAt, child: childRecord, chosen, changedOnChild: onChild, targetName });
+    return { ok: false, conflicts: merge.conflicts, words, anchor };
+  }
   // A chosen write needs any new catalog record it names. Existing records can be edited separately.
   if (dependencyRecords.size && merge.writes.length) {
     for (const w of merge.writes) dependencyRecords.set(w.elementId, w.record);
     const needs = withModelStatePacks(target.head, () => mergeDependencies(dependencyRecords, { targetOf: targetAt, connectionsOf: () => [] }));
     for (const w of merge.writes) {
-      const missing = needs.get(w.elementId)?.find((id) => !chosen.has(id));
-      if (missing) throw new LineageError(`${w.elementId} needs ${missing}. Select both records and try again.`);
+      const missing = needs.get(w.elementId)?.filter((id) => !chosen.has(id)) ?? [];
+      if (missing.length > 0) throw new LineageError(newRecordsNeeded(w.elementId, missing, childRecord));
     }
   }
   const landing = landMergePart(target.head, merge.writes, { add: merge.addConnections, remove: merge.removeConnections });

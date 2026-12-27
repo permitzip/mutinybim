@@ -83,7 +83,7 @@ export function CopiesDialog({ open, onOpenChange, projectId, ask }: CopiesDialo
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-3xl" data-testid="copies-dialog">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl" data-testid="copies-dialog">
         <DialogHeader>
           <DialogTitle>Copies</DialogTitle>
           <DialogDescription>Contractors and shops work in their own copy of the model. Name who works in each, review what they changed, and accept chosen records back.</DialogDescription>
@@ -130,7 +130,7 @@ export function CopiesDialog({ open, onOpenChange, projectId, ask }: CopiesDialo
         )}
         {copies.state === 'ready' && copies.list.length > 0 && (
           <div className="grid gap-4 sm:grid-cols-[14rem_1fr]">
-            <ul className="flex flex-col gap-1" aria-label="Copies">
+            <ul className="flex max-h-48 flex-col gap-1 overflow-y-auto sm:max-h-[60vh]" aria-label="Copies">
               {copies.list.map((l) => (
                 <li key={l.id}>
                   <Button variant={l.id === chosen ? 'secondary' : 'ghost'} className="h-auto w-full justify-start py-2 text-left" onClick={() => setChosen(l.id)} data-testid="copies-item">
@@ -298,6 +298,14 @@ function PeopleTab({ projectId, copyId }: { readonly projectId: string; readonly
 
 type Delta = Extract<LineageServerMessage, { type: 'lineage_delta_result' }>
 
+/** What each changed record is called. Two with the same name also show their ids, so they can be told apart. */
+function recordLabels(d: Delta): ReadonlyMap<string, string> {
+  const named = d.changedIds.map((id) => [id, d.names?.[id] ?? id] as const)
+  const count = new Map<string, number>()
+  for (const [, name] of named) count.set(name, (count.get(name) ?? 0) + 1)
+  return new Map(named.map(([id, name]) => [id, (count.get(name) ?? 0) > 1 ? `${name} · ${id}` : name]))
+}
+
 function useCopyDelta(ask: CopiesDialogProps['ask'], copyId: string) {
   const [delta, setDelta] = useState<{ readonly state: 'loading' } | { readonly state: 'error'; readonly text: string } | { readonly state: 'ready'; readonly value: Delta }>({ state: 'loading' })
   const [attempt, setAttempt] = useState(0)
@@ -382,6 +390,7 @@ function AcceptBackTab({ ask, copy, parentName }: { readonly ask: CopiesDialogPr
   if (delta.state === 'loading') return <p className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner /> Loading what the copy changed…</p>
   if (delta.state === 'error') return <NoticeLine notice={{ tone: 'error', text: delta.text }} />
   const ids = delta.value.changedIds
+  const names = recordLabels(delta.value)
   async function accept(d: Delta) {
     setBusy(true)
     setNotice(null)
@@ -408,7 +417,7 @@ function AcceptBackTab({ ask, copy, parentName }: { readonly ask: CopiesDialogPr
           <li key={id} className="flex items-center gap-2">
             <Checkbox id={`copies-rec-${id}`} checked={picked.includes(id)} onCheckedChange={(on) => setPicked((p) => (on === true ? [...p, id] : p.filter((x) => x !== id)))} data-testid="copies-record" />
             <label htmlFor={`copies-rec-${id}`} className="text-sm">
-              {id}
+              {names.get(id) ?? id}
             </label>
           </li>
         ))}
