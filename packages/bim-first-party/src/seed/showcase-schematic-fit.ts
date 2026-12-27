@@ -34,8 +34,10 @@ export function showcaseSchematicFitViews(): readonly Command[] {
   const pipe = { domain: "pipe", systemKind: "condensate", diameter: 25.4, shape: "round" } as const;
   const inlet: PartTypeDefinition["connectors"][number] = { ...pipe, id: "in", label: "In", position: [-150, 0, 150], direction: [-1, 0, 0], flowDirection: "in" };
   const outlet: PartTypeDefinition["connectors"][number] = { ...pipe, id: "out", label: "Drain", position: [150, 0, 150], direction: [1, 0, 0], flowDirection: "out" };
-  function plan(partId: string, mark: string, familyName: string, category: PartTypeDefinition["category"], connectors: PartTypeDefinition["connectors"]): Command {
-    return { type: "plan_part", partId, typeId: "showcase:" + partId, mark, partType: {
+  // Give the example devices physical locations in their own demonstration bay.
+  // The two service links still describe intent only. No pipe is routed.
+  function device(index: number, partId: string, mark: string, familyName: string, category: PartTypeDefinition["category"], connectors: PartTypeDefinition["connectors"]): Command {
+    return { type: "place_part", levelId: "L1", position: { x: 240_000 + index * 900, y: 435_000 }, offsetMm: 1800 - index * 900, partId, typeId: "showcase:" + partId, mark, partType: {
       familyName, category, typeName: "M-213", instanceParams: [], typeParams: [], typeValues: {}, connectors, tagFields: ["mark"],
       geometry: [{ kind: "box", center: [0, 0, 150], size: [300, 300, 300] }],
       symbol: [{ kind: "rect", center: [0, 0], size: [300, 300] }], source: { kind: "builtin", libraryVersion: "showcase" },
@@ -43,9 +45,9 @@ export function showcaseSchematicFitViews(): readonly Command[] {
   }
   return [
     ...units,
-    plan("m213-pan", "PAN-1", "Cooling coil pan", "mechanical_equipment", [outlet]),
-    plan("m213-trap", "TRAP-1", "Condensate trap", "pipe_accessory", [inlet, outlet]),
-    plan("m213-iw", "IW-1", "Indirect waste receptor", "plumbing_fixture", [inlet]),
+    device(0, "m213-pan", "PAN-1", "Cooling coil pan", "mechanical_equipment", [outlet]),
+    device(1, "m213-trap", "TRAP-1", "Condensate trap", "pipe_accessory", [inlet, outlet]),
+    device(2, "m213-iw", "IW-1", "Indirect waste receptor", "plumbing_fixture", [inlet]),
     { type: "create_service_link", linkId: "m213-drain", adapter: "mechanical", sourceId: "m213-pan", sourcePort: "out",
       members: [{ elementId: "m213-trap", connector: "in" }], design: { mechanical: { kind: "flow", pipeSize: "1 in" } } },
     { type: "create_service_link", linkId: "m213-discharge", adapter: "mechanical", sourceId: "m213-trap", sourcePort: "out",
