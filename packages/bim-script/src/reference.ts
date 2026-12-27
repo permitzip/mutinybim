@@ -502,6 +502,20 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("reinforced-masonry-walls"),
   },
   {
+    name: "structural.foundationPlan",
+    summary: "Work out a house's footings from the walls and columns you name as bearing; changes nothing. Walls can be straight or one arc, meet at any angle from 30 degrees, and step: at a corner or tee the higher strip steps down on a leg (strip.leg). Each states its strip (width, thickness, top as an elevation, optionally end past a free end) and the stem wall on it; a curved stem is straight pieces along the curve. Each column states its pad, or on_strip, and its pedestal; combined puts two or more in a line on one pad. A wall you don't name gets nothing. Returns lengths, which strip runs through and which butts or is cut, concrete counted once, and what stops it: tops that differ with no leg, gaps, overlaps, footings already there. design states soil, bars and service loads by wall or column id, with sources, and checks soil pressure with moments and partial contact, uplift, sliding, overturning, bending, shear, punching, bar development, plain concrete (ACI 318-19 chapter 14), concentrated loads on a strip (needs subgrade), pedestal bearing and bars, and settlement (needs the soil profile). design.transfer takes loads from structural.gravityTransfer; a wall's own weight is still stated. Anything but dead and live load needs the ASCE 7 edition, stated or in the Code of Record. checks lists each item with its combination and clause; what isn't stated is not_checked, and open says what no check covers. A pad can have any outline and be bent both ways with a corner lifted. A combined pad is rigid only on soil its stiffness allows (needs subgrade); past that it is worked out on soil springs. design.retained and design.stems check each stem wall as a wall (stemChecks): stated soil, water and surcharge, standing alone or held at its top, by each length of fill, with its strip checked for the push. design.junctions checks the bars at corners, tees and steps (junctions). outOfDate says which laid footings no longer match. Frost depth is a separate check. Not a review.",
+    topics: ["structural", "foundation", "foundation layout", "footing", "strip footing", "continuous footing", "pad footing", "isolated footing", "stem wall", "pedestal", "bearing wall", "stepped footing", "footing step", "soil bearing", "concrete", "takeoff", "residential", "combined footing", "plain concrete", "settlement", "differential settlement", "sliding", "overturning", "angled wall", "curved wall", "retaining wall", "earth pressure", "surcharge", "groundwater", "backfill", "irregular footing", "eccentric load", "lap splice", "corner bars"],
+    signature: "foundationPlan(ctx: ScriptContext, spec: FoundationSpec): FoundationInfo",
+    example: kitExampleSource("residential-foundation-layout"),
+  },
+  {
+    name: "structural.layFoundation",
+    summary: "Lay the plan structural.foundationPlan works out, as ordinary footings, stem walls and pedestals that can be edited, tagged and scheduled (mark, typeId). Strips butt to what runs through, stem walls stand on their strips and follow them. Refused while the plan has an error. replace: true lays a new plan on the footings, stem walls and pedestals already there for these walls and columns, ids kept, and removes what no longer has a place. With a design each footing, and each stem wall with a design of its own, keeps its result and the inputs it was found from (struct.foundation_soil_psf, struct.foundation_governs, struct.foundation_junction, struct.foundation_in_*; schedule them with the Footing Check Schedule). Returns the plan and the ids made, by wall or column. Check struct.foundation_moved says when a wall or column has since moved off its footing, struct.foundation_check_stale when a check is out of date or not met, or a step has no stated bars. Putting the footing or its inputs back clears it.",
+    topics: ["structural", "foundation", "foundation layout", "footing", "strip footing", "continuous footing", "pad footing", "isolated footing", "stem wall", "pedestal", "bearing wall", "stepped footing", "footing step", "soil bearing", "concrete", "takeoff", "residential"],
+    signature: "layFoundation(ctx: ScriptContext, spec: FoundationSpec): LaidFoundation",
+    example: kitExampleSource("foundation-under-framing"),
+  },
+  {
     name: "structural.fireBlocking",
     summary: "Coordinate residential fireblocking from the wall and floor framing, by IRC 2021 R302.11 and R302.12 under a confirmed IRC 2021 Code of Record. State framing (wall and floor framing set ids), dwelling, material (an R302.11.1 item) and local amendments, each with its source. It cuts 2x blocks where a wall's stud spaces run past a floor or ceiling, counts plates that already close a wall, and asks for a decision wherever the model can't settle it (dropped ceilings, parallel rows of studs, stairs, two-family cornices, draftstopping over 1,000 sq ft). Answer with decisions: { at (the place's key), do: block or noted, note, source }, and floors for draftstopping: state each floor's draftstop material and thickness (1/2 in. gypsum board or 3/8 in. wood structural panel at least, R302.12.1). Deciding block at a floor's draftstop place lays the fewest draftstops out beside its joists, in about equal areas of 1,000 sq ft at most. State what the model doesn't draw in spaces: a soffit, a stair's stringers, a chimney, a chase, the line between two dwelling units, the space under a stair. Each is measured against the framing: stud spaces behind a soffit, blocks placed between stringers at the foot and head of each run, framing inside a chimney's clearance (R1003.18, or its listing's), the space round it at each floor, which takes noncombustible material and never lumber (R1003.19), and the cornices the units' line crosses. Nothing is moved or cut. Each place says what closes it: fireblocking, draftstopping, noncombustible, or rated. Under a stair, kind under_stair says whether the space is open, sealed or accessed by a door or panel (then R302.7 asks for 1/2 in. gypsum board on the enclosed side of its walls, the stair's underside and any soffits) and lists its linings; the wall faces and their areas are read from the model, and a door added or removed shows. The walls that close it in are read too: each gap over 1/2 in. (this check's own tolerance) is named with its side, length and area (no wall, a wall short of the stair or raised, a slot, wall ends that don't meet, a cased opening, a window), and an enclosed space with a door that nobody stated is reported. A lining may name its walls, its top, holes left in it, and how it is fastened: each face is checked for itself, bare pieces are named, and fastening is compared only with a specification you state and with R702.3.5. R302.7 asks nothing of the door, fasteners or joints. Kind fireplace checks framing against 2 in. at the front and sides and 4 in. at the back (R1001.11), or its listing. Fireblocking never answers for that lining, and a lining is never read as a rating. A rated shaft, or a pipe or duct through a rated wall, stays unverified until assemblies lists a tested or listed assembly for it: its design, document, standard, hours, what it permits, its limits and who compared it. A listing matches only when every limit is stated and met: the wall or floor construction, and for a penetration its material, size, gap, insulation and sleeve. State in built what the model can't show. One edited since it was compared, or past expires on the set's asOf day, is out of date. A note never settles it. Example: residential-concealed-spaces. Structural blocking is counted apart, and no fire-resistance rating or penetration firestop is claimed. Give id to rewrite a set. Read component, wall, slab, ceiling, architecture.stair, part and determination.",
     topics: ["structural", "wood", "fire blocking", "fireblocking", "fire block", "draftstopping", "draftstop", "concealed space", "stud space", "stud cavity", "balloon framing", "soffit", "stairs", "penetration", "blocking", "cut list", "IRC", "IRC 2021", "R302.11", "R302.12", "R302.7", "R702.3.5", "R1001.11", "fireplace clearance", "enclosure gap", "under stairs", "closet under stairs", "gypsum board", "listed assembly", "firestop", "rated shaft", "chimney clearance", "residential"],
@@ -3599,6 +3613,197 @@ export interface MasonryWallSpec {
 }
 export interface MasonryCheck { readonly key: string; readonly label: string; readonly group: "strength" | "service" | "detailing"; readonly status: "ok" | "over" | "not_checked"; readonly demand: number | null; readonly capacity: number | null; readonly unit: "lbf" | "lbf.ft" | "psi" | "in" | "in2" | "1"; readonly ratio: number | null; readonly clause: string; readonly how: string }
 export interface MasonryResult { readonly checks: readonly MasonryCheck[]; readonly values: Readonly<Record<string, number>>; readonly passes: boolean; readonly complete: boolean; readonly worst: number | null }
+export type FootingBarSize = "#3" | "#4" | "#5" | "#6" | "#7" | "#8" | "#9" | "#10" | "#11" | "#14" | "#18";
+/** Service loads: pounds or lb-ft, a foot along a wall. windAcross is a second wind case, never taken with the first. */
+export interface FootingForces { readonly dead?: number; readonly live?: number; readonly roofLive?: number; readonly snow?: number; readonly wind?: number; readonly windAcross?: number; readonly seismic?: number; readonly seismicVertical?: number }
+/** Loads are service loads on the top of the footing, stem wall or pedestal included: pounds a foot under a wall, pounds under a column. */
+export interface RetainedSoilSpec {
+  readonly source: string;
+  readonly unitWeightPcf: number; /** Needed under water with a coefficient. */ readonly saturatedPcf?: number;
+  /** fluid: pcf a foot of depth, with the submerged soil's own share under water. coefficient: Ka or K0. */
+  readonly pressure: { readonly kind: "fluid"; readonly pcf: number; readonly submergedPcf?: number } | { readonly kind: "coefficient"; readonly k: number };
+  readonly state: "at_rest" | "active"; /** Who says that state applies, and why. */ readonly justification: string;
+  /** Load on the ground behind the wall. State 0 where there is none. */
+  readonly surchargePsf: number;
+  readonly water: "none" | { readonly depthFt: number };
+  readonly seismicCategory: "A" | "B" | "C" | "D" | "E" | "F";
+}
+export interface StemDesignSpec {
+  /** The side the higher fill is on, looking from the wall's start to its end. */
+  readonly side: "left" | "right";
+  /** Grades over the top of the footing, for every foot of the wall. In category D to F over 6 ft of fill, seismic is the report's own earth pressure. */
+  readonly backfill: readonly { readonly fromFt: number; readonly toFt: number; readonly highFt: number; readonly lowFt: number; readonly seismic?: { readonly plf: number; readonly atFt: number; readonly source: string } }[];
+  /** propped: held at its top by something with a stated capacity, pinned at the footing. */
+  readonly support: { readonly kind: "cantilever" } | { readonly kind: "propped"; readonly restraint: string; readonly capacityPlf: number; readonly basis: "allowable" | "strength"; readonly source: string; readonly flexibleDiaphragm?: boolean };
+  /** What takes the push at the footing, a slab say. Left out, the footing slides or doesn't. */
+  readonly base?: { readonly restraint: string; readonly capacityPlf: number; readonly basis: "allowable" | "strength"; readonly source: string };
+  /** Left out, the wall is plain concrete, which can't stand alone against soil. */
+  readonly bars?: { readonly vertical: { readonly size: FootingBarSize; readonly spacingIn: number }; readonly face: "soil" | "inside"; readonly coverIn: number; readonly horizontal: { readonly size: FootingBarSize; readonly spacingIn: number }; readonly dowels?: { readonly size: FootingBarSize; readonly spacingIn: number; readonly lapIn: number }; readonly intoFooting: "hook" | "straight"; readonly roughened: boolean; readonly insideDry?: boolean };
+}
+export interface FoundationDesign {
+  readonly allowableBearingPsf: number;
+  readonly soilSource: string;
+  readonly loadSource: string;
+  /** Soil over the footings. */
+  readonly soilDepthFt?: number;
+  /** ASCE 7 combinations, needed for anything but dead and live load. */
+  readonly loading?: { readonly edition: "2016" | "2022"; readonly source: string };
+  /** A strength-level bearing resistance from the same report, checked beside the allowable pressure and never in its place. */
+  readonly bearingStrength?: { readonly nominalPsf: number; readonly phi: number; readonly source: string };
+  /** For sliding and overturning: friction under the footing, passive resistance over its side if any, and the safety factor both must reach. */
+  readonly stability?: { readonly factor: number; readonly source: string; readonly friction?: number; readonly passivePsf?: number };
+  /** Modulus of subgrade reaction, lb/in3, for concentrated loads on a strip. */
+  readonly subgrade?: { readonly pci: number; readonly source: string };
+  /** method "elastic" follows uneven or partly lifted pressure and every other footing's, by Boussinesq; "spread" (as before) needs even pressure. tiltLimit is a ratio, 1/300 say, and needs "elastic". */
+  readonly settlement?: { readonly method?: "spread" | "elastic"; readonly tiltLimit?: number; readonly layers: readonly ({ readonly fromFt: number; readonly toFt: number; readonly modulusKsf: number } | { readonly fromFt: number; readonly toFt: number; readonly cc: number; readonly e0: number; readonly initialPsf: number; readonly cr?: number; readonly pastPsf?: number })[]; readonly source: string; readonly limitIn?: number; readonly differentialIn?: number };
+  readonly fcPsi?: number;
+  readonly fyPsi?: number;
+  /** Plain concrete, where no bars are stated. Give the seismic design category: D to F limit it. */
+  readonly plain?: { readonly seismicCategory: "A" | "B" | "C" | "D" | "E" | "F"; readonly studHouse?: boolean };
+  /** With no transverse bars the strip bends across as plain concrete, and needs plain. */
+  readonly strip?: { readonly transverse?: { readonly size: string; readonly spacingIn: number }; readonly longitudinal?: { readonly size: string; readonly count: number }; /** Across the strip at its top, for the fill on a retaining wall's heel. */ readonly top?: { readonly size: FootingBarSize; readonly spacingIn: number } };
+  readonly pad?: { readonly size: FootingBarSize; readonly count: number };
+  /** A pad under several columns: bars along it at the bottom and top, and across it. */
+  readonly combined?: { readonly bottom: { readonly size: FootingBarSize; readonly count: number }; readonly top: { readonly size: FootingBarSize; readonly count: number }; readonly across: { readonly size: FootingBarSize; readonly spacingIn: number } };
+  /** Bars from footing to pedestal. */
+  readonly dowels?: { readonly size: FootingBarSize; readonly count: number };
+  /** The soil the stem walls hold back. All of it is stated: no soil value has a default. */
+  readonly retained?: RetainedSoilSpec;
+  /** By the id of the wall each stem wall is under. */
+  readonly stems?: Readonly<Record<string, StemDesignSpec>>;
+  /** Bars at every junction of each kind. A step without them reads not checked. */
+  readonly junctions?: {
+    readonly corner?: { readonly size: FootingBarSize; readonly count: number; readonly legIn: number };
+    readonly tee?: { readonly size: FootingBarSize; readonly count: number; readonly legIn: number };
+    /** Hooked bars from each strip into the step's leg, lapped with the strip's own. */
+    readonly step?: { readonly size: FootingBarSize; readonly count: number; readonly lapIn: number };
+    /** One strip carrying on into the next at one height. */
+    readonly inLine?: { readonly lapIn: number };
+    readonly cross?: "continuous";
+    /** How far a strip's bars run into a pad. */
+    readonly pad?: { readonly embedIn: number };
+    /** Bars that turn the stem walls' level bars at a corner or tee. */
+    readonly wall?: { readonly size: FootingBarSize; readonly spacingIn: number; readonly legIn: number };
+  };
+  /** Service loads on the top of each footing, stem wall or pedestal included: pounds a foot along a wall, pounds under a column. By id. */
+  readonly loads?: Readonly<Record<string, { readonly dead: number; readonly live?: number; /** Level force at the top of the footing: across a strip, along a pad's width. */ readonly lateral?: FootingForces; /** Moment at the top of the footing, lb-ft, the same way round. */ readonly moment?: FootingForces; /** The same along a pad's depth. */ readonly lateralAcross?: FootingForces; readonly momentAcross?: FootingForces; /** Concentrated loads on a strip, by distance from the start of its wall. */ readonly points?: readonly { readonly atFt: number; readonly dead: number; readonly alongIn?: number; readonly source?: string; readonly live?: number; readonly roofLive?: number; readonly snow?: number; readonly wind?: number; readonly windAcross?: number; readonly seismic?: number; readonly seismicVertical?: number }[]; readonly source?: string; readonly roofLive?: number; readonly snow?: number; readonly wind?: number; readonly windAcross?: number; readonly seismic?: number; readonly seismicVertical?: number }>>;
+}
+export interface PlannedJoint {
+  readonly kind: "corner" | "tee" | "step" | "cross" | "in_line" | "pad" | "over";
+  readonly between: readonly [string, string];
+  readonly through: string | null;
+  readonly stepMm: number;
+}
+export interface FoundationFinding {
+  readonly severity: "error" | "warning" | "info";
+  readonly code: string;
+  readonly ids: readonly string[];
+  readonly message: string;
+}
+export interface FoundationCheck {
+  readonly hostId: string;
+  readonly kind: "strip" | "pad" | "combined";
+  /** Everything together: over when anything made is not met, not_checked when a part was not made. */
+  readonly status: "ok" | "over" | "not_checked";
+  /** What fails, or what is missing. */
+  readonly why: string;
+  /** Greatest service pressure on the soil, footing and soil over it included, against the stated allowable. Needs no bars. */
+  readonly bearingPsf: number | null;
+  readonly bearingRatio: number | null;
+  /** The least share of the footing in contact with the soil in any combination. */
+  readonly contact: number | null;
+  /** The footing's own concrete and bars: the worst demand over capacity. */
+  readonly concrete: "ok" | "over" | "not_checked";
+  readonly concreteRatio: number | null;
+  readonly settlementIn: number | null;
+  /** How far it leans, as a ratio, by the "elastic" settlement. */
+  readonly tilt?: number;
+  /** Every check made, with the combination that governs it. */
+  readonly items: readonly { readonly key: string; readonly label: string; readonly status: "ok" | "over" | "not_checked"; readonly ratio: number | null; readonly combination: string | null; readonly words: string; readonly basis: string }[];
+  /** What this footing's loads or details raise and nothing here checks. */
+  readonly open: readonly string[];
+}
+type FoundationCheckItem = FoundationCheck["items"][number];
+/** A stem wall as a wall, a foot of it at a time. */
+export interface StemCheck {
+  readonly hostId: string; readonly status: "ok" | "over" | "not_checked"; readonly why: string; readonly items: readonly FoundationCheckItem[];
+  readonly support: "cantilever" | "propped" | null;
+  /** Greatest unfactored reaction on what holds its top, lb/ft. */
+  readonly topReactionPlf: number | null;
+  /** Each length of fill: the unfactored push at the footing, and the greatest moment and how high. */
+  readonly segments: readonly { readonly fromFt: number; readonly toFt: number; readonly highFt: number; readonly lowFt: number; readonly footPlf: number; readonly momentLbFt: number; readonly momentAtFt: number }[];
+  /** Where the fill changes, and how far the deeper length's level bars carry past it. */
+  readonly transitions: readonly string[]; readonly open: readonly string[];
+}
+export interface JunctionCheck {
+  readonly kind: PlannedJoint["kind"]; readonly between: readonly [string, string];
+  /** none: no bars run here, so none have to carry on. */
+  readonly status: "ok" | "over" | "not_checked" | "none"; readonly why: string; readonly items: readonly FoundationCheckItem[];
+  readonly bars: readonly { readonly size: string; readonly count: number; readonly lengthFt: number; readonly weightLb: number }[];
+}
+export interface FoundationWallSpec {
+  /** A wall you say bears. */
+  readonly wall: string;
+  /** What the plan calls it. Left out, its mark or id. */
+  readonly name?: string;
+  /** Its strip footing. 'top' is an elevation above the project's zero. 'end' is how far the strip runs past a free end; left out, as far as past the wall's sides. */
+  readonly strip: { readonly width: Measure; readonly thickness: Measure; readonly top: Measure; readonly end?: Measure; readonly leg?: Measure; readonly mark?: string; readonly typeId?: string };
+  /** The concrete wall between the strip and the wall above. */
+  readonly stem?: { readonly thickness: Measure; readonly mark?: string; readonly fc?: Measure; readonly reinforcementNotes?: string };
+}
+export interface FoundationColumnSpec {
+  readonly column: string;
+  readonly name?: string;
+  /** Its pad, or "on_strip" to stand it on a named wall's strip. */
+  readonly pad: "on_strip" | { readonly width: Measure; readonly depth?: Measure; readonly thickness: Measure; readonly top: Measure; readonly mark?: string; readonly typeId?: string } | { /** Its corners about the column, turned with it: an L, a trimmed or an angled pad. */ readonly outline: readonly { readonly x: Measure; readonly y: Measure }[]; readonly thickness: Measure; readonly top: Measure; readonly mark?: string; readonly typeId?: string };
+  readonly pedestal?: { readonly width: Measure; readonly depth?: Measure; readonly round?: boolean; readonly mark?: string };
+}
+export interface CombinedPadSpec {
+  readonly columns: readonly { readonly column: string; readonly name?: string; readonly pedestal?: { readonly width: Measure; readonly depth?: Measure; readonly round?: boolean; readonly mark?: string } }[];
+  /** 'width' runs along the columns. */
+  readonly pad: { readonly width: Measure; readonly depth?: Measure; readonly thickness: Measure; readonly top: Measure; readonly mark?: string; readonly typeId?: string };
+  readonly shift?: Measure;
+}
+export interface FoundationSpec {
+  /** The level the footings are drawn on. */
+  readonly level: string;
+  readonly walls?: readonly FoundationWallSpec[];
+  readonly columns?: readonly FoundationColumnSpec[];
+  readonly combined?: readonly CombinedPadSpec[];
+  /** Soil, bars and loads. Left out, nothing is checked for strength. 'transfer' names a structural.gravityTransfer that brings each wall's and column's loads down; 'loads' then states only what it doesn't carry (each wall's own weight, wind, seismic), and is added to it. */
+  readonly design?: FoundationDesign & { readonly transfer?: string };
+  /** For layFoundation: the footings, stem walls and pedestals already laid for these walls and columns take the new layout. Footings keep their ids and tags. */
+  readonly replace?: boolean;
+}
+export interface FoundationInfo {
+  /** Nothing stands in the way of laying it. */
+  readonly complete: boolean;
+  /** Loads the gravity transfer brings, with the members they come from. Line loads in lb/ft (lb on a column), point loads in lb. */
+  readonly demands: readonly { readonly hostId: string; /** Pounds a foot along a wall; pounds on a column. */ readonly line: { readonly dead: number; readonly live: number; readonly roofLive: number; readonly snow: number }; readonly points: readonly { readonly atFt: number; readonly dead: number; readonly live: number; readonly roofLive: number; readonly snow: number; readonly from: readonly string[] }[]; readonly from: readonly string[] }[];
+  /** Concrete that makes the steps. */
+  readonly legs: readonly { readonly wall: string; readonly kind: "leg" | "infill"; readonly lengthMm: number; readonly thicknessMm: number; readonly topMm: number; readonly volumeMm3: number }[];
+  /** How far apart two footings settle, steepest first, when their settlements are worked out. */
+  readonly differential: readonly { readonly between: readonly [string, string]; readonly inches: number; readonly overFt: number }[];
+  readonly strips: readonly { readonly wall: string; readonly lengthMm: number; readonly widthMm: number; readonly thicknessMm: number; readonly topMm: number; readonly buttsTo: readonly string[]; readonly volumeMm3: number }[];
+  readonly stems: readonly { readonly wall: string; readonly lengthMm: number; readonly heightMm: number; readonly thicknessMm: number }[];
+  readonly pads: readonly { readonly column: string; readonly carries: readonly string[]; readonly widthMm: number; readonly depthMm: number; readonly thicknessMm: number; readonly topMm: number; readonly volumeMm3: number }[];
+  readonly pedestals: readonly { readonly column: string; readonly heightMm: number }[];
+  readonly joints: readonly PlannedJoint[];
+  /** Concrete, with every shared corner counted once. */
+  readonly concreteMm3: { readonly strips: number; readonly legs: number; readonly stems: number; readonly pads: number; readonly pedestals: number; readonly total: number };
+  readonly checks: readonly FoundationCheck[];
+  /** Each stem wall as a wall. Not in its strip's status: read both. */
+  readonly stemChecks: readonly StemCheck[];
+  /** The bars at each corner, tee, step, run, crossing and pad. */
+  readonly junctions: readonly JunctionCheck[];
+  /** What is already laid here whose kept check no longer holds: the model has changed, or this design states something else. */
+  readonly outOfDate: readonly { readonly host: string; readonly element: string; readonly why: string }[];
+  readonly findings: readonly FoundationFinding[];
+}
+export interface LaidFoundation extends FoundationInfo {
+  /** What was made, by the wall or column it is under. A curved wall's stem is straight pieces: stems has the first, curvedStems all of them. */
+  readonly made: { readonly strips: Readonly<Record<string, string>>; readonly stems: Readonly<Record<string, string>>; readonly curvedStems: Readonly<Record<string, readonly string[]>>; readonly pads: Readonly<Record<string, string>>; readonly pedestals: Readonly<Record<string, string>>; readonly legs: readonly string[] };
+}
 export interface MasonryWallInfo {
   readonly id: string; readonly wallId: string | null; readonly complete: boolean; /** How far the strength work is settled; complete is only that the wall could be laid. */ readonly engineering: "none" | "open" | "over" | "complete"; readonly courses: number; readonly code: string; readonly choice: "none" | "current" | "stale";
   readonly units: readonly { readonly key: string; readonly kind: string; readonly course: number; readonly fromMm: number; readonly lengthMm: number }[];
@@ -6762,6 +6967,31 @@ export interface BuildingCodeItem { readonly rule: string; readonly section: str
 /** One building-code rule as it ran: its section, whether a setting turned it off, and every limit in force. */
 export interface BuildingCodeRuleState { readonly id: string; readonly section: string; readonly enabled: boolean; readonly severity: "error" | "warning" | "info"; readonly parameters: readonly { readonly name: string; readonly value: number | string | boolean | readonly string[]; readonly default: number | string | boolean | readonly string[]; readonly unit?: string; readonly overridden: boolean }[]; }
 export interface BuildingCodeReport { readonly code: string; readonly summary: { readonly fail: number; readonly pass: number; readonly unverified: number }; readonly by_rule: Readonly<Record<string, { readonly fail: number; readonly pass: number; readonly unverified: number }>>; readonly rules: readonly BuildingCodeRuleState[]; readonly shown: number; readonly items: readonly BuildingCodeItem[]; readonly note: string; }
+/** starters: where a rule's value comes from. */
+export type StarterRuleSource = "firm" | "code" | "rule_of_thumb";
+/** starters: a field a starter traces, read back from the element as it is now. length (wall), height (wall, column, opening), thickness (wall), width (opening; column across), depth (column), use (space use id). */
+export type StarterField = "length" | "height" | "thickness" | "width" | "depth" | "use";
+/** starters: the value basis a traced value would carry (not stored until every peer reads value bases). */
+export interface StarterValueBasis { readonly maturity: string; readonly source?: { readonly kind: string; readonly ref?: string } }
+/** starters.rules: one rule. A length as a measure (units.ft(32)); other values as plain numbers or words. A code rule needs cite. */
+export interface StarterRuleSpec { readonly id: string; readonly value: Measure | number | string; readonly source: StarterRuleSource; readonly cite?: string; readonly label?: string; }
+/** starters.rules: the checked table (lengths in mm). */
+export interface StarterRules { readonly kind: "starter_rules"; readonly rules: readonly { readonly id: string; readonly value: number | string; readonly kind: "length" | "number" | "text"; readonly source: StarterRuleSource; readonly cite?: string; readonly label?: string }[]; }
+/** starters.begin: given values by rule id (or an id of the person's own). Leave an id out, or pass undefined, to use the rule; an empty text or a zero length is refused. */
+export interface StarterBeginSpec { readonly starter: string; readonly rules: StarterRules; readonly given?: Readonly<Record<string, Measure | number | string | undefined>>; }
+/** starters: one value the starter wrote. from is "given" or the rule id; text is the value in the model's units. */
+export interface StarterTraceLine { readonly elementId: string; readonly field: StarterField; readonly value: Measure | number | string; readonly text: string; readonly from: string; readonly key: string; readonly source: StarterRuleSource | "given"; readonly cite?: string; readonly basis: StarterValueBasis; }
+/** starters: one rule or given value and how many fields it set; overridden is the rule's own value where the person gave one. */
+export interface StarterRuleUse { readonly id: string; readonly from: "given" | "rule"; readonly source: StarterRuleSource | "given"; readonly cite?: string; readonly value: Measure | number | string; readonly text: string; readonly overridden?: Measure | number | string; readonly set: number; }
+export interface StarterFinish { readonly starter: string; readonly trace: readonly StarterTraceLine[]; readonly rules: readonly StarterRuleUse[]; }
+/** starters.begin: the running starter. value(id) gives the person's value if given, else the rule's; set records what it set; finish checks each value against the model and stamps each element. */
+export interface StarterSession { value(id: string): Measure | number | string; from(id: string): "given" | "rule"; set(elementId: string, field: StarterField, id: string): void; trace(): readonly StarterTraceLine[]; finish(): StarterFinish; }
+/** starters.read: one traced field, written and now (null when unreadable). Lengths in mm. */
+export interface StarterTraceEntry { readonly starter: string; readonly elementId: string; readonly elementKind: string; readonly field: StarterField; readonly from: string; readonly key: string; readonly source: StarterRuleSource | "given"; readonly cite?: string; readonly written: number | string; readonly now: number | string | null; readonly status: "as_written" | "changed" | "unreadable"; readonly basis: StarterValueBasis; }
+/** starters.read: one rule or given value, what it set and how many of those values the model still holds. */
+export interface StarterTraceRow { readonly starter: string; readonly key: string; readonly from: "given" | "rule"; readonly source: StarterRuleSource | "given"; readonly cite?: string; readonly value: number | string; readonly kind: "length" | "number" | "text"; readonly fields: readonly string[]; readonly set: number; readonly asWritten: number; readonly changed: number; readonly unreadable: number; readonly elementIds: readonly string[]; readonly basis: StarterValueBasis; }
+/** starters.read: the stamped traces; problems lists stamps that can't be read (never dropped). */
+export interface StarterRead { readonly entries: readonly StarterTraceEntry[]; readonly rows: readonly StarterTraceRow[]; readonly problems: readonly { readonly elementId: string; readonly problem: string }[]; readonly totals: { readonly elements: number; readonly fields: number; readonly asWritten: number; readonly changed: number; readonly unreadable: number }; }
 /** checks.fallHazards: the guard height and the drop are the person's to supply; no height is assumed. Lengths as units.in(42), units.ft(10). */
 export interface FallHazardsSpec { readonly guardHeight: Measure; readonly minDrop: Measure; readonly levels?: readonly string[]; readonly ids?: readonly string[]; readonly nearEquipment?: Measure; readonly minOpening?: Measure; readonly reach?: Measure; readonly band?: Measure; readonly maxGap?: Measure; readonly maxItems?: number; }
 /** A part, or another opening of the same surface, near an unguarded run. */
@@ -6813,6 +7043,18 @@ export interface PathTrace {
 export interface ReachableFromOptions { readonly seeds: readonly string[]; readonly system?: string; }
 /** Every part, segment and fitting the seeds reach (part.links, run_fitting.ports[].link, run_fitting.host, run_segment.links and branches, both ways), and the segments and fittings none reaches. Ids sorted. */
 export interface RunReachability { readonly system: string | null; readonly seeds: readonly string[]; readonly reachable: readonly string[]; readonly unreachable: readonly string[]; }
+/** routes.anchorPoints: which supports, and how close to an edge, opening or beam face a hole is flagged (default 6 in.). */
+export interface AnchorPointsOptions { readonly levels?: readonly string[]; readonly supports?: readonly string[]; readonly edgeZone?: Measure; readonly beamZone?: Measure; }
+/** Why a hole needs a second look before drilling. */
+export type AnchorFlag = "on_beam" | "near_beam" | "slab_edge" | "opening";
+/** One hole for a support's rod: model mm (z is the drill elevation) and the site's shared coordinates, mm. Distances are plan mm; null when there is no beam or opening to measure to. */
+export interface AnchorPoint { readonly id: string; readonly code: "anchor"; readonly supportId: string; readonly mark: string; readonly runId: string | null; readonly source: "rod" | "insertion"; readonly hostSlabId: string; readonly beamId: string | null; readonly at: { readonly x: number; readonly y: number; readonly z: number }; readonly site: { readonly eastWest: number; readonly northSouth: number; readonly elevation: number }; readonly dropMm: number; readonly edgeDistanceMm: number; readonly beamDistanceMm: number | null; readonly openingDistanceMm: number | null; readonly flags: readonly AnchorFlag[]; }
+/** A rod point with no slab or deck above it: reported, never exported. */
+export interface UnhostedAnchor { readonly id: string; readonly supportId: string; readonly mark: string; readonly runId: string | null; readonly at: { readonly x: number; readonly y: number }; readonly reason: string; }
+/** routes.anchorPoints: the holes, the points with nothing above, the parts that give none, and whether the model has a site (else shared coordinates are model coordinates). */
+export interface AnchorPointSet { readonly points: readonly AnchorPoint[]; readonly unhosted: readonly UnhostedAnchor[]; readonly skipped: readonly { readonly supportId: string; readonly reason: string }[]; readonly siteDefined: boolean; readonly edgeZoneMm: number; readonly beamZoneMm: number; }
+/** routes.placeAnchorPoints: the support whose holes a live block lists, the sheet and the block's top-left corner (paper mm), and optionally a floor or ceiling plan view that rings them too. */
+export interface PlaceAnchorPointsSpec extends Pick<AnchorPointsOptions, "edgeZone" | "beamZone"> { readonly support: string; readonly sheet: string; readonly at: { readonly x: Measure; readonly y: Measure }; readonly view?: string; readonly title?: string; readonly textSize?: Measure; readonly id?: string; }
 /** checks.orphanRuns: one system (id or name), and the seeds; absent seeds: every part joined to a run of the system, directly or through a fitting port. */
 export interface OrphanRunsOptions { readonly system?: string; readonly seeds?: readonly string[]; }
 export type SprinklerEvidenceState = "specified" | "drawn" | "modelled" | "tested";
@@ -8919,6 +9161,24 @@ export interface TitleBlockDefinitionSpec {
   readonly slots: readonly (TitleBlockGraphicSlotSpec | Record<string, unknown>)[];
 }
 export type TitleBlockDefinitionRef = Record<string, unknown>;
+/** What is in one outlet, device or junction box, for electrical.boxFill. Give 0 or an empty list for a part that isn't there. */
+export interface BoxFillSpec {
+  readonly box?: string;
+  /** The volume of this one space, as marked on the box or listed for a standard one. */
+  readonly boxVolume?: Measure;
+  readonly volumeSource?: string;
+  /** Insulated conductors that enter, end in or pass through. longLoop marks an uncut loop at least twice the free length 300.14 asks for. */
+  readonly conductors?: readonly { readonly size: string; readonly count: number; readonly longLoop?: boolean }[];
+  /** One for each yoke or strap, with the largest conductor connected to it. */
+  readonly devices?: readonly { readonly label: string; readonly largestConductor?: string; readonly gangs: number }[];
+  readonly internalClamps?: number;
+  readonly luminaireStuds?: number;
+  readonly luminaireHickeys?: number;
+  readonly equipmentGrounds?: readonly { readonly size: string; readonly count: number }[];
+  readonly terminalBlocks?: readonly { readonly label: string; readonly largestConductor?: string }[];
+  /** Left out, the project's recorded electrical code decides. */
+  readonly necEdition?: "2020" | "2023";
+}
 /** Defaults: id disc-<equipment id>, mark SD-<equipment mark>, a non-fused NEMA 3R/1 switch for ratingA (30 A), 900 mm to the side of the equipment at its height. */
 export interface InsertDisconnectSpec {
   readonly disconnectId?: string; readonly mark?: string; readonly typeId?: string; readonly fused?: boolean;
@@ -12187,6 +12447,8 @@ export interface FindingTraceDecision {
   readonly lineageId: string; readonly inherited: boolean; readonly sourceVersion: string;
 }
 export interface FindingTraceEntry {
+  /** When linked files reuse a GlobalId, all clashes sharing this decision id, in check order. */
+  readonly linkedOccurrences?: readonly { readonly linked: readonly { readonly modelId: string; readonly globalId: string }[]; readonly words: string }[];
   readonly findingId: string; readonly sourceKind: string; readonly rule: string | null;
   readonly severity: "blocking" | "warning" | "info" | null; readonly words: string | null; readonly subjects: readonly string[];
   /** True: reported on this run. False: its source was read and didn't report it. Null: its source wasn't read. */
@@ -13352,7 +13614,9 @@ export interface ViewAtmosphere {
   readonly hdriMode?: ViewHdriMode; readonly hdriUri?: string | null;
   readonly hdriIntensity?: number; readonly hdriRotationDeg?: number; readonly hdriAsBackground?: boolean;
   readonly exposureOffset?: number;
-  readonly emitterDimmer?: number; readonly emitterColorTempK?: number | null;
+  readonly emitterDimmer?: number;
+  /** The color of every lamp, 1800 to 12,000 K. In a realistic room eyes get used to 2500 to 8000 K: warm or cool, not orange or blue. Outside that range the color stays strong. */
+  readonly emitterColorTempK?: number | null;
   readonly interiorSpotShadows?: boolean;
   readonly siteContext?: ViewSiteContextVisibility;
   /** How much daylight, sky and fill light is taken away, 0 to 1. Lamps and the flashlight stay. */

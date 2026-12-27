@@ -1,4 +1,4 @@
-import { questionByNumber, type FindingRef, type ModelState } from "@permitzip/bim-kernel";
+import { questionByNumber, type ModelState } from "@permitzip/bim-kernel";
 import { decisionReach, findingSourceIds, findingTrace, lintFindingRef, type DecisionReach, type FindingTrace } from "@permitzip/bim-kernel/findings";
 import type { ScriptContext } from "./context";
 import type { runClashCheck } from "./kit-checks";
@@ -62,7 +62,7 @@ function planOf(model: ModelState, spec: FindingLedgerSpec, helper: string): Pla
 }
 
 /** The clash check's findings as the ledger reads them: near the live ids among `elementIds` and naming one, or over the whole model. */
-function clashRefs(check: typeof runClashCheck, ctx: ScriptContext, model: ModelState, elementIds: readonly string[] | undefined, checked: Set<string>): FindingRef[] {
+function clashRefs(check: typeof runClashCheck, ctx: ScriptContext, model: ModelState, elementIds: readonly string[] | undefined, checked: Set<string>) {
   let found;
   if (elementIds) {
     const live = elementIds.filter((id) => {
@@ -73,7 +73,10 @@ function clashRefs(check: typeof runClashCheck, ctx: ScriptContext, model: Model
     if (live.length === 0) return [];
     found = check(ctx, { ids: live, involving: true, scope: "all" }, checked);
   } else found = check(ctx, {}, checked);
-  return found.map((f) => lintFindingRef(f, model, "main"));
+  return found.map((f) => {
+    const ref = lintFindingRef(f, model, "main");
+    return f.linked?.length ? { ...ref, linked: f.linked } : ref;
+  });
 }
 
 /** `checks.findingLedger`: each finding about the elements, its standing, who decided, when and why, and what it links to. */

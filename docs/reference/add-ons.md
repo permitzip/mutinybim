@@ -21,7 +21,7 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Block dependencies | 1 |
 | Block hops | 1 |
 | Built-in part types | 151 |
-| Calculations | 11 |
+| Calculations | 12 |
 | Catalog record types | 5 |
 | Commands | 2 |
 | Connection fields | 3 |
@@ -203,7 +203,7 @@ Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and sta
 | Element classes | 18 |
 | Element kinds | 8 |
 | Field providers | 1 |
-| Form schedules | 2 |
+| Form schedules | 3 |
 | IFC import rules | 3 |
 | IFC relationships | 3 |
 | Linked model categories in plans | 5 |
@@ -229,7 +229,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 
 | What it contributes | Items |
 | --- | --- |
-| Add-on library rows | 17 |
+| Add-on library rows | 19 |
 | Block dependencies | 15 |
 | Bodies by class | 19 |
 | Calculation sheets | 17 |
@@ -244,7 +244,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | IFC relationships | 1 |
 | Linked model categories in plans | 1 |
 | Linked model elements as reference geometry | 2 |
-| Lint rules | 44 |
+| Lint rules | 46 |
 | Materials | 8 |
 | Measure rules | 8 |
 | Network adapters | 1 |
