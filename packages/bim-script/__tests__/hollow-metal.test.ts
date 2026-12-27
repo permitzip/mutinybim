@@ -95,6 +95,33 @@ it("changes what is placed when it is called again with the same id, and does no
   expect(after.members.HJ.preps.map((p) => p.cut)).toEqual(before.members.HJ.preps.map((p) => p.cut));
 });
 
+it("finds the wall change and stages the frame, wall and steel together only with a complete model", async () => {
+  expect(searchReference("change wall thickness hollow metal", 5).map((hit) => hit.name)).toContain("building.hollowMetalWallChange");
+  expect(kitTypes().topic("HollowMetalWallFrameInfo", Infinity)?.declaration).toContain("afterBlankWidth: Measure");
+  const first = await exec(empty(), layout((ctx, level) => {
+    const frame = building.hollowMetalFrame(ctx, { id: "hm", mark: "HM-1", wall: mm(124) });
+    const wall = building.wall(ctx, { id: "host", level, from: { x: mm(-1500), y: frame.wallCenter }, to: { x: mm(1500), y: frame.wallCenter }, thickness: mm(124), height: mm(2700) });
+    building.wallOpening(ctx, { wall, along: mm(1500), width: frame.holeWidth, height: frame.holeHeight, sill: mm(0) });
+    equipment.place(ctx, { level, type: frame.opening, mark: "HM-1", at: { x: mm(0), y: mm(0) } });
+  }));
+  const resize = (complete: boolean, thickness = mm(190)) => defineScript({
+    kind: "layout", parameters: {}, reads: complete ? { all: true } : { levels: true },
+    run(ctx) {
+      const changes = building.hollowMetalWallChange(ctx, "host-1", thickness);
+      ctx.report("Widths", changes.map((f) => [f.mark, inMm(f.beforeBlankWidth), inMm(f.afterBlankWidth)]));
+    },
+  });
+  await expect(exec(first.model, resize(false))).rejects.toThrow(/complete working model/);
+  await expect(exec(first.model, resize(true, mm(80)))).rejects.toThrow(/closer plate/);
+  const { model, output } = await exec(first.model, resize(true));
+  expect(output.kind === "edits" && output.batches.length).toBe(1);
+  expect(output.report?.[0]?.value).toEqual([["HM-1", expect.closeTo(295.75, 2), expect.closeTo(361.75, 2)]]);
+  expect(model.elements["host-1"]).toMatchObject({ kind: "wall", thickness: 190 });
+  expect(openingIn(model, "hm").opening.wall.thicknessMm).toBe(190);
+  expect(model.elements["hm-hj"]).toMatchObject({ definition: { typeValues: { hm_width: 361.75 } } });
+  expect(clashes(model)).toEqual([]);
+});
+
 it("declares both leaf dimensions to scripts and editors", () => {
   const spec = kitTypes().topic("HollowMetalFrameSpec", Infinity)?.declaration;
   expect(spec).toContain("leafWidth?: Measure");

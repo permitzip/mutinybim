@@ -4,6 +4,7 @@ import { readingKinds } from "../elements/reads";
 import { elementsOfKind } from "../store";
 import type { BimElement, ElementId, Room, Vec2 } from "../types";
 import type { SpaceLocator } from "../requirements/locator";
+import { cellRange } from "./cell-range";
 import { boxOf, containsPoint, inBox, spaceAreaM2, spaceOutlines, underlayHostLevelId, type Box } from "./space-geometry";
 import { designOccupants } from "./space-use";
 import type { DrawingUnderlay, Space, Zone } from "./types";
@@ -84,11 +85,8 @@ function cellKey(ix: number, iy: number): string {
 }
 
 function cellsOf(box: Box): string[] | null {
-  const x0 = Math.floor(box.minX / SPACE_GRID_MM);
-  const x1 = Math.floor(box.maxX / SPACE_GRID_MM);
-  const y0 = Math.floor(box.minY / SPACE_GRID_MM);
-  const y1 = Math.floor(box.maxY / SPACE_GRID_MM);
-  if ((x1 - x0 + 1) * (y1 - y0 + 1) > MAX_CELLS) return null;
+  const { x0, x1, y0, y1, count } = cellRange(box, SPACE_GRID_MM);
+  if (count > MAX_CELLS) return null;
   const out: string[] = [];
   for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) out.push(cellKey(x, y));
   return out;
