@@ -36,8 +36,9 @@ async function project() {
       if (to.outcomes[n]?.status !== "committed") throw new Error(`edit not saved: ${JSON.stringify(to.outcomes[n])}`);
     }
   };
-  const fork = async (name: string) => {
-    const { branch } = expectAnswer(await main.client.request({ type: "branch_create", name }), "branch_saved");
+  /** From Main, or from another branch as it stands. */
+  const fork = async (name: string, parent: Attached = main) => {
+    const { branch } = expectAnswer(await parent.client.request({ type: "branch_create", name }), "branch_saved");
     const served = await host.open(branch.modelId);
     if (!served) throw new Error("branch not served");
     const at = attach(served.hub, avery, name, { modelId: branch.modelId });
@@ -136,6 +137,31 @@ it("follows work through two branches in a row", async () => {
   await p.merge(c, b);
   await p.send(x.at, remove("101"));
   expect(await preview(p, x, b)).toMatchObject({ status: "preview", deletes: ["101"], conflicts: [] });
+});
+
+describe("X started from A", () => {
+  it("after A was merged into B: B is not taken to have what A did in between", async () => {
+    const p = await project();
+    const [a, b] = [await p.fork("A"), await p.fork("B")];
+    await p.send(a.at, room("101"), room("102"));
+    await p.merge(a, b);
+    await p.send(a.at, rename("101", "Lab"));
+    const x = await p.fork("X", a.at);
+    await p.send(x.at, remove("102"));
+    // A's later rename is new to B, and X's deletion of what B has carries.
+    expect(await preview(p, x, b)).toMatchObject({ status: "preview", creates: [], edits: ["101"], deletes: ["102"], conflicts: [] });
+  });
+
+  it("and A merged into Main before B started: X's deletion carries", async () => {
+    const p = await project();
+    const a = await p.fork("A");
+    await p.send(a.at, room("101"), room("102"));
+    const x = await p.fork("X", a.at);
+    await p.toMain(a);
+    const b = await p.fork("B");
+    await p.send(x.at, remove("101"));
+    expect(await preview(p, x, b)).toMatchObject({ status: "preview", creates: [], deletes: ["101"], conflicts: [] });
+  });
 });
 
 it("carries X going back to an earlier version of a record B got changed", async () => {

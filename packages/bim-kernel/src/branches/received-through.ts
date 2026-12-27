@@ -9,8 +9,8 @@
  * So each record gets its own base: X's version at the newest X revision that
  * the landings prove reached B. The proof is the chain of landings alone: B's
  * landing names A and the A revision it carried, and A's history up to that
- * revision holds a landing that names X. A branch that started on X's line
- * holds X's records up to there without one. A landing that doesn't record
+ * revision holds a landing that names X. Lines that split from each other hold
+ * the same records up to there without one. A landing that doesn't record
  * the revision (picked records), was undone, or came from a branch that has
  * moved to a new start since proves nothing. Landings on Main, and older ones,
  * don't say where the branch started: those count only for a record the
@@ -222,7 +222,14 @@ export function receivedThrough(input: ReceivedThroughInput): ReceivedThrough {
   const provenFrom = (landings: readonly Landing[], start: BranchStart, line: CarryingLine | null): Proven => {
     const out = nothingProven();
     const from = landings[0]?.from ?? "";
-    const versions = line ? lineOf(from, line).versions : sourceVersions;
+    const own = line ? lineOf(from, line).versions : null;
+    /** What this branch held at a revision: its own changes, else those from before it split from the source. */
+    const split = (revision: number) => (line ? Math.min(revision, line.sharedRevision) : revision);
+    const recordAt = (id: ElementId, revision: number) => {
+      const there = own?.record(id, revision);
+      return there === undefined ? sourceVersions.record(id, split(revision)) : there;
+    };
+    const connectedAt = (id: string, revision: number) => own?.held(id, revision) ?? sourceVersions.held(id, split(revision));
     /** The source revision this branch held at the landing. */
     const heldAt = (revision: number): { readonly record: (id: ElementId) => number; readonly connection: (id: string) => number } => {
       if (!line) return { record: () => revision, connection: () => revision };
@@ -235,7 +242,9 @@ export function receivedThrough(input: ReceivedThroughInput): ReceivedThrough {
         memo.set(key, carried);
       }
       const { records, connections } = carried;
-      return { record: (id) => records.get(id) ?? line.sharedRevision, connection: (id) => connections.get(id) ?? line.sharedRevision };
+      // A landing from before the two lines split carried only what they shared by then.
+      const shared = Math.min(revision, line.sharedRevision);
+      return { record: (id) => Math.max(records.get(id) ?? shared, shared), connection: (id) => Math.max(connections.get(id) ?? shared, shared) };
     };
     for (const landing of landings) {
       if (landing.start && !sameStart(landing.start, start)) continue;
@@ -247,11 +256,11 @@ export function receivedThrough(input: ReceivedThroughInput): ReceivedThrough {
         continue;
       }
       for (const [id, record] of landing.records) {
-        const there = versions.record(id, landing.revision);
+        const there = recordAt(id, landing.revision);
         if (there !== undefined && sameMergeContent(there, record)) out.records.set(id, held.record(id));
       }
       for (const [id, made] of landing.connections) {
-        if (versions.held(id, landing.revision) === made) out.connections.set(id, held.connection(id));
+        if (connectedAt(id, landing.revision) === made) out.connections.set(id, held.connection(id));
       }
     }
     return out;
