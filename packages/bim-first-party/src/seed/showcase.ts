@@ -345,7 +345,7 @@ import { showcaseTypeChangeImpactNote } from "./showcase-type-change-impact";
 import { showcaseVersionDeltaSheet } from "./showcase-version-delta";
 import { showcaseStageMembershipSheet } from "./showcase-stage-membership";
 import { showcaseHvacZonesSheet } from "./showcase-hvac-zones";
-import { showcaseEnergyCodeEdits, showcaseEnergyCodeSheet } from "./showcase-energy-code";
+import { showcaseEnergyCodeEdits, showcaseEnergyCodeSheet, showcaseSequenceLimits } from "./showcase-energy-code";
 import { showcaseHiddenServicesSheet } from "./showcase-hidden-services";
 import { showcaseUnitEnergy } from "./showcase-unit-energy";
 import { showcaseCo2Control, showcaseCo2ControlSheet } from "./showcase-co2-control";
@@ -10398,6 +10398,8 @@ function buildShowcase(modelId: string): ModelState {
 
   // BA-102, BA-103 and BA-201 to BA-206: sequences of operation from step records and control points.
   for (const stage of SEQUENCE_STAGES) m = runCmds(m, stage(m));
+  // M-313 again: RTU-81's economizer limits, one on its damper and one in its sequence, against the energy code.
+  m = runCmds(m, showcaseSequenceLimits(m));
   // M-305: the zone each HVAC unit goes to in the energy export, and every unit it can't map, from the finished model.
   m = runCmds(m, showcaseHvacZonesSheet(m));
   // G-925: what a shared-only script reads of the RPZ-1 decision, and how many private notes the shared view leaves out,

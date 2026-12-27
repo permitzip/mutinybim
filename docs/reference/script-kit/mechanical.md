@@ -820,7 +820,7 @@ export default defineScript({
 
 ## mechanical.energyCodeCheck
 
-Checks each fan cooling unit's published data against the project's energy code of record (`code_of_record.energy`), or the one named in `code`, such as `iecc_2021`. There is no default edition: with neither, `ok` is false and `issues` says what to record. IECC 2021 C403 is supplied; `mechanical.saveEnergyCode` adds another edition or a place's amendments. It covers air economizer and exceptions, high limit, relief, fault detection, demand control ventilation, energy recovery, minimum efficiency, damper leakage, fan power and speed control, setback, automatic (optimum) start and electric heat. Each of `units[].checks` has `requirement` (`required`, `not_required`, `unknown`), `provided` (`yes`, `no`, `unknown`), `section`, `input`, `reason` and the local `amendments` it rests on. A missing input is `unknown`, never a pass; nominal tons and an estimated climate zone don't count. `openItems` lists what still needs an answer, `overall` the provisions over all units together (cooling without economizers), `notChecked` what the code data leaves out. `given` tries values the model doesn't hold (one size up, an added option). `tables.requirements`, `tables.openItems` and `tables.comcheck` go straight to `documents.staticTable` (view names are unique: give a second check `{ ...table, name }`); the last holds the values to type into COMcheck by hand, and nothing is sent there. Put product data on the type with `PartBuilder.hvacRatings` and `PartBuilder.energyCodeData`. Under a recorded code, a placed unit past a threshold without its option also gets a warning: `checks.clashes(ctx, { onlyRules: ['energy-code-option-missing'] })`. Check the result against the locally adopted, amended code.
+Checks each fan cooling unit's published data against the project's energy code of record (`code_of_record.energy`), or the one named in `code`, such as `iecc_2021`. There is no default edition: with neither, `ok` is false and `issues` says what to record. IECC 2021 C403 is supplied; `mechanical.saveEnergyCode` adds another edition or a place's amendments. It covers air economizer and exceptions, high limit, relief, fault detection, demand control ventilation, energy recovery, minimum efficiency, damper leakage, fan power and speed control, setback, automatic (optimum) start and electric heat. Each of `units[].checks` has `requirement` (`required`, `not_required`, `unknown`), `provided` (`yes`, `no`, `unknown`), `section`, `input`, `reason` and the local `amendments` it rests on. A missing input is `unknown`, never a pass; nominal tons and an estimated climate zone don't count. `openItems` lists what still needs an answer, `overall` the provisions over all units together (cooling without economizers), `notChecked` what the code data leaves out, and any high limit a unit states that the code has no rule for. An economizer's high limits are read from the unit's data and from its sequence of operation (control points with the purpose `economizer.high_limit` or `economizer.high_limit_enthalpy`), as the staged EnergyPlus run reads them. Where the two differ the answer is `unknown` and `reason` names both values. The kind of high-limit control is `economizerHighLimit` on the unit; it is never guessed from the limits. `given` tries values the model doesn't hold (one size up, an added option). `tables.requirements`, `tables.openItems` and `tables.comcheck` go straight to `documents.staticTable` (view names are unique: give a second check `{ ...table, name }`); the last holds the values to type into COMcheck by hand, and nothing is sent there. Put product data on the type with `PartBuilder.hvacRatings` and `PartBuilder.energyCodeData`. Under a recorded code, a placed unit past a threshold without its option also gets a warning: `checks.clashes(ctx, { onlyRules: ['energy-code-option-missing'] })`. Check the result against the locally adopted, amended code.
 
 ```ts
 energyCodeCheck(ctx: ScriptContext, spec?: EnergyCodeCheckSpec): EnergyCodeReport
@@ -848,7 +848,12 @@ Search phrases: does this rooftop unit need an economizer, hvac energy code chec
  *    record, and there is no default edition. See energy-code-local-amendment
  *    for another edition or a place's amendments. Each answer is required, not required or unknown, with the section, the input
  *    and whether the product provides it. A missing input is never a pass.
- * 3. The report's tables go on a sheet: provisions by unit, the open items,
+ * 3. An economizer's high limit can be set in the unit's sequence of operation
+ *    instead of on its type. RTU-E3 states its dry bulb limit, and the enthalpy
+ *    limit is a control point, as `sequence.addStarter` writes it. The check
+ *    reads both. If the two places gave one limit different values, the answer
+ *    would be unknown, with both values in the reason.
+ * 4. The report's tables go on a sheet: provisions by unit, the open items,
  *    and the values to type into COMcheck by hand.
  *
  * The 5 ton unit passes 54,000 Btu/h, so it needs an economizer, relief air
@@ -861,7 +866,7 @@ Search phrases: does this rooftop unit need an economizer, hvac energy code chec
  *
  * Run it: `npm run example -- hvac-energy-code-check`.
  */
-import { building, defineScript, documents, equipment, mechanical, parts, units, type EnergyCodeData, type HvacRatings } from "@permitzip/bim-script";
+import { building, controls, defineScript, documents, equipment, mechanical, parts, units, type EnergyCodeData, type HvacRatings } from "@permitzip/bim-script";
 
 const ft = units.ft;
 const inch = units.in;
@@ -878,7 +883,7 @@ const SIZES: readonly Size[] = [
     mark: "RTU-E3", type: "7.5 ton, all options (synthetic)",
     ratings: { heating: "gas", coolingBtuh: 88_000, heatingBtuh: 120_000, airflowCfm: 3_000, outdoorAirCfm: 290, eer: 11.2, afue: 81 },
     code: {
-      ...COMMON, ieer: 15, economizer: "air", economizerHighLimit: "fixed_dry_bulb", economizerHighLimitF: 65, economizerRelief: "barometric", economizerFaultDetection: true, modulatingOutdoorDamper: true, demandControlVentilation: true,
+      ...COMMON, ieer: 15, economizer: "air", economizerHighLimit: "fixed_enthalpy_fixed_dry_bulb", economizerHighLimitF: 75, economizerRelief: "barometric", economizerFaultDetection: true, modulatingOutdoorDamper: true, demandControlVentilation: true,
       exhaustAirCfm: 2_700, exhaustDamperMotorized: false, exhaustDamperLeakage: 20, fanMotorHp: 3, fanVolumeControl: "single_zone_variable", fanLowSpeedPct: 60, fanLowPowerPct: 30,
     },
   },
@@ -892,8 +897,9 @@ export default defineScript({
   parameters: {
     climate_zone: { type: "text", label: "Climate zone", default: "4A" },
     stories: { type: "number", label: "Stories above grade", default: 1 },
+    enthalpy_limit: { type: "number", label: "Outdoor enthalpy RTU-E3's free cooling stops above, Btu/lb", default: 28 },
   },
-  run(ctx, { climate_zone, stories }) {
+  run(ctx, { climate_zone, stories, enthalpy_limit }) {
     const level = building.level(ctx, { name: "Energy code roof", elevation: ft(14) });
     const marks = SIZES.map((size, i) => {
       const rtu = parts.part("Packaged rooftop unit", { type: size.type, category: "mechanical_equipment" });
@@ -906,7 +912,8 @@ export default defineScript({
       }
       const typeId = `example.energy-code-${size.mark.toLowerCase()}`;
       ctx.edit({ type: "save_part_types", label: `${size.mark} type`, types: [{ typeId, definition: rtu.build() }] });
-      equipment.place(ctx, { level, type: typeId, at: at(i * 14, 0), mark: size.mark });
+      const unit = equipment.place(ctx, { level, type: typeId, at: at(i * 14, 0), mark: size.mark });
+      if (size.code?.economizer === "air") controls.addPoints(ctx, { device: unit, points: [{ purpose: "economizer.high_limit_enthalpy", name: "Economizer high limit, outdoor enthalpy", tag: "ECON-HH", type: "AV", units: "Btu/lb", setpoint: String(enthalpy_limit) }] });
       return size.mark;
     });
 
@@ -914,6 +921,7 @@ export default defineScript({
     if (!report.ok || !report.tables) throw new Error(report.issues.map((i) => i.message).join(" "));
     ctx.report("Climate zone", report.climateZoneNote);
     ctx.report("Economizer by unit", report.units.map((u) => { const c = u.checks.find((x) => x.id === "economizer"); return { unit: u.label, requirement: c?.requirement, provided: c?.provided, section: c?.section, reason: c?.reason }; }));
+    ctx.report("Economizer high limits", report.units.flatMap((u) => u.checks.filter((c) => c.id === "economizer_high_limit" && c.requirement === "required").map((c) => ({ unit: u.label, provided: c.provided, input: c.input, reason: c.reason }))));
     ctx.report("Open items", report.openItems.map((o) => `${o.unit}: ${o.provision}, ${o.requirement}`));
     ctx.report("Over all units", report.overall.map((o) => `${o.label}: ${o.provided}. ${o.reason}`));
     ctx.report("Not checked", report.notChecked);

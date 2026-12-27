@@ -118,5 +118,35 @@ export interface SequenceControlSetting {
   readonly recordId: ElementId;
 }
 
+/** What a unit's own data says of a setting: a value, or why what is written there can't be one. Null: nothing. */
+export type OwnControlSetting = { readonly value: Measure; readonly from: string } | { readonly invalid: string; readonly from: string } | null;
+
+/** One setting read from both places that can state it, and the value in use. */
+export interface SettledControl {
+  readonly id: UnitControlId;
+  /** The unit's own value, else its sequence's. Null when neither states one that can be used. */
+  readonly used: { readonly value: Measure; readonly source: "unit" | "sequence"; readonly from: string } | null;
+  readonly own: OwnControlSetting;
+  /** What the sequence holds, blank and unusable values too. */
+  readonly written: SequenceControlSetting | undefined;
+  /** The sequence's value, when it can be used. */
+  readonly sequence: Measure | null;
+  /** Why the sequence's value can't be used, or null. */
+  readonly problem: string | null;
+  /** Both state a value and the two differ. */
+  readonly disagree: { readonly own: Measure; readonly sequence: Measure } | null;
+}
+
+const same = (a: Measure, b: Measure): boolean => Math.abs(a.value - b.value) <= 1e-6 * Math.max(1, Math.abs(a.value));
+
+/** The unit's own data wins over its sequence of operation. An unusable value in it is never replaced by the sequence's. */
+export function settleControl(id: UnitControlId, own: OwnControlSetting, written: SequenceControlSetting | undefined): SettledControl {
+  // A reader may pass a value on without checking it, so its range is checked here too.
+  const problem = written?.problem ?? (written?.value ? controlProblem(written.id, written.value) : null);
+  const sequence = written?.value && problem === null ? written.value : null;
+  const used = own ? ("invalid" in own ? null : ({ value: own.value, source: "unit", from: own.from } as const)) : sequence ? ({ value: sequence, source: "sequence", from: `its sequence of operation (${id})` } as const) : null;
+  return { id, used, own, written, sequence, problem, disagree: own && "value" in own && sequence && !same(own.value, sequence) ? { own: own.value, sequence } : null };
+}
+
 /** `convert` for the quantities this file's callers hold as plain SI numbers. */
 export const cfmOfM3PerS = (m3PerS: number): number => settled(convert(m3PerS, "m3/s", "cfm"));
