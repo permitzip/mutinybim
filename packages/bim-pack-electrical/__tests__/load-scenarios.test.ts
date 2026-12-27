@@ -123,6 +123,24 @@ describe("electrical.loads: declared simultaneous-load scenarios", () => {
     expect(loads(twin.head, { panel: "h1", scenarios: [SUMMER] }).scenarios?.panelId).toBe("h1");
   });
 
+  it("applies coincidence to exact inventory before rounding, whether loads share a circuit or not", () => {
+    const edited = referenceBuilding();
+    // Two identical 100 W loads at 0.7 power factor in each layout.
+    const load = (id: string) => ({ elementId: edited.place(id, "mech1", { voltage: 120, load_va: 100 / 0.7 }) });
+    edited.ok({ type: "create_service_link", linkId: "combined", sourceId: "l1", positions: [17], members: [load("a"), load("b")] });
+    edited.ok({ type: "create_service_link", linkId: "first", sourceId: "l1", positions: [19], members: [load("c")] });
+    edited.ok({ type: "create_service_link", linkId: "second", sourceId: "l1", positions: [21], members: [load("d")] });
+    for (const [coincidence, simultaneousVa] of [[1, 285.7], [0.9, 257.1]] as const) {
+      const scenarios = [
+        { ...KITCHEN, name: "Together", circuits: ["combined"], coincidence },
+        { ...KITCHEN, name: "Split", circuits: ["first", "second"], coincidence },
+      ];
+      const report = loads(edited.head, { panel: "l1", scenarios }, WHOLE).scenarios;
+      const total = { knownConnectedVa: 285.7, connectedVa: 285.7, inrushVa: null, simultaneousVa, unresolved: [] };
+      expect(report).toMatchObject({ rows: [total, { ...total, circuits: [{ connectedVa: 142.9 }, { connectedVa: 142.9 }] }], largestCandidates: ["Together", "Split"] });
+    }
+  });
+
   it("follows the model: a changed load changes the total", () => {
     const edited = referenceBuilding();
     const before = loads(edited.head, { panel: "H1", scenarios: [KITCHEN] }).scenarios!.rows[0]!.simultaneousVa;

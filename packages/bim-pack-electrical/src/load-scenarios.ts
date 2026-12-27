@@ -125,6 +125,7 @@ export function loadScenarios(model: ModelState, panelId: string, scenarios: rea
   const rows = scenarios.map((s): LoadScenarioRow => {
     const circuits: { linkId: string; name: string; connectedVa: number }[] = [];
     const unresolved: string[] = [];
+    let known = 0;
     for (const raw of s.circuits) {
       const key = raw.trim();
       const direct = report.links.find((l) => l.linkId === key);
@@ -149,9 +150,12 @@ export function loadScenarios(model: ModelState, panelId: string, scenarios: rea
       if (link.refusals.length > 0) why.push(`${link.name} has members this panel can't serve.`);
       if (!Number.isFinite(link.inventory.va) || link.inventory.va < 0) why.push(`${link.name} has an unreadable connected load.`);
       unresolved.push(...why);
-      if (Number.isFinite(link.inventory.va) && link.inventory.va >= 0) circuits.push({ linkId: link.linkId, name: link.name, connectedVa: round1(link.inventory.va) });
+      if (Number.isFinite(link.inventory.va) && link.inventory.va >= 0) {
+        // The panel total must not depend on how loads are divided among circuits.
+        known += link.inventory.va;
+        circuits.push({ linkId: link.linkId, name: link.name, connectedVa: round1(link.inventory.va) });
+      }
     }
-    const known = circuits.reduce((sum, c) => sum + c.connectedVa, 0);
     const inrushVa = s.inrush_va ?? null;
     const exact = known * s.coincidence + (inrushVa ?? 0);
     if (!Number.isFinite(exact) || !Number.isFinite(per) || per <= 0) unresolved.push(`${report.name} needs a valid voltage and a finite load to total.`);
