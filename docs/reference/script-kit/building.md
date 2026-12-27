@@ -102,6 +102,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.setBottomRail`](#buildingsetbottomrail): Set the height of the rail under the glass of glazed or sliding doors.
 - [`building.bottomRail`](#buildingbottomrail): Read the height of the rail under a glazed or sliding door's glass, mm, as it is drawn: the door's own, else its type's, else 120 mm.
 - [`building.sectionalDoor`](#buildingsectionaldoor): Create a sectional door and return its id.
+- [`building.doorTravel`](#buildingdoortravel): Read a door’s nominal travel in Walk.
 - [`building.flipDoor`](#buildingflipdoor): Flips an existing door's swing face (`"swing"`), hinge/hand (`"hinge"`, works on single swing, double-acting, swing+fixed, sliding, and folding doors), or both (`"both"`).
 - [`building.floorOpening`](#buildingflooropening): Cut a through-hole in an existing floor slab.
 - [`building.roofOpening`](#buildingroofopening): Cut a through-hole in an existing roof (flat, shed, gable or hip) for a duct, curb, hatch or skylight.
@@ -1065,13 +1066,13 @@ export default defineScript({
 
 ## building.sweep
 
-A profile swept along a plan path (`architecture.sweep` → `IfcCovering` MOLDING): a cornice or band course round a building, a sill, a drip, a ridge cap; returns its id. `section` is one closed outline, `x` out from the path and `y` up from it (`building.trimProfile` makes the usual ones). `side` says where `x` points: `"left"` of travel (default) or `"right"`, or for a closed loop `"outside"` / `"inside"` of it. `base` is the path's height above the level. Every corner is mitred plumb; `closed: true` (or the first point repeated last) runs round with no ends, so a cornice round a building is one sweep. A path takes up to 512 points: a cornice round a ring of 20 to 60 corners, or a band course along a curved facade, stays one sweep with no joints, so never split it. 3D, sections, clash checks (each convex part of the section, leg by leg) and IFC export read the same body; `material` (a registered id) is what it is made of. A section takes up to 128 corners, so a round bead, torus or column cap drawn with 96 to 128 corners is one section (example `column-cap-torus`; a model server older than `elements:create_long_values` takes about 30 to 40 and is refused in words). Schedules read `length`, `section_width` and `section_height`; `bim_query_elements` with `kinds: ["architecture.sweep"]` reads the same, with each sweep's mark and corners, without a script. The path, section and base are read when it is made: draw it again to change them. Plans leave a sweep out when all of it is above their cut, as they do a roof; a base or chair rail below the cut draws, and a roof level's plan or a higher `cutHeight` shows the rest. Refused in words: a section that crosses itself, a turn sharper than 150°, a leg too short for the section to turn its corners.
+A profile swept along a plan path (`architecture.sweep` → `IfcCovering` MOLDING): a cornice or band course round a building, a sill, a drip, a ridge cap; returns its id. `section` is one closed outline, `x` out from the path and `y` up from it (`building.trimProfile` makes the usual ones). `side` says where `x` points: `"left"` of travel (default) or `"right"`, or for a closed loop `"outside"` / `"inside"` of it. `base` is the path's height above the level. Every corner is mitred plumb; `closed: true` (or the first point repeated last) runs round with no ends, so a cornice round a building is one sweep. A path takes up to 512 points: a cornice round a ring of 20 to 60 corners, or a band course along a curved facade, stays one sweep with no joints, so never split it. 3D, sections, clash checks (each convex part of the section, leg by leg) and IFC export read the same body, and a section or plan shows it wherever its path runs, cut and filled where a section crosses it (example `rotunda-cornice`); `material` (a registered id) is what it is made of. A section takes up to 128 corners, so a round bead, torus or column cap drawn with 96 to 128 corners is one section (example `column-cap-torus`; a model server older than `elements:create_long_values` takes about 30 to 40 and is refused in words). Schedules read `length`, `section_width` and `section_height`; `bim_query_elements` with `kinds: ["architecture.sweep"]` reads the same, with each sweep's mark and corners, without a script. The path, section and base are read when it is made: draw it again to change them. Plans leave a sweep out when all of it is above their cut, as they do a roof; a base or chair rail below the cut draws, and a roof level's plan or a higher `cutHeight` shows the rest. Refused in words: a section that crosses itself, a turn sharper than 150°, a leg too short for the section to turn its corners.
 
 ```ts
 sweep(ctx: ScriptContext, spec: { readonly level: string; readonly points: readonly PlanPoint[]; readonly closed?: boolean; readonly section: readonly PlanPoint[]; readonly side?: 'left' | 'right' | 'outside' | 'inside'; readonly base?: Measure; readonly material?: string; readonly mark?: string; readonly id?: string }): string
 ```
 
-Topics: sweep, profile sweep, wall sweep, extrude along path, cornice, band course, string course, belt course, sill, drip, moulding, molding, trim, facade trim, ridge cap, parapet coping, mediterranean, IfcCovering, curved facade, long path, polygon ring, round section, torus, bead, column cap, astragal
+Topics: sweep, profile sweep, wall sweep, extrude along path, cornice, band course, string course, belt course, sill, drip, moulding, molding, trim, facade trim, ridge cap, parapet coping, mediterranean, IfcCovering, curved facade, long path, polygon ring, round section, torus, bead, column cap, astragal, curb section
 
 <details><summary>Example script</summary>
 
@@ -3760,6 +3761,47 @@ export default defineScript({
 
 </details>
 
+## building.doorTravel
+
+Read a door’s nominal travel in Walk. Each group turns about a plan pivot (positive degrees counterclockwise) or shifts in model mm. For overhead doors the shift gives the bottom hinge’s rise while the panels follow their tracks in Walk. An empty list means no defined travel. Face the doorway within 2.4 m and press E to open or close it.
+
+```ts
+doorTravel(ctx: ScriptContext, doorId: string): readonly OpenMotion[]
+```
+
+Topics: open door, close door, walk mode, walkthrough, door swing, door travel, sliding door, door hinge
+
+Search phrases: open a door, close a door, open doors in walk mode, walk through doors, door motion
+
+<details><summary>Example script</summary>
+
+```ts
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["opening", "wall", "element_type"] },
+  parameters: {},
+  run(ctx) {
+    // In Showcase, open 3D Walkthrough — D101 and press E to try the pair.
+    const entry = ctx.model.find("d-101");
+    if (entry?.kind === "opening" && entry.mark === "D101") {
+      ctx.report("D101", building.doorTravel(ctx, entry.id));
+      return;
+    }
+    const level = building.level(ctx, { name: "Entry", elevation: units.mm(0) });
+    const wall = building.wall(ctx, {
+      level, from: { x: units.m(0), y: units.m(0) }, to: { x: units.m(6), y: units.m(0) },
+      thickness: units.mm(200), height: units.m(3),
+    });
+    const id = building.door(ctx, { wall, along: units.m(3), width: units.mm(1800), operation: "DOUBLE_DOOR_SINGLE_SWING", side: -1 });
+    ctx.report("Entry pair", building.doorTravel(ctx, id));
+  },
+});
+```
+
+</details>
+
 ## building.flipDoor
 
 Flips an existing door's swing face (`"swing"`), hinge/hand (`"hinge"`, works on single swing, double-acting, swing+fixed, sliding, and folding doors), or both (`"both"`).
@@ -3818,7 +3860,7 @@ const p = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });
 
 ## building.roofOpening
 
-Cut a through-hole in an existing roof (flat, shed, gable or hip) for a duct, curb, hatch or skylight. The sides are plumb and the size is level, as a curb is measured, not along the slope: give a center in plan and either a clear diameter or axis-aligned width and depth. It may cross a ridge. Preserves the slope and prior cuts and returns the roof id. The roof and the deck slab under it are separate: cut the slab with `building.floorOpening`. A move carries the openings. To move or close one, send `set_element_placement` with the roof's outline and the `holes` to keep. The clash check reports a run, or a curb that starts below the roof, where no opening clears it.
+Cut a through-hole in an existing roof (flat, shed, gable or hip) for a duct, curb, hatch or skylight. The sides are plumb and the size is level, as a curb is measured, not along the slope: give a center in plan and either a clear diameter or axis-aligned width and depth. It may cross a ridge. Preserves the slope and prior cuts and returns the roof id. The roof and the deck slab under it are separate: cut the slab with `building.floorOpening`. A move carries the openings. In the energy model an opening is a skylight when the part in it states an SHGC (`shgc`), an opaque hatch when it states only a U-value (`u_value`), and roof otherwise, with a warning when nothing is in it (example `skylight-energy`). To move or close one, send `set_element_placement` with the roof's outline and the `holes` to keep. The clash check reports a run, or a curb that starts below the roof, where no opening clears it.
 
 ```ts
 roofOpening(ctx: ScriptContext, spec: RoofOpeningSpec): string

@@ -71,7 +71,7 @@ import { MAX_CURB_MM, PARTS_WALL_FACE_HOST_FEATURE, partHostSchema, partsHostedO
 import { elementCoreWritable, peerReads } from "./elements/feature";
 import { sheetsWithoutViews } from "./commands/sheet-placements";
 import { standingHost } from "./commands/standing-host";
-import { documentIndex, documentRestoreRefusal } from "./commands/views";
+import { documentIndex, documentRestoreRefusal, placementRefusal } from "./commands/views";
 import { fieldText } from "./fields/resolver";
 import { DOCUMENT_FIELDS } from "./document-fields";
 import { boundScheduleViewRenames } from "./schedules/bound-view-name";
@@ -893,8 +893,7 @@ function planDelete(reader: TrackedReader, requested: readonly ElementId[], poli
         for (const vp of docs.viewportsBySheet.get(id) ?? []) out.push(vp.id);
         for (const item of docs.markupsBySheet.get(id) ?? []) out.push(item.id);
       } else {
-        const vp = docs.viewportByView.get(id);
-        if (vp) out.push(vp.id);
+        for (const vp of docs.placementsByView.get(id) ?? []) out.push(vp.id);
       }
       for (const item of docs.itemsByOwner.get(id) ?? []) out.push(item.id);
     }
@@ -1067,9 +1066,23 @@ function deleteElements(model: ModelState, command: Extract<PartCommand, { type:
     if (el?.kind === "view") unplaced.add(id);
     if (el?.kind === "viewport" && !el.deleted) unplaced.add(el.viewId);
   }
+  // A view that stays on other sheets stays on their lists.
+  const stillOn = new Map<ElementId, Set<ElementId>>();
+  if (unplaced.size > 0) {
+    const { placementsByView } = documentIndex(model);
+    for (const viewId of unplaced) for (const vp of placementsByView.get(viewId) ?? []) {
+      if (plan.removed.has(viewId) || plan.removed.has(vp.id)) continue;
+      const views = stillOn.get(vp.sheetId) ?? new Set<ElementId>();
+      stillOn.set(vp.sheetId, views.add(viewId));
+    }
+  }
+  const goneFrom = (sheetId: ElementId): ReadonlySet<ElementId> => {
+    const kept = stillOn.get(sheetId);
+    return kept ? new Set([...unplaced].filter((viewId) => !kept.has(viewId))) : unplaced;
+  };
   const sheetsTouched: ElementId[] = [];
   if (unplaced.size > 0) {
-    for (const sheet of sheetsWithoutViews(documentIndex(model).sheets, unplaced)) {
+    for (const sheet of sheetsWithoutViews(documentIndex(model).sheets, goneFrom)) {
       if (plan.removed.has(sheet.id)) continue;
       reader.get(sheet.id);
       working[sheet.id] = sheet;
@@ -1578,6 +1591,8 @@ function undo(model: ModelState, command: Extract<PartCommand, { type: "undo" }>
     working[id] = prior;
     restored.push(id);
   }
+  const placement = placementRefusal(model, { elements: working }, restored);
+  if (placement) refuse("undo_refused", placement.message, placement.ids);
   // A type or level this change created may since be used by someone else's part.
   const holders = new Set(removed.filter((id) => {
     const k = model.elements[id]?.kind;
