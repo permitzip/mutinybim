@@ -206,6 +206,33 @@ describe("a steel floor on supplier trusses", () => {
     structural.steelFloor(ctx, { floor: "FL2", id: "SF", trusses: { ...ASK, parts: ids, supports: ["wW-1", "wE-1"], loads: { topLivePsf: 40, topDeadPsf: 15, source: "Synthetic criteria" }, ...o.set } });
   });
 
+  it("uses actual adjacent spans for staggered, touching and partly overlapping 24 ft bays", async () => {
+    // A has rows at 0/48/96 in, B at 24/72 in. Only a full-length B closes every 48 in gap.
+    for (const offset of [300, 288, 144, 0]) {
+      const length = 24 + offset / 12;
+      const seats = [...new Set([2.75, 285.25, offset + 2.75, offset + 285.25])];
+      const base = await floor({ skipFrame: true, holes: [], outline: [[0, 0], [length, 0], [length, 8], [0, 8]], walls: ctx => {
+        seats.forEach((x, i) => wall(ctx, "bearing" + i, [x, -6], [x, 102], top));
+      } });
+      const model = await edit(base, ctx => {
+        const t = building.steelTruss(ctx, { ...FT1, span: ft(24), bearings: [bearing(0, 900, 0), bearing(282.5, 900, 0)] });
+        const place = (id: string, x: number, y: number, count: number) => building.placeWoodTrusses(ctx, {
+          truss: t.type, id, level: "L1", at: { x: inch(x), y: inch(y) }, spacing: inch(48), height: inch(top), count,
+        });
+        structural.steelFloor(ctx, { floor: "FL2", id: "SF", trusses: {
+          ...ASK, parts: [...place("bayA", 0, 0, 3), ...place("bayB", offset, 24, 2)], supports: seats.map((_, i) => "bearing" + i + "-1"),
+          loads: { topLivePsf: 40, topDeadPsf: 15, source: "Synthetic criteria" },
+        } });
+      });
+      const deck = read(model, "SF");
+      expect(errorsOf(deck)).toEqual([]);
+      expect(deck.findings.filter(f => f.code === "truss-spacing")).toHaveLength(offset ? 3 : 0);
+      const design = row(deck, "Truss FT1");
+      expect(design.checks.find(c => c.key === "spacing")?.ratio).toBeCloseTo((offset ? 48 : 24) / (24 + 13 / 25.4));
+      if (offset) expect(design.status).toBe("over");
+    }
+  });
+
   it("fits under the deck on its walls", async () => {
     const r = read(await trussFloor(), "SF");
     expect(errorsOf(r)).toEqual([]);

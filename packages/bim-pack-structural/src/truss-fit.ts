@@ -105,13 +105,51 @@ export function trussBeamSupport(elements: Elements, id: string): TrussSupport |
   };
 }
 
+type PlacedTruss = { id: string; at: Vec2; dir: Vec2; spacing: number | null; thick: number; span: number };
+
+/**
+ * Sweep finite spans along a common axis. A truss only separates its two
+ * neighbours where its own span is present. A joint between bays has no
+ * length, so it cannot create an extra support or a gap across that joint.
+ */
+function neighbouringGaps(run: readonly PlacedTruss[], axis: Vec2) {
+  const spans = run.map((t) => {
+    const start = t.at.x * axis.x + t.at.y * axis.y;
+    const along = t.dir.x * axis.x + t.dir.y * axis.y;
+    const end = start + along * t.span;
+    const offset = t.at.y * axis.x - t.at.x * axis.y;
+    const slope = (t.dir.y * axis.x - t.dir.x * axis.y) / along;
+    return { t, low: Math.min(start, end), high: Math.max(start, end), at: (s: number) => offset + slope * (s - start) };
+  });
+  const events = spans.flatMap((span) => [{ s: span.low, span, add: true }, { s: span.high, span, add: false }]).sort((a, b) => a.s - b.s);
+  const active = new Set<typeof spans[number]>();
+  const widest = new Map<string, { a: PlacedTruss; b: PlacedTruss; gap: number }>();
+  for (const [i, event] of events.entries()) {
+    if (event.add) active.add(event.span);
+    else active.delete(event.span);
+    const from = event.s, to = events[i + 1]?.s;
+    if (to === undefined || to - from < 1e-6 || active.size < 2) continue;
+    const mid = (from + to) / 2;
+    const ordered = [...active].sort((a, b) => a.at(mid) - b.at(mid));
+    for (let j = 1; j < ordered.length; j++) {
+      const a = ordered[j - 1], b = ordered[j];
+      if (!a || !b) continue;
+      // Nearly parallel trusses may diverge. The largest gap lies at one end.
+      const gap = Math.max(Math.abs(b.at(from) - a.at(from)), Math.abs(b.at(to) - a.at(to)));
+      const key = JSON.stringify([a.t.id, b.t.id]);
+      if (gap > (widest.get(key)?.gap ?? -1)) widest.set(key, { a: a.t, b: b.t, gap });
+    }
+  }
+  return widest.values();
+}
+
 export function fitTrusses(elements: Elements, input: TrussFitInput): TrussFits {
   const { supports, say, strict } = input;
   const findings: FramingFinding[] = [];
   const error = (code: string, id: string, message: string) => { findings.push({ code, severity: "error", message, incomplete: true, ...(strict ? { subject: `${code}:${id}` } : {}) }); };
   const warn = (code: string, id: string, message: string) => { findings.push({ code, severity: "warning", message, ...(strict ? { subject: `${code}:${id}` } : {}) }); };
   const fits: RoofTrussFit[] = [];
-  const placed: { id: string; at: Vec2; dir: Vec2; spacing: number | null; thick: number; span: number }[] = [];
+  const placed: PlacedTruss[] = [];
   for (const id of input.ids) {
     const part = elements[id];
     if (!part || part.kind !== "part") { error("bad-truss", id, `Truss ${id} is not a placed part in the model.`); continue; }
@@ -165,7 +203,7 @@ export function fitTrusses(elements: Elements, input: TrussFitInput): TrussFits 
   const gaps = new Map<string, number>();
   const runs: (typeof placed)[] = [];
   for (const t of placed) {
-    const run = strict ? runs.find(([r]) => r && Math.abs(r.dir.x * t.dir.y - r.dir.y * t.dir.x) < 0.02) : runs[0];
+    const run = runs.find(([r]) => r && Math.abs(r.dir.x * t.dir.y - r.dir.y * t.dir.x) < 0.02);
     if (run) run.push(t); else runs.push([t]);
   }
   for (const run of runs) {
@@ -194,18 +232,15 @@ export function fitTrusses(elements: Elements, input: TrussFitInput): TrussFits 
         reach = Math.max(reach, b.high);
       }
     }
-    const sorted = [...run].sort((a, b) => off(a.at) - off(b.at));
-    sorted.slice(1).forEach((b, i) => {
-      const a = sorted[i];
-      if (!a) return;
-      const gap = off(b.at) - off(a.at);
+    for (const { a, b, gap } of neighbouringGaps(run, first.dir)) {
       const limit = Math.min(a.spacing ?? Infinity, b.spacing ?? Infinity);
       if (strict) {
         for (const t of [a, b]) gaps.set(t.id, Math.max(gaps.get(t.id) ?? 0, gap));
       }
       if (Number.isFinite(limit) && gap > limit + TRUSS_SEAT_TOLERANCE_MM) warn("truss-spacing", `${a.id}:${b.id}`, `Trusses ${a.id} and ${b.id} are ${say(gap)} apart, more than the ${say(limit)} the supplier designed them for.`);
-    });
+    }
     if (!strict || runs.length > 1) continue;
+    const sorted = [...run].sort((a, b) => off(a.at) - off(b.at));
     const edge = input.footprint.map(off);
     const [low, high] = [sorted[0], sorted[sorted.length - 1]];
     const past = (t: typeof low, gap: number) => {
