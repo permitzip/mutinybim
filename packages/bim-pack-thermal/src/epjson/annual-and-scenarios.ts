@@ -94,6 +94,12 @@ export type TwelveMonthNumbers = readonly [
 ];
 
 export interface AnnualEnergyReport {
+  /**
+   * Months (January = 1) with no energy reading after EnergyPlus fallbacks.
+   * Their monthlyKwh entries are placeholders or estimates. A month with
+   * even one fuel reading counts as reported. Omitted for analytical estimates.
+   */
+  readonly missingMonths?: readonly number[];
   /** Missing or partial readings with no independent annual total must not be ranked as a full year. */
   readonly incompleteYear?: true;
   readonly totalSiteKwh: number;
@@ -1019,6 +1025,7 @@ export function parseAnnualEnergyResults(
     peakDemandKw: peakDemandKw === null ? null : roundN(peakDemandKw, 2),
     estimatedAnnualEnergyCostUsd: roundN(estimatedAnnualEnergyCostUsd, 2),
     source,
+    missingMonths: monthly.flatMap((_, i) => reportedMonths.has(i) ? [] : [i + 1]),
     ...(incompleteYear ? { incompleteYear: true } : {}),
     warnings,
   };
