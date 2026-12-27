@@ -720,7 +720,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "bollard-reader",
     title: "Mount a reader on a site bollard",
-    builds: "Move the post and carry its reader at a fixed offset with equipment.place and onPart.",
+    builds: "File a generic post under civil, then move it and carry its electrical reader at a fixed offset with equipment.place and onPart.",
     topics: ["onPart", "part host", "hosted device", "card reader", "bollard", "mount on part", "equipment.place", "move host"],
   },
   {

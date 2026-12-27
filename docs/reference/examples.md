@@ -16757,7 +16757,7 @@ export default defineScript({
 
 ## Mount a reader on a site bollard
 
-Move the post and carry its reader at a fixed offset with equipment.place and onPart.
+File a generic post under civil, then move it and carry its electrical reader at a fixed offset with equipment.place and onPart.
 
 Run it: `npm run example -- bollard-reader`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/bollard-reader.ts`](../../packages/bim-script/examples/bollard-reader.ts).
 
@@ -16780,7 +16780,7 @@ export default defineScript({
       { typeId: "demo.post", definition: post.build() },
       { typeId: "demo.reader", definition: reader.build() },
     ] });
-    const bollard = equipment.place(ctx, { level, id: "demo-post", type: "demo.post", mark: "POST-1",
+    const bollard = equipment.place(ctx, { level, id: "demo-post", type: "demo.post", discipline: "civil", mark: "POST-1",
       at: { x: units.mm(-20000), y: units.mm(2000) } });
     // Plan point in model coordinates, height relative to the post's base.
     equipment.place(ctx, { level, id: "demo-reader", type: "demo.reader", mark: "READER-1",
