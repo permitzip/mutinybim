@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { FramingFinding } from "../wood-framing/wall-framing-members";
-import { common, cutOut, inside, LEAST_PIECE_IN, meets, type Span } from "./masonry-coursing";
+import { common, cutOut, EPS, inside, LEAST_PIECE_IN, meets, type Span } from "./masonry-coursing";
 
 /**
  * What a veneer needs at its edges: ties beside openings, ends and movement
@@ -79,11 +79,27 @@ export function edgeTies(o: {
     const n = Math.ceil((b - a) / apartIn - 1e-6), each = (b - a) / n;
     for (let i = 0; i < n; i++) {
       const zone: Span = [a + i * each, a + (i + 1) * each];
-      // One in each length, and the next no farther than the rule from it.
+      // First cover the middle of every zone, including the two ends.
       if (near.some((x) => all.some((t) => t.k === x.k && inside(t.u, [zone[0] + each / 4, zone[1] - each / 4])))) continue;
       const mid = (zone[0] + zone[1]) / 2;
       const bed = near.find((x) => { const u = spot(x, zone, mid); if (u === null || Math.abs(u - mid) > each / 4) return false; put(x, u); return true; });
       if (!bed) { missed.push({ where, openingId }); return; }
+    }
+    // Neighboring zones can use grid ties near opposite edges. Measure the
+    // occupied centers across every eligible bed, then bridge only real gaps.
+    const eligible = new Set(near.map((bed) => bed.k));
+    const centers = all.filter((t) => eligible.has(t.k) && inside(t.u, [a, b])).map((t) => t.u).sort((x, y) => x - y);
+    for (let i = 1; i < centers.length; i++) {
+      const left = centers[i - 1], right = centers[i];
+      if (left === undefined || right === undefined || right - left <= apartIn + EPS) continue;
+      const bridge: Span = [right - apartIn, left + apartIn];
+      const placed = near.some((bed) => {
+        const u = spot(bed, bridge, (left + right) / 2);
+        if (u === null) return false;
+        put(bed, u);
+        return true;
+      });
+      if (!placed) { missed.push({ where, openingId }); return; }
     }
   };
 
