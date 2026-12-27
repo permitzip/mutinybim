@@ -1,8 +1,10 @@
 import { qty, to, unitAllowed, type Quantity, type UnitFor } from "@permitzip/bim-units";
-import type { BimElement, ElementId, ElementKindItem, KindSolidShape, PlanGraphic, PlanGraphicsContext, SurfaceBoundsMm, SurfaceEvaluator, SurfaceProfilePiece, SurfaceSlope, Tilt, Vec2 } from "@permitzip/bim-kernel";
+import { categoryLook, isLiveElement, organizationOf, phaseDemolishedOf, recordsOfKinds } from "@permitzip/bim-kernel";
+import type { ViewProps, BimElement, ElementId, ElementKindItem, KindSolidShape, PlanGraphic, PlanGraphicsContext, SurfaceBoundsMm, SurfaceEvaluator, SurfaceProfilePiece, SurfaceSlope, Tilt, Vec2 } from "@permitzip/bim-kernel";
 import { CIVIL_CLASS } from "./ids";
 import { CIVIL_MATERIAL } from "./materials";
 import { extractGradingContours } from "./contours";
+import { degenerateFace } from "./tin-clip";
 import { duplicateTinFootprint } from "./tin-face-footprints";
 import { civilViewElevationFrame } from "./vertical-datum";
 
@@ -201,16 +203,30 @@ export interface GradingModel {
 
 /** Every grading surface in a model. A record of the kind that doesn't read is listed, not dropped silently. */
 export function readGradingSurfaces(elements: Readonly<Record<string, BimElement>>): GradingModel {
+  return gradingModel(elements, false);
+}
+
+function gradingModel(elements: Readonly<Record<string, BimElement>>, finished: boolean): GradingModel {
   const surfaces: GradingSurface[] = [];
   const problems: string[] = [];
-  for (const el of Object.values(elements)) {
-    // Compared as text: the kind is not one of `ElementKind` (see `gradingSurfaceRecord`).
-    if (String(el.kind) !== GRADING_SURFACE_KIND) continue;
+  for (const el of recordsOfKinds(elements, [GRADING_SURFACE_KIND])) {
+    if (!isLiveElement(el) || (finished && !remainsAtCompletion(elements, el))) continue;
     const decoded = decodeGradingRecord(el);
     if (decoded.ok) surfaces.push(decoded.surface);
     else problems.push(decoded.reason);
   }
   return { surfaces, problems };
+}
+
+/** Keep the phase semantics of the kernel, including a reference to a phase since removed.
+ * Only models with phased records need to read project organization. */
+export function remainsAtCompletion(elements: Readonly<Record<string, BimElement>>, el: BimElement): boolean {
+  return el.phaseDemolished === undefined || phaseDemolishedOf(organizationOf({ elements, connections: [] }), el) === null;
+}
+
+/** Filter before decoding large meshes. Authoring and earthwork still read every phase. */
+export function finishedGradingSurfaces(elements: Readonly<Record<string, BimElement>>): readonly GradingSurface[] {
+  return gradingModel(elements, true).surfaces;
 }
 
 interface PointMm {
@@ -277,13 +293,18 @@ function centroidMm(el: BimElement): Vec2 | null {
 const TERRAIN_BASE_DEPTH_MM = 300;
 const DEGENERATE_AREA_MM2 = 1;
 
-function trianglePlane(a: PointMm, b: PointMm, c: PointMm): { readonly z1: number; readonly tilt1: Tilt } | null {
+/** Too thin to draw or measure. A surface with bucket cuts keeps their small, well-shaped faces, so no pinholes open. */
+function skipsFace(el: BimElement, a: PointMm, b: PointMm, c: PointMm, det: number): boolean {
+  return Math.abs(det) <= DEGENERATE_AREA_MM2 && (!("bucketReceipts" in el) || degenerateFace(a, b, c, det));
+}
+
+function trianglePlane(el: BimElement, a: PointMm, b: PointMm, c: PointMm): { readonly z1: number; readonly tilt1: Tilt } | null {
   const ux = b.x - a.x;
   const uy = b.y - a.y;
   const vx = c.x - a.x;
   const vy = c.y - a.y;
   const det = ux * vy - uy * vx;
-  if (Math.abs(det) <= DEGENERATE_AREA_MM2) return null;
+  if (skipsFace(el, a, b, c, det)) return null;
   const dz1 = b.z - a.z;
   const dz2 = c.z - a.z;
   const riseX = (dz1 * vy - dz2 * uy) / det;
@@ -328,7 +349,7 @@ function gradingSolid(el: BimElement, elements: Readonly<Record<string, BimEleme
       const b = pts[f.b];
       const c = pts[f.c];
       if (!a || !b || !c) continue;
-      const plane = trianglePlane(a, b, c);
+      const plane = trianglePlane(el, a, b, c);
       if (!plane) continue;
       blocks.push({
         outline: [{ x: a.x, y: a.y }, { x: b.x, y: b.y }, { x: c.x, y: c.y }],
@@ -354,7 +375,7 @@ function gradingSolid(el: BimElement, elements: Readonly<Record<string, BimEleme
     const c = pts[f.c];
     if (!a || !b || !c) continue;
     const det = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-    if (Math.abs(det) <= DEGENERATE_AREA_MM2) continue;
+    if (skipsFace(el, a, b, c, det)) continue;
     // Counter-clockwise winding in XY so surface normals point upward (+Z).
     if (det > 0) indices.push(f.a, f.b, f.c);
     else indices.push(f.a, f.c, f.b);
@@ -471,7 +492,7 @@ function buildGradingIndex(el: BimElement): GradingEvaluator | null {
     const vx = c.x - a.x;
     const vy = c.y - a.y;
     const det = ux * vy - uy * vx;
-    if (Math.abs(det) <= DEGENERATE_AREA_MM2) continue;
+    if (skipsFace(el, a, b, c, det)) continue;
     const dz1 = b.z - a.z;
     const dz2 = c.z - a.z;
     const riseX = (dz1 * vy - dz2 * uy) / det;
@@ -632,10 +653,13 @@ function gradingPlanGraphics(el: BimElement, ctx: PlanGraphicsContext): readonly
   if (!decoded.ok) return null;
   // Choose contour levels in the same frame used for the view's spot elevations.
   const frame = civilViewElevationFrame(ctx.elements, ctx.viewHints?.civilSite);
-  return extractGradingContours(decoded.surface, {
+  const graphics = extractGradingContours(decoded.surface, {
     ...(ctx.unitSystem !== undefined ? { units: ctx.unitSystem } : {}),
     ...(frame.offsetMm !== 0 ? { elevationOffsetMm: frame.offsetMm } : {}),
   });
+  // The view's category colour for grading surfaces inks the contour lines. Visibility and pens are the kernel's.
+  const colour = categoryLook({ props: ctx.viewHints as ViewProps | undefined }, CIVIL_CLASS.gradingSurface).colour;
+  return colour ? graphics.map((g) => (g.form === "line" || g.form === "polyline" ? { ...g, colour } : g)) : graphics;
 }
 
 function gradingBoundsOutline(el: BimElement): readonly Vec2[] | null {
@@ -712,6 +736,7 @@ export const GRADING_SURFACE_KIND_ROW: ElementKindItem = {
       { name: "sourceNotice", form: "text", optional: true },
       { name: "points", form: "civil.tin_vertices", authored: true },
       { name: "faces", form: "civil.tin_faces", authored: true },
+      { name: "bucketReceipts", form: "civil.bucket_receipts", optional: true, authored: true },
     ],
     accepts: (record) => decodeGradingRecord(record).ok,
     points: (el) => {
