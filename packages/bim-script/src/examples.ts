@@ -1399,6 +1399,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["run support", "saddle", "hanger", "trapeze", "support contact", "clash-soft", "raceway clamp"],
   },
   {
+    name: "anchor-drill-points",
+    title: "Ceiling anchor drill points",
+    builds: "List where to drill for the run supports on Level 1: RS-1's two rods on E-104 projected up to the Level 2 slab underside, in model and site coordinates, with slab edge, beam and opening distances and flags. Changes nothing unless onSheet is on: then each support's holes go on a new sheet as a live list (routes.placeAnchorPoints).",
+    fixture: "showcase",
+    topics: ["anchor points", "drill points", "hanger anchors", "drilling robot", "layout points", "trapeze rods", "ceiling inserts", "slab underside", "anchor points on a sheet"],
+  },
+  {
     name: "service-runs",
     title: "Service runs",
     builds: "Read the HP-1 feeder's assigned conduit and the unassigned transformer feeder. Preview clearing or restoring the HP-1 coordination span without rewiring the panels.",
@@ -1743,6 +1750,18 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "A cold-formed steel wall and its systems",
     builds: "A 28 ft steel stud bearing wall taken all the way from stated SAMPLE loads: a selected maker's stud, joists between studs bending the top track, the box header as assembled, head and sill track, uplift to its anchors, a tall strap-braced bay and a sheathed panel, with what changes when the joists or the uplift do. Then continuous spans, built-up columns, a Type II shear wall, weak-axis bending and torsion, and the prescriptive standard for a house.",
     topics: ["structural", "cold-formed steel", "light gauge", "steel stud", "track", "CFS", "AISI S100", "AISI S240", "AISI S400", "AISI S230", "header", "uplift", "hold-down", "strap", "shear wall", "Type II", "built-up", "continuous", "torsion", "prescriptive"],
+  },
+  {
+    name: "residential-foundation-layout",
+    title: "House footings laid out from named bearing walls and posts",
+    builds: "The foundation of a small house from the walls and posts named as bearing: strip footings that butt at corners and tees so concrete is counted once, 8 in stem walls, pads with pedestals under two posts, and a footing that steps down under a garden wall. Reads the concrete, checks soil pressure and footing strength from stated SAMPLE soil, bars and loads, shows a layout it refuses, and leaves an unnamed partition alone.",
+    topics: ["structural", "foundation", "footing", "strip footing", "continuous footing", "pad footing", "stem wall", "pedestal", "bearing wall", "stepped footing", "soil bearing", "concrete", "takeoff", "residential", "layout"],
+  },
+  {
+    name: "foundation-under-framing",
+    title: "Footings that take their loads from the framing above",
+    builds: "A small framed floor on two walls, a wing wall leaving a corner at an angle, and two porch posts on one pad. The footings take a line load under the joists and a point load under each door jamb from the gravity transfer, each with the members it came from; the walls' own weight and the wind are stated. Checks soil pressure, uplift, plain concrete, bending along the strip on soil springs and the shared pad to ACI 318-19 on SAMPLE values, shows what a load left out does, and lays the plan again wider on the same footings.",
+    topics: ["structural", "foundation", "footing", "strip footing", "combined footing", "plain concrete", "gravity load", "load path", "uplift", "soil bearing", "subgrade reaction", "ASCE 7", "ACI 318", "replace", "residential"],
   },
   {
     name: "residential-wood-design",
