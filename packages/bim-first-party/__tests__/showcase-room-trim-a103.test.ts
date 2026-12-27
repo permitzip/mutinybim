@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /** @jest-environment node */
-import { roomTrimTakeoff } from "@permitzip/bim-kernel";
+import { roomTrimTakeoff, sheetProof } from "@permitzip/bim-kernel";
 import { ROOM_TRIM_NOTE, ROOM_TRIM_SIZES, ROOM_TRIM_SPACES } from "../src/seed/showcase-room-trim";
 import { createShowcaseDemoModel } from "../src/seed/showcase";
 
@@ -26,5 +26,8 @@ describe("Showcase A-103 room trim", () => {
     const text = JSON.stringify(note);
     expect(text).toContain("ROOM TRIM LENGTHS");
     expect(text).toContain("Separation line");
+    expect(text).toContain("mm");
+    const { findings } = sheetProof(model, "sheet-a103", { projectName: "Showcase" });
+    expect(findings.filter((f) => f.kind === "collision" && f.ids.includes(ROOM_TRIM_NOTE))).toEqual([]);
   });
 });
