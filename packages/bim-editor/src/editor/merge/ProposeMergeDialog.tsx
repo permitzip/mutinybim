@@ -259,7 +259,7 @@ export function ProposeMergeDialog({ open, onOpenChange, model, projectId, branc
           <Alert data-testid="propose-merge-not-deleted">
             <AlertTitle>Not removed from {targetName}</AlertTitle>
             <AlertDescription className="flex flex-col gap-2">
-              <span>{notDeletedWords(notDeleted, `“${ready.preview.branchName}”`, targetName)}</span>
+              <span>{notDeletedWords(notDeleted, `“${ready.preview.branchName}”`, targetName, 'direct')}</span>
               <NotDeletedRecords records={notDeleted} testId="propose-merge-not-deleted-list" />
             </AlertDescription>
           </Alert>
