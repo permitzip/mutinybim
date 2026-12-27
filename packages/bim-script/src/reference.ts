@@ -370,7 +370,7 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.steelFloor",
-    summary: "Frame a floor in cold-formed steel from its outline, holes and supports. layout states the joist (1000S162-54), the rim track (1000T200-54), spacingMm, directionDeg (the way the joists run) and supports (ids of walls whose tops are at the joists' underside, and of beams either there or flush with the joists' tops), and optionally layoutFrom, continuous, header, trimmer, headerPlies and trimmerPlies (needed when the floor has a hole), openings by id (hole1), girders (a line of C-sections on posts), blockingAtSupports, blockingRowsMm, bridging (strap rows) and joists by number (double or skip). Outlines need edges square or parallel to the joists: rectangles, L-shapes and turned plans. design states the method, material, steady and pattern psf, bracing and connections (each joint's available strength), each with its source; separately names where the rest is worked out. Without design nothing is checked. products and rollFormer are as on steelWall. A floor framed in wood is refused. Calling it again rewrites that floor's set. Read wall, beam, slab, component and determination.",
+    summary: "Frame a floor in cold-formed steel from its outline, holes and supports. layout states the joist (1000S162-54), the rim track (1000T200-54), spacingMm, directionDeg (the way the joists run) and supports (ids of walls whose tops are at the joists' underside, and of beams either there or flush with the joists' tops), and optionally layoutFrom, continuous, header, trimmer, headerPlies and trimmerPlies (needed when the floor has a hole), openings by id (hole1), girders (a line of C-sections on posts), blockingAtSupports, blockingRowsMm, bridging (strap rows) and joists by number (double or skip). Outlines need edges square or parallel to the joists: rectangles, L-shapes and turned plans. design states the method, material, steady and pattern psf, bracing and connections (each joint's available strength), each with its source; placed puts loads on part of the floor (an area in psf, even or falling along a line; a line in plf; a point in lb) and cases repeats the checks under other loads, keeping the worst. separately names where the rest is worked out. Without design nothing is checked. products and rollFormer are as on steelWall. A floor framed in wood is refused. Calling it again rewrites that floor's set. Read wall, beam, slab, component and determination.",
     topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "steel joist", "metal joist", "floor framing", "joist", "rim track", "girder", "header", "trimmer", "tail joist", "blocking", "bridging", "stair opening", "cut list", "takeoff", "commercial", "residential"],
     signature: "steelFloor(ctx: ScriptContext, spec: SteelFloorSpec): string",
     example: kitExampleSource("steel-floor-framing"),
@@ -412,7 +412,7 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.steelRoof",
-    summary: "Frame a shed, gable or hip roof in cold-formed steel from its planes. layout states the rafter (800S162-54), spacingMm and supports (ids of the walls it bears on), and optionally ridge (size, plies, postsMm, post: a ridge that carries the rafters, needed by gables), hip (size, plies: needed by hip roofs), header, trimmer, headerPlies and trimmerPlies (needed when the roof has an opening), openings by id (opening1), blockingAtSupports, bridging and rafters by number. Rafters stay whole at the wall and a stated connection carries them: nothing is notched. design states loads on plan, uplift square to the roof, material, bracing and connections, each with its source. Valleys, non-convex roofs, trusses and rafter ties are reported as not framed. A roof framed in wood is refused. Read wall, component, determination and architecture.roof.",
+    summary: "Frame a shed, gable or hip roof in cold-formed steel from its planes. layout states the rafter (800S162-54), spacingMm and supports (ids of the walls it bears on), and optionally ridge (size, plies, postsMm, post: a ridge that carries the rafters, needed by gables), hip (size, plies: needed by hip roofs), header, trimmer, headerPlies and trimmerPlies (needed when the roof has an opening), openings by id (opening1), blockingAtSupports, bridging and rafters by number. Rafters stay whole at the wall and a stated connection carries them: nothing is notched. design states loads on plan, uplift square to the roof, material, bracing and connections, each with its source; cases gives other loads by roof plane (snow on one side) and placed puts a drift, pond or unit on part of it, both as the engineer states them. Valleys, non-convex roofs, trusses and rafter ties are reported as not framed. A roof framed in wood is refused. Read wall, component, determination and architecture.roof.",
     topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "steel rafter", "metal rafter", "roof framing", "rafter", "jack rafter", "hip", "ridge", "gable", "shed roof", "header", "trimmer", "skylight", "uplift", "bridging", "cut list", "takeoff", "commercial", "residential"],
     signature: "steelRoof(ctx: ScriptContext, spec: SteelRoofSpec): string",
     example: kitExampleSource("steel-roof-framing"),
@@ -3738,9 +3738,25 @@ export interface SteelDeckDesign {
   readonly connections?: Readonly<Partial<Record<SteelDeckConnection, { readonly availableLb: number; readonly upliftLb?: number; readonly source: string }>>>;
   /** Loads on one member besides the floor's or roof's own, by its beam key. */
   readonly members?: Readonly<Record<string, { readonly uniformPlf?: number; readonly points?: readonly { readonly atMm: number; readonly loadLb: number }[]; readonly source: string }>>;
+  /** Loads on part of the floor or roof, placed on plan: equipment, a partition, a snow drift, a pond. */
+  readonly placed?: readonly SteelPlacedLoad[];
+  /** The same framing under other loads, each checked as well, and the worst of them kept for each check: snow on one side only. */
+  readonly cases?: readonly SteelLoadCase[];
   /** Where each thing this doesn't work out is worked out instead. */
   readonly separately?: Readonly<Partial<Record<SteelDeckItem, string>>>;
 }
+/** One of an area (psf), a line (plf) or a point (lb), in model coordinates, mm. An area may fall evenly from all of it at taper.from to a fraction at taper.to. How deep a drift or pond is, is the engineer's to state. */
+export interface SteelPlacedLoad {
+  readonly id: string; readonly area?: readonly { readonly x: number; readonly y: number }[]; readonly line?: readonly [{ readonly x: number; readonly y: number }, { readonly x: number; readonly y: number }]; readonly point?: { readonly x: number; readonly y: number };
+  /** Always there, and what may be there or not. */
+  readonly steady?: number; readonly pattern?: number; readonly service?: { readonly steady?: number; readonly pattern?: number };
+  readonly taper?: { readonly from: { readonly x: number; readonly y: number }; readonly to: { readonly x: number; readonly y: number }; readonly fraction?: number };
+  /** The cases it acts in. Left out: the first loads and every case. */
+  readonly cases?: readonly string[]; readonly source: string;
+}
+export interface SteelOnPlan { readonly steadyPsf: number; readonly patternPsf: number; readonly service?: { readonly steadyPsf?: number; readonly patternPsf: number } }
+/** everywhere replaces the first loads; planes does so on one roof plane, by its id (f0, f1), as a member's key begins. */
+export interface SteelLoadCase { readonly id: string; readonly label: string; readonly everywhere?: SteelOnPlan; readonly planes?: Readonly<Record<string, SteelOnPlan>>; readonly source: string }
 export interface SteelFloorSpec {
   /** The floor to frame. Its underside is the top of the joists. */
   readonly floor: string; readonly layout: SteelFloorLayout;
@@ -13930,6 +13946,51 @@ export interface ChartValues {
   /** Everything else printed under the chart, what was left off included. */
   readonly notes: readonly string[];
 }
+/** \`building.lookInside\`: where to look in, from a point toward another or straight at a place on a wall. */
+export type LookInsideSpec = {
+  /** The round window's radius. Default 300 mm, as in a walk. */
+  readonly radius?: Measure;
+} & (
+  | {
+    readonly from: { readonly x: Measure; readonly y: Measure; readonly z: Measure };
+    readonly toward: { readonly x: Measure; readonly y: Measure; readonly z: Measure };
+    /** How far to look. Default 2 m, or as far as \`toward\` when that is more. */
+    readonly reach?: Measure;
+  }
+  | {
+    readonly wall: string;
+    /** Along the wall from its start, and above its base. */
+    readonly along: Measure; readonly height: Measure;
+    /** The face to look at, seen from the wall's start to its end. Default "left". */
+    readonly face?: "left" | "right";
+  }
+);
+/** Why layers aren't placed: none stated, no side to start from, they don't add up to the thickness, or no rule for this shape. */
+export type LayersMissing = "none" | "side" | "thickness" | "shape";
+/** \`hollow\`: members with space between them. \`fromMm\` and \`toMm\` run along the line from its start. */
+export interface CrossedLayer { readonly materialId: string; readonly name: string | null; readonly color: string | null; readonly function: string | null; readonly thicknessMm: number; readonly hollow: boolean; readonly fromMm: number; readonly toMm: number }
+/** An element a line goes through. \`toMm\` null: its body isn't closed. \`statedLayers\`: what it states when \`layersMissing\` says why they can't be placed. */
+export interface CrossedElement {
+  readonly elementId: string; readonly kind: string; readonly name: string; readonly size: string | null; readonly fromMm: number; readonly toMm: number | null;
+  readonly layers: readonly CrossedLayer[]; readonly layersMissing: LayersMissing | null; readonly statedLayers: readonly Omit<CrossedLayer, "fromMm" | "toMm">[];
+}
+/** One layer from the window in, or a whole body whose layers aren't placed (\`layer\` false). */
+export interface InsideStep { readonly elementId: string; readonly name: string | null; readonly materialId: string | null; readonly color: string | null; readonly function: string | null; readonly fromMm: number; readonly toMm: number; readonly thicknessMm: number; readonly hollow: boolean; readonly layer: boolean }
+export interface InsideWindow {
+  readonly at: { readonly x: number; readonly y: number; readonly z: number }; readonly axis: { readonly x: number; readonly y: number; readonly z: number }; readonly radiusMm: number;
+  /** What it opens, nearest first. */
+  readonly opened: readonly { readonly elementId: string; readonly name: string; readonly size: string | null; readonly kind: string; readonly layersMissing: LayersMissing | null }[];
+  readonly steps: readonly InsideStep[]; readonly depthMm: number; readonly through: boolean;
+  /** What is under its middle. Null: nothing but what it opens. */
+  readonly under: { readonly elementId: string; readonly name: string; readonly size: string | null; readonly fromMm: number; readonly behind: boolean } | null;
+  /** Everything with some part in the window, and the framing among it. No \`members\`: none is modeled there. */
+  readonly inside: readonly string[]; readonly members: readonly string[];
+  readonly unseen: readonly string[];
+}
+/** The window as a person reads it, in the project's units. */
+export interface InsideWords { readonly name: string; readonly size: string | null; readonly within: string | null; readonly behind: string | null; readonly layers: readonly { readonly name: string; readonly size: string }[]; readonly notes: readonly string[] }
+/** \`window\` and \`words\` are null where the model has nothing. \`crossed\`: everything the line goes through, nearest first. */
+export interface LookInsideResult { readonly window: InsideWindow | null; readonly words: InsideWords | null; readonly crossed: readonly CrossedElement[] }
 /** A point in model mm (x east, y north, z above project zero). */
 export interface SightlinePoint { readonly x: number; readonly y: number; readonly z: number }
 export type SightlineVerdict = "hidden" | "partly_visible" | "visible";

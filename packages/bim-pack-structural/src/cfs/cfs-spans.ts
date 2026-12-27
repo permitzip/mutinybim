@@ -4,7 +4,7 @@ import { CheckList, type CfsCheck } from "./cfs-check";
 import { cfsHoleSchema, cfsMemberSchema, shapeOf } from "./cfs-member";
 import { cfsFlats, type CfsShape } from "./cfs-section";
 import { CFS_E, serviceInertia, strongAxisBending, webCrippling, webShear, type CfsMaterial } from "./cfs-strength";
-import { most, solveBeam, type BeamPoint, type BeamResult } from "./plane-frame";
+import { addBeams, most, solveBeams, type BeamPoint, type BeamResult } from "./plane-frame";
 
 /**
  * A joist, girt, stud or header that runs over more than two supports, or past
@@ -91,8 +91,8 @@ function gather(points: readonly BeamPoint[]): BeamPoint[] {
 
 export interface CfsPlacedLoad { readonly steadyPlf: number; readonly patternPlf: number; readonly points: readonly CfsPointLoad[]; readonly patternPoints?: readonly CfsPointLoad[] | undefined; readonly strips?: readonly CfsStripLoad[] | undefined }
 
-/** The beam under every placing of its live load, each span with it or without: kips and inches, for one of `count` members. */
-export function placeLoads(breaks: readonly number[], supports: readonly number[], l: CfsPlacedLoad, ei: number, count: number): BeamResult[] {
+/** What is always on the beam, then each loaded span's live load by itself: they add up to every placing, for the beam is linear. */
+function separately(breaks: readonly number[], supports: readonly number[], l: CfsPlacedLoad, ei: number, count: number, per?: number): { readonly always: BeamResult; readonly spans: readonly BeamResult[] } | null {
   const spans = breaks.length - 1;
   const strips = (l.strips ?? []).map((x) => ({ ...x, a: x.fromFt * 12, b: x.toFt * 12 }));
   const cuts = strips.length ? strips.flatMap((x) => [x.a, x.b]).reduce<number[]>((all, x) => (all.some((m) => Math.abs(m - x) < 0.01) ? all : [...all, x]), [...breaks]).sort((a, b) => a - b) : breaks;
@@ -107,12 +107,26 @@ export function placeLoads(breaks: readonly number[], supports: readonly number[
     const on = strips.filter((x) => mid > x.a && mid < x.b);
     return { span: spanAt(mid), steady: l.steadyPlf + on.reduce((sum, x) => sum + x.steadyPlf, 0), pattern: l.patternPlf + on.reduce((sum, x) => sum + x.patternPlf, 0) };
   });
-  const all = live.length || segments.some((x) => x.pattern > 0) ? 2 ** spans : 1;
-  return Array.from({ length: all }, (_, bits) => {
-    const has = (span: number) => ((bits >> span) & 1) === 1;
-    const points = live.length ? gather([...steady, ...live.filter((p) => has(p.span))]) : steady;
-    return solveBeam(cuts, supports, segments.map((x) => (x.steady + (has(x.span) ? x.pattern : 0)) / 12000 / count), points, ei);
-  }).filter((r) => r !== null);
+  const own = Array.from({ length: spans }, (_, span) => span).filter((span) => live.some((p) => p.span === span) || segments.some((x) => x.span === span && x.pattern > 0));
+  const [always, ...each] = solveBeams(cuts, supports, [
+    { w: segments.map((x) => x.steady / 12000 / count), points: gather(steady) },
+    ...own.map((span) => ({ w: segments.map((x) => (x.span === span ? x.pattern : 0) / 12000 / count), points: gather(live.filter((p) => p.span === span)) })),
+  ], ei, per) ?? [];
+  return always ? { always, spans: each } : null;
+}
+
+/** The beam under every placing of its live load, each span with it or without: kips and inches, for one of `count` members. */
+export function placeLoads(breaks: readonly number[], supports: readonly number[], l: CfsPlacedLoad, ei: number, count: number): BeamResult[] {
+  const r = separately(breaks, supports, l, ei, count);
+  return r ? Array.from({ length: 2 ** r.spans.length }, (_, bits) => addBeams([r.always, ...r.spans.filter((_r, n) => ((bits >> n) & 1) === 1)], supports)) : [];
+}
+
+/** The most and least each support carries over every placing, kips. The worst placing for a support is every span that adds to it. */
+export function placeReactions(breaks: readonly number[], supports: readonly number[], l: CfsPlacedLoad, count: number): { readonly most: number; readonly least: number }[] {
+  const r = separately(breaks, supports, l, 1, count, 0);
+  if (!r) return [];
+  const of = (n: number, side: 1 | -1): number => r.spans.reduce((sum, x) => sum + side * Math.max(0, side * (x.reactions[n] ?? 0)), r.always.reactions[n] ?? 0);
+  return supports.map((_, n) => ({ most: of(n, 1), least: of(n, -1) }));
 }
 
 export function checkCfsBeam(i: CfsSpansParsed, framed: CfsFramedBeam = {}): CfsSpansResult | { refused: string } {
@@ -134,8 +148,8 @@ export function checkCfsBeam(i: CfsSpansParsed, framed: CfsFramedBeam = {}): Cfs
   const m: CfsMaterial = { fyKsi: i.fyKsi, fuKsi: i.fuKsi };
   const { count } = i;
   const list = new CheckList(i.method);
-  const placings = (l: CfsPlacedLoad, ei: number): BeamResult[] => placeLoads(breaks, supports, l, ei, count);
-  const runs = placings({ ...i, patternPoints: framed.patternPoints, strips: framed.strips }, 1);
+  const placings = (l: CfsPlacedLoad): BeamResult[] => placeLoads(breaks, supports, l, 1, count);
+  const runs = placings({ ...i, patternPoints: framed.patternPoints, strips: framed.strips });
   if (!runs.length) return { refused: "The member can move freely as described." };
   const stations = runs.flatMap((r) => r.stations);
   const sag = most(stations, (s) => s.moment);
@@ -190,16 +204,15 @@ export function checkCfsBeam(i: CfsSpansParsed, framed: CfsFramedBeam = {}): Cfs
   if (i.service) {
     const s = i.service;
     const served = { ...s, patternPoints: framed.servicePatternPoints, strips: framed.serviceStrips };
-    const trial = placings(served, 1);
+    const moved = placings(served);
     // The least effective section anywhere serves for the whole length, which overstates the movement.
-    const inertia = serviceInertia(shape, most(trial.flatMap((r) => r.stations), (p) => Math.abs(p.moment)), hole);
-    const moved = placings(served, CFS_E * inertia);
+    const inertia = serviceInertia(shape, most(moved.flatMap((r) => r.stations), (p) => Math.abs(p.moment)), hole);
     let worst = { ratio: 0, sag: 0, limit: 1 };
     lengths.forEach((l, n) => {
       const [a, b] = [breaks[n] ?? 0, breaks[n + 1] ?? 0];
       // An overhang's limit is read on twice its length, as IBC Table 1604.3 does.
       const limit = ((a < (supports[0] ?? 0) || b > (supports[supports.length - 1] ?? 0) ? 2 : 1) * l * 12) / s.spanOver;
-      const moves = most(moved.flatMap((r) => r.stations.filter((p) => p.x >= a - 1e-9 && p.x <= b + 1e-9)), (p) => Math.abs(p.sag));
+      const moves = most(moved.flatMap((r) => r.stations.filter((p) => p.x >= a - 1e-9 && p.x <= b + 1e-9)), (p) => Math.abs(p.sag)) / (CFS_E * inertia);
       if (moves / limit > worst.ratio) worst = { ratio: moves / limit, sag: moves, limit };
     });
     deflectionIn = worst.sag;
