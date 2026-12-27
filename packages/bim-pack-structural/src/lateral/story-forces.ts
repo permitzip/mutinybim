@@ -177,4 +177,5 @@ export function withStoryForces(settings: LateralSettings, forces: readonly Stor
   });
   return { ...settings, diaphragms };
 }
-const toStated = (f: StoryForce | undefined) => (f ? { lb: Math.round(f.lb), source: f.how } : undefined);
+// Keep fractional demand through distribution. Normalize only conversion noise here.
+const toStated = (f: StoryForce | undefined) => (f ? { lb: Math.round(f.lb * 1e6) / 1e6, source: f.how } : undefined);
