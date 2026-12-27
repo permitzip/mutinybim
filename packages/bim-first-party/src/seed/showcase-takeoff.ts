@@ -21,6 +21,7 @@ import { WOOD_PRODUCTS_GROUP } from "./showcase-wood-products";
 import { PORTAL_FRAMES_GROUP } from "./showcase-portal-frames";
 import { LUMBER_ORDER_GROUP } from "./showcase-lumber-order";
 import { WOOD_PANELS_GROUP } from "./showcase-wood-panels";
+import { FOUNDATION_LAYOUT_GROUP } from "./showcase-foundation-layout";
 import { MASONRY_GROUP } from "./showcase-masonry";
 import { STEEL_FRAMING_GROUP } from "./showcase-steel-framing";
 import { FEEDBACK_LOG_GROUP } from "./showcase-finding-trace";
@@ -102,6 +103,7 @@ export const EXCLUDE_FRAMING_STUDIES = {
     STEEL_FRAMING_GROUP,
     FEEDBACK_LOG_GROUP,
     MASONRY_GROUP,
+    FOUNDATION_LAYOUT_GROUP,
     SHELL_CROSSINGS_GROUP,
     STUD_SPACE_GROUP,
     RAFTER_PLATES_GROUP,
