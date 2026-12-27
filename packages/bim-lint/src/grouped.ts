@@ -1,4 +1,4 @@
-import { elementsOfKind, type ModelState } from "@permitzip/bim-kernel";
+import { elementsOfKind, sha256HexOf, type ModelState } from "@permitzip/bim-kernel";
 import { LintDeadline, LintEngine } from "./engine";
 import { activeLintRules } from "./rules";
 import { isNotChecked } from "./rules/not-checked";
@@ -27,7 +27,7 @@ export interface GroupedLintOptions {
 
 /**
  * Where the next page starts. Pass the page's `next` back as `after`. It holds
- * the model revision and the last finding read, so a model or list that
+ * the revision, group, ordered list digest and last finding read, so a model or list that
  * changed since is refused (`stale_cursor`) instead of giving a shifted page.
  */
 export interface LintFindingPageCursor {
@@ -36,6 +36,8 @@ export interface LintFindingPageCursor {
   readonly offset: number;
   /** The id of the last finding read (the one just before `offset`). */
   readonly lastId: string;
+  /** Identifies the group and ordered finding IDs. Pass the cursor back unchanged. */
+  readonly listDigest: string;
 }
 
 export interface LintFindingPageRequest {
@@ -215,16 +217,20 @@ function findingPage(findings: readonly Finding[], request: LintFindingPageReque
   const group = request.group;
   const rows = group ? findings.filter((f) => f.rule === group.rule && f.at.level === group.level) : findings;
   const after = request.after;
+  // Multiple rule sets can produce different results at the same revision.
+  // Only hash when issuing or checking a cursor, and at most once per page.
+  let digest: string | undefined;
+  const listDigest = () => digest ??= sha256HexOf(JSON.stringify([group?.rule, group?.level, rows.map((f) => f.id)]));
   if (after) {
     if (after.revision !== revision) return { status: "stale_cursor", reason: "model_changed", revision };
-    if (after.offset > rows.length || rows[after.offset - 1]?.id !== after.lastId) return { status: "stale_cursor", reason: "list_changed", revision };
+    if (after.offset > rows.length || rows[after.offset - 1]?.id !== after.lastId || after.listDigest !== listDigest()) return { status: "stale_cursor", reason: "list_changed", revision };
     if (after.offset === rows.length) return { status: "stale_cursor", reason: "past_end", revision };
   }
   const offset = after?.offset ?? 0;
   const limit = request.limit ?? LINT_PAGE_DEFAULT;
   const cursor = (at: number) => {
     const last = rows[at - 1];
-    return last && at < rows.length ? { next: { revision, offset: at, lastId: last.id } } : {};
+    return last && at < rows.length ? { next: { revision, offset: at, lastId: last.id, listDigest: listDigest() } } : {};
   };
   const first = rows[offset];
   if (first && jsonBytes([rowOf(first)]) > PAGE_BYTES) {
@@ -259,8 +265,9 @@ function optionsProblem(options: GroupedLintOptions, rules: readonly RuleDef[]):
     return `page.limit is a whole number from 1 to ${LINT_PAGE_MAX}; ${JSON.stringify(limit)} isn't one.`;
   }
   if (after !== undefined && !(after && typeof after === "object" && Number.isSafeInteger(after.revision) &&
-      Number.isSafeInteger(after.offset) && after.offset >= 1 && typeof after.lastId === "string" && after.lastId.length > 0)) {
-    return "page.after is the `next` of the page before, as it was given: { revision, offset, lastId }.";
+      Number.isSafeInteger(after.offset) && after.offset >= 1 && typeof after.lastId === "string" && after.lastId.length > 0 &&
+      typeof after.listDigest === "string" && /^[a-f0-9]{64}$/.test(after.listDigest))) {
+    return "page.after is the `next` of the page before, as it was given: { revision, offset, lastId, listDigest }.";
   }
   if (group !== undefined) {
     if (!group || typeof group !== "object" || typeof group.rule !== "string" || typeof group.level !== "string") return "page.group is { rule, level }, as a group names them.";

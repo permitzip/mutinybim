@@ -8857,6 +8857,8 @@ export interface LintFindingPageCursor {
   readonly revision: number;
   readonly offset: number;
   readonly lastId: string;
+  /** Identifies the group and ordered finding IDs. Pass the cursor back unchanged. */
+  readonly listDigest: string;
 }
 export interface LintFindingPageRequest {
   /** One rule on one level, as groups names them. Absent: every finding. An unknown rule or level is refused. */

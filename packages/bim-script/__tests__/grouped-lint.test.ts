@@ -251,7 +251,23 @@ describe("a page of one group's findings (#2351)", () => {
     const group = { rule: "many", level: "Ground" };
     const first = pageOf(evaluateGroupedLint(model, { page: { group, limit: 2 } }, true, rules));
     const cursor = first.next!;
-    expect(cursor).toEqual({ revision: model.revision, offset: 2, lastId: first.findings[1]!.id });
+    expect(cursor).toEqual({ revision: model.revision, offset: 2, lastId: first.findings[1]!.id, listDigest: expect.stringMatching(/^[a-f0-9]{64}$/) });
+    const same = pageOf(evaluateGroupedLint(model, { page: { group, after: cursor } }, true, rules));
+    expect(same.offset).toBe(2);
+    // Replacing just the first ID in the group keeps the boundary and row count intact.
+    const replacement: RuleDef[] = [{ ...rules[0]!, run(ctx, el) {
+      for (let i = 0; i < 3; i++) {
+        const ids = [el.id, `copy-${String(i).padStart(2, "0")}`];
+        if (first.findings[0]!.elements.every((id) => ids.includes(id))) ids[1] = "copy-00-alternate";
+        ctx.emit({ rule: "many", severity: "warning", elementIds: ids, at: { level: ctx.levelNameOf(el), x_ft: 0, y_ft: 0, z_ft: 0 }, message: "Warning" });
+      }
+    } }];
+    const changed = pageOf(evaluateGroupedLint(model, { page: { group, limit: 2 } }, true, replacement));
+    expect(changed.total).toBe(first.total);
+    expect(changed.findings[0]!.id).not.toBe(first.findings[0]!.id);
+    expect(changed.next!.lastId).toBe(cursor.lastId);
+    expect(evaluateGroupedLint(model, { page: { group, after: cursor } }, true, replacement).page)
+      .toMatchObject({ status: "stale_cursor", reason: "list_changed" });
     expect(evaluateGroupedLint({ ...model, revision: (model.revision + 1) as Revision }, { page: { group, after: cursor } }, true, rules).page)
       .toEqual({ status: "stale_cursor", reason: "model_changed", revision: model.revision + 1 });
     expect(evaluateGroupedLint(model, { page: { group: { rule: "many", level: "Upper" }, after: cursor } }, true, rules).page)
@@ -262,7 +278,7 @@ describe("a page of one group's findings (#2351)", () => {
     const last = pageOf(evaluateGroupedLint(model, { page: { group, limit: 6 } }, true, rules));
     expect(last.findings).toHaveLength(6);
     expect(last).not.toHaveProperty("next");
-    expect(evaluateGroupedLint(model, { page: { group, after: { revision: model.revision, offset: 6, lastId: last.findings[5]!.id } } }, true, rules).page)
+    expect(evaluateGroupedLint(model, { page: { group, after: { ...cursor, offset: 6, lastId: last.findings[5]!.id } } }, true, rules).page)
       .toMatchObject({ status: "stale_cursor", reason: "past_end" });
     expect(evaluateGroupedLint(model, { page: { group, after: { ...cursor, offset: 99 } } }, true, rules).page)
       .toMatchObject({ status: "stale_cursor", reason: "list_changed" });
@@ -283,7 +299,7 @@ describe("a page of one group's findings (#2351)", () => {
     for (const limit of [0, 51, 2.5, Number.NaN]) {
       expect(() => evaluateGroupedLint(model, { page: { limit } }, true, rules)).toThrow(/page\.limit is a whole number from 1 to 50/);
     }
-    expect(() => evaluateGroupedLint(model, { page: { after: { revision: 0, offset: 0, lastId: "x" } } }, true, rules)).toThrow(/page\.after is the `next`/);
+    expect(() => evaluateGroupedLint(model, { page: { after: { revision: 0, offset: 0, lastId: "x", listDigest: "a".repeat(64) } } }, true, rules)).toThrow(/page\.after is the `next`/);
     expect(() => evaluateGroupedLint(model, { page: { offset: 3 } as never }, true, rules)).toThrow(/page takes group, limit and after; offset isn't one of them/);
     for (const budgetMs of [0, -1, 10_001, Number.POSITIVE_INFINITY]) {
       expect(() => evaluateGroupedLint(model, { budgetMs }, true, rules)).toThrow(/budgetMs is a time in milliseconds/);
