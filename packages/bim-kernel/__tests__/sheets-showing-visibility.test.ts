@@ -8,7 +8,7 @@
  * `documents.sheetsForElements`, `coordinationTrace` and `decisionReach`) and
  * `coordinationRecordsForSheet` read the same test.
  */
-import { commandSchema, coordinationRecordsForSheet, planCommit, sheetsShowingElements, withUpgradePolicy, type ModelState } from "../src";
+import { buildViewScene, commandSchema, coordinationRecordsForSheet, planCommit, sheetsShowingElements, withUpgradePolicy, type ModelState } from "../src";
 import { twoLevels, type Log } from "./a13a-fixtures";
 
 const column = (elementId: string, x: number, y: number, levelId = "L1") => ({
@@ -46,6 +46,24 @@ const numbers = (model: ModelState, ids: readonly string[]) => sheetsShowingElem
 
 describe("sheets that show an element", () => {
   const model = build().head;
+
+  it("links only grids actually crossing the printed section, including their pinned questions", () => {
+    const m = build();
+    for (const [id, x, label] of [["g-cut", 0, "G1"], ["g-far", 15000, "G2"]] as const) {
+      m.ok({ type: "create_element", kind: "grid", elementId: id, label, levelId: "L1", placement: { kind: "line", start: { x, y: -2000 }, end: { x, y: 2000 } } });
+    }
+    const command = commandSchema.parse({ type: "add_question", questions: [{ questionId: "q-grid", number: "RFI-9", askOf: "Structural", text: "Grid location?", anchor: { elementIds: ["g-cut"] } }] });
+    const asked = withUpgradePolicy(() => true, () => planCommit(m.head, [], {
+      idempotencyKey: "q-grid", baseRevision: m.head.revision, actor: { id: "qa", name: "Tester", kind: "human" }, command,
+    }, () => "2026-12-27T00:00:00.000Z"));
+    if (!asked.ok) throw new Error(asked.error.message);
+    const labels = buildViewScene(m.head, "sec").scene.primitives.flatMap(p => p.kind === "text" ? [p.text] : []);
+    expect(labels).toContain("G1");
+    expect(labels).not.toContain("G2");
+    expect(numbers(m.head, ["g-cut"])).toContain("A-301");
+    expect(numbers(m.head, ["g-far"])).not.toContain("A-301");
+    expect(coordinationRecordsForSheet(asked.model, "sh-sec")?.questions.map(q => q.id)).toContain("q-grid");
+  });
 
   it("lists a plan only where the plan draws the element, and a section where its cut reaches it", () => {
     expect(numbers(model, ["col-a"])).toEqual(["A-101", "A-103", "A-301"]);

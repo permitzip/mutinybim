@@ -4,7 +4,7 @@ import { clipSegmentToPolygon, pointInPolygon } from "./polygon-clip";
 import { planProjector, projectSolidFaces, projectSolid, sectionProjector, type ProjectedSolid, type ProjPoint } from "./projection";
 import { elementSolid, planPointsOf } from "./solids";
 import { ownFloor, viewFloor, visibleViewLevelElements } from "./view-visibility";
-import { ceilingInSection, slabSectionCuts } from "./section-cuts";
+import { ceilingInSection, slabSectionCuts, sectionGridOffsets } from "./section-cuts";
 import { planRings } from "../placement/plan-rings";
 import { effectiveCrop } from "../crop";
 import { clipSegment } from "../reference";
@@ -55,6 +55,10 @@ export function elementInCrop(model: ModelState, view: ViewElement): (el: BimEle
       // No footprint to test: let each consumer retain its policy for non-geometric records.
       if (!body) return points.length ? false : null;
       return projectSolidFaces(body, plan).some(face => outline(face.poly.map(xy)));
+    }
+    if (el.kind === "grid") {
+      const length = Math.hypot(cut.end.x - cut.start.x, cut.end.y - cut.start.y);
+      return sectionGridOffsets(el, cut.start, cut.end, length, min.x, max.x).length > 0;
     }
     if (el.kind === "slab") return slabSectionCuts(el, cut, z).some(outline);
     if (el.kind === "ceiling") {
