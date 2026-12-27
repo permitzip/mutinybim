@@ -6,6 +6,7 @@ PROTOCOL_VERSION = 2
 ## Named features (PROTOCOL_FEATURES, key = wire value)
 actorsProvider = actors:provider
 analysisResults = analysis:results
+annotationDimensionFixedUnits = annotation:dimension_fixed_units
 annotationLinkedAnchors = annotation:linked_anchors
 annotationTextStyles = annotation:text_styles
 annotationViewTitleStyle = annotation:view_title_style
@@ -182,6 +183,7 @@ viewsRangeAndBrowser = views:range_and_browser
 viewsSiteImagery = views:site_imagery
 viewsTemplates = views:templates
 viewsTypLabels = views:typ_labels
+viewsWalkBehind = views:walk-behind
 viewsWalkCourse = views:walk-course
 viewsWalkGame = views:walk-game_2
 viewsWalker = views:walker
@@ -198,6 +200,7 @@ welcomeParts = model:welcome_parts
 ack:unknown_message
 actors:provider
 analysis:results
+annotation:dimension_fixed_units
 annotation:dimension_text
 annotation:linked_anchors
 annotation:tag_mask_leader
@@ -357,6 +360,7 @@ views:range_and_browser
 views:site_imagery
 views:templates
 views:typ_labels
+views:walk-behind
 views:walk-course
 views:walk-game_2
 views:walker
@@ -368,6 +372,7 @@ walls:top_constraint
 ack:unknown_message
 actors:provider
 analysis:results
+annotation:dimension_fixed_units
 annotation:dimension_text
 annotation:linked_anchors
 annotation:tag_mask_leader
@@ -531,6 +536,7 @@ views:range_and_browser
 views:site_imagery
 views:templates
 views:typ_labels
+views:walk-behind
 views:walk-course
 views:walk-game_2
 views:walker
