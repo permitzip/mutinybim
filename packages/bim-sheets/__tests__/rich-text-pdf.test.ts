@@ -125,7 +125,8 @@ describe("rich note PDF output", () => {
       const font = doc.context.lookup(ref, PDFDict);
       const name = font.lookup(PDFName.of("BaseFont"))?.toString() ?? "";
       if (!name.includes("MutinyBIMNotes-") || faces.has(name)) continue;
-      const map = font.lookup(PDFName.of("ToUnicode"), PDFRawStream);
+      const map = font.lookup(PDFName.of("ToUnicode"));
+      if (!(map instanceof PDFRawStream)) throw new Error(`Missing Unicode map for ${name}`);
       expect(new TextDecoder().decode(decodePDFRawStream(map).decode())).toMatch(/<[0-9a-f]+>\s*<221a>/i);
       faces.add(name);
     }
