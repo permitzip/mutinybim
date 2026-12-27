@@ -158,9 +158,9 @@ function clipPolyToRect(pts: readonly Vec2[], minX: number, minY: number, maxX: 
     intersect: (a: Vec2, b: Vec2) => Vec2,
   ): Vec2[] => {
     const out: Vec2[] = [];
-    for (let i = 0; i < poly.length; i++) {
-      const curr = poly[i]!;
-      const prev = poly[(i + poly.length - 1) % poly.length]!;
+    let prev = poly.at(-1);
+    if (!prev) return out;
+    for (const curr of poly) {
       const currIn = inside(curr);
       const prevIn = inside(prev);
       if (currIn) {
@@ -169,6 +169,7 @@ function clipPolyToRect(pts: readonly Vec2[], minX: number, minY: number, maxX: 
       } else if (prevIn) {
         out.push(intersect(prev, curr));
       }
+      prev = curr;
     }
     return out;
   };
@@ -202,9 +203,9 @@ function drawClosedPoly(
   if (opts.fill) {
     prims.push({ kind: "fill", points: paperPts, grey: opts.grey ?? 0.94, color: opts.fill });
   }
-  for (let i = 0; i < paperPts.length; i++) {
-    const a = paperPts[i]!;
-    const b = paperPts[(i + 1) % paperPts.length]!;
+  for (const [i, a] of paperPts.entries()) {
+    const b = paperPts[i + 1] ?? paperPts[0];
+    if (!b) break;
     prims.push({
       kind: "line",
       a,
@@ -296,10 +297,9 @@ function drawLabeledPolyline(
   },
 ): void {
   if (pts.length < 2) return;
-  const segCount = closed ? pts.length : pts.length - 1;
-  for (let i = 0; i < segCount; i++) {
-    const aM = pts[i]!;
-    const bM = pts[(i + 1) % pts.length]!;
+  for (const [i, aM] of pts.entries()) {
+    const bM = pts[i + 1] ?? (closed ? pts[0] : undefined);
+    if (!bM) break;
     const a = ctx.toPaper(aM);
     const b = ctx.toPaper(bM);
     prims.push({
@@ -714,8 +714,7 @@ function drawCompactLegend(
   prims.push({ kind: "text", at: { x: x + 2, y: y + 3.4 }, text: title, size: 1.6, anchor: "start", bold: true, color: "#0f172a" });
   prims.push({ kind: "line", a: { x, y: y + 4.8 }, b: { x: x + boxW, y: y + 4.8 }, pen: "thin", color: "#94a3b8" });
 
-  for (let i = 0; i < items.length; i++) {
-    const it = items[i]!;
+  for (const [i, it] of items.entries()) {
     const ry = y + 7.4 + i * rowH;
     prims.push({
       kind: "line",
@@ -914,10 +913,10 @@ function drawCivilSiteOverlay(ctx: ViewGraphicsContext, rawHints: unknown): void
       drawClosedPoly(prims, ctx, outline, { pen: "heavy", color: CIVIL_INK.parcel, dash: [5.0, 1.4, 1.0, 1.4] });
       if (hints.showMetesAndBounds !== false && stats) {
         const pb = polyBounds(outline);
-        for (let idx = 0; idx < stats.metesAndBounds.length && idx < outline.length; idx++) {
-          const leg = stats.metesAndBounds[idx]!;
-          const a = outline[idx]!;
-          const b = outline[(idx + 1) % outline.length]!;
+        for (const [idx, a] of outline.entries()) {
+          const leg = stats.metesAndBounds[idx];
+          const b = outline[idx + 1] ?? outline[0];
+          if (!leg || !b) break;
           const midM = { x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5 };
           const p = ctx.toPaper(midM);
           const ox = midM.x - pb.cx;
@@ -963,9 +962,9 @@ function drawCivilSiteOverlay(ctx: ViewGraphicsContext, rawHints: unknown): void
           }
         }
         // Start & end fire-apparatus body silhouettes
-        if (sp.poses.length > 0) {
-          const firstPose = sp.poses[0]!;
-          const lastPose = sp.poses[sp.poses.length - 1]!;
+        const firstPose = sp.poses[0];
+        const lastPose = sp.poses.at(-1);
+        if (firstPose && lastPose) {
           drawClosedPoly(prims, ctx, firstPose.tractorCorners, { pen: "thin", color: "#991b1b", dash: [1.4, 0.9] });
           if (lastPose !== firstPose) {
             drawClosedPoly(prims, ctx, lastPose.tractorCorners, { pen: "thin", color: "#991b1b", dash: [1.4, 0.9] });
@@ -996,7 +995,9 @@ function drawCivilSiteOverlay(ctx: ViewGraphicsContext, rawHints: unknown): void
     // 7. Clean building footprint mask hiding interior walls/rooms/MEP
     if (maskBuilding) {
       const units = unitSystemOf(ctx.model);
-      const gfa = stats ? `${siteAreaText(stats.totalGfaSqFt, units)} GFA` : "COMMERCIAL BUILDING";
+      // A floor that can't be measured is missing from this area, so the sheet must not show it as the whole.
+      const partial = stats?.unmeasured?.some((o) => o.kind === "slab" || o.kind === "space" || o.kind === "room") ? " (INCOMPLETE)" : "";
+      const gfa = stats ? `${siteAreaText(stats.totalGfaSqFt, units)} GFA${partial}` : "COMMERCIAL BUILDING";
       drawBuildingFootprintMask(prims, ctx, gfa, { frame: elevationFrame, slabId: hints.finishedFloorSlabId, separator: "  |  " });
     }
 
@@ -1033,14 +1034,14 @@ function drawCivilSiteOverlay(ctx: ViewGraphicsContext, rawHints: unknown): void
       if (isZoneOfCivilClass(z, SITE_LAYOUT_CLASS.escSeedingZone)) {
         const vals = (z.values ?? {}) as Record<string, unknown>;
         const kind = vals[SITE_LAYOUT_PARAM.seedingType];
-        const [usual, label] =
+        const [usual, label]: readonly [string, string] =
           kind === "permanent_seeding"
             ? ["PS", `Permanent Seeding (${esc.permanentSeedingAcres.toFixed(2)} ac)`]
             : kind === "mulching" || kind === "erosion_matting"
               ? ["MU", `Mulching / Matting (${esc.mulchingAcres.toFixed(2)} ac)`]
               : ["TS", `Temporary Seeding (${esc.temporarySeedingAcres.toFixed(2)} ac)`];
         const code = String(vals[SITE_LAYOUT_PARAM.escMeasureCode] ?? usual);
-        seeding.set(code, { label: label!, zoneIds: (seeding.get(code)?.zoneIds ?? new Set<string>()).add(z.id) });
+        seeding.set(code, { label, zoneIds: (seeding.get(code)?.zoneIds ?? new Set<string>()).add(z.id) });
         drawClosedPoly(prims, ctx, outline, { pen: "thin", color: "#15803d", dash: [1.5, 1.0], fill: "#dcfce7", grey: 0.94 });
         const b = polyBounds(outline);
         const c = ctx.toPaper({ x: b.cx, y: b.cy });
@@ -1323,7 +1324,8 @@ function drawCivilSiteOverlay(ctx: ViewGraphicsContext, rawHints: unknown): void
         const checked = evaluateTerrainLine(ctx.model, line);
         if (!checked) continue;
         const { plan, terrain } = checked;
-        const start = plan.centerlineMm[0]!;
+        const [start] = plan.centerlineMm;
+        if (!start) continue;
         const first = terrain.conflicts[0];
         const witness = first ? plan.poses.find(p => p.stationMm === first.stationMm) : plan.poses.at(-1);
         drawClosedPoly(prims, ctx, plan.bodyEnvelopeMm, { pen: "medium" });
