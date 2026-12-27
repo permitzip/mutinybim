@@ -165,7 +165,7 @@ export function joinsOf(elements: Elements, wall: BimElement & { kind: "wall" })
 }
 
 /** Which side of `wall` each wall it meets runs off to, for a detail that lies against one face. */
-function sidesOf(elements: Elements, wall: BimElement & { kind: "wall" }): MeetingSides {
+export function sidesOf(elements: Elements, wall: BimElement & { kind: "wall" }): MeetingSides {
   const met = lineMeetingsOf(elements, wall.id);
   const side = (otherId: string, otherEnd: "start" | "end" | null): 1 | -1 => {
     const o = wallOf(elements, otherId);

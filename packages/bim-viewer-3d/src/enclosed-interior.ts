@@ -9,10 +9,10 @@
 import {
   elementsOfKind,
   elementTypeValue,
-  nextStoryLevel,
   normalizeLevelName,
   recordsOfKinds,
   resolveElementMaterial,
+  spaceExtentMm,
   spaceOutlines,
   type Level,
   type MaterialDef,
@@ -336,19 +336,7 @@ function getEnclosureIndex(model: ModelState): EnclosureIndex {
     }
     if (outlines.length === 0) continue;
 
-    const boundLevelId = space.bounds.kind === "bounded" ? space.bounds.levelId : undefined;
-    const floorMm = resolveFloorMm(levelLookup, space.levelId ?? boundLevelId, space.partition?.level);
-    const nextLevel = nextStoryLevel(levels, floorMm);
-    const storyHeightMm =
-      nextLevel && nextLevel.elevationMm > floorMm
-        ? nextLevel.elevationMm - floorMm
-        : DEFAULT_CEILING_HEIGHT_MM;
-    const heightMm =
-      typeof space.ceilingHeightMm === "number" && Number.isFinite(space.ceilingHeightMm) && space.ceilingHeightMm > 0
-        ? space.ceilingHeightMm
-        : typeof space.slabToSlabMm === "number" && Number.isFinite(space.slabToSlabMm) && space.slabToSlabMm > 0
-          ? space.slabToSlabMm
-          : storyHeightMm;
+    const { floorMm, topMm } = spaceExtentMm(model.elements, space, levels);
 
     const boundaryWallIds = new Set<string>();
     if (space.bounds.kind === "bounded") {
@@ -358,7 +346,7 @@ function getEnclosureIndex(model: ModelState): EnclosureIndex {
     spaces.push({
       space,
       floorMm,
-      topMm: floorMm + heightMm,
+      topMm,
       outlines,
       totalAreaMm2,
       boundaryWallIds,
