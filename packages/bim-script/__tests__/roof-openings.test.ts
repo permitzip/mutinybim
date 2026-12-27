@@ -153,7 +153,7 @@ describe.each(FORMS)("an opening in a %s roof", (form) => {
 });
 
 describe("openings and the shape of a roof", () => {
-  const ridges = (model: ModelState) => (planGraphicsOf(roofOf(model), planGraphicsContext(model, { scale: 100, levelId: "L2", detail: "medium", drawing: "view" })) ?? []).flatMap((g) => (g.form === "line" ? [[g.a, g.b]] : []));
+  const planLines = (model: ModelState) => (planGraphicsOf(roofOf(model), planGraphicsContext(model, { scale: 100, levelId: "L2", detail: "medium", drawing: "view" })) ?? []).flatMap((g) => (g.form === "line" ? [g] : []));
 
   it.each(["gable", "hip"] as const)("writes a %s roof's pitch on a slope, clear of the ridge, the hips and an opening", async (form) => {
     const drawing = (model: ModelState) => planGraphicsOf(roofOf(model), planGraphicsContext(model, { scale: 100, levelId: "L2", detail: "medium", drawing: "view" })) ?? [];
@@ -175,7 +175,15 @@ describe("openings and the shape of a roof", () => {
   it("cuts both slopes and breaks the ridge line across a ridge", async () => {
     const open = await cut(await drawn("gable"), { center: point(5000, 4000), width: units.mm(1000), depth: units.mm(1000) });
     expect(quantities(open)["qto.area"]).toBeCloseTo(79, 6);
-    expect(ridges(open).map(([a, b]) => [a!.x, b!.x].sort((p, q) => p - q)).sort((p, q) => p[0]! - q[0]!).map((x) => x.map(Math.round))).toEqual([[0, 4500], [5500, 10_000]]);
+    // The pitch arrow adds a shaft and two wings. Only the two ridge segments lie on the centreline.
+    const lines = planLines(open);
+    const ridge = lines.filter(({ a, b }) => Math.abs(a.y - 4000) < 1e-6 && Math.abs(b.y - 4000) < 1e-6);
+    expect(lines).toHaveLength(ridge.length + 3);
+    for (const { a, b } of lines) {
+      expect(Math.max(a.x, b.x) <= 4500 || Math.min(a.x, b.x) >= 5500 ||
+        Math.max(a.y, b.y) <= 3500 || Math.min(a.y, b.y) >= 4500).toBe(true);
+    }
+    expect(ridge.map(({ a, b }) => [a.x, b.x].sort((p, q) => p - q)).sort((p, q) => p[0]! - q[0]!).map((x) => x.map(Math.round))).toEqual([[0, 4500], [5500, 10_000]]);
   });
 
   it("keeps every hole a saved roof or slab has, however many scripts cut it, and refuses one over another", async () => {

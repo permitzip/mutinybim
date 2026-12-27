@@ -1,7 +1,7 @@
 'use client'
 
-import { boundsRooms, elementsOfKind, keepsOwnHeight, elementValueSource, ROOM_BOUNDING_INSTANCE_KEY, starterElementTypes, unitSystemOf, type BimElement, type ElementTypeElement, type ModelState, type Opening, type ParamValue } from '@permitzip/bim-kernel'
-import { asRoof, doorLeafSizes, GLAZED_LEAF_KEY, GLAZING_DIVIDERS_KEY, hasGlazedLeaf, hasLeafSizes, resolveDoorOperation } from '@permitzip/bim-pack-architecture'
+import { boundsRooms, elementsOfKind, keepsOwnHeight, elementValueSource, lengthText, ROOM_BOUNDING_INSTANCE_KEY, starterElementTypes, unitSystemOf, type BimElement, type ElementTypeElement, type ModelState, type Opening, type ParamValue } from '@permitzip/bim-kernel'
+import { asRoof, asStair, stairGeometry, stairLayout, stairLandingDepth, doorLeafSizes, GLAZED_LEAF_KEY, GLAZING_DIVIDERS_KEY, hasGlazedLeaf, hasLeafSizes, resolveDoorOperation } from '@permitzip/bim-pack-architecture'
 import { formatRating, ratingKindRow, ratingOf, ratingSourceOf } from '@permitzip/bim-kernel/rated-routes'
 import { useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Badge } from '../../ui/badge'
@@ -495,7 +495,12 @@ function ArchAddonInspector({ model, el, submit, editBlocked, notify }: { readon
     readonly turn?: string
     readonly values?: Readonly<Record<string, unknown>>
   }
-  const runMm = s.start && s.end ? Math.hypot(s.end.x - s.start.x, s.end.y - s.start.y) : 0
+  const drawnStair = asStair(el)
+  const stairGeom = drawnStair && model ? stairGeometry(drawnStair, model.elements) : null
+  const layout = drawnStair && stairGeom ? stairLayout(drawnStair, stairGeom, 0) : null
+  const flight = layout?.flights[0]
+  const landing = layout?.landings[0]
+  const runMm = flight?.runMm ?? (s.start && s.end ? Math.hypot(s.end.x - s.start.x, s.end.y - s.start.y) : 0)
   const currentForm = String(s.values?.['architecture.stair_form'] ?? s.form ?? 'straight').toLowerCase()
   const currentTurn = String(s.values?.['architecture.stair_turn'] ?? s.turn ?? 'right').toLowerCase()
   const blocked = editBlocked !== null
@@ -546,6 +551,18 @@ function ArchAddonInspector({ model, el, submit, editBlocked, notify }: { readon
         <FieldLabel>Flight span</FieldLabel>
         <Badge variant="outline">{feetText(runMm, unitSystemOf(model))}</Badge>
       </Field>
+      {flight ? (
+        <Field orientation="horizontal">
+          <FieldLabel>Tread depth</FieldLabel>
+          <Badge variant="outline">{lengthText(flight.treadMm, unitSystemOf(model))}</Badge>
+        </Field>
+      ) : null}
+      {flight && landing ? (
+        <Field orientation="horizontal">
+          <FieldLabel>Landing depth</FieldLabel>
+          <Badge variant="outline">{lengthText(stairLandingDepth(landing, flight.u), unitSystemOf(model))}</Badge>
+        </Field>
+      ) : null}
       {typeof s.widthMm === 'number' ? (
         <Field orientation="horizontal">
           <FieldLabel>Clear width</FieldLabel>
@@ -553,6 +570,10 @@ function ArchAddonInspector({ model, el, submit, editBlocked, notify }: { readon
         </Field>
       ) : null}
       <MaterialField key={`mat-${el.id}`} model={model} el={el} what="stair" submit={submit} editBlocked={editBlocked} notify={notify} />
+      <FieldDescription>
+        {drawnStair?.treadMm !== undefined ? 'Drawn at the sizes it was given.' : 'Drawn with default treads where needed.'}
+        {' '}Review stair checks for code limits.
+      </FieldDescription>
     </FieldGroup>
   )
 }

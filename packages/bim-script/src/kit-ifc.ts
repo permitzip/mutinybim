@@ -1,7 +1,10 @@
 import { asElementId, readonlyElementValues, hostedOpenings, hostVoidsOf, keptProperty, keptSetsCurrent, keptSetsOf, meshFileBodies, meshFileBodyOf, meshFileInfoOf, roomBody, type BimElement, type IfcKeptSet, type IfcKeptValue, type ImportDecision, type MeshFileBounds } from "@permitzip/bim-kernel";
 import { ScriptRunError, type ScriptContext } from "./context";
+import { globalIdOf, readRunFittings, type IfcRunFittingsRead } from "./ifc-reads";
 import { ScriptReadError, sliceHoldsAll } from "./slice";
 import { onWorking, sliceOf } from "./working";
+
+export type { IfcRunFitting, IfcRunFittingsRead } from "./ifc-reads";
 
 /**
  * Reads of the data an imported element kept from its IFC file: every property set and quantity set the file gave it
@@ -71,11 +74,6 @@ export interface IfcHolesRead {
   readonly ifcGlobalId: string | null;
   readonly holes: readonly IfcHole[];
 }
-
-const globalIdOf = (el: object): string | null => {
-  const id = "provenance" in el ? (el.provenance as { ifcGlobalId?: unknown } | undefined)?.ifcGlobalId : undefined;
-  return typeof id === "string" ? id : null;
-};
 
 /** A room's body as `ifc.roomBody` reads it: what an IFC export sweeps its IfcSpace to. */
 export interface IfcRoomBodyRead {
@@ -195,6 +193,22 @@ export const ifc = {
       });
       return { hostId, kind: "wall", ifcGlobalId: globalIdOf(el), holes: holes.sort((a, b) => (a.from ?? 0) - (b.from ?? 0)) };
     });
+  },
+
+  /**
+   * The fittings on a pipe or duct run: the ones at its start and end (an elbow, transition or cap) and the branches
+   * on it (a tap, tee or wye), each with its kind, its GlobalId when it came from an IFC file, where it is, and a
+   * branch's place along the run and across the face it leaves through. Include `run_fitting` in `reads.kinds`.
+   * Reads the model only.
+   */
+  fittings(ctx: ScriptContext, runId: string): IfcRunFittingsRead {
+    const run = elementOf(ctx, "ifc.fittings", runId);
+    if (run.kind !== "run_segment") throw new ScriptRunError(`ifc.fittings reads a pipe or duct run; ${runId} is a ${run.kind}.`);
+    const slice = sliceOf(ctx);
+    if (slice && !sliceHoldsAll(slice, "run_fitting")) {
+      throw new ScriptReadError('To list the fittings on a run with ifc.fittings, include "run_fitting" in reads.kinds or set reads.all to true.');
+    }
+    return onWorking(ctx, "ifc.fittings", (model) => readRunFittings(model, run));
   },
 
   /** A room's floor offset from its level and its stated height: the body an IFC export writes for it. Reads the model only. */
