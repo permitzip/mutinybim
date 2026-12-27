@@ -2,8 +2,17 @@ import {
   branchModelId, compareElementsToBase, compareToBaseSelectionProblem, isBranchId,
   type CompareToBaseInterface, type CompareToBaseOption, type CompareToBaseOptionRefusal, type CompareToBasePin, type CompareToBaseReview,
 } from "@permitzip/bim-kernel";
+import { z } from "zod";
 import { ROOT_LINEAGE_ID } from "@permitzip/bim-kernel/lineages";
 import type { SyncClient } from "../client";
+
+const stateReply = z.object({
+  type: z.literal("state_at_result"),
+  revision: z.number().int().nonnegative(),
+  elements: z.record(z.string(), z.object({
+    id: z.string().min(1), kind: z.string().trim().min(1), version: z.number().int().nonnegative(),
+  }).nullable()),
+});
 
 type Reader = Pick<SyncClient, "confirmedModel" | "request" | "lineageRequest">;
 
@@ -86,6 +95,7 @@ export async function readCompareToBase(readers: ReadonlyMap<string, Reader> | W
   const reference = await use(baseModel, async (reader) => {
     if (await savedOn(reader, baseModel, base, false) !== "ok") return null;
     const at = await reader.request({ type: "state_at", revision: base.revision, ids });
+    if (!stateReply.safeParse(at).success || await savedOn(reader, baseModel, base, false) !== "ok") return null;
     return at.type === "state_at_result" && at.revision === base.revision && reader.confirmedModel()?.modelId === baseModel ? at.elements : null;
   });
   if (!reference) return { state: "not_reviewed", reason: "base" };
@@ -105,7 +115,7 @@ export async function readCompareToBase(readers: ReadonlyMap<string, Reader> | W
       if (found === "missing") return refuse("unavailable");
       if (found === "not_head") return refuse("saved_head");
       const at = await reader.request({ type: "state_at", revision: saved.revision, ids });
-      if (at.type !== "state_at_result" || at.revision !== saved.revision) return refuse("unavailable");
+      if (!stateReply.safeParse(at).success || at.type !== "state_at_result" || at.revision !== saved.revision) return refuse("unavailable");
       // A save landing during the read moves the head: the base proof above no longer holds.
       if (await savedOn(reader, modelId, saved, true) !== "ok" || reader.confirmedModel()?.modelId !== modelId) return refuse("saved_head");
       return { id, state: "compared", saved, ...compareElementsToBase(reference, at.elements, ids, interfaces) };

@@ -4,7 +4,7 @@ import {
   commandIssueMessage, commandSchema, compareElementsToBase, compareToBaseSelectionProblem, executeCommand, withUpgradePolicy,
   type BimElement, type CompareToBaseInterface, type CompareToBaseResult, type ModelState,
 } from "@permitzip/bim-kernel";
-import type { CalcSheetBuildRequest, CalcSheetSpec, CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
+import { CALC_OPTION_LENGTH, optionPieces, readOptionPieces, type CalcSheetBuildRequest, type CalcSheetSpec, type CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
 
 /**
  * Design options against the base they start from, as a live calculation
@@ -37,11 +37,15 @@ export interface OptionVsBaseOption {
 
 /** A block's flat options for these options, ids and interface groups. */
 export function optionVsBaseSheetOptions(options: readonly OptionVsBaseOption[], ids: readonly string[], interfaces: readonly CompareToBaseInterface[] = []): Readonly<Record<string, string>> {
-  return {
-    ...Object.fromEntries(options.map((o, i) => [OPTION_VS_BASE_KEYS[i] ?? `option${i + 1}`, JSON.stringify(o)])),
-    ids: ids.join(","),
-    ...(interfaces.length ? { interfaces: JSON.stringify(interfaces) } : {}),
+  const out: Record<string, string> = {};
+  const put = (key: string, value: string) => {
+    if (value.length <= CALC_OPTION_LENGTH) out[key] = value;
+    else Object.assign(out, optionPieces(key + "_", value));
   };
+  options.forEach((option, i) => put(`option${i + 1}`, JSON.stringify(option)));
+  put("ids", ids.join(","));
+  if (interfaces.length) put("interfaces", JSON.stringify(interfaces));
+  return out;
 }
 
 const cell = (text: string): string => text.replace(/\s*\|\s*/g, " / ").replace(/\s+/g, " ").trim();
@@ -76,7 +80,16 @@ function workOption(model: ModelState, option: OptionVsBaseOption, ids: readonly
 }
 
 function readOptions(options: Readonly<Record<string, unknown>> | undefined) {
-  const o = options ?? {};
+  const o = { ...options };
+  for (const key of KNOWN_KEYS) {
+    const prefix = key + "_";
+    const pieces = readOptionPieces(o, prefix);
+    if (pieces === null) continue;
+    if (typeof pieces !== "string") return { refused: pieces.refused };
+    if (Object.hasOwn(o, key)) return { refused: `Give ${key} either whole or in pieces, not both.` };
+    for (const name of Object.keys(o)) if (name.startsWith(prefix) && /^\d+$/.test(name.slice(prefix.length))) delete o[name];
+    o[key] = pieces;
+  }
   const unread: [string, string][] = [];
   for (const key of Object.keys(o).sort()) if (!KNOWN_KEYS.has(key)) unread.push([key, `not an option: use ${[...KNOWN_KEYS].join(", ")}`]);
   const ids = typeof o.ids === "string" ? [...new Set(o.ids.split(",").map((s) => s.trim()).filter(Boolean))] : [];
@@ -112,7 +125,9 @@ function readOptions(options: Readonly<Record<string, unknown>> | undefined) {
 
 /** The sheet spec, or the reason it can't be drawn. */
 export function optionVsBaseSheetSpec(model: ModelState, request: CalcSheetBuildRequest): CalcSheetSpec | { readonly refused: string } {
-  const { ids, interfaces, chosen, unread } = readOptions(request.options);
+  const parsed = readOptions(request.options);
+  if (parsed.refused !== undefined) return { refused: parsed.refused };
+  const { ids, interfaces, chosen, unread } = parsed;
   const problem = compareToBaseSelectionProblem(ids, interfaces);
   if (problem) return { refused: problem };
   if (!chosen.length) return { refused: `Give at least one option (${OPTION_VS_BASE_KEYS.join(", ")}) as { id, title, commands }.` };

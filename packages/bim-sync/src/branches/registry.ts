@@ -304,6 +304,14 @@ export class InMemoryBranchRegistry implements BranchRegistry, LineageStore, Chi
     return closed;
   }
 
+  // Saves are revision pointers, not independent snapshots. Replacement can
+  // reuse exactly the same revision number for a different set of records.
+  private invalidateReplacedVersions(id: string): void {
+    const pins = this.pins.get(id);
+    for (const version of this.saved.get(id) ?? []) pins?.delete(`version:${version.versionId}`);
+    this.saved.delete(id);
+  }
+
   /** Advance an open branch's base revision and move its history pin after a clean rebase onto its parent. */
   async rebase(id: string, baseRevision: number, replacement?: { history: readonly Changeset[]; install(): Promise<void> }): Promise<BranchRef> {
     const persist = this.persist;
@@ -320,6 +328,7 @@ export class InMemoryBranchRegistry implements BranchRegistry, LineageStore, Chi
     if (!Number.isInteger(baseRevision) || baseRevision < ref.baseRevision) {
       throw new BranchRefusal(`Cannot rebase branch "${ref.name}" backwards from version ${ref.baseRevision} to ${baseRevision}.`);
     }
+    this.invalidateReplacedVersions(id);
     const updated: BranchRef = { ...ref, baseRevision };
     this.branches.set(id, updated);
     this.pin(this.pinnedOn.get(id) ?? ref.baseModelId, `branch:${id}`, baseRevision);
@@ -349,6 +358,7 @@ export class InMemoryBranchRegistry implements BranchRegistry, LineageStore, Chi
     if (!meta) throw new BranchRefusal(`Branch "${ref.name}" already starts from Main.`);
     if (!Number.isInteger(baseRevision) || baseRevision < 0) throw new BranchRefusal(`Cannot move branch "${ref.name}" to version ${baseRevision}.`);
     const { parentBranchId: _parent, ...rest } = ref;
+    this.invalidateReplacedVersions(id);
     const updated: BranchRef = { ...rest, baseRevision };
     this.branches.set(id, updated);
     this.meta.set(id, { ...meta, parentLineageId: parent.lineageId });

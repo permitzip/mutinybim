@@ -3,7 +3,7 @@ import {
   applyChangeset, buildSheetSceneFor, canonicalJson, commandSchema, compareElementsToBase, executeCommand, planCommit, renderFieldBlock, sceneToSvg,
   sheetDependsOn, withUpgradePolicy, type Changeset, type ModelState,
 } from "@permitzip/bim-kernel";
-import { optionVsBaseSheetSpec, OPTION_VS_BASE_SHEET_ID } from "@permitzip/bim-pack-architecture";
+import { optionVsBaseSheetOptions, optionVsBaseSheetSpec, OPTION_VS_BASE_SHEET_ID } from "@permitzip/bim-pack-architecture";
 import { createShowcaseDemoModel } from "../src/seed";
 import {
   OPTION_VS_BASE_BLOCK, OPTION_VS_BASE_IDS, OPTION_VS_BASE_INTERFACES, OPTION_VS_BASE_OPTIONS, OPTION_VS_BASE_SHEET,
@@ -85,6 +85,13 @@ describe("G-978 design options against their base (#2353)", () => {
   });
 
   it("names what it can't read instead of dropping it", () => {
+    const ids = Array.from({ length: 60 }, (_, i) => "room-id-" + i);
+    const long = optionVsBaseSheetOptions([{ id: "study", title: "Study", commands: Array.from({ length: 8 }, (_, i) => ({ type: "edit_space", spaceId: "sp-103", name: "Reception " + i })) }], ids, [{ id: "area", label: "Area", elementIds: ids }]);
+    expect(Object.values(long).every(v => v.length <= 400)).toBe(true);
+    const result = optionVsBaseSheetSpec(model, { options: long });
+    if ("refused" in result) throw new Error(result.refused);
+    expect(result.sections!.find(s => s.title === "Reviewed elements")?.rows).toHaveLength(60);
+    expect(result.sections!.find(s => s.title === "Interface groups each option touches")?.rows[0]?.[0]).toBe("Area");
     const options = {
       option1: JSON.stringify({ id: "bad", title: "Bad edit", commands: [{ type: "set_opening_size", elementIds: ["no-such-door"], widthMm: 900 }] }),
       option2: "not json",

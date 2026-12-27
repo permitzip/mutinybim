@@ -45,6 +45,18 @@ it("compares options branched from the saved base, refuses others and changes no
     };
     const digest = () => Promise.all([BASE, west.modelId, east.modelId, later.modelId].map(async (id) => lineageStateDigest(await (await env.host.open(id))!.store.head())));
     const before = await digest();
+    for (const id of [BASE, west.modelId]) {
+      const client = readers.get(id)!;
+      const direct = client.request.bind(client);
+      const spy = jest.spyOn(client, "request").mockImplementation(async (message) => {
+        const reply = await direct(message);
+        return reply.type === "state_at_result" ? { ...reply, elements: { ...reply.elements, "sd-1": { id: "sd-1" } as never } } : reply;
+      });
+      const invalid = await readCompareToBase(readers, spec);
+      spy.mockRestore();
+      if (id === BASE) expect(invalid).toEqual({ state: "not_reviewed", reason: "base" });
+      else expect(invalid.state === "compared" && invalid.options[0]).toMatchObject({ state: "not_comparable", reason: "unavailable" });
+    }
     const review = await readCompareToBase(readers, spec);
     expect(review).toMatchObject({ state: "compared", purpose: "review_only", base });
     if (review.state !== "compared") throw new Error("not compared");
