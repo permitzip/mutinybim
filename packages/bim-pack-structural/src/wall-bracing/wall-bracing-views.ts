@@ -204,7 +204,7 @@ export function wallBracingSheetSpec(model: ModelState, request: CalcSheetBuildR
   const alternates = read.lines.flatMap((l) => l.panels.filter((p) => p.alternate && (p.counted || p.alternate.problem || p.checks.some((c) => c.status !== "met")))).slice(0, 60);
   const open = read.lines.filter((l) => l.status !== "ok" && l.status !== "engineered").length;
   const built = read.lines.flatMap((l) => l.panels.filter((p) => p.checks.some((c) => c.status !== "missing") || p.alternate));
-  const construction = built.length ? [{ title: "Panel construction against the code", headers: ["Lines", "Method", "Item", "Least asked", "Have", "From", "Status"], rows: openFirst(printed(constructionOf(built), request.options?.methods)) }] : [];
+  const construction = built.length ? [{ title: "Panel construction against the code", headers: ["Lines", "Method", "Item", "Least asked", "Have", "From", "Status"], rows: openFirst(printed(constructionOf(built), request.options?.methods)).map((r) => r.map((cell, i) => (i === 3 || i === 4 ? feetIn(cell, units) : cell))) }] : [];
   const figures = built.length ? [{ section: "Figures R602.10.6.1 to R602.10.6.4, Table R602.10.4", note: "Sheathing, nailing, header, studs, strap, hold-downs, anchors, bolts, footing and support, item by item, from the framing and footings where the model has them and else as stated. A panel with an item missing, short or contradicted by the model does not count." }] : [];
   // A sheet that can't take the whole list in one column prints the construction in a second block.
   const constructionOnly = request.options?.part === "construction";

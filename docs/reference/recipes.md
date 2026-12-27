@@ -315,6 +315,16 @@ Tags on elements in a plan view.
 
 Uses: `documents.planView`, `documents.autoTag`, `documents.tag`
 
+## Dimension a grid and its envelope, safe to rerun
+
+Task: dimensions
+
+One named set of dimensions: a chain across the grid lines and one along each wall, all tied to the elements they measure. Run it again and it leaves equivalent saved dimensions alone, adding only what now needs a dimension. Declare drawing_item in reads.kinds to check the saved view.
+
+1. Find the plan by name (make it only when absent); documents.autoDimension with mode chain for the grid lines and mode each for the walls, both with skipExisting: true; report what it added and what was already there, so a rerun that adds nothing still says so.
+
+Uses: `building.grid`, `documents.planView`, `documents.autoDimension`
+
 ## Dimensions
 
 Task: dimensions
@@ -434,7 +444,7 @@ Task: part on its side
 Lay a part on its side (mount: "on_side"). A part type's extrusion (an outline pushed up: every prism brought in from IFC, and many catalogue parts) then lies along the part's x, its outline the cross-section, from the part's point back along x for the extrusion's height. The 3D view, sections, elevations, picking, clash, mesh export and IFC export keep that shape; plan, tags, travel and quantities read its box, which is its plan rectangle. A prism lying level in an IFC file comes in this way, every face checked; a tilted or slanted one, a cylinder lying down, and a beam, column or member lying down stay linked with the reason.
 
 1. ctx.edit({ type: "save_part_types" }) with a definition whose geometry is one { kind: "extrusion", profile, z, height }: on its side, the profile's x is the height above the part's base and its y is across.
-2. equipment.place with mount: "on_side" (and rotationDeg to turn it in plan).
+2. equipment.place with mount: "on_side" (and rotationDeg to turn it in plan). The clearance zones of its type turn with it (example turned-part-clearance).
 3. checks.clashes with ids and involving: true: something in the empty part of the outline's box does not clash; through its material it does.
 
 Uses: `equipment.place`, `checks.clashes`
