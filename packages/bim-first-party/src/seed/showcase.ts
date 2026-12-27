@@ -262,6 +262,7 @@ import { showcaseConcealedSpaces } from "./showcase-concealed-spaces";
 import { showcaseHouseSetup, showcaseHouseSetupFraming, showcaseHouseSetupSheet } from "./showcase-house-setup";
 import { showcaseFloorOpenings } from "./showcase-floor-openings";
 import { showcaseLoadPath, showcaseLoadPathSheet } from "./showcase-load-path";
+import { showcaseWoodProducts, showcaseWoodProductsDesign, showcaseWoodProductsSheet } from "./showcase-wood-products";
 import { showcasePortalFrames } from "./showcase-portal-frames";
 import { HOUSE_IDS, showcaseHouse, showcaseHouseChoices, showcaseHouseConnectors, showcaseHouseSheets } from "./showcase-residential-house";
 import { STRUCTURAL_FRAME_PARTS_SYSTEMS, showcaseStructuralFrameParts } from "./showcase-structural-frame-parts";
@@ -9030,6 +9031,10 @@ function buildShowcase(modelId: string): ModelState {
   // S-624: supplier trusses to footings, and members designed under what reaches them.
   m = runCmds(m, showcaseLoadPath());
   m = runCmds(m, showcaseLoadPathSheet(m));
+  // S-626: a wood product catalog, and S-613's hold-downs checked into the wood and the concrete.
+  m = runCmds(m, showcaseWoodProducts());
+  m = runCmds(m, showcaseWoodProductsDesign(m));
+  m = runCmds(m, showcaseWoodProductsSheet(m));
   // S-625: a house with crossing gables and a tied garage, framed as the whole-house setup proposes.
   m = runCmds(m, showcaseHouseSetup());
   m = runCmds(m, showcaseHouseSetupFraming(m));

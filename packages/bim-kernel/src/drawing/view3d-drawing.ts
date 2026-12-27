@@ -2,7 +2,7 @@ import { clipPolygon3, mix, planeCrossing, side } from "../polygon-clip3";
 import type { SurfacePiece } from "../materials/surface";
 import type { RunPoint } from "../routing/types";
 import { cameraFrame, type KeepPlane, type View3dCamera } from "../view3d";
-import { centroid, hullProj, outwardNormal, pieceFaces, planeOf, signedArea, type Face, type ProjEdge, type ProjPoint, type ProjectedSolid, type Projector } from "./projection";
+import { MIN_EDGE_MM, centroid, hullProj, outwardNormal, pieceFaces, planeOf, signedArea, type Face, type ProjEdge, type ProjPoint, type ProjectedSolid, type Projector } from "./projection";
 import { evenOddStrips, meshCutLoops, meshCutSegments, triangleSurface, vertex, worldTriNormal, type WorldMesh } from "./mesh-projection";
 import { pieceEdgeStretches } from "./piece-seams";
 import type { ElementSolid } from "./solids";
@@ -16,8 +16,6 @@ import type { ElementSolid } from "./solids";
  * as for sections (`drawProjected`).
  */
 
-/** Projected edges shorter than this (model mm in the picture plane) are dropped, as in `projectSolid`. */
-const MIN_EDGE_MM = 3;
 const EPS = 1e-6;
 
 /** The 3D view's projector: parallel, from its camera, nothing kept or dropped by depth. */
@@ -194,7 +192,7 @@ export function projectSolidInBox(solid: ElementSolid, proj: Projector, planes: 
     if (!c) return;
     const pa = proj.project(c[0]);
     const pb = proj.project(c[1]);
-    if (Math.hypot(pb.u - pa.u, pb.v - pa.v) < MIN_EDGE_MM) return;
+    if (Math.hypot(pb.u - pa.u, pb.v - pa.v) < (proj.minEdgeMm ?? MIN_EDGE_MM)) return;
     edges.push({ a: pa, b: pb, owner: solid.owner, piece, facing });
     nearest = Math.max(nearest, pa.near, pb.near);
     farthest = Math.min(farthest, pa.near, pb.near);
