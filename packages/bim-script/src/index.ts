@@ -75,6 +75,7 @@ export type { CompareRegistersSpec, RegisterCell, RegisterComparison, RegisterDi
 export * from "./landed";
 export { BUILDING_CODE_RULE_IDS, evaluateBuildingCode, type BuildingCodeReport, type BuildingCodeRuleState, type BuildingCodeSpec } from "./kit-building-code";
 export { readFallHazards, type FallHazardsSpec } from "./kit-fall-hazards";
+export { disciplinesInUseRead, type DisciplineInUseRow, type DisciplinesInUseReport } from "./kit-disciplines";
 export type { OrphanRunsOptions, OrphanRunsReport, ReachableFromOptions, RunReachability } from "./kit-reachability";
 export type { BlockedResultInput, BlockingInput, BlockingInputsReport } from "@permitzip/bim-kernel";
 export type { DuctBlankRow, DuctCutListReport, DuctCutListSettings, ExportDuctBlanksSpec, SavedDuctCutList } from "./kit-duct-blanks";
