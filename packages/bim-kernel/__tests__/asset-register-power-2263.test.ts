@@ -146,6 +146,15 @@ describe("asset register: electrical systems from served-from links (#2263)", ()
     expect(problems(m, "rec-1")).toEqual(["R-1: connector power names LP-1-1 (c-1), but that link doesn't list it, so no system is read from it"]);
   });
 
+  it("reports a missing link or source even when its id names an inherited property", () => {
+    const missingLink = model([], { "rec-1": { served: { power: "constructor" } } });
+    expect(row(missingLink, "rec-1").system.basis).toBe("missing");
+    expect(problems(missingLink, "rec-1").join(" ")).toContain("constructor, which isn't in the model");
+    const missingSource = model([], { "f-t1": { source: { elementId: "constructor", port: "bus", positions: [6, 2, 4] } } });
+    expect(row(missingSource, "lp-1").system.value).toEqual([expect.objectContaining({ complete: false })]);
+    expect(problems(missingSource, "lp-1").join(" ")).toContain("constructor, isn't in the model");
+  });
+
   it("keeps the steps it read when the chain stops at a source that is gone, and says the chain isn't complete", () => {
     const m = model();
     delete m["swbd"];

@@ -134,7 +134,7 @@ function chainFrom(lookup: Lookup, first: ServiceLink, part: PartInstance, probl
 export function assetSupplySystems(elements: Elements, part: PartInstance, problems: string[], reads?: Set<string>): { systems: AssetSupplySystem[]; bases: string[] } {
   const lookup: Lookup = (id) => {
     reads?.add(id);
-    return elements[id];
+    return Object.hasOwn(elements, id) ? elements[id] : undefined;
   };
   const byLink = new Map<string, { link: ServiceLink; connectors: string[] }>();
   const bases = new Set<string>();
