@@ -255,6 +255,8 @@ export * from "./use/usable";
 export * from "./play/face";
 export { sentOf, type Decided } from "./play/named";
 export { neverSeen } from "./play/values";
+export { playDisplayContext } from "./play/shown";
+export { GuestViewUnavailable } from "./play/shown";
 export { PLAY_MODEL_ID, makePlayCopy, playCopy, playStartView, updatePlayCopy, type PlayChange, type PlayCopy, type PlayLeftOut } from "./play/copy";
 export * from "./use/settings";
 export * from "./use/ride-schema";
