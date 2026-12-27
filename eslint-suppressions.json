@@ -41,11 +41,6 @@
       "count": 1
     }
   },
-  "packages/bim-cad/src/read-cad.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 10
-    }
-  },
   "packages/bim-cad/src/read-pdf.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
@@ -338,39 +333,9 @@
       "count": 1
     }
   },
-  "packages/bim-lint/src/decision-camera.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 3
-    }
-  },
-  "packages/bim-lint/src/decision-review.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 2
-    }
-  },
-  "packages/bim-lint/src/geometry/convex.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 15
-    }
-  },
-  "packages/bim-lint/src/geometry/linked-faces.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 24
-    }
-  },
   "packages/bim-lint/src/geometry/member.ts": {
     "no-restricted-syntax": {
       "count": 1
-    }
-  },
-  "packages/bim-lint/src/geometry/planar-fit.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 5
-    }
-  },
-  "packages/bim-lint/src/geometry/slab-overlap.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 2
     }
   },
   "packages/bim-lint/src/index-state.ts": {
@@ -381,11 +346,6 @@
   "packages/bim-lint/src/rules/packs/coordination.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 7
-    }
-  },
-  "packages/bim-lint/src/rules/packs/requirements.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
     }
   },
   "packages/bim-lint/src/rules/packs/spatial.ts": {
@@ -752,11 +712,6 @@
       "count": 3
     }
   },
-  "packages/bim-schedules-ui/src/apply-patch.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 6
-    }
-  },
   "packages/bim-script-runner/src/build.ts": {
     "no-restricted-syntax": {
       "count": 1
@@ -858,21 +813,6 @@
   "packages/bim-script/src/working.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
-    }
-  },
-  "packages/bim-sheets/src/issue-variants.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 3
-    }
-  },
-  "packages/bim-sheets/src/pdf-core.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 8
-    }
-  },
-  "packages/bim-sheets/src/pdf-primitives.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 3
     }
   },
   "packages/bim-sync/src/agent-reads.ts": {

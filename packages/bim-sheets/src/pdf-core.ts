@@ -311,7 +311,7 @@ export async function renderSheetPdfWith(scene: SheetScene, meta: PdfMetadata, d
       continue;
     }
     if (im.uri !== undefined) {
-      await drawUriPicture(doc, page, im, { x, y, height, regular, monochrome: print.monochrome === true, fetchImage: print.fetchImage });
+      await drawUriPicture(doc, page, im, im.uri, { x, y, height, regular, monochrome: print.monochrome === true, fetchImage: print.fetchImage });
       continue;
     }
     if (!images) throw new Error(`This sheet has a picture (${im.name}), and pictures can't be loaded here, so it can't be printed`);
@@ -390,7 +390,8 @@ export async function renderSheetPdfWith(scene: SheetScene, meta: PdfMetadata, d
     if (resolved === openClipId) return;
     if (openClipId) page.pushOperators(popGraphicsState());
     if (resolved && pts) {
-      const first = pts[0]!;
+      const [first] = pts;
+      if (!first) throw new Error(`The sheet's crop outline "${resolved}" is missing its first corner.`);
       page.pushOperators(
         pushGraphicsState(),
         moveTo(x(first.x), y(first.y)),
@@ -444,8 +445,8 @@ export async function renderSheetPdfWith(scene: SheetScene, meta: PdfMetadata, d
         continue;
       }
       const chain = collectConnectedSolidLineChain(primitives, i, sameClipSkip);
-      if (chain && chain.count >= 2 && chain.points.length >= 2) {
-        const startPt = chain.points[0]!;
+      const startPt = chain?.points[0];
+      if (chain && startPt && chain.count >= 2 && chain.points.length >= 2) {
         page.pushOperators(
           pushGraphicsState(),
           setStrokingColor(toneColor(p.tone, p.color)),
@@ -618,8 +619,9 @@ export async function renderSheetPdfWith(scene: SheetScene, meta: PdfMetadata, d
 /** A `data:image/...;base64,...` URI's bytes, or null for any other URI. */
 export function dataUriBytes(uri: string): Uint8Array | null {
   const m = /^data:image\/[a-z0-9.+-]+;base64,([A-Za-z0-9+/=]+)$/i.exec(uri);
-  if (!m) return null;
-  const bin = atob(m[1]!);
+  const encoded = m?.[1];
+  if (!encoded) return null;
+  const bin = atob(encoded);
   const out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;
@@ -653,6 +655,7 @@ async function drawUriPicture(
   doc: PDFDocument,
   page: ReturnType<PDFDocument["addPage"]>,
   im: NonNullable<SheetScene["images"]>[number],
+  uri: string,
   ctx: {
     readonly x: (mm: number) => number;
     readonly y: (mm: number) => number;
@@ -664,17 +667,19 @@ async function drawUriPicture(
 ): Promise<void> {
   const { x, y } = ctx;
   const clipPts = im.clip && im.clip.length >= 3 ? im.clip : [im.at, { x: im.at.x + im.size.x, y: im.at.y }, { x: im.at.x + im.size.x, y: im.at.y + im.size.y }, { x: im.at.x, y: im.at.y + im.size.y }];
-  const tracePath = () => [moveTo(x(clipPts[0]!.x), y(clipPts[0]!.y)), ...clipPts.slice(1).map((q) => lineTo(x(q.x), y(q.y))), closePath()];
+  const [corner] = clipPts;
+  if (!corner) throw new Error(`The crop outline of picture "${im.name}" is missing its first corner.`);
+  const tracePath = () => [moveTo(x(corner.x), y(corner.y)), ...clipPts.slice(1).map((q) => lineTo(x(q.x), y(q.y))), closePath()];
   let embedded: Awaited<ReturnType<PDFDocument["embedPng"]>>;
   try {
-    const bytes = await uriPictureBytes(im.uri!, ctx.fetchImage);
+    const bytes = await uriPictureBytes(uri, ctx.fetchImage);
     const kind = sniffPictureType(bytes);
     if (!kind) throw new Error("it is not a PNG or JPEG");
     embedded = kind === "png" ? await doc.embedPng(bytes) : await doc.embedJpg(bytes);
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
     page.pushOperators(pushGraphicsState(), setLineWidth(0.5), setDashPattern([3, 2], 0), ...tracePath(), stroke(), popGraphicsState());
-    page.drawText(`${im.name}: not printed (${reason})`.slice(0, 160), { x: x(clipPts[0]!.x) + 4, y: y(clipPts[0]!.y) - 10, size: 7, font: ctx.regular, color: rgb(0.4, 0.4, 0.4) });
+    page.drawText(`${im.name}: not printed (${reason})`.slice(0, 160), { x: x(corner.x) + 4, y: y(corner.y) - 10, size: 7, font: ctx.regular, color: rgb(0.4, 0.4, 0.4) });
     return;
   }
   const c = im.corners ?? { tl: im.at, tr: { x: im.at.x + im.size.x, y: im.at.y }, bl: { x: im.at.x, y: im.at.y + im.size.y } };

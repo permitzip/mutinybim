@@ -78,6 +78,43 @@ it("takes only upright bodies for stems, also short ones, and keeps limbs inside
   }
 });
 
+it("keeps to its limit on thin blades too, however finely they are cut, without going through every one", () => {
+  const blades = (count: number) => Array.from({ length: count }, (_, i) => ({ shape: new THREE.ConeGeometry(0.02, 1.2, 4), matrix: new THREE.Matrix4().makeTranslation((i % 40) / 10, 0.6, Math.floor(i / 40) / 10) }));
+  const cut = (height: number): Tuft => ({ material: leaves.material, width: height, height });
+  const all = (bodies: ReturnType<typeof blades>, height: number) => tuftShapes("blades", bodies, cut(height)).levels.map((shape) => triangles(shape) / 2);
+  // As many as fit: one more or less is a matter of rounding.
+  for (const height of [0.05, 0.001]) all(blades(400), height).forEach((cards, level) => {
+    expect(cards).toBeLessThanOrEqual(MOST_CARDS[level as 0 | 1 | 2]);
+    expect(cards).toBeGreaterThanOrEqual(MOST_CARDS[level as 0 | 1 | 2] - 1);
+  });
+  // A hundred million strips to a blade.
+  const drawn = jest.spyOn(Math, "sin");
+  expect(Math.max(...all(blades(10), 1e-8))).toBeLessThanOrEqual(MOST_CARDS[0]);
+  expect(drawn.mock.calls.length).toBeLessThan(200_000);
+  drawn.mockRestore();
+  // Blades beside a full crown share its limit, and neither goes without.
+  const both = [...blades(400), { shape: new THREE.SphereGeometry(3, 16, 12), matrix: new THREE.Matrix4().makeTranslation(9, 3, 0) }];
+  const { levels: [near] } = tuftShapes("both", both, cut(0.05));
+  expect(triangles(near) / 2).toBeLessThanOrEqual(MOST_CARDS[0]);
+  const { array } = near!.getAttribute("position");
+  const crown = Array.from({ length: array.length / 3 }, (_, i) => array[i * 3]!).filter((x) => x > 5).length / 4;
+  expect(crown).toBeGreaterThan(100);
+  expect(triangles(near) / 2 - crown).toBeGreaterThan(100);
+});
+
+it("covers a body again when it has other sides between the same corners", () => {
+  const corners = [0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 2];
+  const side = (...index: number[]) => new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(corners, 3)).setIndex(index);
+  const cards = (tufts: TuftField) => [...named(tufts, "tufts:0")[0]!.geometry.getAttribute("position").array];
+  const running = field(), fresh = field();
+  running.sync([scene(body(side(0, 1, 2), crownMaterial, "a", 0))]);
+  const before = cards(running);
+  expect(running.sync([scene(body(side(0, 1, 3), crownMaterial, "a", 0))])).toBe(true);
+  fresh.sync([scene(body(side(0, 1, 3), crownMaterial, "a", 0))]);
+  expect(cards(running)).toEqual(cards(fresh));
+  expect(cards(running)).not.toEqual(before);
+});
+
 it("shares a limit between kinds when every body is different", () => {
   const tufts = field();
   tufts.sync([scene(...Array.from({ length: 60 }, (_, i) => body(new THREE.SphereGeometry(6 + i / 10, 12, 8), crownMaterial, `t${i}`, i * 20)))]);

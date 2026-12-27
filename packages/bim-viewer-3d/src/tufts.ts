@@ -228,6 +228,9 @@ const direction = (roll: () => number): THREE.Vector3 => {
   return new THREE.Vector3(r * Math.cos(turn), y, r * Math.sin(turn));
 };
 
+/** No piece asks for more cards than this, however small a picture is. */
+const MOST_ASKED = 1e6;
+
 /** `most` cards or fewer over the surface of `lumps`. */
 function cardsOver(lumps: readonly Lump[], whole: THREE.Box3, tuft: Tuft, most: number, larger: number, roll: () => number): Card[] {
   const cards: Card[] = [];
@@ -239,18 +242,26 @@ function cardsOver(lumps: readonly Lump[], whole: THREE.Box3, tuft: Tuft, most: 
   const sizeOn = ({ box }: Lump) => { const { x, y, z } = box.getSize(A); return Math.min(size, 0.45 * Math.max(x, y, z)); };
   const isBlade = (lump: Lump) => tuft.stem === undefined && lump.slender > BLADE;
   const slender = lumps.filter(isBlade), full = lumps.filter((lump) => !isBlade(lump));
-  const strips = slender.map((lump) => Math.max(1, Math.round((lump.length / size) * 1.6)));
-  const wanted = full.map((lump) => (lump.area * LAYERS) / (sizeOn(lump) ** 2 * shape));
+  const asks = (cards: number) => Math.min(MOST_ASKED, Math.max(1, cards));
+  const strips = slender.map((lump) => asks(Math.round((lump.length / size) * 1.6)));
+  const wanted = full.map((lump) => asks(Math.ceil((lump.area * LAYERS) / (sizeOn(lump) ** 2 * shape))));
   const over = Math.max(1, (strips.reduce((a, b) => a + b, 0) + wanted.reduce((a, b) => a + b, 0)) / most);
+  // Each piece gets its part of the limit in turn. What rounding leaves over goes to the next.
+  let asked = 0, given = 0;
+  const partOf = (cards: number) => {
+    asked += cards;
+    const n = Math.min(most, Math.floor(asked / over)) - given;
+    given += n;
+    return n;
+  };
   // Where the limit bites, cards grow as far as it doesn't show.
   const grow = Math.min(1.7, Math.sqrt(over));
   slender.forEach((lump, nth) => {
     const up = lump.along.clone();
     if (A.copy(lump.middle).addScaledVector(up, lump.length / 2).distanceTo(root) < B.copy(lump.middle).addScaledVector(up, -lump.length / 2).distanceTo(root)) up.negate();
-    const n = strips[nth] ?? 1;
+    const all = strips[nth] ?? 1, n = partOf(all);
     for (let i = 0; i < n; i++) {
-      if (roll() > 1 / over) continue;
-      const long = Math.max(size, (lump.length / n) * 1.5);
+      const long = Math.max(size, (lump.length / all) * 1.5);
       const foot = lump.middle.clone().addScaledVector(up, lump.length * ((i + 0.5) / n - 0.5) - long / 2);
       const out = A.set(0, 1, 0).addScaledVector(direction(roll), 0.5).normalize().clone();
       cards.push({ foot, up: up.clone().addScaledVector(direction(roll), 0.12).normalize(), out, size: long, shade: 0.72 + 0.28 * Math.min(1, foot.distanceTo(root) / reach) });
@@ -269,7 +280,8 @@ function cardsOver(lumps: readonly Lump[], whole: THREE.Box3, tuft: Tuft, most: 
       return most;
     };
     const [top, foot] = [wide(1), wide(-1)], drum = Math.min(top, foot) > 0.6 * Math.max(top, foot);
-    const own = sizeOn(lump);
+    const own = sizeOn(lump), n = partOf(wanted[nth] ?? 1);
+    if (n === 0) return;
     const sums: number[] = [];
     let total = 0;
     for (let i = 0; i + 8 < corners.length; i += 9) {
@@ -280,8 +292,7 @@ function cardsOver(lumps: readonly Lump[], whole: THREE.Box3, tuft: Tuft, most: 
       sums.push(total);
     }
     if (total === 0) return;
-    const n = Math.ceil((wanted[nth] ?? 0) / over);
-    for (let k = 0; k < n && cards.length < most; k++) {
+    for (let k = 0; k < n; k++) {
       const pick = roll() * total;
       let lo = 0, hi = sums.length - 1;
       while (lo < hi) {
@@ -457,7 +468,7 @@ export function tuftShapes(key: string, bodies: readonly TuftBody[], tuft: Tuft,
   return { levels, stem: stemShape(stems, covered, dice(`${key}:stem`)) };
 }
 
-/** Words for a shape: two that look the same have the same. */
+/** Words for a shape: its corners, and the triangles between them. Two that look the same have the same. */
 const words = new WeakMap<THREE.BufferGeometry, string>();
 function wordsFor(shape: THREE.BufferGeometry): string {
   let known = words.get(shape);
@@ -465,7 +476,9 @@ function wordsFor(shape: THREE.BufferGeometry): string {
     const { array } = shape.getAttribute("position");
     let a = 2166136261;
     for (const value of array) a = Math.imul(a ^ Math.round(value * 1000), 16777619);
-    words.set(shape, (known = `${array.length}.${a >>> 0}`));
+    const triangles = shape.index?.array ?? [];
+    for (const corner of triangles) a = Math.imul(a ^ corner, 16777619);
+    words.set(shape, (known = `${array.length}.${triangles.length}.${a >>> 0}`));
   }
   return known;
 }
