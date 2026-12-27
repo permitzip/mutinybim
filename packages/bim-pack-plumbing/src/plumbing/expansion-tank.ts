@@ -26,13 +26,15 @@ export interface ExpansionTankInputs {
   readonly maxPsi: number | null;
   /** The tank's total volume, US gal. */
   readonly tankGal: number | null;
+  /** The tank's air charge with no water in it, psig. Left out: it is set to the fill pressure, as makers ask. */
+  readonly prechargePsi?: number;
 }
 
 export type ExpansionTankCheck =
   | { readonly kind: "needs_input"; readonly missing: readonly string[]; readonly message: string }
   | { readonly kind: "checked"; readonly expansionGal: number; readonly requiredGal: number; readonly tankGal: number; readonly ok: boolean; readonly message: string };
 
-const LABEL: Readonly<Record<keyof ExpansionTankInputs, string>> = {
+const LABEL: Readonly<Record<Exclude<keyof ExpansionTankInputs, "prechargePsi">, string>> = {
   systemGal: "the system volume",
   coldF: "the cold water temperature",
   hotF: "the stored hot water temperature",
@@ -41,16 +43,28 @@ const LABEL: Readonly<Record<keyof ExpansionTankInputs, string>> = {
   tankGal: "the tank's volume",
 };
 
+/**
+ * The share of a tank's volume that takes water as the pressure climbs from
+ * fill to maximum. Its air holds pressure x volume constant from the charge.
+ * Charged below the fill pressure, water already sits in the tank when the
+ * system is cold. Charged above it, no water enters until the charge is passed.
+ */
+export function tankAcceptance(prechargePsi: number, fillPsi: number, maxPsi: number): number {
+  const charge = prechargePsi + ATM_PSI;
+  return charge / (Math.max(prechargePsi, fillPsi) + ATM_PSI) - charge / (maxPsi + ATM_PSI);
+}
+
 const r1 = (v: number) => Math.round(v * 10) / 10;
 
 export function expansionTankCheck(input: ExpansionTankInputs): ExpansionTankCheck {
-  const missing = (Object.keys(LABEL) as (keyof ExpansionTankInputs)[]).filter((k) => input[k] === null).map((k) => LABEL[k]);
+  const missing = (Object.keys(LABEL) as (keyof typeof LABEL)[]).filter((k) => input[k] === null).map((k) => LABEL[k]);
   const { systemGal, coldF, hotF, fillPsi, maxPsi, tankGal } = input;
   if (missing.length > 0 || systemGal === null || coldF === null || hotF === null || fillPsi === null || maxPsi === null || tankGal === null) return { kind: "needs_input", missing, message: `Can't size the expansion tank yet: add ${missing.join(", ")}` };
   if (hotF <= coldF) return { kind: "needs_input", missing: [], message: "The stored temperature must be above the cold water temperature: check both" };
   if (maxPsi <= fillPsi) return { kind: "needs_input", missing: [], message: "The maximum system pressure must be above the fill pressure: check both" };
   const expansionGal = systemGal * (waterDensity(coldF) / waterDensity(hotF) - 1);
-  const acceptance = 1 - (fillPsi + ATM_PSI) / (maxPsi + ATM_PSI);
+  const acceptance = tankAcceptance(input.prechargePsi ?? fillPsi, fillPsi, maxPsi);
+  if (acceptance <= 0) return { kind: "needs_input", missing: [], message: `The tank's air charge must be below the maximum system pressure, or it takes no water: check both` };
   const requiredGal = expansionGal / acceptance;
   const ok = tankGal >= requiredGal - 1e-9;
   const message = `${r1(systemGal)} gal heated from ${coldF}°F to ${hotF}°F grows ${r1(expansionGal)} gal; between ${fillPsi} and ${maxPsi} psi that needs a ${r1(requiredGal)} gal tank: ${tankGal} gal ${ok ? "is enough" : "is too small"}`;

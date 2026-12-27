@@ -10595,6 +10595,48 @@ export type IndirectWasteReview = {
   readonly gap: Measure; readonly edgeMargin: Measure; readonly offsetX: Measure; readonly offsetY: Measure;
 });
 
+export interface ExpansionTankSpec {
+  readonly tank: string;
+  /** The most pressure the system may reach at the tank: some way below the relief valve's setting. */
+  readonly maxPressurePsi?: number;
+  /** Water pressure at the tank with the system cold. Leave out to use the cold water system's supply pressure. */
+  readonly fillPressurePsi?: number;
+  /** The air charge the tank was set to, instead of the part's precharge_psi. */
+  readonly prechargePsi?: number;
+  /** Leave out to use the water temperature stated on the cold system. */
+  readonly coldF?: number;
+  /** Stored hot water. Leave out to use the water temperature stated on the hot system. */
+  readonly hotF?: number;
+  /** Heated water in pipe that isn't drawn, US gallons. */
+  readonly addedGal?: number;
+}
+export interface ExpansionTankReview {
+  readonly tank: string; readonly mark: string;
+  readonly tankGal: number | null;
+  readonly prechargePsi: number | null;
+  readonly prechargeFrom: "call" | "part" | "type" | null;
+  readonly heaters: readonly { readonly id: string; readonly mark: string; readonly storageGal: number | null }[];
+  /** Hot and return pipe drawn from those heaters. */
+  readonly pipes: readonly { readonly systemId: string; readonly name: string; readonly gal: number }[];
+  readonly addedGal: number;
+  /** All the water that heats up. Null while a heater's storage is unknown. */
+  readonly heatedGal: number | null;
+  readonly coldF: number | null; readonly hotF: number | null;
+  readonly fillPressurePsi: number | null; readonly maxPressurePsi: number | null;
+  readonly expansionGal: number | null;
+  /** The smallest tank that takes it when charged to the water pressure. */
+  readonly requiredGal: number | null;
+  /** The same with the charge the tank has now. Null when unknown, or when it would take no water. */
+  readonly requiredAsChargedGal: number | null;
+  /** By volume, as charged now. */
+  readonly status: "enough" | "too_small" | "not_known";
+  readonly problems: readonly {
+    readonly problem: "not_connected" | "no_heater" | "cut_off" | "heater_volume_missing" | "input_missing" | "input_wrong" | "too_small" | "charge_missing" | "charge_not_fill" | "other_tanks";
+    readonly elementIds: readonly string[]; readonly message: string;
+  }[];
+  readonly notChecked: readonly string[];
+}
+
 export interface MarkOpenEndSpec {
   readonly segment: string; readonly end: "start" | "end";
   /** Why it stays open. At most 200 characters. */
