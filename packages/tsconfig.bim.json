@@ -55,6 +55,7 @@
       "@permitzip/bim-kernel/lookup": ["./bim-kernel/src/lookup.ts"],
       "@permitzip/bim-pack": ["./bim-pack/src/index.ts"],
       "@permitzip/bim-pack/runtime": ["./bim-pack/src/runtime.ts"],
+      "@permitzip/bim-pack/install": ["./bim-pack/src/install/index.ts"],
       "@permitzip/bim-pack-tutorial": ["./bim-pack-tutorial/src/index.ts"],
       "@permitzip/bim-ifc": ["./bim-ifc/src/index.ts"],
       "@permitzip/bim-ifc/step-reader": ["./bim-ifc/src/step-reader.ts"],
