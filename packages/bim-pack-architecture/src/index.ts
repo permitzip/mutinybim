@@ -11,6 +11,7 @@ export { checkStairArrival, type StairArrivalResult } from "./stair-arrival";
 export { STAIR_ARRIVAL_RULE } from "./stair-arrival-rule";
 export { INSULATION_THICKNESS, RAFTER_INSULATION_KIND } from "./rafter-insulation";
 export { DOOR_CLEARANCE_RULE, DOOR_CLEARANCE_RULES, EXTERIOR_DOOR_LANDING_RULE, DOOR_LANDING_BASES, doorLandingOf, recordedLandingBasis, type DoorLandingBasis } from "./door-clearance-rule";
+export { CONSTRUCTABILITY_SHEET, CONSTRUCTABILITY_SHEET_ID, constructabilitySheetSpec } from "./constructability-sheet";
 export {
   BUILDING_CODE_CHECKS, CODE_EDITION, GARAGE_CLEAR_HEIGHT_RULE, GARAGE_OPENNESS_RULE, GARAGE_VEHICLE_BARRIER_RULE, GUARD_HEIGHT_RULE,
   STAIR_FLIGHT_RISE_RULE, STAIR_HEADROOM_RULE, STAIR_LANDING_RULE, STAIR_RISER_TREAD_RULE, STAIR_WIDTH_RULE, isVehicleSlab, scanEdge, scanEdgeStations, tierOpenness, vehicleDeckGroups,

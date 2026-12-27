@@ -2139,6 +2139,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["fall hazard", "unguarded edge", "slab edge", "roof edge", "parapet", "guard", "railing", "floor opening", "roof hatch", "rooftop unit", "safety review"],
   },
   {
+    name: "constructability-review",
+    title: "Constructability review: details that often become RFIs",
+    builds: "A sample bay on a level of its own with a partition 2 ft short of the slab over it and a supply duct open at one end. Counts the constructability findings by category and level, lists what it could not judge, and raises a question on the first finding. With the showcase option it reviews Showcase Level 1 instead and builds nothing.",
+    topics: ["constructability", "rfi", "buildability", "wall top gap", "open duct end", "service clearance", "blocked door", "unsupported", "question", "findings by category"],
+  },
+  {
     name: "prestressed-double-tee",
     title: "Prestressed double tee check",
     builds: "A field-topped 12DT34-like double tee over a 60 ft parking bay, checked with struct.prestressed_member to ACI 318-19: strand stresses, concrete stresses at transfer and service (Class U / T / C), φMn against Mu, 1.2 Mcr, shear at h/2, camber with the PCI long-time multipliers and live-load deflection. The same check goes on sheet S-502 as a live calculation block that reads the span from the tee.",

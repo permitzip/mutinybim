@@ -14,6 +14,7 @@ A check runs one ruleset. An add-on's rules run in `default` and `issue`; an add
 | `coordination` | `coordination`, `placement`, `clearance` |
 | `documents` | `documents` |
 | `issue` | `coordination`, `placement`, `clearance`, `systems`, `documents`, `electrical`, `process` |
+| `constructability` |  |
 
 ## Changing a rule
 
@@ -35,8 +36,8 @@ From an add-on.
 | --- | --- | --- | --- | --- | --- |
 | `architecture.stair_arrival` | warning | 1 | `default`, `coordination`, `issue` | none | Check the stair exit against its named upper slab |
 | `architecture.wall_rating_metadata` | warning | 1 | `default`, `coordination`, `issue` | none | Wall rating in name only |
-| `architecture.door_clearance` | warning | 4 | `default`, `coordination`, `issue` | [`code_basis`](#architecturedoor_clearance), [`landing_depth_in`](#architecturedoor_clearance), [`width_allowance_in`](#architecturedoor_clearance); limits: Coordination only. Check adopted code, occupancy and exceptions separately. The 2021 VCC permits 36 in. in Groups R-3 and U and within individual Group R-2 units. These rectangles do not check ADA maneuvering clearances. The landing screen starts 25 mm above the floor and stops at the lower of the head and 80 in. Native swings extend to the head. A part declared opening_accessory and mounted at a native door is its hardware: solids over 4 in. proud of the wall, or in the clear width below 34 in., still count. Linked doors use approximate footprint frames and inferred exterior status, without a swing. Rule parameters code_basis, landing_depth_in and width_allowance_in, the same on architecture.door_clearance and architecture.exterior_door_landing (checks.rules lists them; checks.doorClearance sets both; checks.clashes takes ruleParams by rule id). | Beam, pipe, duct, part or floor-standing component in a door's leaf swing or landing (IRC R311.3 / IBC 1010.1.5) |
-| `architecture.exterior_door_landing` | error | 4 | `default`, `coordination`, `issue` | [`code_basis`](#architectureexterior_door_landing), [`landing_depth_in`](#architectureexterior_door_landing), [`width_allowance_in`](#architectureexterior_door_landing); limits: Coordination only. Check adopted code, occupancy and exceptions separately. The 2021 VCC permits 36 in. in Groups R-3 and U and within individual Group R-2 units. These rectangles do not check ADA maneuvering clearances. The landing screen starts 25 mm above the floor and stops at the lower of the head and 80 in. Native swings extend to the head. A part declared opening_accessory and mounted at a native door is its hardware: solids over 4 in. proud of the wall, or in the clear width below 34 in., still count. Linked doors use approximate footprint frames and inferred exterior status, without a swing. Rule parameters code_basis, landing_depth_in and width_allowance_in, the same on architecture.door_clearance and architecture.exterior_door_landing (checks.rules lists them; checks.doorClearance sets both; checks.clashes takes ruleParams by rule id). | Beam, pipe, duct, part or floor-standing component in an exterior door's landing (IRC R311.3 / IBC 1010.1.5) |
+| `architecture.door_clearance` | warning | 4 | `default`, `coordination`, `issue`, `constructability` | [`code_basis`](#architecturedoor_clearance), [`landing_depth_in`](#architecturedoor_clearance), [`width_allowance_in`](#architecturedoor_clearance); limits: Coordination only. Check adopted code, occupancy and exceptions separately. The 2021 VCC permits 36 in. in Groups R-3 and U and within individual Group R-2 units. These rectangles do not check ADA maneuvering clearances. The landing screen starts 25 mm above the floor and stops at the lower of the head and 80 in. Native swings extend to the head. A part declared opening_accessory and mounted at a native door is its hardware: solids over 4 in. proud of the wall, or in the clear width below 34 in., still count. Linked doors use approximate footprint frames and inferred exterior status, without a swing. Rule parameters code_basis, landing_depth_in and width_allowance_in, the same on architecture.door_clearance and architecture.exterior_door_landing (checks.rules lists them; checks.doorClearance sets both; checks.clashes takes ruleParams by rule id). | Beam, pipe, duct, part or floor-standing component in a door's leaf swing or landing (IRC R311.3 / IBC 1010.1.5) |
+| `architecture.exterior_door_landing` | error | 4 | `default`, `coordination`, `issue`, `constructability` | [`code_basis`](#architectureexterior_door_landing), [`landing_depth_in`](#architectureexterior_door_landing), [`width_allowance_in`](#architectureexterior_door_landing); limits: Coordination only. Check adopted code, occupancy and exceptions separately. The 2021 VCC permits 36 in. in Groups R-3 and U and within individual Group R-2 units. These rectangles do not check ADA maneuvering clearances. The landing screen starts 25 mm above the floor and stops at the lower of the head and 80 in. Native swings extend to the head. A part declared opening_accessory and mounted at a native door is its hardware: solids over 4 in. proud of the wall, or in the clear width below 34 in., still count. Linked doors use approximate footprint frames and inferred exterior status, without a swing. Rule parameters code_basis, landing_depth_in and width_allowance_in, the same on architecture.door_clearance and architecture.exterior_door_landing (checks.rules lists them; checks.doorClearance sets both; checks.clashes takes ruleParams by rule id). | Beam, pipe, duct, part or floor-standing component in an exterior door's landing (IRC R311.3 / IBC 1010.1.5) |
 | `architecture.stair_riser_tread` | error | 1 | `default`, `issue` | [`riser_min_in`](#architecturestair_riser_tread), [`riser_max_in`](#architecturestair_riser_tread), [`tread_min_in`](#architecturestair_riser_tread), [`uniformity_in`](#architecturestair_riser_tread); limits: Parameters default to IBC 2021 1011.5.2, 1011.5.4; a project sets its own with checks.configureRules. | Stair riser height, tread depth and their uniformity in a flight, the floor slabs included (IBC 2021 1011.5.2, 1011.5.4) |
 | `architecture.stair_width` | error | 1 | `default`, `issue` | [`min_width_in`](#architecturestair_width), [`reduced_min_width_in`](#architecturestair_width), [`reduced_below_occupants`](#architecturestair_width), [`occupant_load`](#architecturestair_width); limits: Parameters default to IBC 2021 1011.2; a project sets its own with checks.configureRules. | Stair narrower than the minimum width (IBC 2021 1011.2) |
 | `architecture.stair_landing` | error | 1 | `default`, `issue` | [`straight_run_cap_in`](#architecturestair_landing); limits: Parameters default to IBC 2021 1011.6; a project sets its own with checks.configureRules. | Stair landing shallower than the stair width in the direction of travel (IBC 2021 1011.6) |
@@ -87,8 +88,8 @@ Built in.
 
 | Rule | Severity | Version | Runs in | Parameters | What it flags |
 | --- | --- | --- | --- | --- | --- |
-| `clearance-intrusion` | error | 3 | `default`, `coordination`, `issue` | none | Something inside a part's clearance or an opening's fixed keep-out zone |
-| `dedicated-space-intrusion` | error | 1 | `default`, `coordination`, `issue` | none | A duct, pipe or other foreign system in the dedicated space for electrical equipment (NEC 110.26(E)) |
+| `clearance-intrusion` | error | 3 | `default`, `coordination`, `issue`, `constructability` | none | Something inside a part's clearance or an opening's fixed keep-out zone |
+| `dedicated-space-intrusion` | error | 1 | `default`, `coordination`, `issue`, `constructability` | none | A duct, pipe or other foreign system in the dedicated space for electrical equipment (NEC 110.26(E)) |
 | `duct-ceiling-clearance` | warning | 3 | `default`, `coordination`, `issue` | none | A ceiling, soffit or step is too close to a duct or its outer wrap |
 | `typical-copy-intake-near-exhaust` | warning | 1 | `default`, `coordination`, `issue` | none | A typical copy's outdoor-air intake lands within 10 ft of another copy's exhaust or plumbing vent |
 
@@ -112,14 +113,14 @@ Built in.
 | `envelope-opening-geometry` | error | 1 | `default`, `coordination`, `issue` | none | A hosted opening extends outside its host wall bounds or overlaps a sibling opening on the same wall |
 | `envelope-missing-thermal-zone` | info | 1 | `default`, `coordination`, `issue` | none | A space is unassigned to any thermal zone or lacks a pinned SpaceUseRef inside a thermal zone |
 | `wall-junction-target` | warning | 2 | `default`, `coordination`, `issue` | none | A wall's explicitly bound top target is missing |
-| `wall-junction-coverage` | warning | 1 | `default`, `coordination`, `issue` | none | A wall's bound roof stops short of the wall in plan |
+| `wall-junction-coverage` | warning | 1 | `default`, `coordination`, `issue`, `constructability` | none | A wall's bound roof stops short of the wall in plan |
 | `wall-junction-base-target` | warning | 1 | `default`, `coordination`, `issue` | none | A wall's explicitly bound base target is missing |
-| `wall-junction-clearance` | warning | 1 | `default`, `coordination`, `issue` | none | A wall top differs from its intended roof height |
-| `wall-floor-junction-clearance` | warning | 1 | `default`, `coordination`, `issue` | none | A wall base differs from its intended slab height |
-| `wall-top-slab-clearance` | warning | 1 | `default`, `coordination`, `issue` | none | A wall top differs from its intended slab height |
-| `wall-top-structure-gap` | warning | 1 | `default`, `coordination`, `issue` | [`min_gap_in`](#wall-top-structure-gap), [`max_gap_in`](#wall-top-structure-gap) | A wall top stops short of the slab or flat roof over it |
+| `wall-junction-clearance` | warning | 1 | `default`, `coordination`, `issue`, `constructability` | none | A wall top differs from its intended roof height |
+| `wall-floor-junction-clearance` | warning | 1 | `default`, `coordination`, `issue`, `constructability` | none | A wall base differs from its intended slab height |
+| `wall-top-slab-clearance` | warning | 1 | `default`, `coordination`, `issue`, `constructability` | none | A wall top differs from its intended slab height |
+| `wall-top-structure-gap` | warning | 1 | `default`, `coordination`, `issue`, `constructability` | [`min_gap_in`](#wall-top-structure-gap), [`max_gap_in`](#wall-top-structure-gap) | A wall top stops short of the slab or flat roof over it |
 | `wall-end-junction` | warning | 1 | `default`, `coordination`, `issue` | none | A wall end no longer joins its intended wall |
-| `ceiling-through-roof` | error | 2 | `default`, `coordination`, `issue` | none | A ceiling comes out through a roof, or lies above it |
+| `ceiling-through-roof` | error | 2 | `default`, `coordination`, `issue`, `constructability` | none | A ceiling comes out through a roof, or lies above it |
 | `wall-thickness-differs-from-type` | warning | 1 | `default`, `coordination`, `issue` | none | A wall's thickness differs from its type's |
 
 ## documents
@@ -171,10 +172,10 @@ Built in.
 | Rule | Severity | Version | Runs in | Parameters | What it flags |
 | --- | --- | --- | --- | --- | --- |
 | `outside-building` | error | 6 | `default`, `coordination`, `issue` | none | Equipment outside the modeled footprint: over or under no slab, roof, space or room of the building |
-| `floating-equipment` | warning | 4 | `default`, `coordination`, `issue` | none | Standing equipment above the surface under it (or its stated host and curb), or with nothing under it |
+| `floating-equipment` | warning | 4 | `default`, `coordination`, `issue`, `constructability` | none | Standing equipment above the surface under it (or its stated host and curb), or with nothing under it |
 | `buried-equipment` | warning | 1 | `default`, `coordination`, `issue` | none | Standing equipment sunk into the surface under it |
-| `no-host` | warning | 3 | `default`, `coordination`, `issue` | none | A device made for a ceiling, or an air terminal, that is above the ceiling or has no ceiling, slab or roof at its height |
-| `slab-opening-invalid` | warning | 1 | `default`, `coordination`, `issue` | none | A slab opening outside the slab, duplicated, overlapping another or crossing itself |
+| `no-host` | warning | 3 | `default`, `coordination`, `issue`, `constructability` | none | A device made for a ceiling, or an air terminal, that is above the ceiling or has no ceiling, slab or roof at its height |
+| `slab-opening-invalid` | warning | 1 | `default`, `coordination`, `issue`, `constructability` | none | A slab opening outside the slab, duplicated, overlapping another or crossing itself |
 | `lighting-control-plan-symbol` | warning | 1 | `default`, `coordination`, `issue` | none | A lighting control with no plan symbol at any detail level |
 
 ## process
@@ -234,7 +235,7 @@ Built in.
 
 | Rule | Severity | Version | Runs in | Parameters | What it flags |
 | --- | --- | --- | --- | --- | --- |
-| `open-run-end` | info | 1 | `default`, `issue` | none | An open duct or pipe end that has no modeled terminal |
+| `open-run-end` | info | 1 | `default`, `issue`, `constructability` | none | An open duct or pipe end that has no modeled terminal |
 | `orphaned-fitting` | warning | 1 | `default`, `issue` | none | A fitting left with no live run or a dead branch takeoff on a trunk |
 | `system-without-terminals` | warning | 1 | `default`, `issue` | none | A duct system with equipment but no terminals (its CFM and pressure aren't meaningful) |
 | `parallel-supply-flow` | warning | 1 | `default`, `issue` | none | Stored pipe flow counts from one source on a shared supply header |

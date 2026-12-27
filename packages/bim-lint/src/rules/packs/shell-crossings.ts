@@ -225,6 +225,7 @@ export const ceilingThroughRoofRule: RuleDef = {
   title: "A ceiling comes out through a roof, or lies above it",
   version: 2,
   pack: "coordination",
+  constructability: "through the shell",
   hardClash: true,
   severity: "error",
   scope: "element",

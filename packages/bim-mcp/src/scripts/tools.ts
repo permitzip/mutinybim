@@ -1426,7 +1426,7 @@ type RunClashesInput =
       readonly enabled?: boolean;
       readonly compare?: boolean;
       readonly scope?: (typeof CLASH_SCOPES)[number];
-      readonly ruleset?: "default" | "coordination" | "documents" | "issue";
+      readonly ruleset?: "default" | "coordination" | "documents" | "issue" | "constructability";
       readonly types?: readonly (typeof CLASH_TYPES)[number][];
       readonly min_severity?: (typeof CLASH_SEVERITIES)[number];
       readonly detail?: (typeof CLASH_DETAIL_LEVELS)[number];
@@ -3444,7 +3444,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
       enabled: z.boolean().optional(),
       compare: z.boolean().optional(),
       scope: z.enum(CLASH_SCOPES).optional(),
-      ruleset: z.enum(["default", "coordination", "documents", "issue"]).optional(),
+      ruleset: z.enum(["default", "coordination", "documents", "issue", "constructability"]).optional(),
       types: z.array(z.enum(CLASH_TYPES)).max(CLASH_TYPES.length).optional(),
       min_severity: z.enum(CLASH_SEVERITIES).optional(),
       detail: z.enum(CLASH_DETAIL_LEVELS).optional(),

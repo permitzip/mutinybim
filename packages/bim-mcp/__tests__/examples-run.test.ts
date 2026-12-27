@@ -964,6 +964,28 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(surfaces.find((s) => s.surface === "slab-l2-terrace")).toMatchObject({ unguarded_ft: 0, guards: "rail-l2-balcony" });
   }, 120_000);
 
+  it("constructability-review counts the sample bay's findings by category and raises a question on the first", async () => {
+    const result = await run("constructability-review");
+    const counts = result.report?.find((r) => r.label === "Constructability: counts")?.value as { total: number; byCategory: Record<string, number>; outside: number };
+    expect(counts).toMatchObject({ total: 2, outside: 0 });
+    expect(counts.byCategory).toMatchObject({ "gap at structure": 1, "open end": 1, "blocked door": 0 });
+    const questions = ofKind(result.model, "question");
+    expect(questions).toHaveLength(1);
+    expect(JSON.stringify(questions[0])).toContain("gap at structure");
+  }, 120_000);
+
+  // G-955 sends a person here: the same review, on Showcase Level 1, changing nothing.
+  it("constructability-review with showcase reads Level 1 and changes nothing", async () => {
+    const start = freshShowcase("showcase-demo");
+    const run = await runScriptThroughCoreTools(start, KIT_EXAMPLE_SOURCES["constructability-review"] ?? "", { repoRoot: REPO_ROOT, apply: false, acceptReports: true, values: { showcase: true } });
+    expect(run.preview?.status).toBe("reported");
+    expect(run.model.revision).toBe(start.revision);
+    const report = run.preview?.report as { label: string; value: unknown }[];
+    const counts = report.find((r) => r.label === "Constructability: counts")?.value as { byCategory: Record<string, number>; byLevel: [string, number][] };
+    expect(counts.byCategory["gap at structure"]).toBeGreaterThanOrEqual(3);
+    expect(counts.byLevel.map(([level]) => level)).toEqual(["Level 1"]);
+  }, 120_000);
+
   it("service-runs distinguishes an assigned span from an unassigned feeder without claiming coverage", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["service-runs"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),

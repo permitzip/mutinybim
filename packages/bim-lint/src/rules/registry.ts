@@ -1,7 +1,7 @@
 import { recordsOfKinds, type BimElement, type Component, type ElementKind, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
 import type { PackReadScope } from "@permitzip/bim-kernel/packs";
 import type { Aabb, PairMeasure } from "../geometry/convex";
-import { isKnownRulePack, type Finding, type LintConfig, type LinkedModelIndex, type LinkedRef, type RulePack, type Ruleset, type Severity } from "../types";
+import { isKnownRulePack, type ConstructabilityCategory, type Finding, type LintConfig, type LinkedModelIndex, type LinkedRef, type RulePack, type Ruleset, type Severity } from "../types";
 import type { BodyRecord, IndexState, Surface } from "../index-state";
 import type { Steps } from "../turns";
 
@@ -110,6 +110,13 @@ export interface RuleDef {
    * (`checks.clashReport({ types: ["junctions"] })`, `["structure"]`).
    */
   readonly coordinationGroup?: "junctions" | "structure" | "door_clearance";
+  /**
+   * The rule finds a detail that often turns into an RFI: the `constructability`
+   * rule set runs it (and only rules that name a category), and
+   * `checks.constructability` counts its findings under this category. Name it
+   * only for a rule with few false findings.
+   */
+  readonly constructability?: ConstructabilityCategory;
   /** The rule reports solids that overlap, so a check for hard clashes (`types: ["hard"]`) runs it too. */
   readonly hardClash?: boolean;
   /** A cheap element rule to run on touched parts during script preview, even without a requested clash report. */
@@ -221,18 +228,31 @@ export function ruleNotChecked(rule: RuleDef, model: ModelState, within: (el: Bi
   return ids.length === 0 ? null : { rule: rule.id, count: ids.length, message: notChecked.words(ids.length), elementIds: ids.slice(0, 20) };
 }
 
-/** Which packs each ruleset runs. */
+/** Which packs each ruleset runs. `constructability` runs no whole pack: only the rules that name a category (`RuleDef.constructability`). */
 export const RULESET_PACKS: Readonly<Record<Ruleset, readonly RulePack[]>> = {
   default: ["coordination", "placement", "clearance", "systems", "documents", "electrical"],
   coordination: ["coordination", "placement", "clearance"],
   documents: ["documents"],
   issue: ["coordination", "placement", "clearance", "systems", "documents", "electrical", "process"],
+  constructability: [],
 };
 
 /** Rulesets that also run every add-on pack's rules (a pack's `pack` is its namespace, never a built-in pack). */
 const RULESETS_WITH_PACK_RULES: ReadonlySet<Ruleset> = new Set<Ruleset>(["default", "issue"]);
 
-function includedInRuleset(rule: RuleDef, packs: ReadonlySet<string>, withPackRules: boolean): boolean {
+/** How a ruleset picks its rules: by pack, or (`constructability`) by the category a rule names. */
+interface RulesetMembership {
+  readonly packs: ReadonlySet<string>;
+  readonly withPackRules: boolean;
+  readonly byCategory: boolean;
+}
+
+function membershipOf(ruleset: Ruleset): RulesetMembership {
+  return { packs: new Set<string>(RULESET_PACKS[ruleset]), withPackRules: RULESETS_WITH_PACK_RULES.has(ruleset), byCategory: ruleset === "constructability" };
+}
+
+function includedInRuleset(rule: RuleDef, { packs, withPackRules, byCategory }: RulesetMembership): boolean {
+  if (byCategory) return rule.constructability !== undefined;
   return packs.has(rule.pack) || (withPackRules && !isKnownRulePack(rule.pack)) ||
     (rule.coordinationGroup !== undefined && packs.has("coordination"));
 }
@@ -427,10 +447,8 @@ export function resolveRuleConfig(
   builtinIds?: ReadonlySet<string>,
   setBy?: readonly RuleSettingSource[],
 ): RuleConfigEntry {
-  const packs = new Set<string>(RULESET_PACKS[config.ruleset]);
-  const withPackRules = RULESETS_WITH_PACK_RULES.has(config.ruleset);
   const off = new Set(config.disabled_rules);
-  const inRuleset = includedInRuleset(rule, packs, withPackRules);
+  const inRuleset = includedInRuleset(rule, membershipOf(config.ruleset));
   const override = config.rule_overrides?.[rule.id];
   const enabled =
     override?.enabled !== undefined ? override.enabled : inRuleset && !off.has(rule.id);
@@ -475,14 +493,13 @@ export function inspectLintRules(
 }
 
 export function rulesFor(rules: readonly RuleDef[], config: ExtensibleRuleConfig): RuleDef[] {
-  const packs = new Set<string>(RULESET_PACKS[config.ruleset]);
-  const withPackRules = RULESETS_WITH_PACK_RULES.has(config.ruleset);
+  const membership = membershipOf(config.ruleset);
   const off = new Set(config.disabled_rules);
   const overrides = config.rule_overrides;
   const out: RuleDef[] = [];
   for (const r of rules) {
     const override = overrides?.[r.id];
-    const inRuleset = includedInRuleset(r, packs, withPackRules);
+    const inRuleset = includedInRuleset(r, membership);
     const enabled = override?.enabled !== undefined ? override.enabled : inRuleset && !off.has(r.id);
     if (!enabled) continue;
     // A rule can escalate a finding above its declared severity. An explicit setting also covers those findings.

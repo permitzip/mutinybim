@@ -160,6 +160,11 @@ export class LintEngine {
     return this.fixedRules ?? this.inModelPacks(activeLintRules);
   }
 
+  /** Our elements whose solid could not be read on the last build or advance, with why. No check measures them. */
+  unreadBodies(): ReadonlyMap<string, unknown> {
+    return this.state?.unread ?? new Map();
+  }
+
   /** The revision the engine has read, or null before `build`. */
   get revision(): number | null {
     return this.current?.revision ?? null;

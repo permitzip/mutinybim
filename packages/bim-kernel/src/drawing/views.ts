@@ -3935,7 +3935,8 @@ export function sheetViewportOverlaps(model: ModelState, sheetId: string): Viewp
 /**
  * What a printed sheet depends on: the sheet, its viewports, its views and
  * their drawing items, and the model elements on the levels its views show
- * (every model element when a placed view has no level). Print and issue check
+ * (every model element when a placed view has no level, or a project-wide
+ * calculation block is on it). Print and issue check
  * only these for unsaved edits.
  */
 export function sheetDependsOn(
@@ -4018,7 +4019,8 @@ export function sheetDependsOn(
     if (item.shape === "figure" && item.figure?.kind === "chart") charts.push(() => true);
     // A block reads the distribution it summarises (its subtree only, never the model); a live legend reads the whole model.
     if (item.shape === "field_block" && item.block) {
-      if (item.block.table?.kind === "legend") {
+      // A project-wide calculation (no subject, such as a review of the whole model) can read any element and lists none.
+      if (item.block.table?.kind === "legend" || (item.block.calc && item.block.subjectId === undefined)) {
         allLevels = true;
         allDisciplines = true;
       }

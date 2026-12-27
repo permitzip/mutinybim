@@ -12,7 +12,7 @@ import {
 import { withDefaultModelStatePacks, withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { arrivalReadIssue, previousArrivalReaders } from "./stair-reads";
 export type { DecisionReview } from "@permitzip/bim-lint";
-import { clashComparisonKey, DUPLICATE_PIPE_RULE, NEARBY_FAMILY_RULE, prepareClashDecision, type DecisionReview, type Steps, ALL_RULES, findingId, finish, stepsWithin, findingOnLevel, LintEngine, ruleNotChecked, activeLintRules, ruleOverrideProblems, type RuleParamValue, effectiveLintConfig, inspectLintRules, linkedIndexesFromSources, notCheckedWords, planRuleSettings, readLintConfig, ruleSettingSources, rulesFor, rulesTurnedOff, type RuleTurnedOff, type Finding, type LinkedRef, type RuleParamEntry, type RuleSettingPatch, type RuleSettingSource, type Ruleset, type Severity } from "@permitzip/bim-lint";
+import { clashComparisonKey, DUPLICATE_PIPE_RULE, NEARBY_FAMILY_RULE, prepareClashDecision, type DecisionReview, type Steps, ALL_RULES, findingId, finish, stepsWithin, findingOnLevel, LintEngine, ruleNotChecked, activeLintRules, ruleOverrideProblems, type RuleParamValue, effectiveLintConfig, inspectLintRules, linkedIndexesFromSources, notCheckedWords, planRuleSettings, readLintConfig, RULESETS, constructabilityOptionsProblem, constructabilityReview, type ConstructabilityCategory, type ConstructabilityOptions, type ConstructabilityReview, ruleSettingSources, rulesFor, rulesTurnedOff, type RuleTurnedOff, type Finding, type LinkedRef, type RuleParamEntry, type RuleSettingPatch, type RuleSettingSource, type Ruleset, type Severity } from "@permitzip/bim-lint";
 import {
   DEFAULT_SETTINGS,
   MAX_REFERENCE_TRIANGLES,
@@ -87,6 +87,8 @@ import { RISK_BUCKETS, RISK_SOURCES, evaluateRiskReport, openQuestionsOf, type R
 export type { GroupedLintOptions, GroupedLintReport, LintFindingGroup, LintFindingSample, LintRuleCheck } from "./grouped-lint";
 export { evaluateRiskReport, RISK_SOURCES } from "./risk-report";
 export type { RiskBucket, RiskBucketKind, RiskLocatedBy, RiskReport, RiskSource } from "./risk-report";
+export { CONSTRUCTABILITY_CATEGORIES, CONSTRUCTABILITY_CATEGORY_WORDS } from "@permitzip/bim-lint";
+export type { ConstructabilityCategory, ConstructabilityFinding, ConstructabilityLevelRow, ConstructabilityNotChecked, ConstructabilityReview, ConstructabilityRuleRow } from "@permitzip/bim-lint";
 
 export type { FloorFinishCoverage, FloorFinishCoverageSpec } from "./floor-finish-coverage";
 export type { InsulationFitResult, InsulationFitSpec, InsulationPenetrationResult, InsulationPenetrationSpec };
@@ -458,7 +460,7 @@ function inches(m: Measure, what: string): number {
   return measureIn(m, "mm") * IN_PER_MM;
 }
 
-const ALL_RULESETS: readonly Ruleset[] = ["default", "coordination", "documents", "issue"];
+const ALL_RULESETS: readonly Ruleset[] = RULESETS;
 
 /** The rule sets that run each rule. */
 function rulesetsByRule(): ReadonlyMap<string, readonly Ruleset[]> {
@@ -1404,6 +1406,22 @@ const RISK_CLASH_OPTIONS = knownOptionKeys<NonNullable<RiskReportSpec["clashes"]
 });
 const RISK_OPTIONS = knownOptionKeys<RiskReportSpec>({ sources: true, clashes: true, bucket: true, levels: true, rooms: true, units: true, maxBuckets: true });
 
+/** `checks.constructability`: which levels and categories to count, and how many findings to list. */
+export interface ConstructabilitySpec {
+  /** Level names or ids. Findings on other levels are counted in `outside`. Absent: every level; an empty list is refused. */
+  readonly levels?: readonly string[];
+  /** Only these categories (`CONSTRUCTABILITY_CATEGORIES`). Absent: all; an empty list is refused. */
+  readonly categories?: readonly ConstructabilityCategory[];
+  /** Leave out findings below this severity (default "info": keep all). */
+  readonly minSeverity?: Severity;
+  /** How many findings to list, 0 to 1000 (default 200). The counts always cover every finding. */
+  readonly maxFindings?: number;
+  /** Check against attached linked models too (default true when any is attached). */
+  readonly includeLinked?: boolean;
+}
+
+const CONSTRUCTABILITY_OPTIONS = knownOptionKeys<ConstructabilitySpec>({ levels: true, categories: true, minSeverity: true, maxFindings: true, includeLinked: true });
+
 const REGISTER_OPTIONS = knownOptionKeys<CompareRegistersSpec>({ a: true, b: true, key: true, fields: true });
 const REGISTER_SIDE_OPTIONS = knownOptionKeys<RegisterSide>({ name: true, rows: true });
 
@@ -1512,6 +1530,30 @@ export const checks = {
    */
   fallHazards(ctx: ScriptContext, spec: FallHazardsSpec): FallHazardReport {
     return onCompleteWorking(ctx, "checks.fallHazards", (model) => readFallHazards(model, spec));
+  },
+  /**
+   * The details that often turn into RFIs: the `constructability` rule set (wall tops short of the
+   * structure, ceilings through the roof, bad slab openings, service clearances, blocked doors,
+   * unsupported equipment, open duct and pipe ends) over the whole model, each finding counted once
+   * by category and level. Says what it could not judge beside the counts. Read only; needs
+   * `reads: { all: true }`. Raise a question on a finding with `documents.addQuestion`.
+   */
+  constructability(ctx: ScriptContext, spec: ConstructabilitySpec = {}): ConstructabilityReview {
+    if (spec === null || typeof spec !== "object" || Array.isArray(spec)) throw new ScriptBuildError("checks.constructability takes an options object, e.g. { levels: [\"Level 2\"] }.");
+    assertKnownOptions(spec, CONSTRUCTABILITY_OPTIONS, "checks.constructability");
+    if (spec.includeLinked !== undefined && typeof spec.includeLinked !== "boolean") throw new ScriptBuildError("checks.constructability: includeLinked is true or false.");
+    return onCompleteWorking(ctx, "checks.constructability", (model) => {
+      const options: ConstructabilityOptions = {
+        ...(spec.levels !== undefined ? { levels: spec.levels } : {}),
+        ...(spec.categories !== undefined ? { categories: spec.categories } : {}),
+        ...(spec.minSeverity !== undefined ? { minSeverity: spec.minSeverity } : {}),
+        ...(spec.maxFindings !== undefined ? { maxFindings: spec.maxFindings } : {}),
+      };
+      const problem = constructabilityOptionsProblem(model, options);
+      if (problem) throw new ScriptBuildError(`checks.constructability: ${problem}`);
+      const sources = spec.includeLinked === false ? [] : sliceOf(ctx)?.linkedSources ?? [];
+      return constructabilityReview(model, { ...options, ...(sources.length > 0 ? { linked: linkedIndexesFromSources(sources) } : {}) });
+    });
   },
   /**
    * The check rules this model runs: each rule's id, what it flags (with its code clause), pack, version
