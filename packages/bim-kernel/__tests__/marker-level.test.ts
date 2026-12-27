@@ -121,8 +121,16 @@ it.each(["section", "elevation"])("protects a starter level until the %s marker 
   const replace = { type: "create_level", levelId: "new", name: "Level 1", elevationMm: 0 };
   expect(m.refused(replace)).toMatch(/already a level/i);
   expect(planReferenceViews(m.head, m.head.elements.plan as ViewElement)).toHaveLength(1);
-  m.ok(patch({ markerLevelId: null }));
-  m.ok(replace);
+  const cleared = m.ok(patch({ markerLevelId: null }));
+  const replaced = m.ok(replace);
   expect(m.head.elements[STARTER_LEVEL_ID]).toBeUndefined();
+  expect(planReferenceViews(m.head, m.head.elements.plan as ViewElement)).toHaveLength(1);
+
+  // A replacement with the same name cannot satisfy the original ID.
+  expect(m.refused({ type: "undo", revision: cleared.revision })).toMatch(/marker level.*exist/i);
+  m.ok({ type: "undo", revision: replaced.revision });
+  expect(m.head.elements[STARTER_LEVEL_ID]).toMatchObject({ starter: true });
+  m.ok({ type: "undo", revision: cleared.revision });
+  expect((m.head.elements.cut as ViewElement).props?.markerLevelId).toBe(STARTER_LEVEL_ID);
   expect(planReferenceViews(m.head, m.head.elements.plan as ViewElement)).toHaveLength(1);
 });
