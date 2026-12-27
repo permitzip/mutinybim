@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { polygonBounds } from "../drawing/polygon-clip";
 import { hostLineOf, openingHoleSpan } from "../hosting/rows";
 import { hostVoidsOf } from "../hosting/voids";
 import { levelOf } from "../fields/providers/level-room";
@@ -134,16 +135,23 @@ function cutSpans(profile: readonly Vec2[], low: number, high: number): Span[] {
   // A convex opening has one span. Splitting it introduces internal seams that can look like tangencies.
   const pieces = isConvexRing(profile) ? [profile] : areaConvexPieces(profile, []);
   return pieces.flatMap((piece): Span[] => {
-    const ys = piece.map((p) => p.y);
+    const bounds = polygonBounds(piece);
     // One that only touches the band takes nothing out of it.
-    if (high - Math.min(...ys) <= TOUCH_MM || Math.max(...ys) - low <= TOUCH_MM) return [];
-    const xs = piece.flatMap((p, i) => {
+    if (!bounds || high - bounds.min.y <= TOUCH_MM || bounds.max.y - low <= TOUCH_MM) return [];
+    let left = Infinity;
+    let right = -Infinity;
+    const include = (x: number): void => {
+      left = Math.min(left, x);
+      right = Math.max(right, x);
+    };
+    piece.forEach((p, i) => {
       const q = piece[(i + 1) % piece.length] ?? p;
-      const inBand = p.y >= low && p.y <= high ? [p.x] : [];
-      const crossings = [low, high].flatMap((y) => ((p.y - y) * (q.y - y) < 0 ? [p.x + ((q.x - p.x) * (y - p.y)) / (q.y - p.y)] : []));
-      return [...inBand, ...crossings];
+      if (p.y >= low && p.y <= high) include(p.x);
+      for (const y of [low, high]) {
+        if ((p.y - y) * (q.y - y) < 0) include(p.x + ((q.x - p.x) * (y - p.y)) / (q.y - p.y));
+      }
     });
-    return [[Math.min(...xs), Math.max(...xs)]];
+    return right > left ? [[left, right]] : [];
   });
 }
 
@@ -190,13 +198,12 @@ function measureRun(elements: Elements, space: Space, edges: readonly BoundaryRe
     });
     const cuts: Span[] = [];
     for (const v of voids) {
-      const xs = v.profile.map((p) => p.x);
-      const ys = v.profile.map((p) => p.y);
-      if (v.profile.length < 3 || ![...xs, ...ys].every(Number.isFinite)) {
+      const bounds = polygonBounds(v.profile);
+      if (!bounds || v.profile.length < 3 || !v.profile.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y))) {
         unknown.push(v.elementId);
         continue;
       }
-      const base = rise + sampleWallProfileMm(host, (Math.min(...xs) + Math.max(...xs)) / 2, 0).baseMm;
+      const base = rise + sampleWallProfileMm(host, (bounds.min.x + bounds.max.x) / 2, 0).baseMm;
       const own = cutSpans(v.profile, band.bottomMm - base, band.topMm - base)
         .map(([from, to]): Span => [Math.max(from, span[0]), Math.min(to, span[1])]).filter(([from, to]) => to > from);
       if (own.length === 0) continue;

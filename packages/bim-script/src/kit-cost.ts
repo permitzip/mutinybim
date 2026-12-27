@@ -197,6 +197,8 @@ export const cost = {
    * with the walls and openings behind them. Reads only: it draws no trim. Needs the complete model.
    */
   roomTrim(ctx: ScriptContext, spec: RoomTrimSpec): RoomTrimTakeoff {
+    if (!spec) throw new ScriptRunError("cost.roomTrim needs a baseboard height, a crown, or both.");
+    if (spec.spaceIds !== undefined && !Array.isArray(spec.spaceIds)) throw new ScriptRunError("cost.roomTrim: spaceIds must be a list of space ids.");
     assertKnownOptions(spec, ROOM_TRIM_OPTIONS, "cost.roomTrim");
     if (spec.crown) assertKnownOptions(spec.crown, CROWN_OPTIONS, "cost.roomTrim.crown");
     const lengthMm = (m: Measure, what: string): number => {
