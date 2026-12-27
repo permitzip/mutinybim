@@ -720,6 +720,7 @@ class Session implements ScheduleSession {
   /** The candidate classes by id: an element that names one of them (`classId`) belongs even when no rule recognises it. */
   private readonly candidateIds: ReadonlySet<string>;
   private readonly classes: readonly string[];
+  private readonly trackedKinds = new Set<string>();
   private readonly wide: { readonly kinds: ReadonlySet<string>; readonly connections: boolean; readonly any: boolean };
   private readonly sourceKinds: { readonly kinds: ReadonlySet<string>; readonly any: boolean };
   private readonly stored: ReadonlyMap<string, PathReader>;
@@ -729,6 +730,8 @@ class Session implements ScheduleSession {
   private readonly rowsByKey = new Map<RowKey, Row>();
   private order: Row[] = [];
   // apply() already revisits each changed ID. Only index reads of other elements.
+  // A matching edit can bring an excluded candidate through the filter.
+  private readonly excludedReads = new Map<RowKey, readonly string[]>();
   private readonly readersOf = new Map<string, Set<RowKey>>();
   private out: readonly OutRow[] = [];
   private outByKey: ReadonlyMap<RowKey, OutRow> = new Map();
@@ -854,6 +857,7 @@ class Session implements ScheduleSession {
     }
     for (const dep of planner.fieldDeps) {
       for (const k of dep.elementKinds ?? []) kinds.add(k);
+      for (const k of dep.trackedKinds ?? []) this.trackedKinds.add(k);
       if (dep.connections) connections = true;
     }
     if (src.kind === "related") connections = true;
@@ -873,7 +877,8 @@ class Session implements ScheduleSession {
     this.candidateIds = new Set(candidates.keys());
     // The kinds rows come from: each candidate class's recognised kinds (a part category reads parts); a class
     // recognised by no kind, a relationship or a catalog source can reach any record.
-    const rowKinds = new Set<string>();
+    // Individually tracked records must also be present in the caller's read slice.
+    const rowKinds = new Set<string>(this.trackedKinds);
     let anyRow = src.kind !== "classes";
     if (src.kind === "catalog") {
       anyRow = false;
@@ -1023,7 +1028,14 @@ class Session implements ScheduleSession {
   private readRow(el: BimElement, classId: string | null): Row | null {
     const reads: string[] = [];
     const at = { el, classId };
-    if (!this.passes(at, reads)) return null;
+    if (!this.passes(at, reads)) {
+      if (this.trackedKinds.size && reads.some((id) => id !== el.id)) {
+        const deps = [...new Set(reads)];
+        this.excludedReads.set(el.id, deps);
+        this.indexReads(el.id, deps);
+      }
+      return null;
+    }
     const cells: CellValue[] = new Array<CellValue>(this.plans.length).fill(null);
     let children: Map<ColumnId, RowSet> | undefined;
     for (let i = 0; i < this.plans.length; i++) {
@@ -1129,21 +1141,24 @@ class Session implements ScheduleSession {
 
   private index(row: Row): void {
     this.rowsByKey.set(row.key, row);
-    for (const id of row.reads) {
-      if (id === row.key) continue;
+    this.indexReads(row.key, row.reads);
+  }
+
+  private indexReads(key: RowKey, reads: readonly string[]): void {
+    for (const id of reads) {
+      if (id === key) continue;
       let set = this.readersOf.get(id);
       if (!set) this.readersOf.set(id, (set = new Set()));
-      set.add(row.key);
+      set.add(key);
     }
   }
 
-  private unindex(row: Row): void {
-    this.rowsByKey.delete(row.key);
-    for (const id of row.reads) {
-      if (id === row.key) continue;
+  private unindexReads(key: RowKey, reads: readonly string[]): void {
+    for (const id of reads) {
+      if (id === key) continue;
       const set = this.readersOf.get(id);
       if (!set) continue;
-      set.delete(row.key);
+      set.delete(key);
       if (set.size === 0) this.readersOf.delete(id);
     }
   }
@@ -1426,12 +1441,23 @@ class Session implements ScheduleSession {
           break;
         }
       }
-      if (!all && this.wide.kinds.size > 0 && removed.size > 0) all = true;
+      if (!all && this.wide.kinds.size > 0) {
+        for (const id of removed) {
+          const kind = previous[id]?.kind;
+          if (!kind || !this.trackedKinds.has(kind) || this.wide.kinds.has(kind)) {
+            all = true;
+            break;
+          }
+        }
+      }
     }
     if (!all && this.definition.source.kind === "related" && touched.size > 0) all = true;
 
     const recheck = new Set<string>();
-    if (all) for (const key of this.rowsByKey.keys()) recheck.add(key);
+    if (all) {
+      for (const key of this.rowsByKey.keys()) recheck.add(key);
+      for (const key of this.excludedReads.keys()) recheck.add(key);
+    }
     for (const id of touched) {
       for (const key of this.readersOf.get(id) ?? []) recheck.add(key);
       recheck.add(id);
@@ -1468,6 +1494,12 @@ class Session implements ScheduleSession {
     const leaving: Row[] = [];
     for (const key of recheck) {
       const old = this.rowsByKey.get(key);
+      const previousReads = old?.reads ?? this.excludedReads.get(key);
+      if (previousReads) {
+        this.unindexReads(key, previousReads);
+        if (old) this.rowsByKey.delete(key);
+        else this.excludedReads.delete(key);
+      }
       const el = removed.has(key) ? undefined : this.elements[key];
       let row: Row | null = null;
       if (el && (!relatedMembers || relatedMembers.has(el.id))) {
@@ -1476,7 +1508,6 @@ class Session implements ScheduleSession {
       }
       if (old) {
         leaving.push(old);
-        this.unindex(old);
         if (!row) membershipChanged = true;
       } else if (row) membershipChanged = true;
       if (row) {
@@ -1520,7 +1551,16 @@ class Session implements ScheduleSession {
         this.order = keep;
       }
     }
-    this.recombine();
+    // An itemized list already shares the updated row array and index.
+    // Keep its totals when an in-place edit changed no contribution. Shared
+    // ownership can change independently of the cell, so recalculate those.
+    const inPlaceList = itemize && this.definition.groups.length === 0 && !gone.length && !moving.length;
+    const totalsChanged = inPlaceList && this.definition.grandTotals && this.plans.some((plan, i) => {
+      if (!plan.totalRule) return false;
+      if (plan.sharedBy) return true;
+      return fresh.some((row) => !Object.is(oldByKey.get(row.key)?.cells[i], row.cells[i]));
+    });
+    if (!inPlaceList || totalsChanged) this.recombine();
 
     // The patch.
     const upserts: RowUpsert[] = [];
