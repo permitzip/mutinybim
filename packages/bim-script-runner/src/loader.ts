@@ -21,7 +21,9 @@ function readCache() {
 
 const cachedData = warming ? undefined : readCache();
 // On cachedDataRejected, Script has already compiled the source normally.
-const script = new Script(source.toString(), { filename: __filename, ...(cachedData && { cachedData }) });
+// The bundle is ASCII (build.ts), so Latin-1 reads it exactly. Node keeps a string this long read that way
+// outside V8's heap; read as UTF-8 it takes 18 MB of a lookup's memory cap.
+const script = new Script(source.toString("latin1"), { filename: __filename, ...(cachedData && { cachedData }) });
 if (process.argv[2] === "--cache-status") process.stderr.write(!cachedData ? "miss" : script.cachedDataRejected ? "rejected" : "hit");
 // The CommonJS wrapper emitted by buildScriptRunner, before reading stdin.
 type Initialize = (exports: unknown, require: NodeRequire, module: NodeModule, filename: string, dirname: string) => void;
