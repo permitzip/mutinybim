@@ -32,6 +32,17 @@ it("takes as much as two hands and a back can, and says what stops the rest", ()
   expect(play.tooMuch("me")?.refusal.why).toBeDefined();
 });
 
+it("retains capacity defaults when optional script inputs are undefined", () => {
+  const game = walkGameSchema.parse({ ...job(), carries: { hands: undefined, kg: undefined } });
+  const play = start(game);
+  expect(play.pickUp("me", "block")).toBe(false);
+  expect(play.pickUp("me", "bag")).toBe(true);
+  expect(play.pickUp("me", "rungs")).toBe(false);
+  const limits = game.carries!;
+  expect(carryRefusal(limits, [{ hands: 1, kg: 1 }], THINGS.rungs)?.why).toBe("hands");
+  expect(tripsFor(limits, [THINGS.block, THINGS.bag, THINGS.spare])).toEqual({ trips: [[1, 2]], never: [0] });
+});
+
 it("offers the one of several that they look at, near or not", () => {
   const play = start(job());
   expect(play.reachable("me", ({ name }) => name === "rungs")?.partId).toBe("rungs");

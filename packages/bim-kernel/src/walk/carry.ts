@@ -37,12 +37,19 @@ export const walkCarryLoadShape = {
 /** Why someone can't pick something up. `alone`: they couldn't with nothing else in their hands either. */
 export type CarryRefusal = { readonly why: "hands" | "weight"; readonly needs: number; readonly has: number; readonly alone: boolean };
 
+// Optional script arguments can be present with an undefined value.
+// Resolve each limit exactly as if the caller had omitted that argument.
+const limitsOf = (limit: WalkCarries): Required<WalkCarries> => ({
+  kg: limit.kg ?? DEFAULT_WALK_CARRIES.kg,
+  hands: limit.hands ?? DEFAULT_WALK_CARRIES.hands,
+});
+
 const SAME = 1e-6;
 const handsOf = (load: WalkCarryLoad) => load.hands ?? 1;
 
 /** Null when it goes with what they have. */
 export function carryRefusal(limit: WalkCarries, held: readonly WalkCarryLoad[], load: WalkCarryLoad): CarryRefusal | null {
-  const most = { ...DEFAULT_WALK_CARRIES, ...limit };
+  const most = limitsOf(limit);
   const over = (why: CarryRefusal["why"], needs: number, all: number, used: number): CarryRefusal | null =>
     needs > SAME && needs > all - used + SAME ? { why, needs, has: Math.max(0, needs > all ? all : all - used), alone: needs > all + SAME } : null;
   const kg = over("weight", load.kg ?? 0, most.kg, held.reduce((sum, h) => sum + (h.kg ?? 0), 0));
@@ -80,7 +87,7 @@ const MAX_TRIES = 20_000;
 
 /** The fewest trips one person needs to carry all of these. It costs the list, and needs no walk and no model. */
 export function tripsFor(limit: WalkCarries, loads: readonly WalkCarryLoad[]): CarryTrips {
-  const most = { ...DEFAULT_WALK_CARRIES, ...limit };
+  const most = limitsOf(limit);
   const never = loads.flatMap((load, i) => (carryRefusal(limit, [], load) ? [i] : []));
   const left = new Set(never);
   const share = (load: WalkCarryLoad) => Math.max((load.kg ?? 0) / most.kg, handsOf(load) / most.hands);
