@@ -27,6 +27,13 @@ describe("pressure under a rigid footing bent both ways", () => {
     expect(p.max).toBeCloseTo(6000, 3);
     expect(p.contact).toBeCloseTo(4.5 / 36, 6);
   });
+  it("matches a published retaining wall footing: 6,100 lb/ft on 6 ft, turned back 20,500 against 4,662.6 lb-ft", () => {
+    // PDHonline C155's wall: it gives 1,423.4 psf at the toe and 610 at the heel, with its lengths rounded.
+    const p = planePressure(rectangle(6, 1), 6100, 6100 * 3 - (20_500 - 4662.6), 0)!;
+    expect(p.max / 1423.4).toBeCloseTo(1, 2);
+    expect(p.min / 610).toBeCloseTo(1, 1);
+    expect(tipFactor(rectangle(6, 1), { x: 3 - 20_500 / 6100, y: 0 }, { x: 4662.6 / 6100, y: 0 })).toBeCloseTo(4.4, 1);
+  });
   it("is the one-way answer when it is bent one way", () => {
     for (const m of [10_000, 45_000, 70_000]) { const a = planePressure(rectangle(6, 4), 30_000, m, 0)!, b = rigidPressure(30_000, m, 6, 4); expect([a.max / b.max, a.contact]).toEqual([expect.closeTo(1, 8), expect.closeTo(b.contact, 8)]); }
   });
