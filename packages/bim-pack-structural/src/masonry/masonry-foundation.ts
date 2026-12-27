@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { elementsOfKind, levelOf, type BimElement, type Vec2 } from "@permitzip/bim-kernel";
+import { elementsOfKind, levelOf, segmentSpansInOutline, type BimElement, type Vec2 } from "@permitzip/bim-kernel";
 import { z } from "zod";
 import { barSizeSchema as aciBarSchema, developmentLength, PHI_BEARING } from "../aci-concrete";
 import { drawnFootingThicknessMm, footingPlanOutline, footingTopMm } from "../bodies";
@@ -119,10 +119,14 @@ export function footingRead(elements: Readonly<Record<string, BimElement>>, foot
   for (const el of all) {
     if (el.kind !== "component" || el.placement?.kind !== "point") continue;
     const z = (levelOf(elements, el)?.elevationMm ?? 0) + el.placement.offsetMm - top;
-    if (z > 1 || z < -(thicknessMm ?? Infinity) - 1 || !overFooting(outline, el.position)) continue;
+    if (z > 1 || z < -(thicknessMm ?? Infinity) - 1) continue;
     const turn = (el.rotationDeg * Math.PI) / 180, half = el.size.x / 2;
-    const end = (way: 1 | -1): P3 => { const [u, v] = local({ x: el.position.x + way * half * Math.cos(turn), y: el.position.y + way * half * Math.sin(turn) }); return [u, v, z]; };
-    rods.push({ id: el.id, a: end(-1), b: end(1), r: el.size.y / 2 });
+    const dx = half * Math.cos(turn), dy = half * Math.sin(turn);
+    const a = { x: el.position.x - dx, y: el.position.y - dy }, b = { x: el.position.x + dx, y: el.position.y + dy };
+    // A continuous bar can cross several footing segments with its centre in only one.
+    if (!overFooting(outline, el.position) && !segmentSpansInOutline(outline, a, b).length) continue;
+    const end = (point: Vec2): P3 => { const [u, v] = local(point); return [u, v, z]; };
+    rods.push({ id: el.id, a: end(a), b: end(b), r: el.size.y / 2 });
   }
   const steps = "values" in footing ? readFootingSteps(footing.values) : { kind: "none" as const };
   // A step's corners are in the footing's own frame.

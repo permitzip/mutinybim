@@ -19,7 +19,7 @@ import type { BigIntStats } from "node:fs";
 import { mkdir, open, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Db } from "./db";
-import { HostedMerges, type MergeRecords } from "./hosted-merges";
+import { HostedMerges, type BranchChecks, type MergeRecords } from "./hosted-merges";
 import { ModelFileBytes, writeParts } from "./model-file-bytes";
 import { adoptStarterTemplate } from "./starter-template";
 import { canonicalJson, DEFAULT_SETTINGS, executeCommand, parseBranchModelId, timedWork, type ModelState } from "@permitzip/bim-kernel";
@@ -59,6 +59,9 @@ export const DEFAULT_STARTER: StarterKind = "blank";
 export function isStarterKind(value: string): value is StarterKind {
   return Object.hasOwn(STARTERS, value);
 }
+
+/** A "Start from" choice naming one of the person's own templates: this, then its model id. */
+export const TEMPLATE_START = "template:";
 
 export function starterModel(modelId: string, kind: StarterKind): ModelState {
   if (!isStarterKind(kind)) throw new Error("[mutinybim-web] that model starter is not registered");
@@ -297,7 +300,6 @@ interface WrittenFile {
 interface Open {
   readonly host: InMemoryBranchHost;
   readonly saver: Saver;
-  readonly stopSaving: () => void;
   copyShares: readonly CopyShare[];
   records: MergeRecords;
   readonly merges: HostedMerges | null;
@@ -318,6 +320,8 @@ export class ModelStore {
     private readonly db?: Db,
     /** False turns voice off in every project's meetings. */
     private readonly meetingVoice = true,
+    /** How the checks of a branch run. Absent: in this process. */
+    private readonly checks?: BranchChecks,
   ) {}
 
   private file(modelId: string): string {
@@ -430,15 +434,12 @@ export class ModelStore {
       });
       opened.saving = writing.then(() => {}, () => {});
       return writing;
-    }, records => { opened.records = records; }) : null;
+    }, records => { opened.records = records; }, this.checks) : null;
     // An edit is durable, and its author answered, once the write that holds it has landed (#519).
     const host = await InMemoryBranchHost.start(saved.head, { meetingVoice: this.meetingVoice }, merges?.bind ?? null, {
       pullRules: () => opened.records.protection,
     }, saved.host ?? undefined, { save: () => saver.save() });
-    const stopSaving = host.onChange((what) => {
-      if (what === "records") void saver.save().catch(() => {});
-    });
-    const opened: Open = { host, saver, stopSaving, merges, records: saved.records ?? { sequence: 0, reviews: [] }, copyShares: saved.copyShares, saving: Promise.resolve(), bytes: new ModelFileBytes(), written: null };
+    const opened: Open = { host, saver, merges, records: saved.records ?? { sequence: 0, reviews: [] }, copyShares: saved.copyShares, saving: Promise.resolve(), bytes: new ModelFileBytes(), written: null };
     started.opened = opened;
     if (this.stopping) saver.stop("stopping");
     return opened;
@@ -471,7 +472,11 @@ export class ModelStore {
     return (branchId: string, userId: string) => {
       if (!rows.has(branchId)) return null;
       const links = lineageChain(id => rows.get(id)?.lineage, branchId);
-      const chain = links.map(({ lineage }) => rows.get(lineage.id)!);
+      const chain = links.map(({ lineage }) => {
+        const row = rows.get(lineage.id);
+        if (!row) throw new Error(`Copy ${lineage.id} is missing from this model's own list of copies.`);
+        return row;
+      });
       const rights = lineageRights({ userId, model: { read: true, edit: true }, chain, grants: opened.copyShares });
       const source = chain[0]?.lineage;
       // An open branch whose parent already merged goes where the parent went (re-parent on merge).
@@ -610,7 +615,6 @@ export class ModelStore {
       this.open.delete(modelId);
       if (pending) {
         const opened = await pending;
-        opened.stopSaving();
         // A page still connected can no longer save: its edits are refused as not saved, and the file is not written again.
         opened.saver.stop("deleted");
         await opened.saver.idle();

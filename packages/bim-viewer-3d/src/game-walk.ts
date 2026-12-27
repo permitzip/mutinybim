@@ -473,6 +473,8 @@ function movementKeyFromCode(code: string): WalkKey | null {
 
 /** How much of a line of sight is tested at once. */
 const LOOK_STRETCH_M = 16;
+/** As far away as a walker can point at something. */
+export const POINT_REACH_M = 200;
 
 /**
  * First-person game-style architectural walkthrough controller.
@@ -570,6 +572,15 @@ export class GameWalkController {
     const { x, z } = this.camera.position;
     const stance: "air" | "crouch" | undefined = this.airborne ? "air" : this.crouched ? "crouch" : undefined;
     return { x, y: this.footY, z, yaw: Math.atan2(Math.sin(this.yaw), Math.cos(this.yaw)), pitch: this.pitch, eyeHeight: this.currentEyeHeight, ...(stance ? { stance } : {}) };
+  }
+
+  /** Walk in another body from here on, without ending the walk. Whoever was flying and no longer may falls to the floor. */
+  setBody(config?: Partial<GameWalkConfig>): void {
+    this.config = { ...DEFAULT_GAME_WALK_CONFIG, ...config };
+    if (!this.flying || this.config.abilities.fly) return;
+    this.flying = false;
+    this.verticalSpeed = 0;
+    this.onFlight?.(false);
   }
 
   /** See from another height, as someone wearing an avatar does. The eyes ease there; clearances and steps stay the walk's own. */
@@ -677,14 +688,28 @@ export class GameWalkController {
     return undefined;
   }
 
+  /** The spot the walker's eyes look straight at, as far as pointing reaches. */
+  aimedAt(planes: readonly THREE.Plane[]): THREE.Vector3 | undefined {
+    const { camera } = this;
+    return camera ? this.firstHit(camera.getWorldDirection(new THREE.Vector3()), POINT_REACH_M, { near: camera.near, planes })?.point : undefined;
+  }
+
   /** Changes each time the collider index is built. */
   colliderBuild(): number {
     return this.spatialIndex.builds;
   }
 
+  /** Read more of what stands further off into the index, nearest first, while there is time. What is near is read when it is needed. True once all is in. */
+  readAhead(more: () => boolean): boolean {
+    if (!this.active || !this.camera || this.collidersDirty) return true;
+    return this.spatialIndex.openNearest(this.camera.position.x, this.camera.position.z, more);
+  }
+
   /** Mark static collider geometry stale so the 2D spatial hash rebuilds lazily on the next step. */
   invalidateColliders(): void {
     this.collidersDirty = true;
+    // Pointing can rebuild the index before the next step checks a climber's hold.
+    this.holdChecked = false;
     this.groundSettled = false;
   }
 
@@ -745,12 +770,21 @@ export class GameWalkController {
 
   /** What a ray from near this point could touch. Targets can stand in for part of a mesh, so read `userData`. */
   collidersNear(x: number, z: number, radius: number): THREE.Object3D[] {
-    // A rider skips advance(), which normally refreshes this index after a model edit.
-    if (this.riding && this.collidersDirty && this.getColliders) {
-      this.spatialIndex.rebuild(this.getColliders());
-      this.collidersDirty = false;
-    }
+    this.refreshRider();
     return this.spatialIndex.query(x, z, radius);
+  }
+
+  /** What stands near this point, as it was drawn (`colliderSource`). Cheaper than `collidersNear`, for who needs no ray. */
+  drawnNear(x: number, z: number, radius: number): ReturnType<ColliderSpatialIndex["drawnNear"]> {
+    this.refreshRider();
+    return this.spatialIndex.drawnNear(x, z, radius);
+  }
+
+  /** A rider skips advance(), which normally refreshes the index after a model edit. */
+  private refreshRider(): void {
+    if (!this.riding || !this.collidersDirty || !this.getColliders) return;
+    this.spatialIndex.rebuild(this.getColliders());
+    this.collidersDirty = false;
   }
 
   /** The height of the floor at most this far under a point, null for none. One short ray at what is near. */
@@ -1221,6 +1255,11 @@ export class GameWalkController {
     }
     if (this.carried) {
       this.carried = false;
+      // No slice looks at the floor this time, and whoever asks what is near next must not get what was drawn before.
+      if (this.collidersDirty && this.getColliders) {
+        this.spatialIndex.rebuild(this.getColliders());
+        this.collidersDirty = false;
+      }
       camera.updateMatrixWorld();
       return true;
     }
@@ -1292,7 +1331,6 @@ export class GameWalkController {
     if (this.collidersDirty) {
       this.spatialIndex.rebuild(colliders);
       this.collidersDirty = false;
-      this.holdChecked = false;
     }
 
     if (this.modelChanged) this.keepClear(camera.position);
