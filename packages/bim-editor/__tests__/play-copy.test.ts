@@ -4,7 +4,7 @@
  * building to look at and use, and nothing else that was written in it.
  */
 import { z } from "zod";
-import { asElementId, AvatarGait, avatarOf, type BimElement, canonicalJson, displayContextOf, driveOf, elementsOfKind, elementValues, forkLoadOf, GLOBAL_LEVEL, type ModelState, partDrawnSkins, type PartMaterial, partOwnMaterial, partPoser, type PartTypeDefinition, playCopy, simulateWalkGame, storedPartTypeDefinitionSchema, updatePlayCopy, usablesOf, view3dShows, viewElementDisplay, type WalkGame, walkGameSchema } from "@permitzip/bim-kernel";
+import { asElementId, AvatarGait, avatarOf, type BimElement, canonicalJson, displayContextOf, driveOf, elementsOfKind, elementValues, forkLoadOf, GLOBAL_LEVEL, GuestViewUnavailable, type ModelState, partDrawnSkins, type PartMaterial, partOwnMaterial, partPoser, type PartTypeDefinition, playCopy, simulateWalkGame, storedPartTypeDefinitionSchema, updatePlayCopy, usablesOf, view3dShows, viewElementDisplay, type WalkGame, walkGameSchema } from "@permitzip/bim-kernel";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
 import { liveDisplayOf, liveView, modelSolids, type Solid } from "@permitzip/bim-viewer-3d";
@@ -674,7 +674,8 @@ test("after any edit a guest's copy is the one they would get afresh, or they ar
   expect(own.model.elements["lost-wall" as BimElement["id"]]?.partition?.level).toBe(other.id);
   edit("another level", "loft", { ...other, id: "loft", name: "Loft" } as BimElement);
   for (const [kind, all] of kinds) {
-    const el = all.at(-1);
+    // Delete another view here, so the incremental comparison can continue through all kinds.
+    const el = all.findLast((candidate) => candidate.id !== copy.startViewId);
     if (!el) continue;
     if (["part", "wall", "opening"].includes(kind)) edit(`${kind} given a value`, el.id, again(el, { values: { ...(el as { values?: object }).values, "use.locked": true, note: "x" } }));
     edit(`${kind} deleted`, el.id, undefined);
@@ -687,6 +688,10 @@ test("after any edit a guest's copy is the one they would get afresh, or they ar
   edit("an add-on switched off", "org:addon:x", { ...addOn, id: "org:addon:x", entry: { type: "addon", packId: "acme", version: "1.0.0", on: false } } as unknown as BimElement);
   expect(fresh).toEqual(expect.arrayContaining(["level deleted", "an add-on switched off"]));
   expect(followed).toBeGreaterThan(20);
+  const { [EVERYTHING]: _removed, ...remaining } = now.elements;
+  const lost = { ...now, elements: remaining };
+  expect(updatePlayCopy(own, lost, [EVERYTHING])).toBeNull();
+  expect(() => playCopy(lost, EVERYTHING)).toThrow(GuestViewUnavailable);
 }, 600_000);
 
 test("a guest gets the same forklift and loads as everyone else", () => {

@@ -1,18 +1,12 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import ArrowDown from 'lucide-react/icons/arrow-down'
-import ArrowLeft from 'lucide-react/icons/arrow-left'
-import ArrowRight from 'lucide-react/icons/arrow-right'
-import ArrowUp from 'lucide-react/icons/arrow-up'
 import Footprints from 'lucide-react/icons/footprints'
 import { toast } from 'sonner'
 import type { UnitSystem } from '@permitzip/bim-kernel'
-import { WALK_LETTERS, WALK_LIGHT_KEY, WALK_VIEW_KEY } from '@permitzip/bim-kernel/walk-keys'
-import type { ModelViewer3D } from '@permitzip/bim-viewer-3d'
+import type { ModelViewer3D, WalkDriving } from '@permitzip/bim-viewer-3d'
 import { clientOnly } from '../../client-only'
-import { Button } from '../../ui/button'
-import { cn } from '../../ui/cn'
+import { Button, cn } from '@permitzip/bim-ui'
 import { typingInField } from '../input/typing-in-field'
 import type { AssistantTarget } from '../meet/Asks'
 import { MeetButton } from '../meet/MeetButton'
@@ -21,6 +15,7 @@ import { WalkControls } from '../WalkControls'
 import { WalkGames } from '../WalkGameHud'
 import { WalkStressPanel } from './WalkStressPanel'
 import { WalkTools } from './WalkTools'
+import { TouchWalkKeys } from './TouchWalkKeys'
 import type { Walk } from './use-walk'
 
 const MeetPanel = clientOnly(() => import('../meet/MeetPanel'), { ssr: false })
@@ -40,12 +35,20 @@ interface Props {
   readonly alone?: boolean
 }
 
+type WalkHint = { text: string; usable: boolean; driving?: WalkDriving | undefined }
+
 /** Everything drawn over a walk: what you can use, the course, the meeting and the keys. */
 export function WalkShell({ walk, shown, units, link, invite, assistant, alone = false }: Props) {
   const { viewer, walking, meet } = walk
+  const [hint, setHint] = useState<WalkHint>({ text: '', usable: false })
+  useEffect(() => {
+    if (!walking || !viewer || !shown) return
+    const stop = viewer.startWalkUse((text, usable, driving) => setHint({ text, usable, driving }), walk.me.id)
+    return () => { stop?.(); setHint({ text: '', usable: false }) }
+  }, [viewer, walking, shown, walk.me.id])
   return (
     <>
-      {walking && viewer && shown && <OnFoot viewer={viewer} walk={walk} />}
+      {walking && viewer && shown && <OnFoot viewer={viewer} walk={walk} hint={hint} />}
       {/* The keys take the height they need, more lines in a narrow window, and the panels end above them. */}
       <div className={cn('pointer-events-none absolute inset-x-0 bottom-3 top-12 z-30 flex flex-col', alone && 'max-sm:top-32')} data-testid="walk-stack">
         {/* One column, so the meeting never lies over the game. In a short window the meeting shrinks and scrolls first. */}
@@ -54,7 +57,7 @@ export function WalkShell({ walk, shown, units, link, invite, assistant, alone =
           {walking && viewer && shown && <WalkStressPanel viewer={viewer} />}
           {meet.room && <MeetPanel meet={meet} room={meet.room} link={link} invite={invite} assistant={assistant} open={walk.panelOpen} onOpen={walk.openPanel} onClose={walk.closePanel} />}
         </div>
-        {walking && viewer && shown && <Keys viewer={viewer} walk={walk} />}
+        {walking && viewer && shown && <Keys viewer={viewer} walk={walk} hint={hint} />}
       </div>
       {alone && viewer && (
         <div className="absolute right-3 top-3 z-30 flex flex-col items-end gap-1.5">
@@ -70,7 +73,7 @@ export function WalkShell({ walk, shown, units, link, invite, assistant, alone =
   )
 }
 
-function OnFoot({ viewer, walk: { me, view } }: Pick<Props, 'walk'> & { readonly viewer: ModelViewer3D }) {
+function OnFoot({ viewer, hint, walk: { me, view } }: Pick<Props, 'walk'> & { readonly viewer: ModelViewer3D; readonly hint: WalkHint }) {
   useEffect(() => viewer.nameWalker?.(me), [viewer, me])
 
   // Moved by hand: it can change every frame.
@@ -81,9 +84,6 @@ function OnFoot({ viewer, walk: { me, view } }: Pick<Props, 'walk'> & { readonly
     dot.current.style.top = `${50 + 50 * y}%`
     dot.current.dataset.seen = String(seen)
   }), [viewer])
-
-  const [hint, setHint] = useState({ text: '', usable: false })
-  useEffect(() => viewer.startWalkUse((text, usable) => setHint({ text, usable }), me.id), [viewer, me.id])
 
   const course = view?.props?.walkCourse
   const viewId = view?.id
@@ -111,7 +111,7 @@ function OnFoot({ viewer, walk: { me, view } }: Pick<Props, 'walk'> & { readonly
       <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center">
         <div className="relative size-1.5">
           {hint.text && (
-            <div role="status" data-testid="walk-use-hint" className="absolute left-1/2 top-20 flex w-max -translate-x-1/2 items-center gap-2 rounded-lg bg-black/80 px-3 py-2 text-sm font-medium text-white shadow">
+            <div role="status" data-testid="walk-use-hint" className={cn("absolute left-1/2 top-20 flex w-max max-w-[90vw] -translate-x-1/2 items-center gap-2 rounded-lg bg-black/80 px-3 py-2 text-sm font-medium text-white shadow", hint.driving && "pointer-coarse:hidden")}>
               {hint.usable && <kbd className="rounded bg-white px-1.5 font-bold text-black">E</kbd>}<span>{hint.text}</span>
             </div>
           )}
@@ -131,7 +131,7 @@ function OnFoot({ viewer, walk: { me, view } }: Pick<Props, 'walk'> & { readonly
   )
 }
 
-function Keys({ viewer, walk: { me, view } }: Pick<Props, 'walk'> & { readonly viewer: ModelViewer3D }) {
+function Keys({ viewer, hint, walk: { me, view } }: Pick<Props, 'walk'> & { readonly viewer: ModelViewer3D; readonly hint: WalkHint }) {
   const [flying, setFlying] = useState(false)
   useEffect(() => viewer.onGameFlightChange?.(setFlying), [viewer])
 
@@ -150,46 +150,13 @@ function Keys({ viewer, walk: { me, view } }: Pick<Props, 'walk'> & { readonly v
 
   return (
     <>
-      <TouchKeys light={light !== 'none'} />
+      <TouchWalkKeys light={light !== 'none'} driving={hint.driving} />
       <div
-        className="flex w-max max-w-[62%] shrink-0 flex-wrap justify-center gap-x-3 gap-y-1 self-center text-center rounded-xl border bg-background/90 px-3.5 py-1.5 text-xs text-foreground shadow-md"
+        className="pointer-coarse:hidden flex w-max max-w-[62%] shrink-0 flex-wrap justify-center gap-x-3 gap-y-1 self-center text-center rounded-xl border bg-background/90 px-3.5 py-1.5 text-xs text-foreground shadow-md"
         data-testid="walk-controls-hud"
       >
         <WalkControls flying={flying} onPoint={point} abilities={view?.props?.walkProfile?.abilities} light={light} behind={behind} />
       </div>
     </>
-  )
-}
-
-/** The walk's keys for a phone or tablet. A button is its key, so whatever a key does in a walk or a game works from here too. */
-const TOUCH_KEYS = [
-  { code: `Key${WALK_LETTERS.up}`, label: 'Use', at: 'col-start-1 row-start-1' },
-  { code: `Key${WALK_LETTERS.forward}`, label: 'Forward', at: 'col-start-2 row-start-1', icon: ArrowUp },
-  { code: 'Space', label: 'Jump', at: 'col-start-3 row-start-1' },
-  { code: `Key${WALK_LETTERS.left}`, label: 'Left', at: 'col-start-1 row-start-2', icon: ArrowLeft },
-  { code: `Key${WALK_LETTERS.back}`, label: 'Back', at: 'col-start-2 row-start-2', icon: ArrowDown },
-  { code: `Key${WALK_LETTERS.right}`, label: 'Right', at: 'col-start-3 row-start-2', icon: ArrowRight },
-] as const
-const TOUCH_VIEW = { code: WALK_VIEW_KEY.code, label: 'View', at: 'col-start-4 row-start-1' } as const
-/** Only where the open view lets a walker carry one. */
-const TOUCH_LIGHT = { code: WALK_LIGHT_KEY.code, label: 'Light', at: 'col-start-4 row-start-2' } as const
-
-function TouchKeys({ light }: { readonly light: boolean }) {
-  const press = (type: 'keydown' | 'keyup', code: string) => window.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true, cancelable: true }))
-  return (
-    <div className="pointer-events-auto mb-2 ml-3 hidden shrink-0 grid-cols-4 gap-1.5 self-start select-none pointer-coarse:grid" data-testid="walk-touch-keys">
-      {[...TOUCH_KEYS, TOUCH_VIEW, ...(light ? [TOUCH_LIGHT] : [])].map(({ code, label, at, ...rest }) => (
-        <Button key={code} variant="outline" aria-label={label} className={`size-14 touch-none bg-background/80 p-0 text-xs ${at}`}
-          onContextMenu={(e) => e.preventDefault()}
-          onPointerDown={(e) => {
-            e.preventDefault()
-            e.currentTarget.setPointerCapture?.(e.pointerId)
-            press('keydown', code)
-          }}
-          onLostPointerCapture={() => press('keyup', code)}>
-          {'icon' in rest ? <rest.icon /> : label}
-        </Button>
-      ))}
-    </div>
   )
 }
