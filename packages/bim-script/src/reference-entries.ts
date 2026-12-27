@@ -5280,10 +5280,10 @@ export default defineScript({
   },
   {
     name: "documents.editScheduleCells",
-    summary: "Edits cells on a list schedule through each column's field writer — including type-scoped `part_type` `typeParams` columns and grouped (`itemize: false`) rows. A static table's typed-in cells change with `documents.editStaticTable`.",
+    summary: "Edits cells on a list schedule through each column's field writer — including type-scoped `part_type` `typeParams` columns and grouped (`itemize: false`) rows. A type edit affects every instance, including locked ones. A grouped instance edit leaves out items an element, group or category lock holds: `affectedElementIds` lists only the items it changes, and `confirm` says how many stay as they are (\"Changes 2 of 3 items on this row. 1 is locked and stays as it is.\"); if every item is locked it refuses with \"Unlock them first.\" (example `grouped-row-locked-item`). A static table's typed-in cells change with `documents.editStaticTable`.",
     signature: "editScheduleCells(ctx: ScriptContext, schedule: string, edits: readonly ScheduleCellEditSpec[]): ScheduleCellEditResult",
     example: layout(`    equipment.place(ctx, { level: "L1", type: "builtin:supply-diffuser-24@1", at: { x: units.ft(8), y: units.ft(8) }, height: units.ft(9), mark: "SD-1" });\n    equipment.place(ctx, { level: "L1", type: "builtin:supply-diffuser-24@1", at: { x: units.ft(18), y: units.ft(8) }, height: units.ft(9), mark: "SD-2" });\n    const sched = documents.schedule(ctx, { name: "Diffuser schedule", category: "air_terminal", columns: ["type_name", "count", "neck_diameter"], itemize: false });\n    const row = documents.scheduleRows(ctx, sched).rows[0];\n    if (row) documents.editScheduleCells(ctx, sched, [{ row: row.key, column: "neck_diameter", value: units.in(10) }]);\n    ctx.label("Updated diffuser neck diameter from grouped schedule");`),
-    topics: ["schedule edit", "edit schedule cell", "type parameters", "grouped schedule", "itemize false", "bulk edit"],
+    topics: ["schedule edit", "edit schedule cell", "type parameters", "grouped schedule", "itemize false", "bulk edit", "locked", "lock", "locked item", "skip locked"],
   },
   {
     name: "documents.mapConstructionActivities",
