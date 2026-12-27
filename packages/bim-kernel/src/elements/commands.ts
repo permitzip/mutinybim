@@ -1511,7 +1511,8 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
         const { measured } = command;
         if (measured === undefined && command.depthMm === undefined) refuse("invalid_value", "Give how the depth is measured, the new depth, or both");
         if (!peerReads(BEAMS_DEPTH_SQUARE_FEATURE)) refuse("invalid_value", SQUARE_DEPTH_OLDER_PEER);
-        const depthMm = command.depthMm === undefined ? undefined : roundDim(command.depthMm);
+        // Kept as given, as when a beam is drawn: a 2x12 is 285.75 mm, not 285.8.
+        const { depthMm } = command;
         const targets = core();
         for (const el of targets) {
           const base = current(el);

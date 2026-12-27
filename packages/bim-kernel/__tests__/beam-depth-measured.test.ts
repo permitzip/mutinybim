@@ -78,8 +78,8 @@ describe("set_beam_depth", () => {
     expect(beamOf(m)).toMatchObject({ depthMeasured: "square", depthMm: 285.75, widthMm: 38.1, placement: before.placement });
     m.ok({ type: "set_beam_depth", elementIds: ["r"], depthMm: 235 });
     expect(beamOf(m)).toMatchObject({ depthMeasured: "square", depthMm: 235 });
-    m.ok({ type: "set_beam_depth", elementIds: ["r"], measured: "vertical", depthMm: 301.2 });
-    expect(beamOf(m)).toMatchObject({ depthMm: 301.2 });
+    m.ok({ type: "set_beam_depth", elementIds: ["r"], measured: "vertical", depthMm: 301.25 });
+    expect(beamOf(m)).toMatchObject({ depthMm: 301.25 });
     expect(beamOf(m)).not.toHaveProperty("depthMeasured");
   });
 

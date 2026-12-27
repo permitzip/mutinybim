@@ -8,12 +8,12 @@
 import { asRevision, beamDepthScale, DEFAULT_SETTINGS, landImport, measureElement, type Beam, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { elementSolid } from "../../bim-kernel/src/drawing/solids";
 import { extractExportScene } from "../../bim-kernel/src/export/mesh-scene";
-import { exportIfc, importIfc, readIfcSource } from "@permitzip/bim-ifc";
+import { exportIfc, importIfc, readIfcSource } from "../src";
 import { elementShape } from "@permitzip/bim-lint";
 import { elementSolids } from "@permitzip/bim-viewer-3d";
 import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { beamBodyOf } from "../../bim-pack-structural/src/frame";
-import { installFirstPartyAddOns } from "../src";
+import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 
 installFirstPartyAddOns();
 
