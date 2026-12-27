@@ -2,6 +2,8 @@ import type { CalcDomain, RunRequest, RunResult } from "@permitzip/bim-calc";
 import {
   GRAPH_DETERMINATIONS_FEATURE,
   isReadonlyArray,
+  siteZoneProblems,
+  siteZoneFeatureSchema,
   MAX_STORYBOOK_LIMIT,
   STORYBOOK_CHANGE_NOTE_KEY,
   bcfTopicPlans,
@@ -66,6 +68,8 @@ import {
   RECORD_EVIDENCE_SCOPE_ERROR,
   cadZipIssue,
   MAX_SCRIPT_LAYOUT_POINTS,
+  MAX_SCRIPT_SITE_ZONES,
+  scriptSiteZoneCopy,
   MAX_SCRIPT_BCF_TOPICS,
   pdfExportIssue,
   MAX_SCRIPT_RENDERS,
@@ -921,6 +925,16 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
           throw new ScriptRunError("ctx.export points: each point needs a name, a code and a finite x, y and z in model millimetres.");
         }
       }
+      if (request.zones !== undefined) {
+        const zones = request.zones;
+        if (!isReadonlyArray(zones) || zones.length === 0 || zones.length > MAX_SCRIPT_SITE_ZONES) {
+          throw new ScriptRunError(`ctx.export zones is a list of 1 to ${MAX_SCRIPT_SITE_ZONES} site safety zones (civil.safetyZones).`);
+        }
+        const parsed = siteZoneFeatureSchema.array().safeParse(zones);
+        if (!parsed.success) throw new ScriptRunError(`ctx.export zones: invalid zone at ${parsed.error.issues[0]?.path.join(".")}.`);
+        const problems = siteZoneProblems(parsed.data);
+        if (problems.length) throw new ScriptRunError(`ctx.export zones: ${problems.join(" ")}`);
+      }
       if (request.columns !== undefined && request.columns !== "northing_easting" && request.columns !== "easting_northing") {
         throw new ScriptRunError('ctx.export columns is "northing_easting" or "easting_northing".');
       }
@@ -974,6 +988,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         ...(request.indoorRelativeHumidity !== undefined ? { indoorRelativeHumidity: request.indoorRelativeHumidity } : {}),
         ...(request.points !== undefined ? { points: request.points.map(({ name, code, x, y, z }) => ({ name, code, x, y, z })) } : {}),
         ...(request.columns !== undefined ? { columns: request.columns } : {}),
+        ...(request.zones !== undefined ? { zones: request.zones.map(scriptSiteZoneCopy) } : {}),
         ...(request.questions !== undefined ? { questions: request.questions.map((q) => q.trim()) } : {}),
         ...(request.metrics !== undefined ? { metrics: structuredClone(request.metrics) } : {}),
         ...(render ? { render } : {}),
