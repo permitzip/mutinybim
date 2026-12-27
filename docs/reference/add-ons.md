@@ -35,7 +35,7 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Field providers | 1 |
 | Field resolvers | 1 |
 | Fitting families | 5 |
-| Form schedules | 10 |
+| Form schedules | 11 |
 | Lamps | 1 |
 | Link-type catalogs | 1 |
 | Lint rules | 19 |
@@ -43,7 +43,7 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Materials | 9 |
 | Measure rules | 1 |
 | Network adapters | 1 |
-| Pack reads | 24 |
+| Pack reads | 25 |
 | Parameter sets | 7 |
 | Position policies | 1 |
 | Preview calculations | 1 |

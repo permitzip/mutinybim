@@ -2811,6 +2811,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["turning space", "turning circle", "wheelchair", "clear floor space", "room clearance", "furniture", "column", "building.turningSpace"],
   },
   {
+    name: "daylight-study",
+    title: "Daylight study of three rooms, overcast and sunny",
+    builds: "A 16 m by 5 m block in three rooms: an office with a south window, a store with no glazing and a court with no roof. Under a CIE overcast sky (building.daylight) the office gets its mean and minimum daylight factor and the share of its workplane at or above a 2 % threshold the script supplies; the store and the court are listed as not checked, with why. Then a sunny sky places the sun from the site at noon on 21 March 2027 (a blank model gets a sample site first). A study, not a certification. Sheet A-1125 shows the same study live for Showcase Level 1.",
+    topics: ["daylight", "daylight factor", "daylight study", "overcast sky", "sunny sky", "sun position", "illuminance", "workplane", "window", "no glazing", "open to sky", "threshold", "building.daylight", "A-1125"],
+  },
+  {
     name: "staged-unit-run",
     title: "A rooftop unit run in whole compressor stages in EnergyPlus",
     builds: "A meeting room, an office and a restroom on one made-up two-stage rooftop unit with an economizer, subcooling and hot gas reheat. The restroom has only an exhaust grille, so the simulation gives it no supply air and says so. Compiles it to run the way its controls do (thermal.compileEpJson with stagedUnits): whole stages at each stage's airflow, minimum run and off times, free cooling first, and reheat called by the room's humidity, all from its operating model and published tables. Reports the settings used and where each is stated, queues that run and an ordinary one to compare, and places charts that fill in when a run is saved: minutes in each mode, room temperature and humidity.",

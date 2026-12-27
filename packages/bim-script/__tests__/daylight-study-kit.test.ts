@@ -1,0 +1,216 @@
+/** @jest-environment node */
+import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
+import { DEFAULT_SETTINGS, builtinFormTemplate, evaluateFormSchedule, executeCommand, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { evaluateDaylightStudy, evaluateNormalPhotometrics } from "@permitzip/bim-pack-electrical";
+import { building, defineScript, electrical, runScript, sliceModel, units, type DaylightStudy, type ScriptContext, type ScriptDefinition, type ScriptOutput } from "@permitzip/bim-script";
+import { serverProtocol } from "@permitzip/bim-sync";
+import daylightExample from "../examples/daylight-study";
+
+installFirstPartyAddOns();
+const mm = units.mm;
+const at = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+const empty: ModelState = { modelId: "daylight-kit", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+
+async function run(script: ScriptDefinition, model = empty): Promise<ScriptOutput> {
+  const slice = sliceModel(model, script.manifest.reads, [], serverProtocol().features);
+  return withUpgradePolicy(() => true, () => runScript(script, { slice, values: {}, scriptHash: "sha256:daylight-kit" }));
+}
+function apply(model: ModelState, cmds: readonly Command[]): ModelState {
+  return withUpgradePolicy(() => true, () => cmds.reduce<ModelState>((m, cmd) => {
+    const r = executeCommand(m, cmd);
+    if (!r.ok) throw new Error(r.error.message);
+    return r.model;
+  }, model));
+}
+
+/** An office with a south window, a store with none and a court with no roof; optionally a site, and a room on a second level. */
+function rooms(site?: { tz?: number }): ScriptDefinition {
+  return defineScript({
+    kind: "layout", reads: { all: true }, parameters: {},
+    run(ctx) {
+      const level = building.level(ctx, { id: "DL", name: "Daylight", elevation: units.m(200) });
+      const walls = building.walls(ctx, { level, points: [at(0, 0), at(16000, 0), at(16000, 5000), at(0, 5000)], closed: true, thickness: mm(200), height: mm(3000) });
+      building.wall(ctx, { level, from: at(6000, 0), to: at(6000, 5000), thickness: mm(150), height: mm(3000) });
+      building.wall(ctx, { level, from: at(12000, 0), to: at(12000, 5000), thickness: mm(150), height: mm(3000) });
+      building.window(ctx, { wall: walls.element(1), along: mm(3000), width: mm(2400), height: mm(1500), sill: mm(900), mark: "W1" });
+      building.roof(ctx, { level, points: [at(0, 0), at(12000, 0), at(12000, 5000), at(0, 5000)], form: "flat", baseOffset: mm(3000) });
+      building.spaceInWalls(ctx, { id: "office", level, inside: at(3000, 2500), number: "1", name: "Office" });
+      building.spaceInWalls(ctx, { id: "store", level, inside: at(9000, 2500), number: "2", name: "Store" });
+      building.spaceInWalls(ctx, { id: "court", level, inside: at(14000, 2500), number: "3", name: "Court" });
+      const up = building.level(ctx, { id: "UP", name: "Upper", elevation: units.m(300) });
+      building.walls(ctx, { level: up, points: [at(0, 0), at(4000, 0), at(4000, 4000), at(0, 4000)], closed: true, thickness: mm(200), height: mm(3000) });
+      building.spaceInWalls(ctx, { id: "upper", level: up, inside: at(2000, 2000), number: "9", name: "Upper room" });
+      if (site) building.setSiteLocation(ctx, { location: { latitudeDeg: 37.5407, longitudeDeg: -77.436, ...(site.tz !== undefined ? { timeZoneOffsetHours: site.tz } : {}) } });
+    },
+  });
+}
+async function model(site?: { tz?: number }, settings = DEFAULT_SETTINGS): Promise<ModelState> {
+  const out = await run(rooms(site), { ...empty, settings });
+  if (out.kind !== "edits") throw new Error(JSON.stringify(out));
+  return apply({ ...empty, settings }, out.batches);
+}
+const study = (check: (ctx: ScriptContext) => unknown): ScriptDefinition => defineScript({
+  kind: "layout", reads: { all: true }, parameters: {},
+  run(ctx) { ctx.report("study", check(ctx) as never); },
+});
+async function kit(m: ModelState, check: (ctx: ScriptContext) => unknown): Promise<DaylightStudy> {
+  const out = await run(study(check), m);
+  if (out.kind !== "edits") throw new Error(JSON.stringify(out));
+  return out.report?.[0]?.value as DaylightStudy;
+}
+
+let site: ModelState;
+let bare: ModelState;
+beforeAll(async () => {
+  site = await model({ tz: -5 });
+  bare = await model();
+}, 120_000);
+
+describe("building.daylight", () => {
+  it("runs its example: the office studied, the store and the court not, and the sun from the site", async () => {
+    const out = await run(daylightExample);
+    if (out.kind !== "edits") throw new Error(JSON.stringify(out));
+    const [overcast, sunny] = out.report!.map((r) => r.value) as [{ state: string; why: string }[], { used: string; sunAltitudeDeg: number }];
+    expect(overcast.map((r) => r.state)).toEqual(["checked", "not_checked", "not_checked"]);
+    expect(sunny).toMatchObject({ used: "sunny", sunAltitudeDeg: 52.2 });
+  });
+
+  it("names a room with no glazing and a room open to the sky, and studies the glazed one", () => {
+    const s = evaluateDaylightStudy(bare, { level: "Daylight", threshold: { daylightFactor: 0.02 } });
+    const by = Object.fromEntries(s.rooms.map((r) => [r.roomId, r]));
+    expect(by.office).toMatchObject({ state: "checked", glazedWallIds: [expect.any(String)], roofLight: false });
+    expect(by.office!.meanDaylightFactor).toBeGreaterThan(0.02);
+    expect(by.office!.minDaylightFactor).toBeLessThan(by.office!.meanDaylightFactor!);
+    expect(by.office!.shareAboveThreshold).toBeGreaterThan(0);
+    expect(by.office!.shareAboveThreshold).toBeLessThan(1);
+    expect(by.store).toMatchObject({ state: "not_checked", reasons: [{ code: "no_glazing" }], points: [], meanLux: null });
+    expect(by.court).toMatchObject({ state: "not_checked", reasons: [{ code: "open_to_sky" }] });
+    // The summary counts the same rooms the list holds.
+    expect(s.summary).toEqual({ checked: 1, notChecked: 2 });
+    expect(by.upper).toBeUndefined();
+  });
+
+  it("tells empty rooms from omitted ones", () => {
+    expect(evaluateDaylightStudy(bare, { rooms: [] }).rooms).toEqual([]);
+    expect(evaluateDaylightStudy(bare, { rooms: [] }).summary).toEqual({ checked: 0, notChecked: 0 });
+    expect(evaluateDaylightStudy(bare, {}).rooms.map((r) => r.roomId).sort()).toEqual(["court", "office", "store", "upper"]);
+  });
+
+  it("names rooms it can't find, ones on another level and asks that aren't rooms", () => {
+    const s = evaluateDaylightStudy(bare, { level: "DL", rooms: ["1", "office", "nope", "upper", "DL"] });
+    expect(s.rooms.map((r) => [r.ask, r.state, r.reasons.map((x) => x.code)])).toEqual([
+      ["1", "checked", []],
+      ["nope", "not_checked", ["not_found"]],
+      ["upper", "not_checked", ["other_level"]],
+      ["DL", "not_checked", ["not_a_room"]],
+    ]);
+  });
+
+  it("counts a point exactly at the threshold", () => {
+    const office = evaluateDaylightStudy(bare, { rooms: ["office"] }).rooms[0]!;
+    const atMin = evaluateDaylightStudy(bare, { rooms: ["office"], threshold: { daylightFactor: office.minDaylightFactor! } }).rooms[0]!;
+    expect(atMin.shareAboveThreshold).toBe(1);
+    const lux = Math.max(...office.points.map((p) => p.lux));
+    const atMax = evaluateDaylightStudy(bare, { rooms: ["office"], threshold: { lux } }).rooms[0]!;
+    expect(atMax.shareAboveThreshold).toBeGreaterThan(0);
+    expect(evaluateDaylightStudy(bare, { rooms: ["office"], threshold: { lux: lux + 1 } }).rooms[0]!.shareAboveThreshold).toBe(0);
+  });
+
+  it("places the sun from the site and the date, and says when it can't", () => {
+    const sunny = evaluateDaylightStudy(site, { rooms: ["office"], sky: { kind: "sunny", at: "2027-03-21T12:00" } });
+    expect(sunny.sky).toMatchObject({ requested: "sunny", used: "sunny" });
+    expect(sunny.sky.sun!.altitudeDeg).toBeCloseTo(52.2, 0);
+    expect(sunny.notes).toEqual([]);
+    expect(sunny.rooms[0]!.meanDaylightFactor).toBeNull();
+    expect(sunny.rooms[0]!.meanLux).toBeGreaterThan(evaluateDaylightStudy(site, { rooms: ["office"] }).rooms[0]!.meanLux!);
+    // June noon is higher than December noon.
+    const june = evaluateDaylightStudy(site, { rooms: ["office"], sky: { kind: "sunny", at: "2027-06-21T12:00" } }).sky.sun!.altitudeDeg;
+    const dec = evaluateDaylightStudy(site, { rooms: ["office"], sky: { kind: "sunny", at: "2027-12-21T12:00" } }).sky.sun!.altitudeDeg;
+    expect(june).toBeGreaterThan(70);
+    expect(dec).toBeLessThan(35);
+
+    const night = evaluateDaylightStudy(site, { rooms: ["office"], sky: { kind: "sunny", at: "2027-03-21T23:00" } });
+    expect(night.sky.used).toBe("overcast");
+    expect(night.notes.map((n) => n.code)).toEqual(["sun_below_horizon"]);
+    const noSite = evaluateDaylightStudy(bare, { rooms: ["office"], sky: { kind: "sunny", at: "2027-03-21T12:00" } });
+    expect(noSite.sky).toMatchObject({ used: "overcast", sun: null });
+    expect(noSite.notes.map((n) => n.code)).toEqual(["no_site_location"]);
+    expect(noSite.rooms[0]!.meanDaylightFactor).toBe(evaluateDaylightStudy(bare, { rooms: ["office"] }).rooms[0]!.meanDaylightFactor);
+  });
+
+  it("assumes the time zone from the longitude when the site gives none, and says so", async () => {
+    const noTz = await model({});
+    const s = evaluateDaylightStudy(noTz, { rooms: ["office"], sky: { kind: "sunny", at: "2027-03-21T12:00" } });
+    expect(s.notes.map((n) => n.code)).toEqual(["time_zone_assumed"]);
+    expect(s.sky.sun!.altitudeDeg).toBeCloseTo(evaluateDaylightStudy(site, { rooms: ["office"], sky: { kind: "sunny", at: "2027-03-21T12:00" } }).sky.sun!.altitudeDeg, 6);
+  });
+
+  it.each([
+    ["an unreal date", { sky: { kind: "sunny", at: "2027-02-30T12:00" } }, /date/i],
+    ["a date without a time", { sky: { kind: "sunny", at: "2027-03-21" } }, /local date and time/],
+    ["an unknown level", { level: "Roof" }, /level/i],
+    ["a daylight factor threshold under a sunny sky", { sky: { kind: "sunny", at: "2027-03-21T12:00" }, threshold: { daylightFactor: 0.02 } }, /overcast/],
+    ["a workplane above 10 ft", { workplaneMm: 3100 }, /workplane/i],
+    ["a grid finer than 6 in.", { gridMm: 100 }, /grid/i],
+  ])("refuses %s", (_, options, message) => {
+    expect(() => evaluateDaylightStudy(site, options as never)).toThrow(message);
+  });
+
+  it("agrees with the electrical solver it runs on, which is unchanged", async () => {
+    const s = evaluateDaylightStudy(bare, { rooms: ["office"] }).rooms[0]!;
+    const e = evaluateNormalPhotometrics(bare, { spaceIds: ["office"], gridSpacingFt: 2, workplaneHeightIn: 30, daylight: { enabled: true, includeElectric: false, skyModel: "cie_overcast", outdoorHorizontalFc: 1000 } });
+    const space = e.spaces.find((x) => x.spaceId === "office")!;
+    expect(s.meanDaylightFactor! * 100).toBeCloseTo(space.daylightFactorPct!, 2);
+    const out = await run(study((ctx) => electrical.runDaylightAnalysis<{ ok: boolean }>(ctx, { skyModel: "cie_overcast", outdoorHorizontalFc: 1000 }).ok), bare);
+    if (out.kind !== "edits") throw new Error(JSON.stringify(out));
+    expect(out.report?.[0]?.value).toBe(true);
+  });
+
+  it("gives measures, the same in a metric and an imperial model", async () => {
+    const metric = await model(undefined, { ...DEFAULT_SETTINGS, unitSystem: "metric" });
+    const ask = (ctx: ScriptContext) => building.daylight(ctx, { rooms: ["office"], workplane: units.in(30), grid: units.ft(2), threshold: { illuminance: units.of("illuminance", 50, "fc") } });
+    const i = await kit(bare, ask);
+    const m = await kit(metric, ask);
+    expect(m).toEqual(i);
+    const office = i.rooms[0]!;
+    expect(office.meanIlluminance).toMatchObject({ kind: "illuminance" });
+    expect(office.area).toMatchObject({ kind: "area" });
+    expect(units.in_(office.grid.height, "in")).toBeCloseTo(30, 6);
+    expect(units.in_(office.grid.points[0]!.at.x, "mm")).toEqual(expect.any(Number));
+    expect(i.threshold).toEqual({ illuminance: units.of("illuminance", 50, "fc") });
+    // The printed form follows the model's units.
+    const form = (mm: ModelState) => evaluateFormSchedule(mm, { kind: "electrical.daylight_study", elementId: "DL", template: builtinFormTemplate("electrical.daylight_study") } as never).grid.rows.flat().join(" ");
+    expect(form(bare)).toMatch(/ fc\b/);
+    expect(form(bare)).toMatch(/ sf\b/);
+    expect(form(metric)).toMatch(/ lx\b/);
+    expect(form(metric)).toMatch(/ m²/);
+  });
+
+  it.each([
+    ["an unknown option", { rooms: ["office"], sunHours: 3 }, /sunHours/],
+    ["an empty threshold", { threshold: {} }, /exactly one/],
+    ["both thresholds", { threshold: { daylightFactor: 0.02, illuminance: units.of("illuminance", 300, "lx") } }, /exactly one/],
+    ["a workplane given as an illuminance", { workplane: units.of("illuminance", 300, "lx") }, /length/],
+    ["a sky it doesn't know", { sky: "clear" }, /overcast/],
+    ["a daylight factor given as a percent", { threshold: { daylightFactor: 2 } }, /fraction/],
+  ])("refuses %s", async (_, spec, message) => {
+    await expect(kit(bare, (ctx) => building.daylight(ctx, spec as never))).rejects.toThrow(message);
+  });
+
+  it("refuses to study part of a model", async () => {
+    const part = defineScript({ kind: "layout", reads: { kinds: ["space"] }, parameters: {}, run(ctx) { building.daylight(ctx, {}); } });
+    await expect(run(part, bare)).rejects.toThrow("reads: { all: true }");
+    // Every record in one area is still not the whole model.
+    const whole = study((ctx) => building.daylight(ctx, {}));
+    const slice = sliceModel(bare, whole.manifest.reads, [], serverProtocol().features, {}, { areaOnly: true });
+    await expect(withUpgradePolicy(() => true, () => runScript(whole, { slice, values: {}, scriptHash: "sha256:daylight-area" }))).rejects.toThrow("without a level or zone");
+  });
+
+  it("follows the model: a deleted window changes the study, and undo brings back the same", async () => {
+    const window = Object.values(bare.elements).find((e) => e.kind === "opening")!;
+    const before = evaluateDaylightStudy(bare, { rooms: ["office"] });
+    const gone = apply(bare, [{ type: "delete_elements", ids: [window.id] } as Command]);
+    expect(evaluateDaylightStudy(gone, { rooms: ["office"] }).rooms[0]).toMatchObject({ state: "not_checked", reasons: [{ code: "no_glazing" }] });
+    expect(evaluateDaylightStudy(bare, { rooms: ["office"] })).toEqual(before);
+  });
+});

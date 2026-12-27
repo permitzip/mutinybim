@@ -5305,6 +5305,27 @@ export interface TurningSpace {
   /** Elements on the level whose body couldn't be read. While any is listed, nothing is said to fit. */
   readonly unread: readonly string[];
 }
+/** "overcast" (the CIE overcast sky of the daylight factor) or a clear sky with the sun placed from the site's location at a local standard date and time ("2027-03-21T12:00"). */
+export type DaylightSky = "overcast" | { readonly kind: "sunny"; readonly at: string };
+/** What building.daylight studies. rooms: ids or numbers (omitted: every room on level, or in the model; empty: none). Defaults: overcast, 30 in. workplane, 2 ft grid, 1,000 fc sky. threshold is yours: no rating scheme is built in. */
+export interface DaylightStudySpec { readonly rooms?: readonly string[]; readonly level?: string; readonly sky?: DaylightSky; readonly workplane?: Measure; readonly grid?: Measure;
+  readonly outdoorIlluminance?: Measure; readonly threshold?: { readonly daylightFactor: number } | { readonly illuminance: Measure } }
+/** Why a room was not checked. */
+export type DaylightRoomReason = "not_found" | "ambiguous" | "not_a_room" | "other_level" | "plenum" | "no_outline" | "covered_by_space" | "no_workplane" | "no_glazing" | "open_to_sky";
+export interface DaylightGridPoint { readonly at: PlanPoint; readonly illuminance: Measure; readonly daylightFactor: number | null }
+/** One room. meanDf and minDf are fractions (0.02 = 2 %), overcast only; shareAboveThreshold is the share of grid points at or above the threshold, null without one. */
+export interface DaylightRoom { readonly ask: string; readonly roomId: string | null; readonly kind: "space" | "room" | null; readonly number: string; readonly name: string; readonly level: string | null;
+  readonly state: "checked" | "not_checked"; readonly reasons: readonly { readonly code: DaylightRoomReason; readonly message: string }[]; readonly area: Measure | null;
+  readonly glazedWallIds: readonly string[]; readonly roofLight: boolean; readonly meanIlluminance: Measure | null; readonly minIlluminance: Measure | null; readonly maxIlluminance: Measure | null;
+  readonly meanDf: number | null; readonly minDf: number | null; readonly shareAboveThreshold: number | null;
+  readonly grid: { readonly spacing: Measure; readonly height: Measure; readonly elevation: Measure | null; readonly points: readonly DaylightGridPoint[] } }
+/** sky.used is "overcast" when a sunny sky was asked for but the site has no location or the sun is down; notes say which. */
+export interface DaylightStudy {
+  readonly sky: { readonly requested: "overcast" | "sunny"; readonly used: "overcast" | "sunny"; readonly at: string | null;
+    readonly sun: { readonly altitude: Measure; readonly azimuth: Measure; readonly azimuthFromPlanNorth: Measure } | null; readonly outdoorIlluminance: Measure };
+  readonly notes: readonly { readonly code: "no_site_location" | "sun_below_horizon" | "time_zone_assumed"; readonly message: string }[];
+  readonly threshold: { readonly daylightFactor: number } | { readonly illuminance: Measure } | null;
+  readonly rooms: readonly DaylightRoom[]; readonly summary: { readonly checked: number; readonly notChecked: number } }
 /** A zone kept clear (occupied seats, a queue): its convex hull. */
 export interface PathOfTravelKeepOut { readonly outline: readonly PlanPoint[]; readonly label: string }
 /** to: a door's id or mark (reached in its doorway) or a plan point. Band: floorClearance (default 50 mm) up to height (default 2000 mm). */

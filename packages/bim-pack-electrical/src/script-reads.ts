@@ -24,6 +24,7 @@ import { disconnectStarter, distributionOf, electricalConnectorIds } from "./con
 import { planCircuitTemplate } from "./connections/templates";
 import { reviewSelectedLuminaireSources } from "./photometrics/parameters";
 import { exportRadianceScene } from "./photometrics/radiance-export";
+import { DaylightStudyError, evaluateDaylightStudy } from "./photometrics/daylight-study";
 import { ELECTRICAL_TOOL_ARGS, type ElectricalPackRead } from "./agent-tools";
 import { CONDUIT_MAX_BENDS_DEG, CONDUIT_PRODUCTS, CONDUIT_TRADE_SIZES, conduitInternalAreas, conduitOutsideDiameterMm, racewayBendCodeCitation, racewayMinBendRadiusMm } from "./conduit/products";
 
@@ -490,6 +491,38 @@ function radianceExportRead(model: ModelState, input: unknown) {
   });
 }
 
+const DAYLIGHT_STUDY_INPUT = z
+  .object({
+    rooms: z.array(z.string().trim().min(1).max(200)).max(500).optional(),
+    level: z.string().trim().min(1).max(120).optional(),
+    sky: z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("overcast") }).strict(),
+      z.object({ kind: z.literal("sunny"), at: z.string().min(1).max(40) }).strict(),
+    ]).optional(),
+    workplaneMm: z.number().finite().optional(),
+    gridMm: z.number().finite().optional(),
+    outdoorLux: z.number().finite().optional(),
+    threshold: z.union([
+      z.object({ daylightFactor: z.number().finite().min(0).max(1) }).strict(),
+      z.object({ lux: z.number().finite().min(0) }).strict(),
+    ]).optional(),
+  })
+  .strict();
+
+/** Daylight factor and illuminance per room under an overcast or a site-and-time sunny sky; rooms it can't study are listed with why. */
+function daylightStudyRead(model: ModelState, input: unknown, scope?: PackReadScope) {
+  // Light comes through every wall, window and roof around a room: a slice would read as open sky.
+  if (!scope?.complete) return { refused: "A daylight study reads every wall, window, roof and room around: use reads: { all: true }, without a level or zone." };
+  const parsed = DAYLIGHT_STUDY_INPUT.safeParse(input ?? {});
+  if (!parsed.success) return issuesIn(parsed.error);
+  try {
+    return evaluateDaylightStudy(model, parsed.data);
+  } catch (error) {
+    if (error instanceof DaylightStudyError) return { refused: error.message };
+    throw error;
+  }
+}
+
 const round3 = (v: number | null): number | null => (v === null ? null : Math.round(v * 1000) / 1000);
 const CONDUIT_INPUT = z.object({ type: z.enum(CONDUIT_TYPES).optional() }).strict();
 
@@ -684,4 +717,5 @@ export const ELECTRICAL_SCRIPT_READS: readonly ElectricalPackRead[] = [
   { id: "electrical.standby", label: "Standby sources (generator, transfer switch, UPS, inverter), what one backs up, and emergency loads no standby source reaches", run: standbyRead },
   { id: "electrical.luminaire_source_evidence", label: "The distribution and aiming used by selected native luminaires", run: luminaireSourceRead },
   { id: "electrical.export_radiance", label: "Export LBNL Radiance .rad, .ies, and .pts scene files from the model", run: radianceExportRead },
+  { id: "electrical.daylight_study", label: "Daylight factor and illuminance per room under an overcast or sunny sky, with the rooms not checked and why", run: daylightStudyRead },
 ];
