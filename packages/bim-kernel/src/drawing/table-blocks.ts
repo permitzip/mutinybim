@@ -1,4 +1,5 @@
 import type { TextBlock } from "../annotation/text-note";
+import { addSource } from "./primitive-source";
 import type { Primitive, SheetItemBox, SheetScene } from "./sheet";
 import {
   pushTableFillRect,
@@ -218,7 +219,7 @@ export function wrapTextToWidth(text: string, widthMm: number, textSizeMm: numbe
 }
 
 /** The narrowest column that keeps each word of its heading on one line. */
-const headerWordRoomMm = (header: string, textSizeMm: number, padXMm: number): number => Math.max(0, ...header.split(/\s+/).map((w) => estimateTextWidthMm(w, textSizeMm, true))) + padXMm * 2 + 0.05;
+const headerWordRoomMm = (header: string, textSizeMm: number, padXMm: number): number => header.split(/\s+/).reduce((n, w) => Math.max(n, estimateTextWidthMm(w, textSizeMm, true)), 0) + padXMm * 2 + 0.05;
 
 /** The number for a column that the caller has already matched to its header. */
 function forColumn(values: readonly number[], column: number): number {
@@ -254,12 +255,13 @@ function placeColumns(left: number, widths: readonly number[]): TableColumn[] {
  * Widths are unchanged when every header word already fits or the donors have
  * nothing to give.
  */
-function withHeaderWordRoom(widths: readonly number[], headers: readonly string[], textSizeMm: number, padXMm: number, donors: readonly number[]): number[] {
+function withHeaderWordRoom(widths: readonly number[], headers: readonly string[], textSizeMm: number, padXMm: number, donors?: readonly number[]): number[] {
   const need = headers.map((h) => headerWordRoomMm(h, textSizeMm, padXMm));
-  const short = widths.map((w, i) => (donors.includes(i) ? 0 : Math.max(0, forColumn(need, i) - w)));
+  const gives = (i: number) => donors?.includes(i) ?? (forColumn(widths, i) >= forColumn(need, i));
+  const short = widths.map((w, i) => (gives(i) ? 0 : Math.max(0, forColumn(need, i) - w)));
   const shortfall = short.reduce((a, b) => a + b, 0);
   if (shortfall <= 0) return [...widths];
-  const spare = widths.map((w, i) => (donors.includes(i) ? Math.max(0, w - forColumn(need, i)) : 0));
+  const spare = widths.map((w, i) => (gives(i) ? Math.max(0, w - forColumn(need, i)) : 0));
   const spareSum = spare.reduce((a, b) => a + b, 0);
   if (spareSum < shortfall) return [...widths];
   return widths.map((w, i) => w + forColumn(short, i) - (shortfall * forColumn(spare, i)) / spareSum);
@@ -278,26 +280,25 @@ function computeColumnWidths(headers: readonly string[], rows: ReadonlyArray<rea
     ], headers, textSizeMm, padXMm, [0, 3]);
   }
   const weights = headers.map((h, ci) => {
-    const longestHeaderWord = Math.max(...h.split(/\s+/).map((w) => w.length), 0);
-    const maxLen = Math.max(h.length, longestHeaderWord + 3, ...rows.map((r) => (r[ci] ?? "").length));
+    const longestHeaderWord = h.split(/\s+/).reduce((n, w) => Math.max(n, w.length), 0);
+    const maxLen = rows.reduce((n, r) => Math.max(n, (r[ci] ?? "").length), Math.max(h.length, longestHeaderWord + 3));
     return Math.max(8, Math.min(36, maxLen));
   });
   const sum = weights.reduce((a, b) => a + b, 0) || cols;
   const raw = weights.map((w) => (totalWidthMm * w) / sum);
   if (cols < 6) {
     // A narrow column of short words still keeps its heading whole; the columns with room to spare give it.
-    return withHeaderWordRoom(raw, headers, textSizeMm, padXMm, headers.flatMap((h, i) => ((raw[i] ?? 0) >= headerWordRoomMm(h, textSizeMm, padXMm) ? [i] : [])));
+    return withHeaderWordRoom(raw, headers, textSizeMm, padXMm);
   }
   const padX = 1.6;
   const minWidths = headers.map((h, ci) => {
     const isNum = looksNumericColumn(rows, ci);
-    const longestToken = Math.max(
-      ...h.split(/\s+/).map((w) => estimateTextWidthMm(w, textSizeMm, true)),
-      ...(isNum
-        ? rows.map((r) => estimateTextWidthMm((r[ci] ?? "").trim(), textSizeMm, false))
-        : rows.flatMap((r) => (r[ci] ?? "").split(/\s+/).map((w) => estimateTextWidthMm(w, textSizeMm, false)))),
-      6,
-    );
+    let longestToken = 6;
+    for (const word of h.split(/\s+/)) longestToken = Math.max(longestToken, estimateTextWidthMm(word, textSizeMm, true));
+    for (const row of rows) {
+      const cell = row[ci] ?? "";
+      for (const word of isNum ? [cell.trim()] : cell.split(/\s+/)) longestToken = Math.max(longestToken, estimateTextWidthMm(word, textSizeMm, false));
+    }
     return Math.min(totalWidthMm * 0.35, longestToken + padX * 2.4);
   });
   const minSum = minWidths.reduce((a, b) => a + b, 0);
@@ -691,6 +692,8 @@ export interface ExpandStructuredTableOptions {
   readonly obstacles?: readonly SheetObstacleRect[];
   /** Optional per-item shared `SheetTableGraphics` overrides (from `FieldBlockSpec.graphics`). */
   readonly graphicsByItemId?: Readonly<Record<string, SheetTableGraphics>>;
+  /** Say on each table's primitives which viewport it is in (`SheetDrawOptions.traceSources`). */
+  readonly traceSources?: boolean;
 }
 
 /**
@@ -755,7 +758,9 @@ export function expandStructuredTableBlocks(scene: SheetScene, opts: ExpandStruc
       itemId: block.itemId,
       ...(itemGraphics ? { graphics: itemGraphics } : {}),
     });
+    const from = addedPrimitives.length;
     addedPrimitives.push(...rendered.primitives);
+    if (opts.traceSources) addSource(addedPrimitives, from, { item: "field_block", ...(block.viewportId ? { viewportId: block.viewportId } : {}) });
     nextBounds[block.itemId] = {
       x: block.origin.x,
       y: block.origin.y,

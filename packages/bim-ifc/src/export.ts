@@ -40,6 +40,9 @@ import {
   wallBodyProfile,
   elbowFrame,
   fittingBody,
+  hasCapDepth,
+  measuredRunPiece,
+  measuredTapDepth,
   fittingMesh,
   insulationEnvelope,
   len3,
@@ -128,6 +131,7 @@ import { activePackSet, withModelInForce } from "@permitzip/bim-kernel/packs";
 import { SYSTEM_SLOPE_BANDS } from "./system-slope-evidence";
 import { beamDimensions, beamSectionFromTop, beamSizeComponents, catalogueSectionOf, elementTypeOf, elementTypeValue, hasSectionCatalogue, memberSectionHoleOutline, memberSectionOutline, sectionOutlineBox, sectionProperties } from "@permitzip/bim-kernel/elements";
 import { LEGACY_QUANTITY_KEYS, QUANTITY_BINDINGS, fromSI, isUnitCode, toSI, unitAllowed, type LegacyQuantityKey, type UnitCode } from "@permitzip/bim-units";
+import { exportRecordEvidenceIds, type ExportRecordEvidence, type ExportRecordEvidenceRow } from "@permitzip/bim-kernel/formats";
 import { GeometryWriter, linearPoint, type Section, type Vec3 } from "./geometry";
 import {
   type AlignmentProjection,
@@ -196,6 +200,7 @@ export interface IfcExportOptions {
   readonly fileName?: string;
   readonly author?: string;
   readonly organization?: string;
+  readonly recordEvidenceIds?: readonly string[];
 }
 
 export interface IfcExportCounts {
@@ -237,6 +242,7 @@ export interface IfcExportReport<Schema extends string = typeof IFC_SCHEMA> {
   readonly notes?: readonly string[];
   /** The GlobalId each exported model record got, by its id. */
   readonly globalIds: Readonly<Record<string, string>>;
+  readonly recordEvidence?: ExportRecordEvidence;
 }
 
 export interface IfcExportResult<Schema extends string = typeof IFC_SCHEMA> {
@@ -260,6 +266,31 @@ function isProductKind(kind: string): boolean {
   if (DRAWING_AID_KINDS.has(kind)) return false;
   const row = kindRowOf(kind);
   return row !== undefined && kindNatureOf(row) === "physical";
+}
+
+/** Build evidence only for chosen ids, using actual successful writer records, not warning text. */
+function recordEvidence(model: ModelState, ids: readonly string[], guids: Readonly<Record<string, string>>, leftOut: ReadonlySet<string>, selected: boolean): ExportRecordEvidence {
+  const rows = ids.map((id): ExportRecordEvidenceRow => {
+    const el = Object.hasOwn(model.elements, id) ? model.elements[id] : undefined;
+    const globalId = Object.hasOwn(guids, id) ? guids[id] : undefined;
+    if (el?.id === id && globalId) return { id, state: "checked", globalId };
+    const row = el && kindRowOf(el.kind);
+    const nature = row && kindNatureOf(row);
+    // Internal records, types and intents are not reviewed as IFC objects. In particular do not expose
+    // the presence, contents or names of private note records by accepting a guessed id.
+    if (!el || !row || (nature !== "physical" && nature !== "document" && !STRUCTURE_KINDS.has(el.kind))) {
+      return { id, state: "not_found", reason: "No eligible record was found for this ID in the reviewed model." };
+    }
+    if (el.id !== id || leftOut.has(id)) {
+      return { id, state: "not_read", reason: "The writer could not use this record for an IFC object." };
+    }
+    if (selected) return { id, state: "not_checked", reason: "This record was outside the IFC selection." };
+    if (nature === "document" || DRAWING_AID_KINDS.has(el.kind) || el.kind === "organization" || ("deleted" in el && el.deleted === true)) {
+      return { id, state: "not_checked", reason: "This record was not checked for its own IFC object." };
+    }
+    return { id, state: "unsupported", reason: "This export does not identify this record as a separate IFC object." };
+  });
+  return { modelId: model.modelId, revision: model.revision, rows };
 }
 
 /** One kind of record the file left out: how many, and why, in the words a person reads. */
@@ -882,6 +913,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
   const projectName = opts.project.name || "Project";
   const buildingName = [opts.project.number, opts.project.name].filter((s): s is string => !!s && s.trim() !== "").join(" ") || "Building";
   if (schema === IFC4_ARCHITECTURE_SCHEMA) assertIfc4ArchitectureSource(model, projectName, opts.project.number, buildingName);
+  const evidenceIds = opts.recordEvidenceIds === undefined ? undefined : exportRecordEvidenceIds(opts.recordEvidenceIds);
   const registry = opts.registry ?? activeClassRegistry();
   const fields = opts.registry ?? fieldProviderRegistry();
   const services = opts.services ?? activeServiceRegistry();
@@ -1214,12 +1246,12 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       for (const set of kept) {
         if (current) bag.keep(set);
         else if (set.kind === "quantities") {
-          // A straight pipe or duct sweeps its full axis. Recompute its standard
+          // Use the swept straight length, excluding a measured collar. Recompute its standard
           // Length after a join or edit. The chord of a flex run is not its length.
           if (element.kind === "run_segment" && !element.flex &&
               (entity === "IfcDuctSegment" || entity === "IfcPipeSegment") &&
               set.name === `Qto_${entity.slice(3)}BaseQuantities` && set.properties.some((p) => p.name === "Length")) {
-            bag.quantity(set.name, { kind: "number", name: "Length", value: segmentLength3(element), unit: "mm" });
+            bag.quantity(set.name, { kind: "number", name: "Length", value: segmentLength3(measuredRunPiece(els, element)), unit: "mm" });
             if (set.properties.length === 1) continue;
           }
           staleQuantitySets += 1;
@@ -1855,7 +1887,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
         if (!envelope) warn(`${el.id}: the outside diameter is unknown. The body uses the trade size. Verify clearances against the selected product.`);
         else if (envelope.basis === "upper_bound") warn(`${el.id}: the body uses an upper bound for outside diameter. Verify the selected product before fabrication.`);
       }
-      const bounds = s.shape === "conduit" ? conduitEnds(el) : el.domain === "profile" ? straightPiece(els, el) : el;
+      const bounds = s.shape === "conduit" ? conduitEnds(el) : el.domain === "profile" ? straightPiece(els, el) : measuredRunPiece(els, el);
       if (bounds !== el) segmentEnds.set(el.id, bounds);
       // Flex is the tube the 3D view draws along its curve. A duct with flat sides lies the way the kernel draws it, as its ports and the fittings at its ends do: plumb, nothing else says which way it is turned.
       const body = el.flex
@@ -1918,8 +1950,22 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       let unresolved = false;
       try {
         const resolved = fittingBody(els, el);
-        const mesh = fittingMesh(resolved);
-        body = geo.mesh(mesh.positions.map((v, i) => v - (i % 3 === 0 ? at.x : i % 3 === 1 ? at.y : at.z)), mesh.indices, false);
+        // A measured cap is one straight sweep to its port. Write that exact leg below
+        // so a reader can recover the closing face separately from the straight run.
+        const port = el.ports[0];
+        const face = port && resolved.faces[port.id];
+        if (port && face && measuredTapDepth(el) !== null) {
+          // The native route reaches the trunk face. IFC separates the straight
+          // branch and collar at the physical joint, including both mating ports.
+          const local = (v: Vec3) => ({ x: v.x - at.x, y: v.y - at.y, z: v.z - at.z });
+          const trunk = el.host && els[el.host.segmentId];
+          const along = trunk?.kind === "run_segment" ? { x: trunk.end.x - trunk.start.x, y: trunk.end.y - trunk.start.y, z: trunk.end.z - trunk.start.z } : undefined;
+          body = geo.legs([{ start: local(port.position), end: local(face.center), section: bodySectionOf(port.size), across: widthAxisOf(el.id, () => fittingWidthAt(els, el, port, along)) }]);
+          fittingFaces.set(el.id, resolved.faces);
+        } else if (!hasCapDepth(el)) {
+          const mesh = fittingMesh(resolved);
+          body = geo.mesh(mesh.positions.map((v, i) => v - (i % 3 === 0 ? at.x : i % 3 === 1 ? at.y : at.z)), mesh.indices, false);
+        }
         if (el.domain === "profile" || el.domain === "conduit") fittingFaces.set(el.id, resolved.faces);
       } catch (err) {
         console.error("[bim-ifc] fitting geometry did not resolve; exported as a leg to each port", { fittingId: el.id, err });
@@ -2765,9 +2811,10 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       continue;
     }
     const where = hostedPoints(trunk, el.host.s, el.host.side, el.host.dir, el.host.face, el.host.t, undefined, el.host);
-    push(branchesOn, trunk.id, { fitting: el, at: where.onAxis, outward: where.outward });
+    const joint = measuredTapDepth(el) !== null ? where.branch : where.onAxis;
+    push(branchesOn, trunk.id, { fitting: el, at: joint, outward: where.outward });
     // In the fitting's own coordinates when it is on the trunk's level; otherwise at the fitting's point.
-    trunkOf.set(el.id, { trunkId: trunk.id, at: el.levelId === trunk.levelId ? where.onAxis : el.position, outward: where.outward, along: { x: trunk.end.x - trunk.start.x, y: trunk.end.y - trunk.start.y, z: trunk.end.z - trunk.start.z } });
+    trunkOf.set(el.id, { trunkId: trunk.id, at: el.levelId === trunk.levelId ? joint : el.position, outward: where.outward, along: { x: trunk.end.x - trunk.start.x, y: trunk.end.y - trunk.start.y, z: trunk.end.z - trunk.start.z } });
   }
   // An inline item (a valve, a cleanout, a drip leg) sits on a pipe that stays one piece through it, and the kernel
   // stores no ports on it. It has a face at each end of its laying length along the pipe: the item gets a port there
@@ -3208,7 +3255,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
     report: {
       schema, counts, byEntity, skipped, warnings, globalIds: guids.byRecord,
       ...(keptSetsOutOfProfile > 0 ? { notes: [`${keptSetsOutOfProfile === 1 ? "1 set" : `${keptSetsOutOfProfile} sets`} kept from imported IFC files left out: the IFC4 architecture profile writes the model's own fields only. Export IFC4X3_ADD2 to keep them.`] } : {}),
+      ...(evidenceIds ? { recordEvidence: recordEvidence(model, evidenceIds, guids.byRecord, leftOut, records !== undefined) } : {}),
     },
   };
 }
-

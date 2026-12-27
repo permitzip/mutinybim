@@ -233,6 +233,13 @@ describe("sightline drawings", () => {
   const report = sightlineVisibility(m, { eye: eyeSouth(30), targets: ["unit"] });
   const unit = report.targets[0]!;
 
+  it("copies the requested plan disciplines without keeping a reference to the caller's list", () => {
+    const showInDisciplines = ["architecture"];
+    const commands = sightlineSectionCommands(report, unit, { viewId: "limited", name: "Study", showInDisciplines });
+    showInDisciplines.push("electrical");
+    expect(commands[0]).toMatchObject({ props: { section: { showInDisciplines: ["architecture"] } } });
+  });
+
   it("cuts a section along the critical sightline with the eye, both lines and the clearance dimension, in the section's frame", () => {
     const cmds = sightlineSectionCommands(report, unit, { viewId: "sec-vp1", name: "VP-1 Sightline", label: "VP-1" });
     const after = runCmds(m, cmds);
@@ -240,6 +247,7 @@ describe("sightline drawings", () => {
     expect(view).toMatchObject({ kind: "view", viewType: "section", props: { phaseId: report.phaseId, phaseFilterId: "pf-complete" } });
     const section = view!.kind === "view" ? view!.props?.section : undefined;
     // The cut starts 6 ft behind the eye and runs north toward the unit.
+    expect(section).not.toHaveProperty("showInDisciplines");
     expect(section!.start.x).toBeCloseTo(20 * FT, 3);
     expect(section!.start.y).toBeCloseTo(-36 * FT, 0);
     expect(section!.end.y).toBeGreaterThan(box(m).max.y);

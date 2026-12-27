@@ -4,7 +4,8 @@ import { GameWalkController } from "../src/game-walk";
 import { PersonFigure } from "../src/walk-person";
 import { Wardrobe } from "../src/walk-avatars";
 import { WalkTogether, WALK_HISTORY_WAIT_MS, type Walker, type WalkPose } from "../src/walk-together";
-import { HAND_ZONES, handShape, type HandZone } from "../src/walk-hand-shape";
+import { HAND_ZONES, type HandZone } from "../src/walk-hand-shape";
+import { madeHands } from "./made-hands";
 import { WalkHands } from "../src/walk-hands";
 
 const headHeight = (body: THREE.Object3D) => new THREE.Box3().setFromObject(body).max.y;
@@ -309,6 +310,7 @@ it.each(["door", "thermostat", "part"] as const)("shows one visible reach for a 
 });
 
 it("accents both first-person gloves in the colour other walkers see, over the same graphite for everyone", () => {
+  madeHands();
   const scene = new THREE.Scene();
   const share = new WalkTogether(scene, jest.fn(), jest.fn());
   const pose = { x: 1, y: 0, z: -3, yaw: 0, pitch: 0, eyeHeight: 1.65 };
@@ -330,7 +332,7 @@ it("accents both first-person gloves in the colour other walkers see, over the s
     const mesh = hands.group.children[0];
     if (!(mesh instanceof THREE.SkinnedMesh)) throw new Error("Missing hands");
     const tints = mesh.geometry.getAttribute("color");
-    const { zone } = handShape();
+    const { zone } = madeHands();
     const want = shell.material.color;
     for (const first of [0, zone.length]) {
       const lightestOf = (on: HandZone) => Array.from(zone, (z, i) => (z === on ? new THREE.Color().fromBufferAttribute(tints, first + i) : null)).filter((c) => c !== null)

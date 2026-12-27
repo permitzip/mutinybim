@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { asElementId, elementsOfKind, linkedServiceKind, type BimElement, type LinkedServiceKind, type LinkedStraightBody, type LinkedSurfaceSource, type UnitSystem } from "@permitzip/bim-kernel";
+import { asElementId, linkedServiceKind, type BimElement, type LinkedServiceKind, type LinkedStraightBody, type LinkedSurfaceSource, type UnitSystem } from "@permitzip/bim-kernel";
 import { aabbOfPoints, aabbOverlap, growAabb, type Aabb } from "@permitzip/bim-pack/runtime";
 import { codeRecordIds } from "../code-record";
 import { roofFramingOf } from "../wood-roof/roof-framing-from-model";
@@ -101,7 +101,9 @@ export function linkedServiceContactsOf(elements: Elements, hostIds: readonly st
       if (!whole || !aabbOverlap(whole, box)) return;
       near++;
       const ref: LinkedServiceRef = { modelId: source.modelId, globalId: el.globalId, name: el.name || el.ifcClass, ifcClass: el.ifcClass };
-      const run = el.straight ? linkedRun(`linked:${source.modelId}:${i}:${el.globalId}`, el.straight) : null;
+      let id = `linked:${source.modelId}:${i}:${el.globalId}`;
+      while (elements[id] || runs.has(id)) id += ":";
+      const run = el.straight ? linkedRun(id, el.straight) : null;
       if (run) { runs.set(run.id, { ref, run }); return; }
       const why = service === "run" ? "only the box round it could be read, and that box reaches this member" : `a linked ${service === "fitting" ? "fitting" : "unit"} is read by the box round it, and that box reaches this member`;
       for (const h of hosts) {
@@ -115,9 +117,8 @@ export function linkedServiceContactsOf(elements: Elements, hostIds: readonly st
     return { modelId: source.modelId, label: source.label, revision: source.revision ?? null, services, measured, near };
   });
   if (runs.size && hosts.length) {
-    const ours = [...elementsOfKind(elements, "run_segment"), ...elementsOfKind(elements, "run_fitting"), ...elementsOfKind(elements, "part")].filter((e) => !isWoodTruss(elements, e));
     // Our own holes count toward the spacing between holes, so they are read too.
-    const read = serviceContactsOf(elements, hosts.map((h) => h.id), units, { ...options, services: [...ours, ...[...runs.values()].map((r) => r.run)] });
+    const read = serviceContactsOf(elements, hosts.map((h) => h.id), units, { ...options, services: [...runs.values()].map((r) => r.run) });
     for (const n of read.notChecked) notChecked.add(n);
     for (const { serviceId, systemId: _own, ...c } of read.contacts) { const hit = runs.get(serviceId); if (hit) contacts.push({ ...c, linked: hit.ref, service: "run" }); }
   }

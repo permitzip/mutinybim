@@ -8,7 +8,7 @@ import { evaluateExitWidth, type ExitWidthReport, type ExitWidthSpec } from "@pe
 import {
   checkGutterCoverage, type GutterCoverage, type GutterCoverageSpec,
   checkOpenSpaceBoundaries, type OpenSpaceBoundariesSpec, type OpenSpaceBoundary, type OpenSpaceBoundariesResult,
-  asStair, checkInsulationFit, checkInsulationPenetration, checkStairArrival, DOOR_CLEARANCE_RULES, STAIR_ARRIVAL_RULE,
+  asStair, checkInsulationFit, checkInsulationPenetration, checkStairArrival, DOOR_CLEARANCE_RULES, STAIR_ARRIVAL_RULE, sweepWallRule,
   type DoorLandingBasis, type StairArrivalResult, type InsulationFitResult, type InsulationFitSpec,
   type InsulationPenetrationResult, type InsulationPenetrationSpec,
 } from "@permitzip/bim-pack-architecture";
@@ -16,7 +16,7 @@ import { withDefaultModelStatePacks, withModelStatePacks } from "@permitzip/bim-
 import { arrivalReadIssue, previousArrivalReaders } from "./stair-reads";
 export type { DecisionReview } from "@permitzip/bim-lint";
 import { layerThicknessRule } from "@permitzip/bim-pack-architecture";
-import { clashComparisonKey, DUPLICATE_PIPE_RULE, NEARBY_FAMILY_RULE, prepareClashDecision, type DecisionReview, type Steps, ALL_RULES, findingId, finish, stepsWithin, findingOnLevel, LintEngine, ruleNotChecked, activeLintRules, ruleOverrideProblems, type RuleParamValue, effectiveLintConfig, inspectLintRules, linkedIndexesFromSources, notCheckedWords, planRuleSettings, readLintConfig, ruleSettingSources, rulesFor, rulesTurnedOff, type RuleDef, type RuleTurnedOff, type Finding, type LinkedRef, type RuleParamEntry, type RuleSettingPatch, type RuleSettingSource, type Ruleset, type Severity } from "@permitzip/bim-lint";
+import { clashComparisonKey, DUPLICATE_PIPE_RULE, NEARBY_FAMILY_RULE, prepareClashDecision, type DecisionReview, type Steps, ALL_RULES, findingId, finish, stepsWithin, findingOnLevel, LintEngine, ruleNotChecked, activeLintRules, ruleOverrideProblems, type RuleParamValue, effectiveLintConfig, inspectLintRules, linkedIndexesFromSources, notCheckedWords, planRuleSettings, readLintConfig, RULESETS, constructabilityOptionsProblem, constructabilityReview, type ConstructabilityCategory, type ConstructabilityOptions, type ConstructabilityReview, ruleSettingSources, rulesFor, rulesTurnedOff, type RuleDef, type RuleTurnedOff, type Finding, type LinkedRef, type RuleParamEntry, type RuleSettingPatch, type RuleSettingSource, type Ruleset, type Severity } from "@permitzip/bim-lint";
 import {
   DEFAULT_SETTINGS,
   MAX_REFERENCE_TRIANGLES,
@@ -81,6 +81,8 @@ import { move, uses } from "./kit-move";
 import { ScriptReadError, sliceAsModel, sliceHoldsAll, type ModelSlice } from "./slice";
 import { ScriptBuildError, comparingResults, onCompleteWorking, onUneditedInput, onWorking, onWorkingWithTouched, reportKeys, sliceOf } from "./working";
 import { floorFinishCoverage } from "./floor-finish-coverage";
+import { readFindingLedger, type FindingLedgerSpec } from "./finding-trace";
+import type { FindingTrace } from "@permitzip/bim-kernel/findings";
 import { servicesIn } from "./services-in";
 import { orphanRuns, type OrphanRunsOptions, type OrphanRunsReport } from "./kit-reachability";
 import { whichChanged, type WhichChangedReport, type WhichChangedSpec } from "./which-changed";
@@ -95,6 +97,8 @@ import { RISK_BUCKETS, RISK_SOURCES, evaluateRiskReport, openQuestionsOf, type R
 export type { GroupedLintOptions, GroupedLintReport, LintFindingGroup, LintFindingSample, LintRuleCheck } from "./grouped-lint";
 export { evaluateRiskReport, RISK_SOURCES } from "./risk-report";
 export type { RiskBucket, RiskBucketKind, RiskLocatedBy, RiskReport, RiskSource } from "./risk-report";
+export { CONSTRUCTABILITY_CATEGORIES, CONSTRUCTABILITY_CATEGORY_WORDS } from "@permitzip/bim-lint";
+export type { ConstructabilityCategory, ConstructabilityFinding, ConstructabilityLevelRow, ConstructabilityNotChecked, ConstructabilityReview, ConstructabilityRuleRow } from "@permitzip/bim-lint";
 
 export type { GutterCoverage, GutterCoverageSpec };
 export type { OpenSpaceBoundariesSpec, OpenSpaceBoundary, OpenSpaceBoundariesResult };
@@ -209,7 +213,7 @@ const WALL_ATTACHMENT_RULES = ["wall-junction-target", "wall-junction-coverage",
 
 // These reviews run only when requested by clash type or by the rule ID
 // returned in a finding. Keep them out of ordinary coordination runs.
-const REVIEWS_ON_REQUEST = [DUPLICATE_PIPE_RULE, NEARBY_FAMILY_RULE, layerThicknessRule];
+const REVIEWS_ON_REQUEST = [DUPLICATE_PIPE_RULE, NEARBY_FAMILY_RULE, layerThicknessRule, sweepWallRule];
 const reviewsNamed = (only: readonly string[] | null | undefined) => REVIEWS_ON_REQUEST.filter((rule) => only?.includes(rule.id));
 
 const RULES_FOR_TYPE: Readonly<Record<ClashType, readonly string[]>> = {
@@ -328,6 +332,8 @@ export interface ClashReportSpec extends ClashCheckSpec {
 }
 
 export interface RawClashReportOptions {
+  /** The host supplied only one level or zone, independent of the report filter. */
+  readonly partialModel?: boolean;
   /** Compare against the input snapshot using the same scope and filters. */
   readonly compare?: boolean;
   readonly scope?: ClashScope;
@@ -474,7 +480,7 @@ function inches(m: Measure, what: string): number {
   return measureIn(m, "mm") * IN_PER_MM;
 }
 
-const ALL_RULESETS: readonly Ruleset[] = ["default", "coordination", "documents", "issue"];
+const ALL_RULESETS: readonly Ruleset[] = RULESETS;
 
 /** The rule sets that run each rule. */
 function rulesetsByRule(): ReadonlyMap<string, readonly Ruleset[]> {
@@ -709,6 +715,7 @@ function* scopedClashSteps(
   linkedSources?: readonly LinkedSurfaceSource[],
   unavailable?: RuleNotRun[],
   belowThreshold?: Set<string>,
+  checked?: Set<string>,
 ): Steps<readonly Finding[]> {
   const scope: ClashScope = options.scope ?? "all";
   const ids =
@@ -785,14 +792,16 @@ function* scopedClashSteps(
     : only;
   yield;
   yield* engine.buildSteps(model, linkedIndexes);
+  const coverage = { partial: !!options.partialModel || (!!slice && !slice.complete) };
   const raw = yield* engine.checkSteps({
-    config,
+    config, ...coverage,
     ...(slice ? { readIssue: (el: BimElement) => arrivalReadIssue(slice, model, el) } : {}),
     ...(ids && ids.length > 0 ? { ids } : {}),
     ...(running ? { onlyRules: running } : {}),
   });
   // Ask the engine that just ran, so the linked models, settings and words are the ones the editor's coverage panel shows.
-  for (const { rule, title, reason } of unavailable ? engine.availability(config) : []) {
+  for (const { rule, title, reason, notChecked } of unavailable || checked ? engine.availability(config, coverage) : []) {
+    if (reason === null && !notChecked && (!running || running.includes(rule)) && !coverage.partial) checked?.add(rule);
     if (reason !== null && (!rules || rules.has(rule))) unavailable?.push({ rule, title, reason: slice && !slice.complete ? `${reason} (in what this script read)` : reason });
   }
   // Not from the engine: with a review run on request it holds only the rules the types keep.
@@ -1123,11 +1132,14 @@ function clashSummary(
     bySeverity[f.severity] += 1;
     byRule[f.rule] = (byRule[f.rule] ?? 0) + 1;
   }
-  // The host checks its own model, independently of the script's reads. A
-  // level filter (optionally narrowed to a zone) still limits an "all" report.
+  // A named rule that needs complete kinds can be unavailable on a partial host
+  // read even when the touched elements are present. Do not present its zero as a
+  // complete check. Other rules load their own inputs and need no warning.
+  const limitedHostRead = options.partialModel && options.onlyRules?.some(id =>
+    activeLintRules().find(rule => rule.id === id)?.partialModelReadIssue?.(model, { holdsAll: () => false }));
   const warning = slice && !slice.complete
     ? PARTIAL_CLASH_WARNING
-    : scope === "all" && options.level
+    : limitedHostRead || (scope === "all" && options.level)
       ? "This report is limited to a level or zone. Remove the level and zone filters to check the whole model."
       : undefined;
   const capped = options.maxFindings !== undefined && options.maxFindings > MAX_CLASH_FINDINGS && all.length > MAX_CLASH_FINDINGS
@@ -1446,9 +1458,54 @@ const RISK_CLASH_OPTIONS = knownOptionKeys<NonNullable<RiskReportSpec["clashes"]
 });
 const RISK_OPTIONS = knownOptionKeys<RiskReportSpec>({ sources: true, clashes: true, bucket: true, levels: true, rooms: true, units: true, maxBuckets: true });
 
+/** `checks.constructability`: which levels and categories to count, and how many findings to list. */
+export interface ConstructabilitySpec {
+  /** Level names or ids. Findings on other levels are counted in `outside`. Absent: every level; an empty list is refused. */
+  readonly levels?: readonly string[];
+  /** Only these categories (`CONSTRUCTABILITY_CATEGORIES`). Absent: all; an empty list is refused. */
+  readonly categories?: readonly ConstructabilityCategory[];
+  /** Leave out findings below this severity (default "info": keep all). */
+  readonly minSeverity?: Severity;
+  /** How many findings to list, 0 to 1000 (default 200). The counts always cover every finding. */
+  readonly maxFindings?: number;
+  /** Check against attached linked models too (default true when any is attached). */
+  readonly includeLinked?: boolean;
+}
+
+const CONSTRUCTABILITY_OPTIONS = knownOptionKeys<ConstructabilitySpec>({ levels: true, categories: true, minSeverity: true, maxFindings: true, includeLinked: true });
+
 const REGISTER_OPTIONS = knownOptionKeys<CompareRegistersSpec>({ a: true, b: true, key: true, fields: true });
 const REGISTER_SIDE_OPTIONS = knownOptionKeys<RegisterSide>({ name: true, rows: true });
 const OPEN_SPACE_BOUNDARY_OPTIONS = knownOptionKeys<OpenSpaceBoundariesSpec>({ slabId: true, spaceIds: true });
+
+/** Pass the coverage of this same engine run to the finding ledger. */
+export function runClashCheck(ctx: ScriptContext, spec: ClashCheckSpec, checked?: Set<string>): readonly Finding[] {
+  const raw = toRawOptions(spec);
+  return onWorkingWithTouched(ctx, "checks.clashes", (model, touchedIds) => {
+    const slice = sliceOf(ctx);
+    const reach = touchedScopeOf(model, raw, touchedIds);
+    const unavailable: RuleNotRun[] = [];
+    const all = finish(scopedClashSteps(model, raw, reach?.ids ?? touchedIds, slice, undefined, unavailable, undefined, checked));
+    if (!comparingResults(ctx)) {
+      const cut = touchedScopeWarning(reach);
+      if (cut) ctx.report("Clash check scope cut short", cut);
+      const seen = reportKeys(ctx);
+      if (slice && !slice.complete && !seen.has("partial-clashes")) {
+        ctx.report("Clash check scope", PARTIAL_CLASH_WARNING);
+        seen.add("partial-clashes");
+      }
+      // A later check can cover other rules, or a model or setting changed earlier in this script.
+      const reportNew = (label: string, entries: readonly (RuleTurnedOff | RuleNotRun)[]) => {
+        const added = entries.filter((entry) => !seen.has(JSON.stringify(entry)));
+        if (added.length > 0) ctx.report(label, added);
+        for (const entry of added) seen.add(JSON.stringify(entry));
+      };
+      reportNew("Rules the stored settings turned off", clashRulesTurnedOff(model, raw));
+      reportNew("Rules that did not run", namedNotRun(raw, unavailable));
+    }
+    return spec.maxFindings !== undefined ? all.slice(0, clashFindingCap(spec.maxFindings)) : all;
+  });
+}
 
 export const checks = {
   move,
@@ -1593,6 +1650,30 @@ export const checks = {
     return onCompleteWorking(ctx, "checks.fallHazards", (model) => readFallHazards(model, spec));
   },
   /**
+   * The details that often turn into RFIs: the `constructability` rule set (wall tops short of the
+   * structure, ceilings through the roof, bad slab openings, service clearances, blocked doors,
+   * unsupported equipment, open duct and pipe ends) over the whole model, each finding counted once
+   * by category and level. Says what it could not judge beside the counts. Read only; needs
+   * `reads: { all: true }`. Raise a question on a finding with `documents.addQuestion`.
+   */
+  constructability(ctx: ScriptContext, spec: ConstructabilitySpec = {}): ConstructabilityReview {
+    if (spec === null || typeof spec !== "object" || Array.isArray(spec)) throw new ScriptBuildError("checks.constructability takes an options object, e.g. { levels: [\"Level 2\"] }.");
+    assertKnownOptions(spec, CONSTRUCTABILITY_OPTIONS, "checks.constructability");
+    if (spec.includeLinked !== undefined && typeof spec.includeLinked !== "boolean") throw new ScriptBuildError("checks.constructability: includeLinked is true or false.");
+    return onCompleteWorking(ctx, "checks.constructability", (model) => {
+      const options: ConstructabilityOptions = {
+        ...(spec.levels !== undefined ? { levels: spec.levels } : {}),
+        ...(spec.categories !== undefined ? { categories: spec.categories } : {}),
+        ...(spec.minSeverity !== undefined ? { minSeverity: spec.minSeverity } : {}),
+        ...(spec.maxFindings !== undefined ? { maxFindings: spec.maxFindings } : {}),
+      };
+      const problem = constructabilityOptionsProblem(model, options);
+      if (problem) throw new ScriptBuildError(`checks.constructability: ${problem}`);
+      const sources = spec.includeLinked === false ? [] : sliceOf(ctx)?.linkedSources ?? [];
+      return constructabilityReview(model, { ...options, ...(sources.length > 0 ? { linked: linkedIndexesFromSources(sources) } : {}) });
+    });
+  },
+  /**
    * Which disciplines the whole model draws, by each element's class, with element counts and the elements no
    * class recognizes (by kind). The editor's Focused layout reads the same to choose its trade tabs.
    */
@@ -1618,31 +1699,7 @@ export const checks = {
   },
   /** Every matching finding (worst first): rule, elements, location and fix hint. Routed services are checked against native roof solids, including slopes. Supports filtering by `types`, `minSeverity`, `scope`, tolerances, `maxFindings`, and `onlyRules` (run the named rules and no others). */
   clashes(ctx: ScriptContext, spec: ClashCheckSpec = {}): readonly Finding[] {
-    const raw = toRawOptions(spec);
-    return onWorkingWithTouched(ctx, "checks.clashes", (model, touchedIds) => {
-      const slice = sliceOf(ctx);
-      const reach = touchedScopeOf(model, raw, touchedIds);
-      const unavailable: RuleNotRun[] = [];
-      const all = finish(scopedClashSteps(model, raw, reach?.ids ?? touchedIds, slice, undefined, unavailable));
-      if (!comparingResults(ctx)) {
-        const cut = touchedScopeWarning(reach);
-        if (cut) ctx.report("Clash check scope cut short", cut);
-        const seen = reportKeys(ctx);
-        if (slice && !slice.complete && !seen.has("partial-clashes")) {
-          ctx.report("Clash check scope", PARTIAL_CLASH_WARNING);
-          seen.add("partial-clashes");
-        }
-        // A later check can cover other rules, or a model or setting changed earlier in this script.
-        const reportNew = (label: string, entries: readonly (RuleTurnedOff | RuleNotRun)[]) => {
-          const added = entries.filter((entry) => !seen.has(JSON.stringify(entry)));
-          if (added.length > 0) ctx.report(label, added);
-          for (const entry of added) seen.add(JSON.stringify(entry));
-        };
-        reportNew("Rules the stored settings turned off", clashRulesTurnedOff(model, raw));
-        reportNew("Rules that did not run", namedNotRun(raw, unavailable));
-      }
-      return spec.maxFindings !== undefined ? all.slice(0, clashFindingCap(spec.maxFindings)) : all;
-    });
+    return runClashCheck(ctx, spec);
   },
   /**
    * Beams, pipes, ducts, fittings, accessories, parts and floor-standing components in a door's clear floor: its leaf swing
@@ -1674,6 +1731,17 @@ export const checks = {
     if (spec.compare !== undefined && typeof spec.compare !== "boolean") throw new ScriptBuildError("Set compare to true or false.");
     const raw = { ...toRawOptions(spec), ...(spec.compare ? { compare: true } : {}) };
     return onWorkingWithTouched(ctx, "checks.clashReport", (model, touchedIds) => evaluateClashReport(model, raw, touchedIds, sliceOf(ctx)));
+  },
+  /**
+   * The finding ledger for some elements (#2261): each finding about them (clashes checked near them, the model's own
+   * sources, and every decision on file that names them), where it stands on this copy (`open`, `accepted_known`,
+   * `waived`, `deferred_to_stage`, `override`, `earlier_version`, `lapsed`), who decided, when and why, and the
+   * questions and determinations it links to (cited in the reason, linked by a typed link, or answering a cited
+   * question). `found` says whether a source reported it on this run (null: its source wasn't read). Reads only;
+   * a person records a decision (`record_finding_disposition`). Needs the whole model (`reads: { all: true }`).
+   */
+  findingLedger(ctx: ScriptContext, spec: FindingLedgerSpec = {}): FindingTrace {
+    return readFindingLedger(runClashCheck, ctx, spec);
   },
   /** Compare scheduled quantities with placed parts and check every part's required service ports. */
   partInventory(ctx: ScriptContext, spec: PartInventorySpec): PartInventoryReport {

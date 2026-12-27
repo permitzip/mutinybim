@@ -50,7 +50,7 @@ describe("reference-finds-options", () => {
     expect(names(searchReference(query, 3))).toContain(target);
   });
 
-  it.each(["G-920", "Central European letters", "accented letters", "Czech room names", "Latin Extended-A", "letters on a sheet", "Czech sheet note"])('"%s" finds the letters example first', (query) => {
+  it.each(["G-981", "Central European letters", "accented letters", "Czech room names", "Latin Extended-A", "letters on a sheet", "Czech sheet note"])('"%s" finds the letters example first', (query) => {
     expect(names(searchReference(query, 3))[0]).toBe("central-european-letters");
   });
 
@@ -130,6 +130,22 @@ describe("reference-finds-options", () => {
     expect(summary).toContain("There is no `ctx.model.elements`");
     expect(model?.example).toContain('ctx.model.ofKind("part")');
     expect(model?.example).toContain(".find(");
+  });
+
+  it.each(["DWG sheet", "DWG with images", "DXF with PDF", "CAD ZIP"])('"%s" finds the sheet exporter in the first three results', (query) => {
+    expect(names(searchReference(query, 3))).toContain("documents.exportModel");
+  });
+
+  it.each(["drawing zip", "package a drawing", "send a DXF", "CAD attachments", "sheet with pictures"])('"%s" finds a CAD export in the first three results', (query) => {
+    expect(names(searchReference(query, 3))).toContain("documents.exportModel");
+  });
+
+  it.each(["P-501", "G-075"])("finds the export example by its Showcase sheet %s", (sheet) => {
+    expect(names(searchReference(sheet, 3))).toContain("export-sheet-dwg");
+  });
+
+  it("keeps the CAD link recipe first when the user asks to link a drawing", () => {
+    expect(searchReference("link CAD")[0]?.name).toBe("CAD link");
   });
 
   // #802: the IFC recipe said "a script can't write or read a file" while documents.exportModel wrote IFC.

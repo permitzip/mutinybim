@@ -53,6 +53,7 @@ import { CONFIGURE_RTU, RTU_CONTROL_KIND } from "./automation/controls";
 import { RTU_GRAPHS, RTU_LAYOUTS } from "./automation/drawings";
 import { CAPACITY_TABLE_GRAPH, CAPACITY_TABLE_LAYOUT } from "./automation/drawing-capacity-table";
 import { EXPORT_TARGET_POINT } from "@permitzip/bim-kernel/formats";
+import { EQUIPMENT_VIEWS_GRAPH, EQUIPMENT_VIEWS_LAYOUT } from "./diagrams/equipment-views";
 import { DUCT_CUT_LIST_GRAPH, DUCT_CUT_LIST_LAYOUT } from "./fabrication/drawing";
 import { DUCT_BLANKS_EXPORT_TARGET } from "./fabrication/export-target";
 import { DUCT_CUT_LIST_CATALOG_ROW } from "./fabrication/record";
@@ -147,8 +148,34 @@ import { withLintRank } from "@permitzip/bim-lint";
 const BALANCE_LINT_RANK = 1000;
 import { executeDuctDesignCommand } from "./routing/duct-design-commands";
 
+const SURFACES: NetworkAdapterItem["surfaces"] = {
+  groups: {
+    duct: { label: "Duct default", color: 0x2f7fd8, roughness: 0.45, metalness: 0.35, realistic: { color: 0xb4babd, roughness: 0.42, metalness: 0.85 } },
+    duct_fitting: { label: "Duct fitting default", color: 0x2569b8, roughness: 0.45, metalness: 0.35, realistic: { color: 0xaeb4b7, roughness: 0.45, metalness: 0.85 } },
+    terminal: { label: "Air terminal default", color: 0xe9eef5, roughness: 0.6, metalness: 0.1, realistic: { color: 0xeceeec, roughness: 0.5, metalness: 0 } },
+    equipment: { label: "Equipment default", color: 0xb8c2cc, roughness: 0.24, metalness: 0.82, realistic: { color: 0xc3c8cb, roughness: 0.42, metalness: 0.35 } },
+  },
+  roles: { equipment: "equipment" },
+  parts: { mechanical_equipment: "equipment", air_terminal: "terminal", duct_accessory: "duct_fitting" },
+  runs: {
+    duct: {
+      segment: "duct", fitting: "duct_fitting",
+      material: (el) => {
+        const size = el.kind === "run_segment" ? el.size : el.ports[0]?.size;
+        return size?.shape === "round" ? "mechanical.spiral_duct" : "mechanical.galvanized_duct";
+      },
+    },
+  },
+  insulation: {
+    duct: "mechanical.duct_insulation_fsk",
+    pipe: "mechanical.pipe_insulation_elastomeric",
+    conduit: "mechanical.pipe_insulation_elastomeric",
+    profile: "mechanical.pipe_insulation_elastomeric",
+  },
+};
+
 /** `sourcesFor` / `connect` (round 15): the "+" grip on a diffuser, grille or unit offers the nearest ducts of its system and drops as one `connect_into`. */
-const ADAPTER: NetworkAdapterItem = { id: "mechanical", adapter: mechanicalAdapter, tree: AIR_TREE, translate: translateAir, sourcesFor: mechanicalSourcesFor, connect: mechanicalConnect };
+const ADAPTER: NetworkAdapterItem = { surfaces: SURFACES, id: "mechanical", adapter: mechanicalAdapter, tree: AIR_TREE, translate: translateAir, sourcesFor: mechanicalSourcesFor, connect: mechanicalConnect };
 
 const FIELDS: readonly FieldProviderRow[] = [
   { id: "mechanical", provider: MECHANICAL_FIELD_PROVIDER, rank: 40 },
@@ -265,8 +292,8 @@ export const MECHANICAL_CONTRIBUTIONS: readonly ErasedContribution[] = [
   contribute(MEASURE_RULE_POINT, [MECHANICAL_MEASURE_RULE]),
   contribute(SCHEMATIC_ROLE_GLYPH_POINT, MECHANICAL_SCHEMATIC_GLYPHS),
   contribute(NETWORK_COUPLING_POINT, MECHANICAL_NETWORK_COUPLINGS),
-  contribute(DIAGRAM_GRAPH_POINT, [AIR_SCHEMATIC_GRAPH_ROW, HYDRONIC_SCHEMATIC_GRAPH_ROW, HVAC_SYSTEM_SCHEMATIC_GRAPH_ROW, ...RTU_GRAPHS, UNIT_OPERATION_GRAPH, CAPACITY_TABLE_GRAPH, DUCT_CUT_LIST_GRAPH]),
-  contribute(DIAGRAM_LAYOUT_POINT, [AIR_SCHEMATIC_LAYOUT_ROW, HYDRONIC_SCHEMATIC_LAYOUT_ROW, HVAC_SYSTEM_SCHEMATIC_LAYOUT_ROW, ...RTU_LAYOUTS, UNIT_OPERATION_LAYOUT, CAPACITY_TABLE_LAYOUT, DUCT_CUT_LIST_LAYOUT]),
+  contribute(DIAGRAM_GRAPH_POINT, [AIR_SCHEMATIC_GRAPH_ROW, HYDRONIC_SCHEMATIC_GRAPH_ROW, HVAC_SYSTEM_SCHEMATIC_GRAPH_ROW, ...RTU_GRAPHS, UNIT_OPERATION_GRAPH, CAPACITY_TABLE_GRAPH, DUCT_CUT_LIST_GRAPH, EQUIPMENT_VIEWS_GRAPH]),
+  contribute(DIAGRAM_LAYOUT_POINT, [AIR_SCHEMATIC_LAYOUT_ROW, HYDRONIC_SCHEMATIC_LAYOUT_ROW, HVAC_SYSTEM_SCHEMATIC_LAYOUT_ROW, ...RTU_LAYOUTS, UNIT_OPERATION_LAYOUT, CAPACITY_TABLE_LAYOUT, DUCT_CUT_LIST_LAYOUT, EQUIPMENT_VIEWS_LAYOUT]),
   contribute(EXPORT_TARGET_POINT, [DUCT_BLANKS_EXPORT_TARGET]),
   contribute(VIEW_GRAPHICS_POINT, [HVAC_PLAN_OVERLAY_ROW]),
   contribute(SYMBOL_POINT, MECHANICAL_DETAIL_SYMBOLS),

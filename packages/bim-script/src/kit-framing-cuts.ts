@@ -165,15 +165,15 @@ export const contactInfo = (c: ServiceContact): ServiceContactInfo => ({
 
 /** The linked models this script was given, each by its placement: its elements, and the revision the host states. */
 function linkedSourcesOf(ctx: ScriptContext): readonly LinkedSurfaceSource[] {
-  const revisions = new Map(ctx.model.linkedModels().map((l) => [l.id, l.revision] as const));
-  const by = new Map<string, { label: string; model: string; elements: LinkedSurfaceSource["elements"][number][] }>();
+  const revisions = new Map(ctx.model.linkedModels().map((l) => [l.linkedPlacementId ?? l.id, l.revision] as const));
+  const by = new Map<string, { label: string; elements: LinkedSurfaceSource["elements"][number][] }>();
   for (const el of ctx.model.linkedElements()) {
     const id = el.linkedPlacementId ?? el.linkedModelId;
     const hit = by.get(id);
     if (hit) hit.elements.push(el);
-    else by.set(id, { label: el.linkedModelLabel, model: el.linkedModelId, elements: [el] });
+    else by.set(id, { label: el.linkedModelLabel, elements: [el] });
   }
-  return [...by].map(([modelId, l]) => { const revision = revisions.get(modelId) ?? revisions.get(l.model); return { modelId, label: l.label, elements: l.elements, ...(revision !== undefined ? { revision } : {}) }; });
+  return [...by].map(([modelId, l]) => { const revision = revisions.get(modelId); return { modelId, label: l.label, elements: l.elements, ...(revision !== undefined ? { revision } : {}) }; });
 }
 
 export const framingCuts = {

@@ -41,10 +41,10 @@ const kit = async (m: ModelState): Promise<FireBlockingInfo> => { let r: FireBlo
 let house: ModelState;
 /** A stair from x = 2 ft and a closet under its high end, from 8 ft to 15.78 ft: 15 treads of 280 mm. */
 const stairWithCloset = (ctx: ScriptContext, y: number, name: string, over: { readonly side?: boolean; readonly door?: "door" | "cased_opening" | null } = {}) => {
-  ids[`${name}Stair`] = building.stair(ctx, { level: ids.l1!, from: at(2, y), to: at(12, y), width: ft(3) });
+  const end = 2 + (15 * 280) / 304.8;
+  ids[`${name}Stair`] = building.stair(ctx, { level: ids.l1!, from: at(2, y), to: at(end, y), width: ft(3) });
   const T = 4.5 / 24;
   const wall = (from: [number, number], to: [number, number]) => building.wall(ctx, { level: ids.l1!, from: at(...from), to: at(...to), thickness: inch(4.5), height: ft(9) });
-  const end = 2 + (15 * 280) / 304.8;
   ids[`${name}Far`] = wall([8 - 2 * T, y - 1.5 - T], [end + 2 * T, y - 1.5 - T]);
   ids[`${name}End`] = wall([end + T, y - 1.5], [end + T, y + 1.5]);
   ids[`${name}Foot`] = wall([8 - T, y - 1.5], [8 - T, y + 1.5]);

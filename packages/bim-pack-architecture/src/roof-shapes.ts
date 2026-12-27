@@ -1,4 +1,4 @@
-import { signedPolygonArea, type Vec2 } from "@permitzip/bim-kernel";
+import { lengthText, signedPolygonArea, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
 import type { RoofSlopeZone } from "./roof-zones";
 
 /**
@@ -64,7 +64,7 @@ function convex(outline: readonly Vec2[]): boolean {
 const positive = (v: number) => Number.isFinite(v) && v > 0;
 
 /** The shape's planes over `outline`, lowest at 0, or why it can't be made. */
-export function roofShapeZones(outline: readonly Vec2[], shape: RoofShape): { readonly zones: readonly RoofSlopeZone[] } | { readonly refused: string } {
+export function roofShapeZones(outline: readonly Vec2[], shape: RoofShape, units?: UnitSystem): { readonly zones: readonly RoofSlopeZone[] } | { readonly refused: string } {
   if (outline.length < 3 || !convex(outline)) return { refused: `A ${shape.form.replace("_", " ")} roof is drawn on an outline with no inside corner. Draw one roof for each ridge and let them meet in valleys.` };
   const inward = signedPolygonArea(outline) > 0 ? 1 : -1;
   const edges = outline.map((a, i) => {
@@ -94,12 +94,12 @@ export function roofShapeZones(outline: readonly Vec2[], shape: RoofShape): { re
   const at = (k: number): Vec2 => ({ x: u.x * k, y: u.y * k });
   if (shape.form === "gambrel") {
     if (!positive(shape.upperRise) || !(shape.lowerRise > shape.upperRise)) return { refused: "A gambrel's lower rise is above its upper rise, and both are above 0." };
-    if (!positive(shape.breakMm) || shape.breakMm >= run) return { refused: `The break is between the eave and the ridge: less than ${Math.round(run)} mm in.` };
+    if (!positive(shape.breakMm) || shape.breakMm >= run) return { refused: `The break must be between the eave and the ridge, less than ${lengthText(run, units)} from the eave.` };
     const base = (shape.lowerRise - shape.upperRise) * shape.breakMm;
     return { zones: lowest(outline, [through(u, shape.lowerRise, at(s0), 0), through(u, shape.upperRise, at(s0), base), through(back, shape.upperRise, at(s1), base), through(back, shape.lowerRise, at(s1), 0)]) };
   }
   if (shape.form === "arched") {
-    if (!positive(shape.riseMm) || shape.riseMm > run) return { refused: `An arched roof rises more than 0 and at most half its span (${Math.round(run)} mm).` };
+    if (!positive(shape.riseMm) || shape.riseMm > run) return { refused: `An arched roof rises more than 0 and at most half its span (${lengthText(run, units)}).` };
     if (!Number.isInteger(shape.segments) || shape.segments < 3 || shape.segments > 24) return { refused: "Give 3 to 24 facets for an arched roof." };
     const R = (run * run + shape.riseMm * shape.riseMm) / (2 * shape.riseMm);
     const half = Math.asin(Math.min(1, run / R));
@@ -117,7 +117,7 @@ export function roofShapeZones(outline: readonly Vec2[], shape: RoofShape): { re
   const t = outline.map((p) => p.x * n.x + p.y * n.y);
   const [t0, t1] = [Math.min(...t), Math.max(...t)];
   const g = shape.gabletMm;
-  if (!positive(g) || g >= run || 2 * g >= t1 - t0) return { refused: `The gablet is between the end eave and the ridge: less than ${Math.round(Math.min(run, (t1 - t0) / 2))} mm in.` };
+  if (!positive(g) || g >= run || 2 * g >= t1 - t0) return { refused: `The gablet must be between the end eave and the ridge, less than ${lengthText(Math.min(run, (t1 - t0) / 2), units)} from the end eave.` };
   const pt = (x: number, y: number): Vec2 => ({ x: u.x * x + n.x * y, y: u.y * x + n.y * y });
   const mid = (s0 + s1) / 2;
   const side = (e: number, k: number) => [pt(e, t0), pt(e + k * g, t0 + g), pt(mid, t0 + g), pt(mid, t1 - g), pt(e + k * g, t1 - g), pt(e, t1)];

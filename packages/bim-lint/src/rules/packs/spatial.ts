@@ -1,10 +1,11 @@
-import { DEDICATED_SPACE_RULE, clearanceDepth, clearanceFaceElevation, clearancePurpose, derivedZonesOfHost, derivedZoneTop, disciplineOfCategory, elementsOfKind, hostName, hostState, hostWord, isAnalyticalStandIn, lengthText, partBaseMm, partClearances, partSweep, unitSystemOf, type BimElement, type Discipline, type PartInstance, type PlacedClearance, type PartPosition, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { ADDON_HOSTED_ELEMENT_KINDS, DEDICATED_SPACE_RULE, clearanceDepth, clearanceFaceElevation, clearancePurpose, derivedZonesOfHost, derivedZoneTop, disciplineOfCategory, elementsOfKind, hostName, hostState, hostWord, isAnalyticalStandIn, lengthText, partBaseMm, partClearances, partSweep, unitSystemOf, type BimElement, type Discipline, type PartInstance, type PlacedClearance, type PartPosition, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { sweepHasReach, sweptEnclosure } from "../../clearance-reach";
 import { openingKeepOutZones, type Opening } from "@permitzip/bim-kernel";
 import { measurePair, prismConvex, type Aabb, type Convex } from "../../geometry/convex";
 import { linkedClearanceMiss, linkedTopAt } from "../../geometry/linked-faces";
 import type { BodyRecord } from "../../index-state";
 import { depthText, enoughDepthMm } from "../../measure-bodies";
+import { storedDuct } from "../../stored-mechanical";
 import { convexHull2, sweepWitnessPieces } from "../../shapes";
 import type { LinkedElement, LinkedKind } from "../../types";
 import { clip, feet } from "../format";
@@ -55,7 +56,7 @@ function intruders(ctx: RuleContext, part: PartInstance, box: Aabb): BodyRecord[
   return ctx.bodiesNear(box).filter((b) => {
     if (b.elementId === part.id || b.kind === "roof") return false;
     if (b.linked) return ctx.config.include_linked && !(b.linkedKind && NOT_SOLID.has(b.linkedKind));
-    if (b.elementId === null) return false;
+    if (b.elementId === null || !ctx.coexists(part.id, b.elementId)) return false;
     const el = ctx.model.elements[b.elementId];
     // The linked wall is the physical obstacle. Its analytical copy only bounds rooms for loads.
     if (isAnalyticalStandIn(el)) return false;
@@ -147,11 +148,11 @@ const SURROUNDS_NOTE = "Unverified, its linked outline wraps the equipment: ";
 
 /** Only use pieces to rule out contact when they cover the obstacle. */
 function piecesCoverObstacle(ctx: RuleContext, obstacle: BimElement | undefined): boolean {
+  const duct = obstacle && storedDuct(obstacle);
+  if (duct) return duct.profile.shape === "rect";
   switch (obstacle?.kind) {
     case "run_segment":
       return obstacle.size.shape === "rect";
-    case "duct_segment":
-      return obstacle.profile.shape === "rect";
     case "run_fitting":
     case "opening":
     case "beam":
@@ -270,6 +271,7 @@ export const clearanceRules: readonly RuleDef[] = [
     id: "clearance-intrusion",
     version: 3,
     pack: "clearance",
+    constructability: "no service clearance",
     severity: "error",
     title: "Something inside a part's clearance or an opening's fixed keep-out zone",
     scope: "element",
@@ -343,6 +345,7 @@ export const clearanceRules: readonly RuleDef[] = [
     id: "dedicated-space-intrusion",
     version: 1,
     pack: "clearance",
+    constructability: "no service clearance",
     severity: "error",
     title: "A duct, pipe or other foreign system in the dedicated space for electrical equipment (NEC 110.26(E))",
     scope: "element",
@@ -401,6 +404,9 @@ export const clearanceRules: readonly RuleDef[] = [
   },
 ];
 
+/** The kinds the Mechanical add-on stores under bare names. */
+const ADDON_HOSTED: ReadonlySet<string> = new Set(ADDON_HOSTED_ELEMENT_KINDS);
+
 /** The trade an element belongs to, for "foreign to the installation". */
 function disciplineOfElement(ctx: RuleContext, el: BimElement): Discipline | null {
   switch (el.kind) {
@@ -411,15 +417,10 @@ function disciplineOfElement(ctx: RuleContext, el: BimElement): Discipline | nul
     case "run_segment":
     case "run_fitting":
       return el.domain === "conduit" ? "electrical" : el.domain === "duct" ? "mechanical" : "plumbing";
-    case "duct_segment":
-    case "tap":
-    case "elbow":
-    case "terminal":
-    case "equipment":
     case "riser_segment":
       return "mechanical";
     default:
-      return null;
+      return ADDON_HOSTED.has(el.kind) ? "mechanical" : null;
   }
 }
 

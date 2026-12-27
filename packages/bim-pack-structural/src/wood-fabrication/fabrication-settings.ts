@@ -31,6 +31,9 @@ const issue = z.strictObject({
   revision: words(20),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "is a date like 2026-12-26"),
   note: words(200).optional(),
+  /** Highest number used for each prefix, including marks no longer in the list.
+   * An older list supplies just its issued marks. */
+  lastNumbers: z.record(z.string().regex(/^[A-Z]+$/), z.number().int().positive()).optional(),
   /** [mark, digest of its cuts, how many]. */
   marks: z.array(z.tuple([z.string().max(12), z.string().max(8), z.number().int().positive()])).max(700),
 });

@@ -164,6 +164,16 @@ export interface MaterialTextureMaps {
    * without room for them, keep `pattern`.
    */
   readonly scan?: true;
+  /**
+   * The scan is a cut-out of one tuft, with clear surroundings and its foot at the middle of the lower edge: a spray of
+   * leaves, a clump of blades. A Realistic view covers a body that wears it with many, each the size of the tile. `stem`:
+   * the id of the material that long thin bodies wear there instead, like the trunk of a tree drawn in one material.
+   */
+  readonly tufts?: { readonly stem?: string };
+  /** The average color a scan is moved to, #rrggbb, where the material's own `color` is one for drawings. */
+  readonly scanColor?: string;
+  /** The id of a material with `tufts`, which stand on top of a body that wears this one, close to the viewer: blades on a lawn. */
+  readonly topped?: string;
   /** What is painted on it (`painting.ts`), over its color. Used in place of the maps and pattern it covers. */
   readonly paint?: MaterialPaint;
   /** How `paint` is laid: `repeat` at its real tile size (the default), or `once`, fitted to each side it is on. */
@@ -360,6 +370,11 @@ export function materialRowProblems(items: readonly MaterialDef[]): string[] {
       if (item.textures.scan !== undefined && (item.textures.scan !== true || item.textures.albedo === undefined)) {
         out.push(`material ${item.id} textures.scan must be true, with an albedo map`);
       }
+      if (item.textures.tufts !== undefined && (item.textures.scan !== true || (item.textures.tufts.stem !== undefined && !item.textures.tufts.stem))) {
+        out.push(`material ${item.id} textures.tufts needs scan: true, and a material id as its stem if it has one`);
+      }
+      if (item.textures.scanColor !== undefined && !HEX_COLOR_RE.test(item.textures.scanColor)) out.push(`material ${item.id} textures.scanColor must be #rrggbb`);
+      if (item.textures.topped !== undefined && !item.textures.topped) out.push(`material ${item.id} textures.topped must be a material id`);
       if (item.textures.paint !== undefined) {
         const read = materialPaintSchema.safeParse(item.textures.paint);
         if (!read.success) out.push(`material ${item.id} textures.paint: ${read.error.issues[0]?.message ?? "can't be read"}`);

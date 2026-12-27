@@ -7,7 +7,7 @@
 import { installFirstPartyAddOns } from "../src";
 import { DEFAULT_SETTINGS, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, executeCommand, GEOMETRY_SOLID_PROGRAM_2_FEATURE, KINDS_ADDON_OWNED_FEATURE, PARTS_PACK_VALUES_FEATURE, withUpgradePolicy, type BimElement, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
-import { building, defineScript, runScript, sliceModel, structural, type ScriptContext } from "@permitzip/bim-script";
+import { building, units, defineScript, runScript, sliceModel, structural, type ScriptContext } from "@permitzip/bim-script";
 import example from "../../bim-script/examples/wood-engineering-checks";
 import { trussBearingCases, trussResultOf, WOOD_ENGINEERING_SHEET_ID, woodEngineeringOf, woodEngineeringRecords, woodEngineeringSheet, type WoodEngineeringRead } from "@permitzip/bim-pack-structural";
 
@@ -78,6 +78,30 @@ describe("a truss analysis", () => {
     expect(data.source).toMatch(/struct.wood_truss_analysis/);
     expect(r.findings).toEqual([]);
   });
+  it("rejects three supports sharing two bearings before editing either record, and accepts reordered keys", async () => {
+    const analysis = reads(model).truss_analysis!;
+    const type = Object.values(model.elements).find((e) => e.kind === "part_type")!;
+    const base = { truss: type.id, set: "Balanced snow", replace: true };
+    const three = await run(model, (ctx) => {
+      const { nds: _nds, ...input } = analysis.input;
+      structural.woodEngineering(ctx, { kind: "truss_analysis", name: "Three supports", id: analysis.id, revision: "B",
+        input: { ...input, supports: [{ joint: "A", kind: "pin" }, { joint: "B", kind: "roller" }, { joint: "C", kind: "roller" }] } });
+    });
+    const before = [three.elements[analysis.id], three.elements[type.id]];
+    const after = await run(three, (ctx) => {
+      try {
+        structural.trussReactions(ctx, { ...base, check: analysis.id, bearings: { A: "L", B: "L", C: "R" } });
+        throw new Error("Accepted a duplicate bearing");
+      } catch (e) {
+        if (!String(e).includes("exactly one support")) throw e;
+      }
+      // Apply a harmless edit so the runner commits any earlier staged writes.
+      building.level(ctx, { name: "Bearing refusal test", elevation: units.ft(60) });
+    });
+    expect([after.elements[analysis.id], after.elements[type.id]]).toEqual(before);
+    const valid = await run(model, (ctx) => { structural.trussReactions(ctx, { ...base, check: analysis.id, bearings: { C: "R", A: "L" } }); });
+    expect(reads(valid).truss_analysis!.findings).toEqual([]);
+  });
   it("says when the truss's reactions are no longer its own", async () => {
     const type = Object.values(model.elements).find((e) => e.kind === "part_type")!;
     const changed = await run(model, (ctx) => { const { data } = building.woodTrussData(ctx, type.id); building.setWoodTrussData(ctx, type.id, { ...data, bearings: data.bearings.map((b) => ({ ...b, cases: b.cases?.map((c) => ({ ...c, verticalN: c.verticalN * 0.9 })) })) }); });
@@ -87,6 +111,9 @@ describe("a truss analysis", () => {
     const x = (c: "W" | "R", downLb: number) => ({ set: "s", joint: "A", case: c, downLb, rightLb: 0 });
     expect(trussBearingCases({ reactions: [x("W", -100)] }, "s")).toEqual({ A: [{ case: "wind_up", verticalN: -444.8 }] });
     expect(trussBearingCases({ reactions: [x("W", 100)] }, "s")).toEqual({ A: [{ case: "wind_down", verticalN: 444.8 }] });
+    const named = trussBearingCases({ reactions: [{ ...x("W", 100), joint: "__proto__" }] }, "s");
+    expect(Object.getPrototypeOf(named)).toBeNull();
+    expect(named).toHaveProperty(["__proto__"], [{ case: "wind_down", verticalN: 444.8 }]);
     expect(trussBearingCases({ reactions: [x("R", 100)] }, "s")).toHaveProperty("refused");
   });
 });

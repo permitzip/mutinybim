@@ -36,7 +36,7 @@ import { WebSocketServer } from "ws";
 import { asRevision, branchModelId, buildSheetScene, buildSheetSceneFor, definitionTypes, demoSheetDefinition, documentIndex, elementValues, exampleRooftopUnit, executeCommand, isBranchId, isPartialApplySelection, parseBranchModelId, PICTURE_LIMITS, type Command, type DrawingItem, type ModelState, type RunSegment } from "@permitzip/bim-kernel";
 import { createDemoModel, createPlacedDemoModel } from "@permitzip/bim-pack-mechanical/seed";
 import { captureSnapshot, issueFromSnapshot, renderSheetPdf } from "@permitzip/bim-sheets";
-import { InMemoryBranchHost, kernelScheduleEvaluator, type SyncHub } from "@permitzip/bim-sync";
+import { InMemoryBranchHost, kernelScheduleEvaluator, presenceSender, type SyncHub } from "@permitzip/bim-sync";
 import { readRequestBody } from "./request-body";
 import { LocalMerges, proposeLocalBranch } from "./local-merges";
 import { seedShowcaseCopies } from "./showcase-copies";
@@ -468,12 +468,17 @@ async function handle(req: IncomingMessage, res: ServerResponse, clientJs: () =>
     const bytes = await readRequestBody(req);
     if (!Buffer.isBuffer(bytes)) return send(res, 400, "application/json", JSON.stringify({ error: "Invalid JSON body." }));
     try {
-      const body = JSON.parse(bytes.toString("utf8")) as Partial<EnqueueProposalInput>;
+      const parsed: unknown = JSON.parse(bytes.toString("utf8"));
+      const body: { readonly [K in keyof EnqueueProposalInput]?: unknown } = typeof parsed === "object" && parsed !== null ? parsed : {};
       if (!body.title || !body.agent || !Array.isArray(body.commands) || body.commands.length === 0) {
         return send(res, 400, "application/json", JSON.stringify({ error: "Provide title, agent, and at least one command." }));
       }
+      const id = body.id || undefined;
+      if (id !== undefined && typeof id !== "string") {
+        return send(res, 400, "application/json", JSON.stringify({ error: "Give the proposal's id as text, or leave it out." }));
+      }
       const created = await proposalQueue.enqueue({
-        ...(body.id ? { id: body.id } : {}),
+        ...(id ? { id } : {}),
         title: String(body.title),
         summary: String(body.summary ?? body.title),
         agent: String(body.agent),
@@ -498,15 +503,16 @@ async function handle(req: IncomingMessage, res: ServerResponse, clientJs: () =>
     const action = proposalAction[2]!;
     const bytes = await readRequestBody(req);
     if (!Buffer.isBuffer(bytes)) return send(res, 400, "application/json", JSON.stringify({ error: "Invalid JSON body." }));
-    let body: Record<string, unknown> = {};
+    let body: { readonly [K in "reviewVersion" | "actor" | "overrideDeterminationIds" | "note" | "elementId" | "keep"]?: unknown } = {};
     if (bytes.length > 0) {
       try {
-        body = JSON.parse(bytes.toString("utf8")) as Record<string, unknown>;
+        const parsed: unknown = JSON.parse(bytes.toString("utf8"));
+        if (typeof parsed === "object" && parsed !== null) body = parsed;
       } catch {
         return send(res, 400, "application/json", JSON.stringify({ error: "Invalid JSON body." }));
       }
     }
-    if (!body || typeof body.reviewVersion !== "string" || !body.reviewVersion) {
+    if (typeof body.reviewVersion !== "string" || !body.reviewVersion) {
       return send(res, 409, "application/json", JSON.stringify({ ok: false, message: "Reload the review queue to get the current proposal version." }));
     }
     const keep = isPartialApplySelection(body.keep) ? body.keep : null;
@@ -748,8 +754,8 @@ async function main() {
   });
 
   const wss = new WebSocketServer({ server, path: "/sync", maxPayload: 8 * 1024 * 1024 });
-  wss.on("connection", (socket) => {
-    const conn = { id: randomUUID(), send: (data: string) => socket.send(data) };
+  wss.on("connection", (socket, request) => {
+    const conn = { id: randomUUID(), send: presenceSender(socket, request.socket), yieldAfterWalkJoin: true };
     // One address serves Main and every branch (as the model server does): the first hello names the model.
     let joined: SyncHub | null = null;
     let queue: Promise<void> = Promise.resolve();

@@ -167,6 +167,25 @@ describe("the purchase list", () => {
 describe("prices", () => {
   const key = () => list(house).lines.find((l) => l.key.startsWith("panel/SAMPLE floor"))!;
   const row = (patch: Partial<PurchasePrice> = {}): PurchasePrice => ({ item: key().key, supplier: "SAMPLE Co.", unit: "ea", price: 10, currency: "USD", kind: "quote", quoted: key().buy, source: "SAMPLE quote", date: "2026-12-01", ...patch });
+  it("prices equal-size panels by grade in either application order", () => {
+    const apps = readWoodPanelsSettings(house.elements[panelsId]!).settings!.applications;
+    const osb = apps[0]!.panel;
+    const pair = apps.slice(0, 2).map((app, i) => ({ ...app, panel: { ...osb, name: "OSB", treatment: "T/F", grade: i ? "B" : "A" } }));
+    const model = (applications: typeof pair) => withValues(house, panelsId, woodPanelsValues({ applications }));
+    const first = model(pair);
+    const quotes = panels(first).buy.map((b) => {
+      const item = list(first).lines.find((l) => l.group === "panels" && l.item.includes("OSB, " + b.panel.grade + ","))!;
+      const price = b.panel.grade === "A" ? 19 : 27;
+      return row({ item: item.key, quoted: b.sheets + b.spare, price });
+    });
+    expect(new Set(quotes.map((q) => q.item)).size).toBe(2);
+    for (const m of [first, model([...pair].reverse())]) {
+      const r = list(priced(quotes, "2026-12-26", m));
+      expect(r.lines.filter((l) => l.group === "panels")).toHaveLength(2);
+      for (const q of quotes) expect(r.lines.find((l) => l.key === q.item)?.buy).toBe(q.quoted);
+      expect(r.totals.map((t) => t.amount.minor)).toEqual([quotes.reduce((sum, q) => sum + q.price * q.quoted! * 100, 0)]);
+    }
+  });
   it("never prices what nobody priced", () => {
     const r = list(priced([]));
     expect(r.lines.every((l) => l.price.status === "missing" && l.price.amount === null)).toBe(true);
