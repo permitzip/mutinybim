@@ -526,6 +526,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "A synthetic incoming-evidence board and portable brief, with an optional notes sheet showing confirmed and missing inputs.",
     topics: ["discipline", "intake board", "portable brief", "evidence", "missing items"],
   },
+  { name: "keep-some-changes", title: "Keep some of a proposal's changes", fixture: "showcase",
+    builds: "Stages the Showcase phone room proposal in memory: keeping door D108 without its new partition is refused, naming the partition; keeping three independent edits passes; keeping all is the same as applying it. Saves nothing.",
+    topics: ["review", "proposal", "keep", "drop", "partial apply", "partialApplyPlan", "dependency", "hosted door", "assistant changes"] },
   {
     name: "blocking-input",
     title: "Ask for the input every option waits on",
@@ -719,6 +722,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Mount a reader on a site bollard",
     builds: "Move the post and carry its reader at a fixed offset with equipment.place and onPart.",
     topics: ["onPart", "part host", "hosted device", "card reader", "bollard", "mount on part", "equipment.place", "move host"],
+  },
+  {
+    name: "shared-only-draft",
+    title: "Draft from the shared view only",
+    builds: "A report-only draft for an outside reader: public-note excerpts by page, and a count of the private notes it could not see. Showcase G-925 shows it for RPZ-1.",
+    topics: ["sharedOnly", "shared view", "private notes", "outside reader", "owner", "permit reviewer", "draft", "privacy"],
   },
   {
     name: "duct-dogleg",
@@ -2462,6 +2471,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Fall-hazard review of slab and roof edges",
     builds: "A small upper floor with a railing, a low parapet, an open edge, an open floor opening and a rooftop unit near the edge. Reports the unguarded runs, the opening and the unit nearby against a guard height and drop the script supplies. With the showcase option it reads the Showcase main building's floor, terrace and east roof instead and builds nothing.",
     topics: ["fall hazard", "unguarded edge", "slab edge", "roof edge", "parapet", "guard", "railing", "floor opening", "roof hatch", "rooftop unit", "safety review"],
+  },
+  {
+    name: "disciplines-in-use",
+    title: "Which disciplines the model draws",
+    builds: "Reads the disciplines a blank model draws (none yet), draws one wall (and a level if there is none) and reads again: Architecture joins the list. Counts come from each element's class; elements no class covers are counted by kind. The editor's Focused layout reads the same thing to choose its trade tabs.",
+    topics: ["disciplines", "trades", "disciplines in use", "which trades", "element classes", "focused layout", "trade tabs", "model summary"],
   },
   {
     name: "prestressed-double-tee",
