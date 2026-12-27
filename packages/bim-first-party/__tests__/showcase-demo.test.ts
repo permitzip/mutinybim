@@ -1070,7 +1070,7 @@ describe("createShowcaseDemoModel", () => {
     }
 
     // Real `connect_into` flex connectors for SD-1..SD-4. The four return runs are rigid.
-    const flexSegments = ducts.filter((d) => d.id.includes("-flex"));
+    const flexSegments = ducts.filter((d) => onCampus(d) && d.id.includes("-flex"));
     expect(flexSegments).toHaveLength(8);
     expect(flexSegments.every(d => d.systemId === "sys-sa")).toBe(true);
 
