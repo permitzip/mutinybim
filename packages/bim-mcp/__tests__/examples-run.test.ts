@@ -1938,7 +1938,7 @@ describe("examples: every showcase script runs through the core tools", () => {
     });
     expect(result.steps).toBe(0);
     const report = Object.fromEntries((result.report ?? []).map((r) => [r.label, r.value]));
-    const insulation = { kind: "wrap", thicknessMm: 38.1 };
+    const insulation = { kind: "wrap", thicknessMm: expect.closeTo(38.1, 8) };
     expect(report["North takeoff, bare trunk"]).toEqual({ tap: "g939-bare-t-f1", family: "duct.tap.conical", insulation, shell: "conical_tap", reason: null });
     expect(report["South takeoff, wrapped trunk"]).toEqual({ tap: "g939-wrapped-t-f1", family: "duct.tap.conical", insulation, shell: null, reason: "the trunk wrap is exported without a cutout for this tap" });
     const all = report["Every insulated fitting"] as { withShell: number; withoutShape: string[] };
