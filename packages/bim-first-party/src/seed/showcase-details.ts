@@ -22,6 +22,7 @@ import { measure, measureIn } from "@permitzip/bim-units";
 
 import { SERVICE_COORDINATION_WATER } from "./showcase-service-coordination";
 import { IFC_PITCHED_REDUCER_SYSTEM_ID } from "./showcase-ifc-pitched-reducer";
+import { VENT_OPEN_ENDS_DRAIN_SYSTEM, VENT_OPEN_ENDS_SYSTEM } from "./showcase-vent-open-ends";
 
 const IN = 25.4;
 const pt = (xIn: number, yIn: number): Vec2 => ({
@@ -747,8 +748,8 @@ export function appendShowcasePlumbingDetails(model: ModelState): ModelState {
           block: {
             template: "Legend",
             title: "PLUMBING LEGEND",
-            // The S-627 test bays are outside the building, as on its plumbing riser; G-938's imported drain is a demo of its own.
-            table: { kind: "legend", discipline: "plumbing", excludeSystemIds: [...SERVICE_COORDINATION_WATER, IFC_PITCHED_REDUCER_SYSTEM_ID] },
+            // The S-627 test bays, G-938 imported drain and P-118 vents are outside the building, as on its plumbing riser.
+            table: { kind: "legend", discipline: "plumbing", excludeSystemIds: [...SERVICE_COORDINATION_WATER, IFC_PITCHED_REDUCER_SYSTEM_ID, VENT_OPEN_ENDS_SYSTEM, VENT_OPEN_ENDS_DRAIN_SYSTEM] },
           },
         },
       ]

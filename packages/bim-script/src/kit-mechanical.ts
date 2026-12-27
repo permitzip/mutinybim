@@ -1379,7 +1379,7 @@ export interface CreateMechanicalSchematicViewSpec {
   readonly showInternalSections?: boolean;
   /** Draw logical control and signal interlock links alongside flow paths (default `true`). */
   readonly showControls?: boolean;
-  /** Optional subsystem scope filter (e.g. system id, equipment mark, or subsystem tag; max 40 chars). */
+  /** Subsystem or equipment focus (max 40 chars). On HVAC schematics, `"condensate"` shows logical drain links only. */
   readonly systemScope?: string;
   /** Optional additional diagram hints (`compact`, `maxWidthMm`, `phaseScope`, etc.). */
   readonly hints?: Partial<DiagramHints>;
