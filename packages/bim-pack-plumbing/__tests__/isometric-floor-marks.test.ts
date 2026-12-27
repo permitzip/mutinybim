@@ -8,6 +8,14 @@
 import { ISOMETRIC_AZIMUTHS, ONE_LINE_TEXT_MM, asElementId, oneLineTextHeight, type DiagramNode, type DiagramPipe, type OneLineItem, type RiserLevel } from "@permitzip/bim-kernel";
 import { layoutPipingIsometric, projectIsometric } from "../src/diagrams/isometric-layout";
 
+import { ISOMETRIC_AZIMUTHS as plumbingCorners, type IsometricAzimuth } from "../src";
+
+it("re-exports all four kernel corners from the plumbing package", () => {
+  const legacy: readonly IsometricAzimuth[] = plumbingCorners;
+  expect(legacy).toBe(ISOMETRIC_AZIMUTHS);
+  expect([...legacy].sort()).toEqual(["ne", "nw", "se", "sw"]);
+});
+
 const FT = 304.8;
 type P3 = { readonly x: number; readonly y: number; readonly z: number };
 const pipe = (id: string, a: P3, b: P3): DiagramPipe => ({ elementId: asElementId(id), systemKind: "sanitary", a, b });

@@ -1,5 +1,7 @@
 import { ONE_LINE_TEXT_MM, diagramNodes, drainSystemKinds, elevationText, oneLineItemsExtent, oneLineTextHeight, oneLineTextWidth } from "@permitzip/bim-kernel";
 import type { UnitSystem, DiagramNode, DiagramPipe, ElementId, IsometricAzimuth, OneLineItem, OneLineTextLine, PipeLabel, RiserLevel, Vec2 } from "@permitzip/bim-kernel";
+// Keep the original plumbing package imports working after moving the shared orientation to the kernel.
+export { ISOMETRIC_AZIMUTHS, type IsometricAzimuth } from "@permitzip/bim-kernel";
 import { edgeLengthText } from "./edge-text";
 import { classifyPlumbingDevice } from "./plumbing-topology";
 import { defaultPipeLabels, fitRiserLayoutWidth, pipeLook, type PipeRef, type PipingLayout } from "./piping-layout";

@@ -38,8 +38,13 @@ const PIECE_MODEL = "hollow_metal_piece";
 const PIECE_PARAM = "hm_piece";
 const STEEL = "part.hm_steel";
 const ALL_LEVELS: PieceSymbol["detailLevels"] = ["coarse", "medium", "fine"];
-/** Bend numbers, tall enough to read at the 1:6 a jamb's blank is drawn at. */
-const BEND_TEXT = { heightMm: 13.8, clearMm: 10, upClearMm: 34 } as const;
+/** Bend numbers on paper, millimeters, at the scale the blanks are drawn at. */
+const BEND_TEXT = { height: 2.3, clear: 5 / 3, upClear: 17 / 3 } as const;
+
+/** The first of these scales a size fits the paper at, or the last. */
+export const scaleToFit = (scales: readonly [number, ...number[]], fits: (scale: number) => boolean): number => scales.find(fits) ?? Math.max(...scales);
+/** The scale the blanks are drawn at, so three of them fit one under another. None has a feet-and-inches name, so each prints as a ratio. */
+export const hollowMetalFlatScale = ({ profile }: HollowMetalDetail) => scaleToFit([6, 7, 9, 11], (scale) => profile.blankWidth / scale <= 50);
 
 const fine = (n: number) => Math.round(n * 1e4) / 1e4 + 0;
 /** What a schedule prints. */
@@ -69,11 +74,12 @@ function bendSketch(bendLines: readonly BendLine[]): Sketch {
 
 /** Each bend's number past the blank's far end. The two that fold the other way say so, a step further out, clear of the bend beside them. */
 function bendNumbers(detail: HollowMetalDetail, member: HollowMetalMember): NonNullable<PieceSymbol["texts"]> {
+  const scale = hollowMetalFlatScale(detail), heightMm = fine(BEND_TEXT.height * scale);
   return member.bendLines.map(({ bend, from }) => {
     const up = detail.profile.bends.some(({ id, fold }) => id === bend && fold === "up");
     return {
-      at: [fine(member.length + (up ? BEND_TEXT.upClearMm : BEND_TEXT.clearMm)), fine(from[1] - BEND_TEXT.heightMm / 2)],
-      text: up ? `${bend} UP` : String(bend), heightMm: BEND_TEXT.heightMm, anchor: "start",
+      at: [fine(member.length + (up ? BEND_TEXT.upClear : BEND_TEXT.clear) * scale), fine(from[1] - heightMm / 2)],
+      text: up ? `${bend} UP` : String(bend), heightMm, anchor: "start",
     };
   });
 }
