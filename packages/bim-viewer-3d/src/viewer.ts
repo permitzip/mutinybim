@@ -49,17 +49,18 @@ import { buildPbrMaterial } from "./pbr-textures";
 import { POINT_REACH_M, gameWalkConfig, GameWalkController, resolveGroundHeight } from "./game-walk";
 import { renderBackendFactory, type RenderBackend, type RenderBackendFrame, type RenderBackendProgress } from "./render-backend";
 import type { RenderStyleDef } from "./render-style-point";
+import { TuftField, growsTufts } from "./tufts";
 import type { VisualAssetDecoderConfig, VisualAssetManager } from "./visual-assets";
 import type { PhysicalSkyController, SunCsmController } from "./realistic-pipeline";
 import { drawAtTrueDepth, roundsCoarsely, tieOffset } from "./depth-ties";
 import { CLOSEST_NEAR_M, drawWithNearLimit } from "./near-limit";
-import { updateDeviceGpuProfile, type DeviceResourceBudgets } from "./device-profile";
+import { getDeviceBudgets, updateDeviceGpuProfile, type DeviceResourceBudgets } from "./device-profile";
 import { PlanFootprintGrid } from "./plan-near-miss";
 import { kernelToScene, MM, sceneToKernel, sceneToPoint, type Mat4Rows, type Vec3Tuple } from "./coords";
 import { placeReference } from "./reference-placement";
 import { robustCore } from "./framing";
 import { liveView, solidsTopMm } from "./live-view";
-import { castsShadow, GROUP_STYLE, groupLook } from "./group-style";
+import { castsShadow } from "./group-style";
 import { SolidGrid } from "./solid-grid";
 import { DEFAULT_ELEVATIONS, elementSolids, modelSolids, partBodySolids, partCarriedSolids, partFeatureSolids, partPlace, partTypeMeshes, partTypeSkins, partTypeSkinSteps, routeJoinSolids, type ElevationRules, type RenderGroup, type Solid } from "./native-geometry";
 import { DrawMeshes } from "./draw-meshes";
@@ -74,7 +75,7 @@ import { paintedGeometry } from "./paint-geometry";
 import { PaintTextures, type PictureReader } from "./paint-textures";
 import { cleanEdgesGeometry } from "./feature-edges";
 import { applyCeilingGridUVs, applyMaterialUvTransform, buildStudioEnvironment, disposeEnvironmentTexture, ensureBoxUVs, inflateAlongNormals, layPrimitiveAtRealSize, proceduralPatternsOverLimit } from "./procedural-textures";
-import { isProjectAssetRef, materialFingerprint, materialIn, parseHexColor, type MaterialDef, type MaterialTextureMaps, type PictureRef } from "@permitzip/bim-kernel";
+import { isProjectAssetRef, materialFingerprint, materialIn, surfaceGroupLook, surfaceLook, type MaterialDef, type MaterialTextureMaps, type PictureRef } from "@permitzip/bim-kernel";
 import { readAuthoringTool, readReferenceItem, type ReferenceItemProperties } from "./item-properties";
 import { nearestTurn, type Orientation, type PlanRectMm } from "./orientation";
 import { screenBoxes, type ScreenRect } from "./box-select";
@@ -101,7 +102,7 @@ import { ShadowPace, walkPixelRatio } from "./walk-frame";
 import { WalkEffects } from "./walk-effects";
 import { metName, type DriveCheck, type DriveGuard } from "./walk-guard";
 import type { DrivePaint } from "./walk-paint";
-import { WalkPlay, type WalkPlayHost } from "./walk-play";
+import { WalkPlay, type WalkDriving, type WalkPlayHost } from "./walk-play";
 import { interactionHit } from "./collider-index";
 import { withModelPacks } from "@permitzip/bim-kernel/packs";
 import { asksToPlay, GROUND_BODY, rideOn, staysPut, UsableIndex, hearingRange, type Heard, type Ride, type Usable, type UseEvent, type WalkCourse, type WalkGame, type WalkMark, type WalkProfile, displayContextOf, resolveViewProps, viewCropBox3d, type ViewElement } from "@permitzip/bim-kernel";
@@ -482,12 +483,16 @@ export class ModelViewer3D {
   private readonly visualAssetRoot = new THREE.Group();
   private readonly visualFallbackMeshes = new Map<ElementId, THREE.Object3D[]>();
   private readonly siteContextRenderer = new SiteContextRenderer({
+    finishes: () => (this.visualStyle === "realistic" ? (id) => this.assetFinish("furnishing", id) : undefined),
     onNeedsRender: () => {
       this.patchSceneMaterialsForCsm();
       this.activeBackend?.resetAccumulation();
-      this.renderDirty = true;
+      this.renderDirty = this.tuftsDue = true;
     },
   });
+  /** What covers bodies whose material is cut-out tufts, like leaves. Only a Realistic view has any. */
+  private readonly tufts = new TuftField((id) => this.assetFinish("furnishing", id));
+  private tuftsDue = false;
   private readonly surfaceDecalRenderer = new SurfaceDecalRenderer({
     onNeedsRender: () => {
       this.activeBackend?.resetAccumulation();
@@ -994,7 +999,7 @@ export class ModelViewer3D {
     // The scene and the model's drawings stay where they are put, so a frame doesn't work out thousands of places again.
     this.scene.matrixAutoUpdate = this.nativeRoot.matrixAutoUpdate = false;
     this.visualAssetRoot.name = "visual-asset-root";
-    this.scene.add(this.referenceRoot, this.nativeRoot, this.visualAssetRoot, this.siteContextRenderer.group, this.surfaceDecalRenderer.group, this.planarReflectionController.group, this.markerRoot, this.ghostRoot, this.positionPreviewRoot, this.walkPlay.root, this.avatars.group, this.marks.group, this.travelGhostRoot, this.redlineBeforeRoot, this.redlineAfterRoot, this.proposedGoesRoot, this.proposedComesRoot, this.groupRoot, this.highlightRoot, this.xrayRoot, this.joinRoot, this.planSymbolRoot, this.cadUnderlayRoot, this.scalarHeatmapRoot, this.lightEmitterRoot, this.selectedRoot, this.referencePickRoot, this.originAxes, this.origin);
+    this.scene.add(this.referenceRoot, this.nativeRoot, this.visualAssetRoot, this.siteContextRenderer.group, this.tufts.group, this.surfaceDecalRenderer.group, this.planarReflectionController.group, this.markerRoot, this.ghostRoot, this.positionPreviewRoot, this.walkPlay.root, this.avatars.group, this.marks.group, this.travelGhostRoot, this.redlineBeforeRoot, this.redlineAfterRoot, this.proposedGoesRoot, this.proposedComesRoot, this.groupRoot, this.highlightRoot, this.xrayRoot, this.joinRoot, this.planSymbolRoot, this.cadUnderlayRoot, this.scalarHeatmapRoot, this.lightEmitterRoot, this.selectedRoot, this.referencePickRoot, this.originAxes, this.origin);
 
     const { width, height } = this.size();
     this.perspective = new THREE.PerspectiveCamera(45, width / height, CLOSEST_NEAR_M, 3000);
@@ -1901,6 +1906,7 @@ export class ModelViewer3D {
       }
     }
     this.redrawNative(draws);
+    this.tuftsDue = true;
     if (preview && view.elements[preview.part.id] === preview.part && view.elements[preview.part.typeId] === previousView?.elements[preview.part.typeId]) {
       this.setPositionPreview(preview.part.id, preview.pose);
     }
@@ -1996,7 +2002,7 @@ export class ModelViewer3D {
     const key = `${group}:${tone}:${tint ?? ""}`;
     let entry = this.toneMaterials.get(key);
     if (!entry) {
-      const style = GROUP_STYLE[group];
+      const style = surfaceGroupLook(group);
       const material = new THREE.MeshStandardMaterial({ color: tint ?? style.color, roughness: style.roughness, metalness: style.metalness, transparent: true, opacity: tone === "halftone" ? 0.35 : 0.15, depthWrite: false });
       // Faded existing ground stays behind a new slab flush with it.
       const tie = group === "ground" ? tieOffset(group, this.coarseCorners) : undefined;
@@ -2011,7 +2017,7 @@ export class ModelViewer3D {
 
   private styleToneMaterial(entry: { group: RenderGroup; tint?: number; material: THREE.MeshStandardMaterial }) {
     entry.material.wireframe = this.visualStyle === "wireframe";
-    entry.material.color.set(this.visualStyle === "hidden_line" ? 0xffffff : (entry.tint ?? GROUP_STYLE[entry.group].color));
+    entry.material.color.set(this.visualStyle === "hidden_line" ? 0xffffff : (entry.tint ?? surfaceGroupLook(entry.group).color));
     entry.material.needsUpdate = true;
   }
 
@@ -2192,6 +2198,7 @@ export class ModelViewer3D {
         mesh.receiveShadow = true;
         mesh.add(outlineOf(geometry, this.palette.selected));
         this.positionPreviewRoot.add(mesh);
+        if (this.tufts?.covers(mesh)) this.tuftsDue = true;
       }
       this.invalidateShadows();
       return null;
@@ -2204,13 +2211,20 @@ export class ModelViewer3D {
   /** Find the saved objects once per scrub, including every primitive in a shared instance batch. */
   private hidePartForPreview(id: ElementId): Array<() => void> {
     const restore: Array<() => void> = [];
+    const covered = (object: THREE.Object3D) => {
+      if (!this.tufts?.covers(object)) return;
+      this.tuftsDue = true;
+      restore.push(() => { this.tuftsDue = true; });
+    };
     for (const { object, batch } of this.nativeEntriesByElement.get(id) ?? []) {
       if (!object.visible || batch) continue;
+      covered(object);
       object.visible = false;
       restore.push(() => { object.visible = true; });
     }
     for (const { batch, piece } of this.piecesByElement.get(id) ?? []) {
       if (!batch.getVisibleAt(piece)) continue;
+      covered(batch);
       batch.showPiece(piece, false);
       restore.push(() => { batch.showPiece(piece, true); });
     }
@@ -2346,6 +2360,8 @@ export class ModelViewer3D {
       }
       this.focusSavedMaterials.clear();
     };
+    // What is faded is the bodies, so nothing covers them meanwhile.
+    this.tuftsDue = true;
     if (!next) {
       restoreAll();
       this.palette.edge.visible = this.visualStyle === "hidden_line" || this.visualStyle === "shaded_edges";
@@ -2472,6 +2488,8 @@ export class ModelViewer3D {
   /** The finish a mesh of an asset file names. A painting keeps to the solid it was made for. */
   private assetFinish(group: RenderGroup, materialId: string): THREE.Material | undefined {
     const finish = this.finishOf({ materialId });
+    // Where its scan can't be shown, the file keeps its own look, which was made for it.
+    if (finish?.textures?.scan && !getDeviceBudgets().realPictures) return undefined;
     return finish && !finish.textures?.paint ? this.material(group, undefined, { materialId }) : undefined;
   }
 
@@ -2503,13 +2521,7 @@ export class ModelViewer3D {
     let entry = this.materials.get(key);
     if (!entry) {
       this.shadersAhead?.expect();
-      const style = groupLook(group, physical);
-      const matColor = matDef ? (parseHexColor(matDef.color) ?? style.color) : style.color;
-      // A system's color tells it apart in a drawing. Where the picture is meant to look real, its pipe is copper.
-      const color = physical ? matColor : tint ?? matColor;
-      const roughness = matDef?.roughness ?? style.roughness;
-      const metalness = matDef?.metalness ?? style.metalness;
-      const opacity = matDef?.opacity ?? style.opacity;
+      const { color, roughness, metalness, opacity } = surfaceLook({ group, ...(tint !== undefined ? { tint } : {}) }, matDef, physical);
       const tie = tieOffset(group, this.coarseCorners);
       const mat = buildPbrMaterial({
         group,
@@ -2525,6 +2537,7 @@ export class ModelViewer3D {
         ...(tie ? { polygonOffset: tie } : {}),
         onTextureLoaded: () => {
           this.renderDirty = true;
+          if (matDef?.textures?.tufts) this.tuftsDue = this.assetCapsDirty = true;
         },
         ...(matDef?.textures?.paint ? { paintings: this.paintedTextures() } : {}),
       });
@@ -2592,6 +2605,7 @@ export class ModelViewer3D {
   private setWalkColliderVisible(object: THREE.Object3D, visible: boolean): boolean {
     if (object.visible === visible) return false;
     object.visible = visible;
+    if (this.tufts?.covers(object)) this.tuftsDue = true;
     this.gameWalk?.invalidateColliders();
     return true;
   }
@@ -2685,7 +2699,7 @@ export class ModelViewer3D {
   /** Export the live 3D model (native geometry + mounted visual GLB assets) to a clean binary `.glb` for Blender / Unreal Engine / USD pipelines. */
   async exportGlb(): Promise<Uint8Array> {
     const mod = await this.loadRealisticModule();
-    return mod.exportThreeSceneToGlb(this.scene);
+    return mod.exportThreeSceneToGlb(this.scene, { tufts: this.tufts });
   }
 
   /** Apply an interpolated camera pose (eyeMm, targetMm, fovDeg, and optional atmosphere) immediately for flythrough preview. */
@@ -2917,6 +2931,7 @@ export class ModelViewer3D {
    * asked, so this asks when the camera has left what they cover.
    */
   private aimLights(cam: THREE.Camera, sunCascades: boolean): void {
+    this.dressTufts(cam);
     if (this.mode !== "3d" || !this.lightingController) return;
     const shaded = sunCascades || this.gameWalkOn;
     if (shaded !== this.batchesShaded) this.shadeAllBatches(shaded);
@@ -2941,6 +2956,21 @@ export class ModelViewer3D {
     if (maps === 0) return;
     sun.refresh(maps);
     this.renderDirty = true;
+  }
+
+  /** Cover what became due since the last picture, and choose how finely each body is drawn from here. */
+  private dressTufts(cam: THREE.Camera): void {
+    if (this.tuftsDue && this.tufts) {
+      this.tuftsDue = false;
+      const grown = this.mode === "3d" && this.visualStyle === "realistic" && this.focusSavedMaterials.size === 0 && [...this.materials.values()].some(({ material }) => growsTufts(material));
+      if (this.tufts.sync(grown ? [this.nativeRoot, this.visualAssetRoot, this.siteContextRenderer.group, this.positionPreviewRoot] : [])) {
+        this.shadersAhead.expect();
+        this.patchSceneMaterialsForCsm();
+        this.activeBackend?.resetAccumulation();
+        this.invalidateShadows();
+      }
+    }
+    if (this.tufts?.look(cam.position)) this.activeBackend?.resetAccumulation();
   }
 
   /** Grows with the batches, once at each change (`shadeBatch`). */
@@ -3005,7 +3035,7 @@ export class ModelViewer3D {
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
       for (const m of mats) csm.setupMaterial(m);
     });
-    for (const root of [this.siteContextRenderer?.group, this.surfaceDecalRenderer?.group]) {
+    for (const root of [this.siteContextRenderer?.group, this.tufts?.group, this.surfaceDecalRenderer?.group]) {
       root?.traverse((obj) => {
         if (!isMesh(obj)) return;
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
@@ -3051,6 +3081,7 @@ export class ModelViewer3D {
   /** Mode gates the parent groups. Each site layer keeps its own visibility choice. */
   private sync3dLayerVisibility(): void {
     const show = this.mode === "3d";
+    this.tuftsDue = true;
     if (this.siteContextRenderer) this.siteContextRenderer.group.visible = show;
     if (this.surfaceDecalRenderer) this.surfaceDecalRenderer.group.visible = show;
     if (this.planarReflectionController) this.planarReflectionController.group.visible = show;
@@ -3176,7 +3207,7 @@ export class ModelViewer3D {
     const surfaceColor = typeof m.userData.surfaceColor === "number" ? m.userData.surfaceColor : undefined;
     const mapTint: unknown = m.userData.mapTint;
     if (this.visualStyle !== "hidden_line" && m.map && Array.isArray(mapTint)) m.color.fromArray(mapTint);
-    else m.color.set(this.visualStyle === "hidden_line" || m.map ? 0xffffff : (surfaceColor ?? entry.tint ?? GROUP_STYLE[entry.group].color));
+    else m.color.set(this.visualStyle === "hidden_line" || m.map ? 0xffffff : (surfaceColor ?? entry.tint ?? surfaceGroupLook(entry.group).color));
     m.needsUpdate = true;
   }
 
@@ -3291,6 +3322,7 @@ export class ModelViewer3D {
           { position: anchor.position, yawRad: anchor.yaw },
           () => {
             if (this.disposed || mesh.parent !== this.nativeRoot) return;
+            this.tuftsDue = true;
             // Only a mounted asset can replace the native solids. Remember every sibling
             // even in wireframe so switching back to shaded hides the whole fallback.
             const fallbacks = this.nativeEntriesByElement.get(s.elementId)?.map(({ object }) => object) ?? [mesh];
@@ -3877,6 +3909,7 @@ export class ModelViewer3D {
     if (siteContext.massing !== this.massingShown) this.gameWalk.invalidateColliders();
     this.massingShown = siteContext.massing;
     this.siteContextRenderer?.setVisibility(siteContext);
+    this.tuftsDue = true;
     this.applyTerrainVisibility();
     this.relight();
     this.walkLighting?.follow();
@@ -4345,7 +4378,7 @@ export class ModelViewer3D {
     return () => this.useListeners.delete(listener);
   }
 
-  startWalkUse(report: (message: string, usable: boolean) => void, actorId?: string) {
+  startWalkUse(report: (message: string, usable: boolean, driving?: WalkDriving) => void, actorId?: string) {
     if (!this.gameWalkOn) return;
     this.walkUse?.dispose();
     const { walkPlay } = this;
@@ -6171,6 +6204,7 @@ export class ModelViewer3D {
     this.visualAssetManager = null;
     this.visualFallbackMeshes.clear();
     this.siteContextRenderer?.dispose();
+    this.tufts?.dispose();
     this.surfaceDecalRenderer?.dispose();
     this.planarReflectionController?.dispose();
     this.atmosphereListeners.clear();
@@ -6320,7 +6354,7 @@ function shownInScene(object: THREE.Object3D): boolean {
 export const READS: ReadonlySet<string> = new Set([
   // The shared walk decides during step whether a received pose changes the picture.
   "updateWalker", "hearWalker",
-  "requestRedraw", "tick", "walkLightInFrame", "peopleInFrame", "waitsForShaders", "backendFrame", "stepBuilt", "outlineBatches", "walkAhead", "aimLights", "shadowsFollow", "followWithShadows", "renderScene", "nextFrameDelta", "stepWalk", "toneNewReferenceMaterials", "size", "camera", "camera3d", "stats",
+  "requestRedraw", "tick", "walkLightInFrame", "peopleInFrame", "waitsForShaders", "backendFrame", "stepBuilt", "outlineBatches", "walkAhead", "aimLights", "dressTufts", "shadowsFollow", "followWithShadows", "renderScene", "nextFrameDelta", "stepWalk", "toneNewReferenceMaterials", "size", "camera", "camera3d", "stats",
   "hasReference", "referenceShown", "referenceToneOf", "categoryItems", "referenceProperties", "hiddenElementCount", "hasTravelGhost",
   "authoredScreenBoxes", "elementScreenBox", "getVisualStyle", "getRenderStyle", "progressiveStudio", "renderProgress", "exportGlb",
   "batchedNear", "hitElementId", "inModel", "markOf", "usablesNow", "rideOn", "batchOf", "planSymbolCount", "cadUnderlaySegmentCount", "getMode", "getProjection", "getFovDeg", "getOrthoHeightMm",

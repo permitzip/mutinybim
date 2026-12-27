@@ -2,6 +2,10 @@ import { withCircuitChamferRadius } from "@permitzip/bim-pack-electrical";
 import { componentFootprintsOf } from "@permitzip/bim-pack-architecture";
 import { projectIntake } from "./kit-project-intake";
 import { projectTemplates } from "./kit-project-template";
+import { runClashCheck } from "./kit-checks";
+import { readDecisionReach, traceFindings, type CoordinationTraceOptions, type DecisionReachSpec } from "./finding-trace";
+import type { DecisionReach } from "@permitzip/bim-kernel/findings";
+import type { ElementCoordinationTrace } from "@permitzip/bim-kernel";
 import { isReadonlyArray, explainPlanVisibility, type PlanVisibilityReport } from "@permitzip/bim-kernel";
 import {
   censusSpecReferences,
@@ -255,6 +259,7 @@ import {
   type ViewTopRef,
   type ViewType,
   type ViewportTitle,
+  type SurfaceColors,
   type VisualStyle,
   type DocumentEvidenceAnchor,
   type DesignFactKey,
@@ -545,9 +550,9 @@ export interface AutoDimensionSpec {
    */
   readonly offset?: Measure;
   /**
-   * Chain only: the side of the drawing the string sits on. A chain of grid
-   * lines in a plan defaults to "top" (horizontal) or "left" (vertical), just
-   * inside the grid bubbles; other elements default to their centrelines.
+   * For a chain, choose the side of the view before it turns on the sheet.
+   * Grid chains default to "top" (horizontal) or "left" (vertical), just
+   * inside the grid bubbles. Other elements default to their centrelines.
    */
   readonly side?: AutoDimensionSide;
   /** Chain only: a point on the plan the string passes through (instead of `side`). Each line is measured at its end nearer it. */
@@ -613,6 +618,7 @@ export type OneLineDiagramSpec =
 export interface LiveDiagramSpec extends DiagramPaginationHints {
   readonly name: string;
   readonly kind: StoredDiagramKind;
+  /** A plumbing riser can hide unused outer floors by level ID through hints.hidden. */
   readonly hints?: DiagramHints;
   readonly id?: string;
 }
@@ -1605,8 +1611,10 @@ export interface PlanViewSpec {
   readonly viewDepth?: Measure;
   /** Coarse: all runs single-line schematic. Medium: duct double-line, pipe/conduit single-line schematic. Fine: all double-line, and at 1:50 or larger the joints between a cut wall's material layers. */
   readonly detailLevel?: DetailLevel;
-  /** Visual style: wireframe, hidden_line, shaded, shaded_edges. */
+  /** Visual style: wireframe, hidden_line, shaded, shaded_edges, realistic. */
   readonly visualStyle?: VisualStyle;
+  /** Shaded styles: surfaces in their materials' colors (`material`, the default) or gray (`gray`). */
+  readonly surfaceColors?: SurfaceColors;
   /** Print repeating inline service codes (CW, SAN, G…) inside single-line runs. Absent: on. */
   readonly showLineCodes?: boolean;
   /** Automatically offset vertically stacked single-line runs laterally on plan (clear of enclosing walls) without moving 3D geometry. Default on for floor plans, opt-in (`true`) for ceiling plans. */
@@ -1695,6 +1703,8 @@ export interface ViewChanges {
   readonly siteImagery?: boolean | { readonly opacityPct?: number; readonly halftone?: boolean } | null;
   readonly detailLevel?: DetailLevel;
   readonly visualStyle?: VisualStyle;
+  /** Shaded styles: surfaces in their materials' colors (`material`, the default) or gray (`gray`). */
+  readonly surfaceColors?: SurfaceColors;
   readonly showLineCodes?: boolean;
   readonly offsetStackedRuns?: boolean;
   readonly stackedRunSpacingMm?: number;
@@ -1742,7 +1752,7 @@ export interface ViewChanges {
 const VIEW_CHANGE_OPTIONS = knownOptionKeys<ViewChanges>({
   gridHeadOffsets: true,
   viewTemplate: true, discipline: true, scale: true, cutHeight: true, viewTop: true, viewTopRef: true, browserGroup: true, sortOrder: true,
-  viewBottom: true, viewDepth: true, showFloorUnderlay: true, cutFill: true, siteImagery: true, detailLevel: true, visualStyle: true, showLineCodes: true,
+  viewBottom: true, viewDepth: true, showFloorUnderlay: true, cutFill: true, siteImagery: true, detailLevel: true, visualStyle: true, surfaceColors: true, showLineCodes: true,
   offsetStackedRuns: true, stackedRunSpacingMm: true, stackedRunCallout: true, showReferenceDisciplines: true, symbolScale: true, hide: true,
   hideElements: true, showClearanceLabels: true, hideDeviceMarks: true, hideDrafting: true, categoryOverrides: true, cropPolygon: true,
   diagramHints: true, locked: true, references: true,
@@ -2066,6 +2076,8 @@ export interface ViewTemplateSpec {
   readonly showFloorUnderlay?: boolean;
   readonly detailLevel?: DetailLevel;
   readonly visualStyle?: VisualStyle;
+  /** Shaded styles: surfaces in their materials' colors (`material`, the default) or gray (`gray`). */
+  readonly surfaceColors?: SurfaceColors;
   readonly showHiddenLines?: boolean;
   readonly hiddenLineCategories?: ViewProps["hiddenLineCategories"];
   readonly cutPattern?: CutPattern;
@@ -2114,6 +2126,7 @@ function toTemplateProps(spec: Omit<ViewTemplateSpec, "id" | "name" | "descripti
     ...(spec.showFloorUnderlay !== undefined ? { showFloorUnderlay: spec.showFloorUnderlay } : {}),
     ...(spec.detailLevel !== undefined ? { detailLevel: spec.detailLevel } : {}),
     ...(spec.visualStyle !== undefined ? { visualStyle: spec.visualStyle } : {}),
+    ...(spec.surfaceColors !== undefined ? { surfaceColors: spec.surfaceColors } : {}),
     ...(spec.showHiddenLines !== undefined ? { showHiddenLines: spec.showHiddenLines } : {}),
     ...(spec.hiddenLineCategories !== undefined ? { hiddenLineCategories: [...spec.hiddenLineCategories] } : {}),
     ...(spec.cutPattern !== undefined ? { cutPattern: spec.cutPattern } : {}),
@@ -2156,6 +2169,7 @@ function view(ctx: ScriptContext, viewType: CreateView["viewType"], spec: Ceilin
     ...(spec.showFloorUnderlay !== undefined ? { showFloorUnderlay: spec.showFloorUnderlay } : {}),
     ...(spec.detailLevel ? { detailLevel: spec.detailLevel } : {}),
     ...(spec.visualStyle ? { visualStyle: spec.visualStyle } : {}),
+    ...(spec.surfaceColors !== undefined ? { surfaceColors: spec.surfaceColors } : {}),
     ...(spec.showLineCodes !== undefined ? { showLineCodes: spec.showLineCodes } : {}),
     ...(spec.offsetStackedRuns !== undefined ? { offsetStackedRuns: spec.offsetStackedRuns } : {}),
     ...(spec.stackedRunSpacingMm !== undefined ? { stackedRunSpacingMm: spec.stackedRunSpacingMm } : {}),
@@ -2805,6 +2819,8 @@ export interface ViewSettingsReport {
   readonly visualStyle: VisualStyle | null;
   /** How a section or elevation fills cut walls, slabs and roofs. */
   readonly cutFill: CutFill;
+  /** What a shaded style fills surfaces with. */
+  readonly surfaceColors: SurfaceColors;
   readonly offsetStackedRuns: boolean;
   readonly stackedRunSpacingMm: number;
   readonly stackedRunCallout: boolean;
@@ -2817,9 +2833,9 @@ export interface ViewSettingsReport {
 export type StandardNoteSetSummary = ReturnType<typeof listStandardNoteSets>[number];
 
 export interface ExportModelSpec {
-  /** Registered export format id: `"glb"` (glTF 2.0 binary, default), `"obj"` (Wavefront OBJ), `"stl"` (Binary STL), `"ifc"` (IFC 4.3, the whole model; `metadata.skipped` lists what it left out and why), `"dwg"` (AutoCAD DWG), `"dxf"` (AutoCAD DXF), `"pdf"` (sheet review), or `"<pack>.<name>"`. */
+  /** Registered export format id: `"glb"` (glTF 2.0 binary, default), `"obj"` (Wavefront OBJ), `"stl"` (Binary STL), `"ifc"` (IFC 4.3, the whole model; `metadata.skipped` lists what it left out and why), `"dwg"` (DWG), `"dxf"` (DXF), `"pdf"` (sheet review), or `"<pack>.<name>"`. */
   readonly format?: string;
-  /** What to export: `"model"` (default), `{ level: "<id or name>" }`, `{ elements: ["<id, type, or mark>", ...] }`, `{ view: "<id or name>" }` (2D CAD DWG/DXF), or `{ sheet: "<id or number>" }` (paper-space DWG/DXF or a review PDF), or an ordered list of sheet ids or numbers in `{ sheets }` (one review PDF). */
+  /** What to export: `"model"` (default), `{ level: "<id or name>" }`, `{ elements: ["<id, type, or mark>", ...] }`, `{ view: "<id or name>" }` (DWG/DXF at full size in model space), or `{ sheet: "<id or number>" }` (DWG/DXF as a layout with a viewport to scale for each view, or a review PDF), or an ordered list of sheet ids or numbers in `{ sheets }` (one review PDF). */
   readonly scope?: "model" | { readonly level: string } | { readonly elements: readonly string[] } | { readonly view: string } | { readonly sheet: string } | { readonly sheets: readonly string[] };
   /** Human-readable label shown in the tool response. */
   readonly label?: string;
@@ -2833,10 +2849,12 @@ export interface ExportModelSpec {
   readonly unit?: "m" | "mm" | "in" | "ft";
   /** Up-axis for OBJ exports (`"y"` default for SketchUp/Blender/glTF, or `"z"` for CAD). */
   readonly upAxis?: "y" | "z";
-  /** AutoCAD release version for DWG/DXF exports (`"AC1015"` R2000 | `"AC1018"` R2004 default | `"AC1024"` R2010 | `"AC1032"` R2018). */
+  /** File version for DWG/DXF exports (`"AC1015"` R2000 | `"AC1018"` R2004 default | `"AC1024"` R2010 | `"AC1032"` R2018). */
   readonly version?: "AC1015" | "AC1018" | "AC1024" | "AC1032";
   /** CAD export mode for model/level/elements scopes: `"3d"` (default) or `"2d"` (flat XY plan projection). */
   readonly mode?: "3d" | "2d";
+  /** Package a DWG or DXF sheet or view with its embedded pictures and PDF pages. Defaults to R2018. Extract together before opening. */
+  readonly zip?: boolean;
   /** `layout-points-csv` only: the points to write, the result of `documents.layoutPoints` or its `points`. */
   readonly points?: LayoutPointSet | readonly LayoutPointRow[];
   /** `layout-points-csv` only: coordinate column order, `"northing_easting"` (default) or `"easting_northing"`. */
@@ -3883,6 +3901,7 @@ export const documents = {
         ...(changes.cutFill !== undefined ? { cutFill: changes.cutFill } : {}),
         ...(changes.detailLevel !== undefined ? { detailLevel: changes.detailLevel } : {}),
         ...(changes.visualStyle !== undefined ? { visualStyle: changes.visualStyle } : {}),
+        ...(changes.surfaceColors !== undefined ? { surfaceColors: changes.surfaceColors } : {}),
         ...(changes.showLineCodes !== undefined ? { showLineCodes: changes.showLineCodes } : {}),
         ...(changes.offsetStackedRuns !== undefined ? { offsetStackedRuns: changes.offsetStackedRuns } : {}),
         ...(changes.stackedRunSpacingMm !== undefined ? { stackedRunSpacingMm: changes.stackedRunSpacingMm } : {}),
@@ -4096,6 +4115,7 @@ export const documents = {
         detailLevel: props.detailLevel ?? null,
         visualStyle: props.visualStyle ?? null,
         cutFill: props.cutFill ?? "solid",
+        surfaceColors: props.surfaceColors ?? "material",
         offsetStackedRuns: v.viewType === "ceiling_plan" ? props.offsetStackedRuns === true : props.offsetStackedRuns !== false,
         stackedRunSpacingMm: props.stackedRunSpacingMm ?? 1.6,
         stackedRunCallout: props.stackedRunCallout === true,
@@ -4648,9 +4668,26 @@ export const documents = {
     });
     return divergenceId;
   },
-  /** Trace every drawing sheet, RFI/question, vendor submittal, approved divergence, and Storybook determination linked to `elementIds`. */
-  coordinationTrace(ctx: ScriptContext, elementIds: readonly string[]) {
-    return onWorking(ctx, "documents.coordinationTrace", (model) => elementCoordinationTrace(model, elementIds));
+  /**
+   * Trace every drawing sheet, RFI/question, vendor submittal, approved divergence, and Storybook determination linked to
+   * `elementIds`, and the findings about them (#2261): each with its standing on this copy, who decided, when and why, and
+   * the questions and determinations it links to (as `checks.findingLedger` gives them). Decisions on clashes are listed
+   * always; `{ clashes: true }` also runs the clash check near the elements so open clashes join. On a partial slice the
+   * findings are empty and `findingsNotRead` says why.
+   */
+  coordinationTrace(ctx: ScriptContext, elementIds: readonly string[], options?: CoordinationTraceOptions): ElementCoordinationTrace & ReturnType<typeof traceFindings> {
+    const findings = traceFindings(runClashCheck, ctx, elementIds, options, "documents.coordinationTrace");
+    const trace = onWorking(ctx, "documents.coordinationTrace", (model) => elementCoordinationTrace(model, elementIds));
+    return { ...trace, ...findings };
+  },
+  /**
+   * Everything one question or determination reached (#2261): "what else did that decision touch?" The elements it and
+   * the records linked to it point at, every finding whose decision cites it (or that it links to), the determinations
+   * answering a question (or the questions a determination answers), and the sheets showing those elements. Name a
+   * question by its id or its number. One hop, never a chain. Needs the whole model (`reads: { all: true }`).
+   */
+  decisionReach(ctx: ScriptContext, spec: DecisionReachSpec): DecisionReach {
+    return readDecisionReach(ctx, spec);
   },
   /** Find every drawing sheet depicting any of `elementIds` (via plan/3D/section viewports, linked details, or direct anchors). */
   sheetsForElements(ctx: ScriptContext, elementIds: readonly string[]) {
@@ -6830,6 +6867,7 @@ export const documents = {
         ...(spec.upAxis !== undefined ? { upAxis: spec.upAxis } : {}),
         ...(spec.version !== undefined ? { version: spec.version } : {}),
         ...(spec.mode !== undefined ? { mode: spec.mode } : {}),
+        ...(spec.zip !== undefined ? { zip: spec.zip } : {}),
         ...(points ? { points } : {}),
         ...(spec.columns !== undefined ? { columns: spec.columns } : {}),
       };

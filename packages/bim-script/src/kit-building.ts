@@ -1,8 +1,8 @@
 import { moistAirInputKJPerKg } from "./moist-air-input";
-import { sectionalDoorCommands, sprinkleredDecision, type SprinkleredSpec } from "@permitzip/bim-pack-architecture";
+import { SWEEP_WALL_BINDING_KEY, encodeSweepWallBinding, sweepWallFrame, type SweepWallBinding, sectionalDoorCommands, sprinkleredDecision, type SprinkleredSpec } from "@permitzip/bim-pack-architecture";
 import { readSprinklered } from "./sprinklered";
 export type { SprinklerEvidenceState, SprinkleredReport, SprinkleredSpec } from "@permitzip/bim-pack-architecture";
-import { asRoof, roofHolesCommand, encodeRailingPath, INSULATION_THICKNESS, TRIM_PROFILE_SHAPES, trimProfileSection, type TrimProfileShape, RAFTER_INSULATION_KIND, RAILING_PATH_KEY, RAILING_PATH_MAX_POINTS, railingPathClosed, railingPathForDrawing, railingPlacementEnd, SWEEP_SECTION_MAX_LENGTH } from "@permitzip/bim-pack-architecture";
+import { STAIR_TREAD_KEY, STAIR_TREAD_FROM_RUN_KEY, asRoof, roofHolesCommand, encodeRailingPath, INSULATION_THICKNESS, TRIM_PROFILE_SHAPES, trimProfileSection, type TrimProfileShape, RAFTER_INSULATION_KIND, RAILING_PATH_KEY, RAILING_PATH_MAX_POINTS, railingPathClosed, railingPathForDrawing, railingPlacementEnd, SWEEP_SECTION_MAX_LENGTH } from "@permitzip/bim-pack-architecture";
 import { isReadonlyArray, componentBaseMm, distanceToOutline, pointInOutline, segmentSpansInOutline, outlineCcw, readSlabEdgeThickenings, PARAM_TEXT_DEFAULT_MAX, SWEEP_PATH_MAX_POINTS, SWEEP_SECTION_MAX_CORNERS, signedPolygonArea, memberSectionOutline, elementPlacementOf, isBuildingStoryLevel, measuredPlanRings, polygonAreaAndCentroid, roundBore, storedComponentHeightMm, toBinding, withLineBase, withLineTop, type LineBase, type LinePlacement, type LineTop, withMovedLineEnd, type SimilarSpaces } from "@permitzip/bim-kernel";
 import { storeyWallFacePartCopy } from "./storey-wall-face-part-copy";
 import { buttFooting as buttFootingImpl, unbuttFooting as unbuttFootingImpl, type ButtFootingResult, type ButtFootingSpec, type UnbuttFootingResult, type UnbuttFootingSpec } from "./kit-footing-butt";
@@ -1763,7 +1763,7 @@ const GRID_ARC_OPTIONS = knownOptionKeys<GridArcSpec>({ center: true, radius: tr
 const STAIR_OPTIONS = knownOptionKeys<Parameters<typeof building.stair>[1]>({
   level: true, from: true, to: true, width: true, topLevel: true, arrivalSlabId: true, risers: true,
   flightRisers: true, flight1Risers: true, form: true, turn: true,
-  landingDepth: true, wellGap: true, material: true, id: true,
+  tread: true, landingDepth: true, wellGap: true, material: true, id: true,
 });
 const ROOF_TYPE_OPTIONS = knownOptionKeys<RoofTypeSpec>({ id: true, name: true, thickness: true, values: true });
 const ROOM_OPTIONS = knownOptionKeys<RoomSpec>({ level: true, number: true, name: true, outline: true, id: true });
@@ -2736,7 +2736,7 @@ export const building = {
     if (kind !== RAFTER_INSULATION_KIND) throw new Error(`${elementId} is not a rafter insulation field.`);
     ctx.edit({ type: "set_element_values", elementIds: [elementId], values: insulationThickness(ctx, thickness) });
   },
-  /** A stair (`architecture.stair`) rising to `topLevel` or the next level. For L/U stairs `to` sets the first flight's direction. Use `arrivalSlabId` to check the actual exit against a floor. Returns the stair id. */
+  /** A stair (`architecture.stair`) rising to `topLevel` or the next level, drawn at the sizes given: nothing is stretched to a code minimum (`checks.buildingCode` reports what falls short). `from` to `to` is the run: Flight 1 of an L or U, the whole run of a straight stair. With `tread`, `to` sets only the direction. Use `arrivalSlabId` to check the actual exit against a floor. Returns the stair id. */
   stair(
     ctx: ScriptContext,
     spec: {
@@ -2752,9 +2752,13 @@ export const building = {
       readonly flightRisers?: readonly [number, number];
       /** Risers in Flight 1 for a two-flight stair; Flight 2 takes the remainder. */
       readonly flight1Risers?: number;
+      /** Tread depth of every flight. Left out: what the run from `from` to `to` leaves each tread. */
+      readonly tread?: Measure;
       readonly form?: "straight" | "l_shape" | "u_shape";
       readonly turn?: "left" | "right";
+      /** Depth of the landing between two flights, along Flight 1. Left out: the stair's width, at least 1,120 mm. */
       readonly landingDepth?: Measure;
+      /** Clear gap between the two flights of a U: the width between walls less both flights. Left out: 150 mm. */
       readonly wellGap?: Measure;
       readonly material?: string;
       readonly id?: string;
@@ -2764,6 +2768,7 @@ export const building = {
     const size = sizeMm({ width: spec.width });
     const landingDepthMm = spec.landingDepth !== undefined ? mm(spec.landingDepth, "Stair landing depth") : undefined;
     const wellGapMm = spec.wellGap !== undefined ? mm(spec.wellGap, "Stair well gap") : undefined;
+    const treadMm = spec.tread !== undefined ? mm(spec.tread, "Stair tread") : undefined;
     let totalRisers = spec.risers;
     let flight1Risers = spec.flight1Risers;
     if (spec.flightRisers !== undefined) {
@@ -2780,20 +2785,19 @@ export const building = {
       totalRisers = r1 + r2;
       flight1Risers = r1;
     }
-    const mergedValues =
-      spec.topLevel || spec.arrivalSlabId !== undefined || totalRisers !== undefined || flight1Risers !== undefined || spec.form || spec.turn || landingDepthMm !== undefined || wellGapMm !== undefined || spec.material
-        ? {
-            ...(spec.topLevel ? { "architecture.top_level": levelOf(ctx, spec.topLevel) } : {}),
-            ...(spec.arrivalSlabId !== undefined ? arrivalSlabValue(ctx, spec.arrivalSlabId) : {}),
-            ...(totalRisers !== undefined ? { "architecture.risers": totalRisers } : {}),
-            ...(flight1Risers !== undefined ? { "architecture.flight1_risers": flight1Risers } : {}),
-            ...(spec.form ? { "architecture.stair_form": spec.form.toLowerCase() } : {}),
-            ...(spec.turn ? { "architecture.stair_turn": spec.turn.toLowerCase() } : {}),
-            ...(landingDepthMm !== undefined ? { "architecture.landing_depth_mm": landingDepthMm } : {}),
-            ...(wellGapMm !== undefined ? { "architecture.well_gap_mm": wellGapMm } : {}),
-            ...(spec.material ? { [MATERIAL_ID_KEY]: spec.material } : {}),
-          }
-        : undefined;
+    const values = {
+      // A script gives sizes, so its stair is drawn at them: the tread named, or the one the run leaves.
+      ...(treadMm !== undefined ? { [STAIR_TREAD_KEY]: treadMm } : { [STAIR_TREAD_FROM_RUN_KEY]: true }),
+      ...(spec.topLevel ? { "architecture.top_level": levelOf(ctx, spec.topLevel) } : {}),
+      ...(spec.arrivalSlabId !== undefined ? arrivalSlabValue(ctx, spec.arrivalSlabId) : {}),
+      ...(totalRisers !== undefined ? { "architecture.risers": totalRisers } : {}),
+      ...(flight1Risers !== undefined ? { "architecture.flight1_risers": flight1Risers } : {}),
+      ...(spec.form ? { "architecture.stair_form": spec.form.toLowerCase() } : {}),
+      ...(spec.turn ? { "architecture.stair_turn": spec.turn.toLowerCase() } : {}),
+      ...(landingDepthMm !== undefined ? { "architecture.landing_depth_mm": landingDepthMm } : {}),
+      ...(wellGapMm !== undefined ? { "architecture.well_gap_mm": wellGapMm } : {}),
+      ...(spec.material ? { [MATERIAL_ID_KEY]: spec.material } : {}),
+    };
     const command: CreateElement = {
       type: "create_element",
       elementId: spec.id ?? ctx.id("stair"),
@@ -2801,7 +2805,7 @@ export const building = {
       kind: "architecture.stair",
       placement: { kind: "line", start: planMm(spec.from, "Stair foot"), end: planMm(spec.to, "Stair top") },
       ...(size ? { size } : {}),
-      ...(mergedValues ? { values: mergedValues } : {}),
+      values,
     };
     ctx.edit(command);
     return command.elementId;
@@ -2998,40 +3002,26 @@ export const building = {
     },
   ): string {
     assertKnownOptions(spec, SWEEP_ALONG_WALL_OPTIONS, "sweepAlongWall");
-    const wall = ctx.model.get(wallId);
-    if (!wall || wall.kind !== "wall") throw new ScriptRunError(`building.sweepAlongWall: ${wallId} is not a wall.`);
-    const view = onWorking(ctx, "building.sweepAlongWall", (model) => elementPlacementOf(model.elements, wall));
-    const placement = view?.placement;
-    if (!view?.levelKnown || placement?.kind !== "line") throw new ScriptRunError(`building.sweepAlongWall: ${wallId} isn't a straight wall on a level the script can read; bring levels into the script (reads.levels).`);
-    if (Math.abs(placement.startOffsetMm - placement.endOffsetMm) > 0.5) throw new ScriptRunError(`building.sweepAlongWall: ${wallId}'s base slopes; draw the sweep with building.sweep at the height you want.`);
-    const stated = (wall.values as Readonly<Record<string, unknown>> | undefined)?.["material.exterior_side"];
-    const side = spec.side === "exterior" ? stated : spec.side;
-    if (side !== "left" && side !== "right") {
-      throw new ScriptRunError(spec.side === "exterior"
-        ? `building.sweepAlongWall: ${wallId} doesn't say which face is exterior (material.exterior_side); pass side: "left" or "right" of its start → end.`
-        : `building.sweepAlongWall: side is "left", "right" or "exterior", not "${String(spec.side)}".`);
-    }
-    const dx = wall.end.x - wall.start.x;
-    const dy = wall.end.y - wall.start.y;
-    const len = Math.hypot(dx, dy);
-    if (len < 1) throw new ScriptRunError(`building.sweepAlongWall: ${wallId} has no length.`);
-    const ux = dx / len;
-    const uy = dy / len;
-    const sign = side === "left" ? 1 : -1;
-    const half = (wall.thickness / 2) * sign;
-    const ext = spec.extend !== undefined ? mm(spec.extend, "Sweep extension") : 0;
-    const at = (p: { x: number; y: number }, along: number) => ({ x: measure("length", p.x + ux * along - uy * half, "mm"), y: measure("length", p.y + uy * along + ux * half, "mm") });
-    const heightMm = spec.height !== undefined ? mm(spec.height, "Sweep height") : wall.height;
-    return building.sweep(ctx, {
-      level: placement.levelId,
-      points: [at(wall.start, -ext), at(wall.end, ext)],
-      section: spec.section,
-      side,
-      base: measure("length", placement.startOffsetMm + heightMm, "mm"),
+    const binding: SweepWallBinding = {
+      wallId, side: spec.side,
+      heightMm: spec.height === undefined ? null : mm(spec.height, "Sweep height"),
+      extendMm: spec.extend === undefined ? 0 : mm(spec.extend, "Sweep extension"),
+    };
+    const encoded = encodeSweepWallBinding(binding);
+    if (encoded.length > PARAM_TEXT_DEFAULT_MAX) throw new ScriptRunError("building.sweepAlongWall: the wall reference is too long to store.");
+    const frame = onWorking(ctx, "building.sweepAlongWall", (model) => sweepWallFrame(model.elements, binding));
+    if (frame.status !== "ready") throw new ScriptRunError(`building.sweepAlongWall: ${frame.reason}`);
+    const id = building.sweep(ctx, {
+      level: frame.levelId,
+      points: frame.points.map(p => ({ x: measure("length", p.x, "mm"), y: measure("length", p.y, "mm") })),
+      section: spec.section, side: frame.side, base: measure("length", frame.baseMm, "mm"),
       ...(spec.material ? { material: spec.material } : {}),
       ...(spec.mark ? { mark: spec.mark } : {}),
       ...(spec.id ? { id: spec.id } : {}),
     });
+    // Keep the placement instructions with the sweep so the check can compare them with the wall later.
+    ctx.edit({ type: "set_element_values", elementIds: [id], values: { [SWEEP_WALL_BINDING_KEY]: encoded } });
+    return id;
   },
   /**
    * A structural column grid line (`grid`, e.g. `1`, `A`) shown as a vertical 3D datum across every plan, RCP, and building section; returns its id.

@@ -2,6 +2,7 @@
 import {
   auditPricingIntegrity,
   capturePricingBaseline,
+  coatingQuantities,
   compareCostSources,
   convertPinnedAmount,
   costReportDigest,
@@ -25,6 +26,8 @@ import {
   quantityHandoff,
   type HandoffAreaBasis,
   repeatingAssemblyTakeoff,
+  caseworkRuns,
+  type CaseworkRuns,
   layerTakeoff,
   isMaterialLayerFunction,
   type LayerTakeoff,
@@ -34,6 +37,8 @@ import {
   type AssemblyPattern,
   type AssemblyTakeoff,
   type AuditPricingIntegrityOptions,
+  type CoatingProduct,
+  type CoatingQuantity,
   type BidLevelingComparison,
   type CompareCostSourcesOptions,
   type PricedDelta,
@@ -58,6 +63,12 @@ import { onCompleteWorking, onWorking, onWorkingWithTouched, sliceOf } from "./w
 
 export type { RoofEdge, RoofEdgeKind, RoofEdgeSet, RoofEdgeTakeoff, RoofEdgeUnclassifiedReason, RoofNotMeasuredReason } from "@permitzip/bim-pack-architecture";
 export type {
+  CaseworkGap,
+  CaseworkJoint,
+  CaseworkJointKind,
+  CaseworkNotMeasured,
+  CaseworkRun,
+  CaseworkRuns,
   LayerNotMeasuredReason,
   LayerSpace,
   LayerTakeoff,
@@ -79,6 +90,10 @@ export type {
   BidLevelingLine,
   BidLevelingSourceCell,
   BidLevelingSourceColumn,
+  CoatingArea,
+  CoatingProduct,
+  CoatingQuantity,
+  CoatingVolumes,
   CompareCostSourcesOptions,
   CostBasisLevel,
   CostComparisonStatus,
@@ -159,6 +174,7 @@ const ROOM_TRIM_OPTIONS = knownOptionKeys<RoomTrimSpec>({ spaceIds: true, basebo
 const CROWN_OPTIONS = knownOptionKeys<NonNullable<RoomTrimSpec["crown"]>>({ top: true, height: true });
 const AREA_ALLOWANCE_OPTIONS = knownOptionKeys<Parameters<typeof cost.areaAllowance>[1]>({ waste: true, packageArea: true, rows: true });
 
+const CASEWORK_RUN_OPTIONS = knownOptionKeys<CaseworkRunsSpec>({ elementIds: true, gapsUpTo: true });
 const ROOM_WALL_FINISHES_OPTIONS = knownOptionKeys<RoomWallFinishesSpec>({ spaceIds: true });
 
 /**
@@ -187,6 +203,21 @@ export interface AreaAllowance {
   readonly packaging?: { readonly areaPerPackage: Measure; readonly packageCount: number; readonly orderArea: Measure; readonly packRounding: Measure };
 }
 
+/** What `cost.caseworkRuns` measures. */
+export interface CaseworkRunsSpec {
+  /** Only these pieces. Default: every piece of casework in the model. */
+  readonly elementIds?: readonly string[];
+  /** Report a break between two neighbours on one line up to this wide. Default 1 m. A wider one is just two places. */
+  readonly gapsUpTo?: Measure;
+}
+
+/** Only an omitted selection means all records. A malformed selection must never widen a takeoff. */
+function checkElementIds(ids: readonly string[] | undefined, helper: string): void {
+  if (ids !== undefined && (!Array.isArray(ids) || !Array.from(ids).every((id) => typeof id === "string" && id.trim() !== ""))) {
+    throw new ScriptRunError(`${helper}: elementIds must be a list of element ids.`);
+  }
+}
+
 export const cost = {
   /** Apply a declared repeating pattern to one face, separately from model totals. */
   repeatingAssembly(ctx: ScriptContext, faceId: string, pattern: AssemblyPattern): AssemblyTakeoff {
@@ -213,9 +244,7 @@ export const cost = {
    */
   layerTakeoff(ctx: ScriptContext, options?: LayerTakeoffOptions): LayerTakeoff {
     if (options !== undefined) assertKnownOptions(options, LAYER_OPTIONS, "cost.layerTakeoff");
-    if (options?.elementIds !== undefined && (!Array.isArray(options.elementIds) || !Array.from(options.elementIds).every((id) => typeof id === "string" && id.trim() !== ""))) {
-      throw new ScriptRunError("cost.layerTakeoff: elementIds must be a list of element ids.");
-    }
+    checkElementIds(options?.elementIds, "cost.layerTakeoff");
     if (options?.functions !== undefined && (!Array.isArray(options.functions) || !Array.from(options.functions).every((f) => typeof f === "string" && isMaterialLayerFunction(f)))) {
       throw new ScriptRunError("cost.layerTakeoff: functions must be a list of material layer functions, such as insulation or an add-on's <pack>.<word>.");
     }
@@ -282,6 +311,29 @@ export const cost = {
         const { status: _status, ...row } = plan;
         return row;
       });
+    });
+  },
+  /**
+   * Straight runs of casework: pieces end to end on one line with the same depth, height and base, their ids in
+   * order and their length, in mm. Bases and uppers are separate runs. Gaps, corners and pieces that meet but
+   * don't match are listed, never bridged. Reads only: no product, price or countertop. Needs the complete model.
+   */
+  caseworkRuns(ctx: ScriptContext, spec: CaseworkRunsSpec = {}): CaseworkRuns {
+    assertKnownOptions(spec, CASEWORK_RUN_OPTIONS, "cost.caseworkRuns");
+    const { elementIds } = spec;
+    checkElementIds(elementIds, "cost.caseworkRuns");
+    let gapsUpToMm: number | undefined;
+    try {
+      if (spec.gapsUpTo !== undefined) gapsUpToMm = measureIn(spec.gapsUpTo, "mm");
+    } catch {
+      throw new ScriptRunError("cost.caseworkRuns: gapsUpTo must be a length, like units.mm(300).");
+    }
+    return onCompleteWorking(ctx, "cost.caseworkRuns", (model) => {
+      try {
+        return caseworkRuns(model.elements, { ...(elementIds !== undefined ? { elementIds } : {}), ...(gapsUpToMm !== undefined ? { gapsUpToMm } : {}) });
+      } catch (error) {
+        throw new ScriptRunError(`cost.caseworkRuns: ${error instanceof Error ? error.message : String(error)}`);
+      }
     });
   },
   /** Price the working model's QTO in-memory with one party's private `CostSourceDef`. */
@@ -353,6 +405,18 @@ export const cost = {
       return onWorking(ctx, "cost.auditIntegrity", (model) => auditPricingIntegrity(model, baseline, options));
     } catch (err) {
       throw new ScriptRunError(err instanceof Error ? err.message : String(err));
+    }
+  },
+  /**
+   * How much of each paint or coating covers a set of measured areas: area × coats ÷ coverage, plus waste, unrounded,
+   * and the whole containers that takes, rounded once for each product. Every assumption is the caller's; there are no
+   * defaults. Give areas before waste. Needs no model.
+   */
+  coatingQuantities(products: readonly CoatingProduct[]): readonly CoatingQuantity[] {
+    try {
+      return coatingQuantities(products);
+    } catch (err) {
+      throw new ScriptRunError(`cost.coatingQuantities: ${err instanceof Error ? err.message : String(err)}`);
     }
   },
   /** Preserve an approved native currency amount beside an explicitly pinned FX conversion view. */

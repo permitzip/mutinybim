@@ -126,7 +126,7 @@ beforeAll(async () => {
     const settings = { studSize: "2x6", studSpacing: inch(16), topPlates: 2, bearing: "bearing", headerSize: "2-2x10", jacksPerSide: 1 } as const;
     ids.south = structural.frameWall(ctx, { wall: south, ...settings });
     ids.north = structural.frameWall(ctx, { wall: north, ...settings });
-    ids.stair = building.stair(ctx, { level: l1, from: at(2, 4), to: at(12, 4), width: ft(3) });
+    ids.stair = building.stair(ctx, { level: l1, from: at(2, 4), to: at(2 + (15 * 280) / 304.8, 4), width: ft(3) });
     const roof = building.roof(ctx, { level: l2, points: [at(0, -1), at(24, -1), at(24, 17), at(0, 17)], form: "gable", slopeDirectionDeg: 90, slopeRise: 0.5, thickness: inch(1), baseOffset: inch(108) });
     ids.roof = structural.frameRoof(ctx, { roof, rafterSize: "2x8", spacing: inch(16), supports: [south, north], ridge: { kind: "beam", size: "3-2x12", posts: [inch(2.75), inch(285)], postSize: "6x6", postBase: ft(9) } });
     ids.l1 = l1; ids.l2 = l2;
@@ -182,9 +182,9 @@ describe("stated stringers", () => {
 describe("stairs of two runs, and more than one stair", () => {
   const strings = (stair: string): Space => ({ kind: "stringers", stair, count: 3, size: "2x12", underside: "closed", source });
   const build = (ctx: ScriptContext, form: "l_shape" | "u_shape", x: number) => {
-    const id = building.stair(ctx, { level: ids.l1!, from: at(x, 7), to: at(x + 5, 7), width: ft(3) });
-    ctx.edit({ type: "set_element_values", elementIds: [id], values: { "architecture.stair_form": form, "architecture.risers": 16 } });
-    return id;
+    // Draw the first seven treads to the turn, with the landing and return
+    // present from the start. A five-foot straight stair is not this fixture.
+    return building.stair(ctx, { level: ids.l1!, from: at(x, 7), to: at(x + (7 * 280) / 304.8, 7), width: ft(3), form, risers: 16 });
   };
   it.each(["l_shape", "u_shape"] as const)("block both runs of an %s stair, the second from its landing", async (form) => {
     let id = "";

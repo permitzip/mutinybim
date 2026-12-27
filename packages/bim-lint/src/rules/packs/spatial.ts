@@ -55,7 +55,7 @@ function intruders(ctx: RuleContext, part: PartInstance, box: Aabb): BodyRecord[
   return ctx.bodiesNear(box).filter((b) => {
     if (b.elementId === part.id || b.kind === "roof") return false;
     if (b.linked) return ctx.config.include_linked && !(b.linkedKind && NOT_SOLID.has(b.linkedKind));
-    if (b.elementId === null) return false;
+    if (b.elementId === null || !ctx.coexists(part.id, b.elementId)) return false;
     const el = ctx.model.elements[b.elementId];
     // The linked wall is the physical obstacle. Its analytical copy only bounds rooms for loads.
     if (isAnalyticalStandIn(el)) return false;
@@ -270,6 +270,7 @@ export const clearanceRules: readonly RuleDef[] = [
     id: "clearance-intrusion",
     version: 3,
     pack: "clearance",
+    constructability: "no service clearance",
     severity: "error",
     title: "Something inside a part's clearance or an opening's fixed keep-out zone",
     scope: "element",
@@ -343,6 +344,7 @@ export const clearanceRules: readonly RuleDef[] = [
     id: "dedicated-space-intrusion",
     version: 1,
     pack: "clearance",
+    constructability: "no service clearance",
     severity: "error",
     title: "A duct, pipe or other foreign system in the dedicated space for electrical equipment (NEC 110.26(E))",
     scope: "element",
