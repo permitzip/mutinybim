@@ -4,7 +4,7 @@ export * from "./geometry";
 export * from "./display-units";
 export { lengthLabelText, type LengthLabel } from "./length-label";
 export * from "./model";
-export { readModelSnapshot } from "./model-snapshot";
+export { modelEnvelopeSchema, readModelSnapshot } from "./model-snapshot";
 export type { StoryRead } from "./story-reads";
 export * from "./topology";
 export * from "./derived";
@@ -60,6 +60,7 @@ export * from "./reference-display";
 export * from "./drawing/sheet";
 export * from "./drawing/svg";
 export * from "./documents";
+export * from "./section-cut";
 export * from "./documents/component-catalog";
 export * from "./documents/spec-census";
 export * from "./commands/views";
@@ -88,6 +89,7 @@ export * from "./project-parameters";
 export * from "./project-publication";
 export * from "./construction/calendar-review";
 export * from "./annotation/keynotes";
+export * from "./annotation/keynote-consistency";
 export * from "./drawing/insulation";
 export { FaceIndex, planeOf, signedArea, splitHidden, type Face, type ProjPoint } from "./drawing/projection";
 export * from "./crop";
@@ -218,6 +220,7 @@ export * from "./effects/graph";
 export * from "./effects/run";
 export { effectReads } from "./effects/source-reads";
 export * from "./effects/uses";
+export * from "./lamps/lamps";
 export * from "./part-model/clearance";
 export * from "./part-model/grips";
 export * from "./part-model/grip-shape";
@@ -244,6 +247,7 @@ export { ReadIndex, readingKinds, withElementReads, type ElementReads } from "./
 export * from "./part-model/avatar";
 export * from "./part-model/avatar-gait";
 export { avatarSteps } from "./part-model/avatar-cycle";
+export { AvatarFooting, groundTouch, type BodyPoints, type GroundTouch } from "./part-model/avatar-footing";
 export { AvatarReach, type HeldPoint, type HeldPoints } from "./part-model/avatar-reach";
 export * from "./spatial";
 export * from "./commands/spatial";
@@ -339,11 +343,12 @@ export * from "./elements/create-feature";
 export * from "./datums/rows";
 export { REFERENCE_PLANE_KIND, isReferencePlane, referencePlaneLabel, type ReferencePlane as DatumReferencePlane } from "./datums/reference-plane";
 export * from "./datums/grid-labels";
+export * from "./datums/layout-points";
 export { createCommandSchemas, CREATE_COMMAND_TYPES, isCreateCommand, type CreateCommand } from "./elements/create";
-export { wallEndAttachmentContact, lineJoinsOf, joinsChangeNothing, joinLinesNear, JOIN_TOLERANCE_MM, type LineJoins, type WallEndAttachmentContact } from "./joins/solve";
+export { wallEndAttachmentContact, lineJoinsOf, lineMeetingsOf, type EndMeeting, type FaceMeeting, joinsChangeNothing, joinLinesNear, JOIN_TOLERANCE_MM, type LineJoins, type WallEndAttachmentContact } from "./joins/solve";
 export { WALL_JOIN_ROW, JOIN_PRIORITY_KEY } from "./joins/rows";
 export { lineJoinPlanGraphics } from "./joins/plan";
-export { openingBottomOffsetMm, hostVoidsOf, planHostHoles, voidAreaM2, hostSolidBlocks, planGapsOf, PLAN_CUT_HEIGHT_MM, type HostBlock } from "./hosting/voids";
+export { openingBottomOffsetMm, hostVoidsOf, planHostHoles, voidAreaM2, hostSolidBlocks, hostElevation, planGapsOf, PLAN_CUT_HEIGHT_MM, type HostBlock, type HostElevation } from "./hosting/voids";
 export { framedBlocksOf, framedLayoutOf, type FramedBlocks, type FramedLayout, type FramedPiece, type FramedSettings, type FramedSpan } from "./hosting/framed-layout";
 export { OPENING_CUT_KEYS, OPENING_VOID_ROW, OPENING_SHAPE_KEY, OPENING_SILL_KEY, hostLineOf, openingCutOf, openingCutValuesProblem, openingHoleProblem, openingHoleSpan, openingSillMm, openingSillProblem, type OpeningCut, type OpeningCutSide } from "./hosting/rows";
 export { type KindCreateFace, type KindCreateInput, type KindCreateValueDef, KIND_CREATE_PLACEMENTS, kindCreateValueMax } from "./registry/kind-row-faces";
@@ -451,15 +456,16 @@ export * from "./circulation";
 // Active model-level jurisdiction & code_of_record.<domain> determination reader.
 export { readActiveCodeAdoptions, recordedModelCode, type ActiveCodeAdoption, type ModelCodeAdoptionRecords } from "./basis/code-adoptions";
 export {
-  samePlanBoundary, outlineProblem as planOutlineProblem, unionPolygons as unionPlanOutlines, unionRegion as unionPlanRegion,
+  isPlanOutlineCorners, samePlanBoundary, outlineProblem as planOutlineProblem, unionPolygons as unionPlanOutlines, unionRegion as unionPlanRegion,
   containsPoint as planOutlineContains, SNAP_MM as PLAN_OUTLINE_SNAP_MM,
   OUTLINE_MIN_VERTICES as PLAN_OUTLINE_MIN_VERTICES, OUTLINE_MAX_VERTICES as PLAN_OUTLINE_MAX_VERTICES,
   MIN_AREA_MM2 as PLAN_OUTLINE_MIN_AREA_MM2, type UnionResult as PlanUnionResult, type RegionResult as PlanRegionResult,
 } from "./placement/outline-union";
 export { areaConvexPieces, clipConvexHalfPlane, convexIntersectionArea, isConvexRing, signedPolygonArea, subtractPlanPrisms, type PlanPrism, type PlanPoint } from "./placement/area-pieces";
 export { joinPlanPieces, wholePlates } from "./placement/join-pieces";
+export { coverFace, type CoveredFace } from "./drawing/cap-triangles";
 export { areaRingsProblem, roundBore } from "./placement/area-holes";
-export { planAreaCoverage, type PlanAreaCoverage } from "./placement/plan-coverage";
+export { planAreaCoverage, planUnionAreaMm2, type PlanAreaCoverage } from "./placement/plan-coverage";
 // Saved 3D view lighting, solar time, HDRI, exposure, and site-context atmosphere state.
 export * from "./view-atmosphere";
 export * from "./camera-path";

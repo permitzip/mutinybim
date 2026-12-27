@@ -79,10 +79,12 @@ test("a guest may send four kinds of message, and every other kind there is does
     interest: { interest: { areas: [{ level: "*" }] } },
     schedule_open: { subscriptionId: "s1", target: { viewId: "v1" }, window: { from: 0, to: 10 } },
     undo_history: { requestId: "r1", revision: 1 },
+    branch_list: { requestId: "r6" },
     state_at: { requestId: "r2", model: "main", revision: 0, ids: [] },
     read_save_receipt: { idempotencyKey: "guest-1", commandDigest: "0".repeat(16) },
     asks_listen: { requestId: "r3", waitMs: 0 },
     ask_report: { requestId: "r4", id: "ask-1", state: "ready", change: "Mine" },
+    ask_approval: { requestId: "r5", result: "0".repeat(16), at: "/approve/1" },
   };
   for (const type of refused) {
     g.forget();
@@ -93,7 +95,7 @@ test("a guest may send four kinds of message, and every other kind there is does
     expect(a.heard).toEqual([]);
   }
   expect(clientMessageSchema.safeParse({ type: "command", ...real.command }).success).toBe(true);
-  for (const type of ["sync", "asks_listen", "ask_report"]) expect([type, clientMessageSchema.safeParse({ type, ...real[type] }).success]).toEqual([type, true]);
+  for (const type of ["sync", "branch_list", "asks_listen", "ask_report", "ask_approval"]) expect([type, clientMessageSchema.safeParse({ type, ...real[type] }).success]).toEqual([type, true]);
   expect(await head()).toBe(before);
 });
 
@@ -434,7 +436,7 @@ test("guests never fill the team's meeting, hear only what is said while they ar
   const host = await startHost();
   const { hub } = host.main;
   await hub.openToGuests({ ...link, removed: (id) => { removed.push(id); } });
-  expect(await hub.leftOutForGuests()).toEqual({ kinds: {}, fileParts: 0, pictures: 0, sounds: 0 });
+  expect(await hub.leftOutForGuests()).toEqual({ kinds: {}, fileParts: 0, pictures: 0, sounds: 0, lamps: 0 });
   const a = await member(hub, avery, "a");
   const say = (one: ReturnType<typeof connect>, act: MeetingAct) => one.say({ type: "meeting", act });
   await say(a, { kind: "join", start: true });

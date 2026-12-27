@@ -118,7 +118,7 @@ import {
   roomFloorPlacement,
   wholePlates,
 } from "@permitzip/bim-kernel";
-import { activePackSet } from "@permitzip/bim-kernel/packs";
+import { activePackSet, withModelInForce } from "@permitzip/bim-kernel/packs";
 import { SYSTEM_SLOPE_BANDS } from "./system-slope-evidence";
 import { beamDimensions, beamSectionFromTop, beamSizeComponents, catalogueSectionOf, elementTypeOf, elementTypeValue, hasSectionCatalogue, memberSectionHoleOutline, memberSectionOutline, sectionOutlineBox, sectionProperties } from "@permitzip/bim-kernel/elements";
 import { LEGACY_QUANTITY_KEYS, QUANTITY_BINDINGS, fromSI, isUnitCode, toSI, unitAllowed, type LegacyQuantityKey, type UnitCode } from "@permitzip/bim-units";
@@ -708,12 +708,12 @@ const SPACE_DISPLAY_HEIGHT_MM = 2743.2;
 
 /** Export a model to IFC 4.3 ADD2 STEP text. Incomplete pile geometry blocks export before writing. Other recoverable defects are reported as warnings. */
 export function exportIfc(opts: IfcExportOptions): IfcExportResult {
-  return writeIfc(opts, IFC_SCHEMA);
+  return withModelInForce(opts.model.modelId, () => writeIfc(opts, IFC_SCHEMA));
 }
 
 /** Export a bounded IFC4 architecture profile, refusing unsupported native data. */
 export function exportIfc4Architecture(opts: IfcExportOptions): IfcExportResult<typeof IFC4_ARCHITECTURE_SCHEMA> {
-  return writeIfc(opts, IFC4_ARCHITECTURE_SCHEMA);
+  return withModelInForce(opts.model.modelId, () => writeIfc(opts, IFC4_ARCHITECTURE_SCHEMA));
 }
 
 /** A rolled profile's nominal area can include fillets the corner model omits. Keep the two bases explicit, and say when the section was given with the member instead of taken from the catalogue. */
@@ -1628,7 +1628,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
         if (el.openingType === "door") {
           const parts = classSolidsOf(el, { elements: els, floorMm: 0 }, registry);
           if (parts && (activePocket(el) || parts.some(p => p.look === "glazing"))) {
-            body = geo.openingParts(parts, { ...el.position, z: wallBase + sill }, angle);
+            body = geo.openingParts(parts, { ...el.position, z: wallBase + sill }, angle, materialIn(els, parts.find((p) => p.look === "glazing")?.materialId));
           }
         }
         body ??= geo.box({ x: -el.width / 2, y: -fillDepth / 2, z: 0 }, { x: el.width / 2, y: fillDepth / 2, z: el.height });

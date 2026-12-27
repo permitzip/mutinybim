@@ -34,6 +34,7 @@ import { columnVerticalSpan } from "../placement/top-tie";
 import { beamSectionMesh, columnSectionHolePlan, columnSectionPlan, uprightSectionMesh } from "../elements/member-section";
 import { asCeiling } from "../ceilings/read";
 import { cleanRing2, mergeHolesIntoRing, signedArea2, triangulatePolygon2 } from "./cap-triangles";
+import { modelInForce, withModelInForce } from "../packs/scope";
 import { ceilingBody, slabBody, slabEdgeBodies, type LayerBody } from "./layer-bodies";
 
 /**
@@ -54,6 +55,8 @@ export interface Piece {
   readonly edge1: boolean;
   /** Its own material and look, when a body has more than one (a frame beside its glass). Pieces that differ keep the line where they meet flush. */
   readonly finish?: string;
+  /** This upright piece is the hull of an outline with a notch or a hole, which it fills: the outline itself. Drawings use the piece; what measures the body reads this. */
+  readonly notched?: readonly Vec2[];
 }
 
 const EQUIPMENT_CATEGORY = "equipment" as const;
@@ -147,6 +150,8 @@ export function hull2(points: readonly Vec2[]): Vec2[] {
  * that view shows the element at, fine when nothing says (a clash, a route).
  */
 export function elementSolid(model: ModelState, el: BimElement, floorMm: number, purpose: ClassSolidPurpose = "display", standing?: PhaseStanding, detail?: DetailLevel): ElementSolid | null {
+  // A part may be drawn from a mesh file this host holds for its model.
+  if (el.kind === "part" && model.modelId && model.modelId !== modelInForce()) return withModelInForce(model.modelId, () => elementSolid(model, el, floorMm, purpose, standing, detail));
   const ctx: KindSolidContext = { elements: model.elements, floorMm, ...(standing ? { standing } : {}), ...(detail ? { detail } : {}) };
   const byClass = hasClassSolids() ? classSolidsOf(el, ctx, activeClassRegistry(), purpose) : null;
   if (byClass) return solidOfParts(el.id, byClass);
@@ -290,7 +295,7 @@ export function elementSolid(model: ModelState, el: BimElement, floorMm: number,
           // An outline with a notch (an L, a T) is a mesh of itself; a piece is convex, so it would fill the notch.
           const shape: ReturnType<typeof prismMesh> = modeled || mesh || isConvexRing(outline) ? null : prismMesh(outline, z + prim.z, z + prim.z + prim.height);
           if (shape) mesh = shape;
-          else pieces.push(prism(hull2(outline), z + prim.z, z + prim.z + prim.height));
+          else pieces.push({ ...prism(hull2(outline), z + prim.z, z + prim.z + prim.height), ...(isConvexRing(outline) ? {} : { notched: outline }) });
         }
       }
       const joints = pieces.length > 1 && elementDrawsJoints(model.elements, el) ? { joints: true } : {};

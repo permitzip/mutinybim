@@ -44,8 +44,10 @@ function withMore(from: ModelState): ModelState {
       scatterGroups: [{ id: "s1", assetId: "tree", label: "Oaks we may cut", instances: [{ x: 1, y: 2 }] }],
       imageryDrape: { uri: "https://tiles.example/photo" }, decals: [{ id: "d1", label: "Sign", imageUri: "/api/files/9" }],
     } },
-    { ...material, id: "pictured", entry: { ...material.entry, id: "project.pictured", textures: { albedo: "https://pictures.example/a.png", normal: "/api/files/7", roughness: "preset:brushed" } } },
-    { ...material, id: "painted", entry: { ...material.entry, id: "project.painted", textures: PAINTED } },
+    // Give the test finishes their own names. The first material in Showcase can itself be glass.
+    { ...material, id: "private-glazing", entry: { ...material.entry, id: "project.glazing", name: "Behind the bar glass", category: "glazing", textures: undefined } },
+    { ...material, id: "pictured", entry: { ...material.entry, id: "project.pictured", name: "Behind the bar", category: "Vinyl", textures: { albedo: "https://pictures.example/a.png", normal: "/api/files/7", roughness: "preset:brushed" } } },
+    { ...material, id: "painted", entry: { ...material.entry, id: "project.painted", name: "Behind the bar", category: "Vinyl", textures: PAINTED } },
     { ...type, id: "painted-type", definition: { ...type.definition, materials: [{ id: "part.seat", name: "Behind the bar", category: "Vinyl", color: "#223344", textures: PAINTED }] } },
     { ...seat, id: "painted-part", typeId: "painted-type" },
     // One whose poses and small movements say what they are called.
@@ -92,6 +94,45 @@ test("a guest's copy draws exactly what the model does, but for files they can't
   for (const id of fromFile) for (const map of [full, own]) map.delete(id);
   expect(differences(full, own, model)).toEqual([]);
   expect(full.size).toBeGreaterThan(500);
+});
+
+test("a guest gets framing geometry only for the set, wall and openings it belongs to", () => {
+  const frame = model.elements["s607-f-north"];
+  const wall = model.elements["s607-w-north"];
+  const window = model.elements["s607-w1"];
+  const door = model.elements["s607-d1"];
+  if (frame?.kind !== "component" || wall?.kind !== "wall" || window?.kind !== "opening" || door?.kind !== "opening") throw new Error("missing S-607 framing");
+  const secret = "Private project note";
+  const overrides = JSON.stringify({
+    [window.id]: { header_size: "2-2x12", jacks_per_side: 2 },
+    [door.id]: { header_size: "2-2x8" }, [secret]: { skip: true },
+  });
+  const values = { ...frame.values, "struct.framing_openings": overrides, "struct.framing_header_size": secret, "struct.framing_future": secret };
+  const example = (extra: object, classId = frame.classId) => {
+    const set = { ...frame, classId, values: { ...values, ...extra } };
+    return { ...model, elements: { [frame.id]: set, [wall.id]: wall, [window.id]: window, [door.id]: door } } as ModelState;
+  };
+  const sent = (own: ModelState) => {
+    const el = own.elements[frame.id];
+    if (el?.kind !== "component") throw new Error("missing framing set");
+    expect(JSON.stringify(el)).not.toContain(secret);
+    return el.values;
+  };
+  const from = example({});
+  const guest = playCopy(from);
+  expect(sent(guest.model)?.["struct.framing_openings"]).toBe(JSON.stringify({ [window.id]: { header_size: "2-2x12", jacks_per_side: 2 } }));
+  expect(sent(playCopy(example({}, "arch.component")).model)).toEqual({});
+  expect(sent(playCopy(example({ "struct.framing_wall_id": secret })).model)).toEqual({});
+  expect(sent(playCopy(example({ "struct.framing_wall_id": door.id })).model)).toEqual({});
+  expect(sent(playCopy(example({ "struct.framing_openings": JSON.stringify({ [window.id]: { header_size: secret } }) })).model)?.["struct.framing_openings"]).toBeDefined();
+  const saved = sent(playCopy(example({ "struct.framing_saved": secret })).model);
+  expect(saved?.["struct.framing_saved"]).toBe("saved");
+  expect(saved?.["struct.framing_openings"]).toBeUndefined();
+  // An opening moved to another wall no longer belongs in the projection.
+  const moved = { ...from, elements: { ...from.elements, [window.id]: { ...window, hostId: door.hostId } } };
+  const update = updatePlayCopy(guest, moved, [window.id]);
+  expect(update).not.toBeNull();
+  expect(sent(guest.model)?.["struct.framing_openings"]).toBeUndefined();
 });
 
 test("a finish that looks different is seen to be different, and never shares its number", () => {
@@ -267,8 +308,10 @@ test("no other text in the model reaches a guest, in any field of any kind", () 
   look({ ...own, elements: undefined }, "model");
   for (const el of elementValues(own.elements)) look(el, el.kind);
   expect([...found]).toEqual([]);
-  // The marker must not have broken the copy: it holds as much as the real one does.
-  expect(elementValues(own.elements).length).toBe(elementValues(copy.model.elements).length);
+  // The marker must not have broken the copy: it holds as much as the real one does. What the add-ons answer is made from
+  // the very words it spoils, so guest-lamps.test.ts looks for those in the answers.
+  const records = (of: ModelState) => elementValues(of.elements).filter((el) => (el.kind as string) !== "walk_answer").length;
+  expect(records(own)).toBe(records(copy.model));
 });
 
 const GAME_VIEW = "view-g443-walk-game";
@@ -464,6 +507,7 @@ test("the project's words about its own site, groups, levels and pictures stay b
     surroundingMassing: [{ id: "m1", outline: [{ x: 0, y: 0 }, { x: 9000, y: 0 }, { x: 9000, y: 9000 }], heightMm: 9000 }],
     scatterGroups: [{ id: "s1", assetId: "tree", instances: [{ x: 1, y: 2 }] }],
   });
+  expect(own("private-glazing")).toMatchObject({ entry: { id: "project.glazing", name: "glass", category: "glazing" } });
   expect(own("pictured")).toMatchObject({ entry: { id: "project.pictured", name: "Material" } });
   // A painting goes without its picture files, wherever in it they are.
   expect(own("painted")).toMatchObject({ entry: { id: "project.painted", name: "Material", textures: PAINT_FOR_GUESTS } });
