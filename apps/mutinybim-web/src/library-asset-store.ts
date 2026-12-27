@@ -413,6 +413,11 @@ export function validateLibraryBlobUpload(bytes: Uint8Array, contentType: string
   };
 }
 
+const isOffset = (v: unknown): v is readonly [number, number, number] => Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === "number");
+
+const isBounds = (v: unknown): v is VisualAssetBoundsMm =>
+  isRecord(v) && typeof v.widthMm === "number" && typeof v.depthMm === "number" && typeof v.heightMm === "number";
+
 /** Projects a stored visual asset record into the kernel `VisualAssetDef` contract. */
 export function toVisualAssetDef(asset: StoredLibraryVisualAsset): VisualAssetDef {
   const meta = asset.metadata;
@@ -421,10 +426,8 @@ export function toVisualAssetDef(asset: StoredLibraryVisualAsset): VisualAssetDe
   const description = typeof meta.description === "string" ? meta.description : undefined;
   const scale = typeof meta.scale === "number" ? meta.scale : undefined;
   const rotationDeg = typeof meta.rotationDeg === "number" ? meta.rotationDeg : undefined;
-  const offsetMm = Array.isArray(meta.offsetMm)
-    ? (meta.offsetMm as unknown as readonly [number, number, number])
-    : undefined;
-  const boundsMm = isRecord(meta.boundsMm) ? (meta.boundsMm as unknown as VisualAssetBoundsMm) : undefined;
+  const offsetMm = isOffset(meta.offsetMm) ? meta.offsetMm : undefined;
+  const boundsMm = isBounds(meta.boundsMm) ? meta.boundsMm : undefined;
   const previewColor = typeof meta.previewColor === "string" ? meta.previewColor : undefined;
   const thumbnailUri = typeof meta.thumbnailUri === "string" ? meta.thumbnailUri : undefined;
   const materialIds = Array.isArray(meta.materialIds)
@@ -457,6 +460,19 @@ export function toVisualAssetDef(asset: StoredLibraryVisualAsset): VisualAssetDe
   };
 }
 
+const TEXTURE_TEXTS = ["albedo", "normal", "roughness", "ao", "metalness", "emissive", "bump"];
+const TEXTURE_NUMBERS = ["tileWidthMm", "tileHeightMm", "rotationDeg", "normalScale"];
+
+/** The stored texture maps without any map or size of the wrong type. `paint` has its own reader wherever it is used. */
+function textureMapsOf(stored: unknown): MaterialTextureMaps | undefined {
+  if (!isRecord(stored)) return undefined;
+  const wrong = new Set([
+    ...TEXTURE_TEXTS.filter((key) => typeof stored[key] !== "string"),
+    ...TEXTURE_NUMBERS.filter((key) => typeof stored[key] !== "number"),
+  ]);
+  return Object.fromEntries(Object.entries(stored).filter(([key]) => !wrong.has(key)));
+}
+
 /** Projects a stored material record into the kernel `MaterialDef` contract. */
 export function toMaterialDef(material: StoredLibraryMaterial): MaterialDef {
   const meta = material.metadata;
@@ -467,7 +483,7 @@ export function toMaterialDef(material: StoredLibraryMaterial): MaterialDef {
     typeof meta.planCutFill === "string" || typeof meta.planCutFill === "number" ? meta.planCutFill : undefined;
   const planCutHatch = typeof meta.planCutHatch === "string" ? (meta.planCutHatch as MaterialCutHatch) : undefined;
   const surfaceHatch = typeof meta.surfaceHatch === "string" ? (meta.surfaceHatch as MaterialSurfaceHatch) : undefined;
-  const textures = isRecord(meta.textures) ? (meta.textures as unknown as MaterialTextureMaps) : undefined;
+  const textures = textureMapsOf(meta.textures);
 
   return {
     id: material.id,

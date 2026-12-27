@@ -2112,7 +2112,7 @@ function viewTemplateIn(model: ModelState, ref: string): ViewTemplateElement {
   throw new ScriptRunError(`View template "${ref}" does not exist.`);
 }
 
-function toTemplateProps(spec: Omit<ViewTemplateSpec, "id" | "name" | "description" | "viewTypes" | "locks" | "sourceLibraryId">): Record<string, unknown> {
+function toTemplateProps(spec: Omit<ViewTemplateSpec, "id" | "name" | "description" | "viewTypes" | "locks" | "sourceLibraryId">): ViewProps {
   return {
     ...(spec.packProps ?? {}),
     ...(spec.discipline !== undefined ? { discipline: spec.discipline } : {}),
@@ -2685,6 +2685,8 @@ export interface PlaceLegendOptions {
   readonly discipline?: string;
   /** Include active routed system line styles & inline codes (`true`, `false`, or explicit list of system kinds/ids; default `true`). */
   readonly includeSystems?: boolean | readonly string[];
+  /** Exclude the exact system IDs even if their service is included. */
+  readonly excludeSystemIds?: readonly string[];
   /** Include run rise/drop/tee transition symbols (`true` auto-detects from active runs/fittings across pipes, ducts, and conduits; `false` hides; or pass an explicit subset of `["elbow_up", "elbow_down", "tee_up", "tee_down", "up_and_down"]`). */
   readonly includeRiseDrop?: boolean | readonly ("elbow_up" | "elbow_down" | "tee_up" | "tee_down" | "up_and_down")[];
   /** Line representation for rise/drop symbols (`"auto"` detects single-line vs double-line and round vs rectangular from model runs). */
@@ -2841,6 +2843,8 @@ export interface ExportModelSpec {
   readonly label?: string;
   /** Optional download file name (extension appended if omitted). */
   readonly fileName?: string;
+  /** For full or selected IFC export of a saved revision, request emission evidence for up to 32 exact native record IDs. */
+  readonly recordEvidenceIds?: readonly string[];
   /** Geometry detail level for 3D mesh/CAD exports (default `"fine"` for mesh, `"medium"` for CAD). */
   readonly detail?: "fine" | "medium" | "coarse";
   /** Shift horizontal center to `(0, 0)` with base at `z = 0` (defaults to `true` for a single element or part type, `false` for multi-element/model). */
@@ -3993,7 +3997,7 @@ export const documents = {
         (e): e is ViewTemplateElement => e.kind === "view_template" && !e.deleted && e.name.trim().toLowerCase() === lower,
       ) ?? null;
     });
-    const props = toTemplateProps(spec) as unknown as Parameters<typeof ctx.edit>[0] extends { type: "create_view_template"; props: infer P } ? P : never;
+    const props = toTemplateProps(spec);
     if (existing) {
       ctx.edit({
         type: "update_view_template",
@@ -6389,6 +6393,7 @@ export const documents = {
           ...(opts.riseDropDetail !== undefined ? { riseDropDetail: opts.riseDropDetail } : {}),
           ...(opts.includeParts !== undefined ? { includeParts: opts.includeParts } : {}),
           ...(opts.includeCategories !== undefined ? { includeCategories: [...opts.includeCategories] } : {}),
+          ...(opts.excludeSystemIds !== undefined ? { excludeSystemIds: [...opts.excludeSystemIds] } : {}),
           ...(opts.excludeCategories !== undefined ? { excludeCategories: [...opts.excludeCategories] } : {}),
           ...(opts.showQuantities !== undefined ? { showQuantities: opts.showQuantities } : {}),
           ...(opts.groupBy !== undefined ? { groupBy: opts.groupBy } : {}),
@@ -6437,6 +6442,7 @@ export const documents = {
         ...(merged.riseDropDetail !== undefined ? { riseDropDetail: merged.riseDropDetail } : {}),
         ...(merged.includeParts !== undefined ? { includeParts: merged.includeParts } : {}),
         ...(merged.includeCategories !== undefined ? { includeCategories: [...merged.includeCategories] } : {}),
+        ...(merged.excludeSystemIds !== undefined ? { excludeSystemIds: [...merged.excludeSystemIds] } : {}),
         ...(merged.excludeCategories !== undefined ? { excludeCategories: [...merged.excludeCategories] } : {}),
         ...(merged.showQuantities !== undefined ? { showQuantities: merged.showQuantities } : {}),
         ...(merged.groupBy !== undefined ? { groupBy: merged.groupBy } : {}),
@@ -6861,6 +6867,7 @@ export const documents = {
         scope,
         label: spec.label?.trim() || defaultLabel,
         ...(spec.fileName?.trim() ? { fileName: spec.fileName.trim() } : {}),
+        ...(spec.recordEvidenceIds !== undefined ? { recordEvidenceIds: spec.recordEvidenceIds } : {}),
         ...(spec.detail !== undefined ? { detail: spec.detail } : {}),
         ...(spec.centerAtOrigin !== undefined ? { centerAtOrigin: spec.centerAtOrigin } : {}),
         ...(spec.unit !== undefined ? { unit: spec.unit } : {}),

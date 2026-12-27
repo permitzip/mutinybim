@@ -10,7 +10,7 @@
  */
 import type { ModelState, WallBodyPoint } from "@permitzip/bim-kernel";
 import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
-import { DEFAULT_LINT_CONFIG, LintEngine } from "../src";
+import { DEFAULT_LINT_CONFIG, lintEdit, LintEngine } from "../src";
 
 const IN = 25.4, FT = 304.8;
 const GYP = 5 / 8, PLY = 1 / 2;
@@ -249,6 +249,21 @@ describe("a pipe that comes into a stud wall and ends there", () => {
     expect(pieces).toHaveLength(3);
     // Both pipes. The reducer itself is wholly in the studs.
     expect(w.found().filter((f) => SOLID.test(f))).toHaveLength(2);
+  });
+
+  it("is asked again by an edit that moves only the far piece of its line, past two fittings, out of the other face or back in", () => {
+    const w = wall({ layers: [["project.gyp", GYP], ["project.stud", 11.25, { function: "structure", studSpace: true }], ["project.gyp", GYP]] });
+    w.pipe("a", [[5, 30, 3], [5, 3.5, 3]], 1.5);
+    for (const [idPrefix, inches, from, y] of [["b", 1, "a-s1", -0.5], ["c", 0.5, "b-s1", -4]] as const) {
+      w.m.ok({ type: "route_run", idPrefix, levelId: "L1", domain: "pipe", size: { shape: "pipe", nominalMm: inches * IN, material: "copper" }, system: { id: "sys-a", kind: "domestic_cold_water" }, from: { kind: "run_end", elementId: from, port: "end" }, points: [{ x: 5 * FT, y: y * IN }] });
+    }
+    const inside = w.m.head, last = inside.elements["c-s1"];
+    if (last?.kind !== "run_segment") throw new Error("Missing the far pipe");
+    const later = (m: ModelState) => (m.revision + 1) as ModelState["revision"];
+    const through: ModelState = { ...inside, revision: later(inside), elements: { ...inside.elements, [last.id]: { ...last, end: { ...last.end, y: -30 * IN } } } };
+    const edit = (before: ModelState, after: ModelState) => lintEdit(new LintEngine(), { before, after, changedIds: [last.id], budgetMs: 60_000, options: { config: DEFAULT_LINT_CONFIG, onlyRules: ["clash-hard"] } });
+    expect(edit(inside, through).new.map((f) => [...f.ids].sort().join(" ")).sort()).toEqual(["a-s1 wall", "c-s1 wall"]);
+    expect(edit(through, { ...inside, revision: later(through) }).resolved).toEqual(["clash-hard:a-s1|wall", "clash-hard:c-s1|wall"]);
   });
 
   it("is no clash for an arm that joins a stack in the wall, nor for a second one from the other side", () => {

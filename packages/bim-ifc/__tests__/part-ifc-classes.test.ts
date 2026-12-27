@@ -107,6 +107,7 @@ const EXPECTED: Readonly<Record<string, readonly [string, string]>> = {
   "builtin:plumbing-drinking-fountain-elkay-ezstl8lc@1": ["IfcSanitaryTerminal", "SANITARYFOUNTAIN"],
   "builtin:plumbing-expansion-tank-watts-plt-12-m1@1": ["IfcTank", "EXPANSION"],
   "builtin:plumbing-floor-drain-zurn-z415b-nh@1": ["IfcWasteTerminal", "FLOORTRAP"],
+  "builtin:plumbing-floor-drain-zurn-z415b-nh@2": ["IfcWasteTerminal", "FLOORTRAP"],
   "builtin:plumbing-floor-sink-zurn-z1900-nh@1": ["IfcWasteTerminal", "FLOORWASTE"],
   "builtin:plumbing-gas-fryer-vulcan-lg400@1": ["IfcBurner", "USERDEFINED"],
   "builtin:plumbing-gas-grill-vulcan-vcrg36-m@1": ["IfcBurner", "USERDEFINED"],

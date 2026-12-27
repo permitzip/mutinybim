@@ -1483,7 +1483,7 @@ export function DrawingCanvas({ target, model, shapes, modelCoverage = 'visible-
   }, [drag, setDrag, cancelMarkupSession, noteEdit, tool, setTool, selection, canEdit, send, active, finishEditing, items, editNote, draftInput, draft, selectedIds, selectedViewportIds, modelEdit, boundary, finishBoundary, cancelBoundary, plineSketch, finishPlineSketch, cancelPlineSketch, tracing, placing, modelView, startTagLike, activeAutoMark, tagSpecFromAutoMark, blockedReason, toStored, itemHitBox, target.kind, targetViewId, model, onOpenSheet, markupBrush, hoveredItemId, tabPreview, chainLocked, onCreateSimilar])
 
   /** Paper point under a pointer event on the overlay or anything in it. */
-  const paperOf = (e: React.PointerEvent<SVGElement>): Vec2 | null => {
+  const paperOf = (e: React.MouseEvent<SVGElement>): Vec2 | null => {
     const root = e.currentTarget instanceof SVGSVGElement ? e.currentTarget : e.currentTarget.ownerSVGElement
     const r = root?.getBoundingClientRect()
     if (!r || r.width === 0) return null
@@ -4427,6 +4427,7 @@ function FieldBlockPanel({ item, block, model, canEdit, blockedReason, send, fre
         ...(merged.riseDropDetail !== undefined ? { riseDropDetail: merged.riseDropDetail } : {}),
         ...(merged.includeParts !== undefined ? { includeParts: merged.includeParts } : {}),
         ...(merged.includeCategories && merged.includeCategories.length > 0 ? { includeCategories: [...merged.includeCategories] } : {}),
+        ...(merged.excludeSystemIds && merged.excludeSystemIds.length > 0 ? { excludeSystemIds: [...merged.excludeSystemIds] } : {}),
         ...(merged.excludeCategories && merged.excludeCategories.length > 0 ? { excludeCategories: [...merged.excludeCategories] } : {}),
         ...(merged.showQuantities !== undefined ? { showQuantities: merged.showQuantities } : {}),
         ...(merged.groupBy !== undefined ? { groupBy: merged.groupBy } : {}),
@@ -4614,6 +4615,18 @@ function FieldBlockPanel({ item, block, model, canEdit, blockedReason, send, fre
               placeholder="e.g. fixture, equipment, valve"
               defaultValue={(leg.includeCategories ?? []).join(', ')}
               onBlur={(e) => updateLegend({ includeCategories: parseCsv(e.target.value) }, 'set legend included categories')}
+              className="h-7 text-xs"
+            />
+          </div>
+          <div className="flex flex-col gap-1">
+            <Label htmlFor="legend-exclude-systems" className="text-xs font-normal text-muted-foreground">Exclude system IDs (CSV)</Label>
+            <Input
+              id="legend-exclude-systems"
+              type="text"
+              disabled={!canEdit}
+              placeholder="e.g. study-water, sample-air"
+              defaultValue={(leg.excludeSystemIds ?? []).join(', ')}
+              onBlur={(e) => updateLegend({ excludeSystemIds: parseCsv(e.target.value) }, 'set legend excluded systems')}
               className="h-7 text-xs"
             />
           </div>
