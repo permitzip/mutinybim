@@ -12,7 +12,7 @@
  */
 import { build, type Plugin } from "esbuild";
 import { execFile, execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { promisify } from "node:util";
@@ -154,43 +154,63 @@ export async function buildScriptRunner(outDir: string, repoRoot = process.cwd()
   // Checked before anything is written: a bad list leaves no half-built runner.
   const optInAddOns = await probeOptInAddOns(listed, childCommon, repoRoot);
   mkdirSync(outDir, { recursive: true });
-  const dir = realpathSync(outDir);
-  const runner = join(dir, SCRIPT_RUNNER_FILE);
-  const child = join(dir, SCRIPT_CHILD_FILE);
-  const inventory = join(dir, OPT_IN_INVENTORY_FILE);
-  await build({ ...common, entryPoints: [entries.runner], outfile: runner });
-  await build({ ...common, entryPoints: [join(dirname(entries.child), "loader.ts")], outfile: child });
-  // Local names and whitespace count against every child's heap. Keep class and function
-  // names via keepNames above, and preserve property names used by scripts and DXF readers.
-  const program = async (entry: string, extra: Common): Promise<string> => {
-    const bundled = await build({
-      ...childCommon, ...extra, entryPoints: [entry], outfile: child + ".bundle",
-      minifyWhitespace: true, minifyIdentifiers: true, lineLimit: 500, write: false,
-      banner: { js: "(function(exports, require, module, __filename, __dirname) {" },
-      footer: { js: "})" },
-    });
-    const text = bundled.outputFiles[0]?.text;
-    if (!text) throw new Error("The script machine's program wasn't built.");
-    return asciiProgram(text);
-  };
-  /** What the child prints when the build asks it for a file. Same flags and empty environment as a real run: only the builder writes files. */
-  const ask = async (memoryMb: number, ...args: readonly string[]): Promise<Buffer> => {
-    const { stdout } = await promisify(execFile)(process.execPath, [...childNodeArgs({ ...SCRIPT_RUNNER_CAPS, memoryMb }, child), ...args], {
-      env: childEnv(), encoding: "buffer", maxBuffer: 64 * 1024 * 1024,
-    });
-    return stdout;
-  };
-  const scripts = await program(entries.child, { plugins: [optInPlugin(optInAddOns, repoRoot)] });
-  // The program just built writes the catalog, so a lookup can't describe a kit other than the one beside it.
-  writeFileSync(child + ".bundle", `//${scripts.length}\n${scripts}`);
-  const catalog = (await ask(SCRIPT_RUNNER_CAPS.memoryMb, "--catalog")).toString("utf8").split("\n").findLast((line) => line.startsWith(CATALOG_LINE));
-  if (!catalog) throw new Error("The script machine didn't write its lookup catalog.");
-  const lookups = await program(join(dirname(entries.child), "lookup-child.ts"), { plugins: [prebuiltReferencePlugin], define: { ...childCommon.define, LOOKUP_CATALOG: catalog.slice(CATALOG_LINE.length) } });
-  writeFileSync(child + ".bundle", `//${scripts.length}\n${scripts}${lookups}`);
-  // Each with its own heap cap: on some Node versions the cap decides whether V8 takes the code.
-  writeFileSync(child + ".cache", Buffer.concat([await ask(SCRIPT_RUNNER_CAPS.memoryMb, "--warm-cache"), await ask(LOOKUP_MEMORY_MB, "--warm-cache", "--discovery")]));
-  writeFileSync(inventory, `${JSON.stringify(optInAddOns, null, 2)}\n`);
-  return { runner, child, inventory, optInAddOns };
+  const output = realpathSync(outDir);
+  // Taking the staging directory exclusively also covers two paths to the same output.
+  // Never let --catalog or --warm-cache read another builder's intermediate program.
+  const dir = join(output, ".script-runner-build");
+  try {
+    mkdirSync(dir, { mode: 0o700 });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+      throw new Error(`A script runner build already owns ${dir}. Use a separate output directory for concurrent builds.`);
+    }
+    throw error;
+  }
+  try {
+    const runner = join(dir, SCRIPT_RUNNER_FILE);
+    const child = join(dir, SCRIPT_CHILD_FILE);
+    const inventory = join(dir, OPT_IN_INVENTORY_FILE);
+    await build({ ...common, entryPoints: [entries.runner], outfile: runner });
+    await build({ ...common, entryPoints: [join(dirname(entries.child), "loader.ts")], outfile: child });
+    // Local names and whitespace count against every child's heap. Keep class and function
+    // names via keepNames above, and preserve property names used by scripts and DXF readers.
+    const program = async (entry: string, extra: Common): Promise<string> => {
+      const bundled = await build({
+        ...childCommon, ...extra, entryPoints: [entry], outfile: child + ".bundle",
+        minifyWhitespace: true, minifyIdentifiers: true, lineLimit: 500, write: false,
+        banner: { js: "(function(exports, require, module, __filename, __dirname) {" },
+        footer: { js: "})" },
+      });
+      const text = bundled.outputFiles[0]?.text;
+      if (!text) throw new Error("The script machine's program wasn't built.");
+      return asciiProgram(text);
+    };
+    /** What the child prints when the build asks it for a file. Same flags and empty environment as a real run: only the builder writes files. */
+    const ask = async (memoryMb: number, ...args: readonly string[]): Promise<Buffer> => {
+      const { stdout } = await promisify(execFile)(process.execPath, [...childNodeArgs({ ...SCRIPT_RUNNER_CAPS, memoryMb }, child), ...args], {
+        env: childEnv(), encoding: "buffer", maxBuffer: 64 * 1024 * 1024,
+      });
+      return stdout;
+    };
+    const scripts = await program(entries.child, { plugins: [optInPlugin(optInAddOns, repoRoot)] });
+    // The program just built writes the catalog, so a lookup can't describe a kit other than the one beside it.
+    writeFileSync(child + ".bundle", `//${scripts.length}\n${scripts}`);
+    const catalog = (await ask(SCRIPT_RUNNER_CAPS.memoryMb, "--catalog")).toString("utf8").split("\n").findLast((line) => line.startsWith(CATALOG_LINE));
+    if (!catalog) throw new Error("The script machine didn't write its lookup catalog.");
+    const lookups = await program(join(dirname(entries.child), "lookup-child.ts"), { plugins: [prebuiltReferencePlugin], define: { ...childCommon.define, LOOKUP_CATALOG: catalog.slice(CATALOG_LINE.length) } });
+    writeFileSync(child + ".bundle", `//${scripts.length}\n${scripts}${lookups}`);
+    // Each with its own heap cap: on some Node versions the cap decides whether V8 takes the code.
+    writeFileSync(child + ".cache", Buffer.concat([await ask(SCRIPT_RUNNER_CAPS.memoryMb, "--warm-cache"), await ask(LOOKUP_MEMORY_MB, "--warm-cache", "--discovery")]));
+    writeFileSync(inventory, `${JSON.stringify(optInAddOns, null, 2)}\n`);
+    // Publish only complete files. The scripts and catalog change in a single
+    // rename. Readers ignore a cache whose key doesn't match that bundle.
+    for (const file of [SCRIPT_CHILD_FILE + ".bundle", SCRIPT_CHILD_FILE + ".cache", SCRIPT_CHILD_FILE, OPT_IN_INVENTORY_FILE, SCRIPT_RUNNER_FILE]) {
+      renameSync(join(dir, file), join(output, file));
+    }
+    return { runner: join(output, SCRIPT_RUNNER_FILE), child: join(output, SCRIPT_CHILD_FILE), inventory: join(output, OPT_IN_INVENTORY_FILE), optInAddOns };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 if (process.argv[1]?.endsWith(`${HERE}/build.ts`)) {

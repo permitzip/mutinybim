@@ -5,7 +5,8 @@
  * answers must be the live kit's, for whichever add-ons the model uses.
  */
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { setTimeout as delay } from "node:timers/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { FIRST_PARTY_ADDONS } from "@permitzip/bim-first-party";
@@ -63,6 +64,25 @@ it.each<[string, readonly ScriptAddOn[]]>([
   ["an opt-in add-on too", [...FIRST_PARTY, PIN]],
 ])("answers as the live kit does with %s", async (_, addOns) => {
   for (const query of QUERIES) expect(lookUp(query, addOns)).toEqual({ ok: true, output: await live(query, addOns) });
+}, 120_000);
+
+it("keeps the current catalog readable and rejects a competing builder with different add-ons", async () => {
+  const output = join(dir, "lib");
+  const root = resolve(__dirname, "../../..");
+  const query = 'kit => kit.lines("optintest_marker").length';
+  const rebuilding = buildScriptRunner(output, root, { optInAddOns: [OPT_IN, THROWING] });
+  const stage = join(output, ".script-runner-build");
+  try {
+    // Wait until the private child has actually been written.
+    for (let i = 0; i < 3000 && !existsSync(join(stage, "script-child.cjs.bundle")); i++) await delay(20);
+    expect(existsSync(stage)).toBe(true);
+    await expect(buildScriptRunner(output, root, { optInAddOns: [] })).rejects.toThrow("already owns");
+    expect(lookUp(query, [...FIRST_PARTY, PIN])).toMatchObject({ output: JSON.stringify({ result: 1 }) });
+  } finally {
+    await rebuilding;
+  }
+  expect(existsSync(stage)).toBe(false);
+  expect(lookUp(query, [...FIRST_PARTY, PIN])).toMatchObject({ output: JSON.stringify({ result: 1 }) });
 }, 120_000);
 
 it("knows only the reads and commands of the add-ons the model uses", () => {

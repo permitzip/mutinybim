@@ -201,3 +201,11 @@ test. `MUTINYBIM_SCRIPT_RUNNER_IMAGE` tests another tag.
 
 The test runs whatever image is tagged on your machine. After you change the
 kit, the kernel or an add-on, rebuild the image before you trust its result.
+
+### Rebuilding a runner
+
+Use a separate output directory for each concurrent build. The builder takes exclusive use of
+`.script-runner-build` inside the resolved output directory while compiling. It publishes the
+scripts and their lookup catalog as one complete bundle. A failed compilation leaves the previous
+bundle in place. If a process was killed, confirm it has stopped before removing its staging
+directory. Deploy the full directory after the build returns successfully.
