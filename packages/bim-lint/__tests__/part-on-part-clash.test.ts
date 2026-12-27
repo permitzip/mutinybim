@@ -30,6 +30,11 @@ describe("a part mounted on another part", () => {
         m.ok({ type: "place_part", partId: "cr-2", typeId: "reader", levelId: "lvl-1", position: { x: 1000, y: 925 }, offsetMm: 900, mark: "CR-2" });
         const hard = engineFor(m.head).check({ config: config() }).filter((f) => f.rule === "clash-hard");
         expect(hard.map((f) => f.elementIds)).toEqual([["bol-1", "cr-2"]]);
+        // Referencing a carrier without seating is allowed while coordinating.
+        // The reader on its opposite face still needs that clash reported.
+        m.ok({ type: "set_part_host", ids: ["cr-2"], seat: false, host: { kind: "part", elementId: "bol-1", at: { x: 0, y: 75 }, heightMm: 900 } });
+        const unseated = engineFor(m.head).check({ config: config() }).filter((f) => f.rule === "clash-hard");
+        expect(unseated.map((f) => f.elementIds)).toEqual([["bol-1", "cr-2"]]);
       },
     );
   });
