@@ -200,6 +200,7 @@ export interface CivilGroundcoverSpec {
 }
 
 const SITE_PLACEMENT_KEYS = { level: true, at: true, rotationDeg: true, onSlab: true, mark: true, id: true } as const;
+const DESIGN_STORM_OPTIONS = knownOptionKeys<CivilDesignStormSpec>({ durationMin: true, stepMin: true, returnPeriodYr: true, depths: true });
 const PLANT_OPTIONS = knownOptionKeys<CivilPlantSpec>({ ...SITE_PLACEMENT_KEYS, species: true, trunkHeight: true, frondLength: true, plantHeight: true, length: true, width: true });
 const AMENITY_OPTIONS = knownOptionKeys<CivilAmenitySpec>({ ...SITE_PLACEMENT_KEYS, item: true, open: true });
 const FIGURE_OPTIONS = knownOptionKeys<CivilScaleFigureSpec>({ ...SITE_PLACEMENT_KEYS, pose: true });
@@ -944,6 +945,7 @@ export const civil = {
    * shorter duration inside it holds its published depth. `total_depth_in` is the rainfall for `civil.detentionRouting`.
    */
   designStorm(ctx: ScriptContext, spec: CivilDesignStormSpec): RunResult {
+    assertKnownOptions(spec, DESIGN_STORM_OPTIONS, "civil.designStorm");
     return ctx.calc({
       calc: "civil.design_storm",
       inputs: {

@@ -2794,6 +2794,7 @@ function fixedPoint(frame: ReturnType<typeof planeFrame>, u: number, v: number):
 export type { InteractionGrip } from "@permitzip/bim-kernel";
 export type { TypeChangeImpact, TypeChangeImpactSpec, TypeChangeInstance, TypeChangeValue } from "@permitzip/bim-kernel";
 
+const LEAD_TIME_OPTIONS = knownOptionKeys<LeadTimeInput>({ weeks: true, source: true, basis: true });
 const TYPE_CHANGE_IMPACT_OPTIONS = knownOptionKeys<TypeChangeImpactSpec>({ typeId: true, values: true });
 
 export interface PartTypeReloadSpec {
@@ -2964,6 +2965,7 @@ export const parts = {
    * materials schedule read it back. One undo step.
    */
   setLeadTime(ctx: ScriptContext, partTypeRef: string, input: LeadTimeInput): { readonly typeId: string } {
+    assertKnownOptions(input, LEAD_TIME_OPTIONS, "parts.setLeadTime");
     const resolved = onWorking(ctx, "parts.setLeadTime", (model) => {
       let pt;
       try {

@@ -2308,6 +2308,9 @@ interface TemplateScheduleSpec {
   readonly id?: string;
 }
 
+const SITE_SUMMARY_SHEET_OPTIONS = knownOptionKeys<SiteSummarySheetSpec>({ number: true, name: true, id: true, parcelId: true, sources: true, proForma: true, showAmounts: true });
+const SPOT_ELEVATION_OPTIONS = knownOptionKeys<SpotElevationSpec>({ elementId: true, anchor: true, label: true });
+const SPOT_LABEL_OPTIONS = knownOptionKeys<NonNullable<SpotElevationSpec["label"]>>({ view: true, head: true, id: true });
 const TEMPLATE_OPTIONS = knownOptionKeys<TemplateScheduleSpec>({ template: true, name: true, filters: true, id: true });
 
 function templateDefinition(spec: TemplateScheduleSpec): ScheduleDefinitionV2 {
@@ -3043,7 +3046,9 @@ export const documents = {
   },
   /** Return the project elevation of a native run, fitting or part and optionally label it. */
   spotElevation(ctx: ScriptContext, spec: SpotElevationSpec): Measure {
+    assertKnownOptions(spec, SPOT_ELEVATION_OPTIONS, "documents.spotElevation");
     const { label } = spec;
+    if (label) assertKnownOptions(label, SPOT_LABEL_OPTIONS, "documents.spotElevation label");
     const { elevation, ref, at, viewId } = onWorking(ctx, "documents.spotElevation", model => {
       const el = model.elements[spec.elementId];
       if (el?.kind !== "run_segment" && el?.kind !== "run_fitting" && el?.kind !== "part") {
@@ -3154,6 +3159,7 @@ export const documents = {
     if (Array.isArray(ctx) || !spec || typeof spec !== "object") {
       throw new ScriptRunError('documents.siteSummarySheet(ctx, spec) takes your script\'s ctx, then { number, parcelId?, sources?, proForma?, showAmounts? }.');
     }
+    assertKnownOptions(spec, SITE_SUMMARY_SHEET_OPTIONS, "documents.siteSummarySheet");
     const number = typeof spec.number === "string" ? spec.number.trim() : "";
     if (!number) throw new ScriptRunError("documents.siteSummarySheet: give the sheet a number, like \"G-011\".");
     const name = spec.name ?? "SITE SUMMARY";

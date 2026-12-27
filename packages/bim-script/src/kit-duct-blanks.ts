@@ -2,6 +2,7 @@
 import { catalogElementId } from "@permitzip/bim-kernel";
 import { measure, measureIn, type Measure, type UnitCode } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
+import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import type { ScriptExportRequest } from "./output";
 
 /**
@@ -145,7 +146,10 @@ export function saveDuctCutList(ctx: ScriptContext, name: string, list: DuctCutL
   return { name: saved, id: catalogElementId(CUT_LIST_TYPE, saved), report };
 }
 
+const EXPORT_DUCT_BLANKS_OPTIONS = knownOptionKeys<ExportDuctBlanksSpec>({ saved: true, unit: true, label: true, fileName: true });
+
 export function exportDuctBlanks(ctx: ScriptContext, spec: ExportDuctBlanksSpec): ScriptExportRequest {
+  assertKnownOptions(spec, EXPORT_DUCT_BLANKS_OPTIONS, "mechanical.exportDuctBlanks");
   // Read first, so a missing list or one that can't be laid out fails here and not at the file.
   const { rows } = read(ctx, { saved: spec.saved });
   if (rows.length === 0) throw new ScriptRunError(`mechanical.exportDuctBlanks: nothing on "${spec.saved}" can be laid flat. mechanical.ductCutList says why.`);
