@@ -39,7 +39,7 @@ export default defineScript({
   kind: "layout",
   // The load path reads every level, member, deck, footing (a component) and equipment part, and the types
   // (element_type, part_type) members take their section, E and weight from.
-  reads: { levels: true, kinds: ["level", "beam", "column", "slab", "component", "part", "part_type", "element_type"] },
+  reads: { levels: true, kinds: ["level", "beam", "column", "slab", "component", "part", "part_type", "element_type", "organization"] },
   parameters: { showcase: { type: "boolean", label: "Read the Showcase frame (S-301) instead of building a bay", default: false } },
   run(ctx, { showcase }) {
     if (!showcase) {

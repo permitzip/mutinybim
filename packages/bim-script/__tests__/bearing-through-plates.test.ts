@@ -57,19 +57,21 @@ async function frame(build: (ctx: ScriptContext, l: Levels) => void) {
 }
 
 /** 2x4 studs 12 in. on centre along x, centred on y = 1.75 in., under `plates` 2x4 plates to `PLATE_TOP`. */
-function studWall(ctx: ScriptContext, l: Levels, plates = 2, studTop = PLATE_TOP - 3): void {
+function studWall(ctx: ScriptContext, l: Levels, plates = 2, studTop = PLATE_TOP - 3, groups?: readonly string[], removed = -1): void {
+  const valuesFor = (group?: string) => group ? { ...wood, "struct.separation_group": group } : wood;
   for (let i = 0; i < 7; i++) {
-    building.column(ctx, { level: l.l1, at: { x: inch(i * 12), y: inch(1.75) }, width: inch(1.5), depth: inch(3.5), height: inch(studTop), columnMaterial: "wood", mark: `ST-${i}`, values: wood });
+    building.column(ctx, { level: l.l1, at: { x: inch(i * 12), y: inch(1.75) }, width: inch(1.5), depth: inch(3.5), height: inch(studTop), columnMaterial: "wood", mark: `ST-${i}`, values: valuesFor(groups?.[2]) });
   }
   for (let k = 0; k < plates; k++) {
-    building.beam(ctx, { level: l.l2, from: { x: inch(-1), y: inch(1.75) }, to: { x: inch(73), y: inch(1.75) }, width: inch(3.5), depth: inch(1.5), baseOffset: inch(-1.5 * k), mark: `PL-${k}`, values: wood });
+    const plate = building.beam(ctx, { level: l.l2, from: { x: inch(-1), y: inch(1.75) }, to: { x: inch(73), y: inch(1.75) }, width: inch(3.5), depth: inch(1.5), baseOffset: inch(-1.5 * k), mark: `PL-${k}`, values: valuesFor(groups?.[k]) });
+    if (k === removed) ctx.edit({ type: "set_element_phases", ids: [plate], phaseCreated: "phase-existing", phaseDemolished: "phase-new" });
   }
 }
 
 /** A member over stud ST-3, from `y` (the wall's outer face is y = 0) into the room, its underside `gap` above the plate at its start. */
-function over(ctx: ScriptContext, l: Levels, mark: string, y: number, gap: number, opts: { slope?: number; width?: number; depth?: number } = {}): void {
+function over(ctx: ScriptContext, l: Levels, mark: string, y: number, gap: number, opts: { slope?: number; width?: number; depth?: number; group?: string } = {}): void {
   const { slope = 0, width = 1.5, depth = RAFTER } = opts;
-  building.beam(ctx, { level: l.l2, from: { x: inch(36), y: inch(y) }, to: { x: inch(36), y: inch(y + 120) }, width: inch(width), depth: inch(depth), startOffset: inch(depth + gap), endOffset: inch(depth + gap + slope * 120), mark, values: wood });
+  building.beam(ctx, { level: l.l2, from: { x: inch(36), y: inch(y) }, to: { x: inch(36), y: inch(y + 120) }, width: inch(width), depth: inch(depth), startOffset: inch(depth + gap), endOffset: inch(depth + gap + slope * 120), mark, values: opts.group ? { ...wood, "struct.separation_group": opts.group } : wood });
 }
 
 /** Two trusses as parts classed as structure: a 1.5 in. thick web at each end of a 22.5 in. brace. */
@@ -93,6 +95,24 @@ describe("a rafter or beam on a stud wall's plates", () => {
     const { says, carriedBy } = await frame((ctx, l) => { studWall(ctx, l); over(ctx, l, "LVL-1", -1.25, 0, { width: 3.5, depth: 11.875 }); });
     expect(says("LVL-1")).toEqual([]);
     expect(carriedBy("LVL-1")).toBe("ST-3");
+  });
+
+  it.each([
+    ["all in A", ["A", "A", "A"], -1, "ST-3"],
+    ["both plates separate", ["B", "B", "A"], -1, null],
+    ["upper plate separate", ["B", "A", "A"], -1, null],
+    ["lower plate separate", ["A", "B", "A"], -1, null],
+    ["unmarked upper plate above a separate plate", ["", "B", "A"], -1, null],
+    ["stud separate", ["A", "A", "B"], -1, null],
+    ["lower plate demolished", ["A", "A", "A"], 1, null],
+  ] as const)("counts only supports that stand together: %s", async (_, groups, removed, expected) => {
+    const { says, carriedBy } = await frame((ctx, l) => {
+      studWall(ctx, l, 2, PLATE_TOP - 3, groups, removed);
+      over(ctx, l, "LVL-1", -1.25, 0, { width: 3.5, depth: 11.875, group: "A" });
+    });
+    expect(carriedBy("LVL-1")).toBe(expected);
+    if (expected) expect(says("LVL-1")).toEqual([]);
+    else expect(says("LVL-1").join(" ")).not.toContain("the load path counts it");
   });
 
   it("keeps the stud as the support of an end that sits squarely on the plate", async () => {

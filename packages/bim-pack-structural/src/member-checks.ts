@@ -1,3 +1,4 @@
+import { sameStructureAs } from "./support-chain";
 import { clipPolygonToConvex, convexHullCcw, fineLengthText, isAnalyticalStandIn, lengthText, signedPolygonArea, unitSystemOf, wallSpan, type UnitSystem } from "@permitzip/bim-kernel";
 import type { BimElement, Wall } from "@permitzip/bim-kernel/types";
 import { infer, nearly, reaches, reachTo, type AnalyticalSupport, type Reach } from "./analytical";
@@ -67,7 +68,7 @@ export const STEEL_CONNECTIVITY_RULE_ID = "struct.steel_connectivity";
 export const END_CONDITION_KEYS = { start: "struct.end_condition_start", end: "struct.end_condition_end" } as const;
 /** The explicit support for a beam end: the value the gravity load path reads too (`STRUCT_KEYS.startSupport`, `endSupport`). */
 export const END_LINK_KEYS = { start: "struct.start_support", end: "struct.end_support" } as const;
-export const SEPARATION_GROUP_KEY = "struct.separation_group";
+export { SEPARATION_GROUP_KEY } from "./support-chain";
 
 const MM_PER_IN = 25.4;
 const MM_PER_FT = 304.8;
@@ -555,10 +556,7 @@ function analyticalSupport(ctx: RuleContext, m: Member): AnalyticalSupport | nul
 
 /** Never connect members that don't stand together, or that are said to belong to separate structures. */
 function sameStructure(ctx: RuleContext, a: string, b: string): boolean {
-  if (!ctx.coexists(a, b)) return false;
-  const one = textOf(ctx, ctx.model.elements[a], SEPARATION_GROUP_KEY);
-  const two = textOf(ctx, ctx.model.elements[b], SEPARATION_GROUP_KEY);
-  return !one || !two || one === two;
+  return sameStructureAs(ctx.model, a, b);
 }
 
 /** How a near miss misses, finishing "B-1's start ...". */
