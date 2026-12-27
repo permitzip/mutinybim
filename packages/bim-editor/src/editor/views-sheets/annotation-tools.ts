@@ -3,9 +3,9 @@ import {
   PLACEMENT_ANCHORS_FEATURE,
   anchorInView,
   dimensionPaperAxis,
+  dimensionParts,
   dimensionPoints,
   defaultTagStyleFor,
-  drawDimension,
   elementBodyInView,
   elementsOfKind,
   hostAreaOutlinesInView,
@@ -687,34 +687,18 @@ export function annotationBox(model: ModelState, view: ViewElement | null, item:
     const pts = dimensionPoints(model, view, item).points.map(toPaper)
     if (pts.length === 0) return null
     const spec = item.dim
-    const [p0, p1] = pts
-    // Use the kernel's printed label boxes, including overrides and labels moved clear of an arc or slope.
-    const labels = drawDimension({ model, view, toPaper, scale, prims: [] }, item)
-    let bounds = pts
-    let pad = Math.max(4, Math.abs(spec.offsetMm) + 3)
-    if (p0 && p1 && (spec.kind === 'linear' || spec.kind === 'aligned')) {
-      // Keep the hit band around the dimension line, excluding the long witness lines.
-      const axis = dimensionPaperAxis(spec, p0, p1, toPaper)
-      const n = { x: -axis.y, y: axis.x }
-      bounds = pts.map(p => {
-        const along = (p.x - p0.x) * axis.x + (p.y - p0.y) * axis.y
-        return { x: p0.x + axis.x * along + n.x * spec.offsetMm, y: p0.y + axis.y * along + n.y * spec.offsetMm }
-      })
-      pad = 2
-    }
-    const xs = bounds.map(p => p.x)
-    const ys = bounds.map(p => p.y)
-    let x = Math.min(...xs) - pad
-    let y = Math.min(...ys) - pad
-    let right = Math.max(...xs) + pad
-    let bottom = Math.max(...ys) + pad
-    for (const label of labels) {
-      x = Math.min(x, label.min.x)
-      y = Math.min(y, label.min.y)
-      right = Math.max(right, label.max.x)
-      bottom = Math.max(bottom, label.max.y)
-    }
-    return { x, y, w: right - x, h: bottom - y }
+    const straight = spec.kind === 'linear' || spec.kind === 'aligned'
+    // A straight dimension is a tight band round its lines and text where they print, so picking it doesn't cover
+    // the geometry it measures. Any other kind takes in its measured points too.
+    const parts = dimensionParts({ model, view, toPaper, scale }, item)
+    const drawn = parts.flatMap((part) => [part.text.min, part.text.max, ...(part.line ?? [])])
+    const around = straight && drawn.length > 0 ? drawn : [...pts, ...drawn]
+    const pad = straight ? 2 : Math.max(4, Math.abs(spec.offsetMm) + 3)
+    const xs = around.map((p) => p.x)
+    const ys = around.map((p) => p.y)
+    const x = Math.min(...xs) - pad
+    const y = Math.min(...ys) - pad
+    return { x, y, w: Math.max(4, Math.max(...xs) + pad - x), h: Math.max(4, Math.max(...ys) + pad - y) }
   }
   return null
 }

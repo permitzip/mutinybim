@@ -1695,6 +1695,22 @@ export default defineScript({
     topics: ["skin", "skinning", "smooth surface", "organic", "character", "avatar", "npc", "person", "animal", "face", "hand", "clothes", "cloth", "costume", "hose", "cable", "bellows", "flexible", "bend", "deform", "joints", "subdivision", "weights", "rig", "wrinkles", "folds"],
   },
   {
+    name: "parts.skinFiles",
+    summary: "The characters, animals and other surfaces that bend which were drawn in another program and brought into this model: each file's id, maker and licence, its bones (name, the one each hangs from, where it turns in millimetres), its materials, box and size. The file itself never enters a script. A person brings one in on the computer that runs the model: POST the rigged .glb (glTF 2.0) to /api/local/skin-files on the local server with title, author and license (and url, mmPerUnit), and it answers with the bones and what it left out. Limits: 25 MB, 120,000 points, 80,000 triangles, 256 bones, 4 pictures, everything inside the one file; its own movements, face shapes and bump pictures don't come in. The hosted app can't take one yet. Needs reads: { kinds: [\"mesh_file\"] }.",
+    signature: "skinFiles(ctx: ScriptContext): readonly SkinFileRead[]",
+    example: kitExampleSource("rigged-character"),
+    searchPhrases: ["import a rigged character", "bring in a glb character", "use a glTF avatar", "character made in Blender", "list the bones of a character"],
+    topics: ["glb", "gltf", "rigged", "skeleton", "bones", "character", "avatar", "npc", "import", "skin", "animal", "blender", "license"],
+  },
+  {
+    name: "PartBuilder.skinFile",
+    summary: "Dresses a part in a surface from parts.skinFiles: bodies says which of the part's bodies each of the file's bones goes with, by the bone's name. A bone left out goes with the nearest one it hangs from that is named, so a hand's fingers can go with the hand. Give each body a joint where its bone turns (file.bones), then it moves like any part: positions, interactions, PartBuilder.avatar to be worn, a walking character. The file's materials and their pictures become materials of the part's own (part.<name>) that parts.paint can change; materials swaps one by name for another. Everyone who places or wears it shares the one file, and further off it is drawn with fewer points.",
+    signature: "skinFile(file: SkinFileRead, spec: { bodies: Record<string, string>; materials?: Record<string, string>; bothSides?: boolean; show?: readonly DetailLevel[]; id?: string }): PartBuilder",
+    example: kitExampleSource("rigged-character"),
+    searchPhrases: ["wear a character from a file", "map bones to bodies", "make an imported character move"],
+    topics: ["glb", "gltf", "rigged", "bones", "bodies", "joints", "character", "avatar", "npc", "skin", "weights", "import", "costume"],
+  },
+  {
     name: "parts.skinRing",
     summary: "An outline drawn flat, stood in the part as a ring for PartBuilder.skin: at is where its origin goes, facing the way the surface runs through it (up unless you say), and toward the way the outline's first axis points.",
     signature: "skinRing(outline: readonly (readonly [Length, Length])[], place: { at: readonly [Length, Length, Length]; facing?: readonly [x: number, y: number, z: number]; toward?: readonly [x: number, y: number, z: number]; follow?: string | Record<string, number | readonly number[]>; sharp?: boolean }): PartSkinRing",
@@ -3512,9 +3528,16 @@ export default defineScript({
   {
     name: "documents.dimension",
     summary: "A dimension between two points in a view, tied to elements with refs so it follows them; returns its id. A ref names an element id and a point on it, worked out again each time the view draws, so the dimension follows a moved, resized, turned or re-anchored element: a line's `start`, `end`, `mid`; a point-placed element's `center`; and a footing's, pedestal's or column's plan sides `edge_minx`, `edge_maxx`, `edge_miny`, `edge_maxy` (the middle of each side, in its own turned axes). For a grid line to a footing across the grid, give `kind: \"linear\"` and `direction`. A ref to a point the element lacks (an edge of a grid line, any point of a level) is refused, and the message lists the points it has. If the element is deleted later, the dimension keeps its drawn point and the `annotation-lost-anchor` check says so. On a locked, orthographic saved 3D view give `from` and `to` as model points (`{ x, y, z }`) or points on elements (`{ element, at? }`, which follow the element), or `along: { element, edge: \"length\" | \"width\" | \"height\" }` for one edge of its body: it prints the true distance in the model, never the shortened length on paper (`axis` measures along one model axis). Refused, in words, on a perspective view and along a direction the view looks straight down. See the annotated-3d-detail example.",
-    signature: "dimension(ctx: ScriptContext, spec: { view: string; from: PlanPoint; to: PlanPoint; refs?: ({ elementId: string; anchor: string } | null)[]; offset?: Measure; kind?: \"linear\" | \"aligned\"; direction?: \"horizontal\" | \"vertical\"; id?: string } | Dimension3dSpec): string",
+    signature: "dimension(ctx: ScriptContext, spec: { view: string; from: PlanPoint; to: PlanPoint; refs?: ({ elementId: string; anchor: string } | null)[]; offset?: Measure; kind?: \"linear\" | \"aligned\"; direction?: \"horizontal\" | \"vertical\"; textMove?: DimensionTextMove | readonly (DimensionTextMove | null)[]; mask?: boolean; id?: string } | Dimension3dSpec): string",
     example: layout(`${WALLS}\n${PLAN}\n    documents.dimension(ctx, { view: plan, from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(30), y: units.ft(0) }, refs: [{ elementId: walls.element(1), anchor: "start" }, { elementId: walls.element(1), anchor: "end" }] });`),
     topics: ["dimension", "dimensions", "measure", "annotate", "dimension in 3d view", "isometric dimension", "true length", "locked 3d view", "edge length", "along edge"],
+  },
+  {
+    name: "documents.updateDimensionText",
+    summary: "Moves an existing dimension's text or gives it an opaque background, keeping what it measures. `textMove` is on paper: `along` the dimension line (right, or up for a vertical one) and `off` away from it, or a list with one move per measurement of a chain, in the order they read; it replaces the moves the dimension stores, and `null` puts its text back. `mask: true` hides the grid lines and other linework behind the text, on screen, in the PDF and in CAD. `documents.dimension` and `drafting.dimension` take the same `textMove` and `mask`; `documents.autoDimension` takes `mask`.",
+    signature: "updateDimensionText(ctx: ScriptContext, dimensionId: string, changes: { textMove?: { along?: Measure; off?: Measure } | readonly ({ along?: Measure; off?: Measure } | null)[] | null; mask?: boolean | null }): void",
+    example: layout(`${WALLS}\n${PLAN}\n    const d = documents.dimension(ctx, { view: plan, from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(30), y: units.ft(0) }, refs: [{ elementId: walls.element(1), anchor: "start" }, { elementId: walls.element(1), anchor: "end" }] });\n    documents.updateDimensionText(ctx, d, { textMove: { along: units.in(0.5) }, mask: true });`),
+    topics: ["dimension text", "move dimension text", "mask dimension", "text on grid line", "opaque background", "wipeout", "legibility", "dimension"],
   },
   {
     name: "documents.tagStylePresets",
@@ -4094,6 +4117,29 @@ export default defineScript({
     signature: "checkUnderlayAlignment(ctx: ScriptContext, underlayRef: string, opts?: { elementIds?: readonly string[]; kinds?: readonly string[]; tolerance?: Measure; searchRadius?: Measure; angleToleranceDeg?: number; planeThickness?: Measure }): UnderlayAlignmentReport",
     example: layout(`    const lv = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.ft(0) });\n    building.walls(ctx, { level: lv, height: units.ft(10), thickness: units.in(6), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }] });\n    const id = documents.linkCad(ctx, {\n      name: "A-101.dwg",\n      host: { kind: "level", level: lv },\n      cadUnit: "ft",\n      vectors: { unit: "ft", layers: [{ name: "A-WALL", visible: true }], segments: [{ x1: 0, y1: 0, x2: 20, y2: 0, layer: "A-WALL" }] },\n    });\n    ctx.report("Alignment", documents.checkUnderlayAlignment(ctx, id, { tolerance: units.in(1) }));`),
     topics: ["underlay", "alignment", "cad", "dwg", "pdf", "qa", "verify", "remodel", "architectural background"],
+  },
+  {
+    name: "documents.readPlan",
+    summary: "Reads wall candidates, doors and room labels from a window on a level-hosted vector PDF or CAD underlay, checked on three grid points. Read-only. Each wall gives a confidence reason (paired, gap_closed, single_face, layer_only) and its source segment ids; a hatch or anything else unclear goes in notes with its ids. Place accepted walls with building.wall and trace rooms at the labels with building.spaceInWalls.",
+    signature: "readPlan(ctx: ScriptContext, id: string, frame: PlanFrame): RegisteredPlan",
+    example: layout(`    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    // One PDF point is 4 in. at 1/2" = 1'-0". Two faces 2 pt apart: an 8 in. wall, 24 ft long.
+    const id = documents.linkCad(ctx, { name: "Plan.pdf", format: "pdf", host: { kind: "level", level }, paperScale: '1/2" = 1\\'-0"',
+      vectors: { layers: [{ name: "PDF" }], segments: [
+        { x1: 10, y1: 9, x2: 82, y2: 9 }, { x1: 10, y1: 11, x2: 82, y2: 11 },
+      ] } });
+    const plan = documents.readPlan(ctx, id, {
+      crop: { minX: 0, minY: 0, maxX: 100, maxY: 60 }, toleranceMm: 2,
+      controls: [
+        { sheet: { x: 10, y: 10 }, modelMm: { x: 0, y: 0 } },
+        { sheet: { x: 82, y: 10 }, modelMm: { x: 7315.2, y: 0 } },
+        { sheet: { x: 10, y: 46 }, modelMm: { x: 0, y: 3657.6 } },
+      ],
+    });
+    for (const w of plan.walls.filter((w) => w.confidence === "paired"))
+      building.wall(ctx, { level, from: { x: units.mm(w.start.x), y: units.mm(w.start.y) }, to: { x: units.mm(w.end.x), y: units.mm(w.end.y) }, thickness: units.mm(w.thicknessMm), height: units.ft(9) });
+    ctx.report("Plan read", { walls: plan.walls.map((w) => [w.id, w.confidence, w.segmentIds.join(" ")]), notes: plan.notes });`, '{ levels: true, kinds: ["drawing_underlay", "wall"] }'),
+    topics: ["vector PDF", "PDF plan", "read walls", "wall candidates", "confidence", "paired", "single_face", "gap_closed", "layer_only", "hatch", "source segments", "room labels", "plan window", "grid controls", "swing doors", "linked sheet", "read plan", "takeoff from drawing"],
   },
   {
     name: "documents.compareUnderlayLinework",
@@ -4899,6 +4945,20 @@ export default defineScript({
     topics: ["risk report", "design risk", "where clashes cluster", "finding density", "heat map", "findings by room", "findings by level", "open questions by room", "weakest area", "hot spots", "coordination", "go no-go"],
   },
   {
+    name: "checks.compareOptions",
+    summary: "Design options side by side, read-only: the model as it stands (`baseline`) and one to four `ScenarioOverlay` options on the metrics you name, all from one model revision (`basis.revision`, plus a sha384 per option). Energy is `thermal.compareScenarios`, value for value (EUI, annual kWh, tariff cost, peaks, envelope UA); quantities are the quantity changes against the baseline; cost prices the baseline and each option's forked model with your own `CostSourceDef` (`cost: { source }`, never stored) and gives the total and the delta. A metric that can't run for a row is in `notCompared` with the reason, never a zero: no price book; a book with no rate for anything measured; an option that moves elements onto a line the book can't price, or out of what it prices; no climate zone or weather station; no conditioned area. Carbon and maintenance always read \"not compared\" for now. Each row lists `changedIds` and `skippedIds` (ids it names that aren't there). `rankedBy` is per metric, lowest first; there is no blended score. `options` omitted, empty, over four, unreadable, repeated or named `baseline`, and `metrics: []`, are refused in words. Needs a complete read (`reads: { all: true }`).",
+    signature: "compareOptions(ctx: ScriptContext, spec: CompareOptionsSpec): DesignOptionComparison",
+    example: kitExampleSource("design-options-side-by-side"),
+    topics: ["design options", "compare options", "options side by side", "alternatives", "value engineering", "energy vs cost", "first cost", "annual energy cost", "EUI", "triple glazing", "heat pump", "scenario overlay", "not compared", "embodied carbon", "maintenance", "no blended score"],
+  },
+  {
+    name: "documents.placeOptionComparison",
+    summary: "Puts design options side by side on a sheet as a live calculation block: up to four `ScenarioOverlay` options are stored on the block (each at most 400 characters as JSON, so use selectors such as `where: { classId }`), and each time the sheet is drawn the comparison runs on the model as it stands. An edit reprints it; an undo prints it as before. The table has energy, elements and quantities changed, a \"not compared, and why\" list and the per-metric ranking. First cost reads \"not compared\" on a sheet, since prices are private and a shared sheet has no reader: price with `checks.compareOptions` and your own book. Returns the block id.",
+    signature: "placeOptionComparison(ctx: ScriptContext, sheetRef: string, spec: PlaceOptionComparisonSpec): string",
+    example: kitExampleSource("design-options-side-by-side"),
+    topics: ["design options sheet", "options side by side", "live comparison table", "calc block", "alternatives sheet", "compare options on a sheet"],
+  },
+  {
     name: "documents.planVisibility",
     summary: "Why a plan draws what it draws, read-only: each element the script reads on the plan's level (and those reaching in from other levels) with `drawn`, `tone` (`ink`, or `halftone` for another discipline's reference) and, when not drawn, the reason (outside the view crop or view range, a roof, trim or framing above the cut plane, hidden category, another discipline's run, group or phase); each placed tag with whether its element is drawn (tags on beams, columns and components follow host range filters, but annotation can extend beyond the model crop); and `findings` that say whether a setting is the cause (`view_range_unset`, `discipline_unset`, `other_discipline_drawn`, `other_level_reaches_in`, `overhead_framing_left_out`, `overhead_parts_drawn`) with the view property or class that changes it. A roof or trim (`building.sweep`: a gutter, fascia, cornice or crown) wholly above a floor plan's cut, or over a ceiling plan, is left out: for a roof plan on a lower level, raise `cutHeight` above the ridge. So is roof trim, a skylight or a hatch placed as a part, once `equipment.setClass` gives it `arch.roof_part`; `overhead_parts_drawn` counts the generic parts nobody classed that still draw above the cut. Beams, columns and trusses wholly above the cut are left off another discipline's floor plan; to keep them on one plan, set its `showReferenceDisciplines` to `[\"all\"]` (or add `structure` to the list it has). Use a complete read to diagnose roof bracing or MEP tags on a foundation plan.",
     signature: "planVisibility(ctx: ScriptContext, plan: string): PlanVisibilityReport",
@@ -5190,7 +5250,7 @@ export default defineScript({
   {
     name: "documents.autoDimension",
     summary: "Dimensions runs, walls or grid lines in a plan or section as one edit: each (one dimension along every element) or chain (one string across them). Every dimension follows its elements. Choose `side` in the view before it turns on the sheet. A chain of grid lines in a plan sits just inside the grid bubbles, outside the structure: along the top (horizontal) or down the left (vertical) unless `side` picks \"bottom\" or \"right\", or `at` names a plan point the string passes through; each line is measured at its end nearer the string. `overall: true` adds the first-to-last dimension as a second string further out. `overallSpacing` sets the paper distance between strings (default 3/8 inch). On a side, `offset` is the paper gap in from the bubbles (default 1/4\"); other chains run through the centrelines, `offset` from them (default 3/8\"). `skipExisting: true` leaves out what the view already dimensions the same way (declare drawing_item in reads.kinds), so a rerun adds nothing; returns { added, skipped }.",
-    signature: "autoDimension(ctx: ScriptContext, spec: { view: string; elements: readonly string[]; mode: \"each\" | \"chain\"; direction?: \"horizontal\" | \"vertical\"; offset?: Measure; side?: \"top\" | \"bottom\" | \"left\" | \"right\"; at?: PlanPoint; overall?: boolean; overallSpacing?: Measure; skipExisting?: boolean }): { added: number; skipped: readonly string[] }",
+    signature: "autoDimension(ctx: ScriptContext, spec: { view: string; elements: readonly string[]; mode: \"each\" | \"chain\"; direction?: \"horizontal\" | \"vertical\"; offset?: Measure; side?: \"top\" | \"bottom\" | \"left\" | \"right\"; at?: PlanPoint; overall?: boolean; overallSpacing?: Measure; mask?: boolean; skipExisting?: boolean }): { added: number; skipped: readonly string[] }",
     example: layout(`${WALLS}\n${PLAN}\n    documents.autoDimension(ctx, { view: plan, elements: [walls.element(1), walls.element(2)], mode: "each" });\n    const g1 = building.grid(ctx, { level: "L1", label: "1", from: { x: units.ft(0), y: units.ft(-6) }, to: { x: units.ft(0), y: units.ft(26) } });\n    const g2 = building.grid(ctx, { level: "L1", label: "2", from: { x: units.ft(15), y: units.ft(-6) }, to: { x: units.ft(15), y: units.ft(26) } });\n    const g3 = building.grid(ctx, { level: "L1", label: "3", from: { x: units.ft(30), y: units.ft(-6) }, to: { x: units.ft(30), y: units.ft(26) } });\n    documents.autoDimension(ctx, { view: plan, elements: [g1, g2, g3], mode: "chain", side: "top", overall: true });`),
     topics: ["auto dimension", "dimension walls", "dimension string", "chain dimension", "dimensions", "grid dimensions", "dimension grid lines", "grid bubbles", "overall dimension", "framing plan", "bay dimensions", "side", "string position", "rerun", "no duplicates"],
   },
@@ -5528,7 +5588,7 @@ export default defineScript({
   {
     name: "drafting.dimension",
     summary: "Draws a CAD dimension in a view (two-point `from`/`to`, or `points`) with typed paper offset, prefix, suffix, text override, and style. Three or more `points` (at most 50) draw one continuous chain, a dimension between each neighbouring pair; `chain: \"baseline\"` measures each from the first instead. `refs` (one per point) make the points follow elements, e.g. each grid line's end.",
-    signature: "dimension(ctx: ScriptContext, spec: { view: string; from?: PlanPoint; to?: PlanPoint; points?: readonly PlanPoint[]; chain?: \"continuous\" | \"baseline\"; offset?: Measure; kind?: \"linear\" | \"aligned\"; direction?: \"horizontal\" | \"vertical\"; prefix?: string; suffix?: string; textOverride?: string; refs?: unknown; style?: unknown; id?: string }): string",
+    signature: "dimension(ctx: ScriptContext, spec: { view: string; from?: PlanPoint; to?: PlanPoint; points?: readonly PlanPoint[]; chain?: \"continuous\" | \"baseline\"; offset?: Measure; kind?: \"linear\" | \"aligned\"; direction?: \"horizontal\" | \"vertical\"; prefix?: string; suffix?: string; textOverride?: string; refs?: unknown; style?: unknown; textMove?: DimensionTextMove | readonly (DimensionTextMove | null)[]; mask?: boolean; id?: string }): string",
     example: layout(`    const detail = drafting.view(ctx, { name: "Clearance Detail", scale: 16 });\n    drafting.rect(ctx, { view: detail, at: { x: units.in(0), y: units.in(0) }, width: units.in(48), height: units.in(14), lineStyle: "wide" });\n    drafting.dimension(ctx, { view: detail, from: { x: units.in(0), y: units.in(0) }, to: { x: units.in(0), y: units.in(14) }, offset: units.in(0.4), suffix: " MIN." });`),
     topics: ["dimension", "detail dimension", "chain dimension", "clearance dimension", "linear dimension", "continuous dimension", "baseline dimension", "dimension string", "multi-point dimension"],
   },
@@ -6768,7 +6828,7 @@ export default defineScript({
   },
   {
     name: "rendering.setViewAtmosphere",
-    summary: "Persists or clears saved 3D lighting, solar date/time, HDRI environment, exposure offset, emitter dimmer/CCT, and site-context visibility (`ViewAtmosphere`) on an existing saved 3D view. It also sets the mood of a walk: `darkness` (0 to 1, daylight taken away; lamps stay), `fog` ({ visibilityMm, color? }), `flicker` (0 to 1, how far lamps dip; never over three flashes a second, and steady for people who ask for less motion) and `flashlight` ({ on?, beamDeg?, reachMm?, brightness?, color? }, which the walker switches with 1). It replaces the view's whole atmosphere; to change one field, spread `ctx.model.get(viewId).props.atmosphere` first. null for `fog` or `flashlight` takes it away. `renderStill` does not draw darkness, fog, flicker or the flashlight.",
+    summary: "Persists or clears saved 3D lighting, solar date/time, HDRI environment, exposure offset, emitter dimmer/CCT, and site-context visibility (`ViewAtmosphere`) on an existing saved 3D view. It also sets the mood of a walk: `darkness` (0 to 1, daylight taken away; lamps stay), `fog` ({ visibilityMm, color?, sky? }; `sky: true` is low haze under an open sky), `flicker` (0 to 1, how far lamps dip; never over three flashes a second, and steady for people who ask for less motion) and `flashlight` ({ on?, beamDeg?, reachMm?, brightness?, color? }, which the walker switches with 1). It replaces the view's whole atmosphere; to change one field, spread `ctx.model.get(viewId).props.atmosphere` first. null for `fog` or `flashlight` takes it away. `renderStill` does not draw darkness, fog, flicker or the flashlight.",
     signature: "setViewAtmosphere(ctx: ScriptContext, viewId: string, atmosphere: ViewAtmosphere | null): void",
     example: layout(`    const viewId = rendering.realisticView(ctx, {\n      name: "3D — Dusk Hero",\n      eye: [units.m(24), units.m(-14), units.m(7)],\n      target: [units.m(10), units.m(6), units.m(2.5)],\n    });\n    rendering.setViewAtmosphere(ctx, viewId, {\n      lightingPreset: "dusk",\n      useSolarTime: true,\n      localTimeHours: 19.5,\n      dayOfYear: 172,\n      exposureOffset: 0.25,\n      emitterDimmer: 1.4,\n      emitterColorTempK: 3000,\n    });`, "{}"),
     topics: ["rendering", "atmosphere", "lighting", "lightingPreset", "exposure", "hdri", "solar", "time of day", "view", "still", "mood", "look", "darkness", "dark", "fog", "haze", "flicker", "flashlight", "torch", "walk", "night", "after hours", "lamp color"],

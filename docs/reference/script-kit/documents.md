@@ -74,6 +74,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.planLabels`](#documentsplanlabels): Returns every rendered text label on a plan view (paper mm coordinates and bounding boxes) plus any overlapping pairs, so scripts can verify legibility and move colliding tags.
 - [`documents.spotElevation`](#documentsspotelevation): Read a length above project zero.
 - [`documents.dimension`](#documentsdimension): A dimension between two points in a view, tied to elements with refs so it follows them; returns its id.
+- [`documents.updateDimensionText`](#documentsupdatedimensiontext): Moves an existing dimension's text or gives it an opaque background, keeping what it measures. `textMove` is on paper: `along` the dimension line (right, or up for a vertical one) and `off` away from it, or a list with one move per measurement of a chain, in the order they read; it replaces the moves the dimension stores, and `null` puts its text back. `mask: true` hides the grid lines and other linework behind the text, on screen, in the PDF and in CAD. `documents.dimension` and `drafting.dimension` take the same `textMove` and `mask`; `documents.autoDimension` takes `mask`.
 - [`documents.tagStylePresets`](#documentstagstylepresets): Lists starter tag style presets registered by active add-ons (`general.space_occupancy`, `general.space`, `general.room_area`, `mechanical.duct_size_cfm`, `mechanical.terminal_pill_mark_cfm`, `plumbing.pipe_size`, `electrical.circuit`, …).
 - [`documents.tagFields`](#documentstagfields): Lists the built-in tag fields (`{name}`, `{number}`, `{area}`, `{occupants}`, `{cfm}`, `{size}`, `{mark}`, …) plus every field path and part parameter a tag style line can print in this model.
 - [`documents.tagStyles`](#documentstagstyles): Lists both built-in (`builtIn: true`) and saved project (`builtIn: false`) tag styles (`id`, `name`, `builtIn`, `lines`, `columns`, `box`, `appliesTo`, `defaultFor`, `units`, `arrow`) so scripts can inspect, reuse, or update them.
@@ -117,6 +118,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.reloadCad`](#documentsreloadcad): Reload a linked CAD drawing from model files in place.
 - [`documents.editUnderlay`](#documentseditunderlay): Updates a linked CAD or vector PDF underlay's 3D host plane, view-only binding, display order (`background`/`foreground`), color mode (`preserve`/`halftone`/`monochrome`), hidden layers, visibility, opacity, lock, offset, or rotation.
 - [`documents.checkUnderlayAlignment`](#documentscheckunderlayalignment): Verifies whether native 3D modeled elements (walls, columns, beams, slabs, equipment, duct/pipe runs) align with a linked CAD or vector PDF underlay in its 3D plane (floor plan, reference plane, or section/elevation).
+- [`documents.readPlan`](#documentsreadplan): Reads wall candidates, doors and room labels from a window on a level-hosted vector PDF or CAD underlay, checked on three grid points.
 - [`documents.compareUnderlayLinework`](#documentscompareunderlaylinework): Compares stored segments from two placed vector underlays on the same plane.
 - [`documents.reviewUnderlayOpeningImpacts`](#documentsreviewunderlayopeningimpacts): Check named saved wall openings on the level shared by two saved CAD or vector PDF underlays.
 - [`documents.reviewUnderlayControls`](#documentsreviewunderlaycontrols): Check stored endpoints on a level-hosted CAD or vector PDF underlay against saved site benchmarks.
@@ -136,6 +138,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.extractProjectTemplate`](#documentsextractprojecttemplate): Read a workspace's retained template only, rechecking its receipt.
 - [`documents.reviewAudienceIssue`](#documentsreviewaudienceissue): Preview stated issue-audience checks on supplied observations.
 - [`documents.reviewExternalPlot`](#documentsreviewexternalplot): Check supplied paper dimensions, title-block observations and the measured interval between labelled scale controls.
+- [`documents.placeOptionComparison`](#documentsplaceoptioncomparison): Puts design options side by side on a sheet as a live calculation block: up to four `ScenarioOverlay` options are stored on the block (each at most 400 characters as JSON, so use selectors such as `where: { classId }`), and each time the sheet is drawn the comparison runs on the model as it stands.
 - [`documents.planVisibility`](#documentsplanvisibility): Why a plan draws what it draws, read-only: each element the script reads on the plan's level (and those reaching in from other levels) with `drawn`, `tone` (`ink`, or `halftone` for another discipline's reference) and, when not drawn, the reason (outside the view crop or view range, a roof, trim or framing above the cut plane, hidden category, another discipline's run, group or phase); each placed tag with whether its element is drawn (tags on beams, columns and components follow host range filters, but annotation can extend beyond the model crop); and `findings` that say whether a setting is the cause (`view_range_unset`, `discipline_unset`, `other_discipline_drawn`, `other_level_reaches_in`, `overhead_framing_left_out`, `overhead_parts_drawn`) with the view property or class that changes it.
 - [`documents.scheduleRows`](#documentsschedulerows): A schedule's rows as numbers and formatted display strings, on the model as the script has it so far: `rows[i].cells` (quantities in canonical SI by default, or converted into each column's resolved display unit when `{ units: "display" }` is passed), `rows[i].display` (formatted display-unit strings), `columns[i].unit` (resolved display unit), grand `totals` and formatted `displayTotals`, and `totalRows`.
 - [`documents.editScheduleCells`](#documentseditschedulecells): Edits cells on a list schedule through each column's field writer — including type-scoped `part_type` `typeParams` columns and grouped (`itemize: false`) rows.
@@ -2605,7 +2608,7 @@ export default defineScript({
 A dimension between two points in a view, tied to elements with refs so it follows them; returns its id. A ref names an element id and a point on it, worked out again each time the view draws, so the dimension follows a moved, resized, turned or re-anchored element: a line's `start`, `end`, `mid`; a point-placed element's `center`; and a footing's, pedestal's or column's plan sides `edge_minx`, `edge_maxx`, `edge_miny`, `edge_maxy` (the middle of each side, in its own turned axes). For a grid line to a footing across the grid, give `kind: "linear"` and `direction`. A ref to a point the element lacks (an edge of a grid line, any point of a level) is refused, and the message lists the points it has. If the element is deleted later, the dimension keeps its drawn point and the `annotation-lost-anchor` check says so. On a locked, orthographic saved 3D view give `from` and `to` as model points (`{ x, y, z }`) or points on elements (`{ element, at? }`, which follow the element), or `along: { element, edge: "length" | "width" | "height" }` for one edge of its body: it prints the true distance in the model, never the shortened length on paper (`axis` measures along one model axis). Refused, in words, on a perspective view and along a direction the view looks straight down. See the annotated-3d-detail example.
 
 ```ts
-dimension(ctx: ScriptContext, spec: { view: string; from: PlanPoint; to: PlanPoint; refs?: ({ elementId: string; anchor: string } | null)[]; offset?: Measure; kind?: "linear" | "aligned"; direction?: "horizontal" | "vertical"; id?: string } | Dimension3dSpec): string
+dimension(ctx: ScriptContext, spec: { view: string; from: PlanPoint; to: PlanPoint; refs?: ({ elementId: string; anchor: string } | null)[]; offset?: Measure; kind?: "linear" | "aligned"; direction?: "horizontal" | "vertical"; textMove?: DimensionTextMove | readonly (DimensionTextMove | null)[]; mask?: boolean; id?: string } | Dimension3dSpec): string
 ```
 
 Topics: dimension, dimensions, measure, annotate, dimension in 3d view, isometric dimension, true length, locked 3d view, edge length, along edge
@@ -2622,6 +2625,35 @@ export default defineScript({
     const walls = building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], closed: true, thickness: units.in(8), height: units.ft(10) });
     const plan = documents.planView(ctx, { level: "L1", name: "Level 1 - Plan", scale: 48 });
     documents.dimension(ctx, { view: plan, from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(30), y: units.ft(0) }, refs: [{ elementId: walls.element(1), anchor: "start" }, { elementId: walls.element(1), anchor: "end" }] });
+  },
+});
+```
+
+</details>
+
+## documents.updateDimensionText
+
+Moves an existing dimension's text or gives it an opaque background, keeping what it measures. `textMove` is on paper: `along` the dimension line (right, or up for a vertical one) and `off` away from it, or a list with one move per measurement of a chain, in the order they read; it replaces the moves the dimension stores, and `null` puts its text back. `mask: true` hides the grid lines and other linework behind the text, on screen, in the PDF and in CAD. `documents.dimension` and `drafting.dimension` take the same `textMove` and `mask`; `documents.autoDimension` takes `mask`.
+
+```ts
+updateDimensionText(ctx: ScriptContext, dimensionId: string, changes: { textMove?: { along?: Measure; off?: Measure } | readonly ({ along?: Measure; off?: Measure } | null)[] | null; mask?: boolean | null }): void
+```
+
+Topics: dimension text, move dimension text, mask dimension, text on grid line, opaque background, wipeout, legibility, dimension
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const walls = building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], closed: true, thickness: units.in(8), height: units.ft(10) });
+    const plan = documents.planView(ctx, { level: "L1", name: "Level 1 - Plan", scale: 48 });
+    const d = documents.dimension(ctx, { view: plan, from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(30), y: units.ft(0) }, refs: [{ elementId: walls.element(1), anchor: "start" }, { elementId: walls.element(1), anchor: "end" }] });
+    documents.updateDimensionText(ctx, d, { textMove: { along: units.in(0.5) }, mask: true });
   },
 });
 ```
@@ -3904,6 +3936,48 @@ export default defineScript({
 
 </details>
 
+## documents.readPlan
+
+Reads wall candidates, doors and room labels from a window on a level-hosted vector PDF or CAD underlay, checked on three grid points. Read-only. Each wall gives a confidence reason (paired, gap_closed, single_face, layer_only) and its source segment ids; a hatch or anything else unclear goes in notes with its ids. Place accepted walls with building.wall and trace rooms at the labels with building.spaceInWalls.
+
+```ts
+readPlan(ctx: ScriptContext, id: string, frame: PlanFrame): RegisteredPlan
+```
+
+Topics: vector PDF, PDF plan, read walls, wall candidates, confidence, paired, single_face, gap_closed, layer_only, hatch, source segments, room labels, plan window, grid controls, swing doors, linked sheet, read plan, takeoff from drawing
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["drawing_underlay", "wall"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    // One PDF point is 4 in. at 1/2" = 1'-0". Two faces 2 pt apart: an 8 in. wall, 24 ft long.
+    const id = documents.linkCad(ctx, { name: "Plan.pdf", format: "pdf", host: { kind: "level", level }, paperScale: '1/2" = 1\'-0"',
+      vectors: { layers: [{ name: "PDF" }], segments: [
+        { x1: 10, y1: 9, x2: 82, y2: 9 }, { x1: 10, y1: 11, x2: 82, y2: 11 },
+      ] } });
+    const plan = documents.readPlan(ctx, id, {
+      crop: { minX: 0, minY: 0, maxX: 100, maxY: 60 }, toleranceMm: 2,
+      controls: [
+        { sheet: { x: 10, y: 10 }, modelMm: { x: 0, y: 0 } },
+        { sheet: { x: 82, y: 10 }, modelMm: { x: 7315.2, y: 0 } },
+        { sheet: { x: 10, y: 46 }, modelMm: { x: 0, y: 3657.6 } },
+      ],
+    });
+    for (const w of plan.walls.filter((w) => w.confidence === "paired"))
+      building.wall(ctx, { level, from: { x: units.mm(w.start.x), y: units.mm(w.start.y) }, to: { x: units.mm(w.end.x), y: units.mm(w.end.y) }, thickness: units.mm(w.thicknessMm), height: units.ft(9) });
+    ctx.report("Plan read", { walls: plan.walls.map((w) => [w.id, w.confidence, w.segmentIds.join(" ")]), notes: plan.notes });
+  },
+});
+```
+
+</details>
+
 ## documents.compareUnderlayLinework
 
 Compares stored segments from two placed vector underlays on the same plane. Grouping uses a millimetre grid. A moved segment is one removal and one addition. Not a source-file, entity, annotation, or external reference check.
@@ -4900,6 +4974,119 @@ export default defineScript({
       ],
     });
     ctx.report("Review supplied measurements only", { correct, shrink });
+  },
+});
+```
+
+</details>
+
+## documents.placeOptionComparison
+
+Puts design options side by side on a sheet as a live calculation block: up to four `ScenarioOverlay` options are stored on the block (each at most 400 characters as JSON, so use selectors such as `where: { classId }`), and each time the sheet is drawn the comparison runs on the model as it stands. An edit reprints it; an undo prints it as before. The table has energy, elements and quantities changed, a "not compared, and why" list and the per-metric ranking. First cost reads "not compared" on a sheet, since prices are private and a shared sheet has no reader: price with `checks.compareOptions` and your own book. Returns the block id.
+
+```ts
+placeOptionComparison(ctx: ScriptContext, sheetRef: string, spec: PlaceOptionComparisonSpec): string
+```
+
+Topics: design options sheet, options side by side, live comparison table, calc block, alternatives sheet, compare options on a sheet
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Design options side by side: one small office unit as it stands (double
+ * glazing) against triple glazing, and against a window type the price book
+ * has no rate for.
+ *
+ * `checks.compareOptions` reads every column from the same model revision:
+ * energy is `thermal.compareScenarios` (the analytical annual estimate), the
+ * quantity changes come from the model, and first cost prices the baseline
+ * and each option's forked model with this script's own book. The book is
+ * made up and stays in the script; it is never stored. An option the book
+ * can't price reads "not compared" with the reason, never $0. Carbon and
+ * maintenance read "not compared" until there is data for them. Ranking is
+ * per metric; there is no blended score.
+ *
+ * `documents.placeOptionComparison` puts the same comparison on a sheet as a
+ * live block: it is drawn from the model each time, so an edit to a window
+ * reprints it. First cost reads "not compared" there, since a shared sheet
+ * has no reader for a private book.
+ *
+ * Run it: `npm run example -- design-options-side-by-side`.
+ */
+import { building, checks, defineScript, documents, units, type CostSourceDef, type ScenarioOverlay } from "@permitzip/bim-script";
+
+const { mm } = units;
+// Clear of the building in the Showcase demo.
+const at = (x: number, y: number) => ({ x: mm(250000 + x), y: mm(240000 + y) });
+
+const DOUBLE = "dso-window-double";
+const TRIPLE = "dso-window-triple";
+const SPECIAL = "dso-window-special";
+
+/** A made-up price book: a rate per window type, by count. It has no rate for the special window. */
+const book: CostSourceDef = {
+  id: "dso-estimate",
+  party: { kind: "owner", id: "owner-1", label: "Owner" },
+  basis: "estimate",
+  currency: "USD",
+  effectiveDate: "2026-12-01",
+  visibility: { kind: "party_only" },
+  rates: () =>
+    ([[DOUBLE, 85_000], [TRIPLE, 125_000]] as const).map(([typeId, minor]) => ({
+      typeId,
+      unitRate: { minor, currency: "USD" },
+      measure: "qto.count",
+      per: "ea",
+      provenance: { ownedBy: { party: "owner-1" }, source: "dso-estimate", date: "2026-12-01" },
+    })),
+};
+
+const options: ScenarioOverlay[] = [
+  { scenario: { id: "triple", label: "Triple glazing", kind: "alternative" }, selectors: [{ where: { typeId: DOUBLE }, typeId: TRIPLE }] },
+  { scenario: { id: "special", label: "Special window", kind: "alternative" }, selectors: [{ where: { typeId: DOUBLE }, typeId: SPECIAL }] },
+];
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Compare a synthetic office unit's double glazing with two window options on energy, quantities and first cost." });
+    // Only seed an unlocated model. Station references and coordinates may
+    // already determine the climate even without a typed climate zone.
+    const site = building.siteLocation(ctx);
+    if (!site.climate && !site.location) building.setSiteLocation(ctx, { climate: { climateZone: "4A" } });
+    for (const [typeId, name, u, shgc] of [[DOUBLE, "Double glazed window", 2.8, 0.4], [TRIPLE, "Triple glazed window", 1.0, 0.25], [SPECIAL, "Special glazed window", 0.8, 0.2]] as const) {
+      ctx.edit({ type: "create_element_type", typeId, name, forKinds: ["opening"], values: { "architecture.thermal_transmittance": u, "architecture.shgc": shgc } });
+    }
+    const level = building.level(ctx, { name: "Options level", elevation: mm(0) });
+    const outline = [at(0, 0), at(9000, 0), at(9000, 7000), at(0, 7000)];
+    const walls = building.walls(ctx, { level, points: outline, closed: true, thickness: mm(278), height: mm(3000), values: { "material.layer_set": "architecture.ext_wall_stucco_r20", "architecture.is_external": true } });
+    building.roof(ctx, { level, form: "flat", baseOffset: mm(3000), points: outline, values: { "material.layer_set": "architecture.roof_standing_seam_r30" } });
+    for (const along of [1500, 4500, 7500]) building.window(ctx, { wall: walls.element(1), along: mm(along), width: mm(1800), height: mm(1500), sill: mm(900), typeId: DOUBLE });
+    building.spaceInWalls(ctx, { level, inside: at(4500, 3500), number: "101", name: "Office" });
+
+    const table = checks.compareOptions(ctx, { options, cost: { source: book } });
+    const usd = (minor: number) => `$${(minor / 100).toLocaleString("en-US")}`;
+    ctx.report("Design options side by side", {
+      basis: table.basis,
+      rows: [table.baseline, ...table.rows].map((r) => ({
+        option: r.label,
+        euiKbtuFt2: r.energy ? Number(r.energy.siteEuiKbtuPerFt2Yr.toFixed(2)) : "not compared",
+        annualEnergyCost: r.energy ? `$${Math.round(r.energy.annualEnergyCostUsd)}` : "not compared",
+        firstCost: r.cost ? usd(r.cost.totalMinor) : "not compared",
+        costDelta: r.cost ? usd(r.cost.deltaMinor) : "not compared",
+        changed: r.changedIds.length,
+        notCompared: r.notCompared.map((n) => `${n.metric}: ${n.reason}`),
+      })),
+      rankedBy: table.rankedBy,
+    });
+    const sheet = documents.sheet(ctx, { number: "M-262", name: "Design options side by side" });
+    documents.placeOptionComparison(ctx, sheet, { options, at: { x: mm(40), y: mm(30) } });
+    const triple = table.rows.find((r) => r.option === "triple");
+    ctx.label(`Triple glazing: ${triple?.cost ? usd(triple.cost.deltaMinor) : "cost not compared"} first cost; special window: cost ${table.rows.find((r) => r.option === "special")?.cost ? "compared" : "not compared"}`);
   },
 });
 ```
@@ -6237,7 +6424,7 @@ export default defineScript({
 Dimensions runs, walls or grid lines in a plan or section as one edit: each (one dimension along every element) or chain (one string across them). Every dimension follows its elements. Choose `side` in the view before it turns on the sheet. A chain of grid lines in a plan sits just inside the grid bubbles, outside the structure: along the top (horizontal) or down the left (vertical) unless `side` picks "bottom" or "right", or `at` names a plan point the string passes through; each line is measured at its end nearer the string. `overall: true` adds the first-to-last dimension as a second string further out. `overallSpacing` sets the paper distance between strings (default 3/8 inch). On a side, `offset` is the paper gap in from the bubbles (default 1/4"); other chains run through the centrelines, `offset` from them (default 3/8"). `skipExisting: true` leaves out what the view already dimensions the same way (declare drawing_item in reads.kinds), so a rerun adds nothing; returns { added, skipped }.
 
 ```ts
-autoDimension(ctx: ScriptContext, spec: { view: string; elements: readonly string[]; mode: "each" | "chain"; direction?: "horizontal" | "vertical"; offset?: Measure; side?: "top" | "bottom" | "left" | "right"; at?: PlanPoint; overall?: boolean; overallSpacing?: Measure; skipExisting?: boolean }): { added: number; skipped: readonly string[] }
+autoDimension(ctx: ScriptContext, spec: { view: string; elements: readonly string[]; mode: "each" | "chain"; direction?: "horizontal" | "vertical"; offset?: Measure; side?: "top" | "bottom" | "left" | "right"; at?: PlanPoint; overall?: boolean; overallSpacing?: Measure; mask?: boolean; skipExisting?: boolean }): { added: number; skipped: readonly string[] }
 ```
 
 Topics: auto dimension, dimension walls, dimension string, chain dimension, dimensions, grid dimensions, dimension grid lines, grid bubbles, overall dimension, framing plan, bay dimensions, side, string position, rerun, no duplicates

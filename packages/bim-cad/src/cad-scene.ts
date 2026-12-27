@@ -171,6 +171,9 @@ export class SceneWriter {
   ) {}
 
   write(primitives: readonly Primitive[], notes: readonly TextBlock[], place: CadPlace): void {
+    const written = new Set<Measurement>();
+    // Masked dimension text prints over the notes.
+    const overNotes: (() => void)[] = [];
     const symbols = place.unclaimed === "view" ? repeatedSymbols(primitives, this.model, this.regions) : undefined;
     for (let i = 0; i < primitives.length; i++) {
       const prim = primitives[i];
@@ -195,13 +198,23 @@ export class SceneWriter {
         continue;
       }
       const span = prim.source?.dimension;
-      if (!span || ("kind" in span && span.kind === "arc_length" && !this.drawing.supportsArcDimensions)) this.emit(this.entitiesFor(prim, place), place, layerForPrimitive(prim, this.model, place.unclaimed));
-      else {
-        // One dimension's primitives print together, and all hold the same span.
-        let end = i + 1;
-        while (primitives[end]?.source?.dimension === span) end += 1;
-        this.dimension(span, primitives.slice(i, end), place);
-        i = end - 1;
+      const raised = prim.kind === "text" && prim.aboveNotes === true;
+      if (!span || ("kind" in span && span.kind === "arc_length" && !this.drawing.supportsArcDimensions)) {
+        const draw = () => this.emit(this.entitiesFor(prim, place), place, layerForPrimitive(prim, this.model, place.unclaimed));
+        if (raised) overNotes.push(draw);
+        else draw();
+      } else if (!written.has(span)) {
+        written.add(span);
+        // One dimension's primitives all hold the same span. A masked string prints all its words first, so they aren't always side by side.
+        const own = [prim];
+        for (let j = i + 1; j < primitives.length; j++) {
+          const next = primitives[j];
+          if (next?.source?.dimension === span) own.push(next);
+          else if (!prim.noteId || next?.noteId !== prim.noteId) break;
+        }
+        const draw = () => this.dimension(span, own, place);
+        if (raised) overNotes.push(draw);
+        else draw();
       }
     }
     for (const note of notes) {
@@ -209,6 +222,7 @@ export class SceneWriter {
       this.emit(texts, place, note.sourceShape === "field_block" ? LAYERS.tables : LAYERS.notes);
       this.counts.notes += texts.length;
     }
+    for (const draw of overNotes) draw();
   }
 
   private emit(entities: readonly Entity[], place: CadPlace, { name, aci }: LayerSpec): void {

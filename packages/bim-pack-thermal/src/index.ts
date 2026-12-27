@@ -54,3 +54,5 @@ export * from "./ventilation-record";
 export * from "./staged-unit-record";
 export * from "./epjson/glazed-wall";
 export * from "./design-air";
+export * from "./design-options";
+export * from "./design-option-sheet";

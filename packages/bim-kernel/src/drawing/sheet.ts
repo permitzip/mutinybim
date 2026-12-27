@@ -89,12 +89,16 @@ export interface DimensionSpan {
   /** What the label adds around the measured number. Absent when someone typed over the number. */
   readonly around?: { readonly before: string; readonly after: string };
   readonly textAt: Vec2;
+  /** Someone moved the text by hand. */
+  readonly moved?: boolean;
+  /** The text hides what is behind it. */
+  readonly mask?: boolean;
   /** How it is written: `DimensionStyle`, as this dimension resolved it. */
   readonly style: DimensionStyle;
 }
 
 /** A radius or diameter runs from the centre to the rim. An angle or arc also has a second ray. */
-export type CurvedDimension = Pick<DimensionSpan, "label" | "around" | "style" | "textAt"> & {
+export type CurvedDimension = Pick<DimensionSpan, "label" | "around" | "style" | "textAt" | "moved" | "mask"> & {
   readonly center: Vec2;
   readonly rim: Vec2;
 } & (
@@ -164,6 +168,8 @@ export type Primitive =
       readonly fontFamily?: string;
       /** Opaque paper-white background mask behind the text so crossing linework stays broken and readable. */
       readonly mask?: boolean;
+      /** A masked dimension number paints above rich-text notes as well as linework. */
+      readonly aboveNotes?: boolean;
       /** Vertical alignment of `at.y`: `"baseline"` (default) or `"middle"` (vertically centered on `at.y`, ideal for inline run codes). */
       readonly vAlign?: "baseline" | "middle";
       /** Optional clickable http(s) URL (e.g. a manufacturer cut sheet link in a schedule cell). */
@@ -324,6 +330,16 @@ export interface SheetScene {
   readonly unresolvedPartMarks?: readonly UnresolvedPartMark[];
   /** True when 2D plan line crossing breaks have already been applied to this scene (prevents redundant work in PDF export). */
   readonly crossingsBroken?: boolean;
+}
+
+/** SVG and PDF paint notes in one pass. Only masked dimension text belongs above that pass. */
+export function sheetPaintOrder({ primitives, textBlocks }: SheetScene) {
+  const raised = (p: Primitive) => p.kind === "text" && p.aboveNotes;
+  if (!textBlocks?.length || !primitives.some(raised)) return { primitives, notesAt: primitives.length };
+  const ordered = primitives.filter((p) => !raised(p));
+  const notesAt = ordered.length;
+  for (const p of primitives) if (raised(p)) ordered.push(p);
+  return { primitives: ordered, notesAt };
 }
 
 const INCH = 25.4;

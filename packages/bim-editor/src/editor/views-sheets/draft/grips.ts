@@ -3,6 +3,7 @@ import {
   calloutBoundaryPolygon,
   calloutSyncCommands,
   dimensionPaperAxis,
+  dimensionParts,
   dimensionPoints,
   endsOf,
   figureFrame,
@@ -34,6 +35,7 @@ import type { SnapPoint } from '../annotation-tools'
 export type GripKind =
   | 'dim-point'
   | 'dim-offset'
+  | 'dim-text'
   | 'tag-head'
   | 'leader-tip'
   | 'leader-elbow'
@@ -69,6 +71,11 @@ function noteLeaders(item: DrawingItem): NoteLeader[] {
   return [...(item.note?.leader ? [item.note.leader] : []), ...(item.note?.leaders ?? [])]
 }
 
+/** The texts of a dimension that can be moved, in the order `textMoves` places them. */
+function dimensionTexts(model: ModelState, view: ViewElement | null, item: DrawingItem, toPaper: (p: Vec2) => Vec2) {
+  return dimensionParts({ model, view, toPaper, scale: 1 }, item).flatMap(({ text, frame }) => (frame ? [{ text, frame }] : []))
+}
+
 export function annotationGrips(model: ModelState, view: ViewElement | null, item: DrawingItem, toPaper: (p: Vec2) => Vec2): Grip[] {
   const out: Grip[] = []
   if (item.dim) {
@@ -87,6 +94,7 @@ export function annotationGrips(model: ModelState, view: ViewElement | null, ite
       const d = unit(sub(p1, p0))
       out.push({ key: 'offset', kind: 'dim-offset', index: 0, at: { x: p0.x + d.x * r, y: p0.y + d.y * r }, follows: false, label: 'Drag to change the arc radius' })
     }
+    dimensionTexts(model, view, item, toPaper).forEach(({ text }, index) => out.push({ key: `t${index}`, kind: 'dim-text', index, at: { x: (text.min.x + text.max.x) / 2, y: (text.min.y + text.max.y) / 2 }, follows: false, label: 'Drag to move the text' }))
     return out
   }
   if ((item.shape === 'line' || item.shape === 'arc') && !item.dim) {
@@ -303,6 +311,19 @@ export function gripCommand(input: {
       if (!p1) return null
       const axis = dimensionPaperAxis(spec, p0, p1, toPaper)
       return { type: 'update_drawing_item', itemId: item.id, dim: { ...spec, offsetMm: Math.round(dot(sub(to, p0), { x: -axis.y, y: axis.x }) * 10) / 10 } }
+    }
+    case 'dim-text': {
+      const spec = item.dim
+      const texts = dimensionTexts(model, view, item, toPaper)
+      const moved = texts[grip.index]
+      if (!spec || !moved) return null
+      const by = sub(to, grip.at)
+      const round = (v: number) => Math.round(v * 10) / 10
+      const textMoves = texts.map(({ frame }, i) => {
+        const was = spec.textMoves?.[i] ?? null
+        return i === grip.index ? { along: round((was?.along ?? 0) + dot(by, frame.along)), off: round((was?.off ?? 0) + dot(by, frame.off)) } : was
+      })
+      return { type: 'update_drawing_item', itemId: item.id, dim: { ...spec, textMoves } }
     }
     case 'tag-head':
       return { type: 'update_drawing_item', itemId: item.id, points: [toStored(to)] }

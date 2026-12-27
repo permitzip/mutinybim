@@ -9,11 +9,14 @@ import {
   DimensionRadius,
   DimensionLinear,
   DimensionStyle,
+  DimensionTextBackgroundFillMode,
   DimensionTextVerticalAlignment,
   FractionFormat,
   LinearUnitFormat,
+  MText,
   TextEntity,
   TextHorizontalAlignment,
+  TextMovement,
   XYZ,
   ZeroHandling,
   type Dimension,
@@ -91,7 +94,7 @@ function styleFor(span: Measurement, at: DimensionScale, drawing: CadDrawing): D
   // The sheet always draws arrows without a centre mark for radii and diameters.
   const radial = kind === "radial" || kind === "diameter";
   const terminator = radial ? "arrow" : span.style.terminator;
-  const name = `DIM-${kind ? CURVE_STYLE[kind].name : ""}${units.toUpperCase().replace("_", "-")}-${roundTo}-${terminator.toUpperCase()}-${textSizeMm}-AT-${Math.round(buildingPerPaper(at) * 1000) / 1000}`;
+  const name = `DIM-${kind ? CURVE_STYLE[kind].name : ""}${units.toUpperCase().replace("_", "-")}-${roundTo}-${terminator.toUpperCase()}-${textSizeMm}-AT-${Math.round(buildingPerPaper(at) * 1000) / 1000}${span.moved ? "-MOVED" : ""}${span.mask ? "-MASKED" : ""}`;
   return drawing.dimensionStyle(name, (style) => {
     const mm = at.paperUnitsPerMm;
     style.style = drawing.textStyle();
@@ -104,6 +107,9 @@ function styleFor(span: Measurement, at: DimensionScale, drawing: CadDrawing): D
     style.extensionLineExtension = EXTENSION_PAST_MM * mm;
     style.dimensionLineGap = TEXT_GAP_MM * mm;
     style.textVerticalAlignment = DimensionTextVerticalAlignment.Above;
+    // Without this, CAD would pull the dimension line along to text that was moved.
+    if (span.moved) style.textMovement = TextMovement.FreeTextPosition;
+    if (span.mask) style.textBackgroundFillMode = DimensionTextBackgroundFillMode.DrawingBackgroundColor;
     style.textInsideHorizontal = true;
     style.textOutsideHorizontal = true;
     style.linearScaleFactor = 1 / (at.unitsPerMm * (COUNTED_MM[units] ?? 1));
@@ -212,6 +218,14 @@ function labelFor(span: Measurement, at: DimensionScale): string {
   return dimensionText(span, span.kind === "diameter" ? radius * 2 : radius, CURVE_STYLE[span.kind].prefix);
 }
 
+/** Which way a label runs from the point it is placed by: 1 right, -1 left, 0 both ways from its middle. */
+function sideOf(label: Entity | undefined): number {
+  // Attachment points count left, centre, right along each row.
+  if (label instanceof MText) return 1 - ((label.attachmentPoint - 1) % 3);
+  if (!(label instanceof TextEntity)) return 0;
+  return label.horizontalAlignment === TextHorizontalAlignment.Left ? 1 : label.horizontalAlignment === TextHorizontalAlignment.Right ? -1 : 0;
+}
+
 /** Each dimension keeps the exact picture printed on the sheet and its editable measurement. */
 export function cadDimension(span: Measurement, picture: readonly Entity[], mapPt: (p: Vec2) => Vec2, at: DimensionScale, drawing: CadDrawing): Dimension {
   const xyz = (p: Vec2) => {
@@ -223,11 +237,10 @@ export function cadDimension(span: Measurement, picture: readonly Entity[], mapP
   dimension.horizontalDirection = -directionOf(mapPt, span.textAt, 0).angle;
   // Vertical and radial dimensions put an end of the label at textAt. CAD
   // stores its centre. Offset along the paper baseline before mapping the turn.
-  const label = picture.find((entity): entity is TextEntity => entity instanceof TextEntity);
-  const anchor = label?.horizontalAlignment;
-  const side = anchor === TextHorizontalAlignment.Left ? 1 : anchor === TextHorizontalAlignment.Right ? -1 : 0;
+  const side = sideOf(picture.find((entity) => entity instanceof TextEntity || entity instanceof MText));
   const halfWidth = side ? textWidth("regular", span.label, span.style.textSizeMm / CAP_PER_EM) / 2 : 0;
   dimension.textMiddlePoint = xyz({ x: span.textAt.x + side * halfWidth, y: span.textAt.y - span.style.textSizeMm / 2 });
+  dimension.isTextUserDefinedLocation = span.moved === true;
   dimension.style = styleFor(span, at, drawing);
   dimension.text = labelFor(span, at);
 
