@@ -98,8 +98,8 @@ export function showcaseServiceSheet(): Command[] {
     },
     ...units.map(({ x, gapIn }) => gap(x + UNIT.long / 2 * IN + 250, gapIn)),
     { type: "create_sheet", sheetId, number: "G-459", name: "ROOM TO SERVICE", discipline: "general", group: "Coordination", sortOrder: 8459, titleBlock: "ansi_b_mutinybim" },
-    { type: "place_viewport", viewportId: "vp-g459-above", sheetId, viewId: "view-g459-above", center: { x: 104, y: 76 }, scale: 95 },
-    { type: "place_viewport", viewportId: "vp-g459-plan", sheetId, viewId: planId, center: { x: 270, y: 80 }, scale: 80 },
+    { type: "place_viewport", viewportId: "vp-g459-above", sheetId, viewId: "view-g459-above", center: { x: 92, y: 78 }, scale: 115 },
+    { type: "place_viewport", viewportId: "vp-g459-plan", sheetId, viewId: planId, center: { x: 250, y: 80 }, scale: 80 },
     showcaseTable(sheetId, "note-g459-answers", 2.6, 22, 160, 318, "CAN IT BE OPENED WHERE IT STANDS", [
       "Unit | Answer | What the check says",
       ...units.flatMap(({ mark }, i) => [says.panel[i], says.filters[i]].map((line) => `${mark} | ${i === 0 ? "Opens" : "Blocked"} | ${line}`)),
