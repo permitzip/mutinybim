@@ -4,6 +4,7 @@ import { readSurfacePonding } from "./ponding-model";
 import { civilStationText } from "./stationing";
 import {
   categoryLook,
+  clipSegmentToPolygon,
   displayContextOf,
   displayResolver,
   elementLook,
@@ -1207,7 +1208,7 @@ function drawCivilSiteOverlay(ctx: ViewGraphicsContext, rawHints: unknown): void
   if (mode === "landscaping") {
     const space = siteLabelSpace(ctx);
     for (const p of prims) if (p.kind === "text") space.reserve(estimatedTextBox(p));
-    const beds: { tag: SiteTag; top: number; bottom: number }[] = [];
+    const beds: { tag: SiteTag; outline: readonly Vec2[]; top: number; bottom: number }[] = [];
     // 1. Subtle parcel, paving & sidewalk context
     for (const z of styledZones()) {
       const outline = zoneOutlineOf(z);
@@ -1222,12 +1223,13 @@ function drawCivilSiteOverlay(ctx: ViewGraphicsContext, rawHints: unknown): void
         const b = polyBounds(outline);
         const c = ctx.toPaper({ x: b.cx, y: b.cy });
         if (insideWindow(c, ctx.window, 2) && b.w > 2400 && hints.showZoneLabels !== false) {
-          const bounds = polyBounds(outline.map((p) => ctx.toPaper(p)));
+          const paper = outline.map((p) => ctx.toPaper(p));
+          const bounds = polyBounds(paper);
           const tag: SiteTag = {
             kind: "text", at: c, text: z.name.toUpperCase(), size: 1.35, anchor: "middle",
             bold: true, color: zoneInk(ctx.view, z, hints).colour ?? "#14532d", mask: true,
           };
-          beds.push({ tag, top: bounds.minY, bottom: bounds.maxY });
+          beds.push({ tag, outline: paper, top: bounds.minY, bottom: bounds.maxY });
         }
       }
     }
@@ -1287,14 +1289,16 @@ function drawCivilSiteOverlay(ctx: ViewGraphicsContext, rawHints: unknown): void
 
     // Keep plant marks on their hosts. Move a crowded bed name to a clear edge,
     // with a short leader back to the bed, after the canopies have been painted.
-    for (const { tag, top, bottom } of beds) {
+    for (const { tag, outline, top, bottom } of beds) {
       const x = tag.at.x;
       const candidates = [tag.at.y, ...[3, 7, 11, 15, 19, 23].flatMap((gap) => [top - gap, bottom + gap])];
       const y = candidates.find((v) => space.fits(estimatedTextBox({ ...tag, at: { x, y: v } }))) ?? tag.at.y;
       const placed = { ...tag, at: { x, y } };
       if (y !== tag.at.y) {
-        const edge = y < top ? top : bottom;
-        prims.push({ kind: "line", a: { x, y: edge }, b: { x, y: y < top ? y + 0.7 : y - 2 }, pen: "thin", color: tag.color });
+        // The near side of an angled or concave bed may be well inside its box.
+        const b = { x, y: y < top ? y + 0.7 : y - 2 };
+        const edge = clipSegmentToPolygon(b, { x, y: y < top ? bottom : top }, outline)[0]?.[0];
+        if (edge) prims.push({ kind: "line", a: edge, b, pen: "thin", color: tag.color });
       }
       space.reserve(estimatedTextBox(placed));
       prims.push(placed);
