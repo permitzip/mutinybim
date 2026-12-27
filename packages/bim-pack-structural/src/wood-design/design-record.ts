@@ -283,6 +283,7 @@ export function floorMemberGeometryOf(elements: Elements, framing: BimElement, m
   if (!m) return { refused: `Floor framing ${framing.id} has no member ${memberKey} now.` };
   if (!(FLOOR_DESIGN_ROLES as readonly string[]).includes(m.role)) return { refused: `${memberKey} is a ${m.role.replace("_", " ")}: only joists, tail joists, trimmers, headers and girder pieces are designed here.` };
   const joist = read.settings.settings.joist;
+  if (joist?.kind === "cfs" && m.role !== "girder") return { refused: `${memberKey} is ${joist.label}, cold-formed steel: check it with struct.cfs_member.` };
   const product = m.role !== "girder" && joist && joist.kind !== "sawn" ? joist : null;
   const kind = product ? ENGINEERED_KINDS.find((x) => x === product.kind) : undefined;
   if (product && !kind) return { refused: `${memberKey} is ${product.label}, a ${product.kind.replace("_", " ")}: it is not designed as a floor member here.` };
@@ -318,6 +319,8 @@ export function roofMemberGeometryOf(elements: Elements, framing: BimElement, me
   if (read.system === "trusses") return { refused: `Roof ${read.roofId ?? ""} is framed with manufactured trusses: they are designed by their supplier, and not here.` };
   const m = read.members.find((x) => x.key === memberKey);
   if (!m) return { refused: `Roof framing ${framing.id} has no member ${memberKey} now.` };
+  const rafter = read.settings.settings.rafter;
+  if (rafter?.kind === "cfs" && m.role !== "ridge_beam") return { refused: `${memberKey} is ${rafter.label}, cold-formed steel: check it with struct.cfs_member.` };
   if (m.role === "hip_rafter" || m.role === "jack_rafter" || m.role === "valley_rafter" || m.role === "purlin") return { refused: `${memberKey} is a ${m.role.replace("_", " ")}: its load comes from the members on it, so it is not designed here from a stated line load. Carry the roof with structural.gravityTransfer and design it with structural.designPathMember.` };
   if (m.role === "rafter_tie") return { refused: `${memberKey} is a rafter tie: structural.designSlopedMember checks it with the pair it holds.` };
   if (!(ROOF_DESIGN_ROLES as readonly string[]).includes(m.role)) return { refused: `${memberKey} is a ${m.role.replace("_", " ")}: only rafters, tail rafters, trimmers, headers and ridge beam pieces are designed here.` };
