@@ -84,15 +84,49 @@ function cellKey(ix: number, iy: number): string {
   return `${ix},${iy}`;
 }
 
+interface CellRange {
+  readonly x0: number;
+  readonly x1: number;
+  readonly y0: number;
+  readonly y1: number;
+  /** How many cells it covers, or Infinity when they can't be gone through one by one. */
+  readonly count: number;
+}
+
+/** The grid cells within `marginMm` of a box. Every read and write of the grid takes its cells from here. */
+function cellRange(box: Box, marginMm = 0): CellRange {
+  const x0 = Math.floor((box.minX - marginMm) / BOUNDARY_GRID_MM);
+  const x1 = Math.floor((box.maxX + marginMm) / BOUNDARY_GRID_MM);
+  const y0 = Math.floor((box.minY - marginMm) / BOUNDARY_GRID_MM);
+  const y1 = Math.floor((box.maxY + marginMm) / BOUNDARY_GRID_MM);
+  // Past the safe integers, adding 1 changes nothing: a loop over cells that far off never ends.
+  const countable = [x0, x1, y0, y1].every(Number.isSafeInteger);
+  return { x0, x1, y0, y1, count: countable ? (x1 - x0 + 1) * (y1 - y0 + 1) : Infinity };
+}
+
 function cellsOfBox(box: Box): string[] | null {
-  const x0 = Math.floor(box.minX / BOUNDARY_GRID_MM);
-  const x1 = Math.floor(box.maxX / BOUNDARY_GRID_MM);
-  const y0 = Math.floor(box.minY / BOUNDARY_GRID_MM);
-  const y1 = Math.floor(box.maxY / BOUNDARY_GRID_MM);
-  if ((x1 - x0 + 1) * (y1 - y0 + 1) > MAX_CELLS) return null;
+  const { x0, x1, y0, y1, count } = cellRange(box);
+  if (count > MAX_CELLS) return null;
   const out: string[] = [];
   for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) out.push(cellKey(x, y));
   return out;
+}
+
+/** The elements in a range of cells, plus the level's wide ones. */
+function idsIn(level: LevelBoundary, { x0, x1, y0, y1, count }: CellRange): Set<ElementId> {
+  const ids = new Set<ElementId>(level.wide);
+  if (count <= level.cells.size) {
+    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) for (const id of level.cells.get(cellKey(x, y)) ?? []) ids.add(id);
+  } else {
+    // A wide box over a spread-out level (a trace that finds no room) is mostly empty cells: go through the full ones.
+    for (const [key, cell] of level.cells) {
+      const comma = key.indexOf(",");
+      const x = Number(key.slice(0, comma));
+      const y = Number(key.slice(comma + 1));
+      if (x >= x0 && x <= x1 && y >= y0 && y <= y1) for (const id of cell) ids.add(id);
+    }
+  }
+  return ids;
 }
 
 const finite = (p: Vec2): boolean => Number.isFinite(p.x) && Number.isFinite(p.y);
@@ -215,16 +249,6 @@ function segsBox(segs: readonly BoundarySegment[] | undefined): Box | null {
   return segs && segs.length > 0 ? boxOf(segs.flatMap((x) => [x.start, x.end])) : null;
 }
 
-function idsNear(level: LevelBoundary, box: Box): Set<ElementId> {
-  const out = new Set<ElementId>(level.wide);
-  const x0 = Math.floor((box.minX - NEIGHBOUR_MM) / BOUNDARY_GRID_MM);
-  const x1 = Math.floor((box.maxX + NEIGHBOUR_MM) / BOUNDARY_GRID_MM);
-  const y0 = Math.floor((box.minY - NEIGHBOUR_MM) / BOUNDARY_GRID_MM);
-  const y1 = Math.floor((box.maxY + NEIGHBOUR_MM) / BOUNDARY_GRID_MM);
-  for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) for (const id of level.cells.get(cellKey(x, y)) ?? []) out.add(id);
-  return out;
-}
-
 /** Where a changed element was or is on a level: its indexed pieces, else (it isn't in this lens) its row's pieces in that revision. */
 function placeBox(state: BoundaryIndexState, level: LevelBoundary, levelId: ElementId | null, elements: Elements, id: ElementId): Box | null {
   const held = segsBox(level.segs.get(id));
@@ -251,7 +275,7 @@ function advance(state: BoundaryIndexState, to: Elements, changedIds: readonly s
         noteType(state, el);
         place(state, level, levelId, to, el);
       } else unplace(level, id);
-      for (const box of [before, placeBox(state, level, levelId, to, id)]) if (box) for (const n of idsNear(level, box)) near.add(n);
+      for (const box of [before, placeBox(state, level, levelId, to, id)]) if (box) for (const n of idsIn(level, cellRange(box, NEIGHBOUR_MM))) near.add(n);
     }
     for (const id of near) {
       if (touched.has(id)) continue;
@@ -300,25 +324,7 @@ function byElementId(a: BoundarySegment, b: BoundarySegment): number {
 }
 
 function segmentsNear(level: LevelBoundary, box: Box): BoundarySegment[] {
-  const ids = new Set<ElementId>(level.wide);
-  const x0 = Math.floor(box.minX / BOUNDARY_GRID_MM);
-  const x1 = Math.floor(box.maxX / BOUNDARY_GRID_MM);
-  const y0 = Math.floor(box.minY / BOUNDARY_GRID_MM);
-  const y1 = Math.floor(box.maxY / BOUNDARY_GRID_MM);
-  // Past the safe integers, adding 1 changes nothing, so cells that far off can't be counted through one by one.
-  const countable = [x0, x1, y0, y1].every(Number.isSafeInteger);
-  if (countable && (x1 - x0 + 1) * (y1 - y0 + 1) <= level.cells.size) {
-    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) for (const id of level.cells.get(cellKey(x, y)) ?? []) ids.add(id);
-  } else {
-    // A wide box over a spread-out level (a trace that finds no room) is mostly empty cells: go through the full ones.
-    for (const [key, cell] of level.cells) {
-      const comma = key.indexOf(",");
-      const x = Number(key.slice(0, comma));
-      const y = Number(key.slice(comma + 1));
-      if (x >= x0 && x <= x1 && y >= y0 && y <= y1) for (const id of cell) ids.add(id);
-    }
-  }
-  return [...ids].flatMap((id) => level.segs.get(id) ?? []).sort(byElementId);
+  return [...idsIn(level, cellRange(box))].flatMap((id) => level.segs.get(id) ?? []).sort(byElementId);
 }
 
 /** Every room-bounding segment on a level, by element id. */
