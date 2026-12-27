@@ -24,7 +24,7 @@ const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 0, 0, 13
 const still = (x: number, y: number, z: number) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1];
 
 /** A strip 2 m tall on two bones, the upper one hung 1 m up from the lower one, inside a group the file calls Armature. */
-export const arm = (change: { doc?: Record<string, unknown>; joints?: readonly number[]; weights?: readonly number[]; prim?: Record<string, unknown>; upper?: Record<string, unknown>; index?: readonly number[] } = {}) => glb({
+export const arm = (change: { doc?: Record<string, unknown>; joints?: readonly number[]; weights?: readonly number[]; normals?: readonly number[]; prim?: Record<string, unknown>; upper?: Record<string, unknown>; index?: readonly number[] } = {}) => glb({
   scene: 0, scenes: [{ nodes: [0, 3] }],
   nodes: [{ name: "Armature", children: [1] }, { name: "Root", children: [2] }, { name: "Upper", translation: [0, 1, 0], ...change.upper }, { mesh: 0, skin: 0 }],
   skins: [{ joints: [1, 2], inverseBindMatrices: 5 }],
@@ -34,7 +34,7 @@ export const arm = (change: { doc?: Record<string, unknown>; joints?: readonly n
   ...change.doc,
 }, [
   ["VEC3", 5126, [0, 0, 0, 0.1, 0, 0, 0, 1, 0, 0, 2, 0.25]],
-  ["VEC3", 5126, [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]],
+  ["VEC3", 5126, change.normals ?? [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]],
   ["VEC2", 5126, [0, 0, 1, 0, 0, 0.25, 0, 1]],
   ["VEC4", 5121, change.joints ?? [0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0]],
   ["VEC4", 5126, change.weights ?? [1, 0, 0, 0, 1, 0, 0, 0, 0.25, 0.75, 0, 0, 1, 0, 0, 0]],

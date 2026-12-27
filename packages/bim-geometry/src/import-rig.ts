@@ -73,16 +73,20 @@ function materialsOf({ doc, bytes }: GltfFile, used: readonly number[]): { mater
   return { materials, pictures };
 }
 
+type Skin = readonly { readonly bone: number; readonly move: Mat }[];
+
 interface Bones {
   readonly bones: RigBone[];
-  /** For each of the file's skins: what a point beside each of its joints is moved by, and which bone that is. */
-  readonly skins: readonly { readonly bone: number; readonly move: Mat }[][];
+  /** By the file's own number for it, each skin the scene draws with: what a point beside each of its joints is moved by, and which bone that is. */
+  readonly skins: ReadonlyMap<number, Skin>;
 }
 
-/** Every node some skin follows, and where the file stands them. */
+/** Every node a skin in use follows, and where the file stands them. A file may hold other scenes, whose skeletons stay out. */
 function bonesOf({ doc, read }: GltfFile, nodes: ReturnType<typeof placedNodes>, mm: number): Bones {
-  const wanted = new Set((doc.skins ?? []).flatMap((s) => s.joints));
-  if (wanted.size === 0) throw new ImportBodyError("The file has no bones, so nothing in it can bend. Bring it in as a still body, or export it with its skeleton");
+  const worn = new Set(nodes.flatMap(({ node }) => (node.mesh === undefined || node.skin === undefined ? [] : [node.skin])));
+  const inUse = [...worn].flatMap((i) => { const skin = doc.skins?.[i]; return skin ? [[i, skin] as const] : []; });
+  const wanted = new Set(inUse.flatMap(([, s]) => s.joints));
+  if (!doc.skins?.some((s) => s.joints.length > 0)) throw new ImportBodyError("The file has no bones, so nothing in it can bend. Bring it in as a still body, or export it with its skeleton");
   if (wanted.size > RIG_LIMITS.bones) throw new ImportBodyError(`The file has ${count(wanted.size, "bone")}; at most ${RIG_LIMITS.bones}`);
   const place = new Map<number, number>();
   const parents = new Map(nodes.map((n) => [n.index, n.parent]));
@@ -94,16 +98,45 @@ function bonesOf({ doc, read }: GltfFile, nodes: ReturnType<typeof placedNodes>,
     const spot = turned((m[12] ?? 0) * mm, (m[13] ?? 0) * mm, (m[14] ?? 0) * mm);
     return { name: typeof node.name === "string" && node.name !== "" ? node.name.slice(0, 120) : `Bone ${i + 1}`, parent: above === -1 ? -1 : (place.get(above) ?? -1), at: spot };
   });
-  const skins = (doc.skins ?? []).map(({ joints, inverseBindMatrices }) => {
+  const skins = new Map(inUse.map(([number, { joints, inverseBindMatrices }]): [number, Skin] => {
     const back = inverseBindMatrices === undefined ? null : read(inverseBindMatrices, "MAT4", "bones");
     if (back && back.length < joints.length * 16) throw new ImportBodyError("The glTF's bones don't all say where they were bound");
-    return joints.map((joint, i) => {
+    return [number, joints.map((joint, i) => {
       const [bone, m] = [place.get(joint), at.get(joint)];
       if (bone === undefined || !m) throw new ImportBodyError(`The glTF's bone ${joint} isn't in its scene`);
       return { bone, move: back ? mul(m, back.slice(i * 16, i * 16 + 16)) : m };
-    });
-  });
+    })];
+  }));
   return { bones, skins };
+}
+
+const along = (m: Mat, x: number, y: number, z: number): Vec3Tuple => [
+  (m[0] ?? 0) * x + (m[4] ?? 0) * y + (m[8] ?? 0) * z,
+  (m[1] ?? 0) * x + (m[5] ?? 0) * y + (m[9] ?? 0) * z,
+  (m[2] ?? 0) * x + (m[6] ?? 0) * y + (m[10] ?? 0) * z,
+];
+
+/**
+ * Which way a surface faces once `m` has moved it, length 1. Its own facing
+ * can't be moved as its points are: stretch a slope sideways and it gets
+ * flatter, so it faces up more. It goes by the inverse transpose, here as the
+ * cofactors, which need no division and still hold where `m` flattens it.
+ * Where that says nothing, the surface has no area left, and it keeps the
+ * nearest thing to the way it faced.
+ */
+function faced(m: Mat, x: number, y: number, z: number): Vec3Tuple {
+  const [a = 0, b = 0, c = 0, , d = 0, e = 0, f = 0, , g = 0, h = 0, i = 0] = m;
+  const way = det3(m) < 0 ? -1 : 1;
+  const square: Vec3Tuple = [
+    way * ((e * i - f * h) * x + (c * h - b * i) * y + (b * f - c * e) * z),
+    way * ((f * g - d * i) * x + (a * i - c * g) * y + (c * d - a * f) * z),
+    way * ((d * h - e * g) * x + (b * g - a * h) * y + (a * e - b * d) * z),
+  ];
+  for (const [nx, ny, nz] of [square, along(m, x, y, z), [x, y, z] as const]) {
+    const long = Math.hypot(nx, ny, nz);
+    if (long > 0) return [nx / long, ny / long, nz / long];
+  }
+  return [0, 0, 0];
 }
 
 interface PointList {
@@ -129,7 +162,7 @@ export function readRiggedGltf(file: Uint8Array, { mmPerUnit = 1000 }: { readonl
   const lists = new Map<string, PointList>();
 
   /** Put a piece's points with the rest, where its bones hold them when the file is opened. */
-  const addPoints = ({ attributes: { NORMAL, TEXCOORD_0, JOINTS_0, WEIGHTS_0, JOINTS_1, WEIGHTS_1 } }: GltfPrimitive, p: readonly number[], index: readonly number[], skin: Bones["skins"][number]): PointList => {
+  const addPoints = ({ attributes: { NORMAL, TEXCOORD_0, JOINTS_0, WEIGHTS_0, JOINTS_1, WEIGHTS_1 } }: GltfPrimitive, p: readonly number[], index: readonly number[], skin: Skin): PointList => {
     const points = p.length / 3;
     const start = positions.length / 3;
     const n = NORMAL === undefined ? facing(p, index) : read(NORMAL, "VEC3", "normals");
@@ -154,12 +187,9 @@ export function readRiggedGltf(file: Uint8Array, { mmPerUnit = 1000 }: { readonl
       const sum = kept.reduce((s, [, { weight }]) => s + weight, 0);
       const m = new Array<number>(16).fill(0);
       for (const [, { weight, move }] of kept) for (let k = 0; k < 16; k++) m[k] = (m[k] ?? 0) + ((move[k] ?? 0) * weight) / sum;
-      const moved = (from: readonly number[], shift: 0 | 1) => [0, 1, 2].map((r) => (m[r] ?? 0) * (from[v * 3] ?? 0) + (m[r + 4] ?? 0) * (from[v * 3 + 1] ?? 0) + (m[r + 8] ?? 0) * (from[v * 3 + 2] ?? 0) + shift * (m[r + 12] ?? 0));
-      const [x = 0, y = 0, z = 0] = moved(p, 1);
+      const [x = 0, y = 0, z = 0] = along(m, p[v * 3] ?? 0, p[v * 3 + 1] ?? 0, p[v * 3 + 2] ?? 0).map((d, r) => d + (m[r + 12] ?? 0));
       positions.push(...turned(x * mmPerUnit, y * mmPerUnit, z * mmPerUnit));
-      const [nx = 0, ny = 0, nz = 0] = moved(n, 0);
-      const long = Math.hypot(nx, ny, nz) || 1;
-      normals.push(...turned(nx / long, ny / long, nz / long));
+      normals.push(...turned(...faced(m, n[v * 3] ?? 0, n[v * 3 + 1] ?? 0, n[v * 3 + 2] ?? 0)));
       // A glTF picture's coordinates start at its top.
       uvs.push(uv?.[v * 2] ?? 0, 1 - (uv?.[v * 2 + 1] ?? 0));
       for (let k = 0; k < BONES_EACH; k++) {
@@ -171,13 +201,13 @@ export function readRiggedGltf(file: Uint8Array, { mmPerUnit = 1000 }: { readonl
     return { start, points, mirrored: mirrored > points / 2 };
   };
 
-  const add = (prim: GltfPrimitive, skin: Bones["skins"][number]) => {
+  const add = (prim: GltfPrimitive, number: number, skin: Skin) => {
     const { POSITION, NORMAL, TEXCOORD_0, JOINTS_0, WEIGHTS_0, JOINTS_1, WEIGHTS_1 } = prim.attributes;
     if ((prim.mode ?? 4) !== 4 || POSITION === undefined) return;
     if (JOINTS_0 === undefined || WEIGHTS_0 === undefined) { still++; return; }
     if (prim.targets?.length) shapes++;
     // Without normals of their own, points face the way this piece's triangles do.
-    const key = JSON.stringify([skins.indexOf(skin), POSITION, NORMAL ?? ["of", prim.indices], TEXCOORD_0, JOINTS_0, WEIGHTS_0, JOINTS_1, WEIGHTS_1]);
+    const key = JSON.stringify([number, POSITION, NORMAL ?? ["of", prim.indices], TEXCOORD_0, JOINTS_0, WEIGHTS_0, JOINTS_1, WEIGHTS_1]);
     const known = lists.get(key);
     const p = known ? null : read(POSITION, "VEC3", "positions");
     const points = known?.points ?? (p?.length ?? 0) / 3;
@@ -203,10 +233,10 @@ export function readRiggedGltf(file: Uint8Array, { mmPerUnit = 1000 }: { readonl
     if (node.mesh === undefined) continue;
     const mesh = doc.meshes?.[node.mesh];
     if (!mesh) throw new ImportBodyError(`The file names mesh ${node.mesh}, which isn't there`);
-    const skin = node.skin === undefined ? undefined : skins[node.skin];
-    if (node.skin !== undefined && !skin) throw new ImportBodyError(`The file names skeleton ${node.skin}, which isn't there`);
-    if (!skin) { still += mesh.primitives.length; continue; }
-    for (const prim of mesh.primitives) add(prim, skin);
+    if (node.skin === undefined) { still += mesh.primitives.length; continue; }
+    const skin = skins.get(node.skin);
+    if (!skin) throw new ImportBodyError(`The file names skeleton ${node.skin}, which isn't there`);
+    for (const prim of mesh.primitives) add(prim, node.skin, skin);
   }
   if (drawn.size === 0) throw new ImportBodyError("Nothing the file draws follows its bones. Bind its surface to its skeleton, then export it again");
 

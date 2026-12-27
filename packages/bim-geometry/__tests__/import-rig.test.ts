@@ -26,6 +26,30 @@ describe("a rigged file", () => {
     expect(near(rig.positions.slice(9))).toEqual([250, -1000, 1000]);
   });
 
+  it("reads only the skeletons its own scene draws", () => {
+    const nodes = [{ children: [1] }, { name: "Root", children: [2] }, { name: "Upper", translation: [0, 1, 0] }, { mesh: 0, skin: 1 }, { name: "Someone else" }, { mesh: 0, skin: 0 }];
+    const skins = [{ joints: [4] }, { joints: [1, 2], inverseBindMatrices: 5 }];
+    const rig = readRiggedGltf(arm({ doc: { nodes, skins, scenes: [{ nodes: [0, 3] }, { nodes: [4, 5] }] } }));
+    expect(rig.bones.map((b) => b.name)).toEqual(["Root", "Upper"]);
+    expect(near(rig.positions)).toEqual([0, 0, 0, 0, 100, 0, 0, 0, 1000, 250, 0, 2000]);
+    // Where it is drawn, a skeleton that isn't there is still refused.
+    expect(() => readRiggedGltf(arm({ doc: { nodes, skins, scenes: [{ nodes: [0, 3, 5] }] } }))).toThrow(/bone 4 isn't in its scene/);
+  });
+
+  // The last point follows the upper bone alone, and faces up and to the file's left.
+  it.each([
+    ["stretched", [2, 1, 1], [0, 1, 2]],
+    ["mirrored", [-1, 1, 1], [0, -1, 1]],
+    ["very small", [2e-4, 1e-4, 1e-4], [0, 1, 2]],
+    // Flat or gone, its triangles face nowhere: it keeps the nearest thing to the way it faced.
+    ["flattened", [1, 1, 0], [0, 1, 1]],
+    ["shrunk to nothing", [0, 0, 0], [0, 1, 1]],
+  ])("faces square to its surface on a %s bone", (_, scale, want) => {
+    const rig = readRiggedGltf(arm({ normals: [0, 0, 1, 0, 0, 1, 0, 0, 1, Math.SQRT1_2, Math.SQRT1_2, 0], upper: { scale } }));
+    const long = Math.hypot(...want);
+    expect(near(rig.normals.slice(9))).toEqual(near(want.map((n) => n / long)));
+  });
+
   it("keeps the four strongest bones of a point and says so", () => {
     const five = [0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1];
     const rig = readRiggedGltf(arm({ joints: five, weights: [0.4, 0.1, 0.4, 0.1, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0] }));
