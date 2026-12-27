@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { elementsOfKind, fineLengthText, organizationOf, phasesCoexist, type BimElement, type UnitSystem } from "@permitzip/bim-kernel";
-import { aabbOverlap, growAabb, measurePair, type P3 } from "@permitzip/bim-pack/runtime";
+import { aabbOfPoints, aabbOverlap, growAabb, measurePair, type P3 } from "@permitzip/bim-pack/runtime";
 import { roofFramingOf } from "../wood-roof/roof-framing-from-model";
 import { isRoofFraming } from "../wood-roof/roof-framing-settings";
 import { shieldEdgeWords } from "./cutting-rules";
@@ -128,7 +128,10 @@ export function serviceContactsOf(elements: Elements, hostIds: readonly string[]
 function besideMembers(elements: Elements, set: BimElement, units: UnitSystem, services: readonly FramingService[], cutting: ReadonlySet<string>, clearanceMm: number | undefined): ServiceContact[] {
   const org = organizationOf({ elements, connections: [] });
   const far = Math.max(1, clearanceMm ?? 0);
-  const solids = cutBoxesOf(elements, set, units).boxes.map((box) => { const solid = boxSolid(box); const p = solid.points; const of = (k: "x" | "y" | "z", f: (...v: number[]) => number) => f(...p.map((q) => q[k])); return { box, solid, aabb: { min: { x: of("x", Math.min), y: of("y", Math.min), z: of("z", Math.min) }, max: { x: of("x", Math.max), y: of("y", Math.max), z: of("z", Math.max) } } }; });
+  const solids = cutBoxesOf(elements, set, units).boxes.map((box) => {
+    const solid = boxSolid(box);
+    return { box, solid, aabb: aabbOfPoints(solid.points) };
+  });
   return services.flatMap((service): ServiceContact[] => {
     if (!phasesCoexist(org, set, service)) return [];
     const body = cutting.has(service.id) ? null : serviceBodyOf(elements, service);

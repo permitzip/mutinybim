@@ -468,7 +468,6 @@ export * from "./spatial-occlusion";
 export * from "./sightline";
 // Paths of travel across a level: the bodies in a height band, and routes past them checked exactly.
 export * from "./circulation";
-export { reachesPlanBox, type PlanBox } from "./drawing/plan-bounds";
 export { kindBodyBox, kindHasBody } from "./drawing/solids";
 // Active model-level jurisdiction & code_of_record.<domain> determination reader.
 export { readActiveCodeAdoptions, recordedModelCode, type ActiveCodeAdoption, type ModelCodeAdoptionRecords } from "./basis/code-adoptions";
