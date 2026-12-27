@@ -41,6 +41,26 @@ describe("casework runs", () => {
     expect(runs({ a: { x: 300 }, b: { x: 903 } }).gaps).toEqual([{ after: "a", before: "b", gapMm: 3 }]);
   });
 
+  it("joins at the outer edge when a shorter piece ends inside the run", () => {
+    // A spans 0–1200 mm. B spans 600–800 mm, so A still covers the next 400 mm.
+    const boxes = { a: { x: 600, w: 1200 }, b: { x: 700, w: 200 } };
+    const touching = runs({ ...boxes, c: { x: 1500 } });
+    expect(touching.gaps).toEqual([]);
+    expect(lengths(touching)).toEqual([[["a", "c"], 1800], [["b"], 200]]);
+    expect(touching.joints).toMatchObject([{ kind: "overlap", a: "a", b: "b" }]);
+    expect(touching.totals.onFloorMm).toBe(2000);
+
+    const separated = runs({ ...boxes, c: { x: 1550 } }, { gapsUpToMm: 50 });
+    expect(separated.gaps).toEqual([{ after: "a", before: "c", gapMm: 50 }]);
+  });
+
+  it("uses the outer start for a preceding gap and joins adjacent pieces inside it", () => {
+    const r = runs({ left: { x: -350 }, a: { x: 600, w: 1200 }, b: { x: 200, w: 200 }, c: { x: 400, w: 200 } });
+    expect(r.gaps).toEqual([{ after: "left", before: "a", gapMm: 50 }]);
+    expect(lengths(r)).toEqual([[["a"], 1200], [["left"], 600], [["b", "c"], 400]]);
+    expect(r.joints).toMatchObject([{ kind: "overlap", a: "a", b: "b" }, { kind: "overlap", a: "a", b: "c" }]);
+  });
+
   it("measures a run turned 30 degrees", () => {
     const r = (30 * Math.PI) / 180;
     const along = (i: number): Box => ({ x: 600 * i * Math.cos(r), y: 600 * i * Math.sin(r), deg: 30 });

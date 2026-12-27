@@ -168,23 +168,41 @@ export function caseworkRuns(elements: Elements, options: CaseworkRunOptions = {
   for (const line of lines) {
     const [first] = line;
     if (!first) continue;
-    const along = line.map((piece) => ({ piece, at: offset(first, piece).along })).sort((a, b) => a.at - b.at || byId(a.piece.el.id, b.piece.el.id));
-    let run: Piece[] = [];
-    const close = (): void => { if (run.length > 0) runs.push(runOf(run)); run = []; };
-    let last: (typeof along)[number] | undefined;
+    const along = line.map((piece) => {
+      const at = offset(first, piece).along;
+      return { piece, start: at - piece.width / 2, end: at + piece.width / 2 };
+    }).sort((a, b) => a.start - b.start || b.end - a.end || byId(a.piece.el.id, b.piece.el.id));
+    type Span = (typeof along)[number];
+    // A shorter piece inside another can end first. Measure gaps from the farthest
+    // edge covered so far, but keep both runs available to join at their own ends.
+    let farthest: Span | undefined;
+    const open = new Map<Span, Piece[]>();
     for (const next of along) {
-      if (last) {
-        const gap = next.at - next.piece.width / 2 - (last.at + last.piece.width / 2);
-        if (Math.abs(gap) <= CASEWORK_TOUCH_MM) joined.add(key(last.piece, next.piece));
-        else {
-          close();
-          if (gap > 0 && gap <= gapsUpTo) gaps.push({ after: last.piece.el.id, before: next.piece.el.id, gapMm: tenth(gap) });
+      if (farthest) {
+        const gap = next.start - farthest.end;
+        if (gap > CASEWORK_TOUCH_MM && gap <= gapsUpTo) gaps.push({ after: farthest.piece.el.id, before: next.piece.el.id, gapMm: tenth(gap) });
+      }
+      if (!farthest || next.end > farthest.end) farthest = next;
+
+      let match: Span | undefined;
+      for (const [last, run] of open) {
+        const gap = next.start - last.end;
+        if (gap > CASEWORK_TOUCH_MM) {
+          runs.push(runOf(run));
+          open.delete(last);
+        } else if (Math.abs(gap) <= CASEWORK_TOUCH_MM && (!match || Math.abs(gap) < Math.abs(next.start - match.end))) {
+          match = last;
         }
       }
-      run.push(next.piece);
-      last = next;
+      const run = match ? open.get(match) : undefined;
+      if (match && run) {
+        joined.add(key(match.piece, next.piece));
+        open.delete(match);
+        run.push(next.piece);
+        open.set(next, run);
+      } else open.set(next, [next.piece]);
     }
-    close();
+    for (const run of open.values()) runs.push(runOf(run));
   }
 
   const joints: CaseworkJoint[] = [];

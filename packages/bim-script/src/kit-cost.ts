@@ -20,6 +20,10 @@ import {
   type PinnedProcurementPlan,
   type ProcurementLedger,
   takeoffTotals,
+  handoffAreaBases,
+  quantityAllowance,
+  quantityHandoff,
+  type HandoffAreaBasis,
   repeatingAssemblyTakeoff,
   caseworkRuns,
   type CaseworkRuns,
@@ -35,13 +39,16 @@ import {
   type PricingBaseline,
   type PricingIntegrityAudit,
   type QuantityDelta,
+  roomWallFinishes,
   type ReaderParty,
+  type RoomWallFinishTakeoff,
   type TakeoffTotal,
 } from "@permitzip/bim-kernel";
 import { activePackSet, modelPackSet, withPackSet } from "@permitzip/bim-kernel/packs";
 import { schematicProForma, type ProFormaInput, type ProFormaReport } from "@permitzip/bim-pack-development";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
+import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { onCompleteWorking, onWorking, onWorkingWithTouched, sliceOf } from "./working";
 
 export type {
@@ -95,6 +102,17 @@ export type {
   PricingIntegrityAudit,
   PricingIntegrityFinding,
   QuantityDelta,
+  FaceMaterialSource,
+  RoomFaceHeightSource,
+  RoomFaceMaterial,
+  RoomFaceMaterialProblem,
+  RoomFaceNotMeasured,
+  RoomFaceOpening,
+  RoomFinishTotal,
+  RoomNotRead,
+  RoomWallFace,
+  RoomWallFinishes,
+  RoomWallFinishTakeoff,
   TakeoffTotal,
 } from "@permitzip/bim-kernel";
 export type { MoneyAmount } from "@permitzip/bim-units";
@@ -116,6 +134,16 @@ export type {
   ProFormaWarning,
 } from "@permitzip/bim-pack-development";
 
+/** Which rooms `cost.roomWallFinishes` measures. */
+export interface RoomWallFinishesSpec {
+  /** Space ids. Default: every room in the model. */
+  readonly spaceIds?: readonly string[];
+}
+const AREA_ALLOWANCE_OPTIONS = knownOptionKeys<Parameters<typeof cost.areaAllowance>[1]>({ waste: true, packageArea: true, rows: true });
+
+const CASEWORK_RUN_OPTIONS = knownOptionKeys<CaseworkRunsSpec>({ elementIds: true, gapsUpTo: true });
+const ROOM_WALL_FINISHES_OPTIONS = knownOptionKeys<RoomWallFinishesSpec>({ spaceIds: true });
+
 /**
  * Unified 5D cost, bid-leveling & pricing-integrity kit for scripts and agents.
  * Every model-reading helper accepts `ctx` directly (via `onWorking`), so scripts
@@ -123,6 +151,15 @@ export type {
  * bids, capture baselines, make edits, and audit pricing drift in one run without
  * ever storing money in the shared BIM model.
  */
+/** One gross/net face-area pair with a waste allowance and, when a package area is given, full packages. */
+export interface AreaAllowance {
+  readonly basis: HandoffAreaBasis;
+  readonly waste: Measure;
+  readonly wasteArea: Measure;
+  readonly requiredArea: Measure;
+  readonly packaging?: { readonly areaPerPackage: Measure; readonly packageCount: number; readonly orderArea: Measure; readonly packRounding: Measure };
+}
+
 /** What `cost.caseworkRuns` measures. */
 export interface CaseworkRunsSpec {
   /** Only these pieces. Default: every piece of casework in the model. */
@@ -136,9 +173,44 @@ export const cost = {
   repeatingAssembly(ctx: ScriptContext, faceId: string, pattern: AssemblyPattern): AssemblyTakeoff {
     return onWorking(ctx, "cost.repeatingAssembly", (model) => repeatingAssemblyTakeoff(model.elements, faceId, pattern));
   },
+  /**
+   * The finish each wall shows to a room, with its area before and after openings, in m². The side comes from where the
+   * room is, the material from the wall's own assignments, and the height from the wall, cut at a ceiling only where the
+   * model states one. Whatever can't be told is named, never assumed. Reads only. Needs the complete model.
+   */
+  roomWallFinishes(ctx: ScriptContext, spec: RoomWallFinishesSpec = {}): RoomWallFinishTakeoff {
+    assertKnownOptions(spec, ROOM_WALL_FINISHES_OPTIONS, "cost.roomWallFinishes");
+    if (spec.spaceIds !== undefined && !Array.isArray(spec.spaceIds)) throw new ScriptRunError("cost.roomWallFinishes: spaceIds must be a list of space ids.");
+    return onCompleteWorking(ctx, "cost.roomWallFinishes", (model) => roomWallFinishes(model, spec));
+  },
   /** Compute native QTO rollups on the working model (quantities only; never writes money). */
   takeoff(ctx: ScriptContext, options?: Parameters<typeof takeoffTotals>[1]): readonly TakeoffTotal[] {
     return onWorking(ctx, "cost.takeoff", (model) => takeoffTotals(model.elements, options));
+  },
+  /**
+   * Waste and full packages on the model's native face areas, gross and net from the same walls. One row per
+   * gross/net pair (or only the `rows` keys named): the basis with its contributors and opening deduction, the waste
+   * area, the area required, and with `packageArea` the full package count and the rounding it adds. Never changes
+   * model quantities and never writes money. Read the whole model so a missing door cannot inflate net area.
+   */
+  areaAllowance(ctx: ScriptContext, spec: { readonly waste: Measure; readonly packageArea?: Measure; readonly rows?: readonly string[] }): readonly AreaAllowance[] {
+    if (spec) assertKnownOptions(spec, AREA_ALLOWANCE_OPTIONS, "cost.areaAllowance");
+    if (spec?.waste?.kind !== "ratio") throw new ScriptRunError('cost.areaAllowance needs waste as a ratio, e.g. units.of("ratio", 10, "%").');
+    if (spec.packageArea !== undefined && spec.packageArea?.kind !== "area") throw new ScriptRunError('cost.areaAllowance needs packageArea as an area, e.g. units.of("area", 2.88, "m2").');
+    return onCompleteWorking(ctx, "cost.areaAllowance", (model) => {
+      const bases = handoffAreaBases(quantityHandoff(model).modelQuantities);
+      const missing = (spec.rows ?? []).filter((key) => !bases.some((b) => b.modelKey === key));
+      if (missing.length) throw new ScriptRunError(`No native gross/net face-area pair has the key ${missing.join(", ")}. Leave rows out to see every pair.`);
+      return bases.filter((b) => !spec.rows || spec.rows.includes(b.modelKey)).map((basis) => {
+        const plan = quantityAllowance(basis, {
+          modelKey: basis.modelKey, expectedGross: basis.gross, expectedNet: basis.net, expectedContributors: basis.contributors,
+          waste: spec.waste, ...(spec.packageArea ? { packageArea: spec.packageArea } : {}),
+        });
+        if (plan.status !== "planned") throw new ScriptRunError("cost.areaAllowance: waste must be 0 to 1000 % and a package area above zero.");
+        const { status: _status, ...row } = plan;
+        return row;
+      });
+    });
   },
   /**
    * Straight runs of casework: pieces end to end on one line with the same depth, height and base, their ids in
@@ -146,6 +218,7 @@ export const cost = {
    * don't match are listed, never bridged. Reads only: no product, price or countertop. Needs the complete model.
    */
   caseworkRuns(ctx: ScriptContext, spec: CaseworkRunsSpec = {}): CaseworkRuns {
+    assertKnownOptions(spec, CASEWORK_RUN_OPTIONS, "cost.caseworkRuns");
     let gapsUpToMm: number | undefined;
     try {
       if (spec.gapsUpTo !== undefined) gapsUpToMm = measureIn(spec.gapsUpTo, "mm");
