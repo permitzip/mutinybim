@@ -3566,7 +3566,7 @@ function drawView3dAnnotations(p: Painter, model: ModelState, view: ViewElement,
     const head = item.points[0];
     if (!head) continue;
     if (!categoryLook(view, draftingCategoryId(categoryOf(item))).visible) continue;
-    if (item.shape === "tag" && explicitTagsHidden(view)) continue;
+    if (item.shape === "tag" && (explicitTagsHidden(view) || hiddenById(view.props, item.id))) continue;
     if (annotation3dState(model, view, item, (el) => drawn.has(el.id), solids).state !== "ok") continue;
     drawing(p, { item: item.shape });
     if (item.shape === "dimension" && item.dim?.anchors3d) {
