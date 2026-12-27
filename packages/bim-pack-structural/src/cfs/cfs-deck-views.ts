@@ -5,7 +5,7 @@ import type { BlockDependencyDef, PlayValuesRow } from "@permitzip/bim-pack/runt
 import { printableCalcText as print } from "../calc-words";
 import { evidenceOf, selectedProduct } from "./cfs-catalog";
 import { cfsDeckFasteners } from "./cfs-deck-fasteners";
-import { cfsDeckOf, type CfsDeckRead } from "./cfs-deck-from-model";
+import { braceSpacing, cfsDeckOf, type CfsDeckRead } from "./cfs-deck-from-model";
 import { cfsDeckCutList, type CfsDeckMember } from "./cfs-deck-members";
 import {
   CFS_FLOOR_CLASS, CFS_ROOF_CLASS, CFS_TRUSS_LOADS, cfsDeckGuestKeys, cfsDeckGuestRecord, cfsDeckKind, drawnDeckDimensions, drawnDeckSection, isCfsDeck, readCfsDeckSettings, type CfsDeckKind,
@@ -124,7 +124,7 @@ export function cfsDeckSheet(model: ModelState, request: CalcSheetBuildRequest):
   const state = !read.complete ? "INCOMPLETE" : read.engineering === "over" ? "OVER STRENGTH" : read.engineering === "complete" ? "every member and item settled" : read.engineering === "none" ? "strength not checked" : "strength not fully checked";
   const accepted = read.choice === "current" ? (read.unresolved.length ? `ACCEPTED WITH ${read.unresolved.length} OPEN: ${read.despite ?? "no reason given"}` : "accepted for these loads") : read.choice === "stale" ? "ACCEPTED FOR OTHER LOADS OR GEOMETRY" : "not accepted";
   const made = (designation: string) => { const x = selectedProduct(s.products, designation); return x ? `${print(designation)}, ${print(x.maker)}${x.productId ? ` ${print(x.productId)}` : ""} (${print(evidenceOf(x))})` : print(designation); };
-  const braced = (b: NonNullable<typeof d>["bracing"]) => { const side = (v: number | "held" | undefined) => (v === undefined ? "none" : v === "held" ? "held" : `${v} in`); return b ? `top flange ${side(b.topIn)}, bottom ${side(b.bottomIn)}: ${print(b.source)}` : "none counted"; };
+  const braced = (b: NonNullable<typeof d>["bracing"]) => { const side = (v: number | "held" | undefined) => (v === undefined ? "none" : v === "held" ? "held" : braceSpacing(v, units)); return b ? `top flange ${side(b.topIn)}, bottom ${side(b.bottomIn)}: ${print(b.source)}` : "none counted"; };
   const layoutRows: string[][] = s.trusses ? trussRows(read, say) : !l ? [["-", "NOT STATED"]] : [
     ...(s.floor ? [["Joists", `${made(s.floor.joist)} at ${say(s.floor.spacingMm)}${s.floor.continuous ? ", continuous over dropped supports" : ""}`], ["Rim track", made(s.floor.rim)], ...s.floor.girders.map((g) => [`Girder ${g.id}`, `${g.plies}-${made(g.size)}`])] : []),
     ...(s.roof ? [["Rafters", `${made(s.roof.rafter)} at ${say(s.roof.spacingMm)}`], ...(s.roof.ridge ? [["Ridge", `${s.roof.ridge.plies}-${made(s.roof.ridge.size)}`]] : []), ...(s.roof.hip ? [["Hips", `${s.roof.hip.plies}-${made(s.roof.hip.size)}`]] : []), ...(s.roof.ties ? [["Rafter ties", `${made(s.roof.ties.size)}, at every pair; the ridge carries nothing`]] : []), ...(s.roof.joined ? [["Framed with", s.roof.joined.join(", ")]] : []), ...(s.roof.valley ? [["Valleys", s.roof.valley.kind === "rafters" ? `${s.roof.valley.plies}-${made(s.roof.valley.size)}` : `built over, on ${made(s.roof.valley.size)} laid flat`]] : [])] : []),

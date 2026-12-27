@@ -89,6 +89,16 @@ describe("Showcase S-634 to S-638, S-640 and S-656", () => {
     expect(JSON.stringify(guest)).not.toMatch(/SECRET/);
   });
 
+  it("reports and prints both the angled floor and valley roof bracing gaps in the model units", () => {
+    const metric = run(model, { type: "set_model_unit_system", unitSystem: "metric", expected: "imperial" });
+    for (const key of ["lean", "cross"] as const) {
+      const read = withModelStatePacks(metric, () => cfsDeckOf(metric.elements, el(metric, STEEL_DECKS[key].set), "metric")!);
+      const gap = read.findings.find((f) => f.code === "bracing-not-drawn")?.message;
+      expect(gap).toMatch(/every [\d .]+ mm along the (joists|rafters)\..*up to [\d ]+ mm\./);
+    }
+    expect(sheetProof(metric, STEEL_DECK_SHEETS.cross, { projectName: "Showcase" }).findings).toEqual([]);
+  });
+
   it("prints each sheet with nothing overlapping or cut off", () => {
     for (const id of Object.values(STEEL_DECK_SHEETS)) expect(sheetProof(model, id, { projectName: "Showcase" }).findings.map((f) => `${id} ${f.kind}: ${f.message}`)).toEqual([]);
   });
