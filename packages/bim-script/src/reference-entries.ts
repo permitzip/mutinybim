@@ -5961,6 +5961,14 @@ export default defineScript({
     topics: ["civil", "spot elevation", "grading", "tin", "survey", "top of curb", "finished grade"],
   },
   {
+    name: "civil.bucketCut",
+    summary: "Cuts one bucket bite out of a proposed grading surface (`civil.bucket_cut`): a rectangle square to the model axes, tapering from its rim to `depth` at its centre, so it holds width × length × depth / 3. The surface keeps each bite, and `ctx.read(\"civil.grading_surfaces\")` totals them in `haul`: in-place and loose cubic metres, kilograms and truck loads, from the site figures you give. Refused when part of the bite has no ground, or when it passes over a pipe, a pipe fitting or a part that takes a pipe, however deep. Cables, ducts and foundations are not checked. This is a quantity, not a check of soil, shoring or a machine.",
+    signature: "bucketCut(ctx: ScriptContext, spec: CivilBucketCutSpec): void",
+    example: layout(`    const corner = (x: number, y: number) => ({ x: units.m(x), y: units.m(y), elevation: units.m(6) });\n    const pad = civil.buildGradingSurface(ctx, { id: "gs-pad", name: "Pad", role: "proposed", level: "L1", featureLineIds: [], spotPoints: [corner(500, 500), corner(520, 500), corner(520, 520), corner(500, 520)] });\n    const haul = { swellLow: 1.1, swellHigh: 1.35, bankKgPerM3: 1600, payloadKg: 9000, bodyM3: 5 };\n    for (const x of [506, 507.5, 509]) civil.bucketCut(ctx, { surfaceId: pad, at: { x: units.m(x), y: units.m(510) }, width: units.m(2), length: units.m(3), depth: units.m(0.5), label: "North pad", haul });\n    ctx.report("Haul", ctx.read("civil.grading_surfaces"));`, '{ levels: true, kinds: ["civil.grading_surface", "run_segment", "run_fitting", "part"] }'),
+    topics: ["civil", "excavate", "dig", "bucket", "cut", "trench", "earthwork", "haul", "truck loads", "swell", "terrain", "grading"],
+    searchPhrases: ["excavate a pad", "cut dirt", "trips of soil"],
+  },
+  {
     name: "civil.terrainWallContact",
     summary: "Declares which terrain must reach the left or right face of a straight wall, between two plan points along it. The points stay where they are in plan when the wall is later lengthened, moved or turned end for end. Supply an open design feature line with its own elevations, drawn within 5 mm of that face, to also check grade along it.",
     signature: "terrainWallContact(ctx: ScriptContext, spec: CivilTerrainWallContactSpec): string",
@@ -6131,6 +6139,13 @@ export default defineScript({
     signature: "plant(ctx: ScriptContext, spec: CivilPlantSpec): PlacedPart",
     example: layout(`    const palm = civil.plant(ctx, { species: "royal_palm", level: "L1", at: { x: units.ft(0), y: units.ft(0) }, trunkHeight: units.ft(20) });\n    civil.plant(ctx, { species: "clipped_hedge", level: "L1", at: { x: units.ft(12), y: units.ft(0) }, length: units.ft(10), plantHeight: units.ft(3) });\n    ctx.report("Planting", { palm: palm.id });`),
     topics: ["civil", "landscape", "planting", "palm", "royal palm", "sabal", "cabbage palm", "foxtail", "date palm", "medjool", "shrub", "hedge", "ornamental grass", "tropical", "tree"],
+  },
+  {
+    name: "civil.plantingLayout",
+    summary: "Fills one planting bed (a zone whose purpose is civil.landscape_bed, or a slab such as civil.groundcover) with one plant at the spacing, edge setback and square or triangular pattern you give, clear of the bed's holes and any exclusions. Previews by default and returns every place; create: true places them with civil.plant and writes the plant schedule's values. A second run places nothing twice: a place with a plant closer than one spacing is reported as taken, with that plant's id. A plant from an earlier run that has moved, in plan or to another level, is listed in outOfPlace and create is refused. More than maxPlants (default 250) refuses the layout. Needs reads: { all: true }. It knows no planting rule, and doesn't follow terrain.",
+    signature: "plantingLayout(ctx: ScriptContext, spec: CivilPlantingLayoutSpec): CivilPlantingLayout",
+    example: kitExampleSource("planting-layout"),
+    topics: ["civil", "landscape", "planting layout", "planting", "plant spacing", "on center", "fill bed", "planting bed", "shrub", "triangular spacing", "square spacing", "plant grid", "mass planting", "plant schedule"],
   },
   {
     name: "civil.groundcover",
