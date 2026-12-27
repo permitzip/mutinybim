@@ -45,6 +45,15 @@ describe("Showcase A-1109: openings through a pitched roof", () => {
     expect(clashes(closeOpenings(m, roof))).toEqual([...THROUGH].sort());
   });
 
+  it("clears the rake flashing in the roof's thickness, and reports it set down through the underside", () => {
+    const { flashing } = ROOF_OPENINGS_IDS;
+    expect(m.elements[flashing]).toMatchObject({ mark: "RF-1", classId: "arch.roof_part" });
+    expect(clashes(m, roof, [flashing])).toEqual([]);
+    const lowered = executeCommand(m, { type: "move_elements", ids: [flashing], dx: 0, dy: 0, dz: -240 } as unknown as Command);
+    if (!lowered.ok) throw new Error(lowered.error.message);
+    expect(clashes(lowered.model, roof, [flashing])).toEqual([flashing]);
+  });
+
   it("clears the ducts of Building B's rooftop unit and fan through the flat roofing, and reports them with it closed", () => {
     const ids = ["roof-dh-flat"];
     expect(clashes(m, "roof-dh-flat", ids)).toEqual([]);

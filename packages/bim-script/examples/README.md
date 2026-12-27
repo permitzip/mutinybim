@@ -84,6 +84,7 @@ check and apply (`bim_run_script` → check → `bim_apply_output`).
 | [`beam-concrete-volume.ts`](beam-concrete-volume.ts) | Cast-in-place beams, an inverted tee drawn as a plain beam that names its section, and an unsized beam, then a beam concrete schedule (`qto.volume` in cubic yards with a total) read back with `documents.scheduleRows`. The tee is measured by its section, not its box; the unsized beam has no volume. |
 | [`roof-drains.ts`](roof-drains.ts) | A low-slope roof made of four slope zones, each falling 2 percent to one drain. Reads the underside back at the drain and toward each edge. |
 | [`roof-opening.ts`](roof-opening.ts) | Cuts a curb opening in a sloping roof with `building.roofOpening`, then retypes the roof from assembly R1 to R2 with `building.roofType` and `building.setType`. Its courtyard and curb opening stay open. |
+| [`valley-flashing.ts`](valley-flashing.ts) | Lays a bent flashing up the valley of two sloped roofs, inside their thickness, and a tube beside it whose low end comes out under them. `checks.clashes` clears the flashing and reports the tube with both roofs. |
 
 ## Run one with an assistant
 

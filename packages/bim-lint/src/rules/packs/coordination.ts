@@ -16,7 +16,7 @@ import { finish, type Steps } from "../../turns";
 import { linkedDrawingRules } from "./linked-drawings";
 import { bearsOnThisWall } from "./footprint";
 import { bearingContact } from "./bearing-contact";
-import { framingThroughShell } from "./shell-crossings";
+import { framingThroughShell, goesUnderRoof } from "./shell-crossings";
 
 /**
  * Clashes between solids: ours against ours, ours against linked models.
@@ -34,7 +34,8 @@ import { framingThroughShell } from "./shell-crossings";
  * A body can also intersect a linked roof or slab away from its base.
  * A part that comes up through one of our roofs (a connector, a sleeve, a
  * support) is clash-hard unless it fits an opening there. One that stands on
- * the roof is not (`comesThroughRoof`).
+ * the roof is not (`comesThroughRoof`), nor is one that lies along its slope
+ * and stays above its underside, such as a valley flashing (`goesUnderRoof`).
  * An analytical stand-in (`analytical.stand_in`, the kernel's
  * `isAnalyticalStandIn`) repeats a linked model's element so loads can read
  * it: it is in no pair, on either side. The linked element is the solid.
@@ -230,7 +231,8 @@ function underOpening(ctx: RuleContext, body: BodyRecord, host: BimElement): boo
  * Whether a part comes up through this roof, read at the part's middle. One that stands on the roof, by the rule
  * placement reads (`faceHoldsUp`: from the roof's underside up), doesn't. A curb or a sleeve that starts below the roof
  * does, however high it goes. A solid part must reach the roof's top too: what stops short of it (a hanger, a joist, an
- * attic unit) is fixed to the roof or under it, not through it.
+ * attic unit) is fixed to the roof or under it, not through it. The middle alone can't tell for a part that lies along a
+ * slope: `goesUnderRoof` settles that once the pair is known to meet.
  */
 function comesThroughRoof(ctx: RuleContext, part: Extract<BimElement, { kind: "part" }>, body: BodyRecord, roofId: string): boolean {
   const roof = ctx.model.elements[roofId];
@@ -645,6 +647,8 @@ function* pairSteps(ctx: RuleContext, el: BimElement): Steps<PairResult[]> {
       ? linkedFaceCrossing(body.pieces(), other.box, other.trianglesMm, ctx.config.tolerance_in * MM_PER_IN)
       : undefined;
     if (!linkedFace && measure.kind === "gap" && measure.gapMm >= clearanceMm) continue;
+    // Read at its middle it starts below the roof, but what lies along a slope (a valley flashing) never leaves the roof's thickness.
+    if (isPart && other.kind === "roof" && obstacle && !goesUnderRoof(ctx, body.pieces(), obstacle)) continue;
     const shell = isPart && isHollowBody(body.pieces());
     // A part in a wall opening (a unit's wall plenum in its louver opening, a sleeve in its bore) never meets the wall.
     // Cache the opening result with the measured pair so hard, soft and
@@ -1064,7 +1068,7 @@ export const coordinationRules: readonly RuleDef[] = [
   },
   {
     id: "clash-hard",
-    version: 8,
+    version: 9,
     pack: "coordination",
     pairsOnly: true,
     severity: "error",
@@ -1125,7 +1129,7 @@ export const coordinationRules: readonly RuleDef[] = [
   },
   {
     id: "clash-soft",
-    version: 7,
+    version: 8,
     pack: "coordination",
     pairsOnly: true,
     severity: "warning",

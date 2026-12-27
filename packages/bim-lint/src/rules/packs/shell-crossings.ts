@@ -264,6 +264,22 @@ function roofSolids(ctx: RuleContext, roof: BimElement): readonly RoofSolid[] {
   }));
 }
 
+/**
+ * Whether any of these solids goes lower than the roof's underside, by more than the tolerance, somewhere within the
+ * roof's outline (its openings count: what passes down one is under the roof). Read where each solid is, so what follows
+ * a slope inside the roof's thickness isn't under it, however far its low end is below its middle. What hangs past the
+ * roof's edge is beside the roof. True when the roof's faces can't be read.
+ */
+export function goesUnderRoof(ctx: RuleContext, solids: readonly Convex[], roof: BimElement): boolean {
+  const under = ctx.once(`clash-hard.under-roof.${roof.id}`, () => {
+    const material = roofRegions(ctx.model.elements, roof);
+    if (!material?.length) return null;
+    return [...material, ...(roofRegions(ctx.model.elements, roof, "openings") ?? [])]
+      .map(({ underside }) => loftConvex(raised(underside, -BEYOND_MM), raised(underside, -(toleranceMm(ctx) + CONTACT_MM))));
+  });
+  return !under || solids.some((solid) => under.some((space) => penetration(solid, space) > 0));
+}
+
 interface Piece {
   readonly solid: Convex;
   readonly box: Aabb;

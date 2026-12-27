@@ -2393,6 +2393,11 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(report).toEqual([{ label: "Roof coverage", value: { courtyardOpen: true, deckPresent: true } }]);
   }, 120_000);
 
+  it("valley-flashing clears the flashing in the roofs' thickness and reports the tube that dips out of it", async () => {
+    const { report } = await run("valley-flashing");
+    expect(report?.find((r) => r.label === "Hard clashes with the two roofs")?.value).toEqual({ "VF-1 in the roofs' thickness": [], "PS-1 out of the underside at its low end": ["valley-east", "valley-north"] });
+  }, 120_000);
+
   it("roof-drains saves a roof whose four slope zones fall to the drain", async () => {
     const { model, report } = await run("roof-drains");
     expect(report).toEqual([{ label: "Roof underside (mm)", value: { drain: 4000, south: 4100, east: 4100, north: 4100, west: 4100 } }]);
