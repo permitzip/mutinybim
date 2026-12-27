@@ -260,8 +260,8 @@
   ],
   "packages/bim-pack-mechanical/__tests__/sequence-of-operation.test.ts": [
     "sequence-alarm-no-value",
-    "sequence-energy-humidity",
     "sequence-energy-economizer",
+    "sequence-energy-humidity",
     "sequence-exhaust-over-outdoor",
     "sequence-step-no-value",
     "sequence-step-reference-gone"
@@ -391,5 +391,13 @@
   ],
   "packages/bim-script/__tests__/wall-rating-metadata.test.ts": [
     "architecture.wall_rating_metadata"
+  ],
+  "packages/bim-first-party/__tests__/showcase-residential-house-s615.test.ts": [
+    "struct.wall_bracing_inputs",
+    "struct.wall_bracing_length"
+  ],
+  "packages/bim-first-party/__tests__/wood-framing-cuts.test.ts": [
+    "struct.framing_cut_limits",
+    "struct.framing_cut_review"
   ]
 }
