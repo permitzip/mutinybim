@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  clipPolygonToConvex, elementMarkText, lengthText, organizationOf, phaseCoversOverlap, slabCutKinds, surfaceFaceKinds, surfaceFaceRow, unitSystemOf, wallHeadStations,
-  type BimElement, type UnitSystem, type Wall, type WallHeadStation,
+  clipPolygonToConvex, clipSegmentToPolygon, elementMarkText, inspectPlanRings, lengthText, organizationOf, phaseCoversOverlap, slabCutKinds, surfaceFaceKinds, surfaceFaceRow, unitSystemOf, wallHeadStations,
+  type BimElement, type UnitSystem, type Vec2, type Wall, type WallHeadStation,
 } from "@permitzip/bim-kernel";
 import { activePackSet } from "@permitzip/bim-kernel/packs";
-import { penetration, planarHull, prismConvex, verticalSpan, type Aabb } from "../../geometry/convex";
-import { uncoveredStretches, type Stretch } from "../../geometry/stretches";
+import { penetration, planarHull, pointsInBand, prismConvex, verticalSpan, type Aabb } from "../../geometry/convex";
+import { joinStretches, uncoveredStretches, type Stretch } from "../../geometry/stretches";
 import { clip, feet } from "../format";
 import type { LintElementKind, RuleContext, RuleDef } from "../registry";
 import { finePositiveLength, ROUND_OFF_MM } from "./junction-measurements";
@@ -71,6 +71,23 @@ function underMember(ctx: RuleContext, wall: Wall, station: WallHeadStation): bo
   return false;
 }
 
+/** The solid portions of a gap under this face. An opening can hide the midpoint
+ * without removing the slab from one or both ends. Check the same three lines
+ * the kernel probes when choosing the lowest structure at a wall head. */
+function underFace(ctx: RuleContext, station: WallHeadStation, gap: Stretch, ux: number, uy: number): Stretch[] {
+  const face = station.structure.element;
+  const outline = surfaceFaceRow(face.kind)?.footprint(face, ctx.model.elements);
+  if (!outline) return [gap];
+  const holes = inspectPlanRings(face)?.holes ?? [];
+  return joinStretches(station.probes.flatMap((probe) => {
+    const at = (s: number) => ({ x: probe.x + (s - station.stationMm) * ux, y: probe.y + (s - station.stationMm) * uy });
+    const along = (p: Vec2) => station.stationMm + (p.x - probe.x) * ux + (p.y - probe.y) * uy;
+    const clipRing = (ring: readonly Vec2[]) => clipSegmentToPolygon(at(gap[0]), at(gap[1]), ring)
+      .map(([a, b]): Stretch => [along(a), along(b)]);
+    return uncoveredStretches(clipRing(outline), holes.flatMap(clipRing), ROUND_OFF_MM);
+  }));
+}
+
 /**
  * Framing that rests on the wall top beside the station and reaches the
  * structure: a bearing wall stops at the joists it carries. The space between
@@ -106,11 +123,13 @@ function gapBesideFraming(ctx: RuleContext, wall: Wall, station: WallHeadStation
     const member = body.elementId === null ? null : ctx.model.elements[body.elementId];
     if (member === undefined || (member && !phaseCoversOverlap(organizationOf(ctx.model), member, wall, station.structure.element))) continue;
     for (const piece of body.pieces()) {
-      // A stud or a column that runs on down past the wall top stands beside the wall.
-      if (piece.points.some((p) => p.z < low - fitMm - ROUND_OFF_MM)) continue;
       if (!(penetration(piece, seat) > ROUND_OFF_MM && penetration(piece, underside) > ROUND_OFF_MM)) continue;
+      // A column running below the wall top stands beside it. Judge an inclined
+      // joist where it crosses the wall, regardless of its remote end heights.
+      const bearing = pointsInBand(piece, (p) => (p.y - wall.start.y) * ux - (p.x - wall.start.x) * uy, side, ROUND_OFF_MM);
+      if (bearing.some((p) => p.z < low - fitMm - ROUND_OFF_MM)) continue;
       // Clip before projecting: a skew joist may extend far beyond its actual bearing on the wall.
-      const contact = clipPolygonToConvex(planarHull(piece.points), stretch);
+      const contact = clipPolygonToConvex(planarHull(bearing), stretch);
       if (contact.length < 3) continue;
       const along = contact.map((p) => (p.x - wall.start.x) * ux + (p.y - wall.start.y) * uy);
       covered.push([Math.min(...along) - REST_REACH_MM, Math.max(...along) + REST_REACH_MM]);
@@ -119,10 +138,11 @@ function gapBesideFraming(ctx: RuleContext, wall: Wall, station: WallHeadStation
   if (!covered.length) return station;
   for (const [a, b] of uncoveredStretches([[start, end]], covered, ROUND_OFF_MM)) {
     if (a <= station.stationMm && station.stationMm <= b) return station;
-    // A missing joist may coincide with an opening or a change of wall height.
-    const [atGap] = wallHeadStations(ctx.model, wall, (a + b) / 2);
-    if (atGap && atGap.structure.element.id === station.structure.element.id &&
-        Math.abs(atGap.wallTopMm - low) <= ROUND_OFF_MM && !underMember(ctx, wall, atGap)) return atGap;
+    for (const [lo, hi] of underFace(ctx, station, [a, b], ux, uy)) {
+      const [atGap] = wallHeadStations(ctx.model, wall, (lo + hi) / 2);
+      if (atGap && atGap.structure.element.id === station.structure.element.id &&
+          Math.abs(atGap.wallTopMm - low) <= ROUND_OFF_MM && !underMember(ctx, wall, atGap)) return atGap;
+    }
   }
   return null;
 }
