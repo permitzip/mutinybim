@@ -16,7 +16,7 @@ import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { AgentSession, SAVED_VERSION_DELTA_MAX_LINES } from "@permitzip/bim-sync";
 import { LOCAL_SCHEMAS, createBimToolServer } from "@permitzip/bim-mcp";
 import { LOCAL_RUNS_WHERE, createLocalHost, startInMemoryModelServer, starterModel, type LocalModelServer } from "@permitzip/bim-mcp/local";
-import { KIT_EXAMPLE_SOURCES, MAX_SLICE_VERSION_DELTA_LINES } from "@permitzip/bim-script";
+import { KIT_EXAMPLE_SOURCES, MAX_SLICE_VERSION_DELTA_LINES, modelSliceSchema, sliceModel } from "@permitzip/bim-script";
 import { runConnectedScript, runScriptThroughCoreTools } from "../src/examples";
 
 const REPO_ROOT = resolve(__dirname, "../../..");
@@ -132,6 +132,15 @@ it("refuses to compare in a run that loaded only one level, whose hosts it can't
   expect(words).toContain("loaded only part of the model");
   expect(words).not.toContain("qto.length");
 }, 120_000);
+
+it("keeps the saved-version read and shared-only scope together through the runner boundary", () => {
+  const reads = { sharedOnly: true, versionDelta: { from: "Issue 1", to: "Issue 2" } };
+  const versionDelta = { refused: "Only part of the model was loaded" };
+  const slice = modelSliceSchema.parse(sliceModel(starterModel(MODEL), reads, [], [], {}, { includePrivateNotes: true, versionDelta }));
+  expect(slice.reads).toEqual(reads);
+  expect(slice.versionDelta).toEqual(versionDelta);
+  expect(slice.includePrivateNotes).not.toBe(true);
+});
 
 it("never hands a script more quantity lines than its slice carries", () => {
   expect(SAVED_VERSION_DELTA_MAX_LINES).toBe(MAX_SLICE_VERSION_DELTA_LINES);
