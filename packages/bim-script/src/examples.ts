@@ -455,6 +455,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "walk-game", title: "A game to play in the building", builds: "A small kitchen and dining room with a dinner service to play in it: a chef roasts and plates a turkey, a server takes it to the table, and both race a clock. Also plays it through with NPCs and reports how far each one walked.", topics: ["game", "play", "npc", "role", "score", "timer", "kitchen", "restaurant", "chef", "server", "training", "simulation", "walk", "soft opening"] },
   { name: "haunted-gym", title: "Haunted gym: chasers, hiding places and a floor that gives way", builds: "An old trampoline hall and a spooky game in it: find a key, get the power back on and get out before the mascots tag you. The chasers see you, chase you and lose you; two trampolines creak and let go; wardrobes hide you; a music box makes them stop. Never gory, with a gentle setting. Name another gym's parts and places to play it there, and other avatars to change who chases you. Plays itself through to prove it can be won.", topics: ["game", "haunted", "spooky", "scary", "horror", "jump scare", "chase", "hide", "npc", "monster", "mascot", "ghost", "trampoline", "gym", "falling", "key", "locked door", "lights", "dark", "flashlight", "escape", "walk", "avatar"] },
   { name: "hide-and-seek", title: "Hide and seek", builds: "A small garden of hedges and a seeker that counts to ten, walks round and runs after whoever it sees. Get back to the tree unseen to win. Made of the same words as the haunted gym, with nothing scary in it.", topics: ["game", "hide and seek", "tag", "chase", "npc", "guard", "patrol", "sight", "line of sight", "garden", "hedge", "maze", "walk", "play"] },
+  { name: "find-the-mistakes", title: "Find the mistakes: a game from the model's own findings", builds: "Stands beside things the clash and clearance check finds, and beside a few it doesn't. Walk round, call the ones that are wrong, and a right call says what the matter is. Name a level to play it in your own building, or start with a small plant room full of mistakes. Run it again when the design has changed: what was fixed drops out and new findings come in.", topics: ["game", "clash", "clearance", "coordination", "findings", "mistakes", "design review", "walk", "training", "qc", "hunt", "play"] },
+  { name: "find-the-mistakes-questions", title: "Ask about what people found on a walk", builds: "Takes the numbers called in Find the mistakes and asks one question for each, pinned to the elements. It asks nothing twice, and says which have been fixed since.", topics: ["game", "question", "rfi", "findings", "clash", "coordination", "walk", "field walk", "punch list"] },
   { name: "wired-room", title: "A room that works as it is wired", builds: "A panel with a circuit for two switched lights and one for a power door. In a walk the switch works the lights and the door needs its circuit, and effects reports the same without a viewer.", topics: ["effects", "power", "breaker", "circuit", "switch", "switch leg", "lights", "power door", "walk", "interactive parts"] },
   { name: "saved-straight-slider", title: "Saved straight slider and travel",
     builds: "A synthetic shuttle saves its named Rail and Shoe alignment, Home and Transfer poses, and checks a post that blocks only mid-travel.",
@@ -2064,6 +2066,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Foundation pedestals on pad footings",
     builds: "Two pad footings, each with a 30 in. concrete pedestal (one 24 in. square, one 24 in. round) standing on its top, and a steel column on each pedestal. Pedestals stay out of the footing schedule, report their own concrete volume, and pass the column load to the footing below.",
     topics: ["pedestal", "pier", "foundation pedestal", "concrete pier", "footing", "foundation", "round pier", "structure", "concrete volume"],
+  },
+  {
+    name: "perpendicular-tag",
+    title: "Snap a straight tag leader perpendicular to a cabinet face",
+    builds: "Move a cabinet tag onto the normal through the middle of its right face, removing a 6 mm offset without drawing a guide.",
+    topics: ["perpendicular tag", "straight leader", "equipment tag", "face normal", "documents.moveTag"],
   },
   {
     name: "structural-tag-styles",

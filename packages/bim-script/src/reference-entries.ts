@@ -3581,10 +3581,11 @@ export default defineScript({
   },
   {
     name: "documents.moveTag",
-    summary: "Moves an existing tag in a plan view to a clear position (and optionally toggles its leader).",
-    signature: "moveTag(ctx: ScriptContext, tagId: string, at: { x: Measure; y: Measure }, opts?: { leader?: boolean }): void",
-    example: layout(`${WALLS}\n${PLAN}\n    const t = documents.tag(ctx, { view: plan, element: walls.element(1), at: { x: units.ft(10), y: units.ft(-3) } });\n    documents.moveTag(ctx, t, { x: units.ft(12), y: units.ft(-4) }, { leader: true });`),
-    topics: ["move tag", "tag", "label", "overlap", "legibility"],
+    summary: "Move a tag and optionally toggle its leader. Set perpendicular to true to snap a straight leader to a rectangular part face in plan, like Shift-dragging the tag grip. This moves the head onto the normal through the attachment point or face midpoint and removes the elbow for this tag only.",
+    signature: "moveTag(ctx: ScriptContext, tagId: string, at: { x: Measure; y: Measure }, opts?: { leader?: boolean; perpendicular?: boolean }): void",
+    example: kitExampleSource("perpendicular-tag"),
+    topics: ["move tag", "tag", "label", "overlap", "legibility", "perpendicular tag", "straight leader", "snap tag to face", "square leader", "align tag", "90 degree leader", "tag normal", "perpendicular leader", "tag grip"],
+    searchPhrases: ["tag at right angles"],
   },
   {
     name: "documents.planLabels",
@@ -3795,6 +3796,24 @@ export default defineScript({
     example: gameLayout(`    games.save(ctx, { name: "Lap", level: "L1", places: { end: at(5, 0) }, roles: [{ id: "runner", name: "Runner", start: at(0, 0) }], objectives: [{ id: "end", label: "Reach the end", role: "runner", kind: "reach", at: "end" }] });
     games.reuse(ctx, { name: "Long lap", game: games.data(ctx, "Lap"), places: { end: { ...at(50, 0), level: "L1" } } });`),
     topics: ["game", "template", "another project", "bindings", "import", "copy a game", "fill in"],
+  },
+  {
+    name: "games.fromFindings",
+    summary: "Makes a walk game from what the model's own checks find on a level. It puts a stand by each finding a walking person can see and get to, one to a place and different disciplines in turn, and by a few things no finding names. Calling a right one scores and says what is wrong; a wrong call costs points. Run it again with the same name to bring the game up to date: what was fixed drops out, new findings come in, and the rest keep their numbers. It moves and removes only the stands it made for this game: anything else the game names stays where it is, listed in `leftAlone`, and a view with a game made another way is refused. Stands keep out of doors, clearance zones and the only way past, and `leftOut` counts the findings that got none, by why. `own` adds mistakes you saw that no check looks for: what it is `about` (an id or a mark), where it is seen from (`at`), and `why` in one sentence; `ownLeftOut` lists any that got no stand. Findings that are easy to see without looking up come first, the worst of them first. Runs one check, whatever the number of stands. `types`, `disciplines` or `pick` choose the findings, `say` the words, and `stand` another part to call them with. Bodies in linked models are not read, so look at the stands near them.",
+    signature: "fromFindings(ctx: ScriptContext, spec: FindingGameSpec): FindingGame",
+    example: gameLayout(`    const game = games.fromFindings(ctx, { name: "Find the mistakes", level: "L1", finds: 8, decoys: 4,
+      own: [{ about: "WH-1", at: { x: units.ft(20), y: units.ft(-6) }, why: "The water heater shows through the storefront window." }] });
+    ctx.report("To find", game.finds.map((f) => [f.number, f.says]));
+    ctx.report("Fixed since last time", game.gone);`).replace("{ levels: true }", "{ all: true }").replace(/ {4}const at = .*\n/, ""),
+    topics: ["game", "clash", "clearance", "findings", "mistakes", "coordination", "design review", "hunt", "training", "refresh", "walk", "play"],
+  },
+  {
+    name: "games.finds",
+    summary: "What each number of a game made by `games.fromFindings` stands for now: `wrong` is false once the checks no longer find it, or what one of your own is about is gone. A round isn't saved, so give a script the numbers people called and it can ask about each: `key` comes from the finding, so an id made with it asks only once. The find-the-mistakes-questions example does that.",
+    signature: "finds(ctx: ScriptContext, view: string, check?: GameCheckSpec): readonly GameFindStatus[]",
+    example: gameLayout(`    const { view } = games.fromFindings(ctx, { name: "Find the mistakes", level: "L1" });
+    if (view) ctx.report("Still wrong", games.finds(ctx, view).filter((f) => f.wrong).map((f) => [f.number, f.says]));`).replace("{ levels: true }", "{ all: true }").replace(/ {4}const at = .*\n/, ""),
+    topics: ["game", "findings", "question", "rfi", "called", "fixed", "clash", "status"],
   },
   {
     name: "games.list",

@@ -29,6 +29,7 @@ import { YARD_GROUP } from "./showcase-yard";
 import { DIGGER_GROUP } from "./showcase-digger";
 import { EXCLUDE_PLAYABLE_PARTS } from "./showcase-playable-parts";
 import { EXCLUDE_CHASE_GAME } from "./showcase-chase-game";
+import { EXCLUDE_FINDING_GAME } from "./showcase-finding-game";
 import { EXCLUDE_WALK_GAME } from "./showcase-walk-game";
 import { POWERED_ROOM_GROUP } from "./showcase-powered-room";
 import { PLUG_CHECK_GROUP } from "./showcase-plug-check";
@@ -97,6 +98,7 @@ export const EXCLUDE_SHOWCASE_STUDIES = {
     EXCLUDE_AVATARS.value,
     EXCLUDE_WALK_GAME.value,
     EXCLUDE_CHASE_GAME.value,
+    EXCLUDE_FINDING_GAME.value,
     EXCLUDE_DRIVABLE_PARTS.value,
     BIG_MOVERS_GROUP,
     MOVES_GROUP,
