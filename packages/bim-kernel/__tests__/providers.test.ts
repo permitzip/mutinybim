@@ -105,7 +105,7 @@ describe("kernel field providers", () => {
   });
 
   it("registers the whole tag vocabulary of the shared resolver", () => {
-    const on: Readonly<Record<Exclude<FieldPathInfo["on"], "class">, string>> = {
+    const on: Readonly<Record<Exclude<FieldPathInfo["on"], "class" | "record">, string>> = {
       any: "mep.mechanical_equipment",
       device: "mep.electrical_device",
       panel: "mep.electrical_equipment",
@@ -114,7 +114,13 @@ describe("kernel field providers", () => {
       load_point: "mep.load_point",
       pipe: "mep.pipe",
     };
+    const records = fieldPaths().filter((p) => p.on === "record");
+    expect(records.map((p) => p.path)).toEqual(["record.label", "record.status", "record.date", "record.by", "record.text", "record.answer"]);
     const missing = fieldPaths().flatMap((p) => {
+      if (p.on === "record") {
+        const expected = p.path === "record.answer" ? ["question"] : ["question", "determination", "finding_disposition"];
+        return expected.filter((kind) => !p.kinds.includes(kind)).map((kind) => `${p.path} on ${kind}`);
+      }
       if (p.path === "type_name") return [];
       const classes = p.on === "class" ? p.classes : [on[p.on]];
       const source = p.on === "class" ? p.sourcePath ?? p.path : p.path;

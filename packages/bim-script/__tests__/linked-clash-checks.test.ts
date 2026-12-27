@@ -510,6 +510,31 @@ describe("bim-script linked-IFC clash detection", () => {
     }
   });
 
+  it("finds the seam review from matching wall segments", () => {
+    for (const query of ["matching wall segments", "coplanar roofs", "shared seam"]) {
+      expect(searchReference(query, 3).map(hit => hit.name)).toContain("seam-review");
+    }
+  });
+
+  it("warns about a partial host read only when a named rule needs the complete model", () => {
+    const model = baseModel();
+    const warning = expect.stringContaining("limited to a level or zone");
+    const seam = "architecture.continuous_surface_split";
+    const notRun = [{ rule: seam, reason: expect.stringContaining("Read the complete model") }];
+    const report = (options: Parameters<typeof evaluateClashReport>[1]) =>
+      evaluateClashReport(model, { partialModel: true, ...options }, ["L1"], model);
+    for (const scope of ["level", "touched"] as const) {
+      // The host loads the off-area inputs of a level's junctions. That report equals the one from a full read.
+      expect(report({ scope, level: "L1", types: ["junctions"] })).not.toHaveProperty("warning");
+      expect(report({ scope, level: "L1", onlyRules: ["clash-hard"] })).not.toHaveProperty("warning");
+      expect(report({ scope, level: "L1", onlyRules: ["clash-hard", seam] })).toMatchObject({ total: 0, warning, not_run: notRun });
+      const complete = evaluateClashReport(model, { scope, level: "L1", onlyRules: [seam] }, ["L1"], model);
+      expect(complete).not.toHaveProperty("warning");
+      expect(complete).not.toHaveProperty("not_run");
+    }
+    expect(report({ scope: "all", onlyRules: [seam] })).toMatchObject({ total: 0, warning, not_run: notRun });
+  });
+
   it("documents linked clash options and discovery topics in reference search and kitDeclarations()", () => {
     const hits = searchReference("linked ifc clash", 10);
     const names = hits.map((h) => h.name);
