@@ -38,13 +38,23 @@ function samePositions(a: Float64Array, b: Float64Array): boolean {
   return true;
 }
 
-/** What of a body's edges its own faces leave in sight. */
+/** What of a body's edges its own faces leave in sight, each line once: a box's top and bottom edges fall on each other from above. */
 function* ownVisibleEdges(solid: ElementSolid, projector: Projector): Generator<{ readonly a: ProjPoint; readonly b: ProjPoint }> {
   const { faces, edges } = projectSolid(solid, projector);
   if (faces.length === 0) return;
   const index = new FaceIndex();
   for (const f of faces) index.add(f);
-  for (const e of edges) for (const [a, b] of splitHidden(e.a, e.b, index, undefined, undefined, projector.minEdgeMm).visible) yield { a, b };
+  const drawn = new Set<string>();
+  for (const e of edges) {
+    for (const [a, b] of splitHidden(e.a, e.b, index, undefined, undefined, projector.minEdgeMm).visible) {
+      // To a hundredth of a millimeter.
+      const from = `${Math.round(a.u * 100)},${Math.round(a.v * 100)}`, to = `${Math.round(b.u * 100)},${Math.round(b.v * 100)}`;
+      const line = from < to ? `${from} ${to}` : `${to} ${from}`;
+      if (drawn.has(line)) continue;
+      drawn.add(line);
+      yield { a, b };
+    }
+  }
 }
 
 /** Only the edges visible against the part's own body. The caller still draws

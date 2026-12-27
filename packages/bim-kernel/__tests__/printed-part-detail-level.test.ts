@@ -124,3 +124,15 @@ test("a plan draws the part before the geometry engine is loaded, as 3D does", a
     setPartMeshProvider(new MeshCache(await nodeManifoldEngine()));
   }
 });
+
+test("a plan draws a box's four sides once, not once for its top and once for its bottom", async () => {
+  const m = placed();
+  expect(lines(m, "plan", "medium")).toBe(4);
+  setPartMeshProvider(null);
+  try {
+    // Before the engine every piece is a plain box at any detail level: the body and the bolt.
+    expect(lines(m, "plan", "medium")).toBe(8);
+  } finally {
+    setPartMeshProvider(new MeshCache(await nodeManifoldEngine()));
+  }
+});
