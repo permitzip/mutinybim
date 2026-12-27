@@ -390,7 +390,7 @@ it('lists what stopped someone, and compares the ways the job was done', async (
     ways: [{ id: 'roof', label: 'On the roof', objectives: ['open'] }, { id: 'in', label: 'From inside', objectives: ['read'] }],
     stops: [
       { id: 'cover', part: 'unit', interaction: 'cover', say: 'The cover needs 30 in. to open. There is 14 in. to SCREEN-1.', elementIds: ['screen-1'], objectives: ['open'] },
-      { id: 'rack', part: 'unit', interaction: 'rack', say: 'The rack needs 22 in. There is 14 in. to SCREEN-1.', elementIds: ['screen-1'] },
+      { id: 'rack', part: 'unit', interaction: 'rack', say: 'The rack needs 22 in. There is 14 in. to SCREEN-1.', elementIds: ['screen-1'], elementsMore: 4 },
       { id: 'door', part: 'unit', interaction: 'door', say: 'Not checked: an add-on moves it.', checked: false },
     ],
   }
@@ -412,7 +412,7 @@ it('lists what stopped someone, and compares the ways the job was done', async (
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Copy this list' })) })
   expect(writeText.mock.calls[0]?.[0].split('\n')).toEqual([
     '- The cover needs 30 in. to open. There is 14 in. to SCREEN-1. In the way: screen-1.',
-    '- The rack needs 22 in. There is 14 in. to SCREEN-1. (nobody tried it) In the way: screen-1.',
+    '- The rack needs 22 in. There is 14 in. to SCREEN-1. (nobody tried it) In the way: screen-1 and 4 more.',
     '- Not checked: an add-on moves it.',
   ])
   fireEvent.click(screen.getByRole('button', { name: 'Play again' }))

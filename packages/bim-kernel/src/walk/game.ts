@@ -37,6 +37,8 @@ export const WALK_GAME_MAX_OBJECTIVES = 64;
 export const WALK_GAME_MAX_RULES = 128;
 /** Room for what is in the way and why it couldn't be read. */
 export const WALK_STOP_SAY_MAX_CHARS = 400;
+/** How many things in the way a stop names. `elementsMore` counts the others. */
+export const WALK_STOP_MAX_ELEMENTS = 16;
 export const WALK_GAME_MAX_BINDINGS = 128;
 /** The whole game as JSON. Bounds the fields a newer release added, which are kept unread. */
 export const WALK_GAME_MAX_CHARS = 200_000;
@@ -237,12 +239,19 @@ export interface WalkLock {
 export interface WalkStop {
   readonly id: string;
   readonly part: string;
-  /** What about the part can't be used. Absent: the part can't be picked up, or stood where it should. */
+  /**
+   * What about the part can't be used. Absent: it can't be picked up, or
+   * stood where it should. Something light enough to carry stays where it is
+   * when `objectives` names one that brings it. When it names none, people
+   * can carry it off, and find out where they stand it.
+   */
   readonly interaction?: string;
   /** One sentence, with the measurements in it. */
   readonly say: string;
   /** What is in the way, by element id. */
   readonly elementIds?: readonly string[];
+  /** How many more are in the way than `elementIds` names. */
+  readonly elementsMore?: number;
   readonly needsMm?: number;
   readonly hasMm?: number;
   /**
@@ -413,7 +422,7 @@ const walkGameShape: z.ZodType<WalkGame> = z.looseObject({
   ways: z.array(z.looseObject({ id: name, label: walkLabelSchema, objectives: z.array(name).min(1).max(WALK_GAME_MAX_OBJECTIVES).readonly() })).max(8).readonly().optional(),
   stops: z.array(z.looseObject({
     id: name, part: name, interaction: walkUseSchema.optional(), say: z.string().trim().min(1).max(WALK_STOP_SAY_MAX_CHARS),
-    elementIds: z.array(elementId).max(16).readonly().optional(), needsMm: z.number().finite().min(0).max(1e6).optional(), hasMm: z.number().finite().min(0).max(1e6).optional(),
+    elementIds: z.array(elementId).max(WALK_STOP_MAX_ELEMENTS).readonly().optional(), elementsMore: z.number().int().min(1).optional(), needsMm: z.number().finite().min(0).max(1e6).optional(), hasMm: z.number().finite().min(0).max(1e6).optional(),
     objectives: z.array(name).max(WALK_GAME_MAX_OBJECTIVES).readonly().optional(), checked: z.boolean().optional(),
   })).max(64).readonly().optional(),
   hides: z.array(z.looseObject({ place: name, if: conditions.optional() })).max(32).readonly().optional(),

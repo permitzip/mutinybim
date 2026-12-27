@@ -724,18 +724,30 @@ export class WalkGamePlay {
     return carryRefusal(this.game.carries, this.loadsOf(role), item);
   }
 
-  /** Whether this goes with what they have. People and the computer's people carry the same. */
+  /** Whether they can take this with what they have. People and the computer's people carry the same. */
   private canCarry(role: Role, part: string): boolean {
     const item = this.items.get(part);
-    return item !== undefined && this.refuses(role, item) === null;
+    return item !== undefined && this.refuses(role, item) === null && this.stopOnTaking(role.id, item.partId) === null;
   }
 
-  /** What is known to keep anyone from picking this up, while nobody found it. The computer's people go and try it once, as a person would. */
-  private keptDown(part: string): WalkStop | null {
+  /** What is known to keep them from picking this up, while nobody found it. The computer's people go and try it once, as a person would. */
+  private keptDown(role: Role, part: string): WalkStop | null {
     const { carries } = this.game, item = this.items.get(part);
-    if (!carries || !item || !carryRefusal(carries, [], item)) return null;
-    const stop = this.stopOf(item.partId, undefined);
+    if (!item) return null;
+    const stop = this.stopOnTaking(role.id, item.partId) ?? (carries && carryRefusal(carries, [], item) ? this.stopOf(item.partId, undefined) : null);
     return stop && !this.found.has(stop.id) ? stop : null;
+  }
+
+  /** What keeps this from being picked up however little it weighs: nobody can bring it where it should go. Null when they have somewhere else to bring it, now or later. */
+  stopOnTaking(roleId: string, partId: string): WalkStop | null {
+    if (!this.playing()) return null;
+    const brings = (i: number) => { const spec = this.tasks[i]?.spec; return spec && isKnownObjective(spec) && spec.kind === "bring" && this.bound.parts.get(spec.part) === partId ? spec : null; };
+    const stops = (this.game.stops ?? []).filter((stop) => stop.checked !== false && stop.interaction === undefined && this.bound.parts.get(stop.part) === partId &&
+      this.tasks.some((_, i) => stop.objectives?.includes(brings(i)?.id ?? "")));
+    if (stops.length === 0) return null;
+    const cast = this.roles.get(roleId)?.cast.spec.id;
+    if (this.tasks.some(({ spec, stopped, doneAt }, i) => spec.role === cast && !stopped && doneAt === null && brings(i) && !this.keeps(spec.id))) return null;
+    return stops.find(({ id }) => !this.found.has(id)) ?? stops[0] ?? null;
   }
 
   /** The nearest item they reach that is `wanted`, by whether they can take it with what they have. */
@@ -771,16 +783,18 @@ export class WalkGamePlay {
     if (role && !role.npc && at && (role.at === null || walkDistanceMm(role.at, at) <= WALK_GAME_PICK_UP_MM)) role.at = at;
   }
 
-  /** A person picks up the nearest thing they can reach, or `partId` when they can reach that. False when there is none. `at`: where they stood. */
+  /** A person picks up the nearest thing they can reach, or `partId` when they can reach that. False when there is none, or a stop keeps it there, which they find by trying. `at`: where they stood. */
   pickUp(roleId: string, partId?: string, at?: RunPoint): boolean {
     this.goOn();
     const role = this.roles.get(roleId);
     this.stood(role, at);
     const found = this.nearestItem(role, (item) => partId === undefined || item.partId === partId);
     if (!found || !role) return false;
-    this.take(role, found.part, this.elapsed);
+    const stop = this.stopOnTaking(role.id, found.partId);
+    if (stop) this.find(stop);
+    else this.take(role, found.part, this.elapsed);
     this.settle();
-    return true;
+    return !stop;
   }
 
   /** The open objective that what this person carries would do if they set it down here. */
@@ -1868,7 +1882,7 @@ export class WalkGamePlay {
       // Hands full: that thing goes where it was fetched for before anything else.
       if (role.carrying.length > 0 && (spec.kind !== "bring" || !role.carrying.includes(spec.part))) continue;
       if (spec.kind !== "bring" || role.carrying.includes(spec.part)) return this.goalAt(role.at, i, area.at, false, spec.kind === "use" || spec.kind === "bring");
-      const at = this.canCarry(role, spec.part) || this.keptDown(spec.part) ? this.itemAt(spec.part) : null;
+      const at = this.canCarry(role, spec.part) || this.keptDown(role, spec.part) ? this.itemAt(spec.part) : null;
       if (at) return this.goalAt(role.at, i, at, true, true);
     }
     return null;
@@ -1993,7 +2007,7 @@ export class WalkGamePlay {
       const at = spec.kind === "bring" ? this.itemAt(spec.part) : null;
       // Someone moved it on the way: go after it.
       if (spec.kind === "bring" && at && walkDistanceMm(at, goal.target) < 1) {
-        const stop = this.keptDown(spec.part);
+        const stop = this.keptDown(role, spec.part);
         if (stop) this.find(stop);
         else if (this.canCarry(role, spec.part)) this.take(role, spec.part, now);
       }

@@ -90,7 +90,7 @@ type Stops = NonNullable<WalkGameStatus['stops']>
 
 /** The list as text, with what is in the way by id, for whoever fixes the design from it. */
 export function stopsText(stops: Stops): string {
-  return stops.map(({ say, elementIds = [], foundAtSeconds, checked }) => `- ${say}${checked === false || foundAtSeconds !== null ? '' : ' (nobody tried it)'}${elementIds.length > 0 ? ` In the way: ${elementIds.join(', ')}.` : ''}`).join('\n')
+  return stops.map(({ say, elementIds = [], elementsMore, foundAtSeconds, checked }) => `- ${say}${checked === false || foundAtSeconds !== null ? '' : ' (nobody tried it)'}${elementIds.length > 0 ? ` In the way: ${elementIds.join(', ')}${elementsMore ? ` and ${elementsMore} more` : ''}.` : ''}`).join('\n')
 }
 
 function StopList({ stops }: { readonly stops: Stops }) {

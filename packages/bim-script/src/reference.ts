@@ -6400,7 +6400,7 @@ export interface GhostPlacement { readonly key: string; readonly roomId: string;
 export interface ProposerRequest { readonly typeId: string; readonly roomIds: readonly string[]; readonly options?: Readonly<Record<string, unknown>> }
 export interface ProposerAnswer { readonly ghosts: readonly GhostPlacement[]; readonly summary: string; readonly passes: boolean; readonly notes: readonly string[] }
 /** A schedule column beyond a plain field path: a formula, an aggregate over a relationship, a part parameter. */
-export interface ScheduleColumn { readonly id: string; readonly kind: "field" | "parameter" | "formula" | "aggregate"; readonly path?: string; readonly expression?: string; readonly unit?: string; readonly fn?: string; readonly relationship?: string; readonly heading?: string; readonly total?: boolean }
+export interface ScheduleColumn { readonly id: string; readonly kind: "field" | "parameter" | "formula" | "aggregate"; readonly path?: string; readonly expression?: string; readonly unit?: string; readonly fn?: string; readonly relationship?: string; readonly heading?: string; readonly total?: boolean; /** Where its text sits in the cells on paper. Absent: centered. */ readonly align?: "left" | "center" | "right" }
 /** One condition on a row. in and not_in take a list of 1 to 100 values; the others take one, and present / absent none. A blank field passes not_in, as it does not_equals. */
 export type ScheduleFilter =
   | { readonly path: string; readonly op: "equals" | "not_equals" | "contains" | "greater_than" | "less_than" | "present" | "absent"; readonly value?: string }
@@ -8632,11 +8632,11 @@ export interface GameStopSpec {
   /** Default: stop-1, stop-2, … */
   readonly id?: string;
   readonly part: GamePart;
-  /** What about the part can't be used. Left out: it can't be picked up, or stood where it should. */
+  /** What about the part can't be used. Left out: it can't be picked up, or stood where it should. Something light enough to carry stays where it is when objectives names one that brings it. */
   readonly interaction?: string;
   /** One sentence, with its measurements. */
   readonly say: string;
-  /** What is in the way. */
+  /** What is in the way. The game keeps the first 16 by name and counts the others. */
   readonly elementIds?: readonly string[];
   readonly needsMm?: number;
   readonly hasMm?: number;
@@ -8858,7 +8858,7 @@ export interface ServiceChoice {
 /** One thing to do. Each opens when the one before it is done. */
 export type ServiceStep =
   /** Use something on a placed part: a cover, a drawer, a display. Measured first: when it can't be opened all the way, nobody can do it. */
-  | { readonly label: string; readonly open: string | PlacedPart; /** Default: the only one people work. */ readonly use?: string; /** The state to leave it in. Default: its last. */ readonly state?: string; /** Where they stand to do it, to be checked too. */ readonly stand?: PlanPoint }
+  | { readonly label: string; readonly open: string | PlacedPart; /** Default: the only one people work. */ readonly use?: string; /** The state to leave it in. Default: its last, or its first when it is in the last. Nothing short of it counts. A dial has none: turning it counts. */ readonly state?: string; /** Where they stand to do it, to be checked too. */ readonly stand?: PlanPoint }
   /** Bring one of the things to a place. */
   | { readonly label: string; readonly bring: string; readonly to: PlanPoint & { readonly level?: string }; readonly height?: Measure }
   /** Take a placed part back to the vehicle: the old one. */
@@ -9056,7 +9056,11 @@ export interface UseCheckSpec {
   person?: { at: { x: Measure; y: Measure; z?: Measure } };
 }
 export interface UseMoveAnswer {
-  kind: "use"; partId: string; use: string;
+  kind: "use"; partId: string;
+  /** Named even when it couldn't be measured. Empty when nothing says which of several was meant. */
+  use: string;
+  /** What it was tried to: a state by name, or a level's value. Left out for a clear space, and when nothing says which. */
+  to?: string | number;
   /** blocked and clear are both proven. not-proven is neither: notChecked, or an obstacle that isn't sure, says why. */
   state: "clear" | "blocked" | "not-proven";
   /** How far it goes in all, and the share of that proven free. */

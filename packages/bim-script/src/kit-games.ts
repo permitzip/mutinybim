@@ -38,6 +38,7 @@ import {
   type WalkGameSimulation,
   type WalkHearing,
   type WalkPlace,
+  WALK_STOP_MAX_ELEMENTS,
 } from "@permitzip/bim-kernel";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { z } from "zod";
@@ -289,11 +290,11 @@ export interface GameStopSpec {
   /** Default: stop-1, stop-2, … */
   readonly id?: string;
   readonly part: GamePart;
-  /** What about the part can't be used. Left out: it can't be picked up, or stood where it should. */
+  /** What about the part can't be used. Left out: it can't be picked up, or stood where it should. Something light enough to carry stays where it is when objectives names one that brings it. */
   readonly interaction?: string;
   /** One sentence, with its measurements. */
   readonly say: string;
-  /** What is in the way. */
+  /** What is in the way. The game keeps the first 16 by name and counts the others. */
   readonly elementIds?: readonly string[];
   readonly needsMm?: number;
   readonly hasMm?: number;
@@ -761,7 +762,8 @@ class GameReader {
       stops: each("stops", spec.stops, STOP_OPTIONS, (stop, what, i) => {
         const part = this.part(stop.part, what);
         this.interaction(part, stop.interaction, undefined, what);
-        return { ...stop, id: stop.id ?? `stop-${i + 1}`, part };
+        const { elementIds, ...kept } = stop, more = (elementIds?.length ?? 0) - WALK_STOP_MAX_ELEMENTS;
+        return { ...kept, id: stop.id ?? `stop-${i + 1}`, part, ...(elementIds ? { elementIds: elementIds.slice(0, WALK_STOP_MAX_ELEMENTS) } : {}), ...(more > 0 ? { elementsMore: more } : {}) };
       }),
       hides: each("hides", spec.hides, HIDE_OPTIONS, (hide, what, i) => ({ place: this.place(hide.place, `${what} place`, `hide-${i + 1}`), if: this.words("if", hide.if, `${what} if`) })),
       rules: each("rules", spec.rules, RULE_OPTIONS, (rule, what, i) => ({

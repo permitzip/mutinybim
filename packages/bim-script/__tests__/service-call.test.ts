@@ -1,9 +1,9 @@
 /** @jest-environment node */
 // `games.serviceCall`: a job on equipment already in the model, what one person can carry to it, and a list of what stops them.
-import { DEFAULT_SETTINGS, ELEMENT_KIND_POINT, executeCommand, simulateWalkGame, withUpgradePolicy, type BimElement, type ElementKindItem, type ModelState, type WalkGame } from "@permitzip/bim-kernel";
+import { bindWalkGame, DEFAULT_SETTINGS, ELEMENT_KIND_POINT, executeCommand, simulateWalkGame, WalkGamePlay, withUpgradePolicy, type BimElement, type ElementKindItem, type ModelState, type WalkGame } from "@permitzip/bim-kernel";
 import { contribute, definePack, PACK_CONTRACT_VERSION, PackSet, withPackSet } from "@permitzip/bim-kernel/packs";
 import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
-import { defineScript, equipment, games, runScript, searchReference, sliceModel, units, type ScriptContext, type ScriptOutput, type ServiceCall, type ServiceCallSpec } from "../src";
+import { building, defineScript, equipment, games, parts, runScript, searchReference, sliceModel, units, type ScriptContext, type ScriptOutput, type ServiceCall, type ServiceCallSpec } from "../src";
 import example from "../examples/service-call";
 
 const empty: ModelState = { modelId: "yard", revision: 1 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
@@ -187,6 +187,64 @@ it("keeps apart what couldn't be checked", async () => {
   expect(says["RTU-1 ways"]).toMatchObject([{ possible: null }, { possible: null }]);
   // What is in the way is in the way whatever else is attached.
   expect(says["RTU-2 ways"]).toMatchObject([{ possible: false }]);
+});
+
+describe("a cover with something between shut and open", () => {
+  const COVER = "job-cover", there = { x: units.m(40), y: units.m(97) };
+  const states = [{ name: "Shut", values: { swing: 0 } }, { name: "Ajar", values: { swing: 20 } }, { name: "Open", values: { swing: 90 } }];
+  const withCover = async (more: object = {}, posts = 0) => edited(empty, (ctx) => {
+    building.level(ctx, { name: "Service yard", elevation: units.ft(0) });
+    const box = parts.part("Box", { type: "One cover", category: "generic" });
+    box.instanceParam("swing", { label: "Cover", kind: "angle", min: 0, max: 120, default: 0 });
+    box.box({ length: units.mm(1000), width: units.mm(500), height: units.mm(1000) }, { y: units.mm(300), id: "case" });
+    box.box({ length: units.mm(1000), width: units.mm(20), height: units.mm(1000) }, { id: "cover" });
+    box.mechanism({ bodies: [{ id: "cover", name: "Cover", features: ["cover"] }], joints: [{ kind: "revolute", id: "hinge", name: "Hinge", parent: "ground", child: "cover", axis: { at: { x: -500, y: 0, z: 0 }, along: "z" }, value: { formula: "-swing" } }], closures: [] });
+    box.interaction({ id: "cover", name: "The cover", trigger: "use", body: "cover", states, ...more });
+    ctx.edit({ type: "save_part_types", types: [{ typeId: "box-type", definition: box.build() }] });
+    equipment.place(ctx, { id: COVER, type: "box-type", level: "Service yard", at: there, mark: "the box" });
+    const post = parts.part("Post", { type: "Thin", category: "generic" });
+    post.box({ length: units.mm(20), width: units.mm(20), height: units.mm(1500) }, { id: "post" });
+    ctx.edit({ type: "save_part_types", types: [{ typeId: "post-type", definition: post.build() }] });
+    for (let i = 0; i < posts; i++) equipment.place(ctx, { id: `post-${i}`, type: "post-type", level: "Service yard", at: { x: units.mm(39_520 + i * 45), y: units.mm(97_000 - 60 - i * 25) }, mark: `post ${i}` });
+  });
+  const job = (step: object = {}) => ({ id: "job", from: { x: units.m(40), y: units.m(95), level: "Service yard" }, ways: [{ label: "By hand", steps: [{ label: "Open it", open: COVER, ...step }] }] });
+  /** What a person who gets the cover this far has done. */
+  const after = (model: ModelState, state: string) => {
+    const saved = gameOf(model, "job"), play = new WalkGamePlay(saved, bindWalkGame(saved, model.elements), { people: ["mechanic"] });
+    play.step(0.1, new Map([["mechanic", { x: 40_000, y: 95_000, z: 0 }]]));
+    play.heard({ element: COVER, use: "cover", value: states.findIndex((s) => s.name === state), state, cause: "used" }, "mechanic");
+    return play.status().phase;
+  };
+
+  it("isn't done short of where it was measured to", async () => {
+    const whole = await call(await withCover(), job()), ajar = await call(await withCover(), job({ state: "Ajar" }));
+    expect([whole, ajar].map(({ answer }) => answer?.ways[0]?.possible)).toEqual([true, true]);
+    expect([after(whole.model, "Ajar"), after(whole.model, "Open")]).toEqual(["playing", "complete"]);
+    expect([after(ajar.model, "Open"), after(ajar.model, "Ajar")]).toEqual(["playing", "complete"]);
+  });
+
+  it("is saved as not checked when only an add-on can move it, named or not", async () => {
+    const model = await withCover({ mover: "acme.leaf" });
+    const saves = await Promise.all([job(), job({ use: "cover" })].map((spec) => call(model, spec)));
+    for (const { answer, model: saved } of saves) {
+      expect(answer).toMatchObject({ stops: [], notChecked: [{ use: "cover", says: expect.stringMatching(/acme\.leaf moves it/) }], ways: [{ possible: null }] });
+      expect(gameOf(saved, "job")).toMatchObject({ objectives: [{ interaction: "cover", state: "Open" }], stops: [{ interaction: "cover", checked: false }] });
+      expect([after(saved, "Ajar"), after(saved, "Open")]).toEqual(["playing", "complete"]);
+    }
+  });
+
+  it("takes a dial turned at all, which has no state to name", async () => {
+    const { model } = await call(await withCover({ states: undefined, level: { param: "swing", min: 0, max: 90, step: 5, start: 0 } }), job());
+    expect(gameOf(model, "job").objectives?.[0]).toMatchObject({ kind: "use", interaction: "cover" });
+    expect(gameOf(model, "job").objectives?.[0]).not.toHaveProperty("state");
+  });
+
+  it("answers with everything in the way, and saves the first 16 with a count of the others", async () => {
+    const { answer, model } = await call(await withCover({}, 20), job());
+    const all = answer?.stops[0]?.elementIds ?? [];
+    expect(all.length).toBeGreaterThan(16);
+    expect(gameOf(model, "job").stops).toMatchObject([{ elementIds: all.slice(0, 16), elementsMore: all.length - 16 }]);
+  });
 });
 
 it("stops a script that asks for something it can't mean", async () => {

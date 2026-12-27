@@ -55,7 +55,7 @@ export interface ServiceChoice {
 /** One thing to do. Each opens when the one before it is done. */
 export type ServiceStep =
   /** Use something on a placed part: a cover, a drawer, a display. Measured first: when it can't be opened all the way, nobody can do it. */
-  | { readonly label: string; readonly open: Part; /** Default: the only one people work. */ readonly use?: string; /** The state to leave it in. Default: its last. */ readonly state?: string; /** Where they stand to do it, to be checked too. */ readonly stand?: PlanPoint }
+  | { readonly label: string; readonly open: Part; /** Default: the only one people work. */ readonly use?: string; /** The state to leave it in. Default: its last, or its first when it is in the last. Nothing short of it counts. A dial has none: turning it counts. */ readonly state?: string; /** Where they stand to do it, to be checked too. */ readonly stand?: PlanPoint }
   /** Bring one of the things to a place. */
   | { readonly label: string; readonly bring: string; readonly to: PlanPoint & On; readonly height?: Measure }
   /** Take a placed part back to the vehicle: the old one. */
@@ -381,7 +381,11 @@ export async function serviceCall(ctx: ScriptContext, spec: ServiceCallSpec, sav
   const vehicle = { x: spec.from.x, y: spec.from.y, level, radius: spec.from.radius ?? mm(FROM_RADIUS_MM) };
   const objective = ({ id, after, spec: step }: Step): GameObjectiveSpec => {
     const base = { id, label: step.label, role: ME, points: 10, ...(after ? { after: [after] } : {}) };
-    if ("open" in step) { const answer = opens.get(id); return { ...base, kind: "use", part: step.open, interaction: answer?.use ?? step.use ?? "", ...(step.state === undefined ? {} : { state: step.state }) }; }
+    if ("open" in step) {
+      // What was measured is what they have to do. A dial has no state to name, so turning it counts.
+      const answer = opens.get(id), state = step.state ?? (typeof answer?.to === "string" ? answer.to : undefined);
+      return { ...base, kind: "use", part: step.open, interaction: answer?.use ?? step.use ?? "", ...(state === undefined ? {} : { state }) };
+    }
     if ("bring" in step) return { ...base, kind: "bring", part: items.find(({ name }) => name === step.bring)?.part ?? "", at: { ...step.to, level: step.to.level ?? level, radius: mm(1200) }, ...(step.height ? { height: step.height } : {}) };
     if ("take" in step) return { ...base, kind: "bring", part: step.take, at: FROM };
     if ("go" in step) return { ...base, kind: "reach", at: { ...step.go, level: step.go.level ?? level, radius: step.radius ?? mm(1200) } };

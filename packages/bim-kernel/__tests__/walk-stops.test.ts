@@ -118,6 +118,41 @@ it("is found by the computer's people too, when a thing is too heavy to bring", 
   expect(simulateWalkGame(job, elements)).toMatchObject({ phase: "lost", objectives: [{ state: "stopped" }], stops: [{ id: "heavy", foundAtSeconds: expect.any(Number) }] });
 });
 
+describe("something light that can't be brought where it should go", () => {
+  const stop: WalkStop = { id: "blocked", part: "box", say: "The hatch is 20 in. wide. The box needs 22 in.", objectives: ["bring"] };
+  const bring = { id: "bring", label: "Bring it", role: "me", kind: "bring", part: "box", at: "up" } as const;
+  const job = (more: Partial<WalkGame> = {}) => { const { ways: _ways, ...rest } = game({ items: [{ part: "box", name: "Box", kg: 1, at: "van" }], objectives: [bring], stops: [stop], ...more }); return rest; };
+
+  it.each([[{}], [{ carries: {} }]])("stays where it is for people and for the computer's people: %j", (carries) => {
+    const play = start(job(carries));
+    // It looks like anything else until someone tries it.
+    expect(play.reachable("me")).toMatchObject({ partId: "box" });
+    expect(play.status().stops).toMatchObject([{ foundAtSeconds: null }]);
+    expect(play.pickUp("me", "box")).toBe(false);
+    expect([play.carriedBy("me"), play.status().phase, states(play)]).toEqual([null, "lost", ["stopped"]]);
+    expect(simulateWalkGame(job(carries), elements)).toMatchObject({ phase: "lost", objectives: [{ state: "stopped" }], stops: [{ id: "blocked", foundAtSeconds: expect.any(Number) }] });
+  });
+
+  it("can't be taken once someone found it either, while something else is left to do", () => {
+    const play = start(job({ objectives: [bring, { id: "ask", label: "Ask", role: "me", kind: "reach", at: "desk" }] }));
+    expect([play.pickUp("me", "box"), play.pickUp("me", "box"), play.status().phase]).toEqual([false, false, "playing"]);
+  });
+
+  it("can be taken when nobody could measure it, when it only can't be stood up, or when it also goes somewhere else", () => {
+    const free: Partial<WalkGame>[] = [
+      { stops: [{ ...stop, checked: false }] }, { stops: [{ ...stop, objectives: [] }] },
+      // Not open yet, and still theirs to bring.
+      { objectives: [bring, { id: "ask", label: "Ask", role: "me", kind: "reach", at: "desk" }, { ...bring, id: "there", at: "desk", after: ["ask"] }] },
+    ];
+    for (const more of free) {
+      const play = start(job(more));
+      expect([play.pickUp("me", "box"), play.carriedBy("me")?.partId]).toEqual([true, "box"]);
+    }
+    expect(simulateWalkGame(job(free[0]), elements).phase).toBe("complete");
+    expect(simulateWalkGame(job(free[1]), elements).phase).toBe("complete");
+  });
+});
+
 it("is found for everyone in the round", () => {
   const given = walkGameSchema.parse(game({ roles: [{ id: "me", name: "Me", start: "van", many: 2 }] }));
   const line: (() => void)[] = [];

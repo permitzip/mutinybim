@@ -497,7 +497,11 @@ export class WalkGameRun {
     if (prompt.idle) return null;
     const stands = spot?.stands;
     if (stands) return this.round.leanIt(prompt.partId, at, stands, now) ? { prompt, state: 0, local: true } : null;
-    return (play.allCarriedBy(seat).some(({ partId }) => partId === prompt.partId) ? this.round.putDown(prompt.partId, at, now) : this.round.pickUp(prompt.partId, at, now)) ? { prompt, state: 0, local: true } : null;
+    if (play.allCarriedBy(seat).some(({ partId }) => partId === prompt.partId)) return this.round.putDown(prompt.partId, at, now) ? { prompt, state: 0, local: true } : null;
+    // Something kept where it is looks like anything else until someone tries it.
+    const kept = play.stopOnTaking(seat, prompt.partId);
+    if (kept) this.say(kept.say, null, 8);
+    return this.round.pickUp(prompt.partId, at, now) && !kept ? { prompt, state: 0, local: true } : null;
   }
 
   /** What the walker's hands hold of what they carry, brought along to where they stand now. Null with nothing in them. */
