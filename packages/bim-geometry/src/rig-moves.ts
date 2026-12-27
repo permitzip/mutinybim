@@ -69,7 +69,7 @@ function axisDegrees(m: readonly number[]): readonly [number, number, number] {
 
 interface Track { readonly times: readonly number[]; readonly values: readonly number[]; readonly per: 3 | 4; readonly step: boolean; readonly cubic: boolean }
 
-/** A track's value at a time: straight between two keys, or the short way round for a turn. */
+/** A track's value at a time: straight between two keys, or the short way round for a turn; along the curve its keys give where they have one. */
 function valueAt({ times, values, per, step, cubic }: Track, t: number): number[] {
   let [low, high] = [0, times.length - 1];
   while (high - low > 1) {
@@ -77,16 +77,26 @@ function valueAt({ times, values, per, step, cubic }: Track, t: number): number[
     if ((times[mid] ?? 0) <= t) low = mid;
     else high = mid;
   }
-  const key = (i: number) => Array.from({ length: per }, (_, k) => values[(cubic ? i * 3 + 1 : i) * per + k] ?? 0);
+  /** A key on a curve is three: how it comes in, where it is, how it goes out. */
+  const read = (i: number) => Array.from({ length: per }, (_, k) => values[i * per + k] ?? 0);
+  const key = (i: number) => read(cubic ? i * 3 + 1 : i);
   const [from, to] = [times[low] ?? 0, times[high] ?? 0];
   const share = to > from ? Math.min(1, Math.max(0, (t - from) / (to - from))) : 0;
   const a = key(low), b = key(high);
   if (step) return share >= 1 ? b : a;
+  if (cubic) {
+    const out = read(low * 3 + 2), into = read(high * 3), s2 = share ** 2, s3 = share ** 3, time = to - from;
+    return unit(a.map((v, k) => (2 * s3 - 3 * s2 + 1) * v + (s3 - 2 * s2 + share) * time * (out[k] ?? 0) + (3 * s2 - 2 * s3) * (b[k] ?? 0) + (s3 - s2) * time * (into[k] ?? 0)));
+  }
   const flip = per === 4 && a.reduce((sum, v, k) => sum + v * (b[k] ?? 0), 0) < 0 ? -1 : 1;
-  const mixed = a.map((v, k) => v + ((b[k] ?? 0) * flip - v) * share);
-  if (per === 3) return mixed;
-  const long = Math.hypot(...mixed) || 1;
-  return mixed.map((v) => v / long);
+  return unit(a.map((v, k) => v + ((b[k] ?? 0) * flip - v) * share));
+}
+
+/** A turn at its length of one again. A place or a size as it is. */
+function unit(v: number[]): number[] {
+  if (v.length !== 4) return v;
+  const long = Math.hypot(...v) || 1;
+  return v.map((n) => n / long);
 }
 
 type GltfAnimation = NonNullable<GltfDoc["animations"]>[number];

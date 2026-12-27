@@ -7088,6 +7088,40 @@ export default defineScript({
 });
 ```
 
+## Effective device load
+
+Report R-01 on Showcase E-001 beside the connected load its circuit counts, including any connection type override.
+
+Run it: `npm run example -- effective-device-load --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/effective-device-load.ts`](../../packages/bim-script/examples/effective-device-load.ts).
+
+```ts
+/** Read the load shown under Needs after choosing a connection type on Showcase R-01. */
+import { defineScript, electrical, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["part", "part_type", "service_link", "service_catalog"] },
+  parameters: {},
+  run(ctx) {
+    const device = ctx.model.find("rec-105");
+    if (device?.kind !== "part") {
+      ctx.report("Device load", "Open Showcase to check R-01 on E-001.");
+      return;
+    }
+    const panel = ctx.read<{ links: { linkId: string; members: { elementId: string; va: number }[] }[] }>("electrical.loads", { panel: "lp-1" });
+    const circuit = panel.links.find((l) => l.members.some((m) => m.elementId === device.id));
+    const member = circuit?.members.find((m) => m.elementId === device.id);
+    const load = electrical.deviceLoadVa(ctx, device.id);
+    ctx.report("R-01 load", {
+      device: device.id,
+      needsVa: load === null ? null : units.in_(load, "VA"),
+      circuitId: circuit?.linkId ?? null,
+      memberVa: member?.va ?? null,
+    });
+  },
+});
+```
+
 ## Walls and rooms from a linked vector PDF plan
 
 Links a synthetic four-room vector PDF plan, reads it with documents.readPlan inside a window checked on three grid points, places only paired and gap_closed walls, traces a room at each label with building.spaceInWalls, and reports each wall, room and note with its confidence reason, source segment ids and whether it was placed. The one-line wall and the hatch stay in the report; the open room is refused, not forced.
@@ -10772,6 +10806,122 @@ export default defineScript({
     place("pallet", "LOAD-1", 2400, 9600);
     place("jack", "JACK-1", 3600, 9600);
     ctx.label("A lift to drive or call, a pickup to drive, a pallet jack to walk with and a dock leveler: press W in 3D, walk up to one and press E");
+  },
+});
+```
+
+## Read how far four big machines go in the Showcase
+
+On Showcase sheet G-454, reads both ends of every control on a hangar door, a counterweight bridge, a gantry crane and a luffing jib crane, and works out where each end puts the machine. Then opens and shuts the door, raises and lowers the bridge and pulls the gantry crane's levers, as a person walking would. Changes nothing.
+
+Run it: `npm run example -- work-big-machines --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/work-big-machines.ts`](../../packages/bim-script/examples/work-big-machines.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * How far the big machines on Showcase sheet G-454 go: a hangar door, a
+ * counterweight bridge, a gantry crane and a luffing jib crane, each with every
+ * control at both of its ends.
+ *
+ * The ends are read from each machine's type. Where that puts the machine is
+ * worked out here from its pins, with plain trigonometry, so it doesn't lean on
+ * the formulas that draw it. Then the door, the bridge and the gantry crane are
+ * worked the way a person walking would, one press or pull at a time.
+ *
+ * It reads the Showcase and changes nothing.
+ *
+ * Run it: `npm run example -- work-big-machines --showcase`. In the editor, open
+ * the 3D view "Work the big machines", walk up to one and press E.
+ */
+import { defineScript, use, type UseStep } from "@permitzip/bim-script";
+
+const RAD = Math.PI / 180;
+/** What the drawing of each machine says and its pins don't, millimeters. */
+const DOOR = { shut: 1260, edge: 1259 }, BRIDGE = { leaf: 6000, sheaveRadius: 350 }, JIB = { hookAhead: 280, hookUnderHead: 2700 };
+
+/** The bridge's rope from the leaf's end to where it meets the sheave, and round to the back of it. What that gives up, the weight comes down. */
+function ropeFromLeaf(sheave: { readonly y: number; readonly z: number }, deg: number): number {
+  const y = BRIDGE.leaf * Math.cos(deg * RAD) - sheave.y, z = BRIDGE.leaf * Math.sin(deg * RAD) - sheave.z;
+  const straight = Math.sqrt(y * y + z * z - BRIDGE.sheaveRadius ** 2);
+  return straight + BRIDGE.sheaveRadius * (Math.PI - Math.atan2(z, y) - Math.atan2(straight, BRIDGE.sheaveRadius));
+}
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Read how far the big machines on Showcase sheet G-454 go. Changed nothing." },
+  // Anything in the model may answer a signal, so use.play reads all of it.
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const parts = ctx.model.ofKind("part"), types = ctx.model.ofKind("part_type");
+    const machine = (mark: string) => {
+      const part = parts.find((one) => one.mark === mark);
+      const type = types.find((one) => one.id === part?.typeId)?.definition;
+      if (!part || !type?.model || !("joints" in type.model)) return null;
+      const { joints } = type.model;
+      return {
+        id: part.id, mark,
+        /** The least and the most a control can be. */
+        ends: (name: string): readonly [number, number] => {
+          const found = type.instanceParams.find((param) => param.name === name);
+          if (found?.min === undefined || found.max === undefined) throw new Error(`${mark} has no control "${name}" with two ends.`);
+          return [found.min, found.max];
+        },
+        /** Where a joint is, as the machine is drawn: y along it and z up. */
+        pin: (id: string) => {
+          const joint = joints.find((one) => one.id === id);
+          if (!joint || !("axis" in joint)) throw new Error(`${mark} has no joint "${id}".`);
+          return { y: Number(joint.axis.at.y), z: Number(joint.axis.at.z) };
+        },
+      };
+    };
+    const [door, bridge, gantry, jib] = [machine("HANGAR DOOR-1"), machine("BRIDGE-1"), machine("GANTRY-1"), machine("JIB CRANE-1")];
+    if (!door || !bridge || !gantry || !jib) {
+      ctx.report("Open Showcase", "This reads the four machines on sheet G-454.");
+      return;
+    }
+    /** One control, at its least and at its most. */
+    const both = (of: typeof door, control: string, reach: (value: number) => Readonly<Record<string, number>>) =>
+      of.ends(control).map((value) => ({ [control]: value, ...Object.fromEntries(Object.entries(reach(value)).map(([name, n]) => [name, Math.round(n * 10) / 10])) }));
+
+    ctx.report(door.mark, { open: both(door, "open", (open) => ({ clearWayMm: 2 * (DOOR.shut + open - DOOR.edge) })) });
+
+    // The sheave, from the hinge.
+    const hinge = bridge.pin("hinge"), axle = bridge.pin("axle");
+    const sheave = { y: axle.y - hinge.y, z: axle.z - hinge.z };
+    ctx.report(bridge.mark, {
+      raise: both(bridge, "raise", (raise) => ({
+        leafEndUpMm: hinge.z + BRIDGE.leaf * Math.sin(raise * RAD),
+        weightDownMm: ropeFromLeaf(sheave, 0) - ropeFromLeaf(sheave, raise),
+      })),
+    });
+
+    // Each of these slides its load straight along, so the control is the distance.
+    ctx.report(gantry.mark, {
+      travel: both(gantry, "travel", (travel) => ({ loadAlongRailsMm: travel })),
+      trolley: both(gantry, "trolley", (trolley) => ({ loadAlongGirdersMm: trolley })),
+      raise: both(gantry, "raise", (raise) => ({ loadUpMm: raise })),
+    });
+
+    const heel = jib.pin("luff"), head = jib.pin("rope_1"), jibMm = head.y - heel.y, [lowest, highest] = jib.ends("luff");
+    const headUp = (luff: number) => heel.z + jibMm * Math.sin(luff * RAD);
+    /** The hook goes to the height it is asked for, but no nearer the jib's head than its stop. */
+    const hookUp = (hook: number, luff: number) => Math.min(hook, headUp(luff) - JIB.hookUnderHead);
+    ctx.report(jib.mark, {
+      luff: both(jib, "luff", (luff) => ({ hookReachMm: heel.y + jibMm * Math.cos(luff * RAD) + JIB.hookAhead, headUpMm: headUp(luff) })),
+      slew: both(jib, "slew", (slew) => ({ turnedDeg: slew })),
+      hook: both(jib, "hook", (hook) => ({ [`hookUpMmAtLuff${lowest}`]: hookUp(hook, lowest), [`hookUpMmAtLuff${highest}`]: hookUp(hook, highest) })),
+    });
+
+    // Work the first three by hand. The jib crane is worked from its cab, which needs a person in a walk.
+    const work = (name: string, steps: readonly UseStep[]) => {
+      const { events, stopped } = use.play(ctx, steps);
+      // Each button and lever sends a signal that moves its machine, so a press is two events. Keep the person's.
+      ctx.report(`Worked ${name}`, { went: events.flatMap((event) => (event.cause !== "signal" && event.state ? [event.state] : [])), stopped: stopped.length });
+    };
+    work(door.mark, [{ element: door, use: "open_front", wait: 15 }, { element: door, use: "open_left", wait: 15 }]);
+    work(bridge.mark, [{ element: bridge, use: "lever_near", wait: 15 }, { element: bridge, use: "lever_far", wait: 15 }]);
+    work(gantry.mark, ["travel", "trolley", "hoist"].flatMap((lever) => [1, 2, 3].map(() => ({ element: gantry, use: lever, wait: 9 }))));
   },
 });
 ```
@@ -16409,6 +16559,99 @@ export default defineScript({
 });
 ```
 
+## Asset register for handover
+
+Draws a plant room with a water heater, a pump and a panel, stores each type's warranty, expected life and maintenance tasks, gives the pump its own warranty start, then reads the register (each value with its basis, the missing counts and a summary) and creates a live asset register schedule.
+
+Run it: `npm run example -- asset-register`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/asset-register.ts`](../../packages/bim-script/examples/asset-register.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * An asset register for handover, read from the model.
+ *
+ * The script draws a plant room and places three units in it: a water heater
+ * with a product, a pump whose warranty starts on its own day, and a panel
+ * with no model yet. It stores each type's warranty, expected life and
+ * maintenance tasks as type values, gives the pump its own start date, then
+ * reads the register and makes a live schedule of it.
+ *
+ * Each value says where it came from: `type` (the part type), `instance` (the
+ * unit itself), `inferred` (the space found by location) or `missing`. The
+ * panel's model is missing on purpose, so the register counts it and says
+ * what share of rows lack it. Nothing is guessed.
+ *
+ * The product names, dates, lives and tasks are illustrative only. They are
+ * not any manufacturer's warranty or maintenance data.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- asset-register`.
+ */
+import { building, defineScript, documents, equipment, parts, schedule, units } from "@permitzip/bim-script";
+
+const at = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["level", "part", "part_type", "space", "room", "run_segment", "run_fitting", "mep_system"] },
+  parameters: {},
+  notes: { publicNote: "Worked example: an asset register with each value's basis and the missing counts, and a live schedule of it." },
+  run(ctx) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const plant = building.space(ctx, { level, number: "P-01", name: "Plant room", outline: [at(0, 0), at(8000, 0), at(8000, 6000), at(0, 6000)] });
+
+    const heater = parts.part("Water heater", { category: "plumbing_fixture", type: "50 gal, illustrative" });
+    heater.box({ length: units.mm(600), width: units.mm(600), height: units.mm(1500) });
+    heater.param("manufacturer", { label: "Manufacturer", value: "Example Water Co." });
+    heater.param("model_number", { label: "Model", value: "WH-50" });
+    const pump = parts.part("Circulating pump", { category: "mechanical_equipment", type: "Inline, illustrative" });
+    pump.box({ length: units.mm(400), width: units.mm(300), height: units.mm(300) });
+    pump.param("manufacturer", { label: "Manufacturer", value: "Example Pumps" });
+    pump.param("model_number", { label: "Model", value: "CP-2" });
+    const panel = parts.part("Panelboard", { category: "electrical_equipment", type: "225 A, illustrative" });
+    panel.box({ length: units.mm(500), width: units.mm(150), height: units.mm(1200) });
+    // No model yet: the register says so instead of printing a blank.
+    panel.param("manufacturer", { label: "Manufacturer", value: "Example Electric" });
+    ctx.edit({ type: "save_part_types", types: [
+      { typeId: "example.water-heater", definition: heater.build() },
+      { typeId: "example.pump", definition: pump.build() },
+      { typeId: "example.panel", definition: panel.build() },
+    ] });
+
+    equipment.place(ctx, { level, type: "example.water-heater", at: at(1000, 1000), mark: "WH-1" });
+    equipment.place(ctx, { level, type: "example.pump", at: at(3000, 1000), mark: "P-1" });
+    equipment.place(ctx, { level, type: "example.panel", at: at(6000, 5500), mark: "LP-1" });
+
+    // Type values: every unit of the type shares them.
+    parts.setAssetCare(ctx, "example.water-heater", {
+      warrantyStart: "2027-06-01", warrantyYears: 3, expectedLifeYears: 12,
+      maintenance: [{ task: "Flush tank", intervalMonths: 12, reference: "O&M section 3 (illustrative)" }],
+    });
+    // The pump's warranty starts when each unit is started up: an instance value.
+    parts.setAssetCare(ctx, "example.pump", { warrantyStartPerUnit: true, warrantyYears: 1.5, expectedLifeYears: 15 });
+    parts.setWarrantyStart(ctx, "P-1", "2027-07-15");
+    parts.setAssetCare(ctx, "example.panel", { expectedLifeYears: 30 });
+
+    const reg = schedule.assetRegister(ctx, { spaces: [plant] });
+    ctx.report("Asset register", reg.rows.map((r) => ({
+      mark: r.mark, type: r.type.label, space: r.space.value?.number ?? null,
+      manufacturer: `${r.manufacturer.value ?? "MISSING"} (${r.manufacturer.basis})`,
+      model: `${r.model.value ?? "MISSING"} (${r.model.basis})`,
+      warrantyEnd: `${r.warrantyEnd.value ?? "MISSING"} (${r.warrantyEnd.basis})`,
+      expectedLifeYears: r.expectedLifeYears.value,
+      maintenance: (r.maintenance.value ?? []).map((t) => `${t.task} every ${t.intervalMonths} mo`),
+      missing: r.missing,
+    })));
+    ctx.report("Missing per field", reg.missing);
+    ctx.report("Summary", reg.summary);
+    ctx.report("Problems", reg.problems);
+
+    const view = documents.assetRegisterSchedule(ctx, { name: "Plant room P-01 asset register", spaces: [plant] });
+    ctx.report("Schedule", view);
+  },
+});
+```
+
 ## Bill of materials by product type
 
 Places two switchboards with a product and a cut sheet reference and one generic fan, stores the switchboard's lead time with its source, then reads the bill and creates a live schedule that flags it long-lead and says the fan is generic, not selected.
@@ -18342,6 +18585,53 @@ export default defineScript({
     const preview = building.wallGapRepairPreview(ctx, { level, inside: at(ox + 3500, 2100) });
     if (!preview.ok) throw new Error(preview.message);
     ctx.report("Verified extension, not applied", preview);
+  },
+});
+```
+
+## Wall schedule and plan tags from wall labels
+
+Four walls round a 9 m by 6 m room, each given its mark with label: two in one building.walls run, one building.wall and one building.curtainWall. A plan tags every wall by its mark and a wall schedule lists the marks, both on sheet A-111.
+
+Run it: `npm run example -- wall-marks`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wall-marks.ts`](../../packages/bim-script/examples/wall-marks.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Name walls as they are drawn, then print the names.
+ *
+ * `label` on `building.wall`, `building.walls` and `building.curtainWall` is
+ * the wall's mark (`values.mark`). Plan tags and schedules read it. Every wall
+ * of one `building.walls` run gets the same mark.
+ *
+ * Run it on a new model: `npm run example -- wall-marks`.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+const at = (x: number, y: number) => ({ x: units.m(x), y: units.m(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: units.m(0) });
+    const size = { level, thickness: units.mm(200), height: units.m(3) };
+
+    building.walls(ctx, { ...size, points: [at(0, 0), at(9, 0), at(9, 6)], label: "GW-1" });
+    building.wall(ctx, { ...size, from: at(9, 6), to: at(0, 6), label: "GW-2" });
+    building.curtainWall(ctx, { ...size, from: at(0, 6), to: at(0, 0), label: "CW-1" });
+
+    const plan = documents.planView(ctx, { level, name: "Level 1 - Wall marks", scale: 50 });
+    const tags = documents.autoTag(ctx, { view: plan, categories: ["wall"] });
+    const schedule = documents.schedule(ctx, { name: "Wall schedule", classes: ["arch.wall"], columns: ["mark", "type", "length"] });
+
+    const sheet = documents.sheet(ctx, { number: "A-111", name: "Wall marks" });
+    documents.place(ctx, sheet, plan, { x: units.mm(250), y: units.mm(280) });
+    documents.place(ctx, sheet, schedule, { x: units.mm(600), y: units.mm(280) });
+
+    ctx.report("Walls tagged by mark", tags.tagged);
+    ctx.label("Four walls, each tagged and scheduled by its own mark");
   },
 });
 ```

@@ -104,6 +104,21 @@ describe("a rigged file", () => {
     expect(() => readRiggedGltf(moving("Walk", 1, [0, 2, 1]))).toThrow(/keys that don't match/);
   });
 
+  it.each([
+    // It leaves at 4 m/s upwards and comes back at 4 m/s down, between two keys in the same place. The bone below leaves and comes back turning.
+    ["CUBICSPLINE", 1000, 2 * Math.atan(0.5) * 180 / Math.PI], ["LINEAR", 0, 0], ["STEP", 0, 0],
+  ])("follows a movement's %s keys", (interpolation, rise, turn) => {
+    const cubic = interpolation === "CUBICSPLINE";
+    const keys = (at: readonly number[], out: readonly number[]) => (cubic ? [...at.map(() => 0), ...at, ...out, ...out.map((v) => -v), ...at, ...at.map(() => 0)] : [...at, ...at]);
+    const { moves: [hop] } = readRiggedGltf(arm({
+      doc: { animations: [{ name: "Hop", channels: [{ sampler: 0, target: { node: 1, path: "translation" } }, { sampler: 1, target: { node: 2, path: "rotation" } }], samplers: [{ input: 9, output: 10, interpolation }, { input: 9, output: 11, interpolation }] }] },
+      more: [["SCALAR", 5126, [0, 1]], ["VEC3", 5126, keys([0, 0, 0], [0, 4, 0])], ["VEC4", 5126, keys([0, 0, 0, 1], [0, 0, 2, 0])]],
+    }));
+    expect(hop?.shift.slice(8 * 3, 8 * 3 + 3)).toEqual([0, 0, rise]);
+    const by = hop?.turns[0]?.by.slice(8 * 3, 8 * 3 + 3) ?? [0, 0, 0];
+    expect(Math.hypot(...by)).toBeCloseTo(turn, 1);
+  });
+
   it("doesn't give a second back to what the file already draws from both sides", () => {
     const thin = { doc: { materials: [{ name: "Hair", doubleSided: true }] } };
     const once = readRiggedGltf(arm(thin));
