@@ -16,7 +16,10 @@ import { CONCEALED_SPACES_GROUP } from "./showcase-concealed-spaces";
 import { HOUSE_SETUP_GROUP, HOUSE_SETUP_LOADS_GROUP } from "./showcase-house-setup";
 import { FLOOR_OPENINGS_GROUP } from "./showcase-floor-openings";
 import { LOAD_PATH_GROUP } from "./showcase-load-path";
+import { WOOD_PRODUCTS_GROUP } from "./showcase-wood-products";
 import { PORTAL_FRAMES_GROUP } from "./showcase-portal-frames";
+import { FOUNDATION_DEPTH_GROUP } from "./showcase-foundation-depth";
+import { FOUNDATION_LAYOUT_GROUP } from "./showcase-foundation-layout";
 import { MASONRY_GROUP } from "./showcase-masonry";
 import { STEEL_FRAMING_GROUP } from "./showcase-steel-framing";
 import { STEEL_DECKS_GROUP } from "./showcase-steel-decks";
@@ -90,10 +93,13 @@ export const EXCLUDE_FRAMING_STUDIES = {
     HOUSE_SETUP_GROUP,
     HOUSE_SETUP_LOADS_GROUP,
     FLOOR_OPENINGS_GROUP,
+    WOOD_PRODUCTS_GROUP,
+    FEEDBACK_LOG_GROUP,
     STEEL_FRAMING_GROUP,
     STEEL_DECKS_GROUP,
-    FEEDBACK_LOG_GROUP,
     MASONRY_GROUP,
+    FOUNDATION_LAYOUT_GROUP,
+    FOUNDATION_DEPTH_GROUP,
     SHELL_CROSSINGS_GROUP,
     STUD_SPACE_GROUP,
     RAFTER_PLATES_GROUP,

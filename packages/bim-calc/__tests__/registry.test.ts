@@ -202,11 +202,13 @@ describe("the catalogue", () => {
       "struct.w_beam_strength",
       "struct.w_beam_strength_model",
       "struct.wall_footing",
+      "struct.wood_anchorage",
       "struct.wood_beam",
       // Studs, posts and packs with bending.
       "struct.wood_beam_column",
       // Bearing and dowel-type connections.
       "struct.wood_bearing",
+      "struct.wood_connected_member",
       "struct.wood_connection",
       // Wood floor members, from the floor framing.
       "struct.wood_floor_member",
