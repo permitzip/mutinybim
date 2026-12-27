@@ -11,6 +11,7 @@
  * receiving side still stands on (`targetOf`). Cost: the changed set, what it
  * names and its connections; never a model scan.
  */
+import { catalogRecordUses } from "../catalog/record-uses";
 import { serviceNeighbours } from "../connections/links";
 import { projectAssetRecordRefs } from "../materials/record-refs";
 import { networkOf } from "../network";
@@ -231,8 +232,26 @@ export function mergeDependencies(records: ReadonlyMap<ElementId, BimElement | n
     for (const other of now) if (!was.has(other)) bind(other);
     if (target && record && was.size && now.size) changedPorts(target, record, bind);
   }
-  if (ctx.targetOf) placementDependencies(records, ctx.targetOf, add);
+  if (ctx.targetOf) {
+    placementDependencies(records, ctx.targetOf, add);
+    catalogRemovalDependencies(records, ctx.targetOf, add);
+  }
   return new Map([...deps].map(([id, on]) => [id, [...on]]));
+}
+
+/** A removed catalog record waits for the changes that stop naming it (a feeder's type, a door's hardware set). */
+function catalogRemovalDependencies(records: ReadonlyMap<ElementId, BimElement | null>, targetOf: (id: ElementId) => BimElement | null | undefined, add: (from: ElementId, to: ElementId) => void): void {
+  const removed = [...records].flatMap(([id, written]) => {
+    const target = liveOrNull(written) ? null : liveOrNull(targetOf(id));
+    return target?.kind === "service_catalog" ? [target] : [];
+  });
+  if (removed.length === 0) return;
+  const before: Record<string, BimElement> = {};
+  for (const id of records.keys()) {
+    const target = liveOrNull(targetOf(id));
+    if (target) before[id] = target;
+  }
+  for (const record of removed) for (const user of catalogRecordUses(record, before)) add(record.id, user);
 }
 
 /**

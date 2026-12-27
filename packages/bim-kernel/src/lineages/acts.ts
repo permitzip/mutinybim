@@ -10,6 +10,7 @@ import { asElementId, type Connection, type ElementId } from "../types";
 import { ancestorAnchor, assertActAllowed, lineageChain, type LineageLookup } from "./chain";
 import { lineageDelta, lineageDeltaDigest, type LineageSide } from "./compare";
 import { LINEAGE_WORDS, LineageError, type LineageAct, type LineageAnchor, type ReviewOutcomeId } from "./types";
+import { withModelStatePacks } from "../packs/scope";
 
 /**
  * Review and accept back (D1), as signed sign-off chain events. Both target
@@ -224,10 +225,10 @@ export function acceptBack(input: AcceptBackInput): AcceptBackResult {
   const targetAt: ElementAt = (id) => target.head.elements[id] ?? null;
   const onTarget = touchedIn(target.changes, anchor.revision, target.head.revision);
   const chosen = new Set<string>(ids);
-  const merge = threeWayMerge(baseAt, targetAt, childRecord, ids, onTarget, {
+  const merge = withModelStatePacks(target.head, () => threeWayMerge(baseAt, targetAt, childRecord, ids, onTarget, {
     branch: touching(netConnectionChanges(child.changes, anchor.revision, child.head.revision), chosen),
     main: netConnectionChanges(target.changes, anchor.revision, target.head.revision),
-  });
+  }));
   if (merge.conflicts.length > 0) return { ok: false, conflicts: merge.conflicts, anchor };
   const landing = landMergePart(target.head, merge.writes, { add: merge.addConnections, remove: merge.removeConnections });
   return { ok: true, anchor, landing, act: { kind: "accept_back", from: child.lineageId, to: target.lineageId, deltaDigest, recordIds: ids } };
