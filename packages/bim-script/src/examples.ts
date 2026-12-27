@@ -820,6 +820,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["asset register", "handover", "closeout", "cobie", "warranty", "maintenance", "expected life", "equipment list", "o&m", "facilities", "schedule"],
   },
   {
+    name: "inspection-checklist",
+    title: "Inspection checklist from the model",
+    builds: "Places two fire dampers and a volume damper on Level 1 (one outside the corridor) and a damper on Level 2, then reads an above-ceiling checklist for Level 1's dampers (one row per damper per check, with tag, room and sheet, and what the model lacks) and creates a live checklist schedule with a box per check.",
+    topics: ["checklist", "inspection", "quality", "qa/qc", "close-in", "above ceiling", "fire damper", "schedule", "site walk"],
+  },
+  {
     name: "bill-of-materials",
     title: "Bill of materials by product type",
     builds: "Places two switchboards with a product and a cut sheet reference and one generic fan, stores the switchboard's lead time with its source, then reads the bill and creates a live schedule that flags it long-lead and says the fan is generic, not selected.",

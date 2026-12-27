@@ -1,3 +1,4 @@
+import { shownOnSheets } from "../../drawing/sheets-showing";
 import { ALLOCATION_POLICY_LABELS, allocationPolicyOf } from "../../requirements/policy";
 import { groupIdOf, isOrganized, organizationOf } from "../../organization/model";
 import { BUILTIN_CLASSES } from "../../registry/builtin";
@@ -128,7 +129,7 @@ const inRoom: RelationshipResolver = (el, ctx) => {
 
 // ---------------------------------------------------------------- base fields
 
-const markOf = (el: BimElement): string | null => {
+export const markOf = (el: BimElement): string | null => {
   if ("mark" in el && typeof el.mark === "string") return textOrNull(el.mark);
   if (el.kind === "riser_segment") return textOrNull(el.riserId);
   if (el.kind === "mep_system") return textOrNull(el.name);
@@ -136,7 +137,7 @@ const markOf = (el: BimElement): string | null => {
   return null;
 };
 
-function typeNameOf(elements: Elements, el: BimElement): string | null {
+export function typeNameOf(elements: Elements, el: BimElement): string | null {
   if (el.kind === "part") {
     const t = elements[el.typeId];
     return t?.kind === "part_type" ? textOrNull(t.definition.typeName) : null;
@@ -160,7 +161,7 @@ function typeMarkOf(elements: Elements, el: BimElement): string | null {
   return t?.kind === "part_type" ? textOrNull(t.definition.typeMark) : null;
 }
 
-function familyOf(elements: Elements, el: BimElement): string | null {
+export function familyOf(elements: Elements, el: BimElement): string | null {
   if (el.kind === "part") {
     const t = elements[el.typeId];
     return t?.kind === "part_type" ? textOrNull(t.definition.familyName) : null;
@@ -182,12 +183,15 @@ function markWriter(registry: Registry, root: ClassId): FieldWriter {
 
 const MOVE_LEVEL = "Move it to another level to change this.";
 const ROOMS = "Worked out from the room it stands in.";
+const SHEETS = "Show it on a plan, or link a detail to it, to change this.";
 
 function baseFields(registry: Registry, roots: readonly ClassId[]): ProviderField[] {
   const out: ProviderField[] = [];
   for (const root of roots) {
     const classes = [root];
     const read = (f: (elements: Elements, el: BimElement) => string | null): FieldReader => (el, ctx) => f(ctx.elements, el);
+    const rootDiscipline = registry.getClass(root)?.discipline;
+    const disciplineOfRoot = rootDiscipline && rootDiscipline !== "general" ? rootDiscipline : null;
     out.push(
       { path: "mark", label: "Mark", classes, valueType: "text", writer: markWriter(registry, root), group: "Identity", read: (el) => markOf(el) },
       {
@@ -217,6 +221,17 @@ function baseFields(registry: Registry, roots: readonly ClassId[]): ProviderFiel
           const r = roomOf(els, el);
           return r ? roomText(r) : null;
         }),
+      },
+      {
+        path: "sheet",
+        label: "Sheet",
+        classes,
+        valueType: "text",
+        writer: locked(SHEETS),
+        deps: { elementKinds: ["sheet", "view", "viewport", "level"] },
+        group: "Location",
+        description: "The first sheet that locates it: a plan that shows it, a detail linked to it. Its own discipline's sheets first. Sections and 3D views show everything, so they don't count.",
+        read: read((els, el) => shownOnSheets(els, el, disciplineOfRoot)[0]?.number ?? null),
       },
       { path: "count", label: "Count", classes, valueType: "quantity", kind: "count", unit: "ea", aggregation: "sum", writer: locked("Each row counts once."), group: "Quantities", read: () => 1 },
     );
