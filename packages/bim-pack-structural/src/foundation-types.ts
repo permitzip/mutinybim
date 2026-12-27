@@ -2,7 +2,7 @@ import { canonicalJson, elementsOfKind, elementValueSource, fineLengthText, inst
 import { elementTypeValue, type FieldResolverDef } from "@permitzip/bim-pack/runtime";
 import { concreteMaterial } from "./slab-types";
 import { footingThicknessMm } from "./bodies";
-import { FOUNDATION_FOR_KEY } from "./foundation-layout/footing-links";
+import { laidFootingFamily } from "./foundation-layout/footing-links";
 import { FOOTING_STEPS_KEY, FOOTING_OUTLINE_KEY, outlineExtent, outlineText } from "./footing-outline";
 
 /**
@@ -254,7 +254,8 @@ export function suggestFoundationFamily(els: Elements, el: BimElement): Foundati
   if (cls === "struct.pile_cap") return null;
   if (category === "footing" || cls === "struct.footing" || cls === "struct.footing_pad") {
     // One laid out under walls and columns was laid as one or the other: a pad under two columns isn't square.
-    if (el.values?.[FOUNDATION_FOR_KEY]) return cls === "struct.footing_pad" ? "pad" : "continuous";
+    const laid = laidFootingFamily(el);
+    if (laid) return laid;
     const e = outlineExtent(el.values, el.size);
     return Math.abs(e.x - e.y) < 1 ? "pad" : "continuous";
   }

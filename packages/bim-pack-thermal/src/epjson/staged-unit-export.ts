@@ -6,6 +6,8 @@ import { readUnitOperation, unitControl, unitControlNumber, type UnitOperatingMo
 import { coolingModeTables, coolingTableEstimates, stageCapacityGrid, type CoolingMode, type StageCapacityGrid } from "./cooling-capacity-table";
 import { BTUH_TO_W } from "./hvac-product-data";
 import type { HvacTopologyAirLoopSummary, HvacTopologyEquipmentSummary, HvacTopologySummary } from "./hvac-topology";
+import { roomCapacitanceOf, type CompiledRoomCapacitance } from "./room-capacitance";
+import { RunInputRefusal } from "./run-input-refusal";
 import { conflictWarnings, planRecordIds } from "./unit-operation-plan";
 
 /**
@@ -36,9 +38,9 @@ import { conflictWarnings, planRecordIds } from "./unit-operation-plan";
 export type StagedUnitRunOptions = readonly string[];
 
 /** The staged run can't be made as asked. Each problem says what to add. */
-export class StagedUnitRefusal extends Error {
-  constructor(readonly problems: readonly string[]) {
-    super(`The staged run needs more: ${problems.join(" ")}`);
+export class StagedUnitRefusal extends RunInputRefusal {
+  constructor(problems: readonly string[]) {
+    super("The staged run needs more", "staged_unit_input", problems);
     this.name = "StagedUnitRefusal";
   }
 }
@@ -110,6 +112,8 @@ export interface CompiledStagedUnit {
   readonly stages: number;
   readonly rooms: readonly CompiledStagedRoom[];
   readonly controls: readonly StagedControlUsed[];
+  /** What its rooms hold against bare air, and where each number is from. `rooms` lists its rooms that state their own. */
+  readonly roomCapacitance: CompiledRoomCapacitance;
   /** The least time a compressor runs and stays off, in the run's minutes. */
   readonly minimumOnMinutes: number;
   readonly minimumOffMinutes: number;
@@ -145,6 +149,7 @@ export interface StagedUnitExportInput {
   readonly topology?: HvacTopologySummary;
   readonly rooms: ReadonlyMap<string, { readonly spaceId: ElementId; readonly label: string; readonly outdoorAirM3PerS: number | null }>;
   readonly indoorRelativeHumidity?: number;
+  readonly roomCapacitance: CompiledRoomCapacitance;
   readonly elevationM: number;
   /** Set by the caller. A staged run has its own step. */
   readonly timestepsPerHour?: number;
@@ -159,6 +164,13 @@ export interface StagedUnitExport {
   /** The topology as this run simulates it. */
   readonly topology: HvacTopologySummary;
   readonly watchedElementIds: readonly ElementId[];
+}
+
+/** What the room capacity does to the result, in the words a reader of the control room needs. */
+function capacitanceLimit(controlRoom: string, heat: number): string {
+  return heat === 1
+    ? `${controlRoom} holds the heat of its air alone, so its temperature moves degrees in minutes. Its swings, compressor starts and unmet hours are overstated. Give roomCapacitance.`
+    : "What a room holds takes up heat and moisture at once. Real furniture lags the air by minutes, so a room can swing further than this and its compressors start more often. Starts depend on this value most: compare a run with another roomCapacitance.";
 }
 
 const text = (v: unknown): string => (typeof v === "string" ? v : "");
@@ -198,6 +210,12 @@ interface Plan {
   readonly used: readonly UnitControlId[];
   readonly gaps: readonly string[];
   readonly limits: readonly string[];
+}
+
+/** The lowest stage with a subcooling table, or 0 when it has none. */
+function subcoolingStage(grids: Plan["grids"]): number {
+  const stages = grids.filter((g) => g.mode === "subcooling").map((g) => g.stage);
+  return stages.length > 0 ? Math.min(...stages) : 0;
 }
 
 function planUnit(doc: Doc, input: StagedUnitExportInput, equipment: HvacTopologyEquipmentSummary, loop: HvacTopologyAirLoopSummary): Plan | readonly string[] {
@@ -271,7 +289,7 @@ function planUnit(doc: Doc, input: StagedUnitExportInput, equipment: HvacTopolog
     if (heatMode && loop.heatingCoilType) atMost(heatMode.label, heatFlow, outdoor.heat);
   }
   for (const t of equipment.terminals ?? []) {
-    if (number(doc[t.object]?.[t.name]?.maximum_air_flow_rate) === null) say(`the airflow to ${input.rooms.get(t.zoneName)?.label ?? t.zoneName} isn't stated, so a stage's airflow can't be shared between its rooms. Give its supply diffusers their airflow.`);
+    if (number(doc[t.object]?.[t.name]?.maximum_air_flow_rate) === null) say(`the airflow to ${input.rooms.get(t.zoneName)?.label ?? t.zoneName} isn't stated, so a stage's airflow can't be shared between its rooms. ${t.withoutDiffuser ? "The unit reaches no supply diffuser there. Connect one and give it its airflow. If the room is only exhausted, place its exhaust grille. If the unit doesn't serve the room, take it out of the unit's zone." : "Give its supply diffusers their airflow."}`);
     else if (t.airflow.source === "assumed") limits.push(`${input.rooms.get(t.zoneName)?.label ?? t.zoneName} gets ${t.airflow.detail}.`);
   }
   const unitary = doc["AirLoopHVAC:UnitarySystem"]?.[loop.unitarySystemName];
@@ -329,6 +347,8 @@ function planUnit(doc: Doc, input: StagedUnitExportInput, equipment: HvacTopolog
     if (!has("hot_gas_reheat")) limits.push("It has no hot gas reheat table, so a humid room with no cooling call isn't dried.");
     else if (coolingModes.length > 1) limits.push(`With no cooling call it dries in hot gas reheat at the highest stage with a table for it, stage ${Math.max(...grids.filter((g) => g.mode === "hot_gas_reheat").map((g) => g.stage))}. Its sequence doesn't say which stage.`);
     if (!has("subcooling")) limits.push("It has no subcooling table, so a cooling call is met in normal cooling however humid the room is.");
+    const subcools = subcoolingStage(grids);
+    if (subcools > 1) limits.push(`Its subcooling table starts at stage ${subcools}, so a cooling call in a humid room runs that stage at its airflow, and stays in subcooling however warm the room is.`);
   }
   if (coolingModes.length > 1) limits.push("A stage above the first stops, after its minimum run time, once the room is back within that stage's differential of setpoint. The control settings give it no release of its own.");
   if (economizer) limits.push("Free cooling opens the outdoor air damper fully, only while outdoor air is cooler than the return. Nothing holds the supply air above a low limit: read the coldest supply air.");
@@ -580,15 +600,19 @@ function writeUnit(doc: Doc, input: StagedUnitExportInput, plan: Plan, index: nu
   if (plan.humidity) {
     const humid = sensor("Humidity", zone, "Zone Air Relative Humidity");
     const reheats = plan.grids.filter((g) => g.mode === "hot_gas_reheat").map((g) => g.stage);
-    // Released on a heating call, in stage 2 cooling and in free cooling, as well as at its release humidity.
-    const allowed = [`${occupied} == 1`, `${heat} == 0`, `${want} < 2`, `${open} == 0`];
-    if (stageCount > 1) allowed.push(any(`${stages[1]?.on} == 0`, `${mode} > 0`));
+    // A unit that publishes subcooling only above stage 1 dries with every stage up to it, whichever stage the temperature calls for.
+    const subcools = subcoolingStage(plan.grids);
+    const together = subcools > 1;
+    // Released on a heating call and in free cooling, and in stage 2 cooling unless the stages dry together, as well as at its release humidity.
+    const allowed = [`${occupied} == 1`, `${heat} == 0`, `${open} == 0`, ...(together ? [] : [`${want} < 2`])];
+    if (stageCount > 1 && !together) allowed.push(any(`${stages[1]?.on} == 0`, `${mode} > 0`));
     if (reheats.length === 0) allowed.push(`${cool} == 1`);
     if (!plan.grids.some((g) => g.mode === "subcooling")) allowed.push(`${cool} == 0`);
     const limit = local("DryAt");
     lines.push(`SET ${limit} = ${plan.humidity.on}`, ...when(`${dry} == 1`, `SET ${limit} = ${plan.humidity.off} + 0.000001`));
     lines.push(`IF ${all(`${humid} >= ${limit}`, ...allowed)}`, `SET ${dry} = 1`, "ELSE", `SET ${dry} = 0`, "ENDIF");
     if (reheats.length > 0) lines.push(...when(all(`${dry} == 1`, `${cool} == 0`), `SET ${want} = ${Math.max(...reheats)}`));
+    if (together) lines.push(...when(all(`${dry} == 1`, `${cool} == 1`, `${want} < ${subcools}`), `SET ${want} = ${subcools}`));
   }
 
   // Compressors: stop from the top down, start from the bottom up, each no sooner than its own minimum time allows.
@@ -691,15 +715,19 @@ function writeUnit(doc: Doc, input: StagedUnitExportInput, plan: Plan, index: nu
     for (const v of Object.values(STAGED_ROOM_VARIABLES)) report(zoneName, v);
     return found ? [{ spaceId: found.spaceId, zoneName, label: found.label }] : [];
   });
+  const control = input.rooms.get(zone);
+  const controlRoom = control?.label ?? zone;
+  const controlHeat = (control ? roomCapacitanceOf(input.roomCapacitance, control.spaceId) : input.roomCapacitance).heat.multiple;
   const needs = loop.servedZoneNames.map((z) => input.rooms.get(z)?.outdoorAirM3PerS ?? null);
   return {
-    equipmentId: equipment.equipmentId, equipmentMark: equipment.equipmentMark, airLoopName: loop.name, controlRoom: input.rooms.get(zone)?.label ?? zone, controlZoneName: zone, stages: stageCount, rooms,
+    equipmentId: equipment.equipmentId, equipmentMark: equipment.equipmentMark, airLoopName: loop.name, controlRoom, controlZoneName: zone, stages: stageCount, rooms,
+    roomCapacitance: { ...input.roomCapacitance, rooms: input.roomCapacitance.rooms.filter((r) => rooms.some((x) => x.spaceId === r.spaceId)) },
     controls: [...new Set(plan.used)].flatMap((id) => {
       const c = unitControl(operation.model, id);
       return c?.text ? [{ id, label: c.label, text: c.text, from: c.from }] : [];
     }),
     minimumOnMinutes: plan.minutesOn, minimumOffMinutes: plan.minutesOff, humiditySetpointPct: plan.humidity?.on ?? null,
     outdoorAirNeedM3PerS: controller && needs.every((v) => v !== null) ? round(needs.reduce((a, v) => a + (v ?? 0), 0), 6) : null,
-    series: names, gaps: plan.gaps, limits: [...plan.limits, ...conflictWarnings(operation.model, plan.used, true)],
+    series: names, gaps: plan.gaps, limits: [capacitanceLimit(controlRoom, controlHeat), ...plan.limits, ...conflictWarnings(operation.model, plan.used, true)],
   };
 }

@@ -19,6 +19,9 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`cost.proForma`](#costproforma): A schematic development pro forma of the working model, one column per design phase (phaseCreated), 4D construction stage, building or the whole project: gross floor area by use from each floor's use tag (struct.occupancy, measured as cost.takeoff measures it), dwelling units (elements tagged development.unit_type) and parking stalls (development.parking_stalls or civil.stall_count) from the model when drawn, else from the inputs; then hard cost (per ft2/m2, per unit or per stall), soft cost, land, total development cost, gross potential rent, vacancy, EGI, opex, NOI, yield on cost, value at the cap rate, profit, margin and residual land value. `sources` says whether each count came from the model or an input; `warnings` names untagged or unmapped floors, zero areas, inputs in conflict with the model's counts, and opex, vacancy or soft cost nobody gave (the figures then include none; give 0 to mean none); `table` is a printable summary.
 - [`cost.price`](#costprice): Price the working model's QTO quantities in-memory with one party's private CostSourceDef (supports Material, Crew Labor Hours, Equipment, Subcontract, Indirects & OH&P breakdowns).
 - [`cost.priceDelta`](#costpricedelta): Price a change order's quantity lines (`+184 ft of 26 25 00`) with one party's private CostSourceDef, in memory.
+- [`cost.layerTakeoff`](#costlayertakeoff): Measure each material layer of the walls, slabs and roofs: areaM2 and volumes in m³ by material, layer function, thickness and element kind, with the source elementIds.
+- [`cost.roofEdges`](#costroofedges): Measure ridge, hip, valley, eave and rake lengths of roofs, in mm along the slope, less the roof's own openings.
+- [`cost.roomTrim`](#costroomtrim): Measure baseboard and crown molding lengths by room, in mm, along the inside wall faces.
 - [`cost.repeatingAssembly`](#costrepeatingassembly): Count slats, boards or baffles at regular spacing on a flat, axis-aligned ceiling or slab without openings.
 - [`cost.roomWallFinishes`](#costroomwallfinishes): Measure the finish each wall shows a room, and how much of it: per room and wall face, the side of the wall the room is on, its material and which assignment it came from, height and what set it, gross area, openings and net area, in m².
 - [`cost.takeoff`](#costtakeoff): Compute native QTO totals from the working model grouped by classification code, stage, type/class, sizeGroup, and MEP system (`classId`, `systemId`, `systemKind` — separating e.g. domestic water vs refrigerant copper and sanitary vs condensate PVC).
@@ -621,6 +624,160 @@ export default defineScript({
     ];
     const priced = cost.priceDelta(ctx, deltas, "owner-csi", "owner-1", { sources: [book] });
     ctx.report("Change order priced", { coverage: priced.coverage.status, total: priced.total, noPrice: priced.noRate.map((l) => l.label) });
+  },
+});
+```
+
+</details>
+
+## cost.layerTakeoff
+
+Measure each material layer of the walls, slabs and roofs: areaM2 and volumes in m³ by material, layer function, thickness and element kind, with the source elementIds. A layer listed twice in its set counts twice. `space` says whether a layer is solid, framed (studs with space between) or an air-gap cavity. solidVolumeM3 is given for solid layers only; nominalVolumeM3 of a framed layer or cavity is the space, not framing or insulation material. Layers that miss the element's thickness by more than 10 mm or 2 % keep their areas, lose their volumes and are listed in thicknessMismatch. notMeasured names each element left out and why. Needs reads: { all: true }. Reads only, and overlaps cost.takeoff, so never add the two. Ceilings are not included.
+
+```ts
+layerTakeoff(ctx: ScriptContext, options?: LayerTakeoffOptions): LayerTakeoff
+```
+
+Topics: quantity takeoff, material layers, layer takeoff, material quantities, layer set, insulation area, gypsum area, drywall area, sheathing area, finish area, assembly, build-up, wall layers, roof layers, slab layers, volume by material, material list, cavity
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// npm run example -- layer-takeoff
+import { building, cost, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  // Every record: a wall whose door was not read would measure too large.
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const { mm } = units;
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: mm(0) });
+    const at = (x: number, y: number) => ({ x: mm(250000 + x), y: mm(280000 + y) });
+    const wall = (from: readonly [number, number], to: readonly [number, number], thickness: number, layerSet?: string) => building.wall(ctx, {
+      level, from: at(...from), to: at(...to), thickness: mm(thickness), height: mm(3000),
+      ...(layerSet ? { values: { "material.layer_set": layerSet } } : {}),
+    });
+    // Cedar 22, batt 140, block 90 and plaster 16: 268 mm.
+    const cedar = "architecture.ext_wall_cedar_rainscreen";
+    const south = wall([0, 0], [6000, 0], 268, cedar);
+    const room = [south, wall([6000, 0], [6000, 4000], 268, cedar), wall([6000, 4000], [0, 4000], 268, cedar), wall([0, 4000], [0, 0], 268, cedar)];
+    building.door(ctx, { wall: south, along: mm(3000), width: mm(900), height: mm(2100), mark: "LT-1" });
+    const thick = wall([9000, 0], [12000, 0], 328, cedar);
+    const plain = wall([9000, 3000], [12000, 3000], 150);
+
+    ctx.report("Four walls and a door", cost.layerTakeoff(ctx, { elementIds: room }));
+    ctx.report("Insulation only", cost.layerTakeoff(ctx, { elementIds: room, functions: ["insulation"] }).lines);
+    const problems = cost.layerTakeoff(ctx, { elementIds: [thick, plain] });
+    ctx.report("60 mm too thick for its layers", { mismatch: problems.thicknessMismatch, volumes: problems.lines.map((l) => l.nominalVolumeM3) });
+    ctx.report("No layers named", problems.notMeasured);
+    ctx.label("Measure the material layers of a small room");
+    ctx.note({ publicNote: "Net quantities with no waste. These lines overlap the ordinary takeoff, so do not add the two." });
+  },
+});
+```
+
+</details>
+
+## cost.roofEdges
+
+Measure ridge, hip, valley, eave and rake lengths of roofs, in mm along the slope, less the roof's own openings. For ridge cap, valley metal, eave drip edge and rake trim. Works on flat, shed, gable, hip and slope-zone roofs. totalsMm adds each kind; edges gives every one with its plan ends, plan length and the length openings took out. A shed's high side is high_edge and a face with no slope has flat_edge. Edges that fit none have kind null with a reason: pitch_change, step or skew_edge, and add up in unclassifiedMm. A step is where two faces part in height. They can slope differently along it, so it has a plan length only: lengthMm is null, and steps add up in stepPlanMm instead. Each roof is measured alone: where two roofs meet no valley is invented, and roofsNearby names the other roofs over the same plan to check by hand. notMeasured names a roof whose faces don't match its outline, such as a hip on an L shape. Opening perimeters, flashing laps and waste are not included. Needs reads: { all: true }. Reads only.
+
+```ts
+roofEdges(ctx: ScriptContext, spec?: { readonly roofIds?: readonly string[] }): RoofEdgeTakeoff
+```
+
+Topics: roof takeoff, ridge length, hip length, valley length, eave length, rake length, ridge cap, drip edge, roof trim, roof edge, fascia length, shed roof, gable roof, hip roof, quantity takeoff
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- roof-edges
+ * With --showcase and showcase set to true, measures the gable on Showcase A-1109 instead.
+ * Lengths run along the slope, less the roof's own openings.
+ */
+import { building, cost, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { showcase: { type: "boolean", default: false, label: "Measure the A-1109 gable in the Showcase" } },
+  run(ctx, params) {
+    let roofIds = ["a1109-roof"];
+    if (!params.showcase) {
+      ctx.note({ publicNote: "Build a gable, a hip and a shed roof to measure their edges." });
+      const level = building.level(ctx, { name: "Roof edge level", elevation: units.m(100) });
+      const rect = (x: number, y: number, width: number, depth: number) =>
+        [[x, y], [x + width, y], [x + width, y + depth], [x, y + depth]].map(([px = 0, py = 0]) => ({ x: units.m(px), y: units.m(py) }));
+      const roof = (form: "gable" | "hip" | "shed", x: number, holes: ReturnType<typeof rect>[] = []) =>
+        building.roof(ctx, { level, points: rect(x, 0, 10, 6), thickness: units.mm(250), form, slopeRise: 0.5, slopeDirectionDeg: 90, holes });
+      // The gable has a 1 m opening across its ridge.
+      roofIds = [roof("gable", 0, [rect(4, 2.5, 1, 1)]), roof("hip", 20), roof("shed", 40)];
+    }
+    const { roofs, notMeasured } = cost.roofEdges(ctx, { roofIds });
+    for (const r of roofs) ctx.report(`Roof ${r.roofId}, mm`, { ...r.totalsMm, unclassified: r.unclassifiedMm, stepsInPlan: r.stepPlanMm, takenOutByOpenings: r.edges.reduce((sum, e) => sum + (e.openingsMm ?? 0), 0), roofsNearby: r.roofsNearby });
+    ctx.report("Not measured", notMeasured);
+  },
+});
+```
+
+</details>
+
+## cost.roomTrim
+
+Measure baseboard and crown molding lengths by room, in mm, along the inside wall faces. Each run gives grossMm, deductedMm and netMm with its wall sourceIds and openings. Heights are above the room's level: baseboardHeight, and crown { top, height? }. An opening is deducted where it reaches the trim's height, by the width its outline has there, so a door breaks the baseboard, a window above it doesn't, and overlapping openings count once. Separation lines have no wall and are reported as virtualMm. netMm is null, with an unknown_opening or unsupported_host issue, when an opening can't be placed. A wall that doesn't cover the trim's height is left out and listed as wall_misses_trim. Only rooms found from their walls (building.spaceInWalls) have wall edges; notMeasured names the others. A room split by separation lines overlaps its parts, so don't add them. No waste, mitres, casework or free-standing columns. Needs reads: { all: true }. Reads only: it draws no trim.
+
+```ts
+roomTrim(ctx: ScriptContext, spec: RoomTrimSpec): RoomTrimTakeoff
+```
+
+Topics: baseboard, skirting, crown molding, cornice, room trim, trim length, millwork takeoff, wall base, linear feet, room perimeter, quantity takeoff, door deduction
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- room-trim
+ * With --showcase and showcase set to true, measures office 219 instead (Showcase A-103).
+ * Trim follows the inside wall faces. A door breaks the baseboard; an opening breaks the crown only if it reaches it.
+ */
+import { building, cost, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { showcase: { type: "boolean", default: false, label: "Measure office 219 in the Showcase" } },
+  run(ctx, params) {
+    let spaceIds = ["sp-219", "sp-219a", "sp-219b"];
+    if (!params.showcase) {
+      ctx.note({ publicNote: "Build a sample office to measure how doors, windows and openings change the trim lengths." });
+      const level = building.level(ctx, { name: "Trim level", elevation: units.m(100) });
+      const walls = building.walls(ctx, {
+        level, height: units.mm(3000), thickness: units.mm(200), closed: true,
+        points: [{ x: units.m(0), y: units.m(0) }, { x: units.m(6), y: units.m(0) }, { x: units.m(6), y: units.m(4) }, { x: units.m(0), y: units.m(4) }],
+      });
+      building.door(ctx, { wall: walls.element(1), along: units.m(2), width: units.mm(900), height: units.mm(2100) });
+      building.window(ctx, { wall: walls.element(3), along: units.m(3), width: units.mm(1200), height: units.mm(1200), sill: units.mm(900) });
+      building.opening(ctx, { wall: walls.element(1), along: units.m(4), width: units.mm(1000), height: units.mm(3000) });
+      spaceIds = [building.spaceInWalls(ctx, { level, inside: { x: units.m(3), y: units.m(2) }, number: "101", name: "Office" })];
+    }
+    const takeoff = cost.roomTrim(ctx, {
+      spaceIds,
+      baseboardHeight: units.mm(100),
+      crown: { top: units.mm(2700), height: units.mm(90) },
+    });
+    ctx.report("Room trim, mm", takeoff.rooms.map((r) => ({
+      room: `${r.number} ${r.name}`,
+      baseboard: r.baseboard && { gross: r.baseboard.grossMm, openings: r.baseboard.deductedMm, net: r.baseboard.netMm, issues: r.baseboard.issues },
+      crown: r.crown && { gross: r.crown.grossMm, openings: r.crown.deductedMm, net: r.crown.netMm, issues: r.crown.issues },
+      separationLines: r.virtualMm,
+    })));
+    ctx.report("Not measured", takeoff.notMeasured);
   },
 });
 ```

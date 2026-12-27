@@ -542,7 +542,7 @@ function sillAnchors(
     const d = { x: (wall.end.x - wall.start.x) / l, y: (wall.end.y - wall.start.y) / l }, across = { x: -d.y, y: d.x };
     const lowest = Math.min(...read.members.filter((m) => m.role === "bottom_plate").map((m) => m.z0));
     const short = a.short?.find((w) => w.wall === wallId), loads = a.loads?.find((w) => w.walls.includes(wallId));
-    if (short && l > 24 * IN + 1) add("not-short", "warning", `${wallId} is ${fine(l)} long. The exception for short walls between offset braced panels stops at 24 in, so it is bolted as any other.`, [wallId]);
+    if (short && l > 24 * IN + 1e-6) add("not-short", "warning", `${wallId} is ${fine(l)} long. The exception for short walls between offset braced panels stops at 24 in, so it is bolted as any other.`, [wallId]);
     if (a.design && a.loads?.length && !loads) { open = true; add("no-wall-loads", "warning", `No loads are stated on the bolts of ${wallId}, so their strength isn't checked. That isn't a load of zero.`, [wallId]); }
     for (const whole of read.members.filter((m) => m.role === "bottom_plate" && m.z0 < lowest + 1).sort((p, r) => p.u0 - r.u0)) {
       const blocked = read.members.filter((m) => m.role !== "bottom_plate" && m.z0 < whole.z1 + 80 && m.u1 > whole.u0 && m.u0 < whole.u1).map((m) => [m.u0 - a.clearIn * IN, m.u1 + a.clearIn * IN] as const);
@@ -556,7 +556,7 @@ function sillAnchors(
       const missing = { none: 0, shallow: 0, block: 0 };
       for (const [k, piece] of pieces.entries()) {
         const key = pieces.length > 1 ? `${whole.key}/${k + 1}` : whole.key, lengthMm = piece[1] - piece[0];
-        const placed = (short ? shortWallBolts(piece[0], piece[1], blocked) : null) ?? placeSillBolts(piece[0], piece[1], blocked, criteria);
+        const placed = (short ? shortWallBolts(piece[0], piece[1], blocked, l) : null) ?? placeSillBolts(piece[0], piece[1], blocked, criteria);
         if ("why" in placed) { open = true; plates.push({ wallId, plate: key, lengthMm, bolts: 0, widestGapMm: 0, why: placed.why }); add("no-bolts", "warning", `A ${fine(lengthMm)} sill plate of ${wallId} gets no bolts: ${placed.why}. Detail it by hand.`, [wallId]); continue; }
         for (const u of placed.at) laid.push({ u, piece, key });
         plates.push({ wallId, plate: key, lengthMm, bolts: placed.at.length, widestGapMm: Math.max(0, ...placed.at.slice(1).map((p, i) => p - (placed.at[i] ?? p))), why: placed.at.length ? null : `No bolt needed: a wall 12 in or shorter between offset braced panels (${short?.source ?? ""}).` });

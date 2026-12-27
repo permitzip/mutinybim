@@ -51,6 +51,8 @@ describe("plates", () => {
     expect(shortWallBolts(0, 24 * IN, [])).toEqual({ at: [12 * IN] });
     expect(shortWallBolts(0, 24 * IN, [[7 * IN, 17 * IN]])).toHaveProperty("why");
     expect(shortWallBolts(0, 25 * IN, [])).toBeNull();
+    expect(shortWallBolts(0, 8 * IN, [], 50 * IN)).toBeNull();
+    expect(shortWallBolts(0, 18 * IN, [], 50 * IN)).toBeNull();
   });
 });
 

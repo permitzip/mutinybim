@@ -188,16 +188,33 @@ export function checkFoundation(plan: FoundationPlan, design: Design | null, wal
     const [mx, my] = [acting[0] + still[0], acting[1] + still[1]];
     return { load, hx, hy, acting, still, mx, my, p: load > 0 ? (v.outline ? planePressure(v.outline, load, mx, my) : rigidPressureTwoWay(load, mx, my, v.along, v.across)) : null };
   };
+  // Apply the stated resistance to the same pressure envelope used for
+  // service bearing, with each strength combination evaluated independently.
+  const strengthPressure = (t: Tally, name: string, psf: number | null) => {
+    const resistance = d?.bearingStrength;
+    if (!resistance) return;
+    const label = "Soil resistance, strength level";
+    if (psf === null) {
+      t.skip("bearing_strength", label, `Under ${name} the soil pressure cannot be established by this model`);
+      return;
+    }
+    const limit = resistance.phi * resistance.nominalPsf;
+    t.put("bearing_strength", label, resistance.source, psf / limit, name, `Factored soil pressure is ${n0(psf)} psf against ${n0(limit)} psf`);
+  };
   const soil = (t: Tally, open: string[], combos: readonly LoadCombination[], v: OnSoil) => {
     if (!d) return { contact: 1, max: 0 };
     let contact = 1, max = 0;
     const pushed = casesIn(v.push, v.pushAcross).size > 0, turned = v.tipped ?? (pushed || casesIn(v.turn, v.turnAcross).size > 0), ways = stiffness(v, open);
+    const multiplier = (load: number, mx: number, my: number, factors: CaseValues) => ways.reduce<number | null>((n, w) => {
+      const k = w(load, w.way === "along" ? mx : my, factors);
+      return n === null || k === null ? null : n * k;
+    }, 1);
     for (const { name: plain, factors } of combos) {
       const name = plain + (v.where ?? ""), { load, hx, hy, acting, still, mx, my, p } = under(v, factors);
       if (load <= 0) { t.put("uplift", "Uplift", "ASCE 7 2.4", 1 + (1 - load / Math.max(1, v.weight)), name, `The footing lifts under ${name}: ${n0(-load)} lb more upward than down, its own weight counted`); contact = 0; continue; }
       if (!p) { t.skip("bearing_two_way", "Soil pressure, bent both ways", `Under ${name} the soil's pressure can't be balanced`); contact = 0; continue; }
       if (!p.stands) { t.put("bearing", "Soil pressure", d.soilSource, 9.99, name, `Under ${name} the load falls outside the footing`); contact = 0; continue; }
-      const peak = ways.reduce<number | null>((n, w) => { const k = w(load, w.way === "along" ? mx : my, factors); return n === null || k === null ? null : n * k; }, 1);
+      const peak = multiplier(load, mx, my, factors);
       if (peak === null) t.skip("bearing", "Soil pressure", v.outline ? "The pad isn't rigid on this soil, and that isn't worked out for an irregular outline. Make it thicker" : `Under ${name} the footing bends enough on this soil to lift at an edge, which the spring model doesn't cover. Make it thicker`);
       const q = p.max * (peak ?? 1);
       contact = Math.min(contact, p.contact); max = Math.max(max, q);
@@ -213,10 +230,13 @@ export function checkFoundation(plan: FoundationPlan, design: Design | null, wal
       } else if (d.stability) for (const [m, own, len] of [[acting[0], still[0], v.along], [acting[1], still[1], v.across]] as const) if (m) { const holds = (load * len) / 2 - Math.sign(m) * own; t.put("overturning", "Overturning", d.stability.source, holds > 0 ? (d.stability.factor * Math.abs(m)) / holds : 9.99, name, `Overturning: ${n0(Math.abs(m))} lb-ft against ${n0(holds)} lb-ft`); }
     }
     if (d.bearingStrength) {
-      const strength = combosFor(v.vertical, v.push, v.turn, v.pushAcross, v.turnAcross, v.offset), limit = d.bearingStrength.phi * d.bearingStrength.nominalPsf;
+      const strength = combosFor(v.vertical, v.push, v.turn, v.pushAcross, v.turnAcross, v.offset);
       if (typeof strength !== "string") for (const { name: plain, factors } of strength.strength) {
-        const name = plain + (v.where ?? ""), { p } = under(v, factors);
-        if (p?.stands) t.put("bearing_strength", "Soil resistance, strength level", d.bearingStrength.source, p.max / limit, name, `Factored soil pressure is ${n0(p.max)} psf against ${n0(limit)} psf`);
+        const name = plain + (v.where ?? ""), { p, load, mx, my } = under(v, factors);
+        if (p?.stands) {
+          const peak = multiplier(load, mx, my, factors);
+          strengthPressure(t, name, peak === null ? null : p.max * peak);
+        } else if (load > 0 && !p) strengthPressure(t, name, null);
         else t.put("bearing_strength", "Soil resistance, strength level", d.bearingStrength.source, 9.99, name, `Under ${name} the load falls outside the footing`);
       }
     }
@@ -290,6 +310,7 @@ export function checkFoundation(plan: FoundationPlan, design: Design | null, wal
     let max = ground.max;
     /** Greatest factored net pressure under a concentrated load, psi, by combination. */
     const local = new Map<string, number>();
+    if (points.length && d.bearingStrength && (!d.subgrade || s.arc || held)) strengthPressure(t, "concentrated loads", null);
     if (points.length && !d.subgrade) t.skip("points", "Concentrated loads", "Concentrated loads on the strip not checked: state the soil's modulus of subgrade reaction");
     else if (points.length && s.arc) t.skip("points", "Concentrated loads", "Concentrated loads on a curved strip aren't worked out here");
     else if (points.length && held) t.skip("points", "Concentrated loads", "Concentrated loads on a strip whose wall holds back soil aren't worked out here");
@@ -306,6 +327,12 @@ export function checkFoundation(plan: FoundationPlan, design: Design | null, wal
       for (const c of combos.strength) {
         const r = run(c, false);
         local.set(c.name, r.maxPressure);
+        if (d.bearingStrength) {
+          // The flexure result is net. Uniform self-weight adds pressure
+          // everywhere without adding curvature to the strip.
+          const ownPsf = (c.factors.dead ?? 0) * weight / b;
+          strengthPressure(t, c.name, r.minPressure * 144 + ownPsf < -1e-6 ? null : r.maxPressure * 144 + ownPsf);
+        }
         const plainCap = plainMoment(bIn, plainDepth(hIn), fc);
         if (lon?.success) {
           const { db, area } = bar(lon.data), depth = hIn - 3 - (d.strip?.transverse ? bar(barSizeSchema.catch("#4").parse(d.strip.transverse.size)).db : 0) - db / 2, steel = area * count, cap = flexureCapacity(steel, bIn, depth, fc, fy).phiMn;
@@ -523,6 +550,11 @@ export function checkFoundation(plan: FoundationPlan, design: Design | null, wal
       if (s.minPressure * 144 + own_ < -1e-6) t.skip("bearing", "Soil pressure", `Under ${c.name} part of the pad lifts as it bends on the soil, which the spring model doesn't cover. Make it thicker`);
       most = Math.max(most, psf);
       t.put("bearing", "Soil pressure", `${d.soilSource}; strip on soil springs`, psf / d.allowableBearingPsf, c.name, `Soil pressure is ${n0(psf)} psf against ${d.allowableBearingPsf} psf`);
+    }
+    if (d.bearingStrength && ks === undefined) strengthPressure(t, "combined pad loads without soil stiffness", null);
+    if (d.bearingStrength && bends) for (const c of combos.strength) for (const s of onSprings(c)) {
+      const ownPsf = ((c.factors.dead ?? 0) * weight) / (lx * ly);
+      strengthPressure(t, c.name, s.minPressure * 144 + ownPsf < -1e-6 ? null : s.maxPressure * 144 + ownPsf);
     }
     let note: string | null = !d.combined ? "state the combined pad's bars along it, top and bottom, and across it" : list.some((c) => !c.pedestal) ? "every column on it needs a pedestal" : null;
     if (!note && d.combined) {

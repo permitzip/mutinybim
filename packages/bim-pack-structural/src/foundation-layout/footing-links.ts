@@ -21,3 +21,10 @@ export function linkedIds(el: BimElement, key: string): readonly string[] {
   } catch { return []; }
 }
 export const foundationPart = (el: BimElement): string | null => { const v = valueOf(el, FOUNDATION_PART_KEY); return typeof v === "string" ? v : null; };
+
+/** A laid strip and a shared pad both can be oblong. Read what was placed. */
+export function laidFootingFamily(el: BimElement): "continuous" | "pad" | null {
+  if (el.kind !== "component" || !el.values?.[FOUNDATION_FOR_KEY]) return null;
+  if (el.classId === "struct.footing_pad") return "pad";
+  return el.classId === "struct.footing" ? "continuous" : null;
+}

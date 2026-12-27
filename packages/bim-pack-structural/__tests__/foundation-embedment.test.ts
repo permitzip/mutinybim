@@ -20,6 +20,8 @@ describe("depth check", () => {
     expect(depthCheck(23.9 * IN, "", 24 * IN, "", "source").status).toBe("short");
     expect(depthCheck(null, "no ground", 24 * IN, "", "source")).toMatchObject({ status: "not_checked", why: "no ground" });
     expect(depthCheck(999, "", null, "no frost depth", "source")).toMatchObject({ status: "not_checked", why: "no frost depth" });
+    expect(depthCheck(Infinity, "invalid", 0, "", "source").status).toBe("not_checked");
+    expect(depthCheck(0, "", -1, "invalid", "source").status).toBe("not_checked");
     // A confirmed depth of zero is a stated number, not a missing one.
     expect(depthCheck(0, "", 0, "", "source").status).toBe("met");
     expect(depthCheck(-1, "", 0, "", "source").status).toBe("short");
@@ -27,6 +29,12 @@ describe("depth check", () => {
 });
 
 describe("sill bolts", () => {
+  it("moves end bolts to leave four diameters and fit the requested count", () => {
+    expect(bolts(25)).toEqual([12, 14]);
+    expect(bolts(25, [[0, 10], [15, 25]])).toEqual([12, 14]);
+    expect(typeof bolts(25, [[0, 11.75], [13.25, 25]])).toBe("string");
+    expect(bolts(30, [], { ...rule, perPiece: 5 })).toEqual([12, 14, 16, 18, 20]);
+  });
   it("spaces bolts evenly between the two end bolts", () => {
     // 168 in: ends at 12 and 156, 144 between, two gaps of 72.
     expect(bolts(168)).toEqual([12, 84, 156]);

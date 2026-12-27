@@ -2,7 +2,8 @@
  * @jest-environment node
  *
  * A packaged unit run in whole stages in EnergyPlus 26.1, by running it. The
- * staged-unit-run example's unit serves a meeting room and an office on four
+ * staged-unit-run example's unit serves a meeting room and an office, with an
+ * exhausted restroom beside them that gets no supply air, on four
  * design days (humid, summer, cool and dry, winter):
  *
  * - every mode runs, at its stage's airflow and the stated outdoor airflow;
@@ -11,6 +12,8 @@
  * - water balances in the control room and across the mixing box;
  * - no compressor runs or rests for less than its minimum time;
  * - each mode starts and stops on the settings of the sequence of operation;
+ * - a unit that publishes drying only at stage 2 dries with both compressors on a cooling call;
+ * - a room that holds more heat and moisture swings less, and the coil takes out about the same;
  * - an ordinary run of the same rooms carries about the same load, and dries less;
  * - a schedule, a blow-through unit and a cooling-only unit each run as they should.
  *
@@ -29,7 +32,7 @@ import { KIT_EXAMPLE_SOURCES, RUNNER_CONTRACT } from "@permitzip/bim-script";
 import { LocalScriptRunner } from "@permitzip/bim-script-runner/local";
 import { runExample } from "../src/examples";
 import { createEnergyPlusAnalysisHandler } from "../src/scripts/analysis-runner";
-import { dayOf, STAGED_UNIT, withRoomSensor, withSettings, withType } from "./staged-unit-models";
+import { dayOf, driesAtStage2, STAGED_UNIT, withRoomSensor, withSettings, withType } from "./staged-unit-models";
 
 const REPO_ROOT = resolve(__dirname, "../../..");
 const REQUIRED = process.env.MUTINYBIM_ENERGYPLUS === "required";
@@ -105,9 +108,11 @@ describe("energyplus-staged-units", () => {
       readonly at: (key: string, variable: string, step: number) => number;
       readonly mode: (step: number) => string;
     }
+    /** Bare air changes fastest, so a day of it reaches every mode and every minimum time. */
+    const BARE_AIR = { heat: 1, moisture: 1, source: "bare air, to reach every mode" };
     /** No infiltration, so all outdoor air is the unit's. */
     const simulate = (from: ModelState, options: Partial<EpJsonCompileOptions> = {}, watch: (doc: Doc, zones: readonly string[]) => readonly (readonly [string, string])[] = () => []): Ran => {
-      const compiled = compileModelToEpJson(from, { hvacMode: "auto", infiltrationAch: 0, stagedUnits: [STAGED_UNIT], ...options });
+      const compiled = compileModelToEpJson(from, { hvacMode: "auto", infiltrationAch: 0, stagedUnits: [STAGED_UNIT], roomCapacitance: BARE_AIR, ...options });
       const doc = structuredClone(compiled.epJson) as unknown as Doc;
       watch(doc, [...compiled.zoneNameToSpaceId.keys()]).forEach(([key_value, variable_name], i) => { doc["Output:Variable"] = { ...doc["Output:Variable"], [`Test ${i}`]: { key_value, variable_name, reporting_frequency: "Timestep" } }; });
       const name = `run-${(count += 1)}`;
@@ -276,9 +281,10 @@ describe("energyplus-staged-units", () => {
       expect(seen.cooling_stage_1!.leastSensible).toBeGreaterThan(5000);
     });
 
-    it("balances the water in the control room and across the mixing box", () => {
+    /** The control room's water over each day: what is given off less what the unit takes, against what the room stores. Kilograms. */
+    const water = (main: Ran, multiple: number) => {
       const [n, c] = [nodes(main.doc), controlRoom(main.doc)];
-      for (const day of ["HUMID", "SUMMER", "DRY"]) {
+      return ["HUMID", "SUMMER", "DRY"].map((day) => {
         const steps = main.steps(day);
         let [given, taken, mixing] = [0, 0, 0];
         for (const i of steps) {
@@ -289,10 +295,46 @@ describe("energyplus-staged-units", () => {
           mixing = Math.max(mixing, Math.abs(oa * main.at(n.outdoor, W, i) + (all - oa) * main.at(n.back, W, i) - all * main.at(n.mixed, W, i)));
         }
         const w = (i: number | undefined): number => main.at(c.zone, "Zone Mean Air Humidity Ratio", i ?? 0);
-        const stored = c.volume * 1.18 * (w(steps.at(-1)) - w(steps[0]));
-        // Over 5 kg given off in the day, in kg.
-        expect([day, given > 5, Math.abs(given - taken - stored) / given < 0.015, mixing < 1e-9]).toEqual([day, true, true, true]);
+        const stored = multiple * c.volume * 1.18 * (w(steps.at(-1)) - w(steps[0]));
+        return { day, given, left: given - taken, stored, mixing };
+      });
+    };
+
+    it("balances the water in the control room and across the mixing box", () => {
+      for (const { day, given, left, stored, mixing } of water(main, 1)) {
+        // Over 5 kg given off in the day.
+        expect([day, given > 5, Math.abs(left - stored) / given < 0.015, mixing < 1e-9]).toEqual([day, true, true, true]);
       }
+    });
+
+    it("steadies the rooms by the heat and moisture they hold, and takes out about the same", () => {
+      const run = (heat: number, moisture = heat): Ran => simulate(model, { roomCapacitance: { heat, moisture } }, watchAll);
+      const assumed = simulate(model, { roomCapacitance: undefined as unknown as { heat: number } }, watchAll);
+      expect(assumed.units[0]?.roomCapacitance).toMatchObject({ heat: { multiple: 3, source: "assumed" }, moisture: { multiple: 10, source: "assumed" }, rooms: [] });
+      const runs = [main, run(3), run(6), run(10), assumed];
+      const [bare, three, six, ten] = runs;
+      for (const day of ["HUMID", "SUMMER"]) {
+        const starts = runs.map((r) => dayOf(r.units, day).compressors[1]!.starts);
+        const swing = runs.map((r) => { const d = dayOf(r.units, day); const t = d.rooms.find((x) => x.label === d.controlRoom)!.temperatureC; return t.most - t.least; });
+        const cooled = runs.map((r) => dayOf(r.units, day).coilEnergyWh.total);
+        // Fewer starts and a smaller swing at each step up. Between bare air and ten times it, stage 2 starts less than half as often.
+        for (const [less, more] of [[bare, three], [three, six], [six, ten]] as const) {
+          const [a, b] = [runs.indexOf(less!), runs.indexOf(more!)];
+          expect([day, a, starts[b]! < starts[a]!, swing[b]! < swing[a]! + 0.05]).toEqual([day, a, true, true]);
+        }
+        expect(starts[3]!).toBeLessThan(starts[0]! / 2);
+        expect(swing[3]!).toBeLessThan(swing[0]! * 0.8);
+        // The same rooms on the same day: the energy moves by less than 3%, however much they hold.
+        for (const e of cooled) expect(Math.abs(e / cooled[0]! - 1)).toBeLessThan(0.03);
+      }
+      // The room keeps ten times the moisture its air would, so its water balances with ten times the storage, and not with its air's.
+      const balance = (multiple: number): readonly number[] => water(assumed, multiple).map((d) => Math.abs(d.left - d.stored) / d.given);
+      expect(Math.max(...balance(10))).toBeLessThan(0.015);
+      expect(Math.max(...balance(1))).toBeGreaterThan(0.02);
+      // A room's own number reaches that room: the meeting room, which the unit doesn't follow, swings less.
+      const meeting = (r: Ran): number => { const t = dayOf(r.units, "SUMMER").rooms.find((x) => x.label.startsWith("S101"))!.temperatureC; return t.most - t.least; };
+      const own = simulate(model, { roomCapacitance: { ...BARE_AIR, rooms: { S101: { heat: 10 } } } });
+      expect(meeting(own)).toBeLessThan(meeting(main) * 0.9);
     });
 
     it("keeps every compressor's minimum run and off times", () => {
@@ -381,6 +423,32 @@ describe("energyplus-staged-units", () => {
       expect(day.limits).toContainEqual(expect.stringMatching(/no warm-up or cool-down before occupancy/));
       // Outdoor air is counted while the fan runs, so a night call with the damper closed is short of the need.
       expect(day.outdoorAir?.leastM3PerS).toBe(0);
+    });
+
+    it("dries with both compressors on a cooling call when only stage 2 has a subcooling table", () => {
+      const ran = simulate(driesAtStage2(model), {}, watchAll);
+      const { zone } = controlRoom(ran.doc);
+      const humidity = (i: number): number => ran.at(zone, "Zone Air Relative Humidity", i);
+      const steps = ["HUMID", "SUMMER"].flatMap((d) => ran.steps(d).slice(1));
+      const modes = new Set(steps.map((i) => ran.mode(i)));
+      expect([...modes].filter((m) => /^(subcooling|hot_gas).*_1$/.test(m))).toEqual([]);
+      expect(modes).toContain("subcooling_stage_2");
+      // Once the room reaches the humidity setpoint on a cooling call it dries, and doesn't cool normally until the release.
+      let [humid, missed, dried] = [false, 0, 0];
+      for (const i of steps) {
+        const [before, mode] = [humidity(i - 1), ran.mode(i)];
+        humid = before >= 55 || (humid && before > 50);
+        if (!humid) continue;
+        if (mode.startsWith("subcooling")) dried += 1;
+        if (mode.startsWith("cooling")) missed += 1;
+      }
+      expect(dried).toBeGreaterThan(20);
+      expect(missed / dried).toBeLessThan(0.1);
+      // It holds the room about as dry as the unit that can also dry at stage 1.
+      const most = (r: Ran): number | undefined => dayOf(r.units, "HUMID").rooms[0]?.relativeHumidityPct.most;
+      expect(most(ran)).toBeLessThan((most(main) ?? 0) + 3);
+      const seen = againstTheTable(ran, driesAtStage2(model), ["HUMID", "SUMMER"]);
+      for (const [mode, x] of Object.entries(seen)) expect([mode, x.totalOff < 1, x.sensibleOff < 2]).toEqual([mode, true, true]);
     });
 
     it("runs a blow-through unit in its own order, with the fan's heat in the air entering the coil", async () => {

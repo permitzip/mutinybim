@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { clipPolygonToConvex, fineLengthText, isConvexRing, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
+import { measureIn } from "@permitzip/bim-units";
+import { clipPolygonToConvex, fineLengthText, isConvexRing, planAreaCoverage, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
 import { computeButt } from "../footing-butt";
 import { outlineChords, type OutlineCorner } from "../footing-outline";
 import { along, arcEdge, arcHeading, arcLength, arcPoint, areaOf, band, cross, dot, endAgainst, keepSide, rect, sharedArea, sub, type WallArc } from "./strip-shapes";
@@ -479,6 +480,40 @@ export function planFoundation(input: FoundationPlanInputs): FoundationPlan {
     const [a, b] = [stemOf.get(j.between[0]), stemOf.get(j.between[1])];
     if (!a || !b || (j.kind !== "tee" && j.kind !== "cross")) continue;
     shared += a.thicknessMm * b.thicknessMm * Math.min(a.heightMm, b.heightMm) * (j.kind === "tee" ? 0.5 : 1) / (sines.get(j.between.join("|")) ?? 1);
+  }
+  // At grade-separated crossings the lower stem can run through both the upper
+  // footing and the upper stem. Give the upper solids priority. Sweep their
+  // actual outlines by height so several crossings never debit one stem twice.
+  const above = new Map<PlannedStem, { outline: readonly Vec2[]; bottom: number; top: number }[]>();
+  const stemBand = (s: PlannedStem) => {
+    const v = sub(s.end, s.start), len = Math.hypot(v.x, v.y);
+    return len > 0 ? band(s.start, { x: v.x / len, y: v.y / len }, 0, len, s.thicknessMm / 2) : [];
+  };
+  for (const j of joints) {
+    if (j.kind !== "over") continue;
+    const [lo, hi] = j.stepMm > 0 ? j.between : [j.between[1], j.between[0]] as const;
+    const lower = stemOf.get(lo), upper = stemOf.get(hi), strip = solidOf.get(hi);
+    if (!lower || !strip) continue;
+    const cuts = above.get(lower) ?? [];
+    cuts.push(strip);
+    if (upper) cuts.push({ outline: stemBand(upper), bottom: upper.baseMm, top: upper.baseMm + upper.heightMm });
+    above.set(lower, cuts);
+  }
+  for (const [stem, cuts] of above) {
+    const outline = stemBand(stem);
+    const z0 = stem.baseMm, z1 = z0 + stem.heightMm;
+    const levels = [z0, ...new Set(cuts.flatMap(c => [c.top, c.bottom]).filter(z => z > z0 && z < z1)), z1].sort((a, b) => a - b);
+    for (let i = 1; i < levels.length; i++) {
+      const bot = levels[i - 1]!, top = levels[i]!;
+      const active = cuts.filter(c => c.top > bot && c.bottom < top);
+      if (!active.length) continue;
+      const area = planAreaCoverage({ outline }, [], active);
+      if (typeof area === "string") {
+        add("error", "stem-overlap", [stem.hostId], `Can't measure the crossed stem under ${name(stem.hostId)}. ${area}`);
+        break;
+      }
+      shared += measureIn(area.coveredArea, "mm2") * (top - bot);
+    }
   }
   for (const p of pedestals) for (const s of stems) {
     const v = sub(s.end, s.start), len = Math.hypot(v.x, v.y);

@@ -11,13 +11,14 @@ import { peerReads } from "../elements/feature";
 import { CONNECTOR_END_TYPES_FEATURE, CONNECTOR_ROLE_FEATURE, LINKS_DESIGN_FEATURE, PARTS_CONNECTOR_DISPOSITIONS_FEATURE, PARTS_CONNECTOR_VALUES_FEATURE } from "./types";
 import { BUILTIN_CONNECTOR_IDS, BUILTIN_SERVICES, BUILTIN_SYSTEM_KIND_IDS } from "./builtin";
 import { BUILTIN_LIBRARY_VERSION } from "../library/builtin";
-import { GEOMETRY_PART_SKIN_1_FEATURE, GEOMETRY_SOLID_PROGRAM_2_FEATURE } from "../part-model/schema-2";
-import { GEOMETRY_PART_MECHANISM_1_FEATURE, isPartModel3, isSolidProgramModel, partModelHasSkins } from "../part-model/schema-3";
+import { GEOMETRY_PART_SKIN_1_FEATURE, GEOMETRY_PART_SKIN_2_FEATURE, GEOMETRY_SOLID_PROGRAM_2_FEATURE } from "../part-model/schema-2";
+import { GEOMETRY_PART_MECHANISM_1_FEATURE, isPartModel3, isSolidProgramModel, partModelHasFileSkins, partModelHasSkins } from "../part-model/schema-3";
 import { PARTS_POSITION_VALUES_FEATURE } from "../part-model/clearance";
-import { PARTS_MATERIALS_FEATURE } from "../materials/part-materials";
+import { MATERIALS_PAINT_2_FEATURE } from "../materials/painting";
+import { materialsNeedPaint2, PARTS_MATERIALS_FEATURE } from "../materials/part-materials";
 import { PARTS_INTERACTION_GRIPS_FEATURE } from "../part-model/grips";
 import { PARTS_BEHAVIORS_FEATURE } from "../part-model/behaviors";
-import { interactionNeedsFeature2, PARTS_INTERACTIONS_2_FEATURE, PARTS_INTERACTIONS_FEATURE } from "../part-model/interactions";
+import { interactionNeedsFeature2, interactionNeedsFeature3, PARTS_INTERACTIONS_2_FEATURE, PARTS_INTERACTIONS_3_FEATURE, PARTS_INTERACTIONS_FEATURE } from "../part-model/interactions";
 
 /**
  * Writers validate services at command time (MIGRATION-PLAN §3, §6
@@ -284,6 +285,12 @@ const PART_FEATURE_GATES: readonly PartFeatureGate[] = [
     cant: "doesn't store smooth skins that follow a part's bodies",
   },
   {
+    feature: GEOMETRY_PART_SKIN_2_FEATURE,
+    needed: (d) => partModelHasFileSkins(d.model),
+    unchanged: (n, p) => sameJson(p.model, n.model),
+    cant: "doesn't store skins whose surface is in a file",
+  },
+  {
     feature: PARTS_POSITION_VALUES_FEATURE,
     needed: (d) => Boolean(d.positions?.some((p) => p.values !== undefined || p.sweep !== undefined)),
     unchanged: (n, p) => sameJson(p.positions, n.positions),
@@ -308,6 +315,12 @@ const PART_FEATURE_GATES: readonly PartFeatureGate[] = [
     cant: "doesn't store parts with a level to turn, a wait or a mover",
   },
   {
+    feature: PARTS_INTERACTIONS_3_FEATURE,
+    needed: (d) => Boolean(d.interactions?.some(interactionNeedsFeature3)),
+    unchanged: (n, p) => sameJson(p.interactions, n.interactions),
+    cant: "doesn't store parts where using one thing moves another on the same part",
+  },
+  {
     feature: PARTS_BEHAVIORS_FEATURE,
     needed: (d) => d.behaviors !== undefined,
     unchanged: (n, p) => sameJson(p.behaviors, n.behaviors),
@@ -318,6 +331,12 @@ const PART_FEATURE_GATES: readonly PartFeatureGate[] = [
     needed: (d) => d.materials !== undefined,
     unchanged: (n, p) => sameJson(p.materials, n.materials),
     cant: "doesn't store parts with materials of their own",
+  },
+  {
+    feature: MATERIALS_PAINT_2_FEATURE,
+    needed: (d) => materialsNeedPaint2(d.materials),
+    unchanged: (n, p) => sameJson(p.materials, n.materials),
+    cant: "doesn't store materials with normal or shine paintings or a cutout",
   },
 ];
 

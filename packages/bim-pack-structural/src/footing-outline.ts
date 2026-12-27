@@ -29,7 +29,7 @@ export const FOOTING_OUTLINE_KEY = "struct.footing_outline";
 export const FOOTING_JOINED_KEY = "struct.footing_joined_from";
 
 export type Pt = Vec2;
-export type OutlineRead = { readonly kind: "none" } | { readonly kind: "ok"; readonly points: readonly Pt[] } | { readonly kind: "invalid"; readonly reason: string };
+export type OutlineRead = { readonly kind: "none" } | { readonly kind: "ok"; readonly points: readonly Pt[]; readonly curved?: boolean } | { readonly kind: "invalid"; readonly reason: string };
 
 export const signedArea = signedPolygonArea;
 export const polygonArea = (p: readonly Pt[]): number => Math.abs(signedArea(p));
@@ -75,7 +75,7 @@ export function readFootingOutline(values: unknown): OutlineRead {
   if (!isBentOutlineCorners(parsed)) return { kind: "invalid", reason: "the stored outline is not a list of [x, y] corners" };
   const points = outlineChords(parsed.map(([x, y, bulge]) => ({ x, y, ...(bulge ? { bulge } : {}) })));
   const problem = outlineProblem(points);
-  return problem ? { kind: "invalid", reason: problem } : { kind: "ok", points };
+  return problem ? { kind: "invalid", reason: problem } : { kind: "ok", points, ...(parsed.some(([, , bulge]) => !!bulge) ? { curved: true } : {}) };
 }
 
 /** The outline as stored text: counter-clockwise, rounded to 0.001 mm. Throws in words for an invalid one. */

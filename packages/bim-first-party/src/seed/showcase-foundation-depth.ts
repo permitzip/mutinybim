@@ -7,7 +7,7 @@ type ConcreteAnchorDesignInput = NonNullable<NonNullable<NonNullable<FoundationD
 import { foundationMarkTags, FOUNDATION_LAYOUT_GROUP, FOUNDATION_LAYOUT_IDS } from "./showcase-foundation-layout";
 
 /**
- * S-625: how deep S-624's footings bear below sloping ground, against a stated
+ * S-630: how deep S-629's footings bear below sloping ground, against a stated
  * frost depth and the IRC 2021 least depth, and the sill bolts of its north and
  * west walls with their strength (structural.foundationDepth). The ground is two
  * surfaces, the undisturbed one falling east through level finished grade, with
@@ -17,7 +17,7 @@ import { foundationMarkTags, FOUNDATION_LAYOUT_GROUP, FOUNDATION_LAYOUT_IDS } fr
  * the footing. The adhesive anchor of the second fails on purpose. A second
  * review asks what a deeper frost depth would take: insulation by R403.3.
  *
- * It adds the ground, two framing sets and the reviews to S-624's house. Every
+ * It adds the ground, two framing sets and the reviews to S-629's house. Every
  * depth, load and strength is synthetic.
  */
 const IN = 25.4;
@@ -88,11 +88,11 @@ export function showcaseFoundationDepth(): readonly Command[] {
     },
   });
   const review = (id: string, e: ReturnType<typeof foundationDepthValues>, x: number) => {
-    if ("refused" in e) throw new Error(`S-625: ${e.refused}`);
+    if ("refused" in e) throw new Error(`S-630: ${e.refused}`);
     return component(id, FOUNDATION_DEPTH_CATEGORY, FOUNDATION_DEPTH_CLASS, x, 8, Object.fromEntries(Object.entries(e.values).flatMap(([k, v]) => (v === null ? [] : [[k, v]]))));
   };
   return [
-    ground(ids.undisturbed, "S-625 undisturbed ground", "existing", 0, -12), ground(ids.finished, "S-625 finished ground", "proposed", -6, -6),
+    ground(ids.undisturbed, "S-630 undisturbed ground", "existing", 0, -12), ground(ids.finished, "S-630 finished ground", "proposed", -6, -6),
     ...ids.walls.map((wall, i) => component(ids.framing[i] ?? "", WALL_FRAMING_CATEGORY, WALL_FRAMING_CLASS, i === 0 ? 18 : 0, i === 0 ? 24 : 12, {
       [FRAMING_KEYS.wall]: wall, [FRAMING_KEYS.studSize]: "2x6", [FRAMING_KEYS.studSpacing]: 16 * IN, [FRAMING_KEYS.topPlates]: 2, [FRAMING_KEYS.bearing]: "bearing", [FRAMING_KEYS.headerSize]: "2-2x10", [FRAMING_KEYS.jacksPerSide]: 1,
     })),
@@ -105,7 +105,7 @@ export function showcaseFoundationDepthSheet(): readonly Command[] {
   const sheetId = FOUNDATION_DEPTH_SHEET_ID_S618;
   const above = [...F.walls, F.partition, ...F.posts, ...ids.framing];
   return [
-    { type: "create_group", groupId: FOUNDATION_DEPTH_GROUP, name: "S-625 Foundation Depth", description: "The ground, sill bolts and depth review of S-624's synthetic house; shown only on S-625.", defaultVisibility: "hide" },
+    { type: "create_group", groupId: FOUNDATION_DEPTH_GROUP, name: "S-630 Foundation Depth", description: "The ground, sill bolts and depth review of S-629's synthetic house; shown only on S-630.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", groupId: FOUNDATION_DEPTH_GROUP, ids: [ids.undisturbed, ids.finished, ...ids.framing, ids.review, ids.insulated] },
     { type: "create_view", viewId: ids.plan, name: "Foundation Depth and Sill Bolts", viewType: "floor_plan", crop: { min: at(-12, -13), max: at(49, 35) }, props: { ...show, hiddenElementIds: [...above, ids.undisturbed, ids.finished, ids.insulated], discipline: "structure", level: "Level 1", scale: 48, detailLevel: "medium" } } as Command,
     ...foundationMarkTags(ids.plan, "tag-s618"),
@@ -113,11 +113,11 @@ export function showcaseFoundationDepthSheet(): readonly Command[] {
       type: "create_view", viewId: ids.section, name: "Across the Footings", viewType: "section", crop: { min: { x: 0, y: -4 * FT }, max: { x: 54 * FT, y: 1 * FT } },
       props: { ...show, hiddenElementIds: [...above, ids.undisturbed, ids.finished, ids.insulated], discipline: "structure", scale: 48, section: { start: at(-6, 6), end: at(48, 6), depthMm: 8 * FT, direction: 1, referencingViewId: ids.plan, showInDisciplines: ["structure"] } },
     } as Command,
-    { type: "create_sheet", sheetId, number: "S-625", name: "FOUNDATION DEPTH AND SILL BOLTS", discipline: "structure", group: "Structural", sortOrder: 367.9990234375 },
+    { type: "create_sheet", sheetId, number: "S-630", name: "FOUNDATION DEPTH AND SILL BOLTS", discipline: "structure", group: "Structural", sortOrder: 367.9990234375 },
     { type: "place_viewport", viewportId: "vp-s618-plan", sheetId, viewId: ids.plan, center: { x: 215, y: 185 } },
     { type: "place_viewport", viewportId: "vp-s618-section", sheetId, viewId: ids.section, center: { x: 205, y: 390 } },
     ...([
-      ["calc-s618-depth", ids.review, "FOUNDATION DEPTH (SYNTHETIC)", "depths", 440, 24], ["calc-s618-insulated", ids.insulated, "IF THE FROST DEPTH WERE 3 FT: S624-F3 WITH INSULATION (SYNTHETIC)", "depths", 440, 358],
+      ["calc-s618-depth", ids.review, "FOUNDATION DEPTH (SYNTHETIC)", "depths", 440, 24], ["calc-s618-insulated", ids.insulated, "IF THE FROST DEPTH WERE 3 FT: S629-F3 WITH INSULATION (SYNTHETIC)", "depths", 440, 358],
       ["calc-s618-anchorage", ids.review, "SILL BOLTS AND HOLD-DOWNS (SYNTHETIC)", "anchorage", 620, 116],
     ] as const).map(([itemId, subjectId, title, show, x, y]) => ({
       type: "add_field_block", itemId, sheetId, at: { x, y }, textSize: 2,
