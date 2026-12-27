@@ -8,18 +8,18 @@ const IN = 25.4;
 const X0 = 270_000;
 const Y0 = 281_000;
 
-export const VENT_OPEN_ENDS_SYSTEM = "sys-p118-vent";
-export const VENT_OPEN_ENDS_DRAIN_SYSTEM = "sys-p118-drain";
+export const VENT_OPEN_ENDS_SYSTEM = "sys-p119-vent";
+export const VENT_OPEN_ENDS_DRAIN_SYSTEM = "sys-p119-drain";
 /** Goes up through the roof. */
-export const VENT_END_THROUGH = "p118-vent-a";
+export const VENT_END_THROUGH = "p119-vent-a";
 /** Ends open between the ceiling and the roof. */
-export const VENT_END_ATTIC = "p118-vent-b";
+export const VENT_END_ATTIC = "p119-vent-b";
 /** Ends open in the room, under the ceiling. */
-export const VENT_END_ROOM = "p118-vent-c";
+export const VENT_END_ROOM = "p119-vent-c";
 /** Ends in the same attic with a cap, for a later floor. */
-export const VENT_END_CAPPED = "p118-vent-d";
-export const VENT_OPEN_ENDS_SHEET = "sheet-p118";
-export const VENT_OPEN_ENDS_ELEVATION = "view-p118-vent-ends";
+export const VENT_END_CAPPED = "p119-vent-d";
+export const VENT_OPEN_ENDS_SHEET = "sheet-p119";
+export const VENT_OPEN_ENDS_ELEVATION = "view-p119-vent-ends";
 
 const VENT = { id: VENT_OPEN_ENDS_SYSTEM, kind: "vent" as const, name: "Vent ends demo" };
 const DRAIN = { id: VENT_OPEN_ENDS_DRAIN_SYSTEM, kind: "sanitary" as const, name: "Vent ends demo drain" };
@@ -37,20 +37,20 @@ const VENTS: readonly { readonly id: string; readonly x: number; readonly topFt:
 const cover = [pt(X0, Y0 - 3 * FT), pt(X0 + 16 * FT, Y0 - 3 * FT), pt(X0 + 16 * FT, Y0 + 3 * FT), pt(X0, Y0 + 3 * FT)];
 
 /**
- * P-118: four 3" vents off one drain, under one ceiling and one roof. A goes
+ * P-119: four 3" vents off one drain, under one ceiling and one roof. A goes
  * through the roof. B ends open in the attic and C in the room below, and the
- * vent-roof-terminal check reports both. D ends in the attic with a cap and is
+ * vent-roof-review check reports both. D ends in the attic with a cap and is
  * left alone. Synthetic, on its own systems, far outside the campus and hidden
  * in every other view.
  */
 export function showcaseVentOpenEndRuns(): readonly Command[] {
   return [
-    { type: "create_element", elementId: "p118-roof", levelId: "L1", kind: "architecture.roof", placement: { kind: "area", outline: cover }, size: { thicknessMm: ROOF_THICKNESS_MM }, values: { "architecture.base_offset_mm": Math.round(ROOF_BASE_FT * FT) } },
-    { type: "create_ceiling", ceilings: [{ ceilingId: "p118-ceiling", levelId: "L1", outline: cover, heightMm: Math.round(CEILING_FT * FT) }] },
-    { type: "route_run", idPrefix: "p118-drain", levelId: "L1", domain: "pipe", size: pvc(4), system: DRAIN, elevationMm: Math.round(-1 * FT), slopeInPerFt: 0.25, flow: "with_points", points: [pt(X0, Y0), pt(X0 + 16 * FT, Y0)] },
+    { type: "create_element", elementId: "p119-roof", levelId: "L1", kind: "architecture.roof", placement: { kind: "area", outline: cover }, size: { thicknessMm: ROOF_THICKNESS_MM }, values: { "architecture.base_offset_mm": Math.round(ROOF_BASE_FT * FT) } },
+    { type: "create_ceiling", ceilings: [{ ceilingId: "p119-ceiling", levelId: "L1", outline: cover, heightMm: Math.round(CEILING_FT * FT) }] },
+    { type: "route_run", idPrefix: "p119-drain", levelId: "L1", domain: "pipe", size: pvc(4), system: DRAIN, elevationMm: Math.round(-1 * FT), slopeInPerFt: 0.25, flow: "with_points", points: [pt(X0, Y0), pt(X0 + 16 * FT, Y0)] },
     ...VENTS.map((v): Command => ({
       type: "route_run", idPrefix: v.id, levelId: "L1", domain: "pipe", size: pvc(3), system: VENT, elevationMm: Math.round(v.topFt * FT),
-      from: { kind: "run_branch", segmentId: "p118-drain-s1", face: "top" },
+      from: { kind: "run_branch", segmentId: "p119-drain-s1", face: "top" },
       points: [pt(X0 + v.x * FT, Y0), { ...pt(X0 + v.x * FT, Y0), elevationMm: Math.round(v.topFt * FT) }],
       ...(v.capped ? { capEnd: true } : {}),
     })),
@@ -59,16 +59,16 @@ export function showcaseVentOpenEndRuns(): readonly Command[] {
 
 /** The sheet, its elevation and its note, with every piece kept to that view. Run after `showcaseVentOpenEndRuns`. */
 export function showcaseVentOpenEndSheet(model: ModelState): readonly Command[] {
-  const groupId = "group-p118-vent-ends";
+  const groupId = "group-p119-vent-ends";
   const base = levelElevationOf(model.elements, "L1");
   const ids = [
-    "p118-roof",
-    "p118-ceiling",
+    "p119-roof",
+    "p119-ceiling",
     ...elementsOfKind(model.elements, "run_segment").map((el) => el.id),
     ...elementsOfKind(model.elements, "run_fitting").map((el) => el.id),
-  ].filter((id) => id.startsWith("p118-"));
+  ].filter((id) => id.startsWith("p119-"));
   return [
-    { type: "create_group", groupId, name: "P-118 Vent Ends", description: "Four vents under one ceiling and one roof; shown only on P-118.", defaultVisibility: "hide" },
+    { type: "create_group", groupId, name: "P-119 Vent Ends", description: "Four vents under one ceiling and one roof; shown only on P-119.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", ids, groupId },
     {
       type: "create_view",
@@ -88,19 +88,19 @@ export function showcaseVentOpenEndSheet(model: ModelState): readonly Command[] 
       type: "add_drawing_item", itemId: `tag-${v.id}`, ownerId: VENT_OPEN_ENDS_ELEVATION, shape: "text",
       points: [pt((v.x + 3.3) * FT, base + (v.topFt - 0.7) * FT)], text: v.label, textSize: 2.4,
     })),
-    { type: "create_sheet", sheetId: VENT_OPEN_ENDS_SHEET, number: "P-118", name: "VENTS THAT END OPEN BELOW THE ROOF", discipline: "plumbing", group: "Plumbing", sortOrder: 617 },
-    { type: "place_viewport", viewportId: "vp-p118-vent-ends", sheetId: VENT_OPEN_ENDS_SHEET, viewId: VENT_OPEN_ENDS_ELEVATION, center: { x: 330, y: 260 }, scale: 24 },
+    { type: "create_sheet", sheetId: VENT_OPEN_ENDS_SHEET, number: "P-119", name: "VENTS THAT END OPEN BELOW THE ROOF", discipline: "plumbing", group: "Plumbing", sortOrder: 619 },
+    { type: "place_viewport", viewportId: "vp-p119-vent-ends", sheetId: VENT_OPEN_ENDS_SHEET, viewId: VENT_OPEN_ENDS_ELEVATION, center: { x: 330, y: 260 }, scale: 24 },
     {
       type: "create_text_note",
-      itemId: "note-p118-vent-ends",
+      itemId: "note-p119-vent-ends",
       ownerId: VENT_OPEN_ENDS_SHEET,
       at: { x: 45, y: 55 },
       width: 520,
       paragraphs: [
         { runs: [{ text: "SHOWCASE: VENTS THAT END OPEN BELOW THE ROOF (ELEVATION BELOW, LEFT TO RIGHT: A, B, C, D)", bold: true }] },
         { runs: [{ text: "Four 3\" PVC vents rise off one 4\" drain, under a ceiling at 9 ft and a flat roof. A goes up through the roof. B ends open in the attic at 11 ft. C ends open in the room at 8 ft. D ends in the attic at 11 ft with a cap, for later use." }] },
-        { runs: [{ text: "The vent-roof-terminal check reports B and C: each vent pipe ends open below the top of the roof modeled over it. It reports nothing for A or D. An air admittance valve, a cap or a connection point on the end also leaves a vent out." }] },
-        { runs: [{ text: "Run it: checks.clashes(ctx, { onlyRules: [\"vent-roof-terminal\"], scope: \"all\" }). It compares heights with the roof drawn in this model. It does not check how far a vent stands above the roof, or its distance from openings." }] },
+        { runs: [{ text: "The vent-roof-review check reports B and C: each vent pipe ends open below the top of the roof modeled over it. It reports nothing for A or D. An air admittance valve, a cap or a connection point on the end also leaves a vent out." }] },
+        { runs: [{ text: "Run it: checks.clashes(ctx, { onlyRules: [\"vent-roof-review\"], scope: \"all\" }). It compares heights with the roof drawn in this model. It does not check how far a vent stands above the roof, or its distance from openings." }] },
       ],
     },
   ];
