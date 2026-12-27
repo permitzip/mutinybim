@@ -1,7 +1,7 @@
 # Script kit public shape. Written by packages/bim-script/__tests__/public-shape.test.ts;
 # rewrite with UPDATE_GOLDEN=1 and commit the result. See docs/COMPATIBILITY.md.
 
-## Kit functions (1081: name :: signature)
+## Kit functions (1082: name :: signature)
 PartBuilder.airPressureDrop :: airPressureDrop(spec: AirPressureDrop): PartBuilder
 PartBuilder.avatar :: avatar(spec?: PartAvatarSpec): PartBuilder
 PartBuilder.behavior :: behavior(spec: PartBehavior): PartBuilder
@@ -148,6 +148,7 @@ building.loadTemplates :: loadTemplates(ctx: ScriptContext): readonly LoadTempla
 building.lock :: lock(ctx: ScriptContext, elementIds: string | readonly string[], reason?: string): void
 building.lockCategory :: lockCategory(ctx: ScriptContext, category: string, locked?: boolean): void
 building.lockableCategories :: lockableCategories(): readonly LockableCategory[]
+building.lookInside :: lookInside(ctx: ScriptContext, spec: LookInsideSpec): LookInsideResult
 building.matchSchedule :: matchSchedule(ctx: ScriptContext, spec: ScheduleMatchSpec): ScheduleMatch
 building.materialFlow :: materialFlow(ctx: ScriptContext, spec: MaterialFlowSpec): MaterialFlowReport
 building.materials :: materials(ctx?: ScriptContext): readonly { readonly id: string; readonly name: string; readonly category?: string; readonly color: string; readonly pattern?: string; readonly thermalConductivityWPerMK?: number; readonly densityKgPerM3?: number; readonly specificHeatJPerKgK?: number; readonly shgc?: number }[]
