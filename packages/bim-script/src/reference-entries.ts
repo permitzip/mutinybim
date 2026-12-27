@@ -335,6 +335,13 @@ export default defineScript({
     example: exactCurrencyExample,
   },
   {
+    name: "cost.coatingQuantities",
+    summary: "Work out how much paint, primer, sealer or other coating covers measured areas: area × coats ÷ coverage, then × (1 + waste). Each product gives its areas with labels, whole coats, coverage as a pair (this volume covers this area, for one coat), waste as a ratio, and optionally containerVolume. Returns the inputs, appliedVolume, wasteVolume and unrounded requiredVolume, a share for each area, and containers { count, purchaseVolume, leftoverVolume } rounded up once for the product, never per room. Metric and US units mix; gal is the US gallon. Coverage and waste are required and never assumed: take them from the product's data sheet. Areas must be measured net areas before waste, such as a room's net wall finish area; one that already includes a waste allowance would count it twice. A product listed twice is refused. Needs no model and edits nothing.",
+    signature: "coatingQuantities(products: readonly CoatingProduct[]): readonly CoatingQuantity[]",
+    topics: ["paint quantity", "how many gallons", "how many litres", "coating", "primer", "sealer", "coverage rate", "spreading rate", "coats of paint", "paint cans", "floor coating", "epoxy", "waste factor", "quantity takeoff"],
+    example: kitExampleSource("coating-quantities"),
+  },
+  {
     name: "cost.convertCurrency",
     summary: "Preserve an approved native amount beside a pinned currency view. The quote is in major units, with one rounding into the target minor unit.",
     signature: "convertCurrency(approvedNative: Money, fx: PinnedCurrencyRate): PinnedCurrencyView",
@@ -2121,7 +2128,7 @@ export default defineScript({
   },
   {
     name: "building.sweepAlongWall",
-    summary: "`building.sweep` along one face of a straight wall, from its start to its end: a band course, sill line or cornice on one facade; returns its id. `side` is the face: `\"left\"` / `\"right\"` of the wall's start → end, or `\"exterior\"` (the face its `material.exterior_side` value names; refused when it names none). `height` is the path's height above the wall's base; absent, the wall's top. `extend` runs it past both ends (to the outside corners of an 8 in. wall, `units.in(4)`). The sweep doesn't follow the wall when the wall moves later.",
+    summary: "`building.sweep` along one face of a straight wall, from its start to its end: a band course, sill line or cornice on one facade; returns its id. `side` is the face: `\"left\"` / `\"right\"` of the wall's start → end, or `\"exterior\"` (the face its `material.exterior_side` value names; refused when it names none). `height` is the path's height above the wall's base; absent, the wall's top. `extend` runs it past both ends (to the outside corners of an 8 in. wall, `units.in(4)`). The sweep doesn't move with the wall. Use checks.clashes with onlyRules: ['architecture.sweep_wall_alignment'] to find trim that no longer matches. Free sweeps are left alone.",
     signature: "sweepAlongWall(ctx: ScriptContext, wallId: string, spec: { readonly section: readonly PlanPoint[]; readonly side: 'left' | 'right' | 'exterior'; readonly height?: Measure; readonly extend?: Measure; readonly material?: string; readonly mark?: string; readonly id?: string }): string",
     example: kitExampleSource("mediterranean-facade"),
     topics: ["sweep", "wall sweep", "sweep along wall", "band course", "string course", "sill course", "cornice", "trim", "facade"],
