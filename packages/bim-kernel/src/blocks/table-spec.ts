@@ -306,7 +306,8 @@ export function blockTableSpec(input: BlockTableInput): BlockTableSpec {
   if (input.kind === "record_set") {
     // Store a detached copy of the entire JSON wire value in the model's
     // realm. Host structuredClone may return foreign objects in an embedded editor.
-    return JSON.parse(JSON.stringify(input)) as RecordSetTableSpec;
+    const detached: unknown = JSON.parse(JSON.stringify(input));
+    return recordSetTableInputSchema.parse(detached);
   }
   if (input.kind === "spec_sheet") {
     const graphics = cleanSheetTableGraphics(input.graphics);
