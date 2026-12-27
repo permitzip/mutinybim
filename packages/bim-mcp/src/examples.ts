@@ -7,7 +7,7 @@ import { copyOfShowcase } from "@permitzip/bim-first-party/seed";
 import { DEFAULT_SETTINGS, elementValues, isReadonlyArray, parseBranchModelId, type ModelState } from "@permitzip/bim-kernel";
 import { scriptReadsSchema } from "@permitzip/bim-library";
 import type { ScriptReport } from "@permitzip/bim-script";
-import { hostDecidedApproval } from "./approvals";
+import { APPROVAL_ANSWER_MS, hostDecidedApproval } from "./approvals";
 import { starterModel } from "./cli";
 import { createLocalHost, LOCAL_RUNS_WHERE, startInMemoryModelServer, type LocalHostOptions } from "./local";
 import { LOCAL_PROJECT_ID, LOCAL_SCHEMAS } from "./schemas";
@@ -101,12 +101,16 @@ export async function callCore(client: Client, name: string, args: Body, timeout
 
 /**
  * A pending apply is still running on this connection. Follow only its exact receipt, within one RPC budget.
- * Time the person takes to decide is extra, up to `approvalWaitMs`; the save then has a full budget of its own.
+ * That budget is for the work. When the person is asked over this connection, their time to answer comes on
+ * top of it: leaving first would close the question, or miss the save after a yes near the end. An approval
+ * on a page (`approval_url`) stays open without us, so it adds nothing.
  */
-async function applyAndWait(client: Client, args: Body, approvalWaitMs = 0): Promise<Body> {
-  let deadline = performance.now() + CORE_TIMEOUT_MS;
-  const latest = deadline + approvalWaitMs;
-  let deciding = false;
+async function applyAndWait(client: Client, args: Body): Promise<Body> {
+  const started = performance.now();
+  const workDeadline = started + CORE_TIMEOUT_MS;
+  let deadline = workDeadline;
+  let askingSince: number | undefined;
+  let waitedMs = 0;
   let id: string | undefined;
   const unconfirmed = (): Body => ({
     status: "pending", ...(id ? { apply_id: id } : {}),
@@ -114,15 +118,14 @@ async function applyAndWait(client: Client, args: Body, approvalWaitMs = 0): Pro
   });
   for (;;) {
     // Limit the request rate even if a host immediately returns pending.
-    if (id) await new Promise(resolve => setTimeout(resolve, Math.min(deciding ? 1_000 : 250, Math.max(0, deadline - performance.now()))));
+    if (id) await new Promise(resolve => setTimeout(resolve, Math.min(250, Math.max(0, deadline - performance.now()))));
     const remaining = Math.floor(deadline - performance.now());
     if (remaining <= 0) return unconfirmed();
     let result: Body;
     try {
       result = await callCore(client, "bim_apply_output", args, remaining);
     } catch (error) {
-      // The answer was late or lost on the way. The save may still have landed, so this is never a refusal.
-      if (error instanceof McpError && (error.code === ErrorCode.RequestTimeout || error.code === ErrorCode.ConnectionClosed)) return unconfirmed();
+      if (error instanceof McpError && error.code === ErrorCode.RequestTimeout) return unconfirmed();
       throw error;
     }
     if (result.status !== "pending" && result.status !== "saved") return result;
@@ -132,8 +135,17 @@ async function applyAndWait(client: Client, args: Body, approvalWaitMs = 0): Pro
     if (result.status === "saved") return result;
     if (typeof result.apply_id !== "string" || !result.apply_id.trim()) return unconfirmed();
     id = result.apply_id;
-    deciding = approvalWaitMs > 0 && result.waiting_for === "approval";
-    if (deciding) deadline = Math.min(latest, performance.now() + CORE_TIMEOUT_MS);
+    // Keep polling during the question. Once it closes, credit only the observed
+    // wait, sharing one allowance across all approval intervals for this receipt.
+    const now = performance.now();
+    if (result.waiting_for === "approval" && result.approval_url === undefined) {
+      askingSince ??= now;
+      deadline = workDeadline + APPROVAL_ANSWER_MS;
+    } else if (askingSince !== undefined) {
+      waitedMs = Math.min(APPROVAL_ANSWER_MS, waitedMs + (now - askingSince));
+      askingSince = undefined;
+      deadline = workDeadline + waitedMs;
+    }
   }
 }
 
@@ -210,8 +222,6 @@ interface ScriptOptions {
   /** bim_run_script's `clashes` option, as an agent sends it (e.g. `{ scope: "touched", types: ["hard"] }`). */
   clashes?: boolean | Readonly<Record<string, unknown>>;
   beforeApply?: () => void;
-  /** How long to wait for a person asked on this connection to decide, beyond the usual three minutes. Default: no longer. */
-  approvalWaitMs?: number;
   /** Never infer permission to save a firm library script from a model apply. */
   partSaveAs?: { key: string; name: string; version: string };
   /**
@@ -255,7 +265,7 @@ export async function runConnectedScript(client: Client, model: { model_id: stri
     return { ok: applied.status === "saved", stage: "bim_save_part_type", checked, preview, applied };
   }
   options.beforeApply?.();
-  const applied = await applyAndWait(client, args, options.approvalWaitMs);
+  const applied = await applyAndWait(client, args);
   return { ok: applied.status === "saved", stage: "bim_apply_output", checked, preview, applied };
 }
 
