@@ -16,7 +16,7 @@ import { resolve } from "node:path";
 import { promisify } from "node:util";
 import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { IFC_MESH_PART_IDS } from "../../bim-first-party/src/seed/showcase-ifc-mesh";
-import { withShowcaseFixture } from "../../bim-first-party/testing/showcase";
+import { cutTo, withShowcaseFixture } from "../../bim-first-party/testing/showcase";
 import { parseCadFile } from "@permitzip/bim-cad";
 import { danglingReferences, entityCounts, exportIfc, importIfc, readStep, type StepToken } from "@permitzip/bim-ifc";
 import { buildSheetSceneFor, buildViewScene, builtinPartType, dimensionLabels, elementsAabb, executeCommand, fieldText, gridArcOf, landImport, lengthText, measureElement, meshFileBodyOf, partConnector, ringPoint, runNeighbours, sceneToSvg, segmentRings, sheetDrawingArea, withUpgradePolicy, type BimElement, type DrawingItem, type ModelState } from "@permitzip/bim-kernel";
@@ -961,7 +961,15 @@ describe("examples: every showcase script runs through the core tools", () => {
     const clashes = { scope: "touched", types: ["hard"], detail: "compact", compare: true };
     const pair = ["g911-cornice", "g911-pergola-1"];
     const sorted = (ids: readonly string[]) => [...ids].sort();
-    const lowered = await runScriptThroughCoreTools(freshShowcase("type-edit-reach"), source, { repoRoot: REPO_ROOT, apply: true, clashes });
+    // Sibling showcase-type-edit-reach-g911.test.ts checks the whole campus
+    // for neighbours and the same single collision. Keep the complete G-911
+    // study and its dependencies within the real post-save check budget.
+    const campus = freshShowcase("type-edit-reach");
+    const study = cutTo(campus, Object.keys(campus.elements).filter((id) => id.includes("g911")));
+    for (const id of ["g911-pergola-1", "g911-pergola-2"]) {
+      expect(study.elements[id]).toMatchObject({ kind: "part", typeId: "g911-pergola-type" });
+    }
+    const lowered = await runScriptThroughCoreTools(study, source, { repoRoot: REPO_ROOT, apply: true, clashes });
     expect(lowered.preview).toMatchObject({ status: "previewed", clashes: { scope: "touched", total: 1, by_rule: { "clash-hard": 1 } } });
     expect(lowered.preview?.report).toContainEqual({ label: "G-911 | touched-scope clashes", value: [pair] });
     const changes = (lowered.preview?.clashes as ClashReport).changes;
@@ -970,6 +978,7 @@ describe("examples: every showcase script runs through the core tools", () => {
     const shown = (lowered.preview?.clashes as ClashReport).findings ?? [];
     expect(shown.map((f) => sorted("elements" in f ? f.elements : f.elementIds))).toEqual([pair]);
     expect(lowered.applied).toMatchObject({ status: "saved", verification: { verdict: "verified with new findings", findings: { resolved: 0 } } });
+    expect(lowered.applied?.verification).not.toHaveProperty("findings.note");
     const introduced = (lowered.applied?.verification as { findings: { introduced: { rule: string; element_ids: string[] }[] } }).findings.introduced;
     expect(introduced.map((f) => [f.rule, sorted(f.element_ids)])).toEqual([["clash-hard", pair]]);
 
@@ -978,6 +987,7 @@ describe("examples: every showcase script runs through the core tools", () => {
       introduced: 0, retained: 0, resolved: 1, findings: [{ change: "resolved", elementIds: expect.arrayContaining(pair) }],
     } } });
     expect(raised.applied).toMatchObject({ status: "saved", verification: { verdict: "verified", findings: { introduced: [], resolved: 1 } } });
+    expect(raised.applied?.verification).not.toHaveProperty("findings.note");
   }, 180_000);
 
   it("footing-clash previews strict Showcase trials separately from existing clashes", async () => {
