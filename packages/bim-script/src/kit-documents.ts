@@ -4713,7 +4713,7 @@ export const documents = {
   decisionReach(ctx: ScriptContext, spec: DecisionReachSpec): DecisionReach {
     return readDecisionReach(ctx, spec);
   },
-  /** Find every drawing sheet depicting any of `elementIds` (via plan/3D/section viewports, linked details, or direct anchors). */
+  /** Find every drawing sheet that draws any of `elementIds`: a placed view that would print it (level, view range, crop or cut, groups, phase, hidden categories), a detail that links it, or the sheet itself. */
   sheetsForElements(ctx: ScriptContext, elementIds: readonly string[]) {
     return onWorking(ctx, "documents.sheetsForElements", (model) => sheetsShowingElements(model, elementIds));
   },

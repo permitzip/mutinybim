@@ -3,7 +3,7 @@ import { gridArcOf } from "../datums/grid-curve";
 import { clipSegmentToPolygon, pointInPolygon } from "./polygon-clip";
 import { planProjector, projectSolidFaces, projectSolid, sectionProjector, type ProjectedSolid, type ProjPoint } from "./projection";
 import { elementSolid, planPointsOf } from "./solids";
-import { ownFloor, viewFloor } from "./view-visibility";
+import { ownFloor, viewFloor, visibleViewLevelElements } from "./view-visibility";
 import { ceilingInSection, slabSectionCuts } from "./section-cuts";
 import { planRings } from "../placement/plan-rings";
 import { effectiveCrop } from "../crop";
@@ -66,4 +66,16 @@ export function elementInCrop(model: ModelState, view: ViewElement): (el: BimEle
     // Projection clips at the actual cut and far plane before the paper window.
     return shows(projectSolid(solid, projector));
   };
+}
+
+/**
+ * The elements among `ids` a placed view draws: on its levels and in its range, not hidden by a group, phase,
+ * category or one-by-one setting (`visibleViewLevelElements`), and inside its crop or cut (`elementInCrop`). A record
+ * with no footprint to test counts as not drawn. Sheet keynote lists and the sheets an element is on both ask this.
+ */
+export function elementsDrawnInView(model: ModelState, view: ViewElement, ids: ReadonlySet<string>): BimElement[] {
+  const candidates = visibleViewLevelElements(model, view, ids);
+  if (candidates.length === 0) return [];
+  const inCrop = elementInCrop(model, view);
+  return candidates.filter((el) => inCrop(el) === true);
 }
