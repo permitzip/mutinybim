@@ -107,7 +107,14 @@ describe("track between its supports", () => {
     expect(at(track({ ...head, bracedIn: "held", end: { availableLb: 100, source: S } }), "ends").status).toBe("over");
   });
   it("refuses a stud, no load, or a load off the end", () => {
-    for (const [more, why] of [[{ designation: "600S162-54" }, /not a track/], [{ points: [] }, /no load/], [{ points: [{ atIn: 20, loadLb: 1 }] }, /past the end/]] as const) expect(refusal(checkCfsTrack(cfsTrackSchema.parse({ ...steel, designation: "600T125-54", use: "between_studs", spanIn: 16, points: [{ atIn: 5, loadLb: 1 }], ...more })))).toMatch(why);
+    const valid = { ...steel, designation: "600T125-54", use: "between_studs", spanIn: 16, points: [{ atIn: 5, loadLb: 1 }] };
+    for (const [more, why] of [
+      [{ designation: "600S162-54" }, /not a track/],
+      [{ points: [] }, /no load/],
+      [{ points: [{ atIn: 20, loadLb: 1 }] }, /past the end/],
+    ] as const) {
+      expect(refusal(checkCfsTrack(cfsTrackSchema.parse({ ...valid, ...more })))).toMatch(why);
+    }
   });
 });
 
