@@ -125,6 +125,17 @@ describe("panels on the framing", () => {
 });
 
 describe("the purchase list", () => {
+  it("prints metric stock sizes without changing supplier identities, counts or prices", () => {
+    const rows = woodPurchaseOf(house.elements, house.elements[listId]!, "metric")!.lines;
+    const order = (r: typeof rows) => r.map((l) => [l.key, l.buy, l.price]);
+    expect(order(rows)).toEqual(order(list(house).lines));
+    for (const group of ["panels", "lumber"]) {
+      const items = rows.filter((l) => l.group === group).map((l) => l.item);
+      expect(items.length).toBeGreaterThan(0);
+      for (const item of items) expect(item).toMatch(/mm$/);
+    }
+  });
+
   it("has one line for each thing, from the plans that own it", () => {
     const r = list(house);
     expect(new Set(r.lines.map((l) => l.key)).size).toBe(r.lines.length);
@@ -167,6 +178,34 @@ describe("the purchase list", () => {
 describe("prices", () => {
   const key = () => list(house).lines.find((l) => l.key.startsWith("panel/SAMPLE floor"))!;
   const row = (patch: Partial<PurchasePrice> = {}): PurchasePrice => ({ item: key().key, supplier: "SAMPLE Co.", unit: "ea", price: 10, currency: "USD", kind: "quote", quoted: key().buy, source: "SAMPLE quote", date: "2026-12-01", ...patch });
+  it("keeps lumber prices specific to the wood, even when two orders reuse a local id", () => {
+    const source = lumberOrders(house.elements)[0]!;
+    const settings = readLumberOrderSettings(source).settings!;
+    const walls = readWoodPanelsSettings(house.elements[panelsId]!).settings!.applications[0]!.sets;
+    const other = "other-order" as ElementId;
+    const stock = { ...settings.materials[0]!, stockIn: [240] };
+    const specify = (m: ModelState, id: ElementId, wall: string, material: typeof stock) =>
+      withValues(m, id, lumberOrderValues({ ...settings, sets: [wall], materials: [material] }));
+    const one = specify({ ...house, elements: { ...house.elements, [other]: { ...source, id: other } } }, source.id, walls[0]!, stock);
+    const both = specify(one, other, walls[1]!, { ...stock, treatment: "ground contact" });
+    const boards = (m: ModelState) => list(m).lines.filter((l) => l.group === "lumber" && l.item.startsWith("2x6 "));
+    const ids = [source.id, other];
+    const quotes = boards(buying({ lumberOrders: ids }, both)).map((l) => row({ item: l.key, price: l.item.includes("ground contact") ? 38 : 17, quoted: l.buy }));
+    expect(quotes).toHaveLength(2);
+    for (const lumberOrders of [ids, [...ids].reverse()]) {
+      const m = priced(quotes, "2026-12-26", buying({ lumberOrders }, both));
+      expect(boards(m).map((l) => [l.from, l.price.row?.price])).toEqual(expect.arrayContaining([[[source.id], 17], [[other], 38]]));
+      expect(list(m).totals.map((t) => t.amount.minor)).toEqual([quotes.reduce((sum, q) => sum + q.price * q.quoted! * 100, 0)]);
+    }
+    const single = priced(quotes.filter((q) => q.price === 17), "2026-12-26", buying({ lumberOrders: [source.id] }, one));
+    const original = boards(single)[0]!;
+    expect(original.price.status).toBe("priced");
+    for (const change of [{ treatment: "treated" }, { species: "Douglas fir" }, { grade: "No. 1" }]) {
+      const revised = boards(specify(single, source.id, walls[0]!, { ...stock, ...change }))[0]!;
+      expect(revised.buy).toBe(original.buy);
+      expect(revised.price.status).toBe("missing");
+    }
+  });
   it("prices equal-size panels by grade in either application order", () => {
     const apps = readWoodPanelsSettings(house.elements[panelsId]!).settings!.applications;
     const osb = apps[0]!.panel;
