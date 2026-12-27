@@ -4,7 +4,7 @@ import type { BimElement, Wall } from "@permitzip/bim-kernel/types";
 import { infer, nearly, reaches, reachTo, type AnalyticalSupport, type Reach } from "./analytical";
 import { aabbOfPoints, aabbOverlap, deepestOverlap, distance, effectiveRuleParams, elementPlacementOf, elementTypeReadIssue, elementTypeValue, engagedInterval, fitInStudSpace, frameBox, framePoint, frameStations, growAabb, memberFrame, penetration, solidInWallOpening, stationRange, studOverrunWords, type BodyRecord, type Convex, type MemberAxis, type MemberFrame, type MemberRanges, type MissedWallOpening, type RuleContext, type RuleDef, type StudOverrun } from "@permitzip/bim-pack/runtime";
 import type { FrameSupportColumn } from "./frame";
-import { beamEndColumn, beamEndColumnFit, conflictingPlateStuds, BEARING_SLACK_MM, type ColumnFit } from "./load-path";
+import { beamEndColumn, beamEndColumnFit, beamEndTakers, conflictingPlateStuds, BEARING_SLACK_MM, type ColumnFit } from "./load-path";
 import { memberMaterial, type MemberMaterial } from "./member-material";
 import { plateOf, plateSupportAt, WIDE_SPACING_MM, type PlateBody, type PlateSupport } from "./plate-support";
 
@@ -414,8 +414,9 @@ type EndSupport =
   | { readonly kind: "column"; readonly supportId: string; readonly fit: ColumnFit; readonly gapMm: number; /** How far straight up the end is from it, when it is over it. */ readonly aboveMm?: number }
   /**
    * Nothing: no seat, no member it frames into, no column. A structural part near its underside, and what touches the
-   * end, are review leads only: they cannot establish a seat or carry a reaction here. `missed` is the support the load
-   * path counts, this far off, when something touches the end: a brace nailed to a truss isn't said to be short of a stud.
+   * end, are review leads only: they cannot establish a seat or carry a reaction here. `missed` is the column in the load
+   * path's reach, or the plate over it, this far off, when something touches the end: a brace nailed to a truss isn't said
+   * to be short of a stud. `countedAt` says whether the load path gives it the end's load.
    */
   | { readonly kind: "none"; readonly nearbyPartId?: string; readonly touches?: Touch; readonly missed?: { readonly id: string; readonly gapMm: number } }
   /** A steel end whose analytical line reaches this support. */
@@ -814,11 +815,29 @@ function measureBeamEnds(ctx: RuleContext, el: Extract<BimElement, { kind: "beam
   return { material, statements, lengthMm: hi0 - lo0, ends: [endOf("start"), endOf("end")] };
 }
 
-/** What keeps a beam end off the column or plate at it, and what to do: over it (`above`), beside it, or above or below its reach. */
-function columnGapWords(fit: ColumnFit, beam: string, column: string, gap: string, end: "start" | "end", above?: string): { readonly message: string; readonly hint: string } {
+/**
+ * What the load path gives a beam end's load to, in words, as the load path itself answers: the support at the end
+ * (`atId`, called `at`), the studs under it when it is a plate, or a girder the beam names. Null when it goes to nobody,
+ * as when several studs could take it and none is clearly the one. `there` when it is that support or what carries it.
+ */
+function countedAt(ctx: RuleContext, beamId: string, end: "start" | "end", atId: string, at: string): { readonly what: string; readonly there: boolean } | null {
+  const takers = beamEndTakers(ctx.model, beamId, end);
+  if (takers.length === 0) return null;
+  if (takers.includes(atId)) return { what: at, there: true };
+  const names = takers.map((id) => clip(nameOf(ctx, id), 20)).join(" and ");
+  const under = ctx.model.elements[atId]?.kind === "beam" && takers.every((id) => ctx.model.elements[id]?.kind === "column");
+  return { what: under ? `${names} under ${at}` : names, there: under };
+}
+
+/**
+ * What keeps a beam end off the column or plate at it, and what to do: over it (`above`), beside it, or above or below
+ * its reach. `counted` is what the load path gives the load to, null for nothing.
+ */
+function columnGapWords(fit: ColumnFit, beam: string, column: string, gap: string, end: "start" | "end", counted: string | null, above?: string): { readonly message: string; readonly hint: string } {
+  const carries = counted === null ? "nothing carries it" : `the load path counts ${counted}, but nothing carries it`;
   switch (fit) {
-    case "bears": if (above) return { message: `${beam} is ${above} above ${column} at its ${end}: the load path counts it, but nothing carries it`, hint: `lower ${beam} onto ${column}, with a seat cut or a beveled plate if it slopes, or fill the gap` };
-      return { message: `${beam} stops ${gap} short of ${column} at its ${end}: the load path counts it, but nothing carries it`, hint: `extend ${beam} onto ${column}, or add a corbel or seat under it` };
+    case "bears": if (above) return { message: `${beam} is ${above} above ${column} at its ${end}: ${carries}`, hint: `lower ${beam} onto ${column}, with a seat cut or a beveled plate if it slopes, or fill the gap` };
+      return { message: `${beam} stops ${gap} short of ${column} at its ${end}: ${carries}`, hint: `extend ${beam} onto ${column}, or add a corbel or seat under it` };
     case "too_low": return { message: `${column} is ${gap} from ${beam} at its ${end} but stops too low to carry it: the load path gives it no load`, hint: `raise ${column} to ${beam}, or add a support under ${beam}` };
     case "too_high": return { message: `${column} is ${gap} from ${beam} at its ${end} but starts too high to carry it: the load path gives it no load`, hint: `add a support under ${beam}, or check ${column}'s base height` };
   }
@@ -879,8 +898,7 @@ function runBearingLength(ctx: RuleContext, el: BimElement): void {
       const { plateId, belowId, gapMm } = plate.support;
       const [above, below, gap] = [nameOf(ctx, plateId), nameOf(ctx, belowId), depthText(gapMm, units)];
       // One 1 1/2 in. plate is thinner than the load path's own allowance at the end, which can still count the stud.
-      const counted = beamEndColumnFit(ctx.model, el.id, end);
-      const effect = counted?.fit === "bears" && !counted.ambiguous && counted.column.id === belowId ? "the load path counts it, but nothing carries the plate there" : "it doesn't carry that end";
+      const effect = beamEndTakers(ctx.model, el.id, end).includes(belowId) ? "the load path counts it, but nothing carries the plate there" : "it doesn't carry that end";
       ctx.emit({
         rule: BEARING_LENGTH_RULE_ID, severity: "error", elementIds: [el.id, plateId, belowId], at, subject: `support_gap:${end}`,
         message: clip(`${below} stops ${gap} short of ${above}, the plate under ${name} at its ${end}: ${effect}${inPhase(plate.support)}`),
@@ -916,7 +934,8 @@ function runBearingLength(ctx: RuleContext, el: BimElement): void {
     }
     // An end on nothing at all is struct.beam_end_unsupported's warning, under its own id.
     if (support.kind !== "column" || support.gapMm <= tolMm) continue;
-    const words = columnGapWords(support.fit, name, nameOf(ctx, support.supportId), depthText(support.gapMm, units), end, support.aboveMm === undefined ? undefined : depthText(support.aboveMm, units));
+    const words = columnGapWords(support.fit, name, nameOf(ctx, support.supportId), depthText(support.gapMm, units), end,
+      support.fit === "bears" ? countedAt(ctx, el.id, end, support.supportId, "it")?.what ?? null : null, support.aboveMm === undefined ? undefined : depthText(support.aboveMm, units));
     ctx.emit({
       rule: BEARING_LENGTH_RULE_ID, severity: "error", elementIds: [el.id, support.supportId], at, subject: `support_gap:${end}`,
       message: clip(words.message),
@@ -988,12 +1007,16 @@ function runBeamEndUnsupported(ctx: RuleContext, el: BimElement): void {
     const touch = support.kind === "none" ? support.touches : undefined;
     const missed = support.kind === "none" ? support.missed : undefined;
     const lead = under ?? touch?.id;
+    const counted = missed && countedAt(ctx, el.id, end, missed.id, clip(nameOf(ctx, missed.id), 20));
+    const loadPath = !missed ? "Verify the connection and load path."
+      : !counted ? "The load path couldn't choose one support for it."
+        : `The load path counts ${counted.what}${counted.there ? `, ${depthText(missed.gapMm, unitSystemOf(ctx.model))} away` : ""}.`;
     const what = lead === undefined || ctx.model.elements[lead]?.kind === "part" ? "part" : "member";
     const issue = `${clip(name, 20)} has no verified support at its ${end}.`;
     ctx.emit({
       rule: BEAM_END_UNSUPPORTED_RULE_ID, severity: "warning", elementIds: [el.id], at, subject: end,
       message: lead
-        ? `${issue} Candidate ${what} ${clip(nameOf(ctx, lead), 20)} is ${under ? "near the underside" : touch?.where === "side" ? "at its side" : "at its end face"}. ${missed ? `The load path counts ${clip(nameOf(ctx, missed.id), 20)}, ${depthText(missed.gapMm, unitSystemOf(ctx.model))} away.` : "Verify the connection and load path."}`
+        ? `${issue} Candidate ${what} ${clip(nameOf(ctx, lead), 20)} is ${under ? "near the underside" : touch?.where === "side" ? "at its side" : "at its end face"}. ${loadPath}`
         : `${issue} Check for a missing seat, connection or cantilever.`,
       fix: { tool: "bim_run_script", hint: lead
         ? "Check the connection detail and reaction capacity. Proximity alone does not establish bearing."
