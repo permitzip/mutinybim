@@ -1,4 +1,5 @@
-import type { DetailLevel } from "../documents";
+import type { DetailLevel, ViewProps, VisualStyle } from "../documents";
+import type { SectionGraphic } from "../registry/kind-row-faces";
 import type { Vec2 } from "../types";
 import { clipPolygonToConvex, pointInPolygon, signedPolygonArea } from "./polygon-clip";
 import { FLAT_TURN_DEG, roundedMesh } from "./mesh-projection";
@@ -18,8 +19,20 @@ import { hull2, type ElementSolid, type Piece } from "./solids";
 /** Past 1 to this, a small round bar is thinner on paper than the line round it, so a view leaves embedded bodies under the fill. */
 export const EMBEDDED_MAX_SCALE = 32;
 
-/** Whether a view at this scale and detail draws embedded bodies inside what it cuts. */
-export const drawsEmbedded = (scale: number, detail: DetailLevel): boolean => detail !== "coarse" && scale <= EMBEDDED_MAX_SCALE;
+/** Whether a visual style draws edges. A shaded view is fills alone. */
+export const drawsEdges = (style: VisualStyle): boolean => style !== "shaded";
+
+/** How much of an embedded body a view draws inside what it cuts: nothing, its cut, or its outline past the cut as well. */
+export type EmbeddedShown = "none" | "cut" | "beyond";
+
+/**
+ * The one rule for that. The drawing, tags, keynotes and picking all ask here, so none of them finds steel the drawing
+ * leaves out. `scale` is the one it prints at, and `detail` the body's own.
+ */
+export function embeddedShown({ embeddedBeyond, visualStyle }: ViewProps, scale: number, detail: DetailLevel): EmbeddedShown {
+  if (detail === "coarse" || scale > EMBEDDED_MAX_SCALE) return "none";
+  return embeddedBeyond === true && drawsEdges(visualStyle ?? "hidden_line") ? "beyond" : "cut";
+}
 
 /** Two bodies this near each other, mm, touch. */
 const TOUCH_MM = 1;
@@ -30,7 +43,7 @@ const OFF_V = 0.0137;
 const CONTACT_MM2 = 1;
 
 type Triangle = readonly [ProjPoint, ProjPoint, ProjPoint];
-interface Box { readonly minU: number; readonly minV: number; readonly maxU: number; readonly maxV: number }
+export interface Box { readonly minU: number; readonly minV: number; readonly maxU: number; readonly maxV: number }
 /** One closed shell as the view sees it. A convex one spans from its first to its last surface on a line of sight. */
 interface Shell extends Box { readonly convex: boolean; readonly triangles: readonly (Box & { readonly at: Triangle })[] }
 export type Stretch = readonly [ProjPoint, ProjPoint];
@@ -253,7 +266,8 @@ export function drawnByMark(shape: readonly { readonly u: number; readonly v: nu
 }
 
 /** The marks a host's own class draws inside its cut (`cutGraphics`), as boxes. */
-export const markBox = (points: readonly Vec2[]): Box => boxOf(points.map((q) => ({ u: q.x, v: q.y })));
+export const markBoxes = (drawn: readonly SectionGraphic[]): Box[] =>
+  drawn.flatMap(({ graphic: g }) => (g.form === "polyline" && g.closed ? [boxOf(g.points.map((q) => ({ u: q.x, v: q.y })))] : []));
 
 /**
  * Parts an embedded body's cut. A shape that reaches into a cut body is solid along its whole length, so it reads the

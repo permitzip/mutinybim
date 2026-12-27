@@ -5,7 +5,7 @@
  * where they are laid. The cut's one fill hid them.
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { buildViewScene, commandSchema, executeCommand, withUpgradePolicy, type ModelState, type SectionGraphicsContext } from "@permitzip/bim-kernel";
+import { buildViewPickIndex, buildViewScene, commandSchema, executeCommand, pickAt, withUpgradePolicy, type ModelState, type SectionGraphicsContext, type ViewElement } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { building, documents, structural, units, type MasonryWallSpec } from "@permitzip/bim-script";
 import { masonrySectionBars } from "../src/masonry/masonry-section-bars";
@@ -99,5 +99,14 @@ describe("bars in a section through masonry", () => {
     const again = withBar(0);
     expect(withModelStatePacks(again.model, () => buildViewScene(again.model, again.view).scene.primitives)).toEqual(primitives);
     expect(drawn(withBar(3 * 25.4)).bars).toBeGreaterThan(drawn(m).bars);
+    // A click there finds the wall whose own bar prints, and the modeled bar where that one prints.
+    const hit = (made: Made, dz: number) => withModelStatePacks(made.model, () => {
+      const view = made.model.elements[made.view] as ViewElement;
+      const index = buildViewPickIndex(made.model, view);
+      const { u, v: up } = index.mapping.toDrawing({ x: (T + 70) * 25.4, y: T * 25.4 + v, z: z + dz });
+      return pickAt(index, { x: u, y: up }, 0)[0];
+    });
+    expect(hit(again, 0)).not.toBe("modeled");
+    expect(hit(withBar(3 * 25.4), 3 * 25.4)).toBe("modeled");
   });
 });

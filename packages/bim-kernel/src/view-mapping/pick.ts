@@ -3,7 +3,7 @@ import { ceilingsOfSpace } from "../ceilings/ceiling-index";
 import { ceilingInSection } from "../drawing/section-cuts";
 import { otherLevelElementsInRange, planViewRangeExcludes, viewCropAndWindow } from "../drawing/views";
 import { planGraphicsContext, planGraphicsOf } from "../drawing/plan-graphics";
-import { resolveViewProps } from "../documents";
+import { resolveViewElement, resolveViewProps } from "../documents";
 import { drawnOverAt } from "../drawing/section-covered";
 import { columnVerticalSpan } from "../placement/top-tie";
 import { partPlanOutline } from "../drawing/runs";
@@ -88,6 +88,8 @@ export interface ViewPickIndex {
   readonly viewId: string;
   /** The view record it was built for (a changed view rebuilds). */
   readonly view: ViewElement;
+  /** That view with its template filled in, which is what draws. */
+  readonly drawnAs: ViewElement;
   readonly model: ModelState;
   readonly mapping: ViewMapping;
   readonly window: Rect;
@@ -497,6 +499,12 @@ function changedIds(before: ModelState["elements"], after: ModelState["elements"
   return changed;
 }
 
+/** Whether an index still reads its view as it draws: an edit to the view's template can change that without touching the view. */
+function drawsAlike(previous: ViewPickIndex, model: ModelState, drawnAs: ViewElement): boolean {
+  const id = previous.view.props?.viewTemplateId;
+  return id === undefined || model.elements[id] === previous.model.elements[id] || JSON.stringify(drawnAs.props) === JSON.stringify(previous.drawnAs.props);
+}
+
 /**
  * The pick index for a view. Pass the previous index for the same view to
  * update it instead of rebuilding: when the view record is unchanged and the
@@ -522,7 +530,8 @@ function indexSpaceRooms(roomToSpaces: Map<string, Set<string>>, el: BimElement 
 }
 
 export function buildViewPickIndex(model: ModelState, view: ViewElement, previous?: ViewPickIndex | null, changedHint?: readonly string[]): ViewPickIndex {
-  if (previous && previous.viewId === view.id && previous.view === view) {
+  const drawnAs = resolveViewElement(model.elements, view);
+  if (previous && previous.viewId === view.id && previous.view === view && drawsAlike(previous, model, drawnAs)) {
     if (previous.model.elements === model.elements) return { ...previous, model };
     const hinted = changedHint && !changedHint.some((id) => affectsAll(model.elements[id]) || affectsAll(previous.model.elements[id])) ? changedHint : null;
     const changed = previous.cropOn ? (hinted ?? changedIds(previous.model.elements, model.elements)) : null;
@@ -549,7 +558,7 @@ export function buildViewPickIndex(model: ModelState, view: ViewElement, previou
       }
       const footprints = previous.footprints;
       const grid = { cells: previous.cells, big: previous.big };
-      const build: Build = { model, view, mapping: previous.mapping, levelZ: previous.levelZ };
+      const build: Build = { model, view: drawnAs, mapping: previous.mapping, levelZ: previous.levelZ };
       for (const id of withLegs) {
         indexSpaceRooms(roomToSpaces, previous.model.elements[id], false);
         const old = footprints.get(id);
@@ -572,10 +581,10 @@ export function buildViewPickIndex(model: ModelState, view: ViewElement, previou
   const window = viewCropAndWindow(model, view).window;
   const levelZ = levelElevations(model);
   const cropOn = view.props?.cropView !== false;
-  const empty = { viewId: view.id, view, model, mapping, window, levelZ, cropOn };
+  const empty = { viewId: view.id, view, drawnAs, model, mapping, window, levelZ, cropOn };
   if (mapping.kind !== "plan" && mapping.kind !== "section") return { ...empty, shown: () => false, footprints: new Map(), cells: new Map(), big: new Set(), roomToSpaces: new Map() };
-  const shown = shownFilter(model, view);
-  const build: Build = { model, view, mapping, levelZ };
+  const shown = shownFilter(model, drawnAs);
+  const build: Build = { model, view: drawnAs, mapping, levelZ };
   const footprints = new Map<string, Footprint>();
   const grid = { cells: new Map<string, Set<string>>(), big: new Set<string>() };
   const roomToSpaces = new Map<string, Set<string>>();
@@ -644,13 +653,14 @@ function area(poly: readonly Vec2[]): number {
  * Element ids under a drawing point, best first: in front of the background
  * (rooms, grids), then under rather than beside the pointer, then what a
  * section draws over the body it is set in, then nearest the viewer, then the smallest (a part on a run before the run).
- * `toleranceMm` is in drawing units (screen pixels times the view's mm per pixel).
+ * `toleranceMm` is in drawing units (screen pixels times the view's mm per pixel). `printedScale` is a sheet viewport's
+ * own scale, which decides what shows inside the concrete there; absent, the view's.
  */
-export function pickAt(index: ViewPickIndex, p: Vec2, toleranceMm: number): string[] {
+export function pickAt(index: ViewPickIndex, p: Vec2, toleranceMm: number, printedScale?: number): string[] {
   const hits: Array<{ f: Footprint; d: number; over: boolean }> = [];
   const over = (id: string) => {
     const el = index.mapping.kind === "section" ? index.model.elements[id] : undefined;
-    return el !== undefined && drawnOverAt(index.model, index.view, el, p);
+    return el !== undefined && drawnOverAt(index.model, index.view, el, p, printedScale);
   };
   const seen = new Set<string>();
   const consider = (id: string) => {

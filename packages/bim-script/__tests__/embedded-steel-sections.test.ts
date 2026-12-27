@@ -7,7 +7,7 @@
  * The section runs west to east along y = 0 and looks north, 600 mm deep. A 125 mm slab (top at 0) is cast on a 1500 mm
  * footing 475 mm thick, so the two touch at -125.
  */
-import { buildViewPickIndex, buildViewScene, elementsAabb, measureElement, paperToModel, pickAt, resolveViewProps, tagLeaderTarget, VIEW_EMBEDDED_BEYOND_FEATURE, type BimElement, type ModelState, type Vec2, type ViewElement, type ViewPickIndex } from "@permitzip/bim-kernel";
+import { DEFAULT_GROUP_ID, buildViewPickIndex, buildViewScene, elementsAabb, measureElement, paperToModel, pickAt, resolveViewElement, resolveViewProps, tagLeaderTarget, VIEW_TEMPLATE_LOCK_KEYS, VIEW_EMBEDDED_BEYOND_FEATURE, type BimElement, type ModelState, type Vec2, type ViewElement, type ViewPickIndex } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { exportIfc } from "@permitzip/bim-ifc";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
@@ -53,6 +53,7 @@ function model(commands: readonly object[], props: object = {}): Log {
 }
 
 const beyond = { embeddedBeyond: true };
+const resolvedCut = (m: ModelState) => resolveViewElement(m.elements, m.elements.cut as ViewElement);
 
 interface Range { readonly x: readonly [number, number]; readonly z: readonly [number, number] }
 /** What a reader sees of one element: its solid black cuts and the lines no later fill covers, in mm along the cut from x = 0 and above Level 1. */
@@ -267,6 +268,80 @@ describe("everything else reads it as before", () => {
     const m = model([bar("b", 0, 0, 400, true), ...part("s", 0, 0, null, sleeve)]);
     const plain = model([bar("b", 0, 0, 400, true), ...part("s", 0, 0, null, sleeve)], { scale: 48 });
     expect(first(m, 0, 400)).toBe(first(plain, 0, 400));
+  });
+
+  /** Every view setting that can change what a section draws inside its concrete. The bar at x = -600 is in the cut; the one at z = -300 is 200 past it. */
+  const steel = [bar("c", -600, 0, -500, true), bar("p", 0, 200, -300)];
+  const SETTINGS: readonly (readonly [string, object])[] = [
+    ["as it is", {}],
+    ...["wireframe", "hidden_line", "shaded", "shaded_edges", "realistic"].map((visualStyle) => [`visual style ${visualStyle}`, { visualStyle }] as const),
+    ["gray surfaces", { visualStyle: "shaded", surfaceColors: "gray" }],
+    ["hidden lines", { showHiddenLines: true }],
+    ["hidden lines, shaded", { showHiddenLines: true, visualStyle: "shaded" }],
+    ["hidden lines of structure", { hiddenLineCategories: ["structure"] }],
+    ...[8, 32, 33, 48].map((scale) => [`scale 1:${scale}`, { scale }] as const),
+    ...["coarse", "fine"].map((detailLevel) => [`${detailLevel} detail`, { detailLevel }] as const),
+    ["coarse bars", { categoryOverrides: { "struct.rebar": { detailLevel: "coarse" } } }],
+    ["fine bars in a coarse view", { detailLevel: "coarse", categoryOverrides: { "struct.rebar": { detailLevel: "fine" } } }],
+    ["bars off", { categoryOverrides: { "struct.rebar": { visible: false } } }],
+    ["footings off", { categoryOverrides: { "struct.footing": { visible: false } } }],
+    ["halftone, transparent bars", { categoryOverrides: { "struct.rebar": { halftone: true, transparency: 0.5, lineWeights: { cut: "thin", projection: "thin" } } } }],
+    ["transparent footings", { categoryOverrides: { "struct.footing": { transparency: 1 } } }],
+    ["structure off", { hiddenCategories: ["structure"] }],
+    ["one bar hidden", { hiddenElementIds: ["p"] }],
+    ["the footing hidden", { hiddenElementIds: ["ftg"] }],
+    ["cuts by material", { cutFill: "material", detailLevel: "fine" }],
+    ["solid pipe cuts", { cutPattern: "solid" }],
+    ["another discipline", { discipline: "mechanical" }],
+    ["its phase's filter", { phaseFilterId: "no-new" }],
+    ["its group in halftone", { groupDisplay: { [DEFAULT_GROUP_ID]: "halftone" } }],
+    ["no crop", { cropView: false }],
+    ["a shallow view", { section: { start: { x: -2000, y: 0 }, end: { x: 2000, y: 0 }, direction: 1, depthMm: 150 } }],
+    ["the other way", { section: { start: { x: -2000, y: 0 }, end: { x: 2000, y: 0 }, direction: -1, depthMm: 600 } }],
+  ];
+  const cases = SETTINGS.flatMap(([name, props]) => [false, true].flatMap((embeddedBeyond) => (["the view's own", ...("section" in props ? [] : ["a template's"])]).map((from) => [name, embeddedBeyond ? "on" : "off", from, { ...props, embeddedBeyond }] as const)));
+
+  it.each(cases)("finds what the drawing has on top: %s, outlines %s, %s", (_name, _beyond, from, props) => {
+    const m = model(steel);
+    m.ok({ type: "create_phase_filter", filterId: "no-new", name: "No new work", statuses: { existing: "show", new: "hide", demolished: "show", temporary: "show" } });
+    const templated = from === "a template's";
+    if (templated) {
+      m.ok({ type: "create_view_template", viewTemplateId: "t", name: "Details", locks: [...VIEW_TEMPLATE_LOCK_KEYS], props: { scale: 16, detailLevel: "medium" } });
+      m.ok({ type: "set_view_properties", viewId: "cut", props: { viewTemplateId: "t" } });
+    }
+    // An index from before the setting, brought up to date, has to read as a new one does.
+    const reused = index(m);
+    if (templated) m.ok({ type: "update_view_template", viewTemplateId: "t", props });
+    else m.ok({ type: "set_view_properties", viewId: "cut", props });
+    const mirrored = "section" in props && (props.section as { direction: number }).direction === -1;
+    const has = (id: string, x: number, z: number) => {
+      const { solid, lines } = drawn(m, id);
+      const at = [...solid, ...(lines.length > 0 ? [whole(lines)] : [])];
+      return at.some((r) => x >= r.x[0] - 1 && x <= r.x[1] + 1 && z >= r.z[0] - 1 && z <= r.z[1] + 1);
+    };
+    const view = resolvedCut(m.head);
+    for (const [x, z] of [[-600, -500], [0, -300], [0, -450]] as const) {
+      const u = mirrored ? -x : x;
+      const shown = ["c", "p"].find((id) => has(id, u, z));
+      for (const from of [index(m), index(m, reused)]) expect([x, z, ["c", "p"].find((id) => id === first(m, u, z, from))]).toEqual([x, z, shown]);
+    }
+    // Views that keep hidden lines call nothing covered, whatever it is.
+    if (view.props?.visualStyle === "wireframe" || view.props?.showHiddenLines || view.props?.hiddenLineCategories?.length) return;
+    for (const id of ["c", "p"] as const) {
+      const { solid, lines } = drawn(m, id);
+      const el = m.head.elements[id] as BimElement;
+      if (solid.length + lines.length > 0) expect([id, withModelStatePacks(m.head, () => coveredInSection(m.head, view, [el])(el))]).toEqual([id, false]);
+    }
+  });
+
+  it("goes by the scale a sheet prints the section at, where that isn't the view's own", () => {
+    const m = model(steel, { scale: 48, ...beyond });
+    const at = (scale?: number) => withModelStatePacks(m.head, () => [[1400, -500], [2000, -300]].map(([x, y]) => pickAt(index(m), { x: x!, y: y! }, 2, scale)[0]));
+    expect(at()).toEqual(["ftg", "ftg"]);
+    expect(at(16)).toEqual(["c", "p"]);
+    const p = m.head.elements.p as BimElement;
+    const covered = (scale?: number) => withModelStatePacks(m.head, () => coveredInSection(m.head, resolvedCut(m.head), [p], scale)(p));
+    expect([covered(), covered(16)]).toEqual([true, false]);
   });
 
   it("reads a reused index as a fresh one after its template, or the concrete, changes", () => {

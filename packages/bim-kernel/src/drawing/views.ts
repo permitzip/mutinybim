@@ -62,7 +62,7 @@ import { DEFAULT_PARTITION, type BimElement, type ElementId, type Level, type Mo
 import { facesInSight, paintOrder } from "./paint-order";
 import { joinConvexPieces } from "../placement/join-pieces";
 import { FaceIndex, atDrawingScale, isoProjector, planProjector, projectSolid, projectSolidFaces, splitHidden, type Face, type ProjEdge, type ProjectedSolid, type Projector, type ProjPoint } from "./projection";
-import { CutBodies, drawnByMark, drawsEmbedded, embeddedCut, markBox, outlineEdges, type EmbeddedCut, type Stretch } from "./embedded";
+import { CutBodies, drawnByMark, drawsEdges, embeddedCut, embeddedShown, markBoxes, outlineEdges, type EmbeddedCut, type EmbeddedShown, type Stretch } from "./embedded";
 import { dashOf, fillHexToGrey, graphicSegments, penOf, planGraphicsContext, planGraphicsOf } from "./plan-graphics";
 import { isProjectAssetRecord, resolveElementFaceMaterials, resolveElementMaterial } from "../materials";
 import { kindRowOf, storedField } from "../kinds";
@@ -772,7 +772,6 @@ function detailFor(model: ModelState, view: ViewElement, el: BimElement, display
 /** Dash for hidden edges, paper mm. */
 export const HIDDEN_DASH: readonly number[] = [1.5, 1];
 const hidesEdges = (s: VisualStyle) => s !== "wireframe";
-const drawsEdges = (s: VisualStyle) => s !== "shaded";
 
 /** What a cut building body is filled with. */
 const CUT_GREY = 0.76;
@@ -2744,7 +2743,7 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
   const cutMaterials = new Map<string, readonly CutRegion[]>();
   // What the cut goes through, and the embedded bodies that may be inside it (`drawing/embedded.ts`).
   const cutBodies = new CutBodies(projector);
-  const embeddable: ProjectedSolid[] = [];
+  const embeddable = new Map<ProjectedSolid, EmbeddedShown>();
   const cutLine = { start: cut.start, axis, from: p.min.x, to: p.max.x };
   const materialsOf = (el: BimElement): readonly CutRegion[] =>
     display.cutFill === "material" ? cutRegionsOf(model.elements, el, cutLine, { detail: detailFor(model, view, el, display), scale: p.scale, standing }) : [];
@@ -2803,12 +2802,12 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
     if (proj.faces.length === 0 && proj.cuts.length === 0 && proj.cutFills.length === 0 && proj.edges.length === 0 && proj.centerline.length === 0) continue;
     display.note(el);
     projected.push(proj);
-    const embedded = drawsEmbedded(p.scale, detailFor(model, view, el, display)) && elementIsEmbedded(model.elements, el);
-    if (embedded) embeddable.push(proj);
+    const embedded = elementIsEmbedded(model.elements, el) ? embeddedShown(view.props ?? {}, p.scale, detailFor(model, view, el, display)) : "none";
+    if (embedded !== "none") embeddable.set(proj, embedded);
     if (proj.cuts.length > 0 || proj.cutFills.length > 0) {
       if (solid.role === BUILDING_ROLE) {
         cutMaterials.set(el.id, materialsOf(el));
-        if (!embedded) cutBodies.add(el.id, [...cutBody.cuts, ...cutBody.cutFills].map((shape) => shape.map((q) => ({ x: q.u, y: q.v }))), () => solid);
+        if (embedded === "none") cutBodies.add(el.id, [...cutBody.cuts, ...cutBody.cutFills].map((shape) => shape.map((q) => ({ x: q.u, y: q.v }))), () => solid);
       }
       const details = row?.cutGraphics?.(el, { ...context(floorMm), detail: detailFor(model, view, el, display) });
       if (details?.length) insideCuts.push({ el, items: details, tone: shown.halftone ? "halftone" : toneFor(model, view, el) });
@@ -2829,7 +2828,7 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
     drawing(pa);
     if (occluderIndex) keepDrawnFaces(model, view, occluderIndex);
     drawSectionClearances(pa, clearances, view.props?.showClearanceLabels !== false, occluderIndex);
-  }, [], cutMaterials, embeddable.length > 0 ? embeddedInSection(embeddable, cutBodies, insideCuts.flatMap((c) => c.items), view.props?.embeddedBeyond === true) : undefined);
+  }, [], cutMaterials, embeddable.size > 0 ? embeddedInSection(embeddable, cutBodies, insideCuts.flatMap((c) => c.items)) : undefined);
   drawLayerCuts(p, projected, layerCuts, tones, dashed);
   // Fills in the cut belong with their linework, over the body’s own fill.
   if (insideCuts.length) {
@@ -2865,16 +2864,16 @@ interface EmbeddedInSection {
 }
 
 /** Which bodies are inside the cut ones. A body the cut one's own class draws as a mark (`cutGraphics`) is left to that mark. */
-function embeddedInSection(embeddable: readonly ProjectedSolid[], bodies: CutBodies, drawn: readonly SectionGraphic[], beyond: boolean): EmbeddedInSection {
-  const marks = drawn.flatMap(({ graphic: g }) => (g.form === "polyline" && g.closed ? [markBox(g.points)] : []));
+function embeddedInSection(embeddable: ReadonlyMap<ProjectedSolid, EmbeddedShown>, bodies: CutBodies, drawn: readonly SectionGraphic[]): EmbeddedInSection {
+  const marks = markBoxes(drawn);
   const cuts = new Map<string, EmbeddedCut>();
   const owners = new Set<string>();
-  for (const x of embeddable) {
+  for (const [x, shown] of embeddable) {
     const cut = x.cuts.length > 0 || x.cutFills.length > 0 ? embeddedCut(x, bodies, marks) : null;
     if (cut) cuts.set(x.solid.owner, cut);
-    if (beyond && !drawnByMark(x.edges.flatMap((e) => [e.a, e.b]), marks)) owners.add(x.solid.owner);
+    if (shown === "beyond" && !drawnByMark(x.edges.flatMap((e) => [e.a, e.b]), marks)) owners.add(x.solid.owner);
   }
-  return beyond && bodies.owners.size > 0 ? { cuts, beyond: { owners, bodies } } : { cuts };
+  return owners.size > 0 && bodies.owners.size > 0 ? { cuts, beyond: { owners, bodies } } : { cuts };
 }
 
 /** A clearance zone as a section sees it: a box in section coordinates, and how near its face is to the cut plane. */
