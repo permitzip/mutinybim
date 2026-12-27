@@ -29,7 +29,7 @@ export function showcaseRoomConstraintsSheet(model: ModelState): Command[] {
       type: "create_view", viewId: ROOM_CONSTRAINTS_TABLE, name: "104 Design studio - room constraints", viewType: "schedule",
       props: { discipline: "architecture", formSchedule: { kind: ROOM_CONSTRAINTS_FORM_KIND, elementId: ROOM_CONSTRAINTS_SPACE, template: builtinFormTemplate(ROOM_CONSTRAINTS_FORM_KIND), textSizeMm: 1.8 } },
     },
-    { type: "create_sheet", sheetId: SHEET, number: "A-1130", name: "ROOM CONSTRAINTS FOR A LAYOUT", discipline: "architecture", group: "Architectural", sortOrder: 1130, titleBlock: "ansi_b_mutinybim" },
+    { type: "create_sheet", sheetId: SHEET, number: "A-1130", name: "ROOM CONSTRAINTS", discipline: "architecture", group: "Architectural", sortOrder: 1130, titleBlock: "ansi_b_mutinybim" },
     {
       type: "create_text_note", itemId: "note-a1130-room-constraints", ownerId: SHEET, at: { x: 19, y: 21 }, width: 300, textSize: 2.2,
       paragraphs: [

@@ -51,6 +51,13 @@ describe("Showcase A-1130: room constraints for a layout", () => {
     // Grade surfaces on Level 1 have no body this read takes: listed, never dropped, so nothing is called complete.
     expect(r.unread.length).toBeGreaterThan(0);
     expect(r.complete).toBe(false);
+    // The apron and legs sit under the same 2438 × 914 mm work surface.
+    const tableBody = r.obstructions.find(o => o.id === "tbl-studio-1");
+    expect(tableBody?.outlines.length).toBeGreaterThan(1);
+    expect(tableBody?.insideMm2).toBe(2438 * 914);
+    const standing = rows(model).filter(row => row[0] === "KEEP CLEAR").map(row => row[3]);
+    expect(standing).not.toContain("clear");
+    expect(standing).toContain("not checked");
     const table = rows(model).map((row) => row.join(" | "));
     expect(table).toEqual(expect.arrayContaining(["DOOR | D104 | 3'-6\" wide, swings in | ", "KEEP CLEAR | D106 clear path | clear path in | tbl-studio-4"]));
   });

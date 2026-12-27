@@ -20,6 +20,7 @@ import {
   openingBottomOffsetMm,
   outlineAreaMm2,
   partClearances,
+  planAreaCoverage,
   planObstaclesInBand,
   pointInOutline,
   pointSegmentDistanceMm,
@@ -30,6 +31,7 @@ import {
   type PlanObstacle,
   type Vec2,
 } from "@permitzip/bim-kernel";
+import { measureIn } from "@permitzip/bim-units";
 import { doorLeafSweeps, resolveDoorOperation } from "./graphics";
 
 /** What `roomConstraints` reads. */
@@ -97,7 +99,7 @@ export interface RoomObstruction {
   readonly label: string;
   /** Each convex piece of its body inside the band that overlaps the room. */
   readonly outlines: readonly (readonly Vec2[])[];
-  /** Floor inside the room its pieces cover, mm², pieces added (they meet but don't overlap). */
+  /** Floor inside the room covered by the union of the projected pieces, mm². */
   readonly insideMm2: number;
   /** "outer" when a piece is a hull that can be larger than the body (a sloped or open body, one with no height of its own). */
   readonly grade: "exact" | "outer";
@@ -289,9 +291,32 @@ export function roomConstraints(model: ModelState, query: RoomConstraintsQuery):
     got.outer ||= ob.grade === "outer";
     byId.set(ob.id, got);
   }
-  const obstructions: RoomObstruction[] = [...byId.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([id, g]) => ({
-    id, kind: kindOf(model.elements[id]), label: roomConstraintName(model, id), outlines: g.pieces, insideMm2: Math.round(g.inside), grade: g.outer ? "outer" : "exact",
-  }));
+  const unread = new Set(read.unread);
+  const obstructions: RoomObstruction[] = [];
+  const floors = rings.map(outline => ({ outline }));
+  for (const [id, g] of [...byId.entries()].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) {
+    let inside = g.inside;
+    // Different heights of one body can project to the same patch of floor.
+    // Count each patch once even when a space combines overlapping room rings.
+    if (g.pieces.length > 1 || floors.length > 1) {
+      const projections = g.pieces.map(outline => ({ outline }));
+      inside = 0;
+      for (const [index, floor] of floors.entries()) {
+        const coverage = planAreaCoverage(floor, floors.slice(0, index), projections);
+        if (typeof coverage === "string") {
+          unread.add(id);
+          // Keep the body for layout avoidance. A sum is only a conservative upper bound.
+          inside = g.inside;
+          g.outer = true;
+          break;
+        }
+        inside += measureIn(coverage.coveredArea, "mm2");
+      }
+    }
+    obstructions.push({
+      id, kind: kindOf(model.elements[id]), label: roomConstraintName(model, id), outlines: g.pieces, insideMm2: Math.round(inside), grade: g.outer ? "outer" : "exact",
+    });
+  }
 
   const standingIn = (zone: readonly Vec2[], skip: ReadonlySet<string>): string[] => {
     const hit = new Set<string>();
@@ -330,7 +355,7 @@ export function roomConstraints(model: ModelState, query: RoomConstraintsQuery):
     bandMm: { bottom: band.bottomMm, top: band.topMm }, approachMm,
     outlines: rings, areaMm2: Math.round(rings.reduce((s, r) => s + outlineAreaMm2(r), 0)),
     doors, windows, obstructions, keepOut,
-    unread: read.unread,
-    complete: read.unread.length === 0 && obstructions.every((o) => o.grade === "exact"),
+    unread: [...unread].sort(),
+    complete: unread.size === 0 && obstructions.every((o) => o.grade === "exact"),
   };
 }

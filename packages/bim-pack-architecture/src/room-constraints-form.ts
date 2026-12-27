@@ -51,7 +51,7 @@ export const ROOM_CONSTRAINTS_FORM: FormScheduleDef = {
     for (const d of read.doors) row([d.id], { kind: "DOOR", name: d.mark || d.id, detail: `${len(d.widthMm)} wide, ${SWING[d.swing]}` });
     for (const w of read.windows) row([w.id], { kind: "WINDOW", name: w.mark || w.id, detail: `${len(w.widthMm)} wide, sill ${len(w.sillMm)}` });
     for (const k of read.keepOut) {
-      row([k.of, ...k.standing], { kind: "KEEP CLEAR", name: k.label, detail: SOURCE[k.source], standing: k.standing.length ? few(k.standing.map(name)) : "clear" });
+      row([k.of, ...k.standing], { kind: "KEEP CLEAR", name: k.label, detail: SOURCE[k.source], standing: k.standing.length ? few(k.standing.map(name)) : read.unread.length ? "not checked" : "clear" });
     }
     const kinds = new Map<string, string[]>();
     for (const o of read.obstructions) kinds.set(o.kind, [...(kinds.get(o.kind) ?? []), o.id]);
@@ -60,13 +60,13 @@ export const ROOM_CONSTRAINTS_FORM: FormScheduleDef = {
     }
     const form = formScheduleSupport.listForm(model, def, rows);
     const unread = read.unread.length
-      ? ` Not read on this level: ${few(read.unread.map(name))}. Nothing is called clear while anything is unread.`
+      ? ` Unread on level: ${few(read.unread.map(name))}. Clear status withheld.`
       : "";
     const outer = read.obstructions.filter((o) => o.grade === "outer").length;
     return {
       ...form,
       title: `${form.title} — ${[read.number, read.name].filter(Boolean).join(" ")}`,
-      footer: `Floor ${areaText(read.areaMm2, units)}. Bodies from ${len(read.bandMm.bottom)} to ${len(read.bandMm.top)} above the floor. Clear path ${len(read.approachMm)} deep from each door.${outer ? ` ${outer} body(s) read as a hull larger than the body.` : ""}${unread} A zone lists what stands in it; it does not judge it.`,
+      footer: `Floor ${areaText(read.areaMm2, units)}. Bodies ${len(read.bandMm.bottom)} to ${len(read.bandMm.top)} above floor. Door path ${len(read.approachMm)} deep.${outer ? ` ${outer} outer hull(s).` : ""}${unread} No compliance verdict.`,
     };
   },
 };
