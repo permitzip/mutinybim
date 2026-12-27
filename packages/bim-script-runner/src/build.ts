@@ -2,7 +2,8 @@
  * Bundles the script runner: `script-runner.cjs` (no dependencies) and
  * `script-child.cjs` (loader), its V8 cache and `.bundle` (the kit, kernel, library, units, zod and the add-ons it
  * carries, `addons.ts`, inside, with the opt-in add-ons in
- * `MUTINYBIM_OPT_IN_ADDONS`, `opt-in.ts`), plus `opt-in-addons.json`, the
+ * `MUTINYBIM_OPT_IN_ADDONS`, `opt-in.ts`; then the small program that answers
+ * reference lookups, `lookup-child.ts`, with the catalog the first one wrote), plus `opt-in-addons.json`, the
  * inventory of those opt-in add-ons. A bad opt-in list fails the build, in
  * words. A sealed host bakes the output directory into its image,
  * root-owned; `LocalScriptRunner` builds it once into a cache directory.
@@ -17,7 +18,7 @@ import { tmpdir } from "node:os";
 import { promisify } from "node:util";
 import { dirname, join, resolve } from "node:path";
 import { OPT_IN_INVENTORY_FILE, checkOptInProbe, optInAddOnNames, optInPacksModule, optInProbeModule, type OptInAddOn, type OptInProbe } from "./opt-in";
-import { childEnv, childNodeArgs, SCRIPT_RUNNER_CAPS, SCRIPT_CHILD_FILE, SCRIPT_RUNNER_FILE } from "./protocol";
+import { CATALOG_LINE, childEnv, childNodeArgs, LOOKUP_MEMORY_MB, SCRIPT_RUNNER_CAPS, SCRIPT_CHILD_FILE, SCRIPT_RUNNER_FILE } from "./protocol";
 
 const HERE = "packages/bim-script-runner/src";
 
@@ -46,6 +47,14 @@ function optInPlugin(carried: readonly OptInAddOn[], resolveDir: string): Plugin
     },
   };
 }
+
+/** Gives a lookup's program the catalog in place of the kernel, bim-calc and the library (`reference-source.ts`). */
+const prebuiltReferencePlugin: Plugin = {
+  name: "mutinybim-prebuilt-reference",
+  setup(b) {
+    b.onLoad({ filter: /[\\/]bim-script[\\/]src[\\/]reference-source\.ts$/ }, ({ path }) => ({ contents: 'export * from "./reference-source.prebuilt";', loader: "ts", resolveDir: dirname(path) }));
+  },
+};
 
 type Common = Parameters<typeof build>[0];
 
@@ -151,22 +160,35 @@ export async function buildScriptRunner(outDir: string, repoRoot = process.cwd()
   const inventory = join(dir, OPT_IN_INVENTORY_FILE);
   await build({ ...common, entryPoints: [entries.runner], outfile: runner });
   await build({ ...common, entryPoints: [join(dirname(entries.child), "loader.ts")], outfile: child });
-  const bundled = await build({
-    ...childCommon, entryPoints: [entries.child], outfile: child + ".bundle", plugins: [optInPlugin(optInAddOns, repoRoot)],
-    // Local names and whitespace count against every child's heap. Keep class and function
-    // names via keepNames above, and preserve property names used by scripts and DXF readers.
-    minifyWhitespace: true, minifyIdentifiers: true, lineLimit: 500, write: false,
-    banner: { js: "(function(exports, require, module, __filename, __dirname) {" },
-    footer: { js: "})" },
-  });
-  const program = bundled.outputFiles[0];
-  if (!program) throw new Error("The script machine's program wasn't built.");
-  writeFileSync(program.path, asciiProgram(program.text));
-  // Same flags and empty environment as a real run. Only the builder writes files.
-  const { stdout: cache } = await promisify(execFile)(process.execPath, [...childNodeArgs(SCRIPT_RUNNER_CAPS, child), "--warm-cache"], {
-    env: childEnv(), encoding: "buffer", maxBuffer: 64 * 1024 * 1024,
-  });
-  writeFileSync(child + ".cache", cache);
+  // Local names and whitespace count against every child's heap. Keep class and function
+  // names via keepNames above, and preserve property names used by scripts and DXF readers.
+  const program = async (entry: string, extra: Common): Promise<string> => {
+    const bundled = await build({
+      ...childCommon, ...extra, entryPoints: [entry], outfile: child + ".bundle",
+      minifyWhitespace: true, minifyIdentifiers: true, lineLimit: 500, write: false,
+      banner: { js: "(function(exports, require, module, __filename, __dirname) {" },
+      footer: { js: "})" },
+    });
+    const text = bundled.outputFiles[0]?.text;
+    if (!text) throw new Error("The script machine's program wasn't built.");
+    return asciiProgram(text);
+  };
+  /** What the child prints when the build asks it for a file. Same flags and empty environment as a real run: only the builder writes files. */
+  const ask = async (memoryMb: number, ...args: readonly string[]): Promise<Buffer> => {
+    const { stdout } = await promisify(execFile)(process.execPath, [...childNodeArgs({ ...SCRIPT_RUNNER_CAPS, memoryMb }, child), ...args], {
+      env: childEnv(), encoding: "buffer", maxBuffer: 64 * 1024 * 1024,
+    });
+    return stdout;
+  };
+  const scripts = await program(entries.child, { plugins: [optInPlugin(optInAddOns, repoRoot)] });
+  // The program just built writes the catalog, so a lookup can't describe a kit other than the one beside it.
+  writeFileSync(child + ".bundle", `//${scripts.length}\n${scripts}`);
+  const catalog = (await ask(SCRIPT_RUNNER_CAPS.memoryMb, "--catalog")).toString("utf8").split("\n").findLast((line) => line.startsWith(CATALOG_LINE));
+  if (!catalog) throw new Error("The script machine didn't write its lookup catalog.");
+  const lookups = await program(join(dirname(entries.child), "lookup-child.ts"), { plugins: [prebuiltReferencePlugin], define: { ...childCommon.define, LOOKUP_CATALOG: catalog.slice(CATALOG_LINE.length) } });
+  writeFileSync(child + ".bundle", `//${scripts.length}\n${scripts}${lookups}`);
+  // Each with its own heap cap: on some Node versions the cap decides whether V8 takes the code.
+  writeFileSync(child + ".cache", Buffer.concat([await ask(SCRIPT_RUNNER_CAPS.memoryMb, "--warm-cache"), await ask(LOOKUP_MEMORY_MB, "--warm-cache", "--discovery")]));
   writeFileSync(inventory, `${JSON.stringify(optInAddOns, null, 2)}\n`);
   return { runner, child, inventory, optInAddOns };
 }

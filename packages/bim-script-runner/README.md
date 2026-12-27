@@ -17,6 +17,14 @@ memory, 30 s, 2 MB of output) and prints one result. Build and deploy the entire
   The bundle also carries the solid geometry engine, so a script's clash checks
   read modeled parts as the host's do. A script can't reach the engine itself.
 
+`script-child.cjs.bundle` holds a second, much smaller program that answers
+script-reference lookups (`--discovery`). It carries the reference's text and a
+catalog of the kernel's commands and the add-ons' rows, and none of their code,
+so a lookup uses little of its 128 MB. The build asks the first program for the
+catalog and writes both to one file, so a lookup can't describe a different kit.
+A lookup that names an add-on or version the catalog lacks is refused in the
+same words as a run.
+
 Three ways to run them:
 
 | Runner | Where | For |
