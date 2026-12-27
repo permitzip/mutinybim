@@ -148,7 +148,7 @@ describe("the sheet a section's title points back to", () => {
   it("is found without reading the levels again for each plan and section", () => {
     const few = ask(2);
     expect(few.sheet).toBe("A-6");
-    expect(few.levelReads).toBeGreaterThan(0);
+    expect(few.levelReads).toBe(0); // the first ask read the levels; modelLevels keeps them for the revision
     expect(ask(20)).toEqual(few);
     expect(ask(20, true)).toEqual({ ...few, levelReads: few.levelReads + 1 }); // One id lookup across six plans.
     expect(few.levelReads).toBeLessThan(6); // fewer than one per plan
