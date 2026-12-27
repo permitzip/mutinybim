@@ -67,3 +67,18 @@ node packages/bim-formal/attest.mjs check evidence.json evidence.attestation.jso
 An attestation pins the exact packet bytes by SHA-384, with the recorded source revision. That covers the tool versions, input hashes if present and output digests in the packet. Pinning, signing and checking all recheck the packet's output files first. `check` without a key compares the digest only and reports `digest-only`. That tells you the packet is the one that was pinned, not who pinned it.
 
 Signing is optional. It uses FIPS 204 ML-DSA-87 only, as [docs/CRYPTOGRAPHY.md](../../docs/CRYPTOGRAPHY.md) requires, and needs a Node.js runtime built with OpenSSL 3.5 or later. Older runtimes refuse to sign rather than fall back to another algorithm. Verification needs a trusted ML-DSA-87 public key supplied separately from the evidence. Keep private keys outside the repository. A valid signature authenticates the packet as signed by that key. It does not say how the packet was produced, who owns the key, whether it covers all inputs, or whether the claim is true. Run the evidence reporter separately to evaluate registered claim coverage. The CLI will not overwrite an attestation.
+
+## Reproducible, opt-in runs (#106 and #107)
+
+```text
+node packages/bim-formal/run-tier.mjs --tier quick --out /path/to/quick-run
+node packages/bim-formal/run-tier.mjs --tier review --out /path/to/review-run
+node packages/bim-formal/run-tier.mjs --tier deep --alloy-jar /path/to/alloy-6.2.0.jar --out /path/to/deep-run
+node packages/bim-formal/run-tier.mjs --replay /path/to/review-run/run.json --out /path/to/replayed-run
+```
+
+- **Quick** runs the Node packet, attestation and runner tests without extra dependencies.
+- **Review** also creates an evidence packet and reads it back through the report tool. This is the command to run for an optional review check and attach its complete output directory.
+- **Deep** adds the pinned Alloy/SAT4J checks. Supply the matching Alloy release jar for both a new run and a replay. The project does not download tools, schedule jobs or change required checks here.
+
+Use a clean tracked checkout. `run.json` pins the Git revision and tree, the SHA-384 of every tracked file in this package, Node/V8/platform, and for deep runs the Alloy jar's published SHA-256 and the Java version. It records each executed job with the SHA-384 of its log. Replay checks those pins and the old job logs before running the same fixed tier again in a new directory. It compares test counts, job outcomes and reported claim statuses, not elapsed times or byte-identical solver witness ordering. It never uses a command from a receipt. A failed or unavailable job stops the run and cannot be reported as a successful tier.
