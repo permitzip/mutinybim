@@ -27,7 +27,7 @@ import {
   type ViewGraphicsRow,
   type Zone,
 } from "@permitzip/bim-kernel";
-import { buildingSlabs } from "./building-floors";
+import { buildingSlabs, hasCoordinates } from "./building-floors";
 import { readFeatureLines, resolveFeatureLinePoints } from "./feature-lines";
 import { CIVIL_CLASS } from "./ids";
 import { SITE_LAYOUT_CLASS, SITE_LAYOUT_PARAM, standardPlantCategory } from "./site-layout";
@@ -491,7 +491,8 @@ function drawBuildingFootprintMask(prims: Primitive[], ctx: ViewGraphicsContext,
     if (s.id !== ffe?.slabId && !floors.has(s.id)) return false;
     const lvl = s.partition?.level ?? "";
     if (levels ? !levels.has(lvl) : lvl && lvl !== "L1" && !lvl.toLowerCase().includes("level 1") && !lvl.toLowerCase().includes("ground")) return false;
-    return Array.isArray(s.outline) && s.outline.length >= 3;
+    // One with a damaged corner has no true shape to draw. The label says the area is incomplete.
+    return Array.isArray(s.outline) && s.outline.length >= 3 && s.outline.every(hasCoordinates);
   });
 
   let largestSlab: Slab | null = null;

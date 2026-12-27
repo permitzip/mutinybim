@@ -15,7 +15,7 @@ import {
   type Zone,
 } from "@permitzip/bim-kernel";
 import { defineCalc, type CalcOutput, type CalcValue, type RuleContext, type RuleDef } from "@permitzip/bim-pack/runtime";
-import { buildingSlabs } from "./building-floors";
+import { buildingSlabs, hasCoordinates } from "./building-floors";
 import { CIVIL_PACK_ID } from "./ids";
 import { containsOutline } from "./site-containment";
 import { SITE_LAYOUT_CLASS, SITE_LAYOUT_PARAM } from "./site-layout";
@@ -321,9 +321,7 @@ export interface UnmeasuredOutline {
  * turn the whole total into NaN, so the caller leaves it out and names the outline instead.
  */
 function measuredAreaSqFt(outline: readonly Vec2[]): number | null {
-  // A damaged file can hold null in place of a whole corner.
-  const corners: readonly (Vec2 | null | undefined)[] = outline;
-  return corners.every((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y)) ? outlineAreaMm2(outline) / SQMM_PER_SQFT : null;
+  return outline.every(hasCoordinates) ? outlineAreaMm2(outline) / SQMM_PER_SQFT : null;
 }
 
 /**
