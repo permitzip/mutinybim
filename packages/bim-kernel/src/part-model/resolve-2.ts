@@ -84,6 +84,9 @@ function arcMeshBounds(pts: readonly Vec3Tuple[], scaleMm: number): Pick<Bounds,
 
 export { apply, mul };
 
+/** A `Mat4Tuple` still being filled in. */
+type OpenMat4 = { -readonly [K in keyof Mat4Tuple]: Mat4Tuple[K] };
+
 export const translation = (t: Vec3Tuple): Mat4Tuple => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, t[0], t[1], t[2], 1];
 
 /** Turn by `deg` about an axis through `center`. */
@@ -97,7 +100,7 @@ export function rotation(axis: Vec3Tuple, deg: number, center: Vec3Tuple = [0, 0
     if (Math.abs(k[i]) !== 1 || k[j] !== 0 || k[h] !== 0) continue;
     const c = Math.cos(rad);
     const s = k[i] * Math.sin(rad);
-    const r = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    const r: OpenMat4 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
     r[5 * j] = r[5 * h] = c;
     r[4 * j + h] = s;
     r[4 * h + j] = -s;
@@ -105,7 +108,7 @@ export function rotation(axis: Vec3Tuple, deg: number, center: Vec3Tuple = [0, 0
     const v = center[h]!;
     r[12 + j] = u - (c * u - s * v);
     r[12 + h] = v - (s * u + c * v);
-    return r as unknown as Mat4Tuple;
+    return r;
   }
   const x = rotate([1, 0, 0], k, rad);
   const y = rotate([0, 1, 0], k, rad);
@@ -117,11 +120,11 @@ export function rotation(axis: Vec3Tuple, deg: number, center: Vec3Tuple = [0, 0
 export const AXIS: Readonly<Record<PlaneAxis, Vec3Tuple>> = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
 
 function mirrorAcross(axis: PlaneAxis, offset: number): Mat4Tuple {
-  const m = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  const m: OpenMat4 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
   const k = axis === "x" ? 0 : axis === "y" ? 1 : 2;
   m[k * 5] = -1;
   m[12 + k] = 2 * offset;
-  return m as unknown as Mat4Tuple;
+  return m;
 }
 
 export function boxCorners(b: { min: Vec3Tuple; max: Vec3Tuple }): Vec3Tuple[] {
@@ -569,17 +572,17 @@ export function solidModelIssues(model: SolidProgramModel, sketches: ReadonlyMap
 }
 
 /** Every skin of a model at these dimensions, following `bodies` as drawn. Costs nothing for a skin built before. */
-export function resolveSkins(model: SolidProgramModel, num: (d: Dim, field: string) => number, options: ResolveOptions, bodies: ReadonlyMap<string, SkinBody>, issues: ModelIssue[]): ResolvedSkin[] {
+export function resolveSkins(model: SolidProgramModel, num: (d: Dim, field: string) => number, options: ResolveOptions, bodies: ReadonlyMap<string, SkinBody>, issues: ModelIssue[], unloaded: ModelIssue[]): ResolvedSkin[] {
   const safe = safeNum(num, issues);
   const place = (p: Vec3Tuple) => p.map((v) => lengthText(v, options.units)).join(", ");
-  return model.features.flatMap((f) => (f.kind === "skin" ? resolveSkin(f, { num: safe, bodies, shows: shows(f, options.detail ?? "fine"), place, later: options.later }, issues) ?? [] : []));
+  return model.features.flatMap((f) => (f.kind === "skin" ? resolveSkin(f, { num: safe, bodies, shows: shows(f, options.detail ?? "fine"), place, later: options.later }, issues, unloaded) ?? [] : []));
 }
 
 export function resolvePartModel2(model: PartModel2, num: (d: Dim, field: string) => number, options: ResolveOptions = {}): ResolvedPartModel {
   const { sketches, stepsBy, boundsBy, order, segments, issues, notes, unloaded } = resolveSolidFeatures(model, num, options);
   // A repeated feature's own steps stay; its copies follow it in the program, in feature order.
   const steps = order.flatMap((id) => stepsBy.get(id) ?? []);
-  const skins = resolveSkins(model, num, options, new Map([[GROUND, { name: GROUND, lines: [] }]]), issues);
+  const skins = resolveSkins(model, num, options, new Map([[GROUND, { name: GROUND, lines: [] }]]), issues, unloaded);
   const skinBounds = new Map(skins.map((s) => [s.id, s.boxes.map(({ min, max }) => ({ id: s.id, min, max }))]));
   const featureBounds = order.flatMap((id) => skinBounds.get(id) ?? boundsBy.get(id) ?? []);
   const firstShown = steps[0];

@@ -309,12 +309,14 @@ const design = async (m: ModelState, member: string, extra: Record<string, unkno
   report<Design>((await run(m, (ctx) => { ctx.report("d", structural.designFloorMember(ctx, { framing: "FF1", member, ...JOIST_LOADS, ...extra })); })).output, "d");
 
 describe("floor member design under the NDS Code of Record", () => {
-  it("is incomplete with no Code of Record, and refuses NDS 2024 rather than running 2018", async () => {
+  it("is incomplete with no Code of Record, and runs NDS 2024 as 2024", async () => {
     const m = await framed();
     expect((await design(m, "J1:wW-1>G1")).missing.join(" ")).toMatch(/The project has no NDS Code of Record/);
     const d24 = await design(recordNds(m, "2024"), "J1:wW-1>G1");
-    expect(d24.status).toBe("incomplete");
-    expect(d24.missing.join(" ")).toMatch(/NDS 2024: struct\.wood_floor_member has no verified calculation implementation/);
+    const d18 = await design(recordNds(m, "2018"), "J1:wW-1>G1");
+    expect(d24.input).toMatchObject({ nds: { edition: "2024" } });
+    expect(d24.missing).toEqual([]);
+    expect(d24.maxUtilisation).toBe(d18.maxUtilisation);
   });
 
   it("checks a joist under NDS 2018 with the framing's span and bearing, worked by hand", async () => {
@@ -476,9 +478,29 @@ describe("floor member design under the NDS Code of Record", () => {
     expect(new Set(review.map((f) => f.id)).size).toBe(3);
   });
 
-  it("does not design an engineered joist from invented capacities", async () => {
-    const m = recordNds(await framed({ joistSize: undefined, joistProduct: { kind: "i_joist", label: "TEST I-joist 9-1/2", manufacturer: "Test maker", width: inch(1.75), depth: inch(9.5) } }), "2018");
-    await expect(design(m, "J1:wW-1>G1")).rejects.toThrow(/an engineered i-joist by Test maker: its capacities come from the maker's evaluation report, and it is not designed here/);
+  const I_JOIST = { joistSize: undefined, joistProduct: { kind: "i_joist" as const, label: "TEST I-joist 9-1/2", manufacturer: "Test maker", width: inch(1.75), depth: inch(9.5) } };
+  /** Round numbers for the test, not a maker's. */
+  const MAKER = {
+    load_source: JOIST_LOADS.load_source, dead_plf: 13.33, live_plf: 53.33, moment_resistance_ftlb: 2500, shear_resistance_lb: 1100, reaction_resistance_lb: 900, reaction_bearing_length_in: 1.75, web_stiffeners: false,
+    ei_lb_in2: 1.6e8, shear_stiffness_lb: 4.9e6, design_value_source: "TEST numbers standing in for a maker's report", compression_edge: "continuously_braced", service: "dry", live_deflection_limit: 360, total_deflection_limit: 240,
+  };
+  const only = (m: ModelState, spec: Record<string, unknown>) => run(m, (ctx) => { ctx.report("d", structural.designFloorMember(ctx, { framing: "FF1", member: "J1:wW-1>G1", ...spec })); });
+  it("designs an I-joist from its maker's stated capacities, and asks for them where they are missing", async () => {
+    const m = recordNds(await framed(I_JOIST), "2018");
+    const lumber = await design(m, "J1:wW-1>G1");
+    expect(lumber).toMatchObject({ status: "incomplete", maxUtilisation: null });
+    expect(lumber.missing.join(" ")).toMatch(/maker's/);
+    const d = report<Design>((await only(m, MAKER)).output, "d");
+    expect(d).toMatchObject({ status: "passes", missing: [] });
+    expect(d.input).toMatchObject({ product: "TEST I-joist 9-1/2 by Test maker", product_kind: "i_joist", depth_in: 9.5 });
+  });
+  it("a saved engineered design goes stale when its product changes", async () => {
+    const m = recordNds(await framed(I_JOIST), "2018");
+    const saved = (await run(m, (ctx) => { structural.saveWoodDesign(ctx, structural.designFloorMember(ctx, { framing: "FF1", member: "J1:wW-1>G1", ...MAKER }), { revision: "A" }); })).model;
+    const review = async (mm: ModelState) => report<readonly { message: string }[]>((await run(mm, (ctx) => ctx.report("f", checks.clashes(ctx, { onlyRules: ["struct.wood_design_review"] })))).output, "f").map((f) => f.message).join("\n");
+    expect(await review(saved)).not.toMatch(/stale/);
+    const other = (await run(saved, (ctx) => { structural.frameFloor(ctx, { ...FRAME, ...I_JOIST, joistProduct: { ...I_JOIST.joistProduct, label: "TEST I-joist 11-7/8", depth: inch(11.875) } }); })).model;
+    expect(await review(other)).toMatch(/The J1:wW-1>G1 design.*stale/);
   });
 });
 

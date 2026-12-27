@@ -110,6 +110,22 @@ box** to see the full members again. The crop only changes the view.
   <img alt="Three solid timber members cut by a 3D crop box" src="images/crop-box-timber-light.png" width="420">
 </picture>
 
+## Opening doors in Walk
+
+In first-person **Walk**, face a door within 2.4 m and press **E** when
+you see **Open door**. Walk through, turn around and press **E** again
+while looking at the doorway. Press **Esc** to leave Walk. People in the
+same walk can see the door move. The saved model stays unchanged.
+
+Try the double doors in **3D Walkthrough — D101** in the Showcase model.
+Swing, sliding, pocket, folding and overhead doors can move. Revolving
+doors, doors without a defined motion and linked IFC doors stay still.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/walk-doors-dark.png">
+  <img alt="A pair of open doors in Walk with the E shortcut at the bottom of the view" src="images/walk-doors-light.png" width="720">
+</picture>
+
 ## Levels
 
 Parts and runs sit on a level. A blank model starts with one.
@@ -234,14 +250,18 @@ live, and changes you type in it go back into the model.
 
 The **Annotate** tab works on an open sheet, plan, section or detail view.
 It has **Dimension**, **Detail line**, **Revision cloud**, **Text** (a note;
-drag its grips to re-wrap), **Tag**, **Keynote**, **Callout**, **Tag all**
-and **Tag styles**.
+drag its grips to re-wrap), **Tag**, **Keynote**, **Callout**, **Tag all**,
+**Tag styles** and **Text styles**.
 
 - **Tag** labels an element with its size, mark or CFM.
 - **Tag all** tags every untagged duct, pipe, terminal, fixture and piece of
   equipment in the view. Undo removes them all.
 - **Keynote** gives elements a key and a keynote tag. A sheet's keynote list
   (**Sheets › Live table › Keynote list**) shows the words.
+- **Text styles**, in the **Text** menu, sets a font, height, weight, background
+  and colour once, and which text uses it by default. Tick **View titles on
+  sheets** to restyle the title under every view on every sheet. The scale line under it follows, and
+  **Arrange views** leaves room for a larger title.
 
 ## Sheets
 
@@ -328,6 +348,7 @@ These are the keys the tooltips name.
 | `S` | Split a run |
 | `F` | Fit everything in view |
 | `5` | Orthographic on or off (3D) |
+| `E` | Open or close a nearby door in first-person Walk |
 | `]` / `[` | Rise / drop 1 ft while routing |
 | `O` | Offset around, while routing |
 | Enter | Finish the route here |

@@ -19,12 +19,18 @@ it("draws the sun's shadows again for a frame of a video, once the camera has le
   let left = true;
   const shadowMap = { needsUpdate: false };
   const aimedFrom: THREE.Camera[] = [];
-  const camera = new THREE.PerspectiveCamera();
+  const camera = new THREE.PerspectiveCamera(45, 1, 0.15, 3000);
+  camera.position.z = 60;
+  const scene = new THREE.Scene().add(new THREE.Mesh(new THREE.BoxGeometry()));
+  const nearAtDraw: number[] = [];
+  const asked: boolean[] = [];
   const viewer = Object.assign(Object.create(ModelViewer3D.prototype) as Films, {
     mode: "3d",
+    bareBatches: [],
     visualStyle: "realistic",
     realisticStyle: DEFAULT_REALISTIC_RENDER_STYLE,
     atmosphere: {},
+    scene,
     perspective: camera,
     camera: () => camera,
     size: () => ({ width: 1, height: 1 }),
@@ -33,19 +39,27 @@ it("draws the sun's shadows again for a frame of a video, once the camera has le
     controls: { getTarget: (out: THREE.Vector3) => out },
     lightFocusScratch: new THREE.Vector3(),
     renderer: { shadowMap, getSize: (out: THREE.Vector2) => out, getPixelRatio: () => 1, setSize: () => {} },
-    activeBackend: { render: () => true, resize: () => {} },
+    activeBackend: {
+      render: () => {
+        nearAtDraw.push(camera.near);
+        asked.push(shadowMap.needsUpdate);
+        return true;
+      },
+      resize: () => {},
+    },
     lightingController: { updateCameraFocus: (cam: THREE.Camera) => { aimedFrom.push(cam); return false; }, invalidateShadows: () => {} },
     sunCsm: { isActive: () => true, update: () => left, invalidate: () => {} },
     nativeEntries: [],
   });
-  const asked: boolean[] = [];
   await viewer.withFlythroughHost(async (host) => {
     for (left of [true, false]) {
       shadowMap.needsUpdate = false;
       host.renderFrame();
-      asked.push(shadowMap.needsUpdate);
+      expect(camera.near).toBe(0.15);
     }
   });
+  // The front of the box is 59.5 m away. Only the draw uses the raised near limit.
+  expect(nearAtDraw).toEqual([59.5 / 8, 59.5 / 8]);
   expect(asked).toEqual([true, false]);
   expect(aimedFrom).toEqual([camera, camera]);
 });
@@ -74,6 +88,9 @@ it("has solids drawn many at a time cast and take shadows in a realistic picture
     viewer.aimLights(camera, realistic);
     // Shaped pieces always did.
     expect([shaped.castShadow, shaped.receiveShadow]).toEqual([true, true]);
+    // Nothing changes in a plain 3D view, so there the thin ones stay in too.
+    const shaded = realistic || viewer.gameWalkOn;
+    expect([paving.leaveOutThin, shaped.leaveOutThin]).toEqual([shaded, shaded]);
     return [paving.castShadow, paving.receiveShadow, glass.castShadow, glass.receiveShadow, shadowMap.needsUpdate];
   };
   expect(seen(false)).toEqual([false, false, false, false, false]);

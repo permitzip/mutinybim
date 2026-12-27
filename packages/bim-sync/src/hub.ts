@@ -28,6 +28,7 @@ import {
   type PlayLeftOut,
   type Revision,
   timedWork,
+  writeModelSettings,
 } from "@permitzip/bim-kernel";
 import { activePackSet, modelPackSet, modelStatePackSet, withPackSet, type PackSet } from "@permitzip/bim-kernel/packs";
 import { agentOnBehalfOf } from "./agent-principal";
@@ -140,6 +141,8 @@ export interface ConnectionPrincipal {
   readonly canManage?: boolean;
   /** Only a host that verified this person's account may establish private-note origin. */
   readonly verifiedNoteAccountId?: string;
+  /** Set by a host that withholds private record notes from this connection. */
+  readonly privateNotesHidden?: true;
   /** Tell the editor its effective permissions for this copy. Defaults to on for role-aware hosts. */
   readonly reportWriteAccess?: boolean;
   /** Round 11 (W11): what the person holds on the copy this hub serves and every copy above it. Absent: a host that decides per model only. */
@@ -431,6 +434,11 @@ export class SyncHub {
   /** What stays out of the building guests get, as it is now. An error once no link is open. */
   leftOutForGuests(): Promise<PlayLeftOut> {
     return this.guests.copies.leftOut();
+  }
+
+  /** Whether the building guests have now is drawn from this mesh file, so their page may ask for it. */
+  namedForGuests(digest: string): Promise<boolean> {
+    return this.guests.copies.names(digest);
   }
 
   /** The link is over: everyone it let in is out of the walk and the meeting, and their copy goes. */
@@ -752,7 +760,7 @@ export class SyncHub {
     }
     if (isBranchClientMessage(msg)) {
       const branches = this.options.branches;
-      const reply = branches ? await branches.handle(msg, principal, (head) => this.visibleRevision(conn.id, head)) : { type: "request_refused" as const, requestId: msg.requestId, reason: BRANCHES_UNAVAILABLE };
+      const reply = branches ? await branches.handle(msg, { ...principal, current: () => this.principalOf(conn.id) }, (head) => this.visibleRevision(conn.id, head)) : { type: "request_refused" as const, requestId: msg.requestId, reason: BRANCHES_UNAVAILABLE };
       if (reply.type === "branch_rebase_result" && reply.status === "rebased") {
         await this.broadcastWelcome();
       }
@@ -864,12 +872,17 @@ export class SyncHub {
         this.origin.set(key, conn.id);
         let outcome;
         try {
-          const notManager = principal.canManage === false ? { managerRequired: true as const } : {};
+          const restrictions = {
+            ...(principal.canManage === false ? { managerRequired: true as const } : {}),
+            ...(principal.privateNotesHidden ? { privateNotesHidden: true as const } : {}),
+          };
           // A discard is decided on Main at this branch's start, read here, never sent by the client (#1335).
           const discard = request.command.type === "discard_branch_changes" ? await this.discardBase(request.command.ids) : {};
-          outcome = readOnlyReason
-            ? await this.sequencer.submit(request, { readOnlyReason, ...notManager, ...discard })
-            : await this.sequencer.submit(request, principal.verifiedNoteAccountId || principal.canManage === false || "branchBase" in discard ? { ...(principal.verifiedNoteAccountId ? { verifiedNoteAccountId: principal.verifiedNoteAccountId } : {}), ...notManager, ...discard } : undefined);
+          const context = {
+            ...restrictions, ...discard,
+            ...(readOnlyReason ? { readOnlyReason } : principal.verifiedNoteAccountId ? { verifiedNoteAccountId: principal.verifiedNoteAccountId } : {}),
+          };
+          outcome = await this.sequencer.submit(request, Object.keys(context).length ? context : undefined);
         } catch (err) {
           if (this.origin.get(key) === conn.id) this.origin.delete(key);
           // Not decided, not saved: say so plainly and let the client retry with the same key.
@@ -1137,10 +1150,13 @@ export class SyncHub {
     const principal = this.principals.get(conn.id);
     const protocol = this.wantsSavedSnapshot(conn)
       ? { ...this.protocol, features: [...this.protocol.features, PROTOCOL_FEATURES.savedSnapshotReceipts] } : this.protocol;
-    const data = timedWork("write a whole model", records, () => JSON.stringify({ type: "welcome", model, ...(interest ? { interest } : {}), durableRevision, protocol,
+    const welcome = { type: "welcome", model, ...(interest ? { interest } : {}), durableRevision, protocol,
       ...(principal?.canonicalActor ? { actor: principal.canonicalActor } : {}),
       ...visibleAccess(principal, this.peers.get(conn.id)),
-      ...(branch ? { branch } : {}) } satisfies ServerMessage));
+      ...(branch ? { branch } : {}) } satisfies ServerMessage;
+    const data = timedWork("write a whole model", records, () => JSON.stringify({
+      ...welcome, model: { ...model, settings: writeModelSettings(model.settings) },
+    }));
     const sent = performance.now();
     let sentLength = data.length;
     if (data.length > WELCOME_PART_CHARS && peerHas(this.peers.get(conn.id), PROTOCOL_FEATURES.welcomeParts)) {
