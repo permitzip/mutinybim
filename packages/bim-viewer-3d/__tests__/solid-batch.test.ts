@@ -236,3 +236,16 @@ describe("finding one of many", () => {
     expect(boxes instanceof THREE.InstancedMesh && boxes.count).toBe(5);
   });
 });
+
+it("hands a walk the shapes it was made from, so groups with the same shape don't each copy it", () => {
+  const shape = new THREE.BoxGeometry(2, 1, 1);
+  const [one, other] = [batchOf([piece("a", [0, 0, 0], { shape }), piece("b", [5, 0, 0])]), batchOf([piece("c", [90, 0, 0], { shape })])];
+  const place = (batch: SolidBatch, id: string) => batch.solids.findIndex(({ elementId }) => elementId === id);
+  expect(one.shapeOf(place(one, "a"))).toBe(shape);
+  expect(other.shapeOf(place(other, "c"))).toBe(shape);
+  expect(one.shapeOf(place(one, "b"))).toBe(unit);
+  expect(shape.boundingBox?.max.toArray()).toEqual([1, 0.5, 0.5]);
+  // Letting go of one group leaves the shape to the others.
+  one.dispose();
+  expect(other.shapeOf(0).getAttribute("position").count).toBe(24);
+});
