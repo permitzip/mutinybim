@@ -30,6 +30,7 @@ import { serverProtocol } from "@permitzip/bim-sync";
 import {
   checks,
   defineScript,
+  documents,
   equipment,
   evaluateClashReport,
   evaluateSelfClashesOnModel,
@@ -182,6 +183,48 @@ describe("bim-script linked-IFC clash detection", () => {
       kind: "beam",
       storey: null,
     });
+  });
+
+  it("keeps both linked clashes under one decision when two files reuse a GlobalId", async () => {
+    const wall = (modelId: string, x: number, globalId = "shared"): LinkedSurfaceSource => ({
+      modelId, label: modelId, discipline: "structure",
+      elements: [{ globalId, name: modelId, ifcClass: "IfcWallStandardCase", kind: "wall", box: [x, 1300, 0, x + 200, 1700, 3000] }],
+    });
+    const script = defineScript({
+      kind: "layout", reads: { all: true, linked: true }, parameters: {},
+      run(ctx) {
+        const { mm } = units;
+        const duct = routes.along(ctx, {
+          id: "duct", level: "L1", domain: "duct", size: routes.rect(mm(300), mm(250)), height: mm(1800),
+          system: { id: "sa", kind: "supply_air" },
+          points: [0, 3000].map(x => ({ x: mm(x), y: mm(1500) })),
+        }).segment(1);
+        ctx.report("clashes", checks.clashes(ctx, { ids: [duct], scope: "all", involving: true }).map(f => f.id));
+        ctx.report("ledger", checks.findingLedger(ctx, { elementIds: [duct], sources: ["lint_rule"] }).entries);
+        ctx.report("trace", documents.coordinationTrace(ctx, [duct], { clashes: true }).findings);
+      },
+    });
+    const a = wall("East", 850), b = wall("West", 2150);
+    const id = "clash-hard:duct-s1|linked:shared";
+    for (const linkedSources of [[a, b], [b, a], [a, wall("West", 2150, "other")]]) {
+      const slice = sliceModel(baseModel(), script.manifest.reads, [], serverProtocol().features, {}, { linkedSources });
+      const result = await runScript(script, { slice, values: {}, scriptHash: "linked-trace" });
+      expect(result.kind).toBe("edits");
+      if (result.kind !== "edits") return;
+      const report = Object.fromEntries((result.report ?? []).map(r => [r.label, r.value]));
+      expect(report.trace).toEqual(report.ledger);
+      if (!linkedSources.includes(b)) {
+        expect(report.ledger).toHaveLength(2);
+        continue;
+      }
+      expect(report.clashes).toEqual([id, id]);
+      expect(report.ledger).toEqual([expect.objectContaining({
+        findingId: "lint_rule:" + id, standing: "open", found: true,
+        linkedOccurrences: ["East", "West"].map(modelId => ({
+          linked: [{ modelId, globalId: "shared" }], words: expect.stringContaining(modelId),
+        })),
+      })]);
+    }
   });
 
   it("reviews part and duct overlaps with linked bounds without flagging bearing or small gaps", async () => {
