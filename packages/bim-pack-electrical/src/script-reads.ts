@@ -82,7 +82,9 @@ function rulesForChoice(model: Pick<ModelState, "elements">, nec: NecEdition, ch
       // A registered id prints its own label: an inline profile under it (in any spelling) would print that label with another number.
       const id = (choice.profile as { id?: unknown }).id;
       if (typeof id === "string" && hasRegisteredElectricalRules(id)) throw new DemandProfileError(`"${id}" is a registered rule set. Give the profile an id of its own (firm.my-method), or pass the registered method without a profile.`);
-      return electricalRulesForProfile(nec, choice.profile as unknown as StoredDemandProfile, { ...given, project: saved.map((e) => e.profile) });
+      // Typed, not checked: the registry checks a profile when it resolves it, and refuses a bad one in words.
+      const inline: object = choice.profile;
+      return electricalRulesForProfile(nec, inline as StoredDemandProfile, { ...given, project: saved.map((e) => e.profile) });
     }
     const entry = savedProfile(model, choice.profile);
     // Facts given with the read win over the panel's own, which win over the ones saved with the profile.
