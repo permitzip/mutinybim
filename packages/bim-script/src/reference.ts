@@ -7,6 +7,7 @@ import { kitExampleSource } from "./example-source";
 import { OPT_IN_EXAMPLE_SOURCES } from "./examples.generated";
 import { namespacePage, type KitNamespaceQueryResult, type NamespacePageOptions } from "./namespace-page";
 import { KitTypes } from "./kit-types";
+import { BARRIER_DECLARATIONS, BARRIER_ENTRIES } from "./reference-barriers";
 import { CONTROL_DECLARATIONS, CONTROL_ENTRIES } from "./reference-controls";
 import { SEQUENCE_DECLARATIONS, SEQUENCE_ENTRIES } from "./reference-sequence";
 import type { Json } from "./lookup-catalog";
@@ -814,7 +815,7 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "thermal.stagedRunResult",
-    summary: "Read how a packaged unit ran in whole stages, from an EnergyPlus run with `hvacMode: \"auto\"`, `stagedUnits: [mark or id]` and `writeback: true`. The run follows the unit's operating model (`thermal.unitOperatingModel`): each compressor stage is on or off at its own airflow, with minimum run and off times and the stage-up delay; free cooling comes before compressors; a humid room gets subcooling on a cooling call and hot gas reheat without one; outdoor air stays at its stated minimum. Capacity is read from the published tables, so sensible can be below zero. Each design day has `values` (hours in each mode as `hours_<mode>`, starts per hour, the shortest run and off time, supply air, outdoor air against the need, hours held at a table's edge), `rooms` (least and most temperature and humidity, unmet hours) and `hours` (minutes in each mode). A missing differential, minimum time, stage delay, humidity release or economizer limit refuses the run and is named; other gaps and what the simulation leaves out are in `notes`. A room's furniture and finishes slow its swings, and compressor starts depend on them most: `roomCapacitance` states how much heat and moisture a room holds, as multiples of its air's. Left out, a staged run assumes 3 for heat and 10 for moisture, the least published for furnished rooms, and `notes` say so with the source. Compare two values before relying on starts. Takes a unit with published tables and electric or gas heat, on design days. In one-minute steps a small building takes under a second a day, a large one a few seconds, and the results grow about 0.4 MB a day, so a longer run is refused. Not with `ventilation`. A screening check: compare it with the manufacturer's selection or the unit's trend data.",
+    summary: "Read how a packaged unit ran in whole stages, from an EnergyPlus run with `hvacMode: \"auto\"`, `stagedUnits: [mark or id]` and `writeback: true`. The run follows the unit's operating model (`thermal.unitOperatingModel`): each compressor stage is on or off at its own airflow, with minimum run and off times and the stage-up delay; free cooling comes before compressors; a humid room gets subcooling on a cooling call and hot gas reheat without one, and a unit whose subcooling table starts at stage 2 runs both stages for it; outdoor air stays at its stated minimum. Capacity is read from the published tables, so sensible can be below zero. Each design day has `values` (hours in each mode as `hours_<mode>`, starts per hour, the shortest run and off time, supply air, outdoor air against the need, hours held at a table's edge), `rooms` (least and most temperature and humidity, unmet hours) and `hours` (minutes in each mode). A missing differential, minimum time, stage delay, humidity release or economizer limit refuses the run and is named; other gaps and what the simulation leaves out are in `notes`. A room's furniture and finishes slow its swings, and compressor starts depend on them most: `roomCapacitance` states how much heat and moisture a room holds, as multiples of its air's. Left out, a staged run assumes 3 for heat and 10 for moisture, the least published for furnished rooms, and `notes` say so with the source. Compare two values before relying on starts. Takes a unit with published tables and electric or gas heat, on design days. In one-minute steps a small building takes under a second a day, a large one a few seconds, and the results grow about 0.4 MB a day, so a longer run is refused. Not with `ventilation`. A screening check: compare it with the manufacturer's selection or the unit's trend data.",
     topics: ["thermal", "energyplus", "staged run", "compressor stages", "minimum run time", "minimum off time", "short cycling", "starts per hour", "hot gas reheat", "subcooling", "dehumidification", "economizer", "part load", "unmet hours", "stagedUnits", "roomCapacitance", "zone capacitance multiplier", "runEnergyPlus"],
     searchPhrases: ["run a rooftop unit in whole stages", "does the compressor short cycle", "hours in reheat", "simulate the unit's controls", "part load humidity with a two stage unit", "room heat and moisture capacity", "furniture in the energy model"],
     signature: "stagedRunResult(ctx: ScriptContext, unit: string | { id: string }): SavedStagedRun",
@@ -916,6 +917,7 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
   ...EXTRA_STRUCTURAL_ENTRIES,
   ...EXTRA_BUILDING_ENTRIES,
   ...EXTRA_MECHANICAL_ENTRIES,
+  ...BARRIER_ENTRIES,
   ...CONTROL_ENTRIES,
   ...SEQUENCE_ENTRIES,
   ...EXTRA_THERMAL_ENTRIES,
@@ -7098,6 +7100,105 @@ export interface GameReuseSpec {
   readonly parts?: Readonly<Record<string, string | PlacedPart>>;
   readonly places?: Readonly<Record<string, GamePlace>>;
 }
+/** The part people use to make a call. Default: a post with a flag. */
+export interface GameStandSpec {
+  /** A part type's id. */
+  readonly type: string;
+  /** Its interaction, and the state that means it was called. It starts in another. */
+  readonly interaction: string;
+  readonly state: string;
+}
+/** What \`games.fromFindings\` checks with: a \`checks.clashes\` spec without its reach, which is always the game's whole level. */
+export type GameCheckSpec = Omit<ClashCheckSpec, "scope" | "level" | "ids" | "involving" | "idPrefix" | "maxFindings" | "types">;
+/** A mistake of your own for the game: something you saw that no check looks for. */
+export interface OwnFindSpec {
+  /** Stays the same from run to run, and so does its number. Default: made from \`about\`, or else from where it is. */
+  readonly id?: string;
+  /** What it is about: an element's id, or a mark. With several of that name, the one on the game's level. */
+  readonly about?: string;
+  /** Where it is seen from. The stand goes as near there as it can. Default: beside the thing, in sight of it. */
+  readonly at?: PlanPoint;
+  /** One sentence: what is wrong. A right call reads it. At most 160 characters. */
+  readonly why: string;
+}
+export interface FindingGameSpec {
+  /** The 3D view that holds the game. Default: made from the name, so the same name brings the same game up to date. */
+  readonly id?: string;
+  readonly name: string;
+  readonly title?: string;
+  readonly intro?: string;
+  readonly level: string;
+  /** How many mistakes to look for, your own among them. Default 8, at most 20. */
+  readonly finds?: number;
+  /** Mistakes of your own. They come first, and stay in the game until you take them out of the list or what they are about is gone. */
+  readonly own?: readonly OwnFindSpec[];
+  /** How many stands go by things no finding names. Default 4, at most 10. */
+  readonly decoys?: number;
+  /** Which findings to use. Default: hard clashes, clearances, dedicated space and door clearance. */
+  readonly types?: readonly ClashType[];
+  /** Only findings about something of one of these disciplines ("plumbing"). */
+  readonly disciplines?: readonly string[];
+  /** Only the findings this says yes to. */
+  readonly pick?: (finding: Finding) => boolean;
+  /** What a right call reads. Default: the finding's own words. */
+  readonly say?: (finding: Finding) => string;
+  readonly check?: GameCheckSpec;
+  /** Where people begin. Default: the most open place in the level's largest space. */
+  readonly start?: PlanPoint;
+  /** The width that stays open round every stand, and that must reach it. Default 36 in. */
+  readonly passage?: Measure;
+  /** The same through a doorway. Default 32 in. */
+  readonly doorway?: Measure;
+  /** How far apart two finds are. Default 2.5 m. */
+  readonly apart?: Measure;
+  readonly stand?: GameStandSpec;
+  /** Default 10 for a right call. */
+  readonly points?: number;
+  /** What a wrong call costs. Default 5. */
+  readonly wrongPoints?: number;
+  /** Default 600. */
+  readonly timeLimitSeconds?: number;
+}
+export interface GameFind {
+  /** The stand's mark, and first in what a call reads. It stays the same for as long as the finding does. */
+  readonly number: number;
+  readonly stand: string;
+  /** Made from the finding's id, for an id of your own that must come from it. */
+  readonly key: string;
+  /** What is wrong, in the words a right call reads. */
+  readonly says: string;
+  /** What it is about. */
+  readonly elementIds: readonly string[];
+  /** Absent: one of your own. */
+  readonly finding?: Finding;
+}
+export interface FindingGame {
+  /** The 3D view with the game. Null: there was nothing to find, and no game to bring up to date. */
+  readonly view: string | null;
+  readonly finds: readonly GameFind[];
+  readonly decoys: readonly { readonly number: number; readonly stand: string; readonly element: string }[];
+  /** Numbers the game had that nothing stands behind any more. */
+  readonly gone: readonly number[];
+  /** Findings that fit what was asked for. */
+  readonly findings: number;
+  /** Findings looked at and left out, by why. */
+  readonly leftOut: { readonly hidden: number; readonly near_another: number; readonly no_room: number; readonly not_reached: number };
+  /** Your own that got no stand, by their place in the list, and why. \`not_there\`: nothing has that id or mark. \`taken\`: something else has its stand's id. */
+  readonly ownLeftOut: readonly { readonly index: number; readonly why: "hidden" | "near_another" | "no_room" | "not_reached" | "not_there" | "taken" }[];
+  /** Things the game named as stands that weren't made for it, or no longer look it. They were left as they are, and the game no longer names them. */
+  readonly leftAlone: readonly string[];
+}
+export interface GameFindStatus {
+  readonly number: number;
+  readonly stand: string;
+  readonly key: string;
+  /** False: the checks no longer find it, or what one of your own is about is gone. */
+  readonly wrong: boolean;
+  readonly says: string;
+  readonly elementIds: readonly string[];
+  /** Absent: it is fixed, or one of your own. */
+  readonly finding?: Finding;
+}
 export interface GameInfo {
   /** The 3D view's id. */
   readonly id: string;
@@ -12089,7 +12190,7 @@ export interface LinkMechanicalSystemsResult {
   readonly role?: string;
   readonly members: readonly { readonly elementId: string; readonly connector?: string }[];
 }
-${CONTROL_DECLARATIONS}${SEQUENCE_DECLARATIONS}export type MechanicalSchematicViewKind = "hydronic_schematic" | "hvac_system_schematic";
+${BARRIER_DECLARATIONS}${CONTROL_DECLARATIONS}${SEQUENCE_DECLARATIONS}export type MechanicalSchematicViewKind = "hydronic_schematic" | "hvac_system_schematic";
 export interface CreateMechanicalSchematicViewSpec {
   readonly kind: MechanicalSchematicViewKind;
   readonly name?: string;
