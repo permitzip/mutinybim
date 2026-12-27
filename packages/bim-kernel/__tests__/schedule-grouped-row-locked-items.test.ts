@@ -41,8 +41,8 @@ const diffuser: PartTypeDefinition = {
   familyName: "Supply Diffuser",
   typeName: "24x24 Plaque",
   category: "air_terminal",
-  typeParams: [],
-  typeValues: {},
+  typeParams: [{ name: "finish", label: "Finish", kind: "text", default: "White" }],
+  typeValues: { finish: "White" },
   instanceParams: [{ name: "zone_note", label: "Zone note", kind: "text", default: "Open Office" }],
   connectors: [],
   geometry: [{ kind: "box", center: [0, 0, 100], size: [600, 600, 200] }],
@@ -56,6 +56,7 @@ const grouped: ScheduleDefinitionV2 = {
   source: { kind: "classes", classes: ["mep.air_terminal"], includeSubclasses: true },
   columns: [
     { id: "type_name", kind: "field", path: "type_name", heading: "Type" },
+    { id: "finish", kind: "parameter", path: "finish", heading: "Finish" },
     { id: "zone_note", kind: "parameter", path: "zone_note", heading: "Zone" },
   ],
   filters: [],
@@ -155,4 +156,18 @@ it("keeps the plain all-items question when nothing on the row is locked", () =>
   const plan = planRow(seed(), "West");
   expect(plan.ok && plan.confirm).toBe("Changes all 3 items on this row");
   expect(plan.ok && plan.affectedElementIds).toEqual(["sd-1", "sd-2", "sd-3"]);
+});
+
+it("shows every instance for a shared type edit even with all three instances locked", () => {
+  const ids = ["sd-1", "sd-2", "sd-3"];
+  const base = ok(seed(), { type: "set_element_locks", ids, locked: true } as Command).model;
+  const session = openSchedule(base, grouped, { registry: builtinRegistryBuilder().build(), viewId: "grouped", revision: base.revision });
+  const plan = session.planEdit({ rowKey: session.rows().rowKeys[0]!, columnId: "finish", value: "Grey" });
+  if (!plan.ok) throw new Error(plan.reason);
+  expect(plan.scope).toBe("type");
+  expect([...plan.affectedElementIds].sort()).toEqual(ids);
+  expect(plan.confirm).toContain("3");
+  expect(plan.commands).toHaveLength(1);
+  const type = ok(base, plan.commands[0]!).model.elements["pt-sd-24"];
+  expect(type?.kind === "part_type" && type.definition.typeValues.finish).toBe("Grey");
 });

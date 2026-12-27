@@ -3,7 +3,7 @@ import { quantityValues } from "../../elements/quantity-values";
 import { fromSI } from "@permitzip/bim-units";
 import { parseCommand } from "../../command-core";
 import type { Command } from "../../commands";
-import { organizationLocksOn } from "../../organization/rules";
+import { organizationLocksForWrite } from "../../organization/rules";
 import { draftElements, elementsOfKind } from "../../store";
 import type { BimElement } from "../../types";
 import type { Elements, FieldType, FieldWriteTarget } from "./fields";
@@ -43,7 +43,7 @@ export type CellEditPlan =
       readonly affectedElementIds: readonly string[];
       /** The question to ask before committing, null when the edit only touches the row's own elements. */
       readonly confirm: string | null;
-    } & ({ readonly scope: "instance" } | { readonly scope: "type"; readonly typeLabel: string }))
+    } & ({ readonly scope: "instance"; readonly lockedCount?: number } | { readonly scope: "type"; readonly typeLabel: string }))
   | { readonly ok: false; readonly reason: string };
 
 /** Which argument names the element a command edits. */
@@ -216,12 +216,11 @@ export function planFieldEdit(elements: Elements, rowElements: readonly BimEleme
       : rowElements.length > 1
         ? `Changes all ${rowElements.length} items on this row`
         : null;
-  return { ok: true, commands, scope, affectedElementIds: open.map((el) => el.id), confirm };
+  return { ok: true, commands, scope, affectedElementIds: open.map((el) => el.id), ...(held.size ? { lockedCount: held.size } : {}), confirm };
 }
 
 /** The row's items a group, element or category lock holds: the same check the commit makes. */
 function lockedOf(elements: Elements, rowElements: readonly BimElement[]): Set<string> {
-  const touched: Record<string, BimElement> = Object.create(null) as Record<string, BimElement>;
-  for (const el of rowElements) touched[el.id] = { ...el };
-  return new Set(organizationLocksOn({ elements, connections: [] }, touched, rowElements.map((el) => el.id)).map((l) => l.elementId));
+  const locks = organizationLocksForWrite(elements, rowElements.map((el) => el.id));
+  return new Set(locks.map((lock) => lock.elementId));
 }

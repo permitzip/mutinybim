@@ -92,8 +92,8 @@ export function showcaseGroupedRowLocksSheet(): readonly Command[] {
       type: "create_text_note",
       itemId: "note-g466-grouped-row-locks",
       ownerId: sheetId,
-      at: { x: 22, y: 17 },
-      width: 330,
+      at: { x: 22, y: 22 },
+      width: 316,
       textSize: 3.4,
       paragraphs: [
         { runs: [{ text: "GROUPED ROW EDIT WITH A LOCKED ITEM", bold: true }] },

@@ -6,7 +6,7 @@
  * locked one, instead of the whole row being refused after confirming. The
  * item list on the sheet prints the new zones, and undo restores them.
  */
-import { buildSheetSceneFor, commandSchema, planCommit, sceneToSvg, withUpgradePolicy, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, commandSchema, executeCommand, planCommit, sceneToSvg, sheetProof, withUpgradePolicy, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { openScheduleWithFallback } from "@permitzip/bim-kernel/schedules";
 import { createShowcaseDemoModel } from "../src/seed";
 import { SHOWCASE_GROUPED_ROW_SCHEDULE } from "../src/seed/showcase-grouped-row-locks";
@@ -42,6 +42,15 @@ describe("Showcase G-466 grouped row edit with a locked item", () => {
     expect(svg).toContain("GROUPED ROW EDIT WITH A LOCKED ITEM");
     expect(svg).toContain("ZONE MARKERS (ONE ROW)");
     expect(svg).toContain("ZONE MARKERS (EACH ITEM)");
+  });
+
+  it("fits the note and both schedule views inside the drawing area in each unit system", () => {
+    const metric = executeCommand(model, commandSchema.parse({ type: "set_model_unit_system", unitSystem: "metric", expected: "imperial" }));
+    if (!metric.ok) throw new Error(metric.error.message);
+    for (const drawing of [model, metric.model]) {
+      const proof = sheetProof(drawing, SHEET, { projectName: "MutinyBIM Showcase" });
+      expect(proof.findings.filter((item) => item.kind !== "tight")).toEqual([]);
+    }
   });
 
   it("plans the row edit for the two unlocked markers and says the locked one stays", () => {

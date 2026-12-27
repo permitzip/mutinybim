@@ -481,10 +481,10 @@ export interface ScheduleCellEditSpec {
 
 export interface ScheduleCellEditResult {
   readonly edited: number;
-  /** The elements the edits change. A grouped row's locked items are left out. */
+  /** The elements the edits change. Grouped instance edits skip locked items. Type edits affect every instance, including locked ones. */
   readonly affectedElementIds: readonly string[];
   readonly scopes: readonly ("instance" | "type")[];
-  /** What the editor would ask before each edit that changes more than one item, e.g. "Changes 2 of 3 items on this row. 1 is locked and stays as it is." */
+  /** What the editor would ask before a grouped or type edit, e.g. "Changes 2 of 3 items on this row. 1 is locked and stays as it is." */
   readonly confirm: readonly string[];
 }
 
@@ -4427,7 +4427,7 @@ export const documents = {
   /**
    * Edits cells on a list schedule through each column's kernel field writer —
    * supporting type-scoped `part_type` `typeParams` columns and grouped
-   * (`itemize: false`) rows. Type-scoped writes update the type. An instance
+   * (`itemize: false`) rows. Type edits affect all instances, including locked ones. An instance
    * write updates only unlocked items on the selected row in one script edit.
    */
   editScheduleCells(ctx: ScriptContext, schedule: string, edits: readonly ScheduleCellEditSpec[]): ScheduleCellEditResult {
