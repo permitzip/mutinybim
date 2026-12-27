@@ -46,6 +46,8 @@ import {
 import { planEaveDrain, type EaveDrainResult, type EaveDrainSpec } from "@permitzip/bim-pack-architecture";
 export type { EaveDrainResult, EaveDrainSpec } from "@permitzip/bim-pack-architecture";
 import { compareDrainFall } from "@permitzip/bim-calc";
+import { gasPressurePair, type GasPressureInput, type GasPressurePair } from "@permitzip/bim-calc";
+export type { GasPressureInput, GasPressurePair } from "@permitzip/bim-calc";
 import { convert, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import type { PlacedPart, PlanPoint } from "./kit-building";
@@ -1392,6 +1394,11 @@ export const plumbing = {
     ctx.editSteps(batch);
     ctx.report(result.termination.kind === "intentionally_open" ? "Intentionally open downpipe" : "Connected storm downpipe", result);
     return result;
+  },
+
+  /** Check only the pressure pair, using the same domain as plumbing.size_gas. */
+  gasPressurePair(inlet: GasPressureInput, drop: GasPressureInput): GasPressurePair {
+    return gasPressurePair(inlet, drop);
   },
 
   /**
