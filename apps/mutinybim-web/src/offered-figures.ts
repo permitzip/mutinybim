@@ -69,10 +69,12 @@ const NOT_KEPT: Record<Exclude<ContentKept, "kept">, string> = {
 
 /** Puts the files of those just placed in the model's own storage, on its owner's account: all of them or none. */
 export function figureBringer(figures: OfferedFigures, content: ModelContent, db: Pick<Db, "modelById">): FileBringer {
-  return (modelId, digests) => figures.bring(digests, async (files) => {
+  return (modelId, digests, accountId) => figures.bring(digests, async (files) => {
     const baseId = parseBranchModelId(modelId)?.baseModelId ?? modelId;
     const model = await db.modelById(baseId);
-    const kept = model ? await content.keep(model.owner_id, baseId, files) : "denied";
+    // The owner pays, but an editor must still have access after the writes.
+    // Only internal submissions without a connected account use the model owner.
+    const kept = model ? await content.keep(accountId ?? model.owner_id, baseId, files) : "denied";
     return kept === "kept" ? null : NOT_KEPT[kept];
   });
 }

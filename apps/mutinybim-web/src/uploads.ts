@@ -166,10 +166,11 @@ export function createUploads(db: WebRest, current: UploadBackend, previous: rea
             else if (reserved !== "kept") return reserved;
           }
           for (const [file, reserved] of pending) await writeContent(reserved, model, file);
-          // Published last, once all are there. Access is checked again here: it may have ended while they were written.
-          for (const [file, { id }] of pending) {
-            if (await db.rpc("web_commit_model_content", { p_id: id, p_actor: actor, p_model: model, p_digest: file.digest }) !== true) return "denied";
-            pending.delete(file);
+          // One transaction rechecks access and every reservation before publishing or charging for any file.
+          if (pending.size) {
+            const batch = Array.from(pending, ([file, { id }]) => ({ id, digest: file.digest }));
+            if (await db.rpc("web_commit_model_content", { p_actor: actor, p_model: model, p_files: batch }) !== true) return "denied";
+            pending.clear();
           }
           return "kept";
         } finally {

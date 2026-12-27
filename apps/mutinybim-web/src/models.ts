@@ -450,7 +450,7 @@ export class ModelStore {
     // An edit is durable, and its author answered, once the write that holds it has landed (#519).
     const host = await InMemoryBranchHost.start(saved.head, { meetingVoice: this.meetingVoice }, merges?.bind ?? null, {
       pullRules: () => opened.records.protection,
-      bringFiles: (id, digests) => this.bringFiles(id, digests),
+      bringFiles: (...args) => this.bringFiles(...args),
     }, saved.host ?? undefined, { save: () => saver.save() });
     const opened: Open = { host, saver, merges, records: saved.records ?? { sequence: 0, reviews: [] }, copyShares: saved.copyShares, saving: Promise.resolve(), bytes: new ModelFileBytes(), written: null };
     started.opened = opened;

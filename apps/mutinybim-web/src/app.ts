@@ -3292,6 +3292,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
           const verifiedNoteAccountId = requested === base && (resolvedActorId === person.id || parseAgentSubject(resolvedActorId)?.personSubject === person.id) ? person.id : undefined;
           joined.join(conn, {
             actorId: resolvedActorId,
+            fileAccountId: person.id,
             actorKind: resolvedActorKind,
             displayName: person.display_name,
             ...(canonicalActor ? { canonicalActor } : {}),

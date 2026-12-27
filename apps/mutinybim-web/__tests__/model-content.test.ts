@@ -265,6 +265,46 @@ describe("hosted uploads", () => {
     expect(await usage("owner")).toMatchObject({ used: both, reserved: 0 });
   });
 
+  test("a mismatch on the second publication leaves both placements, their quota and a previously kept file untouched", async () => {
+    const { state, open } = host();
+    const { content, usage } = open();
+    expect(await keepMeshFile(content, "owner", "m1", digest, stone.bytes)).toBe("kept");
+    const [reed, sedge] = [smallFigure(1700), smallFigure(1500)];
+    const figures = new OfferedFigures([listOf(offered("firm.reed", reed), offered("firm.sedge", sedge))], { get: async (d) => [reed, sedge].find((f) => f.info.digest === d)?.bytes ?? null });
+    const previewed = await figures.partTypes(["firm.reed", "firm.sedge"]);
+    if (!("partTypes" in previewed)) throw new Error("not offered");
+    const level = { id: "L1", kind: "level", version: 1, authoredRev: {}, name: "Level 1", elevationMm: 0 };
+    const sequencer = await Sequencer.start(new InMemoryCommitStore({ modelId: "m1", revision: asRevision(0), settings: DEFAULT_SETTINGS, connections: [], elements: { L1: level } } as unknown as ModelState));
+    sequencer.setUpgradePolicy(() => true);
+    sequencer.setFileBringer(figureBringer(figures, content, { modelById: async (id: string) => ({ id, owner_id: "owner", name: id, created_at: "", updated_at: "", is_template: false }) }));
+    const commands = ["firm.reed", "firm.sedge"].map((typeId, i) => ({ type: "place_part", partId: "figure-" + i, typeId, partType: previewed.partTypes[typeId], levelId: "L1", position: { x: i * 2000, y: 0 } }));
+    const save = (key: string) => sequencer.submit({ idempotencyKey: key, baseRevision: 0, actor: { id: "editor", name: "Ann", kind: "human" },
+      command: { type: "batch_edits", label: "Place two people", commands } as Command }, { fileAccountId: "editor" });
+    let writes = 0, attempts = 0;
+    state.onWrite = (bytes) => { writes++; return bytes; };
+    state.beforeCommit = (rows) => {
+      attempts++;
+      const secondPending = rows.filter((row) => !row.committed)[1];
+      if (secondPending) secondPending.content_digest = null;
+    };
+    expect(await save("refuse-pair")).toMatchObject({ status: "rejected" });
+    expect([writes, attempts]).toEqual([2, 1]);
+    expect(state.rows.map((row) => row.content_digest)).toEqual([digest]);
+    expect(await usage("owner")).toMatchObject({ used: stone.bytes.length, reserved: 0 });
+    expect((await sequencer.head()).revision).toBe(0);
+    expect(Object.keys((await sequencer.head()).elements)).toEqual(["L1"]);
+    state.beforeCommit = () => { editors.delete("editor"); };
+    expect(await save("revoke-editor")).toMatchObject({ status: "rejected" });
+    expect(writes).toBe(4);
+    expect(await usage("owner")).toMatchObject({ used: stone.bytes.length, reserved: 0 });
+    expect((await sequencer.head()).revision).toBe(0);
+    state.beforeCommit = null;
+    editors.add("editor");
+    expect(await save("retry-pair")).toMatchObject({ status: "committed" });
+    expect(await usage("owner")).toMatchObject({ used: stone.bytes.length + reed.bytes.length + sedge.bytes.length, reserved: 0 });
+    expect((await content.read("m1", digest))?.byteLength).toBe(stone.bytes.length);
+  });
+
   test("somebody whose file is lost or damaged between the preview and the save is refused, and nothing changes", async () => {
     const { open } = host();
     const { content, usage } = open();

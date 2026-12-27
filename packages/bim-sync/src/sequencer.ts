@@ -35,9 +35,11 @@ export type WriteGate = (write: BranchWrite) => string | null;
  * Puts the files an edit's part types name, and the model doesn't have, beside the model. Answers what it now keeps, by
  * digest, leaving out any it doesn't offer (the edit then saves as it does without this), or why the edit can't be saved.
  */
-export type FileBringer = (modelId: string, digests: readonly string[]) => Promise<ReadonlyMap<string, StoredFileInfo> | { readonly refused: string }>;
+export type FileBringer = (modelId: string, digests: readonly string[], accountId?: string) => Promise<ReadonlyMap<string, StoredFileInfo> | { readonly refused: string }>;
 /** A socket that already observed a downgrade can only recover an old decision or record a refusal. */
 type SubmissionContext = ServerCommandContext & {
+  /** From the host, never the actor the client sent. */
+  readonly fileAccountId?: string;
   readonly readOnlyReason?: string;
   /** Server-only authority check after entering the decision queue. No client input. */
   readonly recheck?: () => Promise<string | null>;
@@ -254,7 +256,7 @@ export class Sequencer {
     if (missing.length === 0 || !this.bringFiles) return { ...server, storedFiles: files };
     // An edit that is refused anyway stores nothing, so it is tried without the files first. The queue gives the reason.
     if (!await this.wouldSave(request, server, head)) return { ...server, storedFiles: files, withoutFiles: true };
-    const brought = await inTime(this.bringFiles(head.modelId, missing), FILE_WAIT_MS).catch((err: unknown) => {
+    const brought = await inTime(this.bringFiles(head.modelId, missing, server.fileAccountId), FILE_WAIT_MS).catch((err: unknown) => {
       console.error("[bim-sync] a part's file couldn't be put beside the model", { modelId: head.modelId, missing, err });
       return { refused: "A part's file couldn't be stored just now, so nothing was saved. Try again in a moment." };
     });
