@@ -9,6 +9,7 @@ import { SHEET_INLINE_IMAGES_FEATURE } from "../drawing/inline-picture";
 import { GRID_HEAD_MAX_LATERAL_MM, gridHeadSettings } from "../annotation/grid-heads";
 import { sheetMarkupSpecSchema } from "../annotation/markups";
 import { applyKeyedTextPatch, applyTextReplaces, textReplaceOpsSchema } from "../annotation/text-patch";
+import { gridArcOf } from "../datums/grid-curve";
 import { recomputeDerivedAfter } from "../derived";
 import { guard, recordDirectTouched, refuseMissing, type ExecuteOkBody } from "../command-core";
 import { decidingUndo, peerReads } from "../elements/feature";
@@ -77,11 +78,11 @@ import { ALIGNMENT_GUIDES_FEATURE, TITLE_BLOCK_BORDERS_FEATURE, titleBlockNeedsI
 import { viewAtmosphereSchema } from "../view-atmosphere";
 import { VIEW_FLYTHROUGH_FEATURE, flythroughSchema } from "../flythrough";
 import { VIEW_WALK_GAME_FEATURE, walkGameSchema } from "../walk/game";
-import { cropForWindow, effectiveCrop, fitCrop, rectCenter, sectionDefaultCrop, viewCrop, viewWindow, windowPaperSize, type Rect } from "../crop";
+import { cropForWindow, effectiveCrop, fitCrop, rectCenter, viewCrop, viewWindow, windowPaperSize, type Rect } from "../crop";
 import { distance, round, roundVec } from "../geometry";
 import { KernelError, TrackedReader, isKind } from "../model";
 import { markKnownIssues } from "../network";
-import { disciplineSchema, isStoredDiscipline, partitionMembers, sharePartitionIndex } from "../partition";
+import { DOCUMENT_ZONE, disciplineSchema, isStoredDiscipline, partitionMembers, sharePartitionIndex } from "../partition";
 import { checkStoredDisciplines } from "../elements/discipline-gate";
 import { disciplineWriteProblem } from "../disciplines/registry";
 import { draftElements } from "../store";
@@ -145,8 +146,6 @@ import { derivedId } from "../derived-id";
  * everything that pointed at it.
  */
 
-/** Zone every view, sheet and sheet item lives in, so an area load can include or skip documents. */
-export const DOCUMENT_ZONE = "documents";
 /** Level for documents not tied to a level (sheets, 3D and detail views). */
 export const PROJECT_DOCUMENT_LEVEL = "project";
 /** Shortest section cut, and the smallest viewport frame. */
@@ -1483,6 +1482,14 @@ function titleBlockSettingsRefusal(next: SheetProps, current?: SheetProps): stri
   return null;
 }
 
+/** A jog moves a straight grid line's bubble square to it. An arc has no one direction, so the setting would do nothing. */
+function refuseArcGridHeads(model: Pick<ModelState, "elements">, props: { readonly gridHeadOffsetsMm?: ViewProps["gridHeadOffsetsMm"]; readonly gridHeads?: ViewProps["gridHeads"] | null } | undefined): void {
+  for (const id of [...Object.keys(props?.gridHeadOffsetsMm ?? {}), ...Object.keys(props?.gridHeads?.manual ?? {})]) {
+    const el = model.elements[id];
+    if (el?.kind === "grid" && gridArcOf(el)) fail(`Grid line ${el.label} is drawn on an arc, so its bubble can't be offset sideways. Start or end the arc somewhere else to move its bubble`, [id]);
+  }
+}
+
 function checkProps(viewType: ViewElement["viewType"], props: ViewProps, viewId: string, units: UnitSystem): void {
   if ((viewType === "floor_plan" || viewType === "ceiling_plan") && !props.level) fail("A plan needs a level. Pick the level it shows.", [viewId]);
   if (viewType === "section" || viewType === "elevation") {
@@ -2189,6 +2196,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         const given = withCanonicalLevel(model, defaultViewProps(command.viewType, command.props));
         const props: ViewProps = { ...given, ...newViewGraphicsHints(command.viewType, resolveViewProps(model.elements, { props: given }).props) };
         checkProps(command.viewType, props, command.viewId, unitSystemOf(model));
+        refuseArcGridHeads(model, command.props);
         if (props.viewTemplateId) checkProps(command.viewType, bakeResolvedTemplateProps(model.elements, { viewType: command.viewType, props }), command.viewId, unitSystemOf(model));
         uniqueViewName(docs(), command.name, null);
         // No crop given: derive from cropPolygon when set, else a matching level plan's crop, else fit content.
@@ -2278,6 +2286,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
             ? { ...mergedProps, scale: command.props.profile.horizontalScale }
             : mergedProps;
         checkProps(view.viewType, props, view.id, unitSystemOf(model));
+        refuseArcGridHeads(model, command.props);
         if (props.viewTemplateId) checkProps(view.viewType, bakeResolvedTemplateProps(model.elements, { viewType: view.viewType, props }), view.id, unitSystemOf(model));
         // A view that stays locked keeps its picture. Its scale is free: its annotation is paper-sized at any scale.
         if (view.props?.locked === true && props.locked === true) {
@@ -2294,10 +2303,9 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
           cropMax = roundVec(command.crop.max);
           authored.push({ elementId: view.id, field: F.crop, value: canonicalJson({ min: cropMin, max: cropMax }) });
         } else if ((view.viewType === "section" || view.viewType === "elevation") && command.props.section) {
-          // A moved cut line re-crops along its new length.
-          const c = sectionDefaultCrop({ props });
-          cropMin = c.min;
-          cropMax = { x: c.max.x, y: view.cropMax.y };
+          // A moved cut line re-crops along its new length and keeps its heights.
+          cropMin = { x: 0, y: view.cropMin.y };
+          cropMax = { x: round(distance(command.props.section.start, command.props.section.end)), y: view.cropMax.y };
         }
         const level = props.level ?? view.partition?.level;
         const cropped: ViewElement = { ...view, props, cropMin, cropMax, partition: documentPartition(level === PROJECT_DOCUMENT_LEVEL ? undefined : level, props.discipline) };
@@ -2330,7 +2338,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         const view = live(reader, command.viewId, "view", "The view");
         if (view.viewType === "schedule") fail("A schedule is always as big as its rows; it has no crop box. Change its columns or filters instead.", [view.id]);
         if (view.viewType === "chart") fail(CHART_NO_CROP, [view.id]);
-        if (command.crop && command.fit) fail("Send a crop box or ask to fit it to the content, not both.", [view.id]);
+        if ((command.crop || command.cropPolygon) && command.fit) fail("Send a crop box or ask to fit it to the content, not both.", [view.id]);
         if (command.farClipMm !== undefined && view.viewType !== "section" && view.viewType !== "elevation") fail("Only sections and elevations have a far clip depth.", [view.id]);
         if (command.crop || command.fit || command.cropPolygon !== undefined || (command.cropView !== undefined && command.cropView !== (view.props?.cropView !== false))) refuseLockedView(docs(), view, "crop box");
         const items = viewContentItems(model, view);
@@ -2372,7 +2380,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
             if (command.cropView === undefined && props.cropView === false) setProp("cropView", true);
           }
         }
-        const wanted = command.crop ?? polyBounds ?? (command.fit ? fitCrop(model, view, items) : null);
+        const wanted = command.crop ?? polyBounds ?? (command.fit ? fitCrop(model, { viewType: view.viewType, props }, items) : null);
         let cropMin = view.cropMin;
         let cropMax = view.cropMax;
         if (wanted) {
