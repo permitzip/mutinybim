@@ -149,6 +149,16 @@ export const scriptReadsSchema = z
       system: text(100).optional(),
     }).strict().optional(),
     /**
+     * Which construction stage some elements were in at saved revisions of this model (`schedule.stageAt`, #2350):
+     * the element ids (the first 40 are read; the rest are reported as not assessed) and each revision as a saved
+     * version's id or exact name from the Versions panel, or a revision number. The host reads them before the
+     * script runs, from the model's history; it never restores a version.
+     */
+    stageAt: z.object({
+      ids: z.array(text(200)).min(1).max(1000),
+      at: z.array(z.union([text(100), z.number().int().min(0)])).min(1).max(10),
+    }).strict().optional(),
+    /**
      * Draft from the shared view only: the host leaves every private note out
      * of what the script reads, as an outside reader would see the model, even
      * when the person running it may read them.

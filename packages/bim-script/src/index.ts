@@ -36,6 +36,8 @@ export {
   type SliceReader,
   type ScriptUndoHistory,
   type ScriptVersionDelta,
+  type ScriptStageAt,
+  type ScriptStageAtRow,
   type ScriptSavedVersion,
 } from "./slice";
 export * from "./output";

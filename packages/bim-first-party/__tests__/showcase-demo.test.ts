@@ -1534,6 +1534,7 @@ describe("createShowcaseDemoModel", () => {
       "G-978",
       "G-980",
       "G-988",
+      "G-995",
       "M-101",
       "M-152",
       "M-153",
@@ -2405,6 +2406,9 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "G-978") {
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("DESIGN OPTIONS AGAINST THEIR BASE");
         expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "G-995") {
+        // One live block: the construction stage of four E&SC elements, read from the model as it stands (showcase-stage-membership.test.ts).
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("CONSTRUCTION STAGE (LIVE FROM THE MODEL)");
       } else if (sh.number === "G-975") {
         // One live block: design options side by side, with every column it can't compare named (showcase-design-options.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(120);
