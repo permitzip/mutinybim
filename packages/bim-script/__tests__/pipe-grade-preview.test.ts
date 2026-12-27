@@ -130,3 +130,48 @@ it("asks for a complete read and refuses what isn't straight pipe", async () => 
   const level = await preview(f.head, { segments: ["base"], slope: quarter });
   expect(level.report).toMatchObject({ status: "refused" });
 });
+
+it.each([-0.25, 2.5])("refuses a slope outside the native command range (%s in/ft)", async (rise) => {
+  const { report, output } = await preview(f.head, {
+    segments: [f.far], toward: "end", slope: { rise: units.in(rise), per: units.ft(1) },
+  });
+  expect(report.status).toBe("refused");
+  expect(output.batches).toEqual([]);
+});
+
+it("remembers the original low end when flattening a pressure pipe", async () => {
+  const previous = await graded(f.head, { segments: [f.far], toward: "end", slope: quarter });
+  const opts = { segments: [f.far], slope: { rise: units.in(0), per: units.ft(1) } };
+  const { report } = await preview(previous, opts);
+  if (report.status !== "previewed") throw new Error(JSON.stringify(report));
+  expect(report.chain.fixed.end).toBe("end");
+  const after = await graded(previous, opts);
+  expect(height(after, f.far, "end")).toBe(height(previous, f.far, "end"));
+  expect(mm(report.chain.free.centreline.after)).toBeCloseTo(height(after, f.far, "start"), 3);
+});
+
+it("follows native links through both halves of a split riser", async () => {
+  let model: ModelState | undefined;
+  const seed = defineScript({ kind: "route", reads: { levels: true }, parameters: {}, run(ctx) {
+    const level = building.level(ctx, { id: "riser-base", name: "Base", elevation: units.m(2) });
+    const system = { id: "water", kind: "domestic_cold_water" as const, name: "Synthetic water" };
+    routes.along(ctx, {
+      id: "split-riser", level, domain: "pipe", size: routes.pipe(units.in(1), "copper"), system, height: units.ft(1),
+      points: [
+        { x: units.ft(0), y: units.ft(0) }, { x: units.ft(5), y: units.ft(0) },
+        { x: units.ft(5), y: units.ft(0), height: units.ft(6) }, { x: units.ft(10), y: units.ft(0) },
+      ],
+    });
+    ctx.edit({ type: "split_run", idPrefix: "split-mid", segmentId: "split-riser-s2", atMm: 760 });
+  } });
+  const result = checkScriptOutput(empty, await exec(empty, seed), { features, pictures: false, onAfterEdits(next) { model = next; } });
+  if (!result.ok || !model) throw new Error(JSON.stringify(result));
+  const opts: SlopeRunOptions = { segments: ["split-riser-s1", "split-riser-s3"], toward: "start", slope: quarter };
+  const { report } = await preview(model, opts);
+  if (report.status !== "previewed") throw new Error(JSON.stringify(report));
+  const after = await graded(model, opts);
+  for (const piece of report.pieces) {
+    expect(mm(piece.after.centreline.start)).toBeCloseTo(height(after, piece.segmentId, "start"), 3);
+    expect(mm(piece.after.centreline.end)).toBeCloseTo(height(after, piece.segmentId, "end"), 3);
+  }
+});

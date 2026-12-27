@@ -1,4 +1,4 @@
-import { executeCommand, pipeDims, runHeightMm, withUpgradePolicy, type ModelState, type RunSegment } from "@permitzip/bim-kernel";
+import { commandSchema, executeCommand, pipeDims, pipeSlopeDownstream, runHeightMm, withUpgradePolicy, type ModelState, type RunSegment } from "@permitzip/bim-kernel";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { slopeInPerFt, type SlopeRunOptions } from "./kit-routes";
@@ -98,11 +98,10 @@ function joined(model: ModelState, from: string, to: string, listed: ReadonlySet
     const ids: (string | undefined)[] = el?.kind === "run_segment" ? [el.links.start?.elementId, el.links.end?.elementId, ...el.branches]
       : el?.kind === "run_fitting" ? [...el.ports.map((p) => p.link?.elementId), el.host?.segmentId] : [];
     return ids.filter((x): x is string => !!x);
-    return [];
   };
   let frontier = [from];
   const seen = new Set(frontier);
-  for (let hop = 0; hop < 4 && frontier.length; hop++) {
+  while (frontier.length > 0) {
     const next: string[] = [];
     for (const id of frontier) {
       for (const n of neighbours(id)) {
@@ -138,7 +137,7 @@ export function previewPipeGrade(ctx: ScriptContext, opts: SlopeRunOptions): Pip
   }
   const keep = opts.keep ?? "downstream";
   const slice = sliceOf(ctx);
-  if (slice && slice.complete !== true) {
+  if (slice && (slice.complete !== true || slice.areaOnly)) {
     return stop("not_checked", "A grade moves what is joined beyond each piece. Set reads: { all: true } so every element it moves is read.");
   }
   return onWorking(ctx, "plumbing.previewPipeGrade", (model): PipeGradePreview => {
@@ -169,26 +168,26 @@ export function previewPipeGrade(ctx: ScriptContext, opts: SlopeRunOptions): Pip
 
     let candidate = model;
     const changed = new Set<string>();
-    const graded: string[] = [];
+    const graded = new Set<string>();
+    const drains = new Map<string, End>();
     for (const step of order) {
-      const command = slopeCommand(candidate.elements[step.id] as RunSegment, step, inPerFt, keep);
+      const segment = candidate.elements[step.id] as RunSegment;
+      drains.set(step.id, step.toward ?? pipeSlopeDownstream(candidate.elements, segment));
+      const command = slopeCommand(segment, step, inPerFt, keep);
       if (!command) continue;
-      const result = withUpgradePolicy((feature) => hasSliceFeature(ctx, feature), () => executeCommand(candidate, command));
+      const parsed = commandSchema.safeParse(command);
+      if (!parsed.success) return stop("refused", parsed.error.issues.map((issue) => issue.message).join(" "), [step.id]);
+      const result = withUpgradePolicy((feature) => hasSliceFeature(ctx, feature), () => executeCommand(candidate, parsed.data));
       if (!result.ok) return stop("refused", result.error.message, result.error.elementIds ?? [step.id]);
       for (const id of result.changedIds) changed.add(id);
       candidate = result.model;
-      graded.push(step.id);
+      graded.add(step.id);
     }
 
-    const downstreamOf = (step: { id: string; toward?: End }): End => {
-      if (step.toward) return step.toward;
-      const after = candidate.elements[step.id] as RunSegment;
-      return after.start.z <= after.end.z ? "start" : "end";
-    };
     const pieces: PipeGradePiece[] = level.map((step) => {
-      const downstream = downstreamOf(step);
+      const downstream = drains.get(step.id)!;
       return {
-        segmentId: step.id, downstream, held: keep === "downstream" ? downstream : opposite(downstream), graded: graded.includes(step.id),
+        segmentId: step.id, downstream, held: keep === "downstream" ? downstream : opposite(downstream), graded: graded.has(step.id),
         before: frame(model, read(step.id), downstream), after: frame(candidate, candidate.elements[step.id] as RunSegment, downstream),
       };
     });
@@ -221,7 +220,7 @@ export function previewPipeGrade(ctx: ScriptContext, opts: SlopeRunOptions): Pip
         fixed, free: keep === "downstream" ? far : drain,
         fall: { before: length(mmOf(far.centreline.before) - mmOf(drain.centreline.before)), after: length(mmOf(far.centreline.after) - mmOf(drain.centreline.after)) },
       },
-      pieces, gradedIds: graded, changedIds: [...changed].sort(),
+      pieces, gradedIds: [...graded], changedIds: [...changed].sort(),
       ...(unknown.length ? { note: `No listed bore for ${unknown.join(", ")}, so ${unknown.length === 1 ? "its invert is" : "their inverts are"} not given (no wall thickness is assumed).` } : {}),
     };
   });
