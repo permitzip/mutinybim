@@ -1,6 +1,9 @@
 import { unitSystemOf } from "../display-units";
+import { activePackSet } from "../packs/scope";
+import { draftElements } from "../store";
 import type { PackRefusal } from "../packs/points";
-import { carryHostedIndex } from "../qto/hosted";
+import { carryHostedIndex, hostIdOf } from "../qto/hosted";
+import { measureElement } from "../qto/measure";
 import { quantityDeltasBetween, type QuantityDeltaEvidence } from "../qto/delta";
 import type { BimElement, ElementId, ModelState } from "../types";
 import type { CalcSheetBuildRequest, CalcSheetTemplateRow } from "./point";
@@ -41,6 +44,10 @@ export interface QuantityChangeInput {
 /** The most elements one block names (its option is one comma-separated string). */
 export const QUANTITY_CHANGE_MAX_ELEMENTS = 2000;
 
+function namedElements(ids: readonly string[]): string[] {
+  return [...new Set(ids.map((id) => id.trim()).filter((id) => id !== ""))];
+}
+
 /** A block's flat options for `input` (block options are flat: the ids are one comma-separated string). */
 export function quantityChangeSheetOptions(input: QuantityChangeInput): Readonly<Record<string, string>> {
   return { from: input.from, to: input.to, added: input.added.join(",") };
@@ -53,7 +60,7 @@ export function quantityChangeInputFromOptions(options: Readonly<Record<string, 
   const from = text("from");
   const to = text("to");
   if (from === "" || to === "") return { refused: "A quantity change block names the two issues it compares (options from and to)." };
-  const added = [...new Set(text("added").split(",").map((id) => id.trim()).filter((id) => id !== ""))];
+  const added = namedElements(text("added").split(","));
   if (added.length === 0) return { refused: `A quantity change block names the elements ${to} added (option added, ids separated by commas).` };
   if (added.length > QUANTITY_CHANGE_MAX_ELEMENTS) return { refused: `A quantity change block names at most ${QUANTITY_CHANGE_MAX_ELEMENTS} elements; this one names ${added.length}.` };
   return { from, to, added };
@@ -72,7 +79,9 @@ export interface QuantityChange {
 type Elements = Readonly<Record<string, BimElement>>;
 
 /** The answer per model state and named set: a redraw of an unchanged model doesn't measure again. */
-const answers = new WeakMap<Elements, Map<string, QuantityChange>>();
+function answersForPackSet() {
+  return new WeakMap<Elements, Map<string, QuantityChange>>();
+}
 
 /**
  * What `added` contributes to the model: the model without them against the
@@ -82,12 +91,14 @@ const answers = new WeakMap<Elements, Map<string, QuantityChange>>();
 export function quantityChangeOf(model: Pick<ModelState, "elements" | "settings">, added: readonly string[]): QuantityChange {
   const elements = model.elements;
   const display = unitSystemOf(model) === "metric" ? "metric" : "us";
-  const key = `${display}\u0000${added.join(",")}`;
+  const ids = namedElements(added);
+  const key = JSON.stringify([display, ids]);
+  const answers = activePackSet().memo("kernel.quantity_change#answers", answersForPackSet);
   const cached = answers.get(elements)?.get(key);
   if (cached) return cached;
-  const present = added.filter((id) => elements[id] !== undefined);
-  const missing = added.filter((id) => elements[id] === undefined);
-  const before: Record<string, BimElement> = { ...elements };
+  const present = ids.filter((id) => Object.hasOwn(elements, id) && elements[id] !== undefined);
+  const missing = ids.filter((id) => !Object.hasOwn(elements, id) || elements[id] === undefined);
+  const before = draftElements(elements);
   for (const id of present) delete before[id];
   // The earlier side differs from the model only at the named ids: carry the model's hosted index instead of building one.
   carryHostedIndex(elements, before, present);
@@ -116,11 +127,26 @@ function markOf(elements: Elements, id: string): string {
   return el && typeof el.mark === "string" && el.mark !== "" ? el.mark : id;
 }
 
+/** The delta measures each named record and its host. Their rules can read other records, such as a space's rooms. */
+function quantityChangeReads(elements: Elements, added: readonly string[]): readonly ElementId[] {
+  const measured = new Set(added);
+  for (const id of added) {
+    const host = hostIdOf(Object.hasOwn(elements, id) ? elements[id] : undefined);
+    if (host !== null) measured.add(host);
+  }
+  const reads = new Set(measured);
+  for (const id of measured) {
+    const el = Object.hasOwn(elements, id) ? elements[id] : undefined;
+    if (el) for (const dep of measureElement(elements, el)?.reads ?? []) reads.add(dep);
+  }
+  return [...reads] as ElementId[];
+}
+
 /** The sheet the block draws for `input` on `model` (exported for tests and the Showcase). */
 export function quantityChangeSheetSpec(model: Pick<ModelState, "elements" | "settings">, input: QuantityChangeInput): CalcSheetSpec {
   const change = quantityChangeOf(model, input.added);
   const rows = change.lines.map((l) => [l.label, measureWord(l.measure), (l.contributors ?? []).map((c) => markOf(model.elements, c.elementId)).join(", ")]);
-  const named = input.added.length;
+  const named = change.present.length + change.missing.length;
   const basis = [
     `${change.present.length} of the ${named} element${named === 1 ? "" : "s"} ${input.to} added, as they are in the model now`,
     `${input.from} is this model without them, not a saved copy`,
@@ -137,7 +163,7 @@ export function quantityChangeSheetSpec(model: Pick<ModelState, "elements" | "se
     sections: [{ title: "Quantity change summary", headers: ["Change", "Kind", "Elements"], rows: rows.length > 0 ? rows : [["No quantity change", "—", "—"]] }],
     result: { key: "elements", label: "Elements changed" },
     // Every named element, here or not: an edit, a delete or its undo redraws the sheet.
-    reads: input.added as readonly ElementId[],
+    reads: quantityChangeReads(model.elements, [...change.present, ...change.missing]),
   };
 }
 

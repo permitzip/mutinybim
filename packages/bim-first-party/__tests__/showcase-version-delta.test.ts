@@ -11,7 +11,7 @@
  * "reinforced concrete pipe", not "pipe pipe" (#2656).
  */
 import { buildSheetSceneFor, planCommit, renderCalcBlock, sceneToSvg, sheetDependsOn, sheetProof, withUpgradePolicy, type Changeset, type Command, type ModelState } from "@permitzip/bim-kernel";
-import { quantityChangeSheetOptions } from "@permitzip/bim-kernel/calc-sheets";
+import { quantityChangeOf, quantityChangeSheetOptions } from "@permitzip/bim-kernel/calc-sheets";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { createShowcaseDemoModel } from "../src/seed/showcase";
 import { VERSION_DELTA_BLOCK, VERSION_DELTA_INPUT, VERSION_DELTA_SHEET, VERSION_DELTA_STORM, showcaseVersionDelta } from "../src/seed/showcase-version-delta";
@@ -53,6 +53,15 @@ describe("Showcase G-935: quantity change between issues", () => {
     expect(lines.every((l) => !/pipe pipe/i.test(l.label))).toBe(true);
     expect(lines.find((l) => l.label.startsWith("+98"))?.contributors?.map((c) => c.elementId)).toEqual(["st-101-s1", "st-102-s1"]);
     expect(lines.find((l) => l.label === "+2 storm inlet")?.contributors?.map((c) => c.elementId)).toEqual(["ci-1", "ci-2"]);
+  });
+
+  it("measures the same named set as the block for padded and repeated IDs", () => {
+    const read = (ids: string[]) => withModelStatePacks(model, () => quantityChangeOf(model, ids));
+    const expected = read(["ci-1"]);
+    expect(expected.lines.map((line) => line.label)).toEqual(["+1 storm inlet"]);
+    expect(read([" ci-1 ", "ci-1", "ci-1"])).toEqual(expected);
+    expect(read([" ci-1 "])).toEqual(expected);
+    expect(read(["gone", " gone ", "constructor"]).missing).toEqual(["gone", "constructor"]);
   });
 
   it("stores only what it compares and prints the lines live, with no amounts", () => {
