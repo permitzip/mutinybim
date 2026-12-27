@@ -59,7 +59,7 @@ describe("Showcase G-986: inspection checklist from the model", () => {
     const before = print(model);
     const roomId = checklist(model.elements, INSPECTION_CHECKLIST_TEMPLATE).elements.find((e) => e.tag === "FD-1")!.room!.id;
     // The room FD-1 stands in is deleted: its row now says it is in no room.
-    const { model: edited, changeset } = commit(model, { type: "delete_elements", ids: [roomId] });
+    const { model: edited, changeset } = commit(model, { type: "delete_elements", ids: [roomId], policy: "disconnect" });
     const after = print(edited);
     expect(after).not.toBe(before);
     expect(after).not.toContain("RECEPTION");

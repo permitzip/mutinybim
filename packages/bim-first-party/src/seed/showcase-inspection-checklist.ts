@@ -27,7 +27,7 @@ export function showcaseInspectionChecklist(model: ModelState): readonly Command
   const SHEET = INSPECTION_CHECKLIST_SHEET;
   return [
     { type: "create_view", viewId: INSPECTION_CHECKLIST_VIEW, name: definition.name, viewType: "schedule", props: { discipline: "general", scheduleV2: definition } },
-    { type: "create_sheet", sheetId: SHEET, number: "G-986", name: "INSPECTION CHECKLIST FROM THE MODEL", discipline: "general", group: "General", sortOrder: 986, titleBlock: "ansi_b_mutinybim" },
+    { type: "create_sheet", sheetId: SHEET, number: "G-986", name: "INSPECTION CHECKLIST", discipline: "general", group: "General", sortOrder: 986, titleBlock: "ansi_b_mutinybim" },
     {
       type: "create_text_note", itemId: "note-g986-inspection-checklist", ownerId: SHEET, at: { x: 19, y: 21 }, width: 318, textSize: 2.5,
       paragraphs: [
