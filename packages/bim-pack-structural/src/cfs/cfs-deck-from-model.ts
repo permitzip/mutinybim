@@ -63,6 +63,19 @@ export function cfsDeckOf(elements: Elements, el: BimElement, units?: UnitSystem
   memo.set(el, { elements, units, read });
   return read;
 }
+/**
+ * The design is most of the work, and it comes from the set's own settings and what is laid from its floor or roof
+ * and nothing else. So an edit anywhere lays the framing again, which is quick, and designs it again only when the
+ * set was edited or the layout's signature (what acceptance is tied to as well) or the code of record changed.
+ */
+const designs = new WeakMap<BimElement, { readonly signature: string; readonly codeReason: string | null; readonly design: CfsDeckDesignRead }>();
+function designOf(el: BimElement, laid: Laid, settings: CfsDeckSettings, codeReason: string | null): CfsDeckDesignRead {
+  const hit = designs.get(el);
+  if (hit && hit.signature === laid.signature && hit.codeReason === codeReason) return hit.design;
+  const design = designCfsDeck(settings, laid.members, laid.area, codeReason);
+  designs.set(el, { signature: laid.signature, codeReason, design });
+  return design;
+}
 export const cfsDeckMemberId = (setId: string, key: string): string => derivedId(`${setId}~${key}`);
 const isRoof = (el: BimElement | undefined): boolean => !!el && surfaceFaceRow(el.kind)?.role === "roof";
 const error = (code: string, message: string, extra: Partial<FramingFinding> = {}): FramingFinding => ({ code, severity: "error", message, incomplete: true, ...extra });
@@ -118,7 +131,7 @@ function compute(elements: Elements, el: BimElement, kind: CfsDeckKind, units: U
   const stale = settings.saved !== null && settings.saved.signature !== laid.signature;
   if (stale) findings.push({ code: "saved-stale", severity: "warning", message: `The steel framing was saved as parts, and the ${kind}, its openings, its supports or its sizes have changed since. Save it again to replace the parts.` });
 
-  const designed = designCfsDeck(settings, members, laid.area, code.ok ? null : code.reason);
+  const designed = designOf(el, laid, settings, code.ok ? null : code.reason);
   for (const key of designed.orphans) findings.push({ code: "orphan-member", severity: "warning", subject: key, message: `The steel design names member ${key}, which this ${kind} no longer has.` });
   const d = settings.design;
   const digest = inputDigest([laid.signature, { ...d, acceptedFor: undefined, acceptedDespite: undefined }, settings.products, code.ok ? code.record.edition : code.state]);
