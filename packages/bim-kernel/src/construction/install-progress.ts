@@ -150,15 +150,15 @@ export function installProgress(elements: Elements, on: string, options: Install
     const finish = kind === "milestone" ? start : (stage.stage.plannedFinish?.slice(0, 10) ?? null);
     const dated = start !== null && finish !== null && isPlannedDate(start) && isPlannedDate(finish) && start <= finish;
     const plannedState: StageInstallProgress["plannedState"] = !dated ? "undated" : on < start ? "not-started" : on < finish ? "in-progress" : "complete";
-    const ids = [...(members.byStage.get(stage.id) ?? [])].filter((id) => elements[id] !== undefined).sort();
+    const present = [...(members.byStage.get(stage.id) ?? [])].sort().flatMap((id) => { const el = elements[id]; return el ? [{ id, el }] : []; });
+    const ids = present.map((p) => p.id);
     let installed = 0;
     let inspected = 0;
     const late: string[] = [];
     const recordedAfter: string[] = [];
     const unmeasured: string[] = [];
     const quantities = new Map<string, { key: string; label: string; unit: string; planned: number; installed: number; elementCount: number }>();
-    for (const id of ids) {
-      const el = elements[id]!;
+    for (const { id, el } of present) {
       const { now, later } = statusOf(el);
       const done = now !== "not_started";
       if (done) installed++;
@@ -179,10 +179,13 @@ export function installProgress(elements: Elements, on: string, options: Install
       quantities.set(def.key, row);
     }
     const rows = [...quantities.values()].sort((a, b) => b.elementCount - a.elementCount || a.key.localeCompare(b.key));
-    const only = rows.length === 1 ? rows[0]! : null;
+    const only = rows.length === 1 ? (rows[0] ?? null) : null;
     const percentByCount = pct(installed, ids.length);
     const recordedPercent = stage.stage.percentComplete ?? null;
-    const difference = recordedPercent === null || percentByCount === null ? null : Math.round(Math.abs(recordedPercent - percentByCount) * 10) / 10;
+    const disagreement = recordedPercent === null || percentByCount === null ? null : (() => {
+      const difference = Math.round(Math.abs(recordedPercent - percentByCount) * 10) / 10;
+      return difference > disagreeOver ? { recorded: recordedPercent, counted: percentByCount, difference } : null;
+    })();
     stages.push({
       stageId: String(stage.id),
       name: stage.stage.name,
@@ -199,7 +202,7 @@ export function installProgress(elements: Elements, on: string, options: Install
       quantities: rows,
       unmeasured,
       recordedPercent,
-      disagreement: difference !== null && difference > disagreeOver ? { recorded: recordedPercent!, counted: percentByCount!, difference } : null,
+      disagreement,
       late,
       recordedAfter,
     });

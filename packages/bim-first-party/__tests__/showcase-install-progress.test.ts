@@ -7,7 +7,7 @@
  * print. The shell's hand-entered percent stays as entered and the table
  * says it disagrees with the count.
  */
-import { buildSheetSceneFor, elementsOfKind, installProgress, planCommit, sceneToSvg, sheetDependsOn, withUpgradePolicy, type Changeset, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, elementsOfKind, sheetProof, installProgress, planCommit, sceneToSvg, sheetDependsOn, withUpgradePolicy, type Changeset, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { INSTALL_PROGRESS_SHEET_ID } from "@permitzip/bim-kernel/calc-sheets";
 import { INSTALL_PROGRESS_BLOCK, INSTALL_PROGRESS_MEP_STAGE, INSTALL_PROGRESS_ON, INSTALL_PROGRESS_SHEET, INSTALL_PROGRESS_SHELL_STAGE } from "../src/seed/showcase-install-progress";
 import { withShowcaseFixture } from "../testing/showcase";
@@ -29,7 +29,7 @@ describe("Showcase G-988: installed against the 4D plan", () => {
     expect(model.elements[INSTALL_PROGRESS_SHEET]).toMatchObject({ kind: "sheet", number: "G-988" });
     const block = model.elements[INSTALL_PROGRESS_BLOCK];
     if (block?.kind !== "drawing_item" || block.shape !== "field_block") throw new Error("G-988 has no live block");
-    expect(block.block?.calc).toEqual({ template: INSTALL_PROGRESS_SHEET_ID, options: { on: INSTALL_PROGRESS_ON } });
+    expect(block.block?.calc).toEqual({ template: INSTALL_PROGRESS_SHEET_ID, options: { on: INSTALL_PROGRESS_ON, stages: `${INSTALL_PROGRESS_SHELL_STAGE},${INSTALL_PROGRESS_MEP_STAGE}` } });
     const notes = elementsOfKind(model.elements, "drawing_item").filter((d) => d.ownerId === INSTALL_PROGRESS_SHEET && d.shape === "text");
     expect(notes).toHaveLength(1);
     expect(JSON.stringify(notes)).not.toMatch(/\b\d+ of \d+ elements\b/);
@@ -54,6 +54,9 @@ describe("Showcase G-988: installed against the 4D plan", () => {
     expect(text).toContain(`NO, ${shell.disagreement!.difference} pts apart`);
     expect(text).toContain(`${mep.recordedAfter[0]} recorded installed after ${INSTALL_PROGRESS_ON}: not counted yet`);
     expect(text).not.toMatch(/NaN|undefined/);
+    // Only Building B's two stages, and the table fits the drawing area.
+    expect(text).not.toContain("esc-stage");
+    expect(sheetProof(model, INSTALL_PROGRESS_SHEET).findings).toEqual([]);
   });
 
   it("redraws when one more element is recorded installed, and undo restores the identical print", () => {

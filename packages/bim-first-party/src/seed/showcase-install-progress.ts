@@ -30,7 +30,7 @@ function inBatches(ids: readonly string[], command: (batch: string[]) => Command
  * one in ten of the 2N MEP elements installed on 2026-12-10, and one more on
  * 2026-12-28, after the day the sheet reads, so it is not counted yet. The
  * block stores only the day; each draw reads the stages, their elements and
- * every record again. The shell's hand-entered 25% stays as entered, and the
+ * every record again; it reads Building B's two stages only. The shell's hand-entered 25% stays as entered, and the
  * table says it disagrees with the count. Run after the MEP stage is assigned.
  */
 export function showcaseInstallProgress(model: ModelState): readonly Command[] {
@@ -46,7 +46,7 @@ export function showcaseInstallProgress(model: ModelState): readonly Command[] {
     ...inBatches(shellInspected, (elementIds) => ({ type: "set_install_status", elementIds, status: "inspected", on: "2026-12-01", by: "Special inspector (illustrative)" })),
     ...inBatches(mepInstalled, (elementIds) => ({ type: "set_install_status", elementIds, status: "installed", on: "2026-12-10", by: "Electrical crew (illustrative)" })),
     { type: "set_install_status", elementIds: mepLater, status: "installed", on: "2026-12-28", by: "Electrical crew (illustrative)" },
-    { type: "create_sheet", sheetId: SHEET, number: "G-988", name: "INSTALLED AGAINST THE 4D PLAN", discipline: "general", group: "General", sortOrder: 988, titleBlock: "ansi_b_mutinybim" },
+    { type: "create_sheet", sheetId: SHEET, number: "G-988", name: "INSTALLED VS 4D PLAN", discipline: "general", group: "General", sortOrder: 988, titleBlock: "ansi_b_mutinybim" },
     {
       type: "create_text_note", itemId: "note-g988-install-progress", ownerId: SHEET, at: { x: 19, y: 20 }, width: 318, textSize: 2.4,
       paragraphs: [
@@ -58,7 +58,7 @@ export function showcaseInstallProgress(model: ModelState): readonly Command[] {
     },
     {
       type: "add_field_block", itemId: INSTALL_PROGRESS_BLOCK, sheetId: SHEET, at: { x: 19, y: 62 }, textSize: 1.5,
-      block: { template: "Installed progress", title: `INSTALLED AGAINST PLAN ON ${INSTALL_PROGRESS_ON} (LIVE)`, calc: { template: INSTALL_PROGRESS_SHEET_ID, options: { ...installProgressSheetOptions({ on: INSTALL_PROGRESS_ON }) } } },
+      block: { template: "Installed progress", title: `INSTALLED AGAINST PLAN ON ${INSTALL_PROGRESS_ON} (LIVE)`, calc: { template: INSTALL_PROGRESS_SHEET_ID, options: { ...installProgressSheetOptions({ on: INSTALL_PROGRESS_ON, stageIds: [INSTALL_PROGRESS_SHELL_STAGE, INSTALL_PROGRESS_MEP_STAGE] }) } } },
     },
   ];
 }
