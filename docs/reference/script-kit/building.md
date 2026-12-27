@@ -112,6 +112,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.slabEdges`](#buildingslabedges): Read only.
 - [`building.wallOpening`](#buildingwallopening): A plain opening in a wall that nothing fills (a sleeve or framed hole for a pipe or duct), its centre `along` the wall from its start and its bottom `sill` above the wall's floor; a straight duct, pipe or conduit whose whole section passes through it, or ends inside it at a louver or wall cap, is listed as a `penetration`, not a `clash-hard`, and a part seated in it (a packaged unit's wall plenum in a louver opening, a wall cap's or intake hood's sleeve, a sidewall register's boot) meets no wall, whatever stands outside the wall's faces (a cap's hood, a register's face) being left out; a run or part that clips its rim is still a `clash-hard` that says the opening is too small or off-centre (example `duct-through-wall-opening`).
 - [`building.window`](#buildingwindow): A window in a wall, its centre `along` the wall from its start, its bottom `sill` above the wall's floor (stored as `opening.sill_mm`, the one sill every reader takes; the type's sill, else 900 mm, when left out; the kernel refuses a sill that puts the head above the wall; a `values` key such as `architecture.sill_height` is refused, and `building.setOpeningSill` changes it later); supports `partitioning` (`SINGLE_PANEL`, `DOUBLE_PANEL_VERTICAL`, `DOUBLE_PANEL_HORIZONTAL`/`"double_hung"`, `TRIPLE_PANEL_VERTICAL`, etc.), `frameDepth`, and `external`; `material` is the frame, and `glazingMaterial` the glass (category `glazing`; left out, its type's, then its storefront's, else the usual glass); returns its id.
+- [`building.matchSchedule`](#buildingmatchschedule): Joins schedule rows (a finish or door schedule read from a specification, one object per row) to rooms or spaces by number, or openings by mark, and reconciles the counts both ways: rows that name nothing in the model, rows with no mark, rooms, spaces or openings no row names, and marks repeated on rows or on elements.
 - [`building.spaceUses`](#buildingspaceuses): Lists the built-in and add-on space uses with what each sets: occupant density per 1,000 ft², outdoor air per person and per ft², exhaust per ft², a recirculation limit where the room must be exhausted, and `ventilationCite`, the table row to cite.
 - [`building.occupancy`](#buildingoccupancy): Each space's people beside the code table's count for its use: `density` with its citation, `tablePeople`, `designPeople`, `relation` (`table`, `equal`, `above`, `below`, or `unknown` with `unknownReason`), the recorded reason, `approval`, and `needsApproval` with `approvalClause` when fewer people than the table are designed for.
 - [`building.space`](#buildingspace): A space (room) with its number, name, optional `use` (catalog id like `"office_space"` / `"conference_meeting"` or explicit `PinnedSpaceUse`), and explicit `occupants` override on a level, with `occupantsBasis` saying why it differs from the use's table count; returns its id.
@@ -4074,6 +4075,34 @@ export default defineScript({
 
 </details>
 
+## building.matchSchedule
+
+Joins schedule rows (a finish or door schedule read from a specification, one object per row) to rooms or spaces by number, or openings by mark, and reconciles the counts both ways: rows that name nothing in the model, rows with no mark, rooms, spaces or openings no row names, and marks repeated on rows or on elements. Marks match without case or surrounding spaces. Supply elementIds to compare a selection. Use documents.readDrawingSchedule for a linked vector specification. Include the target kind in reads.kinds.
+
+```ts
+matchSchedule(ctx: ScriptContext, spec: ScheduleMatchSpec): ScheduleMatch
+```
+
+Topics: schedule, finish schedule, door schedule, specification, join, reconcile, room number, mark, unmatched
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["room"] },
+  parameters: {},
+  run(ctx) {
+    const finishes = [{ room: "101", floor: "Sealed concrete" }, { room: "102", floor: "Resilient sheet" }, { room: "105", floor: "Ceramic tile" }];
+    const join = building.matchSchedule(ctx, { rows: finishes, key: "room", to: "room" });
+    ctx.report("Finish schedule against the rooms", { summary: join.summary, unmatchedRows: join.unmatchedRows, unscheduled: join.unscheduled });
+  },
+});
+```
+
+</details>
+
 ## building.spaceUses
 
 Lists the built-in and add-on space uses with what each sets: occupant density per 1,000 ft², outdoor air per person and per ft², exhaust per ft², a recirculation limit where the room must be exhausted, and `ventilationCite`, the table row to cite. Covers the Education (`classroom_5_8`, `classroom_9_plus`, `art_classroom`, `science_laboratory`, `media_center`, `multiuse_assembly`, `locker_dressing_room`, …), Offices and Sports and amusement (`gym_play_area`, `spectator_area`, `swimming_pool_deck`, …) groups of IMC 2021 Table 403.3.1.1, plus `office_space`, `corridor`, `toilet_public`, `restaurant_dining` and others. Filter by `category`. Rates are engineering defaults, not verified against a code library record. Example `school-ventilation`.
@@ -5768,28 +5797,48 @@ const distribution: Basis = {
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["grid", "part", "part_type"] },
-  parameters: {},
-  run(ctx) {
-    const level = building.level(ctx, { name: "Asset generation example", elevation: units.mm(0) });
-    const status = [greenhouse, distribution].map((basis) => {
+  reads: { levels: true, kinds: ["grid", "part", "part_type", "organization"] },
+  parameters: {
+    initialOnly: { type: "boolean", label: "Save the initial candidate without regrading it", default: false },
+    regenerateOnly: { type: "boolean", label: "Regrade just one member on the saved candidate", default: false },
+    tryLocked: { type: "boolean", label: "Control: try to move a held frame leg", default: false },
+  },
+  run(ctx, { initialOnly, regenerateOnly, tryLocked }) {
+    if (initialOnly && regenerateOnly) throw new Error("Choose either initial placement or a saved-candidate regeneration.");
+    if (tryLocked && !regenerateOnly) throw new Error("The held-frame control runs only on a saved candidate.");
+    const levelId = "asset-generation-sample-level";
+    const level = regenerateOnly ? levelId : building.level(ctx, { id: levelId, name: "Asset generation example", elevation: units.mm(0) });
+    const status = regenerateOnly ? [] : [greenhouse, distribution].map((basis) => {
       const proof = building.previewAssetBasis(basis);
       const placed = building.placeAssetBasis(ctx, basis, { level, reviewedSha256: proof.sha256 });
       const slope = proof.members[0]?.slope;
       return `${proof.name}: ${proof.grids.length} datum lines, ${placed.placed.length} member bodies, first axis slope ${slope}, ${proof.provisional.length} provisional`;
     });
+    if (!initialOnly) {
+      // Regrade the stated member only. The leg and annex are explicitly held.
+      const regraded: Basis = { ...greenhouse, revision: "basis-regraded", members: greenhouse.members.map((m) =>
+        m.id === "grade" ? { ...m, b: { ...m.b, height: 2.9 } } :
+        tryLocked && m.id === "leg" ? { ...m, b: { ...m.b, height: 3.12 } } : m) };
+      const regenerated = building.placeAssetBasis(ctx, regraded, { level, reviewedSha256: building.previewAssetBasis(regraded).sha256,
+        previous: greenhouse, locked: ["sample-growing-hall-zone-service", "sample-growing-hall-member-leg"] });
+      ctx.report("Native regeneration", { regenerated: regenerated.regenerated, retained: regenerated.retained, locked: regenerated.locked });
+      status.push(`regraded ${regenerated.regenerated.length} member, kept ${regenerated.retained.length} unchanged`);
+    }
     const revised = { ...greenhouse, revision: "basis-two", zones: greenhouse.zones.map((zone) => zone.id === "service" ? { ...zone, top: 3.40 } : zone) };
     const diff = building.compareAssetBases(greenhouse, revised);
     ctx.report("Proposed revision, not applied", diff);
-    // Leave 10 ft around the outermost grid lines for their labels.
-    const corner = (x: number, y: number) => ({ x: units.ft(originFt + x), y: units.ft(originFt + y) });
-    const plan = documents.planView(ctx, {
-      level, name: "Two design bases", scale: 75, viewTop: units.ft(15),
-      crop: { from: corner(-10, -10), to: corner(125, 62) },
-    });
-    const sheet = documents.sheet(ctx, { number: "G-060", name: "Asset generation proof" });
-    documents.place(ctx, sheet, plan, { x: units.mm(370), y: units.mm(310) });
-    ctx.note({ publicNote: "Build the declared datum grids and rectangular member candidates for two synthetic asset bases." });
+    if (!regenerateOnly) {
+      // Leave 10 ft around the outermost grid lines for their labels.
+      const corner = (x: number, y: number) => ({ x: units.ft(originFt + x), y: units.ft(originFt + y) });
+      const plan = documents.planView(ctx, {
+        level, name: "Two design bases", scale: 75, viewTop: units.ft(15),
+        crop: { from: corner(-10, -10), to: corner(125, 62) },
+      });
+      const sheet = documents.sheet(ctx, { number: "G-060", name: "Asset generation proof" });
+      documents.place(ctx, sheet, plan, { x: units.mm(370), y: units.mm(310) });
+    }
+    ctx.note({ publicNote: regenerateOnly ? "Regenerate only the reviewed candidate member. Retain the datum lines, leg and annex." :
+      "Build the declared datum grids and rectangular member candidates for two synthetic asset bases." });
     ctx.label(status.join("; "));
   },
 });
@@ -5858,28 +5907,48 @@ const distribution: Basis = {
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["grid", "part", "part_type"] },
-  parameters: {},
-  run(ctx) {
-    const level = building.level(ctx, { name: "Asset generation example", elevation: units.mm(0) });
-    const status = [greenhouse, distribution].map((basis) => {
+  reads: { levels: true, kinds: ["grid", "part", "part_type", "organization"] },
+  parameters: {
+    initialOnly: { type: "boolean", label: "Save the initial candidate without regrading it", default: false },
+    regenerateOnly: { type: "boolean", label: "Regrade just one member on the saved candidate", default: false },
+    tryLocked: { type: "boolean", label: "Control: try to move a held frame leg", default: false },
+  },
+  run(ctx, { initialOnly, regenerateOnly, tryLocked }) {
+    if (initialOnly && regenerateOnly) throw new Error("Choose either initial placement or a saved-candidate regeneration.");
+    if (tryLocked && !regenerateOnly) throw new Error("The held-frame control runs only on a saved candidate.");
+    const levelId = "asset-generation-sample-level";
+    const level = regenerateOnly ? levelId : building.level(ctx, { id: levelId, name: "Asset generation example", elevation: units.mm(0) });
+    const status = regenerateOnly ? [] : [greenhouse, distribution].map((basis) => {
       const proof = building.previewAssetBasis(basis);
       const placed = building.placeAssetBasis(ctx, basis, { level, reviewedSha256: proof.sha256 });
       const slope = proof.members[0]?.slope;
       return `${proof.name}: ${proof.grids.length} datum lines, ${placed.placed.length} member bodies, first axis slope ${slope}, ${proof.provisional.length} provisional`;
     });
+    if (!initialOnly) {
+      // Regrade the stated member only. The leg and annex are explicitly held.
+      const regraded: Basis = { ...greenhouse, revision: "basis-regraded", members: greenhouse.members.map((m) =>
+        m.id === "grade" ? { ...m, b: { ...m.b, height: 2.9 } } :
+        tryLocked && m.id === "leg" ? { ...m, b: { ...m.b, height: 3.12 } } : m) };
+      const regenerated = building.placeAssetBasis(ctx, regraded, { level, reviewedSha256: building.previewAssetBasis(regraded).sha256,
+        previous: greenhouse, locked: ["sample-growing-hall-zone-service", "sample-growing-hall-member-leg"] });
+      ctx.report("Native regeneration", { regenerated: regenerated.regenerated, retained: regenerated.retained, locked: regenerated.locked });
+      status.push(`regraded ${regenerated.regenerated.length} member, kept ${regenerated.retained.length} unchanged`);
+    }
     const revised = { ...greenhouse, revision: "basis-two", zones: greenhouse.zones.map((zone) => zone.id === "service" ? { ...zone, top: 3.40 } : zone) };
     const diff = building.compareAssetBases(greenhouse, revised);
     ctx.report("Proposed revision, not applied", diff);
-    // Leave 10 ft around the outermost grid lines for their labels.
-    const corner = (x: number, y: number) => ({ x: units.ft(originFt + x), y: units.ft(originFt + y) });
-    const plan = documents.planView(ctx, {
-      level, name: "Two design bases", scale: 75, viewTop: units.ft(15),
-      crop: { from: corner(-10, -10), to: corner(125, 62) },
-    });
-    const sheet = documents.sheet(ctx, { number: "G-060", name: "Asset generation proof" });
-    documents.place(ctx, sheet, plan, { x: units.mm(370), y: units.mm(310) });
-    ctx.note({ publicNote: "Build the declared datum grids and rectangular member candidates for two synthetic asset bases." });
+    if (!regenerateOnly) {
+      // Leave 10 ft around the outermost grid lines for their labels.
+      const corner = (x: number, y: number) => ({ x: units.ft(originFt + x), y: units.ft(originFt + y) });
+      const plan = documents.planView(ctx, {
+        level, name: "Two design bases", scale: 75, viewTop: units.ft(15),
+        crop: { from: corner(-10, -10), to: corner(125, 62) },
+      });
+      const sheet = documents.sheet(ctx, { number: "G-060", name: "Asset generation proof" });
+      documents.place(ctx, sheet, plan, { x: units.mm(370), y: units.mm(310) });
+    }
+    ctx.note({ publicNote: regenerateOnly ? "Regenerate only the reviewed candidate member. Retain the datum lines, leg and annex." :
+      "Build the declared datum grids and rectangular member candidates for two synthetic asset bases." });
     ctx.label(status.join("; "));
   },
 });
@@ -5889,10 +5958,10 @@ export default defineScript({
 
 ## building.placeAssetBasis
 
-Stages new native model-local gridlines and fully specified rectangular members using an exact reviewed preview digest. Report-only geometry is not placed, and an existing authored model is not regenerated or overwritten. Apply only through the usual model preview and approval.
+Stages new native model-local gridlines and fully specified rectangular members using an exact reviewed preview digest. Report-only geometry is not placed. Pass the earlier placed basis as `previous` to regenerate only changed members in place under their stable IDs; IDs in `locked` (a frame or annex) must be unchanged, and a changed frame, datum line or ID set is refused. Apply only through the usual model preview and approval. Regeneration reads grid, part, part_type and organization records and verifies the previous saved geometry, exclusive type usage and locks before staging. Zone and section revisions are returned as basis evidence, not native edits.
 
 ```ts
-placeAssetBasis(ctx: ScriptContext, basis: AssetDesignBasis, spec: { level: string; reviewedSha256: string }): { gridIds: readonly string[]; placed: readonly string[]; referenceOnly: readonly string[]; proof: GeneratedAssetBasis }
+placeAssetBasis(ctx: ScriptContext, basis: AssetDesignBasis, spec: { level: string; reviewedSha256: string; previous?: AssetDesignBasis; locked?: readonly string[] }): { gridIds: readonly string[]; placed: readonly string[]; regenerated: readonly string[]; retained: readonly string[]; referenceOnly: readonly string[]; locked: readonly string[]; changed: readonly string[]; proof: GeneratedAssetBasis }
 ```
 
 Topics: parametric generation, asset basis, member placement, candidate geometry, model-local
@@ -5948,28 +6017,48 @@ const distribution: Basis = {
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["grid", "part", "part_type"] },
-  parameters: {},
-  run(ctx) {
-    const level = building.level(ctx, { name: "Asset generation example", elevation: units.mm(0) });
-    const status = [greenhouse, distribution].map((basis) => {
+  reads: { levels: true, kinds: ["grid", "part", "part_type", "organization"] },
+  parameters: {
+    initialOnly: { type: "boolean", label: "Save the initial candidate without regrading it", default: false },
+    regenerateOnly: { type: "boolean", label: "Regrade just one member on the saved candidate", default: false },
+    tryLocked: { type: "boolean", label: "Control: try to move a held frame leg", default: false },
+  },
+  run(ctx, { initialOnly, regenerateOnly, tryLocked }) {
+    if (initialOnly && regenerateOnly) throw new Error("Choose either initial placement or a saved-candidate regeneration.");
+    if (tryLocked && !regenerateOnly) throw new Error("The held-frame control runs only on a saved candidate.");
+    const levelId = "asset-generation-sample-level";
+    const level = regenerateOnly ? levelId : building.level(ctx, { id: levelId, name: "Asset generation example", elevation: units.mm(0) });
+    const status = regenerateOnly ? [] : [greenhouse, distribution].map((basis) => {
       const proof = building.previewAssetBasis(basis);
       const placed = building.placeAssetBasis(ctx, basis, { level, reviewedSha256: proof.sha256 });
       const slope = proof.members[0]?.slope;
       return `${proof.name}: ${proof.grids.length} datum lines, ${placed.placed.length} member bodies, first axis slope ${slope}, ${proof.provisional.length} provisional`;
     });
+    if (!initialOnly) {
+      // Regrade the stated member only. The leg and annex are explicitly held.
+      const regraded: Basis = { ...greenhouse, revision: "basis-regraded", members: greenhouse.members.map((m) =>
+        m.id === "grade" ? { ...m, b: { ...m.b, height: 2.9 } } :
+        tryLocked && m.id === "leg" ? { ...m, b: { ...m.b, height: 3.12 } } : m) };
+      const regenerated = building.placeAssetBasis(ctx, regraded, { level, reviewedSha256: building.previewAssetBasis(regraded).sha256,
+        previous: greenhouse, locked: ["sample-growing-hall-zone-service", "sample-growing-hall-member-leg"] });
+      ctx.report("Native regeneration", { regenerated: regenerated.regenerated, retained: regenerated.retained, locked: regenerated.locked });
+      status.push(`regraded ${regenerated.regenerated.length} member, kept ${regenerated.retained.length} unchanged`);
+    }
     const revised = { ...greenhouse, revision: "basis-two", zones: greenhouse.zones.map((zone) => zone.id === "service" ? { ...zone, top: 3.40 } : zone) };
     const diff = building.compareAssetBases(greenhouse, revised);
     ctx.report("Proposed revision, not applied", diff);
-    // Leave 10 ft around the outermost grid lines for their labels.
-    const corner = (x: number, y: number) => ({ x: units.ft(originFt + x), y: units.ft(originFt + y) });
-    const plan = documents.planView(ctx, {
-      level, name: "Two design bases", scale: 75, viewTop: units.ft(15),
-      crop: { from: corner(-10, -10), to: corner(125, 62) },
-    });
-    const sheet = documents.sheet(ctx, { number: "G-060", name: "Asset generation proof" });
-    documents.place(ctx, sheet, plan, { x: units.mm(370), y: units.mm(310) });
-    ctx.note({ publicNote: "Build the declared datum grids and rectangular member candidates for two synthetic asset bases." });
+    if (!regenerateOnly) {
+      // Leave 10 ft around the outermost grid lines for their labels.
+      const corner = (x: number, y: number) => ({ x: units.ft(originFt + x), y: units.ft(originFt + y) });
+      const plan = documents.planView(ctx, {
+        level, name: "Two design bases", scale: 75, viewTop: units.ft(15),
+        crop: { from: corner(-10, -10), to: corner(125, 62) },
+      });
+      const sheet = documents.sheet(ctx, { number: "G-060", name: "Asset generation proof" });
+      documents.place(ctx, sheet, plan, { x: units.mm(370), y: units.mm(310) });
+    }
+    ctx.note({ publicNote: regenerateOnly ? "Regenerate only the reviewed candidate member. Retain the datum lines, leg and annex." :
+      "Build the declared datum grids and rectangular member candidates for two synthetic asset bases." });
     ctx.label(status.join("; "));
   },
 });
