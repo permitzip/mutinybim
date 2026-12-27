@@ -76,8 +76,11 @@ const typeNameOf = (p: ImportProduct, fallback: string): string => (p.typeName?.
 /** To 0.1 mm; a rounded-away negative reads 0, never -0. */
 const round = (n: number): number => Math.round(n * 10) / 10 + 0;
 
-/** Keep fractional plate and grout seats through a round trip. Remove only frame arithmetic noise. */
-const pointOffset = (z: number, level: Level): number => Math.round((z - level.elevationMm) * 1e6) / 1e6 + 0;
+/** Keep the point seat in all three axes. Rounding centres to 0.1 mm can shift a face
+ * across a whole-millimetre rounding boundary. Remove only frame arithmetic noise. */
+const seatCoordinate = (v: number): number => Math.round(v * 1e6) / 1e6 + 0;
+const seatPosition = ({ x, y }: Vec2): Vec2 => ({ x: seatCoordinate(x), y: seatCoordinate(y) });
+const pointOffset = (z: number, level: Level): number => seatCoordinate(z - level.elevationMm);
 
 /**
  * To 0.1 mm, steadily: float noise is taken out first (to a millionth of a millimetre), so one length read through
@@ -953,7 +956,7 @@ const column: ImportRuleDef = {
     if (own && "reason" in own) return fail(own.reason);
     if (!turn && !own) return fail("its section isn't a rectangle");
     const material = p.material?.trim().slice(0, 80);
-    const position = own ? own.position : roundPlan(outlineCentre(prism.outline));
+    const position = own ? own.position : seatPosition(outlineCentre(prism.outline));
     const top = p.topStoreyId ? ctx.levelForStorey?.(p.topStoreyId) : null;
     const record: Column = {
       ...memberBase(ctx, p, level),
@@ -3162,7 +3165,7 @@ function footingRecord(p: ImportProduct, ctx: ImportRuleContext, level: Level, b
       const { origin: o, outline, depthMm, bottomZ, rotationDeg: turned } = drawn.block;
       const xs = outline.map((c) => c.x);
       const ys = outline.map((c) => c.y);
-      const position = roundPlan(o);
+      const position = seatPosition(o);
       const rotation = Math.round(turned * 1000) / 1000;
       const field = ctx.options[DEPTH_FIELD_OPTION];
       const record = memberBase(ctx, p, level);
@@ -3184,7 +3187,7 @@ function footingRecord(p: ImportProduct, ctx: ImportRuleContext, level: Level, b
   const found = footingBlock(p, b.max.z - b.min.z, (q) => (q.placement && q.placement.zAxis.z >= UPRIGHT_COS ? (Math.atan2(q.placement.xAxis.y, q.placement.xAxis.x) * 180) / Math.PI : null));
   if ("reason" in found) return fail(found.reason);
   const { origin, size } = found.block;
-  const position = roundPlan(origin);
+  const position = seatPosition(origin);
   const deg = Math.round(found.block.rotationDeg * 1000) / 1000;
   const rotationDeg = ((deg % 360) + 360) % 360;
   const depthField = ctx.options[DEPTH_FIELD_OPTION];
