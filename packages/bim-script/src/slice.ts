@@ -191,6 +191,8 @@ export interface ModelSlice {
   /** Only a host with a complete, untruncated inventory may attest this. */
   readonly moveLinkInventoryComplete?: true;
   readonly linkedSources?: readonly LinkedSurfaceSource[];
+  /** The model has linked models the host couldn't read, or `linkedSources` holds only part of them. */
+  readonly linkedIncomplete?: true;
   readonly linkedSamples?: readonly LinkedPointSample[];
   /**
    * `reads.pointClouds`: the linked point clouds the host read for this run, each a bounded sample in model mm with
@@ -300,6 +302,8 @@ export interface SliceModelOptions {
   /** Only a host with a complete, untruncated inventory may attest this. */
   readonly moveLinkInventoryComplete?: true;
   readonly linkedSources?: readonly LinkedSurfaceSource[];
+  /** The model has linked models the host couldn't read, or `linkedSources` holds only part of them. */
+  readonly linkedIncomplete?: true;
   readonly linkedSamples?: readonly LinkedPointSample[];
   /** `reads.pointClouds`: the linked point clouds the host read, with their samples. */
   readonly pointClouds?: readonly ScanCloud[];
@@ -414,6 +418,7 @@ const linkedSurfaceElementSchema = z.object({
 
 const linkedSurfaceSourceSchema = z.object({
   verifiedEmpty: z.literal(true).optional(),
+  partlyRead: z.literal(true).optional(),
   linkId: z.string().min(1).max(200).optional(),
   versionId: z.string().min(1).max(200).optional(),
   modelId: z.string().min(1).max(200),
@@ -498,6 +503,7 @@ export const modelSliceSchema = z.object({
   seedRevision: z.number().int().min(0).optional(),
   moveLinkInventoryComplete: z.literal(true).optional(),
   linkedSources: z.array(linkedSurfaceSourceSchema).max(32).optional(),
+  linkedIncomplete: z.literal(true).optional(),
   linkedSamples: z.array(linkedPointSampleSchema).max(32).optional(),
   pointClouds: z.array(scanCloudSchema).max(8).optional(),
   undo: z.union([
@@ -1057,6 +1063,7 @@ function sliceNow(
     ...(options.seedRevision !== undefined ? { seedRevision: options.seedRevision } : {}),
     ...(options.moveLinkInventoryComplete ? { moveLinkInventoryComplete: true as const } : {}),
     ...(options.linkedSources && options.linkedSources.length > 0 ? { linkedSources: options.linkedSources } : {}),
+    ...(options.linkedIncomplete ? { linkedIncomplete: true as const } : {}),
     ...(reads.linkedPoints && options.linkedSamples ? { linkedSamples: options.linkedSamples } : {}),
     ...(reads.pointClouds && options.pointClouds ? { pointClouds: options.pointClouds } : {}),
     ...(undo ? { undo: "history" in undo ? { actorId: undo.actorId, history: undo.history.map((cs) => historyForSlice(cs, includePrivateNotes)) } : undo } : {}),
