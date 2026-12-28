@@ -56,7 +56,8 @@ export interface CompartmentSide extends CompartmentRating {
   readonly built: "wall" | "line_only" | "nothing";
   readonly lengthMm: number;
   readonly beyond: readonly CompartmentBeyond[];
-  /** From the wall's lowest top to the floor level above, less a floor drawn there. 0 or less reaches it. Null: not known. */
+  /** Largest measured gap to the floor above. Null when no stretch could be measured.
+   * A height_unknown issue means coverage was incomplete even if another stretch has a known gap. */
   readonly gapAboveMm: number | null;
   readonly openings: readonly CompartmentOpening[];
   readonly issues: readonly CompartmentIssue[];
@@ -288,7 +289,10 @@ function sidesOf(model: ModelState, levels: readonly Level[], members: readonly 
     const key = el ? `${el.id}|${beyond.map((b) => (b.kind === "nothing_modeled" ? "" : b.id)).sort().join(",")}` : `gap ${rows.size}`;
     const had = rows.get(key);
     const all = new Map([...(had?.openings ?? []), ...openings.map((o) => [String(o.id), o] as const)]);
-    const gapAboveMm = had && had.side.gapAboveMm !== null && gap !== null ? Math.max(had.side.gapAboveMm, gap) : had ? (gap === null || had.side.gapAboveMm === null ? null : gap) : gap;
+    // A shaft over one room can leave its stretch unmeasurable. Keep the
+    // largest known gap from the other rooms alongside the height warning.
+    const previous = had?.side.gapAboveMm ?? null;
+    const gapAboveMm = previous === null ? gap : gap === null ? previous : Math.max(previous, gap);
     const side: CompartmentSide = {
       elementId: el?.id ?? null, name: el ? nameOfElement(model.elements, el.id) : "No wall", built, lengthMm: lengthMm + (had?.side.lengthMm ?? 0), beyond, ...rating, gapAboveMm, openings: [],
       issues: [...new Set([...(had?.side.issues ?? []), ...issues])], at: had?.side.at ?? { x: (piece.a.x + piece.b.x) / 2, y: (piece.a.y + piece.b.y) / 2 },

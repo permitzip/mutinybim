@@ -14805,7 +14805,8 @@ export interface CompartmentSide extends CompartmentRating {
   readonly built: "wall" | "line_only" | "nothing";
   readonly lengthMm: number;
   readonly beyond: readonly CompartmentBeyond[];
-  /** From the wall's lowest top to the floor level above, less a floor drawn there. 0 or less reaches it. Null: not known. */
+  /** Largest measured gap to the floor above. Null when no stretch could be measured.
+   * A height_unknown issue means coverage was incomplete even if another stretch has a known gap. */
   readonly gapAboveMm: number | null;
   readonly openings: readonly CompartmentOpening[];
   readonly issues: readonly CompartmentIssue[];

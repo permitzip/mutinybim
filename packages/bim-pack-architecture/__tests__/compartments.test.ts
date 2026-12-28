@@ -2,7 +2,7 @@
 /** @jest-environment node */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { contribute, definePack, PACK_CONTRACT_VERSION, PackSet, withPackSet } from "@permitzip/bim-kernel/packs";
-import { HOST_VOID_POINT, type BimElement, findImpactedSheets, withUpgradePolicy, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, sceneToSvg, lengthText, HOST_VOID_POINT, type BimElement, findImpactedSheets, withUpgradePolicy, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { ARCHITECTURE_PACK, compartmentReport, compartmentSheetSpec, COMPARTMENT_SHEET_ID, type Compartment, type CompartmentOptions, type CompartmentReport } from "../src";
 
@@ -15,8 +15,8 @@ const room = (spaceId: string, x: number, y: number): Command => ({ type: "place
 const zone = (zoneId: string, spaceIds: readonly string[], purpose = "fire_area"): Command => ({ type: "create_zone", zoneId, name: zoneId, purpose, spaceIds }) as unknown as Command;
 const types: readonly Command[] = [["w1h", 1], ["w2h", 2], ["plain", null]].map(([typeId, h]) => ({ type: "create_element_type", typeId, name: typeId, forKinds: ["wall"], values: h === null ? {} : { "arch.fire_resistance": h, "arch.listing": `Test ${h}` } }) as unknown as Command);
 /** Three rooms in a row, 6 m by 5 m on the wall lines: R1 | R2 | R3, with the wall between R1 and R2 at x 6,000 and R2 and R3 at x 12,000. */
-const shell = (partition12 = wall("p12", [6000, 0], [6000, 5000]), partition23 = wall("p23", [12000, 0], [12000, 5000])): readonly Command[] => [
-  ...types, wall("s", [0, 0], [18000, 0]), wall("e", [18000, 0], [18000, 5000]), wall("n", [18000, 5000], [0, 5000]), wall("w", [0, 5000], [0, 0]), partition12, partition23,
+const shell = (partition12 = wall("p12", [6000, 0], [6000, 5000]), partition23 = wall("p23", [12000, 0], [12000, 5000]), southHeight = 4000): readonly Command[] => [
+  ...types, wall("s", [0, 0], [18000, 0], southHeight), wall("e", [18000, 0], [18000, 5000]), wall("n", [18000, 5000], [0, 5000]), wall("w", [0, 5000], [0, 0]), partition12, partition23,
   room("r1", 3000, 2500), room("r2", 9000, 2500), room("r3", 15000, 2500),
 ];
 function model(...commands: Command[]): ModelState {
@@ -29,6 +29,16 @@ function read(m: ModelState, options?: CompartmentOptions): CompartmentReport {
 }
 const only = (r: CompartmentReport): Compartment => { const [c] = r.compartments; if (!c) throw new Error("no compartment"); return c; };
 const side = (c: Compartment, id: string | null) => { const s = c.sides.find((x) => x.elementId === id); if (!s) throw new Error(`no side ${id}`); return s; };
+
+function withShaft(m: ModelState, check: (cut: ModelState) => void) {
+  const pack = definePack({ id: "zz", name: "Shaft", version: "1.0.0", kernel: "^" + PACK_CONTRACT_VERSION }, [
+    contribute(HOST_VOID_POINT, [{ kind: "zz.shaft", label: "Shaft", hostKinds: ["slab"], voidOf: () => null }]),
+  ]);
+  const shaft = { kind: "zz.shaft", id: "shaft", version: 1, authoredRev: {}, hostId: "f2" } as unknown as BimElement;
+  withPackSet(PackSet.create([ARCHITECTURE_PACK, pack]), () => {
+    check({ ...m, elements: { ...m.elements, shaft } });
+  });
+}
 
 describe("compartmentReport", () => {
   it("takes the walls round two rooms, and leaves out the one between them", () => {
@@ -91,14 +101,29 @@ describe("compartmentReport", () => {
       expect(gap(floor)).toMatchObject({ gapAboveMm: 250, issues: ["stops_short"] });
       expect(sheet(floor)).toMatch(/Stops .* below the floor above/);
     }
-    const pack = definePack({ id: "zz", name: "Shaft", version: "1.0.0", kernel: "^" + PACK_CONTRACT_VERSION }, [
-      contribute(HOST_VOID_POINT, [{ kind: "zz.shaft", label: "Shaft", hostKinds: ["slab"], voidOf: () => null }]),
-    ]);
-    const shaft = { kind: "zz.shaft", id: "shaft", version: 1, authoredRev: {}, hostId: "f2" } as unknown as BimElement;
-    withPackSet(PackSet.create([ARCHITECTURE_PACK, pack]), () => {
-      const cut = { ...intact, elements: { ...intact.elements, shaft } };
+    withShaft(intact, cut => {
       expect(gap(cut)).toMatchObject({ gapAboveMm: null, issues: ["height_unknown"] });
       expect(sheet(cut)).toMatch(/height/i);
+    });
+  });
+
+  it.each([["r1", "r2"], ["r2", "r1"]])("prints the known gap beside the shaft warning in room order %s, %s", (first, second) => {
+    const m = model(...shell(undefined, undefined, 3750), zone("A", [first, second]),
+      { type: "create_element", kind: "slab", elementId: "f2", levelId: "L2", size: { thicknessMm: 250 }, placement: { kind: "area",
+        outline: [{ x: 0, y: -100 }, { x: 5900, y: -100 }, { x: 5900, y: 5000 }, { x: 0, y: 5000 }] } } as unknown as Command,
+      { type: "create_sheet", sheetId: "sh", number: "A-900", name: "Compartments", discipline: "architecture" } as unknown as Command,
+      { type: "add_field_block", itemId: "b", sheetId: "sh", at: { x: 20, y: 20 }, block: { template: "X", title: "X", calc: { template: COMPARTMENT_SHEET_ID, options: {} } } } as unknown as Command);
+    withShaft({ ...m, settings: { ...m.settings, unitSystem: "metric" } }, cut => {
+      const south = side(only(read(cut)), "s");
+      expect(south.gapAboveMm).toBe(250);
+      expect([...south.issues].sort()).toEqual(["height_unknown", "stops_short"]);
+      const spec = compartmentSheetSpec(cut, { template: COMPARTMENT_SHEET_ID, options: {} } as never);
+      if ("refused" in spec) throw new Error(spec.refused);
+      const text = spec.sections?.find(s => s.title === "To sort out")?.rows.find(r => r[1] === "s")?.[2];
+      expect(text).toContain("Stops " + lengthText(250, "metric"));
+      expect(text).toContain("height could not be checked");
+      const svg = sceneToSvg(buildSheetSceneFor(cut, "sh", { projectName: "Compartments" }));
+      expect(svg).toContain("Stops " + lengthText(250, "metric"));
     });
   });
 

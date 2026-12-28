@@ -39,8 +39,8 @@ export function compartmentSheetSpec(model: ModelState, request: CalcSheetBuildR
       case "not_built": return "No wall here";
       case "no_rating": return "No fire rating given";
       case "under_rated": return `${r.hours === null ? "Unrated" : hours(r.hours)}, less than the ${needed === undefined ? "hours" : hours(needed)} you gave`;
-      case "stops_short": return `Stops ${long(gap ?? 0)} below the floor above`;
-      case "height_unknown": return "Wall height could not be checked against the floor above";
+      case "stops_short": return gap === null ? "Stops below the floor above" : `Stops ${long(gap)} below the floor above`;
+      case "height_unknown": return "Wall height could not be checked along the full length";
       case "no_evidence": return "Rated, but its source isn't given";
       case "open_hole": return "An open hole: nothing fills it";
     }
