@@ -3,7 +3,7 @@
 import { DEFAULT_SETTINGS, asRevision, executeCommand, withUpgradePolicy, type Command, type ModelState } from "../src";
 import {
   SITE_ZONES_GEOJSON_TARGET, SITE_ZONE_FROM_KEY, SITE_ZONE_KEY, SITE_ZONE_STAGE_KEY, SITE_ZONE_TO_KEY,
-  readSiteZones, readSiteZonesGeoJson, siteZoneInForce, siteZoneSeries, siteZoneWindowProblems,
+  readSiteZones, readSiteZonesGeoJson, siteZoneInForce, siteZoneSeries, siteZoneStageWindow, siteZoneWindowProblems,
 } from "../src/formats";
 
 /**
@@ -166,5 +166,20 @@ describe("siteZoneSeries", () => {
     expect(siteZoneSeries(m, features, { to: "2027-01-03" })).toEqual([
       { from: null, until: "2027-01-03", stages: [], featureIds: ["z-muster", "level-boundary:L1"] },
     ]);
+  });
+
+  it("skips a soft-deleted stage and its zone without dropping neighboring live stages", () => {
+    const live = site();
+    const dig = live.elements["st-dig"];
+    if (dig?.kind !== "construction_stage") throw new Error("Missing live stage");
+    const tombstone = { ...dig, deleted: true };
+    const removed = { ...live, elements: { ...live.elements, "st-dig": tombstone } };
+    expect(siteZoneStageWindow(live.elements, "st-dig")).toMatchObject({ window: { from: "2027-01-04", to: "2027-01-29" } });
+    expect(siteZoneStageWindow(removed.elements, "st-dig")).toEqual({ problem: "its construction stage st-dig is gone" });
+    const { features, skipped } = readSiteZones(removed);
+    expect(skipped).toContainEqual(expect.stringMatching(/z-pit.*st-dig is gone/));
+    expect(features.map((f) => f.id)).not.toContain("z-pit");
+    expect(features.find((f) => f.id === "z-crane")?.stage?.id).toBe("st-steel");
+    expect(siteZoneSeries(removed, features).flatMap((p) => p.stages.map((s) => s.id))).toEqual(["st-steel"]);
   });
 });
