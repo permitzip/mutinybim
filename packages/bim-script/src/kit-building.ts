@@ -28,6 +28,7 @@ import { fitWalls as fitWallsImpl, scanDeviation as scanDeviationImpl, scanLinks
 import { joinFootings as joinFootingsImpl, type JoinFootingsResult, type JoinFootingsSpec } from "./kit-footing-join";
 import { footingStep as footingStepImpl, type FootingStepResult, type FootingStepSpec } from "./kit-footing-step";
 import { drawCountertop, reportCountertops, type CountertopReportSpec, type CountertopSpec } from "./kit-countertop";
+import { classificationOf, type ClassificationRead } from "./kit-classification";
 import type { CountertopReport } from "@permitzip/bim-pack-architecture";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import {
@@ -42,6 +43,7 @@ import {
   ELEMENTS_CREATE_POLYLINE_FEATURE,
   GRIDS_ARC_FEATURE,
   HOST_VOID_POINT,
+  slabCutKinds,
   LOCKABLE_CATEGORIES,
   MATERIAL_ID_KEY,
   MATERIAL_LAYER_SET_KEY,
@@ -118,6 +120,8 @@ import {
   partOnPartRef,
   planLevelSync,
   positionOnNewLevel,
+  previewCreationPhase,
+  previewDemolitionPhase,
   previewGroupAssignment,
   previewWallGapRepair,
   querySurfaceElevation,
@@ -152,6 +156,7 @@ import {
   type Command,
   type FloorRoomCoverage,
   type GroupAssignmentReview,
+  type PhaseFieldReview,
   type LevelSyncPlan,
   type LoadAnchor,
   type LoadService,
@@ -191,7 +196,7 @@ import {
   BOTTOM_RAIL_KEY, doorLeafSizeProblem, doorLeafSizes, encodeGlazingDividers, LEAF_SIZE_KEYS, leafDoorOf, leafSizeProblem, STILE_KEY,
   hasLeafSizes, isCurtainWall, curtainWallPanels, type CurtainWallPanels, type CurtainWallPanelsProblem, ratedOpenings, type RatedOpenings, type RatedOpeningsRow, roomFinishSchedule, type RoomFinishSchedule, mullionValues, readGlazingDividers, resolveDoorOperation, type GlazingDividers, type LeafSize, type LeafSizes, type MullionSettings,
 } from "@permitzip/bim-pack-architecture";
-import { STRUCT_STEM_WALL_CLASS, STRUCT_WALL_CLASS, WALL_FC_KEY, WALL_MARK_KEY, WALL_MATERIAL_ID, WALL_REINF_NOTES_KEY, type SupportStatus, N_PER_KIP, straightBarMat, type RebarMatSpec, FOOTING_OUTLINE_KEY, outlineChords, outlineCornersText, outlineProblem, BLOCKOUTS_KEY, blockoutsProblem, doubleTeeOfWidth, encodeBlockouts, isPrecastSection, memberSectionById, parseBlockouts, parseHssDesignation, precastSectionOf, SECTION_DEFINITION_KEY, sectionDefinitionText, sectionProblem, statedSectionNamed, STRUCTURAL_MATERIAL, type Blockout, type MemberSection, type PrecastSection, type WideFlangeDefinition } from "@permitzip/bim-pack-structural";
+import { STRUCT_STEM_WALL_CLASS, STRUCT_WALL_CLASS, WALL_FC_KEY, WALL_MARK_KEY, WALL_MATERIAL_ID, WALL_REINF_NOTES_KEY, type SupportStatus, hasKeySide, KEY_SIDE_KEY, KEY_SIDES, type KeySide, SLAB_TYPE_KEYS, deckOf, deckSpanCommand, N_PER_KIP, straightBarMat, type RebarMatSpec, FOOTING_OUTLINE_KEY, outlineChords, outlineCornersText, outlineProblem, BLOCKOUTS_KEY, blockoutsProblem, doubleTeeOfWidth, encodeBlockouts, isPrecastSection, memberSectionById, parseBlockouts, parseHssDesignation, precastSectionOf, SECTION_DEFINITION_KEY, sectionDefinitionText, sectionProblem, statedSectionNamed, STRUCTURAL_MATERIAL, type Blockout, type MemberSection, type PrecastSection, type WideFlangeDefinition } from "@permitzip/bim-pack-structural";
 import { elementRatings } from "@permitzip/bim-kernel/rated-routes";
 import { pinSpaceUse, pinnedUseForCommand } from "@permitzip/bim-calc";
 import { resolveSurfaceThermalAssembly, type AssemblySurface } from "@permitzip/bim-pack-thermal";
@@ -222,6 +227,7 @@ import { pathOfTravel, pathOfTravelInPhases } from "./kit-path-of-travel";
 import { daylight } from "./kit-daylight";
 import { roomConstraints } from "./kit-room-constraints";
 import { furnitureList } from "./kit-furniture-list";
+import { roomProgramComparison, spaceAdjacency } from "./kit-room-program";
 import { turningSpace } from "./kit-turning-space";
 import { compareMaterialFlowAlternatives } from "./kit-material-flow-alternatives";
 export type { CopyTargetSpec, CopyToLevelsResult, CopyToLevelsSpec, LevelCopyResult } from "./kit-level-copy";
@@ -237,7 +243,7 @@ import { previewSpaceDelete, type SpaceDeletePreview } from "./space-delete-prev
 export type { SpaceImpact } from "./space-impact";
 export type { SpaceDeleteEffect, SpaceDeleteIdList, SpaceDeletePreview, SpaceDeleteReference, SpaceDeleteRelationship } from "./space-delete-preview";
 import { previewSpaceRejoin, type SpaceRejoinReview, type SpaceRejoinSnapshot, type SpaceRejoinSpec } from "./space-rejoin-review";
-import { hasSliceFeature, mayBeScriptContext, onCompleteWorking, onUneditedInput, onWorking, onWorkingIfAny, reportKeys, sliceOf } from "./working";
+import { hasSliceFeature, mayBeScriptContext, onCompleteWorking, onUneditedInput, onWorking, onWorkingIfAny, reportKeys, sliceOf, withWorkingEdits } from "./working";
 import { partTypeRef } from "./part-type-ref";
 import { readRoomAssembly, type RoomAssemblyReport, type RoomAssemblySpec } from "./room-assembly";
 export type { RoomAssemblyFinish, RoomAssemblyLayer, RoomAssemblyLayers, RoomAssemblyOrigin, RoomAssemblyReport, RoomAssemblySpec, RoomAssemblySurface, RoomAssemblyUnavailable, RoomAssemblyValue } from "./room-assembly";
@@ -1869,7 +1875,7 @@ function placedPartIds(parts: SetPartHostSpec["parts"]): string[] {
 const SET_HOST_OPTIONS = knownOptionKeys<SetPartHostSpec>({ parts: true, onSlab: true, curb: true });
 const PLACE_OPTIONS = knownOptionKeys<PlaceSpec>({
   level: true, type: true, definition: true, at: true, height: true, rotationDeg: true, mark: true,
-  values: true, onSlab: true, curb: true, onWall: true, onPart: true, onPointComponent: true, mount: true, zone: true, discipline: true, id: true,
+  values: true, onSlab: true, curb: true, onWall: true, onBeam: true, onPart: true, onPointComponent: true, mount: true, zone: true, discipline: true, id: true,
 });
 
 /** `equipment.setClass`: the parts (or the part type whose placed parts) take the class; null clears it. */
@@ -2033,12 +2039,14 @@ export interface BeamAnnotationSpec {
   /** Where the reactions came from. Kept in the model, never printed. */
   readonly reactionSource?: string | null;
   readonly studs?: number | null;
+  /** Printed `C=3/4"`; null clears it. */
+  readonly camber?: Measure | null;
   readonly gradeNote?: string | null;
   readonly startConnection?: "moment" | "shear" | null;
   readonly endConnection?: "moment" | "shear" | null;
   readonly tosReference?: string | null;
 }
-const BEAM_ANNOTATION_OPTIONS: ReadonlySet<string> = new Set(["reactionStart", "reactionEnd", "reactionSource", "studs", "gradeNote", "startConnection", "endConnection", "tosReference"]);
+const BEAM_ANNOTATION_OPTIONS: ReadonlySet<string> = new Set(["reactionStart", "reactionEnd", "reactionSource", "studs", "camber", "gradeNote", "startConnection", "endConnection", "tosReference"]);
 
 /** What a steel column prints on a framing plan, as `building.annotateColumn` takes it. */
 export interface ColumnAnnotationSpec {
@@ -2048,7 +2056,45 @@ export interface ColumnAnnotationSpec {
   readonly note?: string | null;
   readonly gradeNote?: string | null;
 }
+/** Which way a structural deck runs and what its tag says, as `building.annotateDeck` takes it. */
+export interface DeckAnnotationSpec {
+  /** The way the deck spans, degrees: 0 left to right on the plan, 90 up it. Its supports and loads follow. */
+  readonly spanDirectionDeg?: number;
+  readonly profile?: string | null;
+  readonly gauge?: string | null;
+  readonly deckType?: string | null;
+  /** The sheet its general notes are on. */
+  readonly reference?: string | null;
+  readonly instructions?: string | null;
+}
+/** How a concrete slab's plan note reads, as `building.annotateSlab` takes it. */
+export interface SlabAnnotationSpec {
+  /** `full` (the default), `short` (thickness and reinforcement alone) or `mark` (the slab type's mark, for a legend). */
+  readonly tag?: "full" | "short" | "mark";
+  readonly barSize?: string | null;
+  readonly barSpacing?: Measure | null;
+  readonly barDirection?: "EW" | "N-S" | "E-W" | null;
+  readonly barLayer?: "top" | "bottom" | "both" | null;
+  /** The sheet the general notes are on. */
+  readonly reference?: string | null;
+  /** Your own wording after the reinforcement, in place of the standard one. */
+  readonly notes?: string | null;
+  readonly instructions?: string | null;
+  /** Whether it bears on the ground; null goes back to what the model shows. */
+  readonly onGrade?: boolean | null;
+}
+const SLAB_ANNOTATION_OPTIONS: ReadonlySet<string> = new Set(["tag", "barSize", "barSpacing", "barDirection", "barLayer", "reference", "notes", "instructions", "onGrade"]);
+const DECK_ANNOTATION_OPTIONS: ReadonlySet<string> = new Set(["spanDirectionDeg", "profile", "gauge", "deckType", "reference", "instructions"]);
 const COLUMN_ANNOTATION_OPTIONS: ReadonlySet<string> = new Set(["footing", "basePlate", "basePlateSize", "note", "gradeNote"]);
+
+const GROUP_REVIEW_OPTIONS = knownOptionKeys<{ ids: readonly string[]; group: string }>({ ids: true, group: true });
+const PHASE_REVIEW_OPTIONS = knownOptionKeys<{ ids: readonly string[]; phase: string | null }>({ ids: true, phase: true });
+
+function reviewScopeIssue(ctx: ScriptContext): string | null {
+  const slice = sliceOf(ctx);
+  if (slice?.areaOnly) return "Review the whole model without a level or zone filter so all selected elements and locks are visible.";
+  return slice?.complete === true ? null : "Include all model kinds (set reads: { all: true }) so the review sees phase order and the current group, category and element locks.";
+}
 
 export const building = {
   /** Record the flag and its evidence together. Replacing an existing decision requires its exact id. */
@@ -2065,6 +2111,15 @@ export const building = {
   },
   /** Review or stage one type-default mounted part on a different native storey wall. */
   storeyWallFacePartCopy,
+  /**
+   * An element's classification codes: its own, then its type's for every system it doesn't code itself, each with
+   * `from` (instance or type), the list's name and version, and the code's title only when a loaded list holds it.
+   * IFC keeps the type's codes on its type object even when the instance has its own override. Set codes
+   * with ctx.edit({ type: "set_classification", elementIds, system, code }). Reads the model only.
+   */
+  classification(ctx: ScriptContext, elementId: string): ClassificationRead {
+    return classificationOf(ctx, elementId);
+  },
   /** Read the exact native delete outcome and known direct relationships without deleting anything. */
   previewSpaceDelete(ctx: ScriptContext, spaceId: string, expected?: SpaceRejoinSnapshot): SpaceDeletePreview {
     return previewSpaceDelete(ctx, spaceId, expected);
@@ -2103,6 +2158,10 @@ export const building = {
   /** What a layout in one room works round: outline, doors with their swings and clear paths, windows, what stands on the floor, and keep-clear zones with what stands in each. Read-only. */
   roomConstraints,
   furnitureList,
+  /** For named pairs of spaces, what lies between them on plan and whether a door or open opening crosses it, checked as required, preferred or prohibited. Read-only. */
+  spaceAdjacency,
+  /** Counts and measures the supplied spaces per space use against a brief's counts and areas. Read-only. */
+  roomProgramComparison,
   turningSpace,
   /** Daylight factor and illuminance per room on a workplane grid, overcast or sunny from the site and a date and time; rooms it can't study listed with why. Read-only. */
   daylight,
@@ -2214,12 +2273,20 @@ export const building = {
     ctx.edit({ type: "add_architecture", levelId: levelOf(ctx, spec.level), walls: [], openings: [], casework: [], rooms: [{ roomId, number: spec.number, name: spec.name, outline: spec.outline.map((p, i) => planMm(p, `Room corner ${i + 1}`)) }] });
     return roomId;
   },
-  /** Read only. Finds unclaimed/overlapping plan area on one rectangular slab, considering only the supplied rooms. */
+  /** Read only. Finds unclaimed/overlapping plan area on one slab of any straight-edged outline (notched, with openings, diagonal or sloped), considering only the supplied rooms. */
   floorRoomCoverage(ctx: ScriptContext, slabId: string, roomIds: readonly string[]): FloorRoomCoverage {
-    if (!sliceOf(ctx)?.reads.levels && !sliceOf(ctx)?.reads.all) {
+    const slice = sliceOf(ctx);
+    if (!slice || (!slice.reads.levels && !slice.reads.all)) {
       return { status: "not_checked", slabId, reason: "Set reads.levels to true so room and slab levels can be compared.", excluded: [] };
     }
-    return floorRoomCoverage((id) => ctx.model.find(id), slabId, roomIds, ctx.model.levels().filter((el) => el.kind === "level"));
+    return onWorking(ctx, "building.floorRoomCoverage", (model) => {
+      // A cut hosted on the slab changes its floor. Its record must be in the read to be seen.
+      const missing = slabCutKinds().filter((kind) => !sliceHoldsAll(slice, kind));
+      if (missing.length) {
+        return { status: "not_checked", slabId, reason: `Add ${missing.join(", ")} to reads.kinds, or use reads.all, so cuts hosted on the slab are seen.`, excluded: [] };
+      }
+      return floorRoomCoverage(model.elements, slabId, roomIds, ctx.model.levels().filter((el) => el.kind === "level"));
+    });
   },
   /** Traces one space's values and named native section surfaces at a probe point, without editing. */
   roomAssemblyProvenance(ctx: ScriptContext, spec: RoomAssemblySpec): RoomAssemblyReport {
@@ -2308,8 +2375,24 @@ export const building = {
   },
   /** One review of assigning the eligible selected ids to one existing group; does not write. */
   groupAssignmentReview(ctx: ScriptContext, spec: { readonly ids: readonly string[]; readonly group: string }): GroupAssignmentReview {
-    if (sliceOf(ctx)?.complete !== true) return { ok: false, message: "Include all model kinds (set reads: { all: true }) before reviewing group assignment, so the review sees the current group, category and element locks." };
+    assertKnownOptions(spec, GROUP_REVIEW_OPTIONS, "building.groupAssignmentReview");
+    const issue = reviewScopeIssue(ctx);
+    if (issue) return { ok: false, message: issue };
     return onWorking(ctx, "building.groupAssignmentReview", (model) => previewGroupAssignment(model, spec.ids, spec.group));
+  },
+  /** One review of changing only Built in on the selected ids: a row and reason for each, and a set_element_phases command for the eligible ones. Does not write. */
+  creationPhaseReview(ctx: ScriptContext, spec: { readonly ids: readonly string[]; readonly phase: string }): PhaseFieldReview {
+    assertKnownOptions(spec, PHASE_REVIEW_OPTIONS, "building.creationPhaseReview");
+    const issue = reviewScopeIssue(ctx);
+    if (issue) return { ok: false, message: issue };
+    return onWorking(ctx, "building.creationPhaseReview", (model) => previewCreationPhase(model, spec.ids, spec.phase));
+  },
+  /** One review of setting, or with null clearing, only Demolished in on the selected ids. Does not write. */
+  demolitionPhaseReview(ctx: ScriptContext, spec: { readonly ids: readonly string[]; readonly phase: string | null }): PhaseFieldReview {
+    assertKnownOptions(spec, PHASE_REVIEW_OPTIONS, "building.demolitionPhaseReview");
+    const issue = reviewScopeIssue(ctx);
+    if (issue) return { ok: false, message: issue };
+    return onWorking(ctx, "building.demolitionPhaseReview", (model) => previewDemolitionPhase(model, spec.ids, spec.phase));
   },
   /** Makes the model's levels match the storeys, as one edit (levels are matched by name and height first). */
   syncLevels(ctx: ScriptContext, spec: LevelSyncSpec): void {
@@ -3397,7 +3480,7 @@ export const building = {
    * Set what steel beams print on a framing plan, each value the member's own and none calculated: `reactionStart` and
    * `reactionEnd` in kips (a number you know, from your own check or a verified analysis; null clears it, unknown is not
    * zero), `reactionSource` (where they came from, kept in the model and never printed), `studs` (a whole number above
-   * zero, or null), `gradeNote` (typed text such as "65 KSI", not the engineering grade), `startConnection` and
+   * zero, or null), `camber` (a length, or null for none), `gradeNote` (typed text such as "65 KSI", not the engineering grade), `startConnection` and
    * `endConnection` ("moment" draws the filled triangle at that end; "shear" or null draws none), and `tosReference`
    * (the id of the reference TOS the beam is measured from, for a beam on a boundary between regions). Only the keys
    * you give change. Values another peer cannot store are refused in words by the kernel.
@@ -3423,6 +3506,11 @@ export const building = {
       if (spec.studs !== null && (!Number.isInteger(spec.studs) || spec.studs <= 0)) throw new ScriptRunError("building.annotateBeam: studs is a whole number above zero, or null when unspecified.");
       values["struct.stud_count"] = spec.studs;
     }
+    if (spec.camber !== undefined) {
+      const camberMm = spec.camber === null ? 0 : mm(spec.camber, "Beam camber");
+      if (camberMm < 0) throw new ScriptRunError("building.annotateBeam: camber is zero or more, or null for none.");
+      for (const [key, v] of Object.entries(quantityValues("struct.camber", camberMm, "mm"))) values[key] = spec.camber === null ? null : (v as string | number);
+    }
     if (spec.gradeNote !== undefined) values["struct.grade_note"] = spec.gradeNote === null || spec.gradeNote.trim() === "" ? null : spec.gradeNote.trim();
     for (const [key, v, what] of [["struct.connection_start", spec.startConnection, "startConnection"], ["struct.connection_end", spec.endConnection, "endConnection"]] as const) {
       if (v === undefined) continue;
@@ -3430,14 +3518,14 @@ export const building = {
       values[key] = v;
     }
     if (spec.tosReference !== undefined) values["struct.tos_reference"] = spec.tosReference === null || spec.tosReference.trim() === "" ? null : spec.tosReference.trim();
-    if (Object.keys(values).length === 0) throw new ScriptRunError("building.annotateBeam: give at least one of reactionStart, reactionEnd, reactionSource, studs, gradeNote, startConnection, endConnection, tosReference.");
+    if (Object.keys(values).length === 0) throw new ScriptRunError("building.annotateBeam: give at least one of reactionStart, reactionEnd, reactionSource, studs, camber, gradeNote, startConnection, endConnection, tosReference.");
     editElementValues(ctx, ids, values);
   },
   /**
    * Set what steel columns print on a framing plan, each value typed by you: `footing` (the id of the footing the
    * annotation reads, for a column over two footings; null goes back to the one directly under it), `basePlate` (a mark
-   * such as "BP1"), `basePlateSize`, `note` (a foundation note) and `gradeNote` (such as "65 KSI"). The footing's mark,
-   * size and top of footing are read off the footing each time, never copied. A null or empty value clears it.
+   * such as "BP1"), `basePlateSize`, `gradeNote` (such as "65 KSI", printed after the base plate: `BP9 - 65 KSI`) and
+   * `note` (a further comment there). The footing prints its own key. A null or empty value clears it.
    */
   annotateColumn(ctx: ScriptContext, columnIds: string | readonly string[], spec: ColumnAnnotationSpec): void {
     const ids = typeof columnIds === "string" ? [columnIds] : [...columnIds];
@@ -3458,6 +3546,89 @@ export const building = {
     text(spec.gradeNote, "struct.grade_note");
     if (Object.keys(values).length === 0) throw new ScriptRunError("building.annotateColumn: give at least one of footing, basePlate, basePlateSize, note, gradeNote.");
     editElementValues(ctx, ids, values);
+  },
+  /**
+   * Turn the plan keys of columns and foundations: `side` is `up_left`, `up_right`, `down_left` or `down_right`. The
+   * leader turns and its words stay readable. A plan already turns a leader that would run into another key, so this is
+   * for the ones you want elsewhere; null goes back to automatic.
+   */
+  turnKey(ctx: ScriptContext, ids: string | readonly string[], side: KeySide | null): void {
+    const list = typeof ids === "string" ? [ids] : [...ids];
+    if (list.length === 0) throw new ScriptRunError("building.turnKey: name the columns or foundations whose keys to turn.");
+    if (side !== null && !KEY_SIDES.includes(side)) throw new ScriptRunError(`building.turnKey: side is ${KEY_SIDES.map((s) => `"${s}"`).join(", ")} or null.`);
+    for (const id of list) {
+      const el = ctx.model.find(id);
+      if (el && !hasKeySide(el)) throw new ScriptRunError(`building.turnKey: ${id} is a ${el.kind.replace(/_/g, " ")}, not a column or a foundation.`);
+    }
+    editElementValues(ctx, list, { [KEY_SIDE_KEY]: side });
+  },
+  /**
+   * Set how concrete slabs are noted on a structural plan. `tag` picks the form: `full` prints the thickness, the
+   * reinforcement, subgrade, the general notes sheet and the vapor retarder; `short` prints `5" SLAB ON GRADE REINF WITH
+   * #4 AT 12" OC EA WAY TOP.`; `mark` prints the slab type's mark. Reinforcement is what you enter; until `barSize` and
+   * `barSpacing` are both set the note shows a blank line for it. Takes slabs or slab types; null clears a value.
+   */
+  annotateSlab(ctx: ScriptContext, slabIds: string | readonly string[], spec: SlabAnnotationSpec): void {
+    assertKnownOptions(spec, SLAB_ANNOTATION_OPTIONS, "annotateSlab");
+    const ids = typeof slabIds === "string" ? [slabIds] : [...slabIds];
+    if (ids.length === 0) throw new ScriptRunError("building.annotateSlab: name the slabs or slab types to annotate.");
+    for (const id of ids) {
+      const el = ctx.model.find(id);
+      if (el && el.kind !== "slab" && (el.kind !== "element_type" || (el.forKinds && !el.forKinds.includes("slab")))) throw new ScriptRunError(`building.annotateSlab: ${id} is a ${el.kind.replace(/_/g, " ")}, not a slab or a slab type.`);
+    }
+    const values: Record<string, string | number | null> = {};
+    const one = (v: string | null | undefined, key: string, what: string, allowed?: readonly string[]) => {
+      if (v === undefined) return;
+      if (v !== null && allowed && !allowed.includes(v)) throw new ScriptRunError(`building.annotateSlab: ${what} is ${allowed.map((a) => `"${a}"`).join(", ")} or null.`);
+      values[key] = v === null || v.trim() === "" ? null : v.trim();
+    };
+    if (spec.tag !== undefined) {
+      if (!["full", "short", "mark"].includes(spec.tag)) throw new ScriptRunError('building.annotateSlab: tag is "full", "short" or "mark".');
+      values[SLAB_TYPE_KEYS.annotation] = spec.tag === "full" ? "note" : spec.tag;
+    }
+    one(spec.barSize, SLAB_TYPE_KEYS.rebarSize, "barSize");
+    one(spec.barDirection, SLAB_TYPE_KEYS.rebarDirection, "barDirection", ["EW", "N-S", "E-W"]);
+    one(spec.barLayer, SLAB_TYPE_KEYS.rebarLayer, "barLayer", ["top", "bottom", "both"]);
+    one(spec.reference, SLAB_TYPE_KEYS.reference, "reference");
+    one(spec.notes, SLAB_TYPE_KEYS.notes, "notes");
+    one(spec.instructions, SLAB_TYPE_KEYS.customNote, "instructions");
+    if (spec.barSpacing !== undefined) {
+      const spacing = spec.barSpacing === null ? null : mm(spec.barSpacing, "Bar spacing");
+      if (spacing !== null && spacing <= 0) throw new ScriptRunError("building.annotateSlab: barSpacing is above zero, or null.");
+      values[SLAB_TYPE_KEYS.rebarSpacingMm] = spacing;
+    }
+    if (spec.onGrade !== undefined) values[SLAB_TYPE_KEYS.onGrade] = spec.onGrade === null ? null : spec.onGrade ? "yes" : "no";
+    if (Object.keys(values).length === 0) throw new ScriptRunError("building.annotateSlab: give at least one of tag, barSize, barSpacing, barDirection, barLayer, reference, notes, instructions, onGrade.");
+    editElementValues(ctx, ids, values);
+  },
+  /**
+   * Turn structural decks and set what their tag says. `spanDirectionDeg` is the way a deck runs and spans: its plan
+   * symbol's lines and the load path both follow it. `profile` (`1.5B`), `gauge` (`22`), `deckType` (`TYPE "B"`),
+   * `reference` (the sheet its general notes are on) and `instructions` print as typed; null clears one. A bare deck with
+   * none of them prints no tag.
+   */
+  annotateDeck(ctx: ScriptContext, deckIds: string | readonly string[], spec: DeckAnnotationSpec): void {
+    const ids = typeof deckIds === "string" ? [deckIds] : [...deckIds];
+    if (ids.length === 0) throw new ScriptRunError("building.annotateDeck: name the decks to annotate.");
+    assertKnownOptions(spec, DECK_ANNOTATION_OPTIONS, "annotateDeck");
+    const values: Record<string, string | null> = {};
+    for (const [key, v] of [["profile", spec.profile], ["gauge", spec.gauge], ["type", spec.deckType], ["reference", spec.reference], ["instructions", spec.instructions]] as const) {
+      if (v !== undefined) values[`struct.deck_${key}`] = v === null || v.trim() === "" ? null : v.trim();
+    }
+    const deg = spec.spanDirectionDeg;
+    if (deg === undefined && Object.keys(values).length === 0) throw new ScriptRunError("building.annotateDeck: give at least one of spanDirectionDeg, profile, gauge, deckType, reference, instructions.");
+    if (deg !== undefined && (!Number.isFinite(deg) || Math.abs(deg) > 360)) throw new ScriptRunError("building.annotateDeck: spanDirectionDeg is a number of degrees from -360 to 360.");
+    withWorkingEdits(ctx, "building.annotateDeck", () => {
+      for (const id of ids) {
+        const el = ctx.model.find(id);
+        if (el && !deckOf(el)) throw new ScriptRunError(`building.annotateDeck: ${id} is not a structural deck (a floor of class struct.roof_deck or struct.floor_deck).`);
+        if (deg === undefined) continue;
+        const turn = deckSpanCommand(el, deg);
+        if (!turn) throw new ScriptRunError(`building.annotateDeck: ${id} isn't in what this script read, so it can't be turned. Include slabs in the script's reads.`);
+        ctx.edit(turn);
+      }
+      if (Object.keys(values).length > 0) editElementValues(ctx, ids, values);
+    });
   },
   /**
    * Re-section columns or beams in place (`section`: `PC24X36`, `W8X31`, `IT42/24`, `12DT34`): each is redrawn from
@@ -3579,7 +3750,7 @@ export const building = {
    * id, mark, tags and the columns that bear on it; the others are deleted and their marks recorded in `struct.footing_joined_from`.
    * Returns the survivor's id, the absorbed ids, the exact area and the concrete volume counted once.
    */
-  /** A foundation construction type (pad, continuous, pedestal or pier): its mark, size and reinforcement as typed. One schedule row per type; footings that name it print its mark. Returns its id and mark. */
+  /** A foundation construction type (pad, continuous, pile cap, pedestal or pier): its mark, size and reinforcement as typed. One schedule row per type; footings that name it print its mark. Returns its id and mark. */
   foundationType(ctx: ScriptContext, spec: FoundationTypeSpec): { readonly id: string; readonly mark: string } {
     return foundationTypeImpl(ctx, spec);
   },
@@ -5600,6 +5771,14 @@ export interface PlacedPart {
   readonly command: PlacePart;
 }
 
+/** A beam station measures plan distance from the start. It does not snap the device. */
+export interface BeamMountSpec {
+  readonly beam: string;
+  readonly station: Measure;
+  readonly followXY?: boolean;
+}
+const BEAM_MOUNT_OPTIONS = knownOptionKeys<BeamMountSpec>({ beam: true, station: true, followXY: true });
+
 /**
  * Mounts a part flush onto a wall's interior or exterior finish face (`wall_face` host).
  * Local `+Y` faces out of the wall into the room so wall-anchored symbols (receptacles,
@@ -5691,6 +5870,8 @@ export interface PlaceSpec {
   readonly onPart?: string;
   /** Mount relative to the base of a native component with point placement. */
   readonly onPointComponent?: string;
+  /** Keep the supplied plan point and level height. Opt in to moving with a straight beam in plan. */
+  readonly onBeam?: BeamMountSpec;
   /** Registered discipline for this instance. Omit to use the part category’s discipline. */
   readonly discipline?: PlacePart["discipline"];
   readonly zone?: string;
@@ -5828,7 +6009,7 @@ export const equipment = {
   place(ctx: ScriptContext, spec: PlaceSpec): PlacedPart {
     assertKnownOptions(spec, PLACE_OPTIONS, "equipment.place");
     const levelId = levelOf(ctx, spec.level);
-    if ([spec.onSlab, spec.onWall, spec.onPart, spec.onPointComponent].filter((h) => h !== undefined).length > 1) throw new ScriptRunError("equipment.place takes one of `onSlab`, `onWall`, `onPart` or `onPointComponent`, not more.");
+    if ([spec.onSlab, spec.onWall, spec.onBeam, spec.onPart, spec.onPointComponent].filter((h) => h !== undefined).length > 1) throw new ScriptRunError("equipment.place takes one of `onSlab`, `onWall`, `onBeam`, `onPart` or `onPointComponent`, not more.");
     if (spec.curb !== undefined && !spec.onSlab) throw new ScriptRunError("equipment.place: `curb` is the height above the slab or roof it stands on; pass `onSlab` too.");
     if (spec.curb !== undefined && spec.height) throw new ScriptRunError("equipment.place: `curb` seats the part on its slab or roof, so it takes no `height`. Use one or the other.");
     const rawAt = spec.at ? planMm(spec.at, "Position") : undefined;
@@ -5848,7 +6029,15 @@ export const equipment = {
       const why = def ? placeValueRefusal(def, spec.type, spec.values) : null;
       if (why) throw new ScriptRunError(why);
     }
-    const host: PartHost | undefined = wallMount ? wallMount.host : partMount ? partMount.host : spec.onSlab ? { kind: "slab", elementId: spec.onSlab } : undefined;
+    let host: PartHost | undefined = wallMount?.host ?? partMount?.host;
+    if (spec.onSlab) host = { kind: "slab", elementId: spec.onSlab };
+    if (spec.onBeam !== undefined) {
+      assertKnownOptions(spec.onBeam, BEAM_MOUNT_OPTIONS, "equipment.place onBeam");
+      const { beam, station, followXY } = spec.onBeam;
+      if (ctx.model.find(beam)?.kind !== "beam") throw new ScriptRunError('onBeam needs a beam ID. Include "beam" in reads.kinds.');
+      if (followXY !== undefined && typeof followXY !== "boolean") throw new ScriptRunError("Set followXY to true or false.");
+      host = { kind: "element", elementId: beam, stationMm: mm(station, "Beam station"), ...(followXY ? { followXY } : {}) };
+    }
     const rotationDeg = wallMount ? wallMount.rotationDeg : partMount ? partMount.rotationDeg : spec.rotationDeg;
     const command: PlacePart = {
       type: "place_part",

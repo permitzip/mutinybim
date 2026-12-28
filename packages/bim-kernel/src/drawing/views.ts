@@ -28,6 +28,7 @@ import {
   DEFAULT_PLAN_SCALE,
   profileStationStyle,
   resolveViewElement,
+  resolveViewProps,
   sheetPaperSize,
   type CutFill,
   type CutPattern,
@@ -65,9 +66,11 @@ import { facesInSight, paintOrder } from "./paint-order";
 import { joinConvexPieces } from "../placement/join-pieces";
 import { FaceIndex, atDrawingScale, isoProjector, planProjector, projectSolid, projectSolidFaces, splitHidden, type Face, type ProjEdge, type ProjectedSolid, type Projector, type ProjPoint } from "./projection";
 import { CutBodies, drawnByMark, drawsEdges, embeddedCut, embeddedShown, markBoxes, outlineEdges, type EmbeddedCut, type EmbeddedShown, type Stretch } from "./embedded";
-import { dashOf, fillHexToGrey, graphicSegments, penOf, planGraphicsContext, planGraphicsOf } from "./plan-graphics";
+import { dashOf, fillHexToGrey, graphicSegments, penOf, planGraphicsContext, planGraphicsOf, planKeyOf } from "./plan-graphics";
 import { isProjectAssetRecord, resolveElementFaceMaterials, resolveElementMaterial } from "../materials";
 import { kindRowOf, storedField } from "../kinds";
+import { activeClassRegistry } from "../registry";
+import { classPlanKeyDiscipline } from "../registry/class-plan-graphics-point";
 import { isKernelElementKind } from "../registry/element-kinds";
 import type { PlanGraphic, PlanGraphicsContext, SectionGraphic } from "../registry/kind-row-faces";
 import {
@@ -120,7 +123,8 @@ import { marksSupports } from "../parts";
 import { textUnderColour } from "./text-over-colour";
 import { flexPlanPoints, flexPoints } from "../routing/flex";
 import { INSULATION_DASH, insulationSectionCuts } from "./insulation";
-import { insulationHiddenInView } from "../view-categories";
+import { draftingItemShown, insulationHiddenInView } from "../view-categories";
+export { draftingItemShown } from "../view-categories";
 import { elementCategoryChain, elementIsEmbedded, elementLook, elementViewCategory, hiddenById } from "../categories/element";
 import { draftingCategoryId } from "../categories/registry";
 import { DEFAULT_LOOK, categoryLook, hasCategoryOverrides, lookTone, resolveChain, type CategoryLook } from "../categories/resolve";
@@ -565,6 +569,12 @@ export function referenceMemberLabelHidden(model: Pick<ModelState, "elements">, 
   return !disciplineListCovers(view.props?.showReferenceDisciplines ?? [], own);
 }
 
+/** Whether a plan leaves a member's key off as another discipline's (`referenceMemberLabelHidden`); a key that is the plan's own discipline's to state always prints. */
+export function planKeyHidden(model: Pick<ModelState, "elements">, view: Pick<ViewElement, "props">, el: BimElement, look?: Pick<CategoryLook, "halftone">): boolean {
+  const states = classPlanKeyDiscipline(el, model.elements, activeClassRegistry());
+  return !(states !== null && states === view.props?.discipline) && referenceMemberLabelHidden(model, view, el, look);
+}
+
 /** An element's tone: its category's halftone where the view sets one, otherwise by the view's discipline. */
 function toneFor(model: ModelState, view: ViewElement, el: BimElement): Tone {
   return lookTone(elementLook(model, view, el), disciplineTone(view, el));
@@ -633,13 +643,19 @@ export function planCutHeights(model: ModelState, view: Pick<ViewElement, "viewT
   return { cutHeightMmOf: (el) => cutZ - ownFloor(model, el, floor) };
 }
 
-function graphicsForPlan(model: ModelState, view: ViewElement, scale: number, detail: DetailLevel, levelId: string | undefined) {
+/** What a plan's symbols and keys are asked for, exactly as the plan draws them. */
+export function graphicsForPlan(model: ModelState, rawView: Pick<ViewElement, "viewType" | "props"> & { readonly id?: string },
+  scale: number, detail: DetailLevel, levelId: string | undefined, hidden?: (id: string) => boolean) {
+  const { props } = resolveViewProps(model.elements, rawView);
+  const view = { ...rawView, props };
+  const items = view.id ? documentIndex(model).itemsByOwner.get(view.id) : undefined;
+  const placedSymbols = items?.filter((item) => item.shape === "component" && item.points[0] && !hidden?.(item.id) && draftingItemShown(view, item)) ?? [];
   const ctx = planGraphicsContext(model, {
     scale, levelId: levelId ?? view.props?.level ?? "", detail, drawing: "view", lookingUp: view.viewType === "ceiling_plan",
-    ...(view.props?.discipline ? { discipline: view.props.discipline } : {}), ...(view.props ? { viewHints: view.props } : {}),
+    ...(props.discipline ? { discipline: props.discipline } : {}), ...(view.id ? { viewId: view.id } : {}),
     standing: organizationStanding(model, view),
   });
-  return { ...ctx, ...planCutHeights(model, view) };
+  return { ...ctx, ...planCutHeights(model, view), viewHints: props, placedSymbols };
 }
 
 function planProbePainter(model: ModelState, view: ViewElement): Painter {
@@ -1028,9 +1044,31 @@ function seedPartLabelObstacles(
  * Placed explicit tags follow Drafting categories `drafting:tags` on their own.
  * Callouts are a separate drafting category.
  */
-function generatedTagsShown(view: ViewElement): boolean {
+function generatedTagsShown(view: Pick<ViewElement, "props">): boolean {
   return categoryLook(view, "tags").visible && categoryLook(view, draftingCategoryId("tags")).visible;
 }
+
+/**
+ * Whether a plan prints the labels it makes itself, the same for the printed and the live plan: not with the view's tags
+ * off, and not on an element this view already tags (a tag on another view says nothing here).
+ */
+export function planGeneratedLabels(model: Pick<ModelState, "elements">, view: Pick<ViewElement, "props">, taggedHere: ReadonlySet<string>) {
+  const tagsShown = generatedTagsShown(view);
+  const openingTagsShown = tagsShown && categoryLook(view, "opening_tags").visible;
+  return {
+    /** A label among an element's plan graphics. */
+    label: (el: BimElement, look?: Pick<CategoryLook, "halftone">): boolean => {
+      const isOpening = el.kind === "opening" || elementViewCategory(model.elements, el) === "doors_windows";
+      return (isOpening ? openingTagsShown : tagsShown) && !taggedHere.has(el.id) && !referenceMemberLabelHidden(model, view, el, look);
+    },
+    /** An element's plan key, with its leader and box. */
+    key: (el: BimElement, look?: Pick<CategoryLook, "halftone">): boolean => tagsShown && !taggedHere.has(el.id) && !planKeyHidden(model, view, el, look),
+  };
+}
+
+/** The elements a view's own tags name. */
+export const taggedInView = (model: ModelState, viewId: string): ReadonlySet<string> =>
+  new Set((documentIndex(model).itemsByOwner.get(viewId as ElementId) ?? []).flatMap((i) => (i.tag && !i.deleted ? [i.tag.elementId] : [])));
 
 function runLabelsShown(view: ViewElement): boolean {
   return generatedTagsShown(view) && categoryLook(view, "run_labels").visible;
@@ -1173,6 +1211,7 @@ function drawPlan(
   const taggedHere = new Set((documentIndex(model).itemsByOwner.get(view.id) ?? []).flatMap((i) => (i.tag && !i.deleted ? [i.tag.elementId] : [])));
   // Auto-tag asks how the plan prints once these carry tags: their own labels give way.
   if (assumeTagged) for (const id of assumeTagged) taggedHere.add(id);
+  const generated = planGeneratedLabels(model, view, taggedHere);
   const pending: PendingLine[] = [];
   const pendingInline: { at: Vec2; text: string; size: number; tone: Tone; paperDeg: number; owner: string }[] = [];
   const labels = planRunLabels(p, takenPartBoxes);
@@ -1355,6 +1394,7 @@ function drawPlan(
     ceiling && view.props?.viewBottomMm !== undefined
       ? floor + view.props.viewBottomMm - (view.props.viewDepthMm ?? 0)
       : null;
+  const planKeys: { readonly el: BimElement; readonly key: readonly PlanGraphic[] }[] = [];
   for (const el of candidates) {
     drawing(p, { elementId: el.id });
     if (leftOutOfDisciplineView(view, el)) continue;
@@ -1395,6 +1435,10 @@ function drawPlan(
     // Looking up, the runs below the ceiling print screened.
     const line = lineToned(ceiling && el.kind === "run_segment" ? "halftone" : tone);
     const elGraphicsCtx = look.detailLevel ? { ...graphicsCtx, detail: look.detailLevel } : graphicsCtx;
+    if (!isUnderlayBelow && !aboveCut?.(el) && generated.key(el, look)) {
+      const key = planKeyOf(el, elGraphicsCtx);
+      if (key && key.length > 0) planKeys.push({ el, key });
+    }
     const graphics = planGraphicsOf(el, elGraphicsCtx);
     if (graphics) {
       // If a pack-contributed kind explicitly returns no plan graphics for this view's discipline
@@ -1404,9 +1448,7 @@ function drawPlan(
       if (body) bodies.push(el);
       // Looking up, a roof overhead has no linework, but its body still hides what stands on it.
       if (aboveCut?.(el)) continue;
-      const isOpening = el.kind === "opening" || elementViewCategory(model.elements, el) === "doors_windows";
-      const showLabel = (isOpening ? openingTagsShown : tagsShown) && !taggedHere.has(el.id) && !referenceMemberLabelHidden(model, view, el, look);
-      drawPlanGraphics(p, el, graphics, { line, screened: lineToned("halftone") }, tone, showLabel, look.lineWeights.cut ?? (el.kind === "wall" ? "medium" : "heavy"));
+      drawPlanGraphics(p, el, graphics, { line, screened: lineToned("halftone") }, tone, generated.label(el, look), look.lineWeights.cut ?? (el.kind === "wall" ? "medium" : "heavy"));
       continue;
     }
     if (body) bodies.push(el);
@@ -1676,7 +1718,17 @@ function drawPlan(
     drawing(p, { elementId: t.owner });
     p.prims.push({ kind: "text", at: p.toPaper(t.at), text: t.text, size: t.size, anchor: "middle", vAlign: "middle", mask: true, ...(t.tone !== "ink" ? { tone: t.tone } : {}), ...(t.paperDeg ? { rotate: -t.paperDeg } : {}) });
   };
+  // Keys print last and in full ink: their leaders and boxes sit over the linework, whatever hides or screens the record itself.
+  const emitPlanKeys = () => {
+    const ink: PlanLine = (a, b, pen, dash, color) => lineIn(p, a, b, pen, "ink", dash, undefined, color);
+    for (const k of planKeys) {
+      drawing(p, { elementId: k.el.id });
+      drawPlanGraphics(p, k.el, k.key, { line: ink, screened: ink }, "ink", true, "heavy");
+    }
+    drawing(p);
+  };
   const emitRunLabels = () => {
+    emitPlanKeys();
     for (const rl of pendingRunLabels) {
       drawing(p, { elementId: rl.owner });
       textIn(p, rl.at, rl.text, rl.size, rl.anchor, rl.tone, rl.style);
@@ -3170,7 +3222,7 @@ function drawProjected(p: Painter, projected: readonly ProjectedSolid[], tones: 
     const gs = styleOf?.(s.owner)?.style;
     if (gs?.fill !== undefined) {
       const resolved = styleOf?.(s.owner);
-      if (resolved) styledCuts.push(styledCutOf(s.owner, resolved, display.pen(s.category, "cut", stylePenOf(gs.cutPen) ?? "heavy", s.owner), tone, x.cuts, x.cutFills, x.cutOutlines));
+      if (resolved) styledCuts.push(styledCutOf(s.owner, resolved, display.pen(s.category, "cut", stylePenOf(gs.cutPen) ?? "heavy", s.owner), tone, x));
       continue;
     }
     if (s.role === "architecture") {
@@ -3179,9 +3231,10 @@ function drawProjected(p: Painter, projected: readonly ProjectedSolid[], tones: 
       for (const poly of x.cuts) {
         const ring = hull2(poly.map((q) => ({ x: q.u, y: q.v })));
         if (ring.length < 3) continue;
-        polygonIn(p, ring, cutPen, tone);
+        if (!x.cutEdges) polygonIn(p, ring, cutPen, tone);
         archCutFills.push({ owner: s.owner, poly: ring, tone, materials });
       }
+      for (const { a, b } of x.cutEdges ?? []) lineIn(p, { x: a.u, y: a.v }, { x: b.u, y: b.v }, cutPen, tone);
       for (const poly of x.cutFills) {
         const ring = hull2(poly.map((q) => ({ x: q.u, y: q.v })));
         if (ring.length >= 3) archCutFills.push({ owner: s.owner, poly: ring, tone, materials });
@@ -3212,7 +3265,7 @@ function drawProjected(p: Painter, projected: readonly ProjectedSolid[], tones: 
     drawing(p, { elementId: c.owner });
     const resolved = styleOf?.(c.owner);
     if (resolved?.style.fill !== undefined) {
-      styledCuts.push(styledCutOf(c.owner, resolved, display.pen("structure", "cut", stylePenOf(resolved.style.cutPen) ?? "heavy", c.owner), c.tone, [c.poly.map((q) => ({ u: q.x, v: q.y, near: 0 }))], [], []));
+      styledCuts.push(styledCutOf(c.owner, resolved, display.pen("structure", "cut", stylePenOf(resolved.style.cutPen) ?? "heavy", c.owner), c.tone, { cuts: [c.poly.map((q) => ({ u: q.x, v: q.y, near: 0 }))], cutFills: [], cutOutlines: [] }));
       continue;
     }
     polygonIn(p, c.poly, stylePenOf(resolved?.style.cutPen) ? display.pen("structure", "cut", stylePenOf(resolved?.style.cutPen) ?? "heavy", c.owner) : display.pen("structure", "cut", "heavy"), c.tone);
@@ -3291,16 +3344,25 @@ interface StyledCut {
   readonly tone: Tone;
   /** Convex pieces filled, in the view's drawing frame. */
   readonly pieces: readonly (readonly Vec2[])[];
-  /** Cut polygons whose edges are the element's outline. */
-  readonly rings: readonly (readonly Vec2[])[];
+  /** The element's outline where it is cut as polygons. */
+  readonly edges: readonly (readonly [Vec2, Vec2])[];
   /** True outlines of a mesh cut. */
   readonly loops: readonly (readonly Vec2[])[];
 }
 
 type CutPoint = { readonly u: number; readonly v: number };
+type CutLines = {
+  readonly cuts: readonly (readonly CutPoint[])[];
+  /** The outline of `cuts`, where they are pieces that meet inside the element. */
+  readonly cutEdges?: readonly { readonly a: CutPoint; readonly b: CutPoint }[];
+  readonly cutFills: readonly (readonly CutPoint[])[];
+  readonly cutOutlines: readonly (readonly CutPoint[])[];
+};
 
-function styledCutOf(owner: string, resolved: ResolvedGraphicStyle, pen: Pen, tone: Tone, cuts: readonly (readonly CutPoint[])[], cutFills: readonly (readonly CutPoint[])[], cutOutlines: readonly (readonly CutPoint[])[]): StyledCut {
-  const hull = (poly: readonly CutPoint[]) => hull2(poly.map((q) => ({ x: q.u, y: q.v })));
+function styledCutOf(owner: string, resolved: ResolvedGraphicStyle, pen: Pen, tone: Tone, cut: CutLines): StyledCut {
+  const { cuts, cutEdges, cutFills, cutOutlines } = cut;
+  const at = (q: CutPoint): Vec2 => ({ x: q.u, y: q.v });
+  const hull = (poly: readonly CutPoint[]) => hull2(poly.map(at));
   const rings = cuts.map(hull).filter((r) => r.length >= 3);
   const pieces = [...rings, ...cutFills.map(hull).filter((r) => r.length >= 3)];
   const st = resolved.style;
@@ -3314,8 +3376,8 @@ function styledCutOf(owner: string, resolved: ResolvedGraphicStyle, pen: Pen, to
     pen,
     tone,
     pieces,
-    rings,
-    loops: cutOutlines.map((l) => l.map((q) => ({ x: q.u, y: q.v }))),
+    edges: cutEdges ? cutEdges.map(({ a, b }) => [at(a), at(b)] as const) : rings.flatMap((ring) => ring.map((a, i) => [a, ring[(i + 1) % ring.length] as Vec2] as const)),
+    loops: cutOutlines.map((l) => l.map(at)),
   };
 }
 
@@ -3335,18 +3397,14 @@ function styledOutlineSegments(cuts: readonly StyledCut[]) {
   const q = (v: number) => Math.round(v / EDGE_EPS_MM);
   const seen = new Set<string>();
   for (const c of cuts) {
-    for (const ring of c.rings) {
-      for (let i = 0; i < ring.length; i++) {
-        const a = ring[i] as Vec2;
-        const b = ring[(i + 1) % ring.length] as Vec2;
-        if (length(sub(b, a)) < EDGE_EPS_MM) continue;
-        const ka = `${q(a.x)},${q(a.y)}`;
-        const kb = `${q(b.x)},${q(b.y)}`;
-        const key = `${ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`}|${c.pen}|${c.tone}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        out.push({ owner: c.owner, a, b, pen: c.pen, tone: c.tone });
-      }
+    for (const [a, b] of c.edges) {
+      if (length(sub(b, a)) < EDGE_EPS_MM) continue;
+      const ka = `${q(a.x)},${q(a.y)}`;
+      const kb = `${q(b.x)},${q(b.y)}`;
+      const key = `${ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`}|${c.pen}|${c.tone}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ owner: c.owner, a, b, pen: c.pen, tone: c.tone });
     }
   }
   return out;
@@ -3973,6 +4031,7 @@ function drawItemsInModelBody(p: Painter, items: readonly DrawingItem[], model: 
         drawn = part;
       } else if (pass === "fill" || pass === "outline" || isAnnotationShape(item.shape) !== (pass === "annotation")) continue;
     }
+    if (item.shape === "component" && !draftingItemShown(view, item)) continue;
     const look = categoryLook(view, draftingCategoryId(categoryOf(item)));
     if (!look.visible) continue;
     // A tag on a beam, column or component that this plan doesn't draw, or on a roof above its cut, stays off it. Other hosts (rooms, spaces, runs) and tags with no element keep their old drawing.
