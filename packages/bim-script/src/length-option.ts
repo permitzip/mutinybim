@@ -7,6 +7,7 @@ const MEASURE_KEYS = knownOptionKeys<Measure>({ kind: true, value: true });
 
 function refuseExtraFields(length: object, what: string): void {
   if ("unit" in length) throw new ScriptRunError(`${what} has an extra unit field. Use units.mm(…) for millimeters.`);
+  if ("units" in length) throw new ScriptRunError(`Unknown ${what} option "units". Use kind, value.`);
   assertKnownOptions(length, MEASURE_KEYS, what);
 }
 
@@ -14,7 +15,12 @@ function refuseExtraFields(length: object, what: string): void {
  * the label would be ignored and the value read at the wrong scale. Anything
  * that isn't a length is left for the caller's own checks. */
 export function refuseExtraUnit(value: { readonly kind?: unknown } | number | null | undefined, what: string): void {
-  if (typeof value !== "number" && value?.kind === "length") refuseExtraFields(value, what);
+  if (!value || typeof value !== "object" || !("kind" in value)) return;
+  // A reader may rebuild a measure from kind and value before converting it.
+  // Check the original object without giving a getter a second chance to hide a label.
+  const kind = Object.getOwnPropertyDescriptor(value, "kind");
+  if (!kind || !("value" in kind)) throw new ScriptRunError(`${what} needs a plain value for kind.`);
+  if (kind.value === "length") refuseExtraFields(value, what);
 }
 
 /** For kit options accepting either a number in the stated unit or an SI

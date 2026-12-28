@@ -2,7 +2,7 @@
 /** @jest-environment node */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { DEFAULT_SETTINGS, withUpgradePolicy, type ModelState, type Revision } from "@permitzip/bim-kernel";
-import { building, checks, civil, defineScript, documents, drafting, electrical, games, parts, plumbing, rendering, routes, runScript, sliceModel, units, type ScriptContext } from "@permitzip/bim-script";
+import { building, checks, civil, defineScript, documents, drafting, electrical, games, mechanical, parts, plumbing, rendering, routes, runScript, sliceModel, units, type ScriptContext } from "@permitzip/bim-script";
 import { serverProtocol } from "@permitzip/bim-sync";
 
 installFirstPartyAddOns();
@@ -54,6 +54,12 @@ it.each<[string, Call]>([
   ["rendering.cameraPath", (ctx, _, x) => partial(rendering.cameraPath, ctx, { keyframes: [{ eye: [x, zero, zero], target: [ft(9), zero, zero] }] })],
   ["checks.fallHazards", (ctx, _, guardHeight) => checks.fallHazards(ctx, { guardHeight, minDrop: inch(30) })],
   ["checks.surfaceContacts", (_, __, x) => checks.surfaceContacts({ min: { x, y: zero, z: zero }, max: { x: ft(9), y: ft(9), z: ft(9) }, triangles: [] })],
+  ["mechanical.sizeDucts", (ctx, _, holdHeight) => partial(mechanical.sizeDucts, ctx, { holdHeight })],
+  ["documents.keynoteList position", (ctx, _, x) => {
+    const sheet = documents.sheet(ctx, { number: "M-110", name: "Note locations", discipline: "mechanical" });
+    return documents.keynoteList(ctx, sheet, { x, y: zero }, { keynotes: [{ key: "A", text: "Duct" }] });
+  }],
+  ["games.fromFindings start", (ctx, level, x) => partial(games.fromFindings, ctx, { name: "Finds", level, start: { x, y: zero } })],
   ["games.fromFindings", (ctx, level, passage) => partial(games.fromFindings, ctx, { name: "Finds", level, passage })],
   ["civil.plantingLayout", (ctx, _, spacing) => partial(civil.plantingLayout, ctx, { bed: "bed", plant: { species: "ornamental_grass" }, spacing, edgeSetback: ft(1), pattern: "square" })],
   ["civil.yieldStudy", (ctx, _, typical) => partial(civil.yieldStudy, ctx, "parcel", { display: "imperial", floorToFloor: { typical } })],
@@ -64,4 +70,16 @@ it.each<[string, Call]>([
 
 it("still names the wrong kind for a measure that isn't a length", async () => {
   await expect(run((ctx, _, guardHeight) => checks.fallHazards(ctx, { guardHeight, minDrop: inch(30) }), { kind: "area", value: 10, unit: "ft2" })).rejects.toThrow("guardHeight must be a length");
+});
+
+it("rejects an inherited or hidden units label and a changing kind even where the input is rebuilt", async () => {
+  const level: Call = (ctx, _, elevation) => building.level(ctx, { name: "Roof", elevation });
+  const hidden = Object.defineProperty({ kind: "length", value: 10 }, "units", { value: "ft" });
+  const inherited: unknown = Object.create({ units: "ft" }, { kind: { value: "length" }, value: { value: 10 } });
+  for (const value of [hidden, inherited]) await expect(run(level, value)).rejects.toThrow('option "units"');
+  let reads = 0;
+  const changes = { get kind() { return ++reads === 3 ? "area" : "length"; }, value: 10, unit: "ft" };
+  await expect(run((ctx, id, offset) => building.wall(ctx, {
+    level: id, from: { x: zero, y: zero }, to: { x: ft(9), y: zero }, thickness: inch(8), base: { offset },
+  }), changes)).rejects.toThrow(/extra unit field|plain value/);
 });

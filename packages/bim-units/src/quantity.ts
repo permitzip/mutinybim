@@ -156,7 +156,14 @@ export function measure(kind: Kind, value: number, unit: UnitCode): Measure {
 }
 
 export function measureIn(m: Measure, unit: UnitCode): number {
-  assertKindUnit(m.kind, unit);
+  const kind = m.kind;
+  assertKindUnit(kind, unit);
+  // A tagged length holds metres already. A second unit would be discarded
+  // by fromSI, including on paths that convert directly without a kit reader.
+  if (kind === "length") {
+    if ("unit" in m) throw new UnitError("unit_not_in_kind", 'This length has an extra unit field. Convert it to a measure before reading it.');
+    if ("units" in m) throw new UnitError("unit_not_in_kind", 'Unknown length option "units". Convert the value to a measure first.');
+  }
   return fromSI(m.value, unit);
 }
 
