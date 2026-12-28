@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
+export * from "./annual-charts";
 export * from "./internal-loads";
 export * from "./gain-inputs";
 export * from "./gain-schedules";

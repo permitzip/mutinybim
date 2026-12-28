@@ -1,0 +1,80 @@
+// SPDX-License-Identifier: Apache-2.0
+/** @jest-environment node */
+import { executeCommand, withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
+import {
+  ANNUAL_SERIES_SOURCE, annualChartCommands, annualChartOutputs, annualChartPlan, readAnnualCharts,
+} from "../src";
+
+const months = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
+const input = (key: string) => ({ op: "energy", inputs: [[key, "Zone Air System Sensible Heating Energy"]] });
+const scope = { version: 1, zones: 1, digits: 3 };
+function fixture(settings: object, unit = "kWh", comments = months.map(() => 0)): ModelState {
+  const params = {
+    annualStudy: { ...scope, ...settings },
+    columns: [{ id: "period", label: "Month" }, { id: "one", label: "First", unit }, { id: "two", label: "Second", unit }],
+    rows: months.map((m, i) => [m, comments[i], 2]),
+  };
+  return { revision: 1, modelId: "test", settings: {}, connections: [], elements: {
+    v: { id: "v", kind: "view", viewType: "chart", version: 1, authoredRev: {}, name: "Annual", props: {
+      scale: 1, chart: { v: 1, space: "xy", axes: { y: { min: 0, max: 5 } }, sources: [{ id: "data", source: "table", params }],
+        layers: [{ id: "a", mark: "bar", source: "data", fields: { x: "period", y: "one" } }] },
+    } },
+  } } as unknown as ModelState;
+}
+const twelve = (n: number) => months.map(() => n);
+
+it("preserves the view and replaces the seed once, then updates only its saved analysis", () => {
+  let model = fixture({ profiles: [input("a"), input("b")], share: 0.25 });
+  for (const annual of [24, 0]) {
+    const plan = annualChartPlan(model, ["a"], []);
+    expect(plan.profiles).toHaveLength(2);
+    const outputs = annualChartOutputs(plan, { "Output:Variable": { existing: { key_value: "existing" } } });
+    expect(Object.keys(outputs["Output:Variable"])).toHaveLength(3);
+    const annualCharts = readAnnualCharts(plan, [twelve(annual), twelve(12)], []);
+    const solved = { annualCharts, status: "succeeded", watchedElementIds: [], engineVersion: "26.1" };
+    const run = { ranAt: "2026-01-01T00:00:00.000Z" };
+    expect(annualChartCommands(model, { ...solved, status: "failed" }, run)).toEqual([]);
+    const commands = annualChartCommands(model, solved, run);
+    expect(commands.length).toBe(annual ? 2 : 1);
+    for (const cmd of commands) {
+      const r = withUpgradePolicy(() => true, () => executeCommand(model, cmd));
+      if (!r.ok) throw Error(r.error.message);
+      model = r.model;
+    }
+    const view = model.elements["v"];
+    const source = view?.kind === "view" && view.props?.chart?.sources[0];
+    if (!source) throw Error("No chart");
+    expect(view?.kind === "view" && view.props?.chart?.axes?.y?.max).toBeUndefined();
+    expect(source.source).toBe("thermal.annual_series");
+    const result = ANNUAL_SERIES_SOURCE.read(model, source.params);
+    if ("refused" in result) throw Error(result.refused);
+    expect(result.status.kind).toBe("saved");
+    expect(result.columns[1]?.values.values[0]).toBe(annual * 0.25 * 3600000);
+  }
+});
+
+it("computes area charges separately in each COP scenario and allocates the fee once", () => {
+  const areas = [0.25, 0.75].map((share, i) => ({ direct: input("d" + i), ideal: input("i" + i), share }));
+  const rows = [0, 1].map(area => {
+    const cost = { areas, area, shared: input("unit"), rate: 0.1, fixed: 20, cop: 3 };
+    const plan = annualChartPlan(fixture({ cost }, "USD"), ["a"], []);
+    const read = readAnnualCharts(plan, [40, 90, 60, 70, 0].map(twelve), []);
+    return read[0]?.rows[0];
+  });
+  // 100 + 100 kWh, then 120 + 100 kWh. The combined fee stays $20.
+  expect(rows).toEqual([["Jan", 20, 22.909], ["Jan", 20, 19.091]]);
+});
+
+it("keeps the metered series, refuses mismatched scopes, wrong periods and partial outputs", () => {
+  const observed = twelve(300);
+  const dates = Array.from({ length: 13 }, (_, i) => new Date(Date.UTC(2024, i - 1, 10)).toISOString().slice(0, 10));
+  const spec = { profiles: [{ op: "billEnergy", dates, inputs: [["", "Electricity:Facility"]] }], observed, zoneNames: ["clinic"] };
+  const model = fixture(spec, "kWh", observed);
+  expect(annualChartPlan(model, ["expanded"], []).profiles).toEqual([]);
+  expect(annualChartPlan(fixture(spec, "kWh", twelve(3)), ["clinic"], []).profiles).toEqual([]);
+  const plan = annualChartPlan(model, ["clinic"], []);
+  expect(readAnnualCharts(plan, [twelve(290)], [])[0]?.rows[0]).toEqual(["Jan", 300, 290]);
+  for (const bad of [undefined, [null], [[12]], [twelve(NaN)], [twelve(12), twelve(13)]]) {
+    expect(readAnnualCharts(plan, bad, [])).toEqual([]);
+  }
+});
