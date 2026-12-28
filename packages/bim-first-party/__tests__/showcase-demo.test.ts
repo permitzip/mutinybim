@@ -1667,6 +1667,7 @@ describe("createShowcaseDemoModel", () => {
       "C-131",
       "C-301",
       "C-302",
+      "C-303",
       "E-001",
       "E-101",
       "E-102",
@@ -2859,6 +2860,13 @@ describe("createShowcaseDemoModel", () => {
         // A few street lines on their own, with their names and credit (showcase-street-reference-c114.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(100);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("not surveyed");
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "C-303") {
+        // One profile drawn from sampled ground stations, the gap marked, and a note (showcase-pipe-ground.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(150);
+        const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        for (const text of ["NO GROUND", "GROUND (SAMPLED)", "INVERT"]) expect(printed).toContain(text);
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-c303-pipe-ground")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "P-119") {
         // One elevation of four vents, each labeled where it ends, and what the check says (showcase-vent-open-ends.test.ts).
