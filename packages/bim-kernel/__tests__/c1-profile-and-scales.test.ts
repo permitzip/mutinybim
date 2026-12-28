@@ -232,6 +232,24 @@ describe("profile view commands and VIEW_PROFILE_FEATURE gating", () => {
     const update = (profile: ProfileViewSpec) => commandSchema.parse({
       type: "set_view_properties", viewId: "v-prof", props: { profile },
     });
+    const live = withUpgradePolicy(current, () => run(base, create(measured)));
+    const before = live.elements["v-prof"];
+    if (before?.kind !== "view") throw new Error("Missing measured profile");
+    const copy = commandSchema.parse({ type: "duplicate_view", viewId: "v-prof", newViewId: "copy" });
+    const edit = commandSchema.parse({ type: "set_view_properties", viewId: "v-prof", props: { scale: 200 } });
+    const deleted = withUpgradePolicy(current, () => run(live, commandSchema.parse({ type: "delete_view", viewId: "v-prof" })));
+    const restore = commandSchema.parse({ type: "restore_document_elements", items: [
+      { elementId: "v-prof", before, expectedVersion: deleted.elements["v-prof"]?.version },
+    ] });
+    for (const [start, command] of [[live, copy], [deleted, restore]] as const) {
+      expect(withUpgradePolicy(old, () => executeCommand(start, command))).toMatchObject({
+        ok: false, error: { message: expect.stringMatching(/Measured profile elevations/) },
+      });
+      expect(withUpgradePolicy(current, () => executeCommand(start, command)).ok).toBe(true);
+    }
+    expect(withUpgradePolicy(old, () => executeCommand(live, edit)).ok).toBe(true);
+    const changed = makeSampleProfileSpec({ bands: [{ label: "GRADE", values: [{ stationMm: 0, elevationMm: -3000 }] }] });
+    expect(withUpgradePolicy(old, () => executeCommand(live, update(changed))).ok).toBe(false);
     const model = withUpgradePolicy(old, () => run(base, create(text)));
     expect(withUpgradePolicy(old, () => executeCommand(model, update({ ...text, verticalScale: 24 }))).ok).toBe(true);
     for (const [start, command] of [[base, create(measured)], [model, update(measured)]] as const) {
