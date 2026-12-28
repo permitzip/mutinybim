@@ -290,6 +290,50 @@ describe("sheet review markups", () => {
     expect(markupViewportContext(drawn, "sheet-m101", outside)).toHaveLength(0);
   });
 
+  // A 100 x 100 mm window on paper, from (250, 200) to (350, 300).
+  function squarePlan() {
+    return run(modelWithSheet(), { type: "set_view_crop", viewId: "view-plan", keepViewportCenter: true,
+      crop: { min: { x: 0, y: 0 }, max: { x: 4800, y: 4800 } } });
+  }
+
+  it("tests ink at the corner, including a crossing with both ends outside and a round cap", () => {
+    const m = squarePlan();
+    const hits = (...points: { x: number; y: number }[]) => markupViewportContext(m, "sheet-m101", { points });
+    expect(hits({ x: 220, y: 210 }, { x: 260, y: 170 })).toEqual([]);
+    expect(hits({ x: 249.1, y: 199.1 })).toEqual([]);
+    expect(hits({ x: 249.5, y: 199.5 })).toHaveLength(1);
+    expect(hits({ x: 240, y: 250 }, { x: 360, y: 250 })[0]?.modelPointsMm)
+      .toEqual([{ x: -480, y: 2400 }, { x: 5280, y: 2400 }]);
+  });
+
+  it("distinguishes a rounded bend from a sharp corner and counts the closing edge", () => {
+    const m = squarePlan();
+    const points = [{ x: 200, y: 205 }, { x: 255, y: 205 }, { x: 255, y: 140 }];
+    expect(markupViewportContext(m, "sheet-m101", { points })).toEqual([]);
+    const markup = { tool: "marker", status: "open", color: "#dc2626", widthMm: 1.6, smartShape: "rect" } as const;
+    expect(markupViewportContext(m, "sheet-m101", { points, markup })).toHaveLength(1);
+    const around = [{ x: 240, y: 250 }, { x: 240, y: 180 }, { x: 360, y: 180 }, { x: 360, y: 250 }];
+    expect(markupViewportContext(m, "sheet-m101", { points: around, markup: { ...markup, smartShape: "line" } })).toEqual([]);
+    expect(markupViewportContext(m, "sheet-m101", { points: around, markup })).toHaveLength(1);
+  });
+
+  it("excludes the empty corners around a true-north plan", () => {
+    const turned = run(run(squarePlan(), { type: "set_true_north", angleDeg: 45 }),
+      { type: "set_view_properties", viewId: "view-plan", props: { orientation: "true_north" } });
+    expect(markupViewportContext(turned, "sheet-m101", { points: [{ x: 255, y: 205 }] })).toEqual([]);
+    expect(markupViewportContext(turned, "sheet-m101", { points: [{ x: 300, y: 250 }] })[0]?.modelPointsMm)
+      .toEqual([{ x: 2400, y: 2400 }]);
+  });
+
+  it("excludes a notch in a polygon crop and includes its edge", () => {
+    const m = run(squarePlan(), { type: "set_view_crop", viewId: "view-plan", cropPolygon: [
+      { x: 0, y: 0 }, { x: 4800, y: 0 }, { x: 4800, y: 2400 },
+      { x: 2400, y: 2400 }, { x: 2400, y: 4800 }, { x: 0, y: 4800 },
+    ] });
+    expect(markupViewportContext(m, "sheet-m101", { points: [{ x: 325, y: 225 }] })).toEqual([]);
+    expect(markupViewportContext(m, "sheet-m101", { points: [{ x: 325, y: 249.5 }] })).toHaveLength(1);
+  });
+
   it("maps sheet paper markups to overlapping viewport model coordinates", () => {
     let m = modelWithSheet();
     m = run(m, {

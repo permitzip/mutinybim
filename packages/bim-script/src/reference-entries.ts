@@ -4985,14 +4985,15 @@ export default defineScript({
   },
   {
     name: "markups.sheetsWithMarkups",
-    summary: "Lists every sheet in the drawing set that carries review markups matching status (default \"open\"), with counts, paper bounds, and overlapped viewports.",
+    summary: "Lists every sheet in the drawing set that carries review markups matching status (default \"open\"), with counts, paper bounds, and overlapped viewports. Use reads: { all: true } to include all viewport matches, including uncropped plans and sections.",
     signature: "sheetsWithMarkups(ctx: ScriptContext, opts?: { status?: MarkupStatus | \"all\" }): readonly MarkedSheetSummary[]",
     example: layout(`    ctx.report("Marked sheets", markups.sheetsWithMarkups(ctx));`, '{ kinds: ["sheet", "viewport", "view"] }'),
     topics: ["markups", "redlines", "sheets with markups", "review", "marker"],
+    searchPhrases: ["marked sheets"],
   },
   {
     name: "markups.list",
-    summary: "Lists review markups on one sheet (by id or sheet number), including paper bounds and exact model coordinates (ft) for every viewport each stroke sits over. Read markupKind to distinguish comments from other marks. The optional revision and revisionStatus describe an attached change. The markup's own status tracks the review.",
+    summary: "Lists review markups on one sheet (by id or sheet number), including paper bounds and up to 16 sampled model points (ft, rounded to 0.01 ft) per viewport the ink touches. Bounds cover the whole stroke. Use reads: { all: true } for frames that depend on model geometry, including uncropped plans and sections. Partial reads omit uncertain matches and retain the marks. Ordinary uncropped details need all drawing items. Read markupKind to distinguish comments from other marks. The optional revision and revisionStatus describe an attached change. The markup's own status tracks the review.",
     signature: "list(ctx: ScriptContext, sheetRef: string, opts?: { status?: MarkupStatus | \"all\" }): readonly SheetMarkupSummary[]",
     example: layout(`    const [sheet] = markups.sheetsWithMarkups(ctx, { status: "all" });\n    const marks = sheet ? markups.list(ctx, sheet.sheetId) : [];\n    ctx.report("Review on the first marked sheet", marks.map(m => ({\n      id: m.id, kind: m.markupKind, status: m.status, note: m.note,\n      change: m.revision?.summary, changeStatus: m.revisionStatus,\n    })));`, '{ kinds: ["sheet", "drawing_item", "view", "viewport"] }'),
     topics: ["markups", "redlines", "list markups", "model coordinates", "review"],
@@ -9206,11 +9207,11 @@ const authoredRecipes = defineRecipes([
   {
     name: "Sheet review markups",
     task: "sheet markups",
-    summary: "Find every sheet with human felt-tip marker redlines, render the sheet PNG images (full sheet + zoomed crop) directly in bim_run_script, read exact model coordinates for every overlapped viewport, and yellow-line markups as addressed once modeled.",
+    summary: "Find every sheet with human felt-tip marker redlines, render the sheet PNG images (full sheet + zoomed crop) directly in bim_run_script, read sampled model coordinates for every viewport the ink touches, and yellow-line markups as addressed once modeled.",
     steps: [
-      "Read sheets, viewports, views, and drawing_items (reads: { levels: true, kinds: [\"sheet\", \"viewport\", \"view\", \"drawing_item\"] }).",
+      "Read sheets, viewports, views, and drawing_items (reads: { levels: true, kinds: [\"sheet\", \"viewport\", \"view\", \"drawing_item\"] }). For views that fit model geometry, including uncropped plans and sections, use reads: { all: true } to locate the viewport.",
       "Before printing or after rebasing, run markups.orphaned(ctx) with reads: { all: true } to identify review notes that have lost their sheet.",
-      "Call markups.renderAllMarkedSheets(ctx) to queue full-sheet and zoomed-crop PNG renders with vivid markups over crisp monochrome linework, and call markups.list(ctx, sheetId) for exact viewport model coordinates (ft).",
+      "Call markups.renderAllMarkedSheets(ctx) to queue full-sheet and zoomed-crop PNG renders with vivid markups over crisp monochrome linework, and call markups.list(ctx, sheetId) for model bounds and up to 16 sampled points (ft) per viewport.",
       "Inspect the returned PNG images directly, model the requested revisions (routes, equipment, tags), and yellow-line the handled strokes with markups.markAddressed(ctx, ids, { note }).",
       "Each markup's note prints beside it in black wherever markups are drawn (editor, sheet image, check-set PDF). A stroke with no note prints as bare ink: find those with markups.list(ctx, sheetId).filter((m) => !m.note) and write plain words with markups.setNote(ctx, ids, note), giving every stroke of one hand-drawn mark the same note.",
     ],
