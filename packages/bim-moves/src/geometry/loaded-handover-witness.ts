@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /** Independent reader for a declared ordered sequence of load holders. */
-import { isWitnessData } from "./witness-data";
-import { canonicalJson, sha384Digest } from "@permitzip/bim-kernel";
+import { isPlainData, canonicalJson, sha384Digest } from "@permitzip/bim-kernel";
 import { z } from "zod";
 
 export const handoverDigest = (value: unknown) => sha384Digest(new TextEncoder().encode(canonicalJson(value)));
@@ -75,7 +74,7 @@ export function checkLoadedHandoverWitness(value: unknown): { accepted: boolean;
   const pass = { accepted: true, reason: null };
   const fail = (reason: string) => ({ accepted: false, reason });
   try {
-    if (!isWitnessData(value)) return fail("shape");
+    if (!isPlainData(value)) return fail("shape");
     const parsed = z.union([envelope, unsupported]).safeParse(value);
     if (!parsed.success) return fail("shape");
     const { schema, kind, request, result, travelDigest, obstacleDigest, digest, storedDigest } = parsed.data;
@@ -148,7 +147,7 @@ export function checkLoadedHandoverWitness(value: unknown): { accepted: boolean;
 export function checkLoadedHandoverForRequest(value: unknown, expected: unknown): { accepted: boolean; reason: string | null } {
   try {
     const mismatch = { accepted: false, reason: "request-mismatch" };
-    if (!isWitnessData(expected) || !obj(value)) return mismatch;
+    if (!isPlainData(expected) || !obj(value)) return mismatch;
     // Validate the receipt before comparing its request. Reading request first can invoke a getter.
     const checked = checkLoadedHandoverWitness(value);
     if (!checked.accepted) return checked;

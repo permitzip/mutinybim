@@ -42,6 +42,7 @@ export * from "./library/product";
 export * from "./library/refresh";
 export * from "./library/revit-convert";
 export * from "./canonical";
+export { copyPlainData, isPlainData } from "./plain-data";
 export * from "./partition";
 export * from "./disciplines";
 export * from "./responsibility";
