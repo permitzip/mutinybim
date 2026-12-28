@@ -1,6 +1,6 @@
 /** @jest-environment node */
 // SPDX-License-Identifier: Apache-2.0
-import { elementsOfKind, executeCommand, partVisual, PART_VISUAL_PARAM, playCopy, withUpgradePolicy, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { elementsOfKind, executeCommand, partVisual, PART_VISUAL_PARAM, playCopy, resolveGeometry, withUpgradePolicy, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { installFirstPartyAddOns } from "../src";
 import { showcaseStructuralVisuals } from "../src/seed/showcase-structural-visuals";
@@ -18,7 +18,7 @@ function placed(): ModelState {
   return model;
 }
 
-test("a guest sees every placed S-660 mesh at its placed size without private type values", () => {
+test("a guest sees each plain S-660 body at its placed size without a mesh or private type values", () => {
   const model = placed();
   const guest = playCopy(model).model;
   const parts = elementsOfKind(model.elements, "part");
@@ -27,8 +27,9 @@ test("a guest sees every placed S-660 mesh at its placed size without private ty
     const type = model.elements[part.typeId], copy = guest.elements[part.id], own = guest.elements[part.typeId];
     if (type?.kind !== "part_type" || copy?.kind !== "part" || own?.kind !== "part_type") throw new Error(part.id);
     expect(own.definition.typeValues).not.toHaveProperty("truss_data");
-    const actual = partVisual(own.definition, copy)?.uri;
-    expect({ id: part.id, visible: !!actual && actual === partVisual(type.definition, part)?.uri }).toEqual({ id: part.id, visible: true });
+    expect(own.definition.typeValues).not.toHaveProperty(PART_VISUAL_PARAM.name);
+    expect(partVisual(own.definition, copy)).toBeUndefined();
+    expect(resolveGeometry(own.definition, copy.values)).toEqual(resolveGeometry(type.definition, part.values));
   }
 
   const types = elementsOfKind(model.elements, "part_type");
@@ -39,7 +40,8 @@ test("a guest sees every placed S-660 mesh at its placed size without private ty
   const record = JSON.stringify({ ...JSON.parse(shopRecord), supplier: { name: "private supplier" } });
   const revised = { ...truss, definition: { ...truss.definition, typeValues: { ...truss.definition.typeValues, truss_data: record } } };
   const shared = playCopy({ ...model, elements: { ...model.elements, [truss.id]: revised } }).model.elements[truss.id];
-  expect(shared?.kind === "part_type" && shared.definition.visualAsset?.uri.startsWith("data:")).toBe(true);
+  expect(shared?.kind).toBe("part_type");
+  expect(JSON.stringify(shared)).not.toMatch(/detailed_model|gltf/);
   expect(JSON.stringify(shared)).not.toContain("private supplier");
 
   const type = types[0]!;

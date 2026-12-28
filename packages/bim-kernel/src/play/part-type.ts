@@ -7,10 +7,9 @@ import type { AnyPartModel } from "../part-model/schema-3";
 import { PART_BEHAVIOR_POINT } from "../part-model/behavior-point";
 import type { PartBehavior } from "../part-model/behaviors";
 import type { PartPosition } from "../part-model/clearance";
-import { PART_VISUAL_PARAM, PART_VISUAL_POINT, partVisual } from "../part-visual";
 import { activePackSet } from "../packs/scope";
 import type { PackSet } from "../packs/set";
-import { OPENING_ACCESSORY_PARAM, OPENING_WRAP_OFFSET, OPENING_WRAP_PARAMS, partVisualAssetSchema, referencedParams, storedPartTypeDefinitionSchema, WALL_RECESS_OFFSET, WALL_RECESS_PARAMS, type ParamDef, type PartConnector, type PartTypeDefinition } from "../parts";
+import { OPENING_ACCESSORY_PARAM, OPENING_WRAP_OFFSET, OPENING_WRAP_PARAMS, referencedParams, storedPartTypeDefinitionSchema, WALL_RECESS_OFFSET, WALL_RECESS_PARAMS, type ParamDef, type PartConnector, type PartTypeDefinition } from "../parts";
 import type { PlayContext } from "./face";
 import { playMaterial } from "./material";
 import { namedOnly, sentOf, travels, type Decided } from "./named";
@@ -139,24 +138,6 @@ interface PlayedPartType {
 const played = new WeakMap<PartTypeDefinition, { readonly words: ReadonlySet<string>; readonly packs: PackSet; readonly type: PlayedPartType }>();
 
 /**
- * Only a registered look can travel, with its numeric dimensions. A type-only
- * drawing can also read a private shop record. Send its rendered mesh alone
- * in that case, never the record or a file address.
- */
-function guestVisual(def: PartTypeDefinition, packs: PackSet) {
-  const id = def.typeValues[PART_VISUAL_PARAM.name];
-  if (def.visualAsset || typeof id !== "string") return;
-  const row = packs.items(PART_VISUAL_POINT).find((item) => item.id === id);
-  if (!row) return;
-  const params = [...def.typeParams, ...def.instanceParams];
-  if (row.reads.every((name) => params.some((p) => p.name === name && ["length", "number", "angle"].includes(p.kind)))) return { row };
-  if (row.reads.some((name) => !def.typeParams.some((p) => p.name === name))) return;
-  const asset = partVisualAssetSchema.safeParse(partVisual(def, { values: {} }, packs));
-  if (asset.success && asset.data.uri.startsWith("data:")) return { asset: asset.data };
-  return undefined;
-}
-
-/**
  * A part type as a guest gets it: its shape, how it moves, what a person can
  * do with it and what that is called, with only the parameters those read. Its
  * description, source, connections' loads, clearances, drawings' symbols and
@@ -168,8 +149,7 @@ export function playPartType(def: PartTypeDefinition, words: ReadonlySet<string>
   if (made?.words === words && made.packs === packs) return made.type;
   const { hosting, datumFrames, model, positions, interactions, behaviors, materials } = def;
   const does = behaviors && playedBehaviors(behaviors);
-  const visual = guestVisual(def, packs);
-  const brought = broughtPictures(def), visualAsset = playedLook(def) ?? visual?.asset;
+  const brought = broughtPictures(def), visualAsset = playedLook(def);
   const drawn = namedOnly(storedPartTypeDefinitionSchema, {
     // People pick who to walk as by name. Any other part shows what its interactions are called, never its product.
     ...(avatarOf(def) ? { familyName: def.familyName, typeName: def.typeName } : { familyName: "Part", typeName: "Part" }),
@@ -192,7 +172,7 @@ export function playPartType(def: PartTypeDefinition, words: ReadonlySet<string>
   }) as PartTypeDefinition;
   const params = new Map([...def.typeParams, ...def.instanceParams].map((p) => [p.name, p]));
   const kept = new Set<string>();
-  const queue = [...(visual?.row?.reads ?? []), ...referencedParams(drawn), ...wordsIn({ positions: drawn.positions, interactions: drawn.interactions, does }), ...words, ...NAMED, ...[...params.keys()].filter(playValueKept)];
+  const queue = [...referencedParams(drawn), ...wordsIn({ positions: drawn.positions, interactions: drawn.interactions, does }), ...words, ...NAMED, ...[...params.keys()].filter(playValueKept)];
   for (let name = queue.pop(); name !== undefined; name = queue.pop()) {
     const param = params.get(name);
     if (!param || kept.has(name)) continue;
@@ -200,19 +180,13 @@ export function playPartType(def: PartTypeDefinition, words: ReadonlySet<string>
     if (param.formula) queue.push(...formulaNames(parseFormula(param.formula)));
   }
   const keep = (list: readonly ParamDef[]) => list.filter((p) => kept.has(p.name)).map((p) => ({ ...sentOf(p, PARAM), label: p.name }));
-  const typeParams = keep(def.typeParams);
-  const typeValues = Object.fromEntries(Object.entries(def.typeValues).filter(([key]) => kept.has(key)));
-  if (visual?.row && !kept.has(PART_VISUAL_PARAM.name)) {
-    typeParams.push({ ...PART_VISUAL_PARAM });
-    typeValues[PART_VISUAL_PARAM.name] = visual.row.id;
-  }
   const type: PlayedPartType = {
     definition: {
       ...drawn,
       ...(does ? { behaviors: does } : {}),
-      typeParams,
+      typeParams: keep(def.typeParams),
       instanceParams: keep(def.instanceParams),
-      typeValues,
+      typeValues: Object.fromEntries(Object.entries(def.typeValues).filter(([key]) => kept.has(key))),
     },
     values: kept,
   };
