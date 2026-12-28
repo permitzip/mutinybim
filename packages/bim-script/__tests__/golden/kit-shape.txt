@@ -210,6 +210,7 @@ building.room :: room(ctx: ScriptContext, spec: { level: string; number: string;
 building.roomAssemblyProvenance :: roomAssemblyProvenance(ctx: ScriptContext, spec: RoomAssemblySpec): RoomAssemblyReport
 building.roomConstraints :: roomConstraints(ctx: ScriptContext, spec: RoomConstraintsSpec): RoomConstraintsResult
 building.roomFinishSchedule :: roomFinishSchedule(ctx: ScriptContext, spec: RoomFinishScheduleSpec): RoomFinishSchedule
+building.roomProgramComparison :: roomProgramComparison(ctx: ScriptContext, spec: RoomProgramSpec): RoomProgramComparison
 building.scaffoldCampus :: scaffoldCampus(ctx: ScriptContext, input: CampusScaffold): CampusScaffoldResult
 building.scanDeviation :: scanDeviation(ctx: ScriptContext, spec: ScanDeviationSpec): ScanDeviationReport
 building.scanLinks :: scanLinks(ctx: ScriptContext): readonly ScanLinkRead[]
@@ -246,6 +247,7 @@ building.siteLocation :: siteLocation(ctx: ScriptContext): SiteLocationReport
 building.slabEdge :: slabEdge(ctx: ScriptContext, slabId: string, spec: SlabEdgeSpec): string
 building.slabEdges :: slabEdges(ctx: ScriptContext, slabId: string): SlabEdgesRead
 building.space :: space(ctx: ScriptContext, spec: { level: string; number: string; name: string; outline?: PlanPoint[]; ceilingHeight?: Measure; occupants?: number; occupantsBasis?: OccupantsBasis; use?: SpaceUseInput; id?: string }): string
+building.spaceAdjacency :: spaceAdjacency(ctx: ScriptContext, pairs: readonly SpaceAdjacencyPair[]): SpaceAdjacencyReport
 building.spaceBoundaries :: spaceBoundaries<T extends string | undefined = undefined>(ctx: ScriptContext, spaceId?: T): T extends string ? SpaceAnalyticalBoundaries : BuildingSpaceBoundariesReport
 building.spaceInWalls :: spaceInWalls(ctx: ScriptContext, spec: { level: string; inside: PlanPoint; number?: string; name?: string; use?: SpaceUseInput; occupants?: number; occupantsBasis?: OccupantsBasis; id?: string }): string
 building.spaceUses :: spaceUses(ctx: ScriptContext): readonly SpaceUseSummary[]

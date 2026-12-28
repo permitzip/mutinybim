@@ -1,0 +1,96 @@
+/** @jest-environment node */
+// SPDX-License-Identifier: Apache-2.0
+import { DEFAULT_SETTINGS, asElementId, asRevision, executeCommand, withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
+import { building, defineScript, runScript, sliceModel, type SpaceAdjacencyPair, type SpaceAdjacencyReport } from "../src";
+
+/** Four spaces in a row: A | B | C | D. A-B wall has a door, B-C wall has only a window and a duct hole near the ceiling, C-D are split by a room separator line. */
+function seed(): ModelState {
+  let model: ModelState = { modelId: "adjacency", revision: asRevision(0), elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+  const apply = (cmd: Parameters<typeof executeCommand>[1]) => {
+    const res = withUpgradePolicy(() => true, () => executeCommand(model, cmd));
+    if (!res.ok) throw new Error(res.error.message);
+    model = res.model;
+  };
+  const L1 = asElementId("L1");
+  apply({ type: "create_level", levelId: L1, name: "Level 1", elevationMm: 0 });
+  apply({ type: "create_elements", idPrefix: "w", levelId: L1, kind: "wall", points: [{ x: 0, y: 0 }, { x: 12000, y: 0 }, { x: 12000, y: 4000 }, { x: 0, y: 4000 }], closed: true, size: { thicknessMm: 200, heightMm: 3000 } });
+  apply({ type: "create_elements", idPrefix: "ab", levelId: L1, kind: "wall", points: [{ x: 3000, y: 0 }, { x: 3000, y: 4000 }], closed: false, size: { thicknessMm: 100, heightMm: 3000 } });
+  apply({ type: "create_elements", idPrefix: "bc", levelId: L1, kind: "wall", points: [{ x: 6000, y: 0 }, { x: 6000, y: 4000 }], closed: false, size: { thicknessMm: 100, heightMm: 3000 } });
+  for (const [id, x] of [["A", 1500], ["B", 4500], ["CD", 9000]] as const) {
+    apply({ type: "place_space_in_walls", spaceId: asElementId(id), levelId: L1, seed: { x, y: 2000 }, number: id, name: id });
+  }
+  apply({ type: "split_space", spaceId: asElementId("CD"), separatorId: asElementId("cd"), childIds: [asElementId("C"), asElementId("D")], line: { start: { x: 9000, y: -500 }, end: { x: 9000, y: 4500 } } } as never);
+  apply({ type: "create_hosted", elementId: asElementId("door-ab"), kind: "opening", openingType: "door", hostId: asElementId("ab-1"), s: 2000, side: 1, size: { widthMm: 900, heightMm: 2100 } });
+  apply({ type: "create_hosted", elementId: asElementId("duct-bc"), kind: "opening", openingType: "opening", hostId: asElementId("bc-1"), s: 3400, side: 1, size: { widthMm: 300, heightMm: 300 }, values: { "opening.sill_mm": 2500 } } as never);
+  apply({ type: "create_hosted", elementId: asElementId("win-bc"), kind: "opening", openingType: "window", hostId: asElementId("bc-1"), s: 2000, side: 1, size: { widthMm: 1200, heightMm: 1000 } });
+  return model;
+}
+
+const model = seed();
+const ALL_KINDS = ["level", "space", "wall", "opening", "space_separator", "ceiling", "slab", "roof"];
+
+async function check(pairs: readonly SpaceAdjacencyPair[], kinds: string[] = ALL_KINDS): Promise<SpaceAdjacencyReport> {
+  const script = defineScript({
+    kind: "layout",
+    reads: { kinds: kinds as never, levels: true },
+    parameters: {},
+    run(ctx) {
+      ctx.report("Adjacency", building.spaceAdjacency(ctx, pairs));
+    },
+  });
+  const output = await runScript(script, { slice: sliceModel(model, script.manifest.reads, []), values: {}, scriptHash: "adjacency" });
+  if (output.kind !== "edits") throw new Error(JSON.stringify(output));
+  expect(output.batches).toEqual([]);
+  return output.report?.[0]?.value as SpaceAdjacencyReport;
+}
+
+it("fixture: the separator splits C from D", () => {
+  expect(model.elements.cd?.kind).toBe("space_separator");
+});
+
+it("meets a required link through a door, and fails one across a wall with no door, naming the wall", async () => {
+  const report = await check([{ a: "A", b: "B", relation: "required" }, { a: "B", b: "C", relation: "required" }]);
+  expect(report).toMatchObject({
+    status: "checked", requiredNotMet: 1, preferredNotMet: 0, prohibitedViolated: 0,
+    pairs: [
+      { a: "A", b: "B", boundary: "wall", wallIds: ["ab-1"], connected: true, outcome: "met", access: [{ elementId: "door-ab", openingType: "door", width: { kind: "length", value: 0.9 } }] },
+      { a: "B", b: "C", boundary: "wall", wallIds: ["bc-1"], connected: false, outcome: "not_met", access: [], otherOpenings: ["duct-bc", "win-bc"], blocker: expect.stringContaining("share wall bc-1, but no door or opening") },
+    ],
+  });
+  if (report.status !== "checked") throw new Error(report.reason);
+  expect(report.pairs[0]!.sharedWallArea.value).toBeGreaterThan(0);
+  expect(report.pairs[0]).not.toHaveProperty("blocker");
+});
+
+it("counts a room separator as a connection and spaces that do not touch as not adjacent", async () => {
+  const report = await check([{ a: "C", b: "D", relation: "preferred" }, { a: "A", b: "D", relation: "preferred" }]);
+  expect(report).toMatchObject({
+    status: "checked", preferredNotMet: 1,
+    pairs: [
+      { boundary: "separator", connected: true, outcome: "met" },
+      { boundary: "none", wallIds: [], connected: false, outcome: "not_met", blocker: expect.stringContaining("do not share a wall") },
+    ],
+  });
+});
+
+it("flags a prohibited link that is connected, but not one that only shares a wall", async () => {
+  const report = await check([{ a: "B", b: "A", relation: "prohibited" }, { a: "C", b: "B", relation: "prohibited" }]);
+  expect(report).toMatchObject({
+    status: "checked", prohibitedViolated: 1,
+    pairs: [
+      { outcome: "violated", blocker: expect.stringContaining("door door-ab") },
+      { boundary: "wall", connected: false, outcome: "met" },
+    ],
+  });
+});
+
+it("does not answer without walls and openings in the read, or for a space it cannot find", async () => {
+  expect(await check([{ a: "A", b: "B", relation: "required" }], ["level", "space"])).toMatchObject({ status: "not_checked", reason: expect.stringContaining("reads.kinds") });
+  expect(await check([{ a: "A", b: "nowhere", relation: "required" }])).toMatchObject({ status: "not_checked", missing: ["nowhere"] });
+});
+
+it("refuses malformed pairs", async () => {
+  await expect(check([{ a: "A", b: "A", relation: "required" }])).rejects.toThrow("paired with itself");
+  await expect(check([{ a: "A", b: "B", relation: "nice" as never }])).rejects.toThrow("must be \"required\"");
+  await expect(check([])).rejects.toThrow("1 to 64 pairs");
+});

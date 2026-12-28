@@ -15224,6 +15224,74 @@ export interface FurnitureListResult {
   }[];
 }
 
+export type SpaceAdjacencyRelation = "required" | "preferred" | "prohibited";
+/** One named pair of spaces and how they should relate. */
+export interface SpaceAdjacencyPair { readonly a: string; readonly b: string; readonly relation: SpaceAdjacencyRelation }
+/** A door, or an empty opening from the floor up, in the wall the two spaces share. */
+export interface SpaceAdjacencyAccess { readonly elementId: string; readonly openingType: string; readonly width: Measure }
+export interface SpaceAdjacencyResult {
+  readonly a: string;
+  readonly b: string;
+  readonly relation: SpaceAdjacencyRelation;
+  /** What lies between them on plan: nothing, a wall, or a room separator line (open, no wall). */
+  readonly boundary: "none" | "wall" | "separator";
+  readonly wallIds: readonly string[];
+  /** The area of the shared wall, measured on a's side. */
+  readonly sharedWallArea: Measure;
+  /** Doors and empty openings from the floor up in a shared wall. Windows and small or high openings do not count. */
+  readonly access: readonly SpaceAdjacencyAccess[];
+  /** Windows and other openings in the shared wall that are no way through: too high, too small or glazed. */
+  readonly otherOpenings: readonly string[];
+  /** A direct modeled connection: a door or open opening in a shared wall, or a room separator. Not a passability or egress finding. */
+  readonly connected: boolean;
+  readonly outcome: "met" | "not_met" | "violated";
+  /** What to change, in words. Absent when the pair is as the brief asks. */
+  readonly blocker?: string;
+}
+export type SpaceAdjacencyReport =
+  | { readonly status: "not_checked"; readonly reason: string; readonly missing: readonly string[] }
+  | { readonly status: "checked"; readonly pairs: readonly SpaceAdjacencyResult[]; readonly requiredNotMet: number; readonly preferredNotMet: number; readonly prohibitedViolated: number };
+
+/** A space use, by library and id, as a space stores it. */
+export interface RoomProgramUse { readonly libraryId: string; readonly useId: string }
+export interface RoomProgramTarget { readonly use: RoomProgramUse; readonly requiredCount?: number; readonly targetAreaPerSpace?: Measure }
+export interface RoomProgramSpec {
+  /** The brief's name, such as "Clinic brief rev C". */
+  readonly name: string;
+  readonly targets: readonly RoomProgramTarget[];
+  /** The spaces to compare. Only these are counted, not the rest of the model. */
+  readonly actualSpaceIds: readonly string[];
+}
+export type RoomProgramNotCheckedReason = "unread" | "not_a_space" | "no_use" | "unplaced" | "unreviewed_detection" | "open_boundary" | "unsupported_bounds" | "invalid_outline";
+export type RoomProgramSpaceEvidence =
+  | { readonly spaceId: string; readonly status: "measured"; readonly use: RoomProgramUse; readonly planArea: Measure; readonly differenceFromTarget: Measure | null }
+  | { readonly spaceId: string; readonly status: "outside_program"; readonly use: RoomProgramUse }
+  | { readonly spaceId: string; readonly status: "not_checked"; readonly use?: RoomProgramUse; readonly reason: RoomProgramNotCheckedReason };
+export interface RoomProgramRow {
+  readonly use: RoomProgramUse;
+  readonly requiredCount: number | null;
+  readonly targetAreaPerSpace: Measure | null;
+  /** Supplied spaces of this use with a measured plan area. */
+  readonly measuredCount: number;
+  readonly measuredPlanArea: Measure | null;
+  /** Null when a space not checked could change this row's count. */
+  readonly actualCount: number | null;
+  readonly countDifference: number | null;
+  readonly uncheckedForUse: number;
+}
+export interface RoomProgramComparison {
+  readonly name: string;
+  readonly scope: "supplied_spaces_only";
+  readonly status: "compared" | "partial";
+  readonly suppliedCount: number;
+  readonly unclassifiedCount: number;
+  readonly outsideProgramCount: number;
+  readonly rows: readonly RoomProgramRow[];
+  /** Per-space evidence, spaces not checked first, as many as fit in one report. */
+  readonly spaces: readonly RoomProgramSpaceEvidence[];
+  readonly omittedSpaceDetails: number;
+}
+
 /** What cost.caseworkRuns measures. */
 export interface CaseworkRunsSpec {
   /** Only these pieces. Default: every piece of casework in the model. */
