@@ -1,7 +1,7 @@
 import { typicalOfGroup, type BimElement } from "@permitzip/bim-kernel";
 import { ExportTargetError, exportRecordEvidenceIds, registerBuiltinExportTarget, registerBuiltinImportSource, type ExportTargetDef, type ExportTargetInput, type ExportTargetOutput, type ImportSourceDef } from "@permitzip/bim-kernel/formats";
 import { IFC4_ARCHITECTURE_SCHEMA, Ifc4ArchitectureRefusal } from "./schema-ifc4-architecture";
-import { IFC_SCHEMA, exportIfc4Architecture, IfcSelectionIdentityError, IfcSelectionShapeError, exportIfc, exportIfcSelection, ifcSelectionIdentityClash, legacySlabLevels, skippedKinds, type IfcExportReport } from "./export";
+import { IFC_SCHEMA, exportIfc4Architecture, IfcSelectionIdentityError, IfcSelectionShapeError, exportIfc, reportIfc, exportIfcSelection, ifcSelectionIdentityClash, legacySlabLevels, skippedKinds, type IfcExportReport } from "./export";
 import type { IfcWorkScheduleReport } from "./work-schedule";
 import { readIfcSource } from "./import";
 import { BCF_EXPORT_TARGET } from "./bcf";
@@ -67,7 +67,7 @@ function selectedRecords({ model, scope }: Pick<ExportTargetInput, "model" | "sc
 type IfcWriteResult = ReturnType<typeof exportIfc> | ReturnType<typeof exportIfc4Architecture>;
 
 /** Runs the writer for one target input, refusing in the target's words; `write` and `report` share it, so they can't disagree. */
-function writeForTarget(input: ExportTargetInput) {
+function writeForTarget(input: ExportTargetInput, reportOnly = false) {
   const records = selectedRecords(input);
   const opts = {
     model: input.model,
@@ -87,9 +87,9 @@ function writeForTarget(input: ExportTargetInput) {
     throw new ExportTargetError("IFC schema must be IFC4 or IFC4X3_ADD2.");
   }
   if (schema === IFC4_ARCHITECTURE_SCHEMA && records) throw new ExportTargetError("IFC4 requires the whole model.");
-  let result: IfcWriteResult;
+  let result: IfcWriteResult | ReturnType<typeof reportIfc>;
   try {
-    result = schema === IFC4_ARCHITECTURE_SCHEMA ? exportIfc4Architecture(opts) : records ? exportIfcSelection(opts, records) : exportIfc(opts);
+    result = schema === IFC4_ARCHITECTURE_SCHEMA ? exportIfc4Architecture(opts) : records ? exportIfcSelection(opts, records) : reportOnly ? reportIfc(opts) : exportIfc(opts);
   } catch (error) {
     if (error instanceof Ifc4ArchitectureRefusal) throw new ExportTargetError(error.message);
     if (error instanceof IfcSelectionIdentityError) throw new ExportTargetError(`${error.message} Check the whole export report. Nothing was written.`);
@@ -138,6 +138,7 @@ export const IFC_EXPORT_TARGET: ExportTargetDef<IfcTargetOutput> = {
   },
   write: (input) => {
     const { result, summary, skipped, warnings, counts } = writeForTarget(input);
+    if (!("bytes" in result)) throw new ExportTargetError("The IFC writer returned no download.");
     return {
       bytes: result.bytes,
       fileName: input.fileName ?? `${input.project.number ?? input.project.name}.ifc`,
@@ -150,9 +151,9 @@ export const IFC_EXPORT_TARGET: ExportTargetDef<IfcTargetOutput> = {
       ...(result.report.recordEvidence ? { recordEvidence: result.report.recordEvidence } : {}),
     };
   },
-  // The same writer run as `write`, with the bytes dropped: its counts, warnings and skipped kinds are the file's.
+  // Use the finished graph directly when the requested schema and scope support it.
   report: (input) => {
-    const { result, summary, skipped, warnings, counts } = writeForTarget(input);
+    const { result, summary, skipped, warnings, counts } = writeForTarget(input, true);
     const r = result.report;
     return {
       summary,

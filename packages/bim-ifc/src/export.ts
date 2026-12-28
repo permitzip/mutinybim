@@ -286,6 +286,7 @@ function writtenCoverage(g: StepGraph) {
   const quantities = new Set<number>();
   const products = new Map<number, string>();
   g.each(({ type }, handle) => {
+    if (!type) throw new Error(`STEP handle #${handle} was reserved and never written`);
     if (type === "IFCPROPERTYSET") properties.add(handle);
     else if (type === "IFCELEMENTQUANTITY") quantities.add(handle);
     else if (isElementEntity(type) && !isFeatureElementEntity(type)) {
@@ -1010,9 +1011,16 @@ function recordCatalogue(bag: PropertyBag, profile: NonNullable<ReturnType<typeo
   bag.set("MutinyBIM_Placement", { kind: "number", name: "DrawnSectionArea", value: (sectionProperties(profile.outline).areaMm2 - voidArea) / 1e6, unit: "m2" });
 }
 
+/** Build and check the same graph as a whole-model download. Skip only formatting
+ * the completed graph as STEP lines and allocating the UTF-8 download buffer. */
+export function reportIfc(opts: IfcExportOptions): Pick<IfcExportResult, "report"> {
+  return withModelInForce(opts.model.modelId, () => writeIfc(opts, IFC_SCHEMA, undefined, "report"));
+}
+
+function writeIfc(opts: IfcExportOptions, schema: typeof IFC_SCHEMA, pass: undefined, output: "report"): Pick<IfcExportResult, "report">;
 function writeIfc(opts: IfcExportOptions, schema: typeof IFC_SCHEMA, pass: IdentityPass): IdentityPlan;
 function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SCHEMA>(opts: IfcExportOptions, schema: Schema, pass?: SelectionPass): IfcExportResult<Schema>;
-function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SCHEMA>(opts: IfcExportOptions, schema: Schema, pass?: SelectionPass | IdentityPass): IfcExportResult<Schema> | IdentityPlan {
+function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SCHEMA>(opts: IfcExportOptions, schema: Schema, pass?: SelectionPass | IdentityPass, output?: "report"): IfcExportResult<Schema> | IdentityPlan | Pick<IfcExportResult<Schema>, "report"> {
   const { model } = opts;
   const records = pass?.mode === "selection" ? pass.records : undefined;
   const plan = pass?.mode === "selection" ? pass.plan : undefined;
@@ -3470,15 +3478,13 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
     schemas: [schema],
   };
   if (schema === IFC4_ARCHITECTURE_SCHEMA) assertIfc4ArchitectureGraph(model, g, warnings, guids.byRecord, header);
-  const text = serializeStep(header, g);
-  return {
-    text,
-    bytes: new TextEncoder().encode(text),
-    report: {
-      schema, counts, byEntity, skipped, warnings, coverage, globalIds: guids.byRecord,
-      ...(keptSetsOutOfProfile > 0 ? { notes: [`${keptSetsOutOfProfile === 1 ? "1 set" : `${keptSetsOutOfProfile} sets`} kept from imported IFC files left out: the IFC4 architecture profile writes the model's own fields only. Export IFC4X3_ADD2 to keep them.`] } : {}),
-      ...(evidenceIds ? { recordEvidence: recordEvidence(model, evidenceIds, guids.byRecord, leftOut, records !== undefined) } : {}),
-      ...(workSchedule ? { workSchedule } : {}),
-    },
+  const report: IfcExportReport<Schema> = {
+    schema, counts, byEntity, skipped, warnings, coverage, globalIds: guids.byRecord,
+    ...(keptSetsOutOfProfile > 0 ? { notes: [`${keptSetsOutOfProfile === 1 ? "1 set" : `${keptSetsOutOfProfile} sets`} kept from imported IFC files left out: the IFC4 architecture profile writes the model's own fields only. Export IFC4X3_ADD2 to keep them.`] } : {}),
+    ...(evidenceIds ? { recordEvidence: recordEvidence(model, evidenceIds, guids.byRecord, leftOut, records !== undefined) } : {}),
+    ...(workSchedule ? { workSchedule } : {}),
   };
+  if (output === "report") return { report };
+  const text = serializeStep(header, g);
+  return { text, bytes: new TextEncoder().encode(text), report };
 }
