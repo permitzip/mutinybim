@@ -118,6 +118,8 @@ import {
   partOnPartRef,
   planLevelSync,
   positionOnNewLevel,
+  previewCreationPhase,
+  previewDemolitionPhase,
   previewGroupAssignment,
   previewWallGapRepair,
   querySurfaceElevation,
@@ -152,6 +154,7 @@ import {
   type Command,
   type FloorRoomCoverage,
   type GroupAssignmentReview,
+  type PhaseFieldReview,
   type LevelSyncPlan,
   type LoadAnchor,
   type LoadService,
@@ -2308,6 +2311,16 @@ export const building = {
   groupAssignmentReview(ctx: ScriptContext, spec: { readonly ids: readonly string[]; readonly group: string }): GroupAssignmentReview {
     if (sliceOf(ctx)?.complete !== true) return { ok: false, message: "Include all model kinds (set reads: { all: true }) before reviewing group assignment, so the review sees the current group, category and element locks." };
     return onWorking(ctx, "building.groupAssignmentReview", (model) => previewGroupAssignment(model, spec.ids, spec.group));
+  },
+  /** One review of changing only Built in on the selected ids: a row and reason for each, and a set_element_phases command for the eligible ones. Does not write. */
+  creationPhaseReview(ctx: ScriptContext, spec: { readonly ids: readonly string[]; readonly phase: string }): PhaseFieldReview {
+    if (sliceOf(ctx)?.complete !== true) return { ok: false, message: "Include all model kinds (set reads: { all: true }) before reviewing Built in, so the review sees phase order and the current group, category and element locks." };
+    return onWorking(ctx, "building.creationPhaseReview", (model) => previewCreationPhase(model, spec.ids, spec.phase));
+  },
+  /** One review of setting, or with null clearing, only Demolished in on the selected ids. Does not write. */
+  demolitionPhaseReview(ctx: ScriptContext, spec: { readonly ids: readonly string[]; readonly phase: string | null }): PhaseFieldReview {
+    if (sliceOf(ctx)?.complete !== true) return { ok: false, message: "Include all model kinds (set reads: { all: true }) before reviewing Demolished in, so the review sees phase order and the current group, category and element locks." };
+    return onWorking(ctx, "building.demolitionPhaseReview", (model) => previewDemolitionPhase(model, spec.ids, spec.phase));
   },
   /** Makes the model's levels match the storeys, as one edit (levels are matched by name and height first). */
   syncLevels(ctx: ScriptContext, spec: LevelSyncSpec): void {

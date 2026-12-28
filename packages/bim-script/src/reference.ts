@@ -7133,7 +7133,33 @@ export type GroupAssignmentReview =
       readonly unchanged: number;
       readonly unavailable: number;
       readonly locked: number;
+      /** Each selected record once, in selection order. */
+      readonly rows: readonly BulkReviewRow[];
       readonly command: Extract<EditCommand, { type: "assign_elements_to_group" }> | null;
+    }
+  | { readonly ok: false; readonly message: string };
+/** How one selected record fares in a bulk review: changed by the command, or left out and why. */
+export type BulkReviewStatus = "eligible" | "already_set" | "locked" | "unavailable" | "phase_order";
+/** One selected record in a bulk review; reason says in words why it is left out. */
+export interface BulkReviewRow { readonly id: string; readonly status: BulkReviewStatus; readonly reason?: string }
+/** Read-only review of one phase field (Built in or Demolished in) on a mixed selection. */
+export type PhaseFieldReview =
+  | {
+      readonly ok: true;
+      readonly total: number;
+      readonly field: "phaseCreated" | "phaseDemolished";
+      /** The phase's name, or "Not demolished" when clearing Demolished in. */
+      readonly phaseName: string;
+      readonly eligible: number;
+      readonly unchanged: number;
+      readonly unavailable: number;
+      readonly locked: number;
+      /** Left out because it would be demolished before it is created. */
+      readonly phaseOrder: number;
+      /** Each selected record once, in selection order. */
+      readonly rows: readonly BulkReviewRow[];
+      /** Sets only the reviewed field on the eligible records; null when none can change. */
+      readonly command: Extract<EditCommand, { type: "set_element_phases" }> | null;
     }
   | { readonly ok: false; readonly message: string };
 export interface StarterType { readonly id: string; readonly definition: PartTypeDefinition }

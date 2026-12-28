@@ -1724,6 +1724,7 @@ describe("createShowcaseDemoModel", () => {
       "G-464",
       "G-465",
       "G-466",
+      "G-469",
       "G-700",
       "G-704",
       "G-705",
@@ -2236,6 +2237,10 @@ describe("createShowcaseDemoModel", () => {
         // A grouped schedule row with one locked marker. showcase-grouped-row-locks.test.ts edits the row and undoes it.
         const svg = sceneToSvg(scene).replace(/\u00a0/g, " ");
         for (const text of ["GROUPED ROW EDIT WITH A LOCKED ITEM", "ZONE MARKERS (ONE ROW)", "ZONE MARKERS (EACH ITEM)", "ZM-2"]) expect(svg).toContain(text);
+      } else if (sh.number === "G-469") {
+        // Built in and Demolished in reviewed on the Group assignment review walls and Level 1; phase-field-review.test.ts covers each status.
+        const svg = sceneToSvg(scene).replace(/\u00a0/g, " ").replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+        for (const text of ["BULK PHASE REVIEW", "1 OF 4 WOULD CHANGE", "ALREADY SET", "LOCKED", "PHASE ORDER", "NO PHASE", "Not applied."]) expect(svg).toContain(text);
       } else if (sh.number === "G-461") {
         // What each wall gives whoever looks into it. bim-script's look-inside test asks the same walls.
         const svg = sceneToSvg(scene);

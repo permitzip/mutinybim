@@ -3432,6 +3432,20 @@ export default defineScript({
     topics: ["group", "bulk edit", "lock", "selection", "assignment"],
   },
   {
+    name: "building.creationPhaseReview",
+    summary: "Preview setting Built in (the phase an element is created in) on a mixed selection. Each selected id gets a row: eligible, already_set, locked, unavailable or phase_order (it would be demolished before it is created), with the reason. Returns a set_element_phases command that changes only Built in on the eligible ones, keeping their group and Demolished in. Requires a complete model read and never writes: apply the command only after the person reviews it.",
+    signature: "creationPhaseReview(ctx: ScriptContext, spec: { ids: readonly string[]; phase: string }): PhaseFieldReview",
+    example: kitExampleSource("bulk-phase-review"),
+    topics: ["built in", "phase created", "phase", "bulk edit", "lock", "selection", "phase order", "mixed selection"],
+  },
+  {
+    name: "building.demolitionPhaseReview",
+    summary: "Preview setting Demolished in on a mixed selection, or clearing it with phase: null. Each selected id gets a row: eligible, already_set, locked, unavailable or phase_order (it is built in a later phase), with the reason. Returns a set_element_phases command that changes only Demolished in on the eligible ones, keeping their group and Built in. Requires a complete model read and never writes: apply the command only after the person reviews it.",
+    signature: "demolitionPhaseReview(ctx: ScriptContext, spec: { ids: readonly string[]; phase: string | null }): PhaseFieldReview",
+    example: kitExampleSource("bulk-phase-review"),
+    topics: ["demolished in", "demolition phase", "phase demolished", "phase", "bulk edit", "lock", "selection", "phase order", "mixed selection"],
+  },
+  {
     name: "building.spaceInWalls",
     summary: "A room found from the walls around a point: the kernel traces the enclosure and refuses an open room in words; returns the space's id. Supports optional `use` (catalog id or `PinnedSpaceUse`) and `occupants` with its `occupantsBasis`. Walls ending at or below their level do not bound the room above. See room-rejoin-review. It traces the walls in the script's model, so read them (reads.kinds: [\"wall\"]) unless the script draws them first; the kit stops with \"you didn't read walls\" otherwise.",
     signature: "spaceInWalls(ctx: ScriptContext, spec: { level: string; inside: PlanPoint; number?: string; name?: string; use?: SpaceUseInput; occupants?: number; occupantsBasis?: OccupantsBasis; id?: string }): string",
