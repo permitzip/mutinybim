@@ -154,8 +154,10 @@ function bodyReaches(model: ModelState, el: Extract<BimElement, { readonly posit
       return within(el.position, el.width, box);
     case "column":
       return within(el.position, Math.hypot(el.size.x, el.size.y) / 2, box);
-    case "component":
-      return planBoxesMeet(componentBox(model, el), box);
+    case "component": {
+      const measured = componentBox(model, el);
+      return !measured || planBoxesMeet(measured, box);
+    }
     case "run_fitting": {
       const ports = nothing();
       let reach = 0;
@@ -175,9 +177,10 @@ function bodyReaches(model: ModelState, el: Extract<BimElement, { readonly posit
 function addOnReaches(model: ModelState, el: BimElement, box: PlanBox): boolean {
   const row = kindRowOf(el.kind);
   if (!row?.solid && !row?.shape?.points) return false;
-  return planBoxesMeet(measuredBody(model, el, (own) => {
+  const measured = measuredBody(model, el, (own) => {
     for (const q of row.shape?.points?.(el) ?? []) growBox(own, q);
-  }), box);
+  });
+  return !measured || planBoxesMeet(measured, box);
 }
 
 /**
@@ -206,10 +209,10 @@ function levelHeights(elements: ModelState["elements"]): string {
 }
 
 /** Records never change in place, so a box stands until its record, its type's, a level's height or the add-ons drawing it change. */
-const BODY_BOXES = new WeakMap<BimElement, { readonly type: BimElement | undefined; readonly packs: PackSet; readonly levels: string; readonly box: PlanBox }>();
+const BODY_BOXES = new WeakMap<BimElement, { readonly type: BimElement | undefined; readonly packs: PackSet; readonly levels: string; readonly box: PlanBox | null }>();
 
 /** An element's body in plan, and whatever `placed` adds to it from the record itself. */
-function measuredBody(model: ModelState, el: BimElement, placed: (box: Growing) => void): PlanBox {
+function measuredBody(model: ModelState, el: BimElement, placed: (box: Growing) => void): PlanBox | null {
   const typeId = "typeId" in el ? el.typeId : undefined;
   const type = typeId === undefined ? undefined : model.elements[typeId];
   const packs = activePackSet();
@@ -218,14 +221,16 @@ function measuredBody(model: ModelState, el: BimElement, placed: (box: Growing) 
   if (held && held.type === type && held.packs === packs && held.levels === levels) return held.box;
   // Heights don't matter here, so neither does the floor.
   const solid = elementSolid(model, el, 0);
-  const box = (solid && solidBox(solid)) ?? nothing();
-  placed(box);
+  // An incomplete solid may extend beyond all placement points. Only an absent
+  // solid can safely rely on those points alone. Cache uncertainty as well.
+  const box = solid ? solidBox(solid) : nothing();
+  if (box) placed(box);
   BODY_BOXES.set(el, { type, packs, levels, box });
   return box;
 }
 
 /** A component: its size at any turn, with its class's body (a joined footing's outline reaches past its size). */
-function componentBox(model: ModelState, el: Component): PlanBox {
+function componentBox(model: ModelState, el: Component): PlanBox | null {
   const reach = Math.hypot(el.size.x, el.size.y) / 2;
   return measuredBody(model, el, (box) => {
     growBox(box, { x: el.position.x - reach, y: el.position.y - reach });
