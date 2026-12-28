@@ -17,7 +17,6 @@ import {
   type ModelState,
   type Room,
   type Slab,
-  type Space,
   type Vec2,
 } from "@permitzip/bim-kernel";
 import { activePackSet } from "@permitzip/bim-pack/runtime";
@@ -166,34 +165,35 @@ function roomFloorMm(elements: Elements, room: Room): number {
   return (elementLevel(elements, room)?.elevationMm ?? 0) + roomBody(room).floorOffsetMm;
 }
 
+/** What `read` gives, or `otherwise` when a damaged record can't be read at all. */
+function readOr<T>(read: () => T, otherwise: T): T {
+  try {
+    return read();
+  } catch {
+    return otherwise;
+  }
+}
+
 /** True when the one slab with a shape could be a roof over a slab without one: no room or space with a whole outline shows its use. */
 function maybeRoofAlone(elements: Elements, only: Floor): boolean {
   const onIt = (outline: readonly Vec2[], floorMm: number): boolean => Math.abs(floorMm - only.topMm) <= FLOOR_STEP_MM && overlaps(only, shapeOf(outline));
   const rooms = elementsOfKind(elements, "room");
   const spaces = elementsOfKind(elements, "space");
-  if (rooms.some((room) => isWholeOutline(room.outline) && onIt(room.outline, roomFloorMm(elements, room)))) return false;
-  for (const space of spaces) {
-    // A damaged space can have no bounds at all.
-    const bounds: Space["bounds"] | null = space.bounds;
-    const outline = bounds && "outline" in bounds ? bounds.outline : [];
-    if (isWholeOutline(outline) && onIt(outline, elementLevel(elements, space)?.elevationMm ?? 0)) return false;
-  }
+  if (rooms.some((room) => readOr(() => isWholeOutline(room.outline) && onIt(room.outline, roomFloorMm(elements, room)), false))) return false;
+  if (spaces.some((space) => readOr(() => "outline" in space.bounds && isWholeOutline(space.bounds.outline) && onIt(space.bounds.outline, elementLevel(elements, space)?.elevationMm ?? 0), false))) return false;
   return only.raisedMm > FLOOR_STEP_MM || rooms.length + spaces.length > 0 || elementsOfKind(elements, "wall").length > 0;
 }
 
 /**
  * The slabs that may lie below `topMm`. A missing outline cannot establish overlap, so this only checks the same vertical
- * separation as the roof test.
+ * separation as the roof test. One whose level or height can't be read cannot rule out a deck.
  */
 function slabsBelow(elements: Elements, missing: readonly Slab[], topMm: number): Slab[] {
-  return missing.filter((slab) => {
-    if (topMm === -Infinity) return false;
-    // Damaged records can lack a usable level too. They cannot rule out a deck.
-    if (slab.partition?.level !== undefined && typeof slab.partition.level !== "string") return true;
+  if (topMm === -Infinity) return [];
+  return missing.filter((slab) => readOr(() => {
     const level = elementLevel(elements, slab);
-    if (!level) return true;
-    return level.elevationMm + slabTopRange({ ...slab, outline: [] }).lowMm < topMm - FLOOR_STEP_MM;
-  });
+    return !level || !(level.elevationMm + slabTopRange({ ...slab, outline: [] }).lowMm >= topMm - FLOOR_STEP_MM);
+  }, true));
 }
 
 /**
