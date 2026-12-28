@@ -6,6 +6,7 @@ import { SHOWCASE_SITE_AERIAL_BOUNDS, SHOWCASE_SITE_AERIAL_CREDIT, SHOWCASE_SITE
 import { boxFromAabb, lengthLabelText, modelAnchor, OPENING_SHAPE_KEY, OPENING_SILL_KEY, reviewPartition, roundBore } from "@permitzip/bim-kernel";
 import { showcaseSiteDem } from "./showcase-site-dem";
 import {
+  asElementId,
   AUTO_TAG_CATEGORIES,
   serviceById,
   systemLineCode,
@@ -6405,7 +6406,7 @@ function buildShowcase(modelId: string): ModelState {
   const lawnWallY = northCurbY + HALF_EXT;
 
   const proposedGradeMm = (xFt: number, yFt: number, fallbackFt: number): number => {
-    const hit = querySurfaceElevation(m.elements, xFt * FT, yFt * FT, { elementId: proposedTin.id as never });
+    const hit = querySurfaceElevation(m.elements, xFt * FT, yFt * FT, { elementId: asElementId(proposedTin.id) });
     return Math.round(hit ? hit.elevationMm : fallbackFt * FT);
   };
   const pavedRimMm = (xFt: number, yFt: number, fallbackFt: number): number =>
@@ -6549,7 +6550,7 @@ function buildShowcase(modelId: string): ModelState {
   // south apron, and a surveyed meet-existing shot at the west edge. Each sits on its own TIN's grade and prints
   // in project elevations on C-101 and in NAVD88 on C-106; `civil.build_grading_surface` takes them as TIN vertices.
   const existingGradeMm = (xFt: number, yFt: number): number => {
-    const hit = querySurfaceElevation(m.elements, xFt * FT, yFt * FT, { elementId: existingTin.id as never });
+    const hit = querySurfaceElevation(m.elements, xFt * FT, yFt * FT, { elementId: asElementId(existingTin.id) });
     if (!hit) throw new Error(`showcase: no existing grade at ${xFt}, ${yFt} ft`);
     return Math.round(hit.elevationMm);
   };
@@ -6632,7 +6633,7 @@ function buildShowcase(modelId: string): ModelState {
   ) =>
     stationsFt.map((staFt) => {
       const p = xyAtStationFt(staFt);
-      const hit = querySurfaceElevation(m.elements, p.x * FT, p.y * FT, { elementId: surfaceId as never });
+      const hit = querySurfaceElevation(m.elements, p.x * FT, p.y * FT, { elementId: asElementId(surfaceId) });
       return { stationMm: Math.round(staFt * FT), elevationMm: Math.round(hit ? hit.elevationMm : fallbackElevFt * FT) };
     });
 

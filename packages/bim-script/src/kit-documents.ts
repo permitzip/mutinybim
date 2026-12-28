@@ -3599,7 +3599,7 @@ export const documents = {
     });
     const record = { ...(spec.notation ? { notation: spec.notation } : {}), ...(spec.references ? { references } : {}) };
     if (Object.keys(record).length === 0) throw new ScriptRunError("documents.structuralAnnotation: give a notation, references, or both.");
-    ctx.edit({ type: "set_view_properties", viewId, props: { structuralAnnotation: record } } as never);
+    ctx.edit({ type: "set_view_properties", viewId, props: { structuralAnnotation: record } });
   },
   /**
    * How a plan prints its grid heads (`view.props.gridHeads`). New plans jog overlapping bubbles apart in the
@@ -5573,9 +5573,9 @@ export const documents = {
       }
       const out = detailUpdateCommand(model, viewId, definition, { idPrefix: ctx.id("upd"), replaceLocalChanges: opts?.replaceLocalChanges === true, source: { ...source, placedDigest: detailDrawingDigest(definition) } });
       if (!out.ok) throw new ScriptRunError(out.message);
-      return out.command.commands as readonly Record<string, unknown>[];
+      return out.command.commands;
     });
-    for (const step of planned) ctx.edit(step as never);
+    for (const step of planned) ctx.edit(step);
     return { itemCount: definition.items.length };
   },
   /** Lists available specification sheets, live discipline legends, and 2D detail assemblies from the built-in library and active packs. */
