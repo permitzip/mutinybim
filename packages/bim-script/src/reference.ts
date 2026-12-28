@@ -14198,6 +14198,30 @@ export interface QuantityChangeSpec { readonly added: readonly string[] }
 export interface QuantityChangeRead { readonly present: readonly string[]; readonly missing: readonly string[]; readonly lines: readonly QuantityDeltaEvidence[]; readonly digest: string }
 export interface QuantityChangeBlockSpec extends QuantityChangeSpec { readonly from: string; readonly to: string }
 export interface QuantityChangeBlock { readonly template: string; readonly options: Readonly<Record<string, string>> }
+export interface BidPackageDef {
+  readonly id: string; readonly label?: string; readonly system?: string; readonly codes?: readonly string[];
+  readonly exclude?: readonly string[]; readonly include?: readonly string[];
+}
+export interface BidPackageOptions { readonly system?: string; readonly phaseId?: string }
+export type BidPackageWork = "new" | "demolition";
+export interface BidPackageLine {
+  readonly key: string; readonly work: BidPackageWork; readonly groupKey: string; readonly groupLabel: string;
+  readonly measure: string; readonly measureKind: string; readonly value: number; readonly unit: string; readonly elementIds: readonly string[];
+}
+export interface BidPackageResult {
+  readonly id: string; readonly label: string; readonly system: string | null; readonly codes: readonly string[];
+  readonly exclude: readonly string[]; readonly include: readonly string[]; readonly lines: readonly BidPackageLine[];
+  readonly elementIds: readonly string[]; readonly unmatchedCodes: readonly string[];
+}
+export interface BidPackageDoubleAssignment { readonly elementId: string; readonly packageIds: readonly string[]; readonly lines: readonly BidPackageLine[] }
+export interface BidPackageNamedProblem { readonly packageId: string; readonly elementId: string; readonly list: "include" | "exclude"; readonly reason: "not_in_model" | "not_measured" | "not_in_codes" }
+export interface BidPackageSplit {
+  readonly packages: readonly BidPackageResult[]; readonly unassigned: readonly BidPackageLine[]; readonly uncoded: readonly BidPackageLine[];
+  readonly doubleAssigned: readonly BidPackageDoubleAssignment[]; readonly empty: readonly string[];
+  readonly namedProblems: readonly BidPackageNamedProblem[]; readonly groupedBy: string | null;
+  readonly measuredElements: number; readonly spacesLeftOut: number;
+}
+export interface BidPackagesBlock { readonly template: string; readonly options: Readonly<Record<string, string>> }
 export interface VersionDeltaSpec { readonly from?: string; readonly to?: string }
 export interface VersionDelta {
   readonly fromVersion: string; readonly toVersion: string; readonly fromName: string; readonly toName: string;

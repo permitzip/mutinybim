@@ -587,6 +587,20 @@ export default defineScript({
     example: kitExampleSource("quantity-change-block"),
   },
   {
+    name: "cost.bidPackages",
+    summary: "Split the model's work into bid packages by trade and check that every takeoff line lands in exactly one. A package is { id, label?, system?, codes?, exclude?, include? }: code prefixes in one code system (\"03\" takes \"03 30 00\"; a prefix is matched exactly as written), elements taken out by id, elements put in by id. Returns each package's lines (takeoff key, group, measure, value, unit, elementIds), then unassigned (lines in no package whose elements carry a code the packages read: a gap), uncoded (lines in no package with no code in any package's system), doubleAssigned (elements in two or more packages, with the packages), empty (packages with no lines), namedProblems (ids named that are not in the model, have no work measured, or are excluded but no code takes them) and each package's unmatchedCodes. Work is what pricing counts; phaseId splits one phase alone. Rooms and spaces are left out and counted. An empty list puts every line in no package; unknown keys, empty prefixes, duplicate ids and an id both excluded and included are refused. Packages are inputs: nothing is stored and no money is read. Needs reads: { all: true }.",
+    signature: "bidPackages(ctx: ScriptContext, packages: readonly BidPackageDef[], options?: BidPackageOptions): BidPackageSplit",
+    topics: ["cost", "bid package", "bid packages", "trade", "scope", "scope split", "subcontractor", "cost code", "csi", "masterformat", "coverage", "gap", "double counted", "procurement", "5d"],
+    example: kitExampleSource("bid-packages"),
+  },
+  {
+    name: "cost.bidPackagesBlock",
+    summary: "A live bid package coverage table for a sheet (Showcase G-990). Pass the same packages and options as cost.bidPackages; hand the returned template and options to documents.placeCalcBlock. The block stores only the packages and the phase, and splits the model again each time the sheet draws or prints, so a new element, a changed code or a delete changes the printed lines. It lists the packages, each package's lines with quantities, the coverage check and the lines in no package. Quantities and element counts only, never amounts. At most 40 packages; a code prefix can't contain \";\" and an id can't contain \",\"; each package's codes or ids must fit in 400 characters.",
+    signature: "bidPackagesBlock(packages: readonly BidPackageDef[], options?: BidPackageOptions): BidPackagesBlock",
+    topics: ["cost", "bid package", "trade", "coverage", "live block", "calc block", "sheet", "placeCalcBlock", "G-990"],
+    example: kitExampleSource("bid-packages"),
+  },
+  {
     name: "cost.roofEdges",
     summary: "Measure ridge, hip, valley, eave and rake lengths of roofs, in mm along the slope, less the roof's own openings. For ridge cap, valley metal, eave drip edge and rake trim. Works on flat, shed, gable, hip and slope-zone roofs. totalsMm adds each kind; edges gives every one with its plan ends, plan length and the length openings took out. A shed's high side is high_edge and a face with no slope has flat_edge. Edges that fit none have kind null with a reason: pitch_change, step or skew_edge, and add up in unclassifiedMm. A step is where two faces part in height. They can slope differently along it, so it has a plan length only: lengthMm is null, and steps add up in stepPlanMm instead. Each roof is measured alone: where two roofs meet no valley is invented, and roofsNearby names the other roofs over the same plan to check by hand. notMeasured names a roof whose faces don't match its outline, such as a hip on an L shape. Opening perimeters, flashing laps and waste are not included. Needs reads: { all: true }. Reads only.",
     signature: "roofEdges(ctx: ScriptContext, spec?: { readonly roofIds?: readonly string[] }): RoofEdgeTakeoff",
@@ -4019,6 +4033,13 @@ export default defineScript({
     signature: "deleteTagStyle(ctx: ScriptContext, styleId: string): void",
     example: layout(`    const style = documents.tagStyle(ctx, { name: "Temp tag style", lines: ["{mark}"] });\n    documents.deleteTagStyle(ctx, style);`, "{}"),
     topics: ["tag style", "delete tag style", "remove tag style"],
+  },
+  {
+    name: "documents.setPrintCapitals",
+    summary: "Chooses project-wide capital lettering for drawings in the editor, PDF, SVG and CAD. The default preserves existing lettering. Capitals retain symbols such as mA and kPa. The original text stays in the model. Check wrapping and fit before issue.",
+    signature: "setPrintCapitals(ctx: ScriptContext, capitals: boolean): void",
+    example: layout(`    documents.setPrintCapitals(ctx, true);`, "{}"),
+    topics: ["capitals", "uppercase", "lettering", "print"],
   },
   {
     name: "documents.textStyle",
