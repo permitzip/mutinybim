@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  clipPolygonToConvex, convexHull2D, elementsOfKind, elementValues, inspectPlanRings, modelLevels, organizationOf, phaseDemolishedOf, phasesCoexist, recordsOfKinds, resolveLevelRef, slabIsSloped, slabTopAt,
+  areaPlacementMatchesOutline, clipPolygonToConvex, convexHull2D, elementsOfKind, elementValues, inspectPlanRings, isLiveElement, measuredPlanRings, modelLevels, organizationOf, phaseDemolishedOf, phasesCoexist, recordsOfKinds, resolveLevelRef, slabIsSloped, slabTopAt,
   type BimElement, type ModelState, type Slab, type Vec2,
 } from "@permitzip/bim-kernel";
 import { elementShape, verticalSpan, type Aabb, type Convex } from "@permitzip/bim-pack/runtime";
@@ -87,8 +87,16 @@ export function planBounds(points: readonly Vec2[]) {
 
 type Height = { readonly z: number; readonly from: SweptSolidCounts["heightsFrom"][number] };
 
+// A known opening leaves the lower pavement in play. An unreadable one cannot establish support.
+function pavementOpenings(slab: Slab): readonly (readonly Vec2[])[] | null {
+  const placement = slab.placement;
+  if (placement?.kind !== "area" || placement.holes === undefined) return [];
+  if (!areaPlacementMatchesOutline(slab.outline, placement)) return null;
+  return measuredPlanRings(slab)?.holes ?? null;
+}
+
 /** The pavement height at a plan point, for a vehicle body standing at `rect`. */
-function pavementReader(model: SolidsModel, options: { readonly surfaceId?: string | undefined; readonly pathId?: string | undefined }) {
+function pavementReader(model: SolidsModel, stands: (el: BimElement) => boolean, options: { readonly surfaceId?: string | undefined; readonly pathId?: string | undefined }) {
   const elevationOf = levelElevation(model);
   const topOf = (slab: Slab) => {
     const level = slab.placement?.levelId ? model.elements[slab.placement.levelId] : undefined;
@@ -96,7 +104,7 @@ function pavementReader(model: SolidsModel, options: { readonly surfaceId?: stri
     return (p: Vec2) => floor + slabTopAt(slab, p);
   };
   const site = [...elementsOfKind(model.elements, "slab")]
-    .filter((slab) => isSiteSlab(model.elements, slab))
+    .filter((slab) => stands(slab) && isSiteSlab(model.elements, slab))
     .map((stored) => {
       const slab = withSoundCorners(stored);
       // Only edges between two stored corners: dropping a corner must not draw a new edge across the gap.
@@ -104,13 +112,14 @@ function pavementReader(model: SolidsModel, options: { readonly surfaceId?: stri
       // A ramp's low corner sets the entire plane, even when only the placement retained it.
       const rings = slab !== stored && slabIsSloped(stored) ? inspectPlanRings(stored) : null;
       const plane = rings ? { ...stored, outline: rings.outline } : slab;
-      return { slab, top: topOf(plane), edges, damaged: slab !== stored };
+      const holes = pavementOpenings(stored);
+      return { slab, top: topOf(plane), edges, holes: holes ?? [], damaged: slab !== stored || holes === null };
     });
-  const surfaces = [...recordsOfKinds(model.elements, [GRADING_SURFACE_KIND])]
+  const surfaces = recordsOfKinds(model.elements, [GRADING_SURFACE_KIND]).filter(stands)
     .sort((a, b) => Number(isProposed(b)) - Number(isProposed(a)))
     .flatMap((el) => gradingSurfaceQuery(el) ?? []);
   const selected = options.surfaceId === undefined ? undefined : model.elements[options.surfaceId];
-  const chosen = selected && String(selected.kind) === GRADING_SURFACE_KIND ? gradingSurfaceQuery(selected) : null;
+  const chosen = selected && String(selected.kind) === GRADING_SURFACE_KIND && stands(selected) ? gradingSurfaceQuery(selected) : null;
   const path = options.pathId === undefined ? undefined : model.elements[options.pathId];
   const datum = elevationOf(path?.partition?.level ?? "") ?? groundLevelOf(model.elements)?.elevationMm ?? 0;
 
@@ -122,7 +131,10 @@ function pavementReader(model: SolidsModel, options: { readonly surfaceId?: stri
       const p = { x: ((fl.x + fr.x) * (1 - t) + (rl.x + rr.x) * t) / 2, y: ((fl.y + fr.y) * (1 - t) + (rl.y + rr.y) * t) / 2 };
       let best: (typeof site)[number] | undefined;
       // A gap can leave real curb edges, but no closed pavement to raise the vehicle.
-      for (const s of site) if (!s.damaged && pointInPolygon(p, s.slab.outline) && (!best || s.top(p) > best.top(p))) best = s;
+      for (const s of site) {
+        if (s.damaged || !pointInPolygon(p, s.slab.outline) || s.holes.some((hole) => pointInPolygon(p, hole))) continue;
+        if (!best || s.top(p) > best.top(p)) best = s;
+      }
       return best ? [best] : [];
     });
     return (p: Vec2, self: string): Height => {
@@ -195,13 +207,16 @@ export function solidsUnderVehicle(
     readonly solidsNear?: ((box: Aabb) => Iterable<ModelSolid>) | undefined;
   },
 ): { readonly hits: readonly SweptSolidHit[]; readonly counts: SweptSolidCounts } {
-  const { site, under } = pavementReader(model, options);
   const org = organizationOf({ elements: model.elements, connections: model.connections ?? [] });
   const path = options.pathId === undefined ? undefined : model.elements[options.pathId];
+  // The ground and the obstacles must stand in the same phases as the route.
   const stands = (el: BimElement) => {
+    if (!isLiveElement(el)) return false;
     if (el.phaseDemolished === undefined && path?.phaseDemolished === undefined) return true;
     return path ? phasesCoexist(org, path, el) : phaseDemolishedOf(org, el) === null;
   };
+
+  const { site, under } = pavementReader(model, stands, options);
 
   // The corners run clockwise. Clipping wants the ring the other way.
   const bodies = rects.map((rect) => ({ ring: [...rect].reverse(), height: under(rect), ...planBounds(rect) }));
