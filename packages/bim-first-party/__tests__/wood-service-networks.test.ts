@@ -338,3 +338,35 @@ it("refreshes clearance beyond the first move during search and when replaying a
   expect((await ask(790)).suggestions.some(twoMoves)).toBe(true);
   await expect(replayNear(790)).rejects.toThrow(/changed since this was suggested/);
 }, 90_000);
+
+it("keeps a fitted linked pipe in reach when its mesh falls short of the cylinder", async () => {
+  const m = await run(EMPTY, (ctx) => {
+    levels(ctx);
+    routes.along(ctx, { level: ids.l1!, domain: "pipe", size: routes.pipe(inch(1), "copper"), system: water("s-free", "Free"), height: ft(4), points: [at(0, 0), at(0, 10)] });
+  });
+  const links = (gap: number, half: number): LinkedSurfaceSource[] => {
+    // 1 in. copper has a 28.575 mm outside diameter. The linked pipe has a 600 mm radius.
+    const x = 28.575 / 2 + gap + 600, z = 1219.2;
+    return [{ modelId: "services", label: "Services", elements: [{
+      globalId: "main", name: "Water main", ifcClass: "IFCPIPESEGMENT", kind: "pipe",
+      box: [x - half, 500, z - half, x + half, 2500, z + half],
+      straight: { from: [x, 500, z], to: [x, 2500, z], shape: "round", widthMm: 1200, heightMm: 1200 },
+    }] }];
+  };
+  const ask = async (gap: number, half: number) => {
+    let got: NetworkRouteSuggestions | undefined;
+    expect(await edits(m, (ctx) => {
+      got = structural.suggestNetworkRoutes(ctx, { of: "Free", clearance: units.mm(40), reach: units.mm(10) });
+    }, links(gap, half))).toEqual([]);
+    return got!;
+  };
+  // Turning the octagon by half a facet pulls its bounds in by 45.67 mm on each side.
+  const rotated = 600 * Math.cos(Math.PI / 8);
+  const aligned = await ask(39, 600), turned = await ask(39, rotated);
+  expect(aligned.conflicts).toHaveLength(1);
+  expect(turned.conflicts).toEqual(aligned.conflicts);
+  expect(turned.status).toBe("found");
+  const moved = await edits(m, (ctx) => { structural.useNetworkRoute(ctx, turned, turned.suggestions[0]!); }, links(39, rotated));
+  expect(runsOf(apply(m, moved), "s-free")[0]?.start.x).toBeLessThanOrEqual(-1);
+  expect((await ask(41, rotated)).status).toBe("not_needed");
+});
