@@ -1514,7 +1514,7 @@ export function renderTagStyleLines(model: Pick<ModelState, "elements"> & { read
     const parsed = parseFieldTemplate(kept.template);
     if (parsed.ok) {
       const filled = fillTemplate(parsed.parts, (path) => tagFieldValue(model, el, path, opts));
-      if ((filled.any || kept.keep) && filled.text.trim()) out.push(filled.text.trim());
+      if ((filled.any || kept.keep) && filled.text.trim()) out.push(...filled.text.trim().split("\n"));
       continue;
     }
     const fields = tagTemplateFields(line);
@@ -1524,7 +1524,8 @@ export function renderTagStyleLines(model: Pick<ModelState, "elements"> & { read
       if (v) any = true;
       return v;
     });
-    if (any && text.trim()) out.push(text.trim());
+    // A field may wrap its own long text, a slab note say: each line of it is a line of the tag.
+    if (any && text.trim()) out.push(...text.trim().split("\n"));
   }
   if (out.length > 0 && opts.prefix) out[0] = `${opts.prefix}${out[0]}`;
   if (out.length > 0 && opts.suffix) out[out.length - 1] = `${out[out.length - 1]}${opts.suffix}`;
@@ -1543,9 +1544,9 @@ export function tagStyleCategoryOf(model: Pick<ModelState, "elements">, el: BimE
     if (cat === "mechanical_equipment" || cat === "electrical_equipment") return "equipment";
     return "part";
   }
-  // Beams, columns and footings: a style names them only when someone made one, so a model with none draws as before.
+  // Beams, columns, slabs and foundations: a pack's default style or one someone made names them. A mat drawn as a slab is a footing.
   const member = memberCategoryOf(el);
-  if (member === "beam" || member === "column" || member === "footing") return member;
+  if (member === "beam" || member === "column" || member === "slab" || member === "footing") return member;
   return addOnTagCategory(el);
 }
 

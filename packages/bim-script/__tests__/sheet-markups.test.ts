@@ -111,6 +111,28 @@ describe("bim-script markups kit & ctx.render", () => {
     expect(sheets[0]!.openCount).toBe(1);
   });
 
+  it("reads ordered paper points on request, including off-plan ink, without changing default reports", async () => {
+    const points = Array.from({ length: 500 }, (_, i) => ({ x: 50 - i * 0.01, y: 20 }));
+    const model = runCmd(makeModel(), { type: "add_sheet_markup", itemId: "long", sheetId: "sheet-m101",
+      points, markup: { status: "resolved" } });
+    const script = defineScript({
+      kind: "layout", reads: { kinds: ["sheet", "drawing_item"] }, parameters: {},
+      run(ctx) {
+        const [summary] = markups.list(ctx, "M-101", { status: "resolved" });
+        const marks = markups.list(ctx, "M-101", { status: "resolved", includePaperPoints: true });
+        const ink = marks[0]?.paperPointsMm;
+        ctx.report("default", summary);
+        ctx.report("ink", [marks.length, ink?.length, ink?.[0], ink?.[212], ink?.[499]]);
+      },
+    });
+    const output = await runScript(script, { slice: sliceModel(model, script.manifest.reads, [], FEATURES), values: {}, scriptHash: "ink" });
+    if (output.kind !== "edits") throw new Error("Expected review reads");
+    expect(output.steps).toBe(0);
+    expect(output.report?.[0]?.value).toMatchObject({ id: "long", pointCount: 500, viewports: [] });
+    expect(output.report?.[0]?.value).not.toHaveProperty("paperPointsMm");
+    expect(output.report?.[1]?.value).toEqual([1, 500, { x: 50, y: 20 }, { x: 47.88, y: 20 }, { x: 45.01, y: 20 }]);
+  });
+
   it("frames a later note edit in queued close-ups without changing explicit or full-sheet renders", async () => {
     const model = makeModel();
     const manual = { min: { x: 270, y: 225 }, max: { x: 340, y: 275 } };

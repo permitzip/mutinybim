@@ -9,6 +9,7 @@ import { SLOPE_TIE_IN_OPTIONS, type CivilSlopeTieIn, type CivilSlopeTieInSpec, t
 import { plantingLayout, type CivilPlantingLayout, type CivilPlantingLayoutSpec } from "./civil-planting";
 import { documents } from "./kit-documents";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
+import { lengthOptionIn } from "./length-option";
 import { levelOf } from "./levels";
 import { ScriptReadError, sliceHoldsAll } from "./slice";
 import { onWorking, sliceOf } from "./working";
@@ -29,31 +30,15 @@ import { markSafetyZone, safetyZones, type MarkSafetyZoneSpec, type SafetyZoneSe
  * `civil.grading_diagnostics`), and sheet charts (`civil.inlet_capacity_curve`).
  */
 
-function lengthMm(value: Measure | number, what: string): number {
-  if (typeof value === "number") {
-    if (!Number.isFinite(value)) throw new ScriptRunError(`${what} must be a finite number.`);
-    return Math.round(value * 1000) / 1000;
-  }
-  if (value.kind !== "length") throw new ScriptRunError(`${what} must be a length measure, got ${value.kind}.`);
-  return Math.round(measureIn(value, "mm") * 1000) / 1000;
-}
+const lengthMm = (value: Measure | number, what: string) => Math.round(lengthOptionIn(value, "mm", what) * 1000) / 1000;
+const lengthFt = (value: Measure | number, what: string) => lengthOptionIn(value, "ft", what);
+const lengthIn = (value: Measure | number, what: string) => lengthOptionIn(value, "in", what);
 
-function lengthFt(value: Measure | number, what: string): number {
-  if (typeof value === "number") {
-    if (!Number.isFinite(value)) throw new ScriptRunError(`${what} must be a finite number.`);
-    return value;
-  }
-  if (value.kind !== "length") throw new ScriptRunError(`${what} must be a length measure, got ${value.kind}.`);
-  return measureIn(value, "ft");
-}
-
-function lengthIn(value: Measure | number, what: string): number {
-  if (typeof value === "number") {
-    if (!Number.isFinite(value)) throw new ScriptRunError(`${what} must be a finite number.`);
-    return value;
-  }
-  if (value.kind !== "length") throw new ScriptRunError(`${what} must be a length measure, got ${value.kind}.`);
-  return measureIn(value, "in");
+/** A minimum a check measures against. A damaged one must stop the script: read as zero, it would pass everything. */
+function minimumIn(value: Measure | number, unit: "ft" | "in", what: string): number {
+  const amount = lengthOptionIn(value, unit, what);
+  if (amount < 0) throw new ScriptRunError(`${what} must be a length of zero or more.`);
+  return amount;
 }
 
 function areaAcres(value: Measure | number, what: string): number {
@@ -209,6 +194,8 @@ export interface CivilGroundcoverSpec {
 const SITE_PLACEMENT_KEYS = { level: true, at: true, rotationDeg: true, onSlab: true, mark: true, id: true } as const;
 const STORM_DEPTH_OPTIONS = knownOptionKeys<NonNullable<CivilDesignStormSpec["depths"]>[number]>({ durationMin: true, depth: true });
 const DESIGN_STORM_OPTIONS = knownOptionKeys<CivilDesignStormSpec>({ durationMin: true, stepMin: true, returnPeriodYr: true, depths: true });
+const SITE_DIAGNOSTICS_OPTIONS = knownOptionKeys<CivilSiteDiagnosticsSpec>({ surfaceId: true, minCoverFt: true, minVerticalClearanceIn: true, minHorizontalClearanceFt: true });
+const SITE_UTILITIES_OPTIONS = knownOptionKeys<CivilSiteUtilitiesSpec>({ surfaceId: true, waterCover: true, sewerCover: true, stormCover: true, dryCover: true, minHorizontalSep: true, minVerticalSep: true });
 const PLANT_SPREAD_OPTIONS = knownOptionKeys<CivilPlantSpreadSpec>({ plantIds: true, parcelIds: true });
 const PLANT_OPTIONS = knownOptionKeys<CivilPlantSpec>({ ...SITE_PLACEMENT_KEYS, species: true, trunkHeight: true, frondLength: true, plantHeight: true, length: true, width: true });
 const CLEAR_VISION_OPTIONS = knownOptionKeys<CivilClearVisionSpec>({ corner: true, ends: true, band: true, above: true, basis: true, ignore: true });
@@ -771,6 +758,13 @@ export interface CivilSanitaryHydraulicsSpec {
   readonly manningN?: number;
   readonly material?: string;
   readonly pipeRole?: "main" | "lateral";
+}
+
+export interface CivilSiteDiagnosticsSpec {
+  readonly surfaceId?: string;
+  readonly minCoverFt?: number;
+  readonly minVerticalClearanceIn?: number;
+  readonly minHorizontalClearanceFt?: number;
 }
 
 export interface CivilSiteUtilitiesSpec {
@@ -1636,8 +1630,10 @@ export const civil = {
   },
 
   /** Reads pipe cover depths and 3D utility crossing clearances (`civil.site_diagnostics`). */
-  siteDiagnostics(ctx: ScriptContext, options: { readonly surfaceId?: string } = {}): unknown {
-    return ctx.read("civil.site_diagnostics", options);
+  siteDiagnostics(ctx: ScriptContext, options: CivilSiteDiagnosticsSpec = {}): unknown {
+    assertKnownOptions(options, SITE_DIAGNOSTICS_OPTIONS, "civil.siteDiagnostics");
+    const { surfaceId, minCoverFt, minVerticalClearanceIn, minHorizontalClearanceFt } = options;
+    return ctx.read("civil.site_diagnostics", { surfaceId, minCoverFt, minVerticalClearanceIn, minHorizontalClearanceFt });
   },
 
   /**
@@ -2011,14 +2007,15 @@ export const civil = {
 
   /** Reads site utility pipes, appurtenances, cover checks, water-sewer separation crossings, building handoffs, and quantity takeoffs (`civil.site_utilities`). */
   siteUtilities(ctx: ScriptContext, options: CivilSiteUtilitiesSpec = {}): unknown {
+    assertKnownOptions(options, SITE_UTILITIES_OPTIONS, "civil.siteUtilities");
     return ctx.read("civil.site_utilities", {
       ...(options.surfaceId !== undefined ? { surfaceId: options.surfaceId } : {}),
-      ...(options.waterCover !== undefined ? { waterCoverFt: lengthFt(options.waterCover, "Water cover") } : {}),
-      ...(options.sewerCover !== undefined ? { sewerCoverFt: lengthFt(options.sewerCover, "Sewer cover") } : {}),
-      ...(options.stormCover !== undefined ? { stormCoverFt: lengthFt(options.stormCover, "Storm cover") } : {}),
-      ...(options.dryCover !== undefined ? { dryCoverFt: lengthFt(options.dryCover, "Dry utility cover") } : {}),
-      ...(options.minHorizontalSep !== undefined ? { minHorizontalSepFt: lengthFt(options.minHorizontalSep, "Min horizontal separation") } : {}),
-      ...(options.minVerticalSep !== undefined ? { minVerticalSepIn: lengthIn(options.minVerticalSep, "Min vertical separation") } : {}),
+      ...(options.waterCover !== undefined ? { minWaterCoverFt: minimumIn(options.waterCover, "ft", "civil.siteUtilities waterCover") } : {}),
+      ...(options.sewerCover !== undefined ? { minSanitaryCoverFt: minimumIn(options.sewerCover, "ft", "civil.siteUtilities sewerCover") } : {}),
+      ...(options.stormCover !== undefined ? { minStormCoverFt: minimumIn(options.stormCover, "ft", "civil.siteUtilities stormCover") } : {}),
+      ...(options.dryCover !== undefined ? { minDryUtilityCoverFt: minimumIn(options.dryCover, "ft", "civil.siteUtilities dryCover") } : {}),
+      ...(options.minHorizontalSep !== undefined ? { minHorizontalSeparationFt: minimumIn(options.minHorizontalSep, "ft", "civil.siteUtilities minHorizontalSep") } : {}),
+      ...(options.minVerticalSep !== undefined ? { minVerticalSeparationIn: minimumIn(options.minVerticalSep, "in", "civil.siteUtilities minVerticalSep") } : {}),
     });
   },
 

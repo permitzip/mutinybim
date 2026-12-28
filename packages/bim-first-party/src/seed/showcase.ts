@@ -171,7 +171,7 @@ import {
   WATER_HEATER_SCHEDULE,
   WATER_PRESSURE_LOSS_TEMPLATE_ID,
 } from "@permitzip/bim-pack-plumbing";
-import { BEAM_SCHEDULE, COLUMN_SCHEDULE, CREATE_COLUMN_HEAD_CONTACT, FOOTING_SCHEDULE, PRESTRESSED_MEMBER_EXAMPLE, PRESTRESSED_MEMBER_SHEET_ID, ROOF_ORDINARY_USE, SPREAD_FOOTING_SHEET_ID, sectionById, structureOnlyCategoryOverrides } from "@permitzip/bim-pack-structural";
+import { BEAM_SCHEDULE, COLUMN_SCHEDULE, CREATE_COLUMN_HEAD_CONTACT, FND_KEYS, FOUNDATION_TYPE_CLASS, FOOTING_SCHEDULE, PAD_FOOTING_SCHEDULE, PRESTRESSED_MEMBER_EXAMPLE, PRESTRESSED_MEMBER_SHEET_ID, ROOF_ORDINARY_USE, SPREAD_FOOTING_SHEET_ID, sectionById, structureOnlyCategoryOverrides } from "@permitzip/bim-pack-structural";
 import { installFirstPartyAddOns } from "../index";
 import { publicationMetadataShowcaseCommands } from "./publication-metadata-showcase";
 import { SHOWCASE_ISSUE_VARIANT_COMMANDS } from "./showcase-issue-variants";
@@ -219,7 +219,7 @@ import { SHOWCASE_SHEET_MARKUPS } from "./showcase-markups";
 import { appendShowcaseDetails } from "./showcase-details";
 import { appendShowcasePrecastDetails } from "./showcase-precast-details";
 import { appendShowcaseStepSymbol } from "./showcase-step-symbol";
-import { appendShowcaseFootingStep, FOOTING_STEP_GROUP } from "./showcase-footing-step";
+import { FOOTING_STEP_GROUP, appendShowcaseFootingStep } from "./showcase-footing-step";
 import { showcaseAssetBasisPlate } from "./showcase-asset-basis";
 import { showcaseTechnicalRoomPlate } from "./showcase-technical-room";
 import { showcaseSpaceRegionReview } from "./showcase-space-region";
@@ -357,6 +357,7 @@ import { showcaseQuantityAllowanceSheet } from "./showcase-quantity-allowance";
 import { showcaseLinkedRoomDataSheet } from "./showcase-linked-rooms";
 import { showcaseScanToWallsSheet } from "./showcase-scan";
 import { showcaseIfcRooms, showcaseIfcRoomsSheet } from "./showcase-ifc-rooms";
+import { showcaseIfcClassificationSheet } from "./showcase-ifc-classification";
 import { showcaseHiddenLinkedElementsSheet } from "./showcase-hidden-linked-elements";
 import { showcaseLocalLinkedObjectsSheet } from "./showcase-local-linked-objects";
 import { showcaseLinkedPropertiesAdviceSheet } from "./showcase-linked-properties-advice";
@@ -434,7 +435,7 @@ import { PART_LEVEL_GROUP, PART_LEVEL_SCHEMATIC_HIDDEN, showcasePartLevelEquipme
 import { HYDRONIC_BRANCHES_SCHEMATIC_HIDDEN, showcaseHydronicBranches, showcaseHydronicBranchesSheet } from "./showcase-hydronic-branches";
 import { UNIT_DROP_SCHEMATIC_HIDDEN, showcaseUnitDrops, showcaseUnitDropSheet } from "./showcase-unit-drop";
 import { REJOIN_GROUP, REJOIN_SYSTEM, showcaseTypicalFloorRejoinCopy, showcaseTypicalFloorRejoinSheet, showcaseTypicalFloorRejoinUnit } from "./showcase-typical-floor-rejoin";
-import { showcasePrecastBay, showcasePrecastBeam, showcasePrecastSheet, showcasePrecastTags } from "./showcase-precast";
+import { showcasePrecastBay, showcasePrecastBeam, showcasePrecastSheet, PIECE_MARK_TAG_STYLE, showcasePrecastTags } from "./showcase-precast";
 import { showcaseBeamConcreteSheet, showcaseConcreteTieBeams, showcaseTieBeamCheck } from "./showcase-beam-concrete";
 import { EXCLUDE_FOOTING_BODIES, showcaseFootingBodies, showcaseFootingBodiesSheet } from "./showcase-footing-bodies";
 import { showcaseSlabEdges, showcaseSlabEdgesSheet } from "./showcase-slab-edges";
@@ -448,8 +449,8 @@ import { showcaseTypicalDetailSheet, showcaseTypicalDetailSource } from "./showc
 import { showcaseBeamEndStretch, showcaseBeamEndStretchMembers, showcaseBeamEndStretchSheet } from "./showcase-beam-end-stretch";
 import { MEMBER_MOVE_GROUP, showcaseMemberMoveCopy, showcaseMemberMoveCopySheet } from "./showcase-member-move-copy";
 import { showcaseSlabTypes } from "./showcase-slab-types";
-import { FOUNDATION_TYPES_GROUP, showcaseFoundationTypes } from "./showcase-foundation-types";
-import { showcaseStemWalls, STEM_WALLS_GROUP } from "./showcase-stem-walls";
+import { FOUNDATION_TYPES_GROUP, F5_REINFORCEMENT, showcaseFoundationTypeDefinitions, showcaseFoundationTypes } from "./showcase-foundation-types";
+import { STEM_WALLS_GROUP, showcaseStemWalls } from "./showcase-stem-walls";
 import { showcaseGridHeads } from "./showcase-grid-heads";
 import { showcaseFurniturePlans } from "./showcase-furniture-plans";
 import { showcaseWallFinishNote, showcaseWallFinishViews } from "./showcase-room-wall-finishes";
@@ -559,6 +560,9 @@ import { showcaseGroupedRowLocksSheet } from "./showcase-grouped-row-locks";
 
 const FT = 304.8;
 const IN = 25.4;
+/** The bars the campus slabs are noted with. Demonstration values, not a design. */
+const SLAB_BARS = { "struct.slab_rebar_size": "#4", "struct.slab_rebar_spacing": 12 * IN, "struct.slab_rebar_direction": "EW", "struct.slab_rebar_layer": "top" } as const;
+
 // A C-301 storm pipe between two inverts, in feet. The model's storm ports sit at
 // the same whole-millimetre inverts, so the grade printed here is the one the
 // C-101 pipe schedule reads from the modelled pipe.
@@ -1274,14 +1278,14 @@ function addStructuralTags(model: ModelState): ModelState {
       name: "Level 2 Framing Piece-Mark Plan",
       viewType: "floor_plan",
       crop: { min: pt(-7 * FT, -10 * FT), max: pt(W_ALL + 7 * FT, D_ALL + 7 * FT) },
-      props: { level: "Level 2", scale: 48, discipline: "structure", categoryOverrides: STRUCT_FRAMING_HIDE },
+      props: { level: "Level 2", scale: 48, discipline: "structure", categoryOverrides: STRUCT_FRAMING_HIDE, hiddenElementIds: ["gutter-west", "gutter-east"], structuralAnnotation: { references: [{ id: "tos-struct-l2-marks", at: pt(-5 * FT, -8 * FT), levelId: "L2", offsetMm: -Math.round(4 * IN), label: "Typical TOS" }] } },
     },
     { type: "create_sheet", sheetId, number: "S-103", name: "LEVEL 2 FRAMING PIECE-MARK PLAN", discipline: "structure", group: "Structural", sortOrder: 352.5 },
     { type: "place_viewport", viewportId: "vp-struct-l2-marks", sheetId, viewId, center: { x: 400, y: 300 } },
   ]);
   // The same automatic placement as documents.autoTag: each beam's tag at midspan, clear of the beams
   // beside it, the grid lines, the section cuts and the other tags; one tag per mark.
-  const tagged = planAutoTags(withPlan, viewId, { categories, idPrefix: `tag-${viewId}-auto`, dedupeBy: "mark" });
+  const tagged = planAutoTags(withPlan, viewId, { categories, idPrefix: `tag-${viewId}-auto`, dedupeBy: "mark", styleId: PIECE_MARK_TAG_STYLE });
   return runCmds(withPlan, [{
     type: "batch_documents",
     label: "Tag Level 2 piece marks",
@@ -1478,10 +1482,11 @@ function buildShowcase(modelId: string): ModelState {
     { type: "create_element_type", typeId: "type-bm-w8x10", name: "Steel Tie Beam — W8×10 (ASTM A992)", forKinds: ["beam"], values: { "struct.section": "W8x10", "struct.grade": "A992", "struct.elastic_modulus": 29000, "material.id": "architecture.charcoal_metal" } },
     { type: "create_element_type", typeId: "type-bm-w12x26", name: "Steel Tie Beam — W12×26 (ASTM A992)", forKinds: ["beam"], values: { "struct.section": "W12x26", "struct.grade": "A992", "struct.elastic_modulus": 29000, "material.id": "architecture.charcoal_metal" } },
     { type: "create_element_type", typeId: "type-bm-conc-300x500", name: "Concrete Beam — 300 × 500", forKinds: ["beam"], size: { widthMm: 300, depthMm: 500 }, values: { "material.id": "architecture.concrete_slab" } },
-    { type: "create_element_type", typeId: "type-pile-cap-6x6", name: `Pile Cap — 6'-0" × 6'-0" × 20" (4000 PSI)`, forKinds: ["component"], values: { "struct.footing_thickness_mm": Math.round(20 * IN), "material.id": "architecture.concrete_slab" } },
-    { type: "create_element_type", typeId: "type-ftg-6x6", name: `Pad Footing — 6'-0" × 6'-0" × 20" (4000 PSI)`, forKinds: ["component"], values: { "struct.footing_thickness_mm": Math.round(20 * IN), "material.id": "architecture.concrete_slab" } },
-    { type: "create_element_type", typeId: "type-ftg-5x5", name: `Pad Footing — 5'-0" × 5'-0" × 18" (4000 PSI)`, forKinds: ["component"], values: { "struct.footing_thickness_mm": Math.round(18 * IN), "material.id": "architecture.concrete_slab" } },
-    { type: "create_element_type", typeId: "type-ftg-4x4", name: `Pad Footing — 4'-0" × 4'-0" × 16" (4000 PSI)`, forKinds: ["component"], values: { "struct.footing_thickness_mm": Math.round(16 * IN), "material.id": "architecture.concrete_slab" } },
+    { type: "create_element_type", typeId: "type-pile-cap-6x6", name: `Pile Cap — 6'-0" × 6'-0" × 20" (4000 PSI)`, classId: FOUNDATION_TYPE_CLASS, forKinds: ["component"], values: { [FND_KEYS.family]: "pile_cap", [FND_KEYS.mark]: "PC2", [FND_KEYS.widthMm]: 6 * FT, [FND_KEYS.depthMm]: 6 * FT, [FND_KEYS.source]: "manual", "struct.footing_thickness_mm": Math.round(20 * IN), "material.id": "architecture.concrete_slab" } },
+    { type: "create_element_type", typeId: "type-ftg-6x6", name: `Pad Footing — 6'-0" × 6'-0" × 20" (4000 PSI)`, classId: FOUNDATION_TYPE_CLASS, forKinds: ["component"], values: { [FND_KEYS.family]: "pad", [FND_KEYS.mark]: "F6.0", [FND_KEYS.widthMm]: 6 * FT, [FND_KEYS.depthMm]: 6 * FT, [FND_KEYS.source]: "manual", "struct.footing_thickness_mm": Math.round(20 * IN), "material.id": "architecture.concrete_slab" } },
+    { type: "create_element_type", typeId: "type-ftg-5x5", name: `Pad Footing — 5'-0" × 5'-0" × 18" (4000 PSI)`, classId: FOUNDATION_TYPE_CLASS, forKinds: ["component"], values: { [FND_KEYS.family]: "pad", [FND_KEYS.mark]: "F5.0", [FND_KEYS.widthMm]: 5 * FT, [FND_KEYS.depthMm]: 5 * FT, [FND_KEYS.source]: "manual", "struct.footing_thickness_mm": 18 * IN, ...F5_REINFORCEMENT, "material.id": "architecture.concrete_slab" } },
+    { type: "create_element_type", typeId: "type-ftg-4x4", name: `Pad Footing — 4'-0" × 4'-0" × 16" (4000 PSI)`, classId: FOUNDATION_TYPE_CLASS, forKinds: ["component"], values: { [FND_KEYS.family]: "pad", [FND_KEYS.mark]: "F4.0", [FND_KEYS.widthMm]: 4 * FT, [FND_KEYS.depthMm]: 4 * FT, [FND_KEYS.source]: "manual", "struct.footing_thickness_mm": 16 * IN, "material.id": "architecture.concrete_slab" } },
+    ...showcaseFoundationTypeDefinitions(),
 
     // Studio 104 sample finish is a separate authored patch, not the structural slab material.
     { type: "create_element", elementId: "studio-finish-sample", levelId: "L1", kind: "component", category: "floor_finish",
@@ -1497,6 +1502,7 @@ function buildShowcase(modelId: string): ModelState {
       typeId: "type-slab-terrazzo",
       placement: { kind: "area", outline: [pt(-HALF_EXT, -HALF_EXT), pt(W_ALL + HALF_EXT, -HALF_EXT), pt(W_ALL + HALF_EXT, D_ALL + HALF_EXT), pt(-HALF_EXT, D_ALL + HALF_EXT)] },
       size: { thicknessMm: Math.round(8 * IN) },
+      values: { ...SLAB_BARS, "struct.slab_rebar_size": "#5", "struct.slab_rebar_layer": "both" },
     },
     {
       type: "create_element",
@@ -1506,6 +1512,7 @@ function buildShowcase(modelId: string): ModelState {
       typeId: "type-slab-limestone",
       placement: { kind: "area", outline: [pt(W_WEST - HALF_EXT, -5.5 * FT), pt(W_ALL + HALF_EXT, -5.5 * FT), pt(W_ALL + HALF_EXT, -HALF_EXT), pt(W_WEST - HALF_EXT, -HALF_EXT)] },
       size: { thicknessMm: Math.round(6 * IN) },
+      values: { ...SLAB_BARS, "struct.slab_annotation": "short" },
     },
     {
       type: "create_element",
@@ -1529,7 +1536,7 @@ function buildShowcase(modelId: string): ModelState {
       baseOffsetMm: 0,
       placement: { kind: "area", outline: [pt(W_MAIN, 0), pt(W_ALL, 0), pt(W_ALL, D_ALL), pt(W_MAIN, D_ALL)], holes: [...showcaseCurbOpenings(), roundBore(pt(13750, 3700), 2 * IN)], spanDirectionDeg: 90 },
       size: { thicknessMm: Math.round(4 * IN) },
-      values: { "struct.occupancy": ROOF_ORDINARY_USE },
+      values: { "struct.occupancy": ROOF_ORDINARY_USE, ...SLAB_BARS },
     },
     {
       type: "create_element",
@@ -1540,7 +1547,7 @@ function buildShowcase(modelId: string): ModelState {
       typeId: "type-slab-concrete",
       placement: { kind: "area", outline: [pt(0, 0), pt(W_MAIN, 0), pt(W_MAIN, D_ALL), pt(0, D_ALL)], spanDirectionDeg: 90 },
       size: { thicknessMm: Math.round(4 * IN) },
-      values: { "struct.occupancy": ROOF_ORDINARY_USE },
+      values: { "struct.occupancy": ROOF_ORDINARY_USE, ...SLAB_BARS },
     },
     {
       type: "create_element",
@@ -1551,7 +1558,7 @@ function buildShowcase(modelId: string): ModelState {
       typeId: "type-slab-limestone",
       placement: { kind: "area", outline: [pt(W_WEST - HALF_EXT, -5.0 * FT), pt(W_MAIN + HALF_EXT, -5.0 * FT), pt(W_MAIN + HALF_EXT, 0), pt(W_WEST - HALF_EXT, 0)], spanDirectionDeg: 90 },
       size: { thicknessMm: Math.round(8 * IN) },
-      values: { "struct.occupancy": "corridor" },
+      values: { "struct.occupancy": "corridor", ...SLAB_BARS },
     },
 
     // Level 1 Exterior & Interior Walls
@@ -4574,7 +4581,7 @@ function buildShowcase(modelId: string): ModelState {
       name: "Level 2 Floor & East Roof Framing Plan",
       viewType: "floor_plan",
       crop: { min: pt(-7 * FT, -10 * FT), max: pt(W_ALL + 7 * FT, D_ALL + 7 * FT) },
-      props: { level: "Level 2", scale: 64, discipline: "structure", categoryOverrides: STRUCT_FRAMING_HIDE },
+      props: { level: "Level 2", scale: 64, discipline: "structure", categoryOverrides: STRUCT_FRAMING_HIDE, hiddenElementIds: ["gutter-west", "gutter-east"], structuralAnnotation: { references: [{ id: "tos-struct-l2", at: pt(-5 * FT, -8 * FT), levelId: "L2", offsetMm: -Math.round(4 * IN), label: "Typical TOS" }] } },
     },
     {
       type: "create_view",
@@ -4582,7 +4589,7 @@ function buildShowcase(modelId: string): ModelState {
       name: "Upper Roof Framing Plan",
       viewType: "floor_plan",
       crop: { min: pt(-7 * FT, -10 * FT), max: pt(W_MAIN + 9 * FT, D_ALL + 7 * FT) },
-      props: { level: "Roof", scale: 64, discipline: "structure", categoryOverrides: STRUCT_FRAMING_HIDE },
+      props: { level: "Roof", scale: 64, discipline: "structure", categoryOverrides: STRUCT_FRAMING_HIDE, structuralAnnotation: { references: [{ id: "tos-struct-roof", at: pt(-5 * FT, -8 * FT), levelId: "ROOF", offsetMm: -Math.round(4 * IN), label: "Typical TOS" }] } },
     },
     {
       type: "create_view",
@@ -4615,7 +4622,7 @@ function buildShowcase(modelId: string): ModelState {
       type: "create_view", viewId: "view-sched-footings", name: "Footing and Pile Cap Schedule", viewType: "schedule",
       props: {
         discipline: "structure",
-        // Keep separate study groups off S-101 regardless of their footing marks or types.
+        // Keep one row per foundation for load checks and scripts. The sheet itself lists pad types.
         scheduleV2: {
           ...FOOTING_SCHEDULE,
           filters: [
@@ -4640,6 +4647,20 @@ function buildShowcase(modelId: string): ModelState {
                 ...EXCLUDE_PAD_STUDIES.map((filter) => filter.value),
               ],
             },
+          ],
+        },
+      },
+    },
+    {
+      type: "create_view", viewId: "view-sched-footing-types", name: "Foundation Type Schedules", viewType: "schedule",
+      props: {
+        discipline: "structure",
+        // One row per pad size, however many footings have it: the three the foundation plans show. The studies' own sizes stay off S-101.
+        scheduleV2: {
+          ...PAD_FOOTING_SCHEDULE,
+          filters: [
+            ...PAD_FOOTING_SCHEDULE.filters,
+            { path: "fnd.mark", op: "in", value: ["F4.0", "F5.0", "F6.0"] },
           ],
         },
       },
@@ -4693,7 +4714,7 @@ function buildShowcase(modelId: string): ModelState {
     { type: "place_viewport", viewportId: "vp-struct-only-3d", sheetId: "sheet-s002", viewId: "view-struct-only-3d", center: { x: 407, y: 297 }, scale: 48 },
     { type: "create_sheet", sheetId: "sheet-s101", number: "S-101", name: "FOUNDATION & LEVEL 1 COLUMN PLAN", discipline: "structure", group: "Structural", sortOrder: 351 },
     { type: "place_viewport", viewportId: "vp-struct-fnd", sheetId: "sheet-s101", viewId: "view-struct-fnd", center: { x: 275, y: 300 } },
-    { type: "place_viewport", viewportId: "vp-sched-footings", sheetId: "sheet-s101", viewId: "view-sched-footings", center: { x: 670, y: 295 } },
+    { type: "place_viewport", viewportId: "vp-sched-footings", sheetId: "sheet-s101", viewId: "view-sched-footing-types", center: { x: 670, y: 295 } },
     // The footing-clash example previews a pipe through F2B and a second one below this same S-101 pad.
     // Live ACI 318-19 spread footing check (struct.spread_footing, #1225) on the most heavily loaded pad, F2B: its plan size,
     // thickness and load-path dead and live load come from the model; the allowable bearing pressure and the bars are the
@@ -9459,6 +9480,8 @@ function buildShowcase(modelId: string): ModelState {
   // sheet, which groups the beams: a recorded value holds its element against later edits.
   m = runCmds(m, showcaseTieBeamCheck());
   // S-501's framing plan tagged with piece marks, each double tee's on the tee itself, clear of the S-503 cut drawn on it.
+  // Sizes are the default words of a beam or column tag; S-501 and S-103 name a style that prints the piece mark.
+  m = runCmds(m, [{ type: "create_tag_style", styleId: PIECE_MARK_TAG_STYLE, name: "Piece mark", lines: ["{mark}"], box: "none", appliesTo: ["beam", "column"] }]);
   m = runCmds(m, showcasePrecastTags(m));
   // S-505: a pad, a strip and a turned footing drawn at their thickness, with their concrete takeoff.
   m = runCmds(m, showcaseFootingBodies());
@@ -10457,6 +10480,8 @@ function buildShowcase(modelId: string): ModelState {
   // room drawn with more corners than a room keeps comes in cut to fewer within tolerance.
   const ifcRooms = showcaseIfcRooms(m);
   m = runCmds(ifcRooms.model, showcaseIfcRoomsSheet(ifcRooms.model, ifcRooms.notes));
+  // Sheet G-933 (#2145): the classification codes the data hall stores, and what an IFC export writes for them.
+  m = runCmds(m, showcaseIfcClassificationSheet(m));
   // Sheet M-720 (#2332): a flex duct written to IFC with its centreline as an Axis comes back as an editable flex run joined to its duct.
   m = showcaseIfcFlex(m);
   m = runCmds(m, showcaseIfcFlexSheet(m));
