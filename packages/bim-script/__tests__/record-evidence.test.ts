@@ -67,6 +67,7 @@ it("lists project evidence without returning notes belonging to either party", a
     const out = await runScript(script, { slice, values: {}, scriptHash: "evidence-privacy" });
     expect(out.report?.[0]?.value).toMatchObject({ rows: [{ where: "Page 2" }], sourceBytes: "not_opened" });
     expect(JSON.stringify(out.report)).not.toMatch(/privateNote|Owner-only|Consultant-only|alpha|beta/);
+    if (out.kind !== "edits") throw new Error("Expected a read-only layout report");
     expect(out.steps).toBe(0);
   }
 });
