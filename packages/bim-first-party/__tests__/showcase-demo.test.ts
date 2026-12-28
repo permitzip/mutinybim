@@ -1666,6 +1666,7 @@ describe("createShowcaseDemoModel", () => {
       "C-126",
       "C-128",
       "C-131",
+      "C-133",
       "C-301",
       "C-302",
       "E-001",
@@ -1689,6 +1690,7 @@ describe("createShowcaseDemoModel", () => {
       "FP-601",
       "G-011",
       "G-012",
+      "G-019",
       "G-023",
       "G-024",
       "G-025",
@@ -1775,6 +1777,7 @@ describe("createShowcaseDemoModel", () => {
       "G-928",
       "G-930",
       "G-931",
+      "G-933",
       "G-935",
       "G-937",
       "G-938",
@@ -1884,6 +1887,7 @@ describe("createShowcaseDemoModel", () => {
       "P-117",
       "P-118",
       "P-119",
+      "P-120",
       "P-131",
       "P-132",
       "P-133",
@@ -2424,6 +2428,13 @@ describe("createShowcaseDemoModel", () => {
         // Three small imported meshes in a plan and a section, their table and the note: a sparse sheet.
         expect(scene.primitives.length).toBeGreaterThan(50);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("MESH FILE");
+      } else if (sh.number === "G-019") {
+        // One small table of every place one decision cites (documents.recordEvidence), plus the note. The two schedule cells disagree.
+        expect(scene.primitives.length).toBeGreaterThanOrEqual(40);
+        const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        for (const words of ["SUPPORTS", "schedule.clearance = 900 mm", "schedule.clearance = 925 mm", "Clearances!B3", "g19-synthetic-clearance-schedule.csv"]) expect(text).toContain(words);
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-g019-record-evidence")).toBe(true);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-930") {
         // One small table of what a recorded IFC export reported for four chosen records, with the wall's GlobalId, plus the note.
         expect(scene.primitives.length).toBeGreaterThanOrEqual(40);
@@ -2621,6 +2632,10 @@ describe("createShowcaseDemoModel", () => {
         // One short sanitary branch, its tags and the preview note: a sparse sheet on purpose.
         expect(scene.textBlocks?.some((block) => block.itemId === "note-p117-pipe-grade")).toBe(true);
         expect(scene.primitives.length).toBeGreaterThan(50);
+      } else if (sh.number === "P-120") {
+        // Two short runs, their tags, one angular dimension and the measurement note: a sparse sheet on purpose.
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-p120-run-ends")).toBe(true);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("45°");
       } else if (sh.number === "P-118") {
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("CW-118");
         expect(sheetProof(model, sh.id).findings).toEqual([]);
@@ -2843,6 +2858,12 @@ describe("createShowcaseDemoModel", () => {
         expect(scene.primitives.length).toBeGreaterThan(60);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("PLANS WITH NORMAL PHOTOMETRICS");
         expect(scene.textBlocks?.some((block) => block.itemId === "note-e209-lighting-sheet-check")).toBe(true);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "G-933") {
+        // One live table: the data hall's classification codes and what an IFC export writes (classification-codes-showcase.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(50);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("IfcClassificationReference");
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-g933-ifc-classification")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-033") {
         // One bar chart, also on G-032, and a note (showcase-live-charts.test.ts compares the two).

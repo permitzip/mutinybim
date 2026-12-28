@@ -19558,7 +19558,7 @@ export default defineScript({
 
 ## Use a four-column title block grid
 
-Places a two-column note using nonprinting alignment guides.
+Aligns a two-column note to the margins of 7-inch clear columns on ARCH D.
 
 Run it: `npm run example -- sheet-guides`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/sheet-guides.ts`](../../packages/bim-script/examples/sheet-guides.ts).
 
@@ -19574,15 +19574,19 @@ export default defineScript({
     const titleBlockRow = documents.titleBlockDefinition({
       // Permanent printed rules are independent of the nonprinting guide grid.
       borderStyles: { left: "dashed", top: "hidden", right: "hidden", bottom: "hidden", strip: "dashed" },
-      alignmentGuides: { columns: 4, rows: 3, centerlines: true },
+      alignmentGuides: { columns: 4, rows: 3, centerlines: true, headerOffsetMm: 12 },
       slots: [{ kind: "revisions" }, { kind: "sheet_id", heightMm: 30, titleCapMm: 3, numberCapMm: 9 }],
     });
     const sheet = documents.sheet(ctx, { number: "G-GRID", name: "Layout", titleBlockRow, showAlignmentGuides: true });
     const grid = documents.alignmentGuides(ctx, sheet);
     if (!grid) throw new Error("Show alignment guides on the sheet.");
-    const x = grid.columns[1]!;
-    drafting.note(ctx, { view: sheet, at: { x: mm(x), y: mm(grid.rows[1]!) }, width: mm(grid.columns[3]! - x), text: "TWO COLUMN NOTE" });
+    const first = grid.clearColumns[1];
+    const last = grid.clearColumns[2];
+    if (!first || !last) throw new Error("Use a four-column ARCH D sheet with room for margins.");
+    const x = first.left;
+    drafting.note(ctx, { view: sheet, at: { x: mm(x), y: mm(grid.rows[1]!) }, width: mm(last.right - x), text: "TWO COLUMN NOTE" });
     ctx.report("Column boundaries", grid.columns);
+    ctx.report("Clear columns (mm)", grid.clearColumns);
     ctx.note({ publicNote: "Demonstrate the sheet layout on a synthetic example." });
     ctx.label("Place a note across two columns");
   },
@@ -23774,9 +23778,10 @@ export default defineScript({
     const bare = markups.list(ctx, sheet).filter((m) => !m.note).map((m) => m.id);
     markups.setNote(ctx, bare, "Confirm this duct size against the schedule.");
 
-    const after = markups.list(ctx, sheet);
+    const after = markups.list(ctx, sheet, { includePaperPoints: true });
     ctx.report("Review markups and their notes", {
       strokes: after.length,
+      firstStrokeMm: after.find(m => m.id === "note-x-1")?.paperPointsMm,
       strokesThatHadNoNote: bare,
       strokesStillWithoutNote: after.filter((m) => !m.note).map((m) => m.id),
       notes: [...new Set(after.map((m) => m.note))],
@@ -24458,6 +24463,12 @@ Run it: `npm run example -- branch-merge-into`, or paste it to an assistant conn
  *   { elementId: "sample-b", choose: "theirs" },
  * ] });
  * This keeps the parent's first element and this branch's second element.
+ *
+ * An `up_to_date` preview means this merge would change nothing. For G-708
+ * step 8, merge "Facade rework (storefront)" into "Unified construction set".
+ * Set `conflictId` to "wall-g708-storefront" and `choose` to "ours" to keep
+ * the target's wall. After applying, clear `conflictId` and preview the same
+ * merge again. Compare the storefront wall on both branches.
  *
  * The answer can also list `not_deleted`: records the source deleted that the
  * target still has, where the history can't show the target got them from the
@@ -25810,6 +25821,71 @@ export default defineScript({
 
     const graded = routes.slope(ctx, grade);
     ctx.label(`Graded ${graded.length} pieces; the drainage end held, the far end rose ${Math.round(preview.chain.fall.after.value * 1000)} mm`);
+  },
+});
+```
+
+## Measure between run ends, and an angular plan dimension
+
+Two cold water runs at different heights that don't meet, one with a 45 degree offset: routes.measureEnds gives the 3D distance, plan length, height difference and angle between the two run ends from the saved model (and says not measured for runs the script only just drew), and drafting.dimension with kind "angular" dimensions the offset in plan. With showcase on, it measures the runs on Showcase P-120.
+
+Run it: `npm run example -- run-end-measure`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/run-end-measure.ts`](../../packages/bim-script/examples/run-end-measure.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Measure between two run ends, then draw an angular dimension at a 45 degree offset.
+ *
+ * `routes.measureEnds` gives what the editor's 3D run-end measurement shows:
+ * the straight 3D distance, its length in plan and the height between the two
+ * ends, each at its own level's height, and for two straight runs the angle
+ * between the directions from each end into its run. It reads the saved
+ * model, so measure before the script edits anything: after an edit it says
+ * `not_measured` with the reason `script_has_edits`.
+ *
+ * `drafting.dimension` with `kind: "angular"` takes three points: the vertex,
+ * then a point on each arm. It prints the angle between the arms.
+ *
+ * With showcase on, it measures the two cold water runs on Showcase P-120 and
+ * draws the offset angle on a new plan. Off, it draws two runs of its own
+ * with the dimension, and shows that the same read refuses runs the script
+ * only just drew. Centreline numbers, not clearance.
+ * Run it: `npm run example -- run-end-measure`.
+ */
+import { building, defineScript, documents, drafting, routes, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+
+export default defineScript({
+  kind: "route",
+  notes: { publicNote: "Measure between two run ends, then dimension a 45 degree offset in plan." },
+  reads: { all: true },
+  parameters: {
+    showcase: { type: "boolean", label: "Measure the runs on Showcase P-120", default: false },
+  },
+  run(ctx, { showcase }) {
+    if (showcase) {
+      // Measure first: this read is of the saved model, before any edit below.
+      const m = routes.measureEnds(ctx, { from: { segment: "p120-cw-a-s3", end: "end" }, to: { segment: "p120-cw-b-s1", end: "start" } });
+      ctx.report("Low run's open end to the high run's start", m);
+      const level = ctx.model.levels().find((l) => l.name === "Level 1")?.id ?? "L1";
+      const at = (x: number, y: number) => ({ x: units.mm(1_320_000 + x * 304.8), y: units.mm(1_320_000 + y * 304.8) });
+      const plan = documents.planView(ctx, { level, name: "Run end measure (script)", scale: 24, discipline: "plumbing", crop: { from: at(-3, -3), to: at(27, 9) } });
+      drafting.dimension(ctx, { view: plan, kind: "angular", points: [at(6, 0), at(9, 0), at(8, 2)], offset: units.in(0.5), id: "dim-run-end-measure-offset" });
+      ctx.label(m.status === "measured" ? `Measured ${Math.round(m.distance.value * 1000)} mm between the ends; dimensioned the offset` : `Not measured: ${m.message}`);
+      return;
+    }
+    const level = building.level(ctx, { name: "Run End Example", elevation: units.m(30) });
+    const system = { id: "run-end-example-cw", kind: "domestic_cold_water", name: "Cold water (run-end example)" } as const;
+    const size = routes.pipe(units.in(1), "copper");
+    const low = routes.along(ctx, { level, domain: "pipe", size, system, height: ft(9), points: [{ x: ft(900), y: ft(900) }, { x: ft(906), y: ft(900) }, { x: ft(910), y: ft(904) }, { x: ft(916), y: ft(904) }] });
+    const high = routes.along(ctx, { level, domain: "pipe", size, system, height: ft(11), points: [{ x: ft(918), y: ft(905.5) }, { x: ft(924), y: ft(905.5) }] });
+    const plan = documents.planView(ctx, { level, name: "Run end example plan", scale: 24, discipline: "plumbing" });
+    drafting.dimension(ctx, { view: plan, kind: "angular", points: [{ x: ft(906), y: ft(900) }, { x: ft(909), y: ft(900) }, { x: ft(908), y: ft(902) }], offset: units.in(0.5) });
+    // These runs are only staged, so the read refuses them and says why. Apply first, then measure them in a new run.
+    const staged = routes.measureEnds(ctx, { from: { segment: low.segment(3), end: "end" }, to: { segment: high.segment(1), end: "start" } });
+    ctx.report("Measuring runs this script just drew", staged);
+    ctx.label("Drew two cold water runs and dimensioned the 45 degree offset");
   },
 });
 ```
@@ -30823,6 +30899,100 @@ export default defineScript({
         compared: issues.filter((issue) => issue.severity !== "error").map((issue) => issue.message),
       });
     }
+  },
+});
+```
+
+## Parcel B-1 from a survey file (C-133)
+
+Reads a made-up surveyor's WKT file for Parcel B-1 in the saved EPSG:2283 grid, places it through the site frame with its 0.99995 grid scale, and finds its north-east corner 6 mm from the drawn parcel, inside the 10 mm tolerance. Reads only.
+
+Run it: `npm run example -- showcase-cadastral-parcel --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/showcase-cadastral-parcel.ts`](../../packages/bim-script/examples/showcase-cadastral-parcel.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Parcel B-1 from a made-up surveyor's WKT file, read on the Showcase (sheet C-133).
+ *
+ * The file gives the parcel in the site's saved grid: EPSG:2283, US survey
+ * feet, grid scale 0.99995. The read places it through the site frame and
+ * compares it with the parcel C-100 draws. Its north-east corner is 0.02 ft
+ * east of the drawn one: a real gap, inside the 10 mm tolerance. Reads only.
+ * Run: npm run example -- showcase-cadastral-parcel --showcase
+ */
+import { civil, defineScript, units } from "@permitzip/bim-script";
+
+const TEXT = "POLYGON ((-43.997712 -35.998128, 255.986688 -35.998128, 256.006688 103.994592, -43.997712 103.994592, -43.997712 -35.998128))";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  async run(ctx) {
+    // Without the Showcase's drawn parcel there is nothing to compare: say so and stop.
+    if (!ctx.model.ofKind("zone").some((z) => z.id === "civil-parcel-1")) {
+      ctx.report("C-133 parcel review", "No Parcel B-1 here. Run this on the Showcase.");
+      return;
+    }
+    const review = await civil.reviewCadastralParcel(ctx, {
+      text: TEXT, fileName: "parcel-b1-survey.wkt", crsCode: "EPSG:2283",
+      compareZoneId: "civil-parcel-1", tolerance: units.mm(10),
+    });
+    ctx.report("C-133 parcel review", {
+      vertices: review.vertices, areaM2: review.areaM2, perimeterM: review.perimeterM,
+      gridScaleFactor: review.gridScaleFactor, comparison: review.comparison, proposedZone: review.proposedZone,
+    });
+    ctx.label(`Parcel B-1 survey file: ${review.comparison?.maxGapMm} mm from the drawn parcel`);
+  },
+});
+```
+
+## Bring a parcel boundary from a survey file
+
+Sets a made-up base point and NAD83 State Plane CRS in US survey feet, reads a 100 ft by 60 ft parcel from WKT after checking its recorded SHA-512, and proposes it as one civil.parcel zone, saved only when the run is applied.
+
+Run it: `npm run example -- cadastral-parcel`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/cadastral-parcel.ts`](../../packages/bim-script/examples/cadastral-parcel.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Bring a parcel boundary from a survey file into the model.
+ *
+ * The script sets a made-up project base point and a projected CRS (NAD83
+ * State Plane, US survey feet), then reads a 100 ft by 60 ft parcel given as
+ * WKT in that CRS. The file must be in the site's CRS: nothing is
+ * reprojected or fetched. An optional SHA-512 recorded when the file came in
+ * is checked first. The review reports the corners, area and perimeter, and
+ * proposes keeping the parcel as one civil.parcel zone: a normal edit, saved
+ * only when the person applies the run.
+ * npm run example -- cadastral-parcel
+ */
+import { building, civil, defineScript, units } from "@permitzip/bim-script";
+
+/** US survey feet in millimetres. */
+const FTUS = 1_200_000 / 3937;
+const PARCEL = "POLYGON ((1500010 2000020, 1500110 2000020, 1500110 2000080, 1500010 2000080, 1500010 2000020))";
+/** Recorded when the file was received. A changed file is refused. */
+const PARCEL_DIGEST = "sha512:ff7c01540dbc4c68afd0d5dde967fe29f00e9b91d5ab32246cc073fe26306eebf8f252958ba8672b62d0c9f48c03f1f1f2054aea66c86419fc80e6a5e42cf2ab";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  async run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    // The parcel's grid positions are near this made-up base point.
+    ctx.edit({ type: "set_project_origin", mode: "relocate_project", shared: { eastWest: 1_500_000 * FTUS, northSouth: 2_000_000 * FTUS, elevation: 0 } });
+    building.setSiteCrs(ctx, { crsCode: "EPSG:2283", horizontalDatum: "NAD83", verticalDatum: "NAVD88", linearUnit: "ftUS" });
+    const review = await civil.reviewCadastralParcel(ctx, {
+      text: PARCEL, fileName: "SYN-0001.wkt", crsCode: "EPSG:2283", digest: PARCEL_DIGEST,
+      keepOnLevel: level, zoneId: "parcel-syn-0001", zoneName: "Parcel SYN-0001 (survey file)",
+    });
+    ctx.report("Cadastral parcel", {
+      vertices: review.vertices, areaM2: review.areaM2, perimeterM: review.perimeterM,
+      planCornersMm: review.model, proposedZone: review.proposedZone?.zoneId ?? null, note: review.note,
+    });
+    ctx.label(`Parcel SYN-0001: ${review.areaM2} m², proposed as a parcel zone`);
   },
 });
 ```
@@ -40911,17 +41081,17 @@ Run it: `npm run example -- library-use-loads`, or paste it to an assistant conn
  * room, and rates your library gives, come first.
  *
  * This draws three sample rooms when no room has the use to link, reads what
- * each one takes, then links that use. Showcase sheet M-306 prints the same.
+ * each one takes, then links that use. Showcase M-306 also uses the school table.
  * On your own model, set `use_name` and `builtin_use`.
  */
-import { building, defineScript, mechanical, units } from "@permitzip/bim-script";
+import { building, defineScript, units, type SpaceLoadAssumption } from "@permitzip/bim-script";
 
 const LIBRARY = "example-code-table";
 
 export default defineScript({
   kind: "layout",
   notes: { publicNote: "Linked a use from a firm's code table to a built-in use, so its rooms take that use's people, lights and equipment heat." },
-  reads: { all: true, levels: true, calc: ["mech.building_envelope_summary"] },
+  reads: { all: true, levels: true },
   parameters: {
     use_name: { type: "text", label: "Name of the use to link", default: "Seminar room" },
     builtin_use: { type: "text", label: "Built-in use it stands for (an id from building.spaceUses)", default: "classroom_9_plus" },
@@ -40944,16 +41114,16 @@ export default defineScript({
     }
 
     const read = (label: string) => {
-      const { ok, issues, spaceAssumptions } = mechanical.envelopeSchedule(ctx);
-      if (!ok) throw new Error(issues[0]?.message ?? "The load assumptions can't be read.");
+      type Load = Pick<SpaceLoadAssumption, "spaceNumber" | "use" | "lpdWPerFt2" | "lightingSource" | "epdWPerFt2" | "equipmentSource"> & { wattsPerPerson: number };
+      const rows = ctx.read<readonly Load[]>("mechanical.library_use_loads");
       ctx.report(
         label,
-        spaceAssumptions.filter((r) => r.use && !("matchedBy" in r.use && r.use.matchedBy === "id")).map(({ spaceNumber, use, gains, lpdWPerFt2, lightingSource, epdWPerFt2, equipmentSource }) => ({
+        rows.map(({ spaceNumber, use, wattsPerPerson, lpdWPerFt2, lightingSource, epdWPerFt2, equipmentSource }) => ({
           room: spaceNumber,
           use: use?.name,
           follows: use && "builtinUseId" in use ? `${use.builtinName} (${use.matchedBy})` : null,
           problem: use && "problem" in use ? use.problem : null,
-          wattsPerPerson: gains.people.heatW.value,
+          wattsPerPerson,
           lightsWPerFt2: lpdWPerFt2,
           lightsFrom: lightingSource,
           equipmentWPerFt2: epdWPerFt2,
@@ -40964,7 +41134,9 @@ export default defineScript({
 
     read("Before the link");
     for (const space of toLink()) {
-      if (space.use && space.use.builtinUseId !== builtin_use) building.editSpace(ctx, space.id, { use: { ...space.use, name: use_name, builtinUseId: builtin_use } });
+      if (!space.use || space.use.builtinUseId === builtin_use) continue;
+      const { rates, ...use } = space.use;
+      building.editSpace(ctx, space.id, { use: { ...use, ...(rates ? { rates: [...rates] } : {}), name: use_name, builtinUseId: builtin_use } });
     }
     read("With the link");
   },
@@ -46917,6 +47089,65 @@ export default defineScript({
 });
 ```
 
+## Read classification codes the way an IFC export writes them
+
+Draws two partitions of one wall type and a third wall, codes the type 09 21 16 in the firm's CSI list, gives one partition its own 09 22 16 and the third wall a firm cost code, then reads each wall's codes with building.classification: its own or its type's, and the list name, edition and title an IFC export writes. With showcase set to true, reads the coded data hall equipment on Showcase G-933 and makes no edits.
+
+Run it: `npm run example -- ifc-classification`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/ifc-classification.ts`](../../packages/bim-script/examples/ifc-classification.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Classification codes, as an IFC export writes them (#2145). Draws two partitions of one type and a third wall,
+ * codes the type in the firm's CSI list, gives one partition its own code in the same list, codes the third wall in
+ * the firm's cost codes, then reads each wall's codes back with building.classification: where each code comes from
+ * (its own or its type's), and the list name, edition and title an IFC export writes. With showcase set to true,
+ * reads the data hall equipment on Showcase G-933 instead and makes no edits.
+ *
+ * Run it: `npm run example -- ifc-classification`.
+ */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "element_type", "component", "part"] },
+  parameters: { showcase: { type: "boolean", label: "Read the Showcase's coded equipment (G-933) instead", default: false } },
+  notes: { publicNote: "Code a wall type and its walls, then read each wall's codes the way an IFC export writes them." },
+  run(ctx, { showcase }) {
+    const show = (label: string, id: string) => {
+      const read = building.classification(ctx, id);
+      ctx.report(label, read.codes.map((c) => ({
+        list: c.systemLabel, edition: c.systemVersion, code: c.code, title: c.title, from: c.from,
+        // An IFC export puts a type's code on the type object and an element's own on the element.
+        inIfcOn: c.from === "type" ? "type object" : "element",
+      })));
+    };
+    if (showcase) {
+      for (const id of ["wh-1", "rpz-1", "rtu-1", "ef-1"]) if (ctx.model.find(id)) show(`Showcase ${id}`, id);
+      return;
+    }
+    // Away from anything else, so it also runs on a model that already has a building.
+    const X = 1200, Y = -300;
+    const level = building.level(ctx, { name: "IC Level 1", elevation: ft(0) });
+    ctx.edit({ type: "create_element_type", typeId: "ic.partition", name: "Partition A", forKinds: ["wall"] });
+    const wall = (y: number, typeId?: string) =>
+      building.wall(ctx, { level, from: { x: ft(X), y: ft(Y + y) }, to: { x: ft(X + 20), y: ft(Y + y) }, thickness: inch(5), height: ft(10), ...(typeId ? { typeId } : {}) });
+    const a = wall(0, "ic.partition");
+    const b = wall(10, "ic.partition");
+    const c = wall(20);
+    ctx.edit({ type: "set_classification", elementIds: ["ic.partition"], system: "firm:csi_2018", code: "09 21 16" });
+    ctx.edit({ type: "set_classification", elementIds: [b], system: "firm:csi_2018", code: "09 22 16" });
+    ctx.edit({ type: "set_classification", elementIds: [c], system: "firm:cost_codes", code: "PL-01" });
+    show("Partition, its type's code", a);
+    show("Partition, its own code wins", b);
+    show("Wall, firm cost code", c);
+    ctx.label("Classification codes on a wall type and its walls");
+  },
+});
+```
+
 ## Read the height and floor offset of rooms brought in from an IFC file
 
 Reads the three imported rooms on Showcase G-916: each room's floor offset from its level (450 mm above, 400 mm below, on it) and its height as its IFC space's body drew it, the body an IFC export writes back. Makes no edits.
@@ -51873,6 +52104,64 @@ export default defineScript({
     ctx.report("Exact drawing and cell evidence", ctx.decisions.storybook({ key: common.key, includeEvidence: true, limit: 6 }).entries);
     ctx.report("OCR awaiting review", ctx.decisions.storybook({ key: common.key, pendingEvidenceOnly: true, limit: 6 }).entries);
     ctx.label("Pin synthetic drawing evidence and queue the unchecked OCR reading");
+  },
+});
+```
+
+## Every page and cell a decision cites
+
+Records a synthetic clearance decision once, citing a drawing page region and two schedule cells that disagree, then lists every citation in record order beside the value it supports, with its digest and place. Opens no file.
+
+Run it: `npm run example -- record-evidence`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/record-evidence.ts`](../../packages/bim-script/examples/record-evidence.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * List every page and cell one decision cites, beside the value each supports.
+ *
+ * Records a synthetic clearance decision once (like the one Showcase sheet G-019 lists) with three cited inputs: a
+ * region on page 2 of a drawing, and two schedule cells that disagree (900 mm in B2, 925 mm in B3). Then
+ * `documents.recordEvidence` lists the citations in record order. Each keeps its own row: nothing is merged and
+ * nothing picks which source is right. It opens no file. Run it again and it records nothing, only lists.
+ *
+ * Both originals are in packages/bim-script/examples/fixtures. The new schedule is pinned by SHA-384.
+ *
+ * Run it: `npm run example -- record-evidence`.
+ */
+import { defineScript, documents } from "@permitzip/bim-script";
+
+const ID = "det-record-evidence-example";
+const drawing = { assetRef: "g19-synthetic-drawing.pdf", digest: "sha256:3aa0540e0bc814c2abc5cba1f3f72d05ce1331b209602f7cffd44862d17d3b35" } as const;
+const schedule = {
+  assetRef: "g19-synthetic-clearance-schedule.csv",
+  digest: "sha384:b5f91f51b4a9d1876c6d4c4bd533a36d0867304719b26ea4eba3a532ffd22020c202a2bbb38f45506b0847a9b98dae2f",
+} as const;
+const cell = (range: string) => ({ ...schedule, reading: "direct", locator: { kind: "worksheet_cells", sheet: "Clearances", range } } as const);
+
+export default defineScript({
+  kind: "layout",
+  parameters: {},
+  reads: { kinds: ["determination"] },
+  notes: { publicNote: "Record a synthetic clearance decision that cites a drawing page and two schedule cells, then list its sources." },
+  run(ctx) {
+    if (!ctx.model.find(ID)) {
+      ctx.edit({
+        type: "record_determination", determinationId: ID, subject: { kind: "model" },
+        key: "demo.record_evidence_clearance", title: "Synthetic clearance, with its sources", value: 950, unit: "mm",
+        inputs: [
+          { key: "drawing.clearance", value: 950, unit: "mm", evidence: { ...drawing, reading: "direct", locator: { kind: "pdf_page", page: 2, region: { left: 0.1, top: 0.2, right: 0.7, bottom: 0.32 } } } },
+          { key: "schedule.clearance", value: 900, unit: "mm", evidence: cell("B2") },
+          { key: "schedule.clearance", value: 925, unit: "mm", evidence: cell("B3") },
+        ],
+        evidence: [{ ...drawing, reading: "direct", locator: { kind: "pdf_page", page: 2 } }],
+        reasoning: "Synthetic example: took the dimension read on the drawing and kept both schedule cells, which disagree, as separate inputs.",
+        decidedBy: "Example script", confidence: "medium",
+      });
+    }
+    const cited = documents.recordEvidence(ctx, ID);
+    ctx.report("Every source the decision cites", cited.rows.map((r) => ({ n: r.n, supports: r.supports, where: r.where, assetRef: r.assetRef, digest: r.digest })));
+    ctx.report("Files opened", cited.sourceBytes);
+    ctx.label("List every page and cell a synthetic clearance decision cites");
   },
 });
 ```
