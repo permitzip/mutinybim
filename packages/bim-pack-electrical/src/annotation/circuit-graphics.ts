@@ -36,7 +36,7 @@ import { roundWireCorners } from "./wire-corners";
 import { categoryLook } from "@permitzip/bim-kernel/categories";
 import { DEFAULT_TYP_LABEL_TEMPLATE, typLabelFrom, typLabelTemplateOf } from "../catalog/drafting-standard";
 import { distributionKindOf, distributionOf, distributionSupplyLink, electricalConnectorOf } from "../connections/systems";
-import { isLowVoltageControl, switchGroups } from "../controls/switch-groups";
+import { isLightingController, isLowVoltageControl, switchGroups } from "../controls/switch-groups";
 import { readControlEmergencyMode, readSwitchLeg } from "../controls/values";
 import {
   HASH_MARK_LOCATIONS,
@@ -1267,9 +1267,9 @@ function linkGraphic(model: ModelState, view: ViewElement, link: ServiceLink, sh
   if (settings.switchLegs && !settings.showSwitchedFixturePower && settings.style !== "numbers") {
     for (const m of link.members) {
       const part = shown.get(m.elementId);
-      if (!part || !legOf(part) || !isControlDevice(model, part)) continue;
+      if (!part || !legOf(part)) continue;
       const type = model.elements[part.typeId];
-      if (type?.kind === "part_type" && isWallFaceMountable(type.definition)) stations.set(part.id, legOf(part));
+      if (type?.kind === "part_type" && isLightingController(part, type) && isWallFaceMountable(type.definition)) stations.set(part.id, legOf(part));
     }
   }
   const legs = new Set(stations.values());
@@ -1418,15 +1418,6 @@ function linkGraphic(model: ModelState, view: ViewElement, link: ServiceLink, sh
   return { key: link.id, linkId: link.id, kind: "circuit", priority: hint?.priority ?? (link.role === "feeder" ? 3 : 2), dashed: false, paths, joins, homeRun, numbers };
 }
 
-function isControlDevice(model: ModelState, part: PartInstance): boolean {
-  const type = model.elements[part.typeId];
-  return (
-    type?.kind === "part_type" &&
-    type.definition.category === "electrical_device" &&
-    /(switch|dimmer|sensor|photocell|time clock|relay pack)/i.test(type.definition.familyName)
-  );
-}
-
 function legOf(part: PartInstance): string {
   return readSwitchLeg(part);
 }
@@ -1477,13 +1468,12 @@ function switchLegs(model: ModelState, shown: ReadonlyMap<string, PartInstance>,
   for (const part of shown.values()) {
     const leg = legOf(part);
     if (!leg) continue;
-    if (isControlDevice(model, part)) {
+    const type = model.elements[part.typeId];
+    if (type?.kind !== "part_type") continue;
+    if (isLightingController(part, type)) {
       pushTo(controllersByLeg, leg, part);
-    } else {
-      const type = model.elements[part.typeId];
-      if (type?.kind === "part_type" && (type.definition.category === "lighting_fixture" || type.definition.category === "electrical_device")) {
-        pushTo(loadsByLeg, leg, part);
-      }
+    } else if (type.definition.category === "lighting_fixture" || type.definition.category === "electrical_device") {
+      pushTo(loadsByLeg, leg, part);
     }
   }
   const out: CircuitGraphic[] = [];
@@ -1567,7 +1557,7 @@ function switchLegs(model: ModelState, shown: ReadonlyMap<string, PartInstance>,
       prevCtrl = ctrl;
     }
     for (const [a, b] of joinPairs(style, chainStart, loadNodes, laterCtrls, pinned)) join(a, b);
-    const lowVolt = ctrls.some(isLowVoltageControl);
+    const lowVolt = ctrls.some(part => isLowVoltageControl(model.elements, part));
     const numbers = settings.switchLegLabels
       ? [...orderedCtrls, ...loadNodes].map((n) => ({
           memberId: n.id,
