@@ -26,6 +26,7 @@ import {
   detailComponent,
   detailComponents,
   detailContentBounds,
+  angularDimensionProblem,
   dimensionChainLimitProblem,
   documentIndex,
   layoutNote,
@@ -694,18 +695,6 @@ function requireWholeDrawing(ctx: ScriptContext, view: ViewElement, helper: stri
   if (slice && view.viewType === "detail" && !Object.hasOwn(slice.elements, view.id)) return;
   if (slice?.areaOnly) throw new ScriptReadError(`${helper} needs the whole drawing. Run again without a level or zone.`);
   if (!slice?.complete) throw new ScriptReadError(`${helper} needs the whole drawing. Set reads: { all: true } and run again.`);
-}
-
-/** An angular dimension is one vertex and two arms that leave it in different directions. */
-function angularDimensionProblem(spec: DraftDimensionSpec, pts: readonly Vec2[]): void {
-  const [vertex, a, b] = pts;
-  if (!spec.points || pts.length !== 3 || !vertex || !a || !b) throw new ScriptRunError("drafting.dimension: an angular dimension takes `points: [vertex, onFirstArm, onSecondArm]`.");
-  if (spec.chain !== undefined || spec.direction !== undefined) throw new ScriptRunError("drafting.dimension: an angular dimension has no `chain` or `direction`.");
-  const arm = (p: Vec2) => Math.hypot(p.x - vertex.x, p.y - vertex.y);
-  if (!(arm(a) > 1e-6) || !(arm(b) > 1e-6)) throw new ScriptRunError("drafting.dimension: each arm point of an angular dimension must be away from the vertex.");
-  const cross = (a.x - vertex.x) * (b.y - vertex.y) - (a.y - vertex.y) * (b.x - vertex.x);
-  const dot = (a.x - vertex.x) * (b.x - vertex.x) + (a.y - vertex.y) * (b.y - vertex.y);
-  if (Math.abs(cross) <= 1e-9 * arm(a) * arm(b) && dot > 0) throw new ScriptRunError("drafting.dimension: the two arms of an angular dimension point the same way, so there is no angle to show.");
 }
 
 function ownerOf(ctx: ScriptContext, ref: string, caller: string): OwnerInfo {
@@ -1654,7 +1643,10 @@ export const drafting = {
     }
     if (spec.kind !== undefined && spec.kind !== "linear" && spec.kind !== "aligned" && spec.kind !== "angular") throw new ScriptRunError('drafting.dimension: kind is "linear", "aligned" or "angular".');
     const angular = spec.kind === "angular";
-    if (angular) angularDimensionProblem(spec, pts);
+    if (angular) {
+      const problem = angularDimensionProblem(spec, pts);
+      if (problem) throw new ScriptRunError(`drafting.dimension: ${problem}`);
+    }
     const limit = dimensionChainLimitProblem(pts.length);
     if (limit) throw new ScriptRunError(`drafting.dimension: ${limit}`);
     if (spec.chain !== undefined && spec.chain !== "continuous" && spec.chain !== "baseline") throw new ScriptRunError('drafting.dimension: chain is "continuous" or "baseline".');
