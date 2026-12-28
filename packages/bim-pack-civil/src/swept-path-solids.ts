@@ -100,7 +100,7 @@ function pavementReader(model: SolidsModel, options: { readonly surfaceId?: stri
     .map((stored) => {
       const slab = withSoundCorners(stored);
       // Only edges between two stored corners: dropping a corner must not draw a new edge across the gap.
-      const edges = edgesOf(stored.outline).filter((edge) => edge.every(hasCoordinates));
+      const edges = Array.isArray(stored.outline) ? edgesOf(stored.outline).filter((edge) => edge.every(hasCoordinates)) : [];
       return { slab, top: topOf(slab), edges, damaged: slab !== stored };
     });
   const surfaces = [...recordsOfKinds(model.elements, [GRADING_SURFACE_KIND])]
@@ -118,7 +118,8 @@ function pavementReader(model: SolidsModel, options: { readonly surfaceId?: stri
     const standing = [0.2, 0.5, 0.8].flatMap((t) => {
       const p = { x: ((fl.x + fr.x) * (1 - t) + (rl.x + rr.x) * t) / 2, y: ((fl.y + fr.y) * (1 - t) + (rl.y + rr.y) * t) / 2 };
       let best: (typeof site)[number] | undefined;
-      for (const s of site) if (pointInPolygon(p, s.slab.outline) && (!best || s.top(p) > best.top(p))) best = s;
+      // A gap can leave real curb edges, but no closed pavement to raise the vehicle.
+      for (const s of site) if (!s.damaged && pointInPolygon(p, s.slab.outline) && (!best || s.top(p) > best.top(p))) best = s;
       return best ? [best] : [];
     });
     return (p: Vec2, self: string): Height => {
@@ -204,15 +205,15 @@ export function solidsUnderVehicle(
   const route = planBounds(rects.flat());
   const all: Aabb = { min: { x: route.x0, y: route.y0, z: -Infinity }, max: { x: route.x1, y: route.y1, z: Infinity } };
   const meets = (box: Aabb, b: { x0: number; x1: number; y0: number; y1: number }) => box.min.x <= b.x1 && box.max.x >= b.x0 && box.min.y <= b.y1 && box.max.y >= b.y0;
+  const slabById = new Map(site.map((s) => [String(s.slab.id), s]));
   // Where a damaged slab ends isn't known, so it is near every route.
   const damaged = site.filter((s) => s.damaged).map(({ slab }) => ({ id: slab.id, box: all, pieces: () => [] }));
   const indexed = options.solidsNear?.(all) ?? modelSolids(model).filter((s) => meets(s.box, route));
-  const near = damaged.length ? [...[...indexed].filter((s) => !damaged.some((d) => d.id === s.id)), ...damaged] : indexed;
+  const near = damaged.length ? [...[...indexed].filter((s) => !slabById.get(s.id)?.damaged), ...damaged] : indexed;
 
   const hits: SweptSolidHit[] = [];
   const heightsFrom = new Set<Height["from"]>();
   let flushOrBelow = 0, overhead = 0, unread = 0;
-  const slabById = new Map(site.map((s) => [String(s.slab.id), s]));
   for (const solid of near) {
     const el = model.elements[solid.id];
     if (!el || options.skip(solid.id) || !stands(el)) continue;

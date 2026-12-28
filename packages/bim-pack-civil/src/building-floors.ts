@@ -2,7 +2,6 @@ import {
   areaConvexPieces,
   convexIntersectionArea,
   distanceToOutline,
-  draftElements,
   elementLevel,
   elementsOfKind,
   isFloorAreaSlab,
@@ -80,16 +79,12 @@ interface StoreyWall {
 
 /** The slab with only its sound corners: the slab itself when every corner is there. */
 export function withSoundCorners(slab: Slab): Slab {
-  return Array.isArray(slab.outline) && !slab.outline.every(hasCoordinates) ? { ...slab, outline: slab.outline.filter(hasCoordinates) } : slab;
-}
-
-/** The model with every slab cut back to its sound corners: the kernel's search for what is over a point stops at a corner that isn't there. */
-function withSoundSlabs(model: Pick<ModelState, "elements">): Pick<ModelState, "elements"> {
-  const damaged = [...elementsOfKind(model.elements, "slab")].filter((slab) => withSoundCorners(slab) !== slab);
-  if (damaged.length === 0) return model;
-  const elements = draftElements(model.elements);
-  for (const slab of damaged) elements[slab.id] = withSoundCorners(slab);
-  return { elements };
+  if (!Array.isArray(slab.outline)) return { ...slab, outline: [] };
+  // Array.every skips holes in a sparse ring. A missing index is also a missing corner.
+  for (const corner of slab.outline) {
+    if (!hasCoordinates(corner)) return { ...slab, outline: slab.outline.filter(hasCoordinates) };
+  }
+  return slab;
 }
 
 /** The shape of an outline's sound corners. Fewer than three give a shape with no area, which nothing overlaps. */
@@ -208,14 +203,13 @@ export function buildingSlabs(model: Pick<ModelState, "elements">): BuildingSlab
 
   const floors: Slab[] = [];
   const pads: Slab[] = [];
-  let searched: Pick<ModelState, "elements"> | undefined;
   for (const s of slabs) {
     if (used.has(s) || s.outline.length < 3) {
       floors.push(s.slab);
       continue;
     }
     const under = slabs.filter((o) => o.topMm < s.topMm - FLOOR_STEP_MM && overlaps(s, o));
-    if (!s.damaged && under.length > 0 && (s.raisedMm > FLOOR_STEP_MM || (under.some((o) => used.has(o)) && structureAboveAt(searched ??= withSoundSlabs(model), middleOf(s), s.topMm) === null))) continue;
+    if (!s.damaged && under.length > 0 && (s.raisedMm > FLOOR_STEP_MM || (under.some((o) => used.has(o)) && structureAboveAt(model, middleOf(s), s.topMm) === null))) continue;
     if ([...used].some((o) => near(o.topMm, s.topMm) && s.areaMm2 <= o.areaMm2 * PAD_SHARE && beside(s.outline, o.outline))) pads.push(s.slab);
     else floors.push(s.slab);
   }
